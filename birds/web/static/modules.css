@@ -326,7 +326,8 @@ a.rs-link {
   position: relative;
   align-self: stretch;
   margin-block: -6px;
-  background: linear-gradient(var(--line), var(--line)) center / 2px 100% no-repeat;
+  background: linear-gradient(var(--line), var(--line)) center / 2px 100%
+    no-repeat;
 }
 .tl-item:first-child .tl-dot {
   background-position: center 14px;
@@ -651,6 +652,29 @@ a.rs-link {
 .chips-row .mchip-research::before {
   display: none;
 }
+/* the next steps still on their way (followups.js chipsWaiting): two quiet placeholders hold the row's height, so
+   the chips land in place instead of pushing the receipt down */
+.chips-ghost {
+  pointer-events: none;
+}
+.chips-row .mchip-ghost {
+  inline-size: 9.5rem;
+  border-color: var(--line);
+  background: var(--surface-2);
+  cursor: default;
+  animation: chip-ghost 1.4s ease-in-out infinite alternate;
+}
+.chips-row .mchip-ghost + .mchip-ghost {
+  inline-size: 7rem;
+}
+@keyframes chip-ghost {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 0.9;
+  }
+}
 .gr-filter[aria-pressed="false"] {
   opacity: 0.55;
   text-decoration: line-through;
@@ -900,5 +924,8 @@ a.rs-link {
   .gr-node.is-new,
   .gr-node circle {
     transition: none;
+  }
+  .chips-row .mchip-ghost {
+    animation: none;
   }
 }

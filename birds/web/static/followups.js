@@ -43,15 +43,15 @@ export function suggestions(answer) {
         L("Ajoute un mode sombre automatique à la page.", "Add an automatic dark mode to the page."),
         "canvas",
       );
-    add(
+    if (!(code.js && code.a11y)) add(
       code.js ? L("Accessible au clavier", "Keyboard accessible") : L("Un peu d'interaction", "Some interaction"),
       code.js
         ? L("Rends la page accessible au clavier et aux lecteurs d'écran.",
-            "Make the page accessible with the keyboard and screen readers.")
+            "Improve the page's keyboard and screen reader access.")
         : L("Ajoute un peu d'interaction en JavaScript à la page.", "Add some JavaScript interaction to the page."),
       "canvas",
     );
-    add(
+    if (!code.motion) add(
       L("Animations douces", "Subtle animations"),
       L("Ajoute des animations douces à la page.", "Add subtle animations to the page."),
       "canvas",
@@ -91,6 +91,8 @@ export function suggestions(answer) {
           weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
         add(L("Et le lendemain ?", "And the next day?"), L(`et le ${day}${where} ?`, `what about ${day}${where}?`));
       }
+      if (kind === "today" || kind === "tomorrow")
+        add(L("Ce week-end", "This weekend"), L(`et ce week-end${where} ?`, `what about this weekend${where}?`));
       // no « Restaurants autour » under a forecast: Bird's own next steps fill the row
     } else if (w.type === "places" && (w.places || []).length) {
       const p = w.places[0];
@@ -110,6 +112,35 @@ export function suggestions(answer) {
           `convertis ${w.amount ?? 1} ${w.to} en ${w.from}`,
           `convert ${w.amount ?? 1} ${w.to} to ${w.from}`,
         ),
+      );
+      const other = w.to === "GBP" || w.from === "GBP" ? "CHF" : "GBP";
+      add(
+        L(`En ${other}`, `In ${other}`),
+        L(`convertis ${w.amount ?? 1} ${w.from} en ${other}`, `convert ${w.amount ?? 1} ${w.from} to ${other}`),
+      );
+    } else if (w.type === "calc") {
+      if (w.kind === "loan") {
+        const v = Object.fromEntries(
+          (w.inputs || []).map((i) => [i.key, i.value]),
+        );
+        const years = Number(v.years) + 5;
+        if (years <= 30)
+          add(
+            L(`Sur ${years} ans`, `Over ${years} years`),
+            L(
+              `mensualité d'un prêt de ${v.principal} € sur ${years} ans à ${v.rate} %`,
+              `monthly payment of a loan of ${v.principal} € over ${years} years at ${v.rate} %`,
+            ),
+          );
+      }
+      add(
+        L("Explique le calcul", "Explain the maths"),
+        L("Explique ce calcul pas à pas.", "Explain this calculation step by step."),
+      );
+      add(
+        L("Avec d'autres valeurs", "With other values"),
+        L("Refais le calcul avec ", "Redo the calculation with "),
+        "fill",
       );
     } else if (w.type === "research") {
       const graph = widgets.find((x) => x.type === "graph");
@@ -140,25 +171,30 @@ export function suggestions(answer) {
           ),
           "research",
         );
-    } else if (w.type === "calc" && w.kind === "loan") {
-      const v = Object.fromEntries(
-        (w.inputs || []).map((i) => [i.key, i.value]),
-      );
-      const years = Number(v.years) + 5;
-      if (years <= 30)
-        add(
-          L(`Sur ${years} ans`, `Over ${years} years`),
-          L(
-            `mensualité d'un prêt de ${v.principal} € sur ${years} ans à ${v.rate} %`,
-            `monthly payment of a loan of ${v.principal} € over ${years} years at ${v.rate} %`,
-          ),
-        );
     } else if (w.type === "matrix") {
       add(
         L("En graphique", "As a chart"),
         L("mets ça sous forme de graphique", "show that as a chart"),
       );
     }
+  }
+  // a chart the turn drew (answer.charts): another form, more data, another order
+  const chart = (answer.charts || [])[0];
+  if (chart) {
+    if (chart.type !== "pie")
+      add(L("En camembert", "As a pie chart"), L("Mets ce graphique en camembert.", "Show this chart as a pie chart."));
+    else
+      add(L("En courbe", "As a line chart"), L("Mets ce graphique en courbe.", "Show this chart as a line chart."));
+    add(L("Ajoute une série", "Add a series"), L("Ajoute une série au graphique : ", "Add a series to the chart: "), "fill");
+    add(L("Trie par valeur", "Sort by value"), L("Trie le graphique par valeur décroissante.", "Sort the chart by value, highest first."));
+  }
+  // an answer built on web sources (no card): dig, cross-check, keep
+  const web = (answer.sources || []).filter((x) => x.kind === "web" || x.url);
+  if (web.length && !widgets.length && !chart && !answer.canvas && !answer.draft_email) {
+    add(L("Approfondis le point 1", "Dig into point 1"), L("Approfondis le point 1 de ta réponse.", "Dig into point 1 of your answer."));
+    add(L("Compare avec une autre source", "Compare with another source"),
+      L("Compare avec une autre source.", "Compare with another source."));
+    add(L("Fais-en une note", "Turn it into a note"), L("Fais-en une note de synthèse.", "Turn it into a summary note."));
   }
   if (answer.draft_email) {
     add(
@@ -213,16 +249,29 @@ export function cleanSuggestions(items) {
 }
 
 /** The chips of an answer: Bird's own next steps first, then the widget chips (weather, map, draft…) to fill up
- * to three, without repeating a request. No regex cuts Bird's question into pieces any more. */
-export function chipItems(answer) {
+ * to three, without repeating a request. No regex cuts Bird's question into pieces any more. ``played``: the
+ * request this answer replies to (a chip just clicked is never offered again under its own result). */
+export function chipItems(answer, played = "") {
   if (!answer) return [];
-  const items = cleanSuggestions(answer.suggestions).map((x) => ({ ...x, kind: "next" }));
+  const done = fold(played);
+  const items = cleanSuggestions(answer.suggestions)
+    .filter((x) => !done || fold(x.prompt) !== done)
+    .map((x) => ({ ...x, kind: "next" }));
   for (const w of suggestions(answer)) {
     if (items.length >= 3) break;
     const k = fold(w.prompt);
+    if (done && k === done) continue;
     if (!items.some((x) => fold(x.prompt) === k || fold(x.label) === fold(w.label))) items.push(w);
   }
   return items;
+}
+
+/** The request a Bird turn answers: the user message just before it in the conversation. */
+function askedBefore(turn) {
+  const turns = state.conv?.turns || [];
+  const i = turns.indexOf(turn);
+  for (let k = i - 1; k >= 0; k--) if (turns[k].role === "user") return String(turns[k].content || "");
+  return "";
 }
 
 /** The transforms of the « Plus » menu: [label, prompt]. */
@@ -288,11 +337,20 @@ export const chipsWaiting = new WeakSet();
 
 /** The chip row of the last answer, or null: each chip sends a request the user could have typed. */
 export function renderChips(turn, onSuggest, busy = false) {
-  if (!turn?.answer || turn.status === "running" || busy || chipsWaiting.has(turn)) return null;
+  if (!turn?.answer || turn.status === "running" || busy) return null;
+  if (chipsWaiting.has(turn))
+    // the next steps are on their way: a ghost row holds their place (no jump when they land)
+    return h(
+      "div",
+      { class: "chips-row chips-ghost", "aria-hidden": "true" },
+      h("span", { class: "mchip mchip-ghost" }),
+      h("span", { class: "mchip mchip-ghost" }),
+    );
   const items = chipItems(
     turn.canvasLive?.phase === "final" && !turn.answer.canvas
       ? { ...turn.answer, canvas: turn.canvasLive } // a deck made this turn (its card is above the chips)
       : turn.answer,
+    askedBefore(turn),
   );
   if (!items.length) return null;
   return h(

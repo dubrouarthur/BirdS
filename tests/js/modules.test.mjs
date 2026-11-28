@@ -65,11 +65,11 @@ test("checklist export keeps ticks, owners and due dates", () => {
 
 test("follow-up chips depend on what the answer is", () => {
   const weather = suggestions({ widgets: [{ type: "weather", day: "demain" }] });
-  assert.deepEqual(weather.map((s) => s.prompt), ["et après-demain ?"]); // no « Restaurants autour » under a forecast
+  assert.deepEqual(weather.map((s) => s.prompt), ["et après-demain ?", "et ce week-end ?"]); // no « Restaurants autour » under a forecast
   // the card's own relative day (w.day is the ISO date): a forecast for tomorrow offers the day after, never « demain »
   const card = (day, day_kind) => suggestions({ widgets: [{ type: "weather", day, day_kind, place: { name: "Lyon" } }] });
-  assert.deepEqual(card("2026-11-24", "tomorrow").map((s) => [s.label, s.prompt]), [["Et après-demain ?", "et après-demain à Lyon ?"]]);
-  assert.deepEqual(card("2026-11-23", "today").map((s) => s.label), ["Et demain ?"]);
+  assert.deepEqual(card("2026-11-24", "tomorrow").map((s) => [s.label, s.prompt]), [["Et après-demain ?", "et après-demain à Lyon ?"], ["Ce week-end", "et ce week-end à Lyon ?"]]);
+  assert.deepEqual(card("2026-11-23", "today").map((s) => s.label), ["Et demain ?", "Ce week-end"]);
   assert.deepEqual(card("2026-11-27", "date").map((s) => [s.label, s.prompt]), [["Et le lendemain ?", "et le samedi 28 novembre à Lyon ?"]]);
   const places = suggestions({ widgets: [{ type: "places", places: [{ name: "Gare de Lyon" }] }] });
   assert.equal(places[0].prompt, "itinéraire pour aller à Gare de Lyon");
@@ -77,7 +77,9 @@ test("follow-up chips depend on what the answer is", () => {
   assert.deepEqual(mail.map((s) => s.label), ["Plus court", "Plus formel", "En anglais"]);
   const table = suggestions({ content: "| Mois | CA |\n|---|---|\n| Janvier | 120 |\n| Février | 135 |" });
   assert.equal(table[0].prompt, "mets ça sous forme de graphique");
-  assert.deepEqual(suggestions({ content: "| Mois | CA |\n|---|---|\n| a | 1 |\n| b | 2 |", charts: [{}] }), []);
+  // a table already drawn as a chart: the chart's own chips, never « En graphique »
+  assert.ok(!suggestions({ content: "| Mois | CA |\n|---|---|\n| a | 1 |\n| b | 2 |", charts: [{}] })
+    .some((x) => x.prompt === "mets ça sous forme de graphique"));
   const research = suggestions({ widgets: [
     { type: "research", topic: "hydrogène" },
     { type: "graph", nodes: [{ id: "a", label: "Air Liquide", type: "organisation" }, { id: "b", label: "Paris", type: "lieu" },
@@ -86,6 +88,16 @@ test("follow-up chips depend on what the answer is", () => {
   assert.deepEqual(research.map((s) => s.label), ["Approfondir Hysetco", "Approfondir Air Liquide"]);
   assert.equal(research[0].prompt, "Fais une recherche approfondie sur Hysetco");
   assert.deepEqual(suggestions({ content: "Bonjour, voici la réponse." }), []);
+  // every element a turn shows gets at least two next steps (docs/UX.md, lot 2)
+  const chart = suggestions({ content: "Voici le graphique.", charts: [{ type: "bar" }] });
+  assert.deepEqual(chart.map((s) => s.label), ["En camembert", "Ajoute une série", "Trie par valeur"]);
+  assert.equal(chart[1].kind, "fill"); // the user gives the figures: a chip never makes them up
+  assert.equal(suggestions({ charts: [{ type: "pie" }] })[0].label, "En courbe");
+  const search = suggestions({ content: "En bref [1].", sources: [{ n: 1, kind: "web", url: "https://example.org" }] });
+  assert.deepEqual(search.map((s) => s.label), ["Approfondis le point 1", "Compare avec une autre source", "Fais-en une note"]);
+  const fx = suggestions({ widgets: [{ type: "fx", amount: 100, from: "EUR", to: "USD" }] });
+  assert.deepEqual(fx.map((s) => s.prompt), ["convertis 100 USD en EUR", "convertis 100 EUR en GBP"]);
+  assert.ok(suggestions({ widgets: [{ type: "calc", kind: "percent_of" }] }).length >= 2);
   assert.ok(!hasNumericTable("| a | b |\n|---|---|\n| x | y |"));
 });
 
@@ -115,9 +127,11 @@ test("Bird's next steps: cleaned (strings, lengths, three at most, no duplicate)
   assert.deepEqual(cleanSuggestions("nope"), []);
   const weather = { widgets: [{ type: "weather", day: "aujourd'hui" }], suggestions: [
     { label: "Prévois une tenue adaptée", prompt: "Que faut-il prévoir comme tenue pour demain à Lyon ?" }] };
-  assert.deepEqual(chipItems(weather).map((c) => c.kind), ["next", "follow"]);
+  assert.deepEqual(chipItems(weather).map((c) => c.kind), ["next", "follow", "follow"]);
+  // the chip just played is never offered again under its own result
+  assert.deepEqual(chipItems(weather, "Et demain ?").map((c) => c.label), ["Prévois une tenue adaptée", "Ce week-end"]);
   const dup = { widgets: [{ type: "weather", day: "aujourd'hui" }], suggestions: [{ label: "Et demain ?", prompt: "et demain ?" }] };
-  assert.deepEqual(chipItems(dup).map((c) => c.label), ["Et demain ?"]);
+  assert.deepEqual(chipItems(dup).map((c) => c.label), ["Et demain ?", "Ce week-end"]);
 });
 
 test("transforms: six one-click requests", () => {
