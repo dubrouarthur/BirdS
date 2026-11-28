@@ -385,6 +385,11 @@ async function run(name, options, scheme) {
     page.locator(".turn-bird").last().locator('[data-act^="cv-docx-"]').click(),
   ]);
   const file = path.join(SHOTS, `docs-${tag}.docx`);
+  // an ASCII name even for an accented title (canvas.js slug): « download » otherwise in some browsers
+  check(
+    /^[A-Za-z0-9_-]+\.docx$/.test(dl.suggestedFilename()),
+    `file name ${dl.suggestedFilename()}`,
+  );
   await dl.saveAs(file);
   fs.writeFileSync(`${file}.json`, JSON.stringify({ headings: outline }));
   check(fs.statSync(file).size > 5000, "the .docx downloaded from the card");

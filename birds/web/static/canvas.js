@@ -549,7 +549,7 @@ function sizeText(doc) {
   if (doc.kind === "sheet")
     return t("cv.rows", {
       n: doc.sheet?.rows?.length || 0,
-      c: doc.sheet?.columns?.length || 0,
+      cols: t("cv.cols", { n: doc.sheet?.columns?.length || 0 }),
     });
   return "";
 }
@@ -945,9 +945,16 @@ async function exportAs(doc, fmt) {
   }
 }
 
-const slug = (s) =>
+// ASCII only (« La mobilité douce » -> La-mobilite-douce): a Blob download with an accented name arrives as
+// « download » in some browsers, as the server's own Content-Disposition fallback already knew
+export const slug = (s) =>
   String(s || "bird")
-    .replace(/[^\p{L}\p{N} _-]+/gu, "")
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/œ/g, "oe")
+    .replace(/Œ/g, "OE")
+    .replace(/æ/g, "ae")
+    .replace(/[^A-Za-z0-9 _-]+/g, "")
     .trim()
     .replace(/\s+/g, "-")
     .slice(0, 60) || "bird";

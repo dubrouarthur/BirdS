@@ -2412,10 +2412,22 @@ export const STRINGS = {
   },
 };
 
+const RULES = {};
+/** The plural form of a counted string: ``key.one`` / ``key.other`` (Intl.PluralRules of the language: « 0 section »
+ * and « 1 section » in French, « 0 sections » in English), or null when the key has no plural forms. */
+export function pluralText(lang, key, n) {
+  const table = STRINGS[lang] || STRINGS.fr;
+  const other = table[`${key}.other`] ?? STRINGS.fr[`${key}.other`];
+  if (other === undefined || typeof n !== "number" || !Number.isFinite(n)) return null;
+  const rules = (RULES[lang] ||= new Intl.PluralRules(lang === "en" ? "en" : "fr"));
+  return table[`${key}.${rules.select(n)}`] ?? other;
+}
+
 export function makeT(getLang) {
   return (key, vars) => {
     const lang = getLang();
-    let text = STRINGS[lang]?.[key] ?? STRINGS.fr[key] ?? key;
+    const counted = vars && typeof vars.n === "number" ? pluralText(lang, key, vars.n) : null;
+    let text = counted ?? STRINGS[lang]?.[key] ?? STRINGS.fr[key] ?? key;
     if (vars)
       for (const [name, value] of Object.entries(vars))
         text = text.replaceAll(`{${name}}`, String(value));
