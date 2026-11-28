@@ -1586,7 +1586,7 @@ async function shrink(file, id) {
 // ------------------------------------------------------------------ pictures
 
 
-function picture(doc, b, part, { cls = "" } = {}) {
+function picture(doc, b, part, { cls = "", eager = false } = {}) {
   const url = part.media ? mediaUrl(part.media) : null;
   const meta = mediaMeta(doc, part.media);
   if (!url) {
@@ -1629,7 +1629,10 @@ function picture(doc, b, part, { cls = "" } = {}) {
     h("img", {
       src: url,
       alt: part.alt || meta?.alt || "",
-      loading: "lazy",
+      // the ratio is reserved from the first layout (an A4 page is measured before the picture arrives)
+      width: meta?.w > 0 ? meta.w : null,
+      height: meta?.h > 0 ? meta.h : null,
+      loading: eager ? "eager" : "lazy",
       decoding: "async",
     }),
     (credit || meta?.kind === "gen") &&
@@ -2082,7 +2085,7 @@ function slide(doc, b, index, layout, sections) {
         foot(),
       );
     case "image-grid":
-      return shell(h("div", { class: `cv-grid n${imgs.length}` }, imgs.slice(0, 4).map((p) => picture(doc, b, p))));
+      return shell(h("div", { class: `cv-imggrid n${imgs.length}` }, imgs.slice(0, 4).map((p) => picture(doc, b, p))));
     case "chart":
       return shell(
         h(

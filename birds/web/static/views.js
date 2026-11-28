@@ -1004,7 +1004,7 @@ export function renderSettings() {
     inputmode: "url",
     autocomplete: "off",
     spellcheck: "false",
-    placeholder: "https://xxxx.endpoints.huggingface.cloud",
+    placeholder: "https://…/v1",
     value: p.endpoint,
     "aria-describedby": "set-endpoint-hint",
   });
@@ -1022,7 +1022,7 @@ export function renderSettings() {
     type: "text",
     autocomplete: "off",
     spellcheck: "false",
-    placeholder: "adubrou/Bird-S-4B",
+    placeholder: "bird",
     value: p.model,
     "aria-describedby": "set-model-hint",
   });
@@ -1088,9 +1088,6 @@ export function renderSettings() {
   );
   testBtn.id = "endpoint-test";
 
-  const hosts = (hl.endpoint_hosts || ["*.endpoints.huggingface.cloud"]).join(
-    ", ",
-  );
   put(
     body,
     h(
@@ -1185,7 +1182,7 @@ export function renderSettings() {
           "server",
           t("set.mode.server"),
           modes.server
-            ? t("set.mode.server.hint", { model: hl.model || "bird" })
+            ? t("set.mode.server.hint", { model: modelLabel() })
             : state.health
               ? t("set.mode.server.off")
               : t("set.mode.server.waking"),
@@ -1210,7 +1207,7 @@ export function renderSettings() {
           field(
             "set-endpoint",
             t("set.endpoint.url"),
-            t("set.endpoint.url.hint", { hosts }),
+            t("set.endpoint.url.hint"),
             urlInput,
           ),
           field(

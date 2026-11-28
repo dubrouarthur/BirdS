@@ -1779,6 +1779,10 @@ class Agent:
                     result = f"Error: the tool failed ({type(e).__name__})."
         if ctx.step_info:
             step.info, ctx.step_info = dict(ctx.step_info), None
+            if isinstance(step.info.get("chart"), str):
+                # the chart this step drew (public statistics...): kept on the step (not a field: never serialized)
+                # so a front end can show it even if the model then fails
+                step.chart_spec = next((c for c in ctx.charts if c.get("id") == step.info["chart"]), None)
         step.seconds = round(time.monotonic() - t0, 3)
         self.audit.log(
             "tool_call",

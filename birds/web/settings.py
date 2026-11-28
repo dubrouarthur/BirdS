@@ -125,6 +125,7 @@ class Settings:
     compare_classes: tuple = DEFAULT_COMPARE  # ((label_fr, label_en, active params in billions), ...)
     # protection of a public URL
     access_code: str | None = None
+    admin_code: str | None = None  # BIRD_ADMIN_CODE: opens GET /api/health/full (the operator's diagnostics)
     rate_limit: int = 20  # requests per minute and per IP, per instance (best effort)
     img_rate_limit: int = 60  # /api/img requests per minute and per IP (a separate window: an answer shows 3)
     image_ttl: float = 7 * 86400.0  # how long a signed web image URL stays valid (conversations reloaded later)
@@ -288,6 +289,7 @@ class Settings:
             calibration_source=get("BIRD_CALIBRATION_SOURCE"),
             equivalent=equivalent,
             access_code=access,
+            admin_code=get("BIRD_ADMIN_CODE") or None,
             rate_limit=_num(get("BIRD_RATE_LIMIT"), 20, int, 0),
             img_rate_limit=_num(get("BIRD_IMG_RATE_LIMIT"), 60, int, 0),
             image_ttl=_num(get("BIRD_IMAGE_TTL"), 7 * 86400.0, float, 60.0),

@@ -189,7 +189,7 @@ def find_soft_loop(text: str, *, window: int = 8000, min_hits: int = 6, min_word
             # a list of facts changes several numbers per line (« 2 ans : 35 900 € », « 3 ans : 49 450 € »); a loop
             # bumps one counter and copies the rest (« Étape 7 : vérifier… », « Étape 8 : vérifier… »)
             nums = [re.findall(r"\d+", lines[i]) for i in hits]
-            varying = sum(len({tuple(n[k:k + 1]) for n in nums}) > 1 for k in range(max(map(len, nums), default=0)))
+            varying = sum(len({tuple(n[k : k + 1]) for n in nums}) > 1 for k in range(max(map(len, nums), default=0)))
             if len(hits) >= min_hits and varying <= 1 and recent.count(top) * 2 >= len(norm[-12:]):
                 third = lines[hits[2]]
                 at = tail.rfind(third, 0, len(tail) - sum(len(ln) + 1 for ln in lines[hits[2] + 1 :]) + 1)
@@ -498,6 +498,23 @@ class CompletionsClient:
         body = {"model": self.model, "prompt": "Bonjour", "max_tokens": 1, "temperature": 0.0, "stream": False}
         tin, tout = self._post(body, min(self.timeout, 20.0), lambda piece: False)
         return {"seconds": round(time.monotonic() - t0, 3), "usage_reported": tin is not None or tout is not None}
+
+    def status(self, timeout: float = 6.0) -> str:
+        """« ready », « waking » or « down », from GET /v1/models: no token is generated, nothing is billed per
+        token. Never raises."""
+        import httpx
+
+        try:
+            target, headers, ext = self._target(self.url.rsplit("/completions", 1)[0] + "/models")
+            r = self.http.get(target, headers=headers, extensions=ext, timeout=httpx.Timeout(timeout))
+        except EndpointError:
+            return "down"
+        except httpx.HTTPError:
+            return "down"
+        if r.status_code < 300:
+            return "ready"
+        kind = _http_error(r.status_code, r.text[:400]).kind
+        return "waking" if kind == "waking" else "down"
 
 
 def _safe(text) -> str:

@@ -127,7 +127,7 @@ def streamed(events: list[dict]) -> str:
 
 def test_health(client):
     data = client.get("/api/health").json()
-    assert data["model"] == "bird-demo" and data["backend"] == "demo" and data["default_mode"] == "demo"
+    assert data["default_mode"] == "demo" and data["model_state"] == "ready"
     assert data["model_label"] == "Bird S 4B"
     assert data["modes"] == {"demo": True, "server": False, "user": False}
     assert set(data["tools"]) >= {"web_search", "read_page", "draft_email", "make_slides"}
@@ -138,7 +138,6 @@ def test_health(client):
     assert search["state"] == "on" and search["fr"] == "Cherche sur le web et cite ses sources"
     assert data["thinking_default"] is True and data["access_required"] is False
     assert data["grid_intensity_g_per_kwh"] is None and data["equivalent"] is None
-    assert data["endpoint_hosts"] == ["*.endpoints.huggingface.cloud"]
     assert data["limits"]["max_messages"] == 60 and data["signing"] == "configured"
 
 
@@ -1013,9 +1012,7 @@ def test_harness_streams_the_answer_and_keeps_history():
     app, llm = harness_app(["Bonjour, voici la réponse complète."])
     with TestClient(app) as client:
         health = client.get("/api/health").json()
-        assert (
-            health["backend"] == "completions" and health["model"] == "bird-test" and health["default_mode"] == "server"
-        )
+        assert health["default_mode"] == "server" and "model" not in health and "backend" not in health
         assert "draft_email" in health["tools"] and "run_python" not in health["tools"]
         body = {
             "messages": [

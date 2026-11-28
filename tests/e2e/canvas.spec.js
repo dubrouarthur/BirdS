@@ -112,11 +112,19 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
   // phone: the full-screen sheet is a modal (focus inside, the chat inert, Escape closes it wherever focus is)
   if (name.startsWith("phone")) {
     check(
-      await page.evaluate(() => !!document.activeElement?.closest("#canvas") || document.activeElement === document.body),
+      await page.evaluate(
+        () =>
+          !!document.activeElement?.closest("#canvas") ||
+          document.activeElement === document.body,
+      ),
       "phone: focus left the composer for the sheet",
     );
     check(
-      await page.evaluate(() => document.querySelector(".main").inert && document.querySelector("#sidebar").inert),
+      await page.evaluate(
+        () =>
+          document.querySelector(".main").inert &&
+          document.querySelector("#sidebar").inert,
+      ),
       "phone: the chat under the sheet is inert",
     );
     await page.keyboard.press("Tab");
@@ -125,7 +133,10 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
       "phone: Tab stays in the sheet",
     );
     await page.keyboard.press("Escape");
-    check(await page.locator("#canvas").isHidden(), "phone: Escape closes the sheet");
+    check(
+      await page.locator("#canvas").isHidden(),
+      "phone: Escape closes the sheet",
+    );
     check(
       !(await page.evaluate(() => document.querySelector(".main").inert)),
       "phone: the chat is reachable again",
@@ -251,7 +262,8 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
       }
       try {
         // the frame's localStorage is an in-memory stand-in (canvas_web.FRAME_HTML), never the browser's
-        out.storage = Object.getPrototypeOf(window.localStorage) === Storage.prototype;
+        out.storage =
+          Object.getPrototypeOf(window.localStorage) === Storage.prototype;
       } catch {
         out.storage = false;
       }
@@ -296,12 +308,23 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
 
   // a sheet made by the trained tool is offered in the canvas: formulas, sort, chart from a selection
   if (full) {
-    if (await page.locator("#canvas").isVisible()) await page.locator('#canvas [data-k="close"]').click(); // the phone sheet covers the chat
+    if (await page.locator("#canvas").isVisible())
+      await page.locator('#canvas [data-k="close"]').click(); // the phone sheet covers the chat
     await say(page, "Fais un tableur de budget");
     await page.locator(".cv-card .cv-card-open").last().click();
     await page.waitForSelector("#canvas .cv-grid", { timeout: 10000 });
     const cols = await page.locator("#canvas .cv-grid thead th").count();
     check(cols >= 3, `sheet grid drawn (${cols - 1} columns)`);
+    // the sheet is a real table: no other module's grid rule may restyle table.cv-grid
+    const disp = await page.evaluate(
+      () =>
+        getComputedStyle(document.querySelector("#canvas table.cv-grid"))
+          .display,
+    );
+    check(disp === "table", `sheet grid laid out as a table (${disp})`);
+    await page.screenshot({
+      path: path.join(SHOTS, `canvas-sheet-${tag}.png`),
+    });
     // a formula in a new row: =SOMME over the amounts column
     await page.locator('#canvas [data-k="addrow"]').click();
     const rows = await page.locator("#canvas .cv-grid tbody tr").count();
@@ -349,7 +372,8 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
   check(await page.locator("#canvas").isHidden(), "canvas closes");
   const bodies = [];
   const spy = (r) => {
-    if (r.url().endsWith("/api/chat")) bodies.push(JSON.parse(r.postData() || "{}"));
+    if (r.url().endsWith("/api/chat"))
+      bodies.push(JSON.parse(r.postData() || "{}"));
   };
   page.on("request", spy);
   await say(page, "Mets un rappel dans mon agenda lundi à 9h");
@@ -358,12 +382,16 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
   const answers = await page.locator(".turn-bird").allTextContents();
   const last = answers.slice(-2).join(" ");
   check(
-    !/je sais ajouter|I can add a slide|Nouvelle version|New version|rouvert/i.test(last),
+    !/je sais ajouter|I can add a slide|Nouvelle version|New version|rouvert/i.test(
+      last,
+    ),
     `ordinary answer, not a canvas edit: ${(last || "").slice(0, 60)}`,
   );
   check(await page.locator("#canvas").isHidden(), "the panel stays closed");
   check(
-    bodies.length === 2 && bodies[0].canvas?.open === false && !bodies[1].canvas?.doc,
+    bodies.length === 2 &&
+      bodies[0].canvas?.open === false &&
+      !bodies[1].canvas?.doc,
     `closed panel: the document once (fresh), then a reference only (${bodies.map((b) => JSON.stringify(b.canvas || {}).length).join(", ")} bytes)`,
   );
   check(errors.length === 0, `no page error: ${errors.join(" / ")}`);

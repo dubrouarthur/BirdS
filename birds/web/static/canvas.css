@@ -2200,12 +2200,16 @@ ol.cv-list > li::before {
 .cv-a4 .cv-figure {
   margin: 0.8em 0 1.2em;
 }
+/* the cap and the clip sit on the picture, not the figure: the caption below (source, licence) stays whole */
 .cv-a4 .cv-img {
-  border-radius: 4px;
-  max-block-size: 46cqi;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
 }
 .cv-a4 .cv-img img {
+  block-size: auto;
   max-block-size: 46cqi;
+  border-radius: 4px;
   object-fit: contain;
 }
 .cv-a4 .cv-img .cv-credit {
@@ -3109,23 +3113,23 @@ ol.cv-list > li::before {
 }
 
 /* picture grid */
-.cv-grid {
+.cv-imggrid {
   display: grid;
   grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr));
   gap: 1.9cqi;
   align-self: stretch;
 }
-.cv-grid.n2 {
+.cv-imggrid.n2 {
   --n: 2;
 }
-.cv-grid.n4 {
+.cv-imggrid.n4 {
   --n: 4;
 }
-.cv-grid .cv-img {
+.cv-imggrid .cv-img {
   margin: 0;
   block-size: 30.75cqi;
 }
-.cv-grid .cv-img img {
+.cv-imggrid .cv-img img {
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;

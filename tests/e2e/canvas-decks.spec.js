@@ -51,7 +51,7 @@ async function run(name, options, scheme) {
   check(drawn.length === LAYOUTS.length + 1, `cover + ${LAYOUTS.length} slides (got ${drawn.length}, ${midway} midway)`);
   check(JSON.stringify(drawn.slice(1)) === JSON.stringify(LAYOUTS), `every layout drawn: ${drawn.join(",")}`);
   check((await page.locator("#canvas .cv-cover img.cv-bleed").count()) === 1, "cover picture full bleed");
-  check((await page.locator("#canvas .cv-grid .cv-img img").count()) === 3, "picture grid of three");
+  check((await page.locator("#canvas .cv-imggrid .cv-img img").count()) === 3, "picture grid of three");
   check((await page.locator("#canvas .cv-vs").count()) === 1, "versus badge");
   check((await page.locator("#canvas .cv-credit-top").count()) >= 2, "credit line on the full-bleed pictures");
 

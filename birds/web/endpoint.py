@@ -9,6 +9,8 @@ pinned to the validated address, no redirects. The address checks are the harnes
 from __future__ import annotations
 
 import re
+import threading
+import time
 from dataclasses import dataclass
 
 from birds.harness import guard
@@ -126,7 +128,10 @@ MESSAGES = {
         "Cannot reach the model server. Check the address and that it is running.",
     ),
     "timeout": ("Le serveur du modèle n'a pas répondu à temps.", "The model server did not answer in time."),
-    "blocked": ("Cette adresse n'est pas autorisée pour un serveur de modèle.", "This address is not allowed for a model server."),
+    "blocked": (
+        "Cette adresse n'est pas autorisée pour un serveur de modèle.",
+        "This address is not allowed for a model server.",
+    ),
     "https_only": ("L'adresse doit commencer par https://.", "The address must start with https://."),
     "invalid_url": ("L'adresse du serveur du modèle n'est pas valide.", "The model server address is not valid."),
     "port": ("Seul le port https par défaut est accepté.", "Only the default https port is accepted."),
@@ -167,4 +172,51 @@ def probe(client: CompletionsClient, lang: str) -> dict:
         images = True
     except Exception:  # noqa: BLE001 - only a capability check
         images = False
-    return {"ok": True, "status": code, "message": explain(code, lang), "seconds": info.get("seconds"), "images": images}
+    return {
+        "ok": True,
+        "status": code,
+        "message": explain(code, lang),
+        "seconds": info.get("seconds"),
+        "images": images,
+    }
+
+
+# ------------------------------------------------------------------ the hosted model's state, for /api/health
+# « ready », « waking » or « down »: a cheap status call (GET /v1/models, no token) at most every MODEL_STATE_TTL_S,
+# in a thread; health never waits more than MODEL_STATE_WAIT_S for it. A live turn that fails (endpoint in error,
+# waking) or succeeds says so at once (``note_model_state``), so the page shows the real state without a new probe.
+MODEL_STATE_TTL_S = 30.0
+MODEL_STATE_WAIT_S = 1.5
+_STATE: dict = {"at": -1e9, "value": "ready", "running": False}
+_STATE_LOCK = threading.Lock()
+
+
+def note_model_state(value: str) -> None:
+    if value in ("ready", "waking", "down"):
+        with _STATE_LOCK:
+            _STATE.update(at=time.monotonic(), value=value)
+
+
+def model_state(llm) -> str:
+    """The cached state of the hosted model; « ready » when there is nothing to probe (the demo, a test double)."""
+    if llm is None or not hasattr(llm, "status"):
+        return "ready"
+    with _STATE_LOCK:
+        start = time.monotonic() - _STATE["at"] >= MODEL_STATE_TTL_S and not _STATE["running"]
+        if start:
+            _STATE["running"] = True
+    if start:
+        done = threading.Event()
+
+        def run() -> None:
+            try:
+                value = llm.status()
+            except Exception:  # noqa: BLE001 - the probe reports, never breaks health
+                value = "down"
+            with _STATE_LOCK:
+                _STATE.update(at=time.monotonic(), value=value, running=False)
+            done.set()
+
+        threading.Thread(target=run, name="bird-model-state", daemon=True).start()
+        done.wait(MODEL_STATE_WAIT_S)
+    return _STATE["value"]
