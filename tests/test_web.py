@@ -1697,11 +1697,26 @@ def test_installer_takes_the_compact_fp8_model_on_8_gb_cards_and_ends_on_a_clear
     assert lines[0].index("x") == lines[1].index("y"), out
 
 
-def test_installer_retries_vllm_lighter_when_the_card_is_full():
-    """The KV cache found no room on an 8 GB card: one automatic second start in a sober mode (4 096 context, two
-    conversations, no CUDA graphs), never a raw « Engine core initialization failed »."""
+def test_installer_climbs_down_a_memory_ladder_on_small_cards(tmp_path):
+    """A user's 8 GB card (Windows, WSL): « contexte trop grand » even at 4 096 — the vision part's start-up budget
+    and the display's share of the card left no room. Small cards climb down three steps, each measured against the
+    card's free memory: tuned (smaller batches, 16 captured sizes, no video), text only, minimal; then a clear stop
+    pointing to the small-card version. Never a raw « Engine core initialization failed »."""
+    import subprocess
+
     with TestClient(create_app(settings())) as client:
         sh = client.get("/install.sh").text
-    assert "mémoire\\ de\\ la\\ carte* | contexte*)" in sh
-    assert "--max-model-len 4096 --max-num-seqs 2 --enforce-eager" in sh and 'cp "$LOGS/vllm.log" "$LOGS/vllm.first.log"' in sh
-    assert sh.count("start_vllm \"$VLLM_ARGS\"") == 2 and "--max-num-seqs 4" in sh
+    for words in ("réglages ajustés à votre carte", "texte seul (sans lecture d'images)", "mode minimal (texte seul, contexte 4 096)"):
+        assert words in sh
+    assert "--language-model-only" in sh and '{"max_cudagraph_capture_size":16}' in sh
+    assert '{\\"image\\":1,\\"video\\":0}' in sh and "--max-num-batched-tokens 1024 --enforce-eager" in sh
+    assert "La version pour petites cartes (llama.cpp / Ollama / LM Studio)" in sh
+    # the reservation follows the card's free memory (the display takes a share), within 0.50 and 0.92
+    fn = sh[sh.index("gpu_util() {") : sh.index("\n}\n", sh.index("gpu_util() {")) + 3]
+    fake = tmp_path / "nvidia-smi"
+    for free, want in (("6900, 8188", "0.79"), ("8100, 8188", "0.92"), ("2000, 8188", "0.50"), ("", "0.90")):
+        fake.write_text(f'#!/bin/sh\necho "{free}"\n')
+        fake.chmod(0o755)
+        out = subprocess.run(["sh", "-c", f"NVSMI={fake}\n" + fn + "gpu_util"], capture_output=True, text=True,
+                             env={"PATH": "/usr/bin:/bin"}).stdout  # fmt: skip
+        assert out == want, (free, out)

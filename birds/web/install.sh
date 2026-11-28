@@ -252,6 +252,12 @@ wait_model() {
   bar 100 "Prêt" "$i"
   if [ -t 1 ]; then echo; fi
 }
+# gpu_util : la part de la carte que vLLM peut réserver, d'après sa mémoire libre (moins 400 Mo de marge), entre 0,50 et 0,92
+gpu_util() {
+  line="$("$NVSMI" --query-gpu=memory.free,memory.total --format=csv,noheader,nounits 2>/dev/null | head -n 1 || true)"
+  [ -n "$line" ] || { printf "0.90"; return 0; }  # pilote ancien : la réserve par défaut de vLLM
+  printf '%s' "$line" | awk -F', *' '{ if ($2 > 0) { u = ($1 - 400) / $2; if (u > 0.92) u = 0.92; if (u < 0.5) u = 0.5; printf "%.2f", u } else printf "0.90" }'
+}
 # start_vllm ARGS : le serveur du modèle, en arrière-plan, journal neuf
 start_vllm() {
   # shellcheck disable=SC2086  # ARGS: words chosen by this script, never user input
@@ -399,21 +405,34 @@ else
     say "Démarrage du modèle $BIRD_MODEL sur la carte graphique…"
     # HF_TOKEN, s'il est défini, est lu par vLLM depuis l'environnement : il n'est jamais écrit sur le disque ni affiché
     # shellcheck disable=SC2086  # VLLM_ARGS: words chosen above, never user input
-    start_vllm "$VLLM_ARGS"
-    if ! wait_model; then
+    if [ "$GPU_MB" -lt 11000 ]; then
+      # petite carte : l'échelle des bonnes pratiques, chaque marche plus économe que la précédente ; la réserve suit
+      # la mémoire réellement libre (Windows en prend une partie pour l'affichage)
+      util="$(gpu_util)"
+      base="$VLLM_ARGS --gpu-memory-utilization $util"
+      cg='--compilation-config {"max_cudagraph_capture_size":16}'
+      set -- \
+        "$base --max-num-batched-tokens 2048 $cg --limit-mm-per-prompt {\"image\":1,\"video\":0}|réglages ajustés à votre carte" \
+        "$base --max-num-batched-tokens 1024 $cg --language-model-only|texte seul (sans lecture d'images)" \
+        "$(printf '%s' "$base" | sed 's/--max-model-len [0-9]*//; s/--max-num-seqs [0-9]*//') --max-model-len 4096 --max-num-seqs 1 --max-num-batched-tokens 1024 --enforce-eager --language-model-only|mode minimal (texte seul, contexte 4 096)"
+    else
+      set -- "$VLLM_ARGS|réglages par défaut"
+    fi
+    n=0; started=""
+    for attempt in "$@"; do
+      n=$((n + 1)); args="${attempt%|*}"; label="${attempt##*|}"
+      [ $n -eq 1 ] || say "Nouvel essai : $label…"
+      start_vllm "$args"
+      if wait_model; then started=1; VLLM_ARGS="$args"; break; fi
       why="$(vllm_reason)"
+      cp "$LOGS/vllm.log" "$LOGS/vllm.try$n.log" 2>/dev/null || true
       case "$why" in
-        mémoire\ de\ la\ carte* | contexte*)
-          # la carte n'a pas assez de place : un second essai, plus sobre (contexte 4 096, sans graphes de calcul)
-          say "La carte manque de place pour ces réglages : nouvel essai en mode sobre (contexte 4 096, sans graphes de calcul)…"
-          cp "$LOGS/vllm.log" "$LOGS/vllm.first.log" 2>/dev/null || true
-          VLLM_ARGS="$(printf '%s' "$VLLM_ARGS" | sed 's/--max-model-len [0-9]*//; s/--max-num-seqs [0-9]*//') --max-model-len 4096 --max-num-seqs 2 --enforce-eager"
-          start_vllm "$VLLM_ARGS"
-          wait_model || die "vLLM s'est arrêté : $(vllm_reason). Journal : $LOGS/vllm.log"
-          ;;
+        mémoire\ de\ la\ carte* | contexte*) say "La carte manque de place — essai « $label »." ;;
         *) die "vLLM s'est arrêté : $why. Journal : $LOGS/vllm.log" ;;
       esac
-    fi
+    done
+    [ -n "$started" ] || die "Le modèle ne tient pas sur cette carte, même en mode minimal ($(((GPU_MB + 512) / 1024)) Go, dont une partie prise par l'affichage). La version pour petites cartes (llama.cpp / Ollama / LM Studio) le fera tourner. Journaux : $LOGS"
+    [ "$n" -eq 1 ] || ok "Le modèle démarre en $label."
     ok "Modèle prêt sur $BASE_URL"
     # preuve que le modèle est bien sur la carte : sa mémoire est occupée par le serveur
     used="$("$NVSMI" --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | head -n 1 | tr -dc 0-9)"
