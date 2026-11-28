@@ -83,12 +83,18 @@ export function setup(h_) {
     const el = document.activeElement;
     const inside = panel.contains(el);
     if (!inside && !isModal()) return; // on a laptop, Escape in the composer is the chat's (stop an answer)
-    if (inside && (el?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName || "")))
+    if (
+      inside &&
+      (el?.isContentEditable ||
+        /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName || ""))
+    )
       return; // something is being edited: its own Escape (cancel, leave the field) comes first
     if (panel.querySelector(".cv-pop:not([hidden])")) return closePops();
     close();
   });
-  narrowMq()?.addEventListener?.("change", () => setModal(isOpen() && isModal()));
+  narrowMq()?.addEventListener?.("change", () =>
+    setModal(isOpen() && isModal()),
+  );
 }
 
 // On phones and tablets the panel is a full-screen sheet over the chat: a modal. What is behind it is inert (no
@@ -100,7 +106,9 @@ let modalOn = false;
 function setModal(on) {
   if (on === modalOn) return;
   modalOn = on;
-  for (const el of document.querySelectorAll(".app > :not(#canvas), body > .skip")) {
+  for (const el of document.querySelectorAll(
+    ".app > :not(#canvas), body > .skip",
+  )) {
     if (on) {
       el.dataset.cvInert = el.inert ? "1" : "0"; // the drawer may already have made it inert (app.js)
       el.inert = true;
@@ -153,7 +161,8 @@ const mediaMeta = (doc, id) =>
 
 function pushVersion(a, doc, label, changes = null) {
   const prev = a.versions.at(-1)?.doc;
-  if (!changes && prev && doc.kind === "code") changes = cc.diffFiles(prev, doc);
+  if (!changes && prev && doc.kind === "code")
+    changes = cc.diffFiles(prev, doc);
   a.versions.push({
     n: (a.versions.at(-1)?.n || 0) + 1,
     doc,
@@ -217,12 +226,14 @@ export function onEvent(c, turn, ev) {
   }
   if (ev.phase === "variants") {
     // ✦ on a section: two rewrites to choose from, shown in place of the section (no version until one is chosen)
-    if (!a.versions.length || !Array.isArray(ev.blocks) || !ev.target) return false;
+    if (!a.versions.length || !Array.isArray(ev.blocks) || !ev.target)
+      return false;
     a.pending = { target: ev.target, blocks: ev.blocks.slice(0, 2) };
     turn.canvasLive = { aid: ev.aid, phase: "variants" };
     if (c === conv) {
       s.active = ev.aid;
-      if (!panel || panel.hidden || view.aid !== ev.aid) open(ev.aid, { focus: false });
+      if (!panel || panel.hidden || view.aid !== ev.aid)
+        open(ev.aid, { focus: false });
       else render();
       panel
         ?.querySelector(".cv-variants")
@@ -245,6 +256,8 @@ export function onEvent(c, turn, ev) {
   } else if (ev.phase === "stream" && ev.doc) {
     a.draft = ev.doc;
   } else if (ev.phase === "final" && ev.doc) {
+    const prev = a.versions.at(-1)?.doc;
+    a.changed = prev ? changedBlock(prev, ev.doc) : null; // the block to show and flash (scroll + .is-changed)
     pushVersion(
       a,
       ev.doc,
@@ -260,11 +273,73 @@ export function onEvent(c, turn, ev) {
   if (c !== conv) return true;
   if (ev.open !== false && ev.phase !== "abort") {
     s.active = ev.aid;
-    if (!panel || panel.hidden || view.aid !== ev.aid)
+    const shown = panel && !panel.hidden && view.aid === ev.aid;
+    if (isModal() && !shown) {
+      // a phone or a tablet: the full-screen sheet never covers the answer and its next steps by itself; the card in
+      // the chat shows the new version, a toast opens the sheet on the block that changed
+      if (ev.phase === "final") offer(a);
+    } else if (!shown)
       open(ev.aid, { focus: false, quiet: ev.phase === "stream" });
     else render();
+    if (ev.phase === "final" && panel && !panel.hidden && view.aid === ev.aid)
+      showChanged(a);
   } else if (view.aid === ev.aid) render();
   return true;
+}
+
+/** The first block a new version added or changed (deck, document), or null. */
+export function changedBlock(prev, doc) {
+  if (!Array.isArray(prev?.blocks) || !Array.isArray(doc?.blocks)) return null;
+  const before = new Map(prev.blocks.map((b) => [b.id, JSON.stringify(b)]));
+  return (
+    doc.blocks.find((b) => before.get(b.id) !== JSON.stringify(b))?.id || null
+  );
+}
+
+/** Bring the changed block into view and flash it for 1.5 s (.is-changed: no animation with reduced motion). */
+function showChanged(a) {
+  const id = a?.changed;
+  if (!id || !panel) return;
+  a.changed = null;
+  requestAnimationFrame(() => {
+    const key = CSS.escape(id);
+    const el = panel.querySelector(
+      `.cv-slide-wrap[data-block="${key}"], .cv-sec-head[data-bid="${key}"]`,
+    );
+    if (!el) return;
+    const still = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    el.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+    el.classList.add("is-changed");
+    setTimeout(() => el.classList.remove("is-changed"), 1500);
+  });
+}
+
+let offered = null; // the last « prête » toast: a newer version replaces it
+/** On a phone: « Présentation prête · Ouvrir » for a new artifact, « Version 2 prête · Voir la v2 » for a change. */
+function offer(a) {
+  offered?.remove();
+  const n = a.versions.at(-1)?.n || 1;
+  const ready = t(`cv.toast.ready.${a.kind}`);
+  offered = toast(
+    n > 1
+      ? t("cv.toast.version", { n })
+      : ready.startsWith("cv.")
+        ? t("cv.toast.ready.doc")
+        : ready,
+    "ok",
+    {
+      ms: 8000,
+      action: {
+        label: n > 1 ? t("cv.toast.see", { n }) : t("cv.open"),
+        run: () => {
+          open(a.aid);
+          showChanged(a);
+        },
+      },
+    },
+  );
 }
 
 /** The answer's ``canvas`` field: a document a trained file tool made arrives here (not streamed). */
@@ -287,7 +362,8 @@ export function onAnswer(c, turn, ref) {
     // a Word-like document made by the trained tool: the canvas opens on it at once (one deliverable, one card)
     if (ref.open && c === conv) {
       s.active = ref.aid;
-      open(ref.aid, { focus: false });
+      if (isModal()) offer(s.list[ref.aid]);
+      else open(ref.aid, { focus: false });
     }
   }
 }
@@ -312,7 +388,10 @@ export function payload(c) {
     (b.parts || []).some(
       (p) =>
         p.need === "figures" ||
-        (p.t === "table" && (p.rows || []).some((r) => r.some((x) => /^(à compléter|to be completed)$/.test(x)))),
+        (p.t === "table" &&
+          (p.rows || []).some((r) =>
+            r.some((x) => /^(à compléter|to be completed)$/.test(x)),
+          )),
     ),
   );
   const fresh = !!a.fresh || waiting;
@@ -349,19 +428,19 @@ export function canvasCard(turn) {
     "div",
     { class: `cv-card cv-card-${kind}${thumb ? " has-thumb" : ""}` },
     thumb ||
-    h(
-      "span",
-      { class: "cv-card-icon" },
-      icon(
-        kind === "deck"
-          ? "make_slides"
-          : kind === "sheet"
-            ? "make_sheet"
-            : kind === "code"
-              ? "spark"
-              : "make_document",
+      h(
+        "span",
+        { class: "cv-card-icon" },
+        icon(
+          kind === "deck"
+            ? "make_slides"
+            : kind === "sheet"
+              ? "make_sheet"
+              : kind === "code"
+                ? "spark"
+                : "make_document",
+        ),
       ),
-    ),
     h(
       "span",
       { class: "cv-card-text" },
@@ -399,7 +478,8 @@ export function canvasCard(turn) {
 function newestRef(aid) {
   let n = 0;
   for (const tn of conv?.turns || [])
-    if (tn.answer?.canvas?.aid === aid) n = Math.max(n, tn.answer.canvas.version || 0);
+    if (tn.answer?.canvas?.aid === aid)
+      n = Math.max(n, tn.answer.canvas.version || 0);
   return n;
 }
 
@@ -456,9 +536,15 @@ function docCard(turn, a, v, doc, writing) {
       h(
         "span",
         { class: "cv-card-actions" },
-        button("btn-outline btn-small cv-card-open", "expand", t("cv.open"), openIt, {
-          "data-act": `cv-open-${a.aid}`,
-        }),
+        button(
+          "btn-outline btn-small cv-card-open",
+          "expand",
+          t("cv.open"),
+          openIt,
+          {
+            "data-act": `cv-open-${a.aid}`,
+          },
+        ),
         button(
           "btn-quiet btn-small",
           "download",
@@ -486,8 +572,13 @@ function deckThumb(doc) {
   const url = cv.media && !cv.off ? mediaUrl(cv.media) : null;
   return h(
     "span",
-    { class: `cv-dthumb cvt-${doc.theme || "corporate"}${url ? " has-img" : ""}`, "aria-hidden": "true" },
-    url ? h("img", { src: url, alt: "", decoding: "async" }) : h("span", { class: "cv-disc cv-disc-1" }),
+    {
+      class: `cv-dthumb cvt-${doc.theme || "corporate"}${url ? " has-img" : ""}`,
+      "aria-hidden": "true",
+    },
+    url
+      ? h("img", { src: url, alt: "", decoding: "async" })
+      : h("span", { class: "cv-disc cv-disc-1" }),
     h("span", { class: "cv-dthumb-veil" }),
     h("span", { class: "cv-dthumb-bar" }),
     h("span", { class: "cv-dthumb-title", text: doc.title || "" }),
@@ -498,7 +589,11 @@ function deckThumb(doc) {
 export function canvasSuggestions(ref) {
   if (!ref?.aid) return [];
   const a = art(ref.aid);
-  const v = a && (ref.version ? a.versions.find((x) => x.n === ref.version) : a.versions.at(-1));
+  const v =
+    a &&
+    (ref.version
+      ? a.versions.find((x) => x.n === ref.version)
+      : a.versions.at(-1));
   const doc = v?.doc;
   if (!doc || (doc.kind !== "deck" && doc.kind !== "doc")) return [];
   const out = [];
@@ -507,26 +602,44 @@ export function canvasSuggestions(ref) {
   // pictures searched and not found: one chip completes them all (a direct edit, patch.direct_ops « image »)
   const miss = missingPictures(doc);
   if (miss.length) {
-    const list = miss.length > 1 ? `${miss.slice(0, -1).join(", ")} ${t("cv.and")} ${miss.at(-1)}` : `${miss[0]}`;
+    const list =
+      miss.length > 1
+        ? `${miss.slice(0, -1).join(", ")} ${t("cv.and")} ${miss.at(-1)}`
+        : `${miss[0]}`;
     add(miss.length > 1 ? "cv.chip.missing" : "cv.chip.missing1", {
       n: miss.length,
       list,
-      unit: t(doc.kind === "deck" ? (miss.length > 1 ? "cv.unit.slides" : "cv.unit.slide") : miss.length > 1 ? "cv.unit.sections" : "cv.unit.section"),
+      unit: t(
+        doc.kind === "deck"
+          ? miss.length > 1
+            ? "cv.unit.slides"
+            : "cv.unit.slide"
+          : miss.length > 1
+            ? "cv.unit.sections"
+            : "cv.unit.section",
+      ),
     });
   }
   if (doc.kind !== "deck") return out;
   const parts = (doc.blocks || []).flatMap((b) => b.parts || []);
   // a chart waiting for figures (birds/canvas/figures.py): the chip writes the start of the message, the user
   // gives the numbers (a chip that sent « ajoute des chiffres » would only get made-up ones)
-  const waiting = (doc.blocks || []).find((b) => (b.parts || []).some((p) => p.need === "figures"));
+  const waiting = (doc.blocks || []).find((b) =>
+    (b.parts || []).some((p) => p.need === "figures"),
+  );
   if (waiting) add("cv.chip.give", { title: waiting.title || "" }, "fill");
-  if (!parts.some((p) => p.t === "image") && !miss.length) add("cv.chip.images");
-  if (!waiting && !parts.some((p) => p.t === "kpi" || p.t === "chart")) add("cv.chip.chart", {}, "fill");
+  if (!parts.some((p) => p.t === "image") && !miss.length)
+    add("cv.chip.images");
+  if (!waiting && !parts.some((p) => p.t === "kpi" || p.t === "chart"))
+    add("cv.chip.chart", {}, "fill");
   const n = (doc.blocks || []).length;
   const last = doc.blocks?.[n - 1];
   if (last && pickLayout(last, n - 1, n) !== "closing") add("cv.chip.closing");
   if (n >= 8) add("cv.chip.shorter");
-  const next = DECK_THEMES[(DECK_THEMES.indexOf(doc.theme || "corporate") + 1) % DECK_THEMES.length];
+  const next =
+    DECK_THEMES[
+      (DECK_THEMES.indexOf(doc.theme || "corporate") + 1) % DECK_THEMES.length
+    ];
   add("cv.chip.theme", { name: t(`cv.theme.${next}`).toLowerCase() });
   return out.slice(0, 3);
 }
@@ -534,7 +647,9 @@ export function canvasSuggestions(ref) {
 function sizeText(doc) {
   if (doc.kind === "deck") {
     const n = (doc.blocks || []).length;
-    const kinds = new Set((doc.blocks || []).map((b, i) => pickLayout(b, i, n)));
+    const kinds = new Set(
+      (doc.blocks || []).map((b, i) => pickLayout(b, i, n)),
+    );
     return t(sizeKey(n, kinds.size), { n, layouts: kinds.size }); // as the chat says it: the cover is not counted
   }
   if (doc.kind === "doc")
@@ -604,9 +719,11 @@ export function open(aid, { focus = true, quiet = false } = {}) {
     };
   const first = panel.hidden;
   if (first) returnFocus = document.activeElement;
+  // where the chat stood before the panel takes its room (app.js glides it there: no layout jump)
+  const before = first ? handlers.beforeOpen?.() : null;
   panel.hidden = false;
   document.documentElement.classList.add("cv-open");
-  if (first) handlers.onOpen?.();
+  if (first) handlers.onOpen?.(before);
   store().active = aid;
   render();
   const modal = isModal();
@@ -690,12 +807,18 @@ function inPlace(a, doc, nbody, slot) {
   const nk = [...nbody.children];
   const op = [...opane.children];
   const np = [...npane.children];
-  if (ok.length !== nk.length || op.length !== np.length || op.indexOf(st) !== np.indexOf(slot)) return false;
+  if (
+    ok.length !== nk.length ||
+    op.length !== np.length ||
+    op.indexOf(st) !== np.indexOf(slot)
+  )
+    return false;
   panel.querySelector(".cv-head")?.replaceWith(head(a, doc));
   panel.querySelector(".cv-status")?.replaceWith(status(a, doc));
   op.forEach((c, i) => c !== st && c.replaceWith(np[i]));
   ok.forEach((c, i) => c !== opane && c.replaceWith(nk[i]));
-  for (const k of ["data-aid", "data-tab"]) obody.setAttribute(k, nbody.getAttribute(k) || "");
+  for (const k of ["data-aid", "data-tab"])
+    obody.setAttribute(k, nbody.getAttribute(k) || "");
   return true;
 }
 
@@ -804,10 +927,13 @@ const hhmm = (at) =>
 
 function status(a, doc) {
   const what = sizeText(doc);
-  const old = !a.draft && a.cur < a.versions.length - 1 ? a.versions[a.cur] : null;
+  const old =
+    !a.draft && a.cur < a.versions.length - 1 ? a.versions[a.cur] : null;
   return h(
     "div",
-    { class: `cv-status${a.draft ? " is-writing" : ""}${old ? " is-old" : ""}` },
+    {
+      class: `cv-status${a.draft ? " is-writing" : ""}${old ? " is-old" : ""}`,
+    },
     h("span", {
       role: "status",
       "aria-live": "polite",
@@ -850,7 +976,8 @@ function downloadMenu(doc) {
     items.push(["xlsx", t("cv.download.xlsx")], ["csv", t("cv.download.csv")]);
   else {
     const files = cc.filesOf(doc);
-    const f = files.find((x) => x.name === view.file) || files[cc.entryIndex(files)];
+    const f =
+      files.find((x) => x.name === view.file) || files[cc.entryIndex(files)];
     items.push(["file", t("cv.download.this", { name: f.name })]);
     if (files.length > 1 || cc.WEB.has(f.lang))
       items.push(["zip", t("cv.download.zip", { n: files.length })]);
@@ -896,8 +1023,13 @@ async function exportAs(doc, fmt) {
   if (fmt === "pdf") return printDoc(doc);
   if (fmt === "file") {
     const files = cc.filesOf(doc);
-    const f = files.find((x) => x.name === view.file) || files[cc.entryIndex(files)];
-    return download(f.name, `${cc.MIME[f.lang] || "text/plain"};charset=utf-8`, f.text);
+    const f =
+      files.find((x) => x.name === view.file) || files[cc.entryIndex(files)];
+    return download(
+      f.name,
+      `${cc.MIME[f.lang] || "text/plain"};charset=utf-8`,
+      f.text,
+    );
   }
   if (fmt === "zip")
     return download(
@@ -915,9 +1047,12 @@ async function exportAs(doc, fmt) {
   }
   const used = {};
   const ids = (doc.blocks || []).flatMap((b) =>
-    (b.parts || []).filter((p) => p.t === "image" && p.media).map((p) => p.media),
+    (b.parts || [])
+      .filter((p) => p.t === "image" && p.media)
+      .map((p) => p.media),
   );
-  if (doc.kind === "deck" && doc.cover?.media && !doc.cover.off) ids.push(doc.cover.media); // the cover photo too
+  if (doc.kind === "deck" && doc.cover?.media && !doc.cover.off)
+    ids.push(doc.cover.media); // the cover photo too
   for (const id of ids) {
     const m = media.get(id)?.entry || conv?.canvasMedia?.[id];
     if (m?.data) used[id] = m.data;
@@ -962,7 +1097,8 @@ export const slug = (s) =>
 function copyDoc(doc) {
   if (doc.kind === "code") {
     const files = cc.filesOf(doc);
-    const f = files.find((x) => x.name === view.file) || files[cc.entryIndex(files)];
+    const f =
+      files.find((x) => x.name === view.file) || files[cc.entryIndex(files)];
     return copyText(f.text, t("cv.copied.file", { name: f.name }));
   }
   if (doc.kind === "sheet")
@@ -1140,8 +1276,15 @@ export function setPath(doc, path, value) {
         value.slice(0, 600);
   } else if (/^k\d+$/.test(leaf) && p.items?.[Number(leaf.slice(1))])
     p.items[Number(leaf.slice(1))][bits[3]] = value.slice(0, 120);
-  else if (/^s\d+$/.test(leaf) && p.items?.[Number(leaf.slice(1))] && ["title", "text"].includes(bits[3]))
-    p.items[Number(leaf.slice(1))][bits[3]] = value.slice(0, bits[3] === "title" ? 80 : 300);
+  else if (
+    /^s\d+$/.test(leaf) &&
+    p.items?.[Number(leaf.slice(1))] &&
+    ["title", "text"].includes(bits[3])
+  )
+    p.items[Number(leaf.slice(1))][bits[3]] = value.slice(
+      0,
+      bits[3] === "title" ? 80 : 300,
+    );
   else if (/^c\d+$/.test(leaf) && p.columns?.[Number(leaf.slice(1))]) {
     const c = p.columns[Number(leaf.slice(1))];
     if (bits[3] === "title") c.title = value.slice(0, 80);
@@ -1407,7 +1550,10 @@ function layoutMenu(a, b, layout, toggle) {
             }, CATALOGUE[name][lang]);
           },
         },
-        h("span", { class: `cv-lay-ico cv-lay-${name}`, "aria-hidden": "true" }),
+        h("span", {
+          class: `cv-lay-ico cv-lay-${name}`,
+          "aria-hidden": "true",
+        }),
         h("span", { text: CATALOGUE[name][lang] }),
       ),
     ),
@@ -1424,7 +1570,9 @@ function layoutMenu(a, b, layout, toggle) {
         disabled: !!a.draft,
         "aria-haspopup": "menu",
         "aria-expanded": "false",
-        "aria-label": t("cv.layout.now", { name: CATALOGUE[layout]?.[lang] || layout }),
+        "aria-label": t("cv.layout.now", {
+          name: CATALOGUE[layout]?.[lang] || layout,
+        }),
         "data-k": `layout-${b.id}`,
       },
     ),
@@ -1484,7 +1632,12 @@ async function searchImage(
   try {
     const res = await fetchImage(query, exclude, doc.theme);
     if (!res.ok)
-      return toast(t(res.reason === "busy" ? "cv.image.busy" : "cv.image.none", { q: query }), "error");
+      return toast(
+        t(res.reason === "busy" ? "cv.image.busy" : "cv.image.none", {
+          q: query,
+        }),
+        "error",
+      );
     const m = res.media;
     keepMedia(conv, [m]);
     commit((d) => {
@@ -1592,7 +1745,6 @@ async function shrink(file, id) {
 
 // ------------------------------------------------------------------ pictures
 
-
 function picture(doc, b, part, { cls = "", eager = false } = {}) {
   const url = part.media ? mediaUrl(part.media) : null;
   const meta = mediaMeta(doc, part.media);
@@ -1682,7 +1834,8 @@ function deckView(a, doc) {
           "data-block": b.id,
           "aria-label": `${t("cv.slide.n", { n: i + 1 })} : ${b.title || ""}`,
           ondragover: (e) => dragOver(e, b.id),
-          ondragleave: (e) => e.currentTarget.classList.remove("is-drop-before", "is-drop-after"),
+          ondragleave: (e) =>
+            e.currentTarget.classList.remove("is-drop-before", "is-drop-after"),
           ondrop: (e) => dropOn(e, b.id),
         },
         blockTools(a, doc, b, i, layout),
@@ -1729,9 +1882,11 @@ function dropOn(e, id) {
 }
 function dragEnd(e) {
   dragging = null;
-  panel?.querySelectorAll(".is-dragging, .is-drop-before, .is-drop-after").forEach((el) =>
-    el.classList.remove("is-dragging", "is-drop-before", "is-drop-after"),
-  );
+  panel
+    ?.querySelectorAll(".is-dragging, .is-drop-before, .is-drop-after")
+    .forEach((el) =>
+      el.classList.remove("is-dragging", "is-drop-before", "is-drop-after"),
+    );
 }
 
 // ------------------------------------------------------------------ the cover
@@ -1742,23 +1897,45 @@ function coverSlide(a, doc) {
   const meta = url ? mediaMeta(doc, cv.media) : null;
   const tools = h(
     "div",
-    { class: "cv-block-tools cv-block-tools-cover", role: "toolbar", "aria-label": t("cv.cover") },
+    {
+      class: "cv-block-tools cv-block-tools-cover",
+      role: "toolbar",
+      "aria-label": t("cv.cover"),
+    },
     h("span", { class: "cv-block-n", text: t("cv.cover") }),
     url &&
-      button("btn-quiet btn-small", "retry", t("cv.image.again"), () => coverImage(a, "again"), {
-        disabled: !!a.draft,
-        "data-k": "cover-again",
-      }),
+      button(
+        "btn-quiet btn-small",
+        "retry",
+        t("cv.image.again"),
+        () => coverImage(a, "again"),
+        {
+          disabled: !!a.draft,
+          "data-k": "cover-again",
+        },
+      ),
     url &&
-      button("btn-quiet btn-small", "trash", t("cv.image.none.short"), () => coverImage(a, "off"), {
-        disabled: !!a.draft,
-        "data-k": "cover-off",
-      }),
+      button(
+        "btn-quiet btn-small",
+        "trash",
+        t("cv.image.none.short"),
+        () => coverImage(a, "off"),
+        {
+          disabled: !!a.draft,
+          "data-k": "cover-off",
+        },
+      ),
     !url &&
-      button("btn-quiet btn-small", "image", t("cv.image.cover"), () => coverImage(a, "search"), {
-        disabled: !!a.draft,
-        "data-k": "cover-search",
-      }),
+      button(
+        "btn-quiet btn-small",
+        "image",
+        t("cv.image.cover"),
+        () => coverImage(a, "search"),
+        {
+          disabled: !!a.draft,
+          "data-k": "cover-search",
+        },
+      ),
   );
   return h(
     "section",
@@ -1766,24 +1943,40 @@ function coverSlide(a, doc) {
     tools,
     h(
       "div",
-      { class: `cv-slide cv-cover${url ? " has-img" : ""}`, "data-layout": "cover" },
+      {
+        class: `cv-slide cv-cover${url ? " has-img" : ""}`,
+        "data-layout": "cover",
+      },
       url
-        ? h("img", { class: "cv-bleed", src: url, alt: meta?.alt || cv.query || "", decoding: "async" })
-        : [h("span", { class: "cv-disc cv-disc-1", "aria-hidden": "true" }), h("span", { class: "cv-disc cv-disc-2", "aria-hidden": "true" })],
+        ? h("img", {
+            class: "cv-bleed",
+            src: url,
+            alt: meta?.alt || cv.query || "",
+            decoding: "async",
+          })
+        : [
+            h("span", { class: "cv-disc cv-disc-1", "aria-hidden": "true" }),
+            h("span", { class: "cv-disc cv-disc-2", "aria-hidden": "true" }),
+          ],
       url && h("span", { class: "cv-veil", "aria-hidden": "true" }),
       url && creditLine(meta, "cv-credit-top"),
       h("div", { class: "cv-cover-accent", "aria-hidden": "true" }),
-      editable("h3", "cv-cover-title", doc.title, "title", { label: t("cv.edit.title") }),
+      editable("h3", "cv-cover-title", doc.title, "title", {
+        label: t("cv.edit.title"),
+      }),
       doc.subtitle || !doc.blocks?.length
         ? editable("p", "cv-cover-sub", doc.subtitle || "", "subtitle")
         : editable("p", "cv-cover-sub cv-faint", "", "subtitle"),
       h("p", {
         class: "cv-cover-date",
-        text: new Date().toLocaleDateString(state.prefs.lang === "en" ? "en-GB" : "fr-FR", {
-          day: "numeric",
-          month: "long",
-          year: "numeric",
-        }),
+        text: new Date().toLocaleDateString(
+          state.prefs.lang === "en" ? "en-GB" : "fr-FR",
+          {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          },
+        ),
       }),
     ),
   );
@@ -1798,7 +1991,15 @@ function creditLine(meta, cls = "") {
     { class: `cv-credit ${cls}` },
     text,
     meta.source && /^https:\/\//.test(meta.source)
-      ? [" · ", h("a", { href: meta.source, target: "_blank", rel: "noopener noreferrer", text: t("cv.source") })]
+      ? [
+          " · ",
+          h("a", {
+            href: meta.source,
+            target: "_blank",
+            rel: "noopener noreferrer",
+            text: t("cv.source"),
+          }),
+        ]
       : null,
   );
 }
@@ -1806,21 +2007,34 @@ function creditLine(meta, cls = "") {
 async function coverImage(a, how) {
   const doc = current(a);
   const cv = doc.cover || {};
-  if (how === "off") return commit((d) => { d.cover = { ...(d.cover || {}), off: true }; }, t("cv.label.image"));
+  if (how === "off")
+    return commit((d) => {
+      d.cover = { ...(d.cover || {}), off: true };
+    }, t("cv.label.image"));
   let query = cv.query || doc.title || "";
   if (how === "search") {
     if (cv.off && cv.media && mediaUrl(cv.media))
-      return commit((d) => { delete d.cover.off; }, t("cv.label.image"));
+      return commit((d) => {
+        delete d.cover.off;
+      }, t("cv.label.image"));
     const q = window.prompt(t("cv.image.query"), query);
     if (q === null || !q.trim()) return;
     query = q.trim();
   }
-  const exclude = how === "again" && cv.media ? [mediaMeta(doc, cv.media)?.source || cv.media] : [];
+  const exclude =
+    how === "again" && cv.media
+      ? [mediaMeta(doc, cv.media)?.source || cv.media]
+      : [];
   toast(t("cv.image.searching"));
   try {
     const res = await fetchImage(query, exclude, doc.theme);
     if (!res.ok)
-      return toast(t(res.reason === "busy" ? "cv.image.busy" : "cv.image.none", { q: query }), "error");
+      return toast(
+        t(res.reason === "busy" ? "cv.image.busy" : "cv.image.none", {
+          q: query,
+        }),
+        "error",
+      );
     keepMedia(conv, [res.media]);
     commit((d) => {
       storeMedia(d, res.media, query);
@@ -1848,7 +2062,8 @@ function storeMedia(d, m, query) {
 // ------------------------------------------------------------------ one slide
 
 const layoutOf = (b, i, total) => pickLayout(b, i, total);
-const isDark = (layout) => ["section", "closing", "image-full"].includes(layout);
+const isDark = (layout) =>
+  ["section", "closing", "image-full"].includes(layout);
 const OWN_FOOT = new Set(["section", "closing", "image-full"]);
 
 function slide(doc, b, index, layout, sections) {
@@ -1856,10 +2071,15 @@ function slide(doc, b, index, layout, sections) {
   const parts = b.parts || [];
   const main = mainPart(b);
   const imgs = parts.filter((p) => p.t === "image");
-  const text = parts.filter((p) => ["list", "text", "callout", "heading"].includes(p.t));
+  const text = parts.filter((p) =>
+    ["list", "text", "callout", "heading"].includes(p.t),
+  );
   const title = (cls = "cv-slide-title") =>
-    editable("h3", cls, b.title, `${b.id}:title`, { label: t("cv.edit.title") });
-  const rule = () => h("div", { class: "cv-slide-rule", "aria-hidden": "true" });
+    editable("h3", cls, b.title, `${b.id}:title`, {
+      label: t("cv.edit.title"),
+    });
+  const rule = () =>
+    h("div", { class: "cv-slide-rule", "aria-hidden": "true" });
   const foot = () =>
     h(
       "footer",
@@ -1871,7 +2091,10 @@ function slide(doc, b, index, layout, sections) {
   const shell = (body, extra = {}) =>
     h(
       "div",
-      { class: `cv-slide cv-L-${layout}${extra.cls || ""}`, "data-layout": layout },
+      {
+        class: `cv-slide cv-L-${layout}${extra.cls || ""}`,
+        "data-layout": layout,
+      },
       extra.before || null,
       extra.noTitle ? null : title(extra.titleCls),
       extra.noTitle ? null : rule(),
@@ -1885,25 +2108,50 @@ function slide(doc, b, index, layout, sections) {
     case "section":
       return h(
         "div",
-        { class: `cv-slide cv-L-section${sideImg ? " has-img" : ""}`, "data-layout": layout },
-        sideImg ? picture(doc, b, sideImg, { cls: "cv-half" }) : h("span", { class: "cv-disc cv-disc-1", "aria-hidden": "true" }),
-        h("div", { class: "cv-divider-num", "aria-hidden": "true", text: String(sections).padStart(2, "0") }),
+        {
+          class: `cv-slide cv-L-section${sideImg ? " has-img" : ""}`,
+          "data-layout": layout,
+        },
+        sideImg
+          ? picture(doc, b, sideImg, { cls: "cv-half" })
+          : h("span", { class: "cv-disc cv-disc-1", "aria-hidden": "true" }),
+        h("div", {
+          class: "cv-divider-num",
+          "aria-hidden": "true",
+          text: String(sections).padStart(2, "0"),
+        }),
         h("div", { class: "cv-cover-accent", "aria-hidden": "true" }),
         title("cv-slide-title cv-divider-title"),
-        text.length ? h("div", { class: "cv-divider-sub" }, textParts(b, text)) : null,
+        text.length
+          ? h("div", { class: "cv-divider-sub" }, textParts(b, text))
+          : null,
         foot(),
       );
     case "closing": {
       const url = img0 && mediaUrl(img0.media || "");
       return h(
         "div",
-        { class: `cv-slide cv-L-closing${url ? " has-img" : ""}`, "data-layout": layout },
+        {
+          class: `cv-slide cv-L-closing${url ? " has-img" : ""}`,
+          "data-layout": layout,
+        },
         url
-          ? [h("img", { class: "cv-bleed", src: url, alt: img0.alt || "", decoding: "async" }), h("span", { class: "cv-veil", "aria-hidden": "true" }), creditLine(mediaMeta(doc, img0.media), "cv-credit-top")]
+          ? [
+              h("img", {
+                class: "cv-bleed",
+                src: url,
+                alt: img0.alt || "",
+                decoding: "async",
+              }),
+              h("span", { class: "cv-veil", "aria-hidden": "true" }),
+              creditLine(mediaMeta(doc, img0.media), "cv-credit-top"),
+            ]
           : h("span", { class: "cv-disc cv-disc-3", "aria-hidden": "true" }),
         h("div", { class: "cv-cover-accent", "aria-hidden": "true" }),
         title("cv-slide-title cv-close-title"),
-        text.length ? h("div", { class: "cv-close-body" }, textParts(b, text)) : null,
+        text.length
+          ? h("div", { class: "cv-close-body" }, textParts(b, text))
+          : null,
         foot(),
       );
     }
@@ -1913,12 +2161,21 @@ function slide(doc, b, index, layout, sections) {
       return h(
         "div",
         { class: "cv-slide cv-L-image-full", "data-layout": layout },
-        url ? h("img", { class: "cv-bleed", src: url, alt: img0.alt || meta?.alt || "", decoding: "async" }) : picture(doc, b, img0, { cls: "cv-bleed-ph" }),
+        url
+          ? h("img", {
+              class: "cv-bleed",
+              src: url,
+              alt: img0.alt || meta?.alt || "",
+              decoding: "async",
+            })
+          : picture(doc, b, img0, { cls: "cv-bleed-ph" }),
         h("span", { class: "cv-veil cv-veil-foot", "aria-hidden": "true" }),
         url && creditLine(meta, "cv-credit-top"),
         h("div", { class: "cv-cover-accent", "aria-hidden": "true" }),
         title("cv-slide-title cv-full-title"),
-        text.length ? h("div", { class: "cv-full-sub" }, textParts(b, text)) : null,
+        text.length
+          ? h("div", { class: "cv-full-sub" }, textParts(b, text))
+          : null,
         foot(),
       );
     }
@@ -1938,9 +2195,19 @@ function slide(doc, b, index, layout, sections) {
         ),
       );
     case "statement":
-      return shell(h("div", { class: "cv-statement" }, textParts(b, text)), { titleCls: "cv-slide-title cv-eyebrow" });
+      return shell(h("div", { class: "cv-statement" }, textParts(b, text)), {
+        titleCls: "cv-slide-title cv-eyebrow",
+      });
     case "bullets":
-      return shell(h("div", { class: `cv-bullets n${text.reduce((n, p) => n + (p.items?.length || 1), 0)}` }, textParts(b, text)));
+      return shell(
+        h(
+          "div",
+          {
+            class: `cv-bullets n${text.reduce((n, p) => n + (p.items?.length || 1), 0)}`,
+          },
+          textParts(b, text),
+        ),
+      );
     case "columns":
       return shell(h("div", { class: "cv-columns" }, textParts(b, text)));
     case "agenda": {
@@ -1956,8 +2223,17 @@ function slide(doc, b, index, layout, sections) {
               : h(
                   "li",
                   null,
-                  h("span", { class: "cv-agenda-n", "aria-hidden": "true", text: String(i + 1).padStart(2, "0") }),
-                  editable("span", "cv-agenda-t", it.trim(), `${b.id}:p${kk}:i${i}`),
+                  h("span", {
+                    class: "cv-agenda-n",
+                    "aria-hidden": "true",
+                    text: String(i + 1).padStart(2, "0"),
+                  }),
+                  editable(
+                    "span",
+                    "cv-agenda-t",
+                    it.trim(),
+                    `${b.id}:p${kk}:i${i}`,
+                  ),
                 ),
           ),
         ),
@@ -1967,16 +2243,30 @@ function slide(doc, b, index, layout, sections) {
       const it = main.items[0] || {};
       return h(
         "div",
-        { class: `cv-slide cv-L-figure${sideImg ? " has-img" : ""}`, "data-layout": layout },
+        {
+          class: `cv-slide cv-L-figure${sideImg ? " has-img" : ""}`,
+          "data-layout": layout,
+        },
         title(),
         rule(),
         h(
           "div",
           { class: "cv-slide-body cv-figure" },
-          editable("strong", "cv-fig-value", it.value, `${b.id}:p${k}:k0:value`),
+          editable(
+            "strong",
+            "cv-fig-value",
+            it.value,
+            `${b.id}:p${k}:k0:value`,
+          ),
           editable("span", "cv-fig-label", it.label, `${b.id}:p${k}:k0:label`),
-          it.delta && h("span", { class: `cv-delta ${/^[-−]/.test(it.delta) ? "is-down" : "is-up"}`, text: it.delta }),
-          !sideImg && text.length ? h("div", { class: "cv-fig-rest" }, textParts(b, text)) : null,
+          it.delta &&
+            h("span", {
+              class: `cv-delta ${/^[-−]/.test(it.delta) ? "is-down" : "is-up"}`,
+              text: it.delta,
+            }),
+          !sideImg && text.length
+            ? h("div", { class: "cv-fig-rest" }, textParts(b, text))
+            : null,
         ),
         sideImg ? picture(doc, b, sideImg, { cls: "cv-half" }) : null,
         foot(),
@@ -1991,9 +2281,23 @@ function slide(doc, b, index, layout, sections) {
             h(
               "div",
               { class: "cv-kpi" },
-              editable("strong", "cv-kpi-value", it.value, `${b.id}:p${k}:k${i}:value`),
-              editable("span", "cv-kpi-label", it.label, `${b.id}:p${k}:k${i}:label`),
-              it.delta && h("span", { class: `cv-delta ${/^[-−]/.test(it.delta) ? "is-down" : "is-up"}`, text: it.delta }),
+              editable(
+                "strong",
+                "cv-kpi-value",
+                it.value,
+                `${b.id}:p${k}:k${i}:value`,
+              ),
+              editable(
+                "span",
+                "cv-kpi-label",
+                it.label,
+                `${b.id}:p${k}:k${i}:label`,
+              ),
+              it.delta &&
+                h("span", {
+                  class: `cv-delta ${/^[-−]/.test(it.delta) ? "is-down" : "is-up"}`,
+                  text: it.delta,
+                }),
             ),
           ),
         ),
@@ -2012,18 +2316,27 @@ function slide(doc, b, index, layout, sections) {
               "div",
               { class: "cv-col" },
               own
-                ? editable("h4", "cv-col-title", c.title, `${b.id}:p${k}:c${j}:title`)
+                ? editable(
+                    "h4",
+                    "cv-col-title",
+                    c.title,
+                    `${b.id}:p${k}:c${j}:title`,
+                  )
                 : h("h4", { class: "cv-col-title", text: c.title }),
               h(
                 "ul",
                 { class: "cv-list" },
                 (c.items || []).map((x, i) =>
-                  own ? editable("li", "", x, `${b.id}:p${k}:c${j}:i${i}`) : h("li", { text: x }),
+                  own
+                    ? editable("li", "", x, `${b.id}:p${k}:c${j}:i${i}`)
+                    : h("li", { text: x }),
                 ),
               ),
             ),
           ),
-          layout === "versus" && cols.length === 2 ? h("span", { class: "cv-vs", "aria-hidden": "true", text: "VS" }) : null,
+          layout === "versus" && cols.length === 2
+            ? h("span", { class: "cv-vs", "aria-hidden": "true", text: "VS" })
+            : null,
         ),
       );
     }
@@ -2042,14 +2355,27 @@ function slide(doc, b, index, layout, sections) {
               h("span", {
                 class: "cv-step-n",
                 "aria-hidden": "true",
-                text: layout === "steps" ? String(i + 1) : (it.title || "?").trim().slice(0, 1).toUpperCase(),
+                text:
+                  layout === "steps"
+                    ? String(i + 1)
+                    : (it.title || "?").trim().slice(0, 1).toUpperCase(),
               }),
               own
-                ? editable("strong", "cv-step-t", it.title, `${b.id}:p${k}:s${i}:title`)
+                ? editable(
+                    "strong",
+                    "cv-step-t",
+                    it.title,
+                    `${b.id}:p${k}:s${i}:title`,
+                  )
                 : h("strong", { class: "cv-step-t", text: it.title }),
               it.text
                 ? own
-                  ? editable("span", "cv-step-d", it.text, `${b.id}:p${k}:s${i}:text`)
+                  ? editable(
+                      "span",
+                      "cv-step-d",
+                      it.text,
+                      `${b.id}:p${k}:s${i}:text`,
+                    )
                   : h("span", { class: "cv-step-d", text: it.text })
                 : null,
             ),
@@ -2067,7 +2393,12 @@ function slide(doc, b, index, layout, sections) {
               "li",
               null,
               h("span", { class: "cv-dot", "aria-hidden": "true" }),
-              editable("strong", "cv-when", it.when, `${b.id}:p${k}:t${i}:when`),
+              editable(
+                "strong",
+                "cv-when",
+                it.when,
+                `${b.id}:p${k}:t${i}:when`,
+              ),
               editable("span", "cv-what", it.what, `${b.id}:p${k}:t${i}:what`),
             ),
           ),
@@ -2076,7 +2407,10 @@ function slide(doc, b, index, layout, sections) {
     case "quote":
       return h(
         "div",
-        { class: `cv-slide cv-L-quote${sideImg ? " has-img" : ""}`, "data-layout": layout },
+        {
+          class: `cv-slide cv-L-quote${sideImg ? " has-img" : ""}`,
+          "data-layout": layout,
+        },
         title("cv-slide-title cv-eyebrow"),
         h(
           "div",
@@ -2084,7 +2418,9 @@ function slide(doc, b, index, layout, sections) {
           h(
             "blockquote",
             { class: "cv-quote" },
-            editable("p", "", main.text, `${b.id}:p${k}:text`, { multiline: true }),
+            editable("p", "", main.text, `${b.id}:p${k}:text`, {
+              multiline: true,
+            }),
             main.by ? editable("cite", "", main.by, `${b.id}:p${k}:by`) : null,
           ),
         ),
@@ -2092,20 +2428,30 @@ function slide(doc, b, index, layout, sections) {
         foot(),
       );
     case "image-grid":
-      return shell(h("div", { class: `cv-imggrid n${imgs.length}` }, imgs.slice(0, 4).map((p) => picture(doc, b, p))));
+      return shell(
+        h(
+          "div",
+          { class: `cv-imggrid n${imgs.length}` },
+          imgs.slice(0, 4).map((p) => picture(doc, b, p)),
+        ),
+      );
     case "chart":
       return shell(
         h(
           "div",
           { class: `cv-chart-slide${text.length ? " has-msg" : ""}` },
           chartBox(main, doc.theme),
-          text.length ? h("div", { class: "cv-takeaway" }, textParts(b, text)) : null,
+          text.length
+            ? h("div", { class: "cv-takeaway" }, textParts(b, text))
+            : null,
         ),
       );
     case "table":
       return shell(tableOf(b, main, k));
     case "code":
-      return shell(h("pre", { class: "cv-code-slide" }, h("code", { text: main.text })));
+      return shell(
+        h("pre", { class: "cv-code-slide" }, h("code", { text: main.text })),
+      );
   }
   return shell(textParts(b, text));
 }
@@ -2421,9 +2767,17 @@ function docTools(a, doc, b, index) {
     handlers.send(text);
   };
   const presets = [
-    ["shorter", "Rends cette section plus concise", "Make this section more concise"],
+    [
+      "shorter",
+      "Rends cette section plus concise",
+      "Make this section more concise",
+    ],
     ["clearer", "Rends cette section plus claire", "Make this section clearer"],
-    ["formal", "Rends cette section plus formelle", "Make this section more formal"],
+    [
+      "formal",
+      "Rends cette section plus formelle",
+      "Make this section more formal",
+    ],
     ["expand", "Développe cette section", "Expand this section"],
   ];
   const rework = h(
@@ -2551,11 +2905,14 @@ function variantsBox(a, doc, b, pending) {
   const choose = (i) => {
     const blk = pending.blocks[i];
     a.pending = null;
-    commit((d) => {
-      const j = d.blocks.findIndex((x) => x.id === b.id);
-      if (j < 0) return false;
-      d.blocks[j] = { ...clone(blk), id: b.id };
-    }, t("cv.doc.variant.label", { n: i + 1 }));
+    commit(
+      (d) => {
+        const j = d.blocks.findIndex((x) => x.id === b.id);
+        if (j < 0) return false;
+        d.blocks[j] = { ...clone(blk), id: b.id };
+      },
+      t("cv.doc.variant.label", { n: i + 1 }),
+    );
     panel?.querySelector(`[data-k="ask-${b.id}"]`)?.focus();
   };
   const marks = new Map(pages.footnotes(doc).map((x) => [x.key, x.n]));
@@ -2570,10 +2927,13 @@ function variantsBox(a, doc, b, pending) {
         if (p.t === "callout")
           return h(
             "aside",
-            { class: `cv-callout cv-tone-${p.tone === "ok" ? "key" : p.tone || "info"}` },
+            {
+              class: `cv-callout cv-tone-${p.tone === "ok" ? "key" : p.tone || "info"}`,
+            },
             h("p", null, pages.withMarks(p.text, marks)),
           );
-        const el = p.t === "list" ? textParts(fake, [p])[0] : docPart(doc, fake, p, k);
+        const el =
+          p.t === "list" ? textParts(fake, [p])[0] : docPart(doc, fake, p, k);
         if (el) pages.markTextNodes(el, marks);
         return el;
       }),
@@ -2773,19 +3133,21 @@ function changeStrip(a) {
   if (!v || !prev || !changes) return el;
   el.append(
     h("strong", { text: t("cv.version.n", { n: v.n }) }),
-    ...[changes.length
-      ? changes
-          .slice(0, 6)
-          .map((c) =>
-            h(
-              "span",
-              { class: `cv-change is-${c.status}` },
-              h("span", { class: "cv-change-name", text: c.name }),
-              h("span", { class: "cv-plus", text: `+${c.plus}` }),
-              h("span", { class: "cv-minus", text: `−${c.minus}` }),
-            ),
-          )
-      : h("span", { class: "cv-muted", text: t("cv.changes.none") })].flat(),
+    ...[
+      changes.length
+        ? changes
+            .slice(0, 6)
+            .map((c) =>
+              h(
+                "span",
+                { class: `cv-change is-${c.status}` },
+                h("span", { class: "cv-change-name", text: c.name }),
+                h("span", { class: "cv-plus", text: `+${c.plus}` }),
+                h("span", { class: "cv-minus", text: `−${c.minus}` }),
+              ),
+            )
+        : h("span", { class: "cv-muted", text: t("cv.changes.none") }),
+    ].flat(),
   );
   return el;
 }
@@ -2888,7 +3250,13 @@ function codePane(a, doc, files, open) {
     const chip = panel.querySelector(`[data-k="file-${CSS.escape(f.name)}"]`);
     const mark = chip?.querySelector(".cv-file-dirty");
     if (chip && area.value !== f.text && !mark)
-      chip.append(h("span", { class: "cv-file-dirty", title: t("cv.code.changed"), text: "•" }));
+      chip.append(
+        h("span", {
+          class: "cv-file-dirty",
+          title: t("cv.code.changed"),
+          text: "•",
+        }),
+      );
     else if (mark && area.value === f.text) mark.remove();
   });
   // Tab indents, as in a code editor; Escape releases it (the next Tab leaves the field), as in most editors
@@ -3028,10 +3396,16 @@ function previewPane(a, doc, lang, files, open) {
   // while Bird writes, the preview never shows a half page (bare HTML before its CSS and script): the last finished
   // version stays on screen, or, for a first version, an animated « Bird code… » until the code is complete
   const done = a.draft ? a.versions[a.cur]?.doc || null : doc;
-  const b = done?.kind === "code" || done?.code
-    ? cc.bundle(done, { missing: (name) => t("cv.missing", { name }) })
-    : { previewable: false, html: "" };
-  view.pending = { html: b.previewable ? b.html : "", files, writing: a.draft ? open || entry?.name || "" : "", building: !!a.draft };
+  const b =
+    done?.kind === "code" || done?.code
+      ? cc.bundle(done, { missing: (name) => t("cv.missing", { name }) })
+      : { previewable: false, html: "" };
+  view.pending = {
+    html: b.previewable ? b.html : "",
+    files,
+    writing: a.draft ? open || entry?.name || "" : "",
+    building: !!a.draft,
+  };
   pane.append(
     h("div", { class: "cv-stage-slot" }),
     h("p", {
@@ -3095,7 +3469,9 @@ function syncStage() {
             h("span", {
               class: "cv-build-sub",
               role: "status",
-              text: p.writing ? t("cv.writing.file", { name: p.writing }) : t("cv.build.sub"),
+              text: p.writing
+                ? t("cv.writing.file", { name: p.writing })
+                : t("cv.build.sub"),
             }),
           ]
         : [
@@ -3219,7 +3595,11 @@ function consoleBox() {
             const text = err.text.replace(/[«»"]/g, "'").slice(0, 300);
             handlers.send(
               err.file
-                ? t("cv.fix.msg.at", { file: err.file, line: err.line, err: text })
+                ? t("cv.fix.msg.at", {
+                    file: err.file,
+                    line: err.line,
+                    err: text,
+                  })
                 : t("cv.fix.msg", { err: text }),
             );
           },

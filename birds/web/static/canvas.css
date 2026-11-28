@@ -3221,3 +3221,28 @@ ol.cv-list > li::before {
     inline-size: 88px;
   }
 }
+
+/* the block a new version changed: brought into view and flashed for 1.5 s (canvas.js showChanged) */
+.cv-slide-wrap.is-changed,
+.cv-sec-head.is-changed {
+  border-radius: var(--radius);
+  animation: cv-changed 1.5s ease-out;
+}
+@keyframes cv-changed {
+  0%,
+  35% {
+    box-shadow: 0 0 0 3px var(--accent);
+    background: var(--accent-soft);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-slide-wrap.is-changed,
+  .cv-sec-head.is-changed {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+}
