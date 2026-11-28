@@ -64,7 +64,7 @@ Write-Host $BirdArt -ForegroundColor Blue
 Write-Host ""
 Write-Host "   Bird  " -NoNewline
 Write-Host "·  conçu en France" -ForegroundColor DarkGray
-Write-Host "   Votre IA, chez vous. Sans abonnement." -ForegroundColor DarkGray
+Write-Host "   Des petits modèles pour de vrais usages." -ForegroundColor DarkGray
 Write-Host ""
 
 # WSL gets part of Windows' memory (half by default). Give it more in %UserProfile%\.wslconfig, [wsl2] section only;

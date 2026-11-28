@@ -123,8 +123,11 @@ Format : nom — pourquoi — source — effort.
 - **Versions compressées de Bird S 4B pour les PC (Bird local uniquement ; la production garde le modèle complet).**
   Après les chantiers en cours. Pourquoi : sur une carte de 8 Go, vLLM quantifie aujourd'hui au chargement et lit
   d'abord les 8,5 Go de poids en mémoire vive (102 s de chargement constatés sous WSL avec 1 Go libre).
-  - `adubrou/Bird-S-4B-FP8` (~5 Go, compressed-tensors FP8_DYNAMIC sans calibration, tour vision non quantifiée) :
-    cartes NVIDIA de 8 à 11 Go, servi par vLLM.
+  - **Fait (28/11)** : `adubrou/Bird-S-4B-FP8` (5,5 Go, FP8 natif de vLLM par blocs 128×128, vision et petites couches
+    inchangées ; `scripts/quantize_fp8.py`), dépôt **privé** comme le modèle complet. Qualité face au modèle complet :
+    99,3 % du même mot suivant, KL 0,0055 (`docs/measures/fp8-quality-2026-11-28.json`). L'installateur le prend sur
+    les cartes de 8 à 11 Go si l'accès est accordé. Reste : test réel sous vLLM sur une carte (fait par le premier
+    utilisateur), et décision public / privé.
   - `adubrou/Bird-S-4B-GGUF` (Q4_K_M ~3 Go, Q8_0, + projecteur vision `mmproj`) : PC sans NVIDIA, Mac, AMD, via
     Ollama / LM Studio / llama.cpp (`ollama run hf.co/adubrou/Bird-S-4B-GGUF:Q4_K_M`). llama.cpp convertit déjà
     l'architecture du modèle (`Qwen3_5ForConditionalGeneration`, vérifié le 28/11).

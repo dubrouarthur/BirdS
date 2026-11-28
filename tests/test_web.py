@@ -1504,7 +1504,7 @@ def test_installers_open_with_the_ascii_bird():
                                       env={"PATH": "/usr/bin:/bin", "LANG": lang}).stdout  # fmt: skip
     utf, plain = run("C.UTF-8"), run("C")
     assert logo in utf and ascii_art in plain and logo not in plain
-    assert "\033[" not in utf and "Sans abonnement" in utf
+    assert "\033[" not in utf and "Des petits modèles pour de vrais usages" in utf
     # PowerShell: the art sits in a verbatim here-string (no backtick escapes), closed at the start of a line
     assert "$BirdArt = @'\n" in ps and "\n'@\n" in ps
 
@@ -1651,3 +1651,28 @@ def test_windows_installer_offers_wsl_more_memory_with_the_users_yes():
     assert "memory=${gb}GB" in ps and ".wslconfig.bak-bird" in ps and "& wsl.exe --shutdown" in ps
     assert ps.index("Set-WslMemory $wantGb") < ps.index("curl -fsSL $Site/install.sh | sh")
     assert "'^\\s*(n|non|no)\\s*$'" in ps  # « n » declines; Enter accepts
+
+
+def test_installer_takes_the_compact_fp8_model_on_8_gb_cards_and_ends_on_a_clear_panel():
+    """8 to 11 GB card of the Ampere generation or later, and the FP8 repo published: the compact model (5.5 GB),
+    never in place of a model the user chose; otherwise the full model quantized at load. Numbered steps, and a
+    final panel with labels aligned by characters (« Modèle » has one more byte than letters)."""
+    import subprocess
+
+    with TestClient(create_app(settings())) as client:
+        sh = client.get("/install.sh").text
+    assert 'BIRD_MODEL_FP8="adubrou/Bird-S-4B-FP8"' in sh and 'BIRD_MODEL_ASKED="${BIRD_MODEL:-}"' in sh
+    assert '[ -z "$BIRD_MODEL_ASKED" ] && [ "${cc%%.*}" -ge 8 ]' in sh
+    # access is checked after the Hugging Face login, with the user's rights (the repo may be private)
+    assert sh.index("hf\" auth login") < sh.index("model_info(sys.argv[1])") < sh.index('hf" download "$BIRD_MODEL"')
+    for n, title in (("1/4", "Votre machine"), ("2/4", "Bird"), ("3/4", "Le modèle"), ("4/4", "Démarrage")):
+        assert f'step {n} "{title}"' in sh
+    # every assignment from a command that may fail keeps running under set -e (the bug of a first install)
+    for line in sh.splitlines():
+        if ('="$(cat ' in line or '$(pgrep' in line or "$(ps -o" in line) and "kill -0" not in line:
+            assert "|| true" in line, line
+    row = sh[sh.index("row() {") : sh.index("\n}\n", sh.index("row() {")) + 3]
+    out = subprocess.run(["sh", "-c", "BAR='|'; P_B=; P_D=; P_0=\n" + row + 'row "Modèle" x; row "Ouvrir" y'],
+                         capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}).stdout  # fmt: skip
+    lines = out.splitlines()
+    assert lines[0].index("x") == lines[1].index("y"), out
