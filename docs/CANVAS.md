@@ -517,8 +517,8 @@ présentations progressives, dans l'évènement `canvas_image_trace`) : plus de 
    paramètres de suivi normalisés), aussi pour les images des fichiers .pptx/.docx de recherche.
 2. **Les originaux Openverse (Flickr surtout) ne se téléchargent pas depuis l'hébergeur** (`ConnectError` sur
    `live.staticflickr.com` pour 7 à 10 résultats sur 10) alors que l'API répond. Corrigé : la copie d'Openverse
-   (`/thumb/?full_size=true`, même image, même licence) est essayée ensuite ; depuis l'hébergeur elle répond 406
-   pour l'instant, donc c'est Commons (réparé) qui prend le relais. La trace nomme chaque copie refusée et son hôte.
+   (`/thumb/?full_size=true`, même image, même licence) est essayée ensuite. La trace nomme chaque copie refusée
+   et son hôte. Son 406 venait de Bird, pas de l'hébergeur : voir « Relecture » plus bas.
 3. **Un échec passager était mémorisé une heure** (cache des recherches) : une minute de refus réseau devenait
    une heure sans image. Corrigé : seul un « rien » dû aux résultats eux-mêmes (licence, sujet, taille) est gardé ;
    un refus réseau, un 429, l'échéance ou la limite des regards du modèle ne le sont plus.
@@ -566,6 +566,49 @@ banque et lien source sur chaque diapositive, images en `blob:`, aucune requête
 les 5 crédits), 1280 px et 360 px, clair et sombre. Le crédit en haut des photos plein cadre a désormais une pastille
 sombre : il restait illisible sur une photo claire (forêt ensoleillée). Les emplacements « Image à ajouter »
 (Chercher / Importer) sont inchangés.
+
+### Relecture adverse : la copie Openverse refusée en 406 (28/11/2026)
+
+Le 406 attribué à l'hébergeur venait de l'en-tête `Accept` de Bird : `image/webp,image/png,image/jpeg,image/gif`
+sans `*/*`. Openverse répond 406 Not Acceptable à cet en-tête tant que sa copie n'est pas dans son cache (reproduit
+ici avec le `Fetcher` de production : 15 copies froides sur 15 refusées ; avec `*/*;q=0.1` en dernier, 10 sur 10
+servies ; une copie déjà servie l'est ensuite à tous). En production, la trace « après » montrait 119 candidates
+Openverse perdues ainsi (`ConnectError@live.staticflickr.com+406@api.openverse.org`). Corrigé dans
+`guard.fetch_image` (`IMAGE_ACCEPT`) ; le type de contenu reste vérifié (seuls PNG, JPEG, WebP, GIF passent).
+
+Mesure dans les conditions de l'hébergeur (originaux Flickr refusés, simulés ici :
+`scripts/image_eval.py --local --refuse-host staticflickr.com`), même jeu de 38 requêtes,
+`docs/measures/image-eval-2026-11-28-noflickr-{before,after}-accept.json` :
+
+| Ici, originaux Flickr refusés | Trouvées | Licence libre | Mot du sujet | Banques | Médiane / p90 | Copies Openverse en 406 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Avant (`Accept` sans `*/*`) | 33/37 | 33/33 | 33/33 | Openverse 24, Commons 9 | 2,63 s / 9,05 s | 140 |
+| **Après** | **37/37** | 37/37 | 36/37 | Openverse 37 | **0,71 s / 3,73 s** | 0 |
+
+En production après déploiement (5b6236a, 1 / 5 s, `image-eval-2026-11-28-after-accept-prod.json`) : 37/37
+trouvées, licence libre 37/37, **Openverse 36** et Commons 1 (avant : 26 et 11), **0 copie refusée en 406** (avant :
+119), médiane / p90 **0,55 s / 1,10 s** (avant : 0,75 s / 1,54 s). Réserve : une partie des copies venait d'être
+servie par les mesures ci-dessus, donc déjà dans le cache d'Openverse ; trois requêtes jamais posées (« loutre de
+mer », « phare breton », « moulin à vent hollandais ») trouvent aussi leur photo Openverse au premier résultat.
+
+Manquées avant : « dauphin », « électricien au travail », « chef cuisinier en cuisine », « croissant ». Après, la
+seule réponse sans mot du sujet est « innovation » (un sujet abstrait). Commons reste la deuxième banque, et le
+filet quand Openverse ne répond pas.
+
+« Trouvée » n'est pas « juste » : les 37 titres relus à l'œil, 3 réponses sont hors sujet net — « albatros » et
+« Albatros en vol sur l'océan » donnent des avions (Aero L-39, Aviasud), « dauphin » une Renault Dauphine (en
+production, avant cette relecture : un fromage, « WikiCheese - Dauphin ») — et 2 discutables (« renard roux » : un
+crâne ; « électricien au travail » : une manifestation). Le critère « un mot du sujet dans le titre » (préfixe de
+5 lettres) les laisse passer. Dans les présentations, le regard du modèle (`vision_judge`) les écarte ; la recherche
+manuelle « Chercher une image » et les images libres du chat (`free_pictures`) n'ont pas ce regard : c'est le
+prochain chantier, pas une liste de mots à exclure.
+
+Chat : le crédit des images libres (auteur — licence — banque) tenait sur une ligne coupée par des points de
+suspension : sur la vignette de 128 px d'un téléphone, la licence disparaissait ; et le lien, nommé par son
+`aria-label`, ne la lisait pas. Le crédit est maintenant entier et lu. La note ne nomme plus de banque (une photo
+Pexels n'est pas sous licence libre ; chaque vignette nomme la sienne). `tests/e2e/chat_free_pictures.spec.js`
+(réponse enregistrée de `free_pictures('Mont-Saint-Michel')`) : 16 problèmes avant, 0 après sur 60 contrôles, 360 et
+1280 px, clair et sombre, aucune requête tierce ; captures regardées.
 
 ### Actions du propriétaire
 

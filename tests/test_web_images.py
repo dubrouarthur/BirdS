@@ -311,6 +311,9 @@ def test_api_img_serves_a_signed_image_re_encoded(img_app):
     up = seen[-1].headers
     assert not {"cookie", "referer", "authorization", "accept-language"} & {k.lower() for k in up}
     assert up["user-agent"].startswith("BirdHarness")
+    # images first, « */* » last (Openverse's copies answer 406 without it); the content type is still checked
+    # (the « /page.html » case below is refused 415)
+    assert up["accept"].startswith("image/webp") and up["accept"].endswith("*/*;q=0.1")
     assert r.headers["content-security-policy"] == CSP_TODAY
 
 

@@ -1,0 +1,96 @@
+{
+ "_comment": "Recorded 28/11/2026 from backends.free_pictures('Mont-Saint-Michel'): real Openverse results (author, licence, source as served). The spec serves the picture bytes itself (/api/img is routed).",
+ "title": "Photo du Mont-Saint-Michel",
+ "turns": [
+  {
+   "role": "user",
+   "content": "montre-moi une photo du Mont-Saint-Michel"
+  },
+  {
+   "role": "assistant",
+   "id": "freepics0001",
+   "steps": [],
+   "files": [],
+   "reasoning": "",
+   "answer": {
+    "content": "Voici deux photos du Mont-Saint-Michel, sous licence libre : l'abbaye domine la baie, à la frontière de la Normandie et de la Bretagne.",
+    "sources": [],
+    "draft_email": null,
+    "stop_reason": "answer",
+    "memo": "[Mémo de ce tour — outils : read_file « texte-colle-1.txt »]",
+    "images": [],
+    "charts": [],
+    "web_images": [
+     {
+      "src": "/api/img?u=p0&e=1&s=x",
+      "page": "https://www.flickr.com/photos/107126237@N06/20973641965",
+      "title": "Mont Saint Michel pano",
+      "domain": "flickr.com",
+      "alt": "Mont Saint Michel pano",
+      "credit": "tomas.defranceschi — Domaine public — Flickr via Openverse",
+      "licence": "Domaine public",
+      "free": true
+     },
+     {
+      "src": "/api/img?u=p1&e=1&s=x",
+      "page": "https://www.flickr.com/photos/82955120@N05/13590815493",
+      "title": "Mont Saint-Michel Abbey - Pink Fantasy",
+      "domain": "flickr.com",
+      "alt": "Mont Saint-Michel Abbey - Pink Fantasy",
+      "credit": "Bold Frontiers — CC BY 2.0 — Flickr via Openverse",
+      "licence": "CC BY 2.0",
+      "free": true
+     }
+    ],
+    "code_checks": [],
+    "widgets": [],
+    "fallback": "",
+    "canvas": null,
+    "reflexion": {
+     "level": "hirondelle",
+     "bird": "Hirondelle",
+     "label": "Rapide",
+     "auto": true,
+     "source": "model",
+     "line": "Bird a pris son vol en Hirondelle",
+     "think_chars": 1171,
+     "budget_chars": 1500,
+     "cut": null,
+     "summary": [
+      "\"Explique la photosynthèse en détail, étape par étape.\" They also mention \"[Fichier joint : texte-colle-1.txt]\" which is a file they want me to read.",
+      "The file is likely a text file with content about photosynthesis.",
+      "I should base my answer on the file content, but also can supplement with general knowledge.",
+      "I'll also note that the file content is unrelated."
+     ],
+     "checks": {
+      "calcs": 0,
+      "calc_wrong": 0,
+      "points": 0,
+      "missing": 0
+     },
+     "corrected": false,
+     "calc_fixed": false,
+     "points_fixed": false,
+     "reviewed": false,
+     "review_changed": false,
+     "seconds": 0
+    }
+   },
+   "error": null,
+   "confirm": null,
+   "status": "done",
+   "started": 1795870215548,
+   "thinking": true,
+   "reflexion": "auto",
+   "mode": "server",
+   "ts": 1795870215541,
+   "feedback": null,
+   "flight": {
+    "level": "hirondelle",
+    "auto": true
+   },
+   "plan": null,
+   "counted": true
+  }
+ ]
+}

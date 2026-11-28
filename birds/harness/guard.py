@@ -248,6 +248,7 @@ def fetch(ctx, url: str) -> tuple[str, str, bytes]:
 
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp", "image/gif")
 # Wikimedia and Openverse throttle anonymous clients that give no contact: the public site is ours to name
+IMAGE_ACCEPT = "image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.1"
 IMAGE_USER_AGENT = "BirdHarness/0.1 (+https://bird-s.vercel.app/a-propos/; free-licence images)"
 
 
@@ -264,7 +265,10 @@ def fetch_image(http, cfg, url: str, max_bytes: int = 2_000_000, timeout: float 
     header is ever forwarded: only a fixed User-Agent and Accept. A body over ``max_bytes`` is refused, not cut.
     The client's cookie jar is cleared afterwards, so nothing persists between two images."""
     deadline = _Deadline(2 * timeout)
-    headers = {"User-Agent": IMAGE_USER_AGENT, "Accept": "image/webp,image/png,image/jpeg,image/gif;q=0.9"}
+    # « */* » last: Openverse's own copies (``/thumb/?full_size=true``) answer 406 Not Acceptable to an image-only
+    # Accept until its cache holds them (measured 28/11/2026: 15 cold copies out of 15 refused, then 10 out of 10
+    # served with it). The content type is still checked below: only IMAGE_TYPES ever pass.
+    headers = {"User-Agent": IMAGE_USER_AGENT, "Accept": IMAGE_ACCEPT}
     try:
         for attempt in (0, 1):
             busy = _fetch_image_once(http, cfg, url, headers, timeout, deadline, max_bytes, last=attempt == 1)

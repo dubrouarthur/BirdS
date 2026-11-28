@@ -1591,7 +1591,10 @@ function webImageTile(turn, img) {
           href: page,
           target: "_blank",
           rel: "noopener noreferrer",
-          "aria-label": t("webimg.open", { title, domain }),
+          // the credit too: an aria-label replaces the link's text, author and licence would go unread
+          "aria-label": credit
+            ? `${t("webimg.open", { title, domain })} — ${credit}`
+            : t("webimg.open", { title, domain }),
         },
         frame,
         cap,

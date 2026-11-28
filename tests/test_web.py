@@ -1562,7 +1562,19 @@ def test_installer_follows_the_model_start_and_names_why_it_stopped(tmp_path):
     for line, words in [("torch.OutOfMemoryError: CUDA out of memory", "mémoire de la carte"),
                         ("401 Client Error. Access to model adubrou/Bird-S-4B is restricted", "Hugging Face"),
                         ("OSError: [Errno 28] No space left on device", "disque plein"),
-                        ("RuntimeError: No CUDA GPUs are available", "pilote NVIDIA")]:  # fmt: skip
+                        ("RuntimeError: No CUDA GPUs are available", "pilote NVIDIA"),
+                        # a user's 8 GB card (Windows, WSL): the KV cache had no room left after the CUDA graphs
+                        ("(EngineCore pid=1266) ERROR 11-28 23:30:19 [core.py:1757] ValueError: No available memory for"
+                         " the cache blocks. The extensible KV cache already takes all device memory left\n"
+                         "RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}",
+                         "contexte trop grand"),
+                        # the engine killed by the system, nothing written: memory
+                        ("RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}",
+                         "faute de mémoire vive"),
+                        # anything else: vLLM's last real error, never its closing sentence
+                        ("(EngineCore pid=7) ERROR 11-28 [x.py:1] KeyError: 'rope_scaling'\n"
+                         "RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {1}",
+                         "KeyError: 'rope_scaling'")]:  # fmt: skip
         log.write_text("INFO x\n" + line + "\n")
         assert words in run("vllm_reason"), line
     out = run('UTF8=1; bar 45 "Chargement sur la carte graphique" 75')
@@ -1680,3 +1692,28 @@ def test_installer_takes_the_compact_fp8_model_on_8_gb_cards_and_ends_on_a_clear
                          capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}).stdout  # fmt: skip
     lines = out.splitlines()
     assert lines[0].index("x") == lines[1].index("y"), out
+
+
+def test_installer_climbs_down_a_memory_ladder_on_small_cards(tmp_path):
+    """A user's 8 GB card (Windows, WSL): « contexte trop grand » even at 4 096 — the vision part's start-up budget
+    and the display's share of the card left no room. Small cards climb down three steps, each measured against the
+    card's free memory: tuned (smaller batches, 16 captured sizes, no video), text only, minimal; then a clear stop
+    pointing to the small-card version. Never a raw « Engine core initialization failed »."""
+    import subprocess
+
+    with TestClient(create_app(settings())) as client:
+        sh = client.get("/install.sh").text
+    for words in ("réglages ajustés à votre carte", "texte seul (sans lecture d'images)", "mode minimal (texte seul, contexte 4 096)"):
+        assert words in sh
+    assert "--language-model-only" in sh and '{"max_cudagraph_capture_size":16}' in sh
+    assert '{\\"image\\":1,\\"video\\":0}' in sh and "--max-num-batched-tokens 1024 --enforce-eager" in sh
+    assert "La version pour petites cartes (llama.cpp / Ollama / LM Studio)" in sh
+    # the reservation follows the card's free memory (the display takes a share), within 0.50 and 0.92
+    fn = sh[sh.index("gpu_util() {") : sh.index("\n}\n", sh.index("gpu_util() {")) + 3]
+    fake = tmp_path / "nvidia-smi"
+    for free, want in (("6900, 8188", "0.79"), ("8100, 8188", "0.92"), ("2000, 8188", "0.50"), ("", "0.90")):
+        fake.write_text(f'#!/bin/sh\necho "{free}"\n')
+        fake.chmod(0o755)
+        out = subprocess.run(["sh", "-c", f"NVSMI={fake}\n" + fn + "gpu_util"], capture_output=True, text=True,
+                             env={"PATH": "/usr/bin:/bin"}).stdout  # fmt: skip
+        assert out == want, (free, out)
