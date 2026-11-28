@@ -8,6 +8,7 @@ with the reasons results were refused, ``timeout``…).
 
     .venv/bin/python scripts/image_eval.py --local --out docs/measures/image-eval-<date>-local.json
     .venv/bin/python scripts/image_eval.py --url https://bird-s.vercel.app --pause 4 --out docs/measures/...json
+    .venv/bin/python scripts/image_eval.py --local --refuse-host staticflickr.com   # as the hosting provider sees it
 
 Behind an HTTPS proxy (a sandbox), ``--local`` connects through it (no DNS pinning); the egress guard still checks
 every URL.
@@ -282,6 +283,24 @@ def summary(rows: list[dict]) -> dict:
                         for k in sorted({r["kind"] for r in photo})}}  # fmt: skip
 
 
+def refuse_hosts(hosts: list[str]) -> None:
+    """Production's conditions here: the original hosts of Flickr refuse the hosting provider's addresses
+    (``ConnectError@live.staticflickr.com``, docs/CANVAS.md § 12): their pictures fail as they do there."""
+    from urllib.parse import urlsplit
+
+    from birds.harness import guard
+
+    real = guard.fetch_image
+
+    def fetch_image(http, cfg, url, *a, **k):
+        host = urlsplit(url).hostname or ""
+        if any(host == h or host.endswith("." + h) for h in hosts):
+            raise guard.FetchError("upstream", "ConnectError")
+        return real(http, cfg, url, *a, **k)
+
+    guard.fetch_image = fetch_image
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--local", action="store_true", help="search_web in this process (the production code path)")
@@ -289,11 +308,15 @@ def main() -> int:
     ap.add_argument("--pause", type=float, default=4.0, help="seconds between two calls to the endpoint")
     ap.add_argument("--burst", type=int, default=1, help="queries sent together (a deck's pictures), endpoint only")
     ap.add_argument("--only", help="a regex: run the matching queries only")
+    ap.add_argument("--refuse-host", action="append", default=[],
+                    help="--local: picture hosts refused as the hosting provider sees them (e.g. staticflickr.com)")
     ap.add_argument("--out", help="write the JSON measure here")
     a = ap.parse_args()
     cases = [c for c in CASES if not a.only or re.search(a.only, c["q"], re.I)]
     if not a.local and not a.url:
         ap.error("--local or --url")
+    if a.refuse_host:
+        refuse_hosts(a.refuse_host)
     rows = run_local(cases) if a.local else run_remote(cases, a.url, a.pause, a.burst)
     out = {"date": time.strftime("%Y-%m-%d %H:%M"), "where": "local" if a.local else a.url,
            "burst": a.burst,
