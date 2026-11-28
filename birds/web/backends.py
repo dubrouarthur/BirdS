@@ -748,7 +748,8 @@ class DemoBackend:
 
 
 def demo_suggest_kind(answer: dict, canvas_kind: str = "") -> str:
-    """Which scripted next steps fit a demo answer: a draft, a deck, a question offering options; '' otherwise
+    """Which scripted next steps fit a demo answer: a draft, a deck, a chart, a web search, a question offering
+    options; '' otherwise
     (a card answer: the widget chips of followups.js cover it; a greeting or a plain text: nothing scripted)."""
     content = str(answer.get("content") or "").strip()
     if answer.get("stop_reason", "answer") != "answer" or not content:
@@ -759,6 +760,10 @@ def demo_suggest_kind(answer: dict, canvas_kind: str = "") -> str:
         return canvas_kind
     if any(str(f.get("name", "")).endswith(".pptx") for f in answer.get("files") or []):
         return "deck"
+    if answer.get("charts"):
+        return "chart"
+    if not answer.get("widgets") and any(x.get("kind") == "web" for x in answer.get("sources") or []):
+        return "search"
     last = content.split("\n")[-1].strip()
     if last.endswith("?") and re.search(r"\b(?:ou|or)\b", last):
         return "ask"

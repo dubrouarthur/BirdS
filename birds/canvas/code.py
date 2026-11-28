@@ -366,5 +366,7 @@ def hints(files: list[dict]) -> dict:
         "dark": "prefers-color-scheme" in css or bool(re.search(r"\b(?:dark|sombre)\b", css, re.I)),
         "mobile": bool(re.search(r"@media[^{]*(?:max|min)-width", css)),
         "js": any(f["lang"] == "js" for f in files) or "<script" in css,
+        "a11y": ":focus-visible" in css,
+        "motion": bool(re.search(r"\btransition\s*:|@keyframes", css)),
         "files": len(files),
     }
