@@ -43,7 +43,14 @@ _WEB = (r"(?:page (?:web|html|d['’]accueil)|landing(?: page)?|site (?:web|vitr
         r"svg|logo svg|ic[ôo]ne svg|animation css|mini[- ]jeu|jeu (?:en|html|javascript|js)|calculatrice|"
         r"compte [àa] rebours|countdown|horloge (?:en|html|js)|widget (?:html|web)|"
         r"visualisation interactive|tableau de bord html|dashboard html|javascript|\bjs\b|"
-        r"(?:petite |mini[- ])?(?:application|appli|app) (?:web|html|javascript|js)|web ?app)")  # fmt: skip
+        r"(?:petite |mini[- ])?(?:application|appli|app) (?:web|html|javascript|js)|web ?app|"
+        # the page families of the code kit (birds/canvas/codekit), named as such (live 28/11/2026: « Fais une page
+        # produit… », « Crée une page météo… », « Code un formulaire d'inscription… » were answered in the chat)
+        r"page (?:produit|de produit|de tarifs?|tarifs|de prix|m[ée]t[ée]o|portfolio|perso(?:nnelle)?|"
+        r"d['’][ée]v[ée]nement|de (?:vente|connexion|contact|r[ée]servation|inscription))|"
+        r"formulaire (?:d['’]inscription|de contact|de connexion|de r[ée]servation|interactif|web|en ligne)|"
+        r"(?:application |appli |app |tableau |outil )?kanban|quiz|"
+        r"tableau de bord(?! (?:excel|sur excel|dans excel|google|tableur|xlsx|en excel)))")  # fmt: skip
 # « une todo list en HTML », « un convertisseur d'unités en JavaScript »: a thing, then the web language it is made in
 _IN_WEB = re.compile(r"^.{0,80}?\b(?:en|in|avec|with)\s+(?:html|css|javascript|js|html\s*/\s*css)\b", re.I)
 _DIAGRAM = (r"(?:sch[ée]ma(?:\s+(?:de|du|des)\s+(?:processus|fonctionnement|flux|d[ée]cision|architecture|"
@@ -116,6 +123,8 @@ _WORD_FILE = re.compile(r"\b(?:docx|word|fichier word|format word|document word|
 _OTHER_FILE = re.compile(r"\b(?:pptx|xlsx|\.ppt|powerpoint|power point|excel|tableur|spreadsheet|slides?|diapos?)\b",
                          re.I)  # fmt: skip
 _LETTER = re.compile(r"(?:lettres?|courriers?|letters?)", re.I)
+_TABLE_APP = re.compile(r"\btableau\b.{0,80}\b(?:tri(?:able)?s? par colonnes?|triables?|filtre de recherche|"
+                        r"filtrables?|sortable|recherche instantan[ée]e)", re.I)  # fmt: skip
 
 
 def ask(words: str, attached: bool = False) -> str | None:
@@ -139,6 +148,8 @@ def ask(words: str, attached: bool = False) -> str | None:
         return "code"
     if re.search(_PY, head, re.I) and _MAKE_RX.search(head):
         return "code"
+    if _MAKE_RX.search(head[:80]) and _TABLE_APP.search(head) and not _OTHER_FILE.search(head):
+        return "code"  # « un tableau des pays avec tri par colonne et un filtre de recherche »: an interactive table
     if _WORD_FILE.search(head) and not _OTHER_FILE.search(head) and not _NOT.search(_LETTER.sub(" ", head)):
         # a Word document (« rédige un document Word », « une lettre en Word »): the canvas is the document and
         # its card downloads the .docx — one deliverable, one card (the trained tool's file would be a second one)
