@@ -1440,7 +1440,7 @@ function renderError(turn, isLast) {
   // the server's own sentence (often English, for an administrator) is only a technical detail; for the hosted
   // model, where the visitor can do nothing about it, it is not shown at all
   const raw =
-    down && hosted
+    down && turn.mode !== "user" // only one's own server's administrator can act on its sentence
       ? ""
       : [turn.error.detail, turn.error.message !== text ? turn.error.message : ""].filter(Boolean).join("\n");
   const done = turn.steps.filter((s) => s.status === "done").length;
