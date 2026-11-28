@@ -1551,23 +1551,30 @@ def test_installer_follows_the_model_start_and_names_why_it_stopped(tmp_path):
         env = {"PATH": "/usr/bin:/bin", "LOGS": str(tmp_path)}
         return subprocess.run(["sh", "-c", fns + script], capture_output=True, text=True, env=env).stdout.strip()
 
-    steps = [("", "5|Démarrage"), ("Fetching 6 files: 40%", "15|Téléchargement"),
-             ("INFO Starting to load model x", "45|Chargement"), ("INFO Loading weights took 2.1 s", "62|"),
-             ("INFO # GPU blocks: 9000", "72|"), ("INFO Capturing CUDA graph shapes", "85|"),
-             ("INFO Application startup complete.", "97|")]  # fmt: skip
-    text = ""
-    for line, want in steps:
+    # the real start log of a user's card, replayed line by line: never ahead of vLLM (the long config line with
+    # « cudagraph_mode » once sent the bar to 85 % during the load), never backwards, the load and the capture
+    # advance with vLLM's own percentages
+    lines = (Path(__file__).parent / "fixtures" / "vllm_start.log").read_text().splitlines()
+    seen, text = [], ""
+    for line in lines:
         text += line + "\n"
         log.write_text(text)
-        assert run(f'stage "{log}"').startswith(want), (line, want)
+        seen.append(int(run(f'stage "{log}"').split("|")[0]))
+    assert seen == [5, 15, 15, 15, 15, 15, 30, 30, 50, 65, 66, 70, 70, 78, 78, 86, 96, 97, 97], seen
+    assert max(seen[: lines.index(next(x for x in lines if "Loading weights took" in x))]) < 70
     for line, words in [("torch.OutOfMemoryError: CUDA out of memory", "mémoire de la carte"),
                         ("401 Client Error. Access to model adubrou/Bird-S-4B is restricted", "Hugging Face"),
                         ("OSError: [Errno 28] No space left on device", "disque plein"),
                         ("RuntimeError: No CUDA GPUs are available", "pilote NVIDIA")]:  # fmt: skip
         log.write_text("INFO x\n" + line + "\n")
         assert words in run("vllm_reason"), line
-    out = run('bar 45 "Chargement sur la carte graphique" 75')
-    assert "45 %" in out and "1 min 15 s" in out and "\033[" not in out and "█" in out and "░" in out
+    out = run('UTF8=1; bar 45 "Chargement sur la carte graphique" 75')
+    assert "45 %" in out and "1:15" in out and "\033[" not in out and "█" in out and "░" in out
+    # a narrow window: no bar, no time, one short line (a line wider than the window piles up instead of redrawing)
+    narrow = subprocess.run(["sh", "-c", fns + 'COLUMNS=50; bar 86 "Mise en route des calculs (1re fois)" 125'],
+                            capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
+                            stdin=subprocess.DEVNULL).stdout  # fmt: skip
+    assert "█" not in narrow and len(narrow.strip()) < 50
 
 
 def test_installer_sizes_vllm_to_the_graphics_card(tmp_path):

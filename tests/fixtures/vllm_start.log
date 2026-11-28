@@ -1,0 +1,19 @@
+(APIServer pid=1412) INFO 11-28 22:38:37 [startup.py:96] non-default args: {'model_tag': 'adubrou/Bird-S-4B', 'host': '127.0.0.1', 'model': 'adubrou/Bird-S-4B', 'max_model_len': 8192, 'quantization': 'fp8'}
+(APIServer pid=1412) INFO 11-28 22:38:38 [model.py:761] Resolved architecture: Qwen3_5ForConditionalGeneration
+Fetching 12 files: 100%|██████████| 12/12 [00:00<00:00, 370.68it/s]
+(APIServer pid=1412) INFO 11-28 22:38:53 [compilation.py:393] Enabled custom fusions: norm_quant, act_quant
+(EngineCore pid=2049) INFO 11-28 22:40:22 [core.py:153] Initializing a V1 LLM engine (v0.34.0) with config: model='adubrou/Bird-S-4B', device_config=cuda, compilation_config={'mode': <CompilationMode.NONE: 0>, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'use_breakable_cudagraph': True, 'cudagraph_capture_sizes': [1, 2, 4]}
+(APIServer pid=1412) INFO 11-28 22:40:43 [base.py:283] Multi-modal warmup completed in 82.280s
+(EngineCore pid=2049) INFO 11-28 22:40:52 [model_runner.py:412] Loading model from scratch...
+(EngineCore pid=2049) INFO 11-28 22:41:17 [base_loader.py:95] Initializing model took 24.904788 seconds
+Loading safetensors checkpoint shards:   0% Completed | 0/2 [00:00<?, ?it/s]Loading safetensors checkpoint shards:  50% Completed | 1/2 [01:27<01:27, 87.05s/it]
+Loading safetensors checkpoint shards: 100% Completed | 2/2 [01:41<00:00, 44.44s/it]
+(EngineCore pid=2049) INFO 11-28 22:43:02 [default_loader.py:543] Loading weights took 101.98 seconds
+(EngineCore pid=2049) INFO 11-28 22:43:20 [backends.py:610] Dynamo bytecode transform time: 9.12 s
+(EngineCore pid=2049) INFO 11-28 22:43:48 [monitor.py:34] torch.compile takes 30.5 s in total
+(EngineCore pid=2049) INFO 11-28 22:43:55 [gpu_worker.py:298] Available KV cache memory: 1.23 GiB
+(EngineCore pid=2049) INFO 11-28 22:43:55 [kv_cache_utils.py:1087] GPU KV cache size: 10,064 tokens
+Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  40%|████      | 14/35 [00:05<00:08,  2.48it/s]
+(EngineCore pid=2049) INFO 11-28 22:44:30 [gpu_model_runner.py:3480] Graph capturing finished in 25 secs
+(APIServer pid=1412) INFO 11-28 22:44:33 [api_server.py:1820] Starting vLLM API server 0 on http://127.0.0.1:8000
+(APIServer pid=1412) INFO 11-28 22:44:33 [launcher.py:46] Application startup complete.

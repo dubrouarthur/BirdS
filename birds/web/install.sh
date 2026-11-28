@@ -179,30 +179,68 @@ kill_orphan_engines() {
 }
 
 # ---- la barre de suivi du démarrage : les étapes réelles de vLLM, lues dans son journal
-# stage LOG -> "pourcentage|libellé" de l'étape la plus avancée atteinte (jamais en arrière)
+# stage LOG -> "pourcentage|libellé" : les étapes réelles de vLLM, lues dans son journal. La longue ligne de configuration
+# qu'il écrit au départ (« cudagraph_mode », « compilation_config »…) est ignorée : elle n'annonce aucune étape. Les
+# barres de vLLM (« Loading safetensors … 50% », « Capturing CUDA graphs … 40% ») font avancer la nôtre dans l'étape.
 stage() {
-  if grep -qiE "Application startup complete|Starting vLLM API server|Uvicorn running" "$1"; then echo "97|Ouverture du serveur"
-  elif grep -qiE "Capturing (CUDA )?graph|cuda ?graph|torch\.compile|Compiling" "$1"; then echo "85|Optimisation pour votre carte"
-  elif grep -qiE "KV cache|GPU blocks|Memory profiling|memory profiling" "$1"; then echo "72|Réservation de la mémoire"
-  elif grep -qiE "Loading weights took|Model loading took|Loading safetensors.*100%" "$1"; then echo "62|Modèle chargé sur la carte"
-  elif grep -qiE "Loading safetensors|Starting to load model|Loading model" "$1"; then echo "45|Chargement sur la carte graphique"
-  elif grep -qiE "Downloading|Fetching [0-9]+ files|\.safetensors.*[0-9]+%" "$1"; then echo "15|Téléchargement du modèle (la première fois)"
-  else echo "5|Démarrage de vLLM"; fi
+  log="$(tr '\r' '\n' <"$1" 2>/dev/null | grep -v -e 'with config:' -e 'non-default args' -e 'compilation_config' || true)"
+  has() { printf '%s\n' "$log" | grep -qiE "$1"; }
+  pct() { printf '%s\n' "$log" | grep -iE "$1" | tail -n 1 | grep -oE '[0-9]+%' | tail -n 1 | tr -dc 0-9; }
+  if has "Application startup complete|Starting vLLM API server|Uvicorn running|Available routes"; then
+    echo "97|Ouverture du serveur"
+  elif has "Graph capturing finished"; then
+    echo "96|Mise en route des calculs (1re fois)"
+  elif has "Capturing CUDA graph|Capturing cudagraph"; then
+    p="$(pct 'Capturing (CUDA )?graph|Capturing cudagraph')"; echo "$((80 + ${p:-0} * 16 / 100))|Mise en route des calculs (1re fois)"
+  elif has "Available KV cache memory|GPU KV cache size|# GPU blocks|Memory profiling takes"; then
+    echo "78|Réservation de la mémoire"
+  elif has "torch\.compile takes|Compiling a graph|Dynamo bytecode transform"; then
+    echo "70|Compilation (1re fois seulement)"
+  elif has "Loading weights took|Model loading took"; then
+    echo "66|Modèle chargé sur la carte"
+  elif has "Loading safetensors checkpoint shards"; then
+    p="$(pct 'Loading safetensors')"; echo "$((35 + ${p:-0} * 30 / 100))|Chargement sur la carte graphique"
+  elif has "Loading model from scratch|Starting to load model|Initializing model"; then
+    echo "30|Chargement sur la carte graphique"
+  elif has "Resolved architecture|Fetching [0-9]+ files|Multi-modal warmup"; then
+    echo "15|Lecture du modèle"
+  else
+    echo "5|Démarrage de vLLM"
+  fi
 }
-bar() {  # bar POURCENT LIBELLÉ SECONDES
-  w=28; f=$(($1 * w / 100)); e=$((w - f))
-  full=$(printf '%*s' "$f" '' | sed 's/ /█/g'); empty=$(printf '%*s' "$e" '' | sed 's/ /░/g')
-  t="$(($3 / 60)) min $(($3 % 60)) s"
-  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then printf '\r\033[K  \033[1;34m%s\033[0;2m%s\033[0m %3d %%  %s  \033[2m%s\033[0m' "$full" "$empty" "$1" "$2" "$t"
+# la largeur du terminal : une ligne plus large que la fenêtre se replie et la barre s'empile au lieu de se redessiner
+term_cols() {
+  c="$(stty size 2>/dev/null </dev/tty | awk '{print $2}' || true)"
+  [ -n "$c" ] && [ "$c" -gt 0 ] 2>/dev/null || c="${COLUMNS:-80}"
+  echo "$c"
+}
+bar() {  # bar POURCENT LIBELLÉ SECONDES — tient toujours sur une ligne
+  cols="$(term_cols)"
+  if [ "$cols" -ge 80 ]; then w=24; elif [ "$cols" -ge 66 ]; then w=12; else w=0; fi
+  f=$(($1 * w / 100)); e=$((w - f))
+  if [ -n "$UTF8" ]; then fc="█"; ec="░"; else fc="#"; ec="-"; fi
+  full=$(printf '%*s' "$f" '' | sed "s/ /$fc/g"); empty=$(printf '%*s' "$e" '' | sed "s/ /$ec/g")
+  t="$(printf '%d:%02d' $(($3 / 60)) $(($3 % 60)))"
+  [ "$w" -gt 0 ] || t=""  # fenêtre étroite : pourcentage et étape seulement
+  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+    printf '\r\033[K  \033[1;34m%s\033[0;2m%s\033[0m %3d %%  %s  \033[2m%s\033[0m' "$full" "$empty" "$1" "$2" "$t"
   elif [ -t 1 ]; then printf '\r  %s%s %3d %%  %s  %s   ' "$full" "$empty" "$1" "$2" "$t"
-  else printf '  [%s%s] %3d %%  %s  (%s)\n' "$full" "$empty" "$1" "$2" "$t"; fi
+  elif [ "$w" -gt 0 ]; then printf '  [%s%s] %3d %%  %s  (%s)\n' "$full" "$empty" "$1" "$2" "$t"
+  else printf '  %3d %%  %s\n' "$1" "$2"; fi
 }
 wait_model() {
-  i=0; best=0; last=""
+  i=0; best=0; last=""; told=""
   until up "$BASE_URL"; do
     kill -0 "$(cat "$BIRD_HOME/vllm.pid")" 2>/dev/null || { [ -t 1 ] && echo; die "vLLM s'est arrêté : $(vllm_reason). Journal : $LOGS/vllm.log"; }
     st="$(stage "$LOGS/vllm.log")"; pc="${st%%|*}"; lb="${st#*|}"
     if [ "$pc" -gt "$best" ]; then best=$pc; fi
+    # la première fois sur une carte, vLLM prépare ses calculs (plusieurs minutes) : le dire une fois, en clair
+    if [ "$best" -ge 70 ] && [ "$best" -lt 97 ] && [ -z "${told:-}" ]; then
+      told=1
+      if [ -t 1 ]; then printf '
+[K'; fi
+      say "Première fois sur cette carte : vLLM prépare et enregistre ses calculs pour elle (quelques minutes). Les prochains démarrages seront bien plus rapides."
+    fi
     # sans terminal (journal, WSL redirigé) : une ligne par étape, pas une par seconde
     if [ -t 1 ] || [ "$lb" != "$last" ]; then bar "$best" "$lb" "$i"; last="$lb"; fi
     [ $i -le 1800 ] || { [ -t 1 ] && echo; die "vLLM ne répond pas après 30 min. Journal : $LOGS/vllm.log"; }
