@@ -1,0 +1,1273 @@
+{
+ "date": "2026-11-28 22:37",
+ "where": "local",
+ "burst": 1,
+ "summary": {
+  "queries": 38,
+  "photo_queries": 37,
+  "found": 33,
+  "found_rate": 0.892,
+  "free": 33,
+  "relevant": 33,
+  "good": 33,
+  "no_photo_respected": 1,
+  "median_s": 2.63,
+  "p90_s": 9.05,
+  "banks": {
+   "Openverse": 24,
+   "Commons": 9
+  },
+  "source_status": {
+   "openverse:found": 24,
+   "openverse:none": 22,
+   "commons:none": 6,
+   "commons:found": 9,
+   "commons:429": 7,
+   "pexels:no_key": 4
+  },
+  "by_kind": {
+   "abstract": "5/5",
+   "animal": "6/7",
+   "job": "4/6",
+   "object": "9/10",
+   "place": "9/9"
+  }
+ },
+ "rows": [
+  {
+   "q": "albatros",
+   "lang": "fr",
+   "kind": "animal",
+   "photo": true,
+   "seconds": 1.87,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Albatros d'amsterdam poussin",
+   "licence": "CC BY-SA 3.0",
+   "credit": "Vincent Legendre — CC BY-SA 3.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 854,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "albatros",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 5
+     }
+    }
+   ]
+  },
+  {
+   "q": "Albatros en vol sur l'océan",
+   "lang": "fr",
+   "kind": "animal",
+   "photo": true,
+   "seconds": 3.83,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Aviasud Albatros (2)",
+   "licence": "CC BY-SA 4.0",
+   "credit": "Kakoula10 — CC BY-SA 4.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 788,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "Albatros en vol sur l'océan",
+     "status": "none",
+     "results": 0
+    },
+    {
+     "source": "commons",
+     "q": "Albatros en vol sur l'océan",
+     "status": "none",
+     "results": 0
+    },
+    {
+     "source": "openverse",
+     "q": "Albatros vol",
+     "status": "found",
+     "results": 4,
+     "why": {
+      "relevance": 1,
+      "fetch_429@upload.wikimedia.org+406@api.openverse.org": 1
+     }
+    }
+   ]
+  },
+  {
+   "q": "chaton heureux",
+   "lang": "fr",
+   "kind": "animal",
+   "photo": true,
+   "seconds": 4.28,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Son Petit Chaton by Emile Vernon",
+   "licence": "Public domain",
+   "credit": "Émile Vernon — Public domain — Wikimedia Commons",
+   "host": "commons.wikimedia.org",
+   "bank": "Commons",
+   "w": 1024,
+   "h": 1252,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "chaton heureux",
+     "status": "none",
+     "results": 1,
+     "why": {
+      "relevance": 1
+     }
+    },
+    {
+     "source": "commons",
+     "q": "chaton heureux",
+     "status": "none",
+     "results": 0
+    },
+    {
+     "source": "openverse",
+     "q": "chaton",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 10
+     }
+    },
+    {
+     "source": "commons",
+     "q": "chaton",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "relevance": 3,
+      "small": 1
+     }
+    }
+   ]
+  },
+  {
+   "q": "renard roux",
+   "lang": "fr",
+   "kind": "animal",
+   "photo": true,
+   "seconds": 0.74,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Bulles auditives sur crâne de renard roux",
+   "licence": "CC BY-SA 3.0",
+   "credit": "Totodu74 — CC BY-SA 3.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 960,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "renard roux",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "red fox in snow",
+   "lang": "en",
+   "kind": "animal",
+   "photo": true,
+   "seconds": 0.78,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Free red fox lying snow",
+   "licence": "CC0 1.0",
+   "credit": "Domaine public — CC0 1.0 — Rawpixel via Openverse",
+   "host": "www.rawpixel.com",
+   "bank": "Openverse",
+   "w": 1024,
+   "h": 746,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "red fox in snow",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "honey bee on flower",
+   "lang": "en",
+   "kind": "animal",
+   "photo": true,
+   "seconds": 2.63,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Honey bee on flower with pollen collected on rear leg",
+   "licence": "CC BY-SA 4.0",
+   "credit": "Michael Palmer — CC BY-SA 4.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1237,
+   "h": 1600,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "honey bee on flower",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 7
+     }
+    }
+   ]
+  },
+  {
+   "q": "dauphin",
+   "lang": "fr",
+   "kind": "animal",
+   "photo": true,
+   "seconds": 6.68,
+   "found": false,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "dauphin",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 7,
+      "filetype": 3
+     }
+    },
+    {
+     "source": "commons",
+     "q": "dauphin",
+     "status": "429"
+    },
+    {
+     "source": "pexels",
+     "q": "dauphin",
+     "status": "no_key"
+    }
+   ]
+  },
+  {
+   "q": "Paris skyline",
+   "lang": "en",
+   "kind": "place",
+   "photo": true,
+   "seconds": 0.47,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Paris skyline",
+   "licence": "CC BY 2.0",
+   "credit": "www.davidrosenphotography.com — CC BY 2.0 — Flickr via Openverse",
+   "host": "www.flickr.com",
+   "bank": "Openverse",
+   "w": 1024,
+   "h": 634,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "Paris skyline",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "Mont-Saint-Michel",
+   "lang": "fr",
+   "kind": "place",
+   "photo": true,
+   "seconds": 3.62,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Mont St Michel at sunrise",
+   "licence": "CC BY-SA 4.0",
+   "credit": "Lynx1211 — CC BY-SA 4.0 — Wikimedia Commons",
+   "host": "commons.wikimedia.org",
+   "bank": "Commons",
+   "w": 1280,
+   "h": 853,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "Mont-Saint-Michel",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 10
+     }
+    },
+    {
+     "source": "commons",
+     "q": "Mont-Saint-Michel",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "relevance": 1
+     }
+    }
+   ]
+  },
+  {
+   "q": "Tour Eiffel",
+   "lang": "fr",
+   "kind": "place",
+   "photo": true,
+   "seconds": 4.28,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Tour Eiffel Wikimedia Commons",
+   "licence": "Public domain",
+   "credit": "Benh LIEU SONG — Public domain — Wikimedia Commons",
+   "host": "commons.wikimedia.org",
+   "bank": "Commons",
+   "w": 864,
+   "h": 1600,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "Tour Eiffel",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 10
+     }
+    },
+    {
+     "source": "commons",
+     "q": "Tour Eiffel",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "port de Marseille",
+   "lang": "fr",
+   "kind": "place",
+   "photo": true,
+   "seconds": 1.25,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Vieux-Port de Marseille",
+   "licence": "CC BY-SA 3.0",
+   "credit": "Jddmano — CC BY-SA 3.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 960,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "port de Marseille",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "fetch_400@upload.wikimedia.org+406@api.openverse.org": 1
+     }
+    }
+   ]
+  },
+  {
+   "q": "Lyon vieille ville",
+   "lang": "fr",
+   "kind": "place",
+   "photo": true,
+   "seconds": 4.57,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Projet d'un plan général de la Ville de Lyon et de son agrandissement, dans les terrains des Brotteaux, par J.A.Morand, ",
+   "licence": "Public domain",
+   "credit": "Jean-Antoine Morand — Public domain — Wikimedia Commons",
+   "host": "commons.wikimedia.org",
+   "bank": "Commons",
+   "w": 1024,
+   "h": 1250,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "Lyon vieille ville",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 3,
+      "relevance": 7
+     }
+    },
+    {
+     "source": "commons",
+     "q": "Lyon vieille ville",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "vignoble en Bourgogne",
+   "lang": "fr",
+   "kind": "place",
+   "photo": true,
+   "seconds": 8.73,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Plaque Patrimoine Mondial Unesco Climats Vignoble Bourgogne Place Libération - Dijon (FR21) - 2022-04-16 - 1",
+   "licence": "CC BY-SA 4.0",
+   "credit": "Chabe01 — CC BY-SA 4.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1023,
+   "h": 736,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "vignoble en Bourgogne",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "sensitive": 2,
+      "relevance": 6,
+      "fetch_429@upload.wikimedia.org+406@api.openverse.org": 1,
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 1
+     }
+    },
+    {
+     "source": "commons",
+     "q": "vignoble en Bourgogne",
+     "status": "429"
+    },
+    {
+     "source": "openverse",
+     "q": "vignoble Bourgogne",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "filetype": 1
+     }
+    }
+   ]
+  },
+  {
+   "q": "forêt de pins des Landes",
+   "lang": "fr",
+   "kind": "place",
+   "photo": true,
+   "seconds": 1.34,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Forêt des Landes, flaques étincelantes au pied des pins",
+   "licence": "CC BY-SA 4.0",
+   "credit": "Marie Anne ROBERT — CC BY-SA 4.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1024,
+   "h": 768,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "forêt de pins des Landes",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "relevance": 1,
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 2
+     }
+    }
+   ]
+  },
+  {
+   "q": "mountain lake in the Alps",
+   "lang": "en",
+   "kind": "place",
+   "photo": true,
+   "seconds": 0.84,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Mountain Lake in the Alps",
+   "licence": "CC0 1.0",
+   "credit": "Domaine public — CC0 1.0 — Rawpixel via Openverse",
+   "host": "www.rawpixel.com",
+   "bank": "Openverse",
+   "w": 1024,
+   "h": 683,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "mountain lake in the Alps",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "tramway à Bordeaux",
+   "lang": "fr",
+   "kind": "place",
+   "photo": true,
+   "seconds": 0.68,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Tramway à Bordeaux",
+   "licence": "CC BY-SA 3.0",
+   "credit": "Marie-Michèle Mailhot — CC BY-SA 3.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 777,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "tramway à Bordeaux",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "cyclist delivering food to office",
+   "lang": "en",
+   "kind": "job",
+   "photo": true,
+   "seconds": 9.05,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "FGC-9 Seized from Fresno Cyclist",
+   "licence": "Public domain",
+   "credit": "Fresno County Sheriff's Office — Public domain — Wikimedia Commons",
+   "host": "commons.wikimedia.org",
+   "bank": "Commons",
+   "w": 1140,
+   "h": 641,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "cyclist delivering food to office",
+     "status": "none",
+     "results": 0
+    },
+    {
+     "source": "commons",
+     "q": "cyclist delivering food to office",
+     "status": "none",
+     "results": 0
+    },
+    {
+     "source": "openverse",
+     "q": "cyclist delivering",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 5,
+      "relevance": 3,
+      "sensitive": 2
+     }
+    },
+    {
+     "source": "commons",
+     "q": "cyclist delivering",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "relevance": 2
+     }
+    }
+   ]
+  },
+  {
+   "q": "infirmière à l'hôpital",
+   "lang": "fr",
+   "kind": "job",
+   "photo": true,
+   "seconds": 3.65,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Défilé des infirmières et agents hospitaliers de l'Hôpital Broussais - Paris octobre 1988 - 4",
+   "licence": "CC0 1.0",
+   "credit": "Basili — CC0 1.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 712,
+   "h": 464,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "infirmière à l'hôpital",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "relevance": 2,
+      "sensitive": 1,
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 3
+     }
+    }
+   ]
+  },
+  {
+   "q": "électricien au travail",
+   "lang": "fr",
+   "kind": "job",
+   "photo": true,
+   "seconds": 19.43,
+   "found": false,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "électricien au travail",
+     "status": "none",
+     "results": 0
+    },
+    {
+     "source": "commons",
+     "q": "électricien au travail",
+     "status": "429"
+    },
+    {
+     "source": "openverse",
+     "q": "électricien travail",
+     "status": "none",
+     "results": 0
+    },
+    {
+     "source": "commons",
+     "q": "électricien travail",
+     "status": "429"
+    },
+    {
+     "source": "openverse",
+     "q": "électricien",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 8,
+      "fetch_429@upload.wikimedia.org+406@api.openverse.org": 1,
+      "deadline": 1
+     }
+    },
+    {
+     "source": "commons",
+     "q": "électricien",
+     "status": "429"
+    },
+    {
+     "source": "pexels",
+     "q": "électricien au travail",
+     "status": "no_key"
+    }
+   ]
+  },
+  {
+   "q": "chef cuisinier en cuisine",
+   "lang": "fr",
+   "kind": "job",
+   "photo": true,
+   "seconds": 15.41,
+   "found": false,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "chef cuisinier en cuisine",
+     "status": "none",
+     "results": 4,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 1,
+      "relevance": 3
+     }
+    },
+    {
+     "source": "commons",
+     "q": "chef cuisinier en cuisine",
+     "status": "429"
+    },
+    {
+     "source": "openverse",
+     "q": "chef cuisinier",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "fetch_429@upload.wikimedia.org+406@api.openverse.org": 3,
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 2,
+      "deadline": 1
+     }
+    },
+    {
+     "source": "commons",
+     "q": "chef cuisinier",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "deadline": 1
+     }
+    },
+    {
+     "source": "pexels",
+     "q": "chef cuisinier en cuisine",
+     "status": "no_key"
+    }
+   ]
+  },
+  {
+   "q": "farmer with tractor in a field",
+   "lang": "en",
+   "kind": "job",
+   "photo": true,
+   "seconds": 0.82,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Farmer in tractor preparing the fields for new crops - geograph.org.uk - 8014157",
+   "licence": "CC BY-SA 2.0",
+   "credit": "Pete Cruse — CC BY-SA 2.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1024,
+   "h": 683,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "farmer with tractor in a field",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "boulangerie artisanale",
+   "lang": "fr",
+   "kind": "job",
+   "photo": true,
+   "seconds": 1.15,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Boulangerie artisanale à Shawinigan",
+   "licence": "CC BY-SA 3.0",
+   "credit": "Asclepias — CC BY-SA 3.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 791,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "boulangerie artisanale",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 2
+     }
+    }
+   ]
+  },
+  {
+   "q": "équipe en réunion",
+   "lang": "fr",
+   "kind": "abstract",
+   "photo": true,
+   "seconds": 14.46,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Equipe en réunion 2",
+   "licence": "CC0",
+   "credit": "Lion Mindset — CC0 — Wikimedia Commons",
+   "host": "commons.wikimedia.org",
+   "bank": "Commons",
+   "w": 1200,
+   "h": 1600,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "équipe en réunion",
+     "status": "none",
+     "results": 7,
+     "why": {
+      "relevance": 5,
+      "fetch_429@upload.wikimedia.org+406@api.openverse.org": 2
+     }
+    },
+    {
+     "source": "commons",
+     "q": "équipe en réunion",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "teamwork meeting",
+   "lang": "en",
+   "kind": "abstract",
+   "photo": true,
+   "seconds": 2.08,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Teamwork helps bring water to Q-West DVIDS207856",
+   "licence": "Public domain",
+   "credit": "Capt. Murray Shugars — Public domain — Wikimedia Commons",
+   "host": "commons.wikimedia.org",
+   "bank": "Commons",
+   "w": 1280,
+   "h": 873,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "teamwork meeting",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "relevance": 8,
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 2
+     }
+    },
+    {
+     "source": "commons",
+     "q": "teamwork meeting",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "cybersécurité",
+   "lang": "fr",
+   "kind": "abstract",
+   "photo": true,
+   "seconds": 2.98,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Lille - Forum international de la Cybersécurité 2023 - 4",
+   "licence": "CC BY-SA 4.0",
+   "credit": "This illustration was made by Peter Potrowl. Please credit this with : © Peter Potrowl in the immedi — CC BY-SA 4.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 853,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "cybersécurité",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "innovation",
+   "lang": "en",
+   "kind": "abstract",
+   "photo": true,
+   "seconds": 3.97,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Innovation stages",
+   "licence": "CC BY-SA 4.0",
+   "credit": "Kannika Thaimai (WMDE) — CC BY-SA 4.0 — Wikimedia Commons",
+   "host": "commons.wikimedia.org",
+   "bank": "Commons",
+   "w": 1280,
+   "h": 902,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "innovation",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 10
+     }
+    },
+    {
+     "source": "commons",
+     "q": "innovation",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "classroom with students",
+   "lang": "en",
+   "kind": "abstract",
+   "photo": true,
+   "seconds": 1.51,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Graffito in University of Lyon classroom during student revolt of 1968",
+   "licence": "CC BY-SA 3.0",
+   "credit": "GeorgeLouis — CC BY-SA 3.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 857,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "classroom with students",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 3
+     }
+    }
+   ]
+  },
+  {
+   "q": "data center servers",
+   "lang": "en",
+   "kind": "object",
+   "photo": true,
+   "seconds": 0.7,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Facebook Data Center Server Board",
+   "licence": "CC BY 2.0",
+   "credit": "Intel Free Press — CC BY 2.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 600,
+   "h": 421,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "data center servers",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 1
+     }
+    }
+   ]
+  },
+  {
+   "q": "offshore wind turbines",
+   "lang": "en",
+   "kind": "object",
+   "photo": true,
+   "seconds": 1.1,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "File:Barrow Offshore wind turbines NR.jpg",
+   "licence": "CC BY-SA 3.0",
+   "credit": "Andy Dingley, edit Muhammad — CC BY-SA 3.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 944,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "offshore wind turbines",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 2
+     }
+    }
+   ]
+  },
+  {
+   "q": "panneaux solaires sur un toit",
+   "lang": "fr",
+   "kind": "object",
+   "photo": true,
+   "seconds": 7.94,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Phare des Poulains - panneaux solaires",
+   "licence": "CC BY-SA 3.0",
+   "credit": "Patrice78500 — CC BY-SA 3.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 960,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "panneaux solaires sur un toit",
+     "status": "none",
+     "results": 1,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 1
+     }
+    },
+    {
+     "source": "commons",
+     "q": "panneaux solaires sur un toit",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "relevance": 10
+     }
+    },
+    {
+     "source": "openverse",
+     "q": "panneaux solaires",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 5,
+      "fetch_406@api.openverse.org+406@api.openverse.org": 1
+     }
+    }
+   ]
+  },
+  {
+   "q": "ordinateur portable sur un bureau",
+   "lang": "fr",
+   "kind": "object",
+   "photo": true,
+   "seconds": 1.03,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Micro ordinateur portable le PORTAL de R2E CCMC",
+   "licence": "CC BY-SA 4.0",
+   "credit": "Geneallonne — CC BY-SA 4.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 722,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "ordinateur portable sur un bureau",
+     "status": "none",
+     "results": 0
+    },
+    {
+     "source": "commons",
+     "q": "ordinateur portable sur un bureau",
+     "status": "none",
+     "results": 0
+    },
+    {
+     "source": "openverse",
+     "q": "ordinateur portable",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 1
+     }
+    }
+   ]
+  },
+  {
+   "q": "smartphone in hand",
+   "lang": "en",
+   "kind": "object",
+   "photo": true,
+   "seconds": 1.86,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "File:Black smartphone in hand (Unsplash).jpg",
+   "licence": "CC0 1.0",
+   "credit": "Dennis Cortés cortes — CC0 1.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 853,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "smartphone in hand",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "sensitive": 2,
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 5
+     }
+    }
+   ]
+  },
+  {
+   "q": "vélo cargo",
+   "lang": "fr",
+   "kind": "object",
+   "photo": true,
+   "seconds": 0.77,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Vélo-cargo",
+   "licence": "CC BY-SA 2.0",
+   "credit": "Ewa Rozkosz — CC BY-SA 2.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1024,
+   "h": 680,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "vélo cargo",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 1
+     }
+    }
+   ]
+  },
+  {
+   "q": "train à grande vitesse",
+   "lang": "fr",
+   "kind": "object",
+   "photo": true,
+   "seconds": 3.38,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "TGV Train à Grande Vitesse",
+   "licence": "CC BY 2.0",
+   "credit": "joost j. bakker from ijmuiden, the netherlands — CC BY 2.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 949,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "train à grande vitesse",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 2
+     }
+    }
+   ]
+  },
+  {
+   "q": "croissant",
+   "lang": "fr",
+   "kind": "object",
+   "photo": true,
+   "seconds": 7.75,
+   "found": false,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "croissant",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 10
+     }
+    },
+    {
+     "source": "commons",
+     "q": "croissant",
+     "status": "429"
+    },
+    {
+     "source": "pexels",
+     "q": "croissant",
+     "status": "no_key"
+    }
+   ]
+  },
+  {
+   "q": "cup of coffee",
+   "lang": "en",
+   "kind": "object",
+   "photo": true,
+   "seconds": 4.48,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "A small cup of coffee",
+   "licence": "CC BY-SA 2.0",
+   "credit": "Julius Schorzman — CC BY-SA 2.0 — Wikimedia Commons",
+   "host": "commons.wikimedia.org",
+   "bank": "Commons",
+   "w": 1280,
+   "h": 960,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "cup of coffee",
+     "status": "none",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 10
+     }
+    },
+    {
+     "source": "commons",
+     "q": "cup of coffee",
+     "status": "found",
+     "results": 10
+    }
+   ]
+  },
+  {
+   "q": "hydrogen fuel cell bus",
+   "lang": "en",
+   "kind": "object",
+   "photo": true,
+   "seconds": 0.83,
+   "found": true,
+   "free": true,
+   "relevant": true,
+   "title": "Hydrogenics fuel cell Bus",
+   "licence": "CC BY-SA 3.0",
+   "credit": "Hydrogen99 — CC BY-SA 3.0 — Wikimedia via Openverse",
+   "host": "commons.wikimedia.org",
+   "bank": "Openverse",
+   "w": 1280,
+   "h": 853,
+   "trace": [
+    {
+     "source": "openverse",
+     "q": "hydrogen fuel cell bus",
+     "status": "found",
+     "results": 10,
+     "why": {
+      "fetch_upstream:ConnectError@live.staticflickr.com+406@api.openverse.org": 1
+     }
+    }
+   ]
+  },
+  {
+   "q": "Paris bike cargo statistics",
+   "lang": "en",
+   "kind": "statistic",
+   "photo": false,
+   "seconds": 0.0,
+   "found": false,
+   "trace": []
+  }
+ ]
+}
