@@ -10,7 +10,7 @@ export const FRIENDLY_ERRORS = new Set(
     "demo invalid_model invalid_token port server timeout unreachable attachment_invalid attachment_too_long " +
     "attachment_type cross_origin image_invalid image_too_large image_too_small image_type invalid_mode " +
     "invalid_request message_too_long request_too_large too_large too_many_attachments too_many_messages " +
-    "pair_required pair_invalid pair_locked"
+    "pair_required pair_invalid pair_locked context_too_long context_full"
   ).split(" "),
 );
 

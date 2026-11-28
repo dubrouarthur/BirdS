@@ -410,7 +410,7 @@ def patch_transport(monkeypatch, handler):
         (httpx.Response(401, text="Invalid token"), "unauthorized", "jeton"),
         (httpx.Response(503, text=""), "waking", "se réveille"),
         (httpx.Response(404, text="Not Found"), "wrong_route", "/v1/completions"),
-        (httpx.Response(400, json={"error": "model not found"}), "bad_request", "nom du modèle"),
+        (httpx.Response(400, json={"error": "model not found"}), "bad_request", "rejeté la requête"),
         (httpx.Response(500, text="boom"), "server", "erreur"),
     ],
 )
