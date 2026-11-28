@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Lancement de Bird — bannière LinkedIn</title>
+<style>
+  /* LinkedIn event cover: 1776 × 444 (4:1). ?w=1584&h=396 gives the profile banner variant. */
+  :root { --navy: #0b1b3f; --night: #070f24; --ink: #f2f4f8; --soft: #b9c6e4; --blue: #8fb3ff; --eco: #7fc4a2; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: var(--w, 1776px); height: var(--h, 444px); overflow: hidden; background: var(--night); }
+  .banner {
+    position: relative; width: 100%; height: 100%; overflow: hidden; color: var(--ink);
+    font-family: Inter, "Liberation Sans", sans-serif;
+    background:
+      radial-gradient(120% 140% at 88% 10%, #1a3a86 0%, rgba(26, 58, 134, 0) 55%),
+      radial-gradient(90% 120% at 8% 110%, #12306e 0%, rgba(18, 48, 110, 0) 60%),
+      linear-gradient(115deg, var(--night) 0%, var(--navy) 55%, #0e2552 100%);
+  }
+  /* the flight: thin trails behind the bird, light and airy */
+  .trails { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .trails path { fill: none; stroke: rgba(143, 179, 255, 0.16); stroke-width: 1.4; }
+  .trails path.lead { stroke: rgba(143, 179, 255, 0.34); stroke-width: 2; }
+  .bird-big { position: absolute; right: 6.2%; top: 14%; height: 72%; opacity: 0.96; }
+  .bird-big path { fill: var(--ink); }
+  .content { position: absolute; left: 5.4%; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--h, 444px) * 0.045); width: 58%; }
+  .brand { display: flex; align-items: center; gap: 16px; }
+  .brand svg { height: calc(var(--h, 444px) * 0.105); }
+  .made { display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px 7px 10px; border: 1px solid rgba(242, 244, 248, 0.22); border-radius: 999px; font-size: calc(var(--h, 444px) * 0.038); color: var(--soft); letter-spacing: 0.01em; }
+  .flag { display: inline-flex; height: 12px; width: 18px; border-radius: 2px; overflow: hidden; }
+  .flag i { flex: 1; } .flag i:nth-child(1) { background: #2f5bd3; } .flag i:nth-child(2) { background: #f2f4f8; } .flag i:nth-child(3) { background: #e2445c; }
+  h1 { font-family: "Inter Display", Inter, sans-serif; font-weight: 800; font-size: calc(var(--h, 444px) * 0.175); line-height: 1.0; letter-spacing: -0.025em; }
+  h1 em { font-family: "Bitstream Charter", "DejaVu Serif", Georgia, serif; font-style: italic; font-weight: 400; color: var(--blue); letter-spacing: -0.01em; }
+  .tag { font-size: calc(var(--h, 444px) * 0.05); color: var(--soft); line-height: 1.35; }
+  .tag b { color: var(--ink); font-weight: 600; }
+  .when { display: inline-flex; align-items: center; gap: 18px; align-self: flex-start; padding: 12px 22px 12px 16px; border-radius: 14px; background: rgba(242, 244, 248, 0.08); border: 1px solid rgba(242, 244, 248, 0.18); }
+  .cal { display: grid; place-items: center; width: calc(var(--h, 444px) * 0.12); height: calc(var(--h, 444px) * 0.12); border-radius: 10px; background: var(--ink); color: var(--navy); line-height: 1; }
+  .cal small { font-size: calc(var(--h, 444px) * 0.026); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #1e5bd8; }
+  .cal strong { font-size: calc(var(--h, 444px) * 0.058); font-weight: 800; }
+  .when .txt { font-size: calc(var(--h, 444px) * 0.052); font-weight: 600; }
+  .when .txt span { display: block; font-size: calc(var(--h, 444px) * 0.036); font-weight: 500; color: var(--soft); margin-top: 4px; }
+  .pills { position: absolute; right: 6.4%; bottom: 9%; display: flex; gap: 10px; }
+  .pill { font-size: calc(var(--h, 444px) * 0.033); color: var(--soft); padding: 6px 14px; border-radius: 999px; background: rgba(11, 27, 63, 0.55); border: 1px solid rgba(143, 179, 255, 0.25); }
+  /* profile banner: LinkedIn's round photo covers the bottom-left quarter, so the content starts after it */
+  .profile .content { left: 27%; width: 50%; }
+  .profile .bird-big { right: 4%; height: 64%; top: 12%; }
+  .profile .pills { right: 3.2%; }
+  .profile .trails { left: 18%; }
+  .pill::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--eco); margin-right: 8px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<div class="banner">
+  <svg class="trails" viewBox="0 0 1776 444" preserveAspectRatio="none" aria-hidden="true">
+    <path class="lead" d="M560 400 C 860 360, 1100 300, 1290 230"/>
+    <path d="M480 430 C 820 400, 1080 340, 1300 262"/>
+    <path d="M640 444 C 930 410, 1160 350, 1330 290"/>
+    <path d="M760 360 C 990 330, 1150 280, 1270 205"/>
+  </svg>
+  <svg class="bird-big" viewBox="0 0 64 56" aria-hidden="true"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.1-3.4 5.7-6.9 7.4C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.9 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></svg>
+  <div class="content">
+    <div class="brand">
+      <svg viewBox="0 0 188.5 60" role="img" aria-label="Bird"><g fill="#F2F4F8" transform="translate(0 -1) scale(1.08)"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.1-3.4 5.7-6.9 7.4C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.9 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g><g color="#F2F4F8" transform="translate(80 0)"><g fill="none" stroke="currentColor" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12V48M4 12H17a8.5 8.5 0 0 1 0 17H4M17 29h2.5a9.5 9.5 0 0 1 0 19H4"/><path d="M42 26V48"/><path d="M56 26V48M56 37c0-7 5-11.5 12.5-11"/><path d="M100 12V48M100 37a11.5 11.5 0 1 0-23 0a11.5 11.5 0 1 0 23 0"/></g><circle cx="42" cy="12.5" r="5.2" stroke="none" fill="currentColor"/></g></svg>
+      <span class="made"><span class="flag" aria-hidden="true"><i></i><i></i><i></i></span>Conçu en France</span>
+    </div>
+    <h1>Bird prend son <em>envol</em></h1>
+    <p class="tag"><b>Des petits modèles pour de vrais usages.</b> Taillé pour le bureau, sobre par défaut.</p>
+    <div class="when">
+      <div class="cal"><small>déc.</small><strong>15</strong></div>
+      <div class="txt">Mardi 15 décembre · 19 h<span>Soirée de lancement</span></div>
+    </div>
+  </div>
+  <div class="pills"><span class="pill">Petit, exprès</span><span class="pill">4× moins d'électricité</span><span class="pill">Vous gardez la main</span></div>
+</div>
+<script>
+  const q = new URLSearchParams(location.search);
+  if (q.get("w")) document.documentElement.style.setProperty("--w", q.get("w") + "px");
+  if (q.get("h")) document.documentElement.style.setProperty("--h", q.get("h") + "px");
+  if (q.get("layout") === "profile") document.querySelector(".banner").classList.add("profile");
+</script>
+</body>
+</html>

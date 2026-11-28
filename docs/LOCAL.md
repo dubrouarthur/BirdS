@@ -12,8 +12,9 @@ bird-s.vercel.app, ouvrez le lien que la commande affiche (« Depuis bird-s.verc
 appairé, rien à taper.
 
 **Carte graphique.** vLLM sert le modèle sur la carte NVIDIA (CUDA ; sous WSL, via le pilote NVIDIA de Windows, rien
-à installer de plus). Le script lit la carte (`nvidia-smi`) et règle vLLM sur sa mémoire : 8 Go → poids en 8 bits
-(`--quantization fp8`) et contexte de 8 192 jetons, 12 à 16 Go → contexte de 16 384, au-delà → réglages par défaut ;
+à installer de plus). Le script lit la carte (`nvidia-smi`) et règle vLLM sur sa mémoire : 8 à 11 Go → la version compacte
+`adubrou/Bird-S-4B-FP8` (5,5 Go, FP8 natif de vLLM ; cartes Ampere ou plus récentes, accès vérifié après la connexion
+Hugging Face), sinon poids en 8 bits au chargement (`--quantization fp8`), contexte de 8 192 jetons, 12 à 16 Go → contexte de 16 384, au-delà → réglages par défaut ;
 moins de 6 Go → il le dit et propose un serveur existant. Sans carte NVIDIA, il n'installe pas vLLM (qui ne
 démarrerait pas) et se branche sur LM Studio ou Ollama s'ils tournent. Une fois le modèle prêt, il vérifie que la
 mémoire de la carte est bien occupée (« Accélération graphique active ») et lance Bird avec `--measure-gpu` :

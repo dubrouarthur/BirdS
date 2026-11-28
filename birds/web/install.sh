@@ -24,7 +24,9 @@
 set -eu
 
 BIRD_HOME="${BIRD_HOME:-$HOME/.bird}"
+BIRD_MODEL_ASKED="${BIRD_MODEL:-}"  # a model chosen by the user is never replaced
 BIRD_MODEL="${BIRD_MODEL:-adubrou/Bird-S-4B}"
+BIRD_MODEL_FP8="adubrou/Bird-S-4B-FP8"
 BIRD_PORT="${BIRD_PORT:-8765}"
 BIRD_REPO="${BIRD_REPO:-https://github.com/dubrouarthur/BirdS.git}"
 BIRD_REF="${BIRD_REF:-ccr-f7b26c02-9v78gg}"
@@ -73,11 +75,21 @@ BIRD
       ;;
   esac
   printf '%b\n   Bird  %b·  conçu en France%b\n' "$r" "$d" "$r"
-  printf '%b   Votre IA, chez vous. Sans abonnement.%b\n\n' "$d" "$r"
+  printf '%b   Des petits modèles pour de vrais usages.%b\n\n' "$d" "$r"
 }
 banner
 
+# step N/4 TITRE : un repère par étape, comme un assistant d'installation
+UTF8=""
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *UTF-8* | *utf8* | *UTF8* | *utf-8*) UTF8=1 ;; esac
+step() {
+  if [ -n "$UTF8" ]; then line="────"; else line="----"; fi
+  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then printf '\n\033[2m%s\033[0m \033[1;34m%s\033[0m  \033[1m%s\033[0m\n' "$line" "$1" "$2"
+  else printf '\n%s %s  %s\n' "$line" "$1" "$2"; fi
+}
+
 # ---- 1. prérequis
+step 1/4 "Votre machine"
 command -v curl >/dev/null 2>&1 || die "curl est requis."
 command -v git >/dev/null 2>&1 || die "git est requis (https://git-scm.com)."
 PY=""
@@ -92,6 +104,7 @@ chmod 700 "$LOGS" # bird.log holds the pairing code of Bird local: this user onl
 ok "Prérequis : $($PY --version), git, curl"
 
 # ---- 2. Bird
+step 2/4 "Bird"
 if [ -d "$APP/.git" ]; then
   say "Mise à jour de Bird…"
   git -C "$APP" fetch -q --depth 1 origin "$BIRD_REF" && git -C "$APP" checkout -q -B bird FETCH_HEAD
@@ -131,6 +144,38 @@ gpu_detect() {
   GPU_NAME="$(printf '%s' "$line" | cut -d, -f1 | sed 's/^ *//; s/ *$//')"
   GPU_MB="$(printf '%s' "$line" | cut -d, -f2 | tr -dc 0-9)"
   [ -n "$GPU_MB" ] || GPU_MB=0
+}
+
+# stop_previous_vllm : le vLLM d'un essai précédent de ce script (fichier vllm.pid, ou la même commande sur le même port)
+stop_previous_vllm() {
+  old="$(cat "$BIRD_HOME/vllm.pid" 2>/dev/null || true)"
+  # tous les vLLM de ce compte, moteurs orphelins compris (« VLLM::EngineCore » d'un essai interrompu) : la carte et
+  # la mémoire vive ne peuvent porter qu'un modèle
+  pids="$old $(pgrep -u "$(id -u)" -f "vllm serve|VLLM::|vllm\.entrypoints" 2>/dev/null | grep -vx "$$" || true)"
+  found=""
+  for p in $pids; do
+    if kill -0 "$p" 2>/dev/null; then kill "$p" 2>/dev/null; found=1; fi
+  done
+  rm -f "$BIRD_HOME/vllm.pid"
+  [ -n "$found" ] || return 0
+  say "Arrêt des autres vLLM de cette machine (un seul modèle à la fois sur la carte)…"
+  n=0
+  for p in $pids; do
+    while kill -0 "$p" 2>/dev/null && [ $n -lt 30 ]; do sleep 1; n=$((n + 1)); done
+    kill -9 "$p" 2>/dev/null || true
+  done
+  return 0
+}
+
+# kill_orphan_engines : un moteur vLLM (« VLLM::… ») dont le serveur n'existe plus garde la mémoire de la carte ;
+# ceux d'un serveur vivant ne sont jamais touchés
+kill_orphan_engines() {
+  ps -u "$(id -u)" -o pid= -o ppid= -o args= 2>/dev/null | while read -r pid ppid args; do
+    case "$args" in VLLM::*) ;; *) continue ;; esac
+    parent="$(ps -o args= -p "$ppid" 2>/dev/null || true)"
+    case "$parent" in *vllm* | *VLLM*) ;; *) kill "$pid" 2>/dev/null && say "Moteur vLLM orphelin arrêté (pid $pid)." ;; esac
+  done
+  return 0
 }
 
 # ---- la barre de suivi du démarrage : les étapes réelles de vLLM, lues dans son journal
@@ -184,13 +229,21 @@ install_failed() {
 }
 
 # ---- 3. le modèle (vLLM)
-GPU_NAME=""; GPU_MB=0; NVSMI=""; VLLM_ARGS=""
+step 3/4 "Le modèle"
+GPU_NAME=""; GPU_MB=0; NVSMI=""; VLLM_ARGS=""; FP8_WANTED=""
 if [ -n "${BIRD_VLLM_URL:-}" ]; then
   BASE_URL="${BIRD_VLLM_URL%/}"
   up "$BASE_URL" || die "Aucun serveur compatible OpenAI ne répond sur $BASE_URL."
   ok "Serveur du modèle existant : $BASE_URL"
 else
   BASE_URL="http://127.0.0.1:$VLLM_PORT/v1"
+  # un vLLM qui sert un AUTRE modèle sur ce port : l'arrêter, puis démarrer Bird
+  served="$(curl -fsS -m 3 "$BASE_URL/models" 2>/dev/null | grep -o '"id": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')"
+  if [ -n "$served" ] && [ "$served" != "$BIRD_MODEL" ]; then
+    say "Un autre modèle ($served) occupe le port $VLLM_PORT."
+    stop_previous_vllm
+  fi
+  kill_orphan_engines
   if up "$BASE_URL"; then
     ok "vLLM tourne déjà sur $BASE_URL"
     gpu_detect  # pour mesurer l'empreinte sur la carte
@@ -206,12 +259,18 @@ else
     fi
   fi
   if [ -n "$GPU_NAME" ] && ! up "$BASE_URL"; then
-    say "Carte graphique : $GPU_NAME ($((GPU_MB / 1024)) Go) — le modèle tournera dessus."
+    say "Carte graphique : $GPU_NAME ($(((GPU_MB + 512) / 1024)) Go) — le modèle tournera dessus."
     # réglages selon la mémoire de la carte : le modèle (~8 Go) et son contexte doivent y tenir
     if [ "$GPU_MB" -lt 6000 ]; then
-      die "La carte $GPU_NAME a $((GPU_MB / 1024)) Go : il en faut au moins 6 pour le modèle. Utilisez un serveur existant avec BIRD_VLLM_URL."
+      die "La carte $GPU_NAME a $(((GPU_MB + 512) / 1024)) Go : il en faut au moins 6 pour le modèle. Utilisez un serveur existant avec BIRD_VLLM_URL."
     elif [ "$GPU_MB" -lt 11000 ]; then
-      VLLM_ARGS="--quantization fp8 --max-model-len 8192"  # poids en 8 bits (~4 Go) : tient sur 8 Go
+      # la version compacte publiée (FP8 natif, 5,5 Go : téléchargement et chargement deux fois plus légers) si la
+      # carte la lit (génération Ampere ou plus récente) ; sinon le modèle complet, quantifié au chargement
+      cc="$("$NVSMI" --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n 1 | tr -dc 0-9.)"
+      VLLM_ARGS="--quantization fp8 --max-model-len 8192"  # poids en 8 bits au chargement : tient sur 8 Go
+      # la version compacte publiée (FP8 natif, 5,5 Go) si la carte la lit (Ampere ou plus récente) : vérifiée après
+      # la connexion à Hugging Face, avec vos droits (le dépôt peut être privé)
+      if [ -z "$BIRD_MODEL_ASKED" ] && [ "${cc%%.*}" -ge 8 ] 2>/dev/null; then FP8_WANTED=1; fi
     elif [ "$GPU_MB" -lt 20000 ]; then
       VLLM_ARGS="--max-model-len 16384"
     else
@@ -248,13 +307,31 @@ else
       fi
     fi
     # le téléchargement (~8 Go, une seule fois) avec sa propre barre de progression, avant le démarrage
-    say "Téléchargement du modèle $BIRD_MODEL (une seule fois, ~8 Go)…"
+    if [ -n "${FP8_WANTED:-}" ] && "$VLLM_VENV/bin/python" -c "import sys; from huggingface_hub import model_info; model_info(sys.argv[1])" "$BIRD_MODEL_FP8" >/dev/null 2>&1; then
+      BIRD_MODEL="$BIRD_MODEL_FP8"
+      VLLM_ARGS="--max-model-len 8192"
+      say "Version compacte de Bird pour votre carte : $BIRD_MODEL (5,5 Go au lieu de 9)."
+    fi
+    say "Téléchargement du modèle $BIRD_MODEL (une seule fois)…"
     "$VLLM_VENV/bin/hf" download "$BIRD_MODEL" >/dev/null \
       || die "Téléchargement du modèle impossible : vérifiez votre connexion et votre accès au modèle (hf auth login)."
+    # un démarrage précédent encore en cours (commande relancée, fenêtre fermée) : l'arrêter, jamais deux modèles
+    # sur la même carte
+    stop_previous_vllm
+    # la mémoire vive : les poids (~8 Go) passent par elle pour aller sur la carte
+    ram_mb="$(awk '/MemAvailable/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)"
+    if [ -n "$ram_mb" ] && [ "$ram_mb" -lt 3000 ]; then
+      if in_wsl; then
+        say "Peu de mémoire vive disponible pour WSL ($((ram_mb / 1024)) Go) : le chargement sera lent. Fermez des applications Windows, ou donnez plus de mémoire à WSL (fichier %UserProfile%\\.wslconfig : [wsl2] memory=8GB, puis wsl --shutdown)."
+      else
+        say "Peu de mémoire vive disponible ($((ram_mb / 1024)) Go) : le chargement sera lent. Fermez des applications pour l'accélérer."
+      fi
+    fi
     say "Démarrage du modèle $BIRD_MODEL sur la carte graphique…"
     # HF_TOKEN, s'il est défini, est lu par vLLM depuis l'environnement : il n'est jamais écrit sur le disque ni affiché
     # shellcheck disable=SC2086  # VLLM_ARGS: words chosen above, never user input
-    nohup "$VLLM_VENV/bin/vllm" serve "$BIRD_MODEL" --host 127.0.0.1 --port "$VLLM_PORT" $VLLM_ARGS \
+    # --max-num-seqs 8 : une seule personne s'en sert ; moins de mémoire réservée et un démarrage plus court
+    nohup "$VLLM_VENV/bin/vllm" serve "$BIRD_MODEL" --host 127.0.0.1 --port "$VLLM_PORT" --max-num-seqs 8 $VLLM_ARGS \
       >"$LOGS/vllm.log" 2>&1 &
     echo $! >"$BIRD_HOME/vllm.pid"
     wait_model
@@ -277,6 +354,7 @@ REPLY="$(curl -fsS -m 120 -X POST "$BASE_URL/chat/completions" -H "Content-Type:
 ok "Le modèle $MODEL_ID répond : « $REPLY »"
 
 # ---- 4. Bird, sur votre machine uniquement
+step 4/4 "Démarrage"
 cd "$APP"
 if [ -f scripts/bird_local.py ]; then
   set -- "$VENV/bin/python" scripts/bird_local.py --vllm-url "$BASE_URL" --port "$BIRD_PORT" --no-browser
@@ -286,6 +364,9 @@ else
   set -- "$VENV/bin/python" scripts/serve.py --base-url "$BASE_URL" --model "$MODEL_ID" --api-key local \
     --host 127.0.0.1 --port "$BIRD_PORT"
 fi
+# un Bird local d'un essai précédent garde le port : l'arrêter d'abord
+oldbird="$(cat "$BIRD_HOME/bird.pid" 2>/dev/null || true)"
+if [ -n "$oldbird" ] && kill -0 "$oldbird" 2>/dev/null; then kill "$oldbird" 2>/dev/null; sleep 2; fi
 nohup "$@" >"$LOGS/bird.log" 2>&1 &
 echo $! >"$BIRD_HOME/bird.pid"
 i=0
@@ -306,14 +387,29 @@ EOF
 chmod +x "$BIRD_HOME/stop.sh"
 
 URL="http://127.0.0.1:$BIRD_PORT/"
-ok "Bird tourne sur votre machine : $URL"
 # the page served by Bird local needs no code; the hosted chat gets a ready-made link (the code in its fragment)
 LINK="$(sed -n 's/.*\(https:[^ ]*#bird-local=[0-9]*:[A-Z0-9-]*\).*/\1/p' "$LOGS/bird.log" 2>/dev/null | head -n 1)"
-[ -n "$LINK" ] && echo "   Depuis bird-s.vercel.app, ouvrez : $LINK"
-echo "   Journaux : $LOGS   ·   Arrêter : sh $BIRD_HOME/stop.sh"
-echo "   Le modèle seul, en API compatible OpenAI :"
-echo "     curl -X POST \"$BASE_URL/chat/completions\" -H \"Content-Type: application/json\" \\"
-echo "       --data '{\"model\": \"$MODEL_ID\", \"messages\": [{\"role\": \"user\", \"content\": \"Bonjour\"}]}'"
+# le panneau final : ce qu'il faut retenir, sans rien d'autre autour
+if [ -n "$UTF8" ]; then TOP="╭─"; BAR="│"; BOT="╰─"; else TOP="+-"; BAR="|"; BOT="+-"; fi
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then P_B='\033[1;34m'; P_D='\033[2m'; P_H='\033[1m'; P_0='\033[0m'; else P_B=''; P_D=''; P_H=''; P_0=''; fi
+# row LIBELLÉ VALEUR : libellés alignés en caractères (printf compte les octets : « Modèle » en a un de plus)
+row() {
+  n=$(printf '%s' "$1" | wc -m | tr -dc 0-9); pad=$((15 - ${n:-0})); [ "$pad" -ge 1 ] || pad=1
+  printf "  ${P_B}%s${P_0}  ${P_D}%s${P_0}%*s%s\n" "$BAR" "$1" "$pad" "" "$2"
+}
+echo
+printf "  ${P_B}%s${P_0} ${P_H}%s${P_0}\n" "$TOP" "Bird est prêt sur votre machine"
+printf "  ${P_B}%s${P_0}\n" "$BAR"
+row "Ouvrir" "$URL"
+[ -n "$LINK" ] && row "Depuis le web" "$LINK"
+row "Modèle" "$MODEL_ID${GPU_NAME:+ · $GPU_NAME}"
+row "Arrêter" "sh $BIRD_HOME/stop.sh"
+row "Journaux" "$LOGS"
+printf "  ${P_B}%s${P_0}\n" "$BAR"
+printf "  ${P_B}%s${P_0} ${P_D}%s${P_0}\n" "$BAR" "API compatible OpenAI pour vos outils :"
+printf "  ${P_B}%s${P_0}   curl %s/chat/completions -H 'Content-Type: application/json' %s\n" "$BAR" "$BASE_URL" '\'
+printf "  ${P_B}%s${P_0}     -d '{\"model\": \"%s\", \"messages\": [{\"role\": \"user\", \"content\": \"Bonjour\"}]}'\n" "$BAR" "$MODEL_ID"
+printf "  ${P_B}%s${P_0}\n\n" "$BOT"
 if [ -n "${BIRD_NO_BROWSER:-}" ]; then :  # Windows (WSL) opens the page itself
 elif command -v open >/dev/null 2>&1; then open "$URL" >/dev/null 2>&1 || true
 elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL" >/dev/null 2>&1 || true

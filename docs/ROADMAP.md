@@ -120,5 +120,27 @@ Format : nom — pourquoi — source — effort.
 - Ultra recherche (bêta, comptes autorisés) : des centaines d'itérations par tranches reprises, journal forensique,
   garde-fous RGPD (pas de profilage de personnes privées).
 - Connecteurs (`docs/research/connectors-design-2026-11.md`) : correctifs de sécurité d'abord, puis Microsoft 365 en lecture.
+- **Versions compressées de Bird S 4B pour les PC (Bird local uniquement ; la production garde le modèle complet).**
+  Après les chantiers en cours. Pourquoi : sur une carte de 8 Go, vLLM quantifie aujourd'hui au chargement et lit
+  d'abord les 8,5 Go de poids en mémoire vive (102 s de chargement constatés sous WSL avec 1 Go libre).
+  - **Fait (28/11)** : `adubrou/Bird-S-4B-FP8` (5,5 Go, FP8 natif de vLLM par blocs 128×128, vision et petites couches
+    inchangées ; `scripts/quantize_fp8.py`), dépôt **privé** comme le modèle complet. Qualité face au modèle complet :
+    99,3 % du même mot suivant, KL 0,0055 (`docs/measures/fp8-quality-2026-11-28.json`). L'installateur le prend sur
+    les cartes de 8 à 11 Go si l'accès est accordé. Reste : test réel sous vLLM sur une carte (fait par le premier
+    utilisateur), et décision public / privé.
+  - `adubrou/Bird-S-4B-GGUF` (Q4_K_M ~3 Go, Q8_0, + projecteur vision `mmproj`) : PC sans NVIDIA, Mac, AMD, via
+    Ollama / LM Studio / llama.cpp (`ollama run hf.co/adubrou/Bird-S-4B-GGUF:Q4_K_M`). llama.cpp convertit déjà
+    l'architecture du modèle (`Qwen3_5ForConditionalGeneration`, vérifié le 28/11).
+  - W4A16 (GPTQ/AWQ, cartes de 6 Go) : calibration nécessaire, coût et durée à chiffrer avant de lancer.
+  - Conversion sur CPU (sans coût) ; qualité mesurée avant/après sur un jeu fixe (perplexité sur un texte français,
+    échantillon du banc Bird : JSON, appels d'outils, langue) ; chiffres notés avant toute publication.
+  - À décider par le propriétaire : dépôts publics (installation sans compte Hugging Face, recommandé pour les PC)
+    ou privés ; publication seulement après son accord.
+  - Puis `install.sh` / `install.ps1` choisissent la version selon la carte détectée : ≥ 12 Go → modèle complet ;
+    8-11 Go → FP8 ; sans NVIDIA → GGUF ; fiche Hugging Face au ton de Bird (légèreté, liberté d'installer, conçu en
+    France ; LICENSE Apache-2.0 d'origine conservé).
+- Fiche Hugging Face de `adubrou/Bird-S-4B` (publique) à réécrire au ton de Bird avant toute communication : elle
+  donne aujourd'hui le matériel, l'énergie d'entraînement et des formules d'auto-dénigrement (« Bird sait qu'il est
+  petit »), contraires aux règles du projet. Avec l'accord du propriétaire.
 
 Références : `docs/research/competitors-2026-11.md`.

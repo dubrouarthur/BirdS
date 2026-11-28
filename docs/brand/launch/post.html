@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Lancement de Bird — visuel de post LinkedIn</title>
+<style>
+  /* LinkedIn feed: 1080 × 1350 (4:5, the tallest the feed shows) ; ?w=1200&h=1200 gives the square variant */
+  :root { --w: 1080px; --h: 1350px; --u: calc(var(--w) / 100); --navy: #0b1b3f; --night: #050b1c; --ink: #f2f4f8;
+          --soft: #b9c6e4; --blue: #8fb3ff; --glow: #3d6dff; --eco: #7fc4a2; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: var(--w); height: var(--h); overflow: hidden; background: var(--night); }
+  .post { position: relative; width: 100%; height: 100%; overflow: hidden; color: var(--ink);
+    font-family: Inter, "Liberation Sans", sans-serif;
+    background:
+      radial-gradient(70% 45% at 68% 30%, rgba(61, 109, 255, 0.55) 0%, rgba(61, 109, 255, 0) 70%),
+      radial-gradient(90% 60% at 10% 100%, rgba(30, 91, 216, 0.35) 0%, rgba(30, 91, 216, 0) 70%),
+      linear-gradient(180deg, #071233 0%, var(--navy) 48%, var(--night) 100%); }
+  /* a few stars, fixed (no randomness: the same image every time) */
+  .stars { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .stars circle { fill: #ffffff; }
+  .trail { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .trail path { fill: none; stroke-linecap: round; }
+  .bird { position: absolute; left: 55%; top: 9.5%; width: 35%; filter: drop-shadow(0 0 calc(var(--u) * 4) rgba(143, 179, 255, 0.55)); }
+  .bird path { fill: var(--ink); }
+  .top { position: absolute; left: 7%; top: 5.5%; display: flex; align-items: center; gap: calc(var(--u) * 1.6); }
+  .top svg { height: calc(var(--u) * 5.4); }
+  .made { display: inline-flex; align-items: center; gap: calc(var(--u) * 1); padding: calc(var(--u) * 0.7) calc(var(--u) * 1.5) calc(var(--u) * 0.7) calc(var(--u) * 1.1);
+    border: 1px solid rgba(242, 244, 248, 0.25); border-radius: 999px; font-size: calc(var(--u) * 2.1); color: var(--soft); }
+  .flag { display: inline-flex; height: calc(var(--u) * 1.3); width: calc(var(--u) * 2); border-radius: 2px; overflow: hidden; }
+  .flag i { flex: 1; } .flag i:nth-child(1) { background: #2f5bd3; } .flag i:nth-child(2) { background: #f2f4f8; } .flag i:nth-child(3) { background: #e2445c; }
+  .main { position: absolute; left: 7%; right: 7%; bottom: 7%; display: flex; flex-direction: column; gap: calc(var(--u) * 3); }
+  .kicker { font-size: calc(var(--u) * 2.6); font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--blue); }
+  h1 { font-family: "Inter Display", Inter, sans-serif; font-weight: 800; font-size: calc(var(--u) * 9.6); line-height: 0.98; letter-spacing: -0.03em; }
+  h1 em { font-family: "Bitstream Charter", "DejaVu Serif", Georgia, serif; font-style: italic; font-weight: 400; color: var(--blue); letter-spacing: -0.01em; }
+  .lead { font-size: calc(var(--u) * 3.1); line-height: 1.38; color: var(--soft); max-width: 92%; }
+  .lead b { color: var(--ink); font-weight: 600; }
+  .lead .nw { white-space: nowrap; }
+  .row { display: flex; align-items: stretch; gap: calc(var(--u) * 2); margin-top: calc(var(--u) * 1); }
+  .when { display: flex; align-items: center; gap: calc(var(--u) * 2); flex: 1; padding: calc(var(--u) * 2) calc(var(--u) * 2.6) calc(var(--u) * 2) calc(var(--u) * 2);
+    border-radius: calc(var(--u) * 2); background: rgba(242, 244, 248, 0.09); border: 1px solid rgba(242, 244, 248, 0.2); }
+  .cal { display: grid; place-items: center; flex: none; width: calc(var(--u) * 9.5); height: calc(var(--u) * 9.5); border-radius: calc(var(--u) * 1.4); background: var(--ink); color: var(--navy); line-height: 1; }
+  .cal small { font-size: calc(var(--u) * 1.9); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: #1e5bd8; }
+  .cal strong { font-size: calc(var(--u) * 4.6); font-weight: 800; }
+  .when .txt { font-size: calc(var(--u) * 3.2); font-weight: 700; line-height: 1.15; white-space: nowrap; }
+  .when .txt span { display: block; font-size: calc(var(--u) * 2.5); font-weight: 500; color: var(--soft); margin-top: calc(var(--u) * 0.6); }
+  .cta { display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 1.2); padding: 0 calc(var(--u) * 3.4); border-radius: calc(var(--u) * 2);
+    background: var(--ink); color: var(--navy); font-size: calc(var(--u) * 3); font-weight: 700; white-space: nowrap; }
+  .cta svg { width: calc(var(--u) * 3); height: calc(var(--u) * 3); }
+  .pills { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 1.2); }
+  .pill { font-size: calc(var(--u) * 2.2); color: var(--soft); padding: calc(var(--u) * 0.7) calc(var(--u) * 1.7); border-radius: 999px; background: rgba(11, 27, 63, 0.6); border: 1px solid rgba(143, 179, 255, 0.28); }
+  .pill::before { content: ""; display: inline-block; width: calc(var(--u) * 0.8); height: calc(var(--u) * 0.8); border-radius: 50%; background: var(--eco); margin-right: calc(var(--u) * 0.9); vertical-align: middle; }
+  /* square: the bird smaller and higher, the text a touch smaller */
+  .square .bird { left: 58%; top: 7%; width: 30%; }
+  .square h1 { font-size: calc(var(--u) * 7.6); }
+  .square .lead { font-size: calc(var(--u) * 2.9); }
+  .square .main { gap: calc(var(--u) * 2.4); bottom: 6%; }
+</style>
+</head>
+<body>
+<div class="post">
+  <svg class="stars" viewBox="0 0 1000 1250" preserveAspectRatio="none" aria-hidden="true">
+    <circle cx="90" cy="230" r="1.6" opacity=".55"/><circle cx="210" cy="140" r="1.1" opacity=".4"/><circle cx="330" cy="290" r="1.4" opacity=".35"/>
+    <circle cx="420" cy="120" r="1" opacity=".5"/><circle cx="880" cy="110" r="1.5" opacity=".5"/><circle cx="950" cy="320" r="1.1" opacity=".4"/>
+    <circle cx="160" cy="380" r="1.2" opacity=".3"/><circle cx="560" cy="60" r="1.3" opacity=".45"/><circle cx="770" cy="560" r="1" opacity=".3"/>
+    <circle cx="60" cy="520" r="1.4" opacity=".3"/><circle cx="300" cy="470" r="1" opacity=".25"/><circle cx="930" cy="610" r="1.2" opacity=".3"/>
+  </svg>
+  <svg class="trail" viewBox="0 0 1000 1250" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#8fb3ff" stop-opacity="0"/><stop offset="1" stop-color="#8fb3ff" stop-opacity=".75"/></linearGradient></defs>
+    <path d="M-20 700 C 200 640, 420 520, 560 380" stroke="url(#g)" stroke-width="3"/>
+    <path d="M-20 760 C 220 700, 440 580, 580 420" stroke="url(#g)" stroke-width="1.6" opacity=".7"/>
+    <path d="M-20 640 C 180 590, 390 480, 545 350" stroke="url(#g)" stroke-width="1.2" opacity=".55"/>
+  </svg>
+  <svg class="bird" viewBox="0 0 64 56" aria-hidden="true"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.1-3.4 5.7-6.9 7.4C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.9 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></svg>
+  <div class="top">
+    <svg viewBox="0 0 188.5 60" role="img" aria-label="Bird"><g fill="#F2F4F8" transform="translate(0 -1) scale(1.08)"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.1-3.4 5.7-6.9 7.4C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.9 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g><g color="#F2F4F8" transform="translate(80 0)"><g fill="none" stroke="currentColor" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12V48M4 12H17a8.5 8.5 0 0 1 0 17H4M17 29h2.5a9.5 9.5 0 0 1 0 19H4"/><path d="M42 26V48"/><path d="M56 26V48M56 37c0-7 5-11.5 12.5-11"/><path d="M100 12V48M100 37a11.5 11.5 0 1 0-23 0a11.5 11.5 0 1 0 23 0"/></g><circle cx="42" cy="12.5" r="5.2" stroke="none" fill="currentColor"/></g></svg>
+    <span class="made"><span class="flag" aria-hidden="true"><i></i><i></i><i></i></span>Conçu en France</span>
+  </div>
+  <div class="main">
+    <p class="kicker">Soirée de lancement</p>
+    <h1>Le 15 décembre,<br>Bird prend<br>son <em>envol.</em></h1>
+    <p class="lead"><b>Des petits modèles pour de vrais usages.</b> Vos mails, présentations, documents et recherches, avec <b class="nw">4× moins d'électricité</b>.</p>
+    <div class="row">
+      <div class="when"><div class="cal"><small>déc.</small><strong>15</strong></div><div class="txt">Mardi 15 décembre · 19&nbsp;h<span>Découvrez Bird en avant-première</span></div></div>
+      <div class="cta">Je m'inscris<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h11M11 5l5 5-5 5"/></svg></div>
+    </div>
+    <div class="pills"><span class="pill">Petit, exprès</span><span class="pill">Taillé pour le bureau</span><span class="pill">Vous gardez la main</span></div>
+  </div>
+</div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const r = document.documentElement.style;
+  if (q.get("w")) r.setProperty("--w", q.get("w") + "px");
+  if (q.get("h")) r.setProperty("--h", q.get("h") + "px");
+  if (q.get("w") && q.get("w") === q.get("h")) document.querySelector(".post").classList.add("square");
+</script>
+</body>
+</html>
