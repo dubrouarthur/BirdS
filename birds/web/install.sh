@@ -231,7 +231,10 @@ bar() {  # bar POURCENT LIBELLÉ SECONDES — tient toujours sur une ligne
 wait_model() {
   i=0; best=0; last=""; told=""
   until up "$BASE_URL"; do
-    kill -0 "$(cat "$BIRD_HOME/vllm.pid")" 2>/dev/null || { [ -t 1 ] && echo; die "vLLM s'est arrêté : $(vllm_reason). Journal : $LOGS/vllm.log"; }
+    if ! kill -0 "$(cat "$BIRD_HOME/vllm.pid" 2>/dev/null || echo 0)" 2>/dev/null; then
+      if [ -t 1 ]; then echo; fi
+      return 1
+    fi
     st="$(stage "$LOGS/vllm.log")"; pc="${st%%|*}"; lb="${st#*|}"
     if [ "$pc" -gt "$best" ]; then best=$pc; fi
     # la première fois sur une carte, vLLM prépare ses calculs (plusieurs minutes) : le dire une fois, en clair
@@ -249,13 +252,41 @@ wait_model() {
   bar 100 "Prêt" "$i"
   if [ -t 1 ]; then echo; fi
 }
-# la raison d'un arrêt de vLLM, en une phrase (sinon la dernière ligne du journal)
+# start_vllm ARGS : le serveur du modèle, en arrière-plan, journal neuf
+start_vllm() {
+  # shellcheck disable=SC2086  # ARGS: words chosen by this script, never user input
+  # --max-num-seqs 8 : une seule personne s'en sert ; moins de mémoire réservée et un démarrage plus court
+  nohup "$VLLM_VENV/bin/vllm" serve "$BIRD_MODEL" --host 127.0.0.1 --port "$VLLM_PORT" --max-num-seqs 8 $1 \
+    >"$LOGS/vllm.log" 2>&1 &
+  echo $! >"$BIRD_HOME/vllm.pid"
+}
+# la raison d'un arrêt de vLLM, en une phrase : la cause racine, jamais « Engine core initialization failed »
 vllm_reason() {
-  if grep -qiE "out of memory|CUDA out of memory|insufficient.*memory" "$LOGS/vllm.log"; then echo "mémoire de la carte insuffisante (fermez les jeux et applications 3D, puis relancez)"
-  elif grep -qiE "401|403|gated|Access to model|not authorized|Repository Not Found" "$LOGS/vllm.log"; then echo "accès au modèle refusé par Hugging Face (connectez-vous avec un compte autorisé : hf auth login)"
-  elif grep -qiE "No space left" "$LOGS/vllm.log"; then echo "disque plein. $(space_hint)"
-  elif grep -qiE "No CUDA GPUs|CUDA driver|libcuda|nvidia driver" "$LOGS/vllm.log"; then echo "pilote NVIDIA introuvable (mettez à jour le pilote ; sous Windows, celui de Windows suffit pour WSL)"
-  else tail -n 1 "$LOGS/vllm.log" | cut -c1-200; fi
+  L="$LOGS/vllm.log"
+  if grep -qiE "CUDA out of memory|torch\.OutOfMemoryError|OutOfMemoryError: CUDA" "$L"; then
+    echo "mémoire de la carte insuffisante (fermez les jeux et applications 3D, puis relancez)"
+  elif grep -qiE "No available memory for the cache blocks|larger than the (maximum number of tokens|available KV cache)|KV cache is needed" "$L"; then
+    echo "contexte trop grand pour la mémoire de la carte"
+  elif grep -qiE "401 Client Error|403 Client Error|GatedRepoError|Access to model|RepositoryNotFoundError|not authorized" "$L"; then
+    echo "accès au modèle refusé par Hugging Face (connectez-vous avec un compte autorisé : hf auth login)"
+  elif grep -qiE "No space left" "$L"; then
+    echo "disque plein. $(space_hint)"
+  elif grep -qiE "No CUDA GPUs|CUDA driver|libcuda|nvidia driver|NVIDIA driver" "$L"; then
+    echo "pilote NVIDIA introuvable (mettez à jour le pilote ; sous Windows, celui de Windows suffit pour WSL)"
+  elif grep -qiE "Failed core proc\(s\): \{\}|died unexpectedly|exitcode=-9|Killed|SIGKILL" "$L" \
+    && ! grep -iE "Error|Exception" "$L" | grep -viE "Engine core initialization failed|Failed core proc|See root cause|warning" | grep -q .; then
+    # le moteur arrêté net, sans erreur écrite : le système l'a tué, presque toujours faute de mémoire vive
+    ram="$(awk '/MemTotal/ {print int($2 / 1048576 + 0.5)}' /proc/meminfo 2>/dev/null || true)"
+    if in_wsl; then
+      echo "le système a arrêté vLLM, faute de mémoire vive (WSL dispose de ${ram:-?} Go). Relancez la commande depuis PowerShell : elle propose de donner plus de mémoire à WSL"
+    else
+      echo "le système a arrêté vLLM, faute de mémoire vive (${ram:-?} Go). Fermez des applications, puis relancez"
+    fi
+  else
+    # la dernière vraie erreur écrite par vLLM, pas sa phrase de conclusion
+    grep -iE "Error|Exception" "$L" | grep -viE "Engine core initialization failed|Failed core proc|See root cause|warning" \
+      | tail -n 1 | sed 's/^([^)]*) //; s/^[A-Z]* [0-9-]* [0-9:]* \[[^]]*\] //' | cut -c1-200
+  fi
 }
 
 install_failed() {
@@ -305,7 +336,7 @@ else
       # la version compacte publiée (FP8 natif, 5,5 Go : téléchargement et chargement deux fois plus légers) si la
       # carte la lit (génération Ampere ou plus récente) ; sinon le modèle complet, quantifié au chargement
       cc="$("$NVSMI" --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -n 1 | tr -dc 0-9.)"
-      VLLM_ARGS="--quantization fp8 --max-model-len 8192"  # poids en 8 bits au chargement : tient sur 8 Go
+      VLLM_ARGS="--quantization fp8 --max-model-len 8192 --max-num-seqs 4"  # poids en 8 bits au chargement : tient sur 8 Go
       # la version compacte publiée (FP8 natif, 5,5 Go) si la carte la lit (Ampere ou plus récente) : vérifiée après
       # la connexion à Hugging Face, avec vos droits (le dépôt peut être privé)
       if [ -z "$BIRD_MODEL_ASKED" ] && [ "${cc%%.*}" -ge 8 ] 2>/dev/null; then FP8_WANTED=1; fi
@@ -347,7 +378,7 @@ else
     # le téléchargement (~8 Go, une seule fois) avec sa propre barre de progression, avant le démarrage
     if [ -n "${FP8_WANTED:-}" ] && "$VLLM_VENV/bin/python" -c "import sys; from huggingface_hub import model_info; model_info(sys.argv[1])" "$BIRD_MODEL_FP8" >/dev/null 2>&1; then
       BIRD_MODEL="$BIRD_MODEL_FP8"
-      VLLM_ARGS="--max-model-len 8192"
+      VLLM_ARGS="--max-model-len 8192 --max-num-seqs 4"
       say "Version compacte de Bird pour votre carte : $BIRD_MODEL (5,5 Go au lieu de 9)."
     fi
     say "Téléchargement du modèle $BIRD_MODEL (une seule fois)…"
@@ -368,11 +399,21 @@ else
     say "Démarrage du modèle $BIRD_MODEL sur la carte graphique…"
     # HF_TOKEN, s'il est défini, est lu par vLLM depuis l'environnement : il n'est jamais écrit sur le disque ni affiché
     # shellcheck disable=SC2086  # VLLM_ARGS: words chosen above, never user input
-    # --max-num-seqs 8 : une seule personne s'en sert ; moins de mémoire réservée et un démarrage plus court
-    nohup "$VLLM_VENV/bin/vllm" serve "$BIRD_MODEL" --host 127.0.0.1 --port "$VLLM_PORT" --max-num-seqs 8 $VLLM_ARGS \
-      >"$LOGS/vllm.log" 2>&1 &
-    echo $! >"$BIRD_HOME/vllm.pid"
-    wait_model
+    start_vllm "$VLLM_ARGS"
+    if ! wait_model; then
+      why="$(vllm_reason)"
+      case "$why" in
+        mémoire\ de\ la\ carte* | contexte*)
+          # la carte n'a pas assez de place : un second essai, plus sobre (contexte 4 096, sans graphes de calcul)
+          say "La carte manque de place pour ces réglages : nouvel essai en mode sobre (contexte 4 096, sans graphes de calcul)…"
+          cp "$LOGS/vllm.log" "$LOGS/vllm.first.log" 2>/dev/null || true
+          VLLM_ARGS="$(printf '%s' "$VLLM_ARGS" | sed 's/--max-model-len [0-9]*//; s/--max-num-seqs [0-9]*//') --max-model-len 4096 --max-num-seqs 2 --enforce-eager"
+          start_vllm "$VLLM_ARGS"
+          wait_model || die "vLLM s'est arrêté : $(vllm_reason). Journal : $LOGS/vllm.log"
+          ;;
+        *) die "vLLM s'est arrêté : $why. Journal : $LOGS/vllm.log" ;;
+      esac
+    fi
     ok "Modèle prêt sur $BASE_URL"
     # preuve que le modèle est bien sur la carte : sa mémoire est occupée par le serveur
     used="$("$NVSMI" --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | head -n 1 | tr -dc 0-9)"

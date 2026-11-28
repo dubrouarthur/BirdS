@@ -1565,7 +1565,19 @@ def test_installer_follows_the_model_start_and_names_why_it_stopped(tmp_path):
     for line, words in [("torch.OutOfMemoryError: CUDA out of memory", "mémoire de la carte"),
                         ("401 Client Error. Access to model adubrou/Bird-S-4B is restricted", "Hugging Face"),
                         ("OSError: [Errno 28] No space left on device", "disque plein"),
-                        ("RuntimeError: No CUDA GPUs are available", "pilote NVIDIA")]:  # fmt: skip
+                        ("RuntimeError: No CUDA GPUs are available", "pilote NVIDIA"),
+                        # a user's 8 GB card (Windows, WSL): the KV cache had no room left after the CUDA graphs
+                        ("(EngineCore pid=1266) ERROR 11-28 23:30:19 [core.py:1757] ValueError: No available memory for"
+                         " the cache blocks. The extensible KV cache already takes all device memory left\n"
+                         "RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}",
+                         "contexte trop grand"),
+                        # the engine killed by the system, nothing written: memory
+                        ("RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}",
+                         "faute de mémoire vive"),
+                        # anything else: vLLM's last real error, never its closing sentence
+                        ("(EngineCore pid=7) ERROR 11-28 [x.py:1] KeyError: 'rope_scaling'\n"
+                         "RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {1}",
+                         "KeyError: 'rope_scaling'")]:  # fmt: skip
         log.write_text("INFO x\n" + line + "\n")
         assert words in run("vllm_reason"), line
     out = run('UTF8=1; bar 45 "Chargement sur la carte graphique" 75')
@@ -1683,3 +1695,13 @@ def test_installer_takes_the_compact_fp8_model_on_8_gb_cards_and_ends_on_a_clear
                          capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}).stdout  # fmt: skip
     lines = out.splitlines()
     assert lines[0].index("x") == lines[1].index("y"), out
+
+
+def test_installer_retries_vllm_lighter_when_the_card_is_full():
+    """The KV cache found no room on an 8 GB card: one automatic second start in a sober mode (4 096 context, two
+    conversations, no CUDA graphs), never a raw « Engine core initialization failed »."""
+    with TestClient(create_app(settings())) as client:
+        sh = client.get("/install.sh").text
+    assert "mémoire\\ de\\ la\\ carte* | contexte*)" in sh
+    assert "--max-model-len 4096 --max-num-seqs 2 --enforce-eager" in sh and 'cp "$LOGS/vllm.log" "$LOGS/vllm.first.log"' in sh
+    assert sh.count("start_vllm \"$VLLM_ARGS\"") == 2 and "--max-num-seqs 4" in sh
