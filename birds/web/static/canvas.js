@@ -2082,7 +2082,7 @@ function slide(doc, b, index, layout, sections) {
         foot(),
       );
     case "image-grid":
-      return shell(h("div", { class: `cv-grid n${imgs.length}` }, imgs.slice(0, 4).map((p) => picture(doc, b, p))));
+      return shell(h("div", { class: `cv-imggrid n${imgs.length}` }, imgs.slice(0, 4).map((p) => picture(doc, b, p))));
     case "chart":
       return shell(
         h(
