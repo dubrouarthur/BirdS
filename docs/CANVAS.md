@@ -623,3 +623,69 @@ Pexels n'est pas sous licence libre ; chaque vignette nomme la sienne). `tests/e
    dans `deploy/searxng/settings.yml` ; ils ne donnent pas la licence, donc Bird ne s'en sert pas pour des images à
    publier. Piste si les originaux Flickr restent refusés à l'hébergeur : le proxy d'images de SearXNG (route
    `/image`, signée par `SEARXNG_SECRET`) depuis l'adresse de l'instance.
+## 13. Le code : le kit de Bird, modèles de pages, patrons et sources (28/11/2026)
+
+Code : `birds/canvas/codekit/` (`kit.css`, `templates/<famille>/`, `patterns.py`, `sources.py`, le choix et le
+contexte dans `__init__.py`), `birds/canvas/turn.py` (message du tour, `kit.css` ajouté), `birds/web/canvas_web.py`
+(`pick_kit`, outils du tour, cadre d'aperçu). Mesure : `scripts/code_eval.py --live https://bird-s.vercel.app`
+(15 demandes fixes) et `scripts/code_check.cjs` (le vrai cadre `/canvas/frame`). Tests : `tests/test_codekit.py`,
+`tests/e2e/canvas_codekit.spec.js`.
+
+**Ce qui aide un petit modèle à écrire une belle page :**
+
+- **`kit.css`, le système de design de Bird**, ajouté par le harnais à toute page créée et relié en premier (les
+  styles de la page passent après et gagnent) : variables, thème clair / sombre selon le système, typographie,
+  focus visible, mouvement réduit, composants accessibles (en-tête et menu mobile, héros, cartes, chiffres clés,
+  fiche, graphiques SVG, tableau triable, onglets, `<dialog>`, accordéon, interrupteur, frise, encadrés). Le
+  modèle ne l'écrit jamais ; il n'est ni montré ni réécrit sur un tour de modification. Une variable définie par
+  elle-même (`--bg: var(--bg)`, vue en production : tout le texte disparaissait en sombre) est retirée par le
+  harnais.
+- **11 modèles de pages** (landing, minisite, page produit, tableau de bord, formulaire, convertisseur,
+  calculatrice, mini-jeu, portfolio, événement, météo) : index.html + style.css + script.js complets, sans avis,
+  note ni ancien prix inventés à recopier. Chacun passe `code_check` : rendu, 0 erreur, 360 px, contraste AA en
+  clair et en sombre, accessibilité 5/5, sa fonction (graphique, tri, validation, conversion…).
+- **20 patrons** (`patterns.py`) : extraits courts et accessibles, sans réseau.
+- **Les sources** (`sources.py`) : une référence HTML / CSS / JS / accessibilité, et 7 API publiques sans clé
+  (Open-Meteo CC BY 4.0, geo.api.gouv.fr et API Adresse Licence Ouverte 2.0, Wikipédia CC BY-SA 4.0, REST Countries
+  MPL 2.0, Frankfurter MIT / BCE, Nager.Date MIT) avec appel, champs à lire et réponse d'exemple.
+
+**La contrainte réelle de l'aperçu.** Le cadre `/canvas/frame` n'a aucun réseau (`connect-src 'none'`, images
+`data:` / `blob:` seulement) et aucun relais serveur n'est prévu pour les pages. Donc : une page qui lit une API
+embarque sa réponse d'exemple, l'affiche avec la note « Aperçu hors ligne : données d'exemple » et lit l'API une
+fois publiée. Dans le cadre, `fetch` échoue tout de suite avec « Aperçu sans réseau » (pas d'erreur CSP muette), et
+une image en ligne devient un cadre « Image en ligne : visible une fois la page publiée » au lieu d'une icône
+cassée ; le code téléchargé garde la vraie adresse.
+
+**Le modèle décide.** Pour une nouvelle page, un appel court contraint par schéma (`codekit.schema()` : les noms du
+catalogue en énumérations) répond `{"template": "dashboard", "patterns": ["data-table"], "apis": []}` ; la réponse
+est validée (`codekit.check`). Les règles (`codekit.hint`) ne sont qu'indices dans l'invite et repli si l'appel
+échoue. Le tour reçoit le modèle choisi, les extraits, les API, la référence et les règles ; la réponse peut aller
+jusqu'à 3 200 jetons. Sur ce tour, seuls `web_search`, `read_page`, `read_file` restent offerts et pré-appelables : en
+production, « tableau de bord des ventes » partait en `make_chart` et « page météo » en `get_weather`, puis le
+modèle répondait dans le chat au lieu d'écrire la page. Le chat nomme la base : « Base : modèle « Tableau de bord »
+du kit Bird · données : open-meteo (CC BY 4.0) ». Cas fixes : `router_data.CODEKIT_CASES` (24, règles 24/24) ;
+entraînement : `build_tools_mix.codekit_records` (tâche « codekit », gabarits tenus à l'écart, phrases d'évaluation
+bannies). L'ouverture du canevas reste décidée par les indices de `intents.ask` (familles de pages ajoutées :
+banc 2715 → 2743/2743 avant fusion, 2770/2770 après).
+
+**Mesure, production, 15 demandes fixes, sans boucle de correction** (`docs/measures/code-eval-2026-11-28-before.json`,
+`…-after.json`). Le serveur du modèle est tombé pendant la mesure « après » (`endpoint_down`) : 9 demandes mesurées,
+comparées aux mêmes 9 d'avant.
+
+| sur les 9 mêmes demandes                   | avant | après                                                        |
+| ------------------------------------------ | ----- | ------------------------------------------------------------ |
+| canevas de code ouvert                     | 2/9   | **7/9**                                                      |
+| page rendue, sans erreur JS ni blocage CSP | 2/9   | **7/9**                                                      |
+| 360 px sans défilement horizontal          | 1/9   | **7/9**                                                      |
+| mode sombre suivi                          | 0/9   | **6/9**                                                      |
+| contraste AA clair et sombre               | 2/9   | **6/9** (7/9 avec la correction `--x: var(--x)`, revérifiée) |
+| accessibilité de base 5/5                  | 2/9   | **6/9** (7/9 idem)                                           |
+| qualité visuelle (0-5, moyenne sur 9)      | 0,56  | **3,44**                                                     |
+| fonction attendue (sonde)                  | 2/9   | **6/9**                                                      |
+| temps médian                               | 9,6 s | 32,3 s (une page entière au lieu d'un refus)                 |
+
+Sur les 15 demandes avant : canevas 6/15, sombre 0/15, qualité moyenne 0,93. Les 2 pages manquantes après (tableau
+de bord, météo) sont la cause corrigée ensuite (outils du tour) ; les 6 demandes non mesurées (tarifs, minisite
+Lychaons, calculatrice, jeu, portfolio, événement) et ces 2 corrections attendent le redémarrage du serveur du
+modèle pour la mesure live. Captures regardées : e2e `canvas_codekit.spec.js` (minisite Lychaons, site vitrine,
+tableau de bord ; clair / sombre ; 360 px et bureau) et les pages de production (landing, produit, tableau).

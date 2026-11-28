@@ -239,3 +239,11 @@ def test_a_variable_defined_by_itself_is_dropped_not_the_page():
     style = out[-1]["text"]
     assert "var(--bg)" not in style and "--ink:" not in style and "--tone: #a8642a" in style
     assert "color: var(--ink)" in style  # a use of the variable stays
+
+
+@pytest.mark.parametrize("name", [t.name for t in K.TEMPLATES])
+def test_no_template_teaches_an_invented_proof(name):
+    """Live 28/11: the product page copied the template's « ★★★★★ 4,6 · 128 avis » and its struck-out old price.
+    A template shows structure, never a rating, a review or a former price to copy."""
+    html = {f["name"]: f["text"] for f in K.template_files(name)}["index.html"]
+    assert "★" not in html and "<s>" not in html and "<s " not in html and "avis client" not in html.lower()
