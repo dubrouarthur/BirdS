@@ -3,7 +3,6 @@
 import {
   $,
   activeMode,
-  activeModel,
   announce,
   b64ToBytes,
   button,
@@ -21,8 +20,11 @@ import {
   toast,
   uid,
   modelLabel,
+  modelState,
   localPair,
 } from "./core.js";
+import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
+import { errorText, retryAfter } from "./errors.js";
 import { wire as wireRich } from "./richcode.js";
 import {
   editUser,
@@ -70,7 +72,7 @@ import * as cx from "./conversation.js"; // versions, inline edit, documents in 
 import * as kept from "./keep.js"; // PDFs, office files and image thumbnails kept across a reload (IndexedDB)
 import { cleanTitle, contextDocs, convText, findIn, fork, switchVersion, validGroup } from "./conversation-data.js";
 
-import { installRouting, localizeEvent, openPairDialog, refreshLocal } from "./local.js"; // Bird local (docs/LOCAL.md)
+import { installRouting, localOffered, localizeEvent, openPairDialog, refreshLocal } from "./local.js"; // Bird local (docs/LOCAL.md)
 import { loadAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
 let planTimer = 0; // the plan card's countdown (Auto, high confidence)
 let teamDone = false; // a team finished while the tab was hidden: « ✓ » in the tab title
@@ -749,6 +751,8 @@ const closeDrawer = () => isNarrow() && setSidebar(false);
 // ------------------------------------------------------------------ views and chrome
 
 function showView(view) {
+  if (view !== "settings") state.userPanel = false; // an unfinished « Mon propre serveur » draft is dropped
+  closeModelMenu(false);
   state.view = view;
   for (const name of ["chat", "footprint", "settings", "about"])
     $(`view-${name}`).hidden = name !== view;
@@ -780,14 +784,24 @@ function updateTop() {
   const model = isDemo()
     ? `${modelLabel()} · ${t("demo.badge")}`
     : modelLabel();
-  $("model-name").textContent = model;
-  $("btn-model").classList.toggle("is-demo", isDemo());
-  $("btn-model").classList.toggle("is-local", activeMode() === "local" || !!state.health?.bird_local);
-  const label = t("nav.model", {
-    model: isDemo() ? model : `${model} (${activeModel()})`,
-  });
-  $("btn-model").setAttribute("aria-label", label);
-  $("btn-model").title = label;
+  // the dot says the real state of the model (TURN-07): ready, waking up, paused, or a server still to set up
+  const ms = modelState();
+  const pill = $("btn-model");
+  $("model-name").textContent = ms === "setup" ? `${modelLabel()} · ${t("model.setup")}` : model;
+  pill.classList.toggle("is-demo", isDemo());
+  pill.classList.toggle("is-local", activeMode() === "local" || !!state.health?.bird_local);
+  const cls = { ready: "is-ready", waking: "is-waking", down: "is-asleep", setup: "is-setup" }[ms];
+  for (const c of ["is-ready", "is-waking", "is-asleep", "is-setup"]) {
+    pill.classList.toggle(c, c === cls);
+    $("btn-menu").classList.toggle(c, c === cls); // on a phone the pill is hidden: the dot sits on the menu button
+  }
+  const said = t(`model.state.${ms === "down" ? "asleep" : ms}`, { model: isDemo() ? model : modelLabel() });
+  pill.setAttribute("aria-label", `${said}. ${t("mm.open")}`);
+  pill.title = said;
+  pill.setAttribute("aria-haspopup", "menu");
+  pill.setAttribute("aria-expanded", String(!!$("model-menu")));
+  $("btn-menu").dataset.state = said;
+  syncStatusLine(ms);
   const deliv = allDeliverables(state.conv);
   $("btn-deliverables").hidden = !deliv.length || state.view !== "chat";
   $("deliverables-n").textContent = deliv.length ? String(deliv.length) : "";
@@ -805,7 +819,11 @@ function syncTitle() {
   const waking = state.busy && last?.live?.state === "waking";
   // a team that finished while the tab was hidden: a mark in the tab title until the user comes back
   const mark = teamDone && document.hidden ? "✓ " : "";
-  document.title = waking && document.hidden ? `${t("title.waking")} · ${base}` : mark + base;
+  if (!document.hidden) backMark = false;
+  // « Me prévenir »: the tab says Bird is waking up, then that it is back (the message went on its own)
+  if (state.waitTurn) document.title = `${t("title.waking")} · ${base}`;
+  else if (backMark) document.title = `${t("title.back")} · ${base}`;
+  else document.title = waking && document.hidden ? `${t("title.waking")} · ${base}` : mark + base;
 }
 
 function applyTheme() {
@@ -845,27 +863,14 @@ function renderEmpty() {
   const empty = $("empty");
   const turns = state.conv?.turns || [];
   empty.hidden = turns.length > 0;
+  syncPlaceholder();
   if (turns.length) return;
-  const withDoc = (state.conv?.attachments || []).length > 0;
-  const set = withDoc
-    ? [
-        ["doc.summary", "read_file"],
-        ["doc.minutes", "make_document"],
-        ["doc.email", "draft_email"],
-        ["doc.slides", "make_slides"],
-      ]
-    : [
-        ["email", "draft_email"],
-        ["minutes", "make_document"],
-        ["slides", "make_slides"],
-        ["search", "web_search"],
-      ];
-  $("examples-title").textContent = t(
-    withDoc ? "empty.examples.doc" : "empty.examples",
-  );
+  // with a document attached, the actions that apply to it (the same catalogue, filtered), sent as they are
+  const docActions = withDoc() ? qa.ACTIONS.filter((a) => a.doc) : [];
+  $("examples-title").textContent = t("qa.withdoc");
   $("demo-note").hidden = !isDemo();
   $("examples").replaceChildren(
-    ...set.map(([key, ico]) =>
+    ...docActions.map((a) =>
       h(
         "li",
         null,
@@ -874,22 +879,17 @@ function renderEmpty() {
           {
             class: "chip",
             type: "button",
-            "data-example": key,
-            // without a document, a starter fills the composer with a short form to complete (the slash
-            // templates) instead of sending a canned request into a throwaway conversation; with a
-            // document, the action applies to it and is sent as is
-            title: withDoc ? t(`ex.${key}.prompt`) : t(`slash.${STARTER[key]}.hint`),
-            "aria-label": withDoc
-              ? `${t(`ex.${key}.title`)} — ${t(`ex.${key}.prompt`)}`
-              : `${t(`ex.${key}.title`)} — ${t("ex.starter.aria", { what: t(`slash.${STARTER[key]}.hint`) })}`,
-            onclick: () => (withDoc ? send(t(`ex.${key}.prompt`)) : pickSlash(STARTER[key])),
+            "data-example": `doc.${a.key}`,
+            title: t(`qa.${a.key}.doc`),
+            "aria-label": `${t(`qa.${a.key}`)} — ${t(`qa.${a.key}.doc`)}`,
+            onclick: () => send(t(`qa.${a.key}.doc`)),
           },
-          h("span", { class: "chip-icon" }, icon(ico)),
+          h("span", { class: "chip-icon" }, icon(a.icon)),
           h(
             "span",
             { class: "chip-text" },
-            h("span", { class: "chip-title", text: t(`ex.${key}.title`) }),
-            h("span", { class: "chip-prompt", text: withDoc ? t(`ex.${key}.prompt`) : t(`ex.${key}.starter`) }),
+            h("span", { class: "chip-title", text: t(`qa.${a.key}`) }),
+            h("span", { class: "chip-prompt", text: t(`qa.${a.key}.doc`) }),
           ),
         ),
       ),
@@ -1304,23 +1304,15 @@ async function onFiles(files) {
   input().focus();
 }
 
-// slash-style quick actions
-const STARTER = { email: "mail", minutes: "cr", slides: "pres", search: "search" }; // empty-state chip -> template
-const SLASH = [
-  ["mail", "draft_email"],
-  ["cr", "make_document"],
-  ["pres", "make_slides"],
-  ["search", "web_search"],
-];
+// quick actions: the one catalogue (quick-actions.js) behind « / », « + Outils » and the starter cards
 let slashIndex = 0;
+let slashBrowse = false; // « + Outils » (or « Plus d'outils »): the whole list, whatever is typed
+const withDoc = () => (state.conv?.attachments || []).length > 0;
 function slashMatches() {
+  if (slashBrowse) return qa.slashList("", t, { withDoc: withDoc() });
   const value = input().value;
   if (!/^\/[^\s]*$/.test(value)) return null;
-  const q = value.slice(1).toLowerCase();
-  return SLASH.filter(
-    ([key]) =>
-      key.startsWith(q) || t(`slash.${key}`).toLowerCase().startsWith(q),
-  );
+  return qa.slashList(value.slice(1), t, { withDoc: withDoc() });
 }
 function updateSlash() {
   const menu = $("slash-menu");
@@ -1328,49 +1320,297 @@ function updateSlash() {
   const open = !!matches && matches.length > 0 && !state.busy;
   menu.hidden = !open;
   input().setAttribute("aria-expanded", String(open));
-  if (!open) return input().removeAttribute("aria-activedescendant");
+  $("btn-tools")?.setAttribute("aria-expanded", String(open));
+  if (!open) {
+    slashBrowse = false;
+    return input().removeAttribute("aria-activedescendant");
+  }
   slashIndex = Math.min(slashIndex, matches.length - 1);
   menu.replaceChildren(
-    h("p", { class: "eyebrow", text: t("slash.title") }),
+    h("p", { class: "eyebrow", text: t(withDoc() ? "qa.withdoc" : "qa.title") }),
     h(
       "ul",
-      { role: "listbox", id: "slash-list", "aria-label": t("slash.title") },
-      matches.map(([key, ico], i) =>
+      { role: "listbox", id: "slash-list", "aria-label": t("qa.title") },
+      matches.map((a, i) =>
         h(
           "li",
           {
             role: "option",
-            id: `slash-${key}`,
-            class: i === slashIndex ? "is-active" : "",
+            id: `slash-${a.key}`,
+            class: `${i === slashIndex ? "is-active" : ""}${a.featured ? " is-featured" : ""}`,
             "aria-selected": String(i === slashIndex),
-            onmousedown: (e) => (e.preventDefault(), pickSlash(key)),
+            onmousedown: (e) => (e.preventDefault(), pickSlash(a.key)),
           },
-          h("span", { class: "chip-icon" }, icon(ico)),
-          h("span", { class: "slash-name", text: `/${key}` }),
-          h("span", { class: "slash-title", text: t(`slash.${key}`) }),
-          h("span", { class: "slash-hint", text: t(`slash.${key}.hint`) }),
+          h("span", { class: "chip-icon" }, icon(a.icon)),
+          h("span", { class: "slash-name", text: `/${a.cmd}` }),
+          h("span", { class: "slash-title", text: t(`qa.${a.key}`) }),
+          h("span", { class: "slash-hint", text: t(`qa.${a.key}.p`) }),
         ),
       ),
     ),
   );
-  input().setAttribute(
-    "aria-activedescendant",
-    `slash-${matches[slashIndex][0]}`,
-  );
+  input().setAttribute("aria-activedescendant", `slash-${matches[slashIndex].key}`);
+  menu.querySelector(".is-active")?.scrollIntoView({ block: "nearest" });
 }
+/** « + Outils »: the whole catalogue above the message box, keyboard ready (arrows, Enter, Escape). */
+function openTools() {
+  if (state.busy) return;
+  slashBrowse = !$("slash-menu").hidden && slashBrowse ? false : true;
+  slashIndex = 0;
+  updateSlash();
+  input().focus();
+}
+/** An action fills the message box with its request and selects the part to make one's own (never sent as is,
+ * except with a document attached: « Résumer ce document » applies to it). */
 function pickSlash(key) {
+  slashBrowse = false;
   const el = input();
-  const tpl = t(`slash.${key}.tpl`);
-  el.value = tpl;
+  const tpl = qa.template(key, t, { withDoc: withDoc() && !!qa.byKey(key)?.doc });
+  if (tpl.send) {
+    el.value = "";
+    updateSlash();
+    send(tpl.text);
+    return;
+  }
+  el.value = tpl.text;
   autosize();
   updateComposer();
+  updateSlash();
   el.focus();
-  const firstBlank = tpl.search(/: ?$/m); // put the caret on the first field left to fill
-  const pos = firstBlank >= 0 ? tpl.indexOf("\n", firstBlank) : -1;
-  el.setSelectionRange(
-    pos >= 0 ? pos : tpl.length,
-    pos >= 0 ? pos : tpl.length,
+  el.setSelectionRange(tpl.from, tpl.to);
+}
+
+// the placeholder of an empty chat shows three concrete requests in turn (one of them a site); fixed when the
+// person asked for less motion
+let phTimer = 0;
+let phI = 0;
+function syncPlaceholder() {
+  const el = input();
+  clearInterval(phTimer);
+  phTimer = 0;
+  if ((state.conv?.turns || []).length) {
+    el.placeholder = t("composer.placeholder");
+    return;
+  }
+  const show = () => (el.placeholder = t(qa.PLACEHOLDERS[phI % qa.PLACEHOLDERS.length]));
+  show();
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  phTimer = setInterval(() => {
+    if (document.hidden || el.value || document.activeElement === el) return;
+    phI += 1;
+    show();
+  }, 4500);
+}
+
+// ------------------------------------------------------------------ the model: state, menu, pauses (TURN-01/07)
+
+/** The calm line above the message box while the hosted model wakes up or is paused. */
+function syncStatusLine(ms = modelState()) {
+  const line = $("model-status");
+  if (!line) return;
+  const show = state.view === "chat" && (ms === "waking" || ms === "down");
+  line.hidden = !show;
+  if (!show) return line.replaceChildren();
+  line.className = `model-status is-${ms === "down" ? "asleep" : "waking"}`;
+  line.replaceChildren(
+    h("span", { class: "model-status-dot", "aria-hidden": "true" }),
+    h("span", { text: t(ms === "down" ? "status.down" : "status.waking") }),
+    ms === "down" &&
+      state.health?.modes?.demo &&
+      h("button", { class: "link", type: "button", text: t("status.demo"), onclick: () => useDemoNow() }),
   );
+}
+
+/** « Essayer en mode démo »: the demo for this visit (never saved), the last message sent there. */
+function useDemoNow(turn) {
+  state.demoNow = true;
+  stopWaiting(false);
+  refreshAll();
+  toast(t("demo.note"), "ok");
+  const i = turn ? state.conv?.turns.indexOf(turn) : -1;
+  if (i >= 0 && i === state.conv.turns.length - 1) regenerate(i);
+  else input().focus({ preventScroll: true });
+}
+
+let waitTimer = 0;
+let backMark = false; // the tab title says « Bird est de retour » until the tab is seen again
+/** « Me prévenir »: the health is asked every 30 s; when the hosted model is ready, the message goes on its own. */
+function waitForModel(turn) {
+  const conv = state.conv;
+  state.waitTurn = turn.id;
+  clearTimeout(waitTimer);
+  const check = async () => {
+    try {
+      const response = await fetch("/api/health", { cache: "no-store" });
+      const health = await response.json();
+      if (state.health) state.health.model_state = health.model_state;
+      if (health.model_state === "ready") {
+        state.modelTrouble = null;
+        stopWaiting(false);
+        backMark = document.hidden;
+        const i = state.conv === conv ? conv.turns.indexOf(turn) : -1;
+        announce(t("error.notify.sent"));
+        if (i >= 0 && i === conv.turns.length - 1 && !state.busy) regenerate(i);
+        else refreshAll();
+        return;
+      }
+    } catch {
+      /* the next check */
+    }
+    waitTimer = setTimeout(check, 30000);
+  };
+  waitTimer = setTimeout(check, 30000);
+  announce(t("error.notify.on"));
+  renderConversation();
+  syncTitle();
+}
+function stopWaiting(redraw = true) {
+  clearTimeout(waitTimer);
+  waitTimer = 0;
+  state.waitTurn = null;
+  if (redraw) {
+    renderConversation();
+    syncTitle();
+  }
+}
+
+let rateTimer = 0;
+let rateTick = 0;
+/** After the turn: the model's state for the dot, and the automatic retry once a 429's countdown is over. */
+function afterTurn(turn) {
+  if (turn.mode === "server" || turn.mode === "user") {
+    if (turn.status === "done") state.modelTrouble = null;
+    else if (turn.status === "error" && ["waking", "endpoint_down", "unreachable"].includes(turn.error?.code))
+      state.modelTrouble = turn.error.code === "waking" ? "waking" : "down";
+  }
+  if (turn.status === "error" && turn.error?.retryAt) {
+    const conv = state.conv;
+    clearTimeout(rateTimer);
+    clearInterval(rateTick);
+    announce(t("error.rate.wait", { s: Math.ceil((turn.error.retryAt - Date.now()) / 1000) }));
+    rateTick = setInterval(() => {
+      for (const el of document.querySelectorAll("[data-until]")) {
+        const s = Math.max(0, Math.ceil((Number(el.dataset.until) - Date.now()) / 1000));
+        el.textContent = t("error.rate.wait", { s });
+      }
+    }, 1000);
+    rateTimer = setTimeout(() => {
+      clearInterval(rateTick);
+      const i = state.conv === conv ? conv.turns.indexOf(turn) : -1;
+      if (i >= 0 && i === conv.turns.length - 1 && turn.status === "error" && !state.busy) {
+        announce(t("error.rate.sent"));
+        regenerate(i);
+      } else if (state.conv === conv) renderConversation();
+    }, Math.max(0, turn.error.retryAt - Date.now()));
+  }
+  updateTop();
+}
+
+/** The model menu, anchored to the pill (role=menu): each way to run Bird with its state, then the settings. */
+function closeModelMenu(focusPill = true) {
+  const menu = $("model-menu");
+  if (!menu) return;
+  menu.remove();
+  document.removeEventListener("pointerdown", outsideModelMenu, true);
+  $("btn-model").setAttribute("aria-expanded", "false");
+  if (focusPill) $("btn-model").focus({ preventScroll: true });
+}
+function outsideModelMenu(e) {
+  if (!e.target.closest?.("#model-menu, #btn-model")) closeModelMenu(false);
+}
+function chooseMode(mode) {
+  closeModelMenu();
+  if (mode === "demo") {
+    if (state.health?.modes?.server) state.demoNow = true; // a deployment with a real model: the demo for this visit
+    else (state.prefs.mode = "demo"), (state.prefs.demoChosen = true);
+  } else if (mode === "server") {
+    state.demoNow = false;
+    state.prefs.mode = "server";
+    state.prefs.demoChosen = false;
+  } else if (mode === "user" && state.prefs.endpoint) {
+    state.demoNow = false;
+    state.prefs.mode = "user";
+  } else {
+    // my own server without an address, or Bird local (its pairing): the settings, on the right panel
+    state.userPanel = mode === "user";
+    state.localPanel = mode === "local";
+    showView("settings");
+    document.getElementById("settings-model")?.scrollIntoView({ block: "start" });
+    return;
+  }
+  savePrefs();
+  refreshAll();
+}
+function openModelMenu() {
+  if ($("model-menu")) return closeModelMenu();
+  const modes = state.health?.modes || { demo: true };
+  const now = activeMode();
+  const hostedState = { ready: "mm.ready", waking: "mm.waking", down: "mm.down" }[
+    state.modelTrouble || state.health?.model_state || "ready"
+  ] || "mm.ready";
+  const rows = [
+    modes.demo && ["demo", "spark", t("mm.demo"), t("mm.demo.p")],
+    modes.server && ["server", "leaf", t("mm.server"), t(hostedState)],
+    modes.user && ["user", "gear", t("mm.user"), t(state.prefs.endpoint ? "mm.ready" : "mm.setup")],
+    localOffered() && ["local", "monitor", t("mm.local"), t("mm.local.p")],
+  ].filter(Boolean);
+  const items = rows.map(([mode, ico, title, sub]) =>
+    h(
+      "button",
+      {
+        class: `mm-item${now === mode ? " is-on" : ""}`,
+        type: "button",
+        role: "menuitemradio",
+        "aria-checked": String(now === mode),
+        "data-mode": mode,
+        onclick: () => chooseMode(mode),
+      },
+      h("span", { class: "chip-icon" }, icon(ico)),
+      h("span", { class: "mm-text" }, h("span", { class: "mm-title", text: title }), h("span", { class: "mm-sub", text: now === mode ? `${t("mm.current")} · ${sub}` : sub })),
+      now === mode && icon("check", "mm-check"),
+    ),
+  );
+  const more = h("button", {
+    class: "mm-item mm-more",
+    type: "button",
+    role: "menuitem",
+    text: t("mm.more"),
+    onclick: () => {
+      closeModelMenu(false);
+      showView("settings");
+      document.getElementById("settings-model")?.scrollIntoView({ block: "start" });
+    },
+  });
+  const menu = h(
+    "div",
+    { id: "model-menu", class: "model-menu", role: "menu", "aria-label": t("mm.title") },
+    ...items,
+    h("hr", { class: "mm-sep", "aria-hidden": "true" }),
+    more,
+  );
+  menu.addEventListener("keydown", (e) => {
+    const all = [...menu.querySelectorAll(".mm-item")];
+    const i = all.indexOf(document.activeElement);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length].focus();
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      all[e.key === "Home" ? 0 : all.length - 1].focus();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeModelMenu();
+    } else if (e.key === "Tab") closeModelMenu(false);
+  });
+  $("btn-model").after(menu);
+  // anchored under the pill, its right edge on the pill's (CSSOM: the CSP forbids style attributes, not this)
+  const top = menu.parentElement.getBoundingClientRect();
+  const pill = $("btn-model").getBoundingClientRect();
+  menu.style.setProperty("--mm-end", `${Math.max(12, Math.round(top.right - pill.right))}px`);
+  $("btn-model").setAttribute("aria-expanded", "true");
+  document.addEventListener("pointerdown", outsideModelMenu, true);
+  (menu.querySelector(".mm-item.is-on") || menu.querySelector(".mm-item")).focus({ preventScroll: true });
 }
 
 // ------------------------------------------------------------------ chat engine
@@ -1437,9 +1677,9 @@ function apiMessages(resend = false) {
   return messages;
 }
 
-function requestHeaders() {
+function requestHeaders(forMode) {
   const p = state.prefs;
-  const mode = activeMode();
+  const mode = forMode || activeMode();
   const headers = {
     "Content-Type": "application/json",
     "X-Bird-Mode": mode,
@@ -1454,11 +1694,11 @@ function requestHeaders() {
   return headers;
 }
 
-async function testEndpoint() {
+async function testEndpoint(forMode) {
   try {
     const response = await fetch("/api/endpoint/test", {
       method: "POST",
-      headers: requestHeaders(),
+      headers: requestHeaders(forMode), // the « Mon propre serveur » draft is tested before it is the mode
       body: JSON.stringify({ lang: state.prefs.lang }),
     });
     const data = await response.json();
@@ -1475,19 +1715,21 @@ async function testEndpoint() {
 }
 
 function httpMessage(status, detail) {
+  // a 429 from our server, the Vercel gateway or a proxy: the same words, whatever its body (SYS-06)
+  if (status === 429) return t("error.rate_limited");
   const code = detail?.code || "";
   if (code === "access_code") return t("error.access");
-  if (code === "rate_limited") return t("error.rate");
   if (code === "confirm_invalid") return t("confirm.expired");
   if (code === "agent_state_used") return t("agent.used");
   if (code === "pair_required" || code === "pair_invalid") return t("local.err.pair");
   if (code === "pair_locked") return t("local.err.locked");
   if (status === 413) return t("error.toolong");
-  if (detail?.message) return detail.message;
+  // a code reads its own sentence (FR and EN); the server's text (English) only goes under « Détails techniques »
+  if (code) return errorText(code, t);
   // a gateway or a cold start answers 502/503/504 with an HTML page: say it in words; the status goes in the details
   if ([502, 503, 504].includes(status)) return t("error.unavailable");
   if (status >= 500) return t("error.internal");
-  return `HTTP ${status}`;
+  return t("error.generic");
 }
 
 const painting = new Set(); // one frame per streaming turn (two conversations can stream at once)
@@ -1571,6 +1813,10 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       turn.widgets = [...(turn.widgets || []).filter((w) => w.step !== event.index), ...cards];
       break;
     }
+    case "partial":
+      // the model failed after a tool drew a chart (public statistics): the harness's data stays in the turn
+      turn.charts = (Array.isArray(event.charts) ? event.charts : []).filter((c) => c && typeof c === "object");
+      break;
     case "confirm":
       turn.confirm = {
         tool: event.tool,
@@ -1811,10 +2057,14 @@ async function runTurn(turn, extra = {}) {
         /* not JSON */
       }
       turn.error = {
-        code: detail?.code || `http_${response.status}`,
+        code: response.status === 429 ? "rate_limited" : detail?.code || `http_${response.status}`,
         message: httpMessage(response.status, detail),
-        detail: `HTTP ${response.status}`, // the raw status, folded under "Détails techniques"
+        // the raw status and the server's own words, folded under « Détails techniques »
+        detail: [`HTTP ${response.status}`, detail?.message].filter(Boolean).join(" · "),
       };
+      if (response.status === 429)
+        // a countdown from Retry-After, then the message goes again on its own (announced)
+        turn.error.retryAt = Date.now() + retryAfter(response.headers.get("retry-after"), 30) * 1000;
       turn.status = "error";
       return;
     }
@@ -1936,6 +2186,7 @@ async function runTurn(turn, extra = {}) {
       updateTop();
     }
     saveConv(conv);
+    afterTurn(turn);
     if (shown) scrollToEnd(false);
     if (turn.status === "slice") window.setTimeout(() => continueSlice(turn, conv), 0);
     else if (turn.crew?.done?.ok) notifyDone(turn);
@@ -2507,6 +2758,7 @@ function bind() {
   $("btn-send").addEventListener("mousedown", (e) => e.preventDefault());
   el.addEventListener("input", () => {
     slashIndex = 0;
+    slashBrowse = false; // typing closes « + Outils » (a « / » opens the filtered list again)
     autosize();
     updateComposer();
   });
@@ -2522,10 +2774,14 @@ function bind() {
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
-        return pickSlash(matches[slashIndex][0]);
+        return pickSlash(matches[slashIndex].key);
       }
       if (e.key === "Escape") {
         e.stopPropagation();
+        if (slashBrowse) {
+          slashBrowse = false;
+          return updateSlash();
+        }
         el.value = "";
         return updateComposer();
       }
@@ -2553,6 +2809,11 @@ function bind() {
       toast(t("composer.attach.pasted"), "ok");
   });
   $("btn-attach").addEventListener("click", () => $("file-input").click());
+  $("btn-tools").addEventListener("click", openTools);
+  $("btn-tools").addEventListener("mousedown", (e) => e.preventDefault()); // the message box keeps the focus
+  el.addEventListener("blur", () => {
+    if (slashBrowse) setTimeout(() => document.activeElement !== el && ((slashBrowse = false), updateSlash()), 0);
+  });
   for (const id of ["file-input", "photo-camera", "photo-library"])
     $(id).addEventListener("change", (e) => {
       onFiles([...e.target.files]);
@@ -2658,10 +2919,8 @@ function bind() {
     renderSidebar();
   });
   $("btn-back").addEventListener("click", () => showView("chat") || el.focus());
-  $("btn-model").addEventListener("click", () => {
-    showView("settings"); // the model pill opens the model choice (Bird local included)
-    $("settings-model")?.scrollIntoView({ block: "start" });
-  });
+  // the model pill opens a small menu anchored to it (never the whole Settings page): HOME-07
+  $("btn-model").addEventListener("click", openModelMenu);
   $("btn-footprint").addEventListener("click", () => showView("footprint"));
   for (const [id, view] of [
     ["nav-footprint", "footprint"],
@@ -2871,6 +3130,9 @@ async function init() {
     onStop: stop,
     onResume: resumeTask,
     onNotify: askNotify,
+    onTryDemo: (turn) => useDemoNow(turn),
+    onWaitModel: (turn) => waitForModel(turn),
+    onStopWait: () => stopWaiting(),
   });
   // data card hook (datakit.js): « Modifier le graphique » sends its edit as the next message
   window.addEventListener("bird:send", (e) => {
@@ -2936,6 +3198,8 @@ async function init() {
     },
     onSaved: updateTop,
     onExample: (text) => send(text),
+    onQuickAction: (key) => pickSlash(key),
+    onTools: openTools,
     onGuardDemo: (text) => {
       openConv(null); // the protection demo runs in a fresh conversation, never appended to the one being read
       send(text);

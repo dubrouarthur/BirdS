@@ -162,7 +162,7 @@ async function chat(browser, lang, w, theme) {
     await page.waitForTimeout(300);
   }
   const empty = await page.evaluate(() => ({
-    sign: document.querySelector(".fi-sign")?.innerText || "",
+    sign: document.querySelector(".empty-promise")?.innerText || "", // the one promise under the title (lot 1)
     overflow: document.documentElement.scrollWidth - innerWidth,
   }));
   check(/où vous voulez|wherever you want/i.test(empty.sign), `${tag} empty chat signature`);

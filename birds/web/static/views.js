@@ -25,6 +25,7 @@ import {
 } from "./core.js";
 import { mountFootprintPage, recordFootprint } from "./footprint.js";
 import { footprintNote, localOffered, localPanel } from "./local.js";
+import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
 
 let hooks = {};
 // replaceChildren would print null/false as text: drop them first
@@ -941,8 +942,11 @@ export function renderSettings() {
   const hl = state.health || {};
   const modes = hl.modes || { demo: true };
   const mode = activeMode();
-  // the choice shown: « Bird local » opens its connect flow before it becomes the mode (once paired)
-  const shown = state.localPanel && localOffered() ? "local" : mode;
+  // the choice shown: « Bird local » opens its connect flow before it becomes the mode (once paired); « Mon propre
+  // serveur » is a draft the same way: the mode changes after a successful test or « Utiliser ce serveur », never on
+  // the click that only opens the form (a click there used to break the chat: SET-01)
+  const shown =
+    state.localPanel && localOffered() ? "local" : state.userPanel && modes.user ? "user" : mode;
   const select = (id, value, options, onchange) =>
     h(
       "select",
@@ -967,11 +971,21 @@ export function renderSettings() {
         onchange: () => {
           if (value === "local") {
             state.localPanel = true; // the connect flow; the mode changes once the code is accepted
+            state.userPanel = false;
             renderSettings();
             document.querySelector('input[name="mode"][value="local"]')?.focus();
             return;
           }
+          if (value === "user" && mode !== "user") {
+            state.userPanel = true; // the form, as a draft: the mode in use does not change yet
+            state.localPanel = false;
+            renderSettings();
+            document.querySelector('input[name="mode"][value="user"]')?.focus();
+            return;
+          }
           state.localPanel = false;
+          state.userPanel = false;
+          state.demoNow = false;
           apply({ mode: value, demoChosen: value === "demo" });
         },
       }),
@@ -1063,6 +1077,21 @@ export function renderSettings() {
   for (const input of [urlInput, tokenInput, modelInput, accessInput])
     input.addEventListener("change", () => apply(null, true));
 
+  const draft = shown === "user" && mode !== "user";
+  // « Utiliser ce serveur »: the draft becomes the mode (an address is needed: an empty one keeps the mode in use)
+  const useBtn = button("btn-primary", "check", t("set.save"), () => {
+    const url = urlInput.value.trim();
+    if (!url) {
+      result.className = "test-result is-bad";
+      result.replaceChildren(icon("alert"), h("span", { text: t("error.invalid_url") }));
+      urlInput.focus();
+      return;
+    }
+    state.userPanel = false;
+    state.demoNow = false;
+    apply({ mode: "user", demoChosen: false });
+  });
+  useBtn.id = "endpoint-use";
   const testBtn = button(
     "btn-outline",
     "check",
@@ -1072,7 +1101,14 @@ export function renderSettings() {
       testBtn.disabled = true;
       result.className = "test-result";
       result.textContent = t("set.endpoint.testing");
-      const out = await hooks.testEndpoint();
+      const out = await hooks.testEndpoint(shown === "user" ? "user" : undefined);
+      if (out.ok && draft && urlInput.value.trim()) {
+        // a successful test of the draft: this server is now the one in use
+        state.userPanel = false;
+        state.demoNow = false;
+        apply({ mode: "user", demoChosen: false });
+        return;
+      }
       if (out.ok && typeof out.images === "boolean") {
         state.prefs.userImages = out.images; // the photo button follows what this endpoint can do
         savePrefs();
@@ -1239,7 +1275,9 @@ export function renderSettings() {
           t(hl.access_required ? "set.access.needed" : "set.access.hint"),
           accessInput,
         ),
-      shown !== "demo" && shown !== "local" && h("div", { class: "test-row" }, testBtn, result),
+      shown !== "demo" &&
+        shown !== "local" &&
+        h("div", { class: "test-row" }, testBtn, draft && useBtn, result),
     ),
     toolsPanel(),
     h(
@@ -1394,13 +1432,6 @@ function setWelcomeLang(lang) {
   openWelcome({ focusLang: lang });
 }
 
-// the tagline with its accent word (three keys, so each language places the accent itself)
-const tagline = () => [
-  h("span", { "data-i18n": "empty.title", text: t("empty.title") }),
-  h("em", { "data-i18n": "empty.title.em", text: t("empty.title.em") }),
-  h("span", { "data-i18n": "empty.title.end", text: t("empty.title.end") }),
-];
-
 export function openWelcome({ focusLang } = {}) {
   const dialog = $("welcome");
   const start = h("button", {
@@ -1429,13 +1460,8 @@ export function openWelcome({ focusLang } = {}) {
       h(
         "header",
         { class: "w-head" },
-        h(
-          "span",
-          { class: "w-brand" },
-          svgFrom(MARK),
-          h("b", { text: "Bird" }),
-          h("span", { text: "S 4B" }),
-        ),
+        // the brand reads « Bird » (a parameter count is jargon: it stays in À propos)
+        h("span", { class: "w-brand" }, svgFrom(MARK), h("b", { text: "Bird" })),
         h(
           "span",
           { class: "w-tools" },
@@ -1475,7 +1501,7 @@ export function openWelcome({ focusLang } = {}) {
         h("i", { "aria-hidden": "true" }),
         t("welcome.france"),
       ),
-      h("h2", { id: "welcome-title", class: "w-title" }, tagline()),
+      h("h2", { id: "welcome-title", class: "w-title", text: t("welcome.title") }),
       h("p", { id: "welcome-lead", class: "w-lead", text: t("welcome.credo") }),
       h(
         "ul",
@@ -1484,11 +1510,30 @@ export function openWelcome({ focusLang } = {}) {
         value("find_places", "welcome.where"),
         value("eye", "welcome.clear"),
       ),
+      // what Bird makes, as real buttons: the dialog closes and the request waits in the message box
+      h("p", { class: "w-try", id: "welcome-try", text: t("welcome.try") }),
       h(
         "ul",
-        { class: "w-caps", "aria-label": t("start.title") },
-        STARTERS.map(([key, ico]) =>
-          h("li", null, icon(ico), h("span", { text: t(`start.${key}`) })),
+        { class: "w-caps", "aria-labelledby": "welcome-try" },
+        STARTERS.map((a) =>
+          h(
+            "li",
+            null,
+            h(
+              "button",
+              {
+                class: `w-cap${a.featured ? " is-featured" : ""}`,
+                type: "button",
+                "data-starter": a.key,
+                onclick: () => {
+                  dialog.close();
+                  hooks.onQuickAction?.(a.key);
+                },
+              },
+              icon(a.icon),
+              h("span", { text: t(`qa.${a.key}`) }),
+            ),
+          ),
         ),
       ),
       h(
@@ -1515,72 +1560,65 @@ export function openWelcome({ focusLang } = {}) {
 }
 
 // ------------------------------------------------------------------ first impression (fi-app): starter cards
-// The empty chat shows what Bird does best. A card never sends anything: it fills the message box with a ready
-// request (the same forms as the slash actions, or a full example) and selects the part to make one's own.
-const STARTERS = [
-  ["mail", "draft_email", "slash.mail.tpl"],
-  ["deck", "make_slides", "slash.pres.tpl"],
-  ["search", "web_search", "slash.search.tpl"],
-  ["map", "find_places"],
-  ["chart", "make_chart"],
-  ["weather", "get_weather"],
-];
+// The empty chat shows what Bird does best, from the one catalogue (quick-actions.js): « Site & mini-app » first,
+// as a wide card with a small preview drawn here (no third-party asset). A card never sends anything: it fills the
+// message box with a ready request and selects the part to make one's own (app.js pickSlash).
 
-function fillStarter(key) {
-  const [, , form] = STARTERS.find(([k]) => k === key) || [];
-  const el = $("composer-input");
-  const text = form ? t(form) : t(`start.${key}.tpl`);
-  el.value = text;
-  el.dispatchEvent(new Event("input", { bubbles: true })); // app.js sizes the box and enables Send
-  el.focus();
-  let from = text.length;
-  let to = from;
-  if (form) {
-    // the caret goes to the first field left blank (« Destinataire : »)
-    const blank = text.search(/: ?$/m);
-    const eol = blank >= 0 ? text.indexOf("\n", blank) : -1;
-    if (eol >= 0) from = to = eol;
-  } else {
-    const sel = t(`start.${key}.sel`);
-    const at = text.lastIndexOf(sel);
-    if (at >= 0) [from, to] = [at, at + sel.length];
-  }
-  el.setSelectionRange(from, to);
-}
+// a browser window with a page and a phone beside it: a constant drawn here, never model output
+const SITE_THUMB =
+  '<svg class="starter-thumb" viewBox="0 0 120 72" aria-hidden="true" focusable="false">' +
+  '<rect class="st-win" x="1" y="1" width="92" height="64" rx="6"/><path class="st-bar" d="M1 13h92"/>' +
+  '<circle class="st-dot" cx="8" cy="7" r="1.8"/><circle class="st-dot" cx="14" cy="7" r="1.8"/>' +
+  '<circle class="st-dot" cx="20" cy="7" r="1.8"/><rect class="st-hero" x="9" y="20" width="76" height="20" rx="3"/>' +
+  '<rect class="st-line" x="9" y="46" width="44" height="4" rx="2"/><rect class="st-line" x="9" y="54" width="30" height="4" rx="2"/>' +
+  '<rect class="st-btn" x="61" y="48" width="24" height="9" rx="4.5"/>' +
+  '<rect class="st-phone" x="98" y="22" width="21" height="44" rx="4"/><rect class="st-hero" x="102" y="30" width="13" height="10" rx="2"/>' +
+  '<rect class="st-line" x="102" y="45" width="13" height="3" rx="1.5"/><rect class="st-line" x="102" y="51" width="9" height="3" rx="1.5"/></svg>';
 
 function renderStarters() {
   const list = $("starters");
   if (!list) return;
   put(
     list,
-    STARTERS.map(([key, ico]) =>
+    STARTERS.map((a) =>
       h(
         "li",
-        null,
+        { class: a.featured ? "is-featured" : null },
         h(
           "button",
           {
-            class: `starter starter-${key}`,
+            class: `starter starter-${a.key}${a.featured ? " is-featured" : ""}`,
             type: "button",
-            "data-starter": key,
+            "data-starter": a.key,
             "aria-describedby": "starter-hint",
-            onclick: () => fillStarter(key),
+            onclick: () => hooks.onQuickAction?.(a.key),
           },
-          h("span", { class: "starter-icon" }, icon(ico)),
+          h("span", { class: "starter-icon" }, icon(a.icon)),
           h(
             "span",
             { class: "starter-text" },
-            h("span", {
-              class: "starter-title",
-              "data-i18n": `start.${key}`,
-              text: t(`start.${key}`),
-            }),
-            h("span", {
-              class: "starter-desc",
-              "data-i18n": `start.${key}.p`,
-              text: t(`start.${key}.p`),
-            }),
+            h("span", { class: "starter-title", "data-i18n": `qa.${a.key}`, text: t(`qa.${a.key}`) }),
+            h("span", { class: "starter-desc", "data-i18n": `qa.${a.key}.p`, text: t(`qa.${a.key}.p`) }),
           ),
+          a.featured && svgFrom(SITE_THUMB),
+        ),
+      ),
+    ),
+  );
+  // on a phone, « Plus d'outils » takes the last cell of the grid (app.css shows it there only)
+  list.append(
+    h(
+      "li",
+      { class: "more-tile" },
+      h(
+        "button",
+        { class: "starter starter-more", type: "button", "aria-haspopup": "listbox", onclick: () => hooks.onTools?.() },
+        h("span", { class: "starter-icon" }, icon("plus")),
+        h(
+          "span",
+          { class: "starter-text" },
+          h("span", { class: "starter-title", "data-i18n": "qa.more", text: t("qa.more") }),
+          h("span", { class: "starter-desc", "data-i18n": "qa.more.p", text: t("qa.more.p") }),
         ),
       ),
     ),
@@ -1589,8 +1627,8 @@ function renderStarters() {
   [...list.children].forEach((li, i) => li.style.setProperty("--i", i));
 }
 renderStarters();
-// the eco chip opens « Empreinte »
-$("fi-eco")?.addEventListener("click", () => $("nav-footprint")?.click());
+// « Plus d'outils »: the whole catalogue (map, weather, code, minutes…) above the message box
+$("starters-more")?.addEventListener("click", () => hooks.onTools?.());
 
 export function openShortcuts() {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform || "");

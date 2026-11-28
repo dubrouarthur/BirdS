@@ -10375,3 +10375,489 @@ ol.a4-list > li::before {
   }
 }
 /* ==================================================================== end of « Modifier le graphique » */
+/* ==================================================================== lot 1 (28/11/2026): home, model state, errors
+   One promise under the title, the code first among the starters (quick-actions.js), « + Outils » in the message
+   box, the model's real state on the pill and above the message box, its anchored menu, the welcome as a bottom
+   sheet on phones. Tokens only. */
+
+/* ---- home: one title, one promise (HOME-03); the starters' heading carries what Bird makes */
+.empty-promise {
+  max-inline-size: 35rem;
+  margin: 14px auto 0;
+  font-size: 1.08rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+  text-wrap: balance;
+}
+.fi-try {
+  max-inline-size: 34rem;
+  margin: 30px auto 12px;
+  font: 600 0.92rem/1.45 var(--sans);
+  color: var(--muted);
+  text-wrap: balance;
+}
+.starters {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+/* « Site & mini-app »: the wide card, two columns and two rows, with its small preview */
+.starters > li.is-featured {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+.starter.is-featured {
+  --c: var(--accent);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  column-gap: 12px;
+  row-gap: 8px;
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+  background:
+    radial-gradient(
+      120% 90% at 100% 100%,
+      color-mix(in srgb, var(--accent) 9%, transparent),
+      transparent 70%
+    ),
+    var(--surface);
+}
+.starter.is-featured .starter-title {
+  font-size: 1.02rem;
+}
+.starter-thumb {
+  grid-column: 1 / -1;
+  justify-self: end;
+  align-self: end;
+  inline-size: min(100%, 210px);
+  block-size: auto;
+  overflow: visible;
+}
+.starter-thumb .st-win,
+.starter-thumb .st-phone {
+  fill: var(--surface);
+  stroke: var(--line-strong);
+  stroke-width: 1.2;
+}
+.starter-thumb .st-bar {
+  stroke: var(--line);
+  stroke-width: 1.2;
+}
+.starter-thumb .st-dot {
+  fill: var(--line-strong);
+}
+.starter-thumb .st-hero {
+  fill: color-mix(in srgb, var(--accent) 22%, var(--surface));
+}
+.starter-thumb .st-line {
+  fill: var(--surface-2);
+}
+.starter-thumb .st-btn {
+  fill: var(--accent);
+}
+.starter:hover .starter-thumb {
+  transform: translateY(-2px);
+}
+.starter-thumb {
+  transition: transform 0.25s;
+}
+.starter-doc {
+  --c: var(--series-3);
+}
+.starter-mail {
+  --c: var(--series-1);
+}
+.starters-more {
+  margin-block-start: 10px;
+  color: var(--ink-2);
+}
+.starters-more .icon {
+  color: var(--accent);
+}
+.empty:has(#examples [data-example^="doc."]) .starters-more {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .empty-promise {
+    animation: fi-rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.1s both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .starter-thumb,
+  .starter:hover .starter-thumb {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* laptops (800 px tall): the hero gets smaller so the three rows of starters sit above the message box */
+@media (min-width: 521px) and (max-height: 920px) {
+  .empty {
+    padding-block-start: 0;
+  }
+  .fi-mark {
+    inline-size: 46px;
+    block-size: 40px;
+  }
+  .empty-title {
+    margin-block-start: 10px;
+    font-size: clamp(2rem, 4.2vw, 2.55rem);
+  }
+  .empty-promise {
+    margin-block-start: 8px;
+  }
+  .empty .demo-note {
+    margin-block-start: 10px;
+  }
+  .fi-try {
+    margin-block: 18px 10px;
+  }
+  .starter {
+    min-block-size: 60px;
+    padding-block: 9px;
+  }
+  .starter-thumb {
+    inline-size: min(100%, 150px);
+  }
+}
+/* the « Plus d'outils » tile fills the last cell on a phone; elsewhere the link under the cards */
+.starters > li.more-tile {
+  display: none;
+}
+.starter-more {
+  --c: var(--muted);
+  border-style: dashed;
+}
+
+/* ---- phones (HOME-02): a smaller mark, the promise on one line, six compact 44 px starters above the message box */
+@media (max-width: 520px) {
+  .empty {
+    display: flex;
+    flex-direction: column;
+    min-block-size: calc(var(--vvh, 100dvh) - 250px);
+    padding-block-start: 4px;
+  }
+  .fi-mark {
+    inline-size: 40px;
+    block-size: 35px;
+  }
+  .empty-title {
+    margin-block-start: 10px;
+    font-size: clamp(1.6rem, 7.4vw, 2.1rem);
+  }
+  .empty-promise {
+    margin-block-start: 8px;
+    font-size: 0.92rem;
+  }
+  .empty .demo-note {
+    margin-block-start: 10px;
+  }
+  .fi-try {
+    margin-block: auto 8px;
+    padding-block-start: 16px;
+    font-size: 0.82rem;
+  }
+  .starters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .starters > li.is-featured {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .starter,
+  .starter.is-featured {
+    display: flex;
+    gap: 10px;
+    min-block-size: 44px;
+    padding: 6px 10px;
+    border-radius: 14px;
+  }
+  .starter-icon {
+    inline-size: 30px;
+    block-size: 30px;
+    border-radius: 9px;
+  }
+  .starter-icon .icon {
+    inline-size: 18px;
+    block-size: 18px;
+  }
+  .starter-title,
+  .starter.is-featured .starter-title {
+    font-size: 0.88rem;
+    line-height: 1.2;
+  }
+  /* the description stays, on one line */
+  .starter-desc {
+    display: block;
+    overflow: hidden;
+    font-size: 0.74rem;
+    line-height: 1.25;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .starter-thumb {
+    display: none;
+  }
+  .starters > li.more-tile {
+    display: block;
+  }
+  .starters-more {
+    display: none;
+  }
+}
+
+/* ---- the model pill: a solid border, a dot that tells the truth (TURN-07, HOME-07) */
+.btn-chip.is-demo {
+  border-style: solid;
+  border-color: var(--line);
+}
+.btn-chip.is-demo .chip-dot {
+  border: 0;
+  background: var(--muted);
+}
+#btn-model.is-ready:not(.is-demo, .is-local) .chip-dot {
+  background: var(--eco);
+}
+#btn-model.is-waking .chip-dot {
+  background: var(--wx-sun);
+}
+#btn-model.is-asleep .chip-dot,
+#btn-model.is-setup .chip-dot {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #btn-model.is-waking .chip-dot {
+    animation: model-breathe 1.6s ease-in-out infinite;
+  }
+}
+@keyframes model-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+.model-menu {
+  position: absolute;
+  z-index: 40;
+  inset-block-start: calc(100% - 4px);
+  inset-inline-end: var(--mm-end, 12px); /* under the pill (app.js sets it from the pill's place) */
+  inline-size: min(20rem, calc(100vw - 24px));
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.top {
+  position: relative;
+}
+.mm-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.mm-item:hover,
+.mm-item:focus-visible {
+  background: var(--surface-2);
+}
+.mm-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.mm-text {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+}
+.mm-title {
+  font-weight: 650;
+  font-size: 0.92rem;
+}
+.mm-sub {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.mm-check {
+  color: var(--accent);
+}
+.mm-sep {
+  margin: 4px 6px;
+  border: 0;
+  border-block-start: 1px solid var(--line);
+}
+.mm-more {
+  min-block-size: 40px;
+  font-size: 0.88rem;
+  color: var(--link);
+}
+/* on a phone the pill is hidden: the dot sits on the menu button */
+@media (max-width: 640px) {
+  #btn-menu {
+    position: relative;
+  }
+  #btn-menu::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 9px;
+    inset-inline-end: 8px;
+    inline-size: 8px;
+    block-size: 8px;
+    border: 2px solid var(--bg);
+    border-radius: 50%;
+    background: var(--eco);
+  }
+  #btn-menu.is-waking::after {
+    background: var(--wx-sun);
+  }
+  #btn-menu.is-asleep::after,
+  #btn-menu.is-setup::after {
+    background: var(--muted);
+  }
+}
+
+/* ---- the calm line above the message box (waking, paused) */
+.model-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0 4px 8px;
+  font-size: 0.84rem;
+  color: var(--ink-2);
+}
+.model-status[hidden] {
+  display: none;
+}
+.model-status-dot {
+  inline-size: 8px;
+  block-size: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--wx-sun);
+}
+.model-status.is-asleep .model-status-dot {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+.model-status .link {
+  min-block-size: 32px;
+  font-weight: 600;
+}
+
+/* ---- « + Outils » in the message box (HOME-11) */
+.btn-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 36px;
+  padding-inline: 8px 10px;
+  border-radius: 999px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.btn-tools[aria-expanded="true"] {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.btn-tools .icon {
+  color: var(--accent);
+}
+@media (max-width: 330px) {
+  .btn-tools-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (pointer: coarse) {
+  .btn-tools {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+}
+.slash {
+  max-block-size: min(52vh, 420px);
+  overflow-y: auto;
+}
+.slash li.is-featured .chip-icon {
+  color: var(--accent);
+}
+
+/* ---- error card: the wait line, the countdown */
+.notice-wait {
+  margin-block-start: 4px;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.notice-actions .btn-primary {
+  order: -1;
+}
+
+/* ---- the welcome: real buttons, a bottom sheet on phones (HOME-04) */
+.w-try {
+  font: 600 0.8rem/1.3 var(--sans);
+  color: var(--muted);
+}
+.w-caps {
+  gap: 6px;
+}
+.w-caps li {
+  display: block;
+}
+.w-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 36px;
+  padding: 4px 12px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 600 0.84rem/1.2 var(--sans);
+  cursor: pointer;
+}
+.w-cap:hover {
+  border-color: var(--accent);
+}
+.w-cap.is-featured {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+@media (pointer: coarse) {
+  .w-cap {
+    min-block-size: 44px;
+  }
+}
+@media (max-width: 520px) {
+  .welcome {
+    inline-size: 100vw;
+    max-inline-size: 100vw;
+    max-block-size: 75vh;
+    margin: auto 0 0;
+    border-radius: 22px 22px 0 0;
+  }
+}
+@media (max-height: 700px) {
+  .w-caps,
+  .w-try {
+    display: flex;
+  }
+  .w-try {
+    display: block;
+  }
+}
+/* ==================================================================== end of lot 1 */

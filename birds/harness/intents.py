@@ -1291,10 +1291,20 @@ def detect(text: str, attached: bool = False, lang: str = "fr") -> list[Intent]:
     return _detect(text if own is None else own, attached, lang)
 
 
+def _makes_web_page(text: str) -> bool:
+    from birds.canvas import intents as canvas_intents
+
+    return canvas_intents.ask(text) == "code"
+
+
 def _detect(text: str, attached: bool, lang: str) -> list[Intent]:
     out: list[Intent] = []
     c = company(text, lang)
     p = places(text, lang)
+    if p and _makes_web_page(text):
+        # « Crée un mini-site vitrine pour ma boulangerie à Lyon »: a page to build, not places to look up (the
+        # starter « Site & mini-app », 28/11/2026): a known false trigger, guarded here
+        p = None
     f = fx(text, lang)
     w = weather(text, lang)
     if attached and p:  # never an automatic lookup next to a document; find_places then only accepts the user's

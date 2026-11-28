@@ -1,0 +1,79 @@
+// The one catalogue of quick actions (quick-actions.js) and the error sentences (errors.js), in FR and EN.
+// Run: node --test tests/js/*.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { STRINGS, makeT } from "../../birds/web/static/i18n.js";
+import { ACTIONS, PLACEHOLDERS, STARTERS, byKey, slashList, template } from "../../birds/web/static/quick-actions.js";
+import { CONFIG_ERRORS, FRIENDLY_ERRORS, errorText, retryAfter } from "../../birds/web/static/errors.js";
+
+const T = { fr: makeT(() => "fr"), en: makeT(() => "en") };
+const has = (lang, key) => typeof STRINGS[lang][key] === "string" && STRINGS[lang][key].trim().length > 0;
+
+test("every starter is in the « / » list, in FR and in EN, and the code comes first", () => {
+  assert.equal(STARTERS[0].key, "site");
+  assert.ok(STARTERS.length >= 6);
+  for (const lang of ["fr", "en"]) {
+    const slash = slashList("", T[lang]).map((a) => a.key);
+    for (const s of STARTERS) assert.ok(slash.includes(s.key), `${lang}: ${s.key} missing from « / »`);
+    // the code entries the audit asked for: /site, /code, /doc
+    for (const cmd of ["site", "code", "doc"])
+      assert.ok(slashList(cmd, T[lang]).some((a) => a.cmd === cmd), `${lang}: /${cmd}`);
+    // map and weather are one tap away (« / », « Plus »), not starters
+    for (const k of ["map", "weather"]) assert.ok(slash.includes(k) && !STARTERS.some((a) => a.key === k));
+  }
+});
+
+test("every action has its title, hint and template in both languages; the selection is inside the template", () => {
+  for (const a of ACTIONS)
+    for (const lang of ["fr", "en"]) {
+      for (const k of [`qa.${a.key}`, `qa.${a.key}.p`]) assert.ok(has(lang, k), `${lang}: ${k}`);
+      if (a.doc) assert.ok(has(lang, `qa.${a.key}.doc`), `${lang}: qa.${a.key}.doc`);
+      if (a.docOnly) continue;
+      assert.ok(has(lang, `qa.${a.key}.tpl`) && has(lang, `qa.${a.key}.sel`), `${lang}: ${a.key} template`);
+      const tpl = template(a.key, T[lang]);
+      assert.ok(tpl.to > tpl.from, `${lang}: ${a.key} selects the part to make one's own`);
+      assert.equal(tpl.text.slice(tpl.from, tpl.to), STRINGS[lang][`qa.${a.key}.sel`]);
+      // one request, never a form with blanks left to fill (HOME-09)
+      assert.ok(!/:\s*$/m.test(tpl.text) && !tpl.text.includes("\n"), `${lang}: ${a.key} is one line`);
+    }
+});
+
+test("typing after « / » filters, accents and case aside; a document filters the same list", () => {
+  const fr = T.fr;
+  assert.deepEqual(slashList("si", fr).map((a) => a.key), ["site"]);
+  assert.ok(slashList("METEO", fr).some((a) => a.key === "weather"));
+  assert.ok(slashList("graph", fr).some((a) => a.key === "chart"));
+  assert.deepEqual(slashList("zzz", fr), []);
+  const doc = slashList("", fr, { withDoc: true });
+  assert.ok(doc.length >= 3 && doc.every((a) => a.doc) && doc.some((a) => a.key === "summary"));
+  assert.ok(!slashList("", fr).some((a) => a.key === "summary"), "summary needs a document");
+  const sent = template("summary", fr, { withDoc: true });
+  assert.ok(sent.send && /document/.test(sent.text));
+  assert.equal(byKey("site").featured, true);
+});
+
+test("the placeholders exist in both languages, one of them a site", () => {
+  for (const lang of ["fr", "en"]) for (const k of PLACEHOLDERS) assert.ok(has(lang, k), `${lang}: ${k}`);
+  assert.ok(PLACEHOLDERS.includes("composer.ph.site"));
+});
+
+test("every friendly error code has its sentence in FR and EN (never the server's English text)", () => {
+  for (const code of FRIENDLY_ERRORS)
+    for (const lang of ["fr", "en"]) assert.ok(has(lang, `error.${code}`), `${lang}: error.${code}`);
+  for (const code of CONFIG_ERRORS) assert.ok(FRIENDLY_ERRORS.has(code), code);
+  assert.equal(errorText("image_too_small", T.fr), STRINGS.fr["error.image_too_small"]);
+  assert.equal(errorText("no_such_code", T.fr), STRINGS.fr["error.generic"]);
+  assert.match(errorText("internal", T.fr), /conservé/);
+  assert.match(errorText("internal", T.en), /kept/);
+});
+
+test("Retry-After: seconds or an HTTP date, bounded; a fallback otherwise", () => {
+  assert.equal(retryAfter("12"), 12);
+  assert.equal(retryAfter(""), 30);
+  assert.equal(retryAfter(null, 45), 45);
+  assert.equal(retryAfter("99999"), 600);
+  const now = Date.parse("2026-11-28T10:00:00Z");
+  assert.equal(retryAfter("Sat, 28 Nov 2026 10:00:20 GMT", 30, now), 20);
+  assert.equal(retryAfter("soon"), 30);
+});
