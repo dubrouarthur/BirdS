@@ -10,8 +10,11 @@ import { CONFIG_ERRORS, FRIENDLY_ERRORS, errorText, retryAfter } from "../../bir
 const T = { fr: makeT(() => "fr"), en: makeT(() => "en") };
 const has = (lang, key) => typeof STRINGS[lang][key] === "string" && STRINGS[lang][key].trim().length > 0;
 
-test("every starter is in the « / » list, in FR and in EN, and the code comes first", () => {
-  assert.equal(STARTERS[0].key, "site");
+test("every starter is in the « / » list, in FR and in EN; the presentation and the site lead", () => {
+  // the owner's choice: the two large cards are the presentation and the site & mini-app; the document follows
+  assert.deepEqual(STARTERS.slice(0, 2).map((a) => a.key), ["deck", "site"]);
+  assert.deepEqual(ACTIONS.filter((a) => a.featured).map((a) => a.key), ["deck", "site"]);
+  assert.ok(STARTERS.some((a) => a.key === "doc"));
   assert.ok(STARTERS.length >= 6);
   for (const lang of ["fr", "en"]) {
     const slash = slashList("", T[lang]).map((a) => a.key);
@@ -51,6 +54,7 @@ test("typing after « / » filters, accents and case aside; a document filters t
   const sent = template("summary", fr, { withDoc: true });
   assert.ok(sent.send && /document/.test(sent.text));
   assert.equal(byKey("site").featured, true);
+  assert.ok(!byKey("doc").featured);
 });
 
 test("the placeholders exist in both languages, one of them a site", () => {
