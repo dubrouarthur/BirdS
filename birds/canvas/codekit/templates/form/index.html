@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Créer un compte</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+  <section class="card panel">
+    <h1>Créer un compte</h1>
+    <p class="muted">Quelques informations et c'est parti. Les champs marqués * sont obligatoires.</p>
+    <form id="form" novalidate>
+      <div class="field">
+        <label for="name">Nom complet *</label>
+        <input id="name" name="name" autocomplete="name" required minlength="2" aria-describedby="name-err">
+        <p class="err" id="name-err"></p>
+      </div>
+      <div class="field">
+        <label for="email">Adresse e-mail *</label>
+        <input id="email" name="email" type="email" autocomplete="email" required aria-describedby="email-err">
+        <p class="err" id="email-err"></p>
+      </div>
+      <div class="field">
+        <label for="password">Mot de passe *</label>
+        <input id="password" name="password" type="password" autocomplete="new-password" required minlength="8" aria-describedby="password-hint password-err">
+        <div class="meter" aria-hidden="true"><span id="meter"></span></div>
+        <p class="hint muted" id="password-hint">8 caractères au moins, dont un chiffre.</p>
+        <p class="err" id="password-err"></p>
+      </div>
+      <label class="check"><input id="terms" name="terms" type="checkbox" required aria-describedby="terms-err"> J'accepte les conditions d'utilisation *</label>
+      <p class="err" id="terms-err"></p>
+      <button class="btn submit" type="submit">Créer mon compte</button>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+</main>
+<script src="script.js"></script>
+</body>
+</html>

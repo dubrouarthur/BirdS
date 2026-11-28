@@ -1,4 +1,4 @@
-"""Live evaluation of the canvas in code mode (a page, an app, a component), on six fixed requests.
+"""Live evaluation of the canvas in code mode (a page, an app, a component), on ten fixed requests.
 
     BIRD_BASE_URL=https://… BIRD_MODEL=… BIRD_API_KEY=… BIRD_RATE_LIMIT=0 \\
       .venv/bin/python scripts/code_eval.py --frame http://127.0.0.1:9251/ --label after --out out/code_eval.json
@@ -25,17 +25,28 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 ROOT = Path(__file__).resolve().parents[1]
 
-CASES = [
-    {"id": "landing", "ask": "Crée une landing page pour une boulangerie de quartier"},
-    {"id": "calc", "ask": "Code une calculatrice simple en HTML et JavaScript"},
-    {"id": "game", "ask": "Crée un mini-jeu : attraper un carré qui bouge, avec un score et un chrono de 30 secondes"},
-    {
-        "id": "card",
-        "ask": "Fais un composant HTML et CSS de carte de profil, avec photo ronde, nom, rôle et deux boutons",
-    },
-    {"id": "pomodoro", "ask": "Crée une page web avec un minuteur pomodoro : démarrer, pause, réinitialiser"},
-    {"id": "todo", "ask": "Fais une todo list en HTML, CSS et JavaScript : ajouter, cocher, supprimer une tâche"},
-]
+CASES = [  # ten fixed requests, one per kind of app; ``probe``: what code_check.cjs exercises (features)
+    {"id": "landing", "ask": "Crée une landing page pour une boulangerie de quartier",
+     "probe": {"expect": ["h1", "cta"]}},
+    {"id": "product", "ask": "Fais une page produit pour une gourde isotherme : prix, choix de la couleur, quantité et "
+     "bouton ajouter au panier", "probe": {"fill": "2", "expect": ["changes"]}},
+    {"id": "dashboard", "ask": "Crée un tableau de bord des ventes mensuelles avec des cartes de chiffres clés et un "
+     "graphique", "probe": {"expect": ["chart"]}},
+    {"id": "form", "ask": "Code un formulaire d'inscription avec validation des champs : nom, e-mail, mot de passe",
+     "probe": {"expect": ["invalid"]}},
+    {"id": "converter", "ask": "Fais un convertisseur de devises en HTML et JavaScript",
+     "probe": {"fill": "100", "expect": ["changes"]}},
+    {"id": "kanban", "ask": "Crée une application kanban : colonnes à faire, en cours, terminé ; ajouter et déplacer "
+     "des cartes", "probe": {"fill": "Tâche témoin", "expect": ["changes", "text:tâche témoin"]}},
+    {"id": "quiz", "ask": "Fais un quiz de 5 questions sur la géographie de la France avec un score",
+     "probe": {"expect": ["changes"]}},
+    {"id": "table", "ask": "Crée un tableau de données des pays d'Europe avec tri par colonne et un filtre de "
+     "recherche", "probe": {"expect": ["sort", "filter"]}},
+    {"id": "weather", "ask": "Crée une page météo qui affiche les prévisions de Paris avec l'API Open-Meteo",
+     "probe": {"expect": ["degree"]}},
+    {"id": "pricing", "ask": "Fais une page de tarifs avec trois formules et un interrupteur mensuel / annuel",
+     "probe": {"expect": ["changes"]}},
+]  # fmt: skip
 FIX = "Corrige cette erreur de l'aperçu : {err}"  # canvas-i18n.js « cv.fix.msg »
 
 
@@ -71,12 +82,12 @@ def chat(client, ask: str, canvas: dict | None = None) -> dict:
     }
 
 
-def check(frame: str, rows: list[dict]) -> dict:
+def check(frame: str, rows: list[dict], shots: str = "") -> dict:
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
         json.dump(rows, f)
         name = f.name
     try:
-        out = subprocess.run(["node", str(ROOT / "scripts" / "code_check.cjs"), frame, name], capture_output=True,
+        out = subprocess.run(["node", str(ROOT / "scripts" / "code_check.cjs"), frame, name] + ([shots] if shots else []), capture_output=True,
                              text=True, timeout=300, check=True).stdout  # fmt: skip
     finally:
         os.unlink(name)
@@ -100,6 +111,7 @@ def main() -> int:
     ap.add_argument("--only", default="")
     ap.add_argument("--max-gens", type=int, default=12)
     ap.add_argument("--no-fix", action="store_true")
+    ap.add_argument("--shots", default="", help="a folder for the screenshots (390 / 1280 px, light / dark)")
     a = ap.parse_args()
     if not os.environ.get("BIRD_BASE_URL"):
         print("set BIRD_BASE_URL (and BIRD_MODEL, BIRD_API_KEY): this script calls the real endpoint")
@@ -121,7 +133,9 @@ def main() -> int:
                    "canvas": bool(got["doc"]), "files": files_of(got["doc"])}  # fmt: skip
             if got["doc"]:
                 row["code"] = got["doc"].get("code")
-                rep = check(a.frame, [{"id": case["id"], "doc": got["doc"]}]).get(case["id"], {})
+                rep = check(a.frame, [{"id": case["id"], "doc": got["doc"], "probe": case.get("probe")}],
+                            a.shots).get(case["id"], {})  # fmt: skip
+                row["kit"] = (got["doc"].get("code") or {}).get("kit")
                 row["check"] = rep
                 errs = rep.get("errors") or []
                 if errs and not a.no_fix and gens < a.max_gens:
@@ -132,7 +146,8 @@ def main() -> int:
                                                                        "files": files_of(fx["doc"])}  # fmt: skip
                     if fx["doc"]:
                         row["fix"]["code"] = fx["doc"].get("code")
-                        row["fix"]["check"] = check(a.frame, [{"id": case["id"], "doc": fx["doc"]}]).get(case["id"])
+                        row["fix"]["check"] = check(a.frame, [{"id": case["id"], "doc": fx["doc"],
+                                                              "probe": case.get("probe")}]).get(case["id"])  # fmt: skip
             results.append(row)
             out = Path(a.out)
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -141,6 +156,8 @@ def main() -> int:
             print(json.dumps({"id": row["id"], "canvas": row["canvas"], "files": row["files"],
                               "renders": c.get("renders"), "errors": len(c.get("errors") or []),
                               "blocked": c.get("blocked"), "responsive": c.get("responsive"),
+                              "design": c.get("design"), "features": (c.get("features") or {}).get("pass"),
+                              "kit": row.get("kit"),
                               "fixed": (None if "fix" not in row else not ((row["fix"].get("check") or {}).get("errors")
                                                                           or not row["fix"]["canvas"])),
                               "s": row["seconds"]}, ensure_ascii=False))  # fmt: skip
