@@ -342,7 +342,7 @@ part("back", async (page, name, fail, shot) => {
     if (await page.evaluate(() => document.body.classList.contains("side-open"))) fail("R4: back did not close the drawer");
     await shot("r4-drawer-closed");
   }
-  await page.evaluate(() => document.querySelector("#btn-model")?.click());
+  await page.evaluate(() => document.querySelector("#nav-settings")?.click()); // the pill now opens its own menu
   await page.waitForTimeout(300);
   if (await page.locator("#view-settings").isHidden()) fail("R4: Settings did not open");
   await page.goBack({ waitUntil: "commit" }).catch(() => {});

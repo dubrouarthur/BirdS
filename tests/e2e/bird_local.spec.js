@@ -109,9 +109,12 @@ const setStorage = ([p, pair]) => {
 };
 
 async function openModelSettings(page) {
-  // the model pill opens the model choice; on a phone the pill shows only in Bird local, else the menu leads there
-  if (await page.locator("#btn-model").isVisible()) await page.click("#btn-model");
-  else {
+  // the model pill opens its menu, « Plus de réglages » the model choice; on a phone the pill shows only in Bird
+  // local, else the side menu leads there
+  if (await page.locator("#btn-model").isVisible()) {
+    await page.click("#btn-model");
+    await page.click("#model-menu .mm-more");
+  } else {
     await page.click("#btn-menu");
     await page.click("#nav-settings");
   }
