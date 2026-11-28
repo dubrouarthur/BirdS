@@ -34,6 +34,7 @@ VLLM_PORT="${VLLM_PORT:-8000}"
 APP="$BIRD_HOME/app"
 VENV="$BIRD_HOME/venv"
 LOGS="$BIRD_HOME/logs"
+VLLM_CONF="$BIRD_HOME/vllm.conf"  # les réglages vLLM qui ont démarré : carte|modèle|options
 
 # couleurs dans un terminal seulement (jamais de codes dans un journal), et jamais avec NO_COLOR
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then C_B='\033[1;34m'; C_G='\033[1;32m'; C_R='\033[1;31m'; C_0='\033[0m'
@@ -258,6 +259,11 @@ gpu_util() {
   [ -n "$line" ] || { printf "0.90"; return 0; }  # pilote ancien : la réserve par défaut de vLLM
   printf '%s' "$line" | awk -F', *' '{ if ($2 > 0) { u = ($1 - 400) / $2; if (u > 0.92) u = 0.92; if (u < 0.5) u = 0.5; printf "%.2f", u } else printf "0.90" }'
 }
+# gpu_free_mb : la mémoire libre de la carte, en Mo (0 si le pilote ne la donne pas)
+gpu_free_mb() {
+  v="$("$NVSMI" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | head -n 1 | tr -dc 0-9 || true)"
+  echo "${v:-0}"
+}
 # start_vllm ARGS : le serveur du modèle, en arrière-plan, journal neuf
 start_vllm() {
   # shellcheck disable=SC2086  # ARGS: words chosen by this script, never user input
@@ -411,16 +417,34 @@ else
       util="$(gpu_util)"
       base="$VLLM_ARGS --gpu-memory-utilization $util"
       cg='--compilation-config {"max_cudagraph_capture_size":16}'
-      set -- \
-        "$base --max-num-batched-tokens 2048 $cg --limit-mm-per-prompt {\"image\":1,\"video\":0}|réglages ajustés à votre carte" \
-        "$base --max-num-batched-tokens 1024 $cg --language-model-only|texte seul (sans lecture d'images)" \
-        "$(printf '%s' "$base" | sed 's/--max-model-len [0-9]*//; s/--max-num-seqs [0-9]*//') --max-model-len 4096 --max-num-seqs 1 --max-num-batched-tokens 1024 --enforce-eager --language-model-only|mode minimal (texte seul, contexte 4 096)"
+      step1="$base --max-num-batched-tokens 2048 $cg --limit-mm-per-prompt {\"image\":1,\"video\":0}|réglages ajustés à votre carte"
+      step2="$base --max-num-batched-tokens 1024 $cg --language-model-only|texte seul (sans lecture d'images)"
+      step3="$(printf '%s' "$base" | sed 's/--max-model-len [0-9]*//; s/--max-num-seqs [0-9]*//') --max-model-len 4096 --max-num-seqs 1 --max-num-batched-tokens 1024 --enforce-eager --language-model-only|mode minimal (texte seul, contexte 4 096)"
+      # la marche de départ se choisit sur la place réelle, pas par essais : poids du modèle (vision comprise ~0,8 Go)
+      # plus ce qu'il faut pour calculer et garder la conversation
+      room="$(gpu_free_mb)"; weights=9000
+      [ "$BIRD_MODEL" != "$BIRD_MODEL_FP8" ] || weights=5600
+      case "$VLLM_ARGS" in *"--quantization fp8"*) weights=5600 ;; esac
+      if [ "$room" -eq 0 ] || [ "$room" -ge $((weights + 1300)) ]; then set -- "$step1" "$step2" "$step3"  # 0 : inconnu
+      elif [ "$room" -ge $((weights + 200)) ]; then set -- "$step2" "$step3"
+      else set -- "$step3"; fi
     else
       set -- "$VLLM_ARGS|réglages par défaut"
     fi
+    # les réglages qui ont démarré la dernière fois sur cette carte, pour ce modèle : repris tels quels, sans essai
+    saved=""
+    if [ -f "$VLLM_CONF" ]; then
+      IFS='|' read -r s_gpu s_model s_args <"$VLLM_CONF" || true
+      if [ "$s_gpu" = "$GPU_NAME" ] && [ "$s_model" = "$BIRD_MODEL" ] && [ -n "$s_args" ]; then
+        saved="$s_args"
+        set -- "$saved|réglages de votre dernier démarrage" "$@"
+      fi
+    fi
     n=0; started=""
     for attempt in "$@"; do
-      n=$((n + 1)); args="${attempt%|*}"; label="${attempt##*|}"
+      args="${attempt%|*}"; label="${attempt##*|}"
+      [ "$n" -eq 0 ] || [ "$args" != "$saved" ] || continue  # the saved settings, already tried first
+      n=$((n + 1))
       [ $n -eq 1 ] || say "Nouvel essai : $label…"
       start_vllm "$args"
       if wait_model; then started=1; VLLM_ARGS="$args"; break; fi
@@ -431,8 +455,10 @@ else
         *) die "vLLM s'est arrêté : $why. Journal : $LOGS/vllm.log" ;;
       esac
     done
-    [ -n "$started" ] || die "Le modèle ne tient pas sur cette carte, même en mode minimal ($(((GPU_MB + 512) / 1024)) Go, dont une partie prise par l'affichage). La version pour petites cartes (llama.cpp / Ollama / LM Studio) le fera tourner. Journaux : $LOGS"
-    [ "$n" -eq 1 ] || ok "Le modèle démarre en $label."
+    [ -n "$started" ] || { rm -f "$VLLM_CONF"; die "Le modèle ne tient pas sur cette carte, même en mode minimal ($(((GPU_MB + 512) / 1024)) Go, dont une partie prise par l'affichage). La version pour petites cartes (llama.cpp / Ollama / LM Studio) le fera tourner. Journaux : $LOGS"; }
+    printf '%s|%s|%s\n' "$GPU_NAME" "$BIRD_MODEL" "$VLLM_ARGS" >"$VLLM_CONF"
+    if [ -n "$saved" ] && [ "$VLLM_ARGS" = "$saved" ]; then ok "Réglages de votre dernier démarrage repris, sans nouvel essai."
+    elif [ "$n" -gt 1 ] || [ "$GPU_MB" -lt 11000 ]; then ok "Le modèle démarre en $label (retenu pour les prochains démarrages)."; fi
     ok "Modèle prêt sur $BASE_URL"
     # preuve que le modèle est bien sur la carte : sa mémoire est occupée par le serveur
     used="$("$NVSMI" --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | head -n 1 | tr -dc 0-9)"

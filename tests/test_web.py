@@ -1719,3 +1719,16 @@ def test_installer_climbs_down_a_memory_ladder_on_small_cards(tmp_path):
         out = subprocess.run(["sh", "-c", f"NVSMI={fake}\n" + fn + "gpu_util"], capture_output=True, text=True,
                              env={"PATH": "/usr/bin:/bin"}).stdout  # fmt: skip
         assert out == want, (free, out)
+
+
+def test_installer_starts_on_the_step_the_free_memory_allows_and_remembers_it():
+    """« adapte mieux le choix de la config » / « faut pas tout tester chaque fois » : the first step is chosen from
+    the card's free memory (never a try known to fail), and the settings that started are kept in vllm.conf
+    (card|model|options) and reused as is on the next start; they are forgotten if nothing starts."""
+    with TestClient(create_app(settings())) as client:
+        sh = client.get("/install.sh").text
+    assert 'VLLM_CONF="$BIRD_HOME/vllm.conf"' in sh and "gpu_free_mb() {" in sh
+    assert '[ "$room" -eq 0 ] || [ "$room" -ge $((weights + 1300)) ]' in sh and '[ "$room" -ge $((weights + 200)) ]' in sh
+    assert 'set -- "$saved|réglages de votre dernier démarrage" "$@"' in sh
+    assert "printf '%s|%s|%s\\n' \"$GPU_NAME\" \"$BIRD_MODEL\" \"$VLLM_ARGS\" >\"$VLLM_CONF\"" in sh
+    assert '{ rm -f "$VLLM_CONF"; die' in sh
