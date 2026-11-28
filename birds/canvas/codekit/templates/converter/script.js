@@ -1,14 +1,20 @@
-// Taux d'exemple dans l'aperçu (hors ligne). Hors de l'aperçu, LIVE = true lit les taux du jour (voir loadRates).
-const LIVE = false;
-const SAMPLE = { base: "EUR", label: "Taux d'exemple (aperçu hors ligne, non réels)", rates: { EUR: 1, USD: 1.1, GBP: 0.85, CHF: 0.95, JPY: 160 } };
+// Taux du jour : Frankfurter (taux de référence de la BCE, sans clé, code MIT). L'aperçu de Bird n'a pas de réseau :
+// la page le dit et montre des taux d'exemple ; publiée, elle lit les taux en direct.
+const API = "https://api.frankfurter.app/latest?from=EUR";
+const SAMPLE = {
+  label: "Aperçu hors ligne : taux d'exemple, non réels. Publiée, la page lit les taux BCE du jour (Frankfurter).",
+  rates: { EUR: 1, USD: 1.1, GBP: 0.85, CHF: 0.95, JPY: 160 },
+};
 
 async function loadRates() {
-  if (!LIVE) return SAMPLE;
-  // Frankfurter (taux de référence de la BCE, sans clé) : https://www.frankfurter.app/docs/
-  const res = await fetch("https://api.frankfurter.app/latest?from=EUR");
-  if (!res.ok) throw new Error("API : " + res.status);
-  const json = await res.json();
-  return { base: "EUR", label: `Taux BCE du ${json.date} (Frankfurter)`, rates: { EUR: 1, ...json.rates } };
+  try {
+    const res = await fetch(API);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const json = await res.json();
+    return { label: `Taux BCE du ${json.date} · source : Frankfurter`, rates: { EUR: 1, ...json.rates } };
+  } catch {
+    return SAMPLE;
+  }
 }
 
 const $ = (id) => document.getElementById(id);

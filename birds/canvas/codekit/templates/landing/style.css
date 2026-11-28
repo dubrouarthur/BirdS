@@ -1,0 +1,9 @@
+/* La page : ce qui la distingue (le reste vient de kit.css). */
+.cta {
+  padding: clamp(32px, 6vw, 56px) 24px;
+}
+.art {
+  max-width: 420px;
+  justify-self: center;
+  width: 100%;
+}

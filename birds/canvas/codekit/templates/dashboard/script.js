@@ -37,7 +37,7 @@ function kpis(rows) {
   ];
   document.getElementById("kpis").innerHTML = items
     .map(([label, value, d]) => `<article class="card kpi"><p class="label">${label}</p><p class="value">${value}</p>${
-      d == null ? "" : `<p class="delta ${d >= 0 ? "up" : "down"}">${d >= 0 ? "▲" : "▼"} ${Math.abs(d * 100).toFixed(1)} %</p>`
+      d == null ? "" : `<p class="delta ${d >= 0 ? "up" : "down"}">${d >= 0 ? "▲" : "▼"} ${(Math.abs(d) * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %</p>`
     }</article>`)
     .join("");
 }
@@ -52,7 +52,7 @@ function chart(rows, key) {
   let out = "";
   for (let i = 0; i <= 4; i++) {
     const v = (max / 4) * i;
-    out += `<line class="axis" x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}"/>`;
+    out += `<line class="grid-line" x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}"/>`;
     out += `<text x="${pad.l - 8}" y="${y(v) + 4}" text-anchor="end">${num.format(Math.round(v))}</text>`;
   }
   rows.forEach((r, i) => {
@@ -65,7 +65,7 @@ function chart(rows, key) {
 
 function table(rows) {
   document.querySelector("#table tbody").innerHTML = rows
-    .map((r) => `<tr><td>${esc(r.month)}</td><td>${euro.format(r.value)}</td><td>${num.format(r.count)}</td></tr>`)
+    .map((r) => `<tr><td>${esc(r.month)}</td><td class="num">${euro.format(r.value)}</td><td class="num">${num.format(r.count)}</td></tr>`)
     .join("");
 }
 

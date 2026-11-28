@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculatrice</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+  <section class="card calc" aria-label="Calculatrice">
+    <h1 class="sr-only">Calculatrice</h1>
+    <div class="screen">
+      <p id="expr" class="expr muted" aria-hidden="true"></p>
+      <output id="display" class="display" aria-live="polite">0</output>
+    </div>
+    <div class="keys" id="keys">
+      <button type="button" class="key fn" data-k="C" aria-label="Effacer tout">C</button>
+      <button type="button" class="key fn" data-k="back" aria-label="Effacer le dernier chiffre">⌫</button>
+      <button type="button" class="key fn" data-k="%">%</button>
+      <button type="button" class="key op" data-k="/" aria-label="Diviser">÷</button>
+      <button type="button" class="key" data-k="7">7</button><button type="button" class="key" data-k="8">8</button><button type="button" class="key" data-k="9">9</button>
+      <button type="button" class="key op" data-k="*" aria-label="Multiplier">×</button>
+      <button type="button" class="key" data-k="4">4</button><button type="button" class="key" data-k="5">5</button><button type="button" class="key" data-k="6">6</button>
+      <button type="button" class="key op" data-k="-" aria-label="Soustraire">−</button>
+      <button type="button" class="key" data-k="1">1</button><button type="button" class="key" data-k="2">2</button><button type="button" class="key" data-k="3">3</button>
+      <button type="button" class="key op" data-k="+" aria-label="Additionner">+</button>
+      <button type="button" class="key wide" data-k="0">0</button><button type="button" class="key" data-k="." aria-label="Virgule">,</button>
+      <button type="button" class="key eq" data-k="=" aria-label="Égal">=</button>
+    </div>
+    <p class="hint center">Clavier : chiffres, + − × ÷, Entrée, Retour arrière, Échap.</p>
+  </section>
+</main>
+<script src="script.js"></script>
+</body>
+</html>

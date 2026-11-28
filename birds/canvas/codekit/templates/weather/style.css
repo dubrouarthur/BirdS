@@ -1,0 +1,68 @@
+/* La page : ce qui la distingue (le reste vient de kit.css). */
+body {
+  background: var(--surface);
+}
+.meteo {
+  padding-block: 24px 40px;
+  display: grid;
+  gap: 16px;
+}
+.head {
+  justify-content: space-between;
+  align-items: end;
+}
+.head h1 {
+  margin: 0;
+}
+.now {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 20px;
+}
+.now-icon {
+  font-size: 4rem;
+  margin: 0;
+  grid-row: span 2;
+}
+.now-temp {
+  font-size: clamp(2.6rem, 9vw, 3.6rem);
+  font-weight: 800;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.unit {
+  font-size: 0.5em;
+  color: var(--muted);
+}
+.card h2,
+section > h2 {
+  font-size: 1.1rem;
+}
+.days {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+  gap: 12px;
+}
+.days li {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  text-align: center;
+}
+.days .d {
+  font-weight: 700;
+  margin: 0;
+}
+.days .i {
+  font-size: 1.8rem;
+  margin: 4px 0;
+}
+.days .t {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}

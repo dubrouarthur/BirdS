@@ -1,4 +1,4 @@
-// Menu sur mobile, année du pied de page.
+// Menu sur mobile (aria-expanded), année du pied de page.
 const menuBtn = document.querySelector(".menu-btn");
 const nav = document.getElementById("nav");
 menuBtn.addEventListener("click", () => {
