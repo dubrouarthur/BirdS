@@ -550,3 +550,61 @@ def nextsteps_ok(items: list[dict], expect: dict) -> bool:
     if words:
         return bool(items) and all(any(w in (x["label"] + " " + x["prompt"]).lower() for w in words) for x in items)
     return True
+
+
+# ---------------------------------------------------------------- the code kit picker (birds/canvas/codekit)
+# Fixed cases: (id, request, templates accepted, patterns that must be chosen (or be in the template), APIs that must
+# be chosen). The 15 requests of scripts/code_eval.py come first; none of these phrasings reaches the training records
+# (build_tools_mix.codekit_records checks it).
+CODEKIT_CASES = [
+    ("landing", "Crée une landing page pour une boulangerie de quartier", {"landing"}, set(), set()),
+    ("product", "Fais une page produit pour une gourde isotherme : prix, choix de la couleur, quantité et bouton "
+     "ajouter au panier", {"product"}, set(), set()),
+    ("dashboard", "Crée un tableau de bord des ventes mensuelles avec des cartes de chiffres clés et un graphique",
+     {"dashboard"}, {"kpis"}, set()),
+    ("form", "Code un formulaire d'inscription avec validation des champs : nom, e-mail, mot de passe", {"form"},
+     {"form-validation"}, set()),
+    ("converter", "Fais un convertisseur de devises en HTML et JavaScript", {"converter"}, set(), {"frankfurter"}),
+    ("kanban", "Crée une application kanban : colonnes à faire, en cours, terminé ; ajouter et déplacer des cartes",
+     {"none", "dashboard"}, {"kanban"}, set()),
+    ("quiz", "Fais un quiz de 5 questions sur la géographie de la France avec un score", {"game", "none"}, {"quiz"},
+     set()),
+    ("table", "Crée un tableau de données des pays d'Europe avec tri par colonne et un filtre de recherche",
+     {"none", "dashboard"}, {"data-table"}, set()),
+    ("weather", "Crée une page météo qui affiche les prévisions de Paris avec l'API Open-Meteo", {"weather"}, set(),
+     {"open-meteo"}),
+    ("pricing", "Fais une page de tarifs avec trois formules et un interrupteur mensuel / annuel", {"landing", "none"},
+     {"pricing", "switch"}, set()),
+    ("minisite", "Crée un minisite pour parler des Lychaons", {"minisite"}, set(), set()),
+    ("calculator", "Code une calculatrice simple en HTML et JavaScript", {"calculator"}, set(), set()),
+    ("game", "Crée un mini-jeu : attraper un carré qui bouge, avec un score et un chrono de 30 secondes", {"game"},
+     set(), set()),
+    ("portfolio", "Fais une page portfolio pour une photographe, avec ses projets et un contact", {"portfolio"},
+     set(), set()),
+    ("event", "Crée une page web pour un festival de jazz : programme, lieu, billetterie", {"event"}, set(), set()),
+    # held out of the live run (rules and scripted checks only)
+    ("script_no", "Écris un script Python qui calcule la moyenne d'une liste", {"none"}, set(), set()),
+    ("logo_no", "Fais un logo SVG pour une association de randonnée", {"none"}, set(), set()),
+    ("site_city", "Fais un petit site pour présenter la ville de Lille", {"minisite", "landing"}, set(), set()),
+    ("faq", "Crée une page FAQ pour notre service client", {"landing", "minisite", "none"}, {"accordion"}, set()),
+    ("countries", "Crée une page qui liste les pays du monde avec leur capitale", {"none", "dashboard"}, set(),
+     {"rest-countries"}),
+    ("holidays", "Fais une page web qui affiche les jours fériés de 2027", {"none", "event", "dashboard"}, set(),
+     {"nager-date"}),
+    ("signup_en", "Build a sign-up form with field validation", {"form"}, {"form-validation"}, set()),
+    ("weather_en", "Make a weather page for Berlin", {"weather"}, set(), {"open-meteo"}),
+    ("timer", "Crée un minuteur pomodoro : démarrer, pause, réinitialiser", {"game", "none", "calculator"},
+     {"countdown"}, set()),
+]  # fmt: skip
+CODEKIT_LIVE = tuple(c[0] for c in CODEKIT_CASES[:15])
+
+
+def codekit_judge(picked: dict, case) -> dict:
+    """{"template": an accepted template, "patterns": every required pattern chosen or in the template, "apis": every
+    required API chosen}."""
+    from birds.canvas import codekit as K
+
+    _id, _ask, templates, patterns, apis = case
+    t = picked.get("template") or "none"
+    have = set(picked.get("patterns") or []) | (set(K.BY_NAME[t].has) if t in K.BY_NAME else set())
+    return {"template": t in templates, "patterns": patterns <= have, "apis": apis <= set(picked.get("apis") or [])}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convertisseur</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+  <section class="card tool">
+    <h1>Convertisseur</h1>
+    <p class="muted">Saisissez un montant : le résultat se met à jour aussitôt.</p>
+    <form id="form" class="grid" autocomplete="off">
+      <label class="amount lbl">Montant
+        <input id="amount" class="input" type="number" inputmode="decimal" min="0" step="any" value="100">
+      </label>
+      <label class="lbl">De
+        <select id="from" class="input"></select>
+      </label>
+      <button id="swap" class="icon-btn swap" type="button" aria-label="Inverser les unités">⇄</button>
+      <label class="lbl">Vers
+        <select id="to" class="input"></select>
+      </label>
+    </form>
+    <output id="result" class="result" for="amount from to" aria-live="polite">—</output>
+    <p id="rate" class="muted rate"></p>
+    <p id="source" class="note"></p>
+  </section>
+</main>
+<script src="script.js"></script>
+</body>
+</html>

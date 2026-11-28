@@ -839,6 +839,17 @@ CANVAS_YES = [  # (ask, the canvas it must open): a creation ask, the content wr
     ("fais un logo svg pour Bird", "code"),
     ("écris un script python qui renomme des fichiers", "code"),
     ("Code un mini-jeu de morpion en JavaScript", "code"),
+    # the page families of the code kit (live 28/11/2026: answered in the chat before)
+    ("Fais une page produit pour une gourde isotherme", "code"),
+    ("Crée un tableau de bord des ventes mensuelles avec un graphique", "code"),
+    ("Code un formulaire d'inscription avec validation des champs", "code"),
+    ("Crée une application kanban : à faire, en cours, terminé", "code"),
+    ("Fais un quiz de 5 questions sur la géographie de la France", "code"),
+    ("Crée un tableau des pays d'Europe avec tri par colonne et un filtre de recherche", "code"),
+    ("Crée une page météo pour Paris", "code"),
+    ("Fais une page de tarifs avec trois formules", "code"),
+    ("Fais une page portfolio pour une photographe", "code"),
+    ("Crée un minisite pour parler des lycaons", "code"),
     ("dessine le schéma du processus de recrutement", "diagram"),
     ("draw a flowchart of the onboarding process", "diagram"),
     ("Fais un organigramme de l'équipe commerciale", "diagram"),
@@ -888,6 +899,12 @@ CANVAS_NO = [  # ordinary office prompts and questions about a document: never a
     "Peux-tu trouver les incohérences dans ce document ?",
     "Le rapport de Paul est en retard, rédige-lui un message",
     "Combien de slides pour une présentation de 10 minutes ?",
+    "Fais un tableau de bord Excel des ventes",
+    "Comment créer une page produit sur Shopify ?",
+    "C'est quoi un quiz ?",
+    "Fais un tableau des ventes par région",
+    "Quels sont les avantages d'un tableau de bord ?",
+    "Résume ce formulaire d'inscription",
 ]
 # office prompts that ask for a script: no office file and no tool call to run (OFFICE_NO), but the code canvas is the
 # right place to write it, like « écris un script python qui renomme des fichiers » above

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nom de l'événement — date, programme, billets</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site-head">
+  <div class="wrap bar">
+    <a class="brand" href="#">♪ Nom de l'événement</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav id="nav" class="nav" aria-label="Navigation principale"><a href="#programme">Programme</a><a href="#lieu">Lieu</a><a href="#billets">Billets</a></nav>
+  </div>
+</header>
+<main>
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow"><time datetime="2027-07-09">9 – 11 juillet 2027</time> · Ville</p>
+        <h1>Nom de l'événement</h1>
+        <p class="lead">Une phrase qui donne envie de venir.</p>
+        <p class="countdown" aria-live="off">J-<span id="days">—</span></p>
+        <div class="actions"><a class="btn" href="#billets">Prendre un billet</a><a class="btn ghost" href="#programme">Voir le programme</a></div>
+      </div>
+      <div class="art" style="--tone:#7a3ea8" role="img" aria-label="Affiche de l'événement">♪</div>
+    </div>
+  </section>
+  <section id="programme" class="wrap section">
+    <h2>Programme</h2>
+    <div class="tabs">
+      <div role="tablist" aria-label="Jours">
+        <button role="tab" id="t1" aria-selected="true" aria-controls="p1">Vendredi</button>
+        <button role="tab" id="t2" aria-selected="false" aria-controls="p2" tabindex="-1">Samedi</button>
+      </div>
+      <div role="tabpanel" id="p1" aria-labelledby="t1"><ul class="timeline"><li><time>19:00</time>Ouverture</li><li><time>21:00</time>Tête d'affiche</li></ul></div>
+      <div role="tabpanel" id="p2" aria-labelledby="t2" hidden><ul class="timeline"><li><time>16:00</time>Scène découverte</li><li><time>22:00</time>Concert de clôture</li></ul></div>
+    </div>
+  </section>
+  <section id="lieu" class="band section"><div class="wrap split">
+    <div><h2>Lieu</h2><p>Adresse complète, accès (transports, parking), accessibilité.</p></div>
+    <svg class="map card" viewBox="0 0 320 200" role="img" aria-label="Plan d'accès schématique">
+      <rect x="0" y="0" width="320" height="200" fill="var(--surface)"/>
+      <path d="M0 140 C80 120 160 160 320 110" stroke="var(--line)" stroke-width="14" fill="none"/>
+      <circle cx="190" cy="120" r="12" fill="var(--accent)"/><text x="210" y="104">Entrée</text>
+    </svg>
+  </div></section>
+  <section id="billets" class="wrap section">
+    <h2>Billets</h2>
+    <div class="grid">
+      <article class="card ticket"><h3>Pass 1 jour</h3><p class="price">35 €</p><button class="btn" type="button" data-ticket="Pass 1 jour">Réserver</button></article>
+      <article class="card ticket"><h3>Pass 3 jours</h3><p class="price">89 €</p><button class="btn" type="button" data-ticket="Pass 3 jours">Réserver</button></article>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+  </section>
+</main>
+<footer class="site-foot"><div class="wrap">Organisateur · contact · © <span id="year"></span></div></footer>
+<script src="script.js"></script>
+</body>
+</html>

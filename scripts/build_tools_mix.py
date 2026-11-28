@@ -1403,7 +1403,102 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["records"] += len(ns[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in ns[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(ns["held"]))
+    ck = codekit_records(seed)  # the code kit picker (task « codekit »)
+    for split in ("train", "eval"):
+        out[split] += ck[split]
+        st[split]["codekit"] = len(ck[split])
+        st[split]["records"] += len(ck[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in ck[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(ck["held"]))
     out["stats"] = st
+    return out
+
+
+# ---------------------------------------------------------------- the code kit picker (birds/canvas/codekit)
+# (template id, lang, phrasings with {slots}, the choice). The exact prompt (codekit.messages, the rules' hint
+# included) and the JSON choice as the one assistant turn; router_data.CODEKIT_CASES never reach train.
+CK_SLOTS = {
+    "animal": ["les lycaons", "les manchots empereurs", "le lynx boréal", "les abeilles", "les loutres", "le hérisson",
+               "les orques", "le panda roux"],
+    "shop": ["une boulangerie", "un fleuriste", "une librairie de quartier", "un atelier de vélos", "une crèche",
+             "un cabinet d'architectes"],
+    "item": ["un sac à dos", "une lampe de bureau", "un vélo pliant", "une théière", "un casque audio"],
+    "city": ["Lyon", "Nantes", "Bordeaux", "Strasbourg", "Montpellier", "Rennes"],
+    "fest": ["un festival de musique", "une conférence tech", "un salon du livre", "un tournoi de pétanque"],
+    "job": ["un illustrateur", "une architecte", "un développeur web", "une céramiste"],
+}  # fmt: skip
+CK_TEMPLATES = [
+    ("ck_minisite", "fr", ["Fais un minisite sur {animal}", "Crée un petit site pour présenter {animal}",
+                           "Un mini-site pour découvrir {animal}"], {"template": "minisite"}),
+    ("ck_landing", "fr", ["Crée un site vitrine pour {shop}", "Fais une landing page pour {shop}",
+                          "Code la page d'accueil du site de {shop}"], {"template": "landing"}),
+    ("ck_pricing", "fr", ["Fais une page de tarifs pour {shop} avec un interrupteur mensuel / annuel"],
+     {"template": "landing", "patterns": ["pricing", "switch"]}),
+    ("ck_product", "fr", ["Fais une page produit pour {item}", "Crée la fiche produit en ligne de {item} avec le "
+                          "panier"], {"template": "product"}),
+    ("ck_dashboard", "fr", ["Crée un tableau de bord des ventes de {shop}", "Code un dashboard des visites avec un "
+                            "graphique"], {"template": "dashboard"}),
+    ("ck_dash_table", "fr", ["Fais un tableau de bord des commandes avec un tableau triable"],
+     {"template": "dashboard", "patterns": ["data-table"]}),
+    ("ck_form", "fr", ["Code un formulaire de contact pour {shop}", "Crée un formulaire d'inscription validé"],
+     {"template": "form"}),
+    ("ck_converter", "fr", ["Fais un convertisseur d'unités de longueur", "Code un convertisseur de devises"],
+     {"template": "converter"}),
+    ("ck_calc", "fr", ["Code une calculatrice en JavaScript", "Fais un simulateur de prêt immobilier"],
+     {"template": "calculator"}),
+    ("ck_game", "fr", ["Crée un jeu de morpion", "Fais un mini-jeu de memory avec un score"], {"template": "game"}),
+    ("ck_quiz", "fr", ["Fais un quiz sur {animal}", "Crée un quiz de culture générale"],
+     {"template": "game", "patterns": ["quiz"]}),
+    ("ck_portfolio", "fr", ["Fais le portfolio de {job}", "Crée une page portfolio pour {job}"],
+     {"template": "portfolio"}),
+    ("ck_event", "fr", ["Crée la page web de {fest} à {city}", "Fais une page pour {fest} avec le programme"],
+     {"template": "event"}),
+    ("ck_weather", "fr", ["Crée une page météo pour {city}", "Fais une page qui donne les prévisions de {city}"],
+     {"template": "weather", "apis": ["open-meteo"]}),
+    ("ck_kanban", "fr", ["Code un tableau kanban pour suivre les tâches"], {"template": "none", "patterns": ["kanban"]}),
+    ("ck_table", "fr", ["Crée un tableau des communes de {city} avec un filtre de recherche"],
+     {"template": "none", "patterns": ["data-table"], "apis": ["geo-api-gouv"]}),
+    ("ck_script", "fr", ["Écris un script Python qui trie des fichiers par date", "Écris un script bash de sauvegarde"],
+     {"template": "none"}),
+    ("ck_svg", "fr", ["Dessine un logo SVG pour {shop}"], {"template": "none"}),
+    ("ck_landing_en", "en", ["Build a landing page for a bike repair shop", "Make a showcase site for a bakery"],
+     {"template": "landing"}),
+    ("ck_dashboard_en", "en", ["Create a sales dashboard with a chart"], {"template": "dashboard"}),
+    ("ck_game_en", "en", ["Make a small tic-tac-toe game"], {"template": "game"}),
+]  # fmt: skip
+
+
+def codekit_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
+    """{"train": […], "eval": […], "held": [template ids]}, like nextsteps_records. Every label passes
+    codekit.check (the live validation) unchanged."""
+    import router_data as D
+
+    from birds.canvas import codekit as K
+
+    rng = random.Random(f"{seed}-codekit")
+    banned = {R.fold(c[1]) for c in D.CODEKIT_CASES}
+    held = {t for t, *_ in CK_TEMPLATES if int(hashlib.sha1(f"{seed}{t}".encode()).hexdigest(), 16) % 1000
+            < heldout_share * 1000 * 2}  # fmt: skip
+    out, seen = {"train": [], "eval": [], "held": sorted(held)}, set()
+    for tid, lang, phrasings, choice in CK_TEMPLATES:
+        target = {
+            "template": choice["template"],
+            "patterns": choice.get("patterns", []),
+            "apis": choice.get("apis", []),
+        }
+        got, why = K.check(target)
+        assert got == target, (tid, why, got)
+        for _ in range(12):
+            text = re.sub(r"\{(\w+)\}", lambda m: rng.choice(CK_SLOTS[m.group(1)]), rng.choice(phrasings))
+            if R.fold(text) in seen or R.fold(text) in banned:
+                continue
+            seen.add(R.fold(text))
+            split = "eval" if tid in held else "train"
+            msgs = K.messages(text, lang=lang) + [{"role": "assistant", "content": json.dumps(
+                target, ensure_ascii=False, separators=(",", ":"))}]  # fmt: skip
+            out[split].append({"id": f"{SOURCE}-{split}-k{len(out[split]):06d}", "source": SOURCE, "license": LICENSE,
+                               "lang": lang, "task": "codekit", "thinking": False, "messages": msgs,
+                               "template": tid})  # fmt: skip
     return out
 
 

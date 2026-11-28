@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prénom Nom — portfolio</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site-head">
+  <div class="wrap bar">
+    <a class="brand" href="#">Prénom Nom</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav id="nav" class="nav" aria-label="Navigation principale"><a href="#projets">Projets</a><a href="#apropos">À propos</a><a href="#contact">Contact</a></nav>
+  </div>
+</header>
+<main>
+  <section class="wrap hero">
+    <p class="eyebrow">Métier · ville</p>
+    <h1>Une phrase qui dit ce que je fais et pour qui</h1>
+    <p class="lead">Style, spécialités, clients : deux lignes.</p>
+  </section>
+  <section id="projets" class="wrap section">
+    <div class="row section-head"><h2>Projets</h2>
+      <div class="row filters" role="group" aria-label="Filtrer les projets">
+        <button type="button" class="btn soft" aria-pressed="true" data-tag="tous">Tous</button>
+        <button type="button" class="btn ghost" aria-pressed="false" data-tag="a">Catégorie A</button>
+        <button type="button" class="btn ghost" aria-pressed="false" data-tag="b">Catégorie B</button>
+      </div>
+    </div>
+    <div class="grid" id="works">
+      <article class="card work" data-tag="a"><div class="art" style="--tone:#3047c9" role="img" aria-label="Visuel du projet un">◐</div><h3>Projet un</h3><p class="muted">Client · année</p></article>
+      <article class="card work" data-tag="b"><div class="art" style="--tone:#a8642a" role="img" aria-label="Visuel du projet deux">◑</div><h3>Projet deux</h3><p class="muted">Client · année</p></article>
+      <article class="card work" data-tag="a"><div class="art" style="--tone:#0f7553" role="img" aria-label="Visuel du projet trois">◒</div><h3>Projet trois</h3><p class="muted">Client · année</p></article>
+    </div>
+  </section>
+  <section id="apropos" class="band section"><div class="wrap split">
+    <div><h2>À propos</h2><p>Parcours, approche, ce qui me distingue.</p></div>
+    <ul class="timeline"><li><time>2026</time>Étape récente</li><li><time>2022</time>Étape marquante</li></ul>
+  </div></section>
+  <section id="contact" class="wrap section">
+    <form id="form" class="card contact" novalidate>
+      <h2>Contact</h2>
+      <div class="field"><label for="name">Nom</label><input id="name" name="name" autocomplete="name" required></div>
+      <div class="field"><label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="email" required></div>
+      <div class="field"><label for="msg">Message</label><textarea id="msg" name="msg" required></textarea></div>
+      <button class="btn" type="submit">Envoyer</button>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+</main>
+<footer class="site-foot"><div class="wrap">© <span id="year"></span> Prénom Nom</div></footer>
+<script src="script.js"></script>
+</body>
+</html>

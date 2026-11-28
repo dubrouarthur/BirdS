@@ -151,17 +151,21 @@ def test_create_then_patch_one_file(monkeypatch):
         events = _chat(client, "Crée une landing page pour une boulangerie")
         streams = [e for e in events if e["type"] == "canvas" and e["phase"] == "stream"]
         final = [e for e in events if e["type"] == "canvas"][-1]
-        assert [f["name"] for f in final["doc"]["code"]["files"]] == ["index.html", "style.css", "script.js"]
+        # Bird's kit (birds/canvas/codekit) is added by the harness and linked first: the model never writes it
+        assert [f["name"] for f in final["doc"]["code"]["files"]] == ["index.html", "kit.css", "style.css", "script.js"]
+        assert final["doc"]["code"]["kit"]["source"] in ("hint", "model", "fallback")
         assert "open" not in final["doc"]["code"] and "changes" not in final
         assert any((s["doc"]["code"].get("open")) for s in streams) or len(streams) >= 1
         answer = next(e for e in events if e["type"] == "answer")
-        assert "3 fichiers (index.html, style.css, script.js)" in answer["content"]
+        assert "4 fichiers (index.html, kit.css, style.css, script.js)" in answer["content"]
         assert answer["canvas"]["kind"] == "code" and answer["canvas"]["hints"]["js"] is True
         spec = json.loads(llm.prompts[0])["messages"][-1]["content"]
         assert "```html index.html" in spec and "aucune ressource externe" in spec
+        assert "[Kit de Bird]" in spec and "[Référence]" in spec  # the kit, the reference and the rules are shown
         events = _chat(client, "mets le titre en vert", canvas=_canvas_body(final["doc"], final["aid"], 1))
     prompt = json.loads(llm.prompts[1])["messages"][-1]["content"]
     assert "```css style.css\nh1 { color: red }\n```" in prompt and "Ne réécris pas les autres" in prompt
+    assert "(kit.css : le kit de Bird" in prompt and "--accent-soft: " not in prompt  # named, never shown
     final = [e for e in events if e["type"] == "canvas"][-1]
     files = {f["name"]: f["text"] for f in final["doc"]["code"]["files"]}
     assert files["style.css"] == "h1 { color: green }" and "querySelector" in files["script.js"]

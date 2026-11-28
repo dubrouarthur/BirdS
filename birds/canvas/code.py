@@ -292,6 +292,9 @@ def prompt_files(files: list[dict], budget: int = PROMPT_BUDGET) -> tuple[str, s
     that does not fit is named only: the model is told not to rewrite it (a cut file rewritten loses its end)."""
     parts, shown, left = [], set(), budget
     for f in files:
+        if f["name"] == "kit.css" and f["lang"] == "css" and "kit.css — le kit de Bird" in f["text"][:200]:
+            parts.append("(kit.css : le kit de Bird — thème clair / sombre, composants —, non montré : ne le réécris pas)")
+            continue
         if len(f["text"]) <= left:
             parts.append(f"```{f['lang']} {f['name']}\n{f['text']}\n```")
             shown.add(f["name"])

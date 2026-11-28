@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tableau de bord</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="side">
+    <p class="brand">Tableau de bord</p>
+    <nav aria-label="Sections">
+      <a href="#" aria-current="page">Vue d'ensemble</a>
+      <a href="#detail">Détail</a>
+    </nav>
+  </aside>
+  <main class="main">
+    <header class="head">
+      <div>
+        <h1>Vue d'ensemble</h1>
+        <p class="muted" id="period">Période</p>
+      </div>
+      <label class="range">Afficher
+        <select id="metric">
+          <option value="value">Valeur</option>
+          <option value="count">Nombre</option>
+        </select>
+      </label>
+    </header>
+    <p id="source" class="note"></p>
+    <section class="kpis" id="kpis" aria-label="Chiffres clés"></section>
+    <section class="card chart-card">
+      <h2 id="chart-title">Évolution</h2>
+      <svg id="chart" class="chart" viewBox="0 0 640 260" role="img" aria-labelledby="chart-title"></svg>
+    </section>
+    <section class="card" id="detail">
+      <h2>Détail</h2>
+      <div class="scroll"><table id="table" class="table"><thead><tr><th>Mois</th><th class="num">Valeur</th><th class="num">Nombre</th></tr></thead><tbody></tbody></table></div>
+    </section>
+  </main>
+</div>
+<script src="script.js"></script>
+</body>
+</html>
