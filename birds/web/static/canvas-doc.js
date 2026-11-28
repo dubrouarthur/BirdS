@@ -201,7 +201,7 @@ function part(doc, b, p, k, { api, num, marks, lk }) {
   if (p.t === "image") {
     const n = num.figs.get(p);
     const m = api.mediaMeta(doc, p.media);
-    const fig = api.picture(doc, b, p, { cls: "cv-figure" });
+    const fig = api.picture(doc, b, p, { cls: "cv-figure", eager: true });
     if (n) fig.append(caption(n, p.caption || (m?.kind === "web" ? m?.alt : "") || "", m));
     return fig;
   }
@@ -385,6 +385,21 @@ export function paginate(root) {
     box.append(...moved);
   }
   finish(root);
+  relayoutOnPictures(root);
+}
+
+/** A picture that arrives after the measure changes the heights: lay the pages out again (debounced). */
+function relayoutOnPictures(root) {
+  for (const img of root.querySelectorAll(".cv-a4 img")) {
+    if (img._cvWatch || (img.complete && img.naturalWidth)) continue;
+    img._cvWatch = true;
+    const again = () => {
+      clearTimeout(root._imgTimer);
+      root._imgTimer = setTimeout(() => paginate(root), 60);
+    };
+    img.addEventListener("load", again, { once: true });
+    img.addEventListener("error", again, { once: true });
+  }
 }
 
 function finish(root) {
