@@ -10850,6 +10850,43 @@ ol.a4-list > li::before {
     margin: auto 0 0;
     border-radius: 22px 22px 0 0;
   }
+  /* the sheet holds without scrolling: a shorter title, the values on one line each, the actions in a row */
+  .welcome .w-title {
+    font-size: 1.6rem;
+  }
+  .welcome .w-step {
+    gap: 9px;
+  }
+  .w-value {
+    padding-block: 5px;
+  }
+  .w-value span:last-child {
+    font-size: 0.8rem;
+  }
+  .w-caps {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .w-caps li {
+    flex: none;
+    scroll-snap-align: start;
+  }
+  .w-actions {
+    padding-block-start: 10px;
+  }
+  /* the buttons say it: « Commencer par » stays for screen readers */
+  .w-try {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .w-lead {
+    font-size: 0.9rem;
+  }
 }
 @media (max-height: 700px) {
   .w-caps,

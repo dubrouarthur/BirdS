@@ -165,7 +165,7 @@ async function chat(browser, lang, w, theme) {
     sign: document.querySelector(".empty-promise")?.innerText || "", // the one promise under the title (lot 1)
     overflow: document.documentElement.scrollWidth - innerWidth,
   }));
-  check(/où vous voulez|wherever you want/i.test(empty.sign), `${tag} empty chat signature`);
+  check(/où vous voulez|install it anywhere/i.test(empty.sign), `${tag} empty chat signature`);
   check(empty.overflow <= 0, `${tag} no horizontal scroll`);
   check(third.length === 0, `${tag} no third-party request`);
   check(errors.length === 0, `${tag} no script error ${errors.slice(0, 1)}`);
