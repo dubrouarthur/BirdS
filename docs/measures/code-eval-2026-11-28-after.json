@@ -1,0 +1,1329 @@
+[
+ {
+  "id": "landing",
+  "ask": "Crée une landing page pour une boulangerie de quartier",
+  "label": "after-prod",
+  "seconds": 26.7,
+  "aid": "ae5d08b9cce4e",
+  "version": 1,
+  "snapshots": 92,
+  "files_seen": [
+   "index.html",
+   "kit.css",
+   "script.js",
+   "style.css"
+  ],
+  "chat": "La page « Une boulangerie de quartier » est dans le canevas : 4 fichiers (index.html, kit.css, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nBase : modèle « Landing page » du kit Bird.",
+  "tokens": [
+   3410,
+   1101
+  ],
+  "steps": [],
+  "error": null,
+  "canvas": true,
+  "files": [
+   "index.html",
+   "kit.css",
+   "style.css",
+   "script.js"
+  ],
+  "code": {
+   "lang": "html",
+   "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>La Boulangerie du Coin — du pain frais, du matin au soir</title>\n<link rel=\"stylesheet\" href=\"kit.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<header class=\"site-head\">\n  <div class=\"wrap bar\">\n    <a class=\"brand\" href=\"#\">🥖 La Boulangerie du Coin</a>\n    <button class=\"menu-btn\" type=\"button\" aria-expanded=\"false\" aria-controls=\"nav\">Menu</button>\n    <nav id=\"nav\" class=\"nav\" aria-label=\"Navigation principale\">\n      <a href=\"#offre\">Nos pains</a><a href=\"#avis\">Avis</a><a href=\"#contact\">Contact</a>\n    </nav>\n  </div>\n</header>\n<main>\n  <section class=\"hero\">\n    <div class=\"wrap hero-grid\">\n      <div>\n        <p class=\"eyebrow\">Votre boulangerie de quartier</p>\n        <h1>Le pain frais, le matin même</h1>\n        <p class=\"lead\">Pain de campagne, pain au levain et viennoiseries faites maison, tous les jours de 7h à 19h.</p>\n        <div class=\"actions\"><a class=\"btn\" href=\"#contact\">Nous contacter</a><a class=\"btn ghost\" href=\"#offre\">Nos pains</a></div>\n      </div>\n      <div class=\"art\" style=\"--tone:#d97706\" role=\"img\" aria-label=\"Illustration du pain\">🥖</div>\n    </div>\n  </section>\n  <section id=\"offre\" class=\"wrap section\">\n    <h2>Ce que nous proposons</h2>\n    <div class=\"grid\">\n      <article class=\"card\"><div class=\"icon\" aria-hidden=\"true\">🥖</div><h3>Pain de campagne</h3><p class=\"muted\">Farine de blé entier, levure naturelle, cuit au four à pierre.</p></article>\n      <article class=\"card\"><div class=\"icon\" aria-hidden=\"true\">🥨</div><h3>Pain au levain</h3><p class=\"muted\">Fermentation lente, croûte croustillante, mie aérée.</p></article>\n      <article class=\"card\"><div class=\"icon\" aria-hidden=\"true\">🥐</div><h3>Viennoiseries</h3><p class=\"muted\">Croissants, pains au chocolat et brioches, tous les matins.</p></article>\n    </div>\n  </section>\n  <section id=\"avis\" class=\"band section\">\n    <figure class=\"wrap quote center\"><blockquote>« Le pain est toujours frais, et le service est rapide. Je recommande ! »</blockquote><figcaption>Prénom N., client</figcaption></figure>\n  </section>\n  <section id=\"contact\" class=\"wrap section\">\n    <div class=\"card cta center\"><h2>Prêt à commander ?</h2><p class=\"muted\">Une phrase qui invite à passer à l'action.</p><a class=\"btn\" href=\"#contact\">Nous contacter</a></div>\n  </section>\n</main>\n<footer class=\"site-foot\"><div class=\"wrap\">© <span id=\"year\"></span> La Boulangerie du Coin · 12 Rue de la Paix, 75000 Paris</div></footer>\n<script src=\"script.js\"></script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>La Boulangerie du Coin — du pain frais, du matin au soir</title>\n<link rel=\"stylesheet\" href=\"kit.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<header class=\"site-head\">\n  <div class=\"wrap bar\">\n    <a class=\"brand\" href=\"#\">🥖 La Boulangerie du Coin</a>\n    <button class=\"menu-btn\" type=\"button\" aria-expanded=\"false\" aria-controls=\"nav\">Menu</button>\n    <nav id=\"nav\" class=\"nav\" aria-label=\"Navigation principale\">\n      <a href=\"#offre\">Nos pains</a><a href=\"#avis\">Avis</a><a href=\"#contact\">Contact</a>\n    </nav>\n  </div>\n</header>\n<main>\n  <section class=\"hero\">\n    <div class=\"wrap hero-grid\">\n      <div>\n        <p class=\"eyebrow\">Votre boulangerie de quartier</p>\n        <h1>Le pain frais, le matin même</h1>\n        <p class=\"lead\">Pain de campagne, pain au levain et viennoiseries faites maison, tous les jours de 7h à 19h.</p>\n        <div class=\"actions\"><a class=\"btn\" href=\"#contact\">Nous contacter</a><a class=\"btn ghost\" href=\"#offre\">Nos pains</a></div>\n      </div>\n      <div class=\"art\" style=\"--tone:#d97706\" role=\"img\" aria-label=\"Illustration du pain\">🥖</div>\n    </div>\n  </section>\n  <section id=\"offre\" class=\"wrap section\">\n    <h2>Ce que nous proposons</h2>\n    <div class=\"grid\">\n      <article class=\"card\"><div class=\"icon\" aria-hidden=\"true\">🥖</div><h3>Pain de campagne</h3><p class=\"muted\">Farine de blé entier, levure naturelle, cuit au four à pierre.</p></article>\n      <article class=\"card\"><div class=\"icon\" aria-hidden=\"true\">🥨</div><h3>Pain au levain</h3><p class=\"muted\">Fermentation lente, croûte croustillante, mie aérée.</p></article>\n      <article class=\"card\"><div class=\"icon\" aria-hidden=\"true\">🥐</div><h3>Viennoiseries</h3><p class=\"muted\">Croissants, pains au chocolat et brioches, tous les matins.</p></article>\n    </div>\n  </section>\n  <section id=\"avis\" class=\"band section\">\n    <figure class=\"wrap quote center\"><blockquote>« Le pain est toujours frais, et le service est rapide. Je recommande ! »</blockquote><figcaption>Prénom N., client</figcaption></figure>\n  </section>\n  <section id=\"contact\" class=\"wrap section\">\n    <div class=\"card cta center\"><h2>Prêt à commander ?</h2><p class=\"muted\">Une phrase qui invite à passer à l'action.</p><a class=\"btn\" href=\"#contact\">Nous contacter</a></div>\n  </section>\n</main>\n<footer class=\"site-foot\"><div class=\"wrap\">© <span id=\"year\"></span> La Boulangerie du Coin · 12 Rue de la Paix, 75000 Paris</div></footer>\n<script src=\"script.js\"></script>\n</body>\n</html>"
+    },
+    {
+     "name": "kit.css",
+     "lang": "css",
+     "text": "/* kit.css — le kit de Bird : thème clair / sombre (selon le système), typographie, composants accessibles.\n   Fourni par Bird avec chaque page ; style.css le complète (il se charge après). */\n:root {\n  color-scheme: light dark;\n  --bg: #ffffff;\n  --surface: #f4f6fb;\n  --card: #ffffff;\n  --ink: #141a2e;\n  --muted: #545d73;\n  --line: #dfe3ee;\n  --accent: #3047c9;\n  --accent-ink: #ffffff;\n  --accent-soft: #e7ebfd;\n  --ok: #0f7553;\n  --warn: #8a5a00;\n  --bad: #b8283a;\n  --radius: 14px;\n  --shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 8px 24px rgb(16 24 40 / 0.07);\n  --font:\n    system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial,\n    sans-serif;\n  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n    --bg: #0e1220;\n    --surface: #151a2b;\n    --card: #1a2034;\n    --ink: #eaedf7;\n    --muted: #a9b1c7;\n    --line: #2c3452;\n    --accent: #93a6ff;\n    --accent-ink: #0e1220;\n    --accent-soft: #232b4d;\n    --ok: #57d6a9;\n    --warn: #f2c45c;\n    --bad: #ff8d98;\n    --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.3);\n  }\n}\n*,\n*::before,\n*::after {\n  box-sizing: border-box;\n}\nhtml {\n  -webkit-text-size-adjust: 100%;\n  scroll-behavior: smooth;\n}\nbody {\n  margin: 0;\n  font-family: var(--font);\n  font-size: 16px;\n  line-height: 1.55;\n  color: var(--ink);\n  background: var(--bg);\n  overflow-wrap: anywhere;\n}\nh1,\nh2,\nh3,\nh4 {\n  line-height: 1.2;\n  margin: 0 0 0.5em;\n  letter-spacing: -0.01em;\n}\nh1 {\n  font-size: clamp(2rem, 5vw, 3.2rem);\n}\nh2 {\n  font-size: clamp(1.5rem, 3vw, 2.1rem);\n}\nh3 {\n  font-size: 1.15rem;\n}\np {\n  margin: 0 0 1em;\n}\na {\n  color: var(--accent);\n}\nimg,\nsvg,\ncanvas,\nvideo {\n  max-width: 100%;\n  height: auto;\n}\nbutton,\ninput,\nselect,\ntextarea {\n  font: inherit;\n  color: inherit;\n}\n:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.wrap {\n  width: min(1100px, 100% - 32px);\n  margin-inline: auto;\n}\n.muted {\n  color: var(--muted);\n}\n.small {\n  font-size: 0.9rem;\n}\n.center {\n  text-align: center;\n}\n.sr-only {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n.stack {\n  display: grid;\n  gap: 16px;\n}\n.row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  align-items: center;\n}\n\n/* boutons */\n.btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  min-height: 44px;\n  padding: 10px 20px;\n  border: 1px solid transparent;\n  border-radius: 999px;\n  font-weight: 600;\n  text-decoration: none;\n  cursor: pointer;\n  background: var(--accent);\n  color: var(--accent-ink);\n}\n.btn:hover {\n  filter: brightness(1.06);\n}\n.btn.ghost {\n  background: transparent;\n  color: var(--ink);\n  border-color: var(--line);\n}\n.btn.soft {\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.btn[disabled] {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n.icon-btn {\n  display: inline-grid;\n  place-items: center;\n  width: 44px;\n  height: 44px;\n  border-radius: 12px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n  cursor: pointer;\n}\n\n/* en-tête et navigation (bouton Menu sous 760 px) */\n.site-head {\n  position: sticky;\n  top: 0;\n  z-index: 10;\n  background: color-mix(in srgb, var(--bg) 90%, transparent);\n  backdrop-filter: blur(8px);\n  border-bottom: 1px solid var(--line);\n}\n.bar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  min-height: 64px;\n}\n.brand {\n  font-weight: 800;\n  font-size: 1.1rem;\n  color: var(--ink);\n  text-decoration: none;\n  display: inline-flex;\n  gap: 8px;\n  align-items: center;\n}\n.nav {\n  display: flex;\n  gap: 22px;\n}\n.nav a {\n  color: var(--muted);\n  text-decoration: none;\n  font-weight: 500;\n}\n.nav a:hover,\n.nav a[aria-current] {\n  color: var(--ink);\n}\n.menu-btn {\n  display: none;\n}\n\n/* héros et sections */\n.hero {\n  padding: clamp(48px, 9vw, 104px) 0;\n  background: radial-gradient(\n    1100px 380px at 85% -10%,\n    var(--accent-soft),\n    transparent\n  );\n}\n.hero-grid {\n  display: grid;\n  grid-template-columns: 1.2fr 1fr;\n  gap: 48px;\n  align-items: center;\n}\n.eyebrow {\n  text-transform: uppercase;\n  letter-spacing: 0.08em;\n  font-size: 0.8rem;\n  font-weight: 700;\n  color: var(--accent);\n  margin: 0 0 12px;\n}\n.lead {\n  font-size: 1.15rem;\n  color: var(--muted);\n  max-width: 38em;\n}\n.actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  margin-top: 28px;\n}\n.section {\n  padding: clamp(48px, 7vw, 80px) 0;\n}\n.section > h2,\n.section-head {\n  margin-bottom: 28px;\n}\n.band {\n  background: var(--surface);\n}\n.grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));\n  gap: 20px;\n}\n.grid.two {\n  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));\n}\n.split {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: clamp(24px, 5vw, 56px);\n  align-items: center;\n}\n\n/* cartes, pastilles, chiffres */\n.card {\n  background: var(--card);\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 20px;\n  box-shadow: var(--shadow);\n}\n.card h3 {\n  margin-top: 0;\n}\n.icon {\n  width: 44px;\n  height: 44px;\n  display: grid;\n  place-items: center;\n  border-radius: 12px;\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-size: 1.3rem;\n  margin-bottom: 14px;\n}\n.badge {\n  display: inline-flex;\n  align-items: center;\n  min-height: 24px;\n  padding: 0 10px;\n  border-radius: 999px;\n  font-size: 0.8rem;\n  font-weight: 700;\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.badge.ok {\n  background: color-mix(in srgb, var(--ok) 18%, transparent);\n}\n.badge.bad {\n  background: color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.kpis {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));\n  gap: 16px;\n}\n.kpi .label {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin: 0;\n}\n.kpi .value {\n  font-size: 1.9rem;\n  font-weight: 800;\n  margin: 4px 0;\n  font-variant-numeric: tabular-nums;\n}\n.kpi .delta {\n  font-size: 0.85rem;\n  font-weight: 700;\n  margin: 0;\n}\n.up {\n  color: var(--ok);\n}\n.down {\n  color: var(--bad);\n}\n.facts {\n  display: grid;\n  grid-template-columns: max-content 1fr;\n  gap: 8px 20px;\n  margin: 0;\n}\n.facts dt {\n  color: var(--muted);\n}\n.facts dd {\n  margin: 0;\n  font-weight: 600;\n}\n\n/* illustration sans image en ligne : formes, dégradés, emoji ou SVG dessiné dans la page */\n.art {\n  position: relative;\n  aspect-ratio: 4 / 3;\n  border-radius: calc(var(--radius) + 6px);\n  overflow: hidden;\n  display: grid;\n  place-items: center;\n  background: radial-gradient(\n    circle at 30% 25%,\n    color-mix(in srgb, var(--tone, var(--accent)) 40%, var(--bg)),\n    var(--tone, var(--accent)) 75%\n  );\n  color: var(--accent-ink);\n  font-size: clamp(3rem, 10vw, 6rem);\n}\n.art svg {\n  width: 70%;\n  height: auto;\n}\nfigure {\n  margin: 0;\n}\nfigcaption {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin-top: 8px;\n}\n.quote blockquote {\n  font-size: clamp(1.2rem, 2.6vw, 1.6rem);\n  font-weight: 600;\n  margin: 0 0 12px;\n}\n\n/* formulaires */\n.field {\n  display: grid;\n  gap: 6px;\n  margin-bottom: 14px;\n}\n.field label,\nlabel.lbl {\n  font-weight: 600;\n  font-size: 0.95rem;\n}\n.input,\n.field input:not([type=\"checkbox\"]):not([type=\"radio\"]),\n.field select,\n.field textarea,\nselect.input {\n  width: 100%;\n  min-height: 46px;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n}\n.field textarea {\n  min-height: 120px;\n  resize: vertical;\n}\n[aria-invalid=\"true\"] {\n  border-color: var(--bad) !important;\n  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.err {\n  color: var(--bad);\n  font-size: 0.85rem;\n  min-height: 1.2em;\n  margin: 0;\n}\n.hint {\n  color: var(--muted);\n  font-size: 0.85rem;\n  margin: 0;\n}\n.check {\n  display: flex;\n  gap: 10px;\n  align-items: center;\n}\n.check input {\n  width: 20px;\n  height: 20px;\n  accent-color: var(--accent);\n}\n.status {\n  min-height: 1.5em;\n  font-weight: 600;\n  color: var(--ok);\n}\n/* interrupteur : <label class=\"switch\"><input type=\"checkbox\" role=\"switch\"> Annuel</label> */\n.switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 10px;\n  cursor: pointer;\n  font-weight: 600;\n}\n.switch input {\n  appearance: none;\n  width: 46px;\n  height: 26px;\n  border-radius: 999px;\n  background: var(--line);\n  position: relative;\n  cursor: pointer;\n  margin: 0;\n}\n.switch input::after {\n  content: \"\";\n  position: absolute;\n  top: 3px;\n  left: 3px;\n  width: 20px;\n  height: 20px;\n  border-radius: 50%;\n  background: var(--card);\n  transition: transform 0.2s;\n  box-shadow: var(--shadow);\n}\n.switch input:checked {\n  background: var(--accent);\n}\n.switch input:checked::after {\n  transform: translateX(20px);\n}\n\n/* tableaux */\n.scroll {\n  overflow-x: auto;\n}\n.table {\n  width: 100%;\n  border-collapse: collapse;\n}\n.table th,\n.table td {\n  text-align: left;\n  padding: 10px 12px;\n  border-bottom: 1px solid var(--line);\n}\n.table th {\n  color: var(--muted);\n  font-weight: 600;\n  font-size: 0.9rem;\n  white-space: nowrap;\n}\n.table td.num,\n.table th.num {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.table th button {\n  all: unset;\n  cursor: pointer;\n  display: inline-flex;\n  gap: 4px;\n  align-items: center;\n}\n.table th button:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.table tbody tr:hover {\n  background: var(--surface);\n}\n\n/* graphiques SVG */\n.chart {\n  width: 100%;\n  height: auto;\n  display: block;\n}\n.chart .bar {\n  fill: var(--accent);\n}\n.chart .bar:hover {\n  opacity: 0.8;\n}\n.chart .line {\n  fill: none;\n  stroke: var(--accent);\n  stroke-width: 3;\n  stroke-linejoin: round;\n  stroke-linecap: round;\n}\n.chart .area {\n  fill: color-mix(in srgb, var(--accent) 16%, transparent);\n}\n.chart .dot {\n  fill: var(--card);\n  stroke: var(--accent);\n  stroke-width: 2;\n}\n.chart .grid-line {\n  stroke: var(--line);\n}\n.chart text {\n  fill: var(--muted);\n  font-size: 12px;\n  font-family: var(--font);\n}\n\n/* onglets : role=tablist / tab / tabpanel */\n.tabs [role=\"tablist\"] {\n  display: flex;\n  gap: 4px;\n  border-bottom: 1px solid var(--line);\n  overflow-x: auto;\n}\n.tabs [role=\"tab\"] {\n  border: 0;\n  background: none;\n  padding: 12px 16px;\n  min-height: 44px;\n  color: var(--muted);\n  font-weight: 600;\n  cursor: pointer;\n  border-bottom: 3px solid transparent;\n}\n.tabs [role=\"tab\"][aria-selected=\"true\"] {\n  color: var(--ink);\n  border-bottom-color: var(--accent);\n}\n.tabs [role=\"tabpanel\"] {\n  padding: 20px 0;\n}\n\n/* fenêtre modale : <dialog class=\"modal\"> */\n.modal {\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 24px;\n  width: min(520px, 100% - 32px);\n  background: var(--card);\n  color: var(--ink);\n  box-shadow: var(--shadow);\n}\n.modal::backdrop {\n  background: rgb(10 14 30 / 0.55);\n}\n\n/* accordéon : <details class=\"acc\"><summary>Question</summary><p>Réponse</p></details> */\n.acc {\n  border-bottom: 1px solid var(--line);\n  padding: 14px 0;\n}\n.acc summary {\n  cursor: pointer;\n  font-weight: 600;\n  list-style: none;\n  display: flex;\n  justify-content: space-between;\n  gap: 12px;\n}\n.acc summary::after {\n  content: \"+\";\n  color: var(--accent);\n  font-weight: 800;\n}\n.acc[open] summary::after {\n  content: \"−\";\n}\n\n/* frise */\n.timeline {\n  list-style: none;\n  padding: 0;\n  margin: 0;\n  border-left: 2px solid var(--line);\n}\n.timeline li {\n  position: relative;\n  padding: 0 0 20px 22px;\n}\n.timeline li::before {\n  content: \"\";\n  position: absolute;\n  left: -7px;\n  top: 6px;\n  width: 12px;\n  height: 12px;\n  border-radius: 50%;\n  background: var(--accent);\n}\n.timeline time {\n  display: block;\n  font-weight: 700;\n  color: var(--accent);\n}\n\n/* encadré (données d'exemple, source, mise en garde) et notification */\n.note {\n  border: 1px solid var(--line);\n  border-left: 4px solid var(--accent);\n  border-radius: 10px;\n  padding: 10px 14px;\n  background: var(--surface);\n  font-size: 0.9rem;\n  color: var(--muted);\n}\n.note.warn {\n  border-left-color: var(--warn);\n}\n.toast {\n  position: fixed;\n  left: 50%;\n  bottom: 20px;\n  transform: translateX(-50%);\n  padding: 12px 18px;\n  border-radius: 12px;\n  background: var(--ink);\n  color: var(--bg);\n  box-shadow: var(--shadow);\n}\n.source {\n  font-size: 0.85rem;\n  color: var(--muted);\n}\n\n/* pied de page */\n.site-foot {\n  border-top: 1px solid var(--line);\n  padding: 28px 0 40px;\n  color: var(--muted);\n  font-size: 0.9rem;\n}\n\n@media (max-width: 760px) {\n  .hero-grid,\n  .split {\n    grid-template-columns: 1fr;\n    gap: 28px;\n  }\n  .menu-btn {\n    display: inline-flex;\n    min-height: 40px;\n    padding: 6px 14px;\n    border: 1px solid var(--line);\n    border-radius: 999px;\n    background: var(--card);\n    color: var(--ink);\n    cursor: pointer;\n  }\n  .nav {\n    display: none;\n    position: absolute;\n    top: 64px;\n    left: 0;\n    right: 0;\n    flex-direction: column;\n    gap: 0;\n    background: var(--bg);\n    border-bottom: 1px solid var(--line);\n  }\n  .nav.open {\n    display: flex;\n  }\n  .nav a {\n    padding: 14px 20px;\n  }\n  .facts {\n    grid-template-columns: 1fr;\n    gap: 2px;\n  }\n  .facts dd {\n    margin-bottom: 8px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  *,\n  *::before,\n  *::after {\n    transition: none !important;\n    animation: none !important;\n    scroll-behavior: auto !important;\n  }\n}\n"
+    },
+    {
+     "name": "style.css",
+     "lang": "css",
+     "text": "/* La page : ce qui la distingue (le reste vient de kit.css). */\n.cta {\n  padding: clamp(32px, 6vw, 56px) 24px;\n}\n.art {\n  max-width: 420px;\n  justify-self: center;\n  width: 100%;\n}"
+    },
+    {
+     "name": "script.js",
+     "lang": "js",
+     "text": "// Menu sur mobile (aria-expanded), année du pied de page.\nconst menuBtn = document.querySelector(\".menu-btn\");\nconst nav = document.getElementById(\"nav\");\nmenuBtn.addEventListener(\"click\", () => {\n  const open = nav.classList.toggle(\"open\");\n  menuBtn.setAttribute(\"aria-expanded\", String(open));\n});\nnav.addEventListener(\"click\", (e) => {\n  if (e.target.closest(\"a\")) {\n    nav.classList.remove(\"open\");\n    menuBtn.setAttribute(\"aria-expanded\", \"false\");\n  }\n});\ndocument.getElementById(\"year\").textContent = new Date().getFullYear();"
+    }
+   ],
+   "kit": {
+    "template": "landing",
+    "patterns": [],
+    "apis": [],
+    "source": "model"
+   }
+  },
+  "kit": {
+   "template": "landing",
+   "patterns": [],
+   "apis": [],
+   "source": "model"
+  },
+  "check": {
+   "id": "landing",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 42,
+     "text": 707,
+     "overflow": 0,
+     "bg": 1,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 2.5,
+     "side": true,
+     "minLeft": 16
+    },
+    "768": {
+     "visible": 45,
+     "text": 725,
+     "overflow": 0,
+     "bg": 1,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 3,
+     "side": true,
+     "minLeft": 16
+    },
+    "1280": {
+     "visible": 45,
+     "text": 725,
+     "overflow": 0,
+     "bg": 1,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 4,
+     "side": true,
+     "minLeft": 90
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 0,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "h1": true,
+    "cta": true,
+    "changes": false,
+    "clicked": 0,
+    "pass": true
+   },
+   "clicked": 0,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": true,
+    "typography": true,
+    "spacing": true,
+    "responsive": true,
+    "dark": true
+   },
+   "design": 5,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.006,
+    "ink": 0.848
+   }
+  }
+ },
+ {
+  "id": "product",
+  "ask": "Fais une page produit pour une gourde isotherme : prix, choix de la couleur, quantité et bouton ajouter au panier",
+  "label": "after-prod",
+  "seconds": 52.9,
+  "aid": "a94ddaf5a2a2c",
+  "version": 1,
+  "snapshots": 165,
+  "files_seen": [
+   "index.html",
+   "kit.css",
+   "script.js",
+   "style.css"
+  ],
+  "chat": "La page « Une gourde isotherme » est dans le canevas : 4 fichiers (index.html, kit.css, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nBase : modèle « Page produit » du kit Bird · composants : cards, form-validation.",
+  "tokens": [
+   10096,
+   2158
+  ],
+  "steps": [
+   "web_search"
+  ],
+  "error": null,
+  "canvas": true,
+  "files": [
+   "index.html",
+   "kit.css",
+   "style.css",
+   "script.js"
+  ],
+  "code": {
+   "lang": "html",
+   "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Gourde isotherme 1000 ml</title>\n<link rel=\"stylesheet\" href=\"kit.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<header class=\"wrap top\">\n  <a class=\"brand\" href=\"#\">Thermos</a>\n  <button class=\"btn ghost cart\" type=\"button\" aria-label=\"Panier\">Panier <span id=\"cart-count\" class=\"badge\">0</span></button>\n</header>\n<main class=\"wrap product\">\n  <section class=\"gallery\" aria-label=\"Visuels du produit\">\n    <div id=\"hero\" class=\"shot\" role=\"img\" aria-label=\"Visuel du produit, coloris Bleu nuit\" style=\"--tone: #2f4a9e\"></div>\n    <div class=\"thumbs\">\n      <button type=\"button\" class=\"shot small\" style=\"--tone: #2f4a9e\" aria-label=\"Vue de face\"></button>\n      <button type=\"button\" class=\"shot small\" style=\"--tone: #4b5d73\" aria-label=\"Vue de dos\"></button>\n      <button type=\"button\" class=\"shot small\" style=\"--tone: #8a6d3b\" aria-label=\"Détail\"></button>\n    </div>\n  </section>\n  <section class=\"info\">\n    <p class=\"eyebrow\">Catégorie</p>\n    <h1>Gourde isotherme 1000 ml</h1>\n    <p class=\"rating\" aria-label=\"Note 4,6 sur 5\">★★★★★ <span class=\"muted\">4,6 · 128 avis</span></p>\n    <p class=\"price\"><span id=\"price\">29,90 €</span> <s class=\"muted\">34,90 €</s></p>\n    <p class=\"muted\">Gourde isotherme en acier inoxydable, 1000 ml, garde les boissons chaudes 12 h et froides 24 h. Bouchon verrouillable et ouverture rapide.</p>\n    <fieldset class=\"swatches\">\n      <legend>Coloris : <strong id=\"color-name\">Bleu nuit</strong></legend>\n      <label><input type=\"radio\" name=\"color\" value=\"Bleu nuit\" data-tone=\"#2f4a9e\" checked><span style=\"--tone: #2f4a9e\"></span><span class=\"sr-only\">Bleu nuit</span></label>\n      <label><input type=\"radio\" name=\"color\" value=\"Ardoise\" data-tone=\"#4b5d73\"><span style=\"--tone: #4b5d73\"></span><span class=\"sr-only\">Ardoise</span></label>\n      <label><input type=\"radio\" name=\"color\" value=\"Sable\" data-tone=\"#c2a46b\"><span style=\"--tone: #c2a46b\"></span><span class=\"sr-only\">Sable</span></label>\n    </fieldset>\n    <div class=\"buy\">\n      <div class=\"qty\" role=\"group\" aria-label=\"Quantité\">\n        <button type=\"button\" id=\"minus\" aria-label=\"Retirer un\">−</button>\n        <input id=\"qty\" type=\"number\" min=\"1\" max=\"10\" value=\"1\" aria-label=\"Quantité\">\n        <button type=\"button\" id=\"plus\" aria-label=\"Ajouter un\">+</button>\n      </div>\n      <button id=\"add\" class=\"btn\" type=\"button\">Ajouter au panier</button>\n    </div>\n    <p id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\"></p>\n    <ul class=\"perks muted\">\n      <li>Livraison offerte dès 50 €</li>\n      <li>Retour gratuit sous 30 jours</li>\n    </ul>\n  </section>\n</main>\n<script src=\"script.js\"></script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Gourde isotherme 1000 ml</title>\n<link rel=\"stylesheet\" href=\"kit.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<header class=\"wrap top\">\n  <a class=\"brand\" href=\"#\">Thermos</a>\n  <button class=\"btn ghost cart\" type=\"button\" aria-label=\"Panier\">Panier <span id=\"cart-count\" class=\"badge\">0</span></button>\n</header>\n<main class=\"wrap product\">\n  <section class=\"gallery\" aria-label=\"Visuels du produit\">\n    <div id=\"hero\" class=\"shot\" role=\"img\" aria-label=\"Visuel du produit, coloris Bleu nuit\" style=\"--tone: #2f4a9e\"></div>\n    <div class=\"thumbs\">\n      <button type=\"button\" class=\"shot small\" style=\"--tone: #2f4a9e\" aria-label=\"Vue de face\"></button>\n      <button type=\"button\" class=\"shot small\" style=\"--tone: #4b5d73\" aria-label=\"Vue de dos\"></button>\n      <button type=\"button\" class=\"shot small\" style=\"--tone: #8a6d3b\" aria-label=\"Détail\"></button>\n    </div>\n  </section>\n  <section class=\"info\">\n    <p class=\"eyebrow\">Catégorie</p>\n    <h1>Gourde isotherme 1000 ml</h1>\n    <p class=\"rating\" aria-label=\"Note 4,6 sur 5\">★★★★★ <span class=\"muted\">4,6 · 128 avis</span></p>\n    <p class=\"price\"><span id=\"price\">29,90 €</span> <s class=\"muted\">34,90 €</s></p>\n    <p class=\"muted\">Gourde isotherme en acier inoxydable, 1000 ml, garde les boissons chaudes 12 h et froides 24 h. Bouchon verrouillable et ouverture rapide.</p>\n    <fieldset class=\"swatches\">\n      <legend>Coloris : <strong id=\"color-name\">Bleu nuit</strong></legend>\n      <label><input type=\"radio\" name=\"color\" value=\"Bleu nuit\" data-tone=\"#2f4a9e\" checked><span style=\"--tone: #2f4a9e\"></span><span class=\"sr-only\">Bleu nuit</span></label>\n      <label><input type=\"radio\" name=\"color\" value=\"Ardoise\" data-tone=\"#4b5d73\"><span style=\"--tone: #4b5d73\"></span><span class=\"sr-only\">Ardoise</span></label>\n      <label><input type=\"radio\" name=\"color\" value=\"Sable\" data-tone=\"#c2a46b\"><span style=\"--tone: #c2a46b\"></span><span class=\"sr-only\">Sable</span></label>\n    </fieldset>\n    <div class=\"buy\">\n      <div class=\"qty\" role=\"group\" aria-label=\"Quantité\">\n        <button type=\"button\" id=\"minus\" aria-label=\"Retirer un\">−</button>\n        <input id=\"qty\" type=\"number\" min=\"1\" max=\"10\" value=\"1\" aria-label=\"Quantité\">\n        <button type=\"button\" id=\"plus\" aria-label=\"Ajouter un\">+</button>\n      </div>\n      <button id=\"add\" class=\"btn\" type=\"button\">Ajouter au panier</button>\n    </div>\n    <p id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\"></p>\n    <ul class=\"perks muted\">\n      <li>Livraison offerte dès 50 €</li>\n      <li>Retour gratuit sous 30 jours</li>\n    </ul>\n  </section>\n</main>\n<script src=\"script.js\"></script>\n</body>\n</html>"
+    },
+    {
+     "name": "kit.css",
+     "lang": "css",
+     "text": "/* kit.css — le kit de Bird : thème clair / sombre (selon le système), typographie, composants accessibles.\n   Fourni par Bird avec chaque page ; style.css le complète (il se charge après). */\n:root {\n  color-scheme: light dark;\n  --bg: #ffffff;\n  --surface: #f4f6fb;\n  --card: #ffffff;\n  --ink: #141a2e;\n  --muted: #545d73;\n  --line: #dfe3ee;\n  --accent: #3047c9;\n  --accent-ink: #ffffff;\n  --accent-soft: #e7ebfd;\n  --ok: #0f7553;\n  --warn: #8a5a00;\n  --bad: #b8283a;\n  --radius: 14px;\n  --shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 8px 24px rgb(16 24 40 / 0.07);\n  --font:\n    system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial,\n    sans-serif;\n  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n    --bg: #0e1220;\n    --surface: #151a2b;\n    --card: #1a2034;\n    --ink: #eaedf7;\n    --muted: #a9b1c7;\n    --line: #2c3452;\n    --accent: #93a6ff;\n    --accent-ink: #0e1220;\n    --accent-soft: #232b4d;\n    --ok: #57d6a9;\n    --warn: #f2c45c;\n    --bad: #ff8d98;\n    --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.3);\n  }\n}\n*,\n*::before,\n*::after {\n  box-sizing: border-box;\n}\nhtml {\n  -webkit-text-size-adjust: 100%;\n  scroll-behavior: smooth;\n}\nbody {\n  margin: 0;\n  font-family: var(--font);\n  font-size: 16px;\n  line-height: 1.55;\n  color: var(--ink);\n  background: var(--bg);\n  overflow-wrap: anywhere;\n}\nh1,\nh2,\nh3,\nh4 {\n  line-height: 1.2;\n  margin: 0 0 0.5em;\n  letter-spacing: -0.01em;\n}\nh1 {\n  font-size: clamp(2rem, 5vw, 3.2rem);\n}\nh2 {\n  font-size: clamp(1.5rem, 3vw, 2.1rem);\n}\nh3 {\n  font-size: 1.15rem;\n}\np {\n  margin: 0 0 1em;\n}\na {\n  color: var(--accent);\n}\nimg,\nsvg,\ncanvas,\nvideo {\n  max-width: 100%;\n  height: auto;\n}\nbutton,\ninput,\nselect,\ntextarea {\n  font: inherit;\n  color: inherit;\n}\n:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.wrap {\n  width: min(1100px, 100% - 32px);\n  margin-inline: auto;\n}\n.muted {\n  color: var(--muted);\n}\n.small {\n  font-size: 0.9rem;\n}\n.center {\n  text-align: center;\n}\n.sr-only {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n.stack {\n  display: grid;\n  gap: 16px;\n}\n.row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  align-items: center;\n}\n\n/* boutons */\n.btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  min-height: 44px;\n  padding: 10px 20px;\n  border: 1px solid transparent;\n  border-radius: 999px;\n  font-weight: 600;\n  text-decoration: none;\n  cursor: pointer;\n  background: var(--accent);\n  color: var(--accent-ink);\n}\n.btn:hover {\n  filter: brightness(1.06);\n}\n.btn.ghost {\n  background: transparent;\n  color: var(--ink);\n  border-color: var(--line);\n}\n.btn.soft {\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.btn[disabled] {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n.icon-btn {\n  display: inline-grid;\n  place-items: center;\n  width: 44px;\n  height: 44px;\n  border-radius: 12px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n  cursor: pointer;\n}\n\n/* en-tête et navigation (bouton Menu sous 760 px) */\n.site-head {\n  position: sticky;\n  top: 0;\n  z-index: 10;\n  background: color-mix(in srgb, var(--bg) 90%, transparent);\n  backdrop-filter: blur(8px);\n  border-bottom: 1px solid var(--line);\n}\n.bar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  min-height: 64px;\n}\n.brand {\n  font-weight: 800;\n  font-size: 1.1rem;\n  color: var(--ink);\n  text-decoration: none;\n  display: inline-flex;\n  gap: 8px;\n  align-items: center;\n}\n.nav {\n  display: flex;\n  gap: 22px;\n}\n.nav a {\n  color: var(--muted);\n  text-decoration: none;\n  font-weight: 500;\n}\n.nav a:hover,\n.nav a[aria-current] {\n  color: var(--ink);\n}\n.menu-btn {\n  display: none;\n}\n\n/* héros et sections */\n.hero {\n  padding: clamp(48px, 9vw, 104px) 0;\n  background: radial-gradient(\n    1100px 380px at 85% -10%,\n    var(--accent-soft),\n    transparent\n  );\n}\n.hero-grid {\n  display: grid;\n  grid-template-columns: 1.2fr 1fr;\n  gap: 48px;\n  align-items: center;\n}\n.eyebrow {\n  text-transform: uppercase;\n  letter-spacing: 0.08em;\n  font-size: 0.8rem;\n  font-weight: 700;\n  color: var(--accent);\n  margin: 0 0 12px;\n}\n.lead {\n  font-size: 1.15rem;\n  color: var(--muted);\n  max-width: 38em;\n}\n.actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  margin-top: 28px;\n}\n.section {\n  padding: clamp(48px, 7vw, 80px) 0;\n}\n.section > h2,\n.section-head {\n  margin-bottom: 28px;\n}\n.band {\n  background: var(--surface);\n}\n.grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));\n  gap: 20px;\n}\n.grid.two {\n  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));\n}\n.split {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: clamp(24px, 5vw, 56px);\n  align-items: center;\n}\n\n/* cartes, pastilles, chiffres */\n.card {\n  background: var(--card);\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 20px;\n  box-shadow: var(--shadow);\n}\n.card h3 {\n  margin-top: 0;\n}\n.icon {\n  width: 44px;\n  height: 44px;\n  display: grid;\n  place-items: center;\n  border-radius: 12px;\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-size: 1.3rem;\n  margin-bottom: 14px;\n}\n.badge {\n  display: inline-flex;\n  align-items: center;\n  min-height: 24px;\n  padding: 0 10px;\n  border-radius: 999px;\n  font-size: 0.8rem;\n  font-weight: 700;\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.badge.ok {\n  background: color-mix(in srgb, var(--ok) 18%, transparent);\n}\n.badge.bad {\n  background: color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.kpis {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));\n  gap: 16px;\n}\n.kpi .label {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin: 0;\n}\n.kpi .value {\n  font-size: 1.9rem;\n  font-weight: 800;\n  margin: 4px 0;\n  font-variant-numeric: tabular-nums;\n}\n.kpi .delta {\n  font-size: 0.85rem;\n  font-weight: 700;\n  margin: 0;\n}\n.up {\n  color: var(--ok);\n}\n.down {\n  color: var(--bad);\n}\n.facts {\n  display: grid;\n  grid-template-columns: max-content 1fr;\n  gap: 8px 20px;\n  margin: 0;\n}\n.facts dt {\n  color: var(--muted);\n}\n.facts dd {\n  margin: 0;\n  font-weight: 600;\n}\n\n/* illustration sans image en ligne : formes, dégradés, emoji ou SVG dessiné dans la page */\n.art {\n  position: relative;\n  aspect-ratio: 4 / 3;\n  border-radius: calc(var(--radius) + 6px);\n  overflow: hidden;\n  display: grid;\n  place-items: center;\n  background: radial-gradient(\n    circle at 30% 25%,\n    color-mix(in srgb, var(--tone, var(--accent)) 40%, var(--bg)),\n    var(--tone, var(--accent)) 75%\n  );\n  color: var(--accent-ink);\n  font-size: clamp(3rem, 10vw, 6rem);\n}\n.art svg {\n  width: 70%;\n  height: auto;\n}\nfigure {\n  margin: 0;\n}\nfigcaption {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin-top: 8px;\n}\n.quote blockquote {\n  font-size: clamp(1.2rem, 2.6vw, 1.6rem);\n  font-weight: 600;\n  margin: 0 0 12px;\n}\n\n/* formulaires */\n.field {\n  display: grid;\n  gap: 6px;\n  margin-bottom: 14px;\n}\n.field label,\nlabel.lbl {\n  font-weight: 600;\n  font-size: 0.95rem;\n}\n.input,\n.field input:not([type=\"checkbox\"]):not([type=\"radio\"]),\n.field select,\n.field textarea,\nselect.input {\n  width: 100%;\n  min-height: 46px;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n}\n.field textarea {\n  min-height: 120px;\n  resize: vertical;\n}\n[aria-invalid=\"true\"] {\n  border-color: var(--bad) !important;\n  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.err {\n  color: var(--bad);\n  font-size: 0.85rem;\n  min-height: 1.2em;\n  margin: 0;\n}\n.hint {\n  color: var(--muted);\n  font-size: 0.85rem;\n  margin: 0;\n}\n.check {\n  display: flex;\n  gap: 10px;\n  align-items: center;\n}\n.check input {\n  width: 20px;\n  height: 20px;\n  accent-color: var(--accent);\n}\n.status {\n  min-height: 1.5em;\n  font-weight: 600;\n  color: var(--ok);\n}\n/* interrupteur : <label class=\"switch\"><input type=\"checkbox\" role=\"switch\"> Annuel</label> */\n.switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 10px;\n  cursor: pointer;\n  font-weight: 600;\n}\n.switch input {\n  appearance: none;\n  width: 46px;\n  height: 26px;\n  border-radius: 999px;\n  background: var(--line);\n  position: relative;\n  cursor: pointer;\n  margin: 0;\n}\n.switch input::after {\n  content: \"\";\n  position: absolute;\n  top: 3px;\n  left: 3px;\n  width: 20px;\n  height: 20px;\n  border-radius: 50%;\n  background: var(--card);\n  transition: transform 0.2s;\n  box-shadow: var(--shadow);\n}\n.switch input:checked {\n  background: var(--accent);\n}\n.switch input:checked::after {\n  transform: translateX(20px);\n}\n\n/* tableaux */\n.scroll {\n  overflow-x: auto;\n}\n.table {\n  width: 100%;\n  border-collapse: collapse;\n}\n.table th,\n.table td {\n  text-align: left;\n  padding: 10px 12px;\n  border-bottom: 1px solid var(--line);\n}\n.table th {\n  color: var(--muted);\n  font-weight: 600;\n  font-size: 0.9rem;\n  white-space: nowrap;\n}\n.table td.num,\n.table th.num {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.table th button {\n  all: unset;\n  cursor: pointer;\n  display: inline-flex;\n  gap: 4px;\n  align-items: center;\n}\n.table th button:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.table tbody tr:hover {\n  background: var(--surface);\n}\n\n/* graphiques SVG */\n.chart {\n  width: 100%;\n  height: auto;\n  display: block;\n}\n.chart .bar {\n  fill: var(--accent);\n}\n.chart .bar:hover {\n  opacity: 0.8;\n}\n.chart .line {\n  fill: none;\n  stroke: var(--accent);\n  stroke-width: 3;\n  stroke-linejoin: round;\n  stroke-linecap: round;\n}\n.chart .area {\n  fill: color-mix(in srgb, var(--accent) 16%, transparent);\n}\n.chart .dot {\n  fill: var(--card);\n  stroke: var(--accent);\n  stroke-width: 2;\n}\n.chart .grid-line {\n  stroke: var(--line);\n}\n.chart text {\n  fill: var(--muted);\n  font-size: 12px;\n  font-family: var(--font);\n}\n\n/* onglets : role=tablist / tab / tabpanel */\n.tabs [role=\"tablist\"] {\n  display: flex;\n  gap: 4px;\n  border-bottom: 1px solid var(--line);\n  overflow-x: auto;\n}\n.tabs [role=\"tab\"] {\n  border: 0;\n  background: none;\n  padding: 12px 16px;\n  min-height: 44px;\n  color: var(--muted);\n  font-weight: 600;\n  cursor: pointer;\n  border-bottom: 3px solid transparent;\n}\n.tabs [role=\"tab\"][aria-selected=\"true\"] {\n  color: var(--ink);\n  border-bottom-color: var(--accent);\n}\n.tabs [role=\"tabpanel\"] {\n  padding: 20px 0;\n}\n\n/* fenêtre modale : <dialog class=\"modal\"> */\n.modal {\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 24px;\n  width: min(520px, 100% - 32px);\n  background: var(--card);\n  color: var(--ink);\n  box-shadow: var(--shadow);\n}\n.modal::backdrop {\n  background: rgb(10 14 30 / 0.55);\n}\n\n/* accordéon : <details class=\"acc\"><summary>Question</summary><p>Réponse</p></details> */\n.acc {\n  border-bottom: 1px solid var(--line);\n  padding: 14px 0;\n}\n.acc summary {\n  cursor: pointer;\n  font-weight: 600;\n  list-style: none;\n  display: flex;\n  justify-content: space-between;\n  gap: 12px;\n}\n.acc summary::after {\n  content: \"+\";\n  color: var(--accent);\n  font-weight: 800;\n}\n.acc[open] summary::after {\n  content: \"−\";\n}\n\n/* frise */\n.timeline {\n  list-style: none;\n  padding: 0;\n  margin: 0;\n  border-left: 2px solid var(--line);\n}\n.timeline li {\n  position: relative;\n  padding: 0 0 20px 22px;\n}\n.timeline li::before {\n  content: \"\";\n  position: absolute;\n  left: -7px;\n  top: 6px;\n  width: 12px;\n  height: 12px;\n  border-radius: 50%;\n  background: var(--accent);\n}\n.timeline time {\n  display: block;\n  font-weight: 700;\n  color: var(--accent);\n}\n\n/* encadré (données d'exemple, source, mise en garde) et notification */\n.note {\n  border: 1px solid var(--line);\n  border-left: 4px solid var(--accent);\n  border-radius: 10px;\n  padding: 10px 14px;\n  background: var(--surface);\n  font-size: 0.9rem;\n  color: var(--muted);\n}\n.note.warn {\n  border-left-color: var(--warn);\n}\n.toast {\n  position: fixed;\n  left: 50%;\n  bottom: 20px;\n  transform: translateX(-50%);\n  padding: 12px 18px;\n  border-radius: 12px;\n  background: var(--ink);\n  color: var(--bg);\n  box-shadow: var(--shadow);\n}\n.source {\n  font-size: 0.85rem;\n  color: var(--muted);\n}\n\n/* pied de page */\n.site-foot {\n  border-top: 1px solid var(--line);\n  padding: 28px 0 40px;\n  color: var(--muted);\n  font-size: 0.9rem;\n}\n\n@media (max-width: 760px) {\n  .hero-grid,\n  .split {\n    grid-template-columns: 1fr;\n    gap: 28px;\n  }\n  .menu-btn {\n    display: inline-flex;\n    min-height: 40px;\n    padding: 6px 14px;\n    border: 1px solid var(--line);\n    border-radius: 999px;\n    background: var(--card);\n    color: var(--ink);\n    cursor: pointer;\n  }\n  .nav {\n    display: none;\n    position: absolute;\n    top: 64px;\n    left: 0;\n    right: 0;\n    flex-direction: column;\n    gap: 0;\n    background: var(--bg);\n    border-bottom: 1px solid var(--line);\n  }\n  .nav.open {\n    display: flex;\n  }\n  .nav a {\n    padding: 14px 20px;\n  }\n  .facts {\n    grid-template-columns: 1fr;\n    gap: 2px;\n  }\n  .facts dd {\n    margin-bottom: 8px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  *,\n  *::before,\n  *::after {\n    transition: none !important;\n    animation: none !important;\n    scroll-behavior: auto !important;\n  }\n}\n"
+    },
+    {
+     "name": "style.css",
+     "lang": "css",
+     "text": "/* La page : ce qui la distingue (le reste vient de kit.css). */\n.top { display: flex; justify-content: space-between; align-items: center; min-height: 72px; }\n.product { display: grid; grid-template-columns: 1.1fr 1fr; gap: clamp(24px, 5vw, 64px); padding-block: 24px 72px; align-items: start; }\n.shot { aspect-ratio: 1; border-radius: 22px; border: 1px solid var(--line);\n  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--tone) 35%, white), var(--tone) 60%, color-mix(in srgb, var(--tone) 70%, black)); }\n.thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }\n.shot.small { cursor: pointer; border-radius: 14px; padding: 0; }\n.info h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); }\n.rating { color: var(--warn); margin: 0 0 8px; }\n.price { font-size: 1.7rem; font-weight: 800; margin: 8px 0 12px; }\n.price s { font-size: 1rem; font-weight: 500; }\n.swatches { border: 0; padding: 0; margin: 20px 0; }\n.swatches legend { margin-bottom: 10px; }\n.swatches label { display: inline-block; margin-right: 10px; cursor: pointer; }\n.swatches input { position: absolute; opacity: 0; }\n.swatches span[style] { display: block; width: 40px; height: 40px; border-radius: 50%; background: var(--tone); border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--line); }\n.swatches input:checked + span { box-shadow: 0 0 0 2px var(--accent); }\n.swatches input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }\n.buy { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }\n.qty { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }\n.qty button { width: 44px; border: 0; background: var(--surface); color: var(--ink); font-size: 1.2rem; cursor: pointer; }\n.qty input { width: 52px; border: 0; text-align: center; background: var(--card); color: var(--ink); }\n.perks { padding-left: 18px; }\n@media (max-width: 760px) { .product { grid-template-columns: 1fr; } }"
+    },
+    {
+     "name": "script.js",
+     "lang": "js",
+     "text": "// Coloris, quantité et panier (en mémoire : aucune donnée ne quitte la page).\nconst UNIT_PRICE = 29.9;\nconst euro = new Intl.NumberFormat(\"fr-FR\", { style: \"currency\", currency: \"EUR\" });\nconst qty = document.getElementById(\"qty\");\nconst hero = document.getElementById(\"hero\");\nlet cart = 0;\n\nfunction clamp() {\n  qty.value = Math.min(10, Math.max(1, parseInt(qty.value, 10) || 1));\n  document.getElementById(\"price\").textContent = euro.format(UNIT_PRICE * qty.value);\n}\ndocument.getElementById(\"minus\").addEventListener(\"click\", () => { qty.value = Number(qty.value) - 1; clamp(); });\ndocument.getElementById(\"plus\").addEventListener(\"click\", () => { qty.value = Number(qty.value) + 1; clamp(); });\nqty.addEventListener(\"change\", clamp);\n\ndocument.querySelectorAll('input[name=\"color\"]').forEach((input) => {\n  input.addEventListener(\"change\", () => {\n    document.getElementById(\"color-name\").textContent = input.value;\n    hero.style.setProperty(\"--tone\", input.dataset.tone);\n    hero.setAttribute(\"aria-label\", \"Visuel du produit, coloris \" + input.value);\n  });\n});\ndocument.querySelectorAll(\".thumbs .shot\").forEach((thumb) => {\n  thumb.addEventListener(\"click\", () => hero.style.setProperty(\"--tone\", thumb.style.getPropertyValue(\"--tone\")));\n});\n\ndocument.getElementById(\"add\").addEventListener(\"click\", () => {\n  cart += Number(qty.value);\n  document.getElementById(\"cart-count\").textContent = cart;\n  const color = document.querySelector('input[name=\"color\"]:checked').value;\n  document.getElementById(\"status\").textContent = `Ajouté : ${qty.value} × ${color}.`;\n});\nclamp();"
+    }
+   ],
+   "kit": {
+    "template": "product",
+    "patterns": [
+     "cards",
+     "form-validation"
+    ],
+    "apis": [],
+    "source": "model"
+   }
+  },
+  "kit": {
+   "template": "product",
+   "patterns": [
+    "cards",
+    "form-validation"
+   ],
+   "apis": [],
+   "source": "model"
+  },
+  "check": {
+   "id": "product",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 42,
+     "text": 360,
+     "overflow": 0,
+     "bg": 1,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 2.25,
+     "side": true,
+     "minLeft": 16
+    },
+    "768": {
+     "visible": 42,
+     "text": 360,
+     "overflow": 0,
+     "bg": 1,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 2.4,
+     "side": true,
+     "minLeft": 16
+    },
+    "1280": {
+     "visible": 42,
+     "text": 360,
+     "overflow": 0,
+     "bg": 1,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 3.25,
+     "side": true,
+     "minLeft": 90
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 1,
+    "unlabelled": 0,
+    "buttons": 7,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "changes": true,
+    "clicked": 6,
+    "pass": true
+   },
+   "clicked": 6,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": true,
+    "typography": true,
+    "spacing": true,
+    "responsive": true,
+    "dark": true
+   },
+   "design": 5,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.006,
+    "ink": 0.848
+   }
+  }
+ },
+ {
+  "id": "dashboard",
+  "ask": "Crée un tableau de bord des ventes mensuelles avec des cartes de chiffres clés et un graphique",
+  "label": "after-prod",
+  "seconds": 10.9,
+  "aid": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "Les ventes ont progressé de 47,6 % entre janvier et juin 2026, passant de 12 400 € à 18 300 €, avec un pic en juin. Le nombre de commandes a suivi cette tendance, passant de 310 à 421.",
+  "tokens": [
+   10433,
+   303
+  ],
+  "steps": [
+   "make_chart"
+  ],
+  "error": null,
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "form",
+  "ask": "Code un formulaire d'inscription avec validation des champs : nom, e-mail, mot de passe",
+  "label": "after-prod",
+  "seconds": 31.7,
+  "aid": "a851a5f6625d7",
+  "version": 1,
+  "snapshots": 122,
+  "files_seen": [
+   "index.html",
+   "kit.css",
+   "script.js",
+   "style.css"
+  ],
+  "chat": "La page « Passe » est dans le canevas : 4 fichiers (index.html, kit.css, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nBase : modèle « Formulaire » du kit Bird.",
+  "tokens": [
+   3796,
+   1388
+  ],
+  "steps": [],
+  "error": null,
+  "canvas": true,
+  "files": [
+   "index.html",
+   "kit.css",
+   "style.css",
+   "script.js"
+  ],
+  "code": {
+   "lang": "html",
+   "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Créer un compte</title>\n<link rel=\"stylesheet\" href=\"kit.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<main class=\"page\">\n  <section class=\"card panel\">\n    <h1>Créer un compte</h1>\n    <p class=\"muted\">Quelques informations et c'est parti. Les champs marqués * sont obligatoires.</p>\n    <form id=\"form\" novalidate>\n      <div class=\"field\">\n        <label for=\"name\">Nom complet *</label>\n        <input id=\"name\" name=\"name\" autocomplete=\"name\" required minlength=\"2\" aria-describedby=\"name-err\">\n        <p class=\"err\" id=\"name-err\"></p>\n      </div>\n      <div class=\"field\">\n        <label for=\"email\">Adresse e-mail *</label>\n        <input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"email\" required aria-describedby=\"email-err\">\n        <p class=\"err\" id=\"email-err\"></p>\n      </div>\n      <div class=\"field\">\n        <label for=\"password\">Mot de passe *</label>\n        <input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" required minlength=\"8\" aria-describedby=\"password-hint password-err\">\n        <div class=\"meter\" aria-hidden=\"true\"><span id=\"meter\"></span></div>\n        <p class=\"hint muted\" id=\"password-hint\">8 caractères au moins, dont un chiffre.</p>\n        <p class=\"err\" id=\"password-err\"></p>\n      </div>\n      <label class=\"check\"><input id=\"terms\" name=\"terms\" type=\"checkbox\" required aria-describedby=\"terms-err\"> J'accepte les conditions d'utilisation *</label>\n      <p class=\"err\" id=\"terms-err\"></p>\n      <button class=\"btn submit\" type=\"submit\">Créer mon compte</button>\n      <p id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\"></p>\n    </form>\n  </section>\n</main>\n<script src=\"script.js\"></script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Créer un compte</title>\n<link rel=\"stylesheet\" href=\"kit.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<main class=\"page\">\n  <section class=\"card panel\">\n    <h1>Créer un compte</h1>\n    <p class=\"muted\">Quelques informations et c'est parti. Les champs marqués * sont obligatoires.</p>\n    <form id=\"form\" novalidate>\n      <div class=\"field\">\n        <label for=\"name\">Nom complet *</label>\n        <input id=\"name\" name=\"name\" autocomplete=\"name\" required minlength=\"2\" aria-describedby=\"name-err\">\n        <p class=\"err\" id=\"name-err\"></p>\n      </div>\n      <div class=\"field\">\n        <label for=\"email\">Adresse e-mail *</label>\n        <input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"email\" required aria-describedby=\"email-err\">\n        <p class=\"err\" id=\"email-err\"></p>\n      </div>\n      <div class=\"field\">\n        <label for=\"password\">Mot de passe *</label>\n        <input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" required minlength=\"8\" aria-describedby=\"password-hint password-err\">\n        <div class=\"meter\" aria-hidden=\"true\"><span id=\"meter\"></span></div>\n        <p class=\"hint muted\" id=\"password-hint\">8 caractères au moins, dont un chiffre.</p>\n        <p class=\"err\" id=\"password-err\"></p>\n      </div>\n      <label class=\"check\"><input id=\"terms\" name=\"terms\" type=\"checkbox\" required aria-describedby=\"terms-err\"> J'accepte les conditions d'utilisation *</label>\n      <p class=\"err\" id=\"terms-err\"></p>\n      <button class=\"btn submit\" type=\"submit\">Créer mon compte</button>\n      <p id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\"></p>\n    </form>\n  </section>\n</main>\n<script src=\"script.js\"></script>\n</body>\n</html>"
+    },
+    {
+     "name": "kit.css",
+     "lang": "css",
+     "text": "/* kit.css — le kit de Bird : thème clair / sombre (selon le système), typographie, composants accessibles.\n   Fourni par Bird avec chaque page ; style.css le complète (il se charge après). */\n:root {\n  color-scheme: light dark;\n  --bg: #ffffff;\n  --surface: #f4f6fb;\n  --card: #ffffff;\n  --ink: #141a2e;\n  --muted: #545d73;\n  --line: #dfe3ee;\n  --accent: #3047c9;\n  --accent-ink: #ffffff;\n  --accent-soft: #e7ebfd;\n  --ok: #0f7553;\n  --warn: #8a5a00;\n  --bad: #b8283a;\n  --radius: 14px;\n  --shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 8px 24px rgb(16 24 40 / 0.07);\n  --font:\n    system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial,\n    sans-serif;\n  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n    --bg: #0e1220;\n    --surface: #151a2b;\n    --card: #1a2034;\n    --ink: #eaedf7;\n    --muted: #a9b1c7;\n    --line: #2c3452;\n    --accent: #93a6ff;\n    --accent-ink: #0e1220;\n    --accent-soft: #232b4d;\n    --ok: #57d6a9;\n    --warn: #f2c45c;\n    --bad: #ff8d98;\n    --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.3);\n  }\n}\n*,\n*::before,\n*::after {\n  box-sizing: border-box;\n}\nhtml {\n  -webkit-text-size-adjust: 100%;\n  scroll-behavior: smooth;\n}\nbody {\n  margin: 0;\n  font-family: var(--font);\n  font-size: 16px;\n  line-height: 1.55;\n  color: var(--ink);\n  background: var(--bg);\n  overflow-wrap: anywhere;\n}\nh1,\nh2,\nh3,\nh4 {\n  line-height: 1.2;\n  margin: 0 0 0.5em;\n  letter-spacing: -0.01em;\n}\nh1 {\n  font-size: clamp(2rem, 5vw, 3.2rem);\n}\nh2 {\n  font-size: clamp(1.5rem, 3vw, 2.1rem);\n}\nh3 {\n  font-size: 1.15rem;\n}\np {\n  margin: 0 0 1em;\n}\na {\n  color: var(--accent);\n}\nimg,\nsvg,\ncanvas,\nvideo {\n  max-width: 100%;\n  height: auto;\n}\nbutton,\ninput,\nselect,\ntextarea {\n  font: inherit;\n  color: inherit;\n}\n:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.wrap {\n  width: min(1100px, 100% - 32px);\n  margin-inline: auto;\n}\n.muted {\n  color: var(--muted);\n}\n.small {\n  font-size: 0.9rem;\n}\n.center {\n  text-align: center;\n}\n.sr-only {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n.stack {\n  display: grid;\n  gap: 16px;\n}\n.row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  align-items: center;\n}\n\n/* boutons */\n.btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  min-height: 44px;\n  padding: 10px 20px;\n  border: 1px solid transparent;\n  border-radius: 999px;\n  font-weight: 600;\n  text-decoration: none;\n  cursor: pointer;\n  background: var(--accent);\n  color: var(--accent-ink);\n}\n.btn:hover {\n  filter: brightness(1.06);\n}\n.btn.ghost {\n  background: transparent;\n  color: var(--ink);\n  border-color: var(--line);\n}\n.btn.soft {\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.btn[disabled] {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n.icon-btn {\n  display: inline-grid;\n  place-items: center;\n  width: 44px;\n  height: 44px;\n  border-radius: 12px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n  cursor: pointer;\n}\n\n/* en-tête et navigation (bouton Menu sous 760 px) */\n.site-head {\n  position: sticky;\n  top: 0;\n  z-index: 10;\n  background: color-mix(in srgb, var(--bg) 90%, transparent);\n  backdrop-filter: blur(8px);\n  border-bottom: 1px solid var(--line);\n}\n.bar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  min-height: 64px;\n}\n.brand {\n  font-weight: 800;\n  font-size: 1.1rem;\n  color: var(--ink);\n  text-decoration: none;\n  display: inline-flex;\n  gap: 8px;\n  align-items: center;\n}\n.nav {\n  display: flex;\n  gap: 22px;\n}\n.nav a {\n  color: var(--muted);\n  text-decoration: none;\n  font-weight: 500;\n}\n.nav a:hover,\n.nav a[aria-current] {\n  color: var(--ink);\n}\n.menu-btn {\n  display: none;\n}\n\n/* héros et sections */\n.hero {\n  padding: clamp(48px, 9vw, 104px) 0;\n  background: radial-gradient(\n    1100px 380px at 85% -10%,\n    var(--accent-soft),\n    transparent\n  );\n}\n.hero-grid {\n  display: grid;\n  grid-template-columns: 1.2fr 1fr;\n  gap: 48px;\n  align-items: center;\n}\n.eyebrow {\n  text-transform: uppercase;\n  letter-spacing: 0.08em;\n  font-size: 0.8rem;\n  font-weight: 700;\n  color: var(--accent);\n  margin: 0 0 12px;\n}\n.lead {\n  font-size: 1.15rem;\n  color: var(--muted);\n  max-width: 38em;\n}\n.actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  margin-top: 28px;\n}\n.section {\n  padding: clamp(48px, 7vw, 80px) 0;\n}\n.section > h2,\n.section-head {\n  margin-bottom: 28px;\n}\n.band {\n  background: var(--surface);\n}\n.grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));\n  gap: 20px;\n}\n.grid.two {\n  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));\n}\n.split {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: clamp(24px, 5vw, 56px);\n  align-items: center;\n}\n\n/* cartes, pastilles, chiffres */\n.card {\n  background: var(--card);\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 20px;\n  box-shadow: var(--shadow);\n}\n.card h3 {\n  margin-top: 0;\n}\n.icon {\n  width: 44px;\n  height: 44px;\n  display: grid;\n  place-items: center;\n  border-radius: 12px;\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-size: 1.3rem;\n  margin-bottom: 14px;\n}\n.badge {\n  display: inline-flex;\n  align-items: center;\n  min-height: 24px;\n  padding: 0 10px;\n  border-radius: 999px;\n  font-size: 0.8rem;\n  font-weight: 700;\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.badge.ok {\n  background: color-mix(in srgb, var(--ok) 18%, transparent);\n}\n.badge.bad {\n  background: color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.kpis {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));\n  gap: 16px;\n}\n.kpi .label {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin: 0;\n}\n.kpi .value {\n  font-size: 1.9rem;\n  font-weight: 800;\n  margin: 4px 0;\n  font-variant-numeric: tabular-nums;\n}\n.kpi .delta {\n  font-size: 0.85rem;\n  font-weight: 700;\n  margin: 0;\n}\n.up {\n  color: var(--ok);\n}\n.down {\n  color: var(--bad);\n}\n.facts {\n  display: grid;\n  grid-template-columns: max-content 1fr;\n  gap: 8px 20px;\n  margin: 0;\n}\n.facts dt {\n  color: var(--muted);\n}\n.facts dd {\n  margin: 0;\n  font-weight: 600;\n}\n\n/* illustration sans image en ligne : formes, dégradés, emoji ou SVG dessiné dans la page */\n.art {\n  position: relative;\n  aspect-ratio: 4 / 3;\n  border-radius: calc(var(--radius) + 6px);\n  overflow: hidden;\n  display: grid;\n  place-items: center;\n  background: radial-gradient(\n    circle at 30% 25%,\n    color-mix(in srgb, var(--tone, var(--accent)) 40%, var(--bg)),\n    var(--tone, var(--accent)) 75%\n  );\n  color: var(--accent-ink);\n  font-size: clamp(3rem, 10vw, 6rem);\n}\n.art svg {\n  width: 70%;\n  height: auto;\n}\nfigure {\n  margin: 0;\n}\nfigcaption {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin-top: 8px;\n}\n.quote blockquote {\n  font-size: clamp(1.2rem, 2.6vw, 1.6rem);\n  font-weight: 600;\n  margin: 0 0 12px;\n}\n\n/* formulaires */\n.field {\n  display: grid;\n  gap: 6px;\n  margin-bottom: 14px;\n}\n.field label,\nlabel.lbl {\n  font-weight: 600;\n  font-size: 0.95rem;\n}\n.input,\n.field input:not([type=\"checkbox\"]):not([type=\"radio\"]),\n.field select,\n.field textarea,\nselect.input {\n  width: 100%;\n  min-height: 46px;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n}\n.field textarea {\n  min-height: 120px;\n  resize: vertical;\n}\n[aria-invalid=\"true\"] {\n  border-color: var(--bad) !important;\n  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.err {\n  color: var(--bad);\n  font-size: 0.85rem;\n  min-height: 1.2em;\n  margin: 0;\n}\n.hint {\n  color: var(--muted);\n  font-size: 0.85rem;\n  margin: 0;\n}\n.check {\n  display: flex;\n  gap: 10px;\n  align-items: center;\n}\n.check input {\n  width: 20px;\n  height: 20px;\n  accent-color: var(--accent);\n}\n.status {\n  min-height: 1.5em;\n  font-weight: 600;\n  color: var(--ok);\n}\n/* interrupteur : <label class=\"switch\"><input type=\"checkbox\" role=\"switch\"> Annuel</label> */\n.switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 10px;\n  cursor: pointer;\n  font-weight: 600;\n}\n.switch input {\n  appearance: none;\n  width: 46px;\n  height: 26px;\n  border-radius: 999px;\n  background: var(--line);\n  position: relative;\n  cursor: pointer;\n  margin: 0;\n}\n.switch input::after {\n  content: \"\";\n  position: absolute;\n  top: 3px;\n  left: 3px;\n  width: 20px;\n  height: 20px;\n  border-radius: 50%;\n  background: var(--card);\n  transition: transform 0.2s;\n  box-shadow: var(--shadow);\n}\n.switch input:checked {\n  background: var(--accent);\n}\n.switch input:checked::after {\n  transform: translateX(20px);\n}\n\n/* tableaux */\n.scroll {\n  overflow-x: auto;\n}\n.table {\n  width: 100%;\n  border-collapse: collapse;\n}\n.table th,\n.table td {\n  text-align: left;\n  padding: 10px 12px;\n  border-bottom: 1px solid var(--line);\n}\n.table th {\n  color: var(--muted);\n  font-weight: 600;\n  font-size: 0.9rem;\n  white-space: nowrap;\n}\n.table td.num,\n.table th.num {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.table th button {\n  all: unset;\n  cursor: pointer;\n  display: inline-flex;\n  gap: 4px;\n  align-items: center;\n}\n.table th button:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.table tbody tr:hover {\n  background: var(--surface);\n}\n\n/* graphiques SVG */\n.chart {\n  width: 100%;\n  height: auto;\n  display: block;\n}\n.chart .bar {\n  fill: var(--accent);\n}\n.chart .bar:hover {\n  opacity: 0.8;\n}\n.chart .line {\n  fill: none;\n  stroke: var(--accent);\n  stroke-width: 3;\n  stroke-linejoin: round;\n  stroke-linecap: round;\n}\n.chart .area {\n  fill: color-mix(in srgb, var(--accent) 16%, transparent);\n}\n.chart .dot {\n  fill: var(--card);\n  stroke: var(--accent);\n  stroke-width: 2;\n}\n.chart .grid-line {\n  stroke: var(--line);\n}\n.chart text {\n  fill: var(--muted);\n  font-size: 12px;\n  font-family: var(--font);\n}\n\n/* onglets : role=tablist / tab / tabpanel */\n.tabs [role=\"tablist\"] {\n  display: flex;\n  gap: 4px;\n  border-bottom: 1px solid var(--line);\n  overflow-x: auto;\n}\n.tabs [role=\"tab\"] {\n  border: 0;\n  background: none;\n  padding: 12px 16px;\n  min-height: 44px;\n  color: var(--muted);\n  font-weight: 600;\n  cursor: pointer;\n  border-bottom: 3px solid transparent;\n}\n.tabs [role=\"tab\"][aria-selected=\"true\"] {\n  color: var(--ink);\n  border-bottom-color: var(--accent);\n}\n.tabs [role=\"tabpanel\"] {\n  padding: 20px 0;\n}\n\n/* fenêtre modale : <dialog class=\"modal\"> */\n.modal {\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 24px;\n  width: min(520px, 100% - 32px);\n  background: var(--card);\n  color: var(--ink);\n  box-shadow: var(--shadow);\n}\n.modal::backdrop {\n  background: rgb(10 14 30 / 0.55);\n}\n\n/* accordéon : <details class=\"acc\"><summary>Question</summary><p>Réponse</p></details> */\n.acc {\n  border-bottom: 1px solid var(--line);\n  padding: 14px 0;\n}\n.acc summary {\n  cursor: pointer;\n  font-weight: 600;\n  list-style: none;\n  display: flex;\n  justify-content: space-between;\n  gap: 12px;\n}\n.acc summary::after {\n  content: \"+\";\n  color: var(--accent);\n  font-weight: 800;\n}\n.acc[open] summary::after {\n  content: \"−\";\n}\n\n/* frise */\n.timeline {\n  list-style: none;\n  padding: 0;\n  margin: 0;\n  border-left: 2px solid var(--line);\n}\n.timeline li {\n  position: relative;\n  padding: 0 0 20px 22px;\n}\n.timeline li::before {\n  content: \"\";\n  position: absolute;\n  left: -7px;\n  top: 6px;\n  width: 12px;\n  height: 12px;\n  border-radius: 50%;\n  background: var(--accent);\n}\n.timeline time {\n  display: block;\n  font-weight: 700;\n  color: var(--accent);\n}\n\n/* encadré (données d'exemple, source, mise en garde) et notification */\n.note {\n  border: 1px solid var(--line);\n  border-left: 4px solid var(--accent);\n  border-radius: 10px;\n  padding: 10px 14px;\n  background: var(--surface);\n  font-size: 0.9rem;\n  color: var(--muted);\n}\n.note.warn {\n  border-left-color: var(--warn);\n}\n.toast {\n  position: fixed;\n  left: 50%;\n  bottom: 20px;\n  transform: translateX(-50%);\n  padding: 12px 18px;\n  border-radius: 12px;\n  background: var(--ink);\n  color: var(--bg);\n  box-shadow: var(--shadow);\n}\n.source {\n  font-size: 0.85rem;\n  color: var(--muted);\n}\n\n/* pied de page */\n.site-foot {\n  border-top: 1px solid var(--line);\n  padding: 28px 0 40px;\n  color: var(--muted);\n  font-size: 0.9rem;\n}\n\n@media (max-width: 760px) {\n  .hero-grid,\n  .split {\n    grid-template-columns: 1fr;\n    gap: 28px;\n  }\n  .menu-btn {\n    display: inline-flex;\n    min-height: 40px;\n    padding: 6px 14px;\n    border: 1px solid var(--line);\n    border-radius: 999px;\n    background: var(--card);\n    color: var(--ink);\n    cursor: pointer;\n  }\n  .nav {\n    display: none;\n    position: absolute;\n    top: 64px;\n    left: 0;\n    right: 0;\n    flex-direction: column;\n    gap: 0;\n    background: var(--bg);\n    border-bottom: 1px solid var(--line);\n  }\n  .nav.open {\n    display: flex;\n  }\n  .nav a {\n    padding: 14px 20px;\n  }\n  .facts {\n    grid-template-columns: 1fr;\n    gap: 2px;\n  }\n  .facts dd {\n    margin-bottom: 8px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  *,\n  *::before,\n  *::after {\n    transition: none !important;\n    animation: none !important;\n    scroll-behavior: auto !important;\n  }\n}\n"
+    },
+    {
+     "name": "style.css",
+     "lang": "css",
+     "text": "/* La page : ce qui la distingue (le reste vient de kit.css). */\nbody { background: var(--surface); }\n.page { min-height: 100vh; display: grid; place-items: center; padding: 32px 16px; }\n.panel { width: min(460px, 100%); padding: clamp(24px, 5vw, 40px); }\n.panel h1 { font-size: 1.7rem; }\nform { margin-top: 20px; }\n.meter { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }\n.meter span { display: block; height: 100%; width: 0; background: var(--bad); transition: width 0.2s, background 0.2s; }\n.submit { width: 100%; margin-top: 12px; border-radius: 12px; }\n.status { text-align: center; }"
+    },
+    {
+     "name": "script.js",
+     "lang": "js",
+     "text": "// Validation à la saisie et à l'envoi : message sous chaque champ, aria-invalid, focus sur la première erreur.\nconst form = document.getElementById(\"form\");\nconst rules = {\n  name: (v) => (v.trim().length >= 2 ? \"\" : \"Indiquez votre nom (2 caractères au moins).\"),\n  email: (v) => (/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(v) ? \"\" : \"Indiquez une adresse e-mail valide.\"),\n  password: (v) => (v.length >= 8 && /\\d/.test(v) ? \"\" : \"8 caractères au moins, dont un chiffre.\"),\n  terms: (_, el) => (el.checked ? \"\" : \"Acceptez les conditions pour continuer.\"),\n};\n\nfunction check(el) {\n  const msg = rules[el.name](el.value, el);\n  el.setAttribute(\"aria-invalid\", String(!!msg));\n  document.getElementById(el.name + \"-err\").textContent = msg;\n  return !msg;\n}\n\nfunction strength(v) {\n  let s = 0;\n  if (v.length >= 8) s++;\n  if (/\\d/.test(v)) s++;\n  if (/[A-Z]/.test(v) && /[a-z]/.test(v)) s++;\n  if (/[^A-Za-z0-9]/.test(v)) s++;\n  const bar = document.getElementById(\"meter\");\n  bar.style.width = s * 25 + \"%\";\n  bar.style.background = s >= 3 ? \"var(--ok)\" : \"var(--bad)\";\n}\n\nfor (const el of form.elements) {\n  if (!rules[el.name]) continue;\n  el.addEventListener(\"blur\", () => check(el));\n  el.addEventListener(\"input\", () => {\n    if (el.name === \"password\") strength(el.value);\n    if (el.getAttribute(\"aria-invalid\") === \"true\") check(el);\n  });\n}\n\nform.addEventListener(\"submit\", (e) => {\n  e.preventDefault();\n  const fields = [...form.elements].filter((el) => rules[el.name]);\n  const bad = fields.filter((el) => !check(el));\n  const status = document.getElementById(\"status\");\n  if (bad.length) {\n    status.textContent = \"\";\n    bad[0].focus();\n    return;\n  }\n  status.textContent = \"Compte créé (démonstration : rien n'est envoyé).\";\n  form.reset();\n  strength(\"\");\n});"
+    }
+   ],
+   "kit": {
+    "template": "form",
+    "patterns": [],
+    "apis": [],
+    "source": "model"
+   }
+  },
+  "kit": {
+   "template": "form",
+   "patterns": [],
+   "apis": [],
+   "source": "model"
+  },
+  "check": {
+   "id": "form",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 24,
+     "text": 244,
+     "overflow": 0,
+     "bg": 0.9210966563830598,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.7,
+     "side": false,
+     "minLeft": 41
+    },
+    "768": {
+     "visible": 24,
+     "text": 244,
+     "overflow": 0,
+     "bg": 0.9210966563830598,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.7,
+     "side": false,
+     "minLeft": 193
+    },
+    "1280": {
+     "visible": 24,
+     "text": 244,
+     "overflow": 0,
+     "bg": 0.9210966563830598,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.7,
+     "side": false,
+     "minLeft": 451
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 4,
+    "unlabelled": 0,
+    "buttons": 1,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "changes": true,
+    "invalid": true,
+    "clicked": 1,
+    "pass": true
+   },
+   "clicked": 1,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": false,
+    "typography": true,
+    "spacing": true,
+    "responsive": true,
+    "dark": true
+   },
+   "design": 4,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.011,
+    "ink": 0.848
+   }
+  }
+ },
+ {
+  "id": "converter",
+  "ask": "Fais un convertisseur de devises en HTML et JavaScript",
+  "label": "after-prod",
+  "seconds": 32.3,
+  "aid": "a2488901f6d66",
+  "version": 1,
+  "snapshots": 124,
+  "files_seen": [
+   "index.html",
+   "kit.css",
+   "script.js",
+   "style.css"
+  ],
+  "chat": "La page « Devises en HTML et JavaScript » est dans le canevas : 4 fichiers (index.html, kit.css, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nBase : modèle « Convertisseur » du kit Bird · données : frankfurter (MIT, données BCE).",
+  "tokens": [
+   3899,
+   1406
+  ],
+  "steps": [],
+  "error": null,
+  "canvas": true,
+  "files": [
+   "index.html",
+   "kit.css",
+   "style.css",
+   "script.js"
+  ],
+  "code": {
+   "lang": "html",
+   "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Convertisseur de devises</title>\n<link rel=\"stylesheet\" href=\"kit.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<main class=\"page\">\n  <section class=\"card tool\" aria-label=\"Convertisseur de devises\">\n    <h1>Convertisseur de devises</h1>\n    <p class=\"muted\">Saisissez un montant : le résultat se met à jour aussitôt.</p>\n    <form id=\"form\" class=\"grid\" autocomplete=\"off\">\n      <label class=\"amount lbl\">Montant\n        <input id=\"amount\" class=\"input\" type=\"number\" inputmode=\"decimal\" min=\"0\" step=\"any\" value=\"100\">\n      </label>\n      <label class=\"lbl\">De\n        <select id=\"from\" class=\"input\"></select>\n      </label>\n      <button id=\"swap\" class=\"icon-btn swap\" type=\"button\" aria-label=\"Inverser les unités\">⇄</button>\n      <label class=\"lbl\">Vers\n        <select id=\"to\" class=\"input\"></select>\n      </label>\n    </form>\n    <output id=\"result\" class=\"result\" for=\"amount from to\" aria-live=\"polite\">—</output>\n    <p id=\"rate\" class=\"muted rate\"></p>\n    <p id=\"source\" class=\"note\"></p>\n  </section>\n</main>\n<script src=\"script.js\"></script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Convertisseur de devises</title>\n<link rel=\"stylesheet\" href=\"kit.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<main class=\"page\">\n  <section class=\"card tool\" aria-label=\"Convertisseur de devises\">\n    <h1>Convertisseur de devises</h1>\n    <p class=\"muted\">Saisissez un montant : le résultat se met à jour aussitôt.</p>\n    <form id=\"form\" class=\"grid\" autocomplete=\"off\">\n      <label class=\"amount lbl\">Montant\n        <input id=\"amount\" class=\"input\" type=\"number\" inputmode=\"decimal\" min=\"0\" step=\"any\" value=\"100\">\n      </label>\n      <label class=\"lbl\">De\n        <select id=\"from\" class=\"input\"></select>\n      </label>\n      <button id=\"swap\" class=\"icon-btn swap\" type=\"button\" aria-label=\"Inverser les unités\">⇄</button>\n      <label class=\"lbl\">Vers\n        <select id=\"to\" class=\"input\"></select>\n      </label>\n    </form>\n    <output id=\"result\" class=\"result\" for=\"amount from to\" aria-live=\"polite\">—</output>\n    <p id=\"rate\" class=\"muted rate\"></p>\n    <p id=\"source\" class=\"note\"></p>\n  </section>\n</main>\n<script src=\"script.js\"></script>\n</body>\n</html>"
+    },
+    {
+     "name": "kit.css",
+     "lang": "css",
+     "text": "/* kit.css — le kit de Bird : thème clair / sombre (selon le système), typographie, composants accessibles.\n   Fourni par Bird avec chaque page ; style.css le complète (il se charge après). */\n:root {\n  color-scheme: light dark;\n  --bg: #ffffff;\n  --surface: #f4f6fb;\n  --card: #ffffff;\n  --ink: #141a2e;\n  --muted: #545d73;\n  --line: #dfe3ee;\n  --accent: #3047c9;\n  --accent-ink: #ffffff;\n  --accent-soft: #e7ebfd;\n  --ok: #0f7553;\n  --warn: #8a5a00;\n  --bad: #b8283a;\n  --radius: 14px;\n  --shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 8px 24px rgb(16 24 40 / 0.07);\n  --font:\n    system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial,\n    sans-serif;\n  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n    --bg: #0e1220;\n    --surface: #151a2b;\n    --card: #1a2034;\n    --ink: #eaedf7;\n    --muted: #a9b1c7;\n    --line: #2c3452;\n    --accent: #93a6ff;\n    --accent-ink: #0e1220;\n    --accent-soft: #232b4d;\n    --ok: #57d6a9;\n    --warn: #f2c45c;\n    --bad: #ff8d98;\n    --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.3);\n  }\n}\n*,\n*::before,\n*::after {\n  box-sizing: border-box;\n}\nhtml {\n  -webkit-text-size-adjust: 100%;\n  scroll-behavior: smooth;\n}\nbody {\n  margin: 0;\n  font-family: var(--font);\n  font-size: 16px;\n  line-height: 1.55;\n  color: var(--ink);\n  background: var(--bg);\n  overflow-wrap: anywhere;\n}\nh1,\nh2,\nh3,\nh4 {\n  line-height: 1.2;\n  margin: 0 0 0.5em;\n  letter-spacing: -0.01em;\n}\nh1 {\n  font-size: clamp(2rem, 5vw, 3.2rem);\n}\nh2 {\n  font-size: clamp(1.5rem, 3vw, 2.1rem);\n}\nh3 {\n  font-size: 1.15rem;\n}\np {\n  margin: 0 0 1em;\n}\na {\n  color: var(--accent);\n}\nimg,\nsvg,\ncanvas,\nvideo {\n  max-width: 100%;\n  height: auto;\n}\nbutton,\ninput,\nselect,\ntextarea {\n  font: inherit;\n  color: inherit;\n}\n:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.wrap {\n  width: min(1100px, 100% - 32px);\n  margin-inline: auto;\n}\n.muted {\n  color: var(--muted);\n}\n.small {\n  font-size: 0.9rem;\n}\n.center {\n  text-align: center;\n}\n.sr-only {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n.stack {\n  display: grid;\n  gap: 16px;\n}\n.row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  align-items: center;\n}\n\n/* boutons */\n.btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  min-height: 44px;\n  padding: 10px 20px;\n  border: 1px solid transparent;\n  border-radius: 999px;\n  font-weight: 600;\n  text-decoration: none;\n  cursor: pointer;\n  background: var(--accent);\n  color: var(--accent-ink);\n}\n.btn:hover {\n  filter: brightness(1.06);\n}\n.btn.ghost {\n  background: transparent;\n  color: var(--ink);\n  border-color: var(--line);\n}\n.btn.soft {\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.btn[disabled] {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n.icon-btn {\n  display: inline-grid;\n  place-items: center;\n  width: 44px;\n  height: 44px;\n  border-radius: 12px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n  cursor: pointer;\n}\n\n/* en-tête et navigation (bouton Menu sous 760 px) */\n.site-head {\n  position: sticky;\n  top: 0;\n  z-index: 10;\n  background: color-mix(in srgb, var(--bg) 90%, transparent);\n  backdrop-filter: blur(8px);\n  border-bottom: 1px solid var(--line);\n}\n.bar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  min-height: 64px;\n}\n.brand {\n  font-weight: 800;\n  font-size: 1.1rem;\n  color: var(--ink);\n  text-decoration: none;\n  display: inline-flex;\n  gap: 8px;\n  align-items: center;\n}\n.nav {\n  display: flex;\n  gap: 22px;\n}\n.nav a {\n  color: var(--muted);\n  text-decoration: none;\n  font-weight: 500;\n}\n.nav a:hover,\n.nav a[aria-current] {\n  color: var(--ink);\n}\n.menu-btn {\n  display: none;\n}\n\n/* héros et sections */\n.hero {\n  padding: clamp(48px, 9vw, 104px) 0;\n  background: radial-gradient(\n    1100px 380px at 85% -10%,\n    var(--accent-soft),\n    transparent\n  );\n}\n.hero-grid {\n  display: grid;\n  grid-template-columns: 1.2fr 1fr;\n  gap: 48px;\n  align-items: center;\n}\n.eyebrow {\n  text-transform: uppercase;\n  letter-spacing: 0.08em;\n  font-size: 0.8rem;\n  font-weight: 700;\n  color: var(--accent);\n  margin: 0 0 12px;\n}\n.lead {\n  font-size: 1.15rem;\n  color: var(--muted);\n  max-width: 38em;\n}\n.actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  margin-top: 28px;\n}\n.section {\n  padding: clamp(48px, 7vw, 80px) 0;\n}\n.section > h2,\n.section-head {\n  margin-bottom: 28px;\n}\n.band {\n  background: var(--surface);\n}\n.grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));\n  gap: 20px;\n}\n.grid.two {\n  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));\n}\n.split {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: clamp(24px, 5vw, 56px);\n  align-items: center;\n}\n\n/* cartes, pastilles, chiffres */\n.card {\n  background: var(--card);\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 20px;\n  box-shadow: var(--shadow);\n}\n.card h3 {\n  margin-top: 0;\n}\n.icon {\n  width: 44px;\n  height: 44px;\n  display: grid;\n  place-items: center;\n  border-radius: 12px;\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-size: 1.3rem;\n  margin-bottom: 14px;\n}\n.badge {\n  display: inline-flex;\n  align-items: center;\n  min-height: 24px;\n  padding: 0 10px;\n  border-radius: 999px;\n  font-size: 0.8rem;\n  font-weight: 700;\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.badge.ok {\n  background: color-mix(in srgb, var(--ok) 18%, transparent);\n}\n.badge.bad {\n  background: color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.kpis {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));\n  gap: 16px;\n}\n.kpi .label {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin: 0;\n}\n.kpi .value {\n  font-size: 1.9rem;\n  font-weight: 800;\n  margin: 4px 0;\n  font-variant-numeric: tabular-nums;\n}\n.kpi .delta {\n  font-size: 0.85rem;\n  font-weight: 700;\n  margin: 0;\n}\n.up {\n  color: var(--ok);\n}\n.down {\n  color: var(--bad);\n}\n.facts {\n  display: grid;\n  grid-template-columns: max-content 1fr;\n  gap: 8px 20px;\n  margin: 0;\n}\n.facts dt {\n  color: var(--muted);\n}\n.facts dd {\n  margin: 0;\n  font-weight: 600;\n}\n\n/* illustration sans image en ligne : formes, dégradés, emoji ou SVG dessiné dans la page */\n.art {\n  position: relative;\n  aspect-ratio: 4 / 3;\n  border-radius: calc(var(--radius) + 6px);\n  overflow: hidden;\n  display: grid;\n  place-items: center;\n  background: radial-gradient(\n    circle at 30% 25%,\n    color-mix(in srgb, var(--tone, var(--accent)) 40%, var(--bg)),\n    var(--tone, var(--accent)) 75%\n  );\n  color: var(--accent-ink);\n  font-size: clamp(3rem, 10vw, 6rem);\n}\n.art svg {\n  width: 70%;\n  height: auto;\n}\nfigure {\n  margin: 0;\n}\nfigcaption {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin-top: 8px;\n}\n.quote blockquote {\n  font-size: clamp(1.2rem, 2.6vw, 1.6rem);\n  font-weight: 600;\n  margin: 0 0 12px;\n}\n\n/* formulaires */\n.field {\n  display: grid;\n  gap: 6px;\n  margin-bottom: 14px;\n}\n.field label,\nlabel.lbl {\n  font-weight: 600;\n  font-size: 0.95rem;\n}\n.input,\n.field input:not([type=\"checkbox\"]):not([type=\"radio\"]),\n.field select,\n.field textarea,\nselect.input {\n  width: 100%;\n  min-height: 46px;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n}\n.field textarea {\n  min-height: 120px;\n  resize: vertical;\n}\n[aria-invalid=\"true\"] {\n  border-color: var(--bad) !important;\n  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.err {\n  color: var(--bad);\n  font-size: 0.85rem;\n  min-height: 1.2em;\n  margin: 0;\n}\n.hint {\n  color: var(--muted);\n  font-size: 0.85rem;\n  margin: 0;\n}\n.check {\n  display: flex;\n  gap: 10px;\n  align-items: center;\n}\n.check input {\n  width: 20px;\n  height: 20px;\n  accent-color: var(--accent);\n}\n.status {\n  min-height: 1.5em;\n  font-weight: 600;\n  color: var(--ok);\n}\n/* interrupteur : <label class=\"switch\"><input type=\"checkbox\" role=\"switch\"> Annuel</label> */\n.switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 10px;\n  cursor: pointer;\n  font-weight: 600;\n}\n.switch input {\n  appearance: none;\n  width: 46px;\n  height: 26px;\n  border-radius: 999px;\n  background: var(--line);\n  position: relative;\n  cursor: pointer;\n  margin: 0;\n}\n.switch input::after {\n  content: \"\";\n  position: absolute;\n  top: 3px;\n  left: 3px;\n  width: 20px;\n  height: 20px;\n  border-radius: 50%;\n  background: var(--card);\n  transition: transform 0.2s;\n  box-shadow: var(--shadow);\n}\n.switch input:checked {\n  background: var(--accent);\n}\n.switch input:checked::after {\n  transform: translateX(20px);\n}\n\n/* tableaux */\n.scroll {\n  overflow-x: auto;\n}\n.table {\n  width: 100%;\n  border-collapse: collapse;\n}\n.table th,\n.table td {\n  text-align: left;\n  padding: 10px 12px;\n  border-bottom: 1px solid var(--line);\n}\n.table th {\n  color: var(--muted);\n  font-weight: 600;\n  font-size: 0.9rem;\n  white-space: nowrap;\n}\n.table td.num,\n.table th.num {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.table th button {\n  all: unset;\n  cursor: pointer;\n  display: inline-flex;\n  gap: 4px;\n  align-items: center;\n}\n.table th button:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.table tbody tr:hover {\n  background: var(--surface);\n}\n\n/* graphiques SVG */\n.chart {\n  width: 100%;\n  height: auto;\n  display: block;\n}\n.chart .bar {\n  fill: var(--accent);\n}\n.chart .bar:hover {\n  opacity: 0.8;\n}\n.chart .line {\n  fill: none;\n  stroke: var(--accent);\n  stroke-width: 3;\n  stroke-linejoin: round;\n  stroke-linecap: round;\n}\n.chart .area {\n  fill: color-mix(in srgb, var(--accent) 16%, transparent);\n}\n.chart .dot {\n  fill: var(--card);\n  stroke: var(--accent);\n  stroke-width: 2;\n}\n.chart .grid-line {\n  stroke: var(--line);\n}\n.chart text {\n  fill: var(--muted);\n  font-size: 12px;\n  font-family: var(--font);\n}\n\n/* onglets : role=tablist / tab / tabpanel */\n.tabs [role=\"tablist\"] {\n  display: flex;\n  gap: 4px;\n  border-bottom: 1px solid var(--line);\n  overflow-x: auto;\n}\n.tabs [role=\"tab\"] {\n  border: 0;\n  background: none;\n  padding: 12px 16px;\n  min-height: 44px;\n  color: var(--muted);\n  font-weight: 600;\n  cursor: pointer;\n  border-bottom: 3px solid transparent;\n}\n.tabs [role=\"tab\"][aria-selected=\"true\"] {\n  color: var(--ink);\n  border-bottom-color: var(--accent);\n}\n.tabs [role=\"tabpanel\"] {\n  padding: 20px 0;\n}\n\n/* fenêtre modale : <dialog class=\"modal\"> */\n.modal {\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 24px;\n  width: min(520px, 100% - 32px);\n  background: var(--card);\n  color: var(--ink);\n  box-shadow: var(--shadow);\n}\n.modal::backdrop {\n  background: rgb(10 14 30 / 0.55);\n}\n\n/* accordéon : <details class=\"acc\"><summary>Question</summary><p>Réponse</p></details> */\n.acc {\n  border-bottom: 1px solid var(--line);\n  padding: 14px 0;\n}\n.acc summary {\n  cursor: pointer;\n  font-weight: 600;\n  list-style: none;\n  display: flex;\n  justify-content: space-between;\n  gap: 12px;\n}\n.acc summary::after {\n  content: \"+\";\n  color: var(--accent);\n  font-weight: 800;\n}\n.acc[open] summary::after {\n  content: \"−\";\n}\n\n/* frise */\n.timeline {\n  list-style: none;\n  padding: 0;\n  margin: 0;\n  border-left: 2px solid var(--line);\n}\n.timeline li {\n  position: relative;\n  padding: 0 0 20px 22px;\n}\n.timeline li::before {\n  content: \"\";\n  position: absolute;\n  left: -7px;\n  top: 6px;\n  width: 12px;\n  height: 12px;\n  border-radius: 50%;\n  background: var(--accent);\n}\n.timeline time {\n  display: block;\n  font-weight: 700;\n  color: var(--accent);\n}\n\n/* encadré (données d'exemple, source, mise en garde) et notification */\n.note {\n  border: 1px solid var(--line);\n  border-left: 4px solid var(--accent);\n  border-radius: 10px;\n  padding: 10px 14px;\n  background: var(--surface);\n  font-size: 0.9rem;\n  color: var(--muted);\n}\n.note.warn {\n  border-left-color: var(--warn);\n}\n.toast {\n  position: fixed;\n  left: 50%;\n  bottom: 20px;\n  transform: translateX(-50%);\n  padding: 12px 18px;\n  border-radius: 12px;\n  background: var(--ink);\n  color: var(--bg);\n  box-shadow: var(--shadow);\n}\n.source {\n  font-size: 0.85rem;\n  color: var(--muted);\n}\n\n/* pied de page */\n.site-foot {\n  border-top: 1px solid var(--line);\n  padding: 28px 0 40px;\n  color: var(--muted);\n  font-size: 0.9rem;\n}\n\n@media (max-width: 760px) {\n  .hero-grid,\n  .split {\n    grid-template-columns: 1fr;\n    gap: 28px;\n  }\n  .menu-btn {\n    display: inline-flex;\n    min-height: 40px;\n    padding: 6px 14px;\n    border: 1px solid var(--line);\n    border-radius: 999px;\n    background: var(--card);\n    color: var(--ink);\n    cursor: pointer;\n  }\n  .nav {\n    display: none;\n    position: absolute;\n    top: 64px;\n    left: 0;\n    right: 0;\n    flex-direction: column;\n    gap: 0;\n    background: var(--bg);\n    border-bottom: 1px solid var(--line);\n  }\n  .nav.open {\n    display: flex;\n  }\n  .nav a {\n    padding: 14px 20px;\n  }\n  .facts {\n    grid-template-columns: 1fr;\n    gap: 2px;\n  }\n  .facts dd {\n    margin-bottom: 8px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  *,\n  *::before,\n  *::after {\n    transition: none !important;\n    animation: none !important;\n    scroll-behavior: auto !important;\n  }\n}\n"
+    },
+    {
+     "name": "style.css",
+     "lang": "css",
+     "text": "/* La page : ce qui la distingue (le reste vient de kit.css). */\nbody { background: var(--surface); }\n.page { min-height: 100vh; display: grid; place-items: center; padding: 32px 16px; }\n.tool { width: min(620px, 100%); padding: clamp(24px, 5vw, 40px); }\n.tool h1 { font-size: 1.8rem; }\n.tool .grid { grid-template-columns: 1fr 1fr auto 1fr; gap: 12px; align-items: end; margin-top: 20px; }\n.lbl { display: grid; gap: 6px; font-weight: 600; }\n.swap { color: var(--accent); background: var(--accent-soft); font-size: 1.3rem; height: 46px; }\n.result { display: block; margin-top: 28px; font-size: clamp(2rem, 6vw, 2.8rem); font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }\n.rate { margin: 6px 0 16px; }\n@media (max-width: 560px) {\n  .tool .grid { grid-template-columns: 1fr auto 1fr; }\n  .amount { grid-column: 1 / -1; }\n}"
+    },
+    {
+     "name": "script.js",
+     "lang": "js",
+     "text": "// Taux du jour : Frankfurter (taux de référence de la BCE, sans clé, code MIT). L'aperçu de Bird n'a pas de réseau :\n// la page le dit et montre des taux d'exemple ; publiée, elle lit les taux en direct.\nconst API = \"https://api.frankfurter.app/latest?from=EUR\";\nconst SAMPLE = {\n  label: \"Aperçu hors ligne : taux d'exemple, non réels. Publiée, la page lit les taux BCE du jour (Frankfurter).\",\n  rates: { EUR: 1, USD: 1.1, GBP: 0.85, CHF: 0.95, JPY: 160 },\n};\n\nasync function loadRates() {\n  try {\n    const res = await fetch(API);\n    if (!res.ok) throw new Error(\"HTTP \" + res.status);\n    const json = await res.json();\n    return { label: `Taux BCE du ${json.date} · source : Frankfurter`, rates: { EUR: 1, ...json.rates } };\n  } catch {\n    return SAMPLE;\n  }\n}\n\nconst $ = (id) => document.getElementById(id);\nlet data = SAMPLE;\n\nfunction convert() {\n  const amount = parseFloat($(\"amount\").value);\n  const from = $(\"from\").value;\n  const to = $(\"to\").value;\n  if (!Number.isFinite(amount)) {\n    $(\"result\").textContent = \"—\";\n    return;\n  }\n  const rate = data.rates[to] / data.rates[from];\n  const out = new Intl.NumberFormat(\"fr-FR\", { style: \"currency\", currency: to, maximumFractionDigits: 2 });\n  $(\"result\").textContent = out.format(amount * rate);\n  $(\"rate\").textContent = `1 ${from} = ${rate.toLocaleString(\"fr-FR\", { maximumFractionDigits: 4 })} ${to}`;\n}\n\nfunction fill(select, value) {\n  select.innerHTML = Object.keys(data.rates).map((c) => `<option value=\"${c}\">${c}</option>`).join(\"\");\n  select.value = value;\n}\n\nasync function main() {\n  data = await loadRates();\n  fill($(\"from\"), \"EUR\");\n  fill($(\"to\"), \"USD\");\n  $(\"source\").textContent = data.label;\n  $(\"form\").addEventListener(\"input\", convert);\n  $(\"form\").addEventListener(\"submit\", (e) => e.preventDefault());\n  $(\"swap\").addEventListener(\"click\", () => {\n    [$(\"from\").value, $(\"to\").value] = [$(\"to\").value, $(\"from\").value];\n    convert();\n  });\n  convert();\n}\nmain().catch((e) => { $(\"source\").textContent = \"Erreur : \" + e.message; });"
+    }
+   ],
+   "kit": {
+    "template": "converter",
+    "patterns": [],
+    "apis": [
+     "frankfurter"
+    ],
+    "source": "model"
+   }
+  },
+  "kit": {
+   "template": "converter",
+   "patterns": [],
+   "apis": [
+    "frankfurter"
+   ],
+   "source": "model"
+  },
+  "check": {
+   "id": "converter",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 15,
+     "text": 276,
+     "overflow": 0,
+     "bg": 0.9210966563830598,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.8,
+     "side": false,
+     "minLeft": 41
+    },
+    "768": {
+     "visible": 15,
+     "text": 276,
+     "overflow": 0,
+     "bg": 0.9210966563830598,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.8,
+     "side": true,
+     "minLeft": 113
+    },
+    "1280": {
+     "visible": 15,
+     "text": 276,
+     "overflow": 0,
+     "bg": 0.9210966563830598,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.8,
+     "side": true,
+     "minLeft": 371
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 3,
+    "unlabelled": 0,
+    "buttons": 1,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "changes": true,
+    "clicked": 1,
+    "pass": true
+   },
+   "clicked": 1,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": true,
+    "typography": true,
+    "spacing": true,
+    "responsive": true,
+    "dark": true
+   },
+   "design": 5,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.011,
+    "ink": 0.848
+   }
+  }
+ },
+ {
+  "id": "kanban",
+  "ask": "Crée une application kanban : colonnes à faire, en cours, terminé ; ajouter et déplacer des cartes",
+  "label": "after-prod",
+  "seconds": 41.3,
+  "aid": "a8a02b6becfb2",
+  "version": 1,
+  "snapshots": 146,
+  "files_seen": [
+   "index.html",
+   "kit.css",
+   "style.css"
+  ],
+  "chat": "La page est dans le canevas : 3 fichiers (index.html, kit.css, style.css). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nUn tableau kanban simple, sans ressource externe, avec ajout de carte, déplacement entre colonnes et mode sombre automatique.\n\nBase : composants : kanban.",
+  "tokens": [
+   5733,
+   1629
+  ],
+  "steps": [
+   "web_search"
+  ],
+  "error": null,
+  "canvas": true,
+  "files": [
+   "index.html",
+   "kit.css",
+   "style.css"
+  ],
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n  <title>Kanban — tâches au quotidien</title>\n  <link rel=\"stylesheet\" href=\"kit.css\" />\n  <link rel=\"stylesheet\" href=\"style.css\" />\n</head>\n<body>\n  <header class=\"site-head\">\n    <div class=\"wrap\">\n      <div class=\"brand\">Kanban</div>\n      <nav class=\"nav\" aria-label=\"Menu principal\">\n        <button class=\"menu-btn\" aria-expanded=\"false\" aria-controls=\"menu\">\n          <span class=\"icon-btn\" aria-hidden=\"true\">☰</span>\n        </button>\n        <div id=\"menu\" class=\"menu\" hidden>\n          <a href=\"#\" class=\"nav-link\">Accueil</a>\n          <a href=\"#\" class=\"nav-link\">À faire</a>\n          <a href=\"#\" class=\"nav-link\">En cours</a>\n          <a href=\"#\" class=\"nav-link\">Terminé</a>\n        </div>\n      </nav>\n    </div>\n  </header>\n\n  <main>\n    <section class=\"section\">\n      <h1>Kanban — tâches au quotidien</h1>\n      <p class=\"lead\">Organisez vos tâches en trois colonnes : à faire, en cours, terminé.</p>\n\n      <form id=\"add\" class=\"row\" aria-label=\"Ajouter une nouvelle carte\">\n        <label for=\"t\" class=\"sr-only\">Nouvelle carte</label>\n        <input id=\"t\" class=\"input\" required placeholder=\"Nouvelle tâche\" aria-describedby=\"hint\" />\n        <span id=\"hint\" class=\"hint\">Appuyez sur Entrée pour ajouter</span>\n        <button class=\"btn\">Ajouter</button>\n      </form>\n\n      <div class=\"grid\" id=\"board\" role=\"list\" aria-label=\"Tableau kanban\">\n        <!-- Les colonnes seront générées dynamiquement -->\n      </div>\n    </section>\n  </main>\n\n  <footer class=\"site-foot\">\n    <div class=\"wrap small\">\n      <p>Aperçu hors ligne : données d'exemple</p>\n    </div>\n  </footer>\n\n  <script>\n    const COLS = [\"À faire\", \"En cours\", \"Terminé\"];\n    let cards = [{ t: \"Exemple\", c: 0 }];\n\n    function draw() {\n      const board = document.getElementById(\"board\");\n      board.innerHTML = COLS.map((name, c) =>\n        `<section class=\"card\" role=\"listitem\"><h3>${name}</h3>` +\n        cards.map((k, i) => k.c !== c ? \"\" :\n          `<p class=\"row\"><span>${k.t}</span>` +\n          `${c ? `<button class=\"icon-btn\" data-i=\"${i}\" data-d=\"-1\" aria-label=\"Reculer\">←</button>` : \"\"}` +\n          `${c < 2 ? `<button class=\"icon-btn\" data-i=\"${i}\" data-d=\"1\" aria-label=\"Avancer\">→</button>` : \"\"}` +\n          `</p>`\n        ).join(\"\") +\n        \"</section>\"\n      ).join(\"\");\n    }\n\n    document.getElementById(\"board\").addEventListener(\"click\", (e) => {\n      const b = e.target.closest(\"[data-i]\");\n      if (!b) return;\n      cards[b.dataset.i].c += Number(b.dataset.d);\n      draw();\n    });\n\n    document.getElementById(\"add\").addEventListener(\"submit\", (e) => {\n      e.preventDefault();\n      const t = document.getElementById(\"t\");\n      cards.push({ t: t.value.trim(), c: 0 });\n      t.value = \"\";\n      draw();\n    });\n\n    draw();\n  </script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n  <meta charset=\"UTF-8\" />\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n  <title>Kanban — tâches au quotidien</title>\n  <link rel=\"stylesheet\" href=\"kit.css\" />\n  <link rel=\"stylesheet\" href=\"style.css\" />\n</head>\n<body>\n  <header class=\"site-head\">\n    <div class=\"wrap\">\n      <div class=\"brand\">Kanban</div>\n      <nav class=\"nav\" aria-label=\"Menu principal\">\n        <button class=\"menu-btn\" aria-expanded=\"false\" aria-controls=\"menu\">\n          <span class=\"icon-btn\" aria-hidden=\"true\">☰</span>\n        </button>\n        <div id=\"menu\" class=\"menu\" hidden>\n          <a href=\"#\" class=\"nav-link\">Accueil</a>\n          <a href=\"#\" class=\"nav-link\">À faire</a>\n          <a href=\"#\" class=\"nav-link\">En cours</a>\n          <a href=\"#\" class=\"nav-link\">Terminé</a>\n        </div>\n      </nav>\n    </div>\n  </header>\n\n  <main>\n    <section class=\"section\">\n      <h1>Kanban — tâches au quotidien</h1>\n      <p class=\"lead\">Organisez vos tâches en trois colonnes : à faire, en cours, terminé.</p>\n\n      <form id=\"add\" class=\"row\" aria-label=\"Ajouter une nouvelle carte\">\n        <label for=\"t\" class=\"sr-only\">Nouvelle carte</label>\n        <input id=\"t\" class=\"input\" required placeholder=\"Nouvelle tâche\" aria-describedby=\"hint\" />\n        <span id=\"hint\" class=\"hint\">Appuyez sur Entrée pour ajouter</span>\n        <button class=\"btn\">Ajouter</button>\n      </form>\n\n      <div class=\"grid\" id=\"board\" role=\"list\" aria-label=\"Tableau kanban\">\n        <!-- Les colonnes seront générées dynamiquement -->\n      </div>\n    </section>\n  </main>\n\n  <footer class=\"site-foot\">\n    <div class=\"wrap small\">\n      <p>Aperçu hors ligne : données d'exemple</p>\n    </div>\n  </footer>\n\n  <script>\n    const COLS = [\"À faire\", \"En cours\", \"Terminé\"];\n    let cards = [{ t: \"Exemple\", c: 0 }];\n\n    function draw() {\n      const board = document.getElementById(\"board\");\n      board.innerHTML = COLS.map((name, c) =>\n        `<section class=\"card\" role=\"listitem\"><h3>${name}</h3>` +\n        cards.map((k, i) => k.c !== c ? \"\" :\n          `<p class=\"row\"><span>${k.t}</span>` +\n          `${c ? `<button class=\"icon-btn\" data-i=\"${i}\" data-d=\"-1\" aria-label=\"Reculer\">←</button>` : \"\"}` +\n          `${c < 2 ? `<button class=\"icon-btn\" data-i=\"${i}\" data-d=\"1\" aria-label=\"Avancer\">→</button>` : \"\"}` +\n          `</p>`\n        ).join(\"\") +\n        \"</section>\"\n      ).join(\"\");\n    }\n\n    document.getElementById(\"board\").addEventListener(\"click\", (e) => {\n      const b = e.target.closest(\"[data-i]\");\n      if (!b) return;\n      cards[b.dataset.i].c += Number(b.dataset.d);\n      draw();\n    });\n\n    document.getElementById(\"add\").addEventListener(\"submit\", (e) => {\n      e.preventDefault();\n      const t = document.getElementById(\"t\");\n      cards.push({ t: t.value.trim(), c: 0 });\n      t.value = \"\";\n      draw();\n    });\n\n    draw();\n  </script>\n</body>\n</html>"
+    },
+    {
+     "name": "kit.css",
+     "lang": "css",
+     "text": "/* kit.css — le kit de Bird : thème clair / sombre (selon le système), typographie, composants accessibles.\n   Fourni par Bird avec chaque page ; style.css le complète (il se charge après). */\n:root {\n  color-scheme: light dark;\n  --bg: #ffffff;\n  --surface: #f4f6fb;\n  --card: #ffffff;\n  --ink: #141a2e;\n  --muted: #545d73;\n  --line: #dfe3ee;\n  --accent: #3047c9;\n  --accent-ink: #ffffff;\n  --accent-soft: #e7ebfd;\n  --ok: #0f7553;\n  --warn: #8a5a00;\n  --bad: #b8283a;\n  --radius: 14px;\n  --shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 8px 24px rgb(16 24 40 / 0.07);\n  --font:\n    system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial,\n    sans-serif;\n  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n    --bg: #0e1220;\n    --surface: #151a2b;\n    --card: #1a2034;\n    --ink: #eaedf7;\n    --muted: #a9b1c7;\n    --line: #2c3452;\n    --accent: #93a6ff;\n    --accent-ink: #0e1220;\n    --accent-soft: #232b4d;\n    --ok: #57d6a9;\n    --warn: #f2c45c;\n    --bad: #ff8d98;\n    --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.3);\n  }\n}\n*,\n*::before,\n*::after {\n  box-sizing: border-box;\n}\nhtml {\n  -webkit-text-size-adjust: 100%;\n  scroll-behavior: smooth;\n}\nbody {\n  margin: 0;\n  font-family: var(--font);\n  font-size: 16px;\n  line-height: 1.55;\n  color: var(--ink);\n  background: var(--bg);\n  overflow-wrap: anywhere;\n}\nh1,\nh2,\nh3,\nh4 {\n  line-height: 1.2;\n  margin: 0 0 0.5em;\n  letter-spacing: -0.01em;\n}\nh1 {\n  font-size: clamp(2rem, 5vw, 3.2rem);\n}\nh2 {\n  font-size: clamp(1.5rem, 3vw, 2.1rem);\n}\nh3 {\n  font-size: 1.15rem;\n}\np {\n  margin: 0 0 1em;\n}\na {\n  color: var(--accent);\n}\nimg,\nsvg,\ncanvas,\nvideo {\n  max-width: 100%;\n  height: auto;\n}\nbutton,\ninput,\nselect,\ntextarea {\n  font: inherit;\n  color: inherit;\n}\n:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.wrap {\n  width: min(1100px, 100% - 32px);\n  margin-inline: auto;\n}\n.muted {\n  color: var(--muted);\n}\n.small {\n  font-size: 0.9rem;\n}\n.center {\n  text-align: center;\n}\n.sr-only {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n.stack {\n  display: grid;\n  gap: 16px;\n}\n.row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  align-items: center;\n}\n\n/* boutons */\n.btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  min-height: 44px;\n  padding: 10px 20px;\n  border: 1px solid transparent;\n  border-radius: 999px;\n  font-weight: 600;\n  text-decoration: none;\n  cursor: pointer;\n  background: var(--accent);\n  color: var(--accent-ink);\n}\n.btn:hover {\n  filter: brightness(1.06);\n}\n.btn.ghost {\n  background: transparent;\n  color: var(--ink);\n  border-color: var(--line);\n}\n.btn.soft {\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.btn[disabled] {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n.icon-btn {\n  display: inline-grid;\n  place-items: center;\n  width: 44px;\n  height: 44px;\n  border-radius: 12px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n  cursor: pointer;\n}\n\n/* en-tête et navigation (bouton Menu sous 760 px) */\n.site-head {\n  position: sticky;\n  top: 0;\n  z-index: 10;\n  background: color-mix(in srgb, var(--bg) 90%, transparent);\n  backdrop-filter: blur(8px);\n  border-bottom: 1px solid var(--line);\n}\n.bar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  min-height: 64px;\n}\n.brand {\n  font-weight: 800;\n  font-size: 1.1rem;\n  color: var(--ink);\n  text-decoration: none;\n  display: inline-flex;\n  gap: 8px;\n  align-items: center;\n}\n.nav {\n  display: flex;\n  gap: 22px;\n}\n.nav a {\n  color: var(--muted);\n  text-decoration: none;\n  font-weight: 500;\n}\n.nav a:hover,\n.nav a[aria-current] {\n  color: var(--ink);\n}\n.menu-btn {\n  display: none;\n}\n\n/* héros et sections */\n.hero {\n  padding: clamp(48px, 9vw, 104px) 0;\n  background: radial-gradient(\n    1100px 380px at 85% -10%,\n    var(--accent-soft),\n    transparent\n  );\n}\n.hero-grid {\n  display: grid;\n  grid-template-columns: 1.2fr 1fr;\n  gap: 48px;\n  align-items: center;\n}\n.eyebrow {\n  text-transform: uppercase;\n  letter-spacing: 0.08em;\n  font-size: 0.8rem;\n  font-weight: 700;\n  color: var(--accent);\n  margin: 0 0 12px;\n}\n.lead {\n  font-size: 1.15rem;\n  color: var(--muted);\n  max-width: 38em;\n}\n.actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  margin-top: 28px;\n}\n.section {\n  padding: clamp(48px, 7vw, 80px) 0;\n}\n.section > h2,\n.section-head {\n  margin-bottom: 28px;\n}\n.band {\n  background: var(--surface);\n}\n.grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));\n  gap: 20px;\n}\n.grid.two {\n  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));\n}\n.split {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: clamp(24px, 5vw, 56px);\n  align-items: center;\n}\n\n/* cartes, pastilles, chiffres */\n.card {\n  background: var(--card);\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 20px;\n  box-shadow: var(--shadow);\n}\n.card h3 {\n  margin-top: 0;\n}\n.icon {\n  width: 44px;\n  height: 44px;\n  display: grid;\n  place-items: center;\n  border-radius: 12px;\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-size: 1.3rem;\n  margin-bottom: 14px;\n}\n.badge {\n  display: inline-flex;\n  align-items: center;\n  min-height: 24px;\n  padding: 0 10px;\n  border-radius: 999px;\n  font-size: 0.8rem;\n  font-weight: 700;\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.badge.ok {\n  background: color-mix(in srgb, var(--ok) 18%, transparent);\n}\n.badge.bad {\n  background: color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.kpis {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));\n  gap: 16px;\n}\n.kpi .label {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin: 0;\n}\n.kpi .value {\n  font-size: 1.9rem;\n  font-weight: 800;\n  margin: 4px 0;\n  font-variant-numeric: tabular-nums;\n}\n.kpi .delta {\n  font-size: 0.85rem;\n  font-weight: 700;\n  margin: 0;\n}\n.up {\n  color: var(--ok);\n}\n.down {\n  color: var(--bad);\n}\n.facts {\n  display: grid;\n  grid-template-columns: max-content 1fr;\n  gap: 8px 20px;\n  margin: 0;\n}\n.facts dt {\n  color: var(--muted);\n}\n.facts dd {\n  margin: 0;\n  font-weight: 600;\n}\n\n/* illustration sans image en ligne : formes, dégradés, emoji ou SVG dessiné dans la page */\n.art {\n  position: relative;\n  aspect-ratio: 4 / 3;\n  border-radius: calc(var(--radius) + 6px);\n  overflow: hidden;\n  display: grid;\n  place-items: center;\n  background: radial-gradient(\n    circle at 30% 25%,\n    color-mix(in srgb, var(--tone, var(--accent)) 40%, var(--bg)),\n    var(--tone, var(--accent)) 75%\n  );\n  color: var(--accent-ink);\n  font-size: clamp(3rem, 10vw, 6rem);\n}\n.art svg {\n  width: 70%;\n  height: auto;\n}\nfigure {\n  margin: 0;\n}\nfigcaption {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin-top: 8px;\n}\n.quote blockquote {\n  font-size: clamp(1.2rem, 2.6vw, 1.6rem);\n  font-weight: 600;\n  margin: 0 0 12px;\n}\n\n/* formulaires */\n.field {\n  display: grid;\n  gap: 6px;\n  margin-bottom: 14px;\n}\n.field label,\nlabel.lbl {\n  font-weight: 600;\n  font-size: 0.95rem;\n}\n.input,\n.field input:not([type=\"checkbox\"]):not([type=\"radio\"]),\n.field select,\n.field textarea,\nselect.input {\n  width: 100%;\n  min-height: 46px;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n}\n.field textarea {\n  min-height: 120px;\n  resize: vertical;\n}\n[aria-invalid=\"true\"] {\n  border-color: var(--bad) !important;\n  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.err {\n  color: var(--bad);\n  font-size: 0.85rem;\n  min-height: 1.2em;\n  margin: 0;\n}\n.hint {\n  color: var(--muted);\n  font-size: 0.85rem;\n  margin: 0;\n}\n.check {\n  display: flex;\n  gap: 10px;\n  align-items: center;\n}\n.check input {\n  width: 20px;\n  height: 20px;\n  accent-color: var(--accent);\n}\n.status {\n  min-height: 1.5em;\n  font-weight: 600;\n  color: var(--ok);\n}\n/* interrupteur : <label class=\"switch\"><input type=\"checkbox\" role=\"switch\"> Annuel</label> */\n.switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 10px;\n  cursor: pointer;\n  font-weight: 600;\n}\n.switch input {\n  appearance: none;\n  width: 46px;\n  height: 26px;\n  border-radius: 999px;\n  background: var(--line);\n  position: relative;\n  cursor: pointer;\n  margin: 0;\n}\n.switch input::after {\n  content: \"\";\n  position: absolute;\n  top: 3px;\n  left: 3px;\n  width: 20px;\n  height: 20px;\n  border-radius: 50%;\n  background: var(--card);\n  transition: transform 0.2s;\n  box-shadow: var(--shadow);\n}\n.switch input:checked {\n  background: var(--accent);\n}\n.switch input:checked::after {\n  transform: translateX(20px);\n}\n\n/* tableaux */\n.scroll {\n  overflow-x: auto;\n}\n.table {\n  width: 100%;\n  border-collapse: collapse;\n}\n.table th,\n.table td {\n  text-align: left;\n  padding: 10px 12px;\n  border-bottom: 1px solid var(--line);\n}\n.table th {\n  color: var(--muted);\n  font-weight: 600;\n  font-size: 0.9rem;\n  white-space: nowrap;\n}\n.table td.num,\n.table th.num {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.table th button {\n  all: unset;\n  cursor: pointer;\n  display: inline-flex;\n  gap: 4px;\n  align-items: center;\n}\n.table th button:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.table tbody tr:hover {\n  background: var(--surface);\n}\n\n/* graphiques SVG */\n.chart {\n  width: 100%;\n  height: auto;\n  display: block;\n}\n.chart .bar {\n  fill: var(--accent);\n}\n.chart .bar:hover {\n  opacity: 0.8;\n}\n.chart .line {\n  fill: none;\n  stroke: var(--accent);\n  stroke-width: 3;\n  stroke-linejoin: round;\n  stroke-linecap: round;\n}\n.chart .area {\n  fill: color-mix(in srgb, var(--accent) 16%, transparent);\n}\n.chart .dot {\n  fill: var(--card);\n  stroke: var(--accent);\n  stroke-width: 2;\n}\n.chart .grid-line {\n  stroke: var(--line);\n}\n.chart text {\n  fill: var(--muted);\n  font-size: 12px;\n  font-family: var(--font);\n}\n\n/* onglets : role=tablist / tab / tabpanel */\n.tabs [role=\"tablist\"] {\n  display: flex;\n  gap: 4px;\n  border-bottom: 1px solid var(--line);\n  overflow-x: auto;\n}\n.tabs [role=\"tab\"] {\n  border: 0;\n  background: none;\n  padding: 12px 16px;\n  min-height: 44px;\n  color: var(--muted);\n  font-weight: 600;\n  cursor: pointer;\n  border-bottom: 3px solid transparent;\n}\n.tabs [role=\"tab\"][aria-selected=\"true\"] {\n  color: var(--ink);\n  border-bottom-color: var(--accent);\n}\n.tabs [role=\"tabpanel\"] {\n  padding: 20px 0;\n}\n\n/* fenêtre modale : <dialog class=\"modal\"> */\n.modal {\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 24px;\n  width: min(520px, 100% - 32px);\n  background: var(--card);\n  color: var(--ink);\n  box-shadow: var(--shadow);\n}\n.modal::backdrop {\n  background: rgb(10 14 30 / 0.55);\n}\n\n/* accordéon : <details class=\"acc\"><summary>Question</summary><p>Réponse</p></details> */\n.acc {\n  border-bottom: 1px solid var(--line);\n  padding: 14px 0;\n}\n.acc summary {\n  cursor: pointer;\n  font-weight: 600;\n  list-style: none;\n  display: flex;\n  justify-content: space-between;\n  gap: 12px;\n}\n.acc summary::after {\n  content: \"+\";\n  color: var(--accent);\n  font-weight: 800;\n}\n.acc[open] summary::after {\n  content: \"−\";\n}\n\n/* frise */\n.timeline {\n  list-style: none;\n  padding: 0;\n  margin: 0;\n  border-left: 2px solid var(--line);\n}\n.timeline li {\n  position: relative;\n  padding: 0 0 20px 22px;\n}\n.timeline li::before {\n  content: \"\";\n  position: absolute;\n  left: -7px;\n  top: 6px;\n  width: 12px;\n  height: 12px;\n  border-radius: 50%;\n  background: var(--accent);\n}\n.timeline time {\n  display: block;\n  font-weight: 700;\n  color: var(--accent);\n}\n\n/* encadré (données d'exemple, source, mise en garde) et notification */\n.note {\n  border: 1px solid var(--line);\n  border-left: 4px solid var(--accent);\n  border-radius: 10px;\n  padding: 10px 14px;\n  background: var(--surface);\n  font-size: 0.9rem;\n  color: var(--muted);\n}\n.note.warn {\n  border-left-color: var(--warn);\n}\n.toast {\n  position: fixed;\n  left: 50%;\n  bottom: 20px;\n  transform: translateX(-50%);\n  padding: 12px 18px;\n  border-radius: 12px;\n  background: var(--ink);\n  color: var(--bg);\n  box-shadow: var(--shadow);\n}\n.source {\n  font-size: 0.85rem;\n  color: var(--muted);\n}\n\n/* pied de page */\n.site-foot {\n  border-top: 1px solid var(--line);\n  padding: 28px 0 40px;\n  color: var(--muted);\n  font-size: 0.9rem;\n}\n\n@media (max-width: 760px) {\n  .hero-grid,\n  .split {\n    grid-template-columns: 1fr;\n    gap: 28px;\n  }\n  .menu-btn {\n    display: inline-flex;\n    min-height: 40px;\n    padding: 6px 14px;\n    border: 1px solid var(--line);\n    border-radius: 999px;\n    background: var(--card);\n    color: var(--ink);\n    cursor: pointer;\n  }\n  .nav {\n    display: none;\n    position: absolute;\n    top: 64px;\n    left: 0;\n    right: 0;\n    flex-direction: column;\n    gap: 0;\n    background: var(--bg);\n    border-bottom: 1px solid var(--line);\n  }\n  .nav.open {\n    display: flex;\n  }\n  .nav a {\n    padding: 14px 20px;\n  }\n  .facts {\n    grid-template-columns: 1fr;\n    gap: 2px;\n  }\n  .facts dd {\n    margin-bottom: 8px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  *,\n  *::before,\n  *::after {\n    transition: none !important;\n    animation: none !important;\n    scroll-behavior: auto !important;\n  }\n}\n"
+    },
+    {
+     "name": "style.css",
+     "lang": "css",
+     "text": "/* style.css — uniquement ce qui distingue la page */\n:root {\n  --bg: var(--bg);\n  --surface: var(--surface);\n  --card: var(--card);\n  --ink: var(--ink);\n  --muted: var(--muted);\n  --line: var(--line);\n  --accent: var(--accent);\n  --accent-ink: var(--accent-ink);\n  --accent-soft: var(--accent-soft);\n  --ok: var(--ok);\n  --bad: var(--bad);\n}\n\n.wrap { max-width: min(1100px, 100% - 32px); margin-inline: auto; }\n.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px; }\n.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }\n.card h3 { margin: 0 0 12px; font-size: 1.1em; }\n.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }\n.row span { flex: 1; min-width: 0; }\n.btn { padding: 6px 12px; border-radius: 4px; border: 1px solid var(--line); background: var(--accent); color: var(--accent-ink); cursor: pointer; }\n.btn:hover { background: var(--accent-soft); }\n.icon-btn { background: none; border: none; padding: 4px; border-radius: 4px; cursor: pointer; color: var(--muted); }\n.icon-btn:hover { background: var(--line); }\ninput.input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }\ninput.input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }\nh1 { margin: 0 0 8px; font-size: 1.8em; }\nh2, h3 { margin: 0 0 8px; }\n.lead { margin: 0 0 24px; color: var(--muted); }\n.site-head { border-bottom: 1px solid var(--line); }\n.site-foot { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--line); color: var(--muted); }\n@media (max-width: 760px) {\n  .grid { grid-template-columns: 1fr; }\n}"
+    }
+   ],
+   "kit": {
+    "template": "none",
+    "patterns": [
+     "kanban"
+    ],
+    "apis": [],
+    "source": "model"
+   }
+  },
+  "kit": {
+   "template": "none",
+   "patterns": [
+    "kanban"
+   ],
+   "apis": [],
+   "source": "model"
+  },
+  "check": {
+   "id": "kanban",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 24,
+     "text": 237,
+     "overflow": 0,
+     "bg": 1,
+     "ink": 0,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.57,
+     "side": true,
+     "minLeft": 0
+    },
+    "768": {
+     "visible": 24,
+     "text": 237,
+     "overflow": 0,
+     "bg": 1,
+     "ink": 0,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.57,
+     "side": true,
+     "minLeft": 0
+    },
+    "1280": {
+     "visible": 24,
+     "text": 237,
+     "overflow": 0,
+     "bg": 1,
+     "ink": 0,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.57,
+     "side": true,
+     "minLeft": 0
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 1,
+    "unlabelled": 0,
+    "buttons": 2,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "changes": true,
+    "text:tâche témoin": true,
+    "clicked": 3,
+    "pass": true
+   },
+   "clicked": 3,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": true,
+    "typography": true,
+    "spacing": false,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 3,
+   "contrast": {
+    "light": 1,
+    "dark": 0,
+    "low": [],
+    "lowDark": [
+     "div 1.00",
+     "h1 1.00",
+     "p 1.00",
+     "span 1.00"
+    ]
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": false
+   },
+   "a11yScore": 4,
+   "dark": {
+    "bg": 1,
+    "ink": 1
+   }
+  }
+ },
+ {
+  "id": "quiz",
+  "ask": "Fais un quiz de 5 questions sur la géographie de la France avec un score",
+  "label": "after-prod",
+  "seconds": 25.3,
+  "aid": "ae2c54535e31a",
+  "version": 1,
+  "snapshots": 99,
+  "files_seen": [
+   "index.html",
+   "kit.css",
+   "script.js",
+   "style.css"
+  ],
+  "chat": "La page « 5 questions sur la géographie de la France » est dans le canevas : 4 fichiers (index.html, kit.css, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nBase : modèle « Mini-jeu » du kit Bird · composants : quiz.",
+  "tokens": [
+   4293,
+   1064
+  ],
+  "steps": [],
+  "error": null,
+  "canvas": true,
+  "files": [
+   "index.html",
+   "kit.css",
+   "style.css",
+   "script.js"
+  ],
+  "code": {
+   "lang": "html",
+   "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Quiz : Géographie de la France</title>\n<link rel=\"stylesheet\" href=\"kit.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<main class=\"wrap quiz\">\n  <header class=\"quiz-head\">\n    <h1>Quiz : Géographie de la France</h1>\n    <p class=\"muted\">5 questions à choix multiples. Répondez et obtenez votre score.</p>\n  </header>\n  <section class=\"card\" aria-live=\"polite\">\n    <p class=\"muted\" id=\"qn\"></p>\n    <h2 id=\"qt\"></h2>\n    <div class=\"stack\" id=\"qa\"></div>\n    <p id=\"qf\"></p>\n    <button class=\"btn\" type=\"button\" id=\"next\" hidden>Question suivante</button>\n  </section>\n  <footer class=\"site-foot\">\n    <p class=\"small\">Aperçu hors ligne : données d'exemple</p>\n  </footer>\n</main>\n<script src=\"script.js\"></script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Quiz : Géographie de la France</title>\n<link rel=\"stylesheet\" href=\"kit.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<main class=\"wrap quiz\">\n  <header class=\"quiz-head\">\n    <h1>Quiz : Géographie de la France</h1>\n    <p class=\"muted\">5 questions à choix multiples. Répondez et obtenez votre score.</p>\n  </header>\n  <section class=\"card\" aria-live=\"polite\">\n    <p class=\"muted\" id=\"qn\"></p>\n    <h2 id=\"qt\"></h2>\n    <div class=\"stack\" id=\"qa\"></div>\n    <p id=\"qf\"></p>\n    <button class=\"btn\" type=\"button\" id=\"next\" hidden>Question suivante</button>\n  </section>\n  <footer class=\"site-foot\">\n    <p class=\"small\">Aperçu hors ligne : données d'exemple</p>\n  </footer>\n</main>\n<script src=\"script.js\"></script>\n</body>\n</html>"
+    },
+    {
+     "name": "kit.css",
+     "lang": "css",
+     "text": "/* kit.css — le kit de Bird : thème clair / sombre (selon le système), typographie, composants accessibles.\n   Fourni par Bird avec chaque page ; style.css le complète (il se charge après). */\n:root {\n  color-scheme: light dark;\n  --bg: #ffffff;\n  --surface: #f4f6fb;\n  --card: #ffffff;\n  --ink: #141a2e;\n  --muted: #545d73;\n  --line: #dfe3ee;\n  --accent: #3047c9;\n  --accent-ink: #ffffff;\n  --accent-soft: #e7ebfd;\n  --ok: #0f7553;\n  --warn: #8a5a00;\n  --bad: #b8283a;\n  --radius: 14px;\n  --shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 8px 24px rgb(16 24 40 / 0.07);\n  --font:\n    system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial,\n    sans-serif;\n  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n    --bg: #0e1220;\n    --surface: #151a2b;\n    --card: #1a2034;\n    --ink: #eaedf7;\n    --muted: #a9b1c7;\n    --line: #2c3452;\n    --accent: #93a6ff;\n    --accent-ink: #0e1220;\n    --accent-soft: #232b4d;\n    --ok: #57d6a9;\n    --warn: #f2c45c;\n    --bad: #ff8d98;\n    --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.3);\n  }\n}\n*,\n*::before,\n*::after {\n  box-sizing: border-box;\n}\nhtml {\n  -webkit-text-size-adjust: 100%;\n  scroll-behavior: smooth;\n}\nbody {\n  margin: 0;\n  font-family: var(--font);\n  font-size: 16px;\n  line-height: 1.55;\n  color: var(--ink);\n  background: var(--bg);\n  overflow-wrap: anywhere;\n}\nh1,\nh2,\nh3,\nh4 {\n  line-height: 1.2;\n  margin: 0 0 0.5em;\n  letter-spacing: -0.01em;\n}\nh1 {\n  font-size: clamp(2rem, 5vw, 3.2rem);\n}\nh2 {\n  font-size: clamp(1.5rem, 3vw, 2.1rem);\n}\nh3 {\n  font-size: 1.15rem;\n}\np {\n  margin: 0 0 1em;\n}\na {\n  color: var(--accent);\n}\nimg,\nsvg,\ncanvas,\nvideo {\n  max-width: 100%;\n  height: auto;\n}\nbutton,\ninput,\nselect,\ntextarea {\n  font: inherit;\n  color: inherit;\n}\n:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.wrap {\n  width: min(1100px, 100% - 32px);\n  margin-inline: auto;\n}\n.muted {\n  color: var(--muted);\n}\n.small {\n  font-size: 0.9rem;\n}\n.center {\n  text-align: center;\n}\n.sr-only {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n.stack {\n  display: grid;\n  gap: 16px;\n}\n.row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  align-items: center;\n}\n\n/* boutons */\n.btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  min-height: 44px;\n  padding: 10px 20px;\n  border: 1px solid transparent;\n  border-radius: 999px;\n  font-weight: 600;\n  text-decoration: none;\n  cursor: pointer;\n  background: var(--accent);\n  color: var(--accent-ink);\n}\n.btn:hover {\n  filter: brightness(1.06);\n}\n.btn.ghost {\n  background: transparent;\n  color: var(--ink);\n  border-color: var(--line);\n}\n.btn.soft {\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.btn[disabled] {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n.icon-btn {\n  display: inline-grid;\n  place-items: center;\n  width: 44px;\n  height: 44px;\n  border-radius: 12px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n  cursor: pointer;\n}\n\n/* en-tête et navigation (bouton Menu sous 760 px) */\n.site-head {\n  position: sticky;\n  top: 0;\n  z-index: 10;\n  background: color-mix(in srgb, var(--bg) 90%, transparent);\n  backdrop-filter: blur(8px);\n  border-bottom: 1px solid var(--line);\n}\n.bar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  min-height: 64px;\n}\n.brand {\n  font-weight: 800;\n  font-size: 1.1rem;\n  color: var(--ink);\n  text-decoration: none;\n  display: inline-flex;\n  gap: 8px;\n  align-items: center;\n}\n.nav {\n  display: flex;\n  gap: 22px;\n}\n.nav a {\n  color: var(--muted);\n  text-decoration: none;\n  font-weight: 500;\n}\n.nav a:hover,\n.nav a[aria-current] {\n  color: var(--ink);\n}\n.menu-btn {\n  display: none;\n}\n\n/* héros et sections */\n.hero {\n  padding: clamp(48px, 9vw, 104px) 0;\n  background: radial-gradient(\n    1100px 380px at 85% -10%,\n    var(--accent-soft),\n    transparent\n  );\n}\n.hero-grid {\n  display: grid;\n  grid-template-columns: 1.2fr 1fr;\n  gap: 48px;\n  align-items: center;\n}\n.eyebrow {\n  text-transform: uppercase;\n  letter-spacing: 0.08em;\n  font-size: 0.8rem;\n  font-weight: 700;\n  color: var(--accent);\n  margin: 0 0 12px;\n}\n.lead {\n  font-size: 1.15rem;\n  color: var(--muted);\n  max-width: 38em;\n}\n.actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  margin-top: 28px;\n}\n.section {\n  padding: clamp(48px, 7vw, 80px) 0;\n}\n.section > h2,\n.section-head {\n  margin-bottom: 28px;\n}\n.band {\n  background: var(--surface);\n}\n.grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));\n  gap: 20px;\n}\n.grid.two {\n  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));\n}\n.split {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: clamp(24px, 5vw, 56px);\n  align-items: center;\n}\n\n/* cartes, pastilles, chiffres */\n.card {\n  background: var(--card);\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 20px;\n  box-shadow: var(--shadow);\n}\n.card h3 {\n  margin-top: 0;\n}\n.icon {\n  width: 44px;\n  height: 44px;\n  display: grid;\n  place-items: center;\n  border-radius: 12px;\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-size: 1.3rem;\n  margin-bottom: 14px;\n}\n.badge {\n  display: inline-flex;\n  align-items: center;\n  min-height: 24px;\n  padding: 0 10px;\n  border-radius: 999px;\n  font-size: 0.8rem;\n  font-weight: 700;\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.badge.ok {\n  background: color-mix(in srgb, var(--ok) 18%, transparent);\n}\n.badge.bad {\n  background: color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.kpis {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));\n  gap: 16px;\n}\n.kpi .label {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin: 0;\n}\n.kpi .value {\n  font-size: 1.9rem;\n  font-weight: 800;\n  margin: 4px 0;\n  font-variant-numeric: tabular-nums;\n}\n.kpi .delta {\n  font-size: 0.85rem;\n  font-weight: 700;\n  margin: 0;\n}\n.up {\n  color: var(--ok);\n}\n.down {\n  color: var(--bad);\n}\n.facts {\n  display: grid;\n  grid-template-columns: max-content 1fr;\n  gap: 8px 20px;\n  margin: 0;\n}\n.facts dt {\n  color: var(--muted);\n}\n.facts dd {\n  margin: 0;\n  font-weight: 600;\n}\n\n/* illustration sans image en ligne : formes, dégradés, emoji ou SVG dessiné dans la page */\n.art {\n  position: relative;\n  aspect-ratio: 4 / 3;\n  border-radius: calc(var(--radius) + 6px);\n  overflow: hidden;\n  display: grid;\n  place-items: center;\n  background: radial-gradient(\n    circle at 30% 25%,\n    color-mix(in srgb, var(--tone, var(--accent)) 40%, var(--bg)),\n    var(--tone, var(--accent)) 75%\n  );\n  color: var(--accent-ink);\n  font-size: clamp(3rem, 10vw, 6rem);\n}\n.art svg {\n  width: 70%;\n  height: auto;\n}\nfigure {\n  margin: 0;\n}\nfigcaption {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin-top: 8px;\n}\n.quote blockquote {\n  font-size: clamp(1.2rem, 2.6vw, 1.6rem);\n  font-weight: 600;\n  margin: 0 0 12px;\n}\n\n/* formulaires */\n.field {\n  display: grid;\n  gap: 6px;\n  margin-bottom: 14px;\n}\n.field label,\nlabel.lbl {\n  font-weight: 600;\n  font-size: 0.95rem;\n}\n.input,\n.field input:not([type=\"checkbox\"]):not([type=\"radio\"]),\n.field select,\n.field textarea,\nselect.input {\n  width: 100%;\n  min-height: 46px;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n}\n.field textarea {\n  min-height: 120px;\n  resize: vertical;\n}\n[aria-invalid=\"true\"] {\n  border-color: var(--bad) !important;\n  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.err {\n  color: var(--bad);\n  font-size: 0.85rem;\n  min-height: 1.2em;\n  margin: 0;\n}\n.hint {\n  color: var(--muted);\n  font-size: 0.85rem;\n  margin: 0;\n}\n.check {\n  display: flex;\n  gap: 10px;\n  align-items: center;\n}\n.check input {\n  width: 20px;\n  height: 20px;\n  accent-color: var(--accent);\n}\n.status {\n  min-height: 1.5em;\n  font-weight: 600;\n  color: var(--ok);\n}\n/* interrupteur : <label class=\"switch\"><input type=\"checkbox\" role=\"switch\"> Annuel</label> */\n.switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 10px;\n  cursor: pointer;\n  font-weight: 600;\n}\n.switch input {\n  appearance: none;\n  width: 46px;\n  height: 26px;\n  border-radius: 999px;\n  background: var(--line);\n  position: relative;\n  cursor: pointer;\n  margin: 0;\n}\n.switch input::after {\n  content: \"\";\n  position: absolute;\n  top: 3px;\n  left: 3px;\n  width: 20px;\n  height: 20px;\n  border-radius: 50%;\n  background: var(--card);\n  transition: transform 0.2s;\n  box-shadow: var(--shadow);\n}\n.switch input:checked {\n  background: var(--accent);\n}\n.switch input:checked::after {\n  transform: translateX(20px);\n}\n\n/* tableaux */\n.scroll {\n  overflow-x: auto;\n}\n.table {\n  width: 100%;\n  border-collapse: collapse;\n}\n.table th,\n.table td {\n  text-align: left;\n  padding: 10px 12px;\n  border-bottom: 1px solid var(--line);\n}\n.table th {\n  color: var(--muted);\n  font-weight: 600;\n  font-size: 0.9rem;\n  white-space: nowrap;\n}\n.table td.num,\n.table th.num {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.table th button {\n  all: unset;\n  cursor: pointer;\n  display: inline-flex;\n  gap: 4px;\n  align-items: center;\n}\n.table th button:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.table tbody tr:hover {\n  background: var(--surface);\n}\n\n/* graphiques SVG */\n.chart {\n  width: 100%;\n  height: auto;\n  display: block;\n}\n.chart .bar {\n  fill: var(--accent);\n}\n.chart .bar:hover {\n  opacity: 0.8;\n}\n.chart .line {\n  fill: none;\n  stroke: var(--accent);\n  stroke-width: 3;\n  stroke-linejoin: round;\n  stroke-linecap: round;\n}\n.chart .area {\n  fill: color-mix(in srgb, var(--accent) 16%, transparent);\n}\n.chart .dot {\n  fill: var(--card);\n  stroke: var(--accent);\n  stroke-width: 2;\n}\n.chart .grid-line {\n  stroke: var(--line);\n}\n.chart text {\n  fill: var(--muted);\n  font-size: 12px;\n  font-family: var(--font);\n}\n\n/* onglets : role=tablist / tab / tabpanel */\n.tabs [role=\"tablist\"] {\n  display: flex;\n  gap: 4px;\n  border-bottom: 1px solid var(--line);\n  overflow-x: auto;\n}\n.tabs [role=\"tab\"] {\n  border: 0;\n  background: none;\n  padding: 12px 16px;\n  min-height: 44px;\n  color: var(--muted);\n  font-weight: 600;\n  cursor: pointer;\n  border-bottom: 3px solid transparent;\n}\n.tabs [role=\"tab\"][aria-selected=\"true\"] {\n  color: var(--ink);\n  border-bottom-color: var(--accent);\n}\n.tabs [role=\"tabpanel\"] {\n  padding: 20px 0;\n}\n\n/* fenêtre modale : <dialog class=\"modal\"> */\n.modal {\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 24px;\n  width: min(520px, 100% - 32px);\n  background: var(--card);\n  color: var(--ink);\n  box-shadow: var(--shadow);\n}\n.modal::backdrop {\n  background: rgb(10 14 30 / 0.55);\n}\n\n/* accordéon : <details class=\"acc\"><summary>Question</summary><p>Réponse</p></details> */\n.acc {\n  border-bottom: 1px solid var(--line);\n  padding: 14px 0;\n}\n.acc summary {\n  cursor: pointer;\n  font-weight: 600;\n  list-style: none;\n  display: flex;\n  justify-content: space-between;\n  gap: 12px;\n}\n.acc summary::after {\n  content: \"+\";\n  color: var(--accent);\n  font-weight: 800;\n}\n.acc[open] summary::after {\n  content: \"−\";\n}\n\n/* frise */\n.timeline {\n  list-style: none;\n  padding: 0;\n  margin: 0;\n  border-left: 2px solid var(--line);\n}\n.timeline li {\n  position: relative;\n  padding: 0 0 20px 22px;\n}\n.timeline li::before {\n  content: \"\";\n  position: absolute;\n  left: -7px;\n  top: 6px;\n  width: 12px;\n  height: 12px;\n  border-radius: 50%;\n  background: var(--accent);\n}\n.timeline time {\n  display: block;\n  font-weight: 700;\n  color: var(--accent);\n}\n\n/* encadré (données d'exemple, source, mise en garde) et notification */\n.note {\n  border: 1px solid var(--line);\n  border-left: 4px solid var(--accent);\n  border-radius: 10px;\n  padding: 10px 14px;\n  background: var(--surface);\n  font-size: 0.9rem;\n  color: var(--muted);\n}\n.note.warn {\n  border-left-color: var(--warn);\n}\n.toast {\n  position: fixed;\n  left: 50%;\n  bottom: 20px;\n  transform: translateX(-50%);\n  padding: 12px 18px;\n  border-radius: 12px;\n  background: var(--ink);\n  color: var(--bg);\n  box-shadow: var(--shadow);\n}\n.source {\n  font-size: 0.85rem;\n  color: var(--muted);\n}\n\n/* pied de page */\n.site-foot {\n  border-top: 1px solid var(--line);\n  padding: 28px 0 40px;\n  color: var(--muted);\n  font-size: 0.9rem;\n}\n\n@media (max-width: 760px) {\n  .hero-grid,\n  .split {\n    grid-template-columns: 1fr;\n    gap: 28px;\n  }\n  .menu-btn {\n    display: inline-flex;\n    min-height: 40px;\n    padding: 6px 14px;\n    border: 1px solid var(--line);\n    border-radius: 999px;\n    background: var(--card);\n    color: var(--ink);\n    cursor: pointer;\n  }\n  .nav {\n    display: none;\n    position: absolute;\n    top: 64px;\n    left: 0;\n    right: 0;\n    flex-direction: column;\n    gap: 0;\n    background: var(--bg);\n    border-bottom: 1px solid var(--line);\n  }\n  .nav.open {\n    display: flex;\n  }\n  .nav a {\n    padding: 14px 20px;\n  }\n  .facts {\n    grid-template-columns: 1fr;\n    gap: 2px;\n  }\n  .facts dd {\n    margin-bottom: 8px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  *,\n  *::before,\n  *::after {\n    transition: none !important;\n    animation: none !important;\n    scroll-behavior: auto !important;\n  }\n}\n"
+    },
+    {
+     "name": "style.css",
+     "lang": "css",
+     "text": "/* La page : ce qui la distingue (le reste vient de kit.css). */\n.quiz {\n  padding-block: 24px 40px;\n  display: grid;\n  gap: 16px;\n}\n.quiz-head h1 {\n  font-size: clamp(1.8rem, 5vw, 2.6rem);\n  margin-bottom: 4px;\n}\n.card {\n  padding: 20px;\n}\n.stack {\n  display: grid;\n  gap: 8px;\n}\n.stack button {\n  width: 100%;\n}"
+    },
+    {
+     "name": "script.js",
+     "lang": "js",
+     "text": "const Q = [\n  { q: \"Quelle est la capitale de la France ?\", a: [\"Lyon\", \"Paris\", \"Marseille\"], ok: 1, why: \"Paris est la capitale depuis le Moyen Âge.\" },\n  { q: \"Quel est le fleuve le plus long de France ?\", a: [\"Loire\", \"Seine\", \"Rhône\"], ok: 2, why: \"Le Rhône est le plus long, avec environ 812 km.\" },\n  { q: \"Quelle région est la plus peuplée ?\", a: [\"Île-de-France\", \"Nouvelle-Aquitaine\", \"Pays de la Loire\"], ok: 0, why: \"L'Île-de-France concentre plus de 12 millions d'habitants.\" },\n  { q: \"Quel est le plus grand département ?\", a: [\"Hautes-Pyrénées\", \"Ain\", \"Corrèze\"], ok: 0, why: \"Les Hautes-Pyrénées couvrent plus de 5 000 km².\" },\n  { q: \"Quelle ville est la plus peuplée ?\", a: [\"Lyon\", \"Marseille\", \"Toulouse\"], ok: 1, why: \"Marseille est la première ville de France par population.\" }\n];\nlet i = 0, score = 0;\nfunction show() { const it = Q[i]; document.getElementById(\"qn\").textContent = `Question ${i + 1} / ${Q.length}`;\n  document.getElementById(\"qt\").textContent = it.q; document.getElementById(\"qf\").textContent = \"\"; document.getElementById(\"next\").hidden = true;\n  document.getElementById(\"qa\").innerHTML = it.a.map((t, k) => `<button class=\"btn ghost\" type=\"button\" data-k=\"${k}\">${t}</button>`).join(\"\"); }\ndocument.getElementById(\"qa\").addEventListener(\"click\", (e) => { const b = e.target.closest(\"button\"); if (!b) return; const it = Q[i], good = Number(b.dataset.k) === it.ok;\n  if (good) score++; document.querySelectorAll(\"#qa button\").forEach((x) => (x.disabled = true));\n  document.getElementById(\"qf\").textContent = (good ? \"Bonne réponse. \" : \"Raté. \") + it.why; document.getElementById(\"next\").hidden = false; });\ndocument.getElementById(\"next\").addEventListener(\"click\", () => { i++; if (i < Q.length) return show();\n  document.getElementById(\"qt\").textContent = `Score : ${score} / ${Q.length}`; document.getElementById(\"qa\").innerHTML = \"\"; document.getElementById(\"next\").hidden = true; });\nshow();"
+    }
+   ],
+   "kit": {
+    "template": "game",
+    "patterns": [
+     "quiz"
+    ],
+    "apis": [],
+    "source": "model"
+   }
+  },
+  "kit": {
+   "template": "game",
+   "patterns": [
+    "quiz"
+   ],
+   "apis": [],
+   "source": "model"
+  },
+  "check": {
+   "id": "quiz",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 14,
+     "text": 229,
+     "overflow": 0,
+     "bg": 1,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.8,
+     "side": false,
+     "minLeft": 16
+    },
+    "768": {
+     "visible": 14,
+     "text": 229,
+     "overflow": 0,
+     "bg": 1,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 2.4,
+     "side": false,
+     "minLeft": 16
+    },
+    "1280": {
+     "visible": 14,
+     "text": 229,
+     "overflow": 0,
+     "bg": 1,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 2.6,
+     "side": false,
+     "minLeft": 90
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 4,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "changes": true,
+    "clicked": 2,
+    "pass": true
+   },
+   "clicked": 2,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": false,
+    "typography": true,
+    "spacing": true,
+    "responsive": true,
+    "dark": true
+   },
+   "design": 4,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.006,
+    "ink": 0.848
+   }
+  }
+ },
+ {
+  "id": "table",
+  "ask": "Crée un tableau de données des pays d'Europe avec tri par colonne et un filtre de recherche",
+  "label": "after-prod",
+  "seconds": 59.5,
+  "aid": "a336835aa0ff7",
+  "version": 1,
+  "snapshots": 198,
+  "files_seen": [
+   "index.html",
+   "kit.css",
+   "script.js",
+   "style.css"
+  ],
+  "chat": "La page « Données des pays d'Europe » est dans le canevas : 4 fichiers (index.html, kit.css, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nBase : modèle « Tableau de bord » du kit Bird · composants : data-table · données : rest-countries (MPL 2.0).",
+  "tokens": [
+   11066,
+   2509
+  ],
+  "steps": [
+   "web_search"
+  ],
+  "error": null,
+  "canvas": true,
+  "files": [
+   "index.html",
+   "kit.css",
+   "style.css",
+   "script.js"
+  ],
+  "code": {
+   "lang": "html",
+   "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Pays d'Europe — population</title>\n<link rel=\"stylesheet\" href=\"kit.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<div class=\"layout\">\n  <aside class=\"side\">\n    <p class=\"brand\">Pays d'Europe</p>\n    <nav aria-label=\"Sections\">\n      <a href=\"#\" aria-current=\"page\">Aperçu</a>\n      <a href=\"#detail\">Détail</a>\n    </nav>\n  </aside>\n  <main class=\"main\">\n    <header class=\"head\">\n      <div>\n        <h1>Pays d'Europe</h1>\n        <p class=\"muted\">Population (est. 2026)</p>\n      </div>\n    </header>\n    <p id=\"source\" class=\"note\"></p>\n    <section class=\"kpis\" id=\"kpis\" aria-label=\"Chiffres clés\"></section>\n    <section class=\"card chart-card\">\n      <h2 id=\"chart-title\">Évolution</h2>\n      <svg id=\"chart\" class=\"chart\" viewBox=\"0 0 640 260\" role=\"img\" aria-labelledby=\"chart-title\"></svg>\n    </section>\n    <section class=\"card\" id=\"detail\">\n      <h2>Détail</h2>\n      <div class=\"scroll\"><table id=\"table\" class=\"table\"><thead><tr><th>Pays</th><th class=\"num\">Population (M)</th></tr></thead><tbody></tbody></table></div>\n    </section>\n  </main>\n</div>\n<script src=\"script.js\"></script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Pays d'Europe — population</title>\n<link rel=\"stylesheet\" href=\"kit.css\">\n<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n<div class=\"layout\">\n  <aside class=\"side\">\n    <p class=\"brand\">Pays d'Europe</p>\n    <nav aria-label=\"Sections\">\n      <a href=\"#\" aria-current=\"page\">Aperçu</a>\n      <a href=\"#detail\">Détail</a>\n    </nav>\n  </aside>\n  <main class=\"main\">\n    <header class=\"head\">\n      <div>\n        <h1>Pays d'Europe</h1>\n        <p class=\"muted\">Population (est. 2026)</p>\n      </div>\n    </header>\n    <p id=\"source\" class=\"note\"></p>\n    <section class=\"kpis\" id=\"kpis\" aria-label=\"Chiffres clés\"></section>\n    <section class=\"card chart-card\">\n      <h2 id=\"chart-title\">Évolution</h2>\n      <svg id=\"chart\" class=\"chart\" viewBox=\"0 0 640 260\" role=\"img\" aria-labelledby=\"chart-title\"></svg>\n    </section>\n    <section class=\"card\" id=\"detail\">\n      <h2>Détail</h2>\n      <div class=\"scroll\"><table id=\"table\" class=\"table\"><thead><tr><th>Pays</th><th class=\"num\">Population (M)</th></tr></thead><tbody></tbody></table></div>\n    </section>\n  </main>\n</div>\n<script src=\"script.js\"></script>\n</body>\n</html>"
+    },
+    {
+     "name": "kit.css",
+     "lang": "css",
+     "text": "/* kit.css — le kit de Bird : thème clair / sombre (selon le système), typographie, composants accessibles.\n   Fourni par Bird avec chaque page ; style.css le complète (il se charge après). */\n:root {\n  color-scheme: light dark;\n  --bg: #ffffff;\n  --surface: #f4f6fb;\n  --card: #ffffff;\n  --ink: #141a2e;\n  --muted: #545d73;\n  --line: #dfe3ee;\n  --accent: #3047c9;\n  --accent-ink: #ffffff;\n  --accent-soft: #e7ebfd;\n  --ok: #0f7553;\n  --warn: #8a5a00;\n  --bad: #b8283a;\n  --radius: 14px;\n  --shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 8px 24px rgb(16 24 40 / 0.07);\n  --font:\n    system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial,\n    sans-serif;\n  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n    --bg: #0e1220;\n    --surface: #151a2b;\n    --card: #1a2034;\n    --ink: #eaedf7;\n    --muted: #a9b1c7;\n    --line: #2c3452;\n    --accent: #93a6ff;\n    --accent-ink: #0e1220;\n    --accent-soft: #232b4d;\n    --ok: #57d6a9;\n    --warn: #f2c45c;\n    --bad: #ff8d98;\n    --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.3);\n  }\n}\n*,\n*::before,\n*::after {\n  box-sizing: border-box;\n}\nhtml {\n  -webkit-text-size-adjust: 100%;\n  scroll-behavior: smooth;\n}\nbody {\n  margin: 0;\n  font-family: var(--font);\n  font-size: 16px;\n  line-height: 1.55;\n  color: var(--ink);\n  background: var(--bg);\n  overflow-wrap: anywhere;\n}\nh1,\nh2,\nh3,\nh4 {\n  line-height: 1.2;\n  margin: 0 0 0.5em;\n  letter-spacing: -0.01em;\n}\nh1 {\n  font-size: clamp(2rem, 5vw, 3.2rem);\n}\nh2 {\n  font-size: clamp(1.5rem, 3vw, 2.1rem);\n}\nh3 {\n  font-size: 1.15rem;\n}\np {\n  margin: 0 0 1em;\n}\na {\n  color: var(--accent);\n}\nimg,\nsvg,\ncanvas,\nvideo {\n  max-width: 100%;\n  height: auto;\n}\nbutton,\ninput,\nselect,\ntextarea {\n  font: inherit;\n  color: inherit;\n}\n:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.wrap {\n  width: min(1100px, 100% - 32px);\n  margin-inline: auto;\n}\n.muted {\n  color: var(--muted);\n}\n.small {\n  font-size: 0.9rem;\n}\n.center {\n  text-align: center;\n}\n.sr-only {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip: rect(0 0 0 0);\n  white-space: nowrap;\n}\n.stack {\n  display: grid;\n  gap: 16px;\n}\n.row {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  align-items: center;\n}\n\n/* boutons */\n.btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 8px;\n  min-height: 44px;\n  padding: 10px 20px;\n  border: 1px solid transparent;\n  border-radius: 999px;\n  font-weight: 600;\n  text-decoration: none;\n  cursor: pointer;\n  background: var(--accent);\n  color: var(--accent-ink);\n}\n.btn:hover {\n  filter: brightness(1.06);\n}\n.btn.ghost {\n  background: transparent;\n  color: var(--ink);\n  border-color: var(--line);\n}\n.btn.soft {\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.btn[disabled] {\n  opacity: 0.55;\n  cursor: not-allowed;\n}\n.icon-btn {\n  display: inline-grid;\n  place-items: center;\n  width: 44px;\n  height: 44px;\n  border-radius: 12px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n  cursor: pointer;\n}\n\n/* en-tête et navigation (bouton Menu sous 760 px) */\n.site-head {\n  position: sticky;\n  top: 0;\n  z-index: 10;\n  background: color-mix(in srgb, var(--bg) 90%, transparent);\n  backdrop-filter: blur(8px);\n  border-bottom: 1px solid var(--line);\n}\n.bar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 16px;\n  min-height: 64px;\n}\n.brand {\n  font-weight: 800;\n  font-size: 1.1rem;\n  color: var(--ink);\n  text-decoration: none;\n  display: inline-flex;\n  gap: 8px;\n  align-items: center;\n}\n.nav {\n  display: flex;\n  gap: 22px;\n}\n.nav a {\n  color: var(--muted);\n  text-decoration: none;\n  font-weight: 500;\n}\n.nav a:hover,\n.nav a[aria-current] {\n  color: var(--ink);\n}\n.menu-btn {\n  display: none;\n}\n\n/* héros et sections */\n.hero {\n  padding: clamp(48px, 9vw, 104px) 0;\n  background: radial-gradient(\n    1100px 380px at 85% -10%,\n    var(--accent-soft),\n    transparent\n  );\n}\n.hero-grid {\n  display: grid;\n  grid-template-columns: 1.2fr 1fr;\n  gap: 48px;\n  align-items: center;\n}\n.eyebrow {\n  text-transform: uppercase;\n  letter-spacing: 0.08em;\n  font-size: 0.8rem;\n  font-weight: 700;\n  color: var(--accent);\n  margin: 0 0 12px;\n}\n.lead {\n  font-size: 1.15rem;\n  color: var(--muted);\n  max-width: 38em;\n}\n.actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n  margin-top: 28px;\n}\n.section {\n  padding: clamp(48px, 7vw, 80px) 0;\n}\n.section > h2,\n.section-head {\n  margin-bottom: 28px;\n}\n.band {\n  background: var(--surface);\n}\n.grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));\n  gap: 20px;\n}\n.grid.two {\n  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));\n}\n.split {\n  display: grid;\n  grid-template-columns: 1fr 1fr;\n  gap: clamp(24px, 5vw, 56px);\n  align-items: center;\n}\n\n/* cartes, pastilles, chiffres */\n.card {\n  background: var(--card);\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 20px;\n  box-shadow: var(--shadow);\n}\n.card h3 {\n  margin-top: 0;\n}\n.icon {\n  width: 44px;\n  height: 44px;\n  display: grid;\n  place-items: center;\n  border-radius: 12px;\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-size: 1.3rem;\n  margin-bottom: 14px;\n}\n.badge {\n  display: inline-flex;\n  align-items: center;\n  min-height: 24px;\n  padding: 0 10px;\n  border-radius: 999px;\n  font-size: 0.8rem;\n  font-weight: 700;\n  background: var(--accent-soft);\n  color: var(--ink);\n}\n.badge.ok {\n  background: color-mix(in srgb, var(--ok) 18%, transparent);\n}\n.badge.bad {\n  background: color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.kpis {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));\n  gap: 16px;\n}\n.kpi .label {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin: 0;\n}\n.kpi .value {\n  font-size: 1.9rem;\n  font-weight: 800;\n  margin: 4px 0;\n  font-variant-numeric: tabular-nums;\n}\n.kpi .delta {\n  font-size: 0.85rem;\n  font-weight: 700;\n  margin: 0;\n}\n.up {\n  color: var(--ok);\n}\n.down {\n  color: var(--bad);\n}\n.facts {\n  display: grid;\n  grid-template-columns: max-content 1fr;\n  gap: 8px 20px;\n  margin: 0;\n}\n.facts dt {\n  color: var(--muted);\n}\n.facts dd {\n  margin: 0;\n  font-weight: 600;\n}\n\n/* illustration sans image en ligne : formes, dégradés, emoji ou SVG dessiné dans la page */\n.art {\n  position: relative;\n  aspect-ratio: 4 / 3;\n  border-radius: calc(var(--radius) + 6px);\n  overflow: hidden;\n  display: grid;\n  place-items: center;\n  background: radial-gradient(\n    circle at 30% 25%,\n    color-mix(in srgb, var(--tone, var(--accent)) 40%, var(--bg)),\n    var(--tone, var(--accent)) 75%\n  );\n  color: var(--accent-ink);\n  font-size: clamp(3rem, 10vw, 6rem);\n}\n.art svg {\n  width: 70%;\n  height: auto;\n}\nfigure {\n  margin: 0;\n}\nfigcaption {\n  color: var(--muted);\n  font-size: 0.9rem;\n  margin-top: 8px;\n}\n.quote blockquote {\n  font-size: clamp(1.2rem, 2.6vw, 1.6rem);\n  font-weight: 600;\n  margin: 0 0 12px;\n}\n\n/* formulaires */\n.field {\n  display: grid;\n  gap: 6px;\n  margin-bottom: 14px;\n}\n.field label,\nlabel.lbl {\n  font-weight: 600;\n  font-size: 0.95rem;\n}\n.input,\n.field input:not([type=\"checkbox\"]):not([type=\"radio\"]),\n.field select,\n.field textarea,\nselect.input {\n  width: 100%;\n  min-height: 46px;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  background: var(--card);\n  color: var(--ink);\n}\n.field textarea {\n  min-height: 120px;\n  resize: vertical;\n}\n[aria-invalid=\"true\"] {\n  border-color: var(--bad) !important;\n  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 18%, transparent);\n}\n.err {\n  color: var(--bad);\n  font-size: 0.85rem;\n  min-height: 1.2em;\n  margin: 0;\n}\n.hint {\n  color: var(--muted);\n  font-size: 0.85rem;\n  margin: 0;\n}\n.check {\n  display: flex;\n  gap: 10px;\n  align-items: center;\n}\n.check input {\n  width: 20px;\n  height: 20px;\n  accent-color: var(--accent);\n}\n.status {\n  min-height: 1.5em;\n  font-weight: 600;\n  color: var(--ok);\n}\n/* interrupteur : <label class=\"switch\"><input type=\"checkbox\" role=\"switch\"> Annuel</label> */\n.switch {\n  display: inline-flex;\n  align-items: center;\n  gap: 10px;\n  cursor: pointer;\n  font-weight: 600;\n}\n.switch input {\n  appearance: none;\n  width: 46px;\n  height: 26px;\n  border-radius: 999px;\n  background: var(--line);\n  position: relative;\n  cursor: pointer;\n  margin: 0;\n}\n.switch input::after {\n  content: \"\";\n  position: absolute;\n  top: 3px;\n  left: 3px;\n  width: 20px;\n  height: 20px;\n  border-radius: 50%;\n  background: var(--card);\n  transition: transform 0.2s;\n  box-shadow: var(--shadow);\n}\n.switch input:checked {\n  background: var(--accent);\n}\n.switch input:checked::after {\n  transform: translateX(20px);\n}\n\n/* tableaux */\n.scroll {\n  overflow-x: auto;\n}\n.table {\n  width: 100%;\n  border-collapse: collapse;\n}\n.table th,\n.table td {\n  text-align: left;\n  padding: 10px 12px;\n  border-bottom: 1px solid var(--line);\n}\n.table th {\n  color: var(--muted);\n  font-weight: 600;\n  font-size: 0.9rem;\n  white-space: nowrap;\n}\n.table td.num,\n.table th.num {\n  text-align: right;\n  font-variant-numeric: tabular-nums;\n}\n.table th button {\n  all: unset;\n  cursor: pointer;\n  display: inline-flex;\n  gap: 4px;\n  align-items: center;\n}\n.table th button:focus-visible {\n  outline: 3px solid var(--accent);\n  outline-offset: 2px;\n}\n.table tbody tr:hover {\n  background: var(--surface);\n}\n\n/* graphiques SVG */\n.chart {\n  width: 100%;\n  height: auto;\n  display: block;\n}\n.chart .bar {\n  fill: var(--accent);\n}\n.chart .bar:hover {\n  opacity: 0.8;\n}\n.chart .line {\n  fill: none;\n  stroke: var(--accent);\n  stroke-width: 3;\n  stroke-linejoin: round;\n  stroke-linecap: round;\n}\n.chart .area {\n  fill: color-mix(in srgb, var(--accent) 16%, transparent);\n}\n.chart .dot {\n  fill: var(--card);\n  stroke: var(--accent);\n  stroke-width: 2;\n}\n.chart .grid-line {\n  stroke: var(--line);\n}\n.chart text {\n  fill: var(--muted);\n  font-size: 12px;\n  font-family: var(--font);\n}\n\n/* onglets : role=tablist / tab / tabpanel */\n.tabs [role=\"tablist\"] {\n  display: flex;\n  gap: 4px;\n  border-bottom: 1px solid var(--line);\n  overflow-x: auto;\n}\n.tabs [role=\"tab\"] {\n  border: 0;\n  background: none;\n  padding: 12px 16px;\n  min-height: 44px;\n  color: var(--muted);\n  font-weight: 600;\n  cursor: pointer;\n  border-bottom: 3px solid transparent;\n}\n.tabs [role=\"tab\"][aria-selected=\"true\"] {\n  color: var(--ink);\n  border-bottom-color: var(--accent);\n}\n.tabs [role=\"tabpanel\"] {\n  padding: 20px 0;\n}\n\n/* fenêtre modale : <dialog class=\"modal\"> */\n.modal {\n  border: 1px solid var(--line);\n  border-radius: var(--radius);\n  padding: 24px;\n  width: min(520px, 100% - 32px);\n  background: var(--card);\n  color: var(--ink);\n  box-shadow: var(--shadow);\n}\n.modal::backdrop {\n  background: rgb(10 14 30 / 0.55);\n}\n\n/* accordéon : <details class=\"acc\"><summary>Question</summary><p>Réponse</p></details> */\n.acc {\n  border-bottom: 1px solid var(--line);\n  padding: 14px 0;\n}\n.acc summary {\n  cursor: pointer;\n  font-weight: 600;\n  list-style: none;\n  display: flex;\n  justify-content: space-between;\n  gap: 12px;\n}\n.acc summary::after {\n  content: \"+\";\n  color: var(--accent);\n  font-weight: 800;\n}\n.acc[open] summary::after {\n  content: \"−\";\n}\n\n/* frise */\n.timeline {\n  list-style: none;\n  padding: 0;\n  margin: 0;\n  border-left: 2px solid var(--line);\n}\n.timeline li {\n  position: relative;\n  padding: 0 0 20px 22px;\n}\n.timeline li::before {\n  content: \"\";\n  position: absolute;\n  left: -7px;\n  top: 6px;\n  width: 12px;\n  height: 12px;\n  border-radius: 50%;\n  background: var(--accent);\n}\n.timeline time {\n  display: block;\n  font-weight: 700;\n  color: var(--accent);\n}\n\n/* encadré (données d'exemple, source, mise en garde) et notification */\n.note {\n  border: 1px solid var(--line);\n  border-left: 4px solid var(--accent);\n  border-radius: 10px;\n  padding: 10px 14px;\n  background: var(--surface);\n  font-size: 0.9rem;\n  color: var(--muted);\n}\n.note.warn {\n  border-left-color: var(--warn);\n}\n.toast {\n  position: fixed;\n  left: 50%;\n  bottom: 20px;\n  transform: translateX(-50%);\n  padding: 12px 18px;\n  border-radius: 12px;\n  background: var(--ink);\n  color: var(--bg);\n  box-shadow: var(--shadow);\n}\n.source {\n  font-size: 0.85rem;\n  color: var(--muted);\n}\n\n/* pied de page */\n.site-foot {\n  border-top: 1px solid var(--line);\n  padding: 28px 0 40px;\n  color: var(--muted);\n  font-size: 0.9rem;\n}\n\n@media (max-width: 760px) {\n  .hero-grid,\n  .split {\n    grid-template-columns: 1fr;\n    gap: 28px;\n  }\n  .menu-btn {\n    display: inline-flex;\n    min-height: 40px;\n    padding: 6px 14px;\n    border: 1px solid var(--line);\n    border-radius: 999px;\n    background: var(--card);\n    color: var(--ink);\n    cursor: pointer;\n  }\n  .nav {\n    display: none;\n    position: absolute;\n    top: 64px;\n    left: 0;\n    right: 0;\n    flex-direction: column;\n    gap: 0;\n    background: var(--bg);\n    border-bottom: 1px solid var(--line);\n  }\n  .nav.open {\n    display: flex;\n  }\n  .nav a {\n    padding: 14px 20px;\n  }\n  .facts {\n    grid-template-columns: 1fr;\n    gap: 2px;\n  }\n  .facts dd {\n    margin-bottom: 8px;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  *,\n  *::before,\n  *::after {\n    transition: none !important;\n    animation: none !important;\n    scroll-behavior: auto !important;\n  }\n}\n"
+    },
+    {
+     "name": "style.css",
+     "lang": "css",
+     "text": "/* La page : ce qui la distingue (le reste vient de kit.css). */\nbody { background: var(--surface); }\n.layout { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; }\n.side { background: var(--card); border-right: 1px solid var(--line); padding: 24px 16px; }\n.side .brand { margin: 0 0 24px; }\n.side nav { display: grid; gap: 4px; }\n.side a { padding: 10px 12px; border-radius: 10px; color: var(--muted); text-decoration: none; }\n.side a[aria-current] { background: var(--accent-soft); color: var(--ink); font-weight: 600; }\n.main { padding: clamp(16px, 3vw, 32px); display: grid; gap: 20px; align-content: start; min-width: 0; }\n.head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px; }\n.head h1 { font-size: clamp(1.5rem, 3vw, 2rem); margin: 0; }\n.head p { margin: 4px 0 0; }\n.card h2 { font-size: 1.1rem; }\n@media (max-width: 760px) {\n  .layout { grid-template-columns: 1fr; }\n  .side { border-right: 0; border-bottom: 1px solid var(--line); padding: 12px 16px; display: flex; gap: 16px; align-items: center; overflow-x: auto; }\n  .side .brand { margin: 0; }\n  .side nav { display: flex; }\n  .side a, .side .brand { white-space: nowrap; }\n}"
+    },
+    {
+     "name": "script.js",
+     "lang": "js",
+     "text": "// Données : un exemple dans l'aperçu (hors ligne). Hors de l'aperçu, LIVE = true lit une API (voir loadData).\nconst LIVE = false;\nconst SAMPLE = {\n  label: \"Aperçu hors ligne : données d'exemple\",\n  rows: [\n    { name: \"France\", capital: \"Paris\", population: 68.4, flag: \"🇫🇷\" },\n    { name: \"Allemagne\", capital: \"Berlin\", population: 84.5, flag: \"🇩🇪\" },\n    { name: \"Italie\", capital: \"Rome\", population: 58.9, flag: \"🇮🇹\" },\n    { name: \"Espagne\", capital: \"Madrid\", population: 47.4, flag: \"🇪🇸\" },\n    { name: \"Royaume-Uni\", capital: \"Londres\", population: 67.7, flag: \"🇬🇧\" },\n    { name: \"Pologne\", capital: \"Varsovie\", population: 38.0, flag: \"🇵🇱\" },\n    { name: \"Ukraine\", capital: \"Kiev\", population: 44.0, flag: \"🇺🇦\" },\n    { name: \"Grèce\", capital: \"Athènes\", population: 10.4, flag: \"🇬🇷\" },\n    { name: \"Portugal\", capital: \"Lisbonne\", population: 10.3, flag: \"🇵🇹\" },\n    { name: \"Suède\", capital: \"Stockholm\", population: 10.4, flag: \"🇸🇪\" },\n  ],\n};\n\nasync function loadData() {\n  if (!LIVE) return SAMPLE;\n  const res = await fetch(\"https://restcountries.com/v3.1/region/europe?fields=name,capital,population,flag\");\n  if (!res.ok) throw new Error(\"API : \" + res.status);\n  const json = await res.json();\n  return {\n    label: \"Source : restcountries.com (MPL 2.0)\",\n    rows: json.map((x) => ({\n      name: x.name.common,\n      capital: x.capital[0],\n      population: x.population / 1_000_000,\n      flag: x.flag,\n    })),\n  };\n}\n\nconst esc = (s) => String(s).replace(/[&<>\"]/g, (c) => ({ \"&\": \"&amp;\", \"<\": \"&lt;\", \">\": \"&gt;\", '\"': \"&quot;\" })[c]);\nconst num = new Intl.NumberFormat(\"fr-FR\");\nconst euro = new Intl.NumberFormat(\"fr-FR\", { style: \"currency\", currency: \"EUR\", maximumFractionDigits: 0 });\nconst fmt = (key, v) => (key === \"value\" ? euro.format(v) : num.format(v));\n\nfunction kpis(rows) {\n  const last = rows[rows.length - 1];\n  const prev = rows[rows.length - 2] || last;\n  const total = rows.reduce((s, r) => s + r.population, 0);\n  const items = [\n    [\"Total\", num.format(total), null],\n    [\"Dernier pays\", num.format(last.population), (last.population - prev.population) / prev.population],\n    [\"Moyenne\", num.format(total / rows.length), null],\n  ];\n  document.getElementById(\"kpis\").innerHTML = items\n    .map(([label, value, d]) => `<article class=\"card kpi\"><p class=\"label\">${label}</p><p class=\"value\">${value}</p>${\n      d == null ? \"\" : `<p class=\"delta ${d >= 0 ? \"up\" : \"down\"}\">${d >= 0 ? \"▲\" : \"▼\"} ${(Math.abs(d) * 100).toLocaleString(\"fr-FR\", { maximumFractionDigits: 1 })} %</p>`\n    }</article>`)\n    .join(\"\");\n}\n\n// Histogramme SVG : une barre par ligne, axes légers, valeur au survol (title).\nfunction chart(rows, key) {\n  const svg = document.getElementById(\"chart\");\n  const W = 640, H = 260, pad = { l: 56, r: 12, t: 12, b: 28 };\n  const max = Math.max(...rows.map((r) => r[key])) * 1.1 || 1;\n  const bw = (W - pad.l - pad.r) / rows.length;\n  const y = (v) => H - pad.b - (v / max) * (H - pad.t - pad.b);\n  let out = \"\";\n  for (let i = 0; i <= 4; i++) {\n    const v = (max / 4) * i;\n    out += `<line class=\"grid-line\" x1=\"${pad.l}\" x2=\"${W - pad.r}\" y1=\"${y(v)}\" y2=\"${y(v)}\"/>`;\n    out += `<text x=\"${pad.l - 8}\" y=\"${y(v) + 4}\" text-anchor=\"end\">${num.format(Math.round(v))}</text>`;\n  }\n  rows.forEach((r, i) => {\n    const x = pad.l + i * bw + bw * 0.18;\n    out += `<rect class=\"bar\" x=\"${x}\" y=\"${y(r[key])}\" width=\"${bw * 0.64}\" height=\"${H - pad.b - y(r[key])}\" rx=\"6\"><title>${esc(r.name)} : ${fmt(key, r[key])}</title></rect>`;\n    out += `<text x=\"${x + bw * 0.32}\" y=\"${H - 8}\" text-anchor=\"middle\">${esc(r.name)}</text>`;\n  });\n  svg.innerHTML = out;\n}\n\nfunction table(rows) {\n  document.querySelector(\"#table tbody\").innerHTML = rows\n    .map((r) => `<tr><td>${esc(r.name)}</td><td class=\"num\">${num.format(r.population)}</td></tr>`).join(\"\");\n}\n\nasync function main() {\n  const data = await loadData();\n  document.getElementById(\"source\").textContent = data.label;\n  document.getElementById(\"period\").textContent = `${data.rows[0].name} – ${data.rows[data.rows.length - 1].name}`;\n  const metric = document.getElementById(\"metric\");\n  kpis(data.rows);\n  chart(data.rows, metric.value);\n  table(data.rows);\n  metric.addEventListener(\"change\", () => chart(data.rows, metric.value));\n}\nmain().catch((e) => { document.getElementById(\"source\").textContent = \"Erreur : \" + e.message; });"
+    }
+   ],
+   "kit": {
+    "template": "dashboard",
+    "patterns": [
+     "data-table"
+    ],
+    "apis": [
+     "rest-countries"
+    ],
+    "source": "model"
+   }
+  },
+  "kit": {
+   "template": "dashboard",
+   "patterns": [
+    "data-table"
+   ],
+   "apis": [
+    "rest-countries"
+   ],
+   "source": "model"
+  },
+  "check": {
+   "id": "table",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 23,
+     "text": 168,
+     "overflow": 0,
+     "bg": 0.9210966563830598,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.36,
+     "side": true,
+     "minLeft": 16
+    },
+    "768": {
+     "visible": 23,
+     "text": 168,
+     "overflow": 0,
+     "bg": 0.9210966563830598,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.36,
+     "side": true,
+     "minLeft": 16
+    },
+    "1280": {
+     "visible": 23,
+     "text": 168,
+     "overflow": 0,
+     "bg": 0.9210966563830598,
+     "ink": 0.010847682012943014,
+     "serifDefault": false,
+     "lineHeight": 1.55,
+     "headingRatio": 1.82,
+     "side": true,
+     "minLeft": 16
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 0,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "sort": false,
+    "filter": false,
+    "changes": false,
+    "clicked": 0,
+    "pass": false
+   },
+   "clicked": 0,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": true,
+    "typography": true,
+    "spacing": true,
+    "responsive": true,
+    "dark": true
+   },
+   "design": 5,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.011,
+    "ink": 0.848
+   }
+  }
+ },
+ {
+  "id": "weather",
+  "ask": "Crée une page météo qui affiche les prévisions de Paris avec l'API Open-Meteo",
+  "label": "after-prod",
+  "seconds": 59.8,
+  "aid": null,
+  "version": 1,
+  "snapshots": 128,
+  "files_seen": [
+   "index.html",
+   "kit.css",
+   "script.js",
+   "style.css"
+  ],
+  "chat": "Prévisions pour Paris : partiellement nuageux, 2 à 9 °C.",
+  "tokens": [
+   null,
+   null
+  ],
+  "steps": [
+   "get_weather"
+  ],
+  "error": null,
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "pricing",
+  "ask": "Fais une page de tarifs avec trois formules et un interrupteur mensuel / annuel",
+  "label": "after-prod",
+  "seconds": 0.1,
+  "aid": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "",
+  "tokens": [
+   null,
+   null
+  ],
+  "steps": [],
+  "error": {
+   "type": "error",
+   "code": "endpoint_down",
+   "message": "Le serveur du modèle est en erreur et ne peut pas démarrer pour le moment. Son administrateur doit le relancer depuis la console Hugging Face (Inference Endpoints)."
+  },
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "minisite",
+  "ask": "Crée un minisite pour parler des Lychaons",
+  "label": "after-prod",
+  "seconds": 0.1,
+  "aid": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "",
+  "tokens": [
+   null,
+   null
+  ],
+  "steps": [],
+  "error": {
+   "type": "error",
+   "code": "endpoint_down",
+   "message": "Le serveur du modèle est en erreur et ne peut pas démarrer pour le moment. Son administrateur doit le relancer depuis la console Hugging Face (Inference Endpoints)."
+  },
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "calculator",
+  "ask": "Code une calculatrice simple en HTML et JavaScript",
+  "label": "after-prod",
+  "seconds": 0.1,
+  "aid": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "",
+  "tokens": [
+   null,
+   null
+  ],
+  "steps": [],
+  "error": {
+   "type": "error",
+   "code": "endpoint_down",
+   "message": "Le serveur du modèle est en erreur et ne peut pas démarrer pour le moment. Son administrateur doit le relancer depuis la console Hugging Face (Inference Endpoints)."
+  },
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "game",
+  "ask": "Crée un mini-jeu : attraper un carré qui bouge, avec un score et un chrono de 30 secondes",
+  "label": "after-prod",
+  "seconds": 0.1,
+  "aid": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "",
+  "tokens": [
+   null,
+   null
+  ],
+  "steps": [],
+  "error": {
+   "type": "error",
+   "code": "endpoint_down",
+   "message": "Le serveur du modèle est en erreur et ne peut pas démarrer pour le moment. Son administrateur doit le relancer depuis la console Hugging Face (Inference Endpoints)."
+  },
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "portfolio",
+  "ask": "Fais une page portfolio pour une photographe, avec ses projets et un contact",
+  "label": "after-prod",
+  "seconds": 0.1,
+  "aid": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "",
+  "tokens": [
+   null,
+   null
+  ],
+  "steps": [],
+  "error": {
+   "type": "error",
+   "code": "endpoint_down",
+   "message": "Le serveur du modèle est en erreur et ne peut pas démarrer pour le moment. Son administrateur doit le relancer depuis la console Hugging Face (Inference Endpoints)."
+  },
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "event",
+  "ask": "Crée une page web pour un festival de jazz : programme, lieu, billetterie",
+  "label": "after-prod",
+  "seconds": 0.1,
+  "aid": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "",
+  "tokens": [
+   null,
+   null
+  ],
+  "steps": [],
+  "error": {
+   "type": "error",
+   "code": "endpoint_down",
+   "message": "Le serveur du modèle est en erreur et ne peut pas démarrer pour le moment. Son administrateur doit le relancer depuis la console Hugging Face (Inference Endpoints)."
+  },
+  "canvas": false,
+  "files": []
+ }
+]

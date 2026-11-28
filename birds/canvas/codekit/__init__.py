@@ -114,6 +114,16 @@ def has_kit(files: list[dict]) -> bool:
     return any(f.get("name") == KIT_NAME for f in files)
 
 
+_SELF_REF = re.compile(r"(?<![\w-])(--[\w-]+)\s*:\s*var\(\s*\1\s*\)\s*;?[ \t]*\n?")
+
+
+def drop_self_references(text: str) -> str:
+    """``--bg: var(--bg)``: a custom property defined by itself is a cycle, invalid in CSS, and it voids the kit's
+    variable for the whole page (live 28/11/2026: the kanban page's text vanished in dark mode). Such a line never
+    means anything else, so it is removed; an empty ``:root {}`` left behind is harmless."""
+    return _SELF_REF.sub("", text)
+
+
 _LINK_KIT = '<link rel="stylesheet" href="kit.css">'
 
 
@@ -122,6 +132,9 @@ def apply_kit(files: list[dict]) -> list[dict]:
     styles come after it and win). Anything else (a script, an SVG, a page that already has the kit) is returned as
     it is. Pure: new dicts."""
     out = [dict(f) for f in files]
+    for f in out:
+        if f.get("lang") in ("css", "html") and f.get("name") != KIT_NAME:
+            f["text"] = drop_self_references(f["text"])
     entry = next((f for f in out if f.get("name", "").lower() == "index.html"), None) or next(
         (f for f in out if f.get("lang") == "html"), None
     )
@@ -380,13 +393,13 @@ _KIT = {
     "fr": "[Kit de Bird] kit.css est fourni et relié par Bird (ne l'écris pas, garde <link rel=\"stylesheet\" "
           "href=\"kit.css\"> avant style.css) : thème clair / sombre automatique, variables --bg --surface --card "
           "--ink --muted --line --accent --accent-ink --accent-soft --ok --bad, et les classes " + _KIT_CLASSES +
-          ". Dans style.css, seulement ce qui distingue la page, avec ces variables (jamais de couleur de fond ou de "
-          "texte en dur : le mode sombre doit suivre).",
+          ". Dans style.css, seulement ce qui distingue la page, avec ces variables (ne les redéclare pas ; jamais "
+          "de couleur de fond ou de texte en dur : le mode sombre doit suivre).",
     "en": "[Bird's kit] kit.css is provided and linked by Bird (do not write it, keep <link rel=\"stylesheet\" "
           "href=\"kit.css\"> before style.css): automatic light / dark theme, variables --bg --surface --card --ink "
           "--muted --line --accent --accent-ink --accent-soft --ok --bad, and the classes " + _KIT_CLASSES +
-          ". In style.css, only what sets the page apart, with these variables (never a hard-coded background or "
-          "text colour: dark mode must follow).",
+          ". In style.css, only what sets the page apart, with these variables (do not redeclare them; never a "
+          "hard-coded background or text colour: dark mode must follow).",
 }  # fmt: skip
 _RULES = {
     "fr": "Règles : remplace tous les textes d'exemple par le vrai contenu de la demande (faits sûrs ; « à compléter » "

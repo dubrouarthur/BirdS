@@ -207,3 +207,35 @@ def test_kit_line_names_catalogue_entries_only():
     assert line.startswith("Base : modèle « Météo » du kit Bird") and "open-meteo (CC BY 4.0)" in line
     assert K.kit_line({"template": "none", "patterns": [], "apis": []}) == ""
     assert K.kit_line({"template": "dashboard", "patterns": [], "apis": []}, "en").startswith("Built on: Bird kit")
+
+
+def test_a_new_page_is_not_answered_by_a_card_beside_it(monkeypatch, tmp_path):
+    """Live 28/11: « tableau de bord des ventes » → make_chart and « page météo » → get_weather, answered in the chat:
+    on a kit turn only the reading tools stay offered, and the allowlist (which gates prefills) follows."""
+    from types import SimpleNamespace
+
+    import birds.harness as H
+    from birds.harness.config import Config
+
+    seen = {}
+
+    class FakeAgent:
+        def __init__(self, llm, tok, cfg, **kw):
+            seen["cfg"] = cfg
+            self.tools = [{"function": {"name": n}} for n in cfg.allowed_tools]
+
+    monkeypatch.setattr(H, "Agent", FakeAgent)
+    base = SimpleNamespace(cfg=Config(workspace=tmp_path), llm=None, tok=None, confirm=None, http=None, search=None)
+    a = turn.derive_agent(base, None, None, keep_only=set(turn.CODE_TOOLS), kind="code")
+    names = {t["function"]["name"] for t in a.tools}
+    assert names <= turn.CODE_TOOLS and "web_search" in names
+    assert "get_weather" not in seen["cfg"].allowed_tools and "make_chart" not in seen["cfg"].allowed_tools
+
+
+def test_a_variable_defined_by_itself_is_dropped_not_the_page():
+    css = ":root {\n  --bg: var(--bg);\n  --ink:var( --ink );\n  --tone: #a8642a;\n}\nh1 { color: var(--ink) }\n"
+    out = K.apply_kit([{"name": "index.html", "lang": "html", "text": "<html><head></head></html>"},
+                       {"name": "style.css", "lang": "css", "text": css}])  # fmt: skip
+    style = out[-1]["text"]
+    assert "var(--bg)" not in style and "--ink:" not in style and "--tone: #a8642a" in style
+    assert "color: var(--ink)" in style  # a use of the variable stays

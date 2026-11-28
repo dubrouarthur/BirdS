@@ -263,7 +263,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     if not any(i.kind == "mail" for i in taskplan.extract(words, lang)):
         hide += ("draft_email",)
     a2 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
-                           max_tokens=turn.CODE_MAX_TOKENS if p.kit is not None else turn.CANVAS_MAX_TOKENS)  # fmt: skip
+                           max_tokens=turn.CODE_MAX_TOKENS if p.kit is not None else turn.CANVAS_MAX_TOKENS,
+                           keep_only=set(turn.CODE_TOOLS) if p.kit is not None else None)  # fmt: skip
     from birds.harness.llm import EndpointError
 
     try:

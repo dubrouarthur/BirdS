@@ -25,6 +25,10 @@ from . import convert, dsl, intents, patch
 FILE_TOOLS = ("make_slides", "make_document", "make_sheet")
 STREAM_EVERY = 0.35  # seconds between two snapshots sent while the model writes
 CANVAS_MAX_TOKENS = 2200  # a 8-slide deck in the text format is about 900 tokens; a web page up to ~2000
+# a new page: its own data comes from the page (sample + API), never from a chart, a weather or a currency card
+# made beside it (live 28/11/2026: « tableau de bord des ventes » → make_chart, « page météo » → get_weather, and the
+# model answered in the chat instead of writing the page)
+CODE_TOOLS = frozenset({"web_search", "read_page", "read_file"})
 CODE_MAX_TOKENS = 3200  # a page adapted from a kit template (index.html, style.css, script.js): up to ~2800
 IMAGE_SECONDS = 20.0
 IMAGE_LIMIT = 8  # a deck: the cover and up to seven slides (searches are cached, the time is capped)
@@ -616,6 +620,8 @@ def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int
     from birds.harness import Agent
 
     cfg = dataclasses.replace(agent.cfg, max_tokens=max(agent.cfg.max_tokens, max_tokens))
+    if keep_only is not None:  # nor pre-called by the harness (a widget prefill checks the allowlist)
+        cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in keep_only)
     cfg.canvas_sink = sink  # read by the file tools (tools/files.py) and by the agent's file reminders
     cfg.canvas_kind = kind  # read by the task plan (plan.for_canvas): the canvas is the deliverable
     a = Agent(agent.llm, agent.tok, cfg, confirm=agent.confirm, http=agent.http, search=agent.search, hooks=hooks)
