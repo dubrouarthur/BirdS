@@ -585,6 +585,12 @@ Mesure dans les conditions de l'hébergeur (originaux Flickr refusés, simulés 
 | Avant (`Accept` sans `*/*`) | 33/37 | 33/33 | 33/33 | Openverse 24, Commons 9 | 2,63 s / 9,05 s | 140 |
 | **Après** | **37/37** | 37/37 | 36/37 | Openverse 37 | **0,71 s / 3,73 s** | 0 |
 
+En production après déploiement (5b6236a, 1 / 5 s, `image-eval-2026-11-28-after-accept-prod.json`) : 37/37
+trouvées, licence libre 37/37, **Openverse 36** et Commons 1 (avant : 26 et 11), **0 copie refusée en 406** (avant :
+119), médiane / p90 **0,55 s / 1,10 s** (avant : 0,75 s / 1,54 s). Réserve : une partie des copies venait d'être
+servie par les mesures ci-dessus, donc déjà dans le cache d'Openverse ; trois requêtes jamais posées (« loutre de
+mer », « phare breton », « moulin à vent hollandais ») trouvent aussi leur photo Openverse au premier résultat.
+
 Manquées avant : « dauphin », « électricien au travail », « chef cuisinier en cuisine », « croissant ». Après, la
 seule réponse sans mot du sujet est « innovation » (un sujet abstrait). Commons reste la deuxième banque, et le
 filet quand Openverse ne répond pas.
