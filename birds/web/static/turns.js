@@ -100,8 +100,8 @@ function liveLine(turn) {
   else text = flyingText(turn) || t(turn.thinking ? "live.thinking" : "live.starting");
   // while Bird reasons, the bird the server announced flaps in place of the spinner
   const bird = !running && !turn.text && turn.live?.state !== "waking" ? flyingBird(turn) : null;
-  if (running?.tool === "web_search" && state.health?.tools_info?.search?.label)
-    sub = t("live.search.via", { label: state.health.tools_info.search.label });
+  if (running?.tool === "web_search" && state.health?.tools_info?.web_label)
+    sub = t("live.search.via", { label: state.health.tools_info.web_label });
   if (running?.tool === "read_image") sub = t("live.read_image.sub");
   const since = turn.live?.since || turn.started || Date.now();
   // no fixed promise: the "first word in 2 s" line only in the first 3 s of a plain request, then honest updates

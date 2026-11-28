@@ -150,8 +150,8 @@ export function activeModel() {
   const mode = activeMode();
   if (mode === "local") return state.localHealth?.model || "Bird local";
   if (mode === "demo") return state.health?.demo_model || "bird-demo";
-  if (mode === "user") return state.prefs.model || "adubrou/Bird-S-4B";
-  return state.health?.model || "adubrou/Bird-S-4B";
+  if (mode === "user") return state.prefs.model || modelLabel();
+  return modelLabel(); // the hosted model's repository stays private (/api/health/full)
 }
 
 // ------------------------------------------------------------------ DOM

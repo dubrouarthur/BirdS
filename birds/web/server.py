@@ -491,7 +491,8 @@ def tools_info(s: Settings, backend) -> dict:
             key = "web_search_plain"
         fr, en = TOOL_TEXT.get(key, ("", ""))
         out.append({"name": name, "state": state, "fr": fr.format(label=label), "en": en.format(label=label)})
-    return {"tools": out, "search": search}
+    # only the label people read (« via … »); the backend and its fallback stay in /api/health/full
+    return {"tools": out, "web_label": search.get("label") or ""}
 
 
 def peer_ip(request, trusted_proxies: int = 0) -> str:
@@ -631,17 +632,41 @@ def create_app(
 
     # ------------------------------------------------------------------ API
 
+    # /api/health is public: what the page needs, nothing about the infrastructure (no model repository, backend,
+    # endpoint hosts, search engines or ports). The operator's diagnostics are on /api/health/full, behind
+    # BIRD_ADMIN_CODE (404 when it is not set).
+    def model_state() -> str:
+        return ep.model_state(getattr(server, "llm", None)) if server is not None else "ready"
+
     @app.get("/api/health")
     def health(request: Request) -> dict:
+        return public_health(request)
+
+    @app.get("/api/health/full")
+    def health_full(request: Request) -> dict:
+        given = request.headers.get("x-bird-admin") or ""
+        if not s.admin_code or not hmac.compare_digest(given.encode("utf-8"), s.admin_code.encode("utf-8")):
+            raise ApiError(404, "not_found", "not found")
+        shown = server if server is not None else demo
+        return {
+            **public_health(request),
+            "model": shown.model,
+            "backend": shown.kind,
+            "endpoint_hosts": ["*." + h for h in s.endpoint_allowed_hosts],
+            "local_bird_port": s.local_bird_port,
+            "search_backend": getattr(shown, "search_info", None),
+            **({"search": probe} if (probe := _search_probe(s)) is not None else {}),
+        }
+
+    def public_health(request: Request) -> dict:
         shown = server if server is not None else demo
         local = getattr(app.state, "bird_local", None)  # this process IS a Bird local (scripts/bird_local.py)
         return {
             **({"bird_local": local.public(bool(getattr(request.state, "bird_local_paired", False)))} if local else {}),
-            # where the hosted page looks for a Bird local (« Se connecter au Bird local »); None: not offered
-            "local_bird": {"port": s.local_bird_port} if s.local_bird_port and not local else None,
-            "model": shown.model,
+            # the hosted page may look for a Bird local on this machine (its default port); None: not offered
+            "local_bird": {"offered": True} if s.local_bird_port and not local else None,
             "model_label": s.model_label,
-            "backend": shown.kind,
+            "model_state": model_state(),
             "tools": list(shown.tools),
             "tools_info": tools_info(s, shown),
             "energy": {
@@ -667,8 +692,6 @@ def create_app(
                 "classes": [{"fr": fr, "en": en, "active_params_b": b} for fr, en, b in s.compare_classes],
                 "reference": s.reference,
             },
-            # the web search's health (SearXNG engines alive, results on a canary query), cached a few minutes
-            **({"search": probe} if (probe := _search_probe(s)) is not None else {}),
             "thinking_default": True,
             "reflexion_default": "auto",
             "default_mode": default_mode(),
@@ -686,7 +709,6 @@ def create_app(
             "history_tokens": s.history_tokens,
             "history_msg_tokens": s.history_msg_tokens,
             "cache_isolation": "salted" if s.cache_isolation else "off",
-            "endpoint_hosts": ["*." + h for h in s.endpoint_allowed_hosts],
             "signing": s.signing,
             "grid_intensity_g_per_kwh": s.grid_intensity,
             "equivalent": s.equivalent,
@@ -1050,9 +1072,13 @@ def create_app(
             try:
                 backend.run(chat_request, ctx)
                 finished = not cancel.is_set()
+                if mode == "server":
+                    ep.note_model_state("ready")  # the hosted model answered: the page's status dot is green again
             except Cancelled:
                 pass
             except EndpointError as exc:  # the model endpoint, not the user: say it calmly, with a stable code
+                if mode == "server" and exc.kind in ("waking", "endpoint_down", "unreachable"):
+                    ep.note_model_state("waking" if exc.kind == "waking" else "down")
                 emit({"type": "error", "code": exc.kind, "message": ep.explain(exc.kind, body.lang)})
             except Exception as exc:  # noqa: BLE001 - reported to the user as an error event
                 # a plain sentence for the user; the redacted exception text only as a technical detail

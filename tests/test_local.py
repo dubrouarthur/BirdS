@@ -194,7 +194,7 @@ def test_hosted_csp_names_exactly_the_two_loopback_origins_of_the_port():
     assert "127.0.0.1" not in hosted.get("/").headers["content-security-policy"]
     assert hosted.get("/api/health").json()["local_bird"] is None
     on = TestClient(create_app(Settings()))
-    assert on.get("/api/health").json()["local_bird"] == {"port": 8765}
+    assert on.get("/api/health").json()["local_bird"] == {"offered": True}  # the port stays out of the public health
     assert "bird_local" not in on.get("/api/health").json()
 
 

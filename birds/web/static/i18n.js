@@ -633,14 +633,14 @@ export const STRINGS = {
     "set.mode.user": "Mon endpoint",
     "set.endpoint.choose": "Choisissez « Mon endpoint » pour saisir l'adresse et le jeton de votre propre serveur.",
     "set.mode.user.hint":
-      "Votre propre Inference Endpoint Hugging Face (ou hôte autorisé).",
+      "Votre propre serveur de modèle (adresse autorisée).",
     "set.mode.user.off": "Désactivé sur cette instance par l'administrateur.",
     "set.endpoint.url": "Adresse de l'endpoint",
     "set.endpoint.url.hint":
-      "https://….endpoints.huggingface.cloud, avec ou sans /v1. Hôtes acceptés : {hosts}",
+      "L'adresse https de votre serveur compatible OpenAI, avec ou sans /v1 (hôte autorisé par l'administrateur).",
     "set.endpoint.token": "Jeton d'accès",
     "set.endpoint.token.hint":
-      "Jeton Hugging Face autorisé à appeler cet endpoint.",
+      "Le jeton autorisé à appeler votre serveur.",
     "set.endpoint.show": "Afficher",
     "set.endpoint.hide": "Masquer",
     "set.endpoint.model": "Nom du modèle",
@@ -1837,14 +1837,14 @@ export const STRINGS = {
     "set.mode.user": "My endpoint",
     "set.endpoint.choose": "Choose \"My endpoint\" to enter the address and token of your own server.",
     "set.mode.user.hint":
-      "Your own Hugging Face Inference Endpoint (or an allowed host).",
+      "Your own model server (an allowed address).",
     "set.mode.user.off": "Disabled on this instance by the administrator.",
     "set.endpoint.url": "Endpoint URL",
     "set.endpoint.url.hint":
-      "https://….endpoints.huggingface.cloud, with or without /v1. Accepted hosts: {hosts}",
+      "The https address of your OpenAI-compatible server, with or without /v1 (a host the administrator allows).",
     "set.endpoint.token": "Access token",
     "set.endpoint.token.hint":
-      "A Hugging Face token allowed to call this endpoint.",
+      "The token allowed to call your server.",
     "set.endpoint.show": "Show",
     "set.endpoint.hide": "Hide",
     "set.endpoint.model": "Model name",

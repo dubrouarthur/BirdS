@@ -83,8 +83,10 @@ def test_health_carries_the_search_probe(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(server, "_search_probe", lambda s: calls.append(1) or {"backend": "searxng", "ok": False,
                                                                                 "degraded": True})  # fmt: skip
-    app = create_app(Settings(rate_limit=0, searxng_url="https://searx.example"))
-    h = TestClient(app).get("/api/health").json()
+    app = create_app(Settings(rate_limit=0, searxng_url="https://searx.example", admin_code="adm"))
+    c = TestClient(app)
+    assert "search" not in c.get("/api/health").json()  # public: the engines and their outages stay private
+    h = c.get("/api/health/full", headers={"X-Bird-Admin": "adm"}).json()
     assert h["search"]["degraded"] is True and calls
 
 
