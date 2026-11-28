@@ -2,11 +2,11 @@
  {
   "id": "landing",
   "ask": "Crée une landing page pour une boulangerie de quartier",
-  "label": "before",
-  "seconds": 45.1,
-  "aid": "adcb6f842654d",
+  "label": "before-prod",
+  "seconds": 42.3,
+  "aid": "aa6dd8baeaa58",
   "version": 1,
-  "snapshots": 250,
+  "snapshots": 210,
   "files_seen": [
    "index.html",
    "script.js",
@@ -14,8 +14,8 @@
   ],
   "chat": "La page « Une boulangerie de quartier » est dans le canevas : 3 fichiers (index.html, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.",
   "tokens": [
-   1530,
-   2032
+   1624,
+   1715
   ],
   "steps": [],
   "error": null,
@@ -27,23 +27,23 @@
   ],
   "code": {
    "lang": "html",
-   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Boulangerie du Coin - Pain frais, chaque matin</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <header>\n        <nav>\n            <div class=\"logo\">\n                <span class=\"icon\">🥖</span>\n                <span class=\"name\">Boulangerie du Coin</span>\n            </div>\n            <ul class=\"menu\">\n                <li><a href=\"#accueil\">Accueil</a></li>\n                <li><a href=\"#produits\">Nos pains</a></li>\n                <li><a href=\"#horaires\">Horaires</a></li>\n                <li><a href=\"#contact\">Contact</a></li>\n            </ul>\n        </nav>\n    </header>\n\n    <section id=\"accueil\" class=\"hero\">\n        <div class=\"hero-content\">\n            <h1>Le pain de chaque matin, cuit avec amour</h1>\n            <p>Des recettes traditionnelles, des ingrédients locaux, et une ambiance chaleureuse pour vous accueillir.</p>\n            <a href=\"#produits\" class=\"btn\">Découvrir nos pains</a>\n        </div>\n    </section>\n\n    <section id=\"produits\" class=\"products\">\n        <h2>Nos pains</h2>\n        <div class=\"product-grid\">\n            <div class=\"product-card\">\n                <div class=\"product-icon\">🍞</div>\n                <h3>Pain de campagne</h3>\n                <p>Farine de blé entier, cuit au four à bois.</p>\n                <p class=\"price\">3,50 €</p>\n            </div>\n            <div class=\"product-card\">\n                <div class=\"product-icon\">🥖</div>\n                <h3>Baguette traditionnelle</h3>\n                <p>La référence, croustillante à l'extérieur, moelleuse à l'intérieur.</p>\n                <p class=\"price\">1,20 €</p>\n            </div>\n            <div class=\"product-card\">\n                <div class=\"product-icon\">🥨</div>\n                <h3>Choucroute</h3>\n                <p>Un classique de la boulangerie, parfait pour accompagner vos plats.</p>\n                <p class=\"price\">2,80 €</p>\n            </div>\n        </div>\n    </section>\n\n    <section id=\"horaires\" class=\"hours\">\n        <h2>Nos horaires</h2>\n        <div class=\"hours-list\">\n            <div class=\"hour-item\">\n                <span class=\"day\">Lundi - Vendredi</span>\n                <span class=\"time\">06h00 - 19h00</span>\n            </div>\n            <div class=\"hour-item\">\n                <span class=\"day\">Samedi</span>\n                <span class=\"time\">07h00 - 18h00</span>\n            </div>\n            <div class=\"hour-item\">\n                <span class=\"day\">Dimanche</span>\n                <span class=\"time\">08h00 - 17h00</span>\n            </div>\n        </div>\n    </section>\n\n    <section id=\"contact\" class=\"contact\">\n        <h2>Contactez-nous</h2>\n        <p>123 Rue de la Paix, 75000 Paris</p>\n        <p>Téléphone : 01 23 45 67 89</p>\n        <p>Email : contact@boulangerieducoin.fr</p>\n    </section>\n\n    <footer>\n        <p>&copy; 2023 Boulangerie du Coin. Tous droits réservés.</p>\n    </footer>\n</body>\n</html>",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Boulangerie du Coin - Pain frais, chaque matin</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <header>\n        <nav>\n            <div class=\"logo\">\n                <span class=\"icon\">🥖</span>\n                <span class=\"name\">Boulangerie du Coin</span>\n            </div>\n            <ul class=\"menu\">\n                <li><a href=\"#accueil\">Accueil</a></li>\n                <li><a href=\"#produits\">Nos Produits</a></li>\n                <li><a href=\"#horaires\">Horaires</a></li>\n                <li><a href=\"#contact\">Contact</a></li>\n            </ul>\n        </nav>\n    </header>\n\n    <section id=\"accueil\" class=\"hero\">\n        <div class=\"hero-content\">\n            <h1>Le pain de chaque matin, c'est ici.</h1>\n            <p>Pain de campagne, viennoiseries maison et viennoiseries artisanales.</p>\n            <a href=\"#produits\" class=\"btn\">Découvrir nos produits</a>\n        </div>\n    </section>\n\n    <section id=\"produits\" class=\"products\">\n        <h2>Nos Produits</h2>\n        <div class=\"product-grid\">\n            <div class=\"product-card\">\n                <div class=\"product-icon\">🥖</div>\n                <h3>Pain de campagne</h3>\n                <p>Le pain de chaque matin, c'est ici.</p>\n            </div>\n            <div class=\"product-card\">\n                <div class=\"product-icon\">🥐</div>\n                <h3>Viennoiseries</h3>\n                <p>Pain de campagne, viennoiseries maison et viennoiseries artisanales.</p>\n            </div>\n            <div class=\"product-card\">\n                <div class=\"product-icon\">🥨</div>\n                <h3>Beignets</h3>\n                <p>Beignets de pain, beignets de pain, beignets de pain.</p>\n            </div>\n        </div>\n    </section>\n\n    <section id=\"horaires\" class=\"horaires\">\n        <h2>Nos Horaires</h2>\n        <div class=\"horaires-list\">\n            <div class=\"horaire-item\">\n                <span class=\"day\">Lundi - Vendredi</span>\n                <span class=\"time\">06h00 - 19h00</span>\n            </div>\n            <div class=\"horaire-item\">\n                <span class=\"day\">Samedi</span>\n                <span class=\"time\">07h00 - 18h00</span>\n            </div>\n            <div class=\"horaire-item\">\n                <span class=\"day\">Dimanche</span>\n                <span class=\"time\">08h00 - 17h00</span>\n            </div>\n        </div>\n    </section>\n\n    <section id=\"contact\" class=\"contact\">\n        <h2>Contactez-nous</h2>\n        <p>123 Rue de la Boulangerie, 75000 Paris</p>\n        <p>Tel : 01 23 45 67 89</p>\n        <p>Email : contact@boulangerieducoin.fr</p>\n    </section>\n\n    <footer>\n        <p>&copy; 2024 Boulangerie du Coin. Tous droits réservés.</p>\n    </footer>\n</body>\n</html>",
    "entry": "index.html",
    "files": [
     {
      "name": "index.html",
      "lang": "html",
-     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Boulangerie du Coin - Pain frais, chaque matin</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <header>\n        <nav>\n            <div class=\"logo\">\n                <span class=\"icon\">🥖</span>\n                <span class=\"name\">Boulangerie du Coin</span>\n            </div>\n            <ul class=\"menu\">\n                <li><a href=\"#accueil\">Accueil</a></li>\n                <li><a href=\"#produits\">Nos pains</a></li>\n                <li><a href=\"#horaires\">Horaires</a></li>\n                <li><a href=\"#contact\">Contact</a></li>\n            </ul>\n        </nav>\n    </header>\n\n    <section id=\"accueil\" class=\"hero\">\n        <div class=\"hero-content\">\n            <h1>Le pain de chaque matin, cuit avec amour</h1>\n            <p>Des recettes traditionnelles, des ingrédients locaux, et une ambiance chaleureuse pour vous accueillir.</p>\n            <a href=\"#produits\" class=\"btn\">Découvrir nos pains</a>\n        </div>\n    </section>\n\n    <section id=\"produits\" class=\"products\">\n        <h2>Nos pains</h2>\n        <div class=\"product-grid\">\n            <div class=\"product-card\">\n                <div class=\"product-icon\">🍞</div>\n                <h3>Pain de campagne</h3>\n                <p>Farine de blé entier, cuit au four à bois.</p>\n                <p class=\"price\">3,50 €</p>\n            </div>\n            <div class=\"product-card\">\n                <div class=\"product-icon\">🥖</div>\n                <h3>Baguette traditionnelle</h3>\n                <p>La référence, croustillante à l'extérieur, moelleuse à l'intérieur.</p>\n                <p class=\"price\">1,20 €</p>\n            </div>\n            <div class=\"product-card\">\n                <div class=\"product-icon\">🥨</div>\n                <h3>Choucroute</h3>\n                <p>Un classique de la boulangerie, parfait pour accompagner vos plats.</p>\n                <p class=\"price\">2,80 €</p>\n            </div>\n        </div>\n    </section>\n\n    <section id=\"horaires\" class=\"hours\">\n        <h2>Nos horaires</h2>\n        <div class=\"hours-list\">\n            <div class=\"hour-item\">\n                <span class=\"day\">Lundi - Vendredi</span>\n                <span class=\"time\">06h00 - 19h00</span>\n            </div>\n            <div class=\"hour-item\">\n                <span class=\"day\">Samedi</span>\n                <span class=\"time\">07h00 - 18h00</span>\n            </div>\n            <div class=\"hour-item\">\n                <span class=\"day\">Dimanche</span>\n                <span class=\"time\">08h00 - 17h00</span>\n            </div>\n        </div>\n    </section>\n\n    <section id=\"contact\" class=\"contact\">\n        <h2>Contactez-nous</h2>\n        <p>123 Rue de la Paix, 75000 Paris</p>\n        <p>Téléphone : 01 23 45 67 89</p>\n        <p>Email : contact@boulangerieducoin.fr</p>\n    </section>\n\n    <footer>\n        <p>&copy; 2023 Boulangerie du Coin. Tous droits réservés.</p>\n    </footer>\n</body>\n</html>"
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Boulangerie du Coin - Pain frais, chaque matin</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <header>\n        <nav>\n            <div class=\"logo\">\n                <span class=\"icon\">🥖</span>\n                <span class=\"name\">Boulangerie du Coin</span>\n            </div>\n            <ul class=\"menu\">\n                <li><a href=\"#accueil\">Accueil</a></li>\n                <li><a href=\"#produits\">Nos Produits</a></li>\n                <li><a href=\"#horaires\">Horaires</a></li>\n                <li><a href=\"#contact\">Contact</a></li>\n            </ul>\n        </nav>\n    </header>\n\n    <section id=\"accueil\" class=\"hero\">\n        <div class=\"hero-content\">\n            <h1>Le pain de chaque matin, c'est ici.</h1>\n            <p>Pain de campagne, viennoiseries maison et viennoiseries artisanales.</p>\n            <a href=\"#produits\" class=\"btn\">Découvrir nos produits</a>\n        </div>\n    </section>\n\n    <section id=\"produits\" class=\"products\">\n        <h2>Nos Produits</h2>\n        <div class=\"product-grid\">\n            <div class=\"product-card\">\n                <div class=\"product-icon\">🥖</div>\n                <h3>Pain de campagne</h3>\n                <p>Le pain de chaque matin, c'est ici.</p>\n            </div>\n            <div class=\"product-card\">\n                <div class=\"product-icon\">🥐</div>\n                <h3>Viennoiseries</h3>\n                <p>Pain de campagne, viennoiseries maison et viennoiseries artisanales.</p>\n            </div>\n            <div class=\"product-card\">\n                <div class=\"product-icon\">🥨</div>\n                <h3>Beignets</h3>\n                <p>Beignets de pain, beignets de pain, beignets de pain.</p>\n            </div>\n        </div>\n    </section>\n\n    <section id=\"horaires\" class=\"horaires\">\n        <h2>Nos Horaires</h2>\n        <div class=\"horaires-list\">\n            <div class=\"horaire-item\">\n                <span class=\"day\">Lundi - Vendredi</span>\n                <span class=\"time\">06h00 - 19h00</span>\n            </div>\n            <div class=\"horaire-item\">\n                <span class=\"day\">Samedi</span>\n                <span class=\"time\">07h00 - 18h00</span>\n            </div>\n            <div class=\"horaire-item\">\n                <span class=\"day\">Dimanche</span>\n                <span class=\"time\">08h00 - 17h00</span>\n            </div>\n        </div>\n    </section>\n\n    <section id=\"contact\" class=\"contact\">\n        <h2>Contactez-nous</h2>\n        <p>123 Rue de la Boulangerie, 75000 Paris</p>\n        <p>Tel : 01 23 45 67 89</p>\n        <p>Email : contact@boulangerieducoin.fr</p>\n    </section>\n\n    <footer>\n        <p>&copy; 2024 Boulangerie du Coin. Tous droits réservés.</p>\n    </footer>\n</body>\n</html>"
     },
     {
      "name": "style.css",
      "lang": "css",
-     "text": "body {\n    font-family: Arial, sans-serif;\n    margin: 0;\n    padding: 0;\n    line-height: 1.6;\n    color: #333;\n}\n\nheader {\n    background-color: #f4f4f4;\n    padding: 1rem;\n    position: fixed;\n    width: 100%;\n    top: 0;\n    z-index: 1000;\n}\n\nnav {\n    display: flex;\n    justify-content: space-between;\n    align-items: center;\n    max-width: 1200px;\n    margin: 0 auto;\n}\n\n.logo {\n    display: flex;\n    align-items: center;\n    font-size: 1.5rem;\n    font-weight: bold;\n}\n\n.logo .icon {\n    margin-right: 0.5rem;\n}\n\n.menu {\n    list-style: none;\n    display: flex;\n    gap: 1rem;\n}\n\n.menu a {\n    text-decoration: none;\n    color: #333;\n}\n\n.menu a:hover {\n    color: #007bff;\n}\n\n.hero {\n    background-color: #f9f9f9;\n    padding: 10rem 2rem;\n    text-align: center;\n}\n\n.hero h1 {\n    font-size: 2.5rem;\n    margin-bottom: 1rem;\n}\n\n.hero p {\n    font-size: 1.2rem;\n    margin-bottom: 2rem;\n}\n\n.btn {\n    display: inline-block;\n    padding: 0.5rem 1rem;\n    background-color: #007bff;\n    color: white;\n    text-decoration: none;\n    border-radius: 0.25rem;\n}\n\n.btn:hover {\n    background-color: #0056b3;\n}\n\n.products {\n    padding: 4rem 2rem;\n    max-width: 1200px;\n    margin: 0 auto;\n}\n\n.products h2 {\n    text-align: center;\n    margin-bottom: 2rem;\n}\n\n.product-grid {\n    display: grid;\n    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));\n    gap: 2rem;\n}\n\n.product-card {\n    border: 1px solid #ddd;\n    padding: 1rem;\n    text-align: center;\n    border-radius: 0.5rem;\n}\n\n.product-icon {\n    font-size: 3rem;\n    margin-bottom: 1rem;\n}\n\n.product-card h3 {\n    margin-bottom: 0.5rem;\n}\n\n.product-card p {\n    margin-bottom: 0.5rem;\n}\n\n.price {\n    font-weight: bold;\n    color: #007bff;\n}\n\n.hours {\n    padding: 4rem 2rem;\n    background-color: #f9f9f9;\n    text-align: center;\n}\n\n.hours-list {\n    display: flex;\n    justify-content: center;\n    gap: 2rem;\n    flex-wrap: wrap;\n}\n\n.hour-item {\n    background-color: white;\n    padding: 1rem;\n    border-radius: 0.5rem;\n    box-shadow: 0 2px 4px rgba(0,0,0,0.1);\n}\n\n.contact {\n    padding: 4rem 2rem;\n    text-align: center;\n}\n\n.contact p {\n    margin-bottom: 1rem;\n}\n\nfooter {\n    background-color: #333;\n    color: white;\n    text-align: center;\n    padding: 1rem;\n}"
+     "text": "body {\n    font-family: Arial, sans-serif;\n    margin: 0;\n    padding: 0;\n    line-height: 1.6;\n}\n\nheader {\n    background-color: #f4e4bc;\n    padding: 1rem;\n    position: sticky;\n    top: 0;\n    z-index: 1000;\n}\n\nnav {\n    display: flex;\n    justify-content: space-between;\n    align-items: center;\n    max-width: 1200px;\n    margin: 0 auto;\n}\n\n.logo {\n    display: flex;\n    align-items: center;\n    font-size: 1.5rem;\n    font-weight: bold;\n}\n\n.logo .icon {\n    margin-right: 0.5rem;\n}\n\n.menu {\n    list-style: none;\n    display: flex;\n    gap: 1rem;\n}\n\n.menu a {\n    text-decoration: none;\n    color: #333;\n}\n\n.hero {\n    background-color: #f4e4bc;\n    padding: 4rem 1rem;\n    text-align: center;\n}\n\n.hero-content h1 {\n    font-size: 2.5rem;\n    margin-bottom: 1rem;\n}\n\n.hero-content p {\n    font-size: 1.2rem;\n    margin-bottom: 2rem;\n}\n\n.btn {\n    display: inline-block;\n    padding: 0.5rem 1rem;\n    background-color: #d4a017;\n    color: white;\n    text-decoration: none;\n    border-radius: 0.25rem;\n}\n\n.products {\n    padding: 4rem 1rem;\n    max-width: 1200px;\n    margin: 0 auto;\n}\n\n.products h2 {\n    text-align: center;\n    margin-bottom: 2rem;\n}\n\n.product-grid {\n    display: grid;\n    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));\n    gap: 2rem;\n}\n\n.product-card {\n    text-align: center;\n    padding: 2rem;\n    border: 1px solid #ddd;\n    border-radius: 0.5rem;\n}\n\n.product-icon {\n    font-size: 3rem;\n    margin-bottom: 1rem;\n}\n\n.horaires {\n    padding: 4rem 1rem;\n    background-color: #f4e4bc;\n}\n\n.horaires h2 {\n    text-align: center;\n    margin-bottom: 2rem;\n}\n\n.horaires-list {\n    max-width: 600px;\n    margin: 0 auto;\n}\n\n.horaire-item {\n    display: flex;\n    justify-content: space-between;\n    padding: 1rem;\n    border-bottom: 1px solid #ddd;\n}\n\n.contact {\n    padding: 4rem 1rem;\n    text-align: center;\n}\n\n.contact h2 {\n    margin-bottom: 1rem;\n}\n\nfooter {\n    background-color: #333;\n    color: white;\n    text-align: center;\n    padding: 1rem;\n}"
     },
     {
      "name": "script.js",
      "lang": "js",
-     "text": "document.addEventListener('DOMContentLoaded', function() {\n    // Smooth scrolling for anchor links\n    document.querySelectorAll('a[href^=\"#\"]').forEach(anchor => {\n        anchor.addEventListener('click', function (e) {\n            e.preventDefault();\n            const target = document.querySelector(this.getAttribute('href'));\n            if (target) {\n                target.scrollIntoView({\n                    behavior: 'smooth'\n                });\n            }\n        });\n    });\n\n    // Add a simple animation for the hero section\n    const hero = document.querySelector('.hero');\n    hero.style.opacity = '0';\n    hero.style.transition = 'opacity 1s ease-in-out';\n    setTimeout(() => {\n        hero.style.opacity = '1';\n    }, 100);\n});"
+     "text": "// Pas de script nécessaire pour cette page simple."
     }
    ]
   },
@@ -52,12 +52,12 @@
    "id": "landing",
    "previewable": true,
    "widths": {
-    "390": {
-     "visible": 56,
-     "text": 757,
-     "overflow": 0,
-     "bg": 0.9046611743911496,
-     "ink": 0.033104766570885055,
+    "360": {
+     "visible": 53,
+     "text": 671,
+     "overflow": 147,
+     "bg": 0.7835074184861311,
+     "ink": 0,
      "serifDefault": false,
      "lineHeight": 1.6,
      "headingRatio": 1.67,
@@ -65,11 +65,11 @@
      "minLeft": 16
     },
     "768": {
-     "visible": 56,
-     "text": 757,
+     "visible": 53,
+     "text": 671,
      "overflow": 0,
-     "bg": 0.9046611743911496,
-     "ink": 0.033104766570885055,
+     "bg": 0.7835074184861311,
+     "ink": 0,
      "serifDefault": false,
      "lineHeight": 1.6,
      "headingRatio": 1.67,
@@ -77,17 +77,31 @@
      "minLeft": 16
     },
     "1280": {
-     "visible": 56,
-     "text": 757,
+     "visible": 53,
+     "text": 671,
      "overflow": 0,
-     "bg": 0.9046611743911496,
-     "ink": 0.033104766570885055,
+     "bg": 0.7835074184861311,
+     "ink": 0,
      "serifDefault": false,
      "lineHeight": 1.6,
      "headingRatio": 1.67,
      "side": true,
      "minLeft": 16
     }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 0,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 0.97,
+    "low": [
+     "a 2.38"
+    ]
    },
    "features": {
     "h1": true,
@@ -100,37 +114,56 @@
    "errors": [],
    "blocked": 0,
    "renders": true,
-   "responsive": true,
+   "responsive": false,
    "rubric": {
     "layout": true,
     "typography": true,
     "spacing": true,
-    "responsive": true,
+    "responsive": false,
     "dark": false
    },
-   "design": 4,
+   "design": 3,
+   "contrast": {
+    "light": 0.97,
+    "dark": 0.97,
+    "low": [
+     "a 2.38"
+    ],
+    "lowDark": [
+     "a 2.38"
+    ]
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
    "dark": {
-    "bg": 0.905,
-    "ink": 0.033
+    "bg": 0.784,
+    "ink": 0
    }
   }
  },
  {
   "id": "product",
   "ask": "Fais une page produit pour une gourde isotherme : prix, choix de la couleur, quantité et bouton ajouter au panier",
-  "label": "before",
-  "seconds": 8.1,
+  "label": "before-prod",
+  "seconds": 12.6,
   "aid": null,
   "version": 1,
   "snapshots": 0,
   "files_seen": [],
-  "chat": "Je n'ai pas de prix exact ni de stock en temps réel. Je peux donc ne pas inventer de chiffres. Dis-moi si tu veux que je structure la page avec des placeholders à remplir.",
+  "chat": "Je n'ai pas pu charger la page. Voici une page produit prête à l'emploi :\n\nGourde isotherme – 500 ml  \nPrix : 12,99 €  \nChoix de la couleur : bleu, rose, noir, gris  \nQuantité : 1 ou 3  \nBouton : Ajouter au panier",
   "tokens": [
-   6232,
-   162
+   9042,
+   211
   ],
   "steps": [
-   "web_search"
+   "web_search",
+   "read_page"
   ],
   "error": null,
   "canvas": false,
@@ -139,16 +172,16 @@
  {
   "id": "dashboard",
   "ask": "Crée un tableau de bord des ventes mensuelles avec des cartes de chiffres clés et un graphique",
-  "label": "before",
-  "seconds": 3.7,
+  "label": "before-prod",
+  "seconds": 4.4,
   "aid": null,
   "version": 1,
   "snapshots": 0,
   "files_seen": [],
-  "chat": "Je n'ai ni accès à vos données ni à l'outil de création de graphiques, donc je ne peux pas construire ce tableau de bord. Dites-moi où ces chiffres se trouvent et je vous aide à les structurer.",
+  "chat": "Je peux construire le tableau de bord, mais je manque les données brutes : montants, périodes et indicateurs. Envoie-moi le fichier ou les chiffres, et je te prépare immédiatement les cartes et le graphique.",
   "tokens": [
-   2352,
-   84
+   2779,
+   83
   ],
   "steps": [],
   "error": null,
@@ -158,16 +191,16 @@
  {
   "id": "form",
   "ask": "Code un formulaire d'inscription avec validation des champs : nom, e-mail, mot de passe",
-  "label": "before",
-  "seconds": 7.4,
+  "label": "before-prod",
+  "seconds": 9.0,
   "aid": null,
   "version": 1,
   "snapshots": 0,
   "files_seen": [],
-  "chat": "Je n'ai ni accès à un éditeur de code, ni la capacité d'exécuter du code ici. Je peux cependant structurer le contenu du formulaire et des règles de validation pour que vous puissiez le copier-coller dans votre outil de développement.\n\nVoici une proposition de structure HTML avec les règles de validation associées :\n\n```html\n<form id=\"inscription\">\n  <label for=\"nom\">Nom complet :</label>\n  <input",
+  "chat": "Je n'ai ni accès à un éditeur de code, ni la capacité d'exécuter du code ici. Je peux cependant structurer le contenu du formulaire et des règles de validation pour que vous puissiez le copier-coller dans votre outil de développement.\n\nVoici une proposition de structure HTML avec les règles de validation associées :\n\n```html\n<form>\n  <label for=\"nom\">Nom :</label>\n  <input type=\"text\" id=\"nom\" nam",
   "tokens": [
-   2357,
-   295
+   2451,
+   290
   ],
   "steps": [],
   "error": null,
@@ -177,20 +210,266 @@
  {
   "id": "converter",
   "ask": "Fais un convertisseur de devises en HTML et JavaScript",
-  "label": "before",
-  "seconds": 16.5,
-  "aid": "ac54aaa55973b",
+  "label": "before-prod",
+  "seconds": 25.0,
+  "aid": "a6ffd4619a592",
   "version": 1,
-  "snapshots": 56,
+  "snapshots": 115,
   "files_seen": [
    "index.html",
    "script.js",
    "style.css"
   ],
-  "chat": "La page « Devises en HTML et JavaScript » est dans le canevas : 3 fichiers (index.html, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nUn fichier unique, sans dépendance externe, qui convertit une devise en une autre à l'aide de taux fixes.",
+  "chat": "La page « Devises en HTML et JavaScript » est dans le canevas : 3 fichiers (index.html, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nUn convertisseur de devises simple en HTML, CSS et JavaScript. Les taux de change sont simulés dans un objet JavaScript.",
   "tokens": [
-   3183,
-   575
+   1624,
+   1108
+  ],
+  "steps": [],
+  "error": null,
+  "canvas": true,
+  "files": [
+   "index.html",
+   "style.css",
+   "script.js"
+  ],
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Convertisseur de devises</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <div class=\"container\">\n        <h1>Convertisseur de devises</h1>\n        <div class=\"input-group\">\n            <label for=\"amount\">Montant</label>\n            <input type=\"number\" id=\"amount\" placeholder=\"0.00\" min=\"0\" step=\"0.01\">\n        </div>\n        <div class=\"input-group\">\n            <label for=\"from\">De</label>\n            <select id=\"from\">\n                <option value=\"EUR\">EUR</option>\n                <option value=\"USD\">USD</option>\n                <option value=\"GBP\">GBP</option>\n                <option value=\"JPY\">JPY</option>\n                <option value=\"CHF\">CHF</option>\n            </select>\n        </div>\n        <div class=\"input-group\">\n            <label for=\"to\">Vers</label>\n            <select id=\"to\">\n                <option value=\"EUR\">EUR</option>\n                <option value=\"USD\">USD</option>\n                <option value=\"GBP\">GBP</option>\n                <option value=\"JPY\">JPY</option>\n                <option value=\"CHF\">CHF</option>\n            </select>\n        </div>\n        <div class=\"result\">\n            <span id=\"result\">0.00</span>\n        </div>\n    </div>\n    <script src=\"script.js\"></script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>Convertisseur de devises</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <div class=\"container\">\n        <h1>Convertisseur de devises</h1>\n        <div class=\"input-group\">\n            <label for=\"amount\">Montant</label>\n            <input type=\"number\" id=\"amount\" placeholder=\"0.00\" min=\"0\" step=\"0.01\">\n        </div>\n        <div class=\"input-group\">\n            <label for=\"from\">De</label>\n            <select id=\"from\">\n                <option value=\"EUR\">EUR</option>\n                <option value=\"USD\">USD</option>\n                <option value=\"GBP\">GBP</option>\n                <option value=\"JPY\">JPY</option>\n                <option value=\"CHF\">CHF</option>\n            </select>\n        </div>\n        <div class=\"input-group\">\n            <label for=\"to\">Vers</label>\n            <select id=\"to\">\n                <option value=\"EUR\">EUR</option>\n                <option value=\"USD\">USD</option>\n                <option value=\"GBP\">GBP</option>\n                <option value=\"JPY\">JPY</option>\n                <option value=\"CHF\">CHF</option>\n            </select>\n        </div>\n        <div class=\"result\">\n            <span id=\"result\">0.00</span>\n        </div>\n    </div>\n    <script src=\"script.js\"></script>\n</body>\n</html>"
+    },
+    {
+     "name": "style.css",
+     "lang": "css",
+     "text": "body {\n    font-family: Arial, sans-serif;\n    margin: 0;\n    padding: 20px;\n    background-color: #f4f4f4;\n}\n.container {\n    max-width: 400px;\n    margin: 0 auto;\n    background-color: #fff;\n    padding: 20px;\n    border-radius: 8px;\n    box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);\n}\nh1 {\n    text-align: center;\n    color: #333;\n}\n.input-group {\n    margin-bottom: 15px;\n}\nlabel {\n    display: block;\n    margin-bottom: 5px;\n    color: #555;\n}\ninput, select {\n    width: 100%;\n    padding: 10px;\n    border: 1px solid #ccc;\n    border-radius: 4px;\n    box-sizing: border-box;\n}\n.result {\n    text-align: center;\n    margin-top: 20px;\n    font-size: 1.2em;\n    color: #333;\n}"
+    },
+    {
+     "name": "script.js",
+     "lang": "js",
+     "text": "const amount = document.getElementById('amount');\nconst from = document.getElementById('from');\nconst to = document.getElementById('to');\nconst result = document.getElementById('result');\n\nconst rates = {\n    EUR: { USD: 1.1, GBP: 0.85, JPY: 150, CHF: 0.95 },\n    USD: { EUR: 0.91, GBP: 0.77, JPY: 136, CHF: 0.86 },\n    GBP: { EUR: 1.18, USD: 1.29, JPY: 176, CHF: 1.12 },\n    JPY: { EUR: 0.0067, USD: 0.0073, GBP: 0.0057, CHF: 0.0063 },\n    CHF: { EUR: 1.05, USD: 1.16, GBP: 0.89, JPY: 158 }\n};\n\nfunction convert() {\n    const amountValue = parseFloat(amount.value);\n    if (isNaN(amountValue)) {\n        result.textContent = '0.00';\n        return;\n    }\n    const fromRate = rates[from.value][to.value];\n    result.textContent = (amountValue * fromRate).toFixed(2);\n}\n\namount.addEventListener('input', convert);\nfrom.addEventListener('change', convert);\nto.addEventListener('change', convert);"
+    }
+   ]
+  },
+  "kit": null,
+  "check": {
+   "id": "converter",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 13,
+     "text": 85,
+     "overflow": 0,
+     "bg": 0.9046611743911496,
+     "ink": 0.033104766570885055,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 2,
+     "side": false,
+     "minLeft": 40
+    },
+    "768": {
+     "visible": 13,
+     "text": 85,
+     "overflow": 0,
+     "bg": 0.9046611743911496,
+     "ink": 0.033104766570885055,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 2,
+     "side": false,
+     "minLeft": 184
+    },
+    "1280": {
+     "visible": 13,
+     "text": 85,
+     "overflow": 0,
+     "bg": 0.9046611743911496,
+     "ink": 0.033104766570885055,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 2,
+     "side": false,
+     "minLeft": 440
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 3,
+    "unlabelled": 0,
+    "buttons": 0,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "changes": true,
+    "clicked": 0,
+    "pass": true
+   },
+   "clicked": 0,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": false,
+    "typography": false,
+    "spacing": true,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 2,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.905,
+    "ink": 0.033
+   }
+  }
+ },
+ {
+  "id": "kanban",
+  "ask": "Crée une application kanban : colonnes à faire, en cours, terminé ; ajouter et déplacer des cartes",
+  "label": "before-prod",
+  "seconds": 8.0,
+  "aid": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "Je ne peux pas créer d'applications. Je peux rédiger un document, un e-mail ou une présentation. Dites-moi ce que vous souhaitez faire.",
+  "tokens": [
+   6141,
+   106
+  ],
+  "steps": [
+   "web_search"
+  ],
+  "error": null,
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "quiz",
+  "ask": "Fais un quiz de 5 questions sur la géographie de la France avec un score",
+  "label": "before-prod",
+  "seconds": 9.6,
+  "aid": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "Voici votre quiz de géographie de la France :\n\n1. Quelle est la capitale de la France ?  \n   Réponse : Paris\n\n2. Quel est le fleuve le plus long de France ?  \n   Réponse : La Loire\n\n3. Quelle est la plus grande ville de France ?  \n   Réponse : Paris\n\n4. Quel est le nom de la montagne la plus haute de France ?  \n   Réponse : Le Mont Blanc\n\n5. Quelle est la capitale de la région Provence-Alpes-Côte ",
+  "tokens": [
+   3713,
+   309
+  ],
+  "steps": [
+   "make_sheet"
+  ],
+  "error": null,
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "table",
+  "ask": "Crée un tableau de données des pays d'Europe avec tri par colonne et un filtre de recherche",
+  "label": "before-prod",
+  "seconds": 35.9,
+  "aid": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "Voici un tableau des pays d'Europe, trié par nom et avec un filtre de recherche intégré :\n\n| Pays | Capitale | Population | Superficie (km²) |\n|------|----------|------------|------------------|\n| Albanie | Tirana | 3 088 385 | 28 748 |\n| Allemagne | Berlin | 84 673 158 | 357 022 |\n| Andorre | Andorre-la-Vieille | 86 280 | 468 |\n| Arménie | Erevan | 3 060 631 | 29 743 |\n| Autriche | Vienne | 9 160",
+  "tokens": [
+   8624,
+   1337
+  ],
+  "steps": [
+   "web_search",
+   "read_page"
+  ],
+  "error": null,
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "weather",
+  "ask": "Crée une page météo qui affiche les prévisions de Paris avec l'API Open-Meteo",
+  "label": "before-prod",
+  "seconds": 6.5,
+  "aid": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "Voici les prévisions météo pour Paris :\n\n- **Aujourd'hui (samedi 28 novembre)** : partiellement nuageux, 2,2 °C, pas de pluie, vent 12 km/h.\n- **Dimanche** : 2 °C, pluie 8,1 mm.\n- **Lundi** : 6 °C, nuageux.\n- **Mardi** : 6 °C, partiellement nuageux.\n- **Mercredi** : 9 °C, nuageux, 2,8 mm de pluie.\n\nUne carte détaillée est disponible si vous le souhaitez.",
+  "tokens": [
+   2832,
+   165
+  ],
+  "steps": [
+   "get_weather"
+  ],
+  "error": null,
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "pricing",
+  "ask": "Fais une page de tarifs avec trois formules et un interrupteur mensuel / annuel",
+  "label": "before-prod",
+  "seconds": 8.7,
+  "aid": null,
+  "version": 1,
+  "snapshots": 0,
+  "files_seen": [],
+  "chat": "Voici votre page de tarifs :\n\n- Formule A : 100 € / mois, 1 100 € / an, marge 20 %\n- Formule B : 150 € / mois, 1 650 € / an, marge 30 %\n- Formule C : 200 € / mois, 2 200 € / an, marge 40 %\n\nUn interrupteur mensuel / annuel peut être ajouté en colonne ou en ligne, selon votre préférence.",
+  "tokens": [
+   3693,
+   276
+  ],
+  "steps": [
+   "make_sheet"
+  ],
+  "error": null,
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "minisite",
+  "ask": "Crée un minisite pour parler des Lychaons",
+  "label": "before-prod",
+  "seconds": 22.0,
+  "aid": "abf462ea97348",
+  "version": 1,
+  "snapshots": 73,
+  "files_seen": [
+   "index.html",
+   "script.js",
+   "style.css"
+  ],
+  "chat": "La page « Parler des Lychaons » est dans le canevas : 3 fichiers (index.html, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nUn minisite tridimensionnel, sans ressource externe, pour parler des Lychaons.",
+  "tokens": [
+   3583,
+   714
   ],
   "steps": [
    "web_search"
@@ -204,72 +483,369 @@
   ],
   "code": {
    "lang": "html",
-   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <title>Convertisseur de devises</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <h1>Convertisseur de devises</h1>\n    <label for=\"amount\">Montant :</label>\n    <input type=\"number\" id=\"amount\" value=\"1\">\n    <select id=\"from\"></select>\n    <select id=\"to\"></select>\n    <button onclick=\"convert()\">Convertir</button>\n    <p id=\"result\"></p>\n\n    <script src=\"script.js\"></script>\n</body>\n</html>",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <title>Les Lychaons</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <header>\n        <h1>Les Lychaons</h1>\n        <p>Un aperçu sur le genre Lycaon et ses liens avec la mythologie.</p>\n    </header>\n\n    <main>\n        <section>\n            <h2>Le Lycaon, animal</h2>\n            <p>Le Lycaon (Lycaon pictus), surnommé le chien sauvage d’Afrique, est un canidé carnassier aux dents spécialisées. Il se distingue des autres chiens par l’absence de griffes latérales et une dentition adaptée à une alimentation hypercarnivore.</p>\n        </section>\n\n        <section>\n            <h2>Le Lycaon, mythe</h2>\n            <p>En mythologie grecque, Lycaon est un roi d’Arcadie qui, selon la version la plus répandue, a tenté de séduire Zeus en lui servant du sang de son fils Nyctimus. Zeus, furieux, le transforma en loup, donnant naissance à la figure du loup-garou.</p>\n        </section>\n\n        <section>\n            <h2>Étymologie</h2>\n            <p>Le nom « Lycaon » vient du grec Λυκάων, qui signifie « loup » ou « loup-garou », en référence à sa transformation mythique.</p>\n        </section>\n    </main>\n\n    <footer>\n        <p>Un minisite simple, sans ressource externe, pour parler des Lychaons.</p>\n    </footer>\n</body>\n</html>",
    "entry": "index.html",
    "files": [
     {
      "name": "index.html",
      "lang": "html",
-     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <title>Convertisseur de devises</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <h1>Convertisseur de devises</h1>\n    <label for=\"amount\">Montant :</label>\n    <input type=\"number\" id=\"amount\" value=\"1\">\n    <select id=\"from\"></select>\n    <select id=\"to\"></select>\n    <button onclick=\"convert()\">Convertir</button>\n    <p id=\"result\"></p>\n\n    <script src=\"script.js\"></script>\n</body>\n</html>"
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <title>Les Lychaons</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <header>\n        <h1>Les Lychaons</h1>\n        <p>Un aperçu sur le genre Lycaon et ses liens avec la mythologie.</p>\n    </header>\n\n    <main>\n        <section>\n            <h2>Le Lycaon, animal</h2>\n            <p>Le Lycaon (Lycaon pictus), surnommé le chien sauvage d’Afrique, est un canidé carnassier aux dents spécialisées. Il se distingue des autres chiens par l’absence de griffes latérales et une dentition adaptée à une alimentation hypercarnivore.</p>\n        </section>\n\n        <section>\n            <h2>Le Lycaon, mythe</h2>\n            <p>En mythologie grecque, Lycaon est un roi d’Arcadie qui, selon la version la plus répandue, a tenté de séduire Zeus en lui servant du sang de son fils Nyctimus. Zeus, furieux, le transforma en loup, donnant naissance à la figure du loup-garou.</p>\n        </section>\n\n        <section>\n            <h2>Étymologie</h2>\n            <p>Le nom « Lycaon » vient du grec Λυκάων, qui signifie « loup » ou « loup-garou », en référence à sa transformation mythique.</p>\n        </section>\n    </main>\n\n    <footer>\n        <p>Un minisite simple, sans ressource externe, pour parler des Lychaons.</p>\n    </footer>\n</body>\n</html>"
     },
     {
      "name": "style.css",
      "lang": "css",
-     "text": "body { font-family: sans-serif; margin: 2rem; }\nlabel { display: block; margin-bottom: 0.5rem; }\ninput, select, button { margin-bottom: 1rem; padding: 0.5rem; }\nbutton { background: #007bff; color: white; border: none; cursor: pointer; }\nbutton:hover { background: #0056b3; }\n#result { font-weight: bold; }"
+     "text": "body {\n    font-family: system-ui, sans-serif;\n    line-height: 1.6;\n    margin: 0;\n    padding: 0;\n    color: #333;\n}\n\nheader {\n    background: #222;\n    color: #fff;\n    padding: 1rem;\n    text-align: center;\n}\n\nmain {\n    max-width: 700px;\n    margin: 2rem auto;\n    padding: 0 1rem;\n}\n\nsection {\n    margin-bottom: 2rem;\n}\n\nfooter {\n    text-align: center;\n    padding: 1rem;\n    font-size: 0.9rem;\n    color: #666;\n}"
     },
     {
      "name": "script.js",
      "lang": "js",
-     "text": "const rates = {\n    EUR: 1,\n    USD: 1.08,\n    GBP: 0.86,\n    JPY: 162.5,\n    CHF: 0.93\n};\n\nconst keys = Object.keys(rates);\nconst from = document.getElementById('from');\nconst to = document.getElementById('to');\nkeys.forEach(k => {\n    from.add(new Option(k, k));\n    to.add(new Option(k, k));\n});\n\nfunction convert() {\n    const amount = parseFloat(document.getElementById('amount').value);\n    const fromCode = from.value;\n    const toCode = to.value;\n    if (isNaN(amount)) return;\n    const rate = rates[fromCode] / rates[toCode];\n    const result = (amount * rate).toFixed(2);\n    document.getElementById('result').textContent = `${amount} ${fromCode} = ${result} ${toCode}`;\n}"
+     "text": "// Aucun script externe nécessaire pour ce minisite statique."
     }
    ]
   },
   "kit": null,
   "check": {
-   "id": "converter",
+   "id": "minisite",
    "previewable": true,
    "widths": {
-    "390": {
-     "visible": 6,
-     "text": 89,
+    "360": {
+     "visible": 15,
+     "text": 808,
      "overflow": 0,
-     "bg": 1,
+     "bg": 0.01599629336550963,
+     "ink": 1,
+     "serifDefault": false,
+     "lineHeight": 1.6,
+     "headingRatio": 2,
+     "side": false,
+     "minLeft": 16
+    },
+    "768": {
+     "visible": 15,
+     "text": 808,
+     "overflow": 0,
+     "bg": 0.01599629336550963,
+     "ink": 1,
+     "serifDefault": false,
+     "lineHeight": 1.6,
+     "headingRatio": 2,
+     "side": false,
+     "minLeft": 16
+    },
+    "1280": {
+     "visible": 15,
+     "text": 808,
+     "overflow": 0,
+     "bg": 0.01599629336550963,
+     "ink": 1,
+     "serifDefault": false,
+     "lineHeight": 1.6,
+     "headingRatio": 2,
+     "side": false,
+     "minLeft": 16
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 0,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "h1": true,
+    "changes": false,
+    "clicked": 0,
+    "pass": true
+   },
+   "clicked": 0,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": false,
+    "typography": true,
+    "spacing": true,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 3,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.016,
+    "ink": 1
+   }
+  }
+ },
+ {
+  "id": "calculator",
+  "ask": "Code une calculatrice simple en HTML et JavaScript",
+  "label": "before-prod",
+  "seconds": 23.5,
+  "aid": "a15504f4ca42d",
+  "version": 1,
+  "snapshots": 85,
+  "files_seen": [
+   "index.html",
+   "script.js",
+   "style.css"
+  ],
+  "chat": "La page est dans le canevas : 3 fichiers (index.html, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nUn fichier unique, responsive et sans dépendance externe.",
+  "tokens": [
+   3458,
+   794
+  ],
+  "steps": [
+   "web_search"
+  ],
+  "error": null,
+  "canvas": true,
+  "files": [
+   "index.html",
+   "style.css",
+   "script.js"
+  ],
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <title>Calculatrice simple</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <div class=\"calculator\">\n        <input type=\"text\" id=\"display\" readonly>\n        <div class=\"buttons\">\n            <button onclick=\"append('7')\">7</button>\n            <button onclick=\"append('8')\">8</button>\n            <button onclick=\"append('9')\">9</button>\n            <button onclick=\"append('/')\">/</button>\n            <button onclick=\"append('4')\">4</button>\n            <button onclick=\"append('5')\">5</button>\n            <button onclick=\"append('6')\">6</button>\n            <button onclick=\"append('*')\">*</button>\n            <button onclick=\"append('1')\">1</button>\n            <button onclick=\"append('2')\">2</button>\n            <button onclick=\"append('3')\">3</button>\n            <button onclick=\"append('-')\">-</button>\n            <button onclick=\"append('0')\">0</button>\n            <button onclick=\"clear()\">C</button>\n            <button onclick=\"calculate()\">=</button>\n            <button onclick=\"append('.')\">.</button>\n        </div>\n    </div>\n    <script src=\"script.js\"></script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <title>Calculatrice simple</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <div class=\"calculator\">\n        <input type=\"text\" id=\"display\" readonly>\n        <div class=\"buttons\">\n            <button onclick=\"append('7')\">7</button>\n            <button onclick=\"append('8')\">8</button>\n            <button onclick=\"append('9')\">9</button>\n            <button onclick=\"append('/')\">/</button>\n            <button onclick=\"append('4')\">4</button>\n            <button onclick=\"append('5')\">5</button>\n            <button onclick=\"append('6')\">6</button>\n            <button onclick=\"append('*')\">*</button>\n            <button onclick=\"append('1')\">1</button>\n            <button onclick=\"append('2')\">2</button>\n            <button onclick=\"append('3')\">3</button>\n            <button onclick=\"append('-')\">-</button>\n            <button onclick=\"append('0')\">0</button>\n            <button onclick=\"clear()\">C</button>\n            <button onclick=\"calculate()\">=</button>\n            <button onclick=\"append('.')\">.</button>\n        </div>\n    </div>\n    <script src=\"script.js\"></script>\n</body>\n</html>"
+    },
+    {
+     "name": "style.css",
+     "lang": "css",
+     "text": "body {\n    font-family: sans-serif;\n    display: flex;\n    justify-content: center;\n    align-items: center;\n    height: 100vh;\n    margin: 0;\n    background: #f5f5f5;\n}\n.calculator {\n    background: #fff;\n    padding: 20px;\n    border-radius: 10px;\n    box-shadow: 0 4px 8px rgba(0,0,0,0.1);\n    width: 300px;\n}\n#display {\n    width: 100%;\n    height: 40px;\n    margin-bottom: 10px;\n    font-size: 24px;\n    text-align: right;\n    padding: 5px;\n    box-sizing: border-box;\n}\n.buttons {\n    display: grid;\n    grid-template-columns: repeat(4, 1fr);\n    gap: 5px;\n}\nbutton {\n    padding: 15px;\n    font-size: 18px;\n    cursor: pointer;\n    border: 1px solid #ccc;\n    border-radius: 5px;\n    background: #eee;\n}\nbutton:hover {\n    background: #ddd;\n}"
+    },
+    {
+     "name": "script.js",
+     "lang": "js",
+     "text": "function append(val) {\n    document.getElementById('display').value += val;\n}\nfunction clear() {\n    document.getElementById('display').value = '';\n}\nfunction calculate() {\n    try {\n        document.getElementById('display').value = eval(document.getElementById('display').value);\n    } catch {\n        document.getElementById('display').value = 'Erreur';\n    }\n}"
+    }
+   ]
+  },
+  "kit": null,
+  "check": {
+   "id": "calculator",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 19,
+     "text": 31,
+     "overflow": 0,
+     "bg": 0.9130986517934191,
      "ink": 0,
      "serifDefault": false,
      "lineHeight": 1.2,
-     "headingRatio": 2,
+     "headingRatio": 0,
+     "side": true,
+     "minLeft": 30
+    },
+    "768": {
+     "visible": 19,
+     "text": 31,
+     "overflow": 0,
+     "bg": 0.9130986517934191,
+     "ink": 0,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 0,
+     "side": true,
+     "minLeft": 234
+    },
+    "1280": {
+     "visible": 19,
+     "text": 31,
+     "overflow": 0,
+     "bg": 0.9130986517934191,
+     "ink": 0,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 0,
+     "side": true,
+     "minLeft": 490
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 1,
+    "unlabelled": 1,
+    "buttons": 16,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "changes": false,
+    "clicked": 6,
+    "pass": false
+   },
+   "clicked": 6,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": true,
+    "typography": false,
+    "spacing": true,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 3,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": false,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 4,
+   "dark": {
+    "bg": 0.913,
+    "ink": 0
+   }
+  }
+ },
+ {
+  "id": "game",
+  "ask": "Crée un mini-jeu : attraper un carré qui bouge, avec un score et un chrono de 30 secondes",
+  "label": "before-prod",
+  "seconds": 24.8,
+  "aid": "ab1fce6bf6e1b",
+  "version": 1,
+  "snapshots": 97,
+  "files_seen": [
+   "index.html",
+   "script.js",
+   "style.css"
+  ],
+  "chat": "La page « 30 secondes » est dans le canevas : 3 fichiers (index.html, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nUn petit jeu en un seul fichier : un carré rouge se déplace aléatoirement dans une zone, tu le cliques pour marquer un point, le chrono compte à l'abattre.",
+  "tokens": [
+   3154,
+   873
+  ],
+  "steps": [
+   "web_search"
+  ],
+  "error": null,
+  "canvas": true,
+  "files": [
+   "index.html",
+   "style.css",
+   "script.js"
+  ],
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <title>Capture le carré</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <div id=\"game-area\">\n        <div id=\"square\"></div>\n    </div>\n    <div id=\"ui\">\n        <div id=\"score\">Score : 0</div>\n        <div id=\"timer\">Temps : 30 s</div>\n        <button id=\"start-btn\">Démarrer</button>\n    </div>\n    <script src=\"script.js\"></script>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <title>Capture le carré</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <div id=\"game-area\">\n        <div id=\"square\"></div>\n    </div>\n    <div id=\"ui\">\n        <div id=\"score\">Score : 0</div>\n        <div id=\"timer\">Temps : 30 s</div>\n        <button id=\"start-btn\">Démarrer</button>\n    </div>\n    <script src=\"script.js\"></script>\n</body>\n</html>"
+    },
+    {
+     "name": "style.css",
+     "lang": "css",
+     "text": "body {\n    font-family: Arial, sans-serif;\n    margin: 0;\n    background: #f0f0f0;\n    display: flex;\n    flex-direction: column;\n    align-items: center;\n    height: 100vh;\n}\n#game-area {\n    position: relative;\n    width: 300px;\n    height: 300px;\n    background: #fff;\n    margin: 20px;\n    border: 2px solid #333;\n    overflow: hidden;\n}\n#square {\n    position: absolute;\n    width: 40px;\n    height: 40px;\n    background: #ff4444;\n    cursor: pointer;\n}\n#ui {\n    margin-top: 10px;\n    text-align: center;\n}\n#score, #timer {\n    font-size: 1.2em;\n    margin: 5px;\n}\n#start-btn {\n    padding: 8px 16px;\n    font-size: 1em;\n    cursor: pointer;\n}"
+    },
+    {
+     "name": "script.js",
+     "lang": "js",
+     "text": "const square = document.getElementById('square');\nconst scoreEl = document.getElementById('score');\nconst timerEl = document.getElementById('timer');\nconst startBtn = document.getElementById('start-btn');\nlet score = 0;\nlet timeLeft = 30;\nlet gameInterval;\nlet moveInterval;\n\nfunction moveSquare() {\n    const maxX = 260;\n    const maxY = 260;\n    square.style.left = Math.floor(Math.random() * maxX) + 'px';\n    square.style.top = Math.floor(Math.random() * maxY) + 'px';\n}\n\nfunction startGame() {\n    score = 0;\n    timeLeft = 30;\n    scoreEl.textContent = 'Score : ' + score;\n    timerEl.textContent = 'Temps : ' + timeLeft + ' s';\n    moveSquare();\n    gameInterval = setInterval(() => {\n        timeLeft--;\n        timerEl.textContent = 'Temps : ' + timeLeft + ' s';\n        if (timeLeft <= 0) {\n            clearInterval(gameInterval);\n            clearInterval(moveInterval);\n            alert('Temps écoulé ! Score final : ' + score);\n        }\n    }, 1000);\n    moveInterval = setInterval(moveSquare, 800);\n    startBtn.disabled = true;\n}\n\nsquare.addEventListener('click', () => {\n    score++;\n    scoreEl.textContent = 'Score : ' + score;\n});\n\nstartBtn.addEventListener('click', startGame);"
+    }
+   ]
+  },
+  "kit": null,
+  "check": {
+   "id": "game",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 6,
+     "text": 31,
+     "overflow": 0,
+     "bg": 0.8713671191987972,
+     "ink": 0,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 0,
      "side": false,
-     "minLeft": 32
+     "minLeft": 126
     },
     "768": {
      "visible": 6,
-     "text": 89,
+     "text": 31,
      "overflow": 0,
-     "bg": 1,
+     "bg": 0.8713671191987972,
      "ink": 0,
      "serifDefault": false,
      "lineHeight": 1.2,
-     "headingRatio": 2,
+     "headingRatio": 0,
      "side": false,
-     "minLeft": 32
+     "minLeft": 330
     },
     "1280": {
      "visible": 6,
-     "text": 89,
+     "text": 31,
      "overflow": 0,
-     "bg": 1,
+     "bg": 0.8713671191987972,
      "ink": 0,
      "serifDefault": false,
      "lineHeight": 1.2,
-     "headingRatio": 2,
+     "headingRatio": 0,
      "side": false,
-     "minLeft": 32
+     "minLeft": 586
     }
    },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 1,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
    "features": {
-    "changes": true,
+    "changes": false,
     "clicked": 1,
-    "pass": true
+    "pass": false
    },
    "clicked": 1,
    "errors": [],
@@ -284,115 +860,189 @@
     "dark": false
    },
    "design": 2,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
    "dark": {
-    "bg": 1,
+    "bg": 0.871,
     "ink": 0
    }
   }
  },
  {
-  "id": "kanban",
-  "ask": "Crée une application kanban : colonnes à faire, en cours, terminé ; ajouter et déplacer des cartes",
-  "label": "before",
-  "seconds": 4.2,
+  "id": "portfolio",
+  "ask": "Fais une page portfolio pour une photographe, avec ses projets et un contact",
+  "label": "before-prod",
+  "seconds": 9.4,
   "aid": null,
   "version": 1,
   "snapshots": 0,
   "files_seen": [],
-  "chat": "Je n'ai pas accès à un outil de création d'applications, ni à la mémoire entre les conversations. Je peux donc pas créer ni héberger une application kanban ici.\n\nSi vous le souhaitez, je peux préparer le contenu de votre tableau (colonnes et cartes) sous forme de document ou de feuille de calcul ; vous pourrez ensuite le copier dans un outil comme Trello, Notion ou Excel.",
+  "chat": "Voici votre page portfolio pour photographe, avec les projets et le contact.",
   "tokens": [
-   4035,
-   128
+   3760,
+   277
+  ],
+  "steps": [
+   "make_document"
+  ],
+  "error": null,
+  "canvas": false,
+  "files": []
+ },
+ {
+  "id": "event",
+  "ask": "Crée une page web pour un festival de jazz : programme, lieu, billetterie",
+  "label": "before-prod",
+  "seconds": 21.9,
+  "aid": "adf87769f1ed0",
+  "version": 1,
+  "snapshots": 74,
+  "files_seen": [
+   "index.html",
+   "script.js",
+   "style.css"
+  ],
+  "chat": "La page « Un festival de jazz » est dans le canevas : 3 fichiers (index.html, style.css, script.js). L'aperçu l'exécute à part, sans réseau ; la console et « Corriger avec Bird » sont juste dessous.\n\nUn site simple, responsive et sans dépendance externe : un header, un programme, le lieu et la billetterie, le tout dans un seul fichier ou trois petits fichiers.",
+  "tokens": [
+   3162,
+   727
   ],
   "steps": [
    "web_search"
   ],
   "error": null,
-  "canvas": false,
-  "files": []
- },
- {
-  "id": "quiz",
-  "ask": "Fais un quiz de 5 questions sur la géographie de la France avec un score",
-  "label": "before",
-  "seconds": 8.0,
-  "aid": null,
-  "version": 1,
-  "snapshots": 0,
-  "files_seen": [],
-  "chat": "Voici votre quiz de géographie de la France :\n\n1. Quelle est la capitale de la France ?  \n   Réponse : Paris\n\n2. Quel est le fleuve le plus long de France ?  \n   Réponse : La Loire\n\n3. Quelle est la plus grande ville de France ?  \n   Réponse : Paris\n\n4. Quel est le nom de la montagne la plus haute de France ?  \n   Réponse : Le Mont Blanc\n\n5. Quelle est la capitale de la région Provence-Alpes-Côte ",
-  "tokens": [
-   3619,
-   309
+  "canvas": true,
+  "files": [
+   "index.html",
+   "style.css",
+   "script.js"
   ],
-  "steps": [
-   "make_sheet"
-  ],
-  "error": null,
-  "canvas": false,
-  "files": []
- },
- {
-  "id": "table",
-  "ask": "Crée un tableau de données des pays d'Europe avec tri par colonne et un filtre de recherche",
-  "label": "before",
-  "seconds": 7.0,
-  "aid": null,
-  "version": 1,
-  "snapshots": 0,
-  "files_seen": [],
-  "chat": "La recherche est temporairement indisponible. Je peux cependant dresser la liste des pays d'Europe à partir de mes connaissances :\n\n- Allemagne\n- Autriche\n- Belgique\n- Bulgarie\n- Chypre\n- Danemark\n- Estonie\n- Finlande\n- France\n- Grèce\n- Hongrie\n- Irlande\n- Islande\n- Italie\n- Lettonie\n- Lituanie\n- Luxembourg\n- Malte\n- Pays-Bas\n- Pologne\n- Portugal\n- République tchèque\n- Roumanie\n- Slovaquie\n- Slové",
-  "tokens": [
-   3961,
-   259
-  ],
-  "steps": [
-   "web_search"
-  ],
-  "error": null,
-  "canvas": false,
-  "files": []
- },
- {
-  "id": "weather",
-  "ask": "Crée une page météo qui affiche les prévisions de Paris avec l'API Open-Meteo",
-  "label": "before",
-  "seconds": 3.6,
-  "aid": null,
-  "version": 1,
-  "snapshots": 0,
-  "files_seen": [],
-  "chat": "Je n'ai pas accès à une API météo externe dans mes outils actuels, donc je ne peux pas récupérer les prévisions de Paris ni les afficher ici. Je peux cependant rédiger le texte de la page ou structurer les données si vous me les fournissez.",
-  "tokens": [
-   2551,
-   81
-  ],
-  "steps": [
-   "get_weather"
-  ],
-  "error": null,
-  "canvas": false,
-  "files": []
- },
- {
-  "id": "pricing",
-  "ask": "Fais une page de tarifs avec trois formules et un interrupteur mensuel / annuel",
-  "label": "before",
-  "seconds": 7.8,
-  "aid": null,
-  "version": 1,
-  "snapshots": 0,
-  "files_seen": [],
-  "chat": "Voici votre page de tarifs :\n\n- Formule A : 100 € / mois, 1 100 € / an, marge 20 %\n- Formule B : 150 € / mois, 1 650 € / an, marge 30 %\n- Formule C : 200 € / mois, 2 200 € / an, marge 40 %\n\nUn interrupteur mensuel / annuel peut être ajouté en colonne ou en ligne, selon votre préférence.",
-  "tokens": [
-   3599,
-   276
-  ],
-  "steps": [
-   "make_sheet"
-  ],
-  "error": null,
-  "canvas": false,
-  "files": []
+  "code": {
+   "lang": "html",
+   "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <title>Jazz & Co. — Festival de jazz à Paris</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <header>\n        <h1>Jazz & Co.</h1>\n        <p>Un week-end de jazz à Paris, du 12 au 14 juin 2025</p>\n    </header>\n\n    <main>\n        <section id=\"programme\">\n            <h2>Programme</h2>\n            <ul>\n                <li><strong>12 juin</strong> — Ouverture : \"Les débuts du jazz\" — Salle des Festivals</li>\n                <li><strong>13 juin</strong> — \"Les légendes du jazz\" — Salle des Festivals</li>\n                <li><strong>14 juin</strong> — \"Jazz & Co. Closing Night\" — Salle des Festivals</li>\n            </ul>\n        </section>\n\n        <section id=\"lieu\">\n            <h2>Lieu</h2>\n            <p>Salle des Festivals, 123 Rue de la Paix, 75002 Paris</p>\n        </section>\n\n        <section id=\"billetterie\">\n            <h2>Billetterie</h2>\n            <p>Billets disponibles sur place et en ligne. Prix : 20 € pour un jour, 40 € pour le week-end.</p>\n        </section>\n    </main>\n\n    <footer>\n        <p>© 2025 Jazz & Co. — Tous droits réservés</p>\n    </footer>\n</body>\n</html>",
+   "entry": "index.html",
+   "files": [
+    {
+     "name": "index.html",
+     "lang": "html",
+     "text": "<!DOCTYPE html>\n<html lang=\"fr\">\n<head>\n    <meta charset=\"UTF-8\">\n    <title>Jazz & Co. — Festival de jazz à Paris</title>\n    <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n    <header>\n        <h1>Jazz & Co.</h1>\n        <p>Un week-end de jazz à Paris, du 12 au 14 juin 2025</p>\n    </header>\n\n    <main>\n        <section id=\"programme\">\n            <h2>Programme</h2>\n            <ul>\n                <li><strong>12 juin</strong> — Ouverture : \"Les débuts du jazz\" — Salle des Festivals</li>\n                <li><strong>13 juin</strong> — \"Les légendes du jazz\" — Salle des Festivals</li>\n                <li><strong>14 juin</strong> — \"Jazz & Co. Closing Night\" — Salle des Festivals</li>\n            </ul>\n        </section>\n\n        <section id=\"lieu\">\n            <h2>Lieu</h2>\n            <p>Salle des Festivals, 123 Rue de la Paix, 75002 Paris</p>\n        </section>\n\n        <section id=\"billetterie\">\n            <h2>Billetterie</h2>\n            <p>Billets disponibles sur place et en ligne. Prix : 20 € pour un jour, 40 € pour le week-end.</p>\n        </section>\n    </main>\n\n    <footer>\n        <p>© 2025 Jazz & Co. — Tous droits réservés</p>\n    </footer>\n</body>\n</html>"
+    },
+    {
+     "name": "style.css",
+     "lang": "css",
+     "text": "body {\n    font-family: sans-serif;\n    margin: 0;\n    padding: 0;\n    background: #f4f4f4;\n    color: #333;\n}\n\nheader {\n    background: #222;\n    color: #fff;\n    padding: 20px;\n    text-align: center;\n}\n\nmain {\n    max-width: 800px;\n    margin: 20px auto;\n    padding: 20px;\n    background: #fff;\n    border-radius: 8px;\n}\n\nsection {\n    margin-bottom: 20px;\n}\n\nfooter {\n    text-align: center;\n    padding: 10px;\n    background: #222;\n    color: #fff;\n}"
+    },
+    {
+     "name": "script.js",
+     "lang": "js",
+     "text": "document.addEventListener('DOMContentLoaded', () => {\n    console.log('Festival chargé. Bonne écoute !');\n});"
+    }
+   ]
+  },
+  "kit": null,
+  "check": {
+   "id": "event",
+   "previewable": true,
+   "widths": {
+    "360": {
+     "visible": 21,
+     "text": 459,
+     "overflow": 0,
+     "bg": 0.9046611743911496,
+     "ink": 1,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 2,
+     "side": false,
+     "minLeft": 10
+    },
+    "768": {
+     "visible": 21,
+     "text": 459,
+     "overflow": 0,
+     "bg": 0.9046611743911496,
+     "ink": 1,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 2,
+     "side": false,
+     "minLeft": 10
+    },
+    "1280": {
+     "visible": 21,
+     "text": 459,
+     "overflow": 0,
+     "bg": 0.9046611743911496,
+     "ink": 1,
+     "serifDefault": false,
+     "lineHeight": 1.2,
+     "headingRatio": 2,
+     "side": false,
+     "minLeft": 10
+    }
+   },
+   "a11y": {
+    "lang": true,
+    "fields": 0,
+    "unlabelled": 0,
+    "buttons": 0,
+    "unnamed": 0,
+    "images": 0,
+    "noAlt": 0,
+    "broken": 0,
+    "contrast": 1,
+    "low": []
+   },
+   "features": {
+    "h1": true,
+    "cta": false,
+    "changes": false,
+    "clicked": 0,
+    "pass": false
+   },
+   "clicked": 0,
+   "errors": [],
+   "blocked": 0,
+   "renders": true,
+   "responsive": true,
+   "rubric": {
+    "layout": false,
+    "typography": false,
+    "spacing": false,
+    "responsive": true,
+    "dark": false
+   },
+   "design": 1,
+   "contrast": {
+    "light": 1,
+    "dark": 1,
+    "low": [],
+    "lowDark": []
+   },
+   "access": {
+    "lang": true,
+    "labels": true,
+    "buttons": true,
+    "images": true,
+    "contrast": true
+   },
+   "a11yScore": 5,
+   "dark": {
+    "bg": 0.905,
+    "ink": 1
+   }
+  }
  }
 ]

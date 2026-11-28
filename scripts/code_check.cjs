@@ -1,6 +1,6 @@
 // Runs canvas code documents in the real preview frame (/canvas/frame of a running Bird server) and reports, for
 // each: whether the page renders, its JavaScript errors (load, then one click on each of up to 6 buttons), the
-// requests the frame's CSP blocked (external resources the model asked for), horizontal overflow at 390, 768 and
+// requests the frame's CSP blocked (external resources the model asked for), horizontal overflow at 360, 768 and
 // 1280 px, a design rubric read from the computed styles (layout, typography, spacing, responsive, dark mode: one
 // point each, 0-5), and the features a scripted probe exercises (fill, Enter, toggles, sort, filter, chart). Nothing
 // is judged by eye: every number is counted from the browser's own events and computed styles.
@@ -12,7 +12,7 @@ const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
 
-const WIDTHS = [390, 768, 1280];
+const WIDTHS = [360, 768, 1280];
 
 async function bundler() {
   const file = path.join(__dirname, "..", "birds", "web", "static", "canvas-code.js");
@@ -122,6 +122,87 @@ function shapeOf() {
     headingRatio: Math.round((hs / fs) * 100) / 100,
     side,
     minLeft: Math.round(minLeft),
+  };
+}
+
+
+// accessibility basics and contrast, inside the page: lang, labelled fields, named buttons, alt texts, pictures that
+// did not load (blocked or missing), and the share of text drawn at a WCAG AA contrast against its own background
+function a11yOf() {
+  const b = document.body;
+  if (!b) return null;
+  const rgb = (c) => {
+    const m = String(c).match(/rgba?\(([^)]+)\)/);
+    if (!m) return null;
+    const v = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+    return { r: v[0], g: v[1], b: v[2], a: v.length > 3 ? v[3] : 1 };
+  };
+  const L = (c) => {
+    const f = (v) => {
+      v /= 255;
+      return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  };
+  const bgOf = (el) => {
+    for (let e = el; e; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      if (cs.backgroundImage && cs.backgroundImage !== "none") return null; // a gradient or a picture: not judged
+      const c = rgb(cs.backgroundColor);
+      if (c && c.a >= 0.9) return c;
+    }
+    return { r: 255, g: 255, b: 255, a: 1 };
+  };
+  const vis = (e) => {
+    const r = e.getBoundingClientRect();
+    const cs = getComputedStyle(e);
+    return r.width > 1 && r.height > 1 && cs.visibility !== "hidden" && cs.opacity !== "0";
+  };
+  const texts = [...b.querySelectorAll("*")].filter(
+    (e) => vis(e) && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim().length > 1),
+  );
+  let judged = 0;
+  let ok = 0;
+  const low = [];
+  for (const e of texts.slice(0, 200)) {
+    const cs = getComputedStyle(e);
+    const fg = rgb(cs.color);
+    const bg = bgOf(e);
+    if (!fg || !bg) continue;
+    judged++;
+    const a = L(fg);
+    const c = L(bg);
+    const ratio = (Math.max(a, c) + 0.05) / (Math.min(a, c) + 0.05);
+    const size = parseFloat(cs.fontSize);
+    const large = size >= 24 || (size >= 18.66 && Number(cs.fontWeight) >= 700);
+    if (ratio >= (large ? 3 : 4.5)) ok++;
+    else if (low.length < 4) low.push(`${e.tagName.toLowerCase()} ${ratio.toFixed(2)}`);
+  }
+  const name = (e) =>
+    (e.getAttribute("aria-label") || e.getAttribute("aria-labelledby") || e.getAttribute("title") || e.innerText || e.value || "").trim();
+  const fields = [...b.querySelectorAll("input, select, textarea")].filter(
+    (e) => !["hidden", "submit", "button", "reset"].includes(e.type) && vis(e),
+  );
+  const unlabelled = fields.filter(
+    (e) =>
+      !(e.labels && e.labels.length) && !e.getAttribute("aria-label") && !e.getAttribute("aria-labelledby") && !e.title,
+  ).length;
+  const buttons = [...b.querySelectorAll("button, [role=button]")].filter(vis);
+  const unnamed = buttons.filter((e) => !name(e)).length;
+  const imgs = [...b.querySelectorAll("img")];
+  const noAlt = imgs.filter((e) => !e.hasAttribute("alt")).length;
+  const broken = imgs.filter((e) => e.complete && e.naturalWidth === 0).length;
+  return {
+    lang: !!document.documentElement.getAttribute("lang"),
+    fields: fields.length,
+    unlabelled,
+    buttons: buttons.length,
+    unnamed,
+    images: imgs.length,
+    noAlt,
+    broken,
+    contrast: judged ? Math.round((ok / judged) * 100) / 100 : 1,
+    low,
   };
 }
 
@@ -301,8 +382,9 @@ async function probe(page, spec) {
       const r = await open(browser, base, html, w);
       const shape = await r.page.evaluate(shapeOf);
       row.widths[w] = shape;
-      if (shots && (w === 390 || w === 1280))
+      if (shots && (w === 360 || w === 1280))
         await r.page.screenshot({ path: path.join(shots, `${id}-${w}-light.png`), fullPage: false });
+      if (w === 1280) row.a11y = await r.page.evaluate(a11yOf);
       if (w === 1280) {
         const p = await probe(r.page, spec || {});
         row.features = p;
@@ -315,16 +397,17 @@ async function probe(page, spec) {
     // dark: the same page with the system in dark mode
     const d = await open(browser, base, html, 1280, "dark");
     const dark = await d.page.evaluate(shapeOf);
+    const darkA11y = await d.page.evaluate(a11yOf);
     if (shots) await d.page.screenshot({ path: path.join(shots, `${id}-1280-dark.png`), fullPage: false });
     d.errors.forEach((e) => errs.add(e));
     await d.ctx.close();
-    const d3 = await open(browser, base, html, 390, "dark");
-    if (shots) await d3.page.screenshot({ path: path.join(shots, `${id}-390-dark.png`), fullPage: false });
+    const d3 = await open(browser, base, html, 360, "dark");
+    if (shots) await d3.page.screenshot({ path: path.join(shots, `${id}-360-dark.png`), fullPage: false });
     await d3.ctx.close();
     row.errors = [...errs];
     row.blocked = blocked;
     const wide = row.widths[1280];
-    const narrow = row.widths[390];
+    const narrow = row.widths[360];
     row.renders = wide.visible >= 3;
     row.responsive = WIDTHS.every((w) => row.widths[w].overflow <= 1);
     row.rubric = {
@@ -335,6 +418,18 @@ async function probe(page, spec) {
       dark: dark.bg < 0.2 && (dark.ink == null || dark.ink > 0.4) && wide.bg > 0.4,
     };
     row.design = Object.values(row.rubric).filter(Boolean).length;
+    // accessibility basics (0-5): lang, labelled fields, named buttons, alt texts and no broken picture, contrast AA
+    // on at least 90 % of the text in light AND dark
+    const A = row.a11y || {};
+    row.contrast = { light: A.contrast, dark: darkA11y ? darkA11y.contrast : null, low: A.low, lowDark: darkA11y?.low };
+    row.access = {
+      lang: !!A.lang,
+      labels: !A.unlabelled,
+      buttons: !A.unnamed,
+      images: !A.noAlt && !A.broken,
+      contrast: (A.contrast ?? 0) >= 0.9 && (darkA11y?.contrast ?? 0) >= 0.9,
+    };
+    row.a11yScore = Object.values(row.access).filter(Boolean).length;
     row.dark = { bg: Math.round(dark.bg * 1000) / 1000, ink: dark.ink && Math.round(dark.ink * 1000) / 1000 };
     out.push(row);
   }
