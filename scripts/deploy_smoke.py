@@ -41,6 +41,8 @@ def main() -> int:
         del os.environ[key]
     os.environ["BIRD_SIGNING_SECRET"] = "smoke"
     os.environ["BIRD_DEMO_DELAY"] = "0"
+    os.environ["BIRD_ADMIN_CODE"] = "smoke-admin"  # the diagnostics (/api/health/full); /api/health stays public
+    admin = {"X-Bird-Admin": "smoke-admin"}
 
     t0 = time.perf_counter()
     entry = importlib.import_module("app")  # what Vercel loads: app.py -> `app`
@@ -52,8 +54,9 @@ def main() -> int:
     checks = {}
     body = {"messages": [{"role": "user", "content": "Prépare un mail de réponse à Camille à partir de la page https://example.org/demo/offre-fournisseur"}]}
     with TestClient(entry.app) as client:
-        health = client.get("/api/health").json()
+        health = client.get("/api/health/full", headers=admin).json()
         checks["demo_out_of_the_box"] = health["backend"] == "demo" and health["modes"]["user"] is True
+        checks["public_health_private"] = "backend" not in client.get("/api/health").json()
         index = client.get("/")
         checks["index_and_csp"] = (
             index.status_code == 200 and "default-src 'none'" in index.headers["content-security-policy"]
@@ -79,7 +82,7 @@ def main() -> int:
     os.environ["BIRD_MODEL"] = "bird-4b"
     os.environ["BIRD_API_KEY"] = "not-a-real-key"
     with TestClient(create_app_from_env()) as real:
-        health = real.get("/api/health").json()
+        health = real.get("/api/health/full", headers=admin).json()
         checks["server_mode"] = (
             health["backend"] == "completions" and health["model"] == "bird-4b" and health["modes"]["user"] is False
         )

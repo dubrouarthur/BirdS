@@ -544,6 +544,8 @@ def pick_scenario(text: str, has_attachment: bool = False) -> str:
     for name, keys in first:
         if any(k in low for k in keys):
             return name
+    if _DEMO_FUNCTION.search(low):
+        return "function"  # « Écris une fonction Python qui … »: code in the chat (the quick action « Code »)
     widget = widget_scenario(text)
     if widget:
         return widget
@@ -590,6 +592,12 @@ def demo_plan(text: str, lang: str) -> bool:
     kinds = {i.kind for i in taskplan.extract(text, lang, text)}
     return {"slides", "mail"} <= kinds
 
+
+# one function asked in a named language: a code block in the chat, never the generic « I am Bird » answer
+_DEMO_FUNCTION = re.compile(
+    r"\b(?:fonction|function|m[ée]thode|method)\b.{0,40}\b(?:python|javascript|js|typescript)\b|"
+    r"\b(?:python|javascript|js|typescript)\s+(?:function|method)\b"
+)
 
 _DEMO_CHART = re.compile(
     r"\b(?:graphiques?|graphes?|courbes?|diagrammes?|camemberts?|histogrammes?|charts?|graphs?|plots?)\b"
@@ -1066,6 +1074,61 @@ class _DemoRun:
                 "This is **demo mode**: this answer is written in advance, no model is running. "
                 "Try one of the examples (email, meeting minutes, slides, web research) to see the agent steps "
                 "and the resource meter.",
+            )
+        )
+
+    def scenario_function(self) -> None:
+        """One function, in Python (or JavaScript when named): written in advance and checked on known IBANs, the
+        same shape a live answer takes (the function, then how to use it). Scripted: says so."""
+        js = bool(re.search(r"\b(?:javascript|js|typescript)\b", self._last().lower()))
+        self.think(
+            "Une fonction seule : je l'écris, avec deux vérifications sur des IBAN connus.",
+            "A single function: I write it, with two checks on known IBANs.",
+        )
+        self.pause(0.4)
+        if js:
+            code = (
+                "```javascript\n"
+                "/** True if the IBAN is well formed: length and check digits (ISO 13616, mod 97). */\n"
+                "function ibanValid(iban) {\n"
+                "  const s = iban.replace(/\\s+/g, \"\").toUpperCase();\n"
+                "  if (!/^[A-Z0-9]{15,34}$/.test(s)) return false;\n"
+                "  const moved = s.slice(4) + s.slice(0, 4);\n"
+                "  let rest = 0;\n"
+                "  for (const c of moved) {\n"
+                "    const d = parseInt(c, 36).toString();\n"
+                "    for (const n of d) rest = (rest * 10 + Number(n)) % 97;\n"
+                "  }\n"
+                "  return rest === 1;\n"
+                "}\n\n"
+                "console.assert(ibanValid(\"FR76 3000 6000 0112 3456 7890 189\"));\n"
+                "console.assert(!ibanValid(\"FR76 3000 6000 0112 3456 7890 188\"));\n"
+                "```"
+            )
+        else:
+            code = (
+                "```python\n"
+                "def iban_valide(iban: str) -> bool:\n"
+                '    """Vrai si l\'IBAN est bien formé : longueur et clé de contrôle (ISO 13616, modulo 97)."""\n'
+                '    s = iban.replace(" ", "").upper()\n'
+                "    if not s.isalnum() or not 15 <= len(s) <= 34:\n"
+                "        return False\n"
+                "    s = s[4:] + s[:4]  # le pays et la clé passent à la fin\n"
+                '    return int("".join(str(int(c, 36)) for c in s)) % 97 == 1\n\n\n'
+                'assert iban_valide("FR76 3000 6000 0112 3456 7890 189")\n'
+                'assert not iban_valide("FR76 3000 6000 0112 3456 7890 188")\n'
+                "```"
+            )
+        self.finish(
+            self.t(
+                "Voici la fonction, avec deux vérifications sur des IBAN connus :\n\n" + code + "\n\n"
+                "Elle contrôle la forme et la clé, pas l'existence du compte. Pour une page qui l'utilise (un "
+                "formulaire avec aperçu en direct), demandez « Crée une page web qui vérifie un IBAN ».\n\n"
+                "Contenu scripté (mode démo : aucun modèle ne tourne).",
+                "Here is the function, with two checks on known IBANs:\n\n" + code + "\n\n"
+                "It checks the shape and the check digits, not that the account exists. For a page that uses it (a "
+                "form with a live preview), ask « Build a web page that checks an IBAN ».\n\n"
+                "Scripted content (demo mode: no model is running).",
             )
         )
 
@@ -2549,6 +2612,7 @@ class HarnessBackend:
             # ---- rich results independent of the model (birds/web/rescue.py): each card is sent as soon as its
             # tool returns, and kept to answer from if the model then fails
             live: list[tuple[int, Any, list[dict]]] = []
+            live_charts: list[dict] = []  # the charts drawn by a tool (public statistics), kept the same way
 
             def on_step_end(index: int, step) -> None:
                 ctx.emit(self._step_event(index + offset, step, lang))
@@ -2560,6 +2624,8 @@ class HarnessBackend:
                 if cards:
                     live.append((index + offset, step, cards))
                     ctx.emit({"type": "widget", "index": index + offset, "widgets": cards})
+                if isinstance(spec := getattr(step, "chart_spec", None), dict):
+                    live_charts.append(_plain(spec))
 
             hooks = Hooks(
                 on_token=lambda text: ctx.emit({"type": "delta", "content": text}),
@@ -2701,6 +2767,10 @@ class HarnessBackend:
                         # the model failed after a pre-called tool returned (a plain, crew or canvas turn): answer
                         # from its result, not an error
                         if not live or not self._rescue(live, request, ctx, rl):
+                            if live_charts:
+                                # no sentence can be written from a chart alone: the error card follows, with the
+                                # harness's data above it (the cards were sent as each tool returned)
+                                ctx.emit({"type": "partial", "charts": live_charts})
                             raise
                         return
                 if data_prep is not None:
