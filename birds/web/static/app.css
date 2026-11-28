@@ -10376,7 +10376,7 @@ ol.a4-list > li::before {
 }
 /* ==================================================================== end of « Modifier le graphique » */
 /* ==================================================================== lot 1 (28/11/2026): home, model state, errors
-   One promise under the title, the code first among the starters (quick-actions.js), « + Outils » in the message
+   One promise under the title, the presentation and the site first among the starters (quick-actions.js), « + Outils » in the message
    box, the model's real state on the pill and above the message box, its anchored menu, the welcome as a bottom
    sheet on phones. Tokens only. */
 
@@ -10397,9 +10397,10 @@ ol.a4-list > li::before {
   text-wrap: balance;
 }
 .starters {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
-/* « Site & mini-app »: the wide card, two columns and two rows, with its small preview */
+/* Présentation and Site & mini-app lead, side by side: two wide cards (two columns, two rows) with their drawing;
+   the quick actions follow on one row */
 .starters > li.is-featured {
   grid-column: span 2;
   grid-row: span 2;

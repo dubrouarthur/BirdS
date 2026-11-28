@@ -134,8 +134,8 @@ async function home(browser, opts) {
     };
   });
   check(
-    w.open && w.first === "site",
-    `${tag}: welcome opens, « Site & mini-app » first`,
+    w.open && w.first === "deck",
+    `${tag}: welcome opens, « Présentation » first`,
   );
   check(
     fr
@@ -184,7 +184,7 @@ async function home(browser, opts) {
       overflow: document.documentElement.scrollWidth - innerWidth,
     };
   });
-  check(m.first === "site", `${tag}: « Site & mini-app » is the first starter`);
+  check(m.first === "deck", `${tag}: « Présentation » is the first starter, « Site & mini-app » beside it`);
   check(
     m.visible >= 4,
     `${tag}: ${m.visible} starters visible above the message box`,

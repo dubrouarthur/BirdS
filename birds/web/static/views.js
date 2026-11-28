@@ -1565,6 +1565,24 @@ export function openWelcome({ focusLang } = {}) {
 // message box with a ready request and selects the part to make one's own (app.js pickSlash).
 
 // a browser window with a page and a phone beside it: a constant drawn here, never model output
+// the large cards' small drawings (no third-party asset): an A4 page, a 16:9 slide, a site on a laptop and a phone
+const DOC_THUMB =
+  '<svg class="starter-thumb" viewBox="0 0 120 72" aria-hidden="true" focusable="false">' +
+  '<rect class="st-win" x="30" y="1" width="54" height="70" rx="3"/>' +
+  '<rect class="st-hero" x="37" y="8" width="30" height="5" rx="2"/>' +
+  '<rect class="st-line" x="37" y="18" width="40" height="3" rx="1.5"/><rect class="st-line" x="37" y="24" width="36" height="3" rx="1.5"/>' +
+  '<rect class="st-line" x="37" y="30" width="38" height="3" rx="1.5"/>' +
+  '<rect class="st-btn" x="37" y="47" width="5" height="10" rx="1"/><rect class="st-btn" x="44" y="42" width="5" height="15" rx="1"/>' +
+  '<rect class="st-btn" x="51" y="38" width="5" height="19" rx="1"/><rect class="st-line" x="61" y="40" width="16" height="3" rx="1.5"/>' +
+  '<rect class="st-line" x="61" y="46" width="13" height="3" rx="1.5"/><rect class="st-line" x="37" y="62" width="28" height="3" rx="1.5"/></svg>';
+const DECK_THUMB =
+  '<svg class="starter-thumb" viewBox="0 0 120 72" aria-hidden="true" focusable="false">' +
+  '<rect class="st-win" x="8" y="6" width="104" height="60" rx="4"/>' +
+  '<rect class="st-hero" x="17" y="15" width="44" height="6" rx="2"/>' +
+  '<rect class="st-line" x="17" y="29" width="34" height="3" rx="1.5"/><rect class="st-line" x="17" y="36" width="30" height="3" rx="1.5"/>' +
+  '<rect class="st-line" x="17" y="43" width="32" height="3" rx="1.5"/>' +
+  '<path class="st-bar" d="M64 54 L76 42 L86 47 L101 28"/><rect class="st-btn" x="98" y="25" width="6" height="6" rx="3"/>' +
+  '<path class="st-bar" d="M64 56 H103"/></svg>';
 const SITE_THUMB =
   '<svg class="starter-thumb" viewBox="0 0 120 72" aria-hidden="true" focusable="false">' +
   '<rect class="st-win" x="1" y="1" width="92" height="64" rx="6"/><path class="st-bar" d="M1 13h92"/>' +
@@ -1574,6 +1592,8 @@ const SITE_THUMB =
   '<rect class="st-btn" x="61" y="48" width="24" height="9" rx="4.5"/>' +
   '<rect class="st-phone" x="98" y="22" width="21" height="44" rx="4"/><rect class="st-hero" x="102" y="30" width="13" height="10" rx="2"/>' +
   '<rect class="st-line" x="102" y="45" width="13" height="3" rx="1.5"/><rect class="st-line" x="102" y="51" width="9" height="3" rx="1.5"/></svg>';
+
+const THUMBS = { doc: DOC_THUMB, deck: DECK_THUMB, site: SITE_THUMB };
 
 function renderStarters() {
   const list = $("starters");
@@ -1600,7 +1620,7 @@ function renderStarters() {
             h("span", { class: "starter-title", "data-i18n": `qa.${a.key}`, text: t(`qa.${a.key}`) }),
             h("span", { class: "starter-desc", "data-i18n": `qa.${a.key}.p`, text: t(`qa.${a.key}.p`) }),
           ),
-          a.featured && svgFrom(SITE_THUMB),
+          a.featured && THUMBS[a.key] && svgFrom(THUMBS[a.key]),
         ),
       ),
     ),
