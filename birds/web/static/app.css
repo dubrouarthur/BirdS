@@ -2190,12 +2190,12 @@ details[open] > summary > .chev {
 .web-image:hover .web-image-title {
   text-decoration: underline;
 }
+/* the credit a free licence asks for, shown whole (author, licence, bank): on a 128 px phone tile one line with
+   an ellipsis kept only the author */
 .web-image-credit {
-  overflow: hidden;
   color: var(--muted);
   font-size: 0.72rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .web-image-host {
   display: flex;
