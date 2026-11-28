@@ -268,3 +268,12 @@ def test_a_patch_turn_drops_self_defined_variables_too():
     files = {f["name"]: f["text"] for f in codefiles.files_of(doc)}
     assert "var(--bg)" not in files["style.css"] and "h1{}" in files["style.css"]
     assert files["kit.css"] == K.kit_css()
+
+
+def test_demo_kit_page_takes_any_subject():
+    """A backslash in the subject (« C:\\1 ») was read as a group reference by re.sub: the demo turn crashed."""
+    from birds.web import canvas_demo
+
+    page = canvas_demo.kit_page(turn.Plan(mode="create", kind="code", aid="a1"), "Crée un minisite sur les lycaons",
+                                "Lycaons \\1 <b>")  # fmt: skip
+    assert "<title>Lycaons \\1 &lt;b&gt;</title>" in page
