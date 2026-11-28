@@ -528,21 +528,34 @@ OFFICE_AGENT_NO = [
 ]
 # ---------------------------------------------------------------- small modules (« card »): the user's own data
 CARD_YES = [  # (ask with its data, the kind the parsers must hint)
-    ("Fais une frise chronologique : 2015 création à Lyon, 2018 premier client export, 2021 levée de fonds", "timeline"),
+    (
+        "Fais une frise chronologique : 2015 création à Lyon, 2018 premier client export, 2021 levée de fonds",
+        "timeline",
+    ),
     ("frise : 2019 création, 2021 levée de fonds, 2024 ouverture de Lille", "timeline"),
     ("Make a timeline: 2016 founded, 2019 first export, 2023 Series A", "timeline"),
-    ("Compare ces offres :\n| Offre | Prix | Délai |\n|---|---|---|\n| A | 120 € | 4 h |\n| B | 95 € | 8 h |", "matrix"),
+    (
+        "Compare ces offres :\n| Offre | Prix | Délai |\n|---|---|---|\n| A | 120 € | 4 h |\n| B | 95 € | 8 h |",
+        "matrix",
+    ),
     ("Transforme en liste de tâches :\n- appeler le fournisseur\n- envoyer le devis\n- relancer Paul", "tasks"),
     ("fais une checklist : réserver la salle, envoyer l'invitation, commander le traiteur", "tasks"),
-    ("Pour et contre du télétravail : pour : moins de trajets, plus de calme ; contre : isolement, réunions longues",
-     "proscons"),
+    (
+        "Pour et contre du télétravail : pour : moins de trajets, plus de calme ; contre : isolement, réunions longues",
+        "proscons",
+    ),
     ("avantages et inconvénients :\n+ rapide\n+ pas cher\n- fragile\n- bruyant", "proscons"),
     ("Fais une fiche de chiffres clés : CA 2025 : 1,2 M€ ; marge : 18 % ; effectif : 45 salariés", "figures"),
     ("key figures: revenue: 3.4 M€; margin: 12 %; headcount: 80", "figures"),
-    ("Fais un glossaire :\nRGPD : règlement général sur la protection des données\nDPO : délégué à la protection des "
-     "données", "glossary"),
-    ("Fais un glossaire : RGPD : règlement général sur la protection des données ; CNIL : commission nationale",
-     "glossary"),
+    (
+        "Fais un glossaire :\nRGPD : règlement général sur la protection des données\nDPO : délégué à la protection des "
+        "données",
+        "glossary",
+    ),
+    (
+        "Fais un glossaire : RGPD : règlement général sur la protection des données ; CNIL : commission nationale",
+        "glossary",
+    ),
     ("mensualité d'un prêt de 200 000 € sur 20 ans à 3,5 %", "calc"),
     ("combien font 17 % de 3 450 € ?", "calc"),
     ("prix TTC de 1 200 € HT avec une TVA à 20 %", "calc"),
@@ -905,6 +918,15 @@ CANVAS_NO = [  # ordinary office prompts and questions about a document: never a
     "Fais un tableau des ventes par région",
     "Quels sont les avantages d'un tableau de bord ?",
     "Résume ce formulaire d'inscription",
+    # a page family named with another tool or file: not the code canvas (red team 28/11/2026, all opened it)
+    "Fais un tableau de bord mensuel en Excel",
+    "Crée un tableau de bord des ventes sous Excel",
+    "Fais un tableau de bord des ventes en xlsx",
+    "Fais un quiz en PDF pour mes élèves",
+    "Fais un tableau de bord Power BI",
+    "Crée un tableau de bord dans Google Sheets",
+    "Fais un kanban dans Notion",
+    "Crée une page produit sur Shopify pour mes bougies",
 ]
 # office prompts that ask for a script: no office file and no tool call to run (OFFICE_NO), but the code canvas is the
 # right place to write it, like « écris un script python qui renomme des fichiers » above
@@ -1076,9 +1098,13 @@ def anything(q: str) -> bool:
     """Any rich content at all: an intent (even only offered), a clock, an event card, a chart offer, pictures."""
     return bool(intents.detect(q, False, "fr") or clock.detect(q) or event_widget(q, NOW, detect_lang(q))
                 or chart_offered(q) or intents.images(q))  # fmt: skip
+
+
 def study_routed(q: str) -> bool:
     flipped = {**crew.RECIPES, "doc_research": {**crew.RECIPES["doc_research"], "auto": True}}
-    return crew.decide(q, mode="on").recipe == "doc_research" and crew.decide(q, recipes=flipped).recipe == "doc_research"
+    return (
+        crew.decide(q, mode="on").recipe == "doc_research" and crew.decide(q, recipes=flipped).recipe == "doc_research"
+    )
 
 
 def study_touched(q: str) -> bool:
@@ -1235,7 +1261,9 @@ def _data_frame():
         from birds.harness.analysis.profile import frame_of
         from birds.harness.analysis.table import read_table
 
-        _FRAME = frame_of(read_table(Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "data" / "ventes.csv"))
+        _FRAME = frame_of(
+            read_table(Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "data" / "ventes.csv")
+        )
     return _FRAME
 
 
@@ -1307,8 +1335,13 @@ if __name__ == "__main__":
         ("agent_study", STUDY_YES, STUDY_NO, study_routed, study_touched),
         ("maps_real", bench_maps.MAPS_REAL, bench_maps.MAPS_OFFICE_NO, bench_maps.correct, bench_maps.detected),
         ("maps_heldout", bench_maps.MAPS_HELDOUT, bench_maps.MAPS_HELDOUT_NO, bench_maps.correct, bench_maps.detected),
-        ("maps_category", [(q, k, n, m) for q, k, n, m in bench_maps.MAPS_CATEGORY], bench_maps.MAPS_CATEGORY_NO,
-         bench_maps.category_ok, bench_maps.category_touched),
+        (
+            "maps_category",
+            [(q, k, n, m) for q, k, n, m in bench_maps.MAPS_CATEGORY],
+            bench_maps.MAPS_CATEGORY_NO,
+            bench_maps.category_ok,
+            bench_maps.category_touched,
+        ),
         ("canvas", CANVAS_YES + CANVAS_CODE_FROM_OFFICE, CANVAS_NO + CANVAS_OFFICE_NO, canvas_opened, canvas_touched),
         ("canvas_edit", CANVAS_EDIT_YES, CANVAS_EDIT_NO, canvas_edited),
         ("quick_actions", QUICK_YES, [], quick_ok),
@@ -1316,14 +1349,23 @@ if __name__ == "__main__":
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
         ("data_analysis", DATA_YES, DATA_NO, data_planned),
         ("data_earlier", DATA_EARLIER_YES, DATA_EARLIER_NO, data_earlier, data_earlier_touched),
-        ("opendata", bench_opendata.OPENDATA_YES, bench_opendata.OPENDATA_NO, bench_opendata.started,
-         bench_opendata.touched),
+        (
+            "opendata",
+            bench_opendata.OPENDATA_YES,
+            bench_opendata.OPENDATA_NO,
+            bench_opendata.started,
+            bench_opendata.touched,
+        ),
         # every "no" of the other families, office prompts first: none may start an open-data card
         ("opendata_cross", [], opendata_cross_no(), bench_opendata.touched),
         ("finance", bench_finance.FINANCE_YES, bench_finance.FINANCE_NO, bench_finance.started, bench_finance.touched),
         # every "no" of the other families (office prompts, charts, maps, company and currency…): no market card
-        ("finance_cross", [], [q for q in opendata_cross_no() + bench_opendata.OPENDATA_NO
-                               if q not in bench_finance.OTHER_FAMILIES_YES], bench_finance.touched),
+        (
+            "finance_cross",
+            [],
+            [q for q in opendata_cross_no() + bench_opendata.OPENDATA_NO if q not in bench_finance.OTHER_FAMILIES_YES],
+            bench_finance.touched,
+        ),
     ):
         ok, n = bench(*args)
         total[0] += ok
