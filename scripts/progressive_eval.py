@@ -63,7 +63,9 @@ def texts(part: dict) -> list[str]:
     return out
 
 
-_LEAK = re.compile(r"\[(?!\^?\d{1,2}\])[^\]\n]{2,}\]|\bImage\s*:|^:::|\{\{|<[a-z_]{3,}>|\b(?:TODO|lorem)\b", re.I | re.M)
+_LEAK = re.compile(
+    r"\[(?!\^?\d{1,2}\])[^\]\n]{2,}\]|\bImage\s*:|^:::|\{\{|<[a-z_]{3,}>|\b(?:TODO|lorem)\b", re.I | re.M
+)
 _PROPER = re.compile(r"(?<=[\w,;:] )[A-ZÉÈÀÂÎ][\wÀ-ÿ'-]{2,}")
 
 
@@ -169,7 +171,10 @@ def run_one(post, n: int, kind: str, ask: str, label: str, reflexion: str) -> di
            "snapshots": sum(1 for e in events if e.get("type") == "canvas" and e.get("phase") == "stream"),
            "progress": list(dict.fromkeys(progress)), "error": next((e.get("code") for e in events
                                                                      if e.get("type") == "error"), None),
-           "chat": str(answer.get("content") or "")[:300]}  # fmt: skip
+           "chat": str(answer.get("content") or "")[:300],
+           # what each picture source answered for each search (birds.canvas.progressive.find_image)
+           "image_trace": [{k: e.get(k) for k in ("q", "found", "trace")} for e in events
+                           if e.get("type") == "canvas_image_trace"]}  # fmt: skip
     if doc:
         row.update(measure(doc, media))
         row["doc"] = doc

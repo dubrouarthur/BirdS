@@ -1340,7 +1340,8 @@ ol.cv-list > li::before {
   min-block-size: 420px;
   border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: repeating-conic-gradient(var(--surface) 0 25%, var(--bg) 0 50%) 0 0 / 16px 16px;
+  background: repeating-conic-gradient(var(--surface) 0 25%, var(--bg) 0 50%) 0
+    0 / 16px 16px;
   overflow: hidden;
 }
 .cv-stage:is([data-device="desktop"], [data-device="fit"]) {
@@ -1360,7 +1361,9 @@ ol.cv-list > li::before {
   transform-origin: top left;
 }
 .cv-stage:is([data-device="mobile"], [data-device="tablet"]) .cv-viewport {
-  box-shadow: 0 0 0 1px var(--line), 0 8px 28px rgb(0 0 0 / 0.12);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 8px 28px rgb(0 0 0 / 0.12);
 }
 .cv-frame {
   position: absolute;
@@ -1418,7 +1421,12 @@ ol.cv-list > li::before {
   border-radius: 12px;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   color: var(--accent);
-  font: 700 0.9rem/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font:
+    700 0.9rem/1 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
 }
 .cv-build-lines {
   display: grid;
@@ -2035,7 +2043,8 @@ ol.cv-list > li::before {
   text-align: end;
   font-variant-numeric: tabular-nums;
   color: var(--t-muted);
-  background: radial-gradient(circle, var(--t-hair) 1px, transparent 1.4px) 0 70% / 6px 6px repeat-x;
+  background: radial-gradient(circle, var(--t-hair) 1px, transparent 1.4px) 0
+    70% / 6px 6px repeat-x;
   background-clip: padding-box;
 }
 .cv-toc-page:empty {
@@ -2540,7 +2549,8 @@ ol.cv-list > li::before {
   content: "";
   inline-size: 8px;
   block-size: 14px;
-  background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.6px) 0 0 / 4px 4px;
+  background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.6px) 0
+    0 / 4px 4px;
   opacity: 0.8;
 }
 .cv-grip:hover {
@@ -2586,21 +2596,28 @@ ol.cv-list > li::before {
   );
 }
 .cv-veil-foot {
-  background: linear-gradient(180deg, transparent 0%, rgb(0 0 0 / 0.15) 50%, rgb(0 0 0 / 0.78) 100%);
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgb(0 0 0 / 0.15) 50%,
+    rgb(0 0 0 / 0.78) 100%
+  );
 }
 .cv-credit-top {
   position: absolute;
   inset-block-start: 2.2cqi;
   inset-block-end: auto;
   inset-inline-start: auto;
-  padding: 0;
-  background: none;
+  /* a soft pill: the credit stays legible on a bright real photo (a sunlit forest, snow) as on a dark one */
+  padding: 0.2em 0.65em;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.5);
   font-size: max(0.85cqi, 9px) !important;
   inset-inline-end: 5.6cqi;
   max-inline-size: 60%;
   z-index: 1;
   font-size: 0.85cqi;
-  color: rgb(255 255 255 / 0.85);
+  color: #fff;
   text-align: end;
 }
 .cv-credit-top a {
@@ -2818,7 +2835,9 @@ ol.cv-list > li::before {
   max-inline-size: 49.5cqi;
 }
 .cv-L-quote .cv-quote p {
-  font: italic 400 3.3cqi/1.22 Georgia, serif;
+  font:
+    italic 400 3.3cqi/1.22 Georgia,
+    serif;
 }
 
 /* figure: one giant number */
@@ -2964,10 +2983,20 @@ ol.cv-list > li::before {
   display: grid;
   grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr));
 }
-.cv-steps.n2, .cv-cards.n2, .cv-cards.n4 { --n: 2; }
-.cv-steps.n4 { --n: 4; }
-.cv-steps.n5 { --n: 5; }
-.cv-steps.n6 { --n: 6; }
+.cv-steps.n2,
+.cv-cards.n2,
+.cv-cards.n4 {
+  --n: 2;
+}
+.cv-steps.n4 {
+  --n: 4;
+}
+.cv-steps.n5 {
+  --n: 5;
+}
+.cv-steps.n6 {
+  --n: 6;
+}
 .cv-steps {
   position: relative;
   align-self: stretch;
@@ -3086,8 +3115,12 @@ ol.cv-list > li::before {
   gap: 1.9cqi;
   align-self: stretch;
 }
-.cv-grid.n2 { --n: 2; }
-.cv-grid.n4 { --n: 4; }
+.cv-grid.n2 {
+  --n: 2;
+}
+.cv-grid.n4 {
+  --n: 4;
+}
 .cv-grid .cv-img {
   margin: 0;
   block-size: 30.75cqi;
@@ -3134,7 +3167,9 @@ ol.cv-list > li::before {
   overflow: hidden;
   border-radius: 8px;
   background: var(--d-dark);
-  box-shadow: 0 1px 2px rgb(18 26 46 / 0.12), 0 8px 18px -12px rgb(18 26 46 / 0.5);
+  box-shadow:
+    0 1px 2px rgb(18 26 46 / 0.12),
+    0 8px 18px -12px rgb(18 26 46 / 0.5);
 }
 .cv-dthumb img {
   position: absolute;
@@ -3152,7 +3187,11 @@ ol.cv-list > li::before {
 .cv-dthumb-veil {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, transparent 20%, color-mix(in srgb, var(--d-dark) 90%, transparent));
+  background: linear-gradient(
+    180deg,
+    transparent 20%,
+    color-mix(in srgb, var(--d-dark) 90%, transparent)
+  );
 }
 .cv-dthumb-bar {
   position: absolute;

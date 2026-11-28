@@ -1331,7 +1331,7 @@ Ce qui reste, constaté franchement :
   une photo du Mont-Saint-Michel » : recherche faite, 0 image). Les résultats de recherche ne portent plus de
   vignettes depuis la nouvelle chaîne SearXNG → Brave. Le routeur choisit bien `images` sur les suites ; il faut
   une source d'images sous licence libre (Wikimedia Commons via `canvas/images.search_commons`) avec auteur et
-  licence affichés. C'est le prochain chantier.
+  licence affichés. **Fait le 28/11/2026** (CANVAS § 12) : `backends.free_pictures`, 2 photos Commons CC BY-SA vérifiées en production.
 - `chart_poll` : une réponse sourcée (56 % / 44 %), sans refus, mais sans courbe cette fois (« avant », elle avait
   tracé ; tour de recherche de 30 s, variance du modèle). Le rappel de graphique n'a pas de générations propres.
 - `typo_hugo` : non expliqué. Wikipédia limite les appels depuis cet environnement (HTTP 429), donc non vérifiable

@@ -499,3 +499,84 @@ bac à sable : `ConnectError`) ; la capture d'un emplacement d'image en producti
 capturée) a été faite sur le serveur de démonstration en simulant l'échec (bureau clair, téléphone sombre).
 Configuration : `BIRD_PEXELS_API_KEY` (clé gratuite, pexels.com/api) donne une source d'images à quota par clé,
 non limitée par l'adresse partagée ; c'est le levier principal pour que les emplacements se remplissent.
+
+## 12. Images libres de droits : les causes mesurées, corrigées à la racine (28/11/2026)
+
+Retour répété : « il manque encore souvent des images dans les prez ». Mesure d'abord, sur un jeu **fixe** de
+38 requêtes (`scripts/image_eval.py` : FR et EN, animaux, lieux, métiers, objets, sujets abstraits, et une
+« statistique » qui ne doit donner aucune photo), passées au chemin de production (`images.search_web` ici,
+`POST /api/canvas/image` en production, une requête toutes les 5 s, ou par paquets de 8 comme une présentation).
+Chaque recherche journalise ce que chaque source a répondu (`images.tracing`, renvoyé par l'endpoint et, pour les
+présentations progressives, dans l'évènement `canvas_image_trace`) : plus de supposition.
+
+**Causes trouvées dans la trace de production** (avant correction) :
+
+1. **Wikimedia Commons refusait tout.** Son API donne désormais les vignettes sur `thumb.wikimedia.org/…?utm_source=…`
+   au lieu de `upload.wikimedia.org` : lu comme « pas un fichier Commons », chaque résultat était rejeté
+   (« Paris skyline » : 10 résultats, 10 rejetés `licence`). Corrigé : `office_media.wikimedia_upload` (hôte et
+   paramètres de suivi normalisés), aussi pour les images des fichiers .pptx/.docx de recherche.
+2. **Les originaux Openverse (Flickr surtout) ne se téléchargent pas depuis l'hébergeur** (`ConnectError` sur
+   `live.staticflickr.com` pour 7 à 10 résultats sur 10) alors que l'API répond. Corrigé : la copie d'Openverse
+   (`/thumb/?full_size=true`, même image, même licence) est essayée ensuite ; depuis l'hébergeur elle répond 406
+   pour l'instant, donc c'est Commons (réparé) qui prend le relais. La trace nomme chaque copie refusée et son hôte.
+3. **Un échec passager était mémorisé une heure** (cache des recherches) : une minute de refus réseau devenait
+   une heure sans image. Corrigé : seul un « rien » dû aux résultats eux-mêmes (licence, sujet, taille) est gardé ;
+   un refus réseau, un 429, l'échéance ou la limite des regards du modèle ne le sont plus.
+4. **Requêtes françaises sur une banque anglophone** (« chaton heureux » : 1 résultat Openverse, 0 Commons).
+   Échelle de requêtes : telle qu'écrite → sans les mots qui ne se photographient pas (aussi en français :
+   « heureux », « moderne ») → plus courte → les mots anglais que le modèle a donnés (`also=` ; le plan progressif
+   et la génération unique écrivent déjà leurs requêtes d'image en anglais : le modèle décide) → pour le français, le
+   nom principal seul (filet déterministe). Commons, multilingue, répond aux mots français.
+5. Autres : le `Retry-After` de l'API est respecté (Wikimedia demande 4 s, la seconde tentative à 1,2 s était
+   toujours refusée ; plafond 4 s), la source qui vient de répondre 429 est interrogée en second, et l'endpoint
+   envoie le contact de l'exploitant dans le User-Agent Wikimedia (sa politique).
+
+**Chat.** « montre-moi une photo du Mont-Saint-Michel » donnait 0 image (SearXNG → Brave ne porte plus de
+vignettes, HARNESS § 19). Quand des images sont demandées et que le web n'en donne pas, Bird cherche dans les banques
+libres (`backends.free_pictures`, 2 images, 6 s au plus) : titre, **auteur — licence — banque**, lien source, servies
+par le proxy signé `/api/img` (le navigateur ne contacte aucun tiers). Section « Images libres de droits » avec sa
+note (FR/EN). Vérifié en production : 2 photos Commons CC BY-SA 4.0 (avant : 0).
+
+### Mesure avant / après (même jeu de 38 requêtes, `docs/measures/image-eval-2026-11-28-*.json`)
+
+| Où | Trouvées (37 demandes photo) | Licence libre vérifiée | Mot du sujet dans le titre | Banques | Médiane / p90 | Statistique sans photo |
+| --- | --- | --- | --- | --- | --- | --- |
+| Production, avant (e023e14), 1 / 5 s | 32/37 | 32/32 | 32/32 | Openverse 27, Commons 5 | 0,70 s / 1,44 s | oui |
+| Production, avant, paquets de 8 | 32/37 | 32/32 | 32/32 | Openverse 27, Commons 5 | 0,68 s / 0,97 s | oui |
+| **Production, après (a921d1f), 1 / 5 s** | **37/37** | 37/37 | 37/37 | Openverse 26, **Commons 11** | 0,75 s / 1,54 s | oui |
+| **Production, après, paquets de 8** | **37/37** | 37/37 | 37/37 | — | 0,75 s | oui |
+| Ici (bac à sable), avant | 33/37 | 33/33 | 32/33 | Openverse 33 | 2,15 s / 6,23 s | oui |
+| Ici, après | 36/37 | 36/36 | 35/36 | Openverse 36 | 0,78 s / 5,55 s | oui |
+
+Manquées avant, en production : « chaton heureux », « dauphin », « Paris skyline », « Mont-Saint-Michel »,
+« électricien au travail » ; toutes trouvées après. Ici, « électricien au travail » reste manquée (Commons limite ce
+bac à sable en 429 : l'échéance de 12 s passe avant le nom seul). Le critère « mot du sujet dans le titre » est
+large : à l'œil, 3 à 4 réponses sont des homonymes ou hors sujet dans les deux versions (« Albatros » → un avion,
+« cyclist delivering food » → une arme saisie, « Lyon vieille ville » → un plan ancien). Dans les présentations, le
+modèle regarde chaque candidate (`vision_judge`) et écarte ces cas ; la recherche manuelle « Chercher une image »
+n'a pas ce regard.
+
+Présentations progressives en direct : **non mesurées après correction** — le serveur du modèle était en erreur
+(`endpoint_down`) au moment de la mesure. `scripts/progressive_eval.py` enregistre maintenant la trace des images
+(`image_trace`) ; à relancer dès que le modèle répond.
+
+Captures regardées : `tests/e2e/canvas_images.spec.js` (galerie de démonstration dont chaque image est remplacée par
+la vraie réponse serveur de `scripts/image_fixture.py` : 5 photos Openverse/Commons, crédit auteur — licence —
+banque et lien source sur chaque diapositive, images en `blob:`, aucune requête tierce, le .pptx porte 7 images et
+les 5 crédits), 1280 px et 360 px, clair et sombre. Le crédit en haut des photos plein cadre a désormais une pastille
+sombre : il restait illisible sur une photo claire (forêt ensoleillée). Les emplacements « Image à ajouter »
+(Chercher / Importer) sont inchangés.
+
+### Actions du propriétaire
+
+1. **Relancer le serveur du modèle** (console Hugging Face, Inference Endpoints) : il répond `endpoint_down`, ce
+   qui bloque toute génération (et la mesure en direct des présentations).
+2. **Clé Pexels** (`BIRD_PEXELS_API_KEY`, gratuite sur pexels.com/api) : une troisième banque à quota par clé, non
+   partagée avec les autres clients de l'hébergeur. Déjà prise en charge, interrogée après Openverse et Commons.
+3. **Identifiants Openverse** (enregistrement d'une application, api.openverse.org/v1/auth_tokens/register) :
+   relèvent la limite anonyme par adresse. Non branchés dans ce lot (aucun 429 Openverse vu dans les traces de
+   production) ; à faire si la trace en montre.
+4. **SearXNG** : rien à redéployer pour ce lot. Les moteurs `openverse` et `wikicommons.images` sont déjà actifs
+   dans `deploy/searxng/settings.yml` ; ils ne donnent pas la licence, donc Bird ne s'en sert pas pour des images à
+   publier. Piste si les originaux Flickr restent refusés à l'hébergeur : le proxy d'images de SearXNG (route
+   `/image`, signée par `SEARXNG_SECRET`) depuis l'adresse de l'instance.
