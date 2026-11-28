@@ -20,7 +20,7 @@
   .stars circle { fill: #ffffff; }
   .trail { position: absolute; inset: 0; width: 100%; height: 100%; }
   .trail path { fill: none; stroke-linecap: round; }
-  .bird { position: absolute; left: 53%; top: 10.5%; width: 38%; filter: drop-shadow(0 0 calc(var(--u) * 4) rgba(143, 179, 255, 0.55)); }
+  .bird { position: absolute; left: 55%; top: 9.5%; width: 35%; filter: drop-shadow(0 0 calc(var(--u) * 4) rgba(143, 179, 255, 0.55)); }
   .bird path { fill: var(--ink); }
   .top { position: absolute; left: 7%; top: 5.5%; display: flex; align-items: center; gap: calc(var(--u) * 1.6); }
   .top svg { height: calc(var(--u) * 5.4); }
@@ -34,6 +34,7 @@
   h1 em { font-family: "Bitstream Charter", "DejaVu Serif", Georgia, serif; font-style: italic; font-weight: 400; color: var(--blue); letter-spacing: -0.01em; }
   .lead { font-size: calc(var(--u) * 3.1); line-height: 1.38; color: var(--soft); max-width: 92%; }
   .lead b { color: var(--ink); font-weight: 600; }
+  .lead .nw { white-space: nowrap; }
   .row { display: flex; align-items: stretch; gap: calc(var(--u) * 2); margin-top: calc(var(--u) * 1); }
   .when { display: flex; align-items: center; gap: calc(var(--u) * 2); flex: 1; padding: calc(var(--u) * 2) calc(var(--u) * 2.6) calc(var(--u) * 2) calc(var(--u) * 2);
     border-radius: calc(var(--u) * 2); background: rgba(242, 244, 248, 0.09); border: 1px solid rgba(242, 244, 248, 0.2); }
@@ -77,12 +78,12 @@
   <div class="main">
     <p class="kicker">Soirée de lancement</p>
     <h1>Le 15 décembre,<br>Bird prend<br>son <em>envol.</em></h1>
-    <p class="lead">L'IA <b>légère</b> qui s'installe <b>où vous voulez</b> : chez vous, dans votre entreprise, sur l'énergie de votre choix. <b>Sans abonnement.</b></p>
+    <p class="lead"><b>Des petits modèles pour de vrais usages.</b> Vos mails, présentations, documents et recherches, avec <b class="nw">4× moins d'électricité</b>.</p>
     <div class="row">
       <div class="when"><div class="cal"><small>déc.</small><strong>15</strong></div><div class="txt">Mardi 15 décembre · 19&nbsp;h<span>Découvrez Bird en avant-première</span></div></div>
       <div class="cta">Je m'inscris<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h11M11 5l5 5-5 5"/></svg></div>
     </div>
-    <div class="pills"><span class="pill">Légère</span><span class="pill">Libre d'installer</span><span class="pill">Vos données chez vous</span></div>
+    <div class="pills"><span class="pill">Petit, exprès</span><span class="pill">Taillé pour le bureau</span><span class="pill">Vous gardez la main</span></div>
   </div>
 </div>
 <script>
