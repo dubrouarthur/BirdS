@@ -1,0 +1,10 @@
+0.00.015.232 I srv  llama_server: initializing ...
+0.00.015.268 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.015.409 I srv  init_listene: The UI is disabled
+0.00.015.425 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.017.596 I srv    load_model: loading model '/Users/vous/.bird/models/Bird-S-4B-GGUF/Bird-S-4B-Q8_0.gguf'
+0.01.975.064 I cmn          init: llama threadpool init, n_threads = 4
+0.02.626.674 I srv    load_model: loaded multimodal model, '/Users/vous/.bird/models/Bird-S-4B-GGUF/mmproj-bird-s-4b-f16.gguf'
+0.02.967.749 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 16384, kv_unified = 'true'
+0.02.970.011 I srv  server_run_i: model loaded
+0.02.970.031 I srv  server_on_li: listening on http://127.0.0.1:8080

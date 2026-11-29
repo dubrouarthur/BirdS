@@ -24,10 +24,40 @@ installateurs, y compris dans WSL. Bird local dit au démarrage quelle recherche
 à installer de plus). Le script lit la carte (`nvidia-smi`) et règle vLLM sur sa mémoire : 8 à 11 Go → la version compacte
 `adubrou/Bird-S-4B-FP8` (5,5 Go, FP8 natif de vLLM ; cartes Ampere ou plus récentes, accès vérifié après la connexion
 Hugging Face), sinon poids en 8 bits au chargement (`--quantization fp8`), contexte de 8 192 jetons, 12 à 16 Go → contexte de 16 384, au-delà → réglages par défaut ;
-moins de 6 Go → il le dit et propose un serveur existant. Sans carte NVIDIA, il n'installe pas vLLM (qui ne
-démarrerait pas) et se branche sur LM Studio ou Ollama s'ils tournent. Une fois le modèle prêt, il vérifie que la
+moins de 6 Go → il le dit et propose un serveur existant. Une fois le modèle prêt, il vérifie que la
 mémoire de la carte est bien occupée (« Accélération graphique active ») et lance Bird avec `--measure-gpu` :
 l'empreinte de chaque réponse est mesurée sur votre carte.
+
+**Mac, ou PC sans carte NVIDIA : llama.cpp.** vLLM demande une carte NVIDIA ; sans elle, le script fait tourner Bird
+avec llama.cpp et la version GGUF du modèle (`adubrou/Bird-S-4B-GGUF`), avec la même connexion Hugging Face.
+
+| Machine | llama.cpp | Ce qui calcule |
+|---|---|---|
+| Mac à puce Apple (M1 à M4) | `macos-arm64` | la puce graphique (Metal), toutes les couches (`-ngl 99`) |
+| Mac Intel | `macos-x64` | le processeur — lent |
+| Linux / WSL avec une puce graphique vue par Vulkan | `ubuntu-vulkan-x64` / `arm64` | la puce graphique (Vulkan) |
+| Linux / WSL sans puce graphique | `ubuntu-x64` / `arm64` | le processeur — lent |
+
+- **Fichier selon la mémoire** (`sysctl hw.memsize` sur Mac, `/proc/meminfo` sous Linux) : Q8_0 (4,5 Go, 97,6 % du
+  modèle complet sur birds-bench) ; sous 8 Go, Q5_K_M (3,1 Go, 93,5 %). `BIRD_GGUF=Q5_K_M` pour choisir. La vision
+  (`mmproj`, 0,7 Go) est toujours là. Contexte : 8 192 jetons, 16 384 à partir de 16 Go.
+- **llama.cpp officiel, épinglé** : la release `b12400` de github.com/ggml-org/llama.cpp, dont la somme SHA-256 de
+  chaque archive est inscrite dans le script ; une archive à la somme fausse est supprimée sans être ouverte. Tout va
+  dans `~/.bird/llama.cpp` : ni sudo, ni PATH, ni fichier du shell. Sur macOS, la quarantaine est retirée de ce dossier
+  seulement. Repli : `brew install llama.cpp` si Homebrew est déjà là.
+- **Le modèle** dans `~/.bird/models` (place disque vérifiée avant ; un téléchargement interrompu reprend).
+- **Le serveur** : `llama-server` sur `127.0.0.1:8080` seulement, `--jinja` (appels d'outils), `--alias Bird-S-4B`,
+  sans page web ni réseau (`--no-ui --offline`), avec une clé aléatoire (`~/.bird/llama.key`, 0600) que Bird local
+  reçoit par son environnement (`BIRD_LOCAL_VLLM_KEY`), jamais sur une ligne de commande. Une ligne par étape réelle
+  du chargement ; un arrêt est expliqué (port pris, mémoire, pilote Vulkan, fichier abîmé). Les réglages qui ont
+  démarré sont retenus (`~/.bird/llama.conf`) ; si la puce graphique refuse, contexte réduit puis processeur.
+  `sh ~/.bird/stop.sh` l'arrête avec Bird (`~/.bird/llama.pid`). Bird local reconnaît llama.cpp et règle ses sorties
+  structurées (`json_schema`) ; un message trop long pour le contexte est dit comme tel.
+- **La vitesse, honnêtement.** Sur une puce Apple, les calculs passent par Metal, bien plus vite que sur le processeur. Sur le processeur, il marche mais
+  lentement : mesuré sur 4 cœurs Xeon (Q8_0), 5 à 7 jetons par seconde, une réponse avec un outil en 30 s à 1 min 30 ;
+  le script le dit avant de démarrer.
+
+Panneau final : « Modèle : Bird-S-4B (Q8_0) · Apple M2 · Metal ».
 
 **Suivi du démarrage.** Environ 25 Go libres sont vérifiés avant tout téléchargement. Le modèle (~8 Go) se télécharge
 une seule fois, avec sa barre de progression, puis une barre suit les étapes réelles de vLLM lues dans son journal
@@ -166,6 +196,10 @@ planter sur une console cp1252.
 
 - `tests/test_local.py` : Host, origines, CORS et prévalidation PNA, code (forme, comparaison, verrouillage), limite de
   débit, CSP hébergée, sonde vLLM simulée (modèle choisi, sorties structurées, panne, clé), commande.
+- `tests/test_install_llamacpp.py` : `install.sh` sans NVIDIA, joué dans sh avec de faux `uname`/`sysctl`/`curl` : Mac
+  à puce Apple (Metal, aussi sous Rosetta), Mac Intel et Linux (processeur), Vulkan, mémoire faible → Q5_K_M, sommes
+  SHA-256 (archive fausse jamais ouverte), ni sudo ni PATH, clé 0600, étapes lues dans un vrai journal de llama-server,
+  raisons d'arrêt ; sonde de Bird local face à llama.cpp (`json_schema` d'abord).
 - `tests/js/local.test.mjs` : code, stockage, routage des requêtes, images, sonde et appairage (fetch simulé),
   bascule de mode dans `core.js`, parité FR/EN.
 - `tests/e2e/bird_local.spec.js` : un faux serveur compatible OpenAI (`tests/fixtures/fake_vllm.py`), Bird local et une
@@ -199,6 +233,17 @@ lock after 8 wrong codes a minute, the right code included); the code is kept in
 sees a local conversation, not even from a new tab without the code (it asks the machine, which asks for the code).
 A model server down behind Bird local gets its own card with the `vllm serve` command; Safari users are told to open
 http://127.0.0.1:8765 directly. Energy is estimated for your machine from tokens, or measured with `--measure-gpu`.
+
+Mac, or a PC without an NVIDIA card: `install.sh` runs Bird with llama.cpp and the GGUF build
+(`adubrou/Bird-S-4B-GGUF`, same Hugging Face login): Metal on Apple Silicon (`-ngl 99`), the processor on an Intel Mac
+or a Linux/WSL machine (Vulkan when a real graphics chip is seen). Q8_0 (4.5 GB, 97.6 % of the full model), Q5_K_M
+under 8 GB of memory (`BIRD_GGUF`), vision included; 8,192 tokens of context, 16,384 from 16 GB. The official
+llama.cpp release `b12400` is pinned with each archive's SHA-256 in the script, kept in `~/.bird/llama.cpp` (no sudo,
+no PATH change; macOS quarantine lifted from that folder only; Homebrew as a fallback only if present).
+`llama-server` listens on 127.0.0.1:8080 only, with a random key (`~/.bird/llama.key`, 0600) passed to Bird local
+through its environment; working settings are kept in `~/.bird/llama.conf`; `stop.sh` stops it too. On a processor it
+works but slowly (measured on 4 Xeon cores, Q8_0: 5 to 7 tokens a second, 30 s to 1 min 30 for a turn with a tool),
+and the installer says so first. Final panel: « Model: Bird-S-4B (Q8_0) · Apple M2 · Metal ».
 
 My computer · beta: Settings → « My computer » (only when the chat is linked to Bird local, or on the page it serves)
 lists the folders Bird may read, **read only**, with nothing leaving the computer; « Add a folder » takes a full path

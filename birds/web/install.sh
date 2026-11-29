@@ -7,7 +7,9 @@
 #   2. récupère Bird dans ~/.bird/app (ou le met à jour) et l'installe dans son environnement Python (~/.bird/venv) ;
 #   3. installe vLLM dans un second environnement (~/.bird/vllm-venv), vous connecte à Hugging Face (hf auth login)
 #      si besoin, et sert le modèle sur http://127.0.0.1:8000 (sauf si un serveur tourne déjà ou si BIRD_VLLM_URL
-#      désigne le vôtre), puis lui pose une première question ;
+#      désigne le vôtre), puis lui pose une première question ; sans carte NVIDIA (Mac, ou PC sans NVIDIA), llama.cpp
+#      (release officielle épinglée, somme SHA-256 vérifiée, dans ~/.bird/llama.cpp) et la version GGUF du modèle
+#      (~/.bird/models) sur http://127.0.0.1:8080 : Metal sur un Mac à puce Apple, sinon le processeur (ou Vulkan) ;
 #   4. démarre Bird sur http://127.0.0.1:8765, uniquement sur votre machine, et ouvre le navigateur.
 # Rien n'est envoyé ailleurs : le modèle, vos messages et les outils tournent chez vous.
 #
@@ -152,7 +154,9 @@ fi
 "$VENV/bin/python" -m pip install -q -r "$APP/requirements.txt" "uvicorn[standard]"
 ok "Bird installé dans $APP"
 
-up() { curl -fsS -m 3 "$1/models" >/dev/null 2>&1; }
+# up URL : le serveur du modèle répond ; avec sa clé (MODEL_HDR : un fichier d'en-tête, jamais la clé en argument)
+MODEL_HDR=""; MODEL_KEY_FILE=""; MODEL_LABEL=""
+up() { curl -fsS -m 3 ${MODEL_HDR:+-H "@$MODEL_HDR"} "$1/models" >/dev/null 2>&1; }
 
 # WSL : le disque Linux est un fichier sur le disque C: de Windows ; s'il est plein, c'est là qu'il faut faire de la place
 in_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
@@ -339,6 +343,332 @@ install_failed() {
   die "L'installation de vLLM a échoué. Détail : $LOGS/vllm-install.log"
 }
 
+# ---- 3 bis. sans carte NVIDIA : llama.cpp et la version GGUF de Bird (Mac à puce Apple avec Metal, Mac Intel, Linux
+# et WSL sur le processeur, ou Vulkan sous Linux). Tout reste dans ~/.bird : ni sudo, ni PATH, ni fichier du shell.
+LLAMA_TAG=b12400  # épinglé : une release officielle précise de github.com/ggml-org/llama.cpp (14 novembre 2026)
+LLAMA_DIR="$BIRD_HOME/llama.cpp"
+LLAMA_PORT="${LLAMA_PORT:-8080}"
+LLAMA_CONF="$BIRD_HOME/llama.conf"  # les réglages llama.cpp qui ont démarré : machine|fichier|accélération|contexte
+LLAMA_KEY_FILE="$BIRD_HOME/llama.key"  # la clé de l'API locale (0600), jamais sur une ligne de commande
+LLAMA_ALIAS="Bird-S-4B"
+GGUF_REPO="${BIRD_GGUF_REPO:-adubrou/Bird-S-4B-GGUF}"
+GGUF_DIR="$BIRD_HOME/models/Bird-S-4B-GGUF"
+MMPROJ_FILE="mmproj-bird-s-4b-f16.gguf"  # la vision (images en entrée)
+
+# llama_sha ARCHIVE : la somme SHA-256 de chaque archive de la release épinglée, relevée en la téléchargeant ; une
+# archive sans somme ici n'est jamais lancée
+llama_sha() {
+  case "$1" in
+    llama-b12400-bin-macos-arm64.tar.gz) echo e159aeb1384686b037dd2992eef6c11989e362ccfa0b7dfbe7cbc21b8fcbb4e8 ;;
+    llama-b12400-bin-macos-x64.tar.gz) echo ea04d501b8a2806dde2a25302c7cea7970eb82b8cead4ce6780ea3c250feeb4c ;;
+    llama-b12400-bin-ubuntu-x64.tar.gz) echo 2fc619d367f6a6bed8a0d2436c25d33eab1b60167ccef4906147d7d3a6ad3020 ;;
+    llama-b12400-bin-ubuntu-arm64.tar.gz) echo 0e48d337c4f36c37b8e3de356599c4016d3e2f1322b5b3d144e5be5246babaa5 ;;
+    llama-b12400-bin-ubuntu-vulkan-x64.tar.gz) echo 0ec5e9e324d6667ad57a8880274f824d54b072cff06f857c20857c1be87fec46 ;;
+    llama-b12400-bin-ubuntu-vulkan-arm64.tar.gz) echo dc7d5715b71d1e291267eebec37276af3dc7fc2998a6115a436833de5c12a212 ;;
+    *) echo "" ;;
+  esac
+}
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'  # macOS
+  else openssl dgst -sha256 "$1" | awk '{print $NF}'; fi
+}
+# mem_gb : la mémoire vive en Go (arrondie), 0 si inconnue ; sur Mac, la mémoire unifiée que la puce partage
+mem_gb() {
+  if [ "$(uname -s)" = Darwin ]; then
+    b="$(sysctl -n hw.memsize 2>/dev/null | tr -dc 0-9 || true)"
+    echo $(((${b:-0} + 536870912) / 1073741824))
+  else
+    awk '/MemTotal/ {print int($2 / 1048576 + 0.5); f = 1} END {if (!f) print 0}' /proc/meminfo 2>/dev/null || echo 0
+  fi
+}
+# vulkan_gpu : le nom d'une vraie carte graphique vue par Vulkan (Linux, hors WSL), vide sinon
+vulkan_gpu() {
+  in_wsl && return 0  # WSL : la couche Vulkan de Windows (Dozen) n'est pas fiable, le processeur l'est
+  command -v vulkaninfo >/dev/null 2>&1 || return 0
+  # « vulkaninfo --summary » : deviceType vient avant deviceName ; un rendu logiciel (llvmpipe, type CPU) ne compte pas
+  vulkaninfo --summary 2>/dev/null | awk '
+    /^GPU[0-9]+:/ { gpu = 0 }
+    /deviceType/ { gpu = ($0 ~ /(DISCRETE|INTEGRATED)_GPU/) }
+    /deviceName/ && gpu { sub(/^[^=]*= */, ""); print; exit }' || true
+}
+# llama_detect : la machine, ce que llama.cpp y utilisera et l'archive officielle qui va avec
+#   LLAMA_ACCEL metal | vulkan | cpu, LLAMA_ASSET l'archive, LLAMA_DEVICE le nom de la puce, RAM_GB
+llama_detect() {
+  os="$(uname -s)"; arch="$(uname -m)"; LLAMA_ACCEL=cpu; LLAMA_DEVICE=""; LLAMA_VK=""
+  RAM_GB="$(mem_gb)"
+  case "$os" in
+    Darwin)
+      # un terminal sous Rosetta dit x86_64 sur une puce Apple : la machine, elle, est arm64
+      [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ] && arch=arm64
+      LLAMA_DEVICE="$(sysctl -n machdep.cpu.brand_string 2>/dev/null || true)"
+      case "$arch" in
+        arm64) plat=macos-arm64; LLAMA_ACCEL=metal; [ -n "$LLAMA_DEVICE" ] || LLAMA_DEVICE="Puce Apple" ;;
+        *) plat=macos-x64 ;;  # Mac Intel : le processeur
+      esac ;;
+    Linux)
+      LLAMA_DEVICE="$(sed -n 's/^model name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo 2>/dev/null | head -n 1)"
+      case "$arch" in
+        x86_64 | amd64) a=x64 ;;
+        aarch64 | arm64) a=arm64 ;;
+        *) die "Processeur $arch non pris en charge par llama.cpp en version officielle. Lancez un serveur compatible OpenAI, puis relancez avec BIRD_VLLM_URL." ;;
+      esac
+      plat="ubuntu-$a"
+      LLAMA_VK="$(vulkan_gpu)"
+      if [ -n "$LLAMA_VK" ] && [ -z "${BIRD_LLAMA_CPU:-}" ]; then LLAMA_ACCEL=vulkan; plat="ubuntu-vulkan-$a"; fi ;;
+    *) die "Système $os non pris en charge : lancez un serveur compatible OpenAI, puis relancez avec BIRD_VLLM_URL." ;;
+  esac
+  LLAMA_DEVICE="$(printf '%s' "$LLAMA_DEVICE" | sed 's/([RT]M*)//g; s/(tm)//g; s/ CPU @.*//; s/ @ [0-9.]*GHz//; s/ [0-9]*-Core Processor//; s/  */ /g; s/^ //; s/ $//')"
+  [ -n "$LLAMA_DEVICE" ] || LLAMA_DEVICE="processeur"
+  LLAMA_ASSET="llama-$LLAMA_TAG-bin-$plat.tar.gz"
+  LLAMA_ASSET_CPU="llama-$LLAMA_TAG-bin-$(printf '%s' "$plat" | sed 's/vulkan-//').tar.gz"
+}
+# llama_quant : le fichier GGUF selon la mémoire (BIRD_GGUF pour choisir) : Q8_0 (4,5 Go, 97,6 % du modèle complet),
+# Q5_K_M (3,1 Go, 93,5 %) sous 8 Go
+llama_quant() {
+  case "${BIRD_GGUF:-}" in Q8_0 | Q5_K_M | Q4_K_M) echo "$BIRD_GGUF"; return 0 ;; esac
+  if [ "${RAM_GB:-0}" -gt 0 ] && [ "$RAM_GB" -lt 8 ]; then echo Q5_K_M; else echo Q8_0; fi
+}
+# llama_ctx : le contexte (jetons) selon la mémoire : 16 384 à partir de 16 Go, sinon 8 192
+llama_ctx() {
+  if [ "${RAM_GB:-0}" -ge 16 ]; then echo 16384; else echo 8192; fi
+}
+# llama_on ACCÉLÉRATION : ce qui fait les calculs, en clair
+llama_on() {
+  case "$1" in
+    metal) echo "$LLAMA_DEVICE · Metal" ;;
+    vulkan) echo "$LLAMA_VK · Vulkan" ;;
+    *) echo "$LLAMA_DEVICE · processeur (CPU)" ;;
+  esac
+}
+# get_llama ARCHIVE : le llama-server officiel de la release épinglée, vérifié (SHA-256) avant d'être ouvert, dans
+# ~/.bird/llama.cpp ; LLAMA_BIN en sortie. 1 si le téléchargement échoue ; une somme fausse arrête tout.
+get_llama() {
+  dir="$LLAMA_DIR/${1%.tar.gz}"; LLAMA_BIN="$dir/llama-$LLAMA_TAG/llama-server"
+  [ -x "$LLAMA_BIN" ] && return 0
+  want="$(llama_sha "$1")"
+  [ -n "$want" ] || return 1
+  mkdir -p "$LLAMA_DIR"
+  for old in "$LLAMA_DIR"/llama-b*-bin-*; do  # une release précédente de Bird : la place rendue
+    case "$old" in *"/llama-$LLAMA_TAG-bin-"*) ;; *) [ -d "$old" ] && rm -rf "$old" ;; esac
+  done
+  tmp="$LLAMA_DIR/$1.part"
+  rel="${1#llama-$LLAMA_TAG-bin-}"; say "Téléchargement de llama.cpp ($LLAMA_TAG, ${rel%.tar.gz})…"
+  if ! curl -fsSL --retry 3 -o "$tmp" "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_TAG/$1" \
+    2>>"$LOGS/llama-install.log"; then
+    rm -f "$tmp"; return 1
+  fi
+  got="$(sha256_of "$tmp")"
+  if [ "$got" != "$want" ]; then
+    rm -f "$tmp"
+    die "llama.cpp : l'archive téléchargée n'a pas la somme SHA-256 attendue ; elle est supprimée sans avoir été ouverte. Relancez la commande ; si cela se répète, signalez-le."
+  fi
+  rm -rf "$dir"; mkdir -p "$dir"
+  tar -xzf "$tmp" -C "$dir" 2>>"$LOGS/llama-install.log" || { rm -rf "$dir" "$tmp"; return 1; }
+  rm -f "$tmp"
+  # macOS : la quarantaine, s'il y en a une, retirée des fichiers de Bird seulement (ce dossier), rien d'autre
+  if [ "$(uname -s)" = Darwin ] && command -v xattr >/dev/null 2>&1; then
+    xattr -dr com.apple.quarantine "$dir" 2>/dev/null || true
+  fi
+  [ -x "$LLAMA_BIN" ] && "$LLAMA_BIN" --version >>"$LOGS/llama-install.log" 2>&1
+}
+# llama_from_brew : le repli, seulement si Homebrew est déjà là (jamais installé par Bird)
+llama_from_brew() {
+  command -v brew >/dev/null 2>&1 || return 1
+  say "Repli : llama.cpp par Homebrew (brew install llama.cpp)…"
+  brew list llama.cpp >/dev/null 2>&1 || brew install llama.cpp >>"$LOGS/llama-install.log" 2>&1 || return 1
+  LLAMA_BIN="$(brew --prefix 2>/dev/null)/bin/llama-server"
+  [ -x "$LLAMA_BIN" ]
+}
+# llama_hf_login : la même connexion à Hugging Face que pour vLLM (HF_TOKEN, sinon « hf auth login »)
+llama_hf_login() {
+  [ -n "${HF_TOKEN:-}" ] && return 0
+  "$HF" auth whoami >/dev/null 2>&1 && return 0
+  if [ -r /dev/tty ]; then
+    say "Connexion à Hugging Face (le modèle $GGUF_REPO demande un compte autorisé) :"
+    "$HF" auth login </dev/tty || die "Connexion à Hugging Face refusée."
+  else
+    die "Connectez-vous d'abord : $HF auth login (ou définissez HF_TOKEN)."
+  fi
+}
+# get_gguf FICHIER : le modèle et sa vision dans ~/.bird/models, avec la barre de progression de Hugging Face ; un
+# téléchargement interrompu reprend où il s'était arrêté
+get_gguf() {
+  HF="$VENV/bin/hf"
+  if [ ! -x "$HF" ]; then
+    "$VENV/bin/python" -m pip install -q huggingface_hub >>"$LOGS/llama-install.log" 2>&1 \
+      || die "Installation de l'outil Hugging Face impossible. Journal : $LOGS/llama-install.log"
+  fi
+  if [ -s "$GGUF_DIR/$1" ] && [ -s "$GGUF_DIR/$MMPROJ_FILE" ]; then
+    # déjà là : une vérification rapide auprès de Hugging Face, et sans réseau on garde les fichiers
+    "$HF" download "$GGUF_REPO" "$1" "$MMPROJ_FILE" --local-dir "$GGUF_DIR" >/dev/null 2>>"$LOGS/llama-install.log" \
+      || say "Vérification auprès de Hugging Face impossible (réseau ou connexion) : le modèle déjà téléchargé est utilisé."
+    return 0
+  fi
+  llama_hf_login
+  case "$1" in *Q8_0*) gb=6 ;; *Q5_K_M*) gb=5 ;; *) gb=4 ;; esac  # le modèle, sa vision et une marge
+  need_space "$BIRD_HOME" "$gb" "le modèle"
+  say "Téléchargement du modèle $GGUF_REPO : $1 et la vision (une seule fois ; reprend où il s'était arrêté)…"
+  "$HF" download "$GGUF_REPO" "$1" "$MMPROJ_FILE" --local-dir "$GGUF_DIR" >/dev/null \
+    || die "Téléchargement du modèle impossible : vérifiez votre connexion et votre accès à $GGUF_REPO (hf auth login)."
+}
+# llama_key : une clé aléatoire pour l'API du modèle (fichier 0600, réutilisée) et l'en-tête que curl lit dans un fichier
+llama_key() {
+  if [ ! -s "$LLAMA_KEY_FILE" ]; then
+    (umask 077 && od -An -N24 -tx1 /dev/urandom | tr -d ' \n' >"$LLAMA_KEY_FILE")
+  fi
+  chmod 600 "$LLAMA_KEY_FILE"
+  MODEL_HDR="$BIRD_HOME/llama.header"
+  (umask 077 && printf 'Authorization: Bearer %s\n' "$(cat "$LLAMA_KEY_FILE")" >"$MODEL_HDR")
+  MODEL_KEY_FILE="$LLAMA_KEY_FILE"
+}
+# stop_previous_llama : le llama-server d'un essai précédent (fichier llama.pid, ou le même sur le même port)
+stop_previous_llama() {
+  old="$(cat "$BIRD_HOME/llama.pid" 2>/dev/null || true)"
+  pids="$old $(pgrep -u "$(id -u)" -f "llama-server .*--port $LLAMA_PORT" 2>/dev/null || true)"
+  found=""
+  for p in $pids; do
+    if kill -0 "$p" 2>/dev/null; then kill "$p" 2>/dev/null; found=1; fi
+  done
+  rm -f "$BIRD_HOME/llama.pid"
+  [ -n "$found" ] || return 0
+  say "Arrêt du llama.cpp précédent…"
+  n=0
+  for p in $pids; do
+    while kill -0 "$p" 2>/dev/null && [ $n -lt 15 ]; do sleep 1; n=$((n + 1)); done
+    kill -9 "$p" 2>/dev/null || true
+  done
+  return 0
+}
+# start_llama BINAIRE ACCÉLÉRATION CONTEXTE : le serveur du modèle, en arrière-plan, journal neuf ; sur la boucle
+# locale seulement, avec la clé, sans page web à lui ni accès au réseau (--offline)
+start_llama() {
+  ngl=0; [ "$2" = cpu ] || ngl=99  # Metal / Vulkan : toutes les couches sur la puce graphique
+  nohup "$1" --host 127.0.0.1 --port "$LLAMA_PORT" -m "$GGUF_DIR/$GGUF_FILE" --mmproj "$GGUF_DIR/$MMPROJ_FILE" \
+    --jinja -ngl "$ngl" -c "$3" --alias "$LLAMA_ALIAS" --api-key-file "$LLAMA_KEY_FILE" --no-ui --offline \
+    >"$LOGS/llama.log" 2>&1 &
+  LLAMA_PID=$!
+  echo "$LLAMA_PID" >"$BIRD_HOME/llama.pid"
+}
+# llama_stage LOG -> "pourcentage|libellé" : les étapes réelles de llama-server, lues dans son journal
+llama_stage() {
+  log="$(cat "$1" 2>/dev/null || true)"
+  has() { printf '%s\n' "$log" | grep -qiE "$1"; }
+  if has "listening on|server is listening|model loaded"; then echo "97|Ouverture du serveur"
+  elif has "initializing, n_slots|warming up"; then echo "88|Préparation des conversations"
+  elif has "loaded multimodal model"; then echo "80|Vision chargée"
+  elif has "threadpool init|load_tensors: +offloaded|clip_model_loader"; then echo "60|Modèle chargé, lecture de la vision"
+  elif has "loading model"; then echo "15|Chargement du modèle en mémoire"
+  else echo "5|Démarrage de llama.cpp"; fi
+}
+# wait_llama : une ligne à chaque étape, jusqu'à ce que /v1/models réponde ; 1 si le serveur s'arrête
+wait_llama() {
+  i=0; best=0; last=""
+  until up "$BASE_URL"; do
+    kill -0 "$LLAMA_PID" 2>/dev/null || return 1
+    st="$(llama_stage "$LOGS/llama.log")"; pc="${st%%|*}"; lb="${st#*|}"
+    if [ "$pc" -gt "$best" ]; then best=$pc; fi
+    if [ "$best|$lb" != "$last" ]; then bar "$best" "$lb" "$i"; last="$best|$lb"; fi
+    [ $i -le 1200 ] || die "llama.cpp ne répond pas après 20 min. Journal : $LOGS/llama.log"
+    sleep 2; i=$((i + 2))
+  done
+  bar 100 "Prêt" "$i"
+}
+# llama_reason : la raison d'un arrêt de llama-server, en une phrase
+llama_reason() {
+  L="$LOGS/llama.log"; st="${LLAMA_EXIT:-0}"
+  if grep -qiE "address already in use|couldn't bind|failed to bind" "$L"; then
+    echo "le port $LLAMA_PORT est pris par une autre application (LLAMA_PORT=8081 pour en changer)"
+  elif grep -qiE "out of memory|failed to allocate|unable to allocate|cannot allocate|OutOfDeviceMemory|insufficient memory" "$L"; then
+    echo "mémoire insuffisante"
+  elif grep -qiE "vk::|ggml_vulkan.*(error|fail)|vulkan.*(error|fail)" "$L"; then
+    echo "pilote Vulkan indisponible"
+  elif grep -qiE "Library not loaded|image not found|cannot execute|Exec format error|Bad CPU type|error while loading shared" "$L"; then
+    echo "le programme llama.cpp ne s'ouvre pas sur cette machine ($(grep -iE "Library not loaded|cannot execute|Exec format|Bad CPU|shared" "$L" | head -n 1 | cut -c1-120))"
+  elif grep -qiE "failed to load model|error loading model|invalid magic|failed to read|failed to open" "$L"; then
+    echo "fichier du modèle illisible (téléchargement abîmé ?) : supprimez $GGUF_DIR puis relancez"
+  elif [ "$st" -eq 137 ] || [ "$st" -eq 9 ]; then
+    echo "le système a arrêté llama.cpp, faute de mémoire vive ($RAM_GB Go). Fermez des applications, puis relancez"
+  else
+    grep -iE "error|failed" "$L" | tail -n 1 | cut -c1-200
+  fi
+}
+# run_llamacpp : Bird servi par llama.cpp sur cette machine ; BASE_URL et MODEL_LABEL en sortie
+run_llamacpp() {
+  llama_detect
+  quant="$(llama_quant)"; ctx="$(llama_ctx)"; GGUF_FILE="Bird-S-4B-$quant.gguf"
+  BASE_URL="http://127.0.0.1:$LLAMA_PORT/v1"
+  say "Machine : $(llama_on "$LLAMA_ACCEL"), ${RAM_GB:-?} Go de mémoire — Bird $quant, contexte de $ctx jetons."
+  if [ "$LLAMA_ACCEL" = cpu ]; then
+    say "Sans puce graphique utilisable, Bird tourne sur le processeur : il marche, mais lentement (de 2 à 10 mots par seconde selon la machine). Un Mac à puce Apple ou une carte NVIDIA le rend bien plus rapide."
+  fi
+  llama_key
+  # le llama.cpp de Bird tourne déjà avec les mêmes réglages : repris tel quel
+  if [ -f "$LLAMA_CONF" ] && kill -0 "$(cat "$BIRD_HOME/llama.pid" 2>/dev/null || echo 0)" 2>/dev/null && up "$BASE_URL"; then
+    IFS='|' read -r s_dev s_file s_accel s_ctx <"$LLAMA_CONF" || true
+    if [ "$s_dev" = "$LLAMA_DEVICE" ] && [ "$s_file" = "$GGUF_FILE" ]; then
+      ok "llama.cpp tourne déjà sur $BASE_URL"
+      MODEL_LABEL="$LLAMA_ALIAS ($quant) · $(llama_on "$s_accel")"
+      return 0
+    fi
+  fi
+  if ! get_llama "$LLAMA_ASSET" && ! llama_from_brew; then
+    # sans llama.cpp (pas de réseau vers github.com, pas de Homebrew) : un serveur local déjà lancé convient
+    for alt in http://127.0.0.1:1234/v1 http://127.0.0.1:11434/v1; do
+      if up "$alt"; then BASE_URL="$alt"; MODEL_HDR=""; MODEL_KEY_FILE=""; ok "Serveur du modèle trouvé : $alt (LM Studio / Ollama)"; return 0; fi
+    done
+    die "Impossible de récupérer llama.cpp (github.com injoignable ?). Journal : $LOGS/llama-install.log. Ou lancez un serveur compatible OpenAI (LM Studio, Ollama…) puis relancez avec BIRD_VLLM_URL=http://127.0.0.1:1234/v1."
+  fi
+  ok "llama.cpp $LLAMA_TAG prêt ($LLAMA_BIN)"
+  get_gguf "$GGUF_FILE"
+  ok "Modèle $GGUF_FILE dans $GGUF_DIR"
+  stop_previous_llama
+  if curl -fsS -m 3 "http://127.0.0.1:$LLAMA_PORT/health" >/dev/null 2>&1; then
+    die "Le port $LLAMA_PORT est déjà pris par un autre serveur. Arrêtez-le, ou relancez avec LLAMA_PORT=8081."
+  fi
+  # l'échelle : les réglages qui ont marché la dernière fois d'abord, puis ceux de la machine, un contexte plus court,
+  # et le processeur si la puce graphique refuse
+  set -- "$LLAMA_ACCEL|$ctx|réglages pour votre machine"
+  [ "$ctx" -le 8192 ] || set -- "$@" "$LLAMA_ACCEL|8192|contexte de 8 192 jetons"
+  [ "$LLAMA_ACCEL" = cpu ] || set -- "$@" "cpu|8192|sur le processeur"
+  saved=""
+  if [ -f "$LLAMA_CONF" ]; then
+    IFS='|' read -r s_dev s_file s_accel s_ctx <"$LLAMA_CONF" || true
+    if [ "$s_dev" = "$LLAMA_DEVICE" ] && [ "$s_file" = "$GGUF_FILE" ] && [ -n "$s_accel" ] && [ -n "$s_ctx" ]; then
+      saved="$s_accel|$s_ctx"
+      set -- "$saved|réglages de votre dernier démarrage" "$@"
+    fi
+  fi
+  say "Démarrage de Bird ($quant) avec llama.cpp…"
+  n=0; started=""; main_bin="$LLAMA_BIN"
+  for attempt in "$@"; do
+    accel="${attempt%%|*}"; rest="${attempt#*|}"; c="${rest%%|*}"; label="${rest#*|}"
+    [ "$n" -eq 0 ] || [ "$accel|$c" != "$saved" ] || continue  # the saved settings, already tried first
+    n=$((n + 1))
+    [ $n -eq 1 ] || say "Nouvel essai : $label…"
+    bin="$main_bin"
+    if [ "$accel" = cpu ] && [ "$LLAMA_ACCEL" = vulkan ]; then
+      get_llama "$LLAMA_ASSET_CPU" || die "Impossible de récupérer llama.cpp pour le processeur. Journal : $LOGS/llama-install.log"
+      bin="$LLAMA_BIN"
+    fi
+    start_llama "$bin" "$accel" "$c"
+    if wait_llama; then started=1; break; fi
+    LLAMA_EXIT=0; wait "$LLAMA_PID" 2>/dev/null || LLAMA_EXIT=$?  # 137 : arrêté net par le système
+    why="$(llama_reason)"
+    cp "$LOGS/llama.log" "$LOGS/llama.try$n.log" 2>/dev/null || true
+    case "$why" in
+      mémoire* | pilote\ Vulkan*) say "Pas assez de place ou de pilote pour « $label » ($why)." ;;
+      *) die "llama.cpp s'est arrêté : $why. Journal : $LOGS/llama.log" ;;
+    esac
+  done
+  [ -n "$started" ] || { rm -f "$LLAMA_CONF"; die "Bird ne tient pas dans la mémoire de cette machine (${RAM_GB:-?} Go), même avec un contexte réduit. Fermez des applications, ou choisissez le fichier plus léger : BIRD_GGUF=Q5_K_M. Journaux : $LOGS"; }
+  printf '%s|%s|%s|%s\n' "$LLAMA_DEVICE" "$GGUF_FILE" "$accel" "$c" >"$LLAMA_CONF"
+  if [ -n "$saved" ] && [ "$accel|$c" = "$saved" ]; then ok "Réglages de votre dernier démarrage repris, sans nouvel essai."
+  elif [ "$n" -gt 1 ]; then ok "Bird démarre en « $label » (retenu pour les prochains démarrages)."; fi
+  ok "Modèle prêt sur $BASE_URL ($(llama_on "$accel"), contexte de $c jetons)"
+  MODEL_LABEL="$LLAMA_ALIAS ($quant) · $(llama_on "$accel")"
+}
+
 # ---- 3. le modèle (vLLM)
 step 3/4 "Le modèle"
 GPU_NAME=""; GPU_MB=0; NVSMI=""; VLLM_ARGS=""; FP8_WANTED=""
@@ -363,10 +693,9 @@ else
     # Sans carte : on ne télécharge pas 10 Go qui ne démarreraient pas ; un serveur local déjà lancé convient.
     gpu_detect
     if [ -z "$GPU_NAME" ]; then
-      for alt in http://127.0.0.1:1234/v1 http://127.0.0.1:11434/v1; do
-        if up "$alt"; then BASE_URL="$alt"; ok "Serveur du modèle trouvé : $alt (LM Studio / Ollama)"; break; fi
-      done
-      [ "$BASE_URL" != "http://127.0.0.1:$VLLM_PORT/v1" ] || die "Aucune carte graphique NVIDIA détectée : vLLM a besoin d'une carte NVIDIA (pilote à jour ; sous Windows, WSL 2). Sans carte, lancez un serveur compatible OpenAI (LM Studio, Ollama…) puis relancez avec BIRD_VLLM_URL=http://127.0.0.1:1234/v1."
+      # Mac (puce Apple : Metal ; Intel : processeur), Linux ou WSL sans NVIDIA : llama.cpp et la version GGUF
+      say "Aucune carte graphique NVIDIA détectée : Bird tourne avec llama.cpp (vLLM, lui, demande une carte NVIDIA)."
+      run_llamacpp
     fi
   fi
   if [ -n "$GPU_NAME" ] && ! up "$BASE_URL"; then
@@ -503,10 +832,11 @@ else
     fi
   fi
 fi
-MODEL_ID="$(curl -fsS -m 5 "$BASE_URL/models" | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["data"][0]["id"])')"
+MODEL_ID="$(curl -fsS -m 5 ${MODEL_HDR:+-H "@$MODEL_HDR"} "$BASE_URL/models" | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["data"][0]["id"])')"
 # un premier échange avec le modèle (API compatible OpenAI) : il répond avant que Bird ne démarre
-REPLY="$(curl -fsS -m 120 -X POST "$BASE_URL/chat/completions" -H "Content-Type: application/json" \
-  --data "{\"model\": \"$MODEL_ID\", \"max_tokens\": 20, \"messages\": [{\"role\": \"user\", \"content\": \"Dis bonjour en un mot.\"}]}" \
+# (sans réflexion : la réponse, pas le raisonnement, tient dans les 20 jetons ; sur le processeur, une minute au plus)
+REPLY="$(curl -fsS -m 180 -X POST "$BASE_URL/chat/completions" -H "Content-Type: application/json" ${MODEL_HDR:+-H "@$MODEL_HDR"} \
+  --data "{\"model\": \"$MODEL_ID\", \"max_tokens\": 20, \"chat_template_kwargs\": {\"enable_thinking\": false}, \"messages\": [{\"role\": \"user\", \"content\": \"Dis bonjour en un mot.\"}]}" \
   | "$VENV/bin/python" -c 'import json,sys; print(json.load(sys.stdin)["choices"][0]["message"]["content"].strip()[:60])' 2>/dev/null)" \
   || die "Le modèle ne répond pas à une première question sur $BASE_URL/chat/completions."
 ok "Le modèle $MODEL_ID répond : « $REPLY »"
@@ -518,6 +848,8 @@ if [ -f scripts/bird_local.py ]; then
   set -- "$VENV/bin/python" scripts/bird_local.py --vllm-url "$BASE_URL" --port "$BIRD_PORT" --no-browser
   # l'empreinte de chaque réponse mesurée sur votre carte (nvidia-smi), pas estimée
   [ -n "${GPU_NAME:-}" ] && set -- "$@" --measure-gpu
+  # la clé du serveur du modèle (llama.cpp) passe par l'environnement de Bird local, jamais par sa ligne de commande
+  if [ -n "${MODEL_KEY_FILE:-}" ]; then BIRD_LOCAL_VLLM_KEY="$(cat "$MODEL_KEY_FILE" || true)"; export BIRD_LOCAL_VLLM_KEY; fi
 else
   set -- "$VENV/bin/python" scripts/serve.py --base-url "$BASE_URL" --model "$MODEL_ID" --api-key local \
     --host 127.0.0.1 --port "$BIRD_PORT"
@@ -537,7 +869,7 @@ done
 
 cat >"$BIRD_HOME/stop.sh" <<EOF
 #!/bin/sh
-for f in "$BIRD_HOME/bird.pid" "$BIRD_HOME/vllm.pid"; do
+for f in "$BIRD_HOME/bird.pid" "$BIRD_HOME/vllm.pid" "$BIRD_HOME/llama.pid"; do
   [ -f "\$f" ] && kill "\$(cat "\$f")" 2>/dev/null; rm -f "\$f"
 done
 echo "Bird local arrêté."
@@ -563,12 +895,12 @@ printf "  ${P_B}%s${P_0} ${P_H}%s${P_0}\n" "$TOP" "Bird est prêt sur votre mach
 printf "  ${P_B}%s${P_0}\n" "$BAR"
 row "Ouvrir Bird" "$LINK"
 row "Sur cette machine" "$URL"
-row "Modèle" "$MODEL_ID${GPU_NAME:+ · $GPU_NAME}"
+row "Modèle" "${MODEL_LABEL:-$MODEL_ID${GPU_NAME:+ · $GPU_NAME}}"
 row "Arrêter" "sh $BIRD_HOME/stop.sh"
 row "Journaux" "$LOGS"
 printf "  ${P_B}%s${P_0}\n" "$BAR"
 printf "  ${P_B}%s${P_0} ${P_D}%s${P_0}\n" "$BAR" "API compatible OpenAI pour vos outils :"
-printf "  ${P_B}%s${P_0}   curl %s/chat/completions -H 'Content-Type: application/json' %s\n" "$BAR" "$BASE_URL" '\'
+printf "  ${P_B}%s${P_0}   curl %s/chat/completions -H 'Content-Type: application/json'%s %s\n" "$BAR" "$BASE_URL" "${MODEL_HDR:+ -H @$MODEL_HDR}" '\'
 printf "  ${P_B}%s${P_0}     -d '{\"model\": \"%s\", \"messages\": [{\"role\": \"user\", \"content\": \"Bonjour\"}]}'\n" "$BAR" "$MODEL_ID"
 printf "  ${P_B}%s${P_0}\n\n" "$BOT"
 if [ -n "${BIRD_NO_BROWSER:-}" ]; then :  # Windows (WSL) opens the page itself

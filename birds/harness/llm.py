@@ -53,15 +53,21 @@ class EndpointError(Exception):
 
 
 # vLLM / OpenAI-style refusals of an answer longer than the context: « This model's maximum context length is 4096
-# tokens. However, you requested 16384 tokens (1200 in the messages, …) », « … your request has 1200 input tokens »
-_CTX = re.compile(r"maximum context length is (\d+)", re.I)
-_INPUT = re.compile(r"(\d+) input tokens|(\d+) in the messages|prompt contains at least (\d+)", re.I)
+# tokens. However, you requested 16384 tokens (1200 in the messages, …) », « … your request has 1200 input tokens »;
+# llama.cpp (llama-server): « request (9001 tokens) exceeds the available context size (8192 tokens) », with
+# "n_prompt_tokens" and "n_ctx" in its JSON body
+_CTX = re.compile(r"maximum context length is (\d+)|available context size \((\d+) tokens\)|\"n_ctx\": ?(\d+)", re.I)
+_INPUT = re.compile(
+    r"(\d+) input tokens|(\d+) in the messages|prompt contains at least (\d+)|request \((\d+) tokens\) exceeds"
+    r"|\"n_prompt_tokens\": ?(\d+)",
+    re.I,
+)
 
 
 def context_numbers(detail: str) -> tuple[int | None, int | None]:
     """(the model's context, the request's input tokens) read from an engine's refusal; None when absent."""
     c, i = _CTX.search(detail or ""), _INPUT.search(detail or "")
-    ctx = int(c.group(1)) if c else None
+    ctx = next((int(g) for g in c.groups() if g), None) if c else None
     inp = next((int(g) for g in i.groups() if g), None) if i else None
     return ctx, inp
 

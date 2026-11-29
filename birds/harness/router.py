@@ -658,9 +658,12 @@ def probeable(llm) -> bool:
     return hasattr(llm, "router_structured") or (hasattr(llm, "url") and hasattr(llm, "generate"))
 
 
-def structured_kind(llm, *, deadline: float | None = None) -> str:
+def structured_kind(
+    llm, *, deadline: float | None = None, kinds: tuple[str, ...] = STRUCTURED_KINDS, attempt_s: float = 4.0
+) -> str:
     """The structured-output form this endpoint enforces, or ''. Detected once per (URL, model) and cached; a
-    probe that could not reach the endpoint (paused, waking) is retried after ``FAIL_TTL_S``."""
+    probe that could not reach the endpoint (paused, waking) is retried after ``FAIL_TTL_S``. ``kinds``: the forms to
+    try, in order (a server known to be llama.cpp, which ignores the fields it does not know, starts with its own)."""
     if hasattr(llm, "router_structured"):
         return str(llm.router_structured or "")
     if not probeable(llm):
@@ -673,13 +676,13 @@ def structured_kind(llm, *, deadline: float | None = None) -> str:
 
     end = deadline or time.monotonic() + PROBE_S
     reached = False
-    for kind in STRUCTURED_KINDS:
+    for kind in kinds:
         if time.monotonic() > end - 1.2:
             break
         try:
             out = llm.generate(
                 "Écris le mot bonjour.\n", PROBE_TOKENS, ["<|im_end|>"],
-                deadline=min(end, time.monotonic() + 4.0),
+                deadline=min(end, time.monotonic() + attempt_s),
                 extra={"temperature": 0, **structured_extra(kind, _PROBE_SCHEMA)},
             )  # fmt: skip
         except EndpointError as e:
