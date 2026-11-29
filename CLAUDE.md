@@ -19,6 +19,10 @@
 - Message de marque : Bird, c'est avant tout la **légèreté** et la **liberté d'installer nos modèles** où l'on veut, sur
   des sources d'énergie variées ; toujours mettre en avant le **modèle français** (« conçu en France »). C'est l'introduction
   du site corporate comme de l'accueil du chat.
+- **Trois façons d'utiliser Bird.** En ligne ; Bird local (le modèle sur le PC de la personne) garde **toutes** les
+  fonctions du mode en ligne, relais de Bird compris pour ce qui demande une clé serveur ; le **mode sécurisé**
+  (page en localhost, isolé) est le seul à accéder à l'ordinateur : un mode à part, hors ligne garanti par l'OS, dont
+  les conversations ne sortent jamais (`docs/SECURE_MODE.md`).
 - Interface claire et simple, au niveau de Claude ou ChatGPT : peu d'éléments à l'écran, beaucoup d'espace, la
   richesse apparaît quand elle sert (modules), jamais d'encombrement.
 - **Continuité des échanges.** Quand un échange fait évoluer un élément (document, diapos, site web, graphique, carte,
