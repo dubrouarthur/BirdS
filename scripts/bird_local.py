@@ -66,6 +66,13 @@ FR_EN = {
         "In the chat         {link}",
     ),  # fmt: skip
     "code": ("Code (si besoin)    {code}", "Code (if asked)     {code}"),
+    "search": ("Recherche web       {kind}", "Web search          {kind}"),
+    "search_wiki": (
+        "Recherche web       Wikipédia seulement. Pour toute la recherche web, relancez avec BIRD_SEARXNG_URL\n"
+        "                      (votre instance SearXNG) ou BIRD_BRAVE_API_KEY.",
+        "Web search          Wikipedia only. For the whole web, start again with BIRD_SEARXNG_URL\n"
+        "                      (your SearXNG instance) or BIRD_BRAVE_API_KEY.",
+    ),
     "stop": (
         "Ctrl+C pour arrêter. Vos conversations restent sur cette machine.",
         "Ctrl+C to stop. Your conversations stay on this machine.",
@@ -204,10 +211,23 @@ def main(argv: list[str] | None = None) -> int:
     # fragment of the link, never sent to a server)
     suffix = f":{code}" if args.require_code else ""
     links = [f"{origin}/#bird-local={args.port}{suffix}" for origin in args.origins]
-    for origin, link in zip(args.origins, links, strict=True):
-        print("  " + say("hosted", lang, origin=origin, link=link))
+    if args.port == local.DEFAULT_PORT:  # the hosted chat reaches the default port only (its CSP)
+        for origin, link in zip(args.origins, links, strict=True):
+            print("  " + say("hosted", lang, origin=origin, link=link))
     if args.require_code:
         print(f"  {say('code', lang, code=code)}")
+    # which search the turns will use: SearXNG, Brave, or only Wikipedia (said, never silent)
+    from birds.web.settings import Settings
+
+    env = Settings.from_env()
+    sx = args.searxng or env.searxng_url
+    if sx or env.brave_api_key:
+        from urllib.parse import urlsplit
+
+        kinds = ([f"SearXNG ({urlsplit(sx).hostname})"] if sx else []) + (["Brave"] if env.brave_api_key else [])
+        print("  " + say("search", lang, kind=" puis ".join(kinds) if lang == "fr" else " then ".join(kinds)))
+    else:
+        print("  " + say("search_wiki", lang))
     print(f"\n  {say('stop', lang)}\n{bar}\n", flush=True)
     if not args.no_browser:
         # the person stays on Bird's web page, already connected to this machine (or the page served here)
