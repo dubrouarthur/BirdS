@@ -118,6 +118,31 @@ signées par Bird local (`/api/img`, `/api/map`, `/api/icon`) sont affichées de
 - **Confidentialité** : le serveur hébergé ne reçoit aucun message, aucune pièce jointe, aucun appel d'outil d'une
   conversation Bird local (vérifié par l'e2e : aucun `/api/*` hors `/api/health` vers l'hôte pendant un tour).
 
+## Mon ordinateur · bêta (dossiers autorisés)
+
+Bird local peut lire les dossiers que vous choisissez, **en lecture seule**, et rien ne quitte votre ordinateur : le
+contenu d'un fichier n'est lu que par le modèle de votre machine (jamais par le chat hébergé ni par le relais de
+recherche). Ce chantier commence par la liste des dossiers ; les outils de fichiers viendront ensuite (feuille de route).
+
+- **Choisir.** Réglages → « Mon ordinateur · bêta » (visible seulement quand le chat est relié à Bird local, ou sur la
+  page qu'il sert) : la liste des dossiers autorisés (« Retirer »), « Ajouter un dossier » (le chemin complet ; sous
+  WSL, un chemin Windows `C:\Users\vous\Documents` est lu comme `/mnt/c/Users/vous/Documents`), et la suggestion de
+  votre dossier Documents (sous WSL, celui de Windows), jamais accordée sans un clic. Au-dessus de la zone de saisie,
+  une puce discrète « 2 dossiers » ramène à ce panneau. En ligne de commande : `--folder CHEMIN` (répétable).
+- **Gardé** dans `~/.bird/folders.json` (`$BIRD_HOME`, droits 0600, écrit de façon atomique) ; un fichier modifié à
+  la main est revérifié au chargement (un dossier refusé n'y reste pas).
+- **Refusés, avec un message clair** (`birds/web/local_folders.py`) : un chemin relatif ou inexistant, un fichier, la
+  racine d'un disque, votre dossier personnel lui-même ou un dossier qui le contient (trop large : il contient vos
+  clés), `/home`, `C:\Users`, les dossiers du système et des programmes (`/etc`, `/usr`, `/bin`, `/proc`, `/sys`,
+  `/var`, `/opt`, `C:\Windows`, `Program Files`, `ProgramData`, `/System`, `/Library`…), les dossiers de secrets
+  (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, trousseaux, `AppData`, `~/.bird` lui-même) et les dossiers cachés de
+  votre dossier personnel. Les liens symboliques sont résolus : un lien vers `~/.ssh` est refusé comme `~/.ssh`.
+- **API locale** (derrière la même garde que le chat : origine du chat hébergé, page servie localement, ou code) :
+  `GET /api/local/folders` (liste, suggestion, exemple adapté au système), `POST` et `DELETE` avec `{"path": …}` en
+  JSON (un formulaire simple est refusé, 415 ; `DELETE` ajouté à la prévalidation CORS). Le déploiement hébergé n'a
+  pas cette route, ne l'annonce pas au modèle et n'affiche aucun panneau (vérifié par `tests/test_local_folders.py` et
+  l'e2e).
+
 ## Empreinte
 
 Sur Bird local, l'énergie est **estimée pour votre machine** à partir des tokens (les repères publiés d'un serveur vLLM,
@@ -145,7 +170,12 @@ planter sur une console cp1252.
   bascule de mode dans `core.js`, parité FR/EN.
 - `tests/e2e/bird_local.spec.js` : un faux serveur compatible OpenAI (`tests/fixtures/fake_vllm.py`), Bird local et une
   page hébergée ; choix, carte « ne répond pas », appairage (code faux puis juste), tour complet par la machine,
-  empreinte, déconnexion, page servie localement, arrêt en cours de conversation ; captures 360/1280, clair/sombre.
+  empreinte, déconnexion, page servie localement, arrêt en cours de conversation ; « Mon ordinateur » (refus de
+  `/etc`, ajout d'un dossier de test, suggestion Documents, puce « 2 dossiers », retrait ; rien sur le chat hébergé
+  seul) ; captures 360/1280, clair/sombre.
+- `tests/test_local_folders.py` : validation des chemins (système, secrets, WSL, Windows, macOS, liens), persistance
+  0600, API derrière la garde, `--folder`, absence totale côté hébergé. `tests/js/folders.test.mjs` : affichage,
+  appels, refus, parité FR/EN.
 
 ---
 
@@ -169,3 +199,12 @@ lock after 8 wrong codes a minute, the right code included); the code is kept in
 sees a local conversation, not even from a new tab without the code (it asks the machine, which asks for the code).
 A model server down behind Bird local gets its own card with the `vllm serve` command; Safari users are told to open
 http://127.0.0.1:8765 directly. Energy is estimated for your machine from tokens, or measured with `--measure-gpu`.
+
+My computer · beta: Settings → « My computer » (only when the chat is linked to Bird local, or on the page it serves)
+lists the folders Bird may read, **read only**, with nothing leaving the computer; « Add a folder » takes a full path
+(a Windows path under WSL), your Documents folder is suggested but never granted without a click, `--folder PATH` does
+the same from the command line, and a chip « 2 folders » sits above the message box. Kept in `~/.bird/folders.json`
+(0600). Refused with a clear message: disk roots, your home itself and the folders holding it, system and program
+folders, secrets (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, keyrings, `AppData`, `~/.bird`), hidden folders of
+the home; links are resolved first. `GET/POST/DELETE /api/local/folders` sits behind the same guard (JSON only); the
+hosted deployment has no such route.

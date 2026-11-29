@@ -322,3 +322,177 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* « Mon ordinateur · bêta » (folders.js): the allowed folders in Réglages, the chip above the message box */
+.lf-panel h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lf-panel h3:focus {
+  outline: none;
+}
+.lf-panel h3:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.lf-beta {
+  border-color: transparent;
+  background: var(--eco-soft);
+  color: var(--eco);
+}
+.lf-list {
+  display: grid;
+  gap: 0;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.lf-item,
+.lf-suggest {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-inline-size: 0;
+  padding: 10px 8px 10px 14px;
+}
+.lf-item + .lf-item {
+  border-block-start: 1px solid var(--line);
+}
+.lf-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  border-radius: 9px;
+  background: var(--eco-soft);
+  color: var(--eco);
+}
+.lf-text {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  gap: 2px;
+}
+.lf-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.lf-path {
+  font: 0.8rem/1.4 var(--mono, ui-monospace, monospace);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.lf-item.is-missing .lf-icon {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.lf-remove {
+  flex: none;
+  min-block-size: 40px;
+}
+.lf-none,
+.lf-down {
+  margin: 4px 0 0;
+  padding: 12px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+.lf-suggest {
+  margin-block-start: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.lf-suggest .lf-icon {
+  background: var(--surface);
+}
+.lf-suggest .btn {
+  flex: none;
+}
+.lf-add {
+  margin-block-start: 14px;
+}
+.lf-add-title {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+.lf-input {
+  flex: 1;
+  min-inline-size: 0;
+}
+.lf-add .local-err:empty {
+  display: none;
+}
+.lf-never {
+  margin-block-start: 14px;
+}
+@media (max-width: 480px) {
+  .lf-item,
+  .lf-suggest {
+    flex-wrap: wrap;
+    padding-inline-end: 10px;
+  }
+  .lf-suggest .lf-text {
+    flex-basis: calc(100% - 46px);
+  }
+  .lf-suggest .btn {
+    margin-inline-start: 46px;
+  }
+  .lf-remove .btn-label {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .lf-item {
+    flex-wrap: nowrap;
+  }
+}
+
+.lf-chip-row {
+  display: flex;
+  margin: 0 4px 8px;
+}
+.lf-chip-row[hidden] {
+  display: none;
+}
+.lf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 32px;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: 500 0.82rem/1 var(--sans);
+  cursor: pointer;
+}
+.lf-chip .icon {
+  color: var(--eco);
+}
+.lf-chip:hover {
+  border-color: var(--eco);
+  color: var(--ink);
+}
+.lf-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
