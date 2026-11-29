@@ -29,6 +29,36 @@ démarrerait pas) et se branche sur LM Studio ou Ollama s'ils tournent. Une fois
 mémoire de la carte est bien occupée (« Accélération graphique active ») et lance Bird avec `--measure-gpu` :
 l'empreinte de chaque réponse est mesurée sur votre carte.
 
+**La commande `bird`.** L'installation laisse une commande pour la suite, sans rien réinstaller :
+
+| | Linux / macOS / WSL | Windows (PowerShell) |
+|---|---|---|
+| Arrêter | `bird stop` | `~\.bird\bird.cmd stop` ou le raccourci « Arrêter Bird » |
+| Relancer | `bird start` | `~\.bird\bird.cmd start` ou « Démarrer Bird » |
+| État, journaux, ouvrir | `bird status` · `bird logs` · `bird open` | `~\.bird\bird.cmd status` · `logs` · `open` |
+
+- `bird stop` arrête Bird et le modèle **avec ses moteurs** : il relève tout l'arbre des processus avant le premier
+  signal (un `VLLM::EngineCore` dont le serveur meurt n'est plus son fils et garderait la mémoire de la carte), laisse
+  20 s pour un arrêt propre (`BIRD_STOP_WAIT`), force ce qui résiste, arrête aussi les moteurs orphelins (jamais ceux
+  d'un serveur vivant), vérifie que les ports sont libres et dit ce que la carte a retrouvé (« Modèle arrêté · carte
+  libérée (5,6 Go) »). Sans rien à arrêter : « Bird est déjà arrêté. », sans erreur. Un pid mémorisé n'est suivi que
+  s'il désigne encore Bird ou vLLM (un pid se réutilise). Un serveur du modèle que Bird n'a pas lancé (`BIRD_VLLM_URL`,
+  LM Studio, Ollama) n'est jamais touché. `sh ~/.bird/stop.sh` reste valable et passe par le même arrêt.
+- `bird start` relance avec les réglages mémorisés (`~/.bird/bird.conf` : ports, modèle, serveur ; `vllm.conf` : les
+  options vLLM qui ont démarré) : ni mise à jour Git, ni pip, ni connexion ni téléchargement Hugging Face quand le
+  modèle est déjà dans le cache (vLLM démarre alors hors ligne).
+- **Dans le PATH** seulement sans risque : si `~/.local/bin` existe déjà et qu'aucun autre `bird` n'y est, un lien
+  `~/.local/bin/bird` ; sinon le panneau affiche le chemin complet (`~/.bird/bird stop`).
+- **Cliquable.** Linux avec un bureau : « Démarrer Bird » et « Arrêter Bird » dans le menu des applications
+  (`~/.local/share/applications`). Windows : les mêmes raccourcis sur le Bureau et dans le menu Démarrer (dossier
+  Bird, icône de Bird), qui lancent `bird.ps1` avec `-ExecutionPolicy Bypass` : ils marchent même quand PowerShell
+  refuse les scripts. Sous Windows, le panneau final donne la commande PowerShell, jamais `sh …` (que PowerShell ne
+  connaît pas). Dans un terminal qui les connaît, les adresses du panneau sont des liens cliquables (OSC 8) ; texte
+  simple dans un journal, avec `NO_COLOR` ou `TERM=dumb`.
+- **À la fin**, dans un terminal : `[O] Ouvrir Bird · [A] Arrêter · [J] Journaux · [Entrée] Quitter (Bird continue)`,
+  une touche, 25 s sans réponse et l'on sort. Jamais sans terminal (`curl … | sh` lit le clavier sur `/dev/tty`
+  seulement s'il s'ouvre), jamais en CI (`CI`) ni avec `BIRD_NO_PROMPT=1`.
+
 **Suivi du démarrage.** Environ 25 Go libres sont vérifiés avant tout téléchargement. Le modèle (~8 Go) se télécharge
 une seule fois, avec sa barre de progression, puis une barre suit les étapes réelles de vLLM lues dans son journal
 (chargement sur la carte, réservation de la mémoire, optimisation, ouverture). Un arrêt est expliqué en une phrase
@@ -63,7 +93,7 @@ soit depuis le chat hébergé (https://bird-s.vercel.app), soit directement dans
    modèle hébergé » vous ramène au modèle hébergé, « Oublier le code » l'efface de ce navigateur.
 
 Tout-en-un : `curl -fsSL https://bird-s.vercel.app/install.sh | sh` installe Bird dans `~/.bird`, démarre vLLM puis
-cette commande, et ouvre la page déjà appairée (`sh ~/.bird/stop.sh` pour arrêter).
+cette commande, et ouvre la page déjà appairée (`bird stop` pour arrêter, voir « La commande bird »).
 
 Options : `--vllm-url URL` (défaut `http://127.0.0.1:8000/v1`), `--model NOM` (défaut : le modèle servi, un Bird de
 préférence), `--port 8765`, `--allow-origin ORIGINE` (répétable, remplace la liste par défaut), `--no-browser`,
@@ -189,6 +219,12 @@ Your conversations go from your browser to your machine, never through our serve
 2. `python scripts/bird_local.py` (checks `/v1/models`, the served model and structured outputs; starts Bird on
    127.0.0.1:8765; opens it; prints a pairing code; if vLLM is down, prints the exact command and stops)
 3. In the chat: Settings → Model → « Bird local (your machine) », type the code, « Connect to Bird local ».
+
+After the one-line install: `bird stop` (the server, its engines and orphan engines; ports checked; « card freed
+(X GB) »; idempotent), `bird start` (remembered settings, no reinstall, offline when the model is cached), `bird status`,
+`bird logs`, `bird open`. On Windows: `~\.bird\bird.cmd stop | start | …` and the « Arrêter Bird » / « Démarrer Bird »
+shortcuts on the Desktop and in the Start menu; the final panel never shows `sh …` there. Linux desktops get the same
+two entries in the applications menu. `bird` goes on the PATH only through an existing `~/.local/bin`.
 
 Security: loopback bind and exact `Host` check (DNS rebinding); one exact allowed origin (default
 `https://bird-s.vercel.app`, `--allow-origin` to change), CORS for it alone, no credentials; Chrome's Private Network
