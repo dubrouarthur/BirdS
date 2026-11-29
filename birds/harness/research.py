@@ -26,6 +26,7 @@ import time
 from urllib.parse import unquote, urlsplit
 
 from birds.harness import crew_checks as cc
+from birds.harness import research_relevance as rv
 from birds.harness import research_report as rr
 from birds.harness.agent import Run
 from birds.harness.crew import _LOW, _OFFICIAL, ABSTAIN, Crew, _Fallback, checked_sub_questions
@@ -163,8 +164,8 @@ PROMPTS = {
         "plan": "Sujet : {topic}. Découpe cette recherche approfondie en 3 à 5 sous-questions précises (une par aspect : "
         "faits et chiffres, acteurs et liens, évolution, enjeux ou risques), chacune avec une requête web courte de 3 à "
         "8 mots-clés, sans guillemets ni opérateur, dans la langue de la demande. Une requête au moins vise une source "
-        "primaire ou officielle (statistique publique, rapport, texte de loi). Année en cours : {year}. Appelle "
-        "plan_search.",
+        "primaire ou officielle (statistique publique, rapport, texte de loi). Donne aussi topic : le sujet en quelques "
+        "mots, sans les verbes de la demande. Année en cours : {year}. Appelle plan_search.",
         "extract": "Voici des extraits numérotés [n]. Relève au plus 10 affirmations utiles pour : {topic}. Pour "
         "chacune : le numéro de l'extrait, une phrase courte, la citation exacte recopiée mot pour mot, la date si "
         "elle est écrite, les entités nommées (organisation, personne, lieu, produit, texte de loi, concept) et les "
@@ -181,7 +182,8 @@ PROMPTS = {
         "plan": "Topic: {topic}. Split this deep research into 3 to 5 precise sub-questions (one per aspect: facts and "
         "figures, players and links, trend, stakes or risks), each with a short web query of 3 to 8 keywords, no "
         "quotes or operators, in the language of the request. At least one query targets a primary or official source "
-        "(public statistics, a report, a law). Current year: {year}. Call plan_search.",
+        "(public statistics, a report, a law). Also give topic: the subject in a few words, without the request's own "
+        "verbs. Current year: {year}. Call plan_search.",
         "extract": "Here are numbered extracts [n]. Record at most 10 useful claims for: {topic}. For each: the extract "
         "number, one short sentence, the exact quote copied word for word, the date if written, the named entities "
         "(organisation, person, place, product, law, concept) and the relations between them (from, to, short verb: "
@@ -216,6 +218,14 @@ LABELS = {
 REASON = {"fr": {"deep": "recherche approfondie : plan, sources, vérification",
                  "graph": "carte des acteurs à partir des sources"},
           "en": {"deep": "deep research: plan, sources, checks", "graph": "a map of the players from the sources"}}  # fmt: skip
+
+
+_EDIT_ASK = re.compile(
+    r"\b(?:et\s+)?(?:ajoute|rajoute|ajouter|ins[eè]re|int[eè]gre|[ée]cris|r[ée]dige|add|write|insert)\s+"
+    r"(?:(?:une?|des|la|le|les|a|an|the)\s+)?(?:nouvelle\s+|new\s+)?(?:section|partie|paragraphe|chapitre|part|"
+    r"paragraph|chapter)s?\s+(?:sur|à propos de|au sujet de|about|on)?\s*(?:(?:le|la|les)\s+)?(?:pourquoi|why)?\s*",
+    re.I,
+)
 
 
 def _size(w: dict) -> int:
@@ -502,6 +512,9 @@ class Research(Crew):
     def _subject(self) -> str:
         t = re.sub(r"^\s*(?:(?:bonjour|salut|hello)[,!]?\s*)?(?:peux-tu|pourrais-tu|pouvez-vous|can you|could you)?\s*",
                    "", self.instr, flags=re.I)  # fmt: skip
+        # « … et ajoute une section sur pourquoi X »: the edit's own words are not the subject (the planner's
+        # ``topic`` comes first anyway, this is its fallback)
+        t = _EDIT_ASK.sub(" ", t)
         m = re.search(r"\b(?:sur|à propos de|au sujet de|concernant|de l['’]|du|des|on|about|of|into)\s+(.+)", t, re.I)
         subject = m.group(1) if m and (_DEEP.search(t) or _GRAPH.search(t)) else t
         subject = _DEEP.sub(" ", subject)
@@ -539,7 +552,17 @@ class Research(Crew):
                 q["status"] = "thin"
 
     # -------------------------------------------------------------- 1. plan (Mode Agent's search planning)
-    def _research_plan(self, topic: str) -> tuple[list[str], list[str]]:
+    def _planned_topic(self, args: dict) -> str | None:
+        """The subject the planner named (``plan_search.topic``), checked in code: 1 to 12 words, no URL, about the
+        request (a long word of it, on its first 5 letters); None otherwise (the words' subject stays)."""
+        t = " ".join(str((args or {}).get("topic") or "").replace('"', " ").split()).strip(" :;,.-–—«»")
+        req = {cc.fold(w)[:5] for w in re.findall(r"[\wÀ-ÿ]{5,}", self.instr)}
+        if (not t or not 1 <= len(t.split()) <= 12 or "http" in t.lower() or len(t) > 120
+                or not any(cc.fold(w)[:5] in req for w in re.findall(r"[\wÀ-ÿ]{5,}", t))):  # fmt: skip
+            return None
+        return t
+
+    def _research_plan(self, topic: str) -> tuple[list[str], list[str], str]:
         fr = self.lang == "fr"
         year = time.localtime().tm_year
         data = ("Demande : " if fr else "Request: ") + self.instr
@@ -548,8 +571,11 @@ class Research(Crew):
         self._step("planificateur", "running", "plan")
         g = self._gen("planificateur", "plan", self._user(data, PROMPTS[self.lang]["plan"].format(topic=topic, year=year)),
                       [PLAN_SEARCH], 360, temperature=0.0, until=self.t0 + 40)  # fmt: skip
-        pairs = checked_sub_questions(self._args(g, "plan_search") or {}, self.instr + " " + topic, MAX_QUERIES)
+        args = self._args(g, "plan_search") or {}
+        pairs = checked_sub_questions(args, self.instr + " " + topic, MAX_QUERIES)
         planned = bool(pairs)
+        topic = (self._planned_topic(args) if planned else None) or topic
+        self.board["topic"] = topic
         if not pairs:  # the plan failed: generic sub-questions, written by code (no facts in them)
             pairs = ([(f"Quels sont les faits et chiffres clés sur {topic} ?", f"{topic} chiffres clés"),
                       (f"Qui sont les principaux acteurs de {topic} et comment sont-ils liés ?", f"{topic} acteurs"),
@@ -573,7 +599,7 @@ class Research(Crew):
                        questions=questions[:3], planned=planned)  # fmt: skip
         else:
             self._step("planificateur", "done", "plan", detail=detail, questions=questions[:3])
-        return questions[:MAX_QUERIES], queries[:MAX_QUERIES]
+        return questions[:MAX_QUERIES], queries[:MAX_QUERIES], topic
 
     # -------------------------------------------------------------- 2. search and read
     def _rank(self, urls: list[str]) -> list[str]:
@@ -639,7 +665,12 @@ class Research(Crew):
             raise _Fallback("no_results")
         urls = urls[: MAX_READ + 4]
         self.trace["queries"] = len(queries)
-        head = [w for w in re.findall(r"[\wÀ-ÿ'-]{3,}", topic)][:8]
+        # the subject's vocabulary (the subject and the planned queries): a page is a source only when it is about
+        # it (research_relevance.page_verdict), checked before any extraction
+        vocab = rv.terms(topic, *queries)
+        self.vocab = vocab
+        head = rv.terms(topic)[:8] or [w for w in re.findall(r"[\wÀ-ÿ'-]{3,}", topic)][:8]
+        off = 0
         pages: list[dict] = []
         read, skipped, domains = 0, 0, []
         self._board(phase="read", sources=[{"domain": _domain(u), "title": "", "status": "queued", "url": u,
@@ -669,9 +700,15 @@ class Research(Crew):
                 title = (re.search(r"^Title: ([^\n]+)", text, re.M) or [None, ""])[1].strip()
                 src["title"] = title[:90]
                 body = text.split("\n\n", 1)[-1]
+                why = rv.page_verdict(url, title, body[:PAGE_TEXT], vocab, topic)
+                if why:  # a login page, a help page, a home page, a page about something else: never a source
+                    off += 1
+                    src.update(status="off_topic", why=why)
+                    continue
                 ext = cc.evidence(body, head, None, EXTRACT_CHARS, need_figure=False)
-                if len(ext) < 200:
-                    ext = "\n".join(p for p in body.split("\n") if len(p.strip()) > 60)[:EXTRACT_CHARS]
+                if len(ext) < 200:  # the page is about the subject: its lines that name it
+                    ext = "\n".join(p for p in body.split("\n") if len(p.strip()) > 60 and rv.hits(vocab, p))
+                    ext = ext[:EXTRACT_CHARS]
                 if len(ext) < 200 or len(pages) >= MAX_READ:
                     src["status"] = "thin"
                     continue
@@ -686,9 +723,9 @@ class Research(Crew):
         for src in self.board["sources"]:
             if src["status"] == "queued":
                 src["status"] = "unread"
-        self.trace.update(read=read, kept=len(pages), suspicious=skipped)
+        self.trace.update(read=read, kept=len(pages), suspicious=skipped, off_topic=off)
         self.consulted = [{"domain": s["domain"], "title": s["title"], "url": s["url"][:300], "status": s["status"]}
-                          for s in self.board["sources"] if s["status"] in ("thin", "error", "flagged")]  # fmt: skip
+                          for s in self.board["sources"] if s["status"] in ("thin", "error", "flagged", "off_topic")]  # fmt: skip
         self._board()
         self._step(lane, "done", "research", seconds=round(time.monotonic() - self.t0, 1),
                    detail=(f"{_pl(read, 'page lue', 'pages lues')}, {_pl(len(pages), 'retenue', 'retenues')}" if fr
@@ -753,17 +790,22 @@ class Research(Crew):
                                    f"{_pl(len(got), 'claim checked', 'claims checked', False)} of {stats['seen']}"))  # fmt: skip
             return got, stats
 
-        claims, totals = [], {"seen": 0, "no_quote": 0, "figure": 0, "weak": 0}
+        found, totals = [], {"seen": 0, "no_quote": 0, "figure": 0, "weak": 0, "off_topic": 0}
         seen = set()
+        # a quote found in its page is not enough: the claim must be about the subject (it names it, or an actor of
+        # a claim that does). The user's own text is the subject itself: nothing is set aside there.
+        vocab = [] if self.pasted or self.docs else (getattr(self, "vocab", None) or rv.terms(topic))
+        claims: list[dict] = []
         futures = [self.pool.submit(one, j) for j in jobs]
         for f in as_completed(futures):  # each extractor's claims reach the board (and the graph) as they come
             got, stats = f.result()
-            for k in totals:
+            for k in stats:
                 totals[k] += stats[k]
             for c in got:
                 if cc.fold(c["claim"]) not in seen:
                     seen.add(cc.fold(c["claim"]))
-                    claims.append(c)
+                    found.append(c)
+            claims, totals["off_topic"] = rv.on_topic(found, vocab)
             for s in self.board["sources"]:
                 if s.get("n"):
                     s["claims"] = sum(1 for c in claims if c["n"] == s["n"])
@@ -771,7 +813,7 @@ class Research(Crew):
             self._board(claims={"seen": totals["seen"], "checked": len(claims), "dropped": totals["seen"] - len(claims),
                                 "crossed": 0}, graph=build_graph(sorted(claims, key=lambda c: c["n"]), self.lang))  # fmt: skip
         claims.sort(key=lambda c: c["n"])
-        self.trace.update(claims=len(claims), claims_seen=totals["seen"])
+        self.trace.update(claims=len(claims), claims_seen=totals["seen"], claims_off_topic=totals["off_topic"])
         return claims[:MAX_CLAIMS], totals
 
     # -------------------------------------------------------------- 4. report, checked in code
@@ -779,7 +821,7 @@ class Research(Crew):
         """The report as Markdown, and as sentences with their citations (the full-screen view): each figure is
         checked against the page it cites (moved to the page that holds it, or the sentence is removed)."""
         by_source = {p["n"]: p["text"] for p in pages}
-        stats = {"removed": 0, "recited": 0, "weak": []}
+        stats = {"removed": 0, "recited": 0, "weak": [], "repeated": 0}
         cite = re.compile(r"\[(\d{1,2})\]")
 
         def clean(text: str) -> list[dict]:
@@ -805,8 +847,15 @@ class Research(Crew):
         head = clean(summary)
         parts = [f"## {title}", "", " ".join(x["t"] for x in head)]
         out = []
+        said: list[str] = []  # the sections' sentences so far: one is never said twice (the summary may echo them)
         for s in sections:
-            sents = clean(s["text"])
+            sents = []
+            for x in clean(s["text"]):
+                if rv.repeated(x["t"], said):
+                    stats["repeated"] += 1
+                    continue
+                said.append(x["t"])
+                sents.append(x)
             if sents:
                 parts += ["", f"### {s['heading']}", "", " ".join(x["t"] for x in sents)]
                 out.append({"heading": s["heading"], "sents": sents})
@@ -879,7 +928,7 @@ class Research(Crew):
             questions, queries = [], []
             pages = self._own_pages()
         else:
-            questions, queries = self._research_plan(topic)
+            questions, queries, topic = self._research_plan(topic)
             pages = self._gather(queries, topic)
         claims, cstats = self._extract(pages, topic)
         if not claims:
@@ -896,11 +945,17 @@ class Research(Crew):
                     c["conf"] = "low"
         caveats = []
         dropped = cstats["seen"] - len(claims)
-        if dropped:
-            caveats.append(f"{_pl(dropped, 'affirmation écartée', 'affirmations écartées')} : citation absente de la "
-                           "page ou chiffre absent de la citation" if fr else
-                           f"{_pl(dropped, 'claim', 'claims', False)} set aside: quote not in the page or figure not "
-                           "in the quote")  # fmt: skip
+        aside = cstats.get("off_topic", 0)
+        if aside:
+            caveats.append(f"{_pl(aside, 'affirmation écartée', 'affirmations écartées')} : hors du sujet de la "
+                           "question" if fr else f"{_pl(aside, 'claim', 'claims', False)} set aside: off the "
+                           "question's subject")  # fmt: skip
+        if dropped - aside > 0:
+            dropped_quote = dropped - aside
+            caveats.append(f"{_pl(dropped_quote, 'affirmation écartée', 'affirmations écartées')} : citation absente "
+                           "de la page ou chiffre absent de la citation" if fr else
+                           f"{_pl(dropped_quote, 'claim', 'claims', False)} set aside: quote not in the page or figure "
+                           "not in the quote")  # fmt: skip
         if rstats["removed"]:
             caveats.append(f"{_pl(rstats['removed'], 'phrase du rapport retirée', 'phrases du rapport retirées')} : "
                            "chiffre absent des sources" if fr else
@@ -929,10 +984,14 @@ class Research(Crew):
         team = [
             (f"{_pl(len(queries), 'recherche', 'recherches')}, {_pl(counts['read'], 'page lue', 'pages lues')}, "
              f"{_pl(len(pages), 'source retenue', 'sources retenues')} sur "
-             f"{_pl(len({p['domain'] for p in pages}), 'site', 'sites')}" if fr else
+             f"{_pl(len({p['domain'] for p in pages}), 'site', 'sites')}"
+             + (f", {_pl(self.trace.get('off_topic', 0), 'page écartée', 'pages écartées')} hors sujet"
+                if self.trace.get("off_topic") else "") if fr else
              f"{_pl(len(queries), 'search', 'searches', False)}, {_pl(counts['read'], 'page', 'pages', False)} read, "
              f"{_pl(len(pages), 'source', 'sources', False)} kept from "
-             f"{_pl(len({p['domain'] for p in pages}), 'site', 'sites', False)}")
+             f"{_pl(len({p['domain'] for p in pages}), 'site', 'sites', False)}"
+             + (f", {_pl(self.trace.get('off_topic', 0), 'page', 'pages', False)} off topic set aside"
+                if self.trace.get("off_topic") else ""))
             if not own else ("vos documents comme seules sources, rien n'a été cherché sur le web" if fr else
                              "your documents as the only sources, nothing searched on the web"),
             (f"{_pl(cstats['seen'], 'affirmation relevée', 'affirmations relevées')}, "

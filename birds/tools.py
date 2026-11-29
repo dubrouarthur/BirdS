@@ -24,7 +24,8 @@ BIRD_TOOLS: list[dict] = [
         {
             "query": {
                 "type": "string",
-                "description": "Search query, in the language most likely to find good results.",
+                "description": "Search query, in the user's language (English only when the user writes English "
+                "or the subject is international).",
             },
             "max_results": {
                 "type": "integer",

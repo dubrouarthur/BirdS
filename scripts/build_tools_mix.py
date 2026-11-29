@@ -1492,6 +1492,14 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["router"] += len(cv[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in cv[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(cv["held"]))
+    wq = search_query_records(seed)  # web_search: the query in the user's language (task « tool_call_extra »)
+    for split in ("train", "eval"):
+        out[split] += wq[split]
+        st[split]["search_lang"] = len(wq[split])
+        st[split]["records"] += len(wq[split])
+        st[split]["tool_call_extra"] += len(wq[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in wq[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(wq["held"]))
     out["stats"] = st
     return out
 
@@ -1769,6 +1777,71 @@ def reflexion_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
                     out[split].append({"id": f"{SOURCE}-{split}-x{len(out[split]):06d}", "source": SOURCE,
                                        "license": LICENSE, "lang": lang, "task": "reflexion", "thinking": False,
                                        "messages": msgs, "template": tid})  # fmt: skip
+    return out
+
+
+# ---------------------------------------------------------------- web search in the user's language
+# Owner's report 29/11/2026: « code un mini site web sur les velo cargo … a paris » searched « cargo bike
+# specifications Paris 2024 ». The web_search call's query is in the user's language: French words for a French
+# request about a local subject (the query's words come from the request: nothing is invented), English only when the
+# user writes English. (template id, lang, request with {slots}, query with the same slots). The live counterpart:
+# scripts/query_lang_eval.py (its asks never reach train).
+WQ_OBJETS = [("un vélo cargo", "vélo cargo", "des vélos cargo"), ("une trottinette électrique",
+             "trottinette électrique", "des trottinettes électriques"), ("une pompe à chaleur", "pompe à chaleur",
+             "des pompes à chaleur"), ("des panneaux solaires", "panneaux solaires", "des panneaux solaires"),
+             ("une voiture électrique", "voiture électrique", "des voitures électriques"), ("un vélo électrique",
+             "vélo électrique", "des vélos électriques"), ("une chaudière à granulés", "chaudière à granulés",
+             "des chaudières à granulés")]  # fmt: skip
+WQ_SLOTS = {
+    "ville": ["Paris", "Lyon", "Nantes", "Bordeaux", "Lille", "Toulouse", "Rennes", "Grenoble"],
+    "theme": ["les pistes cyclables", "la qualité de l'air", "les loyers", "le marché immobilier", "les transports",
+              "le tourisme", "l'emploi des jeunes"],
+    "thing": ["cargo bike", "heat pump", "solar panel", "electric car", "e-scooter"],
+    "city": ["London", "Manchester", "Boston", "Seattle", "Dublin"],
+}
+WQ_TEMPLATES = [
+    ("wq_prix_fr", "fr", "combien coûte {un_objet} à {ville} en ce moment ?", "prix {objet} {ville}"),
+    ("wq_aide_fr", "fr", "quelles aides pour acheter {un_objet} à {ville} ?", "aide achat {objet} {ville}"),
+    ("wq_site_fr", "fr", "cherche des infos récentes sur {des_objets} à {ville} pour mon site",
+     "{objet} {ville} actualité"),
+    ("wq_theme_fr", "fr", "quoi de neuf sur {theme} à {ville} ?", "{theme} {ville} actualités"),
+    ("wq_chiffres_fr", "fr", "donne-moi les derniers chiffres sur {theme} à {ville}", "{theme} {ville} chiffres"),
+    ("wq_vendre_fr", "fr", "je veux vendre {des_objets} à {ville}, qui sont les concurrents ?",
+     "vente {objet} {ville}"),
+    ("wq_ou_fr", "fr", "où acheter {un_objet} d'occasion à {ville} ?", "{objet} occasion {ville}"),
+    ("wq_price_en", "en", "how much is a {thing} in {city} right now?", "{thing} price {city}"),
+    ("wq_news_en", "en", "any recent news about {thing}s in {city}?", "{thing} {city} news"),
+    ("wq_grant_en", "en", "are there grants to buy a {thing} in {city}?", "{thing} grant {city}"),
+    ("wq_shop_en", "en", "where can I buy a used {thing} in {city}?", "used {thing} {city}"),
+]
+
+
+def search_query_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
+    """{"train": […], "eval": […], "held": [template ids]}: the web_search call (task « tool_call_extra ») with its
+    query in the request's language, its words taken from the request."""
+    rng = random.Random(f"{seed}-search-lang")
+    held = {t for t, *_ in WQ_TEMPLATES if int(hashlib.sha1(f"{seed}{t}".encode()).hexdigest(), 16) % 1000
+            < heldout_share * 1000 * 2}  # fmt: skip
+    out, seen = {"train": [], "eval": [], "held": sorted(held)}, set()
+    tools = BIRD_TOOLS + [t for t in EXTRA_TOOLS if t["function"]["name"] in NATIVE | {"make_chart"}]
+    for tid, lang, ask, query in WQ_TEMPLATES:
+        for _ in range(12):
+            pick = {k: rng.choice(v) for k, v in WQ_SLOTS.items()}
+            pick["un_objet"], pick["objet"], pick["des_objets"] = rng.choice(WQ_OBJETS)
+            text = ask.format(**pick)
+            q = " ".join(re.sub(r"\b(?:les|le|la|l')\s*", "", query.format(**pick)).split())
+            for v in (text, _no_accents(text).lower()):
+                k = R.fold(v)
+                if k in seen:
+                    continue
+                seen.add(k)
+                split = "eval" if tid in held else "train"
+                msgs = [{"role": "system", "content": DEFAULT_SYSTEM[lang]}, {"role": "user", "content": v},
+                        {"role": "assistant", "content": "", "tool_calls": [{"type": "function", "function": {
+                            "name": "web_search", "arguments": {"query": q}}}]}]  # fmt: skip
+                out[split].append({"id": f"{SOURCE}-{split}-q{len(out[split]):06d}", "source": SOURCE,
+                                   "license": LICENSE, "lang": lang, "task": "tool_call_extra", "thinking": False,
+                                   "tools": tools, "messages": msgs, "template": tid})  # fmt: skip
     return out
 
 

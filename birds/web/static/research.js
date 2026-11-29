@@ -41,6 +41,7 @@ const FR = {
   "rs.src.thin": "peu de contenu",
   "rs.src.error": "illisible",
   "rs.src.flagged": "écartée (page suspecte)",
+  "rs.src.off_topic": "écartée (hors sujet)",
   "rs.src.unread": "non lue",
   "rs.contra": "Les sources divergent",
   "rs.contra.item": "{a} [{na}] contre {b} [{nb}]",
@@ -131,6 +132,7 @@ const EN = {
   "rs.src.thin": "little content",
   "rs.src.error": "unreadable",
   "rs.src.flagged": "set aside (suspicious page)",
+  "rs.src.off_topic": "set aside (off topic)",
   "rs.src.unread": "not read",
   "rs.contra": "The sources disagree",
   "rs.contra.item": "{a} [{na}] against {b} [{nb}]",
@@ -197,7 +199,7 @@ for (const [k, v] of Object.entries(EN)) STRINGS.en[k] ??= v;
 const str = (v, n) => String(v ?? "").slice(0, n);
 const PHASES = ["plan", "search", "read", "extract", "check", "write", "done"];
 const Q_STATUS = ["open", "resolved", "thin"];
-const SRC_STATUS = ["queued", "reading", "kept", "thin", "error", "flagged", "unread"];
+const SRC_STATUS = ["queued", "reading", "kept", "thin", "error", "flagged", "off_topic", "unread"];
 const CONF = ["high", "medium", "low"];
 const pick = (v, list, dflt) => (list.includes(v) ? v : dflt);
 /** t() chosen by count: « 1 affirmation » / « 2 affirmations » (key + ".one"; in French 0 and 1 are singular). */

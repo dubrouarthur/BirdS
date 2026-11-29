@@ -225,7 +225,8 @@
 }
 .rsb-src.is-error,
 .rsb-src.is-thin,
-.rsb-src.is-flagged {
+.rsb-src.is-flagged,
+.rsb-src.is-off_topic {
   opacity: 0.72;
   border-style: dashed;
 }

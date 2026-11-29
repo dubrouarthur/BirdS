@@ -400,7 +400,9 @@ def test_bird_tools_unchanged():
         "run_python",
     ]  # fmt: skip
     digest = hashlib.sha256(json.dumps(BIRD_TOOLS, ensure_ascii=False).encode()).hexdigest()
-    assert digest == "e44ae3236e1698460bf38e333eab062780e719e892b7e26773d16e14efd4940f"
+    # changed once on purpose (29/11/2026, owner's report point 4): web_search's query « in the user's language »
+    # instead of « the language most likely to find good results » (English queries for a French request)
+    assert digest == "e1bdc2076bf7f5be4981191d63d76233671bb47558324cba1f431d3e72577bc4"
     assert PRODUCT_TOOLS[8]["function"]["name"] == "make_chart" and PRODUCT_TOOLS[:8] == BIRD_TOOLS
 
 

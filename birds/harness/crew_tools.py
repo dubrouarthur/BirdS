@@ -117,13 +117,19 @@ PLAN_SEARCH = _fn(
     "plan_search",
     "Split the request into the sub-questions a researcher would look up, each with one short web query.",
     {
+        "topic": {
+            "type": "string",
+            "description": "The subject researched, in a few words, in the user's language, without the request's "
+            "own verbs (« vélos cargo à Paris », not « ajoute une section sur… »).",
+        },
         "sub_questions": {
             "type": "array",
             "items": {
                 "type": "object",
                 "properties": {
                     "question": {"type": "string", "description": "One precise sub-question of the request."},
-                    "query": {"type": "string", "description": "A web search query of 3 to 8 words for it."},
+                    "query": {"type": "string", "description": "A web search query of 3 to 8 words for it, in the "
+                              "user's language."},
                 },
                 "required": ["question", "query"],
             },
