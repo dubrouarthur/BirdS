@@ -2,6 +2,10 @@
 
 Each entry was checked against the provider's own reference list on 2026-11-28: Twelve Data ``/symbol_search`` and
 ``/indices`` for shares and indices (symbol + MIC code of the home market), CoinGecko coin ids for crypto-assets.
+Added on 2026-11-29 from the same keyless lists: EURO STOXX 50 and STOXX Europe 600 (``/indices``: ``STOXX50E`` and
+``STOXX``, listed under XSWX) and five ETFs (``/symbol_search``, instrument type « ETF »). The S&P 500, the Nasdaq
+and the Dow Jones are NOT in that index list: they stay out (``UNLISTED`` says so and names the ETF that tracks
+them, shown as an ETF, never as the index).
 Currency pairs come from the ECB reference rates (any code the ECB publishes). A name outside this list is not
 looked up elsewhere: the tool says it does not know it, never guesses a ticker.
 
@@ -22,7 +26,7 @@ MAX_SYMBOLS = 3  # a comparison of more than three lines is unreadable on a phon
 class Instrument:
     key: str  # stable id used in the widget and the asks
     name: str  # display name
-    kind: str  # "equity" | "index" | "crypto" | "fx"
+    kind: str  # "equity" | "index" | "etf" | "crypto" | "fx"
     symbol: str  # provider symbol (Twelve Data symbol, CoinGecko id, or « USD/EUR » for a pair)
     mic: str = ""  # market identifier code (ISO 10383) of the home market, shares and indices
     currency: str = ""  # quote currency
@@ -38,6 +42,7 @@ def fold(text: str) -> str:
 
 _EQ = "equity"
 _IX = "index"
+_ETF = "etf"
 
 # shares (home market) and indices: (key, name, symbol, mic, currency, aliases)
 _LISTED: tuple[tuple[str, str, str, str, str, tuple[str, ...], str], ...] = (
@@ -90,7 +95,21 @@ _LISTED: tuple[tuple[str, str, str, str, str, tuple[str, ...], str], ...] = (
     ("dax", "DAX", "GDAXI", "XETR", "EUR", ("dax", "dax 40", "dax40"), _IX),
     ("ftse100", "FTSE 100", "FTSE", "XLON", "GBP", ("ftse 100", "ftse", "footsie"), _IX),
     ("nikkei", "Nikkei 225", "N225", "XJPX", "JPY", ("nikkei", "nikkei 225"), _IX),
+    ("eurostoxx50", "Euro Stoxx 50", "STOXX50E", "XSWX", "EUR", ("euro stoxx 50", "eurostoxx 50", "euro stoxx",
+                                                                 "eurostoxx", "stoxx 50", "estx 50"), _IX),
+    ("stoxx600", "Stoxx Europe 600", "STOXX", "XSWX", "EUR", ("stoxx europe 600", "stoxx 600", "stoxx600"), _IX),
+    # ETFs (Twelve Data /symbol_search, instrument type « ETF », 2026-11-29): the fund, labelled « ETF » on the card
+    ("cw8", "Amundi MSCI World", "CW8", "XPAR", "EUR", ("amundi msci world", "cw8"), _ETF),
+    ("ewld", "Amundi MSCI World Dist", "EWLD", "XPAR", "EUR", ("ewld",), _ETF),
+    ("c40", "Amundi CAC 40 ESG", "C40", "XPAR", "EUR", ("amundi cac 40", "etf cac 40"), _ETF),
+    ("spy", "SPDR S&P 500 ETF", "SPY", "ARCX", "USD", ("spdr s&p 500", "etf spy", "spdr"), _ETF),
+    ("qqq", "Invesco QQQ", "QQQ", "XNMS", "USD", ("invesco qqq", "etf qqq"), _ETF),
 )  # fmt: skip
+
+# indices people ask for that the licensed feed's keyless index list does not carry (2026-11-29): never quoted as
+# the index; the tool says so and offers the listed ETF that tracks it (named as an ETF), if any. Folded names.
+UNLISTED = {"s et p 500": "spy", "s et p": "spy", "sp500": "spy", "sp 500": "spy", "nasdaq": "qqq",
+            "nasdaq 100": "qqq", "nasdaq composite": "qqq", "dow jones": "", "dow": "", "djia": ""}  # fmt: skip
 
 # crypto-assets: (key, name, CoinGecko id, ticker, aliases)
 _CRYPTO: tuple[tuple[str, str, str, str, tuple[str, ...]], ...] = (
@@ -112,7 +131,7 @@ for _k, _n, _id, _t, _a in _CRYPTO:
 # tickers typed as such (« MC.PA », « AAPL », « RMS ») — only the ones in the list
 _TICKERS: dict[str, str] = {}
 for _i in INSTRUMENTS.values():
-    if _i.kind in ("equity", "index"):
+    if _i.kind in ("equity", "index", "etf"):
         _TICKERS[_i.symbol.lower()] = _i.key
         suffix = {"XPAR": "pa", "XETR": "de", "XLON": "l", "XJPX": "t"}.get(_i.mic)
         if suffix:
@@ -167,6 +186,15 @@ def fx_pair(text: str) -> Instrument | None:
     return Instrument(f"fx-{base}-{quote}".lower(), f"{base}/{quote}", "fx", f"{base}/{quote}", "", quote, (), base)
 
 
+def unlisted(text: str) -> str | None:
+    """« S&P 500 », « l'indice Nasdaq »: an index Bird knows it cannot quote → the key of the ETF that tracks it
+    ('' when none is listed); None for any other name."""
+    t = re.sub(r"^(?:l'|le |la |the )", "", fold(text))
+    t = re.sub(r"^(?:indice|index|cours|cours du|cours de l')\s*", "", t).strip(" .")
+    t = re.sub(r"\s+(?:index|indice)$", "", t)
+    return UNLISTED.get(t)
+
+
 def resolve(text: str) -> Instrument | None:
     """The instrument ONE name designates, or None (never a guess)."""
     t = fold(text)
@@ -203,8 +231,9 @@ def find_all(text: str) -> list[Instrument]:
     for a, k in _ALIAS:
         for m in re.finditer(rf"(?<![\w]){re.escape(a)}(?![\w])", t):
             span = (m.start(), m.end())
-            if INSTRUMENTS[k].kind == "crypto" and (_OTHER_COIN_AFTER.match(t, m.end())
-                                                    or _OTHER_COIN_BEFORE.search(t[: m.start()])):
+            if INSTRUMENTS[k].kind == "crypto" and (
+                _OTHER_COIN_AFTER.match(t, m.end()) or _OTHER_COIN_BEFORE.search(t[: m.start()])
+            ):
                 taken.append(span)  # « Bitcoin Cash », « Ethereum Classic », « wrapped bitcoin »: another asset
                 continue
             if any(s < span[1] and span[0] < e for s, e in taken):

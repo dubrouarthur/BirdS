@@ -66,8 +66,11 @@ test("a period chip sends an ask the harness reads as the same quote (« cours d
   const shares = { items: [{ name: "LVMH", kind: "equity" }, { name: "Hermès", kind: "equity" }] };
   assert.equal(rangeAsk(shares, "5y"), "cours de LVMH et Hermès sur 5 ans");
   assert.equal(rangeAsk({ items: [{ name: "Bitcoin", kind: "crypto" }] }, "1m"), "Bitcoin sur 1 mois");
+  const etf = { items: [{ name: "Amundi MSCI World", kind: "etf" }] };
+  assert.equal(rangeAsk(etf, "1y"), "cours de Amundi MSCI World sur 1 an");
   state.prefs.lang = "en";
   assert.equal(rangeAsk({ items: [{ name: "Apple", kind: "equity" }] }, "1y"), "Apple stock over 1 year");
+  assert.equal(rangeAsk({ items: [{ name: "Invesco QQQ", kind: "etf" }] }, "1y"), "Invesco QQQ price over 1 year");
   state.prefs.lang = "fr";
 });
 

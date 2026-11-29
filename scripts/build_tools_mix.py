@@ -957,7 +957,9 @@ def opendata(rng):
 FI_SHARES = ["LVMH", "Hermès", "Airbus", "TotalEnergies", "Sanofi", "BNP Paribas", "Kering", "Safran", "Danone",
              "Capgemini", "Schneider Electric", "Stellantis", "Michelin", "Société Générale"]  # fmt: skip
 FI_SHARES_EN = ["Apple", "Microsoft", "Nvidia", "Tesla", "Amazon", "Netflix", "Airbus", "LVMH"]
-FI_INDICES = ["CAC 40", "DAX", "FTSE 100", "Nikkei 225", "SBF 120"]
+FI_INDICES = ["CAC 40", "DAX", "FTSE 100", "Nikkei 225", "SBF 120", "Euro Stoxx 50", "Stoxx Europe 600"]
+FI_ETFS = [("l'ETF Amundi MSCI World", "Amundi MSCI World (ETF)"), ("l'ETF SPY", "SPDR S&P 500 (ETF)"),
+           ("l'ETF QQQ", "Invesco QQQ (ETF)"), ("l'ETF Amundi CAC 40", "Amundi CAC 40 ESG (ETF)")]  # fmt: skip
 FI_CRYPTO = [("le bitcoin", "Bitcoin"), ("l'ether", "Ethereum"), ("le solana", "Solana"), ("le XRP", "XRP")]
 FI_PAIRS = [("l'euro dollar", "EUR/USD"), ("l'euro face à la livre", "EUR/GBP"), ("le yen", "EUR/JPY"),
             ("le franc suisse", "EUR/CHF")]  # fmt: skip
@@ -973,6 +975,9 @@ FI_NEG = [  # (template id, text): the same words as a lesson, a task, a product
     ("fin6", "rédige une note sur la chute du Nikkei"), ("fin6", "écris un post LinkedIn sur l'action Tesla"),
     ("fin7", "mes actions Total ont perdu 10 %, je fais quoi ?"), ("fin7", "analyse mon portefeuille"),
     ("fin8", "le total de la facture"), ("fin8", "un jus d'orange et un croissant"),
+    # owner report 29/11/2026: « bourse » as a grant or a fair, a company's identity (a company card, not a price)
+    ("fin9", "bourse d'études pour un master"), ("fin9", "bourse aux jouets de Lille dimanche"),
+    ("fin9", "LVMH est une entreprise de quoi ?"), ("fin9", "que fabrique Safran ?"),
     ("fine1", "how does the stock market work?"), ("fine1", "write a newsletter about Nvidia earnings"),
     ("fine2", "what action items did we agree on?"), ("fine2", "how much is an Apple Watch?"),
 ]  # fmt: skip
@@ -1013,6 +1018,15 @@ def finance(rng):
             yield "fi8", "fr", f"courbe du {ix} {w}", None, _lab([m], native=m)
         m = _m("get_quote", symbols=ix, range="1y")
         yield "fie3", "en", f"the {ix} over the past year", None, _lab([m], native=m)
+    for ix in FI_INDICES[:2] + FI_INDICES[5:]:  # « comment se porte le CAC 40 ? »: a market's day in words
+        m = _m("get_quote", symbols=ix)
+        yield "fi16", "fr", f"comment se porte le {ix} aujourd'hui ?", None, _lab([m], native=m)
+    for word, name in FI_ETFS:
+        m = _m("get_quote", symbols=name)
+        yield "fi17", "fr", f"cours de {word}", None, _lab([m], native=m)
+        w, r = rng.choice(FI_RANGES)
+        m = _m("get_quote", symbols=name, range=r)
+        yield "fi17", "fr", f"évolution de {word} {w}", None, _lab([m], native=m)
     for word, name in FI_CRYPTO:
         m = _m("get_quote", symbols=name)
         yield "fi9", "fr", f"cours de {word.split(' ', 1)[-1].lstrip(chr(39))}", None, _lab([m], native=m)

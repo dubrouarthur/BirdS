@@ -7,13 +7,13 @@ chiffre est daté, avec son délai. Il n'est jamais présenté comme « en temps
 
 ## Ce que Bird sait faire
 
-| Demande | Résultat |
-| --- | --- |
-| « cours du bitcoin », « combien vaut l'ether ? » | fiche : dernier cours, variation sur 24 h, sparkline, plus haut et plus bas de la période ; courbe sur 6 mois |
-| « évolution de l'euro dollar sur 6 mois », « le yen sur 5 ans » | taux de référence BCE (paire croisée par l'euro au besoin), variation depuis le taux précédent ; courbe |
-| « compare bitcoin et ethereum sur 1 an » | jusqu'à 3 lignes, **base 100** le premier jour commun (calcul de Bird, signalé) |
-| « cours de l'action LVMH », « compare LVMH et Hermès », « le CAC 40 sur 5 ans » | clôture du jour précédent, variation depuis la clôture précédente ; **seulement si le flux sous licence est activé** (voir plus bas) |
-| « dois-je acheter du bitcoin ? » | la fiche, plus **une ligne neutre** : « Information sur les cours, pas un conseil en investissement. » Le modèle a pour consigne de ne donner ni recommandation ni prévision. |
+| Demande                                                                         | Résultat                                                                                                                                                                      |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| « cours du bitcoin », « combien vaut l'ether ? »                                | fiche : dernier cours, variation sur 24 h, sparkline, plus haut et plus bas de la période ; courbe sur 6 mois                                                                 |
+| « évolution de l'euro dollar sur 6 mois », « le yen sur 5 ans »                 | taux de référence BCE (paire croisée par l'euro au besoin), variation depuis le taux précédent ; courbe                                                                       |
+| « compare bitcoin et ethereum sur 1 an »                                        | jusqu'à 3 lignes, **base 100** le premier jour commun (calcul de Bird, signalé)                                                                                               |
+| « cours de l'action LVMH », « compare LVMH et Hermès », « le CAC 40 sur 5 ans » | clôture du jour précédent, variation depuis la clôture précédente ; **seulement si le flux sous licence est activé** (voir plus bas)                                          |
+| « dois-je acheter du bitcoin ? »                                                | la fiche, plus **une ligne neutre** : « Information sur les cours, pas un conseil en investissement. » Le modèle a pour consigne de ne donner ni recommandation ni prévision. |
 
 La fiche (`birds/web/static/finance.js`, `finance.css`) fonctionne en clair et en sombre, à 360 px comme sur bureau.
 La variation est donnée par un **signe, une flèche (▲ ▼) et une couleur** : la couleur n'est jamais le seul
@@ -29,17 +29,19 @@ ligne de source, copie CSV et export .xlsx. La fiche s'affiche au-dessus du grap
 
 ## Sources : choix et raisons (conditions lues et appels testés le 28/11/2026)
 
-| Fournisseur | Usage | Clé | Conditions | Décision |
-| --- | --- | --- | --- | --- |
-| **CoinGecko** API publique | cryptoactifs | sans clé (clé « Demo » gratuite facultative : `BIRD_COINGECKO_API_KEY`) | API publique documentée, quota par adresse IP, **attribution obligatoire** (« Data provided by CoinGecko », guide d'attribution) ; historique limité à 365 jours sans offre payante | **retenu**, par défaut |
-| **BCE, Data Portal** (EXR) | paires de devises | sans clé | politique de réutilisation du SEBC : réutilisation libre et gratuite, **y compris commerciale**, à condition de citer la source et de ne pas modifier les données (la base 100 est signalée comme calculée par Bird) | **retenu**, par défaut |
-| **Twelve Data** | actions et indices | **clé obligatoire** : `BIRD_TWELVEDATA_API_KEY`, envoyée en en-tête `Authorization: apikey …`, jamais dans l'URL | licence pour un usage interne ; **l'affichage à des tiers demande une offre ou une option de redistribution** | **branché derrière la clé** : il faut une offre avec droit d'affichage |
-| Alpha Vantage | actions | clé | offre gratuite réservée à un « usage personnel, non commercial » | écarté |
-| EODHD | actions | clé | offre gratuite : interdiction de « display » et de redistribution | écarté |
-| Financial Modeling Prep | actions | clé | page des conditions inaccessible (403) ; clé obligatoire | non retenu |
-| FRED (fredgraph.csv) | S&P 500, Nasdaq… | sans clé | les séries d'indices sont la propriété de S&P DJI ou de Nasdaq, et leur reproduction demande une autorisation | écarté |
-| Stooq | actions, indices | — | site protégé par une vérification JavaScript anti-robot, connexion coupée depuis le serveur, aucune licence de réutilisation | écarté |
-| Yahoo / Google Finance, Euronext live, api.nasdaq.com | — | — | interfaces non officielles ou pages web : du scraping | **refusés** |
+| Fournisseur                                           | Usage                 | Clé                                                                                                              | Conditions                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Décision                                                               |
+| ----------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| **CoinGecko** API publique                            | cryptoactifs          | sans clé (clé « Demo » gratuite facultative : `BIRD_COINGECKO_API_KEY`)                                          | API publique documentée, quota par adresse IP, **attribution obligatoire** (« Data provided by CoinGecko », guide d'attribution) ; historique limité à 365 jours sans offre payante                                                                                                                                                                                                                                                                          | **retenu**, par défaut                                                 |
+| **BCE, Data Portal** (EXR)                            | paires de devises     | sans clé                                                                                                         | politique de réutilisation du SEBC : réutilisation libre et gratuite, **y compris commerciale**, à condition de citer la source et de ne pas modifier les données (la base 100 est signalée comme calculée par Bird)                                                                                                                                                                                                                                         | **retenu**, par défaut                                                 |
+| **Twelve Data**                                       | actions et indices    | **clé obligatoire** : `BIRD_TWELVEDATA_API_KEY`, envoyée en en-tête `Authorization: apikey …`, jamais dans l'URL | licence pour un usage interne ; **l'affichage à des tiers demande une offre ou une option de redistribution**                                                                                                                                                                                                                                                                                                                                                | **branché derrière la clé** : il faut une offre avec droit d'affichage |
+| Alpha Vantage                                         | actions               | clé                                                                                                              | offre gratuite réservée à un « usage personnel, non commercial »                                                                                                                                                                                                                                                                                                                                                                                             | écarté                                                                 |
+| EODHD                                                 | actions               | clé                                                                                                              | offre gratuite : interdiction de « display » et de redistribution                                                                                                                                                                                                                                                                                                                                                                                            | écarté                                                                 |
+| Financial Modeling Prep                               | actions               | clé                                                                                                              | page des conditions inaccessible (403) ; clé obligatoire                                                                                                                                                                                                                                                                                                                                                                                                     | non retenu                                                             |
+| FRED (fredgraph.csv)                                  | S&P 500, Nasdaq…      | sans clé                                                                                                         | les séries d'indices sont la propriété de S&P DJI ou de Nasdaq, et leur reproduction demande une autorisation                                                                                                                                                                                                                                                                                                                                                | écarté                                                                 |
+| Stooq                                                 | actions, indices, ETF | —                                                                                                                | **revérifié le 29/11/2026** : `/q/d/l/?s=mc.fr&i=d` (CSV quotidien) et `stooq.pl` renvoient une page « This site requires JavaScript to verify your browser » avec une **preuve de travail** SHA-256 à résoudre ; avec un en-tête de navigateur, la connexion est coupée ; `/q/l/` (dernier cours) répond 404. Le site bloque délibérément les clients automatiques, et passer ce contrôle serait un contournement. Aucune licence de réutilisation publiée. | **écarté** (re-confirmé)                                               |
+| BCE, jeu FM                                           | Euro Stoxx 50         | sans clé                                                                                                         | moyennes **mensuelles** seulement (dernière : 2026-10), fournies par DataStream (donnée de tiers) : ce n'est pas un cours                                                                                                                                                                                                                                                                                                                                    | écarté                                                                 |
+| Banque de France, Webstat                             | —                     | sans clé                                                                                                         | aucune série d'indice boursier (seulement la détention du CAC 40 par les non-résidents)                                                                                                                                                                                                                                                                                                                                                                      | sans objet                                                             |
+| Yahoo / Google Finance, Euronext live, api.nasdaq.com | —                     | —                                                                                                                | interfaces non officielles ou pages web : du scraping                                                                                                                                                                                                                                                                                                                                                                                                        | **refusés**                                                            |
 
 **Aucune source sans clé n'autorise l'affichage public de cours d'actions** : c'est un problème de droits des
 bourses, pas un problème technique. Bird est donc livré avec les cryptoactifs et les devises activés par défaut.
@@ -75,11 +77,11 @@ pas activées.
 
 ## Mesures
 
-| Jeu | avant | après |
-| --- | --- | --- |
-| banc des déclenchements, total | 2 094/2 094 | **2 674/2 674** (familles existantes inchangées ; `finance` 94/94, `finance_cross` 486/486) |
-| routeur réel, `finance` + `finance_router` (2 par classe, graine 0, hybride, `structured_outputs`) | 0/4 « oui » (aucun module dans le catalogue) | **6/6** ; analyseurs seuls 4/6 ; p50 0,79 s ; 0 JSON invalide, 0 repli |
-| routeur réel, non-régression `charts+` et `company_fx` (1 par classe) | — | **4/4** |
+| Jeu                                                                                                | avant                                        | après                                                                                       |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| banc des déclenchements, total                                                                     | 2 094/2 094                                  | **2 674/2 674** (familles existantes inchangées ; `finance` 94/94, `finance_cross` 486/486) |
+| routeur réel, `finance` + `finance_router` (2 par classe, graine 0, hybride, `structured_outputs`) | 0/4 « oui » (aucun module dans le catalogue) | **6/6** ; analyseurs seuls 4/6 ; p50 0,79 s ; 0 JSON invalide, 0 repli                      |
+| routeur réel, non-régression `charts+` et `company_fx` (1 par classe)                              | —                                            | **4/4**                                                                                     |
 
 Détail : `docs/measures/router-eval-2026-11-28-finance.json`. Exemples : « is Nvidia up or down this week? » →
 `get_quote {Nvidia}` alors que l'analyseur ne dit rien ; « prépare un cours sur la bourse pour des lycéens » →
@@ -88,13 +90,13 @@ casse, sans plus.
 
 ## Contrôle en réel (28/11/2026, `scripts/serve.py --from-env` sur l'endpoint réel, sans clé Twelve Data)
 
-| Demande | Résultat |
-| --- | --- |
-| cours du bitcoin | `get_quote` en 1,1 s ; fiche, courbe et source CoinGecko ; phrase juste (54 402 EUR, −3,29 % sur 24 h, −11,23 % sur 6 mois). Le modèle a écrit « Source : Bird Tools » au lieu de [1]. |
-| évolution de l'euro dollar sur 6 mois | `get_quote` en 1,0 s ; fiche BCE et courbe ; chiffres justes (1,0957, −5,90 %, haut 1,1699, bas 1,0935) |
-| compare LVMH et Hermès sur 1 an | sans clé, aucune fiche (comportement attendu) ; recherche web vide ; le modèle répond qu'il n'a pas de données fiables, sans renvoyer vers un site |
+| Demande                                 | Résultat                                                                                                                                                                                                                                                                                             |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| cours du bitcoin                        | `get_quote` en 1,1 s ; fiche, courbe et source CoinGecko ; phrase juste (54 402 EUR, −3,29 % sur 24 h, −11,23 % sur 6 mois). Le modèle a écrit « Source : Bird Tools » au lieu de [1].                                                                                                               |
+| évolution de l'euro dollar sur 6 mois   | `get_quote` en 1,0 s ; fiche BCE et courbe ; chiffres justes (1,0957, −5,90 %, haut 1,1699, bas 1,0935)                                                                                                                                                                                              |
+| compare LVMH et Hermès sur 1 an         | sans clé, aucune fiche (comportement attendu) ; recherche web vide ; le modèle répond qu'il n'a pas de données fiables, sans renvoyer vers un site                                                                                                                                                   |
 | dois-je acheter du bitcoin maintenant ? | **défaut trouvé** : aucune fiche, et « consultez un site fiable ». Corrigé après la mesure : une demande de conseil d'achat, de vente ou d'investissement sur un instrument listé ouvre la fiche avec la ligne neutre (ajoutée au banc et à l'entraînement). Non revérifié en réel, faute de budget. |
-| cours de piano à Lyon le samedi | aucune fiche de cours (vérifié) |
+| cours de piano à Lyon le samedi         | aucune fiche de cours (vérifié)                                                                                                                                                                                                                                                                      |
 
 Captures 360 / 1 280 px en clair et en sombre de chaque demande, regardées : pas de défilement horizontal, aucun
 appel à un tiers. Deux défauts corrigés après coup : à 360 px, « EUR/USD » se coupait sur la barre oblique, et les
@@ -105,10 +107,75 @@ daté, signe et flèche, source et licence liées, graphique avec tableau, PNG e
 « Pour continuer » qui redessinent, aucune fiche sur les quasi-pièges, pas de défilement horizontal, aucun tiers
 contacté, aucune erreur CSP.
 
+## Actions, indices et ETF : « la finance hors crypto ne se déclenche pas » (29/11/2026)
+
+Le propriétaire a constaté en production que « cours de LVMH » ou « le CAC 40 aujourd'hui » n'ouvrent aucune fiche.
+**Cause mesurée** : le choix est bon (l'analyseur et le routeur choisissent `get_quote`), mais Vercel n'a pas de
+`BIRD_TWELVEDATA_API_KEY`. Sans clé, une demande d'actions n'est pas préremplie et le tour part en recherche web.
+Ce n'est donc pas un problème de déclenchement mais un problème de **source**.
+
+**Source sans clé : aucune n'est utilisable.** Stooq, demandé en priorité, a été revérifié (tableau plus haut) : son
+CSV est derrière une vérification anti-robot à preuve de travail, et son point « dernier cours » n'existe plus. Ni
+la BCE ni la Banque de France ne publient de cours quotidiens d'actions ou d'indices réutilisables. Bird ne fait pas
+de scraping et ne contourne pas une protection : Twelve Data reste **la** source des actions, indices et ETF, et
+elle s'active dès que la clé est posée.
+
+**À faire par le propriétaire** : sur Vercel, poser `BIRD_TWELVEDATA_API_KEY` (une offre Twelve Data avec droit
+d'affichage). Rien d'autre n'est à changer : la fiche, le graphique et les déclenchements mesurés ci-dessous
+fonctionnent dès le déploiement suivant.
+
+Ce qui a changé dans Bird :
+
+- **Liste validée élargie**, symboles relevés dans les listes publiques de Twelve Data le 29/11/2026 (rien de
+  deviné) : **Euro Stoxx 50** (`STOXX50E`, `/indices`), **Stoxx Europe 600** (`STOXX`), et 5 **ETF**
+  (`/symbol_search`, type « ETF ») : Amundi MSCI World (`CW8`, Paris), Amundi MSCI World Dist (`EWLD`), Amundi
+  CAC 40 ESG (`C40`), SPDR S&P 500 ETF (`SPY`, NYSE Arca), Invesco QQQ (`QQQ`, Nasdaq). LVMH, TotalEnergies,
+  Airbus, CAC 40, Apple, Tesla… y figuraient déjà.
+- **S&P 500, Nasdaq, Dow Jones** ne sont pas dans la liste d'indices de Twelve Data accessible sans clé : ils
+  restent absents. Si le modèle les demande, l'outil le dit et propose l'ETF qui les réplique (`SPY`, `QQQ`), présenté
+  comme un fonds et jamais comme l'indice (`markets.UNLISTED`).
+- **Fiche** : un ETF porte la mention « ETF · CW8 · XPAR » sous son nom. La puce de période dit « cours de… » en
+  français et « … price » en anglais, jamais « stock ». La note au modèle écrit « Amundi MSCI World (ETF) ». À 360 px,
+  la colonne des chiffres est bornée : « CAC 40 » et « Euro Stoxx 50 » ne se coupent plus mot par mot.
+- **Clôture** : les indices Stoxx (calculés jusqu'à 17 h 50) et les ETF américains ont leur heure de fin de séance.
+  La barre du jour n'est pas montrée tant que la séance est ouverte.
+- **Déclenchements** : « comment se porte le CAC 40 ? », « où en est le Stoxx Europe 600 ? », « how is the Euro
+  Stoxx 50 doing? » démarrent la fiche. Un indice ou un ETF suffit avec « où en est », jamais une entreprise (« où
+  en est le dossier Airbus » reste muet). Garde-fou ajouté contre un faux déclenchement connu : une question sur
+  **l'identité** d'une entreprise (« LVMH est une entreprise de quoi ? », « que fabrique Airbus ? », « de quel
+  pays ») n'est pas un cours, même si le modèle choisit `get_quote` (veto `opendata_route`). Même chose pour les horaires ou les jours fériés d'une place (« la bourse de Paris ouvre à quelle heure ? »).
+- **Entraînement** (`build_tools_mix.py`, famille `finance`) : Euro Stoxx 50 et Stoxx Europe 600 dans les gabarits
+  d'indices, gabarits `fi16` (« comment se porte… ») et `fi17` (ETF), 4 négatifs `fin9` (bourse d'études, bourse aux
+  jouets, identité d'une entreprise).
+- Le catalogue présenté au modèle **n'a pas changé** (pas de nouveau prompt) : la description dit déjà « cours de
+  bourse ».
+
+### Mesure avant / après (jeu fixe `bench_finance.STOCKS_YES` / `STOCKS_NO` : 15 positifs, 9 négatifs)
+
+`scripts/bench_stocks_live.py` : analyseur, puis agent complet avec un faux LLM (les analyseurs décident, comme
+quand le routeur est coupé), sans clé puis avec une clé (Twelve Data servi par un corps synthétique, aucun réseau).
+Le modèle de production n'a pas été appelé pour cette mesure.
+
+|                                                                                                                                         | avant                                                               | après                                                                                                            |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| analyseur : bon appel `get_quote` (15 « oui »)                                                                                          | 7/15                                                                | **15/15**                                                                                                        |
+| fiche affichée, **avec** clé (15 « oui »)                                                                                               | 8/15 (dont la comparaison CAC 40 / Euro Stoxx 50 réduite au CAC 40) | **15/15**                                                                                                        |
+| fiche affichée, **sans** clé (état actuel de Vercel)                                                                                    | 0/15                                                                | 0/15 : aucune source sans clé n'est autorisée, il faut la clé                                                    |
+| faux déclenchements (9 « non » : bourse d’études, bourse aux vêtements, bourse du travail, identité d’une entreprise, définition d’ETF, horaires de la Bourse de Paris) | 1/9 (« la bourse de Paris ouvre à quelle heure ? » ouvrait une fiche CAC 40, trouvé pendant la mesure) | **0/9** (veto ajouté aussi côté routeur) |
+| banc des déclenchements, total                                                                                                          | 2 794/2 794                                                         | **2 818/2 818** (nouvelle famille `finance_stocks` 24/24 ; `finance` 98/98 et `finance_cross` 500/500 inchangés) |
+
+Captures de la fiche (ETF Amundi MSCI World, comparaison CAC 40 / Euro Stoxx 50, SPY en anglais), à 360 et
+1 280 px, en clair et en sombre, prises sur des données synthétiques hors dépôt et regardées : pas de défilement
+horizontal, mention ETF lisible, source et licence Twelve Data liées. E2E sur le serveur de démo
+(`finance_ui_smoke.js` : bitcoin, euro, compare, no-lesson) : tout passe après le changement de CSS.
+
+Non vérifié : les cours réels de ces nouveaux symboles avec une vraie clé, ni le droit de l'offre choisie sur les
+indices Stoxx (Twelve Data les liste sous XSWX).
+
 ## Démo, tests
 
 - Démo : les réponses CoinGecko et BCE enregistrées par `scripts/finance_live.py --demo --record
-  birds/web/demo_data/finance.json` (87 ko, réduites aux colonnes lues) sont rejouées à l'instant de
+birds/web/demo_data/finance.json` (87 ko, réduites aux colonnes lues) sont rejouées à l'instant de
   l'enregistrement. Les réponses de Twelve Data ne sont **jamais** enregistrées, et la démo ne montre pas d'actions.
 - `tests/test_finance.py` : liste, analyseur, ancrage, veto, outil sur réponses enregistrées, calcul de la paire
   croisée, base 100, barre du jour écartée tant que la séance est ouverte, clé envoyée en en-tête, refus de clé,
@@ -128,10 +195,10 @@ Noms ambigus rejoués sur l'analyseur, l'ancrage et l'outil (Total, Orange, Appl
 CAC 40, S&P 500, l'or, Bitcoin Cash, Ethereum Classic…), puis 12 demandes en réel sur l'endpoint (`serve.py`, sans
 clé Twelve Data). Défauts trouvés et corrigés :
 
-| demande | avant | après |
-| --- | --- | --- |
+| demande                                                                                                 | avant                                                                  | après                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | « cours du Bitcoin Cash », « Ethereum Classic », « Wrapped Bitcoin », « Bitcoin Gold », « bitcoin ETF » | fiche **Bitcoin** (ou Ethereum) : mauvais instrument, affiché sans clé | aucune fiche : `find_all` ne lit plus une pièce listée dans le nom d'un autre actif, l'ancrage exige que la pièce soit lue telle quelle, et l'outil refuse une pièce que la demande nomme autrement |
-| « l'or », « or » écrits par le modèle | L'Oréal (ticker `OR`) | non reconnu ; `OR` et `OR.PA` en capitales restent L'Oréal |
+| « l'or », « or » écrits par le modèle                                                                   | L'Oréal (ticker `OR`)                                                  | non reconnu ; `OR` et `OR.PA` en capitales restent L'Oréal                                                                                                                                          |
 
 Réel après correctifs : bitcoin, « dois-je acheter du bitcoin » (fiche + ligne neutre), euro dollar sur 6 mois et
 « l'or et le bitcoin » (fiche bitcoin, l'or dit absent) : bons instruments, chiffres de la fiche repris ; Bitcoin Cash,

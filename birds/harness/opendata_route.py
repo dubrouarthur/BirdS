@@ -147,27 +147,45 @@ _CUES = {
     "work_calendar": re.compile(
         r"f[ée]ri|ouvr[ée]s?\b|ouvrables?|holiday|working\s+days?|business\s+days?|weekdays?|\bJ\s*\+\s*\d|"
         r"quel\s+jour|what\s+day|tombe|p[âa]ques|ascension|pentec[ôo]te|toussaint|no[ëe]l|armistice|assomption|"
-        r"easter|christmas|whit|calendrier|calendar|\bpont\b", re.I),
+        r"easter|christmas|whit|calendrier|calendar|\bpont\b",
+        re.I,
+    ),
     "lookup_entity": re.compile(r".", re.S),  # a proper name is enough (checked below)
     "get_statistics": re.compile(
         r"ch[ôo]mage|unemploy|inflation|prix\s+[àa]\s+la\s+consommation|\bpib\b|\bgdp\b|croissance|growth|"
         r"population|habitants|inhabitants|[ée]lectricit[ée]|electricity|export|cr[ée]ations?\s+d'entreprises|"
-        r"start-?ups|statisti|eurostat|insee|banque\s+mondiale|world\s+bank", re.I),
-    "find_tenders": re.compile(r"appels?\s+d'offres?|\bAO\b|march[ée]s?\s+publics?|consultations?\s+publiques?|"
-                               r"commande\s+publique|boamp|tenders?", re.I),
-    "find_papers": re.compile(r"articles?|publi\w+|[ée]tudes?|papers?|recherches?|research|scientifi|acad[ée]mi|"
-                              r"\bdoi\b|10\.\d{4,9}/|openalex|crossref|th[èe]ses?|litt[ée]rature|studies|works", re.I),
+        r"start-?ups|statisti|eurostat|insee|banque\s+mondiale|world\s+bank",
+        re.I,
+    ),
+    "find_tenders": re.compile(
+        r"appels?\s+d'offres?|\bAO\b|march[ée]s?\s+publics?|consultations?\s+publiques?|"
+        r"commande\s+publique|boamp|tenders?",
+        re.I,
+    ),
+    "find_papers": re.compile(
+        r"articles?|publi\w+|[ée]tudes?|papers?|recherches?|research|scientifi|acad[ée]mi|"
+        r"\bdoi\b|10\.\d{4,9}/|openalex|crossref|th[èe]ses?|litt[ée]rature|studies|works",
+        re.I,
+    ),
     "get_quote": re.compile(
         r"cours|bourse|boursi|actions?\b|cotation|cot[ée]|indices?\b|titres?\b|stocks?|shares?|prices?|prix|"
         r"valeur|vaut|bitcoin|crypto|ether|\bbtc\b|\bcac\b|\bdax\b|nikkei|ftse|sbf|compar|versus|\bvs\b|"
         r"[ée]volution|historique|history|graphique|courbe|chart|euros?\b|dollars?|livres?\b|yens?\b|francs?\b|"
-        r"devises?|currenc|\b[A-Z]{3}/[A-Z]{3}\b|performance|base\s+100", re.I),
-    "find_commune": re.compile(r"code\s+postal|codes\s+postaux|postcode|zip|insee|commune|population|habitants|"
-                               r"d[ée]partement|adresse|address|\d{5}|\d+\s*(?:bis|ter)?,?\s+(?:rue|av|bd|boulevard|"
-                               r"avenue|place|chemin|all[ée]e|impasse|quai|route)", re.I),
+        r"devises?|currenc|\b[A-Z]{3}/[A-Z]{3}\b|performance|base\s+100",
+        re.I,
+    ),
+    "find_commune": re.compile(
+        r"code\s+postal|codes\s+postaux|postcode|zip|insee|commune|population|habitants|"
+        r"d[ée]partement|adresse|address|\d{5}|\d+\s*(?:bis|ter)?,?\s+(?:rue|av|bd|boulevard|"
+        r"avenue|place|chemin|all[ée]e|impasse|quai|route)",
+        re.I,
+    ),
 }
-_HOWTO = re.compile(r"\b(?:comment|how\s+(?:do|to|can|should)|pourquoi|why|explique\w*|explain|qu'est-ce\s+qu|"
-                    r"c'est\s+quoi|what\s+is|what's|que\s+signifie|define|d[ée]finition)\b", re.I)
+_HOWTO = re.compile(
+    r"\b(?:comment|how\s+(?:do|to|can|should)|pourquoi|why|explique\w*|explain|qu'est-ce\s+qu|"
+    r"c'est\s+quoi|what\s+is|what's|que\s+signifie|define|d[ée]finition)\b",
+    re.I,
+)
 _TEXT_TASK = re.compile(r"\b(?:summari[sz]\w*|translat\w*|rewrit\w*|proofread\w*|paraphras\w*|rephras\w*|"
                         r"tradui[rst]e?|traduisez|r[ée]sume[sz]?|reformule[sz]?|corrige[sz]?|orthographe|relis|"
                         r"mets\s+en\s+forme)\b", re.I)  # fmt: skip
@@ -206,6 +224,10 @@ def veto_reason(call, text: str) -> str:
             return "market false trigger (« action » as a task)"
         if F._HOWTO.search(t):
             return "open data false trigger (how-to or definition)"
+        if F._IDENTITY.search(t) and not strong:  # « LVMH est une entreprise de quoi ? »: the company, not its price
+            return "market false trigger (who or what a company is)"
+        if F._INDEX_FACTS.search(t) and not strong:  # « la bourse de Paris ouvre à quelle heure ? »: facts, no price
+            return "market false trigger (facts about an index or a market)"
         return ""
     if call.tool == "lookup_entity":
         name = str(call.args.get("name", ""))
