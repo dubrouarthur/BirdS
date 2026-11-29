@@ -3,17 +3,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { STRINGS, makeT } from "../../birds/web/static/i18n.js";
+import { STRINGS, frenchSpaces, makeT } from "../../birds/web/static/i18n.js";
 import { ACTIONS, PLACEHOLDERS, STARTERS, byKey, slashList, template } from "../../birds/web/static/quick-actions.js";
 import { CONFIG_ERRORS, FRIENDLY_ERRORS, errorText, retryAfter } from "../../birds/web/static/errors.js";
 
 const T = { fr: makeT(() => "fr"), en: makeT(() => "en") };
 const has = (lang, key) => typeof STRINGS[lang][key] === "string" && STRINGS[lang][key].trim().length > 0;
 
-test("every starter is in the « / » list, in FR and in EN; the presentation and the site lead", () => {
-  // the owner's choice: the two large cards are the presentation and the site & mini-app; the document follows
-  assert.deepEqual(STARTERS.slice(0, 2).map((a) => a.key), ["deck", "site"]);
-  assert.deepEqual(ACTIONS.filter((a) => a.featured).map((a) => a.key), ["deck", "site"]);
+test("every starter is in the « / » list, in FR and in EN; the site and the presentation lead", () => {
+  // the two large cards are the site & mini-app (code first) and the presentation; the document follows
+  assert.deepEqual(STARTERS.slice(0, 2).map((a) => a.key), ["site", "deck"]);
+  assert.deepEqual(ACTIONS.filter((a) => a.featured).map((a) => a.key), ["site", "deck"]);
   assert.ok(STARTERS.some((a) => a.key === "doc"));
   assert.ok(STARTERS.length >= 6);
   for (const lang of ["fr", "en"]) {
@@ -66,10 +66,18 @@ test("every friendly error code has its sentence in FR and EN (never the server'
   for (const code of FRIENDLY_ERRORS)
     for (const lang of ["fr", "en"]) assert.ok(has(lang, `error.${code}`), `${lang}: error.${code}`);
   for (const code of CONFIG_ERRORS) assert.ok(FRIENDLY_ERRORS.has(code), code);
-  assert.equal(errorText("image_too_small", T.fr), STRINGS.fr["error.image_too_small"]);
-  assert.equal(errorText("no_such_code", T.fr), STRINGS.fr["error.generic"]);
+  assert.equal(errorText("image_too_small", T.fr), frenchSpaces(STRINGS.fr["error.image_too_small"]));
+  assert.equal(errorText("no_such_code", T.fr), frenchSpaces(STRINGS.fr["error.generic"]));
   assert.match(errorText("internal", T.fr), /conservé/);
   assert.match(errorText("internal", T.en), /kept/);
+});
+
+test("French typography: no line starts with « : » or « ? » (non-breaking spaces), English untouched", () => {
+  assert.equal(T.fr("empty.p1").includes(" :"), false);
+  assert.ok(T.fr("empty.p1").includes(" :") && T.fr("empty.p1").endsWith(" ?"));
+  assert.equal(frenchSpaces("« Bonjour » ; oui !"), "« Bonjour » ; oui !");
+  assert.equal(T.en("empty.p1"), STRINGS.en["empty.p1"]);
+  assert.ok(T.fr("empty.p1").startsWith("Sites et mini-apps"));
 });
 
 test("Retry-After: seconds or an HTTP date, bounded; a fallback otherwise", () => {

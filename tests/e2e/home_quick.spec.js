@@ -131,12 +131,17 @@ async function home(browser, opts) {
       first: d.querySelector(".w-cap")?.dataset.starter,
       h: r.height,
       bottom: r.bottom,
+      cta: (() => {
+        const b = d.querySelector(".btn-cta").getBoundingClientRect();
+        return b.top >= 0 && b.bottom <= innerHeight;
+      })(),
     };
   });
   check(
-    w.open && w.first === "deck",
-    `${tag}: welcome opens, « Présentation » first`,
+    w.open && w.first === "site",
+    `${tag}: welcome opens, « Site & mini-app » first`,
   );
+  check(w.cta, `${tag}: « Commencer » is on screen without scrolling the welcome`);
   check(
     fr
       ? /installé où vous voulez/.test(w.title)
@@ -176,18 +181,22 @@ async function home(browser, opts) {
         ok: r.top >= 0 && r.bottom <= top && r.height >= 44,
       };
     });
+    // every tile of the grid, « Plus d'outils » and Bird local included, above the message box (UX lot 2)
+    const tiles = [...document.querySelectorAll("#starters > li")].filter((li) => getComputedStyle(li).display !== "none");
     return {
       first: cards[0]?.k,
       visible: cards.filter((c) => c.ok).length,
+      cards: cards.length,
+      tilesHidden: tiles.filter((li) => li.getBoundingClientRect().bottom > top).length,
       promise: document.querySelector(".empty-promise")?.innerText || "",
       gone: !document.querySelector(".fi-eco, .fi-sign, .empty-lead"),
       overflow: document.documentElement.scrollWidth - innerWidth,
     };
   });
-  check(m.first === "deck", `${tag}: « Présentation » is the first starter, « Site & mini-app » beside it`);
+  check(m.first === "site", `${tag}: « Site & mini-app » is the first starter, « Présentation » beside it`);
   check(
-    m.visible >= 4,
-    `${tag}: ${m.visible} starters visible above the message box`,
+    m.visible === m.cards && m.tilesHidden === 0,
+    `${tag}: ${m.visible}/${m.cards} starters visible above the message box, ${m.tilesHidden} tile under it`,
   );
   check(
     fr

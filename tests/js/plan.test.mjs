@@ -40,8 +40,8 @@ test("only newly done items are announced", () => {
   const b = cleanPlan(event(["done", "todo", "todo"]));
   const c = cleanPlan(event(["done", "done", "done"]));
   assert.equal(planNews(null, a), "");
-  assert.equal(planNews(a, b), "Fait : tableau");
-  assert.equal(planNews(b, c), "Fait : totaux, mail");
+  assert.equal(planNews(a, b), "Fait\u00a0: tableau");
+  assert.equal(planNews(b, c), "Fait\u00a0: totaux, mail");
   assert.equal(planNews(c, c), "");
 });
 

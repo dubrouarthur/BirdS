@@ -10570,22 +10570,28 @@ ol.a4-list > li::before {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
+  /* the two leading cards side by side (site, then presentation): one row less, so the whole grid — « Plus
+     d'outils » and Bird local included — stays above the message box at 360 × 740 */
   .starters > li.is-featured {
-    grid-column: 1 / -1;
+    grid-column: auto;
     grid-row: auto;
   }
   .starter,
   .starter.is-featured {
     display: flex;
-    gap: 10px;
+    gap: 8px;
     min-block-size: 44px;
-    padding: 6px 10px;
+    padding: 6px 8px;
     border-radius: 14px;
   }
   .starter-icon {
-    inline-size: 30px;
-    block-size: 30px;
+    inline-size: 28px;
+    block-size: 28px;
     border-radius: 9px;
+  }
+  /* « Site & mini-app » on one line, like the other titles */
+  .starter-title {
+    white-space: nowrap;
   }
   .starter-icon .icon {
     inline-size: 18px;
@@ -10887,8 +10893,16 @@ ol.a4-list > li::before {
     flex: none;
     scroll-snap-align: start;
   }
+  /* « Commencer » never below the fold: the actions hold the bottom of the sheet while the rest scrolls (it was
+     28 px under the screen at 360 × 740, « En savoir plus » cut in half) */
   .w-actions {
-    padding-block-start: 10px;
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 1;
+    margin-inline: -16px;
+    margin-block-end: -16px;
+    padding: 10px 16px calc(12px + var(--safe-b));
+    background: var(--surface);
   }
   /* the buttons say it: « Commencer par » stays for screen readers */
   .w-try {

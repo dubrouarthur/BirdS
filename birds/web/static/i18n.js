@@ -35,7 +35,7 @@ export const STRINGS = {
     "side.local": "Conservées dans ce navigateur uniquement.",
     "side.untitled": "Nouvelle conversation",
     "empty.title": "Des petits modèles pour de ",
-    "empty.p1": "Présentations, sites et mini-apps, documents, recherches sourcées : par quoi commençons-nous ?",
+    "empty.p1": "Sites et mini-apps, présentations, documents, recherches sourcées : par quoi commençons-nous ?",
     "empty.examples": "Pour commencer",
     "empty.examples.doc": "Avec votre document",
     "ex.email.title": "Mail",
@@ -302,7 +302,7 @@ export const STRINGS = {
     "composer.count": "{chars} caractères, environ {tokens} tokens",
     "composer.count.long":
       "Message long : plus de tokens lus, donc plus d'énergie.",
-    "composer.caution": "Bird peut faire des erreurs. Vérifiez les informations importantes.",
+    "composer.caution": "Bird montre ses sources et ses étapes : vérifiez les points importants.",
     "composer.editing": "Modification du dernier message",
     "composer.editing.cancel": "Annuler",
     "turn.you": "Vous",
@@ -1380,7 +1380,7 @@ export const STRINGS = {
     "side.local": "Kept in this browser only.",
     "side.untitled": "New conversation",
     "empty.title": "Small models for ",
-    "empty.p1": "Decks, sites and mini-apps, documents, sourced research: where shall we start?",
+    "empty.p1": "Sites and mini-apps, decks, documents, sourced research: where shall we start?",
     "empty.examples": "To get started",
     "empty.examples.doc": "With your document",
     "ex.email.title": "Email",
@@ -1646,7 +1646,7 @@ export const STRINGS = {
     "deliv.lost": "to rebuild (file not kept after a reload)",
     "composer.count": "{chars} characters, about {tokens} tokens",
     "composer.count.long": "Long message: more tokens read, so more energy.",
-    "composer.caution": "Bird can make mistakes. Check important information.",
+    "composer.caution": "Bird shows its sources and steps: double-check what matters.",
     "composer.editing": "Editing the last message",
     "composer.editing.cancel": "Cancel",
     "turn.you": "You",
@@ -2688,10 +2688,22 @@ export const STRINGS = {
   },
 };
 
+/** French typography: the space before « : ; ? ! » and inside « » never breaks, so a line never starts with
+ *  « : par quoi commençons-nous ? » (seen at 360 px). Applied to the catalogue's own words only, before the
+ *  variables (a name, an address or a figure stays as it is). */
+export function frenchSpaces(text) {
+  return String(text)
+    .replace(/ (?=[:;?!»])/g, " ")
+    .replace(/« /g, "« ");
+}
+
 export function makeT(getLang) {
   return (key, vars) => {
     const lang = getLang();
-    let text = STRINGS[lang]?.[key] ?? STRINGS.fr[key] ?? key;
+    const own = STRINGS[lang]?.[key];
+    let text = own ?? STRINGS.fr[key] ?? key;
+    // the French words (asked, or the fallback of a key not yet translated)
+    if (text !== key && (own === undefined || lang === "fr")) text = frenchSpaces(text);
     if (vars)
       for (const [name, value] of Object.entries(vars))
         text = text.replaceAll(`{${name}}`, String(value));
