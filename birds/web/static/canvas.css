@@ -1777,18 +1777,8 @@ ol.cv-list > li::before {
   .cv-themes {
     padding-inline: 2px;
   }
-  /* the version list takes the room left (« v1 · Création · 0… » was cut at 136 px with the row half empty) */
-  .cv-tools {
-    flex: 1 1 100%;
-  }
-  .cv-select {
-    flex: 1 1 auto;
-    min-inline-size: 0;
-    max-inline-size: 15rem;
-    min-block-size: 44px;
-  }
-  /* touch targets of 44 px (WCAG 2.5.5): tabs, console, the icons of the head; the theme dots get a 44 px cell
-     on their own row */
+  /* touch targets of 44 px (WCAG 2.5.5): tabs, console, the icons of the head; the theme dots of the ⋯ sheet get
+     a 44 px cell (the header itself is one row « × | title | ⋯ », lot 2) */
   .cv-tab,
   .cv-console summary,
   .cv-head button:not(.cv-swatch) {
@@ -1797,12 +1787,6 @@ ol.cv-list > li::before {
   .cv-head button:not(.cv-swatch),
   .cv-ask-btn {
     min-inline-size: 44px;
-  }
-  .cv-themes {
-    order: 9;
-    flex-basis: 100%;
-    gap: 0;
-    padding-inline: 0;
   }
   .cv-swatch {
     inline-size: 44px;
@@ -1814,20 +1798,6 @@ ol.cv-list > li::before {
   .cv-swatch[aria-checked="true"] {
     box-shadow: 0 0 0 2px var(--accent) inset;
     border-width: 7px;
-  }
-  /* the device switch stays (a desktop page can be checked from a phone), at 44 px: the tabs are a bit tighter */
-  .cv-tabs {
-    padding-inline: 8px;
-  }
-  .cv-tab {
-    padding-inline: 10px;
-  }
-  .cv-devices {
-    gap: 0;
-  }
-  .cv-device {
-    inline-size: 44px;
-    block-size: 44px;
   }
   .cv-split {
     grid-template-columns: 1fr 0.9fr;

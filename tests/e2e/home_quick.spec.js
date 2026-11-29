@@ -250,12 +250,15 @@ async function home(browser, opts) {
   // the code starter, sent: the code canvas opens (demo)
   await p.locator('#starters [data-starter="site"]').click();
   await p.keyboard.press("Enter");
-  await p.waitForSelector("#canvas:not([hidden])", { timeout: 30000 });
   await p.waitForFunction(
-    () => !document.querySelector('.turn-bird[aria-busy="true"]'),
+    () => !document.querySelector('.turn-bird[aria-busy="true"]') && document.querySelector(".turn-bird"),
     null,
     { timeout: 60000 },
   );
+  // a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it
+  if (opts.phone && !(await p.locator("#canvas:not([hidden])").count()))
+    await p.locator("#toasts .toast-action").last().click({ timeout: 10000 });
+  await p.waitForSelector("#canvas:not([hidden])", { timeout: 30000 });
   check(true, `${tag}: « Site & mini-app » opens the code canvas`);
   check(p.errors.length === 0, `${tag}: no page error ${p.errors.slice(0, 1)}`);
   check(p.external.length === 0, `${tag}: no third-party request`);
