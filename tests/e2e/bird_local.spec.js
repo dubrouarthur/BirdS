@@ -24,6 +24,14 @@ const HOSTED = `http://127.0.0.1:${process.env.HOSTED_PORT || 9417}`;
 const LOCAL = "http://127.0.0.1:8765";
 const CODE = "K7QM-W4XD";
 fs.mkdirSync(OUT, { recursive: true });
+// « Mon ordinateur »: Bird local keeps its allowed folders in $BIRD_HOME/folders.json (a fresh one for each run)
+const BIRD_HOME = path.join(OUT, ".bird-home");
+const TEST_FOLDER = path.join(OUT, "dossiers-test", "Rapports");
+fs.rmSync(BIRD_HOME, { recursive: true, force: true });
+fs.mkdirSync(TEST_FOLDER, { recursive: true });
+// a home of its own for Bird local, with a Documents folder: the suggestion shown (never granted without a click)
+const LOCAL_HOME = path.join(OUT, ".home-e2e");
+fs.mkdirSync(path.join(LOCAL_HOME, "Documents"), { recursive: true });
 
 const CONFIGS = [
   { name: "m360-light", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", isMobile: true, hasTouch: true },
@@ -34,7 +42,7 @@ const CONFIGS = [
 
 const procs = [];
 function start(args, name) {
-  const p = spawn(PY, args, { cwd: ROOT, env: { ...process.env, XDG_CONFIG_HOME: path.join(OUT, ".cfg") }, stdio: ["ignore", "pipe", "pipe"] });
+  const p = spawn(PY, args, { cwd: ROOT, env: { ...process.env, XDG_CONFIG_HOME: path.join(OUT, ".cfg"), BIRD_HOME, ...(name === "bird_local" ? { HOME: LOCAL_HOME } : {}) }, stdio: ["ignore", "pipe", "pipe"] });
   p.log = "";
   p.stdout.on("data", (d) => (p.log += d));
   p.stderr.on("data", (d) => (p.log += d));
@@ -135,6 +143,73 @@ async function send(page, text) {
   await page.waitForTimeout(400);
 }
 
+// « Mon ordinateur · bêta », linked to Bird local: refuse a system folder, add a test folder, see it listed and
+// counted by the chip above the message box, remove it; every call went to the machine, none to the hosted server
+async function foldersFlow(page, cfg, apiCalls) {
+  const panel = page.locator("#settings-computer");
+  try {
+    await panel.locator("#lf-path").waitFor({ timeout: 8000 });
+  } catch {
+    problems.push(`${cfg.name}: no « Mon ordinateur » panel linked to Bird local`);
+    await shot(page, `FAIL-folders-${cfg.name}.png`);
+    return;
+  }
+  const head = await panel.locator("h3").innerText();
+  if (!/Mon ordinateur/.test(head) || !/bêta/i.test(head)) problems.push(`${cfg.name}: folders panel title « ${head} »`);
+  if (!/Lecture seule/.test(await panel.innerText())) problems.push(`${cfg.name}: the panel does not say « Lecture seule »`);
+  await panel.locator("#lf-path").fill("/etc");
+  await panel.locator('[data-act="folder-add"]').click();
+  await page.waitForFunction(() => document.getElementById("lf-path-err")?.textContent.trim());
+  const why = await panel.locator("#lf-path-err").innerText();
+  if (!/système/.test(why)) problems.push(`${cfg.name}: refusal of /etc says « ${why} »`);
+  if ((await panel.locator("#lf-path").getAttribute("aria-invalid")) !== "true") problems.push(`${cfg.name}: refused path not marked invalid`);
+  await panel.locator("#lf-path").fill(TEST_FOLDER);
+  await panel.locator('[data-act="folder-add"]').click();
+  const item = panel.locator(".lf-item", { hasText: "Rapports" });
+  try {
+    await item.waitFor({ timeout: 5000 });
+  } catch {
+    problems.push(`${cfg.name}: the added folder is not listed`);
+    return;
+  }
+  // Documents is suggested, never granted without a click
+  const sug = panel.locator('[data-local="folder-suggest"]');
+  if (!(await sug.count()) || !/Documents/.test(await sug.innerText())) problems.push(`${cfg.name}: no Documents suggestion`);
+  if ((await panel.locator(".lf-item").count()) !== 1) problems.push(`${cfg.name}: Documents granted without a click`);
+  if (/null|undefined|false/.test(await panel.innerText())) problems.push(`${cfg.name}: a stray null in the panel`);
+  await noHScroll(page, cfg.name, "folders panel");
+  await shot(page, `local-folders-${cfg.name}.png`, panel);
+  await sug.locator('[data-act="folder-suggest"]').click();
+  await panel.locator(".lf-item", { hasText: "Documents" }).waitFor({ timeout: 5000 }).catch(() => problems.push(`${cfg.name}: suggestion not granted`));
+  // the chip above the message box: « 2 dossiers », a click comes back here
+  await page.click("#btn-back");
+  const chip = page.locator("#local-folders .lf-chip");
+  try {
+    await chip.waitFor({ timeout: 5000 });
+    if (!/^2 dossiers$/.test((await chip.innerText()).trim())) problems.push(`${cfg.name}: chip « ${await chip.innerText()} »`);
+    await shot(page, `local-folders-chip-${cfg.name}.png`);
+    await chip.click();
+    await page.waitForSelector("#settings-computer .lf-item");
+  } catch {
+    problems.push(`${cfg.name}: no « 2 dossiers » chip above the message box`);
+    await openModelSettings(page);
+  }
+  for (const n of [2, 1]) {
+    await page.locator('#settings-computer [data-act="folder-remove"]').first().click();
+    if (n === 2) await page.waitForFunction(() => document.querySelectorAll("#settings-computer .lf-item").length === 1).catch(() => {});
+  }
+  try {
+    await page.waitForSelector('#settings-computer [data-local="folders-none"]', { timeout: 5000 });
+  } catch {
+    problems.push(`${cfg.name}: the folder was not removed`);
+  }
+  const calls = apiCalls.filter((u) => u.includes("/api/local/folders"));
+  if (!calls.length || calls.some((u) => !u.startsWith(LOCAL))) problems.push(`${cfg.name}: folders calls ${calls.join(", ")}`);
+  await page.click("#btn-back");
+  if (await page.locator("#local-folders .lf-chip").isVisible().catch(() => false)) problems.push(`${cfg.name}: chip stays with no folder`);
+  await openModelSettings(page);
+}
+
 (async () => {
   const fake = start(["tests/fixtures/fake_vllm.py", "--port", "8399", "--structured"], "fake_vllm");
   const hosted = start(["scripts/serve.py", "--demo", "--port", HOSTED.split(":").pop()], "hosted");
@@ -150,7 +225,7 @@ async function send(page, text) {
       await openModelSettings(page);
       if ((await page.locator("#settings-model .mode-local").count()) !== 1) problems.push(`${cfg.name}: no Bird local choice`);
       const title = await page.locator(".mode-local .mode-title").innerText();
-      if (!/Bird local \(votre machine\) · bêta/.test(title)) problems.push(`${cfg.name}: local choice title « ${title} »`);
+      if (!/Bird local · bêta/.test(title)) problems.push(`${cfg.name}: local choice title « ${title} »`);
       await chooseLocal(page);
       const down = page.locator('#local-panel [data-local="down"]');
       if (!(await down.count())) problems.push(`${cfg.name}: no « ne répond pas » card with Bird local stopped`);
@@ -168,6 +243,8 @@ async function send(page, text) {
       }
       await noHScroll(page, cfg.name, "settings (down)");
       await shot(page, `local-unreachable-${cfg.name}.png`, page.locator("#local-panel"));
+      // the hosted chat alone: no « Mon ordinateur » panel, no folders chip, no call to the folders API
+      if (await page.locator("#settings-computer").count()) problems.push(`${cfg.name}: « Mon ordinateur » on the hosted chat alone`);
       await ctx.close();
     }
 
@@ -188,6 +265,7 @@ async function send(page, text) {
         const probes = apiCalls.filter((u) => u.startsWith(LOCAL) && u.includes("/api/health")).length;
         // the menu's one probe, then the panel's (every 4 s while on screen): never dozens
         if (probes > 6) problems.push(`menu → Bird local (not running): ${probes} probes, a loop`);
+        if (apiCalls.some((u) => u.includes("/api/local/folders"))) problems.push("hosted chat alone: a call to the folders API");
       }
       await ctx.close();
     }
@@ -222,6 +300,7 @@ async function send(page, text) {
       if (known !== "1") problems.push(`${cfg.name}: Bird local not remembered for the next visits`);
       await noHScroll(page, cfg.name, "settings (connected)");
       await shot(page, `local-connected-${cfg.name}.png`, page.locator("#local-panel"));
+      await foldersFlow(page, cfg, apiCalls);
 
       // a full turn, answered by the machine; the home screen says where the answers come from
       await page.click("#btn-back");
@@ -303,6 +382,8 @@ async function send(page, text) {
       await first.page.goto(HOSTED, { waitUntil: "networkidle" });
       await first.page.waitForTimeout(1500);
       if (first.apiCalls.some((u) => u.startsWith(LOCAL))) problems.push("first visit: the page probed the local network");
+      if (first.apiCalls.some((u) => u.includes("/api/local/folders"))) problems.push("first visit: a call to the folders API");
+      if (await first.page.locator("#local-folders .lf-chip").count()) problems.push("first visit: a folders chip on the hosted chat");
       if (!(await first.page.locator("#local-strip:not([hidden])").count())) problems.push("first visit: no « Bird peut aussi tourner sur votre ordinateur »");
       await shot(first.page, `local-strip-${cfg.name}.png`);
       await first.ctx.close();

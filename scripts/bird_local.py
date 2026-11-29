@@ -9,7 +9,8 @@ http://127.0.0.1:8765 — the same app as the deployment, every tool running fro
 browser. The hosted chat (https://bird-s.vercel.app) can connect to it too: only that origin, only with the code.
 
 Options: --vllm-url URL (default http://127.0.0.1:8000/v1), --model NAME, --port 8765, --allow-origin ORIGIN
-(repeatable; replaces the default list), --no-browser, --new-code, --measure-gpu, --workspace DIR, --searxng URL.
+(repeatable; replaces the default list), --no-browser, --new-code, --measure-gpu, --workspace DIR, --searxng URL,
+--folder PATH (repeatable: a folder Bird may read, read only, kept in ~/.bird/folders.json).
 """
 
 from __future__ import annotations
@@ -67,7 +68,19 @@ FR_EN = {
     ),  # fmt: skip
     "code": ("Code (si besoin)    {code}", "Code (if asked)     {code}"),
     "search": ("Recherche web       {kind}", "Web search          {kind}"),
-    "search_relay": ("Recherche web       celle de Bird ({site}), rien à régler", "Web search          Bird's ({site}), nothing to set"),
+    "folders": (
+        "Mon ordinateur      {n} dossier(s) autorisé(s), lecture seule : {names}",
+        "My computer         {n} allowed folder(s), read only: {names}",
+    ),
+    "folders_none": (
+        "Mon ordinateur      aucun dossier autorisé (Réglages → Mon ordinateur, ou --folder CHEMIN)",
+        "My computer         no allowed folder (Settings → My computer, or --folder PATH)",
+    ),
+    "folder_refused": ("Dossier refusé ({path}) : {why}", "Folder refused ({path}): {why}"),
+    "search_relay": (
+        "Recherche web       celle de Bird ({site}), rien à régler",
+        "Web search          Bird's ({site}), nothing to set",
+    ),
     "search_wiki": (
         "Recherche web       Wikipédia seulement. Pour toute la recherche web, relancez avec BIRD_SEARXNG_URL\n"
         "                      (votre instance SearXNG) ou BIRD_BRAVE_API_KEY.",
@@ -102,10 +115,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--new-code", action="store_true", help="make a new pairing code (the old one stops working)")
     p.add_argument("--require-code", action="store_true", help="the hosted chat must type the pairing code too")
     p.add_argument("--open-local", action="store_true", help="open the page served here, not the hosted chat")
-    p.add_argument("--trust-origin", action="append", default=[], help=argparse.SUPPRESS)  # tests: a stand-in hosted chat
+    p.add_argument(
+        "--trust-origin", action="append", default=[], help=argparse.SUPPRESS
+    )  # tests: a stand-in hosted chat
     p.add_argument("--pairing-code", default=None, help=argparse.SUPPRESS)  # tests: a fixed code
     p.add_argument("--measure-gpu", action="store_true", help="sample nvidia-smi: energy measured on this machine")
     p.add_argument("--workspace", default=None, help="folder the agent may read (default: a temporary folder)")
+    p.add_argument(
+        "--folder",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="allow Bird to read this folder (read only, repeatable; kept in ~/.bird/folders.json)",
+    )
     p.add_argument("--searxng", default=None, metavar="URL", help="SearXNG instance for the web search")
     p.add_argument("--grid-intensity", type=float, default=None, metavar="G_PER_KWH", help="your grid, g CO2e/kWh")
     p.add_argument("--lang", choices=("fr", "en"), default="fr")
@@ -145,7 +167,8 @@ def build(args: argparse.Namespace, status: local.VllmStatus, code: str):
         api_key=os.environ.get("BIRD_LOCAL_VLLM_KEY") or None,
         searxng_url=args.searxng or base.searxng_url,
         # no engine of its own: the web search of the hosted chat the person uses, nothing to configure
-        search_relay_url=None if (args.searxng or base.searxng_url or base.brave_api_key or base.tavily_api_key)
+        search_relay_url=None
+        if (args.searxng or base.searxng_url or base.brave_api_key or base.tavily_api_key)
         else args.origins[0],
         allow_user_endpoint=False,
         access_code=None,
@@ -162,9 +185,45 @@ def build(args: argparse.Namespace, status: local.VllmStatus, code: str):
         code=code, port=args.port, origins=args.origins, vllm_url=status.base_url, model=status.model,
         structured=status.structured, measured=args.measure_gpu, require_code=args.require_code,
         trusted=local.DEFAULT_ORIGINS + tuple(o for o in args.trust_origin if o in args.origins),
+        folders_file=folders_file(),
     )  # fmt: skip
     local.install(app, cfg)
     return app
+
+
+def folders_file() -> Path:
+    from birds.web.local_folders import folders_file as default
+
+    return default()
+
+
+def grant_folders(paths: list[str], lang: str) -> bool:
+    """``--folder``: each path checked like one typed in the chat, kept in ~/.bird/folders.json. False on a refusal."""
+    from birds.web.local_folders import FolderRefused, FolderStore, example_path
+
+    if not paths:
+        return True
+    store = FolderStore(folders_file())
+    ok = True
+    for raw in paths:
+        try:
+            store.add(raw)
+        except FolderRefused as e:
+            if e.code in ("already", "inside"):
+                continue  # given again at each start: nothing to say
+            print(say("folder_refused", lang, path=raw, why=e.message(lang, example=example_path())))
+            ok = False
+    return ok
+
+
+def folders_line(lang: str) -> str:
+    from birds.web.local_folders import FolderStore, display
+
+    store = FolderStore(folders_file())
+    paths = store.paths()
+    if not paths:
+        return say("folders_none", lang)
+    return say("folders", lang, n=len(paths), names=", ".join(display(p, store.system) for p in paths))
 
 
 def safe_console(*streams) -> None:
@@ -206,6 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     if not port_free(args.port):
         print(say("port", lang, port=args.port))
         return 3
+    if not grant_folders(args.folder, lang):
+        return 2
     code = args.pairing_code or local.load_or_create_code(rotate=args.new_code)
     app = build(args, status, code)
     url = f"http://127.0.0.1:{args.port}/"
@@ -234,6 +295,7 @@ def main(argv: list[str] | None = None) -> int:
         print("  " + say("search", lang, kind=" puis ".join(kinds) if lang == "fr" else " then ".join(kinds)))
     else:
         print("  " + say("search_wiki", lang))
+    print("  " + folders_line(lang))
     print(f"\n  {say('stop', lang)}\n{bar}\n", flush=True)
     if not args.no_browser:
         # the person stays on Bird's web page, already connected to this machine (or the page served here)
