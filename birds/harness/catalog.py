@@ -25,6 +25,20 @@ CARD = "card"  # a card the harness computes from the user's words, no tool (clo
 HINT = "hint"  # no call: only steers which trained tools are offered (office files, research, data)
 
 AGENT_MODES = ("off", "auto", "on")
+# with a deliverable open in the canvas (a page, a document, a deck), the router also says what the message does to
+# it: « edit » (a new version of it), « new » (another deliverable), « none » (a question, another task). Asked only
+# then (the field is added to the schema and the turn names the deliverable): an ordinary turn is unchanged.
+CANVAS_CHOICES = ("edit", "new", "none")
+CANVAS_LINE = {
+    "fr": ('Livrable ouvert : {what}. Ajoute "canvas" : "edit" si le message change CE livrable ou demande d\'y '
+           "mettre le contenu d'un tour précédent (« ajoute une section sur … », « ok ajoute-le au site », « code ça "
+           'et mets à jour le code »), "new" s\'il demande un autre livrable (autre type ou autre sujet), "none" '
+           'pour une question ou une autre tâche. Sur "edit", agent "off" sauf recherche approfondie demandée.'),
+    "en": ('Open deliverable: {what}. Add "canvas": "edit" when the message changes THIS deliverable or asks to put '
+           "an earlier turn's content into it (\"add a section about …\", \"ok put it in the site\", \"update the "
+           'code with that"), "new" when it asks for another deliverable (another kind or subject), "none" for a '
+           'question or another task. On "edit", agent "off" unless a deep research is asked.'),
+}  # fmt: skip
 # the small modules of one « card » (birds.harness.modules.card): the harness builds it from the user's own data
 # (or the run's sources), never from the model's text; no data, no card
 CARD_KINDS = ("matrix", "proscons", "timeline", "figures", "tasks", "calc", "sources", "glossary")
@@ -348,20 +362,19 @@ def module_schema(m: Module) -> dict:
     }
 
 
-def decision_schema(names: set[str] | None = None) -> dict:
-    """What the router must answer. Key order (modules, agent, needs_web) is the order the model writes them."""
+def decision_schema(names: set[str] | None = None, canvas: bool = False) -> dict:
+    """What the router must answer. Key order (modules, agent, needs_web[, canvas]) is the order the model writes
+    them. ``canvas``: a deliverable is open, the router also says what the message does to it."""
     mods = available(names)
     items = {"anyOf": [module_schema(m) for m in mods]} if mods else {"type": "object"}
-    return {
-        "type": "object",
-        "properties": {
-            "modules": {"type": "array", "items": items, "maxItems": MAX_MODULES},
-            "agent": {"type": "string", "enum": list(AGENT_MODES)},
-            "needs_web": {"type": "boolean"},
-        },
-        "required": ["modules", "agent", "needs_web"],
-        "additionalProperties": False,
+    props = {
+        "modules": {"type": "array", "items": items, "maxItems": MAX_MODULES},
+        "agent": {"type": "string", "enum": list(AGENT_MODES)},
+        "needs_web": {"type": "boolean"},
     }
+    if canvas:
+        props["canvas"] = {"type": "string", "enum": list(CANVAS_CHOICES)}
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
 # ---------------------------------------------------------------- validation of what the model wrote

@@ -173,7 +173,9 @@ def subject(words: str) -> str:
     m = re.search(r"\b(?:sur|about|on|concernant|à propos d[eu]|de|pour)\s+(?P<s>[^.?!:\n]{3,90})", words or "", re.I)
     if not m:
         return ""
-    s = re.split(r"\s+(?:avec|with|en \d+ (?:slides?|diapos?)|de \d+ (?:slides?|diapos?)|pour (?:lundi|demain|le)|,)",
+    # « … sur les velo cargo pour vendre des velo cargo a paris »: the purpose (« pour » + a verb) is not the title
+    s = re.split(r"\s+(?:avec|with|en \d+ (?:slides?|diapos?)|de \d+ (?:slides?|diapos?)|pour (?:lundi|demain|le)|"
+                 r"pour (?:[a-zàâçéèêëîïôûù]{2,}(?:er|ir|re|oir))\b|to (?:sell|show|help|present|explain)\b|,)",
                  m.group("s"))[0]  # fmt: skip
     s = s.strip(" ,;")
     return s[:1].upper() + s[1:] if s else ""

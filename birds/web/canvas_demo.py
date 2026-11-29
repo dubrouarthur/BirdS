@@ -563,7 +563,29 @@ def code_step(files: dict, words: str) -> str:
             if rule in f["text"]:
                 return ""  # already there: nothing new to write
             return f"```{f['lang']} {name}\n{f['text'].rstrip()}\n\n{rule}\n```"
-    return ""
+    return section_step(files, words)
+
+
+def section_step(files: dict, words: str) -> str:
+    """« ajoute une section sur pourquoi des vélos cargo à Paris » in demo mode: one SEARCH/REPLACE block that adds
+    the section, titled with the user's own words, before the end of the page (its text is left for the user: the
+    demo invents nothing). '' when the words name no section or the page has no end tag."""
+    m = re.search(r"\b(?:section|partie|part)\s+(?:sur|about|on)\s+(?P<t>[^.?!\n]{3,80})", words, re.I)
+    page = next((f for f in files.values() if f["lang"] == "html"), None)
+    if not m or not page:
+        return ""
+    end = next((t for t in ("</main>", "</body>") if t in page["text"]), "")
+    if not end:
+        return ""
+    import html as _html
+
+    title = _html.escape(m.group("t").strip().rstrip(" ,;"))
+    title = title[:1].upper() + title[1:]
+    fr = not re.search(r"\b(?:about|on|add)\b", words, re.I)
+    body = "Texte à rédiger : demandez-le à Bird ou écrivez-le ici." if fr else "Text to write: ask Bird or type it here."
+    line = next(ln for ln in page["text"].split("\n") if end in ln)
+    return (f"```html {page['name']}\n<<<<<<< SEARCH\n{line}\n=======\n<section class=\"why wrap section\">\n  <h2>{title}</h2>\n"
+            f"  <p>{body}</p>\n</section>\n{line}\n>>>>>>> REPLACE\n```\n")  # fmt: skip
 
 
 def in_blocks(base: dict, target: str | None = None) -> str:

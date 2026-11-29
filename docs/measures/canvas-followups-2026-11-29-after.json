@@ -1,0 +1,68 @@
+{
+ "followups": [
+  62,
+  62
+ ],
+ "by": {
+  "code/edit": [
+   24,
+   24
+  ],
+  "code/new": [
+   2,
+   2
+  ],
+  "code/none": [
+   10,
+   10
+  ],
+  "code/team": [
+   1,
+   1
+  ],
+  "deck/edit": [
+   7,
+   7
+  ],
+  "deck/new": [
+   1,
+   1
+  ],
+  "deck/none": [
+   2,
+   2
+  ],
+  "doc/edit": [
+   9,
+   9
+  ],
+  "doc/new": [
+   1,
+   1
+  ],
+  "doc/none": [
+   4,
+   4
+  ],
+  "doc/team": [
+   1,
+   1
+  ]
+ },
+ "team_on_edit": 0,
+ "replay": [
+  8,
+  8
+ ],
+ "replay_turns": [
+  "new",
+  "edit",
+  "edit",
+  "edit",
+  "edit",
+  "edit",
+  "edit",
+  "edit"
+ ],
+ "misses": []
+}

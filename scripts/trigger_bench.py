@@ -27,6 +27,7 @@ from birds.harness.agent import (  # noqa: E402
 from birds.web.widgets import event_widget  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
@@ -1369,6 +1370,9 @@ if __name__ == "__main__":
         ),
         ("canvas", CANVAS_YES + CANVAS_CODE_FROM_OFFICE, CANVAS_NO + CANVAS_OFFICE_NO, canvas_opened, canvas_touched),
         ("canvas_edit", CANVAS_EDIT_YES, CANVAS_EDIT_NO, canvas_edited),
+        # follow-ups on an open page, document or deck (owner's report 29/11/2026): edit it, never the team
+        ("canvas_followups", bench_canvas_followups.FOLLOWUPS, [], bench_canvas_followups.followup_ok),
+        ("canvas_replay", [tuple(bench_canvas_followups.REPLAY)], [], bench_canvas_followups.replay_ok),
         ("quick_actions", QUICK_YES, [], quick_ok),
         ("cards", CARD_YES, CARD_NO, card_kind),
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),

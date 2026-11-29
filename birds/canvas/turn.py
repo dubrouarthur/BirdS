@@ -200,11 +200,34 @@ def parse_variants(text: str, base_block: dict, lang: str = "fr", repairs: list[
 
 
 CODE_PATCH = {
-    "fr": "[Canevas] Les fichiers ouverts :\n{files}\nRéécris seulement le ou les fichiers à changer, chacun en "
-          "entier, dans un bloc ```<langage> <nom du fichier>. Ne réécris pas les autres. Aucune ressource externe.",
-    "en": "[Canvas] The open files:\n{files}\nRewrite only the file or files to change, each one whole, in a "
-          "```<language> <file name> block. Do not rewrite the others. No external resource.",
+    "fr": "[Canevas] Les fichiers ouverts :\n{files}\nÉcris seulement le ou les fichiers à changer, dans un bloc "
+          "```<langage> <nom du fichier>. Un fichier court (moins de 80 lignes) : réécris-le en entier. Un fichier "
+          "plus long : écris seulement les changements, chacun ainsi :\n<<<<<<< SEARCH\n<lignes exactes du "
+          "fichier>\n=======\n<nouvelles lignes>\n>>>>>>> REPLACE\nNe réécris pas les autres fichiers. Si la demande "
+          "renvoie à un tour précédent (« ajoute-le », « le résultat », « ça »), mets son contenu (dans la "
+          "conversation) dans la page. Aucune ressource externe.",
+    "en": "[Canvas] The open files:\n{files}\nWrite only the file or files to change, in a ```<language> <file name> "
+          "block. A short file (under 80 lines): rewrite it whole. A longer file: write only the changes, each one "
+          "as:\n<<<<<<< SEARCH\n<exact lines of the file>\n=======\n<new lines>\n>>>>>>> REPLACE\nDo not rewrite the "
+          "other files. When the request points to an earlier turn (\"add it\", \"the result\", \"that\"), put its "
+          "content (in the conversation) into the page. No external resource.",
 }  # fmt: skip
+CODE_PATCH_MAX_TOKENS = 6000  # a patch of a long page: its files rewritten (or SEARCH/REPLACE blocks), never cut
+
+
+def answer_tokens(p) -> int:
+    """The answer budget of a canvas turn. A code patch gets room for the files it was shown (each one may be
+    rewritten whole, ~3.2 characters a token, +30 %): live 29/11/2026, « améliore le design » rewrote index.html and
+    style.css in 2200 tokens and was cut (« la fin peut manquer »)."""
+    if p.kit is not None:
+        return CODE_MAX_TOKENS
+    base = p.base or {}
+    if p.mode == "patch" and base.get("kind") == "code":
+        files = codefiles.files_of(base)
+        shown = codefiles.prompt_files(files)[1]
+        chars = sum(len(f["text"]) for f in files if f["name"] in shown)
+        return min(CODE_PATCH_MAX_TOKENS, max(CODE_MAX_TOKENS, int(chars / 3.2 * 1.3) + 400))
+    return CANVAS_MAX_TOKENS
 NAMES = {
     "deck": {"fr": "la présentation", "en": "the deck"},
     "doc": {"fr": "le document", "en": "the document"},
@@ -383,6 +406,21 @@ def chat_text(kind: str, doc: dict, lang: str, before: str = "", after: str = ""
     return "\n\n".join(x for x in [lead, " ".join(parts), tail] if x)
 
 
+# the answer says the artifact was changed (« je l'ai intégré dans index.html », « j'ai ajouté la section »,
+# « I've updated the page »): on a turn that changed nothing, the harness never lets it stand (nothing is invented)
+CHANGE_CLAIM = re.compile(
+    r"(?i)\b(?:j['’]ai|je l['’]ai|je les ai|c['’]est|i['’]ve|i have|has been|have been|a été|ont été|est)\s+"
+    r"(?:\w+\s+){0,2}(?:ajout|int[ée]gr|modifi|mis à jour|mise à jour|remplac|r[ée][ée]crit|corrig|am[ée]lior|"
+    r"chang|updat|add|integrat|modif|rewr|replac|fix|improv)\w*|\bc['’]est fait\b|\bdone\b|"
+    r"\bvoici (?:la|le) (?:nouvelle |nouveau )?(?:version|code|page|site)\b|\bhere is the (?:new|updated)\b"
+)
+UNCHANGED = {
+    "fr": "Je n'ai pas modifié {name} cette fois : aucune nouvelle version n'a été produite. Précisez le changement "
+          "(la section, le fichier ou l'élément à modifier) et je l'applique.",
+    "en": "I did not change {name} this time: no new version came out. Say what to change (the section, the file "
+          "or the element) and I will apply it.",
+}  # fmt: skip
+
 _EXCUSE = re.compile(r"(?i)\b(?:je n['’]ai pas (?:acc[èe]s|les donn[ée]es)|je ne (?:peux|suis) pas|"
                      r"je ne dispose pas|i (?:don['’]t|do not) have access|i cannot|i can['’]t)\b")
 
@@ -399,6 +437,27 @@ def memo_line(info: dict | None, lang: str = "fr") -> str:
         names = ", ".join(f["name"] for f in codefiles.files_of(doc))[:160]
         return f"[canvas code v{info.get('version', '?')} « {doc.get('title', '')[:80]} »: {names}]"
     return f"[canvas {doc.get('kind')} « {doc.get('title', '')[:80]} »]"
+
+
+def describe(canvas: dict | None, lang: str = "fr") -> str:
+    """The open deliverable in a few words, for the router (``router.decide(artifact=…)``): its kind, title, version
+    and parts (« code « Vélos cargo » v4 (index.html, style.css) », « document « Rapport » v1 (3 sections : …) »).
+    Built by the server from the document, never from the model's text; '' when no document is open."""
+    doc = (canvas or {}).get("doc") if isinstance(canvas, dict) else None
+    if not isinstance(doc, dict):
+        return ""
+    fr = lang != "en"
+    kind = doc.get("kind") or "doc"
+    name = {"code": "code", "doc": "document", "deck": "présentation" if fr else "deck",
+            "sheet": "tableau" if fr else "sheet"}.get(kind, kind)  # fmt: skip
+    head = f"{name} « {str(doc.get('title') or '')[:60]} » v{canvas.get('version') or 1}"
+    if kind == "code":
+        names = ", ".join(f["name"] for f in codefiles.files_of(doc))[:120]
+        return f"{head} ({names})"
+    blocks = doc.get("blocks") or []
+    unit = ("diapositives" if fr else "slides") if kind == "deck" else "sections"
+    titles = "; ".join(str(b.get("title") or "")[:30] for b in blocks[:6] if b.get("title"))
+    return f"{head} ({len(blocks)} {unit}{' : ' + titles if titles and fr else ': ' + titles if titles else ''})"
 
 
 def photo_queries(doc: dict, repairs: list[str]) -> None:
@@ -578,7 +637,8 @@ def compute_for(p: Plan, words: str, lang: str) -> Callable[[str], dict | None]:
                     from . import codekit
 
                     found["files"] = codekit.guard_patch(found["files"], codefiles.files_of(base))
-            title = (p.base or {}).get("title") or convert.subject(words)
+            title = (p.base or {}).get("title") or (found and codefiles.page_title(found["files"])) or \
+                convert.subject(words)
             doc = code_doc(found, lang, title, base)
             if doc is not None and p.mode == "create" and p.kit is not None and not want:
                 doc["code"]["kit"] = dict(p.kit)
@@ -629,6 +689,9 @@ def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int
     cfg.canvas_sink = sink  # read by the file tools (tools/files.py) and by the agent's file reminders
     cfg.canvas_kind = kind  # read by the task plan (plan.for_canvas): the canvas is the deliverable
     a = Agent(agent.llm, agent.tok, cfg, confirm=agent.confirm, http=agent.http, search=agent.search, hooks=hooks)
+    for key in ("_router_memo", "_open_artifact"):  # the router's answer of this turn is not asked twice
+        if getattr(agent, key, None) is not None:
+            setattr(a, key, getattr(agent, key))
     a.tools = [t for t in a.tools if t["function"]["name"] not in hide
                and (keep_only is None or t["function"]["name"] in keep_only)]  # fmt: skip
     return a

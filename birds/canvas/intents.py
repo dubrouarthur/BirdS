@@ -181,8 +181,9 @@ _EDIT = re.compile(
     r"approfondi[st]|compl[èe]te[rz]?|enrichi[st]|reformule[rz]?|r[ée][ée]cri[st]|retravaille[rz]?|am[ée]liore[rz]?|"
     r"simplifie[rz]?|corrige[rz]?|r[ée]pare[rz]?|ajuste[rz]?|mets?|mettre|d[ée]place[rz]?|inverse[rz]?|passe[rz]?|"
     r"renomme[rz]?|duplique[rz]?|traduis|tradui[st]|illustre[rz]?|colore[rz]?|agrandi[st]|centre[rz]?|rends|"
+    r"int[èée]gre[rz]?|incorpore[rz]?|reprends|reprendre|"
     r"add|insert|replace|change|remove|delete|shorten|expand|rewrite|improve|simplify|fix|move|swap|rename|"
-    r"translate|make it|plus (?:court|long|concis|clair|simple|visuel|pro|formel|d[ée]taill[ée]|percutant)e?s?|"
+    r"translate|integrate|incorporate|include|update|put|make it|plus (?:court|long|concis|clair|simple|visuel|pro|formel|d[ée]taill[ée]|percutant)e?s?|"
     r"moins (?:long|de texte|technique)|shorter|longer|more|less)\b",
     re.I,
 )
@@ -205,6 +206,9 @@ _ABOUT = {
     "code": re.compile(
         rf"\b(?:{_ABOUT_COMMON}|code|bouton|boutons|page|formulaire|script|fonction|erreur|bug|pied de page|"
         r"en-t[êe]te|menu|fond|marges?|n[œo]uds?|[ée]tapes?|fl[èe]ches?|sch[ée]ma|button|form|function|error|"
+        # the page itself and what it is made of (owner's report 29/11/2026: « ajoute une section sur … », « ok
+        # ajoute le au site web » on an open page were not edits of it)
+        r"site|sites|website|sections?|contenu|content|texte|text|html|css|galerie|gallery|faq|"
         r"footer|header|background|node|diagram)\b",
         re.I,
     ),
@@ -226,7 +230,7 @@ _HOLD = re.compile(r"\b(?:ne|n['’]|rien|pas|aucun|non|attends?|laisse|nothing|
 _NAMED_PART = re.compile(
     r"\b(?:slides?|diapos?(?:itives?)?|transparents?|sections?|chapitres?|cellules?|colonnes?|b\d{1,3})\b|"
     r"\b(?:partie|paragraphe|ligne|[ée]tape)\s+\d+\b|"
-    r"\b(?:la|le|les|l['’]|cette|ce|cet|ma|mon|the|this|my)\s*(?:pr[ée]sentation|deck|document|rapport|note|page|"
+    r"\b(?:la|le|les|l['’]|cette|ce|cet|ma|mon|au|aux|du|the|this|my|into|to)\s*(?:pr[ée]sentation|deck|document|rapport|note|page|"
     r"code|script|sch[ée]ma|diagramme|tableur|feuille|landing|site|presentation|report|diagram|spreadsheet)\b",
     re.I,
 )
@@ -268,7 +272,7 @@ def edit_ask(words: str, kind: str, targeted: bool = False, shown: bool = True) 
     if not shown and not _NAMED_PART.search(w):
         return False  # a closed panel reopens only for the artifact or a numbered part of it, by name
     lang_only = re.search(rf"^\W*(?:et\s+)?(?:en|in)\s+{_LANGS}\b", w, re.I)
-    if not _EDIT.search(w) and not lang_only:
+    if not _EDIT.search(w) and not lang_only and not (_family(kind) == "code" and _CODE_IT.search(w)):
         return False
     created = ask(w)
     if created and created != _family(kind) and _NEW_SUBJECT.search(w):
@@ -297,7 +301,49 @@ def edit_ask(words: str, kind: str, targeted: bool = False, shown: bool = True) 
         return False  # « traduis 'bonjour' en japonais »: its own object; « change rien, c'est bien »
     if re.search(rf"\b(?:en|in)\s+{_LANGS}\b", w, re.I):
         return len(w.split()) <= 6  # « et en anglais ? », « traduis-la en anglais »
+    if not _EDIT.search(_WEAK_EDIT.sub(" ", w)) and not _IT.search(w):
+        return False  # « put the kettle on », « intègre une équipe »: these verbs need the artifact or « ça »
     return len(w.split()) <= 4  # « raccourcis », « mets-le en bleu », « simplifie » while it is shown
+
+
+# verbs that change an artifact only when it (or « ça ») is named: alone they are everyday words
+_WEAK_EDIT = re.compile(r"\b(?:int[èée]gre[rz]?|incorpore[rz]?|reprends|reprendre|integrate|incorporate|include|"
+                        r"update|put)\b", re.I)  # fmt: skip
+_IT = re.compile(r"(?:\b|-)(?:le|la|les|l['’]|[çc]a|cela|ceci|it|that|this)\b", re.I)
+# « code le résultat … dans le code du site », « code ça » on an open page: « code » as the verb of an edit
+_CODE_IT = re.compile(r"^\W*(?:ok\W+|alors\W+|maintenant\W+)?code[rsz]?\s+(?:le|la|les|l['’]|[çc]a|cela|ceci|"
+                      r"tout|it|that|this)\b", re.I)  # fmt: skip
+
+
+def edit_like(words: str, kind: str = "") -> bool:
+    """The words carry an edit verb (« ajoute », « intègre », « mets à jour », « code ça »): with an artifact open,
+    a follow-up that may change it. A hint only (the router decides, see ``router`` ``canvas``)."""
+    w = own_words_of(words)
+    return bool(_EDIT.search(w) or ((not kind or _family(kind) == "code") and _CODE_IT.search(w)))
+
+
+def edit_veto(words: str, kind: str) -> str:
+    """Why the words can NOT be an edit of the open artifact, even when the model says so ('' when they can): a
+    how-to question, another object named (« ce mail », « ma réunion »), a new artifact of another kind on its own
+    subject. The safety net under the router's ``canvas: edit``."""
+    w = own_words_of(words)
+    if not w.strip():
+        return "empty"
+    if _HOWTO.search(w[:120]) and not re.search(r"\b(?:peux-tu|can you)\b", w[:60], re.I):
+        return "how-to question"
+    if _foreign_object(w, kind) and not _NAMED_PART.search(w):
+        return "another object"
+    created = ask(w)
+    if created and created != _family(kind) and _NEW_SUBJECT.search(w):
+        return "a new artifact"
+    return ""
+
+
+def own_words_of(words: str) -> str:
+    from birds.harness.router import own_words
+
+    w = (words or "").strip()
+    return own_words(w) or w
 
 
 def _family(kind: str) -> str:

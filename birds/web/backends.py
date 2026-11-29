@@ -2711,6 +2711,8 @@ class HarnessBackend:
             old_names = [n for n in names if n not in new_names]
             cfg = self._config(workspace, request, ctx)
             offset = len(request.images) if request.resume is None else 0
+            if ephemeral:  # the open deliverable's files, readable by read_file (never in a user's own folder)
+                canvas_web.materialize(getattr(request, "canvas", None), workspace)
 
             def on_step_start(index: int, tool: str, arguments: dict) -> None:
                 ctx.check()  # stop between two tool calls when the user pressed stop
@@ -2844,7 +2846,8 @@ class HarnessBackend:
                         # the canvas (birds.canvas): a change to the open artifact comes first; a new deck, document or
                         # page is made after the Mode Agent declined it (its research decks stay the team's)
                         joined = bool(new_names or image_texts)  # this message brings a file or an image
-                        cplan = canvas_web.plan_for(request, words, rl, self.canvas, attached=joined)
+                        cplan = canvas_web.plan_for(request, words, rl, self.canvas, attached=joined, agent=agent,
+                                                    history=kept)  # fmt: skip
                         canvas_kw = dict(user_sent=user_sent, words=words, system=system, history=kept, lang=rl,
                                          mode="server", attached=joined)  # fmt: skip
                         if cplan is not None and (
@@ -2856,7 +2859,11 @@ class HarnessBackend:
                             run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
                         else:
                             decision = crew_web.decide_for(request, words, len(new_names), len(image_texts), rl)
-                            if request.reflexion == "albatros" and decision.recipe is None and request.agent == "auto":
+                            if crew_web.edit_followup(request, words, rl, cplan):
+                                # a follow-up on the open deliverable: never the team, unless the user asks for a
+                                # deep research or set Mode Agent to « on » (owner's report, 29/11/2026)
+                                decision = crew_web.no_team(decision)
+                            elif request.reflexion == "albatros" and decision.recipe is None and request.agent == "auto":
                                 # Albatros, Endurance: a team task runs as a team; the router says which ones are
                                 strong = crew_web.albatros_decision(agent, request, words, len(new_names),
                                                                     len(image_texts), rl, history=kept)  # fmt: skip
