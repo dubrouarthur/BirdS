@@ -357,6 +357,10 @@ def test_demo_scripts_its_next_steps_from_what_the_answer_is():
     assert demo_suggest_kind({"content": "Voici le plan. Voulez-vous la version courte ou longue ?"}) == "ask"
     assert demo_suggest_kind({"content": "Bonjour ! Je suis Bird."}) == ""
     assert demo_suggest_kind({"content": "x", "stop_reason": "stopped", "draft_email": {"to": "a"}}) == ""
+    assert demo_suggest_kind({"content": "Voici le graphique.", "charts": [{"id": "c1"}]}) == "chart"
+    assert demo_suggest_kind({"content": "En bref [1].", "sources": [{"n": 1, "kind": "web"}]}) == "search"
+    # a card answer (fx, weather) keeps the widget chips of followups.js, even with a source under it
+    assert demo_suggest_kind({"content": "100 EUR", "sources": [{"kind": "web"}], "widgets": [{"type": "fx"}]}) == ""
     app = create_app(Settings(rate_limit=0))
     with TestClient(app) as c:
         hello = _events(c.post("/api/chat", json={"messages": [{"role": "user", "content": "Bonjour"}]}))

@@ -166,7 +166,10 @@ def judge_row(case: dict, media: dict | None) -> dict:
     title = fold(media.get("title", ""))  # never the alt text: it is the query itself
     words = set(title.split())
     subject = [fold(w).strip() for w in case.get("subject") or []]
-    relevant = any(w in words or any(x.startswith(w) for x in words) for w in subject if w)
+    # after the subject's word: a plural, or a whole word (« cyber » + « securite »), never one or two letters that
+    # make another word: « Renault Dauphine » is no « dauphin » (counted relevant before 29/11)
+    relevant = any(w in words or any(x.startswith(w) and (x[len(w):] in ("s", "x", "es") or len(x) - len(w) > 2)
+                                     for x in words) for w in subject if w)  # fmt: skip
     source = str(media.get("source") or "")
     host = re.sub(r"^https?://([^/]+).*$", r"\1", source)
     return {"found": True, "free": bool(FREE.match(str(media.get("licence") or ""))), "relevant": relevant,

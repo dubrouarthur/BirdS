@@ -595,6 +595,16 @@ CODEKIT_CASES = [
     ("weather_en", "Make a weather page for Berlin", {"weather"}, set(), {"open-meteo"}),
     ("timer", "Crée un minuteur pomodoro : démarrer, pause, réinitialiser", {"game", "none", "calculator"},
      {"countdown"}, set()),
+    # the home screen's example (quick-actions « site »), FR and EN: a business showcase, never the animal minisite
+    ("home_site", "Crée un mini-site vitrine pour ma boulangerie à Lyon", {"landing"}, set(), set()),
+    ("home_site_en", "Build a small website for my bakery in Lyon", {"landing"}, set(), set()),
+    ("site_shop", "Fais un site pour mon salon de coiffure", {"landing"}, set(), set()),
+    ("site_subject", "Crée un mini-site sur les phares de Bretagne", {"minisite"}, set(), set()),
+    # « un site pour mon… » names the owner, not what the page does: a game, a dashboard or a form stays one
+    ("own_game", "Fais un site pour mon jeu de morpion", {"game"}, set(), set()),
+    ("own_game_en", "Make a website for my snake game", {"game"}, set(), set()),
+    ("own_dashboard", "Un site pour mon tableau de bord des ventes", {"dashboard"}, set(), set()),
+    ("own_form", "Crée un formulaire d'inscription sur un site pour mon club", {"form"}, set(), set()),
 ]  # fmt: skip
 CODEKIT_LIVE = tuple(c[0] for c in CODEKIT_CASES[:15])
 

@@ -10,7 +10,8 @@
  * part to personalise), `qa.<key>.doc` (the request sent as is when a document is attached).
  * icon: a name of the icon set (core.js). cmd: the « / » command, aliases: other words typed after « / ».
  * starter: shown as a card on the empty chat (in this order); the others are one tap away (« Plus », « / »).
- * featured: the two large cards that lead the home screen — the presentation and the site & mini-app (the owner's choice).
+ * featured: the two large cards that lead the home screen — the site & mini-app first (code is what Bird puts
+ * forward), then the presentation (the owner's choice: both lead).
  */
 export const ACTIONS = [
   {

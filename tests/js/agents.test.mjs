@@ -27,19 +27,19 @@ const statuses = (turn) => Object.fromEntries(turn.crew.lanes.map((l) => [l.id, 
 test("transitions are announced: a lane done or failed, the version kept, the summary", () => {
   const turn = team();
   assert.equal(step(turn, "chercheur", "running"), "");
-  assert.equal(step(turn, "chercheur", "done"), "Recherche : terminé");
+  assert.equal(step(turn, "chercheur", "done"), "Recherche\u00a0: terminé");
   assert.equal(step(turn, "chercheur", "done"), ""); // no repeat
-  assert.equal(step(turn, "redacteur_b", "error"), "Version B : n'a pas abouti");
+  assert.equal(step(turn, "redacteur_b", "error"), "Version B\u00a0: n'a pas abouti");
   assert.equal(step(turn, "redacteur_a", "scored", { score: {}, chosen: true }), "Version A retenue");
   assert.equal(step(turn, "redacteur_b", "scored", { score: {}, chosen: false }), "");
   const said = applyAgentEvent(turn, { type: "agent_done", ok: true, seconds: 10.1, caveats: [] });
-  assert.match(said, /^Équipe : \d agents/);
+  assert.match(said, /^Équipe\u00a0: \d agents/);
 });
 
 test("a server error or a lost connection: lanes never read « non nécessaire », the line says so", () => {
   for (const [ev, line] of [
     [{ error: true }, "L'équipe n'a pas abouti"],
-    [{ error: true, dropped: true }, "Équipe interrompue : connexion perdue"],
+    [{ error: true, dropped: true }, "Équipe interrompue : connexion perdue"],
     [{ reason: "no_facts" }, "L'équipe n'a pas abouti"], // crew._fallback with no time left: the abstain answer
   ]) {
     const turn = team();
@@ -70,7 +70,7 @@ test("a successful team: lanes it did not need are « non nécessaire »; a refu
   for (const l of LANES) step(refused, l.id, "done");
   step(refused, "assembleur", "skipped", { detail: "refusé" });
   const said = applyAgentEvent(refused, { type: "agent_done", ok: false, denied: true, seconds: 2.1, caveats: [] });
-  assert.match(said, /^Équipe : \d agents/);
+  assert.match(said, /^Équipe\u00a0: \d agents/);
   assert.equal(statuses(refused).assembleur, "skipped");
 });
 
@@ -111,7 +111,7 @@ test("instructions: queued or sent, then acknowledged by the team", () => {
   );
   assert.equal(turn.crew.notes[0].status, "applied");
   addNote(turn, { id: "n2", kind: "audience", value: "experts" }, true);
-  assert.equal(noteText(turn.crew.notes[1]), "Public : Experts");
+  assert.equal(noteText(turn.crew.notes[1]), "Public\u00a0: Experts");
   applyAgentEvent(turn, { type: "agent_done", ok: true, caveats: [] });
   assert.equal(turn.crew.notes[1].status, "late"); // never acknowledged before the end
 });

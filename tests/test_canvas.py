@@ -774,7 +774,9 @@ def test_file_from_a_trained_tool_is_offered_in_the_canvas():
     with TestClient(app) as client:
         events = _chat(client, "fais-moi un tableur des congés de l'équipe")
     answer = next(e for e in events if e["type"] == "answer")
-    assert answer["files"] and answer["canvas"]["open"] is False
+    # a sheet opens in the canvas like a deck or a document: one deliverable, one card (the file card is replaced)
+    assert answer["files"] and answer["canvas"]["open"] is True
+    assert answer["canvas"]["files"] == [answer["files"][0]["name"]]
     assert answer["canvas"]["doc"]["sheet"] == {"columns": ["Nom", "Jours"], "rows": [["Ana", "3"]]}
 
 

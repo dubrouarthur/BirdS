@@ -141,7 +141,7 @@ async function scripted(page, events, ask) {
     );
     await page.waitForTimeout(1200);
     const meta = await page.locator(".email-card .email-to").innerText().catch(() => "");
-    if (/\[|compléter :|complete:/.test(meta)) problems.push(`${c.name}: raw recipient placeholder «${meta}»`);
+    if (/\[|compléter\s:|complete:/.test(meta)) problems.push(`${c.name}: raw recipient placeholder «${meta}»`);
     if (!(await page.locator(".email-card .email-missing").count())) problems.push(`${c.name}: no recipient hint`);
     const blanks = await page.locator(".email-card .email-fill").count();
     if (blanks !== 2) problems.push(`${c.name}: ${blanks} blanks marked`);

@@ -188,8 +188,24 @@ _T_HINTS = {
     "form": r"\b(?:formulaire|inscription|sign[- ]?up|register|login|connexion)\b",
     "minisite": r"\b(?:mini-?site|petit site|site (?:sur|pour parler|qui presente)|parler (?:de|des|du)|"
     r"presenter (?:les|le|la)|decouvrir)\b",
-    "landing": r"\b(?:landing|page d'accueil|site vitrine|vitrine|startup|home ?page|site web|site internet|tarifs?|pricing)\b",
+    "landing": r"\b(?:landing|page d'accueil|site vitrine|vitrine|startup|home ?page|site web|site internet|tarifs?|pricing|"
+    r"website|web site)\b",
 }
+# a showcase is a landing page even when it is called a « mini-site » (« Crée un mini-site vitrine pour ma
+# boulangerie à Lyon », the home screen's own example, gave the minisite about an animal: « Nom savant ou
+# catégorie », « Habitat », « Régime »): read first
+_T_FIRST = (("landing", r"\b(?:vitrine|showcase)\b"),)
+# a site « pour mon / ma / notre… » is one's own business (« un site pour mon salon de coiffure »): read after the
+# families that name what the page does (« un site pour mon jeu de morpion » stays a game, « … mon tableau de bord »
+# a dashboard, a sign-up form a form), before the event, minisite and landing words
+_T_DOES = ("weather", "dashboard", "converter", "calculator", "game", "product", "portfolio", "form")
+_T_OWN = ("landing", r"\b(?:site|website|site web)\b.{0,24}\b(?:pour|for) (?:mon|ma|mes|notre|nos|my|our)\b")
+_T_ORDER = (
+    *_T_FIRST,
+    *((n, _T_HINTS[n]) for n in _T_DOES),
+    _T_OWN,
+    *((n, rx) for n, rx in _T_HINTS.items() if n not in _T_DOES),
+)
 _P_HINTS = {
     "data-table": r"\b(?:tableau de donnees|tri(?:er)?|sort\w*|filtre\w*|filter\w*|recherche)\b",
     "tabs": r"\bonglets?\b|\btabs?\b",
@@ -221,7 +237,7 @@ _A_HINTS = {
 def hint(words: str) -> dict:
     """The keyword reading of the request: {'template', 'patterns', 'apis'} (a hint, never the last word)."""
     w = fold(words)[:MAX_MESSAGE_CHARS]
-    template = next((n for n, rx in _T_HINTS.items() if re.search(rx, w)), NONE)
+    template = next((n for n, rx in _T_ORDER if re.search(rx, w)), NONE)
     has = set(BY_NAME[template].has) if template in BY_NAME else set()
     patterns = [n for n, rx in _P_HINTS.items() if n not in has and re.search(rx, w)][:MAX_PATTERNS]
     apis = [n for n, rx in _A_HINTS.items() if re.search(rx, w)][:MAX_APIS]

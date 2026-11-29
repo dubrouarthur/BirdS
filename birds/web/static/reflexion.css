@@ -491,6 +491,13 @@
 .rf-full > summary {
   padding-inline-start: 0;
 }
+@media (pointer: coarse) {
+  .rf-full > summary {
+    display: flex;
+    align-items: center;
+    min-block-size: 44px;
+  }
+}
 
 /* ---- motion: the bird glides in when the answer lands, and flaps while Bird reasons */
 @keyframes rf-rise {

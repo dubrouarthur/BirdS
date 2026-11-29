@@ -219,6 +219,15 @@ def _r(i, lic="by", title="Tramway à Lyon", creator="Ada", **kw):
             "tags": [{"name": "tram"}], **kw}  # fmt: skip
 
 
+def test_a_longer_word_is_not_the_subject_but_a_plural_is():
+    # the fixed measure of 29/11/2026: « dauphin » gave « 1964 Renault Dauphine » (a car), counted relevant
+    assert not images.relevant("dauphin", "Cars I Have Owned: 1964 Renault Dauphine")
+    assert images.relevant("dauphin", "Randy le Dauphin, Port de Brest")
+    assert images.relevant("tramway à Bordeaux", "Tramways de Bordeaux")
+    assert images.relevant("électricien au travail", "Electrician 03")  # the same stem, another language
+    assert not images.same_word("boulanger", "boulangerie") and images.same_word("chevaux", "chevaux")
+
+
 def test_openverse_free_licence_relevant_credited_cached():
     images.CACHE.clear()
     f = FakeFetch([_r(1, lic="by-nc"), _r(2, title="Chat sur un canapé"), _r(3, creator=""), _r(4, lic="by-sa")])

@@ -363,7 +363,9 @@ export function paginate(root) {
   let box = cur.querySelector(".cv-a4-body");
   const limit = box.clientHeight;
   let n = start;
-  const breakAfter = L.cover && L.toc ? L.toc : null; // after a cover page the contents have a page of their own
+  // after a cover page a long table of contents (7 entries or more) has a page of its own; a short one shares the
+  // page of section 1, so the first page after the cover already reads as content
+  const breakAfter = L.cover && L.toc && L.toc.querySelectorAll("li").length > 6 ? L.toc : null;
   for (let i = 0; i < body.length; i++) {
     const el = body[i];
     if (i > 0 && body[i - 1] === breakAfter) {

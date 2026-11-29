@@ -815,6 +815,38 @@ function setPhotoMenu(open, refocus = false) {
 }
 
 const isNarrow = () => window.matchMedia("(max-width: 900px)").matches;
+/** FLIP: the chat (.main) and its columns are put back where they were (a transform: never a layout shift), then
+ * glide to their new place. A column only makes up for what .main's own glide does not. */
+function glide(before) {
+  if (
+    !before?.length ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
+    return;
+  const moves = before.map(([el, left]) => [
+    el,
+    left - el.getBoundingClientRect().left,
+  ]);
+  const parent = moves.find(([el]) => el.classList.contains("main"))?.[1] || 0;
+  const live = [];
+  for (const [el, moved] of moves) {
+    const dx = el.classList.contains("main") ? moved : moved - parent;
+    if (!el.isConnected || Math.abs(dx) < 1) continue;
+    el.style.setProperty("--glide", `${dx}px`); // a custom property (CSP: no inline style attribute is parsed)
+    el.classList.add("is-gliding");
+    live.push(el);
+  }
+  if (!live.length) return;
+  document.body.getBoundingClientRect(); // the start frame is laid out before the transition runs
+  for (const el of live) el.classList.add("glide-go");
+  setTimeout(() => {
+    for (const el of live) {
+      el.classList.remove("is-gliding", "glide-go");
+      el.style.removeProperty("--glide");
+    }
+  }, 320);
+}
+
 function setSidebar(open) {
   const side = $("sidebar");
   const modal = open && isNarrow(); // on phones and tablets the open drawer is a modal: what is behind it is inert
@@ -1270,7 +1302,7 @@ function updateComposer() {
   send.disabled = !!reason;
   send.hidden = state.busy;
   // an empty box has nothing to send: the arrow shows with the first character (Enter sends either way)
-  send.classList.toggle("is-idle", reason === "composer.send.empty");
+  send.classList.toggle("is-empty", reason === "composer.send.empty");
   const label = nAtt
     ? t(nAtt === 1 ? "att.send.one" : "att.send.many", { n: nAtt })
     : t("composer.send");
@@ -1649,15 +1681,12 @@ function syncStatusLine(ms = modelState()) {
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
     h("span", { text: t(ms === "down" ? "status.down" : "status.waking") }),
     // the demo never stands beside a real model (the owner's rule): only on a deployment that has none
-    ms === "down" &&
+    // (« || "" »: replaceChildren writes a bare false as the text « false », seen in production on 29/11)
+    (ms === "down" &&
       state.health?.modes?.demo &&
       !state.health?.modes?.server &&
-      h("button", {
-        class: "link",
-        type: "button",
-        text: t("status.demo"),
-        onclick: () => useDemoNow(),
-      }),
+      h("button", { class: "link", type: "button", text: t("status.demo"), onclick: () => useDemoNow() })) ||
+      "",
   );
 }
 
@@ -1970,6 +1999,8 @@ function apiMessages(resend = false) {
   // The API expects the conversation to end with the user's message.
   while (messages.length && messages[messages.length - 1].role !== "user")
     messages.pop();
+  // the screen's French spaces (i18n.frenchSpaces) are typography only: the model reads plain spaces, as before
+  for (const m of messages) if (m.role === "user") m.content = m.content.replace(/ /g, " ");
   return messages;
 }
 
@@ -3727,18 +3758,23 @@ async function init() {
       },
       busy: () => state.busy || !!pendingConfirm(),
       mode: activeMode,
+      // the chat's columns before the panel opens: they glide from there to their new place (FLIP, transform only,
+      // so the conversation never jumps: CLS of a deck turn 0.25-0.52 before, docs/UX.md lot 2)
+      beforeOpen: () =>
+        isNarrow()
+          ? null
+          : [...document.querySelectorAll(".main, .main .column")].map((el) => [el, el.getBoundingClientRect().left]),
       // on a laptop the canvas takes the sidebar's room while it is open; the saved preference is kept
-      onOpen: () => {
-        if (
-          isNarrow() ||
-          window.innerWidth >= 1700 ||
-          !document.body.classList.contains("side-open")
-        )
-          return;
-        const keep = store.get("bird.side");
-        setSidebar(false);
-        store.set("bird.side", keep);
-        canvasClosedSide = true;
+      onOpen: (before) => {
+        if (!isNarrow() && window.innerWidth < 1700 && document.body.classList.contains("side-open")) {
+          const keep = store.get("bird.side");
+          document.body.classList.add("side-instant"); // in the same frame as the panel, not over 200 ms of reflows
+          setSidebar(false);
+          store.set("bird.side", keep);
+          canvasClosedSide = true;
+          requestAnimationFrame(() => document.body.classList.remove("side-instant"));
+        }
+        glide(before);
       },
       onClose: () => {
         if (!canvasClosedSide || isNarrow()) return;

@@ -151,6 +151,11 @@ class _Deadline:
     def left(self) -> float:
         return self.at - time.monotonic()
 
+    @property
+    def over(self) -> bool:
+        """Past the limit: the watchdog fired, or a read clipped to the time left timed out just before it did."""
+        return self.expired or self.left() <= 0
+
     def trace(self, name: str, info: dict) -> None:
         if name in ("connection.connect_tcp.complete", "connection.start_tls.complete"):
             stream = info.get("return_value")
@@ -207,7 +212,7 @@ def _hops(http, cfg, url: str, headers: dict, timeout: float, deadline: _Deadlin
                 yield str(u), r
                 return
         except httpx.HTTPError:
-            if deadline.expired:
+            if deadline.over:
                 raise TooSlow("too slow") from None
             raise
     raise Blocked("too many redirects")
@@ -238,7 +243,7 @@ def fetch(ctx, url: str) -> tuple[str, str, bytes]:
                     if len(body) >= cfg.max_bytes or deadline.left() <= 0:
                         break
             except httpx.HTTPError:
-                if not (deadline.expired and body):
+                if not (deadline.over and body):
                     raise
             ctx.bytes_fetched += len(body)
             return final, ctype, body[: cfg.max_bytes]
@@ -279,7 +284,7 @@ def fetch_image(http, cfg, url: str, max_bytes: int = 2_000_000, timeout: float 
     except TooSlow:
         raise FetchError("upstream", "too slow") from None
     except httpx.HTTPError as e:
-        raise FetchError("upstream", "too slow" if deadline.expired else type(e).__name__) from None
+        raise FetchError("upstream", "too slow" if deadline.over else type(e).__name__) from None
     finally:
         deadline.cancel()
         try:

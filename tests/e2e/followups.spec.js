@@ -5,6 +5,7 @@
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks: the follow-up draws a new card for the new place, no third-party request, no CSP or script error, no
 // horizontal scroll; screenshots at 360 px and 1280 px, light and dark (look at them). ONLY=<config part> narrows.
+// Continuity (docs/UX.md, lot 2): every kind of element a turn shows offers at least two clickable next steps.
 const { chromium } = require("playwright");
 const path = require("path");
 const fs = require("fs");
@@ -26,6 +27,18 @@ const CONVERSATIONS = [
     ".widget-clock",
     "Sydney",
   ],
+];
+// one turn per kind of element: at least two next-step chips under it (the late ones included)
+const ELEMENTS = [
+  ["chart", "Fais un graphique des ventes trimestrielles 2025 : T1 120, T2 150, T3 90, T4 180"],
+  ["search", "Cherche les dernières nouvelles sur les petits modèles de langage"],
+  ["weather", "météo à Lyon demain"],
+  ["fx", "Convertis 100 euros en dollars"],
+  ["calc", "Combien font 12 % de 340 ?"],
+  ["deck", "Fais une présentation sur le télétravail en 2026"],
+  ["doc", "Rédige un rapport sur la mobilité douce à Lyon"],
+  ["code", "Crée une page web pour un club de vélo"],
+  ["sheet", "Fais un tableur Excel du budget du pilote"],
 ];
 const CONFIGS = [
   {
@@ -138,6 +151,20 @@ async function send(page, text) {
       });
       await page.setViewportSize(vp);
       await page.waitForTimeout(150);
+    }
+    for (const [id, ask] of name.includes("light") ? ELEMENTS : []) {
+      const narrow = await page.evaluate(() => innerWidth < 900);
+      await page.click(narrow ? "#btn-new-top" : "#btn-new").catch(() => {});
+      await page.waitForTimeout(150);
+      await send(page, ask);
+      // the next steps come after « final » (a ghost row holds their place meanwhile)
+      await page
+        .waitForFunction(() => !document.querySelector(".chips-ghost"), null, { timeout: 8000 })
+        .catch(() => {});
+      const chips = await page.locator(".turn-bird").last().locator(".chips-row .mchip").allInnerTexts();
+      if (chips.length < 2)
+        problems.push(`${name}/${id}: ${chips.length} next step(s) under the turn (${chips.join(" | ")})`);
+      else console.log(`  ok  ${name}/${id}: ${chips.map((c) => c.replace(/[↳\n]/g, "").trim()).join(" · ")}`);
     }
     await ctx.close();
   }

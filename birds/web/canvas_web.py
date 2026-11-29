@@ -91,7 +91,7 @@ def ref(run) -> dict | None:
         out.update(kind="code", hints=codefiles.hints(codefiles.files_of(doc)))
     if c.get("adopted"):
         # a document or a deck opens in the canvas at once (one deliverable, one card); a sheet is offered
-        out.update(doc=public(doc), kind=doc.get("kind"), open=doc.get("kind") in ("doc", "deck", "code"))
+        out.update(doc=public(doc), kind=doc.get("kind"), open=doc.get("kind") in ("doc", "deck", "code", "sheet"))
         if c.get("files"):
             out["files"] = list(c["files"])  # the file cards this artifact replaces in the chat
     if doc.get("kind") == "doc":
@@ -513,12 +513,13 @@ def _adopt(run, ctx, lang: str, words: str = "") -> None:
         p = turn.Plan("create", kind, turn.new_aid())
         # no event of its own: the document travels with the answer. A Word-like document or a deck opens in the
         # canvas and its card replaces the file card (and the « Fichier : x.docx / x.pptx » line of the answer); a
-        # sheet keeps its file card, with « Ouvrir dans le canevas »
+        # sheet too (one deliverable, one card: its card downloads the .xlsx and the CSV)
         run.canvas = {"aid": p.aid, "version": 1, "doc": doc, "adopted": True, "repairs": repairs}
-        if kind in ("doc", "deck", "code"):
+        if kind in ("doc", "deck", "code", "sheet"):
             # one deliverable, one card: a deck or a document the model made with its trained tool (« un ppt sur… »,
             # « un powerpoint », « une prez ») opens in the canvas like one made there; the canvas card downloads it
-            ext = ".pptx" if kind == "deck" else ".docx"  # code the model wrote as a document came as a .docx
+            # code the model wrote as a document came as a .docx
+            ext = {"deck": ".pptx", "sheet": ".xlsx"}.get(kind, ".docx")
             names = [str(f) for f in getattr(run, "files", []) or [] if str(f).lower().endswith(ext)]
             run.canvas["files"] = [n.rsplit("/", 1)[-1] for n in names]
             if hasattr(run, "answer"):

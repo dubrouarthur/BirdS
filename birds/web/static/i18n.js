@@ -309,7 +309,7 @@ export const STRINGS = {
     "composer.count": "{chars} caractères, environ {tokens} tokens",
     "composer.count.long":
       "Message long : plus de tokens lus, donc plus d'énergie.",
-    "composer.caution": "Bird peut faire des erreurs. Vérifiez les informations importantes.",
+    "composer.caution": "Bird montre ses sources et ses étapes : vérifiez les points importants.",
     "composer.editing": "Modification du dernier message",
     "composer.editing.cancel": "Annuler",
     "turn.you": "Vous",
@@ -434,9 +434,9 @@ export const STRINGS = {
     "webimg.open":
       "{title}, {domain} (ouvre la page source dans un nouvel onglet)",
     "webimg.note": "Images issues des pages consultées, non créées par Bird.",
-    "webimg.free_title": "Images libres de droits",
+    "webimg.free_title": "Images sous licence libre",
     "webimg.free_note":
-      "Photos libres de droits, licence vérifiée par Bird ; auteur, licence et banque sous chaque photo.",
+      "Photos sous licence libre, vérifiée par Bird ; auteur, licence et banque sous chaque photo.",
     "webimg.demo": "Image de démonstration",
     "webimg.export": "Image",
     "arg.query": "Recherche",
@@ -891,7 +891,7 @@ export const STRINGS = {
     "files.deck.more.hint": "L'aperçu s'arrête ici. Téléchargez le fichier pour voir la suite.",
     "meter.energy.upper": "GPU pendant la génération, borne haute",
     "meter.energy.tokens": "estimé d'après les tokens",
-    "why.energy.tokens": "Estimation, pas une mesure : {out} tokens écrits × {whout} Wh pour 1 000, plus {in} tokens lus × {whin} Wh pour 1 000{cached}. Écrire un token coûte environ 17 fois plus que le lire. Valeurs tirées de mesures publiées sur des serveurs vLLM, ramenées à un modèle de 4 milliards de paramètres sur une carte graphique, en supposant que la carte sert une dizaine de requêtes à la fois (non mesuré){scope}.{range}",
+    "why.energy.tokens": "Estimation, pas une mesure : {out} tokens écrits × {whout} Wh pour 1 000, plus {in} tokens lus × {whin} Wh pour 1 000{cached}. Écrire un token coûte environ 17 fois plus que le lire. Valeurs tirées de mesures publiées sur des serveurs d'inférence, ramenées à un modèle de 4 milliards de paramètres sur une carte graphique, en supposant que la carte sert une dizaine de requêtes à la fois (non mesuré){scope}.{range}",
     "why.energy.tokens.cached": " ({n} tokens déjà en cache, non comptés : ils ne sont pas recalculés)",
     "why.energy.tokens.scope": ", pour tout le service : GPU × {k} (machine hôte, capacité au repos, refroidissement), le périmètre de la référence publiée",
     "why.energy.tokens.range": " Fourchette, au même périmètre que l'estimation : {low} sur un serveur bien chargé, {high} si votre requête occupait seule la carte à pleine puissance. Un serveur peu sollicité, qui ne sert qu'une requête à la fois, est plus proche de la valeur haute.",
@@ -1673,7 +1673,7 @@ export const STRINGS = {
     "deliv.lost": "to rebuild (file not kept after a reload)",
     "composer.count": "{chars} characters, about {tokens} tokens",
     "composer.count.long": "Long message: more tokens read, so more energy.",
-    "composer.caution": "Bird can make mistakes. Check important information.",
+    "composer.caution": "Bird shows its sources and steps: double-check what matters.",
     "composer.editing": "Editing the last message",
     "composer.editing.cancel": "Cancel",
     "turn.you": "You",
@@ -1798,7 +1798,7 @@ export const STRINGS = {
     "webimg.note": "Images from the pages consulted, not made by Bird.",
     "webimg.free_title": "Free-licence pictures",
     "webimg.free_note":
-      "Free-to-use photos, licence checked by Bird; author, licence and bank under each one.",
+      "Photos under a free licence, checked by Bird; author, licence and bank under each one.",
     "webimg.demo": "Demo image",
     "webimg.export": "Image",
     "arg.query": "Query",
@@ -2251,7 +2251,7 @@ export const STRINGS = {
     "files.deck.more.hint": "The preview stops here. Download the file to see the rest.",
     "meter.energy.upper": "GPU while generating, upper bound",
     "meter.energy.tokens": "estimated from tokens",
-    "why.energy.tokens": "An estimate, not a measurement: {out} tokens written × {whout} Wh per 1,000, plus {in} tokens read × {whin} Wh per 1,000{cached}. Writing a token costs about 17 times more than reading one. Values drawn from published measurements of vLLM servers, scaled to a 4-billion-parameter model on a graphics card, assuming the card serves about 10 requests at once (not measured){scope}.{range}",
+    "why.energy.tokens": "An estimate, not a measurement: {out} tokens written × {whout} Wh per 1,000, plus {in} tokens read × {whin} Wh per 1,000{cached}. Writing a token costs about 17 times more than reading one. Values drawn from published measurements of inference servers, scaled to a 4-billion-parameter model on a graphics card, assuming the card serves about 10 requests at once (not measured){scope}.{range}",
     "why.energy.tokens.cached": " ({n} tokens already cached, not counted: they are not computed again)",
     "why.energy.tokens.scope": ", for the whole service: GPU × {k} (host machine, idle capacity, cooling), the boundary of the published reference",
     "why.energy.tokens.range": " Range, at the estimate's boundary: {low} on a well-loaded server, {high} if your request had the card to itself at full power. A quiet server that serves one request at a time is closer to the high value.",
@@ -2651,7 +2651,7 @@ export const STRINGS = {
     "model.state.setup": "{model}: server to set up",
     "model.setup": "to set up",
     "status.waking": "Bird is waking up, you can already type.",
-    "status.down": "Bird is taking a break. « Notify me » sends your message as soon as it is back.",
+    "status.down": "Bird is taking a break. “Notify me” sends your message as soon as it is back.",
     "status.demo": "Demo mode",
     "mm.title": "Model",
     "mm.open": "Choose the model",
@@ -2728,10 +2728,34 @@ export const STRINGS = {
   },
 };
 
+/** French typography: the space before « : ; ? ! » and inside « » never breaks, so a line never starts with
+ *  « : par quoi commençons-nous ? » (seen at 360 px). Applied to the catalogue's own words only, before the
+ *  variables (a name, an address or a figure stays as it is). */
+export function frenchSpaces(text) {
+  return String(text)
+    .replace(/ (?=[:;?!»])/g, " ")
+    .replace(/« /g, "« ");
+}
+
+const RULES = {};
+/** The plural form of a counted string: ``key.one`` / ``key.other`` (Intl.PluralRules of the language: « 0 section »
+ * and « 1 section » in French, « 0 sections » in English), or null when the key has no plural forms. */
+export function pluralText(lang, key, n) {
+  const table = STRINGS[lang] || STRINGS.fr;
+  const other = table[`${key}.other`] ?? STRINGS.fr[`${key}.other`];
+  if (other === undefined || typeof n !== "number" || !Number.isFinite(n)) return null;
+  const rules = (RULES[lang] ||= new Intl.PluralRules(lang === "en" ? "en" : "fr"));
+  return table[`${key}.${rules.select(n)}`] ?? other;
+}
+
 export function makeT(getLang) {
   return (key, vars) => {
     const lang = getLang();
-    let text = STRINGS[lang]?.[key] ?? STRINGS.fr[key] ?? key;
+    const counted = vars && typeof vars.n === "number" ? pluralText(lang, key, vars.n) : null;
+    const own = counted ?? STRINGS[lang]?.[key];
+    let text = own ?? STRINGS.fr[key] ?? key;
+    // the French words (asked, or the fallback of a key not yet translated)
+    if (text !== key && (own === undefined || lang === "fr")) text = frenchSpaces(text);
     if (vars)
       for (const [name, value] of Object.entries(vars))
         text = text.replaceAll(`{${name}}`, String(value));

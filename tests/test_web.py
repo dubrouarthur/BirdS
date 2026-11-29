@@ -192,7 +192,8 @@ def test_thinking_emits_reasoning_only_when_on(client):
 
 def test_search_scenario_steps_sources_citations(client):
     events = chat(client, "Cherche pourquoi les petits modèles consomment moins, cite tes sources")
-    assert types(events) == ["step", "step", "step", "step", "answer", "usage", "final", "done"]
+    # a web search has its scripted next steps (dig, cross-check, keep a note): late, after « final »
+    assert types(events) == ["step", "step", "step", "step", "answer", "usage", "final", "suggestions", "done"]
     steps = [e for e in events if e["type"] == "step"]
     assert all(set(s) == STEP_KEYS for s in steps)
     assert [(s["index"], s["tool"], s["status"]) for s in steps] == [
@@ -730,12 +731,15 @@ def test_static_payload_budget():
     # and the late events of a turn (Bird's next steps after « final », readLate: +2 kB raw)
     # and lot 1 of the UX audit (one quick-action catalogue, model state and menu, honest error cards with their
     # FR/EN sentences, the welcome's buttons: quick-actions.js, errors.js, ~50 kB raw with the strings)
+    # and lot 2 (canvas continuity: « Présenter », the phone sheet on one row, the « prête » toasts, one card for
+    # every deliverable, read-only old versions, the ghost chip row: +30 kB raw)
     # and lot 3 (lazy loading, export / import, the settings and footprint rework: ~+20 kB raw); the first screen
     # itself got lighter: the canvas, widgets, charts and editor are loaded on first need (lazy.js)
-    assert total < 1_830_000, f"static payload is {total} bytes"  # measured 1 800 697 (lot 3, 28/11/2026)
+    assert total < 1_860_000, f"static payload is {total} bytes"  # measured 1 836 179 (lots 1 to 3, 28/11/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
-    assert demo < 580_000, f"demo maps weigh {demo} bytes"
+    # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
+    assert demo < 600_000, f"demo maps weigh {demo} bytes"
 
 
 def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():

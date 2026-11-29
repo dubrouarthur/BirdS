@@ -72,3 +72,160 @@ recherche sourcée, fonction dans le chat) : 20/20.
 - `BIRD_ADMIN_CODE` est à définir sur Vercel pour lire `/api/health/full` (sans lui, la route répond 404).
 - `model_state` appelle `GET /v1/models` au plus toutes les 30 s quand une page demande `/api/health` : sur un endpoint
   mis à l'échelle zéro, une visite le réveille pendant que la personne écrit (c'est voulu : « vous pouvez déjà écrire »).
+
+## 28/11/2026 — lot 2 : canevas et continuité des échanges
+
+Règle appliquée (CLAUDE.md, continuité) : chaque tour qui fait évoluer un élément le réaffiche à jour et propose 2-3
+suites qui marchent ; le canevas devient utilisable sur téléphone et regardable en grand. Constats d'origine : audit du
+28/11 (`/tmp/claude-0/ux-audit/canvas/`, `turn/`, `system/`). Scripts de mesure du lot : `/tmp/claude-0/ux-audit/lot2/`
+(copies des scripts de l'audit pointées sur le serveur de démo, plus `phone.js`, `present.js`, `doc.js`).
+
+### Ce qui change
+
+| Constat               | Changement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CV-05                 | `canvas_demo.scripted()` joue chaque suite proposée en démo : diapo sur les risques, diapo Contexte en trois cartes (ses propres points), section « Chiffres clés (exemple) » (les chiffres déjà présents dans la démo), et pour une page : mobile, mode sombre, focus clavier, animations douces, interaction. Une impasse sur du code dit ce que la démo sait faire pour une page, plus « diapositive ». Une suite jouée n'est plus reproposée sous son propre résultat (`chipItems(answer, played)`, indices `a11y` / `motion` de `code.hints`). Test : `tests/test_canvas_demo_chips.py` joue chaque puce (FR et EN) et exige une nouvelle version. |
+| TURN-03               | Puces déterministes (`followups.js`) : graphique (« En camembert » ou « En courbe », « Ajoute une série » à compléter par l'utilisateur, « Trie par valeur »), recherche web (« Approfondis le point 1 », « Compare avec une autre source », « Fais-en une note »), météo (« Ce week-end »), devises (une autre devise), calcul (« Explique le calcul », « Avec d'autres valeurs »). Types `search`, `chart` et `sheet` dans `nextsteps.DEMO` et `demo_suggest_kind`.                                                                                                                                                                                   |
+| TURN-08               | Tant que les suites arrivent, une rangée fantôme de hauteur fixe (deux puces squelettes, `aria-hidden`, sans animation avec reduced-motion) tient leur place.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| TURN-04, CV-10        | Bureau : la barre latérale se replie dans la même image que l'ouverture du panneau, et la colonne glisse à sa nouvelle place par FLIP (transform seulement). Téléphone et tablette (≤ 1000 px, la feuille y est plein écran) : plus d'ouverture automatique ; la carte et les puces restent dans le chat, un toast « Présentation prête · Ouvrir » ou « Version 2 prête · Voir la v2 » ouvre la feuille sur le bloc modifié. Partout, le bloc modifié est amené à l'écran et surligné 1,5 s (`.is-changed`). Sur téléphone, la flèche ↓ passe à droite et ne couvre plus les boutons d'une carte.                                                       |
+| CV-06, SYS-09, SYS-10 | Sous 640 px : une rangée « × \| titre \| ⋯ » ; ⋯ ouvre une feuille basse (Versions en entier, Thème, Copier, Télécharger) ; la taille rejoint le sous-titre ; pas de boutons d'appareil. Chaque diapo garde un seul ⋯ sur son coin, qui ouvre ses outils. Sous `pointer: coarse`, toutes les cibles du canevas font 44 px ; les pastilles gardent leur disque de 26 px, agrandi par un `::before` en inset -9 px.                                                                                                                                                                                                                                       |
+| CV-08                 | Une ancienne version est en lecture seule : outils masqués, `commit()` refuse avec un toast, restent « Restaurer cette version » et « Revenir à la dernière ». Étiquettes précises : « Thème Forêt », « Titre modifié », « Texte modifié », « Restauration v1 ».                                                                                                                                                                                                                                                                                                                                                                                        |
+| CV-07                 | « Présenter » (ligne d'état d'une présentation) : une diapo à la fois en plein écran (API Fullscreen si permise, sinon calque), flèches, espace, balayage ou toucher, Échap pour sortir. Sur téléphone, toucher une diapo l'ouvre dans ce lecteur, tournée d'un quart tant que le téléphone est tenu droit (verrouillage paysage là où le navigateur le permet). « Agrandir » passe le panneau à ~70vw (localStorage protégé). La pastille de tendance passe à 2cqi, encre de la diapo sur une teinte de la tendance.                                                                                                                                   |
+| CV-09                 | `make_sheet` ouvre le canevas comme une présentation ou un document ; sa carte remplace la carte fichier (Livrables le compte une fois). Trois suites : « Ajoute une ligne Total », « Fais-en un graphique », « Trie par coût ». En démo, la colonne Total est la formule `=B2*C2`.                                                                                                                                                                                                                                                                                                                                                                     |
+| CV-11                 | Un seul gabarit de carte : miniature, titre, type · version, « Ouvrir » (« Affiché » quand le panneau montre cette version) et le format natif en action secondaire (.pptx, .zip ou le fichier, .xlsx ; .docx et PDF pour un document). « · à jour : v3 » sur une carte dépassée. Dans une colonne étroite, les actions passent sous le titre.                                                                                                                                                                                                                                                                                                          |
+| CV-12                 | Un document s'ouvre sur la section 1 (sa couverture est un défilement plus haut) ; un sommaire de 6 entrées ou moins partage la page de la section 1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| CV-14, TURN-14        | `t()` choisit `clé.one` / `clé.other` avec `Intl.PluralRules` (« 1 section », « 5 sections », « 0 section » en français) ; plus aucun « (s) » dans le canevas ; test node de parité des clés.                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| CV-15                 | `slug()` translittère en ASCII (`normalize('NFD')`, diacritiques retirés) ; `suggestedFilename()` vérifié dans `canvas-decks.spec.js` et `canvas_docs.spec.js`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+
+### Chiffres avant / après
+
+Serveur de démo, Playwright, captures à deviceScaleFactor 1 regardées une à une.
+
+| Mesure                                                                                                                      | Avant                                          | Après                                                  | Script                         |
+| --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------ | ------------------------------ |
+| Puces de démo qui produisent une nouvelle version                                                                           | 3 / 9                                          | 9 / 9                                                  | `lot2/chips.js`                |
+| Types d'élément avec au moins 2 puces (graphique, recherche, météo, devises, calcul, présentation, document, code, tableur) | 1 / 9 (présentation ; météo 1, les autres 0)   | 9 / 9, à 360 px et 1280 px                             | `tests/e2e/followups.spec.js`  |
+| CLS du tour « présentation » (bureau 1440 × 900)                                                                            | 0,52 (audit) ; 0,25 remesuré avant changement  | 0,009                                                  | `lot2/cls.sh` (`turn/run.js`)  |
+| Chrome de la feuille mobile (en-tête + ligne d'état, 360 × 780)                                                             | 190 px, 24 %                                   | 57 px, 7 %                                             | `lot2/tt2.js` (`canvas/tt.js`) |
+| Barre d'outils par diapo (téléphone)                                                                                        | 90 px sur 2 lignes                             | un ⋯ de 44 px posé sur le coin                         | `lot2/tt2.js`                  |
+| Cibles de moins de 44 px dans le canevas (téléphone)                                                                        | 12                                             | 0                                                      | `lot2/tt2.js`                  |
+| Plus petit texte d'une diapo vue en grand sur téléphone                                                                     | 3,1 px (pas de lecteur)                        | 5,5 px dans « Présenter » tenu droit (plus en paysage) | `lot2/present.js`              |
+| Plus petit texte d'une diapo vue en grand au bureau                                                                         | 5,8 px (panneau 46vw)                          | 10,6 px dans « Présenter »                             | `lot2/present.js`              |
+| Panneau « Agrandir » (bureau 1440)                                                                                          | 662 px, fixe                                   | 1008 px                                                | `lot2/present.js`              |
+| Écriture silencieuse d'une v5 depuis la v1                                                                                  | oui (outils actifs)                            | non (outils masqués, v1-v4 conservées)                 | `lot2/ver.js`                  |
+| Document : première ligne de contenu à l'ouverture                                                                          | après 600 px de blanc, sommaire seul en page 2 | section 1 en haut du panneau, sommaire sur sa page     | `lot2/doc.js`                  |
+| Nom d'un export au titre accentué                                                                                           | « download »                                   | ASCII (`La-mobilite-douce-a-Lyon.docx`)                | e2e `canvas_docs`              |
+
+Contrôles : `pytest` 3072 passés (deux tests instables sous charge, verts seuls), `ruff` propre, banc des
+déclenchements 2770/2770, `node --test` 155/155, e2e `followups`, `canvas`, `canvas-decks` (téléphone et bureau),
+`canvas_docs`, `canvas_code` verts (`canvas_code` bureau sombre : une fois instable sur « v1 restored in the preview »,
+vert au second passage).
+
+### Reste à faire (hors de ce lot)
+
+- CV-13 : équilibre des mises en page (Calendrier et Méthode centrés, puces de Points sous le titre, citation à ~4cqi
+  avec « » en français, graphique sur 2/3) et sa parité dans `deck_pptx.py` ; étiquettes de graphique à 2cqi.
+- CV-11 : miniature dédiée pour le code (capture réduite de l'aperçu) et grille miniature pour le tableur ; la carte
+  montre encore la couverture et non le bloc modifié.
+- Pluriels « (s) » encore présents hors du canevas (panneau Empreinte, `datakit.js`, notes de diapos dans `i18n.js`).
+
+## 29/11/2026 — lot 3 : le code devant, les images qui marchent, des cibles de 44 px
+
+Demande : « toujours des bugs sur les images », « mettre plus en avant la partie code », « auditer globalement l'UI
+et l'UX ». Audit : `scripts/ux_audit.js` (11 vues × 360 px et 1280 px × clair et sombre, serveur de démo), les e2e
+existants, la recherche d'images mesurée sur les 38 demandes fixes (`scripts/image_eval.py`, en local et en lecture
+sur la production). Avant = `01606de`, après = ce lot, même script, même serveur de démo. Relevés bruts :
+`docs/measures/ux-audit-2026-11-29-{before,after}.txt`, `docs/measures/image-eval-2026-11-29-*.json`.
+
+### Problèmes trouvés, par gravité
+
+| #      | Gravité | Constat (avant)                                                                                                                                                                                                     | Correction                                                                                                                                                                                                                                             |
+| ------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| IMG-01 | haute   | « Montre-moi des photos du Mont-Saint-Michel » (démo) : réponse générique « Je suis Bird… », aucune image.                                                                                                          | Scénario `pictures` (lecture `intents.images` du routeur) : trois photos sous licence libre enregistrées (Openverse, domaine public et CC BY 2.0), auteur, licence et page d'origine ; servies depuis `static/demo`. Autre sujet : une phrase honnête. |
+| IMG-02 | haute   | L'exemple de l'accueil « Crée un mini-site vitrine pour ma boulangerie à Lyon » ouvrait le modèle « Minisite » d'un animal : « Le sujet » 🐾, « Nom savant ou catégorie », une image de pattes.                     | `codekit.hint` : « vitrine », « showcase » ou un site « pour mon / ma / notre… » est une landing page (indice et repli ; le modèle décide). Cas fixes 25/28 → 28/28. La démo met le nom demandé dans l'en-tête.                                        |
+| IMG-03 | moyenne | « dauphin » donnait « 1964 Renault Dauphine » (une voiture), compté pertinent par la mesure.                                                                                                                        | `images.same_word` : un mot plus long ne correspond que par un pluriel ; le juge de `image_eval` lit de même. Local : 35/37 → 36/37 bonnes images ; le dauphin est un dauphin.                                                                         |
+| HOME-1 | haute   | 360 × 740 : la dernière rangée (« Plus d'outils », Bird local) 17 px sous la zone de saisie.                                                                                                                        | Les deux cartes de tête côte à côte sur téléphone : 8 tuiles sur 8 au-dessus du composer.                                                                                                                                                              |
+| HOME-2 | haute   | Le code venait en second (« Présentation » d'abord).                                                                                                                                                                | « Site & mini-app » mène partout : accueil, bienvenue, « / », phrase d'accroche (« Sites et mini-apps, présentations… »), FR et EN.                                                                                                                    |
+| WEL-1  | haute   | Bienvenue à 360 px : « Commencer » 28 px sous l'écran, « En savoir plus » coupé.                                                                                                                                    | Les actions tiennent le bas de la feuille (sticky), le reste défile.                                                                                                                                                                                   |
+| TXT-1  | moyenne | Une ligne commençait par « : par quoi commençons-nous ? » ou « ; les chiffres… » (espace ordinaire avant la ponctuation).                                                                                           | `i18n.frenchSpaces` : espace insécable avant « : ; ? ! » et dans « », sur les textes du catalogue FR (pas sur les variables ; le modèle reçoit toujours des espaces ordinaires).                                                                       |
+| TXT-2  | moyenne | « Bird peut faire des erreurs. » sous le composer (auto-dépréciation en avant).                                                                                                                                     | « Bird montre ses sources et ses étapes : vérifiez les points importants. » (EN : « Bird shows its sources and steps: double-check what matters. »).                                                                                                   |
+| TXT-3  | basse   | Jargon : « serveurs vLLM » (Empreinte), « les étapes de l'agent » (démo).                                                                                                                                           | « serveurs d'inférence » ; « les étapes de Bird » ; la démo cite site, présentation, recherche et photos.                                                                                                                                              |
+| CV-1   | moyenne | Canevas à 360 px : liste des versions coupée à 136 px (« v1 · Création · 0… »), boutons de 36 px, onglets et console de 40 px, pastilles de thème de 26 px.                                                         | Après fusion avec le lot 2 (en-tête « × · titre · ⋯ », outils dans une feuille) : onglets, console, boutons de l'en-tête et « Demander à Bird » à 44 px ; pastilles de thème dans des cellules de 44 px.                                               |
+| KIT-1  | moyenne | Page du kit à 360 px : un nom long écrasait le bouton « Men / u » sur deux lignes.                                                                                                                                  | `kit.css` : le bouton garde sa largeur, le nom se replie.                                                                                                                                                                                              |
+| A11Y-1 | moyenne | Cibles < 44 px sur téléphone : champs des réglages (42), FR/EN de la bienvenue (40 × 38), « En savoir plus » (19), recherche des conversations (38), « Voir la réflexion complète » (30), « Demander à Bird » (41). | 44 px partout (bloc `pointer: coarse`).                                                                                                                                                                                                                |
+| NAV-1  | basse   | « Raccourcis clavier » dans le menu d'un téléphone.                                                                                                                                                                 | Masqué sur les écrans tactiles sans survol.                                                                                                                                                                                                            |
+| PROD-1 | haute   | Production, modèle en pause (lu après la mise en ligne) : la ligne « Bird fait une pause… » finissait par le mot « false », et à 360 px la dernière rangée de cartes passait dessous.                               | `replaceChildren` ne reçoit plus un booléen ; sur téléphone la question au-dessus des cartes s'efface tant que la ligne est là ; e2e : 0 carte sous la ligne, aucun « false ». EN : guillemets “ ”.                                                    |
+
+Vérifié sans problème (0 avant, 0 après, 44 relevés) : éléments interactifs sans nom accessible, débordement horizontal
+à 360 px, requêtes vers un tiers, erreurs de page. Le relevé de contraste (texte < 4,5:1, 3:1 en grand, fonds opaques
+seulement) ne trouve rien : les jetons de couleur du lot 1 tiennent ; les textes posés sur une image ne sont pas lus
+par le script.
+
+### Chiffres avant / après (`scripts/ux_audit.js`, FR, serveur de démo)
+
+| Mesure                                                                           | Avant (01606de)                                              | Après                                                                                                     |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Tuiles de l'accueil sous la zone de saisie, 360 × 740                            | 2                                                            | **0**                                                                                                     |
+| « Commencer » de la bienvenue hors écran, 360 × 740                              | 1                                                            | **0**                                                                                                     |
+| Cibles < 44 px sur téléphone (11 vues, clair)                                    | 31                                                           | **8** (6 textes éditables d'une diapo, 1 appel de source « [1] » dans le texte, 1 logo du site corporate) |
+| … dont le canevas de code / de diapos                                            | 7 / 12                                                       | **0 / 6** (les 6 : textes éditables de la diapo)                                                          |
+| Espaces ordinaires avant « : ; ? ! » dans les textes de l'interface (FR, 360 px) | 11 (accueil 3, bienvenue 4, réglages 2, empreinte 1, code 1) | **0** (restent ceux du modèle et de l'utilisateur, non modifiés)                                          |
+| Photos affichées pour « Montre-moi des photos du Mont-Saint-Michel » (démo)      | 0                                                            | **3**, créditées                                                                                          |
+| Éléments à l'écran à l'accueil (360 / 1280)                                      | 37 / 53                                                      | 37 / 53 (rien d'ajouté)                                                                                   |
+| Éléments interactifs à l'accueil (360 / 1280)                                    | 20 / 26                                                      | 20 / 26                                                                                                   |
+| Sans nom accessible, débordements à 360 px, contrastes < 4,5:1, tiers, erreurs   | 0                                                            | 0                                                                                                         |
+| Banc des déclenchements                                                          | 2770/2770                                                    | 2770/2770                                                                                                 |
+| Choix du kit par les règles, cas fixes                                           | 25/28                                                        | **28/28**                                                                                                 |
+| Images, 38 demandes fixes, local (bonnes / photos demandées)                     | 35/37                                                        | **36/37**                                                                                                 |
+
+Production lue le 29/11 (`image-eval-2026-11-29-prod.json`) : 37/37 images trouvées, licence libre vérifiée, médiane
+0,27 s ; le modèle de production était en pause (`model_state: down`), les tours du chat n'ont donc pas pu être
+rejoués en ligne : le parcours complet est vérifié sur le serveur de démo.
+
+### Captures regardées
+
+Accueil 360 et 1280, clair et sombre, FR et EN ; bienvenue 360 ; réglages ; empreinte ; menu mobile ; photos
+(360 clair, 1280 sombre) ; météo ; graphique ; canevas de code (boulangerie : 360 clair et sombre, bureau) ; canevas
+de diapos 360 ; codekit e2e (« home », 4 captures).
+
+### Tests
+
+- pytest : `tests/test_demo_pictures.py` (scénario, crédits, fichiers servis ici, autre sujet), cas `home_site*` de
+  `router_data.CODEKIT_CASES`, `test_canvas_decks.py::test_a_longer_word_is_not_the_subject_but_a_plural_is`.
+- node : typographie française (`quick-actions.test.mjs`), ordre « site » puis « présentation ».
+- e2e : `home_quick.spec.js` (site en tête, toutes les tuiles au-dessus du composer, « Commencer » à l'écran),
+  `canvas_codekit.spec.js` (l'exemple de l'accueil en landing page), `canvas_code.spec.js`, `canvas.spec.js`,
+  `canvas-decks.spec.js`, `ux_pass.spec.js`, `reflexion.spec.js`, `agent_mode`, `plan_checklist`, `nextsteps`,
+  `chat_free_pictures`, `followups`.
+
+### Relecture adverse du lot 3 (29/11)
+
+- **Images, chiffres relus.** Les fichiers enregistrés ne portent pas les chiffres du tableau : `before-local` dit
+  36 bonnes (l'ancien juge comptait la Renault Dauphine), `after-local` dit 35 (un juge intermédiaire refusait
+  « Cybersécurité » pour « cybersécurité »). Rejugés avec le juge actuel de `scripts/image_eval.py` : avant 35/37,
+  après 36/37, comme le tableau. Mesure locale refaite avec le code de ce lot :
+  `image-eval-2026-11-29-after-local-rerun.json`, **36/37**, seule « innovation » reste hors sujet.
+- **Kit de code.** L'indice « un site pour mon / ma… » passait avant toutes les familles : « Fais un site pour mon
+  jeu de morpion », « Make a website for my snake game », « …mon tableau de bord », un formulaire d'inscription
+  devenaient une landing page. Maintenant : « vitrine / showcase » d'abord, puis les familles qui disent ce que fait la
+  page, puis « pour mon… ». Cas fixes (4 ajoutés) : 28/32 → **32/32**. Reste : « un site pour mon mariage » donne
+  une landing page et non l'événement (déjà le cas après df913d3).
+- **Délai des images.** `guard.fetch_image` renvoyait « ReadTimeout » au lieu de « too slow » quand la dernière
+  lecture, raccourcie au temps restant, expirait juste avant le chien de garde
+  (`test_fetch_deadline_counts_every_redirect_hop` : 4 échecs sur 4 lancé seul ; 5 succès sur 5 après).
+- Vérifié sans écart : licences des 3 photos de démo relues sur Openverse (PDM 1.0, CC BY 2.0 ×2), aucune requête
+  vers un tiers, aucune erreur de page, pas de débordement à 360 px (photos démo 360 sombre FR, 1280 clair EN,
+  autre sujet 360 clair) ; e2e `home_quick`, `canvas_codekit`, `chat_free_pictures` verts.
+
+### Reste à faire
+
+- Les miniatures du chat passent par `/api/img`, signées : sans `BIRD_SIGNING_SECRET` (ni jeton d'API ni code
+  d'accès), la clé dérive de l'identifiant du déploiement et les images des anciennes conversations disparaissent à
+  chaque mise en ligne. À poser sur Vercel.
+- « tokens » reste le mot du compteur et de l'Empreinte ; « jetons » ou une unité d'énergie serait plus clair.
+- Les pages du kit en démo gardent leurs textes d'exemple (« Accroche courte », « Action principale ») : le vrai modèle
+  les réécrit ; une photo libre de droits dans une page de code (relais côté serveur vers le cadre d'aperçu) reste à
+  concevoir.
+- `tests/e2e/agent_mode.spec.js` échoue déjà sur `01606de` (même erreur, vérifiée sur le serveur de démo de ce
+  commit) : le canevas ouvert intercepte le clic sur `.crew-fold > summary`. Non lié à ce lot.
+- « innovation » donne encore une photo d'un centre « Innovate Maryland » (requête abstraite).

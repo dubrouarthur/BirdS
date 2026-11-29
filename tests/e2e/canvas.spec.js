@@ -32,6 +32,34 @@ async function say(page, text) {
   await page.keyboard.press("Enter");
   await page.waitForTimeout(150);
   await idle(page);
+  await reopen(page);
+}
+
+// a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); the toast « Voir la v2 » (or
+// « … prête · Ouvrir ») opens it on the block that changed
+async function reopen(page) {
+  if (!(await page.evaluate(() => matchMedia("(max-width: 1000px)").matches))) return;
+  if (await page.locator("#canvas:not([hidden])").count()) return;
+  const act = page.locator("#toasts .toast-action").last();
+  if (await act.count()) await act.click();
+}
+
+// a phone keeps each slide's tools behind its own ⋯
+async function blockTool(page, selector, n = 0) {
+  const el = page.locator(selector).nth(n);
+  if (!(await el.isVisible()))
+    await el.evaluate((e) => e.closest(".cv-block-tools")?.querySelector(".cv-btools-more")?.click());
+  return el;
+}
+
+// a phone keeps the canvas header tools behind ⋯ (a bottom sheet)
+async function tool(page, selector) {
+  const el = page.locator(selector).first();
+  if (!(await el.isVisible())) {
+    const more = page.locator('#canvas [data-k="more"]');
+    if (await more.isVisible()) await more.click();
+  }
+  return el;
 }
 
 async function run(name, options, { full = true, scheme = "light" } = {}) {
@@ -79,11 +107,22 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
     "Fais une présentation sur le plan vélo de l'entreprise",
   );
   await page.keyboard.press("Enter");
-  await page.waitForSelector("#canvas:not([hidden]) .cv-slide", {
-    timeout: 20000,
-  });
-  const during = await page.locator("#canvas .cv-status.is-writing").count();
-  await idle(page);
+  let during = 0;
+  if (name.startsWith("phone")) {
+    await idle(page);
+    check(
+      (await page.locator("#canvas:not([hidden])").count()) === 0,
+      "phone: the sheet stays closed over the answer and its next steps",
+    );
+    await reopen(page);
+    await page.waitForSelector("#canvas:not([hidden]) .cv-slide", { timeout: 20000 });
+  } else {
+    await page.waitForSelector("#canvas:not([hidden]) .cv-slide", {
+      timeout: 20000,
+    });
+    during = await page.locator("#canvas .cv-status.is-writing").count();
+    await idle(page);
+  }
   const slides = await page.locator("#canvas .cv-slide").count();
   check(slides === 8, `deck drawn: cover + 7 slides (got ${slides})`);
   check(during === 1 || slides > 0, "status shows the writing while streaming");
@@ -169,7 +208,18 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
   );
 
   // inline edit of a slide title
-  if (full) {
+  if (full && name.startsWith("phone")) {
+    // a phone: a touch on a slide shows it full screen (« Présenter »), Escape gives the sheet back
+    await page.locator("#canvas .cv-slide-title").nth(1).click();
+    await page.waitForSelector(".cv-present", { timeout: 5000 });
+    check(true, "phone: a touch on a slide opens it full screen");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    check((await page.locator(".cv-present").count()) === 0 && (await page.locator("#canvas:not([hidden])").count()) === 1,
+      "phone: Escape leaves the presenter, the sheet stays");
+    await (await tool(page, '#canvas .cv-swatch[aria-label="Forêt"]')).click(); // the 4th version, as on a laptop
+    await page.waitForTimeout(150);
+  } else if (full) {
     const title = page.locator("#canvas .cv-slide-title").nth(1);
     await title.click();
     await page.keyboard.press("Control+A");
@@ -181,26 +231,30 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
         "Contexte revu",
       "inline edit kept",
     );
+  }
+  if (full) {
     check(
       (await page.locator("#canvas .cv-select option").count()) === 4,
-      "inline edit is a new version",
+      "inline edit (a theme on a phone) is a new version",
     );
     // reorder, then theme
-    await page.locator('#canvas [data-k^="down-"]').first().click();
+    await (await blockTool(page, '#canvas [data-k^="down-"]')).click();
     await page.waitForTimeout(100);
-    await page.locator('#canvas .cv-swatch[aria-label="Terracotta"]').click();
+    await (await tool(page, '#canvas .cv-swatch[aria-label="Terracotta"]')).click();
     await page.waitForTimeout(100);
     check(
       (await page.locator("#canvas .cv-body.cvt-warm").count()) === 1,
       "theme applied",
     );
     // version switch is diff-free: v1 back, then the last one
+    await tool(page, "#canvas .cv-select");
     await page.selectOption("#canvas .cv-select", "0");
     check(
       (await page.locator("#canvas .cv-slide").count()) === 8,
       "v1 shows the first deck",
     );
     const last = (await page.locator("#canvas .cv-select option").count()) - 1;
+    await tool(page, "#canvas .cv-select");
     await page.selectOption("#canvas .cv-select", String(last));
     await page.screenshot({
       path: path.join(SHOTS, `canvas-deck-edited-${tag}.png`),
@@ -209,7 +263,7 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
     const [dl] = await Promise.all([
       page.waitForEvent("download", { timeout: 20000 }),
       (async () => {
-        await page.locator('#canvas [data-k="download"]').click();
+        await (await tool(page, '#canvas [data-k="download"]')).click();
         await page.locator('#canvas [data-k="dl-pptx"]').click();
       })(),
     ]);
@@ -221,7 +275,7 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
       `pptx downloaded (${fs.statSync(file).size} bytes)`,
     );
     // « Demander à Bird » on a block sends a scoped instruction (demo: the block is rewritten shorter)
-    await page.locator('#canvas [data-k^="ask-"]').nth(1).click();
+    await (await blockTool(page, '#canvas [data-k^="ask-"]', 1)).click();
     await page
       .locator("#canvas .cv-ask:not([hidden]) input")
       .fill("rends-la plus concise");
@@ -311,7 +365,8 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
     if (await page.locator("#canvas").isVisible())
       await page.locator('#canvas [data-k="close"]').click(); // the phone sheet covers the chat
     await say(page, "Fais un tableur de budget");
-    await page.locator(".cv-card .cv-card-open").last().click();
+    // a sheet opens in the canvas like a deck (a phone: from its toast, in say)
+    if (await page.locator("#canvas").isHidden()) await page.locator(".cv-card .cv-card-open").last().click();
     await page.waitForSelector("#canvas .cv-grid", { timeout: 10000 });
     const cols = await page.locator("#canvas .cv-grid thead th").count();
     check(cols >= 3, `sheet grid drawn (${cols - 1} columns)`);

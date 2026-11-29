@@ -54,6 +54,13 @@ const CASES = [
     /ventes mensuelles/i,
     "Tableau de bord",
   ],
+  // the home screen's own example: a business showcase (landing), never the animal minisite (UX lot 3)
+  [
+    "home",
+    "Crée un mini-site vitrine pour ma boulangerie à Lyon",
+    /boulangerie à lyon/i,
+    "Landing page",
+  ],
 ];
 
 async function run(name, options, scheme) {
@@ -97,6 +104,9 @@ async function run(name, options, scheme) {
     await page.fill("#composer-input", ask);
     await page.keyboard.press("Enter");
     await idle(page);
+    // a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it
+    if (phone && !(await page.locator("#canvas:not([hidden])").count()))
+      await page.locator("#toasts .toast-action").last().click({ timeout: 10000 });
     const frame = await shownFrame(page);
     const h1 =
       (await frame

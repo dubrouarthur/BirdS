@@ -749,6 +749,19 @@ html[data-side="closed"] body:not(.side-open) .side {
   margin-inline: auto;
   padding-inline: var(--gutter);
 }
+/* the canvas opens: the columns glide to their new place (app.js glide, FLIP: transform only, no layout shift) */
+.main.is-gliding,
+.column.is-gliding {
+  transform: translateX(var(--glide, 0));
+}
+.main.is-gliding.glide-go,
+.column.is-gliding.glide-go {
+  transform: none;
+  transition: transform 0.24s cubic-bezier(0.2, 0, 0, 1);
+}
+.side-instant .side {
+  transition: none;
+}
 .view {
   padding-block: 28px 24px;
 }
@@ -1037,7 +1050,7 @@ details[open] > summary > .chev {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-block-size: 42px;
+  min-block-size: 44px;
   padding: 6px 14px;
   border-radius: var(--radius);
   font-size: 0.88rem;
@@ -2586,6 +2599,14 @@ details[open] > summary > .chev {
   box-shadow: var(--shadow);
   z-index: 4;
 }
+/* a phone: the arrow sits at the end side, so it never covers a card's « Ouvrir » or its download */
+@media (max-width: 640px) {
+  .btn-jump {
+    inset-inline-start: auto;
+    inset-inline-end: calc(16px + var(--safe-r));
+    transform: none;
+  }
+}
 .composer {
   border: 1px solid var(--control-line);
   border-radius: 20px;
@@ -3168,7 +3189,7 @@ details[open] > summary > .chev {
 .field select,
 .field textarea {
   inline-size: 100%;
-  min-block-size: 42px;
+  min-block-size: 44px;
   padding: 0 12px;
   border: 1px solid var(--control-line);
   border-radius: 10px;
@@ -8080,8 +8101,8 @@ ol.a4-list > li::before {
   border-radius: 999px;
 }
 .w-lang-opt {
-  min-inline-size: 40px;
-  min-block-size: 38px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
   padding-inline: 8px;
   border: 0;
   border-radius: 999px;
@@ -10635,22 +10656,28 @@ ol.a4-list > li::before {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
+  /* the two leading cards side by side (site, then presentation): one row less, so the whole grid — « Plus
+     d'outils » and Bird local included — stays above the message box at 360 × 740 */
   .starters > li.is-featured {
-    grid-column: 1 / -1;
+    grid-column: auto;
     grid-row: auto;
   }
   .starter,
   .starter.is-featured {
     display: flex;
-    gap: 10px;
+    gap: 8px;
     min-block-size: 44px;
-    padding: 6px 10px;
+    padding: 6px 8px;
     border-radius: 14px;
   }
   .starter-icon {
-    inline-size: 30px;
-    block-size: 30px;
+    inline-size: 28px;
+    block-size: 28px;
     border-radius: 9px;
+  }
+  /* « Site & mini-app » on one line, like the other titles */
+  .starter-title {
+    white-space: nowrap;
   }
   .starter-icon .icon {
     inline-size: 18px;
@@ -10952,8 +10979,16 @@ ol.a4-list > li::before {
     flex: none;
     scroll-snap-align: start;
   }
+  /* « Commencer » never below the fold: the actions hold the bottom of the sheet while the rest scrolls (it was
+     28 px under the screen at 360 × 740, « En savoir plus » cut in half) */
   .w-actions {
-    padding-block-start: 10px;
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 1;
+    margin-inline: -16px;
+    margin-block-end: -16px;
+    padding: 10px 16px calc(12px + var(--safe-b));
+    background: var(--surface);
   }
   /* the buttons say it: « Commencer par » stays for screen readers */
   .w-try {
@@ -10977,6 +11012,32 @@ ol.a4-list > li::before {
   }
 }
 /* ==================================================================== end of lot 1 */
+
+/* ---- UX lot 3: a touch screen without a keyboard has no use for the keyboard shortcuts entry of the menu */
+@media (hover: none) and (pointer: coarse) {
+  #nav-shortcuts {
+    display: none;
+  }
+}
+/* a phone with the « Bird fait une pause » line above the message box: the question over the cards gives its room,
+   so the whole grid stays above the box (production, 29/11: the last row went under the line) */
+@media (max-width: 520px) {
+  body:has(#model-status:not([hidden])) .empty .fi-try {
+    display: none;
+  }
+}
+/* the last controls under 44 px on a phone (audit script, 360 px): the conversation search and the welcome's
+   « En savoir plus » (« Voir la réflexion complète »: reflexion.css; « Demander à Bird »: canvas.css) */
+@media (pointer: coarse) {
+  .side-search input {
+    min-block-size: 44px;
+  }
+  .w-more {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+  }
+}
 
 /* ---- Bird local on the home screen: one quiet line under the starters, never a banner */
 .local-strip {
@@ -11145,6 +11206,6 @@ body:has(#dock:not([hidden])) .toasts {
 #btn-new[hidden] {
   display: none;
 }
-.btn-send.is-idle {
+.btn-send.is-empty {
   visibility: hidden;
 }

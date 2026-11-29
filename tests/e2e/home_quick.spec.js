@@ -131,12 +131,17 @@ async function home(browser, opts) {
       first: d.querySelector(".w-cap")?.dataset.starter,
       h: r.height,
       bottom: r.bottom,
+      cta: (() => {
+        const b = d.querySelector(".btn-cta").getBoundingClientRect();
+        return b.top >= 0 && b.bottom <= innerHeight;
+      })(),
     };
   });
   check(
     w.open && w.first === "deck",
-    `${tag}: welcome opens, « Présentation » first`,
+    `${tag}: welcome opens, « Site & mini-app » first`,
   );
+  check(w.cta, `${tag}: « Commencer » is on screen without scrolling the welcome`);
   check(
     fr
       ? /installé où vous voulez/.test(w.title)
@@ -176,9 +181,13 @@ async function home(browser, opts) {
         ok: r.top >= 0 && r.bottom <= top && r.height >= 44,
       };
     });
+    // every tile of the grid, « Plus d'outils » and Bird local included, above the message box (UX lot 3)
+    const tiles = [...document.querySelectorAll("#starters > li")].filter((li) => getComputedStyle(li).display !== "none");
     return {
       first: cards[0]?.k,
       visible: cards.filter((c) => c.ok).length,
+      cards: cards.length,
+      tilesHidden: tiles.filter((li) => li.getBoundingClientRect().bottom > top).length,
       promise: document.querySelector(".empty-promise")?.innerText || "",
       gone: !document.querySelector(".fi-eco, .fi-sign, .empty-lead"),
       overflow: document.documentElement.scrollWidth - innerWidth,
@@ -189,8 +198,8 @@ async function home(browser, opts) {
     `${tag}: « Présentation » is the first starter, « Site & mini-app » beside it`,
   );
   check(
-    m.visible >= 4,
-    `${tag}: ${m.visible} starters visible above the message box`,
+    m.visible === m.cards && m.tilesHidden === 0,
+    `${tag}: ${m.visible}/${m.cards} starters visible above the message box, ${m.tilesHidden} tile under it`,
   );
   check(
     fr
@@ -244,12 +253,15 @@ async function home(browser, opts) {
   // the code starter, sent: the code canvas opens (demo)
   await p.locator('#starters [data-starter="site"]').click();
   await p.keyboard.press("Enter");
-  await p.waitForSelector("#canvas:not([hidden])", { timeout: 30000 });
   await p.waitForFunction(
-    () => !document.querySelector('.turn-bird[aria-busy="true"]'),
+    () => !document.querySelector('.turn-bird[aria-busy="true"]') && document.querySelector(".turn-bird"),
     null,
     { timeout: 60000 },
   );
+  // a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it
+  if (opts.phone && !(await p.locator("#canvas:not([hidden])").count()))
+    await p.locator("#toasts .toast-action").last().click({ timeout: 10000 });
+  await p.waitForSelector("#canvas:not([hidden])", { timeout: 30000 });
   check(true, `${tag}: « Site & mini-app » opens the code canvas`);
   check(p.errors.length === 0, `${tag}: no page error ${p.errors.slice(0, 1)}`);
   check(p.external.length === 0, `${tag}: no third-party request`);
@@ -285,6 +297,15 @@ async function model(browser, opts) {
       !/démo|demo/i.test(await p.locator("#model-status").innerText()),
     `${tag}: a calm line above the message box, never the demo beside a real model`,
   );
+  // production, 29/11: the line ended with the text « false », and on a phone the last row of cards went under it
+  const calm = await p.evaluate(() => {
+    const line = document.querySelector("#model-status");
+    const top = line.hidden ? document.querySelector("#composer").getBoundingClientRect().top : line.getBoundingClientRect().top;
+    const tiles = [...document.querySelectorAll("#starters > li")].filter((li) => getComputedStyle(li).display !== "none");
+    return { text: line.textContent, under: tiles.filter((li) => li.getBoundingClientRect().bottom > top + 1).length };
+  });
+  check(!/false|undefined/.test(calm.text), `${tag}: the calm line holds only words (« ${calm.text} »)`);
+  check(calm.under === 0, `${tag}: ${calm.under} card under the calm line`);
   // a paused model: an honest card, « Me prévenir » and « Réessayer »; never the demo (the owner's rule)
   p.plan = ["down"];
   await p.fill("#composer-input", "Bonjour");

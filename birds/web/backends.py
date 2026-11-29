@@ -549,6 +549,10 @@ def pick_scenario(text: str, has_attachment: bool = False) -> str:
     widget = widget_scenario(text)
     if widget:
         return widget
+    from birds.harness import intents
+
+    if intents.images(text):
+        return "pictures"  # « montre-moi des photos du Mont-Saint-Michel »: the router's own reading (intents.images)
     rules = [
         ("slides", ("pptx", "powerpoint", "diapo", "slide", "présentation", "presentation")),
         ("sheet", ("xlsx", "tableur", "excel", "spreadsheet", "feuille de calcul")),
@@ -749,7 +753,8 @@ class DemoBackend:
 
 
 def demo_suggest_kind(answer: dict, canvas_kind: str = "") -> str:
-    """Which scripted next steps fit a demo answer: a draft, a deck, a question offering options; '' otherwise
+    """Which scripted next steps fit a demo answer: a draft, a deck, a chart, a web search, a question offering
+    options; '' otherwise
     (a card answer: the widget chips of followups.js cover it; a greeting or a plain text: nothing scripted)."""
     content = str(answer.get("content") or "").strip()
     if answer.get("stop_reason", "answer") != "answer" or not content:
@@ -762,6 +767,12 @@ def demo_suggest_kind(answer: dict, canvas_kind: str = "") -> str:
         return canvas_kind
     if any(str(f.get("name", "")).endswith(".pptx") for f in answer.get("files") or []):
         return "deck"
+    if any(str(f.get("name", "")).endswith(".xlsx") for f in answer.get("files") or []):
+        return "sheet"
+    if answer.get("charts"):
+        return "chart"
+    if not answer.get("widgets") and any(x.get("kind") == "web" for x in answer.get("sources") or []):
+        return "search"
     last = content.split("\n")[-1].strip()
     if last.endswith("?") and re.search(r"\b(?:ou|or)\b", last):
         return "ask"
@@ -964,6 +975,8 @@ class _DemoRun:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         self.adopted = canvas_ref(tool, arguments, self.lang)  # the file is offered in the canvas too
+        if self.adopted and self.adopted.get("open"):
+            self.adopted["files"] = [entry["name"]]  # one deliverable, one card: the canvas card replaces the file
         self.extra_completion += len(json.dumps(arguments, ensure_ascii=False)) // 4
         self.ctx.emit(step_event(index, tool, shown, "done", summary, time.monotonic() - start))
         return entry
@@ -1074,14 +1087,76 @@ class _DemoRun:
                 "Je suis **Bird**, un petit assistant de travail (4 milliards de paramètres) conçu en France par Bird Models. "
                 "Léger, il s'installe où vous voulez : chez vous ou dans le centre de données de votre choix.\n\n"
                 "Ceci est le **mode démo** : cette réponse est écrite à l'avance, aucun modèle ne tourne. "
-                "Essayez l'un des exemples (mail, compte rendu, présentation, recherche web) pour voir les étapes "
-                "de l'agent et le compteur de ressources.",
+                "Essayez un exemple (un site ou une mini-app, une présentation, une recherche web, des photos du "
+                "Mont-Saint-Michel) pour voir les étapes de Bird et ce que chaque réponse consomme.",
                 "I am **Bird**, a small work assistant (4 billion parameters) designed in France by Bird Models. "
                 "Light, it installs wherever you want: on your premises or in the data centre you choose.\n\n"
                 "This is **demo mode**: this answer is written in advance, no model is running. "
-                "Try one of the examples (email, meeting minutes, slides, web research) to see the agent steps "
-                "and the resource meter.",
+                "Try an example (a site or a mini-app, slides, a web search, pictures of Mont-Saint-Michel) to see "
+                "Bird's steps and what each answer uses.",
             )
+        )
+
+    def scenario_pictures(self) -> None:
+        """« Montre-moi des photos du Mont-Saint-Michel »: pictures OF the subject, free licence, credited — what
+        backends.free_pictures gives live. The demo holds three recorded ones (Openverse, 29/11/2026: author,
+        licence and source as served; the files in static/demo, never fetched from a third party); any other
+        subject gets the honest line, never the generic « Je suis Bird » (before: the photos were simply missing)."""
+        from birds.harness import intents
+
+        got = intents.images(own_words(next((m["content"] for m in reversed(self.req.messages)
+                                             if m["role"] == "user"), "")))  # fmt: skip
+        subject = str(got.args["query"]) if got else ""
+        self.think(
+            "Des photos du sujet sont demandées : je cherche des images sous licence libre, avec auteur et licence.",
+            "Pictures of the subject are asked: I look for free-licence pictures, with author and licence.",
+        )
+        recorded = bool(re.search(r"mont[\s-]*saint[\s-]*michel", subject, re.I))
+        self.step(
+            "web_search",
+            {"query": subject},
+            self.t("3 photos sous licence libre (enregistrées, mode démo)", "3 free-licence pictures (recorded, demo mode)")
+            if recorded
+            else self.t("photos non enregistrées en mode démo", "no recorded pictures in demo mode"),
+            0.8,
+        )
+        if not recorded:
+            self.finish(
+                self.t(
+                    f"En mode démo, seules les photos du **Mont-Saint-Michel** sont enregistrées. Avec le vrai modèle, "
+                    f"Bird cherche des photos de « {subject} » sous licence libre (Openverse, Wikimedia Commons) et "
+                    "affiche l'auteur, la licence et la source de chacune.",
+                    f"In demo mode, only pictures of **Mont-Saint-Michel** are recorded. With the real model, Bird "
+                    f"looks for free-licence pictures of “{subject}” (Openverse, Wikimedia Commons) and shows the "
+                    "author, licence and source of each one.",
+                )
+            )
+            return
+        shots = (
+            ("msm-1", "https://www.flickr.com/photos/107126237@N06/20973641965", "Mont Saint Michel pano",
+             "tomas.defranceschi", "Domaine public", "Public domain"),
+            ("msm-2", "https://www.flickr.com/photos/82955120@N05/13590815493", "Mont Saint-Michel Abbey - Pink Fantasy",
+             "Bold Frontiers", "CC BY 2.0", "CC BY 2.0"),
+            ("msm-3", "https://www.flickr.com/photos/80901381@N04/7830315484", "Stormy Sky Above Mont Saint-Michel",
+             "A Guy Taking Pictures", "CC BY 2.0", "CC BY 2.0"),
+        )  # fmt: skip
+        pictures = [
+            {"src": f"/static/demo/{name}.webp", "page": page, "title": title, "domain": "flickr.com", "alt": title,
+             "credit": f"{author} — {self.t(fr, en)} — Flickr via Openverse", "licence": self.t(fr, en), "free": True}
+            for name, page, title, author, fr, en in shots
+        ]  # fmt: skip
+        self.finish(
+            self.t(
+                "Voici trois photos du **Mont-Saint-Michel** sous licence libre : l'abbaye domine la baie, à la "
+                "frontière de la Normandie et de la Bretagne. Chaque photo affiche son auteur et sa licence ; un "
+                "clic ouvre sa page d'origine.\n\n*Démo : photos enregistrées le 29/11/2026 ; avec le vrai modèle, "
+                "Bird les cherche en direct, pour n'importe quel sujet.*",
+                "Here are three free-licence pictures of **Mont-Saint-Michel**: the abbey towers over the bay, on the "
+                "border of Normandy and Brittany. Each picture shows its author and licence; a click opens its "
+                "source page.\n\n*Demo: pictures recorded on 29/11/2026; with the real model, Bird searches them "
+                "live, for any subject.*",
+            ),
+            web_images=pictures,
         )
 
     def scenario_function(self) -> None:
@@ -1907,9 +1982,10 @@ class _DemoRun:
                 t("Total (€)", "Total (€)"),
             ],
             "rows": [
-                [t("Hébergement du modèle (mois)", "Model hosting (month)"), 1, 180, 180],
-                [t("Atelier de prise en main", "Onboarding workshop"), 2, 250, 500],
-                [t("Suivi et bilan", "Follow-up and review"), 1, 400, 400],
+                # the total is a formula (quantity × unit cost), never a typed number: change a cost, the total follows
+                [t("Hébergement du modèle (mois)", "Model hosting (month)"), 1, 180, "=B2*C2"],
+                [t("Atelier de prise en main", "Onboarding workshop"), 2, 250, "=B3*C3"],
+                [t("Suivi et bilan", "Follow-up and review"), 1, 400, "=B4*C4"],
             ],
         }
         entry = self.make_file("make_sheet", arguments, t("3 lignes", "3 rows"))

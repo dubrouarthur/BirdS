@@ -155,7 +155,7 @@ async function run(cfg) {
   check(await page.isVisible(".turn-bird .cards"), "file card shown");
   const line = await page.textContent(".crew-fold > summary .crew-sum-text");
   check(
-    /^Équipe : \d+ agents/.test(line),
+    /^Équipe\s: \d+ agents/.test(line),
     `board folded to one line (${line})`,
   );
   check(
