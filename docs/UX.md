@@ -72,6 +72,7 @@ recherche sourcée, fonction dans le chat) : 20/20.
 - `BIRD_ADMIN_CODE` est à définir sur Vercel pour lire `/api/health/full` (sans lui, la route répond 404).
 - `model_state` appelle `GET /v1/models` au plus toutes les 30 s quand une page demande `/api/health` : sur un endpoint
   mis à l'échelle zéro, une visite le réveille pendant que la personne écrit (c'est voulu : « vous pouvez déjà écrire »).
+
 ## 28/11/2026 — lot 2 : canevas et continuité des échanges
 
 Règle appliquée (CLAUDE.md, continuité) : chaque tour qui fait évoluer un élément le réaffiche à jour et propose 2-3
@@ -149,11 +150,11 @@ sur la production). Avant = `01606de`, après = ce lot, même script, même serv
 | TXT-1  | moyenne | Une ligne commençait par « : par quoi commençons-nous ? » ou « ; les chiffres… » (espace ordinaire avant la ponctuation).                                                                                           | `i18n.frenchSpaces` : espace insécable avant « : ; ? ! » et dans « », sur les textes du catalogue FR (pas sur les variables ; le modèle reçoit toujours des espaces ordinaires).                                                                       |
 | TXT-2  | moyenne | « Bird peut faire des erreurs. » sous le composer (auto-dépréciation en avant).                                                                                                                                     | « Bird montre ses sources et ses étapes : vérifiez les points importants. » (EN : « Bird shows its sources and steps: double-check what matters. »).                                                                                                   |
 | TXT-3  | basse   | Jargon : « serveurs vLLM » (Empreinte), « les étapes de l'agent » (démo).                                                                                                                                           | « serveurs d'inférence » ; « les étapes de Bird » ; la démo cite site, présentation, recherche et photos.                                                                                                                                              |
-| CV-1   | moyenne | Canevas à 360 px : liste des versions coupée à 136 px (« v1 · Création · 0… »), boutons de 36 px, onglets et console de 40 px, pastilles de thème de 26 px. | Après fusion avec le lot 2 (en-tête « × · titre · ⋯ », outils dans une feuille) : onglets, console, boutons de l'en-tête et « Demander à Bird » à 44 px ; pastilles de thème dans des cellules de 44 px. |
+| CV-1   | moyenne | Canevas à 360 px : liste des versions coupée à 136 px (« v1 · Création · 0… »), boutons de 36 px, onglets et console de 40 px, pastilles de thème de 26 px.                                                         | Après fusion avec le lot 2 (en-tête « × · titre · ⋯ », outils dans une feuille) : onglets, console, boutons de l'en-tête et « Demander à Bird » à 44 px ; pastilles de thème dans des cellules de 44 px.                                               |
 | KIT-1  | moyenne | Page du kit à 360 px : un nom long écrasait le bouton « Men / u » sur deux lignes.                                                                                                                                  | `kit.css` : le bouton garde sa largeur, le nom se replie.                                                                                                                                                                                              |
 | A11Y-1 | moyenne | Cibles < 44 px sur téléphone : champs des réglages (42), FR/EN de la bienvenue (40 × 38), « En savoir plus » (19), recherche des conversations (38), « Voir la réflexion complète » (30), « Demander à Bird » (41). | 44 px partout (bloc `pointer: coarse`).                                                                                                                                                                                                                |
 | NAV-1  | basse   | « Raccourcis clavier » dans le menu d'un téléphone.                                                                                                                                                                 | Masqué sur les écrans tactiles sans survol.                                                                                                                                                                                                            |
-| PROD-1 | haute   | Production, modèle en pause (lu après la mise en ligne) : la ligne « Bird fait une pause… » finissait par le mot « false », et à 360 px la dernière rangée de cartes passait dessous. | `replaceChildren` ne reçoit plus un booléen ; sur téléphone la question au-dessus des cartes s'efface tant que la ligne est là ; e2e : 0 carte sous la ligne, aucun « false ». EN : guillemets “ ”. |
+| PROD-1 | haute   | Production, modèle en pause (lu après la mise en ligne) : la ligne « Bird fait une pause… » finissait par le mot « false », et à 360 px la dernière rangée de cartes passait dessous.                               | `replaceChildren` ne reçoit plus un booléen ; sur téléphone la question au-dessus des cartes s'efface tant que la ligne est là ; e2e : 0 carte sous la ligne, aucun « false ». EN : guillemets “ ”.                                                    |
 
 Vérifié sans problème (0 avant, 0 après, 44 relevés) : éléments interactifs sans nom accessible, débordement horizontal
 à 360 px, requêtes vers un tiers, erreurs de page. Le relevé de contraste (texte < 4,5:1, 3:1 en grand, fonds opaques
@@ -162,20 +163,20 @@ par le script.
 
 ### Chiffres avant / après (`scripts/ux_audit.js`, FR, serveur de démo)
 
-| Mesure                                                                           | Avant (01606de)                                              | Après                                                            |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------- |
-| Tuiles de l'accueil sous la zone de saisie, 360 × 740                            | 2                                                            | **0**                                                            |
-| « Commencer » de la bienvenue hors écran, 360 × 740                              | 1                                                            | **0**                                                            |
-| Cibles < 44 px sur téléphone (11 vues, clair)                                    | 31                                                           | **8** (6 textes éditables d'une diapo, 1 appel de source « [1] » dans le texte, 1 logo du site corporate)                                                  |
-| … dont le canevas de code / de diapos                                            | 7 / 12                                                       | **0 / 6** (les 6 : textes éditables de la diapo)               |
-| Espaces ordinaires avant « : ; ? ! » dans les textes de l'interface (FR, 360 px) | 11 (accueil 3, bienvenue 4, réglages 2, empreinte 1, code 1) | **0** (restent ceux du modèle et de l'utilisateur, non modifiés) |
-| Photos affichées pour « Montre-moi des photos du Mont-Saint-Michel » (démo)      | 0                                                            | **3**, créditées                                                 |
-| Éléments à l'écran à l'accueil (360 / 1280)                                      | 37 / 53                                                      | 37 / 53 (rien d'ajouté)                                          |
-| Éléments interactifs à l'accueil (360 / 1280)                                    | 20 / 26                                                      | 20 / 26                                                          |
-| Sans nom accessible, débordements à 360 px, contrastes < 4,5:1, tiers, erreurs   | 0                                                            | 0                                                                |
-| Banc des déclenchements                                                          | 2770/2770                                                    | 2770/2770                                                        |
-| Choix du kit par les règles, cas fixes                                           | 25/28                                                        | **28/28**                                                        |
-| Images, 38 demandes fixes, local (bonnes / photos demandées)                     | 35/37                                                        | **36/37**                                                        |
+| Mesure                                                                           | Avant (01606de)                                              | Après                                                                                                     |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Tuiles de l'accueil sous la zone de saisie, 360 × 740                            | 2                                                            | **0**                                                                                                     |
+| « Commencer » de la bienvenue hors écran, 360 × 740                              | 1                                                            | **0**                                                                                                     |
+| Cibles < 44 px sur téléphone (11 vues, clair)                                    | 31                                                           | **8** (6 textes éditables d'une diapo, 1 appel de source « [1] » dans le texte, 1 logo du site corporate) |
+| … dont le canevas de code / de diapos                                            | 7 / 12                                                       | **0 / 6** (les 6 : textes éditables de la diapo)                                                          |
+| Espaces ordinaires avant « : ; ? ! » dans les textes de l'interface (FR, 360 px) | 11 (accueil 3, bienvenue 4, réglages 2, empreinte 1, code 1) | **0** (restent ceux du modèle et de l'utilisateur, non modifiés)                                          |
+| Photos affichées pour « Montre-moi des photos du Mont-Saint-Michel » (démo)      | 0                                                            | **3**, créditées                                                                                          |
+| Éléments à l'écran à l'accueil (360 / 1280)                                      | 37 / 53                                                      | 37 / 53 (rien d'ajouté)                                                                                   |
+| Éléments interactifs à l'accueil (360 / 1280)                                    | 20 / 26                                                      | 20 / 26                                                                                                   |
+| Sans nom accessible, débordements à 360 px, contrastes < 4,5:1, tiers, erreurs   | 0                                                            | 0                                                                                                         |
+| Banc des déclenchements                                                          | 2770/2770                                                    | 2770/2770                                                                                                 |
+| Choix du kit par les règles, cas fixes                                           | 25/28                                                        | **28/28**                                                                                                 |
+| Images, 38 demandes fixes, local (bonnes / photos demandées)                     | 35/37                                                        | **36/37**                                                                                                 |
 
 Production lue le 29/11 (`image-eval-2026-11-29-prod.json`) : 37/37 images trouvées, licence libre vérifiée, médiane
 0,27 s ; le modèle de production était en pause (`model_state: down`), les tours du chat n'ont donc pas pu être
@@ -196,6 +197,25 @@ de diapos 360 ; codekit e2e (« home », 4 captures).
   `canvas_codekit.spec.js` (l'exemple de l'accueil en landing page), `canvas_code.spec.js`, `canvas.spec.js`,
   `canvas-decks.spec.js`, `ux_pass.spec.js`, `reflexion.spec.js`, `agent_mode`, `plan_checklist`, `nextsteps`,
   `chat_free_pictures`, `followups`.
+
+### Relecture adverse du lot 3 (29/11)
+
+- **Images, chiffres relus.** Les fichiers enregistrés ne portent pas les chiffres du tableau : `before-local` dit
+  36 bonnes (l'ancien juge comptait la Renault Dauphine), `after-local` dit 35 (un juge intermédiaire refusait
+  « Cybersécurité » pour « cybersécurité »). Rejugés avec le juge actuel de `scripts/image_eval.py` : avant 35/37,
+  après 36/37, comme le tableau. Mesure locale refaite avec le code de ce lot :
+  `image-eval-2026-11-29-after-local-rerun.json`, **36/37**, seule « innovation » reste hors sujet.
+- **Kit de code.** L'indice « un site pour mon / ma… » passait avant toutes les familles : « Fais un site pour mon
+  jeu de morpion », « Make a website for my snake game », « …mon tableau de bord », un formulaire d'inscription
+  devenaient une landing page. Maintenant : « vitrine / showcase » d'abord, puis les familles qui disent ce que fait la
+  page, puis « pour mon… ». Cas fixes (4 ajoutés) : 28/32 → **32/32**. Reste : « un site pour mon mariage » donne
+  une landing page et non l'événement (déjà le cas après df913d3).
+- **Délai des images.** `guard.fetch_image` renvoyait « ReadTimeout » au lieu de « too slow » quand la dernière
+  lecture, raccourcie au temps restant, expirait juste avant le chien de garde
+  (`test_fetch_deadline_counts_every_redirect_hop` : 4 échecs sur 4 lancé seul ; 5 succès sur 5 après).
+- Vérifié sans écart : licences des 3 photos de démo relues sur Openverse (PDM 1.0, CC BY 2.0 ×2), aucune requête
+  vers un tiers, aucune erreur de page, pas de débordement à 360 px (photos démo 360 sombre FR, 1280 clair EN,
+  autre sujet 360 clair) ; e2e `home_quick`, `canvas_codekit`, `chat_free_pictures` verts.
 
 ### Reste à faire
 
