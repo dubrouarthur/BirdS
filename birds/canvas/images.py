@@ -154,6 +154,21 @@ def clean_title(title: str) -> str:
     return _TITLE_NOISE.sub(" ", str(title or "")).strip()
 
 
+_PLURAL = ("s", "x", "es")
+
+
+def same_word(w: str, h: str) -> bool:
+    """« tramways » ~ « tramway », « électricien » ~ « electrician » (the first 5 letters), but never a longer
+    word that merely starts with the asked one: « dauphin » is not « Dauphine » (a Renault car, seen in the fixed
+    measure for « dauphin »), only a plural ending may follow."""
+    if w == h:
+        return True
+    short, long_ = sorted((w, h), key=len)
+    if long_.startswith(short):
+        return long_[len(short):] in _PLURAL
+    return len(w) >= 5 and len(h) >= 5 and w[:5] == h[:5]
+
+
 def relevant(query: str, title: str, tags: list[str] | None = None) -> bool:
     """Does a result speak of the query? One of the query's words (a word or its first 5 letters: « tramways » ~
     « tramway ») is in the title, or in the tags for a query of one or two words; a query of three words or more
@@ -166,8 +181,7 @@ def relevant(query: str, title: str, tags: list[str] | None = None) -> bool:
 
     def hits(text: str) -> int:
         have = om.words(text)
-        stems = {w[:5] for w in have}
-        return sum(1 for w in want if w in have or w[:5] in stems)
+        return sum(1 for w in want if w in have or any(same_word(w, h) for h in have))
 
     head = clean_title(title)
     in_title = hits(head)
