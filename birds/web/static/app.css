@@ -59,10 +59,8 @@
   --ck-part: #e6efe8;
   --ck-night: #e3e3ea;
   --ck-band: #12764a;
-  --shadow:
-    0 1px 2px rgb(18 26 46 / 0.05), 0 8px 24px -12px rgb(18 26 46 / 0.18);
-  --shadow-lg:
-    0 2px 6px rgb(18 26 46 / 0.06), 0 24px 48px -20px rgb(18 26 46 / 0.3);
+  --shadow: 0 1px 2px rgb(18 26 46 / 0.05), 0 8px 24px -12px rgb(18 26 46 / 0.18);
+  --shadow-lg: 0 2px 6px rgb(18 26 46 / 0.06), 0 24px 48px -20px rgb(18 26 46 / 0.3);
   --backdrop: rgb(11 27 63 / 0.4);
 
   --sans:
@@ -957,40 +955,20 @@ html[data-side="closed"] body:not(.side-open) .side {
   }
 }
 @keyframes bird-glide {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-2px);
-  }
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
 }
 @keyframes bird-wing-back {
-  0%,
-  100% {
-    transform: rotate(0deg) scaleY(1);
-  }
-  50% {
-    transform: rotate(18deg) scaleY(0.55);
-  }
+  0%, 100% { transform: rotate(0deg) scaleY(1); }
+  50% { transform: rotate(18deg) scaleY(0.55); }
 }
 @keyframes bird-wing-front {
-  0%,
-  100% {
-    transform: rotate(0deg) scaleY(1);
-  }
-  50% {
-    transform: rotate(-16deg) scaleY(0.6);
-  }
+  0%, 100% { transform: rotate(0deg) scaleY(1); }
+  50% { transform: rotate(-16deg) scaleY(0.6); }
 }
 @keyframes bird-breathe {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.55;
-  }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
 }
 .byline-name {
   font: 600 1.02rem/1.2 var(--serif);
@@ -4414,20 +4392,14 @@ button.att-card {
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src:
-    local("Carlito"),
-    local("Carlito-Regular"),
-    url("fonts/carlito-regular.woff2") format("woff2");
+  src: local("Carlito"), local("Carlito-Regular"), url("fonts/carlito-regular.woff2") format("woff2");
 }
 @font-face {
   font-family: Carlito;
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src:
-    local("Carlito Bold"),
-    local("Carlito-Bold"),
-    url("fonts/carlito-bold.woff2") format("woff2");
+  src: local("Carlito Bold"), local("Carlito-Bold"), url("fonts/carlito-bold.woff2") format("woff2");
 }
 /* Previews drawn from the written file. The slide, the page and the sheet keep the file's own colours (white,
    navy, blue) in both themes: they are the document; only the frame around them follows the theme. */
@@ -4709,10 +4681,7 @@ button.att-card {
     padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
   .deck-dialog .deck-stage {
-    inline-size: min(
-      100dvw - 56px - env(safe-area-inset-left) - env(safe-area-inset-right),
-      100dvh * 16 / 9
-    );
+    inline-size: min(100dvw - 56px - env(safe-area-inset-left) - env(safe-area-inset-right), 100dvh * 16 / 9);
   }
   .deck-dialog .deck-bar {
     flex-direction: column;
@@ -5825,11 +5794,7 @@ ol.a4-list > li::before {
 }
 /* a wide table that scrolls: its right edge fades while columns hide beyond it (the first column stays put) */
 .md .table-wrap.md-ovf-r {
-  mask-image: linear-gradient(
-    to right,
-    #000 calc(100% - 44px),
-    rgb(0 0 0 / 0.15)
-  );
+  mask-image: linear-gradient(to right, #000 calc(100% - 44px), rgb(0 0 0 / 0.15));
 }
 @media (max-width: 560px) {
   .md .md-table--wide th,
@@ -6069,9 +6034,7 @@ ol.a4-list > li::before {
   overflow-wrap: anywhere;
 }
 .code-block.is-wrapped .code-pre .ln {
-  padding-inline-start: calc(
-    var(--ln-gut) + 2ch
-  ); /* a wrapped line hangs, so the next real line still reads as new */
+  padding-inline-start: calc(var(--ln-gut) + 2ch); /* a wrapped line hangs, so the next real line still reads as new */
   text-indent: -2ch;
 }
 .code-btn:disabled {
@@ -6088,13 +6051,7 @@ ol.a4-list > li::before {
 .code-pre {
   --fade-l: #000;
   --fade-r: #000;
-  --fade-x: linear-gradient(
-    to right,
-    var(--fade-l),
-    #000 24px,
-    #000 calc(100% - 40px),
-    var(--fade-r)
-  );
+  --fade-x: linear-gradient(to right, var(--fade-l), #000 24px, #000 calc(100% - 40px), var(--fade-r));
 }
 .code-pre.md-ovf-l {
   --fade-l: transparent;
@@ -6106,9 +6063,7 @@ ol.a4-list > li::before {
   mask-image: var(--fade-x);
 }
 .md .code-block[data-collapsed] pre.code-pre:is(.md-ovf-l, .md-ovf-r) {
-  mask-image:
-    linear-gradient(to bottom, #000 calc(100% - 56px), transparent),
-    var(--fade-x);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent), var(--fade-x);
   mask-composite: intersect;
 }
 .code-more {
@@ -6304,10 +6259,7 @@ ol.a4-list > li::before {
   position: absolute;
   inset-inline-start: var(--x, 50%);
   inset-block-start: var(--y, 50%);
-  transform: translate(
-    calc(-50% + var(--dx, 0px)),
-    calc(-100% - var(--tail) + var(--dy, 0px))
-  );
+  transform: translate(calc(-50% + var(--dx, 0px)), calc(-100% - var(--tail) + var(--dy, 0px)));
   transform-origin: 50% calc(100% + var(--tail));
   display: grid;
   place-items: center;
@@ -6354,11 +6306,7 @@ ol.a4-list > li::before {
 .map-pin.is-active,
 .map-pin:hover {
   --pin-bg: #1e5bd8;
-  transform: translate(
-      calc(-50% + var(--dx, 0px)),
-      calc(-100% - var(--tail) + var(--dy, 0px))
-    )
-    scale(1.18);
+  transform: translate(calc(-50% + var(--dx, 0px)), calc(-100% - var(--tail) + var(--dy, 0px))) scale(1.18);
   z-index: 2;
 }
 /* a moved pin: a thin leader from its true point (with a dot) to the label */
@@ -6397,9 +6345,7 @@ ol.a4-list > li::before {
   border: 4px solid #c2410c;
   border-radius: 50%;
   background: rgb(255 255 255 / 0.85);
-  box-shadow:
-    0 0 0 2px #fff,
-    0 1px 4px rgb(0 0 0 / 0.35);
+  box-shadow: 0 0 0 2px #fff, 0 1px 4px rgb(0 0 0 / 0.35);
   box-sizing: border-box;
 }
 .map-attr {

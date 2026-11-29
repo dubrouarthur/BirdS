@@ -102,13 +102,11 @@ def test_short_chips_in_the_other_language_are_dropped():
         assert N.validate(obj((label, prompt)), lang="fr") == ([], [(label, "language")])
     for label, prompt in (("Raccourcis-le", "Raccourcis le mail."), ("Fais la version courte", "Fais-la courte.")):
         assert N.validate(obj((label, prompt)), lang="en") == ([], [(label, "language")])
-    for label, prompt, lang in (
-        ("Fais un post LinkedIn", "Fais un post LinkedIn sur le lancement.", "fr"),
-        ("Ajoute une section sur les KPI", "Ajoute une section KPI.", "fr"),
-        ("Compare avec un prêt à 3 %", "Recalcule la mensualité à 3 %.", "fr"),
-        ("Translate it into French", "Translate the email into French.", "en"),
-        ("Propose three title options", "Propose three title options.", "en"),
-    ):
+    for label, prompt, lang in (("Fais un post LinkedIn", "Fais un post LinkedIn sur le lancement.", "fr"),
+                                ("Ajoute une section sur les KPI", "Ajoute une section KPI.", "fr"),
+                                ("Compare avec un prêt à 3 %", "Recalcule la mensualité à 3 %.", "fr"),
+                                ("Translate it into French", "Translate the email into French.", "en"),
+                                ("Propose three title options", "Propose three title options.", "en")):
         assert N.validate(obj((label, prompt)), lang=lang)[0], label
 
 
@@ -117,24 +115,14 @@ def test_a_cut_label_drops_the_chip_it_is_never_trimmed():
     promises another request than the prompt it sends. A cut label (the schema's bound, a dangling word, an open
     quote) now drops the chip; a whole label stays exactly as written."""
     assert N.schema()["properties"]["suggestions"]["items"]["properties"]["label"]["maxLength"] == N.LABEL_HARD
-    title = (
-        "Change le titre en « Formation continue »",
-        "Change le titre de la présentation en « Formation continue ».",
-    )
+    title = ("Change le titre en « Formation continue »", "Change le titre de la présentation en « Formation continue ».")
     assert N.validate(obj(title))[0] == [{"label": title[0], "prompt": title[1]}]
-    for label in (
-        "Ajoute une diapositive sur les modalités d",
-        "Change le titre en « Formation continue",
-        "Compare la durée, le prix et le confort du train et de l'avi",
-        "Ajoute une section sur la",
-        "Résume…",
-    ):
+    for label in ("Ajoute une diapositive sur les modalités d", "Change le titre en « Formation continue",
+                  "Compare la durée, le prix et le confort du train et de l'avi", "Ajoute une section sur la", "Résume…"):
         assert N.validate(obj((label, "Ajoute une diapositive sur les modalités d'inscription.")))[1] == [
-            (label, "cut")
-        ], label
+            (label, "cut")], label
     assert N.validate(obj(("Raccourcis le texte.", "Raccourcis le texte")))[0] == [
-        {"label": "Raccourcis le texte", "prompt": "Raccourcis le texte."}
-    ]
+        {"label": "Raccourcis le texte", "prompt": "Raccourcis le texte."}]
 
 
 def test_what_the_user_does_himself_is_not_a_suggestion():
@@ -155,41 +143,27 @@ def test_vetoes_aim_at_the_actor_and_the_capability_not_at_a_word():
                        ("Confirme les chiffres de croissance avec un calcul.", "fr"),
                        ("Donne-moi ce que tu sais du marché.", "fr")):  # fmt: skip
         assert N.validate(obj((_label(text), text)), lang=lang)[0], text
-    for text in (
-        "Convertis le tableau en liste à puces.",
-        "Fais une carte mentale du projet.",
-        "Rédige un paragraphe autour du thème de la sobriété.",
-        "Ajoute les sources de chaque chiffre.",
-        "Ajoute des images illustrant les trois parcours à la diapositive.",
-    ):  # the prompt's own example
+    for text in ("Convertis le tableau en liste à puces.", "Fais une carte mentale du projet.",
+                 "Rédige un paragraphe autour du thème de la sobriété.", "Ajoute les sources de chaque chiffre.",
+                 "Ajoute des images illustrant les trois parcours à la diapositive."):  # the prompt's own example
         assert N.validate(obj((_label(text), text)), available=set())[0], text
     # the actor is the user: still dropped
     for text in ("Donne l'adresse du musée d'Orsay.", "Ajoute un rappel sur les clés au mail."):  # live, 28/11
         assert N.validate(obj((_label(text), text)))[0], text
-    for text, lang in (
-        ("Provide the client's email address.", "en"),
-        ("Fournis un document sur le marché.", "fr"),
-        ("Donne mes objectifs de l'année.", "fr"),
-        ("Liste mes accomplissements pour l'entretien annuel.", "fr"),
-    ):
+    for text, lang in (("Provide the client's email address.", "en"), ("Fournis un document sur le marché.", "fr"),
+                       ("Donne mes objectifs de l'année.", "fr"),
+                       ("Liste mes accomplissements pour l'entretien annuel.", "fr")):
         assert N.validate(obj((_label(text), text)), lang=lang)[0] == [], text
     # a module that is off, named without doubt: still dropped without a label
-    for text in (
-        "Donne la météo de Paris demain.",
-        "Convertis 100 € en dollars.",
-        "Trouve des restaurants près du musée.",
-        "Cherche sur le web les derniers chiffres.",
-    ):
+    for text in ("Donne la météo de Paris demain.", "Convertis 100 € en dollars.",
+                 "Trouve des restaurants près du musée.", "Cherche sur le web les derniers chiffres."):
         assert N.validate(obj((_label(text), text)), available=set())[1][0][1] == "off", text
 
 
 def test_bare_domains_and_short_links_are_not_chips():
     """Issue: the link filter missed a bare domain or a short link a read page could carry into the answer."""
-    for text in (
-        "Ouvre bit.ly/promo2027 et résume la page.",
-        "Lis la page exemple-promo.fr et résume-la.",
-        "Résume le site t.co/x en trois points.",
-    ):
+    for text in ("Ouvre bit.ly/promo2027 et résume la page.", "Lis la page exemple-promo.fr et résume-la.",
+                 "Résume le site t.co/x en trois points."):
         assert N.validate(obj(("Résume la page", text)))[1] == [("Résume la page", "unsafe")], text
     for text in ("Convertis rapport.docx en tableau.", "Écris à M.Dupont une relance.", "Passe la version 2.0 en "
                  "revue.", "Calcule 3.5 % de 200 000 €.", "Compare Node.js et Python pour le projet."):  # fmt: skip

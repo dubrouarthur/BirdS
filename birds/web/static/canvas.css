@@ -3424,7 +3424,7 @@ ol.cv-list > li::before {
 
 /* « Agrandir » on a laptop: the panel takes about 70 % of the width */
 @media (min-width: 1001px) {
-  .cv.is-wide {
+  .cv.is-large {
     inline-size: clamp(380px, 70vw, 1400px);
   }
 }

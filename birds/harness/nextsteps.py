@@ -556,6 +556,11 @@ DEMO = {
             ("Ajoute une section de chiffres clés", "Ajoute au document une section de trois chiffres clés."),
             ("Raccourcis le document", "Raccourcis le document de moitié, en gardant les décisions."),
         ],
+        "sheet": [
+            ("Ajoute une ligne Total", "Ajoute une ligne Total au tableau."),
+            ("Fais-en un graphique", "Fais un graphique de ce tableau."),
+            ("Trie par coût", "Trie le tableau par coût décroissant."),
+        ],
         "search": [
             ("Approfondis le point 1", "Approfondis le point 1 de ta réponse."),
             ("Compare avec une autre source", "Compare avec une autre source."),
@@ -582,6 +587,11 @@ DEMO = {
         "doc": [
             ("Add a key figures section", "Add a section with three key figures to the document."),
             ("Shorten the document", "Shorten the document by half, keeping the decisions."),
+        ],
+        "sheet": [
+            ("Add a Total row", "Add a Total row to the table."),
+            ("Make it a chart", "Make a chart of this table."),
+            ("Sort by cost", "Sort the table by cost, highest first."),
         ],
         "search": [
             ("Dig into point 1", "Dig into point 1 of your answer."),

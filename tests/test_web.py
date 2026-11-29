@@ -192,7 +192,8 @@ def test_thinking_emits_reasoning_only_when_on(client):
 
 def test_search_scenario_steps_sources_citations(client):
     events = chat(client, "Cherche pourquoi les petits modèles consomment moins, cite tes sources")
-    assert types(events) == ["step", "step", "step", "step", "answer", "usage", "final", "done"]
+    # a web search has its scripted next steps (dig, cross-check, keep a note): late, after « final »
+    assert types(events) == ["step", "step", "step", "step", "answer", "usage", "final", "suggestions", "done"]
     steps = [e for e in events if e["type"] == "step"]
     assert all(set(s) == STEP_KEYS for s in steps)
     assert [(s["index"], s["tool"], s["status"]) for s in steps] == [
@@ -728,7 +729,9 @@ def test_static_payload_budget():
     # and the UX pass (calm wake-up line and bar, mail card recipient hints and blanks, lighter phone top bar)
     # and Bird local (settings choice, connect flow, « ne répond pas » card, request routing: +34 kB raw, +9 kB gz)
     # and the late events of a turn (Bird's next steps after « final », readLate: +2 kB raw)
-    assert total < 1_710_000, f"static payload is {total} bytes"  # measured 1 690 691 (+ late next steps)
+    # and lot 2 of the UX audit (canvas continuity: « Présenter », the phone sheet on one row, the « prête » toasts,
+    # one card for every deliverable, read-only old versions, the ghost chip row: +30 kB raw)
+    assert total < 1_745_000, f"static payload is {total} bytes"  # measured 1 737 349 (base 1 706 910)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     assert demo < 580_000, f"demo maps weigh {demo} bytes"
