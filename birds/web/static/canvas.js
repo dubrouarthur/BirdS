@@ -460,23 +460,61 @@ export function canvasCard(turn) {
               ? t("cv.card.version", { n: v.n })
               : "",
           sizeText(doc),
+          newer(a, v),
         ]
           .filter(Boolean)
           .join(" · "),
       }),
     ),
-    button(
-      "btn-outline btn-small cv-card-open",
-      "expand",
-      turn.answer?.canvas?.doc ? t("cv.open.canvas") : t("cv.open"),
-      () => {
-        if (v) a.cur = a.versions.indexOf(v);
-        store().active = a.aid;
-        open(a.aid, { focus: true });
-      },
-      { "data-act": `cv-open-${a.aid}` },
+    h(
+      "span",
+      { class: "cv-card-actions" },
+      button(
+        "btn-outline btn-small cv-card-open",
+        "expand",
+        shownHere(a, v) ? t("cv.card.shown") : t("cv.open"),
+        () => {
+          if (v) a.cur = a.versions.indexOf(v);
+          store().active = a.aid;
+          open(a.aid, { focus: true });
+        },
+        { "data-act": `cv-open-${a.aid}` },
+      ),
+      // the native format, one click away (the same file as the canvas' download menu)
+      !writing && nativeButton(a, doc, kind),
     ),
   );
+}
+
+/** « · à jour : v3 » on a card whose version is no longer the newest one. */
+function newer(a, v) {
+  const last = a.versions.at(-1)?.n || 0;
+  return v && v.n < last ? t("cv.card.newer", { n: last }) : "";
+}
+
+/** The panel shows this very version: the card says « Affiché » instead of « Ouvrir ». */
+function shownHere(a, v) {
+  return isOpen() && view.aid === a.aid && (!v || a.versions[a.cur] === v);
+}
+
+function nativeButton(a, doc, kind) {
+  const files = kind === "code" ? cc.filesOf(doc) : [];
+  const fmt =
+    kind === "deck"
+      ? "pptx"
+      : kind === "sheet"
+        ? "xlsx"
+        : kind === "code"
+          ? files.length > 1 || cc.WEB.has(files[0]?.lang)
+            ? "zip"
+            : "file"
+          : null;
+  if (!fmt) return null;
+  const label = fmt === "file" ? files[0]?.name || t("cv.download") : `.${fmt}`;
+  return button("btn-quiet btn-small", "download", label, () => exportAs(doc, fmt), {
+    "data-act": `cv-${fmt}-${a.aid}`,
+    "aria-label": fmt === "file" ? t("cv.download.this", { name: label }) : t(`cv.download.${fmt}`, { n: files.length }),
+  });
 }
 
 /** The highest version of an artifact that an answer of the conversation points to. */
@@ -534,6 +572,7 @@ function docCard(turn, a, v, doc, writing) {
                 ? t("cv.card.version.of", { n: ver.n })
                 : "",
           lk.letter ? "" : sizeText(shown),
+          latest ? "" : newer(a, v),
         ]
           .filter(Boolean)
           .join(" · "),
@@ -544,7 +583,7 @@ function docCard(turn, a, v, doc, writing) {
         button(
           "btn-outline btn-small cv-card-open",
           "expand",
-          t("cv.open"),
+          shownHere(a, latest ? a.versions[a.cur] : v) ? t("cv.card.shown") : t("cv.open"),
           openIt,
           {
             "data-act": `cv-open-${a.aid}`,
@@ -744,6 +783,10 @@ export function open(aid, { focus = true, quiet = false } = {}) {
   // a full-screen sheet takes the focus even when it opens by itself (a streamed creation): what is under it is inert
   if (focus || (modal && first))
     panel.querySelector("#cv-title")?.focus({ preventScroll: true });
+  if (first || was !== aid) {
+    handlers.changed?.(aid); // its cards in the chat say « Affiché »
+    if (was && was !== aid) handlers.changed?.(was);
+  }
 }
 
 export function close(refocus = true) {
@@ -752,6 +795,7 @@ export function close(refocus = true) {
   setModal(false);
   document.documentElement.classList.remove("cv-open");
   handlers.onClose?.();
+  if (view.aid) handlers.changed?.(view.aid); // its cards say « Ouvrir » again
   closePops();
   if (refocus && returnFocus?.isConnected)
     returnFocus.focus({ preventScroll: true });
@@ -961,12 +1005,6 @@ function head(a, doc) {
         "data-k": "wide",
       }),
     ),
-    kind === "deck" &&
-      !a.draft &&
-      button("btn-quiet btn-small cv-present-btn", "monitor", t("cv.present"), () => present(0), {
-        "data-k": "present",
-        "aria-label": t("cv.present"), // the label is hidden on a phone: the name stays
-      }),
     h("div", {
       class: "cv-scrim",
       "aria-hidden": "true",
@@ -1006,6 +1044,13 @@ function status(a, doc) {
           ? `${t("cv.doc.viewing", { n: old.n })} ${t("cv.ready", { what })}`
           : t("cv.ready", { what }),
     }),
+    // a deck: « Présenter » shows it one slide at a time over the whole screen
+    doc.kind === "deck" &&
+      !a.draft &&
+      !old &&
+      button("btn-quiet btn-small cv-present-btn", "monitor", t("cv.present"), () => present(0), {
+        "data-k": "present",
+      }),
     // an older version is shown: « Restaurer » makes it the newest one (the history keeps every step)
     old &&
       button(

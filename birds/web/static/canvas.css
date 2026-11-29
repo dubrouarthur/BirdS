@@ -387,16 +387,25 @@
 .cv-card-open {
   flex: none;
 }
-/* a phone: the long « Ouvrir dans le canevas » drops under the title instead of crushing it letter by letter */
+/* one card for every kind: picture, title, kind · version, then « Ouvrir » and the native format. In a narrow
+   column (a phone, or beside a wide canvas) the actions drop under the title instead of crushing it */
+.cv-card {
+  flex-wrap: wrap;
+}
+.cv-card-text {
+  flex: 1 1 13rem;
+}
+.cv-card > .cv-card-actions {
+  flex: none;
+  margin-block-start: 0;
+  margin-inline-start: auto;
+}
 @media (max-width: 480px) {
-  .cv-card {
-    flex-wrap: wrap;
-  }
   .cv-card-text {
     flex-basis: calc(100% - 52px);
   }
-  .cv-card-open {
-    margin-inline-start: 52px;
+  .cv-card > .cv-card-actions {
+    margin-inline-start: 0;
   }
 }
 
@@ -3424,6 +3433,13 @@ ol.cv-list > li::before {
     display: none;
   }
 }
+.cv-status:has(.cv-present-btn) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 2px;
+}
 .cv-present-btn {
   white-space: nowrap;
 }
@@ -3481,9 +3497,6 @@ ol.cv-list > li::before {
   inset-inline-end: 8px;
 }
 @media (max-width: 640px) {
-  .cv-present-btn .btn-label {
-    display: none;
-  }
   .cv-slide-wrap .cv-slide {
     cursor: zoom-in;
   }

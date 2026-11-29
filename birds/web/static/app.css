@@ -2603,6 +2603,14 @@ details[open] > summary > .chev {
   box-shadow: var(--shadow);
   z-index: 4;
 }
+/* a phone: the arrow sits at the end side, so it never covers a card's « Ouvrir » or its download */
+@media (max-width: 640px) {
+  .btn-jump {
+    inset-inline-start: auto;
+    inset-inline-end: calc(16px + var(--safe-r));
+    transform: none;
+  }
+}
 .composer {
   border: 1px solid var(--control-line);
   border-radius: 20px;
