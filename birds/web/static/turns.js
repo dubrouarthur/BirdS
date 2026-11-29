@@ -1450,7 +1450,9 @@ function renderError(turn, isLast) {
       : null;
   const waiting = state.waitTurn === turn.id;
   const until = turn.error.retryAt && turn.error.retryAt > Date.now() ? turn.error.retryAt : 0;
-  const demoWay = isLast && calm && hosted && !!state.health?.modes?.demo && activeMode() !== "demo";
+  // never « Essayer en mode démo » where a real model is deployed (the owner's rule): pauses offer retry and « Me prévenir »
+  const demoWay =
+    isLast && calm && hosted && !!state.health?.modes?.demo && !state.health?.modes?.server && activeMode() !== "demo";
   return h(
     "div",
     {

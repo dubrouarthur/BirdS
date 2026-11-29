@@ -1425,8 +1425,10 @@ function syncStatusLine(ms = modelState()) {
   line.replaceChildren(
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
     h("span", { text: t(ms === "down" ? "status.down" : "status.waking") }),
+    // the demo never stands beside a real model (the owner's rule): only on a deployment that has none
     ms === "down" &&
       state.health?.modes?.demo &&
+      !state.health?.modes?.server &&
       h("button", { class: "link", type: "button", text: t("status.demo"), onclick: () => useDemoNow() }),
   );
 }
@@ -1566,7 +1568,7 @@ function openModelMenu() {
     state.modelTrouble || state.health?.model_state || "ready"
   ] || "mm.ready";
   const rows = [
-    modes.demo && ["demo", "spark", t("mm.demo"), t("mm.demo.p")],
+    modes.demo && !modes.server && ["demo", "spark", t("mm.demo"), t("mm.demo.p")], // never beside a real model
     modes.server && ["server", "leaf", t("mm.server"), t(hostedState)],
     modes.user && ["user", "gear", t("mm.user"), t(state.prefs.endpoint ? "mm.ready" : "mm.setup")],
     localOffered() && ["local", "monitor", t("mm.local"), t(localKnown() ? "local.menu.ready" : "mm.local.p")],
