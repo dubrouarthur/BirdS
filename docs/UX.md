@@ -229,3 +229,83 @@ de diapos 360 ; codekit e2e (« home », 4 captures).
 - `tests/e2e/agent_mode.spec.js` échoue déjà sur `01606de` (même erreur, vérifiée sur le serveur de démo de ce
   commit) : le canevas ouvert intercepte le clic sur `.crew-fold > summary`. Non lié à ce lot.
 - « innovation » donne encore une photo d'un centre « Innovate Maryland » (requête abstraite).
+
+## 29/11/2026 — lot 3 de l'audit : clarté du fil, Réglages, Empreinte et performance
+
+Éléments : TURN-05/06/11 et HOME-08 (le niveau de réflexion n'est plus une étape : badge et infobulle, un clic vers la
+réflexion ; pas de ligne de vol pour une réponse instantanée ; chaque cran du curseur nommé), TURN-10/12/13 et SYS-05
+(↓ en fin de colonne, édition en ligne, clavier mobile refermé après l'envoi, menu ⋯ en feuille sur téléphone),
+TURN-15/09 (la démo dite une fois, par la pastille et la note d'accueil ; widgets de démo qui répondent à la demande ;
+toujours aucune démo à côté d'un vrai modèle), HOME-06/10 et KEY-01 (pas de recherche ni de « Nouvelle conversation »
+sur une première visite, puce Empreinte après la première réponse, « Raccourcis clavier » dans Réglages et derrière
+« ? »), SET-02/03/04/05/06/07 (« Bird hébergé », « Bird local · bêta », « Mon propre serveur (avancé) » replié sous
+« Avancé » ; « Équipe d'agents » gardé comme tout réglage ; « Enregistré ✓ » à côté du champ ; confirmations de l'app
+qui disent ce qui est perdu ; À propos dans l'app avec un lien vers le site), SYS-11 (export / import des
+conversations), SYS-12 et FP-03, FP-01/02 (Empreinte : vos chiffres d'abord, le récit replié), LOC-01/02 (Bird local
+sur téléphone : une ligne et un lien à copier, aucune sonde ; sonde de plus en plus espacée, 10 min au plus), NAV-01
+(`#reglages`, `#reglages-modele`, `#empreinte`, `#a-propos`), SYS-03/04 (performance et cache).
+
+### Relecture avant livraison (ce qui a été corrigé ou retiré)
+
+- **Bird local sur l'accueil.** Le lot masquait l'offre « Bêta : Bird peut aussi tourner sur votre ordinateur » pour
+  une première visite (HOME-06). Contraire au choix du propriétaire (connexion en un clic depuis le chat hébergé,
+  vérifiée par `bird_local.spec.js`) : rétablie. Elle ne sonde toujours rien avant le clic.
+- **Compression.** `GZipMiddleware` sur toute l'app : la version installée de Starlette exclut `text/event-stream`,
+  mais `requirements.txt` ne fixe que `fastapi>=0.115`. La compression est maintenant limitée aux pages et fichiers
+  (jamais `/api/`) ; test : le flux SSE de `/api/chat` n'est jamais compressé.
+- **Chargement à la demande après une mise en ligne.** Un onglet ouvert avant un déploiement demande ses modules
+  avec l'ancienne version ; le serveur lui donne le fichier du jour en `no-cache` (jamais manquant, jamais gardé un an
+  sous l'ancien nom). Si l'import échoue quand même (hors ligne, fichiers incompatibles), l'envoi part sans le canevas
+  au lieu de planter, la tentative n'est pas gardée en échec et un message propose « Recharger ».
+- **Cibles tactiles.** Les replis « Tous les chiffres de la période » et « Méthode et sources » (26 px) et les deux
+  boutons d'À propos (40 px) passent à 44 px sur écran tactile ; les replis portent un chevron comme les autres.
+- Test e2e `answer_content` : l'infobulle « Réflexion : Rapide » contient une espace insécable (typographie FR).
+- Vérifié sans écart : `vercel.json` sert tout par `app.py` (pas de fichiers statiques à part) ; la version est un
+  hachage du contenu, identique sur toutes les instances d'un déploiement ; la page `/` est `no-cache` ; une version
+  inconnue n'est jamais servie `immutable` ; une copie gardée par un CDN sous `/static/v/<hachage>/` ne peut
+  contenir que les fichiers de ce hachage. Ordre de l'accueil
+  (« Présentation » puis « Site & mini-app »), phrase d'accroche, absence de démo à côté du modèle : inchangés.
+
+### Chiffres avant / après
+
+Avant = `f11dda2` (production), après = ce lot ; serveur de démo local, mêmes scripts. `scripts/perf_measure.js`
+(3 passages, `docs/measures/perf-2026-11-29-lot3.json`) et `scripts/ux_audit.js`
+(`docs/measures/ux-audit-2026-11-29-lot3-{before,after}.txt`).
+
+| Mesure                                                                    | Objectif | Avant                         | Après                                    |
+| ------------------------------------------------------------------------- | -------- | ----------------------------- | ---------------------------------------- |
+| Éléments interactifs visibles à l'accueil, bureau 1440 px                 | ≤ 15     | 23                            | **17**                                   |
+| … relevé `ux_audit.js` 1280 px (compte aussi 3 champs fichier invisibles) |          | 26                            | **20**                                   |
+| Jargon dans Réglages (vLLM, localStorage, « mode »…)                      | 0        | 3                             | **0**                                    |
+| Requêtes au chargement à froid (dont la page affichée / préchargement)    | < 15     | 61 (60)                       | **56 (44)**                              |
+| Requêtes d'une visite répétée                                             | 1        | 61 (59 fichiers revalidés)    | **2** (la page et `/api/health`, 0 fichier) |
+| Cartes de l'accueil affichées, téléphone en 4G lente                      | < 2,5 s  | 10,0 s (9 976–10 033 ms)      | **2,67 s** (2 619–2 719 ms)              |
+| Cibles < 44 px sur téléphone : Empreinte / À propos                       | 0        | 0 / 1                         | **0 / 0**                                |
+| Débordements à 360 px, sans nom accessible, tiers, erreurs                | 0        | 0                             | 0                                        |
+
+Les 17 éléments : Empreinte, Réglages, À propos, Conversations, pastille du modèle, 6 cartes, offre Bird local
+(choix du propriétaire), zone de saisie, Joindre, Outils, Réflexion, Envoyer (flèche grisée tant que la zone est vide,
+comme les autres assistants). Le serveur local parle HTTP/1.1 (6 connexions) : en production (HTTP/2) les 44 fichiers
+du premier écran partent ensemble ; la mesure 4G n'a pas été refaite en ligne.
+
+### Captures regardées
+
+Accueil 360 et 1280, clair et sombre ; Réglages 360 clair, 1280 sombre ; Empreinte 360 sombre et 1280 clair ; À propos
+360 clair ; un tour (photos) 360 clair et 1280 sombre ; Bird local (offre de l'accueil 360, réglages).
+
+### Tests
+
+pytest complet (3 097), ruff, banc des déclenchements 2794/2794, `node --test` 160/160 ; e2e verts : `home_quick`,
+`lot3`, `ux_pass`, `reflexion`, `canvas`, `chat_free_pictures`, `answer_content`, `bird_local` (4 configurations).
+
+### Reste à faire
+
+- Moins de 15 requêtes à froid : demande de regrouper les modules (outil de build ou concaténation côté serveur) ;
+  non fait, risqué pour la production sans preuve complète du déploiement Vercel.
+- 4G lente : 2,67 s mesurées en local (HTTP/1.1) contre 2,5 s visées ; à mesurer en production (HTTP/2) avant tout
+  autre changement. Piste sûre : charger à la demande `footprint.js`, `research.js`, `agents.js` (hors premier écran).
+- Accueil à 17 éléments : la cible de 15 demanderait de regrouper Joindre et Outils (un seul « + », comme Claude) ou
+  de réunir Empreinte / Réglages / À propos dans un menu ; à décider.
+- Déjà en échec sur `f11dda2`, même erreur (non liés à ce lot) : `canvas_docs` téléphone (sélecteur de versions caché
+  dans la feuille d'outils), `conversation` m360 sombre (R4, le canevas du deck ne s'ouvre pas), `nextsteps` bureau
+  sombre, `footprint` (pas de `.fp-answer` : une réponse de démo n'a pas d'énergie).

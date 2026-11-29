@@ -1,0 +1,73 @@
+{
+ "script": "scripts/perf_measure.js: home controls at 1440 px, Settings jargon, cold and warm loads at 1440 px, slow 4G (150 ms, 1.6 Mb/s, CPU x4) at 360 px until the starters show; local demo server (HTTP/1.1)",
+ "before_f11dda2": [
+  {
+   "homeInteractive": 23,
+   "jargon": [
+    "vllm",
+    "localstorage",
+    "mode"
+   ],
+   "cold_requests": 61,
+   "cold_first_screen": 60,
+   "warm_requests": 61,
+   "warm_static": 59,
+   "slow4g_starters_ms": 10001
+  },
+  {
+   "homeInteractive": 23,
+   "jargon": [
+    "vllm",
+    "localstorage",
+    "mode"
+   ],
+   "cold_requests": 61,
+   "cold_first_screen": 60,
+   "warm_requests": 61,
+   "warm_static": 59,
+   "slow4g_starters_ms": 9976
+  },
+  {
+   "homeInteractive": 23,
+   "jargon": [
+    "vllm",
+    "localstorage",
+    "mode"
+   ],
+   "cold_requests": 61,
+   "cold_first_screen": 60,
+   "warm_requests": 61,
+   "warm_static": 59,
+   "slow4g_starters_ms": 10033
+  }
+ ],
+ "after_lot3": [
+  {
+   "homeInteractive": 17,
+   "jargon": [],
+   "cold_requests": 56,
+   "cold_first_screen": 44,
+   "warm_requests": 2,
+   "warm_static": 0,
+   "slow4g_starters_ms": 2619
+  },
+  {
+   "homeInteractive": 17,
+   "jargon": [],
+   "cold_requests": 56,
+   "cold_first_screen": 43,
+   "warm_requests": 2,
+   "warm_static": 0,
+   "slow4g_starters_ms": 2666
+  },
+  {
+   "homeInteractive": 17,
+   "jargon": [],
+   "cold_requests": 56,
+   "cold_first_screen": 43,
+   "warm_requests": 2,
+   "warm_static": 0,
+   "slow4g_starters_ms": 2719
+  }
+ ]
+}
