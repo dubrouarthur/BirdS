@@ -306,6 +306,15 @@ async function model(browser, opts) {
   });
   check(!/false|undefined/.test(calm.text), `${tag}: the calm line holds only words (« ${calm.text} »)`);
   check(calm.under === 0, `${tag}: ${calm.under} card under the calm line`);
+  // production, 29/11 (red-team review of lot 3): on a phone the dot stood alone on a line above its sentence
+  const dot = await p.evaluate(() => {
+    const line = document.querySelector("#model-status");
+    if (line.hidden) return { ok: true };
+    const d = line.querySelector(".model-status-dot").getBoundingClientRect();
+    const first = line.querySelector("span:not(.model-status-dot)").getClientRects()[0];
+    return { ok: d.top >= first.top - 2 && d.bottom <= first.bottom + 2, d: d.top, t: first.top };
+  });
+  check(dot.ok, `${tag}: the dot sits on the first line of its sentence (${JSON.stringify(dot)})`);
   // a paused model: an honest card, « Me prévenir » and « Réessayer »; never the demo (the owner's rule)
   p.plan = ["down"];
   await p.fill("#composer-input", "Bonjour");

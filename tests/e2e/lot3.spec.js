@@ -327,6 +327,38 @@ async function ask(page, text) {
     await ctx.close();
   }
 
+  // red-team review of lot 3: opening #reglages-modele scrolled the window itself (scrollIntoView): the top bar went
+  // off screen above an empty band, and nothing could scroll it back (body overflow: hidden). A phone's tap on the
+  // Bird local tile looks at nothing either (it cannot run Bird local).
+  console.log("#reglages-modele keeps the top bar on screen; the phone tile probes nothing");
+  for (const [tag, opts] of [
+    ["desktop", { viewport: { width: 1280, height: 860 } }],
+    ["phone", { ...devices["iPhone 13"], viewport: { width: 360, height: 780 }, deviceScaleFactor: 1 }],
+  ]) {
+    const { ctx, page } = await fresh(browser, opts);
+    let probes = 0;
+    page.on("request", (r) => /:8765\//.test(r.url()) && probes++);
+    const tile = page.locator("#starters .local-tile button");
+    if (tag === "phone" && (await tile.isVisible())) {
+      await tile.click();
+      await page.waitForTimeout(1500);
+      ok(probes === 0, `phone: a tap on the Bird local tile probes nothing (${probes})`);
+      const text = await page.locator("#local-panel").innerText().catch(() => "");
+      ok(/s'installe sur un ordinateur/.test(text), "phone: the tile opens the one line « open this page on a computer »");
+    }
+    await page.goto("about:blank");
+    await page.goto(`${URL}#reglages-modele`, { waitUntil: "networkidle" });
+    await page.waitForTimeout(600);
+    const got = await page.evaluate(() => ({
+      root: document.scrollingElement.scrollTop,
+      menu: document.querySelector("#btn-menu").getBoundingClientRect().top,
+      model: document.querySelector("#settings-model")?.getBoundingClientRect().top ?? -1,
+    }));
+    ok(got.root === 0 && got.menu >= 0, `${tag}: the window stays put, the top bar on screen (${JSON.stringify(got)})`);
+    ok(got.model >= 0 && got.model < 300, `${tag}: the model section opens at the top of the page (${got.model})`);
+    await ctx.close();
+  }
+
   await browser.close();
   if (problems.length) {
     console.log(`lot3 e2e: ${problems.length} problem(s)`);

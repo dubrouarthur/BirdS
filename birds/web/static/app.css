@@ -10836,21 +10836,22 @@ ol.a4-list > li::before {
 
 /* ---- the calm line above the message box (waking, paused) */
 .model-status {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
+  /* text flow, not flex: on a phone the sentence wraps beside its dot instead of leaving the dot alone on a line */
+  display: block;
   margin: 0 4px 8px;
   font-size: 0.84rem;
+  line-height: 1.45;
   color: var(--ink-2);
 }
 .model-status[hidden] {
   display: none;
 }
 .model-status-dot {
+  display: inline-block;
   inline-size: 8px;
   block-size: 8px;
-  flex: none;
+  margin-inline-end: 8px;
+  vertical-align: 0.05em;
   border-radius: 50%;
   background: var(--wx-sun);
 }
@@ -10860,6 +10861,7 @@ ol.a4-list > li::before {
 }
 .model-status .link {
   min-block-size: 32px;
+  margin-inline-start: 8px;
   font-weight: 600;
 }
 
