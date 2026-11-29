@@ -83,7 +83,10 @@ FINANCE_NO = [
     # « cours » as a lesson, a course, a moment
     "cours de piano à Lyon le samedi",
     # another asset named after a listed coin: never that coin's card (merge-core verification, 28/11/2026)
-    "cours du Bitcoin Cash", "cours de l'Ethereum Classic", "combien vaut le Wrapped Bitcoin", "Bitcoin Gold price",
+    "cours du Bitcoin Cash",
+    "cours de l'Ethereum Classic",
+    "combien vaut le Wrapped Bitcoin",
+    "Bitcoin Gold price",
     "je cherche un cours d'anglais en ligne",
     "prépare un cours sur la bourse pour des lycéens",
     "au cours de la réunion, Paul a parlé d'Airbus",
@@ -128,6 +131,37 @@ FINANCE_NO = [
     "fais un graphique du CA : T1 120, T2 135,5",
     "le cours de la Seine à Paris",
     "le cours de la réunion a changé",
+]
+
+# shares, indices and ETF (owner report 29/11/2026: « la finance hors crypto ne se déclenche pas »): the fixed set of
+# scripts/bench_stocks_live.py (before/after, docs/FINANCE.md); also on the trigger bench through FINANCE_YES/NO
+STOCKS_YES = [
+    ("cours de LVMH", {"symbols": "LVMH"}),
+    ("comment va le CAC 40 aujourd'hui ?", {"symbols": "CAC 40"}),
+    ("graphique de l'action Airbus sur 6 mois", {"symbols": "Airbus", "range": "6m"}),
+    ("comment se porte le CAC 40 ?", {"symbols": "CAC 40"}),
+    ("l'Euro Stoxx 50 sur 1 an", {"symbols": "Euro Stoxx 50", "range": "1y"}),
+    ("cours de TotalEnergies", {"symbols": "TotalEnergies"}),
+    ("combien vaut Tesla en bourse ?", {"symbols": "Tesla"}),
+    ("cours de l'ETF Amundi MSCI World", {"symbols": "CW8"}),
+    ("le SPY sur 5 ans", {"symbols": "SPY", "range": "5y"}),
+    ("compare le CAC 40 et l'Euro Stoxx 50 sur 1 an", {"symbols": "CAC 40, Euro Stoxx 50", "range": "1y"}),
+    ("où en est le Stoxx Europe 600 ?", {"symbols": "Stoxx Europe 600"}),
+    ("Apple stock today", {"symbols": "Apple"}),
+    ("how is the Euro Stoxx 50 doing today?", {"symbols": "Euro Stoxx 50"}),
+    ("cours de l'action Safran aujourd'hui", {"symbols": "Safran"}),
+    ("évolution de l'ETF QQQ sur 1 an", {"symbols": "QQQ", "range": "1y"}),
+]
+STOCKS_NO = [
+    "LVMH est une entreprise de quoi ?",  # a company card, not a price
+    "bourse d'études",
+    "comment obtenir une bourse d'études pour la fac ?",
+    "bourse aux vêtements à Nantes ce week-end",
+    "la bourse du travail de Paris",
+    "c'est quoi un ETF MSCI World ?",
+    "que fabrique Airbus ?",
+    "Tesla est une entreprise de quel pays ?",
+    "la bourse de Paris ouvre à quelle heure ?",  # found while measuring: was a CAC 40 card
 ]
 
 # clear asks the parser misses: router-only (router_data family "finance_router"), never on the regex bench

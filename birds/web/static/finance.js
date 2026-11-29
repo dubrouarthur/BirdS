@@ -36,6 +36,7 @@ export const FINANCE_STRINGS = {
     "range.5y.long": "5 ans",
     "range.ask": "{names} sur {range}",
     "range.share": "cours de {names}",
+    "range.fund": "cours de {names}",
     "range.crypto": "Historique des cryptoactifs : 1 an au plus chez la source.",
     missing: "Actions et indices non affichés ici ({names}) : flux de marché sous licence non activé.",
     unavailable: "Pas de données pour {names} sur cette période.",
@@ -71,6 +72,7 @@ export const FINANCE_STRINGS = {
     "range.5y.long": "5 years",
     "range.ask": "{names} over {range}",
     "range.share": "{names} stock",
+    "range.fund": "{names} price",
     "range.crypto": "Crypto history: 1 year at most from the source.",
     missing: "Shares and indices not shown here ({names}): licensed market feed not enabled.",
     unavailable: "No data for {names} over this period.",
@@ -156,6 +158,7 @@ export function rangeAsk(w, r) {
   // « Apple » alone is a brand: the ask names the share (the same words as the tool's own asks)
   if (items.some((i) => i.kind === "equity"))
     names = ft("range.share", { names });
+  else if (items.some((i) => i.kind === "etf")) names = ft("range.fund", { names }); // a fund, never « stock »
   return ft("range.ask", { names, range: ft(`range.${r}.long`) });
 }
 
@@ -226,7 +229,7 @@ function change(item) {
 }
 
 function row(item, w) {
-  const market = [["crypto", "fx"].includes(item.kind) ? "" : item.symbol, item.mic]
+  const market = [item.kind === "etf" ? "ETF" : "", ["crypto", "fx"].includes(item.kind) ? "" : item.symbol, item.mic]
     .filter(Boolean)
     .join(" · ");
   const dirP = direction(item.period_pct);

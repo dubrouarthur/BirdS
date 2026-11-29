@@ -1359,6 +1359,9 @@ if __name__ == "__main__":
         # every "no" of the other families, office prompts first: none may start an open-data card
         ("opendata_cross", [], opendata_cross_no(), bench_opendata.touched),
         ("finance", bench_finance.FINANCE_YES, bench_finance.FINANCE_NO, bench_finance.started, bench_finance.touched),
+        # shares, indices and ETF (scripts/bench_stocks_live.py measures the card end to end on the same set)
+        ("finance_stocks", bench_finance.STOCKS_YES, bench_finance.STOCKS_NO, bench_finance.started,
+         bench_finance.touched),
         # every "no" of the other families (office prompts, charts, maps, company and currency…): no market card
         (
             "finance_cross",

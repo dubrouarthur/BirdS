@@ -23,7 +23,14 @@ _MARKET = re.compile(
     r"stock\s+prices?|ticker|valeurs?|vaut|valait|prix\s+(?:du|de\s+l'|de\s+la|of)|price|cl[ôo]tur\w*|s[ée]ance|"
     r"performance|perf|[ée]volution|historique|history|graphique|graph|courbe|chart|compar\w*|versus|vs|base\s+100|"
     r"hausse|baisse|monte|descend|chute|gagn[ée]|perdu|niveau|points?|aujourd'hui|today|en\s+ce\s+moment|"
-    r"market|march[ée]s?\s+financiers?)\b", re.I)  # fmt: skip
+    r"market|march[ée]s?\s+financiers?|se\s+porte|comment\s+va|doing|etfs?|trackers?)\b", re.I)  # fmt: skip
+# « où en est le Stoxx Europe 600 ? »: enough for an index or an ETF (never for a company: « où en est le dossier Airbus »)
+_INDEX_ASK = re.compile(r"\b(?:o[uù]\s+en\s+est|where\s+is|how\s+is)\b", re.I)
+# who or what a company is (« LVMH est une entreprise de quoi ? », « que fabrique Airbus ? »): a company card
+_IDENTITY = re.compile(r"\b(?:est\s+une\s+(?:entreprise|soci[ée]t[ée]|marque|bo[iî]te|firme|multinationale)|"
+                       r"(?:que|qu'est-ce\s+que)\s+(?:fait|fabrique|vend|produit)|fabrique\s+quoi|vend\s+quoi|"
+                       r"de\s+quel\s+pays|d'o[uù]\s+vient|what\s+does\s+\S+(?:\s+\S+)?\s+(?:do|make|sell)|"
+                       r"what\s+kind\s+of\s+company|is\s+\S+\s+a\s+company)\b", re.I)  # fmt: skip
 # the strong ones: an ambiguous name (Orange, Apple, Total, Vinci…) counts only next to one of these
 _STRONG = re.compile(r"\b(?:cours\s+(?:de\s+l'action|de\s+bourse|boursiers?)|cours\s+(?:de\s+|d'|du\s+)(?-i:(?=[A-Z]))|"
                      r"cotations?|cot[ée]e?s?|en\s+bourse|"
@@ -57,7 +64,7 @@ _OWN = re.compile(r"\b(?:mes|mon|ma|nos|notre|my|our)\s+(?:actions?|portefeuille
 # the members of an index, its history or its rules: an article, not a price
 _INDEX_FACTS = re.compile(r"\b(?:composition|compos[ée]|membres?|entreprises?\s+(?:du|de)|soci[ée]t[ée]s\s+(?:du|de)|"
                           r"liste\s+des|entr[ée]e?\s+dans|int[èe]gr\w+|rejoin\w+|sort\w*\s+du|r[èe]gles?|cr[ée]{2}\s+en|"
-                          r"companies\s+in|members\s+of|constituents?)\b", re.I)  # fmt: skip
+                          r"companies\s+in|members\s+of|constituents?|horaires?|heures?\s+d'ouverture|ouvre|ferme|opening\s+hours|jours?\s+f[ée]ri[ée]s)\b", re.I)  # fmt: skip
 _FX_HISTORY = re.compile(r"\b(?:[ée]volution|historique|history|courbe|graphique|graph|chart|tendance|trend|"
                          r"variation|depuis|sur\s+(?:\d+|un|une|six|cinq)\s+(?:mois|ans?|semaines)|over\s+(?:the\s+)?"
                          r"(?:past|last)?\s*(?:\d+|a|one|six|five)?\s*(?:months?|years?)|this\s+year|cette\s+ann[ée]e|"
@@ -79,7 +86,7 @@ def quote(text: str, lang: str = "fr") -> Intent | None:
     """The get_quote call these words ask for, or None. ``Intent(tool, None)`` is never returned: a market word
     without a listed instrument is left to the model (it may still pick the module, or answer in words)."""
     t = _clean(text)
-    if not t or len(t) > 220 or _DELIVERABLE.search(t) or _HOWTO.search(t) or _OWN.search(t):
+    if not t or len(t) > 220 or _DELIVERABLE.search(t) or _HOWTO.search(t) or _OWN.search(t) or _IDENTITY.search(t):
         return None
     if _LESSON.search(t) and not _STRONG.search(t):
         return None
@@ -112,10 +119,10 @@ def quote(text: str, lang: str = "fr") -> Intent | None:
             continue  # « combien vaut l'ether ? »
         if named and all(a in AMBIGUOUS for a in named) and not strong:
             return None  # « une orange », « le total », « Apple a sorti un iPhone »: not the share
-    if kinds <= {"index"}:
+    if kinds <= {"index", "etf"}:
         if _INDEX_FACTS.search(t) and not strong:
             return None
-        if not (market or rng or len(t.split()) <= 5):
+        if not (market or rng or _INDEX_ASK.search(t) or len(t.split()) <= 5):
             return None
     elif kinds <= {"crypto"}:
         if not (market or rng or len(t.split()) <= 4):

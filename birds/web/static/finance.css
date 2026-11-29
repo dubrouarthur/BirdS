@@ -103,6 +103,8 @@
 .fin-figures {
   grid-area: figures;
   text-align: end;
+  max-inline-size: 11.5rem; /* 360 px: never « CAC / 40 » */
+  justify-self: end;
 }
 .fin-price {
   margin: 0;

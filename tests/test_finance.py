@@ -65,7 +65,7 @@ def test_unknown_names_are_never_guessed_and_capital_words_are_not_tickers():
 
 def test_every_listed_share_has_a_market_code_and_a_currency():
     for i in markets.INSTRUMENTS.values():
-        if i.kind in ("equity", "index"):
+        if i.kind in ("equity", "index", "etf"):
             assert len(i.mic) == 4 and len(i.currency) == 3 and i.symbol
 
 
@@ -151,6 +151,42 @@ def test_a_router_only_ask_names_its_instrument_and_is_not_vetoed():
         assert not quote(q)  # the parser leaves it to the model
         assert not R.veto_reason(R.Call("get_quote", want), q), q
         assert not R.ground(R.Call("get_quote", want), q, ""), q
+
+
+@pytest.mark.parametrize(
+    "name,key,symbol,mic",
+    [("Euro Stoxx 50", "eurostoxx50", "STOXX50E", "XSWX"), ("l'Euro Stoxx", "eurostoxx50", "STOXX50E", "XSWX"),
+     ("Stoxx 600", "stoxx600", "STOXX", "XSWX"), ("CW8", "cw8", "CW8", "XPAR"), ("spy", "spy", "SPY", "ARCX"),
+     ("SPDR S&P 500 ETF", "spy", "SPY", "ARCX"), ("QQQ", "qqq", "QQQ", "XNMS"), ("TotalEnergies", "totalenergies",
+     "TTE", "XPAR")],
+)  # fmt: skip
+def test_indices_and_etfs_resolve_to_the_symbols_checked_in_the_feed_s_own_lists(name, key, symbol, mic):
+    i = markets.resolve(name)
+    assert (i.key, i.symbol, i.mic) == (key, symbol, mic)
+    assert i.kind in ("index", "etf") or key == "totalenergies"
+
+
+@pytest.mark.parametrize("name,etf", [("S&P 500", "SPDR S&P 500"), ("le Nasdaq", "Invesco QQQ"), ("Dow Jones", None)])
+def test_an_index_the_feed_does_not_list_is_never_quoted_as_the_index(name, etf):
+    assert markets.resolve(name) is None and markets.find_all(f"cours du {name}") == []
+    with pytest.raises(ToolError) as e:
+        finance.instruments_of({"symbols": name})
+    msg = str(e.value)
+    assert "not in the licensed feed's index list" in msg and "never give a level" in msg
+    assert (etf in msg) if etf else ("fund" not in msg)
+
+
+@pytest.mark.parametrize("item", FI.STOCKS_YES, ids=lambda it: it[0][:40])
+def test_the_parser_starts_the_shares_indices_and_etf_asks(item):
+    assert FI.started(item), opendata_intents.detect(item[0])
+
+
+@pytest.mark.parametrize("q", FI.STOCKS_NO)
+def test_a_grant_a_fair_or_a_company_s_identity_is_no_quote_even_from_the_model(q):
+    assert not FI.touched(q), opendata_intents.detect(q)
+    sym = ", ".join(i.name for i in markets.find_all(q))
+    if sym:  # the model naming the share anyway is vetoed (« LVMH est une entreprise de quoi ? »)
+        assert R.veto_reason(R.Call("get_quote", {"symbols": sym}), q)
 
 
 # ---------------------------------------------------------------- the tool on recorded answers
@@ -288,6 +324,32 @@ def test_today_s_bar_is_dropped_while_the_session_is_open(fake_fetch):
     finance.get_quote({"symbols": "LVMH", "range": "1m"}, ctx)
     (item,) = ctx.step_info["widget"]["items"]
     assert item["asof"] == "2026-11-27" and item["last"] == 610.0 and item["asof_kind"] == "close"
+
+
+def test_an_etf_is_quoted_from_the_licensed_feed_and_named_as_a_fund(fake_fetch):
+    days = [(f"2026-11-{d:02d}", 500 + d) for d in range(2, 28) if d not in (8, 9, 15, 16, 22, 23)]  # synthetic
+    calls = fake_fetch(_twelve_body(days))
+    ctx = _live()
+    ctx.request = "cours de l'ETF Amundi MSCI World sur 1 mois"
+    text = finance.get_quote({"symbols": "CW8", "range": "1m"}, ctx)
+    ((url, _),) = calls
+    assert "symbol=CW8" in url and "mic_code=XPAR" in url
+    w = ctx.step_info["widget"]
+    (item,) = w["items"]
+    assert item["kind"] == "etf" and item["name"] == "Amundi MSCI World" and item["last"] == 527.0
+    assert w["sources"][0]["label"] == "Twelve Data" and w["sources"][0]["license_url"]
+    assert w["asks"][0] == "cours de Amundi MSCI World sur 5 ans"
+    assert quote(w["asks"][0]).args == {"symbols": "Amundi MSCI World", "range": "5y"}  # the chip redraws it
+    assert "Amundi MSCI World (ETF) : 527,00 EUR" in text
+
+
+def test_the_stoxx_close_waits_for_the_end_of_its_computation(fake_fetch):
+    days = [("2026-11-26", 5600.0), ("2026-11-27", 5650.0), ("2026-11-30", 5590.0)]  # synthetic
+    fake_fetch(_twelve_body(days))
+    ctx = _live(now=datetime(2026, 11, 30, 16, 45, tzinfo=UTC))  # 17:45 in Zurich: still computing
+    finance.get_quote({"symbols": "Euro Stoxx 50", "range": "1m"}, ctx)
+    (item,) = ctx.step_info["widget"]["items"]
+    assert item["asof"] == "2026-11-27" and item["last"] == 5650.0
 
 
 def test_a_refused_key_is_a_calm_error(fake_fetch):

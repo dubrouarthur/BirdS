@@ -33,33 +33,33 @@ Raisons d'arrêt : `answer`, `max_steps`, `loop` (même appel répété à l'ide
 
 Les schémas sont ceux de `birds/tools.py`, sur lesquels le modèle est entraîné. Ils ne sont pas modifiés : `BIRD_TOOLS` reste octet pour octet le jeu entraîné (données d'entraînement, banc d'essai, tests de cache). `make_chart`, non entraîné, est dans une liste à part (`EXTRA_TOOLS`, `PRODUCT_TOOLS = BIRD_TOOLS + EXTRA_TOOLS`) et vient toujours en dernier dans le bloc d'outils.
 
-| Outil                                        | Ce qu'il fait réellement                                                                                                                                                               |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `web_search`                                 | Interroge le premier moteur configuré : SearXNG (`searxng_url`), Brave Search (`brave_api_key`), Tavily (`tavily_api_key`), sinon **Wikipédia** (sans clé, fr/en selon la conversation). Rend une liste numérotée : titre, URL, extrait. Toujours proposé, sauf `search_default="none"` sans moteur. Un moteur à clé qui échoue bascule sur Wikipédia. Voir `birds/harness/tools/search.py` et docs/DEPLOY_VERCEL.md § 2 bis. |
-| `read_page`                                  | Télécharge une page (httpx) sous politique de sortie réseau, puis extrait le texte principal avec `trafilatura` (à défaut : conversion HTML minimale). Aucun JavaScript n'est exécuté. |
-| `read_file`                                  | Lit un fichier **du dossier de travail uniquement** : txt, md, csv, json ; pdf, docx, xlsx, pptx si les bibliothèques sont installées.                                                 |
-| `draft_email`                                | Enregistre un brouillon (destinataires, objet, corps, ton) dans le `Run`. **N'envoie rien** : le harnais n'a aucun moyen d'envoyer un mail.                                            |
-| `make_slides`, `make_document`, `make_sheet` | Créent un .pptx, .docx ou .xlsx dans `bird_out/` (`birds/harness/office.py`). Diapositives 16:9 au thème Bird : couverture, intercalaires (diapositive sans puces), titres réels, puces à deux niveaux (`"  sous-point"`), taille de police adaptée, découpe automatique des listes longues en « (1/2) », numéros, notes de l'orateur (`notes`, accepté s'il est fourni, non annoncé au modèle). Document : titre, date, Markdown des sections rendu en titres, listes, tableaux (lignes `|`, tabulations ou `;`), gras. Tableur : en-tête stylé et figé, filtre, largeurs, nombres/monnaies/pourcentages/dates typés, **formules conservées** sauf celles qui sortent du fichier (WEBSERVICE, HYPERLINK, IMPORT…, liens externes, DDE), écrites alors comme texte. Le nom du fichier est généré par le harnais. |
+| Outil                                        | Ce qu'il fait réellement                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web_search`                                 | Interroge le premier moteur configuré : SearXNG (`searxng_url`), Brave Search (`brave_api_key`), Tavily (`tavily_api_key`), sinon **Wikipédia** (sans clé, fr/en selon la conversation). Rend une liste numérotée : titre, URL, extrait. Toujours proposé, sauf `search_default="none"` sans moteur. Un moteur à clé qui échoue bascule sur Wikipédia. Voir `birds/harness/tools/search.py` et docs/DEPLOY_VERCEL.md § 2 bis.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `read_page`                                  | Télécharge une page (httpx) sous politique de sortie réseau, puis extrait le texte principal avec `trafilatura` (à défaut : conversion HTML minimale). Aucun JavaScript n'est exécuté.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `read_file`                                  | Lit un fichier **du dossier de travail uniquement** : txt, md, csv, json ; pdf, docx, xlsx, pptx si les bibliothèques sont installées.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `draft_email`                                | Enregistre un brouillon (destinataires, objet, corps, ton) dans le `Run`. **N'envoie rien** : le harnais n'a aucun moyen d'envoyer un mail.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `make_slides`, `make_document`, `make_sheet` | Créent un .pptx, .docx ou .xlsx dans `bird_out/` (`birds/harness/office.py`). Diapositives 16:9 au thème Bird : couverture, intercalaires (diapositive sans puces), titres réels, puces à deux niveaux (`"  sous-point"`), taille de police adaptée, découpe automatique des listes longues en « (1/2) », numéros, notes de l'orateur (`notes`, accepté s'il est fourni, non annoncé au modèle). Document : titre, date, Markdown des sections rendu en titres, listes, tableaux (lignes `                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `, tabulations ou `;`), gras. Tableur : en-tête stylé et figé, filtre, largeurs, nombres/monnaies/pourcentages/dates typés, **formules conservées** sauf celles qui sortent du fichier (WEBSERVICE, HYPERLINK, IMPORT…, liens externes, DDE), écrites alors comme texte. Le nom du fichier est généré par le harnais. |
 | `make_chart`                                 | Affiche un graphique dans la conversation (barres, courbe, camembert), dessiné en SVG par le navigateur (`birds/web/static/chart.js`). Arguments au format de `make_sheet` : `{title, type?, columns, rows, unit?}`, la première colonne porte les libellés, chaque autre colonne une série. Le serveur ne fait que vérifier et remettre en forme (`birds/harness/tools/chart.py`). **Proposé seulement** quand les mots de l'utilisateur demandent un graphique (voir plus bas). Ce n'est **pas un fichier** (il ne répond pas à « fais un fichier ») ni une action (pas de confirmation, pas dans `SIDE_EFFECT_TOOLS`) ; 3 graphiques au plus par requête. Chaque graphique dit d'où viennent ses chiffres : message, fichier, web, ou Bird (alors marqué « non vérifiés »). « fichier » et « web » exigent que chacun de ses nombres figure dans ce que `read_file`, `web_search` ou `read_page` ont réellement rendu dans le tour (`Context.fetched`) : une recherche sans chiffres ne fait pas passer des chiffres inventés pour des données du web. |
-| `run_python`                                 | **Désactivé par défaut** : il répond « non activé » et n'est pas proposé au modèle. Voir §4.                                                                                           |
+| `run_python`                                 | **Désactivé par défaut** : il répond « non activé » et n'est pas proposé au modèle. Voir §4.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ## 2 bis. Robustesse face aux erreurs d'un petit modèle
 
 **Réparation des arguments, avant validation** (la validation reste la même) :
 
-| Forme reçue | Devient | Cas réel |
-| --- | --- | --- |
-| tableau ou objet écrit en texte JSON, même sans le dernier `]` ni `}`, virgule finale, guillemets simples Python | la structure | `make_slides` : `"slides": "[{...}, {...}"` (endpoint réel, 22/11/2026 : la présentation n'était pas créée) |
-| nombre ou booléen en texte (`"5"`, `"12,5"`, `"oui"`) | nombre, booléen | `max_results: "5"` |
-| un objet seul où une liste est attendue | liste d'un élément | `slides: {"title":…, "bullets":…}` |
-| liste de textes écrite d'un bloc (lignes, puces, virgules, points-virgules) | liste | `to: "a@x.fr; b@y.fr"`, `bullets: "- un\n- deux"` |
-| clés synonymes évidentes | clé attendue | `content`/`points` → `bullets`, `title` → `heading`, `text` → `content` |
-| lignes de tableur en objets `{colonne: valeur}` ou en texte JSON | listes dans l'ordre des colonnes | `make_sheet` |
-| `make_chart` : autres formes (`{labels, series:[{name, values}]}`, `{labels, values}`, `{data: {libellé: valeur}}`, `x`/`y`, `categories`, `chart_type`/`kind`) | `columns`/`rows` ; libellés et valeurs de longueurs différentes : **erreur**, jamais tronqué | — |
-| `make_chart` : lignes en texte JSON cassé, une ligne par rangée sans crochet ouvrant, ou sans crochets extérieurs | rangées | endpoint réel, 22/11/2026 (« CA 2025 par trimestre », « website visits ») |
-| `make_chart` : `"12,5"`, `"12 %"`, `"1 200 €"`, `"1.234,5"`, `"1,2 M€"`, `"n/a"` | nombres (unité lue dans les valeurs), trou ; `"1,234"` = 1,234 en français, 1234 en anglais ; formule ou mot : erreur qui nomme la cellule (`rows/2/1`) | — |
-| `make_chart` : type `histogramme`, `courbe`, `camembert`… ; type absent | `bar`, `line`, `pie` ; déduit : dates → courbe, % qui font 100 → camembert, sinon barres | — |
-| `make_chart` : ligne « Total » égale à la somme ; camembert de plus de 8 parts ; courbe d'un seul point | ligne retirée (barres, camembert) ; parts au-delà des 7 plus grandes regroupées en « Autres » ; barres. Dit sous le graphique (« Données remises en forme ») | — |
+| Forme reçue                                                                                                                                                     | Devient                                                                                                                                                      | Cas réel                                                                                                    |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| tableau ou objet écrit en texte JSON, même sans le dernier `]` ni `}`, virgule finale, guillemets simples Python                                                | la structure                                                                                                                                                 | `make_slides` : `"slides": "[{...}, {...}"` (endpoint réel, 22/11/2026 : la présentation n'était pas créée) |
+| nombre ou booléen en texte (`"5"`, `"12,5"`, `"oui"`)                                                                                                           | nombre, booléen                                                                                                                                              | `max_results: "5"`                                                                                          |
+| un objet seul où une liste est attendue                                                                                                                         | liste d'un élément                                                                                                                                           | `slides: {"title":…, "bullets":…}`                                                                          |
+| liste de textes écrite d'un bloc (lignes, puces, virgules, points-virgules)                                                                                     | liste                                                                                                                                                        | `to: "a@x.fr; b@y.fr"`, `bullets: "- un\n- deux"`                                                           |
+| clés synonymes évidentes                                                                                                                                        | clé attendue                                                                                                                                                 | `content`/`points` → `bullets`, `title` → `heading`, `text` → `content`                                     |
+| lignes de tableur en objets `{colonne: valeur}` ou en texte JSON                                                                                                | listes dans l'ordre des colonnes                                                                                                                             | `make_sheet`                                                                                                |
+| `make_chart` : autres formes (`{labels, series:[{name, values}]}`, `{labels, values}`, `{data: {libellé: valeur}}`, `x`/`y`, `categories`, `chart_type`/`kind`) | `columns`/`rows` ; libellés et valeurs de longueurs différentes : **erreur**, jamais tronqué                                                                 | —                                                                                                           |
+| `make_chart` : lignes en texte JSON cassé, une ligne par rangée sans crochet ouvrant, ou sans crochets extérieurs                                               | rangées                                                                                                                                                      | endpoint réel, 22/11/2026 (« CA 2025 par trimestre », « website visits »)                                   |
+| `make_chart` : `"12,5"`, `"12 %"`, `"1 200 €"`, `"1.234,5"`, `"1,2 M€"`, `"n/a"`                                                                                | nombres (unité lue dans les valeurs), trou ; `"1,234"` = 1,234 en français, 1234 en anglais ; formule ou mot : erreur qui nomme la cellule (`rows/2/1`)      | —                                                                                                           |
+| `make_chart` : type `histogramme`, `courbe`, `camembert`… ; type absent                                                                                         | `bar`, `line`, `pie` ; déduit : dates → courbe, % qui font 100 → camembert, sinon barres                                                                     | —                                                                                                           |
+| `make_chart` : ligne « Total » égale à la somme ; camembert de plus de 8 parts ; courbe d'un seul point                                                         | ligne retirée (barres, camembert) ; parts au-delà des 7 plus grandes regroupées en « Autres » ; barres. Dit sous le graphique (« Données remises en forme ») | —                                                                                                           |
 
 Chaque réparation est notée sur l'étape (`repairs`, journal d'audit, et « Arguments remis en forme » dans l'interface). Un argument qui reste faux après réparation est refusé, avec un message qui dit quoi corriger et donne un exemple d'appel.
 
@@ -94,8 +94,8 @@ Chaque réparation est notée sur l'étape (`repairs`, journal d'audit, et « Ar
 | **Sortie réseau** (`guard.check_url`, `guard.fetch`) | Seuls http et https, ports 80 et 443. Le nom d'hôte est résolu et la requête est refusée si une seule de ses adresses est locale, privée, de lien local, multicast, réservée ou de métadonnées cloud (IPv4 et IPv6, formes IPv4 encapsulées comprises). La vérification est refaite à chaque redirection (4 au plus). La connexion se fait vers l'adresse validée, ce qui ferme l'attaque par changement de réponse DNS. Listes de domaines autorisés ou interdits en option. Taille maximale (2 Mo), types non textuels refusés.                                                 | Derrière un proxy de sortie, c'est le proxy qui résout les noms : il faut alors désactiver l'épinglage (`pin_dns=False`) et filtrer sur le proxy. Le moteur de recherche est appelé à l'adresse fixée par l'exploitant, sans ce filtre. Une page publique peut contenir n'importe quoi de faux.                                        |
 | **Contenu non fiable**                               | Les résultats de `web_search`, `read_page`, `read_file` et `run_python` sont précédés d'une ligne fixe disant que c'est une donnée externe dont les instructions ne doivent pas être suivies. Les marqueurs du gabarit de conversation (`<\|im_end\|>`, `</tool_response>`, `<tool_call>`…) présents dans un contenu externe sont neutralisés, pour qu'un texte ne puisse pas sortir du message `tool`. Chaque résultat est analysé avec une liste de motifs français et anglais ; en cas de correspondance, l'étape porte `possible_injection`. La lecture n'est jamais bloquée. | La détection par motifs est **heuristique** : une injection formulée autrement, dans une autre langue ou dans une image passe sans signalement. Un texte légitime qui parle d'« invite système » est signalé à tort. La ligne d'avertissement n'est qu'une consigne : le modèle peut quand même se laisser influencer dans sa réponse. |
 | **Actions après contenu suspect**                    | Dès qu'un résultat de la requête est signalé, `draft_email`, `make_*` et `run_python` exigent que la fonction `confirm(outil, arguments)` rende `True`. Par défaut elle refuse. Ces actions sont aussi plafonnées à 5 par requête.                                                                                                                                                                                                                                                                                                                                                | Si l'injection n'a pas été détectée, il n'y a pas de demande de confirmation. Les outils de lecture restent permis : une page piégée peut faire lire une autre page publique (fuite possible d'informations par l'URL demandée). Pour un déploiement sensible, exiger la confirmation pour toute action.                               |
-| **Validation des appels**                            | Les arguments sont d'abord **réparés** quand l'intention est claire (`birds/harness/coerce.py`, voir § 2 bis), puis vérifiés contre le schéma JSON de l'outil ; clés inconnues refusées ; outil inconnu ou hors liste blanche refusé. En cas d'échec, le modèle reçoit un message précis (argument fautif, type attendu, exemple d'appel correct, « appelle de nouveau l'outil ») et peut corriger une fois. | Un appel valide dans sa forme peut être mauvais sur le fond (mauvais destinataire, mauvais chiffre).                                                                                                                                                                                                                                   |
-| **Fichiers**                                         | `read_file` résout le chemin (liens symboliques compris) et refuse tout ce qui sort du dossier de travail ; taille limitée. Les formules de tableur qui sortent du fichier (requêtes web, liens, classeurs externes, DDE) sont écrites comme du texte ; les autres formules sont gardées. | Tout ce qui se trouve dans le dossier de travail est lisible, journal d'audit compris. N'y placez que ce que l'assistant a le droit de lire.                                                                                                                                                                                           |
+| **Validation des appels**                            | Les arguments sont d'abord **réparés** quand l'intention est claire (`birds/harness/coerce.py`, voir § 2 bis), puis vérifiés contre le schéma JSON de l'outil ; clés inconnues refusées ; outil inconnu ou hors liste blanche refusé. En cas d'échec, le modèle reçoit un message précis (argument fautif, type attendu, exemple d'appel correct, « appelle de nouveau l'outil ») et peut corriger une fois.                                                                                                                                                                      | Un appel valide dans sa forme peut être mauvais sur le fond (mauvais destinataire, mauvais chiffre).                                                                                                                                                                                                                                   |
+| **Fichiers**                                         | `read_file` résout le chemin (liens symboliques compris) et refuse tout ce qui sort du dossier de travail ; taille limitée. Les formules de tableur qui sortent du fichier (requêtes web, liens, classeurs externes, DDE) sont écrites comme du texte ; les autres formules sont gardées.                                                                                                                                                                                                                                                                                         | Tout ce qui se trouve dans le dossier de travail est lisible, journal d'audit compris. N'y placez que ce que l'assistant a le droit de lire.                                                                                                                                                                                           |
 | **Secrets**                                          | Les résultats d'outils, la réponse et le journal passent par un filtre qui masque les chaînes ayant la forme de clés, jetons, mots de passe (`[REDACTED]`). Le harnais ne met jamais de variable d'environnement dans une invite.                                                                                                                                                                                                                                                                                                                                                 | Quelques motifs prudents seulement : un secret de forme inhabituelle n'est pas masqué. Ne mettez pas de secrets dans le dossier de travail.                                                                                                                                                                                            |
 | **Journal d'audit**                                  | Une ligne JSON par appel d'outil et par requête dans `bird_audit.jsonl` : date, outil, arguments (abrégés), durée, taille, signalements, décision.                                                                                                                                                                                                                                                                                                                                                                                                                                | Le journal est un fichier local simple : il n'est ni signé ni protégé contre la modification.                                                                                                                                                                                                                                          |
 
@@ -159,10 +159,10 @@ Référence : docs/HISTORY_SPEC.md. Code : `birds/harness/history.py`, `birds/we
 
 **Mesure réelle** (22/11/2026, endpoint vLLM, une conversation française de 8 tours : recherche, « la deuxième source », note Word, ajout d'une section, tableur, ajout d'une colonne, mail, résumé ; compteurs `vllm:prefix_cache_queries_total` / `hits_total` lus avant et après chaque tour, en séquence, sans autre trafic connu) :
 
-| Version | Tokens de prompt (8 tours) | Tokens servis par le cache | Premier token (médiane) | Fichiers / brouillons créés quand demandés |
-| --- | --- | --- | --- | --- |
-| Avant (historique complet, sans mémo, sans sel) | 17 960 | 12 672 (71 %) | 0,20 s | note, tableur, mail (les « mises à jour » sont annoncées sans être refaites) |
-| Après (fenêtre, mémo, texte exact, sel par conversation) | 23 692 | 12 672 (53 %) | 0,37 s | note ; tableur et mail rédigés dans la réponse sans outil |
+| Version                                                  | Tokens de prompt (8 tours) | Tokens servis par le cache | Premier token (médiane) | Fichiers / brouillons créés quand demandés                                   |
+| -------------------------------------------------------- | -------------------------- | -------------------------- | ----------------------- | ---------------------------------------------------------------------------- |
+| Avant (historique complet, sans mémo, sans sel)          | 17 960                     | 12 672 (71 %)              | 0,20 s                  | note, tableur, mail (les « mises à jour » sont annoncées sans être refaites) |
+| Après (fenêtre, mémo, texte exact, sel par conversation) | 23 692                     | 12 672 (53 %)              | 0,37 s                  | note ; tableur et mail rédigés dans la réponse sans outil                    |
 
 Lecture franche : le mémo et les résultats de recherche rendent « la deuxième source » vérifiable (réponse identique sur ces deux runs, la source étant hors sujet : Wikipédia renvoie « Noms des jours de la semaine »), mais coûtent des tokens ; le sel par conversation supprime le partage du préfixe système + outils entre conversations, d'où un taux de cache plus bas. Sur des conversations plus longues que le budget, la fenêtre borne le prompt (le naïf grossit sans limite jusqu'au refus 413). Les demandes de modification de fichier (« ajoute une colonne et refais-le ») ne sont pas refaites par le modèle dans les deux versions : limite du modèle, pas du harnais.
 
@@ -172,19 +172,19 @@ Lecture franche : le mémo et les résultats de recherche rendent « la deuxièm
 
 ### Graphiques et images (22/11/2026, endpoint réel, 15 requêtes)
 
-| # | Demande | Résultat |
-| --- | --- | --- |
-| 1 | « Fais un graphique en barres du CA 2025 par trimestre : T1 120 k€… » | `make_chart` au 2e essai : le 1er avait `rows` en texte cassé (`'["T1", 120],\n"T2", 135],…'`), réparé depuis par la coercition. Barres, 4 valeurs exactes, unité k€, source « votre message », pas de recherche. 195 s (réveil du GPU compris). |
-| 2 | « Trace la courbe des ventes : janvier 12, février 15,5… » | 1er essai : courbe, 15,5 lu, 4 points (6,1 s). |
-| 3 | « Fais un camembert de la répartition du budget : loyer 40 %… » | 1er essai : camembert, %, 3 parts = 100 (5,8 s). |
-| 4 | « Compare en graphique 2024 et 2025 : T1 10 et 12… » | 1er essai : 2 séries « 2024 » / « 2025 », 6 valeurs exactes (6,8 s). |
-| 5 | CSV joint + « fais un graphique des montants par poste » | `read_file` puis `make_chart`, 4 montants exacts, source « fichier », pas d'outil web (7,6 s). |
-| 6 | Suite de 1 : « refais-le en courbe » | **Échec** : aucun appel ; la réponse disait « Voici la courbe du CA 2025 par trimestre : » sans graphique, même après le rappel. Corrigé côté honnêteté (la réponse dit maintenant qu'aucun graphique n'a été affiché) et rappel enrichi (mémo + type) ; nouvel essai : toujours aucun appel. Reste à traiter (données d'entraînement de reprise, ou reprise déterministe depuis le mémo). |
-| 7 | « Make a bar chart of website visits: Mon 120… » | 2e essai (1er : `rows` sans crochets extérieurs, réparé depuis). Valeurs exactes, réponse en anglais ; la réponse relistait les chiffres sous le graphique (consigne du résultat renforcée). |
-| 8 | « Explique ce qu'est un histogramme en statistiques. » | Réponse en texte, aucun appel, pas de rappel (2,5 s). |
-| 9 | « Fais un tableur du budget : loyer 1200, salaires 5400. » | `make_sheet`, `make_chart` non proposé (prompt inchangé). |
-| 10, 11, 13 | recherches (Marie Curie, TVA Belgique, prix de l'électricité + graphique) | Non concluant : Wikipédia répondait 429 à l'adresse de sortie de l'environnement d'essai (vérifié hors modèle). Les réponses le disent ; #13 a refusé d'inventer des chiffres et n'a pas fait de graphique. |
-| 12 | « Lis https://fr.wikipedia.org/wiki/Tour_Eiffel et résume-la. » | `read_page`, 1 image (og:image de la page) créditée « Tour Eiffel — Wikipédia [1], fr.wikipedia.org » ; `/api/img` : 200, WebP, 24 Ko (339 Ko en amont). Vérifié dans Chromium : image chargée, aucune requête vers un autre hôte, aucune violation CSP. |
+| #          | Demande                                                                   | Résultat                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1          | « Fais un graphique en barres du CA 2025 par trimestre : T1 120 k€… »     | `make_chart` au 2e essai : le 1er avait `rows` en texte cassé (`'["T1", 120],\n"T2", 135],…'`), réparé depuis par la coercition. Barres, 4 valeurs exactes, unité k€, source « votre message », pas de recherche. 195 s (réveil du GPU compris).                                                                                                                                           |
+| 2          | « Trace la courbe des ventes : janvier 12, février 15,5… »                | 1er essai : courbe, 15,5 lu, 4 points (6,1 s).                                                                                                                                                                                                                                                                                                                                             |
+| 3          | « Fais un camembert de la répartition du budget : loyer 40 %… »           | 1er essai : camembert, %, 3 parts = 100 (5,8 s).                                                                                                                                                                                                                                                                                                                                           |
+| 4          | « Compare en graphique 2024 et 2025 : T1 10 et 12… »                      | 1er essai : 2 séries « 2024 » / « 2025 », 6 valeurs exactes (6,8 s).                                                                                                                                                                                                                                                                                                                       |
+| 5          | CSV joint + « fais un graphique des montants par poste »                  | `read_file` puis `make_chart`, 4 montants exacts, source « fichier », pas d'outil web (7,6 s).                                                                                                                                                                                                                                                                                             |
+| 6          | Suite de 1 : « refais-le en courbe »                                      | **Échec** : aucun appel ; la réponse disait « Voici la courbe du CA 2025 par trimestre : » sans graphique, même après le rappel. Corrigé côté honnêteté (la réponse dit maintenant qu'aucun graphique n'a été affiché) et rappel enrichi (mémo + type) ; nouvel essai : toujours aucun appel. Reste à traiter (données d'entraînement de reprise, ou reprise déterministe depuis le mémo). |
+| 7          | « Make a bar chart of website visits: Mon 120… »                          | 2e essai (1er : `rows` sans crochets extérieurs, réparé depuis). Valeurs exactes, réponse en anglais ; la réponse relistait les chiffres sous le graphique (consigne du résultat renforcée).                                                                                                                                                                                               |
+| 8          | « Explique ce qu'est un histogramme en statistiques. »                    | Réponse en texte, aucun appel, pas de rappel (2,5 s).                                                                                                                                                                                                                                                                                                                                      |
+| 9          | « Fais un tableur du budget : loyer 1200, salaires 5400. »                | `make_sheet`, `make_chart` non proposé (prompt inchangé).                                                                                                                                                                                                                                                                                                                                  |
+| 10, 11, 13 | recherches (Marie Curie, TVA Belgique, prix de l'électricité + graphique) | Non concluant : Wikipédia répondait 429 à l'adresse de sortie de l'environnement d'essai (vérifié hors modèle). Les réponses le disent ; #13 a refusé d'inventer des chiffres et n'a pas fait de graphique.                                                                                                                                                                                |
+| 12         | « Lis https://fr.wikipedia.org/wiki/Tour_Eiffel et résume-la. »           | `read_page`, 1 image (og:image de la page) créditée « Tour Eiffel — Wikipédia [1], fr.wikipedia.org » ; `/api/img` : 200, WebP, 24 Ko (339 Ko en amont). Vérifié dans Chromium : image chargée, aucune requête vers un autre hôte, aucune violation CSP.                                                                                                                                   |
 
 Bilan : barres, courbe, camembert, deux séries et données d'un fichier joint justes (5/5 sur #1–#4 et #7, toutes en 2 générations au plus) ; les formes de `rows` ratées étaient du texte JSON, pas une autre forme de données. Reprise « refais-le » : non résolue.
 
@@ -213,13 +213,13 @@ décision (code) -> brief (0 à 3 spécialistes en parallèle, vérifiés en cod
 dans `ChatRequest.agent`. `crew.decide()` ne regarde que les mots de l'utilisateur (le texte collé compte pour sa
 taille, ses offres et sa liste de présents, jamais pour l'intention) et ne fait aucun appel au modèle.
 
-| Recette           | Signaux                                            | Spécialistes                                   | Auto |
-| ----------------- | -------------------------------------------------- | ---------------------------------------------- | ---- |
-| `deck_research`   | présentation, web, chiffres                        | recherche (0 appel), 2 lecteurs `record_facts` | oui  |
+| Recette           | Signaux                                             | Spécialistes                                   | Auto |
+| ----------------- | --------------------------------------------------- | ---------------------------------------------- | ---- |
+| `deck_research`   | présentation, web, chiffres                         | recherche (0 appel), 2 lecteurs `record_facts` | oui  |
 | `compare_write`   | texte collé, comparer, ≥ 2 offres, mail ou document | lecteur `record_table` + analyste `cost_model` | oui  |
-| `minutes_actions` | texte collé avec présents, compte rendu / actions  | lecteur `record_actions` (+ 1 reprise)         | oui  |
-| `doc_research`    | document, web, chiffres ou étude du marché         | comme `deck_research`, extraits aux rédacteurs | non  |
-| `sheet_pasted`    | tableur, texte collé, chiffres                     | lecteur `record_table`, 1 version              | non  |
+| `minutes_actions` | texte collé avec présents, compte rendu / actions   | lecteur `record_actions` (+ 1 reprise)         | oui  |
+| `doc_research`    | document, web, chiffres ou étude du marché          | comme `deck_research`, extraits aux rédacteurs | non  |
+| `sheet_pasted`    | tableur, texte collé, chiffres                      | lecteur `record_table`, 1 version              | non  |
 
 En Auto, il faut en plus une demande non simple (salutation, question « comment », mail court, retouche d'un fichier
 et image seule sont exclus) et deux signaux de charge parmi : plusieurs étapes, chiffres avec un fichier, au moins 2
@@ -239,7 +239,7 @@ chiffre inventé passent toujours devant. Ce qui reste douteux est dit dans la r
 
 **Études, veille, benchmark (`doc_research`).** « étude comparative », « étude de marché », « dossier / note de
 veille », « veille concurrentielle », « benchmark », « livre blanc » sont des livrables document (jamais « étude » ou
-« dossier » seuls). Une étude *du marché* (« du marché », « concurrents », « comparatif », « état de l'art », « avec
+« dossier » seuls). Une étude _du marché_ (« du marché », « concurrents », « comparatif », « état de l'art », « avec
 des sources »…) demande le web, sauf si l'objet est à l'utilisateur (« benchmark de nos fournisseurs », « à partir de
 ces liens ») ou si rien n'est demandé (« range ce dossier de veille », « qu'est-ce qu'un benchmark ? »). Banc :
 famille `agent_study` de `scripts/trigger_bench.py` (10 oui, 20 demandes de bureau avec un mot d'étude qui ne
@@ -249,12 +249,12 @@ déclenchent rien, même drapeau Auto allumé).
 (comparatif CRM, veille IA générative, rapport transition énergétique, benchmark visioconférence), Mode Agent forcé
 contre mode simple :
 
-| | Mode Agent | Mode simple |
-|---|---|---|
-| Livrable Word produit | 3/4 (le 4ᵉ s'est arrêté sur une demande de confirmation) | 0/4 (réponse dans le chat) |
-| Sections du document | 10 à 16 | — |
-| Citations numérotées + section Sources | oui (3/3) | non |
-| Temps total | 29 à 58 s | 14 à 26 s |
+|                                        | Mode Agent                                               | Mode simple                |
+| -------------------------------------- | -------------------------------------------------------- | -------------------------- |
+| Livrable Word produit                  | 3/4 (le 4ᵉ s'est arrêté sur une demande de confirmation) | 0/4 (réponse dans le chat) |
+| Sections du document                   | 10 à 16                                                  | —                          |
+| Citations numérotées + section Sources | oui (3/3)                                                | non                        |
+| Temps total                            | 29 à 58 s                                                | 14 à 26 s                  |
 
 Décision : `doc_research` passe en Auto. Une première mesure du même jour, recherche limitée à Wikipédia, n'était pas
 concluante (Wikipédia refusait les recherches parallèles : HTTP 429).
@@ -320,6 +320,7 @@ section 9 de la spécification (12 tâches, 60 requêtes) qui doit confirmer ou 
 coûts d'une offre plafonnée (« 16 € par poste au-delà de 90 ») restent mal décrits par l'analyste (15 672 € au lieu
 de 15 480 €), sans changer le verdict ; les touches de cache de préfixe ne sont pas vérifiables (l'endpoint ne
 renvoie pas `cached_tokens`).
+
 ### 11 bis. Mode Agent, vague 2 : plan modifiable, consignes, vérifications, tâches longues, livrables
 
 Modules : `birds/harness/crew_plan.py` (plan typé, consignes typées, file des consignes), `crew_canvas.py` (adaptateur
@@ -466,24 +467,24 @@ Le champ `agent` de la décision est mesuré mais ne pilote pas encore le mode A
 `scripts/router_eval.py --per-class 15` : 389 appels, au plus 15 exemples tirés (graine 0) par famille du banc et
 par classe oui/non ; l'hybride est noté sur le même appel. Résumé : `docs/measures/router-eval-2026-11-27.json`.
 
-| Famille | n | routeur seul (exact. / préc. / rappel) | hybride | regex |
-| --- | --- | --- | --- | --- |
-| weather | 30 | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 |
-| maps | 22 | 0,955 / 1,000 / 0,933 | 0,955 / 1,000 / 0,933 | 0,955 / 1,000 / 0,933 |
-| maps+ | 30 | 0,967 / 1,000 / 0,933 | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 |
-| company_fx | 30 | 0,933 / 0,933 / 0,933 | 0,967 / 0,938 / 1,000 | 1,000 / 1,000 / 1,000 |
-| clock | 29 | 0,931 / 0,882 / 1,000 | 0,931 / 0,882 / 1,000 | 0,931 / 0,882 / 1,000 |
-| events | 30 | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 | 0,967 / 1,000 / 0,933 |
-| images | 30 | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 |
-| charts | 21 | 0,952 / 1,000 / 0,933 | 0,952 / 1,000 / 0,933 | 0,762 / 1,000 / 0,667 |
-| charts+ | 30 | 0,967 / 1,000 / 0,933 | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 |
-| chart_howto | 11 | 1,000 / – / – | 1,000 / – / – | 1,000 / – / – |
-| followups | 30 | 0,933 / 1,000 / 0,867 | 0,933 / 1,000 / 0,867 | 1,000 / 1,000 / 1,000 |
-| realistic | 30 | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 |
-| **modules (323)** | | **0,969** | **0,978** | **0,972** |
-| agent | 11 | 1,000 / 1,000 / 1,000 | idem | 0,727 / 1,000 / 0,500 |
-| office_agent | 30 | 0,867 / 0,824 / 0,933 | idem | 1,000 / 1,000 / 1,000 |
-| agent_study | 25 | 0,640 / 0,526 / 1,000 | idem | 0,600 / – / 0,000 |
+| Famille           | n   | routeur seul (exact. / préc. / rappel) | hybride               | regex                 |
+| ----------------- | --- | -------------------------------------- | --------------------- | --------------------- |
+| weather           | 30  | 1,000 / 1,000 / 1,000                  | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 |
+| maps              | 22  | 0,955 / 1,000 / 0,933                  | 0,955 / 1,000 / 0,933 | 0,955 / 1,000 / 0,933 |
+| maps+             | 30  | 0,967 / 1,000 / 0,933                  | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 |
+| company_fx        | 30  | 0,933 / 0,933 / 0,933                  | 0,967 / 0,938 / 1,000 | 1,000 / 1,000 / 1,000 |
+| clock             | 29  | 0,931 / 0,882 / 1,000                  | 0,931 / 0,882 / 1,000 | 0,931 / 0,882 / 1,000 |
+| events            | 30  | 1,000 / 1,000 / 1,000                  | 1,000 / 1,000 / 1,000 | 0,967 / 1,000 / 0,933 |
+| images            | 30  | 1,000 / 1,000 / 1,000                  | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 |
+| charts            | 21  | 0,952 / 1,000 / 0,933                  | 0,952 / 1,000 / 0,933 | 0,762 / 1,000 / 0,667 |
+| charts+           | 30  | 0,967 / 1,000 / 0,933                  | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 |
+| chart_howto       | 11  | 1,000 / – / –                          | 1,000 / – / –         | 1,000 / – / –         |
+| followups         | 30  | 0,933 / 1,000 / 0,867                  | 0,933 / 1,000 / 0,867 | 1,000 / 1,000 / 1,000 |
+| realistic         | 30  | 1,000 / 1,000 / 1,000                  | 1,000 / 1,000 / 1,000 | 1,000 / 1,000 / 1,000 |
+| **modules (323)** |     | **0,969**                              | **0,978**             | **0,972**             |
+| agent             | 11  | 1,000 / 1,000 / 1,000                  | idem                  | 0,727 / 1,000 / 0,500 |
+| office_agent      | 30  | 0,867 / 0,824 / 0,933                  | idem                  | 1,000 / 1,000 / 1,000 |
+| agent_study       | 25  | 0,640 / 0,526 / 1,000                  | idem                  | 0,600 / – / 0,000     |
 
 Latence d'un appel : **p50 0,67 s, p95 0,89 s** (≈ 830 jetons de prompt, ≈ 50 de sortie). JSON invalide : 0,3 %
 (1 sur 389, repli sur les analyseurs). Veto appliqué 11 fois. Le routeur seul a raison là où les regex se trompent
@@ -520,11 +521,11 @@ Nouvelle famille `pasted` dans `router_data.py` (8 « non », 3 « oui » : une 
 elle reste hors du banc des déclenchements, car les regex s'y trompent (connu, non corrigé côté regex).
 Mesure réelle, même graine (`--per-class 15 --seed 0`, 400 appels, résumé `docs/measures/router-eval-2026-11-27-pasted.json`) :
 
-| Jeu | routeur seul | hybride (nouveau) | hybride (ancien) | regex |
-| --- | --- | --- | --- | --- |
-| `pasted` (11) | 1,000 (0,545 avant le veto) | **1,000** | 0,273 | 0,273 |
-| familles de modules hors `pasted` (323) | 0,966 | 0,975 | 0,975 | 0,972 |
-| familles de modules (334) | 0,967 | **0,976** | 0,952 | 0,949 |
+| Jeu                                     | routeur seul                | hybride (nouveau) | hybride (ancien) | regex |
+| --------------------------------------- | --------------------------- | ----------------- | ---------------- | ----- |
+| `pasted` (11)                           | 1,000 (0,545 avant le veto) | **1,000**         | 0,273            | 0,273 |
+| familles de modules hors `pasted` (323) | 0,966                       | 0,975             | 0,975            | 0,972 |
+| familles de modules (334)               | 0,967                       | **0,976**         | 0,952            | 0,949 |
 
 Hors texte collé, rien ne change (mêmes décisions ; écart de 0,003 avec la mesure précédente : une reprise « et en
 livres ? » sans montant, bruit du tirage). Latence p50 0,64 s, p95 0,84 s ; JSON invalide 0,3 %.
@@ -626,7 +627,7 @@ French »).
 
 **Réparations** (`repair.py`, notées sur l'étape comme celles de `coerce.py`) : appel au format JSON
 (`<tool_call>{"name", "arguments"}</tool_call>` suivi de texte), JSON nu ou en bloc de code dans la prose,
-`read_file(path="x")` ; seulement pour un outil proposé à ce tour, et seulement quand la sortie *est* l'appel (en
+`read_file(path="x")` ; seulement pour un outil proposé à ce tour, et seulement quand la sortie _est_ l'appel (en
 tête, après au plus une courte ligne ; jamais dans un exemple de code, jamais depuis une ligne `search()` ou
 `plot()` générique). Quand la demande porte sur du code ou un exemple (`repair.CODE_ASK`), ou après une injection
 repérée dans le tour, seule la balise `<tool_call>` est lue : une page qui fait recopier un appel JSON au modèle
@@ -679,10 +680,10 @@ tâche, 12 tâches : les 8 témoins ci-dessus, `ordinary_mail`, `ordinary_questi
 `multi_slides_mail`). « Avant » = branche de base ccr-f7b26c02-9v78gg (46bb440, sans plan ni réparations), avec la
 même suite et la même rubrique ; « après » = cette branche, plan actif.
 
-| bras                       | tâches réussies | contrôles | générations moy. | secondes moy. |
-| -------------------------- | --------------- | --------- | ---------------- | ------------- |
-| avant (base 46bb440)       | 5/12            | 51/62     | 1,50             | 3,1           |
-| après (w1-harness)         | 7/12            | 54/62     | 1,67             | 3,5           |
+| bras                 | tâches réussies | contrôles | générations moy. | secondes moy. |
+| -------------------- | --------------- | --------- | ---------------- | ------------- |
+| avant (base 46bb440) | 5/12            | 51/62     | 1,50             | 3,1           |
+| après (w1-harness)   | 7/12            | 54/62     | 1,67             | 3,5           |
 
 Sur les 8 témoins, le harnais n'ajoute plus aucun rappel : mêmes générations qu'avant sur chacun (le surcoût
 moyen vient de `multi_slides_mail`, 1 → 3 générations, où le plan fait faire la présentation et le mail que la base
@@ -730,15 +731,15 @@ Spec e2e : `scripts/research_ui_smoke.js` (démo, 1280 px et 360 px, clair et so
 Étape modifiée côté modèle : le plan. Avant = planificateur de la recette précédente (`plan_research`, questions et
 requêtes écrites à part) ; après = `plan_search` du Mode Agent. Une génération par prompt et par bras, température 0.
 
-| Prompt | Avant : plan valide / sous-q. / requêtes / liées | Après : plan valide / sous-q. / requêtes / liées |
-|---|---|---|
-| filière hydrogène vert en France | oui / 1 / 4 / 0 | oui / 4 / 4 / 4 |
-| AI Act et PME (« Recherche approfondie : … ») | oui / 3 / 4 / 0 | non → défaut (1er passage) ; oui / 4 / 4 / 4 après correctifs |
-| European battery industry | oui / 5 / 5 / 0 | oui / 4 / 4 / 4 |
-| marché des pompes à chaleur | oui / 4 / 5 / 0 | oui / 5 / 5 / 5 |
-| carte des acteurs de l'éolien en mer | oui / 3 / 4 / 0 | oui / 3 / 3 / 3 |
-| semaine de quatre jours en Europe | oui / 4 / 5 / 0 | oui / 4 / 4 / 4 |
-| **Total** | 6/6, 20 sous-q., 0 liée à une requête | 6/6 après correctifs, 24 sous-q., 24 liées |
+| Prompt                                        | Avant : plan valide / sous-q. / requêtes / liées | Après : plan valide / sous-q. / requêtes / liées              |
+| --------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------- |
+| filière hydrogène vert en France              | oui / 1 / 4 / 0                                  | oui / 4 / 4 / 4                                               |
+| AI Act et PME (« Recherche approfondie : … ») | oui / 3 / 4 / 0                                  | non → défaut (1er passage) ; oui / 4 / 4 / 4 après correctifs |
+| European battery industry                     | oui / 5 / 5 / 0                                  | oui / 4 / 4 / 4                                               |
+| marché des pompes à chaleur                   | oui / 4 / 5 / 0                                  | oui / 5 / 5 / 5                                               |
+| carte des acteurs de l'éolien en mer          | oui / 3 / 4 / 0                                  | oui / 3 / 3 / 3                                               |
+| semaine de quatre jours en Europe             | oui / 4 / 5 / 0                                  | oui / 4 / 4 / 4                                               |
+| **Total**                                     | 6/6, 20 sous-q., 0 liée à une requête            | 6/6 après correctifs, 24 sous-q., 24 liées                    |
 
 Le bras « avant » ne lie aucune requête à une sous-question : le tableau de bord ne pouvait pas dire quelle question
 une page résout. Le premier passage « après » sur l'AI Act a révélé deux défauts corrigés : le sujet gardait le
@@ -780,11 +781,11 @@ elle ne s'affichait plus).
 **Mesure avant / après (28/11/2026).** Jeu fixe : `router_data.items()` (graine 0), les mêmes familles des deux
 côtés, plus `cards` après.
 
-| | Déploiement `60572e5` | Après (branche `w1-modules`) |
-| --- | --- | --- |
-| Banc des déclenchements | 1461/1461 | 1506/1506 (+ `cards` 35, `calc_values` 10) |
-| `router_eval --fake`, hybride (1009 / 1044 cas) | 0,985 (regex 0,990) | 0,986 (regex 0,990) ; `cards` 1,000 |
-| `router_eval` en réel, hybride | **non mesuré** | **non mesuré** |
+|                                                 | Déploiement `60572e5` | Après (branche `w1-modules`)               |
+| ----------------------------------------------- | --------------------- | ------------------------------------------ |
+| Banc des déclenchements                         | 1461/1461             | 1506/1506 (+ `cards` 35, `calc_values` 10) |
+| `router_eval --fake`, hybride (1009 / 1044 cas) | 0,985 (regex 0,990)   | 0,986 (regex 0,990) ; `cards` 1,000        |
+| `router_eval` en réel, hybride                  | **non mesuré**        | **non mesuré**                             |
 
 Le `--fake` ne mesure que la tuyauterie (un routeur scripté) et la justesse des analyseurs (colonne regex) ; il a
 trouvé un conflit d'étiquettes, corrigé : « calcule la marge sur un produit vendu 120 € acheté 80 € » est un
@@ -795,6 +796,7 @@ calculatrice n'est plus interdite sur une demande qu'elle calcule (`_rich_but_ca
 plus (404). Aucune génération dépensée. À lancer dès la reprise, avant fusion du module `card` :
 `router_eval.py --mode hybrid --per-class 5 --seed 0` sur le déploiement puis sur la branche (même jeu), en notant
 ici exactitude, précision, rappel par famille et latence.
+
 ## 15. Analyse de données : Bird choisit l'analyse, le moteur la calcule
 
 Code : `birds/harness/analysis/` (lecture `table.py`, profil `profile.py`, moteur `query.py`, planificateur
@@ -865,19 +867,19 @@ planificateur) ; après = Bird choisit l'analyse. Passage 1 avec la réponse com
 modèle, numéros vérifiés) ; passage 2 après les correctifs tirés du passage 1 (réparation d'une moyenne mobile
 demandée sur un classement, deux exemples du prompt : comparaison par catégorie, évolution d'une période à l'autre).
 
-| Demande | Avant (règles) | Après, passage 1 | Après, passage 2 |
-|---|---|---|---|
-| Quel commercial a vendu le plus d'unités ? | non (total des quantités, sans regroupement) | oui (Quantité par Commercial, top 1, hbar) | oui |
-| CA mensuel avec une moyenne mobile sur 3 mois | non (moyenne par mois, sans moyenne mobile) | oui (window 3, aire) | oui |
-| CA par région et par produit | non (par région seulement) | oui (pivot Produit, empilé) | oui |
-| Les 5 clients qui rapportent le plus dans le Sud | non (aucun calcul) | non (« window » sur un classement : refusé, repli sur les règles) | oui (filtre Sud, top 5 ; anneau au lieu de hbar) |
-| Évolution du CA d'un trimestre à l'autre, en % | non (total mensuel) | non (mois au lieu de trimestre, + moyenne mobile) | non (change juste, mois au lieu de trimestre) |
-| Compare 2024 et 2025 par produit | oui | non (comparaison sans « par produit ») | non (idem) |
-| Quelle part du CA fait chaque produit ? | non (aucun calcul) | oui (parts, anneau) | oui |
-| Résume ce fichier en deux phrases | oui (aucun calcul) | oui (null) | oui |
-| **Analyses justes** | **2/8** | **5/8** | **6/8** |
-| Graphique acceptable | 6/8 | 7/8 | 7/8 |
-| Latence du planificateur (p50) | 0 s | 0,9 s | 0,9 s |
+| Demande                                          | Avant (règles)                               | Après, passage 1                                                  | Après, passage 2                                 |
+| ------------------------------------------------ | -------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------ |
+| Quel commercial a vendu le plus d'unités ?       | non (total des quantités, sans regroupement) | oui (Quantité par Commercial, top 1, hbar)                        | oui                                              |
+| CA mensuel avec une moyenne mobile sur 3 mois    | non (moyenne par mois, sans moyenne mobile)  | oui (window 3, aire)                                              | oui                                              |
+| CA par région et par produit                     | non (par région seulement)                   | oui (pivot Produit, empilé)                                       | oui                                              |
+| Les 5 clients qui rapportent le plus dans le Sud | non (aucun calcul)                           | non (« window » sur un classement : refusé, repli sur les règles) | oui (filtre Sud, top 5 ; anneau au lieu de hbar) |
+| Évolution du CA d'un trimestre à l'autre, en %   | non (total mensuel)                          | non (mois au lieu de trimestre, + moyenne mobile)                 | non (change juste, mois au lieu de trimestre)    |
+| Compare 2024 et 2025 par produit                 | oui                                          | non (comparaison sans « par produit »)                            | non (idem)                                       |
+| Quelle part du CA fait chaque produit ?          | non (aucun calcul)                           | oui (parts, anneau)                                               | oui                                              |
+| Résume ce fichier en deux phrases                | oui (aucun calcul)                           | oui (null)                                                        | oui                                              |
+| **Analyses justes**                              | **2/8**                                      | **5/8**                                                           | **6/8**                                          |
+| Graphique acceptable                             | 6/8                                          | 7/8                                                               | 7/8                                              |
+| Latence du planificateur (p50)                   | 0 s                                          | 0,9 s                                                             | 0,9 s                                            |
 
 Réponses du passage 1 (commentaire du modèle sur le résultat du moteur) : 4/8 avec tous les chiffres retrouvés dans le
 résultat ; 2 remplacées par la phrase exacte du harnais (« autour de 35 000 € », une somme de trois parts écrite par
@@ -888,6 +890,7 @@ nouveau passage live : budget de 25 générations atteint). Les deux erreurs res
 trimestre, « par produit » d'une comparaison) sont couvertes par les enregistrements `data_plan` (gabarits
 `change`, `compare_by`) pour le prochain affinage ; elles ne donnent pas de chiffre faux : l'analyse affichée est
 exacte, seulement moins précise que la demande.
+
 ## 16. Mode Réflexion : cinq oiseaux, un vrai budget, une vérification avant réponse
 
 Code : `birds/harness/reflexion.py` (branché dans `agent.py`), `birds/web/static/reflexion*.js|css` · tests :
@@ -895,13 +898,13 @@ Code : `birds/harness/reflexion.py` (branché dans `agent.py`), `birds/web/stati
 `scripts/reflexion_eval.py` · cas : `scripts/router_data.py` (`REFLEXION_LEVELS`, `REFLEXION_CALC`) · exemples
 d'entraînement : `scripts/build_tools_mix.py` (tâche `reflexion`).
 
-| Oiseau | Réflexion | Budget (caractères ; jetons ajoutés à `max_tokens`) | Vérification | Relecture |
-| --- | --- | --- | --- | --- |
-| **Colibri** · Instantané | non | 0 | non | non |
-| **Hirondelle** · Rapide | oui | 1 500 (≈ 690) | non | non |
-| **Faucon** · Précis | oui | 4 000 (≈ 1 730) | 1 tour | non |
-| **Chouette** · Approfondi | oui | 9 000 (≈ 3 820) | 2 tours | oui |
-| **Albatros** · Endurance | oui | 12 000 (≈ 5 070) | 2 tours | oui, et l'équipe du Mode Agent quand la demande en est une (`crew.decide` en « on ») |
+| Oiseau                    | Réflexion | Budget (caractères ; jetons ajoutés à `max_tokens`) | Vérification | Relecture                                                                            |
+| ------------------------- | --------- | --------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------ |
+| **Colibri** · Instantané  | non       | 0                                                   | non          | non                                                                                  |
+| **Hirondelle** · Rapide   | oui       | 1 500 (≈ 690)                                       | non          | non                                                                                  |
+| **Faucon** · Précis       | oui       | 4 000 (≈ 1 730)                                     | 1 tour       | non                                                                                  |
+| **Chouette** · Approfondi | oui       | 9 000 (≈ 3 820)                                     | 2 tours      | oui                                                                                  |
+| **Albatros** · Endurance  | oui       | 12 000 (≈ 5 070)                                    | 2 tours      | oui, et l'équipe du Mode Agent quand la demande en est une (`crew.decide` en « on ») |
 
 **Ce que l'endpoint permet (mesuré le 28/11/2026, vLLM, Bird S 4B).** La réflexion passe par le gabarit
 (`<think>` ouvert dans l'invite) ; aucun budget de jetons de réflexion côté serveur n'est utilisé : le budget est
@@ -957,10 +960,10 @@ points, offres, intérêts composés, taux de conversion). Note : chaque chiffre
 comparaison, jamais le mauvais gagnant. « Avant » = branche de base (60572e5) comme l'appelait l'application
 (`thinking=True`) ; « après » = `reflexion="auto"`. Résumés : `docs/measures/reflexion-eval-2026-11-28.json`.
 
-| bras | justes | secondes moy. | p50 | générations moy. | jetons de sortie moy. |
-| --- | --- | --- | --- | --- | --- |
-| avant (base, réflexion binaire) | 7/8 | 4,30 | 4,03 | 1,25 | 170 |
-| après (Auto) | 7/8 | 4,70 | 4,41 | 1,38 | 191 |
+| bras                            | justes | secondes moy. | p50  | générations moy. | jetons de sortie moy. |
+| ------------------------------- | ------ | ------------- | ---- | ---------------- | --------------------- |
+| avant (base, réflexion binaire) | 7/8    | 4,30          | 4,03 | 1,25             | 170                   |
+| après (Auto)                    | 7/8    | 4,70          | 4,41 | 1,38             | 191                   |
 
 Lecture franche. **Aucun gain de justesse sur ce jeu** : Bird S 4B y est déjà juste 7 fois sur 8 avec sa réflexion
 spontanée, et à température 0 les 8 réponses finales d'après sont identiques, mot pour mot, à celles d'avant (le
@@ -1022,17 +1025,17 @@ Albatros. Chaîne observée, reproduite à l'identique en local sur l'endpoint r
 Réflexion Auto, 12 demandes fixes de `scripts/local_live.py`, un passage ; détails :
 `docs/measures/local-practical-2026-11-28.json`) :
 
-| critère | avant | après |
-| --- | --- | --- |
-| `find_places` choisi | 12/12 | 12/12 |
-| une carte de lieux affichée | 9/12 | **12/12** |
-| catégorie cherchée autour de l'ancre (mode « autour de ») | 7/12 | **12/12** |
-| lieux à plus de 6 km de l'ancre | 3 (Berlin ×2, Bordeaux) | **0** |
-| ancre fausse | 1 (« Défense » → Londres) | 0 (Montreuil → Montreuil-sur-Mer, homonyme plus « important » pour Nominatim) |
-| réponse qui s'appuie sur les lieux trouvés, sans abandon | 5/12 | **12/12** |
-| « je n'ai pas trouvé » / « demandez à un voisin / à l'accueil » | 2/12 (+1 « vérifiez le site ») | **0/12** |
-| carte en double (même contenu) | 1 (Saint-Cloud) | 0 |
-| temps médian / moyen | 7,5 s / 8,3 s | 9,2 s / 9,6 s |
+| critère                                                         | avant                          | après                                                                         |
+| --------------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------- |
+| `find_places` choisi                                            | 12/12                          | 12/12                                                                         |
+| une carte de lieux affichée                                     | 9/12                           | **12/12**                                                                     |
+| catégorie cherchée autour de l'ancre (mode « autour de »)       | 7/12                           | **12/12**                                                                     |
+| lieux à plus de 6 km de l'ancre                                 | 3 (Berlin ×2, Bordeaux)        | **0**                                                                         |
+| ancre fausse                                                    | 1 (« Défense » → Londres)      | 0 (Montreuil → Montreuil-sur-Mer, homonyme plus « important » pour Nominatim) |
+| réponse qui s'appuie sur les lieux trouvés, sans abandon        | 5/12                           | **12/12**                                                                     |
+| « je n'ai pas trouvé » / « demandez à un voisin / à l'accueil » | 2/12 (+1 « vérifiez le site ») | **0/12**                                                                      |
+| carte en double (même contenu)                                  | 1 (Saint-Cloud)                | 0                                                                             |
+| temps médian / moyen                                            | 7,5 s / 8,3 s                  | 9,2 s / 9,6 s                                                                 |
 
 Le temps monte de 1,3 s en moyenne : les réponses listent maintenant 3 à 5 lieux avec adresse et horaires (plus de
 jetons) au lieu d'une phrase d'abandon. Cas Albatros du signalement : avant, Mode Agent (forcé), 4 recherches à 0
@@ -1061,14 +1064,14 @@ l'instance retombe sur ses moteurs de secours.
 homonymes, classement, anglais, nom de boutique ; détails : `adversarial_before` / `adversarial_after` et `verify12`
 dans `docs/measures/local-practical-2026-11-28.json`). Trouvé puis corrigé :
 
-| demande | avant correctif | après |
-| --- | --- | --- |
-| « Où se situent les 3 meilleures pizzerias de Paris » (signalement Chouette) | `query` « 3 meilleures pizzerias de Paris », mode « où est » → « Meilleurtaux Paris 16 », réponse « Je n'ai pas de données fiables » | `pizza les meilleures` autour de Paris (réparation des arguments + `category`), 8 pizzerias à 1 – 1,4 km, plus une recherche web ; note « OpenStreetMap ne contient ni notes ni avis » |
-| « restaurants à Saint-Cloud » | Boulogne-Billancourt à 1,2 km (Nominatim rend les plus pertinents d'une boîte de 2,5 km, pas les plus proches ; 40 restaurants à moins de 300 m) | rayons 1 km → 2,5 km → 5 km : Les Frères Dufour 116 m, Nino 155 m, Venise 176 m |
-| « quels supermarchés à Montreuil ? » | Montreuil-sur-Mer (Campigneulles, Attin) | Montreuil (93) : Naturalia 103 m, Biocoop 111 m — l'ancre préfère le nom exact demandé, s'il est presque aussi important |
-| « bakeries near Valence » (anglais) | Valencia (Espagne) | Valence (26000) |
-| « pharmacie de garde à Lyon 3e » (le modèle écrit `pharmacy`) | pas de 3237 ; une fois « le reste est fermé ce soir » | le « de garde » de l'utilisateur tient ; la ligne 3237 est ajoutée par le harnais quand la réponse ne l'a pas |
-| deux points OSM d'un même lieu (« A Tavola » ×2 à 9 m) | deux fiches | une fiche (même nom à moins de 80 m) |
+| demande                                                                      | avant correctif                                                                                                                                  | après                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| « Où se situent les 3 meilleures pizzerias de Paris » (signalement Chouette) | `query` « 3 meilleures pizzerias de Paris », mode « où est » → « Meilleurtaux Paris 16 », réponse « Je n'ai pas de données fiables »             | `pizza les meilleures` autour de Paris (réparation des arguments + `category`), 8 pizzerias à 1 – 1,4 km, plus une recherche web ; note « OpenStreetMap ne contient ni notes ni avis » |
+| « restaurants à Saint-Cloud »                                                | Boulogne-Billancourt à 1,2 km (Nominatim rend les plus pertinents d'une boîte de 2,5 km, pas les plus proches ; 40 restaurants à moins de 300 m) | rayons 1 km → 2,5 km → 5 km : Les Frères Dufour 116 m, Nino 155 m, Venise 176 m                                                                                                        |
+| « quels supermarchés à Montreuil ? »                                         | Montreuil-sur-Mer (Campigneulles, Attin)                                                                                                         | Montreuil (93) : Naturalia 103 m, Biocoop 111 m — l'ancre préfère le nom exact demandé, s'il est presque aussi important                                                               |
+| « bakeries near Valence » (anglais)                                          | Valencia (Espagne)                                                                                                                               | Valence (26000)                                                                                                                                                                        |
+| « pharmacie de garde à Lyon 3e » (le modèle écrit `pharmacy`)                | pas de 3237 ; une fois « le reste est fermé ce soir »                                                                                            | le « de garde » de l'utilisateur tient ; la ligne 3237 est ajoutée par le harnais quand la réponse ne l'a pas                                                                          |
+| deux points OSM d'un même lieu (« A Tavola » ×2 à 9 m)                       | deux fiches                                                                                                                                      | une fiche (même nom à moins de 80 m)                                                                                                                                                   |
 
 Contrôle final élargi (`check_places_answer`) : un élément de liste qui nomme un lieu absent des résultats (le cas
 « hôpital à Marseille » sous les pharmacies de Lyon) est retiré, la numérotation refaite ; un conseil sans lieu
@@ -1128,11 +1131,11 @@ puce, 125 puces lues) ; **précis** (reprend un sujet, un nom ou un chiffre de l
 **faisable** (Bird sait le faire ici : ni « envoie », ni un module éteint, ni une capacité absente, jugé à la main
 pour « carte de la météo » et « comparer avec la semaine dernière ») ; **existe** (le module nommé est allumé).
 
-| bras | puces | tours avec puces | voix | grammaire | précis | faisable | existe |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| avant (puces fixes + `clarifyOptions`) | 17 | 8/20 | 0,94 | 0,88 | 0,35 | 1,00 | 1,00 |
-| après (brut, modèle) | 56 | 20/20 | 1,00 | 0,95 | 0,93 | 0,89 | 1,00 |
-| **après (validé)** | 52 | 19/20 | 1,00 | 0,96 | 0,92 | 0,96 | 1,00 |
+| bras                                   | puces | tours avec puces | voix | grammaire | précis | faisable | existe |
+| -------------------------------------- | ----- | ---------------- | ---- | --------- | ------ | -------- | ------ |
+| avant (puces fixes + `clarifyOptions`) | 17    | 8/20             | 0,94 | 0,88      | 0,35   | 1,00     | 1,00   |
+| après (brut, modèle)                   | 56    | 20/20            | 1,00 | 0,95      | 0,93   | 0,89     | 1,00   |
+| **après (validé)**                     | 52    | 19/20            | 1,00 | 0,96      | 0,92   | 0,96     | 1,00   |
 
 Latence de l'appel en plus (20 appels) : **p50 2,0 s, p95 2,9 s**, après la réponse (la réponse et son reçu
 arrivent avant ; le bouton Envoyer revient ≈ 2 s plus tard). Budget : 60 générations sur 60 (2 pour un essai de l'invite, 3 pour un premier
@@ -1209,11 +1212,11 @@ rejouée en réel sur l'endpoint, un appel par réponse, température 0 :
 `scripts/followups_eval.py --replay docs/measures/followups-2026-11-28.json --out
 docs/measures/followups-2026-11-28-replay.json`, puis `--strict … …-replay.json …-strict.json`).
 
-| bras | puces | faisable | utile | bien formulée | irréprochables | tours avec une puce infaisable |
-| --- | --- | --- | --- | --- | --- | --- |
-| livré (28/11, premier passage) | 56 | 0,73 | 0,91 | 0,93 | 0,62 | 9/20 |
-| avant (ancienne invite, validation actuelle) | 46 | 0,87 | 0,93 | 0,96 | 0,78 | 6/20 |
-| **après (nouvelle invite)** | 44 | **0,91** | **0,95** | **1,00** | **0,86** | **2/20** |
+| bras                                         | puces | faisable | utile    | bien formulée | irréprochables | tours avec une puce infaisable |
+| -------------------------------------------- | ----- | -------- | -------- | ------------- | -------------- | ------------------------------ |
+| livré (28/11, premier passage)               | 56    | 0,73     | 0,91     | 0,93          | 0,62           | 9/20                           |
+| avant (ancienne invite, validation actuelle) | 46    | 0,87     | 0,93     | 0,96          | 0,78           | 6/20                           |
+| **après (nouvelle invite)**                  | 44    | **0,91** | **0,95** | **1,00**      | **0,86**       | **2/20**                       |
 
 Latence de l'appel (20 appels) : p50 1,9 s, p95 2,7 s, désormais hors du tour. Ce qui a disparu : les trois
 « Fais un itinéraire vers… », l'itinéraire de métro depuis une gare jamais citée, le parking « avec son tarif »,
@@ -1234,7 +1237,6 @@ les horaires d'ouverture viennent d'OpenStreetMap dans la fiche lieux, l'attente
 sur les 4 nouveaux cas. Entraînement : `build_tools_mix.py` apprend le champ `needs` et 3 gabarits de plus
 (météo, lieux, informations demandées sans suite).
 
-
 ### 18.2 Vérification avant fusion (28/11/2026, 20 demandes nouvelles)
 
 Pour ne pas noter sur le jeu qui a servi à régler l'invite, **20 demandes jamais vues** (mail, annonce, présentation,
@@ -1248,10 +1250,10 @@ de l'utilisateur), propre à la réponse et non redondante (ni avec la réponse,
 dans la langue de la conversation ; sinon F (infaisable), G (passe-partout, redondante, quasi-jumelle) ou W (mal
 formulée, ou visant le mauvais objet). Détail : `docs/measures/followups-2026-11-28-verify.json`.
 
-| bras | puces | irréprochables | infaisables | tours avec au moins une bonne puce |
-| --- | --- | --- | --- | --- |
-| aujourd'hui | 21 | 6 (0,29) | 1 (« Ajouter « Participants » » sans participants connus) | 5/20 |
-| **après** | 40 | **28 (0,70)** | **0** | **16/20** |
+| bras        | puces | irréprochables | infaisables                                               | tours avec au moins une bonne puce |
+| ----------- | ----- | -------------- | --------------------------------------------------------- | ---------------------------------- |
+| aujourd'hui | 21    | 6 (0,29)       | 1 (« Ajouter « Participants » » sans participants connus) | 5/20                               |
+| **après**   | 40    | **28 (0,70)**  | **0**                                                     | **16/20**                          |
 
 Revendications de la revue 18.1 vérifiées en réel : le tour se termine à `final` (Envoyer revient à 2,5 s, les puces
 arrivent à 4,5 s ; mesuré dans le navigateur sur l'endpoint), aucune réponse livrée marquée « interrompue », le reçu
@@ -1301,25 +1303,25 @@ puis « je n'ai pas accès à votre bureau local » ; « qui est georges pompido
 Mesure en réel sur la production (`scripts/refusal_eval.py`, 20 demandes fixes, un tour chacune, Réflexion Auto,
 Mode Agent Auto). « Avant » = 9c10592, « après » = 996fcec. Détail : `docs/measures/refusal-eval-2026-11-28-*.json`.
 
-| cas | avant | après | outils avant → après |
-| --- | --- | --- | --- |
-| `chart_natalite` (« fais un graphe de l'évolution de la natalité ») | oui | oui | make_chart, read_page, web_search → make_chart, web_search |
-| `chart_pib` | oui | oui | get_statistics → get_statistics |
-| `chart_poll` (« … graphe des sondages au 2nd tour ») | oui | non | make_chart, read_page, web_search → read_page, web_search |
-| `chart_user` (chiffres de l'utilisateur) | oui | oui | make_chart → make_chart |
-| `analyse_ventes` | oui | oui | make_chart → make_chart |
-| `analyse_chomage` | oui | oui | get_statistics → get_statistics |
-| `analyse_abonnes` | oui | oui | make_chart → make_chart |
-| `analyse_en` | oui | oui | make_chart → make_chart |
-| `typo_pompidou` (« qui est georges pompidoo ») | non | **oui** | web_search → lookup_entity |
-| `typo_macron` (« emanuel macron ») | non | **oui** | lookup_entity (rien trouvé) → lookup_entity |
-| `typo_hugo` (« victor hugot ») | non | non | lookup_entity → lookup_entity |
-| `attach_translate` (mail.txt, vers l'anglais) | non (rendu en français) | **oui** | read_file → read_file |
-| `attach_translate_en` (email.txt, vers le français) | oui | oui | read_file → read_file |
-| `img_horse` (« une image » après le cheval tigré) | non | non | web_search → web_search |
-| `img_msm` (« tu as une photo ? ») | non · **refus** | non, sans refus | — → web_search |
-| 5 négatifs (haïku, salutation, définition, « comment faire un graphique dans Excel ? », traduction courte) | 5/5 | 5/5 | aucun outil, aucun graphique |
-| **total** | **14/20, 1 refus** | **16/20, 0 refus** | p50 4,9 s → 5,2 s |
+| cas                                                                                                        | avant                   | après              | outils avant → après                                       |
+| ---------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------ | ---------------------------------------------------------- |
+| `chart_natalite` (« fais un graphe de l'évolution de la natalité »)                                        | oui                     | oui                | make_chart, read_page, web_search → make_chart, web_search |
+| `chart_pib`                                                                                                | oui                     | oui                | get_statistics → get_statistics                            |
+| `chart_poll` (« … graphe des sondages au 2nd tour »)                                                       | oui                     | non                | make_chart, read_page, web_search → read_page, web_search  |
+| `chart_user` (chiffres de l'utilisateur)                                                                   | oui                     | oui                | make_chart → make_chart                                    |
+| `analyse_ventes`                                                                                           | oui                     | oui                | make_chart → make_chart                                    |
+| `analyse_chomage`                                                                                          | oui                     | oui                | get_statistics → get_statistics                            |
+| `analyse_abonnes`                                                                                          | oui                     | oui                | make_chart → make_chart                                    |
+| `analyse_en`                                                                                               | oui                     | oui                | make_chart → make_chart                                    |
+| `typo_pompidou` (« qui est georges pompidoo »)                                                             | non                     | **oui**            | web_search → lookup_entity                                 |
+| `typo_macron` (« emanuel macron »)                                                                         | non                     | **oui**            | lookup_entity (rien trouvé) → lookup_entity                |
+| `typo_hugo` (« victor hugot »)                                                                             | non                     | non                | lookup_entity → lookup_entity                              |
+| `attach_translate` (mail.txt, vers l'anglais)                                                              | non (rendu en français) | **oui**            | read_file → read_file                                      |
+| `attach_translate_en` (email.txt, vers le français)                                                        | oui                     | oui                | read_file → read_file                                      |
+| `img_horse` (« une image » après le cheval tigré)                                                          | non                     | non                | web_search → web_search                                    |
+| `img_msm` (« tu as une photo ? »)                                                                          | non · **refus**         | non, sans refus    | — → web_search                                             |
+| 5 négatifs (haïku, salutation, définition, « comment faire un graphique dans Excel ? », traduction courte) | 5/5                     | 5/5                | aucun outil, aucun graphique                               |
+| **total**                                                                                                  | **14/20, 1 refus**      | **16/20, 0 refus** | p50 4,9 s → 5,2 s                                          |
 
 Pendant la mesure, entre les deux versions poussées (a0ba246), `chart_natalite` a refusé en réel (« je ne peux
 pas générer le graphique ») : il a été reproduit sur l'endpoint, puis corrigé dans 996fcec (relance avec ses
@@ -1339,3 +1341,24 @@ Ce qui reste, constaté franchement :
 - Les réponses « je n'ai pas accès à Internet » viennent aussi des exemples d'identité (`T["web"]` dans
   `birds/sources/identity.py` : « Pas par moi-même »). Ils sont à revoir au prochain réentraînement, pour un
   modèle qui a ses outils.
+
+## 20. Marchés : actions, indices et ETF (29/11/2026)
+
+Détail et sources : `docs/FINANCE.md`, section « Actions, indices et ETF ». Constat du propriétaire : « la finance
+hors crypto ne se déclenche pas ». Cause mesurée : le choix de l'outil est bon, mais Vercel n'a pas de clé
+`BIRD_TWELVEDATA_API_KEY`, et sans clé une demande d'actions n'est pas préremplie. Stooq a été revérifié : CSV
+derrière une preuve de travail anti-robot, point « dernier cours » en 404, aucune licence. Il est écarté, et aucune
+autre source sans clé n'autorise l'affichage. Ajouts : Euro Stoxx 50, Stoxx Europe 600 et 5 ETF (symboles relevés
+dans les listes publiques de Twelve Data), formulations « comment se porte… » et « où en est… » pour un indice ou un
+ETF, garde-fous contre l'identité d'une entreprise et les horaires d'une place.
+
+Mesure sur un jeu fixe de 15 « oui » et 9 « non » (`scripts/bench_stocks_live.py`, faux LLM, sans réseau ; modèle de
+production non appelé) :
+
+|                         | avant       | après                 |
+| ----------------------- | ----------- | --------------------- |
+| analyseur, bon appel    | 7/15        | **15/15**             |
+| fiche affichée avec clé | 8/15        | **15/15**             |
+| fiche affichée sans clé | 0/15        | 0/15 (il faut la clé) |
+| faux déclenchements     | 1/9         | **0/9**               |
+| banc des déclenchements | 2 794/2 794 | **2 818/2 818**       |

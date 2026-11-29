@@ -866,7 +866,8 @@ def create_app(
         found = [x for x in found if (urlsplit(str(x.get("url") or "")).hostname or "").count(".") >= 1]
         keep = [{"title": str(x.get("title") or "")[:300], "url": str(x.get("url") or "")[:2000],
                  "snippet": str(x.get("snippet") or "")[:1000]} for x in found[: body.n]]  # fmt: skip
-        return {"results": keep, "via": getattr(engine, "last", {}).get("backend") or "bird"}
+        last = getattr(engine, "last", {}) or {}
+        return {"results": keep, "via": last.get("backend") or "bird", "label": str(last.get("label") or "")[:40]}
 
     @app.post("/api/tool")
     def run_tool(body: ToolBody, request: Request) -> dict:

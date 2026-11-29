@@ -142,6 +142,8 @@ def items() -> list[dict]:
     out += [_item("finance", q, "yes", fi, {"tool": "get_quote", "args": a}) for q, a in FI.FINANCE_YES]
     out += [_item("finance", q, "no", fi) for q in FI.FINANCE_NO]
     out += [_item("finance_router", q, "yes", fi, {"tool": "get_quote", "args": a}) for q, a in FI.FINANCE_ROUTER_YES]
+    out += [_item("finance_stocks", q, "yes", fi, {"tool": "get_quote", "args": a}) for q, a in FI.STOCKS_YES]
+    out += [_item("finance_stocks", q, "no", fi) for q in FI.STOCKS_NO]
     for fam, yes, no in (("agent", B.AGENT_YES, B.AGENT_NO), ("office_agent", B.OFFICE_AGENT_YES, B.OFFICE_AGENT_NO),
                          ("agent_study", B.STUDY_YES, B.STUDY_NO)):  # fmt: skip
         out += [_item(fam, q, "yes", [], None, agent=True) for q in yes]

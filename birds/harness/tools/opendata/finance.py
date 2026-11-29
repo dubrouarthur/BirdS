@@ -36,7 +36,7 @@ from birds.harness.guard import ToolError
 from birds.harness.tools.chart import MAX_CHARTS, MAX_ROWS, normalize_chart
 
 from . import http
-from .markets import MAX_SYMBOLS, Instrument, find_all, fx_pair, resolve
+from .markets import INSTRUMENTS, MAX_SYMBOLS, Instrument, find_all, fx_pair, resolve, unlisted
 
 RANGES = {"1m": 31, "6m": 183, "1y": 366, "5y": 5 * 366}
 RANGE_WORDS = {
@@ -65,8 +65,17 @@ ECB_SRC = {"label": "BCE — taux de référence", "label_en": "ECB — referenc
                           "usage_policy.en.html"}  # fmt: skip
 
 # when the day's session is over (local time of the home market, with a few minutes for the closing auction)
-_CLOSE = {"XPAR": ("Europe/Paris", 17, 40), "XETR": ("Europe/Berlin", 17, 40), "XLON": ("Europe/London", 16, 40),
-          "XNGS": ("America/New_York", 16, 5), "XNYS": ("America/New_York", 16, 5), "XJPX": ("Asia/Tokyo", 15, 35)}  # fmt: skip
+_CLOSE = {
+    "XPAR": ("Europe/Paris", 17, 40),
+    "XETR": ("Europe/Berlin", 17, 40),
+    "XLON": ("Europe/London", 16, 40),
+    "XNGS": ("America/New_York", 16, 5),
+    "XNYS": ("America/New_York", 16, 5),
+    "XJPX": ("Asia/Tokyo", 15, 35),
+    "XNMS": ("America/New_York", 16, 5),
+    "ARCX": ("America/New_York", 16, 5),
+    "XSWX": ("Europe/Zurich", 17, 55),
+}  # fmt: skip  (XSWX: the STOXX indices, computed until 17:50 CET)
 
 # « dois-je acheter », « faut-il vendre », « should I buy »: the card says it gives no advice, the model gives none
 ADVICE = re.compile(
@@ -303,6 +312,8 @@ def _asks(items: list[dict], rng: str, lang: str) -> list[str]:
     names = " et ".join(i["name"] for i in items) if fr else " and ".join(i["name"] for i in items)
     if any(i["kind"] == "equity" for i in items):  # « Apple » alone is a brand: the ask names the share
         names = f"cours de {names}" if fr else f"{names} stock"
+    elif any(i["kind"] == "etf" for i in items):  # a fund: its price, never « stock »
+        names = f"cours de {names}" if fr else f"{names} price"
     first = items[0]
     out = []
     crypto = any(i["kind"] == "crypto" for i in items)
@@ -319,7 +330,12 @@ def _asks(items: list[dict], rng: str, lang: str) -> list[str]:
             if first.get("mic") in ("XNGS", "XNYS"):
                 other = "microsoft" if first["key"] != "microsoft" else "apple"
         elif first["kind"] == "index":
-            other = "dax" if first["key"] != "dax" else "cac40"
+            other = {"cac40": "eurostoxx50", "eurostoxx50": "cac40", "stoxx600": "eurostoxx50"}.get(
+                first["key"], "cac40"
+            )
+            other = "dax" if first["key"] == "cac40" and "eurostoxx50" in keys else other
+        elif first["kind"] == "etf":  # an ETF beside the index it tracks, or its US twin
+            other = {"c40": "cac40", "spy": "qqq", "qqq": "spy"}.get(first["key"])
         elif first["kind"] == "crypto":
             other = "ethereum" if first["key"] != "ethereum" else "bitcoin"
         from .markets import INSTRUMENTS
@@ -349,6 +365,15 @@ def instruments_of(args: dict) -> list[Instrument]:
             got = find_all(p)
             inst = got[0] if len(got) == 1 else None
         if inst is None:
+            un = unlisted(p)
+            if un is not None:  # « S&P 500 », « Nasdaq »: the index itself is not in the licensed feed's list
+                etf = (
+                    f"; Bird can show {INSTRUMENTS[un].name}, an ETF (a fund) that tracks it (never call it the index)"
+                    if un
+                    else ""
+                )
+                raise ToolError(f"the {http.clean(p, 40)} index is not in the licensed feed's index list{etf}: say so, "
+                                "never give a level for the index")  # fmt: skip
             raise ToolError(f"'{http.clean(p, 40)}' is not in Bird's list of quoted instruments (CAC 40 and large "
                             "US shares, main indices, bitcoin and main crypto-assets, ECB currencies): say so, "
                             "never guess a ticker or a price")  # fmt: skip
@@ -416,7 +441,7 @@ def get_quote(args: dict, ctx) -> str:
     now_prices = _gecko_now(ctx, cryptos, vs) if cryptos else {}
     for inst in insts:
         try:
-            if inst.kind in ("equity", "index"):
+            if inst.kind in ("equity", "index", "etf"):
                 rows, meta = _twelve(ctx, inst, days)
             elif inst.kind == "crypto":
                 rows, meta = _gecko(ctx, inst, days, vs)
@@ -529,7 +554,8 @@ def get_quote(args: dict, ctx) -> str:
     out = _result(items, compare, rng, missing, rng_note, advice, n_src, lang)
     if failed:
         out += (" Sans données ici : " if lang == "fr" else " No data here: ") + "; ".join(
-            f"{i.name} ({http.clean(why, 90)})" for i, why in failed)
+            f"{i.name} ({http.clean(why, 90)})" for i, why in failed
+        )
         widget["unavailable"] = [i.name for i, _ in failed]
     return out
 
@@ -537,7 +563,7 @@ def get_quote(args: dict, ctx) -> str:
 def _sources(items: list[dict], lang: str) -> list[dict]:
     out = []
     for i in items:
-        s = TWELVE_SRC if i["kind"] in ("equity", "index") else GECKO_SRC if i["kind"] == "crypto" else ECB_SRC
+        s = TWELVE_SRC if i["kind"] in ("equity", "index", "etf") else GECKO_SRC if i["kind"] == "crypto" else ECB_SRC
         e = {"label": s.get("label_en", s["label"]) if lang == "en" else s["label"], "url": s["url"],
              "license": s.get("license_en", s["license"]) if lang == "en" else s["license"],
              "license_url": s["license_url"]}  # fmt: skip
@@ -553,13 +579,16 @@ def _result(items, compare, rng, missing, rng_note, advice, n_src, lang) -> str:
     for i in items:
         cur = f" {i['currency']}" if i["kind"] != "fx" else ""
         sign = "+" if (i["change_pct"] or 0) > 0 else ""
-        base = {"24h": ("sur 24 h", "over 24 h"), "prev_ref": ("depuis le taux précédent", "from the previous rate")}.get(
-            i["change_base"], ("par rapport à la clôture précédente", "from the previous close"))[0 if fr else 1]
+        base = {
+            "24h": ("sur 24 h", "over 24 h"),
+            "prev_ref": ("depuis le taux précédent", "from the previous rate"),
+        }.get(i["change_base"], ("par rapport à la clôture précédente", "from the previous close"))[0 if fr else 1]
         pp = f"{'+' if (i['period_pct'] or 0) > 0 else ''}{fmt(i['period_pct'], lang, 2)} %"
+        name = f"{i['name']} (ETF)" if i["kind"] == "etf" and "ETF" not in i["name"] else i["name"]
         facts.append(
-            f"{i['name']} : {fmt(i['last'], lang)}{cur} ({asof_text(i, lang)}), {sign}{fmt(i['change_pct'], lang, 2)} % "
+            f"{name} : {fmt(i['last'], lang)}{cur} ({asof_text(i, lang)}), {sign}{fmt(i['change_pct'], lang, 2)} % "
             f"{base} ; {pp} sur {rw} (plus haut {fmt(i['high'], lang)}, plus bas {fmt(i['low'], lang)})" if fr else
-            f"{i['name']}: {fmt(i['last'], lang)}{cur} ({asof_text(i, lang)}), {sign}{fmt(i['change_pct'], lang, 2)} % "
+            f"{name}: {fmt(i['last'], lang)}{cur} ({asof_text(i, lang)}), {sign}{fmt(i['change_pct'], lang, 2)} % "
             f"{base}; {pp} over {rw} (high {fmt(i['high'], lang)}, low {fmt(i['low'], lang)})")  # fmt: skip
     cites = "".join(f"[{n}]" for n in n_src)
     if fr:

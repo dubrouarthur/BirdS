@@ -333,7 +333,8 @@ async function model(browser, opts) {
   check(
     !acts.includes("try-demo") &&
       acts.includes("notify") &&
-      acts.includes("retry"),
+      acts.includes("retry") &&
+      acts.includes("use-local"),
     `${tag}: actions ${acts.join(", ")}`,
   );
   await p.screenshot({ path: path.join(SHOTS, `model-paused-${tag}.png`) });

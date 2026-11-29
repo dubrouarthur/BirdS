@@ -38,7 +38,8 @@ PAIR_HEADER = "x-bird-pair"
 OPEN_PATHS = frozenset({"/api/health", "/api/local/pair"})
 IMAGE_PATHS = frozenset({"/api/img", "/api/map", "/api/icon"})  # signed by this process: no header on <img>
 ALLOW_HEADERS = "accept, content-type, x-bird-mode, x-bird-lang, x-bird-pair"
-ALLOW_METHODS = "GET, POST"
+ALLOW_METHODS = "GET, POST, DELETE"  # DELETE: « Retirer » an allowed folder (Mon ordinateur)
+FOLDERS_PATH = "/api/local/folders"
 # Crockford base32 without the look-alikes (no I, L, O, U, 0, 1): 30 symbols, 8 of them = 39 bits, typed once
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
 CODE_LEN = 8
@@ -132,6 +133,8 @@ class LocalConfig:
     # person before a site reaches their local network) needs no code; --require-code asks for it anyway
     require_code: bool = False
     trusted: tuple[str, ...] = DEFAULT_ORIGINS  # the origins that need no code (Bird's hosted chat; tests add theirs)
+    # « Mon ordinateur »: the folders the person allows Bird to read (birds/web/local_folders.py); None = in memory
+    folders_file: Path | None = None
     extra: dict = field(default_factory=dict)
 
     def public(self, paired: bool) -> dict:
@@ -163,6 +166,8 @@ def install(app, cfg: LocalConfig) -> None:
         # reached only with a valid code (the guard below checks it first)
         return {"ok": True, **cfg.public(True)}
 
+    install_folders(app, cfg)
+
     @app.middleware("http")
     async def bird_local_guard(request: Request, call_next):
         if not host_ok(request.headers.get("host"), cfg.port):
@@ -181,6 +186,10 @@ def install(app, cfg: LocalConfig) -> None:
                 return PlainTextResponse("too many requests", status_code=429)
             return Response(status_code=204, headers=preflight_headers(origin, request.headers))
         api = path.startswith("/api/")
+        # a change of the allowed folders is a JSON call (a CORS preflight for any other site), never a plain form
+        if path == FOLDERS_PATH and request.method in ("POST", "DELETE"):
+            if not (request.headers.get("content-type") or "").lower().startswith("application/json"):
+                return refuse(415, "json_required", "application/json expected", origin if cross else None)
         # another site may link to the app (a navigation) or show its signed pictures, never call its API blind
         if api and not kind and site in ("cross-site", "same-site") and path not in IMAGE_PATHS:
             return PlainTextResponse("cross-site request refused", status_code=403)
@@ -200,7 +209,9 @@ def install(app, cfg: LocalConfig) -> None:
             if request.headers.get(PAIR_HEADER) and not paired and not fails.allow("pair", now):
                 locked_until[0] = now + 60
             if now < locked_until[0]:
-                return refuse(429, "pair_locked", "too many wrong pairing codes, wait a minute", origin if cross else None)
+                return refuse(
+                    429, "pair_locked", "too many wrong pairing codes, wait a minute", origin if cross else None
+                )
             if not paired:
                 given = bool(request.headers.get(PAIR_HEADER))
                 return refuse(401, "pair_invalid" if given else "pair_required", "a valid pairing code is required",
@@ -214,6 +225,53 @@ def install(app, cfg: LocalConfig) -> None:
         if path in IMAGE_PATHS:  # the hosted page shows them in <img>: readable by other origins, they are pictures
             response.headers["Cross-Origin-Resource-Policy"] = "cross-origin"
         return response
+
+
+# ---------------------------------------------------------------- « Mon ordinateur »: the allowed folders
+
+
+def install_folders(app, cfg: LocalConfig) -> None:
+    """``GET/POST/DELETE /api/local/folders``: list, allow, remove a folder Bird may read (read only, this machine).
+
+    Reached only through the guard (the hosted chat's origin, the page served here, or the code). Only Bird local
+    calls this: the hosted deployment has no such route, says nothing of it to the model and shows no panel."""
+    from fastapi.responses import JSONResponse
+    from starlette.concurrency import run_in_threadpool
+
+    from .local_folders import FolderRefused, FolderStore
+
+    store = FolderStore(cfg.folders_file)
+    app.state.bird_local_folders = store
+
+    def answer(method: str, body, lang: str) -> JSONResponse:
+        raw = str(body.get("path") or "") if isinstance(body, dict) else ""
+        try:
+            if method == "GET":
+                return JSONResponse(store.public())
+            if method == "POST":
+                item = store.add(raw)
+                return JSONResponse({"ok": True, "added": item.public(store.system), **store.public()})
+            if not store.remove(raw):
+                raise FolderRefused("not_found")
+            return JSONResponse({"ok": True, **store.public()})
+        except FolderRefused as e:
+            msg = e.message(lang, example=store.public()["example"])
+            status = 404 if e.code == "not_found" else 400
+            return JSONResponse({"detail": {"code": e.code, "message": msg}}, status_code=status)
+
+    async def folders(request) -> JSONResponse:
+        body = None
+        if request.method != "GET":
+            try:
+                body = await request.json()
+            except ValueError:
+                body = None
+        lang = "en" if (request.headers.get("x-bird-lang") or "").lower().startswith("en") else "fr"
+        # a folder on a slow disk or a network share never holds the server: the checks run in a thread
+        return await run_in_threadpool(answer, request.method, body, lang)
+
+    # a plain route (no FastAPI injection): the request is read here, the guard above already let it in
+    app.router.add_route(FOLDERS_PATH, folders, methods=["GET", "POST", "DELETE"], include_in_schema=False)
 
 
 # ---------------------------------------------------------------- the user's model server (vLLM)

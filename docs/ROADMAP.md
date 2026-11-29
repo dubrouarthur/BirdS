@@ -117,6 +117,54 @@ Format : nom — pourquoi — source — effort.
 
 ## Plus tard
 
+- **Bird local « sur mon ordinateur »** (demande du propriétaire, 29/11 ; esprit agent de bureau local) : Bird
+  travaille directement sur les fichiers de la personne, sans que rien ne quitte sa machine.
+  - Accès : la personne choisit des **dossiers autorisés** (lecture seule par défaut), visibles en puces dans le chat
+    et révocables ; rien hors de ces dossiers, jamais les dossiers système ni les secrets (.ssh, mots de passe).
+  - Outils, par ordre : chercher des fichiers (nom, type, date, contenu ; index local), lire et résumer PDF/Word/Excel/
+    PowerPoint (déjà su par `read_file`), comparer deux versions, trouver doublons et gros fichiers ; puis écrire dans
+    un dossier « Bird » (rapports, diapos, tableaux) ; puis ranger/renommer/déplacer.
+  - Garde-fous : toute action qui modifie montre son plan (liste avant/après) et attend « Valider » ; corbeille au lieu
+    de supprimer ; journal et « Annuler » ; contenu des fichiers traité comme des données (le garde d'injection
+    existant) ; pas de commande système sans accord explicite et bac à sable.
+  - Interface : carte « Fichiers trouvés » (aperçu, « Ouvrir », « Afficher dans le dossier »), progression visible,
+    panneau « Mon ordinateur » dans les Réglages.
+  - Règle du projet : chaque outil = une entrée de catalogue + des exemples d'entraînement + des cas d'évaluation
+    (le petit modèle doit choisir l'outil lui-même), mesurés avant/après ; d'abord sur une vraie machine de test.
+  - Fait (29/11, étape 1) : **dossiers autorisés** — `~/.bird/folders.json` (0600), `--folder`, API locale
+    `/api/local/folders` derrière la garde, refus des racines, du dossier personnel, des dossiers système et des
+    secrets (WSL : chemins Windows traduits), suggestion Documents sans accord implicite, panneau Réglages « Mon
+    ordinateur · bêta » et puce « 2 dossiers » (Bird local seulement ; rien côté hébergé). Aucun outil n'est encore
+    annoncé au modèle : banc des déclenchements inchangé, 2794/2794 avant et après. Suite : chercher des fichiers.
+  - Décidé (29/11, propriétaire) : ce mode s'appelle **« mode sécurisé »**. C'est le **seul** mode qui accède au PC,
+    et ses conversations **ne sortent jamais** du mode sécurisé (aucun transfert vers Bird local ni vers le mode en
+    ligne ; on peut y entrer avec une conversation, jamais en ressortir avec). Étude en cours : OpenClaw et autres
+    agents locaux, isolation (lecteur de fichiers séparé, sans réseau, sandboxé par OS).
+  - Décidé (29/11, propriétaire) après l'audit de sécurité (`secaudit`, 14 failles confirmées) : **« Mon ordinateur »
+    en mode tout en local**, une option cliquable depuis le chat qui ouvre la page servie par Bird local (127.0.0.1,
+    avec le secret d'appairage) ; la page hébergée n'accède jamais aux dossiers ni aux fichiers. Une conversation qui
+    a lu un fichier est **hors ligne par défaut** : aucune recherche, page, image ou e-mail ne sort sans une carte
+    « Autoriser une fois / Refuser » montrant l'adresse et le texte exacts. Lecture par descripteur (safefs), jamais
+    de secrets, jamais d'écriture dans les dossiers de la personne. Prérequis : lots 0-5 du durcissement, puis
+    `find_files` (carte « Fichiers trouvés ») + catalogue, exemples, évaluations, red team.
+- **Bird local au plus près du mode en ligne** (propriétaire, 29/11) : ce qui dépend des clés serveur (photos Pexels,
+  Twelve Data, Brave, Wikimedia Enterprise) passe par des **relais** de bird-s.vercel.app, comme la recherche web
+  (`/api/search/relay`) : la clé reste sur Vercel, Bird local n'envoie que la requête ; limites par adresse et par
+  jour contre l'abus (puis par compte avec les abonnements), réponse filtrée côté serveur, source marquée « via Bird ».
+  En « Mon ordinateur », un relais est une sortie comme une autre : carte d'accord une fois un fichier lu.
+- **Wikipédia sans dépendance** : Wikimedia Enterprise (compte gratuit, 50 000 requêtes/mois) en **dernier recours**
+  après l'Action API et l'API REST, signalé « via Wikimedia Enterprise » dans la source ; plus tard, copie Kiwix
+  auto-hébergée (Railway, ZIM français sans images ≈ 12 Go, volume ≥ 15 Go, `BIRD_KIWIX_URL`).
+
+- **Comptes, quotas et abonnements** (demande du propriétaire, 29/11). Aujourd'hui : une limite par minute contre les
+  abus, ni compte ni quota. À faire : définir les quotas (par exemple N messages par jour pour un visiteur anonyme, plus
+  pour un compte gratuit, illimité ou presque pour un abonnement), des comptes (connexion simple, données minimales,
+  RGPD), le suivi de consommation côté serveur, puis des abonnements (paiement par un prestataire conforme). Quand un
+  quota est atteint, la carte propose déjà « Passer sur Bird local · bêta » (comme pour un modèle en pause, une
+  limite atteinte ou un serveur injoignable) : la liberté d'installer le modèle chez soi est l'alternative.
+- SearXNG installé avec Bird local sur l'ordinateur (recherche 100 % locale, sans passer par le chat web) : à
+  écrire et tester sur une vraie machine ; aujourd'hui Bird local passe par la recherche du chat web (relais).
+
 - Ultra recherche (bêta, comptes autorisés) : des centaines d'itérations par tranches reprises, journal forensique,
   garde-fous RGPD (pas de profilage de personnes privées).
 - Connecteurs (`docs/research/connectors-design-2026-11.md`) : correctifs de sécurité d'abord, puis Microsoft 365 en lecture.

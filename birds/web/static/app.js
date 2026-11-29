@@ -98,6 +98,7 @@ import {
   renderLocalStrip,
   useLocal,
 } from "./local.js"; // Bird local (docs/LOCAL.md)
+import { foldersShown, loadFolders, renderFoldersChip } from "./folders.js"; // « Mon ordinateur · bêta »
 import { loadAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
 let planTimer = 0; // the plan card's countdown (Auto, high confidence)
 let teamDone = false; // a team finished while the tab was hidden: « ✓ » in the tab title
@@ -1693,6 +1694,12 @@ function syncStatusLine(ms = modelState()) {
       !state.health?.modes?.server &&
       h("button", { class: "link", type: "button", text: t("status.demo"), onclick: () => useDemoNow() })) ||
       "",
+    // a paused hosted model: Bird on the person's computer can take over (where Bird local is offered)
+    (ms === "down" &&
+      localOffered() &&
+      activeMode() !== "local" &&
+      h("button", { class: "link", type: "button", text: t("error.uselocal"), onclick: () => useLocalNow() })) ||
+      "",
   );
 }
 
@@ -1705,6 +1712,17 @@ function useDemoNow(turn) {
   const i = turn ? state.conv?.turns.indexOf(turn) : -1;
   if (i >= 0 && i === state.conv.turns.length - 1) regenerate(i);
   else input().focus({ preventScroll: true });
+}
+
+/** « Passer sur Bird local » from a paused or limited hosted model: connected in one click when it runs (the last
+ *  message then goes to the person's computer), else its install card in the settings. */
+function useLocalNow(turn) {
+  useLocal({ onPrefs: refreshAll }).then((r) => {
+    if (r !== "ok") return showLocalSettings();
+    stopWaiting(false);
+    const i = turn ? state.conv?.turns.indexOf(turn) : -1;
+    if (i >= 0 && i === state.conv.turns.length - 1) regenerate(i);
+  });
 }
 
 let waitTimer = 0;
@@ -3664,8 +3682,30 @@ function showLocalSettings() {
   state.localPanel = true;
   showModelSettings();
 }
-const localStrip = () =>
+const localStrip = () => {
   renderLocalStrip({ onPrefs: refreshAll, onSettings: showLocalSettings });
+  syncFolders();
+};
+
+// « Mon ordinateur · bêta »: the chip « 2 dossiers » above the message box, only when linked to Bird local (or on
+// the page it serves); a new link (connect, disconnect) asks Bird local again, the hosted chat alone asks nothing
+let foldersFor = null;
+function syncFolders() {
+  const key = foldersShown() ? `${activeMode()}|${state.prefs.localBase || ""}` : null;
+  if (key !== foldersFor) {
+    foldersFor = key;
+    state.localFolders = undefined;
+    if (key) loadFolders().then(foldersChip);
+  }
+  foldersChip();
+}
+const foldersChip = () => renderFoldersChip({ onOpen: showComputerSettings });
+function showComputerSettings() {
+  showView("settings");
+  const panel = document.getElementById("settings-computer");
+  panel?.scrollIntoView({ block: "start" });
+  document.getElementById("set-computer-title")?.focus({ preventScroll: true });
+}
 
 function refreshAll() {
   applyTheme();
@@ -3738,6 +3778,7 @@ async function init() {
     onResume: resumeTask,
     onNotify: askNotify,
     onTryDemo: (turn) => useDemoNow(turn),
+    onUseLocal: (turn) => useLocalNow(turn),
     onWaitModel: (turn) => waitForModel(turn),
     onStopWait: () => stopWaiting(),
   });
@@ -3803,6 +3844,7 @@ async function init() {
     headers: requestHeaders,
   });
   setViewHooks({
+    onFolders: () => foldersChip(),
     onPrefs: () => {
       // the Settings switch, only when it is the switch that changed (a theme or language change keeps the bird):
       // off is the hummingbird (no reasoning); on again gives the choice back to Bird
