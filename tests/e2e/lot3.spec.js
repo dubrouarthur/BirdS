@@ -278,24 +278,19 @@ async function ask(page, text) {
       ].filter((j) => w.includes(j));
     });
     ok(!jargon.length, `no jargon in Réglages (${jargon})`);
-    await page.click("#nav-about");
-    await page.waitForTimeout(300);
+    // « À propos » opens Bird's About site (owner's choice, 29/11) when the deployment serves it
+    const siteUrl = await page.evaluate(async () => (await (await fetch("/api/health")).json()).site_url);
+    await Promise.all([
+      siteUrl ? page.waitForURL(/\/a-propos\//) : page.waitForTimeout(300),
+      page.click("#nav-about"),
+    ]);
     ok(
-      await page.evaluate(
-        () =>
-          !document.getElementById("view-about").hidden &&
-          location.pathname === "/",
-      ),
-      "À propos stays in the app",
+      siteUrl
+        ? (await page.evaluate(() => location.pathname)).startsWith("/a-propos/")
+        : await page.evaluate(() => !document.getElementById("view-about").hidden),
+      "À propos opens the About site (or the in-app page without one)",
     );
-    const site = page.locator("#view-about-body a[target=_blank]", {
-      hasText: "Bird Models",
-    });
-    if (await site.count())
-      ok(
-        (await site.getAttribute("rel")) === "noopener",
-        "the corporate site opens in a new tab",
-      );
+    if (siteUrl) await page.goBack();
     ok(!errors.length, `desktop: no page error ${errors.join(" ")}`);
     await ctx.close();
   }

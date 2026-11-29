@@ -3545,9 +3545,15 @@ function bind() {
     ["nav-settings", "settings"],
   ])
     $(id).addEventListener("click", () => showView(view));
-  // « À propos » stays in the app (where your data goes, the model, the licences); the corporate site is one link
-  // there, in a new tab: leaving here would cut an answer being written (SET-02)
-  $("nav-about").addEventListener("click", () => showView("about"));
+  // « À propos » opens Bird's own About site (the owner's choice, 29/11): in this tab when nothing is being written,
+  // in a new tab while an answer streams (leaving would cut it, SET-02); the in-app page stays the fallback (no site)
+  $("nav-about").addEventListener("click", () => {
+    const site = state.health?.site_url;
+    if (!site) return showView("about");
+    const url = state.prefs.lang === "en" ? `${site.replace(/\/$/, "")}/en/` : site;
+    if (state.busy) window.open(url, "_blank", "noopener");
+    else location.assign(url);
+  });
   $("btn-jump").addEventListener("click", () => scrollToEnd(true));
   document.addEventListener("visibilitychange", syncTitle);
   scroller().addEventListener(
