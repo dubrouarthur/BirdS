@@ -70,7 +70,7 @@ test("follow-up chips depend on what the answer is", () => {
   const card = (day, day_kind) => suggestions({ widgets: [{ type: "weather", day, day_kind, place: { name: "Lyon" } }] });
   assert.deepEqual(card("2026-11-24", "tomorrow").map((s) => [s.label, s.prompt]), [["Et après-demain ?", "et après-demain à Lyon ?"], ["Ce week-end", "et ce week-end à Lyon ?"]]);
   assert.deepEqual(card("2026-11-23", "today").map((s) => s.label), ["Et demain ?", "Ce week-end"]);
-  assert.deepEqual(card("2026-11-27", "date").map((s) => [s.label, s.prompt]), [["Et le lendemain ?", "et le samedi 28 novembre à Lyon ?"]]);
+  assert.deepEqual(card("2026-11-27", "date").map((s) => [s.label, s.prompt]), [["Et le lendemain ?", "et le samedi 28 novembre à Lyon ?"], ["Ce week-end", "et ce week-end à Lyon ?"]]); // 2 next steps (CLAUDE.md)
   const places = suggestions({ widgets: [{ type: "places", places: [{ name: "Gare de Lyon" }] }] });
   assert.equal(places[0].prompt, "itinéraire pour aller à Gare de Lyon");
   const mail = suggestions({ draft_email: { to: "a@b.fr" } });

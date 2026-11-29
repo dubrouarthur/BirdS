@@ -91,8 +91,8 @@ export function suggestions(answer) {
           weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
         add(L("Et le lendemain ?", "And the next day?"), L(`et le ${day}${where} ?`, `what about ${day}${where}?`));
       }
-      if (kind === "today" || kind === "tomorrow")
-        add(L("Ce week-end", "This weekend"), L(`et ce week-end${where} ?`, `what about this weekend${where}?`));
+      // every forecast offers two next steps, a dated one too (the demo's recorded forecast is dated, TURN-15)
+      add(L("Ce week-end", "This weekend"), L(`et ce week-end${where} ?`, `what about this weekend${where}?`));
       // no « Restaurants autour » under a forecast: Bird's own next steps fill the row
     } else if (w.type === "places" && (w.places || []).length) {
       const p = w.places[0];
