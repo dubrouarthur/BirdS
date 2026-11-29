@@ -1,0 +1,24 @@
+#!/bin/sh
+# A stand-in for zenity in the end-to-end tests (tests/e2e/local_folders.spec.js, bird_local.spec.js): Bird local's
+# real code path (birds/web/local_dialogs.py) runs it as it would run zenity. The test writes its answers in the file
+# $BIRD_E2E_DIALOG: line 1, the folder the person « chooses » (or « cancel »); line 2, « yes » or « no » to the
+# question. Each call is logged next to it (.log) so the test sees which window was opened.
+f="${BIRD_E2E_DIALOG:?}"
+choice=$(sed -n 1p "$f")
+answer=$(sed -n 2p "$f")
+for a in "$@"; do
+  case "$a" in
+    --file-selection)
+      echo "pick" >>"$f.log"
+      [ "$choice" = cancel ] && exit 1
+      printf '%s\n' "$choice"
+      exit 0
+      ;;
+    --question)
+      echo "question" >>"$f.log"
+      [ "$answer" = yes ] && exit 0
+      exit 1
+      ;;
+  esac
+done
+exit 2

@@ -9,3 +9,4 @@ dist/
 .claude/worktrees/
 .venv
 tests/e2e/shots/
+/shots/

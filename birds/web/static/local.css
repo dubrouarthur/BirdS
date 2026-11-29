@@ -323,7 +323,8 @@
   overflow-wrap: anywhere;
 }
 
-/* « Mon ordinateur · bêta » (folders.js): the allowed folders in Réglages, the chip above the message box */
+/* « Mon ordinateur · bêta » (folders.js): the folders Bird may read in Réglages, the chip above the message box.
+   Few things on screen: one sentence, one button, the shortcuts; the list once there is one; one line on safety. */
 .lf-panel h3 {
   display: flex;
   align-items: center;
@@ -343,33 +344,122 @@
   background: var(--eco-soft);
   color: var(--eco);
 }
+.lf-lead {
+  max-inline-size: 52ch;
+  margin: 2px 0 16px;
+  color: var(--ink-2);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.lf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+.lf-pick {
+  min-block-size: 44px;
+  padding-inline: 18px;
+}
+.lf-pick-spin {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.lf-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lf-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 44px;
+  padding: 0 14px 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 0.88rem/1 var(--sans);
+  cursor: pointer;
+}
+.lf-shortcut .icon {
+  inline-size: 15px;
+  block-size: 15px;
+  color: var(--muted);
+}
+.lf-shortcut:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+.lf-shortcut:focus-visible,
+.lf-link:focus-visible,
+.lf-remove:focus-visible,
+.lf-pick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lf-shortcut:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.lf-note {
+  margin: 10px 0 0;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.lf-note:empty {
+  display: none;
+}
+.lf-note.is-error {
+  color: var(--danger-ink);
+}
 .lf-list {
   display: grid;
-  gap: 0;
-  margin: 4px 0 0;
+  margin: 2px 0 16px;
   padding: 0;
   list-style: none;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
 }
-.lf-item,
-.lf-suggest {
+.lf-item {
   display: flex;
   align-items: center;
   gap: 12px;
   min-inline-size: 0;
-  padding: 10px 8px 10px 14px;
+  min-block-size: 60px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 11px;
 }
 .lf-item + .lf-item {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
   border-block-start: 1px solid var(--line);
+}
+.lf-item.is-new {
+  animation: lf-new 1.6s ease-out;
+}
+@keyframes lf-new {
+  from {
+    background: var(--eco-soft);
+  }
+  to {
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lf-item.is-new {
+    animation: none;
+  }
 }
 .lf-icon {
   display: grid;
   flex: none;
   place-items: center;
-  inline-size: 34px;
-  block-size: 34px;
+  inline-size: 36px;
+  block-size: 36px;
   border-radius: 9px;
   background: var(--eco-soft);
   color: var(--eco);
@@ -389,10 +479,26 @@
   color: var(--ink);
   overflow-wrap: anywhere;
 }
-.lf-path {
-  font: 0.8rem/1.4 var(--mono, ui-monospace, monospace);
+.lf-meta {
+  display: flex;
+  gap: 6px;
+  min-inline-size: 0;
   color: var(--muted);
-  overflow-wrap: anywhere;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.lf-path {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis; /* a long path shortens itself, the number of files stays */
+}
+.lf-files {
+  flex: none;
+}
+.lf-files::before {
+  content: "·";
+  margin-inline-end: 6px;
 }
 .lf-item.is-missing .lf-icon {
   background: var(--surface-2);
@@ -400,9 +506,118 @@
 }
 .lf-remove {
   flex: none;
-  min-block-size: 40px;
+  min-block-size: 44px;
+  color: var(--ink-2);
+  opacity: 0;
+  transition: opacity 0.12s ease;
 }
-.lf-none,
+.lf-item:hover .lf-remove,
+.lf-item:focus-within .lf-remove {
+  opacity: 1;
+}
+.lf-remove .icon {
+  display: none;
+}
+@media (hover: none) {
+  .lf-remove {
+    opacity: 1; /* touch screens have no hover: the button is always there */
+  }
+}
+.lf-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: 500 0.88rem/1.3 var(--sans);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.lf-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+.lf-link .icon {
+  inline-size: 14px;
+  block-size: 14px;
+  transform: rotate(90deg);
+  transition: transform 0.15s ease;
+}
+.lf-link .icon.is-open {
+  transform: rotate(-90deg);
+}
+.lf-manual-wrap {
+  margin-block-start: 6px;
+}
+.lf-manual[hidden],
+.lf-more[hidden] {
+  display: none;
+}
+.lf-manual {
+  display: grid;
+  gap: 6px;
+  max-inline-size: 560px;
+}
+.lf-manual .btn {
+  min-block-size: 44px;
+}
+.lf-input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 44px;
+}
+.lf-nowindow p {
+  margin: 0 0 8px;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+.lf-nowindow code {
+  display: block;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.lf-safety {
+  margin-block-start: 14px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--line);
+}
+.lf-safety-line {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+.lf-safety-line > .icon {
+  inline-size: 15px;
+  block-size: 15px;
+  margin-inline-end: 6px;
+  vertical-align: -3px;
+  color: var(--eco);
+}
+.lf-safety-line .lf-link {
+  min-block-size: 0;
+  padding-block: 12px; /* a 44 px target without a taller line */
+  margin-block: -12px;
+  font-size: 0.84rem;
+  vertical-align: baseline;
+}
+.lf-more {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  list-style: disc;
+  padding-inline-start: 22px;
+  color: var(--ink-2);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
 .lf-down {
   margin: 4px 0 0;
   padding: 12px 14px;
@@ -411,46 +626,18 @@
   color: var(--ink-2);
   font-size: 0.92rem;
 }
-.lf-suggest {
-  margin-block-start: 10px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-2);
-}
-.lf-suggest .lf-icon {
-  background: var(--surface);
-}
-.lf-suggest .btn {
-  flex: none;
-}
-.lf-add {
-  margin-block-start: 14px;
-}
-.lf-add-title {
-  margin: 0 0 6px;
-  font-size: 0.95rem;
-}
-.lf-input {
-  flex: 1;
-  min-inline-size: 0;
-}
-.lf-add .local-err:empty {
-  display: none;
-}
-.lf-never {
-  margin-block-start: 14px;
-}
 @media (max-width: 480px) {
-  .lf-item,
-  .lf-suggest {
-    flex-wrap: wrap;
-    padding-inline-end: 10px;
+  .lf-pick {
+    inline-size: 100%;
+    justify-content: center;
   }
-  .lf-suggest .lf-text {
-    flex-basis: calc(100% - 46px);
+  .lf-remove {
+    inline-size: 44px;
+    padding: 0;
+    justify-content: center;
   }
-  .lf-suggest .btn {
-    margin-inline-start: 46px;
+  .lf-remove .icon {
+    display: block; /* a phone: the bin alone, its name for screen readers */
   }
   .lf-remove .btn-label {
     position: absolute;
@@ -459,9 +646,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-  .lf-item {
-    flex-wrap: nowrap;
   }
 }
 

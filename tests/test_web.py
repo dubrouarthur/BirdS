@@ -736,7 +736,9 @@ def test_static_payload_budget():
     # and lot 3 (lazy loading, export / import, the settings and footprint rework: ~+20 kB raw); the first screen
     # itself got lighter: the canvas, widgets, charts and editor are loaded on first need (lazy.js)
     # and the ETF label of the quote card (+305 bytes, 29/11/2026: the branch stood 87 bytes under the old cap)
-    assert total < 1_862_000, f"static payload is {total} bytes"  # measured 1 860 218 (29/11/2026)
+    # and « Mon ordinateur » redone around the system's own folder chooser (shortcuts, list with files and « Annuler »,
+    # one safety line, FR/EN: +14 kB raw, 29/11/2026)
+    assert total < 1_877_000, f"static payload is {total} bytes"  # measured 1 874 572 (29/11/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
