@@ -49,7 +49,7 @@ test("meta names the level and who chose it", () => {
   assert.deepEqual(R.flightMetaKeys({ level: "faucon", auto: true }), ["rf.level.faucon.label", "rf.by.bird"]);
   assert.deepEqual(R.flightMetaKeys({ level: "faucon", auto: false }), ["rf.level.faucon.label", "rf.by.you"]);
   assert.deepEqual(R.flightMetaKeys({ level: "albatros", source: "crew" }), ["rf.level.albatros.label", "rf.by.crew"]);
-  assert.deepEqual(R.flightMetaKeys({ level: "faucon", auto: true, source: "demo" }), ["rf.level.faucon.label", "rf.by.demo"]);
+  assert.deepEqual(R.flightMetaKeys({ level: "faucon", auto: true, source: "demo" }), ["rf.level.faucon.label"]); // the demo is said once (TURN-15)
 });
 
 test("every string in French and English, every key used exists", () => {

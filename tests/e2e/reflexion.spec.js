@@ -129,7 +129,14 @@ async function newConv(page) {
     if (sum < 2) problems.push(`${name}: summary lines ${sum}`);
     const facts = await flight.locator(".rf-facts").innerText();
     if (!/calculs refaits par Bird : tous justes/.test(facts)) problems.push(`${name}: facts « ${facts} »`);
-    if (!(await flight.locator("details.rf-full").count())) problems.push(`${name}: no full reasoning`);
+    // « Voir la réflexion complète » only when it says more than the summary (TURN-11: the demo's repeats it)
+    const fullSaysMore = await last.evaluate((el) => {
+      const flat = (s) => String(s || "").toLowerCase().replace(/[\s•·\-–—*]+/g, " ").trim();
+      const sum = flat([...el.querySelectorAll(".rf-sum li")].map((li) => li.textContent).join(" "));
+      const full = flat(el.querySelector(".rf-full .reasoning-body")?.textContent);
+      return !full || (full !== sum && !sum.includes(full));
+    });
+    if (!fullSaysMore) problems.push(`${name}: the full reasoning repeats the summary`);
     // the arrival plays once per answer (redraws drop the class): read it on a copy that carries it
     const anim = await flight.evaluate((el) => {
       const copy = el.cloneNode(true);
@@ -161,11 +168,12 @@ async function newConv(page) {
     await send(page, CALC);
     last = page.locator(".turn-bird").last();
     const meta2 = (await last.locator(".rf-flight .rf-meta").innerText().catch(() => "")).trim();
-    if (meta2 !== "Précis · choix de la démo") problems.push(`${name}: auto meta « ${meta2} »`);
+    // the demo is said once (the pill, the welcome note): not « choix de la démo » on each answer (TURN-15)
+    if (meta2 !== "Précis") problems.push(`${name}: auto meta « ${meta2} »`);
     await send(page, "bonjour");
     last = page.locator(".turn-bird").last();
-    const line3 = (await last.locator(".rf-flight .rf-line").innerText().catch(() => "")).trim();
-    if (line3 !== "Bird a pris son vol en Colibri") problems.push(`${name}: bonjour « ${line3} »`);
+    // an instant answer has no flight line: nothing was thought (TURN-05)
+    if (await last.locator(".rf-flight").count()) problems.push(`${name}: bonjour shows a flight line`);
     if (await last.locator("details.rf-full").count()) problems.push(`${name}: Colibri shows a reasoning`);
     const [sw2, cw2] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
     if (sw2 > cw2 + 1) problems.push(`${name}: horizontal scroll ${sw2} > ${cw2}`);

@@ -61,6 +61,8 @@ export function flightFacts(rf) {
 /** The muted line after the bird's name: its label, and who chose it. */
 export function flightMetaKeys(rf) {
   if (!rf || !LEVELS.includes(rf.level)) return [];
-  const who = rf.source === "crew" ? "rf.by.crew" : rf.source === "demo" ? "rf.by.demo" : rf.auto ? "rf.by.bird" : "rf.by.you";
+  // the demo is said once, by the pill and the welcome note (TURN-15): not again on every answer
+  if (rf.source === "demo") return [`rf.level.${rf.level}.label`];
+  const who = rf.source === "crew" ? "rf.by.crew" : rf.auto ? "rf.by.bird" : "rf.by.you";
   return [`rf.level.${rf.level}.label`, who];
 }

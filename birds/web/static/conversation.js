@@ -11,8 +11,8 @@ for (const [lang, strings] of Object.entries(CONVERSATION_STRINGS)) Object.assig
 /** conversation.css, linked once (index.html links it too; a missing link never leaves these parts unstyled). */
 export function ensureStyles() {
   if (typeof document === "undefined") return;
-  if (document.querySelector('link[href$="/static/conversation.css"]')) return;
-  document.head.append(h("link", { rel: "stylesheet", href: "/static/conversation.css" }));
+  if (document.querySelector('link[href$="/conversation.css"], link[data-bundle~="conversation.css"]')) return;
+  document.head.append(h("link", { rel: "stylesheet", href: new URL("./conversation.css", import.meta.url).href }));
 }
 
 // ------------------------------------------------------------------ « ‹ 1/2 › »
@@ -231,16 +231,17 @@ let skipPop = 0; // popstate events caused by closedLayer (history.go), not by t
 
 function push(layer) {
   try {
-    history.pushState({ birdLayer: layer.name, depth: layers.length }, "");
+    // a layer with an address (#reglages…) carries it, even when its entry is pushed late (after a drawer closed)
+    history.pushState({ birdLayer: layer.name, depth: layers.length }, "", layer.url || undefined);
     layer.pushed = true;
   } catch {
     /* sandboxed frame: the layer still works */
   }
 }
 
-export function openLayer(name, close) {
+export function openLayer(name, close, url = "") {
   if (typeof history === "undefined" || layers.some((l) => l.name === name)) return;
-  const layer = { name, close, pushed: false };
+  const layer = { name, close, pushed: false, url };
   layers.push(layer);
   if (!skipPop) push(layer); // else pushed once the pending history.go has landed (popstate below)
 }
