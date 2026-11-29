@@ -225,7 +225,7 @@ async function foldersFlow(page, cfg, apiCalls) {
       await openModelSettings(page);
       if ((await page.locator("#settings-model .mode-local").count()) !== 1) problems.push(`${cfg.name}: no Bird local choice`);
       const title = await page.locator(".mode-local .mode-title").innerText();
-      if (!/Bird local \(votre machine\) · bêta/.test(title)) problems.push(`${cfg.name}: local choice title « ${title} »`);
+      if (!/Bird local · bêta/.test(title)) problems.push(`${cfg.name}: local choice title « ${title} »`);
       await chooseLocal(page);
       const down = page.locator('#local-panel [data-local="down"]');
       if (!(await down.count())) problems.push(`${cfg.name}: no « ne répond pas » card with Bird local stopped`);

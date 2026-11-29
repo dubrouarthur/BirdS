@@ -60,3 +60,18 @@ def test_the_relay_is_rate_limited_and_never_relays_itself(hosted):
     assert codes[:30] == [200] * 30 and codes[30:] == [429, 429]
     local = TestClient(create_app(Settings(rate_limit=1000, demo_delay=0.0, search_relay_url="https://bird-s.vercel.app")))
     assert local.post("/api/search/relay", json={"q": "x"}).status_code == 404
+
+
+def test_the_step_names_the_real_engine_through_the_relay():
+    """« c'est quel moteur de recherche ? » — the step badge read « Bird »: it says « SearXNG · via Bird »."""
+    def handler(request):
+        return httpx.Response(200, json={"results": [{"title": "t", "url": "https://a.fr/", "snippet": "s"}],
+                                         "via": "searxng", "label": "SearXNG"})  # fmt: skip
+
+    b = S.RelayBackend("https://bird-s.vercel.app", httpx.Client(transport=httpx.MockTransport(handler)))
+    b.search("lessive", 3, "fr")
+    assert b.last["label"] == "SearXNG · via Bird"
+    chain = S.FallbackSearch(b, S.WikipediaBackend(httpx.Client()))
+    chain.primary = b
+    chain.search("lessive", 3, "fr")
+    assert chain.last["label"] == "SearXNG · via Bird"

@@ -9,7 +9,7 @@ export const LOCAL_CMDS = {
 export const LOCAL_STRINGS = {
   fr: {
     "local.name": "Bird local",
-    "local.mode": "Bird local (votre machine) · bêta",
+    "local.mode": "Bird local · bêta",
     "local.mode.hint":
       "Bird tourne sur votre ordinateur : vos conversations ne quittent pas votre machine.",
     "local.connect": "Se connecter au Bird local",
@@ -114,7 +114,7 @@ export const LOCAL_STRINGS = {
   },
   en: {
     "local.name": "Bird local",
-    "local.mode": "Bird local (your machine) · beta",
+    "local.mode": "Bird local · beta",
     "local.mode.hint":
       "Bird runs on your computer: your conversations never leave your machine.",
     "local.connect": "Connect to Bird local",
