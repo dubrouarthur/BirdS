@@ -30,6 +30,7 @@ import {
 } from "./core.js";
 import { mountFootprintPage, recordFootprint } from "./footprint.js";
 import { footprintNote, localOffered, localPanel } from "./local.js";
+import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: only when linked to Bird local
 import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
 
 let hooks = {};
@@ -1311,6 +1312,8 @@ export function renderSettings() {
           accessInput,
         ),
     ),
+    // « Mon ordinateur · bêta »: the folders Bird local may read (never on the hosted chat alone)
+    foldersPanel({ onChange: () => hooks.onFolders?.() }),
     toolsPanel(),
     h(
       "section",

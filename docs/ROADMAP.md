@@ -131,6 +131,11 @@ Format : nom — pourquoi — source — effort.
     panneau « Mon ordinateur » dans les Réglages.
   - Règle du projet : chaque outil = une entrée de catalogue + des exemples d'entraînement + des cas d'évaluation
     (le petit modèle doit choisir l'outil lui-même), mesurés avant/après ; d'abord sur une vraie machine de test.
+  - Fait (29/11, étape 1) : **dossiers autorisés** — `~/.bird/folders.json` (0600), `--folder`, API locale
+    `/api/local/folders` derrière la garde, refus des racines, du dossier personnel, des dossiers système et des
+    secrets (WSL : chemins Windows traduits), suggestion Documents sans accord implicite, panneau Réglages « Mon
+    ordinateur · bêta » et puce « 2 dossiers » (Bird local seulement ; rien côté hébergé). Aucun outil n'est encore
+    annoncé au modèle : banc des déclenchements inchangé, 2794/2794 avant et après. Suite : chercher des fichiers.
 
 - **Comptes, quotas et abonnements** (demande du propriétaire, 29/11). Aujourd'hui : une limite par minute contre les
   abus, ni compte ni quota. À faire : définir les quotas (par exemple N messages par jour pour un visiteur anonyme, plus
