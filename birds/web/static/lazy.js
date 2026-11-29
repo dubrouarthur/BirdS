@@ -8,6 +8,12 @@ export const mods = {}; // { canvas, widgets, chart, editor } once loaded
 let loading = null;
 const waiting = new Set();
 const first = []; // set-up calls (lazy.init), run before anyone else uses the modules
+let failed = () => {}; // told once per failed load (lazy.onFail): offline, or a deployment that replaced the files
+
+/** `fn(error)` when a load fails; the next `load()` tries again. */
+export function onFail(fn) {
+  failed = fn;
+}
 
 function sheet(name) {
   const href = new URL(`./${name}`, import.meta.url).href; // versioned like this file (birds/web/assets.py)
@@ -26,8 +32,8 @@ function sheet(name) {
   });
 }
 
-/** Load everything once; resolves with `mods`. */
-export function load() {
+/** Load everything once; resolves with `mods`. `quiet`: a failure is not told (the idle preload). */
+export function load(quiet = false) {
   loading ||= Promise.all([
     import("./canvas.js"),
     import("./widgets.js"),
@@ -42,6 +48,10 @@ export function load() {
     waiting.clear();
     for (const call of calls) call(mods);
     return mods;
+  }, (err) => {
+    loading = null; // a failed import is not kept: the next need asks again
+    if (!quiet) failed(err);
+    throw err;
   });
   return loading;
 }
@@ -58,14 +68,14 @@ export function init(fn) {
 export function whenReady(fn) {
   if (ready()) return fn(mods);
   waiting.add(fn);
-  load();
+  load().catch(() => {}); // told through onFail; the waiting calls run at the next successful load
   return undefined;
 }
 
 /** Ask for them when the page is idle: the first answer or the canvas never waits. */
 export function soon() {
   if (typeof window === "undefined") return;
-  const go = () => load().catch(() => {});
+  const go = () => load(true).catch(() => {});
   if ("requestIdleCallback" in window)
     window.requestIdleCallback(go, { timeout: 2500 });
   else setTimeout(go, 1200);

@@ -5,7 +5,7 @@
 // Mount hooks (the only places other modules call in):
 //   turns.js  fullReceipt()     -> footprintAnswer(usage, conv, { onOpenPage })
 //   views.js  renderFootprint() -> mountFootprintPage(body, { scope, usages }) ; ledgerAdd() -> recordFootprint(usage)
-import { h, state, store, t } from "./core.js";
+import { h, icon, state, store, t } from "./core.js";
 import { confirmDialog } from "./conversation.js"; // the app's own confirmation (SET-05)
 import * as F from "./footprint-data.js";
 import { FOOTPRINT_STRINGS } from "./footprint-i18n.js";
@@ -985,7 +985,7 @@ function methodTable() {
   return h(
     "details",
     { class: "panel fp-method", "data-fp": "method" },
-    h("summary", { text: t("footprint.method.title") }),
+    h("summary", null, icon("chevron", "chev"), h("span", { text: t("footprint.method.title") })), // a fold says it opens
     h("p", { class: "hint", text: t("footprint.method.p") }),
     h(
       "div",
@@ -1037,7 +1037,7 @@ export function mountFootprintPage(body, { scope, usages, rerender }) {
   const all = h(
     "details",
     { class: "fp-all", "data-fp": "all" },
-    h("summary", { text: t("footprint.all.title") }),
+    h("summary", null, icon("chevron", "chev"), h("span", { text: t("footprint.all.title") })), // a fold says it opens
     h("div", { class: "page-body fp-all-body" }, rest),
   );
   // FP-01: the person's figures first, under the scope switch, and the chart per answer (energy, or the tokens of

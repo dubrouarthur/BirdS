@@ -37,6 +37,19 @@ STATIC_DIR = Path(__file__).parent / "static"
 SITE_DIR = Path(__file__).resolve().parents[2] / "site"  # corporate site, served under /a-propos/
 
 
+class _PageGZip:
+    """GZip for the pages and static files only: /api/ answers go out as they are written."""
+
+    def __init__(self, app) -> None:
+        self.app, self.gzip = app, GZipMiddleware(app, minimum_size=1024)
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and not scope["path"].startswith("/api/"):
+            await self.gzip(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
 def csp_for(local_port: int | None) -> str:
     """The app's CSP. The one exception to « no other origin »: Bird local, the user's own machine, on its exact
     loopback origins (connect for the API, img for its signed pictures); nothing wider, no other port."""
@@ -530,8 +543,9 @@ def create_app(
     img_cache = ImageCache()
 
     app = FastAPI(title="Bird", docs_url=None, redoc_url=None, openapi_url=None)
-    # the first screen's files travel compressed (Starlette never compresses the SSE stream of /api/chat)
-    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    # the first screen's files travel compressed; never /api/ (the SSE stream of /api/chat must not be buffered,
+    # whatever the installed Starlette excludes on its own)
+    app.add_middleware(_PageGZip)
     app.state.settings, app.state.demo, app.state.server_backend = s, demo, server
     # upstream client for /api/img: a fresh one per image (no cookie jar survives); tests swap in a mock transport
     app.state.image_client = lambda: image_client(s)

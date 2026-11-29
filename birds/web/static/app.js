@@ -2202,7 +2202,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
             : null, // checked when drawn
       };
       if (event.plan !== undefined) turn.plan = cleanPlan(event.plan); // the final checklist, or none
-      lazy.mods.canvas.onAnswer(conv, turn, event.canvas);
+      lazy.mods.canvas?.onAnswer(conv, turn, event.canvas);
       turn.files.push(...(event.files || []));
       turn.text = "";
       announce(t("live.answer"));
@@ -2233,7 +2233,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     }
     case "canvas":
     case "canvas_media":
-      if (!lazy.mods.canvas.onEvent(conv, turn, event)) return;
+      if (!lazy.mods.canvas?.onEvent(conv, turn, event)) return;
       if (event.type === "canvas" && event.phase === "final") saveConv(conv); // a reload keeps each version
       break;
     case "agent_research": {
@@ -2365,7 +2365,8 @@ async function runTurn(turn, extra = {}) {
     extra = rest;
     if (!conv.cid) conv.cid = randomId();
     if (!conv.lang) conv.lang = state.prefs.lang === "en" ? "en" : "fr"; // pinned for the conversation
-    await lazy.load(); // already there most often (asked for when the page was idle)
+    // already there most often (asked for when the page was idle); without it the message still goes
+    await lazy.load().catch(() => null);
     const docs = conv.attachments.filter((a) => a.content && !a.lost);
     // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
     const lastUser = conv.turns.filter((x) => x.role === "user").pop();
@@ -2392,7 +2393,7 @@ async function runTurn(turn, extra = {}) {
         fresh: brought.has(name),
         ...(ocr && encoding === "base64" ? { ocr } : {}),
       })),
-      ...lazy.mods.canvas.payload(conv), // the artifact open in the canvas, so « ajoute une slide » changes it
+      ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
       ...extra,
     };
     const response = await fetch("/api/chat", {
@@ -3782,6 +3783,10 @@ async function init() {
         store.set("bird.side", keep);
       },
     }),
+  );
+  // a module that cannot load (offline, or a newer deployment replaced the files): say how to get it back
+  lazy.onFail(() =>
+    toast(t("lazy.failed"), "error", { action: { label: t("lazy.reload"), run: () => location.reload() } }),
   );
   lazy.soon();
   setModuleHooks({

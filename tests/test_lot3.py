@@ -51,6 +51,15 @@ def test_versioned_files_are_immutable_and_compressed(client):
     assert plain.status_code == 200 and "must-revalidate" in plain.headers["cache-control"]
 
 
+def test_the_chat_stream_is_never_compressed(client):
+    # a gzipped SSE stream is buffered until the end: the answer would arrive all at once
+    with client.stream("POST", "/api/chat", json={"messages": [{"role": "user", "content": "Bonjour"}], "lang": "fr"},
+                       headers={"x-bird-mode": "demo", "accept-encoding": "gzip"}) as r:  # fmt: skip
+        assert r.status_code == 200 and "content-encoding" not in r.headers
+    big = client.get("/api/health", headers={"accept-encoding": "gzip"})
+    assert "content-encoding" not in big.headers
+
+
 def test_versioned_route_stays_inside_static(client):
     ver = assets.version()
     for bad in ("../server.py", "..%2Fserver.py", "%2e%2e/server.py", "nope.js"):

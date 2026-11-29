@@ -8716,6 +8716,9 @@ ol.a4-list > li::before {
 }
 .fp-all > summary,
 .fp-method > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-weight: 600;
   color: var(--ink-2);
   cursor: pointer;
@@ -11205,4 +11208,14 @@ body:has(#dock:not([hidden])) .toasts {
 .side-search[hidden],
 #btn-new[hidden] {
   display: none;
+}
+/* lot 3 review: the folds of the footprint and the « À propos » buttons keep 44 px targets on a touch screen */
+@media (pointer: coarse) {
+  .fp-all > summary,
+  .fp-method > summary {
+    padding-block: 10px; /* 26 px of text: 44 px or more to tap */
+  }
+  .about-intro .btn {
+    min-block-size: 44px;
+  }
 }
