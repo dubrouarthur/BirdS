@@ -676,6 +676,10 @@
   color: var(--muted);
   background: none;
 }
+.rf-now.rf-off .rf-opt-name,
+.rf-now.rf-off svg {
+  opacity: 0.55;
+}
 .rf-scale > .rf-off {
   opacity: 0.5;
 }

@@ -156,9 +156,18 @@ def history_budget(fitted: Fit, level: str, *, max_tokens: int, history_tokens: 
 # ---------------------------------------------------------------- measuring the person's model server
 
 
-def read_context(models_body: dict | None, props_body: dict | None, model: str | None) -> tuple[int | None, str]:
+def read_context(models_body: dict | None, props_body: dict | None, model: str | None,
+                 ps_body: dict | None = None) -> tuple[int | None, str]:  # fmt: skip
     """(context, where it was read): vLLM's ``max_model_len`` for the served model, else llama.cpp's ``n_ctx``
-    (``/props``: per slot, the real one; never ``n_ctx_train``, the training context, larger than what was started)."""
+    (``/props``: per slot, the real one; never ``n_ctx_train``, the training context, larger than what was started),
+    else Ollama's ``context_length`` of the loaded model (``/api/ps``: the one it runs with, not the model's maximum).
+    Nothing said (LM Studio, an older server): None, no rule on the context until a refusal tells it (llm.py)."""
+    if isinstance(ps_body, dict):
+        for m in ps_body.get("models") or []:
+            if isinstance(m, dict) and (model is None or model in (m.get("name"), m.get("model"))):
+                v = m.get("context_length")
+                if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+                    return v, "ollama"
     for m in (models_body or {}).get("data", []) if isinstance(models_body, dict) else []:
         if isinstance(m, dict) and (model is None or m.get("id") == model):
             v = m.get("max_model_len")
@@ -194,6 +203,7 @@ class LocalModel:
         self.speeds: list[float] = []
         self.checked_at = -1e9
         self.reachable = True
+        self.restarted = False  # a new start seen by probe_context: the background refresh measures the speed again
         self._lock = threading.Lock()
         self._busy = False
         self.llm = None
@@ -220,22 +230,29 @@ class LocalModel:
         root = self.base_url[: -len("/v1")] if self.base_url.endswith("/v1") else self.base_url
         with httpx.Client(timeout=timeout, transport=self.transport, trust_env=False, follow_redirects=False) as http:
             models, up = self._get(http, self.base_url + "/models")
-            props = None
             ctx, src = read_context(models, None, self.model)
             if ctx is None and up:
                 props, _ = self._get(http, root + "/props")
                 ctx, src = read_context(models, props, self.model)
+            if ctx is None and up:
+                ps, _ = self._get(http, root + "/api/ps")
+                ctx, src = read_context(None, None, self.model, ps)
+        self.current_context()  # a refusal llm.py learnt since the last read: kept unless the server restarted
         was_down = not self.reachable
         with self._lock:
             self.reachable, self.checked_at = up, time.monotonic()
+            # another start of the server (seen down, or another context): what an old refusal said no longer holds,
+            # and the speed is measured again (perhaps another card or other settings)
+            restarted = (up and was_down) or (ctx is not None and self.context is not None and ctx != self.context)
             if ctx is not None:
                 if ctx != self.context:
-                    self.learnt = None  # another start of the server: what an old refusal said no longer holds
+                    self.learnt = None
                 self.context, self.source = ctx, src
+            if restarted:
+                self.speeds.clear()
+            self.restarted = self.restarted or restarted
         if self.llm is not None and ctx is not None:
             self.llm.context_limit = ctx if self.learnt is None else min(ctx, self.learnt)
-        if up and was_down:
-            self.speeds.clear()  # perhaps another card or other settings: measured again
         return ctx
 
     def probe_speed(self, generate=None) -> float | None:
@@ -284,9 +301,9 @@ class LocalModel:
 
         def run():
             try:
-                was_down = not self.reachable
                 self.probe_context()
-                if was_down and self.reachable:
+                if self.restarted and self.reachable:
+                    self.restarted = False
                     self.probe_speed()
             finally:
                 with self._lock:

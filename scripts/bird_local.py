@@ -214,6 +214,8 @@ def measure(app, s, status: local.VllmStatus, args: argparse.Namespace):
         cap.attach(llm)
         if not args.skip_speed_check:
             cap.probe_speed()
+            if cap.context is None:
+                cap.probe_context()  # Ollama says the context of a loaded model only: the short generation loaded it
     return cap
 
 

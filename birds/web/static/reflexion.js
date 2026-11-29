@@ -183,9 +183,17 @@ function syncMenu() {
     else ui.ticks[i].removeAttribute("aria-disabled");
   });
   if (ui.refused && reasonText(ui.refused)) {
+    // the bird asked for, named, greyed, with its reason (the choice itself has not moved)
+    const r = ui.refused;
     ui.now.hidden = false;
-    ui.nowHint.textContent = `${valueText(ui.refused)} · ${reasonText(ui.refused)}`;
+    ui.now.dataset.level = r;
+    ui.nowIcon.dataset.drawn = r;
+    ui.nowIcon.replaceChildren(birdIcon(r));
+    ui.nowName.textContent = nameOf(r);
+    ui.nowLabel.textContent = ` · ${t(`rf.level.${r}.label`)}`;
+    ui.nowHint.textContent = reasonText(r);
   }
+  ui.now.classList.toggle("rf-off", !!(ui.refused && reasonText(ui.refused)));
   ui.range.setAttribute("aria-describedby", isLimited(lim) ? "rf-now-hint rf-local-note" : "rf-now-hint");
   if (ui.flyer.dataset.drawn !== key) {
     const first = !ui.flyer.dataset.drawn;
@@ -209,11 +217,18 @@ function pick(key) {
   if (picker.ui) picker.ui.refused = null; // said once, at the attempt: the next move shows the bird's own hint
 }
 
-/** A bird under the slider: chosen, or, on a Bird local that cannot hold it, its reason in the hint. */
+/** A bird under the slider: chosen, or, on a Bird local that cannot hold it (aria-disabled), only its reason in the
+ *  hint: nothing chosen, nothing stored, so the person's own bird comes back with the hosted model. */
 function tick(key) {
-  const got = clampLevel(key, limits());
-  if (picker.ui) picker.ui.refused = got === key ? null : key;
-  pick(got);
+  if (clampLevel(key, limits()) !== key) {
+    if (!picker.ui) return;
+    picker.ui.refused = key;
+    syncMenu();
+    picker.ui.refused = null;
+    return;
+  }
+  if (picker.ui) picker.ui.refused = null;
+  pick(key);
 }
 
 function onKey(e) {

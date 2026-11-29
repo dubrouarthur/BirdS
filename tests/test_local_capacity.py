@@ -6,6 +6,7 @@ measured, /api/health. Nothing changes without Bird local. docs/measures/local-r
 from __future__ import annotations
 
 import json
+import threading
 
 import httpx
 import pytest
@@ -314,3 +315,111 @@ def test_local_evaluation_cases_stay_within_what_the_server_holds():
         for picked in sorted(hosted_ok):
             c = R.decide(Routed(picked), TOK, text, levels=levels)
             assert c.level in ok and c.level in levels, (text, picked, c)
+
+
+# ---------------------------------------------------------------- red team (29/11/2026)
+
+
+def test_an_older_client_or_auto_never_reasons_where_no_level_does():
+    """« thinking » alone (no « reflexion »: an older client, a direct call) and « Auto » with Colibri the only level
+    left: the switch the canvas and the team read is off, as the level is."""
+    a, rec = local_app(4096)
+    with TestClient(a, base_url=LOCAL_URL) as client:
+        chat(client, thinking=True)
+        chat(client, reflexion="auto")
+    assert [(r.reflexion, r.thinking) for r in rec.requests] == [(None, False), ("auto", False)]
+    a, rec = local_app(8192)
+    with TestClient(a, base_url=LOCAL_URL) as client:
+        chat(client, thinking=True)
+        chat(client, reflexion="auto")
+    assert [(r.reflexion, r.thinking) for r in rec.requests] == [(None, True), ("auto", True)]
+
+
+def test_a_plan_signed_before_the_server_shrank_is_answered_without_the_team():
+    """« Lancer » on a plan card shown while the server held the team (then restarted smaller): the single agent
+    answers the request; the team never starts on a server that cannot hold it."""
+    from birds.web import tokens
+    from birds.web.server import Message
+
+    a, rec = local_app(8192)
+    msgs = [Message(role="user", content="bonjour").model_dump(exclude_none=True)]
+    conv = tokens.digest({"m": [{k: m.get(k) for k in ("role", "content", "memo", "interrupted")} for m in msgs],
+                          "a": [], "cid": None, "lang": None})  # fmt: skip
+    bind = "server:" + tokens.digest(["completions", "bird"])[:16]
+    tok = tokens.sign({"k": "crew_plan", "conv": conv, "bind": bind}, a.state.settings.signing_secret, 600)
+    with TestClient(a, base_url=LOCAL_URL) as client:
+        chat(client, reflexion="auto", agent="on", agent_plan={"token": tok, "edits": {}})
+    r = rec.requests[0]
+    assert r.agent == "off" and r.agent_plan is None
+
+
+def test_a_refusal_learnt_is_not_undone_by_the_next_probe():
+    m = C.LocalModel("http://127.0.0.1:8000/v1", "bird", transport=server(
+        {"data": [{"id": "bird", "max_model_len": 8192}]}))  # fmt: skip
+    m.probe_context()
+
+    class Llm:
+        context_limit = None
+
+        def generate(self, *a, **kw):
+            return {}
+
+    llm = Llm()
+    m.attach(llm)
+    llm.context_limit = 6000  # llm.py read a smaller context from a refusal (llama.cpp slots, say)
+    m.probe_context()  # the background refresh, before anything read the refusal
+    assert llm.context_limit == 6000 and m.current_context() == 6000
+
+
+def test_a_restart_seen_only_by_its_new_context_measures_the_speed_again():
+    """The model server restarted between two probes (never seen down) with another --max-model-len: another start,
+    the speed is measured again in the background refresh."""
+    state = {"ctx": 16384}
+
+    def handler(request):
+        return httpx.Response(200, json={"data": [{"id": "bird", "max_model_len": state["ctx"]}]})
+
+    m = C.LocalModel("http://127.0.0.1:8000/v1", "bird", transport=httpx.MockTransport(handler))
+    m.probe_context()
+    m.speeds = [50.0]
+    state["ctx"] = 8192
+    probed = []
+    m.probe_speed = lambda generate=None: probed.append(1)
+    m.checked_at = -1e9
+    m.refresh()
+    for t in threading.enumerate():
+        if t.name == "bird-local-capacity":
+            t.join(5)
+    assert m.context == 8192 and m.speeds == [] and probed == [1]
+
+
+def test_unknown_context_is_read_from_ollama():
+    """Ollama (an OpenAI server Bird local plugs into) says no max_model_len and has no /props: its /api/ps gives the
+    context the model was loaded with."""
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path)
+        if request.url.path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "bird:4b", "object": "model"}]})
+        if request.url.path == "/api/ps":
+            return httpx.Response(200, json={"models": [{"name": "other:1b", "model": "other:1b", "context_length": 2048},
+                                                        {"name": "bird:4b", "model": "bird:4b", "context_length": 4096}]})
+        return httpx.Response(404)
+
+    m = C.LocalModel("http://127.0.0.1:11434/v1", "bird:4b", transport=httpx.MockTransport(handler))
+    assert m.probe_context() == 4096 and m.source == "ollama"
+    assert m.public()["levels"] == ["colibri"]
+    # a server that says nothing: no rule on the context, a refusal teaches it (llm.context_limit)
+    m = C.LocalModel("http://127.0.0.1:1234/v1", "x", transport=server({"data": [{"id": "x"}]}))
+    assert m.probe_context() is None and m.public()["levels"] == list(R.KEYS)
+
+
+def test_each_turn_also_re_reads_the_server_in_the_background():
+    a, rec = local_app(8192)
+    cap = a.state.bird_local.capacity
+    calls = []
+    cap.refresh = lambda: calls.append(1)
+    with TestClient(a, base_url=LOCAL_URL) as client:
+        chat(client, reflexion="auto")
+    assert calls

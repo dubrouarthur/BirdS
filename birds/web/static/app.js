@@ -1369,11 +1369,12 @@ function updateComposer() {
 /** Bird local (birds/harness/capacity.py): the levels its model server holds. A bird it cannot hold gives way to
  *  « Auto » (said once, quietly); the person's own choice stays stored and comes back with the hosted model. */
 let rfAdaptedSaid = false;
+let rfPref = null; // the person's own choice in memory too: storage may be off (private window, blocked site data)
 function syncReflexionLimits() {
   const lm = activeMode() === "local" ? state.localHealth?.local_model : state.health?.local_model;
   const limits = localLimits(lm);
   state.reflexionLimits = limits;
-  const pref = normalizeChoice(store.get("bird.reflexion") || state.reflexion);
+  const pref = normalizeChoice(store.get("bird.reflexion") || rfPref || state.reflexion);
   const next = effectiveChoice(pref, limits);
   if (next === state.reflexion) return;
   state.reflexion = next;
@@ -3503,6 +3504,7 @@ function bind() {
     state.reflexion = choice;
     state.thinking = thinks(choice);
     store.set("bird.reflexion", choice);
+    rfPref = choice;
     // the Settings switch follows the bird picked, so a later Settings change never undoes this choice
     if (!!state.prefs.thinking !== state.thinking) {
       state.prefs.thinking = state.thinking;
@@ -3874,6 +3876,7 @@ async function init() {
         if (!now) state.reflexion = "colibri";
         else if (state.reflexion === "colibri") state.reflexion = "auto";
         store.set("bird.reflexion", state.reflexion);
+        rfPref = state.reflexion;
         state.thinking = thinks(state.reflexion);
       }
       prefsThinking = now;
@@ -3883,6 +3886,7 @@ async function init() {
       state.convs = [];
       state.reflexion = "auto";
       store.set("bird.reflexion", "auto");
+      rfPref = "auto";
       state.thinking = thinks(state.reflexion);
       prefsThinking = !!state.prefs.thinking;
       state.conv = newConv();

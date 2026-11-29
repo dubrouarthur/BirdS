@@ -247,13 +247,15 @@ const prefs = (lang, extra = {}) =>
       const hint = await page.locator("#rf-now-hint").innerText();
       if (!why.test(hint)) problems.push(`${name}: hint « ${hint} »`);
       const level = await page.locator("#rf-button").getAttribute("data-level");
-      if (level !== "hirondelle")
-        problems.push(`${name}: a click on Chouette gave ${level}`);
+      if (level !== "auto")
+        problems.push(`${name}: a click on the greyed Chouette chose ${level}`);
+      const stored = await page.evaluate(() => localStorage.getItem("bird.reflexion"));
+      if (stored !== "chouette")
+        problems.push(`${name}: the person's Chouette was overwritten by ${stored}`);
       await noHScroll(page, name, "reflexion menu");
       await page.waitForTimeout(600); // the popover's rise and the bird's flight are over
       await page.screenshot({ path: path.join(OUT, `lref-menu-${name}.png`) });
-      // back to Auto, then a turn: « auto » goes to the machine
-      await page.locator("#rf-auto").click();
+      // still on Auto, a turn: « auto » goes to the machine
       await page.keyboard.press("Escape");
       await page.fill("#composer-input", lang === "en" ? "Hello" : "Bonjour");
       await page.press("#composer-input", "Enter");
@@ -271,29 +273,19 @@ const prefs = (lang, extra = {}) =>
       if (!/votre machine/.test(answer))
         problems.push(`${name}: answer « ${answer.slice(0, 80)} »`);
       await page.screenshot({ path: path.join(OUT, `lref-turn-${name}.png`) });
-      await ctx.close();
 
-      // the hosted model again: the person's Chouette comes back (stored, never overwritten by the fallback)
-      const ctx2 = await browser.newContext({
-        ...opts,
-        locale: lang === "en" ? "en-GB" : "fr-FR",
-        timezoneId: "Europe/Paris",
-      });
-      await ctx2.addInitScript(init, [prefs(lang), "chouette"]);
-      const p2 = await ctx2.newPage();
-      watch(p2, `${name}-hosted`, []);
-      await p2.goto(HOSTED, { waitUntil: "networkidle" });
-      const back = await p2.locator("#rf-button").getAttribute("data-level");
-      if (back !== "chouette")
-        problems.push(
-          `${name}: hosted model shows ${back}, not the person's Chouette`,
-        );
-      await p2.click("#rf-button");
-      if (await p2.locator("#rf-menu .rf-tick.rf-off").count())
+      // the hosted model again, in the same page (the model menu): the person's Chouette comes back
+      await page.click("#btn-model");
+      await page.locator('#model-menu [data-mode="demo"]').click();
+      await page.waitForFunction(() => document.getElementById("rf-button")?.dataset.level === "chouette", null, { timeout: 8000 })
+        .catch(async () => problems.push(`${name}: hosted model shows ${await page.locator("#rf-button").getAttribute("data-level")}, not the person's Chouette`)); // prettier-ignore
+      await page.click("#rf-button");
+      await page.waitForSelector("#rf-menu:not([hidden])");
+      if (await page.locator("#rf-menu .rf-tick.rf-off").count())
         problems.push(`${name}: hosted model greys birds out`);
-      if (await p2.locator("#rf-local-note").isVisible())
+      if (await page.locator("#rf-local-note").isVisible())
         problems.push(`${name}: hosted model shows the local note`);
-      await ctx2.close();
+      await ctx.close();
     }
   } catch (e) {
     problems.push(`crash: ${e.stack || e}`);

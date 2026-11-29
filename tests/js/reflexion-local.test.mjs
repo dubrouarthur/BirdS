@@ -103,14 +103,18 @@ test("the picker greys out the birds out of reach and says why", async () => {
   const note = document.getElementById("rf-local-note");
   assert.equal(note.hidden, false);
   assert.match(note.textContent, /^Bird local\s:\sréflexion adaptée à votre carte$/);
-  // a bird out of reach: the highest one it can hold, and the reason in the hint (read aloud: aria-live)
+  // a bird out of reach (aria-disabled): nothing chosen, nothing stored (the person's own bird comes back with the
+  // hosted model), the reason in the hint (read aloud: aria-live)
   ticks[3].click();
-  assert.deepEqual(picked, ["hirondelle"]);
-  assert.match(document.getElementById("rf-now-hint").textContent, /Chouette · Approfondi · Indisponible sur ce modèle local\s:\scontexte 8\sk/);
+  assert.deepEqual(picked, []);
+  assert.equal(state.reflexion, "auto");
+  assert.match(document.getElementById("rf-now-hint").textContent, /^Indisponible sur ce modèle local\s:\scontexte 8\sk$/);
+  assert.match(menu.querySelector(".rf-now").textContent, /Chouette · Approfondi/); // the bird asked for, named
   // the slider dragged past the limit stays at Hirondelle
   const range = document.getElementById("rf-range");
   range.value = "4";
   range.dispatch("input");
+  assert.deepEqual(picked, ["hirondelle"]);
   assert.equal(state.reflexion, "hirondelle");
   assert.equal(range.value, "1");
   // back on the hosted model: nothing greyed, no note

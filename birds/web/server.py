@@ -689,7 +689,10 @@ def create_app(
     def local_fit(mode: str):
         """Bird local's policy for this turn (birds.harness.capacity.Fit), or None: the hosted deployment, the demo."""
         cap = getattr(getattr(app.state, "bird_local", None), "capacity", None)
-        return cap.fit() if cap is not None and mode == "server" else None
+        if cap is None or mode != "server":
+            return None
+        cap.refresh()  # a restarted model server is read again at the next turn too (background, at most every 30 s)
+        return cap.fit()
 
     def public_health(request: Request) -> dict:
         shown = server if server is not None else demo
@@ -1104,8 +1107,12 @@ def create_app(
             reflexion_levels = fitted.levels
             if body.reflexion is not None:
                 body.reflexion = capacity.within(body.reflexion, fitted.levels)
-            if not fitted.agent and body.agent_plan is None and body.agent_slice is None:
-                agent_mode = "off"
+            if not fitted.agent and body.agent_slice is None:
+                # a plan card shown while the server held the team (restarted smaller since): the single agent
+                # answers the request; a long task already running keeps its slices (its state is the team's)
+                agent_mode, agent_plan = "off", None
+            if body.reflexion is None and body.thinking and "hirondelle" not in fitted.levels:
+                body.thinking = False  # « thinking » alone (an older client): no reasoning where no level reasons
             history_cap = capacity.history_budget(
                 fitted, body.reflexion or ("hirondelle" if body.thinking else "colibri"), max_tokens=s.max_tokens,
                 history_tokens=s.history_tokens, msg_cap_tokens=s.history_msg_tokens,
@@ -1115,6 +1122,8 @@ def create_app(
         # Colibri (decided in the run, reflexion.decide)
         thinking = body.thinking if body.reflexion is None else body.reflexion == "auto" or (
             reflexion_mod.level(body.reflexion).thinking)  # fmt: skip
+        if body.reflexion == "auto" and reflexion_levels is not None:  # Bird local: « Auto » among what it holds
+            thinking = any(reflexion_mod.level(k).thinking for k in reflexion_mod.auto_levels(reflexion_levels))
         chat_request = ChatRequest(
             messages,
             thinking,
