@@ -2611,7 +2611,7 @@ export const STRINGS = {
     "model.state.setup": "{model}: server to set up",
     "model.setup": "to set up",
     "status.waking": "Bird is waking up, you can already type.",
-    "status.down": "Bird is taking a break. « Notify me » sends your message as soon as it is back.",
+    "status.down": "Bird is taking a break. “Notify me” sends your message as soon as it is back.",
     "status.demo": "Demo mode",
     "mm.title": "Model",
     "mm.open": "Choose the model",

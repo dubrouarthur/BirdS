@@ -294,6 +294,15 @@ async function model(browser, opts) {
       !/démo|demo/i.test(await p.locator("#model-status").innerText()),
     `${tag}: a calm line above the message box, never the demo beside a real model`,
   );
+  // production, 29/11: the line ended with the text « false », and on a phone the last row of cards went under it
+  const calm = await p.evaluate(() => {
+    const line = document.querySelector("#model-status");
+    const top = line.hidden ? document.querySelector("#composer").getBoundingClientRect().top : line.getBoundingClientRect().top;
+    const tiles = [...document.querySelectorAll("#starters > li")].filter((li) => getComputedStyle(li).display !== "none");
+    return { text: line.textContent, under: tiles.filter((li) => li.getBoundingClientRect().bottom > top + 1).length };
+  });
+  check(!/false|undefined/.test(calm.text), `${tag}: the calm line holds only words (« ${calm.text} »)`);
+  check(calm.under === 0, `${tag}: ${calm.under} card under the calm line`);
   // a paused model: an honest card, « Me prévenir » and « Réessayer »; never the demo (the owner's rule)
   p.plan = ["down"];
   await p.fill("#composer-input", "Bonjour");

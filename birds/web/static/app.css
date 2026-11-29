@@ -10954,6 +10954,13 @@ ol.a4-list > li::before {
     display: none;
   }
 }
+/* a phone with the « Bird fait une pause » line above the message box: the question over the cards gives its room,
+   so the whole grid stays above the box (production, 29/11: the last row went under the line) */
+@media (max-width: 520px) {
+  body:has(#model-status:not([hidden])) .empty .fi-try {
+    display: none;
+  }
+}
 /* the last controls under 44 px on a phone (audit script, 360 px): the conversation search and the welcome's
    « En savoir plus » (« Voir la réflexion complète »: reflexion.css; « Demander à Bird »: canvas.css) */
 @media (pointer: coarse) {

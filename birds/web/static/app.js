@@ -1458,10 +1458,12 @@ function syncStatusLine(ms = modelState()) {
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
     h("span", { text: t(ms === "down" ? "status.down" : "status.waking") }),
     // the demo never stands beside a real model (the owner's rule): only on a deployment that has none
-    ms === "down" &&
+    // (« || "" »: replaceChildren writes a bare false as the text « false », seen in production on 29/11)
+    (ms === "down" &&
       state.health?.modes?.demo &&
       !state.health?.modes?.server &&
-      h("button", { class: "link", type: "button", text: t("status.demo"), onclick: () => useDemoNow() }),
+      h("button", { class: "link", type: "button", text: t("status.demo"), onclick: () => useDemoNow() })) ||
+      "",
   );
 }
 
