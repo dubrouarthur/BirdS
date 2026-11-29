@@ -3400,3 +3400,13 @@ ol.cv-list > li::before {
     display: none;
   }
 }
+
+/* an older version is shown: read only, only « Restaurer cette version » and « Revenir à la dernière » act */
+.cv.is-old .cv-block-tools,
+.cv.is-old .cv-themes,
+.cv.is-old .cv-doc-tools {
+  display: none;
+}
+.cv.is-old .cv-ed {
+  cursor: default;
+}

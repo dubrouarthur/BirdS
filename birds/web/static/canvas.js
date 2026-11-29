@@ -181,9 +181,13 @@ function pushVersion(a, doc, label, changes = null) {
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 /** A local edit (inline text, reorder, theme…): a new version, the conversation saved, the panel redrawn. */
+/** An older version is shown: it is read only (restore it first), so no tool silently drops the versions after it. */
+const viewingOld = (a) => !!a && !a.draft && a.cur < a.versions.length - 1;
+
 function commit(mutate, label) {
   const a = art(view.aid);
   if (!a) return;
+  if (viewingOld(a)) return toast(t("cv.readonly"));
   const doc = clone(current(a));
   if (mutate(doc) === false) return;
   pushVersion(a, doc, label);
@@ -776,6 +780,7 @@ function render() {
     document.activeElement && panel.contains(document.activeElement)
       ? focusPath(document.activeElement)
       : null;
+  panel.classList.toggle("is-old", viewingOld(a)); // read only: canvas.css hides every tool
   const nbody = bodyOf(a, doc);
   const slot = nbody.querySelector?.(".cv-stage-slot");
   if (!(slot && inPlace(a, doc, nbody, slot))) {
@@ -886,7 +891,7 @@ function head(a, doc) {
                 commit((d) => {
                   if (d.theme === name) return false;
                   d.theme = name;
-                }, t("cv.label.theme")),
+                }, t("cv.label.theme.n", { name: t(`cv.theme.${name}`) })),
             }),
           ),
         )
@@ -995,6 +1000,18 @@ function status(a, doc) {
           announce(t("cv.live.version", { n: a.versions.at(-1).n }));
         },
         { "data-k": "restore" },
+      ),
+    old &&
+      button(
+        "btn-quiet btn-small cv-latest",
+        "down",
+        t("cv.back.latest"),
+        () => {
+          a.cur = a.versions.length - 1;
+          handlers.save(conv);
+          render();
+        },
+        { "data-k": "latest" },
       ),
   );
 }
@@ -1227,7 +1244,7 @@ function editable(
   });
   const start = () => {
     const a = art(view.aid);
-    if (!a || a.draft || el.isContentEditable) return;
+    if (!a || a.draft || el.isContentEditable || viewingOld(a)) return;
     const before = el.textContent;
     el.contentEditable = "plaintext-only";
     if (el.contentEditable !== "plaintext-only") el.contentEditable = "true";
@@ -1252,7 +1269,7 @@ function editable(
         el.textContent = before;
         return;
       }
-      commit((d) => setPath(d, path, value), t("cv.edited"));
+      commit((d) => setPath(d, path, value), t(/(^|:)title$/.test(String(path)) ? "cv.label.title" : "cv.label.text"));
     };
     const onBlur = () => finish(true);
     const onKey = (e) => {
