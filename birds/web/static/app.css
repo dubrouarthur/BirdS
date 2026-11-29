@@ -10933,6 +10933,18 @@ ol.a4-list > li::before {
     display: none;
   }
 }
+/* the last controls under 44 px on a phone (audit script, 360 px): the conversation search and the welcome's
+   « En savoir plus » (« Voir la réflexion complète »: reflexion.css; « Demander à Bird »: canvas.css) */
+@media (pointer: coarse) {
+  .side-search input {
+    min-block-size: 44px;
+  }
+  .w-more {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+  }
+}
 
 /* ---- Bird local on the home screen: one quiet line under the starters, never a banner */
 .local-strip {

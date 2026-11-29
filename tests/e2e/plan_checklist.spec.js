@@ -155,7 +155,7 @@ async function send(page, text) {
         problems.push(`${name}/${ask.id}: partial line ${missing}`);
       if (ask.partial) {
         const said = (await last.locator(".tplan-missing").innerText()).trim();
-        if (!/Partiellement fait : tableur manque\./.test(said))
+        if (!/Partiellement fait\s: tableur manque\./.test(said))
           problems.push(`${name}/${ask.id}: « ${said} »`);
         if (!(await plan.evaluate((el) => el.open)))
           problems.push(`${name}/${ask.id}: a partial plan is folded`);
@@ -191,7 +191,7 @@ async function send(page, text) {
         await page.waitForTimeout(150);
       }
       const said = await page.evaluate(() => window.__said.join(" | "));
-      if (!/Fait : présentation/.test(said))
+      if (!/Fait\s: présentation/.test(said))
         problems.push(
           `${name}/${ask.id}: nothing read out (${said.slice(0, 200)})`,
         );

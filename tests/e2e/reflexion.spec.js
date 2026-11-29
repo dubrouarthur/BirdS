@@ -128,7 +128,7 @@ async function newConv(page) {
     const sum = await flight.locator(".rf-sum li").count();
     if (sum < 2) problems.push(`${name}: summary lines ${sum}`);
     const facts = await flight.locator(".rf-facts").innerText();
-    if (!/calculs refaits par Bird : tous justes/.test(facts)) problems.push(`${name}: facts « ${facts} »`);
+    if (!/calculs refaits par Bird\s:\stous justes/.test(facts)) problems.push(`${name}: facts « ${facts} »`);
     if (!(await flight.locator("details.rf-full").count())) problems.push(`${name}: no full reasoning`);
     // the arrival plays once per answer (redraws drop the class): read it on a copy that carries it
     const anim = await flight.evaluate((el) => {

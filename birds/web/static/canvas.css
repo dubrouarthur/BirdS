@@ -1783,7 +1783,8 @@ ol.cv-list > li::before {
   .cv-head button:not(.cv-swatch) {
     min-block-size: 44px;
   }
-  .cv-head button:not(.cv-swatch) {
+  .cv-head button:not(.cv-swatch),
+  .cv-ask-btn {
     min-inline-size: 44px;
   }
   .cv-themes {
