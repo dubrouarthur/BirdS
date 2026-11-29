@@ -309,3 +309,31 @@ pytest complet (3 097), ruff, banc des déclenchements 2794/2794, `node --test` 
 - Déjà en échec sur `f11dda2`, même erreur (non liés à ce lot) : `canvas_docs` téléphone (sélecteur de versions caché
   dans la feuille d'outils), `conversation` m360 sombre (R4, le canevas du deck ne s'ouvre pas), `nextsteps` bureau
   sombre, `footprint` (pas de `.fp-answer` : une réponse de démo n'a pas d'énergie).
+
+### Relecture adverse du lot 3, après déploiement (29/11)
+
+Production lue (`https://bird-s.vercel.app`, version d'assets `d624498f44bf` = `cea61fd`, quelques chargements) :
+aucune erreur, aucune ressource manquante, aucune requête tierce, CSP intacte ; `/` en `no-cache`, fichiers versionnés
+en `immutable`, feuille unique gzip ; ordre « Présentation » puis « Site & mini-app » et titre gardés ; pas de démo à
+côté du modèle en pause ; offre Bird local « Bêta » sans sondage avant le clic.
+
+Corrigé :
+
+- `#reglages-modele` (et « Plus de réglages », la ligne ou la tuile Bird local quand il ne tourne pas) faisait défiler
+  la fenêtre elle-même : barre du haut hors de l'écran au-dessus d'une bande vide (193 px sur bureau, 61 px sur
+  téléphone), sans moyen de revenir (`body { overflow: hidden }`). Seul le défilement de la page bouge maintenant.
+- « Bird fait une pause… » sur téléphone : le point restait seul sur une ligne au-dessus de sa phrase (vu en
+  production). La ligne est du texte simple.
+- Un téléphone qui touche la tuile Bird local ne sonde plus 127.0.0.1 (ni invite « réseau local ») : il affiche la
+  ligne « ouvrez cette page sur votre ordinateur ».
+- « bêta » aussi sur la pastille de l'en-tête, la ligne de l'accueil et la tuile quand Bird local est utilisé.
+- Météo datée (démo) : de nouveau deux suites (« Et le lendemain ? », « Ce week-end »).
+- `canvas_docs` téléphone : la spec ouvre la feuille ⋯ avant de choisir une version (vert).
+
+Reste (non corrigé) : en échec à l'identique sur `f11dda2` (vérifié sur un serveur de cette version) : `nextsteps`
+(attend zéro puce juste après l'envoi, la démo les envoie aussitôt ; 4 configurations), `agent_mode` (« file card
+shown »), `brand` (accueil à 360 px qui défile dans sa fenêtre), `office_editor` (`.deck-stage .slide-canvas`),
+`footprint` (pas de `.fp-answer` en démo), `conversation` m360 (R4 : le canevas du deck ne s'ouvre pas seul sur
+téléphone, par choix du lot 2 — la spec attend encore l'ouverture) ; Empreinte : le chevron de « Pourquoi les petits modèles… » est à droite quand les
+autres sont à gauche ; la démo fait 7 diapositives quand on en demande 5 ; le crayon reste visible (grisé) sur un chat
+vide au téléphone ; 56 requêtes à froid.
