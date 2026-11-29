@@ -498,3 +498,30 @@ def test_classic_wikipedia_gets_its_short_retry_before_enterprise():
     out = b.search("tour Eiffel retry", 3)
     assert out and slept and "api.enterprise.wikimedia.com" not in log
     assert b.last["label"] == "Wikipédia" and "via" not in b.last
+
+
+def test_entity_picture_licence_from_the_wiki_when_commons_is_rate_limited(monkeypatch):
+    """No licence, no picture: when Commons refuses (429), the article's own wiki answers the same imageinfo
+    question (shared file repository), so the card keeps its picture with author and licence."""
+    thumb = ("https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a8/Tour_Eiffel.jpg/330px-Tour_Eiffel.jpg"
+             "?utm_source=fr.wikipedia.org")  # fmt: skip
+    meta = {"LicenseShortName": {"value": "CC BY-SA 4.0"}, "Artist": {"value": "Ada"}}
+
+    def handler(req):
+        host, q = req.url.host, parse_qs(urlsplit(str(req.url)).query)
+        if host == "commons.wikimedia.org":
+            return httpx.Response(429, headers={"retry-after": "60"})
+        if host == "fr.wikipedia.org" and q.get("prop") == ["imageinfo"]:
+            return httpx.Response(200, json={"query": {"pages": {"-1": {"imageinfo": [{"extmetadata": meta}]}}}})
+        if host == "fr.wikipedia.org" and "/rest_v1/page/summary/" in req.url.path:
+            return httpx.Response(200, json={"title": "Tour Eiffel", "extract": "Une tour.", "wikibase_item": "Q243",
+                                             "type": "standard", "thumbnail": {"source": thumb, "width": 330, "height": 611},
+                                             "content_urls": {"desktop": {"page": "https://fr.wikipedia.org/wiki/Tour_Eiffel"}}})  # fmt: skip
+        if host == "www.wikidata.org":
+            return httpx.Response(200, json={"entities": {}, "search": []})
+        return httpx.Response(404)
+
+    ctx = _ctx(handler, monkeypatch)
+    E.lookup_entity({"name": "Tour Eiffel"}, ctx)
+    img = ctx.step_info["widget"].get("image") or {}
+    assert img.get("license") == "CC BY-SA 4.0" and img.get("src", "").startswith("https://upload.wikimedia.org/")

@@ -283,15 +283,20 @@ def _image(ctx, summary: dict) -> dict | None:
     from urllib.parse import unquote
 
     fname = unquote(m.group(1))
-    try:
-        data = http.get(ctx, http.url(COMMONS_API, {"action": "query", "titles": f"File:{fname}", "prop": "imageinfo",
-                                                    "iiprop": "extmetadata", "format": "json"}))  # fmt: skip
-    except ToolError:
-        return None
-    pages = ((data or {}).get("query") or {}).get("pages") or {}
+    q = {"action": "query", "titles": f"File:{fname}", "prop": "imageinfo", "iiprop": "extmetadata", "format": "json"}
     meta = {}
-    for p in pages.values() if isinstance(pages, dict) else []:
-        meta = ((p.get("imageinfo") or [{}])[0] or {}).get("extmetadata") or {}
+    # Commons first; when it is rate limited, the article's own wiki answers the same question (shared file
+    # repository, limited separately): without a known licence there is no picture, so this twin matters
+    for api in (COMMONS_API, WP_API.format(lang=http.lang_of(ctx) if http.lang_of(ctx) in ("fr", "en") else "fr")):
+        try:
+            data = http.get(ctx, http.url(api, q))
+        except ToolError:
+            continue
+        pages = ((data or {}).get("query") or {}).get("pages") or {}
+        for p in pages.values() if isinstance(pages, dict) else []:
+            meta = ((p.get("imageinfo") or [{}])[0] or {}).get("extmetadata") or {}
+        if meta:
+            break
     lic = http.clean((meta.get("LicenseShortName") or {}).get("value"), 40)
     if not lic:
         return None
