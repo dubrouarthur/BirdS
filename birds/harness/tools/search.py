@@ -3,7 +3,9 @@
 1. SearXNG   (``searxng_url``)     self-hosted meta search engine, JSON API
 2. Brave     (``brave_api_key``)   Brave Search API, https://api.search.brave.com/res/v1/web/search
 3. Tavily    (``tavily_api_key``)  Tavily Search API, POST https://api.tavily.com/search
-4. Wikipedia (default, no key)     MediaWiki Action API of fr/en.wikipedia.org, intro extracts of the matching pages
+4. Wikipedia (default, no key)     MediaWiki Action API of fr/en.wikipedia.org, intro extracts of the matching pages,
+                                   its REST twin when one is rate limited, Wikimedia Enterprise when configured;
+                                   a hosted Kiwix copy (``BIRD_KIWIX_URL``) is asked before it when there is one
 
 Every backend has ``name`` (stable id), ``label`` (shown in the UI) and ``search(query, n, lang=...)`` returning
 ``[{"title", "url", "snippet"}]``. The backend URLs are fixed here or set by the operator, never by the model, so
@@ -17,11 +19,15 @@ import re
 
 USER_AGENT = "BirdAssistant/0.3 (bot; small work assistant{contact}) httpx"
 MAX_BYTES = 1_000_000
+CACHE_TTL = 6 * 3600.0  # a Wikipedia search answer is kept this long (process-wide cache of the open-data tools)
 
 
 def user_agent(contact: str | None = None) -> str:
-    """Descriptive User-Agent as Wikimedia's policy requires: name/version (contact) library."""
-    return USER_AGENT.format(contact=f"; {contact}" if contact else "")
+    """Descriptive User-Agent as Wikimedia's policy requires: name/version (contact) library. Without a contact of
+    the operator's (``BIRD_SEARCH_CONTACT``), Bird's public page: a UA without one is throttled or refused (403)."""
+    from birds.harness.wikimedia import CONTACT_URL
+
+    return USER_AGENT.format(contact=f"; {contact or CONTACT_URL}")
 
 
 class SearchError(Exception):
@@ -293,26 +299,44 @@ class TavilyBackend:
         ]
 
 
+class _Refused(Exception):
+    """One Wikipedia API refused (429 / 403 / 503): its twin is asked next."""
+
+    def __init__(self, status: int, wait: float | None):
+        super().__init__(f"HTTP {status}")
+        self.status, self.wait = status, wait
+
+
 class WikipediaBackend:
-    """Wikipedia full-text search with the intro of each page, in one call to the MediaWiki Action API.
+    """Wikipedia full-text search with the intro of each page, from the MediaWiki Action API, else its twin.
 
     No key. Encyclopaedic, not news: fine for facts, definitions, organisations; weak for prices, rates or
     anything recent. The language follows the conversation (fr or en). Wikimedia asks API clients for a
     descriptive User-Agent with a contact (https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy)
-    and limits unauthenticated clients (https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits).
+    and limits unauthenticated clients (https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits): 200 requests a
+    minute, 3 at once, ``Retry-After`` honoured. Measured from a shared cloud address (29/11/2026): the Action API
+    (``w/api.php``) and the REST API answer 200 and 429 independently, so when one refuses (429 / 403 / 503) the
+    other one (``w/rest.php/v1/search/page``) is asked, then Wikimedia Enterprise when the server holds its
+    credentials; a short ``Retry-After`` (≤ 3 s) is waited for once, a longer one keeps that API aside meanwhile.
+    Answers are cached (``CACHE_TTL``); never more than 3 Wikimedia requests at once in the process.
     """
 
     name = "wikipedia"
     LANGS = ("fr", "en")
 
     def __init__(
-        self, http, timeout: float = 10.0, contact: str | None = None, lang: str = "fr", sleep=None, retries: int = 1
-    ):
+        self, http, timeout: float = 10.0, contact: str | None = None, lang: str = "fr", sleep=None, retries: int = 1,
+        enterprise=None,
+    ):  # fmt: skip
         import time
+
+        from birds.harness import wikimedia
 
         self.http, self.timeout, self.default_lang = http, timeout, lang if lang in self.LANGS else "fr"
         self.sleep, self.retries = sleep or time.sleep, retries
         self.headers = {"User-Agent": user_agent(contact), "Accept": "application/json"}
+        self.enterprise = enterprise if enterprise is not None else wikimedia.enterprise()
+        self.last: dict = {}
 
     @property
     def label(self) -> str:
@@ -322,9 +346,18 @@ class WikipediaBackend:
     def label_for(lang: str | None) -> str:
         return "Wikipedia (en)" if lang == "en" else "Wikipédia"
 
-    def search(self, query: str, n: int, lang: str | None = None) -> list[dict]:
-        lang = lang if lang in self.LANGS else self.default_lang
-        n = max(1, min(int(n), 10))
+    def _get(self, url: str, params: dict):
+        from urllib.parse import urlsplit
+
+        from birds.harness import wikimedia
+
+        with wikimedia.slot(urlsplit(url).hostname, error=lambda: _Refused(503, None)):
+            r = self.http.get(url, params=params, headers=self.headers, timeout=self.timeout)
+        if r.status_code in wikimedia.FAILOVER:
+            raise _Refused(r.status_code, _retry_after(r))
+        return r
+
+    def _action(self, query: str, n: int, lang: str) -> list[dict]:
         params = {
             "action": "query",
             "format": "json",
@@ -344,14 +377,8 @@ class WikipediaBackend:
             "utf8": 1,
             "maxlag": 5,
         }
-        url = f"https://{lang}.wikipedia.org/w/api.php"
-        r = self.http.get(url, params=params, headers=self.headers, timeout=self.timeout)
-        if r.status_code in (429, 503):  # Wikimedia asks clients to honour Retry-After; one short, polite retry
-            wait = _retry_after(r)
-            if wait is not None and wait <= 3 and self.retries:
-                self.sleep(max(1.0, wait))
-                r = self.http.get(url, params=params, headers=self.headers, timeout=self.timeout)
-        pages = ((_json(r, self.label).get("query") or {}).get("pages")) or []
+        r = self._get(f"https://{lang}.wikipedia.org/w/api.php", params)
+        pages = ((_json(r, self.label_for(lang)).get("query") or {}).get("pages")) or []
         pages = sorted((p for p in pages if isinstance(p, dict)), key=lambda p: p.get("index") or 0)
         return [
             {
@@ -363,6 +390,146 @@ class WikipediaBackend:
             }
             for p in pages[:n]
         ]
+
+    def _rest(self, query: str, n: int, lang: str) -> list[dict]:
+        """The core REST API's page search: title, description and a highlighted excerpt per page."""
+        from birds.harness import wikimedia
+
+        r = self._get(f"https://{lang}.wikipedia.org/w/rest.php/v1/search/page", {"q": query, "limit": n})
+        out = []
+        for p in (_json(r, self.label_for(lang)).get("pages") or [])[:n]:
+            if not isinstance(p, dict) or not p.get("title"):
+                continue
+            desc, excerpt = _clean(p.get("description")), _clean(p.get("excerpt"))
+            thumb = str(((p.get("thumbnail") or {}) if isinstance(p.get("thumbnail"), dict) else {}).get("url") or "")
+            out.append({"title": _clean(p.get("title")), "url": wikimedia.wiki_url(lang, p.get("key") or p["title"]),
+                        "snippet": (f"{desc}. {excerpt}" if desc and excerpt else desc or excerpt)[:600],
+                        **_image(_rest_thumb(thumb))})  # fmt: skip
+        return out
+
+    def _enterprise(self, query: str, n: int, lang: str) -> list[dict]:
+        """Wikimedia Enterprise looks up one exact title, not a search: the query as a title (« Tour Eiffel »)."""
+        from birds.harness import wikimedia
+
+        title = " ".join(query.split())
+        title = title[:1].upper() + title[1:]
+        try:
+            row = self.enterprise.article(self.http, title, lang)
+        except Exception:  # noqa: BLE001 - the last route: its failure leaves the error of the first two
+            return []
+        if not row:
+            return []
+        return [{"title": _clean(row.get("name") or title), "url": wikimedia.wiki_url(lang, row.get("name") or title),
+                 "snippet": _clean(row.get("abstract"))[:600]}]  # fmt: skip
+
+    def search(self, query: str, n: int, lang: str | None = None) -> list[dict]:
+        from birds.harness import geo, wikimedia
+
+        lang = lang if lang in self.LANGS else self.default_lang
+        n = max(1, min(int(n), 10))
+        key = geo.Policy.key("opendata", "wikipedia-search", lang, " ".join(str(query).split()), n)
+        hit = geo.POLICY.get(key)
+        if hit is not None:
+            self.last = {"backend": self.name, "label": self.label_for(lang), "cached": True}
+            return [dict(x) for x in hit]
+        host = f"{lang}.wikipedia.org"
+        order = [r for r in (("action", self._action), ("rest", self._rest)) if not wikimedia.COOL.hot((host, r[0]))]
+        statuses, waits = [], []
+        found, via = None, ""
+        for kind, fetch in order:
+            try:
+                found, via = fetch(query, n, lang), kind
+                break
+            except _Refused as e:
+                statuses.append(e.status)
+                waits.append(e.wait)
+                wikimedia.COOL.mark((host, kind), e.wait)
+        if found is None and self.enterprise is not None:
+            found = self._enterprise(query, n, lang) or None
+            via = "enterprise" if found else ""
+        wait = wikimedia.short_wait(waits)
+        if found is None and wait is not None and order and self.retries:
+            self.sleep(wait)
+            try:
+                found, via = order[0][1](query, n, lang), order[0][0]
+            except _Refused as e:
+                statuses.append(e.status)
+                waits.append(e.wait)
+        if found is None:
+            err = wikimedia.error_for(statuses[-1] if statuses else 429, next((w for w in waits if w), None))
+            raise SearchError(err.code, f"{self.label_for(lang)}: {err}", err.retry_after)
+        if found:
+            geo.POLICY.put(key, found, CACHE_TTL)
+        self.last = {"backend": self.name, "label": self.label_for(lang), **({"via": via} if via != "action" else {})}
+        return found
+
+
+def _rest_thumb(url: str) -> str:
+    """A REST search thumbnail (``//thumb.wikimedia.org/…/60px-X.jpg?utm_…``) as a 320 px upload.wikimedia.org one."""
+    url = ("https:" + url) if url.startswith("//") else url
+    m = re.match(r"^https://(?:thumb|upload)\.wikimedia\.org(/[^?#]+)", url)
+    return "https://upload.wikimedia.org" + re.sub(r"/\d{2,4}px-", "/320px-", m.group(1)) if m else ""
+
+
+class KiwixBackend:
+    """A hosted copy of Wikipedia served by kiwix-serve (``BIRD_KIWIX_URL``; ``BIRD_KIWIX_BOOK`` names the ZIM,
+    else the ZIM of the conversation's language is searched). Full-text search, ``/search?content=…&pattern=…
+    &format=xml`` (kiwix-tools docs: https://kiwix-tools.readthedocs.io/en/latest/kiwix-serve.html), no quota and
+    nothing sent to Wikimedia. Asked before Wikipedia when configured. Every result links to the article on
+    wikipedia.org (the page ``/content/<book>/<title>`` is the same article): the source shown is Wikipedia,
+    CC BY-SA 4.0. The URL is the operator's (it may be a private address), never the model's."""
+
+    name = "kiwix"
+    ISO3 = {"fr": "fra", "en": "eng"}
+
+    def __init__(self, base_url: str, http, book: str | None = None, timeout: float = 8.0, lang: str = "fr"):
+        self.base, self.http, self.timeout = base_url.rstrip("/"), http, timeout
+        self.book = (book or "").strip() or None
+        self.default_lang = lang if lang in self.ISO3 else "fr"
+        self.last: dict = {}
+
+    @property
+    def label(self) -> str:
+        return self.label_for(self.default_lang)
+
+    @staticmethod
+    def label_for(lang: str | None) -> str:
+        return WikipediaBackend.label_for(lang)
+
+    def search(self, query: str, n: int, lang: str | None = None) -> list[dict]:
+        from urllib.parse import unquote, urlsplit
+        from xml.etree import ElementTree
+
+        from birds.harness import wikimedia
+
+        lang = lang if lang in self.ISO3 else self.default_lang
+        n = max(1, min(int(n), 10))
+        params = {"pattern": query, "format": "xml", "pageLength": n}
+        params.update({"content": self.book} if self.book else {"books.filter.lang": self.ISO3[lang]})
+        r = self.http.get(self.base + "/search", params=params, timeout=self.timeout)
+        if r.status_code >= 400:
+            raise _status_error(r, "Kiwix")
+        body = r.content[:MAX_BYTES]
+        if b"<!DOCTYPE" in body[:2048].upper() or b"<!ENTITY" in body.upper():
+            raise SearchError("search_failed", "Kiwix: unexpected answer")  # no DTD, no entity expansion
+        try:
+            root = ElementTree.fromstring(body)
+        except ElementTree.ParseError:
+            raise SearchError("search_failed", "Kiwix: unreadable answer") from None
+        out = []
+        for item in root.iter("item"):
+            path = unquote(urlsplit(item.findtext("link") or "").path)
+            m = re.match(r"^(?:/[^/]+)*?/content/[^/]+/(?:A/)?(.+)$", path)
+            title = _clean(item.findtext("title"))
+            if not m or not title:
+                continue
+            out.append({"title": title, "url": wikimedia.wiki_url(lang, m.group(1)),
+                        "snippet": _clean("".join(item.find("description").itertext())
+                                          if item.find("description") is not None else "")[:600]})  # fmt: skip
+            if len(out) >= n:
+                break
+        self.last = {"backend": self.name, "label": self.label_for(lang), "via": "kiwix"}
+        return out
 
 
 class FallbackSearch:
@@ -478,10 +645,16 @@ def make_search(cfg, http):
     """The search chain the configuration gives: SearXNG first (the default), then Brave, then Tavily, each one
     the backup of the one before, and the no-key Wikipedia search last (unless ``search_default="none"``).
     None when search is off."""
+    import os
+
     contact = getattr(cfg, "search_contact", None)
     wiki = (
         WikipediaBackend(http, contact=contact) if getattr(cfg, "search_default", "wikipedia") == "wikipedia" else None
     )
+    kiwix = getattr(cfg, "kiwix_url", None) or os.environ.get("BIRD_KIWIX_URL", "").strip()
+    if wiki is not None and kiwix:  # a hosted copy of Wikipedia: asked first, Wikipedia itself as its backup
+        book = getattr(cfg, "kiwix_book", None) or os.environ.get("BIRD_KIWIX_BOOK", "").strip()
+        wiki = FallbackSearch(KiwixBackend(kiwix, http, book=book), wiki)
     chain = []
     if getattr(cfg, "searxng_url", None):
         chain.append(SearxngBackend(cfg.searxng_url, http))

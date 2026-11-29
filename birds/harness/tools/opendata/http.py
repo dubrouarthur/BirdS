@@ -71,10 +71,11 @@ def _no_store(headers: dict) -> bool:
 
 def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: str = "application/json",
         types: tuple[str, ...] = ("application/json", "application/geo+json", "text/json", "application/vnd.api+json"),
-        miss_ttl: float = 3600.0, max_bytes: int = MAX_BYTES, headers: dict | None = None):  # fmt: skip
+        miss_ttl: float = 3600.0, max_bytes: int = MAX_BYTES, headers: dict | None = None, retry: bool = True):  # fmt: skip
     """JSON (or text) at ``u``, a URL built by the caller from a fixed base. Recorded answers when ``ctx.recorded``
     is set (the scripted demo and the tests): no network at all. ``headers``: an API key header (never in the URL,
-    so neither the cache key nor a log line carries it)."""
+    so neither the cache key nor a log line carries it). ``retry=False``: no second try on 429/5xx (the caller has
+    another route, e.g. Wikipedia's twin API); the error then carries ``status`` and ``retry_after``."""
     host = host_of(u)
     if host not in HOSTS:
         raise Blocked(f"host not allowed for open data: {host or '?'}")
@@ -105,16 +106,27 @@ def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: st
             break
         except ToolError as e:
             msg = str(e)
+            m = re.match(r"HTTP (\d{3})", msg)
+            wait = getattr(e, "retry_after", None)
+            if not retry and m:
+                err = ToolError(f"HTTP {m.group(1)}")
+                err.status, err.retry_after = int(m.group(1)), wait
+                raise err from None
             if msg.startswith("HTTP 429"):
-                if attempt == 0:  # Wikimedia and Crossref say « Retry-After: 1 »: one polite second, once
-                    geo.POLICY.sleep(RETRY_AFTER)
+                # Wikimedia and Crossref say « Retry-After: 1 »: one polite wait, once (their own, up to 3 s)
+                if attempt == 0 and (wait is None or wait <= 3.0):
+                    geo.POLICY.sleep(max(RETRY_AFTER, wait or 0.0))
                     continue
-                raise ToolError("the service is busy (HTTP 429): try again in a minute") from None
+                err = ToolError("the service is busy (HTTP 429): try again in a minute")
+                err.status, err.retry_after = 429, wait
+                raise err from None
             if msg.startswith("HTTP 404"):
                 raise ToolError("HTTP 404") from None
             # a reset connection or a 5xx: one more try, then a calm failure
-            if attempt == 0 and ("could not be reached" in msg or re.match(r"HTTP 5\d\d", msg)):
+            if attempt == 0 and retry and ("could not be reached" in msg or re.match(r"HTTP 5\d\d", msg)):
                 continue
+            if m:
+                e.status, e.retry_after = int(m.group(1)), wait
             raise
     ctx.bytes_fetched = getattr(ctx, "bytes_fetched", 0) + len(body)
     if text:

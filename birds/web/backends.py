@@ -2187,6 +2187,11 @@ _SEARCH_CODES = {
     "search_bad_request": ("Requête refusée par le moteur de recherche", "Query refused by the search engine"),
     "search_failed": ("Le moteur de recherche n'a pas répondu", "The search engine did not answer"),
     "search_unavailable": ("Recherche web indisponible pour le moment", "Web search unavailable for now"),
+    "wikipedia_rate_limited": ("Wikipédia limite les requêtes, réessayez dans une minute",
+                               "Wikipedia is limiting requests, try again in a minute"),
+    "wikipedia_unavailable": ("Wikipédia est indisponible pour le moment", "Wikipedia is unavailable for now"),
+    "wikipedia_forbidden": ("Wikipédia refuse l'accès pour le moment", "Wikipedia is refusing access for now"),
+    "wikipedia_enterprise_auth": ("Identifiants Wikimedia Enterprise refusés", "Wikimedia Enterprise credentials refused"),
 }
 
 

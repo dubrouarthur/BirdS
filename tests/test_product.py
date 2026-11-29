@@ -249,7 +249,9 @@ def test_wikipedia_backend_language_user_agent_and_order():
 
 
 def test_wikipedia_honours_a_short_retry_after():
-    answers = [httpx.Response(429, headers={"Retry-After": "2"}, text="slow down"), httpx.Response(200, json=WIKI)]
+    # the Action API refuses, its REST twin too: the short Retry-After is waited for, then the Action API again
+    answers = [httpx.Response(429, headers={"Retry-After": "2"}, text="slow down"),
+               httpx.Response(429, headers={"Retry-After": "2"}, text="slow down"), httpx.Response(200, json=WIKI)]  # fmt: skip
     slept = []
     out = WikipediaBackend(_client(lambda r: answers.pop(0)), sleep=slept.append).search("x", 2)
     assert len(out) == 2 and slept == [2.0]

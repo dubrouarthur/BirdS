@@ -199,11 +199,13 @@ def _hops(http, cfg, url: str, headers: dict, timeout: float, deadline: _Deadlin
         ips = check_url(url, cfg)
         u = httpx.URL(url)
         target, ext, hdrs = u, {"trace": deadline.trace}, dict(headers)
+        if wikimedia.is_wikimedia(u.host):  # never a generic User-Agent to Wikimedia
+            hdrs["User-Agent"] = wikimedia.ua_for(u.host, hdrs.get("User-Agent"))
         if cfg.pin_dns:  # connect to the address we validated, so a second DNS answer cannot differ (rebinding)
             target, ext["sni_hostname"] = u.copy_with(host=ips[0]), u.host
             hdrs["Host"] = u.netloc.decode("ascii")
         try:
-            with http.stream(
+            with wikimedia.slot(u.host, error=lambda: TooSlow("too slow")), http.stream(
                 "GET", target, headers=hdrs, extensions=ext, follow_redirects=False, timeout=min(timeout, left)
             ) as r:
                 if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
@@ -345,11 +347,14 @@ def fetch_bytes(
         u = httpx.URL(url)
         target, ext = u, {}
         hdrs = {"User-Agent": user_agent, "Accept": accept, **(headers or {})}
+        hdrs["User-Agent"] = wikimedia.ua_for(u.host, hdrs["User-Agent"])  # never a generic UA to Wikimedia
         if cfg.pin_dns:
             target, ext = u.copy_with(host=ips[0]), {"sni_hostname": u.host}
             hdrs["Host"] = u.netloc.decode("ascii")
         try:
-            with http.stream("GET", target, headers=hdrs, extensions=ext, follow_redirects=False, timeout=timeout) as r:
+            with wikimedia.slot(u.host), http.stream(
+                "GET", target, headers=hdrs, extensions=ext, follow_redirects=False, timeout=timeout
+            ) as r:
                 if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
                     nxt = str(u.join(r.headers["location"]))
                     if redirect_ok is not None and not redirect_ok(nxt):
@@ -654,3 +659,7 @@ def short_args(args: dict, limit: int = 300) -> dict:
         s = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
         out[k] = v if len(s) <= limit else s[:limit] + "…"
     return out
+
+
+# Wikimedia rules (User-Agent with a contact, at most 3 concurrent requests) applied on every hop above
+from birds.harness import wikimedia  # noqa: E402

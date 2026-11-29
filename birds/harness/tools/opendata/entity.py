@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from urllib.parse import quote
 
+from birds.harness import geo, wikimedia
 from birds.harness.guard import ToolError
 
 from . import http
@@ -56,15 +57,100 @@ MONTHS_FR = "janvier février mars avril mai juin juillet août septembre octobr
 MONTHS_EN = "January February March April May June July August September October November December".split()
 
 
-def _summary(ctx, title: str, lang: str) -> dict | None:
+def _rest_summary(ctx, title: str, lang: str) -> dict | None:
     t = quote(title.strip().replace(" ", "_"), safe="")
-    try:
-        data = http.get(ctx, SUMMARY.format(lang=lang, title=t) + "?redirect=true")
-    except ToolError as e:
-        if str(e) == "HTTP 404":
-            return None
-        raise
+    data = http.get(ctx, SUMMARY.format(lang=lang, title=t) + "?redirect=true", retry=False)
     return data if isinstance(data, dict) else None
+
+
+def _action_summary(ctx, title: str, lang: str) -> dict | None:
+    """The REST page summary rebuilt from the Action API (its twin, limited independently): same keys."""
+    data = http.get(ctx, http.url(WP_API.format(lang=lang), {
+        "action": "query", "format": "json", "formatversion": "2", "titles": title.strip(), "redirects": 1,
+        "prop": "extracts|pageimages|pageprops|info|description", "exintro": 1, "explaintext": 1, "exsentences": 5,
+        "piprop": "thumbnail|original", "pithumbsize": 320, "ppprop": "wikibase_item|disambiguation",
+        "inprop": "url"}), retry=False)  # fmt: skip
+    pages = ((data or {}).get("query") or {}).get("pages") if isinstance(data, dict) else None
+    page = next((p for p in pages or [] if isinstance(p, dict) and not p.get("missing") and not p.get("invalid")), None)
+    if page is None:
+        return None
+    props = page.get("pageprops") or {}
+    th, orig = page.get("thumbnail") or {}, page.get("original") or {}
+    return {
+        "title": page.get("title") or title, "description": page.get("description") or "",
+        "extract": page.get("extract") or "", "wikibase_item": props.get("wikibase_item") or "",
+        "type": "disambiguation" if "disambiguation" in props else "standard",
+        "content_urls": {"desktop": {"page": page.get("fullurl") or wikimedia.wiki_url(lang, page.get("title") or title)}},
+        **({"thumbnail": {"source": th.get("source"), "width": th.get("width"), "height": th.get("height")}}
+           if th.get("source") else {}),
+        **({"originalimage": {"source": orig.get("source")}} if orig.get("source") else {}),
+    }  # fmt: skip
+
+
+def _enterprise_summary(ctx, title: str, lang: str) -> dict | None:
+    """The summary from Wikimedia Enterprise (only when the server holds its credentials), cached like the rest."""
+    ent = wikimedia.enterprise()
+    if ent is None:
+        return None
+    key = geo.Policy.key("opendata", "enterprise", lang, title.strip())
+    disk = getattr(ctx.config, "geo_cache_dir", None)
+    hit = geo.POLICY.get(key, disk)
+    if hit is None:
+        row = ent.article(ctx.http, title, lang, cfg=ctx.config)
+        if row is None:
+            return None
+        image = row.get("image") if isinstance(row.get("image"), dict) else {}
+        hit = {
+            "title": row.get("name") or title, "description": "", "extract": row.get("abstract") or "",
+            "wikibase_item": str((row.get("main_entity") or {}).get("identifier") or ""), "type": "standard",
+            "content_urls": {"desktop": {"page": row.get("url") or wikimedia.wiki_url(lang, row.get("name") or title)}},
+            **({"thumbnail": {"source": image.get("content_url"), "width": image.get("width"),
+                              "height": image.get("height")}} if image.get("content_url") else {}),
+        }  # fmt: skip
+        geo.POLICY.put(key, hit, http.DAY, disk)
+    return hit
+
+
+def _summary(ctx, title: str, lang: str) -> dict | None:
+    """The page summary of ``title``: the REST API, else the Action API (they are rate limited independently),
+    else Wikimedia Enterprise when configured; a short Retry-After (≤ 3 s) is waited for once. None when the page
+    does not exist; a WikimediaError (stable code) when Wikipedia could not be reached by any route."""
+    host = f"{lang}.wikipedia.org"
+    statuses, waits = [], []
+
+    def attempt(kind, fetch):
+        try:
+            return True, fetch(ctx, title, lang)
+        except ToolError as e:
+            status = getattr(e, "status", None) or (404 if str(e) == "HTTP 404" else None)
+            if status == 404:
+                return True, None
+            if status not in wikimedia.FAILOVER:
+                raise
+            statuses.append(status)
+            waits.append(getattr(e, "retry_after", None))
+            wikimedia.COOL.mark((host, kind), waits[-1])
+            return False, None
+
+    # an API that asked for a long pause (Retry-After) is skipped until then: its twin is asked straight away
+    order = [r for r in (("rest", _rest_summary), ("action", _action_summary)) if not wikimedia.COOL.hot((host, r[0]))]
+    for kind, fetch in order:
+        ok, data = attempt(kind, fetch)
+        if ok:
+            return data
+    try:
+        found = _enterprise_summary(ctx, title, lang)
+    except ToolError:
+        found = None
+    if found is not None:
+        return found
+    wait = wikimedia.short_wait(waits)
+    if wait is not None and order:
+        geo.POLICY.sleep(wait)
+        ok, data = attempt(*order[0])
+        if ok:
+            return data
+    raise wikimedia.error_for(statuses[-1] if statuses else 429, next((w for w in waits if w), None))
 
 
 def _search(ctx, name: str, lang: str) -> list[dict]:
@@ -262,6 +348,14 @@ def _usable(summary: dict | None) -> bool:
 
 
 def lookup_entity(args: dict, ctx) -> str:
+    try:
+        return _lookup(args, ctx)
+    except wikimedia.WikimediaError as e:  # the step says why, in the UI's words (a stable, translated code)
+        ctx.step_info = {"code": e.code, "label": "Wikipédia" if http.lang_of(ctx) == "fr" else "Wikipedia"}
+        raise
+
+
+def _lookup(args: dict, ctx) -> str:
     lang = http.lang_of(ctx)
     name = " ".join(str(args.get("name") or "").split())[:80]
     if len(name) < 2:
