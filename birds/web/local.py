@@ -300,6 +300,14 @@ def pick_model(models: list[str], wanted: str | None = None) -> str | None:
     return models[0]
 
 
+def is_llamacpp(models_answer) -> bool:
+    """A ``/v1/models`` answer from llama.cpp's llama-server (``owned_by: llamacpp``)."""
+    try:
+        return any(isinstance(m, dict) and m.get("owned_by") == "llamacpp" for m in models_answer.get("data", []))
+    except AttributeError:
+        return False
+
+
 def probe_vllm(
     base_url: str, *, model: str | None = None, api_key: str | None = None, transport=None, timeout: float = 5.0,
     check_structured: bool = True,
@@ -334,7 +342,16 @@ def probe_vllm(
         from birds.harness import router
         from birds.harness.llm import CompletionsClient
 
-        kind = router.structured_kind(CompletionsClient(base, chosen, api_key, timeout=20.0, transport=transport))
+        client = CompletionsClient(base, chosen, api_key, timeout=20.0, transport=transport)
+        if is_llamacpp(data):
+            # llama.cpp ignores the fields it does not know (each try would write freely up to the limit) and, on a
+            # processor, writes a few words a second: its own form first, with the time a processor needs
+            import time
+
+            kinds = ("json_schema",) + tuple(k for k in router.STRUCTURED_KINDS if k != "json_schema")
+            kind = router.structured_kind(client, deadline=time.monotonic() + 40, kinds=kinds, attempt_s=30.0)
+        else:
+            kind = router.structured_kind(client)
     return VllmStatus(True, "ok", base, models=models, model=chosen, structured=kind)
 
 
