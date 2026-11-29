@@ -346,6 +346,9 @@ def test_enterprise_answers_after_action_and_rest_and_the_token_is_kept():
     assert hosts[:2] == ["fr.wikipedia.org", "fr.wikipedia.org"] and hosts[2:] == [
         "auth.enterprise.wikimedia.com", "api.enterprise.wikimedia.com"]  # fmt: skip
     assert log[3][2] == "/v2/articles/Tour_Eiffel" and log[3][3] == "Bearer tok-1"
+    assert b.last["label"] == "Wikipédia · via Wikimedia Enterprise"
+    b.search("tour Eiffel", 3)  # the cached answer keeps saying where it came from
+    assert b.last["cached"] and b.last["label"] == "Wikipédia · via Wikimedia Enterprise"
     log.clear()
     b.search("tour Eiffel 2", 3)  # a second lookup: the token cached for 24 h, no new login
     assert "auth.enterprise.wikimedia.com" not in [h for _, h, _, _ in log]
@@ -400,7 +403,8 @@ def test_the_entity_card_comes_from_enterprise_and_still_credits_wikipedia(monke
     E.lookup_entity({"name": "Tour Eiffel"}, ctx)
     w = ctx.step_info["widget"]
     assert w["extract"] == "La tour Eiffel est une tour." and w["qid"] == "Q243"
-    assert w["source"]["label"] == "Wikipédia" and w["license"]["label"] == "CC BY-SA 4.0"
+    # the fallback is said: « via Wikimedia Enterprise », the source and its licence are still Wikipédia's
+    assert w["source"]["label"] == "Wikipédia · via Wikimedia Enterprise" and w["license"]["label"] == "CC BY-SA 4.0"
     assert w["url"] == "https://fr.wikipedia.org/wiki/Tour_Eiffel"
 
 
@@ -472,3 +476,25 @@ def test_kiwix_down_falls_back_to_wikipedia(monkeypatch):
     s = S.make_search(Config(workspace=Path(".")), _client(handler))
     out = s.search("Airbus", 3)
     assert out[0]["url"] == "https://fr.wikipedia.org/wiki/Airbus" and s.last["label"] == "Wikipédia"
+
+
+def test_classic_wikipedia_gets_its_short_retry_before_enterprise():
+    """Classic Wikipedia is trusted first: a short Retry-After is waited for and the classic API asked again; only
+    if it still refuses does Wikimedia Enterprise answer. A classic answer carries no Enterprise label."""
+    log, calls = [], {"n": 0}
+
+    def handler(req):
+        log.append(req.url.host)
+        if _kind(req) in ("action", "rest"):
+            calls["n"] += 1
+            if calls["n"] <= 2:
+                return httpx.Response(429, headers={"retry-after": "1"})
+            return httpx.Response(200, json={"query": {"pages": [{"title": "Tour Eiffel", "index": 1,
+                                             "extract": "Une tour.", "fullurl": "https://fr.wikipedia.org/wiki/Tour_Eiffel"}]}})  # fmt: skip
+        return _enterprise_handler([])(req)
+
+    slept = []
+    b = S.WikipediaBackend(_client(handler), enterprise=wikimedia.enterprise(ENV), sleep=slept.append)
+    out = b.search("tour Eiffel retry", 3)
+    assert out and slept and "api.enterprise.wikimedia.com" not in log
+    assert b.last["label"] == "Wikipédia" and "via" not in b.last

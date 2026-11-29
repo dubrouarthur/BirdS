@@ -430,8 +430,10 @@ class WikipediaBackend:
         key = geo.Policy.key("opendata", "wikipedia-search", lang, " ".join(str(query).split()), n)
         hit = geo.POLICY.get(key)
         if hit is not None:
-            self.last = {"backend": self.name, "label": self.label_for(lang), "cached": True}
-            return [dict(x) for x in hit]
+            rows, via = (hit.get("rows") or [], hit.get("via") or "") if isinstance(hit, dict) else (hit, "")
+            self.last = {"backend": self.name, "label": self._label(lang, via), "cached": True,
+                         **({"via": via} if via and via != "action" else {})}  # fmt: skip
+            return [dict(x) for x in rows]
         host = f"{lang}.wikipedia.org"
         order = [r for r in (("action", self._action), ("rest", self._rest)) if not wikimedia.COOL.hot((host, r[0]))]
         statuses, waits = [], []
@@ -444,9 +446,7 @@ class WikipediaBackend:
                 statuses.append(e.status)
                 waits.append(e.wait)
                 wikimedia.COOL.mark((host, kind), e.wait)
-        if found is None and self.enterprise is not None:
-            found = self._enterprise(query, n, lang) or None
-            via = "enterprise" if found else ""
+        # classic Wikipedia first, its short polite retry included; Wikimedia Enterprise only as the last resort
         wait = wikimedia.short_wait(waits)
         if found is None and wait is not None and order and self.retries:
             self.sleep(wait)
@@ -455,13 +455,20 @@ class WikipediaBackend:
             except _Refused as e:
                 statuses.append(e.status)
                 waits.append(e.wait)
+        if found is None and self.enterprise is not None:
+            found = self._enterprise(query, n, lang) or None
+            via = "enterprise" if found else ""
         if found is None:
             err = wikimedia.error_for(statuses[-1] if statuses else 429, next((w for w in waits if w), None))
             raise SearchError(err.code, f"{self.label_for(lang)}: {err}", err.retry_after)
         if found:
-            geo.POLICY.put(key, found, CACHE_TTL)
-        self.last = {"backend": self.name, "label": self.label_for(lang), **({"via": via} if via != "action" else {})}
+            geo.POLICY.put(key, {"rows": found, "via": via}, CACHE_TTL)
+        self.last = {"backend": self.name, "label": self._label(lang, via), **({"via": via} if via != "action" else {})}
         return found
+
+    def _label(self, lang: str | None, via: str) -> str:
+        """« Wikipédia », or « Wikipédia · via Wikimedia Enterprise » when the answer came from the paid-tier fallback."""
+        return self.label_for(lang) + (" · via Wikimedia Enterprise" if via == "enterprise" else "")
 
 
 def _rest_thumb(url: str) -> str:

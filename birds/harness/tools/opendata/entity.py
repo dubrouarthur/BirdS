@@ -104,6 +104,7 @@ def _enterprise_summary(ctx, title: str, lang: str) -> dict | None:
             "title": row.get("name") or title, "description": "", "extract": row.get("abstract") or "",
             "wikibase_item": str((row.get("main_entity") or {}).get("identifier") or ""), "type": "standard",
             "content_urls": {"desktop": {"page": row.get("url") or wikimedia.wiki_url(lang, row.get("name") or title)}},
+            "_via": "enterprise",  # the card says so: classic Wikipedia is the default, Enterprise only the fallback
             **({"thumbnail": {"source": image.get("content_url"), "width": image.get("width"),
                               "height": image.get("height")}} if image.get("content_url") else {}),
         }  # fmt: skip
@@ -410,7 +411,9 @@ def _lookup(args: dict, ctx) -> str:
         "type": "entity", "v": 1, "title": http.clean(summary.get("title") or name, 100), "name": name,
         "description": http.clean(summary.get("description"), 160), "extract": extract, "kind": kind,
         "facts": facts, "image": image, "url": page, "qid": qid if wd_url else "", "wikidata": wd_url,
-        "source": {"label": "Wikipédia" if lang == "fr" else "Wikipedia", "url": page or wd_url},
+        "source": {"label": ("Wikipédia" if lang == "fr" else "Wikipedia")
+                   + (" · via Wikimedia Enterprise" if summary.get("_via") == "enterprise" else ""),
+                   "url": page or wd_url},
         "license": WP_LICENSE, "data_license": WD_LICENSE,
     }  # fmt: skip
     if not (extract or facts):
