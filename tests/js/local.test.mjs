@@ -213,7 +213,13 @@ test("the install command follows the visitor's system", async () => {
   const { osOf, installCommand } = await import("../../birds/web/static/local-data.js");
   assert.equal(osOf("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131"), "windows");
   assert.equal(osOf("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) Safari/605"), "mac");
-  assert.equal(osOf("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"), "linux");
+  // a phone or a tablet: Bird local installs on a computer (LOC-01), no command is offered there
+  for (const ua of [
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)",
+    "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)",
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131",
+  ])
+    assert.equal(osOf(ua), "mobile", ua);
   assert.equal(osOf("Mozilla/5.0 (X11; Linux x86_64)"), "linux");
   assert.equal(installCommand("windows", "https://bird-s.vercel.app"), "irm https://bird-s.vercel.app/install.ps1 | iex");
   assert.equal(installCommand("linux", "https://bird-s.vercel.app"), "curl -fsSL https://bird-s.vercel.app/install.sh | sh");
