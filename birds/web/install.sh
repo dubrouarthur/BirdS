@@ -19,7 +19,7 @@
 #   BIRD_HOME       dossier d'installation                   (défaut : ~/.bird)
 #   BIRD_REPO       dépôt Git de Bird                        (défaut : https://github.com/dubrouarthur/BirdS.git)
 #   BIRD_REF        branche ou version                       (défaut : ccr-f7b26c02-9v78gg)
-# Arrêter : sh ~/.bird/stop.sh
+# Ensuite : ~/.bird/bird start | stop | status | logs | open   (« bird stop » si ~/.local/bin est dans le PATH)
 # Windows : irm https://bird-s.vercel.app/install.ps1 | iex   (PowerShell)
 set -eu
 
@@ -106,7 +106,10 @@ ok "Prérequis : $($PY --version), git, curl"
 
 # ---- 2. Bird
 step 2/4 "Bird"
-if [ -d "$APP/.git" ]; then
+if [ -n "${BIRD_QUICK:-}" ] && [ -x "$VENV/bin/python" ] && [ -d "$APP/.git" ]; then
+  # « bird start » : Bird est déjà installé, on le relance tel quel (ni téléchargement ni mise à jour)
+  ok "Bird déjà installé dans $APP (démarrage rapide)"
+elif [ -d "$APP/.git" ]; then
   say "Mise à jour de Bird…"
   git -C "$APP" fetch -q --depth 1 origin "$BIRD_REF" && git -C "$APP" checkout -q -B bird FETCH_HEAD
 else
@@ -115,9 +118,11 @@ else
     || die "Impossible de récupérer Bird depuis $BIRD_REPO (dépôt privé : vérifiez vos accès Git, ou définissez BIRD_REPO)."
 fi
 [ -d "$VENV" ] || "$PY" -m venv "$VENV"
-"$VENV/bin/python" -m pip install -q --upgrade pip
-"$VENV/bin/python" -m pip install -q -r "$APP/requirements.txt" "uvicorn[standard]"
-ok "Bird installé dans $APP"
+[ -n "${BIRD_QUICK:-}" ] || "$VENV/bin/python" -m pip install -q --upgrade pip
+if [ -z "${BIRD_QUICK:-}" ] || ! [ -x "$VENV/bin/python" ]; then
+  "$VENV/bin/python" -m pip install -q -r "$APP/requirements.txt" "uvicorn[standard]"
+  ok "Bird installé dans $APP"
+fi
 
 up() { curl -fsS -m 3 "$1/models" >/dev/null 2>&1; }
 
@@ -375,8 +380,14 @@ else
       fi
       rm -rf "$TMPDIR"
     fi
+    # « bird start » : le modèle est déjà dans le cache, rien à télécharger ni à vérifier en ligne
+    CACHED=""
+    if [ -n "${BIRD_QUICK:-}" ] && "$VLLM_VENV/bin/python" -c "import sys; from huggingface_hub import snapshot_download; snapshot_download(sys.argv[1], local_files_only=True)" "$BIRD_MODEL" >/dev/null 2>&1; then
+      CACHED=1; export HF_HUB_OFFLINE=1
+      ok "Modèle $BIRD_MODEL déjà sur cette machine"
+    fi
     # le modèle est sur Hugging Face : HF_TOKEN s'il est fourni, sinon la connexion « hf auth login »
-    if [ -z "${HF_TOKEN:-}" ] && ! "$VLLM_VENV/bin/hf" auth whoami >/dev/null 2>&1; then
+    if [ -z "$CACHED" ] && [ -z "${HF_TOKEN:-}" ] && ! "$VLLM_VENV/bin/hf" auth whoami >/dev/null 2>&1; then
       if [ -r /dev/tty ]; then
         say "Connexion à Hugging Face (le modèle $BIRD_MODEL demande un compte autorisé) :"
         "$VLLM_VENV/bin/hf" auth login </dev/tty || die "Connexion à Hugging Face refusée."
@@ -385,14 +396,16 @@ else
       fi
     fi
     # le téléchargement (~8 Go, une seule fois) avec sa propre barre de progression, avant le démarrage
-    if [ -n "${FP8_WANTED:-}" ] && "$VLLM_VENV/bin/python" -c "import sys; from huggingface_hub import model_info; model_info(sys.argv[1])" "$BIRD_MODEL_FP8" >/dev/null 2>&1; then
+    if [ -z "$CACHED" ] && [ -n "${FP8_WANTED:-}" ] && "$VLLM_VENV/bin/python" -c "import sys; from huggingface_hub import model_info; model_info(sys.argv[1])" "$BIRD_MODEL_FP8" >/dev/null 2>&1; then
       BIRD_MODEL="$BIRD_MODEL_FP8"
       VLLM_ARGS="--max-model-len 8192 --max-num-seqs 4"
       say "Version compacte de Bird pour votre carte : $BIRD_MODEL (5,5 Go au lieu de 9)."
     fi
-    say "Téléchargement du modèle $BIRD_MODEL (une seule fois)…"
-    "$VLLM_VENV/bin/hf" download "$BIRD_MODEL" >/dev/null \
-      || die "Téléchargement du modèle impossible : vérifiez votre connexion et votre accès au modèle (hf auth login)."
+    if [ -z "$CACHED" ]; then
+      say "Téléchargement du modèle $BIRD_MODEL (une seule fois)…"
+      "$VLLM_VENV/bin/hf" download "$BIRD_MODEL" >/dev/null \
+        || die "Téléchargement du modèle impossible : vérifiez votre connexion et votre accès au modèle (hf auth login)."
+    fi
     # un démarrage précédent encore en cours (commande relancée, fenêtre fermée) : l'arrêter, jamais deux modèles
     # sur la même carte
     stop_previous_vllm
@@ -502,13 +515,246 @@ until curl -fsS -m 3 "http://127.0.0.1:$BIRD_PORT/api/health" >/dev/null 2>&1; d
   sleep 1
 done
 
-cat >"$BIRD_HOME/stop.sh" <<EOF
+# ---- la commande « bird » : start | stop | status | logs | open, sans rien réinstaller
+# (réglages dans bird.conf ; le script lui-même est fixe : il se teste et se lit tel quel)
+cat >"$BIRD_HOME/bird" <<'BIRD_CLI'
 #!/bin/sh
-for f in "$BIRD_HOME/bird.pid" "$BIRD_HOME/vllm.pid"; do
-  [ -f "\$f" ] && kill "\$(cat "\$f")" 2>/dev/null; rm -f "\$f"
+# bird — Bird local en une commande. Généré par install.sh (réglages : bird.conf, à côté).
+#   bird start    relance le modèle et Bird avec les réglages mémorisés (sans réinstaller)
+#   bird stop     arrête Bird et le modèle, moteurs compris, et libère la carte graphique
+#   bird status   ce qui tourne, les adresses, la mémoire de la carte
+#   bird logs     les journaux (bird logs vllm | bird logs bird)
+#   bird open     ouvre le chat, déjà relié à cette machine
+set -u
+self="$0"
+while [ -L "$self" ]; do  # « bird » dans ~/.local/bin est un lien vers ~/.bird/bird
+  l="$(readlink "$self")"
+  case "$l" in /*) self="$l" ;; *) self="$(dirname "$self")/$l" ;; esac
 done
-echo "Bird local arrêté."
-EOF
+BIRD_HOME="$(cd "$(dirname "$self")" && pwd)"
+LOGS="$BIRD_HOME/logs"
+BIRD_PORT=8765; VLLM_PORT=8000; BASE_URL=""; MODEL_ID=""; LINK=""; EXTERNAL=""; WINDOWS=""
+# shellcheck disable=SC1091  # written by install.sh, single-quoted values
+[ -f "$BIRD_HOME/bird.conf" ] && . "$BIRD_HOME/bird.conf"
+BASE_URL="${BASE_URL:-http://127.0.0.1:$VLLM_PORT/v1}"
+URL="http://127.0.0.1:$BIRD_PORT/"
+WAIT="${BIRD_STOP_WAIT:-20}"  # secondes laissées au modèle pour s'arrêter proprement
+
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *UTF-8* | *utf8* | *UTF8* | *utf-8*) U=1 ;; *) U="" ;; esac
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
+  C_B='\033[1;34m'; C_G='\033[1;32m'; C_R='\033[1;31m'; C_Y='\033[1;33m'; C_D='\033[2m'; C_0='\033[0m'
+else C_B=''; C_G=''; C_R=''; C_Y=''; C_D=''; C_0=''; fi
+if [ -n "$U" ]; then M_OK="✓"; M_NO="✗"; M_SAY="›"; M_ON="●"; M_OFF="○"; DOT="·"
+else M_OK="ok"; M_NO="x"; M_SAY=">"; M_ON="*"; M_OFF="-"; DOT="-"; fi
+say() { printf "${C_B}%s${C_0} %s\n" "$M_SAY" "$*"; }
+ok() { printf "${C_G}%s${C_0} %s\n" "$M_OK" "$*"; }
+warn() { printf "${C_Y}!${C_0} %s\n" "$*"; }
+bad() { printf "${C_R}%s${C_0} %s\n" "$M_NO" "$*" >&2; }
+# la commande à montrer : « bird » si elle est dans le PATH, sinon le chemin complet
+if [ -n "$WINDOWS" ]; then ME='~\.bird\bird.cmd'
+elif [ "$(command -v bird 2>/dev/null)" = "$HOME/.local/bin/bird" ]; then ME=bird
+else case "$BIRD_HOME" in "$HOME"/*) ME="~${BIRD_HOME#"$HOME"}/bird" ;; *) ME="$BIRD_HOME/bird" ;; esac; fi
+
+# alive PID : le processus existe et n'est pas un zombie (déjà mort, en attente de son parent)
+alive() {
+  kill -0 "$1" 2>/dev/null || return 1
+  case "$(ps -o stat= -p "$1" 2>/dev/null || true)" in Z* | *Z*) return 1 ;; esac
+  return 0
+}
+# mine CHAÎNE : les processus de ce compte dont la commande contient CHAÎNE (texte exact, pas un motif)
+mine() {
+  ps -u "$(id -u)" -o pid= -o args= 2>/dev/null \
+    | awk -v s="$1" -v me="$$" 'index($0, s) && $1 != me && $0 !~ /awk -v s=/ {print $1}'
+}
+# from_pidfile FICHIER MOT : le pid mémorisé, seulement si c'est toujours le bon programme (un pid se réutilise)
+from_pidfile() {
+  p="$(tr -dc 0-9 2>/dev/null <"$BIRD_HOME/$1" || true)"
+  [ -n "$p" ] && alive "$p" || return 0
+  case "$(ps -o args= -p "$p" 2>/dev/null || true)" in *"$2"*) echo "$p" ;; esac
+}
+# tree PID… : ces processus et tous leurs descendants (les moteurs « VLLM::EngineCore » sont des fils du serveur)
+tree() {
+  table="$(ps -A -o pid= -o ppid= 2>/dev/null)"; todo="$*"; seen=" "
+  while [ -n "$(echo $todo)" ]; do
+    # shellcheck disable=SC2086
+    set -- $todo; p="$1"; shift; todo="$*"
+    case "$seen" in *" $p "*) continue ;; esac
+    seen="$seen$p "
+    todo="$todo $(printf '%s\n' "$table" | awk -v p="$p" '$2 == p {print $1}')"
+  done
+  echo $seen
+}
+# orphans : les moteurs vLLM dont le serveur n'existe plus (ils gardent la mémoire de la carte) ; ceux d'un
+# serveur vivant, un autre modèle de cette machine compris, ne sont jamais touchés
+orphans() {
+  ps -u "$(id -u)" -o pid= -o ppid= -o args= 2>/dev/null | while read -r pid ppid args; do
+    case "$args" in VLLM::*) ;; *) continue ;; esac
+    case "$(ps -o args= -p "$ppid" 2>/dev/null || true)" in *vllm* | *VLLM*) ;; *) echo "$pid" ;; esac
+  done
+}
+# wait_dead SECONDES PID… : attend qu'ils soient tous arrêtés (0) ou le délai écoulé (1)
+wait_dead() {
+  t=$(($1 * 5)); shift
+  while [ "$t" -gt 0 ]; do
+    left=""; for p in "$@"; do alive "$p" && left=1; done
+    [ -n "$left" ] || return 0
+    sleep 0.2 2>/dev/null || sleep 1
+    t=$((t - 1))
+  done
+  return 1
+}
+NVSMI=""
+for c in nvidia-smi /usr/lib/wsl/lib/nvidia-smi; do command -v "$c" >/dev/null 2>&1 && { NVSMI="$c"; break; }; done
+gpu_used() { [ -n "$NVSMI" ] && "$NVSMI" --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | head -n 1 | tr -dc 0-9; }
+go() { awk -v m="$1" 'BEGIN { printf "%.1f", m / 1024 }' | tr . ,; }  # Mo -> « 5,6 » (Go, à la française)
+port_busy() {  # le port répond encore (curl : 7 = rien n'écoute)
+  command -v curl >/dev/null 2>&1 || return 1
+  curl -s -m 2 -o /dev/null "http://127.0.0.1:$1/" 2>/dev/null; [ $? -ne 7 ]
+}
+bird_up() { curl -fsS -m 3 "${URL}api/health" >/dev/null 2>&1; }
+model_up() { curl -fsS -m 3 "$BASE_URL/models" >/dev/null 2>&1; }
+
+open_link() {
+  target="${LINK:-$URL}"
+  if command -v wslview >/dev/null 2>&1; then wslview "$target" >/dev/null 2>&1
+  elif command -v powershell.exe >/dev/null 2>&1; then powershell.exe -NoProfile -Command "Start-Process '$target'" >/dev/null 2>&1
+  elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$target" >/dev/null 2>&1
+  elif command -v open >/dev/null 2>&1; then open "$target" >/dev/null 2>&1
+  else echo "$target"; return 0; fi
+  ok "Bird s'ouvre dans votre navigateur : $target"
+}
+
+cmd_stop() {
+  used0="$(gpu_used)"
+  vllm="$(from_pidfile vllm.pid vllm) $(mine "$BIRD_HOME/vllm-venv/bin/vllm serve")"
+  bird="$(from_pidfile bird.pid bird_local) $(from_pidfile bird.pid serve.py) $(mine "$BIRD_HOME/venv/bin/python scripts/")"
+  # tout l'arbre AVANT le premier signal : un moteur dont le serveur meurt n'est plus son fils
+  # shellcheck disable=SC2086
+  all="$(tree $vllm $bird) $(orphans)"
+  # shellcheck disable=SC2086
+  set -- $all
+  rm -f "$BIRD_HOME/vllm.pid" "$BIRD_HOME/bird.pid"
+  if [ $# -eq 0 ]; then
+    ok "Bird est déjà arrêté."
+    for p in "$BIRD_PORT" "$VLLM_PORT"; do
+      [ -n "$EXTERNAL" ] && [ "$p" = "$VLLM_PORT" ] && continue
+      port_busy "$p" && warn "Le port $p répond encore : un autre programme l'occupe."
+    done
+    return 0
+  fi
+  say "Arrêt de Bird et du modèle…"
+  # les serveurs d'abord (vLLM arrête lui-même ses moteurs), puis ce qui reste, puis de force
+  # shellcheck disable=SC2086
+  for p in $vllm $bird; do alive "$p" && kill -TERM "$p" 2>/dev/null; done
+  # shellcheck disable=SC2086
+  wait_dead 5 $vllm $bird || true
+  for p in "$@"; do alive "$p" && kill -TERM "$p" 2>/dev/null; done
+  if ! wait_dead "$WAIT" "$@"; then
+    for p in "$@"; do alive "$p" && kill -KILL "$p" 2>/dev/null; done
+    wait_dead 3 "$@" || true
+  fi
+  left=""; for p in "$@"; do alive "$p" && left="$left $p"; done
+  [ -z "$left" ] || { bad "Ces processus résistent :$left (kill -9$left)"; return 1; }
+  # la carte : la mémoire revient en quelques secondes après la fin des moteurs
+  freed=""
+  if [ -n "$used0" ]; then
+    i=0
+    while [ $i -lt 20 ]; do
+      used1="$(gpu_used)"
+      if [ -n "$used1" ] && [ $((used0 - used1)) -gt 256 ]; then freed=$((used0 - used1)); break; fi
+      sleep 0.5 2>/dev/null || sleep 1; i=$((i + 1))
+    done
+  fi
+  if [ -n "$(echo $vllm)" ] || [ -n "$freed" ]; then
+    if [ -n "$freed" ]; then ok "Modèle arrêté $DOT carte libérée ($(go "$freed") Go)"
+    else ok "Modèle arrêté"; fi
+  elif [ -n "$EXTERNAL" ]; then
+    say "Le serveur du modèle ($BASE_URL) n'est pas lancé par Bird : il continue."
+  fi
+  busy=""
+  for p in "$BIRD_PORT" "$VLLM_PORT"; do
+    [ -n "$EXTERNAL" ] && [ "$p" = "$VLLM_PORT" ] && continue
+    port_busy "$p" && busy="$busy $p"
+  done
+  if [ -z "$busy" ]; then
+    if [ -n "$EXTERNAL" ]; then ok "Bird arrêté $DOT port $BIRD_PORT libre"
+    else ok "Bird arrêté $DOT ports $BIRD_PORT et $VLLM_PORT libres"; fi
+  else warn "Bird arrêté, mais le port$busy répond encore : un autre programme l'occupe."; fi
+  printf "  ${C_D}%s${C_0}\n" "Relancer : $ME start"
+}
+
+cmd_status() {
+  w=13
+  line() { n=$(printf '%s' "$1" | LC_ALL=C tr -d '\200-\277' | wc -c | tr -dc 0-9); printf "  ${C_D}%s${C_0}%*s%b%s${C_0}  %s\n" "$1" $((w - n)) "" "$2" "$3" "$4"; }
+  rc=0
+  if bird_up; then line "Bird" "$C_G" "$M_ON en marche" "$URL"; else line "Bird" "$C_D" "$M_OFF arrêté" ""; rc=3; fi
+  if model_up; then line "Modèle" "$C_G" "$M_ON en marche" "${MODEL_ID:+$MODEL_ID $DOT }$BASE_URL"
+  else line "Modèle" "$C_D" "$M_OFF arrêté" "$MODEL_ID"; rc=3; fi
+  if [ -n "$NVSMI" ]; then
+    g="$("$NVSMI" --query-gpu=name,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | head -n 1)"
+    if [ -n "$g" ]; then
+      n="$(printf '%s' "$g" | cut -d, -f1 | sed 's/^ *//; s/ *$//')"
+      u="$(printf '%s' "$g" | cut -d, -f2 | tr -dc 0-9)"; t="$(printf '%s' "$g" | cut -d, -f3 | tr -dc 0-9)"
+      line "Carte" "" "$n" "$(go "${u:-0}") / $(go "${t:-0}") Go occupés"
+    fi
+  fi
+  line "Journaux" "" "$LOGS" ""
+  if [ $rc -eq 0 ]; then printf "\n  ${C_D}%s${C_0}\n" "Arrêter : $ME stop"; else printf "\n  ${C_D}%s${C_0}\n" "Démarrer : $ME start"; fi
+  return $rc
+}
+
+cmd_logs() {
+  case "${1:-}" in
+    vllm | modele | modèle | model) set -- "$LOGS/vllm.log" ;;
+    bird) set -- "$LOGS/bird.log" ;;
+    *) set -- "$LOGS/vllm.log" "$LOGS/bird.log" ;;
+  esac
+  for f in "$@"; do [ -f "$f" ] || { bad "Aucun journal ici : $f"; return 1; }; done
+  if [ -t 1 ]; then printf "  ${C_D}%s${C_0}\n" "Ctrl+C pour quitter les journaux (Bird continue)."; exec tail -n 30 -f "$@"
+  else tail -n 50 "$@"; fi
+}
+
+cmd_start() {
+  if bird_up && model_up; then
+    ok "Bird tourne déjà : ${LINK:-$URL}"
+    return 0
+  fi
+  inst="$BIRD_HOME/app/birds/web/install.sh"
+  [ -f "$inst" ] || { bad "Installation introuvable ($inst) : relancez la commande d'installation."; return 1; }
+  # les réglages mémorisés : même port, même modèle, même serveur ; vllm.conf garde les options qui ont démarré
+  export BIRD_QUICK=1 BIRD_HOME BIRD_PORT VLLM_PORT
+  if [ -n "$EXTERNAL" ]; then export BIRD_VLLM_URL="$BASE_URL"
+  elif [ -n "$MODEL_ID" ]; then export BIRD_MODEL="$MODEL_ID"; fi
+  sh "$inst"
+}
+
+pause() {  # les raccourcis ouvrent une fenêtre : la laisser lisible un instant
+  [ -n "${PAUSE:-}" ] || return 0
+  printf "\n  ${C_D}%s${C_0}\n" "Fermeture dans 6 s…"; sleep 6
+}
+
+PAUSE=""
+cmd="${1:-help}"; [ $# -gt 0 ] && shift
+for a in "$@"; do [ "$a" = "--pause" ] && PAUSE=1; done
+case "$cmd" in
+  start | demarrer | démarrer) cmd_start; rc=$?; pause; exit $rc ;;
+  stop | arreter | arrêter) cmd_stop; rc=$?; pause; exit $rc ;;
+  status | etat | état) cmd_status ;;
+  logs | journaux) cmd_logs "$@" ;;
+  open | ouvrir) if bird_up; then open_link; else bad "Bird est arrêté : $ME start"; exit 3; fi ;;
+  help | -h | --help | aide)
+    printf "${C_B}Bird${C_0} local ${C_D}%s conçu en France${C_0}\n\n  %s <commande>\n\n" "$DOT" "$ME"
+    printf "  ${C_B}%-8s${C_0}%s\n" start "démarre le modèle et Bird (réglages mémorisés, sans réinstaller)" \
+      stop "arrête tout, moteurs compris, et libère la carte graphique" \
+      status "ce qui tourne, adresses, mémoire de la carte" \
+      logs "les journaux (bird logs vllm | bird logs bird)" \
+      open "ouvre le chat, déjà relié à cette machine" ;;
+  *) bad "Commande inconnue : $cmd (start, stop, status, logs, open)"; exit 2 ;;
+esac
+BIRD_CLI
+chmod +x "$BIRD_HOME/bird"
+# l'ancienne commande reste valable : « sh ~/.bird/stop.sh » passe par le même arrêt complet
+printf '#!/bin/sh\nexec sh "%s/bird" stop "$@"\n' "$BIRD_HOME" >"$BIRD_HOME/stop.sh"
 chmod +x "$BIRD_HOME/stop.sh"
 
 URL="http://127.0.0.1:$BIRD_PORT/"
@@ -517,28 +763,123 @@ LINK="$(sed -n 's/.*\(https:[^ ]*#bird-local=[0-9][0-9:A-Z-]*\).*/\1/p' "$LOGS/b
 [ -n "$LINK" ] || LINK="https://bird-s.vercel.app/#bird-local=$BIRD_PORT"
 # the hosted chat may only reach the default port (its CSP): on another port, the page served here
 [ "$BIRD_PORT" = 8765 ] || LINK="$URL"
-# le panneau final : ce qu'il faut retenir, sans rien d'autre autour
-if [ -n "$UTF8" ]; then TOP="╭─"; BAR="│"; BOT="╰─"; else TOP="+-"; BAR="|"; BOT="+-"; fi
-if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then P_B='\033[1;34m'; P_D='\033[2m'; P_H='\033[1m'; P_0='\033[0m'; else P_B=''; P_D=''; P_H=''; P_0=''; fi
-# row LIBELLÉ VALEUR : libellés alignés en caractères (printf compte les octets : « Modèle » en a un de plus)
-row() {
-  n=$(printf '%s' "$1" | wc -m | tr -dc 0-9); pad=$((15 - ${n:-0})); [ "$pad" -ge 1 ] || pad=1
-  printf "  ${P_B}%s${P_0}  ${P_D}%s${P_0}%*s%s\n" "$BAR" "$1" "$pad" "" "$2"
+
+# Windows : ce script tourne dans WSL, lancé par install.ps1 ; la personne reste dans PowerShell
+WINDOWS=""
+if [ -n "${BIRD_NO_BROWSER:-}" ] && { [ -n "${WSLENV:-}" ] || in_wsl; }; then WINDOWS=1; fi
+# un serveur du modèle que Bird n'a pas lancé (BIRD_VLLM_URL, LM Studio, Ollama) : « bird stop » ne le touche jamais
+EXTERNAL=""
+[ "$BASE_URL" = "http://127.0.0.1:$VLLM_PORT/v1" ] && [ -z "${BIRD_VLLM_URL:-}" ] || EXTERNAL=1
+q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }  # une valeur shell entre apostrophes
+{
+  echo "# réglages de « bird start » (écrits par install.sh)"
+  echo "BIRD_PORT=$(q "$BIRD_PORT")"; echo "VLLM_PORT=$(q "$VLLM_PORT")"; echo "BASE_URL=$(q "$BASE_URL")"
+  echo "MODEL_ID=$(q "$MODEL_ID")"; echo "LINK=$(q "$LINK")"; echo "EXTERNAL=$(q "$EXTERNAL")"; echo "WINDOWS=$(q "$WINDOWS")"
+} >"$BIRD_HOME/bird.conf"
+
+# « bird » dans le PATH, seulement sans risque : ~/.local/bin existe déjà, et rien d'autre n'y porte ce nom
+BIRD_CMD="$BIRD_HOME/bird"
+case "$BIRD_CMD" in "$HOME"/*) BIRD_CMD="~${BIRD_CMD#"$HOME"}" ;; esac
+if [ -z "$WINDOWS" ] && [ -d "$HOME/.local/bin" ]; then
+  t="$HOME/.local/bin/bird"
+  if { [ ! -e "$t" ] && [ ! -L "$t" ]; } || [ "$(readlink "$t" 2>/dev/null)" = "$BIRD_HOME/bird" ]; then
+    ln -sf "$BIRD_HOME/bird" "$t" 2>/dev/null || true
+  fi
+  if [ "$(command -v bird 2>/dev/null)" = "$t" ] && [ "$(readlink "$t" 2>/dev/null)" = "$BIRD_HOME/bird" ]; then BIRD_CMD=bird; fi
+fi
+
+# Linux avec un bureau : « Démarrer Bird » et « Arrêter Bird » dans le menu des applications
+DESKTOP=""
+desktop_entries() {
+  [ -z "$WINDOWS" ] && [ "$(uname -s 2>/dev/null)" = Linux ] || return 0
+  [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}${XDG_CURRENT_DESKTOP:-}" ] || return 0
+  case "$BIRD_HOME" in *[!A-Za-z0-9/._-]*) return 0 ;; esac  # Exec= : un chemin sans caractère à échapper
+  d="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+  mkdir -p "$d" 2>/dev/null || return 0
+  for a in start stop; do
+    if [ "$a" = start ]; then n="Démarrer Bird"; e="Start Bird"; c="Démarre le modèle et Bird, sans réinstaller"
+      ce="Starts the model and Bird, no reinstall"; i=media-playback-start
+    else n="Arrêter Bird"; e="Stop Bird"; c="Arrête le modèle et libère la carte graphique"
+      ce="Stops the model and frees the graphics card"; i=media-playback-stop; fi
+    printf '[Desktop Entry]\nType=Application\nVersion=1.0\nName=%s\nName[en]=%s\nComment=%s\nComment[en]=%s\nExec=%s %s --pause\nIcon=%s\nTerminal=true\nCategories=Utility;\n' \
+      "$n" "$e" "$c" "$ce" "$BIRD_HOME/bird" "$a" "$i" >"$d/bird-$a.desktop" 2>/dev/null || return 0
+  done
+  DESKTOP=1
 }
-echo
-printf "  ${P_B}%s${P_0} ${P_H}%s${P_0}\n" "$TOP" "Bird est prêt sur votre machine"
-printf "  ${P_B}%s${P_0}\n" "$BAR"
-row "Ouvrir Bird" "$LINK"
-row "Sur cette machine" "$URL"
-row "Modèle" "$MODEL_ID${GPU_NAME:+ · $GPU_NAME}"
-row "Arrêter" "sh $BIRD_HOME/stop.sh"
-row "Journaux" "$LOGS"
-printf "  ${P_B}%s${P_0}\n" "$BAR"
-printf "  ${P_B}%s${P_0} ${P_D}%s${P_0}\n" "$BAR" "API compatible OpenAI pour vos outils :"
-printf "  ${P_B}%s${P_0}   curl %s/chat/completions -H 'Content-Type: application/json' %s\n" "$BAR" "$BASE_URL" '\'
-printf "  ${P_B}%s${P_0}     -d '{\"model\": \"%s\", \"messages\": [{\"role\": \"user\", \"content\": \"Bonjour\"}]}'\n" "$BAR" "$MODEL_ID"
-printf "  ${P_B}%s${P_0}\n\n" "$BOT"
+desktop_entries
+
+# ---- le panneau final : ce qu'il faut retenir, et la bonne commande pour ce système
+if [ -n "$UTF8" ]; then TOP="╭─"; BAR="│"; BOT="╰─"; DOT="·"; else TOP="+-"; BAR="|"; BOT="+-"; DOT="-"; fi
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then P_B='\033[1;34m'; P_D='\033[2m'; P_H='\033[1m'; P_0='\033[0m'; else P_B=''; P_D=''; P_H=''; P_0=''; fi
+# hyperliens cliquables (OSC 8) dans un terminal qui les connaît ; texte simple ailleurs (journal, NO_COLOR, dumb)
+P_LINK=""
+[ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ] && P_LINK=1
+href() { if [ -n "$P_LINK" ]; then printf '\033]8;;%s\033\\%s\033]8;;\033\\' "$1" "$1"; else printf '%s' "$1"; fi; }
+# row LIBELLÉ VALEUR [NOTE] : libellés alignés en caractères (printf compte les octets : « Modèle » en a un de plus)
+# (les octets de suite UTF-8 ne comptent pas : juste même si LANG dit C, fréquent sous WSL)
+chars() { printf '%s' "$1" | LC_ALL=C tr -d '\200-\277' | wc -c | tr -dc 0-9; }
+row() {
+  n=$(chars "$1"); pad=$((19 - ${n:-0})); [ "$pad" -ge 1 ] || pad=1
+  printf "  ${P_B}%s${P_0}  ${P_D}%s${P_0}%*s%s" "$BAR" "$1" "$pad" "" "$2"
+  if [ -n "${3:-}" ]; then
+    n=$(chars "$2"); pad=$((24 - ${n:-0})); [ "$pad" -ge 2 ] || pad=2
+    printf "%*s${P_D}%s${P_0}\n" "$pad" "" "$3"
+  else printf '\n'; fi
+}
+panel() {
+  echo
+  printf "  ${P_B}%s${P_0} ${P_H}%s${P_0}\n" "$TOP" "Bird est prêt sur votre machine"
+  printf "  ${P_B}%s${P_0}\n" "$BAR"
+  row "Ouvrir Bird" "$(href "$LINK")"
+  row "Sur cette machine" "$(href "$URL")"
+  row "Modèle" "$MODEL_ID${GPU_NAME:+ $DOT $GPU_NAME}"
+  printf "  ${P_B}%s${P_0}\n" "$BAR"
+  if [ -n "$WINDOWS" ]; then
+    # dans PowerShell : la commande Windows (jamais « sh … », que PowerShell ne connaît pas), et les raccourcis
+    row "Arrêter" '~\.bird\bird.cmd stop' "dans PowerShell, ou le raccourci « Arrêter Bird »"
+    row "Relancer" '~\.bird\bird.cmd start' "ou « Démarrer Bird » : sans réinstaller"
+    row "Suivre" "~\\.bird\\bird.cmd status $DOT logs $DOT open"
+    row "Raccourcis" "Bureau et menu Démarrer : « Démarrer Bird », « Arrêter Bird »"
+  else
+    row "Arrêter" "$BIRD_CMD stop" "le modèle s'arrête, la carte est libérée"
+    row "Relancer" "$BIRD_CMD start" "sans réinstaller"
+    row "Suivre" "$BIRD_CMD status $DOT logs $DOT open"
+    [ -z "$DESKTOP" ] || row "Raccourcis" "menu des applications : « Démarrer Bird », « Arrêter Bird »"
+  fi
+  printf "  ${P_B}%s${P_0}\n" "$BAR"
+  printf "  ${P_B}%s${P_0}  ${P_D}%s${P_0}\n" "$BAR" "API compatible OpenAI pour vos outils :"
+  printf "  ${P_B}%s${P_0}    curl %s/chat/completions -H 'Content-Type: application/json' %s\n" "$BAR" "$BASE_URL" '\'
+  printf "  ${P_B}%s${P_0}      -d '{\"model\": \"%s\", \"messages\": [{\"role\": \"user\", \"content\": \"Bonjour\"}]}'\n" "$BAR" "$MODEL_ID"
+  printf "  ${P_B}%s${P_0}\n\n" "$BOT"
+}
+# l'invite de fin : une touche, jamais bloquante (pas de terminal, CI, BIRD_NO_PROMPT : rien ; 25 s sans réponse : on sort)
+prompt_keys() {
+  [ -t 1 ] && [ -z "${CI:-}" ] && [ -z "${BIRD_NO_PROMPT:-}" ] && [ -z "$WINDOWS" ] || return 0
+  command -v stty >/dev/null 2>&1 && command -v dd >/dev/null 2>&1 || return 0
+  ( : </dev/tty ) 2>/dev/null || return 0  # curl | sh : le clavier, seulement si un terminal est vraiment là
+  old="$(stty -g </dev/tty 2>/dev/null)" || return 0
+  trap 'stty "$old" </dev/tty 2>/dev/null; exit 130' INT TERM
+  k=0
+  while [ $k -lt 6 ]; do
+    printf "  ${P_H}[O]${P_0} Ouvrir Bird  ${P_D}%s${P_0}  ${P_H}[A]${P_0} Arrêter  ${P_D}%s${P_0}  ${P_H}[J]${P_0} Journaux  ${P_D}%s${P_0}  ${P_H}[Entrée]${P_0} Quitter ${P_D}(Bird continue)${P_0} " "$DOT" "$DOT" "$DOT"
+    stty -icanon -echo min 0 time 250 </dev/tty 2>/dev/null || break
+    key="$(dd bs=1 count=1 </dev/tty 2>/dev/null || true)"
+    stty "$old" </dev/tty 2>/dev/null || true
+    echo
+    case "$key" in
+      o | O) sh "$BIRD_HOME/bird" open || true ;;
+      a | A) sh "$BIRD_HOME/bird" stop || true; trap - INT TERM; return 0 ;;
+      j | J) tail -n 15 "$LOGS/vllm.log" "$LOGS/bird.log" 2>/dev/null | cut -c1-200 || true; echo ;;
+      *) break ;;
+    esac
+    k=$((k + 1))
+  done
+  trap - INT TERM
+  printf "  ${P_D}%s${P_0}\n\n" "Bird continue de tourner. Pour l'arrêter : $BIRD_CMD stop"
+}
+panel
 if [ -n "${BIRD_NO_BROWSER:-}" ]; then :  # Windows (WSL) opens the page itself
 elif command -v open >/dev/null 2>&1; then open "$LINK" >/dev/null 2>&1 || true  # the web chat, connected here
 elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$LINK" >/dev/null 2>&1 || true
 fi
+prompt_keys
