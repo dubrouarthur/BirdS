@@ -3,7 +3,7 @@
 #   curl -fsSL https://bird-s.vercel.app/install.sh | sh
 #
 # Ce que fait ce script, sans rien cacher :
-#   1. vérifie python3 (3.10+), git et curl ;
+#   1. vérifie git et curl, et python3 (3.10+) : s'il manque, un Python privé dans ~/.bird (uv) ;
 #   2. récupère Bird dans ~/.bird/app (ou le met à jour) et l'installe dans son environnement Python (~/.bird/venv) ;
 #   3. installe vLLM dans un second environnement (~/.bird/vllm-venv), vous connecte à Hugging Face (hf auth login)
 #      si besoin, et sert le modèle sur http://127.0.0.1:8000 (sauf si un serveur tourne déjà ou si BIRD_VLLM_URL
@@ -92,17 +92,42 @@ step() {
 # ---- 1. prérequis
 step 1/4 "Votre machine"
 command -v curl >/dev/null 2>&1 || die "curl est requis."
-command -v git >/dev/null 2>&1 || die "git est requis (https://git-scm.com)."
+# macOS : /usr/bin/git existe même sans les outils de développement (il ouvre alors une fenêtre et échoue)
+if ! git --version >/dev/null 2>&1; then
+  if [ "$(uname -s)" = Darwin ]; then
+    xcode-select --install >/dev/null 2>&1 || true
+    die "git est requis : acceptez l'installation des « outils de ligne de commande » qui vient de s'ouvrir, puis relancez la même commande."
+  fi
+  die "git est requis (https://git-scm.com)."
+fi
 PY=""
 for p in python3.13 python3.12 python3.11 python3.10 python3; do
   if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
     PY="$p"; break
   fi
 done
-[ -n "$PY" ] || die "Python 3.10 ou plus est requis (https://www.python.org)."
 mkdir -p "$BIRD_HOME" "$LOGS"
 chmod 700 "$LOGS" # bird.log holds the pairing code of Bird local: this user only
-ok "Prérequis : $($PY --version), git, curl"
+UV_VERSION=0.13.8  # épinglé : l'installeur officiel d'astral.sh pour cette version précise
+UV="$BIRD_HOME/uv/uv"
+# get_uv : uv dans ~/.bird/uv (sans sudo, sans toucher au PATH ni aux fichiers du shell)
+get_uv() {
+  [ -x "$UV" ] && return 0
+  curl -fsSL "https://astral.sh/uv/$UV_VERSION/install.sh" 2>>"$LOGS/python-install.log" \
+    | env UV_INSTALL_DIR="$BIRD_HOME/uv" INSTALLER_NO_MODIFY_PATH=1 UV_NO_MODIFY_PATH=1 sh -s -- -q \
+    >>"$LOGS/python-install.log" 2>&1 && [ -x "$UV" ]
+}
+# private_venv DOSSIER : un environnement avec un Python 3.12 privé de Bird (dans ~/.bird/python) et pip
+private_venv() {
+  get_uv && UV_PYTHON_INSTALL_DIR="$BIRD_HOME/python" "$UV" venv -q --seed --managed-python --python 3.12 "$1" \
+    >>"$LOGS/python-install.log" 2>&1
+}
+if [ -n "$PY" ]; then
+  ok "Prérequis : $($PY --version), git, curl"
+else
+  # pas de Python 3.10+ (macOS n'a souvent que 3.9, certains Linux aucun) : Bird installe le sien, pour lui seul
+  say "Python 3.10+ introuvable : installation d'un Python privé pour Bird (dans $BIRD_HOME, rien d'autre ne change)…"
+fi
 
 # ---- 2. Bird
 step 2/4 "Bird"
@@ -114,7 +139,15 @@ else
   git clone -q --depth 1 --branch "$BIRD_REF" "$BIRD_REPO" "$APP" \
     || die "Impossible de récupérer Bird depuis $BIRD_REPO (dépôt privé : vérifiez vos accès Git, ou définissez BIRD_REPO)."
 fi
-[ -d "$VENV" ] || "$PY" -m venv "$VENV"
+if [ ! -x "$VENV/bin/python" ]; then
+  rm -rf "$VENV"  # un essai interrompu ne laisse jamais un environnement à moitié fait
+  # le Python du système d'abord ; s'il manque, ou si son module venv manque (Debian/Ubuntu sans python3-venv), le Python privé
+  if [ -z "$PY" ] || ! "$PY" -m venv "$VENV" >>"$LOGS/python-install.log" 2>&1; then
+    rm -rf "$VENV"
+    private_venv "$VENV" || die "Impossible d'installer Python pour Bird (connexion à astral.sh / github.com ?). Journal : $LOGS/python-install.log"
+  fi
+fi
+[ -n "$PY" ] || { PY="$VENV/bin/python"; ok "Python privé de Bird : $($PY --version)"; }
 "$VENV/bin/python" -m pip install -q --upgrade pip
 "$VENV/bin/python" -m pip install -q -r "$APP/requirements.txt" "uvicorn[standard]"
 ok "Bird installé dans $APP"

@@ -1741,3 +1741,17 @@ def test_installer_starts_on_the_step_the_free_memory_allows_and_remembers_it():
     assert 'set -- "$saved|réglages de votre dernier démarrage" "$@"' in sh
     assert "printf '%s|%s|%s\\n' \"$GPU_NAME\" \"$BIRD_MODEL\" \"$VLLM_ARGS\" >\"$VLLM_CONF\"" in sh
     assert '{ rm -f "$VLLM_CONF"; die' in sh
+
+
+def test_install_sh_brings_its_own_python_when_missing():
+    """No Python 3.10+ (macOS often ships 3.9, some Linux none, Debian without python3-venv): the installer gets a
+    private Python 3.12 with a pinned uv into ~/.bird instead of stopping; it never touches PATH or shell files."""
+    sh = (Path(__file__).resolve().parents[1] / "birds" / "web" / "install.sh").read_text()
+    assert 'die "Python 3.10 ou plus est requis' not in sh
+    assert re.search(r'UV_VERSION=\d+\.\d+\.\d+', sh)
+    assert 'https://astral.sh/uv/$UV_VERSION/install.sh' in sh
+    assert "INSTALLER_NO_MODIFY_PATH=1" in sh and 'UV_INSTALL_DIR="$BIRD_HOME/uv"' in sh
+    assert "--seed --managed-python --python 3.12" in sh  # pip inside: the next lines use python -m pip
+    assert 'UV_PYTHON_INSTALL_DIR="$BIRD_HOME/python"' in sh
+    # macOS: /usr/bin/git is a stub without the command line tools
+    assert "git --version" in sh and "xcode-select --install" in sh
