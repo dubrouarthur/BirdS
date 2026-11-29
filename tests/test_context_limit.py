@@ -49,3 +49,24 @@ def test_a_conversation_that_fills_the_context_says_so_never_wrong_model_name():
     with pytest.raises(llm.EndpointError) as e:
         c.generate("x", 2000, ["<|im_end|>"])
     assert e.value.kind == "context_full" and e.value.context == 4096
+
+
+LLAMA_CPP_400 = (
+    '{"error":{"code":400,"message":"request (9001 tokens) exceeds the available context size (8192 tokens), try '
+    'increasing it","type":"exceed_context_size_error","n_prompt_tokens":9001,"n_ctx":8192}}'
+)  # llama-server b12400, measured: a prompt longer than -c 8192
+
+
+def test_llama_cpp_refusal_is_read_and_a_full_conversation_says_so():
+    """Bird on a Mac or a PC without NVIDIA runs on llama.cpp with 8 192 tokens: its own wording is understood, so
+    the harness says « the conversation fills the context » instead of « the endpoint rejected the request »."""
+    assert llm.context_numbers(LLAMA_CPP_400) == (8192, 9001)
+    assert llm.context_numbers('{"n_prompt_tokens": 300, "n_ctx": 4096}') == (4096, 300)
+
+    def handler(request):
+        return httpx.Response(400, text=LLAMA_CPP_400)
+
+    c = llm.CompletionsClient("http://127.0.0.1:8080/v1", "Bird-S-4B", transport=httpx.MockTransport(handler), stream=False)
+    with pytest.raises(llm.EndpointError) as e:
+        c.generate("x", 2000, ["<|im_end|>"])
+    assert e.value.kind == "context_full" and e.value.context == 8192 and e.value.input_tokens == 9001
