@@ -138,7 +138,7 @@ async function home(browser, opts) {
     };
   });
   check(
-    w.open && w.first === "site",
+    w.open && w.first === "deck",
     `${tag}: welcome opens, « Site & mini-app » first`,
   );
   check(w.cta, `${tag}: « Commencer » is on screen without scrolling the welcome`);
@@ -193,7 +193,7 @@ async function home(browser, opts) {
       overflow: document.documentElement.scrollWidth - innerWidth,
     };
   });
-  check(m.first === "site", `${tag}: « Site & mini-app » is the first starter, « Présentation » beside it`);
+  check(m.first === "deck", `${tag}: « Présentation » is the first starter, « Site & mini-app » beside it`);
   check(
     m.visible === m.cards && m.tilesHidden === 0,
     `${tag}: ${m.visible}/${m.cards} starters visible above the message box, ${m.tilesHidden} tile under it`,

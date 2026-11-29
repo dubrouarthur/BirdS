@@ -15,20 +15,20 @@
  */
 export const ACTIONS = [
   {
-    key: "site",
-    icon: "code",
-    cmd: "site",
-    aliases: ["app", "web", "page"],
-    starter: true,
-    featured: true,
-  },
-  {
     key: "deck",
     icon: "make_slides",
     cmd: "pres",
     aliases: ["slides", "diapo", "deck"],
     starter: true,
     doc: true,
+    featured: true,
+  },
+  {
+    key: "site",
+    icon: "code",
+    cmd: "site",
+    aliases: ["app", "web", "page"],
+    starter: true,
     featured: true,
   },
   {

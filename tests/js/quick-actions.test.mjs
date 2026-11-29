@@ -12,8 +12,9 @@ const has = (lang, key) => typeof STRINGS[lang][key] === "string" && STRINGS[lan
 
 test("every starter is in the « / » list, in FR and in EN; the site and the presentation lead", () => {
   // the two large cards are the site & mini-app (code first) and the presentation; the document follows
-  assert.deepEqual(STARTERS.slice(0, 2).map((a) => a.key), ["site", "deck"]);
-  assert.deepEqual(ACTIONS.filter((a) => a.featured).map((a) => a.key), ["site", "deck"]);
+  // the owner's order: the presentation first, the site & mini-app beside it
+  assert.deepEqual(STARTERS.slice(0, 2).map((a) => a.key), ["deck", "site"]);
+  assert.deepEqual(ACTIONS.filter((a) => a.featured).map((a) => a.key), ["deck", "site"]);
   assert.ok(STARTERS.some((a) => a.key === "doc"));
   assert.ok(STARTERS.length >= 6);
   for (const lang of ["fr", "en"]) {
@@ -77,7 +78,7 @@ test("French typography: no line starts with « : » or « ? » (non-breaking sp
   assert.ok(T.fr("empty.p1").includes(" :") && T.fr("empty.p1").endsWith(" ?"));
   assert.equal(frenchSpaces("« Bonjour » ; oui !"), "« Bonjour » ; oui !");
   assert.equal(T.en("empty.p1"), STRINGS.en["empty.p1"]);
-  assert.ok(T.fr("empty.p1").startsWith("Sites et mini-apps"));
+  assert.ok(T.fr("empty.p1").startsWith("Présentations, sites et mini-apps"));
 });
 
 test("Retry-After: seconds or an HTTP date, bounded; a fallback otherwise", () => {
