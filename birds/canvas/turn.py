@@ -25,6 +25,11 @@ from . import convert, dsl, intents, patch
 FILE_TOOLS = ("make_slides", "make_document", "make_sheet")
 STREAM_EVERY = 0.35  # seconds between two snapshots sent while the model writes
 CANVAS_MAX_TOKENS = 2200  # a 8-slide deck in the text format is about 900 tokens; a web page up to ~2000
+# a new page: its own data comes from the page (sample + API), never from a chart, a weather or a currency card
+# made beside it (live 28/11/2026: « tableau de bord des ventes » → make_chart, « page météo » → get_weather, and the
+# model answered in the chat instead of writing the page)
+CODE_TOOLS = frozenset({"web_search", "read_page", "read_file"})
+CODE_MAX_TOKENS = 3200  # a page adapted from a kit template (index.html, style.css, script.js): up to ~2800
 IMAGE_SECONDS = 20.0
 IMAGE_LIMIT = 8  # a deck: the cover and up to seven slides (searches are cached, the time is capped)
 
@@ -466,6 +471,7 @@ class Plan:
     ops: list[dict] | None = None  # direct operations
     said: str = ""
     variants: int = 0  # ✦ on a section: this many rewrites to choose from (2), none applied yet
+    kit: dict | None = None  # a new page: what the code kit gives it (codekit.Picked.as_dict()), set before writing
 
 
 def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attached: bool = False) -> Plan | None:
@@ -532,7 +538,14 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
     """The user message the model gets on a canvas turn: the user's words, then the format or the outline."""
     lg = _lang2(lang)
     if p.mode == "create":
-        return user_sent + "\n\n" + SPEC["diagram" if p.kind == "diagram" else p.kind][lg]
+        out = user_sent + "\n\n" + SPEC["diagram" if p.kind == "diagram" else p.kind][lg]
+        if p.kind == "code" and p.kit is not None:
+            from . import codekit
+
+            more = codekit.context(p.kit, lg)
+            if more:
+                out += "\n\n" + more
+        return out
     doc = p.base or {}
     if doc.get("kind") == "code":
         shown, _ = codefiles.prompt_files(codefiles.files_of(doc))
@@ -557,8 +570,15 @@ def compute_for(p: Plan, words: str, lang: str) -> Callable[[str], dict | None]:
             found = codefiles.parse_files(text, want)
             if found is not None:
                 found["shown"] = shown
+                if p.mode == "create" and p.kit is not None and not want:
+                    from . import codekit
+
+                    found["files"] = codekit.apply_kit(found["files"])  # Bird's design system, never the model's
             title = (p.base or {}).get("title") or convert.subject(words)
-            return code_doc(found, lang, title, base)
+            doc = code_doc(found, lang, title, base)
+            if doc is not None and p.mode == "create" and p.kit is not None and not want:
+                doc["code"]["kit"] = dict(p.kit)
+            return doc
 
         return code
     if p.mode == "create":
@@ -600,6 +620,8 @@ def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int
     from birds.harness import Agent
 
     cfg = dataclasses.replace(agent.cfg, max_tokens=max(agent.cfg.max_tokens, max_tokens))
+    if keep_only is not None:  # nor pre-called by the harness (a widget prefill checks the allowlist)
+        cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in keep_only)
     cfg.canvas_sink = sink  # read by the file tools (tools/files.py) and by the agent's file reminders
     cfg.canvas_kind = kind  # read by the task plan (plan.for_canvas): the canvas is the deliverable
     a = Agent(agent.llm, agent.tok, cfg, confirm=agent.confirm, http=agent.http, search=agent.search, hooks=hooks)

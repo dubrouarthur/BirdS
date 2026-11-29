@@ -1,0 +1,429 @@
+// Lot 1 of the UX audit (28/11/2026): the home screen leads with the code, fits a phone, and the model's pauses,
+// rate limits and settings never leave the chat in a dead end. On the demo server (no model); the hosted model's
+// state and failures are simulated by routing /api/health and /api/chat.
+//   BIRD_RATE_LIMIT=0 .venv/bin/python scripts/serve.py --demo --port 9471 &
+//   BIRD_URL=http://127.0.0.1:9471/ SHOTS=/tmp/shots node tests/e2e/home_quick.spec.js
+// Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
+const { chromium } = require("playwright");
+const fs = require("fs");
+const path = require("path");
+
+const URL = process.env.BIRD_URL || "http://127.0.0.1:9471/";
+const SHOTS = process.env.SHOTS || path.join(__dirname, "shots");
+fs.mkdirSync(SHOTS, { recursive: true });
+
+function check(cond, what) {
+  if (!cond) throw new Error(`FAILED: ${what}`);
+  console.log(`  ok  ${what}`);
+}
+const sse = (events) =>
+  events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+
+async function page(browser, { phone, scheme, lang, hosted }) {
+  const ctx = await browser.newContext({
+    viewport: phone
+      ? { width: 360, height: 740 }
+      : { width: 1280, height: 800 },
+    deviceScaleFactor: 1,
+    isMobile: !!phone,
+    hasTouch: !!phone,
+    colorScheme: scheme,
+  });
+  const p = await ctx.newPage();
+  p.errors = [];
+  p.external = [];
+  p.on("pageerror", (e) => p.errors.push(String(e)));
+  p.on("request", (r) => {
+    if (
+      !r.url().startsWith(URL) &&
+      !r.url().startsWith("data:") &&
+      !r.url().startsWith("blob:")
+    )
+      p.external.push(r.url());
+  });
+  if (hosted) {
+    p.plan = [];
+    p.chats = [];
+    p.modelState = hosted;
+    await p.route("**/api/health*", async (route) => {
+      const r = await route.fetch();
+      const j = await r.json();
+      j.modes = { demo: true, server: true, user: true };
+      j.default_mode = "server";
+      j.model_state = p.modelState;
+      await route.fulfill({ response: r, json: j });
+    });
+    await p.route("**/api/chat", async (route) => {
+      const mode = route.request().headers()["x-bird-mode"];
+      p.chats.push(mode);
+      if (mode === "demo") return route.continue();
+      const what = p.plan.shift() || "down";
+      if (what === "429")
+        return route.fulfill({
+          status: 429,
+          headers: { "retry-after": "3", "content-type": "text/plain" },
+          body: "Too Many Requests",
+        });
+      if (what === "422")
+        return route.fulfill({
+          status: 422,
+          json: {
+            detail: {
+              code: "image_too_small",
+              message: "image too small to show",
+            },
+          },
+        });
+      if (what === "ok")
+        return route.fulfill({
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          body: sse([
+            {
+              type: "answer",
+              content: "Bonjour !",
+              sources: [],
+              stop_reason: "answer",
+            },
+            { type: "done" },
+          ]),
+        });
+      return route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: sse([
+          {
+            type: "error",
+            code: "endpoint_down",
+            message: "in error: Hugging Face console",
+          },
+          { type: "done" },
+        ]),
+      });
+    });
+  }
+  await p.addInitScript((l) => {
+    try {
+      if (!sessionStorage.getItem("e2e"))
+        localStorage.setItem("bird.prefs", JSON.stringify({ lang: l }));
+      sessionStorage.setItem("e2e", "1");
+    } catch {
+      /* the code preview's sandboxed frame has no storage */
+    }
+  }, lang);
+  await p.goto(URL);
+  await p.waitForTimeout(700);
+  return p;
+}
+
+async function home(browser, opts) {
+  const tag = `${opts.phone ? "m360" : "d1280"}-${opts.scheme}-${opts.lang}`;
+  console.log(`home ${tag}`);
+  const p = await page(browser, opts);
+  const fr = opts.lang === "fr";
+  // the welcome: its own title (freedom), real buttons, « Site & mini-app » first
+  const w = await p.evaluate(() => {
+    const d = document.querySelector("#welcome");
+    const r = d.getBoundingClientRect();
+    return {
+      open: d.open,
+      title: d.querySelector(".w-title").textContent,
+      first: d.querySelector(".w-cap")?.dataset.starter,
+      h: r.height,
+      bottom: r.bottom,
+    };
+  });
+  check(
+    w.open && w.first === "deck",
+    `${tag}: welcome opens, « Présentation » first`,
+  );
+  check(
+    fr
+      ? /installé où vous voulez/.test(w.title)
+      : /wherever you want/.test(w.title),
+    `${tag}: welcome title on freedom`,
+  );
+  if (opts.phone)
+    check(
+      w.h <= 740 * 0.75 + 1 && Math.abs(w.bottom - 740) < 2,
+      `${tag}: welcome is a bottom sheet (${Math.round(w.h)} px)`,
+    );
+  await p.screenshot({ path: path.join(SHOTS, `home-welcome-${tag}.png`) });
+  await p.locator('#welcome .w-cap[data-starter="site"]').click();
+  await p.waitForTimeout(200);
+  const filled = await p.evaluate(() => {
+    const el = document.querySelector("#composer-input");
+    return {
+      closed: !document.querySelector("#welcome").open,
+      value: el.value,
+      sel: el.value.slice(el.selectionStart, el.selectionEnd),
+    };
+  });
+  check(
+    filled.closed && filled.sel && filled.value.includes(filled.sel),
+    `${tag}: a welcome button fills the box, part selected (« ${filled.sel} »)`,
+  );
+  await p.fill("#composer-input", "");
+  // the home: one promise, the code first, at least 4 starters above the message box
+  const m = await p.evaluate(() => {
+    const top = document.querySelector("#composer").getBoundingClientRect().top;
+    const cards = [
+      ...document.querySelectorAll("#starters .starter[data-starter]"),
+    ].map((c) => {
+      const r = c.getBoundingClientRect();
+      return {
+        k: c.dataset.starter,
+        ok: r.top >= 0 && r.bottom <= top && r.height >= 44,
+      };
+    });
+    return {
+      first: cards[0]?.k,
+      visible: cards.filter((c) => c.ok).length,
+      promise: document.querySelector(".empty-promise")?.innerText || "",
+      gone: !document.querySelector(".fi-eco, .fi-sign, .empty-lead"),
+      overflow: document.documentElement.scrollWidth - innerWidth,
+    };
+  });
+  check(m.first === "deck", `${tag}: « Présentation » is the first starter, « Site & mini-app » beside it`);
+  check(
+    m.visible >= 4,
+    `${tag}: ${m.visible} starters visible above the message box`,
+  );
+  check(
+    fr
+      ? /Léger, installable où vous voulez, conçu en France/.test(m.promise)
+      : /Light, install it anywhere, designed in France/.test(m.promise),
+    `${tag}: one brand promise`,
+  );
+  check(
+    m.gone && m.overflow <= 0,
+    `${tag}: no extra slogans, no horizontal scroll`,
+  );
+  await p.screenshot({ path: path.join(SHOTS, `home-empty-${tag}.png`) });
+  // « / » lists the whole catalogue and filters as one types; « + Outils » opens it without the keyboard
+  await p.fill("#composer-input", "/");
+  const all = await p.locator("#slash-list .slash-name").allInnerTexts();
+  check(
+    ["/site", "/code", "/doc", "/map", "/weather"].every((c) =>
+      all.includes(c),
+    ),
+    `${tag}: « / » lists ${all.length} actions`,
+  );
+  await p.fill("#composer-input", "/co");
+  check(
+    (await p.locator("#slash-list .slash-name").allInnerTexts()).includes(
+      "/code",
+    ),
+    `${tag}: « /co » keeps /code`,
+  );
+  await p.keyboard.press("Enter");
+  const code = await p.inputValue("#composer-input");
+  check(
+    fr ? /fonction Python/.test(code) : /Python function/.test(code),
+    `${tag}: /code fills its request`,
+  );
+  await p.fill("#composer-input", "");
+  await p.locator("#btn-tools").click();
+  check(
+    (await p.locator("#slash-list li").count()) >= 10 &&
+      (await p.getAttribute("#btn-tools", "aria-expanded")) === "true",
+    `${tag}: « + Outils » opens the catalogue`,
+  );
+  await p.screenshot({ path: path.join(SHOTS, `home-tools-${tag}.png`) });
+  await p.keyboard.press("Escape");
+  check(await p.locator("#slash-menu").isHidden(), `${tag}: Escape closes it`);
+  // the placeholder shows concrete requests on an empty chat
+  const ph = await p.getAttribute("#composer-input", "placeholder");
+  check(
+    !/Écrivez à Bird|Write to Bird/.test(ph),
+    `${tag}: placeholder is an example (« ${ph} »)`,
+  );
+  // the code starter, sent: the code canvas opens (demo)
+  await p.locator('#starters [data-starter="site"]').click();
+  await p.keyboard.press("Enter");
+  await p.waitForSelector("#canvas:not([hidden])", { timeout: 30000 });
+  await p.waitForFunction(
+    () => !document.querySelector('.turn-bird[aria-busy="true"]'),
+    null,
+    { timeout: 60000 },
+  );
+  check(true, `${tag}: « Site & mini-app » opens the code canvas`);
+  check(p.errors.length === 0, `${tag}: no page error ${p.errors.slice(0, 1)}`);
+  check(p.external.length === 0, `${tag}: no third-party request`);
+  await p.context().close();
+}
+
+async function model(browser, opts) {
+  const tag = `${opts.phone ? "m360" : "d1280"}-${opts.scheme}-${opts.lang}`;
+  console.log(`model ${tag}`);
+  const p = await page(browser, { ...opts, hosted: "down" });
+  await p
+    .locator("#welcome-start")
+    .click({ timeout: 2000 })
+    .catch(() => {});
+  const fr = opts.lang === "fr";
+  // the dot says the model is paused; a calm line above the message box offers the demo
+  if (!opts.phone) {
+    check(
+      await p.locator("#btn-model.is-asleep").count(),
+      `${tag}: the pill says « en pause »`,
+    );
+    check(
+      /pause|paused/.test(await p.getAttribute("#btn-model", "aria-label")),
+      `${tag}: the pill's name says it`,
+    );
+  } else
+    check(
+      await p.locator("#btn-menu.is-asleep").count(),
+      `${tag}: the dot sits on the menu button`,
+    );
+  check(
+    (opts.phone || (await p.locator("#model-status").isVisible())) &&
+      !/démo|demo/i.test(await p.locator("#model-status").innerText()),
+    `${tag}: a calm line above the message box, never the demo beside a real model`,
+  );
+  // a paused model: an honest card, « Me prévenir » and « Réessayer »; never the demo (the owner's rule)
+  p.plan = ["down"];
+  await p.fill("#composer-input", "Bonjour");
+  await p.keyboard.press("Enter");
+  await p.waitForSelector(".notice[data-error='endpoint_down']");
+  const card = await p.locator(".notice").last().innerText();
+  check(
+    !/quelques minutes|few minutes|Hugging Face/.test(card),
+    `${tag}: no delay promised, no infrastructure named`,
+  );
+  const acts = await p
+    .locator(".notice")
+    .last()
+    .locator(".notice-actions [data-act]")
+    .evaluateAll((b) => b.map((x) => x.dataset.act));
+  check(
+    !acts.includes("try-demo") && acts.includes("notify") && acts.includes("retry"),
+    `${tag}: actions ${acts.join(", ")}`,
+  );
+  await p.screenshot({ path: path.join(SHOTS, `model-paused-${tag}.png`) });
+  await p.locator('[data-act="notify"]').click();
+  check(
+    /30 s/.test(await p.locator(".notice").last().innerText()),
+    `${tag}: « Me prévenir » says it checks every 30 s`,
+  );
+  await p.locator('[data-act="stop-wait"]').click();
+  // a 429 without a code: words, a countdown, then the message goes again on its own
+  p.plan = ["429", "down"];
+  await p.fill("#composer-input", "Encore");
+  await p.keyboard.press("Enter");
+  await p.waitForSelector(".notice [data-until]");
+  const r = await p.locator(".notice").last().innerText();
+  check(
+    !/HTTP 429/.test(r.split(fr ? "Détails" : "Technical")[0]) &&
+      /demandes|requests/.test(r),
+    `${tag}: 429 in words`,
+  );
+  const n = p.chats.length;
+  await p.waitForTimeout(3800);
+  check(p.chats.length > n, `${tag}: sent again after the countdown`);
+  // a friendly code with the server's English text: the French sentence, the raw text folded away
+  p.plan = ["422"];
+  await p.fill("#composer-input", "Une image");
+  await p.keyboard.press("Enter");
+  await p.waitForTimeout(600);
+  const t422 = await p
+    .locator(".notice")
+    .last()
+    .locator(".notice-text > p")
+    .first()
+    .innerText();
+  check(
+    fr ? /trop petite/.test(t422) : /too small to be read/.test(t422),
+    `${tag}: error.image_too_small (« ${t422} »)`,
+  );
+  if (!opts.phone) {
+    // the pill opens an anchored menu (role=menu), not the Settings page
+    await p.locator("#btn-model").click();
+    check(
+      (await p.locator("#model-menu[role=menu] [role^=menuitem]").count()) >= 2 &&
+        !(await p.locator('#model-menu [data-mode="demo"]').count()),
+      `${tag}: model menu, without the demo beside a real model`,
+    );
+    check(
+      await p.locator("#view-settings").isHidden(),
+      `${tag}: Settings stay closed`,
+    );
+    await p.screenshot({ path: path.join(SHOTS, `model-menu-${tag}.png`) });
+    await p.keyboard.press("Escape");
+    check(
+      !(await p.locator("#model-menu").count()),
+      `${tag}: Escape closes the menu`,
+    );
+  }
+  check(p.errors.length === 0, `${tag}: no page error ${p.errors.slice(0, 1)}`);
+  await p.context().close();
+}
+
+async function settings(browser, opts) {
+  const tag = `${opts.phone ? "m360" : "d1280"}-${opts.scheme}-${opts.lang}`;
+  console.log(`settings ${tag}`);
+  const p = await page(browser, { ...opts, hosted: "ready" });
+  await p
+    .locator("#welcome-start")
+    .click({ timeout: 2000 })
+    .catch(() => {});
+  await p.evaluate(() => document.querySelector("#nav-settings").click());
+  await p.locator('input[name="mode"][value="user"]').check();
+  await p.waitForTimeout(200);
+  const prefs = await p.evaluate(() =>
+    JSON.parse(localStorage.getItem("bird.prefs") || "{}"),
+  );
+  check(
+    prefs.mode !== "user",
+    `${tag}: opening « Mon propre serveur » does not change the mode (${prefs.mode || "default"})`,
+  );
+  check(
+    await p.locator("#endpoint-use").isVisible(),
+    `${tag}: « Utiliser ce serveur » is offered`,
+  );
+  await p.locator("#endpoint-use").click();
+  check(
+    /valide|valid/.test(await p.locator("#endpoint-result").innerText()),
+    `${tag}: no address, the mode is kept`,
+  );
+  await p.screenshot({ path: path.join(SHOTS, `settings-draft-${tag}.png`) });
+  await p.locator("#btn-back").click();
+  p.plan = ["ok"];
+  await p.fill("#composer-input", "Bonjour");
+  await p.keyboard.press("Enter");
+  await p.waitForFunction(
+    () => !document.querySelector('.turn-bird[aria-busy="true"]'),
+    null,
+    { timeout: 30000 },
+  );
+  check(
+    p.chats.at(-1) === "server" &&
+      !(await p.locator(".turn-bird .notice").count()),
+    `${tag}: the chat still works`,
+  );
+  check(p.errors.length === 0, `${tag}: no page error ${p.errors.slice(0, 1)}`);
+  await p.context().close();
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const opts of [
+      { phone: true, scheme: "light", lang: "fr" },
+      { phone: true, scheme: "dark", lang: "en" },
+      { phone: false, scheme: "light", lang: "en" },
+      { phone: false, scheme: "dark", lang: "fr" },
+    ]) {
+      await home(browser, opts);
+      await model(browser, opts);
+      await settings(browser, opts);
+    }
+  } finally {
+    await browser.close();
+  }
+  console.log("home_quick: all checks passed");
+})().catch((e) => {
+  console.error(e.message || e);
+  process.exit(1);
+});

@@ -66,7 +66,7 @@ async function waitDown(url, ms = 10000) {
 }
 const startLocal = () =>
   start(["scripts/bird_local.py", "--vllm-url", "http://127.0.0.1:8399/v1", "--no-browser", "--pairing-code", CODE,
-    "--allow-origin", HOSTED, "--port", "8765"], "bird_local"); // prettier-ignore
+    "--allow-origin", HOSTED, "--trust-origin", HOSTED, "--port", "8765"], "bird_local"); // prettier-ignore
 
 const problems = [];
 function watch(page, name, apiCalls) {
@@ -109,9 +109,12 @@ const setStorage = ([p, pair]) => {
 };
 
 async function openModelSettings(page) {
-  // the model pill opens the model choice; on a phone the pill shows only in Bird local, else the menu leads there
-  if (await page.locator("#btn-model").isVisible()) await page.click("#btn-model");
-  else {
+  // the model pill opens its menu, « Plus de réglages » the model choice; on a phone the pill shows only in Bird
+  // local, else the side menu leads there
+  if (await page.locator("#btn-model").isVisible()) {
+    await page.click("#btn-model");
+    await page.click("#model-menu .mm-more");
+  } else {
     await page.click("#btn-menu");
     await page.click("#nav-settings");
   }
@@ -119,7 +122,7 @@ async function openModelSettings(page) {
 }
 async function chooseLocal(page) {
   await page.locator('.mode-local').click();
-  await page.waitForSelector('#local-panel [data-local="found"], #local-panel [data-local="down"]', { timeout: 15000 });
+  await page.waitForSelector('#local-panel [data-local="found"], #local-panel [data-local="down"], #local-panel [data-local="connected"], #btn-model.is-local', { timeout: 15000 });
 }
 async function shot(page, file, locator) {
   if (locator) await locator.scrollIntoViewIfNeeded();
@@ -168,6 +171,27 @@ async function send(page, text) {
       await ctx.close();
     }
 
+    // ---- A2. menu → « Bird local » while nothing runs: the settings with the install card, never a loop (red team)
+    {
+      const cfg = CONFIGS[CONFIGS.length - 1];
+      const { ctx, page, apiCalls } = await newPage(browser, cfg, { script: setStorage, arg: [prefs(), null] });
+      await page.goto(HOSTED, { waitUntil: "networkidle" });
+      if (await page.locator("#btn-model").isVisible()) {
+        await page.click("#btn-model");
+        await page.click('#model-menu [data-mode="local"]');
+        try {
+          await page.waitForSelector('#local-panel [data-local="down"]', { timeout: 10000 });
+        } catch {
+          problems.push("menu → Bird local (not running): no install card");
+        }
+        await page.waitForTimeout(1500);
+        const probes = apiCalls.filter((u) => u.startsWith(LOCAL) && u.includes("/api/health")).length;
+        // the menu's one probe, then the panel's (every 4 s while on screen): never dozens
+        if (probes > 6) problems.push(`menu → Bird local (not running): ${probes} probes, a loop`);
+      }
+      await ctx.close();
+    }
+
     // ---- B. Bird local running: connect, a turn through it, footprint, disconnect
     local = startLocal();
     await waitUp(`${LOCAL}/api/health`);
@@ -177,38 +201,34 @@ async function send(page, text) {
       await openModelSettings(page);
       await shot(page, `local-settings-${cfg.name}.png`, page.locator("#settings-model"));
       await chooseLocal(page);
-      if (!(await page.locator('#local-panel [data-local="found"]').count())) {
-        problems.push(`${cfg.name}: Bird local running but not found`);
-        await shot(page, `FAIL-local-found-${cfg.name}.png`);
+      // found = connected at once: no code to type (the hosted chat's origin is enough), the person stays here
+      try {
+        await page.waitForSelector("#btn-model.is-local", { timeout: 10000 });
+      } catch {
+        problems.push(`${cfg.name}: Bird local running but not connected in one click`);
+        await shot(page, `FAIL-local-connect-${cfg.name}.png`);
         await ctx.close();
         continue;
       }
-      // found: one button opens the local page (no code there); the code form stays folded for this page
-      const open = page.locator('#local-panel [data-act="local-open"]');
-      if ((await open.getAttribute("href")) !== `${LOCAL}/`) problems.push(`${cfg.name}: « Ouvrir Bird local » href`);
-      await shot(page, `local-found-${cfg.name}.png`, page.locator("#local-panel"));
-      await page.locator("#local-panel .local-manual > summary").click();
-      // a wrong code is refused, in words
-      await page.fill("#local-code", "WXYZ-WXYZ");
-      await page.click('[data-act="local-connect"]');
-      await page.waitForFunction(() => document.querySelector("#local-code-err")?.textContent.trim());
-      const err = await page.locator("#local-code-err").innerText();
-      if (!/ne correspond pas/.test(err)) problems.push(`${cfg.name}: wrong code message « ${err} »`);
-      await page.fill("#local-code", CODE.toLowerCase());
-      await shot(page, `local-connect-${cfg.name}.png`, page.locator("#local-panel"));
-      await page.click('[data-act="local-connect"]');
+      if (await page.locator("#local-code").isVisible().catch(() => false)) problems.push(`${cfg.name}: a code was asked for`);
+      if (!page.url().startsWith(HOSTED)) problems.push(`${cfg.name}: left the web page for ${page.url()}`);
+      await openModelSettings(page);
       await page.waitForSelector('#local-panel [data-local="connected"]', { timeout: 10000 });
       await page.waitForFunction(() => /adubrou\/Bird-S-4B/.test(document.querySelector('[data-local="connected"]')?.textContent || ""));
       const chip = await page.locator("#model-name").textContent(); // the pill folds its label on a phone
       if (!/Bird local/.test(chip) || !(await page.locator("#btn-model.is-local").count()))
         problems.push(`${cfg.name}: header pill « ${chip} » without the local badge`);
-      const stored = await page.evaluate(() => [sessionStorage.getItem("bird.localPair"), localStorage.getItem("bird.localPair")]);
-      if (stored[0] !== CODE || stored[1] !== null) problems.push(`${cfg.name}: code storage ${JSON.stringify(stored)}`);
+      const known = await page.evaluate(() => localStorage.getItem("bird.localKnown"));
+      if (known !== "1") problems.push(`${cfg.name}: Bird local not remembered for the next visits`);
       await noHScroll(page, cfg.name, "settings (connected)");
       await shot(page, `local-connected-${cfg.name}.png`, page.locator("#local-panel"));
 
-      // a full turn, answered by the machine
+      // a full turn, answered by the machine; the home screen says where the answers come from
       await page.click("#btn-back");
+      const saysLocal = (await page.locator("#local-strip.is-on").isVisible().catch(() => false)) ||
+        (await page.locator(".starter-local.is-on").isVisible().catch(() => false));  // phone: the tile
+      if (!saysLocal)
+        problems.push(`${cfg.name}: the home screen does not say « Bird local · sur votre ordinateur »`);
       const before = apiCalls.length;
       await send(page, "Bonjour, tu tournes où ?");
       const answer = await page.locator(".turn-bird").last().innerText();
@@ -261,11 +281,38 @@ async function send(page, text) {
       await b.ctx.close();
     }
 
-    // ---- B1b. the ready-made link the command prints (#bird-local=PORT:CODE): connected at once, nothing typed
+    // ---- B1c. a browser that already used Bird local, back on the hosted model: the page offers it, one click
+    {
+      const cfg = CONFIGS[0];
+      const { ctx, page } = await newPage(browser, cfg, { script: setStorage, arg: [prefs(), null] });
+      await page.goto(HOSTED, { waitUntil: "networkidle" });
+      await page.evaluate(() => localStorage.setItem("bird.localKnown", "1"));
+      await page.reload({ waitUntil: "networkidle" });
+      const offer = page.locator(".toast .toast-action");
+      try {
+        await offer.waitFor({ timeout: 8000 });
+        await shot(page, `local-offer-${cfg.name}.png`);
+        await offer.click();
+        await page.waitForSelector("#btn-model.is-local", { timeout: 10000 });
+      } catch {
+        problems.push("offer: no « Bird tourne sur votre ordinateur » with one click to use it");
+      }
+      await ctx.close();
+      // a first-time visitor: no look at the local network (no permission prompt for people without Bird local)
+      const first = await newPage(browser, cfg, { script: setStorage, arg: [prefs(), null] });
+      await first.page.goto(HOSTED, { waitUntil: "networkidle" });
+      await first.page.waitForTimeout(1500);
+      if (first.apiCalls.some((u) => u.startsWith(LOCAL))) problems.push("first visit: the page probed the local network");
+      if (!(await first.page.locator("#local-strip:not([hidden])").count())) problems.push("first visit: no « Bird peut aussi tourner sur votre ordinateur »");
+      await shot(first.page, `local-strip-${cfg.name}.png`);
+      await first.ctx.close();
+    }
+
+    // ---- B1b. the link the installer opens (#bird-local=PORT): connected at once, nothing typed
     {
       const cfg = CONFIGS[0];
       const { ctx, page, apiCalls } = await newPage(browser, cfg, { script: setStorage, arg: [prefs(), null] });
-      await page.goto(`${HOSTED}/#bird-local=8765:${CODE}`, { waitUntil: "networkidle" });
+      await page.goto(`${HOSTED}/#bird-local=8765`, { waitUntil: "networkidle" });
       if (page.url().includes("bird-local=")) problems.push("hosted link: the code stays in the address bar");
       await send(page, "Bonjour par le lien");
       const t = await page.locator(".turn-bird").last().innerText();
@@ -274,7 +321,7 @@ async function send(page, text) {
       await ctx.close();
     }
 
-    // ---- B2. a new tab where the code was kept for one tab only: still the machine, never the hosted server
+    // ---- B2. a new tab in Bird local mode, no code stored: still the machine (no code needed), never the hosted server
     for (const cfg of CONFIGS) {
       const { ctx, page, apiCalls } = await newPage(browser, cfg, { script: setStorage, arg: [prefs({ mode: "local" }), null] });
       await page.goto(HOSTED, { waitUntil: "networkidle" });
@@ -282,7 +329,7 @@ async function send(page, text) {
       const leaked = apiCalls.filter((u) => u.startsWith(HOSTED) && !u.includes("/api/health"));
       if (leaked.length) problems.push(`${cfg.name}: no code, the hosted server saw ${leaked.join(", ")}`);
       const text = await page.locator(".turn-bird").last().innerText();
-      if (!/code d'appairage/.test(text)) problems.push(`${cfg.name}: no code, turn says « ${text.slice(0, 120)} »`);
+      if (!/votre machine/.test(text)) problems.push(`${cfg.name}: no code, turn says « ${text.slice(0, 120)} »`);
       await ctx.close();
     }
 

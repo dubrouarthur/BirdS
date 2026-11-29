@@ -160,6 +160,37 @@ def illustrate(ctx, p: turn.Plan, doc: dict, mode: str, agent, lang: str) -> Non
         ctx.emit({"type": "canvas_media", "aid": p.aid, "media": found})
 
 
+def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
+    """What the code kit gives a new page (codekit.decide: Bird chooses, the keyword rules stand in when it cannot),
+    or None for a request that is not a web page (a Python script). Never raises."""
+    from birds.canvas import codekit, intents
+
+    if re.search(intents._PY, words or "", re.I):
+        return None
+    try:
+        left = ctx.seconds_left() if ctx is not None else 60.0
+        mode, kind = codekit.resolve_mode(
+            agent.cfg, agent.llm, deadline=time.monotonic() + min(6.0, max(0.5, left / 10))
+        )
+    except Exception:  # noqa: BLE001 - the rules then
+        mode, kind = "rules", ""
+    try:
+        picked = codekit.decide(agent.llm if mode != "rules" else None, agent.tok, words, lang=lang, mode=mode,
+                                structured=kind, cache_salt=getattr(agent.cfg, "cache_salt", None))  # fmt: skip
+    except Exception:  # noqa: BLE001 - the kit must never break a canvas turn
+        picked = codekit.Picked(**codekit.hint(words), source="fallback")
+    _LOG.info(json.dumps({"event": "codekit", **picked.as_dict(), **{k: picked.meta.get(k) for k in
+                                                                    ("seconds", "fallback") if k in picked.meta}}))  # fmt: skip
+    return picked.as_dict()
+
+
+def codefiles_has_kit(doc: dict) -> bool:
+    from birds.canvas import code as codefiles
+    from birds.canvas import codekit
+
+    return codekit.has_kit(codefiles.files_of(doc))
+
+
 def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
     """A change the user's words fully describe: applied without any model call."""
     from birds.harness import meter
@@ -213,6 +244,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         if run is not None:
             return run
     captured: list[dict] = []
+    if p.mode == "create" and p.kind == "code":
+        p.kit = pick_kit(agent, words, lang, ctx)  # Bird chooses the template, components and APIs it is shown
     compute = turn.compute_for(p, words, lang)
     if p.variants:
         compute = lambda _text: None  # noqa: E731 - two variants are shown together at the end, not streamed
@@ -229,7 +262,9 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
 
     if not any(i.kind == "mail" for i in taskplan.extract(words, lang)):
         hide += ("draft_email",)
-    a2 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind)
+    a2 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
+                           max_tokens=turn.CODE_MAX_TOKENS if p.kit is not None else turn.CANVAS_MAX_TOKENS,
+                           keep_only=set(turn.CODE_TOOLS) if p.kit is not None else None)  # fmt: skip
     from birds.harness.llm import EndpointError
 
     try:
@@ -317,6 +352,12 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     run.answer = turn.chat_text("code" if p.kind == "diagram" else kind, doc, lang, before, after,
                                 cut=run.stop_reason == "length", verb="create" if p.mode == "create" else "patch",
                                 version=version, changes=changes)  # fmt: skip
+    if p.kit is not None and kind == "code" and codefiles_has_kit(doc):
+        from birds.canvas import codekit
+
+        line = codekit.kit_line(p.kit, lang)
+        if line:
+            run.answer += "\n\n" + line + "."
     if waiting:
         run.answer += "\n\n" + _t(lang, "Le graphique attend vos chiffres : ceux qu'il montrait ne venaient ni de "
                                           "votre demande ni d'une source. Donnez-les et je le trace.",
@@ -576,6 +617,21 @@ initial-scale=1"><title>Aperçu</title></head><body><script>
     + "['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel'].forEach(function(n){try{Object.defineProperty("
     + "window,n,{value:undefined,configurable:false,writable:false})}catch(e){}});"
     + "try{navigator.sendBeacon=function(){return false}}catch(e){}"
+    // no network here (connect-src 'none'): fetch fails at once with a message the page can show, not a CSP error
+    + "window.fetch=function(u){var t=String(u&&u.url||u).slice(0,160);s('info','fetch: '+t+' (aperçu sans réseau)');"
+    + "return Promise.reject(new TypeError('Aperçu sans réseau : '+t))};"
+    // a picture from the web cannot load here (img-src data: blob:): a placeholder says so instead of a broken icon
+    + "var PH='data:image/svg+xml,'+encodeURIComponent('"
+    + "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"480\\" height=\\"300\\" viewBox=\\"0 0 480 300\\">"
+    + "<rect width=\\"480\\" height=\\"300\\" rx=\\"16\\" fill=\\"#8a93a8\\" fill-opacity=\\".18\\"/>"
+    + "<path d=\\"M200 170l30-36 26 30 18-20 34 40H172z\\" fill=\\"#8a93a8\\"/>"
+    + "<circle cx=\\"214\\" cy=\\"118\\" r=\\"12\\" fill=\\"#8a93a8\\"/>"
+    + "<text x=\\"240\\" y=\\"236\\" text-anchor=\\"middle\\" font-family=\\"system-ui,sans-serif\\" font-size=\\"17\\" fill=\\"#687089\\">Image en ligne : visible une fois la page publiée</text>"
+    + "</svg>"
+    + "');"
+    + "addEventListener('error',function(e){var i=e.target;if(!i||i.tagName!=='IMG'||i.dataset.birdPh)return;"
+    + "var u=i.getAttribute('src')||'';if(!/^(?:[a-z][a-z0-9+.-]*:)?[/][/]/i.test(u))return;i.dataset.birdPh='1';i.dataset.src=u;i.style.maxWidth='100%';i.style.height='auto';"
+    + "s('info','image: '+u.slice(0,160)+' (aperçu sans réseau)');i.src=PH},true);"
     + "function note(t){var b=document.body||document.documentElement;if(!b)return;var d=document.createElement('div');"
     + "d.setAttribute('role','status');d.textContent=String(t).slice(0,300);d.style.cssText='position:fixed;left:50%;"
     + "bottom:16px;transform:translateX(-50%);max-width:90%;padding:10px 14px;border-radius:10px;background:#1f2937;"

@@ -1,0 +1,7 @@
+/* La page : ce qui la distingue (le reste vient de kit.css). */
+.facts {
+  padding: 24px;
+}
+.kpi .value {
+  font-size: 1.6rem;
+}

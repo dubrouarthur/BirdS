@@ -88,6 +88,8 @@ export const state = {
   online: typeof navigator === "undefined" ? true : navigator.onLine !== false,
   editing: false,
   seq: 0,
+  demoNow: false, // « Essayer en mode démo » after a failure: the demo for this visit only, never saved
+  modelTrouble: null, // « waking » or « down » after a failed turn on the hosted model, until one succeeds
 };
 if (state.prefs.lang !== "en") state.prefs.lang = "fr";
 // Reasoning became the default (v2). Prefs saved before kept the old default (false) without anyone choosing
@@ -136,6 +138,7 @@ export function activeMode() {
   // no health yet (cold start, slow network): the real model, never the demo; a failed send then says so plainly
   if (!state.health) return "server";
   const modes = state.health.modes || {};
+  if (state.demoNow && modes.demo) return "demo";
   const wanted = state.prefs.mode;
   // a deployment with a real model never answers from the demo, whatever an earlier visit stored
   if (wanted === "demo" && modes.server) return "server";
@@ -143,6 +146,20 @@ export function activeMode() {
   return state.health.default_mode || (modes.server ? "server" : "demo");
 }
 export const isDemo = () => activeMode() === "demo";
+
+/**
+ * The state of the model in use, for the status dot and the line above the message box: « ready », « waking »,
+ * « down » or « setup » (my own server chosen without an address). The hosted model's state comes from
+ * /api/health (a cached probe) and from the last turn (a failure says it at once; a success clears it).
+ */
+export function modelState() {
+  const mode = activeMode();
+  if (mode === "demo" || mode === "local") return "ready";
+  if (mode === "user") return state.prefs.endpoint ? state.modelTrouble || "ready" : "setup";
+  if (state.modelTrouble) return state.modelTrouble;
+  const s = state.health?.model_state;
+  return s === "waking" || s === "down" ? s : "ready";
+}
 /** The product name shown to people (the technical name served by the endpoint stays in the details). */
 export const modelLabel = () =>
   activeMode() === "local" ? "Bird local" : state.health?.model_label || "Bird S 4B";
@@ -253,6 +270,8 @@ const ICONS = {
   tablet: '<rect x="3.500" y="3" width="13" height="14" rx="1.600"/><path d="M9 14.500h2"/>',
   monitor: '<rect x="2.500" y="3.500" width="15" height="10" rx="1.400"/><path d="M7 17h6M10 13.500V17"/>',
   moon: '<path d="M16 11.600A6.600 6.600 0 0 1 8.400 4a6.600 6.600 0 1 0 7.600 7.600z"/>',
+  code: '<path d="M7.500 6L3.500 10l4 4M12.500 6l4 4-4 4"/>',
+  tools: '<path d="M10 4v12M4 10h12"/><circle cx="10" cy="10" r="7.200"/>',
 };
 
 export function icon(name, cls = "") {

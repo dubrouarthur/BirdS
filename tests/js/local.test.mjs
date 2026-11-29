@@ -220,3 +220,14 @@ test("the install command follows the visitor's system", async () => {
   // a page on http (Bird local itself) points at the hosted installer, never an http URL piped to a shell
   assert.equal(installCommand("mac", "http://127.0.0.1:8765"), "curl -fsSL https://bird-s.vercel.app/install.sh | sh");
 });
+
+test("the installer's link connects with no code; a code still rides along when the local Bird asks for one", async () => {
+  const { linkFromHash, connect } = await import("../../birds/web/static/local-data.js");
+  assert.deepEqual(linkFromHash("#bird-local=8765"), { port: 8765, code: null });
+  assert.deepEqual(linkFromHash("#bird-local=8765:abcd-efgh"), { port: 8765, code: "ABCD-EFGH" });
+  assert.equal(linkFromHash("#bird-local=x"), null);
+  const answer = (status, body) => async () => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  assert.equal((await connect(answer(200, { ok: true, paired: true, model: "m" }), "http://127.0.0.1:8765")).status, "ok");
+  assert.equal((await connect(answer(401, { detail: { code: "pair_required" } }), "http://127.0.0.1:8765")).status, "code");
+  assert.equal((await connect(async () => { throw new TypeError("Failed to fetch"); }, "http://127.0.0.1:8765")).status, "unreachable");
+});

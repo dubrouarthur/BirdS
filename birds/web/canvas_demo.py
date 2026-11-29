@@ -399,6 +399,40 @@ def _q(text: str) -> str:
     return re.sub(r"[\"\n]", " ", text)[:60].strip()
 
 
+def kit_page(p: turn.Plan, words: str, subject: str) -> str:
+    """A new page in demo mode: the code kit's template the rules choose (codekit.hint), its title and heading set to
+    the subject, as the « model » would write it (kit.css is then added by the harness, as on a real turn). The
+    historical demo page stays for « landing page » (tests/e2e/canvas_code.spec.js drives it)."""
+    from birds.canvas import codekit
+
+    if re.search(intents_py(), words, re.I):
+        return ""
+    picked = codekit.hint(words)
+    t = picked["template"]
+    if t not in codekit.BY_NAME or (t == "landing" and re.search(r"\blanding page\b", words, re.I)):
+        return ""
+    p.kit = {**picked, "source": "hint"}
+    out = []
+    for f in codekit.template_files(t):
+        text = f["text"]
+        if f["name"] == "index.html":
+            text = re.sub(r"<title>[^<]*</title>", f"<title>{_html(subject)}</title>", text, count=1)
+            text = re.sub(r"(<h1\b[^>]*>)[^<]*(</h1>)", lambda m: m.group(1) + _html(subject) + m.group(2), text,
+                          count=1)  # fmt: skip
+        out.append(f"```{f['lang']} {f['name']}\n{text.rstrip()}\n```\n")
+    return "".join(out)
+
+
+def intents_py() -> str:
+    from birds.canvas import intents
+
+    return intents._PY
+
+
+def _html(s: str) -> str:
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def scripted(p: turn.Plan, words: str, lang: str) -> str:
     """What the « model » writes in demo mode for this plan."""
     lg = "en" if lang == "en" else "fr"
@@ -412,6 +446,9 @@ def scripted(p: turn.Plan, words: str, lang: str) -> str:
             return doc_text(subject, _q(subject), lg, words)
         if p.kind == "diagram":
             return f"```mermaid\n{FLOW[lg]}\n```\n" + SCRIPTED[lg]
+        page = kit_page(p, words, subject)
+        if page:
+            return page + SCRIPTED[lg]
         t = PAGE_TEXT[lg]
         html = PAGE_HTML.format(lang=lg, subject=subject, **t)
         return (f"```html index.html\n{html}\n```\n```css style.css\n{PAGE_CSS}\n```\n"
@@ -652,6 +689,11 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
     said = turn.chat_text("code" if p.kind == "diagram" else kind, doc, lang,
                           verb="create" if p.mode == "create" else "patch", version=version,
                           changes=changes)  # fmt: skip
+    if p.kit is not None and p.mode == "create":
+        from birds.canvas import codekit
+
+        line = codekit.kit_line(p.kit, lang)
+        said += ("\n\n" + line + ".") if line else ""
     demo_run.extra_completion += len(text) // 4
     from types import SimpleNamespace
 

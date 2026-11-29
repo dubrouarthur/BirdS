@@ -1,0 +1,25 @@
+/* La page : ce qui la distingue (le reste vient de kit.css). */
+.countdown {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--accent);
+  margin: 8px 0 0;
+}
+.art {
+  max-width: 420px;
+  justify-self: center;
+  width: 100%;
+}
+.map {
+  padding: 0;
+  width: 100%;
+}
+.map text {
+  fill: var(--ink);
+  font: 600 14px var(--font);
+}
+.ticket .price {
+  font-size: 1.8rem;
+  font-weight: 800;
+  margin: 4px 0 16px;
+}

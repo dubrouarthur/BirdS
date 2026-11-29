@@ -5,6 +5,7 @@ Run: .venv/bin/python -I scripts/trigger_bench.py  (no network, no model). Print
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -838,6 +839,17 @@ CANVAS_YES = [  # (ask, the canvas it must open): a creation ask, the content wr
     ("fais un logo svg pour Bird", "code"),
     ("écris un script python qui renomme des fichiers", "code"),
     ("Code un mini-jeu de morpion en JavaScript", "code"),
+    # the page families of the code kit (live 28/11/2026: answered in the chat before)
+    ("Fais une page produit pour une gourde isotherme", "code"),
+    ("Crée un tableau de bord des ventes mensuelles avec un graphique", "code"),
+    ("Code un formulaire d'inscription avec validation des champs", "code"),
+    ("Crée une application kanban : à faire, en cours, terminé", "code"),
+    ("Fais un quiz de 5 questions sur la géographie de la France", "code"),
+    ("Crée un tableau des pays d'Europe avec tri par colonne et un filtre de recherche", "code"),
+    ("Crée une page météo pour Paris", "code"),
+    ("Fais une page de tarifs avec trois formules", "code"),
+    ("Fais une page portfolio pour une photographe", "code"),
+    ("Crée un minisite pour parler des lycaons", "code"),
     ("dessine le schéma du processus de recrutement", "diagram"),
     ("draw a flowchart of the onboarding process", "diagram"),
     ("Fais un organigramme de l'équipe commerciale", "diagram"),
@@ -887,6 +899,12 @@ CANVAS_NO = [  # ordinary office prompts and questions about a document: never a
     "Peux-tu trouver les incohérences dans ce document ?",
     "Le rapport de Paul est en retard, rédige-lui un message",
     "Combien de slides pour une présentation de 10 minutes ?",
+    "Fais un tableau de bord Excel des ventes",
+    "Comment créer une page produit sur Shopify ?",
+    "C'est quoi un quiz ?",
+    "Fais un tableau des ventes par région",
+    "Quels sont les avantages d'un tableau de bord ?",
+    "Résume ce formulaire d'inscription",
 ]
 # office prompts that ask for a script: no office file and no tool call to run (OFFICE_NO), but the code canvas is the
 # right place to write it, like « écris un script python qui renomme des fichiers » above
@@ -1077,6 +1095,59 @@ def canvas_touched(q) -> bool:
     return bool(canvas_intents.ask(q))
 
 
+# ---------------------------------------------------------------- quick actions (birds/web/static/quick-actions.js)
+# Each template of the one catalogue (starter cards, « / », « + Outils ») must start the module it promises, in FR and
+# EN, read from i18n.js itself so a reworded template is measured at once; plus the same asks made one's own (a site
+# for a business in a town is a page to build, never a map lookup).
+def _quick_templates() -> list[tuple[str, str]]:
+    src = (Path(__file__).resolve().parents[1] / "birds" / "web" / "static" / "i18n.js").read_text(encoding="utf-8")
+    en_at = src.index("  en: {")
+    out = []
+    for part in (src[:en_at], src[en_at:]):
+        for key, text in re.findall(r'"qa\.(\w+)\.tpl": "((?:[^"\\]|\\.)*)"', part):
+            out.append((key, text.replace('\\"', '"')))
+    return out
+
+
+QUICK_YES = _quick_templates() + [
+    ("site", "Crée un site vitrine pour mon cabinet d'avocats à Paris"),
+    ("site", "Crée un mini-site pour le restaurant Chez Paul à Bordeaux"),
+    ("site", "Fais une landing page pour une salle de sport à Nantes"),
+    ("site", "Build a small website for a florist in Marseille"),
+    ("code", "Écris une fonction JavaScript qui formate un numéro de téléphone"),
+    ("deck", "Prépare une présentation de 5 diapositives sur le bilan RSE"),
+    ("doc", "Rédige une note de cadrage pour le déménagement des bureaux de Lille"),
+]
+
+
+def quick_ok(item) -> bool:
+    """The module the action promises, and nothing else in its way."""
+    key, q = item
+    lang = detect_lang(q)
+    found = intents.detect(q, False, lang)
+    started = {i.tool for i in found if i.args}
+    kind = canvas_intents.ask(q)
+    if key == "site":
+        return kind == "code" and not started  # a page to build: no map, no forecast pre-called
+    if key == "code":
+        return kind in (None, "code") and not started  # code in the chat (a function) or the code canvas
+    if key in ("deck", "doc"):
+        return kind == key
+    if key == "cr":
+        return kind == "doc"
+    if key == "chart":
+        return _started(q, "chart")
+    if key == "map":
+        return "find_places" in started
+    if key == "weather":
+        return "get_weather" in started
+    if key == "mail":
+        return kind is None and not started and "draft_email" not in route(q)
+    if key == "search":
+        return kind is None and not started and "web_search" not in route(q)
+    return False
+
+
 def canvas_edited(item) -> bool:
     q, shown = item
     return canvas_intents.edit_ask(q, "deck", shown=shown)
@@ -1240,6 +1311,7 @@ if __name__ == "__main__":
          bench_maps.category_ok, bench_maps.category_touched),
         ("canvas", CANVAS_YES + CANVAS_CODE_FROM_OFFICE, CANVAS_NO + CANVAS_OFFICE_NO, canvas_opened, canvas_touched),
         ("canvas_edit", CANVAS_EDIT_YES, CANVAS_EDIT_NO, canvas_edited),
+        ("quick_actions", QUICK_YES, [], quick_ok),
         ("cards", CARD_YES, CARD_NO, card_kind),
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
         ("data_analysis", DATA_YES, DATA_NO, data_planned),

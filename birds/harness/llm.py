@@ -41,12 +41,29 @@ class EndpointError(Exception):
     """The model endpoint could not serve the request. ``kind`` is stable; the message never contains credentials.
 
     kinds: unauthorized, waking (scaled to zero / still loading), endpoint_down (in error / paused), unknown_model, wrong_route, bad_request, server, unreachable,
-    timeout, blocked (egress policy).
+    timeout, blocked (egress policy), context_too_long (the answer asked for does not fit in the model's context;
+    ``context`` and ``input_tokens`` say how much there is), context_full (the conversation alone fills it).
     """
 
-    def __init__(self, kind: str, message: str, status: int | None = None):
+    def __init__(self, kind: str, message: str, status: int | None = None, context: int | None = None,
+                 input_tokens: int | None = None):  # fmt: skip
         super().__init__(message)
         self.kind, self.status = kind, status
+        self.context, self.input_tokens = context, input_tokens
+
+
+# vLLM / OpenAI-style refusals of an answer longer than the context: « This model's maximum context length is 4096
+# tokens. However, you requested 16384 tokens (1200 in the messages, …) », « … your request has 1200 input tokens »
+_CTX = re.compile(r"maximum context length is (\d+)", re.I)
+_INPUT = re.compile(r"(\d+) input tokens|(\d+) in the messages|prompt contains at least (\d+)", re.I)
+
+
+def context_numbers(detail: str) -> tuple[int | None, int | None]:
+    """(the model's context, the request's input tokens) read from an engine's refusal; None when absent."""
+    c, i = _CTX.search(detail or ""), _INPUT.search(detail or "")
+    ctx = int(c.group(1)) if c else None
+    inp = next((int(g) for g in i.groups() if g), None) if i else None
+    return ctx, inp
 
 
 def normalize_base_url(url: str) -> str:
@@ -422,6 +439,11 @@ class CompletionsClient:
         }
         if extra:  # per-call fields, e.g. cache_salt (one per conversation: never on the shared client)
             body = {**body, **extra}
+        if getattr(self, "context_limit", None):
+            # learnt from an earlier refusal: never ask again for more than the context can hold (input estimated
+            # from the characters, ~3 per token; a refusal still corrects it)
+            room = self.context_limit - (_chars if _chars is not None else len(prompt)) // 3 - 32
+            body = {**body, "max_tokens": max(64, min(int(body.get("max_tokens") or max_tokens), room))}
         if self.stream:
             body.setdefault("stream_options", {"include_usage": True})
         attempt, conservative = 0, False
@@ -452,6 +474,16 @@ class CompletionsClient:
                     raise Cancelled
                 break
             except EndpointError as e:
+                if e.kind == "context_too_long" and not cutter.sent and e.context:
+                    # the model's real context (a small card may run 4 096): ask for what fits, remember it
+                    self.context_limit = e.context
+                    used = e.input_tokens if e.input_tokens is not None else (_chars or len(prompt)) // 3
+                    fit = e.context - used - 32
+                    if fit < 64 or body.get("max_tokens", 0) <= fit:
+                        raise EndpointError("context_full", "the conversation alone fills the model's context",
+                                            e.status, context=e.context, input_tokens=e.input_tokens) from None  # fmt: skip
+                    body["max_tokens"] = fit
+                    continue
                 if e.kind == "bad_request" and not conservative and not cutter.sent:
                     conservative = True  # some engines refuse stream_options, or more than 4 stop sequences
                     body.pop("stream_options", None)
@@ -538,6 +570,11 @@ def _http_error(status: int, detail: str) -> EndpointError:
         # Hugging Face Inference Endpoints: « Your endpoint is in error » (HTTP 400) while the replica cannot
         # start; nothing on our side can fix it, and it is not a wrong model name
         return EndpointError("endpoint_down", f"the endpoint is in error or paused (HTTP {status}): {detail}", status)
+    ctx, inp = context_numbers(detail)
+    if status in (400, 422) and ctx:
+        # an answer longer than the context (a small card started with a short one): never « wrong model name »
+        return EndpointError("context_too_long", f"the request does not fit in the model's context ({ctx} tokens)",
+                             status, context=ctx, input_tokens=inp)  # fmt: skip
     if status in (400, 422):
         return EndpointError("bad_request", f"the endpoint rejected the request (HTTP {status}): {detail}", status)
     if status == 429:

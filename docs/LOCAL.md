@@ -7,9 +7,18 @@
   NVIDIA, `wsl --install` une fois) tout s'installe dans WSL ; sans WSL, Bird se branche sur un serveur compatible
   OpenAI déjà lancé (LM Studio, Ollama, vLLM : `$env:BIRD_VLLM_URL`).
 
-La page qui s'ouvre (http://127.0.0.1:8765) marche tout de suite, **sans code**. Pour utiliser votre Bird local depuis
-bird-s.vercel.app, ouvrez le lien que la commande affiche (« Depuis bird-s.vercel.app, ouvrez : … ») : il est déjà
-appairé, rien à taper.
+À la fin, le script ouvre **le chat web (bird-s.vercel.app) déjà relié à votre machine** : vous restez sur la page de
+Bird, vos messages vont à votre ordinateur. Aucun code à taper : votre Bird local n'accepte que l'origine du chat
+(envoyée par le navigateur, qu'une page ne peut pas imiter), et le navigateur vous demande lui-même l'accès au
+réseau local. Toute autre adresse reste refusée ; `--require-code` redemande le code partout. Ensuite, le chat le
+propose de lui-même quand Bird tourne (« Bird tourne sur votre ordinateur · L'utiliser »), l'accueil a sa ligne
+« Bird peut aussi tourner sur votre ordinateur » (une tuile sur téléphone) et le menu du modèle son entrée en un clic.
+La page servie par Bird local (http://127.0.0.1:8765) marche aussi, sans code.
+
+**Recherche web.** Rien à régler : sans moteur à lui, Bird local utilise la recherche du chat web
+(`POST https://bird-s.vercel.app/api/search/relay`, recherche seule, 30 par minute ; les pages sont lues depuis
+votre machine). Pour votre propre moteur : `BIRD_SEARXNG_URL` (ou `BIRD_BRAVE_API_KEY`), transmis par les
+installateurs, y compris dans WSL. Bird local dit au démarrage quelle recherche il utilise.
 
 **Carte graphique.** vLLM sert le modèle sur la carte NVIDIA (CUDA ; sous WSL, via le pilote NVIDIA de Windows, rien
 à installer de plus). Le script lit la carte (`nvidia-smi`) et règle vLLM sur sa mémoire : 8 à 11 Go → la version compacte

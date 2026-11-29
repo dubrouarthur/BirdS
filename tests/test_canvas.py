@@ -899,7 +899,9 @@ def test_preview_frame_is_sandboxed_and_offline(client):
     assert "connect-src 'none'" in csp and "img-src data: blob:" in csp and "default-src 'none'" in csp
     assert "frame-ancestors 'self'" in csp and r.headers["x-frame-options"] == "SAMEORIGIN"
     assert "frame-src 'self'" in CSP  # the app allows same-origin frames only: the frame cannot navigate away
-    assert "http" not in r.text.split("<script>")[1]  # the bootstrap loads nothing
+    # the bootstrap loads nothing (the SVG namespace of the « online picture » placeholder is a name, not a load)
+    assert "http" not in r.text.split("<script>")[1].replace("http://www.w3.org/2000/svg", "")
+    assert "window.fetch=function" in r.text and "Aperçu sans réseau" in r.text  # fetch fails at once, said why
     assert client.get("/").headers["x-frame-options"] == "DENY"  # the app itself is still never framed
 
 

@@ -729,9 +729,11 @@ def test_static_payload_budget():
     # and the UX pass (calm wake-up line and bar, mail card recipient hints and blanks, lighter phone top bar)
     # and Bird local (settings choice, connect flow, « ne répond pas » card, request routing: +34 kB raw, +9 kB gz)
     # and the late events of a turn (Bird's next steps after « final », readLate: +2 kB raw)
-    # and lot 2 of the UX audit (canvas continuity: « Présenter », the phone sheet on one row, the « prête » toasts,
-    # one card for every deliverable, read-only old versions, the ghost chip row: +30 kB raw)
-    assert total < 1_745_000, f"static payload is {total} bytes"  # measured 1 737 349 (base 1 706 910)
+    # and lot 1 of the UX audit (one quick-action catalogue, model state and menu, honest error cards with their
+    # FR/EN sentences, the welcome's buttons: quick-actions.js, errors.js, ~50 kB raw with the strings)
+    # and lot 2 (canvas continuity: « Présenter », the phone sheet on one row, the « prête » toasts, one card for
+    # every deliverable, read-only old versions, the ghost chip row: +30 kB raw)
+    assert total < 1_815_000, f"static payload is {total} bytes"  # measured 1 801 577 (lots 1 and 2, 28/11/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     assert demo < 580_000, f"demo maps weigh {demo} bytes"
@@ -1533,7 +1535,9 @@ def test_installer_checks_disk_space_before_vllm_and_explains_a_full_disk():
         if line.rstrip().endswith(('@"', "@'")):
             close = next(j for j in range(i + 1, len(lines)) if lines[j].strip() in ('"@', "'@"))
             assert lines[close] in ('"@', "'@"), f"here-string closed at column {len(lines[close]) - len(lines[close].lstrip())}"
-    code = "\n".join(line.split("#", 1)[0] if not line.lstrip().startswith(("'", '"', "`")) else "" for line in lines)
+    # strings first (a « # » inside "…/#bird-local=…" is not a comment), then comments
+    unquoted = [re.sub(r'"(?:`.|[^"`])*"|\'[^\']*\'', '""', line) for line in lines]
+    code = "\n".join(line.split("#", 1)[0] if not line.lstrip().startswith(("'", '"', "`")) else "" for line in unquoted)
     assert code.count("{") == code.count("}")
 
 
@@ -1720,3 +1724,16 @@ def test_installer_climbs_down_a_memory_ladder_on_small_cards(tmp_path):
         out = subprocess.run(["sh", "-c", f"NVSMI={fake}\n" + fn + "gpu_util"], capture_output=True, text=True,
                              env={"PATH": "/usr/bin:/bin"}).stdout  # fmt: skip
         assert out == want, (free, out)
+
+
+def test_installer_starts_on_the_step_the_free_memory_allows_and_remembers_it():
+    """« adapte mieux le choix de la config » / « faut pas tout tester chaque fois » : the first step is chosen from
+    the card's free memory (never a try known to fail), and the settings that started are kept in vllm.conf
+    (card|model|options) and reused as is on the next start; they are forgotten if nothing starts."""
+    with TestClient(create_app(settings())) as client:
+        sh = client.get("/install.sh").text
+    assert 'VLLM_CONF="$BIRD_HOME/vllm.conf"' in sh and "gpu_free_mb() {" in sh
+    assert '[ "$room" -eq 0 ] || [ "$room" -ge $((weights + 1300)) ]' in sh and '[ "$room" -ge $((weights + 200)) ]' in sh
+    assert 'set -- "$saved|réglages de votre dernier démarrage" "$@"' in sh
+    assert "printf '%s|%s|%s\\n' \"$GPU_NAME\" \"$BIRD_MODEL\" \"$VLLM_ARGS\" >\"$VLLM_CONF\"" in sh
+    assert '{ rm -f "$VLLM_CONF"; die' in sh

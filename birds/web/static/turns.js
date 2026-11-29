@@ -29,6 +29,7 @@ import { deckPreview, docPreview, sheetPreview } from "./previews.js";
 import { openEditor } from "./editor.js";
 import { modelDownCard, unreachableCard } from "./local.js";
 import { MODEL_DOWN } from "./local-data.js";
+import { CONFIG_ERRORS, errorText } from "./errors.js";
 import { chartMarkdown, renderChart } from "./chart.js";
 import { moveFull, renderWidgets, widgetsText } from "./widgets.js";
 import { renderAgents, renderChecks } from "./agents.js";
@@ -1404,20 +1405,6 @@ function moreMenu(items) {
   return wrap;
 }
 
-// codes whose message is already a sentence written for people (by this page, the server or the endpoint check);
-// anything else ("internal", or a code this page does not know) is shown as a plain sentence, the raw text folded away
-const FRIENDLY_ERRORS = new Set(
-  (
-    "waking endpoint_down network offline dropped stopped access_code rate_limited confirm_invalid agent_state_used " +
-    "unauthorized wrong_route " +
-    "unknown_model blocked disabled not_configured host_not_allowed https_only invalid_url address bad_request " +
-    "demo invalid_model invalid_token port server timeout unreachable attachment_invalid attachment_too_long " +
-    "attachment_type cross_origin image_invalid image_too_large image_too_small image_type invalid_mode " +
-    "invalid_request message_too_long request_too_large too_large too_many_attachments too_many_messages " +
-    "pair_required pair_invalid pair_locked"
-  ).split(" "),
-);
-
 function renderError(turn, isLast) {
   if (!turn.error) return null;
   const code = turn.error.code;
@@ -1434,56 +1421,59 @@ function renderError(turn, isLast) {
       onRetry: isLast && !state.busy ? () => handlers.onRetry() : null,
       onOff: isLast && handlers.onLocalOff ? () => handlers.onLocalOff() : null,
     });
-  // the model asleep or paused is not the user's doing: a calm card (moon, no red), in words for people. The
-  // server's sentence for a paused endpoint speaks to its administrator: folded away, and only for someone who
-  // set their own endpoint in Settings.
+  // the model asleep or paused is not the user's doing: a calm card (moon, no red), honest words (no delay promised)
+  // and a way out: the demo, or « Me prévenir » (a quiet check every 30 s, then the message goes on its own)
   const down = code === "endpoint_down";
   const calm = code === "waking" || down;
-  const friendly = FRIENDLY_ERRORS.has(code) || /^http_\d+$/.test(code);
-  // an HTTP status without a sentence (a gateway page) gets a plain message; its number stays in the details
-  const raw = down
-    ? state.prefs.endpoint
-      ? turn.error.message || ""
-      : ""
-    : friendly
-      ? /^http_\d+$/.test(code)
-        ? turn.error.detail || ""
-        : ""
-      : turn.error.detail || turn.error.message;
+  const hosted = turn.mode === "server";
+  const config = CONFIG_ERRORS.has(code);
+  const http = /^http_(\d+)$/.exec(code);
+  const text = down
+    ? t("error.pause")
+    : http
+      ? Number(http[1]) >= 502 && Number(http[1]) <= 504
+        ? t("error.unavailable")
+        : Number(http[1]) >= 500
+          ? t("error.internal")
+          : t("error.generic")
+      : errorText(code, t);
+  // the server's own sentence (often English, for an administrator) is only a technical detail; for the hosted
+  // model, where the visitor can do nothing about it, it is not shown at all
+  const raw =
+    down && turn.mode !== "user" // only one's own server's administrator can act on its sentence
+      ? ""
+      : [turn.error.detail, turn.error.message !== text ? turn.error.message : ""].filter(Boolean).join("\n");
   const done = turn.steps.filter((s) => s.status === "done").length;
   const before =
     !calm && done
       ? h("p", { class: "notice-steps", text: t(done === 1 ? "error.steps.one" : "error.steps.many", { n: done }) })
       : null;
-  const needsSettings = [
-    "access_code",
-    "unauthorized",
-    "wrong_route",
-    "unknown_model",
-    "blocked",
-    "disabled",
-    "not_configured",
-    "host_not_allowed",
-    "https_only",
-    "invalid_url",
-    "pair_required",
-    "pair_invalid",
-  ].includes(code);
+  const waiting = state.waitTurn === turn.id;
+  const until = turn.error.retryAt && turn.error.retryAt > Date.now() ? turn.error.retryAt : 0;
+  // never « Essayer en mode démo » where a real model is deployed (the owner's rule): pauses offer retry and « Me prévenir »
+  const demoWay =
+    isLast && calm && hosted && !!state.health?.modes?.demo && !state.health?.modes?.server && activeMode() !== "demo";
   return h(
     "div",
     {
       class: `notice ${calm ? "notice-calm" : "notice-error"}`,
       role: calm ? "status" : "alert",
+      "data-error": code,
     },
     icon(calm ? "moon" : "alert"),
     h(
       "div",
       { class: "notice-text" },
-      h("strong", { text: down ? t("error.down.title") : calm ? t("error.waking.title") : t("turn.error") }),
-      h("p", {
-        text: down ? t("error.down") : calm ? t("error.waking") : friendly ? turn.error.message : t("error.internal"),
-      }),
+      h("strong", { text: down ? t("error.pause.title") : calm ? t("error.waking.title") : t("turn.error") }),
+      h("p", { text }),
       before,
+      waiting && h("p", { class: "notice-wait", text: t("error.notify.on") }),
+      until > 0 &&
+        h("p", {
+          class: "notice-wait num",
+          "data-until": String(until),
+          text: t("error.rate.wait", { s: Math.ceil((until - Date.now()) / 1000) }),
+        }),
       raw &&
         h(
           "details",
@@ -1495,18 +1485,35 @@ function renderError(turn, isLast) {
     h(
       "div",
       { class: "notice-actions" },
-      needsSettings &&
+      demoWay &&
+        button("btn-primary btn-small", "spark", t("error.trydemo"), () => handlers.onTryDemo?.(turn), {
+          "data-act": "try-demo",
+        }),
+      isLast &&
+        calm &&
+        hosted &&
+        !state.busy &&
+        (waiting
+          ? button("btn-ghost btn-small", "cross", t("error.notify.cancel"), () => handlers.onStopWait?.(), {
+              "data-act": "stop-wait",
+            })
+          : button("btn-outline btn-small", "moon", t("error.notify"), () => handlers.onWaitModel?.(turn), {
+              "data-act": "notify",
+            })),
+      config &&
         button("btn-outline btn-small", "gear", t("error.settings"), () =>
           handlers.onOpenSettings(),
         ),
-      // any failed turn can be tried again, even after later messages: a new version from there (« ‹ 1/2 › »)
+      // any failed turn can be tried again, even after later messages (« ‹ 1/2 › »); never when the cause is the
+      // configuration (it would fail the same way), and secondary when the model is paused
       !state.busy &&
+        !config &&
         button(
-          "btn-outline btn-small",
+          calm ? "btn-ghost btn-small" : "btn-outline btn-small",
           "retry",
           t("turn.retry"),
           () => handlers.onRetry(turn),
-          { "data-act": "retry" },
+          { "data-act": "retry", ...(until ? { disabled: "" } : {}) },
         ),
     ),
   );
@@ -1514,7 +1521,7 @@ function renderError(turn, isLast) {
 
 /** "D'après : facture.pdf" — the attachments this answer actually read, linked to their card in the message. */
 function renderCharts(turn) {
-  const charts = (turn.answer?.charts || [])
+  const charts = (turn.answer?.charts?.length ? turn.answer.charts : turn.charts || [])
     .filter((c) => c && typeof c === "object")
     .slice(0, 3);
   if (!charts.length) return null;
@@ -1808,6 +1815,11 @@ function fillAssistant(el, turn, isLast) {
     ...(work ? [work] : [planEl, stepsEl, flightEl]),
     hasText && entry.md,
     turn.answer?.fallback && h("p", { class: "answer-note", "data-notice": "fallback", text: turn.answer.fallback }),
+    // the model failed after the harness found data: the data stays, under one honest line (TURN-02)
+    turn.status === "error" &&
+      !turn.answer &&
+      (turn.widgets?.length || turn.charts?.length) &&
+      h("p", { class: "answer-note", "data-notice": "partial", text: t("error.partial") }),
     // markets: the quote card (its period chips) comes before the chart it drives (finance.js)
     quoteFirst(turn) && widgetsFor(turn, entry),
     renderCharts(turn),
@@ -2074,7 +2086,7 @@ export function exportMarkdown(conv) {
       );
     if ((turn.steps || []).length) lines.push("");
     if (turn.answer) lines.push(turn.answer.content, "");
-    for (const chart of turn.answer?.charts || [])
+    for (const chart of turn.answer?.charts || turn.charts || [])
       lines.push(
         `**${t("chart.export")} : ${chart.title}**`,
         "",

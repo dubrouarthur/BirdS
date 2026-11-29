@@ -34,6 +34,7 @@ VLLM_PORT="${VLLM_PORT:-8000}"
 APP="$BIRD_HOME/app"
 VENV="$BIRD_HOME/venv"
 LOGS="$BIRD_HOME/logs"
+VLLM_CONF="$BIRD_HOME/vllm.conf"  # les réglages vLLM qui ont démarré : carte|modèle|options
 
 # couleurs dans un terminal seulement (jamais de codes dans un journal), et jamais avec NO_COLOR
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then C_B='\033[1;34m'; C_G='\033[1;32m'; C_R='\033[1;31m'; C_0='\033[0m'
@@ -222,9 +223,10 @@ bar() {  # bar POURCENT LIBELLÉ SECONDES — tient toujours sur une ligne
   full=$(printf '%*s' "$f" '' | sed "s/ /$fc/g"); empty=$(printf '%*s' "$e" '' | sed "s/ /$ec/g")
   t="$(printf '%d:%02d' $(($3 / 60)) $(($3 % 60)))"
   [ "$w" -gt 0 ] || t=""  # fenêtre étroite : pourcentage et étape seulement
-  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
-    printf '\r\033[K  \033[1;34m%s\033[0;2m%s\033[0m %3d %%  %s  \033[2m%s\033[0m' "$full" "$empty" "$1" "$2" "$t"
-  elif [ -t 1 ]; then printf '\r  %s%s %3d %%  %s  %s   ' "$full" "$empty" "$1" "$2" "$t"
+  # une ligne par progrès, jamais de réécriture en place : certaines consoles (Windows, WSL) n'honorent pas le
+  # retour chariot et empilaient la même ligne
+  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "$w" -gt 0 ]; then
+    printf '  \033[1;34m%s\033[0;2m%s\033[0m %3d %%  %s  \033[2m%s\033[0m\n' "$full" "$empty" "$1" "$2" "$t"
   elif [ "$w" -gt 0 ]; then printf '  [%s%s] %3d %%  %s  (%s)\n' "$full" "$empty" "$1" "$2" "$t"
   else printf '  %3d %%  %s\n' "$1" "$2"; fi
 }
@@ -232,7 +234,6 @@ wait_model() {
   i=0; best=0; last=""; told=""
   until up "$BASE_URL"; do
     if ! kill -0 "$(cat "$BIRD_HOME/vllm.pid" 2>/dev/null || echo 0)" 2>/dev/null; then
-      if [ -t 1 ]; then echo; fi
       return 1
     fi
     st="$(stage "$LOGS/vllm.log")"; pc="${st%%|*}"; lb="${st#*|}"
@@ -240,23 +241,25 @@ wait_model() {
     # la première fois sur une carte, vLLM prépare ses calculs (plusieurs minutes) : le dire une fois, en clair
     if [ "$best" -ge 70 ] && [ "$best" -lt 97 ] && [ -z "${told:-}" ]; then
       told=1
-      if [ -t 1 ]; then printf '
-[K'; fi
       say "Première fois sur cette carte : vLLM prépare et enregistre ses calculs pour elle (quelques minutes). Les prochains démarrages seront bien plus rapides."
     fi
-    # sans terminal (journal, WSL redirigé) : une ligne par étape, pas une par seconde
-    if [ -t 1 ] || [ "$lb" != "$last" ]; then bar "$best" "$lb" "$i"; last="$lb"; fi
-    [ $i -le 1800 ] || { [ -t 1 ] && echo; die "vLLM ne répond pas après 30 min. Journal : $LOGS/vllm.log"; }
+    # une ligne à chaque progrès (étape ou pourcentage), pas une par seconde
+    if [ "$best|$lb" != "$last" ]; then bar "$best" "$lb" "$i"; last="$best|$lb"; fi
+    [ $i -le 1800 ] || die "vLLM ne répond pas après 30 min. Journal : $LOGS/vllm.log"
     sleep 2; i=$((i + 2))
   done
   bar 100 "Prêt" "$i"
-  if [ -t 1 ]; then echo; fi
 }
 # gpu_util : la part de la carte que vLLM peut réserver, d'après sa mémoire libre (moins 400 Mo de marge), entre 0,50 et 0,92
 gpu_util() {
   line="$("$NVSMI" --query-gpu=memory.free,memory.total --format=csv,noheader,nounits 2>/dev/null | head -n 1 || true)"
   [ -n "$line" ] || { printf "0.90"; return 0; }  # pilote ancien : la réserve par défaut de vLLM
   printf '%s' "$line" | awk -F', *' '{ if ($2 > 0) { u = ($1 - 400) / $2; if (u > 0.92) u = 0.92; if (u < 0.5) u = 0.5; printf "%.2f", u } else printf "0.90" }'
+}
+# gpu_free_mb : la mémoire libre de la carte, en Mo (0 si le pilote ne la donne pas)
+gpu_free_mb() {
+  v="$("$NVSMI" --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | head -n 1 | tr -dc 0-9 || true)"
+  echo "${v:-0}"
 }
 # start_vllm ARGS : le serveur du modèle, en arrière-plan, journal neuf
 start_vllm() {
@@ -411,16 +414,38 @@ else
       util="$(gpu_util)"
       base="$VLLM_ARGS --gpu-memory-utilization $util"
       cg='--compilation-config {"max_cudagraph_capture_size":16}'
-      set -- \
-        "$base --max-num-batched-tokens 2048 $cg --limit-mm-per-prompt {\"image\":1,\"video\":0}|réglages ajustés à votre carte" \
-        "$base --max-num-batched-tokens 1024 $cg --language-model-only|texte seul (sans lecture d'images)" \
-        "$(printf '%s' "$base" | sed 's/--max-model-len [0-9]*//; s/--max-num-seqs [0-9]*//') --max-model-len 4096 --max-num-seqs 1 --max-num-batched-tokens 1024 --enforce-eager --language-model-only|mode minimal (texte seul, contexte 4 096)"
+      step1="$base --max-num-batched-tokens 2048 $cg --limit-mm-per-prompt {\"image\":1,\"video\":0}|réglages ajustés à votre carte"
+      step2="$base --max-num-batched-tokens 1024 $cg --language-model-only|texte seul (sans lecture d'images)"
+      step3="$(printf '%s' "$base" | sed 's/--max-model-len [0-9]*//; s/--max-num-seqs [0-9]*//') --max-model-len 4096 --max-num-seqs 1 --max-num-batched-tokens 1024 --enforce-eager --language-model-only|mode minimal (texte seul, contexte 4 096)"
+      # la marche de départ se choisit sur la place réelle, pas par essais : poids du modèle (vision comprise ~0,8 Go)
+      # plus ce qu'il faut pour calculer et garder la conversation
+      room="$(gpu_free_mb)"; weights=9000
+      [ "$BIRD_MODEL" != "$BIRD_MODEL_FP8" ] || weights=5600
+      case "$VLLM_ARGS" in *"--quantization fp8"*) weights=5600 ;; esac
+      # 8 Go (un portable : l'affichage en prend une part) : mesuré sur une RTX 5070 Laptop, ni la vision ni quatre
+      # conversations n'y tiennent ; on commence en texte seul, une conversation, peu de graphes de calcul
+      step2s="$(printf '%s' "$base" | sed 's/--max-num-seqs [0-9]*//') --max-num-seqs 1 --max-num-batched-tokens 1024 --compilation-config {\"max_cudagraph_capture_size\":4} --language-model-only|texte seul, une conversation"
+      if [ "$GPU_MB" -lt 9000 ]; then set -- "$step2s" "$step3"
+      elif [ "$room" -eq 0 ] || [ "$room" -ge $((weights + 1300)) ]; then set -- "$step1" "$step2" "$step3"  # 0 : inconnu
+      elif [ "$room" -ge $((weights + 200)) ]; then set -- "$step2" "$step3"
+      else set -- "$step3"; fi
     else
       set -- "$VLLM_ARGS|réglages par défaut"
     fi
+    # les réglages qui ont démarré la dernière fois sur cette carte, pour ce modèle : repris tels quels, sans essai
+    saved=""
+    if [ -f "$VLLM_CONF" ]; then
+      IFS='|' read -r s_gpu s_model s_args <"$VLLM_CONF" || true
+      if [ "$s_gpu" = "$GPU_NAME" ] && [ "$s_model" = "$BIRD_MODEL" ] && [ -n "$s_args" ]; then
+        saved="$s_args"
+        set -- "$saved|réglages de votre dernier démarrage" "$@"
+      fi
+    fi
     n=0; started=""
     for attempt in "$@"; do
-      n=$((n + 1)); args="${attempt%|*}"; label="${attempt##*|}"
+      args="${attempt%|*}"; label="${attempt##*|}"
+      [ "$n" -eq 0 ] || [ "$args" != "$saved" ] || continue  # the saved settings, already tried first
+      n=$((n + 1))
       [ $n -eq 1 ] || say "Nouvel essai : $label…"
       start_vllm "$args"
       if wait_model; then started=1; VLLM_ARGS="$args"; break; fi
@@ -431,8 +456,10 @@ else
         *) die "vLLM s'est arrêté : $why. Journal : $LOGS/vllm.log" ;;
       esac
     done
-    [ -n "$started" ] || die "Le modèle ne tient pas sur cette carte, même en mode minimal ($(((GPU_MB + 512) / 1024)) Go, dont une partie prise par l'affichage). La version pour petites cartes (llama.cpp / Ollama / LM Studio) le fera tourner. Journaux : $LOGS"
-    [ "$n" -eq 1 ] || ok "Le modèle démarre en $label."
+    [ -n "$started" ] || { rm -f "$VLLM_CONF"; die "Le modèle ne tient pas sur cette carte, même en mode minimal ($(((GPU_MB + 512) / 1024)) Go, dont une partie prise par l'affichage). La version pour petites cartes (llama.cpp / Ollama / LM Studio) le fera tourner. Journaux : $LOGS"; }
+    printf '%s|%s|%s\n' "$GPU_NAME" "$BIRD_MODEL" "$VLLM_ARGS" >"$VLLM_CONF"
+    if [ -n "$saved" ] && [ "$VLLM_ARGS" = "$saved" ]; then ok "Réglages de votre dernier démarrage repris, sans nouvel essai."
+    elif [ "$n" -gt 1 ] || [ "$GPU_MB" -lt 11000 ]; then ok "Le modèle démarre en $label (retenu pour les prochains démarrages)."; fi
     ok "Modèle prêt sur $BASE_URL"
     # preuve que le modèle est bien sur la carte : sa mémoire est occupée par le serveur
     used="$("$NVSMI" --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | head -n 1 | tr -dc 0-9)"
@@ -486,7 +513,10 @@ chmod +x "$BIRD_HOME/stop.sh"
 
 URL="http://127.0.0.1:$BIRD_PORT/"
 # the page served by Bird local needs no code; the hosted chat gets a ready-made link (the code in its fragment)
-LINK="$(sed -n 's/.*\(https:[^ ]*#bird-local=[0-9]*:[A-Z0-9-]*\).*/\1/p' "$LOGS/bird.log" 2>/dev/null | head -n 1)"
+LINK="$(sed -n 's/.*\(https:[^ ]*#bird-local=[0-9][0-9:A-Z-]*\).*/\1/p' "$LOGS/bird.log" 2>/dev/null | head -n 1)"
+[ -n "$LINK" ] || LINK="https://bird-s.vercel.app/#bird-local=$BIRD_PORT"
+# the hosted chat may only reach the default port (its CSP): on another port, the page served here
+[ "$BIRD_PORT" = 8765 ] || LINK="$URL"
 # le panneau final : ce qu'il faut retenir, sans rien d'autre autour
 if [ -n "$UTF8" ]; then TOP="╭─"; BAR="│"; BOT="╰─"; else TOP="+-"; BAR="|"; BOT="+-"; fi
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then P_B='\033[1;34m'; P_D='\033[2m'; P_H='\033[1m'; P_0='\033[0m'; else P_B=''; P_D=''; P_H=''; P_0=''; fi
@@ -498,8 +528,8 @@ row() {
 echo
 printf "  ${P_B}%s${P_0} ${P_H}%s${P_0}\n" "$TOP" "Bird est prêt sur votre machine"
 printf "  ${P_B}%s${P_0}\n" "$BAR"
-row "Ouvrir" "$URL"
-[ -n "$LINK" ] && row "Depuis le web" "$LINK"
+row "Ouvrir Bird" "$LINK"
+row "Sur cette machine" "$URL"
 row "Modèle" "$MODEL_ID${GPU_NAME:+ · $GPU_NAME}"
 row "Arrêter" "sh $BIRD_HOME/stop.sh"
 row "Journaux" "$LOGS"
@@ -509,6 +539,6 @@ printf "  ${P_B}%s${P_0}   curl %s/chat/completions -H 'Content-Type: applicatio
 printf "  ${P_B}%s${P_0}     -d '{\"model\": \"%s\", \"messages\": [{\"role\": \"user\", \"content\": \"Bonjour\"}]}'\n" "$BAR" "$MODEL_ID"
 printf "  ${P_B}%s${P_0}\n\n" "$BOT"
 if [ -n "${BIRD_NO_BROWSER:-}" ]; then :  # Windows (WSL) opens the page itself
-elif command -v open >/dev/null 2>&1; then open "$URL" >/dev/null 2>&1 || true
-elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL" >/dev/null 2>&1 || true
+elif command -v open >/dev/null 2>&1; then open "$LINK" >/dev/null 2>&1 || true  # the web chat, connected here
+elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$LINK" >/dev/null 2>&1 || true
 fi

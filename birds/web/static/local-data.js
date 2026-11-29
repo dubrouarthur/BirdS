@@ -82,8 +82,24 @@ export function codeFromHash(hash) {
 /** « #bird-local=8765:ABCD-EFGH », the ready-made link scripts/bird_local.py prints for the hosted chat: {port, code}
  * or null. Nothing to type; the fragment never leaves the browser. */
 export function linkFromHash(hash) {
-  const m = /(?:^#|&)bird-local=(\d{2,5}):([A-Za-z0-9-]{4,20})(?:&|$)/.exec(String(hash || ""));
-  return m && codeShapeOk(m[2]) ? { port: Number(m[1]), code: formatCode(m[2]) } : null;
+  // #bird-local=PORT (the hosted chat needs no code) or #bird-local=PORT:CODE (a Bird local run with --require-code)
+  const m = /(?:^#|&)bird-local=(\d{2,5})(?::([A-Za-z0-9-]{4,20}))?(?:&|$)/.exec(String(hash || ""));
+  if (!m) return null;
+  if (!m[2]) return { port: Number(m[1]), code: null };
+  return codeShapeOk(m[2]) ? { port: Number(m[1]), code: formatCode(m[2]) } : null;
+}
+
+/** Connect to the local Bird found at base, with no code (the hosted chat's origin is enough, unless that Bird
+ *  was started with --require-code). → {ok, status: "ok"|"code"|"unreachable"|"error", info}. */
+export async function connect(fetchFn, base, { timeoutMs = 4000 } = {}) {
+  try {
+    const { status, body } = await getJson(fetchFn, `${base}/api/local/pair`, { method: "POST" }, timeoutMs);
+    if (status === 200 && body?.ok) return { ok: true, status: "ok", info: body };
+    if (status === 401) return { ok: false, status: "code" };
+    return { ok: false, status: "error" };
+  } catch {
+    return { ok: false, status: "unreachable" };
+  }
 }
 
 const plainHeaders = (headers) => {

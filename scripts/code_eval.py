@@ -1,4 +1,4 @@
-"""Live evaluation of the canvas in code mode (a page, an app, a component), on six fixed requests.
+"""Live evaluation of the canvas in code mode (a page, an app, a component), on ten fixed requests.
 
     BIRD_BASE_URL=https://… BIRD_MODEL=… BIRD_API_KEY=… BIRD_RATE_LIMIT=0 \\
       .venv/bin/python scripts/code_eval.py --frame http://127.0.0.1:9251/ --label after --out out/code_eval.json
@@ -25,18 +25,54 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 ROOT = Path(__file__).resolve().parents[1]
 
-CASES = [
-    {"id": "landing", "ask": "Crée une landing page pour une boulangerie de quartier"},
-    {"id": "calc", "ask": "Code une calculatrice simple en HTML et JavaScript"},
-    {"id": "game", "ask": "Crée un mini-jeu : attraper un carré qui bouge, avec un score et un chrono de 30 secondes"},
-    {
-        "id": "card",
-        "ask": "Fais un composant HTML et CSS de carte de profil, avec photo ronde, nom, rôle et deux boutons",
-    },
-    {"id": "pomodoro", "ask": "Crée une page web avec un minuteur pomodoro : démarrer, pause, réinitialiser"},
-    {"id": "todo", "ask": "Fais une todo list en HTML, CSS et JavaScript : ajouter, cocher, supprimer une tâche"},
-]
+CASES = [  # ten fixed requests, one per kind of app; ``probe``: what code_check.cjs exercises (features)
+    {"id": "landing", "ask": "Crée une landing page pour une boulangerie de quartier",
+     "probe": {"expect": ["h1", "cta"]}},
+    {"id": "product", "ask": "Fais une page produit pour une gourde isotherme : prix, choix de la couleur, quantité et "
+     "bouton ajouter au panier", "probe": {"fill": "2", "expect": ["changes"]}},
+    {"id": "dashboard", "ask": "Crée un tableau de bord des ventes mensuelles avec des cartes de chiffres clés et un "
+     "graphique", "probe": {"expect": ["chart"]}},
+    {"id": "form", "ask": "Code un formulaire d'inscription avec validation des champs : nom, e-mail, mot de passe",
+     "probe": {"expect": ["invalid"]}},
+    {"id": "converter", "ask": "Fais un convertisseur de devises en HTML et JavaScript",
+     "probe": {"fill": "100", "expect": ["changes"]}},
+    {"id": "kanban", "ask": "Crée une application kanban : colonnes à faire, en cours, terminé ; ajouter et déplacer "
+     "des cartes", "probe": {"fill": "Tâche témoin", "expect": ["changes", "text:tâche témoin"]}},
+    {"id": "quiz", "ask": "Fais un quiz de 5 questions sur la géographie de la France avec un score",
+     "probe": {"expect": ["changes"]}},
+    {"id": "table", "ask": "Crée un tableau de données des pays d'Europe avec tri par colonne et un filtre de "
+     "recherche", "probe": {"expect": ["sort", "filter"]}},
+    {"id": "weather", "ask": "Crée une page météo qui affiche les prévisions de Paris avec l'API Open-Meteo",
+     "probe": {"expect": ["degree"]}},
+    {"id": "pricing", "ask": "Fais une page de tarifs avec trois formules et un interrupteur mensuel / annuel",
+     "probe": {"expect": ["changes"]}},
+    {"id": "minisite", "ask": "Crée un minisite pour parler des Lychaons", "probe": {"expect": ["h1"]}},
+    {"id": "calculator", "ask": "Code une calculatrice simple en HTML et JavaScript",
+     "probe": {"expect": ["changes"]}},
+    {"id": "game", "ask": "Crée un mini-jeu : attraper un carré qui bouge, avec un score et un chrono de 30 secondes",
+     "probe": {"expect": ["changes"]}},
+    {"id": "portfolio", "ask": "Fais une page portfolio pour une photographe, avec ses projets et un contact",
+     "probe": {"expect": ["h1", "cta"]}},
+    {"id": "event", "ask": "Crée une page web pour un festival de jazz : programme, lieu, billetterie",
+     "probe": {"expect": ["h1", "cta"]}},
+]  # fmt: skip
 FIX = "Corrige cette erreur de l'aperçu : {err}"  # canvas-i18n.js « cv.fix.msg »
+
+
+class Live:
+    """The same requests against a deployed Bird (``--live https://…``): what users get, the server's own config."""
+
+    def __init__(self, url: str, access: str = ""):
+        import httpx
+
+        self.url = url.rstrip("/")
+        self.head = {"Content-Type": "application/json", "Accept": "text/event-stream", "X-Bird-Lang": "fr"}
+        if access:
+            self.head["X-Bird-Access"] = access
+        self.c = httpx.Client(timeout=600)
+
+    def post(self, path: str, json: dict):
+        return self.c.post(self.url + path, headers=self.head, json=json)
 
 
 def chat(client, ask: str, canvas: dict | None = None) -> dict:
@@ -71,12 +107,12 @@ def chat(client, ask: str, canvas: dict | None = None) -> dict:
     }
 
 
-def check(frame: str, rows: list[dict]) -> dict:
+def check(frame: str, rows: list[dict], shots: str = "") -> dict:
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
         json.dump(rows, f)
         name = f.name
     try:
-        out = subprocess.run(["node", str(ROOT / "scripts" / "code_check.cjs"), frame, name], capture_output=True,
+        out = subprocess.run(["node", str(ROOT / "scripts" / "code_check.cjs"), frame, name] + ([shots] if shots else []), capture_output=True,
                              text=True, timeout=300, check=True).stdout  # fmt: skip
     finally:
         os.unlink(name)
@@ -100,15 +136,19 @@ def main() -> int:
     ap.add_argument("--only", default="")
     ap.add_argument("--max-gens", type=int, default=12)
     ap.add_argument("--no-fix", action="store_true")
+    ap.add_argument("--shots", default="", help="a folder for the screenshots (360 / 1280 px, light / dark)")
+    ap.add_argument("--live", default="", help="a deployed Bird (https://…): its /api/chat instead of a local app")
+    ap.add_argument("--access", default=os.environ.get("BIRD_ACCESS", ""), help="access code of that server, if any")
     a = ap.parse_args()
-    if not os.environ.get("BIRD_BASE_URL"):
-        print("set BIRD_BASE_URL (and BIRD_MODEL, BIRD_API_KEY): this script calls the real endpoint")
+    if not a.live and not os.environ.get("BIRD_BASE_URL"):
+        print("set BIRD_BASE_URL (and BIRD_MODEL, BIRD_API_KEY), or --live https://…: this script calls the real model")
         return 2
     only = {x for x in a.only.split(",") if x}
     gens = 0
     results = []
-    app = create_app_from_env()
-    with TestClient(app) as client:
+    import contextlib
+
+    with (contextlib.nullcontext(Live(a.live, a.access)) if a.live else TestClient(create_app_from_env())) as client:
         for case in CASES:
             if only and case["id"] not in only:
                 continue
@@ -121,7 +161,9 @@ def main() -> int:
                    "canvas": bool(got["doc"]), "files": files_of(got["doc"])}  # fmt: skip
             if got["doc"]:
                 row["code"] = got["doc"].get("code")
-                rep = check(a.frame, [{"id": case["id"], "doc": got["doc"]}]).get(case["id"], {})
+                rep = check(a.frame, [{"id": case["id"], "doc": got["doc"], "probe": case.get("probe")}],
+                            a.shots).get(case["id"], {})  # fmt: skip
+                row["kit"] = (got["doc"].get("code") or {}).get("kit")
                 row["check"] = rep
                 errs = rep.get("errors") or []
                 if errs and not a.no_fix and gens < a.max_gens:
@@ -132,7 +174,8 @@ def main() -> int:
                                                                        "files": files_of(fx["doc"])}  # fmt: skip
                     if fx["doc"]:
                         row["fix"]["code"] = fx["doc"].get("code")
-                        row["fix"]["check"] = check(a.frame, [{"id": case["id"], "doc": fx["doc"]}]).get(case["id"])
+                        row["fix"]["check"] = check(a.frame, [{"id": case["id"], "doc": fx["doc"],
+                                                              "probe": case.get("probe")}]).get(case["id"])  # fmt: skip
             results.append(row)
             out = Path(a.out)
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -141,6 +184,9 @@ def main() -> int:
             print(json.dumps({"id": row["id"], "canvas": row["canvas"], "files": row["files"],
                               "renders": c.get("renders"), "errors": len(c.get("errors") or []),
                               "blocked": c.get("blocked"), "responsive": c.get("responsive"),
+                              "design": c.get("design"), "access": c.get("a11yScore"),
+                              "contrast": c.get("contrast"), "features": (c.get("features") or {}).get("pass"),
+                              "kit": row.get("kit"),
                               "fixed": (None if "fix" not in row else not ((row["fix"].get("check") or {}).get("errors")
                                                                           or not row["fix"]["canvas"])),
                               "s": row["seconds"]}, ensure_ascii=False))  # fmt: skip
@@ -148,7 +194,31 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{gens} generations — details in {out}")
+    print(json.dumps(summary(results), ensure_ascii=False))
     return 0
+
+
+def summary(rows: list[dict]) -> dict:
+    """The table of docs/CANVAS.md: per criterion, how many of the requests pass (first version, before any fix)."""
+    n = len(rows)
+    ck = [r.get("check") or {} for r in rows]
+
+    def count(pred) -> str:
+        return f"{sum(1 for r, c in zip(rows, ck, strict=True) if pred(r, c))}/{n}"
+
+    return {
+        "canvas": count(lambda r, c: r.get("canvas")),
+        "renders": count(lambda r, c: c.get("renders")),
+        "no_js_error": count(lambda r, c: c.get("renders") and not c.get("errors")),
+        "no_csp_block": count(lambda r, c: c.get("renders") and not c.get("blocked")),
+        "responsive_360": count(lambda r, c: c.get("renders") and c.get("responsive")),
+        "dark": count(lambda r, c: (c.get("rubric") or {}).get("dark")),
+        "contrast_aa": count(lambda r, c: (c.get("access") or {}).get("contrast")),
+        "access_5of5": count(lambda r, c: c.get("a11yScore") == 5),
+        "design_mean": round(sum(c.get("design") or 0 for c in ck) / max(1, n), 2),
+        "features": count(lambda r, c: (c.get("features") or {}).get("pass")),
+        "seconds_p50": sorted(r.get("seconds") or 0 for r in rows)[n // 2] if n else None,
+    }
 
 
 if __name__ == "__main__":

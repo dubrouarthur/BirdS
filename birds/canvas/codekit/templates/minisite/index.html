@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le sujet — un minisite pour le découvrir</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site-head">
+  <div class="wrap bar">
+    <a class="brand" href="#top"><span aria-hidden="true">🐾</span> Le sujet</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+    <nav id="nav" class="nav" aria-label="Sections">
+      <a href="#portrait">Portrait</a><a href="#vie">Mode de vie</a><a href="#chiffres">Chiffres</a><a href="#faq">Questions</a>
+    </nav>
+  </div>
+</header>
+<main id="top">
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow">Nom savant ou catégorie</p>
+        <h1>Le sujet, en une phrase qui donne envie</h1>
+        <p class="lead">Ce qu'il faut retenir : où, quoi, pourquoi c'est remarquable.</p>
+        <div class="actions"><a class="btn" href="#portrait">Découvrir</a><a class="btn ghost" href="#faq">Questions</a></div>
+      </div>
+      <figure>
+        <div class="art" style="--tone:#a8642a" role="img" aria-label="Illustration du sujet">🐾</div>
+        <figcaption>Illustration dessinée dans la page.</figcaption>
+      </figure>
+    </div>
+  </section>
+  <section id="portrait" class="wrap section split">
+    <div>
+      <h2>Portrait</h2>
+      <p>Deux ou trois phrases qui décrivent le sujet avec des faits sûrs.</p>
+    </div>
+    <dl class="facts card">
+      <dt>Taille</dt><dd>à compléter</dd>
+      <dt>Habitat</dt><dd>à compléter</dd>
+      <dt>Régime</dt><dd>à compléter</dd>
+      <dt>Statut</dt><dd>à compléter</dd>
+    </dl>
+  </section>
+  <section id="vie" class="band section">
+    <div class="wrap">
+      <h2>Mode de vie</h2>
+      <div class="grid">
+        <article class="card"><div class="icon" aria-hidden="true">🏠</div><h3>Habitat</h3><p class="muted">Où il vit, et pourquoi.</p></article>
+        <article class="card"><div class="icon" aria-hidden="true">🤝</div><h3>Vie sociale</h3><p class="muted">Comment il vit en groupe.</p></article>
+        <article class="card"><div class="icon" aria-hidden="true">🍖</div><h3>Alimentation</h3><p class="muted">Ce qu'il mange, comment il le trouve.</p></article>
+      </div>
+    </div>
+  </section>
+  <section id="chiffres" class="wrap section">
+    <h2>En chiffres</h2>
+    <div class="kpis">
+      <div class="card kpi"><p class="label">Un chiffre clé</p><p class="value">à compléter</p></div>
+      <div class="card kpi"><p class="label">Un autre</p><p class="value">à compléter</p></div>
+    </div>
+  </section>
+  <section id="faq" class="band section">
+    <div class="wrap">
+      <h2>Questions fréquentes</h2>
+      <details class="acc"><summary>Une question que l'on se pose</summary><p>La réponse, courte et sûre.</p></details>
+      <details class="acc"><summary>Comment aider ?</summary><p>Une action concrète.</p></details>
+    </div>
+  </section>
+</main>
+<footer class="site-foot"><div class="wrap">Sources : à citer (par ex. Wikipédia, CC BY-SA 4.0) · © <span id="year"></span></div></footer>
+<script src="script.js"></script>
+</body>
+</html>

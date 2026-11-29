@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attrape-le ! — mini-jeu</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="wrap game">
+  <header class="game-head">
+    <h1>Attrape-le !</h1>
+    <p class="muted">Touchez la cible autant de fois que possible en 30 secondes.</p>
+  </header>
+  <div class="hud" role="group" aria-label="Partie">
+    <p class="card kpi"><span class="label">Score</span> <strong id="score" class="value">0</strong></p>
+    <p class="card kpi"><span class="label">Temps</span> <strong id="time" class="value">30</strong></p>
+    <p class="card kpi"><span class="label">Record</span> <strong id="best" class="value">0</strong></p>
+  </div>
+  <div id="board" class="board card" aria-label="Plateau de jeu">
+    <button id="target" class="target" type="button" aria-label="Cible" hidden></button>
+    <div id="overlay" class="overlay">
+      <p id="message">Prêt ?</p>
+      <button id="start" class="btn" type="button">Jouer</button>
+    </div>
+  </div>
+  <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+</main>
+<script src="script.js"></script>
+</body>
+</html>

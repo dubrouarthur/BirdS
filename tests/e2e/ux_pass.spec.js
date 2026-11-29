@@ -122,7 +122,10 @@ async function scripted(page, events, ask) {
     await page.waitForTimeout(1200);
     if (await page.locator(".notice-error").count()) problems.push(`${c.name}: paused endpoint shown as a red error`);
     const down = await page.locator(".notice-calm").innerText().catch(() => "");
-    if (!down.includes(fr ? "momentanément indisponible" : "briefly unavailable")) problems.push(`${c.name}: paused endpoint text «${down}»`);
+    // honest, no delay promised (lot 1, TURN-01)
+    if (!down.includes(fr ? "Bird fait une pause, nous le relançons" : "Bird is taking a break, we are restarting it") ||
+        /quelques minutes|few minutes/.test(down))
+      problems.push(`${c.name}: paused endpoint text «${down}»`);
     if (/Hugging Face|Inference Endpoints/.test(await page.locator("#conversation").innerText()))
       problems.push(`${c.name}: the host shows in the chat`);
     await shot("down");

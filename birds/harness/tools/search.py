@@ -445,6 +445,32 @@ def probe_chain(search, query: str = "actualités France", n: int = 3, lang: str
     return rows
 
 
+class RelayBackend:
+    """The web search of Bird's hosted chat (``POST <site>/api/search/relay``), for a Bird local that has no search
+    engine of its own: the person uses Bird from its web page, nothing to configure. Search only — pages are still
+    read from this machine. The site is set by the launcher (an allowed origin), never by the model."""
+
+    name, label = "relay", "Bird"
+
+    def __init__(self, site: str, http, timeout: float = 15.0):
+        self.url, self.http, self.timeout = site.rstrip("/") + "/api/search/relay", http, timeout
+        self.last: dict = {}
+
+    def search(self, query: str, n: int, lang: str | None = None) -> list[dict]:
+        r = self.http.post(self.url, json={"q": query[:300], "n": max(1, min(int(n), 10)), "lang": lang},
+                           timeout=self.timeout)  # fmt: skip
+        data = _json(r, self.label)
+        if data.get("error"):
+            raise SearchError("search_unavailable", f"{self.label}: {str(data['error'])[:120]}")
+        self.last = {"via": data.get("via") or "bird"}
+        out = []
+        for x in data.get("results") or []:
+            if isinstance(x, dict) and str(x.get("url") or "").startswith(("https://", "http://")):
+                out.append({"title": str(x.get("title") or "")[:300], "url": str(x["url"])[:2000],
+                            "snippet": str(x.get("snippet") or "")[:1000]})  # fmt: skip
+        return out[:n]
+
+
 def make_search(cfg, http):
     """The search chain the configuration gives: SearXNG first (the default), then Brave, then Tavily, each one
     the backup of the one before, and the no-key Wikipedia search last (unless ``search_default="none"``).
@@ -460,6 +486,8 @@ def make_search(cfg, http):
         chain.append(BraveBackend(cfg.brave_api_key, http))
     if getattr(cfg, "tavily_api_key", None):
         chain.append(TavilyBackend(cfg.tavily_api_key, http))
+    if getattr(cfg, "search_relay_url", None):
+        chain.append(RelayBackend(cfg.search_relay_url, http))
     tail = wiki
     for backend in reversed(chain):
         tail = FallbackSearch(backend, tail) if tail else backend

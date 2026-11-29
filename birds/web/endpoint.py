@@ -116,8 +116,16 @@ MESSAGES = {
         "The address answers, but not on /v1/completions. Check the URL and that the engine exposes the OpenAI-compatible API.",
     ),
     "bad_request": (
-        "Le serveur du modèle a rejeté la requête. Le nom du modèle est peut-être incorrect pour ce moteur.",
-        "The model server rejected the request. The model name may be wrong for this engine.",
+        "Le serveur du modèle a rejeté la requête (voir sa raison ci-dessus).",
+        "The model server rejected the request (see its reason above).",
+    ),
+    "context_too_long": (
+        "La réponse demandée dépassait le contexte du modèle ; Bird a réduit sa longueur.",
+        "The answer asked for exceeded the model's context; Bird shortened it.",
+    ),
+    "context_full": (
+        "La conversation remplit tout le contexte du modèle sur cette machine. Ouvrez une nouvelle conversation, ou démarrez le modèle avec un contexte plus long.",
+        "The conversation fills the model's whole context on this machine. Start a new conversation, or start the model with a longer context.",
     ),
     "server": (
         "Le serveur du modèle a répondu par une erreur. Consultez ses journaux.",

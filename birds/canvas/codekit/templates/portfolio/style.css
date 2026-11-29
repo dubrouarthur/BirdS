@@ -1,0 +1,23 @@
+/* La page : ce qui la distingue (le reste vient de kit.css). */
+.hero {
+  padding-bottom: 24px;
+}
+.section-head {
+  justify-content: space-between;
+}
+.section-head h2 {
+  margin: 0;
+}
+.filters .btn {
+  min-height: 38px;
+  padding: 6px 14px;
+}
+.work .art {
+  margin-bottom: 14px;
+}
+.work[hidden] {
+  display: none;
+}
+.contact {
+  max-width: 560px;
+}

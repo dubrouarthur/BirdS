@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Météo — Paris</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="wrap meteo">
+  <header class="row head">
+    <div><p class="eyebrow">Prévisions</p><h1 id="place">Paris</h1></div>
+    <p id="updated" class="muted"></p>
+  </header>
+  <p id="note" class="note" hidden></p>
+  <section class="card now" aria-labelledby="now-title">
+    <h2 id="now-title" class="sr-only">Maintenant</h2>
+    <p class="now-icon" id="now-icon" aria-hidden="true">⛅</p>
+    <p class="now-temp"><span id="now-temp">—</span><span class="unit">°C</span></p>
+    <p id="now-desc" class="muted"></p>
+  </section>
+  <section class="card" aria-labelledby="chart-title">
+    <h2 id="chart-title">Températures des 7 prochains jours</h2>
+    <svg id="chart" class="chart" viewBox="0 0 640 220" role="img" aria-labelledby="chart-title"></svg>
+  </section>
+  <section aria-labelledby="days-title">
+    <h2 id="days-title">Jour par jour</h2>
+    <ul id="days" class="days"></ul>
+  </section>
+  <p class="source">Données : Open-Meteo (CC BY 4.0) · prévisions du modèle Météo-France et d'autres services.</p>
+</main>
+<script src="script.js"></script>
+</body>
+</html>

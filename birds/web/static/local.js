@@ -13,6 +13,7 @@ import {
   onLocalOrigin,
   savePrefs,
   state,
+  store,
   t,
   toast,
 } from "./core.js";
@@ -40,17 +41,18 @@ export function installRouting() {
     const routed = L.routeRequest(input, init || {}, ctx);
     return original(routed.input, routed.init);
   };
-  // the hosted chat opened from the link scripts/bird_local.py prints (#bird-local=PORT:CODE): connect at once, nothing
-  // to type; only the port this deployment's CSP allows
+  // the hosted chat opened by the installer (#bird-local=PORT, or PORT:CODE with --require-code): connected at once,
+  // nothing to type, the person stays on this page; only the port this deployment's CSP allows
   const link = L.linkFromHash(location.hash);
   const onThatBird = link && L.isLoopback(location.hostname) && String(link.port) === location.port;
   if (link) {
     history.replaceState(null, "", location.pathname + location.search);
     if (!onThatBird && link.port === localPort()) {
-      localPair.set(link.code, true);
-      state.prefs.mode = "local";
-      state.prefs.localBase = `http://127.0.0.1:${link.port}`;
-      savePrefs();
+      // checked before anything changes: the page switches to Bird local (and remembers it) only once it answered
+      if (link.code) localPair.set(link.code, true);
+      state.localLinkPending = true;
+    } else if (!onThatBird) {
+      state.localLinkOtherPort = link.port; // this page can only reach the default port: say where Bird is
     }
   }
   // scripts/bird_local.py opens http://127.0.0.1:8765/#pair=CODE: keep the code for this tab, clean the address bar
@@ -198,6 +200,114 @@ export function modelDownCard({ onRetry, onOff } = {}) {
   );
 }
 
+// ------------------------------------------------------------------ one-click connection, from anywhere
+
+const KNOWN_KEY = "bird.localKnown"; // this browser has used Bird local: the page may look for it on its own
+const markKnown = () => {
+  try {
+    store.set(KNOWN_KEY, "1");
+  } catch {
+    /* private window: the offer just does not come back */
+  }
+};
+export const localKnown = () => {
+  try {
+    return store.get(KNOWN_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+/** Find the local Bird and connect to it, with no code. → "ok" | "code" (started with --require-code) | "missing". */
+export async function useLocal({ onPrefs, quiet = false } = {}) {
+  const got = await L.probe(globalThis.fetch, localPort());
+  if (got.status !== "found") return "missing";
+  const r = await L.connect(globalThis.fetch, got.base);
+  if (r.status === "code") return "code";
+  if (!r.ok) return "missing";
+  state.prefs.mode = "local";
+  state.prefs.localBase = got.base;
+  state.localHealth = { ...r.info, energy: got.health?.energy, base: got.base };
+  state.localPanel = false;
+  markKnown();
+  savePrefs();
+  if (!quiet) toast(t("local.toast.paired"), "ok");
+  onPrefs?.();
+  return "ok";
+}
+
+/** On the hosted page, for a browser that already used Bird local: if it runs, offer it (never asks the network
+ *  permission of a first-time visitor: no look without that history). */
+export async function offerLocal({ onPrefs } = {}) {
+  if (!localOffered() || activeMode() === "local" || !localKnown()) return;
+  const got = await L.probe(globalThis.fetch, localPort(), { timeoutMs: 1500 });
+  if (got.status !== "found" || activeMode() === "local") return;
+  toast(t("local.offer"), "info", {
+    ms: 12000,
+    action: { label: t("local.offer.use"), run: () => useLocal({ onPrefs }) },
+  });
+}
+
+/** The home screen's line about Bird local: « Bird peut aussi tourner sur votre ordinateur » with one-click use, or,
+ *  when in use, where the answers come from and the way back. Hidden where Bird local is not offered. */
+export function renderLocalStrip({ onPrefs, onSettings } = {}) {
+  const el = $("local-strip");
+  if (!el) return;
+  if (!localOffered()) {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  const on = activeMode() === "local";
+  el.classList.toggle("is-on", on);
+  const use = async (btn) => {
+    btn.disabled = true;
+    const r = await useLocal({ onPrefs });
+    btn.disabled = false;
+    if (r !== "ok") onSettings?.(); // not running yet (the install card) or a code to type: the settings panel
+  };
+  // on a phone, the same as a tile in the free cell beside « Plus d'outils » (app.css shows one or the other)
+  const list = $("starters");
+  if (list) {
+    list.querySelector(".local-tile")?.remove();
+    list.append(
+      h(
+        "li",
+        { class: "local-tile" },
+        h(
+          "button",
+          {
+            class: `starter starter-local${on ? " is-on" : ""}`,
+            type: "button",
+            "data-act": on ? "lt-on" : "lt-use",
+            onclick: (e) => (on ? onSettings?.() : use(e.currentTarget)),
+          },
+          h("span", { class: "starter-icon" }, icon("monitor")),
+          h(
+            "span",
+            { class: "starter-text" },
+            h("span", { class: "starter-title", text: t("local.name") }),
+            h("span", { class: "starter-desc", text: t(on ? "local.tile.on" : "local.tile.p") }),
+          ),
+        ),
+      ),
+    );
+  }
+  el.replaceChildren(
+    ...(on
+      ? [
+          icon("monitor"),
+          h("span", { class: "ls-text", text: t("local.home.on") }),
+          button("btn-quiet btn-small ls-act", null, t("local.home.off"), () => disconnect(onPrefs), { "data-act": "ls-off" }),
+        ]
+      : [
+          icon("monitor"),
+          h("span", { class: "ls-text", text: t("local.home") }),
+          button("btn-quiet btn-small ls-act", null, t("local.home.use"), (e) => use(e.currentTarget), { "data-act": "ls-use" }),
+        ]),
+  );
+}
+
 // ------------------------------------------------------------------ Settings → Modèle → Bird local
 
 /** Leave Bird local: the hosted model again. ``forget`` also removes the code from this browser. */
@@ -342,7 +452,19 @@ export function localPanel({ onPrefs }) {
     if (shown && !box.isConnected) return;
     if (got.status === "found") {
       found = got;
-      form();
+      const r = await L.connect(globalThis.fetch, got.base);
+      if (r.ok) {
+        state.prefs.mode = "local";
+        state.prefs.localBase = got.base;
+        state.localHealth = { ...r.info, energy: got.health?.energy, base: got.base };
+        state.localPanel = false;
+        markKnown();
+        savePrefs();
+        toast(t("local.toast.paired"), "ok");
+        onPrefs?.();
+        return;
+      }
+      form(); // this Bird asks for its code (--require-code)
       return;
     }
     if (!shown) {
@@ -357,7 +479,7 @@ export function localPanel({ onPrefs }) {
     setTimeout(() => box.isConnected && search(), 4000);
   };
 
-  if (activeMode() === "local" && localPair.get()) connected();
+  if (activeMode() === "local") connected();
   else queueMicrotask(search);
   return box;
 }

@@ -1,0 +1,472 @@
+"""The code kit: what helps a small model write a beautiful, working page in the canvas.
+
+Three things, all data the harness owns (never the model's text):
+
+- ``kit.css``: Bird's design system for pages (tokens, light / dark through ``prefers-color-scheme``, typography,
+  accessible components). The harness adds it to every web page the canvas creates and links it from index.html,
+  so the page is themed, readable at 360 px and in dark mode even when the model writes little CSS;
+- ``TEMPLATES``: starting points for the frequent families (a landing page, a minisite about a subject, a product
+  page, a dashboard, a form, a converter, a calculator, a small game, a portfolio, an event page, a weather page),
+  each a working index.html + style.css + script.js built on the kit;
+- ``patterns.PATTERNS`` (components: header, hero, cards, SVG charts, sortable table, tabs, modal, quiz, kanban…)
+  and ``sources`` (a concise HTML / CSS / JS / accessibility reference, and keyless open APIs with licence, call,
+  fields and a sample response, since the preview has no network).
+
+**Bird decides** which ones help (``decide``): one short call, constrained by a JSON schema whose enums are the
+catalogue's names, answers ``{"template": "dashboard", "patterns": ["data-table"], "apis": []}``. The answer is
+validated (``check``); the keyword rules (``hint``) are only hints in the prompt and the fallback when the call is
+unavailable, slow or unusable. ``context`` then writes what the model is shown on the creation turn: the template's
+files, the snippets of the chosen patterns, the API entries and the reference.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+import unicodedata
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+from .patterns import PATTERNS
+from .sources import APIS, LICENCE_SHORT, REF
+
+log = logging.getLogger("bird.codekit")
+
+HERE = Path(__file__).resolve().parent
+KIT_NAME = "kit.css"
+MAX_PATTERNS = 3
+MAX_APIS = 2
+MAX_TOKENS = 60
+BUDGET_S = 3.0
+MAX_MESSAGE_CHARS = 400
+STOP = ["<|im_end|>", "<|endoftext|>", "\n\n"]
+PREFIX = '{"template":'
+
+
+@dataclass(frozen=True)
+class Template:
+    name: str
+    fr: str
+    en: str
+    has: tuple[str, ...] = ()  # patterns the template already shows (not repeated in the context)
+
+
+TEMPLATES: tuple[Template, ...] = (
+    Template("landing", "landing page / site vitrine : héros, atouts, avis, appel à l'action",
+             "landing page / showcase site: hero, features, testimonial, call to action",
+             ("header-nav", "hero", "cards")),
+    Template("minisite", "minisite sur un sujet (animal, lieu, thème) : portrait, fiche, sections, chiffres, FAQ",
+             "minisite about a subject (animal, place, topic): portrait, fact sheet, sections, figures, FAQ",
+             ("header-nav", "hero", "cards", "facts", "kpis", "accordion", "illustration")),
+    Template("product", "page produit : visuel, prix, coloris, quantité, ajout au panier",
+             "product page: picture, price, colours, quantity, add to cart"),
+    Template("dashboard", "tableau de bord : chiffres clés, graphique SVG, tableau",
+             "dashboard: key figures, SVG chart, table", ("kpis", "svg-bars")),
+    Template("form", "formulaire validé (inscription, contact, réservation)",
+             "validated form (sign-up, contact, booking)", ("form-validation",)),
+    Template("converter", "convertisseur (devises, unités) : saisie, sélecteurs, résultat en direct",
+             "converter (currencies, units): input, selects, live result", ("fetch-fallback",)),
+    Template("calculator", "calculatrice ou simulateur : écran, touches, clavier",
+             "calculator or simulator: display, keys, keyboard"),
+    Template("game", "mini-jeu : score, chrono, record, rejouer",
+             "small game: score, timer, best score, play again", ("countdown",)),
+    Template("portfolio", "portfolio : projets filtrables, à propos, contact",
+             "portfolio: filterable projects, about, contact", ("header-nav", "cards", "timeline", "form-validation")),
+    Template("event", "page d'événement : date, compte à rebours, programme en onglets, lieu, billets",
+             "event page: date, countdown, programme in tabs, venue, tickets", ("header-nav", "hero", "tabs", "timeline")),
+    Template("weather", "page météo : maintenant, courbe des 7 jours, jour par jour (Open-Meteo)",
+             "weather page: now, 7-day chart, day by day (Open-Meteo)", ("svg-line", "fetch-fallback")),
+)  # fmt: skip
+BY_NAME = {t.name: t for t in TEMPLATES}
+LABELS = {"landing": ("Landing page", "Landing page"), "minisite": ("Minisite", "Minisite"),
+          "product": ("Page produit", "Product page"), "dashboard": ("Tableau de bord", "Dashboard"),
+          "form": ("Formulaire", "Form"), "converter": ("Convertisseur", "Converter"),
+          "calculator": ("Calculatrice", "Calculator"), "game": ("Mini-jeu", "Small game"),
+          "portfolio": ("Portfolio", "Portfolio"), "event": ("Événement", "Event"),
+          "weather": ("Météo", "Weather")}  # fmt: skip
+NONE = "none"
+
+
+# ---------------------------------------------------------------- the files
+
+
+@lru_cache(maxsize=1)
+def kit_css() -> str:
+    return (HERE / KIT_NAME).read_text(encoding="utf-8")
+
+
+@lru_cache(maxsize=32)
+def template_files(name: str) -> tuple[dict, ...]:
+    """The template's files, index.html first: ({'name', 'lang', 'text'}, …)."""
+    folder = HERE / "templates" / name
+    out = []
+    for fname, lang in (("index.html", "html"), ("style.css", "css"), ("script.js", "js")):
+        f = folder / fname
+        if f.exists():
+            out.append({"name": fname, "lang": lang, "text": f.read_text(encoding="utf-8")})
+    return tuple(out)
+
+
+def has_kit(files: list[dict]) -> bool:
+    return any(f.get("name") == KIT_NAME for f in files)
+
+
+_SELF_REF = re.compile(r"(?<![\w-])(--[\w-]+)\s*:\s*var\(\s*\1\s*\)\s*;?[ \t]*\n?")
+
+
+def drop_self_references(text: str) -> str:
+    """``--bg: var(--bg)``: a custom property defined by itself is a cycle, invalid in CSS, and it voids the kit's
+    variable for the whole page (live 28/11/2026: the kanban page's text vanished in dark mode). Such a line never
+    means anything else, so it is removed; an empty ``:root {}`` left behind is harmless."""
+    return _SELF_REF.sub("", text)
+
+
+_LINK_KIT = '<link rel="stylesheet" href="kit.css">'
+
+
+def apply_kit(files: list[dict]) -> list[dict]:
+    """A web page with Bird's kit: kit.css added right after the entry, and linked first in its head (the page's own
+    styles come after it and win). Anything else (a script, an SVG, a page that already has the kit) is returned as
+    it is. Pure: new dicts."""
+    out = [dict(f) for f in files]
+    for f in out:
+        if f.get("lang") in ("css", "html") and f.get("name") != KIT_NAME:
+            f["text"] = drop_self_references(f["text"])
+    entry = next((f for f in out if f.get("name", "").lower() == "index.html"), None) or next(
+        (f for f in out if f.get("lang") == "html"), None
+    )
+    if entry is None or has_kit(out):
+        return out
+    html = entry["text"]
+    if "kit.css" not in html:
+        m = re.search(r"<link\b[^>]*rel=[\"']?stylesheet[^>]*>|<style\b", html, re.I) or re.search(
+            r"</head\s*>", html, re.I
+        )
+        if m:
+            html = html[: m.start()] + _LINK_KIT + "\n" + html[m.start() :]
+        else:
+            m = re.search(r"<head\b[^>]*>", html, re.I) or re.search(r"<html\b[^>]*>", html, re.I)
+            at = m.end() if m else 0
+            html = html[:at] + ("\n" if at else "") + _LINK_KIT + "\n" + html[at:]
+        entry["text"] = html
+    i = out.index(entry)
+    out.insert(i + 1, {"name": KIT_NAME, "lang": "css", "text": kit_css()})
+    return out
+
+
+# ---------------------------------------------------------------- the rules (hints and fallback)
+
+
+def fold(s: str) -> str:
+    s = unicodedata.normalize("NFKD", str(s or "").lower())
+    return "".join(c for c in s if not unicodedata.combining(c)).replace("’", "'")
+
+
+# what the words often say, per name: hints only (shown to the model, and the fallback when its call fails)
+_T_HINTS = {
+    "weather": r"\b(?:meteo|previsions?|weather|forecast|open-meteo)\b",
+    "dashboard": r"\b(?:tableau de bord|dashboard|kpis?|indicateurs|reporting)\b",
+    "converter": r"\b(?:convertisseur|conversion|convertir|converter|devises?|currenc\w*)\b",
+    "calculator": r"\b(?:calculatrice|calculette|calculator|simulateur|simulator)\b",
+    "game": r"\b(?:jeu|jeux|game|mini-jeu|morpion|tic-tac-toe|snake|memory|puzzle|quiz)\b",
+    "product": r"\b(?:page produit|fiche produit|product page|e-?commerce|boutique|panier|cart)\b",
+    "portfolio": r"\b(?:portfolio|book|cv en ligne)\b",
+    "event": r"\b(?:evenement|festival|conference|concert|salon|mariage|billetterie|event|meetup)\b",
+    "form": r"\b(?:formulaire|inscription|sign[- ]?up|register|login|connexion)\b",
+    "minisite": r"\b(?:mini-?site|petit site|site (?:sur|pour parler|qui presente)|parler (?:de|des|du)|"
+    r"presenter (?:les|le|la)|decouvrir)\b",
+    "landing": r"\b(?:landing|page d'accueil|site vitrine|vitrine|startup|home ?page|site web|site internet|tarifs?|pricing)\b",
+}
+_P_HINTS = {
+    "data-table": r"\b(?:tableau de donnees|tri(?:er)?|sort\w*|filtre\w*|filter\w*|recherche)\b",
+    "tabs": r"\bonglets?\b|\btabs?\b",
+    "modal": r"\b(?:modale?|popup|pop-up|dialog\w*)\b",
+    "accordion": r"\b(?:faq|questions frequentes|accordeon)\b",
+    "svg-line": r"\b(?:courbe|evolution|line chart|tendance)\b",
+    "svg-bars": r"\b(?:histogramme|barres|graphique|chart|ventes)\b",
+    "kpis": r"\b(?:chiffres cles|kpis?|indicateurs)\b",
+    "pricing": r"\b(?:tarifs?|formules|pricing|abonnements?|plans?)\b",
+    "switch": r"\b(?:interrupteur|mensuel|annuel|toggle|switch)\b",
+    "timeline": r"\b(?:frise|chronologie|historique|timeline|etapes)\b",
+    "quiz": r"\bquiz\b",
+    "kanban": r"\bkanban\b",
+    "countdown": r"\b(?:minuteur|chrono\w*|compte a rebours|countdown|timer|pomodoro)\b",
+    "form-validation": r"\b(?:validation|valider|formulaire)\b",
+    "facts": r"\b(?:fiche|carte d'identite)\b",
+}
+_A_HINTS = {
+    "open-meteo": r"\b(?:meteo|previsions?|weather|forecast|open-meteo|temperatures?)\b",
+    "frankfurter": r"\b(?:devises?|taux de change|currenc\w*|exchange rate)\b",
+    "geo-api-gouv": r"\b(?:communes?|code postal|codes postaux|insee)\b",
+    "api-adresse": r"\badresses?\b",
+    "wikipedia": r"\b(?:wikipedia|wikipédia|encyclopedie)\b",
+    "rest-countries": r"\b(?:pays d'europe|pays du monde|countries|drapeaux)\b",
+    "nager-date": r"\b(?:jours? feries?|public holidays?)\b",
+}
+
+
+def hint(words: str) -> dict:
+    """The keyword reading of the request: {'template', 'patterns', 'apis'} (a hint, never the last word)."""
+    w = fold(words)[:MAX_MESSAGE_CHARS]
+    template = next((n for n, rx in _T_HINTS.items() if re.search(rx, w)), NONE)
+    has = set(BY_NAME[template].has) if template in BY_NAME else set()
+    patterns = [n for n, rx in _P_HINTS.items() if n not in has and re.search(rx, w)][:MAX_PATTERNS]
+    apis = [n for n, rx in _A_HINTS.items() if re.search(rx, w)][:MAX_APIS]
+    return {"template": template, "patterns": patterns, "apis": apis}
+
+
+# ---------------------------------------------------------------- the decision (structured output)
+
+
+def schema() -> dict:
+    """What the picker must answer: names from the catalogue only (enums), at most 3 patterns and 2 APIs."""
+    return {
+        "type": "object",
+        "properties": {
+            "template": {"type": "string", "enum": [t.name for t in TEMPLATES] + [NONE]},
+            "patterns": {
+                "type": "array",
+                "items": {"type": "string", "enum": list(PATTERNS)},
+                "maxItems": MAX_PATTERNS,
+            },  # fmt: skip
+            "apis": {"type": "array", "items": {"type": "string", "enum": list(APIS)}, "maxItems": MAX_APIS},
+        },
+        "required": ["template", "patterns", "apis"],
+        "additionalProperties": False,
+    }
+
+
+def check(obj) -> tuple[dict | None, str]:
+    """(clean choice, '') or (None, why). Unknown names are dropped from the lists (a list is a suggestion); an
+    unknown template makes the whole answer invalid (it decides what the model is shown)."""
+    if not isinstance(obj, dict):
+        return None, "not an object"
+    t = obj.get("template")
+    if t is None:
+        t = NONE
+    if not isinstance(t, str) or (t not in BY_NAME and t != NONE):
+        return None, "unknown template"
+
+    def names(key: str, known, cap: int) -> list[str]:
+        raw = obj.get(key) or []
+        if isinstance(raw, str):
+            raw = [raw]
+        if not isinstance(raw, list):
+            return []
+        out = []
+        for x in raw:
+            if isinstance(x, str) and x in known and x not in out:
+                out.append(x)
+        return out[:cap]
+
+    has = set(BY_NAME[t].has) if t in BY_NAME else set()
+    patterns = [p for p in names("patterns", PATTERNS, MAX_PATTERNS + 3) if p not in has][:MAX_PATTERNS]
+    return {"template": t, "patterns": patterns, "apis": names("apis", APIS, MAX_APIS)}, ""
+
+
+EXAMPLES = [
+    ("Crée une landing page pour une boulangerie de quartier", {"template": "landing", "patterns": [], "apis": []}),
+    ("Fais un minisite sur les manchots empereurs", {"template": "minisite", "patterns": ["timeline"], "apis": []}),
+    ("Code un tableau de bord des inscriptions avec un tableau triable",
+     {"template": "dashboard", "patterns": ["data-table"], "apis": []}),
+    ("Fais une page qui affiche les prévisions météo de Lille", {"template": "weather", "patterns": [],
+                                                                  "apis": ["open-meteo"]}),
+    ("Crée une page de tarifs avec trois formules et un interrupteur mensuel / annuel",
+     {"template": "landing", "patterns": ["pricing", "switch"], "apis": []}),
+    ("Écris un script Python qui renomme des fichiers", {"template": "none", "patterns": [], "apis": []}),
+]  # fmt: skip
+
+_HEAD = {
+    "fr": (
+        "Tu choisis, pour la page web que Bird va écrire, le modèle de départ, les composants et les API utiles, ou "
+        'aucun. Réponds par UNE ligne JSON : {"template":"…","patterns":["…"],"apis":["…"]}. template "none" si '
+        "aucun modèle ne convient (un script, un composant isolé, un logo SVG) ; au plus 3 composants qui manquent au "
+        "modèle ; une API seulement si la page doit lire des données publiques. Les indices (règles fixes) peuvent "
+        "se tromper."
+    ),
+    "en": (
+        "You choose, for the web page Bird is about to write, the starting template, the useful components and APIs, "
+        'or none. Answer with ONE JSON line: {"template":"…","patterns":["…"],"apis":["…"]}. template "none" when no '
+        "template fits (a script, a lone component, an SVG logo); at most 3 components the template lacks; an API only "
+        "if the page must read public data. Hints (fixed rules) can be wrong."
+    ),
+}
+
+
+def _dump(obj) -> str:
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+
+
+def catalogue_text(lang: str = "fr") -> str:
+    lg = "en" if lang == "en" else "fr"
+    lines = [_HEAD[lg], "Modèles :" if lg == "fr" else "Templates:"]
+    lines += [f"- {t.name} : {t.fr if lg == 'fr' else t.en}" for t in TEMPLATES]
+    lines.append("Composants :" if lg == "fr" else "Components:")
+    lines += [f"- {n} : {p[lg]}" for n, p in PATTERNS.items()]
+    lines.append("API (sans clé) :" if lg == "fr" else "APIs (keyless):")
+    lines += [f"- {n} : {a[lg]}" for n, a in APIS.items()]
+    lines.append("Exemples :" if lg == "fr" else "Examples:")
+    lines += [f"« {q} » → {_dump(a)}" for q, a in EXAMPLES]
+    return "\n".join(lines)
+
+
+def messages(words: str, *, hints: dict | None = None, lang: str = "fr") -> list[dict]:
+    lg = "en" if lang == "en" else "fr"
+    sep = ": " if lg == "en" else " : "
+    turn = [("Hints" if lg == "en" else "Indices") + sep + _dump(hints if hints is not None else hint(words)),
+            "Message" + sep + " ".join(str(words or "").split())[:MAX_MESSAGE_CHARS]]  # fmt: skip
+    return [{"role": "system", "content": catalogue_text(lg)}, {"role": "user", "content": "\n".join(turn)}]
+
+
+def build_prompt(tok, words: str, *, hints=None, lang: str = "fr", structured: str = "") -> str:
+    from birds.render import prompt as render_prompt
+
+    p = render_prompt(tok, messages(words, hints=hints, lang=lang), [], False)
+    return p if structured else p + PREFIX
+
+
+@dataclass
+class Picked:
+    template: str = NONE
+    patterns: list[str] = field(default_factory=list)
+    apis: list[str] = field(default_factory=list)
+    source: str = "hint"  # model | hint (rules: no call) | fallback (the call failed or was unusable)
+    meta: dict = field(default_factory=dict)
+
+    def as_dict(self) -> dict:
+        return {"template": self.template, "patterns": list(self.patterns), "apis": list(self.apis),
+                "source": self.source}  # fmt: skip
+
+
+def decide(llm, tok, words: str, *, lang: str = "fr", mode: str = "hybrid", structured: str = "",
+           budget: float = BUDGET_S, cache_salt: str | None = None) -> Picked:  # fmt: skip
+    """One picker call. Never raises: any failure gives the rules' choice with ``source == "fallback"``."""
+    base = hint(words)
+    meta: dict = {"mode": mode, "structured": structured or "prompt", "hint": base}
+    if mode == "rules" or llm is None:
+        return Picked(**base, source="hint", meta=meta)
+    from birds.harness.router import parse_raw, structured_extra
+
+    prompt = build_prompt(tok, words, hints=base, lang=lang, structured=structured)
+    extra = {"temperature": 0, **structured_extra(structured, schema())}
+    if cache_salt:
+        extra["cache_salt"] = cache_salt
+    t0 = time.monotonic()
+    try:
+        out = llm.generate(prompt, MAX_TOKENS, STOP, deadline=t0 + budget, extra=extra)
+    except Exception as e:  # noqa: BLE001 - an endpoint error or a client bug: the rules then
+        meta.update({"fallback": getattr(e, "kind", type(e).__name__), "seconds": round(time.monotonic() - t0, 3)})
+        return Picked(**base, source="fallback", meta=meta)
+    meta["seconds"] = round(time.monotonic() - t0, 3)
+    meta["usage"] = {k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "cached_tokens") if k in out}
+    try:
+        obj = parse_raw(out.get("text") or "", "" if structured else PREFIX)
+    except ValueError:
+        meta.update({"fallback": "invalid_json"})
+        return Picked(**base, source="fallback", meta=meta)
+    got, why = check(obj)
+    if got is None:
+        meta.update({"fallback": why})
+        return Picked(**base, source="fallback", meta=meta)
+    return Picked(**got, source="model", meta=meta)
+
+
+def resolve_mode(cfg=None, llm=None, *, deadline: float | None = None) -> tuple[str, str]:
+    """(mode, structured kind): the module router's setting (``BIRD_ROUTER``); regex means rules only."""
+    from birds.harness import router
+
+    mode, kind = router.resolve_mode(cfg, llm, deadline=deadline)
+    return ("rules" if mode == "regex" else mode), kind
+
+
+# ---------------------------------------------------------------- what the model is shown
+
+_KIT_CLASSES = (".wrap .section .band .grid .grid.two .split .stack .row .card .btn .btn.ghost .btn.soft .icon-btn "
+                ".badge .site-head .bar .brand .nav .menu-btn .hero .hero-grid .eyebrow .lead .actions .kpis .kpi "
+                "(.label .value .delta .up .down) .facts .art (--tone) .field .input .err .hint .check .switch .status "
+                ".table .scroll .num .chart (.bar .line .area .dot .grid-line) .tabs .modal .acc .timeline .note "
+                ".toast .source .site-foot .muted .small .center .sr-only")  # fmt: skip
+_KIT = {
+    "fr": "[Kit de Bird] kit.css est fourni et relié par Bird (ne l'écris pas, garde <link rel=\"stylesheet\" "
+          "href=\"kit.css\"> avant style.css) : thème clair / sombre automatique, variables --bg --surface --card "
+          "--ink --muted --line --accent --accent-ink --accent-soft --ok --bad, et les classes " + _KIT_CLASSES +
+          ". Dans style.css, seulement ce qui distingue la page, avec ces variables (ne les redéclare pas ; jamais "
+          "de couleur de fond ou de texte en dur : le mode sombre doit suivre).",
+    "en": "[Bird's kit] kit.css is provided and linked by Bird (do not write it, keep <link rel=\"stylesheet\" "
+          "href=\"kit.css\"> before style.css): automatic light / dark theme, variables --bg --surface --card --ink "
+          "--muted --line --accent --accent-ink --accent-soft --ok --bad, and the classes " + _KIT_CLASSES +
+          ". In style.css, only what sets the page apart, with these variables (do not redeclare them; never a "
+          "hard-coded background or text colour: dark mode must follow).",
+}  # fmt: skip
+_RULES = {
+    "fr": "Règles : remplace tous les textes d'exemple par le vrai contenu de la demande (faits sûrs ; « à compléter » "
+          "pour un chiffre que tu ne connais pas) ; aucune image ni police en ligne : l'aperçu n'a pas de réseau, une "
+          "<img src=\"https://…\"> y reste vide — illustre avec .art (emoji ou SVG dessiné) ; une API se lit avec "
+          "fetch dans try/catch, avec ses données d'exemple embarquées et la note « Aperçu hors ligne : données "
+          "d'exemple » quand elle échoue ; cite la source et la licence des données en pied de page.",
+    "en": "Rules: replace every sample text with the request's real content (sure facts; \"to be completed\" for a "
+          "figure you do not know); no online picture or font: the preview has no network, an <img src=\"https://…\"> "
+          "stays empty there — illustrate with .art (an emoji or a drawn SVG); read an API with fetch in try/catch, "
+          "with its sample data embedded and the note \"Offline preview: sample data\" when it fails; credit the data's "
+          "source and licence in the footer.",
+}  # fmt: skip
+
+
+def context(picked: Picked | dict | None, lang: str = "fr") -> str:
+    """The kit's part of the creation turn's message: the kit, the template's files to adapt, the chosen patterns'
+    snippets, the APIs' entries, the reference, the rules. Empty for a choice with nothing web in it (a script)."""
+    if picked is None:
+        return ""
+    c = picked.as_dict() if isinstance(picked, Picked) else dict(picked)
+    lg = "en" if lang == "en" else "fr"
+    parts = [_KIT[lg]]
+    t = c.get("template")
+    if t in BY_NAME:
+        head = (f"[Modèle « {t} »] Point de départ à adapter (structure, classes, script) :" if lg == "fr"
+                else f"[Template \"{t}\"] Starting point to adapt (structure, classes, script):")  # fmt: skip
+        files = "\n".join(f"```{f['lang']} {f['name']}\n{f['text'].rstrip()}\n```" for f in template_files(t))
+        parts.append(head + "\n" + files)
+    for n in c.get("patterns") or []:
+        p = PATTERNS.get(n)
+        if p:
+            parts.append(f"[Composant {n}] {p[lg]} :\n```html\n{p['code']}\n```")
+    for n in c.get("apis") or []:
+        a = APIS.get(n)
+        if a:
+            w = (
+                ("appel", "lire", "réponse d'exemple (à embarquer)")
+                if lg == "fr"
+                else ("call", "read", "sample response (to embed)")
+            )
+            parts.append(f"[API {n}] {a[lg]} · licence : {a['licence']} · {w[0]} : {a['call']} · {w[1]} : "
+                         f"{a['read']} · {w[2]} : {a['sample']}")  # fmt: skip
+    parts.append("[Référence] " + " ".join(f"{r[lg].capitalize()} : {r['text']}" for r in REF.values()))
+    parts.append(_RULES[lg])
+    return "\n\n".join(parts)
+
+
+def kit_line(picked: Picked | dict | None, lang: str = "fr") -> str:
+    """« Base : modèle Tableau de bord du kit Bird · composants : tableau triable · données : Open-Meteo (CC BY 4.0) »:
+    what the chat says the page was built from (only names of the catalogue)."""
+    if picked is None:
+        return ""
+    c = picked.as_dict() if isinstance(picked, Picked) else dict(picked)
+    fr = lang != "en"
+    bits = []
+    if c.get("template") in BY_NAME:
+        name = LABELS[c["template"]][0 if fr else 1]
+        bits.append(f"modèle « {name} » du kit Bird" if fr else f'Bird kit template "{name}"')
+    if c.get("patterns"):
+        bits.append(("composants : " if fr else "components: ") + ", ".join(c["patterns"]))
+    if c.get("apis"):
+        bits.append(("données : " if fr else "data: ") + ", ".join(f"{n} ({LICENCE_SHORT[n]})"
+                                                                    for n in c["apis"] if n in APIS))  # fmt: skip
+    return (("Base : " if fr else "Built on: ") + " · ".join(bits)) if bits else ""
+
+
+__all__ = ["APIS", "BY_NAME", "KIT_NAME", "NONE", "PATTERNS", "REF", "TEMPLATES", "Picked", "apply_kit", "check",
+           "context", "decide", "has_kit", "hint", "kit_css", "kit_line", "messages", "resolve_mode", "schema",
+           "template_files"]  # fmt: skip
