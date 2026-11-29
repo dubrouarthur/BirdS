@@ -89,7 +89,8 @@ export function setup(h_) {
         /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName || ""))
     )
       return; // something is being edited: its own Escape (cancel, leave the field) comes first
-    if (panel.querySelector(".cv-pop:not([hidden])")) return closePops();
+    if (panel.querySelector(".cv-pop:not([hidden]), .is-more"))
+      return closePops();
     close();
   });
   narrowMq()?.addEventListener?.("change", () =>
@@ -707,6 +708,7 @@ export function open(aid, { focus = true, quiet = false } = {}) {
   const a = art(aid);
   if (!a) return;
   ensurePanel();
+  offered?.remove(); // the « prête » toast has done its job
   const was = view.aid;
   if (was !== aid)
     view = {
@@ -754,6 +756,9 @@ export const isOpen = () => !!panel && !panel.hidden;
 
 function closePops() {
   panel?.querySelectorAll(".cv-pop").forEach((p) => (p.hidden = true));
+  panel
+    ?.querySelectorAll(".is-more")
+    .forEach((x) => x.classList.remove("is-more"));
   panel
     ?.querySelectorAll("[aria-expanded='true']")
     .forEach((b) => b.setAttribute("aria-expanded", "false"));
@@ -886,13 +891,34 @@ function head(a, doc) {
           ),
         )
       : null;
+  // a phone (< 640 px): one row « × | title | ⋯ »; the ⋯ opens the tools as a sheet at the bottom (canvas.css)
+  const more = button(
+    "btn-quiet btn-icon cv-more",
+    "more",
+    t("cv.more"),
+    (e) => {
+      const head = e.currentTarget.closest(".cv-head");
+      const on = !head.classList.contains("is-more");
+      closePops();
+      head.classList.toggle("is-more", on);
+      e.currentTarget.setAttribute("aria-expanded", String(on));
+      if (on) head.querySelector(".cv-tools select, .cv-tools button")?.focus();
+    },
+    { "aria-expanded": "false", "aria-controls": "cv-tools", "data-k": "more" },
+  );
   return h(
     "header",
     { class: "cv-head" },
     h(
       "div",
       { class: "cv-heading" },
-      h("span", { class: "cv-kind", text: t(`cv.kind.${kind}`) }),
+      h(
+        "span",
+        { class: "cv-kind" },
+        t(`cv.kind.${kind}`),
+        // the size line joins the subtitle on a phone (the status row is gone there)
+        h("span", { class: "cv-sub", text: ` · ${sizeText(doc)}` }),
+      ),
       h("h2", {
         id: "cv-title",
         class: "cv-title",
@@ -902,20 +928,31 @@ function head(a, doc) {
     ),
     h(
       "div",
-      { class: "cv-tools" },
+      {
+        class: "cv-tools",
+        id: "cv-tools",
+        role: "group",
+        "aria-label": t("cv.more"),
+      },
       versions,
       themes,
       button("btn-quiet btn-icon", "copy", t("cv.copy"), () => copyDoc(doc), {
         "data-k": "copy",
       }),
       downloadMenu(doc),
-      button(
-        "btn-quiet btn-icon cv-close",
-        "cross",
-        t("cv.close"),
-        () => close(),
-        { "data-k": "close" },
-      ),
+    ),
+    h("div", {
+      class: "cv-scrim",
+      "aria-hidden": "true",
+      onclick: () => closePops(),
+    }),
+    more,
+    button(
+      "btn-quiet btn-icon cv-close",
+      "cross",
+      t("cv.close"),
+      () => close(),
+      { "data-k": "close" },
     ),
   );
 }
@@ -1432,6 +1469,25 @@ function blockTools(a, doc, b, index, layout = null) {
     if (openNow)
       (pop.querySelector("input") || pop.querySelector("button"))?.focus();
   };
+  const moreBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "btn btn-quiet btn-icon cv-btools-more",
+      "aria-label": t("cv.block.tools"),
+      title: t("cv.block.tools"),
+      "aria-expanded": "false",
+      "data-k": `tools-${b.id}`,
+      onclick: (e) => {
+        const bar = e.currentTarget.parentElement;
+        const on = !bar.classList.contains("is-more");
+        closePops();
+        bar.classList.toggle("is-more", on);
+        e.currentTarget.setAttribute("aria-expanded", String(on));
+      },
+    },
+    icon("more"),
+  );
   return h(
     "div",
     {
@@ -1458,6 +1514,7 @@ function blockTools(a, doc, b, index, layout = null) {
           h("span", { class: "cv-block-n", text: String(index + 1) }),
         )
       : h("span", { class: "cv-block-n", text: String(index + 1) }),
+    moreBtn,
     button(
       "btn-quiet btn-icon btn-small cv-up",
       "down",
