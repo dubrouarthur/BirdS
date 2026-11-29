@@ -62,8 +62,8 @@ FR_EN = {
     "ready": ("Bird local est prêt", "Bird local is ready"),
     "open": ("Sur cette machine   {url}", "On this machine     {url}"),
     "hosted": (
-        "Depuis {origin}     ouvrez ce lien (déjà appairé) :\n                      {link}",
-        "From {origin}       open this link (already paired):\n                      {link}",
+        "Dans le chat        {link}",
+        "In the chat         {link}",
     ),  # fmt: skip
     "code": ("Code (si besoin)    {code}", "Code (if asked)     {code}"),
     "stop": (
@@ -92,6 +92,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument("--no-browser", action="store_true", help="do not open the app in the browser")
     p.add_argument("--new-code", action="store_true", help="make a new pairing code (the old one stops working)")
+    p.add_argument("--require-code", action="store_true", help="the hosted chat must type the pairing code too")
+    p.add_argument("--open-local", action="store_true", help="open the page served here, not the hosted chat")
     p.add_argument("--pairing-code", default=None, help=argparse.SUPPRESS)  # tests: a fixed code
     p.add_argument("--measure-gpu", action="store_true", help="sample nvidia-smi: energy measured on this machine")
     p.add_argument("--workspace", default=None, help="folder the agent may read (default: a temporary folder)")
@@ -146,7 +148,7 @@ def build(args: argparse.Namespace, status: local.VllmStatus, code: str):
     app = create_app(s)
     cfg = local.LocalConfig(
         code=code, port=args.port, origins=args.origins, vllm_url=status.base_url, model=status.model,
-        structured=status.structured, measured=args.measure_gpu,
+        structured=status.structured, measured=args.measure_gpu, require_code=args.require_code,
     )  # fmt: skip
     local.install(app, cfg)
     return app
@@ -196,13 +198,19 @@ def main(argv: list[str] | None = None) -> int:
     url = f"http://127.0.0.1:{args.port}/"
     bar = "─" * 64
     print(f"\n{bar}\n  {say('ready', lang)}\n\n  {say('open', lang, url=url)}")
-    for origin in args.origins:
-        # the code rides in the fragment of a ready-made link: never sent to a server, nothing to type
-        print("  " + say("hosted", lang, origin=origin, link=f"{origin}/#bird-local={args.port}:{code}"))
-    print(f"  {say('code', lang, code=code)}\n\n  {say('stop', lang)}\n{bar}\n", flush=True)
+    # the hosted chat connects to this machine at once (the code only when --require-code: then it rides in the
+    # fragment of the link, never sent to a server)
+    suffix = f":{code}" if args.require_code else ""
+    links = [f"{origin}/#bird-local={args.port}{suffix}" for origin in args.origins]
+    for origin, link in zip(args.origins, links, strict=True):
+        print("  " + say("hosted", lang, origin=origin, link=link))
+    if args.require_code:
+        print(f"  {say('code', lang, code=code)}")
+    print(f"\n  {say('stop', lang)}\n{bar}\n", flush=True)
     if not args.no_browser:
-        # the app served here needs no code: open it as is
-        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+        # the person stays on Bird's web page, already connected to this machine (or the page served here)
+        target = url if args.open_local or not links else links[0]
+        threading.Timer(1.0, lambda: webbrowser.open(target)).start()
     import uvicorn
 
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")  # loopback only, never 0.0.0.0

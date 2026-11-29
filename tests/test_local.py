@@ -34,6 +34,30 @@ def client(app):
     return TestClient(app, base_url=LOCAL_URL)
 
 
+@pytest.fixture
+def strict():
+    """A Bird local started with --require-code: the hosted chat types the code too."""
+    s = Settings(rate_limit=1000, demo_delay=0.0, local_bird_port=PORT)
+    a = create_app(s)
+    local.install(a, local.LocalConfig(code=CODE, port=PORT, origins=(HOSTED,), fail_per_minute=3, require_code=True))
+    return TestClient(a, base_url=LOCAL_URL)
+
+
+def test_the_hosted_chat_connects_with_no_code_and_nothing_else_does(client):
+    """« facilite l'appairage » : the allowed origin (sent by the browser, never forgeable by a page; the browser
+    itself asks the person before a site reaches the local network) needs no code. Other sites, blind cross-site
+    calls and programs without an Origin still get nothing."""
+    hosted = {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site"}
+    ok = chat(client, hosted)
+    assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == HOSTED and '"type": "answer"' in ok.text
+    r = client.post("/api/local/pair", headers=hosted)
+    assert r.status_code == 200 and r.json()["ok"] and r.json()["paired"] and r.json()["model"]
+    assert chat(client, {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert chat(client, {"Sec-Fetch-Site": "cross-site"}).status_code == 403  # a form post from another site
+    assert chat(client, {}).status_code == 401  # a program sending no Origin still needs the code
+    assert chat(client, {"X-Bird-Pair": CODE}).status_code == 200
+
+
 def chat(client, headers):
     body = {"messages": [{"role": "user", "content": "Bonjour"}], "lang": "fr"}
     return client.post("/api/chat", json=body, headers={"X-Bird-Mode": "demo", **headers})
@@ -116,7 +140,8 @@ def test_other_origins_are_refused_without_cors_headers(client):
         assert r.status_code == 403 and "access-control-allow-origin" not in r.headers, origin
 
 
-def test_every_api_call_needs_the_pairing_code(client):
+def test_with_require_code_every_api_call_needs_the_pairing_code(strict):
+    client = strict
     hosted = {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site"}
     r = chat(client, hosted)
     assert r.status_code == 401 and r.json()["detail"]["code"] == "pair_required"
@@ -136,7 +161,8 @@ def test_every_api_call_needs_the_pairing_code(client):
         assert client.post(path, json={}, headers=hosted).status_code == 401, path
 
 
-def test_wrong_codes_lock_the_api_for_a_minute(client):
+def test_wrong_codes_lock_the_api_for_a_minute(strict):
+    client = strict
     hosted = {"Origin": HOSTED}
     codes = [
         client.post("/api/local/pair", headers={**hosted, "X-Bird-Pair": f"WRNG-000{i}"}).status_code for i in range(5)
@@ -151,7 +177,8 @@ def test_wrong_codes_lock_the_api_for_a_minute(client):
     assert client.get("/api/health").status_code == 200  # the health check still answers
 
 
-def test_pair_and_health(client):
+def test_pair_and_health(strict):
+    client = strict
     h = client.get("/api/health", headers={"Origin": HOSTED}).json()
     assert h["bird_local"] == {"version": 1, "port": PORT, "paired": False, "pair_header": "X-Bird-Pair"}
     assert h["local_bird"] is None  # Bird local does not look for another Bird local

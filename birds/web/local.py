@@ -126,6 +126,9 @@ class LocalConfig:
     model: str = DEFAULT_MODEL
     structured: str = ""  # the structured-output form the model server enforces ('' when none)
     measured: bool = False  # energy sampled with nvidia-smi on this machine
+    # the hosted chat (an allowed origin: the browser sends it, a page cannot forge it, and the browser asks the
+    # person before a site reaches their local network) needs no code; --require-code asks for it anyway
+    require_code: bool = False
     extra: dict = field(default_factory=dict)
 
     def public(self, paired: bool) -> dict:
@@ -184,7 +187,7 @@ def install(app, cfg: LocalConfig) -> None:
         # the app) needs no code: no other site can send those (the Host check above stops DNS rebinding); the code is
         # only for the hosted chat calling across origins
         own = kind == "self" or (kind == "" and site == "same-origin")
-        paired = own or code_ok(request.headers.get(PAIR_HEADER), cfg.code)
+        paired = own or (cross and not cfg.require_code) or code_ok(request.headers.get(PAIR_HEADER), cfg.code)
         if api and path not in IMAGE_PATHS and path != "/api/health":
             now = time.monotonic()
             if request.headers.get(PAIR_HEADER) and not paired and not fails.allow("pair", now):

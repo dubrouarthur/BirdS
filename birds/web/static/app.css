@@ -10524,6 +10524,15 @@ ol.a4-list > li::before {
 .starters > li.more-tile {
   display: none;
 }
+.starters > li.local-tile {
+  display: none;
+}
+.starter-local {
+  --c: var(--eco);
+}
+.starter-local.is-on {
+  border-color: color-mix(in srgb, var(--eco) 45%, var(--line));
+}
 .starter-more {
   --c: var(--muted);
   border-style: dashed;
@@ -10604,6 +10613,10 @@ ol.a4-list > li::before {
   }
   .starters-more {
     display: none;
+  }
+  /* Bird local takes the free cell beside « Plus d'outils »; the line under the cards is for wider screens */
+  .starters > li.local-tile {
+    display: block;
   }
 }
 
@@ -10899,3 +10912,40 @@ ol.a4-list > li::before {
   }
 }
 /* ==================================================================== end of lot 1 */
+
+/* ---- Bird local on the home screen: one quiet line under the starters, never a banner */
+.local-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+  margin: 10px auto 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.local-strip[hidden] {
+  display: none;
+}
+.local-strip > .icon {
+  inline-size: 16px;
+  block-size: 16px;
+  color: var(--eco);
+}
+.local-strip.is-on .ls-text {
+  color: var(--eco);
+  font-weight: 600;
+}
+.local-strip .ls-act {
+  min-block-size: 32px;
+}
+@media (pointer: coarse) {
+  .local-strip .ls-act {
+    min-block-size: 44px;
+  }
+}
+@media (max-width: 520px) {
+  .local-strip {
+    display: none;
+  }
+}

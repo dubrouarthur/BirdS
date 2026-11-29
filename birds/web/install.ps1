@@ -24,6 +24,7 @@ $BirdHome = Join-Path $HOME '.bird'
 $Repo = if ($env:BIRD_REPO) { $env:BIRD_REPO } else { 'https://github.com/dubrouarthur/BirdS.git' }
 $Ref = if ($env:BIRD_REF) { $env:BIRD_REF } else { 'ccr-f7b26c02-9v78gg' }
 $Url = "http://127.0.0.1:$Port/"
+$WebLink = "$Site/#bird-local=$Port"
 
 function Say($m) { Write-Host "› $m" -ForegroundColor Cyan }
 function Ok($m) { Write-Host "✓ $m" -ForegroundColor Green }
@@ -145,9 +146,9 @@ function Install-Bird {
     if ($LASTEXITCODE -ne 0) { Fail "L'installation dans WSL a échoué : voir ~/.bird/logs dans WSL." }
     if (-not (Wait-Bird)) { Fail "Bird ne répond pas sur $Url (WSL doit partager localhost : réglage par défaut de WSL 2)." }
     Set-Content -Path (Join-Path $BirdHome 'stop.ps1') -Encoding UTF8 -Value 'wsl.exe -e sh -c "sh ~/.bird/stop.sh"'
-    Ok "Bird tourne sur votre machine : $Url"
+    Ok "Bird tourne sur votre machine. Le chat s'ouvre, déjà relié à elle : $WebLink"
     Write-Host "   Arrêter : & `"$BirdHome\stop.ps1`""
-    Start-Process $Url
+    Start-Process $WebLink  # le chat web, déjà relié à votre machine
     return
   }
 
@@ -210,12 +211,9 @@ Remove-Item '$BirdHome\bird.pid' -ErrorAction SilentlyContinue
 Write-Host 'Bird local arrêté.'
 "@
   if (-not (Wait-Bird)) { Fail "Bird ne démarre pas. Journal : $err" }
-  Ok "Bird tourne sur votre machine : $Url"
-  $link = Select-String -Path $out -Pattern 'https:\S*#bird-local=\d+:[A-Z0-9-]+' -ErrorAction SilentlyContinue |
-    Select-Object -First 1 | ForEach-Object { $_.Matches[0].Value }
-  if ($link) { Write-Host "   Depuis bird-s.vercel.app, ouvrez : $link" }
+  Ok "Bird tourne sur votre machine. Le chat s'ouvre, déjà relié à elle : $WebLink"
   Write-Host "   Journaux : $Logs   ·   Arrêter : & `"$BirdHome\stop.ps1`""
-  Start-Process $Url
+  Start-Process $WebLink  # le chat web, déjà relié à votre machine
 }
 
 try { Install-Bird } catch { Write-Host "✗ $($_.Exception.Message)" -ForegroundColor Red }

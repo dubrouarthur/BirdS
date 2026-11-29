@@ -512,7 +512,8 @@ chmod +x "$BIRD_HOME/stop.sh"
 
 URL="http://127.0.0.1:$BIRD_PORT/"
 # the page served by Bird local needs no code; the hosted chat gets a ready-made link (the code in its fragment)
-LINK="$(sed -n 's/.*\(https:[^ ]*#bird-local=[0-9]*:[A-Z0-9-]*\).*/\1/p' "$LOGS/bird.log" 2>/dev/null | head -n 1)"
+LINK="$(sed -n 's/.*\(https:[^ ]*#bird-local=[0-9][0-9:A-Z-]*\).*/\1/p' "$LOGS/bird.log" 2>/dev/null | head -n 1)"
+[ -n "$LINK" ] || LINK="https://bird-s.vercel.app/#bird-local=$BIRD_PORT"
 # le panneau final : ce qu'il faut retenir, sans rien d'autre autour
 if [ -n "$UTF8" ]; then TOP="╭─"; BAR="│"; BOT="╰─"; else TOP="+-"; BAR="|"; BOT="+-"; fi
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then P_B='\033[1;34m'; P_D='\033[2m'; P_H='\033[1m'; P_0='\033[0m'; else P_B=''; P_D=''; P_H=''; P_0=''; fi
@@ -524,8 +525,8 @@ row() {
 echo
 printf "  ${P_B}%s${P_0} ${P_H}%s${P_0}\n" "$TOP" "Bird est prêt sur votre machine"
 printf "  ${P_B}%s${P_0}\n" "$BAR"
-row "Ouvrir" "$URL"
-[ -n "$LINK" ] && row "Depuis le web" "$LINK"
+row "Ouvrir Bird" "$LINK"
+row "Sur cette machine" "$URL"
 row "Modèle" "$MODEL_ID${GPU_NAME:+ · $GPU_NAME}"
 row "Arrêter" "sh $BIRD_HOME/stop.sh"
 row "Journaux" "$LOGS"
@@ -535,6 +536,6 @@ printf "  ${P_B}%s${P_0}   curl %s/chat/completions -H 'Content-Type: applicatio
 printf "  ${P_B}%s${P_0}     -d '{\"model\": \"%s\", \"messages\": [{\"role\": \"user\", \"content\": \"Bonjour\"}]}'\n" "$BAR" "$MODEL_ID"
 printf "  ${P_B}%s${P_0}\n\n" "$BOT"
 if [ -n "${BIRD_NO_BROWSER:-}" ]; then :  # Windows (WSL) opens the page itself
-elif command -v open >/dev/null 2>&1; then open "$URL" >/dev/null 2>&1 || true
-elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL" >/dev/null 2>&1 || true
+elif command -v open >/dev/null 2>&1; then open "$LINK" >/dev/null 2>&1 || true  # the web chat, connected here
+elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$LINK" >/dev/null 2>&1 || true
 fi
