@@ -72,3 +72,83 @@ recherche sourcée, fonction dans le chat) : 20/20.
 - `BIRD_ADMIN_CODE` est à définir sur Vercel pour lire `/api/health/full` (sans lui, la route répond 404).
 - `model_state` appelle `GET /v1/models` au plus toutes les 30 s quand une page demande `/api/health` : sur un endpoint
   mis à l'échelle zéro, une visite le réveille pendant que la personne écrit (c'est voulu : « vous pouvez déjà écrire »).
+## 29/11/2026 — lot 2 : le code devant, les images qui marchent, des cibles de 44 px
+
+Demande : « toujours des bugs sur les images », « mettre plus en avant la partie code », « auditer globalement l'UI
+et l'UX ». Audit : `scripts/ux_audit.js` (11 vues × 360 px et 1280 px × clair et sombre, serveur de démo), les e2e
+existants, la recherche d'images mesurée sur les 38 demandes fixes (`scripts/image_eval.py`, en local et en lecture
+sur la production). Avant = `01606de`, après = ce lot, même script, même serveur de démo. Relevés bruts :
+`docs/measures/ux-audit-2026-11-29-{before,after}.txt`, `docs/measures/image-eval-2026-11-29-*.json`.
+
+### Problèmes trouvés, par gravité
+
+| #      | Gravité | Constat (avant)                                                                                                                                                                                                     | Correction                                                                                                                                                                                                                                             |
+| ------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| IMG-01 | haute   | « Montre-moi des photos du Mont-Saint-Michel » (démo) : réponse générique « Je suis Bird… », aucune image.                                                                                                          | Scénario `pictures` (lecture `intents.images` du routeur) : trois photos sous licence libre enregistrées (Openverse, domaine public et CC BY 2.0), auteur, licence et page d'origine ; servies depuis `static/demo`. Autre sujet : une phrase honnête. |
+| IMG-02 | haute   | L'exemple de l'accueil « Crée un mini-site vitrine pour ma boulangerie à Lyon » ouvrait le modèle « Minisite » d'un animal : « Le sujet » 🐾, « Nom savant ou catégorie », une image de pattes.                     | `codekit.hint` : « vitrine », « showcase » ou un site « pour mon / ma / notre… » est une landing page (indice et repli ; le modèle décide). Cas fixes 25/28 → 28/28. La démo met le nom demandé dans l'en-tête.                                        |
+| IMG-03 | moyenne | « dauphin » donnait « 1964 Renault Dauphine » (une voiture), compté pertinent par la mesure.                                                                                                                        | `images.same_word` : un mot plus long ne correspond que par un pluriel ; le juge de `image_eval` lit de même. Local : 35/37 → 36/37 bonnes images ; le dauphin est un dauphin.                                                                         |
+| HOME-1 | haute   | 360 × 740 : la dernière rangée (« Plus d'outils », Bird local) 17 px sous la zone de saisie.                                                                                                                        | Les deux cartes de tête côte à côte sur téléphone : 8 tuiles sur 8 au-dessus du composer.                                                                                                                                                              |
+| HOME-2 | haute   | Le code venait en second (« Présentation » d'abord).                                                                                                                                                                | « Site & mini-app » mène partout : accueil, bienvenue, « / », phrase d'accroche (« Sites et mini-apps, présentations… »), FR et EN.                                                                                                                    |
+| WEL-1  | haute   | Bienvenue à 360 px : « Commencer » 28 px sous l'écran, « En savoir plus » coupé.                                                                                                                                    | Les actions tiennent le bas de la feuille (sticky), le reste défile.                                                                                                                                                                                   |
+| TXT-1  | moyenne | Une ligne commençait par « : par quoi commençons-nous ? » ou « ; les chiffres… » (espace ordinaire avant la ponctuation).                                                                                           | `i18n.frenchSpaces` : espace insécable avant « : ; ? ! » et dans « », sur les textes du catalogue FR (pas sur les variables ; le modèle reçoit toujours des espaces ordinaires).                                                                       |
+| TXT-2  | moyenne | « Bird peut faire des erreurs. » sous le composer (auto-dépréciation en avant).                                                                                                                                     | « Bird montre ses sources et ses étapes : vérifiez les points importants. » (EN : « Bird shows its sources and steps: double-check what matters. »).                                                                                                   |
+| TXT-3  | basse   | Jargon : « serveurs vLLM » (Empreinte), « les étapes de l'agent » (démo).                                                                                                                                           | « serveurs d'inférence » ; « les étapes de Bird » ; la démo cite site, présentation, recherche et photos.                                                                                                                                              |
+| CV-1   | moyenne | Canevas à 360 px : liste des versions coupée à 136 px (« v1 · Création · 0… ») alors que la ligne était à moitié vide ; boutons de 36 px, pastilles de thème de 26 px.                                              | La liste prend la place libre ; onglets, console, icônes et appareils à 44 px ; pastilles dans des cellules de 44 px sur leur ligne.                                                                                                                   |
+| KIT-1  | moyenne | Page du kit à 360 px : un nom long écrasait le bouton « Men / u » sur deux lignes.                                                                                                                                  | `kit.css` : le bouton garde sa largeur, le nom se replie.                                                                                                                                                                                              |
+| A11Y-1 | moyenne | Cibles < 44 px sur téléphone : champs des réglages (42), FR/EN de la bienvenue (40 × 38), « En savoir plus » (19), recherche des conversations (38), « Voir la réflexion complète » (30), « Demander à Bird » (41). | 44 px partout (bloc `pointer: coarse`).                                                                                                                                                                                                                |
+| NAV-1  | basse   | « Raccourcis clavier » dans le menu d'un téléphone.                                                                                                                                                                 | Masqué sur les écrans tactiles sans survol.                                                                                                                                                                                                            |
+
+Vérifié sans problème (0 avant, 0 après, 44 relevés) : éléments interactifs sans nom accessible, débordement horizontal
+à 360 px, requêtes vers un tiers, erreurs de page. Le relevé de contraste (texte < 4,5:1, 3:1 en grand, fonds opaques
+seulement) ne trouve rien : les jetons de couleur du lot 1 tiennent ; les textes posés sur une image ne sont pas lus
+par le script.
+
+### Chiffres avant / après (`scripts/ux_audit.js`, FR, serveur de démo)
+
+| Mesure                                                                           | Avant (01606de)                                              | Après                                                            |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------- |
+| Tuiles de l'accueil sous la zone de saisie, 360 × 740                            | 2                                                            | **0**                                                            |
+| « Commencer » de la bienvenue hors écran, 360 × 740                              | 1                                                            | **0**                                                            |
+| Cibles < 44 px sur téléphone (11 vues, clair)                                    | 31                                                           | **8** (6 textes éditables d'une diapo, 1 appel de source « [1] » dans le texte, 1 logo du site corporate)                                                  |
+| … dont le canevas de code / de diapos                                            | 7 / 12                                                       | **0 / 6** (les 6 : textes éditables de la diapo)               |
+| Espaces ordinaires avant « : ; ? ! » dans les textes de l'interface (FR, 360 px) | 11 (accueil 3, bienvenue 4, réglages 2, empreinte 1, code 1) | **0** (restent ceux du modèle et de l'utilisateur, non modifiés) |
+| Photos affichées pour « Montre-moi des photos du Mont-Saint-Michel » (démo)      | 0                                                            | **3**, créditées                                                 |
+| Éléments à l'écran à l'accueil (360 / 1280)                                      | 37 / 53                                                      | 37 / 53 (rien d'ajouté)                                          |
+| Éléments interactifs à l'accueil (360 / 1280)                                    | 20 / 26                                                      | 20 / 26                                                          |
+| Sans nom accessible, débordements à 360 px, contrastes < 4,5:1, tiers, erreurs   | 0                                                            | 0                                                                |
+| Banc des déclenchements                                                          | 2770/2770                                                    | 2770/2770                                                        |
+| Choix du kit par les règles, cas fixes                                           | 25/28                                                        | **28/28**                                                        |
+| Images, 38 demandes fixes, local (bonnes / photos demandées)                     | 35/37                                                        | **36/37**                                                        |
+
+Production lue le 29/11 (`image-eval-2026-11-29-prod.json`) : 37/37 images trouvées, licence libre vérifiée, médiane
+0,27 s ; le modèle de production était en pause (`model_state: down`), les tours du chat n'ont donc pas pu être
+rejoués en ligne : le parcours complet est vérifié sur le serveur de démo.
+
+### Captures regardées
+
+Accueil 360 et 1280, clair et sombre, FR et EN ; bienvenue 360 ; réglages ; empreinte ; menu mobile ; photos
+(360 clair, 1280 sombre) ; météo ; graphique ; canevas de code (boulangerie : 360 clair et sombre, bureau) ; canevas
+de diapos 360 ; codekit e2e (« home », 4 captures).
+
+### Tests
+
+- pytest : `tests/test_demo_pictures.py` (scénario, crédits, fichiers servis ici, autre sujet), cas `home_site*` de
+  `router_data.CODEKIT_CASES`, `test_canvas_decks.py::test_a_longer_word_is_not_the_subject_but_a_plural_is`.
+- node : typographie française (`quick-actions.test.mjs`), ordre « site » puis « présentation ».
+- e2e : `home_quick.spec.js` (site en tête, toutes les tuiles au-dessus du composer, « Commencer » à l'écran),
+  `canvas_codekit.spec.js` (l'exemple de l'accueil en landing page), `canvas_code.spec.js`, `canvas.spec.js`,
+  `canvas-decks.spec.js`, `ux_pass.spec.js`, `reflexion.spec.js`, `agent_mode`, `plan_checklist`, `nextsteps`,
+  `chat_free_pictures`, `followups`.
+
+### Reste à faire
+
+- Les miniatures du chat passent par `/api/img`, signées : sans `BIRD_SIGNING_SECRET` (ni jeton d'API ni code
+  d'accès), la clé dérive de l'identifiant du déploiement et les images des anciennes conversations disparaissent à
+  chaque mise en ligne. À poser sur Vercel.
+- « tokens » reste le mot du compteur et de l'Empreinte ; « jetons » ou une unité d'énergie serait plus clair.
+- Les pages du kit en démo gardent leurs textes d'exemple (« Accroche courte », « Action principale ») : le vrai modèle
+  les réécrit ; une photo libre de droits dans une page de code (relais côté serveur vers le cadre d'aperçu) reste à
+  concevoir.
+- `tests/e2e/agent_mode.spec.js` échoue déjà sur `01606de` (même erreur, vérifiée sur le serveur de démo de ce
+  commit) : le canevas ouvert intercepte le clic sur `.crew-fold > summary`. Non lié à ce lot.
+- « innovation » donne encore une photo d'un centre « Innovate Maryland » (requête abstraite).

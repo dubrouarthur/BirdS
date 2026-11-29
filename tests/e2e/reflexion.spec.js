@@ -66,7 +66,7 @@ async function newConv(page) {
     await page.waitForTimeout(1000);
     await page.evaluate(() => document.querySelector("dialog[open]")?.close());
     const pill = page.locator("#rf-button");
-    if ((await pill.getAttribute("aria-label")) !== "Réflexion : Auto") problems.push(`${name}: pill label ${await pill.getAttribute("aria-label")}`);
+    if ((await pill.getAttribute("aria-label")) !== "Réflexion\u00a0: Auto") problems.push(`${name}: pill label ${await pill.getAttribute("aria-label")}`);
     // ---- the slider (as Claude's), with the keyboard: an « Auto » switch and five birds on a native range
     await pill.focus();
     await page.keyboard.press("Enter");
