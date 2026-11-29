@@ -32,6 +32,21 @@ async function say(page, text) {
   await page.keyboard.press("Enter");
   await page.waitForTimeout(150);
   await idle(page);
+  await reopen(page);
+}
+
+// a phone keeps the header tools behind ⋯ (a bottom sheet)
+async function more(page) {
+  const m = page.locator('#canvas [data-k="more"]');
+  if ((await m.isVisible()) && !(await page.locator("#canvas .cv-head.is-more").count())) await m.click();
+}
+
+// a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it
+async function reopen(page) {
+  if (!(await page.evaluate(() => matchMedia("(max-width: 1000px)").matches))) return;
+  if (await page.locator("#canvas:not([hidden])").count()) return;
+  const act = page.locator("#toasts .toast-action").last();
+  if (await act.count()) await act.click();
 }
 
 /** The preview frame shown (not one still loading behind it). */
@@ -78,10 +93,16 @@ async function run(name, options, { scheme = "light", security = true } = {}) {
   // 1. create: three files stream in; the preview appears once the page is whole, then refreshes per file
   await page.fill("#composer-input", "Crée une landing page pour une boulangerie");
   await page.keyboard.press("Enter");
-  await page.waitForSelector("#canvas:not([hidden]) .cv-file.is-writing", { timeout: 20000 });
-  check(true, "a file is shown as being written while the model writes");
-  if (!phone) await page.screenshot({ path: path.join(SHOTS, `code-streaming-${tag}.png`) });
-  await idle(page);
+  if (phone) {
+    await idle(page);
+    check((await page.locator("#canvas:not([hidden])").count()) === 0, "phone: the sheet stays closed over the answer");
+    await reopen(page);
+  } else {
+    await page.waitForSelector("#canvas:not([hidden]) .cv-file.is-writing", { timeout: 20000 });
+    check(true, "a file is shown as being written while the model writes");
+    await page.screenshot({ path: path.join(SHOTS, `code-streaming-${tag}.png`) });
+    await idle(page);
+  }
   await page.waitForSelector("#canvas .cv-frame:not(.cv-loading)", { timeout: 10000 });
   let frame = await shownFrame(page);
   const h1 = await frame.locator("h1").textContent({ timeout: 5000 }).catch(() => "");
@@ -104,7 +125,9 @@ async function run(name, options, { scheme = "light", security = true } = {}) {
 
   // 2. devices: mobile 390, tablet 768, desktop 1280, scaled to fit; pressed again: the panel's width
   if (phone) await page.locator('#canvas [data-k="tab-preview"]').click(); // (already there; keeps focus in the sheet)
-  for (const [id, w] of [["mobile", 390], ["tablet", 768], ["desktop", 1280]]) {
+  // a phone already is the small screen: no device buttons there (SYS-10)
+  if (phone) check(!(await page.locator('#canvas [data-k="device-mobile"]').isVisible()), "phone: no device buttons");
+  for (const [id, w] of phone ? [] : [["mobile", 390], ["tablet", 768], ["desktop", 1280]]) {
     await page.locator(`#canvas [data-k="device-${id}"]`).click();
     await page.waitForTimeout(350);
     frame = await shownFrame(page);
@@ -113,11 +136,13 @@ async function run(name, options, { scheme = "light", security = true } = {}) {
     if (id === "mobile" || (id === "desktop" && !phone))
       await page.screenshot({ path: path.join(SHOTS, `code-${id}-${tag}.png`) });
   }
-  await page.locator('#canvas [data-k="device-desktop"]').click();
-  check(
-    (await page.locator('#canvas [aria-pressed="true"].cv-device').count()) === 0,
-    "pressed again: back to the panel's width",
-  );
+  if (!phone) {
+    await page.locator('#canvas [data-k="device-desktop"]').click();
+    check(
+      (await page.locator('#canvas [aria-pressed="true"].cv-device').count()) === 0,
+      "pressed again: back to the panel's width",
+    );
+  }
 
   // 3. the code: file tabs, highlighted, a hand edit that breaks the page
   await page.locator('#canvas [data-k="tab-code"]').click();
@@ -170,16 +195,19 @@ async function run(name, options, { scheme = "light", security = true } = {}) {
   const strip = await page.locator("#canvas .cv-changes").textContent();
   check(/v4/.test(strip) && /style\.css/.test(strip) && !/script\.js/.test(strip), `v4 changed style.css only: ${strip}`);
   check((await page.locator("#canvas .cv-select option").count()) === 4, "four versions in the history");
+  await more(page);
   await page.locator("#canvas .cv-select").selectOption({ index: 0 });
   frame = await shownFrame(page);
   const blue = await frame.evaluate(() => getComputedStyle(document.querySelector("button")).backgroundColor);
   check(blue === "rgb(30, 91, 216)", `v1 restored in the preview (${blue})`);
+  await more(page);
   await page.locator("#canvas .cv-select").selectOption({ index: 3 });
   await shownFrame(page);
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(SHOTS, `code-v4-${tag}.png`) });
 
   // 6. the .zip of the files
+  await more(page);
   await page.locator('#canvas [data-k="download"]').click();
   const dl = page.waitForEvent("download");
   await page.locator('#canvas [data-k="dl-zip"]').click();

@@ -766,13 +766,13 @@ export function close(refocus = true) {
 
 export const isOpen = () => !!panel && !panel.hidden;
 
-function closePops() {
+function closePops(keep = null) {
   panel?.querySelectorAll(".cv-pop").forEach((p) => (p.hidden = true));
   panel
-    ?.querySelectorAll(".is-more")
-    .forEach((x) => x.classList.remove("is-more"));
+    ?.querySelectorAll(".cv-head.is-more") // a slide's own ⋯ row stays open while one of its menus is used
+    .forEach((x) => !x.contains(keep) && x.classList.remove("is-more"));
   panel
-    ?.querySelectorAll("[aria-expanded='true']")
+    ?.querySelectorAll("[aria-expanded='true']:not(.cv-btools-more)")
     .forEach((b) => b.setAttribute("aria-expanded", "false"));
 }
 
@@ -1098,7 +1098,7 @@ function downloadMenu(doc) {
     t("cv.download"),
     (e) => {
       const openNow = pop.hidden;
-      closePops();
+      closePops(e.currentTarget); // the phone sheet it sits in stays open
       pop.hidden = !openNow;
       e.currentTarget.setAttribute("aria-expanded", String(openNow));
       if (openNow) pop.querySelector("button")?.focus();
@@ -1531,6 +1531,7 @@ function blockTools(a, doc, b, index, layout = null) {
         const bar = e.currentTarget.parentElement;
         const on = !bar.classList.contains("is-more");
         closePops();
+        panel.querySelectorAll(".cv-block-tools.is-more").forEach((x) => x !== bar && x.classList.remove("is-more"));
         bar.classList.toggle("is-more", on);
         e.currentTarget.setAttribute("aria-expanded", String(on));
       },

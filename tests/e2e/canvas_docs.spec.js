@@ -38,6 +38,12 @@ async function say(page, text) {
   await page.keyboard.press("Enter");
   await page.waitForTimeout(150);
   await idle(page);
+  // a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it
+  if ((await page.evaluate(() => matchMedia("(max-width: 1000px)").matches)) &&
+      !(await page.locator("#canvas:not([hidden])").count())) {
+    const act = page.locator("#toasts .toast-action").last();
+    if (await act.count()) await act.click();
+  }
 }
 
 const version = (page) =>
