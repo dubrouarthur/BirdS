@@ -136,6 +136,16 @@ Format : nom — pourquoi — source — effort.
     secrets (WSL : chemins Windows traduits), suggestion Documents sans accord implicite, panneau Réglages « Mon
     ordinateur · bêta » et puce « 2 dossiers » (Bird local seulement ; rien côté hébergé). Aucun outil n'est encore
     annoncé au modèle : banc des déclenchements inchangé, 2794/2794 avant et après. Suite : chercher des fichiers.
+  - Décidé (29/11, propriétaire) après l'audit de sécurité (`secaudit`, 14 failles confirmées) : **« Mon ordinateur »
+    en mode tout en local**, une option cliquable depuis le chat qui ouvre la page servie par Bird local (127.0.0.1,
+    avec le secret d'appairage) ; la page hébergée n'accède jamais aux dossiers ni aux fichiers. Une conversation qui
+    a lu un fichier est **hors ligne par défaut** : aucune recherche, page, image ou e-mail ne sort sans une carte
+    « Autoriser une fois / Refuser » montrant l'adresse et le texte exacts. Lecture par descripteur (safefs), jamais
+    de secrets, jamais d'écriture dans les dossiers de la personne. Prérequis : lots 0-5 du durcissement, puis
+    `find_files` (carte « Fichiers trouvés ») + catalogue, exemples, évaluations, red team.
+- **Wikipédia sans dépendance** : Wikimedia Enterprise (compte gratuit, 50 000 requêtes/mois) en **dernier recours**
+  après l'Action API et l'API REST, signalé « via Wikimedia Enterprise » dans la source ; plus tard, copie Kiwix
+  auto-hébergée (Railway, ZIM français sans images ≈ 12 Go, volume ≥ 15 Go, `BIRD_KIWIX_URL`).
 
 - **Comptes, quotas et abonnements** (demande du propriétaire, 29/11). Aujourd'hui : une limite par minute contre les
   abus, ni compte ni quota. À faire : définir les quotas (par exemple N messages par jour pour un visiteur anonyme, plus
