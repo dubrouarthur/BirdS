@@ -1,6 +1,6 @@
 #!/bin/sh
 # Bird en local, en une commande :
-#   curl -fsSL https://bird-s.vercel.app/install.sh | sh
+#   curl -fsSL https://www.askbird.io/install.sh | sh
 #
 # Ce que fait ce script, sans rien cacher :
 #   1. vérifie git et curl, et python3 (3.10+) : s'il manque, un Python privé dans ~/.bird (uv) ;
@@ -22,7 +22,7 @@
 #   BIRD_REPO       dépôt Git de Bird                        (défaut : https://github.com/dubrouarthur/BirdS.git)
 #   BIRD_REF        branche ou version                       (défaut : ccr-f7b26c02-9v78gg)
 # Ensuite : ~/.bird/bird start | stop | status | logs | open   (« bird stop » si ~/.local/bin est dans le PATH)
-# Windows : irm https://bird-s.vercel.app/install.ps1 | iex   (PowerShell)
+# Windows : irm https://www.askbird.io/install.ps1 | iex   (PowerShell)
 set -eu
 
 BIRD_HOME="${BIRD_HOME:-$HOME/.bird}"
@@ -1172,7 +1172,7 @@ chmod +x "$BIRD_HOME/stop.sh"
 URL="http://127.0.0.1:$BIRD_PORT/"
 # the page served by Bird local needs no code; the hosted chat gets a ready-made link (the code in its fragment)
 LINK="$(sed -n 's/.*\(https:[^ ]*#bird-local=[0-9][0-9:A-Z-]*\).*/\1/p' "$LOGS/bird.log" 2>/dev/null | head -n 1)"
-[ -n "$LINK" ] || LINK="https://bird-s.vercel.app/#bird-local=$BIRD_PORT"
+[ -n "$LINK" ] || LINK="https://www.askbird.io/#bird-local=$BIRD_PORT"
 # the hosted chat may only reach the default port (its CSP): on another port, the page served here
 [ "$BIRD_PORT" = 8765 ] || LINK="$URL"
 

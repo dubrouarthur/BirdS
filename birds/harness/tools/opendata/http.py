@@ -19,7 +19,7 @@ from urllib.parse import urlencode, urlsplit
 from birds.harness import geo, guard
 from birds.harness.guard import Blocked, ToolError
 
-USER_AGENT = "BirdS/1.0 (+https://bird-s.vercel.app; open data client) httpx"
+USER_AGENT = "BirdS/1.0 (+https://www.askbird.io; open data client) httpx"
 MAX_CALLS = 6  # upstream requests per answer, all open-data providers together
 MAX_BYTES = 2_500_000
 TIMEOUT = 12.0

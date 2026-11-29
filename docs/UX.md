@@ -312,7 +312,7 @@ pytest complet (3 097), ruff, banc des déclenchements 2794/2794, `node --test` 
 
 ### Relecture adverse du lot 3, après déploiement (29/11)
 
-Production lue (`https://bird-s.vercel.app`, version d'assets `d624498f44bf` = `cea61fd`, quelques chargements) :
+Production lue (`https://www.askbird.io`, version d'assets `d624498f44bf` = `cea61fd`, quelques chargements) :
 aucune erreur, aucune ressource manquante, aucune requête tierce, CSP intacte ; `/` en `no-cache`, fichiers versionnés
 en `immutable`, feuille unique gzip ; ordre « Présentation » puis « Site & mini-app » et titre gardés ; pas de démo à
 côté du modèle en pause ; offre Bird local « Bêta » sans sondage avant le clic.

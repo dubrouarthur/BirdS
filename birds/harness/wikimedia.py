@@ -27,7 +27,7 @@ from urllib.parse import quote
 
 from birds.harness.guard import ToolError
 
-CONTACT_URL = "https://bird-s.vercel.app/a-propos/"
+CONTACT_URL = "https://www.askbird.io/a-propos/"
 USER_AGENT = f"BirdS/1.0 (+{CONTACT_URL}; Wikimedia API client) httpx"
 MAX_CONCURRENT = 3  # Wikimedia: no more than 3 concurrent requests per client
 SLOT_WAIT = 10.0  # seconds a request waits for a free slot before giving up

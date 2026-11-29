@@ -282,7 +282,7 @@ ancienne et nouvelle recherche en alternance, donc sous les mêmes limites de d�
 `docs/measures/deck-media-2026-11-28-*.json` et `docs/measures/deck-images-ab-2026-11-28.json`.
 
 **Pourquoi les images échouaient** (constaté, pas supposé) :
-- **Production : 0 image sur 10 demandées** (8 decks, `--url https://bird-s.vercel.app`). Le point d'accès
+- **Production : 0 image sur 10 demandées** (8 decks, `--url https://www.askbird.io`). Le point d'accès
   `/api/canvas/image` de production trouve « brittany coast » mais pas « honey bee » : la chaîne fonctionne, ce sont
   les **limites de débit (HTTP 429)** d'Openverse (API anonyme) et de l'API Commons (`imageinfo` + vignettes) qui
   refusent par fenêtres courtes, depuis des adresses partagées (Vercel comme le bac à sable). Un 429 était lu comme
@@ -351,7 +351,7 @@ ancienne et nouvelle recherche en alternance, donc sous les mêmes limites de d�
 Lecture honnête : la recherche affiche nettement moins d'images fausses (7 → 2 sur 20) pour une image juste de moins
 (13 → 12) ; le nombre d'images trouvées dépend surtout des limites de débit du moment (le bac à sable est limité
 par Wikimedia pendant toute la mesure, Openverse par intermittence). En production, le chiffre de départ est 0 sur
-10 : à remesurer dès le déploiement (`scripts/deck_media_eval.py --url https://bird-s.vercel.app`). Une clé
+10 : à remesurer dès le déploiement (`scripts/deck_media_eval.py --url https://www.askbird.io`). Une clé
 Openverse (`client_credentials`) relèverait la limite : non branchée (aucune clé ici).
 
 ## 10. Documents type Word (branche `canvas-docs`)
@@ -627,7 +627,7 @@ Pexels n'est pas sous licence libre ; chaque vignette nomme la sienne). `tests/e
 
 Code : `birds/canvas/codekit/` (`kit.css`, `templates/<famille>/`, `patterns.py`, `sources.py`, le choix et le
 contexte dans `__init__.py`), `birds/canvas/turn.py` (message du tour, `kit.css` ajouté), `birds/web/canvas_web.py`
-(`pick_kit`, outils du tour, cadre d'aperçu). Mesure : `scripts/code_eval.py --live https://bird-s.vercel.app`
+(`pick_kit`, outils du tour, cadre d'aperçu). Mesure : `scripts/code_eval.py --live https://www.askbird.io`
 (15 demandes fixes) et `scripts/code_check.cjs` (le vrai cadre `/canvas/frame`). Tests : `tests/test_codekit.py`,
 `tests/e2e/canvas_codekit.spec.js`.
 

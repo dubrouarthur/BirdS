@@ -224,7 +224,7 @@ test("the install command follows the visitor's system", async () => {
   assert.equal(installCommand("windows", "https://bird-s.vercel.app"), "irm https://bird-s.vercel.app/install.ps1 | iex");
   assert.equal(installCommand("linux", "https://bird-s.vercel.app"), "curl -fsSL https://bird-s.vercel.app/install.sh | sh");
   // a page on http (Bird local itself) points at the hosted installer, never an http URL piped to a shell
-  assert.equal(installCommand("mac", "http://127.0.0.1:8765"), "curl -fsSL https://bird-s.vercel.app/install.sh | sh");
+  assert.equal(installCommand("mac", "http://127.0.0.1:8765"), "curl -fsSL https://www.askbird.io/install.sh | sh");
 });
 
 test("the installer's link connects with no code; a code still rides along when the local Bird asks for one", async () => {

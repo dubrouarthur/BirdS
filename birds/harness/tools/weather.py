@@ -281,7 +281,7 @@ def fetch(ctx, lat: float, lon: float):
     geo.POLICY.wait_turn(geo.httpx_host(url))
     status, _, body, hdrs = guard.fetch_bytes(
         ctx.http, cfg, url, accept="application/json", types=("application/json",), max_bytes=MAX_BYTES,
-        user_agent=getattr(cfg, "met_user_agent", None) or "BirdHarness/0.1 (+https://bird-s.vercel.app)",
+        user_agent=getattr(cfg, "met_user_agent", None) or "BirdHarness/0.1 (+https://www.askbird.io)",
         headers=headers,
     )  # fmt: skip
     h = {str(k).lower(): v for k, v in (hdrs or {}).items()}

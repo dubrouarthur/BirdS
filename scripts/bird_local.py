@@ -6,7 +6,7 @@
 
 It checks the model server (GET /v1/models, the model served, structured outputs), then starts the Bird harness on
 http://127.0.0.1:8765 — the same app as the deployment, every tool running from this machine — and opens it in the
-browser. The hosted chat (https://bird-s.vercel.app) can connect to it too: only that origin, only with the code.
+browser. The hosted chat (https://www.askbird.io) can connect to it too: only that origin, only with the code.
 
 Options: --vllm-url URL (default http://127.0.0.1:8000/v1), --model NAME, --port 8765, --allow-origin ORIGIN
 (repeatable; replaces the default list), --no-browser, --new-code, --measure-gpu, --workspace DIR, --searxng URL,
@@ -117,7 +117,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="append",
         default=None,
         metavar="ORIGIN",
-        help="hosted chat allowed to call Bird local (exact origin, repeatable; default https://bird-s.vercel.app)",
+        help="hosted chat allowed to call Bird local (exact origin, repeatable; default https://www.askbird.io)",
     )
     p.add_argument("--no-browser", action="store_true", help="do not open the app in the browser")
     p.add_argument("--new-code", action="store_true", help="make a new pairing code (the old one stops working)")

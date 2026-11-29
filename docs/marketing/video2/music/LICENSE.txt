@@ -25,5 +25,5 @@ Posting checklist (every platform: Reels, TikTok, Shorts, LinkedIn, YouTube):
       platform overlays may cover it):
       Music: "Bright Tomorrow" by John Bartmann (https://johnbartmann.com), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), excerpted/edited
   [ ] No synthetic voice added by the platform editor; no extra music layered on top.
-  [ ] End card shows bird-s.vercel.app; if a webinar is scheduled, set WEBINAR_DATE / WEBINAR_URL in
+  [ ] End card shows askbird.io; if a webinar is scheduled, set WEBINAR_DATE / WEBINAR_URL in
       promo.html and re-render before posting.

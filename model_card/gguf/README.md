@@ -33,7 +33,7 @@ ollama run hf.co/adubrou/Bird-S-4B-GGUF:Q4_K_M
 ```
 
 LM Studio : cherchez `adubrou/Bird-S-4B-GGUF`, téléchargez `Q4_K_M`, puis « Load ». Bird local
-(`irm https://bird-s.vercel.app/install.ps1 | iex` sous Windows) se branche dessus tout seul.
+(`irm https://www.askbird.io/install.ps1 | iex` sous Windows) se branche dessus tout seul.
 
 ## Qualité
 

@@ -152,7 +152,7 @@ Format : nom — pourquoi — source — effort.
     de secrets, jamais d'écriture dans les dossiers de la personne. Prérequis : lots 0-5 du durcissement, puis
     `find_files` (carte « Fichiers trouvés ») + catalogue, exemples, évaluations, red team.
 - **Bird local au plus près du mode en ligne** (propriétaire, 29/11) : ce qui dépend des clés serveur (photos Pexels,
-  Twelve Data, Brave, Wikimedia Enterprise) passe par des **relais** de bird-s.vercel.app, comme la recherche web
+  Twelve Data, Brave, Wikimedia Enterprise) passe par des **relais** de askbird.io, comme la recherche web
   (`/api/search/relay`) : la clé reste sur Vercel, Bird local n'envoie que la requête ; limites par adresse et par
   jour contre l'abus (puis par compte avec les abonnements), réponse filtrée côté serveur, source marquée « via Bird ».
   En « Mon ordinateur », un relais est une sortie comme une autre : carte d'accord une fois un fichier lu.

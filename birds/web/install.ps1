@@ -1,5 +1,5 @@
 # Bird en local sur Windows, en une commande (PowerShell) :
-#   irm https://bird-s.vercel.app/install.ps1 | iex
+#   irm https://www.askbird.io/install.ps1 | iex
 #
 # Deux chemins, choisis automatiquement :
 #   1. WSL présent (recommandé, carte NVIDIA) : le script Linux de Bird tourne dans WSL. Il installe vLLM, sert le modèle
@@ -20,7 +20,7 @@
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Site = 'https://bird-s.vercel.app'
+$Site = 'https://www.askbird.io'
 $Port = if ($env:BIRD_PORT) { [int]$env:BIRD_PORT } else { 8765 }
 $BirdHome = Join-Path $HOME '.bird'
 $Repo = if ($env:BIRD_REPO) { $env:BIRD_REPO } else { 'https://github.com/dubrouarthur/BirdS.git' }

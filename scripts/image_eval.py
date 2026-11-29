@@ -1,13 +1,13 @@
 """Free-licence picture search, measured on a FIXED set of queries (docs/CANVAS.md § 12).
 
 The same path as production: ``birds.canvas.images.search_web`` here (``--local``), or the production endpoint
-``POST /api/canvas/image`` (``--url https://bird-s.vercel.app``, one query every ``--pause`` seconds: never a
+``POST /api/canvas/image`` (``--url https://www.askbird.io``, one query every ``--pause`` seconds: never a
 burst). For each query: found or not, licence checked as free, relevant (a word of the subject in the title),
 source, latency, and — locally, or when the endpoint returns it — what each source answered (``429``, ``none``
 with the reasons results were refused, ``timeout``…).
 
     .venv/bin/python scripts/image_eval.py --local --out docs/measures/image-eval-<date>-local.json
-    .venv/bin/python scripts/image_eval.py --url https://bird-s.vercel.app --pause 4 --out docs/measures/...json
+    .venv/bin/python scripts/image_eval.py --url https://www.askbird.io --pause 4 --out docs/measures/...json
     .venv/bin/python scripts/image_eval.py --local --refuse-host staticflickr.com   # as the hosting provider sees it
 
 Behind an HTTPS proxy (a sandbox), ``--local`` connects through it (no DNS pinning); the egress guard still checks
@@ -190,7 +190,7 @@ def run_local(cases: list[dict]) -> list[dict]:
 
     proxied = bool(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy"))
     cfg = Config(workspace=Path("."), audit_file=None, pin_dns=not proxied,
-                 search_contact=os.environ.get("BIRD_CONTACT") or "https://bird-s.vercel.app")  # fmt: skip
+                 search_contact=os.environ.get("BIRD_CONTACT") or "https://www.askbird.io")  # fmt: skip
     rows = []
     for c in cases:
         client = (
@@ -307,7 +307,7 @@ def refuse_hosts(hosts: list[str]) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--local", action="store_true", help="search_web in this process (the production code path)")
-    ap.add_argument("--url", help="the deployment to measure, e.g. https://bird-s.vercel.app")
+    ap.add_argument("--url", help="the deployment to measure, e.g. https://www.askbird.io")
     ap.add_argument("--pause", type=float, default=4.0, help="seconds between two calls to the endpoint")
     ap.add_argument("--burst", type=int, default=1, help="queries sent together (a deck's pictures), endpoint only")
     ap.add_argument("--only", help="a regex: run the matching queries only")

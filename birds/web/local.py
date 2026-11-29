@@ -33,7 +33,9 @@ from pathlib import Path
 DEFAULT_PORT = 8765
 DEFAULT_VLLM_URL = "http://127.0.0.1:8000/v1"
 DEFAULT_MODEL = "adubrou/Bird-S-4B"
-DEFAULT_ORIGINS = ("https://bird-s.vercel.app",)
+# the hosted chat: askbird.io (canonical www, the bare domain redirects to it); the former Vercel address still
+# serves the same app during the move, so a bookmark keeps working
+DEFAULT_ORIGINS = ("https://www.askbird.io", "https://askbird.io", "https://bird-s.vercel.app")
 PAIR_HEADER = "x-bird-pair"
 OPEN_PATHS = frozenset({"/api/health", "/api/local/pair"})
 IMAGE_PATHS = frozenset({"/api/img", "/api/map", "/api/icon"})  # signed by this process: no header on <img>

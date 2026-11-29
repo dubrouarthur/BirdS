@@ -30,7 +30,7 @@ def main() -> int:
 
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "out/pictures.json")
     proxied = bool(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy"))
-    cfg = Config(workspace=Path("."), audit_file=None, pin_dns=not proxied, search_contact="https://bird-s.vercel.app")
+    cfg = Config(workspace=Path("."), audit_file=None, pin_dns=not proxied, search_contact="https://www.askbird.io")
     got: dict[str, dict] = {}
     for i, q in enumerate(QUERIES, 1):
         client = httpx.Client(follow_redirects=False, trust_env=proxied)

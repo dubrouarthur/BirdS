@@ -2,12 +2,12 @@
 
 **Le plus simple :**
 
-- Linux / macOS : `curl -fsSL https://bird-s.vercel.app/install.sh | sh`
-- Windows (PowerShell) : `irm https://bird-s.vercel.app/install.ps1 | iex` — avec WSL (recommandé pour une carte
+- Linux / macOS : `curl -fsSL https://www.askbird.io/install.sh | sh`
+- Windows (PowerShell) : `irm https://www.askbird.io/install.ps1 | iex` — avec WSL (recommandé pour une carte
   NVIDIA, `wsl --install` une fois) tout s'installe dans WSL ; sans WSL, Bird se branche sur un serveur compatible
   OpenAI déjà lancé (LM Studio, Ollama, vLLM : `$env:BIRD_VLLM_URL`).
 
-À la fin, le script ouvre **le chat web (bird-s.vercel.app) déjà relié à votre machine** : vous restez sur la page de
+À la fin, le script ouvre **le chat web (askbird.io) déjà relié à votre machine** : vous restez sur la page de
 Bird, vos messages vont à votre ordinateur. Aucun code à taper : votre Bird local n'accepte que l'origine du chat
 (envoyée par le navigateur, qu'une page ne peut pas imiter), et le navigateur vous demande lui-même l'accès au
 réseau local. Toute autre adresse reste refusée ; `--require-code` redemande le code partout. Ensuite, le chat le
@@ -16,7 +16,7 @@ propose de lui-même quand Bird tourne (« Bird tourne sur votre ordinateur · L
 La page servie par Bird local (http://127.0.0.1:8765) marche aussi, sans code.
 
 **Recherche web.** Rien à régler : sans moteur à lui, Bird local utilise la recherche du chat web
-(`POST https://bird-s.vercel.app/api/search/relay`, recherche seule, 30 par minute ; les pages sont lues depuis
+(`POST https://www.askbird.io/api/search/relay`, recherche seule, 30 par minute ; les pages sont lues depuis
 votre machine). Pour votre propre moteur : `BIRD_SEARXNG_URL` (ou `BIRD_BRAVE_API_KEY`), transmis par les
 installateurs, y compris dans WSL. Bird local dit au démarrage quelle recherche il utilise.
 
@@ -102,7 +102,7 @@ une seule fois, avec sa barre de progression, puis une barre suit les étapes r�
 
 Bird est léger : son modèle s'installe où vous voulez, y compris sur votre propre machine. **Bird local** fait tourner
 le harnais complet de Bird (routage, outils, modules, empreinte) chez vous, devant votre serveur vLLM, et vous l'utilisez
-soit depuis le chat hébergé (https://bird-s.vercel.app), soit directement dans votre navigateur
+soit depuis le chat hébergé (https://www.askbird.io), soit directement dans votre navigateur
 (http://127.0.0.1:8765). Vos conversations vont de votre navigateur à votre machine : nos serveurs ne les voient pas.
 
 ## Démarrer en trois étapes
@@ -128,7 +128,7 @@ soit depuis le chat hébergé (https://bird-s.vercel.app), soit directement dans
    tapez le code, « Se connecter au Bird local ». La pastille affiche « Bird local » (badge vert calme) ; « Revenir au
    modèle hébergé » vous ramène au modèle hébergé, « Oublier le code » l'efface de ce navigateur.
 
-Tout-en-un : `curl -fsSL https://bird-s.vercel.app/install.sh | sh` installe Bird dans `~/.bird`, démarre vLLM puis
+Tout-en-un : `curl -fsSL https://www.askbird.io/install.sh | sh` installe Bird dans `~/.bird`, démarre vLLM puis
 cette commande, et ouvre la page déjà appairée (`bird stop` pour arrêter, voir « La commande bird »).
 
 Options : `--vllm-url URL` (défaut `http://127.0.0.1:8000/v1`), `--model NOM` (défaut : le modèle servi, un Bird de
@@ -158,7 +158,7 @@ signées par Bird local (`/api/img`, `/api/map`, `/api/icon`) sont affichées de
   requête dont l'en-tête `Host` n'est pas exactement `127.0.0.1:8765` ou `localhost:8765` (protection contre le
   *DNS rebinding* : un nom hostile résolu vers 127.0.0.1 arrive avec son propre `Host`, réponse 421).
 - **Une seule origine.** Les appels d'une autre page ne sont acceptés que depuis une liste exacte d'origines (par défaut
-  `https://bird-s.vercel.app` ; `--allow-origin` pour une autre instance ; https obligatoire, http seulement pour
+  `https://www.askbird.io` ; `--allow-origin` pour une autre instance ; https obligatoire, http seulement pour
   127.0.0.1/localhost ; aucun joker). CORS ne renvoie que cette origine (`Vary: Origin`), jamais `*`, jamais de
   cookies (`credentials: "omit"`). Une autre origine reçoit 403 sans en-tête CORS : elle ne peut rien lire.
 - **Private / Local Network Access.** La prévalidation de Chrome (`Access-Control-Request-Private-Network: true`) reçoit
@@ -288,7 +288,7 @@ shortcuts on the Desktop and in the Start menu; the final panel never shows `sh 
 two entries in the applications menu. `bird` goes on the PATH only through an existing `~/.local/bin`.
 
 Security: loopback bind and exact `Host` check (DNS rebinding); one exact allowed origin (default
-`https://bird-s.vercel.app`, `--allow-origin` to change), CORS for it alone, no credentials; Chrome's Private Network
+`https://www.askbird.io`, `--allow-origin` to change), CORS for it alone, no credentials; Chrome's Private Network
 Access preflight answered for it alone; every API call carries the pairing code (`X-Bird-Pair`, constant-time compare,
 lock after 8 wrong codes a minute, the right code included); the code is kept in `sessionStorage`, or `localStorage` with « Remember », and
 « Forget the code » removes it; the hosted CSP gains exactly `http://127.0.0.1:8765 http://localhost:8765` in

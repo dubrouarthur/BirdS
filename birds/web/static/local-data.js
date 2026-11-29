@@ -218,6 +218,6 @@ export function osOf(ua) {
 
 /** One command per system: it installs Bird and the model, starts them, and this page connects on its own. */
 export function installCommand(os, origin) {
-  const site = /^https:\/\//.test(String(origin || "")) ? origin : "https://bird-s.vercel.app";
+  const site = /^https:\/\//.test(String(origin || "")) ? origin : "https://www.askbird.io";
   return os === "windows" ? `irm ${site}/install.ps1 | iex` : `curl -fsSL ${site}/install.sh | sh`;
 }

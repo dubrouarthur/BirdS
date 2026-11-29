@@ -333,7 +333,7 @@ def test_command_refuses_wide_origins_and_prints_the_vllm_command(capsys, monkey
     with pytest.raises(SystemExit):
         mod.parse_args(["--allow-origin", "*"])
     args = mod.parse_args([])
-    assert args.origins == (HOSTED,) and args.port == 8765 and args.vllm_url == "http://127.0.0.1:8000/v1"
+    assert args.origins == local.DEFAULT_ORIGINS and args.origins[0] == "https://www.askbird.io" and args.port == 8765 and args.vllm_url == "http://127.0.0.1:8000/v1"
     monkeypatch.setattr(
         local, "probe_vllm", lambda *a, **k: local.VllmStatus(False, "down", "http://127.0.0.1:8000/v1")
     )

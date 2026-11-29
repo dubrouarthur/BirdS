@@ -352,7 +352,7 @@ def test_weather_tool_on_recorded_answers(tmp_path):
     assert "Prévision MET Norway pour Lyon" in text and "mardi 24 novembre" in text and "[1]" in text
     met = [r for r in seen if r.headers.get("host") == "api.met.no"][0]
     assert met.url.params["lat"] == "45.7578" and met.url.params["lon"] == "4.8320"  # 4 decimals at most
-    assert met.headers["user-agent"] == "BirdHarness/0.1 (+https://bird-s.vercel.app)"
+    assert met.headers["user-agent"] == "BirdHarness/0.1 (+https://www.askbird.io)"
     assert "cookie" not in met.headers and "referer" not in met.headers
 
 

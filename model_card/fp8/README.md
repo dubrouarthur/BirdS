@@ -18,8 +18,8 @@ entrée), poids divisés par près de deux : **5,5 Go** au lieu de 9 Go.
 ## En une commande
 
 ```bash
-curl -fsSL https://bird-s.vercel.app/install.sh | sh          # Linux, macOS
-irm https://bird-s.vercel.app/install.ps1 | iex               # Windows (PowerShell)
+curl -fsSL https://www.askbird.io/install.sh | sh          # Linux, macOS
+irm https://www.askbird.io/install.ps1 | iex               # Windows (PowerShell)
 ```
 
 L'installateur détecte votre carte graphique et choisit cette version quand elle est la plus adaptée.

@@ -81,7 +81,7 @@ class Config:
     fx_url: str = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
     met_url: str = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
     # MET Norway's terms: identify the application and a contact site (never a person's name or e-mail)
-    met_user_agent: str = "BirdHarness/0.1 (+https://bird-s.vercel.app)"
+    met_user_agent: str = "BirdHarness/0.1 (+https://www.askbird.io)"
     geo_cache_dir: str | None = None  # optional disk cache (file names are hashes, never the query)
     # markets (birds/harness/tools/opendata/finance.py): shares and indices need a licensed feed with display rights
     twelvedata_api_key: str | None = field(default=None, repr=False)  # BIRD_TWELVEDATA_API_KEY

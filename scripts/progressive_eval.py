@@ -1,6 +1,6 @@
 """Live measure of the progressive deck / document pipeline on eight fixed prompts (docs/CANVAS.md § 11).
 
-    .venv/bin/python scripts/progressive_eval.py --url https://bird-s.vercel.app --label before \
+    .venv/bin/python scripts/progressive_eval.py --url https://www.askbird.io --label before \
         --out docs/measures/progressive-2026-11-28-before.json
     BIRD_BASE_URL=… .venv/bin/python scripts/progressive_eval.py --label after --out …   # an app built from env
 
