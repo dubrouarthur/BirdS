@@ -574,6 +574,10 @@ def compute_for(p: Plan, words: str, lang: str) -> Callable[[str], dict | None]:
                     from . import codekit
 
                     found["files"] = codekit.apply_kit(found["files"])  # Bird's design system, never the model's
+                elif base is not None and not want:
+                    from . import codekit
+
+                    found["files"] = codekit.guard_patch(found["files"], codefiles.files_of(base))
             title = (p.base or {}).get("title") or convert.subject(words)
             doc = code_doc(found, lang, title, base)
             if doc is not None and p.mode == "create" and p.kit is not None and not want:
