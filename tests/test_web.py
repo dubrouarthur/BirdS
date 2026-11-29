@@ -1534,16 +1534,25 @@ def test_installer_checks_disk_space_before_vllm_and_explains_a_full_disk():
     assert "No space left" in sh and "disque C: de Windows" in sh
     # PowerShell: the drive check before WSL, errors caught once (no stack trace), here-strings closed at column 0
     assert "$drive.Free / 1GB" in ps and "try { Install-Bird } catch {" in ps and "throw $m" in ps
-    assert ps.count("Write-Host \"✗") == 1
+    # (the « bird » command written for Windows is its own script, with its own messages)
+    installer = ps[: ps.index("$BirdCli = @'")] + ps[ps.index("\n'@\n", ps.index("$BirdCli = @'")) :]
+    assert installer.count("Write-Host \"✗") == 1
     lines = ps.split("\n")
     for i, line in enumerate(lines):
         if line.rstrip().endswith(('@"', "@'")):
             close = next(j for j in range(i + 1, len(lines)) if lines[j].strip() in ('"@', "'@"))
             assert lines[close] in ('"@', "'@"), f"here-string closed at column {len(lines[close]) - len(lines[close].lstrip())}"
-    # strings first (a « # » inside "…/#bird-local=…" is not a comment), then comments
-    unquoted = [re.sub(r'"(?:`.|[^"`])*"|\'[^\']*\'', '""', line) for line in lines]
-    code = "\n".join(line.split("#", 1)[0] if not line.lstrip().startswith(("'", '"', "`")) else "" for line in unquoted)
-    assert code.count("{") == code.count("}")
+    # braces balance in the installer and in the « bird » command it writes (a here-string of its own): strings
+    # first (a « # » inside "…/#bird-local=…" is not a comment), then comments
+    def balanced(text: str) -> bool:
+        unquoted = [re.sub(r'"(?:`.|[^"`])*"|\'[^\']*\'', '""', line) for line in text.split("\n")]
+        code = "\n".join(line.split("#", 1)[0] for line in unquoted)
+        return code.count("{") == code.count("}")
+
+    bodies = re.findall(r"@'\n(.*?)\n'@\n", ps, re.S)
+    assert len(bodies) == 2 and "param([string]$Command" in bodies[1]
+    outside = re.sub(r"@'\n.*?\n'@\n", "@''@\n", ps, flags=re.S)
+    assert balanced(outside) and balanced(bodies[1])
 
 
 def test_installer_follows_the_model_start_and_names_why_it_stopped(tmp_path):
@@ -1742,3 +1751,201 @@ def test_installer_starts_on_the_step_the_free_memory_allows_and_remembers_it():
     assert 'set -- "$saved|réglages de votre dernier démarrage" "$@"' in sh
     assert "printf '%s|%s|%s\\n' \"$GPU_NAME\" \"$BIRD_MODEL\" \"$VLLM_ARGS\" >\"$VLLM_CONF\"" in sh
     assert '{ rm -f "$VLLM_CONF"; die' in sh
+
+
+def test_install_sh_brings_its_own_python_when_missing():
+    """No Python 3.10+ (macOS often ships 3.9, some Linux none, Debian without python3-venv): the installer gets a
+    private Python 3.12 with a pinned uv into ~/.bird instead of stopping; it never touches PATH or shell files."""
+    sh = (Path(__file__).resolve().parents[1] / "birds" / "web" / "install.sh").read_text()
+    assert 'die "Python 3.10 ou plus est requis' not in sh
+    assert re.search(r'UV_VERSION=\d+\.\d+\.\d+', sh)
+    assert 'https://astral.sh/uv/$UV_VERSION/install.sh' in sh
+    assert "INSTALLER_NO_MODIFY_PATH=1" in sh and 'UV_INSTALL_DIR="$BIRD_HOME/uv"' in sh
+    assert "--seed --managed-python --python 3.12" in sh  # pip inside: the next lines use python -m pip
+    assert 'UV_PYTHON_INSTALL_DIR="$BIRD_HOME/python"' in sh
+    # macOS: /usr/bin/git is a stub without the command line tools
+    assert "git --version" in sh and "xcode-select --install" in sh
+
+
+def _installer_texts() -> tuple[str, str]:
+    with TestClient(create_app(settings())) as client:
+        return client.get("/install.sh").text, client.get("/install.ps1").text
+
+
+def _bird_cli(sh: str) -> str:
+    """The « bird » command install.sh writes to ~/.bird/bird (a quoted heredoc: written as is, testable as is)."""
+    start = sh.index("cat >\"$BIRD_HOME/bird\" <<'BIRD_CLI'\n") + len("cat >\"$BIRD_HOME/bird\" <<'BIRD_CLI'\n")
+    return sh[start : sh.index("\nBIRD_CLI\n", start) + 1]
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    stat = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return "Z" not in stat
+
+
+def test_bird_stop_kills_the_model_and_its_engines_frees_the_card_and_is_idempotent(tmp_path):
+    """« il faut que l'utilisateur puisse arrêter le modèle » (Windows + WSL, RTX 5070 Laptop): the old stop.sh only
+    killed the server's pid, and vLLM's « VLLM::EngineCore » kept the card's memory. « bird stop » takes the whole tree
+    before the first signal (an engine whose server dies is no longer its child), forces what resists, says how much
+    of the card came back, and is silent and successful the second time. A stale pid file never kills a stranger."""
+    sh, _ = _installer_texts()
+    if not shutil.which("bash"):
+        pytest.skip("bash names the fake engine (exec -a)")
+    home = tmp_path / ".bird"
+    (home / "logs").mkdir(parents=True)
+    (home / "vllm-venv" / "bin").mkdir(parents=True)
+    cli = home / "bird"
+    cli.write_text(_bird_cli(sh))
+    assert subprocess.run(["sh", "-n", str(cli)]).returncode == 0
+    # a fake vLLM: its engine ignores TERM (the stubborn case) and outlives the server
+    vllm = home / "vllm-venv" / "bin" / "vllm"
+    vllm.write_text(
+        "#!/bin/bash\n"
+        f"(trap '' TERM; exec -a VLLM::EngineCore sleep 300) & echo $! >{tmp_path}/engine.pid\n"
+        "trap 'exit 0' TERM\nwhile :; do sleep 1; done\n"
+    )
+    vllm.chmod(0o755)
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "nvidia-smi").write_text(  # the card's memory follows the engine
+        f'#!/bin/sh\nif kill -0 "$(cat {tmp_path}/engine.pid)" 2>/dev/null; then echo 6100; else echo 380; fi\n'
+    )
+    (fake / "nvidia-smi").chmod(0o755)
+
+    def detached(cmd: str) -> int:  # reaped by init, like a real server started by the installer
+        return int(subprocess.run(["sh", "-c", f"{cmd} >/dev/null 2>&1 & echo $!"], capture_output=True, text=True).stdout)
+
+    server = detached(f"{vllm} serve adubrou/Bird-S-4B --port 18000")
+    bird = detached(f"bash -c 'exec -a \"{home}/venv/bin/python scripts/bird_local.py --port 18765\" sleep 300'")
+    stranger = detached("sleep 300")
+    (home / "vllm.pid").write_text(str(server))
+    (home / "bird.pid").write_text(str(stranger))  # a pid reused by another program since
+    for _ in range(50):
+        if (tmp_path / "engine.pid").exists() and (tmp_path / "engine.pid").read_text().strip():
+            break
+        time.sleep(0.1)
+    engine = int((tmp_path / "engine.pid").read_text())
+    (home / "bird.conf").write_text("BIRD_PORT='18765'\nVLLM_PORT='18000'\nMODEL_ID='adubrou/Bird-S-4B'\n")
+    env = {"PATH": f"{fake}:/usr/bin:/bin", "HOME": str(tmp_path), "LANG": "C.UTF-8", "BIRD_STOP_WAIT": "1"}
+    try:
+        assert all(_alive(p) for p in (server, engine, bird, stranger))
+        out = subprocess.run(["sh", str(cli), "stop"], capture_output=True, text=True, env=env, timeout=60)
+        assert out.returncode == 0, out.stderr
+        assert not _alive(server) and not _alive(engine) and not _alive(bird)
+        assert _alive(stranger)  # never a process that is not Bird's
+        assert "Modèle arrêté · carte libérée (5,6 Go)" in out.stdout
+        assert "Bird arrêté · ports 18765 et 18000 libres" in out.stdout and "\033[" not in out.stdout
+        assert not (home / "vllm.pid").exists() and not (home / "bird.pid").exists()
+        again = subprocess.run(["sh", str(cli), "stop"], capture_output=True, text=True, env=env, timeout=30)
+        assert again.returncode == 0 and "Bird est déjà arrêté." in again.stdout and not again.stderr
+        # the old command goes through the same full stop
+        status = subprocess.run(["sh", str(cli), "status"], capture_output=True, text=True, env=env, timeout=30)
+        assert status.returncode == 3 and "arrêté" in status.stdout and "start" in status.stdout
+        assert subprocess.run(["sh", str(cli), "nope"], capture_output=True, env=env).returncode == 2
+    finally:
+        for p in (server, engine, bird, stranger):
+            try:
+                os.kill(p, 9)
+            except ProcessLookupError:
+                pass
+
+
+def _final_panel(sh: str, tmp_path: Path, **env: str) -> tuple[str, Path]:
+    """Runs the end of install.sh (the « bird » command, its settings, the shortcuts and the final panel), without a
+    card and without a model: the values the earlier steps would have found are given."""
+    home = tmp_path / "home"
+    (home / ".bird" / "logs").mkdir(parents=True, exist_ok=True)
+    tail = sh[sh.index("# ---- la commande « bird »") :]
+    pre = (
+        "set -eu; in_wsl() { false; }; BIRD_HOME=\"$HOME/.bird\"; LOGS=\"$BIRD_HOME/logs\"; BIRD_PORT=8765;"
+        " VLLM_PORT=8000; BASE_URL=http://127.0.0.1:8000/v1; MODEL_ID=adubrou/Bird-S-4B-FP8;"
+        " GPU_NAME='NVIDIA GeForce RTX 5070 Laptop GPU'; UTF8=1\n"
+    )
+    base = {"HOME": str(home), "PATH": f"{home}/.local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
+    run = subprocess.run(["sh", "-c", pre + tail], capture_output=True, text=True, env={**base, **env},
+                         stdin=subprocess.DEVNULL, timeout=30)  # fmt: skip
+    assert run.returncode == 0, run.stderr
+    return run.stdout, home
+
+
+def test_final_panel_gives_the_right_stop_command_for_the_system(tmp_path):
+    """« la commande sh ne marche pas » : under Windows, install.sh runs in WSL but the person types in PowerShell.
+    The Windows panel gives the PowerShell command and the shortcuts, never « sh … »; Linux gets « bird stop » (on the
+    PATH only through an existing ~/.local/bin, never over another « bird »), its menu entries, and plain text when
+    the output is not a terminal (no colour, no OSC 8 link). The end never waits for a key without a terminal."""
+    sh, _ = _installer_texts()
+    win, home = _final_panel(sh, tmp_path / "w", BIRD_NO_BROWSER="1", WSLENV="BIRD_NO_BROWSER/u")
+    assert "sh ~/.bird/stop.sh" not in win and "/stop.sh" not in win and " sh " not in win
+    assert "~\\.bird\\bird.cmd stop" in win and "~\\.bird\\bird.cmd start" in win
+    assert "« Arrêter Bird »" in win and "Bureau et menu Démarrer" in win
+    assert "WINDOWS='1'" in (home / ".bird" / "bird.conf").read_text()
+    assert not (home / ".local" / "share" / "applications").exists()
+
+    (tmp_path / "l" / "home" / ".local" / "bin").mkdir(parents=True)
+    lin, home = _final_panel(sh, tmp_path / "l", XDG_CURRENT_DESKTOP="GNOME")
+    assert "bird stop" in lin and "bird start" in lin and "bird.cmd" not in lin and "sh ~/.bird" not in lin
+    assert "\033[" not in lin and "\033]8;;" not in lin and "[O] Ouvrir" not in lin
+    link = home / ".local" / "bin" / "bird"
+    assert link.is_symlink() and os.readlink(link) == str(home / ".bird" / "bird")
+    stop = (home / ".local" / "share" / "applications" / "bird-stop.desktop").read_text()
+    assert "Name=Arrêter Bird" in stop and f"Exec={home}/.bird/bird stop --pause" in stop and "Terminal=true" in stop
+    assert "Name=Démarrer Bird" in (home / ".local" / "share" / "applications" / "bird-start.desktop").read_text()
+    # the labels and the commands line up (characters, not bytes: « Arrêter » has one more byte)
+    rows = [line for line in lin.splitlines() if "bird st" in line]
+    assert len({r.index("bird st") for r in rows}) == 1, rows
+    conf = (home / ".bird" / "bird.conf").read_text()
+    assert "MODEL_ID='adubrou/Bird-S-4B-FP8'" in conf and "EXTERNAL=''" in conf
+    # the old command still works, through the full stop
+    assert 'bird" stop "$@"' in (home / ".bird" / "stop.sh").read_text()
+
+    # another « bird » already in ~/.local/bin: left alone, the panel shows the full path
+    other = tmp_path / "o" / "home" / ".local" / "bin"
+    other.mkdir(parents=True)
+    (other / "bird").write_text("#!/bin/sh\necho mine\n")
+    out, home = _final_panel(sh, tmp_path / "o")
+    assert (other / "bird").read_text() == "#!/bin/sh\necho mine\n" and "~/.bird/bird stop" in out
+    # no ~/.local/bin: nothing created, the full path
+    out, home = _final_panel(sh, tmp_path / "n")
+    assert not (home / ".local").exists() and "~/.bird/bird stop" in out
+
+
+def test_bird_start_relaunches_without_reinstalling():
+    """« Démarrer Bird » restarts what was installed: no git fetch, no pip, no Hugging Face login nor download when
+    the model is in the cache; the same port, model and server, and the vLLM settings that started last time."""
+    sh, _ = _installer_texts()
+    cli = _bird_cli(sh)
+    assert "export BIRD_QUICK=1" in cli and 'export BIRD_MODEL="$MODEL_ID"' in cli and 'BIRD_VLLM_URL="$BASE_URL"' in cli
+    assert '[ -n "${BIRD_QUICK:-}" ] && [ -x "$VENV/bin/python" ] && [ -d "$APP/.git" ]' in sh
+    assert "snapshot_download(sys.argv[1], local_files_only=True)" in sh and "export HF_HUB_OFFLINE=1" in sh
+    assert '[ -z "$CACHED" ] && [ -z "${HF_TOKEN:-}" ]' in sh
+    # the key prompt: a terminal only, never in CI, a timeout, the terminal settings restored
+    prompt = sh[sh.index("prompt_keys() {") :]
+    assert '[ -z "${CI:-}" ]' in prompt and "( : </dev/tty ) 2>/dev/null || return 0" in prompt
+    assert "min 0 time 250" in prompt and 'stty "$old"' in prompt
+    # the OSC 8 links only in a terminal
+    assert "P_LINK=1" in sh and "\\033]8;;%s\\033\\\\%s\\033]8;;\\033\\\\" in sh
+
+
+def test_windows_gets_a_bird_command_and_clickable_shortcuts():
+    """Windows: ~\\.bird\\bird.cmd (start | stop | status | logs | open) runs bird.ps1 whatever the execution policy;
+    « Démarrer Bird » and « Arrêter Bird » shortcuts (WScript.Shell) on the Desktop and in the Start menu; in WSL the
+    same Linux « bird » does the work. The end prompt never waits in a non-interactive session."""
+    _, ps = _installer_texts()
+    assert "sh ~/.bird/stop.sh" not in ps
+    assert "New-Object -ComObject WScript.Shell" in ps and "GetFolderPath('Desktop')" in ps and "GetFolderPath('Programs')" in ps
+    assert "'Démarrer Bird'" in ps and "'Arrêter Bird'" in ps and "-ExecutionPolicy Bypass -File" in ps
+    assert '%~dp0bird.ps1' in ps and 'sh ~/.bird/bird $sub' in ps
+    body = re.findall(r"@'\n(.*?)\n'@\n", ps, re.S)[1]
+    assert body.lstrip().startswith("# bird") and "param([string]$Command = 'help', [switch]$Pause)" in body
+    for verb in ("start", "stop", "status", "logs", "open"):
+        assert f"'^({verb}|" in body
+    assert "taskkill.exe /T /F /PID" in body  # Windows without WSL: the process and its children
+    key = ps[ps.index("function Read-BirdKey") :]
+    assert "$env:CI" in key and "[Console]::IsInputRedirected" in key and "[Console]::KeyAvailable" in key
+    assert ps.index("Install-BirdCommand 'wsl'") < ps.index("New-BirdShortcuts\n    Ok") < ps.index("Read-BirdKey 'wsl'")
+    # the BOM: Windows PowerShell 5.1 reads a BOM-less script in the ANSI code page
+    assert "New-Object System.Text.UTF8Encoding $true" in ps

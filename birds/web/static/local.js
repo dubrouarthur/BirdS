@@ -220,6 +220,9 @@ export const localKnown = () => {
 
 /** Find the local Bird and connect to it, with no code. → "ok" | "code" (started with --require-code) | "missing". */
 export async function useLocal({ onPrefs, quiet = false } = {}) {
+  // a phone cannot run Bird local: no look at its network (no local-network permission prompt either); the settings
+  // panel says to open the page on a computer (LOC-01; the home tile and the model menu both land here)
+  if (L.osOf(globalThis.navigator?.userAgent) === "mobile") return "missing";
   const got = await L.probe(globalThis.fetch, localPort());
   if (got.status !== "found") return "missing";
   const r = await L.connect(globalThis.fetch, got.base);

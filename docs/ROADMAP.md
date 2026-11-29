@@ -140,6 +140,25 @@ Format : nom — pourquoi — source — effort.
     secrets (WSL : chemins Windows traduits), suggestion Documents sans accord implicite, panneau Réglages « Mon
     ordinateur · bêta » et puce « 2 dossiers » (Bird local seulement ; rien côté hébergé). Aucun outil n'est encore
     annoncé au modèle : banc des déclenchements inchangé, 2794/2794 avant et après. Suite : chercher des fichiers.
+  - Décidé (29/11, propriétaire) : ce mode s'appelle **« mode sécurisé »**. C'est le **seul** mode qui accède au PC,
+    et ses conversations **ne sortent jamais** du mode sécurisé (aucun transfert vers Bird local ni vers le mode en
+    ligne ; on peut y entrer avec une conversation, jamais en ressortir avec). Étude en cours : OpenClaw et autres
+    agents locaux, isolation (lecteur de fichiers séparé, sans réseau, sandboxé par OS).
+  - Décidé (29/11, propriétaire) après l'audit de sécurité (`secaudit`, 14 failles confirmées) : **« Mon ordinateur »
+    en mode tout en local**, une option cliquable depuis le chat qui ouvre la page servie par Bird local (127.0.0.1,
+    avec le secret d'appairage) ; la page hébergée n'accède jamais aux dossiers ni aux fichiers. Une conversation qui
+    a lu un fichier est **hors ligne par défaut** : aucune recherche, page, image ou e-mail ne sort sans une carte
+    « Autoriser une fois / Refuser » montrant l'adresse et le texte exacts. Lecture par descripteur (safefs), jamais
+    de secrets, jamais d'écriture dans les dossiers de la personne. Prérequis : lots 0-5 du durcissement, puis
+    `find_files` (carte « Fichiers trouvés ») + catalogue, exemples, évaluations, red team.
+- **Bird local au plus près du mode en ligne** (propriétaire, 29/11) : ce qui dépend des clés serveur (photos Pexels,
+  Twelve Data, Brave, Wikimedia Enterprise) passe par des **relais** de bird-s.vercel.app, comme la recherche web
+  (`/api/search/relay`) : la clé reste sur Vercel, Bird local n'envoie que la requête ; limites par adresse et par
+  jour contre l'abus (puis par compte avec les abonnements), réponse filtrée côté serveur, source marquée « via Bird ».
+  En « Mon ordinateur », un relais est une sortie comme une autre : carte d'accord une fois un fichier lu.
+- **Wikipédia sans dépendance** : Wikimedia Enterprise (compte gratuit, 50 000 requêtes/mois) en **dernier recours**
+  après l'Action API et l'API REST, signalé « via Wikimedia Enterprise » dans la source ; plus tard, copie Kiwix
+  auto-hébergée (Railway, ZIM français sans images ≈ 12 Go, volume ≥ 15 Go, `BIRD_KIWIX_URL`).
 
 - **Comptes, quotas et abonnements** (demande du propriétaire, 29/11). Aujourd'hui : une limite par minute contre les
   abus, ni compte ni quota. À faire : définir les quotas (par exemple N messages par jour pour un visiteur anonyme, plus

@@ -358,6 +358,9 @@ async function run(name, options, scheme) {
 
   // 7. history: an older version, then « Restaurer »
   const vn = await version(page);
+  // a phone keeps the version list with the header tools behind ⋯ (a bottom sheet), as in canvas.spec.js
+  if (!(await page.locator('#canvas [data-k="versions"]').isVisible()))
+    await page.locator('#canvas [data-k="more"]').click();
   await page.selectOption('#canvas [data-k="versions"]', "0");
   await page.waitForSelector('#canvas [data-k="restore"]');
   await page.locator('#canvas [data-k="restore"]').click();

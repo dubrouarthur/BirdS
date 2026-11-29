@@ -944,7 +944,12 @@ function setHash(hash) {
 /** Réglages, on the model section (the model pill's « Plus de réglages », Bird local, one's own server). */
 function showModelSettings() {
   showView("settings", "#reglages-modele");
-  document.getElementById("settings-model")?.scrollIntoView({ block: "start" });
+  // the page's own scroller only: scrollIntoView also scrolled the window (body overflow: hidden), which pushed the
+  // top bar off screen with no way back, on a phone and on a desktop (red-team review of lot 3)
+  const section = document.getElementById("settings-model");
+  const scroller = $("scroll");
+  if (section && scroller)
+    scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 }
 function openFromHash() {
   const hash = location.hash;
@@ -974,9 +979,12 @@ function updateTop() {
   $("top-title").classList.toggle("is-empty", !title);
   // the pencil: nothing to start on an empty chat (HOME-06)
   $("btn-new-top").disabled = empty && state.view === "chat";
+  // Bird local is experimental: « bêta » wherever it appears, the header pill included (the owner's rule)
   const model = isDemo()
     ? `${modelLabel()} · ${t("demo.badge")}`
-    : modelLabel();
+    : activeMode() === "local"
+      ? t("mm.local")
+      : modelLabel();
   // the dot says the real state of the model (TURN-07): ready, waking up, paused, or a server still to set up
   const ms = modelState();
   const pill = $("btn-model");

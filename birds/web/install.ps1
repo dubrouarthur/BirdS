@@ -15,7 +15,8 @@
 #   $env:BIRD_PORT      port de Bird (défaut 8765)
 #   $env:BIRD_NO_WSL=1  ne pas utiliser WSL
 #   $env:BIRD_SEARXNG_URL  votre instance SearXNG (recherche web complète) ; $env:BIRD_BRAVE_API_KEY  une clé Brave Search
-# Arrêter : & "$HOME\.bird\stop.ps1"
+# Ensuite (PowerShell) : ~\.bird\bird.cmd start | stop | status | logs | open, ou les raccourcis « Démarrer Bird » et
+# « Arrêter Bird » du Bureau et du menu Démarrer
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -96,6 +97,181 @@ function Set-WslMemory($gb) {
   Set-Content -Path $path -Value $out -Encoding ASCII
 }
 
+# ---- la commande « bird » de Windows : bird.ps1 (start | stop | status | logs | open), bird.cmd pour la lancer
+# sans dépendre de la stratégie d'exécution de PowerShell, et les raccourcis du Bureau et du menu Démarrer
+$BirdCli = @'
+# bird — Bird local sous Windows. Généré par install.ps1.
+#   ~\.bird\bird.cmd start    relance le modèle et Bird avec les réglages mémorisés (sans réinstaller)
+#   ~\.bird\bird.cmd stop     arrête Bird et le modèle, et libère la carte graphique
+#   ~\.bird\bird.cmd status   ce qui tourne ;  logs : les journaux ;  open : ouvre le chat
+param([string]$Command = 'help', [switch]$Pause)
+$ErrorActionPreference = 'Continue'
+$Mode = '__MODE__'
+$Port = __PORT__
+$WebLink = '__WEBLINK__'
+$Base = '__BASE__'
+$BirdHome = $PSScriptRoot
+$Url = "http://127.0.0.1:$Port/"
+$Logs = Join-Path $BirdHome 'logs'
+
+function Say($m) { Write-Host "› $m" -ForegroundColor Cyan }
+function Ok($m) { Write-Host "✓ $m" -ForegroundColor Green }
+function Bad($m) { Write-Host "✗ $m" -ForegroundColor Red }
+function Test-Http($u) {
+  try { Invoke-RestMethod -Uri $u -TimeoutSec 3 -UseBasicParsing | Out-Null; return $true } catch { return $false }
+}
+# the Linux side, in WSL (the same « bird » command), told it runs for Windows
+# (called as a statement, never captured: WSL keeps the console, its colours and « logs » that follow)
+function Invoke-Wsl([string]$sub) {
+  $env:BIRD_NO_BROWSER = '1'
+  $env:WSLENV = (@($env:WSLENV) + 'BIRD_NO_BROWSER/u' | Where-Object { $_ }) -join ':'
+  & wsl.exe -e sh -c "sh ~/.bird/bird $sub"
+  $script:rc = $LASTEXITCODE
+}
+function Wait-Up {
+  for ($i = 0; $i -lt 60; $i++) { if (Test-Http "$($Url)api/health") { return $true }; Start-Sleep -Seconds 2 }
+  return $false
+}
+function Stop-Native {
+  $p = Get-Content (Join-Path $BirdHome 'bird.pid') -ErrorAction SilentlyContinue
+  $proc = if ($p) { Get-Process -Id ([int]$p) -ErrorAction SilentlyContinue } else { $null }
+  Remove-Item (Join-Path $BirdHome 'bird.pid') -ErrorAction SilentlyContinue
+  if (-not $proc -or $proc.ProcessName -notmatch 'python') { Ok 'Bird est déjà arrêté.'; return 0 }
+  & taskkill.exe /T /F /PID $proc.Id 2>$null | Out-Null  # the process and its children
+  for ($i = 0; $i -lt 10 -and (Test-Http "$($Url)api/health"); $i++) { Start-Sleep -Milliseconds 500 }
+  if (Test-Http "$($Url)api/health") { Bad "Le port $Port répond encore : un autre programme l'occupe."; return 1 }
+  Ok "Bird arrêté · port $Port libre"
+  Say "Le serveur du modèle ($Base) n'est pas lancé par Bird : il continue."
+  return 0
+}
+function Start-Native {
+  $py = Join-Path $BirdHome 'venv\Scripts\python.exe'
+  $app = Join-Path $BirdHome 'app'
+  if (-not (Test-Path $py)) { Bad 'Installation introuvable : relancez la commande d''installation.'; return 1 }
+  $proc = Start-Process -FilePath $py -WorkingDirectory $app -WindowStyle Hidden -PassThru `
+    -RedirectStandardOutput (Join-Path $Logs 'bird.log') -RedirectStandardError (Join-Path $Logs 'bird.err.log') `
+    -ArgumentList @('scripts\bird_local.py', '--vllm-url', $Base, '--port', "$Port", '--no-browser')
+  Set-Content -Path (Join-Path $BirdHome 'bird.pid') -Value $proc.Id
+  return 0
+}
+
+$rc = 0
+switch -Regex ($Command) {
+  '^(start|demarrer|démarrer)$' {
+    if (Test-Http "$($Url)api/health") { Ok "Bird tourne déjà : $WebLink"; break }
+    if ($Mode -eq 'wsl') { Invoke-Wsl 'start' } else { $rc = Start-Native }
+    if ($rc -eq 0 -and (Wait-Up)) { Ok "Bird est prêt : $WebLink"; Start-Process $WebLink }
+    elseif ($rc -eq 0) { Bad "Bird ne répond pas sur $Url. Journaux : ~\.bird\bird.cmd logs"; $rc = 1 }
+  }
+  '^(stop|arreter|arrêter)$' { if ($Mode -eq 'wsl') { Invoke-Wsl 'stop' } else { $rc = Stop-Native } }
+  '^(status|etat|état)$' {
+    if ($Mode -eq 'wsl') { Invoke-Wsl 'status' }
+    elseif (Test-Http "$($Url)api/health") { Ok "Bird en marche : $Url (modèle : $Base)" }
+    else { Write-Host "○ Bird arrêté. Démarrer : ~\.bird\bird.cmd start"; $rc = 3 }
+  }
+  '^(logs|journaux)$' {
+    if ($Mode -eq 'wsl') { Invoke-Wsl 'logs' }
+    else { Get-Content (Join-Path $Logs 'bird.log'), (Join-Path $Logs 'bird.err.log') -Tail 30 -Wait -ErrorAction SilentlyContinue }
+  }
+  '^(open|ouvrir)$' {
+    if (Test-Http "$($Url)api/health") { Start-Process $WebLink; Ok "Bird s'ouvre : $WebLink" }
+    else { Bad 'Bird est arrêté : ~\.bird\bird.cmd start'; $rc = 3 }
+  }
+  default {
+    Write-Host 'Bird local · conçu en France' -ForegroundColor Blue
+    Write-Host ''
+    Write-Host '  ~\.bird\bird.cmd <commande>'
+    Write-Host ''
+    Write-Host '  start   démarre le modèle et Bird (réglages mémorisés, sans réinstaller)'
+    Write-Host '  stop    arrête tout et libère la carte graphique'
+    Write-Host '  status  ce qui tourne'
+    Write-Host '  logs    les journaux'
+    Write-Host '  open    ouvre le chat, déjà relié à cette machine'
+  }
+}
+if ($Pause) { Write-Host ''; Write-Host 'Fermeture dans 6 s…' -ForegroundColor DarkGray; Start-Sleep -Seconds 6 }
+exit $rc
+'@
+
+function Install-BirdCommand($mode, $base) {
+  $cli = $BirdCli.Replace('__MODE__', $mode).Replace('__PORT__', "$Port").Replace('__WEBLINK__', $WebLink.Replace("'", "''")).Replace('__BASE__', "$base".Replace("'", "''"))
+  # UTF-8 with BOM: Windows PowerShell 5.1 reads a BOM-less script in the ANSI code page (accents broken)
+  [IO.File]::WriteAllText((Join-Path $BirdHome 'bird.ps1'), $cli, (New-Object System.Text.UTF8Encoding $true))
+  $cmd = "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0bird.ps1`" %*`r`n"
+  [IO.File]::WriteAllText((Join-Path $BirdHome 'bird.cmd'), $cmd, (New-Object System.Text.UTF8Encoding $false))
+  # l'ancienne commande reste valable
+  Set-Content -Path (Join-Path $BirdHome 'stop.ps1') -Encoding UTF8 -Value '& "$PSScriptRoot\bird.ps1" stop'
+}
+
+# New-BirdShortcuts : « Démarrer Bird » et « Arrêter Bird » sur le Bureau et dans le menu Démarrer (dossier Bird), avec
+# l'icône de Bird ; un échec ne bloque jamais l'installation (la commande reste là)
+function New-BirdShortcuts {
+  try {
+    $icon = Join-Path $BirdHome 'bird.ico'
+    try {
+      # l'icône de Bird (PNG dans un conteneur ICO, lu par Windows depuis Vista)
+      $png = (Invoke-WebRequest -Uri "$Site/static/brand/icon-192.png" -UseBasicParsing -TimeoutSec 10).Content
+      $ico = New-Object System.IO.MemoryStream
+      $w = New-Object System.IO.BinaryWriter $ico
+      $w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]1)
+      $w.Write([byte]192); $w.Write([byte]192); $w.Write([byte]0); $w.Write([byte]0)
+      $w.Write([uint16]1); $w.Write([uint16]32); $w.Write([uint32]$png.Length); $w.Write([uint32]22)
+      $w.Write([byte[]]$png); $w.Flush()
+      [IO.File]::WriteAllBytes($icon, $ico.ToArray())
+    } catch { $icon = "$env:SystemRoot\System32\shell32.dll,0" }
+    if (Test-Path $icon) { $icon = "$icon,0" }
+    $shell = New-Object -ComObject WScript.Shell
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Bird'
+    New-Item -ItemType Directory -Force -Path $menu | Out-Null
+    $places = @([Environment]::GetFolderPath('Desktop'), $menu) | Where-Object { $_ }
+    $items = @(
+      @{ Name = 'Démarrer Bird'; Verb = 'start'; Text = 'Démarre le modèle et Bird, sans réinstaller' },
+      @{ Name = 'Arrêter Bird'; Verb = 'stop'; Text = 'Arrête le modèle et libère la carte graphique' }
+    )
+    foreach ($dir in $places) {
+      foreach ($it in $items) {
+        $lnk = $shell.CreateShortcut((Join-Path $dir "$($it.Name).lnk"))
+        $lnk.TargetPath = $ps
+        $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$BirdHome\bird.ps1`" $($it.Verb) -Pause"
+        $lnk.WorkingDirectory = $BirdHome
+        $lnk.Description = $it.Text
+        $lnk.IconLocation = $icon
+        $lnk.Save()
+      }
+    }
+    Ok "Raccourcis « Démarrer Bird » et « Arrêter Bird » : Bureau et menu Démarrer"
+  } catch {
+    Write-Host "  Raccourcis non créés ($($_.Exception.Message)) : ~\.bird\bird.cmd start | stop" -ForegroundColor DarkGray
+  }
+}
+
+# Read-BirdKey : la petite invite de fin, une touche ; jamais dans une session non interactive (CI, entrée redirigée),
+# et 30 s sans réponse : on sort, Bird continue
+function Read-BirdKey($mode) {
+  if ($env:CI -or $env:BIRD_NO_PROMPT -or -not [Environment]::UserInteractive) { return }
+  try { if ([Console]::IsInputRedirected) { return } } catch { return }
+  for ($round = 0; $round -lt 6; $round++) {
+    Write-Host ''
+    Write-Host '  [O] Ouvrir Bird  ·  [A] Arrêter  ·  [J] Journaux  ·  [Entrée] Quitter (Bird continue) ' -NoNewline
+    $key = $null
+    for ($t = 0; $t -lt 300 -and -not $key; $t++) {
+      try { if ([Console]::KeyAvailable) { $key = [Console]::ReadKey($true) } else { Start-Sleep -Milliseconds 100 } } catch { return }
+    }
+    Write-Host ''
+    $c = if ($key) { "$($key.KeyChar)".ToLower() } else { '' }
+    if ($c -eq 'o') { Start-Process $WebLink; continue }
+    if ($c -eq 'a') { & (Join-Path $BirdHome 'bird.cmd') stop; return }
+    if ($c -eq 'j') {
+      if ($mode -eq 'wsl') { & wsl.exe -e sh -c 'tail -n 15 ~/.bird/logs/vllm.log ~/.bird/logs/bird.log 2>/dev/null | cut -c1-200' }
+      else { Get-Content (Join-Path $BirdHome 'logs\bird.log'), (Join-Path $BirdHome 'logs\bird.err.log') -Tail 15 -ErrorAction SilentlyContinue }
+      continue
+    }
+    break
+  }
+  Write-Host "  Bird continue de tourner. Pour l'arrêter : ~\.bird\bird.cmd stop, ou le raccourci « Arrêter Bird »." -ForegroundColor DarkGray
+}
+
 function Install-Bird {
   New-Item -ItemType Directory -Force -Path $BirdHome | Out-Null
 
@@ -146,10 +322,11 @@ function Install-Bird {
     & wsl.exe -e sh -c "curl -fsSL $Site/install.sh | sh"
     if ($LASTEXITCODE -ne 0) { Fail "L'installation dans WSL a échoué : voir ~/.bird/logs dans WSL." }
     if (-not (Wait-Bird)) { Fail "Bird ne répond pas sur $Url (WSL doit partager localhost : réglage par défaut de WSL 2)." }
-    Set-Content -Path (Join-Path $BirdHome 'stop.ps1') -Encoding UTF8 -Value 'wsl.exe -e sh -c "sh ~/.bird/stop.sh"'
+    Install-BirdCommand 'wsl' "http://127.0.0.1:8000/v1"
+    New-BirdShortcuts
     Ok "Bird tourne sur votre machine. Le chat s'ouvre, déjà relié à elle : $WebLink"
-    Write-Host "   Arrêter : & `"$BirdHome\stop.ps1`""
     Start-Process $WebLink  # le chat web, déjà relié à votre machine
+    Read-BirdKey 'wsl'
     return
   }
 
@@ -205,16 +382,16 @@ function Install-Bird {
     -RedirectStandardOutput $out -RedirectStandardError $err `
     -ArgumentList @('scripts\bird_local.py', '--vllm-url', $base, '--port', "$Port", '--no-browser')
   Set-Content -Path (Join-Path $BirdHome 'bird.pid') -Value $proc.Id
-  Set-Content -Path (Join-Path $BirdHome 'stop.ps1') -Encoding UTF8 -Value @"
-`$p = Get-Content '$BirdHome\bird.pid' -ErrorAction SilentlyContinue
-if (`$p) { Stop-Process -Id `$p -ErrorAction SilentlyContinue }
-Remove-Item '$BirdHome\bird.pid' -ErrorAction SilentlyContinue
-Write-Host 'Bird local arrêté.'
-"@
+  Install-BirdCommand 'windows' $base
   if (-not (Wait-Bird)) { Fail "Bird ne démarre pas. Journal : $err" }
+  New-BirdShortcuts
   Ok "Bird tourne sur votre machine. Le chat s'ouvre, déjà relié à elle : $WebLink"
-  Write-Host "   Journaux : $Logs   ·   Arrêter : & `"$BirdHome\stop.ps1`""
+  Write-Host ""
+  Write-Host "   Arrêter   ~\.bird\bird.cmd stop     ou le raccourci « Arrêter Bird »"
+  Write-Host "   Relancer  ~\.bird\bird.cmd start    ou « Démarrer Bird »"
+  Write-Host "   Suivre    ~\.bird\bird.cmd status · logs · open      Journaux : $Logs"
   Start-Process $WebLink  # le chat web, déjà relié à votre machine
+  Read-BirdKey 'windows'
 }
 
 try { Install-Bird } catch { Write-Host "✗ $($_.Exception.Message)" -ForegroundColor Red }
