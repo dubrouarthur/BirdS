@@ -427,9 +427,9 @@ export const STRINGS = {
     "webimg.open":
       "{title}, {domain} (ouvre la page source dans un nouvel onglet)",
     "webimg.note": "Images issues des pages consultées, non créées par Bird.",
-    "webimg.free_title": "Images libres de droits",
+    "webimg.free_title": "Images sous licence libre",
     "webimg.free_note":
-      "Photos libres de droits, licence vérifiée par Bird ; auteur, licence et banque sous chaque photo.",
+      "Photos sous licence libre, vérifiée par Bird ; auteur, licence et banque sous chaque photo.",
     "webimg.demo": "Image de démonstration",
     "webimg.export": "Image",
     "arg.query": "Recherche",
@@ -1771,7 +1771,7 @@ export const STRINGS = {
     "webimg.note": "Images from the pages consulted, not made by Bird.",
     "webimg.free_title": "Free-licence pictures",
     "webimg.free_note":
-      "Free-to-use photos, licence checked by Bird; author, licence and bank under each one.",
+      "Photos under a free licence, checked by Bird; author, licence and bank under each one.",
     "webimg.demo": "Demo image",
     "webimg.export": "Image",
     "arg.query": "Query",

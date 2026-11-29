@@ -5,7 +5,7 @@
 //   BIRD_URL=http://127.0.0.1:9363/ SHOTS=/tmp/shots [PHOTOS=<dir with p0.jpg, p1.jpg>] node tests/e2e/chat_free_pictures.spec.js
 // /api/img is routed to local files (the recorded links are not signed by this server): PHOTOS, else a brand image.
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
-// Checks: the « Images libres de droits » section and its note, each tile's whole credit visible (author, licence,
+// Checks: the « Images sous licence libre » section and its note, each tile's whole credit visible (author, licence,
 // bank: never cut by an ellipsis), the credit in the link's accessible name, a link to the source page; no
 // third-party request, no CSP or script error, no horizontal scroll. Screenshots at 360 px and 1280 px, light and
 // dark (look at them).
@@ -161,7 +161,7 @@ function seed(fixture) {
     check((await sec.count()) === 1, `${name}: no picture section`);
     if (!(await sec.count())) continue;
     check(
-      /libres de droits/i.test(await sec.locator("h3").innerText()),
+      /sous licence libre/i.test(await sec.locator("h3").innerText()),
       `${name}: not titled « Images libres de droits »`,
     );
     check(
