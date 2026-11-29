@@ -117,6 +117,21 @@ Format : nom — pourquoi — source — effort.
 
 ## Plus tard
 
+- **Bird local « sur mon ordinateur »** (demande du propriétaire, 29/11 ; esprit agent de bureau local) : Bird
+  travaille directement sur les fichiers de la personne, sans que rien ne quitte sa machine.
+  - Accès : la personne choisit des **dossiers autorisés** (lecture seule par défaut), visibles en puces dans le chat
+    et révocables ; rien hors de ces dossiers, jamais les dossiers système ni les secrets (.ssh, mots de passe).
+  - Outils, par ordre : chercher des fichiers (nom, type, date, contenu ; index local), lire et résumer PDF/Word/Excel/
+    PowerPoint (déjà su par `read_file`), comparer deux versions, trouver doublons et gros fichiers ; puis écrire dans
+    un dossier « Bird » (rapports, diapos, tableaux) ; puis ranger/renommer/déplacer.
+  - Garde-fous : toute action qui modifie montre son plan (liste avant/après) et attend « Valider » ; corbeille au lieu
+    de supprimer ; journal et « Annuler » ; contenu des fichiers traité comme des données (le garde d'injection
+    existant) ; pas de commande système sans accord explicite et bac à sable.
+  - Interface : carte « Fichiers trouvés » (aperçu, « Ouvrir », « Afficher dans le dossier »), progression visible,
+    panneau « Mon ordinateur » dans les Réglages.
+  - Règle du projet : chaque outil = une entrée de catalogue + des exemples d'entraînement + des cas d'évaluation
+    (le petit modèle doit choisir l'outil lui-même), mesurés avant/après ; d'abord sur une vraie machine de test.
+
 - **Comptes, quotas et abonnements** (demande du propriétaire, 29/11). Aujourd'hui : une limite par minute contre les
   abus, ni compte ni quota. À faire : définir les quotas (par exemple N messages par jour pour un visiteur anonyme, plus
   pour un compte gratuit, illimité ou presque pour un abonnement), des comptes (connexion simple, données minimales,
