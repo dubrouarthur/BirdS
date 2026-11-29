@@ -642,7 +642,7 @@ def test_event_chips_follow_the_fields():
     assert "Jour de Noël" not in got["b"] and "Week-end" not in got["b"] and "Durée par défaut" in got["b"]
     assert "Week-end (samedi)" in got["c"]
     assert "Journée entière" in got["d"] and "Durée par défaut" not in got["d"]
-    assert got["pure"] == [["warn", "Jour férié : 11 novembre"]]
+    assert got["pure"] == [["warn", "Jour férié\u00a0: 11 novembre"]]
 
 
 def test_widget_buttons_have_distinct_names():
@@ -683,9 +683,9 @@ def test_place_titles_use_real_plurals():
     assert en[6] == "2 pharmacies" and en[5] == "2 fast-food restaurants" and en[1] == "2 post offices"
     w = demo_widget("find_places", {"query": "restaurant", "near": "gare de Lyon"})
     titles = run_js("out(W.placesTitle(data.w));", w=w)
-    assert titles == "8 restaurants · autour de : Gare de Lyon"
+    assert titles == "8 restaurants · autour de\u00a0: Gare de Lyon"
     where = demo_widget("find_places", {"query": "20 avenue de Ségur Paris"})
-    assert run_js("out(W.placesTitle(data.w));", w=where).endswith(" ?")
+    assert run_js("out(W.placesTitle(data.w));", w=where).endswith("\u00a0?")
 
 
 @needs_node

@@ -549,6 +549,10 @@ def pick_scenario(text: str, has_attachment: bool = False) -> str:
     widget = widget_scenario(text)
     if widget:
         return widget
+    from birds.harness import intents
+
+    if intents.images(text):
+        return "pictures"  # « montre-moi des photos du Mont-Saint-Michel »: the router's own reading (intents.images)
     rules = [
         ("slides", ("pptx", "powerpoint", "diapo", "slide", "présentation", "presentation")),
         ("sheet", ("xlsx", "tableur", "excel", "spreadsheet", "feuille de calcul")),
@@ -1075,6 +1079,68 @@ class _DemoRun:
                 "Try one of the examples (email, meeting minutes, slides, web research) to see the agent steps "
                 "and the resource meter.",
             )
+        )
+
+    def scenario_pictures(self) -> None:
+        """« Montre-moi des photos du Mont-Saint-Michel »: pictures OF the subject, free licence, credited — what
+        backends.free_pictures gives live. The demo holds three recorded ones (Openverse, 29/11/2026: author,
+        licence and source as served; the files in static/demo, never fetched from a third party); any other
+        subject gets the honest line, never the generic « Je suis Bird » (before: the photos were simply missing)."""
+        from birds.harness import intents
+
+        got = intents.images(own_words(next((m["content"] for m in reversed(self.req.messages)
+                                             if m["role"] == "user"), "")))  # fmt: skip
+        subject = str(got.args["query"]) if got else ""
+        self.think(
+            "Des photos du sujet sont demandées : je cherche des images sous licence libre, avec auteur et licence.",
+            "Pictures of the subject are asked: I look for free-licence pictures, with author and licence.",
+        )
+        recorded = bool(re.search(r"mont[\s-]*saint[\s-]*michel", subject, re.I))
+        self.step(
+            "web_search",
+            {"query": subject},
+            self.t("3 photos sous licence libre (enregistrées, mode démo)", "3 free-licence pictures (recorded, demo mode)")
+            if recorded
+            else self.t("photos non enregistrées en mode démo", "no recorded pictures in demo mode"),
+            0.8,
+        )
+        if not recorded:
+            self.finish(
+                self.t(
+                    f"En mode démo, seules les photos du **Mont-Saint-Michel** sont enregistrées. Avec le vrai modèle, "
+                    f"Bird cherche des photos de « {subject} » sous licence libre (Openverse, Wikimedia Commons) et "
+                    "affiche l'auteur, la licence et la source de chacune.",
+                    f"In demo mode, only pictures of **Mont-Saint-Michel** are recorded. With the real model, Bird "
+                    f"looks for free-licence pictures of “{subject}” (Openverse, Wikimedia Commons) and shows the "
+                    "author, licence and source of each one.",
+                )
+            )
+            return
+        shots = (
+            ("msm-1", "https://www.flickr.com/photos/107126237@N06/20973641965", "Mont Saint Michel pano",
+             "tomas.defranceschi", "Domaine public", "Public domain"),
+            ("msm-2", "https://www.flickr.com/photos/82955120@N05/13590815493", "Mont Saint-Michel Abbey - Pink Fantasy",
+             "Bold Frontiers", "CC BY 2.0", "CC BY 2.0"),
+            ("msm-3", "https://www.flickr.com/photos/80901381@N04/7830315484", "Stormy Sky Above Mont Saint-Michel",
+             "A Guy Taking Pictures", "CC BY 2.0", "CC BY 2.0"),
+        )  # fmt: skip
+        pictures = [
+            {"src": f"/static/demo/{name}.webp", "page": page, "title": title, "domain": "flickr.com", "alt": title,
+             "credit": f"{author} — {self.t(fr, en)} — Flickr via Openverse", "licence": self.t(fr, en), "free": True}
+            for name, page, title, author, fr, en in shots
+        ]  # fmt: skip
+        self.finish(
+            self.t(
+                "Voici trois photos du **Mont-Saint-Michel** sous licence libre : l'abbaye domine la baie, à la "
+                "frontière de la Normandie et de la Bretagne. Chaque photo affiche son auteur et sa licence ; un "
+                "clic ouvre sa page d'origine.\n\n*Démo : photos enregistrées le 29/11/2026 ; avec le vrai modèle, "
+                "Bird les cherche en direct, pour n'importe quel sujet.*",
+                "Here are three free-licence pictures of **Mont-Saint-Michel**: the abbey towers over the bay, on the "
+                "border of Normandy and Brittany. Each picture shows its author and licence; a click opens its "
+                "source page.\n\n*Demo: pictures recorded on 29/11/2026; with the real model, Bird searches them "
+                "live, for any subject.*",
+            ),
+            web_images=pictures,
         )
 
     def scenario_function(self) -> None:

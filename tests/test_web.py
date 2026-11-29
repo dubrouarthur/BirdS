@@ -733,7 +733,8 @@ def test_static_payload_budget():
     assert total < 1_780_000, f"static payload is {total} bytes"  # measured 1 755 260 (lot 1, 28/11/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
-    assert demo < 580_000, f"demo maps weigh {demo} bytes"
+    # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 2)
+    assert demo < 600_000, f"demo maps weigh {demo} bytes"
 
 
 def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
