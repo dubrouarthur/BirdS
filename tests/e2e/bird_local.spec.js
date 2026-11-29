@@ -482,6 +482,28 @@ async function foldersFlow(page, cfg, apiCalls) {
       await ctx.close();
     }
 
+    // ---- B1c. a crafted link (#bird-local=8765:OTHER, from a mail or a page) never replaces the key that works:
+    // the page stays connected to the machine with the key it kept, and that key stays on this device
+    {
+      const cfg = CONFIGS[0];
+      const WRONG = "ZZZZZZZZZZZZZZZZZZZZZZZZZZZ";
+      const { ctx, page } = await newPage(browser, cfg, { script: setStorage, arg: [prefs({ mode: "local" }), SECRET] });
+      await page.goto(`${HOSTED}/#bird-local=8765:${WRONG}`, { waitUntil: "networkidle" });
+      await page.waitForTimeout(1500);
+      const kept = await page.evaluate(() => localStorage.getItem("bird.localPair"));
+      if (kept !== SECRET) problems.push(`crafted link: the working key was replaced (${kept})`);
+      await page.goto(HOSTED, { waitUntil: "networkidle" });
+      try {
+        await page.waitForSelector("#btn-model.is-local", { timeout: 10000 });
+        await send(page, "Bonjour après un lien piégé");
+        const t = await page.locator(".turn-bird").last().innerText();
+        if (!/votre machine/.test(t)) problems.push(`crafted link: answer « ${t.slice(0, 80)} »`);
+      } catch {
+        problems.push("crafted link: no longer connected to the machine");
+      }
+      await ctx.close();
+    }
+
     // ---- B1d. the paste card in English (FR is checked in B): same flow, same looks
     for (const cfg of CONFIGS) {
       const { ctx, page } = await newPage(browser, cfg, { script: setStorage, arg: [prefs({ lang: "en" }), null] });

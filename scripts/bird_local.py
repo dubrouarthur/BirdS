@@ -259,7 +259,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     lang = args.lang
     if args.link:  # the installers: the link to open, read from the 0600 file (never from bird.log)
-        hosted, here = links(args, local.load_or_create_secret())
+        # read only: a secret made here would not be the running Bird local's (no secret: the page asks for it)
+        stored = local.load_secret()
+        hosted, here = links(args, stored) if stored else (without_secret(link) for link in links(args, "-"))
         print(here if args.open_local else hosted)
         return 0
     print(say("checking", lang, url=args.vllm_url), flush=True)

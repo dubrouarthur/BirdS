@@ -110,12 +110,15 @@ signées par Bird local (`/api/img`, `/api/map`, `/api/icon`) sont affichées de
   ambiguës (132 bits, `secrets`), conservée dans `~/.config/bird/local.json` (droits 0600, dossier 0700, écrite sans
   suivre de lien ; un fichier lisible par d'autres, un lien ou un ancien code de 8 caractères sont remplacés par une
   nouvelle clé) ; `--new-code` la change. Jamais dans un journal (sortie redirigée : liens sans la clé, l'installeur
-  la lit avec `--link`), jamais sur une ligne de commande de Bird local. Seuls `/api/health` (sans la clé ni l'URL
+  la lit avec `--link`, qui ne fait que lire : sans clé enregistrée, il affiche le lien sans clé plutôt qu'une clé
+  que Bird local ne connaîtrait pas), jamais sur une ligne de commande de Bird local. Seuls `/api/health` (sans la clé ni l'URL
   vLLM) et les images signées répondent sans clé.
 - **Limites de débit par client.** Les appels sans la bonne clé ont leur propre limite (8 par minute, puis 429
   `pair_locked`), origine du chat hébergé comprise ; le client relié a la sienne (240 par minute). Un flot de clés
   fausses ne bloque donc jamais la personne, et 132 bits ne se devinent pas.
-- **Côté navigateur**, la clé reçue par le lien de l'installeur est gardée sur cet appareil (`localStorage`) ; collée à
+- **Côté navigateur**, la clé reçue par le lien de l'installeur est gardée sur cet appareil (`localStorage`) une fois
+  que Bird local l'a acceptée : un lien piégé (`#bird-local=8765:AUTRE`, reçu par courriel) ne remplace jamais une
+  clé qui fonctionne ; collée à
   la main, dans `sessionStorage` (cet onglet), ou `localStorage` avec « Se souvenir de ce lien sur cet appareil ».
   « Oublier la clé » et « Tout effacer » la suppriment ; la page efface le fragment de la barre d'adresse. Un nouvel
   onglet sans la clé reste en Bird local : la requête part vers la machine, qui demande la clé ; jamais de repli
@@ -211,7 +214,8 @@ Security: loopback bind and exact `Host` check (DNS rebinding); one exact allowe
 Access preflight answered for it alone; trust never rests on a header: every `/api/*` call, whatever its origin, carries
 the 132-bit pairing key (`X-Bird-Pair`, constant-time compare; kept 0600 in `~/.config/bird/local.json`, never in a log
 or on Bird local's command line; calls without it rate limited on their own, the paired client never locked out); the
-key rides in the link's fragment, is kept in this browser, and « Forget the key » removes it; the hosted CSP gains exactly `http://127.0.0.1:8765 http://localhost:8765` in
+key rides in the link's fragment, is kept in this browser once Bird local accepted it (a crafted link never replaces a
+key that works; `--link` only reads, never makes a key), and « Forget the key » removes it; the hosted CSP gains exactly `http://127.0.0.1:8765 http://localhost:8765` in
 `connect-src` and `img-src`, nothing wider (`BIRD_LOCAL_BIRD_PORT=off` removes it); rate limit; the hosted server never
 sees a local conversation, not even from a new tab without the key (it asks the machine, which asks for the key).
 A model server down behind Bird local gets its own card with the `vllm serve` command; Safari users are told to open

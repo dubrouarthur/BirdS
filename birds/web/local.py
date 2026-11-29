@@ -389,6 +389,12 @@ def _write_private(path: Path, secret: str) -> None:
         raise
 
 
+def load_secret(path: Path | None = None) -> str | None:
+    """The stored secret, read only (never created, never replaced): what ``bird_local.py --link`` prints, so that
+    it can never print a secret the running Bird local does not know. None when there is no usable one."""
+    return _read_private(path or code_file())
+
+
 def load_or_create_secret(path: Path | None = None, *, rotate: bool = False) -> str:
     """The pairing secret survives restarts (the browser stays paired); ``rotate`` makes a new one. Mode 0600; a
     file others can read, a link, an old 8-character code: a new secret, the old one stops working."""

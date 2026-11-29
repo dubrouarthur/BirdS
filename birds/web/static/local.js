@@ -50,8 +50,9 @@ export function installRouting() {
   if (link) {
     history.replaceState(null, "", location.pathname + location.search);
     if (!onThatBird && link.port === localPort()) {
-      // checked before anything changes: the page switches to Bird local (and remembers it) only once it answered
-      if (link.code) localPair.set(link.code, true);
+      // checked before anything changes: the page switches to Bird local (and keeps the link's key) only once it
+      // answered to that key; a crafted link (a mail, another page) never replaces a key that works
+      if (link.code) pendingKey.set(link.code);
       state.localLinkPending = true;
     } else if (!onThatBird) {
       state.localLinkOtherPort = link.port; // this page can only reach the default port: say where Bird is
@@ -221,12 +222,52 @@ export const localKnown = () => {
   }
 };
 
+// the key of the link just opened (#bird-local=PORT:SECRET), for this tab until Bird local answered to it: kept on
+// the device only once accepted, so a crafted link (a mail, another page) never replaces a key that works
+const PENDING_KEY = "bird.localPairPending";
+const pendingKey = {
+  get() {
+    try {
+      return sessionStorage.getItem(PENDING_KEY);
+    } catch {
+      return null;
+    }
+  },
+  set(value) {
+    try {
+      if (value) sessionStorage.setItem(PENDING_KEY, L.formatCode(value));
+      else sessionStorage.removeItem(PENDING_KEY);
+    } catch {
+      /* storage blocked: the link's key is not kept, the page asks for the link */
+    }
+  },
+};
+
+/** Connect to the local Bird at base: the link's key first, then the one this browser keeps. The key Bird local
+ *  accepts is kept on this device; a refused link key is dropped, the kept key untouched. → L.connect's result. */
+export async function connectKeys(base) {
+  const linkKey = pendingKey.get();
+  const kept = localPair.get();
+  const keys = [...new Set([linkKey, kept].filter(Boolean))];
+  let r = { ok: false, status: "code" };
+  for (const key of keys.length ? keys : [null]) {
+    r = await L.connect(globalThis.fetch, base, { code: key });
+    if (key && key === linkKey && (r.ok || r.status === "code")) pendingKey.set(null); // answered: accepted or not
+    if (r.ok) {
+      if (key && key !== kept) localPair.set(key, true);
+      return r;
+    }
+    if (r.status !== "code") return r; // unreachable or an error: the link's key waits for the next look
+  }
+  return r;
+}
+
 /** Find the local Bird and connect to it with the secret this browser keeps. → "ok" | "code" (no secret here yet, or
  *  an old one: the page asks for the link) | "missing". */
 export async function useLocal({ onPrefs, quiet = false } = {}) {
   const got = await L.probe(globalThis.fetch, localPort());
   if (got.status !== "found") return "missing";
-  const r = await L.connect(globalThis.fetch, got.base, { code: localPair.get() });
+  const r = await connectKeys(got.base);
   if (r.status === "code") return "code";
   if (!r.ok) return "missing";
   state.prefs.mode = "local";
@@ -485,7 +526,7 @@ export function localPanel({ onPrefs }) {
     if (shown && !box.isConnected) return;
     if (got.status === "found") {
       found = got;
-      const r = await L.connect(globalThis.fetch, got.base, { code: localPair.get() });
+      const r = await connectKeys(got.base);
       if (r.ok) {
         state.prefs.mode = "local";
         state.prefs.localBase = got.base;

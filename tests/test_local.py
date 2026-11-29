@@ -441,15 +441,34 @@ def test_the_links_carry_the_secret_in_their_fragment_only():
     assert mod.links(other, SECRET)[0] == f"http://127.0.0.1:9876/#pair={SECRET}"  # the hosted chat: port 8765 only
 
 
+def test_link_never_makes_a_secret_of_its_own(capsys, monkeypatch, tmp_path):
+    """``--link`` only reads: with no stored secret (the running Bird local could not write it), it never writes a
+    new one that the running Bird local would not know. The link it prints then carries no secret (the page asks
+    for it), and nothing is created."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    mod = load_command()
+    assert mod.main(["--link"]) == 0
+    line = capsys.readouterr().out.strip()
+    assert line == f"{HOSTED}/#bird-local=8765" and not local.code_file().exists()
+    assert mod.main(["--link", "--open-local"]) == 0
+    assert capsys.readouterr().out.strip() == f"{LOCAL_URL}/"
+    # a stored file others can read is not used, and not replaced either (Bird local replaces it when it starts)
+    local.code_file().parent.mkdir(parents=True, exist_ok=True)
+    local.code_file().write_text(json.dumps({"secret": SECRET}))
+    local.code_file().chmod(0o644)
+    assert mod.main(["--link"]) == 0
+    assert SECRET not in capsys.readouterr().out and json.loads(local.code_file().read_text()) == {"secret": SECRET}
+
+
 def test_link_prints_the_stored_secret_and_nothing_else(capsys, monkeypatch, tmp_path):
     """``bird_local.py --link``: what install.sh / install.ps1 open at the end, read from the 0600 file (never
     from bird.log): one line, no server started, no model checked."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     mod = load_command()
     monkeypatch.setattr(local, "probe_vllm", lambda *a, **k: pytest.fail("--link checks no model server"))
+    secret = local.load_or_create_secret()  # what Bird local wrote when it started
     assert mod.main(["--link"]) == 0
     line = capsys.readouterr().out.strip()
-    secret = local.load_or_create_secret()
     assert line == f"{HOSTED}/#bird-local=8765:{secret}"
     assert mod.main(["--link", "--open-local"]) == 0
     assert capsys.readouterr().out.strip() == f"{LOCAL_URL}/#pair={secret}"
