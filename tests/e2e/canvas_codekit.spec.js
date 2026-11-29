@@ -54,6 +54,13 @@ const CASES = [
     /ventes mensuelles/i,
     "Tableau de bord",
   ],
+  // the home screen's own example: a business showcase (landing), never the animal minisite (UX lot 2)
+  [
+    "home",
+    "Crée un mini-site vitrine pour ma boulangerie à Lyon",
+    /boulangerie à lyon/i,
+    "Landing page",
+  ],
 ];
 
 async function run(name, options, scheme) {

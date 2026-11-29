@@ -213,6 +213,12 @@ textarea {
 }
 .menu-btn {
   display: none;
+  /* a long name beside it never squeezes « Menu » onto two lines (« Men / u », seen at 360 px) */
+  flex: none;
+  white-space: nowrap;
+}
+.bar > .brand {
+  min-width: 0;
 }
 
 /* héros et sections */

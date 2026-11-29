@@ -406,6 +406,9 @@ def kit_page(p: turn.Plan, words: str, subject: str) -> str:
             text = re.sub(r"<title>[^<]*</title>", f"<title>{_html(subject)}</title>", text, count=1)
             text = re.sub(r"(<h1\b[^>]*>)[^<]*(</h1>)", lambda m: m.group(1) + _html(subject) + m.group(2), text,
                           count=1)  # fmt: skip
+            # the name in the header too (« Atelier Lumen », « Marque »): the page reads as the one asked for
+            text = re.sub(r"(<a class=\"brand\"[^>]*>(?:<span[^>]*>[^<]*</span>)?\s*(?:[^\w\s<&]\s)?)[^<]*(</a>)",
+                          lambda m: m.group(1) + _html(subject) + m.group(2), text, count=1)  # fmt: skip
         out.append(f"```{f['lang']} {f['name']}\n{text.rstrip()}\n```\n")
     return "".join(out)
 
