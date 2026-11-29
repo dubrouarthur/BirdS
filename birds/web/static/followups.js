@@ -3,7 +3,7 @@
 // chips below (weather, map, draft, table) are deterministic and fill in. A chip only sends a request the user
 // could have typed; the harness reads it like any other.
 import { h, state, t } from "./core.js";
-import { canvasSuggestions } from "./canvas.js";
+import { mods } from "./lazy.js"; // the canvas is loaded on first need: before it, there is no deck to suggest for
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const L = (fr, en) => (lang() === "en" ? en : fr);
@@ -69,7 +69,7 @@ export function suggestions(answer) {
     );
   }
   if (answer.canvas?.aid)
-    for (const c of canvasSuggestions(answer.canvas)) add(c.label, c.prompt, c.kind);
+    for (const c of mods.canvas?.canvasSuggestions(answer.canvas) || []) add(c.label, c.prompt, c.kind);
   const widgets = answer.widgets || [];
   for (const w of widgets) {
     if (w.type === "weather") {

@@ -730,7 +730,9 @@ def test_static_payload_budget():
     # and the late events of a turn (Bird's next steps after « final », readLate: +2 kB raw)
     # and lot 1 of the UX audit (one quick-action catalogue, model state and menu, honest error cards with their
     # FR/EN sentences, the welcome's buttons: quick-actions.js, errors.js, ~50 kB raw with the strings)
-    assert total < 1_780_000, f"static payload is {total} bytes"  # measured 1 755 260 (lot 1, 28/11/2026)
+    # and lot 3 (lazy loading, export / import, the settings and footprint rework: ~+20 kB raw); the first screen
+    # itself got lighter: the canvas, widgets, charts and editor are loaded on first need (lazy.js)
+    assert total < 1_830_000, f"static payload is {total} bytes"  # measured 1 800 697 (lot 3, 28/11/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     assert demo < 580_000, f"demo maps weigh {demo} bytes"
