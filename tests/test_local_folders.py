@@ -19,9 +19,10 @@ from birds.web.settings import Settings
 
 PORT = 8765
 HOSTED = "https://bird-s.vercel.app"
-CODE = "ABCD-EFGH"
+CODE = "K7QMW4XD23456789ABCDEFGHJKM"  # the pairing secret (local.new_secret's shape)
 LOCAL_URL = f"http://127.0.0.1:{PORT}"
-FROM_CHAT = {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site"}
+# the hosted chat paired by the installer's link: its origin and the secret (the origin alone is nothing)
+FROM_CHAT = {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site", "X-Bird-Pair": CODE}
 
 
 @pytest.fixture
@@ -40,7 +41,7 @@ def home(tmp_path, monkeypatch):
 @pytest.fixture
 def app(home):
     a = create_app(Settings(rate_limit=1000, demo_delay=0.0, local_bird_port=PORT))
-    local.install(a, local.LocalConfig(code=CODE, port=PORT, origins=(HOSTED,), folders_file=F.folders_file()))
+    local.install(a, local.LocalConfig(CODE, port=PORT, origins=(HOSTED,), folders_file=F.folders_file()))
     return a
 
 
@@ -266,18 +267,25 @@ def test_api_refusal_is_clear_in_the_page_language(client, home):
 
 
 def test_api_behind_the_guard(client, home):
-    """Same guard as the chat: other sites, blind cross-site calls and code-less programs get nothing; a change is a
-    JSON call (a CORS preflight for any other origin), never a plain form post."""
+    """Same guard as the chat: other sites, blind cross-site calls and anything without the secret get nothing (the
+    hosted origin or the page's own origin alone, forged by any program, included); a change is a JSON call (a CORS
+    preflight for any other origin), never a plain form post."""
     body = {"path": str(home / "Documents")}
     evil = {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}
     assert client.get("/api/local/folders", headers=evil).status_code == 403
     assert client.post("/api/local/folders", json=body, headers=evil).status_code == 403
     assert client.post("/api/local/folders", json=body, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
-    assert client.get("/api/local/folders").status_code == 401  # no origin, no code
+    assert client.get("/api/local/folders").status_code == 401  # no origin, no secret
+    for forged in (
+        {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site"},
+        {"Origin": LOCAL_URL, "Sec-Fetch-Site": "same-origin"},
+    ):
+        assert client.get("/api/local/folders", headers=forged).status_code == 401
+        assert client.post("/api/local/folders", json=body, headers=forged).status_code == 401
     form = client.post("/api/local/folders", data={"path": str(home)}, headers=FROM_CHAT)
     assert form.status_code == 415
     assert client.post("/api/local/folders", json=body, headers={"X-Bird-Pair": CODE}).status_code == 200
-    own = {"Origin": LOCAL_URL, "Sec-Fetch-Site": "same-origin"}
+    own = {"Origin": LOCAL_URL, "Sec-Fetch-Site": "same-origin", "X-Bird-Pair": CODE}
     assert client.get("/api/local/folders", headers=own).json()["folders"][0]["name"] == "Documents"
     pre = client.options(
         "/api/local/folders",

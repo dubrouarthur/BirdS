@@ -17,7 +17,8 @@ from birds.web.settings import Settings
 
 PORT = 8765
 HOSTED = "https://bird-s.vercel.app"
-CODE = "ABCD-EFGH"
+SECRET = "K7QMW4XD23456789ABCDEFGHJKM"  # the shape of local.new_secret(): 27 symbols, 132 bits
+CODE = SECRET  # the pairing secret, in the tests that only need « the right one »
 LOCAL_URL = f"http://127.0.0.1:{PORT}"
 
 
@@ -25,7 +26,7 @@ LOCAL_URL = f"http://127.0.0.1:{PORT}"
 def app():
     s = Settings(rate_limit=1000, demo_delay=0.0, local_bird_port=PORT)
     a = create_app(s)
-    local.install(a, local.LocalConfig(code=CODE, port=PORT, origins=(HOSTED,), fail_per_minute=3))
+    local.install(a, local.LocalConfig(SECRET, port=PORT, origins=(HOSTED,), fail_per_minute=1000))
     return a
 
 
@@ -34,29 +35,24 @@ def client(app):
     return TestClient(app, base_url=LOCAL_URL)
 
 
-@pytest.fixture
-def strict():
-    """A Bird local started with --require-code: the hosted chat types the code too."""
-    s = Settings(rate_limit=1000, demo_delay=0.0, local_bird_port=PORT)
-    a = create_app(s)
-    local.install(a, local.LocalConfig(code=CODE, port=PORT, origins=(HOSTED,), fail_per_minute=3, require_code=True))
-    return TestClient(a, base_url=LOCAL_URL)
-
-
-def test_the_hosted_chat_connects_with_no_code_and_nothing_else_does(client):
-    """« facilite l'appairage » : the allowed origin (sent by the browser, never forgeable by a page; the browser
-    itself asks the person before a site reaches the local network) needs no code. Other sites, blind cross-site
-    calls and programs without an Origin still get nothing."""
-    hosted = {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site"}
-    ok = chat(client, hosted)
-    assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == HOSTED and '"type": "answer"' in ok.text
-    r = client.post("/api/local/pair", headers=hosted)
-    assert r.status_code == 200 and r.json()["ok"] and r.json()["paired"] and r.json()["model"]
-    assert chat(client, {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}).status_code == 403
-    assert chat(client, {"Sec-Fetch-Site": "cross-site"}).status_code == 403  # a form post from another site
-    assert chat(client, {}).status_code == 401  # no Origin, no Sec-Fetch: the code (a local program can forge
-    # both headers: the loopback trusts this machine's programs; --require-code is for shared machines, docs/LOCAL.md)
-    assert chat(client, {"X-Bird-Pair": CODE}).status_code == 200
+def test_the_secret_and_nothing_else_opens_the_api(client):
+    """C3 (audit): trust never rests on a header a program can forge. The hosted chat's Origin, the page's own Origin,
+    Sec-Fetch-Site: same-origin, or nothing: 401 without the secret. With it, the hosted chat (sent in X-Bird-Pair
+    by local.js, from the #bird-local=PORT:SECRET link the installer opens), the page served here and a script work."""
+    for forged in ({"Origin": HOSTED, "Sec-Fetch-Site": "cross-site"}, {"Origin": HOSTED}, {"Origin": LOCAL_URL},
+                   {"Sec-Fetch-Site": "same-origin"}, {"Origin": LOCAL_URL, "Sec-Fetch-Site": "same-origin"}, {}):  # fmt: skip
+        r = chat(client, forged)
+        assert r.status_code == 401 and r.json()["detail"]["code"] == "pair_required", forged
+    r = chat(client, {"Origin": HOSTED})
+    assert r.headers["access-control-allow-origin"] == HOSTED  # the hosted page can read why (and say it)
+    ok = chat(client, {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site", "X-Bird-Pair": SECRET})
+    assert (
+        ok.status_code == 200 and ok.headers["access-control-allow-origin"] == HOSTED and '"type": "answer"' in ok.text
+    )
+    assert chat(client, {"Origin": LOCAL_URL, "X-Bird-Pair": SECRET}).status_code == 200
+    assert chat(client, {"X-Bird-Pair": SECRET.lower()}).status_code == 200  # case and separators do not matter
+    assert chat(client, {"Origin": "https://evil.example", "X-Bird-Pair": SECRET}).status_code == 403
+    assert chat(client, {"Sec-Fetch-Site": "cross-site", "X-Bird-Pair": SECRET}).status_code == 403  # a form post
 
 
 def chat(client, headers):
@@ -67,12 +63,18 @@ def chat(client, headers):
 # ---------------------------------------------------------------- pure checks
 
 
-def test_code_shape_and_constant_time_compare():
-    code = local.new_code()
-    assert len(code) == 9 and code[4] == "-" and all(c in local.CODE_ALPHABET for c in code.replace("-", ""))
-    assert local.code_ok("abcd efgh", CODE) and local.code_ok("ABCDEFGH", CODE) and local.code_ok(" abcd-efgh ", CODE)
-    assert not local.code_ok("ABCD-EFGX", CODE) and not local.code_ok("", CODE) and not local.code_ok(None, CODE)
-    assert not local.code_ok("ABCD", CODE)
+def test_secret_shape_and_constant_time_compare():
+    s = local.new_secret()
+    assert len(s) == local.SECRET_LEN == 27 and all(c in local.CODE_ALPHABET for c in s)
+    assert len(local.CODE_ALPHABET) ** local.SECRET_LEN >= 2**128  # at least 128 bits
+    assert len({local.new_secret() for _ in range(50)}) == 50
+    assert local.secret_ok(SECRET, SECRET) and local.secret_ok(SECRET.lower(), SECRET)
+    assert local.secret_ok(f" {SECRET[:9]}-{SECRET[9:18]}-{SECRET[18:]} ", SECRET)
+    for bad in (SECRET[:-1], SECRET[:-1] + "2", "", None, "ABCD-EFGH", SECRET + "X"):
+        assert not local.secret_ok(bad, SECRET), bad
+    assert not local.secret_ok("ABCDEFGH", "ABCD-EFGH")  # an old 8-character code is never a secret
+    with pytest.raises(ValueError):
+        local.install(create_app(Settings()), local.LocalConfig("ABCD-EFGH"))
 
 
 def test_host_header_must_name_the_loopback_port():
@@ -135,58 +137,66 @@ def test_preflight_answers_the_hosted_origin_only_with_private_network(client):
 
 def test_other_origins_are_refused_without_cors_headers(client):
     for origin in ("https://evil.example", "http://127.0.0.1:9999", "null"):
-        r = chat(client, {"Origin": origin, "X-Bird-Pair": CODE})
+        r = chat(client, {"Origin": origin, "X-Bird-Pair": SECRET})
         assert r.status_code == 403 and "access-control-allow-origin" not in r.headers, origin
         r = client.get("/api/health", headers={"Origin": origin})
         assert r.status_code == 403 and "access-control-allow-origin" not in r.headers, origin
 
 
-def test_with_require_code_every_api_call_needs_the_pairing_code(strict):
-    client = strict
+def test_every_api_route_needs_the_secret(client):
     hosted = {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site"}
     r = chat(client, hosted)
     assert r.status_code == 401 and r.json()["detail"]["code"] == "pair_required"
-    assert r.headers["access-control-allow-origin"] == HOSTED  # the page can read why
     assert chat(client, {**hosted, "X-Bird-Pair": "WXYZ-WXYZ"}).json()["detail"]["code"] == "pair_invalid"
-    ok = chat(client, {**hosted, "X-Bird-Pair": "abcd-efgh"})
-    assert ok.status_code == 200 and ok.headers["access-control-allow-origin"] == HOSTED
-    assert '"type": "answer"' in ok.text
-    # the page Bird local serves itself needs no code (its own origin, or a same-origin browser request); a program
-    # that sends neither (curl, another process) still needs it — and no other site can send them (Host check)
-    assert chat(client, {}).status_code == 401
-    assert chat(client, {"Origin": LOCAL_URL}).status_code == 200
-    assert chat(client, {"Sec-Fetch-Site": "same-origin"}).status_code == 200
-    assert chat(client, {"Origin": LOCAL_URL, "X-Bird-Pair": CODE}).status_code == 200
-    assert chat(client, {"Sec-Fetch-Site": "cross-site"}).status_code == 403
-    for path in ("/api/endpoint/test", "/api/tool", "/api/export", "/api/canvas/check", "/api/local/pair"):
-        assert client.post(path, json={}, headers=hosted).status_code == 401, path
+    for path in ("/api/endpoint/test", "/api/tool", "/api/export", "/api/canvas/check", "/api/local/pair",
+                 "/api/title", "/api/agent/note", "/api/health/full"):  # fmt: skip
+        for h in (hosted, {"Origin": LOCAL_URL}, {"Sec-Fetch-Site": "same-origin"}):
+            assert client.post(path, json={}, headers=h).status_code == 401, (path, h)
+    for method in ("GET", "POST", "DELETE"):
+        r = client.request(method, "/api/local/folders", json={"path": "/tmp"}, headers={"Origin": LOCAL_URL})
+        assert r.status_code == 401, method
 
 
-def test_wrong_codes_lock_the_api_for_a_minute(strict):
-    client = strict
+def test_wrong_secrets_are_throttled_without_locking_out_the_person():
+    """Requests without the right secret have their own limit (3 a minute here): beyond, 429 for them only. The
+    person, who holds the secret, is never locked out by someone flooding wrong ones (a local DoS); with 132 bits
+    there is nothing to guess, so the right secret answers at once. The hosted origin gets no exception."""
+    a = create_app(Settings(rate_limit=1000, demo_delay=0.0, local_bird_port=PORT))
+    local.install(a, local.LocalConfig(SECRET, port=PORT, origins=(HOSTED,), fail_per_minute=3))
+    client = TestClient(a, base_url=LOCAL_URL)
     hosted = {"Origin": HOSTED}
-    codes = [
-        client.post("/api/local/pair", headers={**hosted, "X-Bird-Pair": f"WRNG-000{i}"}).status_code for i in range(5)
-    ]
+    codes = [client.post("/api/local/pair", headers={**hosted, "X-Bird-Pair": f"WRNG-000{i}"}).status_code
+             for i in range(5)]  # fmt: skip
     assert codes[:3] == [401, 401, 401] and codes[3:] == [429, 429]
-    r = client.post("/api/local/pair", headers={**hosted, "X-Bird-Pair": "WRNG-0009"})
-    assert r.status_code == 429 and r.json()["detail"]["code"] == "pair_locked"
-    # a real lock: the right code is refused too, so a guesser cannot tell when it hit (no oracle while locked)
-    r = client.post("/api/local/pair", headers={**hosted, "X-Bird-Pair": CODE})
+    r = client.post("/api/local/pair", headers=hosted)  # no secret at all: the same limit
     assert r.status_code == 429 and r.json()["detail"]["code"] == "pair_locked"
     assert r.headers["access-control-allow-origin"] == HOSTED  # the page can say « wait a minute »
+    r = client.post("/api/local/pair", headers={**hosted, "X-Bird-Pair": SECRET})
+    assert r.status_code == 200 and r.json()["paired"]
     assert client.get("/api/health").status_code == 200  # the health check still answers
 
 
-def test_pair_and_health(strict):
-    client = strict
+def test_the_paired_client_has_its_own_rate_limit():
+    a = create_app(Settings(rate_limit=1000, demo_delay=0.0))
+    local.install(a, local.LocalConfig(SECRET, port=PORT, origins=(HOSTED,), rate_per_minute=3, fail_per_minute=100))
+    c = TestClient(a, base_url=LOCAL_URL)
+    got = [c.post("/api/local/pair", headers={"X-Bird-Pair": SECRET}).status_code for _ in range(5)]
+    assert got == [200, 200, 200, 429, 429]
+    # a flood without the secret does not eat the paired client's budget, and the other way round
+    assert c.post("/api/local/pair").status_code == 401
+
+
+def test_pair_and_health(client):
     h = client.get("/api/health", headers={"Origin": HOSTED}).json()
     assert h["bird_local"] == {"version": 1, "port": PORT, "paired": False, "pair_header": "X-Bird-Pair"}
     assert h["local_bird"] is None  # Bird local does not look for another Bird local
-    assert CODE not in json.dumps(h) and "8000" not in json.dumps(h["bird_local"])  # never the code, never vLLM
-    r = client.post("/api/local/pair", headers={"Origin": HOSTED, "X-Bird-Pair": CODE})
+    assert SECRET not in json.dumps(h) and "8000" not in json.dumps(h["bird_local"])  # never the secret, never vLLM
+    # the hosted origin alone, or the page's own origin, is not « paired »
+    assert client.get("/api/health", headers={"Origin": LOCAL_URL}).json()["bird_local"]["paired"] is False
+    r = client.post("/api/local/pair", headers={"Origin": HOSTED, "X-Bird-Pair": SECRET})
     assert r.status_code == 200 and r.json()["ok"] and r.json()["paired"] and r.json()["model"]
-    assert client.get("/api/health", headers={"X-Bird-Pair": CODE}).json()["bird_local"]["paired"] is True
+    assert SECRET not in r.text
+    assert client.get("/api/health", headers={"X-Bird-Pair": SECRET}).json()["bird_local"]["paired"] is True
 
 
 def test_cross_site_blind_calls_are_refused_but_signed_pictures_load(client):
@@ -202,7 +212,7 @@ def test_cross_site_blind_calls_are_refused_but_signed_pictures_load(client):
 
 def test_rate_limit(app):
     a = create_app(Settings(rate_limit=1000, demo_delay=0.0))
-    local.install(a, local.LocalConfig(code=CODE, port=PORT, origins=(HOSTED,), rate_per_minute=3))
+    local.install(a, local.LocalConfig(SECRET, port=PORT, origins=(HOSTED,), rate_per_minute=3))
     c = TestClient(a, base_url=LOCAL_URL)
     got = [c.get("/api/health").status_code for _ in range(5)]
     assert got == [200, 200, 200, 429, 429]
@@ -311,13 +321,38 @@ def test_vllm_command_is_loopback_and_has_no_secret():
     assert "key" not in cmd.lower() and "token" not in cmd.lower()
 
 
-def test_pairing_code_is_kept_with_owner_only_permissions(tmp_path):
+def test_pairing_secret_is_kept_with_owner_only_permissions(tmp_path):
     path = tmp_path / "bird" / "local.json"
-    a = local.load_or_create_code(path)
-    assert local.load_or_create_code(path) == a
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    b = local.load_or_create_code(path, rotate=True)
-    assert b != a and local.load_or_create_code(path) == b
+    a = local.load_or_create_secret(path)
+    assert local.secret_shape_ok(a) and local.load_or_create_secret(path) == a
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    assert json.loads(path.read_text()) == {"secret": a}
+    b = local.load_or_create_secret(path, rotate=True)
+    assert b != a and local.load_or_create_secret(path) == b
+    assert [p.name for p in path.parent.iterdir()] == ["local.json"]  # no temporary file left
+
+
+def test_a_secret_others_could_read_is_replaced(tmp_path):
+    path = tmp_path / "local.json"
+    path.write_text(json.dumps({"secret": SECRET}))
+    path.chmod(0o644)  # readable by every account: it may be known
+    got = local.load_or_create_secret(path)
+    assert got != SECRET and stat.S_IMODE(path.stat().st_mode) == 0o600
+    old = tmp_path / "old.json"  # an 8-character code of an earlier Bird local: replaced by a secret
+    old.write_text(json.dumps({"code": "ABCD-EFGH"}))
+    old.chmod(0o600)
+    assert local.secret_shape_ok(local.load_or_create_secret(old))
+
+
+def test_a_link_in_place_of_the_secret_file_is_not_followed(tmp_path):
+    target = tmp_path / "elsewhere.json"
+    target.write_text(json.dumps({"secret": SECRET}))
+    target.chmod(0o600)
+    path = tmp_path / "local.json"
+    path.symlink_to(target)
+    got = local.load_or_create_secret(path)
+    assert got != SECRET and not path.is_symlink()  # replaced by a file of its own (rename over the link)
+    assert json.loads(target.read_text()) == {"secret": SECRET}  # the link's target is untouched
 
 
 # ---------------------------------------------------------------- the command
@@ -376,13 +411,66 @@ def test_command_says_when_the_served_model_is_not_bird(capsys, monkeypatch):
     assert "pas un modèle Bird" not in capsys.readouterr().out
 
 
-def test_an_origin_added_with_allow_origin_still_pairs():
-    """Red-team finding: only Bird's own hosted chat (DEFAULT_ORIGINS) gets in without a code; a dev server added
-    with --allow-origin (anything served on localhost:3000) still needs it."""
+def load_command():
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("bird_local", Path(__file__).parents[1] / "scripts" / "bird_local.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_an_origin_added_with_allow_origin_pairs_like_the_hosted_chat():
+    """A dev server added with --allow-origin, like the hosted chat: the secret, never an exception."""
     a = create_app(Settings(rate_limit=1000, demo_delay=0.0, local_bird_port=PORT))
     dev = "http://localhost:3000"
-    local.install(a, local.LocalConfig(code=CODE, port=PORT, origins=local.clean_origins([HOSTED, dev])))
+    local.install(a, local.LocalConfig(SECRET, port=PORT, origins=local.clean_origins([HOSTED, dev])))
     c = TestClient(a, base_url=LOCAL_URL)
     assert chat(c, {"Origin": dev, "Sec-Fetch-Site": "same-site"}).status_code == 401
-    assert chat(c, {"Origin": dev, "X-Bird-Pair": CODE}).status_code == 200
-    assert chat(c, {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site"}).status_code == 200
+    assert chat(c, {"Origin": dev, "X-Bird-Pair": SECRET}).status_code == 200
+    assert chat(c, {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site"}).status_code == 401
+
+
+def test_the_links_carry_the_secret_in_their_fragment_only():
+    mod = load_command()
+    args = mod.parse_args([])
+    hosted, here = mod.links(args, SECRET)
+    assert hosted == f"{HOSTED}/#bird-local=8765:{SECRET}" and here == f"{LOCAL_URL}/#pair={SECRET}"
+    other = mod.parse_args(["--port", "9876"])
+    assert mod.links(other, SECRET)[0] == f"http://127.0.0.1:9876/#pair={SECRET}"  # the hosted chat: port 8765 only
+
+
+def test_link_prints_the_stored_secret_and_nothing_else(capsys, monkeypatch, tmp_path):
+    """``bird_local.py --link``: what install.sh / install.ps1 open at the end, read from the 0600 file (never
+    from bird.log): one line, no server started, no model checked."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    mod = load_command()
+    monkeypatch.setattr(local, "probe_vllm", lambda *a, **k: pytest.fail("--link checks no model server"))
+    assert mod.main(["--link"]) == 0
+    line = capsys.readouterr().out.strip()
+    secret = local.load_or_create_secret()
+    assert line == f"{HOSTED}/#bird-local=8765:{secret}"
+    assert mod.main(["--link", "--open-local"]) == 0
+    assert capsys.readouterr().out.strip() == f"{LOCAL_URL}/#pair={secret}"
+
+
+def test_the_secret_never_goes_to_a_log_or_the_command_line(capsys, monkeypatch, tmp_path):
+    """Started by the installer, the output goes to bird.log: the links are printed without their secret (the
+    installer reads it with --link). There is no option to pass a secret on the command line."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    mod = load_command()
+    with pytest.raises(SystemExit):
+        mod.parse_args(["--pairing-code", SECRET])
+    ok = local.VllmStatus(
+        True, "ok", "http://127.0.0.1:8000/v1", models=["adubrou/Bird-S-4B"], model="adubrou/Bird-S-4B"
+    )
+    monkeypatch.setattr(local, "probe_vllm", lambda *a, **k: ok)
+    monkeypatch.setattr(mod, "port_free", lambda port: True)
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: None)
+    assert mod.main(["--no-browser", "--skip-structured-check"]) == 0  # stdout is not a terminal here
+    out = capsys.readouterr().out
+    secret = local.load_or_create_secret()
+    assert secret not in out and "#bird-local=8765" in out and "--link" in out

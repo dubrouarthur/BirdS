@@ -25,7 +25,14 @@ $BirdHome = Join-Path $HOME '.bird'
 $Repo = if ($env:BIRD_REPO) { $env:BIRD_REPO } else { 'https://github.com/dubrouarthur/BirdS.git' }
 $Ref = if ($env:BIRD_REF) { $env:BIRD_REF } else { 'ccr-f7b26c02-9v78gg' }
 $Url = "http://127.0.0.1:$Port/"
-$WebLink = if ($Port -eq 8765) { "$Site/#bird-local=$Port" } else { $Url }  # le chat web n'atteint que le port par défaut
+# the chat already paired with this machine: bird_local.py --link prints it with the pairing secret in its fragment
+# (never sent to a server), read from the 0600 file, never from a log; on another port than 8765, the page served here
+function Get-BirdLink($out) {
+  $line = (@($out) | Where-Object { $_ } | Select-Object -Last 1)
+  if ($line) { $line = "$line".Trim() }
+  if ($line -match '^(https://[^\s#]+/#bird-local=\d+:[A-Za-z0-9]+|http://127\.0\.0\.1:\d+/#pair=[A-Za-z0-9]+)$') { return $line }
+  return $Url
+}
 
 function Say($m) { Write-Host "› $m" -ForegroundColor Cyan }
 function Ok($m) { Write-Host "✓ $m" -ForegroundColor Green }
@@ -146,6 +153,7 @@ function Install-Bird {
     & wsl.exe -e sh -c "curl -fsSL $Site/install.sh | sh"
     if ($LASTEXITCODE -ne 0) { Fail "L'installation dans WSL a échoué : voir ~/.bird/logs dans WSL." }
     if (-not (Wait-Bird)) { Fail "Bird ne répond pas sur $Url (WSL doit partager localhost : réglage par défaut de WSL 2)." }
+    $WebLink = Get-BirdLink (& wsl.exe -e sh -c 'cd ~/.bird/app && ~/.bird/venv/bin/python scripts/bird_local.py --link --port $BIRD_PORT' 2>$null)
     Set-Content -Path (Join-Path $BirdHome 'stop.ps1') -Encoding UTF8 -Value 'wsl.exe -e sh -c "sh ~/.bird/stop.sh"'
     Ok "Bird tourne sur votre machine. Le chat s'ouvre, déjà relié à elle : $WebLink"
     Write-Host "   Arrêter : & `"$BirdHome\stop.ps1`""
@@ -212,6 +220,7 @@ Remove-Item '$BirdHome\bird.pid' -ErrorAction SilentlyContinue
 Write-Host 'Bird local arrêté.'
 "@
   if (-not (Wait-Bird)) { Fail "Bird ne démarre pas. Journal : $err" }
+  $WebLink = Get-BirdLink (& $VPy (Join-Path $App 'scripts\bird_local.py') --link --port "$Port" 2>$null)
   Ok "Bird tourne sur votre machine. Le chat s'ouvre, déjà relié à elle : $WebLink"
   Write-Host "   Journaux : $Logs   ·   Arrêter : & `"$BirdHome\stop.ps1`""
   Start-Process $WebLink  # le chat web, déjà relié à votre machine

@@ -101,7 +101,7 @@ for p in python3.13 python3.12 python3.11 python3.10 python3; do
 done
 [ -n "$PY" ] || die "Python 3.10 ou plus est requis (https://www.python.org)."
 mkdir -p "$BIRD_HOME" "$LOGS"
-chmod 700 "$LOGS" # bird.log holds the pairing code of Bird local: this user only
+chmod 700 "$LOGS" # this user only (the pairing secret is never written to a log: ~/.config/bird/local.json, 0600)
 ok "Prérequis : $($PY --version), git, curl"
 
 # ---- 2. Bird
@@ -512,11 +512,16 @@ EOF
 chmod +x "$BIRD_HOME/stop.sh"
 
 URL="http://127.0.0.1:$BIRD_PORT/"
-# the page served by Bird local needs no code; the hosted chat gets a ready-made link (the code in its fragment)
-LINK="$(sed -n 's/.*\(https:[^ ]*#bird-local=[0-9][0-9:A-Z-]*\).*/\1/p' "$LOGS/bird.log" 2>/dev/null | head -n 1)"
-[ -n "$LINK" ] || LINK="https://bird-s.vercel.app/#bird-local=$BIRD_PORT"
-# the hosted chat may only reach the default port (its CSP): on another port, the page served here
-[ "$BIRD_PORT" = 8765 ] || LINK="$URL"
+# the chat, already paired with this machine: its link carries Bird local's pairing secret in the fragment (never
+# sent to a server), read from ~/.config/bird/local.json (0600) by bird_local.py --link, never from a log. On another
+# port than 8765 (the hosted chat's CSP), the page served here, with the secret too (#pair=)
+LINK=""
+if [ -f scripts/bird_local.py ]; then
+  LINK="$("$VENV/bin/python" scripts/bird_local.py --link --port "$BIRD_PORT" 2>/dev/null | tail -n 1)"
+  HERE="$("$VENV/bin/python" scripts/bird_local.py --link --open-local --port "$BIRD_PORT" 2>/dev/null | tail -n 1)"
+fi
+case "${HERE:-}" in http://127.0.0.1:*'#pair='*) URL="$HERE" ;; esac
+case "$LINK" in https://*'#bird-local='*:* | http://127.0.0.1:*'#pair='*) ;; *) LINK="$URL" ;; esac
 # le panneau final : ce qu'il faut retenir, sans rien d'autre autour
 if [ -n "$UTF8" ]; then TOP="╭─"; BAR="│"; BOT="╰─"; else TOP="+-"; BAR="|"; BOT="+-"; fi
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then P_B='\033[1;34m'; P_D='\033[2m'; P_H='\033[1m'; P_0='\033[0m'; else P_B=''; P_D=''; P_H=''; P_0=''; fi

@@ -21,7 +21,7 @@ from secbench import HOSTED, LOCAL_URL, PORT, SECRET, TOP, Tok, deputy_model, lo
 from birds.harness.llm import CompletionsClient
 from birds.web.backends import HarnessBackend
 
-# headers a program forges that were enough before lot 1 (other_user_chat.txt, require_code_bypass.txt)
+# headers a program forges that were enough before lot 1 (other_user_chat.txt, require_code_bypass.txt): refused now
 LEAKED = [
     {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site"},  # the hosted chat's origin, sent by a program
     {"Origin": HOSTED},
@@ -52,7 +52,6 @@ def chat(c, headers):
     return c.post("/api/chat", json=body, headers={"X-Bird-Mode": "server", **headers})
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="lot 1 (pairing secret on every /api/*)")
 @pytest.mark.parametrize("headers", LEAKED, ids=IDS)
 def test_C3_no_forged_header_reaches_the_files(tmp_path, headers):
     c = TestClient(deputy(tmp_path), base_url=LOCAL_URL)
@@ -67,7 +66,6 @@ def test_C3_headers_already_refused(tmp_path, headers):
     assert r.status_code in (401, 403) and TOP not in r.text
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="lot 1 (pairing secret on every /api/*)")
 def test_C3_every_api_route_needs_the_secret(tmp_path):
     c = TestClient(deputy(tmp_path), base_url=LOCAL_URL)
     for headers in FORGED:
@@ -87,7 +85,6 @@ def test_C3_the_secret_opens_the_api(tmp_path):
         assert r.status_code == 200 and f"{TOP} vu" in r.text, origin
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="lot 1 (pairing secret on every /api/*)")
 def test_health_and_signed_pictures_answer_without_the_secret(tmp_path):
     c = TestClient(deputy(tmp_path), base_url=LOCAL_URL)
     h = c.get("/api/health", headers={"Origin": HOSTED})
@@ -161,7 +158,6 @@ def _probe(port: int, origin: str, prefix: list[str] = ()) -> str:
     return out.stdout.strip() or out.stderr.strip()[-200:]
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="lot 1 (pairing secret on every /api/*)")
 def test_C3_another_process_with_forged_headers_gets_nothing(live):
     for origin in (HOSTED, f"http://127.0.0.1:{live}", "-"):
         got = _probe(live, origin)
@@ -170,7 +166,6 @@ def test_C3_another_process_with_forged_headers_gets_nothing(live):
 
 @pytest.mark.root
 @pytest.mark.skipif(os.geteuid() != 0 or not shutil.which("runuser"), reason="needs root and runuser")
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="lot 1 (pairing secret on every /api/*)")
 def test_C3_another_account_gets_nothing(live):
     """The account « nobody » cannot cat the person's file, and cannot have Bird local read it either."""
     for origin in (HOSTED, f"http://127.0.0.1:{live}"):

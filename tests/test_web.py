@@ -735,7 +735,8 @@ def test_static_payload_budget():
     # every deliverable, read-only old versions, the ghost chip row: +30 kB raw)
     # and lot 3 (lazy loading, export / import, the settings and footprint rework: ~+20 kB raw); the first screen
     # itself got lighter: the canvas, widgets, charts and editor are loaded on first need (lazy.js)
-    assert total < 1_860_000, f"static payload is {total} bytes"  # measured 1 836 179 (lots 1 to 3, 28/11/2026)
+    # and Bird local's pairing secret (the « collez le lien » card and dialog, the link parsing: +2 kB raw)
+    assert total < 1_865_000, f"static payload is {total} bytes"  # measured 1 861 990 (security lot 1, 29/11/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1480,9 +1481,11 @@ def test_install_script_is_served_as_plain_text_and_binds_locally():
     body = r.text
     assert body.startswith("#!/bin/sh") and "set -eu" in body
     assert "--host 127.0.0.1" in body and "0.0.0.0" not in body
-    # the logs hold the pairing code printed by scripts/bird_local.py: other users of the machine cannot read them
-    assert 'chmod 700 "$LOGS"' in body
+    assert 'chmod 700 "$LOGS"' in body  # this user only
     assert "HF_TOKEN=" not in body.replace("HF_TOKEN        jeton", "")
+    # the link it opens carries Bird local's pairing secret, read with bird_local.py --link (the 0600 file), never
+    # scraped from bird.log (the secret is never written there)
+    assert "scripts/bird_local.py --link" in body and "#bird-local=[0-9]" not in body
 
 
 def test_windows_installer_is_served_and_keeps_secrets_off_command_lines():
@@ -1493,6 +1496,9 @@ def test_windows_installer_is_served_and_keeps_secrets_off_command_lines():
     body = r.text
     assert "WSLENV" in body and "HF_TOKEN/u" in body and "HF_TOKEN='" not in body
     assert "127.0.0.1" in body and "0.0.0.0" not in body and "--no-browser" in body
+    # the chat it opens is already paired: the link from bird_local.py --link (secret in the fragment), both paths
+    assert body.count("--link --port") == 2 and body.count("Get-BirdLink (") == 2
+    assert "#bird-local=$Port\"" not in body  # never a code-less link any more
 
 
 def test_installers_open_with_the_ascii_bird():
