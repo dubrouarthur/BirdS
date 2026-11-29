@@ -1062,7 +1062,8 @@ class Agent:
             if reflexion == "auto":
                 picker = threading.Thread(
                     target=lambda: box.update(c=reflex.decide(self.llm, self.tok, req, lang=run.lang,
-                                                          cache_salt=cfg.cache_salt)),
+                                                          cache_salt=cfg.cache_salt,
+                                                          levels=getattr(cfg, "reflexion_levels", None))),
                     daemon=True,
                 )  # fmt: skip
                 picker.start()
@@ -1071,7 +1072,9 @@ class Agent:
             plan = router.plan_turn(self, req, history, attached=attached, lang=run.lang, deadline=deadline)
             if picker is not None:
                 picker.join(timeout=reflex.BUDGET_S * 1.5 + 0.5)
-                choice = box.get("c") or reflex.Choice(reflex.hint_level(req), "hint", reflex.BUDGET_S, None, "join_timeout")
+                choice = box.get("c") or reflex.Choice(
+                    reflex.auto_within(reflex.hint_level(req), getattr(cfg, "reflexion_levels", None)), "hint",
+                    reflex.BUDGET_S, None, "join_timeout")  # fmt: skip
                 if choice.usage:
                     run.usage.append({**choice.usage, "kind": "reflexion"})
             if plan.decision is not None:
@@ -1202,8 +1205,8 @@ class Agent:
             self._think_chars, self._extra_tokens = (lvl.think_chars or None), lvl.think_tokens
             if not rinfo:
                 if hooks.on_reflexion:
-                    hooks.on_reflexion({"level": lvl.key, "auto": choice.source in ("model", "hint")})
-                rinfo = {"level": lvl.key, "auto": choice.source in ("model", "hint"), "source": choice.source,
+                    hooks.on_reflexion({"level": lvl.key, "auto": choice.source in ("model", "hint", "local")})
+                rinfo = {"level": lvl.key, "auto": choice.source in ("model", "hint", "local"), "source": choice.source,
                          "decide": choice.meta(), "think_chars": 0, "cut": None, "rounds": 0, "corrected": False,
                          "reviewed": False, "review_changed": False, "checks": {}}  # fmt: skip
         reasonings: list[str] = []

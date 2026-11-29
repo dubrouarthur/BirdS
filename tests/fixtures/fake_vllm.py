@@ -1,6 +1,7 @@
 """A tiny OpenAI-compatible server standing in for vLLM in tests (stdlib only, loopback only).
 
-  python tests/fixtures/fake_vllm.py --port 8399 [--model adubrou/Bird-S-4B] [--structured]
+  python tests/fixtures/fake_vllm.py --port 8399 [--model adubrou/Bird-S-4B] [--structured] [--max-model-len 8192]
+                                      [--n-ctx 8192]
 
 GET /v1/models lists one model; POST /v1/completions and /v1/chat/completions stream (SSE) or return one JSON answer
 with a fixed French sentence and usage counts. With --structured, a request carrying ``structured_outputs`` gets the
@@ -17,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ANSWER = "Bonjour ! Ici Bird, qui tourne sur votre machine : vos messages restent chez vous."
 
 
-def make_handler(model: str, structured: bool):
+def make_handler(model: str, structured: bool, max_model_len: int | None = None, n_ctx: int | None = None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):  # quiet
             pass
@@ -32,7 +33,10 @@ def make_handler(model: str, structured: bool):
 
         def do_GET(self):
             if self.path.rstrip("/") == "/v1/models":
-                return self._json(200, {"object": "list", "data": [{"id": model, "object": "model"}]})
+                entry = {"id": model, "object": "model", **({"max_model_len": max_model_len} if max_model_len else {})}
+                return self._json(200, {"object": "list", "data": [entry]})
+            if self.path.rstrip("/") == "/props" and n_ctx:  # llama.cpp's server: the context per slot
+                return self._json(200, {"default_generation_settings": {"n_ctx": n_ctx}, "total_slots": 1})
             self._json(404, {"error": "not found"})
 
         def do_POST(self):
@@ -73,8 +77,11 @@ def main() -> None:
     p.add_argument("--port", type=int, default=8399)
     p.add_argument("--model", default="adubrou/Bird-S-4B")
     p.add_argument("--structured", action="store_true")
+    p.add_argument("--max-model-len", type=int, default=None, help="vLLM: the context in /v1/models")
+    p.add_argument("--n-ctx", type=int, default=None, help="llama.cpp: the context in /props")
     a = p.parse_args()
-    ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(a.model, a.structured)).serve_forever()
+    handler = make_handler(a.model, a.structured, a.max_model_len, a.n_ctx)
+    ThreadingHTTPServer(("127.0.0.1", a.port), handler).serve_forever()
 
 
 if __name__ == "__main__":

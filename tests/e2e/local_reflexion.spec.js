@@ -1,0 +1,313 @@
+// Bird local's Mode Réflexion fitted to the model server (birds/harness/capacity.py), end to end: a fake vLLM that
+// says « max_model_len 8192 » (the installer's FP8 mode), scripts/bird_local.py in front of it, the hosted page in
+// Bird local mode with « Chouette » chosen earlier.
+//   node tests/e2e/local_reflexion.spec.js        (ports 8398, 8765, 9418; starts and stops its servers)
+//   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/local_reflexion.spec.js
+// Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
+// Checks: /api/health of Bird local says context 8192 and levels Colibri, Hirondelle; the pill falls back to « Auto »
+// with one quiet line; the slider greys out Faucon, Chouette, Albatros with « Indisponible sur ce modèle local :
+// contexte 8 k » on hover and in the hint; a turn sends « auto » to the machine; back on the hosted model the
+// person's own Chouette comes back. FR and EN, light and dark, 360 px and 1280 px; no CSP error, no third party,
+// no horizontal scroll. Screenshots (look at them).
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const path = require("path");
+const fs = require("fs");
+const http = require("http");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const PY = process.env.PYTHON || path.join(ROOT, ".venv", "bin", "python");
+const OUT = process.env.SHOTS || path.join(__dirname, "shots");
+const ONLY = process.env.ONLY || "";
+const HOSTED = "http://127.0.0.1:9418";
+const LOCAL = "http://127.0.0.1:8765";
+const CODE = "K7QM-W4XD";
+fs.mkdirSync(OUT, { recursive: true });
+const HOME = path.join(OUT, ".home-lref");
+fs.mkdirSync(HOME, { recursive: true });
+
+const CONFIGS = [
+  {
+    name: "m360-light",
+    lang: "fr",
+    viewport: { width: 360, height: 780 },
+    deviceScaleFactor: 2,
+    colorScheme: "light",
+    isMobile: true,
+    hasTouch: true,
+  },
+  {
+    name: "m360-dark-en",
+    lang: "en",
+    viewport: { width: 360, height: 780 },
+    deviceScaleFactor: 2,
+    colorScheme: "dark",
+    isMobile: true,
+    hasTouch: true,
+  },
+  {
+    name: "desk-light-en",
+    lang: "en",
+    viewport: { width: 1280, height: 900 },
+    colorScheme: "light",
+  },
+  {
+    name: "desk-dark",
+    lang: "fr",
+    viewport: { width: 1280, height: 900 },
+    colorScheme: "dark",
+  },
+].filter((c) => !ONLY || c.name.includes(ONLY));
+
+const procs = [];
+function start(args, name) {
+  const env = {
+    ...process.env,
+    XDG_CONFIG_HOME: path.join(HOME, ".cfg"),
+    BIRD_HOME: path.join(HOME, ".bird"),
+    HOME,
+  };
+  const p = spawn(PY, args, {
+    cwd: ROOT,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  p.log = "";
+  p.stdout.on("data", (d) => (p.log += d));
+  p.stderr.on("data", (d) => (p.log += d));
+  p.name = name;
+  procs.push(p);
+  return p;
+}
+async function waitUp(url, ms = 30000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const ok = await new Promise((res) =>
+      http
+        .get(url, (r) => (r.resume(), res(r.statusCode < 500)))
+        .on("error", () => res(false)),
+    );
+    if (ok) return;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`not up: ${url}`);
+}
+const getJson = (url, headers = {}) =>
+  new Promise((res, rej) =>
+    http
+      .get(url, { headers }, (r) => {
+        let b = "";
+        r.on("data", (d) => (b += d));
+        r.on("end", () => res(JSON.parse(b)));
+      })
+      .on("error", rej),
+  );
+
+const problems = [];
+function watch(page, name, chats) {
+  page.on("request", (r) => {
+    const u = r.url();
+    if (
+      !/^http:\/\/(127\.0\.0\.1|localhost):/.test(u) &&
+      !u.startsWith("data:") &&
+      !u.startsWith("blob:")
+    )
+      problems.push(`${name}: third-party request ${u}`);
+    if (u.endsWith("/api/chat"))
+      chats.push({ url: u, body: JSON.parse(r.postData() || "{}") });
+  });
+  page.on("console", (m) => {
+    const text = m.text();
+    if (
+      /ERR_CONNECTION_REFUSED|Failed to load resource|Failed to fetch/.test(
+        text,
+      )
+    )
+      return;
+    if (m.type() === "error" || /Content Security Policy|Refused/.test(text))
+      problems.push(`${name}: console ${m.type()}: ${text}`);
+  });
+  page.on("pageerror", (e) => problems.push(`${name}: pageerror ${e.message}`));
+}
+async function noHScroll(page, name, where) {
+  const over = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+  if (over > 1)
+    problems.push(`${name}: horizontal scroll ${over}px on ${where}`);
+}
+const init = ([prefs, choice]) => {
+  if (sessionStorage.getItem("e2e.init")) return;
+  sessionStorage.setItem("e2e.init", "1");
+  localStorage.setItem("bird.prefs", prefs);
+  localStorage.setItem("bird.reflexion", choice);
+};
+const prefs = (lang, extra = {}) =>
+  JSON.stringify({
+    lang,
+    theme: "system",
+    welcomed: true,
+    thinking: true,
+    thinkingV: 2,
+    ...extra,
+  });
+
+(async () => {
+  start(
+    [
+      "tests/fixtures/fake_vllm.py",
+      "--port",
+      "8398",
+      "--structured",
+      "--max-model-len",
+      "8192",
+    ],
+    "fake_vllm",
+  );
+  start(["scripts/serve.py", "--demo", "--port", "9418"], "hosted");
+  await waitUp("http://127.0.0.1:8398/v1/models");
+  await waitUp(`${HOSTED}/api/health`);
+  start(["scripts/bird_local.py", "--vllm-url", "http://127.0.0.1:8398/v1", "--no-browser", "--pairing-code", CODE,
+    "--allow-origin", HOSTED, "--trust-origin", HOSTED, "--port", "8765", "--lang", "fr"], "bird_local"); // prettier-ignore
+  await waitUp(`${LOCAL}/api/health`);
+  const browser = await chromium.launch();
+  try {
+    // the server says what it measured (paired: the page served here, or the code)
+    const h = await getJson(`${LOCAL}/api/health`, {
+      "X-Bird-Pair": CODE,
+      Host: "127.0.0.1:8765",
+    });
+    const lm = h.local_model || {};
+    if (
+      lm.context !== 8192 ||
+      JSON.stringify(lm.levels) !== '["colibri","hirondelle"]' ||
+      lm.agent !== false
+    )
+      problems.push(`health local_model: ${JSON.stringify(lm)}`);
+    const log = procs.find((p) => p.name === "bird_local").log;
+    if (!/contexte 8 192 jetons/.test(log))
+      problems.push(`bird_local console: no context line (${log.slice(-400)})`);
+
+    for (const cfg of CONFIGS) {
+      const { name, lang, ...opts } = cfg;
+      const ctx = await browser.newContext({
+        ...opts,
+        locale: lang === "en" ? "en-GB" : "fr-FR",
+        timezoneId: "Europe/Paris",
+      });
+      await ctx.addInitScript(init, [
+        prefs(lang, { mode: "local" }),
+        "chouette",
+      ]);
+      const page = await ctx.newPage();
+      const chats = [];
+      watch(page, name, chats);
+      await page.goto(HOSTED, { waitUntil: "networkidle" });
+      await page
+        .waitForSelector("#btn-model.is-local", { timeout: 15000 })
+        .catch(() => problems.push(`${name}: not in Bird local`));
+      await page.waitForFunction(() => document.getElementById("rf-button")?.dataset.level === "auto", null, { timeout: 8000 })
+        .catch(async () => problems.push(`${name}: pill « ${await page.locator("#rf-button").getAttribute("data-level")} », not auto`)); // prettier-ignore
+      const said =
+        lang === "en"
+          ? /reasoning fitted to your card/
+          : /réflexion adaptée à votre carte/;
+      const toastText = await page
+        .locator(".toast")
+        .allInnerTexts()
+        .catch(() => []);
+      if (!toastText.some((x) => said.test(x)))
+        problems.push(
+          `${name}: no quiet line on the switch (${toastText.join(" | ")})`,
+        );
+      await page.screenshot({ path: path.join(OUT, `lref-home-${name}.png`) });
+
+      // the slider: three birds out of reach, their reason on hover and in the hint
+      await page.click("#rf-button");
+      await page.waitForSelector("#rf-menu:not([hidden])");
+      const off = await page
+        .locator("#rf-menu .rf-tick.rf-off")
+        .evaluateAll((els) => els.map((e) => e.dataset.level));
+      if (JSON.stringify(off) !== '["faucon","chouette","albatros"]')
+        problems.push(`${name}: greyed ${off}`);
+      const why =
+        lang === "en"
+          ? /Not available on this local model: 8 k context/
+          : /Indisponible sur ce modèle local\s:\scontexte 8\sk/;
+      const title = await page
+        .locator('#rf-menu .rf-tick[data-level="chouette"]')
+        .getAttribute("title");
+      if (!why.test(title || ""))
+        problems.push(`${name}: tick title « ${title} »`);
+      if (!(await page.locator("#rf-local-note").isVisible()))
+        problems.push(`${name}: no note in the slider`);
+      await page.locator('#rf-menu .rf-tick[data-level="chouette"]').click({ force: true }); // aria-disabled: still answers with its reason
+      const hint = await page.locator("#rf-now-hint").innerText();
+      if (!why.test(hint)) problems.push(`${name}: hint « ${hint} »`);
+      const level = await page.locator("#rf-button").getAttribute("data-level");
+      if (level !== "hirondelle")
+        problems.push(`${name}: a click on Chouette gave ${level}`);
+      await noHScroll(page, name, "reflexion menu");
+      await page.waitForTimeout(600); // the popover's rise and the bird's flight are over
+      await page.screenshot({ path: path.join(OUT, `lref-menu-${name}.png`) });
+      // back to Auto, then a turn: « auto » goes to the machine
+      await page.locator("#rf-auto").click();
+      await page.keyboard.press("Escape");
+      await page.fill("#composer-input", lang === "en" ? "Hello" : "Bonjour");
+      await page.press("#composer-input", "Enter");
+      await page.waitForSelector("#btn-send:not([hidden])", { timeout: 60000 });
+      const sent = chats.at(-1);
+      if (
+        !sent ||
+        !sent.url.startsWith(LOCAL) ||
+        sent.body.reflexion !== "auto"
+      )
+        problems.push(
+          `${name}: turn sent ${JSON.stringify(sent && { url: sent.url, r: sent.body.reflexion })}`,
+        );
+      const answer = await page.locator(".turn-bird").last().innerText();
+      if (!/votre machine/.test(answer))
+        problems.push(`${name}: answer « ${answer.slice(0, 80)} »`);
+      await page.screenshot({ path: path.join(OUT, `lref-turn-${name}.png`) });
+      await ctx.close();
+
+      // the hosted model again: the person's Chouette comes back (stored, never overwritten by the fallback)
+      const ctx2 = await browser.newContext({
+        ...opts,
+        locale: lang === "en" ? "en-GB" : "fr-FR",
+        timezoneId: "Europe/Paris",
+      });
+      await ctx2.addInitScript(init, [prefs(lang), "chouette"]);
+      const p2 = await ctx2.newPage();
+      watch(p2, `${name}-hosted`, []);
+      await p2.goto(HOSTED, { waitUntil: "networkidle" });
+      const back = await p2.locator("#rf-button").getAttribute("data-level");
+      if (back !== "chouette")
+        problems.push(
+          `${name}: hosted model shows ${back}, not the person's Chouette`,
+        );
+      await p2.click("#rf-button");
+      if (await p2.locator("#rf-menu .rf-tick.rf-off").count())
+        problems.push(`${name}: hosted model greys birds out`);
+      if (await p2.locator("#rf-local-note").isVisible())
+        problems.push(`${name}: hosted model shows the local note`);
+      await ctx2.close();
+    }
+  } catch (e) {
+    problems.push(`crash: ${e.stack || e}`);
+  } finally {
+    await browser.close();
+    for (const p of procs) if (p.exitCode === null) p.kill("SIGTERM");
+  }
+  if (problems.length) {
+    for (const p of procs)
+      if (p.log.trim()) console.error(`--- ${p.name}\n${p.log.slice(-1500)}`);
+    console.error(problems.join("\n"));
+    process.exit(1);
+  }
+  console.log(
+    `local_reflexion e2e: OK (${CONFIGS.length} configs), shots in ${OUT}`,
+  );
+})();

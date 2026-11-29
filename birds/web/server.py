@@ -686,11 +686,22 @@ def create_app(
             **({"search": probe} if (probe := _search_probe(s)) is not None else {}),
         }
 
+    def local_fit(mode: str):
+        """Bird local's policy for this turn (birds.harness.capacity.Fit), or None: the hosted deployment, the demo."""
+        cap = getattr(getattr(app.state, "bird_local", None), "capacity", None)
+        return cap.fit() if cap is not None and mode == "server" else None
+
     def public_health(request: Request) -> dict:
         shown = server if server is not None else demo
         local = getattr(app.state, "bird_local", None)  # this process IS a Bird local (scripts/bird_local.py)
+        paired = bool(getattr(request.state, "bird_local_paired", False))
+        cap = getattr(local, "capacity", None)
+        if cap is not None:
+            cap.refresh()  # the context again after a restart of the model server (background, at most every 30 s)
         return {
-            **({"bird_local": local.public(bool(getattr(request.state, "bird_local_paired", False)))} if local else {}),
+            **({"bird_local": local.public(paired)} if local else {}),
+            # what the model server can hold: the Mode Réflexion levels it allows (birds/harness/capacity.py)
+            **({"local_model": cap.public()} if cap is not None and paired else {}),
             # the hosted page may look for a Bird local on this machine (its default port); None: not offered
             "local_bird": {"offered": True} if s.local_bird_port and not local else None,
             "model_label": s.model_label,
@@ -1081,6 +1092,25 @@ def create_app(
 
         from birds.harness import reflexion as reflexion_mod
 
+        # Bird local (birds/harness/capacity.py): what the person's model server can hold decides the levels offered.
+        # A level it cannot hold comes down to the nearest allowed, « auto » chooses among the allowed ones, the Mode
+        # Agent team waits for a server that holds it, the history is bounded to the context. Nothing without Bird local.
+        fitted = local_fit(mode)
+        reflexion_levels = history_cap = None
+        agent_mode = body.agent
+        if fitted is not None:
+            from birds.harness import capacity
+
+            reflexion_levels = fitted.levels
+            if body.reflexion is not None:
+                body.reflexion = capacity.within(body.reflexion, fitted.levels)
+            if not fitted.agent and body.agent_plan is None and body.agent_slice is None:
+                agent_mode = "off"
+            history_cap = capacity.history_budget(
+                fitted, body.reflexion or ("hirondelle" if body.thinking else "colibri"), max_tokens=s.max_tokens,
+                history_tokens=s.history_tokens, msg_cap_tokens=s.history_msg_tokens,
+            )  # fmt: skip
+
         # a chosen bird sets the reasoning switch the rest of the app reads; « auto » reasons unless Bird picks
         # Colibri (decided in the run, reflexion.decide)
         thinking = body.thinking if body.reflexion is None else body.reflexion == "auto" or (
@@ -1096,13 +1126,15 @@ def create_app(
             conv_lang=body.conv_lang,
             conversation_id=body.conversation_id,
             tz=str(widgets_mod.tz_or_default(body.tz)),
-            agent=body.agent,
+            agent=agent_mode,
             agent_flow=body.agent_flow,
             agent_plan=agent_plan,
             agent_slice=agent_slice,
             agent_notes=[n.model_dump() for n in body.agent_notes],
             reflexion=body.reflexion,
             canvas=canvas_in,
+            reflexion_levels=reflexion_levels,
+            history_cap=history_cap,
         )
 
         loop = asyncio.get_running_loop()

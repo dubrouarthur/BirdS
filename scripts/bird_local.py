@@ -87,6 +87,14 @@ FR_EN = {
         "Web search          Wikipedia only. For the whole web, start again with BIRD_SEARXNG_URL\n"
         "                      (your SearXNG instance) or BIRD_BRAVE_API_KEY.",
     ),
+    "capacity": (
+        "Réflexion           contexte {ctx} jetons, {speed} : Auto, {levels} ; {agent}",
+        "Reasoning           context {ctx} tokens, {speed}: Auto, {levels}; {agent}",
+    ),
+    "speed": ("{n} jetons/s", "{n} tokens/s"),
+    "speed_later": ("débit mesuré au premier échange", "speed measured at the first exchange"),
+    "agent_yes": ("Mode Agent possible", "Mode Agent available"),
+    "agent_no": ("Mode Agent non proposé sur ce modèle local", "Mode Agent not offered on this local model"),
     "stop": (
         "Ctrl+C pour arrêter. Vos conversations restent sur cette machine.",
         "Ctrl+C to stop. Your conversations stay on this machine.",
@@ -132,6 +140,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--grid-intensity", type=float, default=None, metavar="G_PER_KWH", help="your grid, g CO2e/kWh")
     p.add_argument("--lang", choices=("fr", "en"), default="fr")
     p.add_argument("--skip-structured-check", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--skip-speed-check", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
     if not 1024 <= args.port <= 65535:
         p.error("--port must be between 1024 and 65535")
@@ -181,14 +190,40 @@ def build(args: argparse.Namespace, status: local.VllmStatus, code: str):
         local_bird_port=args.port,
     )
     app = create_app(s)
+    capacity = measure(app, s, status, args)
     cfg = local.LocalConfig(
         code=code, port=args.port, origins=args.origins, vllm_url=status.base_url, model=status.model,
         structured=status.structured, measured=args.measure_gpu, require_code=args.require_code,
         trusted=local.DEFAULT_ORIGINS + tuple(o for o in args.trust_origin if o in args.origins),
-        folders_file=folders_file(),
+        folders_file=folders_file(), capacity=capacity,
     )  # fmt: skip
     local.install(app, cfg)
     return app
+
+
+def measure(app, s, status: local.VllmStatus, args: argparse.Namespace):
+    """What the model server can hold (birds.harness.capacity): its context (vLLM max_model_len, llama.cpp n_ctx)
+    and its decode speed (one short generation), so Mode Réflexion offers only the levels it can run."""
+    from birds.harness.capacity import LocalModel
+
+    cap = LocalModel(status.base_url, status.model, os.environ.get("BIRD_LOCAL_VLLM_KEY") or None,
+                     max_tokens=s.max_tokens, max_seconds=s.max_seconds)  # fmt: skip
+    cap.probe_context()
+    llm = getattr(getattr(app.state, "server_backend", None), "llm", None)
+    if llm is not None and hasattr(llm, "generate"):
+        cap.attach(llm)
+        if not args.skip_speed_check:
+            cap.probe_speed()
+    return cap
+
+
+def capacity_line(cap, lang: str) -> str:
+    f = cap.fit()
+    names = ", ".join(n.capitalize() for n in f.levels)
+    ctx = f"{f.context:,}".replace(",", " ") if f.context else "?"
+    speed = say("speed", lang, n=f"{f.speed:.0f}") if f.speed else say("speed_later", lang)
+    agent = say("agent_yes" if f.agent else "agent_no", lang)
+    return say("capacity", lang, ctx=ctx, speed=speed, levels=names, agent=agent)
 
 
 def folders_file() -> Path:
@@ -296,6 +331,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("  " + say("search_wiki", lang))
     print("  " + folders_line(lang))
+    cap = getattr(app.state.bird_local, "capacity", None)
+    if cap is not None:
+        print("  " + capacity_line(cap, lang))
     print(f"\n  {say('stop', lang)}\n{bar}\n", flush=True)
     if not args.no_browser:
         # the person stays on Bird's web page, already connected to this machine (or the page served here)

@@ -179,6 +179,20 @@ Sur Bird local, l'énergie est **estimée pour votre machine** à partir des tok
 comme sur le déploiement), ou **mesurée** sur votre carte graphique avec `--measure-gpu` (échantillonnage nvidia-smi).
 La page Empreinte le dit en une ligne ; `--grid-intensity` donne les émissions de votre réseau électrique.
 
+## Réflexion adaptée au modèle local
+
+Bird local lit ce que le serveur du modèle peut tenir, au démarrage puis à chaque reconnexion : le contexte (vLLM
+`/v1/models` → `max_model_len` ; llama.cpp `/props` → `n_ctx`) et le débit (une courte génération au démarrage, puis
+chaque vraie génération). Une seule table, calculée à partir des budgets du harnais (`birds/harness/capacity.py`,
+`scripts/local_levels.py`), dit quels oiseaux du Mode Réflexion tiennent : contexte 4 096 → Colibri ; 8 192 → Colibri,
+Hirondelle ; 12 288 → + Faucon, Chouette ; 16 384 et un débit d'au moins 34 jetons/s → les cinq et le Mode Agent.
+« Auto » choisit seulement parmi eux. Le serveur applique la politique (niveau ramené au plus proche permis, Mode Agent
+non déclenché, historique borné au contexte) ; la page passe sur « Auto » avec une ligne discrète (« Bird local :
+réflexion adaptée à votre carte »), grise les oiseaux hors de portée avec la raison au survol et dans l'aide
+(« Indisponible sur ce modèle local : contexte 8 k »), et rend le choix de la personne en revenant au modèle hébergé.
+`/api/health` le dit (`local_model` : `context`, `tokens_per_s`, `levels`, `agent`, `off`). Mesures :
+`docs/measures/local-reflexion-2026-11-29.md`.
+
 ## Quand Bird local ne répond pas
 
 Le chat ne montre jamais d'erreur brute : une carte « Bird local ne répond pas » donne les trois étapes (commandes à
@@ -203,6 +217,10 @@ planter sur une console cp1252.
   empreinte, déconnexion, page servie localement, arrêt en cours de conversation ; « Mon ordinateur » (refus de
   `/etc`, ajout d'un dossier de test, suggestion Documents, puce « 2 dossiers », retrait ; rien sur le chat hébergé
   seul) ; captures 360/1280, clair/sombre.
+- `tests/test_local_capacity.py` : table, seuils, ramenée au plus proche, « Auto » restreint, historique borné, contexte
+  vLLM et llama.cpp simulés, débit, reconnexion, `/api/health`, rien de changé sans Bird local ;
+  `tests/js/reflexion-local.test.mjs` : limites, repli sur « Auto », curseur grisé et raison ;
+  `tests/e2e/local_reflexion.spec.js` : faux vLLM à 8 192, page hébergée en Bird local, FR/EN, clair/sombre, 360/1280.
 - `tests/test_local_folders.py` : validation des chemins (système, secrets, WSL, Windows, macOS, liens), persistance
   0600, API derrière la garde, `--folder`, absence totale côté hébergé. `tests/js/folders.test.mjs` : affichage,
   appels, refus, parité FR/EN.
@@ -235,6 +253,13 @@ lock after 8 wrong codes a minute, the right code included); the code is kept in
 sees a local conversation, not even from a new tab without the code (it asks the machine, which asks for the code).
 A model server down behind Bird local gets its own card with the `vllm serve` command; Safari users are told to open
 http://127.0.0.1:8765 directly. Energy is estimated for your machine from tokens, or measured with `--measure-gpu`.
+
+Reasoning fitted to the local model: Bird local reads what the model server holds (vLLM `max_model_len`, llama.cpp
+`n_ctx`, the decode speed) at start and at each reconnection; one table computed from the harness's budgets
+(`birds/harness/capacity.py`) gives the birds it can run: 4 096 → Hummingbird; 8 192 → + Swallow; 12 288 → + Falcon,
+Owl; 16 384 at 34 tokens/s or more → all five and Mode Agent. « Auto » picks among them; the server applies it; the page
+switches to « Auto » with one quiet line, greys out the others with their reason, and gives the person's own choice
+back on the hosted model.
 
 My computer · beta: Settings → « My computer » (only when the chat is linked to Bird local, or on the page it serves)
 lists the folders Bird may read, **read only**, with nothing leaving the computer; « Add a folder » takes a full path

@@ -105,10 +105,24 @@ def level(key: str) -> Level:
 # ---------------------------------------------------------------- Auto: the model decides
 
 
-def schema() -> dict:
+def auto_levels(levels=None) -> tuple[str, ...]:
+    """The levels « Auto » may choose: all four, or those a Bird local's model server can hold (capacity.py)."""
+    return tuple(k for k in AUTO_LEVELS if levels is None or k in levels) or ("colibri",)
+
+
+def auto_within(key: str, levels=None) -> str:
+    """``key`` if allowed, else the nearest allowed level below it (the order of the birds)."""
+    allowed = auto_levels(levels) if levels is not None else AUTO_LEVELS
+    if key in allowed:
+        return key
+    below = [k for k in allowed if KEYS.index(k) <= KEYS.index(key)] if key in KEYS else []
+    return below[-1] if below else allowed[0]
+
+
+def schema(levels=None) -> dict:
     return {
         "type": "object",
-        "properties": {"level": {"type": "string", "enum": list(AUTO_LEVELS)}},
+        "properties": {"level": {"type": "string", "enum": list(auto_levels(levels))}},
         "required": ["level"],
         "additionalProperties": False,
     }
@@ -210,7 +224,7 @@ def hint_level(text: str) -> str:
 @dataclass
 class Choice:
     level: str
-    source: str  # user | model | hint (fallback) | crew (the team ran: Albatros) | resume
+    source: str  # user | model | hint (fallback) | crew (the team ran: Albatros) | resume | local (one level left)
     seconds: float = 0.0
     usage: dict | None = None
     why: str = ""  # fallback reason
@@ -236,35 +250,42 @@ def parse(raw: str, prefix: str = "") -> str:
 
 
 def decide(llm, tok, text: str, *, lang: str = "fr", budget: float = BUDGET_S, cache_salt: str | None = None,
-           structured: str | None = None) -> Choice:  # fmt: skip
-    """One short call: the level for this message. Never raises; falls back on ``hint_level``."""
+           structured: str | None = None, levels=None) -> Choice:  # fmt: skip
+    """One short call: the level for this message. Never raises; falls back on ``hint_level``. ``levels``: Bird
+    local's model server holds only these (capacity.py): the schema offers only them, any answer is kept within
+    them, and with a single one there is nothing to ask."""
     from birds.harness import router
     from birds.harness.llm import EndpointError
     from birds.render import prompt as render_prompt
 
     t0 = time.monotonic()
+    allowed = auto_levels(levels)
+    if len(allowed) == 1:
+        return Choice(allowed[0], "local", 0.0, None, "one_level")
+    hint = auto_within(hint_level(text), levels)
     if not router.probeable(llm):
-        return Choice(hint_level(text), "hint", 0.0, None, "no_endpoint")
+        return Choice(hint, "hint", 0.0, None, "no_endpoint")
     try:
         kind = router.structured_kind(llm, deadline=t0 + budget) if structured is None else structured
         p = render_prompt(tok, messages(text, lang), [], False) + ("" if kind else PREFIX)
-        extra = {"temperature": 0, **router.structured_extra(kind, schema())}
+        extra = {"temperature": 0, **router.structured_extra(kind, schema(levels))}
         if cache_salt:
             extra["cache_salt"] = cache_salt
         out = llm.generate(p, MAX_TOKENS, STOP, deadline=t0 + budget, extra=extra)
     except EndpointError as e:
-        return Choice(hint_level(text), "hint", time.monotonic() - t0, None, e.kind)
+        return Choice(hint, "hint", time.monotonic() - t0, None, e.kind)
     except Exception as e:  # a client bug must never break the turn
-        return Choice(hint_level(text), "hint", time.monotonic() - t0, None, type(e).__name__)
+        return Choice(hint, "hint", time.monotonic() - t0, None, type(e).__name__)
     seconds = time.monotonic() - t0
     usage = {k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds", "busy_seconds",
                                       "cached_tokens", "finish_reason") if k in out}  # fmt: skip
     got = parse(out.get("text") or "", "" if kind else PREFIX)
     if not got:
-        return Choice(hint_level(text), "hint", seconds, usage, "invalid")
+        return Choice(hint, "hint", seconds, usage, "invalid")
     if seconds > budget * 1.5:
-        return Choice(hint_level(text), "hint", seconds, usage, "over_budget")
-    return Choice(got, "model", seconds, usage)
+        return Choice(hint, "hint", seconds, usage, "over_budget")
+    # no schema on this server: a level it cannot hold comes down to the nearest one it can (never above)
+    return Choice(auto_within(got, levels), "model", seconds, usage, "" if got in allowed else "local_limit")
 
 
 # ---------------------------------------------------------------- reasoning: budget forcing, loops, summary

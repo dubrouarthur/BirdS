@@ -1,0 +1,444 @@
+{
+ "prompt_tokens": 1600,
+ "tool_result_tokens": 1715,
+ "max_tokens": 1536,
+ "max_seconds": 240.0,
+ "levels": [
+  {
+   "level": "colibri",
+   "context": 6387,
+   "output": 1536,
+   "min_speed": 6.4
+  },
+  {
+   "level": "hirondelle",
+   "context": 7076,
+   "output": 2225,
+   "min_speed": 9.3
+  },
+  {
+   "level": "faucon",
+   "context": 9654,
+   "output": 4803,
+   "min_speed": 20.0
+  },
+  {
+   "level": "chouette",
+   "context": 11737,
+   "output": 6886,
+   "min_speed": 28.7
+  },
+  {
+   "level": "albatros",
+   "context": 12987,
+   "output": 8136,
+   "min_speed": 33.9
+  }
+ ],
+ "team": {
+  "context": 10187,
+  "min_speed": 23.0
+ },
+ "grid": {
+  "4096@?": {
+   "levels": [
+    "colibri"
+   ],
+   "agent": false
+  },
+  "4096@12": {
+   "levels": [
+    "colibri"
+   ],
+   "agent": false
+  },
+  "4096@22": {
+   "levels": [
+    "colibri"
+   ],
+   "agent": false
+  },
+  "4096@30": {
+   "levels": [
+    "colibri"
+   ],
+   "agent": false
+  },
+  "4096@50": {
+   "levels": [
+    "colibri"
+   ],
+   "agent": false
+  },
+  "8192@?": {
+   "levels": [
+    "colibri",
+    "hirondelle"
+   ],
+   "agent": false
+  },
+  "8192@12": {
+   "levels": [
+    "colibri",
+    "hirondelle"
+   ],
+   "agent": false
+  },
+  "8192@22": {
+   "levels": [
+    "colibri",
+    "hirondelle"
+   ],
+   "agent": false
+  },
+  "8192@30": {
+   "levels": [
+    "colibri",
+    "hirondelle"
+   ],
+   "agent": false
+  },
+  "8192@50": {
+   "levels": [
+    "colibri",
+    "hirondelle"
+   ],
+   "agent": false
+  },
+  "12288@?": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon",
+    "chouette"
+   ],
+   "agent": false
+  },
+  "12288@12": {
+   "levels": [
+    "colibri",
+    "hirondelle"
+   ],
+   "agent": false
+  },
+  "12288@22": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon"
+   ],
+   "agent": false
+  },
+  "12288@30": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon",
+    "chouette"
+   ],
+   "agent": false
+  },
+  "12288@50": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon",
+    "chouette"
+   ],
+   "agent": false
+  },
+  "16384@?": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon",
+    "chouette",
+    "albatros"
+   ],
+   "agent": false
+  },
+  "16384@12": {
+   "levels": [
+    "colibri",
+    "hirondelle"
+   ],
+   "agent": false
+  },
+  "16384@22": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon"
+   ],
+   "agent": false
+  },
+  "16384@30": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon",
+    "chouette"
+   ],
+   "agent": false
+  },
+  "16384@50": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon",
+    "chouette",
+    "albatros"
+   ],
+   "agent": true
+  },
+  "32768@?": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon",
+    "chouette",
+    "albatros"
+   ],
+   "agent": false
+  },
+  "32768@12": {
+   "levels": [
+    "colibri",
+    "hirondelle"
+   ],
+   "agent": false
+  },
+  "32768@22": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon"
+   ],
+   "agent": false
+  },
+  "32768@30": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon",
+    "chouette"
+   ],
+   "agent": false
+  },
+  "32768@50": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon",
+    "chouette",
+    "albatros"
+   ],
+   "agent": true
+  },
+  "131072@?": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon",
+    "chouette",
+    "albatros"
+   ],
+   "agent": false
+  },
+  "131072@12": {
+   "levels": [
+    "colibri",
+    "hirondelle"
+   ],
+   "agent": false
+  },
+  "131072@22": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon"
+   ],
+   "agent": false
+  },
+  "131072@30": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon",
+    "chouette"
+   ],
+   "agent": false
+  },
+  "131072@50": {
+   "levels": [
+    "colibri",
+    "hirondelle",
+    "faucon",
+    "chouette",
+    "albatros"
+   ],
+   "agent": true
+  }
+ },
+ "prompt_measure": {
+  "n": 938,
+  "p50": 1282.0,
+  "p95": 1607,
+  "max": 3811,
+  "tokenizer": "bird"
+ },
+ "simulation": {
+  "4096/auto/before": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 26,
+   "levels": {
+    "chouette": 1,
+    "faucon": 10,
+    "hirondelle": 9
+   }
+  },
+  "4096/auto/after": {
+   "turns": 20,
+   "generations": 20,
+   "overflow": 0,
+   "levels": {
+    "colibri": 20
+   }
+  },
+  "4096/chouette/before": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 30,
+   "levels": {
+    "chouette": 20
+   }
+  },
+  "4096/chouette/after": {
+   "turns": 20,
+   "generations": 20,
+   "overflow": 0,
+   "levels": {
+    "colibri": 20
+   }
+  },
+  "4096/albatros/before": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 30,
+   "levels": {
+    "albatros": 20
+   }
+  },
+  "4096/albatros/after": {
+   "turns": 20,
+   "generations": 20,
+   "overflow": 0,
+   "levels": {
+    "colibri": 20
+   }
+  },
+  "8192/auto/before": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 0,
+   "levels": {
+    "chouette": 1,
+    "faucon": 10,
+    "hirondelle": 9
+   }
+  },
+  "8192/auto/after": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 0,
+   "levels": {
+    "hirondelle": 20
+   }
+  },
+  "8192/chouette/before": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 10,
+   "levels": {
+    "chouette": 20
+   }
+  },
+  "8192/chouette/after": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 0,
+   "levels": {
+    "hirondelle": 20
+   }
+  },
+  "8192/albatros/before": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 10,
+   "levels": {
+    "albatros": 20
+   }
+  },
+  "8192/albatros/after": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 0,
+   "levels": {
+    "hirondelle": 20
+   }
+  },
+  "16384/auto/before": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 0,
+   "levels": {
+    "chouette": 1,
+    "faucon": 10,
+    "hirondelle": 9
+   }
+  },
+  "16384/auto/after": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 0,
+   "levels": {
+    "chouette": 1,
+    "faucon": 10,
+    "hirondelle": 9
+   }
+  },
+  "16384/chouette/before": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 0,
+   "levels": {
+    "chouette": 20
+   }
+  },
+  "16384/chouette/after": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 0,
+   "levels": {
+    "chouette": 20
+   }
+  },
+  "16384/albatros/before": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 0,
+   "levels": {
+    "albatros": 20
+   }
+  },
+  "16384/albatros/after": {
+   "turns": 20,
+   "generations": 40,
+   "overflow": 0,
+   "levels": {
+    "albatros": 20
+   }
+  }
+ }
+}

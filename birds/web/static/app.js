@@ -73,7 +73,7 @@ import * as lazy from "./lazy.js"; // the canvas (decks, documents, code, sheets
 import { setModuleHooks } from "./modules.js";
 import { applyResearchEvent } from "./research.js";
 import { mountPicker, updatePicker } from "./reflexion.js"; // Mode Réflexion: the bird picker
-import { normalizeChoice, thinks } from "./reflexion-data.js";
+import { effectiveChoice, isLimited, localLimits, normalizeChoice, thinks } from "./reflexion-data.js";
 import { chipsWaiting, cleanSuggestions } from "./followups.js"; // Bird's next steps (the suggestions event)
 import * as cx from "./conversation.js"; // versions, inline edit, documents in context, dialogs, back button
 import * as kept from "./keep.js"; // PDFs, office files and image thumbnails kept across a reload (IndexedDB)
@@ -965,6 +965,8 @@ function openFromHash() {
 }
 
 function updateTop() {
+  syncReflexionLimits(); // health or the local Bird just answered: its levels, before anything is drawn
+  updatePicker();
   const titles = {
     footprint: t("fp.title"),
     settings: t("set.title"),
@@ -1359,8 +1361,27 @@ function updateComposer() {
     count.classList.toggle("is-long", text.length > 6000);
   } else count.hidden = true;
   $("editing").hidden = !state.editing;
+  syncReflexionLimits();
   updatePicker();
   updateSlash();
+}
+
+/** Bird local (birds/harness/capacity.py): the levels its model server holds. A bird it cannot hold gives way to
+ *  « Auto » (said once, quietly); the person's own choice stays stored and comes back with the hosted model. */
+let rfAdaptedSaid = false;
+function syncReflexionLimits() {
+  const lm = activeMode() === "local" ? state.localHealth?.local_model : state.health?.local_model;
+  const limits = localLimits(lm);
+  state.reflexionLimits = limits;
+  const pref = normalizeChoice(store.get("bird.reflexion") || state.reflexion);
+  const next = effectiveChoice(pref, limits);
+  if (next === state.reflexion) return;
+  state.reflexion = next;
+  state.thinking = thinks(next);
+  if (next !== pref && isLimited(limits) && !rfAdaptedSaid) {
+    rfAdaptedSaid = true;
+    toast(t("rf.local.adapted"), "info");
+  }
 }
 
 const shownAttachments = new Set(); // the entrance animation plays once per attachment, not at every redraw

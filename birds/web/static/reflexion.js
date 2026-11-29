@@ -3,7 +3,7 @@
 // (birds/harness/reflexion.py). Drawings and facts: reflexion-data.js; strings: reflexion-i18n.js (rf.* keys).
 import { h, icon, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
-import { BIRDS, CHOICES, LEVELS, flightFacts, flightMetaKeys, normalizeChoice } from "./reflexion-data.js";
+import { BIRDS, CHOICES, LEVELS, clampLevel, flightFacts, flightMetaKeys, isLimited, normalizeChoice, offReason } from "./reflexion-data.js";
 import { REFLEXION_STRINGS } from "./reflexion-i18n.js";
 
 for (const [lang, strings] of Object.entries(REFLEXION_STRINGS)) Object.assign(STRINGS[lang], strings);
@@ -40,6 +40,9 @@ function outside(e) {
 
 function open(byKeyboard = true) {
   renderMenu();
+  // the menu says it itself (its last line): the quiet line of the switch to Bird local never covers the slider
+  for (const el of [...(document.getElementById("toasts")?.children || [])])
+    if (el.dataset?.text === t("rf.local.adapted")) el.remove();
   const phone = window.matchMedia("(max-width: 640px)").matches;
   const box = picker.button.getBoundingClientRect();
   // fixed, never absolute: the dock scrolls and would clip a popover (the photo menu's lesson); a phone gets a sheet
@@ -56,6 +59,12 @@ function open(byKeyboard = true) {
 }
 
 const valueText = (key) => `${nameOf(key)} · ${t(`rf.level.${key}.label`)}`;
+// Bird local: the levels its model server holds (app.js sets state.reflexionLimits from /api/health), null elsewhere
+const limits = () => state.reflexionLimits || null;
+const reasonText = (key) => {
+  const r = offReason(limits(), key);
+  return r ? t(r.key, r.vars) : "";
+};
 
 /** The popover, as Claude's: one « Auto » switch and one slider from the hummingbird to the albatross. Built once per
  * opening; a choice updates it in place (syncMenu), never rebuilds it: a slider rebuilt under the pointer drops the drag. */
@@ -72,7 +81,13 @@ function renderMenu() {
     "aria-describedby": "rf-now-hint",
   });
   // live while dragging, committed at once: no « OK » button
-  range.addEventListener("input", () => pick(LEVELS[Number(range.value)] || "faucon"));
+  range.addEventListener("input", () => {
+    // a level this Bird local cannot hold: the thumb stays at the highest one it can, and the hint says why
+    const want = LEVELS[Number(range.value)] || "faucon";
+    const got = clampLevel(want, limits());
+    picker.ui.refused = got === want ? null : want;
+    pick(got);
+  });
   const autoSwitch = h("input", {
     id: "rf-auto",
     class: "rf-switch",
@@ -87,9 +102,11 @@ function renderMenu() {
   const nowHint = h("span", { class: "rf-opt-hint", id: "rf-now-hint" });
   const now = h("div", { class: "rf-now", "aria-live": "polite" }, nowIcon, h("span", { class: "rf-opt-text" }, h("span", { class: "rf-opt-name" }, nowName, nowLabel), nowHint));
   const ticks = LEVELS.map((key) =>
-    h("button", { class: "rf-tick", type: "button", tabindex: "-1", "data-level": key, title: valueText(key), onclick: () => pick(key) }, birdIcon(key)),
+    h("button", { class: "rf-tick", type: "button", tabindex: "-1", "data-level": key, title: valueText(key), onclick: () => tick(key) }, birdIcon(key)),
   );
   const stops = LEVELS.map((key) => h("span", { "data-level": key, text: t(`rf.level.${key}.label`) }));
+  // Bird local: one quiet line, only when its model server holds fewer levels than the hosted model
+  const note = h("p", { class: "rf-local-note", id: "rf-local-note", text: t("rf.local.adapted") });
   // the bird rides the thumb: a tinted badge that follows the slider and flaps its wings at each new choice
   const flyer = h("span", { class: "rf-flyer", "aria-hidden": "true" });
   const slider = h(
@@ -114,8 +131,9 @@ function renderMenu() {
     ),
     now,
     slider,
+    note,
   );
-  picker.ui = { range, autoSwitch, now, nowIcon, nowName, nowLabel, nowHint, ticks, stops, slider, flyer, shown: null };
+  picker.ui = { range, autoSwitch, now, nowIcon, nowName, nowLabel, nowHint, ticks, stops, slider, flyer, note, shown: null, refused: null };
   syncMenu();
 }
 
@@ -125,7 +143,7 @@ function syncMenu() {
   const current = normalizeChoice(state.reflexion);
   const auto = current === "auto";
   // while Bird chooses, the thumb rests where it was (the middle bird at first): « Auto » off goes back to it
-  const shown = auto ? ui.shown || LEVELS[AUTO_REST] : current;
+  const shown = clampLevel(auto ? ui.shown || LEVELS[AUTO_REST] : current, limits());
   ui.shown = shown;
   const index = LEVELS.indexOf(shown);
   const key = auto ? "auto" : shown;
@@ -153,6 +171,22 @@ function syncMenu() {
   ui.nowHint.textContent = t(`rf.level.${key}.hint`);
   ui.ticks.forEach((b, i) => b.classList.toggle("is-on", !auto && i === index));
   ui.stops.forEach((s, i) => s.classList.toggle("is-on", !auto && i === index));
+  // Bird local: the levels its model server cannot hold are greyed out, their reason on hover and in the hint
+  const lim = limits();
+  ui.note.hidden = !isLimited(lim);
+  LEVELS.forEach((k, i) => {
+    const why = reasonText(k);
+    ui.ticks[i].classList.toggle("rf-off", !!why);
+    ui.stops[i].classList.toggle("rf-off", !!why);
+    ui.ticks[i].title = why ? `${valueText(k)} · ${why}` : valueText(k);
+    if (why) ui.ticks[i].setAttribute("aria-disabled", "true");
+    else ui.ticks[i].removeAttribute("aria-disabled");
+  });
+  if (ui.refused && reasonText(ui.refused)) {
+    ui.now.hidden = false;
+    ui.nowHint.textContent = `${valueText(ui.refused)} · ${reasonText(ui.refused)}`;
+  }
+  ui.range.setAttribute("aria-describedby", isLimited(lim) ? "rf-now-hint rf-local-note" : "rf-now-hint");
   if (ui.flyer.dataset.drawn !== key) {
     const first = !ui.flyer.dataset.drawn;
     ui.flyer.dataset.drawn = key;
@@ -172,6 +206,14 @@ function pick(key) {
   const next = normalizeChoice(key);
   if (next !== state.reflexion) picker.onPick(next);
   syncMenu();
+  if (picker.ui) picker.ui.refused = null; // said once, at the attempt: the next move shows the bird's own hint
+}
+
+/** A bird under the slider: chosen, or, on a Bird local that cannot hold it, its reason in the hint. */
+function tick(key) {
+  const got = clampLevel(key, limits());
+  if (picker.ui) picker.ui.refused = got === key ? null : key;
+  pick(got);
 }
 
 function onKey(e) {

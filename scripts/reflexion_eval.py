@@ -1,6 +1,7 @@
 """Mode Réflexion on the real endpoint: the level Bird chooses, and accuracy / latency before and after.
 
   .venv/bin/python scripts/reflexion_eval.py --base-url URL --model NAME --levels           # the Auto decision
+  .venv/bin/python scripts/reflexion_eval.py --base-url URL --model NAME --levels --local-levels colibri,hirondelle
   .venv/bin/python scripts/reflexion_eval.py --base-url URL --model NAME --calc --arm after # reflexion="auto"
   .venv/bin/python scripts/reflexion_eval.py --base-url URL --model NAME --calc --arm before --root <old checkout>
 
@@ -35,6 +36,7 @@ def main(argv=None) -> int:
     ap.add_argument("--root", default=str(HERE.parent), help="checkout whose harness runs the cases")
     ap.add_argument("--only", default="", help="comma-separated case ids")
     ap.add_argument("--pick", default="", help="--levels: comma-separated indexes of REFLEXION_LEVELS (live budget)")
+    ap.add_argument("--local-levels", default="", help="--levels on a Bird local that holds only these (capacity.py)")
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
     root = Path(a.root).resolve()
@@ -58,12 +60,14 @@ def main(argv=None) -> int:
         from birds.harness import reflexion as R
 
         picked = {int(i) for i in a.pick.split(",") if i.strip()}
-        for i, (text, ok) in enumerate(D.REFLEXION_LEVELS):
+        held = tuple(x for x in a.local_levels.split(",") if x) or None
+        cases = [(t, ok) for t, _, ok in D.REFLEXION_LOCAL] if held else D.REFLEXION_LEVELS
+        for i, (text, ok) in enumerate(cases):
             if picked and i not in picked:
                 continue
             from birds.harness.agent import detect_lang
 
-            c = R.decide(llm, tok, text, lang=detect_lang(text), budget=8.0)
+            c = R.decide(llm, tok, text, lang=detect_lang(text), budget=8.0, levels=held)
             rows.append({"text": text, "level": c.level, "source": c.source, "ok": c.level in ok,
                          "seconds": round(c.seconds, 3)})  # fmt: skip
             print(json.dumps(rows[-1], ensure_ascii=False), flush=True)

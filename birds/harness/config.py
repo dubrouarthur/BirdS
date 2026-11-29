@@ -25,6 +25,8 @@ class Config:
     max_tokens: int = 1024  # per generation
     think_chars: int = 12000  # reasoning longer than this with no answer yet is cut; the step is redone without it
     timeout_s: float = 180.0  # wall clock for the whole run
+    # Bird local (capacity.py): the Mode Réflexion levels the model server can hold; None: all of them
+    reflexion_levels: tuple[str, ...] | None = None
     max_side_effects: int = 5  # draft_email / make_* / run_python calls per run
     # after a page that looked like it gave orders: False asks only for a draft addressed to someone the user never
     # named (guard.needs_approval); True asks before every deck, document, sheet and draft (the stricter old rule)

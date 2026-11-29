@@ -667,3 +667,24 @@
     font-size: 0.64rem;
   }
 }
+/* Bird local (birds/harness/capacity.py): a level its model server cannot hold, greyed out, its reason on hover */
+.rf-tick.rf-off {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+.rf-tick.rf-off:hover {
+  color: var(--muted);
+  background: none;
+}
+.rf-scale > .rf-off {
+  opacity: 0.5;
+}
+.rf-local-note {
+  margin: 0;
+  padding: 2px 8px 0;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.rf-local-note[hidden] {
+  display: none;
+}

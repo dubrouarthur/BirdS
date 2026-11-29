@@ -135,6 +135,8 @@ class LocalConfig:
     trusted: tuple[str, ...] = DEFAULT_ORIGINS  # the origins that need no code (Bird's hosted chat; tests add theirs)
     # « Mon ordinateur »: the folders the person allows Bird to read (birds/web/local_folders.py); None = in memory
     folders_file: Path | None = None
+    # what the model server can hold (birds.harness.capacity.LocalModel): the levels of Mode Réflexion it allows
+    capacity: object | None = None
     extra: dict = field(default_factory=dict)
 
     def public(self, paired: bool) -> dict:
@@ -142,6 +144,8 @@ class LocalConfig:
         out = {"version": 1, "port": self.port, "paired": paired, "pair_header": "X-Bird-Pair"}
         if paired:
             out.update(model=self.model, structured=self.structured or None, measured=self.measured)
+            if self.capacity is not None:
+                out["local_model"] = self.capacity.public()
         return out
 
 

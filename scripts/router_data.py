@@ -462,6 +462,14 @@ REFLEXION_LEVELS = [
     ("if a team of 7 bills 520 dollars a day each, what is the cost of a 3-week project?", {"faucon", "chouette"}),
 ]
 
+# Bird local fitted to its model server (birds/harness/capacity.py): « Auto » chooses only among the levels the server
+# holds. The same phrases on an 8 k server (Colibri, Hirondelle: the installer's FP8 mode), the expected level brought
+# down to the nearest allowed one. Live: reflexion_eval.py --levels --local-levels colibri,hirondelle
+LOCAL_8K = ("colibri", "hirondelle")
+REFLEXION_LOCAL = [
+    (text, LOCAL_8K, {k if k in LOCAL_8K else LOCAL_8K[-1] for k in ok}) for text, ok in REFLEXION_LEVELS
+]
+
 # The fixed set of calculations and comparisons (before / after, scripts/reflexion_eval.py --calc): the figures a
 # right answer must contain (spaces and the decimal mark ignored; any one of the forms listed per figure), and, for a
 # comparison, the wrong winner it must not name ({"not": pattern}: « Février a le meilleur taux » fails).

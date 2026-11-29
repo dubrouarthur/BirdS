@@ -66,6 +66,8 @@ SLICE_CAP = 160_000  # a slice's signed state (compressed in the token: about a 
 SLICE_NEED_S = 110.0  # after the brief, less time than this left in the request: the writing goes to a new slice
 LONG_PAGES = 5  # a long task (plan length « Approfondie », run in slices): pages read
 LONG_TOTAL_CAP = 20000
+DRAFT_TOKENS = 1500  # one version of a document, deck or sheet (900 for an e-mail)
+DRAFT_THINK_TOKENS = 800  # added when the team reasons (birds.harness.capacity reads both: Bird local's Mode Agent)
 
 _OFFICIAL = re.compile(
     r"(?:^|\.)(?:insee\.fr|gouv\.fr|dares\.travail-emploi\.gouv\.fr|ined\.fr|europa\.eu|banque-france\.fr|"
@@ -1552,7 +1554,7 @@ class Crew:
                 self._step("redacteur_" + "ab"[k], "skipped", "drafts", detail="budget")
             n = left
         angles = ANGLES[self.lang][self._angle_key(tool)]
-        max_t = (900 if tool == "draft_email" else 1500) + (800 if self.thinking else 0)
+        max_t = (900 if tool == "draft_email" else DRAFT_TOKENS) + (DRAFT_THINK_TOKENS if self.thinking else 0)
 
         def one(k: int) -> Draft:
             lane = "redacteur_" + "ab"[k]

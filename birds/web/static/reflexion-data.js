@@ -66,3 +66,48 @@ export function flightMetaKeys(rf) {
   const who = rf.source === "crew" ? "rf.by.crew" : rf.auto ? "rf.by.bird" : "rf.by.you";
   return [`rf.level.${rf.level}.label`, who];
 }
+
+// ------------------------------------------------------------------ Bird local: the levels its model server holds
+
+/**
+ * What a Bird local's model server allows (``local_model`` of /api/health, birds/harness/capacity.py): null when
+ * nothing is said (the hosted model, an older Bird local), else {levels, agent, context, speed, off}. The server
+ * applies the same policy anyway: this only greys out and explains.
+ */
+export function localLimits(lm) {
+  if (!lm || typeof lm !== "object" || !Array.isArray(lm.levels)) return null;
+  const levels = LEVELS.filter((k) => lm.levels.includes(k));
+  if (!levels.length) return null;
+  const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+  const off = lm.off && typeof lm.off === "object" ? lm.off : {};
+  return { levels, agent: lm.agent === true, context: num(lm.context), speed: num(lm.tokens_per_s), off };
+}
+
+/** Some level is out of reach on this server. */
+export const isLimited = (limits) => !!limits && limits.levels.length < LEVELS.length;
+
+/** The choice a turn uses: the person's own when the server holds it, else « Auto » (their choice is kept). */
+export function effectiveChoice(pref, limits) {
+  const c = normalizeChoice(pref);
+  return !limits || c === "auto" || limits.levels.includes(c) ? c : "auto";
+}
+
+/** The level the slider may stop at: ``key`` when allowed, else the highest allowed below it. */
+export function clampLevel(key, limits) {
+  if (!limits || limits.levels.includes(key)) return key;
+  const i = LEVELS.indexOf(key);
+  const below = limits.levels.filter((k) => LEVELS.indexOf(k) <= i);
+  return below.at(-1) || limits.levels[0];
+}
+
+/** « 8 k » for 8 192 tokens, « 4 k » for 4 096. */
+export const kTokens = (n) => (n >= 1000 ? `${Math.round(n / 1024)} k` : String(n));
+
+/** Why ``key`` is out: {key, vars} for t(key, vars), or null when it is allowed. */
+export function offReason(limits, key) {
+  if (!limits || limits.levels.includes(key)) return null;
+  const why = limits.off?.[key]?.why;
+  if (why === "speed" && limits.speed) return { key: "rf.off.speed", vars: { n: Math.round(limits.speed) } };
+  if (limits.context) return { key: "rf.off.context", vars: { k: kTokens(limits.context) } };
+  return { key: "rf.off.other", vars: {} };
+}

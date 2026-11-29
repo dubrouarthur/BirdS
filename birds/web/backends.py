@@ -216,6 +216,10 @@ class ChatRequest:
     canvas: dict | None = None  # the artifact open in the canvas, validated (birds.web.canvas_web.canvas_in)
     # Mode Réflexion (birds.harness.reflexion): "auto" or a bird level; None keeps ``thinking`` as sent (older API)
     reflexion: str | None = None
+    # Bird local (birds.harness.capacity): the levels the model server can hold (« auto » chooses among them) and
+    # (history tokens, one message's cap) bounded to its context; None: no limit (the hosted deployment)
+    reflexion_levels: tuple[str, ...] | None = None
+    history_cap: tuple[int, int] | None = None
 
 
 def reflexion_info(request: ChatRequest, run, lang: str) -> dict | None:
@@ -2528,6 +2532,7 @@ class HarnessBackend:
             cfg.audit_file = None
         cfg.timeout_s = max(0.0, min(cfg.timeout_s, ctx.seconds_left()))
         cfg.cache_salt = cache_salt(getattr(request, "conversation_id", None)) if self.cache_isolation else None
+        cfg.reflexion_levels = getattr(request, "reflexion_levels", None)  # Bird local: what its model server holds
         return cfg
 
     @staticmethod
@@ -2813,8 +2818,7 @@ class HarnessBackend:
                     rl,
                     new_names,
                     image_texts,
-                    self.history_tokens,
-                    self.msg_cap_tokens,
+                    *(request.history_cap or (self.history_tokens, self.msg_cap_tokens)),
                     earlier_names=old_names,
                 )
                 state_ui = len(kept) + 1  # index of this turn's user message in the agent's messages
