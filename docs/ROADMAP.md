@@ -136,6 +136,10 @@ Format : nom — pourquoi — source — effort.
     secrets (WSL : chemins Windows traduits), suggestion Documents sans accord implicite, panneau Réglages « Mon
     ordinateur · bêta » et puce « 2 dossiers » (Bird local seulement ; rien côté hébergé). Aucun outil n'est encore
     annoncé au modèle : banc des déclenchements inchangé, 2794/2794 avant et après. Suite : chercher des fichiers.
+  - Décidé (29/11, propriétaire) : ce mode s'appelle **« mode sécurisé »**. C'est le **seul** mode qui accède au PC,
+    et ses conversations **ne sortent jamais** du mode sécurisé (aucun transfert vers Bird local ni vers le mode en
+    ligne ; on peut y entrer avec une conversation, jamais en ressortir avec). Étude en cours : OpenClaw et autres
+    agents locaux, isolation (lecteur de fichiers séparé, sans réseau, sandboxé par OS).
   - Décidé (29/11, propriétaire) après l'audit de sécurité (`secaudit`, 14 failles confirmées) : **« Mon ordinateur »
     en mode tout en local**, une option cliquable depuis le chat qui ouvre la page servie par Bird local (127.0.0.1,
     avec le secret d'appairage) ; la page hébergée n'accède jamais aux dossiers ni aux fichiers. Une conversation qui
