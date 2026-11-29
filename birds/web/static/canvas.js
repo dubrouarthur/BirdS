@@ -722,6 +722,7 @@ export function open(aid, { focus = true, quiet = false } = {}) {
       chart: null,
       console: [],
       drafts: {},
+      toFirst: true,
     };
   const first = panel.hidden;
   if (first) returnFocus = document.activeElement;
@@ -804,6 +805,15 @@ function render() {
   const nb = panel.querySelector(".cv-body");
   if (nb) nb.scrollTop = scroll;
   if (keep) restorePath(keep);
+  // a document opened for the first time: straight to section 1 (its cover is one scroll above, never 600 px of
+  // white before the first line)
+  if (view.toFirst && doc.kind === "doc" && !a.draft && nb)
+    requestAnimationFrame(() => {
+      const first = panel.querySelector(".cv-doc .cv-sec-head");
+      if (!first || !view.toFirst) return;
+      view.toFirst = false;
+      nb.scrollTop += first.getBoundingClientRect().top - nb.getBoundingClientRect().top - 16;
+    });
 }
 
 /** Redraw around the preview stage without moving it (an iframe moved in the page reloads). False: not possible. */
