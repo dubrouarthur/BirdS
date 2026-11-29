@@ -22,12 +22,13 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import assets, tokens
 from . import endpoint as ep
-from . import tokens
 from . import widgets as widgets_mod
 from .backends import Backend, Cancelled, ChatRequest, DemoBackend, Event, HarnessBackend, RunContext, sanitize_filename
 from .settings import ENERGY_SOURCES, Settings
@@ -35,6 +36,18 @@ from .settings import ENERGY_SOURCES, Settings
 STATIC_DIR = Path(__file__).parent / "static"
 SITE_DIR = Path(__file__).resolve().parents[2] / "site"  # corporate site, served under /a-propos/
 
+
+class _PageGZip:
+    """GZip for the pages and static files only: /api/ answers go out as they are written."""
+
+    def __init__(self, app) -> None:
+        self.app, self.gzip = app, GZipMiddleware(app, minimum_size=1024)
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and not scope["path"].startswith("/api/"):
+            await self.gzip(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
 
 
 def csp_for(local_port: int | None) -> str:
@@ -407,12 +420,15 @@ TOOL_TEXT = {  # why a tool is on or off on this deployment, for the "available 
         "Désactivée par l'exploitant (BIRD_SEARCH_DEFAULT=none)",
         "Switched off (BIRD_SEARCH_DEFAULT=none)",
     ),
-    "read_page": ("Lit une page publique (http/https, adresses publiques, 2 Mo au plus)", "Reads a public page"),
+    "read_page": (
+        "Lit une page publique (http/https, adresses publiques, 2 Mo au plus)",
+        "Reads a public page (http/https, public addresses, 2 MB at most)",
+    ),
     "read_file": (
         "Actif quand vous joignez un document (texte, PDF, Word, Excel, PowerPoint) ou une image",
         "Active when you attach a document (text, PDF, Word, Excel, PowerPoint) or an image",
     ),
-    "read_file_ws": ("Lit les fichiers du dossier de travail du serveur", "Reads files in the server workspace"),
+    "read_file_ws": ("Lit les documents mis à sa disposition", "Reads the documents made available to it"),
     "draft_email": ("Prépare un brouillon ; rien n'est envoyé", "Prepares a draft; nothing is sent"),
     "make_slides": ("Crée un .pptx, téléchargeable ici", "Creates a .pptx, downloadable here"),
     "make_document": ("Crée un .docx, téléchargeable ici", "Creates a .docx, downloadable here"),
@@ -527,6 +543,9 @@ def create_app(
     img_cache = ImageCache()
 
     app = FastAPI(title="Bird", docs_url=None, redoc_url=None, openapi_url=None)
+    # the first screen's files travel compressed; never /api/ (the SSE stream of /api/chat must not be buffered,
+    # whatever the installed Starlette excludes on its own)
+    app.add_middleware(_PageGZip)
     app.state.settings, app.state.demo, app.state.server_backend = s, demo, server
     # upstream client for /api/img: a fresh one per image (no cookie jar survives); tests swap in a mock transport
     app.state.image_client = lambda: image_client(s)
@@ -544,9 +563,11 @@ def create_app(
             response.headers[key] = value
         response.headers["Content-Security-Policy"] = app_csp
         path = request.url.path
-        if path.startswith("/static/"):
-            # browsers revalidate; a CDN in front may keep a copy until the next deployment
-            response.headers["Cache-Control"] = "public, max-age=0, s-maxage=86400, must-revalidate"
+        if path.startswith("/static/v/") and response.status_code == 200:
+            pass  # versioned (birds.web.assets): immutable, or no-cache for a version this process does not serve
+        elif path.startswith("/static/"):
+            # unversioned URLs (manifest icons, old pages): browsers revalidate; a CDN may keep a copy a day
+            response.headers["Cache-Control"] = assets.REVALIDATE
         elif path == "/" or path == "/manifest.webmanifest":
             response.headers["Cache-Control"] = "no-cache"
         elif path == "/api/img" and response.status_code == 200:
@@ -1053,6 +1074,7 @@ def create_app(
                 from birds.harness import crew_plan
 
                 crew_plan.ONCE.release(once, ticket, finished)
+
         from birds.harness import reflexion as reflexion_mod
 
         # a chosen bird sets the reasoning switch the rest of the app reads; « auto » reasons unless Bird picks
@@ -1165,8 +1187,21 @@ def create_app(
     # ------------------------------------------------------------------ frontend
 
     @app.get("/")
-    def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", media_type="text/html; charset=utf-8")
+    def index() -> HTMLResponse:
+        return HTMLResponse(assets.index_html())  # versioned URLs + modulepreload (birds.web.assets)
+
+    @app.get("/static/v/{ver}/{path:path}", include_in_schema=False)
+    def static_versioned(ver: str, path: str):
+        if path == assets.BUNDLE:  # the first screen's style sheets, as one file
+            cache = assets.IMMUTABLE if assets.served(ver) else "no-cache"
+            return PlainTextResponse(assets.bundle_css(), media_type="text/css", headers={"Cache-Control": cache})
+        root = STATIC_DIR.resolve()
+        target = (root / path).resolve()
+        if root not in target.parents or not target.is_file():
+            raise HTTPException(404)
+        # a page of an older deployment asks for its version: today's file, but never cached as if it were that one
+        cache = assets.IMMUTABLE if assets.served(ver) else "no-cache"
+        return FileResponse(target, headers={"Cache-Control": cache})
 
     @app.get("/manifest.webmanifest", include_in_schema=False)
     def manifest() -> FileResponse:

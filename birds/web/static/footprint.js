@@ -5,7 +5,8 @@
 // Mount hooks (the only places other modules call in):
 //   turns.js  fullReceipt()     -> footprintAnswer(usage, conv, { onOpenPage })
 //   views.js  renderFootprint() -> mountFootprintPage(body, { scope, usages }) ; ledgerAdd() -> recordFootprint(usage)
-import { h, state, store, t } from "./core.js";
+import { h, icon, state, store, t } from "./core.js";
+import { confirmDialog } from "./conversation.js"; // the app's own confirmation (SET-05)
 import * as F from "./footprint-data.js";
 import { FOOTPRINT_STRINGS } from "./footprint-i18n.js";
 import { STRINGS } from "./i18n.js";
@@ -314,7 +315,7 @@ export function footprintAnswer(u, conv, { onOpenPage } = {}) {
 
 // ------------------------------------------------------------------ hook 2: the Empreinte page
 
-function hero(scope, sum, since, demo, rerender) {
+function hero(scope, sum, since, demo, rerender, list = []) {
   const L = lang();
   const g = grid();
   const title =
@@ -332,13 +333,23 @@ function hero(scope, sum, since, demo, rerender) {
     : sum.measured
       ? t("footprint.kind.measured")
       : t("footprint.kind.estimated");
-  if (!sum.energyN)
+  if (!sum.energyN) {
+    const seconds = list.reduce((n, u) => n + (Number(u?.seconds) || 0), 0);
     return h(
       "section",
-      { class: "panel fp-hero" },
+      { class: "panel fp-hero", "data-fp": "hero" },
       h("p", { class: "fp-eyebrow", text: title }),
-      h("p", { class: "hint", text: t("footprint.hero.none") }),
+      sum.n > 0 &&
+        h(
+          "div",
+          { class: "fp-figs" },
+          fig(F.int(sum.n, L), t("footprint.tile.answers"), null),
+          fig(F.int(sum.tokensIn + sum.tokensOut, L), t("footprint.tile.tokens"), t("footprint.tile.tokens.sub", { in: F.int(sum.tokensIn, L), out: F.int(sum.tokensOut, L) })),
+          seconds > 0 && fig(F.fmtDuration(seconds, L), t("footprint.tile.time"), null),
+        ),
+      h("p", { class: "hint", text: t(sum.n ? "footprint.hero.none" : "footprint.hero.empty") }),
     );
+  }
   return h(
     "section",
     { class: "panel fp-hero", "data-fp": "hero" },
@@ -723,7 +734,7 @@ function artSleep() {
     ),
     svgText(
       { x: 220, y: 40, "text-anchor": "middle", class: "fp-art-label" },
-      `${t("footprint.s4.idle")}  z z`,
+      t("footprint.s4.idle"),
     ),
   );
 }
@@ -807,17 +818,20 @@ function story(avgWh) {
   }));
   const [fr, eu, world] = gridRows.map((r) => grams(r.value));
   return h(
-    "section",
+    "details",
     {
       class: "fp-story",
       "data-fp": "story",
-      "aria-labelledby": "fp-story-title",
     },
-    h("h3", {
-      id: "fp-story-title",
-      class: "fp-story-title",
-      text: t("footprint.story.title"),
-    }),
+    h(
+      "summary",
+      null,
+      h("h3", {
+        id: "fp-story-title",
+        class: "fp-story-title",
+        text: t("footprint.story.title"),
+      }),
+    ),
     h("p", { class: "fp-story-lead", text: t("footprint.story.lead") }),
     storySection(
       "s1",
@@ -886,10 +900,15 @@ function story(avgWh) {
   );
 }
 
+/** The published method (the corporate site's footprint page), or the measurement itself when there is no site. */
+const methodUrl = () => {
+  const site = state.health?.site_url;
+  return site ? `${site.replace(/\/?$/, "/")}empreinte#methode` : (state.health?.energy?.tokens?.sources || [])[0]?.url;
+};
+
 function methodTable() {
   const L = lang();
   const tok = state.health?.energy?.tokens;
-  const tokSrc = (tok?.sources || [])[0];
   const row = (what, value, source, url, licence) =>
     h(
       "tr",
@@ -905,7 +924,7 @@ function methodTable() {
         t("footprint.method.tokens.out"),
         wh(tok.wh_per_1k_out),
         t("footprint.method.tokens.source"),
-        tokSrc?.url,
+        methodUrl(),
         "cite",
       ),
     tok &&
@@ -913,7 +932,7 @@ function methodTable() {
         t("footprint.method.tokens.in"),
         wh(tok.wh_per_1k_in),
         t("footprint.method.tokens.source"),
-        tokSrc?.url,
+        methodUrl(),
         "cite",
       ),
     row(
@@ -966,7 +985,7 @@ function methodTable() {
   return h(
     "details",
     { class: "panel fp-method", "data-fp": "method" },
-    h("summary", { text: t("footprint.method.title") }),
+    h("summary", null, icon("chevron", "chev"), h("span", { text: t("footprint.method.title") })), // a fold says it opens
     h("p", { class: "hint", text: t("footprint.method.p") }),
     h(
       "div",
@@ -1018,18 +1037,22 @@ export function mountFootprintPage(body, { scope, usages, rerender }) {
   const all = h(
     "details",
     { class: "fp-all", "data-fp": "all" },
-    h("summary", { text: t("footprint.all.title") }),
+    h("summary", null, icon("chevron", "chev"), h("span", { text: t("footprint.all.title") })), // a fold says it opens
     h("div", { class: "page-body fp-all-body" }, rest),
   );
+  // FP-01: the person's figures first, under the scope switch, and the chart per answer (energy, or the tokens of
+  // each answer when energy is not known, as in the demo); the rest of the figures, the comparison and the story after
+  const perAnswer = energyChart(list, refs[0]) || rest.find((el) => el.querySelector?.(".chart-scroll"));
+  if (perAnswer) all.lastElementChild.replaceChildren(...rest.filter((el) => el !== perAnswer));
   body.replaceChildren(
     ...[
       head,
-      hero(scope, sum, since, isDemo, again),
-      energyChart(list, refs[0]),
-      versusPanel(sum, refs),
+      hero(scope, sum, since, isDemo, again, list),
+      perAnswer,
       isDemo && h("p", { class: "demo-note", text: t("footprint.demo") }),
+      rest.length > 1 && all,
+      versusPanel(sum, refs),
       story(avg),
-      rest.length && all,
       methodTable(),
       scope === "all" &&
         since &&
@@ -1037,8 +1060,14 @@ export function mountFootprintPage(body, { scope, usages, rerender }) {
           class: "btn btn-outline btn-small fp-reset",
           type: "button",
           text: t("footprint.reset"),
-          onclick: () => {
-            if (!window.confirm(t("footprint.reset.confirm"))) return;
+          onclick: async () => {
+            const ok = await confirmDialog({
+              title: t("footprint.reset"),
+              text: t("footprint.reset.confirm"),
+              ok: t("fp.reset.ok"),
+              cancel: t("cx.clear.cancel"),
+            });
+            if (!ok) return;
             F.resetTotals(store);
             store.set(LEDGER_KEY, null);
             again();

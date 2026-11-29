@@ -59,7 +59,12 @@ export const FOOTPRINT_STRINGS = {
     "footprint.hero.answers": "{n} réponse(s) · {in} tokens lus · {out} écrits",
     "footprint.hero.energy": "Énergie consommée",
     "footprint.hero.none":
-      "L'énergie apparaîtra dès la première réponse dont elle est connue.",
+      "L'énergie s'affichera dès qu'une réponse la mesure ou l'estime.",
+    "footprint.hero.empty": "Vos chiffres apparaîtront dès la première réponse.",
+    "footprint.tile.answers": "Réponses",
+    "footprint.tile.tokens": "Tokens",
+    "footprint.tile.tokens.sub": "{in} lus · {out} écrits",
+    "footprint.tile.time": "Temps de réponse",
     "footprint.chart.title": "Énergie par réponse",
     "footprint.chart.ref": "Grand assistant : {wh} par requête",
     "footprint.chart.bar": "Réponse {i} : {wh}, de {low} à {high}",
@@ -140,7 +145,7 @@ export const FOOTPRINT_STRINGS = {
     "footprint.method.made": "dont {g} de fabrication",
     "footprint.method.eq.phone": "Charge de smartphone",
     "footprint.method.tokens.source":
-      "Mesures publiées de vLLM, ramenées à Bird S (détail : docs/WEB.md)",
+      "Mesures publiées d'un serveur de modèle, ramenées à Bird S (méthode)",
     "footprint.all.title": "Tous les chiffres de la période",
     "footprint.reset": "Remettre l'empreinte de cet appareil à zéro",
     "footprint.reset.confirm": "Effacer l'empreinte cumulée sur cet appareil ?",
@@ -202,7 +207,12 @@ export const FOOTPRINT_STRINGS = {
       "{n} answer(s) · {in} tokens read · {out} written",
     "footprint.hero.energy": "Energy used",
     "footprint.hero.none":
-      "Energy will show from the first answer whose energy is known.",
+      "Energy will show as soon as an answer measures or estimates it.",
+    "footprint.hero.empty": "Your figures will show from the first answer.",
+    "footprint.tile.answers": "Answers",
+    "footprint.tile.tokens": "Tokens",
+    "footprint.tile.tokens.sub": "{in} read · {out} written",
+    "footprint.tile.time": "Response time",
     "footprint.chart.title": "Energy per answer",
     "footprint.chart.ref": "Large assistant: {wh} per prompt",
     "footprint.chart.bar": "Answer {i}: {wh}, {low} to {high}",
@@ -282,7 +292,7 @@ export const FOOTPRINT_STRINGS = {
     "footprint.method.made": "of which {g} manufacturing",
     "footprint.method.eq.phone": "Smartphone charge",
     "footprint.method.tokens.source":
-      "Published vLLM measurements, scaled to Bird S (details: docs/WEB.md)",
+      "Published measurements of a model server, scaled to Bird S (method)",
     "footprint.all.title": "Every figure for the period",
     "footprint.reset": "Reset this device's footprint",
     "footprint.reset.confirm":

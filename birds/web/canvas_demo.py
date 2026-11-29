@@ -370,10 +370,6 @@ FLOW = {
   E -->|no| G[Reasoned closure]
   F --> H[Review]""",
 }
-SCRIPTED = {
-    "fr": "Contenu scripté (mode démo : aucun modèle ne tourne).",
-    "en": "Scripted content (demo mode: no model runs).",
-}
 DEMO_LIMIT = {
     "fr": "En mode démo, je sais ajouter une diapositive ou une section, raccourcir, changer le thème, déplacer, "
     "dupliquer, supprimer ou changer une image. Le vrai modèle fait le reste.",
@@ -448,14 +444,14 @@ def scripted(p: turn.Plan, words: str, lang: str) -> str:
         if p.kind == "doc":
             return doc_text(subject, _q(subject), lg, words)
         if p.kind == "diagram":
-            return f"```mermaid\n{FLOW[lg]}\n```\n" + SCRIPTED[lg]
+            return f"```mermaid\n{FLOW[lg]}\n```\n"
         page = kit_page(p, words, subject)
         if page:
-            return page + SCRIPTED[lg]
+            return page
         t = PAGE_TEXT[lg]
         html = PAGE_HTML.format(lang=lg, subject=subject, **t)
         return (f"```html index.html\n{html}\n```\n```css style.css\n{PAGE_CSS}\n```\n"
-                f"```js script.js\n{PAGE_JS}\n```\n" + SCRIPTED[lg])  # fmt: skip
+                f"```js script.js\n{PAGE_JS}\n```\n")  # fmt: skip
     base = p.base or {}
     if base.get("kind") == "code":
         from birds.canvas import code as codefiles
@@ -661,9 +657,9 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
                   "target": p.target, "blocks": found[:2]})  # fmt: skip
         _ref(demo_run, p, None, p.version, variants=True)
         title = base.get("title") or ""
-        demo_run.finish((f"Deux variantes de la section « {title} » : choisissez-en une dans le canevas, ou gardez "
+        demo_run.finish(f"Deux variantes de la section « {title} » : choisissez-en une dans le canevas, ou gardez "
                          "l'actuelle." if lg == "fr" else f"Two variants of the section \"{title}\": choose one in "
-                         "the canvas, or keep the current one.") + "\n\n" + SCRIPTED[lg])  # fmt: skip
+                         "the canvas, or keep the current one.")  # fmt: skip
         return
     stream = turn.Stream(turn.compute_for(p, words, lang), lambda d: emit_doc(ctx, p, d, "stream", lang))
     for piece in re.findall(r"[^\n]*\n|[^\n]+", text):
@@ -704,7 +700,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
 
     version = 1 if p.mode == "create" else p.version + 1
     demo_run.adopted = ref(SimpleNamespace(canvas={"aid": p.aid, "version": version, "doc": doc}))  # the answer's link
-    demo_run.finish(said + "\n\n" + SCRIPTED[lg])
+    demo_run.finish(said)
 
 
 def _illustrate(ctx, p: turn.Plan, doc: dict, lang: str) -> None:

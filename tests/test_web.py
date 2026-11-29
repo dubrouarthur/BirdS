@@ -733,7 +733,9 @@ def test_static_payload_budget():
     # FR/EN sentences, the welcome's buttons: quick-actions.js, errors.js, ~50 kB raw with the strings)
     # and lot 2 (canvas continuity: « Présenter », the phone sheet on one row, the « prête » toasts, one card for
     # every deliverable, read-only old versions, the ghost chip row: +30 kB raw)
-    assert total < 1_815_000, f"static payload is {total} bytes"  # measured 1 801 577 (lots 1 and 2, 28/11/2026)
+    # and lot 3 (lazy loading, export / import, the settings and footprint rework: ~+20 kB raw); the first screen
+    # itself got lighter: the canvas, widgets, charts and editor are loaded on first need (lazy.js)
+    assert total < 1_860_000, f"static payload is {total} bytes"  # measured 1 836 179 (lots 1 to 3, 28/11/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

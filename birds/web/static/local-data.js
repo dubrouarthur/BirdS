@@ -209,6 +209,8 @@ export async function pair(fetchFn, base, code, { timeoutMs = 4000 } = {}) {
 /** The visitor's system, for the one install command: "windows", "mac" or "linux". */
 export function osOf(ua) {
   const u = String(ua || "");
+  // a phone or a tablet: Bird local is installed on a computer (LOC-01), never offered a Linux command here
+  if (/\b(iPhone|iPad|iPod|Android)\b/i.test(u)) return "mobile";
   if (/Windows/i.test(u)) return "windows";
   if (/Mac OS X|Macintosh/i.test(u) && !/\b(iPhone|iPad|iPod)\b/.test(u)) return "mac";
   return "linux";

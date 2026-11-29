@@ -89,6 +89,7 @@ function renderMenu() {
   const ticks = LEVELS.map((key) =>
     h("button", { class: "rf-tick", type: "button", tabindex: "-1", "data-level": key, title: valueText(key), onclick: () => pick(key) }, birdIcon(key)),
   );
+  const stops = LEVELS.map((key) => h("span", { "data-level": key, text: t(`rf.level.${key}.label`) }));
   // the bird rides the thumb: a tinted badge that follows the slider and flaps its wings at each new choice
   const flyer = h("span", { class: "rf-flyer", "aria-hidden": "true" });
   const slider = h(
@@ -96,7 +97,8 @@ function renderMenu() {
     { class: "rf-slider" },
     h("div", { class: "rf-track" }, range, flyer),
     h("div", { class: "rf-ticks", "aria-hidden": "true" }, ...ticks),
-    h("div", { class: "rf-scale", "aria-hidden": "true" }, h("span", { text: t("rf.slider.fast") }), h("span", { text: t("rf.slider.deep") })),
+    // each stop says what it means (HOME-08): Instantané … Endurance, not five bare birds
+    h("div", { class: "rf-scale", "aria-hidden": "true" }, ...stops),
   );
   picker.menu.replaceChildren(
     h(
@@ -113,7 +115,7 @@ function renderMenu() {
     now,
     slider,
   );
-  picker.ui = { range, autoSwitch, now, nowIcon, nowName, nowLabel, nowHint, ticks, slider, flyer, shown: null };
+  picker.ui = { range, autoSwitch, now, nowIcon, nowName, nowLabel, nowHint, ticks, stops, slider, flyer, shown: null };
   syncMenu();
 }
 
@@ -136,6 +138,9 @@ function syncMenu() {
   ui.slider.style.setProperty("--rf-pos", `calc(11px + (100% - 22px) * ${n})`);
   ui.slider.dataset.level = shown;
   ui.slider.classList.toggle("is-auto", auto);
+  // while Bird chooses, the slider only rests (moving it gives the choice back to you)
+  if (auto) ui.range.setAttribute("aria-disabled", "true");
+  else ui.range.removeAttribute("aria-disabled");
   ui.now.hidden = auto; // « Auto » is already said by the switch row: the card names a bird only when one is chosen
   ui.now.dataset.level = key;
   ui.nowIcon.dataset.level = key;
@@ -147,6 +152,7 @@ function syncMenu() {
   ui.nowLabel.textContent = auto ? "" : ` · ${t(`rf.level.${shown}.label`)}`;
   ui.nowHint.textContent = t(`rf.level.${key}.hint`);
   ui.ticks.forEach((b, i) => b.classList.toggle("is-on", !auto && i === index));
+  ui.stops.forEach((s, i) => s.classList.toggle("is-on", !auto && i === index));
   if (ui.flyer.dataset.drawn !== key) {
     const first = !ui.flyer.dataset.drawn;
     ui.flyer.dataset.drawn = key;
@@ -259,7 +265,7 @@ export function flyingText(turn) {
  */
 export function renderFlight(turn, detailsFn, fullReasoning) {
   const rf = turn.answer?.reflexion;
-  if (!rf || !LEVELS.includes(rf.level)) return null;
+  if (!rf || !LEVELS.includes(rf.level) || rf.level === "colibri") return null;
   const facts = flightFacts(rf);
   const summary = Array.isArray(rf.summary) ? rf.summary.filter((s) => typeof s === "string" && s) : [];
   const first = !arrived.has(turn.id);
@@ -294,7 +300,7 @@ export function renderFlight(turn, detailsFn, fullReasoning) {
     turn.ui.flight ?? false,
     (value) => (turn.ui.flight = value),
     [
-      h("span", { class: "rf-badge", "data-level": rf.level }, birdIcon(rf.level)),
+      h("span", { class: "rf-badge", "data-level": rf.level, title: t("rf.badge.tip", { label: t(`rf.level.${rf.level}.label`) }) }, birdIcon(rf.level)),
       h(
         "span",
         { class: "rf-sumtext" },

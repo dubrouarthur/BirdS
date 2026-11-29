@@ -1,11 +1,17 @@
 // Shared pieces: state, storage, i18n, DOM helpers, icons, formatting, toasts.
 import { normalizeChoice, thinks } from "./reflexion-data.js";
 import { STRINGS, makeT } from "./i18n.js";
-import { DEFAULT_PORT, isLoopback, localBases, pairStore } from "./local-data.js";
+import {
+  DEFAULT_PORT,
+  isLoopback,
+  localBases,
+  pairStore,
+} from "./local-data.js";
 import { ANSWER_STRINGS } from "./answers-i18n.js";
 
 // the answer-content strings (tool labels, math, citations, copy, feedback) join the dictionary at load
-for (const [lang, strings] of Object.entries(ANSWER_STRINGS)) Object.assign(STRINGS[lang], strings);
+for (const [lang, strings] of Object.entries(ANSWER_STRINGS))
+  Object.assign(STRINGS[lang], strings);
 
 export const $ = (id) => document.getElementById(id);
 
@@ -100,7 +106,9 @@ if (storedPrefs && storedPrefs.thinkingV !== 2) {
 }
 state.thinking = !!state.prefs.thinking;
 // Mode Réflexion: « auto » or a bird (reflexion-data.js); an older « no reasoning » preference reads as Colibri
-state.reflexion = normalizeChoice(store.get("bird.reflexion") || (state.prefs.thinking ? "auto" : "colibri"));
+state.reflexion = normalizeChoice(
+  store.get("bird.reflexion") || (state.prefs.thinking ? "auto" : "colibri"),
+);
 state.thinking = thinks(state.reflexion);
 
 export const t = makeT(() => state.prefs.lang);
@@ -118,15 +126,22 @@ const webStorage = (name) => {
   }
 };
 /** Bird local's pairing code (sessionStorage; localStorage only with « Se souvenir »). */
-export const localPair = pairStore(webStorage("sessionStorage"), webStorage("localStorage"));
+export const localPair = pairStore(
+  webStorage("sessionStorage"),
+  webStorage("localStorage"),
+);
 /** This page is served by Bird local itself (http://127.0.0.1:8765): it is the local machine already. Known from
  * its health only (a hosted copy may also run on 127.0.0.1 while developing): the code never goes elsewhere. */
 export const onLocalOrigin = () =>
-  !!state.health?.bird_local && typeof location !== "undefined" && isLoopback(location.hostname);
+  !!state.health?.bird_local &&
+  typeof location !== "undefined" &&
+  isLoopback(location.hostname);
 export const localBase = () => {
   // only one of the two exact loopback origins of the port (a stored or imported value is never trusted as a host)
   const bases = localBases(state.health?.local_bird?.port || DEFAULT_PORT);
-  return bases.includes(state.prefs.localBase) ? state.prefs.localBase : bases[0];
+  return bases.includes(state.prefs.localBase)
+    ? state.prefs.localBase
+    : bases[0];
 };
 
 /** The mode actually used for requests: the saved choice if this server offers it, else the server default. */
@@ -134,7 +149,12 @@ export function activeMode() {
   // Bird local, chosen by the user: it holds even before health answers and even when this tab has no code yet (a
   // new tab, the code kept for one tab only): never a silent fall back to the hosted model, which would send a
   // conversation meant for the user's machine to the host. Without the code, Bird local asks for it (pair_required).
-  if (state.prefs.mode === "local" && !onLocalOrigin() && state.health?.local_bird !== null) return "local";
+  if (
+    state.prefs.mode === "local" &&
+    !onLocalOrigin() &&
+    state.health?.local_bird !== null
+  )
+    return "local";
   // no health yet (cold start, slow network): the real model, never the demo; a failed send then says so plainly
   if (!state.health) return "server";
   const modes = state.health.modes || {};
@@ -155,14 +175,17 @@ export const isDemo = () => activeMode() === "demo";
 export function modelState() {
   const mode = activeMode();
   if (mode === "demo" || mode === "local") return "ready";
-  if (mode === "user") return state.prefs.endpoint ? state.modelTrouble || "ready" : "setup";
+  if (mode === "user")
+    return state.prefs.endpoint ? state.modelTrouble || "ready" : "setup";
   if (state.modelTrouble) return state.modelTrouble;
   const s = state.health?.model_state;
   return s === "waking" || s === "down" ? s : "ready";
 }
 /** The product name shown to people (the technical name served by the endpoint stays in the details). */
 export const modelLabel = () =>
-  activeMode() === "local" ? "Bird local" : state.health?.model_label || "Bird S 4B";
+  activeMode() === "local"
+    ? "Bird local"
+    : state.health?.model_label || "Bird S 4B";
 export function activeModel() {
   const mode = activeMode();
   if (mode === "local") return state.localHealth?.model || "Bird local";
@@ -226,6 +249,7 @@ const ICONS = {
   shield:
     '<path d="M10 3l6 2.200v4.300c0 3.600-2.400 6.300-6 7.500-3.600-1.200-6-3.900-6-7.500V5.200z"/><path d="M7.500 10l1.800 1.800 3.200-3.600"/>',
   download: '<path d="M10 3.500v9M6 9l4 4 4-4M4 16.500h12"/>',
+  upload: '<path d="M10 16.500v-9M6 11l4-4 4 4M4 3.500h12"/>',
   copy: '<rect x="7" y="7" width="9.500" height="9.500" rx="1.500"/><path d="M13 7V5a1.500 1.500 0 0 0-1.500-1.500H5A1.500 1.500 0 0 0 3.500 5v6.500A1.500 1.500 0 0 0 5 13h2"/>',
   markdown:
     '<rect x="2.500" y="5" width="15" height="10" rx="1.500"/><path d="M5.500 12.500v-5l2.200 2.600 2.200-2.600v5M13.800 7.500v5M11.800 10.700l2 2 2-2"/>',
@@ -266,9 +290,12 @@ const ICONS = {
   camera:
     '<path d="M3 7.2c0-.9.7-1.6 1.6-1.6h2l1.2-1.800h4.400l1.200 1.800h2c.900 0 1.600.700 1.600 1.600v7.200c0 .900-.700 1.600-1.600 1.600H4.600c-.900 0-1.600-.700-1.600-1.600z"/><circle cx="10" cy="10.600" r="3"/>',
   word: '<path d="M5.500 3h6l3.500 3.500V17h-9.500z"/><path d="M11.500 3v3.500H15M7.500 9.500l1 4 1.500-3 1.500 3 1-4"/>',
-  phone: '<rect x="6" y="2.500" width="8" height="15" rx="1.600"/><path d="M9 15h2"/>',
-  tablet: '<rect x="3.500" y="3" width="13" height="14" rx="1.600"/><path d="M9 14.500h2"/>',
-  monitor: '<rect x="2.500" y="3.500" width="15" height="10" rx="1.400"/><path d="M7 17h6M10 13.500V17"/>',
+  phone:
+    '<rect x="6" y="2.500" width="8" height="15" rx="1.600"/><path d="M9 15h2"/>',
+  tablet:
+    '<rect x="3.500" y="3" width="13" height="14" rx="1.600"/><path d="M9 14.500h2"/>',
+  monitor:
+    '<rect x="2.500" y="3.500" width="15" height="10" rx="1.400"/><path d="M7 17h6M10 13.500V17"/>',
   moon: '<path d="M16 11.600A6.600 6.600 0 0 1 8.400 4a6.600 6.600 0 1 0 7.600 7.600z"/>',
   code: '<path d="M7.500 6L3.500 10l4 4M12.500 6l4 4-4 4"/>',
   tools: '<path d="M10 4v12M4 10h12"/><circle cx="10" cy="10" r="7.200"/>',
@@ -308,7 +335,11 @@ export const fmtSig = (v) => nf({ maximumSignificantDigits: 3 }).format(v);
 /** A running timer's text (« 4 s », « 1 min 05 »), blank in its first second; turns.js tick() refreshes it. */
 export const elapsed = (since) => {
   const s = Math.max(0, Math.round((Date.now() - Number(since)) / 1000));
-  return s < 1 ? "" : s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")}`;
+  return s < 1
+    ? ""
+    : s < 60
+      ? `${s} s`
+      : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")}`;
 };
 
 export function fmtBytes(bytes) {
@@ -319,7 +350,10 @@ export function fmtBytes(bytes) {
   return `${nf({ maximumFractionDigits: 1 }).format(bytes / 1e6)} ${t("unit.mb")}`;
 }
 
-export const hasEnergy = (u) => !!u && typeof u.energy_wh === "number" && (u.energy_kind === "measured" || u.energy_kind === "estimated");
+export const hasEnergy = (u) =>
+  !!u &&
+  typeof u.energy_wh === "number" &&
+  (u.energy_kind === "measured" || u.energy_kind === "estimated");
 // readable at every size, never "0 Wh": 1,3 Wh · 0,25 Wh · 0,012 Wh · 0,4 mWh · < 0,01 mWh
 export function fmtEnergy(wh, kind) {
   const pre = kind === "estimated" ? "≈ " : "";

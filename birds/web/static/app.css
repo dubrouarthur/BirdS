@@ -865,6 +865,7 @@ html[data-side="closed"] body:not(.side-open) .side {
 .conversation {
   display: grid;
   gap: 30px;
+  padding-block-end: 44px; /* the last line can always scroll clear of « Aller à la fin » */
 }
 .turn-user {
   display: flex;
@@ -2343,6 +2344,24 @@ details[open] > summary > .chev {
     inset-inline: auto 0;
   }
 }
+/* a phone: the « ⋯ » menu is a sheet at the bottom of the screen, its entries well apart (TURN-13) */
+@media (max-width: 480px) {
+  .menu,
+  .menu.menu-up {
+    position: fixed;
+    inset: auto 8px calc(8px + var(--safe-b));
+    z-index: 70;
+    gap: 4px;
+    min-inline-size: 0;
+    padding: 8px;
+    border-radius: 18px;
+    box-shadow: var(--shadow-lg);
+  }
+  .menu-item {
+    min-block-size: 44px;
+    font-size: 1rem;
+  }
+}
 @media (pointer: coarse) {
   .actions-row {
     gap: 4px;
@@ -2564,15 +2583,14 @@ details[open] > summary > .chev {
   overflow-y: auto; /* same scrollbar gutter as the conversation above, so both columns line up */
   scrollbar-gutter: stable;
 }
-/* « Aller à la fin »: a small round arrow over the conversation (its words in the title and for screen readers),
-   so it hides as little of the answer as possible */
+/* « Aller à la fin »: a small round arrow at the end edge of the column (its words in the title and for screen
+   readers), opaque, so it never sits on the middle of an answer; the conversation keeps room for it below (TURN-10) */
 .btn-jump {
   position: absolute;
   inset-block-end: calc(100% + 10px);
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
-  inline-size: 36px;
-  min-block-size: 36px;
+  inset-inline-end: max(12px, calc((100% - var(--col)) / 2 - 12px));
+  inline-size: 32px;
+  min-block-size: 32px;
   padding: 0;
   justify-content: center;
   border-color: var(--line-strong);
@@ -2598,6 +2616,9 @@ details[open] > summary > .chev {
 }
 .composer:focus-within {
   border-color: var(--accent);
+}
+.composer.is-waiting {
+  opacity: 0.55; /* a question is edited in place above: this box waits (inert) */
 }
 .composer textarea {
   display: block;
@@ -5208,7 +5229,6 @@ ol.a4-list > li::before {
 @media (pointer: coarse) {
   .btn-chip,
   .btn-small,
-  .btn-jump,
   .seg,
   .btn-icon,
   .btn-nav,
@@ -5220,9 +5240,13 @@ ol.a4-list > li::before {
   }
   .btn-icon,
   .btn-send,
-  .btn-jump,
   .btn-chip {
     min-inline-size: 44px;
+  }
+  .btn-jump::before {
+    content: ""; /* 32 px drawn, 44 px to the finger */
+    position: absolute;
+    inset: -6px;
   }
   .att-remove {
     position: relative;
@@ -7921,6 +7945,18 @@ ol.a4-list > li::before {
 .btn-footprint {
   background: color-mix(in srgb, var(--eco-soft) 55%, var(--surface));
 }
+.btn-footprint[hidden] {
+  display: none;
+}
+.top-title.is-empty {
+  visibility: hidden; /* keeps the row's layout; an empty chat has no title (HOME-06) */
+}
+/* the pencil only where the sidebar's « Nouvelle conversation » is out of sight (as ChatGPT) */
+@media (min-width: 901px) {
+  body.side-open #btn-new-top {
+    display: none;
+  }
+}
 
 /* composer: a calmer box, a visible focus halo, and two toggles that read as controls */
 .composer {
@@ -8545,10 +8581,39 @@ ol.a4-list > li::before {
   gap: 18px;
   margin-block-start: 12px;
 }
+/* FP-03: the app's one display style (.page-title), not a lone serif heading; a fold under the figures */
 .fp-story-title {
-  font: 500 1.7rem/1.2 var(--serif);
-  letter-spacing: -0.01em;
-  color: var(--ink);
+  display: inline;
+  font: 800 1.3rem/1.2 var(--sans);
+  letter-spacing: -0.03em;
+  color: var(--brand);
+}
+.fp-story > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+.fp-story > summary::-webkit-details-marker {
+  display: none;
+}
+.fp-story > summary::after {
+  content: "";
+  inline-size: 8px;
+  block-size: 8px;
+  margin-inline-start: auto;
+  border-inline-end: 2px solid var(--muted);
+  border-block-end: 2px solid var(--muted);
+  transform: rotate(45deg);
+  transition: transform 0.15s;
+}
+.fp-story[open] > summary::after {
+  transform: rotate(-135deg);
+}
+.fp-story:not([open]) {
+  gap: 0;
 }
 .fp-story-lead {
   margin-block-start: -8px;
@@ -8590,15 +8655,15 @@ ol.a4-list > li::before {
   overflow: visible;
 }
 .fp-art-label {
-  font: 500 9.5px var(--sans);
+  font: 500 13px var(--sans); /* FP-02: at least 11 px once the drawing is scaled down to its column */
   fill: var(--muted);
 }
 .fp-art-value {
-  font: 600 10px var(--sans);
+  font: 600 13px var(--sans);
   fill: var(--ink);
 }
 .fp-art-core {
-  font: 700 10px var(--sans);
+  font: 700 13px var(--sans);
   fill: var(--surface);
 }
 .fp-sq-bird,
@@ -8651,6 +8716,9 @@ ol.a4-list > li::before {
 }
 .fp-all > summary,
 .fp-method > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-weight: 600;
   color: var(--ink-2);
   cursor: pointer;
@@ -11008,5 +11076,146 @@ ol.a4-list > li::before {
 @media (max-width: 520px) {
   .local-strip {
     display: none;
+  }
+}
+/* ------------------------------------------------------------ Réglages, lot 3 (docs/UX.md) */
+/* model cards: as many columns as fit, no hole in the grid; the title and hint sit at the top (SET-03) */
+.modes {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+.mode-text {
+  align-content: start;
+}
+/* the hosted model's live state, in its card (SET-07): no « Tester » button for a server nobody configures */
+.mode-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-block-start: 4px;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+.mode-state.is-ready .chip-dot {
+  background: var(--eco);
+}
+.mode-state.is-waking .chip-dot {
+  background: var(--wx-sun);
+}
+.mode-state.is-asleep .chip-dot {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mode-state.is-waking .chip-dot {
+    animation: model-breathe 1.6s ease-in-out infinite;
+  }
+}
+/* « Avancé »: one's own server, folded (SET-06) */
+.advanced > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 36px;
+  color: var(--ink-2);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.advanced > summary::-webkit-details-marker {
+  display: none;
+}
+.advanced > summary .chev {
+  transition: transform 0.15s;
+}
+.advanced[open] > summary .chev {
+  transform: rotate(90deg);
+}
+.advanced[open] {
+  display: grid;
+  gap: 10px;
+}
+/* « Enregistré ✓ » beside the control just changed (SYS-12) */
+.saved-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: 8px;
+  color: var(--eco);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.saved-mark .icon {
+  inline-size: 14px;
+  block-size: 14px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .saved-mark {
+    animation: saved-in 0.2s ease-out;
+  }
+}
+@keyframes saved-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Données: export, import, then the reset at its natural width and in the danger colour at rest (SET-05) */
+.data-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.btn-natural {
+  justify-self: start;
+  max-inline-size: 100%;
+  white-space: normal;
+  text-align: start;
+}
+.btn-outline.btn-danger {
+  border-color: var(--danger-line);
+  color: var(--danger-ink);
+}
+.keys-entry {
+  margin: 0;
+}
+/* keyboard shortcuts mean nothing on a touch screen (KEY-01) */
+@media (hover: none) and (pointer: coarse) {
+  .keys-entry {
+    display: none;
+  }
+}
+/* FP-03: the two scope segments stay on one line each at 360 px */
+.seg {
+  white-space: nowrap;
+}
+@media (max-width: 400px) {
+  .seg {
+    padding-inline: 10px;
+    font-size: 0.82rem;
+  }
+}
+/* SYS-12: toasts at the bottom, above the composer when it is there: never over the control just changed */
+.toasts {
+  inset-block: auto calc(20px + var(--safe-b));
+}
+body:has(#dock:not([hidden])) .toasts {
+  inset-block-end: calc(150px + var(--safe-b));
+}
+/* HOME-06: the first screen keeps few controls. « + Outils » in the composer opens the whole catalogue: no second
+   « Plus d'outils » under the cards (a phone keeps its tile in the grid) */
+.starters-more {
+  display: none;
+}
+.side-search[hidden],
+#btn-new[hidden] {
+  display: none;
+}
+/* lot 3 review: the folds of the footprint and the « À propos » buttons keep 44 px targets on a touch screen */
+@media (pointer: coarse) {
+  .fp-all > summary,
+  .fp-method > summary {
+    padding-block: 10px; /* 26 px of text: 44 px or more to tap */
+  }
+  .about-intro .btn {
+    min-block-size: 44px;
   }
 }

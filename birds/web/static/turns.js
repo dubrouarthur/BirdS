@@ -26,16 +26,13 @@ import { renderBlocks, renderMarkdown, safeUrl, stabilize } from "./markdown.js"
 import { wrapPref } from "./richcode.js";
 import { docCard, imageCard, kindOf, middle } from "./attach.js";
 import { deckPreview, docPreview, sheetPreview } from "./previews.js";
-import { openEditor } from "./editor.js";
 import { modelDownCard, unreachableCard } from "./local.js";
 import { MODEL_DOWN } from "./local-data.js";
 import { CONFIG_ERRORS, errorText } from "./errors.js";
-import { chartMarkdown, renderChart } from "./chart.js";
-import { moveFull, renderWidgets, widgetsText } from "./widgets.js";
+import * as lazy from "./lazy.js"; // canvas, widgets, charts, editor: loaded on first need (SYS-03)
 import { renderAgents, renderChecks } from "./agents.js";
 import { footprintAnswer } from "./footprint.js";
 import { renderPlan } from "./plan.js"; // task plan checklist (w1-harness)
-import { canvasCard } from "./canvas.js";
 import { enhanceAnswer } from "./modules.js";
 import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
@@ -82,6 +79,7 @@ function details(cls, open, remember, summaryChildren, ...body) {
 function liveLine(turn) {
   if (turn.status !== "running") return null;
   const running = turn.steps.find((s) => s.status === "running");
+  if (running && !running.agent && turn.live?.state !== "waking") return null;
   let text;
   let sub = "";
   let calm = false;
@@ -715,7 +713,7 @@ function renderFiles(turn) {
             )
         : null;
       // a deck or document Bird made carries its plan: it can be edited and rebuilt here (editor.js)
-      const edit = p.v === 2 && p.plan ? () => openEditor(file, { onDone: () => handlers.onChange?.(turn) }) : null;
+      const edit = p.v === 2 && p.plan ? () => lazy.load().then((m) => m.editor.openEditor(file, { onDone: () => handlers.onChange?.(turn) })) : null;
       const preview = filePreview(p, save, edit);
       return h(
         "section",
@@ -1203,7 +1201,7 @@ export function richCopy(turn) {
   const out = md
     ? serialize(treeOf(md))
     : { text: String(turn.answer?.content || ""), html: `<meta charset="utf-8"><p>${escapeText(turn.answer?.content || "")}</p>` };
-  const extra = widgetsText(turn);
+  const extra = lazy.mods.widgets?.widgetsText(turn) || "";
   if (extra) {
     out.text = `${out.text}\n\n${extra}`;
     out.html += extra.split("\n").filter(Boolean).map((line) => `<p>${escapeText(line)}</p>`).join("");
@@ -1535,7 +1533,7 @@ function renderCharts(turn) {
   const charts = (turn.answer?.charts?.length ? turn.answer.charts : turn.charts || [])
     .filter((c) => c && typeof c === "object")
     .slice(0, 3);
-  if (!charts.length) return null;
+  if (!charts.length || !heavy()) return null;
   turn.ui.charts = turn.ui.charts || {};
   return h(
     "div",
@@ -1544,7 +1542,7 @@ function renderCharts(turn) {
       // charts are drawn once per turn and kept: a re-render (streaming, a toggle) must not reset hover or focus
       const key = `${spec.id || i}:${state.prefs.lang}`;
       if (!turn.ui.charts[key])
-        turn.ui.charts[key] = renderChart(spec, {
+        turn.ui.charts[key] = lazy.mods.chart.renderChart(spec, {
           lang: state.prefs.lang,
           onXlsx: (s) => handlers.onChartXlsx?.(turn, s),
         });
@@ -1694,7 +1692,7 @@ function widgetsFor(turn, entry) {
   // the answer's cards, or the ones sent as each pre-called tool returned (`widget` event): shown while the model
   // writes, and kept when it fails
   const list = turn.answer?.widgets?.length ? turn.answer.widgets : turn.widgets || [];
-  if (!list.length) return null;
+  if (!list.length || !heavy()) return null;
   if (entry.widgetsOf !== list) {
     entry.widgetsOf = list;
     // the answer's cards are most often the early ones again: the same cards keep their DOM (and its state: an
@@ -1703,8 +1701,8 @@ function widgetsFor(turn, entry) {
     if (key !== entry.widgetsKey) {
       entry.widgetsKey = key;
       const old = entry.widgets;
-      entry.widgets = renderWidgets(turn, list);
-      moveFull(old, entry.widgets);
+      entry.widgets = lazy.mods.widgets.renderWidgets(turn, list);
+      lazy.mods.widgets.moveFull(old, entry.widgets);
     }
   }
   return entry.widgets;
@@ -1753,6 +1751,18 @@ function workLine(turn, plan, steps, flight) {
   const total = own.reduce((sum, s) => sum + (s.seconds || 0), 0);
   const names = [...new Set(own.map((s) => toolLabel(s.tool)))].join(" · ");
   const badge = flight?.querySelector(".rf-badge")?.cloneNode(true);
+  if (badge && level) {
+    badge.title = t("rf.badge.tip", { label: t(`rf.level.${level}.label`) });
+    badge.addEventListener("click", (e) => {
+      // one click on the bird opens the line on its reasoning (TURN-11)
+      e.preventDefault();
+      const box = badge.closest("details");
+      if (!box) return;
+      box.open = true;
+      turn.ui.work = true;
+      box.querySelector(".work-h-rf")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  }
   const planCount = plan?.querySelector(".tplan-count")?.textContent || "";
   const flightHead = [flight?.querySelector(".rf-line")?.textContent, flight?.querySelector(".rf-meta")?.textContent]
     .filter(Boolean)
@@ -1767,7 +1777,7 @@ function workLine(turn, plan, steps, flight) {
       h("span", { class: "steps-count", text: n ? (n === 1 ? t("steps.count.one") : t("steps.count.many", { n })) : planCount }),
       h("span", {
         class: "steps-names",
-        text: [names, level && t(`rf.level.${level}`)].filter(Boolean).join(" · "),
+        text: names,
       }),
       total > 0 && h("span", { class: "num steps-time", text: fmtSeconds(total) }),
     ],
@@ -1777,9 +1787,18 @@ function workLine(turn, plan, steps, flight) {
       plan && [h("p", { class: "work-h", text: [t("plan.title"), planCount].join(" · ") }), plan.querySelector(".tplan-list")],
       steps && [h("p", { class: "work-h", text: t("steps.title") }), steps.querySelector("ol.timeline")],
       // Mode Réflexion's flight gives its summary and checks; a plain reasoning keeps its own fold
-      flight && (level ? [h("p", { class: "work-h", text: flightHead }), flight.querySelector(".rf-body")] : flight),
+      flight && (level ? [h("p", { class: "work-h work-h-rf", text: flightHead }), flight.querySelector(".rf-body")] : flight),
     ),
   );
+}
+
+/** The full reasoning differs from the summary shown above it (spaces, bullets and case aside). */
+function saysMore(turn) {
+  const flat = (s) => String(s || "").toLowerCase().replace(/[\s•·\-–—*]+/g, " ").trim();
+  const full = flat(turn.reasoning);
+  if (!full) return false;
+  const summary = flat((turn.answer?.reflexion?.summary || []).join(" "));
+  return full !== summary && !summary.includes(full);
 }
 
 function fillAssistant(el, turn, isLast) {
@@ -1801,7 +1820,7 @@ function fillAssistant(el, turn, isLast) {
     renderFlight(
       turn,
       details,
-      turn.reasoning &&
+      saysMore(turn) &&
         details(
           "reasoning rf-full",
           turn.ui.reasoning ?? false,
@@ -1810,7 +1829,7 @@ function fillAssistant(el, turn, isLast) {
           h("div", { class: "reasoning-body", text: turn.reasoning }),
         ),
     ) ||
-      (turn.reasoning &&
+      (turn.reasoning?.trim() &&
         details(
           "reasoning",
           turn.ui.reasoning ?? false,
@@ -1837,7 +1856,7 @@ function fillAssistant(el, turn, isLast) {
     renderWebImages(turn),
     !quoteFirst(turn) && widgetsFor(turn, entry),
     turn.crew?.done && renderChecks(turn), // « Vérifications faites »: the team's checks, figure by figure
-    canvasCard(turn), // the deck, document, page or sheet of this turn, in the canvas
+    (turn.canvasLive || turn.answer?.canvas) && heavy() && lazy.mods.canvas.canvasCard(turn), // the deck, document, page or sheet of this turn, in the canvas
     basedOn(turn),
     (!turn.crew || turn.crew.done || turn.live?.state === "waking") && liveLine(turn),
     renderConfirm(turn),
@@ -1925,13 +1944,8 @@ function byline(entry, turn, mode) {
       "header",
       { class: "byline" },
       birdMark(),
+      // the demo is said once, by the pill and the welcome note (TURN-15), not by a badge on every answer
       h("h2", { class: "byline-name", text: t("turn.bird") }),
-      mode === "demo" &&
-        h("span", {
-          class: "badge badge-demo",
-          title: t("demo.note"),
-          text: t("demo.badge"),
-        }),
     );
   }
   entry.byline.classList.toggle("is-flying", turn.status === "running");
@@ -2040,6 +2054,12 @@ function renderUser(turn, i) {
   );
 }
 
+/** The lazy modules, or null: the conversation is drawn again once they arrive (lazy.js). */
+function heavy() {
+  return lazy.ready() || (lazy.whenReady(redraw), false);
+}
+const redraw = () => state.conv && renderConversation();
+
 export function renderConversation() {
   const root = $("conversation");
   const turns = state.conv?.turns || [];
@@ -2060,6 +2080,7 @@ export function renderConversation() {
       return el;
     }),
   );
+  handlers.onEditing?.(!!editingTurn && !state.busy && turns.includes(editingTurn));
 }
 
 export function updateTurn(turn) {
@@ -2101,13 +2122,13 @@ export function exportMarkdown(conv) {
       lines.push(
         `**${t("chart.export")} : ${chart.title}**`,
         "",
-        chartMarkdown(chart, state.prefs.lang),
+        lazy.mods.chart?.chartMarkdown(chart, state.prefs.lang) || "",
         "",
       );
     for (const img of turn.answer?.web_images || [])
       lines.push(`- ${t("webimg.export")} : ${img.title} — ${img.page}`);
     if ((turn.answer?.web_images || []).length) lines.push("");
-    const extra = turn.answer ? widgetsText(turn, true) : "";
+    const extra = turn.answer ? lazy.mods.widgets?.widgetsText(turn, true) || "" : "";
     if (extra) lines.push(extra, "");
     const draft = turn.answer?.draft_email;
     if (draft)

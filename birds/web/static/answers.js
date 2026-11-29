@@ -7,8 +7,8 @@
 // KaTeX's are moved to data-kx-style and applied through the CSSOM. Nothing is fetched from a third party.
 import { copyText, icon, t, toast } from "./core.js";
 
-export const KATEX = "/static/vendor/katex/katex.min.js";
-export const KATEX_CSS = "/static/vendor/katex/katex.min.css";
+export const KATEX = new URL("./vendor/katex/katex.min.js", import.meta.url).href; // versioned like this file
+export const KATEX_CSS = new URL("./vendor/katex/katex.min.css", import.meta.url).href;
 
 /** KaTeX's HTML for one formula, its inline styles moved to data-kx-style (applied by applyStyles). Throws on bad TeX. */
 export function katexHtml(katex, tex, display) {

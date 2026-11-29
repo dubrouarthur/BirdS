@@ -253,6 +253,8 @@ export async function offerLocal({ onPrefs } = {}) {
 export function renderLocalStrip({ onPrefs, onSettings } = {}) {
   const el = $("local-strip");
   if (!el) return;
+  // a first visit sees the offer too (one click, no code, never a probe until it is clicked): the owner's choice,
+  // kept by tests/e2e/bird_local.spec.js
   if (!localOffered()) {
     el.hidden = true;
     return;
@@ -322,9 +324,36 @@ export function disconnect(onPrefs, { forget = false } = {}) {
 }
 
 /** The panel under the « Bird local » choice: connected, or the connect flow (search, code, three steps). */
+/** On a phone: one line and the page's link to open on a computer; nothing is probed (LOC-01). */
+function phoneLine() {
+  const link = `${globalThis.location?.origin || ""}/#reglages-modele`;
+  return h(
+    "div",
+    { class: "local-down local-compact", "data-local": "mobile" },
+    h("div", { class: "local-down-head" }, icon("monitor"), h("p", { text: t("local.mobile") })),
+    h(
+      "div",
+      { class: "local-actions" },
+      button("btn-outline btn-small", "copy", t("local.mobile.copy"), async () => {
+        if (await copyText(link)) toast(t("local.mobile.copied"), "ok");
+      }),
+    ),
+  );
+}
+
+// the page looks for Bird local while its card is on screen: 4 s, then 8 s, then 15 s apart, for 10 minutes at most,
+// then a « Réessayer » (LOC-01: it used to probe every 4 s for as long as the page stayed open)
+export const PROBE_DELAYS = [4000, 4000, 8000, 8000, 15000];
+export const PROBE_FOR_MS = 10 * 60 * 1000;
+export const probeDelay = (n) => PROBE_DELAYS[Math.min(n, PROBE_DELAYS.length - 1)];
+
 export function localPanel({ onPrefs }) {
   const box = h("div", { class: "local-panel", id: "local-panel", "aria-live": "polite" });
   let found = null; // {base, health}
+  if (L.osOf(globalThis.navigator?.userAgent) === "mobile" && activeMode() !== "local") {
+    box.append(phoneLine());
+    return box;
+  }
 
   const connected = () => {
     const lh = state.localHealth;
@@ -444,8 +473,16 @@ export function localPanel({ onPrefs }) {
     box.replaceChildren(ready);
   };
 
-  // not there yet: show the install card once, then look again quietly every few seconds while it is on screen
+  // not there yet: show the install card once, then look again quietly, less and less often, while it is on screen
   let shown = false;
+  let tries = 0;
+  let since = Date.now();
+  const again = () => {
+    shown = false;
+    tries = 0;
+    since = Date.now();
+    search();
+  };
   const search = async () => {
     if (!shown) searching();
     const got = await L.probe(globalThis.fetch, localPort());
@@ -476,7 +513,12 @@ export function localPanel({ onPrefs }) {
       );
       shown = true;
     }
-    setTimeout(() => box.isConnected && search(), 4000);
+    if (Date.now() - since > PROBE_FOR_MS) {
+      // still not there after 10 minutes: stop looking, a button looks again
+      box.replaceChildren(unreachableCard({ onRetry: again, waiting: false }));
+      return;
+    }
+    setTimeout(() => box.isConnected && search(), probeDelay(tries++));
   };
 
   if (activeMode() === "local") connected();

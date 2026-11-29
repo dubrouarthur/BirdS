@@ -1,10 +1,14 @@
 // Secondary views: the footprint ("Empreinte"), settings, about, welcome, keyboard help.
 import { saveAgentMode } from "./agent-mode.js";
+import { exportData, exportName, importData } from "./backup.js"; // Données: export / import (SYS-11)
+import { confirmDialog } from "./conversation.js"; // the app's own confirmation, never window.confirm
 import {
   $,
   activeMode,
   activeModel,
+  announce,
   button,
+  download,
   fmtBytes,
   fmtCo2,
   fmtEnergy,
@@ -22,6 +26,7 @@ import {
   toast,
   toolLabel,
   modelLabel,
+  modelState,
 } from "./core.js";
 import { mountFootprintPage, recordFootprint } from "./footprint.js";
 import { footprintNote, localOffered, localPanel } from "./local.js";
@@ -849,11 +854,11 @@ export function renderFootprint() {
       h("p", { class: "demo-note", text: t("demo.note") }),
     h("p", { class: "hint", text: t("fp.note") }),
     scope === "all" &&
-      button("btn-outline btn-small", "trash", t("fp.reset"), () => {
-        if (window.confirm(t("fp.reset.confirm"))) {
-          ledgerReset();
-          renderFootprint();
-        }
+      button("btn-outline btn-danger btn-small btn-natural", "trash", t("fp.reset"), async () => {
+        const ok = await confirmDialog({ title: t("fp.reset.title"), text: t("fp.reset.confirm"), ok: t("fp.reset.ok"), cancel: t("cx.clear.cancel") });
+        if (!ok) return;
+        ledgerReset();
+        renderFootprint();
       }),
   );
   mountFootprintPage(body, { scope, usages, rerender: renderFootprint }); // ---- footprint.js hook
@@ -861,6 +866,20 @@ export function renderFootprint() {
 }
 
 // ------------------------------------------------------------------ settings
+
+/** « Enregistré ✓ » beside the control just changed, for 2 s, read out once (SYS-12: the toast hid the control). */
+export function savedNear(id) {
+  window.setTimeout(() => {
+    const at = document.getElementById(id);
+    const host = at?.closest(".field, .check, .panel")?.querySelector("label, .check-title, h3");
+    if (!host) return;
+    host.querySelector(".saved-mark")?.remove();
+    const mark = h("span", { class: "saved-mark", "aria-hidden": "true" }, icon("check"), h("span", { text: t("set.saved") }));
+    host.append(mark);
+    window.setTimeout(() => mark.remove(), 2000);
+    announce(t("set.saved"));
+  }, 0); // after the redraw a language or theme change makes
+}
 
 function field(id, label, hint, control) {
   return h(
@@ -1003,8 +1022,15 @@ export function renderSettings() {
             }),
         ),
         h("span", { class: "mode-hint", text: hint }),
+        value === "server" && modes.server && liveState(),
       ),
     );
+  // the hosted model says how it is, live (/api/health): no « Tester » button for a server nobody configures here
+  const liveState = () => {
+    const ms = modelState();
+    const key = ms === "waking" ? "waking" : ms === "down" ? "asleep" : "ready";
+    return h("span", { class: `mode-state is-${key}` }, h("span", { class: "chip-dot", "aria-hidden": "true" }), t(`set.mode.server.${key}`));
+  };
 
   const result = h("p", {
     class: "test-result",
@@ -1066,13 +1092,13 @@ export function renderSettings() {
     model: modelInput.value.trim(),
     access: accessInput.value.trim(),
   });
-  function apply(patch, quiet) {
+  function apply(patch, quiet, near = "set-model-title") {
     Object.assign(state.prefs, collect(), patch || {});
     savePrefs();
     if (patch)
       hooks.onPrefs(); // a mode, language or theme change redraws the app
     else hooks.onSaved(); // a typed field is only saved: redrawing here would steal the next click
-    if (!quiet) toast(t("toast.saved"), "ok");
+    if (!quiet) savedNear(near);
   }
   for (const input of [urlInput, tokenInput, modelInput, accessInput])
     input.addEventListener("change", () => apply(null, true));
@@ -1124,6 +1150,39 @@ export function renderSettings() {
   );
   testBtn.id = "endpoint-test";
 
+  const userFields = () => [
+    h(
+      "fieldset",
+          { class: "endpoint" },
+          h("legend", { class: "sr-only", text: t("set.mode.user") }),
+          field(
+            "set-endpoint",
+            t("set.endpoint.url"),
+            t("set.endpoint.url.hint"),
+            urlInput,
+          ),
+          field(
+            "set-token",
+            t("set.endpoint.token"),
+            t("set.endpoint.token.hint"),
+            h("div", { class: "input-row" }, tokenInput, reveal),
+          ),
+          field(
+            "set-model",
+            t("set.endpoint.model"),
+            t("set.endpoint.model.hint"),
+            modelInput,
+          ),
+        ),
+        h(
+          "p",
+          { class: "tradeoff" },
+          icon("info"),
+          h("span", { text: t("set.endpoint.tradeoff") }),
+        ),
+        h("div", { class: "test-row" }, testBtn, draft && useBtn, result),
+  ];
+
   put(
     body,
     h(
@@ -1141,7 +1200,7 @@ export function renderSettings() {
             ["fr", "Français"],
             ["en", "English"],
           ],
-          (v) => apply({ lang: v }),
+          (v) => apply({ lang: v }, false, "set-lang"),
         ),
       ),
       field(
@@ -1156,7 +1215,7 @@ export function renderSettings() {
             ["light", t("set.theme.light")],
             ["dark", t("set.theme.dark")],
           ],
-          (v) => apply({ theme: v }),
+          (v) => apply({ theme: v }, false, "set-theme"),
         ),
       ),
       h(
@@ -1166,7 +1225,7 @@ export function renderSettings() {
           type: "checkbox",
           id: "set-thinking",
           checked: !!p.thinking,
-          onchange: (e) => apply({ thinking: e.target.checked }),
+          onchange: (e) => apply({ thinking: e.target.checked }, false, "set-thinking"),
         }),
         h(
           "span",
@@ -1175,11 +1234,11 @@ export function renderSettings() {
           h("span", { class: "hint", text: t("set.thinking.hint") }),
         ),
       ),
-      // the Mode Agent lives here, not in the composer (one button fewer): Auto lets Bird call the team when needed
+      // the agent team lives here, not in the composer (one button fewer): Auto lets Bird call the team when needed
       field(
         "agent-mode",
         t("composer.agent.aria"),
-        t("composer.agent.hint"),
+        t(`composer.agent.hint.${["auto", "on", "off"].includes(state.agent) ? state.agent : "auto"}`),
         select(
           "agent-mode",
           ["auto", "on", "off"].includes(state.agent) ? state.agent : "auto",
@@ -1190,7 +1249,9 @@ export function renderSettings() {
           ],
           (v) => {
             state.agent = saveAgentMode(v, globalThis.localStorage, globalThis.sessionStorage);
-            toast(t("toast.saved"), "ok");
+            const hint = document.getElementById("agent-mode-hint");
+            if (hint) hint.textContent = t(`composer.agent.hint.${state.agent}`);
+            savedNear("agent-mode");
           },
         ),
       ),
@@ -1214,58 +1275,32 @@ export function renderSettings() {
         // the demo exists only where no model is connected (a showcase deployment, the e2e server): never beside a real one
         // health not known yet (a cold start): the server is being reached, it is not « unavailable »
         state.health && !modes.server && modeCard("demo", t("set.mode.demo"), t("set.mode.demo.hint"), true),
+        // a demo deployment has no hosted model: no greyed « indisponible » card either
+        (modes.server || !state.health) &&
         modeCard(
           "server",
           t("set.mode.server"),
           modes.server
-            ? t("set.mode.server.hint", { model: modelLabel() })
+            ? t("set.mode.server.hint")
             : state.health
               ? t("set.mode.server.off")
               : t("set.mode.server.waking"),
           !!modes.server || !state.health,
         ),
         // a choice the visitor cannot make is not shown (never a greyed « indisponible » card)
-        modes.user && modeCard("user", t("set.mode.user"), t("set.mode.user.hint"), true),
         localOffered() && modeCard("local", t("local.mode"), t("local.mode.hint"), true),
       ),
       shown === "local" && localPanel({ onPrefs: () => hooks.onPrefs() }),
       hl.bird_local && h("p", { class: "tradeoff" }, icon("monitor"), h("span", { text: t("local.here") })),
+      // SET-06: one's own server is for the few who run one: folded under « Avancé », its words stay out of sight
       modes.user &&
-        shown !== "user" &&
-        shown !== "local" &&
-        h("p", { class: "hint endpoint-off", text: t("set.endpoint.choose") }),
-      modes.user &&
-        shown === "user" &&
         h(
-          "fieldset",
-          { class: "endpoint" },
-          h("legend", { class: "sr-only", text: t("set.mode.user") }),
-          field(
-            "set-endpoint",
-            t("set.endpoint.url"),
-            t("set.endpoint.url.hint"),
-            urlInput,
-          ),
-          field(
-            "set-token",
-            t("set.endpoint.token"),
-            t("set.endpoint.token.hint"),
-            h("div", { class: "input-row" }, tokenInput, reveal),
-          ),
-          field(
-            "set-model",
-            t("set.endpoint.model"),
-            t("set.endpoint.model.hint"),
-            modelInput,
-          ),
-        ),
-      modes.user &&
-        shown === "user" &&
-        h(
-          "p",
-          { class: "tradeoff" },
-          icon("info"),
-          h("span", { text: t("set.endpoint.tradeoff") }),
+          "details",
+          { class: "advanced", open: shown === "user" },
+          h("summary", null, icon("chevron", "chev"), h("span", { text: t("set.advanced") })),
+          h("div", { class: "modes", role: "radiogroup", "aria-label": t("set.advanced") }, modeCard("user", t("set.mode.user"), t("set.mode.user.hint"), true)),
+          shown !== "user" && h("p", { class: "hint endpoint-off", text: t("set.endpoint.choose") }),
+          shown === "user" && userFields(),
         ),
       shown !== "local" &&
         (hl.access_required || p.access) &&
@@ -1275,9 +1310,6 @@ export function renderSettings() {
           t(hl.access_required ? "set.access.needed" : "set.access.hint"),
           accessInput,
         ),
-      shown !== "demo" &&
-        shown !== "local" &&
-        h("div", { class: "test-row" }, testBtn, draft && useBtn, result),
     ),
     toolsPanel(),
     h(
@@ -1285,16 +1317,53 @@ export function renderSettings() {
       { class: "panel", "aria-labelledby": "set-data-title" },
       h("h3", { id: "set-data-title", text: t("set.data") }),
       h("p", { class: "hint", text: t("set.data.lead") }),
-      button("btn-outline btn-danger", "trash", t("set.data.reset"), () => {
-        if (!window.confirm(t("set.data.reset.confirm"))) return;
+      h(
+        "div",
+        { class: "data-row" },
+        button("btn-outline", "download", t("set.data.export"), () => {
+          const now = new Date();
+          download(exportName(now), "application/json", JSON.stringify(exportData(store, now), null, 1));
+          announce(t("set.data.exported"));
+        }),
+        importButton(),
+      ),
+      button("btn-outline btn-danger btn-natural", "trash", t("set.data.reset"), async () => {
+        const ok = await confirmDialog({
+          title: t("set.data.reset.title"),
+          text: t("set.data.reset.confirm"),
+          ok: t("set.data.reset.ok"),
+          cancel: t("cx.clear.cancel"),
+        });
+        if (!ok) return;
         for (const key of store.keys("bird.")) store.set(key, null);
         resetPrefs();
         savePrefs();
         hooks.onReset();
         toast(t("toast.cleared"), "ok");
       }),
+      // keyboard shortcuts live here and behind « ? » (KEY-01): not in the sidebar, never on a touch screen
+      h("p", { class: "keys-entry" }, button("btn-quiet btn-small", "keyboard", t("nav.shortcuts"), () => openShortcuts())),
     ),
   );
+}
+
+/** « Importer » : a .json made by « Exporter mes conversations », added to what this browser keeps. */
+function importButton() {
+  const file = h("input", { type: "file", accept: "application/json,.json", class: "sr-only", tabindex: "-1", "aria-hidden": "true" });
+  file.addEventListener("change", async () => {
+    const f = file.files?.[0];
+    file.value = "";
+    if (!f) return;
+    try {
+      const got = importData(store, JSON.parse(await f.text()));
+      hooks.onImported?.();
+      toast(t("set.data.imported", { n: fmtInt(got.added + got.updated) }), "ok");
+    } catch {
+      toast(t("set.data.import.bad"), "error");
+    }
+  });
+  const btn = button("btn-outline", "upload", t("set.data.import"), () => file.click());
+  return h("span", { class: "data-import" }, btn, file);
 }
 
 // ------------------------------------------------------------------ about, welcome, shortcuts
@@ -1309,14 +1378,14 @@ export function renderAbout() {
       { class: "about-brand" },
       h("img", {
         class: "lockup only-light",
-        src: "/static/brand/logo-stacked.svg",
+        src: new URL("./brand/logo-stacked.svg", import.meta.url).href,
         alt: "Bird S 4B",
         width: "87",
         height: "112",
       }),
       h("img", {
         class: "lockup only-dark",
-        src: "/static/brand/logo-stacked-dark.svg",
+        src: new URL("./brand/logo-stacked-dark.svg", import.meta.url).href,
         alt: "Bird S 4B",
         width: "87",
         height: "112",
@@ -1337,6 +1406,9 @@ export function renderAbout() {
         icon("info"),
         h("span", { class: "btn-label", text: t("about.intro") }),
       ),
+      // the corporate site, in a new tab: the chat (and an answer being written) stays where it is (SET-02)
+      state.health?.site_url &&
+        h("a", { class: "btn btn-quiet", href: state.health.site_url, target: "_blank", rel: "noopener", text: t("about.site") }),
     ),
     block(t("about.what"), h("p", { text: t("about.what.p") })),
     block(t("about.deal"), h("p", { text: t("about.deal.p") })),
@@ -1670,7 +1742,7 @@ export function openShortcuts() {
       "dl",
       { class: "keys" },
       row([mod, "K"], t("keys.new")),
-      row(["/"], t("keys.focus")),
+      row(["/"], t("keys.focus")), // one row: « / » goes to the box, then opens the quick actions
       row(
         ["Entrée"].map((k) => (state.prefs.lang === "en" ? "Enter" : k)),
         t("keys.send"),
@@ -1684,7 +1756,6 @@ export function openShortcuts() {
       ),
       row([state.prefs.lang === "en" ? "Esc" : "Échap"], t("keys.stop")),
       row([mod, "B"], t("keys.side")),
-      row(["/"], t("keys.slash")),
       row(["?"], t("keys.help")),
     ),
   );
