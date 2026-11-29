@@ -2324,9 +2324,30 @@ def strip_tool_echo(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", out).strip()
 
 
+# the canvas line of a turn memo (« [canvas code v2 « Chronomètre »: index.html, kit.css] »), copied by the model into
+# its answer (live, Bird local 29/11/2026): internal, never shown
+_CANVAS_ECHO = re.compile(r"[ \t]*\[canvas (?:code|deck|doc|sheet|diagram|\w{2,12})(?: v[\d?]+)? «[^»\]]{0,120}»[^\]\n]{0,240}\][ \t]*")
+
+
 def strip_memo(text: str) -> str:
     """The model sees memos at the end of past answers and sometimes imitates one: never show or keep that echo."""
-    return _MEMO_ECHO.sub("", text).rstrip() if "[" in text else text
+    if "[" not in text:
+        return text
+    text = _CANVAS_ECHO.sub("", _MEMO_ECHO.sub("", text))
+    return re.sub(r"\n{3,}", "\n\n", text).rstrip()
+
+
+def claims_unmade_change(answer: str, open_canvas, run) -> bool:
+    """« Voici une version corrigée » with a deliverable open while this turn produced no new version and no file:
+    the harness checks, the model's claim is not passed on (rien n'est inventé)."""
+    from birds.canvas import turn as canvas_turn
+
+    doc = (open_canvas or {}).get("doc") if isinstance(open_canvas, dict) else None
+    if not isinstance(doc, dict) or getattr(run, "canvas", None):
+        return False
+    if any(str(s.tool).startswith("make_") and not s.error for s in getattr(run, "steps", []) or []):
+        return False
+    return bool(canvas_turn.CHANGE_CLAIM.search(answer or ""))
 
 
 def conv_lang(request: ChatRequest) -> str:
@@ -2905,7 +2926,8 @@ class HarnessBackend:
             if run.stop_reason in ("plan", "slice"):  # the plan card, or a long task's slice: its events are sent
                 return
             if run.stop_reason != "confirm":
-                canvas_web.adopt_files(run, ctx, run.lang or lang, words)  # a trained tool's file: also in the canvas
+                canvas_web.adopt_files(run, ctx, run.lang or lang, words,  # a trained tool's file: also in the canvas
+                                       request.canvas)  # fmt: skip
             report = run.report or {}
             previews = iter(
                 written_preview(s.tool, s.arguments, getattr(s, "info", None))
@@ -3007,6 +3029,12 @@ class HarnessBackend:
             if data_prep is not None and data_prep.plan:  # the analysis spec, for « en courbe plutôt » next turn
                 turn_memo = (turn_memo + "\n" + data_hooks.memo_line(data_prep)).strip()
             answer_text = hide_out_paths(strip_tool_echo(strip_memo(str(run.answer))))
+            if claims_unmade_change(answer_text, request.canvas, run):
+                from birds.canvas import turn as canvas_turn
+
+                kind = ((request.canvas or {}).get("doc") or {}).get("kind") or "doc"
+                name = canvas_turn.NAMES.get(kind, canvas_turn.NAMES["doc"])[canvas_turn._lang2(lang)]
+                answer_text = run.answer = canvas_turn.UNCHANGED[canvas_turn._lang2(lang)].format(name=name)
             request_words = (
                 str((request.resume or {}).get("state", {}).get("request", ""))
                 if request.resume is not None

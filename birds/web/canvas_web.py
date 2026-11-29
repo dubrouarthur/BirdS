@@ -567,16 +567,16 @@ def _enough(doc: dict) -> bool:
     return len(blocks) >= 2 or bool(blocks and len(blocks[0].get("parts") or []) >= 2)
 
 
-def adopt_files(run, ctx, lang: str, words: str = "") -> None:
+def adopt_files(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None) -> None:
     """A deck, document or sheet made by a trained tool on an ordinary turn (or by the Mode Agent's team) is also
     offered in the canvas: the browser keeps it, and the file card gets « Ouvrir dans le canevas »."""
     try:
-        _adopt(run, ctx, lang, words)
+        _adopt(run, ctx, lang, words, open_canvas)
     except Exception:  # noqa: BLE001 - never lose the answer for the canvas
         return
 
 
-def _adopt(run, ctx, lang: str, words: str = "") -> None:
+def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None) -> None:
     if getattr(run, "canvas", None):
         return
     docs = []
@@ -586,6 +586,28 @@ def _adopt(run, ctx, lang: str, words: str = "") -> None:
         doc = convert.from_tool(s.tool, s.arguments, lang)
         if doc is not None:
             docs.append(doc)
+    if not docs:
+        page = _page_in_answer(str(getattr(run, "answer", "") or ""), lang)
+        if page is not None:
+            # « Crée un chronomètre online pour le web » answered with a whole HTML page in the chat (live
+            # 29/11/2026): a page belongs in the canvas, with its live preview, never as 200 lines of chat
+            doc = page[0]
+            base = open_canvas if isinstance(open_canvas, dict) and (open_canvas.get("doc") or {}).get("kind") == "code" \
+                else None  # fmt: skip
+            if base is not None and base.get("aid"):
+                # the open site rewritten whole in the chat (« il marche pas » → a full page): its next version
+                version = int(base.get("version") or 1) + 1
+                # the files written replace those of the same name; the site's other files (kit.css…) are kept
+                doc = turn.code_doc(page[3], lang, (base.get("doc") or {}).get("title") or doc["title"],
+                                    base=base.get("doc")) or doc  # fmt: skip
+                run.canvas = {"aid": str(base["aid"]), "version": version, "doc": doc,
+                              "repairs": ["page rewritten in the chat, applied to the open canvas"]}  # fmt: skip
+                run.answer = turn.chat_text("code", doc, lang, verb="patch", version=version)
+                return
+            run.canvas = {"aid": turn.new_aid(), "version": 1, "doc": doc, "adopted": True,
+                          "repairs": ["page written in the chat, opened in the canvas"]}  # fmt: skip
+            run.answer = turn.chat_text("code", doc, lang, verb="create", version=1)
+            return
     # « crée un minisite » answered with a prose document, then index.html: the site is the deliverable, not the
     # draft text around it (code first, then the turn's order)
     docs.sort(key=lambda d: d["kind"] != "code")
@@ -610,6 +632,29 @@ def _adopt(run, ctx, lang: str, words: str = "") -> None:
             if hasattr(run, "answer"):
                 run.answer = strip_file_lines(str(run.answer or ""), run.canvas["files"])
         return
+
+
+_WHOLE_PAGE = re.compile(r"(?is)```(?:html?|[\w.-]*\.html?)?[ \t]*\n\s*(?:<!doctype html|<html)")
+
+
+def _page_in_answer(answer: str, lang: str):
+    """A complete web page written in the chat (a fenced ``<!doctype html>`` / ``<html>`` of 15 lines or more):
+    (code document, text before, text after), or None. Snippets and partial code stay in the chat."""
+    if not _WHOLE_PAGE.search(answer or ""):
+        return None
+    from birds.canvas import code as codefiles
+
+    found = codefiles.parse_files(answer)
+    files = (found or {}).get("files") or []
+    page = next((f for f in files if f.get("lang") == "html"), None)
+    if page is None or str(page.get("text") or "").count("\n") < 14 or (found or {}).get("open"):
+        return None
+    m = re.search(r"(?is)<title>\s*([^<]{1,80}?)\s*</title>", page["text"])
+    title = m.group(1) if m else ("Page web" if lang != "en" else "Web page")
+    doc = turn.code_doc(found, lang, title)
+    if doc is None:
+        return None
+    return doc, str(found.get("before") or "").strip(), str(found.get("after") or "").strip(), found
 
 
 _FILE_LINE = re.compile(

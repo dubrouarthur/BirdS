@@ -412,7 +412,8 @@ CHANGE_CLAIM = re.compile(
     r"(?i)\b(?:j['’]ai|je l['’]ai|je les ai|c['’]est|i['’]ve|i have|has been|have been|a été|ont été|est)\s+"
     r"(?:\w+\s+){0,2}(?:ajout|int[ée]gr|modifi|mis à jour|mise à jour|remplac|r[ée][ée]crit|corrig|am[ée]lior|"
     r"chang|updat|add|integrat|modif|rewr|replac|fix|improv)\w*|\bc['’]est fait\b|\bdone\b|"
-    r"\bvoici (?:la|le) (?:nouvelle |nouveau )?(?:version|code|page|site)\b|\bhere is the (?:new|updated)\b"
+    r"\bvoici (?:la|le|une|un) (?:nouvelle |nouveau )?(?:version|code|page|site)\b|"
+    r"\bhere is (?:the|a|an) (?:new|updated|corrected|fixed)\b"
 )
 UNCHANGED = {
     "fr": "Je n'ai pas modifié {name} cette fois : aucune nouvelle version n'a été produite. Précisez le changement "
