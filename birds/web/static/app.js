@@ -72,7 +72,17 @@ import * as cx from "./conversation.js"; // versions, inline edit, documents in 
 import * as kept from "./keep.js"; // PDFs, office files and image thumbnails kept across a reload (IndexedDB)
 import { cleanTitle, contextDocs, convText, findIn, fork, switchVersion, validGroup } from "./conversation-data.js";
 
-import { installRouting, localOffered, localizeEvent, openPairDialog, refreshLocal } from "./local.js"; // Bird local (docs/LOCAL.md)
+import {
+  installRouting,
+  localKnown,
+  localOffered,
+  localizeEvent,
+  offerLocal,
+  openPairDialog,
+  refreshLocal,
+  renderLocalStrip,
+  useLocal,
+} from "./local.js"; // Bird local (docs/LOCAL.md)
 import { loadAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
 let planTimer = 0; // the plan card's countdown (Auto, high confidence)
 let teamDone = false; // a team finished while the tab was hidden: « ✓ » in the tab title
@@ -1415,8 +1425,10 @@ function syncStatusLine(ms = modelState()) {
   line.replaceChildren(
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
     h("span", { text: t(ms === "down" ? "status.down" : "status.waking") }),
+    // the demo never stands beside a real model (the owner's rule): only on a deployment that has none
     ms === "down" &&
       state.health?.modes?.demo &&
+      !state.health?.modes?.server &&
       h("button", { class: "link", type: "button", text: t("status.demo"), onclick: () => useDemoNow() }),
   );
 }
@@ -1530,6 +1542,13 @@ function chooseMode(mode) {
   } else if (mode === "user" && state.prefs.endpoint) {
     state.demoNow = false;
     state.prefs.mode = "user";
+  } else if (mode === "local") {
+    // one click: found and connected in place, no code; when it does not run yet (the install card) or asks for its
+    // code, the settings panel opens — directly, never by calling chooseMode again (that looped)
+    useLocal({ onPrefs: refreshAll }).then((r) => {
+      if (r !== "ok") showLocalSettings();
+    });
+    return;
   } else {
     // my own server without an address, or Bird local (its pairing): the settings, on the right panel
     state.userPanel = mode === "user";
@@ -1549,10 +1568,10 @@ function openModelMenu() {
     state.modelTrouble || state.health?.model_state || "ready"
   ] || "mm.ready";
   const rows = [
-    modes.demo && ["demo", "spark", t("mm.demo"), t("mm.demo.p")],
+    modes.demo && !modes.server && ["demo", "spark", t("mm.demo"), t("mm.demo.p")], // never beside a real model
     modes.server && ["server", "leaf", t("mm.server"), t(hostedState)],
     modes.user && ["user", "gear", t("mm.user"), t(state.prefs.endpoint ? "mm.ready" : "mm.setup")],
-    localOffered() && ["local", "monitor", t("mm.local"), t("mm.local.p")],
+    localOffered() && ["local", "monitor", t("mm.local"), t(localKnown() ? "local.menu.ready" : "mm.local.p")],
   ].filter(Boolean);
   const items = rows.map(([mode, ico, title, sub]) =>
     h(
@@ -3073,12 +3092,21 @@ async function loadHealth() {
   }
 }
 
+// the home screen's Bird local line; « L'utiliser » falls back to the settings panel (install card, or a code)
+function showLocalSettings() {
+  state.localPanel = true;
+  showView("settings");
+  document.getElementById("settings-model")?.scrollIntoView({ block: "start" });
+}
+const localStrip = () => renderLocalStrip({ onPrefs: refreshAll, onSettings: showLocalSettings });
+
 function refreshAll() {
   applyTheme();
   applyStrings();
   forgetRendered();
   renderSidebar();
   renderChat();
+  localStrip();
   if (state.view === "footprint") renderFootprint();
   if (state.view === "settings") renderSettings();
   if (state.view === "about") renderAbout();
@@ -3225,6 +3253,7 @@ async function init() {
   renderChat();
   await loadHealth();
   renderChat();
+  localStrip();
   // the page served by Bird local, opened without its code: ask for it once; the hosted page in Bird local mode:
   // what the local Bird says about itself (model, measured energy), for the header and the footprint
   if (state.health?.bird_local && !state.health.bird_local.paired && localPair.get()) {
@@ -3234,6 +3263,13 @@ async function init() {
   if (state.health?.bird_local && !state.health.bird_local.paired)
     openPairDialog(() => loadHealth().then(refreshAll));
   else if (activeMode() === "local") refreshLocal().then(() => updateTop());
+  // opened by the installer: connect (probe, then pair), say so only when it answered; else the settings panel
+  if (state.localLinkPending) {
+    state.localLinkPending = false;
+    useLocal({ onPrefs: refreshAll }).then((r) => r !== "ok" && showLocalSettings());
+  } else if (state.localLinkOtherPort) toast(t("local.otherport", { port: state.localLinkOtherPort }), "info", { ms: 12000 });
+  // a browser that already used Bird local: if it runs now, offer it (no look for first-time visitors)
+  else offerLocal({ onPrefs: refreshAll });
   autosize();
   scrollToEnd(true);
   document.body.classList.add("ready");

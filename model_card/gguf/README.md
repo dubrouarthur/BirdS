@@ -18,6 +18,7 @@ entrée avec le fichier de vision.
 | Fichier | Taille | Pour qui |
 |---|---|---|
 | `Bird-S-4B-Q4_K_M.gguf` | 2,7 Go | le choix recommandé : cartes de 4 à 8 Go, portables, Mac |
+| `Bird-S-4B-Q5_K_M.gguf` | 3,1 Go | un cran plus fidèle, si la carte a un peu de marge |
 | `Bird-S-4B-Q8_0.gguf` | 4,5 Go | au plus près du modèle complet, si la place le permet |
 | `mmproj-bird-s-4b-f16.gguf` | 0,7 Go | la vision (images en entrée), avec l'un des deux |
 
@@ -36,14 +37,16 @@ LM Studio : cherchez `adubrou/Bird-S-4B-GGUF`, téléchargez `Q4_K_M`, puis « L
 
 ## Qualité
 
-Mesuré face au modèle en pleine précision (même moteur, llama.cpp), sur 24 blocs d'un texte français fixe :
+Mesuré face au modèle en pleine précision, même moteur (llama.cpp), sur 24 blocs d'un texte français fixe ; Q4_K_M et
+Q5_K_M quantifiés avec une matrice d'importance calculée sur un autre texte français :
 
-| Fichier | Même mot suivant | Divergence (KL) | Perplexité |
-|---|---|---|---|
-| Q8_0 | **97,6 %** | 0,0013 | +0,08 % |
-| Q4_K_M | 86,2 % | 0,052 | +2,1 % |
+| Fichier | Taille | Même mot suivant | Divergence (KL) | Perplexité |
+|---|---|---|---|---|
+| Q8_0 | 4,5 Go | **97,6 %** | 0,0013 | +0,08 % |
+| Q5_K_M | 3,1 Go | 93,5 % | 0,012 | +0,8 % |
+| Q4_K_M | 2,7 Go | 88,7 % | 0,029 | +1,4 % |
 
-(Brouillon : mesure de Q4_K_M et Q5_K_M avec matrice d'importance en cours ; ce tableau sera mis à jour.)
+Vérifié avec `llama-server` (Q4_K_M) : mail en français, extraction JSON conforme au schéma, appel d'outil correct.
 
 ## Licence
 

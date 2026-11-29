@@ -1532,7 +1532,9 @@ def test_installer_checks_disk_space_before_vllm_and_explains_a_full_disk():
         if line.rstrip().endswith(('@"', "@'")):
             close = next(j for j in range(i + 1, len(lines)) if lines[j].strip() in ('"@', "'@"))
             assert lines[close] in ('"@', "'@"), f"here-string closed at column {len(lines[close]) - len(lines[close].lstrip())}"
-    code = "\n".join(line.split("#", 1)[0] if not line.lstrip().startswith(("'", '"', "`")) else "" for line in lines)
+    # strings first (a « # » inside "…/#bird-local=…" is not a comment), then comments
+    unquoted = [re.sub(r'"(?:`.|[^"`])*"|\'[^\']*\'', '""', line) for line in lines]
+    code = "\n".join(line.split("#", 1)[0] if not line.lstrip().startswith(("'", '"', "`")) else "" for line in unquoted)
     assert code.count("{") == code.count("}")
 
 

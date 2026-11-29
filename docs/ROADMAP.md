@@ -128,9 +128,10 @@ Format : nom — pourquoi — source — effort.
     99,3 % du même mot suivant, KL 0,0055 (`docs/measures/fp8-quality-2026-11-28.json`). L'installateur le prend sur
     les cartes de 8 à 11 Go si l'accès est accordé. Reste : test réel sous vLLM sur une carte (fait par le premier
     utilisateur), et décision public / privé.
-  - `adubrou/Bird-S-4B-GGUF` (Q4_K_M ~3 Go, Q8_0, + projecteur vision `mmproj`) : PC sans NVIDIA, Mac, AMD, via
-    Ollama / LM Studio / llama.cpp (`ollama run hf.co/adubrou/Bird-S-4B-GGUF:Q4_K_M`). llama.cpp convertit déjà
-    l'architecture du modèle (`Qwen3_5ForConditionalGeneration`, vérifié le 28/11).
+  - **Fait (29/11)** : `adubrou/Bird-S-4B-GGUF` (privé) — Q4_K_M 2,7 Go et Q5_K_M 3,1 Go avec matrice d'importance,
+    Q8_0 4,5 Go, projecteur vision. Face à la pleine précision (texte français fixe) : même mot suivant 88,7 % /
+    93,5 % / 97,6 %, KL 0,029 / 0,012 / 0,0013 (`docs/measures/gguf-*`). Vérifié avec llama-server : français,
+    JSON au schéma, appel d'outil. Reste : la route « petite carte » de l'installateur (llama.cpp natif sous Windows).
   - W4A16 (GPTQ/AWQ, cartes de 6 Go) : calibration nécessaire, coût et durée à chiffrer avant de lancer.
   - Conversion sur CPU (sans coût) ; qualité mesurée avant/après sur un jeu fixe (perplexité sur un texte français,
     échantillon du banc Bird : JSON, appels d'outils, langue) ; chiffres notés avant toute publication.

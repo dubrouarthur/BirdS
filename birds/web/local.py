@@ -8,9 +8,11 @@ backend, then ``install`` puts this guard in front of it. The guard is the whole
 - browser calls from another origin are accepted only from an exact allow-list (the hosted chat by default), with
   CORS headers for that origin alone, never ``*`` and never credentials; Chrome's Private / Local Network Access
   preflight (``Access-Control-Request-Private-Network``) is answered for those origins only;
-- the app served by this server (its own origin) works without any code; every API call from the hosted chat needs
-  the pairing code (``X-Bird-Pair``, constant-time compare), which the launcher puts in a ready-made link;
-  wrong codes are rate limited and lock the API for a minute after too many tries;
+- the app served by this server (its own origin) works without any code, and so does Bird's hosted chat
+  (``DEFAULT_ORIGINS``: an Origin a web page cannot forge, and the browser asks the person before a site reaches the
+  local network). Any other allowed origin needs the pairing code (``X-Bird-Pair``, constant-time compare); wrong
+  codes are rate limited and lock the API for a minute. The loopback trusts the programs of this machine (a local
+  process can send any header): ``--require-code`` asks for the code everywhere, for shared machines;
 - only the signed image routes (``/api/img``, ``/api/map``, ``/api/icon``: HMAC-signed by this process) and the
   health check answer without the code, so that the hosted page can find the local Bird and show its pictures.
 """
@@ -126,6 +128,10 @@ class LocalConfig:
     model: str = DEFAULT_MODEL
     structured: str = ""  # the structured-output form the model server enforces ('' when none)
     measured: bool = False  # energy sampled with nvidia-smi on this machine
+    # the hosted chat (an allowed origin: the browser sends it, a page cannot forge it, and the browser asks the
+    # person before a site reaches their local network) needs no code; --require-code asks for it anyway
+    require_code: bool = False
+    trusted: tuple[str, ...] = DEFAULT_ORIGINS  # the origins that need no code (Bird's hosted chat; tests add theirs)
     extra: dict = field(default_factory=dict)
 
     def public(self, paired: bool) -> dict:
@@ -184,7 +190,11 @@ def install(app, cfg: LocalConfig) -> None:
         # the app) needs no code: no other site can send those (the Host check above stops DNS rebinding); the code is
         # only for the hosted chat calling across origins
         own = kind == "self" or (kind == "" and site == "same-origin")
-        paired = own or code_ok(request.headers.get(PAIR_HEADER), cfg.code)
+        # only Bird's own hosted chat (DEFAULT_ORIGINS) gets in without the code; an origin added with --allow-origin
+        # (a dev server on localhost:3000…) still pairs. Note: the loopback trusts the programs of this machine — a
+        # local process can send any Origin; --require-code is for shared machines.
+        no_code = cross and origin in cfg.trusted and not cfg.require_code
+        paired = own or no_code or code_ok(request.headers.get(PAIR_HEADER), cfg.code)
         if api and path not in IMAGE_PATHS and path != "/api/health":
             now = time.monotonic()
             if request.headers.get(PAIR_HEADER) and not paired and not fails.allow("pair", now):

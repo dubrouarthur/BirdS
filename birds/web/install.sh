@@ -223,9 +223,10 @@ bar() {  # bar POURCENT LIBELLÉ SECONDES — tient toujours sur une ligne
   full=$(printf '%*s' "$f" '' | sed "s/ /$fc/g"); empty=$(printf '%*s' "$e" '' | sed "s/ /$ec/g")
   t="$(printf '%d:%02d' $(($3 / 60)) $(($3 % 60)))"
   [ "$w" -gt 0 ] || t=""  # fenêtre étroite : pourcentage et étape seulement
-  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
-    printf '\r\033[K  \033[1;34m%s\033[0;2m%s\033[0m %3d %%  %s  \033[2m%s\033[0m' "$full" "$empty" "$1" "$2" "$t"
-  elif [ -t 1 ]; then printf '\r  %s%s %3d %%  %s  %s   ' "$full" "$empty" "$1" "$2" "$t"
+  # une ligne par progrès, jamais de réécriture en place : certaines consoles (Windows, WSL) n'honorent pas le
+  # retour chariot et empilaient la même ligne
+  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "$w" -gt 0 ]; then
+    printf '  \033[1;34m%s\033[0;2m%s\033[0m %3d %%  %s  \033[2m%s\033[0m\n' "$full" "$empty" "$1" "$2" "$t"
   elif [ "$w" -gt 0 ]; then printf '  [%s%s] %3d %%  %s  (%s)\n' "$full" "$empty" "$1" "$2" "$t"
   else printf '  %3d %%  %s\n' "$1" "$2"; fi
 }
@@ -233,7 +234,6 @@ wait_model() {
   i=0; best=0; last=""; told=""
   until up "$BASE_URL"; do
     if ! kill -0 "$(cat "$BIRD_HOME/vllm.pid" 2>/dev/null || echo 0)" 2>/dev/null; then
-      if [ -t 1 ]; then echo; fi
       return 1
     fi
     st="$(stage "$LOGS/vllm.log")"; pc="${st%%|*}"; lb="${st#*|}"
@@ -241,17 +241,14 @@ wait_model() {
     # la première fois sur une carte, vLLM prépare ses calculs (plusieurs minutes) : le dire une fois, en clair
     if [ "$best" -ge 70 ] && [ "$best" -lt 97 ] && [ -z "${told:-}" ]; then
       told=1
-      if [ -t 1 ]; then printf '
-[K'; fi
       say "Première fois sur cette carte : vLLM prépare et enregistre ses calculs pour elle (quelques minutes). Les prochains démarrages seront bien plus rapides."
     fi
-    # sans terminal (journal, WSL redirigé) : une ligne par étape, pas une par seconde
-    if [ -t 1 ] || [ "$lb" != "$last" ]; then bar "$best" "$lb" "$i"; last="$lb"; fi
-    [ $i -le 1800 ] || { [ -t 1 ] && echo; die "vLLM ne répond pas après 30 min. Journal : $LOGS/vllm.log"; }
+    # une ligne à chaque progrès (étape ou pourcentage), pas une par seconde
+    if [ "$best|$lb" != "$last" ]; then bar "$best" "$lb" "$i"; last="$best|$lb"; fi
+    [ $i -le 1800 ] || die "vLLM ne répond pas après 30 min. Journal : $LOGS/vllm.log"
     sleep 2; i=$((i + 2))
   done
   bar 100 "Prêt" "$i"
-  if [ -t 1 ]; then echo; fi
 }
 # gpu_util : la part de la carte que vLLM peut réserver, d'après sa mémoire libre (moins 400 Mo de marge), entre 0,50 et 0,92
 gpu_util() {
@@ -425,7 +422,11 @@ else
       room="$(gpu_free_mb)"; weights=9000
       [ "$BIRD_MODEL" != "$BIRD_MODEL_FP8" ] || weights=5600
       case "$VLLM_ARGS" in *"--quantization fp8"*) weights=5600 ;; esac
-      if [ "$room" -eq 0 ] || [ "$room" -ge $((weights + 1300)) ]; then set -- "$step1" "$step2" "$step3"  # 0 : inconnu
+      # 8 Go (un portable : l'affichage en prend une part) : mesuré sur une RTX 5070 Laptop, ni la vision ni quatre
+      # conversations n'y tiennent ; on commence en texte seul, une conversation, peu de graphes de calcul
+      step2s="$(printf '%s' "$base" | sed 's/--max-num-seqs [0-9]*//') --max-num-seqs 1 --max-num-batched-tokens 1024 --compilation-config {\"max_cudagraph_capture_size\":4} --language-model-only|texte seul, une conversation"
+      if [ "$GPU_MB" -lt 9000 ]; then set -- "$step2s" "$step3"
+      elif [ "$room" -eq 0 ] || [ "$room" -ge $((weights + 1300)) ]; then set -- "$step1" "$step2" "$step3"  # 0 : inconnu
       elif [ "$room" -ge $((weights + 200)) ]; then set -- "$step2" "$step3"
       else set -- "$step3"; fi
     else
@@ -512,7 +513,10 @@ chmod +x "$BIRD_HOME/stop.sh"
 
 URL="http://127.0.0.1:$BIRD_PORT/"
 # the page served by Bird local needs no code; the hosted chat gets a ready-made link (the code in its fragment)
-LINK="$(sed -n 's/.*\(https:[^ ]*#bird-local=[0-9]*:[A-Z0-9-]*\).*/\1/p' "$LOGS/bird.log" 2>/dev/null | head -n 1)"
+LINK="$(sed -n 's/.*\(https:[^ ]*#bird-local=[0-9][0-9:A-Z-]*\).*/\1/p' "$LOGS/bird.log" 2>/dev/null | head -n 1)"
+[ -n "$LINK" ] || LINK="https://bird-s.vercel.app/#bird-local=$BIRD_PORT"
+# the hosted chat may only reach the default port (its CSP): on another port, the page served here
+[ "$BIRD_PORT" = 8765 ] || LINK="$URL"
 # le panneau final : ce qu'il faut retenir, sans rien d'autre autour
 if [ -n "$UTF8" ]; then TOP="╭─"; BAR="│"; BOT="╰─"; else TOP="+-"; BAR="|"; BOT="+-"; fi
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then P_B='\033[1;34m'; P_D='\033[2m'; P_H='\033[1m'; P_0='\033[0m'; else P_B=''; P_D=''; P_H=''; P_0=''; fi
@@ -524,8 +528,8 @@ row() {
 echo
 printf "  ${P_B}%s${P_0} ${P_H}%s${P_0}\n" "$TOP" "Bird est prêt sur votre machine"
 printf "  ${P_B}%s${P_0}\n" "$BAR"
-row "Ouvrir" "$URL"
-[ -n "$LINK" ] && row "Depuis le web" "$LINK"
+row "Ouvrir Bird" "$LINK"
+row "Sur cette machine" "$URL"
 row "Modèle" "$MODEL_ID${GPU_NAME:+ · $GPU_NAME}"
 row "Arrêter" "sh $BIRD_HOME/stop.sh"
 row "Journaux" "$LOGS"
@@ -535,6 +539,6 @@ printf "  ${P_B}%s${P_0}   curl %s/chat/completions -H 'Content-Type: applicatio
 printf "  ${P_B}%s${P_0}     -d '{\"model\": \"%s\", \"messages\": [{\"role\": \"user\", \"content\": \"Bonjour\"}]}'\n" "$BAR" "$MODEL_ID"
 printf "  ${P_B}%s${P_0}\n\n" "$BOT"
 if [ -n "${BIRD_NO_BROWSER:-}" ]; then :  # Windows (WSL) opens the page itself
-elif command -v open >/dev/null 2>&1; then open "$URL" >/dev/null 2>&1 || true
-elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL" >/dev/null 2>&1 || true
+elif command -v open >/dev/null 2>&1; then open "$LINK" >/dev/null 2>&1 || true  # the web chat, connected here
+elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$LINK" >/dev/null 2>&1 || true
 fi
