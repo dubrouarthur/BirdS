@@ -22,13 +22,20 @@ test("the old selector's stored « on » becomes « auto », once", () => {
   assert.equal(local.getItem("bird.agent.v"), "2");
 });
 
-test("« on » chosen in Settings forces the team for this session only", () => {
-  const local = mem({ "bird.agent": "auto" });
+test("« on » chosen in Settings is kept like every setting, in a new tab too (SET-04)", () => {
+  const local = mem({ "bird.agent": "auto", "bird.agent.v": "2" });
   const session = mem();
   assert.equal(saveAgentMode("on", local, session), "on");
-  assert.equal(loadAgentMode(local, session), "on"); // a reload in the same session
-  assert.equal(loadAgentMode(local, mem()), "auto"); // a new session: Auto again
-  assert.equal(local.getItem("bird.agent"), "auto");
+  assert.equal(loadAgentMode(local, session), "on"); // a reload
+  assert.equal(loadAgentMode(local, mem()), "on"); // a new tab, the next day
+  assert.equal(local.getItem("bird.agent"), "on");
+});
+
+test("the old « on for this session » becomes a kept choice", () => {
+  const local = mem({ "bird.agent": "auto", "bird.agent.v": "2" });
+  const session = mem({ "bird.agent.session": "on" });
+  assert.equal(loadAgentMode(local, session), "on");
+  assert.equal(loadAgentMode(local, mem()), "on");
 });
 
 test("« off » and « auto » are kept for the browser; bad values read as auto", () => {
