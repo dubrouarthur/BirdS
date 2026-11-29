@@ -39,18 +39,24 @@ avec llama.cpp et la version GGUF du modèle (`adubrou/Bird-S-4B-GGUF`), avec la
 | Linux / WSL sans puce graphique | `ubuntu-x64` / `arm64` | le processeur — lent |
 
 - **Fichier selon la mémoire** (`sysctl hw.memsize` sur Mac, `/proc/meminfo` sous Linux) : Q8_0 (4,5 Go, 97,6 % du
-  modèle complet sur birds-bench) ; sous 8 Go, Q5_K_M (3,1 Go, 93,5 %). `BIRD_GGUF=Q5_K_M` pour choisir. La vision
+  modèle complet sur birds-bench) ; avec 8 Go ou moins, Q5_K_M (3,1 Go, 93,5 %) : Q8_0, la vision et le cache
+  dépasseraient ce qu'un Mac de 8 Go laisse à Metal. `BIRD_GGUF=Q5_K_M` pour choisir. La vision
   (`mmproj`, 0,7 Go) est toujours là. Contexte : 8 192 jetons, 16 384 à partir de 16 Go.
 - **llama.cpp officiel, épinglé** : la release `b12400` de github.com/ggml-org/llama.cpp, dont la somme SHA-256 de
   chaque archive est inscrite dans le script ; une archive à la somme fausse est supprimée sans être ouverte. Tout va
   dans `~/.bird/llama.cpp` : ni sudo, ni PATH, ni fichier du shell. Sur macOS, la quarantaine est retirée de ce dossier
   seulement. Repli : `brew install llama.cpp` si Homebrew est déjà là.
-- **Le modèle** dans `~/.bird/models` (place disque vérifiée avant ; un téléchargement interrompu reprend).
-- **Le serveur** : `llama-server` sur `127.0.0.1:8080` seulement, `--jinja` (appels d'outils), `--alias Bird-S-4B`,
+- **Le modèle** dans `~/.bird/models` (place disque vérifiée avant, sans compter ce qui est déjà reçu ; un
+  téléchargement interrompu reprend). Homebrew, s'il sert de repli, n'installe que llama.cpp : ni mise à jour de
+  Homebrew, ni des autres paquets.
+- **Le serveur** : `llama-server` sur `127.0.0.1:8080` seulement (pris par une autre application : le suivant libre,
+  retenu ; `LLAMA_PORT` pour imposer le vôtre), `--jinja` (appels d'outils), `--alias Bird-S-4B`,
   sans page web ni réseau (`--no-ui --offline`), avec une clé aléatoire (`~/.bird/llama.key`, 0600) que Bird local
   reçoit par son environnement (`BIRD_LOCAL_VLLM_KEY`), jamais sur une ligne de commande. Une ligne par étape réelle
   du chargement ; un arrêt est expliqué (port pris, mémoire, pilote Vulkan, fichier abîmé). Les réglages qui ont
-  démarré sont retenus (`~/.bird/llama.conf`) ; si la puce graphique refuse, contexte réduit puis processeur.
+  démarré sont retenus (`~/.bird/llama.conf`) ; si la puce graphique refuse, quelle qu'en soit la raison,
+  contexte réduit puis processeur. Seul le llama-server de Bird (lancé avec sa clé) est arrêté : un llama-server
+  à vous continue de tourner.
   `sh ~/.bird/stop.sh` l'arrête avec Bird (`~/.bird/llama.pid`). Bird local reconnaît llama.cpp et règle ses sorties
   structurées (`json_schema`) ; un message trop long pour le contexte est dit comme tel.
 - **La vitesse, honnêtement.** Sur une puce Apple, les calculs passent par Metal, bien plus vite que sur le processeur. Sur le processeur, il marche mais
@@ -237,11 +243,11 @@ http://127.0.0.1:8765 directly. Energy is estimated for your machine from tokens
 Mac, or a PC without an NVIDIA card: `install.sh` runs Bird with llama.cpp and the GGUF build
 (`adubrou/Bird-S-4B-GGUF`, same Hugging Face login): Metal on Apple Silicon (`-ngl 99`), the processor on an Intel Mac
 or a Linux/WSL machine (Vulkan when a real graphics chip is seen). Q8_0 (4.5 GB, 97.6 % of the full model), Q5_K_M
-under 8 GB of memory (`BIRD_GGUF`), vision included; 8,192 tokens of context, 16,384 from 16 GB. The official
+with 8 GB of memory or less (`BIRD_GGUF`), vision included; 8,192 tokens of context, 16,384 from 16 GB. The official
 llama.cpp release `b12400` is pinned with each archive's SHA-256 in the script, kept in `~/.bird/llama.cpp` (no sudo,
 no PATH change; macOS quarantine lifted from that folder only; Homebrew as a fallback only if present).
-`llama-server` listens on 127.0.0.1:8080 only, with a random key (`~/.bird/llama.key`, 0600) passed to Bird local
-through its environment; working settings are kept in `~/.bird/llama.conf`; `stop.sh` stops it too. On a processor it
+`llama-server` listens on 127.0.0.1:8080 only (the next free port if another app has it; `LLAMA_PORT` to choose), with a random key (`~/.bird/llama.key`, 0600) passed to Bird local
+through its environment; working settings are kept in `~/.bird/llama.conf`; `stop.sh` stops it too; a llama-server of yours is never stopped. On a processor it
 works but slowly (measured on 4 Xeon cores, Q8_0: 5 to 7 tokens a second, 30 s to 1 min 30 for a turn with a tool),
 and the installer says so first. Final panel: « Model: Bird-S-4B (Q8_0) · Apple M2 · Metal ».
 

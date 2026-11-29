@@ -45,7 +45,7 @@ def test_apple_silicon_uses_metal_the_q8_file_and_a_context_sized_to_memory(tmp_
     mac(tmp_path, "arm64", 16, "Apple M2")
     assert run(tmp_path, DETECT).splitlines()[-1] == "metal|llama-b12400-bin-macos-arm64.tar.gz|Apple M2|16|Q8_0|16384"
     mac(tmp_path, "arm64", 8, "Apple M1")
-    assert run(tmp_path, DETECT).splitlines()[-1] == "metal|llama-b12400-bin-macos-arm64.tar.gz|Apple M1|8|Q8_0|8192"
+    assert run(tmp_path, DETECT).splitlines()[-1] == "metal|llama-b12400-bin-macos-arm64.tar.gz|Apple M1|8|Q5_K_M|8192"
     out = run(tmp_path, 'llama_detect; llama_on "$LLAMA_ACCEL"')
     assert out.endswith("Apple M1 · Metal")
 
@@ -141,7 +141,9 @@ def test_the_server_is_started_like_vllm_local_only_keyed_and_remembered(tmp_pat
         assert flag in block, flag
     assert 'echo "$LLAMA_PID" >"$BIRD_HOME/llama.pid"' in block
     assert '"$BIRD_HOME/llama.pid"; do' in SH  # stop.sh stops llama-server too
-    assert 'printf \'%s|%s|%s|%s\\n\' "$LLAMA_DEVICE" "$GGUF_FILE" "$accel" "$c" >"$LLAMA_CONF"' in block
+    assert (
+        'printf \'%s|%s|%s|%s|%s\\n\' "$LLAMA_DEVICE" "$GGUF_FILE" "$accel" "$c" "$LLAMA_PORT" >"$LLAMA_CONF"' in block
+    )
     assert 'set -- "$saved|réglages de votre dernier démarrage" "$@"' in block
     assert '"$HF" download "$GGUF_REPO" "$1" "$MMPROJ_FILE" --local-dir "$GGUF_DIR"' in block
     assert 'need_space "$BIRD_HOME" "$gb" "le modèle"' in block
@@ -210,3 +212,130 @@ def test_bird_local_finds_llama_cpps_structured_outputs_first(monkeypatch):
     assert st.ok and st.model == "Bird-S-4B" and st.structured == "json_schema" and asked == ["json_schema"]
     assert local.is_llamacpp({"data": [{"id": "x", "owned_by": "vllm"}]}) is False
     assert local.is_llamacpp([]) is False
+
+
+# ---- red team (b69482d): what broke, then fixed
+
+
+def _spawn(tmp_path: Path, args: str) -> subprocess.Popen:
+    """A process whose command line reads like a llama-server's (a sleeping sh script named llama-server)."""
+    b = tmp_path / "srv"
+    b.mkdir(exist_ok=True)
+    fake(b, "llama-server", "sleep 30")
+    return subprocess.Popen(["sh", str(b / "llama-server"), *args.split()])
+
+
+def test_a_llama_server_that_is_not_birds_is_never_stopped(tmp_path):
+    """Before: every llama-server of the account with « --port 8080 » was killed (the person's own, LM Studio's…),
+    and so was whatever process had taken the pid in llama.pid. Now only the one started with Bird's key file."""
+    home = tmp_path / "home"
+    home.mkdir()
+    foreign = _spawn(tmp_path, "--host 127.0.0.1 --port 8080 -m /models/other.gguf")
+    ours = _spawn(tmp_path, f"--host 127.0.0.1 --port 8080 --api-key-file {home}/llama.key --no-ui")
+    try:
+        (home / "llama.pid").write_text(f"{foreign.pid}\n")  # a pid file that now names someone else's process
+        run(tmp_path, "stop_previous_llama; echo done")
+        assert foreign.poll() is None  # still running
+        assert ours.wait(timeout=20) is not None  # stopped
+        assert run(tmp_path, f"llama_ours {foreign.pid} || echo foreign").endswith("foreign")
+    finally:
+        for p in (foreign, ours):
+            p.kill()
+            p.wait()
+
+
+def test_a_taken_port_moves_bird_to_the_next_free_one_unless_the_person_chose_it(tmp_path):
+    import socket
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    s.listen(1)
+    busy = s.getsockname()[1]
+    try:
+        out = run(
+            tmp_path, f'LLAMA_PORT={busy}; LLAMA_PORT_ASKED=""; pick_llama_port; echo "port=$LLAMA_PORT $BASE_URL"'
+        )
+        assert f"port={busy + 1} http://127.0.0.1:{busy + 1}/v1" in out or f"port={busy + 2}" in out, out
+        assert f"Le port {busy} est pris" in out
+        out = run(tmp_path, f"LLAMA_PORT={busy}; LLAMA_PORT_ASKED=1; pick_llama_port; echo after")
+        assert f"die: Le port {busy} est déjà pris" in out and "after" not in out
+    finally:
+        s.close()
+
+
+def test_a_resumed_download_only_asks_for_the_space_still_missing(tmp_path):
+    """Before: 6 GB free were required again after a cut at 4 GB, so a nearly full disk refused a download that fit."""
+    gg = tmp_path / "home" / "models" / "Bird-S-4B-GGUF"
+    part = gg / ".cache" / "huggingface" / "download"
+    part.mkdir(parents=True)
+    with open(part / "abc.etag.incomplete", "wb") as f:
+        f.truncate(4 * 1073741824)  # sparse: 4 GB already there
+    b = tmp_path / "bin"
+    b.mkdir()
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    fake(venv, "hf", "exit 0")
+    script = ('VENV="' + str(tmp_path / "venv") + '"; HF_TOKEN=x; need_space() { echo "need=$2"; }; '
+              'get_gguf Bird-S-4B-Q8_0.gguf')  # fmt: skip
+    assert "need=2" in run(tmp_path, script)
+    (part / "abc.etag.incomplete").unlink()
+    assert "need=6" in run(tmp_path, script)
+
+
+def test_an_8_gb_machine_takes_q5_so_metal_keeps_the_model_and_its_vision(tmp_path):
+    """Q8_0 (4.5 GB) + vision (0.7 GB) + an 8 192-token cache (~1.2 GB) is more than an 8 GB Mac lets Metal use."""
+    mac(tmp_path, "arm64", 8, "Apple M1")
+    assert run(tmp_path, DETECT).splitlines()[-1].split("|")[4] == "Q5_K_M"
+    mac(tmp_path, "arm64", 9, "Apple M1")
+    assert run(tmp_path, DETECT).splitlines()[-1].split("|")[4] == "Q8_0"
+
+
+def test_a_graphics_chip_that_fails_for_any_reason_falls_back_to_the_processor(tmp_path):
+    for why, accel, cont in [("mémoire insuffisante", "cpu", True), ("Segmentation fault", "vulkan", True),
+                             ("le programme llama.cpp ne s'ouvre pas", "metal", True),
+                             ("le port 8080 est pris", "vulkan", False),
+                             ("fichier du modèle illisible", "metal", False), ("Segmentation fault", "cpu", False)]:  # fmt: skip
+        out = run(tmp_path, f'llama_retry "{why}" {accel} && echo retry || echo stop')
+        assert out.endswith("retry" if cont else "stop"), (why, accel, out)
+
+
+def test_a_binary_that_does_not_open_is_not_kept_for_the_next_run(tmp_path):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        data = b"#!/bin/sh\nexit 1\n"
+        info = tarfile.TarInfo("llama-b12400/llama-server")
+        info.size, info.mode = len(data), 0o755
+        t.addfile(info, io.BytesIO(data))
+    tgz = tmp_path / "release.tar.gz"
+    tgz.write_bytes(buf.getvalue())
+    b = tmp_path / "bin"
+    b.mkdir()
+    fake(b, "curl", f'while [ $# -gt 0 ]; do [ "$1" = -o ] && {{ cp "{tgz}" "$2"; exit 0; }}; shift; done; exit 1')
+    good = hashlib.sha256(tgz.read_bytes()).hexdigest()
+    out = run(tmp_path, f"llama_sha() {{ echo {good}; }}; get_llama llama-b12400-bin-ubuntu-x64.tar.gz || echo failed")
+    assert out.endswith("failed")
+    assert not (tmp_path / "home" / "llama.cpp" / "llama-b12400-bin-ubuntu-x64").exists()
+
+
+def test_the_homebrew_fallback_does_not_upgrade_the_persons_other_packages():
+    block = SH[SH.index("llama_from_brew() {") : SH.index("# llama_hf_login")]
+    assert "HOMEBREW_NO_AUTO_UPDATE=1" in block and "HOMEBREW_NO_INSTALL_UPGRADE=1" in block
+    assert "HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1" in block
+
+
+def test_a_download_cut_by_a_full_disk_says_so_not_the_network(tmp_path):
+    """Enough room at the check, then the disk fills up during the download (another program, a bigger file)."""
+    b = tmp_path / "bin"
+    b.mkdir()
+    n = tmp_path / "df-calls"
+    fake(b, "df", f'c=$(cat "{n}" 2>/dev/null || echo 0); echo $((c + 1)) >"{n}"; echo "Filesystem 1K Used Avail"; '
+                  f'if [ "$c" -eq 0 ]; then echo "/dev/x 1 1 99999999 1% /"; else echo "/dev/x 1 1 100 99% /"; fi')  # fmt: skip
+    venv = tmp_path / "venv" / "bin"
+    venv.mkdir(parents=True)
+    fake(venv, "hf", "exit 1")
+    out = run(tmp_path, 'VENV="' + str(tmp_path / "venv") + '"; HF_TOKEN=x; get_gguf Bird-S-4B-Q8_0.gguf')
+    assert "Go libres pour finir le téléchargement du modèle" in out and "vérifiez votre connexion" not in out, out
+    n.unlink()
+    fake(b, "df", 'echo "Filesystem 1K Used Avail"; echo "/dev/x 1 1 99999999 1% /"')
+    out = run(tmp_path, 'VENV="' + str(tmp_path / "venv") + '"; HF_TOKEN=x; get_gguf Bird-S-4B-Q8_0.gguf')
+    assert "die: Téléchargement du modèle impossible : vérifiez votre connexion" in out, out

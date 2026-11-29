@@ -347,8 +347,9 @@ install_failed() {
 # et WSL sur le processeur, ou Vulkan sous Linux). Tout reste dans ~/.bird : ni sudo, ni PATH, ni fichier du shell.
 LLAMA_TAG=b12400  # épinglé : une release officielle précise de github.com/ggml-org/llama.cpp (14 novembre 2026)
 LLAMA_DIR="$BIRD_HOME/llama.cpp"
+LLAMA_PORT_ASKED="${LLAMA_PORT:+1}"  # un port choisi par la personne est gardé ; sinon, le premier libre dès 8080
 LLAMA_PORT="${LLAMA_PORT:-8080}"
-LLAMA_CONF="$BIRD_HOME/llama.conf"  # les réglages llama.cpp qui ont démarré : machine|fichier|accélération|contexte
+LLAMA_CONF="$BIRD_HOME/llama.conf"  # les réglages qui ont démarré : machine|fichier|accélération|contexte|port
 LLAMA_KEY_FILE="$BIRD_HOME/llama.key"  # la clé de l'API locale (0600), jamais sur une ligne de commande
 LLAMA_ALIAS="Bird-S-4B"
 GGUF_REPO="${BIRD_GGUF_REPO:-adubrou/Bird-S-4B-GGUF}"
@@ -424,10 +425,11 @@ llama_detect() {
   LLAMA_ASSET_CPU="llama-$LLAMA_TAG-bin-$(printf '%s' "$plat" | sed 's/vulkan-//').tar.gz"
 }
 # llama_quant : le fichier GGUF selon la mémoire (BIRD_GGUF pour choisir) : Q8_0 (4,5 Go, 97,6 % du modèle complet),
-# Q5_K_M (3,1 Go, 93,5 %) sous 8 Go
+# Q5_K_M (3,1 Go, 93,5 %) avec 8 Go ou moins : Q8_0, la vision (0,7 Go) et 8 192 jetons de cache (~1,2 Go) dépassent
+# ce qu'un Mac de 8 Go laisse à Metal, et un PC de 8 Go n'aurait plus de place pour le reste
 llama_quant() {
   case "${BIRD_GGUF:-}" in Q8_0 | Q5_K_M | Q4_K_M) echo "$BIRD_GGUF"; return 0 ;; esac
-  if [ "${RAM_GB:-0}" -gt 0 ] && [ "$RAM_GB" -lt 8 ]; then echo Q5_K_M; else echo Q8_0; fi
+  if [ "${RAM_GB:-0}" -gt 0 ] && [ "$RAM_GB" -le 8 ]; then echo Q5_K_M; else echo Q8_0; fi
 }
 # llama_ctx : le contexte (jetons) selon la mémoire : 16 384 à partir de 16 Go, sinon 8 192
 llama_ctx() {
@@ -470,13 +472,17 @@ get_llama() {
   if [ "$(uname -s)" = Darwin ] && command -v xattr >/dev/null 2>&1; then
     xattr -dr com.apple.quarantine "$dir" 2>/dev/null || true
   fi
-  [ -x "$LLAMA_BIN" ] && "$LLAMA_BIN" --version >>"$LOGS/llama-install.log" 2>&1
+  # un programme qui ne s'ouvre pas ici n'est pas gardé : le prochain lancement le retéléchargerait sinon jamais
+  if [ -x "$LLAMA_BIN" ] && "$LLAMA_BIN" --version >>"$LOGS/llama-install.log" 2>&1; then return 0; fi
+  rm -rf "$dir"; return 1
 }
 # llama_from_brew : le repli, seulement si Homebrew est déjà là (jamais installé par Bird)
 llama_from_brew() {
   command -v brew >/dev/null 2>&1 || return 1
   say "Repli : llama.cpp par Homebrew (brew install llama.cpp)…"
-  brew list llama.cpp >/dev/null 2>&1 || brew install llama.cpp >>"$LOGS/llama-install.log" 2>&1 || return 1
+  # sans mise à jour de Homebrew ni des autres paquets de la personne : llama.cpp seulement
+  brew list llama.cpp >/dev/null 2>&1 || HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 \
+    HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install llama.cpp >>"$LOGS/llama-install.log" 2>&1 || return 1
   LLAMA_BIN="$(brew --prefix 2>/dev/null)/bin/llama-server"
   [ -x "$LLAMA_BIN" ]
 }
@@ -507,10 +513,18 @@ get_gguf() {
   fi
   llama_hf_login
   case "$1" in *Q8_0*) gb=6 ;; *Q5_K_M*) gb=5 ;; *) gb=4 ;; esac  # le modèle, sa vision et une marge
+  # une reprise ne demande que ce qui manque : les morceaux déjà reçus (.incomplete) et les fichiers finis comptent
+  have=0
+  for f in "$GGUF_DIR/$1" "$GGUF_DIR/$MMPROJ_FILE" "$GGUF_DIR"/.cache/huggingface/download/*.incomplete; do
+    [ -f "$f" ] && have=$((have + $(wc -c <"$f" | tr -dc 0-9)))
+  done
+  gb=$((gb - have / 1073741824)); [ "$gb" -ge 1 ] || gb=1
   need_space "$BIRD_HOME" "$gb" "le modèle"
   say "Téléchargement du modèle $GGUF_REPO : $1 et la vision (une seule fois ; reprend où il s'était arrêté)…"
-  "$HF" download "$GGUF_REPO" "$1" "$MMPROJ_FILE" --local-dir "$GGUF_DIR" >/dev/null \
-    || die "Téléchargement du modèle impossible : vérifiez votre connexion et votre accès à $GGUF_REPO (hf auth login)."
+  if ! "$HF" download "$GGUF_REPO" "$1" "$MMPROJ_FILE" --local-dir "$GGUF_DIR" >/dev/null; then
+    need_space "$BIRD_HOME" 1 "finir le téléchargement du modèle (il reprendra où il s'est arrêté)"  # disque plein ?
+    die "Téléchargement du modèle impossible : vérifiez votre connexion et votre accès à $GGUF_REPO (hf auth login)."
+  fi
 }
 # llama_key : une clé aléatoire pour l'API du modèle (fichier 0600, réutilisée) et l'en-tête que curl lit dans un fichier
 llama_key() {
@@ -522,23 +536,59 @@ llama_key() {
   (umask 077 && printf 'Authorization: Bearer %s\n' "$(cat "$LLAMA_KEY_FILE")" >"$MODEL_HDR")
   MODEL_KEY_FILE="$LLAMA_KEY_FILE"
 }
-# stop_previous_llama : le llama-server d'un essai précédent (fichier llama.pid, ou le même sur le même port)
+# llama_ours PID : ce processus est le llama-server de Bird (lancé avec la clé de Bird), jamais celui d'un autre
+llama_ours() {
+  case "${1:-}" in "" | *[!0-9]*) return 1 ;; esac
+  ps -p "$1" -o command= 2>/dev/null | grep -qF -- "--api-key-file $LLAMA_KEY_FILE"
+}
+# stop_previous_llama : le llama-server d'un essai précédent de Bird (fichier llama.pid, ou lancé avec sa clé) ; un
+# llama-server à vous, un autre programme qui aurait repris le même numéro de processus : jamais arrêtés
 stop_previous_llama() {
   old="$(cat "$BIRD_HOME/llama.pid" 2>/dev/null || true)"
-  pids="$old $(pgrep -u "$(id -u)" -f "llama-server .*--port $LLAMA_PORT" 2>/dev/null || true)"
-  found=""
-  for p in $pids; do
-    if kill -0 "$p" 2>/dev/null; then kill "$p" 2>/dev/null; found=1; fi
+  pids=""
+  for p in $old $(pgrep -u "$(id -u)" -f "llama-server" 2>/dev/null || true); do
+    llama_ours "$p" && pids="$pids $p"
   done
   rm -f "$BIRD_HOME/llama.pid"
-  [ -n "$found" ] || return 0
+  [ -n "$pids" ] || return 0
   say "Arrêt du llama.cpp précédent…"
+  for p in $pids; do kill "$p" 2>/dev/null || true; done
   n=0
   for p in $pids; do
-    while kill -0 "$p" 2>/dev/null && [ $n -lt 15 ]; do sleep 1; n=$((n + 1)); done
-    kill -9 "$p" 2>/dev/null || true
+    while llama_ours "$p" && [ $n -lt 15 ]; do sleep 1; n=$((n + 1)); done
+    if llama_ours "$p"; then kill -9 "$p" 2>/dev/null || true; fi
   done
   return 0
+}
+# port_free PORT : rien n'écoute sur 127.0.0.1:PORT (curl : 7, connexion refusée)
+port_free() {
+  rc=0; curl -s -m 2 -o /dev/null "http://127.0.0.1:$1/" 2>/dev/null || rc=$?
+  [ "$rc" -eq 7 ]
+}
+# pick_llama_port : le port de llama.cpp ; pris par une autre application (un autre llama-server, un serveur web…),
+# Bird prend le suivant libre, sauf si la personne a choisi LLAMA_PORT ; BASE_URL en sortie
+pick_llama_port() {
+  if ! port_free "$LLAMA_PORT"; then
+    [ -z "$LLAMA_PORT_ASKED" ] || die "Le port $LLAMA_PORT est déjà pris par une autre application. Arrêtez-la, ou relancez avec un autre LLAMA_PORT."
+    first="$LLAMA_PORT"; p=$((LLAMA_PORT + 1))
+    while ! port_free "$p"; do
+      [ "$p" -lt $((first + 20)) ] || die "Les ports $first à $p sont pris. Relancez avec LLAMA_PORT=<un port libre>."
+      p=$((p + 1))
+    done
+    say "Le port $first est pris par une autre application : Bird prend le port $p."
+    LLAMA_PORT="$p"
+  fi
+  BASE_URL="http://127.0.0.1:$LLAMA_PORT/v1"
+}
+# llama_retry RAISON ACCÉLÉRATION : l'échelle continue après cet arrêt (0) ou s'arrête (1). Le port et un fichier
+# abîmé ne s'arrangent pas par un autre essai ; une puce graphique qui refuse, pour quelque raison que ce soit, laisse
+# le processeur ; la mémoire, un contexte plus court
+llama_retry() {
+  case "$1" in
+    le\ port* | fichier\ du\ modèle*) return 1 ;;
+    mémoire* | pilote\ Vulkan* | *"faute de mémoire"*) return 0 ;;
+  esac
+  [ "$2" != cpu ]
 }
 # start_llama BINAIRE ACCÉLÉRATION CONTEXTE : le serveur du modèle, en arrière-plan, journal neuf ; sur la boucle
 # locale seulement, avec la clé, sans page web à lui ni accès au réseau (--offline)
@@ -603,14 +653,16 @@ run_llamacpp() {
     say "Sans puce graphique utilisable, Bird tourne sur le processeur : il marche, mais lentement (de 2 à 10 mots par seconde selon la machine). Un Mac à puce Apple ou une carte NVIDIA le rend bien plus rapide."
   fi
   llama_key
-  # le llama.cpp de Bird tourne déjà avec les mêmes réglages : repris tel quel
-  if [ -f "$LLAMA_CONF" ] && kill -0 "$(cat "$BIRD_HOME/llama.pid" 2>/dev/null || echo 0)" 2>/dev/null && up "$BASE_URL"; then
-    IFS='|' read -r s_dev s_file s_accel s_ctx <"$LLAMA_CONF" || true
-    if [ "$s_dev" = "$LLAMA_DEVICE" ] && [ "$s_file" = "$GGUF_FILE" ]; then
-      ok "llama.cpp tourne déjà sur $BASE_URL"
-      MODEL_LABEL="$LLAMA_ALIAS ($quant) · $(llama_on "$s_accel")"
-      return 0
-    fi
+  # le llama.cpp de Bird (le sien : lancé avec sa clé) tourne déjà avec les mêmes réglages : repris tel quel, sur son port
+  s_dev=""; s_file=""; s_accel=""; s_ctx=""; s_port=""
+  [ ! -f "$LLAMA_CONF" ] || IFS='|' read -r s_dev s_file s_accel s_ctx s_port <"$LLAMA_CONF" || true
+  [ -z "$s_port" ] || [ -n "$LLAMA_PORT_ASKED" ] || LLAMA_PORT="$s_port"
+  BASE_URL="http://127.0.0.1:$LLAMA_PORT/v1"
+  if [ "$s_dev" = "$LLAMA_DEVICE" ] && [ "$s_file" = "$GGUF_FILE" ] \
+    && llama_ours "$(cat "$BIRD_HOME/llama.pid" 2>/dev/null || true)" && up "$BASE_URL"; then
+    ok "llama.cpp tourne déjà sur $BASE_URL"
+    MODEL_LABEL="$LLAMA_ALIAS ($quant) · $(llama_on "$s_accel")"
+    return 0
   fi
   if ! get_llama "$LLAMA_ASSET" && ! llama_from_brew; then
     # sans llama.cpp (pas de réseau vers github.com, pas de Homebrew) : un serveur local déjà lancé convient
@@ -623,21 +675,17 @@ run_llamacpp() {
   get_gguf "$GGUF_FILE"
   ok "Modèle $GGUF_FILE dans $GGUF_DIR"
   stop_previous_llama
-  if curl -fsS -m 3 "http://127.0.0.1:$LLAMA_PORT/health" >/dev/null 2>&1; then
-    die "Le port $LLAMA_PORT est déjà pris par un autre serveur. Arrêtez-le, ou relancez avec LLAMA_PORT=8081."
-  fi
+  [ -n "$LLAMA_PORT_ASKED" ] || LLAMA_PORT=8080  # sans choix de la personne : le premier port libre dès 8080
+  pick_llama_port
   # l'échelle : les réglages qui ont marché la dernière fois d'abord, puis ceux de la machine, un contexte plus court,
   # et le processeur si la puce graphique refuse
   set -- "$LLAMA_ACCEL|$ctx|réglages pour votre machine"
   [ "$ctx" -le 8192 ] || set -- "$@" "$LLAMA_ACCEL|8192|contexte de 8 192 jetons"
   [ "$LLAMA_ACCEL" = cpu ] || set -- "$@" "cpu|8192|sur le processeur"
   saved=""
-  if [ -f "$LLAMA_CONF" ]; then
-    IFS='|' read -r s_dev s_file s_accel s_ctx <"$LLAMA_CONF" || true
-    if [ "$s_dev" = "$LLAMA_DEVICE" ] && [ "$s_file" = "$GGUF_FILE" ] && [ -n "$s_accel" ] && [ -n "$s_ctx" ]; then
-      saved="$s_accel|$s_ctx"
-      set -- "$saved|réglages de votre dernier démarrage" "$@"
-    fi
+  if [ "$s_dev" = "$LLAMA_DEVICE" ] && [ "$s_file" = "$GGUF_FILE" ] && [ -n "$s_accel" ] && [ -n "$s_ctx" ]; then
+    saved="$s_accel|$s_ctx"
+    set -- "$saved|réglages de votre dernier démarrage" "$@"
   fi
   say "Démarrage de Bird ($quant) avec llama.cpp…"
   n=0; started=""; main_bin="$LLAMA_BIN"
@@ -656,13 +704,11 @@ run_llamacpp() {
     LLAMA_EXIT=0; wait "$LLAMA_PID" 2>/dev/null || LLAMA_EXIT=$?  # 137 : arrêté net par le système
     why="$(llama_reason)"
     cp "$LOGS/llama.log" "$LOGS/llama.try$n.log" 2>/dev/null || true
-    case "$why" in
-      mémoire* | pilote\ Vulkan*) say "Pas assez de place ou de pilote pour « $label » ($why)." ;;
-      *) die "llama.cpp s'est arrêté : $why. Journal : $LOGS/llama.log" ;;
-    esac
+    llama_retry "$why" "$accel" || die "llama.cpp s'est arrêté : $why. Journal : $LOGS/llama.log"
+    say "« $label » n'a pas démarré ($why)."
   done
   [ -n "$started" ] || { rm -f "$LLAMA_CONF"; die "Bird ne tient pas dans la mémoire de cette machine (${RAM_GB:-?} Go), même avec un contexte réduit. Fermez des applications, ou choisissez le fichier plus léger : BIRD_GGUF=Q5_K_M. Journaux : $LOGS"; }
-  printf '%s|%s|%s|%s\n' "$LLAMA_DEVICE" "$GGUF_FILE" "$accel" "$c" >"$LLAMA_CONF"
+  printf '%s|%s|%s|%s|%s\n' "$LLAMA_DEVICE" "$GGUF_FILE" "$accel" "$c" "$LLAMA_PORT" >"$LLAMA_CONF"
   if [ -n "$saved" ] && [ "$accel|$c" = "$saved" ]; then ok "Réglages de votre dernier démarrage repris, sans nouvel essai."
   elif [ "$n" -gt 1 ]; then ok "Bird démarre en « $label » (retenu pour les prochains démarrages)."; fi
   ok "Modèle prêt sur $BASE_URL ($(llama_on "$accel"), contexte de $c jetons)"
