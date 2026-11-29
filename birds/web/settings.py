@@ -93,6 +93,7 @@ class Settings:
     model_label: str = "Bird S 4B"  # the product name shown in the interface
     api_key: str | None = None
     searxng_url: str | None = None
+    search_relay_url: str | None = None  # Bird local: the hosted chat's search relay (scripts/bird_local.py)
     brave_api_key: str | None = field(default=None, repr=False)
     tavily_api_key: str | None = field(default=None, repr=False)
     twelvedata_api_key: str | None = field(default=None, repr=False)  # share and index prices (finance.py)

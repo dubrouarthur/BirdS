@@ -168,6 +168,12 @@ class TitleBody(BaseModel):
     subject: str = Field(default="", max_length=300)  # a mail drafted in the answer: its subject is the title
 
 
+class RelayBody(BaseModel):
+    q: str = Field(min_length=1, max_length=300)
+    n: int = Field(default=6, ge=1, le=10)
+    lang: Literal["fr", "en"] | None = None
+
+
 class ToolBody(BaseModel):
     tool: Literal["make_slides", "make_document", "make_sheet"]
     arguments: dict
@@ -224,6 +230,7 @@ class RateLimiter:
 def harness_config(s: Settings) -> dict:
     return {
         "searxng_url": s.searxng_url,
+        "search_relay_url": s.search_relay_url,
         "brave_api_key": s.brave_api_key,
         "tavily_api_key": s.tavily_api_key,
         "twelvedata_api_key": s.twelvedata_api_key,
@@ -804,6 +811,37 @@ def create_app(
         if len(data) > s.max_inline_file_bytes:
             raise ApiError(413, "too_large", "the exported file is too large")
         return Response(data, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{name}.{ext}"'})
+
+    relay_limiter = RateLimiter(30)
+    relay_search: list = []  # built once, on first use
+
+    @app.post("/api/search/relay")
+    def search_relay(body: RelayBody, request: Request) -> dict:
+        """Web search only, for a Bird local with no engine of its own (birds.harness.tools.search.RelayBackend):
+        the same chain as this site's turns (SearXNG, then its backups). A server call, not a page: no CORS.
+        Never on a server that relays itself, rate limited per address, results reduced to title, link, extract."""
+        if s.search_relay_url or s.search_default == "none":
+            raise ApiError(404, "not_found", "no search relay here")
+        if not relay_limiter.allow(client_ip(request)):
+            raise ApiError(429, "rate_limited", "too many searches, wait a minute")
+        if not relay_search:
+            import httpx
+
+            from birds.harness import Config
+            from birds.harness.tools.search import make_search
+
+            cfg = Config(workspace=Path(tempfile.gettempdir()), audit_file=None, **harness_config(s))
+            relay_search.append(make_search(cfg, httpx.Client(timeout=15.0)))
+        engine = relay_search[0]
+        if engine is None:
+            raise ApiError(404, "not_found", "web search is off on this server")
+        try:
+            found = engine.search(body.q, body.n, body.lang)
+        except Exception as e:  # noqa: BLE001 - the local side falls back to Wikipedia
+            return {"results": [], "error": getattr(e, "code", "search_unavailable")}
+        keep = [{"title": str(x.get("title") or "")[:300], "url": str(x.get("url") or "")[:2000],
+                 "snippet": str(x.get("snippet") or "")[:1000]} for x in found[: body.n]]  # fmt: skip
+        return {"results": keep, "via": getattr(engine, "last", {}).get("backend") or "bird"}
 
     @app.post("/api/tool")
     def run_tool(body: ToolBody, request: Request) -> dict:

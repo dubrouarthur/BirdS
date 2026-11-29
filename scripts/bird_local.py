@@ -67,6 +67,7 @@ FR_EN = {
     ),  # fmt: skip
     "code": ("Code (si besoin)    {code}", "Code (if asked)     {code}"),
     "search": ("Recherche web       {kind}", "Web search          {kind}"),
+    "search_relay": ("Recherche web       celle de Bird ({site}), rien à régler", "Web search          Bird's ({site}), nothing to set"),
     "search_wiki": (
         "Recherche web       Wikipédia seulement. Pour toute la recherche web, relancez avec BIRD_SEARXNG_URL\n"
         "                      (votre instance SearXNG) ou BIRD_BRAVE_API_KEY.",
@@ -143,6 +144,9 @@ def build(args: argparse.Namespace, status: local.VllmStatus, code: str):
         model_label="Bird local",
         api_key=os.environ.get("BIRD_LOCAL_VLLM_KEY") or None,
         searxng_url=args.searxng or base.searxng_url,
+        # no engine of its own: the web search of the hosted chat the person uses, nothing to configure
+        search_relay_url=None if (args.searxng or base.searxng_url or base.brave_api_key or base.tavily_api_key)
+        else args.origins[0],
         allow_user_endpoint=False,
         access_code=None,
         rate_limit=max(base.rate_limit, 120),
@@ -221,7 +225,9 @@ def main(argv: list[str] | None = None) -> int:
 
     env = Settings.from_env()
     sx = args.searxng or env.searxng_url
-    if sx or env.brave_api_key:
+    if not (sx or env.brave_api_key or env.tavily_api_key):
+        print("  " + say("search_relay", lang, site=args.origins[0].split("://", 1)[-1]))
+    elif sx or env.brave_api_key:
         from urllib.parse import urlsplit
 
         kinds = ([f"SearXNG ({urlsplit(sx).hostname})"] if sx else []) + (["Brave"] if env.brave_api_key else [])
