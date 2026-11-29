@@ -9,3 +9,6 @@ dist/
 .claude/worktrees/
 .venv
 tests/e2e/shots/
+
+# Playwright run output
+test-results/
