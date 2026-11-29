@@ -73,7 +73,14 @@ def recorded(url: str):
     if host == "calendrier.api.gouv.fr":
         return _load("feries_metropole_2026.json") if "2026" in u.path else {}
     if host == "recherche-entreprises.api.gouv.fr":
-        return _load("entreprises_siren.json") if text.isdigit() else _load("entreprises_airbus.json")
+        # only what was recorded: AIRBUS by name or by its SIREN; any other company finds nothing (never AIRBUS)
+        if text.replace(" ", "") == "383474814":
+            return _load("entreprises_siren.json")
+        return (
+            _load("entreprises_airbus.json")
+            if "airbus" in text
+            else {"results": [], "total_results": 0, "page": 1, "per_page": 3, "total_pages": 0}
+        )
     if host == "data.geopf.fr" or host == "api-adresse.data.gouv.fr":
         # lists of addresses and towns (« montre sur une carte : 10 rue de Rivoli Paris ; … »), recorded 2026-11-27
         lists = _load("geopf_lists.json")

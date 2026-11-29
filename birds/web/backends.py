@@ -690,7 +690,8 @@ class DemoBackend:
                 from birds.harness import nextsteps
 
                 lang = "en" if request.lang == "en" else "fr"
-                ctx.emit({"type": "suggestions", "items": nextsteps.demo(kind, lang), "source": "demo"})
+                items = seen[-1]["demo_next"] if kind == "own" else nextsteps.demo(kind, lang)
+                ctx.emit({"type": "suggestions", "items": items, "source": "demo"})
 
     def _run(self, request: ChatRequest, ctx: RunContext) -> None:
         lang = "en" if request.lang == "en" else "fr"
@@ -753,6 +754,8 @@ def demo_suggest_kind(answer: dict, canvas_kind: str = "") -> str:
     content = str(answer.get("content") or "").strip()
     if answer.get("stop_reason", "answer") != "answer" or not content:
         return ""
+    if answer.get("demo_next"):
+        return "own"  # the answer brings its own (a search the demo has no recording for)
     if answer.get("draft_email"):
         return "mail"
     if canvas_kind in ("deck", "doc"):
@@ -887,7 +890,10 @@ class _DemoRun:
         web_images=None,
         widgets=None,
         plan=None,
+        next_steps=None,
     ) -> None:
+        """``next_steps``: [(label, prompt)] offered as clickable next steps (a demo answer that found nothing points
+        to what the demo has)."""
         from .widgets import enrich_sources
 
         cut = getattr(self, "cut", "")
@@ -909,6 +915,7 @@ class _DemoRun:
                 "widgets": widgets or [],
                 **({"memo": self._memo()} if self.context or getattr(self, "data_memo", "") else {}),
                 **({"plan": plan} if plan else {}),
+                **({"demo_next": [{"label": a, "prompt": b} for a, b in next_steps]} if next_steps else {}),
                 **({"canvas": self.adopted} if getattr(self, "adopted", None) else {}),  # the file, in the canvas too
                 **({"reflexion": rx} if (rx := self.reflexion(content)) else {}),
             }
@@ -1091,7 +1098,7 @@ class _DemoRun:
                 "```javascript\n"
                 "/** True if the IBAN is well formed: length and check digits (ISO 13616, mod 97). */\n"
                 "function ibanValid(iban) {\n"
-                "  const s = iban.replace(/\\s+/g, \"\").toUpperCase();\n"
+                '  const s = iban.replace(/\\s+/g, "").toUpperCase();\n'
                 "  if (!/^[A-Z0-9]{15,34}$/.test(s)) return false;\n"
                 "  const moved = s.slice(4) + s.slice(0, 4);\n"
                 "  let rest = 0;\n"
@@ -1101,8 +1108,8 @@ class _DemoRun:
                 "  }\n"
                 "  return rest === 1;\n"
                 "}\n\n"
-                "console.assert(ibanValid(\"FR76 3000 6000 0112 3456 7890 189\"));\n"
-                "console.assert(!ibanValid(\"FR76 3000 6000 0112 3456 7890 188\"));\n"
+                'console.assert(ibanValid("FR76 3000 6000 0112 3456 7890 189"));\n'
+                'console.assert(!ibanValid("FR76 3000 6000 0112 3456 7890 188"));\n'
                 "```"
             )
         else:
@@ -1123,12 +1130,10 @@ class _DemoRun:
             self.t(
                 "Voici la fonction, avec deux vérifications sur des IBAN connus :\n\n" + code + "\n\n"
                 "Elle contrôle la forme et la clé, pas l'existence du compte. Pour une page qui l'utilise (un "
-                "formulaire avec aperçu en direct), demandez « Crée une page web qui vérifie un IBAN ».\n\n"
-                "Contenu scripté (mode démo : aucun modèle ne tourne).",
+                "formulaire avec aperçu en direct), demandez « Crée une page web qui vérifie un IBAN ».",
                 "Here is the function, with two checks on known IBANs:\n\n" + code + "\n\n"
                 "It checks the shape and the check digits, not that the account exists. For a page that uses it (a "
-                "form with a live preview), ask « Build a web page that checks an IBAN ».\n\n"
-                "Scripted content (demo mode: no model is running).",
+                "form with a live preview), ask « Build a web page that checks an IBAN ».",
             )
         )
 
@@ -1280,6 +1285,9 @@ class _DemoRun:
         widgets = localise_maps(
             build_widgets([step], words, self.lang, now or _now(None), self.ctx.secret or b"demo", geo_on=True)
         )
+        for w in widgets:
+            if w.get("type") == "weather":
+                w["day_kind"] = "date"  # a recorded forecast: its date, never « Demain » read on another day (TURN-15)
         cards = [w for w in widgets if w.get("type") != "event"]
         if cards:  # as the live harness does: the card shows as soon as the tool returns (birds/web/rescue.py)
             self.ctx.emit({"type": "widget", "index": index, "widgets": cards})
@@ -1295,6 +1303,19 @@ class _DemoRun:
         widgets, urls, _ = self._widget_step("find_places", intent.args)
         w = widgets[0] if widgets else None
         osm = self.t("OpenStreetMap — carte", "OpenStreetMap — map")
+        if not w and intent.args.get("near"):
+            what, near = intent.args.get("query") or "", intent.args["near"]
+            return self.finish(
+                self.t(
+                    f"En démo, je n'ai pas de « {what} » enregistré autour de « {near} » : les recherches autour "
+                    "d'un lieu sont enregistrées près de la gare de Lyon. Essayez « restaurants près de la gare de "
+                    "Lyon ».",
+                    f"In the demo I have no '{what}' recorded around '{near}': searches around a place are "
+                    "recorded near the gare de Lyon. Try 'restaurants near the gare de Lyon'.",
+                ),
+                next_steps=[self.t(("Restaurants près de la gare de Lyon", "Trouve des restaurants près de la gare de Lyon"),
+                                   ("Restaurants near gare de Lyon", "Find restaurants near the gare de Lyon"))],
+            )  # fmt: skip
         if not w:
             q = intent.args.get("near") or intent.args.get("query")
             return self.finish(self.t(
@@ -1372,8 +1393,13 @@ class _DemoRun:
         intent = self.followup or next(i for i in intents.detect(self._last()) if i.args)
         widgets, urls, _ = self._widget_step("find_company", intent.args)
         if not widgets:
-            return self.finish(self.t("Aucune entreprise trouvée dans les données de démonstration.",
-                                      "No company found in the demo data."))  # fmt: skip
+            # TURN-09: never another company's card as the answer; say what the demo has, one click away
+            return self.finish(
+                self.t("En démo, seule la fiche d'AIRBUS est enregistrée : essayez « fiche Airbus ».",
+                       "In the demo only AIRBUS's card is recorded: try 'Airbus company card'."),
+                next_steps=[self.t(("Fiche Airbus", "Donne-moi la fiche de l'entreprise Airbus"),
+                                   ("Airbus card", "Give me the company card of Airbus"))],
+            )  # fmt: skip
         w = widgets[0]
         text = self.t(
             f"**{w['name']}** ({w.get('legal_form', '')}), SIREN {w['siren'][:3]} {w['siren'][3:6]} {w['siren'][6:]}, "
@@ -2701,7 +2727,13 @@ class HarnessBackend:
                 image_usage += scan_usage
                 offset = len(request.images) + len(scan_usage)  # the agent's steps come after these
                 system, kept, user_sent, hist_stats = prepare_turn(
-                    request.messages, conv, rl, new_names, image_texts, self.history_tokens, self.msg_cap_tokens,
+                    request.messages,
+                    conv,
+                    rl,
+                    new_names,
+                    image_texts,
+                    self.history_tokens,
+                    self.msg_cap_tokens,
                     earlier_names=old_names,
                 )
                 state_ui = len(kept) + 1  # index of this turn's user message in the agent's messages
@@ -2734,8 +2766,10 @@ class HarnessBackend:
                         cplan = canvas_web.plan_for(request, words, rl, self.canvas, attached=joined)
                         canvas_kw = dict(user_sent=user_sent, words=words, system=system, history=kept, lang=rl,
                                          mode="server", attached=joined)  # fmt: skip
-                        if cplan is not None and (cplan.mode != "create" or (
-                                canvas_web.progressive_for(cplan, joined) and request.agent != "on")):
+                        if cplan is not None and (
+                            cplan.mode != "create"
+                            or (canvas_web.progressive_for(cplan, joined) and request.agent != "on")
+                        ):
                             # an edit, or a new deck / document made in steps (plan, facts and pictures gathered
                             # in parallel, slide by slide): the canvas comes before the team
                             run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
