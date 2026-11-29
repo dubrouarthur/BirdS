@@ -18,6 +18,14 @@ function check(cond, what) {
   if (!cond) throw new Error(`FAILED: ${what}`);
   console.log(`  ok  ${what}`);
 }
+// a phone keeps the canvas tools behind ⋯ (the header's, and one per slide): open the right one first
+async function reveal(page, selector, block = null) {
+  const el = page.locator(selector).first();
+  if (await el.isVisible()) return el;
+  const more = page.locator(block ? `#canvas [data-k="tools-${block}"]` : '#canvas [data-k="more"]');
+  if (await more.isVisible()) await more.click();
+  return el;
+}
 async function idle(page) {
   await page.waitForFunction(() => !document.querySelector('.turn-bird[aria-busy="true"]'), null, { timeout: 60000 });
   await page.waitForSelector("#btn-send:not([hidden])", { timeout: 60000 });
@@ -41,10 +49,22 @@ async function run(name, options, scheme) {
   const tag = `${name}-${scheme}`;
   await page.fill("#composer-input", "Fais une présentation : galerie des mises en page");
   await page.keyboard.press("Enter");
-  await page.waitForSelector("#canvas:not([hidden]) .cv-slide", { timeout: 20000 });
-  const midway = await page.locator("#canvas .cv-slide").count();
-  await idle(page);
-  await page.waitForSelector("#canvas .cv-status:not(.is-writing)", { timeout: 60000 });
+  let midway = 0;
+  if (name === "phone") {
+    // a phone: the full-screen sheet never covers the answer by itself; a toast opens it (docs/UX.md, lot 2)
+    await idle(page);
+    check(await page.locator("#canvas:not([hidden])").count() === 0, "phone: the sheet stays closed over the answer");
+    const ready = page.locator("#toasts .toast-action").last();
+    check((await ready.count()) === 1, `phone: toast « ${await page.locator("#toasts .toast").last().innerText()} »`);
+    await ready.click();
+    await page.waitForSelector("#canvas:not([hidden]) .cv-slide", { timeout: 20000 });
+  } else {
+    await page.waitForSelector("#canvas:not([hidden]) .cv-slide", { timeout: 20000 });
+    midway = await page.locator("#canvas .cv-slide").count();
+    await idle(page);
+  }
+  // attached, not visible: on a phone the size line joins the subtitle (the status row is hidden)
+  await page.waitForSelector("#canvas .cv-status:not(.is-writing)", { state: "attached", timeout: 60000 });
   await page.waitForFunction(() => document.querySelector(".chips-row .mchip"), null, { timeout: 30000 }).catch(() => {});
   await page.waitForTimeout(300);
   const drawn = await page.locator("#canvas .cv-slide").evaluateAll((els) => els.map((e) => e.dataset.layout));
@@ -88,7 +108,7 @@ async function run(name, options, scheme) {
 
   // themes: each re-draws at once
   for (const [label, cls] of [["Forêt", "forest"], ["Nuit", "night"], ["Terracotta", "warm"], ["Bleu Bird", "corporate"]]) {
-    await page.locator(`#canvas .cv-swatch[aria-label="${label}"]`).click();
+    await (await reveal(page, `#canvas .cv-swatch[aria-label="${label}"]`)).click();
     await page.waitForTimeout(120);
     check((await page.locator(`#canvas .cv-body.cvt-${cls}`).count()) === 1, `theme ${cls}`);
     if (cls !== "corporate") {
@@ -103,7 +123,7 @@ async function run(name, options, scheme) {
 
   // layout menu: the « Les points » slide as cards
   const b = await page.locator("#canvas .cv-slide-wrap").nth(4).getAttribute("data-block");
-  await page.locator(`#canvas [data-k="layout-${b}"]`).click();
+  await (await reveal(page, `#canvas [data-k="layout-${b}"]`, b)).click();
   const offered = await page.locator("#canvas .cv-layouts:not([hidden]) [role=menuitemradio]").allTextContents();
   check(offered.includes("Cartes") && !offered.includes("Chiffre clé"), `layouts offered: ${offered.join(", ")}`);
   await page.locator(`#canvas [data-k="layout-${b}-cards"]`).click();
@@ -115,7 +135,7 @@ async function run(name, options, scheme) {
   const before = await ids();
   const target = page.locator(`#canvas .cv-slide-wrap[data-block="${before[2]}"]`);
   await target.scrollIntoViewIfNeeded();
-  const grip = page.locator(`#canvas [data-k="grip-${before[1]}"]`);
+  const grip = await reveal(page, `#canvas [data-k="grip-${before[1]}"]`, before[1]);
   await grip.evaluate((el) => el.scrollIntoView({ block: "start" }));
   const g = await grip.boundingBox();
   await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
@@ -135,6 +155,7 @@ async function run(name, options, scheme) {
   await page.waitForTimeout(120);
   check((await page.locator("#canvas .cv-cover img").count()) === 0, "cover without picture");
   const n = await page.locator("#canvas .cv-select option").count();
+  await reveal(page, "#canvas .cv-select");
   await page.selectOption("#canvas .cv-select", String(n - 2));
   await page.locator('#canvas [data-k="restore"]').click();
   await page.waitForTimeout(120);
@@ -145,11 +166,16 @@ async function run(name, options, scheme) {
   const [dl] = await Promise.all([
     page.waitForEvent("download", { timeout: 30000 }),
     (async () => {
-      await page.locator('#canvas [data-k="download"]').click();
+      await (await reveal(page, '#canvas [data-k="download"]')).click();
       await page.locator('#canvas [data-k="dl-pptx"]').click();
     })(),
   ]);
   const file = path.join(SHOTS, `deck-${tag}.pptx`);
+  // an ASCII name (canvas.js slug): an accented one arrived as « download » from a Blob
+  check(
+    /^[A-Za-z0-9_-]+\.pptx$/.test(dl.suggestedFilename()),
+    `file name ${dl.suggestedFilename()}`,
+  );
   await dl.saveAs(file);
   check(fs.readFileSync(file).subarray(0, 2).toString() === "PK", `pptx (${fs.statSync(file).size} bytes)`);
 
@@ -178,7 +204,7 @@ async function run(name, options, scheme) {
   const [dl2] = await Promise.all([
     page.waitForEvent("download", { timeout: 30000 }),
     (async () => {
-      await page.locator('#canvas [data-k="download"]').click();
+      await (await reveal(page, '#canvas [data-k="download"]')).click();
       await page.locator('#canvas [data-k="dl-pptx"]').click();
     })(),
   ]);

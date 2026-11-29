@@ -54,7 +54,7 @@ const CASES = [
     /ventes mensuelles/i,
     "Tableau de bord",
   ],
-  // the home screen's own example: a business showcase (landing), never the animal minisite (UX lot 2)
+  // the home screen's own example: a business showcase (landing), never the animal minisite (UX lot 3)
   [
     "home",
     "Crée un mini-site vitrine pour ma boulangerie à Lyon",

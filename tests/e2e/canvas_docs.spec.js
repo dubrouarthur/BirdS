@@ -38,6 +38,12 @@ async function say(page, text) {
   await page.keyboard.press("Enter");
   await page.waitForTimeout(150);
   await idle(page);
+  // a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it
+  if ((await page.evaluate(() => matchMedia("(max-width: 1000px)").matches)) &&
+      !(await page.locator("#canvas:not([hidden])").count())) {
+    const act = page.locator("#toasts .toast-action").last();
+    if (await act.count()) await act.click();
+  }
 }
 
 const version = (page) =>
@@ -385,6 +391,11 @@ async function run(name, options, scheme) {
     page.locator(".turn-bird").last().locator('[data-act^="cv-docx-"]').click(),
   ]);
   const file = path.join(SHOTS, `docs-${tag}.docx`);
+  // an ASCII name even for an accented title (canvas.js slug): « download » otherwise in some browsers
+  check(
+    /^[A-Za-z0-9_-]+\.docx$/.test(dl.suggestedFilename()),
+    `file name ${dl.suggestedFilename()}`,
+  );
   await dl.saveAs(file);
   fs.writeFileSync(`${file}.json`, JSON.stringify({ headings: outline }));
   check(fs.statSync(file).size > 5000, "the .docx downloaded from the card");

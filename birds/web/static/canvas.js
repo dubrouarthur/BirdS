@@ -85,7 +85,8 @@ export function setup(h_) {
     if (!inside && !isModal()) return; // on a laptop, Escape in the composer is the chat's (stop an answer)
     if (inside && (el?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName || "")))
       return; // something is being edited: its own Escape (cancel, leave the field) comes first
-    if (panel.querySelector(".cv-pop:not([hidden])")) return closePops();
+    if (panel.querySelector(".cv-pop:not([hidden]), .is-more"))
+      return closePops();
     close();
   });
   narrowMq()?.addEventListener?.("change", () => setModal(isOpen() && isModal()));
@@ -171,9 +172,13 @@ function pushVersion(a, doc, label, changes = null) {
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 /** A local edit (inline text, reorder, theme…): a new version, the conversation saved, the panel redrawn. */
+/** An older version is shown: it is read only (restore it first), so no tool silently drops the versions after it. */
+const viewingOld = (a) => !!a && !a.draft && a.cur < a.versions.length - 1;
+
 function commit(mutate, label) {
   const a = art(view.aid);
   if (!a) return;
+  if (viewingOld(a)) return toast(t("cv.readonly"));
   const doc = clone(current(a));
   if (mutate(doc) === false) return;
   pushVersion(a, doc, label);
@@ -245,6 +250,8 @@ export function onEvent(c, turn, ev) {
   } else if (ev.phase === "stream" && ev.doc) {
     a.draft = ev.doc;
   } else if (ev.phase === "final" && ev.doc) {
+    const prev = a.versions.at(-1)?.doc;
+    a.changed = prev ? changedBlock(prev, ev.doc) : null; // the block to show and flash (scroll + .is-changed)
     pushVersion(
       a,
       ev.doc,
@@ -260,11 +267,73 @@ export function onEvent(c, turn, ev) {
   if (c !== conv) return true;
   if (ev.open !== false && ev.phase !== "abort") {
     s.active = ev.aid;
-    if (!panel || panel.hidden || view.aid !== ev.aid)
+    const shown = panel && !panel.hidden && view.aid === ev.aid;
+    if (isModal() && !shown) {
+      // a phone or a tablet: the full-screen sheet never covers the answer and its next steps by itself; the card in
+      // the chat shows the new version, a toast opens the sheet on the block that changed
+      if (ev.phase === "final") offer(a);
+    } else if (!shown)
       open(ev.aid, { focus: false, quiet: ev.phase === "stream" });
     else render();
+    if (ev.phase === "final" && panel && !panel.hidden && view.aid === ev.aid)
+      showChanged(a);
   } else if (view.aid === ev.aid) render();
   return true;
+}
+
+/** The first block a new version added or changed (deck, document), or null. */
+export function changedBlock(prev, doc) {
+  if (!Array.isArray(prev?.blocks) || !Array.isArray(doc?.blocks)) return null;
+  const before = new Map(prev.blocks.map((b) => [b.id, JSON.stringify(b)]));
+  return (
+    doc.blocks.find((b) => before.get(b.id) !== JSON.stringify(b))?.id || null
+  );
+}
+
+/** Bring the changed block into view and flash it for 1.5 s (.is-changed: no animation with reduced motion). */
+function showChanged(a) {
+  const id = a?.changed;
+  if (!id || !panel) return;
+  a.changed = null;
+  requestAnimationFrame(() => {
+    const key = CSS.escape(id);
+    const el = panel.querySelector(
+      `.cv-slide-wrap[data-block="${key}"], .cv-sec-head[data-bid="${key}"]`,
+    );
+    if (!el) return;
+    const still = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    el.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+    el.classList.add("is-changed");
+    setTimeout(() => el.classList.remove("is-changed"), 1500);
+  });
+}
+
+let offered = null; // the last « prête » toast: a newer version replaces it
+/** On a phone: « Présentation prête · Ouvrir » for a new artifact, « Version 2 prête · Voir la v2 » for a change. */
+function offer(a) {
+  offered?.remove();
+  const n = a.versions.at(-1)?.n || 1;
+  const ready = t(`cv.toast.ready.${a.kind}`);
+  offered = toast(
+    n > 1
+      ? t("cv.toast.version", { n })
+      : ready.startsWith("cv.")
+        ? t("cv.toast.ready.doc")
+        : ready,
+    "ok",
+    {
+      ms: 8000,
+      action: {
+        label: n > 1 ? t("cv.toast.see", { n }) : t("cv.open"),
+        run: () => {
+          open(a.aid);
+          showChanged(a);
+        },
+      },
+    },
+  );
 }
 
 /** The answer's ``canvas`` field: a document a trained file tool made arrives here (not streamed). */
@@ -287,7 +356,8 @@ export function onAnswer(c, turn, ref) {
     // a Word-like document made by the trained tool: the canvas opens on it at once (one deliverable, one card)
     if (ref.open && c === conv) {
       s.active = ref.aid;
-      open(ref.aid, { focus: false });
+      if (isModal()) offer(s.list[ref.aid]);
+      else open(ref.aid, { focus: false });
     }
   }
 }
@@ -376,22 +446,69 @@ export function canvasCard(turn) {
               ? t("cv.card.version", { n: v.n })
               : "",
           sizeText(doc),
+          newer(a, v),
         ]
           .filter(Boolean)
           .join(" · "),
       }),
     ),
-    button(
-      "btn-outline btn-small cv-card-open",
-      "expand",
-      turn.answer?.canvas?.doc ? t("cv.open.canvas") : t("cv.open"),
-      () => {
-        if (v) a.cur = a.versions.indexOf(v);
-        store().active = a.aid;
-        open(a.aid, { focus: true });
-      },
-      { "data-act": `cv-open-${a.aid}` },
+    h(
+      "span",
+      { class: "cv-card-actions" },
+      button(
+        "btn-outline btn-small cv-card-open",
+        "expand",
+        shownHere(a, v) ? t("cv.card.shown") : t("cv.open"),
+        () => {
+          if (v) a.cur = a.versions.indexOf(v);
+          store().active = a.aid;
+          open(a.aid, { focus: true });
+        },
+        { "data-act": `cv-open-${a.aid}` },
+      ),
+      // the native format, one click away (the same file as the canvas' download menu)
+      !writing && nativeButton(a, doc, kind),
     ),
+  );
+}
+
+/** « · à jour : v3 » on a card whose version is no longer the newest one. */
+function newer(a, v) {
+  const last = a.versions.at(-1)?.n || 0;
+  return v && v.n < last ? t("cv.card.newer", { n: last }) : "";
+}
+
+/** The panel shows this very version: the card says « Affiché » instead of « Ouvrir ». */
+function shownHere(a, v) {
+  return isOpen() && view.aid === a.aid && (!v || a.versions[a.cur] === v);
+}
+
+function nativeButton(a, doc, kind) {
+  const files = kind === "code" ? cc.filesOf(doc) : [];
+  const fmt =
+    kind === "deck"
+      ? "pptx"
+      : kind === "sheet"
+        ? "xlsx"
+        : kind === "code"
+          ? files.length > 1 || cc.WEB.has(files[0]?.lang)
+            ? "zip"
+            : "file"
+          : null;
+  if (!fmt) return null;
+  const label = fmt === "file" ? files[0]?.name || t("cv.download") : `.${fmt}`;
+  return button(
+    "btn-quiet btn-small",
+    "download",
+    label,
+    () => exportAs(doc, fmt),
+    {
+      "data-act": `cv-${fmt}-${a.aid}`,
+      "aria-label":
+        fmt === "file"
+          ? t("cv.download.this", { name: label })
+          : t(`cv.download.${fmt}`, { n: files.length }),
+    },
   );
 }
 
@@ -449,6 +566,7 @@ function docCard(turn, a, v, doc, writing) {
                 ? t("cv.card.version.of", { n: ver.n })
                 : "",
           lk.letter ? "" : sizeText(shown),
+          latest ? "" : newer(a, v),
         ]
           .filter(Boolean)
           .join(" · "),
@@ -456,9 +574,13 @@ function docCard(turn, a, v, doc, writing) {
       h(
         "span",
         { class: "cv-card-actions" },
-        button("btn-outline btn-small cv-card-open", "expand", t("cv.open"), openIt, {
-          "data-act": `cv-open-${a.aid}`,
-        }),
+        button(
+          "btn-outline btn-small cv-card-open",
+          "expand",
+          shownHere(a, latest ? a.versions[a.cur] : v) ? t("cv.card.shown") : t("cv.open"),
+          openIt,
+          { "data-act": `cv-open-${a.aid}` },
+        ),
         button(
           "btn-quiet btn-small",
           "download",
@@ -549,7 +671,7 @@ function sizeText(doc) {
   if (doc.kind === "sheet")
     return t("cv.rows", {
       n: doc.sheet?.rows?.length || 0,
-      c: doc.sheet?.columns?.length || 0,
+      cols: t("cv.cols", { n: doc.sheet?.columns?.length || 0 }),
     });
   return "";
 }
@@ -592,6 +714,7 @@ export function open(aid, { focus = true, quiet = false } = {}) {
   const a = art(aid);
   if (!a) return;
   ensurePanel();
+  offered?.remove(); // the « prête » toast has done its job
   const was = view.aid;
   if (was !== aid)
     view = {
@@ -601,12 +724,15 @@ export function open(aid, { focus = true, quiet = false } = {}) {
       chart: null,
       console: [],
       drafts: {},
+      toFirst: true,
     };
   const first = panel.hidden;
   if (first) returnFocus = document.activeElement;
+  // where the chat stood before the panel takes its room (app.js glides it there: no layout jump)
+  const before = first ? handlers.beforeOpen?.() : null;
   panel.hidden = false;
   document.documentElement.classList.add("cv-open");
-  if (first) handlers.onOpen?.();
+  if (first) handlers.onOpen?.(before);
   store().active = aid;
   render();
   const modal = isModal();
@@ -620,6 +746,10 @@ export function open(aid, { focus = true, quiet = false } = {}) {
   // a full-screen sheet takes the focus even when it opens by itself (a streamed creation): what is under it is inert
   if (focus || (modal && first))
     panel.querySelector("#cv-title")?.focus({ preventScroll: true });
+  if (first || was !== aid) {
+    handlers.changed?.(aid); // its cards in the chat say « Affiché »
+    if (was && was !== aid) handlers.changed?.(was);
+  }
 }
 
 export function close(refocus = true) {
@@ -628,6 +758,7 @@ export function close(refocus = true) {
   setModal(false);
   document.documentElement.classList.remove("cv-open");
   handlers.onClose?.();
+  if (view.aid) handlers.changed?.(view.aid); // its cards say « Ouvrir » again
   closePops();
   if (refocus && returnFocus?.isConnected)
     returnFocus.focus({ preventScroll: true });
@@ -635,10 +766,13 @@ export function close(refocus = true) {
 
 export const isOpen = () => !!panel && !panel.hidden;
 
-function closePops() {
+function closePops(keep = null) {
   panel?.querySelectorAll(".cv-pop").forEach((p) => (p.hidden = true));
   panel
-    ?.querySelectorAll("[aria-expanded='true']")
+    ?.querySelectorAll(".cv-head.is-more") // a slide's own ⋯ row stays open while one of its menus is used
+    .forEach((x) => !x.contains(keep) && x.classList.remove("is-more"));
+  panel
+    ?.querySelectorAll("[aria-expanded='true']:not(.cv-btools-more)")
     .forEach((b) => b.setAttribute("aria-expanded", "false"));
 }
 
@@ -654,6 +788,8 @@ function render() {
     document.activeElement && panel.contains(document.activeElement)
       ? focusPath(document.activeElement)
       : null;
+  panel.classList.toggle("is-old", viewingOld(a)); // read only: canvas.css hides every tool
+  panel.classList.toggle("is-large", wide());
   const nbody = bodyOf(a, doc);
   const slot = nbody.querySelector?.(".cv-stage-slot");
   if (!(slot && inPlace(a, doc, nbody, slot))) {
@@ -677,6 +813,16 @@ function render() {
   const nb = panel.querySelector(".cv-body");
   if (nb) nb.scrollTop = scroll;
   if (keep) restorePath(keep);
+  // a document opened for the first time: straight to section 1 (its cover is one scroll above, never 600 px of
+  // white before the first line)
+  if (view.toFirst && doc.kind === "doc" && !a.draft && nb)
+    requestAnimationFrame(() => {
+      const first = panel.querySelector(".cv-doc .cv-sec-head");
+      if (!first || !view.toFirst) return;
+      view.toFirst = false;
+      nb.scrollTop +=
+        first.getBoundingClientRect().top - nb.getBoundingClientRect().top - 16;
+    });
 }
 
 /** Redraw around the preview stage without moving it (an iframe moved in the page reloads). False: not possible. */
@@ -755,21 +901,45 @@ function head(a, doc) {
               "data-k": `theme-${name}`,
               disabled: !!a.draft,
               onclick: () =>
-                commit((d) => {
-                  if (d.theme === name) return false;
-                  d.theme = name;
-                }, t("cv.label.theme")),
+                commit(
+                  (d) => {
+                    if (d.theme === name) return false;
+                    d.theme = name;
+                  },
+                  t("cv.label.theme.n", { name: t(`cv.theme.${name}`) }),
+                ),
             }),
           ),
         )
       : null;
+  // a phone (< 640 px): one row « × | title | ⋯ »; the ⋯ opens the tools as a sheet at the bottom (canvas.css)
+  const more = button(
+    "btn-quiet btn-icon cv-more",
+    "more",
+    t("cv.more"),
+    (e) => {
+      const head = e.currentTarget.closest(".cv-head");
+      const on = !head.classList.contains("is-more");
+      closePops();
+      head.classList.toggle("is-more", on);
+      e.currentTarget.setAttribute("aria-expanded", String(on));
+      if (on) head.querySelector(".cv-tools select, .cv-tools button")?.focus();
+    },
+    { "aria-expanded": "false", "aria-controls": "cv-tools", "data-k": "more" },
+  );
   return h(
     "header",
     { class: "cv-head" },
     h(
       "div",
       { class: "cv-heading" },
-      h("span", { class: "cv-kind", text: t(`cv.kind.${kind}`) }),
+      h(
+        "span",
+        { class: "cv-kind" },
+        t(`cv.kind.${kind}`),
+        // the size line joins the subtitle on a phone (the status row is gone there)
+        h("span", { class: "cv-sub", text: ` · ${sizeText(doc)}` }),
+      ),
       h("h2", {
         id: "cv-title",
         class: "cv-title",
@@ -779,7 +949,12 @@ function head(a, doc) {
     ),
     h(
       "div",
-      { class: "cv-tools" },
+      {
+        class: "cv-tools",
+        id: "cv-tools",
+        role: "group",
+        "aria-label": t("cv.more"),
+      },
       versions,
       themes,
       button("btn-quiet btn-icon", "copy", t("cv.copy"), () => copyDoc(doc), {
@@ -787,12 +962,28 @@ function head(a, doc) {
       }),
       downloadMenu(doc),
       button(
-        "btn-quiet btn-icon cv-close",
-        "cross",
-        t("cv.close"),
-        () => close(),
-        { "data-k": "close" },
+        "btn-quiet btn-icon cv-wide",
+        "expand",
+        t(wide() ? "cv.narrow" : "cv.wide"),
+        () => setWide(!wide()),
+        {
+          "aria-pressed": String(wide()),
+          "data-k": "wide",
+        },
       ),
+    ),
+    h("div", {
+      class: "cv-scrim",
+      "aria-hidden": "true",
+      onclick: () => closePops(),
+    }),
+    more,
+    button(
+      "btn-quiet btn-icon cv-close",
+      "cross",
+      t("cv.close"),
+      () => close(),
+      { "data-k": "close" },
     ),
   );
 }
@@ -817,6 +1008,19 @@ function status(a, doc) {
           ? `${t("cv.doc.viewing", { n: old.n })} ${t("cv.ready", { what })}`
           : t("cv.ready", { what }),
     }),
+    // a deck: « Présenter » shows it one slide at a time over the whole screen
+    doc.kind === "deck" &&
+      !a.draft &&
+      !old &&
+      button(
+        "btn-quiet btn-small cv-present-btn",
+        "monitor",
+        t("cv.present"),
+        () => present(0),
+        {
+          "data-k": "present",
+        },
+      ),
     // an older version is shown: « Restaurer » makes it the newest one (the history keeps every step)
     old &&
       button(
@@ -832,6 +1036,18 @@ function status(a, doc) {
           announce(t("cv.live.version", { n: a.versions.at(-1).n }));
         },
         { "data-k": "restore" },
+      ),
+    old &&
+      button(
+        "btn-quiet btn-small cv-latest",
+        "down",
+        t("cv.back.latest"),
+        () => {
+          a.cur = a.versions.length - 1;
+          handlers.save(conv);
+          render();
+        },
+        { "data-k": "latest" },
       ),
   );
 }
@@ -882,7 +1098,7 @@ function downloadMenu(doc) {
     t("cv.download"),
     (e) => {
       const openNow = pop.hidden;
-      closePops();
+      closePops(e.currentTarget); // the phone sheet it sits in stays open
       pop.hidden = !openNow;
       e.currentTarget.setAttribute("aria-expanded", String(openNow));
       if (openNow) pop.querySelector("button")?.focus();
@@ -945,9 +1161,16 @@ async function exportAs(doc, fmt) {
   }
 }
 
-const slug = (s) =>
+// ASCII only (« La mobilité douce » -> La-mobilite-douce): a Blob download with an accented name arrives as
+// « download » in some browsers, as the server's own Content-Disposition fallback already knew
+export const slug = (s) =>
   String(s || "bird")
-    .replace(/[^\p{L}\p{N} _-]+/gu, "")
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/œ/g, "oe")
+    .replace(/Œ/g, "OE")
+    .replace(/æ/g, "ae")
+    .replace(/[^A-Za-z0-9 _-]+/g, "")
     .trim()
     .replace(/\s+/g, "-")
     .slice(0, 60) || "bird";
@@ -1047,7 +1270,15 @@ function editable(
   });
   const start = () => {
     const a = art(view.aid);
-    if (!a || a.draft || el.isContentEditable) return;
+    // a phone: a touch on a slide opens it full screen (present), the text is changed with « Demander à Bird »
+    if (
+      !a ||
+      a.draft ||
+      el.isContentEditable ||
+      viewingOld(a) ||
+      (isPhone() && el.closest(".cv-slide"))
+    )
+      return;
     const before = el.textContent;
     el.contentEditable = "plaintext-only";
     if (el.contentEditable !== "plaintext-only") el.contentEditable = "true";
@@ -1072,7 +1303,12 @@ function editable(
         el.textContent = before;
         return;
       }
-      commit((d) => setPath(d, path, value), t("cv.edited"));
+      commit(
+        (d) => setPath(d, path, value),
+        t(
+          /(^|:)title$/.test(String(path)) ? "cv.label.title" : "cv.label.text",
+        ),
+      );
     };
     const onBlur = () => finish(true);
     const onKey = (e) => {
@@ -1282,6 +1518,26 @@ function blockTools(a, doc, b, index, layout = null) {
     if (openNow)
       (pop.querySelector("input") || pop.querySelector("button"))?.focus();
   };
+  const moreBtn = h(
+    "button",
+    {
+      type: "button",
+      class: "btn btn-quiet btn-icon cv-btools-more",
+      "aria-label": t("cv.block.tools"),
+      title: t("cv.block.tools"),
+      "aria-expanded": "false",
+      "data-k": `tools-${b.id}`,
+      onclick: (e) => {
+        const bar = e.currentTarget.parentElement;
+        const on = !bar.classList.contains("is-more");
+        closePops();
+        panel.querySelectorAll(".cv-block-tools.is-more").forEach((x) => x !== bar && x.classList.remove("is-more"));
+        bar.classList.toggle("is-more", on);
+        e.currentTarget.setAttribute("aria-expanded", String(on));
+      },
+    },
+    icon("more"),
+  );
   return h(
     "div",
     {
@@ -1308,6 +1564,7 @@ function blockTools(a, doc, b, index, layout = null) {
           h("span", { class: "cv-block-n", text: String(index + 1) }),
         )
       : h("span", { class: "cv-block-n", text: String(index + 1) }),
+    moreBtn,
     button(
       "btn-quiet btn-icon btn-small cv-up",
       "down",
@@ -1660,6 +1917,159 @@ function picture(doc, b, part, { cls = "", eager = false } = {}) {
 // The layout of each slide comes from canvas-layouts.js (the same choice as the exported .pptx: deck_pptx.py).
 const slideCount = (doc) => (doc.blocks || []).length + 1;
 
+// ------------------------------------------------------------------ « Présenter »: one slide at a time, full screen
+
+const WIDE_KEY = "bird.cv.wide";
+/** « Agrandir » on a laptop: the panel takes ~70 % of the width (remembered in this browser only). */
+function wide() {
+  try {
+    return localStorage.getItem(WIDE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function setWide(on) {
+  try {
+    localStorage.setItem(WIDE_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode: for this page only */
+  }
+  panel?.classList.toggle("is-large", on);
+  render();
+}
+
+/** The deck as shown in the panel, one slide at a time over the whole screen (Fullscreen API when allowed):
+ * arrows, space, swipe, Escape to leave. Read only: the slides are copies of the panel's, without their tools. */
+export function present(start = 0) {
+  const src = [...(panel?.querySelectorAll(".cv-slide") || [])];
+  if (!src.length) return;
+  const theme =
+    [...(panel.querySelector(".cv-body")?.classList || [])].find((c) =>
+      c.startsWith("cvt-"),
+    ) || "cvt-corporate";
+  let i = Math.max(0, Math.min(start, src.length - 1));
+  const back = document.activeElement;
+  const stage = h("div", { class: `cv-present-stage ${theme}` });
+  const count = h("span", { class: "cv-present-count", "aria-live": "polite" });
+  const prev = button(
+    "btn-quiet btn-icon cv-present-prev",
+    "chevron",
+    t("cv.present.prev"),
+    () => go(-1),
+  );
+  const next = button(
+    "btn-quiet btn-icon cv-present-next",
+    "chevron",
+    t("cv.present.next"),
+    () => go(1),
+  );
+  const quit = button(
+    "btn-quiet btn-icon cv-present-quit",
+    "cross",
+    t("cv.present.quit"),
+    () => leave(),
+  );
+  const root = h(
+    "div",
+    {
+      class: "cv-present",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": t("cv.present"),
+      tabindex: "-1",
+    },
+    stage,
+    h("div", { class: "cv-present-bar" }, prev, count, next, quit),
+  );
+  const show = () => {
+    const slide = src[i].cloneNode(true);
+    slide
+      .querySelectorAll(".is-editing, .is-sel")
+      .forEach((x) => x.classList.remove("is-editing", "is-sel"));
+    slide.querySelectorAll("[contenteditable], [tabindex]").forEach((x) => {
+      x.removeAttribute("contenteditable");
+      x.removeAttribute("tabindex");
+    });
+    stage.replaceChildren(h("div", { class: "cv-present-slide" }, slide));
+    count.textContent = `${i + 1} / ${src.length}`;
+    prev.disabled = i === 0;
+    next.disabled = i === src.length - 1;
+  };
+  const go = (d) => {
+    const n = Math.max(0, Math.min(i + d, src.length - 1));
+    if (n !== i) {
+      i = n;
+      show();
+    }
+  };
+  const onKey = (e) => {
+    e.stopPropagation(); // the presenter has the keyboard: neither the canvas nor the chat react under it
+    if (e.key === "Escape") {
+      e.preventDefault();
+      return leave();
+    }
+    const d = {
+      ArrowRight: 1,
+      ArrowDown: 1,
+      PageDown: 1,
+      " ": 1,
+      ArrowLeft: -1,
+      ArrowUp: -1,
+      PageUp: -1,
+    }[e.key];
+    if (d) {
+      e.preventDefault();
+      go(d);
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      i = e.key === "Home" ? 0 : src.length - 1;
+      show();
+    }
+  };
+  let x0 = null;
+  let y0 = null;
+  stage.addEventListener("pointerdown", (e) => {
+    x0 = e.clientX;
+    y0 = e.clientY;
+  });
+  stage.addEventListener("pointerup", (e) => {
+    if (x0 === null) return;
+    // a phone held upright shows the slide turned a quarter (canvas.css): a swipe along either axis turns the page
+    const dx = e.clientX - x0;
+    const dy = e.clientY - y0;
+    x0 = null;
+    const d = Math.abs(dx) >= Math.abs(dy) ? dx : -dy;
+    if (Math.abs(d) > 40) go(d < 0 ? 1 : -1);
+    else go(e.clientX > window.innerWidth / 2 ? 1 : -1); // a tap: right half forward, left half back
+  });
+  const onFull = () => {
+    if (!document.fullscreenElement && root.isConnected && root.dataset.full)
+      leave();
+  };
+  function leave() {
+    document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("fullscreenchange", onFull);
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    root.remove();
+    back?.focus?.({ preventScroll: true });
+  }
+  document.addEventListener("keydown", onKey, true);
+  document.addEventListener("fullscreenchange", onFull);
+  document.body.append(root);
+  show();
+  root.focus({ preventScroll: true });
+  // the Fullscreen API when the browser allows it (else the overlay already covers the window)
+  root
+    .requestFullscreen?.()
+    .then(() => {
+      root.dataset.full = "1";
+      screen.orientation?.lock?.("landscape").catch(() => {}); // where the browser allows it (Android)
+    })
+    .catch(() => {});
+}
+
+const isPhone = () => !!window.matchMedia?.("(max-width: 640px)").matches;
+
 function deckView(a, doc) {
   const slides = [coverSlide(a, doc)];
   const total = doc.blocks.length;
@@ -1675,6 +2085,11 @@ function deckView(a, doc) {
           "data-block": b.id,
           "aria-label": `${t("cv.slide.n", { n: i + 1 })} : ${b.title || ""}`,
           ondragover: (e) => dragOver(e, b.id),
+          // a phone: touching a slide shows it full screen (its tools are behind ⋯)
+          onclick: (e) => {
+            if (!isPhone() || e.target.closest(".cv-block-tools, .cv-pop")) return;
+            present(i + 1);
+          },
           ondragleave: (e) => e.currentTarget.classList.remove("is-drop-before", "is-drop-after"),
           ondrop: (e) => dropOn(e, b.id),
         },

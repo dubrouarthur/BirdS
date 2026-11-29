@@ -749,6 +749,19 @@ html[data-side="closed"] body:not(.side-open) .side {
   margin-inline: auto;
   padding-inline: var(--gutter);
 }
+/* the canvas opens: the columns glide to their new place (app.js glide, FLIP: transform only, no layout shift) */
+.main.is-gliding,
+.column.is-gliding {
+  transform: translateX(var(--glide, 0));
+}
+.main.is-gliding.glide-go,
+.column.is-gliding.glide-go {
+  transform: none;
+  transition: transform 0.24s cubic-bezier(0.2, 0, 0, 1);
+}
+.side-instant .side {
+  transition: none;
+}
 .view {
   padding-block: 28px 24px;
 }
@@ -2567,6 +2580,14 @@ details[open] > summary > .chev {
   background: var(--surface);
   box-shadow: var(--shadow);
   z-index: 4;
+}
+/* a phone: the arrow sits at the end side, so it never covers a card's « Ouvrir » or its download */
+@media (max-width: 640px) {
+  .btn-jump {
+    inset-inline-start: auto;
+    inset-inline-end: calc(16px + var(--safe-r));
+    transform: none;
+  }
 }
 .composer {
   border: 1px solid var(--control-line);
@@ -10927,7 +10948,7 @@ ol.a4-list > li::before {
 }
 /* ==================================================================== end of lot 1 */
 
-/* ---- UX lot 2: a touch screen without a keyboard has no use for the keyboard shortcuts entry of the menu */
+/* ---- UX lot 3: a touch screen without a keyboard has no use for the keyboard shortcuts entry of the menu */
 @media (hover: none) and (pointer: coarse) {
   #nav-shortcuts {
     display: none;

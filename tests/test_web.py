@@ -192,7 +192,8 @@ def test_thinking_emits_reasoning_only_when_on(client):
 
 def test_search_scenario_steps_sources_citations(client):
     events = chat(client, "Cherche pourquoi les petits modèles consomment moins, cite tes sources")
-    assert types(events) == ["step", "step", "step", "step", "answer", "usage", "final", "done"]
+    # a web search has its scripted next steps (dig, cross-check, keep a note): late, after « final »
+    assert types(events) == ["step", "step", "step", "step", "answer", "usage", "final", "suggestions", "done"]
     steps = [e for e in events if e["type"] == "step"]
     assert all(set(s) == STEP_KEYS for s in steps)
     assert [(s["index"], s["tool"], s["status"]) for s in steps] == [
@@ -730,10 +731,12 @@ def test_static_payload_budget():
     # and the late events of a turn (Bird's next steps after « final », readLate: +2 kB raw)
     # and lot 1 of the UX audit (one quick-action catalogue, model state and menu, honest error cards with their
     # FR/EN sentences, the welcome's buttons: quick-actions.js, errors.js, ~50 kB raw with the strings)
-    assert total < 1_780_000, f"static payload is {total} bytes"  # measured 1 755 260 (lot 1, 28/11/2026)
+    # and lot 2 (canvas continuity: « Présenter », the phone sheet on one row, the « prête » toasts, one card for
+    # every deliverable, read-only old versions, the ghost chip row: +30 kB raw)
+    assert total < 1_815_000, f"static payload is {total} bytes"  # measured 1 801 577 (lots 1 and 2, 28/11/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
-    # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 2)
+    # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
     assert demo < 600_000, f"demo maps weigh {demo} bytes"
 
 
@@ -1533,7 +1536,9 @@ def test_installer_checks_disk_space_before_vllm_and_explains_a_full_disk():
         if line.rstrip().endswith(('@"', "@'")):
             close = next(j for j in range(i + 1, len(lines)) if lines[j].strip() in ('"@', "'@"))
             assert lines[close] in ('"@', "'@"), f"here-string closed at column {len(lines[close]) - len(lines[close].lstrip())}"
-    code = "\n".join(line.split("#", 1)[0] if not line.lstrip().startswith(("'", '"', "`")) else "" for line in lines)
+    # strings first (a « # » inside "…/#bird-local=…" is not a comment), then comments
+    unquoted = [re.sub(r'"(?:`.|[^"`])*"|\'[^\']*\'', '""', line) for line in lines]
+    code = "\n".join(line.split("#", 1)[0] if not line.lstrip().startswith(("'", '"', "`")) else "" for line in unquoted)
     assert code.count("{") == code.count("}")
 
 

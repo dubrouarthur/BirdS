@@ -34,6 +34,8 @@ class Config:
     searxng_url: str | None = None  # operator-configured, so not subject to the egress policy
     brave_api_key: str | None = field(default=None, repr=False)
     tavily_api_key: str | None = field(default=None, repr=False)
+    # Bird local with no engine of its own: the web search of Bird's hosted chat, through its search-only relay
+    search_relay_url: str | None = None
     search_default: str = "wikipedia"  # "wikipedia" (no key, always available) or "none" (web_search hidden)
     search_contact: str | None = None  # contact put in the User-Agent sent to Wikipedia (URL or e-mail)
     http_timeout: float = 15.0

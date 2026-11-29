@@ -714,6 +714,38 @@ function setPhotoMenu(open, refocus = false) {
 }
 
 const isNarrow = () => window.matchMedia("(max-width: 900px)").matches;
+/** FLIP: the chat (.main) and its columns are put back where they were (a transform: never a layout shift), then
+ * glide to their new place. A column only makes up for what .main's own glide does not. */
+function glide(before) {
+  if (
+    !before?.length ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
+    return;
+  const moves = before.map(([el, left]) => [
+    el,
+    left - el.getBoundingClientRect().left,
+  ]);
+  const parent = moves.find(([el]) => el.classList.contains("main"))?.[1] || 0;
+  const live = [];
+  for (const [el, moved] of moves) {
+    const dx = el.classList.contains("main") ? moved : moved - parent;
+    if (!el.isConnected || Math.abs(dx) < 1) continue;
+    el.style.setProperty("--glide", `${dx}px`); // a custom property (CSP: no inline style attribute is parsed)
+    el.classList.add("is-gliding");
+    live.push(el);
+  }
+  if (!live.length) return;
+  document.body.getBoundingClientRect(); // the start frame is laid out before the transition runs
+  for (const el of live) el.classList.add("glide-go");
+  setTimeout(() => {
+    for (const el of live) {
+      el.classList.remove("is-gliding", "glide-go");
+      el.style.removeProperty("--glide");
+    }
+  }, 320);
+}
+
 function setSidebar(open) {
   const side = $("sidebar");
   const modal = open && isNarrow(); // on phones and tablets the open drawer is a modal: what is behind it is inert
@@ -1425,8 +1457,10 @@ function syncStatusLine(ms = modelState()) {
   line.replaceChildren(
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
     h("span", { text: t(ms === "down" ? "status.down" : "status.waking") }),
+    // the demo never stands beside a real model (the owner's rule): only on a deployment that has none
     ms === "down" &&
       state.health?.modes?.demo &&
+      !state.health?.modes?.server &&
       h("button", { class: "link", type: "button", text: t("status.demo"), onclick: () => useDemoNow() }),
   );
 }
@@ -1540,17 +1574,14 @@ function chooseMode(mode) {
   } else if (mode === "user" && state.prefs.endpoint) {
     state.demoNow = false;
     state.prefs.mode = "user";
-  } else if (mode === "local" && !state.localTried) {
-    // one click: found and connected in place, no code; only when it does not run yet (the install card) or asks
-    // for its code does the settings panel open
-    state.localTried = true;
+  } else if (mode === "local") {
+    // one click: found and connected in place, no code; when it does not run yet (the install card) or asks for its
+    // code, the settings panel opens — directly, never by calling chooseMode again (that looped)
     useLocal({ onPrefs: refreshAll }).then((r) => {
-      state.localTried = false;
-      if (r !== "ok") chooseMode("local");
+      if (r !== "ok") showLocalSettings();
     });
     return;
   } else {
-    state.localTried = false;
     // my own server without an address, or Bird local (its pairing): the settings, on the right panel
     state.userPanel = mode === "user";
     state.localPanel = mode === "local";
@@ -1569,7 +1600,7 @@ function openModelMenu() {
     state.modelTrouble || state.health?.model_state || "ready"
   ] || "mm.ready";
   const rows = [
-    modes.demo && ["demo", "spark", t("mm.demo"), t("mm.demo.p")],
+    modes.demo && !modes.server && ["demo", "spark", t("mm.demo"), t("mm.demo.p")], // never beside a real model
     modes.server && ["server", "leaf", t("mm.server"), t(hostedState)],
     modes.user && ["user", "gear", t("mm.user"), t(state.prefs.endpoint ? "mm.ready" : "mm.setup")],
     localOffered() && ["local", "monitor", t("mm.local"), t(localKnown() ? "local.menu.ready" : "mm.local.p")],
@@ -3187,13 +3218,26 @@ async function init() {
     },
     busy: () => state.busy || !!pendingConfirm(),
     mode: activeMode,
+    // the chat's columns before the panel opens: they glide from there to their new place (FLIP, transform only,
+    // so the conversation never jumps: CLS of a deck turn 0.25-0.52 before, docs/UX.md lot 2)
+    beforeOpen: () =>
+      isNarrow()
+        ? null
+        : [...document.querySelectorAll(".main, .main .column")].map((el) => [
+            el,
+            el.getBoundingClientRect().left,
+          ]),
     // on a laptop the canvas takes the sidebar's room while it is open; the saved preference is kept
-    onOpen: () => {
-      if (isNarrow() || window.innerWidth >= 1700 || !document.body.classList.contains("side-open")) return;
-      const keep = store.get("bird.side");
-      setSidebar(false);
-      store.set("bird.side", keep);
-      canvasClosedSide = true;
+    onOpen: (before) => {
+      if (!isNarrow() && window.innerWidth < 1700 && document.body.classList.contains("side-open")) {
+        const keep = store.get("bird.side");
+        document.body.classList.add("side-instant"); // in the same frame as the panel, not over 200 ms of reflows
+        setSidebar(false);
+        store.set("bird.side", keep);
+        canvasClosedSide = true;
+        requestAnimationFrame(() => document.body.classList.remove("side-instant"));
+      }
+      glide(before);
     },
     onClose: () => {
       if (!canvasClosedSide || isNarrow()) return;
@@ -3266,8 +3310,11 @@ async function init() {
   if (state.health?.bird_local && !state.health.bird_local.paired)
     openPairDialog(() => loadHealth().then(refreshAll));
   else if (activeMode() === "local") refreshLocal().then(() => updateTop());
-  // opened by the installer, already connected: say where the answers come from, once
-  if (state.localJustLinked) toast(t("local.toast.paired"), "ok");
+  // opened by the installer: connect (probe, then pair), say so only when it answered; else the settings panel
+  if (state.localLinkPending) {
+    state.localLinkPending = false;
+    useLocal({ onPrefs: refreshAll }).then((r) => r !== "ok" && showLocalSettings());
+  } else if (state.localLinkOtherPort) toast(t("local.otherport", { port: state.localLinkOtherPort }), "info", { ms: 12000 });
   // a browser that already used Bird local: if it runs now, offer it (no look for first-time visitors)
   else offerLocal({ onPrefs: refreshAll });
   autosize();

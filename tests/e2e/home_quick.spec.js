@@ -181,7 +181,7 @@ async function home(browser, opts) {
         ok: r.top >= 0 && r.bottom <= top && r.height >= 44,
       };
     });
-    // every tile of the grid, « Plus d'outils » and Bird local included, above the message box (UX lot 2)
+    // every tile of the grid, « Plus d'outils » and Bird local included, above the message box (UX lot 3)
     const tiles = [...document.querySelectorAll("#starters > li")].filter((li) => getComputedStyle(li).display !== "none");
     return {
       first: cards[0]?.k,
@@ -287,10 +287,11 @@ async function model(browser, opts) {
       `${tag}: the dot sits on the menu button`,
     );
   check(
-    /démo|demo/.test(await p.locator("#model-status").innerText()),
-    `${tag}: a calm line above the message box`,
+    (opts.phone || (await p.locator("#model-status").isVisible())) &&
+      !/démo|demo/i.test(await p.locator("#model-status").innerText()),
+    `${tag}: a calm line above the message box, never the demo beside a real model`,
   );
-  // a paused model: an honest card, the demo first, « Me prévenir », « Réessayer » secondary
+  // a paused model: an honest card, « Me prévenir » and « Réessayer »; never the demo (the owner's rule)
   p.plan = ["down"];
   await p.fill("#composer-input", "Bonjour");
   await p.keyboard.press("Enter");
@@ -306,7 +307,7 @@ async function model(browser, opts) {
     .locator(".notice-actions [data-act]")
     .evaluateAll((b) => b.map((x) => x.dataset.act));
   check(
-    acts[0] === "try-demo" && acts.includes("notify") && acts.includes("retry"),
+    !acts.includes("try-demo") && acts.includes("notify") && acts.includes("retry"),
     `${tag}: actions ${acts.join(", ")}`,
   );
   await p.screenshot({ path: path.join(SHOTS, `model-paused-${tag}.png`) });
@@ -345,29 +346,13 @@ async function model(browser, opts) {
     fr ? /trop petite/.test(t422) : /too small to be read/.test(t422),
     `${tag}: error.image_too_small (« ${t422} »)`,
   );
-  // « Essayer en mode démo »: the same message, answered by the demo
-  p.plan = ["down"];
-  await p.fill("#composer-input", "Bonjour Bird");
-  await p.keyboard.press("Enter");
-  await p.waitForSelector(".notice[data-error='endpoint_down']");
-  await p.locator('[data-act="try-demo"]').last().click();
-  await p.waitForFunction(
-    () => !document.querySelector('.turn-bird[aria-busy="true"]'),
-    null,
-    { timeout: 30000 },
-  );
-  check(
-    p.chats.at(-1) === "demo" &&
-      !(await p.locator(".turn-bird").last().locator(".notice").count()),
-    `${tag}: the demo answers`,
-  );
-  await p.screenshot({ path: path.join(SHOTS, `model-demo-${tag}.png`) });
   if (!opts.phone) {
     // the pill opens an anchored menu (role=menu), not the Settings page
     await p.locator("#btn-model").click();
     check(
-      (await p.locator("#model-menu[role=menu] [role^=menuitem]").count()) >= 4,
-      `${tag}: model menu`,
+      (await p.locator("#model-menu[role=menu] [role^=menuitem]").count()) >= 2 &&
+        !(await p.locator('#model-menu [data-mode="demo"]').count()),
+      `${tag}: model menu, without the demo beside a real model`,
     );
     check(
       await p.locator("#view-settings").isHidden(),

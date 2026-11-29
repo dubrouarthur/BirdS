@@ -752,7 +752,8 @@ class DemoBackend:
 
 
 def demo_suggest_kind(answer: dict, canvas_kind: str = "") -> str:
-    """Which scripted next steps fit a demo answer: a draft, a deck, a question offering options; '' otherwise
+    """Which scripted next steps fit a demo answer: a draft, a deck, a chart, a web search, a question offering
+    options; '' otherwise
     (a card answer: the widget chips of followups.js cover it; a greeting or a plain text: nothing scripted)."""
     content = str(answer.get("content") or "").strip()
     if answer.get("stop_reason", "answer") != "answer" or not content:
@@ -763,6 +764,12 @@ def demo_suggest_kind(answer: dict, canvas_kind: str = "") -> str:
         return canvas_kind
     if any(str(f.get("name", "")).endswith(".pptx") for f in answer.get("files") or []):
         return "deck"
+    if any(str(f.get("name", "")).endswith(".xlsx") for f in answer.get("files") or []):
+        return "sheet"
+    if answer.get("charts"):
+        return "chart"
+    if not answer.get("widgets") and any(x.get("kind") == "web" for x in answer.get("sources") or []):
+        return "search"
     last = content.split("\n")[-1].strip()
     if last.endswith("?") and re.search(r"\b(?:ou|or)\b", last):
         return "ask"
@@ -961,6 +968,8 @@ class _DemoRun:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         self.adopted = canvas_ref(tool, arguments, self.lang)  # the file is offered in the canvas too
+        if self.adopted and self.adopted.get("open"):
+            self.adopted["files"] = [entry["name"]]  # one deliverable, one card: the canvas card replaces the file
         self.extra_completion += len(json.dumps(arguments, ensure_ascii=False)) // 4
         self.ctx.emit(step_event(index, tool, shown, "done", summary, time.monotonic() - start))
         return entry
@@ -1947,9 +1956,10 @@ class _DemoRun:
                 t("Total (€)", "Total (€)"),
             ],
             "rows": [
-                [t("Hébergement du modèle (mois)", "Model hosting (month)"), 1, 180, 180],
-                [t("Atelier de prise en main", "Onboarding workshop"), 2, 250, 500],
-                [t("Suivi et bilan", "Follow-up and review"), 1, 400, 400],
+                # the total is a formula (quantity × unit cost), never a typed number: change a cost, the total follows
+                [t("Hébergement du modèle (mois)", "Model hosting (month)"), 1, 180, "=B2*C2"],
+                [t("Atelier de prise en main", "Onboarding workshop"), 2, 250, "=B3*C3"],
+                [t("Suivi et bilan", "Follow-up and review"), 1, 400, "=B4*C4"],
             ],
         }
         entry = self.make_file("make_sheet", arguments, t("3 lignes", "3 rows"))

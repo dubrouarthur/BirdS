@@ -48,12 +48,11 @@ export function installRouting() {
   if (link) {
     history.replaceState(null, "", location.pathname + location.search);
     if (!onThatBird && link.port === localPort()) {
+      // checked before anything changes: the page switches to Bird local (and remembers it) only once it answered
       if (link.code) localPair.set(link.code, true);
-      state.prefs.mode = "local";
-      state.prefs.localBase = `http://127.0.0.1:${link.port}`;
-      state.localJustLinked = true;
-      markKnown();
-      savePrefs();
+      state.localLinkPending = true;
+    } else if (!onThatBird) {
+      state.localLinkOtherPort = link.port; // this page can only reach the default port: say where Bird is
     }
   }
   // scripts/bird_local.py opens http://127.0.0.1:8765/#pair=CODE: keep the code for this tab, clean the address bar

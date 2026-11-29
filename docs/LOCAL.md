@@ -15,6 +15,11 @@ propose de lui-même quand Bird tourne (« Bird tourne sur votre ordinateur · L
 « Bird peut aussi tourner sur votre ordinateur » (une tuile sur téléphone) et le menu du modèle son entrée en un clic.
 La page servie par Bird local (http://127.0.0.1:8765) marche aussi, sans code.
 
+**Recherche web.** Rien à régler : sans moteur à lui, Bird local utilise la recherche du chat web
+(`POST https://bird-s.vercel.app/api/search/relay`, recherche seule, 30 par minute ; les pages sont lues depuis
+votre machine). Pour votre propre moteur : `BIRD_SEARXNG_URL` (ou `BIRD_BRAVE_API_KEY`), transmis par les
+installateurs, y compris dans WSL. Bird local dit au démarrage quelle recherche il utilise.
+
 **Carte graphique.** vLLM sert le modèle sur la carte NVIDIA (CUDA ; sous WSL, via le pilote NVIDIA de Windows, rien
 à installer de plus). Le script lit la carte (`nvidia-smi`) et règle vLLM sur sa mémoire : 8 à 11 Go → la version compacte
 `adubrou/Bird-S-4B-FP8` (5,5 Go, FP8 natif de vLLM ; cartes Ampere ou plus récentes, accès vérifié après la connexion

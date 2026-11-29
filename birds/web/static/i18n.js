@@ -1272,7 +1272,7 @@ export const STRINGS = {
     "model.state.setup": "{model} : serveur à configurer",
     "model.setup": "à configurer",
     "status.waking": "Bird se réveille, vous pouvez déjà écrire.",
-    "status.down": "Bird fait une pause : essayez le mode démo.",
+    "status.down": "Bird fait une pause. « Me prévenir » enverra votre message dès son retour.",
     "status.demo": "Mode démo",
     "mm.title": "Modèle",
     "mm.open": "Choisir le modèle",
@@ -1280,7 +1280,7 @@ export const STRINGS = {
     "mm.demo.p": "Réponses écrites à l'avance, toujours disponibles",
     "mm.server": "Bird hébergé",
     "mm.user": "Mon propre serveur",
-    "mm.local": "Bird local",
+    "mm.local": "Bird local · bêta",
     "mm.local.p": "Sur votre ordinateur",
     "mm.more": "Plus de réglages",
     "mm.ready": "Prêt",
@@ -2611,7 +2611,7 @@ export const STRINGS = {
     "model.state.setup": "{model}: server to set up",
     "model.setup": "to set up",
     "status.waking": "Bird is waking up, you can already type.",
-    "status.down": "Bird is taking a break: try the demo mode.",
+    "status.down": "Bird is taking a break. « Notify me » sends your message as soon as it is back.",
     "status.demo": "Demo mode",
     "mm.title": "Model",
     "mm.open": "Choose the model",
@@ -2619,7 +2619,7 @@ export const STRINGS = {
     "mm.demo.p": "Answers written in advance, always available",
     "mm.server": "Hosted Bird",
     "mm.user": "My own server",
-    "mm.local": "Bird local",
+    "mm.local": "Bird local · beta",
     "mm.local.p": "On your computer",
     "mm.more": "More settings",
     "mm.ready": "Ready",
@@ -2697,10 +2697,22 @@ export function frenchSpaces(text) {
     .replace(/« /g, "« ");
 }
 
+const RULES = {};
+/** The plural form of a counted string: ``key.one`` / ``key.other`` (Intl.PluralRules of the language: « 0 section »
+ * and « 1 section » in French, « 0 sections » in English), or null when the key has no plural forms. */
+export function pluralText(lang, key, n) {
+  const table = STRINGS[lang] || STRINGS.fr;
+  const other = table[`${key}.other`] ?? STRINGS.fr[`${key}.other`];
+  if (other === undefined || typeof n !== "number" || !Number.isFinite(n)) return null;
+  const rules = (RULES[lang] ||= new Intl.PluralRules(lang === "en" ? "en" : "fr"));
+  return table[`${key}.${rules.select(n)}`] ?? other;
+}
+
 export function makeT(getLang) {
   return (key, vars) => {
     const lang = getLang();
-    const own = STRINGS[lang]?.[key];
+    const counted = vars && typeof vars.n === "number" ? pluralText(lang, key, vars.n) : null;
+    const own = counted ?? STRINGS[lang]?.[key];
     let text = own ?? STRINGS.fr[key] ?? key;
     // the French words (asked, or the fallback of a key not yet translated)
     if (text !== key && (own === undefined || lang === "fr")) text = frenchSpaces(text);

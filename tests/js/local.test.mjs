@@ -21,7 +21,7 @@ test("strings: French and English have the same keys, no empty text", () => {
   assert.deepEqual(Object.keys(LOCAL_STRINGS.fr).sort(), Object.keys(LOCAL_STRINGS.en).sort());
   for (const lang of ["fr", "en"])
     for (const [k, v] of Object.entries(LOCAL_STRINGS[lang])) assert.ok(v.trim() && k.startsWith("local."), k);
-  assert.equal(LOCAL_STRINGS.fr["local.mode"], "Bird local (votre machine)");
+  assert.equal(LOCAL_STRINGS.fr["local.mode"], "Bird local (votre machine) · bêta");
   assert.equal(LOCAL_STRINGS.fr["local.connect"], "Se connecter au Bird local");
   assert.match(LOCAL_CMDS.vllm, /^vllm serve adubrou\/Bird-S-4B --host 127\.0\.0\.1 --port 8000$/);
 });

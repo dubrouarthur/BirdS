@@ -96,6 +96,28 @@ test("canvas strings: same keys in French and English", () => {
   assert.deepEqual(Object.keys(CANVAS_STRINGS.fr).sort(), Object.keys(CANVAS_STRINGS.en).sort());
 });
 
+test("canvas counters: real plurals (Intl.PluralRules), never « section(s) », one and other in both languages", async () => {
+  const { makeT, STRINGS } = await import("../../birds/web/static/i18n.js");
+  Object.assign(STRINGS.fr, CANVAS_STRINGS.fr); // as canvas.js does at load
+  Object.assign(STRINGS.en, CANVAS_STRINGS.en);
+  for (const lang of ["fr", "en"]) {
+    const table = CANVAS_STRINGS[lang];
+    for (const k of Object.keys(table)) {
+      assert.ok(!/\(s\)/.test(table[k]), `${lang} ${k}: ${table[k]}`);
+      if (k.endsWith(".other")) assert.ok(table[k.replace(/\.other$/, ".one")], `${lang} ${k} has no .one`);
+      if (k.endsWith(".one")) assert.ok(table[k.replace(/\.one$/, ".other")] || !k.startsWith("cv."), `${lang} ${k}`);
+    }
+  }
+  const fr = makeT(() => "fr");
+  const en = makeT(() => "en");
+  assert.equal(fr("cv.sections", { n: 1 }), "1 section");
+  assert.equal(fr("cv.sections", { n: 0 }), "0 section"); // French: 0 takes the singular
+  assert.equal(fr("cv.sections", { n: 5 }), "5 sections");
+  assert.equal(en("cv.sections", { n: 0 }), "0 sections");
+  assert.equal(en("cv.console.errors", { n: 1 }), "1 error");
+  assert.equal(fr("cv.rows", { n: 3, cols: fr("cv.cols", { n: 1 }) }), "3 lignes, 1 colonne");
+});
+
 test("pictures: a placeholder shows clean words, the missing ones are counted per slide", async () => {
   const { cleanQuery, missingPictures } = await import("../../birds/web/static/canvas-pictures.js");
   assert.equal(cleanQuery("[Paris bike cargo 1]"), "Paris bike cargo");

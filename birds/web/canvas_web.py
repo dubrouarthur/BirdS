@@ -91,7 +91,7 @@ def ref(run) -> dict | None:
         out.update(kind="code", hints=codefiles.hints(codefiles.files_of(doc)))
     if c.get("adopted"):
         # a document or a deck opens in the canvas at once (one deliverable, one card); a sheet is offered
-        out.update(doc=public(doc), kind=doc.get("kind"), open=doc.get("kind") in ("doc", "deck", "code"))
+        out.update(doc=public(doc), kind=doc.get("kind"), open=doc.get("kind") in ("doc", "deck", "code", "sheet"))
         if c.get("files"):
             out["files"] = list(c["files"])  # the file cards this artifact replaces in the chat
     if doc.get("kind") == "doc":
@@ -513,12 +513,13 @@ def _adopt(run, ctx, lang: str, words: str = "") -> None:
         p = turn.Plan("create", kind, turn.new_aid())
         # no event of its own: the document travels with the answer. A Word-like document or a deck opens in the
         # canvas and its card replaces the file card (and the « Fichier : x.docx / x.pptx » line of the answer); a
-        # sheet keeps its file card, with « Ouvrir dans le canevas »
+        # sheet too (one deliverable, one card: its card downloads the .xlsx and the CSV)
         run.canvas = {"aid": p.aid, "version": 1, "doc": doc, "adopted": True, "repairs": repairs}
-        if kind in ("doc", "deck", "code"):
+        if kind in ("doc", "deck", "code", "sheet"):
             # one deliverable, one card: a deck or a document the model made with its trained tool (« un ppt sur… »,
             # « un powerpoint », « une prez ») opens in the canvas like one made there; the canvas card downloads it
-            ext = ".pptx" if kind == "deck" else ".docx"  # code the model wrote as a document came as a .docx
+            # code the model wrote as a document came as a .docx
+            ext = {"deck": ".pptx", "sheet": ".xlsx"}.get(kind, ".docx")
             names = [str(f) for f in getattr(run, "files", []) or [] if str(f).lower().endswith(ext)]
             run.canvas["files"] = [n.rsplit("/", 1)[-1] for n in names]
             if hasattr(run, "answer"):
@@ -619,18 +620,24 @@ initial-scale=1"><title>Aperçu</title></head><body><script>
     // no network here (connect-src 'none'): fetch fails at once with a message the page can show, not a CSP error
     + "window.fetch=function(u){var t=String(u&&u.url||u).slice(0,160);s('info','fetch: '+t+' (aperçu sans réseau)');"
     + "return Promise.reject(new TypeError('Aperçu sans réseau : '+t))};"
-    // a picture from the web cannot load here (img-src data: blob:): a placeholder says so instead of a broken icon
-    + "var PH='data:image/svg+xml,'+encodeURIComponent('"
+    // a picture cannot load here (img-src data: blob:): an online one (src, srcset, <picture>) or a file the page
+    // does not carry becomes a placeholder that says why, in the page's language, instead of a broken icon
+    + "function PH(rel){var en=/^en/i.test(document.documentElement.lang||'');var t=rel?(en?'Picture not in the "
+    + "preview':'Image absente de l’aperçu'):(en?'Online picture: shown once the page is published':"
+    + "'Image en ligne : visible une fois la page publiée');return 'data:image/svg+xml,'+encodeURIComponent('"
     + "<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"480\\" height=\\"300\\" viewBox=\\"0 0 480 300\\">"
     + "<rect width=\\"480\\" height=\\"300\\" rx=\\"16\\" fill=\\"#8a93a8\\" fill-opacity=\\".18\\"/>"
     + "<path d=\\"M200 170l30-36 26 30 18-20 34 40H172z\\" fill=\\"#8a93a8\\"/>"
     + "<circle cx=\\"214\\" cy=\\"118\\" r=\\"12\\" fill=\\"#8a93a8\\"/>"
-    + "<text x=\\"240\\" y=\\"236\\" text-anchor=\\"middle\\" font-family=\\"system-ui,sans-serif\\" font-size=\\"17\\" fill=\\"#687089\\">Image en ligne : visible une fois la page publiée</text>"
-    + "</svg>"
-    + "');"
+    + "<text x=\\"240\\" y=\\"236\\" text-anchor=\\"middle\\" font-family=\\"system-ui,sans-serif\\" font-size=\\"17\\" "
+    + "fill=\\"#7b8399\\">'+t+'</text></svg>')}"
     + "addEventListener('error',function(e){var i=e.target;if(!i||i.tagName!=='IMG'||i.dataset.birdPh)return;"
-    + "var u=i.getAttribute('src')||'';if(!/^(?:[a-z][a-z0-9+.-]*:)?[/][/]/i.test(u))return;i.dataset.birdPh='1';i.dataset.src=u;i.style.maxWidth='100%';i.style.height='auto';"
-    + "s('info','image: '+u.slice(0,160)+' (aperçu sans réseau)');i.src=PH},true);"
+    + "var u=i.getAttribute('src')||(i.getAttribute('srcset')||'').trim().split(' ')[0]||'';"
+    + "if(!u||/^(?:data|blob):/i.test(u))return;var rel=!/^(?:[a-z][a-z0-9+.-]*:)?[/][/]/i.test(u);"
+    + "i.dataset.birdPh='1';i.dataset.birdSrc=u;i.removeAttribute('srcset');i.removeAttribute('sizes');"
+    + "var p=i.parentNode;if(p&&p.tagName==='PICTURE')[].slice.call(p.querySelectorAll('source')).forEach("
+    + "function(x){x.remove()});i.style.maxWidth='100%';i.style.height='auto';"
+    + "s('info','image: '+u.slice(0,160)+(rel?' (absente de l’aperçu)':' (aperçu sans réseau)'));i.src=PH(rel)},true);"
     + "function note(t){var b=document.body||document.documentElement;if(!b)return;var d=document.createElement('div');"
     + "d.setAttribute('role','status');d.textContent=String(t).slice(0,300);d.style.cssText='position:fixed;left:50%;"
     + "bottom:16px;transform:translateX(-50%);max-width:90%;padding:10px 14px;border-radius:10px;background:#1f2937;"

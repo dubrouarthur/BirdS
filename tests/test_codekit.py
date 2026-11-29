@@ -247,3 +247,33 @@ def test_no_template_teaches_an_invented_proof(name):
     A template shows structure, never a rating, a review or a former price to copy."""
     html = {f["name"]: f["text"] for f in K.template_files(name)}["index.html"]
     assert "★" not in html and "<s>" not in html and "<s " not in html and "avis client" not in html.lower()
+
+
+def test_a_kit_css_written_by_the_model_is_replaced_by_birds():
+    """Red team 28/11: the model wrote its own kit.css (against the rule) and apply_kit kept it as Bird's kit."""
+    out = K.apply_kit([{"name": "index.html", "lang": "html", "text": "<html><head></head><body></body></html>"},
+                       {"name": "kit.css", "lang": "css", "text": "body{background:#fff;color:#000}"}])  # fmt: skip
+    kits = [f for f in out if f["name"] == "kit.css"]
+    assert len(kits) == 1 and kits[0]["text"] == K.kit_css()
+    assert 'href="kit.css"' in out[0]["text"]
+    assert K.apply_kit(out) == out  # Bird's own kit: unchanged
+
+
+def test_a_patch_turn_drops_self_defined_variables_too():
+    base_files = K.apply_kit([{"name": "index.html", "lang": "html", "text": "<html><head></head></html>"},
+                              {"name": "style.css", "lang": "css", "text": "h1{color:var(--ink)}"}])  # fmt: skip
+    base = {"kind": "code", "title": "t", "code": codefiles.make_code(base_files, None)}
+    plan = turn.Plan(mode="patch", kind="code", aid="a1", base=base)
+    doc = turn.compute_for(plan, "mets le fond en sombre", "fr")("```css style.css\n:root{--bg: var(--bg);}\nh1{}\n```")
+    files = {f["name"]: f["text"] for f in codefiles.files_of(doc)}
+    assert "var(--bg)" not in files["style.css"] and "h1{}" in files["style.css"]
+    assert files["kit.css"] == K.kit_css()
+
+
+def test_demo_kit_page_takes_any_subject():
+    """A backslash in the subject (« C:\\1 ») was read as a group reference by re.sub: the demo turn crashed."""
+    from birds.web import canvas_demo
+
+    page = canvas_demo.kit_page(turn.Plan(mode="create", kind="code", aid="a1"), "Crée un minisite sur les lycaons",
+                                "Lycaons \\1 <b>")  # fmt: skip
+    assert "<title>Lycaons \\1 &lt;b&gt;</title>" in page

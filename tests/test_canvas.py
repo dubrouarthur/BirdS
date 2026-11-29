@@ -452,7 +452,6 @@ def test_reopen_turn_makes_no_model_call(monkeypatch):
     assert "rouvert" in next(e for e in events if e["type"] == "answer")["content"]
 
 
-
 # ------------------------------------------------------------------ pictures
 
 
@@ -775,7 +774,9 @@ def test_file_from_a_trained_tool_is_offered_in_the_canvas():
     with TestClient(app) as client:
         events = _chat(client, "fais-moi un tableur des congés de l'équipe")
     answer = next(e for e in events if e["type"] == "answer")
-    assert answer["files"] and answer["canvas"]["open"] is False
+    # a sheet opens in the canvas like a deck or a document: one deliverable, one card (the file card is replaced)
+    assert answer["files"] and answer["canvas"]["open"] is True
+    assert answer["canvas"]["files"] == [answer["files"][0]["name"]]
     assert answer["canvas"]["doc"]["sheet"] == {"columns": ["Nom", "Jours"], "rows": [["Ana", "3"]]}
 
 
@@ -900,6 +901,10 @@ def test_preview_frame_is_sandboxed_and_offline(client):
     # the bootstrap loads nothing (the SVG namespace of the « online picture » placeholder is a name, not a load)
     assert "http" not in r.text.split("<script>")[1].replace("http://www.w3.org/2000/svg", "")
     assert "window.fetch=function" in r.text and "Aperçu sans réseau" in r.text  # fetch fails at once, said why
+    # a picture that cannot load (online src / srcset / <picture>, or a file the page lacks) is a placeholder in the
+    # page's language, never a broken icon (tests/e2e/canvas_frame_images.spec.js drives it)
+    assert "removeAttribute('srcset')" in r.text and "PICTURE" in r.text and "documentElement.lang" in r.text
+    assert "Online picture: shown once the page is published" in r.text and "Image absente de l’aperçu" in r.text
     assert client.get("/").headers["x-frame-options"] == "DENY"  # the app itself is still never framed
 
 
@@ -1129,7 +1134,6 @@ def test_parse_patch_keeps_untagged_prose_out_of_the_deck():
     assert ops == [] and how == "none"
 
 
-
 def test_canvas_doc_turn_offers_draft_email_only_when_a_mail_is_asked(monkeypatch):
     from fastapi.testclient import TestClient
 
@@ -1185,7 +1189,12 @@ def test_a_photo_placeholder_written_as_a_bullet_becomes_an_image_search():
 
     repairs: list[str] = []
     parts = dsl._content_parts(
-        ["- [Photo : chaton dans un foyer stable]", "- [Image: happy kitten]", "(Illustration : un refuge)", "- Un vrai point"],
+        [
+            "- [Photo : chaton dans un foyer stable]",
+            "- [Image: happy kitten]",
+            "(Illustration : un refuge)",
+            "- Un vrai point",
+        ],
         repairs,
     )
     images = [p["query"] for p in parts if p["t"] == "image"]
@@ -1238,8 +1247,16 @@ def test_search_web_cleans_tries_variants_then_pexels_and_the_model_looks_at_pex
         def json(self, url, headers=None):
             urls.append(url)
             if "pexels" in url:
-                return {"photos": [{"url": "https://www.pexels.com/photo/1/", "alt": "cargo bike in Paris",
-                                    "photographer": "A", "src": {"large": "https://images.pexels.com/p/1.jpg"}}]}
+                return {
+                    "photos": [
+                        {
+                            "url": "https://www.pexels.com/photo/1/",
+                            "alt": "cargo bike in Paris",
+                            "photographer": "A",
+                            "src": {"large": "https://images.pexels.com/p/1.jpg"},
+                        }
+                    ]
+                }
             return {"results": [], "query": {"search": []}}
 
         def image(self, url):
@@ -1266,10 +1283,15 @@ def test_an_image_link_in_a_slide_becomes_an_image_search_never_printed_text():
 
     link = "[Albatros en vol sur l'océan](https://commons.wikimedia.org/wiki/File:Albatross_over_ocean.jpg)"
     assert convert.slide_parts("Image d'albatros", [link]) == [
-        {"t": "image", "query": "Albatros en vol sur l'océan", "alt": "Albatros en vol sur l'océan", "caption": ""}]
-    parts = convert.slide_parts("Albatros", ["Il plane des heures sans battre des ailes", "Il vit plus de 60 ans", f"- {link}"])
+        {"t": "image", "query": "Albatros en vol sur l'océan", "alt": "Albatros en vol sur l'océan", "caption": ""}
+    ]
+    parts = convert.slide_parts(
+        "Albatros", ["Il plane des heures sans battre des ailes", "Il vit plus de 60 ans", f"- {link}"]
+    )
     assert [p["t"] for p in parts] == ["list", "image"] and "commons" not in str(parts[0])
-    assert dsl.image_line("https://upload.wikimedia.org/wikipedia/commons/a/ab/Diomedea_exulans.jpg") == "Diomedea exulans"
+    assert (
+        dsl.image_line("https://upload.wikimedia.org/wikipedia/commons/a/ab/Diomedea_exulans.jpg") == "Diomedea exulans"
+    )
     assert dsl.image_line("[le site de l'INSEE](https://insee.fr)") is None
     assert dsl.image_line("Les albatros planent des heures") is None
     rep: list[str] = []

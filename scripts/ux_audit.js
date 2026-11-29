@@ -1,4 +1,4 @@
-// UX audit (docs/UX.md, lot 2): for each view (home, welcome, settings, footprint, about, a picture ask, weather,
+// UX audit (docs/UX.md, lot 3): for each view (home, welcome, settings, footprint, about, a picture ask, weather,
 // chart, code canvas, deck canvas, phone menu) at 360 px and 1280 px, light and dark, on the demo server:
 // interactive elements and elements on screen, elements without an accessible name, targets under 44 px, horizontal
 // overflow, text under 4.5:1 (3:1 large), starter tiles under the message box, the welcome's « Commencer » off screen,

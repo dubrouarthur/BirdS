@@ -66,6 +66,14 @@ FR_EN = {
         "In the chat         {link}",
     ),  # fmt: skip
     "code": ("Code (si besoin)    {code}", "Code (if asked)     {code}"),
+    "search": ("Recherche web       {kind}", "Web search          {kind}"),
+    "search_relay": ("Recherche web       celle de Bird ({site}), rien à régler", "Web search          Bird's ({site}), nothing to set"),
+    "search_wiki": (
+        "Recherche web       Wikipédia seulement. Pour toute la recherche web, relancez avec BIRD_SEARXNG_URL\n"
+        "                      (votre instance SearXNG) ou BIRD_BRAVE_API_KEY.",
+        "Web search          Wikipedia only. For the whole web, start again with BIRD_SEARXNG_URL\n"
+        "                      (your SearXNG instance) or BIRD_BRAVE_API_KEY.",
+    ),
     "stop": (
         "Ctrl+C pour arrêter. Vos conversations restent sur cette machine.",
         "Ctrl+C to stop. Your conversations stay on this machine.",
@@ -94,6 +102,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--new-code", action="store_true", help="make a new pairing code (the old one stops working)")
     p.add_argument("--require-code", action="store_true", help="the hosted chat must type the pairing code too")
     p.add_argument("--open-local", action="store_true", help="open the page served here, not the hosted chat")
+    p.add_argument("--trust-origin", action="append", default=[], help=argparse.SUPPRESS)  # tests: a stand-in hosted chat
     p.add_argument("--pairing-code", default=None, help=argparse.SUPPRESS)  # tests: a fixed code
     p.add_argument("--measure-gpu", action="store_true", help="sample nvidia-smi: energy measured on this machine")
     p.add_argument("--workspace", default=None, help="folder the agent may read (default: a temporary folder)")
@@ -135,6 +144,9 @@ def build(args: argparse.Namespace, status: local.VllmStatus, code: str):
         model_label="Bird local",
         api_key=os.environ.get("BIRD_LOCAL_VLLM_KEY") or None,
         searxng_url=args.searxng or base.searxng_url,
+        # no engine of its own: the web search of the hosted chat the person uses, nothing to configure
+        search_relay_url=None if (args.searxng or base.searxng_url or base.brave_api_key or base.tavily_api_key)
+        else args.origins[0],
         allow_user_endpoint=False,
         access_code=None,
         rate_limit=max(base.rate_limit, 120),
@@ -149,6 +161,7 @@ def build(args: argparse.Namespace, status: local.VllmStatus, code: str):
     cfg = local.LocalConfig(
         code=code, port=args.port, origins=args.origins, vllm_url=status.base_url, model=status.model,
         structured=status.structured, measured=args.measure_gpu, require_code=args.require_code,
+        trusted=local.DEFAULT_ORIGINS + tuple(o for o in args.trust_origin if o in args.origins),
     )  # fmt: skip
     local.install(app, cfg)
     return app
@@ -202,14 +215,30 @@ def main(argv: list[str] | None = None) -> int:
     # fragment of the link, never sent to a server)
     suffix = f":{code}" if args.require_code else ""
     links = [f"{origin}/#bird-local={args.port}{suffix}" for origin in args.origins]
-    for origin, link in zip(args.origins, links, strict=True):
-        print("  " + say("hosted", lang, origin=origin, link=link))
+    if args.port == local.DEFAULT_PORT:  # the hosted chat reaches the default port only (its CSP)
+        for origin, link in zip(args.origins, links, strict=True):
+            print("  " + say("hosted", lang, origin=origin, link=link))
     if args.require_code:
         print(f"  {say('code', lang, code=code)}")
+    # which search the turns will use: SearXNG, Brave, or only Wikipedia (said, never silent)
+    from birds.web.settings import Settings
+
+    env = Settings.from_env()
+    sx = args.searxng or env.searxng_url
+    if not (sx or env.brave_api_key or env.tavily_api_key):
+        print("  " + say("search_relay", lang, site=args.origins[0].split("://", 1)[-1]))
+    elif sx or env.brave_api_key:
+        from urllib.parse import urlsplit
+
+        kinds = ([f"SearXNG ({urlsplit(sx).hostname})"] if sx else []) + (["Brave"] if env.brave_api_key else [])
+        print("  " + say("search", lang, kind=" puis ".join(kinds) if lang == "fr" else " then ".join(kinds)))
+    else:
+        print("  " + say("search_wiki", lang))
     print(f"\n  {say('stop', lang)}\n{bar}\n", flush=True)
     if not args.no_browser:
         # the person stays on Bird's web page, already connected to this machine (or the page served here)
-        target = url if args.open_local or not links else links[0]
+        # the hosted chat may only reach the default port (its CSP): another port opens the page served here
+        target = url if args.open_local or not links or args.port != local.DEFAULT_PORT else links[0]
         threading.Timer(1.0, lambda: webbrowser.open(target)).start()
     import uvicorn
 

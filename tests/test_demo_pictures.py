@@ -1,4 +1,4 @@
-"""« Montre-moi des photos du Mont-Saint-Michel » in demo mode (UX lot 2, 29/11/2026): before, the generic « Je suis
+"""« Montre-moi des photos du Mont-Saint-Michel » in demo mode (UX lot 3, 29/11/2026): before, the generic « Je suis
 Bird » answer and no picture; now the recorded free-licence pictures, each with its author, licence and source page,
 served from static/demo (never a third-party host), or, for another subject, an honest line. No network, no model."""
 

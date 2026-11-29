@@ -14,6 +14,7 @@
 #   $env:BIRD_VLLM_URL  un serveur compatible OpenAI déjà lancé, par exemple http://127.0.0.1:1234/v1
 #   $env:BIRD_PORT      port de Bird (défaut 8765)
 #   $env:BIRD_NO_WSL=1  ne pas utiliser WSL
+#   $env:BIRD_SEARXNG_URL  votre instance SearXNG (recherche web complète) ; $env:BIRD_BRAVE_API_KEY  une clé Brave Search
 # Arrêter : & "$HOME\.bird\stop.ps1"
 
 $ErrorActionPreference = 'Stop'
@@ -24,7 +25,7 @@ $BirdHome = Join-Path $HOME '.bird'
 $Repo = if ($env:BIRD_REPO) { $env:BIRD_REPO } else { 'https://github.com/dubrouarthur/BirdS.git' }
 $Ref = if ($env:BIRD_REF) { $env:BIRD_REF } else { 'ccr-f7b26c02-9v78gg' }
 $Url = "http://127.0.0.1:$Port/"
-$WebLink = "$Site/#bird-local=$Port"
+$WebLink = if ($Port -eq 8765) { "$Site/#bird-local=$Port" } else { $Url }  # le chat web n'atteint que le port par défaut
 
 function Say($m) { Write-Host "› $m" -ForegroundColor Cyan }
 function Ok($m) { Write-Host "✓ $m" -ForegroundColor Green }
@@ -140,7 +141,7 @@ function Install-Bird {
     # settings reach WSL through WSLENV (never on a command line, never written to a file: HF_TOKEN stays private)
     $env:BIRD_NO_BROWSER = '1'
     $env:BIRD_PORT = "$Port"
-    $share = @('BIRD_NO_BROWSER/u', 'BIRD_PORT/u', 'HF_TOKEN/u', 'BIRD_MODEL/u', 'BIRD_REPO/u', 'BIRD_REF/u')
+    $share = @('BIRD_NO_BROWSER/u', 'BIRD_PORT/u', 'HF_TOKEN/u', 'BIRD_MODEL/u', 'BIRD_REPO/u', 'BIRD_REF/u', 'BIRD_SEARXNG_URL/u', 'BIRD_BRAVE_API_KEY/u')
     $env:WSLENV = (@($env:WSLENV) + $share | Where-Object { $_ }) -join ':'
     & wsl.exe -e sh -c "curl -fsSL $Site/install.sh | sh"
     if ($LASTEXITCODE -ne 0) { Fail "L'installation dans WSL a échoué : voir ~/.bird/logs dans WSL." }

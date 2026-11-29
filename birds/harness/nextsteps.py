@@ -549,12 +549,26 @@ DEMO = {
             ("Ajoute une date limite", "Ajoute au mail une date limite de réponse vendredi."),
         ],
         "deck": [
-            ("Ajoute une diapo de chiffres clés", "Ajoute une diapositive avec trois chiffres clés."),
-            ("Structure en 3 blocs visuels", "Structure la diapositive principale en trois blocs visuels."),
+            ("Ajoute une diapo sur les risques", "Ajoute une diapositive sur les risques."),
+            ("Mets le contexte en 3 blocs", "Mets la diapositive Contexte en trois blocs visuels."),
         ],
         "doc": [
             ("Ajoute une section de chiffres clés", "Ajoute au document une section de trois chiffres clés."),
             ("Raccourcis le document", "Raccourcis le document de moitié, en gardant les décisions."),
+        ],
+        "sheet": [
+            ("Ajoute une ligne Total", "Ajoute une ligne Total au tableau."),
+            ("Fais-en un graphique", "Fais un graphique de ce tableau."),
+            ("Trie par coût", "Trie le tableau par coût décroissant."),
+        ],
+        "search": [
+            ("Approfondis le point 1", "Approfondis le point 1 de ta réponse."),
+            ("Compare avec une autre source", "Compare avec une autre source."),
+            ("Fais-en une note", "Fais-en une note de synthèse."),
+        ],
+        "chart": [
+            ("En camembert", "Mets ce graphique en camembert."),
+            ("Trie par valeur", "Trie le graphique par valeur décroissante."),
         ],
         "ask": [
             ("Fais la version courte", "Fais la version courte, en cinq lignes."),
@@ -567,12 +581,26 @@ DEMO = {
             ("Add a reply deadline", "Add a reply deadline of Friday to the email."),
         ],
         "deck": [
-            ("Add a key figures slide", "Add a slide with three key figures."),
-            ("Lay it out in 3 visual blocks", "Lay out the main slide in three visual blocks."),
+            ("Add a slide on the risks", "Add a slide about the risks."),
+            ("Put the context in 3 blocks", "Change the Context slide into three visual blocks."),
         ],
         "doc": [
             ("Add a key figures section", "Add a section with three key figures to the document."),
             ("Shorten the document", "Shorten the document by half, keeping the decisions."),
+        ],
+        "sheet": [
+            ("Add a Total row", "Add a Total row to the table."),
+            ("Make it a chart", "Make a chart of this table."),
+            ("Sort by cost", "Sort the table by cost, highest first."),
+        ],
+        "search": [
+            ("Dig into point 1", "Dig into point 1 of your answer."),
+            ("Compare with another source", "Compare with another source."),
+            ("Turn it into a note", "Turn it into a summary note."),
+        ],
+        "chart": [
+            ("As a pie chart", "Show this chart as a pie chart."),
+            ("Sort by value", "Sort the chart by value, highest first."),
         ],
         "ask": [
             ("Write the short version", "Write the short version, five lines."),

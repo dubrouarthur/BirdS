@@ -382,6 +382,19 @@ DEMO_LIMIT = {
 }
 
 
+DEMO_LIMIT_CODE = {
+    "fr": "En mode démo, je sais changer la couleur d'accent, adapter la page au mobile, ajouter le mode sombre, le "
+    "focus clavier, des animations douces ou un peu d'interaction, et corriger les erreurs. Le vrai modèle fait le reste.",
+    "en": "In demo mode I can change the accent colour, fit the page to mobile, add dark mode, keyboard focus, subtle "
+    "animations or some interaction, and fix errors. The real model does the rest.",
+}
+
+
+def limit_text(p: turn.Plan, lg: str) -> str:
+    """What the demo says when it cannot script an edit: what it CAN do, for the kind of artifact shown."""
+    return (DEMO_LIMIT_CODE if (p.base or {}).get("kind") == "code" else DEMO_LIMIT)[lg]
+
+
 def _q(text: str) -> str:
     return re.sub(r"[\"\n]", " ", text)[:60].strip()
 
@@ -403,7 +416,7 @@ def kit_page(p: turn.Plan, words: str, subject: str) -> str:
     for f in codekit.template_files(t):
         text = f["text"]
         if f["name"] == "index.html":
-            text = re.sub(r"<title>[^<]*</title>", f"<title>{_html(subject)}</title>", text, count=1)
+            text = re.sub(r"<title>[^<]*</title>", lambda _m: f"<title>{_html(subject)}</title>", text, count=1)
             text = re.sub(r"(<h1\b[^>]*>)[^<]*(</h1>)", lambda m: m.group(1) + _html(subject) + m.group(2), text,
                           count=1)  # fmt: skip
             # the name in the header too (« Atelier Lumen », « Marque »): the page reads as the one asked for
@@ -461,7 +474,12 @@ def scripted(p: turn.Plan, words: str, lang: str) -> str:
             if hit and "--accent:" in f["text"]:
                 text = re.sub(r"--accent:\s*#[0-9a-fA-F]{3,8}", f"--accent: {hit}", f["text"])
                 return f"```{f['lang']} {f['name']}\n{text}\n```"
-        return ""
+        return code_step(files, words)
+    if re.search(r"\b(?:trois|3|three)\s+blocs?\b|\b(?:3|three)\s+(?:visual\s+)?blocks?\b", words, re.I):
+        return in_blocks(base, p.target)
+    if re.search(r"\b(?:chiffres?[\s-]cl[ée]s|key\s+figures?)\b", words, re.I):
+        title = "Chiffres clés (exemple)" if lg == "fr" else "Key figures (example)"
+        return f"@add\n# {title}\n::: kpi\n" + "\n".join(KPI[lg]) + "\n:::\n"
     if p.target and p.variants:
         b = next(x for x in base.get("blocks") or [] if x["id"] == p.target)
         return variants_text(b, lg)
@@ -499,6 +517,77 @@ def scripted(p: turn.Plan, words: str, lang: str) -> str:
             body = f"- {title}: point to specify\n- What could happen\n- How to limit it"
         return f"{head}# {title}\n{body}\n"
     return ""
+
+
+# the demo deck's own example figures (DECK): a key-figures section says nothing the demo did not already say
+KPI = {"fr": ["3 | équipes pilotes", "6 semaines | de test", "2 | indicateurs suivis"],
+       "en": ["3 | pilot teams", "6 weeks | of testing", "2 | indicators followed"]}  # fmt: skip
+
+# the scripted next steps of a demo page (followups.js: Version mobile, Mode sombre, Accessible au clavier,
+# Animations douces, Un peu d'interaction): each one adds a short, known-good rule to the file it belongs to
+CODE_STEPS = (
+    (
+        r"\bmobiles?\b|\bt[ée]l[ée]phones?\b|\bphones?\b|\bresponsive\b",
+        "style.css",
+        "@media (max-width: 600px) {\n  header { padding: 40px 16px 28px; }\n  section { padding: 24px 16px; "
+        "grid-template-columns: 1fr; }\n  button { inline-size: 100%; min-block-size: 44px; }\n}",
+    ),
+    (
+        r"\b(?:sombre|dark)\b",
+        "style.css",
+        "@media (prefers-color-scheme: dark) {\n  :root { --ink: #e6ebf5; --soft: #1b2436; }\n  body { background: "
+        "#0f1522; }\n}",
+    ),
+    (
+        r"\b(?:clavier|keyboard|accessib\w*|lecteurs? d'[ée]cran|screen readers?)\b",
+        "style.css",
+        "button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }\n"
+        ".card:focus-within { outline: 2px solid var(--accent); }",
+    ),
+    (
+        r"\banimations?\b|\banim[ée]\w*\b",
+        "style.css",
+        "@media (prefers-reduced-motion: no-preference) {\n  .card { transition: transform .2s ease, box-shadow .2s "
+        "ease; }\n  .card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgb(20 33 61 / .12); }\n}",
+    ),
+    (
+        r"\binteracti\w*\b",
+        "script.js",
+        'document.querySelectorAll(".card").forEach((card) => {\n  card.tabIndex = 0;\n  card.addEventListener('
+        '"click", () => card.classList.toggle("is-open"));\n});',
+    ),
+)
+
+
+def code_step(files: dict, words: str) -> str:
+    """A demo page's next step (CODE_STEPS): the whole file with its new rule, or '' when nothing matches."""
+    for pattern, name, rule in CODE_STEPS:
+        f = files.get(name)
+        if f and re.search(pattern, words, re.I):
+            if rule in f["text"]:
+                return ""  # already there: nothing new to write
+            return f"```{f['lang']} {name}\n{f['text'].rstrip()}\n\n{rule}\n```"
+    return ""
+
+
+def in_blocks(base: dict, target: str | None = None) -> str:
+    """« Structure en trois blocs visuels »: the first slide made of a plain list (or the targeted one) becomes
+    three cards, from its own points (nothing is added)."""
+    out = dsl.clone(base)
+    blocks = out.get("blocks") or []
+    pick = [b for b in blocks if b.get("id") == target] if target else []
+    pick = pick or [
+        b for b in blocks[1:] if any(x["t"] == "list" and len(x["items"]) >= 3 for x in b.get("parts") or [])
+    ]
+    if not pick:
+        return ""
+    b = pick[0]
+    lst = next(x for x in b["parts"] if x["t"] == "list")
+    items = [i.strip() for i in lst["items"] if i.strip() and not i.startswith("  ")][:3]
+    b["parts"] = [{"t": "cards", "items": [{"title": i, "text": ""} for i in items]}] + [
+        x for x in b["parts"] if x is not lst and x["t"] != "image"]  # fmt: skip
+    b.pop("layout", None)
+    return dsl.to_dsl(out, ids=True)
 
 
 def variants_text(b: dict, lg: str) -> str:
@@ -556,11 +645,11 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
         _illustrate(ctx, p, doc, lang)
         emit_doc(ctx, p, doc, "final", lang, label=p.said)
         _ref(demo_run, p, doc, p.version + 1)
-        demo_run.finish(p.said if done else DEMO_LIMIT[lg])
+        demo_run.finish(p.said if done else limit_text(p, lg))
         return
     text = scripted(p, words, lang)
     if not text:
-        demo_run.finish(DEMO_LIMIT[lg])
+        demo_run.finish(limit_text(p, lg))
         return
     demo_run.think("Je rédige le contenu bloc par bloc ; le canevas l'affiche au fur et à mesure.",
                    "I write the content block by block; the canvas shows it as it comes.")  # fmt: skip
@@ -583,7 +672,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
     stream.flush()
     doc = turn.compute_for(p, words, lang)(text)
     if doc is None:
-        demo_run.finish(DEMO_LIMIT[lg])
+        demo_run.finish(limit_text(p, lg))
         return
     kind = doc.get("kind")
     if p.mode == "create" and kind in ("deck", "doc"):
@@ -595,7 +684,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
     changes = code_changes(p, doc)
     if changes == []:
         emit_doc(ctx, p, None, "abort", lang)
-        demo_run.finish(DEMO_LIMIT[lg])
+        demo_run.finish(limit_text(p, lg))
         return
     emit_doc(ctx, p, doc, "final", lang, label="Création" if p.mode == "create" else words[:80], changes=changes)
     version = 1 if p.mode == "create" else p.version + 1

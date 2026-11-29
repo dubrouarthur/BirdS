@@ -124,6 +124,15 @@ def drop_self_references(text: str) -> str:
     return _SELF_REF.sub("", text)
 
 
+def guard_patch(files: list[dict], base_files: list[dict]) -> list[dict]:
+    """A patch turn on a kit page: the files the model rewrote, without self-defined custom properties (the same
+    cycle as on creation). kit.css itself is never taken from the model (``code.merge`` refuses a file not shown)."""
+    if not has_kit(base_files):
+        return files
+    return [dict(f, text=drop_self_references(f["text"])) if f.get("lang") in ("css", "html") and
+            f.get("name") != KIT_NAME else f for f in files]  # fmt: skip
+
+
 _LINK_KIT = '<link rel="stylesheet" href="kit.css">'
 
 
@@ -131,7 +140,8 @@ def apply_kit(files: list[dict]) -> list[dict]:
     """A web page with Bird's kit: kit.css added right after the entry, and linked first in its head (the page's own
     styles come after it and win). Anything else (a script, an SVG, a page that already has the kit) is returned as
     it is. Pure: new dicts."""
-    out = [dict(f) for f in files]
+    # a kit.css the model wrote itself (against the rule) is not Bird's: dropped, Bird's own is added below
+    out = [dict(f) for f in files if f.get("name") != KIT_NAME or f.get("text") == kit_css()]
     for f in out:
         if f.get("lang") in ("css", "html") and f.get("name") != KIT_NAME:
             f["text"] = drop_self_references(f["text"])
@@ -474,6 +484,6 @@ def kit_line(picked: Picked | dict | None, lang: str = "fr") -> str:
     return (("Base : " if fr else "Built on: ") + " · ".join(bits)) if bits else ""
 
 
-__all__ = ["APIS", "BY_NAME", "KIT_NAME", "NONE", "PATTERNS", "REF", "TEMPLATES", "Picked", "apply_kit", "check",
+__all__ = ["APIS", "BY_NAME", "KIT_NAME", "NONE", "PATTERNS", "REF", "TEMPLATES", "Picked", "apply_kit", "check", "guard_patch",
            "context", "decide", "has_kit", "hint", "kit_css", "kit_line", "messages", "resolve_mode", "schema",
            "template_files"]  # fmt: skip
