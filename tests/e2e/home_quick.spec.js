@@ -319,7 +319,7 @@ async function model(browser, opts) {
     .locator(".notice-actions [data-act]")
     .evaluateAll((b) => b.map((x) => x.dataset.act));
   check(
-    !acts.includes("try-demo") && acts.includes("notify") && acts.includes("retry"),
+    !acts.includes("try-demo") && acts.includes("notify") && acts.includes("retry") && acts.includes("use-local"),
     `${tag}: actions ${acts.join(", ")}`,
   );
   await p.screenshot({ path: path.join(SHOTS, `model-paused-${tag}.png`) });

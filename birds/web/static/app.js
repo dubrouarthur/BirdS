@@ -1464,6 +1464,12 @@ function syncStatusLine(ms = modelState()) {
       !state.health?.modes?.server &&
       h("button", { class: "link", type: "button", text: t("status.demo"), onclick: () => useDemoNow() })) ||
       "",
+    // a paused hosted model: Bird on the person's computer can take over (where Bird local is offered)
+    (ms === "down" &&
+      localOffered() &&
+      activeMode() !== "local" &&
+      h("button", { class: "link", type: "button", text: t("error.uselocal"), onclick: () => useLocalNow() })) ||
+      "",
   );
 }
 
@@ -1476,6 +1482,17 @@ function useDemoNow(turn) {
   const i = turn ? state.conv?.turns.indexOf(turn) : -1;
   if (i >= 0 && i === state.conv.turns.length - 1) regenerate(i);
   else input().focus({ preventScroll: true });
+}
+
+/** « Passer sur Bird local » from a paused or limited hosted model: connected in one click when it runs (the last
+ *  message then goes to the person's computer), else its install card in the settings. */
+function useLocalNow(turn) {
+  useLocal({ onPrefs: refreshAll }).then((r) => {
+    if (r !== "ok") return showLocalSettings();
+    stopWaiting(false);
+    const i = turn ? state.conv?.turns.indexOf(turn) : -1;
+    if (i >= 0 && i === state.conv.turns.length - 1) regenerate(i);
+  });
 }
 
 let waitTimer = 0;
@@ -3195,6 +3212,7 @@ async function init() {
     onResume: resumeTask,
     onNotify: askNotify,
     onTryDemo: (turn) => useDemoNow(turn),
+    onUseLocal: (turn) => useLocalNow(turn),
     onWaitModel: (turn) => waitForModel(turn),
     onStopWait: () => stopWaiting(),
   });

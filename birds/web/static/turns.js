@@ -1453,6 +1453,14 @@ function renderError(turn, isLast) {
   // never « Essayer en mode démo » where a real model is deployed (the owner's rule): pauses offer retry and « Me prévenir »
   const demoWay =
     isLast && calm && hosted && !!state.health?.modes?.demo && !state.health?.modes?.server && activeMode() !== "demo";
+  // the hosted model paused, unreachable or the limit reached: Bird on the person's own computer can take over
+  // (offered where this deployment offers Bird local; one click when it runs, else its install card)
+  const localWay =
+    isLast &&
+    hosted &&
+    !!state.health?.local_bird &&
+    activeMode() !== "local" &&
+    (calm || ["rate_limited", "unreachable", "timeout", "server"].includes(code));
   return h(
     "div",
     {
@@ -1489,6 +1497,9 @@ function renderError(turn, isLast) {
         button("btn-primary btn-small", "spark", t("error.trydemo"), () => handlers.onTryDemo?.(turn), {
           "data-act": "try-demo",
         }),
+      localWay &&
+        button(down || code === "rate_limited" ? "btn-primary btn-small" : "btn-outline btn-small", "monitor",
+          t("error.uselocal"), () => handlers.onUseLocal?.(turn), { "data-act": "use-local" }),  // prettier-ignore
       isLast &&
         calm &&
         hosted &&

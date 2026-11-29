@@ -117,6 +117,15 @@ Format : nom — pourquoi — source — effort.
 
 ## Plus tard
 
+- **Comptes, quotas et abonnements** (demande du propriétaire, 29/11). Aujourd'hui : une limite par minute contre les
+  abus, ni compte ni quota. À faire : définir les quotas (par exemple N messages par jour pour un visiteur anonyme, plus
+  pour un compte gratuit, illimité ou presque pour un abonnement), des comptes (connexion simple, données minimales,
+  RGPD), le suivi de consommation côté serveur, puis des abonnements (paiement par un prestataire conforme). Quand un
+  quota est atteint, la carte propose déjà « Passer sur Bird local · bêta » (comme pour un modèle en pause, une
+  limite atteinte ou un serveur injoignable) : la liberté d'installer le modèle chez soi est l'alternative.
+- SearXNG installé avec Bird local sur l'ordinateur (recherche 100 % locale, sans passer par le chat web) : à
+  écrire et tester sur une vraie machine ; aujourd'hui Bird local passe par la recherche du chat web (relais).
+
 - Ultra recherche (bêta, comptes autorisés) : des centaines d'itérations par tranches reprises, journal forensique,
   garde-fous RGPD (pas de profilage de personnes privées).
 - Connecteurs (`docs/research/connectors-design-2026-11.md`) : correctifs de sécurité d'abord, puis Microsoft 365 en lecture.
