@@ -215,7 +215,7 @@ async function ask(page, text) {
       b.getAttribute("aria-label"),
     ]);
     ok(
-      !chip[0] && !/tokens/.test(chip[1]) && /^Empreinte : /.test(chip[2]),
+      !chip[0] && !/tokens/.test(chip[1]) && /^Empreinte\s:\s/.test(chip[2]),
       `chip: ${chip.join(" | ")}`,
     );
     await page.click("#nav-settings");

@@ -1301,8 +1301,6 @@ function updateComposer() {
     (state.conv?.attachments || []).filter((a) => !a.sent && !a.lost).length;
   send.disabled = !!reason;
   send.hidden = state.busy;
-  // an empty box has nothing to send: the arrow shows with the first character (Enter sends either way)
-  send.classList.toggle("is-empty", reason === "composer.send.empty");
   const label = nAtt
     ? t(nAtt === 1 ? "att.send.one" : "att.send.many", { n: nAtt })
     : t("composer.send");

@@ -11206,6 +11206,3 @@ body:has(#dock:not([hidden])) .toasts {
 #btn-new[hidden] {
   display: none;
 }
-.btn-send.is-empty {
-  visibility: hidden;
-}
