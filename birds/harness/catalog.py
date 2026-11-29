@@ -200,6 +200,21 @@ MODULES: tuple[Module, ...] = (
          ("cours du bitcoin", {"symbols": "bitcoin"}),
          ("le CAC 40 sur 5 ans", {"symbols": "CAC 40", "range": "5y"})),
     ),
+    # ---- the scientific grapher (birds/harness/tools/opendata/plot.py): curves and their points computed by Bird
+    Module(
+        "plot_function", PREFILL, "plot",
+        "tracer y=f(x), paramétrique, polaire r(θ) ; racines, extrema",
+        "plot y=f(x), parametric, polar r(θ); roots, extrema",
+        {"expr": Arg("str", True, fr="formules, « ; » entre elles", en="formulas, « ; » between"),
+         "range": Arg("str", fr="intervalle", en="interval"),
+         "scale": Arg("enum", choices=("linear", "logx", "logy", "loglog"), fr="axes", en="axes"),
+         "derivative": Arg("enum", choices=("yes",), fr="dérivée", en="derivative"),
+         "at": Arg("str", fr="valeur en un point", en="value at a point")},
+        (("trace sin(x) et cos(x) entre -2π et 2π", {"expr": "sin(x) ; cos(x)", "range": "-2π:2π"}),
+         ("courbe de x² - 4x + 3, où s'annule-t-elle ?", {"expr": "x^2 - 4x + 3"}),
+         ("trace la cardioïde r = 1 + cos θ", {"expr": "r = 1 + cos θ"}),
+         ("plot e^-x² with its derivative", {"expr": "e^-x^2", "derivative": "yes"})),
+    ),
     Module(
         "office", HINT, "office",
         "un fichier ou un brouillon : présentation, document, tableur, mail",

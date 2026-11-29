@@ -723,7 +723,7 @@ function standaloneSvg(svg, { title = "", foot = "", legend = [] } = {}) {
   };
 }
 
-function exportPng(svg, title, meta) {
+export function exportPng(svg, title, meta) {
   const { text, w, h: hh } = standaloneSvg(svg, { title, ...meta });
   const url = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
   const img = new Image();
@@ -743,6 +743,12 @@ function exportPng(svg, title, meta) {
     toast(t("chart.png.error"), "error");
   };
   img.src = url;
+}
+
+/** The same standalone, light SVG as the PNG, saved as a vector file (the scientific graph, plot.js). */
+export function exportSvg(svg, title, meta) {
+  const { text } = standaloneSvg(svg, { title, ...meta });
+  download(`${sanitize(title)}.svg`, "image/svg+xml", text);
 }
 
 // ------------------------------------------------------------------ the card

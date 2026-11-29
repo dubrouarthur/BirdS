@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import bench_finance as FI  # noqa: E402
 import bench_opendata as OD  # noqa: E402
+import bench_plot as PL  # noqa: E402
 import trigger_bench as B  # noqa: E402
 
 from birds.harness import catalog, clock, followup  # noqa: E402
@@ -144,6 +145,10 @@ def items() -> list[dict]:
     out += [_item("finance_router", q, "yes", fi, {"tool": "get_quote", "args": a}) for q, a in FI.FINANCE_ROUTER_YES]
     out += [_item("finance_stocks", q, "yes", fi, {"tool": "get_quote", "args": a}) for q, a in FI.STOCKS_YES]
     out += [_item("finance_stocks", q, "no", fi) for q in FI.STOCKS_NO]
+    pl = ["plot_function"]  # the scientific grapher (scripts/bench_plot.py)
+    out += [_item("plot", q, "yes", pl, {"tool": "plot_function", "args": a}) for q, a in PL.PLOT_YES]
+    out += [_item("plot", q, "no", pl) for q in PL.PLOT_NO]
+    out += [_item("plot_router", q, "yes", pl, {"tool": "plot_function", "args": a}) for q, a in PL.PLOT_ROUTER_YES]
     for fam, yes, no in (("agent", B.AGENT_YES, B.AGENT_NO), ("office_agent", B.OFFICE_AGENT_YES, B.OFFICE_AGENT_NO),
                          ("agent_study", B.STUDY_YES, B.STUDY_NO)):  # fmt: skip
         out += [_item(fam, q, "yes", [], None, agent=True) for q in yes]
@@ -222,6 +227,8 @@ def args_ok(call, expect: dict) -> bool:
         want = {k: v for k, v in want.items() if k != "where"}
     if call.tool == "get_quote":  # the same instruments, whatever their spelling or order
         return FI.args_match(call.args, want)
+    if call.tool == "plot_function":  # the same curves (by their values), bounds and options
+        return PL.args_match(call.args, want)
     if call.tool == "clock" and "cities" in want:
         return _cities(call) == want["cities"]
     if call.tool == "find_places" and want:
@@ -351,7 +358,7 @@ class Imitator:
                     "get_statistics": {"indicator": "gdp"}, "find_tenders": {"query": it["text"].split()[-1]},
                     "find_papers": {"query": it["text"].split()[-1]},
                     "find_commune": {"name": it["text"].split()[-1]},
-                    "get_quote": {"symbols": "CAC 40"}}.get(tool, {})  # fmt: skip
+                    "get_quote": {"symbols": "CAC 40"}, "plot_function": {"expr": "x^2"}}.get(tool, {})  # fmt: skip
             return json.dumps({"modules": [{"tool": tool, "args": args}], "agent": "auto", "needs_web": False})
         return json.dumps({"modules": [], "agent": "auto", "needs_web": False})  # a missed module
 

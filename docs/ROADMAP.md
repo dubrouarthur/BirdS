@@ -85,6 +85,10 @@ Classés par valeur et faisabilité ; chaque outil suit la règle « gold » (en
 exemples `scripts/build_tools_mix.py`, cas `scripts/router_data.py`, fiche soignée, tests, captures, egress côté serveur).
 Format : nom — pourquoi — source — effort.
 
+- **Fait (29/11)** : `plot_function`, grapheur scientifique (fonctions, courbes paramétriques et polaires, axes log,
+  racines, extremums, intersections et dérivée calculés par le harnais, sans `eval` ni réseau ; fiche « Graphique
+  scientifique » avec export PNG et SVG) — docs/HARNESS.md, section 21.
+
 1. **(en cours)** `route_travel` : itinéraire, durée et distance (voiture, piéton, vélo) tracés sur la carte — `find_places` ne donne que des liens OSM, sans temps de trajet (« Paris-Lyon en voiture ») — Itinéraire IGN Géoplateforme `data.geopf.fr/navigation/itineraire` (bdtopo-osrm, sans clé, Licence Ouverte, 200 vérifié ; démo OSRM écartée, usage interdit en service) — S.
 2. **(en cours)** Vacances scolaires (zones A, B, C, Corse, DOM) dans `work_calendar` — très demandé (« vacances de février zone B ») — data.education.gouv.fr, `fr-en-calendrier-scolaire` (Opendatasoft, sans clé, Licence Ouverte 2.0, réponse gzip) — S.
 3. **(en cours)** `check_identifier` : IBAN, SIREN/SIRET, TVA intracommunautaire avec contrôle VIES — calcul exact que le modèle seul ne fait pas fiablement — calcul local (mod 97, Luhn, clé TVA FR) + API REST VIES de la Commission (sans clé ; si indisponible, « validité de format seule ») — S.

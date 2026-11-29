@@ -1362,3 +1362,68 @@ production non appelé) :
 | fiche affichée sans clé | 0/15        | 0/15 (il faut la clé) |
 | faux déclenchements     | 1/9         | **0/9**               |
 | banc des déclenchements | 2 794/2 794 | **2 818/2 818**       |
+
+## 21. Grapheur scientifique : `plot_function` (29/11/2026)
+
+Demande du propriétaire : « un grapheur scientifique ». Bird trace désormais des fonctions y = f(x) (jusqu'à quatre),
+des courbes paramétriques (x(t), y(t)) et polaires r(θ), en axes linéaires ou logarithmiques, avec les **points
+remarquables calculés par le harnais** (racines, extremums locaux, intersections, ordonnée à l'origine, valeur en un
+point) et la dérivée sur demande. Rien n'est demandé au modèle : il reçoit les valeurs exactes et les dit en une à trois
+phrases ; la fiche vient du résultat de l'outil.
+
+- **Sécurité** (`birds/harness/plotmath.py`) : jamais `eval`. Le texte est découpé en jetons, lu par une petite
+  grammaire à descente récursive en arbre de tuples, puis évalué avec les seules fonctions de `math` d'une liste
+  blanche (sin cos tan, leurs réciproques et hyperboliques, exp ln log sqrt cbrt abs floor ceil sign ; π, e, τ ; x, t,
+  θ). Limites : 120 caractères, 80 nœuds, profondeur 24, nombres ≤ 1e9, quatre courbes ; une puissance qui déborde ou
+  un point hors du domaine vaut NaN (jamais d'exception). Aucune requête réseau : l'outil ne passe pas par la garde
+  d'egress parce qu'il ne sort pas.
+- **Calcul** : 241 points par fonction (la grille des x est implicite), 301 par courbe paramétrique ou polaire ; fenêtre
+  des y robuste (une asymptote n'écrase pas la courbe) ; **discontinuités coupées** quand le milieu d'un saut ne se
+  trouve pas entre ses deux bouts (tan, 1/x) ; racines par changement de signe affiné par bisection (un pôle n'est pas
+  une racine : |f| doit y être petit), racines doubles comme minima de |f|, borne comptée seulement si la fonction y
+  change de signe (e^(−x²) ne s'annule pas en ±10) ; extremums comme zéros de la différence symétrique ; multiples de π
+  écrits « π/2 », « −3π/4 ». Sans intervalle demandé, la fenêtre se resserre sur les points remarquables
+  (x² − 4x + 3 : [−1,5 ; 5,5] plutôt que ±10) ; une formule trigonométrique prend [−2π ; 2π].
+- **Fiche « Graphique scientifique »** (`birds/web/static/plot.js`, `plot.css`, chargés à la demande comme les
+  graphiques) : axes gradués (multiples de π quand les bornes en sont, décades sur un axe log), grille légère, légende
+  des courbes en notation lisible (« y = x² − 4x + 3 », « r = 1 + cos θ », la dérivée en pointillés), points marqués
+  (creux pour une racine, pleins pour un extremum ou une intersection), liste des points, description textuelle pour
+  les lecteurs d'écran, flèches du clavier pour parcourir les points, export PNG et **SVG** (le moteur de graphiques
+  exporte maintenant aussi le SVG autonome), « Copier les points », source et licence (« Calcul de Bird sur votre
+  expression — Libre réutilisation »), unités égales sur les deux axes pour une courbe polaire ou paramétrique, clair et
+  sombre, 360 px et bureau.
+- **Continuité** : 2 ou 3 suites cliquables écrites par le harnais (« … avec la dérivée », intervalle élargi, échelle
+  logarithmique quand la fonction est positive, valeur en un point, θ jusqu'à 4π) ; chacune est une demande complète que
+  l'analyseur relit, et le tour suivant réaffiche le graphique à jour sous le précédent.
+- **Le modèle décide** : entrée de catalogue `plot_function(expr*, range, scale, derivative, at)` (famille `plot`),
+  schéma d'outil, 161 exemples d'entraînement (`scripts/build_tools_mix.py`, famille `plot`, tous ancrés et non vetés),
+  cas d'évaluation (`scripts/router_data.py` : familles `plot` et `plot_router`). Ancrage : chaque formule écrite par le
+  modèle doit avoir **les mêmes valeurs** qu'une formule des mots de l'utilisateur (« x^2 - 4\*x + 3 » = « x² − 4x + 3 »),
+  bornes et point parmi ses nombres (ou les bornes usuelles), échelle log et dérivée seulement si elles sont dites ; une
+  courte relance (« et avec la dérivée ? ») s'appuie sur la demande précédente. Garde-fous contre les faux déclenchements
+  connus : code ou tableur qui trace, comment faire, équation à résoudre, message sans formule ; `make_chart` est
+  refusé quand les mots contiennent une formule à tracer (le grapheur la dessine, jamais un graphique de chiffres
+  inventés). L'analyseur (`birds/harness/plot_intents.py`) n'est qu'un indice et le filet de secours.
+- **Coût du catalogue** : 1 143 jetons en français (1 049 avant), 1 091 en anglais (986 avant), 3 924 caractères ;
+  préfixe statique, gardé en cache par vLLM.
+
+Mesure sur un jeu fixe de **33 demandes « oui » et 24 « non »** (`scripts/bench_plot.py`, dont les exemples du
+propriétaire ; `scripts/bench_plot_live.py` : décision des analyseurs, tour complet sur un faux LLM, fiche construite
+par le serveur ; sans réseau). Le modèle de production n'a pas été appelé : pas de point d'accès ni de clé dans cette
+session ; le routeur a été mesuré avec le remplaçant scripté de `scripts/router_eval.py --fake`.
+
+|                                                         | avant         | après                                                               |
+| ------------------------------------------------------- | ------------- | ------------------------------------------------------------------- |
+| fiche « Graphique scientifique » affichée (33 « oui »)  | 0/33          | **33/33**                                                           |
+| bon appel des analyseurs (arguments compris)            | 0/33          | **33/33**                                                           |
+| graphique de chiffres proposé à la place (`make_chart`) | 16/33         | **0/33**                                                            |
+| faux déclenchements (24 « non »)                        | —             | **0/24**                                                            |
+| routeur, famille `plot` (remplaçant scripté, hybride)   | module absent | 1,000 (routeur seul 0,947 : erreurs volontaires du remplaçant)      |
+| `plot_router` (3 demandes que l'analyseur ne voit pas)  | module absent | 3/3 (routeur)                                                       |
+| banc des déclenchements                                 | 2 818/2 818   | **3 550/3 550** (+ `plot` 57, `plot_vs_chart` 33, `plot_cross` 642) |
+
+« Avant », 16 demandes sur 33 partaient en `make_chart` : le petit modèle aurait dû inventer une table de valeurs. Les
+autres familles du banc sont inchangées ligne à ligne. Captures regardées : sin et cos sur [−2π ; 2π] (ticks en π,
+racines, extremums, intersections ; puis la suite « avec la dérivée »), x² − 4x + 3, la cardioïde, e^(−x²) en anglais,
+tan sur [−π ; π] coupée aux asymptotes ; 360 px et 1 280 px, clair et sombre (`scripts/plot_ui_smoke.js` : aucun tiers
+contacté, aucune erreur CSP, pas de défilement horizontal).

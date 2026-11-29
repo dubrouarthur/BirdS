@@ -12,6 +12,7 @@ export const ANSWER_STRINGS = {
     "tool.work_calendar": "Calendrier des jours ouvrés",
     "tool.clock": "Heure et fuseaux",
     "tool.get_quote": "Cours de bourse",
+    "tool.plot_function": "Graphique scientifique",
     "tool.unknown": "Outil",
     "md.math.copy": "Copier la formule (TeX)",
     "md.math.copied": "Formule copiée en TeX.",
@@ -51,6 +52,7 @@ export const ANSWER_STRINGS = {
     "live.convert_currency": "Bird convertit les devises",
     "live.get_weather": "Bird consulte la météo",
     "live.get_quote": "Bird consulte le cours",
+    "live.plot_function": "Bird trace la courbe",
   },
   en: {
     "tool.lookup_entity": "Encyclopedia card",
@@ -61,6 +63,7 @@ export const ANSWER_STRINGS = {
     "tool.work_calendar": "Working-day calendar",
     "tool.clock": "Time and time zones",
     "tool.get_quote": "Market quote",
+    "tool.plot_function": "Scientific graph",
     "tool.unknown": "Tool",
     "md.math.copy": "Copy the formula (TeX)",
     "md.math.copied": "Formula copied as TeX.",
@@ -100,5 +103,6 @@ export const ANSWER_STRINGS = {
     "live.convert_currency": "Bird is converting currencies",
     "live.get_weather": "Bird is checking the weather",
     "live.get_quote": "Bird is checking the quote",
+    "live.plot_function": "Bird is plotting the curve",
   },
 };

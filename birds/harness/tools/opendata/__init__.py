@@ -7,6 +7,7 @@ from .commune import find_commune
 from .entity import lookup_entity
 from .finance import get_quote
 from .papers import find_papers
+from .plot import plot_function
 from .stats import get_statistics
 from .tenders import find_tenders
 
@@ -18,6 +19,7 @@ OPENDATA_TOOLS = {
     "find_papers": find_papers,
     "find_commune": find_commune,
     "get_quote": get_quote,
+    "plot_function": plot_function,  # the scientific grapher: computed here, no network
 }
 
 __all__ = ["OPENDATA_TOOLS"]

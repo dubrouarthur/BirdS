@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
+import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
 
 CHART_YES = [
     "fais un graphique des ventes : janvier 120, février 135, mars 160",
@@ -1303,6 +1304,30 @@ def opendata_cross_no() -> list[str]:
     return out
 
 
+def plot_not_chart(item) -> bool:
+    """A formula to draw goes to the scientific grapher alone: the parsers' decision holds plot_function with the
+    expected arguments and no make_chart (the data chart)."""
+    from birds.harness import router
+
+    q, want = item
+    d = router.regex_decision(q, lang=bench_plot._lang(q))
+    c = d.get("plot_function")
+    return c is not None and d.get("make_chart") is None and bench_plot.args_match(c.args, want)
+
+
+def plot_cross_no() -> list[str]:
+    """Every "no" of the other families and every data chart asked (make_chart, statistics, markets): no graph."""
+    out = opendata_cross_no()
+    seen = set(out)
+    for q in CHART_YES + CHART_YES2 + bench_opendata.OPENDATA_NO + bench_finance.FINANCE_NO + [
+        q for q, _ in bench_finance.FINANCE_YES
+    ]:
+        if isinstance(q, str) and q not in seen:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
 def bench(name: str, yes: list[str], no: list[str], fn, touched=None) -> tuple[int, int]:
     miss = [q for q in yes if not fn(q)]
     false = [q for q in no if (touched or fn)(q)]
@@ -1369,6 +1394,10 @@ if __name__ == "__main__":
             [q for q in opendata_cross_no() + bench_opendata.OPENDATA_NO if q not in bench_finance.OTHER_FAMILIES_YES],
             bench_finance.touched,
         ),
+        # the scientific grapher (scripts/bench_plot.py): a formula to draw, never figures to chart
+        ("plot", bench_plot.PLOT_YES, bench_plot.PLOT_NO, bench_plot.started, bench_plot.touched),
+        ("plot_vs_chart", bench_plot.PLOT_YES, [], plot_not_chart),
+        ("plot_cross", [], plot_cross_no(), bench_plot.touched),
     ):
         ok, n = bench(*args)
         total[0] += ok

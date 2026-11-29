@@ -96,6 +96,24 @@ OPENDATA_SCHEMAS: list[dict] = [
         ["symbols"],
     ),
 ]
+# the scientific grapher (birds/harness/tools/opendata/plot.py): computed by the harness, no network, same plumbing
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "plot_function",
+        "Draw curves as a scientific graph computed by Bird: functions y = f(x), parametric curves (x(t), y(t)) or "
+        "polar curves r(θ), linear or log axes, with their roots, extrema, intersections, a value at a point and the "
+        "derivative on request. Formulas use x, t or θ, + - * / ^, sin cos tan exp ln log sqrt abs, pi, e.",
+        {
+            "expr": {**_S, "description": "1 to 4 formulas separated by ;, e.g. sin(x) ; cos(x), r = 1 + cos θ, "
+                     "x = cos t, y = sin t."},
+            "range": {**_S, "description": "Optional interval of x, t or θ, e.g. -2π:2π."},
+            "scale": {"type": "string", "enum": ["linear", "logx", "logy", "loglog"], "description": "Optional axes."},
+            "derivative": {"type": "string", "enum": ["yes", "no"], "description": "Optional: draw f′ too."},
+            "at": {**_S, "description": "Optional: a value of x (or t, θ) to evaluate, e.g. 2."},
+        },
+        ["expr"],
+    )
+)  # fmt: skip
 OPENDATA_NAMES = [t["function"]["name"] for t in OPENDATA_SCHEMAS]
 OPENDATA_EXAMPLES = {
     "work_calendar": '{"period": "2027-05", "zone": "metropole"}',
@@ -105,6 +123,7 @@ OPENDATA_EXAMPLES = {
     "find_papers": '{"query": "batteries sodium-ion", "order": "recent"}',
     "find_commune": '{"name": "Roubaix"}',
     "get_quote": '{"symbols": "LVMH, Hermès", "range": "1y"}',
+    "plot_function": '{"expr": "sin(x) ; cos(x)", "range": "-2π:2π"}',
 }
 # what the settings panel says about each tool (birds.web.server.tools_info)
 OPENDATA_TEXT = {
@@ -128,4 +147,9 @@ OPENDATA_TEXT["get_quote"] = (
     "Cours de bourse, cryptoactifs et devises en fiche et graphique (Twelve Data, CoinGecko, BCE)",
     "Share, crypto and currency prices as a card and a chart (Twelve Data, CoinGecko, ECB)",
 )
-CHART_TOOLS = {"get_statistics", "get_quote"}  # draw into answer.charts: make_chart is withdrawn for that turn
+OPENDATA_TEXT["plot_function"] = (
+    "Graphique scientifique : fonctions, courbes paramétriques et polaires, racines et extrema (calcul de Bird)",
+    "Scientific graph: functions, parametric and polar curves, roots and extrema (computed by Bird)",
+)
+# a chart or a graph of their own (plot_function: the scientific grapher's card)
+CHART_TOOLS = {"get_statistics", "get_quote", "plot_function"}  # draw into answer.charts: make_chart is withdrawn for that turn

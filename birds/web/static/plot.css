@@ -1,0 +1,98 @@
+/* Scientific graph card (plot.js): the chart engine's grid, axes, ticks and series colours (app.css), plus the
+   points, the formula legend and the points list. Light and dark through the same tokens. */
+.widget-plot {
+  gap: 8px;
+}
+.plot-head {
+  display: grid;
+  gap: 2px;
+}
+.plot-name {
+  margin: 2px 0 0;
+  font-weight: 600;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.plot-meta {
+  margin: 0;
+  font-size: 0.82rem;
+}
+.plot-legend,
+.plot-points {
+  margin: 0;
+  padding: 0;
+}
+.plot-expr {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.plot-swatch-deriv {
+  opacity: 0.65;
+}
+.plot-area {
+  margin: 0;
+  touch-action: pan-y;
+}
+.plot-grid {
+  stroke-opacity: 0.55;
+}
+.plot-axis {
+  stroke: var(--muted);
+}
+.plot-curve {
+  stroke-width: 2.25;
+}
+.plot-pt {
+  stroke-width: 2;
+  cursor: pointer;
+}
+.plot-pt:not(.plot-pt-solid) {
+  fill: var(--surface);
+}
+.plot-pt.is-active {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+.plot-hint {
+  margin: 0;
+  font-size: 0.76rem;
+}
+@media (hover: none) {
+  .plot-hint {
+    display: none;
+  }
+}
+.plot-points summary {
+  font-size: 0.86rem;
+}
+.plot-pt-list {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+.plot-pt-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.plot-dot {
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  transform: translateY(-1px);
+}
+.plot-none {
+  margin: 6px 0 0;
+  font-size: 0.86rem;
+}
+.plot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
