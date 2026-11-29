@@ -184,7 +184,10 @@ async function home(browser, opts) {
       overflow: document.documentElement.scrollWidth - innerWidth,
     };
   });
-  check(m.first === "deck", `${tag}: « Présentation » is the first starter, « Site & mini-app » beside it`);
+  check(
+    m.first === "deck",
+    `${tag}: « Présentation » is the first starter, « Site & mini-app » beside it`,
+  );
   check(
     m.visible >= 4,
     `${tag}: ${m.visible} starters visible above the message box`,
@@ -298,7 +301,9 @@ async function model(browser, opts) {
     .locator(".notice-actions [data-act]")
     .evaluateAll((b) => b.map((x) => x.dataset.act));
   check(
-    !acts.includes("try-demo") && acts.includes("notify") && acts.includes("retry"),
+    !acts.includes("try-demo") &&
+      acts.includes("notify") &&
+      acts.includes("retry"),
     `${tag}: actions ${acts.join(", ")}`,
   );
   await p.screenshot({ path: path.join(SHOTS, `model-paused-${tag}.png`) });
@@ -341,8 +346,8 @@ async function model(browser, opts) {
     // the pill opens an anchored menu (role=menu), not the Settings page
     await p.locator("#btn-model").click();
     check(
-      (await p.locator("#model-menu[role=menu] [role^=menuitem]").count()) >= 2 &&
-        !(await p.locator('#model-menu [data-mode="demo"]').count()),
+      (await p.locator("#model-menu[role=menu] [role^=menuitem]").count()) >=
+        2 && !(await p.locator('#model-menu [data-mode="demo"]').count()),
       `${tag}: model menu, without the demo beside a real model`,
     );
     check(
@@ -369,6 +374,12 @@ async function settings(browser, opts) {
     .click({ timeout: 2000 })
     .catch(() => {});
   await p.evaluate(() => document.querySelector("#nav-settings").click());
+  // one's own server is folded under « Avancé » (lot 3, SET-06): closed until asked for
+  check(
+    !(await p.locator('input[name="mode"][value="user"]').isVisible()),
+    `${tag}: « Mon propre serveur » folded under « Avancé »`,
+  );
+  await p.locator("details.advanced > summary").click();
   await p.locator('input[name="mode"][value="user"]').check();
   await p.waitForTimeout(200);
   const prefs = await p.evaluate(() =>

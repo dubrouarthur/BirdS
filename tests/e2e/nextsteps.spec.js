@@ -122,7 +122,8 @@ async function shot(page, file) {
     await send(page, "météo à Lyon demain");
     const wx = await page.locator(".turn-bird").last().locator(".chips-row .mchip").allInnerTexts();
     // the card shows tomorrow: the widget chip is the day after, never « Et demain ? », and no restaurants
-    if (!wx.some((l) => /Et après-demain/.test(l))) problems.push(`${name}: « Et après-demain ? » missing: ${JSON.stringify(wx)}`);
+    // the demo card shows its recorded date (lot 3, TURN-15): the next day is « Et le lendemain ? »
+    if (!wx.some((l) => /Et après-demain|Et le lendemain/.test(l))) problems.push(`${name}: next-day chip missing: ${JSON.stringify(wx)}`);
     if (wx.some((l) => /Et demain|Restaurants/.test(l))) problems.push(`${name}: wrong weather chip: ${JSON.stringify(wx)}`);
     await shot(page, `nextsteps-weather-${name}.png`);
     await ctx.close();

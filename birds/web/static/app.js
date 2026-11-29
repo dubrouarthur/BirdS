@@ -1199,11 +1199,12 @@ function trackTyping() {
   const dock = $("dock");
   let held = false;
   let timer = 0;
+  // typing is the text box only: a tap on a dock button (« 1 document en contexte », a tool) must not move the dock
+  // under the finger (since a phone closes its keyboard after a send, SYS-05, such a tap is often the first focus)
   const sync = () => {
-    if (!held)
-      dock.classList.toggle("is-typing", dock.contains(document.activeElement));
+    if (!held) dock.classList.toggle("is-typing", document.activeElement === input());
   };
-  dock.addEventListener("focusin", () => dock.classList.add("is-typing"));
+  dock.addEventListener("focusin", (e) => e.target === input() && dock.classList.add("is-typing"));
   dock.addEventListener("focusout", () => setTimeout(sync, 0));
   document.addEventListener(
     "pointerdown",
