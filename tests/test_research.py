@@ -273,8 +273,11 @@ def test_broken_plan_and_broken_report_still_give_a_sourced_report(tmp_path):
     run = run_research(tmp_path, respond_for(report="Voici le rapport : la filière va bien.", plan='{"sub_questions": ['))
     a = run.answer
     assert "rapport écrit par le code" in a
-    assert "[1]" in a and "[2]" in a
+    assert "[1]" in a and run.sources
     assert run.widgets[0]["type"] == "research" and run.widgets[0]["questions"]  # code-written sub-questions
+    # with the code's default plan the vocabulary is the subject's alone: the electrolyser page names one of its
+    # words only (« filière ») and is set aside before any extraction, said on the board
+    assert "industrie.test" not in {s["domain"] for s in run.widgets[0]["sources"]}
 
 
 def test_no_verified_claim_falls_back_honestly(tmp_path):

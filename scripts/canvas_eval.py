@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 BASE_DECK = """---
 title: Le télétravail dans une PME
@@ -63,6 +64,11 @@ CASES = [
     {"id": "ordinary_1", "ask": "Rédige un mail de relance pour la facture 2024-118", "expect_none": True},
     {"id": "ordinary_2", "ask": "Quelle est la différence entre un CDD et un CDI ?", "expect_none": True},
 ]
+# the owner's conversation of 29/11/2026, replayed with its history (Albatros, Mode Agent on Auto): turn 1 opens the
+# page, every other turn is a new version of THE same page (v1 → v8), never the team, never a make_* file
+_VELO = [w for w, _ in __import__("bench_canvas_followups").REPLAY]
+CASES += [{"id": f"velo{i + 1}", "ask": w, "after": f"velo{i}" if i else None, "velo": True}
+          for i, w in enumerate(_VELO)]  # fmt: skip
 
 
 def main() -> int:
@@ -97,13 +103,16 @@ def main() -> int:
     if args.base_deck:  # the patch cases on a fixed deck, without generating one first
         docs["deck"] = docs["deck_add"] = docs["deck_short"] = {"aid": "a0000000000e1", "version": 1,
                                                               "doc": dsl.parse(BASE_DECK, "deck", "fr")}  # fmt: skip
-    results = []
+    results, velo_hist = [], []
     with TestClient(app) as client:
         for case in CASES:
             if only and case["id"] not in only:
                 continue
             seen.clear()
             body = {"messages": [{"role": "user", "content": case["ask"]}], "lang": "fr"}
+            if case.get("velo"):
+                velo_hist.append({"role": "user", "content": case["ask"]})
+                body.update(messages=list(velo_hist), agent="auto", reflexion="albatros")
             prev = docs.get(case.get("after"))
             if prev:
                 canvas = {"aid": prev["aid"], "version": prev["version"], "doc": prev["doc"]}
@@ -147,6 +156,15 @@ def main() -> int:
                 version = (answer.get("canvas") or {}).get("version") or 1
                 docs[case["id"]] = {"aid": aid, "version": version, "doc": doc}
             row["ok"] = (not row["canvas"]) if case.get("expect_none") else row["canvas"] and not error
+            if case.get("velo"):
+                velo_hist.append({"role": "assistant", "content": str(answer.get("content") or "")})
+                row["team"] = any(str(e.get("type", "")).startswith("agent") for e in events)
+                row["files_made"] = [t for t in row["steps"] if str(t).startswith("make_")]
+                row["aid"] = finals[-1]["aid"] if finals else None
+                row["cut"] = "coupée par la limite" in row["chat"]
+                first = next((r for r in results if r["id"] == "velo1"), row)
+                row["ok"] = bool(finals) and not row["team"] and not row["files_made"] and not row["cut"] and \
+                    row["aid"] == first.get("aid")
             results.append(row)
             print(json.dumps({k: row[k] for k in ("id", "ok", "canvas", "blocks", "seconds") if k in row},
                              ensure_ascii=False))  # fmt: skip

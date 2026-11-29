@@ -65,14 +65,93 @@ def canvas_in(raw) -> dict | None:
             "variants": shown and bool(target) and raw.get("variants") == 2}  # fmt: skip
 
 
-def plan_for(request, words: str, lang: str, enabled: bool = True, attached: bool = False) -> turn.Plan | None:
-    """The canvas plan of this turn (None: an ordinary turn). Never on a resumed confirmation."""
+def plan_for(request, words: str, lang: str, enabled: bool = True, attached: bool = False, agent=None,
+             history=None) -> turn.Plan | None:  # fmt: skip
+    """The canvas plan of this turn (None: an ordinary turn). Never on a resumed confirmation.
+
+    With a deliverable open (its document sent), the model decides what the message does to it: the router answers
+    ``canvas`` (edit | new | none) in the same short call that picks the modules (``router.decide(artifact=…)``),
+    the parsers' plan (``turn.plan``) being its hint and its fallback. An ``edit`` the parsers did not see becomes a
+    patch of the open deliverable unless the words name another object (``intents.edit_veto``)."""
     if not enabled or getattr(request, "resume", None) is not None:
         return None
+    canvas = getattr(request, "canvas", None)
     try:
-        return turn.plan(words, getattr(request, "canvas", None), lang, attached=attached)
+        p = turn.plan(words, canvas, lang, attached=attached)
     except Exception:  # noqa: BLE001 - the canvas must never break an ordinary turn
         return None
+    if agent is None or not isinstance((canvas or {}).get("doc"), dict) or (canvas or {}).get("target"):
+        return p
+    try:
+        return _model_plan(agent, p, canvas, words, lang, attached, history)
+    except Exception:  # noqa: BLE001
+        _LOG.warning("canvas router failed", exc_info=True)
+        return p
+
+
+def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, history):
+    from birds.canvas import intents
+    from birds.harness import router
+
+    doc = canvas["doc"]
+    kind = doc.get("kind") or "deck"
+    hint = "edit" if p is not None and p.mode != "create" else "new" if p is not None else "none"
+    agent._open_artifact = (turn.describe(canvas, lang), hint)
+    if p is not None and p.mode in ("direct", "reopen"):
+        return p  # the words alone said the change (no model call needed for it)
+    got = router.plan_turn(agent, words, history, attached=attached, lang=lang, deadline=time.monotonic() + 30.0)
+    d = got.decision
+    if d is None or d.source not in ("model", "hybrid") or not d.canvas:
+        return p  # no model answer: the parsers' plan
+    if d.canvas == "edit" and (p is None or p.mode == "create"):
+        why = intents.edit_veto(words, kind)
+        if why:
+            _LOG.info(json.dumps({"event": "canvas_router", "canvas": "edit", "veto": why}))
+            return p
+        return turn.Plan("patch", kind, canvas.get("aid") or turn.new_aid(), doc, int(canvas.get("version") or 1))
+    if d.canvas in ("new", "none") and p is not None and p.mode == "patch" and not canvas.get("target"):
+        # the parsers saw an edit, the model another task: a named part of the artifact keeps it an edit
+        if not intents._NAMED_PART.search(words) and d.canvas == "none" and d.modules:
+            return None  # « mets la météo de demain » with a module the model chose: an ordinary turn
+    return p
+
+
+CANVAS_DIR = "canvas"  # the open deliverable's files in a run's workspace (birds.harness.tools.files.ATTACH_DIRS)
+
+
+def materialize(canvas: dict | None, workspace) -> list[str]:
+    """The open deliverable written read-only into the run's workspace, so that ``read_file("index.html")`` reads
+    the page shown in the canvas (live 29/11/2026: it answered « file not found » and the model went on with
+    make_document). A page: its files; a document or a deck: its text, block by block (``canvas/document.md``).
+    Returns the paths written; never raises (an ordinary turn goes on without them)."""
+    from pathlib import Path
+
+    from birds.canvas import code as codefiles
+
+    doc = (canvas or {}).get("doc") if isinstance(canvas, dict) else None
+    if not isinstance(doc, dict):
+        return []
+    out = []
+    try:
+        root = Path(workspace) / CANVAS_DIR
+        root.mkdir(parents=True, exist_ok=True)
+        if doc.get("kind") == "code":
+            files = [(f["name"], f["text"]) for f in codefiles.files_of(doc)]
+        else:
+            name = {"deck": "presentation.md", "sheet": "tableau.md"}.get(doc.get("kind"), "document.md")
+            body = "\n\n".join(dsl.block_dsl(b, ids=True) for b in doc.get("blocks") or [])
+            files = [(name, f"# {doc.get('title') or ''}\n\n{body}")]
+        for name, text in files:
+            safe = codefiles.safe_name(name)
+            if not safe:
+                continue
+            path = root / safe
+            path.write_text(str(text or ""), encoding="utf-8")
+            path.chmod(0o444)
+            out.append(f"{CANVAS_DIR}/{safe}")
+    except (OSError, KeyError, TypeError, ValueError):
+        _LOG.warning("canvas files not written", exc_info=True)
+    return out
 
 
 def ref(run) -> dict | None:
@@ -263,7 +342,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     if not any(i.kind == "mail" for i in taskplan.extract(words, lang)):
         hide += ("draft_email",)
     a2 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
-                           max_tokens=turn.CODE_MAX_TOKENS if p.kit is not None else turn.CANVAS_MAX_TOKENS,
+                           max_tokens=turn.answer_tokens(p),
                            keep_only=set(turn.CODE_TOOLS) if p.kit is not None else None)  # fmt: skip
     from birds.harness.llm import EndpointError
 
@@ -313,7 +392,13 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     if doc is None:
         if stream.doc is not None:
             emit_doc(ctx, p, None, "abort", lang)
-        if p.mode == "patch" and text and any(patch._is_op_line(ln) for ln in text.split("\n")):
+        if p.mode == "patch" and text and turn.CHANGE_CLAIM.search(text):
+            # « Je l'ai intégré dans le fichier index.html » while no version came out (live 29/11/2026): the
+            # harness checks, the model's claim is not passed on
+            name = turn.NAMES.get((p.base or {}).get("kind") or "doc", turn.NAMES["doc"])[turn._lang2(lang)]
+            run.answer = turn.UNCHANGED[turn._lang2(lang)].format(name=name)
+            repairs.append("change claimed, none made")
+        elif p.mode == "patch" and text and any(patch._is_op_line(ln) for ln in text.split("\n")):
             # operations, none of them asked for: say so plainly rather than show them
             name = turn.NAMES.get((p.base or {}).get("kind") or "doc", turn.NAMES["doc"])[turn._lang2(lang)]
             run.answer = _t(lang, f"Je n'ai pas modifié {name} : précisez le bloc à changer (« raccourcis la "

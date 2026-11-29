@@ -34,6 +34,7 @@ OUT_OF_TIME = {
     "en étapes plus courtes.",
     "en": "I ran out of the time allowed for one request. Try again, or split the request into shorter steps.",
 }
+MAX_SAME_FILE = 2  # make_* calls of one tool in a turn: then the tool is withdrawn for the rest of the run
 NO_FILE = {
     "fr": "Je n'ai pas produit de fichier cette fois. Redemandez-le en reprenant le contenu.",
     "en": "I did not produce a file this time. Ask for it again, with the content.",
@@ -50,6 +51,40 @@ _FILE_CLAIM = re.compile(
     r".{0,40}\b(?:int[ée]gr[ée]e?s?|mise? à jour|ajout[ée]e?s?|enregistr[ée]e?s?|integrated|updated|saved|added)\b",
     re.I | re.S,
 )
+# A file named in the answer as changed (« Je l'ai intégré dans le fichier index.html existant », « I've updated
+# style.css »), either order. Checked against the files really written in the turn (live 29/11/2026: the claim stood,
+# read_file had failed and nothing was written).
+_NAMED_FILE = re.compile(r"\b[\w-]{1,60}\.(?:html?|css|js|py|docx|pptx|xlsx|md|txt|csv|json)\b", re.I)
+_CLAIM_VERB = re.compile(r"\b(?:int[ée]gr[ée]e?s?|ajout[ée]e?s?|modifi[ée]e?s?|mise? à jour|enregistr[ée]e?s?|"
+                         r"remplac[ée]e?s?|r[ée][ée]crite?s?|integrated|updated|added|saved|modified|rewritten|"
+                         r"replaced)\b", re.I)  # fmt: skip
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+NO_EDIT = {
+    "fr": "Je n'ai pas modifié {name} : aucun fichier n'a changé dans ce tour.",
+    "en": "I did not change {name}: no file changed in this turn.",
+}
+
+
+def unmade_claims(content: str, made: list[str]) -> str:
+    """The answer with each sentence that claims a named file was changed, while no tool wrote that file in this
+    turn, replaced by a plain statement (the harness checks, nothing is invented). ``made``: the files written."""
+    text = content or ""
+    if not _CLAIM_VERB.search(text) or not _NAMED_FILE.search(text):
+        return text
+    names = {str(m).replace("\\", "/").rsplit("/", 1)[-1].lower() for m in made or []}
+    out, pos = [], 0
+    for sep in [*_SENTENCE.finditer(text), None]:
+        end = sep.start() if sep else len(text)
+        sent = text[pos:end]
+        claimed = [f.group(0) for f in _NAMED_FILE.finditer(sent) if f.group(0).lower() not in names]
+        if claimed and _CLAIM_VERB.search(sent) and not sent.rstrip().endswith("?"):
+            en = bool(re.search(r"\b(?:i['’]ve|i have|has been|have been|the file)\b", sent, re.I))
+            sent = NO_EDIT["en" if en else "fr"].format(name=claimed[0])
+        out.append(sent + (sep.group(0) if sep else ""))
+        pos = sep.end() if sep else end
+    return "".join(out)
+
+
 # A how-to question ("Comment ajouter une diapo dans PowerPoint ?") asks for steps, not for a file.
 _HOWTO = re.compile(
     r"^\s*(?:comment|how|pourquoi|why|o[uù]|where|quand|when|est-ce qu)\b|\b(?:how (?:do|can|to|should)|"
@@ -1342,6 +1377,8 @@ class Agent:
                         elif file_nudged and claims:
                             content = NO_FILE[run.lang]  # reminded once, and still claims a file: say so, plainly
                         # reminded once and now answering inline without a claim: that answer is kept
+                    if run.stop_reason == "answer" and not canvas:
+                        content = unmade_claims(content, ctx.files)  # « intégré dans index.html », nothing written
                     if (
                         run.stop_reason == "answer"
                         and not promise_nudged
@@ -1529,6 +1566,12 @@ class Agent:
                     gen += 1
                     continue
                 seen.update(keys)
+                for c in calls:  # at most MAX_SAME_FILE files of one kind per turn (live 29/11/2026: make_document x3)
+                    if c["name"].startswith("make_") and c["name"] != "make_chart":
+                        made = sum(s.tool == c["name"] and not s.error for s in run.steps) + sum(
+                            x["name"] == c["name"] for x in calls)  # fmt: skip
+                        if made >= MAX_SAME_FILE:
+                            withdrawn.add(c["name"])
                 messages.append(
                     {
                         "role": "assistant",

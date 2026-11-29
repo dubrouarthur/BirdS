@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import random
 import re
@@ -1483,7 +1484,124 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["records"] += len(ck[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in ck[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(ck["held"]))
+    cv = canvas_records(seed)  # a deliverable open in the canvas: the router's « canvas » field (task « router »)
+    for split in ("train", "eval"):
+        out[split] += cv[split]
+        st[split]["canvas"] = len(cv[split])
+        st[split]["records"] += len(cv[split])
+        st[split]["router"] += len(cv[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in cv[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(cv["held"]))
+    wq = search_query_records(seed)  # web_search: the query in the user's language (task « tool_call_extra »)
+    for split in ("train", "eval"):
+        out[split] += wq[split]
+        st[split]["search_lang"] = len(wq[split])
+        st[split]["records"] += len(wq[split])
+        st[split]["tool_call_extra"] += len(wq[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in wq[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(wq["held"]))
     out["stats"] = st
+    return out
+
+
+# ---------------------------------------------------------------- an open deliverable (the router's « canvas »)
+# Owner's report 29/11/2026: a follow-up on the page open in the canvas started the team or a new document. With
+# a deliverable open, the router prompt names it (router.messages(artifact=…)) and the decision says what the message
+# does to it: edit | new | none. (template id, lang, kind, phrasings with {slots}, canvas, agent, needs_web); the
+# phrasings of scripts/bench_canvas_followups.py (FOLLOWUPS, MODEL_ONLY, REPLAY) never reach train.
+CV_ARTIFACTS = {
+    "code": [("Vélos cargo à Paris", "index.html, style.css, script.js"), ("Boulangerie du coin", "index.html, style.css"),
+             ("Portfolio", "index.html, kit.css, style.css"), ("Météo des plages", "index.html, script.js")],
+    "doc": [("Rapport mobilité", 5), ("Note de cadrage", 4), ("Compte rendu du comité", 3)],
+    "deck": [("Plan vélo 2027", 7), ("Lancement produit", 6), ("Bilan annuel", 8)],
+}
+CV_SLOTS = {
+    "part_fr": ["une section", "un paragraphe", "une partie", "un encadré", "une galerie de photos", "une FAQ"],
+    "topic_fr": ["les aides de la ville", "les tarifs", "la sécurité", "les avis des clients", "l'histoire du projet",
+                 "les horaires", "la livraison"],
+    "part_en": ["a section", "a paragraph", "a gallery", "an FAQ", "a short intro"],
+    "topic_en": ["city subsidies", "pricing", "safety", "customer reviews", "opening hours", "delivery"],
+    "city": ["Lyon", "Nantes", "Lille", "Rennes", "Toulouse"],
+    "who": ["Paul", "Marie", "Karim", "Sophie"],
+    "subj_fr": ["la sobriété numérique", "le télétravail", "les mobilités douces", "la cybersécurité en PME"],
+    "subj_en": ["remote work", "digital sobriety", "urban cycling", "cyber security for small firms"],
+}
+CV_TEMPLATES = [
+    # ---- edit: a part, the earlier turn's content, a pronoun, a short instruction
+    ("cv_part_fr", "fr", "*", ["ajoute {part_fr} sur {topic_fr}", "rajoute {part_fr} sur {topic_fr} stp",
+                               "tu peux ajouter {part_fr} sur {topic_fr} ?", "mets {part_fr} sur {topic_fr}"],
+     "edit", "off", False),
+    ("cv_prev_fr", "fr", "*", ["ok ajoute-le", "intègre ça", "mets le résultat dedans", "reprends ce que tu viens "
+                               "d'écrire et mets-le dedans", "intègre la réponse précédente", "ajoute ces infos"],
+     "edit", "off", False),
+    ("cv_more_fr", "fr", "*", ["parle aussi de {topic_fr}", "développe {topic_fr}", "et mets {topic_fr} aussi",
+                               "rends-le plus clair", "améliore le design", "fais plus court"], "edit", "off", False),
+    ("cv_code_fr", "fr", "code", ["code ça dans la page", "mets à jour le code avec ça", "ajoute un bouton de contact",
+                                  "change les couleurs du site", "ajoute une animation au titre"], "edit", "off", False),
+    ("cv_part_en", "en", "*", ["add {part_en} about {topic_en}", "can you add {part_en} on {topic_en}?",
+                               "put {part_en} about {topic_en} in it"], "edit", "off", False),
+    ("cv_prev_en", "en", "*", ["ok add it", "put that in", "integrate the previous answer", "use what you just "
+                               "wrote in it", "add those facts"], "edit", "off", False),
+    ("cv_code_en", "en", "code", ["code that into the page", "update the code with it", "add a contact button",
+                                  "make the site colours warmer"], "edit", "off", False),
+    # ---- new: another deliverable on its own subject
+    ("cv_new_fr", "fr", "*", ["fais une présentation sur {subj_fr}", "rédige un rapport sur {subj_fr}",
+                              "crée une page web sur {subj_fr}"], "new", "auto", False),
+    ("cv_new_en", "en", "*", ["make a deck about {subj_en}", "write a report on {subj_en}"], "new", "auto", False),
+    # ---- none: another task while it is open
+    ("cv_none_fr", "fr", "*", ["merci !", "c'est parfait, merci", "envoie un mail à {who} pour lui dire bonjour",
+                               "rappelle-moi d'appeler {who} demain", "explique-moi la différence entre HTML et CSS",
+                               "tu fais quoi ce week-end ?"], "none", "off", False),
+    ("cv_none_en", "en", "*", ["thanks!", "how are you today?", "remind me to call {who} tomorrow",
+                               "what does HTML stand for?"], "none", "off", False),
+    # ---- the team: a deep research asked in so many words
+    ("cv_team_fr", "fr", "*", ["fais une recherche approfondie sur {subj_fr}, avec des sources"], "none", "on", True),
+    ("cv_team_en", "en", "*", ["do an in-depth research on {subj_en} with sources"], "none", "on", True),
+]
+
+
+def _cv_artifact(kind: str, lang: str, rng) -> str:
+    title, parts = rng.choice(CV_ARTIFACTS[kind])
+    if kind == "code":
+        return f"code « {title} » v{rng.randint(1, 6)} ({parts})"
+    name = {"doc": "document", "deck": "présentation" if lang == "fr" else "deck"}[kind]
+    unit = "sections" if kind == "doc" else ("diapositives" if lang == "fr" else "slides")
+    return f"{name} « {title} » v{rng.randint(1, 4)} ({parts} {unit})"
+
+
+def canvas_records(seed: int = 0, heldout_share: float = 0.15) -> dict:
+    """{"train": […], "eval": […], "held": [template ids]}: router records with an open deliverable, one per filled
+    phrasing and kind (and its accentless lowercase variant), the parsers' hint shown or not, templates held out
+    whole like the router's."""
+    import bench_canvas_followups as BC
+
+    from birds.canvas import intents as CI
+
+    rng = random.Random(f"{seed}-canvas")
+    banned = {R.fold(t[0]) for t in BC.FOLLOWUPS + BC.MODEL_ONLY} | {R.fold(t) for t, _ in BC.REPLAY}
+    held = {t for t, *_ in CV_TEMPLATES if int(hashlib.sha1(f"{seed}{t}".encode()).hexdigest(), 16) % 1000
+            < heldout_share * 1000}  # fmt: skip
+    out, seen = {"train": [], "eval": [], "held": sorted(held)}, set()
+    for tid, lang, kinds, phrasings, canvas, agent, web in CV_TEMPLATES:
+        for ph, kind, _ in itertools.product(phrasings, ("code", "doc", "deck") if kinds == "*" else (kinds,), range(3)):
+            text = re.sub(r"\{(\w+)\}", lambda m: rng.choice(CV_SLOTS[m.group(1)]), ph)
+            for v in (text, _no_accents(text).lower()):
+                k = (R.fold(v), kind)
+                if k in seen or k[0] in banned:
+                    continue
+                seen.add(k)
+                hints = R.regex_decision(v, lang=lang, now=NOW)
+                hints.canvas = "edit" if CI.edit_ask(v, kind, shown=True) else "none"
+                if rng.random() < 0.3:
+                    hints = None  # the decision stands on the words alone
+                msgs = R.messages(v, hints=hints, lang=lang, artifact=_cv_artifact(kind, lang, rng))
+                label = {"modules": [], "agent": agent, "needs_web": web, "canvas": canvas}
+                msgs.append({"role": "assistant", "content": json.dumps(label, ensure_ascii=False,
+                                                                        separators=(",", ":"))})  # fmt: skip
+                split = "eval" if tid in held else "train"
+                out[split].append({"id": f"{SOURCE}-{split}-cv{len(out[split]):06d}", "source": SOURCE,
+                                   "license": LICENSE, "lang": lang, "task": "router", "thinking": False,
+                                   "messages": msgs, "template": tid})  # fmt: skip
     return out
 
 
@@ -1659,6 +1777,71 @@ def reflexion_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
                     out[split].append({"id": f"{SOURCE}-{split}-x{len(out[split]):06d}", "source": SOURCE,
                                        "license": LICENSE, "lang": lang, "task": "reflexion", "thinking": False,
                                        "messages": msgs, "template": tid})  # fmt: skip
+    return out
+
+
+# ---------------------------------------------------------------- web search in the user's language
+# Owner's report 29/11/2026: « code un mini site web sur les velo cargo … a paris » searched « cargo bike
+# specifications Paris 2024 ». The web_search call's query is in the user's language: French words for a French
+# request about a local subject (the query's words come from the request: nothing is invented), English only when the
+# user writes English. (template id, lang, request with {slots}, query with the same slots). The live counterpart:
+# scripts/query_lang_eval.py (its asks never reach train).
+WQ_OBJETS = [("un vélo cargo", "vélo cargo", "des vélos cargo"), ("une trottinette électrique",
+             "trottinette électrique", "des trottinettes électriques"), ("une pompe à chaleur", "pompe à chaleur",
+             "des pompes à chaleur"), ("des panneaux solaires", "panneaux solaires", "des panneaux solaires"),
+             ("une voiture électrique", "voiture électrique", "des voitures électriques"), ("un vélo électrique",
+             "vélo électrique", "des vélos électriques"), ("une chaudière à granulés", "chaudière à granulés",
+             "des chaudières à granulés")]  # fmt: skip
+WQ_SLOTS = {
+    "ville": ["Paris", "Lyon", "Nantes", "Bordeaux", "Lille", "Toulouse", "Rennes", "Grenoble"],
+    "theme": ["les pistes cyclables", "la qualité de l'air", "les loyers", "le marché immobilier", "les transports",
+              "le tourisme", "l'emploi des jeunes"],
+    "thing": ["cargo bike", "heat pump", "solar panel", "electric car", "e-scooter"],
+    "city": ["London", "Manchester", "Boston", "Seattle", "Dublin"],
+}
+WQ_TEMPLATES = [
+    ("wq_prix_fr", "fr", "combien coûte {un_objet} à {ville} en ce moment ?", "prix {objet} {ville}"),
+    ("wq_aide_fr", "fr", "quelles aides pour acheter {un_objet} à {ville} ?", "aide achat {objet} {ville}"),
+    ("wq_site_fr", "fr", "cherche des infos récentes sur {des_objets} à {ville} pour mon site",
+     "{objet} {ville} actualité"),
+    ("wq_theme_fr", "fr", "quoi de neuf sur {theme} à {ville} ?", "{theme} {ville} actualités"),
+    ("wq_chiffres_fr", "fr", "donne-moi les derniers chiffres sur {theme} à {ville}", "{theme} {ville} chiffres"),
+    ("wq_vendre_fr", "fr", "je veux vendre {des_objets} à {ville}, qui sont les concurrents ?",
+     "vente {objet} {ville}"),
+    ("wq_ou_fr", "fr", "où acheter {un_objet} d'occasion à {ville} ?", "{objet} occasion {ville}"),
+    ("wq_price_en", "en", "how much is a {thing} in {city} right now?", "{thing} price {city}"),
+    ("wq_news_en", "en", "any recent news about {thing}s in {city}?", "{thing} {city} news"),
+    ("wq_grant_en", "en", "are there grants to buy a {thing} in {city}?", "{thing} grant {city}"),
+    ("wq_shop_en", "en", "where can I buy a used {thing} in {city}?", "used {thing} {city}"),
+]
+
+
+def search_query_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
+    """{"train": […], "eval": […], "held": [template ids]}: the web_search call (task « tool_call_extra ») with its
+    query in the request's language, its words taken from the request."""
+    rng = random.Random(f"{seed}-search-lang")
+    held = {t for t, *_ in WQ_TEMPLATES if int(hashlib.sha1(f"{seed}{t}".encode()).hexdigest(), 16) % 1000
+            < heldout_share * 1000 * 2}  # fmt: skip
+    out, seen = {"train": [], "eval": [], "held": sorted(held)}, set()
+    tools = BIRD_TOOLS + [t for t in EXTRA_TOOLS if t["function"]["name"] in NATIVE | {"make_chart"}]
+    for tid, lang, ask, query in WQ_TEMPLATES:
+        for _ in range(12):
+            pick = {k: rng.choice(v) for k, v in WQ_SLOTS.items()}
+            pick["un_objet"], pick["objet"], pick["des_objets"] = rng.choice(WQ_OBJETS)
+            text = ask.format(**pick)
+            q = " ".join(re.sub(r"\b(?:les|le|la|l')\s*", "", query.format(**pick)).split())
+            for v in (text, _no_accents(text).lower()):
+                k = R.fold(v)
+                if k in seen:
+                    continue
+                seen.add(k)
+                split = "eval" if tid in held else "train"
+                msgs = [{"role": "system", "content": DEFAULT_SYSTEM[lang]}, {"role": "user", "content": v},
+                        {"role": "assistant", "content": "", "tool_calls": [{"type": "function", "function": {
+                            "name": "web_search", "arguments": {"query": q}}}]}]  # fmt: skip
+                out[split].append({"id": f"{SOURCE}-{split}-q{len(out[split]):06d}", "source": SOURCE,
+                                   "license": LICENSE, "lang": lang, "task": "tool_call_extra", "thinking": False,
+                                   "tools": tools, "messages": msgs, "template": tid})  # fmt: skip
     return out
 
 

@@ -43,15 +43,27 @@ def test_records_are_valid_mix_records_with_one_thing_to_learn(mix):
 
 
 def test_router_labels_are_schema_valid_grounded_decisions(mix):
-    schema = catalog.decision_schema()
+    schema, with_canvas = catalog.decision_schema(), catalog.decision_schema(canvas=True)
     for r in (x for x in mix["train"] if x["task"] == "router"):
         d = json.loads(r["messages"][-1]["content"])
-        jsonschema.validate(d, schema)
+        opened = "Livrable ouvert" in _user(r) or "Open deliverable" in _user(r)
+        jsonschema.validate(d, with_canvas if opened else schema)  # « canvas » only with a deliverable open
         words = _user(r).split("Message : ", 1)[-1].split("Message: ", 1)[-1]
         for m in d["modules"]:
             assert catalog.check_args(m["tool"], m["args"])[0] is not None
         assert r["messages"][0]["content"].startswith(catalog.text(r["lang"]))
         assert words
+
+
+def test_canvas_records_teach_the_three_choices_and_never_the_bench(mix):
+    import bench_canvas_followups as BC
+
+    recs = [x for x in mix["train"] if x["task"] == "router" and ("Livrable ouvert" in _user(x)
+                                                                  or "Open deliverable" in _user(x))]  # fmt: skip
+    got = {json.loads(r["messages"][-1]["content"])["canvas"] for r in recs}
+    assert got == {"edit", "new", "none"} and mix["stats"]["train"]["canvas"] == len(recs) > 150
+    banned = {R.fold(t[0]) for t in BC.FOLLOWUPS + BC.MODEL_ONLY}
+    assert not [r for r in recs if R.fold(_user(r).rsplit("Message", 1)[-1].lstrip(" :")) in banned]
 
 
 def test_native_records_call_an_extra_tool_after_the_trained_block(mix):

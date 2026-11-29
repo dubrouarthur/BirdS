@@ -78,6 +78,7 @@ class Decision:
     needs_web: bool = False
     source: str = "model"  # model | hybrid | regex (router off) | fallback (router failed: parsers)
     meta: dict = field(default_factory=dict)
+    canvas: str = ""  # with a deliverable open: edit | new | none (catalog.CANVAS_CHOICES); '' when none is open
 
     def tools(self) -> list[str]:
         return [c.tool for c in self.modules]
@@ -86,7 +87,10 @@ class Decision:
         return next((c for c in self.modules if c.tool == tool), None)
 
     def as_dict(self) -> dict:
-        return {"modules": [c.as_dict() for c in self.modules], "agent": self.agent, "needs_web": self.needs_web}
+        out = {"modules": [c.as_dict() for c in self.modules], "agent": self.agent, "needs_web": self.needs_web}
+        if self.canvas:
+            out["canvas"] = self.canvas
+        return out
 
 
 # ---------------------------------------------------------------- the parsers' decision (hints, fallback, baseline)
@@ -539,6 +543,8 @@ def validate(
     agent = str(obj.get("agent", "auto")).strip().lower()
     d = Decision(out[: catalog.MAX_MODULES], agent if agent in catalog.AGENT_MODES else "auto",
                  _bool(obj.get("needs_web", False)), "model")  # fmt: skip
+    canvas = str(obj.get("canvas") or "").strip().lower()
+    d.canvas = canvas if canvas in catalog.CANVAS_CHOICES else ""
     return d, dropped, vetoed
 
 
@@ -560,6 +566,11 @@ _FEW_SHOT = {
          '{"modules":[{"tool":"office","args":{"kind":"email"}}],"agent":"off","needs_web":false}'),
         ("Message : fais une étude comparative des 3 principaux CRM du marché avec des sources",
          '{"modules":[{"tool":"office","args":{"kind":"document"}}],"agent":"on","needs_web":true}'),
+        ("Livrable ouvert : code « Vélos cargo » (index.html, style.css)\nMessage : ajoute une section sur pourquoi "
+         "des vélos cargo à Paris", '{"modules":[],"agent":"off","needs_web":false,"canvas":"edit"}'),
+        ("Livrable ouvert : document « Rapport » (5 sections)\nMessage : quelle météo demain à Lyon ?",
+         '{"modules":[{"tool":"get_weather","args":{"place":"Lyon","day":"demain"}}],"agent":"off",'
+         '"needs_web":false,"canvas":"none"}'),
     ),
     "en": (
         ("Message: will it rain in Berlin on Friday?", '{"modules":[{"tool":"get_weather","args":{"place":"Berlin",'
@@ -575,14 +586,23 @@ _FEW_SHOT = {
          '{"modules":[{"tool":"office","args":{"kind":"email"}}],"agent":"off","needs_web":false}'),
         ("Message: write a comparative study of the main project management tools on the market",
          '{"modules":[{"tool":"office","args":{"kind":"document"}}],"agent":"on","needs_web":true}'),
+        ("Open deliverable: code \"Cargo bikes\" (index.html, style.css)\nMessage: ok put the report into the site",
+         '{"modules":[],"agent":"off","needs_web":false,"canvas":"edit"}'),
+        ("Open deliverable: deck \"Remote work\" (6 slides)\nMessage: write a report about cargo bikes",
+         '{"modules":[{"tool":"office","args":{"kind":"document"}}],"agent":"auto","needs_web":true,'
+         '"canvas":"new"}'),
     ),
 }  # fmt: skip
 
 
 def _hint_text(d: Decision | None, lang: str) -> str:
     if d is None or not d.modules:
-        return "aucun" if lang != "en" else "none"
-    return " ; ".join(f"{c.tool} {json.dumps(c.args, ensure_ascii=False, separators=(',', ':'))}" for c in d.modules)
+        out = "aucun" if lang != "en" else "none"
+    else:
+        out = " ; ".join(f"{c.tool} {json.dumps(c.args, ensure_ascii=False, separators=(',', ':'))}" for c in d.modules)
+    if d is not None and d.canvas:
+        out += (" ; livrable : " if lang != "en" else " ; deliverable: ") + d.canvas
+    return out
 
 
 def previous_summary(history: list[dict] | None, lang: str = "fr") -> str:
@@ -606,7 +626,8 @@ def previous_summary(history: list[dict] | None, lang: str = "fr") -> str:
     return " | ".join(p for p in parts if p)
 
 
-def messages(text: str, *, history=None, hints: Decision | None = None, lang: str = "fr", names=None) -> list[dict]:
+def messages(text: str, *, history=None, hints: Decision | None = None, lang: str = "fr", names=None,
+             artifact: str = "") -> list[dict]:
     """[system, user]: the catalogue and the fixed examples (static: the endpoint reuses them from its prefix
     cache), then this turn. The examples sit in the system message, not as earlier turns, so a training record
     built from these messages (scripts/build_tools_mix.py) has a single assistant turn to learn."""
@@ -619,6 +640,8 @@ def messages(text: str, *, history=None, hints: Decision | None = None, lang: st
     prev = previous_summary(history, lg)
     if prev:
         turn.append(("Previous turn" if lg == "en" else "Tour précédent") + sep + prev)
+    if artifact:  # a deliverable is open in the canvas: the router also says what the message does to it
+        turn.append(catalog.CANVAS_LINE[lg].format(what=" ".join(artifact.split())[:240]))
     turn.append(("Hints" if lg == "en" else "Indices") + sep + _hint_text(hints, lg))
     msg = " ".join((text or "").split())[:MAX_MESSAGE_CHARS]
     turn.append("Message" + sep + msg)
@@ -626,10 +649,12 @@ def messages(text: str, *, history=None, hints: Decision | None = None, lang: st
     return msgs
 
 
-def build_prompt(tok, text: str, *, history=None, hints=None, lang="fr", names=None, structured: str = "") -> str:
+def build_prompt(tok, text: str, *, history=None, hints=None, lang="fr", names=None, structured: str = "",
+                 artifact: str = "") -> str:  # fmt: skip
     from birds.render import prompt as render_prompt
 
-    p = render_prompt(tok, messages(text, history=history, hints=hints, lang=lang, names=names), [], False)
+    msgs = messages(text, history=history, hints=hints, lang=lang, names=names, artifact=artifact)
+    p = render_prompt(tok, msgs, [], False)
     return p if structured else p + PREFIX
 
 
@@ -728,7 +753,8 @@ def resolve_mode(cfg=None, llm=None, *, deadline: float | None = None) -> tuple[
 
 
 def _fallback(base: Decision, why: str, meta: dict) -> Decision:
-    return Decision(list(base.modules), base.agent, base.needs_web, "fallback", {**meta, "fallback": why})
+    return Decision(list(base.modules), base.agent, base.needs_web, "fallback", {**meta, "fallback": why},
+                    base.canvas)  # fmt: skip
 
 
 # A task on text the user hands over (« résume ce mail : « … » », « analyse ce verbatim : … »): what the parsers
@@ -807,7 +833,7 @@ def merge(model: Decision, base: Decision, own: Decision | None = None) -> Decis
             continue
         mods.append(c)
     return Decision(mods[: catalog.MAX_MODULES], model.agent, model.needs_web or base.needs_web, "hybrid",
-                    dict(model.meta))  # fmt: skip
+                    dict(model.meta), model.canvas or base.canvas)  # fmt: skip
 
 
 def own_decision(text: str, **kw) -> Decision | None:
@@ -830,21 +856,31 @@ def decide(
     names: set[str] | None = None,
     cache_salt: str | None = None,
     base: Decision | None = None,
+    artifact: str = "",
+    canvas_hint: str = "",
 ) -> Decision:
-    """One router call. Never raises: any failure gives the parsers' decision with ``source == "fallback"``."""
+    """One router call. Never raises: any failure gives the parsers' decision with ``source == "fallback"``.
+    ``artifact``: the deliverable open in the canvas, described (``canvas.turn.describe``): the router then also
+    answers ``canvas`` (edit | new | none); ``canvas_hint`` is the parsers' guess, its hint and its fallback."""
     from birds.harness.llm import EndpointError
 
     base = base or regex_decision(text, history=history, attached=attached, lang=lang)
+    if artifact:
+        base.canvas = canvas_hint if canvas_hint in catalog.CANVAS_CHOICES else "none"
     meta: dict = {"mode": mode, "structured": structured or "prompt", "hint_tools": base.tools()}
+    if artifact:
+        meta["canvas_hint"] = base.canvas
     if mode == "regex":
-        return Decision(list(base.modules), base.agent, base.needs_web, "regex", meta)
-    prompt = build_prompt(tok, text, history=history, hints=base, lang=lang, names=names, structured=structured)
-    extra = {"temperature": 0, **structured_extra(structured, catalog.decision_schema(names))}
+        return Decision(list(base.modules), base.agent, base.needs_web, "regex", meta, base.canvas)
+    prompt = build_prompt(tok, text, history=history, hints=base, lang=lang, names=names, structured=structured,
+                          artifact=artifact)  # fmt: skip
+    schema = catalog.decision_schema(names, canvas=bool(artifact))
+    extra = {"temperature": 0, **structured_extra(structured, schema)}
     if cache_salt:
         extra["cache_salt"] = cache_salt
     t0 = time.monotonic()
     try:
-        out = llm.generate(prompt, MAX_TOKENS, STOP, deadline=t0 + budget, extra=extra)
+        out = llm.generate(prompt, MAX_TOKENS + (16 if artifact else 0), STOP, deadline=t0 + budget, extra=extra)
     except EndpointError as e:
         return _fallback(base, e.kind, {**meta, "seconds": round(time.monotonic() - t0, 3)})
     except Exception as e:  # a client bug must not break the turn
@@ -869,11 +905,16 @@ def decide(
             meta.setdefault("substituted", []).append(tool)
     meta.update({"dropped": dropped, "vetoed": [t for t, _ in vetoed], "repaired": not structured})
     d.meta = meta
+    if artifact and not d.canvas:
+        d.canvas = base.canvas  # the model left it out (prompt mode): the parsers' guess
+        meta["canvas_fallback"] = True
+    elif not artifact:
+        d.canvas = ""
     _keep_list(d, base)
     if mode == "hybrid":
         d = merge(d, base, own_decision(text, history=history, attached=attached, lang=lang))
     d.meta.update({"tools": d.tools(), "arg_keys": {c.tool: sorted(c.args) for c in d.modules}, "agent": d.agent,
-                   "needs_web": d.needs_web, "source": d.source})  # fmt: skip
+                   "needs_web": d.needs_web, "source": d.source, "canvas": d.canvas})  # fmt: skip
     return d
 
 
@@ -889,6 +930,8 @@ def log_meta(d: Decision) -> dict:
         "hint_tools": m.get("hint_tools", []),
         "agent": d.agent,
         "needs_web": d.needs_web,
+        "canvas": d.canvas or None,
+        "canvas_hint": m.get("canvas_hint"),
         "seconds": m.get("seconds"),
         "fallback": m.get("fallback"),
         "dropped": [[t, w] for t, w in m.get("dropped", [])],
@@ -992,7 +1035,10 @@ class Plan:
 def plan_turn(agent, req: str, history, *, attached: bool, lang: str, deadline: float) -> Plan:
     """Called by ``Agent.run`` before the first generation. Never raises; logs metadata only."""
     cfg, llm = agent.cfg, agent.llm
-    key = (req, len(history or []), bool(attached), lang)
+    # the deliverable open in the canvas, set by the web app before it plans the turn (canvas_web.plan_for):
+    # (description, the parsers' guess); the same call then serves the canvas, the team and the modules
+    artifact, canvas_hint = getattr(agent, "_open_artifact", None) or ("", "")
+    key = (req, len(history or []), bool(attached), lang, artifact)
     memo = getattr(agent, "_router_memo", None)
     if memo is not None and memo[0] == key:  # asked already in this request (Albatros: is it a team task?)
         return memo[1]
@@ -1006,7 +1052,8 @@ def plan_turn(agent, req: str, history, *, attached: bool, lang: str, deadline: 
         budget = float(os.environ.get("BIRD_ROUTER_BUDGET_S") or getattr(cfg, "router_budget_s", None) or BUDGET_S)
         names = available_names(cfg, agent)
         d = decide(llm, agent.tok, req, history=history, attached=attached, lang=lang, mode=mode, structured=kind,
-                   budget=max(1.5, min(budget, left)), names=names, cache_salt=cfg.cache_salt)  # fmt: skip
+                   budget=max(1.5, min(budget, left)), names=names, cache_salt=cfg.cache_salt, artifact=artifact,
+                   canvas_hint=canvas_hint)  # fmt: skip
     except Exception as e:  # routing must never break a turn
         log.warning(json.dumps({"event": "router_error", "error": type(e).__name__}))
         return Plan(None)

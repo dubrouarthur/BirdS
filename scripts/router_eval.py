@@ -76,6 +76,42 @@ def run(llm, tok, data, *, mode: str, structured: str, budget: float, lang_of, n
     return rows
 
 
+def run_canvas(llm, tok, *, structured: str, budget: float) -> dict:
+    """``--canvas``: the router with a deliverable open (scripts/bench_canvas_followups.py, FOLLOWUPS + MODEL_ONLY):
+    does its ``canvas`` (edit | new | none) match, and does it keep the team off an edit? Against the parsers'
+    guess (``intents.edit_ask``). Numbers to note in docs/measures/."""
+    import bench_canvas_followups as BC
+
+    from birds.canvas import intents, turn
+    from birds.harness.agent import detect_lang
+
+    rows = []
+    for words, kind, shown, want in BC.FOLLOWUPS + BC.MODEL_ONLY:
+        lang = detect_lang(words)
+        canvas = {"doc": BC.DOCS[kind], "version": 4}
+        hint = "edit" if intents.edit_ask(words, kind, shown=shown) else "none"
+        t0 = time.monotonic()
+        d = R.decide(llm, tok, words, lang=lang, mode="model", structured=structured, budget=budget,
+                     artifact=turn.describe(canvas, lang), canvas_hint=hint)  # fmt: skip
+        want_c = "none" if want == "team" else want
+        rows.append({"text": words, "kind": kind, "want": want, "canvas": d.canvas, "hint": hint, "agent": d.agent,
+                     "ok": d.canvas == want_c, "hint_ok": hint == want_c, "model_only": (words, kind, shown, want)
+                     in BC.MODEL_ONLY, "team_on_edit": want == "edit" and d.agent == "on", "source": d.source,
+                     "seconds": d.meta.get("seconds", round(time.monotonic() - t0, 3))})  # fmt: skip
+    n = len(rows)
+    only = [r for r in rows if r["model_only"]]
+    out = {"n": n, "router_ok": sum(r["ok"] for r in rows), "parsers_ok": sum(r["hint_ok"] for r in rows),
+           "model_only": [sum(r["ok"] for r in only), len(only)],
+           "team_on_edit": sum(r["team_on_edit"] for r in rows),
+           "fallback": sum(r["source"] == "fallback" for r in rows),
+           "p50_s": _pct([r["seconds"] for r in rows], 0.5)}  # fmt: skip
+    print(json.dumps(out, ensure_ascii=False))
+    for r in rows:
+        if not r["ok"]:
+            print(f"  MISS want={r['want']:4} got={r['canvas'] or '-':4} [{r['kind']}] {r['text']}")
+    return {"summary": out, "rows": rows}
+
+
 def report(rows: list[dict]) -> dict:
     model = D.summarise(rows)
     regex = D.summarise([{**r, "ok": r["regex_ok"], "pred": r["regex_pred"]} for r in rows])
@@ -128,6 +164,7 @@ def main(argv=None) -> int:
     ap.add_argument("--fake", action="store_true", help="scripted stand-in, no network (plumbing check)")
     ap.add_argument("--out", default="", help="JSON lines of every row")
     ap.add_argument("--without-family", default="", help="catalogue without this family's modules (a 'before' run)")
+    ap.add_argument("--canvas", action="store_true", help="follow-ups on an open deliverable (the « canvas » field)")
     a = ap.parse_args(argv)
     from birds.harness.agent import detect_lang
 
@@ -149,6 +186,13 @@ def main(argv=None) -> int:
         else:
             structured = "" if a.structured == "none" else a.structured
         print(f"structured outputs: {structured or 'none (prompt + JSON repair)'}", file=sys.stderr)
+    if a.canvas:
+        if a.fake:
+            ap.error("--canvas needs the real endpoint")
+        got = run_canvas(llm, tok, structured=structured, budget=a.budget)
+        if a.out:
+            Path(a.out).write_text(json.dumps(got, indent=1, ensure_ascii=False), encoding="utf-8")
+        return 0
     from birds.harness import catalog
 
     names = None

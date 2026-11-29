@@ -304,6 +304,58 @@ def prompt_files(files: list[dict], budget: int = PROMPT_BUDGET) -> tuple[str, s
     return "\n".join(parts), shown
 
 
+_EDIT_OPEN = re.compile(r"(?m)^[ \t]*<{5,9}[ \t]*SEARCH\b")
+_EDIT_BLOCK = re.compile(r"(?ms)^[ \t]*<{5,9}[ \t]*SEARCH\b[^\n]*\n(?P<old>.*?)^[ \t]*={5,9}[ \t]*\n(?P<new>.*?)"
+                         r"^[ \t]*>{5,9}[ \t]*REPLACE\b[^\n]*$")  # fmt: skip
+
+
+def is_edit(text: object) -> bool:
+    """The model wrote SEARCH/REPLACE blocks for this file (a change of a long file), not the file itself."""
+    return bool(_EDIT_OPEN.search(str(text or "")))
+
+
+def apply_edits(original: str, text: str) -> tuple[str | None, int, int]:
+    """(new text, blocks applied, blocks refused): each complete SEARCH/REPLACE block replaces the first occurrence
+    of its lines in the file, exactly or with the same lines once their indentation is set aside. A block whose
+    lines are not in the file is refused, never guessed; a block still being written is left for later. None when
+    no block applied (the file stays as it was)."""
+    out, applied, refused = original, 0, 0
+    for m in _EDIT_BLOCK.finditer(text):
+        old, new = m.group("old").removesuffix("\n"), m.group("new").removesuffix("\n")
+        if not old.strip():
+            refused += 1
+            continue
+        if old in out:
+            out, applied = out.replace(old, new, 1), applied + 1
+            continue
+        lines, want = out.split("\n"), [x.strip() for x in old.split("\n")]
+        at = next((i for i in range(len(lines) - len(want) + 1)
+                   if [x.strip() for x in lines[i:i + len(want)]] == want), -1)  # fmt: skip
+        if at < 0:
+            refused += 1
+            continue
+        lines[at : at + len(want)] = new.split("\n") if new.strip() else []
+        out, applied = "\n".join(lines), applied + 1
+    return (out[:MAX_FILE] if applied else None), applied, refused
+
+
+def page_title(files: list[dict]) -> str:
+    """The page's own title: its <title>, else its first <h1>, as the model wrote them (live 29/11/2026: the title
+    was the request's echo, « Les velo cargo pour vendre des velo cargo a paris »). '' when the page has none."""
+    import html as _html
+
+    entry = next((f for f in files if f.get("lang") == "html"), None)
+    if not entry:
+        return ""
+    for rx in (r"<title[^>]*>(.*?)</title\s*>", r"<h1\b[^>]*>(.*?)</h1\s*>"):
+        m = re.search(rx, entry.get("text") or "", re.I | re.S)
+        if m:
+            t = " ".join(_html.unescape(re.sub(r"<[^>]+>", " ", m.group(1))).split())
+            if 3 <= len(t) <= 120:
+                return t[:80]
+    return ""
+
+
 def merge(base: list[dict], new: list[dict], shown: set[str] | None = None) -> tuple[list[dict], list[str]]:
     """The files after a patch turn: each file the model wrote replaces the file of that name (an unnamed one, the
     only file of its language, or the entry for a page); a new name is added; files it did not write are kept. A
@@ -320,6 +372,17 @@ def merge(base: list[dict], new: list[dict], shown: set[str] | None = None) -> t
                 key = out[same[0]]["name"].lower()
             elif f["lang"] == "html" and out:
                 key = out[entry_index(out)]["name"].lower()
+        if is_edit(f["text"]):
+            # SEARCH/REPLACE blocks: applied to the file of that name (exact lines only), never added as a file
+            i = by_name.get(key)
+            if i is None and len([g for g in out if g["lang"] == f["lang"]]) == 1:
+                i = next(j for j, g in enumerate(out) if g["lang"] == f["lang"])
+            done = apply_edits(out[i]["text"], f["text"])[0] if i is not None else None
+            if done is None:
+                refused.append(out[i]["name"] if i is not None else name)
+            else:
+                out[i] = {**out[i], "text": done}
+            continue
         if key in by_name:
             i = by_name[key]
             if shown is not None and out[i]["name"] not in shown:

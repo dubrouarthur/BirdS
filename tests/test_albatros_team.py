@@ -50,7 +50,7 @@ def test_the_router_is_asked_once_per_request():
         pass
 
     agent = SimpleNamespace(cfg=SimpleNamespace(), llm=Llm())
-    agent._router_memo = ((SAINT_CLOUD, 0, False, "fr"), router.Plan(router.Decision([], "off")))
+    agent._router_memo = ((SAINT_CLOUD, 0, False, "fr", ""), router.Plan(router.Decision([], "off")))
     got = router.plan_turn(agent, SAINT_CLOUD, None, attached=False, lang="fr", deadline=0.0)
     assert got.decision.agent == "off" and not calls
 

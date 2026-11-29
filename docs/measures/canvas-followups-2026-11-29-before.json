@@ -1,0 +1,221 @@
+{
+ "followups": [
+  43,
+  62
+ ],
+ "by": {
+  "code/edit": [
+   9,
+   24
+  ],
+  "code/new": [
+   2,
+   2
+  ],
+  "code/none": [
+   10,
+   10
+  ],
+  "code/team": [
+   1,
+   1
+  ],
+  "deck/edit": [
+   5,
+   7
+  ],
+  "deck/new": [
+   1,
+   1
+  ],
+  "deck/none": [
+   2,
+   2
+  ],
+  "doc/edit": [
+   7,
+   9
+  ],
+  "doc/new": [
+   1,
+   1
+  ],
+  "doc/none": [
+   4,
+   4
+  ],
+  "doc/team": [
+   1,
+   1
+  ]
+ },
+ "team_on_edit": 2,
+ "replay": [
+  5,
+  8
+ ],
+ "replay_turns": [
+  "new",
+  "edit",
+  "edit",
+  "edit",
+  "team",
+  "none",
+  "team",
+  "edit"
+ ],
+ "misses": [
+  {
+   "words": "ajoute une section sur pourquoi des velos cargos a paris",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "team",
+   "ok": false
+  },
+  {
+   "words": "ok ajoute le au site web",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "code le resultat de pourquoi les velos cargos dans le code du site web",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "team",
+   "ok": false
+  },
+  {
+   "words": "intègre le rapport dans la page",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "ajoute une section témoignages de clients",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "mets le contenu du rapport dans le site",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "intègre ça au site",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "ajoute une section tarifs avec trois offres",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "ajoute une section FAQ au site",
+   "kind": "code",
+   "shown": false,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "intègre le rapport au site web",
+   "kind": "code",
+   "shown": false,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "add a pricing section to the site",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "put the report into the website",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "update the code with that",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "add a FAQ section about delivery",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "integrate the research into index.html",
+   "kind": "code",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "intègre ces chiffres dans le document",
+   "kind": "doc",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "put that into the report",
+   "kind": "doc",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "intègre ces informations dans les diapos",
+   "kind": "deck",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "update the deck with that",
+   "kind": "deck",
+   "shown": true,
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  }
+ ]
+}

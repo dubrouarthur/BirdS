@@ -195,7 +195,9 @@ def _attached(ctx, asked: str) -> Path | None:
     return found[0].resolve() if len(found) == 1 and root in found[0].resolve().parents else None
 
 
-ATTACH_DIRS = ("", "pieces-jointes")  # where the app puts the attached files (birds.web.backends.ATTACH_DIR)
+# where the app puts the attached files (birds.web.backends.ATTACH_DIR) and the open deliverable's files, read-only
+# (birds.web.canvas_web.materialize: « read_file index.html » reads the page shown in the canvas)
+ATTACH_DIRS = ("", "pieces-jointes", "canvas")
 
 
 def _near_files(root: Path) -> list[Path]:

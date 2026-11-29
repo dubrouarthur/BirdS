@@ -60,6 +60,30 @@ def decide_for(request: ChatRequest, words: str, n_docs: int, n_images: int, lan
     )
 
 
+def edit_followup(request, words: str, lang: str, cplan=None) -> bool:
+    """A follow-up on the deliverable open in the canvas (a page, a document, a deck): the team never runs on it,
+    unless the user asks for a deep research in so many words (« fais une recherche approfondie ») or set Mode Agent
+    to « on ». Live 29/11/2026: « ajoute une section sur pourquoi des velos cargos a paris » on an open page started a
+    6-agent research (« pourquoi » looked like a question) instead of a new version of the page."""
+    from birds.canvas import intents
+    from birds.harness import research
+    from birds.harness.crew import split_request
+
+    if getattr(request, "agent", "auto") == "on" or not getattr(request, "canvas", None):
+        return False
+    if cplan is not None and getattr(cplan, "mode", "") == "create":
+        return False  # a new deliverable named on its own (its research decks stay the team's)
+    if research.ask(split_request(words)[0]):
+        return False
+    kind = (request.canvas.get("doc") or {}).get("kind") or request.canvas.get("kind") or ""
+    return (cplan is not None) or intents.edit_like(words, kind)
+
+
+def no_team(decision):
+    """The decision with no recipe: the single agent (or the canvas) answers."""
+    return dataclasses.replace(decision, recipe=None, forced=False, no_deliverable=False)
+
+
 def albatros_decision(agent, request: ChatRequest, words: str, n_docs: int, n_images: int, lang: str, history=None):
     """Albatros (Endurance) with Mode Agent on Auto: the team runs when the request is a team task, never because
     the level is Albatros. A team task: what crew.decide finds with Mode Agent « on » (a recipe, something to split

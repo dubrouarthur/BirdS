@@ -1,0 +1,52 @@
+{
+ "cases": [
+  {
+   "id": "velo",
+   "topic_shown": "vélos cargo à Paris",
+   "pages_on_kept": 3,
+   "pages_on": 3,
+   "pages_off_kept": 3,
+   "pages_off": 4,
+   "claims_on": 7,
+   "claims_off": 7,
+   "sections": 5,
+   "repeated_sentences": 9,
+   "stop": "answer"
+  },
+  {
+   "id": "velo_edit_words",
+   "topic_shown": "pourquoi velos cargos paris",
+   "pages_on_kept": 3,
+   "pages_on": 3,
+   "pages_off_kept": 3,
+   "pages_off": 4,
+   "claims_on": 7,
+   "claims_off": 7,
+   "sections": 5,
+   "repeated_sentences": 9,
+   "stop": "answer"
+  },
+  {
+   "id": "hydrogene",
+   "topic_shown": "filière hydrogène vert en France",
+   "pages_on_kept": 2,
+   "pages_on": 3,
+   "pages_off_kept": 1,
+   "pages_off": 1,
+   "claims_on": 4,
+   "claims_off": 2,
+   "sections": 5,
+   "repeated_sentences": 9,
+   "stop": "answer"
+  }
+ ],
+ "total": {
+  "pages_on_kept": 8,
+  "pages_on": 9,
+  "pages_off_kept": 7,
+  "pages_off": 9,
+  "claims_on": 18,
+  "claims_off": 16,
+  "repeated_sentences": 27
+ }
+}
