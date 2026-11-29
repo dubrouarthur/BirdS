@@ -24,7 +24,7 @@ $BirdHome = Join-Path $HOME '.bird'
 $Repo = if ($env:BIRD_REPO) { $env:BIRD_REPO } else { 'https://github.com/dubrouarthur/BirdS.git' }
 $Ref = if ($env:BIRD_REF) { $env:BIRD_REF } else { 'ccr-f7b26c02-9v78gg' }
 $Url = "http://127.0.0.1:$Port/"
-$WebLink = "$Site/#bird-local=$Port"
+$WebLink = if ($Port -eq 8765) { "$Site/#bird-local=$Port" } else { $Url }  # le chat web n'atteint que le port par défaut
 
 function Say($m) { Write-Host "› $m" -ForegroundColor Cyan }
 function Ok($m) { Write-Host "✓ $m" -ForegroundColor Green }

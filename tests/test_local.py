@@ -54,7 +54,8 @@ def test_the_hosted_chat_connects_with_no_code_and_nothing_else_does(client):
     assert r.status_code == 200 and r.json()["ok"] and r.json()["paired"] and r.json()["model"]
     assert chat(client, {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}).status_code == 403
     assert chat(client, {"Sec-Fetch-Site": "cross-site"}).status_code == 403  # a form post from another site
-    assert chat(client, {}).status_code == 401  # a program sending no Origin still needs the code
+    assert chat(client, {}).status_code == 401  # no Origin, no Sec-Fetch: the code (a local program can forge
+    # both headers: the loopback trusts this machine's programs; --require-code is for shared machines, docs/LOCAL.md)
     assert chat(client, {"X-Bird-Pair": CODE}).status_code == 200
 
 
@@ -373,3 +374,15 @@ def test_command_says_when_the_served_model_is_not_bird(capsys, monkeypatch):
     assert "pas un modèle Bird" in capsys.readouterr().out
     assert mod.main(["--no-browser", "--model", "meta/llama"]) == 3  # chosen on purpose: no warning
     assert "pas un modèle Bird" not in capsys.readouterr().out
+
+
+def test_an_origin_added_with_allow_origin_still_pairs():
+    """Red-team finding: only Bird's own hosted chat (DEFAULT_ORIGINS) gets in without a code; a dev server added
+    with --allow-origin (anything served on localhost:3000) still needs it."""
+    a = create_app(Settings(rate_limit=1000, demo_delay=0.0, local_bird_port=PORT))
+    dev = "http://localhost:3000"
+    local.install(a, local.LocalConfig(code=CODE, port=PORT, origins=local.clean_origins([HOSTED, dev])))
+    c = TestClient(a, base_url=LOCAL_URL)
+    assert chat(c, {"Origin": dev, "Sec-Fetch-Site": "same-site"}).status_code == 401
+    assert chat(c, {"Origin": dev, "X-Bird-Pair": CODE}).status_code == 200
+    assert chat(c, {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site"}).status_code == 200

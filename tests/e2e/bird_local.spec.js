@@ -66,7 +66,7 @@ async function waitDown(url, ms = 10000) {
 }
 const startLocal = () =>
   start(["scripts/bird_local.py", "--vllm-url", "http://127.0.0.1:8399/v1", "--no-browser", "--pairing-code", CODE,
-    "--allow-origin", HOSTED, "--port", "8765"], "bird_local"); // prettier-ignore
+    "--allow-origin", HOSTED, "--trust-origin", HOSTED, "--port", "8765"], "bird_local"); // prettier-ignore
 
 const problems = [];
 function watch(page, name, apiCalls) {
@@ -168,6 +168,27 @@ async function send(page, text) {
       }
       await noHScroll(page, cfg.name, "settings (down)");
       await shot(page, `local-unreachable-${cfg.name}.png`, page.locator("#local-panel"));
+      await ctx.close();
+    }
+
+    // ---- A2. menu → « Bird local » while nothing runs: the settings with the install card, never a loop (red team)
+    {
+      const cfg = CONFIGS[CONFIGS.length - 1];
+      const { ctx, page, apiCalls } = await newPage(browser, cfg, { script: setStorage, arg: [prefs(), null] });
+      await page.goto(HOSTED, { waitUntil: "networkidle" });
+      if (await page.locator("#btn-model").isVisible()) {
+        await page.click("#btn-model");
+        await page.click('#model-menu [data-mode="local"]');
+        try {
+          await page.waitForSelector('#local-panel [data-local="down"]', { timeout: 10000 });
+        } catch {
+          problems.push("menu → Bird local (not running): no install card");
+        }
+        await page.waitForTimeout(1500);
+        const probes = apiCalls.filter((u) => u.startsWith(LOCAL) && u.includes("/api/health")).length;
+        // the menu's one probe, then the panel's (every 4 s while on screen): never dozens
+        if (probes > 6) problems.push(`menu → Bird local (not running): ${probes} probes, a loop`);
+      }
       await ctx.close();
     }
 

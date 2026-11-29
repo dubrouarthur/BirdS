@@ -94,6 +94,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--new-code", action="store_true", help="make a new pairing code (the old one stops working)")
     p.add_argument("--require-code", action="store_true", help="the hosted chat must type the pairing code too")
     p.add_argument("--open-local", action="store_true", help="open the page served here, not the hosted chat")
+    p.add_argument("--trust-origin", action="append", default=[], help=argparse.SUPPRESS)  # tests: a stand-in hosted chat
     p.add_argument("--pairing-code", default=None, help=argparse.SUPPRESS)  # tests: a fixed code
     p.add_argument("--measure-gpu", action="store_true", help="sample nvidia-smi: energy measured on this machine")
     p.add_argument("--workspace", default=None, help="folder the agent may read (default: a temporary folder)")
@@ -149,6 +150,7 @@ def build(args: argparse.Namespace, status: local.VllmStatus, code: str):
     cfg = local.LocalConfig(
         code=code, port=args.port, origins=args.origins, vllm_url=status.base_url, model=status.model,
         structured=status.structured, measured=args.measure_gpu, require_code=args.require_code,
+        trusted=local.DEFAULT_ORIGINS + tuple(o for o in args.trust_origin if o in args.origins),
     )  # fmt: skip
     local.install(app, cfg)
     return app
@@ -209,7 +211,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"\n  {say('stop', lang)}\n{bar}\n", flush=True)
     if not args.no_browser:
         # the person stays on Bird's web page, already connected to this machine (or the page served here)
-        target = url if args.open_local or not links else links[0]
+        # the hosted chat may only reach the default port (its CSP): another port opens the page served here
+        target = url if args.open_local or not links or args.port != local.DEFAULT_PORT else links[0]
         threading.Timer(1.0, lambda: webbrowser.open(target)).start()
     import uvicorn
 

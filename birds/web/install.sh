@@ -514,6 +514,8 @@ URL="http://127.0.0.1:$BIRD_PORT/"
 # the page served by Bird local needs no code; the hosted chat gets a ready-made link (the code in its fragment)
 LINK="$(sed -n 's/.*\(https:[^ ]*#bird-local=[0-9][0-9:A-Z-]*\).*/\1/p' "$LOGS/bird.log" 2>/dev/null | head -n 1)"
 [ -n "$LINK" ] || LINK="https://bird-s.vercel.app/#bird-local=$BIRD_PORT"
+# the hosted chat may only reach the default port (its CSP): on another port, the page served here
+[ "$BIRD_PORT" = 8765 ] || LINK="$URL"
 # le panneau final : ce qu'il faut retenir, sans rien d'autre autour
 if [ -n "$UTF8" ]; then TOP="╭─"; BAR="│"; BOT="╰─"; else TOP="+-"; BAR="|"; BOT="+-"; fi
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then P_B='\033[1;34m'; P_D='\033[2m'; P_H='\033[1m'; P_0='\033[0m'; else P_B=''; P_D=''; P_H=''; P_0=''; fi

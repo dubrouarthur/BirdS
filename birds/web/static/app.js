@@ -1540,17 +1540,14 @@ function chooseMode(mode) {
   } else if (mode === "user" && state.prefs.endpoint) {
     state.demoNow = false;
     state.prefs.mode = "user";
-  } else if (mode === "local" && !state.localTried) {
-    // one click: found and connected in place, no code; only when it does not run yet (the install card) or asks
-    // for its code does the settings panel open
-    state.localTried = true;
+  } else if (mode === "local") {
+    // one click: found and connected in place, no code; when it does not run yet (the install card) or asks for its
+    // code, the settings panel opens — directly, never by calling chooseMode again (that looped)
     useLocal({ onPrefs: refreshAll }).then((r) => {
-      state.localTried = false;
-      if (r !== "ok") chooseMode("local");
+      if (r !== "ok") showLocalSettings();
     });
     return;
   } else {
-    state.localTried = false;
     // my own server without an address, or Bird local (its pairing): the settings, on the right panel
     state.userPanel = mode === "user";
     state.localPanel = mode === "local";
@@ -3264,8 +3261,11 @@ async function init() {
   if (state.health?.bird_local && !state.health.bird_local.paired)
     openPairDialog(() => loadHealth().then(refreshAll));
   else if (activeMode() === "local") refreshLocal().then(() => updateTop());
-  // opened by the installer, already connected: say where the answers come from, once
-  if (state.localJustLinked) toast(t("local.toast.paired"), "ok");
+  // opened by the installer: connect (probe, then pair), say so only when it answered; else the settings panel
+  if (state.localLinkPending) {
+    state.localLinkPending = false;
+    useLocal({ onPrefs: refreshAll }).then((r) => r !== "ok" && showLocalSettings());
+  } else if (state.localLinkOtherPort) toast(t("local.otherport", { port: state.localLinkOtherPort }), "info", { ms: 12000 });
   // a browser that already used Bird local: if it runs now, offer it (no look for first-time visitors)
   else offerLocal({ onPrefs: refreshAll });
   autosize();
