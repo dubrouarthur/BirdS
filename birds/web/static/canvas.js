@@ -782,6 +782,7 @@ function render() {
       ? focusPath(document.activeElement)
       : null;
   panel.classList.toggle("is-old", viewingOld(a)); // read only: canvas.css hides every tool
+  panel.classList.toggle("is-wide", wide());
   const nbody = bodyOf(a, doc);
   const slot = nbody.querySelector?.(".cv-stage-slot");
   if (!(slot && inPlace(a, doc, nbody, slot))) {
@@ -955,7 +956,17 @@ function head(a, doc) {
         "data-k": "copy",
       }),
       downloadMenu(doc),
+      button("btn-quiet btn-icon cv-wide", "expand", t(wide() ? "cv.narrow" : "cv.wide"), () => setWide(!wide()), {
+        "aria-pressed": String(wide()),
+        "data-k": "wide",
+      }),
     ),
+    kind === "deck" &&
+      !a.draft &&
+      button("btn-quiet btn-small cv-present-btn", "monitor", t("cv.present"), () => present(0), {
+        "data-k": "present",
+        "aria-label": t("cv.present"), // the label is hidden on a phone: the name stays
+      }),
     h("div", {
       class: "cv-scrim",
       "aria-hidden": "true",
@@ -1254,7 +1265,8 @@ function editable(
   });
   const start = () => {
     const a = art(view.aid);
-    if (!a || a.draft || el.isContentEditable || viewingOld(a)) return;
+    // a phone: a touch on a slide opens it full screen (present), the text is changed with « Demander à Bird »
+    if (!a || a.draft || el.isContentEditable || viewingOld(a) || (isPhone() && el.closest(".cv-slide"))) return;
     const before = el.textContent;
     el.contentEditable = "plaintext-only";
     if (el.contentEditable !== "plaintext-only") el.contentEditable = "true";
@@ -1903,6 +1915,124 @@ function picture(doc, b, part, { cls = "", eager = false } = {}) {
 // The layout of each slide comes from canvas-layouts.js (the same choice as the exported .pptx: deck_pptx.py).
 const slideCount = (doc) => (doc.blocks || []).length + 1;
 
+// ------------------------------------------------------------------ « Présenter »: one slide at a time, full screen
+
+const WIDE_KEY = "bird.cv.wide";
+/** « Agrandir » on a laptop: the panel takes ~70 % of the width (remembered in this browser only). */
+function wide() {
+  try {
+    return localStorage.getItem(WIDE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function setWide(on) {
+  try {
+    localStorage.setItem(WIDE_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode: for this page only */
+  }
+  panel?.classList.toggle("is-wide", on);
+  render();
+}
+
+/** The deck as shown in the panel, one slide at a time over the whole screen (Fullscreen API when allowed):
+ * arrows, space, swipe, Escape to leave. Read only: the slides are copies of the panel's, without their tools. */
+export function present(start = 0) {
+  const src = [...(panel?.querySelectorAll(".cv-slide") || [])];
+  if (!src.length) return;
+  const theme = [...(panel.querySelector(".cv-body")?.classList || [])].find((c) => c.startsWith("cvt-")) || "cvt-corporate";
+  let i = Math.max(0, Math.min(start, src.length - 1));
+  const back = document.activeElement;
+  const stage = h("div", { class: `cv-present-stage ${theme}` });
+  const count = h("span", { class: "cv-present-count", "aria-live": "polite" });
+  const prev = button("btn-quiet btn-icon cv-present-prev", "chevron", t("cv.present.prev"), () => go(-1));
+  const next = button("btn-quiet btn-icon cv-present-next", "chevron", t("cv.present.next"), () => go(1));
+  const quit = button("btn-quiet btn-icon cv-present-quit", "cross", t("cv.present.quit"), () => leave());
+  const root = h(
+    "div",
+    { class: "cv-present", role: "dialog", "aria-modal": "true", "aria-label": t("cv.present"), tabindex: "-1" },
+    stage,
+    h("div", { class: "cv-present-bar" }, prev, count, next, quit),
+  );
+  const show = () => {
+    const slide = src[i].cloneNode(true);
+    slide.querySelectorAll(".is-editing, .is-sel").forEach((x) => x.classList.remove("is-editing", "is-sel"));
+    slide.querySelectorAll("[contenteditable], [tabindex]").forEach((x) => {
+      x.removeAttribute("contenteditable");
+      x.removeAttribute("tabindex");
+    });
+    stage.replaceChildren(h("div", { class: "cv-present-slide" }, slide));
+    count.textContent = `${i + 1} / ${src.length}`;
+    prev.disabled = i === 0;
+    next.disabled = i === src.length - 1;
+  };
+  const go = (d) => {
+    const n = Math.max(0, Math.min(i + d, src.length - 1));
+    if (n !== i) {
+      i = n;
+      show();
+    }
+  };
+  const onKey = (e) => {
+    e.stopPropagation(); // the presenter has the keyboard: neither the canvas nor the chat react under it
+    if (e.key === "Escape") {
+      e.preventDefault();
+      return leave();
+    }
+    const d = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, " ": 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 }[e.key];
+    if (d) {
+      e.preventDefault();
+      go(d);
+    } else if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      i = e.key === "Home" ? 0 : src.length - 1;
+      show();
+    }
+  };
+  let x0 = null;
+  let y0 = null;
+  stage.addEventListener("pointerdown", (e) => {
+    x0 = e.clientX;
+    y0 = e.clientY;
+  });
+  stage.addEventListener("pointerup", (e) => {
+    if (x0 === null) return;
+    // a phone held upright shows the slide turned a quarter (canvas.css): a swipe along either axis turns the page
+    const dx = e.clientX - x0;
+    const dy = e.clientY - y0;
+    x0 = null;
+    const d = Math.abs(dx) >= Math.abs(dy) ? dx : -dy;
+    if (Math.abs(d) > 40) go(d < 0 ? 1 : -1);
+    else go(e.clientX > window.innerWidth / 2 ? 1 : -1); // a tap: right half forward, left half back
+  });
+  const onFull = () => {
+    if (!document.fullscreenElement && root.isConnected && root.dataset.full) leave();
+  };
+  function leave() {
+    document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("fullscreenchange", onFull);
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    root.remove();
+    back?.focus?.({ preventScroll: true });
+  }
+  document.addEventListener("keydown", onKey, true);
+  document.addEventListener("fullscreenchange", onFull);
+  document.body.append(root);
+  show();
+  root.focus({ preventScroll: true });
+  // the Fullscreen API when the browser allows it (else the overlay already covers the window)
+  root
+    .requestFullscreen?.()
+    .then(() => {
+      root.dataset.full = "1";
+      screen.orientation?.lock?.("landscape").catch(() => {}); // where the browser allows it (Android)
+    })
+    .catch(() => {});
+}
+
+const isPhone = () => !!window.matchMedia?.("(max-width: 640px)").matches;
+
 function deckView(a, doc) {
   const slides = [coverSlide(a, doc)];
   const total = doc.blocks.length;
@@ -1918,6 +2048,11 @@ function deckView(a, doc) {
           "data-block": b.id,
           "aria-label": `${t("cv.slide.n", { n: i + 1 })} : ${b.title || ""}`,
           ondragover: (e) => dragOver(e, b.id),
+          // a phone: touching a slide shows it full screen (its tools are behind ⋯)
+          onclick: (e) => {
+            if (!isPhone() || e.target.closest(".cv-block-tools, .cv-pop")) return;
+            present(i + 1);
+          },
           ondragleave: (e) =>
             e.currentTarget.classList.remove("is-drop-before", "is-drop-after"),
           ondrop: (e) => dropOn(e, b.id),

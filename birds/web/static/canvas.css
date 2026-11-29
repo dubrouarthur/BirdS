@@ -4,7 +4,8 @@
 
 /* Theme palettes: the SAME values as birds/canvas/deck_pptx.py PALETTES (a test compares them), so the exported
    .pptx looks like this preview. --d-* are the palette, --t-* what the drawing code reads. */
-.cv {
+.cv,
+.cv-present {
   --deck-sans: Carlito, Calibri, var(--sans);
   --deck-serif: Georgia, "Times New Roman", serif;
 }
@@ -666,20 +667,21 @@ ol.cv-list > li::before {
   font-size: 1.9cqi;
   color: var(--t-muted);
 }
+/* the trend pill: the slide's ink on a tint of the trend colour (4.5:1 and more in every theme; « +6 pts » read
+   3.86:1 in green on green), at 2cqi so it stays legible on a phone */
 .cv-delta {
   align-self: start;
-  padding: 0.3cqi 1cqi;
+  padding: 0.35cqi 1.1cqi;
   border-radius: 2cqi;
-  font-size: 1.5cqi;
+  font-size: 2cqi;
   font-weight: 600;
+  color: var(--t-ink);
 }
 .cv-delta.is-up {
-  color: var(--t-pos);
-  background: #e6f5ec;
+  background: color-mix(in srgb, var(--t-pos) 20%, transparent);
 }
 .cv-delta.is-down {
-  color: var(--t-neg);
-  background: #fbe9e6;
+  background: color-mix(in srgb, var(--t-neg) 18%, transparent);
 }
 
 /* chart */
@@ -3409,4 +3411,92 @@ ol.cv-list > li::before {
 }
 .cv.is-old .cv-ed {
   cursor: default;
+}
+
+/* « Agrandir » on a laptop: the panel takes about 70 % of the width */
+@media (min-width: 1001px) {
+  .cv.is-wide {
+    inline-size: clamp(380px, 70vw, 1400px);
+  }
+}
+@media (max-width: 1000px) {
+  .cv-wide {
+    display: none;
+  }
+}
+.cv-present-btn {
+  white-space: nowrap;
+}
+/* « Présenter »: one slide at a time over the whole screen (canvas.js present) */
+.cv-present {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  background: #0b0f19;
+  color: #fff;
+  outline: none;
+}
+.cv-present-stage {
+  display: grid;
+  place-items: center;
+  min-block-size: 0;
+  padding: 16px;
+  touch-action: pan-y;
+}
+.cv-present-slide {
+  inline-size: min(100%, calc((100dvh - 96px) * 16 / 9));
+  container-type: inline-size;
+}
+.cv-present-slide .cv-slide {
+  border-radius: 6px;
+  box-shadow: none;
+}
+.cv-present-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 16px calc(8px + var(--safe-b));
+}
+.cv-present-bar .btn {
+  color: #fff;
+}
+.cv-present-bar .btn:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.12);
+}
+.cv-present-prev .icon {
+  transform: rotate(180deg);
+}
+.cv-present-count {
+  min-inline-size: 4.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+}
+.cv-present-quit {
+  position: absolute;
+  inset-block-start: calc(8px + var(--safe-t, 0px));
+  inset-inline-end: 8px;
+}
+@media (max-width: 640px) {
+  .cv-present-btn .btn-label {
+    display: none;
+  }
+  .cv-slide-wrap .cv-slide {
+    cursor: zoom-in;
+  }
+}
+/* a phone held upright: the slide is turned a quarter, so it uses the screen's length (twice the text size) */
+@media (orientation: portrait) and (max-width: 640px) {
+  .cv-present-stage {
+    overflow: hidden;
+    padding: 0;
+  }
+  .cv-present-slide {
+    inline-size: min(calc(100dvh - 88px), calc((100vw - 24px) * 16 / 9));
+    flex: none;
+    transform: rotate(90deg);
+  }
 }
