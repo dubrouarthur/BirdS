@@ -528,8 +528,10 @@ def detect(text: str, attached: bool = False, lang: str = "fr", today: date | No
     """The open-data intent of the user's own words (at most one), prefilled when sure. Next to an attached
     document nothing is looked up automatically: the tool is only offered."""
     from birds.harness.finance_intents import quote  # markets (get_quote): before statistics and entity cards
+    from birds.harness.plot_intents import plot  # the scientific grapher: a formula to draw comes first
 
-    for fn in (lambda: papers(text, lang), lambda: tenders(text, lang), lambda: calendar(text, lang, today),
+    for fn in (lambda: plot(text, lang), lambda: papers(text, lang), lambda: tenders(text, lang),
+               lambda: calendar(text, lang, today),
                lambda: commune(text, lang), lambda: quote(text, lang), lambda: statistics(text, lang, today),
                lambda: entity(text, lang)):  # fmt: skip
         got = fn()

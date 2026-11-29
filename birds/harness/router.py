@@ -153,7 +153,9 @@ def regex_decision(
         and bool(A._CHART_MEMO.search(str(last.get("content") or "") + str(last.get("memo") or "")))
         and followup.chart_retype(text)
     )
-    if retype or ("make_chart" not in A.route(text, attached) and (A.chart_ask(text) or A.trend_ask(text))):
+    plotted = pre is not None and pre.tool == "plot_function"  # a formula to draw: the grapher, not a data chart
+    if not plotted and (retype or ("make_chart" not in A.route(text, attached)
+                                   and (A.chart_ask(text) or A.trend_ask(text)))):  # fmt: skip
         kind = next((k for k, rx in A._KIND_ASKED if rx.search(text)), "")
         mods.append(Call("make_chart", {"type": kind} if kind else {}))
     if len(mods) < catalog.MAX_MODULES and not attached:
@@ -374,6 +376,8 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
     if call.tool in opendata_route.NAMES:
         if own is not None and ground(call, own, context, lang):
             return "only in the pasted text"
+        if call.tool == "plot_function":  # « et avec la dérivée ? » after a graph: the formula is in the context
+            return opendata_route.veto_plot(t, context)
         return "" if follow else opendata_route.veto_reason(call, t)
     if call.tool == "get_weather":
         bad = intents._WX_NEVER.search(t) or intents._WX_FALSE_ASK.search(t)
@@ -400,6 +404,10 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
         bad = clock._NOT_CLOCK.search(t) or _CLOCK_NOT.search(t)
         return "clock false trigger" if bad and not clock.detect(t) else ""
     if call.tool == "make_chart":
+        from birds.harness.plot_intents import plot
+
+        if plot(t, lang) is not None:  # « trace sin(x) et cos(x) »: a formula, drawn by the scientific grapher
+            return "a formula to plot (plot_function), not figures to chart"
         bad = A._NOT_CHART.search(t) or A.chart_howto(t)
         bad = bad or ((_CHART_FALSE.search(t) or _TABLE.search(t)) and not A._CHART_ASK.search(t))
         fires = "make_chart" not in A.route(t, attached)

@@ -90,6 +90,65 @@ def ground(call, text: str, context: str) -> str:
         return "" if _grounded(a["name"], src) else "name not in the user's words"
     if call.tool == "get_quote":
         return _ground_quote(a, src)
+    if call.tool == "plot_function":
+        return ground_plot(a, text, context)
+    return ""
+
+
+def _curve_prints(expr: str) -> list[tuple] | None:
+    """Each curve of ``expr`` by its values at a few fixed points: « x^2 - 4*x + 3 » is « x² − 4x + 3 »."""
+    import math
+
+    from birds.harness import plotmath as P
+
+    try:
+        curves = P.read_curves(expr)
+    except P.PlotError:
+        return None
+    out = []
+    for c in curves:
+        var = {"cartesian": "x", "parametric": "t", "polar": "θ"}[c.kind]
+        vals = tuple(round(v, 6) if math.isfinite(v) else None for t in c.trees
+                     for v in (P.compile_fn(t, var)(p) for p in (0.37, 1.13, 2.71, 0.05, 4.4)))  # fmt: skip
+        out.append((c.kind, vals))
+    return out
+
+
+def ground_plot(a: dict, text: str, context: str) -> str:
+    """The formulas the model wrote are ones the user's words hold (same values, whatever the notation), its bounds
+    and point are numbers the user wrote (or the usual defaults), and a log axis or the derivative was asked."""
+    from birds.harness import plot_intents as PI
+
+    src = (text or "") + " " + (context or "")
+    mine = _curve_prints(str(a.get("expr", "")))
+    if not mine:
+        return "expr is not a formula Bird draws"
+    theirs: list[tuple] = []
+    for words in (text or "", context or ""):
+        found, _ = PI.curves_in(words)
+        for f in found:
+            theirs += _curve_prints(f) or []
+    if not theirs:  # « montre-moi sin(x) sur une période »: the whole message read as formulas
+        for piece in PI.spans(src):
+            theirs += _curve_prints(piece) or []
+    if any(c not in theirs for c in mine):
+        return "formula not in the user's words"
+    said = PI.numbers_in(src) | PI.DEFAULT_BOUNDS
+    from birds.harness import plotmath as P
+
+    try:
+        rng = P.read_range(str(a.get("range") or "")) if a.get("range") else None
+        at = P.read_number(str(a["at"]).split("=")[-1]) if a.get("at") else None
+    except P.PlotError:
+        return "range or point is not a number"
+    if rng and any(round(abs(v), 9) not in said for v in rng):
+        return "range not in the user's words"
+    if at is not None and round(abs(at), 9) not in said:
+        return "point not in the user's words"
+    if str(a.get("scale") or "linear") != "linear" and not re.search(r"\blog", src, re.I):
+        return "log scale not in the user's words"
+    if a.get("derivative") == "yes" and not PI._DERIV.search(src):
+        return "derivative not in the user's words"
     return ""
 
 
@@ -203,6 +262,8 @@ def veto_reason(call, text: str) -> str:
     from birds.harness import opendata_intents as O
 
     t = text or ""
+    if call.tool == "plot_function":
+        return veto_plot(t)
     if O.own_data(call.tool, t):
         return "open data false trigger (own data)"  # even when a parser fires: the card would stand in for it
     fires = any(i.tool == call.tool and i.args for i in O.detect(t))
@@ -238,6 +299,28 @@ def veto_reason(call, text: str) -> str:
         return ""
     if _HOWTO.search(t):
         return "open data false trigger (how-to or definition)"
+    return ""
+
+
+# an equation to solve or an expression to work on, with no word asking to draw it: a calculation, not a graph
+_SOLVE = re.compile(r"\b(?:r[ée]sou\w*|solve\w*|calcul\w*|compute|simplifi\w*|d[ée]velopp\w*|factori\w*|expand|"
+                    r"int[ée]gr\w*|primitive\w*|limite\w*|limit)\b", re.I)  # fmt: skip
+
+
+def veto_plot(t: str, context: str = "") -> str:
+    """The grapher's known false triggers: code or writing that draws, a how-to, an equation to solve, and any
+    message with no formula in it (« fonction de la mitochondrie », figures to chart), unless it is a short
+    follow-up of a request that had one (« et avec la dérivée ? », « sur [0 ; 10] plutôt »)."""
+    from birds.harness import plot_intents as PI
+
+    if PI.plot(t) is not None:
+        return ""  # the grapher's own parser starts it too
+    if PI._NOT.search(t):
+        return "grapher false trigger (code, a how-to or writing)"
+    if not PI.curves_in(t)[0] and not (len(t) <= 80 and context and PI.curves_in(context)[0]):
+        return "grapher: no formula in the user's words"
+    if _SOLVE.search(t) and not PI._CUE.search(t):
+        return "grapher false trigger (a calculation, not a graph)"
     return ""
 
 

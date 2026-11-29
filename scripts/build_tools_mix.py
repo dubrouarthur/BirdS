@@ -54,7 +54,7 @@ from birds.tools import BIRD_TOOLS, EXTRA_TOOLS  # noqa: E402
 SOURCE, LICENSE = "bird_tools", "apache-2.0"
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
-          "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote"}
+          "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1052,6 +1052,64 @@ def finance(rng):
         yield tid, "en" if tid.startswith("fine") else "fr", t, None, _lab([], web=False)
 
 
+# ---------------------------------------------------------------- the scientific grapher (family "plot": plot_function)
+PL_FUNCS = ["x^2 - 1", "x^3 - 2x", "sin(2x)", "cos(x) + 1", "exp(-x)", "ln(x + 1)", "sqrt(x + 4)", "1/(x - 1)",
+            "x^2 - 5x + 6", "2x - 3", "abs(x) - 2", "tan(x/2)", "x*exp(-x)", "sin(x)^2", "x^4 - 4x^2"]  # fmt: skip
+PL_PAIRS = [("x^2", "x + 2"), ("sin(x)", "x/2"), ("exp(x)", "x + 1"), ("cos(x)", "sin(2x)"), ("ln(x)", "x - 1")]
+PL_RANGES = [("entre -3 et 3", "-3:3"), ("de 0 à 10", "0:10"), ("sur [-π ; π]", "-π:π"), ("entre -1 et 4", "-1:4"),
+             ("de -2π à 2π", "-2π:2π")]  # fmt: skip
+PL_RANGES_EN = [("from -3 to 3", "-3:3"), ("between 0 and 10", "0:10"), ("from -2pi to 2pi", "-2pi:2pi")]
+PL_POLAR = ["r = 2 + sin θ", "r = cos(2θ)", "r = 1 - cos θ", "r = sin(4θ)", "r = 0.5θ"]
+PL_PARAM = ["x = cos t, y = sin(3t)", "x = t - sin t, y = 1 - cos t", "x = 2cos t, y = sin t"]
+PL_NEG = [  # (template id, text): « fonction », « courbe », « tracer » in other senses, code and how-tos
+    ("pln1", "quelle est la fonction des globules blancs ?"), ("pln1", "fonction du directeur financier"),
+    ("pln2", "écris un script Python qui trace la courbe de x^2"), ("pln2", "code JavaScript pour dessiner sin(x)"),
+    ("pln3", "comment tracer une parabole sur GeoGebra ?"), ("pln3", "comment représenter une fonction dans Excel ?"),
+    ("pln4", "trace le parcours du marathon de Paris"), ("pln4", "la courbe des ventes du trimestre : 120, 140, 160"),
+    ("pln5", "résous l'équation 2x + 3 = 7"), ("pln5", "développe (x + 1)^2"),
+    ("plne1", "write a function that plots sin(x) in Python"), ("plne1", "how do I graph a parabola by hand?"),
+]  # fmt: skip
+
+
+def plot(rng):
+    for f in PL_FUNCS:
+        m = _m("plot_function", expr=f)
+        for tid, t in (("pl1", f"trace {f}"), ("pl2", f"dessine la courbe de {f}"),
+                       ("pl3", f"représente graphiquement f(x) = {f}")):  # fmt: skip
+            yield tid, "fr", t, None, _lab([m], native=m)
+        w, r = rng.choice(PL_RANGES)
+        m = _m("plot_function", expr=f, range=r)
+        yield "pl4", "fr", f"courbe de {f} {w}", None, _lab([m], native=m)
+        m = _m("plot_function", expr=f, derivative="yes")
+        yield "pl5", "fr", f"trace {f} et sa dérivée", None, _lab([m], native=m)
+        m = _m("plot_function", expr=f)
+        yield "pl6", "fr", f"trace {f} : où s'annule-t-elle ?", None, _lab([m], native=m)
+        m = _m("plot_function", expr=f)
+        yield "ple1", "en", f"plot {f}", None, _lab([m], native=m)
+        w, r = rng.choice(PL_RANGES_EN)
+        m = _m("plot_function", expr=f, range=r)
+        yield "ple2", "en", f"graph y = {f} {w}", None, _lab([m], native=m)
+    for a, b in PL_PAIRS:
+        m = _m("plot_function", expr=f"{a} ; {b}")
+        yield "pl7", "fr", f"trace {a} et {b}, où se coupent-elles ?", None, _lab([m], native=m)
+        yield "ple3", "en", f"plot {a} and {b} and find where they cross", None, _lab([m], native=m)
+    for f in PL_POLAR:
+        m = _m("plot_function", expr=f)
+        yield "pl8", "fr", f"trace la courbe polaire {f}", None, _lab([m], native=m)
+        yield "ple4", "en", f"draw the polar curve {f}", None, _lab([m], native=m)
+    for f in PL_PARAM:
+        m = _m("plot_function", expr=f)
+        yield "pl9", "fr", f"trace la courbe paramétrique {f}", None, _lab([m], native=m)
+    for f in ("exp(x)", "x^2 + 1", "10^x"):
+        m = _m("plot_function", expr=f, scale="logy")
+        yield "pl10", "fr", f"trace {f} en échelle logarithmique", None, _lab([m], native=m)
+    for f, at in (("x^2 - 3x", "2"), ("sin(x)", "1"), ("exp(x)", "0")):
+        m = _m("plot_function", expr=f, at=at)
+        yield "pl11", "fr", f"trace {f} et donne la valeur en x = {at}", None, _lab([m], native=m)
+    for tid, t in PL_NEG:
+        yield tid, "en" if tid.startswith("plne") else "fr", t, None, _lab([], web=False)
+
+
 FAMILIES = (
     weather,
     places,
@@ -1068,6 +1126,7 @@ FAMILIES = (
     followups,
     opendata,
     finance,
+    plot,
 )
 
 
@@ -1113,7 +1172,7 @@ def check(text: str, history, label: dict) -> bool:
             return False
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
-        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance") and R.veto_reason(R.Call(m["tool"], args),
+        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -1150,7 +1209,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 # share of the positive router records per family (the rest of the budget goes to negatives)
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
-                "opendata": 0.09, "finance": 0.05}  # fmt: skip
+                "opendata": 0.09, "finance": 0.05, "plot": 0.04}  # fmt: skip
 
 
 def _negative(label: dict) -> bool:

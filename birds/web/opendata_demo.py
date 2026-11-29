@@ -32,6 +32,9 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     q = next((x for x in widgets if x.get("type") == "quote"), None)
     if tool == "get_quote" and q is not None:  # markets (tools/opendata/finance.py)
         return _quote(q, lang), {s["url"]: s["label"] for s in q.get("sources") or [] if s.get("url")}
+    g = next((x for x in widgets if x.get("type") == "plot"), None)
+    if tool == "plot_function" and g is not None:  # the scientific grapher: computed, so the same as live
+        return _plot(g, lang), {}
     w = next((x for x in widgets if x.get("type") in ("calendar", "entity", "tenders", "papers", "commune")), None)
     if tool == "get_statistics" and charts:
         return _stats(charts[0], lang)
@@ -44,6 +47,25 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     titles = {src.get("url", ""): src.get("label", "")} if src.get("url") else {}
     return {"calendar": _calendar, "entity": _entity, "tenders": _tenders, "papers": _papers,
             "commune": _commune}[w["type"]](w, lang), titles  # fmt: skip
+
+
+def _plot(w: dict, lang: str) -> str:
+    """One or two sentences from the graph's own points (computed by the harness, birds/harness/plotmath.py)."""
+    names = [c["label"] for c in w.get("curves") or [] if c.get("role") != "derivative"]
+    pts = w.get("points") or []
+    sep = " ; " if lang == "fr" else ", "
+    roots = [p["xt"] for p in pts if p["kind"] == "root"]
+    turns = [f"({p['xt']}{sep}{p['yt']})" for p in pts if p["kind"] in ("min", "max")]
+    cross = [f"({p['xt']}{sep}{p['yt']})" for p in pts if p["kind"] == "cross"]
+    joined = " et ".join(f"**{n}**" for n in names) if lang == "fr" else " and ".join(f"**{n}**" for n in names)
+    out = [_t(lang, f"Voici {joined} sur {w.get('range_text', '')}.", f"Here is {joined} on {w.get('range_text', '')}.")]
+    if roots and len(names) == 1:
+        out.append(_t(lang, f"Elle s'annule en x = {', '.join(roots[:6])}.", f"It is zero at x = {', '.join(roots[:6])}."))
+    if turns and len(names) == 1:
+        out.append(_t(lang, f"Extremums locaux : {', '.join(turns[:4])}.", f"Local extrema: {', '.join(turns[:4])}."))
+    if cross:
+        out.append(_t(lang, f"Les courbes se coupent en {', '.join(cross[:4])}.", f"The curves cross at {', '.join(cross[:4])}."))
+    return " ".join(out)
 
 
 def _calendar(w: dict, lang: str) -> str:
