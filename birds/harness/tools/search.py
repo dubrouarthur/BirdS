@@ -462,7 +462,10 @@ class RelayBackend:
         data = _json(r, self.label)
         if data.get("error"):
             raise SearchError("search_unavailable", f"{self.label}: {str(data['error'])[:120]}")
-        self.last = {"via": data.get("via") or "bird"}
+        # the step says the real engine, reached through Bird's chat: « SearXNG · via Bird », never a bare « Bird »
+        engine = str(data.get("label") or "").strip()[:40] or {"searxng": "SearXNG", "brave": "Brave", "tavily": "Tavily",
+                                                                "wikipedia": "Wikipédia"}.get(str(data.get("via")), "")  # fmt: skip
+        self.last = {"via": data.get("via") or "bird", "label": f"{engine} · via Bird" if engine else "Bird"}
         out = []
         for x in data.get("results") or []:
             if isinstance(x, dict) and str(x.get("url") or "").startswith(("https://", "http://")):
