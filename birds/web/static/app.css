@@ -11136,3 +11136,15 @@ ol.a4-list > li::before {
 body:has(#dock:not([hidden])) .toasts {
   inset-block-end: calc(150px + var(--safe-b));
 }
+/* HOME-06: the first screen keeps few controls. « + Outils » in the composer opens the whole catalogue: no second
+   « Plus d'outils » under the cards (a phone keeps its tile in the grid) */
+.starters-more {
+  display: none;
+}
+.side-search[hidden],
+#btn-new[hidden] {
+  display: none;
+}
+.btn-send.is-idle {
+  visibility: hidden;
+}

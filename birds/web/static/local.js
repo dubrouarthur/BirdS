@@ -253,8 +253,11 @@ export async function offerLocal({ onPrefs } = {}) {
 export function renderLocalStrip({ onPrefs, onSettings } = {}) {
   const el = $("local-strip");
   if (!el) return;
-  if (!localOffered()) {
+  // the home offers Bird local to a browser that already used it; a first visit finds it in the model menu and
+  // Réglages (HOME-06: the first screen stays short)
+  if (!localOffered() || (!localKnown() && activeMode() !== "local")) {
     el.hidden = true;
+    $("starters")?.querySelector(".local-tile")?.remove();
     return;
   }
   el.hidden = false;

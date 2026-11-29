@@ -490,6 +490,11 @@ function searchText(c) {
 function renderSidebar() {
   const list = $("conv-list");
   const q = search.trim();
+  // a first visit: nothing to search and nothing to leave, so neither the search box nor « Nouvelle conversation »
+  // (HOME-06: fewer controls on the first screen; both come back with the first conversation)
+  const first = !state.convs.length && !(state.conv?.turns || []).length;
+  $("conv-search").closest(".side-search").hidden = !state.convs.length && !q;
+  $("btn-new").hidden = first;
   // the title first, then the questions and answers (accents and case ignored); a match in the text shows its snippet
   const snippets = new Map();
   const items = state.convs.filter((c) => {
@@ -1264,6 +1269,8 @@ function updateComposer() {
     (state.conv?.attachments || []).filter((a) => !a.sent && !a.lost).length;
   send.disabled = !!reason;
   send.hidden = state.busy;
+  // an empty box has nothing to send: the arrow shows with the first character (Enter sends either way)
+  send.classList.toggle("is-idle", reason === "composer.send.empty");
   const label = nAtt
     ? t(nAtt === 1 ? "att.send.one" : "att.send.many", { n: nAtt })
     : t("composer.send");
