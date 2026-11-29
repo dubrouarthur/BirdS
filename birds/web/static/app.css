@@ -1036,7 +1036,7 @@ details[open] > summary > .chev {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-block-size: 42px;
+  min-block-size: 44px;
   padding: 6px 14px;
   border-radius: var(--radius);
   font-size: 0.88rem;
@@ -3147,7 +3147,7 @@ details[open] > summary > .chev {
 .field select,
 .field textarea {
   inline-size: 100%;
-  min-block-size: 42px;
+  min-block-size: 44px;
   padding: 0 12px;
   border: 1px solid var(--control-line);
   border-radius: 10px;
@@ -8044,8 +8044,8 @@ ol.a4-list > li::before {
   border-radius: 999px;
 }
 .w-lang-opt {
-  min-inline-size: 40px;
-  min-block-size: 38px;
+  min-inline-size: 44px;
+  min-block-size: 44px;
   padding-inline: 8px;
   border: 0;
   border-radius: 999px;
@@ -10926,6 +10926,13 @@ ol.a4-list > li::before {
   }
 }
 /* ==================================================================== end of lot 1 */
+
+/* ---- UX lot 2: a touch screen without a keyboard has no use for the keyboard shortcuts entry of the menu */
+@media (hover: none) and (pointer: coarse) {
+  #nav-shortcuts {
+    display: none;
+  }
+}
 
 /* ---- Bird local on the home screen: one quiet line under the starters, never a banner */
 .local-strip {

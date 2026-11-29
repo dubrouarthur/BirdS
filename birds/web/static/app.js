@@ -1694,6 +1694,8 @@ function apiMessages(resend = false) {
   // The API expects the conversation to end with the user's message.
   while (messages.length && messages[messages.length - 1].role !== "user")
     messages.pop();
+  // the screen's French spaces (i18n.frenchSpaces) are typography only: the model reads plain spaces, as before
+  for (const m of messages) if (m.role === "user") m.content = m.content.replace(/ /g, " ");
   return messages;
 }
 

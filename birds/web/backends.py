@@ -1071,13 +1071,13 @@ class _DemoRun:
                 "Je suis **Bird**, un petit assistant de travail (4 milliards de paramètres) conçu en France par Bird Models. "
                 "Léger, il s'installe où vous voulez : chez vous ou dans le centre de données de votre choix.\n\n"
                 "Ceci est le **mode démo** : cette réponse est écrite à l'avance, aucun modèle ne tourne. "
-                "Essayez l'un des exemples (mail, compte rendu, présentation, recherche web) pour voir les étapes "
-                "de l'agent et le compteur de ressources.",
+                "Essayez un exemple (un site ou une mini-app, une présentation, une recherche web, des photos du "
+                "Mont-Saint-Michel) pour voir les étapes de Bird et ce que chaque réponse consomme.",
                 "I am **Bird**, a small work assistant (4 billion parameters) designed in France by Bird Models. "
                 "Light, it installs wherever you want: on your premises or in the data centre you choose.\n\n"
                 "This is **demo mode**: this answer is written in advance, no model is running. "
-                "Try one of the examples (email, meeting minutes, slides, web research) to see the agent steps "
-                "and the resource meter.",
+                "Try an example (a site or a mini-app, slides, a web search, pictures of Mont-Saint-Michel) to see "
+                "Bird's steps and what each answer uses.",
             )
         )
 
