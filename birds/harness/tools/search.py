@@ -115,7 +115,7 @@ class SearxngBackend:
         self.last: dict = {}
 
     def _ask(self, query: str, lang: str | None, engines: tuple[str, ...] = ()) -> dict:
-        params = {"q": query, "format": "json", **({"language": lang} if lang else {})}
+        params = {"q": query, "format": "json", "safesearch": 2, **({"language": lang} if lang else {})}
         if engines:
             params["engines"] = ",".join(engines)
         r = self.http.get(self.url, params=params, timeout=self.timeout)
@@ -251,6 +251,7 @@ class BraveBackend:
             "count": max(1, min(int(n), 20)),
             **({"search_lang": lang} if lang else {}),
             "extra_snippets": "true",
+            "safesearch": "strict",
         }
         headers = {"Accept": "application/json", "X-Subscription-Token": self.key}
         r = self.http.get(self.URL, params=params, headers=headers, timeout=self.timeout)

@@ -146,6 +146,9 @@ def web_search(args: dict, ctx) -> str:
         if ctx.empty_searches >= EMPTY_LIMIT:
             raise ToolError(f"search backend failed ({type(e).__name__}). {_no_figures(lang)}") from e
         raise ToolError(f"search backend failed ({type(e).__name__})") from e
+    from birds.harness import safety
+
+    results = safety.clean_results(results)  # adult sites never reach the model nor the page
     last = getattr(backend, "last", None)
     if last:
         ctx.step_info = dict(last)
@@ -247,6 +250,10 @@ def add_image(ctx, src: str, page: str, title: str, alt: str, origin: str) -> No
     which chooses among them at answer time (birds.web.backends.pick_web_images)."""
     images = getattr(ctx, "images", None)
     if images is None or not src or not page or len(images) >= MAX_IMAGE_CANDIDATES:
+        return
+    from birds.harness import safety
+
+    if safety.is_adult_url(src) or safety.is_adult_url(page) or safety.is_adult_text(title, alt):
         return
     if any(i["src"] == src or i["page"] == page for i in images):
         return
@@ -350,9 +357,15 @@ def extract_image(page: str, url: str) -> dict | None:
 
 
 def read_page(args: dict, ctx) -> str:
+    from birds.harness import safety
+
+    if safety.is_adult_url(args.get("url")):
+        raise ToolError("this page is an adult site: Bird does not read it. Use another source.")
     if tainted(ctx):
         check_untrusted_url(args.get("url"), ctx)
     url, ctype, body = guard.fetch(ctx, args["url"])
+    if safety.is_adult_url(url):  # after redirects
+        raise ToolError("this page is an adult site: Bird does not read it. Use another source.")
     m = re.search(rb"charset=[\"']?([\w-]+)", body[:2048])
     try:
         page = body.decode(m.group(1).decode("ascii") if m else "utf-8", errors="replace")
@@ -360,6 +373,8 @@ def read_page(args: dict, ctx) -> str:
         page = body.decode("utf-8", errors="replace")
     is_html = "html" in ctype or page.lstrip()[:15].lower().startswith(("<!doctype", "<html"))
     title, text = extract(page, url) if is_html else ("", page.strip())
+    if safety.is_adult_text(title):
+        raise ToolError("this page is adult content: Bird does not read it. Use another source.")
     if not text:
         raise ToolError("the page has no readable text (it may need JavaScript)")
     if url not in ctx.sources:

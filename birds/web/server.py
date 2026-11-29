@@ -864,6 +864,9 @@ def create_app(
 
         # a link with no real host (an engine's « http:///go/v1/… » redirect) is no source: dropped
         found = [x for x in found if (urlsplit(str(x.get("url") or "")).hostname or "").count(".") >= 1]
+        from birds.harness import safety
+
+        found = safety.clean_results(found)  # never an adult site, even relayed to a Bird local
         keep = [{"title": str(x.get("title") or "")[:300], "url": str(x.get("url") or "")[:2000],
                  "snippet": str(x.get("snippet") or "")[:1000]} for x in found[: body.n]]  # fmt: skip
         last = getattr(engine, "last", {}) or {}
