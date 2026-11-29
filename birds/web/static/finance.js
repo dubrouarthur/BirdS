@@ -37,10 +37,8 @@ export const FINANCE_STRINGS = {
     "range.ask": "{names} sur {range}",
     "range.share": "cours de {names}",
     "range.fund": "cours de {names}",
-    "range.crypto":
-      "Historique des cryptoactifs : 1 an au plus chez la source.",
-    missing:
-      "Actions et indices non affichés ici ({names}) : flux de marché sous licence non activé.",
+    "range.crypto": "Historique des cryptoactifs : 1 an au plus chez la source.",
+    missing: "Actions et indices non affichés ici ({names}) : flux de marché sous licence non activé.",
     unavailable: "Pas de données pour {names} sur cette période.",
     advice: "Information sur les cours, pas un conseil en investissement.",
     next: "Pour continuer",
@@ -59,8 +57,7 @@ export const FINANCE_STRINGS = {
     "base.ref": "from the previous rate",
     "asof.close": "Close of {date} · not real time",
     "asof.live": "Price on {date} at {time} UTC · a few minutes delayed",
-    "asof.reference":
-      "ECB reference rate of {date} · published around 4 pm CET",
+    "asof.reference": "ECB reference rate of {date} · published around 4 pm CET",
     period: "Over {range}",
     high: "high",
     low: "low",
@@ -77,8 +74,7 @@ export const FINANCE_STRINGS = {
     "range.share": "{names} stock",
     "range.fund": "{names} price",
     "range.crypto": "Crypto history: 1 year at most from the source.",
-    missing:
-      "Shares and indices not shown here ({names}): licensed market feed not enabled.",
+    missing: "Shares and indices not shown here ({names}): licensed market feed not enabled.",
     unavailable: "No data for {names} over this period.",
     advice: "Price information, not investment advice.",
     next: "Next",
@@ -162,8 +158,7 @@ export function rangeAsk(w, r) {
   // « Apple » alone is a brand: the ask names the share (the same words as the tool's own asks)
   if (items.some((i) => i.kind === "equity"))
     names = ft("range.share", { names });
-  else if (items.some((i) => i.kind === "etf"))
-    names = ft("range.fund", { names }); // a fund: its price, never « stock »
+  else if (items.some((i) => i.kind === "etf")) names = ft("range.fund", { names }); // a fund, never « stock »
   return ft("range.ask", { names, range: ft(`range.${r}.long`) });
 }
 
@@ -211,17 +206,15 @@ function arrow(dir) {
 }
 
 const baseKey = (i) =>
-  i.change_base === "24h"
-    ? "base.24h"
-    : i.change_base === "prev_ref"
-      ? "base.ref"
-      : "base.prev";
+  i.change_base === "24h" ? "base.24h" : i.change_base === "prev_ref" ? "base.ref" : "base.prev";
 
 function change(item) {
   const dir = direction(item.change_pct);
   const pct = fmtPct(item.change_pct);
   const said =
-    dir === "flat" ? ft("flat") : ft(dir, { pct: pct.replace(/^[+−]/, "") });
+    dir === "flat"
+      ? ft("flat")
+      : ft(dir, { pct: pct.replace(/^[+−]/, "") });
   return h(
     "p",
     { class: `fin-change fin-${dir}` },
@@ -236,12 +229,7 @@ function change(item) {
 }
 
 function row(item, w) {
-  // an ETF is labelled as a fund (« ETF · SPY · ARCX »), never mistaken for the index it tracks
-  const market = [
-    item.kind === "etf" ? "ETF" : "",
-    ["crypto", "fx"].includes(item.kind) ? "" : item.symbol,
-    item.mic,
-  ]
+  const market = [item.kind === "etf" ? "ETF" : "", ["crypto", "fx"].includes(item.kind) ? "" : item.symbol, item.mic]
     .filter(Boolean)
     .join(" · ");
   const dirP = direction(item.period_pct);
@@ -252,10 +240,7 @@ function row(item, w) {
       "div",
       { class: "fin-id" },
       // « EUR/USD » never breaks at its slash (word joiner)
-      h("p", {
-        class: "fin-name",
-        text: String(item.name).replace("/", "/\u2060"),
-      }),
+      h("p", { class: "fin-name", text: String(item.name).replace("/", "/\u2060") }),
       market && h("p", { class: "fin-sym muted", text: market }),
     ),
     h(

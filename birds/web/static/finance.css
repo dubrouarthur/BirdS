@@ -103,9 +103,7 @@
 .fin-figures {
   grid-area: figures;
   text-align: end;
-  /* at 360 px « depuis la clôture précédente » wraps under the price instead of squeezing the name word by word
-     (« CAC / 40 », « Euro / Stoxx / 50 ») */
-  max-inline-size: 11.5rem;
+  max-inline-size: 11.5rem; /* 360 px: never « CAC / 40 » */
   justify-self: end;
 }
 .fin-price {
