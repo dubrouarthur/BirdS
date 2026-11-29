@@ -38,8 +38,9 @@ def hosted(monkeypatch):
         last = {"backend": "searxng"}
 
         def search(self, q, n, lang=None):
-            return [{"title": f"r{i}", "url": f"https://example.org/{i}", "snippet": "s" * 5000, "image": "x"}
-                    for i in range(20)]  # fmt: skip
+            bad = [{"title": "redirect", "url": "http:///go/v1/AUDnX", "snippet": "x"}]
+            return bad + [{"title": f"r{i}", "url": f"https://example.org/{i}", "snippet": "s" * 5000, "image": "x"}
+                          for i in range(20)]  # fmt: skip
 
     monkeypatch.setattr(S, "make_search", lambda cfg, http: Stub())
     return TestClient(create_app(Settings(rate_limit=1000, demo_delay=0.0)))

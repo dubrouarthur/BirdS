@@ -839,6 +839,10 @@ def create_app(
             found = engine.search(body.q, body.n, body.lang)
         except Exception as e:  # noqa: BLE001 - the local side falls back to Wikipedia
             return {"results": [], "error": getattr(e, "code", "search_unavailable")}
+        from urllib.parse import urlsplit
+
+        # a link with no real host (an engine's « http:///go/v1/… » redirect) is no source: dropped
+        found = [x for x in found if (urlsplit(str(x.get("url") or "")).hostname or "").count(".") >= 1]
         keep = [{"title": str(x.get("title") or "")[:300], "url": str(x.get("url") or "")[:2000],
                  "snippet": str(x.get("snippet") or "")[:1000]} for x in found[: body.n]]  # fmt: skip
         return {"results": keep, "via": getattr(engine, "last", {}).get("backend") or "bird"}
