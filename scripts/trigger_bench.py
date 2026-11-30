@@ -141,6 +141,12 @@ WEATHER_NO = [
     "Draft an email about the weather station product launch in Berlin",
 ]
 CLOCK_YES = [  # (phrase, cities the card must show besides the user's)
+    # a slot on a named day: the clock card (its board is that day's), never a calendar event
+    ("créneau commun entre Paris et New York jeudi prochain", ["Paris", "New York"]),
+    ("quel créneau pour une visio entre Paris et Tokyo demain ?", ["Paris", "Tokyo"]),
+    ("créneau commun Paris Montréal le 15/12", ["Paris", "Montréal"]),
+    ("best time for a call between London and Sydney on December 3", ["Londres", "Sydney"]),
+    ("créneau commun entre Paris et New York samedi", ["Paris", "New York"]),
     ("quelle heure est-il à New York", ["New York"]),
     ("décalage horaire avec Tokyo", ["Tokyo"]),
     ("trouve un créneau commun Paris Montréal Singapour pour une réunion", ["Paris", "Montréal", "Singapour"]),
@@ -159,6 +165,8 @@ CLOCK_YES = [  # (phrase, cities the card must show besides the user's)
     ("une visio entre Londres et Singapour demain ?", ["Londres", "Singapour"]),
 ]
 CLOCK_NO = [
+    "réunion jeudi prochain à 14h avec l'équipe de New York",
+    "bloque un créneau jeudi prochain pour préparer le voyage à Tokyo",
     "à quelle heure est la réunion ?",
     "heure de pointe à Paris, quel itinéraire ?",
     "trouve un créneau commun avec Paul et Marie",

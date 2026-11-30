@@ -17,7 +17,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -1558,9 +1558,11 @@ class _DemoRun:
 
         from .widgets import tz_or_default
 
-        found = clock.detect(self.followup.args["text"] if self.followup else self._last())
+        words = self.followup.args["text"] if self.followup else self._last()
+        found = clock.detect(words)
         zone = str(tz_or_default(self.req.tz))
-        w = clock.card(found, _now(self.req.tz), self.lang, zone) if found else None
+        now = _now(self.req.tz)
+        w = clock.card(found, now, self.lang, zone, clock.asked_day(words, found, now, self.lang)) if found else None
         if not w:
             return self.finish(self.t("Je ne connais pas cette ville.", "I do not know this city."))
         from birds.harness.followup import context_of
@@ -1573,14 +1575,18 @@ class _DemoRun:
         rows = w["cities"]
         me = next((r for r in rows if r["user"]), rows[0])
         others = [r for r in rows if r is not me]
+        tl = w.get("timeline") or {}
+        d = date.fromisoformat(tl["date"]) if tl.get("date") else None
+        on_fr = f" {clock.day_label(d, 'fr')}" if d and tl.get("asked") else ""
+        on_en = f" on {clock.day_label(d, 'en')}" if d and tl.get("asked") else ""
         if w.get("common"):
             i = rows.index(me)
             s = w["common"][0]
             text = self.t(
-                f"Créneau commun : **{s['local'][i][0]}–{s['local'][i][1]}** heure de {me['name']}, soit "
+                f"Créneau commun{on_fr} : **{s['local'][i][0]}–{s['local'][i][1]}** heure de {me['name']}, soit "
                 + ", ".join(f"{s['local'][rows.index(r)][0]}–{s['local'][rows.index(r)][1]} à {r['name']}"
                             for r in others) + ".",
-                f"Common slot: **{s['local'][i][0]}–{s['local'][i][1]}** {me['name']} time, i.e. "
+                f"Common slot{on_en}: **{s['local'][i][0]}–{s['local'][i][1]}** {me['name']} time, i.e. "
                 + ", ".join(f"{s['local'][rows.index(r)][0]}–{s['local'][rows.index(r)][1]} in {r['name']}"
                             for r in others) + ".",
             )  # fmt: skip
@@ -1588,13 +1594,24 @@ class _DemoRun:
             i = rows.index(me)
             s = w["wide"][0]
             text = self.t(
-                "Aucun créneau commun aux heures de bureau. Le meilleur compromis : "
+                f"Aucun créneau commun aux heures de bureau{on_fr}. Le meilleur compromis : "
                 f"**{s['local'][i][0]}–{s['local'][i][1]}** heure de {me['name']}, soit "
                 + ", ".join(f"{s['local'][rows.index(r)][0]} à {r['name']}" for r in others) + ".",
-                "No common office-hours slot. The best compromise: "
+                f"No common office-hours slot{on_en}. The best compromise: "
                 f"**{s['local'][i][0]}–{s['local'][i][1]}** {me['name']} time, i.e. "
                 + ", ".join(f"{s['local'][rows.index(r)][0]} in {r['name']}" for r in others) + ".",
             )  # fmt: skip
+        elif w.get("mode") == "slot" and d and d.weekday() >= 5:
+            text = self.t(
+                f"Le {clock.day_label(d, 'fr')} tombe un week-end : aucune heure de bureau ce jour-là. Demandez-moi "
+                "un jour de semaine.",
+                f"{clock.day_label(d, 'en')} is at the weekend: no office hours that day. Ask me for a weekday.",
+            )
+        elif w.get("mode") == "slot" and d:
+            text = self.t(
+                f"Aucun créneau commun{on_fr}, même entre 7 h et 21 h : les fuseaux sont trop éloignés.",
+                f"No common slot{on_en}, even between 7am and 9pm: the zones are too far apart.",
+            )
         else:
             text = self.t(
                 "Il est " + ", ".join(f"**{r['local'][11:]}** à {r['name']}" for r in others or rows) + ".",

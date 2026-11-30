@@ -435,6 +435,17 @@ def clock_items(rng):
             None,
             _lab([_m("clock", cities=[a, b], mode="offset")]),
         )
+    # a slot on a day the user names: the same decision (the harness reads the day from the words for the board)
+    for day in ("jeudi prochain", "demain", "le 15/12", "mardi", "le 3 décembre", "vendredi prochain"):
+        for _ in range(6):
+            a, b = rng.sample(CITIES_FR, 2)
+            lab = _lab([_m("clock", cities=[a, b], mode="slot")])
+            yield "cl8", "fr", f"créneau commun entre {a} et {b} {day}", None, lab
+            yield "cl9", "fr", f"quel créneau pour une visio entre {a} et {b} {day} ?", None, lab
+    for day in ("next Monday", "tomorrow", "on December 3", "on Thursday"):
+        for _ in range(6):
+            a, b = rng.sample(CITIES_EN, 2)
+            yield "cle4", "en", f"best meeting time between {a} and {b} {day}", None, _lab([_m("clock", cities=[a, b], mode="slot")])  # fmt: skip
     for c in CITIES_EN:
         yield "cle1", "en", f"what time is it in {c}?", None, _lab([_m("clock", cities=[c], mode="time")])
         b = rng.choice([x for x in CITIES_EN if x != c])
