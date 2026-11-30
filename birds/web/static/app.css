@@ -7527,6 +7527,27 @@ ol.a4-list > li::before {
   outline: 1px dashed var(--accent);
   outline-offset: -4px;
 }
+.od-day.is-out {
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  font-weight: 400;
+  opacity: 0.45;
+}
+.od-months {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 12px 28px;
+  align-items: start;
+}
+.od-range-split {
+  margin: -4px 0 0;
+  font-size: 0.84rem;
+}
+.od-range-none {
+  margin: 0;
+  font-size: 0.86rem;
+}
 .od-legend {
   display: flex;
   flex-wrap: wrap;

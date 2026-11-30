@@ -879,6 +879,18 @@ OD_NEG = [  # (template id, text): the words of a card in writing, a how-to or t
     ("odne4", "draft a message to parents about the Easter school holidays"),
     ("odne4", "best ski resorts for the February school holidays"),
 ]  # fmt: skip
+# spans of dates for « jours ouvrés entre … et … » (work_calendar with « until »)
+OD_SPANS = (("2027-03-03", "2027-04-17"), ("2026-12-20", "2027-01-05"), ("2027-05-03", "2027-05-28"),
+            ("2027-06-14", "2027-09-30"), ("2027-01-04", "2027-01-29"), ("2027-10-18", "2027-11-12"))  # fmt: skip
+_FR_MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+              "novembre", "décembre")  # fmt: skip
+
+
+def _fr_date(iso: str) -> str:
+    y, mo, d = (int(x) for x in iso.split("-"))
+    return f"{'1er' if d == 1 else d} {_FR_MONTHS[mo - 1]} {y}"
+
+
 # school holidays (work_calendar with « school »): (words, month), zones, school years, places (words, argument)
 OD_BREAKS = [("de février", "02"), ("d'hiver", "02"), ("de printemps", "04"), ("de Pâques", "04"),
              ("de la Toussaint", "10"), ("de Noël", "12"), ("d'été", "07")]  # fmt: skip
@@ -942,6 +954,15 @@ def opendata(rng):
         m = _m("work_calendar", period="2026-12-03", add_days=n)
         yield "od7", "fr", f"J+{n} ouvrés à partir du 2026-12-03", None, _lab([m], native=m)
         yield "od8", "fr", f"quelle date à {n} jours ouvrés du 2026-12-03 ?", None, _lab([m], native=m)
+    # the working days between two dates (« until », both ends counted): ISO, numeric and written dates, EN
+    for a_, b_ in OD_SPANS:
+        m = _m("work_calendar", period=a_, until=b_)
+        fa, fb = _fr_date(a_), _fr_date(b_)
+        yield "od7r", "fr", f"combien de jours ouvrés entre le {fa} et le {fb} ?", None, _lab([m], native=m)
+        yield "od8r", "fr", f"nombre de jours ouvrés du {a_} au {b_}", None, _lab([m], native=m)
+        yield "od9r", "fr", f"calcule les jours ouvrés entre le {a_[8:]}/{a_[5:7]}/{a_[:4]} et le {b_[8:]}/{b_[5:7]}/{b_[:4]}", None, _lab([m], native=m)  # fmt: skip
+        yield "ode3r", "en", f"how many working days between {a_} and {b_}?", None, _lab([m], native=m)
+        yield "ode4r", "en", f"count the business days from {a_} to {b_}", None, _lab([m], native=m)
     for e in OD_ENTITIES:
         name = re.sub(r"^(?:l'|le |la |les )", "", e)
         m = _m("lookup_entity", name=name)

@@ -27,6 +27,11 @@ const CASES = {
   doi: { ask: "vérifie ce DOI 10.1038/nature14539", sel: ".widget-papers", source: /Crossref/ },
   commune: { ask: "code postal de Roubaix", sel: ".widget-commune", source: /geo\.api\.gouv\.fr/, next: true },
   address: { ask: "normalise cette adresse : 20 av de segur paris", sel: ".widget-commune", source: /Adresse/ },
+  // the working days between two dates (« until »): two month grids, the split of the days, next asks
+  range: { ask: "combien de jours ouvrés entre le 3 mars et le 17 avril 2027 ?", sel: ".widget-calendar", source: /calendrier\.api\.gouv\.fr/, next: true, has: ["32", "jours ouvrés", "46 jours calendaires", "Lundi de Pâques"] },
+  "range-year": { ask: "combien de jours ouvrés entre le 20 décembre 2026 et le 5 janvier 2027 ?", sel: ".widget-calendar", source: /calendrier/, has: ["10", "Jour de Noël", "1er janvier"] },
+  "range-en": { ask: "how many working days between March 3 and April 17, 2027?", sel: ".widget-calendar", source: /calendrier/, lang: "en", has: ["32", "working days", "both included"] },
+  "no-range": { ask: "combien de jours entre le 3 mars et le 17 avril 2027 ?", none: true },
   // school holidays (work_calendar « school », data.education.gouv.fr) and their .ics export
   school: { ask: "vacances de février zone B", sel: ".widget-calendar", source: /data\.education\.gouv\.fr/, next: true, ics: /SUMMARY:Vacances d'Hiver/ },
   "school-year": { ask: "vacances scolaires 2026-2027", sel: ".widget-calendar", source: /data\.education\.gouv\.fr/, ics: /SUMMARY:Vacances de Noël \(Zone A\\, Zone B\\, Zone C\)/ },
@@ -53,7 +58,7 @@ async function open(browser, { width, scheme, lang }) {
     viewport: { width, height: 2400 }, // tall: a whole card fits above the composer in its screenshot
     colorScheme: scheme,
     locale: lang === "en" ? "en-GB" : "fr-FR",
-    deviceScaleFactor: width < 500 ? 2 : 1,
+    deviceScaleFactor: process.env.DSF ? Number(process.env.DSF) : width < 500 ? 2 : 1,
   });
   const page = await ctx.newPage();
   page.errors = [];
@@ -100,6 +105,7 @@ async function run(browser, name, c, width, scheme) {
     const host = c.sel === ".od-chart-src" ? page.locator(".chart-card").last() : card;
     const text = await host.innerText();
     check(c.source.test(text), `${label}: source named`);
+    for (const piece of c.has || []) check(text.includes(piece), `${label}: card says « ${piece} »`);
     // the source line names the provider AND links its licence: two links at least
     const foot = host.locator(".od-source, .od-chart-src").last();
     const links = await foot.locator("a[href]").count();

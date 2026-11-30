@@ -238,6 +238,63 @@ def test_no_country_is_filled_in_when_the_user_named_none():
     assert _ask("évolution du chômage en France depuis 2015")[1]["places"] == "France"
 
 
+def test_working_days_between_two_dates_both_ends_counted_holidays_taken_out():
+    """3 March to 17 April 2027: 46 days, 33 weekdays, Easter Monday (29 March) off -> 32 jours ouvrés."""
+    text, ctx = _run("work_calendar", {"period": "2027-03-03", "until": "2027-04-17"})
+    w = ctx.step_info["widget"]
+    assert w["mode"] == "range" and w["range"] == {"start": "2027-03-03", "end": "2027-04-17"}
+    assert w["counts"] == {"days": 46, "workdays": 32, "workable": 39, "weekend": 13, "holidays_weekday": 1}
+    assert [h["d"] for h in w["holidays"]] == ["2027-03-29"]
+    assert "32 jours ouvrés" in text and "Lundi de Pâques (2027-03-29)" in text and "inclus" in text
+    assert w["source"]["label"] == "calendrier.api.gouv.fr" and w["license"]["label"] == "Licence Ouverte 2.0"
+    # across the new year (two holiday tables), in English, the dates given backwards, a single day
+    text, ctx = _run("work_calendar", {"period": "2027-01-05", "until": "2026-12-20"}, lang="en")
+    w = ctx.step_info["widget"]
+    assert w["range"] == {"start": "2026-12-20", "end": "2027-01-05"} and w["year"] == 2026
+    assert w["counts"]["workdays"] == 10 and [h["d"] for h in w["holidays"]] == ["2026-12-25", "2027-01-01"]
+    assert "10 working days" in text and "both included" in text
+    one = _run("work_calendar", {"period": "2027-05-08", "until": "2027-05-08"})[1].step_info["widget"]
+    assert one["counts"]["workdays"] == 0 and one["counts"]["holidays_weekday"] == 0  # a Saturday, a holiday
+    # a month as the end is its last day; more than three years is refused, never counted approximately
+    assert _run("work_calendar", {"period": "2027-05-03", "until": "2027-06"})[1].step_info["widget"]["range"]["end"] == "2027-06-30"
+    with pytest.raises(ToolError, match="three years"):
+        _run("work_calendar", {"period": "2026-01-01", "until": "2029-06-01"})
+    # add_days wins over until (a deadline is one answer), school holidays keep their own card
+    assert _run("work_calendar", {"period": "2026-12-03", "add_days": 30, "until": "2027-04-17"})[1].step_info["widget"]["mode"] == "deadline"
+
+
+def test_a_range_is_read_from_the_users_words_and_only_with_working_days():
+    def ask(q, lang="fr"):
+        return next((i.args for i in opendata_intents.detect(q, False, lang, today=OD.TODAY) if i.args), None)
+
+    assert ask("combien de jours ouvrés entre le 3 mars et le 17 avril 2027 ?") == {
+        "period": "2027-03-03", "until": "2027-04-17", "zone": "metropole"}  # fmt: skip
+    assert ask("nombre de jours ouvrés du 1er au 20 mai 2027")["until"] == "2027-05-20"
+    assert ask("how many working days between March 3 and April 17, 2027?", "en")["period"] == "2027-03-03"
+    assert ask("combien de jours ouvrables entre le 02/01/2027 et le 15/02/2027")["until"] == "2027-02-15"
+    # no year: the next dates to come, the second after the first (20 December -> 5 January of the next year)
+    span = ask("combien de jours ouvrés entre le 20 décembre et le 5 janvier")
+    assert date.fromisoformat(span["until"]).year == date.fromisoformat(span["period"]).year + 1
+    # « avant le » stops the day before, « d'ici le » counts the day; both start today
+    assert ask("il reste combien de jours ouvrés avant le 24 décembre ?") == {
+        "period": OD.TODAY.isoformat(), "until": f"{OD.TODAY.year}-12-23", "zone": "metropole"}  # fmt: skip
+    assert ask("combien de jours ouvrés d'ici le 24 décembre ?")["until"] == f"{OD.TODAY.year}-12-24"
+    assert ask("combien de jours ouvrés entre le 1er mai 2027 et le 8 mai 2027 en Alsace")["zone"] == "alsace-moselle"
+    # a whole month stays the month card; a statement, a span of eight years, the user's own leave: nothing
+    assert ask("combien de jours ouvrés entre le 1er et le 31 mars 2027") == {"period": "2027-03", "zone": "metropole"}
+    for q in ("on livre entre le 3 et le 17 mars, en jours ouvrés",
+              "combien de jours ouvrés entre le 1er janvier 2020 et le 31 décembre 2027",
+              "combien de jours ouvrés de congés me reste-t-il entre le 3 mars et le 17 avril ?",
+              "combien de jours entre le 3 mars et le 17 avril 2027 ?"):  # fmt: skip
+        assert ask(q) is None, q
+    # the router's grounding: a range needs the words « jours ouvrés », and a real end date
+    call = R.Call("work_calendar", {"period": "2027-03-03", "until": "2027-04-17"})
+    assert opendata_route.ground(call, "combien de jours ouvrés entre le 3 mars et le 17 avril 2027 ?", "") == ""
+    assert "working days" in opendata_route.ground(call, "combien de jours entre le 3 mars et le 17 avril 2027 ?", "")
+    bad = R.Call("work_calendar", {"period": "2027-03-03", "until": "bientôt"})
+    assert "until" in opendata_route.ground(bad, "combien de jours ouvrés entre le 3 mars 2027 et bientôt", "")
+
+
 def test_a_bare_j_plus_n_is_never_counted_in_working_days():
     """« J+30 sur la facture du 3 décembre » is 2 January 2027 in calendar days, not 18 January in working days."""
     ask = "Calcule J+30 sur la facture du 3 décembre"

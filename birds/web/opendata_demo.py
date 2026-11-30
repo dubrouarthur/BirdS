@@ -140,6 +140,19 @@ def _calendar(w: dict, lang: str) -> str:
             f"**{len(hol)} public holidays** in {w['year']} ({zone}), for {c.get('workdays')} working days in the "
             f"year [1]. The first ones: {firsts}. The full list is in the card.",
         )
+    if w.get("mode") == "range" and w.get("range"):
+        r = w["range"]
+        off = [h for h in hol if not h.get("regional") and h.get("wd", 0) < 5]
+        names = ", ".join(f"{h['name']} ({_day(h['d'], lang)})" for h in off)
+        return _t(
+            lang,
+            f"Du {_day(r['start'], lang)} au {_day(r['end'], lang)} inclus ({zone}), on compte **{c.get('workdays')} "
+            f"jours ouvrés** et {c.get('workable')} jours ouvrables, sur {c.get('days')} jours calendaires [1]. "
+            + (f"Jours fériés retirés : {names}." if names else "Aucun jour férié en semaine sur la période."),
+            f"From {_day(r['start'], lang)} to {_day(r['end'], lang)}, both included ({zone}), there are "
+            f"**{c.get('workdays')} working days** out of {c.get('days')} calendar days [1]. "
+            + (f"Holidays taken out: {names}." if names else "No weekday holiday in the period."),
+        )
     if w.get("mode") == "deadline" and w.get("deadline"):
         d = w["deadline"]
         return _t(lang, f"{d['days']} jours ouvrés après le {_day(d['start'], lang)} : **{_day(d['end'], lang)}** [1].",

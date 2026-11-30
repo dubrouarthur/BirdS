@@ -30,6 +30,14 @@ export const OPENDATA_STRINGS = {
     "cal.weekend": "Week-end",
     "cal.workday": "Jour ouvré",
     "cal.deadline": "{n} jours ouvrés après le {start}",
+    "cal.range": "Du {start} au {end} inclus",
+    "cal.range.days": "{n} jours calendaires",
+    "cal.range.weekend": "{n} de week-end",
+    "cal.range.off": "{n} fériés en semaine",
+    "cal.range.off1": "1 férié en semaine",
+    "cal.range.copy": "Copier le décompte",
+    "cal.legend.bounds": "début et fin",
+    "ask.work.deadline": "J+{n} ouvrés à partir du {start}",
     "cal.skipped": "Fériés sautés",
     "cal.none": "Aucun jour férié sur la période",
     "cal.copy": "Copier la date",
@@ -141,6 +149,14 @@ export const OPENDATA_STRINGS = {
     "cal.weekend": "Weekend",
     "cal.workday": "Working day",
     "cal.deadline": "{n} working days after {start}",
+    "cal.range": "From {start} to {end}, both included",
+    "cal.range.days": "{n} calendar days",
+    "cal.range.weekend": "{n} weekend days",
+    "cal.range.off": "{n} weekday holidays",
+    "cal.range.off1": "1 weekday holiday",
+    "cal.range.copy": "Copy the count",
+    "cal.legend.bounds": "first and last day",
+    "ask.work.deadline": "{n} working days from {start}",
     "cal.skipped": "Holidays skipped",
     "cal.none": "No public holiday in between",
     "cal.copy": "Copy the date",
@@ -349,6 +365,12 @@ export function calendarAsks(w) {
     ];
   }
   const m = Number(w.month) || 1;
+  if (w.mode === "range" && w.range)
+    return [
+      tt("ask.work.deadline", { n: 30, start: fmtDay(w.range.start) }),
+      tt("ask.work.month", { month: monthName(y, m) }),
+      tt("ask.hol.year", { year: y, zone }),
+    ];
   const [ny, nm] = m === 12 ? [y + 1, 1] : [y, m + 1];
   return [
     tt("ask.hol.year", { year: y, zone }),
@@ -519,17 +541,47 @@ function kpis(c) {
   );
 }
 
-function legend(withTarget) {
+function legend(withTarget, label = "cal.legend.target") {
   return h(
     "p",
     { class: "od-legend muted", "aria-hidden": "true" },
     h("span", { class: "od-swatch is-holiday" }),
     tt("cal.legend.holiday"),
-    withTarget && [
-      h("span", { class: "od-swatch is-target" }),
-      tt("cal.legend.target"),
-    ],
+    withTarget && [h("span", { class: "od-swatch is-target" }), tt(label)],
   );
+}
+
+/** The months a range covers (at most two are drawn) and, for their grids, the days outside it. */
+export function rangeMonths(start, end) {
+  const a = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(start || ""));
+  const b = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(end || ""));
+  if (!a || !b || start > end) return { months: [], marks: {} };
+  const span = (+b[1] - +a[1]) * 12 + (+b[2] - +a[2]);
+  if (span > 1) return { months: [], marks: {} };
+  const months = [[+a[1], +a[2]]];
+  if (span === 1) months.push([+b[1], +b[2]]);
+  const marks = {};
+  for (const [y, m] of months) {
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    for (let d = 1; d <= last; d++) {
+      const k = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      if (k < start || k > end) marks[k] = "is-out";
+    }
+  }
+  marks[start] = "is-target";
+  marks[end] = "is-target";
+  return { months, marks };
+}
+
+/** « 46 jours calendaires · 14 de week-end · 1 férié en semaine »: where the days of a range went. */
+export function rangeSplit(c) {
+  if (!c) return "";
+  const off = Number(c.holidays_weekday) || 0;
+  return [
+    tt("cal.range.days", { n: fmtInt(c.days) }),
+    tt("cal.range.weekend", { n: fmtInt(c.weekend) }),
+    off === 1 ? tt("cal.range.off1") : tt("cal.range.off", { n: off }),
+  ].join(" · ");
 }
 
 // ------------------------------------------------------------------ school holidays (work_calendar « school »)
@@ -843,7 +895,37 @@ function renderCalendar(w) {
       sub && h("p", { class: "muted od-sub", text: sub }),
     );
   let body = [];
-  if (w.mode === "deadline" && w.deadline) {
+  if (w.mode === "range" && w.range && w.counts) {
+    const long = { weekday: "long", day: "numeric", month: "long", year: "numeric" };
+    const title = tt("cal.range", {
+      start: fmtDay(w.range.start, long),
+      end: fmtDay(w.range.end, long),
+    });
+    const { months, marks } = rangeMonths(w.range.start, w.range.end);
+    body = [
+      head(title, zone),
+      kpis(w.counts),
+      h("p", { class: "muted od-range-split num", text: rangeSplit(w.counts) }),
+      months.length
+        ? h(
+            "div",
+            { class: "od-months" },
+            months.map(([y, m]) => monthGrid(y, m, w.holidays, marks)),
+          )
+        : null,
+      months.length ? legend(true, "cal.legend.bounds") : null,
+      holidayList(w),
+      !(w.holidays || []).length &&
+        h("p", { class: "muted od-range-none", text: tt("cal.none") }),
+      h(
+        "p",
+        { class: "place-actions" },
+        button("btn-outline btn-small", "copy", tt("cal.range.copy"), () =>
+          copyText(opendataText(w)),
+        ),
+      ),
+    ];
+  } else if (w.mode === "deadline" && w.deadline) {
     const dl = w.deadline;
     const end = fmtDay(dl.end, {
       weekday: "long",
@@ -942,7 +1024,7 @@ function renderCalendar(w) {
     ...body,
     hasRegional &&
       h("p", { class: "widget-note", text: tt("cal.regional.note") }),
-    w.mode !== "deadline" && w.mode !== "day" && icsAction(w),
+    w.mode !== "deadline" && w.mode !== "day" && w.mode !== "range" && icsAction(w),
     nextSteps(calendarAsks(w)),
     dataFooter(w),
   );
@@ -1498,6 +1580,16 @@ export function opendataText(w, markdown = false) {
   if (w.type === "calendar") {
     if (w.mode === "deadline" && w.deadline)
       return `${tt("cal.deadline", { n: w.deadline.days, start: fmtDay(w.deadline.start) })} : ${fmtDay(w.deadline.end, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}\n${src()}`;
+    if (w.mode === "range" && w.range && w.counts)
+      return [
+        `${tt("cal.range", { start: fmtDay(w.range.start), end: fmtDay(w.range.end) })} (${w.zone?.label || ""})`,
+        `${w.counts.workdays} ${tt("cal.workdays")} · ${w.counts.workable} ${tt("cal.workable")}`,
+        rangeSplit(w.counts),
+        ...(w.holidays || []).map(
+          (x) => `${x.d} ${x.name}${x.regional ? ` (${tt("cal.regional")})` : ""}`,
+        ),
+        src(),
+      ].join("\n");
     if (w.mode === "day" && w.day)
       return `${fmtDay(w.day.d, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}${w.day.holiday ? ` — ${w.day.holiday}` : ""}\n${src()}`;
     const lines = (w.holidays || []).map(

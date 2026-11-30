@@ -55,6 +55,14 @@ def ground(call, text: str, context: str) -> str:
             return "period is not a year, a month or a date"
         if a.get("add_days") and not O._WORKDAYS.search(src):
             return "working days not in the user's words"  # a bare « J+30 » counts calendar days
+        if str(a.get("until") or "").strip():  # the working days between two dates
+            try:
+                if cal.parse_period(str(a["until"]), date.today())[0] != "day":
+                    raise ValueError
+            except Exception:
+                return "until is not a date"
+            if not O._WORKDAYS.search(src):
+                return "working days not in the user's words"  # « combien de jours entre… »: calendar days, a sum
         z = str(a.get("zone") or "")
         if z and cal.zone_of(z) not in ("metropole", "") and cal.zone_of(z) != cal.zone_of(O._zone_words(src)):
             if not _grounded(z, src):

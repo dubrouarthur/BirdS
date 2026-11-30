@@ -12,6 +12,8 @@ import {
   entityAsks,
   monthWeeks,
   opendataText,
+  rangeMonths,
+  rangeSplit,
   tt,
 } from "../../birds/web/static/opendata.js";
 
@@ -141,5 +143,47 @@ test("public holidays become one-day events; a card without days gives none; bad
   assert.ok(!none.includes("BEGIN:VEVENT"));
   state.prefs.lang = "en";
   assert.match(calendarEvents({ ...w, zone: { code: "DE", label: "Germany" } })[0].description, /^Germany\. Source: /);
+  state.prefs.lang = "fr";
+});
+
+test("a range of dates: the months drawn, the days outside it, the split of its days, its copy and next asks", () => {
+  state.prefs.lang = "fr";
+  const two = rangeMonths("2027-03-03", "2027-04-17");
+  assert.deepEqual(two.months, [[2027, 3], [2027, 4]]);
+  assert.equal(two.marks["2027-03-02"], "is-out");
+  assert.equal(two.marks["2027-03-03"], "is-target");
+  assert.equal(two.marks["2027-03-15"], undefined);
+  assert.equal(two.marks["2027-04-17"], "is-target");
+  assert.equal(two.marks["2027-04-18"], "is-out");
+  // across the new year; one month; three months or a wrong span: no grid, the figures and the list stay
+  assert.deepEqual(rangeMonths("2026-12-20", "2027-01-05").months, [[2026, 12], [2027, 1]]);
+  assert.deepEqual(rangeMonths("2027-05-08", "2027-05-08").months, [[2027, 5]]);
+  assert.deepEqual(rangeMonths("2027-06-14", "2027-09-30").months, []);
+  assert.deepEqual(rangeMonths("2027-04-17", "2027-03-03").months, []);
+  assert.deepEqual(rangeMonths("demain", "").months, []);
+  const counts = { days: 46, workdays: 32, workable: 39, weekend: 13, holidays_weekday: 1 };
+  assert.equal(rangeSplit(counts), "46 jours calendaires · 13 de week-end · 1 férié en semaine");
+  assert.equal(rangeSplit({ ...counts, holidays_weekday: 0 }), "46 jours calendaires · 13 de week-end · 0 fériés en semaine");
+  assert.equal(rangeSplit(null), "");
+  const w = {
+    type: "calendar", mode: "range", year: 2027, month: 3, zone: { code: "metropole", label: "France métropolitaine" },
+    range: { start: "2027-03-03", end: "2027-04-17" }, counts,
+    holidays: [{ d: "2027-03-29", name: "Lundi de Pâques", wd: 0, regional: false }],
+    source: { label: "calendrier.api.gouv.fr", url: "https://calendrier.api.gouv.fr/jours-feries/" },
+    license: { label: "Licence Ouverte 2.0", url: "https://www.etalab.gouv.fr/licence-ouverte-open-licence/" },
+  }; // prettier-ignore
+  const text = opendataText(w);
+  assert.match(text, /^Du 3 mars 2027 au 17 avril 2027 inclus \(France métropolitaine\)\n32 jours ouvrés · 39 jours ouvrables\n/);
+  assert.match(text, /2027-03-29 Lundi de Pâques/);
+  assert.match(text, /calendrier\.api\.gouv\.fr/);
+  assert.deepEqual(calendarAsks(w), [
+    "J+30 ouvrés à partir du 3 mars 2027",
+    "Combien de jours ouvrés en mars 2027 ?",
+    "Jours fériés 2027",
+  ]);
+  state.prefs.lang = "en";
+  assert.equal(rangeSplit(counts), "46 calendar days · 13 weekend days · 1 weekday holiday");
+  assert.match(opendataText(w), /both included \(France métropolitaine\)\n32 working days/);
+  assert.match(calendarAsks(w)[0], /^30 working days from /);
   state.prefs.lang = "fr";
 });

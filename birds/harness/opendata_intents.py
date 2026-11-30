@@ -10,7 +10,7 @@ scripts/trigger_bench.py (families opendata_*) and tests/test_opendata.py. Pure 
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from birds.harness.intents import FIRST_NAMES, Intent, known_place
 from birds.harness.tools.opendata import calendar as cal
@@ -124,6 +124,53 @@ def _iso(d: str, today: date) -> str:
     return day.isoformat() if day else ""
 
 
+_DAY1 = r"(?:le\s+|the\s+)?(?:1er|\d{1,2})(?:st|nd|rd|th)?"
+_RX_RANGE = re.compile(
+    rf"\b(?:entre|between|du|from)\s+(?:le\s+|the\s+)?(?P<a>{_DATE}|{_DAY1})\s+(?:et|and|au|to|until)\s+"
+    rf"(?:le\s+|the\s+)?(?P<b>{_DATE})", re.I)  # fmt: skip
+_RX_UNTIL = re.compile(
+    rf"\b(?:(?P<x>avant|before)|d'ici(?:\s+au)?|jusqu'au|jusqu'[àa]|until|up\s+to)\s+(?:le\s+|the\s+)?(?P<b>{_DATE})",
+    re.I)  # fmt: skip
+_RX_HAS_YEAR = re.compile(r"(?:19|20)\d\d|/\d{2}$")
+
+
+def _date(d: str, today: date) -> date:
+    return date.fromisoformat(_iso(d, today))  # ValueError when the words are not a date
+
+
+def _span(t: str, today: date) -> tuple[date, date] | None:
+    """The two dates of « entre le 3 mars et le 17 avril 2027 », « du 1er au 20 mai », « d'ici le 24 décembre »
+    (from today), « avant le 24 décembre » (the day before). A first date without a year or a month takes the
+    second one's; the earlier date always comes first."""
+    m = _RX_RANGE.search(t)
+    if m:
+        a, b = m.group("a"), m.group("b")
+        num = re.fullmatch(r"(?:le\s+|the\s+)?(\d{1,2}|1er)(?:st|nd|rd|th)?", a.strip(), re.I)
+        try:
+            if num:  # « du 1er au 20 mai »: the first day is in the second date's month
+                end = _date(b, today)
+                start = end.replace(day=int(num.group(1).lower().replace("1er", "1")))
+            elif _RX_HAS_YEAR.search(b) and not _RX_HAS_YEAR.search(a):  # « entre le 3 mars et le 17 avril 2027 »
+                end = _date(b, today)
+                start = _date(a, today).replace(year=end.year)
+                if start > end:
+                    start = start.replace(year=end.year - 1)
+            else:  # the second date is the first one to come after the first
+                start = _date(a, today)
+                end = _date(b, start)
+        except (ValueError, TypeError):  # « du 31 au 30 avril », a 29 February of a common year, not a date
+            return None
+        return (start, end) if start <= end else (end, start)
+    m = _RX_UNTIL.search(t)
+    if m:
+        end_iso = _iso(m.group("b"), today)
+        if not end_iso:
+            return None
+        end = date.fromisoformat(end_iso) - timedelta(days=1 if m.group("x") else 0)
+        return (today, end) if end >= today else None
+    return None
+
+
 def calendar(text: str, lang: str = "fr", today: date | None = None) -> Intent | None:
     """« combien de jours ouvrés en mai 2027 », « jours fériés 2027 en Alsace-Moselle », « J+15 ouvrés à partir du
     20 avril », « le 8 mai tombe quel jour », « le 6 janvier est-il férié en Espagne ? »."""
@@ -159,6 +206,17 @@ def calendar(text: str, lang: str = "fr", today: date | None = None) -> Intent |
         return Intent("work_calendar", {"period": iso, "zone": zone}, keep_web=False) if iso else None
     if not (hol or work):
         return None
+    span = _span(t, today) if work else None
+    if span and not re.search(r"\b(?:combien|nombre|how many|count|compte[rz]?|calcul\w*|reste)\b", t, re.I):
+        span = None  # « on livre entre le 3 et le 17 mars, en jours ouvrés »: a statement
+    if span and (span[1] - span[0]).days > cal.MAX_RANGE:
+        return None  # more than three years: no card, the answer says why
+    if span:
+        a, b = span
+        if a.day == 1 and b == cal._month_end(a.year, a.month):  # a whole month: the month card, with its grid
+            return Intent("work_calendar", {"period": f"{a.year}-{a.month:02d}", "zone": zone}, keep_web=False)
+        return Intent("work_calendar", {"period": a.isoformat(), "until": b.isoformat(), "zone": zone},
+                      keep_web=False)  # fmt: skip
     # « combien de jours ouvrés en mai 2027 », « jours fériés de décembre »: a month; else a year (this one)
     mm = _RX_MONTH_YEAR.search(t)
     year_m = _RX_YEAR.search(t)

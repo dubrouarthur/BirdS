@@ -33,6 +33,23 @@ OPENDATA_YES = [
     ("public holidays in Germany in 2027", "work_calendar", {"zone": "DE", "period": "2027"}),
     ("bank holidays in the UK in 2027", "work_calendar", {"zone": "GB", "period": "2027"}),
     ("is May 1st 2027 a public holiday?", "work_calendar", {"period": "2027-05-01"}),
+    # the working days between two dates (« until »): both ends counted
+    ("combien de jours ouvrés entre le 3 mars et le 17 avril 2027 ?", "work_calendar",
+     {"period": "2027-03-03", "until": "2027-04-17"}),
+    ("nombre de jours ouvrés du 1er au 20 mai 2027", "work_calendar", {"period": "2027-05-01", "until": "2027-05-20"}),
+    ("combien de jours ouvrables entre le 02/01/2027 et le 15/02/2027", "work_calendar",
+     {"period": "2027-01-02", "until": "2027-02-15"}),
+    ("calcule le nombre de jours ouvrés entre le 14 juin 2027 et le 30 septembre 2027", "work_calendar",
+     {"period": "2027-06-14", "until": "2027-09-30"}),
+    ("combien de jours ouvrés entre le 20 décembre et le 5 janvier ?", "work_calendar", {"period": "2026-12-20"}),
+    ("il reste combien de jours ouvrés avant le 24 décembre ?", "work_calendar", {"until": "2026-12-23"}),
+    ("combien de jours ouvrés d'ici le 31 janvier 2027 ?", "work_calendar", {"until": "2027-01-31"}),
+    ("combien de jours ouvrés entre le 1er mai 2027 et le 8 mai 2027 en Alsace-Moselle", "work_calendar",
+     {"zone": "alsace-moselle", "until": "2027-05-08"}),
+    ("how many working days between March 3 and April 17, 2027?", "work_calendar",
+     {"period": "2027-03-03", "until": "2027-04-17"}),
+    ("how many business days from 2027-01-04 to 2027-01-29?", "work_calendar",
+     {"period": "2027-01-04", "until": "2027-01-29"}),
     ("how many working days in June 2027?", "work_calendar", {"period": "2027-06"}),
     # school holidays (data.education.gouv.fr, fr-en-calendrier-scolaire): work_calendar with « school »
     ("vacances de février zone B", "work_calendar", {"period": "2027-02", "school": "B"}),
@@ -105,6 +122,14 @@ OPENDATA_YES = [
 ]  # fmt: skip
 
 OPENDATA_NO = [
+    # a span of dates without « jours ouvrés », a statement, the user's own leave or project: no calendar card
+    "combien de jours entre le 3 mars et le 17 avril 2027 ?",
+    "on livre entre le 3 et le 17 mars, en jours ouvrés",
+    "combien de jours ouvrés de congés me reste-t-il entre le 3 mars et le 17 avril ?",
+    "combien de jours ouvrés entre le début et la fin de mon contrat ?",
+    "écris une fonction Python qui compte les jours ouvrés entre deux dates",
+    "how many working days are left on my project before March 3?",
+    "le séminaire a lieu du 3 au 5 mars 2027, prépare le programme",
     "rédige un mail pour prévenir l'équipe que le bureau est fermé le jour férié",
     "comment calculer les jours ouvrés dans Excel ?",
     "écris une formule Excel pour compter les jours ouvrés",

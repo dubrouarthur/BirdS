@@ -25,8 +25,8 @@ OPENDATA_SCHEMAS: list[dict] = [
     _fn(
         "work_calendar",
         "Public holidays and working days (France and its zones from calendrier.api.gouv.fr, other countries from "
-        "Nager.Date): the holidays of a year or month with the number of working days, the weekday of a date, or "
-        "the date N working days after a date. With school: the French school holidays (Ministry of Education) of "
+        "Nager.Date): the holidays of a year or month with the number of working days, the weekday of a date, "
+        "the date N working days after a date, or the working days between two dates (until). With school: the French school holidays (Ministry of Education) of "
         "zones A, B, C, Corsica, an overseas territory or an academy.",
         {
             "period": {
@@ -39,6 +39,8 @@ OPENDATA_SCHEMAS: list[dict] = [
                 "description": "Optional: metropole (default), alsace-moselle, a DOM, or a country, e.g. DE.",
             },
             "add_days": {"type": "number", "description": "Optional: working days to add to the date."},
+            "until": {**_S, "description": "Optional: an end date (2027-04-17); counts the working days from the "
+                      "period's date to it, both included."},
             "school": {
                 **_S,
                 "description": "Optional: school holidays of A, B, C (comma separated), Corse, a DOM or an academy "

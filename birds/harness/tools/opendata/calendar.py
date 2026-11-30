@@ -1,9 +1,10 @@
 """work_calendar: public holidays and working days, and school holidays (school.py, school_card.py). France (and its
 overseas zones, Alsace-Moselle) from calendrier.api.gouv.fr (DINUM, Licence Ouverte 2.0); other countries from Nager.Date (MIT, free public API).
 
-Three answers from one tool: the holidays of a year or a month with the number of working days (jours ouvrés:
+Four answers from one tool: the holidays of a year or a month with the number of working days (jours ouvrés:
 Monday to Friday, holidays excluded; jours ouvrables: Monday to Saturday), the weekday of a date and whether it is
-a holiday, or a deadline N working days after a date. Every holiday comes from the provider's table; the counting
+a holiday, a deadline N working days after a date, or the working days between two dates (``until``, both ends
+counted). Every holiday comes from the provider's table; the counting
 is plain calendar arithmetic done here, never by the model.
 """
 
@@ -25,6 +26,7 @@ NAGER_URL = "https://date.nager.at/api/v3/PublicHolidays/{year}/{cc}"
 NAGER_PAGE = "https://date.nager.at/"
 NAGER_LICENSE = ("MIT", "https://github.com/nager/Nager.Date/blob/main/LICENSE.md")
 MAX_ADD = 400  # working days added to a date (more than a year and a half)
+MAX_RANGE = 1100  # days between two dates (three years: at most four holiday tables)
 
 FR_ZONES = {
     "metropole": ("France métropolitaine", "Metropolitan France"),
@@ -305,6 +307,17 @@ def work_calendar(args: dict, ctx) -> str:
     add = None if add in (None, "") else int(float(add))
     if add is not None and not 0 < add <= MAX_ADD:
         raise ToolError(f"add_days must be between 1 and {MAX_ADD}")
+    until = str(args.get("until") or "").strip() if add is None else ""
+    span = None
+    if until:  # the working days between two dates: both ends counted, the card says so
+        first = day or date(year, month or 1, 1)
+        k2, y2, m2, d2 = parse_period(until, first)
+        last = d2 or (_month_end(y2, m2) if m2 else date(y2, 12, 31))
+        if last < first:
+            first, last = last, first
+        if (last - first).days > MAX_RANGE:
+            raise ToolError("the two dates are more than three years apart: give a shorter period; say so")
+        span, year = (first, last), first.year
     cache: dict[int, dict] = {}
 
     def table_for(y: int) -> dict:
@@ -331,7 +344,26 @@ def work_calendar(args: dict, ctx) -> str:
                     out.append({"d": k, "name": h["name"], "alt": alt, "wd": d.weekday(), "regional": h["regional"]})
         return out[:40]
 
-    if add is not None:
+    if span:
+        first, last = span
+        merged: dict = {}
+        for y in range(first.year, last.year + 1):
+            merged |= table_for(y)
+        c = counts(first, last, merged)
+        hol = rows(first, last)
+        w |= {"mode": "range", "month": first.month, "range": {"start": first.isoformat(), "end": last.isoformat()},
+              "holidays": hol, "counts": c}  # fmt: skip
+        off = [r for r in hol if not r["regional"] and r["wd"] < 5]
+        hs = ", ".join(f"{r['name']} ({r['d']})" for r in off)
+        facts = ((f"Du {_dname(first, lang)} au {_dname(last, lang)} inclus ({w['zone']['label']}) : {c['workdays']} "
+                  f"jours ouvrés (lundi-vendredi hors fériés), {c['workable']} jours ouvrables (lundi-samedi hors "
+                  f"fériés), sur {c['days']} jours calendaires ; "
+                  + (f"jours fériés retirés (en semaine) : {hs}" if hs else "aucun jour férié en semaine sur la période"))
+                 if lang == "fr" else
+                 (f"From {_dname(first, lang)} to {_dname(last, lang)}, both included ({w['zone']['label']}): "
+                  f"{c['workdays']} working days (Monday-Friday, holidays excluded) out of {c['days']} calendar days; "
+                  + (f"weekday holidays taken out: {hs}" if hs else "no weekday holiday in the period")))  # fmt: skip
+    elif add is not None:
         start = day or (date(year, month, 1) if month else today)
         end, skipped = add_workdays(start, add, table_for)
         w |= {"mode": "deadline", "year": end.year, "month": end.month,
