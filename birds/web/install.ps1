@@ -26,7 +26,14 @@ $BirdHome = Join-Path $HOME '.bird'
 $Repo = if ($env:BIRD_REPO) { $env:BIRD_REPO } else { 'https://github.com/dubrouarthur/BirdS.git' }
 $Ref = if ($env:BIRD_REF) { $env:BIRD_REF } else { 'ccr-f7b26c02-9v78gg' }
 $Url = "http://127.0.0.1:$Port/"
-$WebLink = if ($Port -eq 8765) { "$Site/#bird-local=$Port" } else { $Url }  # le chat web n'atteint que le port par défaut
+# the chat already paired with this machine: bird_local.py --link prints it with the pairing secret in its fragment
+# (never sent to a server), read from the 0600 file, never from a log; on another port than 8765, the page served here
+function Get-BirdLink($out) {
+  $line = (@($out) | Where-Object { $_ } | Select-Object -Last 1)
+  if ($line) { $line = "$line".Trim() }
+  if ($line -match '^(https://[^\s#]+/#bird-local=\d+:[A-Za-z0-9]+|http://127\.0\.0\.1:\d+/#pair=[A-Za-z0-9]+)$') { return $line }
+  return $Url
+}
 
 function Say($m) { Write-Host "› $m" -ForegroundColor Cyan }
 function Ok($m) { Write-Host "✓ $m" -ForegroundColor Green }
@@ -108,7 +115,6 @@ param([string]$Command = 'help', [switch]$Pause)
 $ErrorActionPreference = 'Continue'
 $Mode = '__MODE__'
 $Port = __PORT__
-$WebLink = '__WEBLINK__'
 $Base = '__BASE__'
 $BirdHome = $PSScriptRoot
 $Url = "http://127.0.0.1:$Port/"
@@ -127,6 +133,22 @@ function Invoke-Wsl([string]$sub) {
   $env:WSLENV = (@($env:WSLENV) + 'BIRD_NO_BROWSER/u' | Where-Object { $_ }) -join ':'
   & wsl.exe -e sh -c "sh ~/.bird/bird $sub"
   $script:rc = $LASTEXITCODE
+}
+# the chat already paired with this machine: the pairing secret is read at each use from its file (this user only),
+# never kept in this script; without it (an older Bird local, no file), the page served on this machine
+function Get-Link {
+  $out = $null
+  try {
+    if ($Mode -eq 'wsl') {
+      $out = & wsl.exe -e sh -c "cd ~/.bird/app && ~/.bird/venv/bin/python scripts/bird_local.py --link --port $Port" 2>$null
+    } else {
+      $out = & (Join-Path $BirdHome 'venv\Scripts\python.exe') (Join-Path $BirdHome 'app\scripts\bird_local.py') --link --port "$Port" 2>$null
+    }
+  } catch { $out = $null }
+  $line = (@($out) | Where-Object { $_ } | Select-Object -Last 1)
+  if ($line) { $line = "$line".Trim() }
+  if ($line -match '^(https://[^\s#]+/#bird-local=\d+:[A-Za-z0-9]+|http://127\.0\.0\.1:\d+/#pair=[A-Za-z0-9]+)$') { return $line }
+  return $Url
 }
 function Wait-Up {
   for ($i = 0; $i -lt 60; $i++) { if (Test-Http "$($Url)api/health") { return $true }; Start-Sleep -Seconds 2 }
@@ -158,9 +180,9 @@ function Start-Native {
 $rc = 0
 switch -Regex ($Command) {
   '^(start|demarrer|démarrer)$' {
-    if (Test-Http "$($Url)api/health") { Ok "Bird tourne déjà : $WebLink"; break }
+    if (Test-Http "$($Url)api/health") { Ok "Bird tourne déjà : $(Get-Link)"; break }
     if ($Mode -eq 'wsl') { Invoke-Wsl 'start' } else { $rc = Start-Native }
-    if ($rc -eq 0 -and (Wait-Up)) { Ok "Bird est prêt : $WebLink"; Start-Process $WebLink }
+    if ($rc -eq 0 -and (Wait-Up)) { $WebLink = Get-Link; Ok "Bird est prêt : $WebLink"; Start-Process $WebLink }
     elseif ($rc -eq 0) { Bad "Bird ne répond pas sur $Url. Journaux : ~\.bird\bird.cmd logs"; $rc = 1 }
   }
   '^(stop|arreter|arrêter)$' { if ($Mode -eq 'wsl') { Invoke-Wsl 'stop' } else { $rc = Stop-Native } }
@@ -174,7 +196,7 @@ switch -Regex ($Command) {
     else { Get-Content (Join-Path $Logs 'bird.log'), (Join-Path $Logs 'bird.err.log') -Tail 30 -Wait -ErrorAction SilentlyContinue }
   }
   '^(open|ouvrir)$' {
-    if (Test-Http "$($Url)api/health") { Start-Process $WebLink; Ok "Bird s'ouvre : $WebLink" }
+    if (Test-Http "$($Url)api/health") { $WebLink = Get-Link; Start-Process $WebLink; Ok "Bird s'ouvre : $WebLink" }
     else { Bad 'Bird est arrêté : ~\.bird\bird.cmd start'; $rc = 3 }
   }
   default {
@@ -194,7 +216,7 @@ exit $rc
 '@
 
 function Install-BirdCommand($mode, $base) {
-  $cli = $BirdCli.Replace('__MODE__', $mode).Replace('__PORT__', "$Port").Replace('__WEBLINK__', $WebLink.Replace("'", "''")).Replace('__BASE__', "$base".Replace("'", "''"))
+  $cli = $BirdCli.Replace('__MODE__', $mode).Replace('__PORT__', "$Port").Replace('__BASE__', "$base".Replace("'", "''"))
   # UTF-8 with BOM: Windows PowerShell 5.1 reads a BOM-less script in the ANSI code page (accents broken)
   [IO.File]::WriteAllText((Join-Path $BirdHome 'bird.ps1'), $cli, (New-Object System.Text.UTF8Encoding $true))
   $cmd = "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0bird.ps1`" %*`r`n"
@@ -322,6 +344,7 @@ function Install-Bird {
     & wsl.exe -e sh -c "curl -fsSL $Site/install.sh | sh"
     if ($LASTEXITCODE -ne 0) { Fail "L'installation dans WSL a échoué : voir ~/.bird/logs dans WSL." }
     if (-not (Wait-Bird)) { Fail "Bird ne répond pas sur $Url (WSL doit partager localhost : réglage par défaut de WSL 2)." }
+    $WebLink = Get-BirdLink (& wsl.exe -e sh -c 'cd ~/.bird/app && ~/.bird/venv/bin/python scripts/bird_local.py --link --port $BIRD_PORT' 2>$null)
     Install-BirdCommand 'wsl' "http://127.0.0.1:8000/v1"
     New-BirdShortcuts
     Ok "Bird tourne sur votre machine. Le chat s'ouvre, déjà relié à elle : $WebLink"
@@ -385,6 +408,7 @@ function Install-Bird {
   Install-BirdCommand 'windows' $base
   if (-not (Wait-Bird)) { Fail "Bird ne démarre pas. Journal : $err" }
   New-BirdShortcuts
+  $WebLink = Get-BirdLink (& $VPy (Join-Path $App 'scripts\bird_local.py') --link --port "$Port" 2>$null)
   Ok "Bird tourne sur votre machine. Le chat s'ouvre, déjà relié à elle : $WebLink"
   Write-Host ""
   Write-Host "   Arrêter   ~\.bird\bird.cmd stop     ou le raccourci « Arrêter Bird »"

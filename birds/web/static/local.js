@@ -41,21 +41,25 @@ export function installRouting() {
     const routed = L.routeRequest(input, init || {}, ctx);
     return original(routed.input, routed.init);
   };
-  // the hosted chat opened by the installer (#bird-local=PORT, or PORT:CODE with --require-code): connected at once,
-  // nothing to type, the person stays on this page; only the port this deployment's CSP allows
+  // the hosted chat opened by the installer (#bird-local=PORT:SECRET, the pairing secret in the fragment, which no
+  // server sees): connected at once, nothing to type, the person stays on this page; only the port this
+  // deployment's CSP allows. The secret is kept on this device (« Oublier la clé » removes it): Bird local refuses
+  // every call without it, whatever the origin
   const link = L.linkFromHash(location.hash);
   const onThatBird = link && L.isLoopback(location.hostname) && String(link.port) === location.port;
   if (link) {
     history.replaceState(null, "", location.pathname + location.search);
     if (!onThatBird && link.port === localPort()) {
-      // checked before anything changes: the page switches to Bird local (and remembers it) only once it answered
-      if (link.code) localPair.set(link.code, true);
+      // checked before anything changes: the page switches to Bird local (and keeps the link's key) only once it
+      // answered to that key; a crafted link (a mail, another page) never replaces a key that works
+      if (link.code) pendingKey.set(link.code);
       state.localLinkPending = true;
     } else if (!onThatBird) {
       state.localLinkOtherPort = link.port; // this page can only reach the default port: say where Bird is
     }
   }
-  // scripts/bird_local.py opens http://127.0.0.1:8765/#pair=CODE: keep the code for this tab, clean the address bar
+  // scripts/bird_local.py --open-local opens http://127.0.0.1:8765/#pair=SECRET: kept for this tab, the address bar
+  // cleaned at once
   if (L.isLoopback(location.hostname)) {
     const code = L.codeFromHash(location.hash);
     if (code) {
@@ -218,14 +222,55 @@ export const localKnown = () => {
   }
 };
 
-/** Find the local Bird and connect to it, with no code. → "ok" | "code" (started with --require-code) | "missing". */
+// the key of the link just opened (#bird-local=PORT:SECRET), for this tab until Bird local answered to it: kept on
+// the device only once accepted, so a crafted link (a mail, another page) never replaces a key that works
+const PENDING_KEY = "bird.localPairPending";
+const pendingKey = {
+  get() {
+    try {
+      return sessionStorage.getItem(PENDING_KEY);
+    } catch {
+      return null;
+    }
+  },
+  set(value) {
+    try {
+      if (value) sessionStorage.setItem(PENDING_KEY, L.formatCode(value));
+      else sessionStorage.removeItem(PENDING_KEY);
+    } catch {
+      /* storage blocked: the link's key is not kept, the page asks for the link */
+    }
+  },
+};
+
+/** Connect to the local Bird at base: the link's key first, then the one this browser keeps. The key Bird local
+ *  accepts is kept on this device; a refused link key is dropped, the kept key untouched. → L.connect's result. */
+export async function connectKeys(base) {
+  const linkKey = pendingKey.get();
+  const kept = localPair.get();
+  const keys = [...new Set([linkKey, kept].filter(Boolean))];
+  let r = { ok: false, status: "code" };
+  for (const key of keys.length ? keys : [null]) {
+    r = await L.connect(globalThis.fetch, base, { code: key });
+    if (key && key === linkKey && (r.ok || r.status === "code")) pendingKey.set(null); // answered: accepted or not
+    if (r.ok) {
+      if (key && key !== kept) localPair.set(key, true);
+      return r;
+    }
+    if (r.status !== "code") return r; // unreachable or an error: the link's key waits for the next look
+  }
+  return r;
+}
+
+/** Find the local Bird and connect to it with the secret this browser keeps. → "ok" | "code" (no secret here yet, or
+ *  an old one: the page asks for the link) | "missing". */
 export async function useLocal({ onPrefs, quiet = false } = {}) {
   // a phone cannot run Bird local: no look at its network (no local-network permission prompt either); the settings
   // panel says to open the page on a computer (LOC-01; the home tile and the model menu both land here)
   if (L.osOf(globalThis.navigator?.userAgent) === "mobile") return "missing";
   const got = await L.probe(globalThis.fetch, localPort());
   if (got.status !== "found") return "missing";
-  const r = await L.connect(globalThis.fetch, got.base);
+  const r = await connectKeys(got.base);
   if (r.status === "code") return "code";
   if (!r.ok) return "missing";
   state.prefs.mode = "local";
@@ -315,7 +360,7 @@ export function renderLocalStrip({ onPrefs, onSettings } = {}) {
 
 // ------------------------------------------------------------------ Settings → Modèle → Bird local
 
-/** Leave Bird local: the hosted model again. ``forget`` also removes the code from this browser. */
+/** Leave Bird local: the hosted model again. ``forget`` also removes the pairing secret from this browser. */
 export function disconnect(onPrefs, { forget = false } = {}) {
   if (forget) localPair.forget();
   state.prefs.mode = "";
@@ -389,28 +434,25 @@ export function localPanel({ onPrefs }) {
     box.replaceChildren(h("p", { class: "local-searching", role: "status" }, h("span", { class: "spinner", "aria-hidden": "true" }), t("local.searching")));
   };
 
+  // Bird local answers but this browser has no secret for it (a first visit without the installer's link, a new
+  // secret): paste the link once. The secret is never typed; the link the installer opened already did this
   const form = () => {
     const err = h("p", { class: "local-err", id: "local-code-err", role: "alert" });
     const input = h("input", {
       id: "local-code",
       type: "text",
-      inputmode: "text",
-      autocomplete: "one-time-code",
-      autocapitalize: "characters",
+      inputmode: "url",
+      autocomplete: "off",
+      autocapitalize: "off",
       spellcheck: "false",
-      maxlength: "12",
-      placeholder: "ABCD-EFGH",
-      value: localPair.get() || "",
+      placeholder: `${globalThis.location?.origin || "https://www.askbird.io"}/#bird-local=${localPort()}:…`,
       "aria-describedby": "local-code-hint local-code-err",
     });
     input.addEventListener("input", () => {
-      const pos = input.value.length;
-      const next = L.formatCode(input.value);
-      if (next !== input.value && pos >= input.value.length) input.value = next;
       err.textContent = "";
       input.removeAttribute("aria-invalid");
     });
-    const remember = h("input", { type: "checkbox", id: "local-remember", checked: localPair.remembered() });
+    const remember = h("input", { type: "checkbox", id: "local-remember", checked: true });
     const go = h(
       "button",
       { class: "btn btn-primary", type: "submit", "data-act": "local-connect" },
@@ -419,8 +461,7 @@ export function localPanel({ onPrefs }) {
     );
     const f = h(
       "form",
-      { class: "local-form", novalidate: true },
-      h("p", { class: "local-found", "data-local": "found" }, icon("check"), h("span", { text: t("local.found", { host: hostOf(found.base) }) })),
+      { class: "local-form", novalidate: true, "data-local": "pair-form" },
       h(
         "div",
         { class: "field" },
@@ -442,16 +483,18 @@ export function localPanel({ onPrefs }) {
         go.querySelector(".btn-label").textContent = t("local.connect");
         input.focus();
       };
-      if (!L.codeShapeOk(input.value)) return fail("local.err.shape");
+      const secret = L.secretFrom(input.value);
+      if (!secret) return fail("local.err.shape");
       go.disabled = true;
       go.querySelector(".btn-label").textContent = t("local.connecting");
-      const out = await L.pair(globalThis.fetch, found.base, input.value);
+      const out = await L.pair(globalThis.fetch, found.base, secret);
       if (!out.ok) return fail(out.status === "locked" ? "local.err.locked" : out.status === "unreachable" ? "local.err.gone" : "local.err.invalid");
-      localPair.set(input.value, remember.checked);
+      localPair.set(secret, remember.checked);
       state.prefs.mode = "local";
       state.prefs.localBase = found.base;
       state.localHealth = { ...out.info, energy: found.health?.energy, base: found.base };
       state.localPanel = false;
+      markKnown();
       savePrefs();
       toast(t("local.toast.paired"), "ok");
       onPrefs?.();
@@ -463,15 +506,9 @@ export function localPanel({ onPrefs }) {
         "div",
         { class: "local-ok" },
         h("span", { class: "local-ok-mark", "aria-hidden": "true" }, icon("check")),
-        h("div", null, h("strong", { text: t("local.ready.title") }), h("p", { text: t("local.ready.p") })),
+        h("div", null, h("strong", { text: t("local.ready.title") }), h("p", { text: t("local.ready.p", { host: hostOf(found.base) }) })),
       ),
-      h(
-        "div",
-        { class: "local-actions" },
-        h("a", { class: "btn btn-primary", href: `${found.base.replace(/\/$/, "")}/`, target: "_blank", rel: "noopener", "data-act": "local-open" },
-          icon("monitor"), h("span", { class: "btn-label", text: t("local.ready.open") })),  // prettier-ignore
-      ),
-      h("details", { class: "local-manual", open: !!localPair.get() || undefined }, h("summary", { text: t("local.ready.code") }), f),
+      f,
     );
     box.replaceChildren(ready);
   };
@@ -492,7 +529,7 @@ export function localPanel({ onPrefs }) {
     if (shown && !box.isConnected) return;
     if (got.status === "found") {
       found = got;
-      const r = await L.connect(globalThis.fetch, got.base);
+      const r = await connectKeys(got.base);
       if (r.ok) {
         state.prefs.mode = "local";
         state.prefs.localBase = got.base;
@@ -504,7 +541,7 @@ export function localPanel({ onPrefs }) {
         onPrefs?.();
         return;
       }
-      form(); // this Bird asks for its code (--require-code)
+      form(); // no secret for this Bird in this browser yet: paste the link once
       return;
     }
     if (!shown) {
@@ -531,18 +568,18 @@ export function localPanel({ onPrefs }) {
 
 // ------------------------------------------------------------------ the page served by Bird local: pairing
 
-/** On http://127.0.0.1:8765 without the code (opened by hand): ask for it once, in a small dialog. */
+/** On http://127.0.0.1:8765 without the secret (opened by hand): paste the link once, in a small dialog. */
 export function openPairDialog(onDone) {
   if ($("local-pair")) return;
   const err = h("p", { class: "local-err", id: "local-pair-err", role: "alert" });
   const input = h("input", {
     id: "local-pair-code",
     type: "text",
-    autocomplete: "one-time-code",
-    autocapitalize: "characters",
+    inputmode: "url",
+    autocomplete: "off",
+    autocapitalize: "off",
     spellcheck: "false",
-    maxlength: "12",
-    placeholder: "ABCD-EFGH",
+    placeholder: `${location.origin}/#pair=…`,
     "aria-describedby": "local-pair-err",
   });
   const dlg = h(
@@ -555,27 +592,31 @@ export function openPairDialog(onDone) {
         h("strong", { id: "local-pair-title", text: t("local.pair.title") }),
         h("p", { text: t("local.pair.p") }))),  // prettier-ignore
       h("div", { class: "field" }, h("label", { for: "local-pair-code", text: t("local.code") }), input, err),
+      h("p", { class: "hint", text: t("local.pair.hint") }),
       h("div", { class: "local-actions" }, h("button", { class: "btn btn-primary", type: "submit" }, h("span", { class: "btn-label", text: t("local.pair.go") }))),
     ),
   );
   dlg.querySelector("form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!L.codeShapeOk(input.value)) {
+    const secret = L.secretFrom(input.value);
+    if (!secret) {
       err.textContent = t("local.err.shape");
+      input.setAttribute("aria-invalid", "true");
       return;
     }
-    const out = await L.pair(globalThis.fetch, location.origin, input.value);
+    const out = await L.pair(globalThis.fetch, location.origin, secret);
     if (!out.ok) {
       err.textContent = t(out.status === "locked" ? "local.err.locked" : "local.err.invalid");
+      input.setAttribute("aria-invalid", "true");
       input.focus();
       return;
     }
-    localPair.set(input.value, false);
+    localPair.set(secret, false);
     dlg.close();
     dlg.remove();
     onDone?.();
   });
-  dlg.addEventListener("cancel", (e) => e.preventDefault()); // nothing works without the code
+  dlg.addEventListener("cancel", (e) => e.preventDefault()); // nothing works without the secret
   document.body.append(dlg);
   dlg.showModal();
   input.focus();

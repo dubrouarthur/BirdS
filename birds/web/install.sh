@@ -109,7 +109,7 @@ for p in python3.13 python3.12 python3.11 python3.10 python3; do
   fi
 done
 mkdir -p "$BIRD_HOME" "$LOGS"
-chmod 700 "$LOGS" # bird.log holds the pairing code of Bird local: this user only
+chmod 700 "$LOGS" # this user only (the pairing secret is never written to a log: ~/.config/bird/local.json, 0600)
 UV_VERSION=0.13.8  # épinglé : l'installeur officiel d'astral.sh pour cette version précise
 UV="$BIRD_HOME/uv/uv"
 # get_uv : uv dans ~/.bird/uv (sans sudo, sans toucher au PATH ni aux fichiers du shell)
@@ -944,7 +944,7 @@ while [ -L "$self" ]; do  # « bird » dans ~/.local/bin est un lien vers ~/.bir
 done
 BIRD_HOME="$(cd "$(dirname "$self")" && pwd)"
 LOGS="$BIRD_HOME/logs"
-BIRD_PORT=8765; VLLM_PORT=8000; BASE_URL=""; MODEL_ID=""; LINK=""; EXTERNAL=""; WINDOWS=""
+BIRD_PORT=8765; VLLM_PORT=8000; BASE_URL=""; MODEL_ID=""; EXTERNAL=""; WINDOWS=""
 # shellcheck disable=SC1091  # written by install.sh, single-quoted values
 [ -f "$BIRD_HOME/bird.conf" ] && . "$BIRD_HOME/bird.conf"
 BASE_URL="${BASE_URL:-http://127.0.0.1:$VLLM_PORT/v1}"
@@ -1025,14 +1025,26 @@ port_busy() {  # le port répond encore (curl : 7 = rien n'écoute)
 bird_up() { curl -fsS -m 3 "${URL}api/health" >/dev/null 2>&1; }
 model_up() { curl -fsS -m 3 "$BASE_URL/models" >/dev/null 2>&1; }
 
+# le chat déjà relié à cette machine : la clé d'appairage est lue à chaque fois dans son fichier (0600), jamais gardée
+# ici ; sans elle (ancien Bird local, fichier absent), la page servie sur cette machine
+pair_link() {
+  py="$BIRD_HOME/venv/bin/python"; sc="$BIRD_HOME/app/scripts/bird_local.py"; l=""
+  [ -x "$py" ] && [ -f "$sc" ] && l="$(cd "$BIRD_HOME/app" && "$py" "$sc" --link --port "$BIRD_PORT" 2>/dev/null | tail -n 1)"
+  case "$l" in https://*'#bird-local='*:* | http://127.0.0.1:*'#pair='*) printf '%s' "$l" ;; *) printf '%s' "$URL" ;; esac
+}
+# dans un terminal, le lien entier ; ailleurs (journal, redirection), sans la clé
+shown() {
+  if [ -t 1 ]; then printf '%s' "$1"; else printf '%s' "$1" | sed 's/\(#bird-local=[^:]*\):.*/\1/; s/#pair=.*//'; fi
+}
+
 open_link() {
-  target="${LINK:-$URL}"
+  target="$(pair_link)"
   if command -v wslview >/dev/null 2>&1; then wslview "$target" >/dev/null 2>&1
   elif command -v powershell.exe >/dev/null 2>&1; then powershell.exe -NoProfile -Command "Start-Process '$target'" >/dev/null 2>&1
   elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$target" >/dev/null 2>&1
   elif command -v open >/dev/null 2>&1; then open "$target" >/dev/null 2>&1
-  else echo "$target"; return 0; fi
-  ok "Bird s'ouvre dans votre navigateur : $target"
+  else shown "$target"; echo; return 0; fi
+  ok "Bird s'ouvre dans votre navigateur : $(shown "$target")"
 }
 
 cmd_stop() {
@@ -1128,7 +1140,7 @@ cmd_logs() {
 
 cmd_start() {
   if bird_up && model_up; then
-    ok "Bird tourne déjà : ${LINK:-$URL}"
+    ok "Bird tourne déjà : $(shown "$(pair_link)")"
     return 0
   fi
   inst="$BIRD_HOME/app/birds/web/install.sh"
@@ -1170,11 +1182,20 @@ printf '#!/bin/sh\nexec sh "%s/bird" stop "$@"\n' "$BIRD_HOME" >"$BIRD_HOME/stop
 chmod +x "$BIRD_HOME/stop.sh"
 
 URL="http://127.0.0.1:$BIRD_PORT/"
-# the page served by Bird local needs no code; the hosted chat gets a ready-made link (the code in its fragment)
-LINK="$(sed -n 's/.*\(https:[^ ]*#bird-local=[0-9][0-9:A-Z-]*\).*/\1/p' "$LOGS/bird.log" 2>/dev/null | head -n 1)"
-[ -n "$LINK" ] || LINK="https://www.askbird.io/#bird-local=$BIRD_PORT"
-# the hosted chat may only reach the default port (its CSP): on another port, the page served here
-[ "$BIRD_PORT" = 8765 ] || LINK="$URL"
+# the chat, already paired with this machine: its link carries Bird local's pairing secret in the fragment (never
+# sent to a server), read from ~/.config/bird/local.json (0600) by bird_local.py --link, never from a log. On another
+# port than 8765 (the hosted chat's CSP), the page served here, with the secret too (#pair=)
+LINK=""; HERE=""
+if [ -f scripts/bird_local.py ] && [ -x "$VENV/bin/python" ]; then
+  LINK="$("$VENV/bin/python" scripts/bird_local.py --link --port "$BIRD_PORT" 2>/dev/null | tail -n 1)"
+  HERE="$("$VENV/bin/python" scripts/bird_local.py --link --open-local --port "$BIRD_PORT" 2>/dev/null | tail -n 1)"
+fi
+case "$HERE" in http://127.0.0.1:*'#pair='*) URL="$HERE" ;; esac
+case "$LINK" in https://*'#bird-local='*:* | http://127.0.0.1:*'#pair='*) ;; *) LINK="$URL" ;; esac
+# shown LIEN : le lien tel qu'on l'affiche. Dans un terminal, entier ; ailleurs (journal, redirection), sans la clé
+shown() {
+  if [ -t 1 ]; then printf '%s' "$1"; else printf '%s' "$1" | sed 's/\(#bird-local=[^:]*\):.*/\1/; s/#pair=.*//'; fi
+}
 
 # Windows : ce script tourne dans WSL, lancé par install.ps1 ; la personne reste dans PowerShell
 WINDOWS=""
@@ -1186,7 +1207,7 @@ q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }  # une valeur
 {
   echo "# réglages de « bird start » (écrits par install.sh)"
   echo "BIRD_PORT=$(q "$BIRD_PORT")"; echo "VLLM_PORT=$(q "$VLLM_PORT")"; echo "BASE_URL=$(q "$BASE_URL")"
-  echo "MODEL_ID=$(q "$MODEL_ID")"; echo "LINK=$(q "$LINK")"; echo "EXTERNAL=$(q "$EXTERNAL")"; echo "WINDOWS=$(q "$WINDOWS")"
+  echo "MODEL_ID=$(q "$MODEL_ID")"; echo "EXTERNAL=$(q "$EXTERNAL")"; echo "WINDOWS=$(q "$WINDOWS")"
 } >"$BIRD_HOME/bird.conf"
 
 # « bird » dans le PATH, seulement sans risque : ~/.local/bin existe déjà, et rien d'autre n'y porte ce nom
@@ -1242,8 +1263,8 @@ panel() {
   echo
   printf "  ${P_B}%s${P_0} ${P_H}%s${P_0}\n" "$TOP" "Bird est prêt sur votre machine"
   printf "  ${P_B}%s${P_0}\n" "$BAR"
-  row "Ouvrir Bird" "$(href "$LINK")"
-  row "Sur cette machine" "$(href "$URL")"
+  row "Ouvrir Bird" "$(href "$(shown "$LINK")")"
+  row "Sur cette machine" "$(href "$(shown "$URL")")"
   row "Modèle" "${MODEL_LABEL:-$MODEL_ID${GPU_NAME:+ $DOT $GPU_NAME}}"
   printf "  ${P_B}%s${P_0}\n" "$BAR"
   if [ -n "$WINDOWS" ]; then

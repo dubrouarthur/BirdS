@@ -5,11 +5,13 @@
 //   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/bird_local.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks: the third choice in Settings → Modèle; with Bird local stopped, the three-step card (never a raw error); the
-// connect flow (found, wrong code refused, right code accepted); the header badge « Bird local »; a turn answered by
-// the machine, every /api/ call of the turn sent to 127.0.0.1:8765 and none to the hosted server; the footprint note;
-// Bird local stopped mid-conversation: the card in the turn; disconnect returns to the hosted model; the page served
-// by Bird local itself (http://127.0.0.1:8765/#pair=CODE). No CSP or script error, no third party, no horizontal
-// scroll. Screenshots at 360 px and 1280 px, light and dark (look at them).
+// installer's link (#bird-local=8765:SECRET) connects in one click, nothing typed; without the secret, the « collez le
+// lien » card (FR and EN; a wrong link refused, the right one accepted); the header badge « Bird local »; a turn
+// answered by the machine, every /api/ call of the turn sent to 127.0.0.1:8765 and none to the hosted server; a tab
+// with no secret: still the machine, which asks for it, never the hosted server; the footprint note; Bird local
+// stopped mid-conversation: the card in the turn; disconnect returns to the hosted model; the page served by Bird
+// local itself (http://127.0.0.1:8765/#pair=SECRET, or the paste dialog without it). No CSP or script error, no third
+// party, no horizontal scroll. Screenshots at 360 px and 1280 px, light and dark (look at them).
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
 const path = require("path");
@@ -22,16 +24,31 @@ const OUT = process.env.SHOTS || path.join(__dirname, "shots");
 const ONLY = process.env.ONLY || "";
 const HOSTED = `http://127.0.0.1:${process.env.HOSTED_PORT || 9417}`;
 const LOCAL = "http://127.0.0.1:8765";
-const CODE = "K7QM-W4XD";
+// Bird local's pairing secret (27 symbols): written where bird_local.py keeps it (0600), never on its command line
+const SECRET = "K7QMW4XD23456789ABCDEFGHJKM";
+const LINK = `${HOSTED}/#bird-local=8765:${SECRET}`; // what the installer opens
 fs.mkdirSync(OUT, { recursive: true });
-// « Mon ordinateur »: Bird local keeps its allowed folders in $BIRD_HOME/folders.json (a fresh one for each run)
-const BIRD_HOME = path.join(OUT, ".bird-home");
-const TEST_FOLDER = path.join(OUT, "dossiers-test", "Rapports");
-fs.rmSync(BIRD_HOME, { recursive: true, force: true });
-fs.mkdirSync(TEST_FOLDER, { recursive: true });
-// a home of its own for Bird local, with a Documents folder: the suggestion shown (never granted without a click)
-const LOCAL_HOME = path.join(OUT, ".home-e2e");
-fs.mkdirSync(path.join(LOCAL_HOME, "Documents"), { recursive: true });
+// « Mon ordinateur »: Bird local runs as an ordinary account (uid 1000 when this test runs as root: Bird grants no
+// folder to root) with a home of its own in /tmp (never inside Bird's own folder), $BIRD_HOME inside it, and a
+// stand-in for zenity (tests/fixtures/fake_dialogs/zenity) answering the system's windows from $BIRD_E2E_DIALOG
+const os = require("os");
+const { execFileSync } = require("child_process");
+const LOCAL_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "bird-local-e2e-"));
+const BIRD_HOME = path.join(LOCAL_HOME, ".bird");
+const TEST_FOLDER = path.join(LOCAL_HOME, "Rapports");
+const DIALOG = path.join(LOCAL_HOME, ".e2e-dialog");
+for (const d of ["Rapports", "Documents"]) fs.mkdirSync(path.join(LOCAL_HOME, d), { recursive: true });
+// the pairing secret where Bird local keeps it: its own config folder (0700), a 0600 file of its account
+const CFG = path.join(LOCAL_HOME, ".config", "bird");
+fs.mkdirSync(CFG, { recursive: true, mode: 0o700 });
+fs.chmodSync(path.join(LOCAL_HOME, ".config"), 0o700);
+fs.chmodSync(CFG, 0o700);
+fs.writeFileSync(path.join(CFG, "local.json"), JSON.stringify({ secret: SECRET }), { mode: 0o600 });
+fs.chmodSync(path.join(CFG, "local.json"), 0o600);
+const AS_ROOT = process.getuid && process.getuid() === 0;
+if (AS_ROOT) execFileSync("chown", ["-R", "1000:1000", LOCAL_HOME]);
+const answer = (choice, yes) => fs.writeFileSync(DIALOG, `${choice}\n${yes ? "yes" : "no"}\n`, { mode: 0o644 });
+answer("cancel", false);
 
 const CONFIGS = [
   { name: "m360-light", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", isMobile: true, hasTouch: true },
@@ -42,7 +59,24 @@ const CONFIGS = [
 
 const procs = [];
 function start(args, name) {
-  const p = spawn(PY, args, { cwd: ROOT, env: { ...process.env, XDG_CONFIG_HOME: path.join(OUT, ".cfg"), BIRD_HOME, ...(name === "bird_local" ? { HOME: LOCAL_HOME } : {}) }, stdio: ["ignore", "pipe", "pipe"] });
+  const env = { ...process.env, XDG_CONFIG_HOME: path.join(OUT, ".cfg"), BIRD_HOME };
+  let cmd = PY;
+  let argv = args;
+  if (name === "bird_local") {
+    Object.assign(env, {
+      HOME: LOCAL_HOME,
+      XDG_CONFIG_HOME: path.join(LOCAL_HOME, ".config"),
+      DISPLAY: ":99",
+      PATH: `${path.join(ROOT, "tests", "fixtures", "fake_dialogs")}:${process.env.PATH}`,
+      BIRD_E2E_DIALOG: DIALOG,
+    });
+    if (AS_ROOT) {
+      for (const k of ["SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"]) delete env[k]; // root's, unreadable
+      cmd = "setpriv";
+      argv = ["--reuid=1000", "--regid=1000", "--init-groups", PY, ...args];
+    }
+  }
+  const p = spawn(cmd, argv, { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
   p.log = "";
   p.stdout.on("data", (d) => (p.log += d));
   p.stderr.on("data", (d) => (p.log += d));
@@ -73,8 +107,8 @@ async function waitDown(url, ms = 10000) {
   }
 }
 const startLocal = () =>
-  start(["scripts/bird_local.py", "--vllm-url", "http://127.0.0.1:8399/v1", "--no-browser", "--pairing-code", CODE,
-    "--allow-origin", HOSTED, "--trust-origin", HOSTED, "--port", "8765"], "bird_local"); // prettier-ignore
+  start(["scripts/bird_local.py", "--vllm-url", "http://127.0.0.1:8399/v1", "--no-browser",
+    "--allow-origin", HOSTED, "--port", "8765"], "bird_local"); // prettier-ignore
 
 const problems = [];
 function watch(page, name, apiCalls) {
@@ -110,7 +144,8 @@ async function newPage(browser, cfg, init) {
   return { ctx, page, apiCalls };
 }
 const setStorage = ([p, pair]) => {
-  if (sessionStorage.getItem("e2e.init")) return; // once per tab: a reload keeps what the page stored
+  // once per tab (a reload keeps what the page stored); a second tab of the same browser keeps it too (e2e.keep)
+  if (sessionStorage.getItem("e2e.init") || localStorage.getItem("e2e.keep")) return;
   sessionStorage.setItem("e2e.init", "1");
   localStorage.setItem("bird.prefs", p);
   if (pair) localStorage.setItem("bird.localPair", pair);
@@ -143,50 +178,96 @@ async function send(page, text) {
   await page.waitForTimeout(400);
 }
 
-// « Mon ordinateur · bêta », linked to Bird local: refuse a system folder, add a test folder, see it listed and
-// counted by the chip above the message box, remove it; every call went to the machine, none to the hosted server
+// Bird local found, this browser without its key: the « collez le lien » card. Shape refused, a wrong link refused
+// (the right shape, another key), then the right link: connected, the key kept, nothing else typed
+async function pasteFlow(page, cfg, lang) {
+  await chooseLocal(page);
+  const card = page.locator('#local-panel [data-local="found"]');
+  try {
+    await card.locator('[data-local="pair-form"]').waitFor({ timeout: 10000 });
+  } catch {
+    problems.push(`${cfg.name}/${lang}: no « collez le lien » card without the key`);
+    await shot(page, `FAIL-local-paste-${lang}-${cfg.name}.png`);
+    return;
+  }
+  const text = await card.innerText();
+  const want = lang === "en" ? /Bird local link/ : /Lien de Bird local/;
+  if (!want.test(text)) problems.push(`${cfg.name}/${lang}: paste card text « ${text.slice(0, 160)} »`);
+  if (/null|undefined|ABCD-EFGH/.test(text)) problems.push(`${cfg.name}/${lang}: stray text in the paste card`);
+  const label = await page.locator('label[for="local-code"]').count();
+  if (!label) problems.push(`${cfg.name}/${lang}: the link field has no label`);
+  await noHScroll(page, cfg.name, `paste card ${lang}`);
+  await shot(page, `local-paste-${lang}-${cfg.name}.png`, page.locator("#local-panel"));
+  await page.fill("#local-code", "https://bird-s.vercel.app/");
+  await page.click('[data-act="local-connect"]');
+  await page.waitForFunction(() => document.getElementById("local-code-err")?.textContent.trim());
+  if ((await page.locator("#local-code").getAttribute("aria-invalid")) !== "true") problems.push(`${cfg.name}/${lang}: bad link not marked invalid`);
+  await page.fill("#local-code", `${HOSTED}/#bird-local=8765:${"Z".repeat(27)}`);
+  await page.click('[data-act="local-connect"]');
+  await page.waitForFunction((t) => (document.getElementById("local-code-err")?.textContent || "") !== t, await page.locator("#local-code-err").innerText()).catch(() => {});
+  if (await page.locator("#btn-model.is-local").count()) problems.push(`${cfg.name}/${lang}: a wrong key was accepted`);
+  await noHScroll(page, cfg.name, `paste card error ${lang}`);
+  await shot(page, `local-paste-error-${lang}-${cfg.name}.png`, page.locator("#local-panel"));
+  await page.fill("#local-code", `  ${LINK}  `);
+  await page.click('[data-act="local-connect"]');
+  try {
+    await page.waitForSelector("#btn-model.is-local", { timeout: 10000 });
+  } catch {
+    problems.push(`${cfg.name}/${lang}: the right link did not connect`);
+    await shot(page, `FAIL-local-paste-ok-${lang}-${cfg.name}.png`);
+  }
+}
+
+// « Mon ordinateur · bêta », linked to Bird local: the system's window is refused a system folder, a folder chosen
+// in it is listed, a shortcut asks first, both counted by the chip above the message box, removed (after the undo
+// delay); every call went to the machine, none to the hosted server. tests/e2e/local_folders.spec.js does the rest.
 async function foldersFlow(page, cfg, apiCalls) {
   const panel = page.locator("#settings-computer");
   try {
-    await panel.locator("#lf-path").waitFor({ timeout: 8000 });
+    await panel.locator('[data-act="folder-pick"]').waitFor({ timeout: 8000 });
   } catch {
-    problems.push(`${cfg.name}: no « Mon ordinateur » panel linked to Bird local`);
+    problems.push(`${cfg.name}: no « Mon ordinateur » panel with « Choisir un dossier… » linked to Bird local`);
     await shot(page, `FAIL-folders-${cfg.name}.png`);
     return;
   }
   const head = await panel.locator("h3").innerText();
-  if (!/Mon ordinateur/.test(head) || !/bêta/i.test(head)) problems.push(`${cfg.name}: folders panel title « ${head} »`);
-  if (!/Lecture seule/.test(await panel.innerText())) problems.push(`${cfg.name}: the panel does not say « Lecture seule »`);
-  await panel.locator("#lf-path").fill("/etc");
-  await panel.locator('[data-act="folder-add"]').click();
-  await page.waitForFunction(() => document.getElementById("lf-path-err")?.textContent.trim());
-  const why = await panel.locator("#lf-path-err").innerText();
+  // the secure mode is the only one that will reach the computer, and it is not there yet: said as such
+  if (!/Mode sécurisé/.test(head) || !/en préparation/i.test(head) || /bêta|Mon ordinateur/i.test(head)) problems.push(`${cfg.name}: folders panel title « ${head} »`);
+  const lead = await panel.locator('[data-local="folders-none"]').innerText().catch(() => "");
+  if (!/Bird\sne\slit\saucun\sfichier/.test(lead)) problems.push(`${cfg.name}: the empty panel promises something « ${lead} »`);
+  answer("/etc", false);
+  await panel.locator('[data-act="folder-pick"]').click();
+  await panel.locator(".lf-note.is-error").waitFor({ timeout: 8000 }).catch(() => {});
+  const why = await panel.locator(".lf-note").innerText().catch(() => "");
   if (!/système/.test(why)) problems.push(`${cfg.name}: refusal of /etc says « ${why} »`);
-  if ((await panel.locator("#lf-path").getAttribute("aria-invalid")) !== "true") problems.push(`${cfg.name}: refused path not marked invalid`);
-  await panel.locator("#lf-path").fill(TEST_FOLDER);
-  await panel.locator('[data-act="folder-add"]').click();
-  const item = panel.locator(".lf-item", { hasText: "Rapports" });
+  answer(TEST_FOLDER, false);
+  await panel.locator('[data-act="folder-pick"]').click();
   try {
-    await item.waitFor({ timeout: 5000 });
+    await panel.locator(".lf-item", { hasText: "Rapports" }).waitFor({ timeout: 8000 });
   } catch {
-    problems.push(`${cfg.name}: the added folder is not listed`);
+    problems.push(`${cfg.name}: the chosen folder is not listed`);
     return;
   }
-  // Documents is suggested, never granted without a click
-  const sug = panel.locator('[data-local="folder-suggest"]');
-  if (!(await sug.count()) || !/Documents/.test(await sug.innerText())) problems.push(`${cfg.name}: no Documents suggestion`);
+  // Documents is offered, never granted without « Autoriser » in the system's window
+  const sug = panel.locator('[data-act="folder-shortcut"][data-key="documents"]');
+  if (!(await sug.count())) problems.push(`${cfg.name}: no Documents shortcut`);
   if ((await panel.locator(".lf-item").count()) !== 1) problems.push(`${cfg.name}: Documents granted without a click`);
   if (/null|undefined|false/.test(await panel.innerText())) problems.push(`${cfg.name}: a stray null in the panel`);
   await noHScroll(page, cfg.name, "folders panel");
   await shot(page, `local-folders-${cfg.name}.png`, panel);
-  await sug.locator('[data-act="folder-suggest"]').click();
-  await panel.locator(".lf-item", { hasText: "Documents" }).waitFor({ timeout: 5000 }).catch(() => problems.push(`${cfg.name}: suggestion not granted`));
+  answer("cancel", true);
+  await sug.click();
+  await panel.locator(".lf-item", { hasText: "Documents" }).waitFor({ timeout: 8000 }).catch(() => problems.push(`${cfg.name}: shortcut not granted`));
   // the chip above the message box: « 2 dossiers », a click comes back here
   await page.click("#btn-back");
   const chip = page.locator("#local-folders .lf-chip");
   try {
     await chip.waitFor({ timeout: 5000 });
-    if (!/^2 dossiers$/.test((await chip.innerText()).trim())) problems.push(`${cfg.name}: chip « ${await chip.innerText()} »`);
+    // the chip promises nothing: no file search yet, « Bientôt » next to the count
+    if (!/^2\sdossiers\s*Bientôt\s:\sBird cherchera dans ces dossiers$/.test((await chip.innerText()).trim())) problems.push(`${cfg.name}: chip « ${await chip.innerText()} »`);
+    await noHScroll(page, cfg.name, "folders chip");
+    const box = await chip.boundingBox();
+    if (box && box.x + box.width > cfg.viewport.width) problems.push(`${cfg.name}: the folders chip overflows (${Math.round(box.x + box.width)} px)`);
     await shot(page, `local-folders-chip-${cfg.name}.png`);
     await chip.click();
     await page.waitForSelector("#settings-computer .lf-item");
@@ -194,16 +275,18 @@ async function foldersFlow(page, cfg, apiCalls) {
     problems.push(`${cfg.name}: no « 2 dossiers » chip above the message box`);
     await openModelSettings(page);
   }
-  for (const n of [2, 1]) {
+  for (let n = 2; n > 0; n--) {
     await page.locator('#settings-computer [data-act="folder-remove"]').first().click();
-    if (n === 2) await page.waitForFunction(() => document.querySelectorAll("#settings-computer .lf-item").length === 1).catch(() => {});
+    await page.waitForFunction((k) => document.querySelectorAll("#settings-computer .lf-item").length === k - 1, n).catch(() => {});
   }
   try {
     await page.waitForSelector('#settings-computer [data-local="folders-none"]', { timeout: 5000 });
   } catch {
-    problems.push(`${cfg.name}: the folder was not removed`);
+    problems.push(`${cfg.name}: the folders were not removed`);
   }
+  await page.waitForTimeout(5600); // « Annuler » no longer offered: Bird local is told
   const calls = apiCalls.filter((u) => u.includes("/api/local/folders"));
+  if (!calls.some((u) => /\/pick$/.test(u))) problems.push(`${cfg.name}: the system's chooser was never asked`);
   if (!calls.length || calls.some((u) => !u.startsWith(LOCAL))) problems.push(`${cfg.name}: folders calls ${calls.join(", ")}`);
   await page.click("#btn-back");
   if (await page.locator("#local-folders .lf-chip").isVisible().catch(() => false)) problems.push(`${cfg.name}: chip stays with no folder`);
@@ -278,17 +361,12 @@ async function foldersFlow(page, cfg, apiCalls) {
       await page.goto(HOSTED, { waitUntil: "networkidle" });
       await openModelSettings(page);
       await shot(page, `local-settings-${cfg.name}.png`, page.locator("#settings-model"));
-      await chooseLocal(page);
-      // found = connected at once: no code to type (the hosted chat's origin is enough), the person stays here
-      try {
-        await page.waitForSelector("#btn-model.is-local", { timeout: 10000 });
-      } catch {
-        problems.push(`${cfg.name}: Bird local running but not connected in one click`);
-        await shot(page, `FAIL-local-connect-${cfg.name}.png`);
+      // no secret in this browser: Bird local answers, but only to its key; the hosted origin alone is nothing
+      await pasteFlow(page, cfg, "fr");
+      if (!(await page.locator("#btn-model.is-local").count())) {
         await ctx.close();
         continue;
       }
-      if (await page.locator("#local-code").isVisible().catch(() => false)) problems.push(`${cfg.name}: a code was asked for`);
       if (!page.url().startsWith(HOSTED)) problems.push(`${cfg.name}: left the web page for ${page.url()}`);
       await openModelSettings(page);
       await page.waitForSelector('#local-panel [data-local="connected"]', { timeout: 10000 });
@@ -340,7 +418,7 @@ async function foldersFlow(page, cfg, apiCalls) {
     {
       const cfg = CONFIGS[CONFIGS.length - 1] || { name: "desk", viewport: { width: 1280, height: 900 } };
       const { ctx, page, apiCalls } = await newPage(browser, cfg, { script: setStorage, arg: [prefs(), null] });
-      await page.goto(`${LOCAL}/#pair=${CODE}`, { waitUntil: "networkidle" });
+      await page.goto(`${LOCAL}/#pair=${SECRET}`, { waitUntil: "networkidle" });
       if (page.url().includes("pair=")) problems.push("local page: the code stays in the address bar");
       if (await page.locator("#local-pair[open]").count()) problems.push("local page: asks for the code it was given");
       await send(page, "Bonjour");
@@ -349,21 +427,41 @@ async function foldersFlow(page, cfg, apiCalls) {
       if (apiCalls.some((u) => !u.startsWith(LOCAL))) problems.push("local page: a call left the machine");
       await shot(page, `local-app-${cfg.name}.png`);
       await ctx.close();
-      // opened by hand, without any code: the page Bird local serves works at once (no pairing dialog, a full turn)
-      const b = await newPage(browser, cfg, { script: setStorage, arg: [prefs(), null] });
-      await b.page.goto(LOCAL, { waitUntil: "networkidle" });
-      if (await b.page.locator("#local-pair[open]").count()) problems.push("local page without code: asks for a code");
-      await send(b.page, "Bonjour sans code");
-      const own = await b.page.locator(".turn-bird").last().innerText();
-      if (!/votre machine/.test(own)) problems.push(`local page without code: answer « ${own.slice(0, 80)} »`);
-      await shot(b.page, `local-app-nocode-${cfg.name}.png`);
-      await b.ctx.close();
+      // opened by hand, without the key: the dialog asks for the link once (its own origin is not a key: any program
+      // can send it), then the page works
+      for (const dcfg of CONFIGS) {
+        for (const lang of ["fr", "en"]) {
+          const b = await newPage(browser, dcfg, { script: setStorage, arg: [prefs({ lang }), null] });
+          await b.page.goto(LOCAL, { waitUntil: "networkidle" });
+          const dlg = b.page.locator("#local-pair[open]");
+          if (!(await dlg.count())) {
+            problems.push(`${dcfg.name}/${lang}: local page without the key: no dialog`);
+            await b.ctx.close();
+            continue;
+          }
+          await noHScroll(b.page, dcfg.name, `pair dialog ${lang}`);
+          await shot(b.page, `local-pair-dialog-${lang}-${dcfg.name}.png`);
+          await b.page.fill("#local-pair-code", "pas un lien");
+          await b.page.press("#local-pair-code", "Enter");
+          await b.page.waitForFunction(() => document.getElementById("local-pair-err")?.textContent.trim());
+          await b.page.fill("#local-pair-code", `${LOCAL}/#pair=${SECRET}`);
+          await b.page.press("#local-pair-code", "Enter");
+          await b.page.waitForSelector("#local-pair", { state: "detached", timeout: 5000 }).catch(() => problems.push(`${dcfg.name}/${lang}: dialog stays after the right link`));
+          if (dcfg === cfg && lang === "fr") {
+            await send(b.page, "Bonjour après le lien");
+            const own = await b.page.locator(".turn-bird").last().innerText();
+            if (!/votre machine/.test(own)) problems.push(`local page after the link: answer « ${own.slice(0, 80)} »`);
+            await shot(b.page, `local-app-paired-${dcfg.name}.png`);
+          }
+          await b.ctx.close();
+        }
+      }
     }
 
     // ---- B1c. a browser that already used Bird local, back on the hosted model: the page offers it, one click
     {
       const cfg = CONFIGS[0];
-      const { ctx, page } = await newPage(browser, cfg, { script: setStorage, arg: [prefs(), null] });
+      const { ctx, page } = await newPage(browser, cfg, { script: setStorage, arg: [prefs(), SECRET] });
       await page.goto(HOSTED, { waitUntil: "networkidle" });
       await page.evaluate(() => localStorage.setItem("bird.localKnown", "1"));
       await page.reload({ waitUntil: "networkidle" });
@@ -389,28 +487,78 @@ async function foldersFlow(page, cfg, apiCalls) {
       await first.ctx.close();
     }
 
-    // ---- B1b. the link the installer opens (#bird-local=PORT): connected at once, nothing typed
-    {
-      const cfg = CONFIGS[0];
+    // ---- B1b. the link the installer opens (#bird-local=PORT:SECRET): connected at once, nothing typed, and the
+    // key kept for the next visits
+    for (const cfg of CONFIGS) {
       const { ctx, page, apiCalls } = await newPage(browser, cfg, { script: setStorage, arg: [prefs(), null] });
-      await page.goto(`${HOSTED}/#bird-local=8765`, { waitUntil: "networkidle" });
-      if (page.url().includes("bird-local=")) problems.push("hosted link: the code stays in the address bar");
+      await page.goto(LINK, { waitUntil: "networkidle" });
+      if (page.url().includes("bird-local=") || page.url().includes(SECRET)) problems.push(`${cfg.name}: hosted link: the key stays in the address bar`);
+      try {
+        await page.waitForSelector("#btn-model.is-local", { timeout: 10000 });
+      } catch {
+        problems.push(`${cfg.name}: the installer's link did not connect in one click`);
+        await shot(page, `FAIL-local-link-${cfg.name}.png`);
+      }
+      if (await page.locator("#local-code").isVisible().catch(() => false)) problems.push(`${cfg.name}: the link asked for something`);
       await send(page, "Bonjour par le lien");
       const t = await page.locator(".turn-bird").last().innerText();
-      if (!/votre machine/.test(t)) problems.push(`hosted link: answer « ${t.slice(0, 80)} »`);
-      if (!apiCalls.some((u) => u.startsWith(LOCAL) && u.includes("/api/chat"))) problems.push("hosted link: the turn did not go to the machine");
+      if (!/votre machine/.test(t)) problems.push(`${cfg.name}: hosted link: answer « ${t.slice(0, 80)} »`);
+      if (!apiCalls.some((u) => u.startsWith(LOCAL) && u.includes("/api/chat"))) problems.push(`${cfg.name}: hosted link: the turn did not go to the machine`);
+      if (apiCalls.some((u) => u.includes(SECRET))) problems.push(`${cfg.name}: the key went into a URL`);
+      if (cfg === CONFIGS[0]) await shot(page, `local-link-${cfg.name}.png`);
+      // a new tab of the same browser: still connected (the key kept on this device)
+      await page.evaluate(() => localStorage.setItem("e2e.keep", "1"));
+      const again = await ctx.newPage();
+      await again.goto(HOSTED, { waitUntil: "networkidle" });
+      await send(again, "Bonjour, nouvel onglet");
+      const t2 = await again.locator(".turn-bird").last().innerText();
+      if (!/votre machine/.test(t2)) problems.push(`${cfg.name}: new tab after the link: « ${t2.slice(0, 80)} »`);
       await ctx.close();
     }
 
-    // ---- B2. a new tab in Bird local mode, no code stored: still the machine (no code needed), never the hosted server
+    // ---- B1c. a crafted link (#bird-local=8765:OTHER, from a mail or a page) never replaces the key that works:
+    // the page stays connected to the machine with the key it kept, and that key stays on this device
+    {
+      const cfg = CONFIGS[0];
+      const WRONG = "ZZZZZZZZZZZZZZZZZZZZZZZZZZZ";
+      const { ctx, page } = await newPage(browser, cfg, { script: setStorage, arg: [prefs({ mode: "local" }), SECRET] });
+      await page.goto(`${HOSTED}/#bird-local=8765:${WRONG}`, { waitUntil: "networkidle" });
+      await page.waitForTimeout(1500);
+      const kept = await page.evaluate(() => localStorage.getItem("bird.localPair"));
+      if (kept !== SECRET) problems.push(`crafted link: the working key was replaced (${kept})`);
+      await page.goto(HOSTED, { waitUntil: "networkidle" });
+      try {
+        await page.waitForSelector("#btn-model.is-local", { timeout: 10000 });
+        await send(page, "Bonjour après un lien piégé");
+        const t = await page.locator(".turn-bird").last().innerText();
+        if (!/votre machine/.test(t)) problems.push(`crafted link: answer « ${t.slice(0, 80)} »`);
+      } catch {
+        problems.push("crafted link: no longer connected to the machine");
+      }
+      await ctx.close();
+    }
+
+    // ---- B1d. the paste card in English (FR is checked in B): same flow, same looks
+    for (const cfg of CONFIGS) {
+      const { ctx, page } = await newPage(browser, cfg, { script: setStorage, arg: [prefs({ lang: "en" }), null] });
+      await page.goto(HOSTED, { waitUntil: "networkidle" });
+      await openModelSettings(page);
+      await pasteFlow(page, cfg, "en");
+      await ctx.close();
+    }
+
+    // ---- B2. a new tab in Bird local mode, no key stored: still the machine, which asks for its key; never the
+    // hosted server, never an answer
     for (const cfg of CONFIGS) {
       const { ctx, page, apiCalls } = await newPage(browser, cfg, { script: setStorage, arg: [prefs({ mode: "local" }), null] });
       await page.goto(HOSTED, { waitUntil: "networkidle" });
-      await send(page, "Bonjour, sans code");
+      await send(page, "Bonjour, sans clé");
       const leaked = apiCalls.filter((u) => u.startsWith(HOSTED) && !u.includes("/api/health"));
-      if (leaked.length) problems.push(`${cfg.name}: no code, the hosted server saw ${leaked.join(", ")}`);
+      if (leaked.length) problems.push(`${cfg.name}: no key, the hosted server saw ${leaked.join(", ")}`);
+      if (!apiCalls.some((u) => u.startsWith(`${LOCAL}/api/chat`))) problems.push(`${cfg.name}: no key, the turn did not go to the machine`);
       const text = await page.locator(".turn-bird").last().innerText();
-      if (!/votre machine/.test(text)) problems.push(`${cfg.name}: no code, turn says « ${text.slice(0, 120)} »`);
+      if (/votre machine : vos messages/.test(text) || !/lien/.test(text)) problems.push(`${cfg.name}: no key, turn says « ${text.slice(0, 160)} »`);
+      if (cfg === CONFIGS[0] || cfg === CONFIGS[3]) await shot(page, `local-nokey-turn-${cfg.name}.png`, page.locator(".turn-bird").last());
       await ctx.close();
     }
 
@@ -418,7 +566,7 @@ async function foldersFlow(page, cfg, apiCalls) {
     stop(fake);
     await waitDown("http://127.0.0.1:8399/v1/models");
     for (const cfg of CONFIGS) {
-      const { ctx, page } = await newPage(browser, cfg, { script: setStorage, arg: [prefs({ mode: "local" }), CODE] });
+      const { ctx, page } = await newPage(browser, cfg, { script: setStorage, arg: [prefs({ mode: "local" }), SECRET] });
       await page.goto(HOSTED, { waitUntil: "networkidle" });
       await send(page, "Bonjour");
       const card = page.locator('.turn-bird [data-local="model-down"]').last();
@@ -439,7 +587,7 @@ async function foldersFlow(page, cfg, apiCalls) {
     stop(local);
     await waitDown(`${LOCAL}/api/health`);
     for (const cfg of CONFIGS) {
-      const { ctx, page } = await newPage(browser, cfg, { script: setStorage, arg: [prefs({ mode: "local" }), CODE] });
+      const { ctx, page } = await newPage(browser, cfg, { script: setStorage, arg: [prefs({ mode: "local" }), SECRET] });
       await page.goto(HOSTED, { waitUntil: "networkidle" });
       if (!(await page.locator("#btn-model.is-local").count())) problems.push(`${cfg.name}: remembered pairing not local`);
       await send(page, "Bonjour");

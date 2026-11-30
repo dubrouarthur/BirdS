@@ -2099,16 +2099,16 @@ async function testEndpoint(forMode) {
 }
 
 function httpMessage(status, detail) {
-  if (detail?.code === "quota_reached") return t("error.quota_reached"); // the day's quota, not the minute's
+  const code = detail?.code || "";
+  // Bird local refuses calls without its pairing key: open (or paste) its link; the right key always gets through
+  if (code === "pair_required" || code === "pair_invalid" || code === "pair_locked")
+    return t("local.err.pair");
+  if (code === "quota_reached") return t("error.quota_reached"); // the day's quota, not the minute's
   // a 429 from our server, the Vercel gateway or a proxy: the same words, whatever its body (SYS-06)
   if (status === 429) return t("error.rate_limited");
-  const code = detail?.code || "";
   if (code === "access_code") return t("error.access");
   if (code === "confirm_invalid") return t("confirm.expired");
   if (code === "agent_state_used") return t("agent.used");
-  if (code === "pair_required" || code === "pair_invalid")
-    return t("local.err.pair");
-  if (code === "pair_locked") return t("local.err.locked");
   if (status === 413) return t("error.toolong");
   // a code reads its own sentence (FR and EN); the server's text (English) only goes under « Détails techniques »
   if (code) return errorText(code, t);
@@ -2469,13 +2469,15 @@ async function runTurn(turn, extra = {}) {
       } catch {
         /* not JSON */
       }
+      // Bird local without its key (pair_locked: too many calls without it): the link, never a countdown
+      const unpaired = detail?.code === "pair_locked";
       // the day's quota has its own code and card (quota.js): no countdown, no automatic resend
       const quotaHit = response.status === 429 && detail?.code === "quota_reached";
       if (quotaHit) quotaRefused(detail, response.headers);
       turn.error = {
         code: quotaHit
           ? "quota_reached"
-          : response.status === 429
+          : response.status === 429 && !unpaired
             ? "rate_limited"
             : detail?.code || `http_${response.status}`,
         message: httpMessage(response.status, detail),
@@ -2484,7 +2486,7 @@ async function runTurn(turn, extra = {}) {
           .filter(Boolean)
           .join(" · "),
       };
-      if (response.status === 429 && !quotaHit)
+      if (response.status === 429 && !unpaired && !quotaHit)
         // a countdown from Retry-After, then the message goes again on its own (announced)
         turn.error.retryAt =
           Date.now() +

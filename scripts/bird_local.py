@@ -2,15 +2,18 @@
 
   1. vllm serve adubrou/Bird-S-4B --host 127.0.0.1 --port 8000      (the model server, on your machine)
   2. python scripts/bird_local.py                                    (this command)
-  3. type the pairing code it prints in the chat: Réglages → Modèle → Bird local
 
 It checks the model server (GET /v1/models, the model served, structured outputs), then starts the Bird harness on
-http://127.0.0.1:8765 — the same app as the deployment, every tool running from this machine — and opens it in the
-browser. The hosted chat (https://www.askbird.io) can connect to it too: only that origin, only with the code.
+http://127.0.0.1:8765 — the same app as the deployment, every tool running from this machine — and opens the chat
+already paired with it: https://www.askbird.io/#bird-local=8765:SECRET. The pairing secret (132 bits, kept in
+~/.config/bird/local.json, mode 0600) rides in the link's fragment, which never reaches a server; every API call
+needs it, whatever its origin. Nothing to type.
 
 Options: --vllm-url URL (default http://127.0.0.1:8000/v1), --model NAME, --port 8765, --allow-origin ORIGIN
-(repeatable; replaces the default list), --no-browser, --new-code, --measure-gpu, --workspace DIR, --searxng URL,
---folder PATH (repeatable: a folder Bird may read, read only, kept in ~/.bird/folders.json).
+(repeatable; replaces the default list), --no-browser, --new-code (a new secret: paired browsers must open the new
+link), --link (print the paired link and exit: what the installers open), --open-local, --measure-gpu,
+--workspace DIR, --searxng URL, --folder PATH (repeatable: a folder Bird may read, read only, kept in
+~/.bird/folders.json).
 """
 
 from __future__ import annotations
@@ -66,15 +69,18 @@ FR_EN = {
         "Dans le chat        {link}",
         "In the chat         {link}",
     ),  # fmt: skip
-    "code": ("Code (si besoin)    {code}", "Code (if asked)     {code}"),
+    "no_secret": (
+        "                    (lien complet avec sa clé d'appairage : {cmd} --link)",
+        "                    (full link with its pairing key: {cmd} --link)",
+    ),
     "search": ("Recherche web       {kind}", "Web search          {kind}"),
     "folders": (
-        "Mon ordinateur      {n} dossier(s) autorisé(s), lecture seule : {names}",
-        "My computer         {n} allowed folder(s), read only: {names}",
+        "Mode sécurisé       en préparation · {n} dossier(s) préparé(s), aucun fichier lu pour l'instant : {names}",
+        "Secure mode         in preparation · {n} folder(s) prepared, no file read for now: {names}",
     ),
     "folders_none": (
-        "Mon ordinateur      aucun dossier autorisé (Réglages → Mon ordinateur, ou --folder CHEMIN)",
-        "My computer         no allowed folder (Settings → My computer, or --folder PATH)",
+        "Mode sécurisé       en préparation · aucun dossier préparé (Réglages → Mode sécurisé, ou --folder CHEMIN)",
+        "Secure mode         in preparation · no folder prepared (Settings → Secure mode, or --folder PATH)",
     ),
     "folder_refused": ("Dossier refusé ({path}) : {why}", "Folder refused ({path}): {why}"),
     "search_relay": (
@@ -120,13 +126,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="hosted chat allowed to call Bird local (exact origin, repeatable; default https://www.askbird.io)",
     )
     p.add_argument("--no-browser", action="store_true", help="do not open the app in the browser")
-    p.add_argument("--new-code", action="store_true", help="make a new pairing code (the old one stops working)")
-    p.add_argument("--require-code", action="store_true", help="the hosted chat must type the pairing code too")
+    p.add_argument("--new-code", action="store_true", help="make a new pairing secret (paired browsers stop working)")
+    # kept for the scripts of earlier versions: the secret is now always required
+    p.add_argument("--require-code", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--open-local", action="store_true", help="open the page served here, not the hosted chat")
-    p.add_argument(
-        "--trust-origin", action="append", default=[], help=argparse.SUPPRESS
-    )  # tests: a stand-in hosted chat
-    p.add_argument("--pairing-code", default=None, help=argparse.SUPPRESS)  # tests: a fixed code
+    p.add_argument("--link", action="store_true", help="print the link that opens the chat paired with this machine")
     p.add_argument("--measure-gpu", action="store_true", help="sample nvidia-smi: energy measured on this machine")
     p.add_argument("--workspace", default=None, help="folder the agent may read (default: a temporary folder)")
     p.add_argument(
@@ -162,7 +166,24 @@ def port_free(port: int) -> bool:
     return True
 
 
-def build(args: argparse.Namespace, status: local.VllmStatus, code: str):
+def links(args: argparse.Namespace, secret: str) -> tuple[str, str]:
+    """(the link to open, the page served here), the secret in the fragment: never sent to a server. The hosted chat
+    reaches the default port only (its CSP): on another port, both are the page served here."""
+    here = f"http://127.0.0.1:{args.port}/#pair={secret}"
+    if args.port != local.DEFAULT_PORT:
+        return here, here
+    return f"{args.origins[0]}/#bird-local={args.port}:{secret}", here
+
+
+def without_secret(link: str) -> str:
+    """The link as a log may show it: ``#bird-local=PORT`` (the chat then asks for the link), never the secret."""
+    base, _, frag = link.partition("#")
+    if frag.startswith("bird-local="):
+        return f"{base}#{frag.split(':', 1)[0]}"
+    return base
+
+
+def build(args: argparse.Namespace, status: local.VllmStatus, secret: str):
     """The app: the deployment's, on the user's model server, with the local guard in front."""
     from birds.web.server import create_app
     from birds.web.settings import Settings
@@ -192,10 +213,8 @@ def build(args: argparse.Namespace, status: local.VllmStatus, code: str):
     app = create_app(s)
     capacity = measure(app, s, status, args)
     cfg = local.LocalConfig(
-        code=code, port=args.port, origins=args.origins, vllm_url=status.base_url, model=status.model,
-        structured=status.structured, measured=args.measure_gpu, require_code=args.require_code,
-        trusted=local.DEFAULT_ORIGINS + tuple(o for o in args.trust_origin if o in args.origins),
-        folders_file=folders_file(), capacity=capacity,
+        secret, port=args.port, origins=args.origins, vllm_url=status.base_url, model=status.model,
+        structured=status.structured, measured=args.measure_gpu, folders_file=folders_file(), capacity=capacity,
     )  # fmt: skip
     local.install(app, cfg)
     return app
@@ -244,7 +263,7 @@ def grant_folders(paths: list[str], lang: str) -> bool:
     ok = True
     for raw in paths:
         try:
-            store.add(raw)
+            store.add(raw, via="cli")  # typed by the person in their own terminal: the consent
         except FolderRefused as e:
             if e.code in ("already", "inside"):
                 continue  # given again at each start: nothing to say
@@ -276,6 +295,12 @@ def main(argv: list[str] | None = None) -> int:
     safe_console()
     args = parse_args(argv)
     lang = args.lang
+    if args.link:  # the installers: the link to open, read from the 0600 file (never from bird.log)
+        # read only: a secret made here would not be the running Bird local's (no secret: the page asks for it)
+        stored = local.load_secret()
+        hosted, here = links(args, stored) if stored else (without_secret(link) for link in links(args, "-"))
+        print(here if args.open_local else hosted)
+        return 0
     print(say("checking", lang, url=args.vllm_url), flush=True)
     status = local.probe_vllm(
         args.vllm_url, model=args.model, api_key=os.environ.get("BIRD_LOCAL_VLLM_KEY") or None,
@@ -304,20 +329,19 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     if not grant_folders(args.folder, lang):
         return 2
-    code = args.pairing_code or local.load_or_create_code(rotate=args.new_code)
-    app = build(args, status, code)
-    url = f"http://127.0.0.1:{args.port}/"
+    secret = local.load_or_create_secret(rotate=args.new_code)
+    app = build(args, status, secret)
+    hosted, here = links(args, secret)
+    # a terminal shows the links with their secret (one click, nothing to type); a redirected output (bird.log of
+    # the installers) never holds it: the installer reads the link with --link
+    tty = bool(getattr(sys.stdout, "isatty", lambda: False)())
+    show = (lambda link: link) if tty else without_secret  # noqa: E731
     bar = "─" * 64
-    print(f"\n{bar}\n  {say('ready', lang)}\n\n  {say('open', lang, url=url)}")
-    # the hosted chat connects to this machine at once (the code only when --require-code: then it rides in the
-    # fragment of the link, never sent to a server)
-    suffix = f":{code}" if args.require_code else ""
-    links = [f"{origin}/#bird-local={args.port}{suffix}" for origin in args.origins]
+    print(f"\n{bar}\n  {say('ready', lang)}\n\n  {say('open', lang, url=show(here))}")
     if args.port == local.DEFAULT_PORT:  # the hosted chat reaches the default port only (its CSP)
-        for origin, link in zip(args.origins, links, strict=True):
-            print("  " + say("hosted", lang, origin=origin, link=link))
-    if args.require_code:
-        print(f"  {say('code', lang, code=code)}")
+        print("  " + say("hosted", lang, link=show(hosted)))
+    if not tty:
+        print("  " + say("no_secret", lang, cmd=f"{Path(sys.executable).name} scripts/bird_local.py"))
     # which search the turns will use: SearXNG, Brave, or only Wikipedia (said, never silent)
     from birds.web.settings import Settings
 
@@ -340,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_browser:
         # the person stays on Bird's web page, already connected to this machine (or the page served here)
         # the hosted chat may only reach the default port (its CSP): another port opens the page served here
-        target = url if args.open_local or not links or args.port != local.DEFAULT_PORT else links[0]
+        target = here if args.open_local else hosted
         threading.Timer(1.0, lambda: webbrowser.open(target)).start()
     import uvicorn
 

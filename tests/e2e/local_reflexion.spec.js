@@ -19,12 +19,20 @@ const ROOT = path.resolve(__dirname, "..", "..");
 const PY = process.env.PYTHON || path.join(ROOT, ".venv", "bin", "python");
 const OUT = process.env.SHOTS || path.join(__dirname, "shots");
 const ONLY = process.env.ONLY || "";
-const HOSTED = "http://127.0.0.1:9418";
+const HOSTED_PORT = process.env.HOSTED_PORT || "9418";
+const HOSTED = `http://127.0.0.1:${HOSTED_PORT}`;
 const LOCAL = "http://127.0.0.1:8765";
-const CODE = "K7QM-W4XD";
+// Bird local's pairing secret, where it keeps it (0600): required on every call, never on its command line
+const CODE = "K7QMW4XD23456789ABCDEFGHJKM";
 fs.mkdirSync(OUT, { recursive: true });
 const HOME = path.join(OUT, ".home-lref");
 fs.mkdirSync(HOME, { recursive: true });
+const CFG = path.join(HOME, ".cfg", "bird");
+fs.mkdirSync(CFG, { recursive: true, mode: 0o700 });
+fs.chmodSync(path.join(HOME, ".cfg"), 0o700);
+fs.chmodSync(CFG, 0o700);
+fs.writeFileSync(path.join(CFG, "local.json"), JSON.stringify({ secret: CODE }), { mode: 0o600 });
+fs.chmodSync(path.join(CFG, "local.json"), 0o600);
 
 const CONFIGS = [
   {
@@ -166,11 +174,11 @@ const prefs = (lang, extra = {}) =>
     ],
     "fake_vllm",
   );
-  start(["scripts/serve.py", "--demo", "--port", "9418"], "hosted");
+  start(["scripts/serve.py", "--demo", "--port", HOSTED_PORT], "hosted");
   await waitUp("http://127.0.0.1:8398/v1/models");
   await waitUp(`${HOSTED}/api/health`);
-  start(["scripts/bird_local.py", "--vllm-url", "http://127.0.0.1:8398/v1", "--no-browser", "--pairing-code", CODE,
-    "--allow-origin", HOSTED, "--trust-origin", HOSTED, "--port", "8765", "--lang", "fr"], "bird_local"); // prettier-ignore
+  start(["scripts/bird_local.py", "--vllm-url", "http://127.0.0.1:8398/v1", "--no-browser",
+    "--allow-origin", HOSTED, "--port", "8765", "--lang", "fr"], "bird_local"); // prettier-ignore
   await waitUp(`${LOCAL}/api/health`);
   const browser = await chromium.launch();
   try {
@@ -204,7 +212,8 @@ const prefs = (lang, extra = {}) =>
       const page = await ctx.newPage();
       const chats = [];
       watch(page, name, chats);
-      await page.goto(HOSTED, { waitUntil: "networkidle" });
+      // the installer's link: the chat already paired (the secret in the fragment)
+      await page.goto(`${HOSTED}/#bird-local=8765:${CODE}`, { waitUntil: "networkidle" });
       await page
         .waitForSelector("#btn-model.is-local", { timeout: 15000 })
         .catch(() => problems.push(`${name}: not in Bird local`));

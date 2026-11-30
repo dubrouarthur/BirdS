@@ -1367,9 +1367,9 @@ export const STRINGS = {
     "error.too_large": "C'est trop volumineux pour ce serveur.",
     "error.too_many_attachments": "Trop de pièces jointes pour un seul message.",
     "error.too_many_messages": "La conversation est trop longue pour ce serveur. Commencez-en une nouvelle.",
-    "error.pair_required": "Associez d'abord ce navigateur à Bird local (code affiché sur votre ordinateur).",
-    "error.pair_invalid": "Le code d'association n'est pas le bon.",
-    "error.pair_locked": "Trop d'essais : patientez une minute, puis réessayez.",
+    "error.pair_required": "Reliez d'abord ce navigateur à Bird local : ouvrez le lien affiché sur votre ordinateur.",
+    "error.pair_invalid": "La clé d'appairage n'est plus la bonne : rouvrez le dernier lien affiché par Bird local.",
+    "error.pair_locked": "Trop d'appels sans la clé d'appairage : ouvrez le lien affiché par Bird local sur votre ordinateur.",
   },
   en: {
     "app.title": "Bird — small model, real work",
@@ -2730,9 +2730,9 @@ export const STRINGS = {
     "error.too_large": "This is too large for this server.",
     "error.too_many_attachments": "Too many attachments for one message.",
     "error.too_many_messages": "The conversation is too long for this server. Start a new one.",
-    "error.pair_required": "Pair this browser with Bird local first (code shown on your computer).",
-    "error.pair_invalid": "The pairing code is not the right one.",
-    "error.pair_locked": "Too many tries: wait a minute, then try again.",
+    "error.pair_required": "Link this browser to Bird local first: open the link shown on your computer.",
+    "error.pair_invalid": "The pairing key is no longer the right one: open the latest link shown by Bird local.",
+    "error.pair_locked": "Too many calls without the pairing key: open the link Bird local shows on your computer.",
   },
 };
 
