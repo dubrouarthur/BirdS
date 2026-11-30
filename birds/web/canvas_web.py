@@ -395,6 +395,12 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     repairs: list[str] = []
     before = after = ""
     doc = None
+    settled = None  # a code edit the length limit cut: (document of what was finished, file left unfinished, edits?)
+    if (run.stop_reason == "length" and text and not captured and not p.variants and p.mode == "patch"
+            and (p.base or {}).get("kind") == "code"):  # fmt: skip
+        run, text, settled = finish_cut_patch(agent, p, run, text, ctx, request, user_sent=user_sent, words=words,
+                                              system=system, history=history, lang=lang, attached=attached,
+                                              hide=hide, kind=kind, captured=captured, repairs=repairs)  # fmt: skip
     if captured:
         doc = convert.from_tool(captured[-1]["tool"], captured[-1]["args"], lang)
         if p.mode != "create" and doc is not None and doc.get("kind") == (p.base or {}).get("kind"):
@@ -408,7 +414,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
             from birds.canvas import code as codefiles
 
             found = codefiles.parse_files(text, "mermaid" if p.kind == "diagram" else None)
-            doc = turn.compute_for(p, words, lang)(text)
+            doc = settled[0] if settled is not None else turn.compute_for(p, words, lang)(text)
             if found:
                 before, after = found["before"], found["after"]
             if doc is not None and doc["code"].pop("open", None):
@@ -429,7 +435,13 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     if doc is None:
         if stream.doc is not None:
             emit_doc(ctx, p, None, "abort", lang)
-        if p.mode == "patch" and text and turn.CHANGE_CLAIM.search(text):
+        if settled is not None:
+            # cut twice with nothing complete: the files are untouched, and the answer says so (never the cut text)
+            lg = turn._lang2(lang)
+            run.answer = turn.CODE_LEFT[lg].format(file=settled[1] or "le fichier",
+                                                   state=turn.CODE_LEFT_STATE[lg][0])  # fmt: skip
+            run.stop_reason = "answer"
+        elif p.mode == "patch" and text and turn.CHANGE_CLAIM.search(text):
             # « Je l'ai intégré dans le fichier index.html » while no version came out (live 29/11/2026): the
             # harness checks, the model's claim is not passed on
             name = turn.NAMES.get((p.base or {}).get("kind") or "doc", turn.NAMES["doc"])[turn._lang2(lang)]
@@ -472,8 +484,13 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
              changes=changes)  # fmt: skip
     version = (p.version + 1) if p.mode != "create" else 1
     run.answer = turn.chat_text("code" if p.kind == "diagram" else kind, doc, lang, before, after,
-                                cut=run.stop_reason == "length", verb="create" if p.mode == "create" else "patch",
+                                cut=run.stop_reason == "length" and settled is None,
+                                verb="create" if p.mode == "create" else "patch",
                                 version=version, changes=changes)  # fmt: skip
+    if settled is not None and settled[1]:
+        # really left undone after the second try: say which file and in what state, never « la fin peut manquer »
+        lg = turn._lang2(lang)
+        run.answer += "\n\n" + turn.CODE_LEFT[lg].format(file=settled[1], state=turn.CODE_LEFT_STATE[lg][settled[2]])
     if p.kit is not None and kind == "code" and codefiles_has_kit(doc):
         from birds.canvas import codekit
 
@@ -494,6 +511,71 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     run.canvas = {"aid": p.aid, "version": version, "doc": doc, "repairs": repairs,
                   "raw": text[:8000]}  # fmt: skip  # raw: for evaluations, never sent
     return run
+
+
+CONTINUE_MIN_SECONDS = 40.0  # a second generation only with this much of the turn left
+
+
+def finish_cut_patch(agent, p: turn.Plan, run, text: str, ctx, request, *, user_sent: str, words: str, system,
+                     history, lang: str, attached: bool, hide: tuple[str, ...], kind: str, captured: list[dict],
+                     repairs: list[str]):  # fmt: skip
+    """A code edit cut by the length limit. What the model finished is applied (``compute_for(settle=True)``: a file
+    it was still rewriting stays as it was, never its truncated copy), then the model is asked once for what
+    remains of that file, as short SEARCH/REPLACE blocks on the files as they now are. Returns (the run to answer
+    with — both generations counted —, the text to read the lead from, (document or None, the file still unfinished
+    or '', whether that file got complete blocks))."""
+    from birds.canvas import code as codefiles
+    from birds.harness import meter
+    from birds.harness.llm import EndpointError
+
+    lg = turn._lang2(lang)
+    first = turn.compute_for(p, words, lang, settle=True)
+    doc = first(text)
+    name = first.unfinished
+    if not name:
+        # the limit fell after the last file was closed (a closing sentence): nothing is half-written, nothing to say
+        return run, text, ((doc, "", False) if doc is not None else None)
+    files = codefiles.parse_files(text) or {"files": []}
+    edits = any(f["name"] == name and codefiles.is_edit(f["text"]) for f in files["files"])
+    repairs.append(f"cut by the length limit while writing {name}: complete parts applied, the rest asked again")
+    left = ctx.seconds_left() if hasattr(ctx, "seconds_left") else 120.0
+    if left < CONTINUE_MIN_SECONDS:
+        return run, text, (doc, name, edits and doc is not None)
+    p2 = dataclasses.replace(p, base=doc or p.base)
+    stream = turn.Stream(turn.compute_for(p2, words, lang), lambda d: emit_doc(ctx, p, d, "stream", lang))
+    hooks = dataclasses.replace(agent.hooks, on_token=stream.feed, on_reset=stream.reset)
+    a3 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
+                           max_tokens=turn.answer_tokens(p2))  # fmt: skip
+    ask = turn.turn_message(p2, user_sent, lang) + "\n\n" + turn.CODE_CONTINUE[lg].format(
+        file=name, state=turn.CODE_CONTINUE_STATE[lg][bool(edits and doc is not None)])  # fmt: skip
+    try:
+        run2 = a3.run(ask, history=history or None, system=system, thinking=request.thinking, lang=lang,
+                      request_text=words, attached=attached, tz=request.tz)  # fmt: skip
+    except EndpointError:
+        return run, text, (doc, name, edits and doc is not None)  # what was finished stands
+    stream.flush()
+    text2 = str(run2.answer or "") if run2.stop_reason in ("answer", "length", "repetition") else ""
+    second = turn.compute_for(p2, words, lang, settle=True)
+    doc2 = second(text2) if text2 and not captured else None
+    still = second.unfinished if run2.stop_reason == "length" else ""
+    if doc2 is None and not still and doc is not None:
+        still = name  # the second answer changed nothing: the file is as the first left it
+    run2.usage = list(run.usage) + list(run2.usage)
+    run2.steps = list(run.steps) + list(run2.steps)
+    for key in ("sources", "images"):
+        setattr(run2, key, list(getattr(run, key, [])) + [x for x in getattr(run2, key, [])
+                                                          if x not in getattr(run, key, [])])  # fmt: skip
+    try:
+        run2.report = meter.report(run2.usage, wall_seconds=float((run.report or {}).get("wall_seconds") or 0)
+                                   + float((run2.report or {}).get("wall_seconds") or 0),
+                                   tool_calls=len(run2.steps), bytes_fetched=int((run.report or {}).get(
+                                       "bytes_fetched") or 0) + int((run2.report or {}).get("bytes_fetched") or 0),
+                                   measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
+    except Exception:  # noqa: BLE001 - the report of the second generation alone then
+        pass
+    got_edits = bool(still) and (edits or any(f["name"] == still and codefiles.is_edit(f["text"])
+                                              for f in (codefiles.parse_files(text2) or {"files": []})["files"]))  # fmt: skip
+    return run2, text, (doc2 or doc, still, got_edits)
 
 
 def progressive_for(p: turn.Plan | None, attached: bool = False) -> bool:

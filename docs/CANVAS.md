@@ -133,6 +133,10 @@ allow-scripts` — **aucune requête réseau**. La CSP de l'application n'autori
   octets re-encodés côté serveur). Jamais une URL écrite par le modèle. En démo : une illustration abstraite dessinée
   sur place, étiquetée « Illustration (démo) ». Aucune image trouvée : un emplacement « Chercher une image », rien
   d'inventé. Le navigateur ne contacte aucun tiers (test : aucune requête hors origine).
+- **Édition de code jamais coupée** (30/11/2026) : quand la limite de longueur tombe pendant une édition, seul ce
+  que le modèle a fini est appliqué (jamais la copie tronquée d'un fichier), puis le harnais redemande une fois le
+  reste en blocs RECHERCHER / REMPLACER ; s'il en reste encore, la réponse nomme le fichier. Mesure :
+  `docs/measures/code-cut-2026-11-30.md` (5 → 0 réponses « coupée », 3 → 0 fichiers tronqués).
 - **Images des documents** (30/11/2026, `birds/canvas/pictures.py`) : un document qui arrive sans image (fait par
   `make_document` puis adopté, ou écrit dans le canevas) reçoit une image d'en-tête (`doc.cover`, bandeau au-dessus
   du titre, dans le .docx aussi) et jusqu'à trois figures légendées, là où le sujet se montre. Le modèle choisit

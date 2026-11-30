@@ -71,6 +71,31 @@ CASES += [{"id": f"velo{i + 1}", "ask": w, "after": f"velo{i}" if i else None, "
           for i, w in enumerate(_VELO)]  # fmt: skip
 
 
+# a long page already open (the landing template with a 9 kB style sheet): an ordinary edit must come out whole —
+# never « La réponse a été coupée », never a truncated file (birds.web.canvas_web.finish_cut_patch;
+# scripts/bench_code_cut.py is the scripted counterpart)
+BIG_PAGE_EDITS = [
+    ("bigpage_design", "améliore le design"),
+    ("bigpage_faq", "ajoute une section FAQ avant le pied de page"),
+    ("bigpage_colors", "passe les couleurs en vert et arrondis les boutons"),
+    ("bigpage_images", "ajoute de vraies images et améliore le design"),
+    ("bigpage_en", "add a testimonials section and make the header sticky"),
+]
+CASES += [{"id": i, "ask": w, "after": "bigpage", "big": True} for i, w in BIG_PAGE_EDITS]
+
+
+def big_page() -> dict:
+    from birds.canvas import code
+
+    kit = Path(__file__).resolve().parents[1] / "birds" / "canvas" / "codekit"
+    tpl = kit / "templates" / "landing"
+    css = (tpl / "style.css").read_text(encoding="utf-8") + "\n" + (kit / "kit.css").read_text(encoding="utf-8")[:9000]
+    files = [{"name": "index.html", "lang": "html", "text": (tpl / "index.html").read_text(encoding="utf-8")},
+             {"name": "style.css", "lang": "css", "text": css[: css.rindex("}") + 1]},
+             {"name": "script.js", "lang": "js", "text": (tpl / "script.js").read_text(encoding="utf-8")}]  # fmt: skip
+    return {"v": 1, "kind": "code", "title": "Boulangerie du quartier", "lang": "fr", "code": code.make_code(files)}
+
+
 def main() -> int:
     from fastapi.testclient import TestClient
 
@@ -103,6 +128,7 @@ def main() -> int:
     if args.base_deck:  # the patch cases on a fixed deck, without generating one first
         docs["deck"] = docs["deck_add"] = docs["deck_short"] = {"aid": "a0000000000e1", "version": 1,
                                                               "doc": dsl.parse(BASE_DECK, "deck", "fr")}  # fmt: skip
+    docs["bigpage"] = {"aid": "a0000000000b1", "version": 1, "doc": big_page()}
     results, velo_hist = [], []
     with TestClient(app) as client:
         for case in CASES:
@@ -156,6 +182,17 @@ def main() -> int:
                 version = (answer.get("canvas") or {}).get("version") or 1
                 docs[case["id"]] = {"aid": aid, "version": version, "doc": doc}
             row["ok"] = (not row["canvas"]) if case.get("expect_none") else row["canvas"] and not error
+            if case.get("big"):
+                full = str(answer.get("content") or "")
+                was = {f["name"]: f["text"] for f in prev["doc"]["code"]["files"]}
+                now = {f["name"]: f["text"] for f in ((doc or {}).get("code") or {}).get("files") or []}
+                row["cut"] = "coupée par la limite" in full or "cut by the length limit" in full
+                row["left"] = "« continue »" in full or '"continue"' in full  # a file named as left undone
+                row["continued"] = any("cut by the length limit while writing" in x for x in row["repairs"])
+                row["truncated"] = [n for n, t in now.items() if n in was and len(t) < len(was[n]) * 0.6
+                                    or (n == "index.html" and "</html>" not in t)]  # fmt: skip
+                row["ok"] = bool(finals) and not row["cut"] and not row["left"] and not row["truncated"]
+                docs.pop(case["id"], None)  # every case starts from the same page
             if case.get("velo"):
                 velo_hist.append({"role": "assistant", "content": str(answer.get("content") or "")})
                 row["team"] = any(str(e.get("type", "")).startswith("agent") for e in events)
