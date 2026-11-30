@@ -28,18 +28,27 @@ const LOCAL = "http://127.0.0.1:8765";
 const SECRET = "K7QMW4XD23456789ABCDEFGHJKM";
 const LINK = `${HOSTED}/#bird-local=8765:${SECRET}`; // what the installer opens
 fs.mkdirSync(OUT, { recursive: true });
-fs.mkdirSync(path.join(OUT, ".cfg", "bird"), { recursive: true, mode: 0o700 });
-fs.chmodSync(path.join(OUT, ".cfg", "bird"), 0o700);
-fs.writeFileSync(path.join(OUT, ".cfg", "bird", "local.json"), JSON.stringify({ secret: SECRET }), { mode: 0o600 });
-fs.chmodSync(path.join(OUT, ".cfg", "bird", "local.json"), 0o600);
-// « Mon ordinateur »: Bird local keeps its allowed folders in $BIRD_HOME/folders.json (a fresh one for each run)
-const BIRD_HOME = path.join(OUT, ".bird-home");
-const TEST_FOLDER = path.join(OUT, "dossiers-test", "Rapports");
-fs.rmSync(BIRD_HOME, { recursive: true, force: true });
-fs.mkdirSync(TEST_FOLDER, { recursive: true });
-// a home of its own for Bird local, with a Documents folder: the suggestion shown (never granted without a click)
-const LOCAL_HOME = path.join(OUT, ".home-e2e");
-fs.mkdirSync(path.join(LOCAL_HOME, "Documents"), { recursive: true });
+// « Mon ordinateur »: Bird local runs as an ordinary account (uid 1000 when this test runs as root: Bird grants no
+// folder to root) with a home of its own in /tmp (never inside Bird's own folder), $BIRD_HOME inside it, and a
+// stand-in for zenity (tests/fixtures/fake_dialogs/zenity) answering the system's windows from $BIRD_E2E_DIALOG
+const os = require("os");
+const { execFileSync } = require("child_process");
+const LOCAL_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "bird-local-e2e-"));
+const BIRD_HOME = path.join(LOCAL_HOME, ".bird");
+const TEST_FOLDER = path.join(LOCAL_HOME, "Rapports");
+const DIALOG = path.join(LOCAL_HOME, ".e2e-dialog");
+for (const d of ["Rapports", "Documents"]) fs.mkdirSync(path.join(LOCAL_HOME, d), { recursive: true });
+// the pairing secret where Bird local keeps it: its own config folder (0700), a 0600 file of its account
+const CFG = path.join(LOCAL_HOME, ".config", "bird");
+fs.mkdirSync(CFG, { recursive: true, mode: 0o700 });
+fs.chmodSync(path.join(LOCAL_HOME, ".config"), 0o700);
+fs.chmodSync(CFG, 0o700);
+fs.writeFileSync(path.join(CFG, "local.json"), JSON.stringify({ secret: SECRET }), { mode: 0o600 });
+fs.chmodSync(path.join(CFG, "local.json"), 0o600);
+const AS_ROOT = process.getuid && process.getuid() === 0;
+if (AS_ROOT) execFileSync("chown", ["-R", "1000:1000", LOCAL_HOME]);
+const answer = (choice, yes) => fs.writeFileSync(DIALOG, `${choice}\n${yes ? "yes" : "no"}\n`, { mode: 0o644 });
+answer("cancel", false);
 
 const CONFIGS = [
   { name: "m360-light", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", isMobile: true, hasTouch: true },
@@ -50,7 +59,24 @@ const CONFIGS = [
 
 const procs = [];
 function start(args, name) {
-  const p = spawn(PY, args, { cwd: ROOT, env: { ...process.env, XDG_CONFIG_HOME: path.join(OUT, ".cfg"), BIRD_HOME, ...(name === "bird_local" ? { HOME: LOCAL_HOME } : {}) }, stdio: ["ignore", "pipe", "pipe"] });
+  const env = { ...process.env, XDG_CONFIG_HOME: path.join(OUT, ".cfg"), BIRD_HOME };
+  let cmd = PY;
+  let argv = args;
+  if (name === "bird_local") {
+    Object.assign(env, {
+      HOME: LOCAL_HOME,
+      XDG_CONFIG_HOME: path.join(LOCAL_HOME, ".config"),
+      DISPLAY: ":99",
+      PATH: `${path.join(ROOT, "tests", "fixtures", "fake_dialogs")}:${process.env.PATH}`,
+      BIRD_E2E_DIALOG: DIALOG,
+    });
+    if (AS_ROOT) {
+      for (const k of ["SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"]) delete env[k]; // root's, unreadable
+      cmd = "setpriv";
+      argv = ["--reuid=1000", "--regid=1000", "--init-groups", PY, ...args];
+    }
+  }
+  const p = spawn(cmd, argv, { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
   p.log = "";
   p.stdout.on("data", (d) => (p.log += d));
   p.stderr.on("data", (d) => (p.log += d));
@@ -192,44 +218,44 @@ async function pasteFlow(page, cfg, lang) {
   }
 }
 
-// « Mon ordinateur · bêta », linked to Bird local: refuse a system folder, add a test folder, see it listed and
-// counted by the chip above the message box, remove it; every call went to the machine, none to the hosted server
+// « Mon ordinateur · bêta », linked to Bird local: the system's window is refused a system folder, a folder chosen
+// in it is listed, a shortcut asks first, both counted by the chip above the message box, removed (after the undo
+// delay); every call went to the machine, none to the hosted server. tests/e2e/local_folders.spec.js does the rest.
 async function foldersFlow(page, cfg, apiCalls) {
   const panel = page.locator("#settings-computer");
   try {
-    await panel.locator("#lf-path").waitFor({ timeout: 8000 });
+    await panel.locator('[data-act="folder-pick"]').waitFor({ timeout: 8000 });
   } catch {
-    problems.push(`${cfg.name}: no « Mon ordinateur » panel linked to Bird local`);
+    problems.push(`${cfg.name}: no « Mon ordinateur » panel with « Choisir un dossier… » linked to Bird local`);
     await shot(page, `FAIL-folders-${cfg.name}.png`);
     return;
   }
   const head = await panel.locator("h3").innerText();
   if (!/Mon ordinateur/.test(head) || !/bêta/i.test(head)) problems.push(`${cfg.name}: folders panel title « ${head} »`);
   if (!/Lecture seule/.test(await panel.innerText())) problems.push(`${cfg.name}: the panel does not say « Lecture seule »`);
-  await panel.locator("#lf-path").fill("/etc");
-  await panel.locator('[data-act="folder-add"]').click();
-  await page.waitForFunction(() => document.getElementById("lf-path-err")?.textContent.trim());
-  const why = await panel.locator("#lf-path-err").innerText();
+  answer("/etc", false);
+  await panel.locator('[data-act="folder-pick"]').click();
+  await panel.locator(".lf-note.is-error").waitFor({ timeout: 8000 }).catch(() => {});
+  const why = await panel.locator(".lf-note").innerText().catch(() => "");
   if (!/système/.test(why)) problems.push(`${cfg.name}: refusal of /etc says « ${why} »`);
-  if ((await panel.locator("#lf-path").getAttribute("aria-invalid")) !== "true") problems.push(`${cfg.name}: refused path not marked invalid`);
-  await panel.locator("#lf-path").fill(TEST_FOLDER);
-  await panel.locator('[data-act="folder-add"]').click();
-  const item = panel.locator(".lf-item", { hasText: "Rapports" });
+  answer(TEST_FOLDER, false);
+  await panel.locator('[data-act="folder-pick"]').click();
   try {
-    await item.waitFor({ timeout: 5000 });
+    await panel.locator(".lf-item", { hasText: "Rapports" }).waitFor({ timeout: 8000 });
   } catch {
-    problems.push(`${cfg.name}: the added folder is not listed`);
+    problems.push(`${cfg.name}: the chosen folder is not listed`);
     return;
   }
-  // Documents is suggested, never granted without a click
-  const sug = panel.locator('[data-local="folder-suggest"]');
-  if (!(await sug.count()) || !/Documents/.test(await sug.innerText())) problems.push(`${cfg.name}: no Documents suggestion`);
+  // Documents is offered, never granted without « Autoriser » in the system's window
+  const sug = panel.locator('[data-act="folder-shortcut"][data-key="documents"]');
+  if (!(await sug.count())) problems.push(`${cfg.name}: no Documents shortcut`);
   if ((await panel.locator(".lf-item").count()) !== 1) problems.push(`${cfg.name}: Documents granted without a click`);
   if (/null|undefined|false/.test(await panel.innerText())) problems.push(`${cfg.name}: a stray null in the panel`);
   await noHScroll(page, cfg.name, "folders panel");
   await shot(page, `local-folders-${cfg.name}.png`, panel);
-  await sug.locator('[data-act="folder-suggest"]').click();
-  await panel.locator(".lf-item", { hasText: "Documents" }).waitFor({ timeout: 5000 }).catch(() => problems.push(`${cfg.name}: suggestion not granted`));
+  answer("cancel", true);
+  await sug.click();
+  await panel.locator(".lf-item", { hasText: "Documents" }).waitFor({ timeout: 8000 }).catch(() => problems.push(`${cfg.name}: shortcut not granted`));
   // the chip above the message box: « 2 dossiers », a click comes back here
   await page.click("#btn-back");
   const chip = page.locator("#local-folders .lf-chip");
@@ -243,16 +269,18 @@ async function foldersFlow(page, cfg, apiCalls) {
     problems.push(`${cfg.name}: no « 2 dossiers » chip above the message box`);
     await openModelSettings(page);
   }
-  for (const n of [2, 1]) {
+  for (let n = 2; n > 0; n--) {
     await page.locator('#settings-computer [data-act="folder-remove"]').first().click();
-    if (n === 2) await page.waitForFunction(() => document.querySelectorAll("#settings-computer .lf-item").length === 1).catch(() => {});
+    await page.waitForFunction((k) => document.querySelectorAll("#settings-computer .lf-item").length === k - 1, n).catch(() => {});
   }
   try {
     await page.waitForSelector('#settings-computer [data-local="folders-none"]', { timeout: 5000 });
   } catch {
-    problems.push(`${cfg.name}: the folder was not removed`);
+    problems.push(`${cfg.name}: the folders were not removed`);
   }
+  await page.waitForTimeout(5600); // « Annuler » no longer offered: Bird local is told
   const calls = apiCalls.filter((u) => u.includes("/api/local/folders"));
+  if (!calls.some((u) => /\/pick$/.test(u))) problems.push(`${cfg.name}: the system's chooser was never asked`);
   if (!calls.length || calls.some((u) => !u.startsWith(LOCAL))) problems.push(`${cfg.name}: folders calls ${calls.join(", ")}`);
   await page.click("#btn-back");
   if (await page.locator("#local-folders .lf-chip").isVisible().catch(() => false)) problems.push(`${cfg.name}: chip stays with no folder`);

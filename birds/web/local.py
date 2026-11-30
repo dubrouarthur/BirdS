@@ -238,47 +238,121 @@ def install(app, cfg: LocalConfig) -> None:
 
 
 def install_folders(app, cfg: LocalConfig) -> None:
-    """``GET/POST/DELETE /api/local/folders``: list, allow, remove a folder Bird may read (read only, this machine).
+    """``/api/local/folders``: list (GET), add (POST: a shortcut or a typed path, confirmed in a native window),
+    remove (DELETE, by id); ``POST /api/local/folders/pick``: the system's own folder chooser on this machine.
 
-    Reached only through the guard (the pairing secret, from the hosted chat or the page served here). Only Bird local
-    calls this: the hosted deployment has no such route, says nothing of it to the model and shows no panel."""
+    Reached only through the guard: the pairing secret on every call, from the hosted chat or the page served here.
+    A call alone never adds a folder: the person chooses it in the system's window, or answers « Autoriser » in one
+    (lot 7 of the audit). Only Bird local calls this: the hosted deployment has no such route, says nothing of it to
+    the model and shows no panel. ``cfg.extra["dialogs"]`` replaces the windows of this machine (tests)."""
     from fastapi.responses import JSONResponse
     from starlette.concurrency import run_in_threadpool
 
-    from .local_folders import FolderRefused, FolderStore
+    from .local_dialogs import DialogBusy, Dialogs, DialogTimeout, DialogUnavailable
+    from .local_folders import ORACLE_CODES, FolderRefused, FolderStore, display, shortcut_path, validate
 
     store = FolderStore(cfg.folders_file)
+    dialogs = cfg.extra.get("dialogs") or Dialogs(store.system)
     app.state.bird_local_folders = store
+    app.state.bird_local_dialogs = dialogs
 
-    def answer(method: str, body, lang: str) -> JSONResponse:
-        raw = str(body.get("path") or "") if isinstance(body, dict) else ""
+    def listing(lang: str, **extra) -> JSONResponse:
+        return JSONResponse({**store.public(lang), **dialogs.capabilities(), **extra})
+
+    def refused(e: FolderRefused, lang: str, *, cross: bool, typed: bool) -> JSONResponse:
+        code = e.code
+        if cross and typed and code in ORACLE_CODES:
+            code = "refused"  # a typed path from another origin: never say what exists on this disk
+        msg = FolderRefused(code, **e.kw).message(lang, example=store.public(lang)["example"])
+        status = {"not_found": 404, "busy": 409, "no_window": 503}.get(code, 400)
+        return JSONResponse({"detail": {"code": code, "message": msg}}, status_code=status)
+
+    def window_error(e: Exception) -> FolderRefused:
+        if isinstance(e, DialogBusy):
+            return FolderRefused("busy")
+        if isinstance(e, DialogTimeout):
+            return FolderRefused("timeout")
+        return FolderRefused("no_window")
+
+    def pick(lang: str, origin: str) -> JSONResponse:
         try:
-            if method == "GET":
-                return JSONResponse(store.public())
-            if method == "POST":
-                item = store.add(raw)
-                return JSONResponse({"ok": True, "added": item.public(store.system), **store.public()})
-            if not store.remove(raw):
-                raise FolderRefused("not_found")
-            return JSONResponse({"ok": True, **store.public()})
+            chosen = dialogs.choose(lang)
+        except (DialogBusy, DialogTimeout, DialogUnavailable) as e:
+            return refused(window_error(e), lang, cross=False, typed=False)
+        if not chosen:
+            return listing(lang, ok=False, outcome="cancelled")
+        try:  # chosen by the person in the system's window: that is the consent
+            item = store.add(chosen, via="picker")
         except FolderRefused as e:
-            msg = e.message(lang, example=store.public()["example"])
-            status = 404 if e.code == "not_found" else 400
-            return JSONResponse({"detail": {"code": e.code, "message": msg}}, status_code=status)
+            store.audit("add", "picker", e.code, origin=origin)
+            return refused(e, lang, cross=False, typed=False)
+        return listing(lang, ok=True, added=item.public(store.system))
+
+    def confirm_add(body: dict, lang: str, cross: bool, origin: str) -> JSONResponse:
+        key = body.get("shortcut")
+        typed = not isinstance(key, str)
+        via = "manual" if typed else "shortcut"
+        try:
+            if typed:
+                real = validate(str(body.get("path") or ""), store.system)
+            else:
+                real = shortcut_path(key, store.system)
+                if not real:
+                    raise FolderRefused("refused")
+            store.check(real)
+        except FolderRefused as e:
+            store.audit("add", via, e.code, origin=origin)
+            return refused(e, lang, cross=cross, typed=typed)
+        try:  # the person answers on this machine, in a window of the system: never the page alone
+            yes = dialogs.confirm(display(real, store.system), lang)
+        except (DialogBusy, DialogTimeout, DialogUnavailable) as e:
+            return refused(window_error(e), lang, cross=False, typed=False)
+        if not yes:
+            store.audit("add", via, "denied", real, origin=origin)
+            return listing(lang, ok=False, outcome="denied")
+        try:
+            item = store.add(real, via=via)
+        except FolderRefused as e:
+            return refused(e, lang, cross=cross, typed=typed)
+        return listing(lang, ok=True, added=item.public(store.system))
+
+    def answer(method: str, sub: str, body, lang: str, cross: bool, origin: str) -> JSONResponse:
+        body = body if isinstance(body, dict) else {}
+        if method == "GET":
+            return listing(lang)
+        if sub == "pick":
+            return pick(lang, origin)
+        if method == "POST":
+            return confirm_add(body, lang, cross, origin)
+        try:
+            if not store.remove(str(body.get("id") or "")):
+                raise FolderRefused("not_found")
+        except FolderRefused as e:
+            return refused(e, lang, cross=cross, typed=False)
+        return listing(lang, ok=True)
 
     async def folders(request) -> JSONResponse:
+        sub = "pick" if request.url.path == FOLDERS_PATH + "/pick" else ""
         body = None
         if request.method != "GET":
+            # a JSON call (a CORS preflight for any other origin), never a plain form post: the guard checks the
+            # list's route, this the chooser's
+            if not (request.headers.get("content-type") or "").lower().startswith("application/json"):
+                return JSONResponse({"detail": {"code": "json_required", "message": "application/json expected"}},
+                                    status_code=415)  # fmt: skip
             try:
                 body = await request.json()
             except ValueError:
                 body = None
         lang = "en" if (request.headers.get("x-bird-lang") or "").lower().startswith("en") else "fr"
-        # a folder on a slow disk or a network share never holds the server: the checks run in a thread
-        return await run_in_threadpool(answer, request.method, body, lang)
+        cross = bool(getattr(request.state, "bird_local_cross", True))
+        origin = "hosted" if cross else "local"
+        # a native window blocks until the person answers (two minutes at most): in a thread, never the server
+        return await run_in_threadpool(answer, request.method, sub, body, lang, cross, origin)
 
-    # a plain route (no FastAPI injection): the request is read here, the guard above already let it in
+    # plain routes (no FastAPI injection): the request is read here, the guard above already let it in
     app.router.add_route(FOLDERS_PATH, folders, methods=["GET", "POST", "DELETE"], include_in_schema=False)
+    app.router.add_route(FOLDERS_PATH + "/pick", folders, methods=["POST"], include_in_schema=False)
 
 
 # ---------------------------------------------------------------- the user's model server (vLLM)

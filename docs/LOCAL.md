@@ -206,23 +206,43 @@ contenu d'un fichier n'est lu que par le modèle de votre machine (jamais par le
 recherche). Ce chantier commence par la liste des dossiers ; les outils de fichiers viendront ensuite (feuille de route).
 
 - **Choisir.** Réglages → « Mon ordinateur · bêta » (visible seulement quand le chat est relié à Bird local, ou sur la
-  page qu'il sert) : la liste des dossiers autorisés (« Retirer »), « Ajouter un dossier » (le chemin complet ; sous
-  WSL, un chemin Windows `C:\Users\vous\Documents` est lu comme `/mnt/c/Users/vous/Documents`), et la suggestion de
-  votre dossier Documents (sous WSL, celui de Windows), jamais accordée sans un clic. Au-dessus de la zone de saisie,
-  une puce discrète « 2 dossiers » ramène à ce panneau. En ligne de commande : `--folder CHEMIN` (répétable).
+  page qu'il sert). Personne ne tape de chemin : « Choisir un dossier… » ouvre **la vraie fenêtre de sélection de
+  dossier du système**, sur la machine de la personne (`POST /api/local/folders/pick`, `birds/web/local_dialogs.py`) :
+  Windows, l'explorateur moderne (IFileOpenDialog par PowerShell, FolderBrowserDialog en secours) ; WSL, la même
+  fenêtre Windows par `powershell.exe`, le chemin converti par `wslpath -u` ; macOS, `osascript` ; Linux, `zenity`,
+  sinon `kdialog`, sinon tkinter. Les raccourcis Documents, Bureau, Téléchargements (ceux de Windows sous WSL, ceux de
+  OneDrive quand Windows les y range) ouvrent une fenêtre native « Autoriser Bird à lire ce dossier ? » ; « Saisir un
+  chemin », lien discret, aussi. Sans bureau, la question est posée dans le terminal de Bird local ; sans bureau ni
+  terminal, le panneau donne la commande `--folder`. Une fenêtre à la fois, fermée après deux minutes.
+- **Jamais sur un simple appel.** Un dossier n'entre dans la liste que par la personne, sur sa machine : la fenêtre de
+  sélection du système (le choix vaut accord), un « Autoriser » dans la fenêtre native, ou `--folder CHEMIN` au
+  lancement (`FolderStore.add(…, via=…)` n'a pas de valeur par défaut). Le chat hébergé appairé ne peut rien ajouter
+  seul. Les commandes sont des listes constantes, jamais un shell : le seul texte variable (titre, question, nom du
+  dossier) passe par des variables d'environnement (`WSLENV` sous WSL), ou un argument collé à `--text=` pour zenity.
+- **Liste.** Icône, nom en gras, chemin abrégé (`~/…`, `C:\…\Documents`) et nombre de fichiers lisibles (borné à
+  2 000 et 0,15 s par dossier). « Retirer » (au survol et au focus ; toujours visible au tactile, une corbeille à
+  360 px) retire la ligne aussitôt, avec « Annuler » pendant 5 s ; Bird local n'est prévenu qu'ensuite (envoi
+  `keepalive` si la page se ferme). Au-dessus de la zone de saisie, une puce « 2 dossiers » ramène à ce panneau.
 - **Gardé** dans `~/.bird/folders.json` (`$BIRD_HOME`, droits 0600, écrit de façon atomique) ; un fichier modifié à
-  la main est revérifié au chargement (un dossier refusé n'y reste pas).
-- **Refusés, avec un message clair** (`birds/web/local_folders.py`) : un chemin relatif ou inexistant, un fichier, la
-  racine d'un disque, votre dossier personnel lui-même ou un dossier qui le contient (trop large : il contient vos
-  clés), `/home`, `C:\Users`, les dossiers du système et des programmes (`/etc`, `/usr`, `/bin`, `/proc`, `/sys`,
-  `/var`, `/opt`, `C:\Windows`, `Program Files`, `ProgramData`, `/System`, `/Library`…), les dossiers de secrets
-  (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, trousseaux, `AppData`, `~/.bird` lui-même) et les dossiers cachés de
-  votre dossier personnel. Les liens symboliques sont résolus : un lien vers `~/.ssh` est refusé comme `~/.ssh`.
-- **API locale** (derrière la même garde que le chat : la clé d'appairage, quelle que soit l'origine) :
-  `GET /api/local/folders` (liste, suggestion, exemple adapté au système), `POST` et `DELETE` avec `{"path": …}` en
-  JSON (un formulaire simple est refusé, 415 ; `DELETE` ajouté à la prévalidation CORS). Le déploiement hébergé n'a
-  pas cette route, ne l'annonce pas au modèle et n'affiche aucun panneau (vérifié par `tests/test_local_folders.py` et
-  l'e2e).
+  la main est revérifié au chargement (un dossier refusé n'y reste pas). Chaque ajout, refus ou retrait laisse une
+  ligne dans `~/.bird/folders-audit.log` (0600 : quand, quoi, par quel moyen ; jamais le contenu d'un fichier).
+- **Refusés, en mots simples** (`birds/web/local_folders.py`, jamais de chemin réel dans le message) : un chemin
+  relatif ou inexistant, un fichier, la racine d'un disque, votre dossier personnel lui-même ou un dossier qui le
+  contient, `/home`, `C:\Users`, les dossiers d'autres comptes (tous les homes de `pwd`, `C:\Users\<autre>`), les
+  dossiers du système et des programmes, les dossiers de secrets et les dossiers cachés de votre dossier personnel,
+  les chemins réseau et de périphérique (`//`, `\\`, `\\?\`, `\\.\`, avant et après résolution des liens), les
+  disques montés ou amovibles (`/media`, `/run/media`, `/Volumes`, un point de montage, les systèmes de fichiers de
+  `/proc/mounts` drvfs, 9p, nfs, cifs, sshfs… ; sous WSL, seul `C:\Users\<vous>\…` est lu), un dossier qui ne vous
+  appartient pas ou placé sous un dossier modifiable par tous sans sticky bit, les dossiers de Bird lui-même
+  (`$BIRD_HOME`, ses réglages, son dossier d'installation). Bird local lancé en root (sans `sudo` depuis un compte)
+  n'accorde rien. Les liens symboliques sont résolus : un lien vers `~/.ssh` est refusé comme `~/.ssh`.
+- **API locale** (derrière la même garde que le chat : la clé d'appairage sur chaque appel, quelle que soit l'origine) :
+  `GET /api/local/folders` (liste par identifiants, raccourcis, ce que la machine sait ouvrir), `POST
+  /api/local/folders/pick` (la fenêtre du système), `POST /api/local/folders` avec `{"shortcut": …}` ou `{"path": …}`
+  (après la fenêtre « Autoriser »), `DELETE` avec `{"id": …}`, toujours en JSON (un formulaire simple est refusé,
+  415). Un chemin tapé depuis une autre origine reçoit un refus générique (pas d'oracle sur ce qui existe). Le
+  déploiement hébergé n'a pas ces routes, ne les annonce pas au modèle et n'affiche aucun panneau (vérifié par
+  `tests/test_local_folders.py` et l'e2e).
 
 ## Empreinte
 
@@ -275,15 +295,20 @@ planter sur une console cp1252.
 - `tests/e2e/bird_local.spec.js` : un faux serveur compatible OpenAI (`tests/fixtures/fake_vllm.py`), Bird local et une
   page hébergée ; choix, carte « ne répond pas », lien de l'installeur (relié sans rien taper), sans clé : carte
   « collez le lien » (lien faux puis juste), tour complet par la machine,
-  empreinte, déconnexion, page servie localement, arrêt en cours de conversation ; « Mon ordinateur » (refus de
-  `/etc`, ajout d'un dossier de test, suggestion Documents, puce « 2 dossiers », retrait ; rien sur le chat hébergé
-  seul) ; captures 360/1280, clair/sombre.
+  empreinte, déconnexion, page servie localement, arrêt en cours de conversation ; « Mon ordinateur » (fenêtre du
+  système simulée par `tests/fixtures/fake_dialogs/zenity` : refus de `/etc`, dossier choisi, raccourci Documents,
+  puce « 2 dossiers », retrait ; rien sur le chat hébergé seul) ; captures 360/1280, clair/sombre.
+- `tests/e2e/local_folders.spec.js` : le panneau seul, sur la page servie par Bird local lancé avec un compte ordinaire
+  (état vide, refus, choix, deux dossiers, « Non » puis « Autoriser », « Retirer » puis « Annuler », chemin saisi,
+  « En savoir plus ») ; captures FR/EN, clair/sombre, 360 et 1280 px dans `shots/folders/`.
 - `tests/test_local_capacity.py` : table, seuils, ramenée au plus proche, « Auto » restreint, historique borné, contexte
   vLLM et llama.cpp simulés, débit, reconnexion, `/api/health`, rien de changé sans Bird local ;
   `tests/js/reflexion-local.test.mjs` : limites, repli sur « Auto », curseur grisé et raison ;
   `tests/e2e/local_reflexion.spec.js` : faux vLLM à 8 192, page hébergée en Bird local, FR/EN, clair/sombre, 360/1280.
-- `tests/test_local_folders.py` : validation des chemins (système, secrets, WSL, Windows, macOS, liens), persistance
-  0600, API derrière la garde, `--folder`, absence totale côté hébergé. `tests/js/folders.test.mjs` : affichage,
+- `tests/test_local_folders.py` : validation des chemins (système, secrets, WSL, Windows, macOS, liens, montages,
+  propriétaires, autres comptes, root), persistance et audit 0600, fenêtres natives simulées par système (arguments
+  constants, pas d'injection, délai, une seule à la fois), aucun ajout sans réponse native, API derrière la garde,
+  `--folder`, absence totale côté hébergé. `tests/js/folders.test.mjs` : affichage,
   appels, refus, parité FR/EN.
 
 ---

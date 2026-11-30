@@ -1,6 +1,7 @@
 // « Mon ordinateur · bêta » in the page (folders-data.js): only with Bird local, the chip's words, the API calls (fake
-// fetch: a JSON call, the page's language, refusals told apart from an older Bird local or one that does not answer),
-// and the FR/EN parity of its strings. Run: node --test tests/js/
+// fetch: a JSON call, the page's language, the chooser's own route, ids never paths, the person's « non » told apart
+// from a refusal, an older Bird local or one that does not answer), the lines of the list, and the FR/EN parity of
+// its strings. Run: node --test tests/js/
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -16,47 +17,78 @@ test("only linked to Bird local, or on the page it serves: never on the hosted c
   assert.equal(F.foldersShown(), false);
 });
 
-test("the chip counts the folders Bird can read now", () => {
+test("the chip counts the folders Bird can read now, not one being removed", () => {
   assert.equal(F.chipKey(0), null);
   assert.equal(F.chipKey(1), "local.fold.chip.one");
   assert.equal(F.chipKey(2), "local.fold.chip");
-  const data = { folders: [{ available: true }, { available: false }, {}] };
+  const data = { folders: [{ id: "a", available: true }, { id: "b", available: false }, { id: "c" }] };
   assert.equal(F.usableCount(data), 2);
+  assert.equal(F.usableCount(data, new Set(["c"])), 1);
+  assert.deepEqual(F.visibleFolders(data, new Set(["a"])).map((f) => f.id), ["b", "c"]);
   assert.equal(F.usableCount(null), 0);
   assert.equal(LOCAL_STRINGS.fr["local.fold.chip"].replace("{n}", 2), "2 dossiers");
   assert.equal(LOCAL_STRINGS.en["local.fold.chip.one"], "1 folder");
 });
 
-test("the example follows the machine (a Windows path under WSL)", () => {
-  assert.equal(F.examplePath({ example: "C:\\Users\\ana\\Documents", system: "wsl" }), "C:\\Users\\ana\\Documents");
-  assert.equal(F.examplePath({ system: "wsl" }), "C:\\Users\\vous\\Documents");
+test("the placeholder follows the machine, never a real path", () => {
+  assert.equal(F.examplePath({ example: "C:\\Users\\…\\Documents", system: "wsl" }), "C:\\Users\\…\\Documents");
+  assert.equal(F.examplePath({ system: "wsl" }), "C:\\Users\\…\\Documents");
   assert.equal(F.examplePath({ system: "linux" }), "~/Documents");
 });
 
-test("calls: GET to list, a JSON POST / DELETE with the path, the page's language", async () => {
+test("what the panel offers: the chooser, a confirmation, or neither", () => {
+  assert.deepEqual(F.offers({ picker: true, confirm: "dialog" }), { picker: true, confirm: "dialog", manual: true, none: false });
+  assert.deepEqual(F.offers({ picker: false, confirm: "terminal" }), { picker: false, confirm: "terminal", manual: true, none: false });
+  assert.deepEqual(F.offers({ picker: false, confirm: null }), { picker: false, confirm: null, manual: false, none: true });
+  assert.equal(F.offers({ picker: "yes", confirm: "x" }).none, true);
+});
+
+test("the number of files, bounded, in both languages", () => {
+  assert.equal(F.filesText(null), null);
+  assert.deepEqual(F.filesText({ n: 0, more: false }), { key: "local.fold.files.none", n: "0" });
+  assert.deepEqual(F.filesText({ n: 1, more: false }), { key: "local.fold.files.one", n: "1" });
+  assert.equal(F.filesText({ n: 1240, more: false }, "fr").n.replace(/\s/g, " "), "1 240");
+  assert.deepEqual(F.filesText({ n: 2000, more: true }, "en"), { key: "local.fold.files.more", n: "2,000" });
+});
+
+test("calls: GET to list, the chooser's route, a JSON POST with a shortcut, DELETE by id, the page's language", async () => {
   const seen = [];
   const fetchFn = async (url, init) => {
     seen.push({ url, init });
-    return { ok: true, status: 200, json: async () => ({ folders: [{ path: "/d", name: "d" }] }) };
+    return { ok: true, status: 200, json: async () => ({ ok: true, folders: [{ id: "f1", name: "d" }], added: { id: "f1" } }) };
   };
   assert.deepEqual((await F.callFolders(fetchFn)).data.folders[0].name, "d");
-  await F.callFolders(fetchFn, "POST", "C:\\Users\\ana\\Documents", "en");
-  await F.callFolders(fetchFn, "DELETE", "/d");
+  const picked = await F.callFolders(fetchFn, "POST", {}, "en", { pick: true });
+  await F.callFolders(fetchFn, "POST", { shortcut: "documents" });
+  await F.callFolders(fetchFn, "DELETE", { id: "f1" }, "fr", { keepalive: true });
   assert.equal(seen[0].url, F.FOLDERS_API);
   assert.equal(seen[0].init.method, "GET");
   assert.equal(seen[0].init.body, undefined);
+  assert.equal(seen[1].url, F.PICK_API);
   assert.equal(seen[1].init.headers["Content-Type"], "application/json");
   assert.equal(seen[1].init.headers["X-Bird-Lang"], "en");
-  assert.deepEqual(JSON.parse(seen[1].init.body), { path: "C:\\Users\\ana\\Documents" });
-  assert.equal(seen[2].init.method, "DELETE");
-  assert.deepEqual(JSON.parse(seen[2].init.body), { path: "/d" });
+  assert.equal(picked.added.id, "f1");
+  assert.deepEqual(JSON.parse(seen[2].init.body), { shortcut: "documents" });
+  assert.equal(seen[3].init.method, "DELETE");
+  assert.deepEqual(JSON.parse(seen[3].init.body), { id: "f1" });
+  assert.equal(seen[3].init.keepalive, true); // the page may close before the undo delay ends
+});
+
+test("the person's « non » or a closed window is not an error", async () => {
+  const no = await F.callFolders(reply(200, { ok: false, outcome: "denied", folders: [] }), "POST", { shortcut: "documents" });
+  assert.equal(no.ok, false);
+  assert.equal(no.status, "denied");
+  const closed = await F.callFolders(reply(200, { ok: false, outcome: "cancelled", folders: [] }), "POST", {}, "fr", { pick: true });
+  assert.equal(closed.status, "cancelled");
 });
 
 test("a refusal carries Bird local's sentence; an older Bird local or a silent one is told apart", async () => {
-  const no = await F.callFolders(reply(400, { detail: { code: "secret", message: "Bird ne l'ouvre jamais." } }), "POST", "~/.ssh");
-  assert.deepEqual(no, { ok: false, status: "refused", code: "secret", message: "Bird ne l'ouvre jamais." });
-  const gone = await F.callFolders(reply(404, { detail: { code: "not_found", message: "pas dans la liste" } }), "DELETE", "/x");
+  const no = await F.callFolders(reply(400, { detail: { code: "secret", message: "Choisissez plutôt un dossier de documents." } }), "POST", { path: "~/.ssh" });
+  assert.deepEqual(no, { ok: false, status: "refused", code: "secret", message: "Choisissez plutôt un dossier de documents." });
+  const gone = await F.callFolders(reply(404, { detail: { code: "not_found", message: "plus dans la liste" } }), "DELETE", { id: "x" });
   assert.equal(gone.status, "refused");
+  assert.equal((await F.callFolders(reply(409, { detail: { code: "busy", message: "déjà ouverte" } }))).code, "busy");
+  assert.equal((await F.callFolders(reply(503, { detail: { code: "no_window", message: "--folder" } }))).code, "no_window");
   assert.equal((await F.callFolders(reply(404, { detail: "Not Found" }))).status, "unsupported");
   assert.equal((await F.callFolders(reply(405, null))).status, "unsupported");
   assert.equal((await F.callFolders(reply(401, { detail: { code: "pair_required" } }))).status, "down");
@@ -64,12 +96,19 @@ test("a refusal carries Bird local's sentence; an older Bird local or a silent o
   assert.equal((await F.callFolders(async () => Promise.reject(new TypeError("Failed to fetch")))).status, "down");
 });
 
-test("strings of the panel: French and English alike, the read-only promise in both", () => {
+test("strings of the panel: French and English alike, the read-only promise in both, no typed path first", () => {
   const keys = (lang) => Object.keys(LOCAL_STRINGS[lang]).filter((k) => k.startsWith("local.fold."));
   assert.deepEqual(keys("fr").sort(), keys("en").sort());
-  assert.ok(keys("fr").length >= 20);
-  assert.match(LOCAL_STRINGS.fr["local.fold.lead"], /Lecture seule/);
-  assert.match(LOCAL_STRINGS.fr["local.fold.lead"], /rien ne quitte votre ordinateur/);
+  assert.ok(keys("fr").length >= 30);
+  assert.equal(
+    LOCAL_STRINGS.fr["local.fold.lead"],
+    "Donnez à Bird l'accès à un dossier pour qu'il y cherche et lise vos fichiers. Lecture seule, sur votre ordinateur uniquement.",
+  );
   assert.match(LOCAL_STRINGS.en["local.fold.lead"], /Read only/);
+  assert.equal(LOCAL_STRINGS.fr["local.fold.pick"], "Choisir un dossier…");
   assert.equal(LOCAL_STRINGS.fr["local.fold.title"], "Mon ordinateur");
+  for (const lang of ["fr", "en"]) {
+    for (const k of keys(lang)) assert.ok(LOCAL_STRINGS[lang][k].trim(), `${lang} ${k}`);
+    assert.ok(!Object.values(LOCAL_STRINGS[lang]).some((v) => /Indiquez le chemin|Enter the path/.test(v)));
+  }
 });

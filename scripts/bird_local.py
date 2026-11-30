@@ -263,7 +263,7 @@ def grant_folders(paths: list[str], lang: str) -> bool:
     ok = True
     for raw in paths:
         try:
-            store.add(raw)
+            store.add(raw, via="cli")  # typed by the person in their own terminal: the consent
         except FolderRefused as e:
             if e.code in ("already", "inside"):
                 continue  # given again at each start: nothing to say
