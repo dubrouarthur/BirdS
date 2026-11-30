@@ -344,8 +344,11 @@ def fake_bird(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     smi = bin_dir / "nvidia-smi"
-    smi.write_text(
-        f"#!/bin/sh\ncase \"$*\" in *{bm.GPU_QUERY}*) ;; *) exit 2 ;; esac\nprintf '%s' '{SMI_DESKTOP.strip()}'\necho\n"
+    smi.write_text(  # it answers the monitor's query and the one of « bird status », nothing else
+        "#!/bin/sh\n"
+        f'case "$*" in *={bm.GPU_QUERY}*) echo "{SMI_DESKTOP.strip()}" ;;\n'
+        '  *=name,memory.used,memory.total*) echo "NVIDIA GeForce RTX 5070 Laptop GPU, 6144, 8151" ;;\n'
+        "  *) exit 2 ;; esac\n"
     )
     smi.chmod(0o755)
     cli = tmp_path / "bird"
@@ -364,12 +367,12 @@ def fake_bird(tmp_path):
 class _Term:
     """The monitor in a pseudo-terminal of ``cols`` columns: what it wrote, the last frame as text."""
 
-    def __init__(self, args, env, cols=80, rows=30):
+    def __init__(self, args, env, cols=80, rows=30, argv=None):
         self.master, self.slave = pty.openpty()
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
         self.before = termios.tcgetattr(self.slave)
         self.proc = subprocess.Popen(
-            [sys.executable, str(SCRIPT), *args], stdin=self.slave, stdout=self.slave, stderr=self.slave, env=env,
+            argv or [sys.executable, str(SCRIPT), *args], stdin=self.slave, stdout=self.slave, stderr=self.slave, env=env,
             start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
         )  # fmt: skip
         self.raw = b""
@@ -529,3 +532,208 @@ def test_a_stopped_bird_is_shown_stopped(fake_bird, tmp_path):
     run = subprocess.run([sys.executable, str(SCRIPT), *args, "--once", "--samples", "1", "--width", "80"],
                          capture_output=True, text=True, stdin=subprocess.DEVNULL, env=fake_bird["env"], timeout=20)  # fmt: skip
     assert "● Bird en chargement" in run.stdout and "le modèle se charge" in run.stdout
+
+
+# ---- la commande « bird » d'install.sh : monitor, quit, status --json, et la fin de l'installation
+
+INSTALL_SH = (ROOT / "birds" / "web" / "install.sh").read_text()
+
+
+def _bird_home(tmp_path: Path, port: int, **conf: str) -> tuple[Path, dict]:
+    """~/.bird as install.sh leaves it: the « bird » command (its quoted heredoc, as is) and bird.conf."""
+    mark = "cat >\"$BIRD_HOME/bird\" <<'BIRD_CLI'\n"
+    start = INSTALL_SH.index(mark) + len(mark)
+    home = tmp_path / ".bird"
+    (home / "logs").mkdir(parents=True)
+    cli = home / "bird"
+    cli.write_text(INSTALL_SH[start : INSTALL_SH.index("\nBIRD_CLI\n", start) + 1])
+    assert subprocess.run(["sh", "-n", str(cli)]).returncode == 0
+    values = {"BIRD_PORT": str(port), "VLLM_PORT": str(port), "BASE_URL": f"http://127.0.0.1:{port}/v1",
+              "MODEL_ID": "adubrou/Bird-S-4B-FP8", "LINK": "https://www.askbird.io/#bird-local=8765", "ENGINE": "vLLM",
+              **conf}  # fmt: skip
+    (home / "bird.conf").write_text("".join(f"{k}='{v}'\n" for k, v in values.items()))
+    env = {"HOME": str(tmp_path), "LANG": "C.UTF-8", "TERM": "xterm-256color", "BIRD_MONITOR": str(SCRIPT),
+           "BIRD_STOP_WAIT": "1"}  # fmt: skip
+    return cli, env
+
+
+def test_bird_monitor_opens_the_dashboard_in_a_terminal_and_q_runs_the_real_stop(fake_bird, tmp_path):
+    cli, env = _bird_home(tmp_path, fake_bird["port"])
+    env["PATH"] = fake_bird["env"]["PATH"]
+    term = _Term(None, env, argv=["sh", str(cli), "monitor"])
+    try:
+        term.read(_full)
+        frame = term.frame()
+        assert "● Bird prêt" in frame and "adubrou/Bird-S-4B-FP8 · vLLM" in frame and "37 %" in frame
+        term.key("q")
+        assert term.wait(40) == 0  # « bird stop » : nothing of Bird's runs here, so nothing is killed
+        tail = term.read(timeout=0.5).rsplit("\033[?1049l", 1)[1]
+        assert "Arrêt de Bird et du modèle…" in tail and "Bird est déjà arrêté." in tail
+        assert termios.tcgetattr(term.slave) == term.before
+    finally:
+        term.close()
+    # « bird start » in a terminal, Bird already running: the monitor opens; never with BIRD_NO_MONITOR, in CI, with
+    # BIRD_NO_PROMPT, or when PowerShell drives (it opens the monitor itself)
+    term = _Term(None, env, argv=["sh", str(cli), "start"])
+    try:
+        out = term.read(_full)
+        assert "Bird tourne déjà" in out.split("\033[?1049h")[0]
+        term.key("d")
+        assert term.wait() == 0
+    finally:
+        term.close()
+    for off in ("BIRD_NO_MONITOR", "CI", "BIRD_NO_PROMPT", "BIRD_NO_BROWSER"):
+        term = _Term(None, {**env, off: "1"}, argv=["sh", str(cli), "start"])
+        try:
+            assert term.wait() == 0, off
+            out = term.read(timeout=0.5)
+            assert "Bird tourne déjà" in out and "\033[?1049h" not in out, off
+        finally:
+            term.close()
+
+
+def test_bird_monitor_without_a_terminal_only_says_the_state(fake_bird, tmp_path):
+    cli, env = _bird_home(tmp_path, fake_bird["port"])
+    env["PATH"] = fake_bird["env"]["PATH"]
+
+    def run(*args, **more):
+        return subprocess.run(["sh", str(cli), *args], capture_output=True, text=True, env={**env, **more},
+                              stdin=subprocess.DEVNULL, timeout=60)  # fmt: skip
+
+    out = run("monitor")
+    assert out.returncode == 0 and "en marche" in out.stdout and "\033" not in out.stdout and "[Q]" not in out.stdout
+    started = run("start")  # a script: the answer, never the dashboard
+    assert started.returncode == 0 and "Bird tourne déjà" in started.stdout and "\033" not in started.stdout
+    # the monitor script is not there (an older checkout): 4, so the installer keeps its one-key prompt
+    term = _Term(None, {**env, "BIRD_MONITOR": str(tmp_path / "absent.py")}, argv=["sh", str(cli), "monitor"])
+    try:
+        assert term.wait() == 4 and "Moniteur indisponible" in term.read(timeout=0.5)
+    finally:
+        term.close()
+    for word in ("monitor", "quit", "--json"):
+        assert word in run("help").stdout
+
+
+def test_bird_status_json_is_one_line_a_script_can_read(fake_bird, tmp_path):
+    cli, env = _bird_home(tmp_path, fake_bird["port"], MODEL_ID='Bird "S" \\ 4B')
+    env["PATH"] = fake_bird["env"]["PATH"]
+    out = subprocess.run(["sh", str(cli), "status", "--json"], capture_output=True, text=True, env=env, timeout=30)
+    assert out.returncode == 0 and out.stdout.count("\n") == 1 and not out.stderr
+    data = json.loads(out.stdout)
+    assert data["state"] == "ready" and data["bird"] is True and data["model_server"] is True
+    assert data["model"] == 'Bird "S" \\ 4B' and data["engine"] == "vLLM"  # quotes and backslashes escaped
+    assert data["url"] == f"http://127.0.0.1:{fake_bird['port']}/" and data["link"].endswith("#bird-local=8765")
+    assert data["gpu"] == {"name": "NVIDIA GeForce RTX 5070 Laptop GPU", "memory_used_mb": 6144, "memory_total_mb": 8151}
+    # stopped: exit code 3 like « bird status », no card on this machine: null
+    cli2, env2 = _bird_home(tmp_path / "off", 9)
+    env2["PATH"] = "/usr/bin:/bin"
+    off = subprocess.run(["sh", str(cli2), "status", "--json"], capture_output=True, text=True, env=env2, timeout=30)
+    data = json.loads(off.stdout)
+    assert off.returncode == 3 and data["state"] == "stopped" and data["bird"] is False
+    if not any(Path(p).exists() for p in ("/usr/bin/nvidia-smi", "/usr/lib/wsl/lib/nvidia-smi")):
+        assert data["gpu"] is None
+
+
+def test_quit_is_stop_and_the_shortcut_window_closes_on_a_key_or_after_a_delay(tmp_path):
+    cli, env = _bird_home(tmp_path, 9)
+    env["PATH"] = "/usr/bin:/bin"
+    cli_text = cli.read_text()
+    assert "Fermeture dans 6 s" not in INSTALL_SH and "sleep 6" not in cli_text
+    quit_ = subprocess.run(["sh", str(cli), "quit"], capture_output=True, text=True, env=env, timeout=30)
+    assert quit_.returncode == 0 and "Bird est déjà arrêté." in quit_.stdout and "Appuyez" not in quit_.stdout
+    # « Arrêter Bird » (--pause): the summary stays, a key closes the window…
+    term = _Term(None, {**env, "BIRD_PAUSE_SECONDS": "20"}, argv=["sh", str(cli), "stop", "--pause"])
+    try:
+        term.read(lambda t: "Appuyez sur une touche pour fermer (fermeture automatique dans 20 s)." in t)
+        began = time.monotonic()
+        term.key(" ")
+        assert term.wait() == 0 and time.monotonic() - began < 10
+        assert termios.tcgetattr(term.slave) == term.before
+    finally:
+        term.close()
+    # … or the delay does, and without a keyboard it never blocks longer
+    began = time.monotonic()
+    late = subprocess.run(["sh", str(cli), "stop", "--pause"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                          env={**env, "BIRD_PAUSE_SECONDS": "1"}, timeout=30)  # fmt: skip
+    assert late.returncode == 0 and 0.9 <= time.monotonic() - began < 15
+
+
+def test_keepalive_lives_as_long_as_bird_and_stop_ends_it(fake_bird, tmp_path):
+    """Windows + WSL: bird.ps1 starts « bird keepalive » in a hidden WSL session, so the distribution is never idle
+    while Bird runs. One at a time; it ends by itself when Bird is gone, and « bird stop » ends it at once."""
+    cli, env = _bird_home(tmp_path, fake_bird["port"])
+    env.update(PATH="/usr/bin:/bin", BIRD_KEEPALIVE_EVERY="0.2")
+    first = subprocess.Popen(["sh", str(cli), "keepalive"], env=env, stdin=subprocess.DEVNULL)
+    try:
+        pid_file = tmp_path / ".bird" / "keepalive.pid"
+        for _ in range(50):
+            if pid_file.exists() and pid_file.read_text().strip():
+                break
+            time.sleep(0.1)
+        assert pid_file.read_text().strip() == str(first.pid)
+        second = subprocess.run(["sh", str(cli), "keepalive"], env=env, stdin=subprocess.DEVNULL, timeout=20)
+        assert second.returncode == 0 and first.poll() is None  # already one: the second leaves at once
+        time.sleep(1.5)
+        assert first.poll() is None  # Bird answers: it stays
+        subprocess.run(["sh", str(cli), "stop"], env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        assert first.wait(10) is not None and not pid_file.exists()
+    finally:
+        if first.poll() is None:
+            first.kill()
+    # Bird gone: three missed checks, then it ends by itself
+    cli2, env2 = _bird_home(tmp_path / "gone", 9)
+    env2.update(PATH="/usr/bin:/bin", BIRD_KEEPALIVE_EVERY="0.1")
+    alone = subprocess.run(["sh", str(cli2), "keepalive"], env=env2, stdin=subprocess.DEVNULL, timeout=60)
+    assert alone.returncode == 0 and not (tmp_path / "gone" / ".bird" / "keepalive.pid").exists()
+
+
+def _install_end(tmp_path: Path) -> tuple[str, dict]:
+    """The end of install.sh (the « bird » command, bird.conf, the panel, the end screen), without a card or a model."""
+    home = tmp_path / "home"
+    (home / ".bird" / "logs").mkdir(parents=True)
+    tail = INSTALL_SH[INSTALL_SH.index("# ---- la commande « bird »") :]
+    pre = (
+        'set -eu; in_wsl() { false; }; BIRD_HOME="$HOME/.bird"; LOGS="$BIRD_HOME/logs"; BIRD_PORT=18765;'
+        " VLLM_PORT=18000; BASE_URL=http://127.0.0.1:18000/v1; MODEL_ID=adubrou/Bird-S-4B-FP8; MODEL_KEY_FILE='';"
+        " GPU_NAME='NVIDIA GeForce RTX 5070 Laptop GPU'; UTF8=1\n"
+    )
+    env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TERM": "xterm-256color",
+           "BIRD_MONITOR": str(SCRIPT), "BIRD_NO_BROWSER": "1"}  # fmt: skip
+    return pre + tail, env
+
+
+def test_the_install_ends_on_the_monitor_in_a_terminal_only(tmp_path):
+    script, env = _install_end(tmp_path)
+    term = _Term(None, env, argv=["sh", "-c", script])
+    try:
+        out = term.read(lambda t: "\033[?1049h" in t and "[D]" in t.split("\033[?1049h")[1])
+        panel = out.split("\033[?1049h")[0]
+        assert "Bird est prêt sur votre machine" in panel and "bird monitor" in panel and "Tableau de bord" in panel
+        assert "[A] Arrêter" not in out  # the monitor, not the old one-key prompt
+        assert "Bird arrêté" in term.frame()  # nothing runs in this test: the monitor says so
+        term.key("d")
+        assert term.wait() == 0 and termios.tcgetattr(term.slave) == term.before
+    finally:
+        term.close()
+    conf = (tmp_path / "home" / ".bird" / "bird.conf").read_text()
+    assert "ENGINE='vLLM'" in conf and "KEY_FILE=''" in conf
+    for off in ({"CI": "1"}, {"BIRD_NO_PROMPT": "1"}, {"BIRD_NO_MONITOR": "1"}, {"WSLENV": "BIRD_NO_BROWSER/u"}):
+        term = _Term(None, {**env, **off}, argv=["sh", "-c", script])
+        try:
+            assert term.wait(30) == 0, off
+            out = term.read(timeout=0.5)
+            assert "Bird est prêt sur votre machine" in out and "\033[?1049h" not in out and "[O] Ouvrir" not in out, off
+        finally:
+            term.close()
+    # no terminal at all (a log, « curl | sh » in a script): the panel, nothing that waits
+    piped = subprocess.run(["sh", "-c", script], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL,
+                           timeout=30, start_new_session=True)  # fmt: skip
+    assert piped.returncode == 0 and "\033" not in piped.stdout and "Détacher" not in piped.stdout
+    # the monitor is missing: the one-key prompt of before
+    term = _Term(None, {**env, "BIRD_MONITOR": str(tmp_path / "absent.py")}, argv=["sh", "-c", script])
+    try:
+        term.read(lambda t: "[Entrée]" in t)
+        term.key("\n")
+        assert term.wait() == 0 and "Bird continue de tourner" in term.read(timeout=0.5)
+    finally:
+        term.close()

@@ -21,7 +21,7 @@
 #   BIRD_HOME       dossier d'installation                   (défaut : ~/.bird)
 #   BIRD_REPO       dépôt Git de Bird                        (défaut : https://github.com/dubrouarthur/BirdS.git)
 #   BIRD_REF        branche ou version                       (défaut : ccr-f7b26c02-9v78gg)
-# Ensuite : ~/.bird/bird start | stop | status | logs | open   (« bird stop » si ~/.local/bin est dans le PATH)
+# Ensuite : ~/.bird/bird start | stop | status | logs | open | monitor   (« bird stop » si ~/.local/bin est dans le PATH)
 # Windows : irm https://www.askbird.io/install.ps1 | iex   (PowerShell)
 set -eu
 
@@ -600,7 +600,7 @@ llama_retry() {
 start_llama() {
   ngl=0; [ "$2" = cpu ] || ngl=99  # Metal / Vulkan : toutes les couches sur la puce graphique
   nohup "$1" --host 127.0.0.1 --port "$LLAMA_PORT" -m "$GGUF_DIR/$GGUF_FILE" --mmproj "$GGUF_DIR/$MMPROJ_FILE" \
-    --jinja -ngl "$ngl" -c "$3" --alias "$LLAMA_ALIAS" --api-key-file "$LLAMA_KEY_FILE" --no-ui --offline \
+    --jinja -ngl "$ngl" -c "$3" --alias "$LLAMA_ALIAS" --api-key-file "$LLAMA_KEY_FILE" --no-ui --offline --metrics \
     >"$LOGS/llama.log" 2>&1 &
   LLAMA_PID=$!
   echo "$LLAMA_PID" >"$BIRD_HOME/llama.pid"
@@ -926,7 +926,7 @@ until curl -fsS -m 3 "http://127.0.0.1:$BIRD_PORT/api/health" >/dev/null 2>&1; d
   sleep 1
 done
 
-# ---- la commande « bird » : start | stop | status | logs | open, sans rien réinstaller
+# ---- la commande « bird » : start | stop | status | logs | open | monitor, sans rien réinstaller
 # (réglages dans bird.conf ; le script lui-même est fixe : il se teste et se lit tel quel)
 cat >"$BIRD_HOME/bird" <<'BIRD_CLI'
 #!/bin/sh
@@ -936,6 +936,8 @@ cat >"$BIRD_HOME/bird" <<'BIRD_CLI'
 #   bird status   ce qui tourne, les adresses, la mémoire de la carte
 #   bird logs     les journaux (bird logs vllm | bird logs bird)
 #   bird open     ouvre le chat, déjà relié à cette machine
+#   bird monitor  le tableau de bord : carte graphique, vitesse, touches [Q] quitter, [D] détacher
+#   bird quit     comme stop ;  bird status --json : l'état pour un script
 set -u
 self="$0"
 while [ -L "$self" ]; do  # « bird » dans ~/.local/bin est un lien vers ~/.bird/bird
@@ -944,7 +946,7 @@ while [ -L "$self" ]; do  # « bird » dans ~/.local/bin est un lien vers ~/.bir
 done
 BIRD_HOME="$(cd "$(dirname "$self")" && pwd)"
 LOGS="$BIRD_HOME/logs"
-BIRD_PORT=8765; VLLM_PORT=8000; BASE_URL=""; MODEL_ID=""; LINK=""; EXTERNAL=""; WINDOWS=""
+BIRD_PORT=8765; VLLM_PORT=8000; BASE_URL=""; MODEL_ID=""; LINK=""; EXTERNAL=""; WINDOWS=""; ENGINE=""; KEY_FILE=""
 # shellcheck disable=SC1091  # written by install.sh, single-quoted values
 [ -f "$BIRD_HOME/bird.conf" ] && . "$BIRD_HOME/bird.conf"
 BASE_URL="${BASE_URL:-http://127.0.0.1:$VLLM_PORT/v1}"
@@ -1119,7 +1121,8 @@ cmd_logs() {
   case "${1:-}" in
     vllm | modele | modèle | model) set -- "$LOGS/vllm.log" ;;
     bird) set -- "$LOGS/bird.log" ;;
-    *) set -- "$LOGS/vllm.log" "$LOGS/bird.log" ;;
+    *) m="$LOGS/vllm.log"; [ -f "$m" ] || [ ! -f "$LOGS/llama.log" ] || m="$LOGS/llama.log"  # le moteur installé
+      set -- "$m" "$LOGS/bird.log" ;;
   esac
   for f in "$@"; do [ -f "$f" ] || { bad "Aucun journal ici : $f"; return 1; }; done
   if [ -t 1 ]; then printf "  ${C_D}%s${C_0}\n" "Ctrl+C pour quitter les journaux (Bird continue)."; exec tail -n 30 -f "$@"
@@ -1129,6 +1132,7 @@ cmd_logs() {
 cmd_start() {
   if bird_up && model_up; then
     ok "Bird tourne déjà : ${LINK:-$URL}"
+    auto_monitor
     return 0
   fi
   inst="$BIRD_HOME/app/birds/web/install.sh"
@@ -1140,28 +1144,106 @@ cmd_start() {
   sh "$inst"
 }
 
-pause() {  # les raccourcis ouvrent une fenêtre : la laisser lisible un instant
-  [ -n "${PAUSE:-}" ] || return 0
-  printf "\n  ${C_D}%s${C_0}\n" "Fermeture dans 6 s…"; sleep 6
+# ---- le moniteur (« bird monitor ») et ce qui garde Bird éveillé
+# interactive : un vrai terminal et un clavier ; jamais en CI, sortie redirigée ou BIRD_NO_PROMPT
+interactive() {
+  [ -t 1 ] && [ -z "${CI:-}" ] && [ -z "${BIRD_NO_PROMPT:-}" ] || return 1
+  [ -t 0 ] || ( : </dev/tty ) 2>/dev/null
+}
+# cmd_monitor : le tableau de bord (scripts/bird_monitor.py, Python de Bird, bibliothèque standard). Sans terminal
+# interactif : l'état, une fois. 4 : le moniteur n'est pas installé (l'appelant garde son invite simple).
+cmd_monitor() {
+  if ! interactive; then cmd_status; return $?; fi
+  py="$BIRD_HOME/venv/bin/python"; [ -x "$py" ] || py="$(command -v python3 2>/dev/null || true)"
+  mon="${BIRD_MONITOR:-$BIRD_HOME/app/scripts/bird_monitor.py}"
+  if [ -z "$py" ] || [ ! -f "$mon" ]; then warn "Moniteur indisponible ici ($mon). L'état : $ME status"; return 4; fi
+  set -- --home "$BIRD_HOME" --port "$BIRD_PORT" --base-url "$BASE_URL" --model "$MODEL_ID" --engine "$ENGINE" \
+    --link "${LINK:-$URL}" --cli "$BIRD_HOME/bird" --me "$ME"
+  [ -z "$KEY_FILE" ] || set -- "$@" --key-file "$KEY_FILE"  # la clé de llama.cpp : son fichier, jamais sa valeur
+  [ -n "$U" ] || set -- "$@" --ascii
+  [ -z "$WINDOWS" ] || set -- "$@" --windows
+  "$py" -I "$mon" "$@"
+}
+# auto_monitor : après « bird start » dans un terminal interactif (jamais depuis un script, ni lancé par Windows :
+# PowerShell ouvre alors le moniteur lui-même)
+auto_monitor() {
+  [ -z "${BIRD_NO_MONITOR:-}" ] && [ -z "${BIRD_NO_BROWSER:-}" ] && interactive || return 0
+  cmd_monitor || true
+}
+# cmd_keepalive : Windows + WSL. WSL arrête une distribution « inactive » peu après la fermeture de sa dernière
+# fenêtre ; cette session, lancée sans fenêtre par bird.ps1, reste ouverte tant que Bird tourne, puis se termine.
+cmd_keepalive() {
+  [ -z "$(from_pidfile keepalive.pid keepalive)" ] || return 0  # une seule
+  echo $$ >"$BIRD_HOME/keepalive.pid"
+  trap 'rm -f "$BIRD_HOME/keepalive.pid"; exit 0' INT TERM HUP
+  miss=0
+  while [ $miss -lt 3 ]; do
+    if bird_up || model_up; then miss=0; else miss=$((miss + 1)); fi
+    sleep "${BIRD_KEEPALIVE_EVERY:-20}"
+  done
+  rm -f "$BIRD_HOME/keepalive.pid"
+}
+stop_keepalive() {
+  p="$(from_pidfile keepalive.pid keepalive)"
+  [ -z "$p" ] || kill "$p" 2>/dev/null || true
+  rm -f "$BIRD_HOME/keepalive.pid"
+}
+# status_json : « bird status --json », une ligne pour les scripts (0 : prêt ; 3 : en chargement ou arrêté)
+js() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\n\r\t'; }
+status_json() {
+  b=false; m=false; rc=3
+  bird_up && b=true; model_up && m=true
+  if [ $b = true ] && [ $m = true ]; then st=ready; rc=0
+  elif [ $b = true ] || [ $m = true ] || [ -n "$(from_pidfile vllm.pid vllm)$(from_pidfile llama.pid llama-server)" ]; then st=loading
+  else st=stopped; fi
+  gpu=null
+  if [ -n "$NVSMI" ]; then
+    g="$("$NVSMI" --query-gpu=name,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null | head -n 1)"
+    if [ -n "$g" ]; then
+      n="$(printf '%s' "$g" | cut -d, -f1 | sed 's/^ *//; s/ *$//')"
+      u="$(printf '%s' "$g" | cut -d, -f2 | tr -dc 0-9)"; t="$(printf '%s' "$g" | cut -d, -f3 | tr -dc 0-9)"
+      gpu="{\"name\": \"$(js "$n")\", \"memory_used_mb\": ${u:-0}, \"memory_total_mb\": ${t:-0}}"
+    fi
+  fi
+  printf '{"state": "%s", "bird": %s, "model_server": %s, "url": "%s", "link": "%s", "model": "%s", "engine": "%s", "base_url": "%s", "gpu": %s}\n' \
+    "$st" "$b" "$m" "$(js "$URL")" "$(js "${LINK:-$URL}")" "$(js "$MODEL_ID")" "$(js "$ENGINE")" "$(js "$BASE_URL")" "$gpu"
+  return $rc
 }
 
-PAUSE=""
+pause() {  # les raccourcis ouvrent une fenêtre : elle reste lisible, puis se ferme sur une touche ou après 15 s
+  [ -n "${PAUSE:-}" ] || return 0
+  secs="${BIRD_PAUSE_SECONDS:-15}"
+  printf "\n  ${C_D}%s${C_0}\n" "Appuyez sur une touche pour fermer (fermeture automatique dans $secs s)."
+  if [ -t 0 ] && command -v stty >/dev/null 2>&1 && old="$(stty -g 2>/dev/null)"; then
+    stty -icanon -echo min 0 time $((secs * 10)) 2>/dev/null && dd bs=1 count=1 >/dev/null 2>&1
+    stty "$old" 2>/dev/null || true
+  else sleep "$secs"; fi
+}
+
+PAUSE=""; JSON=""
 cmd="${1:-help}"; [ $# -gt 0 ] && shift
-for a in "$@"; do [ "$a" = "--pause" ] && PAUSE=1; done
+for a in "$@"; do
+  [ "$a" = "--pause" ] && PAUSE=1
+  [ "$a" = "--json" ] && JSON=1
+done
 case "$cmd" in
-  start | demarrer | démarrer) cmd_start; rc=$?; pause; exit $rc ;;
-  stop | arreter | arrêter) cmd_stop; rc=$?; pause; exit $rc ;;
-  status | etat | état) cmd_status ;;
+  # un démarrage réussi finit sur le moniteur (terminal interactif) ; un échec reste lisible dans la fenêtre du raccourci
+  start | demarrer | démarrer) cmd_start; rc=$?; [ $rc -eq 0 ] || pause; exit $rc ;;
+  stop | arreter | arrêter | quit | quitter) stop_keepalive; cmd_stop; rc=$?; pause; exit $rc ;;
+  status | etat | état) if [ -n "$JSON" ]; then status_json; else cmd_status; fi ;;
   logs | journaux) cmd_logs "$@" ;;
   open | ouvrir) if bird_up; then open_link; else bad "Bird est arrêté : $ME start"; exit 3; fi ;;
+  monitor | moniteur) cmd_monitor ;;
+  keepalive) cmd_keepalive ;;
   help | -h | --help | aide)
     printf "${C_B}Bird${C_0} local ${C_D}%s conçu en France${C_0}\n\n  %s <commande>\n\n" "$DOT" "$ME"
     printf "  ${C_B}%-8s${C_0}%s\n" start "démarre le modèle et Bird (réglages mémorisés, sans réinstaller)" \
-      stop "arrête tout, moteurs compris, et libère la carte graphique" \
-      status "ce qui tourne, adresses, mémoire de la carte" \
+      stop "arrête tout, moteurs compris, et libère la carte graphique (quit : pareil)" \
+      monitor "le tableau de bord : carte, vitesse, [Q] quitter et arrêter, [D] détacher" \
+      status "ce qui tourne, adresses, mémoire de la carte (--json pour un script)" \
       logs "les journaux (bird logs vllm | bird logs bird)" \
       open "ouvre le chat, déjà relié à cette machine" ;;
-  *) bad "Commande inconnue : $cmd (start, stop, status, logs, open)"; exit 2 ;;
+  *) bad "Commande inconnue : $cmd (start, stop, status, logs, open, monitor)"; exit 2 ;;
 esac
 BIRD_CLI
 chmod +x "$BIRD_HOME/bird"
@@ -1182,11 +1264,17 @@ if [ -n "${BIRD_NO_BROWSER:-}" ] && { [ -n "${WSLENV:-}" ] || in_wsl; }; then WI
 # un serveur du modèle que Bird n'a pas lancé (BIRD_VLLM_URL, LM Studio, Ollama) : « bird stop » ne le touche jamais
 EXTERNAL=""
 [ "$BASE_URL" = "http://127.0.0.1:$VLLM_PORT/v1" ] && [ -z "${BIRD_VLLM_URL:-}" ] || EXTERNAL=1
+# monitor_engine : le moteur que « bird monitor » affiche (lu aussi dans les métriques du serveur quand il en publie)
+monitor_engine() {
+  if [ -n "${MODEL_KEY_FILE:-}" ]; then echo llama.cpp
+  elif [ "$BASE_URL" = "http://127.0.0.1:$VLLM_PORT/v1" ] && [ -z "${BIRD_VLLM_URL:-}" ]; then echo vLLM; fi
+}
 q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }  # une valeur shell entre apostrophes
 {
   echo "# réglages de « bird start » (écrits par install.sh)"
   echo "BIRD_PORT=$(q "$BIRD_PORT")"; echo "VLLM_PORT=$(q "$VLLM_PORT")"; echo "BASE_URL=$(q "$BASE_URL")"
   echo "MODEL_ID=$(q "$MODEL_ID")"; echo "LINK=$(q "$LINK")"; echo "EXTERNAL=$(q "$EXTERNAL")"; echo "WINDOWS=$(q "$WINDOWS")"
+  echo "ENGINE=$(q "$(monitor_engine)")"; echo "KEY_FILE=$(q "${MODEL_KEY_FILE:-}")"
 } >"$BIRD_HOME/bird.conf"
 
 # « bird » dans le PATH, seulement sans risque : ~/.local/bin existe déjà, et rien d'autre n'y porte ce nom
@@ -1251,11 +1339,13 @@ panel() {
     row "Arrêter" '~\.bird\bird.cmd stop' "dans PowerShell, ou le raccourci « Arrêter Bird »"
     row "Relancer" '~\.bird\bird.cmd start' "ou « Démarrer Bird » : sans réinstaller"
     row "Suivre" "~\\.bird\\bird.cmd status $DOT logs $DOT open"
+    row "Tableau de bord" '~\.bird\bird.cmd monitor' "carte, vitesse, [Q] quitter"
     row "Raccourcis" "Bureau et menu Démarrer : « Démarrer Bird », « Arrêter Bird »"
   else
     row "Arrêter" "$BIRD_CMD stop" "le modèle s'arrête, la carte est libérée"
     row "Relancer" "$BIRD_CMD start" "sans réinstaller"
     row "Suivre" "$BIRD_CMD status $DOT logs $DOT open"
+    row "Tableau de bord" "$BIRD_CMD monitor" "carte, vitesse, [Q] quitter"
     [ -z "$DESKTOP" ] || row "Raccourcis" "menu des applications : « Démarrer Bird », « Arrêter Bird »"
   fi
   printf "  ${P_B}%s${P_0}\n" "$BAR"
@@ -1294,4 +1384,15 @@ if [ -n "${BIRD_NO_BROWSER:-}" ]; then :  # Windows (WSL) opens the page itself
 elif command -v open >/dev/null 2>&1; then open "$LINK" >/dev/null 2>&1 || true  # the web chat, connected here
 elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$LINK" >/dev/null 2>&1 || true
 fi
-prompt_keys
+# end_screen : la fin de l'installation et de « bird start ». Dans un terminal interactif, le moniteur reste ouvert
+# (jamais en CI, sortie redirigée, BIRD_NO_PROMPT ; sous Windows, PowerShell l'ouvre lui-même) ; s'il n'est pas
+# installé, l'invite d'une touche
+end_screen() {
+  [ -z "${BIRD_NO_MONITOR:-}" ] || return 0  # « redémarrer » depuis le moniteur : il reprend la main
+  if [ -t 1 ] && [ -z "${CI:-}" ] && [ -z "${BIRD_NO_PROMPT:-}" ] && [ -z "$WINDOWS" ] && ( : </dev/tty ) 2>/dev/null; then
+    rc=0; sh "$BIRD_HOME/bird" monitor || rc=$?
+    [ "$rc" -eq 4 ] || return 0
+  fi
+  prompt_keys
+}
+end_screen
