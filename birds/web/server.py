@@ -1157,33 +1157,6 @@ def create_app(
         for got in (agent_plan and agent_plan["payload"], agent_slice):
             if got is not None and (got.get("conv") != conv or got.get("bind") != binding):
                 raise ApiError(400, "agent_state_invalid", "this agent state belongs to another conversation or model")
-        # the daily quota (visitors without an account, hosted model): after every validation, so a refused request
-        # costs nothing; debited at admission, because the stream's headers leave before the model answers
-        qp = quota_policy(mode)
-        q_state, q_m, q_a, q_headers, agent_capped, q_next = None, 0, 0, {}, False, False
-        if qp is not None:
-            q_now = app.state.quota_clock()
-            q_state = quota_state(request, qp, q_now)
-            q_next = agent_slice is not None or resume is not None  # the next part of a turn already counted
-            q_m, q_a = quota_mod.cost(agent=body.agent, plan=agent_plan is not None, continuation=q_next)
-            scope = quota_mod.refusal(qp, q_state, q_m, q_a)
-            if scope is not None:
-                raise quota_refuse(qp, q_state, scope, q_now)
-            # « auto » with no mission left today: the turn runs as a simple one
-            agent_capped = bool(qp.agent and not q_next and not q_a and q_state.a >= qp.agent)
-            if q_m or q_a:
-                shared = app.state.quota_shared
-                counts = shared.charge(q_state, client_ip(request), q_m, q_a, q_now, qp.tz) if shared else None
-                scope = quota_mod.store_refusal(qp, counts, q_m, q_a) if counts is not None else None
-                if scope is not None:  # stage 2 refuses: the cookie is brought up to the store's count
-                    quota_mod.realign(q_state, counts)
-                    raise quota_refuse(qp, q_state, scope, q_now, quota_cookie(request, qp, q_state, q_now))
-                q_state.m, q_state.a = q_state.m + q_m, q_state.a + q_a
-                if counts is not None:  # the store's count wins when it is higher (a failed store answered None)
-                    quota_mod.realign(q_state, counts)
-                q_headers["Set-Cookie"] = quota_cookie(request, qp, q_state, q_now)
-            q_headers.update(quota_mod.headers(qp, q_state, q_now))
-
         once = ticket = None  # a signed agent state runs once at a time, and not again once its run ended normally
         if agent_slice is not None:
             once = f"slice:{agent_slice.get('run')}:{agent_slice.get('slice')}"
@@ -1201,6 +1174,44 @@ def create_app(
                 from birds.harness import crew_plan
 
                 crew_plan.ONCE.release(once, ticket, finished)
+
+        # the daily quota (visitors without an account, hosted model): after every validation and after the claim of
+        # an agent step (409), so a refused request costs nothing; debited at admission, because the stream's headers
+        # leave before the model answers
+        qp = quota_policy(mode)
+        q_state, q_m, q_a, q_headers, agent_capped, q_next = None, 0, 0, {}, False, False
+        if qp is not None:
+            q_now = app.state.quota_clock()
+            q_state = quota_state(request, qp, q_now)
+            q_next = agent_slice is not None or resume is not None  # the next part of a turn already counted
+            q_m, q_a = quota_mod.cost(agent=body.agent, plan=agent_plan is not None, continuation=q_next)
+            scope = quota_mod.refusal(qp, q_state, q_m, q_a)
+            if scope is not None:
+                release(False)
+                raise quota_refuse(qp, q_state, scope, q_now)
+            # « auto » with no mission left today: the turn runs as a simple one
+            agent_capped = bool(qp.agent and not q_next and not q_a and q_state.a >= qp.agent)
+            if q_m or q_a:
+                shared, ip = app.state.quota_shared, client_ip(request)
+                # the store is asked in a thread: a slow one never holds the instance's other streams
+                counts = (
+                    await asyncio.to_thread(shared.charge, q_state, ip, q_m, q_a, q_now, qp.tz) if shared else None
+                )
+                scope = quota_mod.store_refusal(qp, counts, q_m, q_a) if counts is not None else None
+                if scope is not None:
+                    # stage 2 refuses: the request is taken back out of the store (a refusal costs nothing, and a
+                    # cookie played again in a loop must not use up the address of others), and the cookie is
+                    # brought up to the store's count
+                    await asyncio.to_thread(shared.adjust, q_state, ip, -q_m, -q_a, q_now, qp.tz)
+                    counts = {"t": counts["t"] - q_m, "ta": counts["ta"] - q_a, "i": 0, "ia": 0}
+                    quota_mod.realign(q_state, counts)
+                    release(False)
+                    raise quota_refuse(qp, q_state, scope, q_now, quota_cookie(request, qp, q_state, q_now))
+                q_state.m, q_state.a = q_state.m + q_m, q_state.a + q_a
+                if counts is not None:  # the store's count wins when it is higher (a failed store answered None)
+                    quota_mod.realign(q_state, counts)
+                q_headers["Set-Cookie"] = quota_cookie(request, qp, q_state, q_now)
+            q_headers.update(quota_mod.headers(qp, q_state, q_now))
 
         from birds.harness import reflexion as reflexion_mod
 
@@ -1325,7 +1336,7 @@ def create_app(
         async def stream():
             thread = threading.Thread(target=worker, name="bird-chat", daemon=True)
             thread.start()
-            charged_a, failed, answered = q_a, False, False
+            charged_a, failed, answered, started = q_a, False, False, False
             try:
                 yield ": bird\n\n"  # first bytes at once, so proxies open the stream
                 if qp is not None:  # what is left today, for the page's discreet line
@@ -1341,12 +1352,17 @@ def create_app(
                     yield _sse(apply_carbon(event, s.grid_intensity))
                     kind = event.get("type")
                     failed, answered = failed or kind == "error", answered or kind == "answer"
+                    started = started or kind == "agent_start"
                     if kind == "agent_start" and qp is not None and qp.agent and not charged_a and not q_next:
                         charged_a = 1  # a team decided in « auto »: its mission is counted when it starts
                         yield _sse(await asyncio.to_thread(quota_event, 0, 1))
-                if qp is not None and failed and not answered and (q_m or charged_a):
-                    # a turn that failed on the server costs nothing: refunded
-                    yield _sse(await asyncio.to_thread(quota_event, -q_m, -charged_a))
+                if qp is not None:
+                    # a turn that failed on the server costs nothing; a mission is counted only when a team
+                    # started (« on » with nothing to deliver, or a plan card to approve first: a message)
+                    lost = failed and not answered
+                    m_back, a_back = (q_m if lost else 0), (charged_a if lost or not started else 0)
+                    if m_back or a_back:
+                        yield _sse(await asyncio.to_thread(quota_event, -m_back, -a_back))
                 yield _sse({"type": "done"})
             finally:
                 if not cancel.is_set():  # the client left first: its state is free at once for « Reprendre »

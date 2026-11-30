@@ -130,7 +130,7 @@ class Settings:
     rate_limit: int = 20  # requests per minute and per IP, per instance (best effort)
     img_rate_limit: int = 60  # /api/img requests per minute and per IP (a separate window: an answer shows 3)
     # daily quota of visitors without an account (birds/web/quota.py, docs/QUOTAS.md). 0 = no cap. A Settings built
-    # in code has none; a deployment read from the environment gets 50 messages and 5 agent missions a day
+    # in code has none, like one's own server; the hosted deployment (Vercel) gets 50 messages and 5 missions a day
     anon_daily_messages: int = 0
     anon_daily_agent: int = 0
     anon_ip_factor: int = 10  # with the shared store: cap per address = this many times the cap per browser
@@ -307,8 +307,10 @@ class Settings:
             admin_code=get("BIRD_ADMIN_CODE") or None,
             rate_limit=_num(get("BIRD_RATE_LIMIT"), 20, int, 0),
             img_rate_limit=_num(get("BIRD_IMG_RATE_LIMIT"), 60, int, 0),
-            anon_daily_messages=_num(get("BIRD_ANON_DAILY_MESSAGES"), 50, int, 0),
-            anon_daily_agent=_num(get("BIRD_ANON_DAILY_AGENT"), 5, int, 0),
+            # the caps apply by default on the hosted deployment only (Vercel): one's own server has none
+            # unless it asks for them
+            anon_daily_messages=_num(get("BIRD_ANON_DAILY_MESSAGES"), 50 if get("VERCEL") else 0, int, 0),
+            anon_daily_agent=_num(get("BIRD_ANON_DAILY_AGENT"), 5 if get("VERCEL") else 0, int, 0),
             anon_ip_factor=_num(get("BIRD_ANON_IP_FACTOR"), 10, int, 0),
             quota_tz=_zone(get("BIRD_QUOTA_TZ")),
             relay_daily=_num(get("BIRD_RELAY_DAILY"), 300, int, 0),

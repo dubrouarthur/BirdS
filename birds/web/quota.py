@@ -369,9 +369,12 @@ class Shared:
         if got is None:
             return None
         try:
-            return {name: int(got[i]) for name, i in (("t", 0), ("ta", 2), ("i", 4), ("ia", 6))}
+            counts = {name: int(got[i]) for name, i in (("t", 0), ("ta", 2), ("i", 4), ("ia", 6))}
         except (TypeError, ValueError):
             return None
+        if ip.strip() in ("", "?"):  # no peer address: not one network, its cap never refuses anyone
+            counts["i"] = counts["ia"] = 0
+        return counts
 
     def adjust(self, state: State, ip: str, m: int, a: int, now: float, tz: str) -> None:
         """A refund or an agent supplement, applied when it happens (the page's ticket only updates the cookie)."""

@@ -94,8 +94,14 @@ Réglages proposés (le propriétaire décide des chiffres) :
 
 Les deux plafonds à `0` : quota éteint, `/api/health` renvoie `quota: null`, aucun cookie posé.
 
-Ces valeurs par défaut sont celles de `Settings.from_env()` (un déploiement). Un `Settings()` construit dans le code
-(tests, intégrations) n'a aucun plafond tant qu'il n'en demande pas.
+Les plafonds `50` et `5` s'appliquent par défaut au seul déploiement hébergé (`Settings.from_env()` avec la
+variable `VERCEL` posée par la plateforme). Un serveur lancé ailleurs (son propre serveur, même avec une clé d'API)
+et un `Settings()` construit dans le code (tests, intégrations) n'ont aucun plafond tant qu'ils n'en demandent pas
+par `BIRD_ANON_DAILY_MESSAGES` / `BIRD_ANON_DAILY_AGENT`.
+
+Une mission n'est comptée que si une équipe démarre (`agent_start`) : `agent = "on"` sans rien à livrer, ou une
+carte de plan à approuver d'abord, coûtent un message et la mission est rendue par ticket en fin de flux ;
+« Lancer » la compte alors une fois.
 
 ## 4. Format du jeton
 
@@ -209,8 +215,11 @@ Règles :
 - Le cookie est vérifié d'abord, sans réseau : s'il refuse, 429 sans toucher au magasin.
 - Sinon `INCRBY`, puis lecture des résultats : le compte du jeton fait foi s'il dépasse celui du cookie
   (onglets en parallèle, ancien cookie rejoué) et le cookie est réaligné ; un résultat au-delà d'un plafond → 429.
-  On ne décrémente pas après un refus (un compteur au-dessus du plafond ne change rien) ; un plafond dont la
-  requête ne tire rien ne la refuse jamais (un message simple passe même si le compteur d'agent a débordé).
+  Une requête refusée est retirée du magasin (un refus ne coûte rien : un ancien cookie rejoué en boucle n'épuise
+  pas le plafond des autres personnes de la même adresse) ; un plafond dont la requête ne tire rien ne la refuse
+  jamais (un message simple passe même si le compteur d'agent a débordé). Le magasin est interrogé dans un fil à
+  part : un magasin lent ne retient pas les autres flux de l'instance. Une adresse inconnue (`?`) n'est pas un
+  réseau : son plafond ne refuse personne. Un `409 agent_state_used` est décidé avant le débit.
 - Un remboursement ou un supplément d'agent est appliqué au magasin par le serveur au moment où il se produit
   (pas de clé d'anti-rejeu dans le magasin : le ticket ne sert qu'au cookie).
 - **Panne, délai dépassé, réponse inattendue : le tour passe** avec l'étage 1 seul ; une ligne de journal sans

@@ -29,6 +29,10 @@ class Model:
         text = request.messages[-1]["content"]
         if "panne" in text:
             raise EndpointError("waking", "the endpoint is waking up")
+        if request.agent == "on":  # a Mode Agent team starts, as a real one does (the mission is counted then)
+            ctx.emit({"type": "agent_start", "recipe": "deck_research", "reason": "scripted", "mode": "on",
+                      "forced": True, "lanes": [], "budget": {"max_calls": 4, "max_seconds": 60}})  # fmt: skip
+            ctx.emit({"type": "agent_done", "recipe": "deck_research", "ok": True, "calls": 0, "caveats": []})
         n = sum(1 for m in request.messages if m["role"] == "user")
         ctx.emit({"type": "answer", "content": f"Réponse {n} : bien reçu.", "sources": [], "files": [],
                   "draft_email": None})  # fmt: skip

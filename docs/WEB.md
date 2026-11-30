@@ -176,7 +176,8 @@ gagne à vider ses cookies.
 - Les deux plafonds à `0` : pas de quota. Clé de signature éphémère (ni `BIRD_SIGNING_SECRET`, ni clé d'API, ni code
   d'accès, ni identifiant de déploiement) : pas de quota non plus, et une ligne de journal le dit
   (`{"event": "quota", "state": "off", "why": "ephemeral_signing"}`). Un `Settings()` construit dans le code n'a pas de
-  quota ; `Settings.from_env()` applique les valeurs par défaut ci-dessus.
+  quota ; `Settings.from_env()` applique les valeurs par défaut ci-dessus sur le déploiement hébergé (Vercel) seulement :
+  son propre serveur n'a aucun plafond tant qu'il n'en demande pas.
 - Limite atteinte : `429` avec le code `quota_reached` (distinct de `rate_limited`), `Retry-After` jusqu'à la remise à
   zéro, `RateLimit-Limit` / `RateLimit-Remaining` / `RateLimit-Reset`, et `detail.quota`
   (`scope` = `messages` | `agent` | `address`).

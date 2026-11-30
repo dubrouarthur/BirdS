@@ -44,12 +44,14 @@ export function quotaStop() {
   return applies() ? quotaBlocks(state.quota) : null;
 }
 
-/** Send was pressed at the limit: the card is already there, it is read out again. */
+/** Send was pressed at the limit: the card is already there, it is read out again. The server is asked once more
+ *  (a wrong device clock, a state kept from another day): what the page believes never holds a message back. */
 export function quotaNudge() {
   renderQuota();
   const card = $("quota-card");
   if (card && !card.hidden)
     announce(card.querySelector(".notice-text")?.textContent || "");
+  refreshQuota();
 }
 
 /** A 429 « quota_reached »: its detail (or, body lost, its headers) becomes the state. */

@@ -29,13 +29,17 @@ NOON = at("2026-11-30T12:00:00")
 
 
 def test_settings_defaults_from_env_and_off_switches():
-    s = Settings.from_env({})
+    s = Settings.from_env({"VERCEL": "1"})  # the hosted deployment
     assert (s.anon_daily_messages, s.anon_daily_agent, s.anon_ip_factor, s.quota_tz) == (50, 5, 10, TZ)
+    own = Settings.from_env({"BIRD_BASE_URL": "http://127.0.0.1:8080/v1", "BIRD_API_KEY": "k"})
+    assert (own.anon_daily_messages, own.anon_daily_agent) == (0, 0)  # one's own server: no cap unless asked for
+    own = Settings.from_env({"BIRD_ANON_DAILY_MESSAGES": "30"})
+    assert (own.anon_daily_messages, own.anon_daily_agent) == (30, 0)
     assert s.relay_daily == 300 and s.quota_store_url is None
     s = Settings.from_env({"BIRD_ANON_DAILY_MESSAGES": "0", "BIRD_ANON_DAILY_AGENT": "0", "BIRD_QUOTA_TZ": "Mars/Base"})
     assert (s.anon_daily_messages, s.anon_daily_agent, s.quota_tz) == (0, 0, TZ)  # an unknown zone keeps Paris
     assert Q.policy_from(s) is None  # both caps at 0: off
-    s = Settings.from_env({"BIRD_ANON_DAILY_MESSAGES": "-3", "BIRD_ANON_DAILY_AGENT": "abc"})
+    s = Settings.from_env({"VERCEL": "1", "BIRD_ANON_DAILY_MESSAGES": "-3", "BIRD_ANON_DAILY_AGENT": "abc"})
     assert (s.anon_daily_messages, s.anon_daily_agent) == (50, 5)  # unusable values keep the defaults
     # a Settings built in code (tests, embedders) has no quota until it asks for one
     assert Settings().anon_daily_messages == 0 and Q.policy_from(Settings()) is None
@@ -385,3 +389,17 @@ def test_daily_counter_in_memory_for_the_relay():
     assert c.add("2026-12-01", "a") == 1  # a new day drops the old one
     assert c.add("2026-12-01", "b") == 1 and c.add("2026-12-01", "c") == 1
     assert c.add("2026-12-01", "d") == 1 and len(c.counts) <= 3  # bounded
+
+
+def test_an_unknown_address_is_never_a_shared_address():
+    """No peer address (a Unix socket, an odd proxy): « ? » is not one network, so its cap never refuses anyone."""
+    store = Q.MemoryStore(now=lambda: NOON)
+    shared = Q.Shared(store, KEY)
+    policy = Q.Policy(messages=1, agent=0, ip_factor=1)
+    for ip in ("?", ""):
+        for _ in range(3):
+            counts = shared.charge(Q.fresh(NOON, TZ), ip, 1, 0, NOON, TZ)
+            assert counts["i"] == 0 and Q.store_refusal(policy, counts, 1, 0) is None
+    a = shared.charge(Q.fresh(NOON, TZ), "203.0.113.7", 1, 0, NOON, TZ)
+    b = shared.charge(Q.fresh(NOON, TZ), "203.0.113.7", 1, 0, NOON, TZ)
+    assert (a["i"], b["i"]) == (1, 2) and Q.store_refusal(policy, b, 1, 0) == "address"

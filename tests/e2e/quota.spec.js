@@ -207,6 +207,15 @@ async function surprises(browser, cfg) {
   check(s.seen.chats === chats + 1, "one request, no automatic resend");
   check(!(await s.page.locator("[data-until]").count()), "no countdown");
   await shot(s.page, `quota-refused-${cfg.name}.png`);
+  // --- the page believes the limit is reached, the server does not (a state of another day, a wrong clock):
+  // pressing Send asks the server again, the card leaves and the message, still in the box, can go
+  await s.context.clearCookies();
+  await s.page.click("#btn-send");
+  await s.page.waitForFunction(() => document.getElementById("quota-card")?.hidden !== false, null, { timeout: 5000 }).catch(() => {});
+  check(!(await cardShown(s.page)), "Send at a limit the server no longer sees: the card leaves");
+  check((await s.page.inputValue("#composer-input")) === "Le message de trop", "and the message is still in the box");
+  await say(s.page, "Le message de trop");
+  check((await s.page.locator("[data-turn]").count()) > turns, "which then goes");
   await s.context.close();
 
   // --- cookies blocked: every turn starts from a new counter

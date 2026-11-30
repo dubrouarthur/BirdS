@@ -426,3 +426,86 @@ def test_the_relay_cap_can_be_switched_off_and_uses_the_store_when_there_is_one(
     )  # another instance
     with TestClient(app) as c:
         assert c.post("/api/search/relay", json={"q": "lyon"}).status_code == 429
+
+
+# ---------------------------------------------------------------- red team (2026-11-30)
+
+
+def test_a_request_the_store_refuses_is_not_left_counted():
+    """A refused request costs nothing in the store either: an old cookie played again in a loop must not use up
+    the cap of everyone behind the same address."""
+    app, store, _ = with_store(messages=2, agent=0)
+    with TestClient(app) as c:
+        chat(c)
+        saved = c.cookies.get("bird_q")
+        chat(c)
+        for _ in range(5):
+            c.cookies.clear()
+            assert c.post("/api/chat", json=MSG, headers={"Cookie": f"bird_q={saved}"}).status_code == 429
+    assert sorted(v[0] for v in store.data.values()) == [0, 0, 2, 2]  # this counter and the address: 2 messages
+
+
+def test_the_store_is_asked_off_the_event_loop():
+    """A slow store never freezes the other streams of the instance."""
+    import asyncio
+
+    seen = []
+
+    class Watching(Q.MemoryStore):
+        def pipeline(self, commands):
+            try:
+                asyncio.get_running_loop()
+                seen.append("loop")
+            except RuntimeError:
+                seen.append("thread")
+            return super().pipeline(commands)
+
+    app, _, clock = make(messages=3, agent=0)
+    app.state.quota_shared = Q.Shared(Watching(now=lambda: clock[0]), Q.quota_key(SECRET))
+    with TestClient(app) as c:
+        assert chat(c).status_code == 200 and chat(c, "panne").status_code == 200
+    assert seen and set(seen) == {"thread"}
+
+
+def test_a_mission_is_counted_only_when_a_team_starts():
+    """« on » without a team (nothing to deliver, or a plan card to approve first): the message counts, the
+    mission comes back; « Lancer » then counts it once."""
+    app, store, _ = with_store(messages=10, agent=1)
+    with TestClient(app) as c:
+        ev = events(chat(c, "bonjour", agent="on"))
+        assert [e["type"] for e in ev] == ["quota", "answer", "quota", "done"]
+        assert ev[2]["quota"]["agent"]["remaining"] == 1 and ev[2]["quota"]["messages"]["remaining"] == 9
+        assert c.post("/api/quota", json={"ticket": ev[2]["ticket"]}).json()["applied"] is True
+        assert left(c)["agent"]["remaining"] == 1 and left(c)["messages"]["remaining"] == 9
+        assert chat(c, "équipe", agent="on").status_code == 200  # the mission is still there for a real team
+        assert left(c)["agent"]["remaining"] == 0
+    counts = {k.split(":")[2]: v[0] for k, v in store.data.items()}
+    assert (counts["t"], counts["ta"], counts["i"], counts["ia"]) == (2, 1, 2, 1)
+
+
+def test_an_agent_step_already_running_costs_nothing():
+    """409 « agent_state_used » comes before the debit: neither the cookie nor the store counts it."""
+    from birds.harness import crew_plan
+    from birds.web import tokens
+
+    class Planner(Model):
+        def run(self, request, ctx) -> None:
+            ctx.emit({"type": "agent_plan", "token": ctx.sign({"k": "crew_plan"}), "plan": {}})
+
+    store = Q.MemoryStore(now=lambda: NOON)
+    s = Settings(demo_delay=0.0, rate_limit=0, signing_secret=SECRET, signing="configured", anon_daily_messages=10,
+                 anon_daily_agent=3)  # fmt: skip
+    app = create_app(s, server_backend=Planner())
+    app.state.quota_clock = lambda: NOON
+    app.state.quota_shared = Q.Shared(store, Q.quota_key(SECRET))
+    with TestClient(app) as c:
+        token = next(e["token"] for e in events(chat(c, "un plan")) if e["type"] == "agent_plan")
+        before, cookie = dict(store.data), c.cookies.get("bird_q")
+        claim = crew_plan.ONCE.claim("plan:" + tokens.digest(token))
+        assert claim is not None
+        try:
+            r = chat(c, "un plan", agent_plan={"token": token, "edits": {}})
+        finally:
+            crew_plan.ONCE.release("plan:" + tokens.digest(token), claim, False)
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "agent_state_used"
+        assert store.data == before and c.cookies.get("bird_q") == cookie
