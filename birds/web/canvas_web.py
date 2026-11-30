@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
-from birds.canvas import convert, dsl, images, patch, turn
+from birds.canvas import convert, dsl, images, patch, pictures, turn
 
 _LOG = logging.getLogger("birds.canvas")
 
@@ -222,21 +222,58 @@ def _finder(mode: str, agent, doc: dict, lang: str, deadline: float | None = Non
 
     # the model looks at each candidate picture (when it reads images): a title's words are only a first sieve
     judge = images.vision_judge(getattr(agent, "llm", None), deadline)
-    return images.finder("server", fetch=om.Fetcher(agent.http, agent.cfg), judge=judge, deadline=deadline)
+    return images.finder("server", fetch=om.Fetcher(agent.http, agent.cfg), judge=judge, deadline=deadline,
+                         lang=lang)  # fmt: skip
 
 
-def illustrate(ctx, p: turn.Plan, doc: dict, mode: str, agent, lang: str) -> None:
-    """Pictures for the image blocks still without one (bounded in number and time), sent as one event."""
+def illustrate(ctx, p: turn.Plan, doc: dict, mode: str, agent, lang: str, seconds: float = turn.IMAGE_SECONDS,
+               repairs: list[str] | None = None) -> None:  # fmt: skip
+    """Pictures for the image blocks still without one (bounded in number and time), sent as one event. A new
+    document that came without pictures first gets its picture plan (``pictures``: a header and up to three
+    figures, chosen by the model, the titles standing in); what finds no picture is removed again."""
     if doc.get("kind") not in ("deck", "doc"):
         return
-    budget = min(turn.IMAGE_SECONDS, max(0.0, ctx.seconds_left() - 20))
+    budget = min(seconds, max(0.0, ctx.seconds_left() - 20))
     if budget <= 1:
         return
     until = time.monotonic() + budget
-    found = images.resolve(doc, _finder(mode, agent, doc, lang, until), limit=turn.IMAGE_LIMIT,
-                           deadline=until)  # fmt: skip
+    planned = p.mode == "create" and plan_pictures(doc, mode, agent, lang, until, repairs)
+    try:
+        found = images.resolve(doc, _finder(mode, agent, doc, lang, until), limit=turn.IMAGE_LIMIT,
+                               deadline=until)  # fmt: skip
+    finally:
+        if planned:
+            pictures.prune(doc)
+    found = [m for m in found if m["id"] in (doc.get("media") or {})]  # a picture found twice is shown once
     if found:
         ctx.emit({"type": "canvas_media", "aid": p.aid, "media": found})
+
+
+def plan_pictures(doc: dict, mode: str, agent, lang: str, until: float, repairs: list[str] | None = None) -> int:
+    """The picture plan of a document without pictures: Bird's (one short structured call) when it can answer in
+    time, else the section titles'. Returns how many searches were planned. Never raises."""
+    if not pictures.wanted(doc):
+        return 0
+    chosen = None
+    llm = getattr(agent, "llm", None)
+    if mode != "demo" and llm is not None:
+        try:
+            from birds.canvas import codekit
+
+            how, kind = codekit.resolve_mode(agent.cfg, llm, deadline=time.monotonic() + 2.0)
+            left = until - time.monotonic() - 8.0  # the searches keep most of the time
+            if how != "rules" and left > 1.5:
+                chosen, meta = pictures.ask(llm, agent.tok, doc, lang, structured=kind,
+                                            budget=min(pictures.BUDGET_S, left),
+                                            cache_salt=getattr(agent.cfg, "cache_salt", None))  # fmt: skip
+                _LOG.info(json.dumps({"event": "doc_pictures", "source": "model" if chosen is not None else "titles",
+                                      **meta}))  # fmt: skip
+        except Exception:  # noqa: BLE001 - the titles then
+            chosen = None
+    try:
+        return pictures.plan(doc, lang, chosen, repairs)
+    except Exception:  # noqa: BLE001 - a document without pictures, never a broken turn
+        return 0
 
 
 def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
@@ -567,16 +604,21 @@ def _enough(doc: dict) -> bool:
     return len(blocks) >= 2 or bool(blocks and len(blocks[0].get("parts") or []) >= 2)
 
 
-def adopt_files(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None) -> None:
+ADOPT_IMAGE_SECONDS = 12.0  # an adopted document waits for its pictures before the answer is sent: kept short
+
+
+def adopt_files(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None, agent=None,
+                mode: str = "server") -> None:  # fmt: skip
     """A deck, document or sheet made by a trained tool on an ordinary turn (or by the Mode Agent's team) is also
     offered in the canvas: the browser keeps it, and the file card gets « Ouvrir dans le canevas »."""
     try:
-        _adopt(run, ctx, lang, words, open_canvas)
+        _adopt(run, ctx, lang, words, open_canvas, agent, mode)
     except Exception:  # noqa: BLE001 - never lose the answer for the canvas
         return
 
 
-def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None) -> None:
+def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None, agent=None,
+           mode: str = "server") -> None:  # fmt: skip
     if getattr(run, "canvas", None):
         return
     docs = []
@@ -618,6 +660,13 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
             turn.finish_doc(doc, kind, (words or "") + " " + (doc.get("title") or ""),
                             lang, repairs)  # fmt: skip
         p = turn.Plan("create", kind, turn.new_aid())
+        if kind in ("deck", "doc") and ctx is not None and agent is not None and hasattr(ctx, "seconds_left"):
+            # a document made by the trained tool has no picture of its own: a header and the figures its subject
+            # shows (searched, free licence, credited); its pictures travel before the answer, keyed by its id
+            try:
+                illustrate(ctx, p, doc, mode, agent, lang, seconds=ADOPT_IMAGE_SECONDS, repairs=repairs)
+            except Exception:  # noqa: BLE001 - the document without pictures, never a lost answer
+                pictures.prune(doc)
         # no event of its own: the document travels with the answer. A Word-like document or a deck opens in the
         # canvas and its card replaces the file card (and the « Fichier : x.docx / x.pptx » line of the answer); a
         # sheet too (one deliverable, one card: its card downloads the .xlsx and the CSV)

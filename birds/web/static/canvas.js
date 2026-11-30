@@ -1151,7 +1151,7 @@ async function exportAs(doc, fmt) {
   const ids = (doc.blocks || []).flatMap((b) =>
     (b.parts || []).filter((p) => p.t === "image" && p.media).map((p) => p.media),
   );
-  if (doc.kind === "deck" && doc.cover?.media && !doc.cover.off) ids.push(doc.cover.media); // the cover photo too
+  if (doc.cover?.media && !doc.cover.off) ids.push(doc.cover.media); // a deck's cover photo, a document's header
   const aid = aidOf(doc);
   for (const id of ids) {
     const m = cm.entryOf(conv, aid, id, doc.media);
@@ -2201,6 +2201,32 @@ function coverSlide(a, doc) {
   );
 }
 
+/** A document's header picture (doc.cover): a banner above the title with its credit; its tools while it can change. */
+function docHeader(a, doc) {
+  const cv = doc.cover;
+  if (!cv || !(cv.query || cv.media)) return null;
+  const url = cv.media && !cv.off ? mediaUrl(cv.media, doc, a?.aid) : null;
+  const meta = url ? mediaMeta(doc, cv.media, a?.aid) : null;
+  const live = !!a && !a.draft && art(a.aid) === a && !viewingOld(a);
+  if (!url && !live) return null;
+  const tool = (icon_, key, how, k) =>
+    button("btn-quiet btn-small", icon_, t(key), () => coverImage(a, how), { "data-k": k });
+  return h(
+    "figure",
+    { class: `cv-doc-hero${url ? "" : " cv-hero-off"}`, "data-keep": "1" },
+    url && h("img", { src: url, alt: meta?.alt || cv.query || "", decoding: "async" }),
+    url && creditLine(meta),
+    live &&
+      h(
+        "div",
+        { class: "cv-hero-tools", role: "toolbar", "aria-label": t("cv.doc.header") },
+        url
+          ? [tool("retry", "cv.image.again", "again", "cover-again"), tool("trash", "cv.image.none.short", "off", "cover-off")]
+          : tool("image", "cv.doc.header", "search", "cover-search"),
+      ),
+  );
+}
+
 function creditLine(meta, cls = "") {
   if (!meta) return null;
   const text = meta.kind === "gen" ? t("cv.image.gen") : meta.credit || "";
@@ -2729,6 +2755,7 @@ const docApi = {
   chartBox,
   docPart,
   mediaMeta,
+  headerPicture: (a, doc) => docHeader(a, doc),
   sectionTools: (a, doc, b, i) => docTools(a, doc, b, i),
   pendingFor: (a, bid) =>
     a?.pending && a.pending.target === bid && !a.draft ? a.pending : null,

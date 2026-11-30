@@ -653,7 +653,7 @@ def resolve(doc: dict, find, limit: int = 4, deadline: float | None = None, work
     image »), nothing is made up."""
     from concurrent.futures import ThreadPoolExecutor, wait
 
-    cover = doc.get("cover") if doc.get("kind") == "deck" else None
+    cover = doc.get("cover") if doc.get("kind") in ("deck", "doc") else None  # a document: its header picture
     targets = [cover] if isinstance(cover, dict) and not cover.get("off") else []
     for b in doc.get("blocks") or []:
         targets += [p for p in b.get("parts") or [] if p.get("t") == "image"]
@@ -750,4 +750,5 @@ def finder(mode: str, fetch=None, theme: str | None = None, lang: str = "fr", ju
     server mode, the drawn illustration in demo mode."""
     if mode == "demo":
         return lambda q, exclude, mid: generated(q + "|" + "|".join(exclude), mid.replace("w", "g", 1), theme, lang)
-    return lambda q, exclude, mid: search_web(q, fetch, exclude, mid, deadline, judge)
+    # the language goes with the search: a French query falls back to its head noun (« chaton heureux » → « chaton »)
+    return lambda q, exclude, mid: search_web(q, fetch, exclude, mid, deadline, judge, lang=lang)

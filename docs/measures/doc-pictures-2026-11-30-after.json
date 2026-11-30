@@ -1,0 +1,461 @@
+{
+ "date": "2026-11-30 00:36",
+ "where": "local",
+ "docs": "after",
+ "summary": {
+  "documents": 14,
+  "photo_documents": 10,
+  "with_a_picture": 10,
+  "with_a_header": 10,
+  "pictures": 25,
+  "pictures_per_document": 2.5,
+  "planned": 36,
+  "free": 25,
+  "on_subject": 23,
+  "credited_with_source": 25,
+  "working_documents_left_alone": "4/4",
+  "median_s": 7.4,
+  "max_s": 22.0
+ },
+ "rows": [
+  {
+   "title": "Les vélos cargo à Paris",
+   "lang": "fr",
+   "photo": true,
+   "template": "rapport",
+   "planned": 3,
+   "pictures": 1,
+   "header": true,
+   "seconds": 4.8,
+   "pics": [
+    {
+     "query": "vélos cargo à Paris",
+     "header": true,
+     "free": true,
+     "relevant": true,
+     "title": "Maison, vélo cargo et trotinette",
+     "licence": "CC BY 2.0",
+     "credit": "Caroline de Francqueville — CC BY 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    }
+   ]
+  },
+  {
+   "title": "Le Mont-Saint-Michel",
+   "lang": "fr",
+   "photo": true,
+   "template": "rapport",
+   "planned": 4,
+   "pictures": 4,
+   "header": true,
+   "seconds": 7.4,
+   "pics": [
+    {
+     "query": "Mont-Saint-Michel",
+     "header": true,
+     "free": true,
+     "relevant": true,
+     "title": "Mont Saint Michel pano",
+     "licence": "Domaine public",
+     "credit": "tomas.defranceschi — Domaine public — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "Mont-Saint-Michel Histoire de l'abbaye",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "Le maïs du Mont Saint-Michel",
+     "licence": "CC BY-SA 2.0",
+     "credit": "jihadalachkar — CC BY-SA 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "Mont-Saint-Michel baie et les marées",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "Mont Saint Michel Normandie",
+     "licence": "Domaine public",
+     "credit": "angelobrathot — Domaine public — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "Mont-Saint-Michel Visiter le village",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "Mont Saint-Michel, a remarkable mediaeval walled city and one of France's most recognisable landmarks",
+     "licence": "CC BY 2.0",
+     "credit": "Jorge Lascar — CC BY 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    }
+   ]
+  },
+  {
+   "title": "Les abeilles et la pollinisation",
+   "lang": "fr",
+   "photo": true,
+   "template": "rapport",
+   "planned": 4,
+   "pictures": 2,
+   "header": true,
+   "seconds": 22.0,
+   "pics": [
+    {
+     "query": "abeilles et la pollinisation",
+     "header": true,
+     "free": true,
+     "relevant": true,
+     "title": "Hotel à abeilles solitaires - Bees motel",
+     "licence": "CC0 1.0",
+     "credit": "Ong-Mat — CC0 1.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "abeilles pollinisation ruche",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "Ruche d'abeille 04",
+     "licence": "CC BY-SA 4.0",
+     "credit": "Tybon00221 — CC BY-SA 4.0 — Wikimedia via Openverse",
+     "bank": "Openverse",
+     "source": true
+    }
+   ]
+  },
+  {
+   "title": "L'énergie solaire en France",
+   "lang": "fr",
+   "photo": true,
+   "template": "rapport",
+   "planned": 3,
+   "pictures": 1,
+   "header": true,
+   "seconds": 14.7,
+   "pics": [
+    {
+     "query": "L'énergie solaire en France",
+     "header": true,
+     "free": true,
+     "relevant": false,
+     "title": "Enercoop, l'énergie militante",
+     "licence": "CC0 1.0",
+     "credit": "COPPARIS2015 — CC0 1.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    }
+   ]
+  },
+  {
+   "title": "Le vignoble de Bourgogne",
+   "lang": "fr",
+   "photo": true,
+   "template": "rapport",
+   "planned": 4,
+   "pictures": 4,
+   "header": true,
+   "seconds": 6.3,
+   "pics": [
+    {
+     "query": "vignoble de Bourgogne",
+     "header": true,
+     "free": true,
+     "relevant": true,
+     "title": "Cépage Pinot noir du vignoble de Bourgogne 02",
+     "licence": "CC BY-SA 4.0",
+     "credit": "Arnaud 25 — CC BY-SA 4.0 — Wikimedia via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "vignoble Bourgogne climats",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "File:Dijon - Plaque UNESCO Climats du Vignoble de Bourgogne (nov 2018).jpg",
+     "licence": "CC BY-SA 4.0",
+     "credit": "Sebleouf — CC BY-SA 4.0 — Wikimedia via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "vignoble Bourgogne vendanges",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "Plaque Patrimoine Mondial Unesco Climats Vignoble Bourgogne Place Libération - Dijon (FR21) - 2022-04-16 - 1",
+     "licence": "CC BY-SA 4.0",
+     "credit": "Chabe01 — CC BY-SA 4.0 — Wikimedia via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "vignoble Bourgogne caves",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "La Cave du Vignoble de Flavigny - Rue de l'Abbaye, Flavigny-sur-Ozerain",
+     "licence": "CC BY-SA 2.0",
+     "credit": "ell brown — CC BY-SA 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    }
+   ]
+  },
+  {
+   "title": "Le loup en France",
+   "lang": "fr",
+   "photo": true,
+   "template": "rapport",
+   "planned": 4,
+   "pictures": 3,
+   "header": true,
+   "seconds": 12.5,
+   "pics": [
+    {
+     "query": "loup en France",
+     "header": true,
+     "free": true,
+     "relevant": true,
+     "title": "Saint-Loup-sur-Thouet (Deux-Sèvres)",
+     "licence": "CC BY 2.0",
+     "credit": "sybarite48 — CC BY 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "retour du loup",
+     "header": false,
+     "free": true,
+     "relevant": false,
+     "title": "Retour de plage...",
+     "licence": "CC BY 2.0",
+     "credit": "miluz — CC BY 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "loup France troupeaux et les bergers",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "Tourettes sur Loup, France",
+     "licence": "CC BY 2.0",
+     "credit": "jodastephen — CC BY 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    }
+   ]
+  },
+  {
+   "title": "The Roman Colosseum",
+   "lang": "en",
+   "photo": true,
+   "template": "rapport",
+   "planned": 4,
+   "pictures": 2,
+   "header": true,
+   "seconds": 6.2,
+   "pics": [
+    {
+     "query": "Roman Colosseum",
+     "header": true,
+     "free": true,
+     "relevant": true,
+     "title": "Roman Colosseum",
+     "licence": "CC BY 2.0",
+     "credit": "jdlasica — CC BY 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "Roman Colosseum gladiators",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "Terracotta oil lamp depicting fighting gladiators, Colosseum, Rome (9445152340)",
+     "licence": "CC BY-SA 2.0",
+     "credit": "Carole Raddato from FRANKFURT, Germany — CC BY-SA 2.0 — Wikimedia Commons",
+     "bank": "Commons",
+     "source": true
+    }
+   ]
+  },
+  {
+   "title": "Coral reefs",
+   "lang": "en",
+   "photo": true,
+   "template": "rapport",
+   "planned": 3,
+   "pictures": 3,
+   "header": true,
+   "seconds": 8.5,
+   "pics": [
+    {
+     "query": "Coral reefs",
+     "header": true,
+     "free": true,
+     "relevant": true,
+     "title": "Coral Reef",
+     "licence": "Domaine public",
+     "credit": "NOAA's National Ocean Service — Domaine public — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "Coral reefs Reef fish",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "Coral reef fish swim above the coral slope",
+     "licence": "CC BY-SA 4.0",
+     "credit": "jadhav vikram — CC BY-SA 4.0 — Wikimedia Commons",
+     "bank": "Commons",
+     "source": true
+    },
+    {
+     "query": "Coral bleaching",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "Coral Bleaching",
+     "licence": "Domaine public",
+     "credit": "NPS Climate Change Response — Domaine public — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    }
+   ]
+  },
+  {
+   "title": "Electric trains in Europe",
+   "lang": "en",
+   "photo": true,
+   "template": "rapport",
+   "planned": 3,
+   "pictures": 3,
+   "header": true,
+   "seconds": 0.8,
+   "pics": [
+    {
+     "query": "Electric trains in Europe",
+     "header": true,
+     "free": true,
+     "relevant": true,
+     "title": "Train Chartering - UK intercity train for charter / hire, with electric locomotive",
+     "licence": "CC BY-SA 2.0",
+     "credit": "Luxury Train Club — CC BY-SA 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "Electric trains High-speed lines",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "Soviet High Speed Electric Train ER200. Советский высокоскоростной электропоезд ЭР200.",
+     "licence": "CC BY-SA 2.0",
+     "credit": "Peer.Gynt — CC BY-SA 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "Night trains",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "Take the Night Train (The 'D')",
+     "licence": "CC BY 2.0",
+     "credit": "Tony Fischer Photography — CC BY 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    }
+   ]
+  },
+  {
+   "title": "Lighthouses of Brittany",
+   "lang": "en",
+   "photo": true,
+   "template": "rapport",
+   "planned": 4,
+   "pictures": 2,
+   "header": true,
+   "seconds": 2.1,
+   "pics": [
+    {
+     "query": "Lighthouses of Brittany",
+     "header": true,
+     "free": true,
+     "relevant": true,
+     "title": "Square lighthouse in Brittany",
+     "licence": "CC BY 2.0",
+     "credit": "www.FranceHouseHunt.com — CC BY 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    },
+    {
+     "query": "Lighthouses Brittany Ar-Men lighthouse",
+     "header": false,
+     "free": true,
+     "relevant": true,
+     "title": "L'Île Vierge lighthouse, Brittany",
+     "licence": "CC BY 2.0",
+     "credit": "erwlas — CC BY 2.0 — Flickr via Openverse",
+     "bank": "Openverse",
+     "source": true
+    }
+   ]
+  },
+  {
+   "title": "Note de cadrage CRM",
+   "lang": "fr",
+   "photo": false,
+   "template": "cadrage",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Compte rendu : réunion budget",
+   "lang": "fr",
+   "photo": false,
+   "template": "compte-rendu",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Résiliation de l'abonnement",
+   "lang": "fr",
+   "photo": false,
+   "template": "lettre",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Website redesign proposal",
+   "lang": "en",
+   "photo": false,
+   "template": "proposition",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  }
+ ]
+}

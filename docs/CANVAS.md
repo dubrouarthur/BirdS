@@ -133,6 +133,12 @@ allow-scripts` — **aucune requête réseau**. La CSP de l'application n'autori
   octets re-encodés côté serveur). Jamais une URL écrite par le modèle. En démo : une illustration abstraite dessinée
   sur place, étiquetée « Illustration (démo) ». Aucune image trouvée : un emplacement « Chercher une image », rien
   d'inventé. Le navigateur ne contacte aucun tiers (test : aucune requête hors origine).
+- **Images des documents** (30/11/2026, `birds/canvas/pictures.py`) : un document qui arrive sans image (fait par
+  `make_document` puis adopté, ou écrit dans le canevas) reçoit une image d'en-tête (`doc.cover`, bandeau au-dessus
+  du titre, dans le .docx aussi) et jusqu'à trois figures légendées, là où le sujet se montre. Le modèle choisit
+  (appel court, schéma validé) ; les titres ne sont que le filet ; le harnais cherche, vérifie la licence et crédite ;
+  rien n'est laissé vide. Mesures : `docs/measures/doc-pictures-2026-11-30.md` (0 → 2,5 images par document, 10/10
+  avec en-tête ; requêtes françaises 20/23 → 22/23 une fois la langue transmise à la recherche).
 - **Images gardées** (30/11/2026) : chaque image appartient à UN livrable d'UNE conversation
   (`canvas-media.js`, clé conversation / artefact / id : deux decks numérotent tous deux w1, w2…). Les octets vont
   dans IndexedDB (`keep.js`, 40 Mo / 30 jours, rien ne quitte le navigateur), la légende, la licence et la source

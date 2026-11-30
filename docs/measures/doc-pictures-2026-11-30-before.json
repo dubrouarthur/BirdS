@@ -1,0 +1,176 @@
+{
+ "date": "2026-11-30 00:31",
+ "where": "local",
+ "docs": "before",
+ "summary": {
+  "documents": 14,
+  "photo_documents": 10,
+  "with_a_picture": 0,
+  "with_a_header": 0,
+  "pictures": 0,
+  "pictures_per_document": 0.0,
+  "planned": 0,
+  "free": 0,
+  "on_subject": 0,
+  "credited_with_source": 0,
+  "working_documents_left_alone": "4/4",
+  "median_s": 0.0,
+  "max_s": 0.0
+ },
+ "rows": [
+  {
+   "title": "Les vélos cargo à Paris",
+   "lang": "fr",
+   "photo": true,
+   "template": "rapport",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Le Mont-Saint-Michel",
+   "lang": "fr",
+   "photo": true,
+   "template": "rapport",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Les abeilles et la pollinisation",
+   "lang": "fr",
+   "photo": true,
+   "template": "rapport",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "L'énergie solaire en France",
+   "lang": "fr",
+   "photo": true,
+   "template": "rapport",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Le vignoble de Bourgogne",
+   "lang": "fr",
+   "photo": true,
+   "template": "rapport",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Le loup en France",
+   "lang": "fr",
+   "photo": true,
+   "template": "rapport",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "The Roman Colosseum",
+   "lang": "en",
+   "photo": true,
+   "template": "rapport",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Coral reefs",
+   "lang": "en",
+   "photo": true,
+   "template": "rapport",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Electric trains in Europe",
+   "lang": "en",
+   "photo": true,
+   "template": "rapport",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Lighthouses of Brittany",
+   "lang": "en",
+   "photo": true,
+   "template": "rapport",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Note de cadrage CRM",
+   "lang": "fr",
+   "photo": false,
+   "template": "cadrage",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Compte rendu : réunion budget",
+   "lang": "fr",
+   "photo": false,
+   "template": "compte-rendu",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Résiliation de l'abonnement",
+   "lang": "fr",
+   "photo": false,
+   "template": "lettre",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  },
+  {
+   "title": "Website redesign proposal",
+   "lang": "en",
+   "photo": false,
+   "template": "proposition",
+   "planned": 0,
+   "pictures": 0,
+   "header": false,
+   "seconds": 0.0,
+   "pics": []
+  }
+ ]
+}
