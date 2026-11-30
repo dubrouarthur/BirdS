@@ -763,9 +763,11 @@ def detect(text: str, attached: bool = False, lang: str = "fr", today: date | No
     """The open-data intent of the user's own words (at most one), prefilled when sure. Next to an attached
     document nothing is looked up automatically: the tool is only offered."""
     from birds.harness.finance_intents import quote  # markets (get_quote): before statistics and entity cards
+    from birds.harness.identifier_intents import identifier  # an IBAN, a VAT number, a SIREN to verify
     from birds.harness.plot_intents import plot  # the scientific grapher: a formula to draw comes first
 
-    for fn in (lambda: plot(text, lang), lambda: papers(text, lang), lambda: tenders(text, lang),
+    for fn in (lambda: plot(text, lang), lambda: identifier(text, lang),
+               lambda: papers(text, lang), lambda: tenders(text, lang),
                lambda: school_holidays(text, lang, today), lambda: calendar(text, lang, today),
                lambda: route(text, lang), lambda: commune(text, lang), lambda: quote(text, lang), lambda: statistics(text, lang, today),
                lambda: entity(text, lang)):  # fmt: skip
@@ -786,7 +788,8 @@ def merge(found: list[Intent], text: str, attached: bool = False, lang: str = "f
     # « bank holidays in the UK »: holiday words are unambiguous, the map's « bank » is not
     # « historique EUR/USD sur 1 an »: a rate's history is the market chart, not the day's conversion
     # « combien de temps Paris-Lyon en voiture »: a computed route, not the map's straight line
-    if mine[0].args and (mine[0].mode in ("address", "history", "travel") or mine[0].tool == "work_calendar"
+    # « vérifie le SIRET 383 474 814 00027 »: the key is checked first, the company card is one click away
+    if mine[0].args and (mine[0].mode in ("address", "history", "travel", "verify") or mine[0].tool == "work_calendar"
                          or not any(i.args for i in found)):  # fmt: skip
         return mine + [i for i in found if not i.args][:1]
     return found + [Intent(mine[0].tool, None)]

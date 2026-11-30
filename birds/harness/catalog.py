@@ -106,6 +106,18 @@ MODULES: tuple[Module, ...] = (
          ("how long to cycle from Nantes to Saint-Nazaire?", {"from": "Nantes", "to": "Saint-Nazaire", "mode": "bike"}),
          ("distance entre Lyon et Grenoble", {"from": "Lyon", "to": "Grenoble"})),
     ),
+    Module(  # identifiers (birds/harness/tools/opendata/identifier.py): exact checks, the register, VIES
+        "check_identifier", PREFILL, "identifier",
+        "vérifie un IBAN, SIREN/SIRET ou n° de TVA écrit (calcul exact, VIES)",
+        "verifies a written IBAN, SIREN/SIRET or VAT number (exact check, VIES)",
+        {"value": Arg("str", True, fr="l'identifiant tel qu'écrit", en="the identifier as written"),
+         "kind": Arg("enum", choices=("iban", "siren", "siret", "vat"), fr="type", en="kind")},
+        (("TVA FR89383474814 valide ?", {"value": "FR89383474814", "kind": "vat"}),
+         ("vérifie cet IBAN : FR76 3000 6000 0112 3456 7890 189", {"value": "FR76 3000 6000 0112 3456 7890 189",
+                                                                  "kind": "iban"}),
+         ("le SIRET 383 474 814 00027 est-il valide ?", {"value": "383 474 814 00027", "kind": "siret"}),
+         ("is the VAT number FR89383474814 valid?", {"value": "FR89383474814", "kind": "vat"})),
+    ),
     Module(
         "find_company", PREFILL, "company_fx",
         "fiche d'entreprise française (SIREN, dirigeants, adresse)",

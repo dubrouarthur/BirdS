@@ -652,6 +652,19 @@ def meta_only(fields: dict) -> dict:
     return out
 
 
+# tools whose arguments are personal or business-sensitive identifiers: a log line keeps their kind, never the value
+PRIVATE_ARGS = {"check_identifier": ("value",)}
+
+
+def private_args(tool: str, args: dict) -> dict:
+    """The arguments of ``tool`` as they may be written to a log: an IBAN, a SIREN or a VAT number is replaced by
+    its length (« [masqué : 27 caractères] »), whatever the log's destination."""
+    keys = PRIVATE_ARGS.get(tool)
+    if not keys or not isinstance(args, dict):
+        return args
+    return {k: (f"[masqué : {len(str(v))} caractères]" if k in keys else v) for k, v in args.items()}
+
+
 def short_args(args: dict, limit: int = 300) -> dict:
     """Arguments for logs: long values are cut."""
     out = {}
