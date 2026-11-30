@@ -1,0 +1,423 @@
+"""Daily usage quota for visitors without an account (docs/QUOTAS.md).
+
+Two stages. The first is always there: the day's counter travels in a signed cookie (``bird_q``), so any serverless
+instance can check and increment it without a database. The second is optional (a key-value store over HTTPS,
+configured by environment variables): it counts by counter id and by a daily fingerprint of the address, so that
+clearing cookies is bounded. Every doubt lets the turn through: an unreadable cookie is a new counter, a store that
+fails or is slow is ignored, an unstable signing key switches the whole quota off.
+
+Pure and testable without a server: the clock is always passed in. The same mechanics will serve the account tiers
+(``Policy.tier``: "anon" today; "free" and "subscriber" with an account id in place of the random counter id).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import ipaddress
+import json
+import math
+import secrets
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Protocol
+from zoneinfo import ZoneInfo
+
+from . import tokens
+
+COOKIE = "bird_q"
+VERSION = 1
+TICKET_TTL = 900.0  # an adjustment ticket is posted back by the page within seconds; 15 minutes at most
+ADJ_KEPT = 12  # nonces of applied tickets kept in the counter (replay guard)
+DEFAULT_TZ = "Europe/Paris"
+# units of one /api/chat request: (messages, agent missions). Weighting a Réflexion level or a long generation
+# happens here, after its real cost is measured (a turn is already bounded by BIRD_MAX_TOKENS and BIRD_MAX_SECONDS)
+COSTS = {"message": (1, 0), "agent": (1, 1), "continuation": (0, 0)}
+STORE_TIMEOUT_S = 0.8
+STORE_PAUSE_S = 30.0  # after a failure the store is left alone this long (no 0.8 s added to every turn)
+KEY_PREFIX = "bq"
+
+
+@dataclass(frozen=True)
+class Policy:
+    """The caps of one tier. 0 = no cap of that kind."""
+
+    messages: int = 0
+    agent: int = 0
+    ip_factor: int = 10  # stage 2: the cap per address is this many times the cap per browser; 0 = none
+    tz: str = DEFAULT_TZ
+    tier: str = "anon"
+
+    @property
+    def warn_at(self) -> int:
+        """The page says « Encore N messages » from this many left."""
+        return min(5, math.ceil(self.messages * 0.2)) if self.messages > 0 else 0
+
+
+def policy_from(s) -> Policy | None:
+    """The policy for visitors without an account on this deployment, or None when no quota applies: both caps at
+    0, or a signing key that is not stable (each instance would reject the others' counters at random)."""
+    messages, agent = max(0, int(s.anon_daily_messages)), max(0, int(s.anon_daily_agent))
+    if (not messages and not agent) or s.signing == "ephemeral":
+        return None
+    return Policy(messages=messages, agent=agent, ip_factor=max(0, int(s.anon_ip_factor)), tz=valid_tz(s.quota_tz))
+
+
+def valid_tz(name: str | None) -> str:
+    try:
+        ZoneInfo(name or DEFAULT_TZ)
+    except (KeyError, ValueError, OSError):
+        return DEFAULT_TZ
+    return name or DEFAULT_TZ
+
+
+def quota_key(signing_secret: bytes) -> bytes:
+    """The key of counters, tickets and fingerprints: derived, never the signing secret itself."""
+    return hmac.new(signing_secret, b"bird-quota-v1", hashlib.sha256).digest()
+
+
+# ---------------------------------------------------------------- the day
+
+
+def day_of(now: float, tz: str) -> str:
+    return datetime.fromtimestamp(now, ZoneInfo(tz)).date().isoformat()
+
+
+def reset_at(now: float, tz: str) -> int:
+    """Epoch seconds of the next midnight in ``tz`` (a civil day: 23 or 25 hours at the clock changes)."""
+    zone = ZoneInfo(tz)
+    tomorrow = datetime.fromtimestamp(now, zone).date() + timedelta(days=1)
+    return int(datetime(tomorrow.year, tomorrow.month, tomorrow.day, tzinfo=zone).timestamp())
+
+
+def reset_in(now: float, tz: str) -> int:
+    return max(1, reset_at(now, tz) - int(now))
+
+
+# ---------------------------------------------------------------- the signed counter
+
+
+@dataclass
+class State:
+    d: str  # the day, in the policy's zone
+    id: str  # 80 random bits drawn with the day's counter: no link to the person, the address or another day
+    m: int = 0  # messages used
+    a: int = 0  # agent missions used
+    adj: list[str] = field(default_factory=list)  # nonces of the last tickets applied
+
+
+def fresh(now: float, tz: str) -> State:
+    return State(d=day_of(now, tz), id=secrets.token_urlsafe(10))
+
+
+def _count(value) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 10**9 else 0
+
+
+def read(token: str | None, key: bytes, now: float, tz: str) -> State:
+    """The counter a browser sent back. Absent, malformed, forged, expired or of another day: a new one, never an
+    error (so a new deployment's key or a blocked cookie never refuses anyone)."""
+    try:
+        p = tokens.verify(token or "", key, now)
+    except tokens.TokenError:
+        return fresh(now, tz)
+    ident = p.get("id")
+    if p.get("k") != "quota" or p.get("v") != VERSION or p.get("d") != day_of(now, tz):
+        return fresh(now, tz)
+    if not isinstance(ident, str) or not 8 <= len(ident) <= 32:
+        return fresh(now, tz)
+    adj = p.get("adj") if isinstance(p.get("adj"), list) else []
+    return State(d=p["d"], id=ident, m=_count(p.get("m")), a=_count(p.get("a")),
+                 adj=[t for t in adj if isinstance(t, str) and len(t) <= 16][-ADJ_KEPT:])  # fmt: skip
+
+
+def write(state: State, key: bytes, now: float, tz: str) -> str:
+    payload = {"k": "quota", "v": VERSION, "d": state.d, "id": state.id, "m": state.m, "a": state.a,
+               "adj": state.adj[-ADJ_KEPT:]}  # fmt: skip
+    return tokens.sign(payload, key, reset_at(now, tz) - now, now)
+
+
+def cookie_header(token: str, now: float, tz: str, *, secure: bool) -> str:
+    """Strictly necessary, unreadable by the page, never sent with the static files or the site's pages."""
+    parts = [f"{COOKIE}={token}", "HttpOnly", "SameSite=Strict", "Path=/api", f"Max-Age={reset_in(now, tz)}"]
+    return "; ".join(parts + (["Secure"] if secure else []))
+
+
+# ---------------------------------------------------------------- units, refusals, what the page sees
+
+
+def cost(*, agent: str = "auto", plan: bool = False, continuation: bool = False) -> tuple[int, int]:
+    """(messages, agent missions) of one /api/chat request. ``continuation``: the next part of a turn already
+    counted (a slice of a long task, an approved or denied confirmation), whose signed state is bound to the
+    conversation. A team decided in « auto » is charged when it starts (a ticket: see make_ticket)."""
+    if continuation:
+        return COSTS["continuation"]
+    return COSTS["agent"] if agent == "on" or plan else COSTS["message"]
+
+
+def refusal(policy: Policy, state: State, m: int, a: int) -> str | None:
+    """The scope of the cap this request would pass ("messages" | "agent"), or None: it may run."""
+    if m and policy.messages and state.m + m > policy.messages:
+        return "messages"
+    if a and policy.agent and state.a + a > policy.agent:
+        return "agent"
+    return None
+
+
+def _left(limit: int, used: int) -> dict | None:
+    return {"limit": limit, "remaining": max(0, limit - used)} if limit else None
+
+
+def public(policy: Policy, state: State, now: float) -> dict:
+    """What /api/health, POST /api/quota, the stream and a 429 tell the page: caps and what is left, nothing else."""
+    return {
+        "messages": _left(policy.messages, state.m),
+        "agent": _left(policy.agent, state.a),
+        "warn_at": policy.warn_at,
+        "reset_at": reset_at(now, policy.tz),
+        "reset_in": reset_in(now, policy.tz),
+    }
+
+
+def headers(policy: Policy, state: State, now: float, scope: str = "messages") -> dict[str, str]:
+    """RateLimit-Limit / -Remaining / -Reset (seconds left, like Retry-After) for the message cap, or for the
+    agent cap when it is the one that refused."""
+    limit, used = (policy.agent, state.a) if scope == "agent" else (policy.messages, state.m)
+    if not limit:
+        return {}
+    return {
+        "RateLimit-Limit": str(limit),
+        "RateLimit-Remaining": str(max(0, limit - used)),
+        "RateLimit-Reset": str(reset_in(now, policy.tz)),
+    }
+
+
+# ---------------------------------------------------------------- adjustment tickets
+
+
+def make_ticket(state: State, key: bytes, m: int, a: int, now: float) -> str:
+    """A signed adjustment of ``state``, issued inside the stream once its headers (and cookie) are gone: the
+    refund of a turn that failed on the server (-1), or the mission of a team decided in « auto » (+1). The page
+    posts it to POST /api/quota."""
+    payload = {"k": "quota_adj", "id": state.id, "d": state.d, "t": secrets.token_urlsafe(4), "m": m, "a": a}
+    return tokens.sign(payload, key, TICKET_TTL, now)
+
+
+def apply_ticket(state: State, ticket: str, key: bytes, now: float) -> bool:
+    """Apply a ticket to the counter it was issued for, once. False (nothing changed) for anything else."""
+    try:
+        p = tokens.verify(ticket, key, now)
+    except tokens.TokenError:
+        return False
+    m, a, nonce = p.get("m"), p.get("a"), p.get("t")
+    if p.get("k") != "quota_adj" or p.get("id") != state.id or p.get("d") != state.d:
+        return False
+    if m not in (-1, 0, 1) or a not in (-1, 0, 1) or isinstance(m, bool) or isinstance(a, bool):
+        return False
+    if not isinstance(nonce, str) or not nonce or nonce in state.adj:
+        return False
+    state.m, state.a = max(0, state.m + m), max(0, state.a + a)
+    state.adj = (state.adj + [nonce])[-ADJ_KEPT:]
+    return True
+
+
+# ---------------------------------------------------------------- the daily fingerprint of an address
+
+
+def _network(ip: str) -> str:
+    """What is counted for an address: an IPv4 address, or the /64 of an IPv6 one (a home router rotates the rest)."""
+    try:
+        addr = ipaddress.ip_address(ip.strip())
+    except ValueError:
+        return ip
+    if addr.version == 6 and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    if addr.version == 6:
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False).network_address)
+    return str(addr)
+
+
+def fingerprint(key: bytes, day: str, ip: str) -> str:
+    """HMAC of the address under a salt that changes every day: the address is never written anywhere, cannot be
+    recovered without the server's key, and two days cannot be linked."""
+    salt = hmac.new(key, f"jour|{day}".encode(), hashlib.sha256).digest()
+    return hmac.new(salt, _network(ip).encode("utf-8", "replace"), hashlib.sha256).hexdigest()[:16]
+
+
+# ---------------------------------------------------------------- the optional shared store
+
+
+class Store(Protocol):
+    """A key-value store with atomic counters: a list of Redis commands in, their results out, in one call.
+    Raises on any failure (the caller lets the turn through)."""
+
+    def pipeline(self, commands: list[list]) -> list: ...
+
+
+class MemoryStore:
+    """The store in this process: the simulated implementation the tests run against, with the same commands and
+    expiry as the real one (INCRBY, EXPIREAT, GET)."""
+
+    def __init__(self, now=time.time):
+        self.clock = now
+        self.data: dict[str, tuple[int, float | None]] = {}
+        self._lock = threading.Lock()
+
+    def pipeline(self, commands: list[list]) -> list:
+        out: list = []
+        with self._lock:
+            now = self.clock()
+            for key in [k for k, (_, exp) in self.data.items() if exp is not None and exp <= now]:
+                del self.data[key]
+            for name, *args in commands:
+                if name == "INCRBY":
+                    value, exp = self.data.get(args[0], (0, None))
+                    self.data[args[0]] = (value + int(args[1]), exp)
+                    out.append(value + int(args[1]))
+                elif name == "EXPIREAT":
+                    if args[0] in self.data:
+                        self.data[args[0]] = (self.data[args[0]][0], float(args[1]))
+                    out.append(1 if args[0] in self.data else 0)
+                elif name == "GET":
+                    out.append(str(self.data[args[0]][0]) if args[0] in self.data else None)
+                else:
+                    raise ValueError(f"unsupported command: {name}")
+        return out
+
+
+class UpstashStore:
+    """Upstash Redis over its REST API (the « Upstash for Redis » integration of the Vercel Marketplace):
+    ``POST {url}/pipeline`` with a JSON array of commands, answered by an array of ``{"result": …}``."""
+
+    def __init__(self, url: str, token: str, *, client=None, timeout: float = STORE_TIMEOUT_S):
+        if not url.lower().startswith("https://") or not token:
+            raise ValueError("the quota store needs an https URL and a token")
+        self.url, self._token, self.timeout = url.rstrip("/"), token, timeout
+        self._client = client
+
+    def _http(self):
+        if self._client is None:
+            import httpx
+
+            # no proxy variables, no redirects: the request carries the store's token
+            self._client = httpx.Client(timeout=self.timeout, follow_redirects=False, trust_env=False)
+        return self._client
+
+    def pipeline(self, commands: list[list]) -> list:
+        r = self._http().post(
+            self.url + "/pipeline",
+            json=commands,
+            headers={"Authorization": f"Bearer {self._token}"},
+            timeout=self.timeout,
+        )
+        if r.status_code != 200:
+            raise RuntimeError(f"store answered {r.status_code}")
+        rows = r.json()
+        if not isinstance(rows, list) or len(rows) != len(commands):
+            raise RuntimeError("unexpected store answer")
+        if any(not isinstance(row, dict) or "result" not in row or "error" in row for row in rows):
+            raise RuntimeError("store command failed")
+        return [row["result"] for row in rows]
+
+
+def store_from(s) -> Store | None:
+    """The store the environment configures (KV_REST_API_* or UPSTASH_REDIS_REST_*), or None: stage 1 alone."""
+    if not s.quota_store_url or not s.quota_store_token:
+        return None
+    try:
+        return UpstashStore(s.quota_store_url, s.quota_store_token)
+    except ValueError:
+        return None
+
+
+class Shared:
+    """Stage 2 over a Store: the keys, their 48-hour life, and a circuit breaker. Every method answers None when the
+    store cannot be asked: the caller then decides with stage 1 alone (never a refusal for a failed store)."""
+
+    def __init__(self, store: Store, key: bytes, *, monotonic=time.monotonic):
+        self.store, self.key, self._monotonic = store, key, monotonic
+        self._paused_until = -1e18
+
+    def _run(self, commands: list[list]) -> list | None:
+        if self._monotonic() < self._paused_until:
+            return None
+        try:
+            return self.store.pipeline(commands)
+        except Exception:  # noqa: BLE001 - network, timeout, odd answer: all the same to the caller
+            self._paused_until = self._monotonic() + STORE_PAUSE_S
+            print(json.dumps({"event": "quota_store", "ok": False}), flush=True)  # no address, id or token
+            return None
+
+    def _counters(self, state: State, ip: str, m: int, a: int, now: float, tz: str) -> list[list]:
+        fp, exp = fingerprint(self.key, state.d, ip), reset_at(now, tz) + 86400
+        base = f"{KEY_PREFIX}:{state.d}"
+        pairs = (
+            (f"{base}:t:{state.id}", m),
+            (f"{base}:ta:{state.id}", a),
+            (f"{base}:i:{fp}", m),
+            (f"{base}:ia:{fp}", a),
+        )
+        return [cmd for name, by in pairs for cmd in (["INCRBY", name, by], ["EXPIREAT", name, exp])]
+
+    def charge(self, state: State, ip: str, m: int, a: int, now: float, tz: str) -> dict[str, int] | None:
+        """Count an admitted request; the totals after it: {"t", "ta"} for this counter, {"i", "ia"} for the address."""
+        if not m and not a:
+            return None
+        got = self._run(self._counters(state, ip, m, a, now, tz))
+        if got is None:
+            return None
+        try:
+            return {name: int(got[i]) for name, i in (("t", 0), ("ta", 2), ("i", 4), ("ia", 6))}
+        except (TypeError, ValueError):
+            return None
+
+    def adjust(self, state: State, ip: str, m: int, a: int, now: float, tz: str) -> None:
+        """A refund or an agent supplement, applied when it happens (the page's ticket only updates the cookie)."""
+        if m or a:
+            self._run(self._counters(state, ip, m, a, now, tz))
+
+    def relay(self, day: str, ip: str, now: float, tz: str) -> int | None:
+        """One more relayed search for this address today (Bird local); the day's total."""
+        name = f"{KEY_PREFIX}:{day}:r:{fingerprint(self.key, day, ip)}"
+        got = self._run([["INCRBY", name, 1], ["EXPIREAT", name, reset_at(now, tz) + 86400]])
+        try:
+            return int(got[0]) if got is not None else None
+        except (TypeError, ValueError):
+            return None
+
+
+def store_refusal(policy: Policy, counts: dict[str, int], m: int = 1, a: int = 1) -> str | None:
+    """The scope a store's totals refuse for a request of ``m`` messages and ``a`` missions ("messages" | "agent" |
+    "address"), or None. A cap the request does not draw on never refuses it (a refused request stays counted)."""
+    if m and policy.messages and counts["t"] > policy.messages:
+        return "messages"
+    if a and policy.agent and counts["ta"] > policy.agent:
+        return "agent"
+    if policy.ip_factor and (
+        (m and policy.messages and counts["i"] > policy.ip_factor * policy.messages)
+        or (a and policy.agent and counts["ia"] > policy.ip_factor * policy.agent)
+    ):
+        return "address"
+    return None
+
+
+def realign(state: State, counts: dict[str, int]) -> None:
+    """The store's count for this counter wins when it is higher (two tabs at once, an older cookie played again)."""
+    state.m, state.a = max(state.m, counts["t"]), max(state.a, counts["ta"])
+
+
+class DailyCounter:
+    """A per-day counter in this process (the relay's daily cap when no store is configured): best effort, bounded."""
+
+    def __init__(self, max_keys: int = 20_000):
+        self.max_keys, self.day, self.counts = max_keys, "", {}
+        self._lock = threading.Lock()
+
+    def add(self, day: str, key: str) -> int:
+        with self._lock:
+            if day != self.day or len(self.counts) >= self.max_keys:
+                self.day, self.counts = day, {}
+            self.counts[key] = self.counts.get(key, 0) + 1
+            return self.counts[key]

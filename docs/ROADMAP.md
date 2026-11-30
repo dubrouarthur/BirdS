@@ -160,12 +160,27 @@ Format : nom — pourquoi — source — effort.
   après l'Action API et l'API REST, signalé « via Wikimedia Enterprise » dans la source ; plus tard, copie Kiwix
   auto-hébergée (Railway, ZIM français sans images ≈ 12 Go, volume ≥ 15 Go, `BIRD_KIWIX_URL`).
 
-- **Comptes, quotas et abonnements** (demande du propriétaire, 29/11). Aujourd'hui : une limite par minute contre les
-  abus, ni compte ni quota. À faire : définir les quotas (par exemple N messages par jour pour un visiteur anonyme, plus
-  pour un compte gratuit, illimité ou presque pour un abonnement), des comptes (connexion simple, données minimales,
-  RGPD), le suivi de consommation côté serveur, puis des abonnements (paiement par un prestataire conforme). Quand un
-  quota est atteint, la carte propose déjà « Passer sur Bird local · bêta » (comme pour un modèle en pause, une
-  limite atteinte ou un serveur injoignable) : la liberté d'installer le modèle chez soi est l'alternative.
+- **Comptes, quotas et abonnements** (demande du propriétaire, 29/11).
+  - **Fait (30/11) : quota quotidien sans compte** (`docs/QUOTAS.md`). Sur le modèle hébergé, un visiteur sans compte a
+    un nombre de messages et de missions du Mode Agent par jour (`BIRD_ANON_DAILY_MESSAGES`, 50 ;
+    `BIRD_ANON_DAILY_AGENT`, 5 ; 0 = désactivé ; chiffres proposés, au propriétaire de trancher). Compteur sans base :
+    un cookie signé, strictement technique, effacé à minuit. Une régénération compte, un tour refusé ou en panne côté
+    serveur ne compte pas. `429 quota_reached` avec `Retry-After` et `RateLimit-*` ; `/api/health` expose la politique
+    et le restant. Interface : rien loin de la limite, « Encore 5 messages aujourd'hui. » à l'approche, une carte calme
+    à la limite (heure de retour, « Passer sur Bird local · bêta », message conservé dans la zone de saisie). Jamais en
+    démo, en Bird local, en mode sécurisé ni sur l'endpoint de l'utilisateur. Le relais de recherche des Bird locaux a
+    son plafond quotidien par adresse (`BIRD_RELAY_DAILY`, 300). Mesures : `docs/measures/quota-2026-11-30.md`.
+  - **Prêt, à brancher** : le compteur partagé (Upstash Redis par son API REST, variables `UPSTASH_REDIS_REST_*` ou
+    `KV_REST_API_*`) qui compte par empreinte quotidienne de l'adresse, pour que vider ses cookies ne suffise pas.
+    Codé et testé contre une implémentation simulée ; jamais appelé sur un vrai magasin. À faire : créer la base (région
+    UE), poser les variables, vérifier un tour réel, l'inscrire au registre des traitements.
+  - **À décider par le propriétaire** : les chiffres ; `BIRD_SIGNING_SECRET` en production (sans lui, chaque
+    déploiement remet les compteurs à zéro) ; la lecture RGPD du cookie (§ 11 de `docs/QUOTAS.md`).
+  - **Attend les comptes** : les paliers « compte gratuit » et « abonné » (la même mécanique, `Policy.tier`, avec
+    l'identifiant du compte à la place de l'identifiant aléatoire et un suivi durable côté serveur) ; « Me prévenir
+    quand les comptes arrivent » (absent tant qu'aucune liste d'attente consentie n'existe) ; la pondération des
+    tours coûteux par niveau de Réflexion après mesure du coût réel (`quota.COSTS`) ; puis les comptes eux-mêmes
+    (connexion simple, données minimales, RGPD) et les abonnements (paiement par un prestataire conforme).
 - SearXNG installé avec Bird local sur l'ordinateur (recherche 100 % locale, sans passer par le chat web) : à
   écrire et tester sur une vraie machine ; aujourd'hui Bird local passe par la recherche du chat web (relais).
 

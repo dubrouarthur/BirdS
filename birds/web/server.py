@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import assets, tokens
 from . import endpoint as ep
+from . import quota as quota_mod
 from . import widgets as widgets_mod
 from .backends import Backend, Cancelled, ChatRequest, DemoBackend, Event, HarnessBackend, RunContext, sanitize_filename
 from .settings import ENERGY_SOURCES, Settings
@@ -194,8 +195,12 @@ class ToolBody(BaseModel):
 
 
 class ApiError(HTTPException):
-    def __init__(self, status: int, code: str, message: str):
-        super().__init__(status, {"code": code, "message": message})
+    def __init__(self, status: int, code: str, message: str, *, headers: dict | None = None, **extra):
+        super().__init__(status, {"code": code, "message": message, **extra}, headers=headers)
+
+
+class QuotaBody(BaseModel):
+    ticket: str | None = Field(default=None, max_length=2000)  # an adjustment issued in a /api/chat stream
 
 
 def apply_carbon(event: Event, grid_intensity: float | None) -> Event:
@@ -607,6 +612,57 @@ def create_app(
     def default_mode() -> str:
         return "server" if server is not None else "demo"
 
+    # ------------------------------------------------------------------ daily quota without an account
+    # birds/web/quota.py, docs/QUOTAS.md. Only the hosted model (mode « server ») on an online deployment: never
+    # the demo, a visitor's own endpoint, Bird local or the secure mode; off when the signing key is not stable.
+    quota_policy_all = quota_mod.policy_from(s)
+    quota_key = quota_mod.quota_key(s.signing_secret)
+    quota_zone = quota_mod.valid_tz(s.quota_tz)
+    app.state.quota_clock = time.time  # tests set the day
+    store = quota_mod.store_from(s) if s.signing != "ephemeral" else None
+    app.state.quota_shared = quota_mod.Shared(store, quota_key) if store is not None else None  # stage 2, optional
+    quota_said_off: list = []
+
+    def quota_policy(mode: str) -> quota_mod.Policy | None:
+        if mode != "server" or server is None or getattr(app.state, "bird_local", None) is not None:
+            return None
+        if quota_policy_all is None and s.signing == "ephemeral" and (s.anon_daily_messages or s.anon_daily_agent):
+            if not quota_said_off:  # once per process: caps are asked for but cannot be kept without a stable key
+                quota_said_off.append(1)
+                print(json.dumps({"event": "quota", "state": "off", "why": "ephemeral_signing"}), flush=True)
+        return quota_policy_all
+
+    def quota_state(request: Request, policy: quota_mod.Policy, now: float) -> quota_mod.State:
+        return quota_mod.read(request.cookies.get(quota_mod.COOKIE), quota_key, now, policy.tz)
+
+    def quota_cookie(request: Request, policy: quota_mod.Policy, state: quota_mod.State, now: float) -> str:
+        secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").startswith("https")
+        token = quota_mod.write(state, quota_key, now, policy.tz)
+        return quota_mod.cookie_header(token, now, policy.tz, secure=secure)
+
+    def quota_refuse(policy, state, scope: str, now: float, cookie: str | None = None) -> ApiError:
+        """429 « quota_reached »: a stable code of its own, Retry-After until the reset, RateLimit-* headers."""
+        print(json.dumps({"event": "quota", "scope": scope, "refused": True}), flush=True)  # no address, no id
+        wait = quota_mod.reset_in(now, policy.tz)
+        zero = {"RateLimit-Remaining": "0"} if scope == "address" else {}
+        headers = {"Retry-After": str(wait), **quota_mod.headers(policy, state, now, scope), **zero}
+        if cookie:
+            headers["Set-Cookie"] = cookie
+        return ApiError(
+            429,
+            "quota_reached",
+            "daily limit reached for visitors without an account",
+            headers=headers,
+            quota={"scope": scope, **quota_mod.public(policy, state, now)},
+        )
+
+    def quota_public(request: Request) -> dict | None:
+        policy = quota_policy(default_mode())
+        if policy is None:
+            return None
+        now = app.state.quota_clock()
+        return quota_mod.public(policy, quota_state(request, policy, now), now)  # the cookie only: never the store
+
     def resolve_mode(request: Request) -> str:
         mode = (request.headers.get("x-bird-mode") or "").strip().lower() or default_mode()
         if mode not in MODES:
@@ -740,6 +796,8 @@ def create_app(
             "modes": {"demo": True, "server": server is not None, "user": bool(s.allow_user_endpoint)},
             "demo_model": demo.model,
             "access_required": bool(s.access_code),
+            # the day's quota of a visitor without an account (caps, what is left, the reset), or None: no quota
+            "quota": quota_public(request),
             "images": bool(getattr(shown, "images", False)),
             "site_url": "/a-propos/" if (SITE_DIR / "index.html").is_file() else None,
             "images_modes": {
@@ -847,7 +905,22 @@ def create_app(
             raise ApiError(413, "too_large", "the exported file is too large")
         return Response(data, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{name}.{ext}"'})
 
+    @app.post("/api/quota")
+    def quota_adjust(body: QuotaBody, request: Request) -> JSONResponse:
+        """The day's quota as the page sees it; with a ``ticket`` issued in a /api/chat stream (the refund of a turn
+        that failed on the server, the mission of a team decided in « auto »), the counter is adjusted first."""
+        guard_request(request)
+        policy = quota_policy(default_mode())
+        if policy is None:
+            return JSONResponse({"quota": None, "applied": False})
+        now = app.state.quota_clock()
+        state = quota_state(request, policy, now)
+        applied = bool(body.ticket) and quota_mod.apply_ticket(state, body.ticket, quota_key, now)
+        headers = {"Set-Cookie": quota_cookie(request, policy, state, now)} if applied else {}
+        return JSONResponse({"quota": quota_mod.public(policy, state, now), "applied": applied}, headers=headers)
+
     relay_limiter = RateLimiter(30)
+    relay_daily = quota_mod.DailyCounter()
     relay_search: list = []  # built once, on first use
 
     @app.post("/api/search/relay")
@@ -859,6 +932,15 @@ def create_app(
             raise ApiError(404, "not_found", "no search relay here")
         if not relay_limiter.allow(client_ip(request)):
             raise ApiError(429, "rate_limited", "too many searches, wait a minute")
+        if s.relay_daily > 0:  # a daily cap per address, by its fingerprint of the day (never the address itself)
+            now = app.state.quota_clock()
+            day, ip = quota_mod.day_of(now, quota_zone), client_ip(request)
+            used = relay_daily.add(day, quota_mod.fingerprint(quota_key, day, ip))
+            if app.state.quota_shared is not None:  # shared between instances when a store is configured
+                used = max(used, app.state.quota_shared.relay(day, ip, now, quota_zone) or 0)
+            if used > s.relay_daily:
+                wait = str(quota_mod.reset_in(now, quota_zone))
+                raise ApiError(429, "quota_reached", "daily search limit reached", headers={"Retry-After": wait})
         if not relay_search:
             import httpx
 
@@ -1075,6 +1157,33 @@ def create_app(
         for got in (agent_plan and agent_plan["payload"], agent_slice):
             if got is not None and (got.get("conv") != conv or got.get("bind") != binding):
                 raise ApiError(400, "agent_state_invalid", "this agent state belongs to another conversation or model")
+        # the daily quota (visitors without an account, hosted model): after every validation, so a refused request
+        # costs nothing; debited at admission, because the stream's headers leave before the model answers
+        qp = quota_policy(mode)
+        q_state, q_m, q_a, q_headers, agent_capped, q_next = None, 0, 0, {}, False, False
+        if qp is not None:
+            q_now = app.state.quota_clock()
+            q_state = quota_state(request, qp, q_now)
+            q_next = agent_slice is not None or resume is not None  # the next part of a turn already counted
+            q_m, q_a = quota_mod.cost(agent=body.agent, plan=agent_plan is not None, continuation=q_next)
+            scope = quota_mod.refusal(qp, q_state, q_m, q_a)
+            if scope is not None:
+                raise quota_refuse(qp, q_state, scope, q_now)
+            # « auto » with no mission left today: the turn runs as a simple one
+            agent_capped = bool(qp.agent and not q_next and not q_a and q_state.a >= qp.agent)
+            if q_m or q_a:
+                shared = app.state.quota_shared
+                counts = shared.charge(q_state, client_ip(request), q_m, q_a, q_now, qp.tz) if shared else None
+                scope = quota_mod.store_refusal(qp, counts, q_m, q_a) if counts is not None else None
+                if scope is not None:  # stage 2 refuses: the cookie is brought up to the store's count
+                    quota_mod.realign(q_state, counts)
+                    raise quota_refuse(qp, q_state, scope, q_now, quota_cookie(request, qp, q_state, q_now))
+                q_state.m, q_state.a = q_state.m + q_m, q_state.a + q_a
+                if counts is not None:  # the store's count wins when it is higher (a failed store answered None)
+                    quota_mod.realign(q_state, counts)
+                q_headers["Set-Cookie"] = quota_cookie(request, qp, q_state, q_now)
+            q_headers.update(quota_mod.headers(qp, q_state, q_now))
+
         once = ticket = None  # a signed agent state runs once at a time, and not again once its run ended normally
         if agent_slice is not None:
             once = f"slice:{agent_slice.get('run')}:{agent_slice.get('slice')}"
@@ -1100,7 +1209,7 @@ def create_app(
         # Agent team waits for a server that holds it, the history is bounded to the context. Nothing without Bird local.
         fitted = local_fit(mode)
         reflexion_levels = history_cap = None
-        agent_mode = body.agent
+        agent_mode = "off" if agent_capped else body.agent
         if fitted is not None:
             from birds.harness import capacity
 
@@ -1203,11 +1312,24 @@ def create_app(
                 release(finished)
                 loop.call_soon_threadsafe(queue.put_nowait, None)
 
+        def quota_event(m: int, a: int) -> Event:
+            """An adjustment once the headers are gone: applied to the counter (and to the store) here, and handed
+            to the page as a signed ticket for the cookie (POST /api/quota)."""
+            now = app.state.quota_clock()
+            ticket_ = quota_mod.make_ticket(q_state, quota_key, m, a, now)
+            if app.state.quota_shared is not None:
+                app.state.quota_shared.adjust(q_state, client_ip(request), m, a, now, qp.tz)
+            q_state.m, q_state.a = max(0, q_state.m + m), max(0, q_state.a + a)
+            return {"type": "quota", "ticket": ticket_, "quota": quota_mod.public(qp, q_state, now)}
+
         async def stream():
             thread = threading.Thread(target=worker, name="bird-chat", daemon=True)
             thread.start()
+            charged_a, failed, answered = q_a, False, False
             try:
                 yield ": bird\n\n"  # first bytes at once, so proxies open the stream
+                if qp is not None:  # what is left today, for the page's discreet line
+                    yield _sse({"type": "quota", "quota": quota_mod.public(qp, q_state, app.state.quota_clock())})
                 while True:
                     try:
                         event = await asyncio.wait_for(queue.get(), timeout=s.heartbeat_seconds)
@@ -1217,6 +1339,14 @@ def create_app(
                     if event is None:
                         break
                     yield _sse(apply_carbon(event, s.grid_intensity))
+                    kind = event.get("type")
+                    failed, answered = failed or kind == "error", answered or kind == "answer"
+                    if kind == "agent_start" and qp is not None and qp.agent and not charged_a and not q_next:
+                        charged_a = 1  # a team decided in « auto »: its mission is counted when it starts
+                        yield _sse(await asyncio.to_thread(quota_event, 0, 1))
+                if qp is not None and failed and not answered and (q_m or charged_a):
+                    # a turn that failed on the server costs nothing: refunded
+                    yield _sse(await asyncio.to_thread(quota_event, -q_m, -charged_a))
                 yield _sse({"type": "done"})
             finally:
                 if not cancel.is_set():  # the client left first: its state is free at once for « Reprendre »
@@ -1226,7 +1356,7 @@ def create_app(
         return StreamingResponse(
             stream(),
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
+            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", **q_headers},
         )
 
     # ------------------------------------------------------------------ frontend
@@ -1269,7 +1399,7 @@ def create_app(
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
         detail = exc.detail if isinstance(exc.detail, dict) else {"code": "http_error", "message": str(exc.detail)}
-        return JSONResponse({"detail": detail}, status_code=exc.status_code)
+        return JSONResponse({"detail": detail}, status_code=exc.status_code, headers=getattr(exc, "headers", None))
 
     @app.exception_handler(RequestValidationError)
     async def invalid_body(request: Request, exc: RequestValidationError) -> JSONResponse:

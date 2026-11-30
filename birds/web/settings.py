@@ -129,6 +129,15 @@ class Settings:
     admin_code: str | None = None  # BIRD_ADMIN_CODE: opens GET /api/health/full (the operator's diagnostics)
     rate_limit: int = 20  # requests per minute and per IP, per instance (best effort)
     img_rate_limit: int = 60  # /api/img requests per minute and per IP (a separate window: an answer shows 3)
+    # daily quota of visitors without an account (birds/web/quota.py, docs/QUOTAS.md). 0 = no cap. A Settings built
+    # in code has none; a deployment read from the environment gets 50 messages and 5 agent missions a day
+    anon_daily_messages: int = 0
+    anon_daily_agent: int = 0
+    anon_ip_factor: int = 10  # with the shared store: cap per address = this many times the cap per browser
+    quota_tz: str = "Europe/Paris"  # the reset is midnight there
+    relay_daily: int = 300  # /api/search/relay: searches per day and per address (Bird local); 0 = no cap
+    quota_store_url: str | None = None  # optional shared counter (Upstash Redis REST): KV_REST_API_URL
+    quota_store_token: str | None = field(default=None, repr=False)
     image_ttl: float = 7 * 86400.0  # how long a signed web image URL stays valid (conversations reloaded later)
     max_messages: int = 60
     max_message_chars: int = 24_000
@@ -251,6 +260,11 @@ class Settings:
                 if name.strip() and n:
                     parsed.append((name.strip(), name.strip(), n))
             classes = tuple(parsed) or DEFAULT_COMPARE
+        # the optional shared quota counter: the Vercel Marketplace's « Upstash for Redis » sets KV_REST_API_*
+        store_url = (get("KV_REST_API_URL") or get("UPSTASH_REDIS_REST_URL") or "").rstrip("/") or None
+        store_token = get("KV_REST_API_TOKEN") or get("UPSTASH_REDIS_REST_TOKEN")
+        if not (store_url and store_token and store_url.lower().startswith("https://")):
+            store_url = store_token = None
         contact = get("BIRD_CONTACT") or (
             "https://" + get("VERCEL_PROJECT_PRODUCTION_URL") if get("VERCEL_PROJECT_PRODUCTION_URL") else None
         )
@@ -293,6 +307,13 @@ class Settings:
             admin_code=get("BIRD_ADMIN_CODE") or None,
             rate_limit=_num(get("BIRD_RATE_LIMIT"), 20, int, 0),
             img_rate_limit=_num(get("BIRD_IMG_RATE_LIMIT"), 60, int, 0),
+            anon_daily_messages=_num(get("BIRD_ANON_DAILY_MESSAGES"), 50, int, 0),
+            anon_daily_agent=_num(get("BIRD_ANON_DAILY_AGENT"), 5, int, 0),
+            anon_ip_factor=_num(get("BIRD_ANON_IP_FACTOR"), 10, int, 0),
+            quota_tz=_zone(get("BIRD_QUOTA_TZ")),
+            relay_daily=_num(get("BIRD_RELAY_DAILY"), 300, int, 0),
+            quota_store_url=store_url,
+            quota_store_token=store_token,
             image_ttl=_num(get("BIRD_IMAGE_TTL"), 7 * 86400.0, float, 60.0),
             max_seconds=_num(get("BIRD_MAX_SECONDS"), 240.0, float, 5.0),
             signing_secret=key,
@@ -315,6 +336,17 @@ class Settings:
             trusted_proxies=_proxies(get("BIRD_TRUSTED_PROXIES"), bool(get("VERCEL"))),
             local_bird_port=_local_port(get("BIRD_LOCAL_BIRD_PORT")),
         )
+
+
+def _zone(value: str | None) -> str:
+    """BIRD_QUOTA_TZ: an IANA zone; anything unknown keeps Europe/Paris."""
+    from zoneinfo import ZoneInfo
+
+    try:
+        ZoneInfo(value or "Europe/Paris")
+    except (KeyError, ValueError, OSError):
+        return "Europe/Paris"
+    return value or "Europe/Paris"
 
 
 def _proxies(value: str | None, vercel: bool) -> int:

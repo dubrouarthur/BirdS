@@ -1,0 +1,270 @@
+// The daily quota of visitors without an account, end to end (docs/QUOTAS.md), against the real server path:
+// tests/fixtures/quota_server.py is the real app with a stable signing key, a scripted model and 6 messages a day
+// (the line starts at 2 left), 1 Mode Agent mission.
+//   node tests/e2e/quota.spec.js                 (starts and stops the server itself; port 9463, or QUOTA_PORT)
+//   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/quota.spec.js
+// Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
+// Checks, at 360 px and 1280 px, light and dark, French and English:
+//   - far from the limit: nothing (the usual note under the message box, no card);
+//   - close: the discreet line « Encore 2 messages aujourd'hui. », then the singular, read out once (aria-live);
+//   - at the limit: the calm card (role=status), when Bird online returns, « Passer sur Bird local · bêta »; a
+//     typed message is not sent and stays in the box; no countdown, no automatic resend;
+//   - the next day (the server's clock moved): the card leaves, « Vos messages sont de retour. », the message goes;
+//   - a refusal the page did not expect (the last message used elsewhere): the message returns to the box;
+//   - cookies blocked: every turn goes, nothing shown (the first stage alone cannot count: accepted, documented);
+//   - a turn that fails on the server is refunded; the Mode Agent cap offers « Envoyer en mode simple ».
+// No CSP or script error, no third party, no horizontal scroll. Screenshots: look at them.
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const path = require("path");
+const fs = require("fs");
+const http = require("http");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const PY = process.env.PYTHON || path.join(ROOT, ".venv", "bin", "python");
+const PORT = Number(process.env.QUOTA_PORT || 9463);
+const URL = `http://127.0.0.1:${PORT}/`;
+const OUT = process.env.SHOTS || path.join(__dirname, "shots");
+const ONLY = process.env.ONLY || "";
+fs.mkdirSync(OUT, { recursive: true });
+
+const CONFIGS = [
+  { name: "m360-light", lang: "fr", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", isMobile: true, hasTouch: true },
+  { name: "m360-dark", lang: "en", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "dark", isMobile: true, hasTouch: true },
+  { name: "desk-light", lang: "en", viewport: { width: 1280, height: 900 }, colorScheme: "light" },
+  { name: "desk-dark", lang: "fr", viewport: { width: 1280, height: 900 }, colorScheme: "dark" },
+].filter((c) => !ONLY || c.name === ONLY);
+
+const TEXT = {
+  fr: {
+    caution: /Bird montre ses sources/,
+    two: "Encore 2 messages aujourd'hui.",
+    one: "Encore 1 message aujourd'hui.",
+    title: "C'est tout pour aujourd'hui en ligne",
+    body: /Sans compte, Bird en ligne offre 6 messages par jour\. Ils reviennent à (minuit|\d\d:\d\d)\./,
+    kept: "Votre message reste dans la zone de saisie.",
+    local: "Passer sur Bird local · bêta",
+    back: "Vos messages sont de retour.",
+    agent: "Le Mode Agent a rempli ses missions du jour",
+    simple: "Envoyer en mode simple",
+  },
+  en: {
+    caution: /Bird shows its sources/,
+    two: "2 messages left today.",
+    one: "1 message left today.",
+    title: "That's all for today online",
+    body: /Without an account, Bird online gives you 6 messages a day\. They come back at (midnight|\d\d:\d\d)\./,
+    kept: "Your message stays in the box.",
+    local: "Switch to Bird local · beta",
+    back: "Your messages are back.",
+    agent: "Agent Mode has done its missions for today",
+    simple: "Send in simple mode",
+  },
+};
+
+let failures = 0;
+const check = (cond, what) => {
+  if (!cond) {
+    failures += 1;
+    console.error(`  FAILED  ${what}`);
+  } else console.log(`  ok  ${what}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const post = (p, body) =>
+  new Promise((resolve, reject) => {
+    const data = JSON.stringify(body);
+    const req = http.request(URL + p, { method: "POST", headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } }, (res) => {
+      res.resume();
+      res.on("end", resolve);
+    });
+    req.on("error", reject);
+    req.end(data);
+  });
+const up = () =>
+  new Promise((resolve) => {
+    http.get(URL + "api/health", (res) => (res.resume(), resolve(res.statusCode === 200))).on("error", () => resolve(false));
+  });
+
+async function open(browser, cfg, { agent = "auto" } = {}) {
+  const { name, lang, ...options } = cfg;
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  const seen = { chats: 0, errors: [], third: [] };
+  page.on("console", (m) => m.type() === "error" && !/status of (429|4\d\d)/.test(m.text()) && seen.errors.push(m.text()));
+  page.on("pageerror", (e) => seen.errors.push(String(e)));
+  page.on("request", (r) => {
+    if (r.url().includes("/api/chat")) seen.chats += 1;
+    if (!r.url().startsWith(URL) && !/^(data|blob):/.test(r.url()) && !r.url().startsWith("http://127.0.0.1:8765")) seen.third.push(r.url());
+  });
+  await page.addInitScript(
+    ([l, a]) => {
+      localStorage.setItem("bird.prefs", JSON.stringify({ lang: l, welcomed: true }));
+      localStorage.setItem("bird.agent.v", "2");
+      localStorage.setItem("bird.agent", a);
+    },
+    [lang, agent],
+  );
+  await page.goto(URL);
+  await page.waitForSelector("#composer-input");
+  await page.waitForFunction(() => !!document.querySelector(".dock-note")?.textContent.trim());
+  return { context, page, seen, T: TEXT[lang], name };
+}
+
+/** Type and send; resolves once the turn is over (the send button is back). */
+async function say(page, text) {
+  await page.fill("#composer-input", text);
+  await page.click("#btn-send");
+  await page.waitForFunction(() => !document.getElementById("btn-send").hidden, null, { timeout: 15000 });
+  await sleep(150);
+}
+const note = (page) => page.locator(".dock-note").innerText();
+const cardShown = (page) => page.evaluate(() => !!document.getElementById("quota-card") && !document.getElementById("quota-card").hidden);
+const left = (page) => page.evaluate(() => fetch("/api/health", { cache: "no-store" }).then((r) => r.json()).then((h) => h.quota));
+const noScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+const live = (page) => page.evaluate(() => document.getElementById("live").textContent);
+const shot = (page, file) => page.screenshot({ path: path.join(OUT, file) });
+
+async function journey(browser, cfg) {
+  const { context, page, seen, T, name } = await open(browser, cfg);
+  console.log(`\n[${name}] approach, limit, next day`);
+  // --- far from the limit: nothing
+  check(T.caution.test(await note(page)) && !(await cardShown(page)), "before any message: the usual note, no card");
+  for (const i of [1, 2, 3]) await say(page, `Message ${i}`);
+  check(T.caution.test(await note(page)) && !(await cardShown(page)), "3 left of 6: still nothing (far from the limit)");
+  await shot(page, `quota-far-${name}.png`);
+  // --- close to the limit: the discreet line
+  await say(page, "Message 4");
+  check((await note(page)) === T.two, `2 left: « ${T.two} »`);
+  await sleep(400);
+  check((await live(page)).includes(T.two), "the line is read out (aria-live)");
+  check(await page.evaluate(() => getComputedStyle(document.querySelector(".dock-note")).display !== "none"), "the line is visible");
+  await shot(page, `quota-approach-${name}.png`);
+  await page.fill("#composer-input", "en train d'écrire");
+  await sleep(300);
+  check((await note(page)) === T.two, "typing does not change the line");
+  await page.fill("#composer-input", "");
+  await say(page, "Message 5");
+  check((await note(page)) === T.one, `1 left: « ${T.one} » (singular)`);
+  // --- the limit: the calm card
+  await say(page, "Message 6");
+  check(await cardShown(page), "0 left: the card is shown");
+  const card = page.locator("#quota-card");
+  check((await card.getAttribute("role")) === "status" && (await card.getAttribute("data-error")) === "quota_reached", "the card is a status region, code quota_reached");
+  const words = await card.innerText();
+  check(words.includes(T.title) && T.body.test(words), "what happens and when Bird online returns");
+  check(!/\d+ s\b|Réessayer|Retry/.test(words), "no countdown, no retry button");
+  check((await card.locator('[data-act="use-local"]').innerText()).trim() === T.local, `« ${T.local} » is offered`);
+  check(!/comptes arrivent|accounts arrive|prévenir|notify/i.test(words), "no « Me prévenir » while nothing real stands behind it");
+  check(T.caution.test(await note(page)), "the line gives way to the card");
+  check(await card.evaluate((el) => el.compareDocumentPosition(document.getElementById("composer")) & Node.DOCUMENT_POSITION_FOLLOWING), "the card sits above the message box");
+  await shot(page, `quota-limit-${name}.png`);
+  // a typed message is not sent and stays in the box
+  const before = seen.chats;
+  await page.fill("#composer-input", "Mon message important");
+  await page.click("#btn-send");
+  await sleep(1500);
+  check(seen.chats === before, "at the limit, Send makes no request (and nothing is retried on its own)");
+  check((await page.inputValue("#composer-input")) === "Mon message important", "the message stays in the box");
+  check((await card.innerText()).includes(T.kept), `« ${T.kept} »`);
+  check((await live(page)).includes(T.title), "pressing Send reads the card out again");
+  check(await noScroll(page), "no horizontal scroll");
+  await shot(page, `quota-limit-kept-${name}.png`);
+  await page.reload();
+  await page.waitForFunction(() => !!document.getElementById("quota-card") && !document.getElementById("quota-card").hidden);
+  check(true, "after a reload the card is back (the cookie holds the count)");
+  await page.fill("#composer-input", "Mon message important");
+  // --- the next day
+  await post("__test/clock", { add: 86400 });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForFunction(() => document.getElementById("quota-card").hidden, null, { timeout: 8000 });
+  check(true, "the next day: the card leaves when the tab comes back in front");
+  await sleep(400);
+  check((await live(page)).includes(T.back), `« ${T.back} » is read out`);
+  check((await page.inputValue("#composer-input")) === "Mon message important", "the message kept overnight is still there");
+  await page.click("#btn-send");
+  await page.waitForFunction(() => !document.getElementById("btn-send").hidden);
+  check((await left(page)).messages.remaining === 5 && T.caution.test(await note(page)), "it goes, and the day starts again at 6");
+  await shot(page, `quota-next-day-${name}.png`);
+  await post("__test/clock", { reset: true });
+  check(seen.errors.length === 0, `no script or CSP error ${seen.errors.join(" | ")}`);
+  check(seen.third.length === 0, `no third party ${seen.third.join(" ")}`);
+  await context.close();
+}
+
+async function surprises(browser, cfg) {
+  console.log(`\n[${cfg.name}] refusal by surprise, cookies blocked, refund, Mode Agent`);
+  // --- the last message was used elsewhere (another tab): the 429 puts the message back in the box
+  let s = await open(browser, cfg);
+  for (const i of [1, 2, 3, 4, 5]) await say(s.page, `Message ${i}`);
+  await s.context.request.post(URL + "api/chat", { data: { messages: [{ role: "user", content: "ailleurs" }] } });
+  const turns = await s.page.locator("[data-turn]").count();
+  const chats = s.seen.chats;
+  await say(s.page, "Le message de trop");
+  check(await cardShown(s.page), "a refusal the page did not expect: the card");
+  check((await s.page.inputValue("#composer-input")) === "Le message de trop", "the refused message returns to the box");
+  check((await s.page.locator("[data-turn]").count()) === turns, "no failed turn is left in the conversation");
+  await sleep(1500);
+  check(s.seen.chats === chats + 1, "one request, no automatic resend");
+  check(!(await s.page.locator("[data-until]").count()), "no countdown");
+  await shot(s.page, `quota-refused-${cfg.name}.png`);
+  await s.context.close();
+
+  // --- cookies blocked: every turn starts from a new counter
+  s = await open(browser, cfg);
+  s.page.on("response", () => s.context.clearCookies().catch(() => {}));
+  for (let i = 1; i <= 8; i += 1) {
+    await s.context.clearCookies();
+    await say(s.page, `Sans cookie ${i}`);
+  }
+  check((await s.page.locator(".answer, [data-turn] .md").count()) >= 1, "cookies blocked: answers arrive");
+  check(!(await cardShown(s.page)) && s.T.caution.test(await note(s.page)), "cookies blocked: 8 messages go, nothing is shown, nobody is refused");
+  await s.context.close();
+
+  // --- a turn that fails on the server costs nothing
+  s = await open(browser, cfg);
+  await say(s.page, "Message 1");
+  await say(s.page, "panne");
+  await sleep(600);
+  check((await left(s.page)).messages.remaining === 5, "a turn that failed on the server is refunded (5 left after 1 answer and 1 failure)");
+  await s.context.close();
+
+  // --- the Mode Agent cap: « Envoyer en mode simple »
+  s = await open(browser, cfg, { agent: "on" });
+  await say(s.page, "Mission 1");
+  await say(s.page, "Mission 2");
+  const card = s.page.locator("#quota-card");
+  check((await cardShown(s.page)) && (await card.getAttribute("data-scope")) === "agent", "Mode Agent cap: its own card");
+  check((await card.innerText()).includes(s.T.agent), `« ${s.T.agent} »`);
+  check(/1 mission (par jour|a day)/.test(await card.innerText()), "one mission: the singular");
+  check((await s.page.inputValue("#composer-input")) === "Mission 2", "the message is back in the box");
+  await shot(s.page, `quota-agent-${cfg.name}.png`);
+  await card.locator('[data-act="quota-simple"]').click();
+  await s.page.waitForFunction(() => !document.getElementById("btn-send").hidden && !document.getElementById("composer-input").value);
+  await sleep(300);
+  check(!(await cardShown(s.page)), `« ${s.T.simple} »: the message goes in simple mode, the card leaves`);
+  check((await left(s.page)).messages.remaining === 4, "two messages counted, the refused one not");
+  check(s.seen.errors.length === 0, `no script or CSP error ${s.seen.errors.join(" | ")}`);
+  await s.context.close();
+}
+
+(async () => {
+  let server = null;
+  if (!(await up())) {
+    server = spawn(PY, [path.join(ROOT, "tests", "fixtures", "quota_server.py"), "--port", String(PORT)], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"] });
+    for (let i = 0; i < 60 && !(await up()); i += 1) await sleep(250);
+  }
+  const browser = await chromium.launch();
+  try {
+    await post("__test/clock", { reset: true });
+    for (const cfg of CONFIGS) await journey(browser, cfg);
+    for (const cfg of CONFIGS.filter((c) => /m360-light|desk-dark|desk-light/.test(c.name)).slice(0, 2)) await surprises(browser, cfg);
+  } finally {
+    await browser.close();
+    if (server) server.kill();
+  }
+  console.log(failures ? `\n${failures} check(s) FAILED` : "\nall quota checks passed");
+  process.exit(failures ? 1 : 0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -1,0 +1,428 @@
+"""The daily quota of visitors without an account, through the API (docs/QUOTAS.md): admission of /api/chat, the
+429 and its headers, refunds and agent supplements by ticket, /api/health, where the quota never applies, the
+optional shared store and the relay's daily cap. Scripted model, no network."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+pytest.importorskip("fastapi")
+
+from fastapi.testclient import TestClient
+
+from birds.harness.llm import EndpointError
+from birds.web import quota as Q
+from birds.web.server import create_app
+from birds.web.settings import Settings
+
+SECRET = b"q" * 32
+NOON = datetime(2026, 11, 30, 12, 0, tzinfo=ZoneInfo("Europe/Paris")).timestamp()
+MIDNIGHT = int(NOON) + 12 * 3600
+MSG = {"messages": [{"role": "user", "content": "bonjour"}]}
+
+
+class Model:
+    """A hosted model that answers; « panne » fails like a sleeping endpoint, « bug » like a crash, « équipe »
+    starts a Mode Agent team when the request lets it."""
+
+    kind, model, tools = "completions", "fake-4b", []
+
+    def __init__(self):
+        self.requests = []
+
+    def run(self, request, ctx) -> None:
+        self.requests.append(request)
+        text = request.messages[-1]["content"]
+        if "panne" in text:
+            raise EndpointError("waking", "the endpoint is waking up")
+        if "bug" in text:
+            raise RuntimeError("boom")
+        if "équipe" in text and request.agent != "off":
+            ctx.emit({"type": "agent_start", "run": "r1", "plan": []})
+        ctx.emit({"type": "answer", "content": "ok", "sources": [], "files": [], "draft_email": None})
+
+
+def make(messages=3, agent=1, **kw):
+    kw.setdefault("signing", "configured")
+    s = Settings(demo_delay=0.0, rate_limit=0, signing_secret=SECRET, anon_daily_messages=messages,
+                 anon_daily_agent=agent, **kw)  # fmt: skip
+    model = Model()
+    app = create_app(s, server_backend=model)
+    clock = [NOON]
+    app.state.quota_clock = lambda: clock[0]
+    return app, model, clock
+
+
+def events(response) -> list[dict]:
+    return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+
+
+def chat(client, text="bonjour", **body):
+    return client.post("/api/chat", json={"messages": [{"role": "user", "content": text}], **body})
+
+
+def left(client) -> dict:
+    return client.get("/api/health").json()["quota"]
+
+
+# ---------------------------------------------------------------- admission and the 429
+
+
+def test_turns_are_counted_then_refused_with_a_stable_code_and_headers(capsys):
+    app, model, _ = make(messages=3)
+    with TestClient(app) as c:
+        assert left(c) == {"messages": {"limit": 3, "remaining": 3}, "agent": {"limit": 1, "remaining": 1},
+                           "warn_at": 1, "reset_at": MIDNIGHT, "reset_in": 43200}  # fmt: skip
+        for i in range(3):
+            r = chat(c)
+            assert r.status_code == 200
+            assert r.headers["ratelimit-limit"] == "3" and r.headers["ratelimit-remaining"] == str(2 - i)
+            assert r.headers["ratelimit-reset"] == "43200"
+            ev = events(r)
+            assert ev[0] == {"type": "quota", "quota": {**left(c)}} and ev[0]["quota"]["messages"]["remaining"] == 2 - i
+            assert [e["type"] for e in ev[1:]] == ["answer", "done"]
+        r = chat(c)
+        assert r.status_code == 429
+        assert r.headers["retry-after"] == "43200"
+        assert (r.headers["ratelimit-limit"], r.headers["ratelimit-remaining"], r.headers["ratelimit-reset"]) == (
+            "3",
+            "0",
+            "43200",
+        )
+        detail = r.json()["detail"]
+        assert detail["code"] == "quota_reached" and "account" in detail["message"]
+        assert detail["quota"] == {"scope": "messages", **left(c)} and detail["quota"]["messages"]["remaining"] == 0
+        assert len(model.requests) == 3  # the model was not called for the refused turn
+        assert r.headers["cache-control"] == "no-store"
+    out = capsys.readouterr().out
+    assert '{"event": "quota", "scope": "messages", "refused": true}' in out
+    assert "testclient" not in out  # no address in the log
+
+
+def test_the_cookie_is_httponly_strict_api_only_and_secure_on_https():
+    app, _, _ = make()
+    with TestClient(app) as c:
+        cookie = chat(c).headers["set-cookie"]
+        parts = cookie.split("; ")
+        assert parts[0].startswith("bird_q=") and {"HttpOnly", "SameSite=Strict", "Path=/api", "Max-Age=43200"} <= set(
+            parts
+        )
+        assert "Secure" not in parts and len(parts[0]) < 320
+        assert "set-cookie" not in c.get("/api/health").headers  # reading the state never writes
+        assert "set-cookie" not in c.get("/").headers
+    with TestClient(app, base_url="https://www.askbird.io") as c:
+        assert "Secure" in chat(c).headers["set-cookie"].split("; ")
+    with TestClient(app) as c:
+        assert "Secure" in c.post("/api/chat", json=MSG, headers={"X-Forwarded-Proto": "https"}).headers["set-cookie"]
+
+
+def test_the_next_day_starts_again():
+    app, _, clock = make(messages=2)
+    with TestClient(app) as c:
+        assert [chat(c).status_code for _ in range(3)] == [200, 200, 429]
+        clock[0] = NOON + 12 * 3600 + 1
+        q = left(c)
+        assert q["messages"]["remaining"] == 2 and q["reset_at"] == MIDNIGHT + 86400
+        assert chat(c).status_code == 200
+
+
+def test_rate_limited_keeps_its_own_code_and_costs_nothing():
+    s = Settings(demo_delay=0.0, rate_limit=2, signing="configured", signing_secret=SECRET, anon_daily_messages=5)
+    with TestClient(create_app(s, server_backend=Model())) as c:
+        assert chat(c).status_code == 200
+        assert c.get("/api/health").status_code == 200  # health is not rate limited
+        assert chat(c).status_code == 200
+        r = chat(c)
+        assert r.status_code == 429 and r.json()["detail"]["code"] == "rate_limited"
+        assert "quota" not in r.json()["detail"] and "retry-after" not in r.headers
+        assert left(c)["messages"]["remaining"] == 3
+
+
+def test_a_request_refused_by_a_validation_costs_nothing():
+    app, model, _ = make(messages=3)
+    with TestClient(app) as c:
+        assert c.post("/api/chat", json={"messages": []}).status_code == 422
+        assert c.post("/api/chat", json={"messages": [{"role": "assistant", "content": "x"}]}).status_code == 422
+        long = [{"role": "user", "content": "x"}] * 61
+        assert c.post("/api/chat", json={"messages": long}).status_code == 413
+        assert chat(c, approved=["forged.token"]).status_code == 400
+        assert chat(c, agent_slice="forged.token-forged").status_code == 400
+        assert left(c)["messages"]["remaining"] == 3 and not model.requests
+
+
+def test_a_cookie_that_cannot_be_read_never_refuses_anyone():
+    app, _, _ = make(messages=1)
+    with TestClient(app) as c:
+        assert [chat(c).status_code for _ in range(2)] == [200, 429]
+        c.cookies.clear()
+        forged = c.post("/api/chat", json=MSG, headers={"Cookie": "bird_q=tampered.value"})
+        assert forged.status_code == 200  # forged: a new counter, never an error
+    with TestClient(app) as c:  # cookies blocked: every turn starts from a new counter (bounded only by stage 2)
+        for _ in range(4):
+            c.cookies.clear()
+            assert chat(c).status_code == 200
+
+
+# ---------------------------------------------------------------- refunds and the Mode Agent
+
+
+def test_a_turn_that_fails_on_the_server_is_refunded_by_ticket():
+    app, _, _ = make(messages=3)
+    with TestClient(app) as c:
+        for word in ("panne", "bug"):
+            ev = events(chat(c, word))
+            assert [e["type"] for e in ev] == ["quota", "error", "quota", "done"]
+            ticket = ev[2]["ticket"]
+            assert left(c)["messages"]["remaining"] == 2  # counted until the page posts the ticket
+            r = c.post("/api/quota", json={"ticket": ticket})
+            assert r.status_code == 200 and r.json()["applied"] is True
+            assert r.json()["quota"]["messages"]["remaining"] == 3 == left(c)["messages"]["remaining"]
+            assert "bird_q=" in r.headers["set-cookie"]
+            again = c.post("/api/quota", json={"ticket": ticket})  # played again: nothing more
+            assert again.json()["applied"] is False and again.json()["quota"]["messages"]["remaining"] == 3
+        assert c.post("/api/quota", json={"ticket": "nonsense"}).json()["applied"] is False
+        assert c.post("/api/quota", json={}).json()["quota"] == left(c)
+        assert c.post("/api/quota", json={"ticket": "x"}, headers={"Origin": "https://evil.example"}).status_code == 403
+
+
+def test_a_ticket_of_another_browser_changes_nothing():
+    app, _, _ = make(messages=3)
+    with TestClient(app) as a, TestClient(app) as b:
+        ticket = events(chat(a, "panne"))[2]["ticket"]
+        chat(b)
+        assert b.post("/api/quota", json={"ticket": ticket}).json()["applied"] is False
+        assert left(b)["messages"]["remaining"] == 2
+
+
+def test_agent_missions_have_their_own_cap():
+    app, model, _ = make(messages=10, agent=1)
+    with TestClient(app) as c:
+        r = chat(c, "équipe", agent="on")
+        assert r.status_code == 200 and left(c)["agent"]["remaining"] == 0 and left(c)["messages"]["remaining"] == 9
+        assert "ticket" not in json.dumps(events(r))  # charged at admission: no supplement
+        r = chat(c, "équipe", agent="on")
+        assert r.status_code == 429
+        d = r.json()["detail"]
+        assert (
+            d["code"] == "quota_reached" and d["quota"]["scope"] == "agent" and d["quota"]["messages"]["remaining"] == 9
+        )
+        assert (r.headers["ratelimit-limit"], r.headers["ratelimit-remaining"]) == ("1", "0")
+        # « auto »: the turn runs as a simple one, counted as a message
+        r = chat(c, "équipe")
+        assert r.status_code == 200 and model.requests[-1].agent == "off"
+        assert "agent_start" not in [e["type"] for e in events(r)]
+        assert left(c)["messages"]["remaining"] == 8
+        assert chat(c, agent="off").status_code == 200  # simple mode always goes
+
+
+def test_a_team_decided_in_auto_is_charged_by_a_supplement_ticket():
+    app, model, _ = make(messages=10, agent=2)
+    with TestClient(app) as c:
+        ev = events(chat(c, "équipe"))
+        assert [e["type"] for e in ev] == ["quota", "agent_start", "quota", "answer", "done"]
+        assert model.requests[-1].agent == "auto"
+        assert ev[2]["quota"]["agent"]["remaining"] == 1  # the page's line is up to date at once
+        assert left(c)["agent"]["remaining"] == 2
+        assert c.post("/api/quota", json={"ticket": ev[2]["ticket"]}).json()["quota"]["agent"]["remaining"] == 1
+        assert left(c)["agent"]["remaining"] == 1 and left(c)["messages"]["remaining"] == 9
+
+
+def test_no_agent_cap_means_no_agent_accounting():
+    app, _, _ = make(messages=5, agent=0)
+    with TestClient(app) as c:
+        assert left(c)["agent"] is None
+        ev = events(chat(c, "équipe"))
+        assert [e["type"] for e in ev] == ["quota", "agent_start", "answer", "done"]
+        assert [chat(c, "équipe", agent="on").status_code for _ in range(3)] == [200, 200, 200]
+
+
+# ---------------------------------------------------------------- where the quota never applies
+
+
+def no_quota(client, n=4) -> None:
+    assert client.get("/api/health").json()["quota"] is None
+    for _ in range(n):
+        r = chat(client)
+        assert r.status_code == 200 and "set-cookie" not in r.headers and "ratelimit-limit" not in r.headers
+        assert "quota" not in [e["type"] for e in events(r)]
+    assert client.post("/api/quota", json={}).json() == {"quota": None, "applied": False}
+
+
+def test_never_in_the_demo():
+    s = Settings(demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=SECRET, anon_daily_messages=1,
+                 anon_daily_agent=1)  # fmt: skip
+    with TestClient(create_app(s)) as c:
+        no_quota(c)
+    app, _, _ = make(messages=1)  # a hosted model beside the demo: the demo stays free
+    with TestClient(app) as c:
+        for _ in range(3):
+            r = c.post("/api/chat", json=MSG, headers={"X-Bird-Mode": "demo"})
+            assert r.status_code == 200 and "set-cookie" not in r.headers
+        assert left(c)["messages"]["remaining"] == 1
+
+
+def test_never_with_an_ephemeral_key_and_it_is_said_once_in_the_log(capsys):
+    app, _, _ = make(messages=1, signing="ephemeral")
+    with TestClient(app) as c:
+        no_quota(c)
+    out = capsys.readouterr().out
+    assert out.count('{"event": "quota", "state": "off", "why": "ephemeral_signing"}') == 1
+
+
+def test_never_when_both_caps_are_zero_and_never_by_default():
+    app, _, _ = make(messages=0, agent=0)
+    with TestClient(app) as c:
+        no_quota(c)
+    s = Settings(demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=SECRET)
+    with TestClient(create_app(s, server_backend=Model())) as c:
+        no_quota(c)
+
+
+def test_never_on_bird_local():
+    app, _, _ = make(messages=1)
+    app.state.bird_local = type("Local", (), {"capacity": None, "public": lambda self, paired: {"paired": paired}})()
+    with TestClient(app) as c:
+        no_quota(c)
+
+
+def test_never_on_the_endpoint_of_the_user(monkeypatch):
+    app, _, _ = make(messages=1, allow_user_endpoint=True)
+    seen = []
+    monkeypatch.setattr("birds.web.server.HarnessBackend", lambda *a, **k: type("B", (), {
+        "kind": "completions", "model": "m", "tools": [],
+        "run": lambda self, request, ctx: seen.append(1) or ctx.emit({"type": "answer", "content": "ok"})})())  # fmt: skip
+    mine = {"X-Bird-Mode": "user", "X-Bird-Endpoint": "https://abc.endpoints.huggingface.cloud"}
+    with TestClient(app) as c:
+        for _ in range(3):
+            r = c.post("/api/chat", json=MSG, headers=mine)
+            assert r.status_code == 200 and "set-cookie" not in r.headers
+        assert len(seen) == 3 and left(c)["messages"]["remaining"] == 1
+
+
+def test_health_stays_public_and_free_of_infrastructure():
+    app, _, _ = make(quota_store_url="https://eu1.upstash.io", quota_store_token="s3cr3t-kv")
+    with TestClient(app) as c:
+        text = c.get("/api/health").text
+        for leak in ("upstash", "s3cr3t-kv", "bird_q", "Europe/Paris"):
+            assert leak not in text
+
+
+# ---------------------------------------------------------------- stage 2: the shared store
+
+
+def with_store(**kw):
+    app, model, clock = make(**kw)
+    store = Q.MemoryStore(now=lambda: clock[0])
+    app.state.quota_shared = Q.Shared(store, Q.quota_key(SECRET))
+    return app, store, clock
+
+
+def test_clearing_cookies_is_bounded_by_the_address_with_the_store(capsys):
+    app, store, _ = with_store(messages=2, agent=0, anon_ip_factor=2)
+    with TestClient(app) as c:
+        codes = []
+        for _ in range(6):
+            c.cookies.clear()
+            codes.append(chat(c).status_code)
+        assert codes == [200, 200, 200, 200, 429, 429]  # 2 x 2 messages for the address
+        r = chat(c)
+        assert r.json()["detail"]["quota"]["scope"] == "address" and r.headers["retry-after"] == "43200"
+    assert "testclient" not in json.dumps(list(store.data)) and "testclient" not in capsys.readouterr().out
+
+
+def test_an_older_cookie_played_again_is_caught_by_the_store():
+    app, _, _ = with_store(messages=2, agent=0)
+    with TestClient(app) as c:
+        chat(c)
+        saved = c.cookies.get("bird_q")
+        chat(c)
+        c.cookies.clear()
+        r = c.post("/api/chat", json=MSG, headers={"Cookie": f"bird_q={saved}"})  # says 1 used; the store knows 2
+        assert r.status_code == 429 and r.json()["detail"]["quota"]["scope"] == "messages"
+        assert left(c)["messages"]["remaining"] == 0  # the cookie was realigned
+
+
+def test_the_cookie_refuses_first_without_asking_the_store():
+    app, store, _ = with_store(messages=1, agent=0)
+    with TestClient(app) as c:
+        chat(c)
+        before = dict(store.data)
+        assert chat(c).status_code == 429 and store.data == before
+
+
+def test_a_refund_reaches_the_store_when_it_happens():
+    app, store, _ = with_store(messages=3, agent=0)
+    with TestClient(app) as c:
+        chat(c, "panne")
+        assert sorted(v[0] for v in store.data.values()) == [0, 0, 0, 0]
+
+
+def test_a_store_that_fails_lets_every_turn_through(capsys):
+    class Down:
+        calls = 0
+
+        def pipeline(self, commands):
+            Down.calls += 1
+            raise TimeoutError("slow")
+
+    app, _, _ = make(messages=2)
+    app.state.quota_shared = Q.Shared(Down(), Q.quota_key(SECRET))
+    with TestClient(app) as c:
+        assert [chat(c).status_code for _ in range(3)] == [200, 200, 429]  # stage 1 still counts
+    assert Down.calls == 1  # then left alone for 30 s
+    assert '{"event": "quota_store", "ok": false}' in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- the search relay of Bird local
+
+
+@pytest.fixture
+def relay(monkeypatch):
+    from birds.harness.tools import search as S
+
+    class Stub:
+        last = {"backend": "searxng"}
+
+        def search(self, q, n, lang=None):
+            return [{"title": "r", "url": "https://example.org/1", "snippet": "s"}]
+
+    monkeypatch.setattr(S, "make_search", lambda cfg, http: Stub())
+
+    def build(**kw):
+        app = create_app(Settings(rate_limit=0, demo_delay=0.0, **kw))
+        clock = [NOON]
+        app.state.quota_clock = lambda: clock[0]
+        return app, clock
+
+    return build
+
+
+def test_the_relay_has_a_daily_cap_per_address_and_no_cookie(relay):
+    app, clock = relay(relay_daily=3)
+    with TestClient(app) as c:
+        ask = lambda: c.post("/api/search/relay", json={"q": "lyon"})  # noqa: E731
+        got = [ask() for _ in range(4)]
+        assert [r.status_code for r in got] == [200, 200, 200, 429]
+        assert all("set-cookie" not in r.headers for r in got)
+        assert got[3].json()["detail"]["code"] == "quota_reached" and got[3].headers["retry-after"] == "43200"
+        clock[0] += 12 * 3600 + 5  # the next day
+        assert ask().status_code == 200
+
+
+def test_the_relay_cap_can_be_switched_off_and_uses_the_store_when_there_is_one(relay):
+    app, _ = relay(relay_daily=0)
+    with TestClient(app) as c:
+        assert [c.post("/api/search/relay", json={"q": "lyon"}).status_code for _ in range(5)] == [200] * 5
+    app, clock = relay(relay_daily=2, signing="configured", signing_secret=SECRET)
+    store = Q.MemoryStore(now=lambda: clock[0])
+    app.state.quota_shared = Q.Shared(store, Q.quota_key(SECRET))
+    day = Q.day_of(NOON, "Europe/Paris")
+    store.pipeline(
+        [["INCRBY", f"bq:{day}:r:{Q.fingerprint(Q.quota_key(SECRET), day, 'testclient')}", 2]]
+    )  # another instance
+    with TestClient(app) as c:
+        assert c.post("/api/search/relay", json={"q": "lyon"}).status_code == 429
