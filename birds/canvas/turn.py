@@ -480,7 +480,15 @@ def describe(canvas: dict | None, lang: str = "fr") -> str:
     blocks = doc.get("blocks") or []
     unit = ("diapositives" if fr else "slides") if kind == "deck" else "sections"
     titles = "; ".join(str(b.get("title") or "")[:30] for b in blocks[:6] if b.get("title"))
-    return f"{head} ({len(blocks)} {unit}{' : ' + titles if titles and fr else ': ' + titles if titles else ''})"
+    out = f"{head} ({len(blocks)} {unit}{' : ' + titles if titles and fr else ': ' + titles if titles else ''})"
+    # what the conversation holds that could go into it (« insère cette courbe dans le document »)
+    charts, table = canvas.get("charts") or [], canvas.get("table")
+    if charts:
+        t = str(charts[-1].get("title") or "")[:50]
+        out += (f" ; dernier graphique de la conversation : « {t} »" if fr else f"; last chart of the conversation: \"{t}\"")
+    if table:
+        out += " ; un tableau vient d'être écrit dans la conversation" if fr else "; a table was just written in the conversation"
+    return out
 
 
 def photo_queries(doc: dict, repairs: list[str]) -> None:
@@ -554,6 +562,7 @@ class Plan:
     said: str = ""
     variants: int = 0  # ✦ on a section: this many rewrites to choose from (2), none applied yet
     kit: dict | None = None  # a new page: what the code kit gives it (codekit.Picked.as_dict()), set before writing
+    offer: str = ""  # the chart or table the conversation holds, in the document's format (a patch about it)
 
 
 def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attached: bool = False) -> Plan | None:
@@ -589,6 +598,14 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                 said = DIRECT_SAID["chart" if drew else "table"][0 if lang != "en" else 1]
                 return Plan("direct", kind, canvas.get("aid") or new_aid(), doc, int(canvas.get("version") or 1),
                             None, ops, said)  # fmt: skip
+            # « insère cette courbe dans le document »: the chart (or the table) the conversation already holds is
+            # placed by the harness, row for row; nothing to insert, or more than an insertion: the model's turn
+            from . import inserts
+
+            put = inserts.plan(words, doc, canvas.get("charts"), canvas.get("table"), lang)
+            if put:
+                return Plan("direct", kind, canvas.get("aid") or new_aid(), doc, int(canvas.get("version") or 1),
+                            None, put[0], put[2])  # fmt: skip
             if kind in ("deck", "doc") and len(figures.pairs(words)) >= 2 and _CHART_WORD.search(words):
                 # « voici les chiffres du graphique : pain 45 %, … » with no chart waiting: an edit of the open
                 # deck (the model places the chart), not a chat answer that comments the figures
@@ -609,11 +626,25 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                         said = said.format(theme=name)
                     return Plan("direct", kind, aid, doc, ver, None, ops, said)
             variants = 2 if target and canvas.get("variants") and kind == "doc" else 0
-            return Plan("patch", kind, aid, doc, ver, target, variants=variants)
+            if not target and kind in ("deck", "doc"):
+                # « améliore la section 2 », « développe la partie sur le marché »: the edit is aimed at that block
+                target = patch.named_target(words, doc)
+            p = Plan("patch", kind, aid, doc, ver, target, variants=variants)
+            p.offer = offer_of(canvas, words, lang)
+            return p
     kind = intents.ask(words, attached=attached)
     if kind is None:
         return None
     return Plan("create", kind, new_aid())
+
+
+def offer_of(canvas: dict, words: str, lang: str) -> str:
+    """What the conversation holds for a patch that speaks of a chart or a table (``inserts.offer_text``), else ''."""
+    from . import inserts
+
+    if not re.search(rf"\b(?:{inserts._CHART}|{inserts._TABLE})\b", words or "", re.I):
+        return ""
+    return inserts.offer_text(canvas.get("charts"), canvas.get("table"), lang)
 
 
 def turn_message(p: Plan, user_sent: str, lang: str) -> str:
@@ -632,12 +663,13 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
     if doc.get("kind") == "code":
         shown, _ = codefiles.prompt_files(codefiles.files_of(doc))
         return user_sent + "\n\n" + CODE_PATCH[lg].format(files=shown)
+    more = "\n\n" + p.offer if p.offer else ""
     if p.target:
         b = next(x for x in doc.get("blocks") or [] if x.get("id") == p.target)
         if p.variants:
             return user_sent + "\n\n" + VARIANTS[lg].format(block=dsl.block_dsl(b, ids=False))
-        return user_sent + "\n\n" + TARGET[lg].format(block=dsl.block_dsl(b, ids=True))
-    return user_sent + "\n\n" + PATCH[lg].format(outline=dsl.outline(doc))
+        return user_sent + "\n\n" + TARGET[lg].format(block=dsl.block_dsl(b, ids=True)) + more
+    return user_sent + "\n\n" + PATCH[lg].format(outline=dsl.outline(doc)) + more
 
 
 def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callable[[str], dict | None]:

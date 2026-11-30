@@ -411,11 +411,38 @@ export function payload(c) {
     };
   const out = { aid: a.aid, version: v.n, doc: clone(v.doc), open: !!shown };
   if (fresh) out.fresh = true;
+  // the charts the conversation showed: « insère cette courbe dans le document » places the last one as it is
+  if (a.kind === "doc" || a.kind === "deck") {
+    const charts = shownCharts(c);
+    if (charts.length) out.charts = charts;
+  }
   if (shown && tgt && tgt.aid === a.aid) {
     out.target = tgt.block;
     if (tgt.variants) out.variants = 2; // ✦ on a section of a document: two variants to choose from
   }
   return { canvas: out };
+}
+
+/** The last two charts shown in the conversation's answers (their data only), oldest first. */
+export function shownCharts(c) {
+  const out = [];
+  for (const tn of c?.turns || []) {
+    if (tn.role !== "assistant") continue;
+    const list = tn.answer?.charts?.length ? tn.answer.charts : tn.charts;
+    for (const s of Array.isArray(list) ? list : []) {
+      if (!s || !Array.isArray(s.columns) || !Array.isArray(s.rows) || s.rows.length > 40) continue;
+      out.push({
+        type: s.type,
+        title: String(s.title || "").slice(0, 120),
+        unit: String(s.unit || "").slice(0, 8),
+        columns: s.columns,
+        rows: s.rows,
+        // an open-data series carries its source line (get_statistics, quotes): it goes into the document with it
+        ...(s.data_source?.label ? { source: String(s.data_source.label).slice(0, 200) } : {}),
+      });
+    }
+  }
+  return out.slice(-2);
 }
 
 // ------------------------------------------------------------------ the chat card

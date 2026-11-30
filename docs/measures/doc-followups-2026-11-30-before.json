@@ -1,0 +1,286 @@
+{
+ "total": [
+  11,
+  32
+ ],
+ "by": {
+  "chart": [
+   0,
+   8
+  ],
+  "table": [
+   0,
+   3
+  ],
+  "target": [
+   0,
+   8
+  ],
+  "edit": [
+   7,
+   9
+  ],
+  "none": [
+   4,
+   4
+  ]
+ },
+ "rows": [
+  {
+   "words": "insère cette courbe dans le document",
+   "kind": "doc",
+   "holds": "chart",
+   "want": "chart",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "mets le graphique dans le rapport",
+   "kind": "doc",
+   "holds": "chart",
+   "want": "chart",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "ajoute ce graphique au document",
+   "kind": "doc",
+   "holds": "chart",
+   "want": "chart",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "intègre la courbe à la fin du document",
+   "kind": "doc",
+   "holds": "chart",
+   "want": "chart",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "insère ce graphique après la section 2",
+   "kind": "doc",
+   "holds": "chart",
+   "want": "chart",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "ajoute ce graphique à la présentation",
+   "kind": "deck",
+   "holds": "chart",
+   "want": "chart",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "insert this chart into the document",
+   "kind": "doc",
+   "holds": "chart",
+   "want": "chart",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "put the chart in the report",
+   "kind": "doc",
+   "holds": "chart",
+   "want": "chart",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "ajoute ce tableau au document",
+   "kind": "doc",
+   "holds": "table",
+   "want": "table",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "insère le tableau dans le rapport",
+   "kind": "doc",
+   "holds": "table",
+   "want": "table",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "add this table to the document",
+   "kind": "doc",
+   "holds": "table",
+   "want": "table",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "améliore la section 2",
+   "kind": "doc",
+   "holds": "",
+   "want": "target:Le marché",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "améliore la deuxième section",
+   "kind": "doc",
+   "holds": "",
+   "want": "target:Le marché",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "développe la partie sur le marché",
+   "kind": "doc",
+   "holds": "",
+   "want": "target:Le marché",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "réécris l'introduction en plus court",
+   "kind": "doc",
+   "holds": "",
+   "want": "target:Introduction",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "raccourcis la conclusion",
+   "kind": "doc",
+   "holds": "",
+   "want": "target:Conclusion",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "improve section 2",
+   "kind": "doc",
+   "holds": "",
+   "want": "target:Le marché",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "ajoute un tableau dans la section 3",
+   "kind": "doc",
+   "holds": "",
+   "want": "target:Les prix",
+   "got": "edit",
+   "ok": false
+  },
+  {
+   "words": "étoffe la section sur les prix",
+   "kind": "doc",
+   "holds": "",
+   "want": "target:Les prix",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "ajoute un tableau",
+   "kind": "doc",
+   "holds": "",
+   "want": "edit",
+   "got": "edit",
+   "ok": true
+  },
+  {
+   "words": "ajoute un tableau comparatif des prix",
+   "kind": "doc",
+   "holds": "",
+   "want": "edit",
+   "got": "edit",
+   "ok": true
+  },
+  {
+   "words": "ajoute un graphique de l'évolution des ventes",
+   "kind": "doc",
+   "holds": "",
+   "want": "edit",
+   "got": "edit",
+   "ok": true
+  },
+  {
+   "words": "ajoute une courbe de l'évolution du chômage en France",
+   "kind": "doc",
+   "holds": "",
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "add a chart of sales by quarter",
+   "kind": "doc",
+   "holds": "",
+   "want": "edit",
+   "got": "edit",
+   "ok": true
+  },
+  {
+   "words": "transforme ce tableau en graphique",
+   "kind": "doc",
+   "holds": "",
+   "want": "edit",
+   "got": "none",
+   "ok": false
+  },
+  {
+   "words": "ajoute une section sur les risques après la section 2",
+   "kind": "doc",
+   "holds": "",
+   "want": "edit",
+   "got": "edit",
+   "ok": true
+  },
+  {
+   "words": "insère cette courbe dans le document",
+   "kind": "doc",
+   "holds": "",
+   "want": "edit",
+   "got": "edit",
+   "ok": true
+  },
+  {
+   "words": "supprime la section 2",
+   "kind": "doc",
+   "holds": "",
+   "want": "edit",
+   "got": "edit",
+   "ok": true
+  },
+  {
+   "words": "trace la courbe du chômage en France depuis 2015",
+   "kind": "doc",
+   "holds": "",
+   "want": "none",
+   "got": "none",
+   "ok": true
+  },
+  {
+   "words": "quelle est la météo demain ?",
+   "kind": "doc",
+   "holds": "chart",
+   "want": "none",
+   "got": "none",
+   "ok": true
+  },
+  {
+   "words": "explique ce graphique",
+   "kind": "doc",
+   "holds": "chart",
+   "want": "none",
+   "got": "none",
+   "ok": true
+  },
+  {
+   "words": "what does this chart show?",
+   "kind": "doc",
+   "holds": "chart",
+   "want": "none",
+   "got": "none",
+   "ok": true
+  }
+ ]
+}
