@@ -345,9 +345,9 @@
 .rf-scale {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   line-height: 1.2;
-  color: var(--muted);
+  color: var(--ink-2, var(--muted));
   text-align: center;
 }
 .rf-scale > span {
@@ -363,8 +363,8 @@
   color: var(--text);
   font-weight: 650;
 }
-.rf-slider.is-auto .rf-ticks,
-.rf-slider.is-auto .rf-scale {
+/* Auto: the ticks fade, the words stay readable (contrast was 2.4:1 at 55 % opacity) */
+.rf-slider.is-auto .rf-ticks {
   opacity: 0.55;
 }
 .rf-scrim {
