@@ -403,3 +403,46 @@ def test_an_unknown_address_is_never_a_shared_address():
     a = shared.charge(Q.fresh(NOON, TZ), "203.0.113.7", 1, 0, NOON, TZ)
     b = shared.charge(Q.fresh(NOON, TZ), "203.0.113.7", 1, 0, NOON, TZ)
     assert (a["i"], b["i"]) == (1, 2) and Q.store_refusal(policy, b, 1, 0) == "address"
+
+
+def test_supabase_store_calls_the_rpc_with_the_secret_key_and_no_address():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        n = len(json.loads(request.content)["cmds"])
+        return httpx.Response(200, json=[i + 1 for i in range(n)])
+
+    store = Q.SupabaseStore(
+        "https://ref.supabase.co/", "sb_secret_x", client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    sh = shared(store)
+    st = Q.fresh(NOON, TZ)
+    got = sh.charge(st, "203.0.113.57", 1, 0, NOON, TZ)
+    r = seen[0]
+    assert (r.method, str(r.url)) == ("POST", "https://ref.supabase.co/rest/v1/rpc/bird_quota")
+    assert r.headers["apikey"] == "sb_secret_x" and r.headers["authorization"] == "Bearer sb_secret_x"
+    assert json.loads(r.content)["cmds"][0] == ["INCRBY", f"bq:{st.d}:t:{st.id}", 1]
+    assert got == {"t": 1, "ta": 3, "i": 5, "ia": 7}
+    assert b"203.0.113" not in r.content  # a daily fingerprint, never the address
+    with pytest.raises(ValueError):
+        Q.SupabaseStore("http://plain.example", "k")
+    with pytest.raises(ValueError):
+        Q.SupabaseStore("https://ref.supabase.co", "")
+
+
+def test_supabase_store_failure_lets_the_turn_through():
+    bad = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(401, json={"message": "no"})))
+    sh = shared(Q.SupabaseStore("https://ref.supabase.co", "k", client=bad))
+    assert sh.charge(Q.fresh(NOON, TZ), "203.0.113.57", 1, 0, NOON, TZ) is None  # ignored, never a refusal
+
+
+def test_the_supabase_database_comes_before_upstash_and_the_key_is_never_printed():
+    from birds.web.settings import Settings
+
+    s = Settings(supabase_url="https://ref.supabase.co", supabase_secret_key="sb_secret_x",
+                 quota_store_url="https://eu1.upstash.io", quota_store_token="t")  # fmt: skip
+    assert isinstance(Q.store_from(s), Q.SupabaseStore) and "sb_secret_x" not in repr(s)
+    assert isinstance(Q.store_from(Settings(quota_store_url="https://eu1.upstash.io", quota_store_token="t")),
+                      Q.UpstashStore)  # fmt: skip
+    assert Q.store_from(Settings()) is None

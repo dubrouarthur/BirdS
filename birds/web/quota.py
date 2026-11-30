@@ -322,14 +322,52 @@ class UpstashStore:
         return [row["result"] for row in rows]
 
 
+class SupabaseStore:
+    """Bird's own Postgres (Supabase, Paris): the same commands, applied in one transaction by the SQL function
+    ``public.bird_quota(cmds jsonb)`` (``POST {url}/rest/v1/rpc/bird_quota``), which only the server's secret key
+    may call. The counters live in the private schema ``bird`` (row level security on, no policy): never readable
+    with a publishable key."""
+
+    def __init__(self, url: str, key: str, *, client=None, timeout: float = STORE_TIMEOUT_S):
+        if not url.lower().startswith("https://") or not key:
+            raise ValueError("the quota store needs an https URL and a secret key")
+        self.url, self._key, self.timeout = url.rstrip("/"), key, timeout
+        self._client = client
+
+    def _http(self):
+        if self._client is None:
+            import httpx
+
+            # no proxy variables, no redirects: the request carries the database's secret key
+            self._client = httpx.Client(timeout=self.timeout, follow_redirects=False, trust_env=False)
+        return self._client
+
+    def pipeline(self, commands: list[list]) -> list:
+        r = self._http().post(
+            self.url + "/rest/v1/rpc/bird_quota",
+            json={"cmds": commands},
+            headers={"apikey": self._key, "Authorization": f"Bearer {self._key}"},
+            timeout=self.timeout,
+        )
+        if r.status_code != 200:
+            raise RuntimeError(f"store answered {r.status_code}")
+        rows = r.json()
+        if not isinstance(rows, list) or len(rows) != len(commands):
+            raise RuntimeError("unexpected store answer")
+        return rows
+
+
 def store_from(s) -> Store | None:
-    """The store the environment configures (KV_REST_API_* or UPSTASH_REDIS_REST_*), or None: stage 1 alone."""
-    if not s.quota_store_url or not s.quota_store_token:
-        return None
+    """The store the environment configures, or None (stage 1 alone): Bird's Supabase database first
+    (BIRD_SUPABASE_URL + BIRD_SUPABASE_SECRET_KEY), else Upstash (KV_REST_API_* or UPSTASH_REDIS_REST_*)."""
     try:
-        return UpstashStore(s.quota_store_url, s.quota_store_token)
+        if getattr(s, "supabase_url", None) and getattr(s, "supabase_secret_key", None):
+            return SupabaseStore(s.supabase_url, s.supabase_secret_key)
+        if s.quota_store_url and s.quota_store_token:
+            return UpstashStore(s.quota_store_url, s.quota_store_token)
     except ValueError:
         return None
+    return None
 
 
 class Shared:

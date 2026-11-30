@@ -452,3 +452,11 @@ mode simple ». Captures enregistrées et regardées.
 
 Mesures notées dans `docs/measures/quota-2026-11-30.md` : latence d'admission de `/api/chat` avant et après
 (sans magasin, puis avec), taille du cookie, résultats des suites.
+
+
+## Base de Bird (Supabase, Paris) — ajout du 30/11/2026
+
+Le compteur partagé (étage 2) peut aussi vivre dans la base de Bird : `BIRD_SUPABASE_URL` +
+`BIRD_SUPABASE_SECRET_KEY` (prioritaires sur `KV_REST_API_*`). Mêmes commandes, appliquées en une transaction par la
+fonction SQL `public.bird_quota` ; mêmes empreintes quotidiennes, aucune adresse en clair. Détails et migration :
+`deploy/supabase/README.md`.

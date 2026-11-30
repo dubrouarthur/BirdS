@@ -138,6 +138,8 @@ class Settings:
     relay_daily: int = 300  # /api/search/relay: searches per day and per address (Bird local); 0 = no cap
     quota_store_url: str | None = None  # optional shared counter (Upstash Redis REST): KV_REST_API_URL
     quota_store_token: str | None = field(default=None, repr=False)
+    supabase_url: str | None = None  # Bird's own database (Supabase, Paris): BIRD_SUPABASE_URL
+    supabase_secret_key: str | None = field(default=None, repr=False)  # server only: BIRD_SUPABASE_SECRET_KEY
     image_ttl: float = 7 * 86400.0  # how long a signed web image URL stays valid (conversations reloaded later)
     max_messages: int = 60
     max_message_chars: int = 24_000
@@ -316,6 +318,8 @@ class Settings:
             relay_daily=_num(get("BIRD_RELAY_DAILY"), 300, int, 0),
             quota_store_url=store_url,
             quota_store_token=store_token,
+            supabase_url=(get("BIRD_SUPABASE_URL") or "").rstrip("/") or None,
+            supabase_secret_key=get("BIRD_SUPABASE_SECRET_KEY"),
             image_ttl=_num(get("BIRD_IMAGE_TTL"), 7 * 86400.0, float, 60.0),
             max_seconds=_num(get("BIRD_MAX_SECONDS"), 240.0, float, 5.0),
             signing_secret=key,
