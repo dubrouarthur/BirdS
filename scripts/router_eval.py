@@ -81,14 +81,25 @@ def run_canvas(llm, tok, *, structured: str, budget: float) -> dict:
     does its ``canvas`` (edit | new | none) match, and does it keep the team off an edit? Against the parsers'
     guess (``intents.edit_ask``). Numbers to note in docs/measures/."""
     import bench_canvas_followups as BC
+    import bench_doc_followups as BD
 
     from birds.canvas import intents, turn
     from birds.harness.agent import detect_lang
 
+    # the document follow-ups about a chart, a table or a named section (owner's report 30/11/2026): the router is
+    # told what the conversation holds (turn.describe); its ``canvas`` must say « edit » for every insertion or edit
+    held = {words: holds for words, _, _, holds, _ in BD.CASES}
+    more = [(w, k, s, "none" if want == "none" else "edit") for w, k, s, _, want in BD.CASES]
     rows = []
-    for words, kind, shown, want in BC.FOLLOWUPS + BC.MODEL_ONLY:
+    for words, kind, shown, want in BC.FOLLOWUPS + BC.MODEL_ONLY + more:
         lang = detect_lang(words)
         canvas = {"doc": BC.DOCS[kind], "version": 4}
+        if (words, kind, shown, want) in more:
+            from birds.canvas import inserts
+
+            canvas = {"doc": BD.DOCS[kind], "version": 3,
+                      "charts": [inserts.chart_part(BD.CHART)] if held.get(words) == BD.C else [],
+                      "table": {"rows": BD.TABLE_ROWS} if held.get(words) == BD.T else None}  # fmt: skip
         hint = "edit" if intents.edit_ask(words, kind, shown=shown) else "none"
         t0 = time.monotonic()
         d = R.decide(llm, tok, words, lang=lang, mode="model", structured=structured, budget=budget,

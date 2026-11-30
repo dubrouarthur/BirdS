@@ -181,7 +181,7 @@ _EDIT = re.compile(
     r"approfondi[st]|compl[èe]te[rz]?|enrichi[st]|reformule[rz]?|r[ée][ée]cri[st]|retravaille[rz]?|am[ée]liore[rz]?|"
     r"simplifie[rz]?|corrige[rz]?|r[ée]pare[rz]?|ajuste[rz]?|mets?|mettre|d[ée]place[rz]?|inverse[rz]?|passe[rz]?|"
     r"renomme[rz]?|duplique[rz]?|traduis|tradui[st]|illustre[rz]?|colore[rz]?|agrandi[st]|centre[rz]?|rends|"
-    r"int[èée]gre[rz]?|incorpore[rz]?|reprends|reprendre|"
+    r"int[èée]gre[rz]?|incorpore[rz]?|reprends|reprendre|[ée]toffe[rz]?|transforme[rz]?|"
     r"add|insert|replace|change|remove|delete|shorten|expand|rewrite|improve|simplify|fix|move|swap|rename|"
     r"translate|integrate|incorporate|include|update|put|make it|plus (?:court|long|concis|clair|simple|visuel|pro|formel|d[ée]taill[ée]|percutant)e?s?|"
     r"moins (?:long|de texte|technique)|shorter|longer|more|less)\b",
@@ -193,6 +193,7 @@ _ABOUT_COMMON = (r"blocs?|block|titres?|sous-titres?|images?|photos?|illustratio
 _ABOUT = {
     "deck": re.compile(
         rf"\b(?:{_ABOUT_COMMON}|slides?|diapos?(?:itives?)?|transparents?|pr[ée]sentation|deck|graphiques?|"
+        r"courbes?|graphes?|histogrammes?|camemberts?|charts?|graphs?|"
         r"tableaux?|chiffres|conclusion|introduction|intro|sommaire|points?|puces?|citations?|chart|table|"
         r"bullets?|quote)\b",
         re.I,
@@ -200,6 +201,8 @@ _ABOUT = {
     "doc": re.compile(
         rf"\b(?:{_ABOUT_COMMON}|sections?|parties|partie|paragraphes?|chapitres?|document|rapport|note|"
         r"graphiques?|tableaux?|chiffres|conclusion|introduction|intro|sommaire|encadr[ée]s?|listes?|chart|table|"
+        # a chart by any of its names is a part of the document (« ajoute une courbe de … » made a chart in the chat)
+        r"courbes?|graphes?|histogrammes?|camemberts?|charts?|graphs?|"
         r"section|paragraph|report)\b",
         re.I,
     ),

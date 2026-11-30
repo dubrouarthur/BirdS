@@ -60,8 +60,14 @@ def canvas_in(raw) -> dict | None:
         raw.get("target") if isinstance(raw.get("target"), str) and re.fullmatch(r"b\d{1,4}", raw["target"]) else None
     )
     shown = raw.get("open") is not False  # an older page sent no flag: its panel was the one shown
+    # the charts the conversation showed (the browser's copy of the tools' results), for « insère cette courbe dans
+    # le document »: validated like any chart of a document, the last two at most
+    from birds.canvas import inserts
+
+    charts = [c for c in (inserts.chart_part(x) for x in (raw.get("charts") if isinstance(raw.get("charts"), list)
+                                                           else [])[-2:]) if c]  # fmt: skip
     return {"doc": doc, "aid": aid or turn.new_aid(), "version": ver, "target": target if shown else None,
-            "open": shown, "fresh": raw.get("fresh") is True,
+            "open": shown, "fresh": raw.get("fresh") is True, "charts": charts,
             "variants": shown and bool(target) and raw.get("variants") == 2}  # fmt: skip
 
 
@@ -76,6 +82,13 @@ def plan_for(request, words: str, lang: str, enabled: bool = True, attached: boo
     if not enabled or getattr(request, "resume", None) is not None:
         return None
     canvas = getattr(request, "canvas", None)
+    if isinstance(canvas, dict) and isinstance(canvas.get("doc"), dict) and "table" not in canvas:
+        from birds.canvas import inserts
+
+        try:  # the last table written in the answers: « ajoute ce tableau au document » places it as it is
+            canvas["table"] = inserts.last_table(list(getattr(request, "messages", None) or [])[:-1])
+        except Exception:  # noqa: BLE001
+            canvas["table"] = None
     try:
         p = turn.plan(words, canvas, lang, attached=attached)
     except Exception:  # noqa: BLE001 - the canvas must never break an ordinary turn
@@ -108,7 +121,10 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
         if why:
             _LOG.info(json.dumps({"event": "canvas_router", "canvas": "edit", "veto": why}))
             return p
-        return turn.Plan("patch", kind, canvas.get("aid") or turn.new_aid(), doc, int(canvas.get("version") or 1))
+        made = turn.Plan("patch", kind, canvas.get("aid") or turn.new_aid(), doc, int(canvas.get("version") or 1),
+                         turn.patch.named_target(words, doc) if kind in ("deck", "doc") else None)  # fmt: skip
+        made.offer = turn.offer_of(canvas, words, lang)
+        return made
     if d.canvas in ("new", "none") and p is not None and p.mode == "patch" and not canvas.get("target"):
         # the parsers saw an edit, the model another task: a named part of the artifact keeps it an edit
         if not intents._NAMED_PART.search(words) and d.canvas == "none" and d.modules:
@@ -467,7 +483,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
 
         # a chart is drawn only from figures the conversation holds (the request, earlier messages, tool results,
         # the artifact being edited): one the model made up becomes a note asking for them
-        said = figures.sources_of(words, history, run)
+        # (the chart or table the conversation holds, offered to the model as a block to copy, is a source too)
+        said = figures.sources_of(words, history, run) + "\n" + (p.offer or "")
         waiting = figures.check(doc, said, p.base, lang, repairs)
         blanked = figures.cells(doc, said, p.base, lang, repairs)
     else:

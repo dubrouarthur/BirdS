@@ -133,6 +133,10 @@ allow-scripts` — **aucune requête réseau**. La CSP de l'application n'autori
   octets re-encodés côté serveur). Jamais une URL écrite par le modèle. En démo : une illustration abstraite dessinée
   sur place, étiquetée « Illustration (démo) ». Aucune image trouvée : un emplacement « Chercher une image », rien
   d'inventé. Le navigateur ne contacte aucun tiers (test : aucune requête hors origine).
+- **Courbe, tableau, section nommée** (30/11/2026) : « insère cette courbe dans le document » place le graphique
+  (ou le tableau) que la conversation contient déjà, à l'identique, sans passer par le modèle
+  (`birds/canvas/inserts.py`) ; « améliore la section 2 », « développe la partie sur le marché » visent ce bloc
+  (`patch.named_target`). Mesure : `docs/measures/doc-followups-2026-11-30.md` (11/32 → 32/32).
 - **Édition de code jamais coupée** (30/11/2026) : quand la limite de longueur tombe pendant une édition, seul ce
   que le modèle a fini est appliqué (jamais la copie tronquée d'un fichier), puis le harnais redemande une fois le
   reste en blocs RECHERCHER / REMPLACER ; s'il en reste encore, la réponse nomme le fichier. Mesure :
