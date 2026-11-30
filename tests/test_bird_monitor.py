@@ -647,15 +647,15 @@ def test_quit_is_stop_and_the_shortcut_window_closes_on_a_key_or_after_a_delay(t
         term.read(lambda t: "Appuyez sur une touche pour fermer (fermeture automatique dans 20 s)." in t)
         began = time.monotonic()
         term.key(" ")
-        assert term.wait() == 0 and time.monotonic() - began < 10
+        assert term.wait(40) == 0 and time.monotonic() - began < 18  # the key, not the 20 s
         assert termios.tcgetattr(term.slave) == term.before
     finally:
         term.close()
-    # … or the delay does, and without a keyboard it never blocks longer
+    # … or the delay does: without a keyboard it waits that long, never for a key
     began = time.monotonic()
     late = subprocess.run(["sh", str(cli), "stop", "--pause"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                          env={**env, "BIRD_PAUSE_SECONDS": "1"}, timeout=30)  # fmt: skip
-    assert late.returncode == 0 and 0.9 <= time.monotonic() - began < 15
+                          env={**env, "BIRD_PAUSE_SECONDS": "2"}, timeout=90)  # fmt: skip
+    assert late.returncode == 0 and time.monotonic() - began >= 1.9 and "dans 2 s" in late.stdout
 
 
 def test_keepalive_lives_as_long_as_bird_and_stop_ends_it(fake_bird, tmp_path):

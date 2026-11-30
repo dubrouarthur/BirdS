@@ -314,6 +314,7 @@ switch -Regex ($Command) {
     if ($rc -eq 0) {
       Show-Monitor
       if ($rc -eq 4) { $rc = 0; if ($Pause) { Wait-KeyOrDelay 30 } }
+      elseif ($Pause -and -not (Test-Http "$($Url)api/health")) { Start-Sleep -Seconds 3 }  # [Q]: the stop summary, a moment
     } elseif ($Pause) { Wait-KeyOrDelay 60 }
   }
   '^(stop|arreter|arrêter|quit|quitter)$' {

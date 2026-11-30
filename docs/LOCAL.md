@@ -35,6 +35,8 @@ l'empreinte de chaque réponse est mesurée sur votre carte.
 | Arrêter | `bird stop` | `~\.bird\bird.cmd stop` ou le raccourci « Arrêter Bird » |
 | Relancer | `bird start` | `~\.bird\bird.cmd start` ou « Démarrer Bird » |
 | État, journaux, ouvrir | `bird status` · `bird logs` · `bird open` | `~\.bird\bird.cmd status` · `logs` · `open` |
+| Moniteur | `bird monitor` | `~\.bird\bird.cmd monitor`, ou la fenêtre de « Démarrer Bird » |
+| Pour un script | `bird status --json` | `~\.bird\bird.cmd status --json` |
 
 - `bird stop` arrête Bird et le modèle **avec ses moteurs** : il relève tout l'arbre des processus avant le premier
   signal (un `VLLM::EngineCore` dont le serveur meurt n'est plus son fils et garderait la mémoire de la carte), laisse
@@ -54,6 +56,94 @@ l'empreinte de chaque réponse est mesurée sur votre carte.
   refuse les scripts. Sous Windows, le panneau final donne la commande PowerShell, jamais `sh …` (que PowerShell ne
   connaît pas). Dans un terminal qui les connaît, les adresses du panneau sont des liens cliquables (OSC 8) ; texte
   simple dans un journal, avec `NO_COLOR` ou `TERM=dumb`.
+- `bird quit` est un autre nom de `bird stop`. `bird status --json` écrit une ligne pour vos scripts : `state`
+  (`ready`, `loading`, `stopped`), `bird`, `model_server`, `url`, `link`, `model`, `engine`, `base_url`, `gpu` (nom,
+  mémoire occupée et totale en Mo, ou `null`) ; code de sortie 0 quand Bird est prêt, 3 sinon.
+
+**Le moniteur (`bird monitor`).** Un tableau de bord de terminal qui reste ouvert, aux couleurs de Bird. Il s'ouvre
+à la fin de l'installation, avec « Démarrer Bird » et avec `bird start` dans un terminal interactif ; jamais dans un
+script (sortie redirigée, CI, `BIRD_NO_PROMPT=1`, `BIRD_NO_MONITOR=1`), où `bird monitor` écrit seulement l'état.
+
+```
+  ╭─ Bird · conçu en France                                         ● Bird prêt
+  │
+  │  Modèle        adubrou/Bird-S-4B-FP8 · vLLM
+  │  Ouvrir Bird   https://www.askbird.io/#bird-local=8765
+  │  En local      http://127.0.0.1:8765/
+  │
+  │  Carte         NVIDIA GeForce RTX 5070 Laptop GPU
+  │  Utilisation   ███████████████████████████░░░   91 %
+  │  60 s                      ▇▇▇█▁▁▁▁▁▁▇█▇▇█▇██▇█▇▇█▇▁▁▁▁▁▁█▇▇█▇██▇█▇▇█▇▇▁▁▁▁
+  │  Mémoire       ███████████████████████░░░░░░░  6,0 / 8,0 Go
+  │  Température   57 °C · puissance 86 W
+  │
+  │  Activité      1 requête en cours
+  │  Vitesse       48 jetons/s
+  │  60 s                       ▁▇█▇▅▅▅▇██▆▅▅▆▆▁▁▁▁▁▂█▇▅▄▅▇█▇▅▄▅▇█▆▁▁▁▁▁▁▇▅▄▆▇█
+  │  Total         12 réponses · 6 478 jetons générés
+  │  Énergie       0,78 Wh  carte, depuis l'ouverture du moniteur
+  │
+  ╰─ [O] Ouvrir Bird · [J] Journaux · [R] Redémarrer le modèle
+     [Q] Quitter et arrêter Bird · [D] Détacher (Bird continue)
+```
+
+- **Ce qu'il lit, et où.** L'état : `/api/health` de Bird et `/v1/models` du serveur du modèle (« en chargement »
+  tant que l'un des deux ne répond pas encore). La carte : `nvidia-smi --query-gpu=name,utilization.gpu,memory.used,
+  memory.total,temperature.gpu,power.draw`, une fois par seconde. L'activité : les métriques du serveur du modèle
+  (vLLM `/metrics` : `vllm:num_requests_running`, `vllm:generation_tokens_total`, `vllm:request_success_total` ;
+  llama.cpp `/metrics`, que l'installateur active avec `--metrics`, ou `/slots`). La vitesse est la différence de deux
+  lectures du compteur de jetons ; llama.cpp ne compte les jetons d'une réponse qu'à sa fin, c'est donc sa propre
+  moyenne qui s'affiche pendant qu'il génère. L'énergie est la puissance de la carte additionnée seconde après
+  seconde depuis l'ouverture du moniteur : une mesure, pas une estimation.
+- **Rien n'est inventé.** Une valeur que le système ne donne pas n'apparaît pas : la puissance d'une carte de
+  portable sous WSL (`[N/A]`) et donc l'énergie, le nombre de réponses avec llama.cpp, les métriques d'un serveur
+  qui n'en publie pas (LM Studio, Ollama : le moniteur le dit, et affiche le débit que Bird a mesuré s'il le
+  connaît). Sans carte NVIDIA (Mac, processeur) : la charge du processeur et la mémoire de la machine.
+- **Touches.** `O` ouvre le chat, `J` montre les journaux (Ctrl+C y revient), `R` redémarre le modèle, `Q` arrête
+  Bird et le modèle puis quitte, `D` détache : le moniteur se ferme, Bird continue. Ctrl+C détache aussi. Dans tous
+  les cas le terminal est rendu tel qu'il était (écran alternatif, curseur, mode du clavier).
+- **Affichage.** Redessiné sur place une fois par seconde, sans défilement ni scintillement ; s'adapte à la largeur
+  (60 colonnes et plus ; une version compacte en dessous) ; lien du chat cliquable (OSC 8) ; sans couleur avec
+  `NO_COLOR`, en ASCII hors UTF-8, et sans aucun code d'écran avec `TERM=dumb`. Une capture en texte :
+  `python scripts/bird_monitor.py --once --width 80`.
+- **Windows.** Avec WSL, la fenêtre de « Démarrer Bird » montre ce moniteur (titre « Bird ») : elle reste ouverte,
+  `Q` arrête tout puis la ferme. Sans WSL (Bird branché sur votre serveur), un moniteur PowerShell plus simple :
+  état, adresses et touches, sans les mesures qu'il ne sait pas lire. « Arrêter Bird » garde son résumé (« Modèle
+  arrêté · carte libérée ») jusqu'à une touche, ou 15 s.
+
+**La fenêtre et la vitesse (Windows + WSL).** Jusqu'ici, la fenêtre de « Démarrer Bird » se fermait seule au bout de
+6 secondes, et Bird semblait ensuite ralentir. Ce que l'on sait, et ce que l'on suppose :
+
+- *Établi (documentation de Microsoft, [Advanced settings configuration in WSL](https://learn.microsoft.com/windows/wsl/wsl-config)).*
+  WSL arrête une distribution qu'il juge inactive (`[general] instanceIdleTimeout`, 15 000 ms par défaut ; `-1`
+  désactive cet arrêt), puis la machine virtuelle elle-même (`[wsl2] vmIdleTimeout`, 60 000 ms par défaut, Windows 11).
+  La même page décrit la « règle des 8 secondes » : Linux s'arrête quelques secondes après la fermeture de toutes ses
+  fenêtres. Or Bird et le modèle étaient lancés en arrière-plan (`nohup`) depuis une fenêtre qui se fermait 6 secondes
+  plus tard : il ne restait alors aucune session WSL ouverte.
+- *Rapporté, pas garanti.* Microsoft ne précise pas ce qui compte comme « inactif ». D'après les retours d'utilisateurs
+  (discussions du dépôt microsoft/WSL), un processus en arrière-plan ne suffit pas toujours à garder la distribution
+  en vie, et cela varie selon la version de WSL. Quand WSL s'arrête, le modèle est déchargé de la carte : la réponse
+  suivante attend son rechargement, ou échoue. C'est l'explication la plus probable de ce « ralentissement ».
+- *Supposé, non vérifié.* Windows peut aussi réduire la priorité d'un programme sans fenêtre (mode efficacité), et un
+  portable sur batterie bride sa carte graphique. Nous ne l'avons pas mesuré : si Bird reste lent fenêtre ouverte,
+  branchez le portable sur secteur et regardez la ligne « Utilisation » du moniteur pendant une réponse.
+
+Ce que Bird fait maintenant : la fenêtre reste ouverte (le moniteur est une session WSL active) ; et si vous la
+détachez ou lancez Bird depuis un script, `bird.cmd` garde une session WSL sans fenêtre tant que Bird tourne
+(`bird keepalive` : une seule, qui se termine quand Bird s'arrête et que `bird stop` arrête aussitôt). Vous pouvez
+aussi retirer l'arrêt automatique de WSL : l'installateur le propose (réponse par défaut : non) et ne modifie jamais
+`%UserProfile%\.wslconfig` sans votre accord ; l'ancien fichier est gardé en `.wslconfig.bak-bird-veille`.
+
+```ini
+[general]
+instanceIdleTimeout=-1
+[wsl2]
+vmIdleTimeout=-1
+```
+
+Le réglage prend effet au prochain démarrage de WSL (`wsl --shutdown`, ce qui arrête Bird). Contrepartie : WSL garde
+alors sa mémoire jusqu'à `wsl --shutdown`. La valeur `-1` est documentée pour `instanceIdleTimeout` ; pour
+`vmIdleTimeout`, elle est d'usage courant mais la documentation ne donne qu'une durée en millisecondes.
 - **À la fin**, dans un terminal : `[O] Ouvrir Bird · [A] Arrêter · [J] Journaux · [Entrée] Quitter (Bird continue)`,
   une touche, 25 s sans réponse et l'on sort. Jamais sans terminal (`curl … | sh` lit le clavier sur `/dev/tty`
   seulement s'il s'ouvre), jamais en CI (`CI`) ni avec `BIRD_NO_PROMPT=1`.
@@ -264,6 +354,13 @@ planter sur une console cp1252.
   vLLM et llama.cpp simulés, débit, reconnexion, `/api/health`, rien de changé sans Bird local ;
   `tests/js/reflexion-local.test.mjs` : limites, repli sur « Auto », curseur grisé et raison ;
   `tests/e2e/local_reflexion.spec.js` : faux vLLM à 8 192, page hébergée en Bird local, FR/EN, clair/sombre, 360/1280.
+- `tests/test_bird_monitor.py` : le moniteur. Lecture de `nvidia-smi`, des métriques de vLLM et de llama.cpp, de
+  `/proc` et de `vm_stat` sur des sorties à leur format réel ; débit par différence de compteurs ; historique en
+  caractères ; mise en page à 60, 80 et 120 colonnes, compacte, ASCII, sans couleur, en anglais ; valeurs absentes
+  jamais inventées. Le moniteur lancé dans un pseudo-terminal contre de faux serveurs et un faux `nvidia-smi` : il
+  dessine sur place, réagit à `o`, `q`, `d`, `r`, Ctrl+C et SIGTERM, rend le terminal tel qu'il était ; sans
+  terminal, il ne démarre pas. La commande `bird` : `monitor`, `quit`, `status --json`, `keepalive`, la fermeture
+  des raccourcis sur une touche, et la fin de l'installation (moniteur dans un terminal seulement).
 - `tests/test_local_folders.py` : validation des chemins (système, secrets, WSL, Windows, macOS, liens), persistance
   0600, API derrière la garde, `--folder`, absence totale côté hébergé. `tests/js/folders.test.mjs` : affichage,
   appels, refus, parité FR/EN.
@@ -286,6 +383,25 @@ After the one-line install: `bird stop` (the server, its engines and orphan engi
 `bird logs`, `bird open`. On Windows: `~\.bird\bird.cmd stop | start | …` and the « Arrêter Bird » / « Démarrer Bird »
 shortcuts on the Desktop and in the Start menu; the final panel never shows `sh …` there. Linux desktops get the same
 two entries in the applications menu. `bird` goes on the PATH only through an existing `~/.local/bin`.
+
+`bird monitor` is a terminal dashboard that stays open (end of the install, « Démarrer Bird », `bird start` in an
+interactive terminal; never in a script: redirected output, CI, `BIRD_NO_PROMPT`). It shows the state, the model and
+engine, the links (OSC 8), the graphics card read with `nvidia-smi` (utilisation, memory, temperature, power; the
+processor and memory without an NVIDIA card), running requests and tokens per second from the model server's metrics
+(vLLM `/metrics`, llama.cpp `/metrics` or `/slots`), a 60 s history, and the energy the card drew since the monitor
+opened. A value the system does not give is never shown. Keys: `O` open, `J` logs, `R` restart the model, `Q` quit
+and stop Bird, `D` or Ctrl+C detach (Bird keeps running); the terminal is always restored. `bird quit` is `bird stop`;
+`bird status --json` prints one line for scripts (exit code 0 when ready, 3 otherwise).
+
+The window and the speed (Windows + WSL). The shortcut's window used to close by itself after 6 seconds. Established,
+from Microsoft's documentation: WSL shuts an idle distribution down (`[general] instanceIdleTimeout`, 15 s by default,
+`-1` disables it), then its virtual machine (`[wsl2] vmIdleTimeout`, 60 s by default), a few seconds after the last WSL
+window closes; Bird and the model ran in the background of a window that had just closed. Reported by users, not
+guaranteed: a background process does not always keep the distribution alive, so the model can be unloaded and the
+next answer waits for it to load again; this is the most likely cause. Assumed, not measured: Windows lowering the
+priority of a windowless program, a laptop on battery throttling its card. Now the window stays open on the monitor,
+`bird.cmd` keeps one windowless WSL session open while Bird runs, and the installer offers (default: no, never
+silently, previous file kept) to set `instanceIdleTimeout=-1` and `vmIdleTimeout=-1` in `%UserProfile%\.wslconfig`.
 
 Security: loopback bind and exact `Host` check (DNS rebinding); one exact allowed origin (default
 `https://www.askbird.io`, `--allow-origin` to change), CORS for it alone, no credentials; Chrome's Private Network
