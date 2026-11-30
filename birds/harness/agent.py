@@ -1833,7 +1833,7 @@ class Agent:
         self.audit.log(
             "tool_call",
             tool=name,
-            arguments=guard.short_args(step.arguments),
+            arguments=guard.short_args(guard.private_args(name, step.arguments)),
             repairs=step.repairs,
             seconds=step.seconds,
             chars=len(result),

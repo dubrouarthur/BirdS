@@ -378,7 +378,8 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
     from birds.harness import opendata_route  # open data: writing, how-tos and own data veto (opendata_route.py)
 
     if call.tool in opendata_route.NAMES:
-        if own is not None and ground(call, own, context, lang):
+        # « vérifie cet IBAN : FR76… »: the identifier after the colon IS the request (its own veto reads the task)
+        if own is not None and call.tool != "check_identifier" and ground(call, own, context, lang):
             return "only in the pasted text"
         if call.tool == "plot_function":  # « et avec la dérivée ? » after a graph: the formula is in the context
             return opendata_route.veto_plot(t, context)

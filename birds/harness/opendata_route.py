@@ -94,6 +94,10 @@ def ground(call, text: str, context: str) -> str:
         return _ground_quote(a, src)
     if call.tool == "plot_function":
         return ground_plot(a, text, context)
+    if call.tool == "check_identifier":
+        from birds.harness.identifier_intents import grounded
+
+        return "" if grounded(str(a.get("value", "")), src) else "identifier not in the user's words"
     if call.tool == "route_travel":
         for k in ("from", "to"):
             if not _grounded(str(a.get(k, "")), src):
@@ -277,6 +281,7 @@ _CUES = {
         r"avenue|place|chemin|all[ée]e|impasse|quai|route)",
         re.I,
     ),
+    "check_identifier": re.compile(r"iban|\brib\b|siren|siret|tva|\bvat\b|v[ée]rif|valid|check|contr[ôo]l", re.I),
     "route_travel": re.compile(
         r"itin[ée]raire|trajet|route|directions?|distances?|\bkm\b|kilom[èe]tres?|miles?|loin|far|temps|dur[ée]e|"
         r"how\s+long|aller|venir|rendre|rejoindre|get\s+to|go\s+to|drive|walk|cycl|bike|v[ée]lo|pied|voiture|"
@@ -308,6 +313,10 @@ def veto_reason(call, text: str) -> str:
     t = text or ""
     if call.tool == "plot_function":
         return veto_plot(t)
+    if call.tool == "check_identifier":
+        from birds.harness.identifier_intents import veto
+
+        return veto(t)
     if O.own_data(call.tool, t):
         return "open data false trigger (own data)"  # even when a parser fires: the card would stand in for it
     fires = any(i.tool == call.tool and i.args for i in O.detect(t))

@@ -6,6 +6,7 @@ from .calendar import work_calendar
 from .commune import find_commune
 from .entity import lookup_entity
 from .finance import get_quote
+from .identifier import check_identifier
 from .papers import find_papers
 from .plot import plot_function
 from .route import route_travel
@@ -22,6 +23,7 @@ OPENDATA_TOOLS = {
     "get_quote": get_quote,
     "plot_function": plot_function,  # the scientific grapher: computed here, no network
     "route_travel": route_travel,
+    "check_identifier": check_identifier,  # IBAN, SIREN/SIRET, VAT: computed here, VIES for VAT
 }
 
 __all__ = ["OPENDATA_TOOLS"]
