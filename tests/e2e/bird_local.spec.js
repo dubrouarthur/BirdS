@@ -231,8 +231,10 @@ async function foldersFlow(page, cfg, apiCalls) {
     return;
   }
   const head = await panel.locator("h3").innerText();
-  if (!/Mon ordinateur/.test(head) || !/bêta/i.test(head)) problems.push(`${cfg.name}: folders panel title « ${head} »`);
-  if (!/Lecture seule/.test(await panel.innerText())) problems.push(`${cfg.name}: the panel does not say « Lecture seule »`);
+  // the secure mode is the only one that will reach the computer, and it is not there yet: said as such
+  if (!/Mode sécurisé/.test(head) || !/en préparation/i.test(head) || /bêta|Mon ordinateur/i.test(head)) problems.push(`${cfg.name}: folders panel title « ${head} »`);
+  const lead = await panel.locator('[data-local="folders-none"]').innerText().catch(() => "");
+  if (!/Bird\sne\slit\saucun\sfichier/.test(lead)) problems.push(`${cfg.name}: the empty panel promises something « ${lead} »`);
   answer("/etc", false);
   await panel.locator('[data-act="folder-pick"]').click();
   await panel.locator(".lf-note.is-error").waitFor({ timeout: 8000 }).catch(() => {});
@@ -261,7 +263,11 @@ async function foldersFlow(page, cfg, apiCalls) {
   const chip = page.locator("#local-folders .lf-chip");
   try {
     await chip.waitFor({ timeout: 5000 });
-    if (!/^2 dossiers$/.test((await chip.innerText()).trim())) problems.push(`${cfg.name}: chip « ${await chip.innerText()} »`);
+    // the chip promises nothing: no file search yet, « Bientôt » next to the count
+    if (!/^2\sdossiers\s*Bientôt\s:\sBird cherchera dans ces dossiers$/.test((await chip.innerText()).trim())) problems.push(`${cfg.name}: chip « ${await chip.innerText()} »`);
+    await noHScroll(page, cfg.name, "folders chip");
+    const box = await chip.boundingBox();
+    if (box && box.x + box.width > cfg.viewport.width) problems.push(`${cfg.name}: the folders chip overflows (${Math.round(box.x + box.width)} px)`);
     await shot(page, `local-folders-chip-${cfg.name}.png`);
     await chip.click();
     await page.waitForSelector("#settings-computer .lf-item");

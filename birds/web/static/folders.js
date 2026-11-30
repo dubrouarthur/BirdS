@@ -63,7 +63,10 @@ globalThis.addEventListener?.("pagehide", flushRemovals);
 // ------------------------------------------------------------------ the chip above the message box
 
 let chipHook = null;
-/** « 2 dossiers »: Bird can read two folders of this computer; a click opens Réglages → Mon ordinateur. */
+/**
+ * « 2 dossiers · Bientôt : Bird cherchera dans ces dossiers »: two folders are prepared on this computer; nothing
+ * reads them until Bird local has its file search. A click opens Réglages → Mode sécurisé.
+ */
 export function renderFoldersChip({ onOpen } = {}) {
   chipHook = () => renderFoldersChip({ onOpen });
   const el = $("local-folders");
@@ -77,6 +80,7 @@ export function renderFoldersChip({ onOpen } = {}) {
     return;
   }
   const label = t(key, { n });
+  const soon = F.searchReady(data) ? "" : t("local.fold.soon");
   el.hidden = false;
   el.replaceChildren(
     h(
@@ -85,7 +89,9 @@ export function renderFoldersChip({ onOpen } = {}) {
         class: "lf-chip",
         type: "button",
         "data-act": "folders-chip",
-        "aria-label": t("local.fold.chip.aria", { label }),
+        "aria-label": soon
+          ? t("local.fold.chip.aria", { label, soon })
+          : t("local.fold.chip.aria.ready", { label }),
         title: F.visibleFolders(data, pendingIds())
           .filter((f) => f.available !== false)
           .map((f) => f.label)
@@ -93,12 +99,13 @@ export function renderFoldersChip({ onOpen } = {}) {
         onclick: () => onOpen?.(),
       },
       icon("folder"),
-      h("span", { text: label }),
+      h("span", { class: "lf-chip-n", text: label }),
+      soon ? h("span", { class: "lf-chip-soon", text: soon }) : null,
     ),
   );
 }
 
-// ------------------------------------------------------------------ Réglages → Mon ordinateur · bêta
+// ------------------------------------------------------------------ Réglages → Mode sécurisé · en préparation
 
 /** The panel, or null where Bird local is not linked. It fills itself in once Bird local answered. */
 export function foldersPanel({ onChange } = {}) {
@@ -191,6 +198,17 @@ export function foldersPanel({ onChange } = {}) {
               "data-local": "folders-none",
               text: t("local.fold.lead"),
             }),
+        // folders are listed, nothing reads them yet: said plainly, next to the list
+        shown.length > 0 &&
+          !F.searchReady(data) &&
+          h(
+            "p",
+            { class: "lf-soon", "data-local": "folders-soon" },
+            icon("info"),
+            h("span", {
+              text: `${t("local.fold.soon")}. ${t("local.fold.soon.now")}`,
+            }),
+          ),
         can.none ? noWindow() : actions(data, can, shown.length > 0),
         h("p", {
           class: `lf-note${note?.kind === "error" ? " is-error" : ""}`,

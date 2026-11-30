@@ -22,6 +22,12 @@ export function chipKey(n) {
   return n === 1 ? "local.fold.chip.one" : "local.fold.chip";
 }
 
+/**
+ * Bird local says its file search exists (``search: true`` in its folders list). Until then the folders are only
+ * prepared for the secure mode: the chip and the panel say « Bientôt », never that Bird reads them.
+ */
+export const searchReady = (data) => data?.search === true;
+
 /** The folders shown: those not being removed (« Annuler » still possible). */
 export const visibleFolders = (data, pending = null) =>
   (data?.folders || []).filter((f) => f && !(pending && pending.has(f.id)));

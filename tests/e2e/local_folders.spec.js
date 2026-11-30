@@ -276,12 +276,17 @@ const L = (cfg, fr, en) => (cfg.lang === "en" ? en : fr);
 
       // 1. empty: one sentence, the button, the shortcuts of this machine, one line on safety
       const text = await panel.innerText();
+      // the secure mode is in preparation and Bird reads no file yet: the title and the sentence say so, no promise
       if (
-        !/Lecture seule, sur votre ordinateur uniquement|Read only, on your computer only/.test(
-          text,
-        )
+        !L(
+          cfg,
+          /Mode sécurisé\s*en préparation[\s\S]*aujourd['’]hui, Bird ne lit aucun fichier/i,
+          /Secure mode\s*in preparation[\s\S]*today, Bird reads no file/i,
+        ).test(text)
       )
-        problems.push(`${name}: empty state sentence`);
+        problems.push(`${name}: empty state title or sentence « ${text.slice(0, 200)} »`);
+      if (/Mon ordinateur|My computer|bêta|beta|cherche et lise|search and read/i.test(text))
+        problems.push(`${name}: an old promise in the empty state`);
       if (
         /Indiquez le chemin|Enter the path|Chemin du dossier|Folder path/.test(
           text,
@@ -345,6 +350,18 @@ const L = (cfg, fr, en) => (cfg.lang === "en" ? en : fr);
         problems.push(`${name}: number of files in « ${line} »`);
       if ((await panel.innerText()).includes(HOME))
         problems.push(`${name}: the real home path in the list`);
+      const soon = await panel
+        .locator('[data-local="folders-soon"]')
+        .innerText()
+        .catch(() => "");
+      if (
+        !L(
+          cfg,
+          /^Bientôt\s:\sBird cherchera dans ces dossiers\. Aujourd['’]hui, Bird ne lit encore aucun fichier\.$/,
+          /^Soon: Bird will search these folders\. Today, Bird reads no file yet\.$/,
+        ).test(soon.trim())
+      )
+        problems.push(`${name}: no « Bientôt » line next to the list « ${soon} »`);
       await page.waitForTimeout(1700); // the new line's highlight fades
       await noHScroll(page, name, "after a choice");
       await shot(page, `chosen-${name}.png`, panel);
@@ -404,8 +421,17 @@ const L = (cfg, fr, en) => (cfg.lang === "en" ? en : fr);
         try {
           await chip.waitFor({ timeout: 5000 });
           const c = (await chip.innerText()).trim();
-          if (c !== L(cfg, "2 dossiers", "2 folders"))
-            problems.push(`${name}: chip « ${c} »`);
+          // nothing promised: no file search yet, « Bientôt » next to the count
+          const want = L(
+            cfg,
+            /^2\sdossiers\s*Bientôt\s:\sBird cherchera dans ces dossiers$/,
+            /^2\sfolders\s*Soon: Bird will search these folders$/,
+          );
+          if (!want.test(c)) problems.push(`${name}: chip « ${c} »`);
+          const box = await chip.boundingBox();
+          if (box && box.x + box.width > cfg.viewport.width)
+            problems.push(`${name}: the chip overflows`);
+          await page.screenshot({ path: path.join(OUT, `chip-${name}.png`) });
           await chip.click();
           await page.waitForSelector("#settings-computer .lf-item");
         } catch {

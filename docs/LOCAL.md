@@ -45,6 +45,9 @@ l'empreinte de chaque réponse est mesurée sur votre carte.
   libérée (5,6 Go) »). Sans rien à arrêter : « Bird est déjà arrêté. », sans erreur. Un pid mémorisé n'est suivi que
   s'il désigne encore Bird ou vLLM (un pid se réutilise). Un serveur du modèle que Bird n'a pas lancé (`BIRD_VLLM_URL`,
   LM Studio, Ollama) n'est jamais touché. `sh ~/.bird/stop.sh` reste valable et passe par le même arrêt.
+- `bird open`, `bird start` et les raccourcis ouvrent le chat **déjà relié** : le lien avec la clé d'appairage est
+  relu à chaque fois (`bird_local.py --link`, fichier 0600), jamais gardé dans `bird.conf` ni dans `bird.ps1` ; une
+  sortie redirigée (journal) affiche les liens sans la clé. Sans clé enregistrée : la page servie sur la machine.
 - `bird start` relance avec les réglages mémorisés (`~/.bird/bird.conf` : ports, modèle, serveur ; `vllm.conf` : les
   options vLLM qui ont démarré) : ni mise à jour Git, ni pip, ni connexion ni téléchargement Hugging Face quand le
   modèle est déjà dans le cache (vLLM démarre alors hors ligne).
@@ -199,13 +202,17 @@ signées par Bird local (`/api/img`, `/api/map`, `/api/icon`) sont affichées de
 - **Confidentialité** : le serveur hébergé ne reçoit aucun message, aucune pièce jointe, aucun appel d'outil d'une
   conversation Bird local (vérifié par l'e2e : aucun `/api/*` hors `/api/health` vers l'hôte pendant un tour).
 
-## Mon ordinateur · bêta (dossiers autorisés)
+## Mode sécurisé · en préparation (dossiers préparés ; ancien « Mon ordinateur · bêta »)
 
-Bird local peut lire les dossiers que vous choisissez, **en lecture seule**, et rien ne quitte votre ordinateur : le
-contenu d'un fichier n'est lu que par le modèle de votre machine (jamais par le chat hébergé ni par le relais de
-recherche). Ce chantier commence par la liste des dossiers ; les outils de fichiers viendront ensuite (feuille de route).
+Le mode sécurisé sera le seul mode qui accède à l'ordinateur (`docs/SECURE_MODE.md`). **Aujourd'hui, Bird ne lit aucun
+fichier** : ce panneau ne fait que préparer la liste des dossiers, et l'interface le dit sans rien promettre. Le
+panneau s'appelle « Mode sécurisé · en préparation », son état vide dit « aujourd'hui, Bird ne lit aucun fichier de
+votre ordinateur », la liste est suivie de « Bientôt : Bird cherchera dans ces dossiers. Aujourd'hui, Bird ne lit
+encore aucun fichier. », et la puce au-dessus de la zone de saisie affiche « 2 dossiers · Bientôt : Bird cherchera
+dans ces dossiers » (FR/EN). C'est Bird local qui dit si la recherche existe (`"search": false` dans
+`GET /api/local/folders`) : la page n'affiche autre chose que le jour où il répond `true`.
 
-- **Choisir.** Réglages → « Mon ordinateur · bêta » (visible seulement quand le chat est relié à Bird local, ou sur la
+- **Choisir.** Réglages → « Mode sécurisé · en préparation » (visible seulement quand le chat est relié à Bird local, ou sur la
   page qu'il sert). Personne ne tape de chemin : « Choisir un dossier… » ouvre **la vraie fenêtre de sélection de
   dossier du système**, sur la machine de la personne (`POST /api/local/folders/pick`, `birds/web/local_dialogs.py`) :
   Windows, l'explorateur moderne (IFileOpenDialog par PowerShell, FolderBrowserDialog en secours) ; WSL, la même
@@ -236,6 +243,24 @@ recherche). Ce chantier commence par la liste des dossiers ; les outils de fichi
   appartient pas ou placé sous un dossier modifiable par tous sans sticky bit, les dossiers de Bird lui-même
   (`$BIRD_HOME`, ses réglages, son dossier d'installation). Bird local lancé en root (sans `sudo` depuis un compte)
   n'accorde rien. Les liens symboliques sont résolus : un lien vers `~/.ssh` est refusé comme `~/.ssh`.
+- **Red team du 30/11/2026** (`tests/test_local_folders.py`, `test_redteam_*`). Trois défauts corrigés : (1) un chemin
+  tapé depuis le chat hébergé suivait deux parcours (refus immédiat s'il n'existait pas, fenêtre s'il existait) : il
+  suit maintenant le même, la question est posée sur la machine et la page n'apprend rien sans un « Autoriser » ; un
+  nom refusé par les règles (dossier caché, système, trop large) l'est avant tout regard sur le disque ; (2) le nom
+  d'un dossier (texte venu du disque) pouvait réécrire la question lue par la personne : sauts de ligne, caractères
+  de contrôle (séquences de terminal), caractères invisibles ou de sens d'écriture deviennent « ? » dans la fenêtre,
+  le terminal et la liste (`local_dialogs.one_line`) ; (3) un dossier remplacé par un lien pendant que la fenêtre
+  était ouverte entrait dans la liste sous son nouveau contenu : ce qui est ajouté est exactement ce qui a été lu,
+  sinon rien (refus « changed ») ; (4) un lien vers un dossier fermé (`~/lien` → `~/.ssh`) recevait un refus
+  immédiat et précis, ce qui disait à la page ce que le disque contient : même parcours que les autres, et une seule
+  réponse neutre ; (5) preuves C10 de l'audit closes (`tests/security/test_sec_files.py`) : dans un dossier préparé,
+  rien de caché (`.env`, `.git`, `.npmrc`), aucune clé (`id_rsa*`, `*.pem`, `*.key`, `*.p12`), aucun coffre de mots de
+  passe (`*.kdbx`, `wallet.dat`, « Login Data ») ne sera lisible (`FolderStore.allows`) ; sous Windows et WSL, un
+  profil que Bird ne sait pas attribuer à la personne est refusé comme celui d'un autre compte. Vérifié sans défaut : aucun champ de l'appel ne tient lieu de réponse native ; sans
+  la clé (origine imitée, clé fausse, clé dans un cookie ou dans l'URL, autre nom d'hôte) aucune fenêtre ne s'ouvre ;
+  deux sélecteurs à la fois n'ouvrent qu'une fenêtre (409 pour l'autre). Limite connue : `bird open` et l'installeur
+  passent le lien (avec la clé) au navigateur par sa ligne de commande, lisible un instant par un autre compte de la
+  même machine (`/proc`) ; sans effet sur un ordinateur personnel à un seul compte.
 - **API locale** (derrière la même garde que le chat : la clé d'appairage sur chaque appel, quelle que soit l'origine) :
   `GET /api/local/folders` (liste par identifiants, raccourcis, ce que la machine sait ouvrir), `POST
   /api/local/folders/pick` (la fenêtre du système), `POST /api/local/folders` avec `{"shortcut": …}` ou `{"path": …}`

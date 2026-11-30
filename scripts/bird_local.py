@@ -75,12 +75,12 @@ FR_EN = {
     ),
     "search": ("Recherche web       {kind}", "Web search          {kind}"),
     "folders": (
-        "Mon ordinateur      {n} dossier(s) autorisé(s), lecture seule : {names}",
-        "My computer         {n} allowed folder(s), read only: {names}",
+        "Mode sécurisé       en préparation · {n} dossier(s) préparé(s), aucun fichier lu pour l'instant : {names}",
+        "Secure mode         in preparation · {n} folder(s) prepared, no file read for now: {names}",
     ),
     "folders_none": (
-        "Mon ordinateur      aucun dossier autorisé (Réglages → Mon ordinateur, ou --folder CHEMIN)",
-        "My computer         no allowed folder (Settings → My computer, or --folder PATH)",
+        "Mode sécurisé       en préparation · aucun dossier préparé (Réglages → Mode sécurisé, ou --folder CHEMIN)",
+        "Secure mode         in preparation · no folder prepared (Settings → Secure mode, or --folder PATH)",
     ),
     "folder_refused": ("Dossier refusé ({path}) : {why}", "Folder refused ({path}): {why}"),
     "search_relay": (

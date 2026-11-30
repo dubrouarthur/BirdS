@@ -28,6 +28,11 @@ test("the chip counts the folders Bird can read now, not one being removed", () 
   assert.equal(F.usableCount(null), 0);
   assert.equal(LOCAL_STRINGS.fr["local.fold.chip"].replace("{n}", 2), "2 dossiers");
   assert.equal(LOCAL_STRINGS.en["local.fold.chip.one"], "1 folder");
+  // « Bientôt » next to the count until Bird local says its file search exists (never the page's own guess)
+  assert.equal(F.searchReady({ folders: [] }), false);
+  assert.equal(F.searchReady(null), false);
+  assert.equal(F.searchReady({ search: "yes" }), false);
+  assert.equal(F.searchReady({ search: true }), true);
 });
 
 test("the placeholder follows the machine, never a real path", () => {
@@ -100,13 +105,25 @@ test("strings of the panel: French and English alike, the read-only promise in b
   const keys = (lang) => Object.keys(LOCAL_STRINGS[lang]).filter((k) => k.startsWith("local.fold."));
   assert.deepEqual(keys("fr").sort(), keys("en").sort());
   assert.ok(keys("fr").length >= 30);
+  // nothing is promised: Bird reads no file yet (the secure mode, the only one that will reach the computer, is in
+  // preparation), the panel and the chip say so in both languages
   assert.equal(
     LOCAL_STRINGS.fr["local.fold.lead"],
-    "Donnez à Bird l'accès à un dossier pour qu'il y cherche et lise vos fichiers. Lecture seule, sur votre ordinateur uniquement.",
+    "Choisissez à l'avance les dossiers que Bird pourra consulter en mode sécurisé. Ce mode est en préparation : aujourd'hui, Bird ne lit aucun fichier de votre ordinateur.",
   );
-  assert.match(LOCAL_STRINGS.en["local.fold.lead"], /Read only/);
+  assert.match(LOCAL_STRINGS.en["local.fold.lead"], /in preparation: today, Bird reads no file/);
+  assert.equal(LOCAL_STRINGS.fr["local.fold.soon"], "Bientôt : Bird cherchera dans ces dossiers");
+  assert.equal(LOCAL_STRINGS.en["local.fold.soon"], "Soon: Bird will search these folders");
+  for (const lang of ["fr", "en"]) {
+    const said = keys(lang).map((k) => LOCAL_STRINGS[lang][k]).join("\n");
+    assert.doesNotMatch(said, /cherche et lise|lisibles par Bird|accessibles à Bird|Mon ordinateur/);
+    assert.doesNotMatch(said, /search and read|Bird can read|My computer/);
+  }
   assert.equal(LOCAL_STRINGS.fr["local.fold.pick"], "Choisir un dossier…");
-  assert.equal(LOCAL_STRINGS.fr["local.fold.title"], "Mon ordinateur");
+  assert.equal(LOCAL_STRINGS.fr["local.fold.title"], "Mode sécurisé");
+  assert.equal(LOCAL_STRINGS.fr["local.fold.beta"], "en préparation");
+  assert.equal(LOCAL_STRINGS.en["local.fold.title"], "Secure mode");
+  assert.equal(LOCAL_STRINGS.en["local.fold.beta"], "in preparation");
   for (const lang of ["fr", "en"]) {
     for (const k of keys(lang)) assert.ok(LOCAL_STRINGS[lang][k].trim(), `${lang} ${k}`);
     assert.ok(!Object.values(LOCAL_STRINGS[lang]).some((v) => /Indiquez le chemin|Enter the path/.test(v)));

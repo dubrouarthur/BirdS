@@ -741,7 +741,8 @@ def test_static_payload_budget():
     # and Bird local's pairing secret (the « collez le lien » card and dialog, the link parsing: +2 kB raw)
     # and « Mon ordinateur » redone around the system's own folder chooser (shortcuts, list with files and « Annuler »,
     # one safety line, FR/EN: +14 kB raw, 29/11/2026)
-    assert total < 1_917_000, f"static payload is {total} bytes"  # measured 1 913 023 (30/11/2026)
+    # and the honest « Mode sécurisé · en préparation » wording of the folders panel and chip (+1.5 kB raw)
+    assert total < 1_918_000, f"static payload is {total} bytes"  # measured 1 915 124 (30/11/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
