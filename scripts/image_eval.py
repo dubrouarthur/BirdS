@@ -154,6 +154,119 @@ FREE = re.compile(r"^(?:CC0|CC BY(?:-SA)?(?: \d(?:\.\d)?)?|Domaine public|Public
                   r"Licence Unsplash|PDM)", re.I)  # fmt: skip
 
 
+# Documents as the trained tool writes them (make_document: a title, sections of text), FR and EN. « subject »: a
+# word of it in a picture's title = on the subject; « photo: False »: a working document, the right outcome is no
+# picture at all. Measured by --docs: pictures per document, before (as adopted until 30/11: never illustrated) and
+# after (birds.canvas.pictures: header + figures, here planned from the titles — no model in this measure).
+DOCS: list[dict] = [
+    {"lang": "fr", "words": "fais un document sur les vélos cargo à Paris", "title": "Les vélos cargo à Paris",
+     "sections": ["Introduction", "Les pistes cyclables", "Les chiffres clés", "La livraison du dernier kilomètre",
+                  "Conclusion"],
+     "subject": ["velo", "bike", "bicycle", "cargo", "cycl", "piste", "paris", "livraison", "delivery", "bakfiets"]},
+    {"lang": "fr", "words": "rédige un document sur le Mont-Saint-Michel", "title": "Le Mont-Saint-Michel",
+     "sections": ["Histoire de l'abbaye", "La baie et les marées", "Visiter le village", "Informations pratiques"],
+     "subject": ["michel", "abbaye", "abbey", "baie", "bay", "maree", "tide", "village"]},
+    {"lang": "fr", "words": "écris un rapport sur les abeilles et la pollinisation",
+     "title": "Les abeilles et la pollinisation",
+     "sections": ["Résumé", "La ruche", "Les fleurs mellifères", "Les menaces", "Recommandations"],
+     "subject": ["abeille", "bee", "apis", "ruche", "hive", "fleur", "flower", "pollin"]},
+    {"lang": "fr", "words": "fais un document sur l'énergie solaire en France", "title": "L'énergie solaire en France",
+     "sections": ["Contexte", "Les panneaux photovoltaïques", "Les centrales solaires", "Budget", "Perspectives"],
+     "subject": ["solaire", "solar", "photovolta", "panneau", "panel", "centrale"]},
+    {"lang": "fr", "words": "rédige un dossier sur le vignoble de Bourgogne", "title": "Le vignoble de Bourgogne",
+     "sections": ["Les climats", "Les vendanges", "Les caves", "Chiffres clés"],
+     "subject": ["bourgogne", "burgundy", "vigne", "vignoble", "vineyard", "vendange", "harvest", "cave", "cellar",
+                 "wine", "vin"]},
+    {"lang": "fr", "words": "document sur le loup en France", "title": "Le loup en France",
+     "sections": ["Introduction", "Le retour du loup", "Les troupeaux et les bergers", "Le plan national", "Sources"],
+     "subject": ["loup", "wolf", "canis", "lupus", "troupeau", "berger", "shepherd", "sheep", "mouton"]},
+    {"lang": "en", "words": "write a document about the Roman Colosseum", "title": "The Roman Colosseum",
+     "sections": ["Overview", "The arena", "The gladiators", "Restoration works", "Summary"],
+     "subject": ["colosseum", "colosseo", "coliseum", "arena", "gladiator", "rome", "roman"]},
+    {"lang": "en", "words": "write a report on coral reefs", "title": "Coral reefs",
+     "sections": ["Background", "Reef fish", "Coral bleaching", "Recommendations"],
+     "subject": ["coral", "reef", "fish", "bleach"]},
+    {"lang": "en", "words": "make a document about electric trains in Europe", "title": "Electric trains in Europe",
+     "sections": ["Overview", "High-speed lines", "Night trains", "Timeline", "Next steps"],
+     "subject": ["train", "rail", "tgv", "ice", "locomotive", "station", "night", "speed"]},
+    {"lang": "en", "words": "write a document about lighthouses of Brittany", "title": "Lighthouses of Brittany",
+     "sections": ["Introduction", "The Ar-Men lighthouse", "Keepers and their work", "Visiting"],
+     "subject": ["lighthouse", "phare", "brittany", "bretagne", "men", "keeper"]},
+    # working documents: no photograph expected
+    {"lang": "fr", "words": "rédige une note de cadrage pour un projet de CRM", "title": "Note de cadrage CRM",
+     "sections": ["Objectifs", "Périmètre", "Planning", "Risques"], "subject": [], "photo": False},
+    {"lang": "fr", "words": "rédige le compte rendu de la réunion budget", "title": "Compte rendu : réunion budget",
+     "sections": ["Participants", "Décisions", "Actions"], "subject": [], "photo": False},
+    {"lang": "fr", "words": "écris une lettre de résiliation d'abonnement", "title": "Résiliation de l'abonnement",
+     "sections": ["Objet", "Demande"], "subject": [], "photo": False},
+    {"lang": "en", "words": "write a business proposal for a website redesign", "title": "Website redesign proposal",
+     "sections": ["Goals", "Scope", "Budget", "Timeline"], "subject": [], "photo": False},
+]
+
+
+def run_docs(docs: list[dict], plan: bool) -> list[dict]:
+    """Each document as production adopts it (convert.from_tool, finish_doc, then — with ``plan`` — the picture
+    plan and the real search, ``images.finder`` as the chat builds it); ``plan`` False is the path before."""
+    import httpx
+
+    from birds.canvas import convert, images, pictures, turn
+    from birds.harness import Config
+    from birds.harness import office_media as om
+
+    proxied = bool(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy"))
+    cfg = Config(workspace=Path("."), audit_file=None, pin_dns=not proxied,
+                 search_contact=os.environ.get("BIRD_CONTACT") or "https://www.askbird.io")  # fmt: skip
+    rows = []
+    for c in docs:
+        args = {"title": c["title"], "sections": [{"heading": h, "content": "Texte de la section."}
+                                                  for h in c["sections"]]}  # fmt: skip
+        doc = convert.from_tool("make_document", args, c["lang"])
+        turn.finish_doc(doc, "doc", c["words"], c["lang"], [])
+        client = (
+            httpx.Client(follow_redirects=False) if proxied else httpx.Client(trust_env=False, follow_redirects=False)
+        )
+        t0 = time.monotonic()
+        planned = pictures.plan(doc, c["lang"]) if plan else 0
+        until = time.monotonic() + 20.0  # turn.IMAGE_SECONDS
+        found = images.resolve(doc, images.finder("server", fetch=om.Fetcher(client, cfg), deadline=until,
+                                                  lang=c["lang"]), limit=turn.IMAGE_LIMIT, deadline=until)  # fmt: skip
+        if plan:
+            pictures.prune(doc)
+            found = [e for e in found if e["id"] in (doc.get("media") or {})]
+        client.close()
+        pics = []
+        for e in found:
+            j = judge_row({"subject": c["subject"]}, e)
+            pics.append({"query": e.get("query"), "header": (doc.get("cover") or {}).get("media") == e["id"],
+                         **{k: j.get(k) for k in ("free", "relevant", "title", "licence", "credit", "bank")},
+                         "source": bool(str(e.get("source") or "").startswith("https://"))})  # fmt: skip
+        rows.append({"title": c["title"], "lang": c["lang"], "photo": c.get("photo", True),
+                     "template": doc.get("template"), "planned": planned, "pictures": len(pics),
+                     "header": any(p["header"] for p in pics), "seconds": round(time.monotonic() - t0, 1),
+                     "pics": pics})  # fmt: skip
+        r = rows[-1]
+        print(f"{r['pictures']}/{planned} pictures{' +header' if r['header'] else ''} {r['seconds']:5.1f}s "
+              f"{c['title'][:40]:40} " + " | ".join(("ok:" if p["relevant"] and p["free"] else "BAD:") +
+                                                    str(p["title"])[:28] for p in pics), flush=True)  # fmt: skip
+    return rows
+
+
+def summary_docs(rows: list[dict]) -> dict:
+    photo = [r for r in rows if r["photo"]]
+    pics = [p for r in photo for p in r["pics"]]
+    secs = sorted(r["seconds"] for r in photo)
+    return {"documents": len(rows), "photo_documents": len(photo),
+            "with_a_picture": sum(1 for r in photo if r["pictures"]),
+            "with_a_header": sum(1 for r in photo if r["header"]),
+            "pictures": len(pics), "pictures_per_document": round(len(pics) / max(1, len(photo)), 2),
+            "planned": sum(r["planned"] for r in photo),
+            "free": sum(1 for p in pics if p["free"]), "on_subject": sum(1 for p in pics if p["relevant"]),
+            "credited_with_source": sum(1 for p in pics if p["credit"] and p["licence"] and p["source"]),
+            "working_documents_left_alone": f"{sum(1 for r in rows if not r['photo'] and not r['pictures'])}/"
+                                            f"{sum(1 for r in rows if not r['photo'])}",
+            "median_s": secs[len(secs) // 2] if secs else None, "max_s": secs[-1] if secs else None}  # fmt: skip
+
+
 def fold(text: str) -> str:
     text = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode("ascii").lower()
     return re.sub(r"[^a-z0-9]+", " ", text)
@@ -181,6 +294,9 @@ def judge_row(case: dict, media: dict | None) -> dict:
             "w": media.get("w"), "h": media.get("h")}  # fmt: skip
 
 
+NO_LANG = False
+
+
 def run_local(cases: list[dict]) -> list[dict]:
     import httpx
 
@@ -199,8 +315,9 @@ def run_local(cases: list[dict]) -> list[dict]:
         t0 = time.monotonic()
         with images.tracing() as log:
             try:
+                # NO_LANG: the chat's finder until 30/11 never passed the language on (no head-noun fallback)
                 m = images.search_web(c["q"], om.Fetcher(client, cfg), [], "w1", deadline=time.monotonic() + 12,
-                                      lang=c["lang"])  # fmt: skip
+                                      lang="" if NO_LANG else c["lang"])  # fmt: skip
             except TypeError:  # the measure « before »: search_web had no lang
                 m = images.search_web(c["q"], om.Fetcher(client, cfg), [], "w1", deadline=time.monotonic() + 12)
         client.close()
@@ -314,7 +431,22 @@ def main() -> int:
     ap.add_argument("--refuse-host", action="append", default=[],
                     help="--local: picture hosts refused as the hosting provider sees them (e.g. staticflickr.com)")
     ap.add_argument("--out", help="write the JSON measure here")
+    ap.add_argument("--no-lang", action="store_true",
+                    help="--local: as the chat searched until 30/11/2026 (the language was not passed to the search)")
+    ap.add_argument("--docs", choices=["before", "after"],
+                    help="the fixed documents (make_document): pictures per document, before / after the picture plan")
     a = ap.parse_args()
+    if a.docs:
+        rows = run_docs(DOCS, a.docs == "after")
+        out = {"date": time.strftime("%Y-%m-%d %H:%M"), "where": "local", "docs": a.docs,
+               "summary": summary_docs(rows), "rows": rows}  # fmt: skip
+        print(json.dumps(out["summary"], ensure_ascii=False, indent=1))
+        if a.out:
+            Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(a.out).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        return 0
+    global NO_LANG
+    NO_LANG = a.no_lang
     cases = [c for c in CASES if not a.only or re.search(a.only, c["q"], re.I)]
     if not a.local and not a.url:
         ap.error("--local or --url")

@@ -1458,7 +1458,7 @@ function renderError(turn, isLast) {
     hosted &&
     !!state.health?.local_bird &&
     activeMode() !== "local" &&
-    (calm || ["rate_limited", "unreachable", "timeout", "server"].includes(code));
+    (calm || ["rate_limited", "quota_reached", "unreachable", "timeout", "server"].includes(code));
   return h(
     "div",
     {
@@ -1496,7 +1496,7 @@ function renderError(turn, isLast) {
           "data-act": "try-demo",
         }),
       localWay &&
-        button(down || code === "rate_limited" ? "btn-primary btn-small" : "btn-outline btn-small", "monitor",
+        button(down || code === "rate_limited" || code === "quota_reached" ? "btn-primary btn-small" : "btn-outline btn-small", "monitor",
           t("error.uselocal"), () => handlers.onUseLocal?.(turn), { "data-act": "use-local" }),  // prettier-ignore
       isLast &&
         calm &&

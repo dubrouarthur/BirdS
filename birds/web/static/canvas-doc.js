@@ -150,8 +150,10 @@ export function docView(a, doc, api) {
       ),
     );
   const front = [];
-  if (lk.cover) front.push(coverPage(doc, lk, api));
-  const head = !lk.cover && !lk.letter ? compactHead(doc, lk, api) : null;
+  // the header picture (doc.cover): above the title on the cover page or the compact head; a letter has none
+  const hero = lk.letter ? null : api.headerPicture?.(a, doc) || null;
+  if (lk.cover) front.push(coverPage(doc, lk, api, hero));
+  const head = !lk.cover && !lk.letter ? compactHead(doc, lk, api, hero) : null;
   const toc = lk.toc ? tocBox(tocRows) : null;
   const root = h("div", {
     class: `cv-doc cv-tpl-${lk.template}${lk.letter ? " is-letter" : ""}`,
@@ -237,10 +239,11 @@ function caption(n, text, meta) {
   );
 }
 
-function coverPage(doc, lk, api) {
+function coverPage(doc, lk, api, hero = null) {
   return h(
     "section",
-    { class: "cv-a4 cv-a4-cover", "aria-label": t("cv.cover") },
+    { class: `cv-a4 cv-a4-cover${hero ? " has-hero" : ""}`, "aria-label": t("cv.cover") },
+    hero,
     h(
       "div",
       { class: "cv-cover-in" },
@@ -253,10 +256,11 @@ function coverPage(doc, lk, api) {
   );
 }
 
-function compactHead(doc, lk, api) {
+function compactHead(doc, lk, api, hero = null) {
   return h(
     "header",
     { class: "cv-doc-head" },
+    hero,
     h("p", { class: "cv-kicker", text: lk.name }),
     api.editable("h3", "cv-doc-title", doc.title, "title", { label: t("cv.edit.title") }),
     doc.subtitle ? api.editable("p", "cv-doc-sub", doc.subtitle, "subtitle") : null,

@@ -2927,7 +2927,7 @@ class HarnessBackend:
                 return
             if run.stop_reason != "confirm":
                 canvas_web.adopt_files(run, ctx, run.lang or lang, words,  # a trained tool's file: also in the canvas
-                                       request.canvas)  # fmt: skip
+                                       request.canvas, agent=agent)  # with its pictures (header, figures)
             report = run.report or {}
             previews = iter(
                 written_preview(s.tool, s.arguments, getattr(s, "info", None))

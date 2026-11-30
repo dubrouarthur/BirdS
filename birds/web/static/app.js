@@ -27,6 +27,16 @@ import {
 } from "./core.js";
 import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
 import { errorText, retryAfter } from "./errors.js";
+import {
+  clearQuotaStop,
+  quotaEvent,
+  quotaNudge,
+  quotaRefused,
+  quotaStop,
+  renderQuota,
+  setQuota,
+  setQuotaHandlers,
+} from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
 import { wire as wireRich } from "./richcode.js";
 import {
   editUser,
@@ -1286,6 +1296,7 @@ function pendingConfirm() {
 }
 
 function updateComposer() {
+  renderQuota(); // the day's quota: a line when close to the limit, a card at the limit (quota.js)
   const el = input();
   const text = el.value;
   const send = $("btn-send");
@@ -2088,6 +2099,7 @@ async function testEndpoint(forMode) {
 }
 
 function httpMessage(status, detail) {
+  if (detail?.code === "quota_reached") return t("error.quota_reached"); // the day's quota, not the minute's
   // a 429 from our server, the Vercel gateway or a proxy: the same words, whatever its body (SYS-06)
   if (status === 429) return t("error.rate_limited");
   const code = detail?.code || "";
@@ -2457,9 +2469,13 @@ async function runTurn(turn, extra = {}) {
       } catch {
         /* not JSON */
       }
+      // the day's quota has its own code and card (quota.js): no countdown, no automatic resend
+      const quotaHit = response.status === 429 && detail?.code === "quota_reached";
+      if (quotaHit) quotaRefused(detail, response.headers);
       turn.error = {
-        code:
-          response.status === 429
+        code: quotaHit
+          ? "quota_reached"
+          : response.status === 429
             ? "rate_limited"
             : detail?.code || `http_${response.status}`,
         message: httpMessage(response.status, detail),
@@ -2468,7 +2484,7 @@ async function runTurn(turn, extra = {}) {
           .filter(Boolean)
           .join(" · "),
       };
-      if (response.status === 429)
+      if (response.status === 429 && !quotaHit)
         // a countdown from Retry-After, then the message goes again on its own (announced)
         turn.error.retryAt =
           Date.now() +
@@ -2490,7 +2506,9 @@ async function runTurn(turn, extra = {}) {
       const { value: event, done } = await events.next();
       if (done) break;
       if (event.type === "done") finished = true;
-      else if (event.type === "final") {
+      else if (event.type === "quota") {
+        if (turn.mode === "server") quotaEvent(event); // what is left today; a refund or supplement ticket
+      } else if (event.type === "final") {
         // the answer and its receipt are in: the turn ends here for the user, late events follow (readLate)
         finished = true;
         late = Array.isArray(event.pending) && event.pending.length > 0;
@@ -2635,7 +2653,25 @@ async function runTurn(turn, extra = {}) {
   }
 }
 
-function send(text) {
+/** The day's quota refused a message that was just sent (another tab used the last ones, or the cap of the
+ *  network): the message goes back to the box with its files, the card above it says when Bird online returns. */
+function unsendForQuota(conv, turn, content, images, docs) {
+  if (turn.error?.code !== "quota_reached") return;
+  const n = conv.turns.length;
+  if (conv.turns[n - 1] !== turn || conv.turns[n - 2]?.role !== "user") return;
+  conv.turns.splice(n - 2, 2);
+  for (const a of docs) a.sent = false;
+  if (state.conv === conv) {
+    if (!input().value.trim()) input().value = content;
+    if (!pending.images.length) pending.images = images;
+    autosize();
+    renderChat();
+    updateComposer();
+  }
+  saveConv(conv);
+}
+
+function send(text, opts = {}) {
   const images = readyImages();
   let content = String(text ?? "").trim();
   if (!content && images.length) content = t("att.img.default");
@@ -2648,7 +2684,10 @@ function send(text) {
     (state.conv.attachments || []).some((a) => a.lost) // attach it again or remove it first (the pill says so)
   )
     return;
+  // the day's quota is used up: nothing is sent, the message and its files stay in the box (quota.js)
+  if (activeMode() === "server" && quotaStop()) return quotaNudge();
   const conv = state.conv;
+  const edited = !!state.editing;
   const prev = conv.turns[conv.turns.length - 1];
   if (prev?.status === "plan" && prev.crewPlan) {
     prev.crewPlan.status = "declined"; // a new message instead of « Lancer »: the plan is set aside
@@ -2666,6 +2705,7 @@ function send(text) {
   }
   if (!conv.turns.length) conv.title = autoTitle(content);
   const turn = newAssistantTurn();
+  if (opts.agent) turn.agent = opts.agent; // « Envoyer en mode simple »
   const newDocs = conv.attachments.filter((a) => !a.sent && !a.lost);
   conv.turns.push(
     {
@@ -2700,7 +2740,9 @@ function send(text) {
   scrollToEnd(true);
   announce(t("live.sent"));
   afterSend();
-  runTurn(turn, payload.length ? { images: payload } : {});
+  runTurn(turn, payload.length ? { images: payload } : {}).then(() => {
+    if (!edited) unsendForQuota(conv, turn, content, images, newDocs);
+  });
 }
 
 const sentImages = new WeakMap(); // user turn -> the images it sent (in memory only), for a regenerate or an edit
@@ -3697,6 +3739,7 @@ async function loadHealth() {
     return;
   }
   state.health = health;
+  setQuota(health.quota); // the day's quota of a visitor without an account, or none
   showBanner("");
   if (state.prefs.mode === "demo" && state.health?.modes?.server) {
     // a real model is connected: the demo is gone, whatever an earlier visit stored
@@ -3760,6 +3803,14 @@ async function init() {
     () => lazy.mods.canvas?.close(),
   );
   installRouting(); // Bird local: in its mode, the page's /api/ calls go to the user's machine
+  setQuotaHandlers({
+    localOffered: () => localOffered() && activeMode() !== "local",
+    onUseLocal: () => useLocalNow(),
+    onSimple: () => {
+      clearQuotaStop();
+      send(input().value, { agent: "off" });
+    },
+  });
   setHandlers({
     onConfirm: answerConfirm,
     onRegenerate: (turn) => regenerate(state.conv.turns.indexOf(turn)),

@@ -156,6 +156,41 @@ Les facteurs ADEME sont en cycle de vie (appareil, réseau, centres de données)
 - `/files/{nom}` n'accepte qu'un nom simple (lettres, chiffres, `. _ -`) situé dans le dossier des fichiers générés.
 - Une action soumise à validation ouvre une fenêtre Autoriser / Refuser ; Échap, l'arrêt ou cinq minutes sans réponse valent refus. Bird n'envoie jamais de mail : il prépare un brouillon à copier.
 
+## Quota quotidien sans compte
+
+Détail : `docs/QUOTAS.md`. Sur le modèle hébergé d'un déploiement en ligne, un visiteur sans compte dispose d'un nombre
+de messages et de missions du Mode Agent par jour. Jamais en mode démo, sur l'endpoint de l'utilisateur, en Bird local
+ni en mode sécurisé. Le compteur du jour voyage dans un cookie signé (`bird_q`, `HttpOnly`, `SameSite=Strict`,
+`Path=/api`, effacé à minuit) : aucune base. Un magasin partagé optionnel (Upstash Redis, API REST) borne ce qu'on
+gagne à vider ses cookies.
+
+| Variable                                                                                   | Défaut         | Rôle                                                                                       |
+| ------------------------------------------------------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------ |
+| `BIRD_ANON_DAILY_MESSAGES`                                                                 | `50`           | messages par jour et par navigateur ; `0` = pas de plafond                                 |
+| `BIRD_ANON_DAILY_AGENT`                                                                    | `5`            | missions du Mode Agent par jour ; `0` = pas de sous-plafond                                |
+| `BIRD_ANON_IP_FACTOR`                                                                      | `10`           | avec le magasin : plafond par adresse = facteur × plafond navigateur ; `0` = aucun         |
+| `BIRD_QUOTA_TZ`                                                                            | `Europe/Paris` | fuseau de la remise à zéro (minuit)                                                        |
+| `BIRD_RELAY_DAILY`                                                                         | `300`          | recherches relayées par jour et par adresse (`/api/search/relay`, Bird local) ; `0` = aucun |
+| `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (ou `KV_REST_API_URL` + `KV_REST_API_TOKEN`) | absents | active le compteur partagé (HTTPS seulement)                                               |
+
+- Les deux plafonds à `0` : pas de quota. Clé de signature éphémère (ni `BIRD_SIGNING_SECRET`, ni clé d'API, ni code
+  d'accès, ni identifiant de déploiement) : pas de quota non plus, et une ligne de journal le dit
+  (`{"event": "quota", "state": "off", "why": "ephemeral_signing"}`). Un `Settings()` construit dans le code n'a pas de
+  quota ; `Settings.from_env()` applique les valeurs par défaut ci-dessus sur le déploiement hébergé (Vercel) seulement :
+  son propre serveur n'a aucun plafond tant qu'il n'en demande pas.
+- Limite atteinte : `429` avec le code `quota_reached` (distinct de `rate_limited`), `Retry-After` jusqu'à la remise à
+  zéro, `RateLimit-Limit` / `RateLimit-Remaining` / `RateLimit-Reset`, et `detail.quota`
+  (`scope` = `messages` | `agent` | `address`).
+- `/api/health` porte `quota` (`messages` et `agent` : `limit`, `remaining` ; `warn_at`, `reset_at`, `reset_in`), ou
+  `null` quand aucun quota ne s'applique. `POST /api/quota` renvoie `{"quota", "applied"}` et applique un ticket
+  (`{"ticket": "…"}`) émis dans le flux de `/api/chat` : remboursement d'un tour en erreur côté serveur, mission d'une
+  équipe décidée en « auto ».
+- Interface (`quota.js`, `quota-data.js`, `quota-i18n.js`) : rien loin de la limite ; « Encore 5 messages
+  aujourd'hui. » sous la zone de saisie à l'approche ; à la limite, une carte au-dessus de la zone de saisie avec
+  l'heure de retour et « Passer sur Bird local · bêta ». Le message non envoyé reste dans la zone de saisie.
+- Tests : `tests/test_quota.py`, `tests/test_quota_api.py`, `tests/js/quota.test.mjs`,
+  `node tests/e2e/quota.spec.js` (lance `tests/fixtures/quota_server.py`).
+
 ## Limites connues
 
 - Pas d'authentification ni de comptes : à n'exposer que sur une machine ou un réseau de confiance.

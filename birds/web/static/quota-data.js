@@ -1,0 +1,84 @@
+// The day's quota of a visitor without an account, as the page sees it (docs/QUOTAS.md). Pure: tests/js/quota.test.mjs.
+// The server decides everything (the day, the caps, what is left); the page only shows it and avoids a request it
+// knows will be refused.
+
+const count = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : null);
+const cap = (c) => {
+  const limit = count(c?.limit);
+  const remaining = count(c?.remaining);
+  return limit && remaining !== null ? { limit, remaining: Math.min(limit, remaining) } : null;
+};
+
+/** The page's state from the server's object (/api/health « quota », the stream's event, POST /api/quota, a 429's
+ *  detail). null: no quota applies. `scope`: the cap a 429 just named ("messages" | "agent" | "address"). */
+export function quotaState(raw, now = Date.now(), scope = null) {
+  if (!raw || typeof raw !== "object") return null;
+  const messages = cap(raw.messages);
+  const agent = cap(raw.agent);
+  if (!messages && !agent) return null;
+  const resetIn = count(raw.reset_in) ?? 0;
+  const resetAt = (count(raw.reset_at) ?? 0) * 1000;
+  return {
+    messages,
+    agent,
+    warnAt: count(raw.warn_at) ?? 0,
+    // the instant shown (« à minuit »): the server's, formatted in the visitor's zone, whatever the device clock says
+    resetAt: resetAt || now + resetIn * 1000,
+    // when to ask again: counted from now on this device's clock, so a wrong clock does not move it
+    dueAt: now + (resetIn || 60) * 1000,
+    stop: ["messages", "agent", "address"].includes(scope || raw.scope) ? scope || raw.scope : null,
+  };
+}
+
+/** A 429 without a readable body (a proxy rewrote it): the RateLimit-* and Retry-After headers still say enough. */
+export function quotaFromHeaders(get, now = Date.now()) {
+  const num = (name) => {
+    const v = String(get(name) ?? "").trim();
+    return /^\d+$/.test(v) ? Number(v) : null;
+  };
+  const limit = num("ratelimit-limit");
+  const wait = num("ratelimit-reset") ?? num("retry-after");
+  if (!limit || wait === null) return null;
+  return quotaState(
+    {
+      messages: { limit, remaining: num("ratelimit-remaining") ?? 0 },
+      reset_in: wait,
+      reset_at: Math.floor(now / 1000) + wait,
+    },
+    now,
+    "messages",
+  );
+}
+
+/** Why a new message cannot go ("messages" | "address"), or null. An agent cap never blocks a message. */
+export function quotaBlocks(q) {
+  if (!q) return null;
+  if (q.stop === "address") return "address";
+  return q.messages && q.messages.remaining <= 0 ? "messages" : null;
+}
+
+/** No Mode Agent mission left today (the turn then runs as a simple one). */
+export const agentSpent = (q) => !!q?.agent && q.agent.remaining <= 0;
+
+/** The discreet line near the message box: nothing far from the limit, « Encore N messages » when close. */
+export function leftLine(q) {
+  const left = q?.messages?.remaining;
+  if (!q?.messages || left <= 0 || left > q.warnAt) return null;
+  return left === 1 ? { key: "quota.left.one", n: 1 } : { key: "quota.left.many", n: left };
+}
+
+/** The day is over on the server: the state is to be asked again. */
+export const quotaDue = (q, now = Date.now()) => !!q && now >= q.dueAt;
+
+/** « à minuit » / « à 18:00 »: the reset, in the visitor's own zone (`timeZone` only for the tests). */
+export function resetWhen(resetAt, lang = "fr", timeZone = undefined) {
+  const parts = new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "fr-FR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    ...(timeZone ? { timeZone } : {}),
+  }).formatToParts(new Date(resetAt));
+  const pick = (type) => parts.find((p) => p.type === type)?.value || "00";
+  const time = `${pick("hour")}:${pick("minute")}`;
+  return time === "00:00" ? { key: "quota.when.midnight" } : { key: "quota.when.time", time };
+}
