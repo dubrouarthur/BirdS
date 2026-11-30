@@ -189,6 +189,128 @@ def calendar(text: str, lang: str = "fr", today: date | None = None) -> Intent |
     return Intent("work_calendar", {"period": period, "zone": zone}, keep_web=False)
 
 
+# ---------------------------------------------------------------- school holidays (work_calendar, ``school``)
+
+_SCHOOL = re.compile(r"\bvacances\s+scolaires?\b|\bcong[ée]s\s+scolaires\b|\bcalendrier\s+scolaire\b|"
+                     r"\bschool\s+(?:holidays?|vacations?|breaks?|calendar|term\s+dates)\b|\bhalf[- ]term\b|"
+                     r"\brentr[ée]e\s+(?:scolaire|des\s+classes)\b|\bp[ée]riodes?\s+de\s+vacances\b|"
+    r"\bvacances\b[^.?!]{0,20}\bzones?\s+[ABCabc]\b", re.I)  # fmt: skip
+# a named break: (words, month it falls in)
+_BREAKS = (
+    (r"toussaint|autumn\s+(?:half[- ]term|break|holidays?)|october\s+(?:break|holidays?)", 10),
+    (r"no[ëe]l|christmas", 12),
+    (r"f[ée]vrier|hiver|winter|february|ski", 2),
+    (r"printemps|p[âa]ques|spring|easter|avril|april", 4),
+    (r"ascension", 5),
+    (r"[ée]t[ée]|grandes\s+vacances|summer|juillet|ao[uû]t|july|august|rentr[ée]e", 7),
+)
+_BREAK = re.compile(r"\b(?:vacances\s+(?:de\s+(?:la\s+)?|d'|du\s+)?(?:" + "|".join(b for b, _ in _BREAKS) + r")|"
+                    r"grandes\s+vacances|pont\s+de\s+l'ascension|rentr[ée]e(?:\s+scolaire|\s+des\s+classes)?|"
+                    r"(?:christmas|easter|winter|spring|summer|february|autumn|october)\s+(?:school\s+)?"
+                    r"(?:holidays?|break|vacation))\b", re.I)  # fmt: skip
+_ZONE_LETTERS = re.compile(r"\bzones?\s+([ABCabc])\b((?:\s*(?:,|et|and|&|/|ou|or)\s*(?:zone\s+)?[ABCabc]\b)*)")
+_ACADEMIE = re.compile(r"\bacad[ée]mie\s+(?:de\s+|d')?([A-ZÀ-Ý][\w'-]+(?:[- ][A-ZÀ-Ý][\w'-]+)?)")
+# not dates: a trip, an activity, the user's own balance of leave, a piece of writing about the holidays
+_SCHOOL_NOT = re.compile(r"\b(?:o[uù]\s+partir|destinations?|id[ée]es?|activit[ée]s?|que\s+faire|occuper|stages?|"
+                         r"colonies?|s[ée]jours?|h[ôo]tels?|locations?|voyages?|billets?|trains?|vols?|"
+                         r"where\s+to\s+go|things\s+to\s+do|ideas?|trips?|travel|solde|reste-t-il|reste\s+t\s+il|je\s+pars|"
+                         r"nous\s+partons|on\s+part|partir\s+(?:en|au|à|a)\b|"
+                         r"me\s+reste|left|balance|devoirs|homework|cahier|garde\s+d'enfants?|babysit\w*)\b", re.I)  # fmt: skip
+_WHEN = re.compile(r"\b(?:quand|dates?|when|c'est\s+quand|[àa]\s+quelle\s+date|commencent|finissent|"
+                   r"reprise|reprennent|jusqu'(?:à|au)\s+quand|zones?\s+[abc]\b|acad[ée]mie)\b", re.I)  # fmt: skip
+
+
+# school days and the day classes resume (« ont-ils classe le 1er mars ? », « reprise des cours »)
+_CLASS = re.compile(r"\b(?:ont|a|ai|avons|avez)[- ](?:t[- ])?(?:ils|elles|on|il|elle)?\s*(?:classe|cours|[ée]cole)\b|"
+                    r"\bpas\s+(?:de\s+)?(?:classe|cours|d'[ée]cole)\b|\breprise\s+des\s+cours\b|"
+                    r"\breprennent\s+les\s+cours\b|\bjours?\s+de\s+classe\b|\bschool\s+days?\b|"
+                    r"\bback\s+to\s+school\b", re.I)  # fmt: skip
+
+
+def school_cue(text: str) -> bool:
+    """Looser than ``school_words``: any word of the school calendar (a named break, classes, the start of the year),
+    for the router's checks (the model decides; the parser above stays strict)."""
+    t = _clean(text)
+    return bool(school_words(t) or _BREAK.search(t) or _CLASS.search(t))
+
+
+def school_words(text: str) -> bool:
+    """The words name the school calendar (school holidays, a named break with a zone, the start of the year)."""
+    t = _clean(text)
+    return bool(_SCHOOL.search(t) or (_BREAK.search(t) and (_ZONE_LETTERS.search(t) or _ACADEMIE.search(t))))
+
+
+def _school_zone(t: str) -> str:
+    """The ``school`` argument from the user's words: « B », « A, B, C », « Corse », an academy; default A, B, C."""
+    from birds.harness.tools.opendata import school
+
+    m = _ZONE_LETTERS.search(t)
+    if m:
+        letters = [m.group(1).upper()] + [x.upper() for x in re.findall(r"\b([ABCabc])\b", m.group(2) or "")]
+        return ", ".join(dict.fromkeys(letters))
+    m = _ACADEMIE.search(t)
+    if m and school.zones_of(m.group(1))[1]:
+        return school.zones_of(m.group(1))[1]
+    f = cal.fold(t)
+    for w in sorted(school._ZONE_WORDS, key=len, reverse=True):
+        if len(w) < 4 or school._ZONE_WORDS[w] == "ABC":
+            continue
+        if re.search(r"(?<![\w-])" + re.escape(w) + r"(?![\w-])", f):
+            return school.zone_label(school._ZONE_WORDS[w], "fr")
+    for w in sorted(school._ACADEMY_WORDS, key=len, reverse=True):
+        wf = cal.fold(w)
+        if len(wf) >= 4 and re.search(
+            r"(?<![\w-])(?:a|de|d'|en|sur|pour|academie de)\s+" + re.escape(wf) + r"(?![\w-])", f
+        ):
+            return school._ACADEMY_WORDS[w]
+    return "A, B, C"
+
+
+def school_holidays(text: str, lang: str = "fr", today: date | None = None) -> Intent | None:
+    """« vacances de février zone B », « vacances scolaires 2026-2027 », « prochaines vacances scolaires à Rennes »,
+    « le 22 février 2027, c'est les vacances en zone C ? », « quand sont les vacances de Pâques ? »."""
+    today = today or cal.today_paris()
+    t = _clean(text)
+    if not t or len(t) > 220 or _DELIVERABLE.search(t) or _HOWTO.search(t) and not _WHEN.search(t):
+        return None
+    strong, brk = _SCHOOL.search(t), _BREAK.search(t)
+    if not (strong or brk) or _SCHOOL_NOT.search(t):
+        return None
+    if not strong and not (_ZONE_LETTERS.search(t) or _ACADEMIE.search(t) or re.search(
+            r"\b(?:quand|when)\b.{0,30}\bvacances\b|\bvacances\b.{0,40}\b(?:commencent|finissent|c'est\s+quand)\b|"
+            r"\bdates?\s+des\s+vacances\b|\bdate\s+de\s+la\s+rentr[ée]e\b|\brentr[ée]e\s+scolaire\b", t, re.I)):  # fmt: skip
+        return None  # « je pars en vacances de Noël » is a trip, not a calendar ask
+    zone = _school_zone(t)
+    sy = re.search(r"\b((?:19|20)\d\d)\s*[-/]\s*((?:19|20)\d\d|\d\d)\b", t)
+    dm = _RX_DATE.search(t)
+    year_m = _RX_YEAR.search(t)
+    period = "prochaines"  # no date: the holidays under way and the next ones
+    if sy and int(sy.group(2)[-2:]) == (int(sy.group(1)) + 1) % 100:
+        period = f"{sy.group(1)}-{int(sy.group(1)) + 1}"
+    elif dm and _iso(dm.group(0), today):
+        period = _iso(dm.group(0), today)
+    elif brk and not re.search(r"\bprochaines?\b|\bnext\b", t, re.I):
+        word = brk.group(0)
+        mo = next(m for b, m in _BREAKS if re.search(b, word, re.I)) if not re.search(
+            r"grandes\s+vacances|rentr", word, re.I) else 7  # fmt: skip
+        if re.search(r"pont\s+de\s+l'ascension", word, re.I):
+            mo = 5
+        y = int(year_m.group(1)) if year_m else (today.year if mo >= today.month else today.year + 1)
+        if not year_m and mo == today.month and mo != 7:
+            y = today.year
+        period = f"{y}-{mo:02d}"
+    else:
+        mm = _RX_MONTH_YEAR.search(t)
+        if mm and strong:
+            mo = cal._MONTH_WORDS.get(cal.fold(mm.group(1)))
+            y = int(mm.group(2)) if mm.group(2) else (int(year_m.group(1)) if year_m else
+                                                      (today.year if mo >= today.month else today.year + 1))  # fmt: skip
+            period = f"{y}-{mo:02d}"
+        elif year_m and not re.search(r"\bprochaines?\b|\bnext\b", t, re.I):
+            period = year_m.group(1)
+    return Intent("work_calendar", {"period": period, "school": zone}, keep_web=False)
+
+
 # ---------------------------------------------------------------- statistics (charts of real series)
 
 _CHART_CUE = re.compile(
@@ -241,6 +363,8 @@ def own_data(tool: str, text: str) -> bool:
     if tool == "get_statistics":
         return bool(_STATS_OWN.search(t)) and not _CREATIONS_ASK.search(t)
     if tool == "work_calendar":
+        if school_cue(t):  # « mes enfants sont en zone B » names the school calendar: only a balance is their own
+            return bool(_SCHOOL_NOT.search(t))  # a trip, an activity, the user's balance of leave
         return bool(_CAL_OWN.search(t))
     if tool == "find_tenders":
         return bool(_TENDER_OWN.search(t))
@@ -642,7 +766,7 @@ def detect(text: str, attached: bool = False, lang: str = "fr", today: date | No
     from birds.harness.plot_intents import plot  # the scientific grapher: a formula to draw comes first
 
     for fn in (lambda: plot(text, lang), lambda: papers(text, lang), lambda: tenders(text, lang),
-               lambda: calendar(text, lang, today),
+               lambda: school_holidays(text, lang, today), lambda: calendar(text, lang, today),
                lambda: route(text, lang), lambda: commune(text, lang), lambda: quote(text, lang), lambda: statistics(text, lang, today),
                lambda: entity(text, lang)):  # fmt: skip
         got = fn()

@@ -63,7 +63,8 @@ def test_catalogue_fits_its_token_budget_with_the_real_tokenizer():
     # 598 before, 665 with « card », 985 (FR) / 922 (EN) with the open-data modules too, 1 049 / 986 with the market
     # module (get_quote): a static prefix, kept in vLLM's cache
     # and 1 143 / 1 091 with the scientific grapher (plot_function, 29/11/2026)
-    # and 1 208 / 1 155 with the road routes (route_travel, 30/11/2026)
+    # and 1 208 / 1 155 with the road routes (route_travel, 30/11/2026), 1 213 / 1 157 with the school holidays
+    # (work_calendar « school », 30/11/2026)
     assert all(len(tok(catalog.text(lang))["input_ids"]) < 1225 for lang in ("fr", "en"))
 
 

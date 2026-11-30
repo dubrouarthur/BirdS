@@ -222,6 +222,12 @@ def args_ok(call, expect: dict) -> bool:
         if indicator_of(str(call.args.get("indicator", "")), loose=True) != want["indicator"]:
             return False
         want = {k: v for k, v in want.items() if k != "indicator"}
+    if call.tool == "work_calendar" and "school" in want:  # the same zones, whatever their spelling (B, zone B, Rennes)
+        from birds.harness.tools.opendata.school import zones_of
+
+        if set(zones_of(str(call.args.get("school") or ""))[0]) != set(zones_of(want["school"])[0]):
+            return False
+        want = {k: v for k, v in want.items() if k != "school"}
     if call.tool == "work_calendar" and "zone" in want:
         from birds.harness.tools.opendata.calendar import zone_of
 

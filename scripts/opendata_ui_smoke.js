@@ -15,7 +15,7 @@ const SHOTS = process.env.SHOTS || path.join(process.cwd(), "opendata-shots");
 const failures = [];
 
 const CASES = {
-  calendar: { ask: "jours fériés de mai 2027", sel: ".widget-calendar", source: /calendrier\.api\.gouv\.fr/, next: true },
+  calendar: { ask: "jours fériés de mai 2027", sel: ".widget-calendar", source: /calendrier\.api\.gouv\.fr/, next: true, ics: /DTSTART;VALUE=DATE:20270506\r\nDTEND;VALUE=DATE:20270507\r\nSUMMARY:Ascension/ },
   year: { ask: "quels sont les jours fériés en 2027 ?", sel: ".widget-calendar", source: /calendrier/, next: true },
   germany: { ask: "public holidays in Germany in 2027", sel: ".widget-calendar", source: /Nager/i, lang: "en" },
   entity: { ask: "c'est quoi l'Unesco ?", sel: ".widget-entity", source: /Wikip/ },
@@ -27,6 +27,12 @@ const CASES = {
   doi: { ask: "vérifie ce DOI 10.1038/nature14539", sel: ".widget-papers", source: /Crossref/ },
   commune: { ask: "code postal de Roubaix", sel: ".widget-commune", source: /geo\.api\.gouv\.fr/, next: true },
   address: { ask: "normalise cette adresse : 20 av de segur paris", sel: ".widget-commune", source: /Adresse/ },
+  // school holidays (work_calendar « school », data.education.gouv.fr) and their .ics export
+  school: { ask: "vacances de février zone B", sel: ".widget-calendar", source: /data\.education\.gouv\.fr/, next: true, ics: /SUMMARY:Vacances d'Hiver/ },
+  "school-year": { ask: "vacances scolaires 2026-2027", sel: ".widget-calendar", source: /data\.education\.gouv\.fr/, ics: /SUMMARY:Vacances de Noël \(Zone A\\, Zone B\\, Zone C\)/ },
+  "school-day": { ask: "le 22 février 2027, c'est les vacances en zone C ?", sel: ".widget-calendar", source: /data\.education\.gouv\.fr/ },
+  "school-en": { ask: "when are the school holidays in zone A?", sel: ".widget-calendar", source: /data\.education\.gouv\.fr/, lang: "en" },
+  "no-school-mail": { ask: "rédige un mail aux parents pour annoncer les vacances de la Toussaint", none: true },
   // near misses: the user's own figures, leave or bids, a bare J+N, a task on their text: no open-data card at all
   "no-invoice": { ask: "Calcule J+30 sur la facture du 3 décembre", none: true },
   "no-leave": { ask: "combien de jours ouvrés de congés me reste-t-il ?", none: true },
@@ -100,6 +106,13 @@ async function run(browser, name, c, width, scheme) {
     check(links >= 2, `${label}: source and licence linked (${links} links)`);
     await host.scrollIntoViewIfNeeded();
     await host.screenshot({ path: path.join(SHOTS, `${label}.png`) });
+    if (c.ics) {
+      // the .ics file is built in the browser (a Blob download): its text holds the card's own days
+      const [dl] = await Promise.all([page.waitForEvent("download"), host.locator('[data-act="ics"]').click()]);
+      const ics = fs.readFileSync(await dl.path(), "utf8");
+      check(/\.ics$/.test(dl.suggestedFilename()) && /^BEGIN:VCALENDAR/.test(ics) && c.ics.test(ics),
+        `${label}: .ics export holds the card's days (${dl.suggestedFilename()})`);
+    }
     if (c.next && width === 1280 && scheme === "light") {
       const chips = page.locator(".od-next-chip");
       check((await chips.count()) >= 2, `${label}: 2-3 next asks`);

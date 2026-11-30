@@ -870,7 +870,55 @@ OD_NEG = [  # (template id, text): the words of a card in writing, a how-to or t
     ("odn12", "les marchés publics que nous avons gagnés l'an dernier"),
     ("odne3", "translate to Spanish: bank holidays in France in 2027"),
     ("odne3", "rewrite this: GDP growth in Italy since 2010"), ("odne3", "how many leave days do I have left?"),
+    # school holidays as writing, a trip, an activity or a definition: never the school calendar (worded unlike the bench)
+    ("odn13", "écris un mot aux familles pour les vacances de printemps"),
+    ("odn13", "prépare une affiche pour la fermeture du centre pendant les vacances scolaires"),
+    ("odn14", "quelle destination au soleil pour les vacances d'hiver ?"),
+    ("odn14", "que faire avec des ados pendant les vacances de la Toussaint zone C ?"),
+    ("odn15", "pourquoi la France est-elle découpée en zones de vacances ?"),
+    ("odne4", "draft a message to parents about the Easter school holidays"),
+    ("odne4", "best ski resorts for the February school holidays"),
 ]  # fmt: skip
+# school holidays (work_calendar with « school »): (words, month), zones, school years, places (words, argument)
+OD_BREAKS = [("de février", "02"), ("d'hiver", "02"), ("de printemps", "04"), ("de Pâques", "04"),
+             ("de la Toussaint", "10"), ("de Noël", "12"), ("d'été", "07")]  # fmt: skip
+OD_BREAKS_EN = [("February", "02"), ("Easter", "04"), ("Christmas", "12"), ("summer", "07")]
+OD_SCHOOL_YEARS = ["2026-2027", "2027-2028", "2028-2029"]
+OD_SCHOOL_PLACES = [("à Rennes", "Rennes"), ("à Lyon", "Lyon"), ("à Toulouse", "Toulouse"), ("en Corse", "Corse"),
+                    ("en Guadeloupe", "Guadeloupe"), ("à La Réunion", "Réunion"), ("en zone C", "C"),
+                    ("académie de Nantes", "Nantes")]  # fmt: skip
+OD_SCHOOL_DAYS = [("22 février 2027", "2027-02-22"), ("12 avril 2027", "2027-04-12"), ("2 novembre 2027", "2027-11-02")]
+
+
+def school_holidays(rng):
+    """The school calendar on the holiday card: explicit years only (a date the model reads, never one it guesses)."""
+    for words, mm in OD_BREAKS:
+        for y in ("2027", "2028"):
+            for z in rng.sample(["A", "B", "C"], 2):
+                m = _m("work_calendar", period=f"{y}-{mm}", school=z)
+                yield "ods1", "fr", f"vacances {words} {y} zone {z}", None, _lab([m], native=m)
+            m = _m("work_calendar", period=f"{y}-{mm}", school="A, B, C")
+            yield "ods2", "fr", f"quand sont les vacances {words} {y} dans les trois zones ?", None, _lab([m], native=m)
+    for sy in OD_SCHOOL_YEARS:
+        m = _m("work_calendar", period=sy, school="A, B, C")
+        yield "ods3", "fr", f"vacances scolaires {sy}", None, _lab([m], native=m)
+        for z in ("A", "B", "C"):
+            m = _m("work_calendar", period=sy, school=z)
+            yield "ods4", "fr", f"calendrier scolaire {sy} zone {z}", None, _lab([m], native=m)
+        m = _m("work_calendar", period=sy, school="A, B, C")
+        yield "odse1", "en", f"French school holidays {sy}", None, _lab([m], native=m)
+    for words, arg in OD_SCHOOL_PLACES:
+        m = _m("work_calendar", period="prochaines", school=arg)
+        yield "ods5", "fr", f"prochaines vacances scolaires {words}", None, _lab([m], native=m)
+        yield "ods6", "fr", f"c'est quand les prochaines vacances {words} ?", None, _lab([m], native=m)
+    for words, iso in OD_SCHOOL_DAYS:
+        for z in rng.sample(["A", "B", "C"], 2):
+            m = _m("work_calendar", period=iso, school=z)
+            yield "ods7", "fr", f"le {words}, c'est les vacances en zone {z} ?", None, _lab([m], native=m)
+    for en, mm in OD_BREAKS_EN:
+        for z in ("A", "B"):
+            m = _m("work_calendar", period=f"2027-{mm}", school=z)
+            yield "odse2", "en", f"when are the {en} 2027 school holidays in zone {z}?", None, _lab([m], native=m)
 
 
 def opendata(rng):
@@ -1175,6 +1223,7 @@ FAMILIES = (
     false_triggers,
     followups,
     opendata,
+    school_holidays,
     finance,
     plot,
     routes,

@@ -42,6 +42,8 @@ def ground(call, text: str, context: str) -> str:
     from birds.harness.tools.opendata.places_fr import where as fr_where
 
     a, src = call.args, (text or "") + " " + (context or "")
+    if call.tool == "work_calendar" and str(a.get("school") or "").strip():
+        return _ground_school(a, src)
     if call.tool == "work_calendar":
         years = set(re.findall(r"\b(?:19|20)\d\d\b", src))
         got = re.match(r"((?:19|20)\d\d)", str(a.get("period", "")))
@@ -182,6 +184,32 @@ def near_grounded(value: str, src: str) -> bool:
     return bool(words) and all(any(near_twin(w, p) for p in pool) for w in words)
 
 
+def _ground_school(a: dict, src: str) -> str:
+    """School holidays: the user's words name the school calendar, and the zones the model wrote are theirs (or the
+    three zones of mainland France when they named none)."""
+    from birds.harness import opendata_intents as O
+    from birds.harness.tools.opendata import school
+    from birds.harness.tools.opendata.school_card import window
+
+    if not O.school_cue(src) and not re.search(r"\bvacances\b|\bschool\b|scolaire|\brentr[ée]e\b", src, re.I):
+        return "school holidays not in the user's words"
+    keys, _ = school.zones_of(str(a["school"]))
+    if not keys:
+        return "not a school zone"
+    want, _ = school.zones_of(O._school_zone(src))
+    if set(keys) != set(want) and not _grounded(str(a["school"]), src):
+        return "school zone not in the user's words"
+    years = set(re.findall(r"\b(?:19|20)\d\d\b", src))
+    got = re.match(r"((?:19|20)\d\d)", str(a.get("period", "")))
+    if got and years and got.group(1) not in years and str(int(got.group(1)) + 1) not in years:
+        return "year not in the user's words"
+    try:
+        window(str(a.get("period") or ""), date.today())
+    except Exception:
+        return "period is not a year, a school year, a month or a date"
+    return ""
+
+
 def _ground_quote(a: dict, src: str) -> str:
     """Each instrument the model wrote must be one the user's words name (a listed name, a ticker, a currency)."""
     from birds.harness.finance_intents import _fx_words
@@ -215,7 +243,8 @@ _CUES = {
     "work_calendar": re.compile(
         r"f[ée]ri|ouvr[ée]s?\b|ouvrables?|holiday|working\s+days?|business\s+days?|weekdays?|\bJ\s*\+\s*\d|"
         r"quel\s+jour|what\s+day|tombe|p[âa]ques|ascension|pentec[ôo]te|toussaint|no[ëe]l|armistice|assomption|"
-        r"easter|christmas|whit|calendrier|calendar|\bpont\b",
+        r"easter|christmas|whit|calendrier|calendar|\bpont\b|vacances|scolaire|school|rentr[ée]e|half[- ]term|"
+        r"\bzones?\s+[abc]\b|\bclasses?\b|reprise\s+des\s+cours|reprennent\s+les\s+cours",
         re.I,
     ),
     "lookup_entity": re.compile(r".", re.S),  # a proper name is enough (checked below)

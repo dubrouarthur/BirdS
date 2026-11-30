@@ -71,7 +71,49 @@ def _plot(w: dict, lang: str) -> str:
     return " ".join(out)
 
 
+def _span(p: dict, lang: str) -> str:
+    if p.get("open"):
+        return _t(lang, f"à partir du {_day(p['start'], lang)}", f"from {_day(p['start'], lang)}")
+    if p["start"] == p["last"]:
+        return _t(lang, f"le {_day(p['start'], lang)}", f"on {_day(p['start'], lang)}")
+    return _t(lang, f"du {_day(p['start'], lang)} au {_day(p['last'], lang)}",
+              f"from {_day(p['start'], lang)} to {_day(p['last'], lang)}")  # fmt: skip
+
+
+def _school(w: dict, lang: str) -> str:
+    """The first period to come (or the one of the date asked), its resume day and the leave that covers it."""
+    s = w["school"]
+    ps = s.get("periods") or []
+    multi = len(s.get("zones") or []) > 1
+    if w.get("mode") == "day" and w.get("day"):
+        d = w["day"]
+        inside = d.get("school") or []
+        if inside:
+            names = ", ".join(f"{x['name']}" + (f" ({x['zone']})" if multi else "") for x in inside)
+            return _t(lang, f"Oui : le {_day(d['d'], lang)} tombe pendant les vacances scolaires ({s['label']}) : "
+                            f"**{names}** [1].",
+                      f"Yes: {_day(d['d'], lang)} falls in the school holidays ({s['label']}): **{names}** [1].")  # fmt: skip
+        return _t(lang, f"Non : le {_day(d['d'], lang)} n'est pas pendant les vacances scolaires ({s['label']}) [1].",
+                  f"No: {_day(d['d'], lang)} is not in the school holidays ({s['label']}) [1].")  # fmt: skip
+    first = next((p for p in ps if p.get("status") != "past"), ps[0] if ps else None)
+    if first is None:
+        return _t(lang, "Aucune période de vacances sur cette période [1].", "No school holidays in this period [1].")
+    zs = ", ".join(first.get("zones") or [first["zone"]]) if multi else ""
+    resume = (_t(lang, f", reprise des cours le {_day(first['resume'], lang)}",
+                 f", classes resume on {_day(first['resume'], lang)}") if first.get("resume") else "")  # fmt: skip
+    leave = (_t(lang, f" ; {first['leave']} jours ouvrés à poser pour couvrir la période",
+                f"; {first['leave']} working days of leave cover it") if first.get("leave") else "")  # fmt: skip
+    more = len(ps) - 1
+    tail = (_t(lang, f" La fiche détaille les {more} autres périodes.", f" The card lists the {more} other periods.")
+            if more > 0 else "")  # fmt: skip
+    who = f" ({_t(lang, 'zone', 'zone')}{'s' if zs.count(',') else ''} {zs})" if zs else f" ({s['label']})"
+    return (f"**{first['name']}**{who} : {_span(first, lang)}{resume}{leave} [1].{tail}" if lang == "fr" else
+            f"**{first['name']}**{who}: {_span(first, lang)}{resume}{leave} [1].{tail}")  # fmt: skip
+
+
 def _calendar(w: dict, lang: str) -> str:
+    if w.get("school"):
+        return _school(w, lang)
     zone = (w.get("zone") or {}).get("label", "")
     hol = w.get("holidays") or []
     c = w.get("counts") or {}

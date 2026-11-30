@@ -161,14 +161,18 @@ MODULES: tuple[Module, ...] = (
     # ---- open data (birds/harness/tools/opendata): keyless public APIs, one card each, source and licence shown
     Module(
         "work_calendar", PREFILL, "opendata",
-        "jours fériés, jours ouvrés, date à N jours ouvrés (France, DOM, pays)",
-        "public holidays, working days, date N working days later (France, countries)",
+        "jours fériés, jours ouvrés, date à N jours ouvrés, vacances scolaires (France, DOM, pays)",
+        "public holidays, working days, date N working days later, French school holidays",
         {"period": Arg("str", True, fr="2027, 2027-05 ou 2027-04-20", en="2027, 2027-05 or 2027-04-20"),
          "zone": Arg("str", fr="zone ou pays (DE)", en="zone or country (DE)"),
-         "add_days": Arg("num", fr="jours ouvrés à ajouter", en="working days to add")},
+         "add_days": Arg("num", fr="jours ouvrés à ajouter", en="working days to add"),
+         "school": Arg("str", fr="vacances scolaires : A, B, C, Corse, DOM, académie",
+                       en="school holidays: A, B, C, Corse, overseas, academy")},
         (("jours fériés de mai 2027", {"period": "2027-05"}),
          ("public holidays in Germany in 2027", {"period": "2027", "zone": "DE"}),
-         ("J+30 ouvrés à partir du 2026-12-03", {"period": "2026-12-03", "add_days": 30})),
+         ("J+30 ouvrés à partir du 2026-12-03", {"period": "2026-12-03", "add_days": 30}),
+         ("vacances de février zone B", {"period": "2027-02", "school": "B"}),
+         ("vacances scolaires 2026-2027", {"period": "2026-2027", "school": "A, B, C"})),
     ),
     Module(
         "lookup_entity", PREFILL, "opendata",

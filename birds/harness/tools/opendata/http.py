@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+import zlib
 from urllib.parse import urlencode, urlsplit
 
 from birds.harness import geo, guard
@@ -46,6 +47,9 @@ HOSTS: dict[str, tuple[float, float]] = {
     "api.twelvedata.com": (0.3, 900.0),  # licensed feed, behind BIRD_TWELVEDATA_API_KEY (8 requests/min on Basic)
     "api.coingecko.com": (1.0, 300.0),  # keyless public API: IP-based quota, attribution required
     "data-api.ecb.europa.eu": (0.2, 6 * 3600.0),  # ECB Data Portal (EXR), free reuse with the source quoted
+    # school holidays (school.py): Opendatasoft Explore v2.1 of the Ministry of Education, keyless (Etalab 2.0);
+    # the calendar changes a few times a year at most
+    "data.education.gouv.fr": (0.3, 7 * DAY),
 }
 for _host, (_gap, _) in HOSTS.items():
     geo.INTERVALS.setdefault(_host, _gap)
@@ -131,6 +135,7 @@ def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: st
                 e.status, e.retry_after = int(m.group(1)), wait
             raise
     ctx.bytes_fetched = getattr(ctx, "bytes_fetched", 0) + len(body)
+    body = gunzip(body, max_bytes)
     if text:
         data = body.decode("utf-8", errors="replace")
     else:
@@ -142,6 +147,21 @@ def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: st
         empty = data in (None, "", [], {})
         geo.POLICY.put(key, data, miss_ttl if empty else (ttl or HOSTS[host][1]), disk)
     return data
+
+
+def gunzip(body: bytes, max_bytes: int = MAX_BYTES) -> bytes:
+    """A gzip body the transport left compressed (Opendatasoft serves gzip; httpx decodes it only when the
+    Content-Encoding header says so), inflated with the same size cap as the download: a bomb is refused."""
+    if body[:2] != b"\x1f\x8b":
+        return body
+    d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        out = d.decompress(body, max_bytes + 1)
+    except zlib.error as e:
+        raise ToolError("the service returned a damaged compressed answer") from e
+    if len(out) > max_bytes or d.unconsumed_tail:
+        raise ToolError("the service's answer is too large")
+    return out
 
 
 def cite(ctx, link: str) -> int:

@@ -3036,6 +3036,19 @@
 ],
 "total_count": 4
 },
+"https://calendrier.api.gouv.fr/jours-feries/metropole/2026.json": {
+"2026-01-01": "1er janvier",
+"2026-04-06": "Lundi de Pâques",
+"2026-05-01": "1er mai",
+"2026-05-08": "8 mai",
+"2026-05-14": "Ascension",
+"2026-05-25": "Lundi de Pentecôte",
+"2026-07-14": "14 juillet",
+"2026-08-15": "Assomption",
+"2026-11-01": "Toussaint",
+"2026-11-11": "11 novembre",
+"2026-12-25": "Jour de Noël"
+},
 "https://calendrier.api.gouv.fr/jours-feries/metropole/2027.json": {
 "2027-01-01": "1er janvier",
 "2027-03-29": "Lundi de Pâques",
@@ -3061,6 +3074,1278 @@
 "2028-11-01": "Toussaint",
 "2028-11-11": "11 novembre",
 "2028-12-25": "Jour de Noël"
+},
+"https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?select=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&group_by=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&where=zones+in+%28%22Zone+A%22%29+and+annee_scolaire+in+%28%222026-2027%22%2C+%222027-2028%22%29&order_by=start_date&limit=100": {
+"results": [
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de la Toussaint",
+"end_date": "2026-11-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-10-16T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Noël",
+"end_date": "2027-01-03T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-12-18T23:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Hiver",
+"end_date": "2027-02-28T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-02-12T23:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Printemps",
+"end_date": "2027-04-25T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-04-09T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Pont de l'Ascension",
+"end_date": "2027-05-06T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-05-06T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-08-31T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-09-01T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de la Toussaint",
+"end_date": "2027-11-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-10-22T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Noël",
+"end_date": "2028-01-02T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-12-17T23:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances d'Hiver",
+"end_date": "2028-03-05T23:00:00+00:00",
+"population": "-",
+"start_date": "2028-02-18T23:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Printemps",
+"end_date": "2028-05-08T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-04-21T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Pont de l'Ascension",
+"end_date": "2028-05-28T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-05-24T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Début des Vacances d'Été",
+"end_date": "2028-07-03T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-07-03T22:00:00+00:00",
+"zones": "Zone A"
+}
+],
+"total_count": 13
+},
+"https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?select=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&group_by=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&where=zones+in+%28%22Zone+A%22%2C+%22Zone+B%22%2C+%22Zone+C%22%29+and+annee_scolaire+in+%28%222025-2026%22%2C+%222026-2027%22%2C+%222027-2028%22%29&order_by=start_date&limit=100": {
+"results": [
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances de la Toussaint",
+"end_date": "2025-11-02T23:00:00+00:00",
+"population": "-",
+"start_date": "2025-10-17T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances de la Toussaint",
+"end_date": "2025-11-02T23:00:00+00:00",
+"population": "-",
+"start_date": "2025-10-17T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances de la Toussaint",
+"end_date": "2025-11-02T23:00:00+00:00",
+"population": "-",
+"start_date": "2025-10-17T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances de Noël",
+"end_date": "2026-01-04T23:00:00+00:00",
+"population": "-",
+"start_date": "2025-12-19T23:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances de Noël",
+"end_date": "2026-01-04T23:00:00+00:00",
+"population": "-",
+"start_date": "2025-12-19T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances de Noël",
+"end_date": "2026-01-04T23:00:00+00:00",
+"population": "-",
+"start_date": "2025-12-19T23:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances d'Hiver",
+"end_date": "2026-02-22T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-02-06T23:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances d'Hiver",
+"end_date": "2026-03-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-02-13T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances d'Hiver",
+"end_date": "2026-03-08T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-02-20T23:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances de Printemps",
+"end_date": "2026-04-19T22:00:00+00:00",
+"population": "-",
+"start_date": "2026-04-03T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances de Printemps",
+"end_date": "2026-04-26T22:00:00+00:00",
+"population": "-",
+"start_date": "2026-04-10T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances de Printemps",
+"end_date": "2026-05-03T22:00:00+00:00",
+"population": "-",
+"start_date": "2026-04-17T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Pont de l'Ascension",
+"end_date": "2026-05-17T22:00:00+00:00",
+"population": "-",
+"start_date": "2026-05-13T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Pont de l'Ascension",
+"end_date": "2026-05-17T22:00:00+00:00",
+"population": "-",
+"start_date": "2026-05-13T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Pont de l'Ascension",
+"end_date": "2026-05-17T22:00:00+00:00",
+"population": "-",
+"start_date": "2026-05-13T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances d'Été",
+"end_date": "2026-08-30T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2026-07-03T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances d'Été",
+"end_date": "2026-08-31T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2026-07-03T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances d'Été",
+"end_date": "2026-08-30T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2026-07-03T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances d'Été",
+"end_date": "2026-08-31T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2026-07-03T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances d'Été",
+"end_date": "2026-08-30T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2026-07-03T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances d'Été",
+"end_date": "2026-08-31T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2026-07-03T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de la Toussaint",
+"end_date": "2026-11-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-10-16T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de la Toussaint",
+"end_date": "2026-11-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-10-16T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de la Toussaint",
+"end_date": "2026-11-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-10-16T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Noël",
+"end_date": "2027-01-03T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-12-18T23:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Noël",
+"end_date": "2027-01-03T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-12-18T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Noël",
+"end_date": "2027-01-03T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-12-18T23:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Hiver",
+"end_date": "2027-02-21T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-02-05T23:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Hiver",
+"end_date": "2027-02-28T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-02-12T23:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Hiver",
+"end_date": "2027-03-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-02-19T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Printemps",
+"end_date": "2027-04-18T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-04-02T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Printemps",
+"end_date": "2027-04-25T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-04-09T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Printemps",
+"end_date": "2027-05-02T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-04-16T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Pont de l'Ascension",
+"end_date": "2027-05-06T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-05-06T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Pont de l'Ascension",
+"end_date": "2027-05-06T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-05-06T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Pont de l'Ascension",
+"end_date": "2027-05-06T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-05-06T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-08-31T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-09-01T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-08-31T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-09-01T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-08-31T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-09-01T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de la Toussaint",
+"end_date": "2027-11-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-10-22T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de la Toussaint",
+"end_date": "2027-11-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-10-22T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de la Toussaint",
+"end_date": "2027-11-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-10-22T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Noël",
+"end_date": "2028-01-02T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-12-17T23:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Noël",
+"end_date": "2028-01-02T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-12-17T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Noël",
+"end_date": "2028-01-02T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-12-17T23:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances d'Hiver",
+"end_date": "2028-02-20T23:00:00+00:00",
+"population": "-",
+"start_date": "2028-02-04T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances d'Hiver",
+"end_date": "2028-02-27T23:00:00+00:00",
+"population": "-",
+"start_date": "2028-02-11T23:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances d'Hiver",
+"end_date": "2028-03-05T23:00:00+00:00",
+"population": "-",
+"start_date": "2028-02-18T23:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Printemps",
+"end_date": "2028-04-23T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-04-07T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Printemps",
+"end_date": "2028-05-01T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-04-14T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Printemps",
+"end_date": "2028-05-08T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-04-21T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Pont de l'Ascension",
+"end_date": "2028-05-28T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-05-24T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Pont de l'Ascension",
+"end_date": "2028-05-28T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-05-24T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Pont de l'Ascension",
+"end_date": "2028-05-28T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-05-24T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Début des Vacances d'Été",
+"end_date": "2028-07-03T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-07-03T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Début des Vacances d'Été",
+"end_date": "2028-07-03T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-07-03T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Début des Vacances d'Été",
+"end_date": "2028-07-03T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-07-03T22:00:00+00:00",
+"zones": "Zone C"
+}
+],
+"total_count": 60
+},
+"https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?select=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&group_by=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&where=zones+in+%28%22Zone+A%22%2C+%22Zone+B%22%2C+%22Zone+C%22%29+and+annee_scolaire+in+%28%222026-2027%22%29&order_by=start_date&limit=100": {
+"results": [
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de la Toussaint",
+"end_date": "2026-11-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-10-16T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de la Toussaint",
+"end_date": "2026-11-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-10-16T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de la Toussaint",
+"end_date": "2026-11-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-10-16T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Noël",
+"end_date": "2027-01-03T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-12-18T23:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Noël",
+"end_date": "2027-01-03T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-12-18T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Noël",
+"end_date": "2027-01-03T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-12-18T23:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Hiver",
+"end_date": "2027-02-21T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-02-05T23:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Hiver",
+"end_date": "2027-02-28T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-02-12T23:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Hiver",
+"end_date": "2027-03-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-02-19T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Printemps",
+"end_date": "2027-04-18T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-04-02T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Printemps",
+"end_date": "2027-04-25T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-04-09T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Printemps",
+"end_date": "2027-05-02T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-04-16T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Pont de l'Ascension",
+"end_date": "2027-05-06T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-05-06T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Pont de l'Ascension",
+"end_date": "2027-05-06T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-05-06T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Pont de l'Ascension",
+"end_date": "2027-05-06T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-05-06T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-08-31T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-09-01T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone A"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-08-31T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-09-01T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-08-31T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-09-01T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone C"
+}
+],
+"total_count": 21
+},
+"https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?select=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&group_by=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&where=zones+in+%28%22Zone+B%22%29+and+annee_scolaire+in+%28%222025-2026%22%2C+%222026-2027%22%2C+%222027-2028%22%29&order_by=start_date&limit=100": {
+"results": [
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances de la Toussaint",
+"end_date": "2025-11-02T23:00:00+00:00",
+"population": "-",
+"start_date": "2025-10-17T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances de Noël",
+"end_date": "2026-01-04T23:00:00+00:00",
+"population": "-",
+"start_date": "2025-12-19T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances d'Hiver",
+"end_date": "2026-03-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-02-13T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances de Printemps",
+"end_date": "2026-04-26T22:00:00+00:00",
+"population": "-",
+"start_date": "2026-04-10T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Pont de l'Ascension",
+"end_date": "2026-05-17T22:00:00+00:00",
+"population": "-",
+"start_date": "2026-05-13T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances d'Été",
+"end_date": "2026-08-30T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2026-07-03T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2025-2026",
+"description": "Vacances d'Été",
+"end_date": "2026-08-31T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2026-07-03T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de la Toussaint",
+"end_date": "2026-11-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-10-16T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Noël",
+"end_date": "2027-01-03T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-12-18T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Hiver",
+"end_date": "2027-03-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-02-19T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Printemps",
+"end_date": "2027-05-02T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-04-16T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Pont de l'Ascension",
+"end_date": "2027-05-06T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-05-06T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-08-31T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-09-01T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de la Toussaint",
+"end_date": "2027-11-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-10-22T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Noël",
+"end_date": "2028-01-02T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-12-17T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances d'Hiver",
+"end_date": "2028-02-20T23:00:00+00:00",
+"population": "-",
+"start_date": "2028-02-04T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Printemps",
+"end_date": "2028-04-23T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-04-07T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Pont de l'Ascension",
+"end_date": "2028-05-28T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-05-24T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Début des Vacances d'Été",
+"end_date": "2028-07-03T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-07-03T22:00:00+00:00",
+"zones": "Zone B"
+}
+],
+"total_count": 20
+},
+"https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?select=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&group_by=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&where=zones+in+%28%22Zone+B%22%29+and+annee_scolaire+in+%28%222026-2027%22%29&order_by=start_date&limit=100": {
+"results": [
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de la Toussaint",
+"end_date": "2026-11-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-10-16T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Noël",
+"end_date": "2027-01-03T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-12-18T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Hiver",
+"end_date": "2027-03-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-02-19T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Printemps",
+"end_date": "2027-05-02T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-04-16T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Pont de l'Ascension",
+"end_date": "2027-05-06T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-05-06T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-08-31T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-09-01T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone B"
+}
+],
+"total_count": 7
+},
+"https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?select=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&group_by=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&where=zones+in+%28%22Zone+B%22%29+and+annee_scolaire+in+%28%222026-2027%22%2C+%222027-2028%22%29+and+location%3D%22Rennes%22&order_by=start_date&limit=100": {
+"results": [
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de la Toussaint",
+"end_date": "2026-11-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-10-16T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Noël",
+"end_date": "2027-01-03T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-12-18T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Hiver",
+"end_date": "2027-03-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-02-19T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Printemps",
+"end_date": "2027-05-02T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-04-16T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Pont de l'Ascension",
+"end_date": "2027-05-06T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-05-06T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-08-31T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-09-01T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de la Toussaint",
+"end_date": "2027-11-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-10-22T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Noël",
+"end_date": "2028-01-02T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-12-17T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances d'Hiver",
+"end_date": "2028-02-20T23:00:00+00:00",
+"population": "-",
+"start_date": "2028-02-04T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Printemps",
+"end_date": "2028-04-23T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-04-07T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Pont de l'Ascension",
+"end_date": "2028-05-28T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-05-24T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Début des Vacances d'Été",
+"end_date": "2028-07-03T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-07-03T22:00:00+00:00",
+"zones": "Zone B"
+}
+],
+"total_count": 13
+},
+"https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?select=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&group_by=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&where=zones+in+%28%22Zone+B%22%29+and+annee_scolaire+in+%28%222026-2027%22%2C+%222027-2028%22%2C+%222028-2029%22%29&order_by=start_date&limit=100": {
+"results": [
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de la Toussaint",
+"end_date": "2026-11-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-10-16T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Noël",
+"end_date": "2027-01-03T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-12-18T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Hiver",
+"end_date": "2027-03-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-02-19T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Printemps",
+"end_date": "2027-05-02T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-04-16T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Pont de l'Ascension",
+"end_date": "2027-05-06T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-05-06T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-08-31T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-09-01T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de la Toussaint",
+"end_date": "2027-11-07T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-10-22T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Noël",
+"end_date": "2028-01-02T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-12-17T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances d'Hiver",
+"end_date": "2028-02-20T23:00:00+00:00",
+"population": "-",
+"start_date": "2028-02-04T23:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Vacances de Printemps",
+"end_date": "2028-04-23T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-04-07T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Pont de l'Ascension",
+"end_date": "2028-05-28T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-05-24T22:00:00+00:00",
+"zones": "Zone B"
+},
+{
+"annee_scolaire": "2027-2028",
+"description": "Début des Vacances d'Été",
+"end_date": "2028-07-03T22:00:00+00:00",
+"population": "-",
+"start_date": "2028-07-03T22:00:00+00:00",
+"zones": "Zone B"
+}
+],
+"total_count": 13
+},
+"https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records?select=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&group_by=zones%2Cdescription%2Cpopulation%2Cstart_date%2Cend_date%2Cannee_scolaire&where=zones+in+%28%22Zone+C%22%29+and+annee_scolaire+in+%28%222026-2027%22%29&order_by=start_date&limit=100": {
+"results": [
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de la Toussaint",
+"end_date": "2026-11-01T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-10-16T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Noël",
+"end_date": "2027-01-03T23:00:00+00:00",
+"population": "-",
+"start_date": "2026-12-18T23:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Hiver",
+"end_date": "2027-02-21T23:00:00+00:00",
+"population": "-",
+"start_date": "2027-02-05T23:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances de Printemps",
+"end_date": "2027-04-18T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-04-02T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Pont de l'Ascension",
+"end_date": "2027-05-06T22:00:00+00:00",
+"population": "-",
+"start_date": "2027-05-06T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-08-31T22:00:00+00:00",
+"population": "Enseignants",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone C"
+},
+{
+"annee_scolaire": "2026-2027",
+"description": "Vacances d'Été",
+"end_date": "2027-09-01T22:00:00+00:00",
+"population": "Élèves",
+"start_date": "2027-07-02T22:00:00+00:00",
+"zones": "Zone C"
+}
+],
+"total_count": 7
 },
 "https://data.geopf.fr/geocodage/search?q=20+av+de+segur+paris&limit=1&index=address": {
 "features": [
