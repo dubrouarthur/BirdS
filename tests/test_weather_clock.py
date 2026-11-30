@@ -480,3 +480,40 @@ def test_demo_scenarios(tmp_path):
     assert pick_scenario("trouve un créneau commun Paris Montréal Singapour pour une réunion") == "clock"
     text, info, sources = demo_widgets.run_tool("get_weather", {"place": "Nantes"}, "fr")
     assert info["widget"]["day"] == "2026-11-23" and sources == [weather.DOC_URL]
+
+
+def test_the_day_asked_for_a_slot_is_the_boards_day():
+    """« créneau commun … jeudi prochain »: the board and the slot are that Thursday's, not the next working day's."""
+    now = datetime(2026, 11, 30, 10, 0, tzinfo=PARIS)  # a Monday
+    ask = "créneau commun entre Paris et New York jeudi prochain"
+    found = clock.detect(ask)
+    day = clock.asked_day(ask, found, now, "fr")
+    assert day == date(2026, 12, 3)
+    w = clock.card(found, now, "fr", "Europe/Paris", day)
+    assert w["timeline"]["date"] == "2026-12-03" and w["timeline"]["asked"] is True
+    assert w["common"][0]["start"] == "2026-12-03T14:00Z" and w["common"][0]["local"] == [["15:00", "18:00"], ["09:00", "12:00"]]
+    assert "jeudi 3 décembre : 15:00–18:00 heure de Paris" in clock.summary(w, "fr")
+    # no day written: the next working day, as before, and the card does not claim a day was asked
+    plain = clock.card(found, now, "fr", "Europe/Paris", clock.asked_day("créneau commun Paris New York", found, now))
+    assert plain["timeline"]["date"] == "2026-11-30" and "asked" not in plain["timeline"]
+    # written dates in both languages; a day of the past, a far year, a plain time ask: no day
+    en = "best time for a call between London and Sydney on December 3"
+    assert clock.asked_day(en, clock.detect(en), now, "en") == date(2026, 12, 3)
+    assert clock.asked_day("créneau commun Paris Tokyo le 15/12", found, now, "fr") == date(2026, 12, 15)
+    assert clock.asked_day("créneau commun Paris Tokyo le 3 janvier 2029", found, now, "fr") is None
+    assert clock.asked_day("quelle heure est-il à Tokyo jeudi", clock.detect("quelle heure est-il à Tokyo"), now) is None
+    assert clock.asked_day(ask, None, now) is None
+
+
+def test_a_slot_asked_on_a_weekend_says_so_and_invents_none():
+    now = datetime(2026, 11, 30, 10, 0, tzinfo=PARIS)
+    ask = "créneau commun entre Paris et New York samedi"
+    found = clock.detect(ask)
+    w = clock.card(found, now, "fr", "Europe/Paris", clock.asked_day(ask, found, now))
+    assert w["timeline"]["date"] == "2026-12-05" and w["common"] == [] and w["wide"] == []
+    assert "tombe un week-end" in clock.summary(w, "fr") and "at the weekend" in clock.summary(w, "en")
+    # the transatlantic DST gap: on 16 March 2027 New York is already on summer time, Paris not yet (5 h apart)
+    spring = "créneau commun entre Paris et New York le 16 mars 2027"
+    late = datetime(2027, 3, 1, 10, 0, tzinfo=PARIS)
+    w = clock.card(clock.detect(spring), late, "fr", "Europe/Paris", clock.asked_day(spring, clock.detect(spring), late))
+    assert w["common"][0]["local"] == [["14:00", "18:00"], ["09:00", "13:00"]]

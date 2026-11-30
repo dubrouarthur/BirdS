@@ -781,7 +781,9 @@ class Agent:
                 city = None
             found["cities"] = [city] if city else []
         zone = clock.valid_zone(tz)
-        w = clock.card(found, datetime.now(clock.ZoneInfo(zone)), lang, zone) if found["cities"] else None
+        now = datetime.now(clock.ZoneInfo(zone))
+        day = clock.asked_day(req, found, now, lang)  # « créneau commun mardi prochain »: that day's board
+        w = clock.card(found, now, lang, zone, day) if found["cities"] else None
         if not w:
             return ""
         ctx.widgets.append(w)

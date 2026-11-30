@@ -461,6 +461,13 @@ _BETWEEN = re.compile(
 )
 
 
+_SLOT_WITH = re.compile(
+    r"\b(?:avec|appeler|joindre|contacter|depuis|et|with|call|reach|from|and|between|entre)\b|"
+    r"\b(?:quand|when|à quelle heure|best time)\b",
+    re.I,
+)
+
+
 def _meeting_between(raw: str) -> bool:
     """A meeting « entre X et Y » where X and Y each name a city or country of the table."""
     if not _MEETING.search(raw):
@@ -539,6 +546,10 @@ def detect(text: str) -> dict | None:
         # « trouve un créneau avec Lyon » alone: one city is a calendar question unless its zone differs (card())
         if not cities:
             return None
+        # « bloque un créneau jeudi pour préparer le voyage à Tokyo »: a slot of the user's own diary, the city is
+        # only where the trip goes; a slot WITH a city says so (avec, appeler, joindre, depuis, call, with, from)
+        if not _SLOT_WITH.search(raw):
+            return None
     return {"mode": mode, "cities": cities, "unknown": unknown}
 
 
@@ -561,6 +572,23 @@ def _office(zone: ZoneInfo, at: datetime, span: tuple[int, int]) -> bool:
     loc = at.astimezone(zone)
     mins = loc.hour * 60 + loc.minute
     return loc.weekday() < 5 and span[0] <= mins and mins + STEP <= span[1]
+
+
+def asked_day(text: str, found: dict | None, now_local: datetime, lang: str = "fr") -> date | None:
+    """The day a meeting slot is asked for (« mardi prochain », « le 15/12 », « on December 3 »), today or later and
+    within a year; None for a plain time or offset ask, or when no day is written (the card then shows the next
+    working day)."""
+    if not found or found.get("mode") != "slot":
+        return None
+    from birds.harness import when
+
+    today = now_local.date()
+    try:
+        got = when.find_day(text or "", today, "en" if lang == "en" else "fr")
+    except Exception:  # noqa: BLE001 - an unreadable date is no date
+        return None
+    d = got[0] if got else None
+    return d if d and today <= d <= today + timedelta(days=366) else None
 
 
 def work_day(now_local: datetime, day: date | None = None) -> date:
@@ -666,6 +694,8 @@ def card(
             "user_hours": [t.astimezone(uz).hour for t in cols],
             "rows": tl,
         }
+        if day is not None:
+            widget["timeline"]["asked"] = True  # the user named this day: the card says so, weekend included
         widget["common"] = [_slot(a, b, rows) for a, b in common]
         widget["wide"] = [_slot(a, b, rows) for a, b in wide]
     return widget
@@ -758,6 +788,13 @@ def summary(w: dict, lang: str = "fr") -> str:
                 else f" No common office-hours slot (9am-6pm) on {dl}. Compromise within extended hours (7am-9pm): "
                 f"{s['local'][i_me][0]}–{s['local'][i_me][1]} {me['name']} time (i.e. {others}), early or late "
                 "for some."
+            )
+        elif d.weekday() >= 5:
+            out += (
+                f" Le {dl} tombe un week-end : aucune heure de bureau (lundi-vendredi) ce jour-là ; proposer un "
+                "jour de semaine."
+                if lang == "fr"
+                else f" {dl} is at the weekend: no office hours (Monday-Friday) that day; suggest a weekday."
             )
         else:
             out += (

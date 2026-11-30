@@ -1995,6 +1995,11 @@ export function fmtDiff(min) {
   return `${min > 0 ? "+" : "−"}${span}`;
 }
 
+const isWeekend = (iso) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+  return !!m && [0, 6].includes(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay());
+};
+
 /** The text copied by « Copier le créneau ». */
 export function slotText(w, slot, wide = false) {
   const rows = w.cities || [];
@@ -2007,6 +2012,42 @@ export function slotText(w, slot, wide = false) {
     (r, i) => `${slot.local[i][0]}–${slot.local[i][1]} ${r.name}`,
   );
   return `${t(wide ? "clock.wideShort" : "clock.common")} (${day}) : ${parts.join(" · ")}`;
+}
+
+/** The meeting of a slot for an .ics file: its first hour (or the whole slot when shorter), as UTC instants, with
+ * every city's local time in the description. Pure: the times come from the card's own slot. */
+export function slotEvent(w, slot, wide = false) {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})Z$/;
+  const a = m.exec(String(slot?.start || ""));
+  const b = m.exec(String(slot?.end || ""));
+  const rows = w?.cities || [];
+  if (!a || !b || !rows.length) return null;
+  const start = Date.parse(`${a[1]}T${a[2]}:00Z`);
+  const end = Math.min(Date.parse(`${b[1]}T${b[2]}:00Z`), start + 3600000);
+  if (!(end > start)) return null;
+  const stamp = (ms) => new Date(ms).toISOString();
+  const local = (ms, zone) => hhmm(zone, new Date(ms));
+  const lines = rows.map((r) => {
+    const from = local(start, r.zone);
+    const to = local(end, r.zone);
+    const colon = state.prefs.lang === "en" ? ": " : " : ";
+    return from && to
+      ? `${r.name}${colon}${from}–${to} (${dayIn(r.zone, new Date(start))})`
+      : "";
+  });
+  return {
+    title: t("clock.ics.title", { cities: rows.map((r) => r.name).join(", ") }),
+    date: stamp(start).slice(0, 10),
+    start: stamp(start).slice(11, 16),
+    endDate: stamp(end).slice(0, 10),
+    end: stamp(end).slice(11, 16),
+    tz: "UTC",
+    description: [
+      t(wide ? "clock.ics.wide" : "clock.ics.common"),
+      ...lines.filter(Boolean),
+      t("clock.foot"),
+    ].join("\n"),
+  };
 }
 
 function renderClock(w) {
@@ -2200,7 +2241,10 @@ function renderClock(w) {
             ),
           ),
         )
-      : h("p", { class: "widget-note", text: t("clock.noneAtAll") });
+      : h("p", {
+          class: "widget-note",
+          text: t(isWeekend(tl.date) ? "clock.weekend" : "clock.noneAtAll"),
+        });
     board = h(
       "div",
       { class: "ck-board" },
@@ -2229,6 +2273,21 @@ function renderClock(w) {
           {
             "data-act": "copy-slot",
           },
+        ),
+        button(
+          "btn-outline btn-small",
+          "download",
+          t("clock.ics"),
+          () => {
+            const ev = slotEvent(w, slots[0], wide);
+            if (!ev) return;
+            download(
+              icsName(ev.title, ev.date),
+              "text/calendar;charset=utf-8",
+              buildIcs(ev),
+            );
+          },
+          { "data-act": "ics", title: t("clock.ics.hint") },
         ),
       );
   }

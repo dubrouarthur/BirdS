@@ -22,13 +22,16 @@ const PROMPTS = [
     "trouve un créneau commun Paris Montréal Singapour pour une réunion",
   ],
   ["clock-tokyo", "décalage horaire avec Tokyo"],
+  // the day asked is the board's day; its slot exports as an .ics meeting; a weekend says so, no slot invented
+  ["clock-day", "créneau commun entre Paris et New York jeudi prochain"],
+  ["clock-weekend", "créneau commun entre Paris et New York samedi"],
   ["event-weather", "réunion jeudi à Lille à 14h, il va pleuvoir ?"],
 ];
 const CONFIGS = [
   {
     name: "m360-light",
     viewport: { width: 360, height: 780 },
-    deviceScaleFactor: 2,
+    deviceScaleFactor: Number(process.env.DSF || 2),
     colorScheme: "light",
     isMobile: true,
     hasTouch: true,
@@ -36,7 +39,7 @@ const CONFIGS = [
   {
     name: "m360-dark",
     viewport: { width: 360, height: 780 },
-    deviceScaleFactor: 2,
+    deviceScaleFactor: Number(process.env.DSF || 2),
     colorScheme: "dark",
     isMobile: true,
     hasTouch: true,
@@ -145,6 +148,29 @@ const CONFIGS = [
         await turn.screenshot({
           path: path.join(OUT, `${id}-${name}-turn.png`),
         });
+      }
+      if (id === "clock-day" || id === "clock-slot") {
+        const card = page.locator(".widget-clock").last();
+        const text = await card.innerText();
+        if (id === "clock-day" && !/jeudi/i.test(text))
+          problems.push(`${name}/${id}: the board is not the asked Thursday`);
+        const [dl] = await Promise.all([
+          page.waitForEvent("download"),
+          card.locator('[data-act="ics"]').click(),
+        ]);
+        const ics = fs.readFileSync(await dl.path(), "utf8");
+        if (
+          !/\.ics$/.test(dl.suggestedFilename()) ||
+          !/^BEGIN:VCALENDAR/.test(ics) ||
+          !/DTSTART:\d{8}T\d{6}Z\r\nDTEND:\d{8}T\d{6}Z\r\nSUMMARY:Réunion \(Paris/.test(ics) ||
+          /ATTENDEE/.test(ics)
+        )
+          problems.push(`${name}/${id}: .ics export of the slot is wrong (${dl.suggestedFilename()})`);
+      }
+      if (id === "clock-weekend") {
+        const text = await page.locator(".widget-clock").last().innerText();
+        if (!/week-end/.test(text) || (await page.locator(".widget-clock").last().locator('[data-act="ics"]').count()))
+          problems.push(`${name}/${id}: a weekend must say so and offer no slot`);
       }
       await page.setViewportSize(vp);
       await page.waitForTimeout(150);
