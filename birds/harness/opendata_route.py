@@ -42,6 +42,8 @@ def ground(call, text: str, context: str) -> str:
     from birds.harness.tools.opendata.places_fr import where as fr_where
 
     a, src = call.args, (text or "") + " " + (context or "")
+    if call.tool == "work_calendar" and str(a.get("school") or "").strip():
+        return _ground_school(a, src)
     if call.tool == "work_calendar":
         years = set(re.findall(r"\b(?:19|20)\d\d\b", src))
         got = re.match(r"((?:19|20)\d\d)", str(a.get("period", "")))
@@ -92,6 +94,15 @@ def ground(call, text: str, context: str) -> str:
         return _ground_quote(a, src)
     if call.tool == "plot_function":
         return ground_plot(a, text, context)
+    if call.tool == "route_travel":
+        for k in ("from", "to"):
+            if not _grounded(str(a.get(k, "")), src):
+                return f"{k} not in the user's words"
+        mode = str(a.get("mode") or "")
+        # « car » is the default; on foot or by bike must be said (« à pied », « vélo », « walking »)
+        if mode in ("pedestrian", "bike") and O.route_mode(src) != mode:
+            return "mode not in the user's words"
+        return ""
     return ""
 
 
@@ -173,6 +184,32 @@ def near_grounded(value: str, src: str) -> bool:
     return bool(words) and all(any(near_twin(w, p) for p in pool) for w in words)
 
 
+def _ground_school(a: dict, src: str) -> str:
+    """School holidays: the user's words name the school calendar, and the zones the model wrote are theirs (or the
+    three zones of mainland France when they named none)."""
+    from birds.harness import opendata_intents as O
+    from birds.harness.tools.opendata import school
+    from birds.harness.tools.opendata.school_card import window
+
+    if not O.school_cue(src) and not re.search(r"\bvacances\b|\bschool\b|scolaire|\brentr[ée]e\b", src, re.I):
+        return "school holidays not in the user's words"
+    keys, _ = school.zones_of(str(a["school"]))
+    if not keys:
+        return "not a school zone"
+    want, _ = school.zones_of(O._school_zone(src))
+    if set(keys) != set(want) and not _grounded(str(a["school"]), src):
+        return "school zone not in the user's words"
+    years = set(re.findall(r"\b(?:19|20)\d\d\b", src))
+    got = re.match(r"((?:19|20)\d\d)", str(a.get("period", "")))
+    if got and years and got.group(1) not in years and str(int(got.group(1)) + 1) not in years:
+        return "year not in the user's words"
+    try:
+        window(str(a.get("period") or ""), date.today())
+    except Exception:
+        return "period is not a year, a school year, a month or a date"
+    return ""
+
+
 def _ground_quote(a: dict, src: str) -> str:
     """Each instrument the model wrote must be one the user's words name (a listed name, a ticker, a currency)."""
     from birds.harness.finance_intents import _fx_words
@@ -206,7 +243,8 @@ _CUES = {
     "work_calendar": re.compile(
         r"f[ée]ri|ouvr[ée]s?\b|ouvrables?|holiday|working\s+days?|business\s+days?|weekdays?|\bJ\s*\+\s*\d|"
         r"quel\s+jour|what\s+day|tombe|p[âa]ques|ascension|pentec[ôo]te|toussaint|no[ëe]l|armistice|assomption|"
-        r"easter|christmas|whit|calendrier|calendar|\bpont\b",
+        r"easter|christmas|whit|calendrier|calendar|\bpont\b|vacances|scolaire|school|rentr[ée]e|half[- ]term|"
+        r"\bzones?\s+[abc]\b|\bclasses?\b|reprise\s+des\s+cours|reprennent\s+les\s+cours",
         re.I,
     ),
     "lookup_entity": re.compile(r".", re.S),  # a proper name is enough (checked below)
@@ -237,6 +275,12 @@ _CUES = {
         r"code\s+postal|codes\s+postaux|postcode|zip|insee|commune|population|habitants|"
         r"d[ée]partement|adresse|address|\d{5}|\d+\s*(?:bis|ter)?,?\s+(?:rue|av|bd|boulevard|"
         r"avenue|place|chemin|all[ée]e|impasse|quai|route)",
+        re.I,
+    ),
+    "route_travel": re.compile(
+        r"itin[ée]raire|trajet|route|directions?|distances?|\bkm\b|kilom[èe]tres?|miles?|loin|far|temps|dur[ée]e|"
+        r"how\s+long|aller|venir|rendre|rejoindre|get\s+to|go\s+to|drive|walk|cycl|bike|v[ée]lo|pied|voiture|"
+        r"\bcar\b|foot|marche|marchant|rouler",
         re.I,
     ),
 }
@@ -289,6 +333,15 @@ def veto_reason(call, text: str) -> str:
             return "market false trigger (who or what a company is)"
         if F._INDEX_FACTS.search(t) and not strong:  # « la bourse de Paris ouvre à quelle heure ? »: facts, no price
             return "market false trigger (facts about an index or a market)"
+        return ""
+    if call.tool == "route_travel":
+        if O._RT_TRANSIT.search(t):
+            return "route false trigger (public transport or a flight: not a road route)"
+        if re.search(r"\b(?:comment\s+(?:calculer|optimiser|choisir|r[ée]duire|organiser|planifier)|how\s+to\s+(?:plan|"
+                     r"optimi[sz]e|reduce|calculate)|tourn[ée]es?|logistique|route\s+to\s+market|feuille\s+de\s+route|"
+                     r"roadmap|trajectoire|parcours\s+(?:client|utilisateur|candidat|professionnel)|customer\s+journey)\b",
+                     t, re.I):
+            return "route false trigger (a plan, a how-to or a journey metaphor)"
         return ""
     if call.tool == "lookup_entity":
         name = str(call.args.get("name", ""))

@@ -33,6 +33,16 @@ DEMOS = [
     ("find_company", {"name": "Airbus"}),
     ("find_commune", {"name": "Roubaix"}),  # open data: the commune card and the normalised address
     ("find_commune", {"name": "20 av de segur paris"}),
+    # road routes (scripts/route_live.py --record): the demo asks and the asks their cards offer
+    ("route_travel", {"from": "Paris", "to": "Lyon", "mode": "car"}),
+    ("route_travel", {"from": "Paris", "to": "Lyon", "mode": "bike"}),
+    ("route_travel", {"from": "Lyon", "to": "Paris", "mode": "car"}),
+    ("route_travel", {"from": "gare de Lyon", "to": "Louvre", "mode": "pedestrian"}),
+    ("route_travel", {"from": "gare de Lyon", "to": "Louvre", "mode": "bike"}),
+    ("route_travel", {"from": "Louvre", "to": "gare de Lyon", "mode": "pedestrian"}),
+    ("route_travel", {"from": "Nantes", "to": "Saint-Nazaire", "mode": "bike"}),
+    ("route_travel", {"from": "Nantes", "to": "Saint-Nazaire", "mode": "car"}),
+    ("route_travel", {"from": "Saint-Nazaire", "to": "Nantes", "mode": "bike"}),
 ]
 
 
@@ -54,7 +64,7 @@ def main() -> None:
         disk=os.environ.get("BIRD_TILE_CACHE") or None,  # a re-run asks OSM only for the tiles it has not got
     )
     STATIC_DEMO.mkdir(parents=True, exist_ok=True)
-    for lang in ("fr",):
+    for lang in ("fr", "en") if os.environ.get("DEMO_MAPS_EN") else ("fr",):
         for tool, args in DEMOS:
             _, info, _ = run_tool(tool, args, lang)
             for w in build_widgets([SimpleNamespace(tool=tool, info=info, error=None)], "", lang, None, b"demo"):

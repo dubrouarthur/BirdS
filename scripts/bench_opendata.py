@@ -34,6 +34,24 @@ OPENDATA_YES = [
     ("bank holidays in the UK in 2027", "work_calendar", {"zone": "GB", "period": "2027"}),
     ("is May 1st 2027 a public holiday?", "work_calendar", {"period": "2027-05-01"}),
     ("how many working days in June 2027?", "work_calendar", {"period": "2027-06"}),
+    # school holidays (data.education.gouv.fr, fr-en-calendrier-scolaire): work_calendar with « school »
+    ("vacances de février zone B", "work_calendar", {"period": "2027-02", "school": "B"}),
+    ("quand sont les vacances de Pâques zone A ?", "work_calendar", {"period": "2027-04", "school": "A"}),
+    ("vacances scolaires 2026-2027", "work_calendar", {"period": "2026-2027", "school": "A, B, C"}),
+    ("calendrier scolaire 2027-2028 zone C", "work_calendar", {"period": "2027-2028", "school": "C"}),
+    ("prochaines vacances scolaires à Rennes", "work_calendar", {"period": "prochaines", "school": "Rennes"}),
+    ("vacances de la Toussaint 2027 académie de Lyon", "work_calendar", {"period": "2027-10", "school": "Lyon"}),
+    ("vacances d'hiver 2027 zones A, B et C", "work_calendar", {"period": "2027-02", "school": "A, B, C"}),
+    ("le 22 février 2027, c'est les vacances en zone C ?", "work_calendar", {"period": "2027-02-22", "school": "C"}),
+    ("vacances scolaires en Corse", "work_calendar", {"school": "Corse"}),
+    ("vacances scolaires de la Réunion 2026-2027", "work_calendar", {"period": "2026-2027", "school": "Réunion"}),
+    ("date de la rentrée scolaire 2027", "work_calendar", {"period": "2027-07"}),
+    ("mes enfants sont en zone B, quand sont les vacances de Noël ?", "work_calendar",
+     {"period": "2026-12", "school": "B"}),
+    ("je veux poser des congés pendant les vacances de printemps zone C", "work_calendar",
+     {"period": "2027-04", "school": "C"}),
+    ("when are the school holidays in zone A?", "work_calendar", {"school": "A"}),
+    ("French school holidays 2026-2027", "work_calendar", {"period": "2026-2027"}),
     # entity cards (Wikipedia, Wikidata)
     ("c'est quoi Airbus ?", "lookup_entity", {"name": "Airbus"}),
     ("c'est quoi l'OCDE ?", "lookup_entity", {"name": "OCDE"}),
@@ -149,6 +167,18 @@ OPENDATA_NO = [
     "Corrige l'orthographe : l'inflation en France depuis 2020 a ete forte",
     "Mets en forme : PIB de la France et du Japon depuis 2000",
     "Proofread: GDP of Germany since 2000",
+    # school holidays as content, a trip, an activity or the user's own leave: never the school calendar card
+    "rédige un mail aux parents pour annoncer les vacances de la Toussaint",
+    "fais un tableau des vacances scolaires de l'équipe",
+    "où partir pendant les vacances scolaires de février ?",
+    "idées d'activités pour les enfants pendant les vacances de la Toussaint zone A",
+    "je pars en vacances de Noël à la montagne",
+    "c'est quoi les zones de vacances scolaires ?",
+    "explique comment est fixé le calendrier scolaire",
+    "combien de jours de vacances me reste-t-il ?",
+    "Traduis en anglais : les vacances de février zone B commencent le 20 février",
+    "write a note to parents about the school holidays",
+    "ideas for a trip during the February school holidays",
     # the user's own bids: their history, not a BOAMP search
     "appels d'offres que nous avons perdus en 2025",
     "les appels d'offres qu'on a gagnés cette année",
@@ -158,6 +188,10 @@ OPENDATA_NO = [
 # clear asks the parsers miss: router-only (router_data family "opendata_router"), never on the regex bench
 OPENDATA_ROUTER_YES = [
     ("quand tombe l'Ascension en 2027 ?", "work_calendar", {"period": "2027"}),
+    ("à quelle date reprennent les cours après les vacances d'hiver à Bordeaux ?", "work_calendar",
+     {"period": "2027-02", "school": "Bordeaux"}),
+    ("les enfants à Marseille ont-ils classe le 1er mars 2027 ?", "work_calendar",
+     {"period": "2027-03-01", "school": "Aix-Marseille"}),
     ("fiche Wikipédia du Portugal", "lookup_entity", {"name": "Portugal"}),
     ("présente-moi l'Unesco en quelques lignes avec sa fiche", "lookup_entity", {"name": "Unesco"}),
     ("tell me about the Eiffel Tower", "lookup_entity", {"name": "Eiffel Tower"}),
@@ -179,6 +213,12 @@ def _fold(v) -> str:
 
 
 def args_match(got: dict, want: dict) -> bool:
+    if "school" in want:  # the same zones, whatever their spelling (« Réunion », « La Réunion »; « B », « zone B »)
+        from birds.harness.tools.opendata.school import zones_of
+
+        if "school" not in got or set(zones_of(str(got["school"]))[0]) != set(zones_of(want["school"])[0]):
+            return False
+        want = {k: v for k, v in want.items() if k != "school"}
     return all(k in got and _fold(got[k]) == _fold(v) for k, v in want.items())
 
 
@@ -195,9 +235,9 @@ def touched(q: str) -> bool:
     """Any open-data call started (a "no" must start none)."""
     from birds.harness import opendata_intents
 
-    # get_quote is the market family's (bench_finance.py)
-    return any(i.args and i.tool != "get_quote" for i in opendata_intents.detect(q, False, "en" if _en(q) else "fr",
-                                                                                 today=TODAY))
+    # get_quote is the market family's (bench_finance.py), route_travel the road routes' (bench_route.py)
+    return any(i.args and i.tool not in ("get_quote", "route_travel")
+               for i in opendata_intents.detect(q, False, "en" if _en(q) else "fr", today=TODAY))  # fmt: skip
 
 
 def _en(q: str) -> bool:

@@ -35,6 +35,9 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     g = next((x for x in widgets if x.get("type") == "plot"), None)
     if tool == "plot_function" and g is not None:  # the scientific grapher: computed, so the same as live
         return _plot(g, lang), {}
+    r = next((x for x in widgets if x.get("type") == "route"), None)
+    if tool == "route_travel" and r is not None:  # road routes (tools/opendata/route.py)
+        return _route(r, lang), {r["source"]["url"]: r["source"]["label"]}
     w = next((x for x in widgets if x.get("type") in ("calendar", "entity", "tenders", "papers", "commune")), None)
     if tool == "get_statistics" and charts:
         return _stats(charts[0], lang)
@@ -68,7 +71,49 @@ def _plot(w: dict, lang: str) -> str:
     return " ".join(out)
 
 
+def _span(p: dict, lang: str) -> str:
+    if p.get("open"):
+        return _t(lang, f"à partir du {_day(p['start'], lang)}", f"from {_day(p['start'], lang)}")
+    if p["start"] == p["last"]:
+        return _t(lang, f"le {_day(p['start'], lang)}", f"on {_day(p['start'], lang)}")
+    return _t(lang, f"du {_day(p['start'], lang)} au {_day(p['last'], lang)}",
+              f"from {_day(p['start'], lang)} to {_day(p['last'], lang)}")  # fmt: skip
+
+
+def _school(w: dict, lang: str) -> str:
+    """The first period to come (or the one of the date asked), its resume day and the leave that covers it."""
+    s = w["school"]
+    ps = s.get("periods") or []
+    multi = len(s.get("zones") or []) > 1
+    if w.get("mode") == "day" and w.get("day"):
+        d = w["day"]
+        inside = d.get("school") or []
+        if inside:
+            names = ", ".join(f"{x['name']}" + (f" ({x['zone']})" if multi else "") for x in inside)
+            return _t(lang, f"Oui : le {_day(d['d'], lang)} tombe pendant les vacances scolaires ({s['label']}) : "
+                            f"**{names}** [1].",
+                      f"Yes: {_day(d['d'], lang)} falls in the school holidays ({s['label']}): **{names}** [1].")  # fmt: skip
+        return _t(lang, f"Non : le {_day(d['d'], lang)} n'est pas pendant les vacances scolaires ({s['label']}) [1].",
+                  f"No: {_day(d['d'], lang)} is not in the school holidays ({s['label']}) [1].")  # fmt: skip
+    first = next((p for p in ps if p.get("status") != "past"), ps[0] if ps else None)
+    if first is None:
+        return _t(lang, "Aucune période de vacances sur cette période [1].", "No school holidays in this period [1].")
+    zs = ", ".join(first.get("zones") or [first["zone"]]) if multi else ""
+    resume = (_t(lang, f", reprise des cours le {_day(first['resume'], lang)}",
+                 f", classes resume on {_day(first['resume'], lang)}") if first.get("resume") else "")  # fmt: skip
+    leave = (_t(lang, f" ; {first['leave']} jours ouvrés à poser pour couvrir la période",
+                f"; {first['leave']} working days of leave cover it") if first.get("leave") else "")  # fmt: skip
+    more = len(ps) - 1
+    tail = (_t(lang, f" La fiche détaille les {more} autres périodes.", f" The card lists the {more} other periods.")
+            if more > 0 else "")  # fmt: skip
+    who = f" ({_t(lang, 'zone', 'zone')}{'s' if zs.count(',') else ''} {zs})" if zs else f" ({s['label']})"
+    return (f"**{first['name']}**{who} : {_span(first, lang)}{resume}{leave} [1].{tail}" if lang == "fr" else
+            f"**{first['name']}**{who}: {_span(first, lang)}{resume}{leave} [1].{tail}")  # fmt: skip
+
+
 def _calendar(w: dict, lang: str) -> str:
+    if w.get("school"):
+        return _school(w, lang)
     zone = (w.get("zone") or {}).get("label", "")
     hol = w.get("holidays") or []
     c = w.get("counts") or {}
@@ -213,3 +258,31 @@ def _base(i: dict, lang: str) -> str:
     fr, en = {"24h": ("sur 24 h", "over 24 h"), "prev_ref": ("depuis le taux précédent", "from the previous rate")}.get(
         i.get("change_base"), ("depuis la clôture précédente", "from the previous close"))
     return en if lang == "en" else fr
+
+
+def _route(w: dict, lang: str) -> str:
+    """The trip, its time and its road distance, as the card says them (the bike time said as an estimate)."""
+    from birds.harness.tools.opendata.route import fmt_duration, fmt_km
+
+    a, b = w["from"]["name"], w["to"]["name"]
+    t, d = fmt_duration(w["duration_s"], lang), fmt_km(w["distance_m"], lang)
+    crow = fmt_km(w["straight_m"], lang)
+    by = {"fr": {"car": "en voiture", "pedestrian": "à pied", "bike": "à vélo"},
+          "en": {"car": "by car", "pedestrian": "on foot", "bike": "by bike"}}[_t(lang, "fr", "en")][w["mode"]]  # fmt: skip
+    if w.get("estimated"):
+        return _t(
+            lang,
+            f"De **{a}** à **{b}** {by}, comptez environ **{t}** pour **{d}** [1]. C'est une estimation : le service "
+            f"de l'IGN ne calcule pas d'itinéraire cyclable, Bird prend l'itinéraire piéton à "
+            f"{w.get('speed_kmh') or 15:.0f} km/h.",
+            f"From **{a}** to **{b}** {by}, allow about **{t}** for **{d}** [1]. This is an estimate: the IGN service "
+            f"computes no cycle route, so Bird takes the walking route at {w.get('speed_kmh') or 15:.0f} km/h.",
+        )
+    extra = _t(lang, " hors trafic et pauses", " without traffic or breaks") if w["mode"] == "car" else ""
+    return _t(
+        lang,
+        f"De **{a}** à **{b}** {by}, il faut **{t}**{extra}, pour **{d}** par la route (à vol d'oiseau : {crow}) [1]. "
+        "Le tracé est sur la carte ci-dessous.",
+        f"From **{a}** to **{b}** {by}, it takes **{t}**{extra}, for **{d}** by road (straight line: {crow}) [1]. "
+        "The route is drawn on the map below.",
+    )

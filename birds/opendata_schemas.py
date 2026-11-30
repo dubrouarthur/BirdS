@@ -26,14 +26,24 @@ OPENDATA_SCHEMAS: list[dict] = [
         "work_calendar",
         "Public holidays and working days (France and its zones from calendrier.api.gouv.fr, other countries from "
         "Nager.Date): the holidays of a year or month with the number of working days, the weekday of a date, or "
-        "the date N working days after a date.",
+        "the date N working days after a date. With school: the French school holidays (Ministry of Education) of "
+        "zones A, B, C, Corsica, an overseas territory or an academy.",
         {
-            "period": {**_S, "description": "A year (2027), a month (2027-05) or a date (2027-04-20)."},
+            "period": {
+                **_S,
+                "description": "A year (2027), a month (2027-05), a date (2027-04-20); with school also a school "
+                "year (2026-2027) or « prochaines » for the next holidays.",
+            },
             "zone": {
                 **_S,
                 "description": "Optional: metropole (default), alsace-moselle, a DOM, or a country, e.g. DE.",
             },
             "add_days": {"type": "number", "description": "Optional: working days to add to the date."},
+            "school": {
+                **_S,
+                "description": "Optional: school holidays of A, B, C (comma separated), Corse, a DOM or an academy "
+                "(Rennes).",
+            },
         },
         ["period"],
     ),
@@ -95,6 +105,17 @@ OPENDATA_SCHEMAS: list[dict] = [
         },
         ["symbols"],
     ),
+    _fn(
+        "route_travel",
+        "Road route between two places in France (IGN Géoplateforme): travel time and distance by car, on foot or "
+        "by bike (bike: an estimate), drawn on a map card.",
+        {
+            "from": {**_S, "description": "Start: a town, an address or a named place, e.g. Paris."},
+            "to": {**_S, "description": "Destination, e.g. Lyon."},
+            "mode": {"type": "string", "enum": ["car", "pedestrian", "bike"], "description": "Optional (car)."},
+        },
+        ["from", "to"],
+    ),
 ]
 # the scientific grapher (birds/harness/tools/opendata/plot.py): computed by the harness, no network, same plumbing
 OPENDATA_SCHEMAS.append(
@@ -124,12 +145,13 @@ OPENDATA_EXAMPLES = {
     "find_commune": '{"name": "Roubaix"}',
     "get_quote": '{"symbols": "LVMH, Hermès", "range": "1y"}',
     "plot_function": '{"expr": "sin(x) ; cos(x)", "range": "-2π:2π"}',
+    "route_travel": '{"from": "Paris", "to": "Lyon", "mode": "car"}',
 }
 # what the settings panel says about each tool (birds.web.server.tools_info)
 OPENDATA_TEXT = {
     "work_calendar": (
-        "Jours fériés et jours ouvrés (calendrier.api.gouv.fr, Nager.Date)",
-        "Public holidays and working days (calendrier.api.gouv.fr, Nager.Date)",
+        "Jours fériés, jours ouvrés et vacances scolaires (calendrier.api.gouv.fr, Nager.Date, Éducation nationale)",
+        "Public holidays, working days and French school holidays (calendrier.api.gouv.fr, Nager.Date, Education)",
     ),
     "lookup_entity": ("Fiches Wikipédia et Wikidata", "Wikipedia and Wikidata cards"),
     "get_statistics": (
@@ -153,3 +175,7 @@ OPENDATA_TEXT["plot_function"] = (
 )
 # a chart or a graph of their own (plot_function: the scientific grapher's card)
 CHART_TOOLS = {"get_statistics", "get_quote", "plot_function"}  # draw into answer.charts: make_chart is withdrawn for that turn
+OPENDATA_TEXT["route_travel"] = (
+    "Itinéraires en voiture, à pied ou à vélo, durée et distance, tracés sur la carte (IGN Géoplateforme)",
+    "Routes by car, on foot or by bike, time and distance, drawn on the map (IGN Géoplateforme)",
+)

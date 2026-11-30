@@ -189,6 +189,128 @@ def calendar(text: str, lang: str = "fr", today: date | None = None) -> Intent |
     return Intent("work_calendar", {"period": period, "zone": zone}, keep_web=False)
 
 
+# ---------------------------------------------------------------- school holidays (work_calendar, ``school``)
+
+_SCHOOL = re.compile(r"\bvacances\s+scolaires?\b|\bcong[ée]s\s+scolaires\b|\bcalendrier\s+scolaire\b|"
+                     r"\bschool\s+(?:holidays?|vacations?|breaks?|calendar|term\s+dates)\b|\bhalf[- ]term\b|"
+                     r"\brentr[ée]e\s+(?:scolaire|des\s+classes)\b|\bp[ée]riodes?\s+de\s+vacances\b|"
+    r"\bvacances\b[^.?!]{0,20}\bzones?\s+[ABCabc]\b", re.I)  # fmt: skip
+# a named break: (words, month it falls in)
+_BREAKS = (
+    (r"toussaint|autumn\s+(?:half[- ]term|break|holidays?)|october\s+(?:break|holidays?)", 10),
+    (r"no[ëe]l|christmas", 12),
+    (r"f[ée]vrier|hiver|winter|february|ski", 2),
+    (r"printemps|p[âa]ques|spring|easter|avril|april", 4),
+    (r"ascension", 5),
+    (r"[ée]t[ée]|grandes\s+vacances|summer|juillet|ao[uû]t|july|august|rentr[ée]e", 7),
+)
+_BREAK = re.compile(r"\b(?:vacances\s+(?:de\s+(?:la\s+)?|d'|du\s+)?(?:" + "|".join(b for b, _ in _BREAKS) + r")|"
+                    r"grandes\s+vacances|pont\s+de\s+l'ascension|rentr[ée]e(?:\s+scolaire|\s+des\s+classes)?|"
+                    r"(?:christmas|easter|winter|spring|summer|february|autumn|october)\s+(?:school\s+)?"
+                    r"(?:holidays?|break|vacation))\b", re.I)  # fmt: skip
+_ZONE_LETTERS = re.compile(r"\bzones?\s+([ABCabc])\b((?:\s*(?:,|et|and|&|/|ou|or)\s*(?:zone\s+)?[ABCabc]\b)*)")
+_ACADEMIE = re.compile(r"\bacad[ée]mie\s+(?:de\s+|d')?([A-ZÀ-Ý][\w'-]+(?:[- ][A-ZÀ-Ý][\w'-]+)?)")
+# not dates: a trip, an activity, the user's own balance of leave, a piece of writing about the holidays
+_SCHOOL_NOT = re.compile(r"\b(?:o[uù]\s+partir|destinations?|id[ée]es?|activit[ée]s?|que\s+faire|occuper|stages?|"
+                         r"colonies?|s[ée]jours?|h[ôo]tels?|locations?|voyages?|billets?|trains?|vols?|"
+                         r"where\s+to\s+go|things\s+to\s+do|ideas?|trips?|travel|solde|reste-t-il|reste\s+t\s+il|je\s+pars|"
+                         r"nous\s+partons|on\s+part|partir\s+(?:en|au|à|a)\b|"
+                         r"me\s+reste|left|balance|devoirs|homework|cahier|garde\s+d'enfants?|babysit\w*)\b", re.I)  # fmt: skip
+_WHEN = re.compile(r"\b(?:quand|dates?|when|c'est\s+quand|[àa]\s+quelle\s+date|commencent|finissent|"
+                   r"reprise|reprennent|jusqu'(?:à|au)\s+quand|zones?\s+[abc]\b|acad[ée]mie)\b", re.I)  # fmt: skip
+
+
+# school days and the day classes resume (« ont-ils classe le 1er mars ? », « reprise des cours »)
+_CLASS = re.compile(r"\b(?:ont|a|ai|avons|avez)[- ](?:t[- ])?(?:ils|elles|on|il|elle)?\s*(?:classe|cours|[ée]cole)\b|"
+                    r"\bpas\s+(?:de\s+)?(?:classe|cours|d'[ée]cole)\b|\breprise\s+des\s+cours\b|"
+                    r"\breprennent\s+les\s+cours\b|\bjours?\s+de\s+classe\b|\bschool\s+days?\b|"
+                    r"\bback\s+to\s+school\b", re.I)  # fmt: skip
+
+
+def school_cue(text: str) -> bool:
+    """Looser than ``school_words``: any word of the school calendar (a named break, classes, the start of the year),
+    for the router's checks (the model decides; the parser above stays strict)."""
+    t = _clean(text)
+    return bool(school_words(t) or _BREAK.search(t) or _CLASS.search(t))
+
+
+def school_words(text: str) -> bool:
+    """The words name the school calendar (school holidays, a named break with a zone, the start of the year)."""
+    t = _clean(text)
+    return bool(_SCHOOL.search(t) or (_BREAK.search(t) and (_ZONE_LETTERS.search(t) or _ACADEMIE.search(t))))
+
+
+def _school_zone(t: str) -> str:
+    """The ``school`` argument from the user's words: « B », « A, B, C », « Corse », an academy; default A, B, C."""
+    from birds.harness.tools.opendata import school
+
+    m = _ZONE_LETTERS.search(t)
+    if m:
+        letters = [m.group(1).upper()] + [x.upper() for x in re.findall(r"\b([ABCabc])\b", m.group(2) or "")]
+        return ", ".join(dict.fromkeys(letters))
+    m = _ACADEMIE.search(t)
+    if m and school.zones_of(m.group(1))[1]:
+        return school.zones_of(m.group(1))[1]
+    f = cal.fold(t)
+    for w in sorted(school._ZONE_WORDS, key=len, reverse=True):
+        if len(w) < 4 or school._ZONE_WORDS[w] == "ABC":
+            continue
+        if re.search(r"(?<![\w-])" + re.escape(w) + r"(?![\w-])", f):
+            return school.zone_label(school._ZONE_WORDS[w], "fr")
+    for w in sorted(school._ACADEMY_WORDS, key=len, reverse=True):
+        wf = cal.fold(w)
+        if len(wf) >= 4 and re.search(
+            r"(?<![\w-])(?:a|de|d'|en|sur|pour|academie de)\s+" + re.escape(wf) + r"(?![\w-])", f
+        ):
+            return school._ACADEMY_WORDS[w]
+    return "A, B, C"
+
+
+def school_holidays(text: str, lang: str = "fr", today: date | None = None) -> Intent | None:
+    """« vacances de février zone B », « vacances scolaires 2026-2027 », « prochaines vacances scolaires à Rennes »,
+    « le 22 février 2027, c'est les vacances en zone C ? », « quand sont les vacances de Pâques ? »."""
+    today = today or cal.today_paris()
+    t = _clean(text)
+    if not t or len(t) > 220 or _DELIVERABLE.search(t) or _HOWTO.search(t) and not _WHEN.search(t):
+        return None
+    strong, brk = _SCHOOL.search(t), _BREAK.search(t)
+    if not (strong or brk) or _SCHOOL_NOT.search(t):
+        return None
+    if not strong and not (_ZONE_LETTERS.search(t) or _ACADEMIE.search(t) or re.search(
+            r"\b(?:quand|when)\b.{0,30}\bvacances\b|\bvacances\b.{0,40}\b(?:commencent|finissent|c'est\s+quand)\b|"
+            r"\bdates?\s+des\s+vacances\b|\bdate\s+de\s+la\s+rentr[ée]e\b|\brentr[ée]e\s+scolaire\b", t, re.I)):  # fmt: skip
+        return None  # « je pars en vacances de Noël » is a trip, not a calendar ask
+    zone = _school_zone(t)
+    sy = re.search(r"\b((?:19|20)\d\d)\s*[-/]\s*((?:19|20)\d\d|\d\d)\b", t)
+    dm = _RX_DATE.search(t)
+    year_m = _RX_YEAR.search(t)
+    period = "prochaines"  # no date: the holidays under way and the next ones
+    if sy and int(sy.group(2)[-2:]) == (int(sy.group(1)) + 1) % 100:
+        period = f"{sy.group(1)}-{int(sy.group(1)) + 1}"
+    elif dm and _iso(dm.group(0), today):
+        period = _iso(dm.group(0), today)
+    elif brk and not re.search(r"\bprochaines?\b|\bnext\b", t, re.I):
+        word = brk.group(0)
+        mo = next(m for b, m in _BREAKS if re.search(b, word, re.I)) if not re.search(
+            r"grandes\s+vacances|rentr", word, re.I) else 7  # fmt: skip
+        if re.search(r"pont\s+de\s+l'ascension", word, re.I):
+            mo = 5
+        y = int(year_m.group(1)) if year_m else (today.year if mo >= today.month else today.year + 1)
+        if not year_m and mo == today.month and mo != 7:
+            y = today.year
+        period = f"{y}-{mo:02d}"
+    else:
+        mm = _RX_MONTH_YEAR.search(t)
+        if mm and strong:
+            mo = cal._MONTH_WORDS.get(cal.fold(mm.group(1)))
+            y = int(mm.group(2)) if mm.group(2) else (int(year_m.group(1)) if year_m else
+                                                      (today.year if mo >= today.month else today.year + 1))  # fmt: skip
+            period = f"{y}-{mo:02d}"
+        elif year_m and not re.search(r"\bprochaines?\b|\bnext\b", t, re.I):
+            period = year_m.group(1)
+    return Intent("work_calendar", {"period": period, "school": zone}, keep_web=False)
+
+
 # ---------------------------------------------------------------- statistics (charts of real series)
 
 _CHART_CUE = re.compile(
@@ -241,6 +363,8 @@ def own_data(tool: str, text: str) -> bool:
     if tool == "get_statistics":
         return bool(_STATS_OWN.search(t)) and not _CREATIONS_ASK.search(t)
     if tool == "work_calendar":
+        if school_cue(t):  # « mes enfants sont en zone B » names the school calendar: only a balance is their own
+            return bool(_SCHOOL_NOT.search(t))  # a trip, an activity, the user's balance of leave
         return bool(_CAL_OWN.search(t))
     if tool == "find_tenders":
         return bool(_TENDER_OWN.search(t))
@@ -521,6 +645,117 @@ def commune(text: str, lang: str = "fr") -> Intent | None:
     return None
 
 
+# ---------------------------------------------------------------- road routes (route_travel)
+
+# the mode, as said: « en voiture », « à pied », « à vélo », « by car », « on foot », « walking », « cycling »
+_RT_MODE = re.compile(
+    r"\s*(?:\b(?:en|à|a|par|by|on)\s+(?:(?:la|une|ma|sa|the|a)\s+)?(?P<m1>voiture|auto|automobile|v[ée]lo|"
+    r"bicyclette|pied|car|bike|bicycle|foot|train\s+de\s+s[ée]nateur)\b|\b(?P<m2>en\s+marchant|en\s+roulant|"
+    r"walking|driving|cycling|biking|piéton|pieton|walk|drive|cycle)\b|(?:(?<=raire\s)|(?<=trajet\s))(?P<m3>v[ée]lo|"
+    r"voiture|pi[ée]ton|auto)\b)",
+    re.I,
+)
+# public transport, a flight: not what the IGN road graph computes (the model answers, or the web)
+_RT_TRANSIT = re.compile(r"\b(?:train|tgv|ter|ouigo|bus|car\s+(?:macron|blablacar)|blablacar|m[ée]tro|rer|tram\w*|"
+                         r"transports?\s+(?:en\s+commun|publics?)|avion|vol|flight|fly|plane|ferry|bateau|subway|"
+                         r"public\s+transport|covoiturage|uber|taxi|vtc)\b", re.I)  # fmt: skip
+# a duration asked: the travel-time words become the route word the map parser reads (intents.places)
+_RT_TIME = re.compile(
+    r"^(?:et\s+)?(?:en\s+)?combien\s+de\s+temps\s+(?:il\s+faut\s+|faut-il\s+|met-on\s+|on\s+met\s+|ça\s+prend\s+|"
+    r"ca\s+prend\s+|on\s+fait\s+|je\s+fais\s+|fait-on\s+|je\s+mets\s+|pour\s+faire\s+)?(?:pour\s+(?:aller|faire|rejoindre|se\s+rendre)\s+|de\s+(?:trajet|route|marche)\s+|"
+    r"(?:pour\s+)?(?:faire\s+)?(?:le\s+trajet\s+)?)?|"
+    r"^(?:quel(?:le)?\s+est\s+(?:le|la)\s+)?(?:temps|dur[ée]e)\s+(?:de\s+|du\s+)?(?:trajet|parcours|route|marche)\s+|"
+    r"^how\s+long\s+(?:does\s+it\s+take\s+|is\s+(?:the|a)\s+(?:drive|trip|journey|ride|walk)\s+|would\s+it\s+take\s+)?"
+    r"(?:(?:me\s+)?to\s+(?:get|go|travel|drive|walk|cycle|bike|ride)\s+)?|"
+    r"^(?:what\s+is\s+the\s+|what's\s+the\s+)?(?:travel|driving|journey|walking|cycling)\s+time\s+",
+    re.I,
+)
+_RT_TIME_TAIL = re.compile(r"[\s,]*(?:c'est\s+|ça\s+fait\s+|ca\s+fait\s+)?(?:combien\s+de\s+temps|en\s+combien\s+de\s+temps|"
+                           r"how\s+long)\s*\??\s*$", re.I)  # fmt: skip
+_RT_ARROW = re.compile(r"^(?:trajet|itin[ée]raire|route|directions?)\s*:?\s+(?P<a>[^→>\n]{2,80}?)\s*(?:→|->|=>|>)\s*"
+                       r"(?P<b>[^→>\n]{2,80}?)\s*[?.!]?$", re.I)  # fmt: skip
+_RT_ASK = re.compile(r"\b(?:itin[ée]raire|trajet|route|directions?|distances?|combien\s+de\s+(?:km|kilom[èe]tres|temps)|"
+                     r"loin|far|how\s+long|how\s+many\s+(?:km|miles)|temps|dur[ée]e|aller|get|venir)\b", re.I)  # fmt: skip
+_RT_FOREIGN = re.compile(r"\b(?:oxford|cambridge|manchester|edimbourg|edinburgh|dublin|zurich|b[âa]le|basel|turin|"
+                         r"turin|li[èe]ge|anvers|antwerp|bruges|gand|ghent|lausanne|gen[eè]ve|geneva|luxembourg|"
+                         r"cologne|francfort|frankfurt|st[ou]ttgart|san\s+sebasti[aá]n|saint-s[ée]bastien)\b", re.I)  # fmt: skip
+_RT_MODES = {"piéton": "pedestrian", "pieton": "pedestrian", "voiture": "car", "auto": "car", "automobile": "car",
+             "car": "car", "drive": "car", "driving": "car",
+             "en roulant": "car", "velo": "bike", "vélo": "bike", "bicyclette": "bike", "bike": "bike", "bicycle": "bike",
+             "cycle": "bike", "cycling": "bike", "biking": "bike", "pied": "pedestrian", "foot": "pedestrian",
+             "walk": "pedestrian", "walking": "pedestrian", "en marchant": "pedestrian"}  # fmt: skip
+
+
+def _abroad(x: str) -> bool:
+    return bool(countries.find(x) or _FOREIGN_CITY.search(x) or _RT_FOREIGN.search(x) or _world_city(x))
+
+
+def _split_dash(t: str) -> str:
+    """« Paris-Lyon » -> « Paris - Lyon » when both halves are known towns and the whole is not one (Saint-Nazaire)."""
+    from birds.harness.intents import known_place
+
+    def rep(m):
+        a, b = m.group(1), m.group(2)
+        return f"{a} - {b}" if known_place(a) and known_place(b) and not known_place(m.group(0)) else m.group(0)
+
+    return re.sub(r"\b([A-Za-zÀ-ÿ']{3,})-([A-Za-zÀ-ÿ']{3,})\b", rep, t)
+
+
+def route_mode(text: str) -> str:
+    """car | pedestrian | bike as the user's words say it, or ''."""
+    m = _RT_MODE.search(text or "")
+    if not m:
+        return ""
+    w = " ".join((m.group("m1") or m.group("m2") or m.group("m3") or "").lower().split())
+    return _RT_MODES.get(w, "")
+
+
+def route(text: str, lang: str = "fr") -> Intent | None:
+    """« combien de temps Paris-Lyon en voiture », « trajet à pied de la gare de Lyon au Louvre », « how long to
+    cycle from Nantes to Saint-Nazaire », « distance entre Lyon et Grenoble »: two places in France (a start and a
+    destination) and, when said, the mode. One end only (« comment aller à la tour Eiffel ») stays the map's; an end
+    abroad too (the IGN graph covers France)."""
+    from birds.harness.intents import places
+
+    t = _clean(text)
+    if not t or len(t) > 200 or not _RT_ASK.search(t) or _DELIVERABLE.search(t) or _RT_TRANSIT.search(t):
+        return None
+    mode = route_mode(t)
+    core, word = t, ""
+    lead = _RT_TIME.match(core)
+    if lead and lead.end() > 0:
+        core = core[lead.end():]
+        word = "trajet "
+    tail = _RT_TIME_TAIL.search(core)
+    if tail:  # « Paris Lyon en voiture, combien de temps ? »
+        core = core[: tail.start()]
+        word = "trajet "
+    core = _RT_MODE.sub(" ", core) if mode else core
+    core = " ".join(core.split()).strip(" ,?")
+    if word:
+        core = ("directions " if re.match(r"(?i:from)\b", core) else word) + core
+    core = re.sub(r"\b(?i:trajet|itin[ée]raire)\s+entre\s+(.+?)\s+et\s+", r"trajet de \1 à ", core)
+    core = _split_dash(core)
+    arrow = _RT_ARROW.match(core)  # « Trajet gare de Lyon → Louvre à pied » (the card's own asks, or typed so)
+    if arrow:
+        from birds.harness.intents import _clean_name, _not_a_place, _ok, _placey, known_place
+
+        a, b = (_clean_name(arrow.group(k)).strip(" ,.") for k in ("a", "b"))
+        if not all(_ok(x) and (_placey(x) or known_place(x)) and not _not_a_place(x) for x in (a, b)):
+            return None
+    else:
+        got = places(core, lang)
+        if got is None or got.mode != "route" or not got.args or not got.args.get("near"):
+            return None
+        a, b = got.args["near"].strip(), got.args["query"].strip()
+    if _abroad(a) or _abroad(b) or a.lower() == b.lower():
+        return None
+    args = {"from": a, "to": b}
+    if mode:
+        args["mode"] = mode
+    return Intent("route_travel", args, keep_web=False, mode="travel")
+
+
 # ---------------------------------------------------------------- all together
 
 
@@ -531,8 +766,8 @@ def detect(text: str, attached: bool = False, lang: str = "fr", today: date | No
     from birds.harness.plot_intents import plot  # the scientific grapher: a formula to draw comes first
 
     for fn in (lambda: plot(text, lang), lambda: papers(text, lang), lambda: tenders(text, lang),
-               lambda: calendar(text, lang, today),
-               lambda: commune(text, lang), lambda: quote(text, lang), lambda: statistics(text, lang, today),
+               lambda: school_holidays(text, lang, today), lambda: calendar(text, lang, today),
+               lambda: route(text, lang), lambda: commune(text, lang), lambda: quote(text, lang), lambda: statistics(text, lang, today),
                lambda: entity(text, lang)):  # fmt: skip
         got = fn()
         if got is not None:
@@ -550,7 +785,8 @@ def merge(found: list[Intent], text: str, attached: bool = False, lang: str = "f
         return found
     # « bank holidays in the UK »: holiday words are unambiguous, the map's « bank » is not
     # « historique EUR/USD sur 1 an »: a rate's history is the market chart, not the day's conversion
-    if mine[0].args and (mine[0].mode in ("address", "history") or mine[0].tool == "work_calendar"
+    # « combien de temps Paris-Lyon en voiture »: a computed route, not the map's straight line
+    if mine[0].args and (mine[0].mode in ("address", "history", "travel") or mine[0].tool == "work_calendar"
                          or not any(i.args for i in found)):  # fmt: skip
         return mine + [i for i in found if not i.args][:1]
     return found + [Intent(mine[0].tool, None)]

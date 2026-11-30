@@ -6292,6 +6292,37 @@ ol.a4-list > li::before {
 .map-frame.is-broken .map-pins {
   display: none;
 }
+/* a route's line over the static map (route.js, drawn by mapFrame): percent space of the frame, constant stroke
+   width whatever the frame's size. The tiles stay light in both themes: 4.6:1 on OSM, a white casing over roads. */
+.map-line {
+  --map-line: #1e5bd8;
+  --map-line-case: #ffffff;
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.map-line path {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.map-line-case {
+  stroke: var(--map-line-case);
+  stroke-width: 7px;
+  opacity: 0.95;
+}
+.map-line-path {
+  stroke: var(--map-line);
+  stroke-width: 4px;
+}
+.map-frame.is-broken .map-line,
+.map-frame.is-loading .map-line {
+  display: none;
+}
 .map-pins {
   position: absolute;
   inset: 0;
@@ -7544,6 +7575,121 @@ ol.a4-list > li::before {
 }
 .od-hol-list .is-regional .od-hol-name {
   color: var(--ink-2);
+}
+/* school holidays on the same grid: a soft accent fill AND a bar under the number (colour is never the only cue) */
+.od-day.is-school {
+  background: var(--accent-soft);
+  color: var(--ink);
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+.od-day.is-school.is-weekend {
+  color: var(--ink-2);
+}
+.od-day.is-school.is-holiday {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  box-shadow:
+    inset 0 0 0 1px var(--warn-line),
+    inset 0 -3px 0 var(--accent);
+}
+.od-day.is-school.is-target {
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    inset 0 -3px 0 var(--accent);
+}
+.od-day-z {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 4px;
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: var(--accent-strong);
+}
+.od-day:has(.od-day-z) .od-day-n {
+  position: relative;
+  inset-block-start: -4px;
+}
+.od-swatch.is-school {
+  background: var(--accent-soft);
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+.od-pill-sch {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.od-sch-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.od-sch-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 9px 0 9px 12px;
+  border-block-start: 1px solid var(--line);
+  border-inline-start: 3px solid transparent;
+}
+.od-sch-item:first-child {
+  border-block-start: 0;
+}
+.od-sch-item.is-next {
+  border-inline-start-color: var(--accent);
+}
+.od-sch-item.is-past {
+  opacity: 0.72;
+}
+.od-sch-main {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+.od-sch-main p {
+  margin: 0;
+}
+.od-sch-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+.od-sch-dates {
+  font-size: 0.9rem;
+  color: var(--ink-2);
+}
+.od-sch-resume {
+  font-size: 0.8rem;
+}
+.od-sch-leave {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.od-sch-zones {
+  display: inline-flex;
+  gap: 3px;
+}
+.od-zone {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 1.35rem;
+  block-size: 1.35rem;
+  padding-inline: 4px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 0.74rem;
+  font-weight: 700;
 }
 /* entity: picture beside the text on a wide card, above it on a phone */
 .od-ent {
@@ -9171,6 +9317,13 @@ ol.a4-list > li::before {
   }
   .od-day {
     block-size: 1.9rem;
+  }
+  .od-sch-item {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline-start: 10px;
+  }
+  .od-sch-leave {
+    justify-self: start;
   }
 }
 /* next asks under a card (« Pour continuer »): quiet pills, one tap sends the ask */

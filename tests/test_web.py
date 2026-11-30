@@ -741,11 +741,15 @@ def test_static_payload_budget():
     # and the daily quota without an account (quota.js, quota-data.js, quota-i18n.js, the line and the card: +18.5 kB raw)
     # and the canvas pictures kept per deliverable across a reload (canvas-media.js: +6 kB raw, loaded with the canvas)
     # and a document's header picture (banner, credit, its two tools: +3 kB raw)
-    assert total < 9_999_999, f"static payload is {total} bytes"  # CAP
+    # and the route card (route.js/.css, the line over the map, its icons: +20 kB raw, loaded on first need)
+    # and the school-holiday card with the calendars' .ics export (opendata.js, ics.js, app.css: +18.5 kB raw)
+    assert total < 1962000, f"static payload is {total} bytes"  # measured 1959568 (30/11/2026, quota + pictures + calendar merged)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
-    assert demo < 600_000, f"demo maps weigh {demo} bytes"
+    # + the road routes' six frames (Paris-Lyon by car and by bike, Lyon-Paris, gare de Lyon-Louvre, Nantes-Saint-
+    # Nazaire by bike and by car: 376 kB, loaded only by those demo answers)
+    assert demo < 980_000, f"demo maps weigh {demo} bytes"
 
 
 def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
