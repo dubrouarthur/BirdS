@@ -92,6 +92,15 @@ def ground(call, text: str, context: str) -> str:
         return _ground_quote(a, src)
     if call.tool == "plot_function":
         return ground_plot(a, text, context)
+    if call.tool == "route_travel":
+        for k in ("from", "to"):
+            if not _grounded(str(a.get(k, "")), src):
+                return f"{k} not in the user's words"
+        mode = str(a.get("mode") or "")
+        # « car » is the default; on foot or by bike must be said (« à pied », « vélo », « walking »)
+        if mode in ("pedestrian", "bike") and O.route_mode(src) != mode:
+            return "mode not in the user's words"
+        return ""
     return ""
 
 
@@ -239,6 +248,12 @@ _CUES = {
         r"avenue|place|chemin|all[ée]e|impasse|quai|route)",
         re.I,
     ),
+    "route_travel": re.compile(
+        r"itin[ée]raire|trajet|route|directions?|distances?|\bkm\b|kilom[èe]tres?|miles?|loin|far|temps|dur[ée]e|"
+        r"how\s+long|aller|venir|rendre|rejoindre|get\s+to|go\s+to|drive|walk|cycl|bike|v[ée]lo|pied|voiture|"
+        r"\bcar\b|foot|marche|marchant|rouler",
+        re.I,
+    ),
 }
 _HOWTO = re.compile(
     r"\b(?:comment|how\s+(?:do|to|can|should)|pourquoi|why|explique\w*|explain|qu'est-ce\s+qu|"
@@ -289,6 +304,15 @@ def veto_reason(call, text: str) -> str:
             return "market false trigger (who or what a company is)"
         if F._INDEX_FACTS.search(t) and not strong:  # « la bourse de Paris ouvre à quelle heure ? »: facts, no price
             return "market false trigger (facts about an index or a market)"
+        return ""
+    if call.tool == "route_travel":
+        if O._RT_TRANSIT.search(t):
+            return "route false trigger (public transport or a flight: not a road route)"
+        if re.search(r"\b(?:comment\s+(?:calculer|optimiser|choisir|r[ée]duire|organiser|planifier)|how\s+to\s+(?:plan|"
+                     r"optimi[sz]e|reduce|calculate)|tourn[ée]es?|logistique|route\s+to\s+market|feuille\s+de\s+route|"
+                     r"roadmap|trajectoire|parcours\s+(?:client|utilisateur|candidat|professionnel)|customer\s+journey)\b",
+                     t, re.I):
+            return "route false trigger (a plan, a how-to or a journey metaphor)"
         return ""
     if call.tool == "lookup_entity":
         name = str(call.args.get("name", ""))

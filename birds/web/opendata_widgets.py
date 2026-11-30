@@ -1,7 +1,7 @@
 """Server-side finishing of the open-data cards (birds/harness/tools/opendata) before they reach the browser.
 
 The browser never contacts a third party (strict CSP): the entity card's Wikimedia picture becomes a signed
-same-origin ``/api/img`` URL, and the commune card gets a signed static map (``/api/map``). Everything else in a
+same-origin ``/api/img`` URL, and the commune and route cards get a signed static map (``/api/map``). Everything else in a
 card comes from the tool's result as it is. A picture without a known licence was already dropped by the tool.
 """
 
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-TYPES = ("calendar", "entity", "tenders", "papers", "commune", "quote", "plot")  # quote: markets; plot: the grapher
+TYPES = ("calendar", "entity", "tenders", "papers", "commune", "quote", "plot", "route")  # quote: markets; plot: the grapher; route: road routes
 IMAGE_TTL = 7 * 86400.0
 _IMAGE_HOSTS = {"upload.wikimedia.org"}
 
@@ -40,4 +40,12 @@ def prepare(w: dict, secret: bytes, layer: str = "osm", geo_on: bool = True) -> 
                 pts = [(c["lat"], c["lon"])]
         kind = "address" if w.get("mode") == "address" else "city"
         w["map"] = _map_for(pts, secret, kind, layer) if (pts and geo_on) else None
+    elif w.get("type") == "route":
+        # the frame fits the whole line (its box and both ends); the line itself is drawn by the browser over the
+        # same Web-Mercator frame, from the tool's points only
+        b = w.get("bbox") or []
+        pts = [(w["from"]["lat"], w["from"]["lon"]), (w["to"]["lat"], w["to"]["lon"])]
+        if len(b) == 4:
+            pts += [(b[0], b[1]), (b[2], b[3])]
+        w["map"] = _map_for(pts, secret, "", layer) if geo_on else None
     return w

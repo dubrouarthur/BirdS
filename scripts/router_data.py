@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import bench_finance as FI  # noqa: E402
 import bench_opendata as OD  # noqa: E402
 import bench_plot as PL  # noqa: E402
+import bench_route as RT  # noqa: E402
 import trigger_bench as B  # noqa: E402
 
 from birds.harness import catalog, clock, followup  # noqa: E402
@@ -86,17 +87,23 @@ def _rich_but_calc(q: str) -> list[str]:
 
 def items() -> list[dict]:
     out: list[dict] = []
+    # road routes first: a route ask of the maps benches (« itinéraire Lyon Grenoble ») is now answered with a computed
+    # route; the maps items accept it with the same ends (``judge``), the scripted router answers the route label
+    rt = ["route_travel"]
+    out += [_item("route", q, "yes", rt, {"tool": "route_travel", "args": a}) for q, a in RT.ROUTE_YES]
+    out += [_item("route_router", q, "yes", rt, {"tool": "route_travel", "args": a}) for q, a in RT.ROUTE_ROUTER_YES]
     for fam, yes, no in (("charts", B.CHART_YES, B.CHART_NO), ("charts+", B.CHART_YES2, B.CHART_NO2)):
         out += [_item(fam, q, "yes", ["make_chart"], {"tool": "make_chart", "args": {}}) for q in yes]
         out += [_item(fam, q, "no", ["make_chart"]) for q in no]
     out += [_item("chart_howto", q, "no", ["make_chart"]) for q in B.CHART_HOWTO_NO]
-    out += [_item("maps", q, "yes", ["find_places"], {"tool": "find_places", "args": {}}) for q in B.MAP_YES]
-    out += [_item("maps", q, "no", ["find_places"]) for q in B.MAP_NO]
+    mp = ["find_places", "route_travel"]  # the maps family: a place on the map, or a computed road route
+    out += [_item("maps", q, "yes", mp, {"tool": "find_places", "args": {}}) for q in B.MAP_YES]
+    out += [_item("maps", q, "no", mp) for q in B.MAP_NO]
     for q in B.MAP_YES2:
         want = B.MAP_ARGS.get(q)
         args = {} if want is None else {"query": want[0], **({"near": want[1]} if want[1] else {})}
-        out.append(_item("maps+", q, "yes", ["find_places"], {"tool": "find_places", "args": args}))
-    out += [_item("maps+", q, "no", ["find_places"]) for q in B.MAP_NO2]
+        out.append(_item("maps+", q, "yes", mp, {"tool": "find_places", "args": args}))
+    out += [_item("maps+", q, "no", mp) for q in B.MAP_NO2]
     # a category near a town (« supermarchés à Saint-Cloud »): the category, in the user's words or as the OSM key
     out += [_item("maps_category", q, "yes", ["find_places"], {"tool": "find_places", "args": {"query": k, "near": n}})
             for q, k, n, _ in B.bench_maps.MAPS_CATEGORY]  # fmt: skip
@@ -149,6 +156,8 @@ def items() -> list[dict]:
     out += [_item("plot", q, "yes", pl, {"tool": "plot_function", "args": a}) for q, a in PL.PLOT_YES]
     out += [_item("plot", q, "no", pl) for q in PL.PLOT_NO]
     out += [_item("plot_router", q, "yes", pl, {"tool": "plot_function", "args": a}) for q, a in PL.PLOT_ROUTER_YES]
+    # the route look-alikes last: some are a map's ask (« comment aller à la tour Eiffel »), never a route
+    out += [_item("route", q, "no", rt) for q in RT.ROUTE_NO]
     for fam, yes, no in (("agent", B.AGENT_YES, B.AGENT_NO), ("office_agent", B.OFFICE_AGENT_YES, B.OFFICE_AGENT_NO),
                          ("agent_study", B.STUDY_YES, B.STUDY_NO)):  # fmt: skip
         out += [_item(fam, q, "yes", [], None, agent=True) for q in yes]
@@ -239,6 +248,8 @@ def args_ok(call, expect: dict) -> bool:
         return (same_kind or _same(q, want["query"])) and _same(
             call.args.get("near", ""), want.get("near", "")
         )
+    if call.tool == "route_travel":
+        return RT.args_match(call.args, want)
     return all(k in call.args and _same(call.args[k], v) for k, v in want.items())
 
 
@@ -256,6 +267,10 @@ def judge(decision, item) -> dict:
         fired += [c for c in decision.modules if c.tool in drawn]
     hit = [c for c in fired if not exp["tool"] or c.tool == exp["tool"] or (exp["tool"] == "make_chart"
                                                                             and c.tool in drawn)]
+    if exp["tool"] == "find_places" and ("near" in (exp.get("args") or {}) or not exp.get("args")):
+        # a route of the maps benches (start, destination) answered with a computed road route: the same ends
+        hit += [R.Call("find_places", {"query": c.args["to"], "near": c.args["from"]})
+                for c in decision.modules if c.tool == "route_travel"]
     good = bool(hit) and args_ok(hit[0], exp)
     return {"pred": bool(hit), "ok": good, "args": good or not hit}
 

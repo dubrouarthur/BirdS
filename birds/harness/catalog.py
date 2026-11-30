@@ -95,6 +95,17 @@ MODULES: tuple[Module, ...] = (
           {"query": "Louvre ; Musée d'Orsay ; Centre Pompidou"}),
          ("dans quel ordre visiter Lyon, Grenoble et Annecy ?", {"query": "Lyon ; Grenoble ; Annecy", "plan": "order"})),
     ),
+    Module(  # road routes (birds/harness/tools/opendata/route.py): the IGN route service, France only
+        "route_travel", PREFILL, "maps",
+        "durée et distance d'un trajet en France (voiture, à pied, vélo), tracé",
+        "travel time and distance of a trip in France (car, on foot, bike), drawn",
+        {"from": Arg("str", True, fr="départ", en="start"), "to": Arg("str", True, fr="arrivée", en="destination"),
+         "mode": Arg("enum", choices=("car", "pedestrian", "bike"), fr="mode", en="mode")},
+        (("combien de temps Paris-Lyon en voiture ?", {"from": "Paris", "to": "Lyon", "mode": "car"}),
+         ("trajet à pied de la gare de Lyon au Louvre", {"from": "gare de Lyon", "to": "Louvre", "mode": "pedestrian"}),
+         ("how long to cycle from Nantes to Saint-Nazaire?", {"from": "Nantes", "to": "Saint-Nazaire", "mode": "bike"}),
+         ("distance entre Lyon et Grenoble", {"from": "Lyon", "to": "Grenoble"})),
+    ),
     Module(
         "find_company", PREFILL, "company_fx",
         "fiche d'entreprise française (SIREN, dirigeants, adresse)",

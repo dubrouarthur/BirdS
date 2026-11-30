@@ -738,11 +738,14 @@ def test_static_payload_budget():
     # and the ETF label of the quote card (+305 bytes, 29/11/2026: the branch stood 87 bytes under the old cap)
     # and the scientific graph card (plot.js/.css: +26 kB raw, ~7 kB gzipped, loaded on first need like the charts)
     # and Bird local's reasoning fitted to its model server (greyed birds, reason, quiet line: +7.7 kB raw)
-    assert total < 1_896_000, f"static payload is {total} bytes"  # measured 1 893 751 (29/11/2026)
+    # and the route card (route.js/.css, the line over the map, its icons: +20 kB raw, loaded on first need)
+    assert total < 1_916_000, f"static payload is {total} bytes"  # measured 1 914 021 (30/11/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
-    assert demo < 600_000, f"demo maps weigh {demo} bytes"
+    # + the road routes' six frames (Paris-Lyon by car and by bike, Lyon-Paris, gare de Lyon-Louvre, Nantes-Saint-
+    # Nazaire by bike and by car: 376 kB, loaded only by those demo answers)
+    assert demo < 980_000, f"demo maps weigh {demo} bytes"
 
 
 def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():

@@ -1,0 +1,180 @@
+/* Route card (route.js). The line over the map is the map frame's (app.css, .map-line: one colour with a white
+   casing, the tiles staying light in both themes); the rest of the card uses the theme tokens only. */
+:root {
+  --rt-est-bg: var(--warn-bg);
+  --rt-est-ink: var(--warn-ink);
+}
+
+.widget-route .rt-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.rt-mode-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.rt-mode-icon .icon {
+  inline-size: 20px;
+  block-size: 20px;
+}
+.rt-trip {
+  overflow-wrap: anywhere;
+}
+.rt-arrow {
+  color: var(--muted);
+  font-weight: 500;
+}
+.rt-mode {
+  white-space: nowrap;
+}
+.rt-kpis {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.rt-kpi {
+  grid-template-rows: auto auto auto;
+  align-content: start;
+}
+.rt-kpi-main .rt-kpi-value {
+  color: var(--accent-strong);
+}
+.rt-kpi-sub {
+  font-size: 0.78rem;
+}
+.rt-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.86rem;
+}
+.rt-note.is-estimate {
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  background: var(--rt-est-bg);
+  color: var(--rt-est-ink);
+}
+.rt-note .icon {
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin-block-start: 2px;
+}
+.rt-ends {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+.rt-end {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+.rt-pin {
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 50%;
+  background: #0b1b3f;
+  color: #fff;
+  font: 700 0.75rem/1 var(--sans);
+}
+.rt-end-text {
+  display: grid;
+  gap: 1px;
+  min-inline-size: 0;
+}
+.rt-end-label {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.rt-end-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.rt-end-addr {
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.rt-legs {
+  display: grid;
+  gap: 6px;
+}
+.rt-legs-title {
+  margin: 0;
+  font: inherit;
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.rt-legs-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rt-leg {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 5px 0;
+  border-block-end: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.rt-leg-road {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.rt-leg-dist {
+  flex: none;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.rt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .rt-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rt-kpis .rt-kpi:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  .rt-ends,
+  .rt-legs-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .widget-route .rt-head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .rt-mode {
+    display: none; /* the mode is in the icon and under the duration on a phone */
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .rt-pin {
+    background: #e2e9f8;
+    color: #0b1b3f;
+  }
+}
+:root[data-theme="dark"] .rt-pin {
+  background: #e2e9f8;
+  color: #0b1b3f;
+}

@@ -95,6 +95,17 @@ OPENDATA_SCHEMAS: list[dict] = [
         },
         ["symbols"],
     ),
+    _fn(
+        "route_travel",
+        "Road route between two places in France (IGN Géoplateforme): travel time and distance by car, on foot or "
+        "by bike (bike: an estimate), drawn on a map card.",
+        {
+            "from": {**_S, "description": "Start: a town, an address or a named place, e.g. Paris."},
+            "to": {**_S, "description": "Destination, e.g. Lyon."},
+            "mode": {"type": "string", "enum": ["car", "pedestrian", "bike"], "description": "Optional (car)."},
+        },
+        ["from", "to"],
+    ),
 ]
 # the scientific grapher (birds/harness/tools/opendata/plot.py): computed by the harness, no network, same plumbing
 OPENDATA_SCHEMAS.append(
@@ -124,6 +135,7 @@ OPENDATA_EXAMPLES = {
     "find_commune": '{"name": "Roubaix"}',
     "get_quote": '{"symbols": "LVMH, Hermès", "range": "1y"}',
     "plot_function": '{"expr": "sin(x) ; cos(x)", "range": "-2π:2π"}',
+    "route_travel": '{"from": "Paris", "to": "Lyon", "mode": "car"}',
 }
 # what the settings panel says about each tool (birds.web.server.tools_info)
 OPENDATA_TEXT = {
@@ -153,3 +165,7 @@ OPENDATA_TEXT["plot_function"] = (
 )
 # a chart or a graph of their own (plot_function: the scientific grapher's card)
 CHART_TOOLS = {"get_statistics", "get_quote", "plot_function"}  # draw into answer.charts: make_chart is withdrawn for that turn
+OPENDATA_TEXT["route_travel"] = (
+    "Itinéraires en voiture, à pied ou à vélo, durée et distance, tracés sur la carte (IGN Géoplateforme)",
+    "Routes by car, on foot or by bike, time and distance, drawn on the map (IGN Géoplateforme)",
+)

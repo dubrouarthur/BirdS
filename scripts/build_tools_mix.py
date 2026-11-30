@@ -55,7 +55,8 @@ from birds.tools import BIRD_TOOLS, EXTRA_TOOLS  # noqa: E402
 SOURCE, LICENSE = "bird_tools", "apache-2.0"
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
-          "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function"}
+          "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
+          "route_travel"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1109,6 +1110,54 @@ def plot(rng):
         yield "pl11", "fr", f"trace {f} et donne la valeur en x = {at}", None, _lab([m], native=m)
     for tid, t in PL_NEG:
         yield tid, "en" if tid.startswith("plne") else "fr", t, None, _lab([], web=False)
+# ---------------------------------------------------------------- road routes (catalogue family "maps": route_travel)
+RT_PAIRS = [("Paris", "Lyon"), ("Lyon", "Grenoble"), ("Lille", "Arras"), ("Nantes", "Rennes"), ("Bordeaux", "Toulouse"),
+            ("Marseille", "Nice"), ("Strasbourg", "Colmar"), ("Tours", "Amboise"), ("Rouen", "Caen"),
+            ("Montpellier", "Nîmes"), ("Dijon", "Beaune"), ("Annecy", "Chambéry"), ("Brest", "Quimper"),
+            ("Metz", "Nancy"), ("Avignon", "Arles"), ("Paris", "Reims")]  # fmt: skip
+RT_SPOTS = [("la", "gare de Lyon", "le", "Louvre"), ("la", "tour Eiffel", "le", "Louvre"),
+            ("la", "gare du Nord", "la", "gare de l'Est"), ("la", "place Bellecour", "la", "gare Part-Dieu"),
+            ("le", "Vieux-Port", "la", "gare Saint-Charles"), ("la", "gare Saint-Lazare", "l'", "Opéra Garnier")]  # fmt: skip
+RT_MODES_FR = [("en voiture", "car"), ("à pied", "pedestrian"), ("à vélo", "bike")]
+RT_MODES_EN = [("drive", "by car", "car"), ("walk", "on foot", "pedestrian"), ("cycle", "by bike", "bike")]
+RT_NEG = [  # (template id, text): a route as a plan, a journey metaphor, public transport, one end, writing
+    ("rtn1", "rédige la feuille de route du projet"), ("rtn1", "quelle route to market pour une PME ?"),
+    ("rtn2", "décris le parcours client idéal"), ("rtn2", "optimise les tournées de nos commerciaux"),
+    ("rtn3", "combien de temps en train de Paris à Lyon ?"), ("rtn3", "trajet Lille Paris en TGV"),
+    ("rtn4", "combien de temps pour écrire un rapport ?"), ("rtn4", "combien de temps de trajet par jour est raisonnable ?"),
+    ("rtn5", "écris un mail pour dire que je serai en retard, gros bouchons entre Lyon et Grenoble"),
+    ("rtne1", "how long is the flight from Paris to Nice?"), ("rtne1", "write a product roadmap"),
+    ("rtne2", "how long does it take to learn Python?"),
+]  # fmt: skip
+
+
+def routes(rng):
+    for a, b in RT_PAIRS:
+        for tid, t, mode in (("rt1", f"combien de temps {a}-{b} en voiture ?", "car"),
+                             ("rt2", f"temps de trajet entre {a} et {b}", None),
+                             ("rt3", f"distance entre {a} et {b}", None),
+                             ("rt4", f"combien de km de {a} à {b} ?", None),
+                             ("rt5", f"itinéraire de {a} à {b}", None)):  # fmt: skip
+            m = _m("route_travel", **{"from": a, "to": b}, **({"mode": mode} if mode else {}))
+            yield tid, "fr", t, None, _lab([m], native=m)
+        w, mode = rng.choice(RT_MODES_FR)
+        m = _m("route_travel", **{"from": a, "to": b, "mode": mode})
+        yield "rt6", "fr", f"trajet de {a} à {b} {w}", None, _lab([m], native=m)
+        yield "rt7", "fr", f"{a} {b} {w}, ça prend combien de temps ?", None, _lab([m], native=m)
+        verb, by, mode = rng.choice(RT_MODES_EN)
+        m = _m("route_travel", **{"from": a, "to": b, "mode": mode})
+        yield "rte1", "en", f"how long to {verb} from {a} to {b}?", None, _lab([m], native=m)
+        yield "rte2", "en", f"route from {a} to {b} {by}", None, _lab([m], native=m)
+        m = _m("route_travel", **{"from": b, "to": a})  # « how far is B from A »: from B (the map parser's reading)
+        yield "rte3", "en", f"how far is {b} from {a}?", None, _lab([m], native=m)
+    for a1, s1, a2, s2 in RT_SPOTS:
+        m = _m("route_travel", **{"from": s1, "to": s2, "mode": "pedestrian"})
+        yield "rt8", "fr", f"trajet à pied {_de(a1, s1)} {_a(a2, s2)}", None, _lab([m], native=m)
+        yield "rt9", "fr", f"combien de temps à pied entre {_art(a1, s1)} et {_art(a2, s2)} ?", None, _lab([m], native=m)
+        m = _m("route_travel", **{"from": s1, "to": s2})
+        yield "rt10", "fr", f"comment aller {_a(a2, s2)} depuis {_art(a1, s1)}", None, _lab([m], native=m)
+    for tid, t in RT_NEG:
+        yield tid, "en" if tid.startswith("rtne") else "fr", t, None, _lab([], web=False)
 
 
 FAMILIES = (
@@ -1128,6 +1177,7 @@ FAMILIES = (
     opendata,
     finance,
     plot,
+    routes,
 )
 
 
@@ -1210,7 +1260,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 # share of the positive router records per family (the rest of the budget goes to negatives)
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
-                "opendata": 0.09, "finance": 0.05, "plot": 0.04}  # fmt: skip
+                "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05}  # fmt: skip
 
 
 def _negative(label: dict) -> bool:

@@ -19,6 +19,7 @@ import { dataCardText, renderDataCard } from "./datakit.js"; // data analysis ho
 import { OPENDATA_RENDER, opendataText, useMapFrame } from "./opendata.js"; // open data
 import { FINANCE_RENDER, quoteText } from "./finance.js"; // markets: the quote card
 import { PLOT_RENDER, plotText } from "./plot.js"; // the scientific graph (plot_function)
+import { ROUTE_RENDER, routeText, useRouteMap } from "./route.js"; // road routes: the route card
 
 const OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright";
 const MAP_SRC =
@@ -298,6 +299,28 @@ function mapFrame(w, places, center, opts = {}) {
     img.hidden = true;
   });
   const pins = [];
+  // a route (route.js): the tool's points drawn as one SVG path in the frame's percent space, under the pins
+  const NS = "http://www.w3.org/2000/svg";
+  const line = Array.isArray(opts.line) && opts.line.length > 1 ? opts.line : null;
+  let lineSvg = null;
+  const lineParts = [];
+  if (line) {
+    lineSvg = document.createElementNS(NS, "svg");
+    for (const [k, v] of Object.entries({
+      class: "map-line",
+      viewBox: "0 0 100 100",
+      preserveAspectRatio: "none",
+      "aria-hidden": "true",
+      focusable: "false",
+    }))
+      lineSvg.setAttribute(k, v);
+    for (const cls of ["map-line-case", "map-line-path"]) {
+      const p = document.createElementNS(NS, "path");
+      p.setAttribute("class", cls);
+      lineSvg.append(p);
+      lineParts.push(p);
+    }
+  }
   const layer = h("div", { class: "map-pins", "aria-hidden": "true" });
   const addPin = (p, label, cls) => {
     const pin = h(
@@ -375,6 +398,15 @@ function mapFrame(w, places, center, opts = {}) {
     const z = (m.z || 15) + dz;
     const W = frame.clientWidth || 0;
     const H = frame.clientHeight || 0;
+    if (line) {
+      const d = line
+        .map(([la, lo], i) => {
+          const [x, y] = pinPos(la, lo, m.c, z, m.w || 640, m.h || 360);
+          return `${i ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`;
+        })
+        .join("");
+      for (const p of lineParts) p.setAttribute("d", d);
+    }
     const pts = [];
     for (const [pin, p, leader] of pins) {
       const [x, y] = pinPos(p.lat, p.lon, m.c, z, m.w || 640, m.h || 360);
@@ -467,6 +499,7 @@ function mapFrame(w, places, center, opts = {}) {
   // native append() would print `false` as a text node: falsy children are filtered first (h() does it itself)
   const children = [
     img,
+    lineSvg,
     layer,
     h("p", { class: "map-unavailable", text: t("map.unavailable") }),
     h(
@@ -2223,8 +2256,10 @@ const RENDER = {
   ...OPENDATA_RENDER, // open data (opendata.js)
   ...FINANCE_RENDER, // markets (finance.js)
   ...PLOT_RENDER, // the scientific graph (plot.js)
+  ...ROUTE_RENDER, // road routes (route.js)
 };
 useMapFrame(mapFrame); // open data: the commune card's map is the same frame as the others
+useRouteMap(mapFrame); // road routes: the same frame, with the route's line drawn over it
 
 export function renderWidgets(turn, widgets = turn.answer?.widgets || []) {
   const list = (widgets || []).filter((w) => w && RENDER[w.type]);
@@ -2290,6 +2325,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(quoteText(w)); // markets (finance.js)
     } else if (w.type === "plot") {
       out.push(plotText(w)); // the scientific graph (plot.js)
+    } else if (w.type === "route") {
+      out.push(routeText(w, markdown)); // road routes (route.js)
     } else out.push(opendataText(w, markdown)); // open data ("" for other types)
   }
   return out.filter(Boolean).join("\n");

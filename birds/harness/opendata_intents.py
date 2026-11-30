@@ -521,6 +521,117 @@ def commune(text: str, lang: str = "fr") -> Intent | None:
     return None
 
 
+# ---------------------------------------------------------------- road routes (route_travel)
+
+# the mode, as said: « en voiture », « à pied », « à vélo », « by car », « on foot », « walking », « cycling »
+_RT_MODE = re.compile(
+    r"\s*(?:\b(?:en|à|a|par|by|on)\s+(?:(?:la|une|ma|sa|the|a)\s+)?(?P<m1>voiture|auto|automobile|v[ée]lo|"
+    r"bicyclette|pied|car|bike|bicycle|foot|train\s+de\s+s[ée]nateur)\b|\b(?P<m2>en\s+marchant|en\s+roulant|"
+    r"walking|driving|cycling|biking|piéton|pieton|walk|drive|cycle)\b|(?:(?<=raire\s)|(?<=trajet\s))(?P<m3>v[ée]lo|"
+    r"voiture|pi[ée]ton|auto)\b)",
+    re.I,
+)
+# public transport, a flight: not what the IGN road graph computes (the model answers, or the web)
+_RT_TRANSIT = re.compile(r"\b(?:train|tgv|ter|ouigo|bus|car\s+(?:macron|blablacar)|blablacar|m[ée]tro|rer|tram\w*|"
+                         r"transports?\s+(?:en\s+commun|publics?)|avion|vol|flight|fly|plane|ferry|bateau|subway|"
+                         r"public\s+transport|covoiturage|uber|taxi|vtc)\b", re.I)  # fmt: skip
+# a duration asked: the travel-time words become the route word the map parser reads (intents.places)
+_RT_TIME = re.compile(
+    r"^(?:et\s+)?(?:en\s+)?combien\s+de\s+temps\s+(?:il\s+faut\s+|faut-il\s+|met-on\s+|on\s+met\s+|ça\s+prend\s+|"
+    r"ca\s+prend\s+|on\s+fait\s+|je\s+fais\s+|fait-on\s+|je\s+mets\s+|pour\s+faire\s+)?(?:pour\s+(?:aller|faire|rejoindre|se\s+rendre)\s+|de\s+(?:trajet|route|marche)\s+|"
+    r"(?:pour\s+)?(?:faire\s+)?(?:le\s+trajet\s+)?)?|"
+    r"^(?:quel(?:le)?\s+est\s+(?:le|la)\s+)?(?:temps|dur[ée]e)\s+(?:de\s+|du\s+)?(?:trajet|parcours|route|marche)\s+|"
+    r"^how\s+long\s+(?:does\s+it\s+take\s+|is\s+(?:the|a)\s+(?:drive|trip|journey|ride|walk)\s+|would\s+it\s+take\s+)?"
+    r"(?:(?:me\s+)?to\s+(?:get|go|travel|drive|walk|cycle|bike|ride)\s+)?|"
+    r"^(?:what\s+is\s+the\s+|what's\s+the\s+)?(?:travel|driving|journey|walking|cycling)\s+time\s+",
+    re.I,
+)
+_RT_TIME_TAIL = re.compile(r"[\s,]*(?:c'est\s+|ça\s+fait\s+|ca\s+fait\s+)?(?:combien\s+de\s+temps|en\s+combien\s+de\s+temps|"
+                           r"how\s+long)\s*\??\s*$", re.I)  # fmt: skip
+_RT_ARROW = re.compile(r"^(?:trajet|itin[ée]raire|route|directions?)\s*:?\s+(?P<a>[^→>\n]{2,80}?)\s*(?:→|->|=>|>)\s*"
+                       r"(?P<b>[^→>\n]{2,80}?)\s*[?.!]?$", re.I)  # fmt: skip
+_RT_ASK = re.compile(r"\b(?:itin[ée]raire|trajet|route|directions?|distances?|combien\s+de\s+(?:km|kilom[èe]tres|temps)|"
+                     r"loin|far|how\s+long|how\s+many\s+(?:km|miles)|temps|dur[ée]e|aller|get|venir)\b", re.I)  # fmt: skip
+_RT_FOREIGN = re.compile(r"\b(?:oxford|cambridge|manchester|edimbourg|edinburgh|dublin|zurich|b[âa]le|basel|turin|"
+                         r"turin|li[èe]ge|anvers|antwerp|bruges|gand|ghent|lausanne|gen[eè]ve|geneva|luxembourg|"
+                         r"cologne|francfort|frankfurt|st[ou]ttgart|san\s+sebasti[aá]n|saint-s[ée]bastien)\b", re.I)  # fmt: skip
+_RT_MODES = {"piéton": "pedestrian", "pieton": "pedestrian", "voiture": "car", "auto": "car", "automobile": "car",
+             "car": "car", "drive": "car", "driving": "car",
+             "en roulant": "car", "velo": "bike", "vélo": "bike", "bicyclette": "bike", "bike": "bike", "bicycle": "bike",
+             "cycle": "bike", "cycling": "bike", "biking": "bike", "pied": "pedestrian", "foot": "pedestrian",
+             "walk": "pedestrian", "walking": "pedestrian", "en marchant": "pedestrian"}  # fmt: skip
+
+
+def _abroad(x: str) -> bool:
+    return bool(countries.find(x) or _FOREIGN_CITY.search(x) or _RT_FOREIGN.search(x) or _world_city(x))
+
+
+def _split_dash(t: str) -> str:
+    """« Paris-Lyon » -> « Paris - Lyon » when both halves are known towns and the whole is not one (Saint-Nazaire)."""
+    from birds.harness.intents import known_place
+
+    def rep(m):
+        a, b = m.group(1), m.group(2)
+        return f"{a} - {b}" if known_place(a) and known_place(b) and not known_place(m.group(0)) else m.group(0)
+
+    return re.sub(r"\b([A-Za-zÀ-ÿ']{3,})-([A-Za-zÀ-ÿ']{3,})\b", rep, t)
+
+
+def route_mode(text: str) -> str:
+    """car | pedestrian | bike as the user's words say it, or ''."""
+    m = _RT_MODE.search(text or "")
+    if not m:
+        return ""
+    w = " ".join((m.group("m1") or m.group("m2") or m.group("m3") or "").lower().split())
+    return _RT_MODES.get(w, "")
+
+
+def route(text: str, lang: str = "fr") -> Intent | None:
+    """« combien de temps Paris-Lyon en voiture », « trajet à pied de la gare de Lyon au Louvre », « how long to
+    cycle from Nantes to Saint-Nazaire », « distance entre Lyon et Grenoble »: two places in France (a start and a
+    destination) and, when said, the mode. One end only (« comment aller à la tour Eiffel ») stays the map's; an end
+    abroad too (the IGN graph covers France)."""
+    from birds.harness.intents import places
+
+    t = _clean(text)
+    if not t or len(t) > 200 or not _RT_ASK.search(t) or _DELIVERABLE.search(t) or _RT_TRANSIT.search(t):
+        return None
+    mode = route_mode(t)
+    core, word = t, ""
+    lead = _RT_TIME.match(core)
+    if lead and lead.end() > 0:
+        core = core[lead.end():]
+        word = "trajet "
+    tail = _RT_TIME_TAIL.search(core)
+    if tail:  # « Paris Lyon en voiture, combien de temps ? »
+        core = core[: tail.start()]
+        word = "trajet "
+    core = _RT_MODE.sub(" ", core) if mode else core
+    core = " ".join(core.split()).strip(" ,?")
+    if word:
+        core = ("directions " if re.match(r"(?i:from)\b", core) else word) + core
+    core = re.sub(r"\b(?i:trajet|itin[ée]raire)\s+entre\s+(.+?)\s+et\s+", r"trajet de \1 à ", core)
+    core = _split_dash(core)
+    arrow = _RT_ARROW.match(core)  # « Trajet gare de Lyon → Louvre à pied » (the card's own asks, or typed so)
+    if arrow:
+        from birds.harness.intents import _clean_name, _not_a_place, _ok, _placey, known_place
+
+        a, b = (_clean_name(arrow.group(k)).strip(" ,.") for k in ("a", "b"))
+        if not all(_ok(x) and (_placey(x) or known_place(x)) and not _not_a_place(x) for x in (a, b)):
+            return None
+    else:
+        got = places(core, lang)
+        if got is None or got.mode != "route" or not got.args or not got.args.get("near"):
+            return None
+        a, b = got.args["near"].strip(), got.args["query"].strip()
+    if _abroad(a) or _abroad(b) or a.lower() == b.lower():
+        return None
+    args = {"from": a, "to": b}
+    if mode:
+        args["mode"] = mode
+    return Intent("route_travel", args, keep_web=False, mode="travel")
+
+
 # ---------------------------------------------------------------- all together
 
 
@@ -532,7 +643,7 @@ def detect(text: str, attached: bool = False, lang: str = "fr", today: date | No
 
     for fn in (lambda: plot(text, lang), lambda: papers(text, lang), lambda: tenders(text, lang),
                lambda: calendar(text, lang, today),
-               lambda: commune(text, lang), lambda: quote(text, lang), lambda: statistics(text, lang, today),
+               lambda: route(text, lang), lambda: commune(text, lang), lambda: quote(text, lang), lambda: statistics(text, lang, today),
                lambda: entity(text, lang)):  # fmt: skip
         got = fn()
         if got is not None:
@@ -550,7 +661,8 @@ def merge(found: list[Intent], text: str, attached: bool = False, lang: str = "f
         return found
     # « bank holidays in the UK »: holiday words are unambiguous, the map's « bank » is not
     # « historique EUR/USD sur 1 an »: a rate's history is the market chart, not the day's conversion
-    if mine[0].args and (mine[0].mode in ("address", "history") or mine[0].tool == "work_calendar"
+    # « combien de temps Paris-Lyon en voiture »: a computed route, not the map's straight line
+    if mine[0].args and (mine[0].mode in ("address", "history", "travel") or mine[0].tool == "work_calendar"
                          or not any(i.args for i in found)):  # fmt: skip
         return mine + [i for i in found if not i.args][:1]
     return found + [Intent(mine[0].tool, None)]

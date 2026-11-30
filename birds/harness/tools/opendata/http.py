@@ -71,11 +71,13 @@ def _no_store(headers: dict) -> bool:
 
 def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: str = "application/json",
         types: tuple[str, ...] = ("application/json", "application/geo+json", "text/json", "application/vnd.api+json"),
-        miss_ttl: float = 3600.0, max_bytes: int = MAX_BYTES, headers: dict | None = None, retry: bool = True):  # fmt: skip
+        miss_ttl: float = 3600.0, max_bytes: int = MAX_BYTES, headers: dict | None = None, retry: bool = True, lane: str = ""):  # fmt: skip
     """JSON (or text) at ``u``, a URL built by the caller from a fixed base. Recorded answers when ``ctx.recorded``
     is set (the scripted demo and the tests): no network at all. ``headers``: an API key header (never in the URL,
     so neither the cache key nor a log line carries it). ``retry=False``: no second try on 429/5xx (the caller has
-    another route, e.g. Wikipedia's twin API); the error then carries ``status`` and ``retry_after``."""
+    another route, e.g. Wikipedia's twin API); the error then carries ``status`` and ``retry_after``.
+    ``lane``: a rate lane of its own on a shared host (the IGN route service allows fewer requests a second than
+    the geocoder of the same host), spaced as ``geo.INTERVALS`` says for that lane."""
     host = host_of(u)
     if host not in HOSTS:
         raise Blocked(f"host not allowed for open data: {host or '?'}")
@@ -95,7 +97,7 @@ def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: st
     if used >= MAX_CALLS:
         raise ToolError("lookup limit of this answer reached")
     ctx.opendata_calls = used + 1
-    geo.POLICY.wait_turn(host)
+    geo.POLICY.wait_turn(lane or host)
     body, hdrs = b"", {}
     for attempt in (0, 1):
         try:

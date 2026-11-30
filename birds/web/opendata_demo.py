@@ -35,6 +35,9 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     g = next((x for x in widgets if x.get("type") == "plot"), None)
     if tool == "plot_function" and g is not None:  # the scientific grapher: computed, so the same as live
         return _plot(g, lang), {}
+    r = next((x for x in widgets if x.get("type") == "route"), None)
+    if tool == "route_travel" and r is not None:  # road routes (tools/opendata/route.py)
+        return _route(r, lang), {r["source"]["url"]: r["source"]["label"]}
     w = next((x for x in widgets if x.get("type") in ("calendar", "entity", "tenders", "papers", "commune")), None)
     if tool == "get_statistics" and charts:
         return _stats(charts[0], lang)
@@ -213,3 +216,31 @@ def _base(i: dict, lang: str) -> str:
     fr, en = {"24h": ("sur 24 h", "over 24 h"), "prev_ref": ("depuis le taux précédent", "from the previous rate")}.get(
         i.get("change_base"), ("depuis la clôture précédente", "from the previous close"))
     return en if lang == "en" else fr
+
+
+def _route(w: dict, lang: str) -> str:
+    """The trip, its time and its road distance, as the card says them (the bike time said as an estimate)."""
+    from birds.harness.tools.opendata.route import fmt_duration, fmt_km
+
+    a, b = w["from"]["name"], w["to"]["name"]
+    t, d = fmt_duration(w["duration_s"], lang), fmt_km(w["distance_m"], lang)
+    crow = fmt_km(w["straight_m"], lang)
+    by = {"fr": {"car": "en voiture", "pedestrian": "à pied", "bike": "à vélo"},
+          "en": {"car": "by car", "pedestrian": "on foot", "bike": "by bike"}}[_t(lang, "fr", "en")][w["mode"]]  # fmt: skip
+    if w.get("estimated"):
+        return _t(
+            lang,
+            f"De **{a}** à **{b}** {by}, comptez environ **{t}** pour **{d}** [1]. C'est une estimation : le service "
+            f"de l'IGN ne calcule pas d'itinéraire cyclable, Bird prend l'itinéraire piéton à "
+            f"{w.get('speed_kmh') or 15:.0f} km/h.",
+            f"From **{a}** to **{b}** {by}, allow about **{t}** for **{d}** [1]. This is an estimate: the IGN service "
+            f"computes no cycle route, so Bird takes the walking route at {w.get('speed_kmh') or 15:.0f} km/h.",
+        )
+    extra = _t(lang, " hors trafic et pauses", " without traffic or breaks") if w["mode"] == "car" else ""
+    return _t(
+        lang,
+        f"De **{a}** à **{b}** {by}, il faut **{t}**{extra}, pour **{d}** par la route (à vol d'oiseau : {crow}) [1]. "
+        "Le tracé est sur la carte ci-dessous.",
+        f"From **{a}** to **{b}** {by}, it takes **{t}**{extra}, for **{d}** by road (straight line: {crow}) [1]. "
+        "The route is drawn on the map below.",
+    )

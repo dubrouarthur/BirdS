@@ -6271,6 +6271,37 @@ ol.a4-list > li::before {
 .map-frame.is-broken .map-pins {
   display: none;
 }
+/* a route's line over the static map (route.js, drawn by mapFrame): percent space of the frame, constant stroke
+   width whatever the frame's size. The tiles stay light in both themes: 4.6:1 on OSM, a white casing over roads. */
+.map-line {
+  --map-line: #1e5bd8;
+  --map-line-case: #ffffff;
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.map-line path {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.map-line-case {
+  stroke: var(--map-line-case);
+  stroke-width: 7px;
+  opacity: 0.95;
+}
+.map-line-path {
+  stroke: var(--map-line);
+  stroke-width: 4px;
+}
+.map-frame.is-broken .map-line,
+.map-frame.is-loading .map-line {
+  display: none;
+}
 .map-pins {
   position: absolute;
   inset: 0;
