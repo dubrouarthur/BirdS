@@ -378,6 +378,11 @@ _FLAT_ALIASES = {  # routed widget tools: flat arguments a small model names dif
         "place": ["city", "ville", "location", "lieu", "town", "query", "q", "where"],
         "day": ["date", "when", "jour", "quand"],
     },
+    "route_travel": {  # road routes (tools/opendata/route.py)
+        "from": ["origin", "start", "depart", "départ", "source", "de", "from_place"],
+        "to": ["destination", "end", "arrivee", "arrivée", "dest", "vers", "to_place"],
+        "mode": ["profile", "transport", "by", "means", "travel_mode", "mode_de_transport"],
+    },
 }
 
 
@@ -389,6 +394,15 @@ def _flat(args: dict, tool: str, notes: list[str]) -> None:
         if alt is not None:
             args[want] = args.pop(alt)
             notes.append(f"'{alt}' read as '{want}'")
+    if tool == "route_travel" and args.get("mode") not in (None, "car", "pedestrian", "bike"):
+        from birds.harness.tools.opendata.route import mode_of
+
+        got = mode_of(args["mode"])  # « voiture », « walking », « à vélo »: the enum value; anything else dropped
+        notes.append(f"mode {str(args['mode'])[:20]!r} read as {got or 'none'!r}")
+        if got:
+            args["mode"] = got
+        else:
+            args.pop("mode")
     if tool == "find_places" and isinstance(args.get("query"), str) and not args.get("near"):
         from birds.harness.intents import RANKED, split_near
 

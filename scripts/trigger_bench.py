@@ -28,10 +28,12 @@ from birds.web.widgets import event_widget  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
+import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
 import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
+import bench_route  # noqa: E402  (road routes: travel time and distance, IGN Géoplateforme)
 
 CHART_YES = [
     "fais un graphique des ventes : janvier 120, février 135, mars 160",
@@ -1373,6 +1375,7 @@ if __name__ == "__main__":
         # follow-ups on an open page, document or deck (owner's report 29/11/2026): edit it, never the team
         ("canvas_followups", bench_canvas_followups.FOLLOWUPS, [], bench_canvas_followups.followup_ok),
         ("canvas_replay", [tuple(bench_canvas_followups.REPLAY)], [], bench_canvas_followups.replay_ok),
+        ("doc_followups", bench_doc_followups.CASES, [], bench_doc_followups.case_ok),
         ("quick_actions", QUICK_YES, [], quick_ok),
         ("cards", CARD_YES, CARD_NO, card_kind),
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
@@ -1402,6 +1405,15 @@ if __name__ == "__main__":
         ("plot", bench_plot.PLOT_YES, bench_plot.PLOT_NO, bench_plot.started, bench_plot.touched),
         ("plot_vs_chart", bench_plot.PLOT_YES, [], plot_not_chart),
         ("plot_cross", [], plot_cross_no(), bench_plot.touched),
+        ("route", bench_route.ROUTE_YES, bench_route.ROUTE_NO, bench_route.started, bench_route.touched),
+        # every "no" of the other families (office prompts, maps, weather, open data, markets): no route card
+        (
+            "route_cross",
+            [],
+            [q for q in opendata_cross_no() + bench_opendata.OPENDATA_NO + bench_finance.FINANCE_NO
+             if q not in bench_route.OTHER_FAMILIES_YES],
+            bench_route.touched,
+        ),
     ):
         ok, n = bench(*args)
         total[0] += ok

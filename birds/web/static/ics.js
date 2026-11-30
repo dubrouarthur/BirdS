@@ -109,6 +109,45 @@ export function buildIcs(ev, { uid, now = new Date() } = {}) {
   return lines.map(icsFold).join("\r\n") + "\r\n";
 }
 
+const dayStamp = (iso) => String(iso).replaceAll("-", "");
+const nextDay = (iso) => {
+  const [y, m, d] = String(iso).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d) + 86400000).toISOString().slice(0, 10);
+};
+
+/** The text of an .ics file for several all-day events (public holidays, school holidays). `events`:
+ * [{title, start, last?, description?}] with ISO days, `last` included (DTEND is the day after, RFC 5545);
+ * anything that is not a day is left out. UIDs are stable (same days and title, same event on a second import). */
+export function buildIcsCalendar(events, { name = "", now = new Date() } = {}) {
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Bird//FR",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+  ];
+  if (name) lines.push(`X-WR-CALNAME:${icsEscape(name)}`);
+  for (const ev of events || []) {
+    const last = ev?.last || ev?.start;
+    if (!ev || !ev.title || !day.test(ev.start) || !day.test(last) || last < ev.start)
+      continue;
+    const slug = icsName(ev.title, ev.start).replace(/\.ics$/, "");
+    lines.push(
+      "BEGIN:VEVENT",
+      `UID:${slug}-${dayStamp(last)}@bird`,
+      `DTSTAMP:${utcStamp(now)}`,
+      `DTSTART;VALUE=DATE:${dayStamp(ev.start)}`,
+      `DTEND;VALUE=DATE:${dayStamp(nextDay(last))}`,
+      `SUMMARY:${icsEscape(ev.title)}`,
+    );
+    if (ev.description) lines.push(`DESCRIPTION:${icsEscape(ev.description)}`);
+    lines.push("TRANSP:TRANSPARENT", "END:VEVENT");
+  }
+  lines.push("END:VCALENDAR");
+  return lines.map(icsFold).join("\r\n") + "\r\n";
+}
+
 /** "reunion-avec-paul-2026-12-03.ics": ASCII, at most 60 characters before the extension. */
 export function icsName(title, date) {
   const slug = String(title || "evenement")

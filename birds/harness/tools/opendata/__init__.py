@@ -1,5 +1,5 @@
 """Open-data tools (keyless, licence-clean public APIs): holidays and working days, entity cards, official
-statistics drawn as charts, public tenders, scholarly works, communes and addresses. See docs/WEB.md « Données
+statistics drawn as charts, public tenders, scholarly works, communes and addresses, road routes. See docs/WEB.md « Données
 ouvertes » and birds/opendata_schemas.py for the schemas the model sees when the harness routes one in."""
 
 from .calendar import work_calendar
@@ -8,6 +8,7 @@ from .entity import lookup_entity
 from .finance import get_quote
 from .papers import find_papers
 from .plot import plot_function
+from .route import route_travel
 from .stats import get_statistics
 from .tenders import find_tenders
 
@@ -20,6 +21,7 @@ OPENDATA_TOOLS = {
     "find_commune": find_commune,
     "get_quote": get_quote,
     "plot_function": plot_function,  # the scientific grapher: computed here, no network
+    "route_travel": route_travel,
 }
 
 __all__ = ["OPENDATA_TOOLS"]

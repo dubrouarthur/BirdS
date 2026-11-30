@@ -134,6 +134,14 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
                 continue
             blocks[i]["title"] = dsl._cut(str(op.get("title") or "").strip(), dsl.MAX_TITLE)
             done.append(f"retitle {op.get('id')}")
+        elif kind == "append":
+            # one more part at the end of a block (a chart or a table of the conversation put « dans la section 2 »)
+            i = _index(out, op.get("id"))
+            if i < 0 or len(blocks[i]["parts"]) >= dsl.MAX_PARTS:
+                failed.append(f"append: no room in block {op.get('id')}")
+                continue
+            blocks[i]["parts"].append(dsl.clone(op["part"]))
+            done.append(f"append {op['id']}")
         elif kind in ("image", "unimage"):
             i = _index(out, op.get("id"))
             if i < 0:
@@ -331,6 +339,60 @@ def direct_ops(words: str, doc: dict) -> tuple[list[dict], str] | None:
         if m:
             return [{"op": "retitle", "id": ids[0], "title": m.group("t").strip()}], "retitle"
     return None
+
+
+_PART_WORD = (r"(?:sections?|parties|partie|chapitres?|paragraphes?|blocs?|slides?|diapos?(?:itives?)?|part|"
+              r"chapter|paragraph|block)")  # fmt: skip
+_NEW_BLOCK = re.compile(rf"\b(?:ajoute[rz]?|rajoute[rz]?|ins[èe]re[rz]?|cr[ée]e[rz]?|add|insert|create|append)\s+"
+                        rf"(?:(?:une?|deux|trois|des|a|an|two|some|another)\s+)(?:nouvelles?\s+|autres?\s+|new\s+)?"
+                        rf"{_PART_WORD}\b", re.I)  # fmt: skip
+_RELATIVE = re.compile(r"\b(?:apr[èe]s|avant|after|before|entre|between)\b", re.I)
+# titles a person names with the article alone: « réécris l'introduction », « raccourcis la conclusion »
+_STRUCTURAL = re.compile(r"(?:introduction|intro|conclusion|r[ée]sum[ée]|synth[èe]se|sommaire|contexte|summary|"
+                         r"overview|background|annexes?|appendix|recommandations?|recommendations?)", re.I)  # fmt: skip
+
+
+def _fold(text: str) -> str:
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode("ascii").lower()
+    return re.sub(r"[^a-z0-9]+", " ", text).strip()
+
+
+def named_target(words: str, doc: dict) -> str | None:
+    """The ONE block an edit is about, when the words name it: « améliore la section 2 », « la deuxième partie »,
+    « développe la partie sur le marché », « réécris l'introduction ». The model is then shown that block only and
+    rewrites it (as « Demander à Bird » on a block does), instead of having to pick a tag in the whole document.
+    None when the words add a new block (« ajoute une section … »), place something relative to a block (« après la
+    section 2 »), name several blocks or none."""
+    text = (words or "").strip()
+    blocks = (doc or {}).get("blocks") or []
+    if not text or len(text) > 400 or not blocks or doc.get("kind") not in ("deck", "doc"):
+        return None
+    if _NEW_BLOCK.search(text) or _RELATIVE.search(text):
+        return None
+    ids = list(dict.fromkeys(refs(text, doc)))
+    if len(ids) == 1:
+        return ids[0]
+    if ids:
+        return None
+    said = " " + _fold(text) + " "
+    found = []
+    for b in blocks:
+        title = _fold(b.get("title") or "")
+        tokens = [t for t in title.split() if len(t) >= 4]
+        if not tokens:
+            continue
+        core = " ".join(t for t in title.split() if len(t) >= 3 and t not in ("les", "des", "une", "the", "and"))
+        if not core or f" {core} " not in said:
+            continue
+        # named as a part (« la partie sur le marché », « la section prix ») or by a structural title with its article
+        head = said[: said.index(f" {core} ") + 1]
+        if re.search(rf"\b{_PART_WORD}\s+(?:(?:sur|de|du|des|d|about|on|of|intitulee?|titled|called)\s+)?"
+                     rf"(?:(?:le|la|les|l|the)\s+)?$", head) or (
+                _STRUCTURAL.fullmatch(core) and re.search(r"\b(?:l|la|le|the|cette|this|mon|ma|my)\s+$", head)):  # fmt: skip
+            found.append(b["id"])
+    return found[0] if len(found) == 1 else None
 
 
 # ------------------------------------------------------------------ what the model wrote

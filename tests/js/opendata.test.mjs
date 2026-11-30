@@ -84,3 +84,62 @@ test("next asks of an entity card use the asked name and follow its kind", () =>
   assert.equal(entityAsks({ name: "Portugal", kind: "country" })[0], "PIB : Portugal, depuis 2010");
   assert.deepEqual(entityAsks({ title: long }), []); // no short name: no ask built from a 70-character title
 });
+
+// ---- the calendar cards as an .ics file (ics.js buildIcsCalendar, opendata.js calendarEvents)
+import { buildIcsCalendar } from "../../birds/web/static/ics.js";
+import { calendarEvents } from "../../birds/web/static/opendata.js";
+
+const SRC = { source: { label: "data.education.gouv.fr" }, license: { label: "Licence Ouverte 2.0" } };
+
+test("school periods become all-day events from the first to the last day without class, with zones and source", () => {
+  const w = {
+    type: "calendar",
+    ...SRC,
+    school: {
+      label: "Zone B · Zone C",
+      zones: [{ code: "B", label: "Zone B" }, { code: "C", label: "Zone C" }],
+      periods: [
+        { zone: "B", zones: ["B"], name: "Vacances d'Hiver", start: "2027-02-20", last: "2027-03-07", resume: "2027-03-08" },
+        { zone: "C", zones: ["C"], name: "Début des Vacances d'Été", start: "2027-07-03", last: "", open: true },
+        { name: "sans date" },
+      ],
+    },
+  };
+  const ev = calendarEvents(w);
+  assert.equal(ev.length, 2);
+  assert.deepEqual([ev[0].title, ev[0].start, ev[0].last], ["Vacances d'Hiver (Zone B)", "2027-02-20", "2027-03-07"]);
+  assert.match(ev[0].description, /^Reprise des cours le lundi 8 mars 2027\. Source : data\.education\.gouv\.fr \(Licence Ouverte 2\.0\)$/);
+  assert.deepEqual([ev[1].start, ev[1].last], ["2027-07-03", "2027-07-03"]);
+  const ics = buildIcsCalendar(ev, { name: "Vacances scolaires", now: new Date(Date.UTC(2026, 10, 30, 9)) });
+  assert.match(ics, /^BEGIN:VCALENDAR\r\nVERSION:2\.0\r\n/);
+  assert.match(ics, /X-WR-CALNAME:Vacances scolaires\r\n/);
+  // DTEND is exclusive: the day after the last day without class (the day classes resume)
+  assert.match(ics, /DTSTART;VALUE=DATE:20270220\r\nDTEND;VALUE=DATE:20270308\r\nSUMMARY:Vacances d'Hiver \(Zone B\)\r\n/);
+  assert.match(ics, /DTSTART;VALUE=DATE:20270703\r\nDTEND;VALUE=DATE:20270704\r\n/);
+  assert.equal((ics.match(/BEGIN:VEVENT/g) || []).length, 2);
+  assert.equal((ics.match(/DTSTAMP:20261130T090000Z/g) || []).length, 2);
+  assert.ok(ics.endsWith("END:VCALENDAR\r\n") && !/ATTENDEE|ORGANIZER/.test(ics));
+  assert.ok(ics.split("\r\n").every((l) => new TextEncoder().encode(l).length <= 75));
+});
+
+test("public holidays become one-day events; a card without days gives none; bad days are left out", () => {
+  const w = {
+    type: "calendar",
+    source: { label: "calendrier.api.gouv.fr" },
+    license: { label: "Licence Ouverte 2.0" },
+    zone: { code: "metropole", label: "France métropolitaine", fr: true },
+    holidays: [{ d: "2027-05-01", name: "1er mai" }, { d: "2027-05-06", name: "Ascension" }],
+  };
+  const ev = calendarEvents(w);
+  assert.deepEqual(ev.map((e) => [e.title, e.start, e.last]), [["1er mai", "2027-05-01", "2027-05-01"], ["Ascension", "2027-05-06", "2027-05-06"]]);
+  const ics = buildIcsCalendar(ev);
+  assert.match(ics, /DTSTART;VALUE=DATE:20270501\r\nDTEND;VALUE=DATE:20270502\r\nSUMMARY:1er mai\r\n/);
+  const a = /UID:(.+)\r\n/.exec(ics)[1];
+  assert.equal(a, /UID:(.+)\r\n/.exec(buildIcsCalendar(ev))[1]); // stable: a second import updates, never doubles
+  assert.deepEqual(calendarEvents({ type: "calendar", holidays: [] }), []);
+  const none = buildIcsCalendar([{ title: "x", start: "demain" }, { title: "", start: "2027-01-01" }, { title: "y", start: "2027-01-02", last: "2027-01-01" }]);
+  assert.ok(!none.includes("BEGIN:VEVENT"));
+  state.prefs.lang = "en";
+  assert.match(calendarEvents({ ...w, zone: { code: "DE", label: "Germany" } })[0].description, /^Germany\. Source: /);
+  state.prefs.lang = "fr";
+});

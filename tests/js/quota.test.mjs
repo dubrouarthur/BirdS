@@ -1,0 +1,114 @@
+// The daily quota without an account, page side (quota-data.js, quota-i18n.js): thresholds, singular and plural,
+// the reset's hour, the 429's headers, FR/EN parity. Run: node --test tests/js/
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { FRIENDLY_ERRORS, errorText } from "../../birds/web/static/errors.js";
+import { STRINGS } from "../../birds/web/static/i18n.js";
+import * as Q from "../../birds/web/static/quota-data.js";
+import { QUOTA_STRINGS } from "../../birds/web/static/quota-i18n.js";
+
+const NOW = Date.UTC(2026, 10, 30, 11, 0, 0); // 12:00 in Paris
+const MIDNIGHT = Date.UTC(2026, 10, 30, 23, 0, 0) / 1000; // midnight in Paris, epoch seconds
+const raw = (left, over = {}) => ({
+  messages: { limit: 50, remaining: left },
+  agent: { limit: 5, remaining: 5 },
+  warn_at: 5,
+  reset_at: MIDNIGHT,
+  reset_in: 43200,
+  ...over,
+});
+
+test("no quota object, no quota: the demo, Bird local, a deployment without caps", () => {
+  for (const v of [null, undefined, "x", {}, { messages: null, agent: null }, { messages: { limit: 0, remaining: 0 } }])
+    assert.equal(Q.quotaState(v, NOW), null);
+  assert.equal(Q.quotaBlocks(null), null);
+  assert.equal(Q.leftLine(null), null);
+  assert.equal(Q.agentSpent(null), false);
+  assert.equal(Q.quotaDue(null, NOW), false);
+});
+
+test("the state keeps the caps, what is left and the reset", () => {
+  const q = Q.quotaState(raw(38), NOW);
+  assert.deepEqual(q.messages, { limit: 50, remaining: 38 });
+  assert.deepEqual(q.agent, { limit: 5, remaining: 5 });
+  assert.equal(q.warnAt, 5);
+  assert.equal(q.resetAt, MIDNIGHT * 1000);
+  assert.equal(q.dueAt, NOW + 43200_000);
+  assert.equal(q.stop, null);
+  // only an agent cap: messages are free
+  const a = Q.quotaState(raw(0, { messages: null, agent: { limit: 5, remaining: 0 } }), NOW);
+  assert.equal(a.messages, null);
+  assert.equal(Q.quotaBlocks(a), null);
+  assert.equal(Q.agentSpent(a), true);
+  // odd values never break the page
+  assert.deepEqual(Q.quotaState(raw(99), NOW).messages, { limit: 50, remaining: 50 });
+  assert.equal(Q.quotaState(raw(-1), NOW).messages, null);
+});
+
+test("nothing far from the limit, a line when close, singular and plural", () => {
+  assert.equal(Q.leftLine(Q.quotaState(raw(38), NOW)), null);
+  assert.equal(Q.leftLine(Q.quotaState(raw(6), NOW)), null);
+  assert.deepEqual(Q.leftLine(Q.quotaState(raw(5), NOW)), { key: "quota.left.many", n: 5 });
+  assert.deepEqual(Q.leftLine(Q.quotaState(raw(2), NOW)), { key: "quota.left.many", n: 2 });
+  assert.deepEqual(Q.leftLine(Q.quotaState(raw(1), NOW)), { key: "quota.left.one", n: 1 });
+  assert.equal(Q.leftLine(Q.quotaState(raw(0), NOW)), null); // the card speaks then
+});
+
+test("what blocks a message: the message cap or the address cap, never the agent cap", () => {
+  assert.equal(Q.quotaBlocks(Q.quotaState(raw(1), NOW)), null);
+  assert.equal(Q.quotaBlocks(Q.quotaState(raw(0), NOW)), "messages");
+  assert.equal(Q.quotaBlocks(Q.quotaState(raw(30), NOW, "address")), "address");
+  assert.equal(Q.quotaBlocks(Q.quotaState(raw(30, { scope: "address" }), NOW)), "address");
+  const agent = Q.quotaState(raw(30, { scope: "agent", agent: { limit: 5, remaining: 0 } }), NOW);
+  assert.equal(agent.stop, "agent");
+  assert.equal(Q.quotaBlocks(agent), null);
+  assert.equal(Q.agentSpent(agent), true);
+  assert.equal(Q.quotaState(raw(30, { scope: "nonsense" }), NOW).stop, null);
+});
+
+test("the state is asked again once the day is over, on this device's own clock", () => {
+  const q = Q.quotaState(raw(0), NOW);
+  assert.equal(Q.quotaDue(q, NOW + 43199_000), false);
+  assert.equal(Q.quotaDue(q, NOW + 43200_000), true);
+  // a device clock a year off still waits reset_in, and still shows the server's instant
+  const wrong = Q.quotaState(raw(0), NOW + 365 * 86400_000);
+  assert.equal(wrong.dueAt - (NOW + 365 * 86400_000), 43200_000);
+  assert.equal(wrong.resetAt, MIDNIGHT * 1000);
+});
+
+test("the reset's hour is said in the visitor's zone: midnight in Paris, 18:00 in New York", () => {
+  assert.deepEqual(Q.resetWhen(MIDNIGHT * 1000, "fr", "Europe/Paris"), { key: "quota.when.midnight" });
+  assert.deepEqual(Q.resetWhen(MIDNIGHT * 1000, "en", "Europe/Paris"), { key: "quota.when.midnight" });
+  assert.deepEqual(Q.resetWhen(MIDNIGHT * 1000, "fr", "America/New_York"), { key: "quota.when.time", time: "18:00" });
+  assert.deepEqual(Q.resetWhen(MIDNIGHT * 1000, "en", "Asia/Kolkata"), { key: "quota.when.time", time: "04:30" });
+  assert.ok(Q.resetWhen(MIDNIGHT * 1000, "fr").key.startsWith("quota.when.")); // the device's zone by default
+});
+
+test("a 429 whose body was lost is still read from its headers", () => {
+  const headers = { "ratelimit-limit": "50", "ratelimit-remaining": "0", "ratelimit-reset": "21540", "retry-after": "21540" };
+  const q = Q.quotaFromHeaders((name) => headers[name], NOW);
+  assert.deepEqual(q.messages, { limit: 50, remaining: 0 });
+  assert.equal(q.dueAt, NOW + 21540_000);
+  assert.equal(Q.quotaBlocks(q), "messages");
+  assert.equal(Q.quotaFromHeaders(() => null, NOW), null); // a 429 of the per-minute limit has none
+  assert.equal(Q.quotaFromHeaders((n) => ({ "retry-after": "30" })[n], NOW), null);
+});
+
+test("French first, English parity, calm words", () => {
+  assert.deepEqual(Object.keys(QUOTA_STRINGS.fr).sort(), Object.keys(QUOTA_STRINGS.en).sort());
+  for (const lang of ["fr", "en"]) {
+    for (const [key, text] of Object.entries(QUOTA_STRINGS[lang])) {
+      assert.ok(key.startsWith("quota."), key);
+      assert.ok(text.trim().length > 3, key);
+      assert.ok(!/désolé|sorry|malheureusement|unfortunately|trop de|too many|abus|abuse|!/i.test(text), `${lang} ${key}`);
+      assert.ok(!(key in STRINGS[lang]) || STRINGS[lang][key] === text, key);
+    }
+    assert.equal((QUOTA_STRINGS[lang]["quota.body"].match(/\{(n|when)\}/g) || []).length, 2);
+    assert.ok(QUOTA_STRINGS[lang]["quota.left.many"].includes("{n}"));
+    assert.ok(STRINGS[lang]["error.quota_reached"], lang);
+  }
+  assert.equal(QUOTA_STRINGS.fr["quota.left.many"].replace("{n}", 5), "Encore 5 messages aujourd'hui.");
+  assert.ok(FRIENDLY_ERRORS.has("quota_reached"));
+  assert.equal(errorText("quota_reached", (k) => STRINGS.fr[k] || k), "Limite du jour atteinte.");
+});

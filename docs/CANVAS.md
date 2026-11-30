@@ -133,6 +133,29 @@ allow-scripts` — **aucune requête réseau**. La CSP de l'application n'autori
   octets re-encodés côté serveur). Jamais une URL écrite par le modèle. En démo : une illustration abstraite dessinée
   sur place, étiquetée « Illustration (démo) ». Aucune image trouvée : un emplacement « Chercher une image », rien
   d'inventé. Le navigateur ne contacte aucun tiers (test : aucune requête hors origine).
+- **Courbe, tableau, section nommée** (30/11/2026) : « insère cette courbe dans le document » place le graphique
+  (ou le tableau) que la conversation contient déjà, à l'identique, sans passer par le modèle
+  (`birds/canvas/inserts.py`) ; « améliore la section 2 », « développe la partie sur le marché » visent ce bloc
+  (`patch.named_target`). Mesure : `docs/measures/doc-followups-2026-11-30.md` (11/32 → 32/32).
+- **Édition de code jamais coupée** (30/11/2026) : quand la limite de longueur tombe pendant une édition, seul ce
+  que le modèle a fini est appliqué (jamais la copie tronquée d'un fichier), puis le harnais redemande une fois le
+  reste en blocs RECHERCHER / REMPLACER ; s'il en reste encore, la réponse nomme le fichier. Mesure :
+  `docs/measures/code-cut-2026-11-30.md` (5 → 0 réponses « coupée », 3 → 0 fichiers tronqués).
+- **Images des documents** (30/11/2026, `birds/canvas/pictures.py`) : un document qui arrive sans image (fait par
+  `make_document` puis adopté, ou écrit dans le canevas) reçoit une image d'en-tête (`doc.cover`, bandeau au-dessus
+  du titre, dans le .docx aussi) et jusqu'à trois figures légendées, là où le sujet se montre. Le modèle choisit
+  (appel court, schéma validé) ; les titres ne sont que le filet ; le harnais cherche, vérifie la licence et crédite ;
+  rien n'est laissé vide. Mesures : `docs/measures/doc-pictures-2026-11-30.md` (0 → 2,5 images par document, 10/10
+  avec en-tête ; requêtes françaises 20/23 → 22/23 une fois la langue transmise à la recherche).
+- **Images gardées** (30/11/2026) : chaque image appartient à UN livrable d'UNE conversation
+  (`canvas-media.js`, clé conversation / artefact / id : deux decks numérotent tous deux w1, w2…). Les octets vont
+  dans IndexedDB (`keep.js`, 40 Mo / 30 jours, rien ne quitte le navigateur), la légende, la licence et la source
+  restent avec la conversation ; une petite image (≤ 90 000 caractères base64) y reste aussi pour s'afficher avant
+  la réponse d'IndexedDB. Sans IndexedDB (fenêtre privée), une copie allégée (≤ 960 px) est gardée avec la
+  conversation. Avant : cache global par id seul (le deck B remplaçait la photo du deck A) et photo de plus de
+  90 000 caractères jamais gardée (une photo de 1280 px en fait ~270 000) : au rechargement ou au retour sur la
+  conversation, 6 images sur 7 dans `tests/e2e/canvas_media_keep.spec.js` ; après : 7 sur 7, bureau et 360 px,
+  clair et sombre. Tests : `tests/js/canvas-media.test.mjs` (8 cas).
 - **Points d'accès** (`same-origin`, limite de débit, code d'accès comme `/api/tool`) : `POST /api/canvas/export`
   (document revalidé champ par champ — types, tailles, identifiants `b\d+`, parties connues ; corps ≤ 4,4 Mo pour
   Vercel ; images ≤ 10 × 700 Ko base64 ; aucun chemin de fichier venu du client), `POST /api/canvas/image` (requête de

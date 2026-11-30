@@ -45,7 +45,9 @@ def _opendata(url: str):
     global _OPENDATA
     if _OPENDATA is None:
         _OPENDATA = {}
-        for name in ("opendata.json", "finance.json"):  # finance: markets (scripts/finance_live.py --demo)
+        # finance: markets (scripts/finance_live.py --demo); route: road routes and their geocoding
+        # (scripts/route_live.py --record)
+        for name in ("opendata.json", "finance.json", "route.json"):
             p = DATA / name
             _OPENDATA.update(json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {})
     return _OPENDATA.get(opendata_key(url))
@@ -91,6 +93,9 @@ def recorded(url: str):
     if host == "photon.komoot.io":
         return _load("photon_tour_eiffel.json") if "eiffel" in text else {"features": []}
     if host == "nominatim.openstreetmap.org":
+        got = _opendata(url)  # the ends of the recorded road routes (scripts/route_live.py)
+        if got is not None:
+            return got
         if "viewbox" in q and "restaurant" in text:
             return _load("nominatim_restaurants_viewbox.json")
         for key, name in (("gare de lyon", "gare_de_lyon"), ("part-dieu", "lyon_part_dieu"),

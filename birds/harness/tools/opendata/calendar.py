@@ -1,5 +1,5 @@
-"""work_calendar: public holidays and working days. France (and its overseas zones, Alsace-Moselle) from
-calendrier.api.gouv.fr (DINUM, Licence Ouverte 2.0); other countries from Nager.Date (MIT, free public API).
+"""work_calendar: public holidays and working days, and school holidays (school.py, school_card.py). France (and its
+overseas zones, Alsace-Moselle) from calendrier.api.gouv.fr (DINUM, Licence Ouverte 2.0); other countries from Nager.Date (MIT, free public API).
 
 Three answers from one tool: the holidays of a year or a month with the number of working days (jours ouvrés:
 Monday to Friday, holidays excluded; jours ouvrables: Monday to Saturday), the weekday of a date and whether it is
@@ -293,6 +293,10 @@ def _dname(d: date, lang: str) -> str:
 def work_calendar(args: dict, ctx) -> str:
     lang = http.lang_of(ctx)
     today = getattr(ctx, "today", None) or today_paris()
+    if str(args.get("school") or "").strip() and args.get("add_days") in (None, ""):
+        from .school_card import school_calendar
+
+        return school_calendar(args, ctx, lang, today)
     zone = zone_of(str(args.get("zone") or ""))
     if not zone:
         raise ToolError(f"no holiday table for '{args.get('zone')}': give a French zone or a country; say so")

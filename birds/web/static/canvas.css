@@ -1963,6 +1963,71 @@ ol.cv-list > li::before {
   padding-inline-start: 4cqi;
   border-inline-start: 0.9cqi solid var(--t-accent); /* the bar of the .docx cover (Title style) */
 }
+/* a document's header picture (doc.cover): a banner above the title, its credit on it as on a slide */
+.cv-doc-hero {
+  position: relative;
+  margin: 0 0 1.6em;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--t-tint);
+}
+.cv-doc-hero img {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 2.4;
+  object-fit: cover;
+}
+.cv-doc-hero.cv-hero-off {
+  background: none;
+  margin-block-end: 0.6em;
+}
+.cv-a4-cover.has-hero {
+  justify-content: flex-start;
+}
+.cv-a4-cover.has-hero .cv-doc-hero {
+  margin-block-end: auto; /* the picture at the top of the page, the title block where it always is */
+}
+.cv-a4-cover.has-hero .cv-cover-in {
+  margin-block-start: 6cqi;
+}
+.cv-doc-hero .cv-credit {
+  font-size: max(0.72em, 10px);
+  padding: 0.5em 0.8em;
+}
+.cv-hero-tools {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  display: flex;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-1, 0 1px 3px rgb(0 0 0 / 0.2));
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.cv-doc-hero.cv-hero-off .cv-hero-tools {
+  position: static;
+  inline-size: fit-content;
+  background: none;
+  box-shadow: none;
+  opacity: 0.55;
+}
+.cv-doc-hero:hover .cv-hero-tools,
+.cv-doc-hero:focus-within .cv-hero-tools {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .cv-hero-tools {
+    opacity: 1;
+  }
+}
+@media print {
+  .cv-hero-tools {
+    display: none;
+  }
+}
 .cv-kicker {
   margin: 0 0 1.4em;
   font-size: 0.78em;

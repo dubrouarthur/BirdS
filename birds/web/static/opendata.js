@@ -2,7 +2,8 @@
 // (BOAMP), scholarly works (OpenAlex, Crossref), communes and addresses (geo.api.gouv.fr, BAN), and the source
 // line of a statistics chart. Data come only from the server's widgets (tool results, never model text).
 // Built with h() only (text nodes, no innerHTML with data); every card shows « Données : … » with the licence.
-import { button, copyText, h, icon, state } from "./core.js";
+import { button, copyText, download, h, icon, state } from "./core.js";
+import { buildIcsCalendar, icsName } from "./ics.js";
 import { safeUrl } from "./markdown.js";
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
@@ -32,6 +33,10 @@ export const OPENDATA_STRINGS = {
     "cal.skipped": "Fériés sautés",
     "cal.none": "Aucun jour férié sur la période",
     "cal.copy": "Copier la date",
+    "cal.ics": "Ajouter à l'agenda (.ics)",
+    "cal.ics.hint": "Fichier créé dans votre navigateur, rien n'est envoyé.",
+    "cal.ics.source": "Source : {source} ({license})",
+    "cal.ics.resume": "Reprise des cours le {d}.",
     "cal.legend.holiday": "férié",
     "cal.legend.target": "date cherchée",
     "ent.title": "Fiche",
@@ -81,6 +86,30 @@ export const OPENDATA_STRINGS = {
     next: "Pour continuer",
     "ask.hol.year": "Jours fériés {year}{zone}",
     "ask.work.month": "Combien de jours ouvrés en {month} ?",
+    "sch.title": "Vacances scolaires",
+    "sch.next": "Prochaines vacances scolaires",
+    "sch.year": "Vacances scolaires {year}",
+    "sch.now": "En cours",
+    "sch.soon": "Dans {n} jours",
+    "sch.tomorrow": "Demain",
+    "sch.past": "Passées",
+    "sch.from": "À partir du {d}",
+    "sch.range": "{a} → {b}",
+    "sch.resume": "Reprise des cours {d}",
+    "sch.leave": "{n} j. ouvrés",
+    "sch.leave1": "1 j. ouvré",
+    "sch.leave.hint": "{n} jours ouvrés, soit les jours de congés à poser",
+    "sch.month.leave": "pendant les vacances",
+    "sch.month.leave.hint": "jours de congés à poser ce mois-ci",
+    "sch.day.in": "Vacances scolaires",
+    "sch.day.out": "Période de classe",
+    "sch.legend": "vacances scolaires",
+    "sch.note":
+      "Jours ouvrés : du lundi au vendredi, jours fériés exclus — les jours de congés à poser pour couvrir les vacances.",
+    "sch.holidays": "jours fériés",
+    "ask.sch.year": "Vacances scolaires {sy} {zone}",
+    "ask.sch.compare": "{full} {year}, zones A, B et C",
+    "ask.sch.next": "Prochaines vacances scolaires {zone}",
     "ask.ent.map": "Où se trouve {name} ?",
     "ask.ent.company": "Fiche entreprise {name}",
     "ask.ent.gdp": "PIB : {name}, depuis 2010",
@@ -115,6 +144,10 @@ export const OPENDATA_STRINGS = {
     "cal.skipped": "Holidays skipped",
     "cal.none": "No public holiday in between",
     "cal.copy": "Copy the date",
+    "cal.ics": "Add to calendar (.ics)",
+    "cal.ics.hint": "File made in your browser, nothing is sent.",
+    "cal.ics.source": "Source: {source} ({license})",
+    "cal.ics.resume": "Classes resume on {d}.",
     "cal.legend.holiday": "holiday",
     "cal.legend.target": "date asked",
     "ent.title": "Entry",
@@ -164,6 +197,30 @@ export const OPENDATA_STRINGS = {
     next: "Next steps",
     "ask.hol.year": "Public holidays {year}{zone}",
     "ask.work.month": "How many working days in {month}?",
+    "sch.title": "School holidays",
+    "sch.next": "Next school holidays",
+    "sch.year": "School holidays {year}",
+    "sch.now": "Under way",
+    "sch.soon": "In {n} days",
+    "sch.tomorrow": "Tomorrow",
+    "sch.past": "Over",
+    "sch.from": "From {d}",
+    "sch.range": "{a} → {b}",
+    "sch.resume": "Classes resume {d}",
+    "sch.leave": "{n} working days",
+    "sch.leave1": "1 working day",
+    "sch.leave.hint": "{n} working days, the days of leave to take",
+    "sch.month.leave": "during the holidays",
+    "sch.month.leave.hint": "days of leave to take this month",
+    "sch.day.in": "School holidays",
+    "sch.day.out": "School day period",
+    "sch.legend": "school holidays",
+    "sch.note":
+      "Working days: Monday to Friday, public holidays excluded — the days of leave that cover the holidays.",
+    "sch.holidays": "public holidays",
+    "ask.sch.year": "School holidays {sy} {zone}",
+    "ask.sch.compare": "{full} {year}, zones A, B and C",
+    "ask.sch.next": "Next school holidays {zone}",
     "ask.ent.map": "Where is {name}?",
     "ask.ent.company": "Look up the company {name}",
     "ask.ent.gdp": "GDP of {name} since 2010",
@@ -336,8 +393,10 @@ export function monthWeeks(year, month) {
   return weeks;
 }
 
-function monthGrid(year, month, holidays, marks = {}) {
+function monthGrid(year, month, holidays, marks = {}, school = null) {
   const byDay = Object.fromEntries((holidays || []).map((x) => [x.d, x]));
+  const off = school ? schoolDays(school) : {};
+  const multi = (school?.zones || []).length > 1;
   const dow = [...Array(7)].map((_, i) =>
     new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(locale(), {
       weekday: "narrow",
@@ -385,7 +444,9 @@ function monthGrid(year, month, holidays, marks = {}) {
             if (c.wd >= 5) cls.push("is-weekend");
             if (hol) cls.push(hol.regional ? "is-regional" : "is-holiday");
             if (marks[c.d]) cls.push(marks[c.d]);
-            const label = `${fmtDay(c.d, { weekday: "long", day: "numeric", month: "long" })}${hol ? ` — ${hol.name}` : ""}`;
+            const sch = off[c.d];
+            if (sch) cls.push("is-school");
+            const label = `${fmtDay(c.d, { weekday: "long", day: "numeric", month: "long" })}${hol ? ` — ${hol.name}` : ""}${sch ? ` — ${sch.names.join(", ")}` : ""}`;
             return h(
               "td",
               { class: cls.join(" "), title: hol ? hol.name : null },
@@ -394,6 +455,13 @@ function monthGrid(year, month, holidays, marks = {}) {
                 "aria-hidden": "true",
                 text: String(c.day),
               }),
+              sch &&
+                multi &&
+                h("span", {
+                  class: "od-day-z",
+                  "aria-hidden": "true",
+                  text: sch.zones.join(""),
+                }),
               h("span", { class: "sr-only", text: label }),
             );
           }),
@@ -464,7 +532,307 @@ function legend(withTarget) {
   );
 }
 
+// ------------------------------------------------------------------ school holidays (work_calendar « school »)
+
+const zoneShort = (code) => (/^[ABC]$/.test(code) ? code : "");
+const zoneName = (w, code) =>
+  (w.school?.zones || []).find((z) => z.code === code)?.label || code;
+
+/** {iso day: {zones: ["A"], names: ["Vacances d'Hiver (Zone A)"]}} for the days without class of the periods. */
+function schoolDays(s) {
+  const out = {};
+  for (const p of s.periods || []) {
+    const a = iso(p.start);
+    const b = iso(p.last);
+    if (!a || !b) continue;
+    const d = new Date(`${a}T00:00:00Z`);
+    for (let i = 0; i < 400 && d.toISOString().slice(0, 10) <= b; i++) {
+      const k = d.toISOString().slice(0, 10);
+      const zs = p.zones || [p.zone];
+      const cur = (out[k] = out[k] || { zones: [], names: [] });
+      for (const z of zs) if (!cur.zones.includes(zoneShort(z) || z)) cur.zones.push(zoneShort(z) || z);
+      cur.names.push(
+        (s.zones || []).length > 1
+          ? `${p.name} (${zs.map((z) => (s.zones.find((x) => x.code === z) || {}).label || z).join(", ")})`
+          : p.name,
+      );
+      d.setUTCDate(d.getUTCDate() + 1);
+    }
+  }
+  return out;
+}
+
+const daysBetween = (a, b) =>
+  Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+
+function schoolStatus(p, today) {
+  if (p.status === "current") return [tt("sch.now"), "pill-active"];
+  if (p.status === "past") return [tt("sch.past"), "od-pill-we"];
+  const n = daysBetween(today, p.start);
+  if (n === 1) return [tt("sch.tomorrow"), "od-pill-soon"];
+  return n > 0 && n <= 60 ? [tt("sch.soon", { n }), "od-pill-soon"] : null;
+}
+
+function schoolList(w) {
+  const s = w.school || {};
+  const multi = (s.zones || []).length > 1;
+  const today = s.today || "";
+  const first = (s.periods || []).find((p) => p.status !== "past");
+  const short = { weekday: "short", day: "numeric", month: "short" };
+  const long = { weekday: "short", day: "numeric", month: "short", year: "numeric" };
+  return h(
+    "ul",
+    { class: "od-sch-list" },
+    (s.periods || []).map((p) => {
+      const zs = p.zones || [p.zone];
+      const sameYear = String(p.start).slice(0, 4) === String(p.last).slice(0, 4);
+      const span = p.open
+        ? tt("sch.from", { d: fmtDay(p.start, long) })
+        : p.start === p.last
+          ? fmtDay(p.start, long)
+          : tt("sch.range", {
+              a: fmtDay(p.start, sameYear ? short : long),
+              b: fmtDay(p.last, long),
+            });
+      const st = p === first || p.status === "current" ? schoolStatus(p, today) : null;
+      return h(
+        "li",
+        { class: `od-sch-item${p === first ? " is-next" : ""}${p.status === "past" ? " is-past" : ""}` },
+        h(
+          "div",
+          { class: "od-sch-main" },
+          h(
+            "p",
+            { class: "od-sch-name" },
+            multi &&
+              h(
+                "span",
+                { class: "od-sch-zones" },
+                zs.map((z) =>
+                  h("span", {
+                    class: "od-zone",
+                    title: zoneName(w, z),
+                    "aria-label": zoneName(w, z),
+                    text: zoneShort(z) || zoneName(w, z),
+                  }),
+                ),
+              ),
+            h("span", { text: p.name }),
+            p.who && h("span", { class: "tag", text: p.who }),
+            st && h("span", { class: `pill ${st[1]}`, text: st[0] }),
+          ),
+          h("p", { class: "od-sch-dates num", text: span }),
+          p.resume &&
+            h("p", {
+              class: "od-sch-resume muted",
+              text: tt("sch.resume", {
+                d: fmtDay(p.resume, { weekday: "long", day: "numeric", month: "long" }),
+              }),
+            }),
+        ),
+        p.leave != null &&
+          h("span", {
+            class: "od-sch-leave num",
+            title: tt("sch.leave.hint", { n: p.leave }),
+            text: p.leave === 1 ? tt("sch.leave1") : tt("sch.leave", { n: p.leave }),
+          }),
+      );
+    }),
+  );
+}
+
+/** The school card's next asks, from its own fields: the whole school year, the three zones side by side, the
+ * working days of the month of the next period. */
+export function schoolAsks(w) {
+  const s = w.school || {};
+  const zones = s.zones || [];
+  const one = zones.length === 1 ? zones[0] : null;
+  const zl = s.academy || (one ? one.label : "");
+  const first = (s.periods || []).find((p) => p.status !== "past") || (s.periods || [])[0];
+  const sy = first?.year || (s.years || [])[0] || "";
+  const asks = [];
+  if (s.scope !== "schoolyear" && sy) asks.push(tt("ask.sch.year", { sy, zone: zl }).trim());
+  else if (sy) {
+    const a = Number(sy.slice(0, 4)) + 1;
+    asks.push(tt("ask.sch.year", { sy: `${a}-${a + 1}`, zone: zl }).trim());
+  }
+  if (first && one && /^[ABC]$/.test(one.code))
+    asks.push(tt("ask.sch.compare", { full: first.name, year: String(first.start).slice(0, 4) }));
+  if (first && !first.open) {
+    const y = Number(String(first.start).slice(0, 4));
+    const m = Number(String(first.start).slice(5, 7));
+    asks.push(tt("ask.work.month", { month: monthName(y, m) }));
+  }
+  if (s.scope !== "next" && asks.length < 3) asks.push(tt("ask.sch.next", { zone: zl }).trim());
+  return asks.slice(0, 3);
+}
+
+function renderSchool(w) {
+  const s = w.school || {};
+  const head = (main, sub) =>
+    h(
+      "div",
+      { class: "od-head" },
+      h("p", { class: "od-main", text: main }),
+      sub && h("p", { class: "muted od-sub", text: sub }),
+    );
+  const single = (s.zones || []).length === 1;
+  let body = [];
+  if (w.mode === "day" && w.day) {
+    const d = w.day;
+    const inside = d.school || [];
+    const status = inside.length
+      ? [tt("sch.day.in"), "od-pill-sch"]
+      : d.wd >= 5
+        ? [tt("cal.weekend"), "od-pill-we"]
+        : [tt("sch.day.out"), "pill-active"];
+    body = [
+      head(
+        fmtDay(d.d, { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+        s.label,
+      ),
+      h(
+        "p",
+        { class: "od-chips" },
+        h("span", { class: `pill ${status[1]}`, text: status[0] }),
+        inside.map((x) =>
+          h("span", {
+            class: "od-hol-name",
+            text: (s.zones || []).length > 1 ? `${zoneName(w, x.zone)} · ${x.name}` : x.name,
+          }),
+        ),
+        d.holiday && h("span", { class: "pill od-pill-hol", text: d.holiday }),
+      ),
+      monthGrid(w.year, w.month, w.holidays, { [d.d]: "is-target" }, s),
+      schoolLegend(true),
+      schoolList(w),
+    ];
+  } else if (w.mode === "month") {
+    const title = monthName(w.year, w.month);
+    const c = w.counts;
+    body = [
+      head(title, s.label),
+      c &&
+        h(
+          "div",
+          { class: "kpi-row od-kpis" },
+          kpiTile(c.workdays, tt("cal.workdays"), tt("cal.workdays.hint")),
+          single && s.month_leave != null
+            ? kpiTile(s.month_leave, tt("sch.month.leave"), tt("sch.month.leave.hint"))
+            : kpiTile(c.workable, tt("cal.workable"), tt("cal.workable.hint")),
+        ),
+      monthGrid(w.year, w.month, w.holidays, {}, s),
+      schoolLegend(false),
+      schoolList(w),
+    ];
+  } else {
+    const title =
+      s.scope === "next" ? tt("sch.next") : tt("sch.year", { year: s.title || w.year });
+    body = [head(title, s.label), schoolList(w)];
+  }
+  return section(
+    "calendar",
+    tt("sch.title"),
+    ...body,
+    h("p", { class: "widget-note", text: tt("sch.note") }),
+    icsAction(w),
+    nextSteps(schoolAsks(w)),
+    dataFooter(
+      w,
+      w.source2?.url && [
+        ext(w.source2.url, `${w.source2.label} (${tt("sch.holidays")})`),
+        w.source2.license?.label && [" · ", ext(w.source2.license.url, w.source2.license.label)],
+      ],
+    ),
+  );
+}
+
+function kpiTile(n, label, hint) {
+  return h(
+    "div",
+    { class: "kpi" },
+    h("span", { class: "kpi-label", text: label }),
+    h("span", { class: "kpi-value num", text: fmtInt(n) }),
+    hint && h("span", { class: "od-kpi-hint muted", text: hint }),
+  );
+}
+
+function schoolLegend(withTarget) {
+  return h(
+    "p",
+    { class: "od-legend muted", "aria-hidden": "true" },
+    h("span", { class: "od-swatch is-school" }),
+    tt("sch.legend"),
+    h("span", { class: "od-swatch is-holiday" }),
+    tt("cal.legend.holiday"),
+    withTarget && [h("span", { class: "od-swatch is-target" }), tt("cal.legend.target")],
+  );
+}
+
+/** The card's days as all-day events for an .ics file: the school periods (first to last day without class, the
+ * zones in the title when several are shown) or the public holidays listed; the source goes in each description. */
+export function calendarEvents(w) {
+  const src = tt("cal.ics.source", {
+    source: w?.source?.label || "",
+    license: w?.license?.label || "",
+  });
+  if (w?.school) {
+    const multi = (w.school.zones || []).length > 1;
+    const label = w.school.academy || w.school.label || "";
+    return (w.school.periods || [])
+      .filter((p) => p && p.start)
+      .map((p) => {
+        const who = multi
+          ? (p.zones || [p.zone]).map((z) => zoneName(w, z)).join(", ")
+          : label;
+        const resume = p.resume
+          ? `${tt("cal.ics.resume", { d: fmtDay(p.resume, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) })} `
+          : "";
+        return {
+          title: who ? `${p.name} (${who})` : p.name,
+          start: p.start,
+          last: p.open ? p.start : p.last || p.start,
+          description: `${resume}${src}`,
+        };
+      });
+  }
+  const zone = w?.zone?.label || "";
+  return (w?.holidays || [])
+    .filter((x) => x && x.d && x.name)
+    .map((x) => ({
+      title: zone && !w.zone?.fr ? `${x.name} (${zone})` : x.name,
+      start: x.d,
+      last: x.d,
+      description: zone ? `${zone}. ${src}` : src,
+    }));
+}
+
+function icsAction(w) {
+  const events = calendarEvents(w);
+  if (!events.length) return null;
+  const name = w.school
+    ? `${tt("sch.title")} ${w.school.label || ""}`.trim()
+    : `${tt("cal.holidays")} ${w.zone?.label || ""}`.trim();
+  return h(
+    "p",
+    { class: "place-actions od-ics" },
+    button(
+      "btn-outline btn-small",
+      "download",
+      tt("cal.ics"),
+      () =>
+        download(
+          icsName(name, events[0].start),
+          "text/calendar;charset=utf-8",
+          buildIcsCalendar(events, { name }),
+        ),
+      { "data-act": "ics", title: tt("cal.ics.hint") },
+    ),
+  );
+}
+
 function renderCalendar(w) {
+  if (w.school) return renderSchool(w);
   const zone = w.zone?.label || "";
   const hasRegional = (w.holidays || []).some((x) => x.regional);
   const head = (main, sub) =>
@@ -574,6 +942,7 @@ function renderCalendar(w) {
     ...body,
     hasRegional &&
       h("p", { class: "widget-note", text: tt("cal.regional.note") }),
+    w.mode !== "deadline" && w.mode !== "day" && icsAction(w),
     nextSteps(calendarAsks(w)),
     dataFooter(w),
   );
@@ -1114,6 +1483,18 @@ export function opendataText(w, markdown = false) {
     markdown && safeUrl(url || "") ? `[${label}](${url})` : label;
   const src = () =>
     `${tt("data")} : ${w.source?.label || ""}${w.license?.label ? ` (${w.license.label})` : ""}`;
+  if (w.type === "calendar" && w.school) {
+    const multi = (w.school.zones || []).length > 1;
+    const lines = (w.school.periods || []).map(
+      (p) =>
+        `${multi ? `${(p.zones || [p.zone]).join(", ")} · ` : ""}${p.name} : ${p.open ? tt("sch.from", { d: fmtDay(p.start) }) : `${fmtDay(p.start)} → ${fmtDay(p.last)}`}${p.resume ? ` (${tt("sch.resume", { d: fmtDay(p.resume) })})` : ""}${p.leave != null ? ` · ${p.leave === 1 ? tt("sch.leave1") : tt("sch.leave", { n: p.leave })}` : ""}`,
+    );
+    return [
+      `${tt("sch.title")} · ${w.school.label || ""}`,
+      ...lines,
+      `${src()}${w.source2?.label ? ` · ${w.source2.label} (${w.source2.license?.label || ""})` : ""}`,
+    ].join("\n");
+  }
   if (w.type === "calendar") {
     if (w.mode === "deadline" && w.deadline)
       return `${tt("cal.deadline", { n: w.deadline.days, start: fmtDay(w.deadline.start) })} : ${fmtDay(w.deadline.end, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}\n${src()}`;

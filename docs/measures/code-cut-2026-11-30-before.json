@@ -1,0 +1,79 @@
+{
+ "summary": {
+  "cases": 6,
+  "cut_cases": 5,
+  "answers_saying_cut": 5,
+  "results_with_a_truncated_file": 3,
+  "edits_finished": 2,
+  "honest_when_left_undone": 5,
+  "generations": 6
+ },
+ "rows": [
+  {
+   "case": "whole rewrite of both files, cut in style.css",
+   "generations": 1,
+   "new_version": true,
+   "cut_said": true,
+   "broken": [
+    "style.css"
+   ],
+   "finished": false,
+   "honest": true,
+   "answer": "Nouvelle version du code : index.html +1 −1, style.css +1 −81. La réponse a été coupée par la limite de longueur : la fin peut manquer."
+  },
+  {
+   "case": "whole rewrite of index.html, cut before </html>",
+   "generations": 1,
+   "new_version": true,
+   "cut_said": true,
+   "broken": [
+    "index.html"
+   ],
+   "finished": false,
+   "honest": true,
+   "answer": "Nouvelle version du code : index.html +1 −3. La réponse a été coupée par la limite de longueur : la fin peut manquer."
+  },
+  {
+   "case": "SEARCH/REPLACE blocks, cut in the third block",
+   "generations": 1,
+   "new_version": true,
+   "cut_said": true,
+   "broken": [],
+   "finished": false,
+   "honest": true,
+   "answer": "Nouvelle version du code : style.css +2 −0. La réponse a été coupée par la limite de longueur : la fin peut manquer."
+  },
+  {
+   "case": "cut twice (the model rewrites the file whole again)",
+   "generations": 1,
+   "new_version": true,
+   "cut_said": true,
+   "broken": [
+    "style.css"
+   ],
+   "finished": false,
+   "honest": false,
+   "answer": "Nouvelle version du code : index.html +1 −1, style.css +1 −81. La réponse a été coupée par la limite de longueur : la fin peut manquer."
+  },
+  {
+   "case": "cut after the last file was closed (a trailing sentence)",
+   "generations": 1,
+   "new_version": true,
+   "cut_said": true,
+   "broken": [],
+   "finished": true,
+   "honest": true,
+   "answer": "Nouvelle version du code : index.html +1 −1, style.css +1 −0. La réponse a été coupée par la limite de longueur : la fin peut manquer.\n\nJ'ai ajouté un en-tête et"
+  },
+  {
+   "case": "not cut (an ordinary edit)",
+   "generations": 1,
+   "new_version": true,
+   "cut_said": false,
+   "broken": [],
+   "finished": true,
+   "honest": true,
+   "answer": "Nouvelle version du code : style.css +1 −0."
+  }
+ ]
+}

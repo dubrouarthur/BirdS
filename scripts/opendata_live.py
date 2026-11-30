@@ -40,6 +40,7 @@ CASES = [
     ("Crossref", "find_papers", {"query": "10.1038/nature14539"}, "en"),
     ("geo.api.gouv.fr", "find_commune", {"name": "Roubaix"}, "fr"),
     ("Base Adresse Nationale", "find_commune", {"name": "20 avenue de Ségur 75007 Paris"}, "fr"),
+    ("data.education.gouv.fr", "work_calendar", {"period": "2027-02", "school": "B"}, "fr"),
 ]
 
 # the scripted demo's asks (birds/web/backends.py, scenario_opendata) and the next asks their cards offer
@@ -61,6 +62,15 @@ DEMO_ASKS = [
     ("vérifie ce DOI 10.1038/nature14539", "fr"),
     ("code postal de Roubaix", "fr"),
     ("normalise cette adresse : 20 av de segur paris", "fr"),
+    # school holidays (work_calendar « school ») and the next asks their cards offer
+    ("vacances de février zone B", "fr"),
+    ("prochaines vacances scolaires à Rennes", "fr"),
+    ("vacances scolaires 2026-2027", "fr"),
+    ("Vacances scolaires 2026-2027 Zone B", "fr"),
+    ("Vacances scolaires 2027-2028 Zone B", "fr"),
+    ("Vacances d'Hiver 2027, zones A, B et C", "fr"),
+    ("le 22 février 2027, c'est les vacances en zone C ?", "fr"),
+    ("when are the school holidays in zone A?", "en"),
 ]
 
 
@@ -100,6 +110,8 @@ def _summary(tool: str, ctx) -> str:
     if tool == "get_statistics":
         c = ctx.charts[-1] if ctx.charts else {}
         return f"chart {info.get('series')} series, {info.get('values')} values, {len(c.get('rows') or [])} rows"
+    if tool == "work_calendar" and w.get("school"):
+        return f"{len(w['school'].get('periods') or [])} school periods, mode {w.get('mode')}"
     if tool == "work_calendar":
         return f"{len(w.get('holidays') or [])} holidays, mode {w.get('mode')}"
     if tool == "lookup_entity":
