@@ -8,13 +8,17 @@ backend, then ``install`` puts this guard in front of it. The guard is the whole
 - browser calls from another origin are accepted only from an exact allow-list (the hosted chat by default), with
   CORS headers for that origin alone, never ``*`` and never credentials; Chrome's Private / Local Network Access
   preflight (``Access-Control-Request-Private-Network``) is answered for those origins only;
-- the app served by this server (its own origin) works without any code, and so does Bird's hosted chat
-  (``DEFAULT_ORIGINS``: an Origin a web page cannot forge, and the browser asks the person before a site reaches the
-  local network). Any other allowed origin needs the pairing code (``X-Bird-Pair``, constant-time compare); wrong
-  codes are rate limited and lock the API for a minute. The loopback trusts the programs of this machine (a local
-  process can send any header): ``--require-code`` asks for the code everywhere, for shared machines;
+- **trust never rests on a header**: any program of this machine, of any account, can send any ``Origin`` or
+  ``Sec-Fetch-Site``. Every ``/api/*`` call needs the pairing secret (``X-Bird-Pair``, 132 bits, constant-time
+  compare), whatever its origin: the hosted chat, the page served here and a script alike. The person never types
+  it: ``scripts/bird_local.py`` opens ``https://www.askbird.io/#bird-local=PORT:SECRET`` (or the page served here
+  with ``#pair=SECRET``); the fragment never reaches a server, and the page keeps the secret in this browser;
+- the secret lives in ``~/.config/bird/local.json`` (mode 0600, a link or a file others can read is replaced by a new
+  secret), never in a log, never on a command line;
+- requests without the right secret are rate limited on their own (``fail_per_minute``): a flood of wrong secrets
+  gets 429 and cannot slow down the person, whose requests have their own limit (``rate_per_minute``);
 - only the signed image routes (``/api/img``, ``/api/map``, ``/api/icon``: HMAC-signed by this process) and the
-  health check answer without the code, so that the hosted page can find the local Bird and show its pictures.
+  health check answer without the secret, so that the hosted page can find the local Bird and show its pictures.
 """
 
 from __future__ import annotations
@@ -25,7 +29,6 @@ import os
 import re
 import secrets
 import stat
-import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -42,26 +45,33 @@ IMAGE_PATHS = frozenset({"/api/img", "/api/map", "/api/icon"})  # signed by this
 ALLOW_HEADERS = "accept, content-type, x-bird-mode, x-bird-lang, x-bird-pair"
 ALLOW_METHODS = "GET, POST, DELETE"  # DELETE: « Retirer » an allowed folder (Mon ordinateur)
 FOLDERS_PATH = "/api/local/folders"
-# Crockford base32 without the look-alikes (no I, L, O, U, 0, 1): 30 symbols, 8 of them = 39 bits, typed once
+# Crockford base32 without the look-alikes (no I, L, O, U, 0, 1): 30 symbols; 27 of them = 132 bits (>= 128)
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
-CODE_LEN = 8
+SECRET_LEN = 27
 _ORIGIN = re.compile(r"^https?://[a-z0-9.-]+(:\d{1,5})?$")
 
 
-def new_code() -> str:
-    raw = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LEN))
-    return raw[:4] + "-" + raw[4:]
+def new_secret() -> str:
+    """A fresh pairing secret: 27 symbols of the alphabet, 132 bits from the system's CSPRNG."""
+    return "".join(secrets.choice(CODE_ALPHABET) for _ in range(SECRET_LEN))
 
 
 def normalize_code(value: str | None) -> str:
-    """What the user typed, the way it is compared: upper case, no separator or space."""
+    """A pasted secret, the way it is compared: upper case, no separator or space."""
     return re.sub(r"[\s\-_.]", "", (value or "")).upper()[:64]
 
 
-def code_ok(given: str | None, code: str) -> bool:
-    """Constant-time comparison of a typed or stored pairing code with the expected one."""
-    a, b = normalize_code(given), normalize_code(code)
-    return bool(a) and hmac.compare_digest(a.encode("ascii", "replace"), b.encode("ascii", "replace"))
+def secret_shape_ok(value: str | None) -> bool:
+    n = normalize_code(value)
+    return len(n) == SECRET_LEN and all(c in CODE_ALPHABET for c in n)
+
+
+def secret_ok(given: str | None, secret: str) -> bool:
+    """Constant-time comparison of the sent pairing secret with the expected one (never a shorter code)."""
+    a, b = normalize_code(given), normalize_code(secret)
+    if len(b) != SECRET_LEN or not a:
+        return False
+    return hmac.compare_digest(a.encode("ascii", "replace"), b.encode("ascii", "replace"))
 
 
 def self_origins(port: int) -> tuple[str, ...]:
@@ -122,19 +132,16 @@ def cors_headers(origin: str) -> dict[str, str]:
 
 @dataclass
 class LocalConfig:
-    code: str
+    secret: str  # the pairing secret (new_secret): required on every /api/* call
     port: int = DEFAULT_PORT
     origins: tuple[str, ...] = DEFAULT_ORIGINS
-    rate_per_minute: int = 240  # every request of the page (chat, tools, images) on this machine
-    fail_per_minute: int = 8  # wrong pairing codes before the API locks for a minute
+    rate_per_minute: int = 240  # the paired client's requests (chat, tools, images) per minute
+    fail_per_minute: int = 8  # requests without the right secret per minute, beyond: 429 for them only
+    page_per_minute: int = 2000  # the app's own files (pages, scripts, styles): public, a reload loads dozens
     vllm_url: str = DEFAULT_VLLM_URL
     model: str = DEFAULT_MODEL
     structured: str = ""  # the structured-output form the model server enforces ('' when none)
     measured: bool = False  # energy sampled with nvidia-smi on this machine
-    # the hosted chat (an allowed origin: the browser sends it, a page cannot forge it, and the browser asks the
-    # person before a site reaches their local network) needs no code; --require-code asks for it anyway
-    require_code: bool = False
-    trusted: tuple[str, ...] = DEFAULT_ORIGINS  # the origins that need no code (Bird's hosted chat; tests add theirs)
     # « Mon ordinateur »: the folders the person allows Bird to read (birds/web/local_folders.py); None = in memory
     folders_file: Path | None = None
     # what the model server can hold (birds.harness.capacity.LocalModel): the levels of Mode Réflexion it allows
@@ -142,7 +149,7 @@ class LocalConfig:
     extra: dict = field(default_factory=dict)
 
     def public(self, paired: bool) -> dict:
-        """What /api/health says about the local Bird: never the code, never the vLLM URL to another origin."""
+        """What /api/health says about the local Bird: never the secret, never the vLLM URL to another origin."""
         out = {"version": 1, "port": self.port, "paired": paired, "pair_header": "X-Bird-Pair"}
         if paired:
             out.update(model=self.model, structured=self.structured or None, measured=self.measured)
@@ -158,9 +165,11 @@ def install(app, cfg: LocalConfig) -> None:
 
     from .server import RateLimiter
 
-    limiter = RateLimiter(cfg.rate_per_minute)
-    fails = RateLimiter(cfg.fail_per_minute)
-    locked_until = [0.0]  # while locked, every code is refused, the right one too: guessing gets no answer to read
+    limiter = RateLimiter(cfg.rate_per_minute)  # per client: the paired one, the unpaired open routes, preflights
+    pages = RateLimiter(cfg.page_per_minute)  # the app's public files
+    unpaired = RateLimiter(cfg.fail_per_minute)  # /api/* calls without the right secret, whoever sends them
+    if not secret_shape_ok(cfg.secret):
+        raise ValueError("the pairing secret must be new_secret()'s shape (27 symbols, 132 bits)")
     app.state.bird_local = cfg
 
     def refuse(status: int, code: str, message: str, origin: str | None) -> Response:
@@ -169,7 +178,7 @@ def install(app, cfg: LocalConfig) -> None:
 
     @app.post("/api/local/pair", include_in_schema=False)
     def pair() -> dict:
-        # reached only with a valid code (the guard below checks it first)
+        # reached only with the right secret (the guard below checks it first)
         return {"ok": True, **cfg.public(True)}
 
     install_folders(app, cfg)
@@ -183,6 +192,7 @@ def install(app, cfg: LocalConfig) -> None:
         if kind is None:
             return PlainTextResponse("origin refused", status_code=403)  # no CORS header: the page cannot read it
         cross = kind == "allowed"
+        reply_to = origin if cross else None
         path = request.url.path
         site = request.headers.get("sec-fetch-site") or ""
         if request.method == "OPTIONS":
@@ -195,33 +205,24 @@ def install(app, cfg: LocalConfig) -> None:
         # a change of the allowed folders is a JSON call (a CORS preflight for any other site), never a plain form
         if path == FOLDERS_PATH and request.method in ("POST", "DELETE"):
             if not (request.headers.get("content-type") or "").lower().startswith("application/json"):
-                return refuse(415, "json_required", "application/json expected", origin if cross else None)
+                return refuse(415, "json_required", "application/json expected", reply_to)
         # another site may link to the app (a navigation) or show its signed pictures, never call its API blind
         if api and not kind and site in ("cross-site", "same-site") and path not in IMAGE_PATHS:
             return PlainTextResponse("cross-site request refused", status_code=403)
-        if not limiter.allow("api" if api else "page"):
-            return refuse(429, "rate_limited", "too many requests, wait a minute", origin if cross else None)
-        # the page this server serves itself (its own origin, or a same-origin request without Origin, as a GET from
-        # the app) needs no code: no other site can send those (the Host check above stops DNS rebinding); the code is
-        # only for the hosted chat calling across origins
-        own = kind == "self" or (kind == "" and site == "same-origin")
-        # only Bird's own hosted chat (DEFAULT_ORIGINS) gets in without the code; an origin added with --allow-origin
-        # (a dev server on localhost:3000…) still pairs. Note: the loopback trusts the programs of this machine — a
-        # local process can send any Origin; --require-code is for shared machines.
-        no_code = cross and origin in cfg.trusted and not cfg.require_code
-        paired = own or no_code or code_ok(request.headers.get(PAIR_HEADER), cfg.code)
-        if api and path not in IMAGE_PATHS and path != "/api/health":
-            now = time.monotonic()
-            if request.headers.get(PAIR_HEADER) and not paired and not fails.allow("pair", now):
-                locked_until[0] = now + 60
-            if now < locked_until[0]:
-                return refuse(
-                    429, "pair_locked", "too many wrong pairing codes, wait a minute", origin if cross else None
-                )
-            if not paired:
-                given = bool(request.headers.get(PAIR_HEADER))
-                return refuse(401, "pair_invalid" if given else "pair_required", "a valid pairing code is required",
-                              origin if cross else None)  # fmt: skip
+        # the secret, and nothing else: no Origin, no Sec-Fetch-Site, no « own page » shortcut (a program of this
+        # machine, of any account, can send them all)
+        paired = secret_ok(request.headers.get(PAIR_HEADER), cfg.secret)
+        guarded = api and path not in IMAGE_PATHS and path != "/api/health"
+        if guarded and not paired:
+            if not unpaired.allow("unpaired"):
+                return refuse(429, "pair_locked", "too many requests without the pairing secret, wait a minute",
+                              reply_to)  # fmt: skip
+            given = bool(request.headers.get(PAIR_HEADER))
+            return refuse(401, "pair_invalid" if given else "pair_required", "the pairing secret is required",
+                          reply_to)  # fmt: skip
+        allowed = limiter.allow("paired" if paired else "api") if api else pages.allow("page")
+        if not allowed:
+            return refuse(429, "rate_limited", "too many requests, wait a minute", reply_to)
         request.state.bird_local_cross = cross
         request.state.bird_local_paired = paired
         response = await call_next(request)
@@ -239,7 +240,7 @@ def install(app, cfg: LocalConfig) -> None:
 def install_folders(app, cfg: LocalConfig) -> None:
     """``GET/POST/DELETE /api/local/folders``: list, allow, remove a folder Bird may read (read only, this machine).
 
-    Reached only through the guard (the hosted chat's origin, the page served here, or the code). Only Bird local
+    Reached only through the guard (the pairing secret, from the hosted chat or the page served here). Only Bird local
     calls this: the hosted deployment has no such route, says nothing of it to the model and shows no panel."""
     from fastapi.responses import JSONResponse
     from starlette.concurrency import run_in_threadpool
@@ -366,7 +367,7 @@ def vllm_command(model: str = DEFAULT_MODEL, port: int = 8000) -> str:
     return f"vllm serve {model} --host 127.0.0.1 --port {port}"
 
 
-# ---------------------------------------------------------------- the pairing code, kept between runs
+# ---------------------------------------------------------------- the pairing secret, kept between runs
 
 
 def code_file() -> Path:
@@ -374,23 +375,60 @@ def code_file() -> Path:
     return Path(base) / "bird" / "local.json"
 
 
-def load_or_create_code(path: Path | None = None, *, rotate: bool = False) -> str:
-    """The pairing code survives restarts (pair once, « Se souvenir »); ``rotate`` makes a new one. File mode 0600."""
+def _read_private(path: Path) -> str | None:
+    """The stored secret, only from a regular file of this user that nobody else can read (no link followed)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > 4096:
+            return None
+        if os.name == "posix" and (st.st_mode & 0o077 or st.st_uid != os.getuid()):
+            return None  # readable by others (or not ours): it may be known, make a new one
+        with os.fdopen(fd, "r", encoding="utf-8") as f:
+            fd = -1
+            got = json.loads(f.read()).get("secret")
+    except (OSError, ValueError, AttributeError):
+        return None
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    return got if isinstance(got, str) and secret_shape_ok(got) else None
+
+
+def _write_private(path: Path, secret: str) -> None:
+    """Written to a new 0600 file next to it, then renamed over: never through a link, never readable by others."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"secret": secret}, f)
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def load_secret(path: Path | None = None) -> str | None:
+    """The stored secret, read only (never created, never replaced): what ``bird_local.py --link`` prints, so that
+    it can never print a secret the running Bird local does not know. None when there is no usable one."""
+    return _read_private(path or code_file())
+
+
+def load_or_create_secret(path: Path | None = None, *, rotate: bool = False) -> str:
+    """The pairing secret survives restarts (the browser stays paired); ``rotate`` makes a new one. Mode 0600; a
+    file others can read, a link, an old 8-character code: a new secret, the old one stops working."""
     path = path or code_file()
     if not rotate:
-        try:
-            got = json.loads(path.read_text(encoding="utf-8")).get("code")
-            if isinstance(got, str) and len(normalize_code(got)) == CODE_LEN:
-                return got
-        except (OSError, ValueError, AttributeError):
-            pass
-    code = new_code()
+        got = _read_private(path)
+        if got:
+            return got
+    secret = new_secret()
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"code": code}, f)
-        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+        _write_private(path, secret)
     except OSError:
-        pass  # not kept: a new code next time, nothing breaks
-    return code
+        pass  # not kept: a new secret next time (the link changes), nothing breaks
+    return secret

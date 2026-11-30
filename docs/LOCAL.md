@@ -8,12 +8,14 @@
   OpenAI déjà lancé (LM Studio, Ollama, vLLM : `$env:BIRD_VLLM_URL`).
 
 À la fin, le script ouvre **le chat web (askbird.io) déjà relié à votre machine** : vous restez sur la page de
-Bird, vos messages vont à votre ordinateur. Aucun code à taper : votre Bird local n'accepte que l'origine du chat
-(envoyée par le navigateur, qu'une page ne peut pas imiter), et le navigateur vous demande lui-même l'accès au
-réseau local. Toute autre adresse reste refusée ; `--require-code` redemande le code partout. Ensuite, le chat le
+Bird, vos messages vont à votre ordinateur. Rien à taper : le lien ouvert (`…/#bird-local=8765:CLÉ`) porte la clé
+d'appairage de votre Bird local dans son fragment, que le navigateur n'envoie à aucun serveur ; le chat la garde sur
+cet appareil. Sans cette clé, Bird local refuse tout appel, quelle que soit l'origine annoncée (un programme de la
+machine peut imiter n'importe quel en-tête), et le navigateur vous demande lui-même l'accès au réseau local. Ensuite, le chat le
 propose de lui-même quand Bird tourne (« Bird tourne sur votre ordinateur · L'utiliser »), l'accueil a sa ligne
 « Bird peut aussi tourner sur votre ordinateur » (une tuile sur téléphone) et le menu du modèle son entrée en un clic.
-La page servie par Bird local (http://127.0.0.1:8765) marche aussi, sans code.
+La page servie par Bird local (http://127.0.0.1:8765) marche aussi : le terminal affiche son lien avec la clé
+(`…/#pair=CLÉ`) ; ouverte sans, elle demande de coller ce lien une fois.
 
 **Recherche web.** Rien à régler : sans moteur à lui, Bird local utilise la recherche du chat web
 (`POST https://www.askbird.io/api/search/relay`, recherche seule, 30 par minute ; les pages sont lues depuis
@@ -121,19 +123,21 @@ soit depuis le chat hébergé (https://www.askbird.io), soit directement dans vo
    ```
 
    La commande vérifie le serveur du modèle (`GET /v1/models`, le modèle servi, les sorties structurées), démarre
-   Bird sur http://127.0.0.1:8765, ouvre l'application dans votre navigateur et affiche un **code d'appairage**
-   (par exemple `K7QM-W4XD`). Si vLLM ne répond pas, elle affiche la commande exacte à lancer et s'arrête.
+   Bird sur http://127.0.0.1:8765 et ouvre le chat **déjà relié** à votre machine (le lien porte la clé d'appairage,
+   affiché aussi dans le terminal). Si vLLM ne répond pas, elle affiche la commande exacte à lancer et s'arrête.
+   `python scripts/bird_local.py --link` réaffiche le lien (sans rien démarrer).
 
-3. **Dans le chat** : Réglages → Modèle → « Bird local (votre machine) » (ou un clic sur la pastille du modèle, en haut),
-   tapez le code, « Se connecter au Bird local ». La pastille affiche « Bird local » (badge vert calme) ; « Revenir au
-   modèle hébergé » vous ramène au modèle hébergé, « Oublier le code » l'efface de ce navigateur.
+3. **Dans le chat** : la pastille affiche « Bird local » (badge vert calme) ; « Revenir au modèle hébergé » vous ramène
+   au modèle hébergé, « Oublier la clé » l'efface de ce navigateur. Un navigateur sans la clé (autre appareil, clé
+   oubliée) : Réglages → Modèle → « Bird local », collez le lien affiché par Bird local, « Se connecter au Bird local ».
 
 Tout-en-un : `curl -fsSL https://www.askbird.io/install.sh | sh` installe Bird dans `~/.bird`, démarre vLLM puis
 cette commande, et ouvre la page déjà appairée (`bird stop` pour arrêter, voir « La commande bird »).
 
 Options : `--vllm-url URL` (défaut `http://127.0.0.1:8000/v1`), `--model NOM` (défaut : le modèle servi, un Bird de
 préférence), `--port 8765`, `--allow-origin ORIGINE` (répétable, remplace la liste par défaut), `--no-browser`,
-`--new-code` (nouveau code, l'ancien ne marche plus), `--measure-gpu` (énergie mesurée par nvidia-smi),
+`--new-code` (nouvelle clé : les navigateurs reliés doivent rouvrir le nouveau lien), `--link` (affiche le lien relié et
+s'arrête), `--open-local` (ouvre la page servie ici plutôt que le chat), `--measure-gpu` (énergie mesurée par nvidia-smi),
 `--grid-intensity G` (votre réseau électrique, g CO₂e/kWh), `--workspace DOSSIER`, `--searxng URL`, `--lang en`.
 Variables : `BIRD_LOCAL_VLLM_URL`, `BIRD_LOCAL_MODEL`, `BIRD_LOCAL_ORIGINS`, `BIRD_LOCAL_VLLM_KEY` (clé du serveur
 vLLM si vous en avez mis une, jamais affichée). Les autres variables `BIRD_*` (recherche, cartes…) s'appliquent aussi.
@@ -165,18 +169,29 @@ signées par Bird local (`/api/img`, `/api/map`, `/api/icon`) sont affichées de
   `Access-Control-Allow-Private-Network: true` pour l'origine autorisée seulement. Les navigateurs récents peuvent
   demander l'autorisation d'accéder aux appareils du réseau local : acceptez-la pour le site du chat. La page passe
   `targetAddressSpace: "loopback"` à ses requêtes (ignoré ailleurs).
-- **Code d'appairage.** Chaque appel d'API (y compris depuis la page servie par Bird local) porte l'en-tête
-  `X-Bird-Pair` ; comparaison à temps constant (`hmac.compare_digest`). Code de 8 caractères sans lettres ambiguës
-  (~39 bits), conservé entre deux lancements dans `~/.config/bird/local.json` (droits 0600) ; `--new-code` le change.
-  Après 8 codes faux en une minute, l'API se verrouille une minute (429), y compris pour le bon code : celui qui
-  devine n'apprend rien pendant le verrou. Seuls `/api/health` (sans le code ni l'URL
-  vLLM) et les images signées répondent sans code. La commande ouvre `http://127.0.0.1:8765/#pair=CODE` : le fragment
-  ne quitte jamais le navigateur et la page l'efface de la barre d'adresse.
-- **Côté navigateur**, le code est gardé dans `sessionStorage` (cet onglet) ; dans `localStorage` seulement avec « Se
-  souvenir de ce code sur cet appareil ». « Oublier le code » et « Tout effacer » le suppriment. Un nouvel onglet sans
-  le code reste en Bird local : la requête part vers la machine, qui demande le code ; jamais de repli silencieux vers
-  le modèle hébergé.
-- **Journaux** : `install.sh` met `~/.bird/logs` (qui contient le code affiché) en mode 700.
+- **Clé d'appairage, et rien d'autre.** La confiance ne repose jamais sur un en-tête : un programme de la machine,
+  de n'importe quel compte, peut envoyer `Origin: https://www.askbird.io`, `Origin: http://127.0.0.1:8765` ou
+  `Sec-Fetch-Site: same-origin`. Chaque appel `/api/*` (chat hébergé, page servie ici, script) porte donc la clé dans
+  `X-Bird-Pair`, sinon 401 ; comparaison à temps constant (`hmac.compare_digest`). La clé : 27 symboles sans lettres
+  ambiguës (132 bits, `secrets`), conservée dans `~/.config/bird/local.json` (droits 0600, dossier 0700, écrite sans
+  suivre de lien ; un fichier lisible par d'autres, un lien ou un ancien code de 8 caractères sont remplacés par une
+  nouvelle clé) ; `--new-code` la change. Jamais dans un journal (sortie redirigée : liens sans la clé, l'installeur
+  la lit avec `--link`, qui ne fait que lire : sans clé enregistrée, il affiche le lien sans clé plutôt qu'une clé
+  que Bird local ne connaîtrait pas), jamais sur une ligne de commande de Bird local. Seuls `/api/health` (sans la clé ni l'URL
+  vLLM) et les images signées répondent sans clé.
+- **Limites de débit par client.** Les appels sans la bonne clé ont leur propre limite (8 par minute, puis 429
+  `pair_locked`), origine du chat hébergé comprise ; le client relié a la sienne (240 par minute). Un flot de clés
+  fausses ne bloque donc jamais la personne, et 132 bits ne se devinent pas.
+- **Côté navigateur**, la clé reçue par le lien de l'installeur est gardée sur cet appareil (`localStorage`) une fois
+  que Bird local l'a acceptée : un lien piégé (`#bird-local=8765:AUTRE`, reçu par courriel) ne remplace jamais une
+  clé qui fonctionne ; collée à
+  la main, dans `sessionStorage` (cet onglet), ou `localStorage` avec « Se souvenir de ce lien sur cet appareil ».
+  « Oublier la clé » et « Tout effacer » la suppriment ; la page efface le fragment de la barre d'adresse. Un nouvel
+  onglet sans la clé reste en Bird local : la requête part vers la machine, qui demande la clé ; jamais de repli
+  silencieux vers le modèle hébergé.
+- **Journaux** : `install.sh` met `~/.bird/logs` en mode 700 ; ils ne contiennent pas la clé.
+- **Reste à faire** : à l'ouverture du navigateur, le lien (et donc la clé) passe sur la ligne de commande du
+  navigateur, visible un instant des autres comptes (`ps`) ; un jeton à usage unique échangé contre la clé est prévu.
 - **CSP du chat hébergé.** L'unique exception à « aucun tiers » : `connect-src` et `img-src` gagnent exactement
   `http://127.0.0.1:8765 http://localhost:8765` (votre propre machine), rien de plus large, aucun autre port.
   `BIRD_LOCAL_BIRD_PORT=off` retire le choix et l'exception ; `BIRD_LOCAL_BIRD_PORT=9876` change de port (≥ 1024).
@@ -203,7 +218,7 @@ recherche). Ce chantier commence par la liste des dossiers ; les outils de fichi
   `/var`, `/opt`, `C:\Windows`, `Program Files`, `ProgramData`, `/System`, `/Library`…), les dossiers de secrets
   (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, trousseaux, `AppData`, `~/.bird` lui-même) et les dossiers cachés de
   votre dossier personnel. Les liens symboliques sont résolus : un lien vers `~/.ssh` est refusé comme `~/.ssh`.
-- **API locale** (derrière la même garde que le chat : origine du chat hébergé, page servie localement, ou code) :
+- **API locale** (derrière la même garde que le chat : la clé d'appairage, quelle que soit l'origine) :
   `GET /api/local/folders` (liste, suggestion, exemple adapté au système), `POST` et `DELETE` avec `{"path": …}` en
   JSON (un formulaire simple est refusé, 415 ; `DELETE` ajouté à la prévalidation CORS). Le déploiement hébergé n'a
   pas cette route, ne l'annonce pas au modèle et n'affiche aucun panneau (vérifié par `tests/test_local_folders.py` et
@@ -235,8 +250,8 @@ débit. Un oiseau grisé ne se choisit pas : le choix de la personne reste intac
 ## Quand Bird local ne répond pas
 
 Le chat ne montre jamais d'erreur brute : une carte « Bird local ne répond pas » donne les trois étapes (commandes à
-copier), « Réessayer » et « Revenir au modèle hébergé ». Si Bird local a été relancé avec un nouveau code, le tour
-demande de se reconnecter dans les réglages. Si Bird local répond mais pas vLLM, la carte « Le modèle ne répond pas
+copier), « Réessayer » et « Revenir au modèle hébergé ». Si la clé n'est plus la bonne (`--new-code`), le tour
+demande de rouvrir le lien affiché par Bird local, ou de le coller dans les réglages. Si Bird local répond mais pas vLLM, la carte « Le modèle ne répond pas
 sur votre machine » donne la commande `vllm serve …`. Si le serveur sert un autre modèle que Bird (sans `--model`), la
 commande le signale.
 
@@ -247,16 +262,19 @@ planter sur une console cp1252.
 
 ## Tests
 
-- `tests/test_local.py` : Host, origines, CORS et prévalidation PNA, code (forme, comparaison, verrouillage), limite de
-  débit, CSP hébergée, sonde vLLM simulée (modèle choisi, sorties structurées, panne, clé), commande.
+- `tests/test_local.py` : Host, origines, CORS et prévalidation PNA, clé (forme, comparaison, en-têtes imités refusés,
+  stockage 0600, lien non suivi), limites de débit par client, liens et `--link`, CSP hébergée, sonde vLLM simulée (modèle choisi, sorties structurées, panne, clé), commande.
 - `tests/test_install_llamacpp.py` : `install.sh` sans NVIDIA, joué dans sh avec de faux `uname`/`sysctl`/`curl` : Mac
   à puce Apple (Metal, aussi sous Rosetta), Mac Intel et Linux (processeur), Vulkan, mémoire faible → Q5_K_M, sommes
   SHA-256 (archive fausse jamais ouverte), ni sudo ni PATH, clé 0600, étapes lues dans un vrai journal de llama-server,
   raisons d'arrêt ; sonde de Bird local face à llama.cpp (`json_schema` d'abord).
-- `tests/js/local.test.mjs` : code, stockage, routage des requêtes, images, sonde et appairage (fetch simulé),
+- `tests/security/` : banc de sécurité (requêtes sortantes enregistrées, invariant `assert_no_private_egress`, faux
+  vLLM scripté) ; C3 : aucun en-tête imité, d'un autre processus ou du compte `nobody` (en root), n'atteint les fichiers.
+- `tests/js/local.test.mjs` : clé, lien collé, stockage, routage des requêtes, images, sonde et appairage (fetch simulé),
   bascule de mode dans `core.js`, parité FR/EN.
 - `tests/e2e/bird_local.spec.js` : un faux serveur compatible OpenAI (`tests/fixtures/fake_vllm.py`), Bird local et une
-  page hébergée ; choix, carte « ne répond pas », appairage (code faux puis juste), tour complet par la machine,
+  page hébergée ; choix, carte « ne répond pas », lien de l'installeur (relié sans rien taper), sans clé : carte
+  « collez le lien » (lien faux puis juste), tour complet par la machine,
   empreinte, déconnexion, page servie localement, arrêt en cours de conversation ; « Mon ordinateur » (refus de
   `/etc`, ajout d'un dossier de test, suggestion Documents, puce « 2 dossiers », retrait ; rien sur le chat hébergé
   seul) ; captures 360/1280, clair/sombre.
@@ -278,8 +296,9 @@ Your conversations go from your browser to your machine, never through our serve
 
 1. `vllm serve adubrou/Bird-S-4B --host 127.0.0.1 --port 8000`
 2. `python scripts/bird_local.py` (checks `/v1/models`, the served model and structured outputs; starts Bird on
-   127.0.0.1:8765; opens it; prints a pairing code; if vLLM is down, prints the exact command and stops)
-3. In the chat: Settings → Model → « Bird local (your machine) », type the code, « Connect to Bird local ».
+   127.0.0.1:8765; opens the chat already paired, `…/#bird-local=8765:KEY`; if vLLM is down, prints the exact command
+   and stops; `--link` prints the link again)
+3. A browser without the key: Settings → Model → « Bird local », paste the link Bird local shows, « Connect ».
 
 After the one-line install: `bird stop` (the server, its engines and orphan engines; ports checked; « card freed
 (X GB) »; idempotent), `bird start` (remembered settings, no reinstall, offline when the model is cached), `bird status`,
@@ -289,11 +308,13 @@ two entries in the applications menu. `bird` goes on the PATH only through an ex
 
 Security: loopback bind and exact `Host` check (DNS rebinding); one exact allowed origin (default
 `https://www.askbird.io`, `--allow-origin` to change), CORS for it alone, no credentials; Chrome's Private Network
-Access preflight answered for it alone; every API call carries the pairing code (`X-Bird-Pair`, constant-time compare,
-lock after 8 wrong codes a minute, the right code included); the code is kept in `sessionStorage`, or `localStorage` with « Remember », and
-« Forget the code » removes it; the hosted CSP gains exactly `http://127.0.0.1:8765 http://localhost:8765` in
+Access preflight answered for it alone; trust never rests on a header: every `/api/*` call, whatever its origin, carries
+the 132-bit pairing key (`X-Bird-Pair`, constant-time compare; kept 0600 in `~/.config/bird/local.json`, never in a log
+or on Bird local's command line; calls without it rate limited on their own, the paired client never locked out); the
+key rides in the link's fragment, is kept in this browser once Bird local accepted it (a crafted link never replaces a
+key that works; `--link` only reads, never makes a key), and « Forget the key » removes it; the hosted CSP gains exactly `http://127.0.0.1:8765 http://localhost:8765` in
 `connect-src` and `img-src`, nothing wider (`BIRD_LOCAL_BIRD_PORT=off` removes it); rate limit; the hosted server never
-sees a local conversation, not even from a new tab without the code (it asks the machine, which asks for the code).
+sees a local conversation, not even from a new tab without the key (it asks the machine, which asks for the key).
 A model server down behind Bird local gets its own card with the `vllm serve` command; Safari users are told to open
 http://127.0.0.1:8765 directly. Energy is estimated for your machine from tokens, or measured with `--measure-gpu`.
 

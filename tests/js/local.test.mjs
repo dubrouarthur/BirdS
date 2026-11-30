@@ -26,7 +26,14 @@ test("strings: French and English have the same keys, no empty text", () => {
   assert.match(LOCAL_CMDS.vllm, /^vllm serve adubrou\/Bird-S-4B --host 127\.0\.0\.1 --port 8000$/);
 });
 
-test("pairing code: typed loosely, compared strictly, shaped like the terminal shows it", () => {
+const SECRET = "K7QMW4XD23456789ABCDEFGHJKM"; // the shape of Bird local's pairing secret: 27 symbols, 132 bits
+
+test("pairing secret: 27 symbols, pasted loosely, compared strictly; an earlier 8-character code still parses", () => {
+  assert.equal(L.SECRET_LEN, 27);
+  assert.equal(L.formatCode(SECRET.toLowerCase()), SECRET);
+  assert.equal(L.formatCode(`${SECRET.slice(0, 9)}-${SECRET.slice(9)}`), SECRET);
+  assert.ok(L.codeShapeOk(SECRET) && !L.codeShapeOk(SECRET.slice(0, -1)) && !L.codeShapeOk(`${SECRET.slice(0, -1)}0`));
+  assert.equal(L.codeFromHash(`#pair=${SECRET}`), SECRET);
   assert.equal(L.normalizeCode(" abcd-efgh "), "ABCDEFGH");
   assert.equal(L.formatCode("abcdefgh"), "ABCD-EFGH");
   assert.equal(L.formatCode("abc"), "ABC");
@@ -136,6 +143,14 @@ test("probe: 127.0.0.1 then localhost; found, another program, or nothing", asyn
   assert.deepEqual(L.localBases(9000), ["http://127.0.0.1:9000", "http://localhost:9000"]);
 });
 
+test("a pasted link gives its secret: the hosted link, the local page's link, or the secret alone", () => {
+  assert.equal(L.secretFrom(`https://bird-s.vercel.app/#bird-local=8765:${SECRET}`), SECRET);
+  assert.equal(L.secretFrom(`  http://127.0.0.1:8765/#pair=${SECRET.toLowerCase()}  `), SECRET);
+  assert.equal(L.secretFrom(SECRET), SECRET);
+  for (const bad of ["", "https://bird-s.vercel.app/#bird-local=8765", "https://bird-s.vercel.app/", "ABCD", `#pair=${SECRET}<x>`])
+    assert.equal(L.secretFrom(bad), null, bad);
+});
+
 test("pair: shape first, then the local Bird decides", async () => {
   let sent = null;
   const fetchOk = async (url, init) => ((sent = [url, init.headers["X-Bird-Pair"]]), respond(200, { ok: true, model: "m" }));
@@ -227,13 +242,21 @@ test("the install command follows the visitor's system", async () => {
   assert.equal(installCommand("mac", "http://127.0.0.1:8765"), "curl -fsSL https://www.askbird.io/install.sh | sh");
 });
 
-test("the installer's link connects with no code; a code still rides along when the local Bird asks for one", async () => {
+test("the installer's link carries the secret; connect sends the kept secret, or asks for the link", async () => {
   const { linkFromHash, connect } = await import("../../birds/web/static/local-data.js");
-  assert.deepEqual(linkFromHash("#bird-local=8765"), { port: 8765, code: null });
+  assert.deepEqual(linkFromHash(`#bird-local=8765:${SECRET}`), { port: 8765, code: SECRET });
+  assert.deepEqual(linkFromHash("#bird-local=8765"), { port: 8765, code: null }); // a log's link: the page asks
   assert.deepEqual(linkFromHash("#bird-local=8765:abcd-efgh"), { port: 8765, code: "ABCD-EFGH" });
+  assert.equal(linkFromHash("#bird-local=8765:nope!"), null);
   assert.equal(linkFromHash("#bird-local=x"), null);
   const answer = (status, body) => async () => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-  assert.equal((await connect(answer(200, { ok: true, paired: true, model: "m" }), "http://127.0.0.1:8765")).status, "ok");
+  let sent = "none";
+  const seen = async (url, init) => ((sent = init.headers?.["X-Bird-Pair"] ?? null), answer(200, { ok: true, paired: true, model: "m" })());
+  assert.equal((await connect(seen, "http://127.0.0.1:8765", { code: SECRET })).status, "ok");
+  assert.equal(sent, SECRET);
+  await connect(seen, "http://127.0.0.1:8765");
+  assert.equal(sent, null); // no secret kept: none sent, Bird local answers pair_required
   assert.equal((await connect(answer(401, { detail: { code: "pair_required" } }), "http://127.0.0.1:8765")).status, "code");
+  assert.equal((await connect(answer(429, { detail: { code: "pair_locked" } }), "http://127.0.0.1:8765")).status, "code");
   assert.equal((await connect(async () => { throw new TypeError("Failed to fetch"); }, "http://127.0.0.1:8765")).status, "unreachable");
 });

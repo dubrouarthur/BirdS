@@ -738,7 +738,8 @@ def test_static_payload_budget():
     # and the ETF label of the quote card (+305 bytes, 29/11/2026: the branch stood 87 bytes under the old cap)
     # and the scientific graph card (plot.js/.css: +26 kB raw, ~7 kB gzipped, loaded on first need like the charts)
     # and Bird local's reasoning fitted to its model server (greyed birds, reason, quiet line: +7.7 kB raw)
-    assert total < 1_896_000, f"static payload is {total} bytes"  # measured 1 893 751 (29/11/2026)
+    # and Bird local's pairing secret (the « collez le lien » card and dialog, the link parsing: +2 kB raw)
+    assert total < 1_902_000, f"static payload is {total} bytes"  # measured 1 898 669 (30/11/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1483,9 +1484,11 @@ def test_install_script_is_served_as_plain_text_and_binds_locally():
     body = r.text
     assert body.startswith("#!/bin/sh") and "set -eu" in body
     assert "--host 127.0.0.1" in body and "0.0.0.0" not in body
-    # the logs hold the pairing code printed by scripts/bird_local.py: other users of the machine cannot read them
-    assert 'chmod 700 "$LOGS"' in body
+    assert 'chmod 700 "$LOGS"' in body  # this user only
     assert "HF_TOKEN=" not in body.replace("HF_TOKEN        jeton", "")
+    # the link it opens carries Bird local's pairing secret, read with bird_local.py --link (the 0600 file), never
+    # scraped from bird.log (the secret is never written there)
+    assert "scripts/bird_local.py --link" in body and "#bird-local=[0-9]" not in body
 
 
 def test_windows_installer_is_served_and_keeps_secrets_off_command_lines():
@@ -1496,6 +1499,11 @@ def test_windows_installer_is_served_and_keeps_secrets_off_command_lines():
     body = r.text
     assert "WSLENV" in body and "HF_TOKEN/u" in body and "HF_TOKEN='" not in body
     assert "127.0.0.1" in body and "0.0.0.0" not in body and "--no-browser" in body
+    # the chat it opens is already paired: the link from bird_local.py --link (secret in the fragment), both paths
+    assert body.count("Get-BirdLink (") == 2
+    # « bird open », « bird start » and the shortcuts read it again at each use: the secret is never kept in bird.ps1
+    assert body.count("--link --port") == 4 and "function Get-Link" in body and "__WEBLINK__" not in body
+    assert "#bird-local=$Port\"" not in body  # never a code-less link any more
 
 
 def test_installers_open_with_the_ascii_bird():
@@ -1863,14 +1871,65 @@ def _final_panel(sh: str, tmp_path: Path, **env: str) -> tuple[str, Path]:
     tail = sh[sh.index("# ---- la commande « bird »") :]
     pre = (
         "set -eu; in_wsl() { false; }; BIRD_HOME=\"$HOME/.bird\"; LOGS=\"$BIRD_HOME/logs\"; BIRD_PORT=8765;"
-        " VLLM_PORT=8000; BASE_URL=http://127.0.0.1:8000/v1; MODEL_ID=adubrou/Bird-S-4B-FP8;"
+        " VLLM_PORT=8000; BASE_URL=http://127.0.0.1:8000/v1; MODEL_ID=adubrou/Bird-S-4B-FP8; VENV=\"$BIRD_HOME/venv\";"
         " GPU_NAME='NVIDIA GeForce RTX 5070 Laptop GPU'; UTF8=1\n"
     )
     base = {"HOME": str(home), "PATH": f"{home}/.local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
+    cwd = home / ".bird" / "app" if (home / ".bird" / "app").is_dir() else None
     run = subprocess.run(["sh", "-c", pre + tail], capture_output=True, text=True, env={**base, **env},
-                         stdin=subprocess.DEVNULL, timeout=30)  # fmt: skip
+                         stdin=subprocess.DEVNULL, timeout=30, cwd=cwd)  # fmt: skip
     assert run.returncode == 0, run.stderr
     return run.stdout, home
+
+
+def test_bird_open_reads_the_paired_link_at_each_use_and_never_stores_the_secret(tmp_path):
+    """Bird local asks for its pairing secret on every call: « bird open », « bird start » and the shortcuts open the
+    chat with it (bird_local.py --link reads the 0600 file), at each use (--new-code changes it). The secret is never
+    kept in bird.conf nor in the « bird » script, and never printed where the output is not a terminal (a log)."""
+    sh, _ = _installer_texts()
+    home = tmp_path / "home"
+    app = home / ".bird" / "app"
+    (app / "scripts").mkdir(parents=True)
+    (app / "scripts" / "bird_local.py").write_text("")
+    (home / ".bird" / "venv" / "bin").mkdir(parents=True)
+    py = home / ".bird" / "venv" / "bin" / "python"
+    # a stand-in for « python scripts/bird_local.py --link [--open-local] --port N »
+    py.write_text(
+        "#!/bin/sh\ncase \"$*\" in *--link*) ;; *) exit 9 ;; esac\n"
+        f"s=\"$(cat {tmp_path}/secret)\"\n"
+        "case \"$*\" in *--open-local*) echo \"http://127.0.0.1:8765/#pair=$s\" ;;"
+        " *) echo \"https://www.askbird.io/#bird-local=8765:$s\" ;; esac\n"
+    )
+    py.chmod(0o755)
+    (tmp_path / "secret").write_text("K7QMW4XD23456789ABCDEFGHJKM")
+    out, _ = _final_panel(sh, tmp_path, BIRD_NO_BROWSER="1")
+    # the panel in a log: the links without their secret
+    assert "https://www.askbird.io/#bird-local=8765" in out and "http://127.0.0.1:8765/" in out
+    assert "K7QMW4XD" not in out and "#pair=" not in out
+    conf = (home / ".bird" / "bird.conf").read_text()
+    cli = (home / ".bird" / "bird").read_text()
+    assert "K7QMW4XD" not in conf + cli and "LINK=" not in conf
+
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "curl").write_text("#!/bin/sh\nexit 0\n")  # Bird answers
+    (fake / "xdg-open").write_text(f"#!/bin/sh\necho \"$1\" >>{tmp_path}/opened\n")
+    for f in fake.iterdir():
+        f.chmod(0o755)
+    env = {"PATH": f"{fake}:/usr/bin:/bin", "HOME": str(home), "LANG": "C.UTF-8"}
+    run = subprocess.run(["sh", str(home / ".bird" / "bird"), "open"], capture_output=True, text=True, env=env, timeout=30)
+    assert run.returncode == 0, run.stderr
+    assert "https://www.askbird.io/#bird-local=8765" in run.stdout and "K7QMW4XD" not in run.stdout
+    (tmp_path / "secret").write_text("ZZZZW4XD23456789ABCDEFGHJKM")  # --new-code since
+    subprocess.run(["sh", str(home / ".bird" / "bird"), "open"], capture_output=True, text=True, env=env, timeout=30)
+    assert (tmp_path / "opened").read_text().splitlines() == [
+        "https://www.askbird.io/#bird-local=8765:K7QMW4XD23456789ABCDEFGHJKM",
+        "https://www.askbird.io/#bird-local=8765:ZZZZW4XD23456789ABCDEFGHJKM",
+    ]
+    # no secret on file (an older Bird local, a removed file): the page served on this machine, never a made-up key
+    py.write_text("#!/bin/sh\necho 'https://www.askbird.io/#bird-local=8765'\n")
+    subprocess.run(["sh", str(home / ".bird" / "bird"), "open"], capture_output=True, text=True, env=env, timeout=30)
+    assert (tmp_path / "opened").read_text().splitlines()[-1] == "http://127.0.0.1:8765/"
 
 
 def test_final_panel_gives_the_right_stop_command_for_the_system(tmp_path):

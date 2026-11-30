@@ -27,7 +27,7 @@ MAX = 1536  # Settings.max_tokens
 SECS = 240.0  # Settings.max_seconds
 PORT = 8765
 LOCAL_URL = f"http://127.0.0.1:{PORT}"
-HOSTED = "https://bird-s.vercel.app"
+HOSTED = "https://www.askbird.io"
 
 
 # ---------------------------------------------------------------- the table
@@ -225,18 +225,21 @@ class Recorder:
         ctx.emit({"type": "answer", "content": "ok", "sources": [], "files": [], "draft_email": None})
 
 
+SECRET = "K7QMW4XD23456789ABCDEFGHJKM"  # the shape of local.new_secret()
+
+
 def local_app(context, speed=50.0):
     backend = Recorder()
     a = create_app(Settings(rate_limit=1000, demo_delay=0.0, local_bird_port=PORT), server_backend=backend)
     cap = C.LocalModel("http://127.0.0.1:8000/v1", "bird")
     cap.context, cap.speeds, cap.checked_at = context, ([speed] if speed else []), 1e18
-    local.install(a, local.LocalConfig(code="ABCD-EFGH", port=PORT, origins=(HOSTED,), capacity=cap))
+    local.install(a, local.LocalConfig(SECRET, port=PORT, origins=(HOSTED,), capacity=cap))
     return a, backend
 
 
 def chat(client, **body):
     r = client.post("/api/chat", json={"messages": [{"role": "user", "content": "bonjour"}], **body},
-                    headers={"Origin": HOSTED, "X-Bird-Mode": "server"})  # fmt: skip
+                    headers={"Origin": HOSTED, "X-Bird-Pair": SECRET, "X-Bird-Mode": "server"})  # fmt: skip
     assert r.status_code == 200, r.text
     return r
 
@@ -266,7 +269,10 @@ def test_a_big_fast_server_keeps_everything():
 def test_health_says_what_the_local_model_holds_only_once_paired():
     a, _ = local_app(8192)
     with TestClient(a, base_url=LOCAL_URL) as client:
-        h = client.get("/api/health", headers={"Origin": HOSTED}).json()
+        # the hosted chat's origin alone is not « paired » (a header any program can send): nothing about the model
+        bare = client.get("/api/health", headers={"Origin": HOSTED}).json()
+        assert "local_model" not in bare and "local_model" not in bare["bird_local"] and not bare["bird_local"]["paired"]
+        h = client.get("/api/health", headers={"Origin": HOSTED, "X-Bird-Pair": SECRET}).json()
         assert h["local_model"] == h["bird_local"]["local_model"]
         lm = h["local_model"]
         assert lm["context"] == 8192 and lm["levels"] == ["colibri", "hirondelle"] and lm["agent"] is False

@@ -4,8 +4,11 @@
 // Privacy: in « Bird local » mode every /api/ call of the page goes to the user's machine (health excepted, which
 // describes the hosted deployment); the hosted server sees no message, no attachment, no tool call.
 
-export const PAIR_KEY = "bird.localPair"; // the pairing code: sessionStorage, or localStorage with « Se souvenir »
+export const PAIR_KEY = "bird.localPair"; // the pairing secret: sessionStorage, or localStorage with « Se souvenir »
 export const DEFAULT_PORT = 8765;
+// the pairing secret of Bird local: 27 symbols, 132 bits, never typed (it rides in the link the installer opens,
+// #bird-local=PORT:SECRET, or is pasted from it); an earlier Bird local may still use an 8-character code
+export const SECRET_LEN = 27;
 export const CODE_LEN = 8;
 const ALPHABET = /^[23456789ABCDEFGHJKMNPQRSTVWXYZ]+$/;
 // headers of the hosted modes that must never reach the local machine (the hosted access code, a typed endpoint)
@@ -28,17 +31,19 @@ export const MODEL_DOWN = new Set(["unreachable", "endpoint_down", "timeout", "w
 /** The two exact loopback origins the page may reach (the CSP lists the same two, nothing wider). */
 export const localBases = (port = DEFAULT_PORT) => [`http://127.0.0.1:${port}`, `http://localhost:${port}`];
 
-/** What the user typed, the way the local Bird compares it: upper case, no separator. */
+/** What the user pasted, the way the local Bird compares it: upper case, no separator. */
 export const normalizeCode = (value) => String(value || "").replace(/[\s\-_.]/g, "").toUpperCase().slice(0, 64);
-/** Typed « abcd efgh » → « ABCD-EFGH ». */
+/** A secret as kept and sent: 27 symbols; an earlier 8-character code « abcd efgh » → « ABCD-EFGH ». */
 export function formatCode(value) {
-  const n = normalizeCode(value).slice(0, CODE_LEN);
+  const n = normalizeCode(value);
+  if (n.length > CODE_LEN) return n.slice(0, SECRET_LEN);
   return n.length > 4 ? `${n.slice(0, 4)}-${n.slice(4)}` : n;
 }
 export const codeShapeOk = (value) => {
   const n = normalizeCode(value);
-  return n.length === CODE_LEN && ALPHABET.test(n);
+  return (n.length === SECRET_LEN || n.length === CODE_LEN) && ALPHABET.test(n);
 };
+const SECRET_RE = "([A-Za-z0-9-]{4,40})";
 
 /** The pairing code, kept for this tab (sessionStorage) or on this device (localStorage, « Se souvenir »). */
 export function pairStore(session, local) {
@@ -75,27 +80,37 @@ export function pairStore(session, local) {
 
 /** « #pair=ABCD-EFGH » opened by scripts/bird_local.py: the code, or null. The fragment never leaves the browser. */
 export function codeFromHash(hash) {
-  const m = /(?:^#|&)pair=([A-Za-z0-9-]{4,20})(?:&|$)/.exec(String(hash || ""));
+  const m = new RegExp(`(?:^#|&)pair=${SECRET_RE}(?:&|$)`).exec(String(hash || ""));
   return m && codeShapeOk(m[1]) ? formatCode(m[1]) : null;
 }
 
-/** « #bird-local=8765:ABCD-EFGH », the ready-made link scripts/bird_local.py prints for the hosted chat: {port, code}
+/** « #bird-local=8765:SECRET », the ready-made link scripts/bird_local.py opens for the hosted chat: {port, code}
  * or null. Nothing to type; the fragment never leaves the browser. */
 export function linkFromHash(hash) {
-  // #bird-local=PORT (the hosted chat needs no code) or #bird-local=PORT:CODE (a Bird local run with --require-code)
-  const m = /(?:^#|&)bird-local=(\d{2,5})(?::([A-Za-z0-9-]{4,20}))?(?:&|$)/.exec(String(hash || ""));
+  // #bird-local=PORT:SECRET; #bird-local=PORT alone (a log, an earlier installer): the page asks for the link
+  const m = new RegExp(`(?:^#|&)bird-local=(\\d{2,5})(?::${SECRET_RE})?(?:&|$)`).exec(String(hash || ""));
   if (!m) return null;
   if (!m[2]) return { port: Number(m[1]), code: null };
   return codeShapeOk(m[2]) ? { port: Number(m[1]), code: formatCode(m[2]) } : null;
 }
 
-/** Connect to the local Bird found at base, with no code (the hosted chat's origin is enough, unless that Bird
- *  was started with --require-code). → {ok, status: "ok"|"code"|"unreachable"|"error", info}. */
-export async function connect(fetchFn, base, { timeoutMs = 4000 } = {}) {
+/** The secret in what the person pasted: the whole link (…#bird-local=8765:SECRET or …#pair=SECRET) or the
+ *  secret alone. → the secret, or null when there is none. */
+export function secretFrom(value) {
+  const text = String(value || "").trim();
+  const hash = text.includes("#") ? `#${text.split("#").slice(1).join("#")}` : null;
+  if (hash) return linkFromHash(hash)?.code || codeFromHash(hash) || null;
+  return codeShapeOk(text) ? formatCode(text) : null;
+}
+
+/** Connect to the local Bird found at base with the secret this browser keeps (none: it answers « code », and the
+ *  page asks for the link). → {ok, status: "ok"|"code"|"unreachable"|"error", info}. */
+export async function connect(fetchFn, base, { timeoutMs = 4000, code = null } = {}) {
   try {
-    const { status, body } = await getJson(fetchFn, `${base}/api/local/pair`, { method: "POST" }, timeoutMs);
+    const init = code ? { method: "POST", headers: { "X-Bird-Pair": formatCode(code) } } : { method: "POST" };
+    const { status, body } = await getJson(fetchFn, `${base}/api/local/pair`, init, timeoutMs);
     if (status === 200 && body?.ok) return { ok: true, status: "ok", info: body };
-    if (status === 401) return { ok: false, status: "code" };
+    if (status === 401 || status === 429) return { ok: false, status: "code" };
     return { ok: false, status: "error" };
   } catch {
     return { ok: false, status: "unreachable" };
@@ -188,7 +203,7 @@ export async function probe(fetchFn, port = DEFAULT_PORT, { timeoutMs = 2500 } =
   return { status: answered ? "not_bird" : "unreachable" };
 }
 
-/** Check a typed code against the local Bird. → {ok, status: "ok"|"invalid"|"locked"|"unreachable"|"shape", info}. */
+/** Check a pasted secret against the local Bird. → {ok, status: "ok"|"invalid"|"locked"|"unreachable"|"shape", info}. */
 export async function pair(fetchFn, base, code, { timeoutMs = 4000 } = {}) {
   if (!codeShapeOk(code)) return { ok: false, status: "shape" };
   try {
