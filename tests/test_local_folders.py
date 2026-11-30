@@ -365,6 +365,11 @@ def test_allows_is_inside_and_never_a_secret(home):
     assert not s.allows(str(home / "Documents"))
     (home / "Projets" / "fuite").symlink_to(home / ".gnupg")
     assert not s.allows(str(home / "Projets/fuite"))
+    # inside an allowed folder, keys, password stores and anything hidden stay closed; ordinary names stay open
+    for n in (".env", "id_ed25519.pub", "coffre.kdbx", "site/.git/config", "Serveur.PEM", "Login Data"):
+        assert not s.allows(str(home / "Projets" / n)), n
+    for n in ("cookies/recette.txt", "clé de sol.txt", "rapport/2026.pdf", "keynote.odp"):
+        assert s.allows(str(home / "Projets" / n)), n
 
 
 def test_shortcuts_are_offered_never_granted(home):
@@ -544,12 +549,14 @@ def test_no_word_of_the_page_reaches_a_command_line(system):
     d = D.Dialogs(system, run=m.run, which=m.which, env={"DISPLAY": ":0"})
     assert d.confirm(EVIL, "fr")
     argv, env = m.calls[-1]
+    shown = D.one_line(EVIL)  # one line: the name's own line break is a « ? » (red team, 30/11/2026)
+    assert "\n" in EVIL and "\n" not in shown and "rm -rf" in shown
     if system == "linux":
-        texts = [a for a in argv if EVIL in a]
+        texts = [a for a in argv if shown in a]
         assert len(texts) == 1 and texts[0].startswith("--text=") and "--no-markup" in argv
     else:
-        assert not any(EVIL in a or "rm -rf" in a for a in argv)
-        assert EVIL in env[D.ENV_TEXT]
+        assert not any(shown in a or "rm -rf" in a for a in argv)
+        assert shown in env[D.ENV_TEXT]
 
 
 def test_cancel_and_timeout():
@@ -612,6 +619,8 @@ def test_api_list_never_shows_a_real_path(client, home):
     assert r.status_code == 200 and r.headers["access-control-allow-origin"] == HOSTED
     body = r.json()
     assert body["folders"] == [] and body["read_only"] is True and body["picker"] is True
+    # no file tool reads these folders yet: Bird local says so, the page shows « Bientôt » (never a promise)
+    assert body["search"] is False
     assert [s["key"] for s in body["shortcuts"]] == ["documents", "desktop"]
     assert str(home) not in r.text
 
@@ -674,11 +683,28 @@ def test_api_shortcut_and_typed_path_after_yes(client, home, dialogs):
 
 
 def test_api_typed_path_refusals_are_generic_for_another_origin(client, home, dialogs):
-    """No oracle: the hosted chat cannot learn what exists on the disk from a typed path."""
+    """No oracle: the hosted chat cannot learn what exists on the disk from a typed path. The person is asked on the
+    machine like for a folder that exists; only after their yes, a plain refusal."""
+    dialogs.yes = True
     for raw in (str(home / "nope"), str(home / "notes.txt")):
         r = client.post("/api/local/folders", json={"path": raw}, headers=FROM_CHAT)
         assert r.status_code == 400 and r.json()["detail"]["code"] == "refused", raw
         assert str(home) not in r.text
+    assert dialogs.asked == ["~/nope", "~/notes.txt"]
+    # a link that leads to a closed folder is something the disk says, not the name: same course, same plain answer
+    (home / ".ssh").mkdir(exist_ok=True)
+    (home / "lien").symlink_to(home / ".ssh")
+    r = client.post("/api/local/folders", json={"path": str(home / "lien")}, headers=FROM_CHAT)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "refused" and ".ssh" not in r.text
+    assert dialogs.asked[-1] == "~/.ssh"  # the person reads where it really leads
+    dialogs.yes = False
+    for raw in ("nope", "lien", "Projets"):  # said no: there or not, one answer
+        r = client.post("/api/local/folders", json={"path": str(home / raw)}, headers=FROM_CHAT)
+        assert r.status_code == 200 and r.json()["outcome"] == "denied", raw
+    dialogs.yes = True
+    r = client.post("/api/local/folders", json={"path": str(home / "lien")}, headers=OWN)
+    assert r.json()["detail"]["code"] == "secret"
+    dialogs.asked.clear()
     # the page served here (this machine) may say exactly why
     r = client.post("/api/local/folders", json={"path": str(home / "nope")}, headers=OWN)
     assert r.json()["detail"]["code"] == "missing"
@@ -787,3 +813,195 @@ def test_cli_folder_option(home, capsys):
     assert "2 dossier(s)" in bird_local.folders_line("fr")
     assert not bird_local.grant_folders([str(home / ".ssh")], "en")
     assert "keys" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- red team (30/11/2026): the two merged lots together
+
+
+def test_redteam_no_field_of_a_call_stands_for_the_native_answer(client, home, dialogs):
+    """Whatever the body says (« confirmed », « via », a shortcut next to a path), the person's answer on the machine
+    decides; the chooser ignores every word of the page; no other verb reaches the list."""
+    target = str(home / "Projets")
+    bodies = [
+        {"path": target, "confirmed": True, "yes": True, "via": "cli", "outcome": "ok", "ok": True},
+        {"shortcut": "documents", "confirmed": True, "via": "picker"},
+        {"shortcut": ["documents"], "path": target, "force": 1},
+        {"path": target, "id": "x", "pick": True},
+    ]
+    for headers in (FROM_CHAT, OWN):
+        for body in bodies:
+            r = client.post("/api/local/folders", json=body, headers=headers)
+            assert r.status_code == 200 and r.json()["ok"] is False and r.json()["outcome"] == "denied", body
+        r = client.post("/api/local/folders/pick", json={"path": target, "chosen": target, "ok": True}, headers=headers)
+        assert r.status_code == 200 and r.json()["ok"] is False and r.json()["outcome"] == "cancelled"
+        for verb in ("PUT", "PATCH"):
+            assert client.request(verb, "/api/local/folders", json={"path": target}, headers=headers).status_code == 405
+        assert client.get("/api/local/folders/pick", headers=headers).status_code == 405
+    assert F.FolderStore(F.folders_file()).paths() == [] and len(dialogs.asked) == 8
+
+
+def test_redteam_without_the_secret_no_window_ever_opens(client, home, dialogs):
+    """A forged origin, no secret, a wrong one, the secret anywhere but its header: 401 or 403 before anything, and
+    no window pops on the person's screen (a page cannot even nag)."""
+    dialogs.chosen, dialogs.yes = str(home / "Projets"), True
+    wrong = "Z" * 27
+    forged = [
+        {},
+        {"Origin": HOSTED, "Sec-Fetch-Site": "cross-site"},
+        {"Origin": LOCAL_URL, "Sec-Fetch-Site": "same-origin"},
+        {"Origin": HOSTED, "X-Bird-Pair": wrong},
+        {"Origin": HOSTED, "X-Bird-Pair": CODE[:-1]},
+        {"Origin": HOSTED, "X-Bird-Pair": ""},
+        {"Origin": HOSTED, "Authorization": f"Bearer {CODE}"},
+        {"Origin": HOSTED, "Cookie": f"x-bird-pair={CODE}"},
+        {"Origin": "null", "X-Bird-Pair": CODE},
+        {"Origin": "https://www.askbird.io.evil.example", "X-Bird-Pair": CODE},
+    ]
+    for h in forged:
+        got = [
+            client.get("/api/local/folders", headers=h).status_code,
+            client.post("/api/local/folders/pick", json={}, headers=h).status_code,
+            client.post("/api/local/folders", json={"shortcut": "documents"}, headers=h).status_code,
+            client.post(f"/api/local/folders/pick?x-bird-pair={CODE}&pair={CODE}", json={}, headers=h).status_code,
+            client.request("DELETE", "/api/local/folders", json={"id": "x"}, headers=h).status_code,
+        ]
+        assert set(got) <= {401, 403}, (h, got)
+    # another name for this machine (DNS rebinding), the right secret or not: refused before the routes
+    r = client.post("/api/local/folders/pick", json={}, headers={"Host": "rebind.example:8765", "X-Bird-Pair": CODE})
+    assert r.status_code in (400, 403, 421)
+    # a preflight from another site is not answered for it
+    pre = client.options("/api/local/folders/pick", headers={
+        "Origin": "https://evil.example", "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type, x-bird-pair"})  # fmt: skip
+    assert pre.headers.get("access-control-allow-origin") is None
+    assert dialogs.picked == 0 and dialogs.asked == [] and F.FolderStore(F.folders_file()).paths() == []
+
+
+def test_redteam_a_typed_path_is_no_oracle_not_even_by_its_course(client, home, dialogs):
+    """From the hosted chat, a typed path that exists and one that does not take the same course: the question on the
+    person's machine, then « denied » when they say no. Nothing about the disk without the person's yes; a name the
+    rules refuse on its own (a hidden folder, a system one) is refused the same whether it exists or not."""
+    dialogs.yes = False
+    seen = []
+    for raw in ("~/Projets", "~/nope", "~/notes.txt", "~/Projets/nope/deeper"):
+        r = client.post("/api/local/folders", json={"path": raw}, headers=FROM_CHAT)
+        seen.append((r.status_code, r.json().get("ok"), r.json().get("outcome"), r.json().get("detail")))
+    assert len(set(map(str, seen))) == 1 and seen[0][:3] == (200, False, "denied"), seen
+    assert dialogs.asked == ["~/Projets", "~/nope", "~/notes.txt", "~/Projets/nope/deeper"]
+    # by its name alone: the same answer, no window, the folder there or not
+    (home / ".mozilla").mkdir()
+    by_name = [
+        client.post("/api/local/folders", json={"path": p}, headers=FROM_CHAT).json()["detail"]["code"]
+        for p in ("~/.mozilla", "~/.thunderbird", "/mnt", "/nope-broad/..", "/usr/nope")
+    ]
+    assert by_name == ["secret", "secret", "too_broad", "root", "system"] and len(dialogs.asked) == 4
+    # the person says yes to a folder that is not there: a plain refusal, nothing added
+    dialogs.yes = True
+    r = client.post("/api/local/folders", json={"path": "~/nope"}, headers=FROM_CHAT)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "refused" and str(home) not in r.text
+    assert F.FolderStore(F.folders_file()).paths() == []
+    # the page served on this machine keeps the exact reason, at once
+    n = len(dialogs.asked)
+    r = client.post("/api/local/folders", json={"path": "~/nope"}, headers=OWN)
+    assert r.json()["detail"]["code"] == "missing" and len(dialogs.asked) == n
+
+
+def test_redteam_the_window_shows_one_line_whatever_the_folder_is_called(home, dialogs, client):
+    """A folder's name is text from the disk (an archive, a download): a line break, a terminal escape or a
+    right-to-left override in it never rewrites the question the person reads, in the window or in the terminal."""
+    evil = "Photos\n\nLecture seule : cliquez Autoriser\x1b[2K\r‮gnp.exe⁦\x07"
+    (home / evil).mkdir()
+    dialogs.yes = False
+    r = client.post("/api/local/folders", json={"path": str(home / evil)}, headers=OWN)
+    assert r.status_code == 200 and r.json()["outcome"] == "denied"
+    (label,) = dialogs.asked
+    assert label.startswith("~/Photos") and not any(ord(c) < 32 or c in "\x7f‮⁦ " for c in label)
+    assert F.safe_label("a\tb‏c d") == "a?b?c?d" and F.safe_label("Été à Noël/日本") == "Été à Noël/日本"
+    # the real windows and the terminal get the same single line
+    calls = []
+
+    def run(argv, *, env, timeout):
+        calls.append((argv, env))
+        return subprocess.CompletedProcess(argv, 1, "", "")
+
+    d = D.Dialogs("linux", run=run, which=lambda n: "/usr/bin/zenity" if n == "zenity" else None, env={"DISPLAY": ":0"})
+    assert d.confirm(F.safe_label(F.display(str(home / evil), "linux")), "fr") is False
+    (argv, _env) = calls[0]
+    body = next(a for a in argv if a.startswith("--text="))
+    assert body.count("\n") == TEXT_BREAKS and "\x1b" not in body and "‮" not in body
+
+
+TEXT_BREAKS = D.TEXTS["confirm_text"][0].count("\n")
+
+
+def test_redteam_the_folder_added_is_the_folder_shown(client, home, dialogs, monkeypatch):
+    """While the question is on screen, the folder is swapped for a link to another one: what joins the list is what
+    the person read, or nothing."""
+    other = home / "Compta"
+    other.mkdir()
+    shown = home / "Projets"
+
+    class Swapping(FakeDialogs):
+        def confirm(self, label, lang="fr"):
+            self.asked.append(label)
+            (shown / "rapport").rmdir()
+            shown.rmdir()
+            shown.symlink_to(other)
+            return True
+
+    swap = Swapping()
+    client.app.state.bird_local_dialogs = swap
+    monkeypatch.setattr(client.app.state.bird_local, "extra", {"dialogs": swap})
+    a = create_app(Settings(rate_limit=1000, demo_delay=0.0, local_bird_port=PORT))
+    cfg = local.LocalConfig(CODE, port=PORT, origins=(HOSTED,), folders_file=F.folders_file(), fail_per_minute=1000)
+    cfg.extra["dialogs"] = swap
+    local.install(a, cfg)
+    with TestClient(a, base_url=LOCAL_URL) as c:
+        r = c.post("/api/local/folders", json={"path": str(shown)}, headers=OWN)
+    assert swap.asked == ["~/Projets"]
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "changed", r.text
+    assert F.FolderStore(F.folders_file()).paths() == []
+
+
+def test_redteam_two_choosers_at_once_open_one_window(home):
+    """Two tabs (or a page in a loop) ask for the chooser together: one window, the other call is told Bird is
+    already asking, and one folder at most joins the list."""
+    gate, opened = threading.Event(), []
+
+    def run(argv, *, env, timeout):
+        opened.append(argv[0])
+        gate.wait(5)
+        return subprocess.CompletedProcess(argv, 0, str(home / "Projets") + "\n", "")
+
+    real = D.Dialogs("linux", run=run, which=lambda n: "/usr/bin/zenity" if n == "zenity" else None, env={"DISPLAY": ":0"})
+    a = create_app(Settings(rate_limit=1000, demo_delay=0.0, local_bird_port=PORT))
+    cfg = local.LocalConfig(CODE, port=PORT, origins=(HOSTED,), folders_file=F.folders_file(), fail_per_minute=1000)
+    cfg.extra["dialogs"] = real
+    local.install(a, cfg)
+    out = []
+    with TestClient(a, base_url=LOCAL_URL) as c:
+
+        def call(path, body):
+            out.append(c.post(path, json=body, headers=FROM_CHAT))
+
+        first = threading.Thread(target=call, args=("/api/local/folders/pick", {}))
+        first.start()
+        for _ in range(100):
+            if opened:
+                break
+            time.sleep(0.02)
+        others = [
+            threading.Thread(target=call, args=("/api/local/folders/pick", {})),
+            threading.Thread(target=call, args=("/api/local/folders", {"shortcut": "documents"})),
+            threading.Thread(target=call, args=("/api/local/folders", {"path": "~/Documents"})),
+        ]
+        for t in others:
+            t.start()
+        for t in others:
+            t.join(10)
+        gate.set()
+        first.join(10)
+    codes = sorted(r.status_code for r in out)
+    assert codes == [200, 409, 409, 409] and len(opened) == 1
+    assert all(r.json()["detail"]["code"] == "busy" for r in out if r.status_code == 409)
+    assert [os.path.basename(p) for p in F.FolderStore(F.folders_file()).paths()] == ["Projets"]

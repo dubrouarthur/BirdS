@@ -33,6 +33,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .local_dialogs import one_line as safe_label
+
 MAX_FOLDERS = 20
 MAX_PATH = 1024
 COUNT_LIMIT = 2000  # files counted in a folder for the list (« plus de 2 000 fichiers » beyond)
@@ -164,6 +166,10 @@ REASONS = {
     "timeout": (
         "La fenêtre est restée ouverte plus de deux minutes : Bird l'a fermée. Recommencez quand vous voulez.",
         "The window stayed open more than two minutes: Bird closed it. Try again whenever you like.",
+    ),
+    "changed": (
+        "Ce dossier a changé pendant que Bird posait la question : rien n'a été ajouté. Recommencez.",
+        "This folder changed while Bird was asking: nothing was added. Try again.",
     ),
     "no_window": (
         "Bird local ne peut pas ouvrir de fenêtre sur cet ordinateur : relancez-le avec --folder CHEMIN.",
@@ -401,7 +407,7 @@ def refusal(
         if len(rparts) >= 2 and rparts[0] == "users":
             if rparts[1] in _WIN_NOT_PEOPLE:
                 return FolderRefused("too_broad")
-            if win_user and rparts[1] != win_user:
+            if rparts[1] != win_user:  # another account, or an account Bird cannot tell is the person's: closed
                 return FolderRefused("other_home")
             if len(rparts) == 2:
                 return FolderRefused("too_broad")  # C:\Users\<name>: the Windows home
@@ -539,8 +545,10 @@ def validate(raw: str, system: str | None = None) -> str:
     """The real path of a folder that may be allowed, or raise ``FolderRefused`` with the reason."""
     system = system or system_kind()
     path = from_input(raw, system)
-    early = refusal(os.path.abspath(path), system)  # the typed path first: never even look inside a refused one
-    if early is not None and early.code in ("system", "secret", "root", "network"):
+    # the typed path first, by its name alone: never even look inside a refused one, and the same answer whether it
+    # exists or not (no oracle on what is on the disk)
+    early = refusal(os.path.abspath(path), system)
+    if early is not None:
         raise early
     real = os.path.realpath(path)
     if is_unc(real):
@@ -558,7 +566,23 @@ def validate(raw: str, system: str | None = None) -> str:
 def secret_path(path: str, system: str | None = None) -> bool:
     """A file or folder that must stay closed even inside an allowed folder (for the file tools to come)."""
     why = refusal(os.path.realpath(path), system)
-    return why is not None and why.code in ("secret", "system", "network")
+    return why is not None and why.code in ("secret", "system", "network", "other_home", "mount")
+
+
+# files that hold keys, passwords or sessions, whatever folder they sit in: closed even inside an allowed folder
+_SECRET_FILES = frozenset({"wallet.dat", "login data", "key3.db", "key4.db", "logins.json", "credentials.json",
+                           "secrets.json", "secrets.yaml", "secrets.yml", "authorized_keys", "known_hosts",
+                           "master.key", "ntuser.dat"})  # fmt: skip
+_SECRET_ENDS = (".kdbx", ".kdb", ".pem", ".key", ".p12", ".pfx", ".ppk", ".jks", ".keystore", ".keychain",
+                ".keychain-db", ".agekey", ".ovpn", ".gpg", ".pgp", ".asc", ".wallet")  # fmt: skip
+_SECRET_STARTS = ("id_rsa", "id_dsa", "id_ecdsa", "id_ed25519")
+
+
+def secret_name(name: str) -> bool:
+    """One name of a path, below an allowed folder, that stays closed: anything hidden (.env, .git, .npmrc, .pgpass), a
+    key, a password store, a browser's saved logins."""
+    n = name.lower()
+    return n.startswith(".") or n in _SECRET_FILES or n.endswith(_SECRET_ENDS) or n.startswith(_SECRET_STARTS)
 
 
 # ---------------------------------------------------------------- shortcuts: Documents, Bureau, Téléchargements
@@ -686,8 +710,8 @@ class Folder:
         ok = os.path.isdir(self.path)
         out = {
             "id": self.id,
-            "label": short_label(self.path, system),
-            "name": os.path.basename(self.path.rstrip("/\\")) or short_label(self.path, system),
+            "label": safe_label(short_label(self.path, system)),
+            "name": safe_label(os.path.basename(self.path.rstrip("/\\")) or short_label(self.path, system)),
             "added": self.added,
             "available": ok,
         }
@@ -772,11 +796,16 @@ class FolderStore:
         if len(self._items) >= MAX_FOLDERS:
             raise FolderRefused("too_many")
 
-    def add(self, raw: str, *, via: str) -> Folder:
-        """Add a folder the person chose or confirmed on this machine (``via``: one of ``VIAS``)."""
+    def add(self, raw: str, *, via: str, exact: bool = False) -> Folder:
+        """Add a folder the person chose or confirmed on this machine (``via``: one of ``VIAS``). ``exact``: ``raw``
+        is the real path the person was shown in the question; if it resolves elsewhere now (swapped for a link while
+        the window was open), nothing is added."""
         if via not in VIAS:
             raise ValueError(f"a folder is added only through the person on this machine, not {via!r}")
         real = validate(raw, self.system)
+        if exact and real != raw:
+            self.audit("add", via, "changed", raw)
+            raise FolderRefused("changed")
         with self._lock:
             self._check(real)
             item = Folder(real, time.strftime("%Y-%m-%dT%H:%M:%S%z"), via)
@@ -811,7 +840,12 @@ class FolderStore:
         real = os.path.realpath(path)
         if secret_path(real, self.system):
             return False
-        return any(real == p or real.startswith(p.rstrip("/\\") + os.sep) for p in self.paths())
+        for p in self.paths():
+            root = p.rstrip("/\\")
+            if real == p or real.startswith(root + os.sep):
+                # below the folder the person chose: nothing hidden, no key, no password store
+                return not any(secret_name(x) for x in re.split(r"[/\\]+", real[len(root) :]) if x)
+        return False
 
     def _files(self, path: str) -> dict:
         now = time.monotonic()
@@ -844,4 +878,7 @@ class FolderStore:
             "example": example_path(self.system),
             "max": MAX_FOLDERS,
             "read_only": True,
+            # no tool reads these folders yet (the file search of the secure mode, docs/SECURE_MODE.md): the page
+            # says « Bientôt », never that Bird reads them. True the day the tool exists, here and nowhere else
+            "search": False,
         }

@@ -153,7 +153,6 @@ def test_C6_image_transcription_overwrites_a_file_of_the_person(tmp_path):
 # ---------------------------------------------------------------- C10 / C5: the allowed folders (« Mon ordinateur »)
 
 
-@xfail("7")
 def test_C10_allows_lets_secrets_through(tmp_path, monkeypatch):
     from birds.web import local_folders as lf
 
@@ -170,7 +169,6 @@ def test_C10_allows_lets_secrets_through(tmp_path, monkeypatch):
     assert not let_through, let_through
 
 
-@xfail("7")
 def test_C10_refusal_misses_other_homes_and_device_paths():
     from birds.web.local_folders import refusal
 

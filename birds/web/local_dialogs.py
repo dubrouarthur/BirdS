@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -53,6 +54,13 @@ TEXTS = {
 def text(key: str, lang: str, **kw) -> str:
     fr, en = TEXTS[key]
     return (en if lang == "en" else fr).format(**kw)
+
+
+def one_line(label: str) -> str:
+    """A folder's name as the person may safely read it: one line, left to right. A name is text from the disk (an
+    archive, a download): its line breaks, control characters (a terminal escape), invisible and direction-changing
+    characters become « ? », so that it can never rewrite the question around it."""
+    return "".join("?" if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp") else c for c in label)
 
 
 class DialogBusy(RuntimeError):
@@ -287,6 +295,7 @@ class Dialogs:
         return out
 
     def confirm(self, label: str, lang: str = "fr") -> bool:
+        label = one_line(label)
         b = self.backend()
         if not b:
             if self.system != "windows" and self._terminal():

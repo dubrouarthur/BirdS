@@ -249,7 +249,17 @@ def install_folders(app, cfg: LocalConfig) -> None:
     from starlette.concurrency import run_in_threadpool
 
     from .local_dialogs import DialogBusy, Dialogs, DialogTimeout, DialogUnavailable
-    from .local_folders import ORACLE_CODES, FolderRefused, FolderStore, display, shortcut_path, validate
+    from .local_folders import (
+        ORACLE_CODES,
+        FolderRefused,
+        FolderStore,
+        display,
+        from_input,
+        refusal,
+        safe_label,
+        shortcut_path,
+        validate,
+    )  # fmt: skip
 
     store = FolderStore(cfg.folders_file)
     dialogs = cfg.extra.get("dialogs") or Dialogs(store.system)
@@ -302,16 +312,34 @@ def install_folders(app, cfg: LocalConfig) -> None:
             store.check(real)
         except FolderRefused as e:
             store.audit("add", via, e.code, origin=origin)
-            return refused(e, lang, cross=cross, typed=typed)
+            if not (cross and typed) or e.code in ("already", "too_many"):  # the list itself: no secret to a paired page
+                return refused(e, lang, cross=cross, typed=typed)
+            # a path typed from another origin that this disk refuses (not there, a file, a mount, a link to a closed
+            # folder…): the same course as one that exists. The person is asked on this machine, and the page learns
+            # nothing of the disk either way: « denied », or one plain refusal after their yes
+            try:
+                text = from_input(str(body.get("path") or ""), store.system)
+                if refusal(os.path.abspath(text), store.system) is not None:
+                    return refused(e, lang, cross=cross, typed=typed)  # refused by its text alone: nothing to learn
+                ghost = os.path.realpath(text)
+            except (FolderRefused, OSError, ValueError):
+                return refused(e, lang, cross=cross, typed=typed)
+            try:
+                yes = dialogs.confirm(safe_label(display(ghost, store.system)), lang)
+            except (DialogBusy, DialogTimeout, DialogUnavailable) as w:
+                return refused(window_error(w), lang, cross=False, typed=False)
+            if not yes:
+                return listing(lang, ok=False, outcome="denied")
+            return refused(FolderRefused("refused"), lang, cross=cross, typed=typed)
         try:  # the person answers on this machine, in a window of the system: never the page alone
-            yes = dialogs.confirm(display(real, store.system), lang)
+            yes = dialogs.confirm(safe_label(display(real, store.system)), lang)
         except (DialogBusy, DialogTimeout, DialogUnavailable) as e:
             return refused(window_error(e), lang, cross=False, typed=False)
         if not yes:
             store.audit("add", via, "denied", real, origin=origin)
             return listing(lang, ok=False, outcome="denied")
-        try:
-            item = store.add(real, via=via)
+        try:  # the folder the person read, as it was when they read it: swapped since, nothing is added
+            item = store.add(real, via=via, exact=True)
         except FolderRefused as e:
             return refused(e, lang, cross=cross, typed=typed)
         return listing(lang, ok=True, added=item.public(store.system))
