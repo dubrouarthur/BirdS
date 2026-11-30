@@ -133,6 +133,15 @@ allow-scripts` — **aucune requête réseau**. La CSP de l'application n'autori
   octets re-encodés côté serveur). Jamais une URL écrite par le modèle. En démo : une illustration abstraite dessinée
   sur place, étiquetée « Illustration (démo) ». Aucune image trouvée : un emplacement « Chercher une image », rien
   d'inventé. Le navigateur ne contacte aucun tiers (test : aucune requête hors origine).
+- **Images gardées** (30/11/2026) : chaque image appartient à UN livrable d'UNE conversation
+  (`canvas-media.js`, clé conversation / artefact / id : deux decks numérotent tous deux w1, w2…). Les octets vont
+  dans IndexedDB (`keep.js`, 40 Mo / 30 jours, rien ne quitte le navigateur), la légende, la licence et la source
+  restent avec la conversation ; une petite image (≤ 90 000 caractères base64) y reste aussi pour s'afficher avant
+  la réponse d'IndexedDB. Sans IndexedDB (fenêtre privée), une copie allégée (≤ 960 px) est gardée avec la
+  conversation. Avant : cache global par id seul (le deck B remplaçait la photo du deck A) et photo de plus de
+  90 000 caractères jamais gardée (une photo de 1280 px en fait ~270 000) : au rechargement ou au retour sur la
+  conversation, 6 images sur 7 dans `tests/e2e/canvas_media_keep.spec.js` ; après : 7 sur 7, bureau et 360 px,
+  clair et sombre. Tests : `tests/js/canvas-media.test.mjs` (8 cas).
 - **Points d'accès** (`same-origin`, limite de débit, code d'accès comme `/api/tool`) : `POST /api/canvas/export`
   (document revalidé champ par champ — types, tailles, identifiants `b\d+`, parties connues ; corps ≤ 4,4 Mo pour
   Vercel ; images ≤ 10 × 700 Ko base64 ; aucun chemin de fichier venu du client), `POST /api/canvas/image` (requête de

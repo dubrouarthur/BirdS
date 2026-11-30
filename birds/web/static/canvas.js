@@ -26,6 +26,8 @@ import { flowSvg, parseFlow } from "./canvas-flow.js";
 import { cleanQuery, missingPictures } from "./canvas-pictures.js";
 import * as sheet from "./canvas-sheet.js";
 import * as cc from "./canvas-code.js";
+import * as cm from "./canvas-media.js";
+import * as kept from "./keep.js";
 import { highlight } from "./richcode.js";
 import * as pages from "./canvas-doc.js";
 import {
@@ -42,7 +44,6 @@ Object.assign(STRINGS.fr, CANVAS_STRINGS.fr);
 Object.assign(STRINGS.en, CANVAS_STRINGS.en);
 
 const MAX_VERSIONS = 24;
-const KEEP_MEDIA_B64 = 90_000; // pictures larger than this are kept in memory only (localStorage is small)
 const THEMES = ["corporate", "modern", "warm"]; // documents
 const DECK_THEMES = ["corporate", "forest", "warm", "night"]; // decks: the four of deck_pptx.py
 const PALETTES = {
@@ -71,11 +72,11 @@ let view = {
   drafts: {},
 };
 let target = null; // « Demander à Bird » on one block: sent with the next message only
-const media = new Map(); // media id -> { entry, url }
 let returnFocus = null;
 
 export function setup(h_) {
   handlers = { ...handlers, ...h_ };
+  cm.reset(kept, lighten);
   window.addEventListener("message", onFrameMessage);
   window.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || !panel || panel.hidden)
@@ -124,33 +125,44 @@ function store(c = conv) {
 const art = (aid, c = conv) => store(c).list[aid] || null;
 const current = (a) => (a ? a.draft || a.versions[a.cur]?.doc || null : null);
 
-function keepMedia(c, entries) {
-  c.canvasMedia ||= {};
-  for (const m of entries || []) {
-    if (!m || typeof m.id !== "string") continue;
-    const old = media.get(m.id);
-    if (old?.url) URL.revokeObjectURL(old.url);
-    media.set(m.id, { entry: m, url: null });
-    c.canvasMedia[m.id] =
-      m.data && m.data.length <= KEEP_MEDIA_B64 ? m : { ...m, data: null };
+// Pictures belong to one deliverable of one conversation and stay across a reload (canvas-media.js, IndexedDB).
+function keepMedia(c, aid, entries) {
+  cm.keepMedia(c, aid, entries).then((changed) => changed && handlers.save(c));
+}
+const mediaUrl = (id, doc = null, aid = view.aid) => cm.mediaUrl(conv, aid, id, doc?.media);
+const mediaMeta = (doc, id, aid = view.aid) =>
+  doc?.media?.[id] || cm.entryOf(conv, aid, id) || null;
+/** The deliverable a document (one of its versions, or its draft) belongs to. */
+const aidOf = (doc) =>
+  Object.values(store().list).find((a) => a.draft === doc || a.versions.some((v) => v.doc === doc))?.aid ||
+  view.aid;
+
+/** Without IndexedDB (private window, storage full): a copy light enough to stay with the conversation. */
+async function lighten(m) {
+  const type = m.fmt === "png" ? "image/png" : "image/jpeg";
+  const bmp = await createImageBitmap(new Blob([b64ToBytes(m.data)], { type }));
+  for (const [side, q] of [[960, 0.72], [720, 0.66], [560, 0.6]]) {
+    const out = await toJpeg(bmp, side, q);
+    if (out.data.length <= cm.KEEP_INLINE_B64) return { ...m, ...out, fmt: "jpeg" };
   }
+  return null;
 }
 
-function mediaUrl(id) {
-  let m = media.get(id);
-  if (!m && conv?.canvasMedia?.[id]?.data) {
-    m = { entry: conv.canvasMedia[id], url: null };
-    media.set(id, m);
-  }
-  if (!m?.entry?.data) return null;
-  if (!m.url) {
-    const type = m.entry.fmt === "png" ? "image/png" : "image/jpeg";
-    m.url = URL.createObjectURL(new Blob([b64ToBytes(m.entry.data)], { type }));
-  }
-  return m.url;
+async function toJpeg(bmp, side, quality) {
+  const k = Math.min(1, side / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * k));
+  const hh = Math.max(1, Math.round(bmp.height * k));
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = hh;
+  c.getContext("2d").drawImage(bmp, 0, 0, w, hh);
+  const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", quality));
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000)
+    bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return { data: btoa(bin), w, h: hh };
 }
-const mediaMeta = (doc, id) =>
-  doc?.media?.[id] || media.get(id)?.entry || conv?.canvasMedia?.[id] || null;
 
 function pushVersion(a, doc, label, changes = null) {
   const prev = a.versions.at(-1)?.doc;
@@ -192,6 +204,12 @@ function commit(mutate, label) {
 
 export function setConversation(c) {
   conv = c;
+  // the pictures this browser kept for it (IndexedDB) come back: the panel and the chat cards follow
+  cm.restore(c).then((n) => {
+    if (!n || c !== conv) return;
+    if (panel && !panel.hidden && view.aid) render();
+    for (const aid of Object.keys(store(c).list)) handlers.changed?.(aid);
+  });
   closePops();
   const s = store(c);
   if (!panel || panel.hidden) return;
@@ -202,7 +220,7 @@ export function setConversation(c) {
 /** ``canvas`` and ``canvas_media`` events. Returns true when the turn's card should be redrawn. */
 export function onEvent(c, turn, ev) {
   if (ev.type === "canvas_media") {
-    keepMedia(c, ev.media);
+    keepMedia(c, ev.aid, ev.media);
     const a = art(ev.aid, c);
     if (a && c === conv && view.aid === ev.aid) render();
     return false;
@@ -414,7 +432,7 @@ export function canvasCard(turn) {
     turn.status === "running" && turn.canvasLive?.phase === "stream";
   const kind = doc.kind || a.kind;
   if (kind === "doc") return docCard(turn, a, v, doc, writing);
-  const thumb = kind === "deck" ? deckThumb(doc) : null;
+  const thumb = kind === "deck" ? deckThumb(doc, a.aid) : null;
   return h(
     "div",
     { class: `cv-card cv-card-${kind}${thumb ? " has-thumb" : ""}` },
@@ -603,9 +621,9 @@ function docCard(turn, a, v, doc, writing) {
 }
 
 /** The deck's cover, small: the chat card shows what was made, not an icon. */
-function deckThumb(doc) {
+function deckThumb(doc, aid) {
   const cv = doc.cover || {};
-  const url = cv.media && !cv.off ? mediaUrl(cv.media) : null;
+  const url = cv.media && !cv.off ? mediaUrl(cv.media, doc, aid) : null;
   return h(
     "span",
     { class: `cv-dthumb cvt-${doc.theme || "corporate"}${url ? " has-img" : ""}`, "aria-hidden": "true" },
@@ -1134,8 +1152,9 @@ async function exportAs(doc, fmt) {
     (b.parts || []).filter((p) => p.t === "image" && p.media).map((p) => p.media),
   );
   if (doc.kind === "deck" && doc.cover?.media && !doc.cover.off) ids.push(doc.cover.media); // the cover photo too
+  const aid = aidOf(doc);
   for (const id of ids) {
-    const m = media.get(id)?.entry || conv?.canvasMedia?.[id];
+    const m = cm.entryOf(conv, aid, id, doc.media);
     if (m?.data) used[id] = m.data;
   }
   toast(t("cv.downloading"));
@@ -1699,10 +1718,7 @@ async function fetchImage(query, exclude, theme) {
 }
 
 function freeMediaId(prefix) {
-  const used = new Set([
-    ...media.keys(),
-    ...Object.keys(conv?.canvasMedia || {}),
-  ]);
+  const used = new Set(cm.idsOf(conv, view.aid));
   const a = art(view.aid);
   for (const v of a?.versions || [])
     for (const k of Object.keys(v.doc.media || {})) used.add(k);
@@ -1736,7 +1752,7 @@ async function searchImage(
     if (!res.ok)
       return toast(t(res.reason === "busy" ? "cv.image.busy" : "cv.image.none", { q: query }), "error");
     const m = res.media;
-    keepMedia(conv, [m]);
+    keepMedia(conv, view.aid, [m]);
     commit((d) => {
       d.media ||= {};
       d.media[m.id] = {
@@ -1778,7 +1794,7 @@ function uploadImage(b) {
     if (!file) return;
     try {
       const m = await shrink(file, freeMediaId("u"));
-      keepMedia(conv, [m]);
+      keepMedia(conv, view.aid, [m]);
       commit((d) => {
         d.media ||= {};
         d.media[m.id] = {
@@ -1813,23 +1829,11 @@ function uploadImage(b) {
 
 /** The user's picture, re-encoded here (JPEG, long side 1600 px): what is kept and sent for the exports. */
 async function shrink(file, id) {
-  const bmp = await createImageBitmap(file);
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const w = Math.max(1, Math.round(bmp.width * k));
-  const hh = Math.max(1, Math.round(bmp.height * k));
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = hh;
-  c.getContext("2d").drawImage(bmp, 0, 0, w, hh);
-  const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
-  const buf = new Uint8Array(await blob.arrayBuffer());
-  let bin = "";
-  for (let i = 0; i < buf.length; i += 0x8000)
-    bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  const { data, w, h: hh } = await toJpeg(await createImageBitmap(file), 1600, 0.85);
   return {
     id,
     kind: "user",
-    data: btoa(bin),
+    data,
     fmt: "jpeg",
     w,
     h: hh,
@@ -1844,7 +1848,7 @@ async function shrink(file, id) {
 
 
 function picture(doc, b, part, { cls = "", eager = false } = {}) {
-  const url = part.media ? mediaUrl(part.media) : null;
+  const url = part.media ? mediaUrl(part.media, doc) : null;
   const meta = mediaMeta(doc, part.media);
   if (!url) {
     return h(
@@ -2146,7 +2150,7 @@ function dragEnd(e) {
 
 function coverSlide(a, doc) {
   const cv = doc.cover || {};
-  const url = cv.media && !cv.off ? mediaUrl(cv.media) : null;
+  const url = cv.media && !cv.off ? mediaUrl(cv.media, doc) : null;
   const meta = url ? mediaMeta(doc, cv.media) : null;
   const tools = h(
     "div",
@@ -2217,7 +2221,7 @@ async function coverImage(a, how) {
   if (how === "off") return commit((d) => { d.cover = { ...(d.cover || {}), off: true }; }, t("cv.label.image"));
   let query = cv.query || doc.title || "";
   if (how === "search") {
-    if (cv.off && cv.media && mediaUrl(cv.media))
+    if (cv.off && cv.media && mediaUrl(cv.media, doc))
       return commit((d) => { delete d.cover.off; }, t("cv.label.image"));
     const q = window.prompt(t("cv.image.query"), query);
     if (q === null || !q.trim()) return;
@@ -2229,7 +2233,7 @@ async function coverImage(a, how) {
     const res = await fetchImage(query, exclude, doc.theme);
     if (!res.ok)
       return toast(t(res.reason === "busy" ? "cv.image.busy" : "cv.image.none", { q: query }), "error");
-    keepMedia(conv, [res.media]);
+    keepMedia(conv, a.aid, [res.media]);
     commit((d) => {
       storeMedia(d, res.media, query);
       d.cover = { query, media: res.media.id };
@@ -2287,7 +2291,7 @@ function slide(doc, b, index, layout, sections) {
       foot(),
     );
   const img0 = imgs[0];
-  const sideImg = img0 && mediaUrl(img0.media || "") ? img0 : null;
+  const sideImg = img0 && mediaUrl(img0.media || "", doc) ? img0 : null;
 
   switch (layout) {
     case "section":
@@ -2302,7 +2306,7 @@ function slide(doc, b, index, layout, sections) {
         foot(),
       );
     case "closing": {
-      const url = img0 && mediaUrl(img0.media || "");
+      const url = img0 && mediaUrl(img0.media || "", doc);
       return h(
         "div",
         { class: `cv-slide cv-L-closing${url ? " has-img" : ""}`, "data-layout": layout },
@@ -2317,7 +2321,7 @@ function slide(doc, b, index, layout, sections) {
     }
     case "image-full": {
       const meta = img0 ? mediaMeta(doc, img0.media) : null;
-      const url = img0?.media ? mediaUrl(img0.media) : null;
+      const url = img0?.media ? mediaUrl(img0.media, doc) : null;
       return h(
         "div",
         { class: "cv-slide cv-L-image-full", "data-layout": layout },
