@@ -43,6 +43,7 @@ export function load(quiet = false) {
     sheet("finance.css"),
     sheet("plot.css"),
     sheet("route.css"),
+    sheet("identifier.css"),
   ]).then(([canvas, widgets, chart, editor]) => {
     Object.assign(mods, { canvas, widgets, chart, editor });
     for (const call of first) call(mods);

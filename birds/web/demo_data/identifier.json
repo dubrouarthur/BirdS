@@ -1,0 +1,30 @@
+{
+ "https://ec.europa.eu/taxation_customs/vies/rest-api/ms/DE/vat/129273398": {
+  "address": "---",
+  "isValid": true,
+  "name": "---",
+  "requestDate": "2026-11-30T00:54:35.192Z",
+  "userError": "VALID"
+ },
+ "https://ec.europa.eu/taxation_customs/vies/rest-api/ms/FR/vat/00383474814": {
+  "address": "---",
+  "isValid": false,
+  "name": "---",
+  "requestDate": "2026-11-30T00:54:35.324Z",
+  "userError": "INVALID"
+ },
+ "https://ec.europa.eu/taxation_customs/vies/rest-api/ms/FR/vat/89383474814": {
+  "address": "2 RPT EMILE DEWOITINE\n31700 BLAGNAC",
+  "isValid": true,
+  "name": "SAS AIRBUS",
+  "requestDate": "2026-11-30T00:54:34.274Z",
+  "userError": "VALID"
+ },
+ "https://ec.europa.eu/taxation_customs/vies/rest-api/ms/IT/vat/00000000000": {
+  "address": "---",
+  "isValid": false,
+  "name": "---",
+  "requestDate": "2026-11-30T00:54:35.625Z",
+  "userError": "INVALID"
+ }
+}

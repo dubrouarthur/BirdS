@@ -1,0 +1,155 @@
+/* Verification card (identifier.js): the verdict is said in words with an icon, colour only supports it. Theme
+   tokens only (--eco / --danger / --warn pairs hold 4.5:1 on their soft backgrounds in light and dark). */
+.widget-identifier .id-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.id-kind {
+  background: var(--surface-2);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.id-value {
+  margin: 0;
+  min-inline-size: 0;
+  font: 600 1.06rem/1.35 var(--mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+.id-verdict {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+}
+.id-verdict.is-valid {
+  background: var(--eco-soft);
+  color: var(--eco);
+}
+.id-verdict.is-invalid {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  color: var(--danger-ink);
+}
+.id-verdict.is-format_only {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+  color: var(--warn-ink);
+}
+.id-verdict-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+.id-verdict-icon .icon {
+  inline-size: 20px;
+  block-size: 20px;
+}
+.id-verdict-main {
+  margin: 0;
+  font-weight: 700;
+  font-size: 1.12rem;
+}
+.id-verdict-sub {
+  margin: 2px 0 0;
+  font-size: 0.9rem;
+}
+.id-block {
+  display: grid;
+  gap: 4px;
+}
+.id-block-title {
+  margin: 0;
+  font: inherit;
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.id-checks {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.id-check {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 0;
+  border-block-end: 1px solid var(--line);
+  font-size: 0.92rem;
+}
+.id-check:last-child {
+  border-block-end: 0;
+}
+.id-check-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.id-check-icon .icon {
+  inline-size: 14px;
+  block-size: 14px;
+}
+.id-check.is-true .id-check-icon {
+  background: var(--eco-soft);
+  color: var(--eco);
+}
+.id-check.is-false .id-check-icon {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.id-check-detail {
+  color: var(--muted);
+  font-size: 0.84rem;
+  text-align: end;
+}
+.id-check.is-false .id-check-detail {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+.id-fact {
+  overflow-wrap: anywhere;
+}
+.id-private {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.82rem;
+}
+.id-private .icon {
+  flex: none;
+  inline-size: 15px;
+  block-size: 15px;
+  margin-block-start: 2px;
+}
+.id-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+}
+@media (max-width: 480px) {
+  .id-check {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .id-check-detail {
+    grid-column: 2;
+    text-align: start;
+  }
+}

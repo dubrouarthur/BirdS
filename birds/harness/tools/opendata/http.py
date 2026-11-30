@@ -75,13 +75,15 @@ def _no_store(headers: dict) -> bool:
 
 def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: str = "application/json",
         types: tuple[str, ...] = ("application/json", "application/geo+json", "text/json", "application/vnd.api+json"),
-        miss_ttl: float = 3600.0, max_bytes: int = MAX_BYTES, headers: dict | None = None, retry: bool = True, lane: str = ""):  # fmt: skip
+        miss_ttl: float = 3600.0, max_bytes: int = MAX_BYTES, headers: dict | None = None, retry: bool = True, lane: str = "",
+        store: bool = True):  # fmt: skip
     """JSON (or text) at ``u``, a URL built by the caller from a fixed base. Recorded answers when ``ctx.recorded``
     is set (the scripted demo and the tests): no network at all. ``headers``: an API key header (never in the URL,
     so neither the cache key nor a log line carries it). ``retry=False``: no second try on 429/5xx (the caller has
     another route, e.g. Wikipedia's twin API); the error then carries ``status`` and ``retry_after``.
     ``lane``: a rate lane of its own on a shared host (the IGN route service allows fewer requests a second than
-    the geocoder of the same host), spaced as ``geo.INTERVALS`` says for that lane."""
+    the geocoder of the same host), spaced as ``geo.INTERVALS`` says for that lane. ``store=False``: the answer is
+    neither read from nor written to the cache (a VAT number's holder: nothing about it is kept on disk)."""
     host = host_of(u)
     if host not in HOSTS:
         raise Blocked(f"host not allowed for open data: {host or '?'}")
@@ -94,7 +96,7 @@ def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: st
     cfg = ctx.config
     disk = getattr(cfg, "geo_cache_dir", None)
     key = geo.Policy.key("opendata", u)
-    hit = geo.POLICY.get(key, disk)
+    hit = geo.POLICY.get(key, disk) if store else None
     if hit is not None:
         return hit
     used = getattr(ctx, "opendata_calls", 0)
@@ -143,7 +145,7 @@ def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: st
             data = json.loads(body)
         except ValueError as e:
             raise ToolError("the service returned invalid JSON") from e
-    if not _no_store(hdrs):
+    if store and not _no_store(hdrs):
         empty = data in (None, "", [], {})
         geo.POLICY.put(key, data, miss_ttl if empty else (ttl or HOSTS[host][1]), disk)
     return data

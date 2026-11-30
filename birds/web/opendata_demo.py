@@ -35,6 +35,9 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     g = next((x for x in widgets if x.get("type") == "plot"), None)
     if tool == "plot_function" and g is not None:  # the scientific grapher: computed, so the same as live
         return _plot(g, lang), {}
+    i = next((x for x in widgets if x.get("type") == "identifier"), None)
+    if tool == "check_identifier" and i is not None:  # identifiers (tools/opendata/identifier.py)
+        return _identifier(i, lang), {s["url"]: s["label"] for s in i.get("sources") or [] if s.get("url")}
     r = next((x for x in widgets if x.get("type") == "route"), None)
     if tool == "route_travel" and r is not None:  # road routes (tools/opendata/route.py)
         return _route(r, lang), {r["source"]["url"]: r["source"]["label"]}
@@ -286,3 +289,45 @@ def _route(w: dict, lang: str) -> str:
         f"From **{a}** to **{b}** {by}, it takes **{t}**{extra}, for **{d}** by road (straight line: {crow}) [1]. "
         "The route is drawn on the map below.",
     )
+
+
+def _identifier(w: dict, lang: str) -> str:
+    """The verdict as the card says it: valid or not, why, and whose number it is when a register says so."""
+    kind = {"iban": "IBAN", "siren": "SIREN", "siret": "SIRET", "vat": _t(lang, "numéro de TVA", "VAT number")}[w["kind"]]
+    art = _t(lang, "Le " if w["kind"] != "iban" else "L'", "The ")
+    bad = [c["id"] for c in w.get("checks") or [] if c.get("ok") is False]
+    names = {"country": _t(lang, "le code pays", "the country code"), "length": _t(lang, "la longueur", "the length"),
+             "mod97": _t(lang, "la clé de contrôle (mod 97)", "the check digits (mod 97)"),
+             "rib": _t(lang, "la clé RIB", "the RIB key"), "digits": _t(lang, "le nombre de chiffres", "the digit count"),
+             "luhn": _t(lang, "la clé de Luhn", "the Luhn key"), "siren": _t(lang, "le SIREN", "the SIREN"),
+             "format": _t(lang, "le format du pays", "the country format"), "key": _t(lang, "la clé française", "the French key"),
+             "vies": _t(lang, "le registre VIES", "the VIES register"),
+             "register": _t(lang, "l'annuaire des entreprises", "the company register")}  # fmt: skip
+    head = f"{art}{kind} **{w['value']}**"
+    if w["status"] == "invalid":
+        why = ", ".join(names[b] for b in bad if b in names)
+        return _t(lang, f"{head} n'est **pas valide** : contrôle en échec sur {why}. Vérifiez la saisie auprès de "
+                        "votre interlocuteur.",
+                  f"{head} is **not valid**: failed check on {why}. Check it with the person who gave it to you.")  # fmt: skip
+    if w["status"] == "format_only":
+        return _t(lang, f"{head} a un **format correct**, mais VIES n'a pas répondu : la validité n'est pas "
+                        "confirmée. Réessayez dans quelques minutes.",
+                  f"{head} has the **right format**, but VIES did not answer: its validity is not confirmed. Try "
+                  "again in a few minutes.")  # fmt: skip
+    extra = ""
+    co, vies = w.get("company") or {}, w.get("vies") or {}
+    n = len(w.get("sources") or []) - 1
+    cite = f" [{n}]" if n >= 1 else ""
+    if co.get("found"):
+        extra = _t(lang, f" Il correspond à **{co['name']}** dans l'annuaire des entreprises{cite}.",
+                   f" It is **{co['name']}** in the French company register{cite}.")  # fmt: skip
+    elif vies.get("state") == "registered":
+        who = f" ({vies['name']})" if vies.get("name") else ""
+        extra = _t(lang, f" Il est enregistré dans VIES{who}{cite}.", f" It is registered in VIES{who}{cite}.")
+    elif w["kind"] == "iban":
+        where = (w.get("country") or {}).get("name") or ""
+        bank = f", {w['bank']}" if w.get("bank") else ""
+        extra = _t(lang, f" Pays : {where}{bank}. Un IBAN valide est bien formé ; cela ne prouve pas que le compte "
+                         "existe.",
+                   f" Country: {where}{bank}. A valid IBAN is well formed; it does not prove the account exists.")  # fmt: skip
+    return _t(lang, f"{head} est **valide**.{extra}", f"{head} is **valid**.{extra}")

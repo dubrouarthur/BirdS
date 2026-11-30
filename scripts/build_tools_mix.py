@@ -56,7 +56,7 @@ SOURCE, LICENSE = "bird_tools", "apache-2.0"
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
-          "route_travel"}
+          "route_travel", "check_identifier"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1208,6 +1208,86 @@ def routes(rng):
         yield tid, "en" if tid.startswith("rtne") else "fr", t, None, _lab([], web=False)
 
 
+# ---------------------------------------------------------------- identifiers to verify (family "identifier")
+# synthetic identifiers: BBANs drawn at random with their check digits computed (never a real account), SIRENs
+# built with a right or a wrong Luhn key, VAT numbers derived from them
+ID_NEG = [  # (template id, text): how-tos, writing and code, a company card by its number, other digits
+    ("idn1", "comment vérifier un IBAN ?"), ("idn1", "c'est quoi un numéro de TVA intracommunautaire ?"),
+    ("idn1", "comment est calculée la clé d'un SIRET ?"), ("idn2", "écris une fonction Python qui valide un IBAN"),
+    ("idn2", "génère un IBAN de test"), ("idn2", "donne-moi une regex pour un numéro de SIRET"),
+    ("idn3", "vérifie l'orthographe de ce texte"), ("idn3", "vérifie mon calcul : 1 250 x 12 = 15 000"),
+    ("idn3", "vérifie ce numéro de téléphone : 06 12 34 56 78"), ("idn4", "mon RIB a changé, que dois-je faire ?"),
+    ("idne1", "how do I validate an IBAN?"), ("idne1", "what is a VAT number?"), ("idne1", "check my spelling please"),
+]  # fmt: skip
+
+
+def _siren(rng, good=True) -> str:
+    from birds.harness import identifiers as I
+
+    while True:
+        s = "".join(rng.choice("0123456789") for _ in range(9))
+        if s[0] != "0" and I.luhn(s) == good:
+            return s
+
+
+def _fr_bban(rng) -> str:
+    from birds.harness import identifiers as I
+
+    bank = rng.choice(["30004", "30003", "30002", "20041", "30066", "10278", "17515", "18206"])
+    head = bank + "".join(rng.choice("0123456789") for _ in range(16))
+    key = 97 - (89 * int(head[:5]) + 15 * int(head[5:10]) + 3 * int(head[10:])) % 97
+    bban = f"{head}{key:02d}"
+    assert I.rib_key_ok(bban)
+    return bban
+
+
+def identifiers(rng):
+    from birds.harness import identifiers as I
+
+    for _ in range(40):
+        iban = I.iban_for("FR", _fr_bban(rng))
+        if rng.random() < 0.25:  # a typo: one digit changed, the call is the same (the tool says « invalide »)
+            i = rng.randrange(6, 26)
+            iban = iban[:i] + str((int(iban[i]) + 1) % 10 if iban[i].isdigit() else 1) + iban[i + 1 :]
+        shown = I.group4(iban) if rng.random() < 0.7 else iban
+        m = _m("check_identifier", value=shown, kind="iban")
+        tid, t = rng.choice([("id1", f"vérifie cet IBAN : {shown}"), ("id2", f"l'IBAN {shown} est-il valide ?"),
+                             ("id3", f"{shown}"), ("id4", f"cet iban est correct ? {shown}"),
+                             ("id5", f"de quelle banque est l'IBAN {shown} ?"),
+                             ("id6", f"peux-tu contrôler ce RIB : {shown}")])  # fmt: skip
+        yield tid, "fr", t, None, _lab([m], native=m)
+    for cc, n in (("DE", 18), ("ES", 20), ("IT", None), ("BE", 12), ("NL", None)):
+        for _ in range(4):
+            if cc == "IT":
+                bban = rng.choice("ABCDEFGHX") + "".join(rng.choice("0123456789") for _ in range(22))
+            elif cc == "NL":
+                bban = rng.choice(["ABNA", "INGB", "RABO"]) + "".join(rng.choice("0123456789") for _ in range(10))
+            else:
+                bban = "".join(rng.choice("0123456789") for _ in range(n))
+            shown = I.group4(I.iban_for(cc, bban))
+            m = _m("check_identifier", value=shown, kind="iban")
+            yield "id7", "fr", f"vérifie l'IBAN de mon fournisseur : {shown}", None, _lab([m], native=m)
+            yield "ide1", "en", f"is this IBAN valid? {shown}", None, _lab([m], native=m)
+    for _ in range(20):
+        s = _siren(rng)
+        vat = f"FR{I.fr_vat_key(s)}{s}"
+        m = _m("check_identifier", value=vat, kind="vat")
+        tid, t = rng.choice([("id8", f"vérifie le numéro de TVA {vat}"), ("id9", f"TVA {vat} valide ?"),
+                             ("id10", f"le n° de TVA intracommunautaire {vat} est-il correct ?"), ("id11", vat)])  # fmt: skip
+        yield tid, "fr", t, None, _lab([m], native=m)
+        yield "ide2", "en", f"check the VAT number {vat}", None, _lab([m], native=m)
+    for _ in range(20):
+        good = rng.random() < 0.5
+        s = _siren(rng, good)
+        shown = f"{s[:3]} {s[3:6]} {s[6:]}" if rng.random() < 0.5 else s
+        m = _m("check_identifier", value=shown, kind="siren")
+        tid, t = rng.choice([("id12", f"le SIREN {shown} est-il valide ?"), ("id13", f"ce numéro de siren est-il "
+                             f"correct : {shown}"), ("id14", f"contrôle la clé du SIREN {shown}")])  # fmt: skip
+        yield tid, "fr", t, None, _lab([m], native=m)
+    for tid, t in ID_NEG:
+        yield tid, "en" if tid.startswith("idne") else "fr", t, None, _lab([], web=False)
+
+
 FAMILIES = (
     weather,
     places,
@@ -1227,6 +1307,7 @@ FAMILIES = (
     finance,
     plot,
     routes,
+    identifiers,
 )
 
 
@@ -1272,7 +1353,7 @@ def check(text: str, history, label: dict) -> bool:
             return False
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
-        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot") and R.veto_reason(R.Call(m["tool"], args),
+        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -1309,7 +1390,8 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 # share of the positive router records per family (the rest of the budget goes to negatives)
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
-                "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05}  # fmt: skip
+                "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
+                "identifiers": 0.04}  # fmt: skip
 
 
 def _negative(label: dict) -> bool:

@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
+import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
 import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
@@ -1405,6 +1406,17 @@ if __name__ == "__main__":
         ("plot", bench_plot.PLOT_YES, bench_plot.PLOT_NO, bench_plot.started, bench_plot.touched),
         ("plot_vs_chart", bench_plot.PLOT_YES, [], plot_not_chart),
         ("plot_cross", [], plot_cross_no(), bench_plot.touched),
+        # identifiers to verify (scripts/bench_identifier.py): an IBAN, a VAT number, a SIREN or SIRET
+        ("identifier", bench_identifier.IDENT_YES, bench_identifier.IDENT_NO, bench_identifier.started,
+         bench_identifier.touched),
+        # every "no" of the other families and their company asks (a SIREN typed for a company card stays one)
+        (
+            "identifier_cross",
+            [],
+            [q for q in opendata_cross_no() + bench_opendata.OPENDATA_NO + bench_finance.FINANCE_NO
+             + bench_route.ROUTE_NO + [x if isinstance(x, str) else x[0] for x in COMPANY_FX_YES]],
+            bench_identifier.touched,
+        ),
         ("route", bench_route.ROUTE_YES, bench_route.ROUTE_NO, bench_route.started, bench_route.touched),
         # every "no" of the other families (office prompts, maps, weather, open data, markets): no route card
         (

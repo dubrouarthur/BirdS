@@ -135,6 +135,21 @@ OPENDATA_SCHEMAS.append(
         ["expr"],
     )
 )  # fmt: skip
+# identifiers (birds/harness/tools/opendata/identifier.py): exact checks computed by the harness, VIES for VAT numbers
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "check_identifier",
+        "Verify an identifier the user typed: an IBAN (country, length, mod 97 check, French bank and RIB key), a "
+        "French SIREN or SIRET (Luhn key, then the official company register), or an EU VAT number (format, French "
+        "key, then the European Commission's VIES register). Computed by Bird: never judge validity yourself.",
+        {
+            "value": {**_S, "description": "The identifier exactly as the user wrote it, e.g. "
+                      "FR76 3000 6000 0112 3456 7890 189, 383 474 814 00027, FR89383474814."},
+            "kind": {"type": "string", "enum": ["iban", "siren", "siret", "vat"], "description": "Optional."},
+        },
+        ["value"],
+    )
+)  # fmt: skip
 OPENDATA_NAMES = [t["function"]["name"] for t in OPENDATA_SCHEMAS]
 OPENDATA_EXAMPLES = {
     "work_calendar": '{"period": "2027-05", "zone": "metropole"}',
@@ -146,6 +161,7 @@ OPENDATA_EXAMPLES = {
     "get_quote": '{"symbols": "LVMH, Hermès", "range": "1y"}',
     "plot_function": '{"expr": "sin(x) ; cos(x)", "range": "-2π:2π"}',
     "route_travel": '{"from": "Paris", "to": "Lyon", "mode": "car"}',
+    "check_identifier": '{"value": "FR76 3000 6000 0112 3456 7890 189", "kind": "iban"}',
 }
 # what the settings panel says about each tool (birds.web.server.tools_info)
 OPENDATA_TEXT = {
@@ -178,4 +194,8 @@ CHART_TOOLS = {"get_statistics", "get_quote", "plot_function"}  # draw into answ
 OPENDATA_TEXT["route_travel"] = (
     "Itinéraires en voiture, à pied ou à vélo, durée et distance, tracés sur la carte (IGN Géoplateforme)",
     "Routes by car, on foot or by bike, time and distance, drawn on the map (IGN Géoplateforme)",
+)
+OPENDATA_TEXT["check_identifier"] = (
+    "Vérification d'IBAN, de SIREN / SIRET et de numéro de TVA intracommunautaire (calcul de Bird, VIES)",
+    "IBAN, SIREN / SIRET and EU VAT number checks (computed by Bird, VIES)",
 )

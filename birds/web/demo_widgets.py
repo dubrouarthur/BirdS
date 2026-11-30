@@ -47,7 +47,7 @@ def _opendata(url: str):
         _OPENDATA = {}
         # finance: markets (scripts/finance_live.py --demo); route: road routes and their geocoding
         # (scripts/route_live.py --record)
-        for name in ("opendata.json", "finance.json", "route.json"):
+        for name in ("opendata.json", "finance.json", "route.json", "identifier.json"):
             p = DATA / name
             _OPENDATA.update(json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {})
     return _OPENDATA.get(opendata_key(url))
