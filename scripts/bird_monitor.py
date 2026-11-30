@@ -267,8 +267,8 @@ TEXTS = {
         "back": "Retour au moniteur…",
         "logs_hint": "Journaux : Ctrl+C pour revenir au moniteur.",
         "detached": "Moniteur fermé. Bird continue de tourner. Y revenir : {me} monitor · arrêter : {me} stop",
-        "detached_windows": "Sous Windows, gardez une fenêtre WSL ouverte ou laissez Bird veiller en arrière-plan"
-                            " (docs/LOCAL.md, « La fenêtre et la vitesse »).",
+        "detached_windows": "Sous Windows, WSL peut s'arrêter quand plus aucune de ses fenêtres n'est ouverte : les"
+        " raccourcis de Bird gardent une session ouverte (docs/LOCAL.md, « La fenêtre et la vitesse »).",
         "no_terminal": "bird monitor demande un terminal interactif. Pour un script : {me} status --json",
     },
     "en": {
@@ -313,8 +313,8 @@ TEXTS = {
         "back": "Back to the monitor…",
         "logs_hint": "Logs: Ctrl+C to come back to the monitor.",
         "detached": "Monitor closed. Bird keeps running. Come back: {me} monitor · stop: {me} stop",
-        "detached_windows": "On Windows, keep a WSL window open or let Bird keep watch in the background"
-                            " (docs/LOCAL.md, “The window and the speed”).",
+        "detached_windows": "On Windows, WSL may stop once none of its windows is open: Bird's shortcuts keep a"
+        " session open (docs/LOCAL.md, “The window and the speed”).",
         "no_terminal": "bird monitor needs an interactive terminal. For a script: {me} status --json",
     },
 }  # fmt: skip

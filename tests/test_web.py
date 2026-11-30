@@ -1949,12 +1949,85 @@ def test_windows_gets_a_bird_command_and_clickable_shortcuts():
     assert "'Démarrer Bird'" in ps and "'Arrêter Bird'" in ps and "-ExecutionPolicy Bypass -File" in ps
     assert '%~dp0bird.ps1' in ps and 'sh ~/.bird/bird $sub' in ps
     body = re.findall(r"@'\n(.*?)\n'@\n", ps, re.S)[1]
-    assert body.lstrip().startswith("# bird") and "param([string]$Command = 'help', [switch]$Pause)" in body
+    assert body.lstrip().startswith("# bird") and "param([string]$Command = 'help', [switch]$Pause, [switch]$Json," in body
     for verb in ("start", "stop", "status", "logs", "open"):
         assert f"'^({verb}|" in body
     assert "taskkill.exe /T /F /PID" in body  # Windows without WSL: the process and its children
     key = ps[ps.index("function Read-BirdKey") :]
     assert "$env:CI" in key and "[Console]::IsInputRedirected" in key and "[Console]::KeyAvailable" in key
-    assert ps.index("Install-BirdCommand 'wsl'") < ps.index("New-BirdShortcuts\n    Ok") < ps.index("Read-BirdKey 'wsl'")
+    # the end: the monitor takes the window; the one-key prompt only when the monitor is not installed (code 4)
+    assert ps.index("Install-BirdCommand 'wsl'") < ps.index("New-BirdShortcuts\n    Ok") < ps.index("Show-BirdMonitor 'wsl'")
+    end = ps[ps.index("function Show-BirdMonitor") : ps.index("# Read-BirdKey")]
+    assert "& $cli monitor" in end and "if ($LASTEXITCODE -eq 4) { Read-BirdKey $mode }" in end
     # the BOM: Windows PowerShell 5.1 reads a BOM-less script in the ANSI code page
     assert "New-Object System.Text.UTF8Encoding $true" in ps
+
+
+def _ps_code(text: str) -> str:
+    """PowerShell without its strings (first: a « # » inside a string is not a comment), then without comments."""
+    unquoted = [re.sub(r'"(?:`.|[^"`])*"|\'[^\']*\'', '""', line) for line in text.split("\n")]
+    return "\n".join(line.split("#", 1)[0] for line in unquoted)
+
+
+def test_windows_window_stays_open_on_the_monitor_and_closes_on_a_key():
+    """« fermer la fenêtre au bout de 6 secondes semble ralentir le GPU » (Windows + WSL, RTX 5070 Laptop): the
+    shortcuts no longer close their window after 6 s. « Démarrer Bird » ends on the monitor (the Linux « bird monitor »
+    through wsl.exe; a small PowerShell one without WSL: state, addresses, keys, no figure it cannot read); [Q] stops
+    everything, then the window closes. « Arrêter Bird » keeps its summary until a key or a delay. A WSL session
+    without a window stays open while Bird runs. Never a monitor in a non-interactive session."""
+    sh, ps = _installer_texts()
+    assert "Fermeture dans 6 s" not in ps and "Fermeture dans 6 s" not in sh and "Start-Sleep -Seconds 6" not in ps
+    body = re.findall(r"@'\n(.*?)\n'@\n", ps, re.S)[1]
+    code = _ps_code(body)
+    for a, b in ("{}", "()", "[]"):
+        assert code.count(a) == code.count(b), (a, code.count(a), code.count(b))
+    outside = _ps_code(re.sub(r"@'\n.*?\n'@\n", "@''@\n", ps, flags=re.S))
+    for a, b in ("{}", "()", "[]"):
+        assert outside.count(a) == outside.count(b), (a, outside.count(a), outside.count(b))
+    assert "$Host.UI.RawUI.WindowTitle = 'Bird'" in body  # the window's title
+    for verb in ("monitor", "stop|arreter|arrêter|quit"):
+        assert f"'^({verb}|" in body
+    assert "'^keepalive$' { Start-KeepAlive }" in body and "(@($Rest) -contains '--json')" in body
+    assert "Invoke-Wsl 'status --json'" in body and "ConvertTo-Json -Compress" in body
+    # interactive only: CI, BIRD_NO_PROMPT, redirected input or output never get the monitor nor a wait
+    guard = body[body.index("function Test-Interactive") : body.index("function Wait-KeyOrDelay")]
+    assert "$env:CI -or $env:BIRD_NO_PROMPT" in guard and "IsInputRedirected -or [Console]::IsOutputRedirected" in guard
+    wait = body[body.index("function Wait-KeyOrDelay") : body.index("function Start-KeepAlive")]
+    assert "if (-not (Test-Interactive)) { return }" in wait and "[Console]::KeyAvailable" in wait
+    show = body[body.index("function Show-Monitor") : body.index("$rc = 0\nswitch")]
+    assert show.index("Start-KeepAlive") < show.index("if (-not (Test-Interactive)) { return }")
+    assert "if ($Mode -eq 'wsl') { Invoke-Wsl 'monitor' } else { Show-NativeMonitor }" in show
+    # start: the monitor after a success (also when Bird already runs), a readable failure in the shortcut's window
+    start = body[body.index("'^(start|") : body.index("'^(stop|")]
+    assert "Bird tourne déjà" in start and "Show-Monitor" in start and "break" not in start
+    assert start.index("Start-Process $WebLink") < start.index("Show-Monitor") and "Wait-KeyOrDelay 60" in start
+    stop = body[body.index("'^(stop|") : body.index("'^(status|")]
+    assert "if ($Pause) { Wait-KeyOrDelay 15 }" in stop
+    # the keep-alive: one hidden WSL session, the Linux side ends it (bird keepalive / bird stop)
+    keep = body[body.index("function Start-KeepAlive") : body.index("function Write-Row")]
+    assert "if ($Mode -ne 'wsl') { return }" in keep and "-WindowStyle Hidden" in keep
+    assert "sh ~/.bird/bird keepalive" in keep and "cmd_keepalive() {" in sh and "stop_keepalive; cmd_stop" in sh
+    # Windows without WSL: redrawn in place, Ctrl+C is a key (detach), the console is put back
+    native = body[body.index("function Show-NativeMonitor") : body.index("# Show-Monitor")]
+    assert "[Console]::SetCursorPosition(0, 0)" in native and "TreatControlCAsInput = $true" in native
+    assert "finally" in native and "[Console]::TreatControlCAsInput = $ctrlC" in native and "CursorVisible = $true" in native
+    assert "[Q] Quitter et arrêter Bird" in native and "[D] Détacher (Bird continue)" in native
+    assert "$script:rc = Stop-Native; return" in native and "nvidia" not in native.lower() and "jetons" not in native
+    # the shortcuts still pass -Pause (the window is theirs)
+    assert '$($it.Verb) -Pause' in ps
+
+
+def test_windows_installer_explains_wsl_idle_stop_and_never_edits_wslconfig_silently():
+    """WSL shuts an idle distribution down ([general] instanceIdleTimeout, 15 s by default), then its virtual machine
+    ([wsl2] vmIdleTimeout, 60 s): documented by Microsoft (learn.microsoft.com/windows/wsl/wsl-config). The installer
+    offers to remove that automatic stop, default « no », never in a non-interactive session, the old file kept."""
+    _, ps = _installer_texts()
+    ask = ps[ps.index("function Request-WslKeepAwake") : ps.index("# ---- la commande « bird » de Windows")]
+    assert "$env:CI -or $env:BIRD_NO_PROMPT" in ask and "[Console]::IsInputRedirected" in ask
+    assert "if (Test-WslKeepAwake) { return }" in ask  # already set: no question
+    assert ask.index("Read-Host") < ask.index("Copy-Item") < ask.index("Set-WslConfigValue 'general' 'instanceIdleTimeout' '-1'")
+    assert "Set-WslConfigValue 'wsl2' 'vmIdleTimeout' '-1'" in ask and '"$path.bak-bird-veille"' in ask
+    assert "[o/N]" in ask and "-notmatch '^\\s*(o|oui|y|yes)\\s*$'" in ask  # Enter declines
+    assert ps.count("Set-WslConfigValue '") == 2 and ps.count("Request-WslKeepAwake") == 2  # only inside the offer
+    assert ps.index("    Request-WslKeepAwake\n") < ps.index("curl -fsSL $Site/install.sh | sh")
+    assert "wsl.exe --shutdown" not in ask  # nothing restarts WSL here: taken at its next start

@@ -15,8 +15,8 @@
 #   $env:BIRD_PORT      port de Bird (défaut 8765)
 #   $env:BIRD_NO_WSL=1  ne pas utiliser WSL
 #   $env:BIRD_SEARXNG_URL  votre instance SearXNG (recherche web complète) ; $env:BIRD_BRAVE_API_KEY  une clé Brave Search
-# Ensuite (PowerShell) : ~\.bird\bird.cmd start | stop | status | logs | open, ou les raccourcis « Démarrer Bird » et
-# « Arrêter Bird » du Bureau et du menu Démarrer
+# Ensuite (PowerShell) : ~\.bird\bird.cmd start | stop | status | logs | open | monitor, ou les raccourcis « Démarrer
+# Bird » (la fenêtre reste : c'est le moniteur) et « Arrêter Bird » du Bureau et du menu Démarrer
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -97,6 +97,58 @@ function Set-WslMemory($gb) {
   Set-Content -Path $path -Value $out -Encoding ASCII
 }
 
+# Set-WslConfigValue : une clé d'une section de %UserProfile%\.wslconfig ; le reste du fichier n'est pas touché
+function Set-WslConfigValue($section, $key, $value) {
+  $path = Join-Path $HOME '.wslconfig'
+  $lines = @()
+  if (Test-Path $path) { $lines = @(Get-Content $path) }
+  $out = New-Object System.Collections.Generic.List[string]
+  $current = ''
+  $done = $false
+  foreach ($l in $lines) {
+    if ($l -match '^\s*\[(.+)\]\s*$') {
+      $current = $Matches[1].Trim().ToLower()
+      $out.Add($l)
+      if ($current -eq $section -and -not $done) { $out.Add("$key=$value"); $done = $true }
+      continue
+    }
+    if ($current -eq $section -and $l -match ('^\s*' + [regex]::Escape($key) + '\s*=')) { continue }
+    $out.Add($l)
+  }
+  if (-not $done) {
+    if ($out.Count -gt 0) { $out.Add('') }
+    $out.Add("[$section]")
+    $out.Add("$key=$value")
+  }
+  Set-Content -Path $path -Value $out -Encoding ASCII
+}
+
+# WSL shuts an idle distribution down ([general] instanceIdleTimeout, 15 s by default), then its virtual machine
+# ([wsl2] vmIdleTimeout, 60 s): closing the last WSL window can take Bird and its model with it. Bird keeps one WSL
+# session open while it runs (bird.ps1, Start-KeepAlive), so nothing has to change. This offer removes the automatic
+# stop for good; it is asked, never done silently, and the previous file is kept as .wslconfig.bak-bird-veille
+function Test-WslKeepAwake {
+  $path = Join-Path $HOME '.wslconfig'
+  if (-not (Test-Path $path)) { return $false }
+  return [bool](@(Get-Content $path) -match '^\s*instanceIdleTimeout\s*=\s*-1\s*$')
+}
+function Request-WslKeepAwake {
+  if ($env:CI -or $env:BIRD_NO_PROMPT -or -not [Environment]::UserInteractive) { return }
+  try { if ([Console]::IsInputRedirected) { return } } catch { return }
+  if (Test-WslKeepAwake) { return }
+  Write-Host ""
+  Write-Host "WSL arrête Linux quand il le juge inactif, peu après la fermeture de sa dernière fenêtre : Bird peut s'arrêter avec lui." -ForegroundColor Yellow
+  Write-Host "Bird garde donc une session WSL ouverte tant qu'il tourne : rien à régler. Vous pouvez aussi retirer cet arrêt"
+  Write-Host "automatique dans $HOME\.wslconfig : [general] instanceIdleTimeout=-1 et [wsl2] vmIdleTimeout=-1 (WSL garde alors sa mémoire)."
+  $answer = Read-Host "Modifier .wslconfig ? L'ancien fichier est gardé ; pris en compte au prochain démarrage de WSL. [o/N]"
+  if ($answer -notmatch '^\s*(o|oui|y|yes)\s*$') { return }
+  $path = Join-Path $HOME '.wslconfig'
+  if (Test-Path $path) { Copy-Item $path "$path.bak-bird-veille" -Force }
+  Set-WslConfigValue 'general' 'instanceIdleTimeout' '-1'
+  Set-WslConfigValue 'wsl2' 'vmIdleTimeout' '-1'
+  Ok "WSL ne s'arrêtera plus tout seul (réglage : $path ; pour revenir en arrière, retirez ces deux lignes)."
+}
+
 # ---- la commande « bird » de Windows : bird.ps1 (start | stop | status | logs | open), bird.cmd pour la lancer
 # sans dépendre de la stratégie d'exécution de PowerShell, et les raccourcis du Bureau et du menu Démarrer
 $BirdCli = @'
@@ -104,8 +156,11 @@ $BirdCli = @'
 #   ~\.bird\bird.cmd start    relance le modèle et Bird avec les réglages mémorisés (sans réinstaller)
 #   ~\.bird\bird.cmd stop     arrête Bird et le modèle, et libère la carte graphique
 #   ~\.bird\bird.cmd status   ce qui tourne ;  logs : les journaux ;  open : ouvre le chat
-param([string]$Command = 'help', [switch]$Pause)
+#   ~\.bird\bird.cmd monitor  le moniteur : la fenêtre reste, [Q] quitte et arrête, [D] détache ;  quit : comme stop
+param([string]$Command = 'help', [switch]$Pause, [switch]$Json, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
 $ErrorActionPreference = 'Continue'
+$WantJson = $Json -or (@($Rest) -contains '--json')
+try { $Host.UI.RawUI.WindowTitle = 'Bird' } catch { }
 $Mode = '__MODE__'
 $Port = __PORT__
 $WebLink = '__WEBLINK__'
@@ -155,20 +210,134 @@ function Start-Native {
   return 0
 }
 
+# ---- le moniteur : la fenêtre reste ouverte tant qu'on le souhaite
+# a real console and a keyboard: never in CI, with BIRD_NO_PROMPT, or when input or output is redirected
+function Test-Interactive {
+  if ($env:CI -or $env:BIRD_NO_PROMPT -or -not [Environment]::UserInteractive) { return $false }
+  try { return -not ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) } catch { return $false }
+}
+# the shortcut's window stays readable, then closes on a key or after the delay
+function Wait-KeyOrDelay([int]$seconds) {
+  if (-not (Test-Interactive)) { return }
+  Write-Host ''
+  Write-Host "Appuyez sur une touche pour fermer (fermeture automatique dans $seconds s)." -ForegroundColor DarkGray
+  try {
+    while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) }
+    for ($t = 0; $t -lt $seconds * 10; $t++) {
+      if ([Console]::KeyAvailable) { [void][Console]::ReadKey($true); return }
+      Start-Sleep -Milliseconds 100
+    }
+  } catch { Start-Sleep -Seconds $seconds }
+}
+# WSL shuts an idle distribution down a few seconds after its last window closes (.wslconfig: instanceIdleTimeout,
+# then vmIdleTimeout). One WSL session without a window stays open as long as Bird runs, then ends by itself
+# (« bird keepalive » on the Linux side: one at a time, stopped by « bird stop »)
+function Start-KeepAlive {
+  if ($Mode -ne 'wsl') { return }
+  try { Start-Process -FilePath 'wsl.exe' -WindowStyle Hidden -ArgumentList '-e sh -c "sh ~/.bird/bird keepalive"' | Out-Null } catch { }
+}
+function Write-Row([string]$text, $color) {
+  $w = 79
+  try { $w = [Math]::Max([Console]::WindowWidth - 1, 20) } catch { }
+  if ($text.Length -gt $w) { $text = $text.Substring(0, $w) }
+  if ($color) { Write-Host $text.PadRight($w) -ForegroundColor $color } else { Write-Host $text.PadRight($w) }
+}
+# Windows without WSL: the state, the addresses and the keys, redrawn in place. The card and the speed are not shown:
+# the model server is yours (LM Studio, Ollama…), and nothing here reads them reliably
+function Show-NativeMonitor {
+  $ctrlC = $false
+  try { $ctrlC = [Console]::TreatControlCAsInput; [Console]::TreatControlCAsInput = $true; [Console]::CursorVisible = $false } catch { }
+  Clear-Host
+  $note = ''
+  try {
+    while ($true) {
+      $up = Test-Http "$($Url)api/health"
+      try { [Console]::SetCursorPosition(0, 0) } catch { Clear-Host }
+      Write-Row '  Bird · conçu en France' 'Blue'
+      Write-Row ''
+      if ($up) { Write-Row '  ● Bird prêt' 'Green' } else { Write-Row '  ○ Bird arrêté' 'DarkGray' }
+      Write-Row ''
+      Write-Row "  Ouvrir Bird   $WebLink"
+      Write-Row "  En local      $Url"
+      Write-Row "  Modèle        $Base (votre serveur : Bird ne l'arrête pas)"
+      Write-Row ''
+      Write-Row '  [O] Ouvrir Bird · [J] Journaux · [Q] Quitter et arrêter Bird · [D] Détacher (Bird continue)'
+      Write-Row "  $note" 'DarkGray'
+      $key = $null
+      for ($t = 0; $t -lt 20 -and -not $key; $t++) {
+        if ([Console]::KeyAvailable) { $key = [Console]::ReadKey($true) } else { Start-Sleep -Milliseconds 100 }
+      }
+      if (-not $key) { continue }
+      $c = "$($key.KeyChar)".ToLower()
+      $note = ''
+      if ($c -eq 'q') { Clear-Host; $script:rc = Stop-Native; return }
+      $isCtrlC = ($key.Key -eq [ConsoleKey]::C) -and (($key.Modifiers -band [ConsoleModifiers]::Control) -ne 0)
+      if ($c -eq 'd' -or $isCtrlC -or $key.Key -eq [ConsoleKey]::Escape) { Clear-Host; return }
+      if ($c -eq 'o') { Start-Process $WebLink; $note = "Bird s'ouvre dans votre navigateur." }
+      if ($c -eq 'j') {
+        Clear-Host
+        Get-Content (Join-Path $Logs 'bird.log'), (Join-Path $Logs 'bird.err.log') -Tail 30 -ErrorAction SilentlyContinue
+        Write-Host ''
+        Write-Host 'Une touche pour revenir au moniteur.' -ForegroundColor DarkGray
+        [void][Console]::ReadKey($true)
+        Clear-Host
+      }
+    }
+  } finally {
+    try { [Console]::TreatControlCAsInput = $ctrlC; [Console]::CursorVisible = $true } catch { }
+  }
+}
+# Show-Monitor: with WSL, the Linux « bird monitor » takes the window (card, speed, history, keys); without WSL, the
+# small one above. rc 4: the Linux monitor is not installed (the caller keeps its simple end)
+function Show-Monitor {
+  Start-KeepAlive
+  if (-not (Test-Interactive)) { return }
+  if ($Mode -eq 'wsl') { Invoke-Wsl 'monitor' } else { Show-NativeMonitor }
+  if ($script:rc -eq 4) { return }
+  if (Test-Http "$($Url)api/health") {
+    # detached: Bird goes on, and so does the WSL session that keeps it awake
+    Start-KeepAlive
+    if ($Mode -ne 'wsl') { Write-Host 'Bird continue de tourner. Y revenir : ~\.bird\bird.cmd monitor · arrêter : ~\.bird\bird.cmd stop' -ForegroundColor DarkGray }
+  }
+}
+
 $rc = 0
 switch -Regex ($Command) {
   '^(start|demarrer|démarrer)$' {
-    if (Test-Http "$($Url)api/health") { Ok "Bird tourne déjà : $WebLink"; break }
-    if ($Mode -eq 'wsl') { Invoke-Wsl 'start' } else { $rc = Start-Native }
-    if ($rc -eq 0 -and (Wait-Up)) { Ok "Bird est prêt : $WebLink"; Start-Process $WebLink }
-    elseif ($rc -eq 0) { Bad "Bird ne répond pas sur $Url. Journaux : ~\.bird\bird.cmd logs"; $rc = 1 }
+    if (Test-Http "$($Url)api/health") { Ok "Bird tourne déjà : $WebLink" }
+    else {
+      if ($Mode -eq 'wsl') { Invoke-Wsl 'start' } else { $rc = Start-Native }
+      if ($rc -eq 0 -and (Wait-Up)) { Ok "Bird est prêt : $WebLink"; Start-Process $WebLink }
+      elseif ($rc -eq 0) { Bad "Bird ne répond pas sur $Url. Journaux : ~\.bird\bird.cmd logs"; $rc = 1 }
+    }
+    # the window stays: the monitor. [Q] stops everything, then the window closes; a failure stays readable
+    if ($rc -eq 0) {
+      Show-Monitor
+      if ($rc -eq 4) { $rc = 0; if ($Pause) { Wait-KeyOrDelay 30 } }
+    } elseif ($Pause) { Wait-KeyOrDelay 60 }
   }
-  '^(stop|arreter|arrêter)$' { if ($Mode -eq 'wsl') { Invoke-Wsl 'stop' } else { $rc = Stop-Native } }
+  '^(stop|arreter|arrêter|quit|quitter)$' {
+    if ($Mode -eq 'wsl') { Invoke-Wsl 'stop' } else { $rc = Stop-Native }
+    if ($Pause) { Wait-KeyOrDelay 15 }  # the summary (« Modèle arrêté · carte libérée ») stays readable
+  }
   '^(status|etat|état)$' {
-    if ($Mode -eq 'wsl') { Invoke-Wsl 'status' }
+    if ($Mode -eq 'wsl') { if ($WantJson) { Invoke-Wsl 'status --json' } else { Invoke-Wsl 'status' } }
+    elseif ($WantJson) {
+      $up = Test-Http "$($Url)api/health"
+      $state = if ($up) { 'ready' } else { 'stopped' }
+      [ordered]@{ state = $state; bird = $up; url = $Url; link = $WebLink; base_url = $Base } | ConvertTo-Json -Compress
+      if (-not $up) { $rc = 3 }
+    }
     elseif (Test-Http "$($Url)api/health") { Ok "Bird en marche : $Url (modèle : $Base)" }
     else { Write-Host "○ Bird arrêté. Démarrer : ~\.bird\bird.cmd start"; $rc = 3 }
   }
+  '^(monitor|moniteur)$' {
+    if (Test-Interactive) { Show-Monitor }
+    elseif ($Mode -eq 'wsl') { Start-KeepAlive; Invoke-Wsl 'status' }
+    elseif (Test-Http "$($Url)api/health") { Ok "Bird en marche : $Url (modèle : $Base)" }
+    else { Write-Host "○ Bird arrêté. Démarrer : ~\.bird\bird.cmd start"; $rc = 3 }
+  }
+  '^keepalive$' { Start-KeepAlive }
   '^(logs|journaux)$' {
     if ($Mode -eq 'wsl') { Invoke-Wsl 'logs' }
     else { Get-Content (Join-Path $Logs 'bird.log'), (Join-Path $Logs 'bird.err.log') -Tail 30 -Wait -ErrorAction SilentlyContinue }
@@ -183,13 +352,13 @@ switch -Regex ($Command) {
     Write-Host '  ~\.bird\bird.cmd <commande>'
     Write-Host ''
     Write-Host '  start   démarre le modèle et Bird (réglages mémorisés, sans réinstaller)'
-    Write-Host '  stop    arrête tout et libère la carte graphique'
-    Write-Host '  status  ce qui tourne'
+    Write-Host '  stop    arrête tout et libère la carte graphique (quit : pareil)'
+    Write-Host '  monitor le moniteur : la fenêtre reste, [Q] quitte et arrête, [D] détache'
+    Write-Host '  status  ce qui tourne (--json pour un script)'
     Write-Host '  logs    les journaux'
     Write-Host '  open    ouvre le chat, déjà relié à cette machine'
   }
 }
-if ($Pause) { Write-Host ''; Write-Host 'Fermeture dans 6 s…' -ForegroundColor DarkGray; Start-Sleep -Seconds 6 }
 exit $rc
 '@
 
@@ -246,6 +415,18 @@ function New-BirdShortcuts {
   }
 }
 
+# Show-BirdMonitor : la fin de l'installation. Une session WSL reste ouverte tant que Bird tourne (keepalive) ; dans
+# une console interactive, le moniteur prend la fenêtre ([Q] quitte et arrête, [D] détache) ; s'il n'est pas installé
+# (code 4), la petite invite d'une touche
+function Show-BirdMonitor($mode) {
+  $cli = Join-Path $BirdHome 'bird.cmd'
+  $interactive = -not ($env:CI -or $env:BIRD_NO_PROMPT -or -not [Environment]::UserInteractive)
+  if ($interactive) { try { $interactive = -not [Console]::IsInputRedirected } catch { $interactive = $false } }
+  if (-not $interactive) { & $cli keepalive; return }
+  & $cli monitor
+  if ($LASTEXITCODE -eq 4) { Read-BirdKey $mode }
+}
+
 # Read-BirdKey : la petite invite de fin, une touche ; jamais dans une session non interactive (CI, entrée redirigée),
 # et 30 s sans réponse : on sort, Bird continue
 function Read-BirdKey($mode) {
@@ -296,6 +477,7 @@ function Install-Bird {
     }
     # the weights (~8.5 Go) go through WSL's memory on their way to the card: with too little, loading crawls or
     # Linux stops vLLM. Offer to give WSL more, with the user's yes (WSL restarts)
+    Request-WslKeepAwake
     $wslMb = 0
     $raw = ((& wsl.exe -e awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>$null) -join '').Trim()
     [void][int]::TryParse($raw, [ref]$wslMb)
@@ -326,7 +508,7 @@ function Install-Bird {
     New-BirdShortcuts
     Ok "Bird tourne sur votre machine. Le chat s'ouvre, déjà relié à elle : $WebLink"
     Start-Process $WebLink  # le chat web, déjà relié à votre machine
-    Read-BirdKey 'wsl'
+    Show-BirdMonitor 'wsl'
     return
   }
 
@@ -390,8 +572,9 @@ function Install-Bird {
   Write-Host "   Arrêter   ~\.bird\bird.cmd stop     ou le raccourci « Arrêter Bird »"
   Write-Host "   Relancer  ~\.bird\bird.cmd start    ou « Démarrer Bird »"
   Write-Host "   Suivre    ~\.bird\bird.cmd status · logs · open      Journaux : $Logs"
+  Write-Host "   Moniteur  ~\.bird\bird.cmd monitor  la fenêtre reste : [Q] quitte et arrête, [D] détache"
   Start-Process $WebLink  # le chat web, déjà relié à votre machine
-  Read-BirdKey 'windows'
+  Show-BirdMonitor 'windows'
 }
 
 try { Install-Bird } catch { Write-Host "✗ $($_.Exception.Message)" -ForegroundColor Red }
