@@ -1297,3 +1297,31 @@ def test_an_image_link_in_a_slide_becomes_an_image_search_never_printed_text():
     rep: list[str] = []
     out = dsl._content_parts(["Texte.", "", f"* {link}"], rep)
     assert out[-1]["t"] == "image" and out[-1]["query"] == "Albatros en vol sur l'océan" and rep
+
+
+def test_a_picture_announced_without_an_address_is_never_printed_as_text():
+    """Live, 30/11/2026: « ![Customer Engagement Growth Chart] » printed in a document. A chart or a diagram
+    announced as a picture is removed (a stock photo in its place would be invented); a real picture subject
+    becomes a picture search."""
+    assert dsl.announced_figure("![Customer Engagement Growth Chart]")
+    assert dsl.announced_figure("[Image: sales chart]") and dsl.announced_figure("![]")
+    assert dsl.announced_figure("![Diagramme des flux](flux.png)")
+    assert not dsl.announced_figure("![Photo de l'équipe]") and not dsl.announced_figure("[Photo : tableau de Monet]")
+    assert dsl.image_line("![Photo de l'équipe]") == "Photo de l'équipe"
+    repairs: list[str] = []
+    doc = dsl.parse("# Rapport\n\n## Résultats\n\nLes ventes progressent.\n\n![Customer Engagement Growth Chart]\n\n"
+                    "![Équipe commerciale]\n\n## Suite\n\nOn continue.\n", "doc", "fr", repairs)  # fmt: skip
+    flat = str(doc)
+    assert "Customer Engagement" not in flat and "![" not in flat
+    assert any(p.get("t") == "image" for b in doc["blocks"] for p in b.get("parts", []))
+
+
+def test_an_untitled_section_joins_the_one_before():
+    doc = {"kind": "doc", "blocks": [{"title": "Résultats", "parts": [{"type": "text", "text": "a"}]},
+                                     {"title": "", "parts": [{"type": "text", "text": "b"}]},
+                                     {"title": "Team Feedback", "parts": []}]}  # fmt: skip
+    out = dsl.merge_untitled(doc)
+    assert [b["title"] for b in out["blocks"]] == ["Résultats", "Team Feedback"]
+    assert [p["text"] for p in out["blocks"][0]["parts"]] == ["a", "b"]
+    deck = {"kind": "deck", "blocks": [{"title": "", "parts": []}, {"title": "", "parts": []}]}
+    assert len(dsl.merge_untitled(deck)["blocks"]) == 2  # slides are left alone

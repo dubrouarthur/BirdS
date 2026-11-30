@@ -569,9 +569,31 @@ def _words_of_url(url: str) -> str:
     return re.sub(r"[_\-.+%]+", " ", unquote(name)).strip()
 
 
+# « ![Customer Engagement Growth Chart] » : a picture the model announced without any address (live, 30/11/2026: the
+# line was printed as text in the document)
+_BARE_IMAGE = re.compile(r"^\s*(?:[-*•+]\s+|\d+[.)]\s+)?!\[([^\]]*)\](?:\(\s*\))?\s*\.?\s*$")
+# a chart, a diagram or a table cannot come from a picture search: a stock photo in its place would be invented
+_FIGURE_WORDS = re.compile(
+    r"(?i)\b(?:charts?|graphs?|graphiques?|graphes?|diagram(?:me)?s?|courbes?|histogram(?:me)?s?|plots?|sch[ée]mas?|"
+    r"infographi\w+|dashboards?|tableau de bord|camemberts?|pie charts?)\b"
+)
+
+
+def announced_figure(line: str) -> bool:
+    """A line that only announces a chart, a diagram or a table as a picture, with nothing to draw it from."""
+    m = _BARE_IMAGE.match(line) or _MD_IMAGE.match(line) or _PLACEHOLDER.match(line)
+    if not m:
+        return False
+    words = m.group(m.lastindex if m.re is _PLACEHOLDER else 1) or ""
+    return bool(_FIGURE_WORDS.search(words)) or (m.re is _BARE_IMAGE and not words.strip())
+
+
 def image_line(line: str) -> str | None:
     """The search words of a line that is really a picture: « [Photo : X] », « ![X](…) », a link or a bare address
     to an image (Commons, Unsplash, a .jpg…). None for anything else (an ordinary link stays a link)."""
+    bare_image = _BARE_IMAGE.match(line)
+    if bare_image and bare_image.group(1).strip():
+        return bare_image.group(1).strip()
     ph = _PLACEHOLDER.match(line)
     if ph and ph.group(2).strip():
         return ph.group(2).strip()
@@ -593,6 +615,9 @@ def _content_parts(lines: list[str], repairs: list[str]) -> list[dict]:
     # it becomes an image search (the same path as « ::: image query=… », licence checked, credit shown)
     fixed = []
     for line in lines:
+        if announced_figure(line) and not (_MD_IMAGE.match(line) and _IMG_URL.match(_MD_IMAGE.match(line).group(2))):
+            repairs.append("a chart or diagram announced as a picture, with no data: line removed")
+            continue
         words = None if _MD_IMAGE.match(line) else image_line(line)
         if words:
             repairs.append("image placeholder or image link written as text became an image search")
@@ -917,6 +942,24 @@ def parse(text: object, kind: str = "deck", lang: str = "fr", repairs: list[str]
         doc["title"] = _cut(_clean_inline(title_hint), MAX_TITLE) or (
             doc["blocks"][0]["title"] if doc["blocks"] and doc["kind"] == "doc" else ""
         )
+    return doc
+
+
+def merge_untitled(doc: dict, repairs: list[str] | None = None) -> dict:
+    """A document section the model left without a title (« 7. » alone, live 30/11/2026) is the rest of the section
+    before it: its parts join that section. A first untitled section keeps its place (an introduction)."""
+    blocks = doc.get("blocks")
+    if doc.get("kind") != "doc" or not isinstance(blocks, list):
+        return doc
+    out: list[dict] = []
+    for b in blocks:
+        if out and isinstance(b, dict) and not str(b.get("title") or "").strip():
+            out[-1].setdefault("parts", []).extend(b.get("parts") or [])
+            if repairs is not None:
+                repairs.append("untitled section merged into the one before")
+            continue
+        out.append(b)
+    doc["blocks"] = [b for b in out if str(b.get("title") or "").strip() or b.get("parts")]
     return doc
 
 

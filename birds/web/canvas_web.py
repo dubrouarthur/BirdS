@@ -474,6 +474,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     kind = doc.get("kind")
     if p.mode == "create" and kind in ("deck", "doc"):
         turn.finish_doc(doc, kind, words, lang, repairs)
+    elif kind == "doc":
+        dsl.merge_untitled(doc, repairs)  # an edit never leaves a section with a number and no title
     elif kind == "deck":
         from birds.canvas import convert as cv
 

@@ -531,6 +531,7 @@ def finish_doc(doc: dict, kind: str, words: str, lang: str, repairs: list[str] |
     if kind == "doc":
         from . import templates
 
+        dsl.merge_untitled(doc, repairs)
         wrote = doc.get("template")
         doc["template"], how = templates.pick(wrote, words, doc.get("title") or "")
         doc["template_by"] = how
