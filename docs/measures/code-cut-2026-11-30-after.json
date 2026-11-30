@@ -1,0 +1,73 @@
+{
+ "summary": {
+  "cases": 6,
+  "cut_cases": 5,
+  "answers_saying_cut": 0,
+  "results_with_a_truncated_file": 0,
+  "edits_finished": 6,
+  "honest_when_left_undone": 6,
+  "generations": 10
+ },
+ "rows": [
+  {
+   "case": "whole rewrite of both files, cut in style.css",
+   "generations": 2,
+   "new_version": true,
+   "cut_said": false,
+   "broken": [],
+   "finished": true,
+   "honest": true,
+   "answer": "Nouvelle version du code : index.html +1 −1, style.css +1 −0."
+  },
+  {
+   "case": "whole rewrite of index.html, cut before </html>",
+   "generations": 2,
+   "new_version": true,
+   "cut_said": false,
+   "broken": [],
+   "finished": true,
+   "honest": true,
+   "answer": "Nouvelle version du code : index.html +1 −1."
+  },
+  {
+   "case": "SEARCH/REPLACE blocks, cut in the third block",
+   "generations": 2,
+   "new_version": true,
+   "cut_said": false,
+   "broken": [],
+   "finished": true,
+   "honest": true,
+   "answer": "Nouvelle version du code : style.css +3 −0."
+  },
+  {
+   "case": "cut twice (the model rewrites the file whole again)",
+   "generations": 2,
+   "new_version": true,
+   "cut_said": false,
+   "broken": [],
+   "finished": true,
+   "honest": true,
+   "answer": "Nouvelle version du code : index.html +1 −1.\n\nJe n'ai pas fini style.css en une fois : il est resté tel quel, rien n'y est cassé. Dites « continue » et je termine."
+  },
+  {
+   "case": "cut after the last file was closed (a trailing sentence)",
+   "generations": 1,
+   "new_version": true,
+   "cut_said": false,
+   "broken": [],
+   "finished": true,
+   "honest": true,
+   "answer": "Nouvelle version du code : index.html +1 −1, style.css +1 −0.\n\nJ'ai ajouté un en-tête et"
+  },
+  {
+   "case": "not cut (an ordinary edit)",
+   "generations": 1,
+   "new_version": true,
+   "cut_said": false,
+   "broken": [],
+   "finished": true,
+   "honest": true,
+   "answer": "Nouvelle version du code : style.css +1 −0."
+  }
+ ]
+}

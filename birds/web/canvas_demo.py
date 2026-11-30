@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from birds.canvas import convert, dsl, images, patch, turn
+from birds.canvas import convert, dsl, images, patch, pictures, turn
 
 DECK = {
     "fr": """---
@@ -728,6 +728,12 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
 def _illustrate(ctx, p: turn.Plan, doc: dict, lang: str) -> None:
     if doc.get("kind") not in ("deck", "doc"):
         return
+    # a new document: a header picture and figures where its titles show something (birds/canvas/pictures.py),
+    # drawn here as labelled demo illustrations
+    planned = p.mode == "create" and pictures.plan(doc, lang)
     found = images.resolve(doc, images.finder("demo", theme=doc.get("theme"), lang=lang), limit=turn.IMAGE_LIMIT)
+    if planned:
+        pictures.prune(doc)
+        found = [m for m in found if m["id"] in (doc.get("media") or {})]
     if found:
         ctx.emit({"type": "canvas_media", "aid": p.aid, "media": found})

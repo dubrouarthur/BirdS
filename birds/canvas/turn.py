@@ -212,6 +212,28 @@ CODE_PATCH = {
           "other files. When the request points to an earlier turn (\"add it\", \"the result\", \"that\"), put its "
           "content (in the conversation) into the page. No external resource.",
 }  # fmt: skip
+CODE_CONTINUE = {
+    "fr": "[Suite] Ta réponse précédente a été coupée par la limite de longueur pendant que tu écrivais {file}. Ce "
+          "qui était complet est déjà appliqué : les fichiers ci-dessus sont à jour, {file} {state}. Écris "
+          "maintenant seulement ce qu'il reste à changer dans {file} pour finir la demande, en blocs SEARCH/REPLACE "
+          "courts (quelques lignes chacun). Ne réécris aucun fichier en entier.",
+    "en": "[Continue] Your previous answer was cut by the length limit while you were writing {file}. What was "
+          "complete is already applied: the files above are up to date, {file} {state}. Now write only what is left "
+          "to change in {file} to finish the request, as short SEARCH/REPLACE blocks (a few lines each). Do not "
+          "rewrite any file whole.",
+}  # fmt: skip
+CODE_CONTINUE_STATE = {
+    "fr": ("est resté tel qu'avant", "a reçu tes changements complets"),
+    "en": ("is as it was before", "got your complete changes"),
+}
+CODE_LEFT = {
+    "fr": "Je n'ai pas fini {file} en une fois : {state}. Dites « continue » et je termine.",
+    "en": "I did not finish {file} in one go: {state}. Say \"continue\" and I finish it.",
+}
+CODE_LEFT_STATE = {
+    "fr": ("il est resté tel quel, rien n'y est cassé", "ses changements complets sont appliqués, le reste attend"),
+    "en": ("it is as it was, nothing in it is broken", "its complete changes are applied, the rest waits"),
+}
 CODE_PATCH_MAX_TOKENS = 6000  # a patch of a long page: its files rewritten (or SEARCH/REPLACE blocks), never cut
 
 
@@ -618,8 +640,11 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
     return user_sent + "\n\n" + PATCH[lg].format(outline=dsl.outline(doc))
 
 
-def compute_for(p: Plan, words: str, lang: str) -> Callable[[str], dict | None]:
-    """The function that turns the model's text (partial or final) into the document it describes."""
+def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callable[[str], dict | None]:
+    """The function that turns the model's text (partial or final) into the document it describes. ``settle`` (code,
+    for an answer the length limit cut): only what the model finished counts — a file it was still rewriting is
+    left as it was (never replaced by its truncated copy), the complete SEARCH/REPLACE blocks of an unfinished
+    answer are applied; the function's ``unfinished`` then names that file ('' when the answer ended by itself)."""
     if p.kind in ("code", "diagram") or (p.base or {}).get("kind") == "code":
         want = "mermaid" if p.kind == "diagram" else None
 
@@ -628,6 +653,11 @@ def compute_for(p: Plan, words: str, lang: str) -> Callable[[str], dict | None]:
 
         def code(text: str) -> dict | None:
             found = codefiles.parse_files(text, want)
+            code.unfinished = ""
+            if settle and found is not None and found.get("open"):
+                code.unfinished = name = found["open"]
+                found["files"] = [f for f in found["files"] if f["name"] != name or codefiles.is_edit(f["text"])]
+                found["open"] = None
             if found is not None:
                 found["shown"] = shown
                 if p.mode == "create" and p.kit is not None and not want:
@@ -645,6 +675,7 @@ def compute_for(p: Plan, words: str, lang: str) -> Callable[[str], dict | None]:
                 doc["code"]["kit"] = dict(p.kit)
             return doc
 
+        code.unfinished = ""
         return code
     if p.mode == "create":
         kind = p.kind

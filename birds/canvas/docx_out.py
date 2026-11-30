@@ -10,6 +10,7 @@ same numbers.
 
 from __future__ import annotations
 
+import io
 import re
 
 from birds.harness import office as o
@@ -169,10 +170,50 @@ def _figure(d, item: dict, media: dict[str, Media], lang: str) -> bool:
     return True
 
 
-def _cover(d, doc: dict, lk: dict, lang: str) -> None:
+def _header_picture(d, doc: dict, media: dict[str, Media], lang: str) -> bool:
+    """The document's header picture (``doc.cover``), text wide, with its credit line (author, licence, source):
+    the same picture the canvas shows above the title."""
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Pt, RGBColor
+
+    cover = doc.get("cover") or {}
+    m = media.get(cover.get("media") or "") if not cover.get("off") else None
+    if m is None or not m.data:
+        return False
+    try:
+        data = m.data
+        if m.ratio > 0 and m.ratio < 2.2:  # a banner: the middle band of the photo, never a page-high picture
+            from PIL import Image
+
+            im = Image.open(io.BytesIO(m.data)).convert("RGB")
+            w, h = im.size
+            band = max(1, round(w / 2.4))
+            top = max(0, (h - band) // 2)
+            buf = io.BytesIO()
+            im.crop((0, top, w, min(h, top + band))).save(buf, "JPEG", quality=88)
+            data = buf.getvalue()
+        od._picture(d, m, _TEXT_CM, data)
+    except Exception:  # noqa: BLE001 - a picture that cannot be placed never breaks the document
+        return False
+    meta = (doc.get("media") or {}).get(cover["media"]) or {}
+    credit = " · ".join(x for x in (m.credit or meta.get("credit"), m.licence or meta.get("licence")) if x)
+    url = m.source or meta.get("source") or ""
+    if credit or url:
+        par = d.add_paragraph(style="Caption")
+        par.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        par.paragraph_format.space_after = Pt(14)
+        par.add_run(credit)
+        if url.startswith("https://"):
+            par.add_run(" — " if credit else "")
+            od.link(par, url, re.sub(r"^https?://(www\.)?", "", url)[:70], RGBColor.from_string(C.MUTED))
+    return True
+
+
+def _cover(d, doc: dict, lk: dict, lang: str, media: dict[str, Media] | None = None) -> bool:
     from docx.shared import Pt
 
-    d.add_paragraph().paragraph_format.space_after = Pt(150)
+    pictured = _header_picture(d, doc, media or {}, lang)
+    d.add_paragraph().paragraph_format.space_after = Pt(40 if pictured else 150)
     kicker = d.add_paragraph(lk["name"].upper(), style="Bird Cover Date")
     kicker.paragraph_format.space_after = Pt(10)
     for r in kicker.runs:
@@ -186,18 +227,21 @@ def _cover(d, doc: dict, lk: dict, lang: str) -> None:
     line = " · ".join(x for x in (doc.get("date") or o._long_date(lang), doc.get("author") or "") if x)
     d.add_paragraph(line, style="Bird Cover Date")
     od._page_break(d)
+    return pictured
 
 
-def _head(d, doc: dict, lk: dict, lang: str) -> None:
+def _head(d, doc: dict, lk: dict, lang: str, media: dict[str, Media] | None = None) -> bool:
     """The compact head of a document without a cover page (minutes, procedure)."""
     from docx.shared import Pt
 
+    pictured = _header_picture(d, doc, media or {}, lang)
     kicker = d.add_paragraph(lk["name"].upper(), style="Bird Cover Date")
     for r in kicker.runs:
         r.bold = True
     o._cover(d, doc.get("title") or "", doc.get("subtitle") or None)
     line = " · ".join(x for x in (doc.get("date") or o._long_date(lang), doc.get("author") or "") if x)
     d.add_paragraph(line, style="Bird Cover Date").paragraph_format.space_after = Pt(18)
+    return pictured
 
 
 def _letter_head(d, doc: dict, lang: str) -> None:
@@ -247,14 +291,15 @@ def _build(path, doc: dict, media: dict[str, Media]) -> dict:
     d.core_properties.title = (doc.get("title") or "")[:200]
     if doc.get("author"):
         d.core_properties.author = doc["author"][:120]
+    pictured = False
     if lk["letter"]:
         _letter_head(d, doc, lang)
     else:
         o._furniture(d, doc.get("title") or "")
         if lk["cover"]:
-            _cover(d, doc, lk, lang)
+            pictured = _cover(d, doc, lk, lang, media)
         else:
-            _head(d, doc, lk, lang)
+            pictured = _head(d, doc, lk, lang, media)
         if lk["toc"]:
             heads = [(1 if x["k"] == "h1" else 2, x["text"], f"_bird_h{j}") for j, x in enumerate(plan)
                      if x["k"] in ("h1", "h2")]  # fmt: skip
@@ -263,7 +308,8 @@ def _build(path, doc: dict, media: dict[str, Media]) -> dict:
                 od._page_break(d)
             else:
                 d.add_paragraph().paragraph_format.space_after = Pt(6)
-    stats = {"headings": [], "tables": 0, "figures": 0, "callouts": 0, "notes": 0, "look": lk}
+    stats = {"headings": [], "tables": 0, "figures": 0, "callouts": 0, "notes": 0, "look": lk,
+             "header_picture": pictured}  # fmt: skip
     for j, x in enumerate(plan):
         k = x["k"]
         if k in ("h1", "h2", "h3"):
