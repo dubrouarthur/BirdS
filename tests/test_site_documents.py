@@ -192,8 +192,8 @@ def test_site_script_deep_links_to_the_api_keys_panel_only_when_the_api_is_open(
     js = text(SITE / "assets" / "site.js")
     block = js[js.index("[data-app") : js.index("// Adresse de contact")]
     assert 'cfg.API_OPEN === true && url.charAt(0) !== "#"' in block and "^#[a-z0-9-]+$" in block
-    # Off by default: until the API is on in the deployment, « Demander l'accès » stays on the page's access section.
-    assert re.search(r"API_OPEN:\s*false\b", text(SITE / "config.js"))
+    # On since 02/12/2026 (BIRD_API_ENABLED, pepper and migration 0006 in prod): « Demander l'accès » opens the panel
+    assert re.search(r"API_OPEN:\s*true\b", text(SITE / "config.js"))
 
 
 @pytest.mark.parametrize(("api_open", "try_url", "expected"), [

@@ -13,5 +13,5 @@
 window.BIRD_CONFIG = Object.freeze({
   TRY_URL: "/",
   CONTACT_EMAIL: "",
-  API_OPEN: false
+  API_OPEN: true
 });
