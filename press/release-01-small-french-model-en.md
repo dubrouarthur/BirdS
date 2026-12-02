@@ -26,7 +26,7 @@ Acting also means proving. Every model or setting change is measured before and 
 
 > “We have been taught to believe that a powerful AI must be gigantic. We think the opposite: the right AI is the one sized for the task, and able to run on clean energy produced close to home. Bird is small by conviction.”
 >
-> Arthur Dubrou, co-founder of Bird AI
+> Arthur Dubrou, co-founder of Bird Models
 
 **Availability.** Bird is available at askbird.io.
 
@@ -34,8 +34,8 @@ Acting also means proving. Every model or setting change is measured before and 
 
 ## About Bird
 
-Co-founded by Arthur Dubrou, Bird AI is a French team building small language models for real work. Its first model, Bird S 4B, is designed in France, light, and can be installed wherever its users decide, on varied energy sources. Headquarters: Paris. Bringing power closer to need: changing the world, one step at a time.
+Co-founded by Arthur Dubrou, Bird Models is a French team building small language models for real work. Its first model, Bird S 4B, is designed in France, light, and can be installed wherever its users decide, on varied energy sources. Headquarters: Paris. Bringing power closer to need: changing the world, one step at a time.
 
 ## Press contact
 
-Arthur Dubrou, co-founder of Bird AI · dubrou.arthur@gmail.com
+Arthur Dubrou, co-founder of Bird Models · dubrou.arthur@gmail.com

@@ -3,7 +3,7 @@
 Document interne : il n'est ni dans le ZIP ni sous `site/`. Ce que reçoit la presse, c'est `LISEZ-MOI.txt` et
 `FICHIERS.md` (liste publique : dimensions, poids, usage et droits), écrits par `press/src/kit.py`.
 Droits d'usage publiés (FR et EN, dans `kit.py` et sur la page Presse) : reproduction autorisée pour un usage éditorial
-consacré à Bird, avec la mention « Bird » ; nom et logos = signes distinctifs de Bird AI, usage éditorial sans
+consacré à Bird, avec la mention « Bird » ; nom et logos = signes distinctifs de Bird Models, usage éditorial sans
 modification, sans partenariat ni approbation. Les textes publics sont construits par `docs.public()` : aucune ligne
 « [À compléter : …] » n'en sort. Le guide des porte-parole est dans `press/interne/`.
 
@@ -41,7 +41,7 @@ Tableau régénéré par `kit.py` (poids : 1 Ko = 1000 octets, comme la méthode
 |---|---|---|---|
 | `communiques/communique-01-petit-modele-francais-fr.pdf` | A4 | 140 Ko | Texte presse (PDF) |
 | `communiques/communique-01-petit-modele-francais-fr.md` | texte | 4 Ko | Texte presse (Markdown, à reprendre) |
-| `communiques/release-01-small-french-model-en.pdf` | A4 | 116 Ko | Texte presse (PDF) |
+| `communiques/release-01-small-french-model-en.pdf` | A4 | 117 Ko | Texte presse (PDF) |
 | `communiques/release-01-small-french-model-en.md` | texte | 3 Ko | Texte presse (Markdown, à reprendre) |
 | `fiches/fiche-produit-fr.pdf` | A4 | 129 Ko | Texte presse (PDF) |
 | `fiches/fiche-produit-fr.md` | texte | 4 Ko | Texte presse (Markdown, à reprendre) |
@@ -89,4 +89,4 @@ Tableau régénéré par `kit.py` (poids : 1 Ko = 1000 octets, comme la méthode
 | `site/assets/presse/fiche-produit-fr.pdf` | A4 | 129 Ko | Page Presse du site |
 | `site/assets/presse/key-messages-faq-en.pdf` | A4 | 107 Ko | Page Presse du site |
 | `site/assets/presse/messages-cles-faq-fr.pdf` | A4 | 121 Ko | Page Presse du site |
-| `site/assets/presse/release-01-small-french-model-en.pdf` | A4 | 116 Ko | Page Presse du site |
+| `site/assets/presse/release-01-small-french-model-en.pdf` | A4 | 117 Ko | Page Presse du site |

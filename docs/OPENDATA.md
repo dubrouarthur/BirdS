@@ -181,7 +181,7 @@ fiche qu'après un enregistrement réel (`scripts/opendata_live.py --demo --reco
 d'une seule source versionnée, `birds/harness/tools/opendata/about.py`, copiée du dossier de presse et de la page presse
 (aucun chiffre nouveau, jamais le matériel, le modèle de base ni le lieu d'exécution ; `tests/test_about.py` vérifie les
 deux). Données locales : même fiche en ligne, en Bird local et en démo. C'est la fiche « entité » marquée `first_party`
-(« Fiche officielle », source « Bird AI · dossier de presse », texte officiel, date). Le modèle choisit `about_bird`
+(« Fiche officielle », source « Bird Models · dossier de presse », texte officiel, date). Le modèle choisit `about_bird`
 (catalogue, famille `about`) ; `lookup_entity` sert la même fiche, avant Wikipédia, pour un nom qui est celui de Bird
 (nom entier seulement). L'analyseur `birds/harness/about_intents.py` est un indice et un garde-fou : jamais pour un autre
 Arthur, un autre fondateur, un autre « Bird », ni pour un mail ou une présentation à rédiger. Après un `lookup_entity`

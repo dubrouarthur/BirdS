@@ -40,12 +40,12 @@ T = {
         "release_self": "communique-01-petit-modele-francais-fr.pdf",
         "facts_eb": "Fiche produit",
         "facts_h": "Bird en bref.",
-        "facts_p": "Bird est un assistant d’intelligence artificielle construit sur Bird S 4B, un petit modèle de langage en français et en anglais, conçu en France par Bird AI. Léger, il s’installe où vous voulez : chez vous ou dans le centre de votre choix, sur des sources d’énergie variées. Il est pensé pour les énergies renouvelables.",
+        "facts_p": "Bird est un assistant d’intelligence artificielle construit sur Bird S 4B, un petit modèle de langage en français et en anglais, conçu en France par Bird Models. Léger, il s’installe où vous voulez : chez vous ou dans le centre de votre choix, sur des sources d’énergie variées. Il est pensé pour les énergies renouvelables.",
         "facts": [
             ("Modèle", "4 milliards", "de paramètres, en français et en anglais"),
             ("Taille", "Environ 100{NB}fois plus petit", "qu’un grand modèle"),
             ("Énergie", "Moins d’énergie", "qu’un grand modèle ; en veille quand personne ne l’utilise, pensé pour tourner au plus près d’une énergie propre"),
-            ("Entreprise", "Bird AI", "cofondée par Arthur Dubrou ; siège à Paris"),
+            ("Entreprise", "Bird Models", "cofondée par Arthur Dubrou ; siège à Paris"),
         ],
         "feats": [
             ("Rédiger et produire", ["De vraies présentations PowerPoint, des documents Word, des tableurs Excel et du code avec aperçu en direct, affinés au fil de l’échange, avec l’historique des versions.", "Mode Agent : une équipe d’agents (recherche, lecture, rédaction, vérification), plan affiché et modifiable avant le lancement.", "Bird rédige vos mails ; il ne les envoie jamais à votre place."]),
@@ -97,12 +97,12 @@ T = {
         "release_self": "release-01-small-french-model-en.pdf",
         "facts_eb": "Fact sheet",
         "facts_h": "Bird at a glance.",
-        "facts_p": "Bird is an artificial intelligence assistant built on Bird S 4B, a small language model working in French and English, designed in France by Bird AI. Light, it installs wherever you want: on your premises or in the data centre of your choice, on varied energy sources. It is designed for renewable energy.",
+        "facts_p": "Bird is an artificial intelligence assistant built on Bird S 4B, a small language model working in French and English, designed in France by Bird Models. Light, it installs wherever you want: on your premises or in the data centre of your choice, on varied energy sources. It is designed for renewable energy.",
         "facts": [
             ("Model", "4 billion", "parameters, in French and English"),
             ("Size", "About 100 times smaller", "than a large model"),
             ("Energy", "Less energy", "than a large model; idle when nobody uses it, designed to run as close as possible to clean energy"),
-            ("Company", "Bird AI", "co-founded by Arthur Dubrou; headquartered in Paris"),
+            ("Company", "Bird Models", "co-founded by Arthur Dubrou; headquartered in Paris"),
         ],
         "feats": [
             ("Write and produce", ["Real PowerPoint decks, Word documents, Excel sheets and code with a live preview, refined turn by turn, with version history.", "Agent Mode: a team of agents (research, reading, drafting, verification), with a plan shown and editable before launch.", "Bird drafts your emails; it never sends them for you."]),

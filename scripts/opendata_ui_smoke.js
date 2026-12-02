@@ -21,8 +21,8 @@ const CASES = {
   germany: { ask: "public holidays in Germany in 2027", sel: ".widget-calendar", source: /Nager/i, lang: "en" },
   entity: { ask: "c'est quoi l'Unesco ?", sel: ".widget-entity", source: /Wikip/ },
   // Bird's own card (about_bird, live 02/12/2026 « qui est Arthur Dubrou »): the press kit's facts, never Wikipedia
-  about: { ask: "Qui est Arthur Dubrou ?", sel: ".widget-entity", source: /Bird AI · dossier de presse/, has: ["Arthur Dubrou", "Cofondateur de Bird AI", "Paris", "Bird S 4B", "4 milliards de paramètres", "dubrou.arthur@gmail.com", "Que sait faire Bird ?"] },
-  "about-en": { ask: "who made you?", sel: ".widget-entity", source: /Bird AI · press kit/, lang: "en", has: ["Bird AI", "Bird S 4B", "4 billion parameters"] },
+  about: { ask: "Qui est Arthur Dubrou ?", sel: ".widget-entity", source: /Bird Models · dossier de presse/, has: ["Arthur Dubrou", "Cofondateur de Bird Models", "Paris", "Bird S 4B", "4 milliards de paramètres", "dubrou.arthur@gmail.com", "Que sait faire Bird ?"] },
+  "about-en": { ask: "who made you?", sel: ".widget-entity", source: /Bird Models · press kit/, lang: "en", has: ["Bird Models", "Bird S 4B", "4 billion parameters"] },
   "no-about": { ask: "qui est le fondateur de Mistral ?", none: true },
   stats: { ask: "le chômage en France et en Allemagne depuis 2015", sel: ".od-chart-src", source: /Eurostat/ },
   worldbank: { ask: "PIB de la France et du Japon depuis 2010", sel: ".od-chart-src", source: /Banque mondiale|World Bank/ },

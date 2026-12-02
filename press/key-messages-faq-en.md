@@ -13,7 +13,7 @@
 ## Frequently asked questions
 
 **What is Bird?**
-An AI assistant built on Bird S 4B, a small language model with 4 billion parameters, working in French and English, designed in France by Bird AI. It drafts, builds real decks, documents and spreadsheets, searches the web citing its sources, and relies on public data for figures.
+An AI assistant built on Bird S 4B, a small language model with 4 billion parameters, working in French and English, designed in France by Bird Models. It drafts, builds real decks, documents and spreadsheets, searches the web citing its sources, and relies on public data for figures.
 
 **Why a small model?**
 Because most office work does not need a giant. Bird S 4B is about 100 times smaller than a large model. For figures and facts, Bird relies on tools that compute and on sources it cites, rather than guessing.
@@ -37,4 +37,4 @@ Bird’s document-reading API: extract, ask, summarize and read PDF, Word, Excel
 Yes, that is Bird local, with the online features. It is in closed beta, by invitation.
 
 **Who is behind Bird?**
-Bird AI, a French team co-founded by Arthur Dubrou, headquartered in Paris.
+Bird Models, a French team co-founded by Arthur Dubrou, headquartered in Paris.

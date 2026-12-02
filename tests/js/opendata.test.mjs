@@ -93,7 +93,7 @@ test("Bird's own card (about_bird) proposes what Bird does, where it runs, then 
   assert.deepEqual(entityAsks(own), [
     "Que sait faire Bird ?",
     "Où peut-on installer Bird ?",
-    "Actualités récentes sur Bird AI",
+    "Actualités récentes sur Bird Models",
   ]);
   state.prefs.lang = "en";
   assert.equal(entityAsks(own)[0], "What can Bird do?");

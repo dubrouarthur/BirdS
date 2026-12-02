@@ -193,20 +193,20 @@ def _entity(w: dict, lang: str) -> str:
 def _about(w: dict, lang: str) -> str:
     """Bird's own card (about_bird): two sentences from the press kit's facts shown on the card, nothing else."""
     lead = {
-        "founder": _t(lang, "**Arthur Dubrou** est le cofondateur de **Bird AI**, l'équipe française qui me conçoit, "
+        "founder": _t(lang, "**Arthur Dubrou** est le cofondateur de **Bird Models**, l'équipe française qui me conçoit, "
                             "avec son siège à Paris [1].",
-                      "**Arthur Dubrou** is the co-founder of **Bird AI**, the French team that builds me, "
+                      "**Arthur Dubrou** is the co-founder of **Bird Models**, the French team that builds me, "
                       "headquartered in Paris [1]."),
-        "company": _t(lang, "**Bird AI** est l'équipe française qui me conçoit : cofondée par Arthur Dubrou, siège à "
+        "company": _t(lang, "**Bird Models** est l'équipe française qui me conçoit : cofondée par Arthur Dubrou, siège à "
                             "Paris [1].",
-                      "**Bird AI** is the French team that builds me: co-founded by Arthur Dubrou, headquartered in "
+                      "**Bird Models** is the French team that builds me: co-founded by Arthur Dubrou, headquartered in "
                       "Paris [1]."),
-        "contact": _t(lang, "Le contact presse de **Bird AI** est **Arthur Dubrou**, son cofondateur : "
+        "contact": _t(lang, "Le contact presse de **Bird Models** est **Arthur Dubrou**, son cofondateur : "
                             "dubrou.arthur@gmail.com [1].",
-                      "**Bird AI**'s press contact is **Arthur Dubrou**, its co-founder: dubrou.arthur@gmail.com [1]."),
-    }.get(w.get("about"), _t(lang, "Je suis **Bird**, conçu en France par **Bird AI**, cofondée par Arthur Dubrou, "
+                      "**Bird Models**'s press contact is **Arthur Dubrou**, its co-founder: dubrou.arthur@gmail.com [1]."),
+    }.get(w.get("about"), _t(lang, "Je suis **Bird**, conçu en France par **Bird Models**, cofondée par Arthur Dubrou, "
                                    "siège à Paris [1].",
-                             "I am **Bird**, designed in France by **Bird AI**, co-founded by Arthur Dubrou, "
+                             "I am **Bird**, designed in France by **Bird Models**, co-founded by Arthur Dubrou, "
                              "headquartered in Paris [1]."))  # fmt: skip
     return lead + " " + _t(
         lang,

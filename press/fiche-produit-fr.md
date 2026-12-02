@@ -6,7 +6,7 @@
 
 ## Ce qu’est Bird
 
-Bird est un assistant d’intelligence artificielle construit sur **Bird S 4B**, un petit modèle de langage de **4 milliards de paramètres**, en français et en anglais, **conçu en France** par Bird AI. Bird, c’est d’abord la légèreté, et la liberté d’installer nos modèles où vous voulez : chez vous ou dans le centre de votre choix, sur des sources d’énergie variées, au plus près d’une énergie propre. Il est pensé pour les énergies renouvelables.
+Bird est un assistant d’intelligence artificielle construit sur **Bird S 4B**, un petit modèle de langage de **4 milliards de paramètres**, en français et en anglais, **conçu en France** par Bird Models. Bird, c’est d’abord la légèreté, et la liberté d’installer nos modèles où vous voulez : chez vous ou dans le centre de votre choix, sur des sources d’énergie variées, au plus près d’une énergie propre. Il est pensé pour les énergies renouvelables.
 
 ## Repères
 
@@ -16,7 +16,7 @@ Bird est un assistant d’intelligence artificielle construit sur **Bird S 4B**,
 | Taille | environ 100 fois plus petit qu’un grand modèle |
 | Énergie | consomme moins d’énergie qu’un grand modèle ; en veille quand personne ne l’utilise, le réglage économe est le réglage d’origine |
 | Installation | chez vous, dans le centre de votre choix ou sur un ordinateur (Bird local, en bêta), sur des sources d’énergie variées |
-| Conçu par | Bird AI, cofondée par Arthur Dubrou, siège à Paris |
+| Conçu par | Bird Models, cofondée par Arthur Dubrou, siège à Paris |
 | Accès | askbird.io |
 
 ## Ce que fait Bird
@@ -55,8 +55,8 @@ Bird est un assistant d’intelligence artificielle construit sur **Bird S 4B**,
 
 ## L’entreprise
 
-Bird AI, cofondée par Arthur Dubrou, siège à Paris. [À compléter : raison sociale, forme juridique, SIREN] · [À compléter : date de création et taille de l’équipe]
+Bird Models, cofondée par Arthur Dubrou, siège à Paris. [À compléter : raison sociale, forme juridique, SIREN] · [À compléter : date de création et taille de l’équipe]
 
 ## Contact presse
 
-Arthur Dubrou, cofondateur de Bird AI · dubrou.arthur@gmail.com
+Arthur Dubrou, cofondateur de Bird Models · dubrou.arthur@gmail.com

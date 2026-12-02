@@ -14,6 +14,7 @@ Slogan : « Rapprocher la puissance du besoin. » · Accroche : « Des petits mo
 
 | À dire | À éviter | Pourquoi |
 |---|---|---|
+| « Bird Models » pour l’entreprise ; « Bird » pour l’assistant ; « Bird S 4B » pour le modèle | « Bird AI » pour l’entreprise | Décision du propriétaire, 02/12/2026 : l’entreprise s’appelle Bird Models. « Bird AI Studio » reste un nom de produit. |
 | « conçu en France » | « hébergé en France », « entraîné en France », « 100 % français » | Seule la conception est établie. |
 | « pensé pour les énergies renouvelables », « conçu pour pouvoir tourner au plus près d’une énergie propre », « sur des sources d’énergie variées » | « Bird tourne à l’énergie renouvelable », « neutre en carbone », « zéro émission » | « Pensé pour » décrit une capacité de conception ; aucune certification énergétique n’est revendiquée. On ne parle jamais de l’infrastructure du service en ligne. |
 | « 4 milliards de paramètres », « environ 100 fois plus petit qu’un grand modèle » | tout autre chiffre dans le kit : énergie ou eau par requête, comparaison chiffrée avec un autre assistant, « 100 fois moins d’énergie » | Ce sont les deux seuls chiffres du kit. Pour l’énergie, dire « consomme moins d’énergie » : aucune valeur en Wh ou en mL par requête, aucune comparaison avec un autre assistant (décision du propriétaire, décembre 2026). |
@@ -23,7 +24,7 @@ Slogan : « Rapprocher la puissance du besoin. » · Accroche : « Des petits mo
 | « Bird local, en bêta fermée, sur invitation » | « Bird local disponible pour tous » | La bêta est fermée. |
 | « Bird Documents, l’API de lecture de documents, en accès anticipé sur invitation » | un prix, une limite, une performance chiffrée | Le tarif bêta est communiqué à l’ouverture de chaque accès (page askbird.io/documents). |
 | « répond vite », « pour un coût bien inférieur » | un chiffre de latence ou un prix | Aucune latence ni aucun tarif ne sont publiés. |
-| « une équipe française », « Bird AI, cofondée par Arthur Dubrou » | une taille d’équipe, des clients, des partenaires, une levée de fonds | Rien de tout cela n’est publié à ce jour. |
+| « une équipe française », « Bird Models, cofondée par Arthur Dubrou » | une taille d’équipe, des clients, des partenaires, une levée de fonds | Rien de tout cela n’est publié à ce jour. |
 | la citation d’Arthur Dubrou du communiqué, telle quelle | une autre citation, une citation retouchée | Seule cette citation est validée. |
 
 ## Ce que nous n’annonçons pas encore
@@ -36,5 +37,4 @@ Le mode sécurisé (à l’étude), le cours des actions et des indices, une lat
 - Offres et prix : [À compléter : offres et prix]
 - Entraîner Bird : [À compléter : disponibilité et conditions commerciales]
 - L’entreprise : [À compléter : raison sociale, forme juridique, SIREN] · [À compléter : date de création, taille de l’équipe] · [À compléter : biographie d’Arthur Dubrou, financement]
-- Nom de l’entreprise : le communiqué n°1 dit « Bird Models » dans son chapeau et « Bird AI » dans la citation et l’« À propos » ; le pied de page du site dit « Bird Models ». [À compléter : nom retenu par le propriétaire]
 - Planche « zone de protection » du logo : [À compléter : validation par le propriétaire de la marque] ; elle reste hors du kit jusque-là.

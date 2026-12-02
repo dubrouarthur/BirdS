@@ -130,8 +130,8 @@ MODULES: tuple[Module, ...] = (
     ),
     Module(  # Bird's own facts (birds/harness/tools/opendata/about.py): the press kit, never Wikipedia or the web
         "about_bird", PREFILL, "about",
-        "fiche officielle de Bird : qui t'a créé, Bird AI, Arthur Dubrou, contact presse",
-        "Bird's official card: who made you, Bird AI, Arthur Dubrou, press contact",
+        "fiche officielle de Bird : qui t'a créé, Bird Models, Arthur Dubrou, contact presse",
+        "Bird's official card: who made you, Bird Models, Arthur Dubrou, press contact",
         {"about": Arg("enum", True, ("bird", "company", "founder", "contact"), fr="sujet", en="subject")},
         (("qui t'a créé ?", {"about": "bird"}), ("qui est Arthur Dubrou ?", {"about": "founder"}),
          ("c'est quoi Bird AI ?", {"about": "company"}), ("who made you?", {"about": "bird"}),

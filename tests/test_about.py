@@ -1,6 +1,6 @@
 """Bird's own facts (about_bird, birds/harness/tools/opendata/about.py) and the web dead end of 02/12/2026.
 
-Live on askbird.io, « qui est Arthur Dubrou » (Bird AI's co-founder) got « je n'ai pas de fiche […] et je n'ai pas
+Live on askbird.io, « qui est Arthur Dubrou » (Bird Models' co-founder) got « je n'ai pas de fiche […] et je n'ai pas
 accès à un moteur de recherche en direct »: Bird did not know who makes it, and claimed no web search while one was
 configured (the routing had withdrawn web_search, the entity tool then asked for it). Checked here: the facts are the
 press kit's and never a brand leak, the card is served for Bird's own names only, the router's checks, the web back
@@ -80,7 +80,8 @@ def test_the_card_is_the_entity_card_marked_first_party_with_its_dated_source():
     assert w["type"] == "entity" and w["first_party"] and w["title"] == "Arthur Dubrou"
     assert w["source"]["url"] == "https://askbird.io/a-propos/presse" and w["updated"] == about.UPDATED
     assert ctx.sources == ["https://askbird.io/a-propos/presse"] and "[1]" in text
-    assert "Bird AI" in text and "Paris" in text and "Bird S 4B" in text
+    assert "Bird Models" in text and "Paris" in text and "Bird S 4B" in text
+    assert "Bird AI" not in text  # the company is Bird Models (owner, 02/12/2026); « Bird AI » is only an alias
     en = _ctx("en")
     TOOLS["about_bird"]({"about": "company"}, en)
     assert en.step_info["widget"]["url"] == "https://askbird.io/a-propos/en/press"
@@ -192,12 +193,12 @@ def test_after_a_failed_search_saying_so_is_not_sent_back_to_the_same_engines(tm
 
 
 def test_qui_est_arthur_dubrou_shows_birds_card_and_withdraws_the_web(tmp_path):
-    llm = FakeClient(["**Arthur Dubrou** est le cofondateur de Bird AI, siège à Paris [1]."])
+    llm = FakeClient(["**Arthur Dubrou** est le cofondateur de Bird Models, siège à Paris [1]."])
     agent = Agent(llm, Tok(), Config(workspace=tmp_path), search=StaticBackend([]), http=httpx.Client())
     run = agent.run("Qui est Arthur Dubrou ?")
     assert run.steps[0].tool == "about_bird" and run.steps[0].info["widget"]["first_party"]
     sent = json.loads(llm.prompts[0])
-    assert "Fiche officielle de Bird AI" in str(sent["messages"])
+    assert "Fiche officielle de Bird Models" in str(sent["messages"])
     assert "web_search" not in sent["tools"]  # the card answers: no search for Bird's own facts
 
 
@@ -243,7 +244,7 @@ def test_the_demo_answer_is_written_from_the_card(lang):
     TOOLS["about_bird"]({"about": "founder"}, ctx)
     w = ctx.step_info["widget"]
     text, titles = opendata_demo.answer("about_bird", [w], [], {}, lang)
-    assert "Arthur Dubrou" in text and "Bird AI" in text and "Paris" in text and "[1]" in text
+    assert "Arthur Dubrou" in text and "Bird Models" in text and "Paris" in text and "[1]" in text
     assert list(titles) == [w["source"]["url"]]
     assert scoring.brand_violation(text) is None
 

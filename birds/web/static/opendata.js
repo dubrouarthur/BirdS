@@ -52,12 +52,12 @@ export const OPENDATA_STRINGS = {
     "ent.extract": "Extrait de Wikipédia",
     "ent.facts": "Données Wikidata",
     "ent.own.title": "Fiche officielle",
-    "ent.own.more": "Lire la page presse de Bird AI",
+    "ent.own.more": "Lire la page presse de Bird Models",
     "ent.own.source": "Source :",
     "ent.own.date": "à jour du {date}",
     "ask.own.can": "Que sait faire Bird ?",
     "ask.own.install": "Où peut-on installer Bird ?",
-    "ask.own.news": "Actualités récentes sur Bird AI",
+    "ask.own.news": "Actualités récentes sur Bird Models",
     "ent.image": "Image",
     "ten.title": "Appels d'offres publics",
     "ten.count": "{n} avis publiés depuis le {since}",
@@ -178,12 +178,12 @@ export const OPENDATA_STRINGS = {
     "ent.extract": "From Wikipedia",
     "ent.facts": "Wikidata facts",
     "ent.own.title": "Official card",
-    "ent.own.more": "Read Bird AI's press page",
+    "ent.own.more": "Read Bird Models' press page",
     "ent.own.source": "Source:",
     "ent.own.date": "as of {date}",
     "ask.own.can": "What can Bird do?",
     "ask.own.install": "Where can Bird be installed?",
-    "ask.own.news": "Recent news about Bird AI",
+    "ask.own.news": "Recent news about Bird Models",
     "ent.image": "Image",
     "ten.title": "Public tenders",
     "ten.count": "{n} notices published since {since}",
@@ -1141,16 +1141,16 @@ function renderEntity(w) {
     box.dataset.img = "failed";
     credit?.remove();
   });
-  // Bird's own card (about_bird): Bird AI's press page and its official text, dated; no encyclopedia licence
+  // Bird's own card (about_bird): Bird Models' press page and its official text, dated; no encyclopedia licence
   const own =
     w.first_party &&
     h(
       "footer",
       { class: "widget-source od-source" },
       h("span", { text: `${tt("ent.own.source")} ` }),
-      ext(w.source?.url, w.source?.label || "Bird AI"),
+      ext(w.source?.url, w.source?.label || "Bird Models"),
       " (",
-      ext(w.license?.url, w.license?.label || "Bird AI"),
+      ext(w.license?.url, w.license?.label || "Bird Models"),
       ")",
       w.updated &&
         h("span", {

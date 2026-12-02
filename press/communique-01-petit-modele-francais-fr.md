@@ -26,7 +26,7 @@ Réagir, c’est aussi prouver. Chaque changement de modèle ou de réglage est 
 
 > « On nous a habitués à croire qu’une IA performante devait être gigantesque. Nous pensons l’inverse : la bonne IA est celle qui a la bonne taille pour la tâche, et qui peut tourner sur une énergie propre, produite près de chez nous. Bird est petit par conviction. »
 >
-> Arthur Dubrou, cofondateur de Bird AI
+> Arthur Dubrou, cofondateur de Bird Models
 
 **Disponibilité.** Bird est accessible sur askbird.io.
 
@@ -34,8 +34,8 @@ Réagir, c’est aussi prouver. Chaque changement de modèle ou de réglage est 
 
 ## À propos de Bird
 
-Cofondée par Arthur Dubrou, Bird AI est une équipe française qui conçoit des petits modèles de langage pour de vrais usages. Son premier modèle, Bird S 4B, est conçu en France, léger, et peut être installé là où ses utilisateurs le décident, sur des sources d’énergie variées. Siège : Paris. Rapprocher la puissance du besoin : on change le monde, une étape à la fois.
+Cofondée par Arthur Dubrou, Bird Models est une équipe française qui conçoit des petits modèles de langage pour de vrais usages. Son premier modèle, Bird S 4B, est conçu en France, léger, et peut être installé là où ses utilisateurs le décident, sur des sources d’énergie variées. Siège : Paris. Rapprocher la puissance du besoin : on change le monde, une étape à la fois.
 
 ## Contact presse
 
-Arthur Dubrou, cofondateur de Bird AI · dubrou.arthur@gmail.com
+Arthur Dubrou, cofondateur de Bird Models · dubrou.arthur@gmail.com

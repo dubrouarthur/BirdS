@@ -6,7 +6,7 @@
 
 ## What Bird is
 
-Bird is an AI assistant built on **Bird S 4B**, a small language model with **4 billion parameters**, working in French and English, **designed in France** by Bird AI. Bird is lightness, first, and the freedom to install our models wherever you want: on your premises or in the data centre of your choice, on varied energy sources, as close as possible to clean energy. It is designed for renewable energy.
+Bird is an AI assistant built on **Bird S 4B**, a small language model with **4 billion parameters**, working in French and English, **designed in France** by Bird Models. Bird is lightness, first, and the freedom to install our models wherever you want: on your premises or in the data centre of your choice, on varied energy sources, as close as possible to clean energy. It is designed for renewable energy.
 
 ## Key facts
 
@@ -16,7 +16,7 @@ Bird is an AI assistant built on **Bird S 4B**, a small language model with **4 
 | Size | about 100 times smaller than a large model |
 | Energy | uses less energy than a large model; idle when nobody uses it, the frugal setting is the default |
 | Installation | on your premises, in the data centre of your choice or on a computer (Bird local, in beta), on varied energy sources |
-| Made by | Bird AI, co-founded by Arthur Dubrou, headquartered in Paris |
+| Made by | Bird Models, co-founded by Arthur Dubrou, headquartered in Paris |
 | Access | askbird.io |
 
 ## What Bird does
@@ -55,8 +55,8 @@ Bird is an AI assistant built on **Bird S 4B**, a small language model with **4 
 
 ## The company
 
-Bird AI, co-founded by Arthur Dubrou, headquartered in Paris. [To be completed: legal name, legal form, SIREN] · [To be completed: founding date and team size]
+Bird Models, co-founded by Arthur Dubrou, headquartered in Paris. [To be completed: legal name, legal form, SIREN] · [To be completed: founding date and team size]
 
 ## Press contact
 
-Arthur Dubrou, co-founder of Bird AI · dubrou.arthur@gmail.com
+Arthur Dubrou, co-founder of Bird Models · dubrou.arthur@gmail.com

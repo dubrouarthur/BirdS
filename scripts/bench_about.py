@@ -1,10 +1,10 @@
 """Bird's own facts family of the trigger bench (scripts/trigger_bench.py) and of the router dataset (router_data.py).
 
-- ``ABOUT_YES``: (ask, the about_bird subject): who made Bird, Bird AI, Bird Models, Bird S 4B, Arthur Dubrou, the
+- ``ABOUT_YES``: (ask, the about_bird subject): who made Bird, Bird Models (the company) and its alias Bird AI, Bird S 4B, Arthur Dubrou, the
   press contact, FR and EN, with capitals, lowercase and the live wording of 02/12/2026 (« qui est Arthur Dubrou »);
 - ``ABOUT_NO``: the look-alikes that must never get Bird's card: another Arthur, another founder (« qui est le
   fondateur de Mistral ? »), another « Bird » (a bird, the film, the scooter company, Twitter's bird), « who made you
-  cry », writing to or about Arthur Dubrou or Bird AI (the user's text), what Bird can do (a capability question);
+  cry », writing to or about Arthur Dubrou or Bird Models (the user's text), what Bird can do (a capability question);
 - ``ABOUT_ROUTER_YES``: clear asks the parser does not read (router-only).
 """
 
@@ -48,10 +48,16 @@ ABOUT_YES = [
     ("what is Bird AI?", "company"),
     ("who founded Bird AI?", "company"),
     ("Bird AI founders", "company"),
+    ("qui a fondé Bird Models ?", "company"),
+    ("what is Bird Models?", "company"),
+    ("who founded Bird Models?", "company"),
+    ("où est le siège de Bird Models ?", "company"),
     ("c'est quoi Bird S 4B ?", "bird"),
     ("contact presse de Bird", "contact"),
     ("contact presse Bird AI", "contact"),
     ("press contact for Bird AI", "contact"),
+    ("contact presse Bird Models", "contact"),
+    ("press contact for Bird Models", "contact"),
     ("Bird's press contact", "contact"),
 ]
 
@@ -99,6 +105,9 @@ ABOUT_NO = [
     "fais une présentation sur Bird AI",
     "rédige un communiqué de presse sur Bird AI",
     "write a LinkedIn post about Bird AI",
+    "write a LinkedIn post about Bird Models",
+    "rédige un communiqué de presse sur Bird Models",
+    "traduis en anglais : Bird Models est une équipe française",
     "traduis en anglais : Bird AI est une équipe française",
     "réponds à Arthur Dubrou que je suis d'accord",
     # what Bird can do, how it works: a capability question, not the company card

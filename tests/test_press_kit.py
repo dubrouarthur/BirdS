@@ -303,7 +303,7 @@ def test_the_only_quote_is_arthur_dubrous():
         assert quotes in ([], [_norm(QUOTE_FR)], [_norm(QUOTE_EN)]), name
         assert len(re.findall(r"^>", md, re.M)) in (0, 3), name  # the quote, a blank line, the signature
         for sig in re.findall(r"^> ([^«“\n].+)$", md, re.M):
-            assert sig in ("Arthur Dubrou, cofondateur de Bird AI", "Arthur Dubrou, co-founder of Bird AI"), sig
+            assert sig in ("Arthur Dubrou, cofondateur de Bird Models", "Arthur Dubrou, co-founder of Bird Models"), sig
     for lang in PAGES:
         main = _kit_block(lang)
         assert len(re.findall(r"<blockquote\b", main)) == 1

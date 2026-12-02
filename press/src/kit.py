@@ -40,12 +40,12 @@ DOCS = {  # name -> (zip folder, lang)
 }
 RIGHTS_FR = (
     "Textes et visuels : reproduction autorisée pour un usage éditorial consacré à Bird, avec la mention « Bird ». "
-    "Le nom Bird et les logos sont des signes distinctifs de Bird AI : usage éditorial uniquement, sans modification, "
+    "Le nom Bird et les logos sont des signes distinctifs de Bird Models : usage éditorial uniquement, sans modification, "
     "n’impliquant ni partenariat ni approbation."
 )
 RIGHTS_EN = (
     "Texts and visuals: reproduction allowed for editorial use about Bird, credited “Bird”. The Bird name and logos are "
-    "distinctive signs of Bird AI: editorial use only, unmodified, implying no partnership or endorsement."
+    "distinctive signs of Bird Models: editorial use only, unmodified, implying no partnership or endorsement."
 )
 README = f"""Kit presse Bird / Bird press kit · askbird.io
 
@@ -92,7 +92,7 @@ def entries() -> list[tuple[str, Path | bytes, str, str]]:
                 (f"{folder}/{name}.md", md, "Texte presse (Markdown, à reprendre)", "Bird")]
     for p in sorted((PRESS / "logos" / "svg").glob("*.svg")) + sorted((PRESS / "logos" / "png").glob("*.png")):
         bg = "fond clair / light background" if "dark-on-light" in p.name else "fond sombre / dark background"
-        out.append((f"logos/{p.suffix[1:]}/{p.name}", p, f"Logo, {bg}", "Bird AI, usage éditorial sans modification"))
+        out.append((f"logos/{p.suffix[1:]}/{p.name}", p, f"Logo, {bg}", "Bird Models, usage éditorial sans modification"))
     for p in sorted((PRESS / "visuals").glob("*.png")):
         use = "Image de partage / Share image" if "og-" in p.name else "Visuel d’en-tête, illustration dessinée / Header visual, drawn illustration"
         out.append((f"visuels/{p.name}", p, use, "Bird"))
