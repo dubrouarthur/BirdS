@@ -1975,7 +1975,8 @@ ol.cv-list > li::before {
   font-size: 15px;
 }
 .cv-doc.is-narrow .cv-a4-cover {
-  min-block-size: 70vh;
+  min-block-size: 56vh;
+  justify-content: center;
 }
 .cv-doc.is-narrow .cv-a4-head,
 .cv-doc.is-narrow .cv-a4:not(.cv-a4-cover) .cv-a4-foot {
@@ -1984,8 +1985,8 @@ ol.cv-list > li::before {
 
 /* cover page, compact head, letter */
 .cv-a4-cover {
-  justify-content: flex-end;
-  padding-block-end: 24cqi;
+  justify-content: flex-start;
+  padding-block-start: 34cqi; /* the title a quarter down the page, where the .docx cover puts it */
 }
 .cv-cover-in {
   padding-inline-start: 4cqi;
@@ -2010,10 +2011,10 @@ ol.cv-list > li::before {
   margin-block-end: 0.6em;
 }
 .cv-a4-cover.has-hero {
-  justify-content: flex-start;
+  padding-block-start: 7.5cqi;
 }
 .cv-a4-cover.has-hero .cv-doc-hero {
-  margin-block-end: auto; /* the picture at the top of the page, the title block where it always is */
+  margin-block-end: 0; /* the picture at the top of the page, the title right under it, as in the .docx */
 }
 .cv-a4-cover.has-hero .cv-cover-in {
   margin-block-start: 6cqi;
@@ -2626,7 +2627,7 @@ ol.cv-list > li::before {
   }
   html.cv-printing .cv-print-doc .cv-a4-cover {
     min-block-size: 250mm;
-    padding-block-end: 40mm;
+    padding-block-start: 55mm;
     break-after: page;
     background: none;
   }

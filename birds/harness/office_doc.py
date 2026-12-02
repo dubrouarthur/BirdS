@@ -219,8 +219,6 @@ def _cover_page(doc, title: str, subtitle: str, cover: Media | None, logo: Media
         par = _picture(doc, logo, min(4.5, 1.6 * logo.ratio))
         par.alignment = WD_ALIGN_PARAGRAPH.LEFT
         par.paragraph_format.space_after = Pt(30)
-    else:
-        doc.add_paragraph().paragraph_format.space_after = Pt(60)
     if cover is not None:
         data = cropped(cover, 16 / 9)
         _picture(doc, cover, _TEXT_CM, data).paragraph_format.space_after = Pt(4)
@@ -228,8 +226,8 @@ def _cover_page(doc, title: str, subtitle: str, cover: Media | None, logo: Media
             par = doc.add_paragraph(style="Caption")
             par.add_run(("Photo : " if lang != "en" else "Photo: ") + cover.credit)
             par.paragraph_format.space_after = Pt(30)
-    else:
-        doc.add_paragraph().paragraph_format.space_after = Pt(120)
+    else:  # the title a quarter down the page, as on the canvas cover (never in the bottom half)
+        doc.add_paragraph().paragraph_format.space_after = Pt(110 if logo is not None else 150)
     par = doc.add_paragraph(title, style="Title")
     for run in par.runs:
         run.font.size = Pt(32 if len(title) <= 50 else 26)
