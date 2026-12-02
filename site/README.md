@@ -1,7 +1,7 @@
 # Site corporate Bird Models
 
 Site statique (HTML, CSS, ~4 Ko de JavaScript), sans framework ni étape de build.
-Aucune requête externe : polices système, images locales, pas de traceur.
+Aucune requête externe : polices auto-hébergées (woff2), images locales, pas de traceur.
 
 ## Arborescence
 
@@ -15,7 +15,7 @@ site/
 ├── securite.html       Sécurité, par conception (FR)
 ├── en/                 Version anglaise (index, training, approach, research, safety, footprint = « Frugality »)
 ├── config.js           URL du bouton « Essayer Bird » et adresse de contact
-├── assets/             site.css, site.js, images WebP (img/app/ : captures de l'application, claire et sombre), favicon, marque
+├── assets/             site.css, site.js, fonts/ (woff2 + licences OFL), images WebP (img/app/ : captures de l'application, claire et sombre), img/grain.svg, favicon, marque
 ├── vercel.json         URL propres + en-têtes de sécurité (CSP stricte)
 ├── .vercelignore       Exclut COPY.md, ce README (et un éventuel screenshots/) du déploiement
 └── COPY.md             Texte de référence (non publié)
@@ -27,7 +27,34 @@ site/
 2. **Adresse de contact (facultatif)** : aucune adresse n'est publiée par défaut (`CONTACT_EMAIL: ""` dans `config.js`) ; la section Contact, le lien « Contact » des menus et les boutons « Nous écrire » / « Parler de votre projet » (`data-contact-only`, cachés par `hidden`) restent alors invisibles : aucun lien ne promet d'écrire sans le permettre. Renseigner `CONTACT_EMAIL` avec une adresse réelle : le script les affiche sur les 8 pages et les fait ouvrir un mail (liens `data-contact`, et `data-contact-href` pour les boutons avec objet). Ne jamais publier d'adresse inventée.
 3. **Poids affiché en pied de page** : chaque page affiche son propre poids. Si une page change, remesurer et mettre à jour son pied de page.
    Méthode : charger la page dans Chromium (1440 px, cache désactivé), faire défiler jusqu'en bas pour charger toutes les images, additionner la taille des fichiers reçus, puis ajouter la favicon (`assets/favicon.svg`, que Chromium sans interface ne demande pas). 1 Ko = 1 000 octets. Le chiffre « compressé » est la même somme avec les fichiers texte (HTML, CSS, JS, SVG) compressés en gzip niveau 9 ; les images WebP sont comptées telles quelles.
-   Valeurs actuelles (thème clair, 1440 px) : accueil FR **436 Ko** (13 requêtes, 345 Ko compressé) ; accueil EN 435 KB (13) ; Entraîner Bird 91 Ko (5) ; Train Bird 91 KB (5) ; Notre démarche 89 Ko (5) ; Sobriété 144 Ko (7, 68 Ko compressé) ; Our approach 88 KB (5) ; Frugality 143 KB (7) ; Recherche 93 Ko (5) ; Sécurité 93 Ko (5) ; Research 92 KB (5) ; Safety 93 KB (5).
+   Valeurs actuelles (thème clair, 1440 px, décembre 2026, polices comprises) : accueil FR **471 Ko** (16 requêtes, 394 Ko compressé) ; accueil EN 469 KB (16) ; Entraîner Bird 143 Ko (8) ; Train Bird 142 KB (8) ; Notre démarche 141 Ko (8) ; Our approach 140 KB (8) ; Sobriété 196 Ko (10, 131 Ko compressé) ; Frugality 195 KB (10) ; Recherche 139 Ko (7) ; Sécurité 139 Ko (7) ; Research 138 KB (7) ; Safety 138 KB (7).
+   Les polices woff2 sont déjà compressées : elles comptent telles quelles, comme les images.
+
+## Système visuel
+
+Minimalisme éditorial : peu d'éléments, beaucoup d'espace, des filets de 1 px entre les sections.
+
+- **Deux fonds.** Galerie claire et obsidienne, en jetons CSS sur `:root` (`--bird-bg-canvas` #FAFAFC, `--bird-bg-surface` #FFFFFF,
+  `--bird-text-primary` #0D0D10, `--bird-text-secondary` #52525B, `--bird-border-subtle` #E4E4E7, `--bird-accent-primary` #1D4ED8 ;
+  `--bird-dark-canvas` #0D0D10, `--bird-dark-surface` #141418, `--bird-dark-text` #FFFFFF, `--bird-dark-muted` #A1A1AA,
+  `--bird-dark-border` #27272A, `--bird-dark-accent` #93C5FD). En thème clair, les sections `.on-dark` passent en obsidienne
+  (lumière diffuse et grain fin, `img/grain.svg`) ; en thème sombre, toute la page est en obsidienne. Règle 60/30/10 :
+  fond, texte, accent bleu réservé aux liens et aux barres de Bird.
+- **Typographie.** Titres en Plus Jakarta Sans 600/700 (interlettrage −0,025 à −0,03 em, `text-wrap: balance`), texte en
+  DM Sans 15-16 px, interligne 1,55, 70 caractères au plus. Chiffres en `tabular-nums`. Surtitres en 12 px, texte simple,
+  séparés par `·` ou `/` : jamais de pastille ni de badge coloré.
+- **Polices auto-hébergées** (`assets/fonts/`, CSP `font-src 'self'`) : versions variables Fontsource, sous-ensembles latin
+  et latin étendu seulement, `font-display: swap`, les deux fichiers latins préchargés. Licences : `OFL-PlusJakartaSans.txt`,
+  `OFL-DMSans.txt` (SIL OFL 1.1). Les URL de `site.css` sont relatives (`fonts/…`) : elles marchent aussi sous `/a-propos/`.
+- **Marque.** Symbole officiel en `currentColor` (blanc sur obsidienne, #0D0D10 sur clair), espace libre d'au moins la moitié
+  de sa hauteur, mot-symbole « Bird ». Slogan « Rapprocher la puissance du besoin. » ; piliers « Sobre et efficace · Made in
+  France · Souverain et durable ».
+- **Composants.** Bouton principal #0D0D10 / texte blanc (inversé sur obsidienne), 8 px de rayon ; bouton secondaire blanc,
+  filet #E4E4E7 ; cartes à filet de 1 px, 12 px de rayon, sans ombre lourde, jamais de carte dans une carte. En-tête en trois
+  zones : mot-symbole, quatre liens, « Essayer Bird » ; les autres pages et la langue sont dans le menu mobile et le pied de
+  page, avec le bouton de thème.
+- **Interdits.** Dégradés néon, halos de texte, points qui pulsent, bordures gauches épaisses et colorées, préfixes de
+  pseudo-code, scores inventés.
 
 ## Déployer sur Vercel
 
