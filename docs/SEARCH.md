@@ -27,8 +27,9 @@ web_search(query, recency?, alt_query?)
      4. Wikipédia : copie Kiwix (BIRD_KIWIX_URL) → API Action → API REST → Wikimedia Enterprise
 ```
 
-Sans clé Brave, ou avec `BIRD_SEARCH_PRIMARY=searxng` (retour arrière sans redéploiement de code), SearXNG repasse
-devant Brave. Les titres de l'actualité (`news`, brief du matin) gardent leur ordre : les sources gratuites d'abord
+**Ordre par défaut (décision du propriétaire, 02/12/2026 : « Brave doit rester secondaire ») : SearXNG d'abord, Brave
+seulement en secours payant** (réponse faible, vide ou panne de SearXNG), plafonné par `BIRD_BRAVE_MONTHLY_CAP`.
+`BIRD_SEARCH_PRIMARY=licensed` met Brave devant (sans redéploiement de code). Les titres de l'actualité (`news`, brief du matin) gardent leur ordre : les sources gratuites d'abord
 (SearXNG), Brave News seulement quand elles ne trouvent rien de frais.
 
 On passe au niveau suivant sur une erreur, une liste vide **ou une réponse faible** : moins de 3 résultats, moins de
