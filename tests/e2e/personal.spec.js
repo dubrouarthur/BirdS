@@ -1,5 +1,5 @@
 // ChatGPT-level basics in the browser, on the demo server:
-//   .venv/bin/python scripts/serve.py --demo --port 9231 &
+//   BIRD_RATE_LIMIT=0 .venv/bin/python scripts/serve.py --demo --port 9231 &  (it sends ~10 requests per config)
 //   BIRD_URL=http://127.0.0.1:9231/ SHOTS=/tmp/shots node tests/e2e/personal.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks:
