@@ -428,8 +428,8 @@ figcaption {
   }
   .js .nav {
     position: absolute;
-    left: calc(-1 * var(--gutter));
-    right: calc(-1 * var(--gutter));
+    left: 0; /* .bar est aussi le .wrap : le panneau couvre toute la largeur, gouttière comprise */
+    right: 0;
     top: 100%;
     padding: 0.25rem var(--gutter) 1rem;
     background: var(--bg);
