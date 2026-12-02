@@ -35,6 +35,7 @@ import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, docume
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
+import bench_draw  # noqa: E402  (Bird's drawings: illustrations, scenes, logo sketches; edits of the drawing shown)
 import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
 import bench_grounding  # noqa: E402  (research before writing: a deck or a document about something real)
@@ -1513,6 +1514,32 @@ def about_cross_no() -> list[str]:
     return out
 
 
+DRAW_ASKS = {q for q, _ in bench_draw.DRAW_YES}  # a drawing asked in another family's "no" (« dessine-moi un mouton »)
+
+
+def draw_alone(item) -> bool:
+    """A drawing asked goes to the drawing tool alone: the parsers' decision holds draw_scene and no other module
+    (no pictures from the web, no chart, no map)."""
+    from birds.harness import router
+
+    q = item[0]
+    return router.regex_decision(q, lang=bench_draw._lang(q)).tools() == ["draw_scene"]
+
+
+def draw_cross_no() -> list[str]:
+    """Every "no" and every ask of the other families (a formula, a chart, a canvas page or diagram, a map): no
+    drawing card."""
+    out = about_cross_no()
+    seen = set(out)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_plot.PLOT_YES + CHART_YES + CHART_YES2 + CANVAS_YES
+             + bench_about.ABOUT_YES + bench_person.PRIVATE_YES]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
 def bench(name: str, yes: list[str], no: list[str], fn, touched=None) -> tuple[int, int]:
     miss = [q for q in yes if not fn(q)]
     false = [q for q in no if (touched or fn)(q)]
@@ -1714,6 +1741,20 @@ if __name__ == "__main__":
         ("plot", bench_plot.PLOT_YES, bench_plot.PLOT_NO, bench_plot.started, bench_plot.touched),
         ("plot_vs_chart", bench_plot.PLOT_YES, [], plot_not_chart),
         ("plot_cross", [], plot_cross_no(), bench_plot.touched),
+        # Bird's drawings (scripts/bench_draw.py): an illustration, a scene, a card, a logo sketch; never a formula
+        # (plot_function), figures (make_chart), a process (canvas diagram), code, a photo, a brand or a real person
+        ("draw", bench_draw.DRAW_YES, bench_draw.DRAW_NO, bench_draw.started, bench_draw.touched),
+        ("draw_alone", bench_draw.DRAW_YES, [], draw_alone),
+        ("draw_vs_plot", [], [q for q in [q for q, _ in bench_plot.PLOT_YES] + bench_plot.PLOT_NO
+                              if q not in DRAW_ASKS], bench_draw.touched),
+        ("draw_vs_chart", [], [q if isinstance(q, str) else q[0] for q in CHART_YES + CHART_YES2], bench_draw.touched),
+        ("draw_vs_diagram", [], [q for q, _ in CANVAS_YES], bench_draw.touched),
+        # the router's veto keeps the look-alikes away even when the model picks the drawing tool
+        ("draw_veto", bench_draw.DRAW_YES + bench_draw.DRAW_ROUTER_YES, bench_draw.DRAW_NO, bench_draw.not_vetoed,
+         lambda q: not bench_draw.vetoed(q)),
+        # a change to the drawing shown, read and applied (continuity); an ordinary reply after it is no change
+        ("draw_edit", bench_draw.DRAW_EDIT, bench_draw.EDIT_NO, bench_draw.edited, bench_draw.edit_false),
+        ("draw_cross", [], [q for q in draw_cross_no() if q not in DRAW_ASKS], bench_draw.touched),
         # identifiers to verify (scripts/bench_identifier.py): an IBAN, a VAT number, a SIREN or SIRET
         ("identifier", bench_identifier.IDENT_YES, bench_identifier.IDENT_NO, bench_identifier.started,
          bench_identifier.touched),

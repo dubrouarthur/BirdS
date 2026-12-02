@@ -19,6 +19,7 @@ import { dataCardText, renderDataCard } from "./datakit.js"; // data analysis ho
 import { OPENDATA_RENDER, opendataAsks, opendataText, useMapFrame } from "./opendata.js"; // open data
 import { FINANCE_RENDER, quoteText } from "./finance.js"; // markets: the quote card
 import { PLOT_RENDER, plotText } from "./plot.js"; // the scientific graph (plot_function)
+import { DRAW_RENDER, drawText } from "./draw.js"; // Bird's drawings (draw_scene)
 import { ROUTE_RENDER, routeAsks, routeText, useRouteMap } from "./route.js"; // road routes: the route card
 import { IDENT_RENDER, identifierAsks, identifierText } from "./identifier.js"; // identifiers: the verification card
 import { WATER_RENDER, waterAsks, waterText } from "./water.js"; // tap water: the sanitary-check card
@@ -2490,6 +2491,7 @@ export function widgetAsks(w) {
       return plain(briefAsks(w));
     case "identifier":
       return plain(identifierAsks(w));
+    case "draw": // the drawing's next steps (birds/harness/draw.py asks): each re-draws the next version
     case "plot": // the grapher's asks (tools/opendata/plot.py), as the quote's
     case "quote":
       return plain(w.asks); // written by the tool (tools/opendata/finance.py _asks)
@@ -2545,6 +2547,7 @@ const RENDER = {
   ...OPENDATA_RENDER, // open data (opendata.js)
   ...FINANCE_RENDER, // markets (finance.js)
   ...PLOT_RENDER, // the scientific graph (plot.js)
+  ...DRAW_RENDER, // Bird's drawings (draw.js)
   ...ROUTE_RENDER, // road routes (route.js)
   ...IDENT_RENDER, // identifiers (identifier.js)
   ...WATER_RENDER, // tap water (water.js)
@@ -2619,6 +2622,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(quoteText(w)); // markets (finance.js)
     } else if (w.type === "plot") {
       out.push(plotText(w)); // the scientific graph (plot.js)
+    } else if (w.type === "draw") {
+      out.push(drawText(w)); // Bird's drawings (draw.js)
     } else if (w.type === "brief") {
       out.push(briefText(w, markdown)); // the morning brief (brief.js)
     } else if (w.type === "identifier") {

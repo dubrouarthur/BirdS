@@ -134,6 +134,22 @@ class Message(BaseModel):
     memo: str | None = Field(default=None, max_length=4000)  # compact record of the tools of that turn
     interrupted: bool = False  # the answer was stopped or cut by max_tokens: marked as such in the history
     chart: ChartIn | None = None  # the chart that answer showed (data for the harness, never for the model)
+    # the drawing that answer showed ({scene, version, history}: birds/harness/draw.previous_drawing checks it again),
+    # sent back so « ajoute un soleil » makes its next version; data for the harness, never for the model
+    drawing: dict | None = None
+
+    @field_validator("drawing", mode="before")
+    @classmethod
+    def _drawing_or_nothing(cls, value):
+        """A drawing of another shape, or too large (20 versions of 24 shapes stay far below 64 KB), is dropped."""
+        import json as _json
+
+        if not isinstance(value, dict):
+            return None
+        try:
+            return value if len(_json.dumps(value)) <= 64_000 else None
+        except (TypeError, ValueError):
+            return None
 
     @field_validator("chart", mode="wrap")
     @classmethod

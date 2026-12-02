@@ -795,6 +795,15 @@ class DemoBackend:
         prev_chart = None if request.attachments else chartedit.previous_chart(request.messages[:-1])
         if prev_chart is not None and chartedit.edit_ask(own_words(last), prev_chart):
             return run.scenario_chart_edit(prev_chart)  # a change to the chart just shown: its next version
+        from birds.harness import draw as _draw
+        from birds.harness.tools.draw import _restore
+
+        prev_draw = None if request.attachments else _draw.previous_drawing(request.messages[:-1])
+        if prev_draw is not None:  # a change to the drawing just shown: its next version (birds/harness/draw.py)
+            from birds.harness import draw_intents
+
+            if draw_intents.edit(own_words(last), prev_draw["scene"]) is not None or _restore(last, prev_draw):
+                return run.scenario_draw_edit(prev_draw)
         from birds.web import demo_modules  # deep research, calculator, the user's modules: the real code
 
         if demo_modules.research_match(last, request):
@@ -1404,7 +1413,8 @@ class _DemoRun:
     def _last(self) -> str:
         return next((m["content"] for m in reversed(self.req.messages) if m["role"] == "user"), "")
 
-    def _widget_step(self, tool: str, args: dict, words: str = "", now=None, charts: list | None = None):
+    def _widget_step(self, tool: str, args: dict, words: str = "", now=None, charts: list | None = None,
+                     ctx_extra: dict | None = None):
         from types import SimpleNamespace
 
         from birds.harness import guard
@@ -1418,7 +1428,7 @@ class _DemoRun:
         self.ctx.emit(step_event(index, tool, args, "running", info={"auto": True}))
         self.pause(0.8)
         try:
-            text, info, sources = run_tool(tool, args, self.lang, charts)
+            text, info, sources = run_tool(tool, args, self.lang, charts, **(ctx_extra or {}))
             error = None
         except (guard.ToolError, guard.Blocked) as e:
             text, info, sources, error = f"Error: {e}", {}, [], str(e)
@@ -1543,12 +1553,25 @@ class _DemoRun:
         words = self._last()
         intent = self.followup or next(i for i in opendata_intents.merge(intents.detect(words), words) if i.args)
         charts: list = []
-        widgets, urls, info = self._widget_step(intent.tool, intent.args, words, charts=charts)
+        extra = {"request": words} if intent.tool == "draw_scene" else None  # a drawing: the user's own words
+        widgets, urls, info = self._widget_step(intent.tool, intent.args, words, charts=charts, ctx_extra=extra)
         text, titles = opendata_demo.answer(intent.tool, widgets, charts, info, self.lang)
         shown = [w for w in widgets if w.get("type") != "event"]
         missing = not shown and not charts  # not in the recording: what the demo does hold, one click away
         self.finish(text, sources=self._sources(urls, titles), widgets=shown, charts=charts,
                     next_steps=opendata_demo.recorded_asks(intent.tool, self.lang) if missing else None)  # fmt: skip
+
+    def scenario_draw_edit(self, prev: dict) -> None:
+        """A change to the drawing just shown (« ajoute un soleil », « mets-le en bleu »): the real drawing tool on the
+        scene the app sent back, so its next version is the same as live (birds/harness/tools/draw.py)."""
+        from . import opendata_demo
+
+        words = self._last()
+        args = {"subject": words[:80], "edit": "change"}
+        widgets, urls, info = self._widget_step("draw_scene", args, words,
+                                                ctx_extra={"request": words, "prev_drawing": prev})  # fmt: skip
+        text, _ = opendata_demo.answer("draw_scene", widgets, [], info, self.lang)
+        self.finish(text, widgets=[w for w in widgets if w.get("type") != "event"])
 
     def scenario_brief(self) -> None:
         from . import brief_demo  # the morning brief on recorded answers (birds/web/brief_demo.py)

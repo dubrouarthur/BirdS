@@ -1310,6 +1310,46 @@ class Agent:
             return None
         return prev, hint
 
+    def _draw_edit(self, req: str, history, plan, attached: bool):
+        """The drawing call when this request changes the drawing of the previous answer (« ajoute un soleil »,
+        « mets-le en bleu », « plus grand », « reviens à la version 2 »), else None. Router on: the router decides
+        (draw_scene chosen), or, when it chose nothing, every word of the request reads as a change to the drawing
+        (draw.parse_edit: the hint prefills, as for a chart). Router off: the parser alone."""
+        if attached or not history or "draw_scene" not in self._allowed():
+            return None
+        from birds.harness import draw as D
+        from birds.harness import draw_intents as DI
+        from birds.harness.tools.draw import _restore
+
+        prev = D.previous_drawing(history)
+        if prev is None:
+            return None
+        ops = DI.edit(req, prev["scene"])
+        back = _restore(req, prev)
+        subject = DI.subject_of(req) or req[:80]
+        if plan.active:
+            c = plan.decision.get("draw_scene")
+            if c is not None:
+                return intents.Intent("draw_scene", dict(c.args))
+            if plan.decision.modules or (ops is None and back is None):
+                return None
+        elif ops is None and back is None:
+            return None
+        return intents.Intent("draw_scene", {"subject": subject, "edit": "change"})
+
+    def _drawer(self, cfg) -> dict | None:
+        """The composer's model for a drawing (birds/harness/tools/draw.py): the router's structured-output form;
+        None when the router is off for this endpoint (the scene is then made from the user's words alone)."""
+        from birds.harness import router
+
+        try:
+            mode, kind = router.resolve_mode(cfg, self.llm, deadline=time.monotonic() + 3.0)
+        except Exception:  # noqa: BLE001 - the rules then
+            return None
+        if mode == "regex":
+            return None
+        return {"llm": self.llm, "tok": self.tok, "structured": kind, "cache_salt": getattr(cfg, "cache_salt", None)}
+
     def _offered(self, withdrawn: set[str]) -> set[str]:
         return {t["function"]["name"] for t in self.tools if t["function"]["name"] not in withdrawn}
 
@@ -1711,6 +1751,10 @@ class Agent:
                     routed.add("make_chart")  # the chart shown is changed, not drawn again from scratch
                 # else « mets ça en graphique » after a chart: both tools offered, the model decides
                 messages[-1]["content"] += chartedit.note(prev_chart, run.lang)
+            # ---- a change to the drawing of the previous answer (birds/harness/draw.py): its next version
+            draw_edit = None if edit_prev is not None else self._draw_edit(req, history, plan, attached)
+            if draw_edit is not None:
+                found = [draw_edit] + [i for i in found if i.tool != "draw_scene"]
             routed |= set(EXTRA_TOOL_NAMES) - {"make_chart"} - {i.tool for i in found}
             prefill = next((i for i in found if i.args), None)
             if not opendata_intents.usable(prefill, cfg):  # markets: shares need the licensed feed's key
@@ -1915,6 +1959,13 @@ class Agent:
             if not prefill and getattr(cfg, "widgets", True):
                 messages[-1]["content"] += self._ground(req, attached, plan, run, ctx, deadline, history)
             self._base = self._base_text(messages, turn_at)
+            if prefill and "draw_scene" in (prefill.tool, getattr(second, "tool", None)):
+                # Bird's drawings: the drawing shown in the previous answer (the app sends its scene back) and the
+                # composer's model (birds/harness/tools/draw.py)
+                from birds.harness import draw as _draw
+
+                ctx.prev_drawing = _draw.previous_drawing(history) if history and not attached else None
+                ctx.drawer = self._drawer(cfg)
             if prefill and prefill.tool in self._allowed():
                 # "prefill": the harness makes the call the parser is sure of, before the first generation, on the
                 # same path as a model call (validation, gate, injection scan); the step is tagged auto for the UI

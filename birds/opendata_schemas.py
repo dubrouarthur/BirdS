@@ -191,6 +191,22 @@ OPENDATA_SCHEMAS.append(
         ["about"],
     )
 )  # fmt: skip
+# Bird's drawings (birds/harness/tools/draw.py): a scene of named, vetted shapes composed by Bird, rendered as SVG
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "draw_scene",
+        "Make a simple drawing shown as a card: an illustration, a scene, a child's drawing, a greeting card or a logo "
+        "sketch, composed by Bird from vetted shapes (animals, people, houses, trees, vehicles, sky, basic shapes) and "
+        "rendered as SVG and PNG. Never a photo, a chart of figures, a formula or a flowchart. Never draw in text.",
+        {
+            "subject": {**_S, "description": "What to draw, in the user's words, e.g. un mouton dans un pré."},
+            "style": {"type": "string", "enum": ["flat", "line", "crayon"], "description": "Optional style."},
+            "edit": {"type": "string", "enum": ["new", "change"],
+                     "description": "change: a change to the drawing shown (add a sun, in blue, bigger)."},
+        },
+        ["subject"],
+    )
+)  # fmt: skip
 OPENDATA_NAMES = [t["function"]["name"] for t in OPENDATA_SCHEMAS]
 OPENDATA_EXAMPLES = {
     "work_calendar": '{"period": "2027-05", "zone": "metropole"}',
@@ -206,6 +222,7 @@ OPENDATA_EXAMPLES = {
     "water_quality": '{"commune": "Lille"}',
     "get_brief": '{"day": "today", "place": "Lyon"}',
     "about_bird": '{"about": "founder"}',
+    "draw_scene": '{"subject": "un mouton dans un pré"}',
 }
 # what the settings panel says about each tool (birds.web.server.tools_info)
 OPENDATA_TEXT = {
@@ -254,4 +271,10 @@ OPENDATA_TEXT["get_brief"] = (
 OPENDATA_TEXT["about_bird"] = (
     "Fiche officielle de Bird : Bird Models, son cofondateur, le modèle Bird S 4B, le contact presse (dossier de presse)",
     "Bird's official card: Bird Models, its co-founder, the Bird S 4B model, the press contact (press kit)",
+)
+OPENDATA_TEXT["draw_scene"] = (
+    "Dessins simples : illustrations, scènes, dessins d'enfant, cartes de vœux, esquisses de logo (formes de Bird, SVG "
+    "et PNG)",
+    "Simple drawings: illustrations, scenes, children's drawings, greeting cards, logo sketches (Bird's shapes, SVG and "
+    "PNG)",
 )

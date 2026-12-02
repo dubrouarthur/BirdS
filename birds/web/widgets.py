@@ -26,6 +26,7 @@ MAX_WIDGET_BYTES = 8_000
 MAX_LIST_BYTES = 16_000  # a map of up to 25 places (« montre sur une carte : a ; b ; c … »)
 MAX_REPORT_BYTES = 16_000  # the full deep research report (birds.harness.research_report.REPORT_BYTES)
 MAX_PLOT_BYTES = 16_000  # the scientific graph: its sampled curves (birds/harness/plotmath.py, at most ~11 kB)
+MAX_DRAW_BYTES = 40_000  # a drawing: its SVG nodes, its scene and its earlier versions (birds/harness/draw.py)
 MAX_TOTAL_BYTES = 48_000  # a deep research: its card, graph, timeline, matrix and report
 DEFAULT_TZ = "Europe/Paris"
 
@@ -301,6 +302,7 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         cap = MAX_LIST_BYTES if w.get("type") == "places" and w.get("mode") == "list" else MAX_WIDGET_BYTES
         cap = MAX_REPORT_BYTES if w.get("type") == "report" else MAX_PLOT_BYTES if w.get("type") == "plot" else cap
         cap = MAX_PLOT_BYTES if w.get("type") == "brief" else cap  # the morning brief: five sections (≈ 4 kB)
+        cap = MAX_DRAW_BYTES if w.get("type") == "draw" else cap  # a drawing (draw.py: trimmed to fit already)
         n = _size(w)
         if n > cap and cap == MAX_LIST_BYTES:
             from birds.harness.tools.places import fit_list

@@ -106,6 +106,10 @@ def ground(call, text: str, context: str) -> str:
         return _ground_quote(a, src)
     if call.tool == "plot_function":
         return ground_plot(a, text, context)
+    if call.tool == "draw_scene":  # Bird's drawings (draw_intents.py): the subject in the user's words
+        from birds.harness.draw_intents import ground as ground_draw
+
+        return ground_draw(a, text, context)
     if call.tool == "check_identifier":
         from birds.harness.identifier_intents import grounded
 
@@ -342,6 +346,8 @@ def veto_reason(call, text: str) -> str:
     t = text or ""
     if call.tool == "plot_function":
         return veto_plot(t)
+    if call.tool == "draw_scene":
+        return veto_draw(t)
     if call.tool == "check_identifier":
         from birds.harness.identifier_intents import veto
 
@@ -431,6 +437,26 @@ def veto_plot(t: str, context: str = "") -> str:
         return "grapher: no formula in the user's words"
     if _SOLVE.search(t) and not PI._CUE.search(t):
         return "grapher false trigger (a calculation, not a graph)"
+    return ""
+
+
+def veto_draw(t: str, context: str = "") -> str:
+    """The drawing tool's known look-alikes (draw_intents.veto: a formula, figures, a flowchart, code, a how-to, a
+    photo, a real person, a brand's logo, the figurative senses). A change to the drawing of the previous turn
+    (« ajoute un soleil », « plus grand ») needs no drawing word of its own: ``context`` names draw_scene."""
+    from birds.harness import draw_intents as DI
+
+    why = DI.veto(t, context)
+    if why and context and "draw_scene" in context and DI.edit(t, {"items": [], "background": "day",
+                                                                     "ground": "grass"}) is not None:  # fmt: skip
+        return ""
+    if why:
+        return why
+    if not DI.CUE.search(t) and not (context and "draw_scene" in context):
+        from birds.harness import draw as D
+
+        # no drawing word: only a change to a drawing shown (« ajoute un soleil » right after one) is one
+        return "" if D.edit_words(t) and context and "draw_scene" in context else "draw: no drawing word"
     return ""
 
 

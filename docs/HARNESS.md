@@ -1538,3 +1538,42 @@ vrai routeur 4B) : `scripts/grounding_eval.py`, à faire sur l'endpoint.
   les logos officiels par `press/src/deck_visuals.py`), crédités « Bird Models », jamais une photo d'oiseau ; les
   autres images de la présentation sont cherchées comme d'habitude, un oiseau de banque d'images y est refusé.
   Un autre Bird ou un autre Arthur n'a jamais ni la fiche ni les visuels (banc `grounding_own`).
+
+## 23. Dessins : `draw_scene` (02/12/2026)
+
+Le propriétaire veut un outil de dessin pour les personnes qui demandent un dessin. Un modèle de 4 milliards de
+paramètres ne produit pas d'images en pixels et ne trace pas de géométrie fiable. Bird **compose donc des formes déjà
+dessinées et vérifiées** :
+
+- 72 primitives, publiées en CC0 (`birds/harness/draw_lib.py`) ;
+- le modèle choisit des noms dans une liste fermée, avec x, y, une taille et une couleur ;
+- le harnais vérifie la scène, la met en page et la rend en SVG à partir d'une liste blanche (`birds/harness/draw.py`).
+
+Matplotlib a été écarté pour trois raisons : il n'est pas installé, le code généré demande un bac à sable, et la
+géométrie n'en serait pas plus fiable. Les chemins SVG libres ont été écartés aussi : les proportions sont
+imprévisibles. Le fonctionnement détaillé est dans `docs/DRAW.md`.
+
+**Décision par le modèle.** Le routeur choisit `draw_scene` (une entrée de catalogue). Un second appel structuré, le
+composeur, écrit la scène, comme le fait `analysis/planner.py`. Le rôle des règles écrites à la main se limite à trois
+choses :
+
+- l'indice et le repli quand le routeur est coupé (`draw_intents.draw`, `draw.compose_rules`) ;
+- le veto contre les demandes qui ressemblent à un dessin sans en être (formule, chiffres, diagramme, code, photo,
+  marque, personne réelle, tutoriel, sens figuré) ;
+- le garde d'ancrage : chaque chose que la demande nomme figure dans le dessin.
+
+**Continuité.** L'application renvoie la scène affichée (`Message.drawing`). Chaque modification réaffiche la
+version n + 1, avec ses 2 à 3 suites et l'historique des versions, et on peut revenir à une version antérieure.
+
+**Mesures.** Le détail est dans `docs/measures/drawing-2026-12-02.md`.
+
+- `trigger_bench` passe de 11 253 / 11 253 à 12 815 / 12 815. Les familles existantes sont identiques ligne par ligne.
+- Familles `draw` hors ligne : analyseur 73 / 73, veto 76 / 76, modifications 21 / 21, `draw_cross` 1 223 / 1 223.
+- Composeur en ligne : 35 scènes valides sur 35 ; formes nommées présentes 33 / 35 avant le garde et 35 / 35 après ;
+  mise en page telle qu'écrite 31 / 35, corrigée par `normalize` ; 2,1 s et 95 jetons en médiane.
+- Routeur en ligne : 38 / 38 oui et 38 / 38 non après les vérifications du harnais. Le modèle, pas encore entraîné sur
+  ce module, choisit le dessin sur 15 des 38 non, que le veto écarte tous.
+- Modifications, comparaison A/B : opérations 3 / 3 une fois la clé `value` lue (1 / 3 telles qu'écrites) ; scène
+  entière 3 / 3, mais elle perd la version précédente. On garde les opérations.
+- Catalogue : +186 caractères en français, environ +50 jetons (ESTIMÉ, le tokenizer n'est pas installé ici).
+

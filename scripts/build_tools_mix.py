@@ -56,7 +56,7 @@ SOURCE, LICENSE = "bird_tools", "apache-2.0"
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
-          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird"}
+          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1466,6 +1466,58 @@ def about(rng):
         yield tid, lang, t, None, _lab([], web=tid in ("abn1", "abne1"))
 
 
+# ---------------------------------------------------------------- Bird's drawings (family "draw": draw_scene)
+# the router decides THAT a drawing is wanted (subject in the user's words); the scene itself is the composer's
+# (draw_records below). Negatives share the words with the nearby modules: a formula, figures, a flowchart, code, a
+# photo, a brand or a real person, a how-to, the figurative senses (scripts/bench_draw.py holds the bench's own).
+DR_SUBJECTS_FR = ["un mouton", "un chat", "un chien", "une maison", "un arbre", "une vache", "un cheval", "un lapin",
+                  "un renard", "un hibou", "un ours", "une voiture", "un bateau", "une fusée", "un vélo", "un château",
+                  "une école", "un gâteau", "un cœur", "un papillon", "une tente", "un poisson", "un canard",
+                  "une montagne", "une fleur", "un sapin", "un bonhomme", "un train", "un bus", "un avion"]  # fmt: skip
+DR_EXTRAS_FR = ["avec un soleil", "sous la pluie de nuages", "dans un pré", "au bord d'un lac", "la nuit avec la lune",
+                "dans la neige", "près d'un arbre", "avec trois ballons", "au coucher du soleil", "dans un jardin"]  # fmt: skip
+DR_SUBJECTS_EN = ["a sheep", "a cat", "a dog", "a house", "a tree", "a cow", "a horse", "a rabbit", "a fox", "an owl",
+                  "a bear", "a car", "a boat", "a rocket", "a bike", "a castle", "a cake", "a heart", "a butterfly",
+                  "a tent", "a fish", "a duck", "a mountain", "a flower", "a pine tree", "a train", "a bus"]  # fmt: skip
+DR_EXTRAS_EN = ["with a sun", "in a meadow", "by a lake", "at night with the moon", "in the snow", "next to a tree",
+                "with three balloons", "at sunset", "in a garden"]  # fmt: skip
+DR_NEG = [  # (template id, text): the drawing words in other modules' asks or other senses
+    ("drn1", "dessine la courbe de x^2 - 1"), ("drn1", "dessine sin(x) entre 0 et π"),
+    ("drn2", "dessine un graphique des ventes : janvier 120, février 140, mars 160"),
+    ("drn2", "dessine un camembert de la répartition des dépenses"),
+    ("drn3", "dessine le schéma du processus de commande"), ("drn3", "fais un organigramme du service"),
+    ("drn4", "écris un code Python matplotlib qui dessine un carré"), ("drn4", "fais un logo svg pour la boulangerie"),
+    ("drn5", "comment dessiner un cheval facilement ?"), ("drn5", "quel logiciel pour dessiner sur tablette ?"),
+    ("drn6", "dessine-moi les grandes lignes du projet"), ("drn6", "esquisse une réponse au client"),
+    ("drn6", "illustre ton propos avec un exemple"), ("drn6", "le dessin animé préféré des enfants"),
+    ("drn7", "génère une photo réaliste d'un chien"), ("drn7", "dessine le logo de Nike"),
+    ("drn7", "dessine un portrait d'Emmanuel Macron"), ("drn8", "dessine l'itinéraire de Paris à Lyon"),
+    ("drne1", "draw conclusions from the survey"), ("drne1", "draw up a contract for the supplier"),
+    ("drne2", "draw a flowchart of the hiring process"), ("drne2", "draw the derivative of x^3"),
+    ("drne3", "how to draw a cat step by step?"), ("drne3", "draw a bar chart of revenue: Q1 10, Q2 12, Q3 15"),
+]  # fmt: skip
+
+
+def draw(rng):
+    for s in DR_SUBJECTS_FR:
+        for tid, t in (("dr1", f"dessine-moi {s}"), ("dr2", f"fais un dessin de {s.split(' ', 1)[1]}"),
+                       ("dr3", f"dessine {s} {rng.choice(DR_EXTRAS_FR)}"), ("dr4", f"un petit dessin d'{s}"),
+                       ("dr5", f"illustre {s} pour une carte d'anniversaire")):  # fmt: skip
+            from birds.harness.draw_intents import subject_of
+
+            m = _m("draw_scene", subject=subject_of(t))
+            yield tid, "fr", t, None, _lab([m], native=m)
+    for s in DR_SUBJECTS_EN:
+        for tid, t in (("dre1", f"draw me {s}"), ("dre2", f"sketch {s} {rng.choice(DR_EXTRAS_EN)}"),
+                       ("dre3", f"doodle {s}"), ("dre4", f"make a simple drawing of {s}")):  # fmt: skip
+            from birds.harness.draw_intents import subject_of
+
+            m = _m("draw_scene", subject=subject_of(t))
+            yield tid, "en", t, None, _lab([m], native=m)
+    for tid, t in DR_NEG:
+        yield tid, "en" if tid.startswith("drne") else "fr", t, None, _lab([], web=False)
+
+
 # ---------------------------------------------------------------- the morning brief (family "brief")
 BR_NEG = [  # (template id, text): a brief to write, a debrief, a brief on a topic, the weather or the news alone
     ("brn1", "rédige le brief créatif pour l'agence"), ("brn1", "écris un brief client pour la refonte du site"),
@@ -1563,6 +1615,7 @@ FAMILIES = (
     water,
     briefs,
     about,
+    draw,
     multi,
 )
 
@@ -1609,7 +1662,7 @@ def check(text: str, history, label: dict) -> bool:
             return False
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
-        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about") and R.veto_reason(R.Call(m["tool"], args),
+        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -1647,7 +1700,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "briefs": 0.03, "about": 0.01, "multi": 0.02}  # fmt: skip
+                "identifiers": 0.04, "water": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03, "multi": 0.02}  # fmt: skip
 
 
 def _negative(label: dict) -> bool:
@@ -1954,7 +2007,69 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in ce[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in ce[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(ce["held"]))
+    dr = draw_records(seed)  # Bird's drawings: the composer's scenes and the edits as operations (02/12/2026)
+    for split in ("train", "eval"):
+        out[split] += dr[split]
+        st[split]["draw"] = len(dr[split])
+        st[split]["records"] += len(dr[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in dr[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(dr["held"]))
     out["stats"] = st
+    return out
+
+
+# ---------------------------------------------------------------- Bird's drawings: the composer and the edits
+# Each scene taught is a vetted one: made by the rules composer from the words (birds/harness/draw.compose_rules),
+# checked by draw.normalize, every named thing present; each edit is the parser's operations on such a scene
+# (draw.parse_edit), checked by apply_ops. The model learns to write what the harness already draws well.
+DRAW_COMPOSE_FR = [
+    "dessine-moi {s}", "fais un dessin de {s} {x}", "un dessin d'enfant : {s} {x}", "illustre {s} {x}",
+]
+DRAW_EDITS = [
+    ("fr", "ajoute un soleil"), ("fr", "ajoute un arbre à gauche"), ("fr", "plus grand"), ("fr", "mets-le en bleu"),
+    ("fr", "enlève les nuages"), ("fr", "fais-en une scène de nuit"), ("fr", "ajoute deux nuages"),
+    ("fr", "mets-le en rouge et plus petit"), ("en", "add a rainbow"), ("en", "make it bigger"),
+    ("en", "make it green"), ("en", "add a tree on the left"), ("en", "remove the clouds"),
+]  # fmt: skip
+
+
+def draw_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
+    from birds.harness import draw as D
+    from birds.harness.tools import draw as T
+
+    rng = random.Random(f"{seed}-draw")
+    out: dict = {"train": [], "eval": [], "held": ["draw_compose_heldout"]}
+    asks = []
+    for s in DR_SUBJECTS_FR:
+        for tpl in DRAW_COMPOSE_FR:
+            asks.append(("fr", tpl.format(s=s, x=rng.choice(DR_EXTRAS_FR)).strip()))
+    for s in DR_SUBJECTS_EN:
+        asks.append(("en", f"draw {s} {rng.choice(DR_EXTRAS_EN)}"))
+    for i, (lang, ask) in enumerate(asks):
+        scene = D.compose_rules(ask, lang=lang)
+        if scene is None or D.anchor(scene, ask, lang)[1]:
+            continue
+        slim = {"title": scene["title"], "background": scene["background"], "ground": scene["ground"],
+                "items": [{k: v for k, v in it.items() if k in ("kind", "x", "y", "size", "color", "flip", "text")}
+                          for it in scene["items"]]}  # fmt: skip
+        msgs = T.messages(ask, lang) + [{"role": "assistant", "content": T._dump(slim)}]
+        # held out: one ask in eight (its own template name, never in train)
+        split = "eval" if i % int(1 / heldout_share) == 0 else "train"
+        tpl = "draw_compose_heldout" if split == "eval" else "draw_compose"
+        out[split].append({"id": f"{SOURCE}-draw-{split}-{i}-{lang}", "source": SOURCE, "license": LICENSE,
+                           "lang": lang, "task": "draw_compose", "thinking": False, "messages": msgs,
+                           "template": tpl})  # fmt: skip
+        if i % 3 == 0:
+            for j, (el, words) in enumerate(DRAW_EDITS):
+                if el != lang:
+                    continue
+                ops = D.parse_edit(words, scene)
+                if not ops or D.apply_ops(scene, ops, lang=lang)[0] is None:
+                    continue
+                msgs = T.op_messages(words, scene, lang) + [{"role": "assistant", "content": T._dump({"ops": ops})}]
+                out["train"].append({"id": f"{SOURCE}-draw-edit-{i}-{j}-{lang}", "source": SOURCE, "license": LICENSE,
+                                     "lang": lang, "task": "draw_edit", "thinking": False, "messages": msgs,
+                                     "template": "draw_edit"})  # fmt: skip
     return out
 
 
