@@ -135,6 +135,11 @@ export const OPENDATA_STRINGS = {
     "ask.ten.france": "Appels d'offres {query} dans toute la France",
     "ask.pap.cited": "Articles les plus cités sur {query}",
     "ask.pap.recent": "Publications récentes sur {query}",
+    "chip.ten.week": "Publiés cette semaine",
+    "chip.ten.today": "Publiés aujourd'hui",
+    "chip.ten.france": "Dans toute la France",
+    "chip.pap.cited": "Les plus cités",
+    "chip.pap.recent": "Les plus récents",
     "ask.com.pop": "Évolution de la population de {name}",
     "ask.com.weather": "Météo à {name} demain",
     "ask.com.near": "Restaurants près du {address}",
@@ -261,6 +266,11 @@ export const OPENDATA_STRINGS = {
     "ask.ten.france": "Public tenders for {query} across France",
     "ask.pap.cited": "Most cited papers on {query}",
     "ask.pap.recent": "Recent papers on {query}",
+    "chip.ten.week": "Published this week",
+    "chip.ten.today": "Published today",
+    "chip.ten.france": "Across France",
+    "chip.pap.cited": "Most cited",
+    "chip.pap.recent": "Most recent",
     "ask.com.pop": "Population of {name} since 1968",
     "ask.com.weather": "Weather in {name} tomorrow",
     "ask.com.near": "Restaurants near {address}",
@@ -321,27 +331,34 @@ function dataFooter(w, ...extra) {
   );
 }
 
-/** 2 or 3 next asks for this card, as buttons: a click sends the ask (app.js listens to « bird:ask »). Each ask is
- * built from the card's own fields (tool results), never from the model's text. */
-function nextSteps(asks) {
-  const list = [...new Set(asks.filter(Boolean))].slice(0, 3);
-  if (!list.length) return null;
-  return h(
-    "div",
-    { class: "od-next", role: "group", "aria-label": tt("next") },
-    list.map((q) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "od-next-chip",
-          onclick: () =>
-            document.dispatchEvent(new CustomEvent("bird:ask", { detail: q })),
-        },
-        h("span", { text: q }),
-      ),
-    ),
-  );
+/** The 2 or 3 next asks of an open-data card, built from its own fields (tool results), never from the model's
+ * text. They are drawn in the shared chip row under the answer (followups.js, through widgets.widgetAsks), not in
+ * the card: one anatomy for every card (title, key figure, body, actions, then the source line last). */
+export function opendataAsks(w) {
+  if (!w || typeof w !== "object") return [];
+  let asks = [];
+  if (w.type === "calendar") asks = w.school ? schoolAsks(w) : calendarAsks(w);
+  else if (w.type === "entity") asks = entityAsks(w);
+  // the search's own words are long: the chip says only what changes (« Publiés cette semaine »), the ask is whole
+  const ask = (key, on = true) => on && { label: tt(`chip.${key}`), prompt: tt(`ask.${key}`, { query: w.query }) };
+  if (w.type === "tenders" && w.query)
+    return [ask("ten.week", Number(w.days) > 7), ask("ten.today", Number(w.days) > 1), ask("ten.france", !!w.where)]
+      .filter(Boolean).slice(0, 3);
+  if (w.type === "papers" && w.mode !== "doi" && w.query)
+    return [ask("pap.cited", w.order !== "cited"), ask("pap.recent", w.order !== "recent")].filter(Boolean);
+  if (w.type === "commune") {
+    const rows = (w.communes || []).filter(Boolean);
+    const a = w.address;
+    if (w.mode === "address" && a) {
+      if (a.line1)
+        asks = [
+          tt("ask.com.near", { address: `${a.line1} ${a.line2 || ""}`.trim() }),
+          rows[0]?.name && tt("ask.com.weather", { name: rows[0].name }),
+        ];
+    } else if (w.mode !== "homonyms" && rows[0])
+      asks = [tt("ask.com.pop", { name: rows[0].name }), tt("ask.com.weather", { name: rows[0].name })];
+  }
+  return [...new Set(asks.filter(Boolean))].slice(0, 3);
 }
 
 const monthName = (y, m) =>
@@ -805,7 +822,6 @@ function renderSchool(w) {
     ...body,
     h("p", { class: "widget-note", text: tt("sch.note") }),
     icsAction(w),
-    nextSteps(schoolAsks(w)),
     dataFooter(
       w,
       w.source2?.url && [
@@ -1042,7 +1058,6 @@ function renderCalendar(w) {
     hasRegional &&
       h("p", { class: "widget-note", text: tt("cal.regional.note") }),
     w.mode !== "deadline" && w.mode !== "day" && w.mode !== "range" && icsAction(w),
-    nextSteps(calendarAsks(w)),
     dataFooter(w),
   );
 }
@@ -1162,7 +1177,6 @@ function renderEntity(w) {
     tt(w.first_party ? "ent.own.title" : "ent.title"),
     box,
     kv,
-    entityAsks(w).length > 0 && nextSteps(entityAsks(w)),
     own ||
     h(
       "footer",
@@ -1274,19 +1288,11 @@ function renderTenders(w) {
         }),
       )
     : null;
-  const asks = w.query
-    ? [
-        Number(w.days) > 7 && tt("ask.ten.week", { query: w.query }),
-        Number(w.days) > 1 && tt("ask.ten.today", { query: w.query }),
-        w.where && tt("ask.ten.france", { query: w.query }),
-      ]
-    : [];
   return section(
     "tenders",
     tt("ten.title"),
     head,
     list,
-    nextSteps(asks),
     dataFooter(w),
   );
 }
@@ -1370,12 +1376,6 @@ function renderPapers(w) {
       !w.found &&
       h("p", { class: "widget-note", text: tt("pap.doi.ko.note") }),
     list || (!doi && h("p", { class: "widget-note", text: tt("pap.none") })),
-    !doi &&
-      w.query &&
-      nextSteps([
-        w.order !== "cited" && tt("ask.pap.cited", { query: w.query }),
-        w.order !== "recent" && tt("ask.pap.recent", { query: w.query }),
-      ]),
     dataFooter(w),
   );
 }
@@ -1468,11 +1468,6 @@ function renderCommune(w) {
           copyText(text),
         ),
       ),
-      a.line1 &&
-        nextSteps([
-          tt("ask.com.near", { address: `${a.line1} ${a.line2 || ""}`.trim() }),
-          rows[0]?.name && tt("ask.com.weather", { name: rows[0].name }),
-        ]),
       dataFooter(w),
     );
   }
@@ -1550,10 +1545,6 @@ function renderCommune(w) {
     ),
     communeKv(c),
     mapOf(w, c.lat, c.lon, c.name),
-    nextSteps([
-      tt("ask.com.pop", { name: c.name }),
-      tt("ask.com.weather", { name: c.name }),
-    ]),
     dataFooter(w),
   );
 }

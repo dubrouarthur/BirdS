@@ -102,7 +102,9 @@ async function run(browser, name, c, width, scheme) {
       check(radius === "12px", `${label}: radius 12px (${radius})`);
       check((await card.locator(".brief-src").count()) >= 3, `${label}: source lines`);
       check((await card.locator(".brief-privacy").count()) === 1, `${label}: privacy line`);
-      check((await card.locator(".od-next-chip").count()) === c.chips, `${label}: ${c.chips} next asks`);
+      // the card's asks are in the shared chip row under the answer, never inside the card
+      check((await card.locator(".od-next-chip").count()) === 0, `${label}: no chips inside the card`);
+      check((await page.locator(".turn-bird").last().locator(".chips-row .mchip").count()) === c.chips, `${label}: ${c.chips} next asks`);
       check((await card.locator('[data-act="refresh"]').count()) === 1, `${label}: refresh`);
       check((await card.locator('[data-act="copy"]').count()) === 1, `${label}: copy`);
       const fig = await card.locator(".brief-hours, .brief-quotes").first().evaluate((e) => getComputedStyle(e).fontVariantNumeric).catch(() => "tabular-nums");

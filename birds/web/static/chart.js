@@ -27,10 +27,20 @@ function s(tag, attrs, ...children) {
 const cut = (text, n) =>
   String(text).length > n ? `${String(text).slice(0, n - 1)}…` : String(text);
 
-export function formatter(lang, unit) {
-  const nf = new Intl.NumberFormat(lang === "en" ? "en-GB" : "fr-FR", {
-    maximumFractionDigits: 2,
-  });
+/** The number of decimals a series is written with, the same for all its values (« 6 333,8 » and « 4 190,0 », not
+ * « 4 190,01 » next to « 6 333,8 »): as many as the values carry, at most one from 100 up and two below. */
+export function seriesDigits(values) {
+  const vs = (values || []).filter((v) => typeof v === "number" && Number.isFinite(v));
+  if (!vs.length) return 0;
+  const carried = Math.max(...vs.map((v) => (String(Math.round(v * 100) / 100).split(".")[1] || "").length));
+  return Math.min(carried, Math.max(...vs.map((v) => Math.abs(v))) >= 100 ? 1 : 2);
+}
+
+/** A value formatter in the UI language; with ``values``, every value gets the same number of decimals. */
+export function formatter(lang, unit, values = null) {
+  const d = values ? seriesDigits(values) : null;
+  const nf = new Intl.NumberFormat(lang === "en" ? "en-GB" : "fr-FR",
+    d === null ? { maximumFractionDigits: 2 } : { minimumFractionDigits: d, maximumFractionDigits: d });
   const u = String(unit || "");
   const f = (v) => {
     if (v === null || v === undefined || Number.isNaN(v))
@@ -430,9 +440,66 @@ function drawBars(spec, fmt) {
   return { g, H, marks, hits };
 }
 
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_MONTH = /^\d{4}-\d{2}$/;
+const YEAR = /^(1[89]|20|21)\d{2}$/;
+
+/** A time-like x axis (ISO days, ISO months, years), or null: how its points are named on the ticks, in the
+ * tooltip and in the data table, in the UI language (« 2 juin », « juil. 2026 », « 2018 »), never the raw ISO
+ * string on a French page. ``tick(i)``: the axis label of point i (the month alone when the year does not change);
+ * ``full(i)``: the whole date; ``monthly``: a long daily axis, labelled once per month (``newPeriod(i)``). */
+export function timeAxis(labels, lang = "fr") {
+  const xs = (labels || []).map((l) => String(l ?? "").trim());
+  if (xs.length < 2) return null;
+  const loc = lang === "en" ? "en-GB" : "fr-FR";
+  const kind = xs.every((x) => ISO_DAY.test(x)) ? "day"
+    : xs.every((x) => ISO_MONTH.test(x)) ? "month"
+    : xs.every((x) => YEAR.test(x)) ? "year" : "";
+  if (!kind) return null;
+  const all = () => true;
+  if (kind === "year") return { kind, monthly: false, tick: (i) => xs[i], full: (i) => xs[i], newPeriod: all };
+  const ds = xs.map((x) => new Date(`${kind === "day" ? x : `${x}-01`}T12:00:00Z`));
+  if (ds.some((d) => Number.isNaN(d.getTime()))) return null;
+  const f = (d, o) => d.toLocaleDateString(loc, { timeZone: "UTC", ...o });
+  const oneYear = ds.every((d) => d.getUTCFullYear() === ds[0].getUTCFullYear());
+  const monthTick = (i) => f(ds[i], oneYear ? { month: "short" } : { month: "short", year: "numeric" });
+  if (kind === "month")
+    return { kind, monthly: false, tick: monthTick, full: (i) => f(ds[i], { month: "long", year: "numeric" }), newPeriod: all };
+  // daily points: the day on a short span, the month (with its year when the axis crosses one) on a long one,
+  // and the last point always by its day (« 24 nov. »: where the series ends)
+  const monthly = (ds[ds.length - 1] - ds[0]) / 86400000 > 62;
+  return {
+    kind,
+    monthly,
+    tick: (i) => (!monthly || i === xs.length - 1 ? f(ds[i], { day: "numeric", month: "short" }) : monthTick(i)),
+    full: (i) => f(ds[i], { day: "numeric", month: "long", year: "numeric" }),
+    newPeriod: monthly ? (i) => i === 0 || ds[i].getUTCMonth() !== ds[i - 1].getUTCMonth() : all,
+  };
+}
+
+/** The x labels drawn under a line chart: one every ``step`` points (or one per month on a long daily axis), never
+ * two touching, and always the last point's (the reader's anchor): the labels just before it go when they would
+ * overlap. ``pos(i)``: a label's centre; ``width(i)``: its width. Returns the indexes to label. */
+export function pickLabels(n, { step = 1, pos, width, newPeriod = () => true, gap = 8 }) {
+  const right = (i) => pos(i) + width(i) / 2 + gap;
+  const kept = [];
+  for (let i = 0; i < n; i++) {
+    const prev = kept[kept.length - 1];
+    if (!newPeriod(i) || (prev !== undefined && i - prev < step)) continue;
+    if (prev === undefined || pos(i) - width(i) / 2 >= right(prev)) kept.push(i);
+  }
+  const last = n - 1;
+  if (n > 0 && kept[kept.length - 1] !== last) {
+    while (kept.length && pos(last) - width(last) / 2 < right(kept[kept.length - 1])) kept.pop();
+    kept.push(last);
+  }
+  return kept;
+}
+
 function drawLine(spec, fmt) {
   const H = 320;
-  const labels = spec.rows.map((r) => String(r[0]));
+  const axis = timeAxis(spec.rows.map((r) => r[0]), fmt.lang);
+  const labels = spec.rows.map((r, i) => (axis ? axis.tick(i) : String(r[0])));
   const nS = spec.columns.length - 1;
   const direct = nS >= 2 && nS <= 4;
   const vals = valuesOf(spec);
@@ -473,23 +540,27 @@ function drawLine(spec, fmt) {
   }
   // one label every k points so that two never touch: the widest label decides (dates like 2026-06-02 are wider
   // than the 64px a month name needs)
-  const widest = Math.max(52, ...labels.map((l) => textWidth(cut(l, 12))));
-  const step = Math.ceil(labels.length / Math.max(1, Math.floor(pw / (widest + 12))));
-  labels.forEach((label, i) => {
-    if (i % step === 0)
-      g.append(
-        s(
-          "text",
-          {
-            class: "chart-label",
-            x: x(i),
-            y: H - m.b + 18,
-            "text-anchor": "middle",
-          },
-          cut(label, 12),
-        ),
-      );
+  const widest = Math.max(axis ? 24 : 52, ...labels.map((l) => textWidth(cut(l, 12))));
+  const step = axis?.monthly
+    ? 1 // one label per month: pickLabels drops the ones that would touch
+    : Math.ceil(labels.length / Math.max(1, Math.floor(pw / (widest + 12))));
+  const wOf = (i) => textWidth(cut(labels[i], 12));
+  // a label stays inside the card: the last one is pulled left when centring it would run past the edge
+  const at = (i) => (i === labels.length - 1 ? Math.min(x(i), W - 2 - wOf(i) / 2) : x(i));
+  const shown = pickLabels(labels.length, {
+    step,
+    pos: at,
+    width: wOf,
+    newPeriod: axis ? axis.newPeriod : undefined,
   });
+  for (const i of shown)
+    g.append(
+      s(
+        "text",
+        { class: "chart-label", x: at(i), y: H - m.b + 18, "text-anchor": "middle" },
+        cut(labels[i], 12),
+      ),
+    );
   const marks = labels.map(() => []);
   const ends = [];
   const markers = labels.length <= 24;
@@ -800,6 +871,47 @@ function reshapedText(item) {
 
 let seq = 0;
 
+/** What a screen reader hears under a chart (and the sentence under it). Over time: where each series starts and
+ * ends, in that order, and its peak when it is neither (« Japon : 6 233,1 Md$ en 2010 → 4 190,0 Md$ en 2025 (plus
+ * haut 6 333,8 Md$ en 2012) »), never a min-to-max that reads like a change backwards in time. Over categories:
+ * the lowest and the highest. ``fmt``: the chart's own formatter; ``xName(i)``: point i's name. */
+export function chartSummary(spec, series, fmt, xName, axis = null) {
+  const pointsOf = (j) =>
+    spec.rows.map((r, i) => ({ i, v: r[j] })).filter((x) => typeof x.v === "number");
+  const one = series.length === 1;
+  const overTime = !!axis;
+  // « en 2010 », « en juin 2026 », « le 2 juin 2026 »
+  const when = (i) => t(axis?.kind === "day" ? "chart.when.on" : "chart.when.in", { x: xName(i) });
+  return series
+    .map((name, k) => {
+      const pts = pointsOf(k + 1);
+      if (!pts.length) return "";
+      const max = pts.reduce((a, b) => (b.v > a.v ? b : a));
+      const min = pts.reduce((a, b) => (b.v < a.v ? b : a));
+      if (overTime && pts.length >= 2) {
+        const first = pts[0];
+        const last = pts[pts.length - 1];
+        const peak = max.i !== first.i && max.i !== last.i
+          ? t("chart.trend.peak", { max: fmt(max.v), maxLabel: when(max.i) }) : "";
+        return t("chart.trend", {
+          name,
+          first: fmt(first.v),
+          firstLabel: when(first.i),
+          last: fmt(last.v),
+          lastLabel: when(last.i),
+          peak,
+        }).trim();
+      }
+      if (one)
+        return [t("chart.max", { label: xName(max.i), value: fmt(max.v) }),
+          t("chart.min", { label: xName(min.i), value: fmt(min.v) })].join(". ");
+      return t("chart.series.range", {
+        name, min: fmt(min.v), minLabel: xName(min.i), max: fmt(max.v), maxLabel: xName(max.i) });
+    })
+    .filter(Boolean)
+    .join(". ");
+}
+
 /** A chart card: title, plot (hover and keyboard), legend, data table and actions. ``onXlsx(spec)`` exports. */
 export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
   if (spec && spec.v === 2) return renderChart2(spec, { lang }); // data analysis extension (charts2.js)
@@ -811,47 +923,15 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
   )
     return null;
   const uid = `chart-${++seq}`;
-  const fmt = formatter(lang, spec.unit);
   const type = ["bar", "line", "pie"].includes(spec.type) ? spec.type : "bar";
   const series = spec.columns.slice(1, 1 + MAX_SERIES);
+  // one precision for every value of the chart (summary, tooltip, table): never 4 190,01 next to 6 333,8
+  const fmt = formatter(lang, spec.unit, spec.rows.flatMap((r) => r.slice(1, 1 + MAX_SERIES)));
   const n = spec.rows.length;
-  // what a screen reader hears: max and min of the series, or of each series when there are several
-  const extremes = (j) => {
-    const pts = spec.rows
-      .map((r, i) => ({ i, v: r[j] }))
-      .filter((x) => typeof x.v === "number");
-    if (!pts.length) return null;
-    return {
-      max: pts.reduce((a, b) => (b.v > a.v ? b : a)),
-      min: pts.reduce((a, b) => (b.v < a.v ? b : a)),
-    };
-  };
-  const summary =
-    series.length > 1
-      ? series
-          .map((name, j) => {
-            const e = extremes(j + 1);
-            return e
-              ? t("chart.series.range", {
-                  name,
-                  min: fmt(e.min.v),
-                  minLabel: spec.rows[e.min.i][0],
-                  max: fmt(e.max.v),
-                  maxLabel: spec.rows[e.max.i][0],
-                })
-              : "";
-          })
-          .filter(Boolean)
-          .join(". ")
-      : (() => {
-          const e = extremes(1);
-          return e
-            ? [
-                t("chart.max", { label: spec.rows[e.max.i][0], value: fmt(e.max.v) }),
-                t("chart.min", { label: spec.rows[e.min.i][0], value: fmt(e.min.v) }),
-              ].join(". ")
-            : "";
-        })();
+  // a time-like x axis (dates, months, years) is named in the UI language everywhere, never as a raw ISO string
+  const axis = type === "pie" ? null : timeAxis(spec.rows.map((r) => r[0]), lang);
+  const xName = (i) => (axis ? axis.full(i) : String(spec.rows[i][0]));
+  const summary = chartSummary(spec, series, fmt, xName, axis);
   const tip = h("div", {
     class: "chart-tip",
     role: "status",
@@ -888,7 +968,7 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
         return `${row[0]} — ${fmt(row[1])}`;
       return `${row[0]} — ${fmt(row[1])} (${pctFmt(Math.round(share * 10) / 10)})`;
     }
-    if (series.length === 1) return `${row[0]} — ${fmt(row[1])}`;
+    if (series.length === 1) return `${xName(i)} — ${fmt(row[1])}`;
     return null; // several series: one line each (tipLines)
   };
   const show = (i) => {
@@ -904,7 +984,7 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
       ...(text !== null
         ? [text]
         : [
-            h("span", { class: "chart-tip-head", text: String(spec.rows[i][0]) }),
+            h("span", { class: "chart-tip-head", text: xName(i) }),
             ...series.map((name, j) =>
               h(
                 "span",
@@ -1093,11 +1173,11 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
         h(
           "tbody",
           null,
-          spec.rows.map((r) =>
+          spec.rows.map((r, i) =>
             h(
               "tr",
               null,
-              h("th", { scope: "row", text: String(r[0]) }),
+              h("th", { scope: "row", text: xName(i) }),
               r.slice(1).map((v) => h("td", { class: "num", text: fmt(v) })),
             ),
           ),

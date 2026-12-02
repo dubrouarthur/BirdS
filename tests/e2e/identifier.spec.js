@@ -107,7 +107,7 @@ async function run(browser, name, c, width, scheme) {
       await card.scrollIntoViewIfNeeded();
       await card.screenshot({ path: path.join(OUT, `ident-${label}.png`) });
       if (c.next && width === 1280 && scheme === "light") {
-        const chip = card.locator(".od-next-chip", { hasText: c.next });
+        const chip = page.locator(".turn-bird").last().locator(".chips-row .mchip", { hasText: c.next });
         check((await chip.count()) === 1, `${label}: next ask « ${c.next} »`);
         if (await chip.count()) {
           await chip.click();

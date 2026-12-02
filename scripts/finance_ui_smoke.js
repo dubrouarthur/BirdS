@@ -118,7 +118,7 @@ async function run(browser, name, c, width, scheme) {
         check((await page.locator(".widget-quote").count()) > before, `${label}: a period chip re-draws the card`);
         const pressed = await page.locator(".widget-quote").last().locator('.fin-range[aria-pressed="true"]').innerText();
         check(pressed.trim().length > 0, `${label}: the new period is the pressed chip (${pressed.trim()})`);
-        const next = page.locator(".widget-quote").last().locator(".od-next-chip");
+        const next = page.locator(".chips-row .mchip"); // the card's asks, in the chip row under the answer
         check((await next.count()) >= 2, `${label}: 2-3 next asks`);
         const n2 = await page.locator(".chart-card").count();
         await next.first().click(); // another period or a comparison (the last one may be a conversion)

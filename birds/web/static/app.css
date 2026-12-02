@@ -2372,9 +2372,16 @@ details[open] > summary > .chev {
 /* the credit a free licence asks for, shown whole (author, licence, bank): on a 128 px phone tile one line with
    an ellipsis kept only the author */
 .web-image-credit {
+  margin: 4px 0 0;
   color: var(--muted);
   font-size: 0.72rem;
+  line-height: 1.3;
   overflow-wrap: anywhere;
+}
+.web-image-credit a {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .web-image-host {
   display: flex;
@@ -6761,6 +6768,62 @@ ol.a4-list > li::before {
   margin: 2px 0 0;
   font-size: 0.86rem;
 }
+/* one action per place (« Itinéraire »), the others behind « ⋯ » */
+.place-actions-row {
+  position: relative;
+  gap: 6px;
+  margin-block-start: 6px;
+}
+.place-route-btn .icon {
+  inline-size: 1em;
+  block-size: 1em;
+}
+.place-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.place-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.place-menu[open] > summary {
+  background: var(--surface-2);
+}
+.place-menu {
+  position: static;
+}
+/* the other actions drop below « ⋯ », over the card: nothing under the pointer moves */
+.place-menu-list {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-start: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  inline-size: max-content;
+  max-inline-size: min(260px, 100%);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.place-menu .place-menu-list > * {
+  padding: 6px 8px;
+}
+/* touch: menu rows of 40 px, plain (no pill per link inside the menu) */
+@media (pointer: coarse) {
+  .place-actions .place-menu-list > a.widget-link,
+  .place-actions .place-menu-list > .place-copy {
+    display: flex;
+    align-items: center;
+    min-block-size: 40px;
+    padding: 0 8px;
+    border: 0;
+    background: none;
+  }
+}
 .place-route {
   display: flex;
   flex-wrap: wrap;
@@ -6847,6 +6910,23 @@ ol.a4-list > li::before {
   padding-inline-start: 1.2em;
   font-size: 0.86rem;
 }
+/* a namesake opens its card in the chat: a quiet in-text button */
+.company-pick {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.company-pick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 
 /* currency */
 .fx-row {
@@ -6905,6 +6985,7 @@ ol.a4-list > li::before {
   .widget-head-links a,
   .widget-source a,
   .company-candidates a,
+  .company-pick,
   .place-hours-all summary {
     display: inline-block;
     padding-block: 10px;
@@ -7155,6 +7236,25 @@ ol.a4-list > li::before {
 .wx-tile.is-current {
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+/* another day: a button that asks for its forecast (a new card) */
+button.wx-tile {
+  inline-size: 100%;
+  border: 0;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+button.wx-tile:hover {
+  background: var(--accent-soft);
+}
+button.wx-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+span.wx-tile {
+  block-size: 100%;
 }
 .wx-dow {
   font-weight: 600;

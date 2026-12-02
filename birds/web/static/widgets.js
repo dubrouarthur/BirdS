@@ -16,16 +16,17 @@ import { buildIcs, icsName } from "./ics.js";
 import { MODULES, moduleText } from "./modules.js";
 import { REPORT_MODULES, reportText } from "./research.js";
 import { dataCardText, renderDataCard } from "./datakit.js"; // data analysis hook: the data card
-import { OPENDATA_RENDER, opendataText, useMapFrame } from "./opendata.js"; // open data
+import { OPENDATA_RENDER, opendataAsks, opendataText, useMapFrame } from "./opendata.js"; // open data
 import { FINANCE_RENDER, quoteText } from "./finance.js"; // markets: the quote card
 import { PLOT_RENDER, plotText } from "./plot.js"; // the scientific graph (plot_function)
-import { ROUTE_RENDER, routeText, useRouteMap } from "./route.js"; // road routes: the route card
-import { IDENT_RENDER, identifierText } from "./identifier.js"; // identifiers: the verification card
-import { WATER_RENDER, waterText } from "./water.js"; // tap water: the sanitary-check card
-import { BRIEF_RENDER, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
+import { ROUTE_RENDER, routeAsks, routeText, useRouteMap } from "./route.js"; // road routes: the route card
+import { IDENT_RENDER, identifierAsks, identifierText } from "./identifier.js"; // identifiers: the verification card
+import { WATER_RENDER, waterAsks, waterText } from "./water.js"; // tap water: the sanitary-check card
+import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
 
 const OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright";
+const ODBL = "https://opendatacommons.org/licenses/odbl/";
 const MAP_SRC =
   /^(\/api\/map\?t=[A-Za-z0-9_\-.]+|\/static\/demo\/[0-9a-f]{16}\.webp)$/;
 const CLUSTER_MIN = 9; // pins on the map before close ones are grouped
@@ -240,6 +241,22 @@ function section(type, title, ...body) {
 
 function footer(...parts) {
   return h("footer", { class: "widget-source" }, ...parts);
+}
+
+/** The card's last line, the same anatomy as the open-data cards (opendata.js dataFooter): « Source : <source> ·
+ * <licence> », both linked, then the card's own notes. */
+function sourceFooter(w, fallback, ...extra) {
+  return h(
+    "footer",
+    { class: "widget-source od-source" },
+    h("span", { text: `${t("widget.source")}${state.prefs.lang === "en" ? ":" : " :"} ` }),
+    ext(safeUrl(w.source?.url || ""), w.source?.label || fallback) || (w.source?.label || fallback),
+    w.license?.label && [
+      " · ",
+      ext(safeUrl(w.license.url || ""), w.license.label) || w.license.label,
+    ],
+    ...extra.filter(Boolean).map((x) => [" · ", x]),
+  );
 }
 
 // ------------------------------------------------------------------ pin declutter
@@ -551,7 +568,7 @@ function linkPins(frame, list) {
 const LIST_MAX = 25; // tools/places.py MAX_LIST
 const MAX_CARDS = 8;
 
-function placeCard(p, mode, uidPrefix, leg = null) {
+function placeCard(p, mode, uidPrefix, leg = null, from = "") {
   const meta = [
     p.kind && kindLabel(p.kind),
     p.detail && detailLabel(p.detail),
@@ -581,31 +598,69 @@ function placeCard(p, mode, uidPrefix, leg = null) {
         h("p", { class: "place-meta", text: meta.join(" · ") }),
       address && h("p", { class: "place-address", text: address }),
       p.hours && hoursBlock(p.hours),
+      placeActions(p, from, { copy, site, tel }),
+    ),
+  );
+}
+
+/** The ask that draws the route card in Bird (route_travel), from the place the search was made around: on foot up
+ * to 2,5 km, else by car. The destination carries its address so the geocoder finds THIS place. */
+export function placeRouteAsk(p, from) {
+  if (!from || !p?.name) return "";
+  const place = p.address && p.address !== p.name ? `${p.name} (${p.address})` : p.name;
+  // « au Train Bleu », « aux Deux Magots », « à La Coupole »: never « à Le … »
+  const to = state.prefs.lang === "en" ? `to ${place}`
+    : /^les\s/i.test(place) ? `aux ${place.slice(4)}`
+    : /^le\s/i.test(place) ? `au ${place.slice(3)}`
+    : `à ${place}`;
+  const walk = !(Number(p.distance_m) > 2500);
+  return t(walk ? "places.ask.walk" : "places.ask.drive", { from, to });
+}
+
+/** One primary action per place (« Itinéraire »: Bird's own route card when the search had a centre, else the
+ * routing site), the rest (copy, OpenStreetMap, site, call, Wikipédia) behind « ⋯ »: a few elements, never a row of
+ * five links per place (twelve stacked pills on a phone). */
+function placeActions(p, from, { copy, site, tel }) {
+  const ask = placeRouteAsk(p, from);
+  const primary = ask
+    ? h(
+        "button",
+        {
+          type: "button",
+          class: "btn btn-outline btn-small place-route-btn",
+          "data-act": "place-route",
+          "aria-label": t("places.route.aria", { name: p.name }),
+          onclick: () => document.dispatchEvent(new CustomEvent("bird:ask", { detail: ask })),
+        },
+        icon(Number(p.distance_m) > 2500 ? "car" : "walk"),
+        h("span", { text: t("places.route") }),
+      )
+    : ext(safeUrl(p.directions || ""), t("places.route"), "btn btn-outline btn-small");
+  const more = [
+    h(
+      "button",
+      { class: "widget-link place-copy", type: "button", onclick: () => copyText(copy, t("places.copied")) },
+      h("span", { text: t("places.copy") }),
+    ),
+    ask && ext(safeUrl(p.directions || ""), t("places.routeOsmShort")),
+    ext(safeUrl(p.osm || ""), t("places.osm"), "widget-link", { title: t("widget.openOsm") }),
+    site && ext(site, t("places.site")),
+    tel && h("a", { class: "widget-link", href: tel }, h("span", { text: t("places.call") })),
+    ext(safeUrl(p.wiki || ""), "Wikipédia"),
+  ].filter(Boolean);
+  return h(
+    "div",
+    { class: "place-actions place-actions-row" },
+    primary,
+    h(
+      "details",
+      { class: "place-menu" },
       h(
-        "p",
-        { class: "place-actions" },
-        ext(safeUrl(p.directions || ""), t("places.route")),
-        h(
-          "button",
-          {
-            class: "widget-link place-copy",
-            type: "button",
-            onclick: () => copyText(copy, t("places.copied")),
-          },
-          h("span", { text: t("places.copy") }),
-        ),
-        ext(safeUrl(p.osm || ""), t("places.osm"), "widget-link", {
-          title: t("widget.openOsm"),
-        }),
-        site && ext(site, t("places.site")),
-        tel &&
-          h(
-            "a",
-            { class: "widget-link", href: tel },
-            h("span", { text: t("places.call") }),
-          ),
-        ext(safeUrl(p.wiki || ""), "Wikipédia"),
+        "summary",
+        { class: "btn btn-ghost btn-small place-menu-btn", "aria-label": t("places.moreActions", { name: p.name }) },
+        icon("more"),
       ),
+      h("div", { class: "place-menu-list" }, more),
     ),
   );
 }
@@ -798,7 +853,9 @@ function renderPlaces(w, turn) {
     w.mode === "list" && w.plan === "order" && Array.isArray(w.order)
       ? w.order.map((n) => byN.get(n)).filter(Boolean)
       : places;
-  cards = ordered.map((p) => placeCard(p, w.mode, prefix, legTo.get(p.n)));
+  // « autour de » a place: each place's « Itinéraire » asks Bird for the route from there
+  const from = w.mode === "near" ? String(w.center?.name || w.near || "") : "";
+  cards = ordered.map((p) => placeCard(p, w.mode, prefix, legTo.get(p.n), from));
   const list = h(
     "ol",
     { class: "place-list", "aria-label": placesTitle(w), id: `${prefix}-list` },
@@ -936,8 +993,13 @@ function renderPlaces(w, turn) {
     planBlock(w, prefix),
     missingLine(w),
     h("div", { class: "place-sheet" }, list, more),
-    footer(
-      h("span", { text: t("places.attr") }),
+    h(
+      "footer",
+      { class: "widget-source od-source" },
+      ext(safeUrl(OSM_COPYRIGHT), t("places.attr.osm")),
+      " (",
+      ext(safeUrl(w.license?.url || ODBL), w.license?.label || "ODbL"),
+      ")",
       " · ",
       ext(
         safeUrl(first.source?.url || ""),
@@ -1152,29 +1214,35 @@ function renderCompany(w) {
                     h("span", { text: label }),
                     h("span", { class: "pill", text: t("company.shown") }),
                   ]
-                : ext(safeUrl(c.url), label),
+                : /^\d{9}$/.test(String(c.siren))
+                  ? // a namesake opens ITS card in the chat (a new turn), never a page outside Bird
+                    h(
+                      "button",
+                      {
+                        type: "button",
+                        class: "company-pick",
+                        "data-act": "company-pick",
+                        "aria-label": t("company.open", { label }),
+                        onclick: () =>
+                          document.dispatchEvent(
+                            new CustomEvent("bird:ask", { detail: t("company.ask.siren", { siren: c.siren }) }),
+                          ),
+                      },
+                      h("span", { text: label }),
+                    )
+                  : h("span", { text: label }),
             );
           }),
         ),
       ),
+    // one style for the card's actions; the map above already opens OpenStreetMap (no « Carte » repeating it)
     h(
       "p",
       { class: "place-actions" },
       ext(official, t("company.official"), "btn btn-outline btn-small"),
-      ext(safeUrl(w.directors_url || ""), t("company.directors")),
-      pin.length > 0 &&
-        ext(
-          safeUrl(
-            `https://www.openstreetmap.org/?mlat=${w.lat}&mlon=${w.lon}#map=17/${w.lat}/${w.lon}`,
-          ),
-          t("places.map"),
-        ),
+      ext(safeUrl(w.directors_url || ""), t("company.directors"), "btn btn-outline btn-small"),
     ),
-    footer(
-      h("span", { text: `${t("widget.source")} : ` }),
-      ext(official, w.source?.label || "Annuaire des entreprises"),
-      h("span", { class: "muted", text: ` — ${t("company.check")}` }),
-    ),
+    sourceFooter(w, "Annuaire des entreprises", h("span", { class: "muted", text: t("company.check") })),
   );
 }
 
@@ -1249,11 +1317,7 @@ function renderFx(w) {
     ),
     inverse,
     h("p", { class: "place-actions" }, swap),
-    footer(
-      h("span", { text: t("fx.reference", { date }) }),
-      " · ",
-      ext(safeUrl(w.source?.url || ""), w.source?.label || "BCE"),
-    ),
+    sourceFooter(w, "BCE", h("span", { text: t("fx.reference", { date }) })),
   );
 }
 
@@ -1644,6 +1708,32 @@ function wxDate(iso, opts) {
     : "";
 }
 
+/** A day tile as a screen reader hears it: « jeudi 26 : 8° / 5°, pluie 1,7 mm ». */
+export function wxTileLabel(d) {
+  const rain = d.rain == null ? t("weather.rainUnknown") : d.rain > 0 ? `${t("weather.rain").toLowerCase()} ${mm(d.rain)}`
+    : t("weather.noRain");
+  return t("weather.tileAria", {
+    day: wxDate(d.d, { weekday: "long", day: "numeric" }),
+    max: deg(d.max),
+    min: deg(d.min),
+    rain,
+  });
+}
+
+/** The hourly strip's values in words, for screen readers (the SVG alone is a picture): every few hours the
+ * temperature, then the rain where it falls (« 0 h 5°, 4 h 4°, … ; pluie : 0,9 mm à 22 h »). */
+export function stripText(hours) {
+  const pts = (hours || []).filter((p) => /T\d{2}:\d{2}$/.test(p?.t) && Number.isFinite(p.temp));
+  if (pts.length < 2) return "";
+  const hourOf = (p) => (state.prefs.lang === "en" ? `${Number(p.t.slice(11, 13))}:00` : `${Number(p.t.slice(11, 13))} h`);
+  const every = Math.max(1, Math.ceil(pts.length / 8));
+  const temps = pts.filter((_, i) => i % every === 0 || i === pts.length - 1).map((p) => `${hourOf(p)} ${deg(p.temp)}`);
+  const wet = pts.filter((p) => Number(p.rain) > 0).slice(0, 6).map((p) => t("weather.stripRainAt", { mm: mm(p.rain), at: hourOf(p) }));
+  const en = state.prefs.lang === "en";
+  const rain = wet.length ? `${t("weather.rain").toLowerCase()}${en ? ": " : " : "}${wet.join(", ")}` : t("weather.noRain");
+  return `${temps.join(", ")}${en ? "; " : " ; "}${rain}`;
+}
+
 /** The hourly strip: temperature line with labels, rain bars, hours. Redrawn at the real width (text at 12 px). */
 export function hourlyStrip(hours, width) {
   const pts = (hours || []).filter(
@@ -1788,7 +1878,7 @@ export function hourlyStrip(hours, width) {
       width: W,
       height: H,
       role: "img",
-      "aria-label": t("weather.stripAlt"),
+      "aria-label": [t("weather.stripAlt"), stripText(hours)].filter(Boolean).join(". "),
     },
     g,
   );
@@ -1922,10 +2012,30 @@ function renderWeather(w) {
         tiles.map((d) =>
           h(
             "li",
+            null,
+            h(
+            // another day is a new turn with its own card (continuity); the day shown is marked, not a button
+            d.d === day || !place.name ? "span" : "button",
             {
               class: `wx-tile${d.d === day ? " is-current" : ""}`,
               "aria-current": d.d === day ? "date" : null,
               title: d.label || null,
+              ...(d.d === day || !place.name
+                ? {}
+                : {
+                    type: "button",
+                    "data-act": "wx-day",
+                    "aria-label": wxTileLabel(d),
+                    onclick: () =>
+                      document.dispatchEvent(
+                        new CustomEvent("bird:ask", {
+                          detail: t("weather.ask.day", {
+                            place: place.name,
+                            day: wxDate(d.d, { weekday: "long", day: "numeric", month: "long" }),
+                          }),
+                        }),
+                      ),
+                  }),
             },
             h("span", {
               class: "wx-dow",
@@ -1950,6 +2060,7 @@ function renderWeather(w) {
                     ? mm(d.rain)
                     : t("weather.noRain"),
             }),
+            ),
           ),
         ),
       ),
@@ -2323,6 +2434,83 @@ function renderClock(w) {
   );
 }
 // ------------------------------------------------------------------ registry
+
+/** A chip's label from the request it sends: short and capitalised (« Comparer avec Ethereum » for « compare le
+ * cours de Bitcoin avec Ethereum »), the prompt itself unchanged. */
+export function askLabel(prompt) {
+  const p = String(prompt || "").replace(/\s+/g, " ").trim();
+  const cmp = /^compare\s+.+?\s+(avec|with)\s+(.+)$/i.exec(p);
+  const label = cmp ? (cmp[1].toLowerCase() === "with" ? `Compare with ${cmp[2]}` : `Comparer avec ${cmp[2]}`) : p;
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/** The next asks of a card, built from its own fields (tool results, never the model's text): [{label, prompt,
+ * kind?}]. followups.js draws them first in the ONE chip row under the answer: no card carries its own chips, and
+ * every card ends on its source and licence line. */
+export function widgetAsks(w) {
+  if (!w || typeof w !== "object") return [];
+  // an ask is a request (its label derived from it) or already {label, prompt} (a short label of its own)
+  const plain = (list) =>
+    (list || [])
+      .map((a) => (typeof a === "string" ? { label: askLabel(a), prompt: a } : a))
+      .filter((a, i, all) => a && typeof a.prompt === "string" && a.prompt.trim() && typeof a.label === "string" &&
+        all.findIndex((b) => b?.prompt === a.prompt) === i);
+  switch (w.type) {
+    case "calendar":
+    case "entity":
+    case "tenders":
+    case "papers":
+    case "commune":
+      return plain(opendataAsks(w));
+    case "route":
+      return plain(routeAsks(w));
+    case "water":
+      return plain(waterAsks(w));
+    case "brief":
+      return plain(briefAsks(w));
+    case "identifier":
+      return plain(identifierAsks(w));
+    case "plot": // the grapher's asks (tools/opendata/plot.py), as the quote's
+    case "quote":
+      return plain(w.asks); // written by the tool (tools/opendata/finance.py _asks)
+    case "company":
+      return companyAsks(w);
+    case "places":
+      return placesAsks(w);
+    case "unavailable":
+      return unavailableAsks(w);
+    default:
+      return [];
+  }
+}
+
+/** A company card's next steps: compare it with another one (the user names it), its news. Never its directors by
+ * name (the tool's privacy rule: the card links the official page). */
+function companyAsks(w) {
+  const name = String(w.name || "").trim();
+  if (w.public === false || !name || name.length > 60) return [];
+  const out = [
+    { label: t("company.chip.compare"), prompt: t("company.chip.compare.ask", { name }), kind: "fill" },
+  ];
+  if (!w.natural_person) out.push({ label: t("company.chip.news"), prompt: t("company.chip.news.ask", { name }) });
+  return out;
+}
+
+/** Places found around a spot: the route to the nearest one, drawn by Bird (route_travel). */
+function placesAsks(w) {
+  if (w.mode !== "near") return [];
+  const from = String(w.center?.name || w.near || "");
+  const first = (w.places || [])[0];
+  const ask = placeRouteAsk(first, from);
+  return ask ? [{ label: t("places.chip.nearest"), prompt: ask }] : [];
+}
+
+/** A source down: the card has « Réessayer »; the chip row offers the other way, the web, for the same words. */
+function unavailableAsks(w) {
+  const ask = String(w.ask || "").trim();
+  if (!ask || ["web_search", "read_page", "research"].includes(String(w.tool || ""))) return [];
+  return [{ label: t("tooldown.chip.web"), prompt: t("tooldown.chip.web.ask", { ask: ask.slice(0, 160) }) }];
+}
 
 const RENDER = {
   places: renderPlaces,

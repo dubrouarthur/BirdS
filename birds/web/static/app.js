@@ -2451,6 +2451,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
         images: event.images || [],
         charts: Array.isArray(event.charts) ? event.charts : [],
         web_images: Array.isArray(event.web_images) ? event.web_images : [],
+        picture_subject: typeof event.picture_subject === "string" ? event.picture_subject.slice(0, 60) : "",
         code_checks: Array.isArray(event.code_checks)
           ? event.code_checks.slice(0, 50)
           : [], // syntax badges

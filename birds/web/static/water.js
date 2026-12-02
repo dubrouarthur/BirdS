@@ -206,26 +206,6 @@ const ext = (href, label) => {
     : h("span", { text: label });
 };
 
-function nextSteps(asks) {
-  const list = [...new Set(asks.filter(Boolean))].slice(0, 3);
-  if (!list.length) return null;
-  return h(
-    "div",
-    { class: "od-next", role: "group", "aria-label": wt("next") },
-    list.map((q) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "od-next-chip",
-          onclick: () => document.dispatchEvent(new CustomEvent("bird:ask", { detail: q })),
-        },
-        h("span", { text: q }),
-      ),
-    ),
-  );
-}
-
 const SHOWN = 5; // bacteria, nitrates, pesticides, hardness first; the rest one click away (an uncluttered card)
 const VERDICT_ICON = { ok: "check", refs: "alert", bad: "cross", unknown: "minus" };
 
@@ -332,7 +312,6 @@ export function renderWater(w) {
       { class: "place-actions wq-actions" },
       button("btn-outline btn-small", "copy", wt("copy"), () => copyText(waterText(w), wt("copied"))),
     ),
-    nextSteps(waterAsks(w)),
     h(
       "footer",
       { class: "widget-source od-source" },

@@ -21,7 +21,7 @@ const CASES = {
   germany: { ask: "public holidays in Germany in 2027", sel: ".widget-calendar", source: /Nager/i, lang: "en" },
   entity: { ask: "c'est quoi l'Unesco ?", sel: ".widget-entity", source: /Wikip/ },
   // Bird's own card (about_bird, live 02/12/2026 « qui est Arthur Dubrou »): the press kit's facts, never Wikipedia
-  about: { ask: "Qui est Arthur Dubrou ?", sel: ".widget-entity", source: /Bird Models · dossier de presse/, has: ["Arthur Dubrou", "Cofondateur de Bird Models", "Paris", "Bird S 4B", "4 milliards de paramètres", "dubrou.arthur@gmail.com", "Que sait faire Bird ?"] },
+  about: { ask: "Qui est Arthur Dubrou ?", sel: ".widget-entity", source: /Bird Models · dossier de presse/, has: ["Arthur Dubrou", "Cofondateur de Bird Models", "Paris", "Bird S 4B", "4 milliards de paramètres", "dubrou.arthur@gmail.com"], chips: 3 },
   "about-en": { ask: "who made you?", sel: ".widget-entity", source: /Bird Models · press kit/, lang: "en", has: ["Bird Models", "Bird S 4B", "4 billion parameters"] },
   "no-about": { ask: "qui est le fondateur de Mistral ?", none: true },
   stats: { ask: "le chômage en France et en Allemagne depuis 2015", sel: ".od-chart-src", source: /Eurostat/ },
@@ -49,6 +49,11 @@ const CASES = {
   "no-translate": { ask: "Translate into French: public holidays in Germany in 2027", none: true, lang: "en" },
   "no-rent": { ask: "inflation de mes loyers depuis 2020", none: true },
   "no-bids": { ask: "appels d'offres que nous avons perdus en 2025", none: true },
+  // the widgets.js cards (tools pass 02/12/2026): source AND licence linked, the namesakes open their card in Bird
+  company: { ask: "fiche entreprise Airbus", sel: ".widget-company", source: /Annuaire des entreprises/, chips: 2, has: ["Licence Ouverte 2.0", "Construction aéronautique et spatiale"] },
+  fx: { ask: "convertis 250 euros en dollars", sel: ".widget-fx", source: /BCE/, next: true, has: ["réutilisation autorisée"] },
+  places: { ask: "restaurants près de la gare de Lyon", sel: ".widget-places", source: /OpenStreetMap/, chips: 2, has: ["ODbL"] },
+  images: { ask: "photos du Mont-Saint-Michel", sel: ".web-images", source: /CC BY 2\.0/, foot: ".web-image-list > li", chips: 2 },
 };
 const OD_CARDS = ".widget-calendar, .widget-entity, .widget-tenders, .widget-papers, .widget-commune, .od-chart-src";
 
@@ -112,9 +117,15 @@ async function run(browser, name, c, width, scheme) {
     check(c.source.test(text), `${label}: source named`);
     for (const piece of c.has || []) check(text.includes(piece), `${label}: card says « ${piece} »`);
     // the source line names the provider AND links its licence: two links at least
-    const foot = host.locator(".od-source, .od-chart-src").last();
+    const foot = host.locator(c.foot || ".od-source, .od-chart-src").last();
     const links = await foot.locator("a[href]").count();
     check(links >= 2, `${label}: source and licence linked (${links} links)`);
+    // one anatomy for every card: the source and licence line is the card's last line, no chips inside the card
+    if (!c.foot && c.sel !== ".od-chart-src") {
+      const last = await card.evaluate((e) => e.lastElementChild?.matches("footer, .widget-source") || false);
+      check(last, `${label}: the source line is the card's last line`);
+      check((await card.locator(".od-next-chip, .chips-row").count()) === 0, `${label}: no chips inside the card`);
+    }
     await host.scrollIntoViewIfNeeded();
     await host.screenshot({ path: path.join(SHOTS, `${label}.png`) });
     if (c.ics) {
@@ -124,8 +135,10 @@ async function run(browser, name, c, width, scheme) {
       check(/\.ics$/.test(dl.suggestedFilename()) && /^BEGIN:VCALENDAR/.test(ics) && c.ics.test(ics),
         `${label}: .ics export holds the card's days (${dl.suggestedFilename()})`);
     }
+    if (c.chips)
+      check((await page.locator(".chips-row .mchip").count()) >= c.chips, `${label}: ${c.chips}+ next asks under the answer`);
     if (c.next && width === WIDE && scheme === "light") {
-      const chips = page.locator(".od-next-chip");
+      const chips = page.locator(".chips-row .mchip"); // the card's asks, in the shared chip row under the answer
       check((await chips.count()) >= 2, `${label}: 2-3 next asks`);
       const before = await page.locator(".widget, .chart-card").count();
       await chips.first().click();

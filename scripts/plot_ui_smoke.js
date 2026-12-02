@@ -205,7 +205,7 @@ async function run(browser, name, c, width, scheme) {
         await page.keyboard.press("Escape");
       }
       if (c.next && width === 1280 && scheme === "light") {
-        const next = card.locator(".od-next-chip");
+        const next = page.locator(".chips-row .mchip"); // the card's asks, in the chip row under the answer
         check((await next.count()) >= 2, `${label}: 2-3 next asks`);
         const before = await page.locator(".widget-plot").count();
         await next.first().click(); // « … avec la dérivée »

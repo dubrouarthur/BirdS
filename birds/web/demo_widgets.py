@@ -80,6 +80,11 @@ def recorded(url: str):
         # only what was recorded: AIRBUS by name or by its SIREN; any other company finds nothing (never AIRBUS)
         if text.replace(" ", "") == "383474814":
             return _load("entreprises_siren.json")
+        # a namesake's SIREN (the card's « Plusieurs entreprises portent ce nom » list): its own recorded record
+        if text.replace(" ", "").isdigit():
+            rec = _load("entreprises_airbus.json")
+            same = [r for r in rec.get("results") or [] if str(r.get("siren")) == text.replace(" ", "")[:9]]
+            return {**rec, "results": same, "total_results": len(same)}
         return (
             _load("entreprises_airbus.json")
             if "airbus" in text

@@ -12,6 +12,8 @@ from birds.harness import geo, intents
 from birds.harness.guard import Blocked, ToolError
 
 ECB_PAGE = "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"
+# the ECB allows reuse of its statistics provided the source is acknowledged (its copyright and disclaimer page)
+ECB_TERMS = "https://www.ecb.europa.eu/home/disclaimer/html/index.en.html"
 TTL = 6 * 3600
 
 
@@ -76,6 +78,8 @@ def convert_currency(args: dict, ctx) -> str:
             "rate": round(rate, 6),
             "date": date,
             "source": {"label": "BCE — taux de référence" if lang == "fr" else "ECB — reference rate", "url": ECB_PAGE},
+            "license": {"label": "réutilisation autorisée, source citée" if lang == "fr" else "reuse allowed with attribution",
+                        "url": ECB_TERMS},
         },
         "label": "BCE" if lang == "fr" else "ECB",
     }

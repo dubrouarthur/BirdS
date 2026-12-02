@@ -152,7 +152,7 @@ function tile(label, value, sub, cls = "") {
   );
 }
 
-function nextAsks(w) {
+export function routeAsks(w) {
   const a = askName(w.from);
   const b = askName(w.to);
   const others = MODES.filter((m) => m !== w.mode);
@@ -164,27 +164,6 @@ function nextAsks(w) {
     rt("ask.back", { a, b, mode: rt(`by.${w.mode}`) }),
     rt("ask.weather", { b: townOf(w.to) }),
   ];
-}
-
-function nextSteps(asks) {
-  const list = [...new Set(asks.filter(Boolean))].slice(0, 3);
-  if (!list.length) return null;
-  return h(
-    "div",
-    { class: "od-next", role: "group", "aria-label": rt("next") },
-    list.map((q) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "od-next-chip",
-          onclick: () =>
-            document.dispatchEvent(new CustomEvent("bird:ask", { detail: q })),
-        },
-        h("span", { text: q }),
-      ),
-    ),
-  );
 }
 
 /** The roads taken, as the server folded the service's steps (name and metres; anything else is dropped). */
@@ -345,7 +324,6 @@ export function renderRoute(w) {
         copyText(routeText(w), rt("copied")),
       ),
     ),
-    nextSteps(nextAsks(w)),
     h(
       "footer",
       { class: "widget-source od-source" },

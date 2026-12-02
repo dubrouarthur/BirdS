@@ -1660,7 +1660,6 @@ function webImageTile(turn, img) {
     "span",
     { class: "web-image-cap" },
     h("span", { class: "web-image-title", text: title }),
-    credit ? h("span", { class: "web-image-credit", text: credit }) : null,
     h(
       "span",
       { class: "web-image-host" },
@@ -1668,7 +1667,7 @@ function webImageTile(turn, img) {
       h("span", { text: domain }),
     ),
   );
-  return page
+  const tile = page
     ? h(
         "a",
         {
@@ -1676,15 +1675,38 @@ function webImageTile(turn, img) {
           href: page,
           target: "_blank",
           rel: "noopener noreferrer",
-          // the credit too: an aria-label replaces the link's text, author and licence would go unread
-          "aria-label": credit
-            ? `${t("webimg.open", { title, domain })} — ${credit}`
-            : t("webimg.open", { title, domain }),
+          "aria-label": t("webimg.open", { title, domain }),
         },
         frame,
         cap,
       )
     : h("span", { class: "web-image" }, frame, cap);
+  // the credit its licence asks for, outside the picture's link, the licence itself linked to its terms
+  return credit ? [tile, imageCredit(credit, String(img.licence || ""))] : tile;
+}
+
+/** The page of a free licence's terms (Creative Commons, public domain mark), or "" when it is not one we know. */
+export function licenceUrl(licence) {
+  const s = String(licence || "").trim();
+  const cc = /^CC[\s-]*(BY(?:[\s-]*(?:NC|SA|ND))*)[\s-]*(\d\.\d)$/i.exec(s);
+  if (cc) return `https://creativecommons.org/licenses/${cc[1].toLowerCase().replace(/[\s-]+/g, "-")}/${cc[2]}/`;
+  if (/^CC0\b/i.test(s)) return "https://creativecommons.org/publicdomain/zero/1.0/";
+  if (/^(?:domaine public|public domain|PDM)\b/i.test(s)) return "https://creativecommons.org/publicdomain/mark/1.0/";
+  return "";
+}
+
+function imageCredit(credit, licence) {
+  const url = licenceUrl(licence);
+  const at = licence ? credit.indexOf(licence) : -1;
+  if (!url || at < 0) return h("p", { class: "web-image-credit", text: credit });
+  return h(
+    "p",
+    { class: "web-image-credit" },
+    credit.slice(0, at),
+    h("a", { href: url, target: "_blank", rel: "noopener noreferrer license", referrerpolicy: "no-referrer",
+      text: licence }),
+    credit.slice(at + licence.length),
+  );
 }
 
 function renderWebImages(turn) {

@@ -62,6 +62,35 @@ for (const r of rec.rows) {
   const show = (row) => row.map((c) => `${c.label}${c.kind === "next" ? "" : ` [${c.kind}]`}`).join(" · ") || "—";
   console.log(`${r.id}\n  before: ${show(before)}\n  now:    ${show(now)}`);
 }
+// chart chips (tools pass 02/12/2026): a series over time or a chart of a public source is never offered « En
+// camembert » nor « Trie par valeur », nor the generic chart chips at all beside a card that has its own asks; a
+// chart of the user's own categories keeps them
+const CHART_CASES = [
+  ["bitcoin (quote card + daily closes)", { widgets: [{ type: "quote", items: [{ name: "Bitcoin" }],
+    asks: ["Bitcoin sur 1 an", "compare Bitcoin avec Ethereum"] }],
+  charts: [{ type: "line", source: "data", rows: [["2026-06-02", 61000], ["2026-11-24", 88000], ["2026-11-25", 87000]] }] }, false],
+  ["PIB France / Japon (World Bank, years)", { charts: [{ type: "line", source: "data", data_source: { label: "Banque mondiale" },
+    rows: [["2010", 2645, 5759], ["2011", 2865, 6233], ["2025", 3211, 4186]] }] }, false],
+  ["user's monthly figures (months)", { charts: [{ type: "bar", source: "request",
+    rows: [["janvier", 120], ["février", 150], ["mars", 170]] }] }, false],
+  ["user's categories (regions)", { charts: [{ type: "bar", source: "request",
+    rows: [["Nord", 120], ["Sud", 90], ["Est", 70]] }] }, true],
+]; // prettier-ignore
+let chartBad = 0;
+const GENERIC = /^(En camembert|Trie par valeur|Ajoute une série)$/;
+for (const [name, answer, allowed] of CHART_CASES) {
+  state.prefs.lang = "fr";
+  const { mods } = await import("../birds/web/static/lazy.js");
+  if (!mods.widgets) mods.widgets = await import("../birds/web/static/widgets.js").catch(() => null);
+  const row = chipItems(answer, "");
+  const generic = row.filter((c) => GENERIC.test(c.label)).length;
+  const badHere = allowed ? 0 : row.filter((c) => /^(En camembert|Trie par valeur)$/.test(c.label) ||
+    (answer.widgets && GENERIC.test(c.label)) || (answer.charts[0].source === "data" && GENERIC.test(c.label))).length;
+  chartBad += badHere;
+  console.log(`${name}\n  now:    ${row.map((c) => c.label).join(" · ") || "—"}${generic ? `  (${generic} generic)` : ""}`);
+}
+console.log(`\nchart chips that break a timeline or ignore the card's own asks: ${chartBad}`);
+
 console.log(`\nwidget chips drawn: ${widget.before} -> ${widget.now}`);
 console.log(`widget chips judged G/W/F in the record still drawn: ${bad.before} -> ${bad.now}`);
 console.log(`rows where a widget chip repeats Bird's own step: ${twins.before} -> ${twins.now}`);

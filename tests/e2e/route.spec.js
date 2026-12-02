@@ -90,7 +90,7 @@ async function checkCard(page, name, id, card, want, problems) {
   if ((await card.locator(".od-source a").count()) < 2) problems.push(`${label}: footer links`);
   if (!(await card.locator('a[href^="https://www.openstreetmap.org/directions"]').count()))
     problems.push(`${label}: no OpenStreetMap link`);
-  const chips = await card.locator(".od-next-chip").count();
+  const chips = await page.locator(".turn-bird").last().locator(".chips-row .mchip").count(); // the shared chip row
   if (chips !== 3) problems.push(`${label}: ${chips} chips`);
   // accessibility: a named region, the map image described
   if (!(await card.getAttribute("aria-labelledby"))) problems.push(`${label}: no accessible name`);
@@ -130,6 +130,7 @@ async function checkCard(page, name, id, card, want, problems) {
     });
     page.on("pageerror", (e) => problems.push(`${name}: pageerror ${e.message}`));
     await page.goto(URL, { waitUntil: "networkidle" });
+    await page.locator("#welcome-start").click({ timeout: 6000 }).catch(() => {}); // the first-visit sheet
     await page.waitForTimeout(1200);
     for (const want of CASES) {
       const [id, prompt, , , , , , chip, chipTrip] = want;
@@ -164,7 +165,7 @@ async function checkCard(page, name, id, card, want, problems) {
       await page.setViewportSize(vp);
       // continuity: the chip sends its ask, a new turn shows the updated card
       const before = await page.locator(".turn-bird .widget-route").count();
-      const button = card.locator(".od-next-chip", { hasText: chip });
+      const button = page.locator(".turn-bird").last().locator(".chips-row .mchip", { hasText: chip });
       if (!(await button.count())) {
         problems.push(`${name}/${id}: chip « ${chip} » missing`);
         continue;

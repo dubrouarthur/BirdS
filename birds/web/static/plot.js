@@ -494,10 +494,6 @@ function draw(w, width, uid) {
 
 // ------------------------------------------------------------------ the card
 
-function ask(q) {
-  document.dispatchEvent(new CustomEvent("bird:ask", { detail: q }));
-}
-
 function legend(w) {
   return h(
     "ul",
@@ -574,21 +570,6 @@ function sourceLine(w) {
   );
 }
 
-function nextAsks(w) {
-  const list = [...new Set((w.asks || []).filter(Boolean))].slice(0, 3);
-  if (!list.length) return null;
-  return h(
-    "div",
-    { class: "od-next", role: "group", "aria-label": pt("next") },
-    list.map((q) =>
-      h(
-        "button",
-        { type: "button", class: "od-next-chip", onclick: () => ask(q) },
-        h("span", { text: q }),
-      ),
-    ),
-  );
-}
 
 export function renderPlot(w) {
   if (!w || !w.view || !Array.isArray(w.curves) || !w.curves.length)
@@ -757,7 +738,6 @@ export function renderPlot(w) {
           { "data-act": "plot-copy" },
         ),
     ),
-    nextAsks(w),
   );
 }
 

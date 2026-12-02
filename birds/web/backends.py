@@ -974,6 +974,7 @@ class _DemoRun:
         widgets=None,
         plan=None,
         next_steps=None,
+        picture_subject="",
     ) -> None:
         """``next_steps``: [(label, prompt)] offered as clickable next steps (a demo answer that found nothing points
         to what the demo has)."""
@@ -998,6 +999,7 @@ class _DemoRun:
                 "widgets": widgets or [],
                 **({"memo": m} if (m := self._memo(charts)) else {}),
                 **({"plan": plan} if plan else {}),
+                **({"picture_subject": picture_subject} if picture_subject else {}),
                 **({"demo_next": [{"label": a, "prompt": b} for a, b in next_steps]} if next_steps else {}),
                 **({"canvas": self.adopted} if getattr(self, "adopted", None) else {}),  # the file, in the canvas too
                 **({"reflexion": rx} if (rx := self.reflexion(content)) else {}),
@@ -1232,6 +1234,7 @@ class _DemoRun:
                 "live, for any subject.*",
             ),
             web_images=pictures,
+            picture_subject="Mont-Saint-Michel",
         )
 
     def scenario_function(self) -> None:
@@ -1457,10 +1460,15 @@ class _DemoRun:
             alts = [x for x in widgets if x.get("type") == "place_alts"]
             return self.finish(alts[0].get("text") or "", widgets=alts)
         if not w and intent.args.get("near"):
+            from birds.harness.tools import places as places_tool
+
+            # the kind in the reader's words (« boulangeries »), never the OSM tag the router mapped it to (« bakery »)
             what, near = intent.args.get("query") or "", intent.args["near"]
+            kinds = dict(places_tool.KIND_WORDS_EN if self.lang == "en" else places_tool.KIND_WORDS_FR)
+            what = kinds[what].lower() if what in kinds else what
             return self.finish(
                 self.t(
-                    f"En démo, je n'ai pas de « {what} » enregistré autour de « {near} » : les recherches autour "
+                    f"En démo, aucune recherche « {what} » n'est enregistrée autour de « {near} » : les recherches autour "
                     "d'un lieu sont enregistrées près de la gare de Lyon. Essayez « restaurants près de la gare de "
                     "Lyon ».",
                     f"In the demo I have no '{what}' recorded around '{near}': searches around a place are "
@@ -1540,7 +1548,7 @@ class _DemoRun:
         shown = [w for w in widgets if w.get("type") != "event"]
         missing = not shown and not charts  # not in the recording: what the demo does hold, one click away
         self.finish(text, sources=self._sources(urls, titles), widgets=shown, charts=charts,
-                    next_steps=opendata_demo.recorded_asks(self.lang) if missing else None)  # fmt: skip
+                    next_steps=opendata_demo.recorded_asks(intent.tool, self.lang) if missing else None)  # fmt: skip
 
     def scenario_brief(self) -> None:
         from . import brief_demo  # the morning brief on recorded answers (birds/web/brief_demo.py)
@@ -1574,6 +1582,8 @@ class _DemoRun:
     def scenario_fx(self) -> None:
         from birds.harness import intents
 
+        from . import opendata_demo
+
         intent = self.followup or next(i for i in intents.detect(self._last()) if i.args)
         widgets, urls, _ = self._widget_step("convert_currency", intent.args)
         if not widgets:
@@ -1582,11 +1592,12 @@ class _DemoRun:
         w = widgets[0]
         fmt = (lambda x: f"{x:,.{4 if x < 10 else 2}f}".replace(",", "\u202f").replace(".", ",")) if self.lang == "fr" else (
             lambda x: f"{x:,.{4 if x < 10 else 2}f}")  # fmt: skip
+        day = opendata_demo.day_text(w["date"], self.lang)  # « 20 novembre 2026 », as on the card, never ISO
         text = self.t(
             f"{fmt(w['amount'])} {w['from']} = **{fmt(w['result'])} {w['to']}** au taux de référence de la BCE du "
-            f"{w['date']} [1]. C'est un taux indicatif, pas un cours de marché en temps réel.",
+            f"{day} [1]. C'est un taux indicatif, pas un cours de marché en temps réel.",
             f"{fmt(w['amount'])} {w['from']} = **{fmt(w['result'])} {w['to']}** at the ECB reference rate of "
-            f"{w['date']} [1]. An indicative rate, not a live market quote.",
+            f"{day} [1]. An indicative rate, not a live market quote.",
         )
         self.finish(text, sources=self._sources(urls, {urls[0]: self.t("BCE — taux de référence",
                                                                         "ECB — reference rates")}), widgets=widgets)  # fmt: skip
@@ -3585,6 +3596,9 @@ class HarnessBackend:
                     "sources": enrich_sources(sources, run.steps, ctx.secret, icons=bool(ctx.secret)),
                     "charts": _plain(list(getattr(run, "charts", []) or [])),
                     "web_images": web_pictures,
+                    # the subject pictures were asked of (the router's « images »): the chips « Plus de photos »
+                    **({"picture_subject": run.picture_subject[:60]}
+                       if web_pictures and getattr(run, "picture_subject", "") else {}),
                     "widgets": widgets,
                     "files": files,
                     "draft_email": None
