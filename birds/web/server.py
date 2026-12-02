@@ -303,7 +303,8 @@ class ChatBody(BaseModel):
 class HomeIn(BaseModel):
     """The morning brief's place (birds/harness/tools/opendata/brief.py): « Ma ville » as the person saved it in
     this browser, or, after a tap on « Utiliser ma position », coordinates the page rounded to 2 decimals (≈ 1 km).
-    Used by that tool only, rounded again here, never logged nor stored."""
+    Used by that tool and, as the centre of a kind of place asked with no place (« il me faut une pizza »,
+    birds/harness/tools/places.py home_centre), by find_places; rounded again here, never logged nor stored."""
 
     model_config = ConfigDict(extra="ignore")
 

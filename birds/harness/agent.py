@@ -33,8 +33,10 @@ from birds.harness import (
 from birds.harness import plan as taskplan
 from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context
+from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, EndpointError, accepts
 from birds.harness.tools import TOOLS, make_search
+from birds.harness.tools import places as places_tool
 from birds.parse import parse_output
 from birds.recall_schemas import RECALL_NAMES
 from birds.render import prompt as render_prompt
@@ -366,11 +368,33 @@ DO_IT_NUDGE = (
     "answer with the result. Do not wait for the user to confirm."
 )
 LANG_NUDGE = {  # « Noté. Je vais donc répondre en français. » (live 02/12, haiku): the answer itself, rewritten
-    "fr": "The user writes in French: write your whole answer again now, entirely in French (a poem, a quote or an "
-    "example too). Reply with that answer only, never a comment on this note.",
-    "en": "The user writes in English: write your whole answer again now, entirely in English (a poem, a quote or an "
-    "example too). Reply with that answer only, never a comment on this note.",
+    # « Here is the same answer, now entirely in English: » (production, 02/12/2026): the first words are the answer's
+    "fr": "The user writes in French and your answer is not in French: write your whole answer again now, entirely in "
+    "French (a poem, a quote or an example too). Start directly with its first sentence: no line about the "
+    "language, this note or the rewriting.",
+    "en": "The user writes in English and your answer is not in English: write your whole answer again now, entirely "
+    "in English (a poem, a quote or an example too). Start directly with its first sentence: no line about the "
+    "language, this note or the rewriting.",
 }
+# a lead-in about the rewrite itself, never part of the answer: « Here is the same answer, now entirely in English: »,
+# « Voici la même réponse, entièrement en français : », « (Réponse réécrite en français) »
+_REWRITE_LEAD = re.compile(
+    r"\A\W*(?:(?:here(?:'s|\s+is)|below\s+is|this\s+is)\s+(?:the\s+same|my|the|your|an?)\s+(?:\w+\s+){0,2}?"
+    r"(?:answer|response|reply|text|version)\b[^\n]{0,80}?\b(?:same|again|rewritten|re-?written|now|entirely|fully|"
+    r"in\s+(?:english|french))\b"
+    r"|voici\s+(?:la\s+m[êe]me|ma|la|une?|votre)\s+(?:\w+\s+){0,2}?(?:r[ée]ponse|version|texte)\b[^\n]{0,80}?"
+    r"(?:m[êe]me|[àa]\s+nouveau|de\s+nouveau|r[ée][ée]crite?|reformul[ée]e?|enti[èe]rement|int[ée]gralement|"
+    r"maintenant|en\s+(?:fran[çc]ais|anglais))"
+    r"|\(?\s*(?:r[ée]ponse|answer|response)\s+(?:r[ée][ée]crite|rewritten|traduite|translated)\b)"
+    r"[^\n]*?[:.)]?[ \t]*\n+",
+    re.I,
+)
+
+
+def strip_rewrite_lead(text: str) -> str:
+    """The answer without a first line that only talks about its own rewrite (after the harness's language note)."""
+    out = _REWRITE_LEAD.sub("", text or "", count=1)
+    return out if out.strip() else text
 # the model answered the reminder instead of rewriting its answer: « Noté. Je vais donc répondre en français. »
 _META_ACK = re.compile(
     r"^\W*(?:(?:not[ée]|ok(?:ay)?|d'accord|entendu|compris|bien re[çc]u|understood|noted|got it|sure)\b[\s,.!:]*)?"
@@ -489,10 +513,12 @@ CLOCK_NOTE = {
 }
 
 ASK_NOTE = {  # maps: « autour de moi » (intents mode "ask")
-    "fr": "\n\n(Note de Bird : la position de l'utilisateur est inconnue de Bird. Demande-lui en une phrase près de "
-    "quelle adresse, gare, quartier ou ville chercher ; ne propose aucun lieu.)",
-    "en": "\n\n(Bird's note: Bird does not know where the user is. Ask in one sentence near which address, station, "
-    "area or town to search; suggest no place.)",
+    "fr": "\n\n(Note de Bird : la position de l'utilisateur est inconnue de Bird. Demande-lui en une phrase courte près "
+    "de quelle adresse, gare, quartier ou ville chercher ; une carte sous ta réponse propose « Utiliser ma position ». "
+    "Ne propose aucun lieu et ne dis pas « près de chez vous ».)",
+    "en": "\n\n(Bird's note: Bird does not know where the user is. Ask in one short sentence near which address, "
+    "station, area or town to search; a card under your answer offers 'Use my location'. Suggest no place and do not "
+    "say 'near you'.)",
 }
 IMAGES_NOTE = {
     "fr": "\n\n(Note de Bird : la recherche d'images sur « {subject} » est faite. Les images qui correspondent, s'il y "
@@ -1501,7 +1527,13 @@ class Agent:
                 f"results: {facts.figures_line(gap)}."
             )
             reasons.add("figures")
-        if facts.wrong_language(content, run.lang) and not facts.other_language_asked(ctx.request, run.lang):
+        if (
+            facts.wrong_language(content, run.lang)
+            and not facts.other_language_asked(ctx.request, run.lang)
+            and lang_guess(ctx.request) in (None, run.lang)
+        ):
+            # never toward a language the person's own words contradict: « il me faut une pizza » under a run
+            # language left on the interface's English (production, 02/12/2026) was rewritten in English
             parts.append(LANG_NUDGE["en" if run.lang == "en" else "fr"])
             reasons.add("lang")
         if "lang" not in reasons and facts.foreign_script(content, run.lang, ctx.request):
@@ -1815,11 +1847,23 @@ class Agent:
                 routed |= {"web_search", "read_page"}
             # ---- maps: « une pharmacie autour de moi »: Bird does not know where the user is; nothing is looked up,
             # the model asks for a place and the memo keeps the kind for the reply (« gare de Lyon »)
-            if not prefill and any(i.mode == "ask" for i in found):
-                kind = intents.ask_kind(req)
+            # A kind of place with no centre (« il me faut une pizza », the router's find_places {"query": "pizza"}):
+            # never a name search across the world (production, 02/12/2026: a village called Pizza, a cemetery); the
+            # same question as « autour de moi ». With a position or « Ma ville » the person gave Bird, the tool uses it.
+            ask_kind = ""
+            if prefill and prefill.tool == "find_places" and (k := places_tool.needs_centre(prefill.args, ctx)):
+                ask_kind, prefill = k, None
+                second = second if second is None or second.tool != "find_places" else None
+            elif not prefill and any(i.mode == "ask" for i in found):
+                ask_kind = intents.ask_kind(req) or "?"
+                if ask_kind != "?" and places_tool.home_centre(ctx, run.lang) != (None, ""):
+                    # « Pizzerias autour de ma position » after a tap on « Utiliser ma position »: the shared place
+                    prefill, ask_kind = intents.Intent("find_places", {"query": ask_kind}, keep_web=False), ""
+            if ask_kind:
+                kind = "" if ask_kind == "?" else ask_kind
                 routed |= {"find_places", "web_search", "read_page"}
                 messages[-1]["content"] += ASK_NOTE["en" if run.lang == "en" else "fr"]
-                ctx.widgets.append({"type": "ask_place", "kind": kind})
+                ctx.widgets.append(places_tool.ask_widget(kind, "en" if run.lang == "en" else "fr", req))
             facts = "" if prefill or not getattr(cfg, "widgets", True) else self._clock(clock_words, run.lang, tz, ctx)
             if facts:
                 # « décalage horaire avec Tokyo »: the harness computes the times and the slot itself (no tool, no
@@ -2620,6 +2664,7 @@ class Agent:
             if last:
                 content, run.stop_reason, run.salvaged = last, "answer", True
         if run.stop_reason == "answer" and earlier is not None:
+            content = strip_rewrite_lead(content)  # « Here is the same answer, now entirely in English: »
             if _META_ACK.match(content.strip()):
                 content = earlier[0]  # a comment on the reminder is no answer: the earlier one stays
             content = (

@@ -432,6 +432,10 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
         q = call.args.get("query", "")
         if not call.args.get("near") and _near_me_ask(t, attached, lang):
             return "near-me ask: the place is asked first"  # « une pharmacie autour de moi »: no global lookup
+        # « pizza ou burger » : « ou » (or) is no « où » (where) here
+        where = intents._WHERE_CUE.search(re.sub(r"\bou\b", " ", t, flags=re.I))
+        if not call.args.get("near") and intents.FOOD_TOPIC.search(t) and not where:
+            return "the food itself, not a place"  # « recette de pizza », « history of pizza » (02/12/2026)
         bad = intents._NEVER.search(t) or intents._APPS.fullmatch(q) or intents._DOC_TARGET.search(t)
         return "map false trigger" if bad and not intents.places(t) else ""
     if call.tool == "find_company":

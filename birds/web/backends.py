@@ -554,6 +554,27 @@ _DEMO_MARKERS = {
 _DEMO_CALC = ("14,90 € par mois", "14,90 par mois", "14.90 a month", "$14.90 a month", "14.90 per month")
 
 
+# the demo's own reading of « a kind of place, no place said » (scripted: the live app has the router decide)
+_DEMO_WANT = re.compile(
+    r"^\s*(?:il\s+me\s+faut|j'ai\s+besoin\s+d'|je\s+(?:veux|voudrais)(?:\s+manger)?|j'ai\s+(?:trop\s+)?envie\s+d'|"
+    r"i\s+(?:need|want)(?:\s+to\s+eat)?)\s*(?:une?|a|an|some|des)?\s+(?P<kind>[\w'’ -]{3,30}?)\s*[?!.]*\s*$",
+    re.I,
+)
+
+
+def demo_ask_kind(text: str) -> str:
+    """The OSM kind of a demo ask that names a kind of place and no place (« il me faut une pizza »), or ""."""
+    from birds.harness import intents
+    from birds.harness.tools.places import category
+
+    t = " ".join(str(text or "").split())
+    if any(i.mode == "ask" and not i.args for i in intents.detect(t)):
+        return intents.ask_kind(t) or "?"
+    m = _DEMO_WANT.match(t)
+    cat = category(m.group("kind")) if m else None
+    return cat[0] if cat and not cat[1] else ""
+
+
 def widget_scenario(text: str) -> str:
     """The widget demo for a request the harness would prefill (places, company, fx, weather), a world clock ask or
     an event ask."""
@@ -567,6 +588,8 @@ def widget_scenario(text: str) -> str:
     if found:
         return {"find_places": "places", "find_company": "company", "convert_currency": "fx",
                 "get_weather": "weather", "get_brief": "brief"}.get(found[0].tool, "opendata")  # fmt: skip
+    if demo_ask_kind(text):
+        return "ask_place"  # « il me faut une pizza », « une pharmacie près de moi »: where? (places.needs_centre)
     ck = clock.detect(text)
     if ck and ck["cities"]:
         return "clock"
@@ -1737,6 +1760,24 @@ class _DemoRun:
                 "It is " + ", ".join(f"**{r['local'][11:]}** in {r['name']}" for r in others or rows) + ".",
             )
         self.finish(text, widgets=[w])
+
+    def scenario_ask_place(self) -> None:
+        """« il me faut une pizza »: no place said, no position shared: one short question and the « Où chercher ? »
+        card (a town field, « Utiliser ma position »); nothing is looked up (places.needs_centre)."""
+        from birds.harness.tools.places import ask_widget
+
+        from .widgets import ask_place_card
+
+        words = self._last()
+        kind = demo_ask_kind(words)
+        card = ask_place_card(ask_widget("" if kind == "?" else kind, self.lang, words), self.lang)
+        self.think("Un type de lieu, sans lieu ni position : je demande où chercher plutôt que de chercher partout.",
+                   "A kind of place, with no place or location: I ask where to look rather than search everywhere.")
+        text = self.t(
+            "Avec plaisir ! Où dois-je chercher : une ville, un quartier, une adresse ?",
+            "Happy to help! Where should I look: a town, an area, an address?",
+        )
+        self.finish(text, widgets=[card] if card else [])
 
     def scenario_event(self) -> None:
         from .demo_widgets import recorded
@@ -3436,7 +3477,7 @@ class HarnessBackend:
                             if run is None and cplan is not None:
                                 run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
                         if run is None:
-                            agent._home = request.home  # the morning brief's place (tools/opendata/brief.py) only
+                            agent._home = request.home  # the brief's place, the centre of a kind of place (places.home_centre)
                             plain = studio is None and not api and data_prep is None
                             run = agent.run(
                                 user_sent,

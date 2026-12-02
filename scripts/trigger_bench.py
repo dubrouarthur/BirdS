@@ -1689,6 +1689,9 @@ if __name__ == "__main__":
             bench_maps.category_ok,
             bench_maps.category_touched,
         ),
+        # « il me faut une pizza » (owner's report 02/12/2026): « près de moi » asks for a place; the food itself never
+        # reaches the map, neither from the parsers nor from a router lookup (its veto)
+        ("maps_food", bench_maps.FOOD_ASK, bench_maps.PLACES_FOOD_NO, bench_maps.correct, bench_maps.food_touched),
         ("canvas", CANVAS_YES + CANVAS_CODE_FROM_OFFICE, CANVAS_NO + CANVAS_OFFICE_NO, canvas_opened, canvas_touched),
         ("canvas_edit", CANVAS_EDIT_YES, CANVAS_EDIT_NO, canvas_edited),
         # follow-ups on an open page, document or deck (owner's report 29/11/2026): edit it, never the team

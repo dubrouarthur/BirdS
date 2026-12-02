@@ -388,6 +388,32 @@ def places(rng):
         yield "ple2", "en", f"where is {lm}?", None, _lab([m], native=m)
 
 
+# a kind of place wanted with no place said (owner's report, 02/12/2026: « il me faut une pizza »): find_places with
+# the kind and NO « near » (the harness uses the shared position or « Ma ville », else asks where); the food itself
+# (a recipe, its history, calories) is no place. Worded apart from bench_maps.PLACES_NOCENTRE_ROUTER (evaluation).
+NOCENTRE_FOOD = [("la pizza", "une pizza", "pizza"), ("les sushis", "des sushis", "sushi"),
+                 ("le kebab", "un kebab", "kebab"), ("la crêpe", "une crêpe", "crêpe")]  # fmt: skip
+
+
+def places_nocentre(rng):
+    for sing, _plur, art, key, en in KINDS:
+        if key in ("museum", "coworking", "charging station", "parking"):
+            continue
+        for tid, t in rng.sample([("nc1", f"j'ai besoin d'{art} {sing}"), ("nc2", f"faut que je trouve {art} {sing}"),
+                                  ("nc3", f"tu connais {art} {sing} ?"), ("nc4", f"vite, {art} {sing}")], 2):  # fmt: skip
+            yield tid, "fr", t, None, _lab([_m("find_places", query=key)])
+        word = en.rstrip("s") if not en.endswith("ies") else en[:-3] + "y"
+        a = "an" if word[:1].lower() in "aeiou" else "a"
+        yield "nce1", "en", f"where can I find {a} {word}?", None, _lab([_m("find_places", query=key)])
+    for tid, t in (("nc5", "envie d'une pizza, une idée ?"), ("nce2", "craving a pizza right now"),
+                   ("nce3", "any decent pizza place you know?")):  # « pizza place »: the kind, as « pizzeria »
+        yield tid, "fr" if tid == "nc5" else "en", t, None, _lab([_m("find_places", query="pizza")])
+    for the, one, word in NOCENTRE_FOOD:
+        for tid, t in (("nn1", f"donne-moi une recette de {word}"), ("nn2", f"{the} : d'où ça vient ?"),
+                       ("nn3", f"combien de calories dans {one} ?"), ("nne1", f"how do I make {word} at home?")):
+            yield tid, "en" if tid.startswith("nne") else "fr", t, None, _lab([])
+
+
 def company(rng):
     for n in COMPANIES:
         m = _m("find_company", name=n)
@@ -1595,6 +1621,7 @@ def multi(rng):
 FAMILIES = (
     weather,
     places,
+    places_nocentre,
     company,
     fx,
     clock_items,
@@ -1697,7 +1724,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 
 
 # share of the positive router records per family (the rest of the budget goes to negatives)
-FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
+FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "places_nocentre": 0.01, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
                 "identifiers": 0.04, "water": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03, "multi": 0.02}  # fmt: skip

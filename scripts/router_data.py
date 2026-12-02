@@ -200,6 +200,13 @@ def items() -> list[dict]:
 
     out += [{**_item("places_ranked", q, "yes", ["find_places"], {"tool": "find_places", "args": {"query": k, "near": n}}),
              "web": True} for q, k, n in MP.PLACES_RANKED_ROUTER]  # fmt: skip
+    # a kind of place with no place said (« il me faut une pizza »): the kind, no « near » (the harness asks where);
+    # with a town, the town; the food itself (« recette de pizza ») is no place at all
+    out += [_item("places_nocentre", q, "yes", ["find_places"], {"tool": "find_places", "args": {"query": k}})
+            for q, k in MP.PLACES_NOCENTRE_ROUTER]  # fmt: skip
+    out += [_item("places_nocentre", q, "yes", ["find_places"],
+                  {"tool": "find_places", "args": {"query": k, "near": n}}) for q, k, n in MP.PLACES_TOWN_ROUTER]
+    out += [_item("places_nocentre", q, "no", ["find_places", "route_travel"]) for q in MP.PLACES_FOOD_NO]
     wa = ["water_quality"]  # tap water (scripts/bench_water.py)
     out += [_item("water", q, "yes", wa, {"tool": "water_quality", "args": a}) for q, a in WA.WATER_YES]
     out += [_item("water", q, "no", wa) for q in WA.WATER_NO]
