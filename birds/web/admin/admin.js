@@ -556,9 +556,10 @@ function sized(el, prop, pct) {
   return el;
 }
 
-function bar(value, max, label) {
+/** A bar for the eye only: the same figure is read in the row's own cells (no double reading). */
+function bar(value, max) {
   const pct = max > 0 ? Math.max(2, Math.round((100 * value) / max)) : 0;
-  return h("span", { class: "svc-bar", role: "img", "aria-label": label }, [sized(h("span", { class: "svc-bar-fill" }), "inlineSize", pct)]);
+  return h("span", { class: "svc-bar", "aria-hidden": "true" }, [sized(h("span", { class: "svc-bar-fill" }), "inlineSize", pct)]);
 }
 
 function servicesView(data) {
@@ -567,12 +568,13 @@ function servicesView(data) {
   const period = h("div", { class: "svc-period", role: "group", "aria-label": t("svc.period") },
     [7, 30].map((d) => h("button", {
       type: "button",
+      id: `svc-d${d}`,
       class: `btn ${state.serviceDays === d ? "btn-primary" : "btn-outline"}`,
       "aria-pressed": state.serviceDays === d ? "true" : "false",
       text: t(d === 7 ? "svc.d7" : "svc.d30"),
       onclick: () => {
         state.serviceDays = d;
-        loadPanel();
+        loadPanel({ keepFocus: `svc-d${d}` }); // the keyboard stays on the period chosen, not back at the page top
       },
     })));
   const head = h("div", { class: "row-tools svc-head" }, [h("p", { class: "muted svc-intro", text: t("svc.intro") }), period]);
@@ -581,7 +583,7 @@ function servicesView(data) {
   if (!services.length) return [head, emptyRow(t("svc.empty"))];
   const max = Math.max(...services.map((s) => s.calls || 0));
   const rows = services.map((s) => h("tr", {}, [
-    td("col.service", h("span", { class: "svc-name" }, [h("strong", { text: serviceLabel(state.lang, s.name) }), bar(s.calls, max, pf.format(s.share || 0))])),
+    td("col.service", h("span", { class: "svc-name" }, [h("strong", { text: serviceLabel(state.lang, s.name) }), bar(s.calls, max)])),
     td("col.calls", nf.format(s.calls || 0), "num"),
     td("col.share", pf.format(s.share || 0), "num"),
     td("col.errors", s.errors ? `${nf.format(s.errors)} (${pf.format(s.error_rate || 0)})` : "0", s.error_rate >= 0.2 ? "num svc-warn" : "num"),
@@ -591,7 +593,7 @@ function servicesView(data) {
   ]));
   const toolMax = Math.max(1, ...(data.tools || []).map((x) => x.calls || 0));
   const tools = (data.tools || []).map((x) => h("tr", {}, [
-    td("col.tool", h("span", { class: "svc-name" }, [h("code", { text: x.name }), bar(x.calls, toolMax, nf.format(x.calls || 0))])),
+    td("col.tool", h("span", { class: "svc-name" }, [h("code", { text: x.name }), bar(x.calls, toolMax)])),
     td("col.calls", nf.format(x.calls || 0), "num"),
     td("col.errors", x.errors ? `${nf.format(x.errors)} (${pf.format(x.error_rate || 0)})` : "0", x.error_rate >= 0.2 ? "num svc-warn" : "num"),
   ]));

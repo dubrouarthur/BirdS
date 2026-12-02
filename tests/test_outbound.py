@@ -246,15 +246,16 @@ def test_a_site_that_answered_403_is_not_asked_again_for_a_while(monkeypatch):
 
     t = [0.0]
     monkeypatch.setattr(web, "BLOCKED", web.SiteMemo(ttl=1800, clock=lambda: t[0]))
-    for path in ("/fr/horaires", "/fr/tarifs"):
+    for path in ("/fr/horaires", "/fr/horaires", "/fr/tarifs", "/fr/acces"):  # the same 403 page across turns
         with pytest.raises(guard.ToolError, match="HTTP 403"):
             web.read_page({"url": f"https://www.toureiffel.paris{path}"}, _ctx(h))
-    assert asked == ["/fr/horaires"] and web.page_blocked("https://toureiffel.paris/autre")
+    # the same page is not asked again; two refused paths set the site aside (a Cloudflare challenge)
+    assert asked == ["/fr/horaires", "/fr/tarifs"] and web.page_blocked("https://toureiffel.paris/autre")
     t[0] += 1801
     assert not web.page_blocked("https://www.toureiffel.paris/")
     with pytest.raises(guard.ToolError):
         web.read_page({"url": "https://www.toureiffel.paris/fr/tarifs"}, _ctx(h))
-    assert len(asked) == 2
+    assert len(asked) == 3
 
 
 def test_a_404_is_the_page_not_the_site(monkeypatch):
@@ -272,8 +273,51 @@ def test_site_memo_is_bounded():
 
     m = web.SiteMemo(max_sites=3)
     for k in range(10):
-        m.note(f"https://s{k}.example/", "HTTP 403")
-    assert len(m._data) <= 3 and m.get("https://s9.example/a") == "HTTP 403"
+        m.note(f"https://s{k}.example/a", "HTTP 403")
+        m.note(f"https://s{k}.example/b", "HTTP 403")
+    assert len(m._data) <= 3 and len(m._pages) <= 3 and len(m._paths) <= 3
+    assert m.get("https://s9.example/c") == "HTTP 403"
+
+
+def test_one_refused_path_does_not_block_the_site_for_everyone():
+    """The memory is shared by every person on the instance: one path answering 403 (an admin page, a redirect
+    to a banned page) stops that page only; the site is set aside once two different paths refused."""
+    from birds.harness.tools import web
+
+    t = [0.0]
+    m = web.SiteMemo(ttl=1800, clock=lambda: t[0])
+    m.note("https://fr.wikipedia.org/wp-admin/?x=1", "HTTP 403")
+    assert m.get("https://fr.wikipedia.org/wp-admin/?x=1") == "HTTP 403"
+    assert m.get("https://fr.wikipedia.org/wiki/Tour_Eiffel") is None
+    m.note("https://fr.wikipedia.org/wp-admin/?x=2", "HTTP 403")  # the same path, another query: still one path
+    assert m.get("https://fr.wikipedia.org/wiki/Tour_Eiffel") is None
+    m.note("https://fr.wikipedia.org/autre", "HTTP 403")
+    assert m.get("https://fr.wikipedia.org/wiki/Tour_Eiffel") == "HTTP 403"
+    t[0] += 1801
+    assert m.get("https://fr.wikipedia.org/wiki/Tour_Eiffel") is None
+
+
+def test_a_rate_limit_or_an_outage_is_remembered_minutes_only(monkeypatch):
+    from birds.harness import guard
+    from birds.harness.tools import web
+
+    monkeypatch.setattr(guard, "resolve", lambda host: ["93.184.216.34"])
+    t = [0.0]
+    monkeypatch.setattr(web, "BLOCKED", web.SiteMemo(ttl=1800, clock=lambda: t[0]))
+    with pytest.raises(guard.ToolError, match="HTTP 429"):
+        web.read_page({"url": "https://example.org/a"}, _ctx(lambda req: httpx.Response(429, text="")))
+    assert web.page_blocked("https://example.org/a") and not web.page_blocked("https://example.org/b")
+    t[0] += web.BUSY_SITE_S + 1
+    assert not web.page_blocked("https://example.org/a")
+
+
+def test_the_memory_keeps_no_url_nor_query():
+    from birds.harness.tools import web
+
+    m = web.SiteMemo()
+    m.note("https://example.org/compte/marie.dupont?iban=FR7630006000011234567890189", "HTTP 403")
+    held = repr((m._data, m._pages, m._paths))
+    assert "marie" not in held and "FR76" not in held and "compte" not in held
 
 
 # ---------------------------------------------------------------- pictures: one request per search
@@ -309,6 +353,24 @@ def test_the_same_picture_search_asked_at_once_is_one_request(monkeypatch):
     f.json("https://api.example/k", headers={"Authorization": "k"})
     f.json("https://api.example/k", headers={"Authorization": "k"})
     assert asked.count("https://api.example/k") == 2  # a call with a key is never shared
+
+
+def test_a_picture_is_shared_only_under_the_same_egress_policy(monkeypatch):
+    """The key is the egress policy, not the configuration object: a configuration is made per turn (its id is
+    reused by chance), and an answer fetched under looser rules must never reach a caller under stricter ones."""
+    from types import SimpleNamespace
+
+    from birds.harness import office_media as om
+
+    asked = []
+    monkeypatch.setattr(om.Fetcher, "_image", lambda self, url: asked.append(url) or b"png")
+    open_cfg = lambda: SimpleNamespace(allowed_ports=(80, 443), allow_domains=(), deny_domains=(), pin_dns=True)  # noqa: E731
+    om.Fetcher(None, open_cfg()).image("https://x.example/a.png")
+    om.Fetcher(None, open_cfg()).image("https://x.example/a.png")  # the next turn, a new configuration
+    assert len(asked) == 1
+    strict = SimpleNamespace(allowed_ports=(443,), allow_domains=(), deny_domains=("x.example",), pin_dns=True)
+    om.Fetcher(None, strict).image("https://x.example/a.png")
+    assert len(asked) == 2
 
 
 def test_a_failed_picture_search_is_never_kept(monkeypatch):
@@ -370,3 +432,15 @@ def test_an_alternative_in_another_language_always_goes():
     S, sx, asked = _searx(10)
     S.search_many(sx, ["erreur de segmentation", "segmentation fault core dumped"], 5, "fr")
     assert len(asked) == 2
+
+
+def test_a_tool_name_outside_the_catalogue_is_never_kept():
+    """The model may write any tool name; the counters go to the database: only catalogue names are kept."""
+    from birds.harness import outbound
+
+    outbound.reset()
+    outbound.count_tool("chercher_marie_dupont_75011")
+    outbound.count_tool("web_search")
+    tools = outbound.snapshot()["tools"]
+    assert set(tools) == {"unknown", "web_search"}
+    outbound.reset()

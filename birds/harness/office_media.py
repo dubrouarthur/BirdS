@@ -355,7 +355,8 @@ class _Once:
             return value
         finally:
             with self._lock:
-                self._flights.pop(key, None)
+                if self._flights.get(key) is mine:  # a caller that stopped waiting may have taken the key over
+                    self._flights.pop(key, None)
             mine.set()
 
     def clear(self) -> None:
@@ -381,8 +382,15 @@ class Fetcher:
         _JSON.clear()
         _IMAGES.clear()
 
+    def _policy(self) -> str:
+        """The egress policy the answer was fetched under, part of the cache key: an answer is only shared with a
+        caller under the same rules (a configuration is made per turn, so its ``id`` would be reused by chance)."""
+        c = self.cfg
+        return repr((tuple(getattr(c, "allowed_ports", ()) or ()), tuple(getattr(c, "allow_domains", ()) or ()),
+                     tuple(getattr(c, "deny_domains", ()) or ()), bool(getattr(c, "pin_dns", True))))  # fmt: skip
+
     def image(self, url: str) -> bytes:
-        return _IMAGES.get(f"{id(self.cfg)}|{url}", lambda: self._image(url))  # per egress policy
+        return _IMAGES.get(f"{self._policy()}|{url}", lambda: self._image(url))
 
     def _image(self, url: str) -> bytes:
         from birds.harness import guard
@@ -407,7 +415,7 @@ class Fetcher:
 
         if headers:
             return self._json(url, retry, headers)
-        return copy.deepcopy(_JSON.get(f"{id(self.cfg)}|{url}", lambda: self._json(url, retry, None)))
+        return copy.deepcopy(_JSON.get(f"{self._policy()}|{url}", lambda: self._json(url, retry, None)))
 
     def _json(self, url: str, retry: float = 1.2, headers: dict | None = None) -> dict:
         """A 429 (rate limit) is asked again once after ``retry`` seconds: the picture APIs refuse in short windows

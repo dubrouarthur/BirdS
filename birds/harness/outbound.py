@@ -12,6 +12,7 @@ The web app sends the deltas to Bird's database once a minute at most (``birds/w
 
 from __future__ import annotations
 
+import functools
 import threading
 import time
 from urllib.parse import urlsplit
@@ -141,10 +142,21 @@ def count(service: str, ms: float, error: bool) -> None:
         row[2][_bucket(ms)] += 1
 
 
+@functools.lru_cache(maxsize=1)
+def _catalogue() -> frozenset[str]:
+    from birds.tools import PRODUCT_TOOL_NAMES
+
+    return frozenset(PRODUCT_TOOL_NAMES)
+
+
 def count_tool(name: str, error: bool = False) -> None:
-    name = str(name or "")[:40]
+    """A tool call. Only a name of Bird's catalogue is kept: the model may write any name (a made-up tool can carry
+    words of the conversation), and these counters go to the database: anything else counts as « unknown »."""
+    name = str(name or "")
     if not name:
         return
+    if name not in _catalogue():
+        name = "unknown"
     with _LOCK:
         row = _TOOLS.get(name)
         if row is None:
