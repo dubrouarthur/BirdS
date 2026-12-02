@@ -157,7 +157,11 @@ def _restore(text: str, prev: dict) -> dict | None:
         return None
     n = int(m.group(1))
     hist = prev.get("history") or []
-    return hist[n - 1] if 1 <= n <= len(hist) else None
+    # the card keeps the LAST versions (draw.widget drops the oldest past 20 or 40 kB): history[0] is version
+    # ``first``, not always version 1; the card numbers them the same way (static/draw.js)
+    first = max(1, int(prev.get("version") or 1) - len(hist))
+    i = n - first
+    return hist[i] if 0 <= i < len(hist) else None
 
 
 def draw_scene(args: dict, ctx) -> str:
@@ -199,6 +203,13 @@ def draw_scene(args: dict, ctx) -> str:
             )
         version, history = prev["version"] + 1, [*prev.get("history", []), prev["scene"]]
     else:
+        missing = D.unknown_subject(request or subject)
+        if missing:  # no shape for it: never another shape under its name (D.unknown_subject)
+            raise ToolError(
+                f"Bird has no shape for « {missing} ». Say in one sentence that Bird makes simple drawings of everyday "
+                "things (animals, houses, landscapes, vehicles, a cake, a logo sketch), offer a free-licence image "
+                "search instead; never describe or draw it in text (no ASCII art, no SVG, no code)"
+            )
         scene, meta = compose(drawer, request or subject, lang)
         if scene is not None:
             origin = "model"

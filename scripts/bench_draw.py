@@ -114,6 +114,14 @@ DRAW_NO = [
     "dessine-moi un mouton en ASCII art",
     "draw a mind map of the project",
     "fais un dessin technique de la pièce avec les cotes : 120 mm, 45 mm",
+    # review 02/12/2026: a brand behind « d' », a family tree, a wave, a figure with its measures
+    "dessine le logo d'Apple",
+    "dessine un arbre généalogique de la famille",
+    "draw a family tree for my kids",
+    "draw a sine wave",
+    "dessine une parabole",
+    "dessine un triangle rectangle de côtés 3, 4 et 5",
+    "draw a circle of radius 3 cm",
 ]
 # clear asks the parser leaves to the router: no shape for the subject (the tool says which one it lacks)
 DRAW_ROUTER_YES = [

@@ -384,3 +384,72 @@ def test_ops_naming_the_shape_in_value_are_read_as_the_live_model_writes_them():
     new, _ = D.apply_ops(old, ops)
     assert any(i["kind"] == "tree" and i["x"] < 34 for i in new["items"])
     assert next(i for i in new["items"] if i["kind"] == "sheep")["color"] == "red"
+
+
+# ---------------------------------------------------------------- review 02/12/2026: costs, honest subjects, look-alikes
+
+
+@pytest.mark.parametrize("words", ["A" * 24_000, "ab " + "1" * 24_000 + "x", "é1," * 8_000,
+                                   "dessine un mouton rouge et " * 900, "ajoute " * 3_400])
+def test_the_word_readers_stay_linear_on_the_longest_message(words):
+    """24 000 characters (settings.max_message_chars) read in well under a second: the veto and the edit reader run
+    on every turn after a drawing (agent._draw_edit), the noun reader on every request (anchoring guard)."""
+    import time
+
+    scene = D.compose_rules("dessine-moi un mouton")
+    t0 = time.monotonic()
+    DI.veto(words)
+    DI.edit(words, scene)
+    D.named(words)
+    D.anchor(scene, words)
+    assert time.monotonic() - t0 < 3.0  # was about 12 s for the veto alone
+
+
+@pytest.mark.parametrize("ask,word", [("dessine-moi un dragon", "dragon"), ("draw a unicorn", "unicorn"),
+                                      ("dessine une pizza", "pizza"), ("dessine un dinosaure pour ma fille", "dinosaure")])
+def test_a_subject_without_a_shape_is_never_drawn_with_other_shapes(ask, word):
+    """Live 02/12/2026: asked for a dragon, the composer (kinds are an enum) answered a cloud, a sun and a bird
+    titled « Un dragon »; a pizza came back as a cake. The tool says it has no shape, before any model call."""
+    assert D.unknown_subject(ask) == word
+    llm = FakeLLM(json.dumps({"title": "Un dragon", "background": "day", "ground": "grass",
+                              "items": [{"kind": "bird", "x": 50, "y": 20, "size": 20}]}))
+    c = ctx(ask, drawer={"llm": llm, "tok": Tok(), "structured": "structured_outputs"})
+    with pytest.raises(ToolError, match=word):
+        TOOLS["draw_scene"]({"subject": ask}, c)
+    assert llm.prompts == []
+
+
+@pytest.mark.parametrize("ask", ["dessine-moi un mouton", "dessine quelque chose de joli", "dessine un paysage",
+                                 "fais une carte pour la fête des mères", "draw something for my mum",
+                                 "dessine un logo « Nest »", "dessine-moi une licorne et un chat", "draw a cute cat"])
+def test_generic_or_known_subjects_are_drawn(ask):
+    assert D.unknown_subject(ask) == ""
+
+
+@pytest.mark.parametrize("ask,why", [
+    ("dessine le logo d'Apple", "brand"), ("dessine le logo d’Apple", "brand"),
+    ("dessine un arbre généalogique", "diagram"), ("draw a family tree", "diagram"),
+    ("draw a sine wave", "formula"), ("dessine une parabole", "formula"),
+    ("dessine un triangle rectangle de côtés 3, 4 et 5", "measures"), ("draw a circle of radius 3", "measures"),
+])
+def test_more_look_alikes_are_vetoed(ask, why):
+    assert why in DI.veto(ask) and DI.draw(ask) is None
+
+
+@pytest.mark.parametrize("ask", ["dessine un logo d'abeille", "dessine une maison de 3 étages", "dessine 3 moutons",
+                                 "dessine un arbre"])
+def test_their_neighbours_are_still_drawn(ask):
+    assert DI.veto(ask) == "" and DI.draw(ask) is not None
+
+
+def test_restoring_counts_versions_from_the_first_one_the_card_kept():
+    """Past 20 versions the card drops the oldest: at version 25 its history holds versions 6 to 24, so « reviens à la
+    version 8 » is history[2], never history[7] (version 13); a version no longer kept is not restored."""
+    from birds.harness.tools.draw import _restore
+
+    hist = [{"title": f"v{k}", "background": "day", "ground": "grass", "items": []} for k in range(6, 25)]
+    prev = {"scene": hist[-1], "version": 25, "history": hist}
+    assert _restore("reviens à la version 8", prev)["title"] == "v8"
+    assert _restore("go back to version 24", prev)["title"] == "v24"
+    assert _restore("reviens à la version 3", prev) is None
+    assert _restore("reviens à la version 1", {"scene": {}, "version": 3, "history": hist[:2]})["title"] == "v6"

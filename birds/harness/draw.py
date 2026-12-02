@@ -308,7 +308,8 @@ def named(text: str) -> list[dict]:
     for m in _WORD_RX.finditer(t):
         word = m.group(1)
         k = _KIND_OF[word]
-        before, after = t[: m.start()], t[m.end():]
+        # a window around the word, never the whole prefix (a slice and a search per match: quadratic on 24 000 chars)
+        before, after = t[max(0, m.start() - 60): m.start()], t[m.end(): m.end() + 40]
         if _not_a_thing(k, word, before[-30:], after[:14]):
             continue
         n = 1
@@ -487,8 +488,13 @@ def _logo_layout(wanted: list[dict]) -> list[dict]:
     i = 0
     for w in symbols:
         for _ in range(w.get("count", 1)):
-            it = {"kind": w["kind"], "x": round(xs[i], 1), "y": 32 if any(v["kind"] == "text" for v in wanted) else 37,
-                  "size": 30 if n == 1 else max(10, 30 - 4 * n)}  # fmt: skip
+            size = 30 if n == 1 else max(10, 30 - 4 * n)
+            cy = 33 if any(v["kind"] == "text" for v in wanted) else 37
+            # a shape standing on its base (a bird, a house) is placed by its feet: lowered so that its middle, not its
+            # feet, sits at ``cy`` (review 02/12/2026: the logo's bird floated far above its name)
+            base = L.PRIMS[w["kind"]].anchor != "center"
+            it = {"kind": w["kind"], "x": round(xs[i], 1), "y": round(cy + (0.45 * size if base else 0), 1),
+                  "size": size}
             if w.get("color"):
                 it["color"] = w["color"]
             out.append(it)
@@ -743,6 +749,35 @@ def _subject_title(text: str, lang: str) -> str:
     s = _ASK_HEAD.sub("", " ".join((text or "").split()), count=1).strip(" .!?:;")
     s = s[:1].upper() + s[1:] if s else ("Dessin" if lang != "en" else "Drawing")
     return clean_text(s, MAX_TITLE)
+
+
+_GENERIC = set("""quelque chose truc n'importe quoi joli jolie jolis beau belle beaux mignon mignonne mignons petit petite
+petits petites grand grande gros grosse simple simples rigolo rigolote drole amusant amusante colore coloree colores
+dessin dessins image images scene scenes illustration illustrations croquis esquisse gribouillage coloriage coloriages
+carte cartes card cards motif motifs decor decoration fond affiche poster page pages theme idee surprise souvenir
+pour sur avec en de du des d' a au aux something anything thing nice pretty cute beautiful lovely funny happy
+little small big colorful colourful picture pictures drawing drawings sketch doodle scene illustration card cards
+poster page theme idea for about with of in on""".split())  # fmt: skip
+
+
+def unknown_subject(text: str) -> str:
+    """The word naming what the user asks to draw when Bird has no shape for it (« un dragon », « la tour Eiffel »,
+    « a unicorn »), else ''. The composer's kinds are an enum: asked for a dragon, it can only answer with other
+    shapes (live 02/12/2026: « un dragon » → a cloud, a sun and a bird titled « Un dragon »; « une pizza » → a cake),
+    a drawing that would claim what it does not show. A request that names a thing Bird draws, a theme
+    (« l'anniversaire », « la nuit ») or a logo's words, or only generic words (« quelque chose de joli »), is no such
+    request."""
+    t = fold(text or "")
+    if named(text) or theme_of(text) or any(re.search(rx, t) for rx, _ in _BRINGS) or text_in(text):
+        return ""
+    rest = fold(_ASK_HEAD.sub("", " ".join((text or "").split()), count=1))
+    rest = re.split(r"\b(?:pour|for|to|a|as)\b", rest)[0]  # « pour la fête des mères », « for my mum »: who, not what
+    for w in re.findall(r"[a-z][a-z'-]*", rest):
+        w = w.strip("'-")
+        if len(w) < 3 or w in _GENERIC or w in _NUMBERS or color_key(w) or (w.endswith("s") and w[:-1] in _GENERIC):
+            continue
+        return w[:30]
+    return ""
 
 
 def anchor(scene: dict, text: str, lang: str = "fr") -> tuple[dict, list[str]]:

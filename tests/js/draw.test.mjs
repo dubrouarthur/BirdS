@@ -79,6 +79,19 @@ test("the standalone file escapes the text and holds the colours inside it", () 
   assert.ok(!standaloneSvg({ ...W, css: "</style><script>x</script>" }).includes("<script"));
 });
 
+test("a stored card cannot point the downloaded file outside it (CSS references, a foreign namespace)", () => {
+  for (const css of ["svg{background:url(https://x.example/t.png)}", "@import 'https://x.example/a.css';",
+    ".a{fill:\\75 rl(x)}", ".a{background-image:image-set('x.png' 1x)}"]) {
+    const svg = standaloneSvg({ ...W, css });
+    assert.ok(svg.includes("<style></style>"), css);
+    assert.ok(!/url\(|@import|image-set/.test(svg), css);
+  }
+  const xhtml = ["svg", {}, ["g", { xmlns: "http://www.w3.org/1999/xhtml" }, ["text", {}, "x"]]];
+  assert.equal(checkNodes(xhtml), false);
+  assert.equal(standaloneSvg({ ...W, nodes: xhtml }), "");
+  assert.equal(checkNodes(["svg", { xmlns: "http://www.w3.org/2000/svg" }]), true);
+});
+
 test("file name and plain text", () => {
   assert.equal(fileName(W), "Un-mouton-v2");
   assert.equal(fileName({ title: "Éléphant / rose !", version: 1 }), "Elephant-rose");

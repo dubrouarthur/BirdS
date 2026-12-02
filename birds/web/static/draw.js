@@ -69,7 +69,7 @@ export function checkNodes(node, depth = 0) {
   const attrs = node[1];
   if (!attrs || typeof attrs !== "object" || Array.isArray(attrs)) return false;
   for (const [k, v] of Object.entries(attrs))
-    if (!ATTRS.has(k) || typeof v !== "string" || BAD_VALUE.test(v)) return false;
+    if (!ATTRS.has(k) || typeof v !== "string" || BAD_VALUE.test(v) || (k === "xmlns" && v !== NS)) return false;
   return node.slice(2).every((c) => checkNodes(c, depth + 1));
 }
 
@@ -107,10 +107,13 @@ const esc = (s) =>
 export function standaloneSvg(w) {
   if (!checkNodes(w.nodes)) return "";
   const nodes = expand(w.nodes);
-  const css = String(w.css || "").replace(/[<&]/g, ""); // CSS of the server's own rules: never markup
+  // CSS of the server's own rules (draw.py standalone_css): never markup, and never a reference out of the file (a
+  // card kept in a conversation is the app's data, not re-checked by the server: no url(), @import or escapes)
+  let css = String(w.css || "").replace(/[<&]/g, "");
+  if (/url\s*\(|@import|\\|expression\s*\(|image-set|src\s*\(/i.test(css)) css = "";
   const one = (n) => {
     if (typeof n === "string") return esc(n);
-    let a = Object.entries(n[1]).map(([k, v]) => ` ${k}="${esc(v)}"`).join("");
+    let a = Object.entries(n[1]).filter(([k]) => k !== "xmlns").map(([k, v]) => ` ${k}="${esc(v)}"`).join("");
     let inner = n.slice(2).map(one).join("");
     if (n[0] === "svg") {
       a = ` xmlns="${NS}" width="800" height="600"` + a;
@@ -180,6 +183,8 @@ export function renderDraw(w) {
   svg.classList.add("draw-svg");
   const n = Number(w.version) || 1;
   const hist = Array.isArray(w.history) ? w.history : [];
+  // the card keeps the last versions only (birds/harness/draw.py widget): the first one kept is not always version 1
+  const first = Math.max(1, n - hist.length);
   const versionsList = h(
     "ol",
     { class: "draw-versions", id: `${uid}-versions`, hidden: true },
@@ -187,8 +192,8 @@ export function renderDraw(w) {
       h(
         "li",
         { class: "draw-version" },
-        h("span", { class: "draw-version-name", text: `v${i + 1} · ${String(s?.title || "").slice(0, 60)}` }),
-        button("btn-ghost btn-small", "retry", dt("restore", { n: i + 1 }), () => ask(dt("restore.ask", { n: i + 1 })), {
+        h("span", { class: "draw-version-name", text: `v${first + i} · ${String(s?.title || "").slice(0, 60)}` }),
+        button("btn-ghost btn-small", "retry", dt("restore", { n: first + i }), () => ask(dt("restore.ask", { n: first + i })), {
           "data-act": "draw-restore",
         }),
       ),

@@ -25,17 +25,27 @@ CUE = re.compile(
 _FORMULA = re.compile(r"\b(?:courbe|curve|fonction|function|graphe|graph|plot|trace)\s+(?:de\s+|d'|of\s+)?"
                       r"(?:la\s+fonction\s+)?[a-z]?\s*(?:\(|=|\d|[xyθ]\b|sin|cos|tan|exp|ln|log|sqrt|e\^)|"
                       r"\b(?:sin|cos|tan|exp|ln|log|sqrt)\s*\(|\b[xy]\s*[\^²³]|\b[a-z]\s*\(\s*x\s*\)|"
-                      r"\bd[ée]riv[ée]e|\bderivative|repr[ée]sente\w*\s+graphiquement", re.I)  # fmt: skip
+                      r"\bd[ée]riv[ée]e|\bderivative|repr[ée]sente\w*\s+graphiquement|\b(?:sine|cosine)\s+waves?|"
+                      r"\bsinuso[iï]d\w*|\bparabol\w*|\bhyperbol[ae]s?\b", re.I)  # fmt: skip
+# a figure of geometry with its measures (« un triangle de côtés 3, 4, 5 », « a circle of radius 3 »): a shape drawn
+# to look right, never to scale, would not show them; the model answers (or a graph, when a formula is given)
+_MEASURED = re.compile(r"\b(?:c[ôo]t[ée]s?|rayon|diam[èe]tre|longueur|largeur|hauteur|base|angles?|aire|p[ée]rim[èe]tre|"
+                       r"sides?|radius|diameter|length|width|height|area|perimeter|hypot[ée]nuse|hypotenuse)\s+(?:de\s+|"
+                       r"d'|of\s+|=\s*|:\s*)?\d", re.I)  # fmt: skip
 _CHART = re.compile(r"\b(?:graphiques?|graphes?|graphs?|charts?|courbes?|histogrammes?|camemberts?|diagrammes?\s+en\s+"
                     r"(?:barres|b[âa]tons|secteurs)|bar\s+chart|pie\s+chart|line\s+chart|tableaux?|tables?|"
                     r"statistiques?|donn[ée]es|data|chiffres|ventes|sales|revenue|chiffre\s+d'affaires|"
                     r"r[ée]partition|[ée]volution|croissance)\b", re.I)  # fmt: skip
-_FIGURES = re.compile(r"[A-Za-zÀ-ÿ]{2,}\s*:?\s*\d+[\d.,]*\s*(?:%|€|k€|\$)?\s*[,;]\s*[A-Za-zÀ-ÿ]{2,}\s*:?\s*\d", re.I)
+# anchored at a word's start and one digit run (no nested \\d+[\\d.,]*): linear on 24 000 characters of one
+# letter or one digit (review 02/12/2026: 12 s of CPU per call before, on every turn after a drawing)
+_FIGURES = re.compile(r"(?<![A-Za-zÀ-ÿ])[A-Za-zÀ-ÿ]{2,}\s*:?\s*\d[\d.,]*\s*(?:%|€|k€|\$)?\s*[,;]\s*"
+                      r"[A-Za-zÀ-ÿ]{2,}\s*:?\s*\d", re.I)  # fmt: skip
 _DIAGRAM = re.compile(r"\b(?:sch[ée]mas?|processus|process|proc[ée]dures?|flowcharts?|flow\s+charts?|logigrammes?|"
                       r"organigrammes?|org\s*charts?|gantt|uml|architecture|diagrammes?|diagrams?|workflows?|"
                       r"s[ée]quences?|mind\s*maps?|cartes?\s+mentales?|arbre\s+de\s+d[ée]cision|decision\s+tree|"
                       r"[ée]tapes|steps|pipeline|infrastructure|r[ée]seau|network|base\s+de\s+donn[ée]es|database|"
-                      r"wireframes?|maquettes?|mock-?ups?|interface|[ée]cran|dashboard|tableau\s+de\s+bord)\b",
+                      r"wireframes?|maquettes?|mock-?ups?|interface|[ée]cran|dashboard|tableau\s+de\s+bord|"
+                      r"arbres?\s+g[ée]n[ée]alogiques?|family\s+trees?|g[ée]n[ée]alogi\w*|genealog\w*)\b",
                       re.I)  # fmt: skip
 _CODE = re.compile(r"\b(?:svg|canvas|code[rz]?|coding|python|matplotlib|turtle|tikz|latex|html|css|javascript|js|"
                    r"p5|processing|script|programme\w*|program|ascii|unicode|emoji|figma|illustrator|photoshop|"
@@ -77,7 +87,7 @@ _UNSAFE = re.compile(r"\b(?:nu|nue|nus|nues|nudit[ée]|nude|naked|sexe|sexy|sexu
                      r"fusils?|pistolets?|weapons?|bombes?|bombs?|explosifs?|tuer|kill\w*|meurtres?|murder\w*|"
                      r"nazis?|croix\s+gamm[ée]e|swastika|terroris\w*|suicide|torture\w*|d[ée]capit\w*)\b",
                      re.I)  # fmt: skip
-_BRAND = re.compile(r"\blogos?\s+(?:de\s+la\s+marque\s+|of\s+the\s+brand\s+|officiel\s+)?(?:de|d'|du|des|of|from)\s+"
+_BRAND = re.compile(r"\blogos?\s+(?:de\s+la\s+marque\s+|of\s+the\s+brand\s+|officiel\s+)?(?:(?:de|du|des|of|from)\s+|d[’']\s*)"
                     r"(?!(?:mon|ma|mes|notre|nos|votre|vos|ton|ta|my|our|your|la\s+boulangerie|l'association|"
                     r"un|une|a|an)\b)(?:la\s+|le\s+|l'|the\s+)?[A-ZÀ-Ý0-9][\w&'.-]+|"
                     r"\b(?!(?:A|An|The|Un|Une|Le|La|Mon|My|Our|Bird)\b)[A-Z][\w&'.-]+\s+logo\b|"
@@ -112,6 +122,8 @@ def veto(text: str, context: str = "") -> str:
 
     if PI.plot(t) is not None or _FORMULA.search(t) or PI.curves_in(t)[0]:
         return "draw: a formula (plot_function)"
+    if _MEASURED.search(t):
+        return "draw: a figure with measures (geometry)"
     if _FIGURES.search(t) or (_CHART.search(t) and not D.named(t)):
         return "draw: figures or a chart (make_chart)"
     if _CHART.search(t) and re.search(r"\b(?:graphiques?|graphs?|charts?|camemberts?|histogrammes?|tableaux?|"
