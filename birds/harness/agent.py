@@ -1908,7 +1908,11 @@ class Agent:
                         # while Bird has the tool: the tools able to do it are offered again (even if this turn's
                         # routing had set them aside) and the model is sent back once; it still decides the call
                         capable = refusal.capable(self._allowed(), attached)
-                        hint = refusal.nudge(capable)
+                        searched_down = any(s.tool == "web_search" and s.error for s in run.steps)
+                        # the search itself failed this turn (« Search unavailable »): « je ne peux pas faire de
+                        # recherche en ligne pour le moment » is then the truth it was asked to say, never a refusal
+                        # to send back to the same failing engines (nor to the other tools)
+                        hint = None if searched_down and refusal.about_web(content) else refusal.nudge(capable)
                         if hint:
                             refusal_nudged = file_nudged = True
                             # live 28/11/2026: « fais un graphe de la natalité » spent its steps on searches, then

@@ -84,6 +84,15 @@ ABOUT_NO = [
     "who made you cry?",
     "who made you feel that way?",
     "qui t'a fait mal ?",
+    "who made you a sandwich?",
+    "who made you aware of this?",
+    # « qui a réalisé Bird ? »: the film's director (Clint Eastwood)
+    "qui a réalisé Bird ?",
+    # creative writing about Bird or its maker: the user's text, never the card
+    "écris un poème sur ton créateur",
+    "raconte une histoire sur ton créateur",
+    "invente une blague sur Bird AI",
+    "write a short story about your creator",
     # writing to or about Bird and Arthur Dubrou: the user's text
     "rédige un mail à Arthur Dubrou pour fixer un rendez-vous",
     "écris une lettre à M. Dubrou",

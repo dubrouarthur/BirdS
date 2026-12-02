@@ -20,7 +20,8 @@ import re
 from birds.harness.intents import Intent
 
 _MADE = (r"(?:cr[ée]{2}e?s?|con[çc]ue?s?|d[ée]velopp[ée]e?s?|fabriqu[ée]e?s?|entra[îi]n[ée]e?s?|programm[ée]e?s?|"
-         r"fait|faite|lanc[ée]e?s?|fond[ée]e?s?|invent[ée]e?s?|imagin[ée]e?s?|construit|r[ée]alis[ée]e?s?)")  # fmt: skip
+         r"fait|faite|lanc[ée]e?s?|fond[ée]e?s?|invent[ée]e?s?|imagin[ée]e?s?|construit)")  # fmt: skip
+# (never « réalisé »: « qui a réalisé Bird ? » asks for the film's director, Clint Eastwood)
 _EN_MADE = r"(?:made|built|created|developed|trained|designed|programmed|founded|invented|launched|coded|engineered)"
 _BIRD = r"(?:bird(?:\s+ai|\s+models?|\s+s\s*4b|\s+ia)?|askbird(?:\.io)?)"
 _BIRD_CO = r"(?:bird\s+ai|bird\s+models?|bird\s+ia|askbird(?:\.io)?)"  # only Bird's (never « Bird » alone)
@@ -46,7 +47,7 @@ _SELF_FR = re.compile(
 )
 _SELF_EN = re.compile(
     rf"\bwho\s+(?:\w+\s+)?{_EN_MADE}\s+you\b(?!\s+(?:cry|feel|think|do|say|laugh|sad|happy|angry|so|that|this|"
-    r"believe|want|like|smile|wonder))|"
+    r"believe|want|like|smile|wonder|a|an|some|my|me|dinner|lunch|breakfast|coffee|tea|aware)\b)|"
     rf"\bwho\s+(?:are|is)\s+your\s+(?:creators?|makers?|developers?|founders?|authors?|publisher|company|team)\b|"
     r"\bwho(?:'s|\s+is)\s+behind\s+you\b|"
     rf"\b(?:which|what)\s+(?:company|team|organi[sz]ation|startup|firm)\s+(?:\w+\s+)?{_EN_MADE}\s+you\b|"
@@ -74,9 +75,12 @@ _NAMED = re.compile(
 _WRITE = re.compile(
     r"\b(?:r[ée]dige\w*|[ée]cri[st]\w*|pr[ée]pare\w*|fais|faites|g[ée]n[èe]re\w*|cr[ée]e[sz]?|traduis\w*|"
     r"r[ée]sume\w*|corrige\w*|reformule\w*|relis|write|draft|prepare|make|translate|summari[sz]e|rewrite|"
-    r"proofread|compose)\b.{0,60}\b(?:mail|e-?mail|courriel|lettre|letter|message|post|article|"
+    r"proofread|compose|raconte\w*|invente\w*|imagine\w*|tell|sing|chante\w*)\b.{0,60}\b(?:mail|e-?mail|courriel|"
+    r"lettre|letter|message|post|article|"
     r"pr[ée]sentation|diapo\w*|slides?|deck|document|docx|pptx|rapport|report|r[ée]sum[ée]|summary|note|"
-    r"communiqu[ée]|press\s+release|tweet|linkedin|bio|biographie|biography|pitch)\b|"
+    r"communiqu[ée]|press\s+release|tweet|linkedin|bio|biographie|biography|pitch|po[èe]mes?|po[ée]sie|(?:une|des)\s+histoires?|"
+    r"contes?|chansons?|ha[ïi]kus?|blagues?|sketch|r[ée]cit|poems?|(?:a|short)\s+story|stories|songs?|jokes?|limericks?|essay|"
+    r"dissertation|r[ée]daction)\b|"
     r"\b(?:mail|e-?mail|courriel|lettre|letter|message)\s+(?:[àa]|to|pour)\s+(?:arthur|m\.?\s+dubrou)\b|"
     r"\b(?:envoie|send|r[ée]ponds|reply|answer)\b",
     re.I,
@@ -85,13 +89,14 @@ _WRITE = re.compile(
 _OTHER_BIRD = re.compile(r"\b(?:un|une|a|the|le|les|des|this)\s+birds?\b|\bbirds?\s+(?:box|watching|rides?|"
                          r"global|scooters?|song|feeder|flu|of\s+prey)\b|\bbirdwatch|trottinettes?|scooters?|"
                          r"\bfilms?\b|\bmovie\b|eastwood|charlie\s+parker|\boiseaux?\b|twitter|larry|angry\s+birds|"
-                         r"big\s+bird|early\s+bird|\bbirdie\b", re.I)  # fmt: skip
+                         r"big\s+bird|early\s+bird|\bbirdie\b|\b(?:r[ée]alis\w*|direct\w*|tourn[ée]\w*)\s+(?:le\s+film\s+)?bird\b",
+                         re.I)  # fmt: skip
 _HOWTO = re.compile(r"^(?:comment|how\s+(?:do|to|can|should)|pourquoi|why)\b", re.I)
 # the family's own words: Bird's names, or the user asking the assistant who made it
 CUE = re.compile(rf"\b{_BIRD}\b|\bdubrou\b|\b(?:t'a|vous\s+a)\s+{_MADE}|\b{_EN_MADE}\s+you\b|"
                  r"\b(?:ton|ta|tes|votre|vos)\s+(?:cr[ée]at|concept|fondat|d[ée]velopp|[ée]dit)|\b(?:par|de)\s+qui\s+(?:as|es|avez|[êe]tes|tu|t'as)\b|\byour\s+(?:creator|maker|"
                  r"developer|founder|company|team)|\bderri[èe]re\s+(?:toi|vous)|\bbehind\s+you\b|"
-                 r"\b(?:tu|vous)\s+(?:viens|venez|es|[êe]tes)\s+d|\bcome\s+from\b|\bby\s+whom\b|"
+                 r"\b(?:tu|vous)\s+(?:viens|venez|es|[êe]tes)\s+d(?:'o[uù]|e\s+quel)|\byou\s+come\s+from\b|\bby\s+whom\b|"
                  r"\b(?:te|vous)\s+(?:fabriqu|con[çc]oi|d[ée]velopp|entra[îi]n|programm|cr[ée])\w*|"
                  r"\b(?:presse|press|m[ée]dias?)\b.{0,40}\b(?:vous|toi|you)\b|\b(?:vous|toi|you)\b.{0,40}"
                  r"\b(?:c[ôo]t[ée]\s+presse|press\s+contact|contact\s+presse)",

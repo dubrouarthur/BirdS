@@ -84,6 +84,17 @@ NUDGE = (
 )
 
 
+# a refusal that is about the web itself (« pas de recherche en ligne », « I can't browse the web »)
+_WEB = re.compile(r"\b(?:recherches?|moteurs?\s+de\s+recherche|internet|web|en\s+ligne|en\s+direct|search|browse|"
+                  r"browsing|online)\b", re.I)  # fmt: skip
+
+
+def about_web(text: str) -> bool:
+    """The refusal speaks of searching or of the web: after a failed search this turn, it is the truth the search's
+    error asked the model to say (« say clearly that you could not check online »), never a refusal to send back."""
+    return bool(_WEB.search(text or ""))
+
+
 def refuses(text: str) -> bool:
     """The answer reads like a refusal of something a tool can do (a hint for the final check)."""
     return bool(REFUSAL.search(text or ""))

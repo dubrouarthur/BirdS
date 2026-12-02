@@ -87,3 +87,28 @@ communiqué sur Bird AI, les questions de capacité (« que sais-tu faire ? », 
   Models » (chapeau du communiqué, pied de page du site), et le prompt système et la persona disent « Bird Models ».
   La fiche suit le dossier de presse (« Bird AI ») et accepte « Bird Models » comme nom ; le choix d'un seul nom revient
   au propriétaire (puis alignement de `birds/sources/identity.py`, `docs/PERSONA.md`, des données d'identité).
+
+## Relecture adverse (2 décembre 2026)
+
+Faux déclenchements trouvés et corrigés (`birds/harness/about_intents.py`), ajoutés aux « non » du banc
+(`scripts/bench_about.py`) :
+
+- « qui a réalisé Bird ? » (le film de Clint Eastwood) ouvrait la fiche : « réalisé » sort des verbes de création, et
+  « réalisé / dirigé / tourné … Bird » rejoint les autres « Bird » ;
+- « écris un poème sur ton créateur », « raconte une histoire sur ton créateur », « invente une blague sur Bird AI »,
+  « write a short story about your creator » : écriture créative, le texte de l'utilisateur, jamais la fiche ;
+- « who made you a sandwich? », « who made you aware of this? » ;
+- l'indice du routeur acceptait « tu es d'accord ? », « vous êtes disponible demain ? » et « where does this word come
+  from? » (« tu es d… », « come from » n'importe où) : resserré à « tu viens / es d'où, de quelle … » et « you come
+  from ».
+
+Recherche en panne : la consigne de l'outil demande de dire qu'on n'a pas pu vérifier en ligne ; le filet de refus
+élargi aurait renvoyé le modèle vers les mêmes moteurs. Après un `web_search` en échec dans le tour, une réponse qui
+parle de recherche ou du web n'est plus renvoyée (`refusal.about_web`, test agent dans `tests/test_about.py`).
+
+| Mesure | Avant relecture | Après |
+|---|---|---|
+| Banc des déclenchements, total | 9819/9819 | 9826/9826 |
+| Famille `about` | 79/79 | 86/86 (42 oui, 44 non) |
+| `about_cross` | 1119/1119 | 1119/1119 |
+| pytest (sans `test_core.py`) | 1 échec préexistant | 5441 réussis, même échec préexistant (`test_quota_api`) |

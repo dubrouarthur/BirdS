@@ -148,6 +148,12 @@ def test_after_an_empty_lookup_the_next_generation_is_offered_web_search(tmp_pat
     assert any(s.tool == "web_search" and not s.error for s in run.steps)
 
 
+def test_a_web_refusal_is_told_apart_from_a_chart_refusal():
+    assert refusal.about_web("Je ne peux pas faire de recherche en ligne pour le moment.")
+    assert refusal.about_web("I can't browse the web right now.")
+    assert not refusal.about_web("Je ne peux pas générer de graphique ici.")
+
+
 def test_the_live_answer_is_caught_by_the_refusal_net():
     live = ("Je n’ai pas de fiche pour Arthur Dubrou dans mes bases, et je n’ai pas accès à un moteur de recherche "
             "en direct. Je ne peux donc pas confirmer qui c’est ni donner de détails fiables.")  # fmt: skip
@@ -155,6 +161,31 @@ def test_the_live_answer_is_caught_by_the_refusal_net():
     for ok in ("Je n'ai pas trouvé de fiche publique sur Zorglub, et la recherche web n'est pas disponible pour le "
                "moment.", "I found no public entry for Zorglub, and web search is not available right now."):
         assert not refusal.refuses(ok)
+
+
+def test_after_a_failed_search_saying_so_is_not_sent_back_to_the_same_engines(tmp_path, monkeypatch):
+    """Search configured but down: « je ne peux pas faire de recherche en ligne pour le moment » is what the tool
+    result asked for (« say clearly that you could not check online »); the widened refusal net must not send the
+    model back to web_search a third time."""
+    monkeypatch.setattr(entity, "_summary", lambda *a, **k: None)
+    monkeypatch.setattr(entity, "_search", lambda *a, **k: [])
+    monkeypatch.setattr(entity, "_spelled", lambda *a, **k: "")
+
+    class Down:
+        name, label = "down", "Down"
+
+        def search(self, query, n, lang=None):
+            raise httpx.ConnectError("down")
+
+    said = "Je ne peux pas faire de recherche en ligne pour le moment : je n'ai rien trouvé de vérifié sur Zorglubcorp."
+    assert refusal.refuses(said)
+    llm = FakeClient([call("web_search", query="Zorglubcorp"), said, "autre réponse"])
+    agent = Agent(llm, Tok(), Config(workspace=tmp_path), search=Down(), http=httpx.Client())
+    run = agent.run("c'est quoi Zorglubcorp ?")
+    assert any(s.tool == "web_search" and s.error for s in run.steps)
+    assert not any("Your answer says you cannot do this" in str(p) for p in llm.prompts)
+    assert not run.refusal_retry
+    assert run.answer.startswith("Je ne peux pas faire de recherche en ligne")
 
 
 # ---------------------------------------------------------------- the agent end to end (router off: the parsers)
@@ -187,7 +218,10 @@ def test_a_router_call_on_a_clear_ask_is_grounded_and_not_vetoed(q, want):
 
 @pytest.mark.parametrize("q", [q for q in bench_about.ABOUT_NO if not re.search(r"dubrou|bird ai|\byou\b|t'a\b", q, re.I)]
                          + ["rédige un mail à Arthur Dubrou pour fixer un rendez-vous",
-                            "fais une présentation sur Bird AI", "write a LinkedIn post about Bird AI"])
+                            "fais une présentation sur Bird AI", "write a LinkedIn post about Bird AI",
+                            # the cue once matched « tu es d… » and « come from » anywhere
+                            "tu es d'accord avec moi ?", "vous êtes disponible demain ?",
+                            "where does this word come from?"])
 def test_a_router_call_on_a_look_alike_is_refused(q):
     c = R.Call("about_bird", {"about": "company"})
     assert R.ground(c, q, "", "fr") or R.veto_reason(c, q), q
