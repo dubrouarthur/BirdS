@@ -437,8 +437,10 @@ function wallCard(scope) {
       mark(),
       h("h2", { class: "acct-title", id: "account-wall-title", text: t("account.wall.title") }),
     ),
+    // on a phone the lead steps aside for the one offer line, except when the network's limit was reached: the
+    // person sent few messages and must read why the card came
     h("p", {
-      class: `acct-lead${short ? " acct-wide" : ""}`,
+      class: `acct-lead${short && scope !== "address" ? " acct-wide" : ""}`,
       text: scope === "address" ? t(`account.wall.lead.address${sso}`) : t(`account.wall.lead${sso}`, { n: limit }),
     }),
     short && h("p", { class: "acct-short", text: t(short.key, { n: short.n, m: short.m }) }),
@@ -726,8 +728,8 @@ function paintPanel() {
         button("btn-outline", "", t("account.logout"), signOut, { "data-act": "logout" }),
         h("button", { class: "link acct-delete", type: "button", onclick: () => ((panelView = "delete"), paintPanel()), text: t("account.delete") }),
       ),
-      // what Bird keeps, as it was said at sign-in: the name too when a provider gave it
-      h("p", { class: "acct-fine", text: t(via ? "account.fine.sso" : "account.fine") }),
+      // what Bird keeps, as it was said at sign-in: the name too when a provider gave it (kept for a code sign-in too)
+      h("p", { class: "acct-fine", text: t(via || a.name ? "account.fine.sso" : "account.fine") }),
     ]; // prettier-ignore
   }
   dlg.replaceChildren(h("div", { class: "modal-body acct-body" }, body));

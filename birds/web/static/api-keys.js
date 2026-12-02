@@ -44,8 +44,8 @@ async function load() {
     } catch {
       view = { view: "down" };
     }
-    if (mine === gen) [cache, owner] = [view, who];
-    asking = null;
+    if (mine !== gen) return cache; // dropped: the request for the next person (its own ``asking``) is left alone
+    [cache, owner, asking] = [view, who, null];
     return cache;
   })();
   return asking;

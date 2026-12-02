@@ -310,3 +310,24 @@ def test_the_providers_name_is_kept_cleaned_and_survives_a_check_with_supabase()
         assert c.get("/api/auth/me").json()["account"] == want
         app.state.accounts._checked.clear()  # the next request asks Supabase again (/auth/v1/user)
         assert c.get("/api/auth/me").json()["account"] == want
+
+
+def test_signed_in_with_names_how_this_session_opened_not_how_the_account_was_made():
+    """Supabase's app_metadata.provider is the FIRST way the account was made: a Google account signed in with the
+    emailed code on another computer reads « Connecté » by email (provider « email »), its name still shown; signed in
+    with Google again, « google »; a check with Supabase never swaps it back."""
+    app, fake = make(auth_email=True)
+    with TestClient(app, base_url=BASE) as c:
+        _, q = start(c, "google")
+        code = fake.consent(EMAIL, q["code_challenge"][0], "google", name="Camille Dupont")
+        back = urlsplit(q["redirect_to"][0])
+        assert c.get(f"{back.path}?{back.query}&code={code}", follow_redirects=False).status_code == 303
+        assert c.get("/api/auth/me").json()["account"]["provider"] == "google"
+        c.post("/api/auth/logout")
+        assert c.post("/api/auth/start", json={"email": EMAIL}).json() == {"ok": True}
+        r = c.post("/api/auth/verify", json={"email": EMAIL, "code": "123456"})
+        assert r.status_code == 200 and r.json()["account"]["provider"] == "email"
+        want = {"email": EMAIL, "tier": "free", "name": "Camille Dupont", "provider": "email"}
+        assert c.get("/api/auth/me").json()["account"] == want
+        app.state.accounts._checked.clear()  # /auth/v1/user says « google » (app_metadata): the session's way stays
+        assert c.get("/api/auth/me").json()["account"] == want

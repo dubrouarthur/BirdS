@@ -349,8 +349,11 @@ class Accounts:
         with self._lock:
             self._checked.pop(_digest(access_token), None)
 
-    def sign_in(self, session: dict, now: float) -> tuple[Member, str]:
-        """A verified session from Supabase: the member (profile created at the first sign-in) and the sealed cookie."""
+    def sign_in(self, session: dict, now: float, via: str = "") -> tuple[Member, str]:
+        """A verified session from Supabase: the member (profile created at the first sign-in) and the sealed cookie.
+        ``via`` is how this session was opened (« email » for the emailed code, else the SSO provider): Supabase's
+        app_metadata.provider names the first way the account was made, so a Google account signed in with a code
+        here must not read « Connecté avec Google »."""
         user = session["user"]
         uid, email = str(user.get("id") or ""), str(user.get("email") or "")
         if not _UUID.fullmatch(uid):
@@ -359,7 +362,8 @@ class Accounts:
             tier = self._tier(uid)
         except AuthError:
             tier = "free"  # the profile is created at the next call; the person is signed in all the same
-        member = Member(uid, email, tier, *identity(user))
+        name, provider = identity(user)
+        member = Member(uid, email, tier, name, via if via in PROVIDERS else provider)
         self.remember(session["access_token"], member)
         return member, self.seal(member, session, now)
 
@@ -392,7 +396,7 @@ class Accounts:
                     return None, ""
                 name, provider = identity(user)
                 member = Member(trusted.id, str(user.get("email") or trusted.email), self._tier(trusted.id),
-                                name or trusted.name, provider or trusted.provider)  # fmt: skip
+                                name or trusted.name, trusted.provider or provider)  # fmt: skip
                 self.remember(at, member)
         except AuthError:
             # Supabase unreachable: the cookie Bird signed still names the person (every doubt lets them work); a
@@ -597,7 +601,7 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
             raise refuse(400, "invalid_code")
         try:
             session = acc.auth.verify(email, code)
-            found, sealed = acc.sign_in(session, time.time())
+            found, sealed = acc.sign_in(session, time.time(), via="email")
         except AuthError as e:
             print(json.dumps({"event": "auth", "step": "verify", "error": e.code, "status": e.status,
                               "reason": e.reason}), flush=True)  # fmt: skip

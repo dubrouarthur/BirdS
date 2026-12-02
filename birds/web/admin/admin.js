@@ -381,7 +381,8 @@ function usersView(list) {
 async function setBeta(email, grant, undoing = false) {
   const r = await call("/api/admin/beta", { method: "POST", body: { email, grant } });
   if (!r.ok) return failed(r);
-  if (undoing) toast(t("undone", { email }));
+  // undoing a removal lets the person in again but cannot bring back the installs it revoked: said as it is
+  if (undoing) toast(t(grant ? "undone.beta.regrant" : "undone.beta.revoke", { email }));
   else toast(t(grant ? "beta.granted" : "beta.revoked", { email }), "ok", { label: t("undo"), run: () => setBeta(email, !grant, true) });
   refreshOverview();
   loadPanel();

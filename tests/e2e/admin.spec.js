@@ -36,8 +36,8 @@ const CONFIGS = [
 ].filter((c) => !ONLY || c.name === ONLY);
 
 const TEXT = {
-  fr: { title: "Console du propriétaire", bad: "Ce n'est pas le code d'administration.", users: "Comptes", requests: "Demandes", keys: "Clés API", webinar: "Webinaire", pro: "passe en Pro", approved: "acceptée", refused: "refusée", revoked: "révoquée", deleted: "Compte supprimé.", mismatch: "L'adresse ne correspond pas.", off: "Les comptes sont désactivés", export: "Exporter en CSV", granted: "peut installer Bird local", undo: "Annuler", undone: "Annulé", remove: "Retirer", removed: "Bird local retiré", allowed: "Autorisé" },
-  en: { title: "Owner's console", bad: "This is not the admin code.", users: "Accounts", requests: "Requests", keys: "API keys", webinar: "Webinar", pro: "is now on Pro", approved: "accepted", refused: "refused", revoked: "revoked", deleted: "Account deleted.", mismatch: "The address does not match.", off: "Accounts are off", export: "Export as CSV", granted: "may install Bird local", undo: "Undo", undone: "Undone", remove: "Remove", removed: "Bird local removed", allowed: "Allowed" },
+  fr: { title: "Console du propriétaire", bad: "Ce n'est pas le code d'administration.", users: "Comptes", requests: "Demandes", keys: "Clés API", webinar: "Webinaire", pro: "passe en Pro", approved: "acceptée", refused: "refusée", revoked: "révoquée", deleted: "Compte supprimé.", mismatch: "L'adresse ne correspond pas.", off: "Les comptes sont désactivés", export: "Exporter en CSV", granted: "peut installer Bird local", undo: "Annuler", undone: "Annulé", remove: "Retirer", removed: "Bird local retiré", allowed: "Autorisé", stays: "restent révoquées" },
+  en: { title: "Owner's console", bad: "This is not the admin code.", users: "Accounts", requests: "Requests", keys: "API keys", webinar: "Webinar", pro: "is now on Pro", approved: "accepted", refused: "refused", revoked: "revoked", deleted: "Account deleted.", mismatch: "The address does not match.", off: "Accounts are off", export: "Export as CSV", granted: "may install Bird local", undo: "Undo", undone: "Undone", remove: "Remove", removed: "Bird local removed", allowed: "Allowed", stays: "stay revoked" },
 };
 
 let failures = 0;
@@ -143,6 +143,8 @@ async function journey(browser, cfg) {
   await page.click(`#toast .toast-act`);
   await page.waitForFunction(() => [...document.querySelectorAll("#panel tbody tr")].some((r) => r.textContent.includes("farid") && r.querySelector(".state-on")));
   check(true, "removed after the dialog, then « Annuler » gives it back");
+  await page.waitForFunction((x) => document.getElementById("toast").textContent.includes(x), T.stays);
+  check(true, "the undo toast says the removed installs stay revoked (never « as before »)");
 
   // tabs by keyboard
   await page.waitForFunction(() => !document.querySelector("#panel[aria-busy]"));

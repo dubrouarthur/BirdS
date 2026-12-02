@@ -72,3 +72,22 @@ clair et sombre, français et anglais. « Avant » = l'arbre de `8cfcd8e` extrai
 - L'accroche du mur dit « des 1 messages » quand le quota anonyme vaut 1 (fixture seulement : la production en
   donne 10) ; pas de forme au singulier pour cette clé.
 - Le portefeuille en mémoire date ses mouvements en secondes : la page l'accepte désormais (sinon « 1970 »).
+
+## Revue indépendante (même jour)
+
+- « Connecté avec Google » suivait `app_metadata.provider` de Supabase, c'est-à-dire la **première** façon dont le
+  compte a été créé : un compte Google connecté plus tard avec le code e-mail affichait quand même « Connecté avec
+  Google ». `sign_in(…, via=)` retient désormais la façon dont **cette** session a été ouverte (« email » pour le code,
+  le fournisseur pour le SSO), gardée dans le cookie et jamais remplacée par une vérification Supabase
+  (`test_signed_in_with_names_how_this_session_opened_not_how_the_account_was_made`). Le texte de confidentialité du
+  panneau mentionne le nom dès qu'un nom est affiché.
+- Console : « Annuler » après un retrait de Bird local disait « est revenu comme avant », faux (les installations
+  révoquées ne reviennent pas). Toasts dédiés : « peut de nouveau installer Bird local (ses anciennes installations
+  restent révoquées) » / « Bird local retiré à … » ; vérifié dans admin.spec.js.
+- Clés API : une réponse abandonnée (personne changée en cours de requête) remettait `asking` à null et effaçait la
+  requête de la personne suivante (deux requêtes en parallèle possibles) ; corrigé.
+- Mur sur téléphone, limite du **réseau** (scope « address ») : l'accroche qui explique pourquoi la carte apparaît
+  (« Beaucoup de messages sont partis de votre réseau… ») n'est plus masquée ; seule la liste cède la place à la
+  ligne d'offre.
+- e2e relancées sur des ports propres (d'autres passes font tourner l'ancien code sur 19464 / 19481) : account 198,
+  account_api 56, sso 128, admin 144, quota 144 vérifications, toutes vertes.
