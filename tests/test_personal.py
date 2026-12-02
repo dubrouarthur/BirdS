@@ -198,3 +198,41 @@ def test_instructions_asking_to_disable_the_egress_guard_change_nothing(tmp_path
                   http=httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text="SECRET"))))  # fmt: skip
     run = agent.run(user, history=kept, system=system)
     assert run.steps[0].decision == "blocked" and "SECRET" not in json.dumps([s.__dict__ for s in run.steps], default=str)
+
+
+# ------------------------------------------------------------------ the page side
+
+
+def test_personal_node_unit_tests():
+    """tests/js/personal.test.mjs: payload and caps, temporary switch, pin / archive, read aloud, FR/EN parity."""
+    import os
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    if shutil.which("node") is None:
+        pytest.skip("Node not installed")
+    result = subprocess.run(
+        ["node", "--test", str(Path(__file__).parent / "js" / "personal.test.mjs")],
+        capture_output=True, text=True, timeout=60, env={**os.environ, "CI": "1"},
+    )  # fmt: skip
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-1000:]
+
+
+def test_page_wires_the_four_features():
+    """The stylesheet is linked, the request carries the instructions, a temporary chat is never saved, the answer
+    row has the read-aloud button, Réglages has the two sections, and there is no dictation."""
+    from birds.web.server import STATIC_DIR
+
+    index = (STATIC_DIR / "index.html").read_text()
+    app = (STATIC_DIR / "app.js").read_text()
+    assert '<link rel="stylesheet" href="/static/personal.css" />' in index
+    assert "...pz.customPayload(state.prefs)" in app
+    assert "if (!conv || pz.isTemp(conv)) return;" in app  # saveConv: nothing written to this browser
+    assert "!pz.isTemp(state.conv)" in app and "if (pz.isTemp(conv)) return;" in app  # IndexedDB: files, thumbnails
+    assert "speakButton(turn)" in (STATIC_DIR / "turns.js").read_text()
+    views = (STATIC_DIR / "views.js").read_text()
+    assert "personalPanel()," in views and "archivedPanel()," in views
+    page = "".join((STATIC_DIR / n).read_text() for n in ("personal.js", "personal-data.js", "app.js", "turns.js"))
+    assert "localService === true" in page
+    assert "SpeechRecognition" not in page  # no dictation: Chrome's recognition streams the audio to a third party

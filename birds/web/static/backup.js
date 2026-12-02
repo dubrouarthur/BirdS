@@ -69,6 +69,9 @@ export function importData(store, data) {
       updated: Number(entry.updated) || Date.now(),
       n: conv.turns.length,
       att: typeof entry.att === "string" ? entry.att : "",
+      // pinned / archived (personal.js): a timestamp each, kept when the file has one
+      ...(Number(entry.pin) > 0 ? { pin: Number(entry.pin) } : {}),
+      ...(Number(entry.arch) > 0 ? { arch: Number(entry.arch) } : {}),
     });
     if (have) updated += 1;
     else added += 1;

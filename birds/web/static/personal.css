@@ -1,0 +1,161 @@
+/* personal.js: « Personnalisation » (custom instructions), « Conversation temporaire », « Conversations archivées »,
+   « Lire à voix haute ». The design system's tokens only (app.css :root): light and dark follow on their own.
+   12px cards, 8px buttons, 1px hairlines; no pill, no glow, nothing that pulses. */
+
+/* ------------------------------------------------------------ Réglages → Personnalisation */
+.pz-fields {
+  display: grid;
+  gap: 14px;
+  transition: opacity 0.15s ease;
+}
+.pz-off {
+  opacity: 0.55;
+}
+.pz-field textarea {
+  min-block-size: 6.6em;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--ink);
+  resize: vertical;
+}
+.pz-field textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.pz-field textarea:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  outline-offset: 1px;
+}
+.pz-field textarea:disabled {
+  cursor: not-allowed;
+}
+.pz-under {
+  display: flex;
+  justify-content: flex-end;
+}
+.pz-count {
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.pz-count.is-low {
+  color: var(--warn-ink);
+}
+.pz-safe {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.pz-safe .icon {
+  margin-block-start: 1px;
+  color: var(--accent);
+}
+.pz-clear {
+  justify-self: start;
+  font-size: 0.85rem;
+}
+
+/* ------------------------------------------------------------ Réglages → Conversations archivées */
+.pz-panel:focus {
+  outline: none;
+}
+.pz-panel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pz-arch-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pz-arch-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 6px;
+  border-block-start: 1px solid var(--line);
+}
+.pz-arch-row:first-child {
+  border-block-start: 0;
+}
+.pz-arch-open {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: start;
+  color: inherit;
+  cursor: pointer;
+}
+.pz-arch-open:hover,
+.pz-arch-open:focus-visible {
+  background: var(--surface-2);
+}
+.pz-arch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  font-size: 0.92rem;
+  color: var(--ink);
+}
+.pz-arch-date {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+@media (max-width: 480px) {
+  .pz-arch-row .btn-label {
+    display: none;
+  }
+}
+
+/* the sidebar's quiet way there, under the list, only while some are archived */
+.pz-arch-link {
+  display: block;
+  margin: 0 0 2px 8px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* ------------------------------------------------------------ Conversation temporaire */
+.btn.pz-temp-btn.is-on,
+.btn.pz-temp-btn.is-on:hover {
+  color: var(--link);
+  background: var(--accent-soft);
+}
+.pz-temp {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-block: 18px 26px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.pz-temp[hidden] {
+  display: none;
+}
+.pz-temp .icon {
+  margin-block-start: 2px;
+  color: var(--accent);
+}
+.pz-temp strong {
+  font-weight: 600;
+  color: var(--ink);
+}

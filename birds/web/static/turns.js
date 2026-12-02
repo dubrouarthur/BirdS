@@ -37,6 +37,7 @@ import { renderPlan } from "./plan.js"; // task plan checklist (w1-harness)
 import { enhanceAnswer } from "./modules.js";
 import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
+import { speakButton } from "./personal.js"; // « Lire à voix haute »
 import { birdIcon, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
 import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js"; // math, citations, rich copy, feedback (chat audit C2)
 
@@ -1241,6 +1242,7 @@ function renderActions(turn, isLast) {
       (e) => copyAnswer(e.currentTarget, richCopy(turn)), // text/html + text/plain; the icon says « Copié »
       { "data-act": "copy" },
     ),
+    speakButton(turn), // « Lire à voix haute »: an on-device voice only, else no button (personal.js)
     isLast &&
       !state.busy &&
       button(
