@@ -576,9 +576,12 @@ def _previous_answer(history: list[dict]) -> str:
     text = str(last.get("content") or "") if last else ""
     memo = _MEMO_ROWS.search(text)
     if memo:
-        # the memo ends with « ] » and may go on with another part (« | … »): neither belongs to the last row
-        rows = memo.group("rows").split(" | ", 1)[0].rstrip().removesuffix("]")
-        return text[: memo.start()] + "\n" + "\n".join(r.strip() for r in rows.split(" ; "))
+        # the memo ends with « ] » and may go on with another part (« | … ») or the canvas line (« ] [canvas … »):
+        # none belongs to the last row; the memo's other parts (« sources : [1] … ») are not the answer's figures
+        rows = re.split(r"\]\s*(?:\[|$)", memo.group("rows").split(" | ", 1)[0].rstrip(), maxsplit=1)[0]
+        head = max(text.rfind("[Mémo de ce tour —", 0, memo.start()), text.rfind("[Memo of this turn —", 0, memo.start()))
+        answer = text[: head if head >= 0 else memo.start()]
+        return answer + "\n" + "\n".join(r.strip() for r in rows.split(" ; ") if r.strip() not in ("", "…"))
     return text
 
 

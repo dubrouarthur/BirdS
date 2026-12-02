@@ -539,7 +539,8 @@ def test_window_hysteresis_cut_and_summary():
     assert stats["dropped_turns"] > 0 and stats["history_tokens_est"] <= 1500
     assert kept[-1]["content"].startswith("r") and kept[0]["content"].startswith(f"Demande {stats['dropped_turns']}")
     assert (
-        note.startswith("Plus tôt dans cette conversation (résumé") and "- Demande 0 → fichiers créés : f0.docx" in note
+        note.startswith("Plus tôt dans cette conversation (résumé") and "- Tour 1 : « Demande 0" in note
+        and "(fichiers : f0.docx)" in note
     )
 
 
@@ -569,7 +570,7 @@ def test_memo_is_compact_deterministic_and_markup_free():
     )
     m = history.memo(*args)
     assert m == history.memo(*args) and "<" not in m and ">" not in m and guard.defang(m) == m
-    assert "2. Second (https://s.example)" in m and "[1] Taux (https://x.example/a)" in m and "plan.pptx" in m
+    assert "[3] Second (https://s.example)" in m and "[1] Taux (https://x.example/a)" in m and "plan.pptx" in m
 
 
 def test_history_goes_through_the_window_with_memo(tmp_path):
