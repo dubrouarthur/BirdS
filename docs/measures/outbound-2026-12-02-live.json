@@ -1,0 +1,253 @@
+{
+ "before": {
+  "n": 30,
+  "answered": 30,
+  "per": {
+   "model": 10.0,
+   "supabase": 1.1666666666666667,
+   "searxng": 1.5666666666666667,
+   "wikipedia": 0.8,
+   "wikidata": 0.3333333333333333,
+   "wikimedia": 0.8333333333333334,
+   "openverse": 0.5,
+   "brave": 0.0,
+   "pages": 4.333333333333333,
+   "fx": 0.06666666666666667,
+   "local": 1.5333333333333334
+  },
+  "opens": {
+   "model": 0.125,
+   "supabase": 2.25,
+   "searxng": 0.0,
+   "wikipedia": 0.0,
+   "wikidata": 0.0,
+   "wikimedia": 0.0,
+   "openverse": 0.0,
+   "brave": 0.0,
+   "pages": 0.0,
+   "fx": 0.0,
+   "local": 2.0
+  },
+  "total_per_turn": 19.6,
+  "tools": {
+   "lookup_entity": [
+    10,
+    10
+   ],
+   "web_search": [
+    42,
+    0
+   ],
+   "read_page": [
+    57,
+    33
+   ],
+   "get_statistics": [
+    2,
+    2
+   ],
+   "draft_email": [
+    3,
+    0
+   ],
+   "convert_currency": [
+    2,
+    2
+   ]
+  },
+  "sb": {
+   "/auth/v1/otp": 2,
+   "/auth/v1/verify": 2,
+   "bird_member": 4,
+   "bird_usage": 64,
+   "bird_quota": 5,
+   "/auth/v1/user": 2
+  },
+  "sec_med": 10.95,
+  "sec_mean": 14.02,
+  "sec_p90": 32.5,
+  "deck": [
+   [
+    39.2,
+    {
+     "supabase": 1,
+     "local": 2,
+     "model": 45,
+     "wikipedia": 4,
+     "wikidata": 1,
+     "searxng": 3,
+     "pages": 40,
+     "openverse": 6,
+     "wikimedia": 10
+    }
+   ],
+   [
+    21.9,
+    {
+     "supabase": 1,
+     "local": 2,
+     "model": 9,
+     "wikipedia": 1,
+     "wikidata": 1,
+     "searxng": 4,
+     "pages": 4
+    }
+   ],
+   [
+    32.5,
+    {
+     "supabase": 1,
+     "local": 2,
+     "model": 46,
+     "wikipedia": 6,
+     "wikidata": 1,
+     "searxng": 4,
+     "pages": 44,
+     "openverse": 6,
+     "wikimedia": 10
+    }
+   ],
+   [
+    26.9,
+    {
+     "supabase": 1,
+     "local": 2,
+     "model": 26,
+     "wikipedia": 1,
+     "wikidata": 1,
+     "searxng": 3,
+     "pages": 21,
+     "openverse": 3,
+     "wikimedia": 5
+    }
+   ]
+  ],
+  "nextsteps": 27
+ },
+ "after": {
+  "n": 30,
+  "answered": 30,
+  "per": {
+   "model": 9.833333333333334,
+   "supabase": 1.3333333333333333,
+   "searxng": 1.3666666666666667,
+   "wikipedia": 0.8333333333333334,
+   "wikidata": 0.3333333333333333,
+   "wikimedia": 0.8333333333333334,
+   "openverse": 0.3,
+   "brave": 0.0,
+   "pages": 2.7333333333333334,
+   "fx": 0.06666666666666667,
+   "local": 1.5333333333333334
+  },
+  "opens": {
+   "model": 0.125,
+   "supabase": 0.25,
+   "searxng": 0.0,
+   "wikipedia": 0.0,
+   "wikidata": 0.0,
+   "wikimedia": 0.0,
+   "openverse": 0.0,
+   "brave": 0.0,
+   "pages": 0.0,
+   "fx": 0.0,
+   "local": 2.0
+  },
+  "total_per_turn": 17.633333333333333,
+  "tools": {
+   "lookup_entity": [
+    10,
+    10
+   ],
+   "web_search": [
+    43,
+    0
+   ],
+   "read_page": [
+    45,
+    23
+   ],
+   "get_statistics": [
+    2,
+    2
+   ],
+   "draft_email": [
+    2,
+    0
+   ],
+   "convert_currency": [
+    2,
+    2
+   ]
+  },
+  "sb": {
+   "/auth/v1/otp": 2,
+   "/auth/v1/verify": 2,
+   "bird_member": 2,
+   "bird_usage": 34,
+   "bird_outbound_add": 6,
+   "bird_quota": 4,
+   "/auth/v1/user": 2
+  },
+  "sec_med": 8.8,
+  "sec_mean": 13.43,
+  "sec_p90": 27.5,
+  "deck": [
+   [
+    44.4,
+    {
+     "supabase": 1,
+     "local": 2,
+     "model": 44,
+     "wikipedia": 4,
+     "wikidata": 1,
+     "searxng": 3,
+     "pages": 20,
+     "openverse": 3,
+     "wikimedia": 10
+    }
+   ],
+   [
+    27.5,
+    {
+     "supabase": 1,
+     "local": 2,
+     "model": 25,
+     "wikipedia": 1,
+     "wikidata": 1,
+     "searxng": 2,
+     "pages": 21,
+     "openverse": 3,
+     "wikimedia": 5
+    }
+   ],
+   [
+    46.3,
+    {
+     "supabase": 1,
+     "local": 2,
+     "model": 44,
+     "wikipedia": 5,
+     "wikidata": 1,
+     "searxng": 4,
+     "pages": 21,
+     "openverse": 3,
+     "wikimedia": 10
+    }
+   ],
+   [
+    20.1,
+    {
+     "supabase": 1,
+     "local": 2,
+     "model": 7,
+     "wikipedia": 1,
+     "wikidata": 1,
+     "searxng": 3,
+     "pages": 4
+    }
+   ]
+  ],
+  "nextsteps": 28
+ }
+}

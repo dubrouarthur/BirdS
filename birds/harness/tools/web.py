@@ -789,13 +789,135 @@ _REFRESH = re.compile(r"<meta[^>]+http-equiv=[\"']?refresh[\"']?[^>]*content=[\"
 REFRESH_MAX_S = 5
 
 
+class SiteMemo:
+    """Pages and sites that refused read_page lately, per process and across turns: a Cloudflare challenge or a ban
+    (HTTP 401, 403, 451), a rate limit or an outage (429, 503), a connection that failed or timed out. The 55-minute
+    production sample had 9 of 18 reads failing, half of them the same 403 pages asked again turn after turn.
+
+    Shared by every person on the instance, so it is kept narrow: a refusal stops only THAT page (read_page answers
+    the same error at once); the whole site is set aside (``page_blocked``, the harness's own page choices) only once
+    ``site_after`` different paths of it refused, as a Cloudflare-protected site does. One person reading a path that
+    answers 403 (``/wp-admin``, a redirect to a banned page) cannot block a site for everyone, and a transient refusal
+    (429, 503, a timeout) is kept minutes, not half an hour. Keys are digests of the page and of its path, and the
+    site's host; no URL, query or person is kept; bounded in size."""
+
+    def __init__(self, ttl: float = 1800.0, max_sites: int = 512, clock=None, site_after: int = 2):
+        import threading
+        import time
+
+        self.ttl, self.max_sites, self.site_after = ttl, max_sites, max(1, site_after)
+        self.clock = clock or time.monotonic
+        self._data: dict[str, tuple[float, str]] = {}  # site -> (until, error): the whole site is set aside
+        self._pages: dict[str, tuple[float, str]] = {}  # digest of the page -> (until, error)
+        self._paths: dict[str, dict[str, float]] = {}  # site -> {digest of a refused path: until}
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def site(url: str) -> str:
+        from urllib.parse import urlsplit
+
+        try:
+            host = (urlsplit(str(url or "")).hostname or "").lower()
+        except ValueError:
+            return ""
+        return host[4:] if host.startswith("www.") else host
+
+    @staticmethod
+    def _digests(url: str) -> tuple[str, str]:
+        import hashlib
+        from urllib.parse import urlsplit
+
+        try:
+            p = urlsplit(str(url or ""))
+            path, page = p.path or "/", f"{p.path or '/'}?{p.query}"
+        except ValueError:
+            path = page = str(url or "")
+        return (hashlib.sha256(page.encode("utf-8", "replace")).hexdigest()[:32],
+                hashlib.sha256(path.encode("utf-8", "replace")).hexdigest()[:32])  # fmt: skip
+
+    def _bound(self, d: dict, now: float, until=lambda v: v[0]) -> dict:
+        """``d`` once full: its expired entries dropped, or all of them when none expired (a bounded memory)."""
+        if len(d) < self.max_sites:
+            return d
+        d = {k: v for k, v in d.items() if until(v) > now}
+        return d if len(d) < self.max_sites else {}
+
+    def note(self, url: str, message: str, ttl: float | None = None) -> None:
+        site = self.site(url)
+        if not site:
+            return
+        page, path = self._digests(url)
+        now = self.clock()
+        until, message = now + (self.ttl if ttl is None else ttl), message[:120]
+        with self._lock:
+            self._pages = self._bound(self._pages, now)
+            self._pages[f"{site}|{page}"] = (until, message)
+            self._paths = self._bound(self._paths, now, lambda v: max(v.values(), default=0.0))
+            seen = {k: v for k, v in self._paths.get(site, {}).items() if v > now}
+            seen[path] = until
+            self._paths[site] = dict(list(seen.items())[-8:])
+            if len(seen) >= self.site_after:
+                self._data = self._bound(self._data, now)
+                self._data[site] = (min(sorted(seen.values())[-self.site_after:]), message)
+
+    def get(self, url: str) -> str | None:
+        """The error this page gave lately, or its site once set aside; None otherwise (or long enough ago)."""
+        site = self.site(url)
+        if not site:
+            return None
+        now = self.clock()
+        with self._lock:
+            for d, key in ((self._data, site), (self._pages, f"{site}|{self._digests(url)[0]}")):
+                hit = d.get(key)
+                if hit is None:
+                    continue
+                if hit[0] <= now:
+                    del d[key]
+                    continue
+                return hit[1]
+        return None
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+            self._pages.clear()
+            self._paths.clear()
+
+
+BLOCKED = SiteMemo()
+_SITE_STATUS = re.compile(r"^HTTP (401|403|451)\b")
+_SITE_BUSY = re.compile(r"^HTTP (429|503)\b")
+_SITE_DOWN = re.compile(r"could not be reached \((?:ConnectError|ConnectTimeout)\)|^too slow$")
+SLOW_SITE_S = 600.0  # a site that timed out or could not be reached may only have been down once: 10 minutes
+BUSY_SITE_S = 300.0  # a rate limit or an outage (429, 503) is short-lived: 5 minutes
+
+
+def page_blocked(url: str) -> bool:
+    """Has this page, or its site, refused read_page lately (birds.harness.tools.web.BLOCKED)? For the harness's
+    choices of pages to read (deck facts, subject sheet, Mode Agent): such a search result is skipped."""
+    return BLOCKED.get(url) is not None
+
+
 def _fetch(ctx, target: str):
+    known = BLOCKED.get(target)
+    if known is not None:  # the same answer as last time, without asking the site again
+        _refused("site_refused_lately", target)
+        raise ToolError(known)
     try:
         if tainted(ctx):
             check_untrusted_url(target, ctx)
         return guard.fetch(ctx, target, extra_types=PDF_TYPES, sniff_types=PDF_SNIFF, full_type=True)
     except guard.Blocked as e:
         _refused(str(e).split(":")[0], target)
+        raise
+    except ToolError as e:
+        msg = str(e)
+        if _SITE_STATUS.match(msg):
+            BLOCKED.note(target, msg)
+        elif _SITE_BUSY.match(msg):
+            BLOCKED.note(target, msg, BUSY_SITE_S)
+        elif _SITE_DOWN.search(msg):
+            BLOCKED.note(target, msg, SLOW_SITE_S)
         raise
 
 

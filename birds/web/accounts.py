@@ -38,6 +38,8 @@ COOKIE = "bird_s"
 VERSION = 1
 SESSION_TTL = 30 * 86400.0  # the cookie lives 30 days; Supabase's refresh token decides beyond that
 CHECK_S = 120.0  # a person is checked again with Supabase at most this often (per instance)
+TIER_S = 600.0  # a person's tier is read again at most this often (per instance; the owner's change shows at once here)
+USAGE_S = 30.0  # the day's use shown on a page open is read again at most this often (a charge refreshes it at once)
 REFRESH_MARGIN_S = 60  # the access token is refreshed this long before it expires
 AUTH_TIMEOUT_S = 8.0
 USAGE_TIMEOUT_S = 1.5
@@ -259,6 +261,9 @@ class Accounts:
         }
         self._monotonic = monotonic
         self._checked: dict[str, tuple[float, Member]] = {}  # digest of the access token -> (until, member)
+        self._tiers: dict[str, tuple[float, str]] = {}  # uid -> (until, tier): not a security check (CHECK_S is)
+        self._usage: dict[tuple[str, str], tuple[float, dict]] = {}  # (uid, day) -> (until, the database's answer)
+        self._flights: dict[str, threading.Lock] = {}  # one Supabase check per token at a time (health + me at once)
         self._lock = threading.Lock()
         self._paused_until = -1e18
         # sign-in attempts, per address and per email, in this process (Supabase Auth keeps its own limits behind)
@@ -305,10 +310,28 @@ class Accounts:
         return p if _UUID.fullmatch(p["uid"]) else None
 
     # --- members
-    def _tier(self, uid: str) -> str:
+    def _tier(self, uid: str, fresh: bool = False) -> str:
+        """The person's tier (``bird_member``, which also creates the profile at the first sign-in), read again at
+        most every TIER_S on this instance; ``fresh`` asks the database (a sign-in)."""
+        now = self._monotonic()
+        with self._lock:
+            hit = self._tiers.get(uid)
+        if hit is not None and hit[0] > now and not fresh:
+            return hit[1]
         got = self.auth.rpc("bird_member", {"uid": uid})
         tier = got.get("tier") if isinstance(got, dict) else None
-        return tier if tier in TIERS else "free"
+        tier = tier if tier in TIERS else "free"
+        with self._lock:
+            if len(self._tiers) > CACHE_MAX:
+                self._tiers.clear()
+            self._tiers[uid] = (now + TIER_S, tier)
+        return tier
+
+    def _flight(self, key: str) -> threading.Lock:
+        with self._lock:
+            if len(self._flights) > CACHE_MAX:
+                self._flights.clear()
+            return self._flights.setdefault(key, threading.Lock())
 
     def remember(self, access_token: str, member: Member) -> None:
         with self._lock:
@@ -327,7 +350,7 @@ class Accounts:
         if not _UUID.fullmatch(uid):
             raise AuthError("unavailable")
         try:
-            tier = self._tier(uid)
+            tier = self._tier(uid, fresh=True)
         except AuthError:
             tier = "free"  # the profile is created at the next call; the person is signed in all the same
         member = Member(uid, email, tier)
@@ -351,17 +374,9 @@ class Accounts:
                     return None, ""  # signed out elsewhere, deleted, or the refresh token was replayed
                 at, rt = session["access_token"], session["refresh_token"]
                 new = {"access_token": at, "refresh_token": rt}
-            with self._lock:
-                hit = self._checked.get(_digest(at))
-            if hit is not None and hit[0] > self._monotonic():
-                member = hit[1]
-            else:
-                user = self.auth.user(at)
-                if user is None or user.get("id") != trusted.id:
-                    self.forget_token(at)
-                    return None, ""
-                member = Member(trusted.id, str(user.get("email") or trusted.email), self._tier(trusted.id))
-                self.remember(at, member)
+            member = self._checked_member(at, trusted)
+            if member is None:
+                return None, ""
         except AuthError:
             # Supabase unreachable: the cookie Bird signed still names the person (every doubt lets them work); a
             # refresh that went through is kept (the old refresh token is spent)
@@ -370,6 +385,26 @@ class Accounts:
         if sealed is None and member.tier != trusted.tier:
             sealed = self.seal(member, {"access_token": at, "refresh_token": rt}, now)
         return member, sealed
+
+    def _checked_member(self, at: str, trusted: Member) -> Member | None:
+        """The person behind an access token, checked with Supabase at most every CHECK_S on this instance; two
+        requests of the same page at once (/api/health and /api/auth/me) make one check, not two. None: signed out
+        or deleted. Raises AuthError when Supabase cannot answer."""
+        key = _digest(at)
+        with self._flight(key):
+            with self._lock:
+                hit = self._checked.get(key)
+            if hit is not None and hit[0] > self._monotonic():
+                return hit[1]
+            user = self.auth.user(at)
+            if user is None or user.get("id") != trusted.id:
+                self.forget_token(at)
+                with self._lock:
+                    self._tiers.pop(trusted.id, None)
+                return None
+            member = Member(trusted.id, str(user.get("email") or trusted.email), self._tier(trusted.id))
+            self.remember(at, member)
+            return member
 
     # --- the day's use
     def _run(self, member: Member, day: str, dm: int, da: int, caps: tuple[int, int]) -> dict | None:
@@ -380,6 +415,10 @@ class Accounts:
                                                "cap_m": caps[0], "cap_a": caps[1]})  # fmt: skip
             if not isinstance(got, dict) or not isinstance(got.get("m"), int) or not isinstance(got.get("a"), int):
                 raise AuthError("unavailable")
+            with self._lock:  # the totals after this call: what a page open shows for the next USAGE_S
+                if len(self._usage) > CACHE_MAX:
+                    self._usage.clear()
+                self._usage[(member.id, day)] = (self._monotonic() + USAGE_S, dict(got))
             return got
         except Exception:  # noqa: BLE001 - network, timeout, odd answer: the turn goes
             self._paused_until = self._monotonic() + PAUSE_S
@@ -400,6 +439,14 @@ class Accounts:
         return state, scope
 
     def usage(self, member: Member, policy: quota_mod.Policy, now: float) -> quota_mod.State | None:
+        """The day's use for display (a page open, /api/auth/me): the database's last answer on this instance when
+        it is younger than USAGE_S (a charge made here refreshes it), else asked again. Never used to admit a
+        request: ``charge`` counts atomically in the database, whatever this shows."""
+        day = quota_mod.day_of(now, policy.tz)
+        with self._lock:
+            hit = self._usage.get((member.id, day))
+        if hit is not None and hit[0] > self._monotonic():
+            return quota_mod.State(d=day, id="member", m=int(hit[1]["m"]), a=int(hit[1]["a"]))
         got = self.charge(member, policy, 0, 0, now)
         return got[0] if got is not None else None
 
@@ -413,6 +460,9 @@ class Accounts:
         with self._lock:
             for k in [k for k, (_, mb) in self._checked.items() if mb.id == uid]:
                 del self._checked[k]
+            self._tiers.pop(uid, None)
+            for k in [k for k in self._usage if k[0] == uid]:
+                del self._usage[k]
 
     def delete(self, member: Member) -> bool:
         """The account and everything Bird keeps about it. False: Supabase did not delete it (nothing promised).

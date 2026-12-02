@@ -57,3 +57,15 @@ test("dates, addresses, key states, errors", () => {
   assert.equal(A.errorKey(503, "unavailable"), "err.down");
   assert.equal(A.errorKey(400, "x"), "err.generic");
 });
+
+test("services called: latencies and service names for people", () => {
+  assert.equal(A.fmtMs(250, "fr"), "250 ms");
+  assert.equal(A.fmtMs(2500, "fr"), "2,5 s");
+  assert.equal(A.fmtMs(2500, "en"), "2.5 s");
+  assert.equal(A.fmtMs(10000, "fr"), "≥ 10 s");
+  assert.equal(A.fmtMs(null, "fr"), "—");
+  assert.equal(A.serviceLabel("fr", "wikipedia"), "Wikipédia");
+  assert.equal(A.serviceLabel("en", "pages"), "Web pages read");
+  assert.equal(A.serviceLabel("fr", "unknown_service"), "unknown_service");
+  for (const cost of ["gpu", "own", "paid", "free", "web"]) assert.notEqual(A.translate("fr", `svc.cost.${cost}`), `svc.cost.${cost}`);
+});

@@ -3671,8 +3671,10 @@ class HarnessBackend:
 
             shown = bool(widgets or draft is not None or files or sources or getattr(run, "charts", None)
                          or canvas_web.ref(run) or web_pictures)  # fmt: skip
+            # three next steps from the harness already fill the row: the model's call would add nothing (its items
+            # only fill up to three), so it is not made (one completion less per turn)
             later = (stop_reason == "length" or (stop_reason == "answer" and _ns.wanted(content, shown, request_words))) \
-                and bool(content.strip()) and not api and self._suggest_on(ctx)
+                and bool(content.strip()) and not api and len(first) < 3 and self._suggest_on(ctx)
             if stop_reason not in ("answer", "confirm", "length") and not api and content.strip() and not ctx.cancel.is_set():
                 # no full answer (cut by the time budget, the step budget, a loop): never a dead end, the next
                 # steps are written here, without the model (birds/harness/giveup.py)

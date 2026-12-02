@@ -20,7 +20,7 @@ FLUSH_EVERY_S = 60.0
 BACKENDS = ("searxng", "brave", "tavily", "relay", "wikipedia", "kiwix")
 CODES = ("ok", "empty", "timeout", "search_failed", "search_unavailable", "search_quota", "search_rate_limited",
          "search_unauthorized", "circuit_open", "wikipedia_rate_limited", "wikipedia_unavailable", "wikipedia_failed")  # fmt: skip
-EVENTS = ("fallback", "cache_hit", "cache_miss", "recency_hint")
+EVENTS = ("fallback", "cache_hit", "cache_miss", "recency_hint", "alt_skipped")
 log = logging.getLogger("bird.search")
 _LOCK = threading.Lock()
 _STATE = {"sent": {}, "at": 0.0, "running": False}

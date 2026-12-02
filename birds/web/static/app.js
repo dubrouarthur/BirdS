@@ -68,6 +68,7 @@ import {
   contextDocs,
   convLangToSend,
   convText,
+  deliverableTitle,
   findIn,
   fork,
   keepConvLang,
@@ -532,7 +533,8 @@ async function proposeTitle(conv, turn) {
         question: users[0].content.slice(0, 4000),
         answer: String(turn.answer.content).slice(0, 1500),
         lang: (conv.lang || state.prefs.lang) === "en" ? "en" : "fr",
-        subject: String(turn.answer.draft_email?.subject || "").slice(0, 300),
+        // a mail's subject, else the title of the deck or document this answer made: the title needs no model call
+        subject: String(turn.answer.draft_email?.subject || deliverableTitle(conv, turn)).slice(0, 300),
       }),
     });
     if (!response.ok) return;

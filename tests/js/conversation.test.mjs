@@ -162,3 +162,13 @@ test("title: the start of a question, cut on a word", () => {
   const long = C.autoTitle("En trois phrases, qu'est-ce que la Bretagne a vécu au Moyen Âge et après ?");
   assert.ok(long.endsWith("…") && long.length <= 53, long);
 });
+
+test("deliverableTitle: a deck or document made by the answer names the conversation (no title call)", () => {
+  const conv = { canvas: { list: { a1: { kind: "deck", cur: 0, versions: [{ n: 1, doc: { kind: "deck", title: "La tour Eiffel" } }] } } } };
+  assert.equal(C.deliverableTitle(conv, { answer: { canvas: { aid: "a1", version: 1 } } }), "La tour Eiffel");
+  assert.equal(C.deliverableTitle(conv, { answer: { canvas: { aid: "a1", doc: { kind: "doc", title: "Le métro" } } } }), "Le métro");
+  const code = { canvas: { list: { c: { kind: "code", cur: 0, versions: [{ doc: { kind: "code", title: "index.html" } }] } } } };
+  assert.equal(C.deliverableTitle(code, { answer: { canvas: { aid: "c" } } }), "");
+  assert.equal(C.deliverableTitle(conv, { answer: { content: "texte" } }), "");
+  assert.equal(C.deliverableTitle(conv, { answer: { canvas: { aid: "missing" } } }), "");
+});

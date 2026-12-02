@@ -307,14 +307,92 @@ def commons_licence(info: dict) -> dict | None:
 MAX_RETRY_AFTER = 4.0  # seconds a picture search waits once for a rate-limited API, at most
 
 
+class _Once:
+    """A small cache with one call in flight per key: a deck's cover and two slides asking the same picture search
+    at once make ONE request (seen in production: « Eiffel Tower Paris » three times and the same thumbnail twice in
+    one turn). Answers are kept ``ttl`` seconds, failures never; bounded in entries and in bytes. Process state: no
+    person, only the public URL of a picture search or a picture."""
+
+    def __init__(self, ttl: float, entries: int, max_bytes: int = 0):
+        import threading
+
+        self.ttl, self.entries, self.max_bytes = ttl, entries, max_bytes
+        self._data: dict[str, tuple[float, object, int]] = {}
+        self._flights: dict[str, threading.Event] = {}
+        self._lock = threading.Lock()
+        self._size = 0
+
+    def get(self, key: str, fn):
+        import threading
+        import time
+
+        while True:
+            with self._lock:
+                hit = self._data.get(key)
+                if hit is not None and hit[0] > time.monotonic():
+                    return hit[1]
+                wait = self._flights.get(key)
+                if wait is None:
+                    mine = self._flights[key] = threading.Event()
+                    break
+            wait.wait(20.0)  # the first caller's answer (or failure: then this one asks itself)
+            with self._lock:
+                hit = self._data.get(key)
+                if hit is not None and hit[0] > time.monotonic():
+                    return hit[1]
+                if self._flights.get(key) is wait:  # still stuck after 20 s: ask without waiting more
+                    self._flights.pop(key, None)
+        try:
+            value = fn()
+            size = len(value) if isinstance(value, (bytes, bytearray)) else 0
+            with self._lock:
+                if len(self._data) >= self.entries or (self.max_bytes and self._size + size > self.max_bytes):
+                    self._data.clear()
+                    self._size = 0
+                if not self.max_bytes or size <= self.max_bytes // 4:
+                    self._data[key] = (time.monotonic() + self.ttl, value, size)
+                    self._size += size
+            return value
+        finally:
+            with self._lock:
+                if self._flights.get(key) is mine:  # a caller that stopped waiting may have taken the key over
+                    self._flights.pop(key, None)
+            mine.set()
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+            self._size = 0
+
+
+_JSON = _Once(ttl=600.0, entries=128)  # picture search answers (Openverse, Commons, Pexels): 10 minutes
+_IMAGES = _Once(ttl=600.0, entries=64, max_bytes=48_000_000)  # pictures downloaded to be checked or shown
+
+
 class Fetcher:
     """Network access for pictures, through the harness egress guard (check_url on every hop, DNS pinning, size
-    caps, no cookie). Tests pass a fake with the same two methods."""
+    caps, no cookie). Tests pass a fake with the same two methods. The same search or the same picture asked twice
+    within 10 minutes (two slides, a cover and a slide, « une autre image ») is fetched once (``_Once``)."""
 
     def __init__(self, http, cfg):
         self.http, self.cfg = http, cfg
 
+    @staticmethod
+    def reset() -> None:
+        _JSON.clear()
+        _IMAGES.clear()
+
+    def _policy(self) -> str:
+        """The egress policy the answer was fetched under, part of the cache key: an answer is only shared with a
+        caller under the same rules (a configuration is made per turn, so its ``id`` would be reused by chance)."""
+        c = self.cfg
+        return repr((tuple(getattr(c, "allowed_ports", ()) or ()), tuple(getattr(c, "allow_domains", ()) or ()),
+                     tuple(getattr(c, "deny_domains", ()) or ()), bool(getattr(c, "pin_dns", True))))  # fmt: skip
+
     def image(self, url: str) -> bytes:
+        return _IMAGES.get(f"{self._policy()}|{url}", lambda: self._image(url))
+
+    def _image(self, url: str) -> bytes:
         from birds.harness import guard
 
         _, raw = guard.fetch_image(self.http, self.cfg, url, max_bytes=4_000_000, timeout=8.0)
@@ -331,8 +409,17 @@ class Fetcher:
         return guard.IMAGE_USER_AGENT
 
     def json(self, url: str, retry: float = 1.2, headers: dict | None = None) -> dict:
-        """The JSON of a search API. A 429 (rate limit) is asked again once after ``retry`` seconds: the picture
-        APIs refuse in short windows (seen live on Commons and Openverse), the second try often passes."""
+        """The JSON of a search API (the same URL within 10 minutes: one request; a call with headers, which may
+        carry a key, is never shared)."""
+        import copy
+
+        if headers:
+            return self._json(url, retry, headers)
+        return copy.deepcopy(_JSON.get(f"{self._policy()}|{url}", lambda: self._json(url, retry, None)))
+
+    def _json(self, url: str, retry: float = 1.2, headers: dict | None = None) -> dict:
+        """A 429 (rate limit) is asked again once after ``retry`` seconds: the picture APIs refuse in short windows
+        (seen live on Commons and Openverse), the second try often passes."""
         import json
         import time
 

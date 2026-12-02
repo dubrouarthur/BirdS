@@ -36,7 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from . import accounts as accounts_mod
-from . import assets, search_stats, tokens
+from . import assets, outbound_stats, search_stats, tokens
 from . import endpoint as ep
 from . import local_beta as local_beta_mod
 from . import quota as quota_mod
@@ -679,6 +679,14 @@ def create_app(
     s = settings or Settings()
     if s.grid_intensity is not None and s.grid_intensity < 0:
         raise ValueError("grid_intensity must be >= 0")
+    # which outside services this process calls (counters per service class, never a URL): birds/harness/outbound.py
+    from birds.harness import outbound
+
+    outbound.install()
+    outbound.register(s.base_url, "model")
+    for u in (s.searxng_url, *s.searxng_urls):
+        outbound.register(u, "searxng")
+    outbound.register(getattr(s, "supabase_url", None), "supabase")
     demo = demo or DemoBackend(delay=s.demo_delay, energy=s.energy_config if s.demo_energy else None)
     server = server_backend if server_backend is not None else build_server_backend(s)
     limiter = RateLimiter(s.rate_limit)
@@ -829,6 +837,11 @@ def create_app(
     # ------------------------------------------------------------------ free accounts (birds/web/accounts.py)
     # sign-in by an emailed code through this server (the page never talks to Supabase), the day's use per person
     accounts = app.state.accounts = accounts_mod.from_settings(s)
+
+    def stats_rpc():
+        """Where the outside-service counters go (bird.outbound_daily, the server's secret key), or None."""
+        auth = getattr(accounts, "auth", None)
+        return (lambda name, args: auth.rpc(name, args, timeout=3.0)) if auth is not None else None
 
     def member_of(request: Request):
         """The signed-in person, when accounts are on and the hosted model's quota applies; else None."""
@@ -1207,6 +1220,7 @@ def create_app(
 
         found = safety.clean_results(found)  # never an adult site, even relayed to a Bird local
         search_stats.flush_soon(store, quota_mod.day_of(time.time(), quota_zone))
+        outbound_stats.flush_soon(stats_rpc(), quota_mod.day_of(time.time(), quota_zone))
         keep = [{"title": str(x.get("title") or "")[:300], "url": str(x.get("url") or "")[:2000],
                  "snippet": str(x.get("snippet") or "")[:1000],
                  **({"date": str(x["date"])[:10]} if x.get("date") else {})} for x in found[: body.n]]  # fmt: skip
@@ -1364,6 +1378,7 @@ def create_app(
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         guard_request(request)
         search_stats.flush_soon(store, quota_mod.day_of(time.time(), quota_zone))  # the last turns' search counters
+        outbound_stats.flush_soon(stats_rpc(), quota_mod.day_of(time.time(), quota_zone))  # services called
         mode = resolve_mode(request)
         if body.messages[-1].role != "user":
             raise ApiError(422, "invalid_request", "the last message must come from the user")

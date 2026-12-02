@@ -664,6 +664,9 @@ class Research(Crew):
                     urls.append(u)
                     origin[u] = qid.get(queries[k])
         urls = self._rank(urls)
+        from birds.harness.tools.web import page_blocked  # a site that refused read_page lately: not asked again
+
+        urls = [u for u in urls if not page_blocked(u)] or urls
         if not urls:
             self._step(lane, "error", "research", detail="no_results")
             raise _Fallback("no_results")

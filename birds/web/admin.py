@@ -356,6 +356,25 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         got = got if isinstance(got, dict) else {}
         return {"counts": got, "day": today(), "accounts": accounts.enabled}
 
+    @app.get("/api/admin/services", include_in_schema=False)
+    def admin_services(request: Request) -> dict:
+        """« Services appelés »: the outside services and the tools, last 7 or 30 days (birds/web/outbound_stats.py):
+        calls, errors, p50 / p95, cost class. This instance's counts are sent first. Counters only, no URL."""
+        gate(request)
+        from . import outbound_stats
+
+        try:
+            days = 30 if int(request.query_params.get("days") or 7) >= 30 else 7
+        except ValueError:
+            days = 7
+        if adm.db is not None:
+            outbound_stats.flush(lambda n, a: adm.db.rpc(n, a, timeout=RPC_TIMEOUT_S), today(), force=True)
+        try:
+            got = rpc("bird_admin_outbound", {"today": today(), "days": days})
+        except Exception:  # noqa: BLE001 - a function not deployed yet (0008) or a database away: said, not failed
+            got = None
+        return {"days": days, "day": today(), **outbound_stats.summary(got)}
+
     @app.get("/api/admin/users", include_in_schema=False)
     def admin_users(request: Request) -> dict:
         gate(request)

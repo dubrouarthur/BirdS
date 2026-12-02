@@ -44,6 +44,21 @@ export function keyState(row, now = Date.now()) {
   return "live";
 }
 
+/** A latency in the console: « 250 ms », « 2,5 s », « ≥ 10 s » (the histogram's open last bucket); "—" for none. */
+export function fmtMs(ms, lang = "fr") {
+  if (ms === null || ms === undefined) return translate(lang, "svc.none");
+  const nf = new Intl.NumberFormat(lang === "en" ? "en-GB" : "fr-FR", { maximumFractionDigits: 1 });
+  if (ms >= 10000) return translate(lang, "svc.over", { n: nf.format(ms / 1000) });
+  return ms < 1000 ? translate(lang, "svc.ms", { n: nf.format(ms) }) : translate(lang, "svc.s", { n: nf.format(ms / 1000) });
+}
+
+/** The name of a service class for people (« Wikipédia », « Pages web lues »); an unknown class as it is. */
+export function serviceLabel(lang, name) {
+  const key = `svc.name.${name}`;
+  const got = translate(lang, key);
+  return got === key ? String(name) : got;
+}
+
 /** The message key for a failed call: {status, code} of the server's error. */
 export function errorKey(status, code) {
   if (status === 0) return "err.offline";
@@ -61,6 +76,7 @@ const state = {
   overview: null,
   tab: "users",
   lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" } },
+  serviceDays: 7,
 };
 
 const t = (key, vars) => translate(state.lang, key, vars);
@@ -219,7 +235,7 @@ function statsView() {
   ]);
 }
 
-const TABS = ["users", "requests", "keys", "webinar"];
+const TABS = ["users", "requests", "keys", "webinar", "services"];
 
 function tabsView() {
   const c = state.overview?.counts || {};
@@ -532,6 +548,77 @@ function webinarView(list) {
   ];
 }
 
+// --- services called (GET /api/admin/services: counters per service and per tool, no URL, no person)
+
+/** An element sized through the CSSOM: the console's CSP refuses inline style attributes, not element.style. */
+function sized(el, prop, pct) {
+  el.style[prop] = `${pct}%`;
+  return el;
+}
+
+/** A bar for the eye only: the same figure is read in the row's own cells (no double reading). */
+function bar(value, max) {
+  const pct = max > 0 ? Math.max(2, Math.round((100 * value) / max)) : 0;
+  return h("span", { class: "svc-bar", "aria-hidden": "true" }, [sized(h("span", { class: "svc-bar-fill" }), "inlineSize", pct)]);
+}
+
+function servicesView(data) {
+  const nf = new Intl.NumberFormat(state.lang === "en" ? "en-GB" : "fr-FR");
+  const pf = new Intl.NumberFormat(state.lang === "en" ? "en-GB" : "fr-FR", { style: "percent", maximumFractionDigits: 1 });
+  const period = h("div", { class: "svc-period", role: "group", "aria-label": t("svc.period") },
+    [7, 30].map((d) => h("button", {
+      type: "button",
+      id: `svc-d${d}`,
+      class: `btn ${state.serviceDays === d ? "btn-primary" : "btn-outline"}`,
+      "aria-pressed": state.serviceDays === d ? "true" : "false",
+      text: t(d === 7 ? "svc.d7" : "svc.d30"),
+      onclick: () => {
+        state.serviceDays = d;
+        loadPanel({ keepFocus: `svc-d${d}` }); // the keyboard stays on the period chosen, not back at the page top
+      },
+    })));
+  const head = h("div", { class: "row-tools svc-head" }, [h("p", { class: "muted svc-intro", text: t("svc.intro") }), period]);
+  if (!data.available) return [head, h("p", { class: "note", text: t("svc.off") })];
+  const services = data.services || [];
+  if (!services.length) return [head, emptyRow(t("svc.empty"))];
+  const max = Math.max(...services.map((s) => s.calls || 0));
+  const rows = services.map((s) => h("tr", {}, [
+    td("col.service", h("span", { class: "svc-name" }, [h("strong", { text: serviceLabel(state.lang, s.name) }), bar(s.calls, max)])),
+    td("col.calls", nf.format(s.calls || 0), "num"),
+    td("col.share", pf.format(s.share || 0), "num"),
+    td("col.errors", s.errors ? `${nf.format(s.errors)} (${pf.format(s.error_rate || 0)})` : "0", s.error_rate >= 0.2 ? "num svc-warn" : "num"),
+    td("col.p50", fmtMs(s.p50_ms, state.lang), "num"),
+    td("col.p95", fmtMs(s.p95_ms, state.lang), "num"),
+    td("col.cost", h("span", { class: `svc-cost svc-cost-${s.cost}`, text: t(`svc.cost.${s.cost}`) })),
+  ]));
+  const toolMax = Math.max(1, ...(data.tools || []).map((x) => x.calls || 0));
+  const tools = (data.tools || []).map((x) => h("tr", {}, [
+    td("col.tool", h("span", { class: "svc-name" }, [h("code", { text: x.name }), bar(x.calls, toolMax)])),
+    td("col.calls", nf.format(x.calls || 0), "num"),
+    td("col.errors", x.errors ? `${nf.format(x.errors)} (${pf.format(x.error_rate || 0)})` : "0", x.error_rate >= 0.2 ? "num svc-warn" : "num"),
+  ]));
+  const days = data.daily || [];
+  const dayMax = Math.max(1, ...days.map((d) => d.calls || 0));
+  const daily = days.length > 1
+    ? h("figure", { class: "svc-daily" }, [
+        h("figcaption", { class: "muted", text: t("svc.daily") }),
+        h("ol", { class: "svc-days" }, days.map((d) => h("li", { title: `${shortDate(d.day, state.lang)} : ${nf.format(d.calls)}` }, [
+          sized(h("span", { class: "svc-day-bar" }), "blockSize", Math.max(4, Math.round((100 * d.calls) / dayMax))),
+          h("span", { class: "sr-only", text: `${shortDate(d.day, state.lang)} : ${nf.format(d.calls)}` }),
+        ]))),
+      ])
+    : null;
+  return [
+    head,
+    h("p", { class: "svc-total", text: t("svc.total", { n: nf.format(data.total || 0), days: data.days }) }),
+    daily,
+    h("h2", { class: "svc-h", text: t("svc.services") }),
+    table("svc.services", ["col.service", "col.calls", "col.share", "col.errors", "col.p50", "col.p95", "col.cost"], rows),
+    tools.length ? h("h2", { class: "svc-h", text: t("svc.tools") }) : null,
+    tools.length ? table("svc.tools", ["col.tool", "col.calls", "col.errors"], tools) : null,
+  ];
+}
+
 // ------------------------------------------------------------------ loading
 
 async function refreshOverview() {
@@ -562,6 +649,11 @@ async function loadPanel({ keepFocus } = {}) {
     if (seq !== loadSeq) return;
     if (!b.ok) return panelError(panel, b);
     parts = requestsView(b.data, a.ok ? a.data : { available: false });
+  } else if (tab === "services") {
+    const r = await call(`/api/admin/services?days=${state.serviceDays}`);
+    if (seq !== loadSeq) return;
+    if (!r.ok) return panelError(panel, r);
+    parts = servicesView(r.data);
   } else {
     const l = state.lists[tab];
     const qs = new URLSearchParams({ page: String(l.page) });

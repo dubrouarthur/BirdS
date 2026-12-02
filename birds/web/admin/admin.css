@@ -503,6 +503,93 @@ main:focus {
   flex: 1 1 240px;
 }
 
+/* services called: period, totals, bars (the bar is a hint next to the exact number, never alone) */
+.svc-head {
+  justify-content: space-between;
+  align-items: center;
+}
+.svc-intro {
+  flex: 1 1 280px;
+  margin: 0;
+  font-size: var(--fs-s);
+}
+.svc-period {
+  display: flex;
+  gap: var(--sp-2);
+}
+.svc-total {
+  font-weight: 600;
+  margin: var(--sp-3) 0;
+}
+.svc-h {
+  font-size: var(--fs-s);
+  font-weight: 600;
+  margin: var(--sp-4) 0 var(--sp-2);
+}
+.svc-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 140px;
+}
+.svc-bar {
+  display: block;
+  block-size: 4px;
+  inline-size: 100%;
+  max-inline-size: 180px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.svc-bar-fill {
+  display: block;
+  block-size: 100%;
+  background: var(--accent);
+}
+.table td.num {
+  text-align: end;
+  white-space: nowrap;
+}
+.svc-warn {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+.svc-cost {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.svc-daily {
+  margin: 0 0 var(--sp-3);
+}
+.svc-days {
+  list-style: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  block-size: 56px;
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+}
+.svc-days li {
+  flex: 1 1 0;
+  display: flex;
+  align-items: flex-end;
+  block-size: 100%;
+  min-inline-size: 4px;
+}
+.svc-day-bar {
+  display: block;
+  inline-size: 100%;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+  opacity: 0.8;
+}
+
 /* tables */
 .table-wrap {
   background: var(--surface);

@@ -1131,6 +1131,9 @@ class Crew:
                 sites.add(site(u))
                 firsts.append(u)
         urls = firsts + [u for u in urls if u not in firsts]
+        from birds.harness.tools.web import page_blocked  # a site that refused read_page lately: not asked again
+
+        urls = [u for u in urls if not page_blocked(u)] or urls
         self.trace["queries"] = len(queries)
         windows, total = [], 0
 

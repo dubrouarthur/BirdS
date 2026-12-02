@@ -469,8 +469,11 @@ def build(tool, choice: Choice, lang: str = "fr", *, full: bool = False, budget_
         results = [r for r in results if isinstance(r, dict) and want & _fold_words(
             f"{r.get('title', '')} {r.get('snippet', '')}")]  # fmt: skip
         read = False
-        if full and results and time.monotonic() < until:
-            r = results[0]
+        from birds.harness.tools.web import page_blocked  # a site that refused read_page lately: not asked again
+
+        readable = [r for r in results if not page_blocked(str(r.get("url") or ""))]
+        if full and readable and time.monotonic() < until:
+            r = readable[0]
             url = str(r.get("url") or "")
             if url.startswith("https://"):
                 step2, page, _ = call("read_page", {"url": url}, ctx=ctx)
