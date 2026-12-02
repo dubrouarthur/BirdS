@@ -1,8 +1,10 @@
 // « Bird décolle »: the little game of the waiting sheet (waking.js), in the spirit of Chrome's dinosaur. Bird's own
 // mark runs along the ground; Space, ↑, a click or a tap makes it flap (twice in the air at most) over smokestacks,
-// under low CO₂ clouds, and gathers leaves. Loaded only when the sheet opens. The physics are pure functions
-// (tests/js/waking.test.mjs); mountGame() draws them on a canvas at the device's pixel ratio with
-// requestAnimationFrame, pauses when the tab is hidden, and takes its colours from the design tokens (light/dark).
+// under low CO₂ clouds, and gathers leaves. Drawn sober, in thin line like the site's illustrations: only Bird is
+// solid ink, the rest is outline in the muted tokens, the leaves the one touch of green. Loaded only when the sheet
+// opens and the game is not hidden. The physics are pure functions (tests/js/waking.test.mjs); mountGame() draws them
+// on a canvas at the device's pixel ratio with requestAnimationFrame, pauses when the tab is hidden, and takes its
+// colours and its type from the design tokens (light/dark).
 
 export const H = 150; // the world's height in logical units; its width follows the canvas
 export const GROUND = 18; // the ground line, from the bottom
@@ -152,11 +154,42 @@ function palette(el) {
     ink: v("--wg-ink", "#0d0d10"),
     muted: v("--wg-muted", "#52525b"),
     line: v("--wg-line", "#d4d4d8"),
-    smoke: v("--wg-smoke", "#e4e4e7"),
+    faint: v("--wg-faint", "#e4e4e7"),
     leaf: v("--wg-leaf", "#2c6a4f"),
-    sun: v("--wg-sun", "#e29a00"),
     card: v("--wg-card", "#ffffff"),
+    font: css.fontFamily || "system-ui, sans-serif", // the app's own type (DM Sans)
   };
+}
+
+/**
+ * The CO₂ label's size in world units: 8 px on screen at the scene's heights (92, 112 and 124 px: the world drawn at
+ * 0.61 to 0.83), never larger than its cloud (13.5 units).
+ */
+export const co2Px = (scale) => Math.min(13.5, Math.max(8.5, 8 / scale));
+
+/** A leaf in thin line, like the site's drawings: an outline, a faint fill, its midrib. */
+function leafAt(ctx, c, x, y, turn) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(turn);
+  ctx.beginPath();
+  ctx.moveTo(-7, 0);
+  ctx.quadraticCurveTo(0, -6, 7, 0);
+  ctx.quadraticCurveTo(0, 6, -7, 0);
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * 0.16;
+  ctx.fillStyle = c.leaf;
+  ctx.fill();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = c.leaf;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-5, 0);
+  ctx.lineTo(5, 0);
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+  ctx.restore();
 }
 
 function draw(ctx, g, c, scale, dpr, fx = { dx: 0, alpha: 1 }, label = "") {
@@ -166,63 +199,73 @@ function draw(ctx, g, c, scale, dpr, fx = { dx: 0, alpha: 1 }, label = "") {
   ctx.save();
   ctx.translate(fx.dx, 0);
   ctx.globalAlpha = fx.alpha;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
   const gy = H - GROUND; // the ground line, in canvas coordinates
-  // a low sun, far away: it does not move
-  ctx.fillStyle = c.sun;
-  ctx.globalAlpha = 0.5 * fx.alpha;
-  ctx.beginPath();
-  ctx.arc(W - 46, 34, 12, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = fx.alpha;
-  // the ground and its dashes, which scroll
+  // a far sun, a thin circle that does not move
   ctx.strokeStyle = c.line;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(0, gy + 0.5);
-  ctx.lineTo(W, gy + 0.5);
+  ctx.arc(W - 40, 30, 9, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.fillStyle = c.line;
-  const off = g.dist % 46;
-  for (let x = -off; x < W; x += 46) ctx.fillRect(x, gy + 6, 10, 1.5);
+  // the ground: one hairline, and sparse ticks that scroll
+  ctx.beginPath();
+  ctx.moveTo(0, gy);
+  ctx.lineTo(W, gy);
+  ctx.stroke();
+  ctx.strokeStyle = c.faint;
+  const off = g.dist % 64;
+  ctx.beginPath();
+  for (let x = -off; x < W; x += 64) {
+    ctx.moveTo(x, gy + 6);
+    ctx.lineTo(x + 8, gy + 6);
+  }
+  ctx.stroke();
   for (const thing of g.things) {
     if (thing.kind === "stack") {
+      // a smokestack in outline, its rim, three rings of smoke drifting up
       const top = gy - thing.h;
-      ctx.fillStyle = c.muted;
-      ctx.fillRect(thing.x, top, thing.w, thing.h);
-      ctx.fillRect(thing.x - 2, top, thing.w + 4, 4); // the rim
-      ctx.fillStyle = c.smoke;
-      const drift = (g.t * 18) % 12;
+      ctx.fillStyle = c.card;
+      ctx.strokeStyle = c.muted;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.rect(thing.x, top + 3, thing.w, thing.h - 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(thing.x - 2, top + 1);
+      ctx.lineTo(thing.x + thing.w + 2, top + 1);
+      ctx.stroke();
+      ctx.strokeStyle = c.line;
+      ctx.lineWidth = 1;
+      const drift = (g.t * 14) % 12;
       for (let i = 0; i < 3; i++) {
         ctx.beginPath();
-        ctx.arc(thing.x + thing.w / 2 + i * 7 - drift * 0.3, top - 8 - i * 9 - drift * 0.5, 5 + i * 2, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(thing.x + thing.w / 2 + i * 6 - drift * 0.3, top - 7 - i * 8 - drift * 0.5, 3 + i * 1.6, 0, Math.PI * 2);
+        ctx.stroke();
       }
     } else if (thing.kind === "cloud") {
+      // a low CO₂ cloud: one outline, its label in the app's type
       const y = gy - thing.y - thing.h;
-      ctx.fillStyle = c.smoke;
+      ctx.fillStyle = c.card;
+      ctx.strokeStyle = c.muted;
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.arc(thing.x + 12, y + 11, 9, 0, Math.PI * 2);
-      ctx.arc(thing.x + 24, y + 8, 11, 0, Math.PI * 2);
-      ctx.arc(thing.x + 35, y + 11, 8, 0, Math.PI * 2);
+      ctx.arc(thing.x + 12, y + 12, 7, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.arc(thing.x + 24, y + 9, 10, Math.PI * 1.1, Math.PI * 1.9);
+      ctx.arc(thing.x + 35, y + 12, 7, Math.PI * 1.5, Math.PI * 0.5);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = c.muted;
-      ctx.font = "600 9px system-ui, sans-serif";
+      ctx.font = `600 ${co2Px(scale).toFixed(2)}px ${c.font}`;
       ctx.textAlign = "center";
-      ctx.fillText("CO₂", thing.x + 23, y + 14);
+      ctx.fillText("CO₂", thing.x + 23.5, y + 15);
     } else {
-      const x = thing.x + 7;
-      const y = gy - thing.y - 7;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(-0.6 + Math.sin(g.t * 4 + thing.x * 0.05) * 0.15);
-      ctx.fillStyle = c.leaf;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 7, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      leafAt(ctx, c, thing.x + 7, gy - thing.y - 7, -0.6 + Math.sin(g.t * 3 + thing.x * 0.05) * 0.12);
     }
   }
-  // Bird: tilted by its climb, its wings beating in two frames, a small bob as it runs
+  // Bird: its own mark in ink, tilted by its climb, its wings beating in two frames, a small bob as it runs
   ctx.save();
   const bx = BIRD.x;
   const by = gy - g.y - BIRD.h - bob(g);
@@ -243,25 +286,26 @@ function draw(ctx, g, c, scale, dpr, fx = { dx: 0, alpha: 1 }, label = "") {
   ctx.restore();
   ctx.restore();
   if (g.state === "over" && label) {
-    // « Touché »: a calm pill in the middle of the scene
-    ctx.font = "700 15px system-ui, sans-serif";
-    const w = ctx.measureText(label).width + 28;
+    // « Touché »: a quiet label over the still scene, in the app's type
+    // 12 px on screen whatever the scene's scale (a phone draws the world smaller)
+    const size = Math.max(12, 12 / scale);
+    ctx.font = `600 ${size.toFixed(2)}px ${c.font}`;
+    const ph = size * 2;
+    const w = ctx.measureText(label).width + size * 1.8;
     const x = (W - w) / 2;
-    const y = H / 2 - 30;
-    ctx.globalAlpha = 0.94;
+    const y = H / 2 - 20 - ph / 2;
     ctx.fillStyle = c.card;
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(x, y, w, 30, 15);
-    else ctx.rect(x, y, w, 30);
+    if (ctx.roundRect) ctx.roundRect(x, y, w, ph, ph / 2);
+    else ctx.rect(x, y, w, ph);
     ctx.fill();
-    ctx.globalAlpha = 1;
     ctx.strokeStyle = c.line;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1 / scale;
     ctx.stroke();
     ctx.fillStyle = c.ink;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(label, W / 2, y + 15.5);
+    ctx.fillText(label, W / 2, y + ph / 2 + 0.5);
     ctx.textBaseline = "alphabetic";
   }
 }

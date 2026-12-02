@@ -271,3 +271,32 @@ test("the « visit » sheet never claims the composer can be reached behind it; 
   assert.match(WAKING_STRINGS.fr["wake.game.hint.touch"], /^Touchez pour battre des ailes/);
   assert.match(WAKING_STRINGS.en["wake.game.hint.touch"], /^Tap/);
 });
+
+test("« Masquer le jeu »: shown by default, hidden for good once chosen, « Jouer en attendant » brings it back", () => {
+  assert.equal(D.gameShown(undefined), true);
+  assert.equal(D.gameShown({ lang: "fr" }), true);
+  const prefs = { lang: "en", welcomed: true };
+  const off = D.withGame(prefs, false);
+  assert.equal(off.wakeGame, "off");
+  assert.equal(D.gameShown(off), false);
+  assert.equal(off.lang, "en", "the other prefs are kept");
+  assert.equal(prefs.wakeGame, undefined, "never mutates the prefs it is given");
+  const on = D.withGame(off, true);
+  assert.equal(D.gameShown(on), true);
+  assert.ok(!("wakeGame" in on), "shown again: nothing left behind");
+  assert.deepEqual(D.withGame(null, false), { wakeGame: "off" });
+  for (const lang of ["fr", "en"])
+    for (const k of ["wake.game.hide", "wake.game.hide.aria", "wake.game.show", "wake.game.hidden", "wake.game.shown"])
+      assert.ok(WAKING_STRINGS[lang][k], `${lang} ${k}`);
+  assert.equal(WAKING_STRINGS.fr["wake.game.hide"], "Masquer le jeu");
+  assert.equal(WAKING_STRINGS.en["wake.game.hide"], "Hide the game");
+  assert.equal(WAKING_STRINGS.fr["wake.game.show"], "Jouer en attendant");
+});
+
+test("the CO₂ label stays readable (8 px on screen) at every scene height, and inside its cloud", () => {
+  for (const h of [92, 112, 124]) {
+    const scale = h / G.H;
+    assert.ok(G.co2Px(scale) * scale >= 7.99, `${h} px: ${(G.co2Px(scale) * scale).toFixed(2)} px on screen`);
+    assert.ok(G.co2Px(scale) <= 13.5, `${h} px: fits its cloud`);
+  }
+});

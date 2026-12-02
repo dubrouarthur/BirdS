@@ -101,3 +101,17 @@ export function bestKeeper(read, write) {
     },
   };
 }
+
+/**
+ * The little game is a choice: « Masquer le jeu » hides it for good in this browser (Bird's prefs, `wakeGame: "off"`),
+ * « Jouer en attendant » brings it back. Shown by default (it is the sheet's small delight and it loads only with the
+ * sheet), but quiet: it never moves until asked, and the wake-up progress stays above it.
+ */
+export const gameShown = (prefs) => prefs?.wakeGame !== "off";
+/** The prefs after « Masquer le jeu » (on = false) or « Jouer en attendant » (on = true); the rest kept as is. */
+export function withGame(prefs, on) {
+  const next = { ...(prefs || {}) };
+  if (on) delete next.wakeGame;
+  else next.wakeGame = "off";
+  return next;
+}
