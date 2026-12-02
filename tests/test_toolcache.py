@@ -204,10 +204,13 @@ def at(text: str) -> float:
     "now,hours",
     [
         ("2026-12-04T15:05:00+01:00", 1.0),  # Friday before the publication: until 16:05
-        ("2026-12-04T16:10:00+01:00", 24.0),  # Friday after it: Monday 16:05, kept within 24 h
+        ("2026-12-04T16:10:00+01:00", 0.25),  # just after it: the ECB may be late, 15 min until 18:05
+        ("2026-12-04T18:04:00+01:00", 0.25),
+        ("2026-12-04T18:10:00+01:00", 24.0),  # Friday, late window over: Monday 16:05, kept within 24 h
+        ("2026-12-05T16:10:00+01:00", 24.0),  # Saturday: no publication, no late window
         ("2026-12-07T10:05:00+01:00", 6.0),  # Monday morning
-        ("2026-12-24T17:00:00+01:00", 24.0),  # Christmas Eve after: 25, 26 closed, then Sunday: bounded
-        ("2027-03-25T17:00:00+01:00", 24.0),  # Thursday before Good Friday (26/3) and Easter Monday (29/3)
+        ("2026-12-24T18:30:00+01:00", 24.0),  # Christmas Eve after: 25, 26 closed, then Sunday: bounded
+        ("2027-03-25T18:30:00+01:00", 24.0),  # Thursday before Good Friday (26/3) and Easter Monday (29/3)
         ("2026-12-02T16:04:00+01:00", 300 / 3600),  # one minute before: 5 minutes at least
     ],
 )
@@ -297,3 +300,29 @@ def test_widgets_identical_on_hit_and_miss(name, monkeypatch, tmp_path):
     assert outs[0]["widget"] is not None
     assert outs[0]["widget"] == outs[1]["widget"]
     assert outs[0]["text"] == outs[1]["text"]
+
+
+@pytest.mark.parametrize(
+    "url,shared",
+    [
+        ("https://nominatim.openstreetmap.org/search?q=Paris&format=jsonv2", True),
+        ("https://nominatim.openstreetmap.org/search?q=Paris%2C+Texas&format=jsonv2", True),
+        # a postal address: a house number or a postcode is a person's own place
+        ("https://data.geopf.fr/geocodage/search?q=12+rue+des+Lilas+Lille&limit=1&index=address", False),
+        ("https://api-adresse.data.gouv.fr/search/?q=8+bd+du+Port+Amiens", False),
+        ("https://photon.komoot.io/api?q=59000+Lille&limit=3", False),
+        # a search around a point, a reverse lookup, a route between two points
+        ("https://nominatim.openstreetmap.org/search?q=boulangerie&viewbox=3.05,50.63,3.07,50.62&bounded=1", False),
+        ("https://photon.komoot.io/api?q=pharmacie&lat=50.63201&lon=3.05712", False),
+        ("https://geo.api.gouv.fr/communes?lat=50.63&lon=3.06&fields=nom", False),
+        ("https://nominatim.openstreetmap.org/reverse?lat=50.63&lon=3.06", False),
+        ("https://data.geopf.fr/navigation/itineraire?resource=bdtopo-osrm&start=3.057120,50.632010&end=2.35,48.85",
+         False),
+        # MET's forecast is point-based by design (a geocoded town): shared
+        ("https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=48.8566&lon=2.3522", True),
+        ("https://geo.api.gouv.fr/communes?codePostal=75001", True),  # a public reference, not a geocoder query
+    ],
+)
+def test_a_persons_own_places_are_never_shared(url, shared):
+    """An address, a point, a route: never an entry every instance can see (an oracle « someone went there »)."""
+    assert (toolcache.describe(("get", url)) is not None) is shared

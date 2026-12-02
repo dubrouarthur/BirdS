@@ -43,6 +43,7 @@ MAX_VALUE = 256 * 1024  # compressed bytes; larger answers stay in the instance'
 READ_TIMEOUT_S = 0.15
 PAUSE_S = 60.0
 MAX_NOTES = 4096
+LATE_S, LATE_TTL_S = 2 * 3600.0, 900.0  # the two hours after the ECB's usual publication: rates kept 15 min at most
 
 # the closed list of public hosts whose raw answers may be shared between people (docs/CACHES.md)
 SHARED_HOSTS = frozenset({
@@ -60,6 +61,14 @@ PRIVATE_PATHS = ("/taxation_customs/",)
 FOLD_HOSTS = frozenset({"fr.wikipedia.org", "en.wikipedia.org", "nominatim.openstreetmap.org", "photon.komoot.io",
                         "geo.api.gouv.fr"})  # fmt: skip
 FOLD_PARAMS = frozenset({"q", "srsearch", "search", "name", "nom"})
+# a person's own places are never shared, even on a listed host: a postal address (a house number or a postcode in
+# what a geocoder is asked), a search around a point, a reverse lookup, a route between two points. Who looked up
+# « 12 rue des Lilas » or a route from given coordinates must not become an oracle shared by every instance, nor sit
+# readable in the store. MET's forecast (lat/lon by design, a geocoded town) is the one point-based request shared.
+GEOCODER_HOSTS = frozenset({"api-adresse.data.gouv.fr", "data.geopf.fr", "nominatim.openstreetmap.org",
+                            "photon.komoot.io"})  # fmt: skip
+POINT_PARAMS = frozenset({"lat", "lon", "lng", "latitude", "longitude", "viewbox", "point", "geofilter.distance"})
+POINT_PATHS = ("/reverse", "/navigation/", "/isochrone")
 
 STATS: Counter = Counter()  # "<layer>:<host>:<event>" -> n (flushed by birds/web/repeat_stats.py)
 _STATS_LOCK = threading.Lock()
@@ -118,12 +127,26 @@ def describe(parts: tuple) -> tuple[str, str] | None:
         if got is None:
             return None
         host, url = got
-        if any(p in urlsplit(url).path for p in PRIVATE_PATHS):
+        if any(p in urlsplit(url).path for p in PRIVATE_PATHS) or personal_place(host, url):
             return None
         return host, f"{parts[0]}|{url}"
     if len(parts) == 5 and parts[:2] == ("opendata", "wikipedia-search") and parts[2] in ("fr", "en"):
         return f"{parts[2]}.wikipedia.org", f"wsearch|{parts[2]}|{_fold(parts[3])}|{parts[4]}"
     return None
+
+
+def personal_place(host: str, url: str) -> bool:
+    """A request that stands for a place of the person's own (an address, a point, a route): never shared."""
+    if host == "api.met.no":
+        return False
+    parts = urlsplit(url)
+    if any(p in parts.path for p in POINT_PATHS):
+        return True
+    params = parse_qsl(parts.query, keep_blank_values=True)
+    if any(k.lower() in POINT_PARAMS for k, _ in params):
+        return True
+    return host in GEOCODER_HOSTS and any(k in ("q", "text", "address") and any(c.isdigit() for c in v)
+                                          for k, v in params)  # fmt: skip
 
 
 def empty(value) -> bool:
@@ -176,6 +199,11 @@ def fx_ttl(now: float | None = None, *, low: float = 300.0, high: float = 86400.
     zone = ZoneInfo("Europe/Berlin")
     t = datetime.fromtimestamp(time.time() if now is None else now, UTC).astimezone(zone)
     d = t.date()
+    published = datetime(d.year, d.month, d.day, 16, 5, tzinfo=zone)
+    if target_open(d) and published <= t < published + timedelta(seconds=LATE_S):
+        # the ECB is sometimes late: the file read just after 16:05 may still hold yesterday's rates, and keeping it
+        # until tomorrow's publication would serve them a whole day; a short life until the late window is over
+        return max(low, min(high, LATE_TTL_S))
     for _ in range(10):
         at = datetime(d.year, d.month, d.day, 16, 5, tzinfo=zone)
         if target_open(d) and at > t:

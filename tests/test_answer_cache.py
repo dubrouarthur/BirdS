@@ -116,6 +116,7 @@ BASE = {"hosted": True, "first": True}
         ({"plan": True}, "plan"),
         ({"resume": True}, "resume"),
         ({"api": True}, "api"),
+        ({"confirm": True}, "confirm"),  # a turn sent again with an approved or refused confirmation
         ({"temporary": None}, ""),  # an older page: read, never written (Turn.writable)
     ],
 )
@@ -473,3 +474,30 @@ def test_health_full_shows_the_cache_flags():
     caches = got["caches"]
     assert caches["answer_cache"] == "shadow" and caches["cache_k"] == 3
     assert caches["tool_cache"] is False and caches["repeat_stats"] is False  # a Settings built in code: off
+
+
+def test_a_temporary_chat_leaves_no_repeat_counter(served):
+    """« Chat temporaire »: not even the day's HMAC of the question nor of its tool calls."""
+    from birds.web import repeat_stats
+
+    repeat_stats.reset()
+    repeat_stats.configure(SECRET, "Europe/Paris", enabled=True)
+    try:
+        say(served, "alice", "météo à Lyon ?", temporary=True)
+        assert not repeat_stats._STATE["pending"] and not repeat_stats._STATE["tools"]
+        say(served, "bob", "météo à Lyon ?")
+        assert len(repeat_stats._STATE["pending"]) == 1 and repeat_stats._STATE["tools"]
+    finally:
+        repeat_stats.reset()
+        repeat_stats.configure(None)
+
+
+def test_the_k_counters_of_one_day_cannot_be_linked_to_the_next(served, monkeypatch):
+    from birds.web import quota
+
+    days = iter(["2026-12-02", "2026-12-02", "2026-12-03", "2026-12-03"])
+    monkeypatch.setattr(quota, "day_of", lambda now, tz=None: next(days))
+    for who in ("alice", "bob"):
+        say(served, who, "bonjour")
+    seen = {k.split(":")[2] for k in served.store.data if k.startswith("ak:")}
+    assert len(seen) == 2  # one topic HMAC per day for the same question

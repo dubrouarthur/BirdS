@@ -30,14 +30,18 @@ Mesures : `docs/measures/caches-2026-12-02.md` (banc `scripts/cache_bench.py`).
   météo MET, recherche Wikipédia, taux BCE, brief).
 - **Quoi** : liste fermée `SHARED_HOSTS` ; jamais une réponse vide ou en échec (pas d'oracle « quelqu'un a cherché
   X »), jamais `no-store`, jamais VIES (`/taxation_customs/`), jamais recherche-entreprises, jamais un appel fait
-  dans `toolcache.private()` (le brief localisé par « Utiliser ma position »).
+  dans `toolcache.private()` (le brief localisé par « Utiliser ma position »), jamais un lieu de la personne :
+  adresse postale (numéro ou code postal dans la requête d'un géocodeur), recherche autour d'un point (`lat`/`lon`,
+  `viewbox`…), géocodage inverse, itinéraire (`/navigation/`). Seule la prévision MET (point d'une ville géocodée)
+  est partagée par coordonnées.
 - **Clés** : `tc:v1:<epoch>:<HMAC(clé serveur, requête normalisée)>` ; la casse et les espaces des paramètres de nom
   (`q`, `srsearch`, `search`, `name`, `nom`) sont repliés pour Wikipédia, Nominatim, Photon et geo.api seulement.
 - **Valeurs** : zlib + base64 + HMAC d'intégrité (une valeur altérée dans le store est refusée) ; au-delà de 256 Ko
   compressés, L1 seulement.
 - **Temps** : 150 ms au plus par lecture, pause de 60 s après une panne ; écritures en arrière-plan. TTL = celui de
   la source (L1 et L2 expirent au même instant) ; taux BCE gardés jusqu'à la prochaine publication (16:05
-  Europe/Berlin un jour ouvré TARGET, entre 5 min et 24 h).
+  Europe/Berlin un jour ouvré TARGET, entre 5 min et 24 h), sauf dans les deux heures qui suivent 16:05 (la BCE
+  publie parfois en retard) : 15 min au plus, pour ne jamais garder une journée les taux de la veille.
 - **Store** : Upstash d'abord (`KV_REST_API_URL` / `KV_REST_API_TOKEN`), sinon Supabase avec la migration
   `0008_bird_cache.sql` (`public.bird_cache`, table `bird.kv_cache`, RLS sans policy, exécution réservée à
   `service_role`). Jamais avec une clé de signature éphémère (les clés différeraient d'une instance à l'autre).
@@ -52,7 +56,10 @@ outils) peut être rejoué, les outils tournent réellement, l'appel final ne co
 identiques.
 
 - **Tours éligibles** (décidés avant le run) : modèle hébergé, premier tour, sans pièce jointe, image, canvas,
-  instructions personnelles, lieu, équipe Agent, plan, reprise, Studio, API, chat temporaire ni « Régénérer ».
+  instructions personnelles, lieu, équipe Agent, plan, reprise, confirmation, Studio, API, chat temporaire ni
+  « Régénérer ». Un chat temporaire ne laisse pas non plus de compteur de répétition (ni question, ni outils).
+- **« Même question »** pour k : HMAC de la question normalisée, de la langue **et du jour** (les compteurs `ak:`/`ar:`
+  d'un jour ne se relient pas au lendemain).
 - **Écriture** (après la réponse, en arrière-plan) : outils tous publics (`PUBLIC_TOOLS`), aucune étape en erreur,
   bloquée ou marquée `possible_injection`, appels terminés normalement, page qui a dit `temporary: false`, et
   **k personnes distinctes** dans la journée (`BIRD_CACHE_K=2` : écrit au 2e, servi au 3e).

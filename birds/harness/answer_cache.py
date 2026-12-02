@@ -90,13 +90,13 @@ class Turn:
 def eligibility(*, hosted: bool, first: bool, attachments: int = 0, images: int = 0, canvas: bool = False,
                 personal: bool = False, home: bool = False, agent: str = "auto", plan: bool = False,
                 resume: bool = False, studio: bool = False, api: bool = False, temporary: bool | None = None,
-                fresh: bool = False) -> tuple[bool, str]:  # fmt: skip
+                fresh: bool = False, confirm: bool = False) -> tuple[bool, str]:  # fmt: skip
     """(eligible, why not) for a turn, from what the request says before anything runs."""
     checks = (
         (hosted, "not_hosted"), (not api, "api"), (not studio, "studio"), (first, "history"),
         (not attachments, "attachment"), (not images, "image"), (not canvas, "canvas"), (not personal, "personal"),
         (not home, "home"), (agent != "on", "team"), (not plan, "plan"), (not resume, "resume"),
-        (temporary is not True, "temporary"), (not fresh, "fresh"),
+        (temporary is not True, "temporary"), (not fresh, "fresh"), (not confirm, "confirm"),
     )  # fmt: skip
     for ok, why in checks:
         if not ok:

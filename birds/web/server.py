@@ -1411,13 +1411,16 @@ def create_app(
             canvas=canvas_in is not None or body.canvas is not None, personal=body.personal is not None,
             home=body.home is not None, agent=body.agent, plan=agent_plan is not None or agent_slice is not None,
             resume=resume is not None, studio=studio_in is not None, temporary=body.temporary, fresh=body.fresh,
+            confirm=bool(body.approved or body.denied),
         )  # fmt: skip
-        if first and not body.fresh:
+        # a temporary chat leaves nothing behind, not even a counter of the day
+        if first and not body.fresh and body.temporary is not True:
             repeat_stats.observe_question(body.messages[-1].content, body.lang, requester, eligible, now)
         if not isinstance(getattr(server, "llm", None), answer_cache.Memo):
             return None
-        topic = hmac.new(quota_key, f"memo|{body.lang}|{repeat_stats.normalize(body.messages[-1].content)}".encode(),
-                         hashlib.sha256).hexdigest()[:32]  # fmt: skip
+        # with the day in it: the counters of one day cannot be linked to the next (like repeat_stats' salt)
+        topic = hmac.new(quota_key, f"memo|{day}|{body.lang}|{repeat_stats.normalize(body.messages[-1].content)}"
+                         .encode(), hashlib.sha256).hexdigest()[:32]  # fmt: skip
         return answer_cache.Turn(eligible=eligible, why=why, requester=requester, writable=body.temporary is False,
                                  fresh=body.fresh, first=first, day=day, topic=topic)  # fmt: skip
 
@@ -1653,8 +1656,9 @@ def create_app(
         hosted = mode == "server" and hosted_cache and quota_applies(mode)
         # the hosted model (never Bird local, the demo or a visitor's endpoint)
         if hosted and (repeat_stats.enabled() or isinstance(getattr(server, "llm", None), answer_cache.Memo)):
-            memo_turn, observed = await asyncio.to_thread(turn_memo, body, request, member, resume, agent_plan,
-                                                          agent_slice, studio_in, canvas_in), True  # fmt: skip
+            memo_turn = await asyncio.to_thread(turn_memo, body, request, member, resume, agent_plan, agent_slice,
+                                                studio_in, canvas_in)  # fmt: skip
+            observed = body.temporary is not True  # a temporary chat's tool calls are not counted either
 
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[Event | None] = asyncio.Queue()
