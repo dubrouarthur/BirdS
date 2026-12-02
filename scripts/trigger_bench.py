@@ -32,6 +32,7 @@ import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, docume
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
+import bench_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
@@ -1470,6 +1471,13 @@ if __name__ == "__main__":
         ("brief", bench_brief.BRIEF_YES, bench_brief.BRIEF_NO, bench_brief.started, bench_brief.touched),
         # every "no" and every other family's ask (weather, open data, markets, routes): no brief
         ("brief_cross", [], brief_cross_no(), bench_brief.touched),
+        # grounding (scripts/bench_grounding.py, audit 02/12/2026): a check of the harness never eats a correct answer
+        ("grounding_canvas_claim", bench_grounding.CANVAS_CLAIM_YES, bench_grounding.CANVAS_CLAIM_NO,
+         bench_grounding.canvas_claim),
+        ("grounding_file_claim", bench_grounding.FILE_CLAIM_YES, bench_grounding.FILE_CLAIM_NO,
+         bench_grounding.file_claim),
+        ("grounding_now", bench_grounding.NOW_YES, bench_grounding.NOW_NO, bench_grounding.now),
+        ("grounding_footer", bench_grounding.FOOTER_YES, bench_grounding.FOOTER_NO, bench_grounding.footer),
     ):
         ok, n = bench(*args)
         total[0] += ok
