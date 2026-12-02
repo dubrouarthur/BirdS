@@ -122,7 +122,8 @@ def test_supermarches_a_saint_cloud_lists_the_category_around_the_town(tmp_path)
     assert set(names) == {"Monoprix", "Lidl", "Carrefour City"}  # the bench is dropped
     assert [p["distance_m"] for p in w["places"]] == sorted(p["distance_m"] for p in w["places"])
     assert all(p["distance_m"] <= 6000 for p in w["places"])
-    assert "Berlin" not in text and "Mo-Sa 08:30-21:00" in text
+    assert "Berlin" not in text and "du lundi au samedi 8 h 30-21 h" in text and "Mo-Sa" not in text
+    assert w["places"][0]["hours"] == "Mo-Sa 08:30-21:00"  # the card keeps the raw value (widgets.js reads it)
     bounded = [q for q in seen if "bounded" in q]
     assert bounded and all(q["q"][0] == "supermarket" for q in bounded)  # never a world-wide name match
     # the box of a town is kilometres wide, not the 500 m of a street corner
@@ -190,7 +191,7 @@ def test_an_answer_that_gives_up_beside_the_card_is_written_from_the_results(tmp
            "locale ou demandez à un voisin.")  # fmt: skip
     fixed = check_places_answer(bad, widgets, steps, "fr")
     assert fixed and "Monoprix" in fixed and "Lidl" in fixed and "voisin" not in fixed
-    assert fixed.startswith("Voici 3 supermarchés autour de Saint-Cloud") and "Mo-Sa 08:30-21:00" in fixed
+    assert fixed.startswith("Voici 3 supermarchés autour de Saint-Cloud") and "du lundi au samedi 8 h 30-21 h" in fixed
     good = "Le plus proche est Monoprix, boulevard de la République ; Lidl et Carrefour City sont à quelques minutes."
     assert check_places_answer(good, widgets, steps, "fr") is None
 

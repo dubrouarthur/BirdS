@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import re
 
+from birds.harness.tools.places import human_hours
+
 from .widgets import build_widgets
 
 # the run ended without an answer of the model's own
@@ -183,8 +185,8 @@ def places_answer(widgets: list[dict], lang: str, caveat: str = "", n: int = 5) 
     lines = places_lines(w, lang)
     for i, p in enumerate(w["places"][:n], 1):
         bits = [f"**{p['name']}**", p.get("address") or "", _km(p.get("distance_m"), lang)]
-        if p.get("hours"):
-            bits.append(("horaires : " if fr else "hours: ") + p["hours"])
+        if hours := human_hours(p.get("hours"), lang):
+            bits.append(("horaires : " if fr else "hours: ") + hours)
         lines.append(f"{i}. " + " — ".join(b for b in bits if b))
     if caveat_line := _caveat_for_user(caveat, lang):
         lines.append(caveat_line)
@@ -268,21 +270,62 @@ def _item_name(body: str) -> str:
     return re.split(r"\s+[—–-]\s+|\s*[:(,]\s*", body, maxsplit=1)[0].strip()
 
 
+def _kind_words(text: str) -> set[str]:
+    return {w.rstrip("s") for w in re.findall(r"[a-z0-9]+", _fold(text)) if len(w) >= 2}
+
+
 def _is_result(name: str, cards: list[dict], towns) -> bool:
     nm = _fold(name)
+    words = _kind_words(name) - _ITEM_FILLER
     for w in cards:
         for p in w["places"]:
             pn = _fold(p.get("name"))
             if pn and (pn == nm or pn in nm or nm in pn or _names(p.get("name"), nm, towns) or _names(name, pn, towns)):
                 return True
+            # a generic name (« Parking », « Visiteurs — parking », « ATM ») for a place of that kind on the card: the
+            # model named the place by its kind, it did not invent one
+            kind = _kind_words(" ".join(str(p.get(k) or "") for k in ("kind", "detail")))
+            if words and kind and words <= kind | _ITEM_FILLER_KIND:
+                return True
     return False
+
+
+_ITEM_FILLER = {"le", "la", "les", "l", "du", "de", "des", "d", "un", "une", "the", "a", "an", "of"}
+_ITEM_FILLER_KIND = {"visiteur", "public", "gratuit", "payant", "free", "visitor", "souterrain", "relai", "relay"}
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" \t"))
+
+
+def _item_end(lines: list[str], i: int) -> int:
+    """The index after the list item that starts at line ``i``: its indented continuation lines (an address, a
+    distance, a nested list) and the blank lines between them, up to the next line that is not indented more."""
+    ind, j = _indent(lines[i]), i + 1
+    while j < len(lines):
+        if lines[j].strip():
+            if _indent(lines[j]) <= ind:
+                break
+            j += 1
+            continue
+        k = j
+        while k < len(lines) and not lines[k].strip():
+            k += 1
+        if k >= len(lines) or _indent(lines[k]) <= ind:
+            break  # the blank line before the next item (or the end) stays
+        j = k
+    return j
 
 
 def _drop_unknown_items(content: str, cards: list[dict], towns) -> tuple[str, int, int]:
     """The answer without the list items about a place the tool did not return (« pharmacie de garde à Lyon 3e »
-    answered with a hospital in Marseille): (answer, items kept, items dropped). Numbering is redone."""
-    out, kept, dropped, n = [], 0, 0, 0
-    for line in content.split("\n"):
+    answered with a hospital in Marseille): (answer, items kept, items dropped). An item goes as a whole block, its
+    indented address and distance lines with it (left behind, they would read as the previous place's). Numbering
+    is redone."""
+    lines = content.split("\n")
+    out, kept, dropped, n, i = [], 0, 0, 0, 0
+    while i < len(lines):
+        line = lines[i]
         m = _ITEM.match(line)
         if m:
             body = m.group("body")
@@ -290,6 +333,9 @@ def _drop_unknown_items(content: str, cards: list[dict], towns) -> tuple[str, in
             placey = "**" in body or _PLACEY.search(body)  # a place (bold, a distance, an address), not a tip
             if placey and len(_fold(name)) >= 3 and not _is_result(name, cards, towns):
                 dropped += 1
+                i = _item_end(lines, i)
+                if out and not out[-1].strip() and i < len(lines) and not lines[i].strip():
+                    i += 1  # one blank line between the items around it, not two
                 continue
             kept += 1
             num = re.match(r"^(\s*)\d+([.)])\s+", line)
@@ -297,6 +343,7 @@ def _drop_unknown_items(content: str, cards: list[dict], towns) -> tuple[str, in
                 n += 1
                 line = f"{num.group(1)}{n}{num.group(2)} " + line[num.end():]
         out.append(line)
+        i += 1
     return "\n".join(out), kept, dropped
 
 
