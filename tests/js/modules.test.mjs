@@ -71,8 +71,15 @@ test("follow-up chips depend on what the answer is", () => {
   assert.deepEqual(card("2026-11-24", "tomorrow").map((s) => [s.label, s.prompt]), [["Et après-demain ?", "et après-demain à Lyon ?"], ["Ce week-end", "et ce week-end à Lyon ?"]]);
   assert.deepEqual(card("2026-11-23", "today").map((s) => s.label), ["Et demain ?", "Ce week-end"]);
   assert.deepEqual(card("2026-11-27", "date").map((s) => [s.label, s.prompt]), [["Et le lendemain ?", "et le samedi 28 novembre à Lyon ?"], ["Ce week-end", "et ce week-end à Lyon ?"]]); // 2 next steps (CLAUDE.md)
+  // a route chip only with a start (the search's centre): « itinéraire pour aller à X » showed the same pin again
   const places = suggestions({ widgets: [{ type: "places", places: [{ name: "Gare de Lyon" }] }] });
-  assert.equal(places[0].prompt, "itinéraire pour aller à Gare de Lyon");
+  assert.ok(!places.some((s) => /itin/i.test(s.prompt)));
+  assert.equal(places[0].prompt, "dis-m'en plus sur Gare de Lyon");
+  const near = suggestions({ widgets: [{ type: "places", mode: "near", center: { name: "Gare Lille-Flandres" },
+    places: [{ name: "Le Moderne", address: "1 place de la Gare" }] }] });
+  assert.deepEqual(near.map((s) => s.prompt), ["itinéraire de Gare Lille-Flandres à Le Moderne", "et la météo là-bas ?"]);
+  const route = suggestions({ widgets: [{ type: "places", mode: "route", center: { name: "A" }, places: [{ name: "A" }, { name: "B" }] }] });
+  assert.ok(!route.some((s) => /itin/i.test(s.prompt)));
   const mail = suggestions({ draft_email: { to: "a@b.fr" } });
   assert.deepEqual(mail.map((s) => s.label), ["Plus court", "Plus formel", "En anglais"]);
   const table = suggestions({ content: "| Mois | CA |\n|---|---|\n| Janvier | 120 |\n| Février | 135 |" });
