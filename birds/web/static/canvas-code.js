@@ -129,6 +129,85 @@ const scriptBody = (js, url) =>
   js.replace(/<\/script/gi, "<\\/script") + `\n//# sourceURL=${url}\n`;
 const styleBody = (css) => css.replace(/<\/style/gi, "<\\/style");
 
+// a library a page loads from a CDN, by the words of its address (the name the preview note and the console give)
+const LIBS = [
+  [/tailwind/i, "Tailwind CSS"],
+  [/bootstrap/i, "Bootstrap"],
+  [/bulma/i, "Bulma"],
+  [/font-?awesome|fontawesome/i, "Font Awesome"],
+  [/fonts\.(?:googleapis|gstatic)\.com/i, "Google Fonts"],
+  [/chart(?:\.umd)?(?:\.min)?\.js|\/chart\.js|npm\/chart/i, "Chart.js"],
+  [/jquery/i, "jQuery"],
+  [/alpine/i, "Alpine.js"],
+  [/\bvue\b|vue(?:\.global|\.min)/i, "Vue"],
+  [/react-dom|\breact\b/i, "React"],
+  [/\bd3\b|d3(?:\.v\d|\.min)/i, "D3"],
+  [/leaflet/i, "Leaflet"],
+  [/three(?:\.module)?(?:\.min)?\.js|npm\/three/i, "three.js"],
+  [/gsap/i, "GSAP"],
+  [/animate(?:\.min)?\.css/i, "Animate.css"],
+  [/lucide|feather|heroicons|ionicons|material-icons|material-symbols/i, "icônes en ligne"],
+];
+const host = (u) => {
+  const m = String(u).match(/^(?:[a-z][\w+.-]*:)?\/\/([^/?#]+)/i);
+  return m ? m[1].toLowerCase() : "";
+};
+/** {name, host} of an online address a page loads (a CDN library, a web font), or null for a local file. */
+export function libraryOf(url) {
+  const u = String(url || "").trim();
+  if (!/^(?:https?:)?\/\//i.test(u)) return null;
+  const hit = LIBS.find(([re]) => re.test(u));
+  return { name: hit ? hit[1] : host(u), host: host(u) };
+}
+
+// an inline handler runs with the element, its form and the document in its scope: « onclick="clear()" » calls
+// document.clear(), not the page's own clear() (live, 28/11/2026: the calculator's « C » did nothing, no error)
+const SHADOWED = {
+  clear: "document",
+  open: "document",
+  close: "document",
+  write: "document",
+  writeln: "document",
+  reset: "form",
+  submit: "form",
+  remove: "element",
+  append: "element",
+  prepend: "element",
+  before: "element",
+  after: "element",
+  click: "element",
+  focus: "element",
+  blur: "element",
+  toggle: "element",
+  animate: "element",
+};
+
+/** [{handler, name, owner}]: inline handlers that call a function of the page the browser shadows. */
+export function shadowedHandlers(html, scripts) {
+  const out = [];
+  const seen = new Set();
+  const js = String(scripts || "");
+  const re = /\s(on[a-z]+)\s*=\s*(["'])\s*([A-Za-z_$][\w$]*)\s*\(/gi;
+  for (const m of String(html || "").matchAll(re)) {
+    const name = m[3];
+    if (!Object.hasOwn(SHADOWED, name) || seen.has(name)) continue;
+    const declared = new RegExp(
+      `\\bfunction\\s+${name}\\s*\\(|\\b(?:const|let|var)\\s+${name}\\s*=|\\bwindow\\.${name}\\s*=`,
+    ).test(js);
+    if (!declared) continue;
+    seen.add(name);
+    out.push({ handler: m[1].toLowerCase(), name, owner: SHADOWED[name] });
+  }
+  return out;
+}
+
+const FR_NOTES = {
+  external: (lib, kind) =>
+    `${lib} n'est pas chargé dans l'aperçu, qui n'a pas de réseau : ${kind === "script" ? "ce qui s'en sert ne marche pas ici" : "la page s'affiche sans ce style"}. Une fois publiée, la page le chargera ; pour un aperçu complet, utilisez le kit de Bird ou du code sans bibliothèque en ligne.`,
+  shadow: (handler, name, owner) =>
+    `${handler}="${name}()" appelle ${owner === "document" ? "document" : owner === "form" ? "le formulaire" : "l'élément"}.${name}() du navigateur, pas la fonction ${name}() de la page : renommez-la (par exemple ${name}Action) dans le HTML et le script.`,
+};
+
 /**
  * The single HTML document the sandboxed frame runs: the entry page with the local stylesheets and scripts it
  * links put inline (a script keeps its place, a ``defer`` one goes to the end of body: the same order a browser
@@ -138,11 +217,25 @@ const styleBody = (css) => css.replace(/<\/style/gi, "<\\/style");
  * files stream (``partial``) silently, it may still come; otherwise with a console warning (``missing(name)``).
  * ``skip``: names not to use (a file still being written). Returns {html, used: [names], previewable}.
  */
-export function bundle(doc, { skip = null, partial = false, missing = (n) => `fichier absent : ${n}` } = {}) {
+export function bundle(
+  doc,
+  { skip = null, partial = false, missing = (n) => `fichier absent : ${n}`, notes = FR_NOTES } = {},
+) {
   const files = filesOf(doc).filter((f) => !skip || !skip.has(f.name));
   const isLocal = (u) => !!u && !/^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(u.trim());
   const absent = (u) =>
     partial ? "" : `<script>console.warn(${JSON.stringify(missing(base(u)))})</script>`;
+  // an online library or font: never requested (the frame has no network), named instead — as an error for a
+  // script (what uses it breaks: « Corriger avec Bird » is offered), as a warning for a stylesheet
+  const external = [];
+  const online = (u, kind) => {
+    const lib = libraryOf(u);
+    if (!external.some((x) => x.name === lib.name)) external.push({ ...lib, kind });
+    if (partial) return "";
+    const level = kind === "script" ? "error" : "warn";
+    const label = lib.name === lib.host ? lib.host : `${lib.name} (${lib.host})`;
+    return `<script>console.${level}(${JSON.stringify(notes.external(label, kind))})</script>`;
+  };
   if (!files.length) return { html: "", used: [], previewable: false };
   const byName = new Map(files.map((f) => [f.name.toLowerCase(), f]));
   const entry = files[entryIndex(files)];
@@ -188,7 +281,11 @@ export function bundle(doc, { skip = null, partial = false, missing = (n) => `fi
     const href = attr(tag, "href");
     const f = href && byName.get(base(href));
     const rel = (attr(tag, "rel") || "").toLowerCase();
-    if (rel && !rel.includes("stylesheet")) return tag;
+    if (rel && !rel.includes("stylesheet")) {
+      // a preconnect / preload to a CDN: nothing to show, nothing to request
+      return libraryOf(href) && /preconnect|preload|dns-prefetch|modulepreload/.test(rel) ? "" : tag;
+    }
+    if (!f && libraryOf(href)) return online(href, "style");
     if (!f && isLocal(href) && /\.css$/i.test(base(href))) return absent(href);
     if (!f || f.lang !== "css") return tag;
     used.add(f.name);
@@ -199,6 +296,7 @@ export function bundle(doc, { skip = null, partial = false, missing = (n) => `fi
     (tag, a1, s1, s2, s3, a2) => {
       const src = s1 ?? s2 ?? s3;
       const f = byName.get(base(src));
+      if (!f && libraryOf(src)) return online(src, "script");
       if (!f && isLocal(src) && /\.m?js$/i.test(base(src))) return absent(src);
       if (!f || f.lang !== "js") return tag;
       used.add(f.name);
@@ -238,7 +336,26 @@ export function bundle(doc, { skip = null, partial = false, missing = (n) => `fi
     const i = html.search(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i);
     html = i >= 0 ? html.slice(0, i) + tail + html.slice(i) : html + tail;
   }
-  return { html, used: [...used], previewable: true };
+  // @import of an online stylesheet (a web font, a framework) inside a style: named, never requested
+  html = html.replace(
+    /@import\s+(?:url\(\s*)?["']?((?:https?:)?\/\/[^"')\s;]+)["']?\s*\)?[^;]*;/gi,
+    (all, u) => {
+      const lib = libraryOf(u);
+      if (!external.some((x) => x.name === lib.name)) external.push({ ...lib, kind: "style" });
+      return `/* ${lib.name} : ${lib.host} */`;
+    },
+  );
+  const shadowed = partial
+    ? []
+    : shadowedHandlers(entry.text, js.map((f) => f.text).join("\n") + entry.text);
+  const lead = shadowed
+    .map((x) => `<script>console.error(${JSON.stringify(notes.shadow(x.handler, x.name, x.owner))})</script>`)
+    .join("");
+  if (lead) {
+    const m = html.match(/<head\b[^>]*>/i) || html.match(/<html\b[^>]*>/i);
+    html = m ? html.slice(0, m.index + m[0].length) + lead + html.slice(m.index + m[0].length) : lead + html;
+  }
+  return { html, used: [...used], previewable: true, external, shadowed };
 }
 
 /**

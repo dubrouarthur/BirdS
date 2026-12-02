@@ -222,6 +222,26 @@ def emit_doc(ctx, p: turn.Plan, doc: dict | None, phase: str, lang: str, open_: 
 MAX_FILES_DIFF = 12
 
 
+def tidy_code(p: turn.Plan, doc: dict, lang: str, repairs: list[str]) -> None:
+    """The HTML files the model wrote, made whole (doctype, lang, charset, viewport, what was left open:
+    ``coderepair``). On a patch turn only the files it rewrote: a file it left alone stays byte for byte."""
+    from birds.canvas import code as codefiles
+    from birds.canvas import coderepair
+
+    files = codefiles.files_of(doc)
+    only = None
+    if p.mode != "create" and (p.base or {}).get("kind") == "code":
+        before = {f["name"]: f["text"] for f in codefiles.files_of(p.base)}
+        only = {f["name"] for f in files if before.get(f["name"]) != f["text"]}
+    fixed, notes = coderepair.tidy_files(files, lang, only)
+    if notes:
+        kit = doc["code"].get("kit")
+        doc["code"] = codefiles.make_code(fixed)
+        if kit:
+            doc["code"]["kit"] = kit
+        repairs += notes
+
+
 def code_changes(p: turn.Plan, doc: dict) -> list[dict] | None:
     """Per-file change of a code patch turn (None on a creation or for another kind)."""
     if p.mode == "create" or doc.get("kind") != "code" or (p.base or {}).get("kind") != "code":
@@ -491,6 +511,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         blanked = figures.cells(doc, said, p.base, lang, repairs)
     else:
         waiting = blanked = 0
+    if kind == "code":
+        tidy_code(p, doc, lang, repairs)
     illustrate(ctx, p, doc, mode, agent, lang)
     changes = code_changes(p, doc)
     if changes == []:  # the model rewrote the files exactly as they were: no new version

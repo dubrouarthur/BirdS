@@ -61,9 +61,11 @@ test("bundle: linked files inline, defer at the end, unlinked styles added, sour
   assert.ok(!/href="theme.css"|src="app.js"/.test(lost.html), "no request for a file nobody wrote");
   assert.match(lost.html, /console\.warn\("fichier absent : theme\.css"\)/);
   assert.match(lost.html, /console\.warn\("fichier absent : app\.js"\)/);
-  // external resources are left as written (the frame's CSP blocks them, the console says so)
+  // an online library is never requested by the frame: named in the console (an error: what uses it breaks)
   const ext = cc.bundle({ code: { files: [{ name: "index.html", lang: "html", text: '<script src="https://cdn.example/x.js"></script>' }] } });
-  assert.match(ext.html, /https:\/\/cdn\.example\/x\.js/);
+  assert.ok(!/https:\/\/cdn\.example\/x\.js/.test(ext.html));
+  assert.match(ext.html, /console\.error\("cdn\.example n'est pas chargé dans l'aperçu/);
+  assert.deepEqual(ext.external, [{ name: "cdn.example", host: "cdn.example", kind: "script" }]);
   // a fragment is wrapped; svg, css, js alone are previewable; python is not
   assert.match(cc.bundle({ code: { lang: "html", text: "<p>x</p>" } }).html, /^<!doctype html>/);
   assert.ok(cc.bundle({ code: { lang: "svg", text: "<svg/>" } }).previewable);
@@ -122,4 +124,68 @@ test("zip: a valid stored archive with UTF-8 names and CRC-32", () => {
     assert.equal(dv.getUint32(local + 14, true), cc.crc32(data));
     off += 46 + nlen;
   }
+});
+
+// ------------------------------------------------------------------ what the offline preview cannot run, named
+
+import { readFileSync } from "node:fs";
+
+const live = JSON.parse(
+  readFileSync(new URL("../../docs/measures/code-eval-2026-11-28-before.json", import.meta.url), "utf8"),
+);
+const recorded = (id) => live.find((r) => r.id === id);
+
+test("the live calculator's buttons are named: append() and clear() are the browser's, not the page's", () => {
+  // the model's real page, 28/11/2026: « 7 » ran button.append('7') (the digit went into the button, not the
+  // display) and « C » ran document.clear(); no error at all, the probe saw « no change »
+  const calc = recorded("calculator");
+  const b = cc.bundle(calc);
+  assert.deepEqual(b.shadowed, [
+    { handler: "onclick", name: "append", owner: "element" },
+    { handler: "onclick", name: "clear", owner: "document" },
+  ]);
+  assert.match(b.html, /<head[^>]*><script>console\.error\("onclick=\\"append\(\)\\" appelle l'élément\.append\(\)/);
+  // the other recorded pages have no such handler: nothing added
+  for (const r of live.filter((x) => x.code && x.id !== "calculator"))
+    assert.deepEqual(cc.bundle(r).shadowed, [], r.id);
+  // a name the page does not declare itself is the browser's own on purpose
+  assert.deepEqual(cc.shadowedHandlers('<button onclick="submit()">', ""), []);
+  assert.deepEqual(cc.shadowedHandlers('<form><button onclick="reset()">', "const reset = () => {}"), [
+    { handler: "onclick", name: "reset", owner: "form" },
+  ]);
+});
+
+test("a library from a CDN is never requested: an error for a script, a warning for a style, a list for the note", () => {
+  const doc = {
+    code: {
+      files: [
+        {
+          name: "index.html",
+          lang: "html",
+          text:
+            '<!doctype html><html><head><link rel="preconnect" href="https://fonts.googleapis.com">' +
+            '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">' +
+            '<script src="https://cdn.tailwindcss.com"></script><link rel="stylesheet" href="style.css"></head>' +
+            '<body><canvas id="c"></canvas><script src="https://cdn.jsdelivr.net/npm/chart.js"></script>' +
+            '<script src="script.js"></script></body></html>',
+        },
+        { name: "style.css", lang: "css", text: "@import url('https://fonts.googleapis.com/css2?family=Inter');\nbody{margin:0}" },
+        { name: "script.js", lang: "js", text: "new Chart(document.getElementById('c'), {});" },
+      ],
+    },
+  };
+  const b = cc.bundle(doc, { notes: { external: (lib, kind) => `${kind}:${lib}`, shadow: () => "" } });
+  assert.ok(!/https?:\/\//.test(b.html), "no online address left in the page the frame runs");
+  assert.deepEqual(
+    b.external.map((x) => [x.name, x.kind]),
+    [["Bootstrap", "style"], ["Tailwind CSS", "script"], ["Chart.js", "script"], ["Google Fonts", "style"]],
+  );
+  assert.match(b.html, /console\.warn\("style:Bootstrap \(cdn\.jsdelivr\.net\)"\)/);
+  assert.match(b.html, /console\.error\("script:Chart\.js \(cdn\.jsdelivr\.net\)"\)/);
+  // the error comes before the page's own script, which then fails on « Chart »: the first error names the cause
+  assert.ok(b.html.indexOf("script:Chart.js") < b.html.indexOf("new Chart"));
+  // the downloaded files keep the real addresses (the published page loads them)
+  assert.match(doc.code.files[0].text, /cdn\.jsdelivr\.net\/npm\/chart\.js/);
+  // while the files stream, nothing is said yet
+  assert.ok(!/console\.(?:warn|error)/.test(cc.bundle(doc, { partial: true }).html));
 });
