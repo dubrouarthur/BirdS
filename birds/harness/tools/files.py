@@ -182,6 +182,70 @@ def _pptx(p: Path, cap: int | None = None) -> str:
 
 READERS = {".pdf": _pdf, ".docx": _docx, ".xlsx": _xlsx, ".pptx": _pptx}
 
+# Page windows (Bird Documents API, docs/API.md): ``pages="3-5,9"`` keeps those PDF pages, pptx slides or xlsx sheets
+# (by their order) and ends with a marker saying what was read and where to go on, so a long document is read in
+# windows and never silently cut. The labels are the readers' own ([page i], [slide i], [sheet X]).
+_LABEL = re.compile(r"^\[(?:(page|slide) (\d+)(?:[,:][^\]\n]*)?|sheet ([^\]\n]+))\]", re.M)
+PAGES_SPEC = re.compile(r"^\s*\d{1,4}(?:\s*-\s*\d{1,4})?(?:\s*,\s*\d{1,4}(?:\s*-\s*\d{1,4})?){0,49}\s*$")
+
+
+def parse_pages(spec: str, total: int | None = None) -> list[int]:
+    """``"3-5,9"`` -> [3, 4, 5, 9] (1-based, sorted, within ``total`` when given). Raises ValueError when invalid."""
+    if not isinstance(spec, str) or not PAGES_SPEC.match(spec):
+        raise ValueError("pages must look like 1-5,9")
+    out: set[int] = set()
+    for part in spec.split(","):
+        a, _, b = part.strip().partition("-")
+        lo, hi = int(a), int(b or a)
+        if lo < 1 or hi < lo:
+            raise ValueError("pages must look like 1-5,9")
+        out.update(range(lo, min(hi, total or hi, lo + 2000) + 1))
+    return sorted(n for n in out if total is None or n <= total)
+
+
+def page_spans(numbers) -> str:
+    """[3, 4, 5, 9] -> "3-5,9"."""
+    out, run = [], []
+    for n in sorted(set(numbers)):
+        if run and n == run[-1] + 1:
+            run.append(n)
+            continue
+        if run:
+            out.append(f"{run[0]}-{run[-1]}" if len(run) > 1 else str(run[0]))
+        run = [n]
+    if run:
+        out.append(f"{run[0]}-{run[-1]}" if len(run) > 1 else str(run[0]))
+    return ",".join(out)
+
+
+def segments(text: str) -> tuple[str, list[tuple[int, str, str]]]:
+    """(text before the first label, [(number, label line, segment text)]): pages, slides, or sheets by order."""
+    marks = list(_LABEL.finditer(text))
+    if not marks:
+        return text, []
+    out = []
+    for k, m in enumerate(marks):
+        end = marks[k + 1].start() if k + 1 < len(marks) else len(text)
+        number = int(m.group(2)) if m.group(2) else k + 1
+        out.append((number, m.group(0), text[m.start() : end].rstrip()))
+    return text[: marks[0].start()], out
+
+
+def window(text: str, spec: str) -> str:
+    """Only the asked pages (slides, sheets) of a reader's text, then the marker
+    ``[pages lues : 3-5 sur 14 ; suite : pages="6-8"]``."""
+    head, parts = segments(text)
+    if not parts:
+        return text
+    total = max(n for n, _, _ in parts)
+    want = parse_pages(spec, total)
+    kept = [seg for n, _, seg in parts if n in want]
+    note = head.strip() if head.strip().startswith("Note:") else ""
+    rest = [n for n, _, _ in parts if n > (want[-1] if want else 0)]
+    nxt = f' ; suite : pages="{page_spans(rest[: max(1, len(want))])}"' if rest else ""
+    marker = f"[pages lues : {page_spans(want) or '-'} sur {total}{nxt}]"
+    return "\n\n".join(([note] if note else []) + kept + [marker])
+
 
 def _attached(ctx, asked: str) -> Path | None:
     """The workspace file the model meant: same name, wherever it said it was. Live 28/11/2026, « Traduis ce mail en
@@ -242,6 +306,13 @@ def read_file(args: dict, ctx) -> str:
             raise
         except Exception as e:
             raise ToolError(f"could not read this {suffix} file ({type(e).__name__})") from e
+        # a page window, asked by the caller of the API for this file (Config.read_pages) or in the arguments
+        spec = args.get("pages") or (getattr(ctx.config, "read_pages", None) or {}).get(p.name)
+        if spec and suffix in (".pdf", ".pptx", ".xlsx"):
+            try:
+                text = window(text, str(spec))
+            except ValueError as e:
+                raise ToolError(str(e)) from None
     elif suffix in TEXT_SUFFIXES or not suffix:
         text = p.read_bytes().decode("utf-8", errors="replace")
     else:

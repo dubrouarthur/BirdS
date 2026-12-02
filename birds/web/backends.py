@@ -188,6 +188,16 @@ def _picture_subject(words: str) -> str:
     return str(got.args["query"]) if got else ""
 
 
+def api_record(workspace: Path, names: list[str], run, *, whole: bool = False) -> dict:
+    """The Bird API's part of the answer event (birds/web/api_docs.py): each document's coverage (pages read, read by
+    OCR, left unread), the page texts for the quote checks (never sent to the browser or a caller), the run's
+    injection flag."""
+    from .api_docs import documents_record
+
+    docs, pages = documents_record(workspace, names, run, whole=whole)
+    return {"documents": docs, "api_pages": pages, "flagged": bool(getattr(run, "flagged", False))}
+
+
 def sanitize_filename(name: str) -> str:
     """Reduce an arbitrary name to a safe basename (letters, digits, ``._-``)."""
     base = str(name).replace("\\", "/").rsplit("/", 1)[-1]
@@ -222,6 +232,9 @@ class ChatRequest:
     history_cap: tuple[int, int] | None = None
     # the morning brief's place (birds/harness/tools/opendata/brief.py): {"name"} or {"lat", "lon"} rounded to ≈ 1 km
     home: dict | None = None
+    # the Bird API (birds/web/api_v1.py): {"task": "run"|"extract"|"ask"|"summarize"|"ocr", "config": {allowed
+    # harness overrides}, "ocr_verbatim": bool}. None: the chat, unchanged
+    api: dict | None = None
 
 
 def reflexion_info(request: ChatRequest, run, lang: str) -> dict | None:
@@ -2578,6 +2591,14 @@ class HarnessBackend:
         cfg.timeout_s = max(0.0, min(cfg.timeout_s, ctx.seconds_left()))
         cfg.cache_salt = cache_salt(getattr(request, "conversation_id", None)) if self.cache_isolation else None
         cfg.reflexion_levels = getattr(request, "reflexion_levels", None)  # Bird local: what its model server holds
+        api_cfg = (getattr(request, "api", None) or {}).get("config") or {}
+        if "allowed_tools" in api_cfg:  # the API's tool allowlist: never wider than the deployment's
+            cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(api_cfg["allowed_tools"]))
+        for k in ("max_result_chars", "max_context_chars", "max_tokens"):
+            if isinstance(api_cfg.get(k), int) and api_cfg[k] > 0:
+                setattr(cfg, k, api_cfg[k] if k != "max_tokens" else min(cfg.max_tokens, api_cfg[k]))
+        if isinstance(api_cfg.get("read_pages"), dict):
+            cfg.read_pages = dict(api_cfg["read_pages"])
         return cfg
 
     @staticmethod
@@ -2734,6 +2755,7 @@ class HarnessBackend:
         from birds.web import canvas_web, crew_web
 
         lang = "en" if request.lang == "en" else "fr"
+        api = getattr(request, "api", None) or {}  # the Bird API (birds/web/api_v1.py); {} for the chat
         ephemeral = self.workspace is None
         workspace = Path(tempfile.mkdtemp(prefix="bird-run-")) if ephemeral else self.workspace
         t0 = time.monotonic()
@@ -2826,15 +2848,17 @@ class HarnessBackend:
                 conv = conv_lang(request)
                 rl = run_lang(last["content"], conv)
                 words = own_words(last["content"])
-                pure_ocr = ocr_only(words)
+                # the API names its task (« ocr »): no regex guess for its callers (the chat keeps ocr_only)
+                pure_ocr = api.get("task") == "ocr" if api else ocr_only(words)
                 if request.images:
                     if not self.images:
                         raise HarnessUnavailable(
                             _t(lang, "ce modèle ne peut pas lire d'images ici", "this model cannot read images here")
                         )
                     image_texts, image_usage = self._read_images(
-                        request.images, ctx, rl, 0, last["content"], salt=cfg.cache_salt, verbatim=pure_ocr
-                    )
+                        request.images, ctx, rl, 0, last["content"], salt=cfg.cache_salt,
+                        verbatim=pure_ocr or bool(api.get("ocr_verbatim")),
+                    )  # fmt: skip
                     for name, text in image_texts:  # read_file("photo.jpg") returns what was read in it
                         (workspace / (sanitize_filename(name) + ".txt")).write_text(
                             guard.truncate(text or "", IMAGE_TEXT_CHARS), encoding="utf-8"
@@ -2873,14 +2897,15 @@ class HarnessBackend:
                 # the model gets the result and only explains it (birds/harness/analysis/hooks.py)
                 from birds.harness.analysis import hooks as data_hooks
 
-                data_prep = data_hooks.prepare(
+                # (not for a Bird Documents task: its answer is a JSON envelope the API checks, never rewritten)
+                data_prep = None if api.get("task") not in (None, "run") else data_hooks.prepare(
                     workspace,
                     names,
                     words,
                     rl,
                     **self._data_planner(agent, cfg, request),
                     fresh=data_hooks.brought(request.attachments, request.messages[:-1]),
-                )
+                )  # fmt: skip
                 if data_prep is not None:
                     user_sent = data_hooks.strip_note(user_sent) + data_prep.note
                 ctx.emit({"type": "user", "content": user_sent})
@@ -2895,8 +2920,8 @@ class HarnessBackend:
                         # the canvas (birds.canvas): a change to the open artifact comes first; a new deck, document or
                         # page is made after the Mode Agent declined it (its research decks stay the team's)
                         joined = bool(new_names or image_texts)  # this message brings a file or an image
-                        cplan = canvas_web.plan_for(request, words, rl, self.canvas, attached=joined, agent=agent,
-                                                    history=kept)  # fmt: skip
+                        cplan = None if api else canvas_web.plan_for(request, words, rl, self.canvas, attached=joined,
+                                                                     agent=agent, history=kept)  # fmt: skip
                         canvas_kw = dict(user_sent=user_sent, words=words, system=system, history=kept, lang=rl,
                                          mode="server", attached=joined)  # fmt: skip
                         if cplan is not None and (
@@ -3118,6 +3143,9 @@ class HarnessBackend:
                     "plan": _plain(getattr(run, "plan", None)),  # final checklist (None for a one-thing request)
                     "canvas": canvas_web.ref(run),
                     **({"reflexion": rinfo} if (rinfo := reflexion_info(request, run, run.lang or lang)) else {}),
+                    # the Bird API: which pages were really read (the harness's record, never the model's), the
+                    # page texts for the quote checks (kept in the process: the API never sends them on), the flag
+                    **(api_record(workspace, names, run, whole=api.get("task") == "ocr") if api else {}),
                 }
             )
             rlv = (getattr(run, "reflexion", None) or {}).get("level")
@@ -3153,7 +3181,7 @@ class HarnessBackend:
             # back, the actions and the receipt show, a Stop is no longer an interruption); then Bird writes the
             # next steps the user may want (birds/harness/nextsteps.py), from the request and the answer only, as
             # a late event of the same stream
-            later = stop_reason == "answer" and bool(content.strip()) and self._suggest_on(ctx)
+            later = stop_reason == "answer" and bool(content.strip()) and not api and self._suggest_on(ctx)
             ctx.emit(final_event(["suggestions"] if later else []))
             if later:
                 made = draft is not None or bool(files) or bool(canvas_web.ref(run))  # a mail, a file, a deck
