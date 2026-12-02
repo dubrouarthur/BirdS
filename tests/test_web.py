@@ -752,7 +752,9 @@ def test_static_payload_budget():
     # (Bird local's pairing, folder chooser and « Mode sécurisé · en préparation » wording, above, merged in: +20 kB)
     # and the working days between two dates (the calendar card's range, its two month grids: +4.3 kB raw)
     # and the meeting slot as an .ics file with the asked day on the clock card (widgets.js, i18n.js: +3 kB raw)
-    assert total < 2_009_935, f"static payload is {total} bytes"  # measured 2 006 935 (30/11/2026)
+    # and the morning brief card (brief.js/.css, brief-i18n.js, loaded on first need; brief-place.js with the app: +39.7 kB
+    # raw, 02/12/2026)
+    assert total < 2_049_770, f"static payload is {total} bytes"  # measured 2 046 770 (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

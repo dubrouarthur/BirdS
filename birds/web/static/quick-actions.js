@@ -69,6 +69,7 @@ export const ACTIONS = [
     aliases: ["minutes", "compte"],
   },
   { key: "map", icon: "find_places", cmd: "map", aliases: ["carte"] },
+  { key: "brief", icon: "get_brief", cmd: "brief", aliases: ["matin", "morning", "jour"] },
   {
     key: "weather",
     icon: "get_weather",
