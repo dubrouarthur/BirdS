@@ -11,7 +11,7 @@ site/
 ├── entrainer.html      Entraîner Bird sur vos tâches (FR, pour les entreprises)
 ├── demarche.html       Notre démarche (FR)
 ├── empreinte.html      Sobriété (FR ; le nom de fichier reste empreinte.html)
-├── recherche.html      Recherche : tâches précises, co-conception modèle et harnais, évaluation (FR)
+├── recherche.html      Recherche sur les petits modèles : questions, méthode, résultats datés, limites, références (FR)
 ├── securite.html       Sécurité, par conception (FR)
 ├── en/                 Version anglaise (index, training, approach, research, safety, footprint = « Frugality »)
 ├── config.js           URL du bouton « Essayer Bird » et adresse de contact
@@ -27,7 +27,7 @@ site/
 2. **Adresse de contact (facultatif)** : aucune adresse n'est publiée par défaut (`CONTACT_EMAIL: ""` dans `config.js`) ; la section Contact, le lien « Contact » des menus et les boutons « Nous écrire » / « Parler de votre projet » (`data-contact-only`, cachés par `hidden`) restent alors invisibles : aucun lien ne promet d'écrire sans le permettre. Renseigner `CONTACT_EMAIL` avec une adresse réelle : le script les affiche sur les 8 pages et les fait ouvrir un mail (liens `data-contact`, et `data-contact-href` pour les boutons avec objet). Ne jamais publier d'adresse inventée.
 3. **Poids affiché en pied de page** : chaque page affiche son propre poids. Si une page change, remesurer et mettre à jour son pied de page.
    Méthode : charger la page dans Chromium (1440 px, cache désactivé), faire défiler jusqu'en bas pour charger toutes les images, additionner la taille des fichiers reçus, puis ajouter la favicon (`assets/favicon.svg`, que Chromium sans interface ne demande pas). 1 Ko = 1 000 octets. Le chiffre « compressé » est la même somme avec les fichiers texte (HTML, CSS, JS, SVG) compressés en gzip niveau 9 ; les images WebP sont comptées telles quelles.
-   Valeurs actuelles (thème clair, 1440 px, décembre 2026, polices comprises) : accueil FR **471 Ko** (16 requêtes, 394 Ko compressé) ; accueil EN 469 KB (16) ; Entraîner Bird 143 Ko (8) ; Train Bird 142 KB (8) ; Notre démarche 141 Ko (8) ; Our approach 140 KB (8) ; Sobriété 196 Ko (10, 131 Ko compressé) ; Frugality 195 KB (10) ; Recherche 139 Ko (7) ; Sécurité 139 Ko (7) ; Research 138 KB (7) ; Safety 138 KB (7).
+   Valeurs actuelles (thème clair, 1440 px, 2 décembre 2026, polices comprises) : accueil FR **488 Ko** (16 requêtes, 397 Ko compressé) ; accueil EN 486 KB (16) ; Entraîner Bird 157 Ko (8) ; Train Bird 156 KB (8) ; Notre démarche 154 Ko (8) ; Our approach 154 KB (8) ; Sobriété 209 Ko (10, 134 Ko compressé) ; Frugality 209 KB (10) ; Recherche 185 Ko (8, 95 Ko compressé) ; Research 183 KB (8) ; Sécurité 152 Ko (7) ; Safety 152 KB (7). L'appel de l'accueil à `/api/webinar` (inscription) n'est pas compté : ce n'est pas un fichier du site.
    Les polices woff2 sont déjà compressées : elles comptent telles quelles, comme les images.
 
 ## Système visuel
