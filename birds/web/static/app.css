@@ -2305,11 +2305,19 @@ details[open] > summary > .chev {
 .notice-text {
   flex: 1;
   min-inline-size: 12rem;
+  max-inline-size: 62ch;
 }
+/* the actions on their own row under the text, aligned with it: the sentence reads at full width (with three
+   buttons beside it, it was squeezed into a narrow column) */
 .notice-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  flex-basis: 100%;
+  padding-inline-start: 30px;
+}
+.notice-actions:empty {
+  display: none;
 }
 .notice-error {
   border-color: var(--danger-line);
