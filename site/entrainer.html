@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Entraîner Bird sur vos tâches — Bird Models</title>
 <meta name="description" content="Spécialisez Bird S 4B sur vos documents, vos formats et votre ton : simple, rapide, pour un coût bien inférieur à celui d’un grand modèle. Vos données restent sous votre contrôle.">
-<meta name="theme-color" content="#F6F5F0" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#070F26" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FAFAFC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D0D10" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta property="og:title" content="Entraîner Bird sur vos tâches — Bird Models">
@@ -17,6 +17,8 @@
 <link rel="alternate" hreflang="x-default" href="/entrainer">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/dm-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/site.css">
 <script src="/config.js"></script>
 <script src="/assets/site.js"></script>
@@ -25,22 +27,18 @@
 <a class="skip" href="#main">Aller au contenu</a>
 <header class="site-header">
   <div class="wrap bar">
-    <a class="brand" href="/" aria-label="Bird Models, accueil"><svg viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg><span class="brand-name">Bird Models</span></a>
-    <div class="tools">
-      <a class="lang" href="/en/training" hreflang="en" lang="en">EN<span class="visually-hidden"> — Read in English</span></a>
-      <button class="icon-btn theme-btn" type="button" aria-pressed="false" aria-label="Thème sombre"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
-      <a class="btn btn-sm header-cta" href="#essayer" data-try>Essayer Bird</a>
-      <button class="icon-btn menu-btn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 8h16M4 16h16"/></svg></button>
-    </div>
+    <a class="brand" href="/" aria-label="Bird, accueil"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2 4Q10 8 15 16Q18 9 25 4Q23 12 24 15L29 14L24 18Q21 27 8 28Q12 23 11 20Q5 16 2 4Z"/></svg><span class="brand-name">Bird</span></a>
+    <button class="icon-btn menu-btn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4 9h16M4 15h16"/></svg></button>
     <nav class="nav" id="nav" aria-label="Navigation principale">
-      <ul><li><a href="/">Accueil</a></li><li><a href="/entrainer" aria-current="page">Entraîner Bird</a></li><li><a href="/demarche">Notre démarche</a></li><li><a href="/recherche">Recherche</a></li><li><a href="/securite">Sécurité</a></li><li><a href="/empreinte">RSE &amp; sobriété</a></li><li data-contact-only hidden><a href="#contact">Contact</a></li></ul>
+      <ul><li class="nav-extra"><a href="/">Accueil</a></li><li><a href="/entrainer" aria-current="page">Entraîner Bird</a></li><li><a href="/demarche">Notre démarche</a></li><li><a href="/recherche">Recherche</a></li><li><a href="/empreinte">Sobriété</a></li><li class="nav-extra"><a href="/securite">Sécurité</a></li><li class="nav-extra" data-contact-only hidden><a href="#contact">Contact</a></li><li class="nav-extra"><a href="/en/training" hreflang="en" lang="en">English</a></li></ul>
     </nav>
+    <a class="btn btn-sm header-cta" href="#essayer" data-try>Essayer Bird</a>
   </div>
 </header>
 <main id="main">
 <section class="page-hero" aria-labelledby="page-h">
   <div class="wrap">
-    <p class="pill"><span class="pill-dot" aria-hidden="true"></span>Pour les entreprises</p>
+    <p class="eyebrow">Pour les entreprises</p>
     <h1 class="display" id="page-h">Entraîner Bird sur <em>vos</em> tâches.</h1>
     <p class="lede">Vos documents, vos formats, votre ton. Bird les apprend vite, pour un coût bien inférieur à celui d’un grand modèle.</p>
     <div class="cta-row hero-ctas"><a class="btn btn-lg" href="#contact" data-contact-only hidden data-contact-href="?subject=Entra%C3%AEner%20Bird%20sur%20nos%20t%C3%A2ches">Parler de votre projet <span aria-hidden="true">→</span></a><a class="link-arrow" href="#essayer" data-try>Essayer Bird <span aria-hidden="true">→</span></a></div>
@@ -53,7 +51,7 @@
     <div class="uses"><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6" stroke-linecap="round"/></g></svg></span><h3 class="h3">Vos documents.</h3><p>Comptes rendus, fiches produit, notes internes, contrats types : Bird reprend vos modèles et votre vocabulaire.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></g></svg></span><h3 class="h3">Votre ton.</h3><p>Réponses clients, mails, annonces : la voix de votre marque, vouvoiement ou tutoiement compris.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="6" height="5" rx="1.2"/><rect x="15" y="4" width="6" height="5" rx="1.2"/><rect x="9" y="15" width="6" height="5" rx="1.2"/><path d="M9 6.5h6M6 9v3.5h6V15M18 9v3.5h-6"/></g></svg></span><h3 class="h3">Vos procédures.</h3><p>Les étapes de vos dossiers, dans le bon ordre, avec les bons champs et les bons outils.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" d="M13 3L5 13.5h6L10 21l8.5-11H12.5z"/></svg></span><h3 class="h3">Vos tâches répétitives.</h3><p>Classer, extraire, reformuler, préparer : ce qui revient chaque jour se fait en un instant.</p></article></div>
   </div>
 </section>
-<section class="section section-alt" id="etapes" aria-labelledby="steps-h">
+<section class="section on-dark" id="etapes" aria-labelledby="steps-h">
   <div class="wrap">
     <div class="section-head"><p class="eyebrow">En 4 étapes</p><h2 class="h2" id="steps-h">Simple, du premier exemple à la mise en service.</h2><p class="section-sub">Nous vous accompagnons à chaque étape. Vous gardez la main sur ce que Bird apprend.</p></div>
     <figure class="scene-fig">
@@ -85,9 +83,9 @@
     <div class="chapter-body reveal"><h2 class="h2" id="data-h">Vos données restent <em>sous</em> votre contrôle.</h2><ul class="list"><li><strong>Vous choisissez les exemples.</strong> Rien n’entre dans l’entraînement sans votre accord.</li><li><strong>Ils servent à votre version de Bird.</strong> Vos exemples entraînent votre modèle, et rien d’autre.</li><li><strong>Votre version vous est réservée.</strong> Ce que Bird apprend chez vous reste chez vous.</li></ul></div>
   </div>
 </section>
-<section class="section final" id="essayer" aria-labelledby="fc-h">
+<section class="section final on-dark" id="essayer" aria-labelledby="fc-h">
   <div class="wrap final-inner">
-    <svg class="final-mark" viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>
+    <svg class="final-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2 4Q10 8 15 16Q18 9 25 4Q23 12 24 15L29 14L24 18Q21 27 8 28Q12 23 11 20Q5 16 2 4Z"/></svg>
     <h2 class="display" id="fc-h">Spécialisez Bird.</h2>
     <p class="final-p">Parlez-nous de vos tâches : nous vous proposons un premier entraînement sur vos exemples.</p>
     <div class="cta-row"><a class="btn btn-lg" href="#contact" data-contact-only hidden data-contact-href="?subject=Entra%C3%AEner%20Bird%20sur%20nos%20t%C3%A2ches">Parler de votre projet <span aria-hidden="true">→</span></a><a class="btn btn-lg btn-ghost" href="#essayer" data-try>Essayer Bird</a></div>
@@ -106,21 +104,26 @@
 <footer class="site-footer">
   <div class="wrap">
     <div class="footer-grid">
-      <div>
-        <p class="footer-brand"><svg viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>Bird Models</p>
+      <div class="footer-id">
+        <p class="footer-brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2 4Q10 8 15 16Q18 9 25 4Q23 12 24 15L29 14L24 18Q21 27 8 28Q12 23 11 20Q5 16 2 4Z"/></svg>Bird</p>
         <p class="footer-sign">Petit par conviction.</p>
+        <p class="footer-pillars">Sobre et efficace · Made in France · Souverain et durable</p>
         <p class="footer-meta">Bird Models · Une équipe française · Bird S 4B, conçu en France</p>
+        <p class="footer-meta footer-oss">Logiciels libres du chat, servis par Bird : <a href="../static/vendor/katex/LICENSE.txt">KaTeX</a> (formules, licence MIT) · <a href="../static/fonts/OFL.txt">Carlito</a> (aperçus, SIL OFL 1.1). Polices du site, servies par ce site : Plus Jakarta Sans et DM Sans (SIL OFL 1.1).</p>
       </div>
       <nav class="footer-nav" aria-label="Le site">
         <p class="footer-k">Le site</p>
-        <ul><li><a href="/">Accueil</a></li><li><a href="/entrainer">Entraîner Bird</a></li><li><a href="/demarche">Notre démarche</a></li><li><a href="/recherche">Recherche</a></li><li><a href="/securite">Sécurité</a></li><li><a href="/empreinte">RSE &amp; sobriété</a></li><li data-contact-only hidden><a href="#contact">Contact</a></li></ul>
+        <ul><li><a href="/">Accueil</a></li><li><a href="/entrainer">Entraîner Bird</a></li><li><a href="/demarche">Notre démarche</a></li><li><a href="/recherche">Recherche</a></li><li><a href="/empreinte">Sobriété</a></li><li><a href="/securite">Sécurité</a></li><li data-contact-only hidden><a href="#contact">Contact</a></li></ul>
       </nav>
       <div class="footer-nav">
         <p class="footer-k">Bird</p>
-        <ul><li><a href="#essayer" data-try>Essayer Bird</a></li><li><a href="/empreinte">Nos chiffres</a></li><li><a href="/en/">English</a></li></ul>
+        <ul><li><a href="#essayer" data-try>Essayer Bird</a></li><li><a href="/empreinte">Nos chiffres</a></li></ul>
       </div>
     </div>
-    <div class="weight"><p class="weight-fig"><span class="weight-lead">Cette page pèse</span> <strong class="weight-num">91&nbsp;Ko</strong></p><p class="weight-note">Mesuré : images comprises, 5 requêtes. Aucun traceur, aucune police externe, aucun cookie.</p></div>
+    <div class="footer-bar">
+      <div class="weight"><p class="weight-fig"><span class="weight-lead">Cette page pèse</span> <strong class="weight-num">91&nbsp;Ko</strong></p><p class="weight-note">Mesuré : images comprises, 5 requêtes. Aucun traceur, aucune police externe, aucun cookie.</p></div>
+      <div class="prefs" role="group" aria-label="Préférences"><p class="langs"><span class="visually-hidden">Langue : </span><a href="/entrainer" hreflang="fr" lang="fr" aria-current="true">FR</a><span aria-hidden="true"> / </span><a href="/en/training" hreflang="en" lang="en">EN</a></p><button class="theme-btn" type="button" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Thème sombre</span></button></div>
+    </div>
   </div>
 </footer>
 </body>
