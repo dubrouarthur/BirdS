@@ -222,6 +222,8 @@ class ChatRequest:
     history_cap: tuple[int, int] | None = None
     # the morning brief's place (birds/harness/tools/opendata/brief.py): {"name"} or {"lat", "lon"} rounded to ≈ 1 km
     home: dict | None = None
+    # Bird AI Studio (birds/web/studio): {"payload", "owner", "secrets", "cfg"} resolved by the server; None: Bird
+    studio: dict | None = None
 
 
 def reflexion_info(request: ChatRequest, run, lang: str) -> dict | None:
@@ -706,6 +708,10 @@ class DemoBackend:
     def _run(self, request: ChatRequest, ctx: RunContext) -> None:
         lang = "en" if request.lang == "en" else "fr"
         run = _DemoRun(self, request, ctx, lang)
+        if getattr(request, "studio", None):  # a Bird AI Studio agent, scripted (birds/web/studio/demo.py)
+            from birds.web.studio import demo as studio_demo
+
+            return studio_demo.run(run, request)
         if request.resume is not None:
             if request.resume.get("k") != "demo" or request.resume.get("scenario") != "email":
                 raise ValueError("this confirmation does not belong to the demo")
@@ -2761,6 +2767,13 @@ class HarnessBackend:
             old_names = [n for n in names if n not in new_names]
             cfg = self._config(workspace, request, ctx)
             offset = len(request.images) if request.resume is None else 0
+            # ---- Bird AI Studio: the agent's built-in tools, MCP tools and skills (birds/web/studio/runner.py)
+            studio = None
+            if getattr(request, "studio", None):
+                from birds.web.studio import runner as studio_runner
+
+                studio = studio_runner.for_request(request.studio)
+                cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(studio.allowed))
             if ephemeral:  # the open deliverable's files, readable by read_file (never in a user's own folder)
                 canvas_web.materialize(getattr(request, "canvas", None), workspace)
 
@@ -2805,7 +2818,10 @@ class HarnessBackend:
                 http=self.http,
                 search=self.search,
                 hooks=hooks,
+                extras=studio.extras if studio is not None else None,
             )
+            if studio is not None and request.resume is not None:
+                ctx.emit(studio.event())  # the byline stays the agent's after a confirmation
             carry = {"seconds": 0.0, "energy_wh": None}
             words = ""  # the user's own words (a resumed confirmation has none of its own)
             if request.resume is not None:
@@ -2869,6 +2885,11 @@ class HarnessBackend:
                     earlier_names=old_names,
                 )
                 state_ui = len(kept) + 1  # index of this turn's user message in the agent's messages
+                if studio is not None:  # the model picks the skills from their index; their bodies join this turn
+                    studio.chosen, studio.pick = studio_runner.pick_skills(
+                        self.llm, self.tok, words, studio.skills, rl, cache_salt=cfg.cache_salt)
+                    system = studio.system(system, rl)
+                    ctx.emit(studio.event())
                 # ---- data analysis hook: an attached CSV / XLSX (or a pasted table) is computed on by the harness;
                 # the model gets the result and only explains it (birds/harness/analysis/hooks.py)
                 from birds.harness.analysis import hooks as data_hooks
@@ -2895,8 +2916,8 @@ class HarnessBackend:
                         # the canvas (birds.canvas): a change to the open artifact comes first; a new deck, document or
                         # page is made after the Mode Agent declined it (its research decks stay the team's)
                         joined = bool(new_names or image_texts)  # this message brings a file or an image
-                        cplan = canvas_web.plan_for(request, words, rl, self.canvas, attached=joined, agent=agent,
-                                                    history=kept)  # fmt: skip
+                        cplan = None if studio is not None else canvas_web.plan_for(
+                            request, words, rl, self.canvas, attached=joined, agent=agent, history=kept)
                         canvas_kw = dict(user_sent=user_sent, words=words, system=system, history=kept, lang=rl,
                                          mode="server", attached=joined)  # fmt: skip
                         if cplan is not None and (
@@ -2908,7 +2929,9 @@ class HarnessBackend:
                             run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
                         else:
                             decision = crew_web.decide_for(request, words, len(new_names), len(image_texts), rl)
-                            if crew_web.edit_followup(request, words, rl, cplan):
+                            if studio is not None:  # a Studio agent answers by itself (its own tools, no team)
+                                decision = crew_web.no_team(decision)
+                            elif crew_web.edit_followup(request, words, rl, cplan):
                                 # a follow-up on the open deliverable: never the team, unless the user asks for a
                                 # deep research or set Mode Agent to « on » (owner's report, 29/11/2026)
                                 decision = crew_web.no_team(decision)
@@ -2975,7 +2998,8 @@ class HarnessBackend:
             busy = float(report.get("busy_seconds") or 0.0)
             tin, tout = report.get("prompt_tokens") or 0, report.get("completion_tokens") or 0
             cached = int(report.get("cached_tokens") or 0)
-            for u in image_usage:  # image tokens are prompt tokens of the reading call
+            side_usage = [studio.pick["usage"]] if studio is not None and studio.pick.get("usage") else []
+            for u in image_usage + side_usage:  # image tokens are prompt tokens of the reading call; skill choice
                 tin += int(u.get("prompt_tokens") or 0)
                 tout += int(u.get("completion_tokens") or 0)
                 cached += min(int(u.get("cached_tokens") or 0), int(u.get("prompt_tokens") or 0))
@@ -2995,7 +3019,7 @@ class HarnessBackend:
                 return None
 
             # the reading calls' tokens count like the others
-            est = estimate(tin, tout, cached, busy) if image_usage else None
+            est = estimate(tin, tout, cached, busy) if image_usage or side_usage else None
             if est is not None:
                 energy, energy_source, energy_basis = est["energy_wh"], est["energy_source"], est["energy_basis"]
             if energy_kind == "measured" and carry.get("energy_wh") is not None:
@@ -3020,7 +3044,9 @@ class HarnessBackend:
                         "id": token[-16:],
                         "tool": run.pending["tool"],
                         "arguments": _plain(run.pending["arguments"]),
-                        "reason": _CONFIRM_REASON[lang],
+                        "reason": (studio.reason(run.pending["tool"], lang, run.flagged) if studio is not None
+                                   else None) or _CONFIRM_REASON[lang],
+                        **({"label": studio.label(run.pending["tool"])} if studio is not None else {}),
                         "token": token,
                         "files": files,
                     }
@@ -3174,6 +3200,8 @@ class HarnessBackend:
                     if not ctx.cancel.is_set():
                         ctx.emit(receipt(t_in, t_out, t_cached, t_busy, e, e_source, e_basis, nextsteps=nxt))
         finally:
+            if locals().get("studio") is not None:
+                studio.close()  # the MCP sessions of this turn end with it
             if ephemeral:
                 shutil.rmtree(workspace, ignore_errors=True)
             else:  # a persistent workspace keeps no copy of the pictures of one message

@@ -748,8 +748,12 @@ class Agent:
         search=None,
         http: httpx.Client | None = None,
         hooks: Hooks | None = None,
+        extras: list | None = None,
     ):
         self.llm, self.tok, self.cfg, self.confirm = llm, tok, config, confirm
+        # Bird AI Studio: the enabled tools of the agent's MCP servers (birds/harness/extras.py), after the product
+        # tools in the tool block; none for an ordinary chat (the prompt stays byte for byte the same)
+        self.extras = {t.name: t for t in (extras or [])}
         self.hooks = hooks or Hooks()
         # trust_env=False: the fetch client ignores proxy variables unless the operator passes its own client
         self.http = http or httpx.Client(trust_env=False, follow_redirects=False)
@@ -759,6 +763,7 @@ class Agent:
         self.audit = guard.Audit(config.workspace / config.audit_file if config.audit_file else None)
         # the 8 trained tools first, in their trained order; make_chart (EXTRA_TOOLS) last, when it is offered at all
         self.tools = [t for t in PRODUCT_TOOLS if t["function"]["name"] in self._allowed()]
+        self.tools += [t.schema for t in self.extras.values()]
         params = inspect.signature(llm.generate).parameters
         self._llm_kwargs = any(p.kind is p.VAR_KEYWORD for p in params.values()) or "on_token" in params
 
@@ -803,7 +808,7 @@ class Agent:
         off = set() if self.cfg.allow_python else {"run_python"}
         off |= set() if self.search else {"web_search"}
         off |= set() if getattr(self.cfg, "widgets", True) else set(EXTRA_TOOL_NAMES)
-        return set(self.cfg.allowed_tools) - off
+        return (set(self.cfg.allowed_tools) - off) | set(getattr(self, "extras", None) or ())
 
     def _last_answer(
         self, messages: list[dict], lang: str, deadline: float, notes: list[str] | None = None
@@ -1599,7 +1604,8 @@ class Agent:
                     paused = True
                     break
                 queue.pop(0)
-                side_effects += step.decision in ("allow", "confirmed") and step.tool in guard.SIDE_EFFECT_TOOLS
+                side_effects += step.decision in ("allow", "confirmed") and (
+                    step.tool in guard.SIDE_EFFECT_TOOLS or (step.tool in self.extras and not self.extras[step.tool].read_only))
                 ok += step.decision != "rejected"
                 result = guard.truncate(result, min(cfg.max_result_chars, budget))
                 budget = max(0, budget - len(result))
@@ -1765,6 +1771,10 @@ class Agent:
         ``forced`` is the user's answer to a confirmation asked in an earlier call of ``run`` (resume).
         ``pre_notes`` are the repairs already made to the name and arguments (``Agent._repair_calls``).
         """
+        if name in self.extras and name not in routed:  # an MCP tool of the Studio agent (birds/harness/extras.py)
+            from birds.harness import extras
+
+            return extras.call(self, self.extras[name], raw_args, gen, run, ctx, forced, pre_notes)
         t0 = time.monotonic()
         step = Step(generation=gen, tool=name, arguments=raw_args if isinstance(raw_args, dict) else {})
         step.repairs.extend(pre_notes or [])

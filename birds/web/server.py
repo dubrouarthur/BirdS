@@ -167,6 +167,7 @@ class ChatBody(BaseModel):
     tz: str | None = Field(default=None, max_length=64)  # Intl.DateTimeFormat().resolvedOptions().timeZone
     canvas: dict | None = None  # the artifact open in the canvas ({aid, version, doc, target}): see canvas_web
     home: HomeIn | None = None  # the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km (HomeIn)
+    studio: dict | None = None  # a Bird AI Studio agent for this turn (birds/web/studio/spec.clean_payload)
 
 
 class HomeIn(BaseModel):
@@ -1103,6 +1104,12 @@ def create_app(
         img_cache.put(u, data)
         return Response(data, media_type="image/webp", headers=headers)
 
+    # Bird AI Studio: agents, skills, MCP servers (birds/web/studio/api.py, docs/STUDIO.md)
+    from .studio import api as studio_api
+
+    studio_cfg = studio_api.register(app, s, guard_request, RateLimiter(12), client_ip,
+                                     getattr(server or demo, "tools", None))  # fmt: skip
+
     @app.post("/api/chat")
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         guard_request(request)
@@ -1140,6 +1147,10 @@ def create_app(
         if body.approved and body.denied:
             raise ApiError(422, "invalid_request", "approve or deny, not both")
 
+        studio_in = None
+        if body.studio is not None:  # a Studio agent answers alone (its tools, no team): a message, never a mission
+            studio_in = await studio_api.resolve_chat(request, body.studio, studio_cfg)
+            body.agent = "off"
         canvas_in = None
         if body.canvas is not None:
             from . import canvas_web
@@ -1301,6 +1312,7 @@ def create_app(
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
             home=body.home.plain() if body.home else None,
+            studio=studio_in,
         )
 
         loop = asyncio.get_running_loop()
