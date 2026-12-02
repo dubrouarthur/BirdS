@@ -258,6 +258,10 @@ function renderSteps(turn) {
               title: step.info.fallback_from
                 ? t("steps.fallback", { from: step.info.fallback_from, label: step.info.label })
                 : t("steps.via", { label: step.info.label }),
+              // screen readers get the whole search trail, not only the engine that answered
+              "aria-label": step.info.trail
+                ? t("steps.trail", { trail: step.info.trail })
+                : t("steps.via", { label: step.info.label }),
               text: step.info.label,
             }),
           step.info?.auto &&
@@ -302,10 +306,14 @@ function renderSteps(turn) {
           step.summary && h("p", { class: "step-summary", text: step.summary }),
           step.preview && h("p", { class: "step-preview", text: step.preview }),
           step.info?.fallback_from &&
+            !step.info?.trail &&
             h("p", {
               class: "hint",
               text: t("steps.fallback", { from: step.info.fallback_from, label: step.info.label }),
             }),
+          step.info?.trail &&
+            step.status !== "error" &&
+            h("p", { class: "hint step-trail", text: t("steps.trail", { trail: step.info.trail }) }),
           (step.repairs || []).length > 0 &&
             h("p", { class: "step-repairs" }, icon("check"), t("steps.repaired", { n: step.repairs.length })),
           step.status === "error" &&

@@ -185,7 +185,11 @@ class Enterprise:
             guard.check_url(url, SimpleNamespace(allowed_ports=cfg.allowed_ports, deny_domains=cfg.deny_domains,
                                                  allow_domains=allow))  # fmt: skip
 
-    def token(self, http, cfg=None, fresh: bool = False) -> str:
+    def _timeout(self, deadline):
+        """Its own timeout, cut to what is left of a web search's budget (tools/search_budget.Deadline)."""
+        return self.timeout if deadline is None else deadline.timeout(self.timeout)
+
+    def token(self, http, cfg=None, fresh: bool = False, deadline=None) -> str:
         if self._static:
             return self._static
         with _TOKEN_LOCK:
@@ -194,8 +198,8 @@ class Enterprise:
                 return held[0]
         self._check(ENTERPRISE_LOGIN, cfg)
         r = http.post(ENTERPRISE_LOGIN, json={"username": self.user, "password": self._password},
-                      headers={"User-Agent": USER_AGENT, "Accept": "application/json"}, timeout=self.timeout,
-                      follow_redirects=False)  # fmt: skip
+                      headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+                      timeout=self._timeout(deadline), follow_redirects=False)  # fmt: skip
         if r.status_code != 200:
             raise WikimediaError(
                 "wikipedia_enterprise_auth" if r.status_code in (400, 401, 403) else "wikipedia_failed"
@@ -210,9 +214,10 @@ class Enterprise:
             _TOKENS[self.user] = (tok, self.clock() + max(60.0, ttl - 300.0))
         return tok
 
-    def article(self, http, title: str, lang: str, cfg=None) -> dict | None:
+    def article(self, http, title: str, lang: str, cfg=None, deadline=None) -> dict | None:
         """The article ``title`` of ``{lang}wiki`` (``name``, ``abstract``, ``url``, ``main_entity``, ``image``) or
-        None when there is no such article. Raises WikimediaError when the API refuses or fails."""
+        None when there is no such article. Raises WikimediaError when the API refuses or fails. ``deadline``: a web
+        search's budget; every request is cut to it and the login after a 401 is only retried when 2 s remain."""
         lang = lang if lang in ("fr", "en") else "fr"
         name = quote(" ".join(str(title).split()).replace(" ", "_"), safe="")
         if not name:
@@ -224,12 +229,14 @@ class Enterprise:
         ]
         self._check(url, cfg)
         for attempt in (0, 1):
-            tok = self.token(http, cfg, fresh=attempt == 1)
+            tok = self.token(http, cfg, fresh=attempt == 1, deadline=deadline)
             headers = {"Authorization": f"Bearer {tok}", "User-Agent": USER_AGENT, "Accept": "application/json"}
             with slot("api.enterprise.wikimedia.com"):
-                r = http.get(url, params=params, headers=headers, timeout=self.timeout, follow_redirects=False)
-            if r.status_code == 401 and attempt == 0 and not self._static:
-                continue  # an expired token: log in again, once
+                r = http.get(url, params=params, headers=headers, timeout=self._timeout(deadline),
+                             follow_redirects=False)  # fmt: skip
+            room = deadline is None or deadline.left() > 2.0
+            if r.status_code == 401 and attempt == 0 and not self._static and room:
+                continue  # an expired token: log in again, once, when the budget allows it
             break
         if r.status_code == 404:
             return None

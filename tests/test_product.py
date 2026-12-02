@@ -4,6 +4,7 @@ history window, images, export and file-step retry. Offline: stubbed HTTP, scrip
 import base64
 import io
 import json
+from datetime import date, timedelta
 
 import httpx
 import pytest
@@ -163,7 +164,7 @@ def test_brave_backend_request_and_parsing():
         "title": "Taux de TVA",
         "url": "https://impots.example/tva",
         "snippet": "Le taux normal est de 20 %. Taux réduit 5,5 %.",
-        "date": "3 days ago",
+        "date": (date.today() - timedelta(days=3)).isoformat(),  # « 3 days ago », as a date the model can compare
     }
 
 
@@ -260,13 +261,14 @@ def test_wikipedia_honours_a_short_retry_after():
 def test_backend_priority_and_fallback():
     http = _client(lambda r: httpx.Response(200, json={}))
     cfg = lambda **kw: Config(workspace=".", **kw)  # noqa: E731
-    assert isinstance(make_search(cfg(), http), WikipediaBackend)
+    alone = make_search(cfg(), http)  # one backend alone is still a chain: breakers, cache, counters, log line
+    assert isinstance(alone, FallbackSearch) and isinstance(alone.primary, WikipediaBackend) and alone.fallback is None
     assert make_search(cfg(search_default="none"), http) is None
     s = make_search(cfg(searxng_url="http://s", brave_api_key="b", tavily_api_key="t"), http)
     assert isinstance(s, FallbackSearch) and isinstance(s.primary, SearxngBackend)
     assert isinstance(make_search(cfg(brave_api_key="b", tavily_api_key="t"), http).primary, BraveBackend)
     assert isinstance(make_search(cfg(tavily_api_key="t"), http).primary, TavilyBackend)
-    assert isinstance(make_search(cfg(brave_api_key="b", search_default="none"), http), BraveBackend)
+    assert isinstance(make_search(cfg(brave_api_key="b", search_default="none"), http).primary, BraveBackend)
 
     def handler(req):
         if "brave" in req.url.host:
@@ -275,12 +277,14 @@ def test_backend_priority_and_fallback():
 
     fb = make_search(cfg(brave_api_key="b"), _client(handler))
     assert len(fb.search("x", 2, lang="fr")) == 2
+    tried = fb.last.pop("tried")
     assert fb.last == {
         "backend": "wikipedia",
         "label": "Wikipédia",
         "fallback_from": "Brave Search",
         "fallback_code": "search_quota",
     }
+    assert [t["backend"] for t in tried] == ["brave", "wikipedia"] and tried[0]["code"] == "search_quota"
 
 
 def test_search_quota_reaches_the_step_and_the_ui(tmp_path):
@@ -884,8 +888,11 @@ def test_searxng_with_real_results_is_used_and_brave_never_called():
 
     def handler(req):
         calls.append(req.url.host)
-        return httpx.Response(200, json={"results": [{"title": "T", "url": "https://ex.org/", "content": "c"}]})
+        return httpx.Response(200, json={"results": [
+            {"title": f"Taux du livret A {i}", "url": f"https://site{i}.example.org/livret", "content": "taux"}
+            for i in range(3)]})  # fmt: skip
 
     s = make_search(Config(workspace=".", searxng_url="http://s", brave_api_key="b"), _client(handler))
-    assert s.search("q", 3)[0]["url"] == "https://ex.org/" and s.last["backend"] == "searxng"
-    assert calls == ["s"]
+    got = s.search("taux livret A", 3)
+    assert got[0]["url"] == "https://site0.example.org/livret" and s.last["backend"] == "searxng"
+    assert calls == ["s"]  # a good answer: the paid backend is never asked

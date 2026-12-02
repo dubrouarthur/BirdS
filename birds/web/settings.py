@@ -71,6 +71,16 @@ DEFAULT_COMPARE = (
 )
 
 
+def searxng_list(get) -> tuple[str, ...]:
+    """The SearXNG instances after the first: BIRD_SEARXNG_URL_2 and _3, and BIRD_SEARXNG_URLS (comma-separated)."""
+    out: list[str] = []
+    for raw in (get("BIRD_SEARXNG_URL_2"), get("BIRD_SEARXNG_URL_3"), *(get("BIRD_SEARXNG_URLS") or "").split(",")):
+        url = (raw or "").strip().rstrip("/")
+        if url.startswith(("http://", "https://")) and url not in out:
+            out.append(url)
+    return tuple(out)
+
+
 def _flag(value: str | None, default: bool) -> bool:
     if value is None or not value.strip():
         return default
@@ -93,6 +103,8 @@ class Settings:
     model_label: str = "Bird S 4B"  # the product name shown in the interface
     api_key: str | None = None
     searxng_url: str | None = None
+    searxng_urls: tuple[str, ...] = ()  # BIRD_SEARXNG_URL_2, _3 or BIRD_SEARXNG_URLS: more instances (a hedged pool)
+    searxng_key: str | None = field(default=None, repr=False)  # BIRD_SEARXNG_KEY: the gate's key, never logged
     search_relay_url: str | None = None  # Bird local: the hosted chat's search relay (scripts/bird_local.py)
     brave_api_key: str | None = field(default=None, repr=False)
     tavily_api_key: str | None = field(default=None, repr=False)
@@ -327,6 +339,8 @@ class Settings:
             model_label=get("BIRD_MODEL_LABEL") or "Bird S 4B",
             api_key=api_key,
             searxng_url=get("BIRD_SEARXNG_URL"),
+            searxng_urls=searxng_list(get),
+            searxng_key=get("BIRD_SEARXNG_KEY") or None,
             allow_user_endpoint=allow_user,
             endpoint_allowed_hosts=DEFAULT_ENDPOINT_HOSTS + tuple(h for h in hosts if h not in DEFAULT_ENDPOINT_HOSTS),
             grid_intensity=_num(get("BIRD_GRID_INTENSITY"), None, float, 0.0),

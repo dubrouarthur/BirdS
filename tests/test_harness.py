@@ -1,6 +1,7 @@
 """Agent harness: offline tests (scripted model, stubbed HTTP, patched DNS). No network, no model."""
 
 import json
+import re
 
 import httpx
 import pytest
@@ -584,7 +585,9 @@ def test_searxng_backend(tmp_path):
     c = ctx(tmp_path)
     c.search = SearxngBackend("http://127.0.0.1:8888/", httpx.Client(transport=httpx.MockTransport(handler)))
     out = TOOLS["web_search"]({"query": "taux", "max_results": 2}, c)
-    assert out == "1. T0\n   https://news.test/0\n   a b\n2. T1\n   https://news.test/1\n   a b" and c.sources == []
+    head, rest = out.split("\n", 1)  # the date of the day first: the model judges the sources' age against it
+    assert re.fullmatch(r"Today's date: \d{4}-\d{2}-\d{2}\. Results:", head)
+    assert rest == "1. T0\n   https://news.test/0\n   a b\n2. T1\n   https://news.test/1\n   a b" and c.sources == []
     c.search = None
     with pytest.raises(guard.ToolError, match="not configured"):
         TOOLS["web_search"]({"query": "taux"}, c)

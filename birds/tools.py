@@ -20,18 +20,30 @@ BIRD_TOOLS: list[dict] = [
     _fn(
         "web_search",
         "Search the web for recent or external information (news, prices, rates, dates, facts to verify). "
-        "Returns a list of results with title, URL and snippet.",
+        "Returns a list of results with title, URL, date when known and snippet.",
         {
             "query": {
                 "type": "string",
                 "description": "Search query, in the user's language (English only when the user writes English "
-                "or the subject is international).",
+                "or the subject is international). Self-contained: the context resolved, no pronouns.",
             },
             "max_results": {
                 "type": "integer",
                 "description": "Number of results to return (default 5).",
                 "minimum": 1,
                 "maximum": 20,
+            },
+            "recency": {
+                "type": "string",
+                "enum": ["day", "week", "month", "year"],
+                "description": "Only recent pages: news, prices, rates, results, anything that changes. Omit for "
+                "stable facts.",
+            },
+            "alt_query": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "Optional second phrasing searched at the same time (synonyms, or English technical "
+                "terms).",
             },
         },
         ["query"],

@@ -5,12 +5,13 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _fresh_search_state():
-    """A SearXNG marked degraded by one test (module state, 5 minutes) must not change what the next test sees."""
+    """A SearXNG marked degraded, an open breaker or a cached result of one test (module state) must not change what
+    the next test sees."""
     from birds.harness.tools import search
 
-    search._DEGRADED.clear()
+    search.reset_state()
     yield
-    search._DEGRADED.clear()
+    search.reset_state()
 
 
 @pytest.fixture(autouse=True)

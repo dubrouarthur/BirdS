@@ -402,7 +402,9 @@ def test_bird_tools_unchanged():
     digest = hashlib.sha256(json.dumps(BIRD_TOOLS, ensure_ascii=False).encode()).hexdigest()
     # changed once on purpose (29/11/2026, owner's report point 4): web_search's query « in the user's language »
     # instead of « the language most likely to find good results » (English queries for a French request)
-    assert digest == "e1bdc2076bf7f5be4981191d63d76233671bb47558324cba1f431d3e72577bc4"
+    # changed on purpose (02/12/2026, web search audit, docs/SEARCH.md): web_search gains the optional `recency` and
+    # `alt_query` arguments (with training records in scripts/build_tools_mix.py) and a self-contained query
+    assert digest == "312596c4ce44f6ab66c859315df6437aca5585e4c0b819cf7983dbd64396d4a8"
     assert PRODUCT_TOOLS[8]["function"]["name"] == "make_chart" and PRODUCT_TOOLS[:8] == BIRD_TOOLS
 
 

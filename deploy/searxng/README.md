@@ -1,62 +1,91 @@
 # SearXNG pour Bird (Railway)
 
-Une instance SearXNG privée, réglée pour Bird :
+Une instance SearXNG privée, réglée pour Bird et mesurée le 02/12/2026 (`docs/measures/search-2026-12-02.md`) :
 
-- **beaucoup de moteurs**, chacun appelé rarement, pour qu'aucun ne bloque : Bing, Brave, Qwant, Mojeek, Yahoo,
-  DuckDuckGo, Wikipédia, Wikidata, plus l'actualité (Bing, Qwant, Yahoo, Wikinews) et les images libres
-  (Openverse, Wikimedia Commons) ;
-- un moteur qui renvoie un CAPTCHA est **mis de côté 30 min**, les autres répondent à sa place ;
-- **format JSON** activé (celui que Bird utilise) ;
-- **pas de limiteur ni de Valkey** : seul le serveur de Bird appelle l'instance ;
-- délais courts (4 s par moteur) : un moteur lent ne retient jamais la réponse.
+- **moteurs qui répondent depuis une IP de cloud** : Bing, Yahoo, Wikipédia, Wikidata, plus l'actualité (Bing News,
+  Wikinews) et les images libres (Openverse, Wikimedia Commons). DuckDuckGo (CAPTCHA jamais mis de côté), Mojeek et
+  Startpage (CAPTCHA à preuve de travail, 4 s perdues à chaque recherche), Qwant (403, et ses CGU interdisent le
+  scraping) et le scraper Brave (429) sont retirés ;
+- le moteur officiel **`braveapi`** (API Brave sous licence) est présent mais **inactif** : Bird interroge déjà l'API
+  Brave lui-même quand SearXNG est faible ; l'activer ici consommerait le crédit mensuel (environ 1 000 requêtes) en
+  une semaine. Pour l'activer : `SEARXNG_BRAVEAPI=1` et `BRAVE_API_KEY` sur le service (`start.sh`) ;
+- **JSON seulement** : pas de page HTML, pas d'autocomplétion, pas de proxy d'images ;
+- `general.contact_url` est défini : sans lui, Wikipédia et Wikidata **ne se chargent pas** ;
+- délais courts : 2,5 s par requête, 2 s pour Bing, Yahoo et Bing News, aucune nouvelle tentative (le moteur
+  suivant vaut mieux que le même) ; Bird a son propre budget de 9 s pour toute la chaîne ;
+- **pas de limiteur ni de Valkey** : l'instance est fermée par la **porte** (`deploy/searxng-gate`, Caddy), seul
+  domaine public, qui exige l'en-tête `X-Bird-Search-Key` et ne laisse passer que `GET /search?format=json`,
+  `/healthz` et `/stats/errors`. Elle ne journalise aucune requête.
 
-Google et Startpage sont présents mais **désactivés** : ils bloquent vite les adresses IP de cloud. Activez-les dans
-`settings.yml` (`disabled: false`) si votre instance n'est pas bloquée.
+Google n'est pas installé (`keep_only`) : il bloque les IP de cloud en quelques minutes. Scraper des moteurs
+commerciaux est contraire à leurs CGU, **et c'est ce que fait ce jeu de moteurs avec Bing et Yahoo** : un risque
+accepté provisoirement, avec une échéance (fin T1 2027, `docs/ROADMAP.md`, « Recherche sous licence » ; voir
+`docs/DEPLOY_VERCEL.md` § 2 bis). Les sources sous licence (API Brave, Staan, Marginalia, API Mojeek) deviendront le
+niveau principal, SearXNG un complément.
 
-## Déployer sur Railway
+## Architecture
 
-1. **New Project** puis **Deploy from GitHub repo**, et choisissez ce dépôt.
-2. Dans **Settings**, mettez **Root Directory** à `deploy/searxng`. Railway lit `railway.json` et construit le
-   `Dockerfile`.
-3. Dans **Variables**, ajoutez :
+```
+Vercel (Bird) ──HTTPS + X-Bird-Search-Key──▶ searxng-gate (Caddy, domaine public)
+                                               │ réseau privé Railway (IPv6)
+                                               ▼
+                                             SearXNG (pas de domaine public)
+```
 
-   | Variable              | Valeur                                                                                                            |
-   | --------------------- | ----------------------------------------------------------------------------------------------------------------- |
-   | `SEARXNG_SECRET`      | une longue chaîne aléatoire, différente pour chaque instance (par exemple `openssl rand -hex 32`)                 |
-   | `SEARXNG_CONTACT_URL` | une page de contact publique, par exemple `https://bird-s.vercel.app/a-propos/` (Wikipédia et Wikidata l'exigent) |
-   | `SEARXNG_BASE_URL`    | l'URL publique de l'instance, par exemple `https://bird-search-1.up.railway.app/`                                 |
+Deux instances, chacune avec sa porte : `SearXNG` + `searxng-gate`, `SearXNG-copy` + `searxng-gate-copy`, dans deux
+**régions différentes** (adresses IP de sortie différentes : un blocage sur l'une ne touche pas l'autre).
 
-4. Dans **Networking**, générez un domaine public. Le conteneur écoute sur `$PORT`, que Railway fournit.
-5. Vérifiez la santé de l'instance : `https://<domaine>/healthz` doit renvoyer `OK`. Puis testez
-   `https://<domaine>/search?q=test&format=json`.
+Côté Bird (variables Vercel) :
 
-## Trois instances
+| Variable             | Valeur                                                               |
+| -------------------- | -------------------------------------------------------------------- |
+| `BIRD_SEARXNG_URL`   | URL publique de la porte de l'instance 1                             |
+| `BIRD_SEARXNG_URL_2` | URL publique de la porte de l'instance 2 (`_3` pour une troisième)   |
+| `BIRD_SEARXNG_KEY`   | la valeur de `BIRD_SEARCH_KEY`, **identique sur toutes les portes** (une seule clé côté Bird) |
+| `BIRD_BRAVE_API_KEY` | le secours sous licence quand les instances sont faibles ou en panne |
 
-Déployez ce même dossier **trois fois**, comme trois services Railway, avec un `SEARXNG_SECRET` différent pour chacun.
-Si possible, placez-les dans des régions différentes : chacune a alors sa propre adresse IP, et un blocage sur l'une ne
-touche pas les autres.
+Bird fait tourner l'instance de tête à chaque recherche, lance la seconde si la première n'a pas répondu en 1,5 s ou
+répond mal (moteurs bloqués, peu de résultats, hors sujet), et fusionne les deux (RRF). Puis Brave, puis Wikipédia.
+Détails : `docs/SEARCH.md`.
 
-Côté Bird, dans les variables d'environnement de Vercel :
+## Déployer une instance (Railway)
 
-| Variable Bird        | Valeur                                                     |
-| -------------------- | ---------------------------------------------------------- |
-| `BIRD_SEARXNG_URL`   | URL de l'instance 1                                        |
-| `BIRD_SEARXNG_URL_2` | URL de l'instance 2                                        |
-| `BIRD_SEARXNG_URL_3` | URL de l'instance 3                                        |
-| `BIRD_BRAVE_API_KEY` | déjà en place : le secours si les trois instances échouent |
+1. Service **SearXNG** : source GitHub, branche `main`, **Root Directory** `deploy/searxng`, et **Railway Config
+   File** `/deploy/searxng/railway.json` — chemin absolu depuis la racine du dépôt : Railway ne cherche pas ce
+   fichier dans le Root Directory. Il donne le builder Dockerfile, le healthcheck `/healthz` et le redémarrage ;
+   vérifiez-les dans les réglages du service après le déploiement.
+2. Variables du service SearXNG :
 
-Bird répartit les recherches entre les instances. Il passe à la suivante quand l'une refuse ou ne trouve rien parce que
-ses moteurs sont bloqués, puis à Brave, puis à Wikipédia.
+   | Variable            | Valeur                                                                     |
+   | ------------------- | -------------------------------------------------------------------------- |
+   | `SEARXNG_SECRET`    | obligatoire (`start.sh` refuse de démarrer sans) : une longue chaîne aléatoire, différente par instance (`openssl rand -hex 32`) |
+   | `SEARXNG_BASE_URL`  | l'URL publique de la porte                                                 |
+   | `SEARXNG_BRAVEAPI`  | facultatif : `1` pour activer le moteur `braveapi` (avec `BRAVE_API_KEY`)  |
+
+   Supprimez `SEARXNG_REDIS_URL` et `SEARXNG_VALKEY_URL` s'ils existent (`settings.yml` n'utilise pas Valkey), ainsi
+   que `UWSGI_WORKERS`, `UWSGI_THREADS` et `INSTANCE_NAME` (restes de l'image uWSGI, ignorés par Granian).
+3. Service **searxng-gate** : même dépôt, Root Directory `deploy/searxng-gate`, Railway Config File
+   `/deploy/searxng-gate/railway.json`, variables `BIRD_SEARCH_KEY` (`openssl rand -hex 24`, 24 caractères ou plus,
+   **la même valeur pour toutes les portes**) et
+   `SEARXNG_UPSTREAM=http://<nom-privé-du-service-searxng>.railway.internal:8080`. Générez son domaine public.
+4. Vérifiez : `/healthz` de la porte répond `OK` ; une recherche avec la clé renvoie 200 ; sans clé, 403 ; `/` renvoie
+   403. Dans les logs de démarrage de SearXNG : plus de « can't register engine », d'« AuthenticationError » ni de
+   « limiter.toml ».
+5. Retirez le domaine public du service SearXNG lui-même (il ne reste joignable que par la porte).
+
+Pour la seconde instance, même chose dans une autre région (par exemple `europe-west4`), avec un `SEARXNG_SECRET`
+distinct. Ordre complet de la bascule en production : `docs/SEARCH.md`, « Redéployer SearXNG ».
 
 ## Mettre à jour
 
-L'image est figée sur une version datée (`FROM searxng/searxng:<date>-<hash>` dans le `Dockerfile`). Pour monter de
-version, changez l'étiquette, redéployez une instance, vérifiez `/healthz` et une recherche JSON, puis faites de même
-pour les deux autres.
+L'image est figée sur une version datée (`FROM searxng/searxng:<date>-<hash>`). Pour monter de version : changez
+l'étiquette, redéployez **une** instance, vérifiez `/healthz`, une recherche JSON et
+`scripts/search_record.py` (taux de succès par moteur), puis la seconde. Les moteurs qui survivent dépendent de la
+version (l'image imite Chrome avec curl_cffi) : notez les chiffres dans `docs/measures/`.
 
 ## Vérifié avant livraison
 
-`settings.yml` a été chargé par le chargeur de SearXNG lui-même : 15 moteurs actifs, aucune erreur une fois
-`SEARXNG_CONTACT_URL` défini. Une vraie recherche JSON a renvoyé 10 résultats, alors que plusieurs moteurs étaient
-bloqués depuis la machine de test. C'est l'intérêt d'avoir beaucoup de moteurs. Le conteneur lui-même n'a pas pu être
-lancé sur cette machine, qui n'a pas de Docker : le premier déploiement Railway en fait office.
+`tests/test_deploy.py` vérifie `settings.yml` (JSON seul, aucun moteur retiré, `contact_url`, aucun secret) et les
+fichiers de la porte (clé exigée, seules les trois routes passent, aucun journal d'accès). Ni Docker ni Caddy ne
+tournent dans le bac à sable de développement : le premier déploiement Railway sert de test d'intégration, avec les
+vérifications de l'étape 4.

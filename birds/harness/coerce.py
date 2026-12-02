@@ -356,11 +356,42 @@ def coerce_args(tool: str, args: dict, schema: dict) -> tuple[dict, list[str]]:
             out[key] = coerce(out[key], props[key], key, notes)
     if tool in _FLAT_ALIASES:
         _flat(out, tool, notes)
+    if tool == "web_search":
+        _search_args(out, notes)
     if tool in ("make_sheet", "make_chart"):
         _sheet_rows(out, notes)
         if isinstance(out.get("rows"), list):
             out["rows"] = coerce(out["rows"], props["rows"], "rows", notes)
     return out, notes
+
+
+_RECENCY = {"day": "day", "today": "day", "24h": "day", "pd": "day", "jour": "day", "aujourd'hui": "day",
+            "week": "week", "pw": "week", "semaine": "week", "7d": "week", "month": "month", "pm": "month",
+            "mois": "month", "30d": "month", "year": "year", "py": "year", "an": "year", "annee": "year",
+            "année": "year", "12m": "year"}  # fmt: skip
+
+
+def _search_args(args: dict, notes: list[str]) -> None:
+    """web_search: ``recency`` read as one of its four values (« aujourd'hui » → day) or dropped (an invalid enum is
+    ignored, never an error); ``alt_query`` cut to 120 characters, dropped when empty."""
+    if "recency" in args:
+        raw = str(args["recency"] or "").strip().lower()
+        got = _RECENCY.get(raw)
+        if got is None:
+            args.pop("recency")
+            notes.append(f"recency {raw[:20]!r} ignored")
+        elif got != raw:
+            args["recency"] = got
+            notes.append(f"recency {raw[:20]!r} read as {got!r}")
+    if "alt_query" in args:
+        alt = " ".join(str(args["alt_query"] or "").split())
+        if not alt:
+            args.pop("alt_query")
+        elif len(alt) > 120:
+            args["alt_query"] = alt[:120]
+            notes.append("alt_query cut to 120 characters")
+        else:
+            args["alt_query"] = alt
 
 
 _FLAT_ALIASES = {  # routed widget tools: flat arguments a small model names differently
