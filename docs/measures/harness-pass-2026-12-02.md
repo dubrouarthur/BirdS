@@ -110,3 +110,12 @@ A/B en direct, « Traduis en anglais : « Je serai en retard de dix minutes, dé
 brouillon en français, 3 générations et un retrait du texte ; après, 3/3 « I will be ten minutes late, sorry. »,
 2 générations, aucun retrait, aucune carte. « Traduis ce mail en anglais : … » garde sa carte brouillon (2/2).
 Les 15 cas de `scripts/harness_checks_live.py` ont été rejoués une fois : aucune régression.
+
+Traduction refusée dans l'application web (niveau « colibri », outils de fichiers seuls) : le modèle répondait
+« je ne peux pas faire cela : je n'ai pas accès à web… donnez-moi le texte », et le rappel général
+(`TOOL_FREE_NUDGE`) était refusé deux fois. Il était parti en dernier. `refusal.task_nudge` cite de nouveau le texte à
+traduire et nomme la langue (« Text to translate: « … ». Answer now with its translation into English only. »).
+Mesure par la page (Playwright, serveur local sur le modèle en direct), « Traduis en anglais : « Je serai en retard
+de dix minutes, désolé. » » : avant (9de28c0) 2/2 refus ; après 3/3 traduit (« I'm sorry, I'll be ten minutes
+late. »), 1 retrait du texte au lieu de 2. Deux autres phrases (avec ou sans guillemets) : traduites avant comme après.
+Captures regardées : 360 px clair, 1440 px sombre.

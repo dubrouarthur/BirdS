@@ -1427,7 +1427,7 @@ class Agent:
             # French conversation): the model is told the task is its own, in the language asked
             parts = [p for p in parts if p not in LANG_NUDGE.values()]
             reasons.discard("lang")
-            parts.append(refusal.TOOL_FREE_NUDGE)
+            parts.append(refusal.task_nudge(ctx.request))
             reasons.add("refusal")
         elif target and "lang" not in reasons and facts.wrong_language(content, target):
             # « Traduis ce mail en anglais »: live model, it read the mail and wrote it back in French
@@ -2131,7 +2131,7 @@ class Agent:
                         if refusal.refuses_task(content, ctx.request) and not ctx.attached:
                             # « Traduis en anglais : « … » » refused (« pas d'outil de traduction »): no tool does this,
                             # the ability is the model's own (live 02/12/2026, 2/2 runs)
-                            hint, capable = refusal.TOOL_FREE_NUDGE, set()
+                            hint, capable = refusal.task_nudge(ctx.request), set()
                         if hint:
                             refusal_nudged = file_nudged = True
                             # live 28/11/2026: « fais un graphe de la natalité » spent its steps on searches, then

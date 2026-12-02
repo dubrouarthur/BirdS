@@ -113,6 +113,39 @@ TOOL_FREE_NUDGE = (
     "tools. If you declined for a safety or legal reason, keep that answer as it is."
 )
 
+_TRANSLATE = re.compile(r"\b(?:tradui[st]\w*|traduction|translat\w*)\b", re.I)
+_LANG_NAMES = {"en": "English", "fr": "French"}
+
+
+def task_nudge(request: str) -> str:
+    """The reminder after a refused tool-free task. A translation gets a direct order naming the language (live
+    02/12/2026, web app at the « colibri » level: the general reminder was refused twice, « Donnez-moi le texte »;
+    « translate the text of the user's message into English now » was done 2/2)."""
+    if not _TRANSLATE.search(request or ""):
+        return TOOL_FREE_NUDGE
+    from birds.harness import facts
+
+    into = _LANG_NAMES.get(facts.translation_target(request), "the language the user asked for")
+    text = _to_translate(request)
+    if not text:
+        return (f"No tool and no web access is needed: the text to translate is in the user's message. Answer now "
+                f"with its translation into {into} only.")
+    # the text itself, quoted again: live, « the text is in the user's message » was refused (« donnez-moi le
+    # texte »), the text quoted was translated 3/3
+    return f"No tool and no web access is needed. Text to translate: « {text} ». Answer now with its translation into {into} only."
+
+
+_QUOTED = re.compile(r"«\s*(?P<a>[^»]{2,})»|“(?P<b>[^”]{2,})”|\"(?P<c>[^\"]{2,})\"")
+
+
+def _to_translate(request: str) -> str:
+    """The text a translation request gives: the quoted part, else what follows the first colon."""
+    t = request or ""
+    m = _QUOTED.search(t)
+    got = (m.group("a") or m.group("b") or m.group("c")) if m else (t.split(":", 1)[1] if ":" in t else "")
+    return " ".join(got.split())[:600].strip()
+
+
 # what each tool lets Bird do, for the nudge (the model reads which ones were offered, then decides)
 _CAN = {
     "make_chart": "make_chart draws a chart from figures you have (from a tool result or the user's message)",

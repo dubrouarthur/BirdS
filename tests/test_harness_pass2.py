@@ -122,7 +122,9 @@ def test_a_refused_translation_is_done_never_translated_itself(tmp_path):
     agent, llm = make(tmp_path, outs)
     run = agent.run("Traduis en anglais : « Je serai en retard de dix minutes, désolé. »", lang="fr")
     hint = tools_said(llm, 1)[-1]["content"]
-    assert hint == refusal.TOOL_FREE_NUDGE and "web_search" not in hint
+    assert hint == refusal.task_nudge("Traduis en anglais : « Je serai en retard de dix minutes, désolé. »")
+    assert "web_search" not in hint
+    assert "into English" in hint
     assert run.answer == "I'll be ten minutes late, sorry." and len(llm.prompts) == 2
 
 
@@ -131,7 +133,8 @@ def test_a_second_refusal_gets_the_capability_reminder_not_the_language_one(tmp_
     agent, llm = make(tmp_path, [refused, refused, "I'll be ten minutes late, sorry."])
     agent.run("Traduis en anglais : « Je serai en retard de dix minutes, désolé. »", lang="fr")
     second = tools_said(llm, 2)[-1]["content"]
-    assert refusal.TOOL_FREE_NUDGE in second and "translation into English" not in second
+    assert refusal.task_nudge("Traduis en anglais : « Je serai en retard de dix minutes, désolé. »") in second
+    assert "asked for a translation into English" not in second
 
 
 # ---------------------------------------------------------------- 4. a web search the turn does not need
@@ -399,7 +402,7 @@ def test_a_chart_refusal_with_a_writing_word_names_make_chart(tmp_path):
     run = agent.run("Fais un graphique des ventes : janvier 120, février 135, mars 150, et écris un commentaire",
                     lang="fr")
     hints = [m["content"] for m in tools_said(llm, 1)]
-    assert refusal.TOOL_FREE_NUDGE not in hints
+    assert refusal.TOOL_FREE_NUDGE not in hints and not any("No tool and no web" in h for h in hints)
     assert run.charts and any("make_chart" in h for h in hints)
 
 
@@ -479,3 +482,20 @@ def test_a_draft_called_on_a_translation_gets_no_card(tmp_path):
     assert not run.drafts and not run.steps and run.answer == "I will be ten minutes late, sorry."
     assert tools_said(llm, 1)[-1]["content"] == turnchecks.no_draft_translation("en")
     assert "into English" in turnchecks.no_draft_translation("en")
+
+
+def test_a_refused_rewording_keeps_the_general_reminder():
+    assert refusal.task_nudge("Reformule plus poliment : « envoie-moi le rapport »") == refusal.TOOL_FREE_NUDGE
+    assert "into French" in refusal.task_nudge("Translate into French: « see you »")
+
+
+@pytest.mark.parametrize("ask, text", [
+    ("Traduis en anglais : « Je serai en retard. »", "Je serai en retard."),
+    ("Traduis en anglais : je ne pourrai pas venir demain", "je ne pourrai pas venir demain"),
+    ('Translate into French: "see you tomorrow"', "see you tomorrow"),
+])  # fmt: skip
+def test_the_translation_reminder_quotes_the_text_again(ask, text):
+    # live 02/12/2026 (web app, « colibri »): « the text is in the user's message » was refused again (« donnez-moi le
+    # texte »); the text quoted in the reminder was translated 3/3
+    hint = refusal.task_nudge(ask)
+    assert f"« {text} »" in hint and ("into English" in hint or "into French" in hint)
