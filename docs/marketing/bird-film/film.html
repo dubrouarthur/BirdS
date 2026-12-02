@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bird, le film</title>
+<!-- The film's compositor: render.js opens this page at the output size (?fmt=16x9|4x5|9x16) and calls
+     window.seek(frame) for every frame. App shots show the real captures (capture.js) through a camera;
+     title cards are drawn here in Bird's design system. Nothing in the app frames is redrawn. -->
+<style>
+@font-face { font-family: "Jakarta"; src: url("../../../birds/web/static/type/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; }
+@font-face { font-family: "Jakarta"; src: url("../../../birds/web/static/type/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 200 800; unicode-range: U+0100-024F, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "DM Sans"; src: url("../../../birds/web/static/type/dm-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 100 1000; }
+@font-face { font-family: "DM Sans"; src: url("../../../birds/web/static/type/dm-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 100 1000; unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20CF; }
+:root {
+  --paper: #FAFAFC; --ink: #0D0D10; --cobalt: #1D4ED8; --obs: #0D0D10; --obs2: #141418; --azure: #93C5FD;
+  --muted: #5B5B66; --line: #E4E4EA; --u: 1px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--obs); }
+body { font-family: "DM Sans", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+#stage { position: absolute; inset: 0; overflow: hidden; }
+.layer { position: absolute; inset: 0; will-change: opacity, transform; }
+
+/* ------------------------------------------------------------------ app shots */
+.app { background: radial-gradient(120% 90% at 100% 0%, rgba(29,78,216,.075), rgba(29,78,216,0) 55%),
+                   radial-gradient(90% 70% at 0% 100%, rgba(147,197,253,.16), rgba(147,197,253,0) 60%), var(--paper); }
+.panel { position: absolute; overflow: hidden; background: #F9F9FB; border-radius: calc(22 * var(--u));
+  box-shadow: 0 calc(40 * var(--u)) calc(90 * var(--u)) calc(-30 * var(--u)) rgba(13,13,16,.30),
+              0 calc(6 * var(--u)) calc(18 * var(--u)) rgba(13,13,16,.06), 0 0 0 1px rgba(13,13,16,.07); }
+.panel img { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; transform-origin: 0 0; }
+.ptr { position: absolute; left: 0; top: 0; width: 26px; height: 26px; transform-origin: 3px 2px; z-index: 2; }
+.ptr svg { position: absolute; inset: 0; filter: drop-shadow(0 1.5px 2.5px rgba(0,0,0,.3)); }
+.ptr .ring { position: absolute; left: -15px; top: -16px; width: 36px; height: 36px; border-radius: 50%; background: rgba(29,78,216,.28); opacity: 0; }
+.cap { position: absolute; }
+.eyebrow { font: 600 calc(19 * var(--u)) / 1.2 "DM Sans"; color: var(--cobalt); letter-spacing: .01em;
+  display: flex; align-items: center; gap: calc(10 * var(--u)); }
+.eyebrow .num { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 500; }
+.eyebrow .bar { width: calc(26 * var(--u)); height: calc(3 * var(--u)); border-radius: 3px; background: var(--cobalt); }
+.title { font: 750 calc(54 * var(--u)) / 1.06 "Jakarta"; letter-spacing: -.025em; margin-top: calc(18 * var(--u)); text-wrap: balance; }
+.title em { font-style: normal; color: var(--cobalt); }
+.stop { margin-left: -.09em; }
+.w { display: inline-block; will-change: transform, opacity; white-space: nowrap; }
+.note { position: absolute; font: 500 calc(20 * var(--u)) / 1.3 "DM Sans"; color: var(--muted); display: flex; align-items: center; gap: calc(8 * var(--u)); }
+.note::before { content: ""; width: calc(9 * var(--u)); height: calc(9 * var(--u)); border-radius: 50%; background: #9CA3AF; }
+.extra { display: block; margin-top: calc(4 * var(--u)); }
+
+/* ------------------------------------------------------------------ cards */
+.card { background: var(--obs); color: #fff; display: flex; align-items: center; justify-content: center; text-align: center; }
+.card .glow { position: absolute; inset: -20%; background:
+  radial-gradient(40% 35% at 70% 30%, rgba(29,78,216,.42), rgba(29,78,216,0) 70%),
+  radial-gradient(35% 30% at 25% 75%, rgba(147,197,253,.16), rgba(147,197,253,0) 70%); }
+.card .inner { position: relative; width: 86%; }
+.mark { display: inline-block; color: #fff; }
+.mark svg { display: block; width: 100%; height: auto; }
+.k-eyebrow { font: 600 calc(22 * var(--u)) / 1.2 "DM Sans"; color: var(--azure); letter-spacing: .02em; }
+.k-big { font: 760 calc(96 * var(--u)) / 1.02 "Jakarta"; letter-spacing: -.035em; margin-top: calc(22 * var(--u)); text-wrap: balance; }
+.card em { font-style: normal; color: var(--azure); }
+.k-mid { font: 700 calc(62 * var(--u)) / 1.08 "Jakarta"; letter-spacing: -.03em; margin-top: calc(18 * var(--u)); text-wrap: balance; }
+.k-sub { font: 450 calc(27 * var(--u)) / 1.4 "DM Sans"; color: rgba(255,255,255,.78); margin: calc(26 * var(--u)) auto 0; max-width: calc(980 * var(--u)); text-wrap: balance; }
+.k-sub b { color: #fff; font-weight: 650; }
+.k-foot { position: absolute; left: 6%; right: 6%; bottom: var(--fb, calc(46 * var(--u))); font: 450 calc(18 * var(--u)) / 1.45 "DM Sans"; color: rgba(255,255,255,.62); text-wrap: balance; }
+.k-row { display: flex; justify-content: center; flex-wrap: wrap; gap: calc(14 * var(--u)); margin-top: calc(40 * var(--u)); }
+.k-chip { display: inline-flex; align-items: center; gap: calc(12 * var(--u)); padding: calc(14 * var(--u)) calc(22 * var(--u));
+  border-radius: 999px; background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14);
+  font: 600 calc(25 * var(--u)) / 1 "DM Sans"; color: #fff; }
+.k-chip svg { width: calc(30 * var(--u)); height: calc(30 * var(--u)); color: var(--azure); }
+.k-url { font: 700 calc(34 * var(--u)) / 1 "Jakarta"; letter-spacing: -.01em; color: #fff; margin-top: calc(44 * var(--u)); }
+.k-url span { color: var(--azure); }
+.k-made { display: inline-flex; align-items: center; gap: calc(10 * var(--u)); margin-top: calc(22 * var(--u)); font: 600 calc(19 * var(--u)) / 1 "DM Sans"; color: rgba(255,255,255,.72); }
+.k-made i { display: inline-block; width: calc(26 * var(--u)); height: calc(17 * var(--u)); border-radius: 3px; overflow: hidden;
+  background: linear-gradient(90deg, #2B50C8 0 33.3%, #fff 33.3% 66.6%, #E1373E 66.6%); box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+.k-word { font: 760 calc(64 * var(--u)) / 1 "Jakarta"; letter-spacing: -.035em; }
+.k-credit { position: absolute; left: 0; right: 0; bottom: calc(34 * var(--u)); font: 450 calc(13 * var(--u)) / 1.4 "DM Sans"; color: rgba(255,255,255,.42); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="edit.js"></script>
+<script>
+(() => {
+  const FORMATS = {
+    "16x9": { W: 1920, H: 1080, u: 1,
+      panel: { x: 640, y: 92, w: 1200, h: 896 }, cap: { x: 100, y: 0, w: 480, align: "left", vcenter: true },
+      note: { x: 100, y: 1012 } },
+    "4x5": { W: 1080, H: 1350, u: 1.12,
+      panel: { x: 48, y: 340, w: 984, h: 870 }, cap: { x: 60, y: 92, w: 960, align: "left" },
+      note: { x: 60, y: 1240 } },
+    "9x16": { W: 1080, H: 1920, u: 1.3,
+      panel: { x: 40, y: 580, w: 1000, h: 885 }, cap: { x: 56, y: 236, w: 968, align: "left" },
+      note: { x: 56, y: 1500 } },
+  };
+  const q = new URLSearchParams(location.search);
+  const FMT = q.get("fmt") || "16x9";
+  const F = FORMATS[FMT];
+  const FPS = 30;
+  const stage = document.getElementById("stage");
+  document.documentElement.style.setProperty("--u", F.u + "px");
+  // 9:16: the notes stay above the bottom band that Stories / Reels cover with their own controls
+  if (FMT === "9x16") document.documentElement.style.setProperty("--fb", "300px");
+  stage.style.width = F.W + "px";
+  stage.style.height = F.H + "px";
+
+  const LOGO = '<svg viewBox="0 0 64 56" aria-hidden="true"><g fill="currentColor">' +
+    '<path class="lb" d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.1-3.4 5.7-6.9 7.4C38 45.2 22 49.5 5 49z"/>' +
+    '<path class="lw1" d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.9 1.3 4.3 3.3 8.2 6.8 11.3z"/>' +
+    '<path class="lw2" d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>';
+  const ICON = {
+    sun: '<svg viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="7"/><path d="M24 7v4M24 37v4M7 24h4M37 24h4M12 12l2.8 2.8M33.2 33.2L36 36M12 36l2.8-2.8M33.2 14.8L36 12"/></g></svg>',
+    water: '<svg viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M24 6c5 6.2 8 10.4 8 14.2a8 8 0 0 1-16 0C16 16.4 19 12.2 24 6z"/><path d="M6 35c3.2-2.6 6.3-2.6 9.5 0s6.3 2.6 9.5 0 6.3-2.6 9.5 0 6.3 2.6 9.5 0"/></g></svg>',
+    wind: '<svg viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="18" r="2.4"/><path d="M24 15.6V4.5M26.1 19.2l9.6 5.6M21.9 19.2l-9.6 5.6"/><path d="M24 20.4V43M17 43h14"/></g></svg>',
+    home: '<svg viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="10" y="7" width="28" height="34" rx="3.5"/><path d="M10 18.5h28M10 29.5h28"/><path d="M23 12.8h9M23 23.8h9M23 35h9"/></g></svg>',
+    cloud: '<svg viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 37h20a8.5 8.5 0 0 0 .9-17A11.5 11.5 0 0 0 13.6 22.6 7.3 7.3 0 0 0 14.5 37z"/></g></svg>',
+  };
+
+  // ---------------------------------------------------------------- helpers
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const easeOut = (x) => 1 - Math.pow(1 - clamp(x), 3);
+  const easeInOut = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+  const easeExpo = (x) => { x = clamp(x); return x === 1 ? 1 : 1 - Math.pow(2, -10 * x); };
+  const lerp = (a, b, p) => a + (b - a) * p;
+  // each word in its own span (for the rise-in), <em> kept, <br> kept as a line break
+  const words = (html) =>
+    html.split("<br>").map((line) => line.split(/(<em>.*?<\/em>)/).map((seg) => {
+      const em = seg.startsWith("<em>");
+      const txt = em ? seg.slice(4, -5) : seg;
+      // the display face sets its full stop and comma wide (« faut . »): they are drawn closer to its word
+      const stop = (w) => w.replace(/([^.,\s])([.,])$/, '$1<span class="stop">$2</span>');
+      return txt.split(/( +)/).map((w) => (!w.trim() ? w : `<span class="w">${em ? `<em>${stop(w)}</em>` : stop(w)}</span>`)).join("");
+    }).join("")).join("<br>");
+  // fit a focus rect (CSS px of the capture) to the panel's aspect, no closer than `minW` CSS px wide
+  // `band` [top, bottom]: the chat column's free band (between the top bar and the dock, recorded by capture.js);
+  // the view stays inside it, closer in if it must, so no bar or composer is ever cut in half
+  function fit(r, aspect, minW, band) {
+    let [x, y, w, h] = r;
+    const cx = x + w / 2, cy = y + h / 2;
+    if (w / h > aspect) h = w / aspect; else w = h * aspect;
+    if (w < minW) { w = minW; h = w / aspect; }
+    if (band && h > band[1] - band[0]) { h = band[1] - band[0]; w = h * aspect; }
+    x = cx - w / 2; y = cy - h / 2;
+    x = w <= 1440 ? clamp(x, 0, 1440 - w) : (1440 - w) / 2;
+    if (band) y = clamp(y, band[0], band[1] - h);
+    else y = h <= 900 ? clamp(y, 0, 900 - h) : (900 - h) / 2;
+    return [x, y, w, h];
+  }
+  function camAt(keys, t, aspect, minW, band) {
+    const ks = keys.map((k) => ({ ...k, f: fit(k.r, aspect, k.minW || minW, k.band ? band : null) }));
+    let cur = ks[0].f;
+    for (let i = 1; i < ks.length; i++) {
+      const k = ks[i], d = k.d ?? 0.9;
+      if (t <= k.t - d) break;
+      const p = easeInOut((t - (k.t - d)) / d);
+      cur = cur.map((v, j) => lerp(v, k.f[j], p));
+    }
+    return cur;
+  }
+  // shot time -> capture time: piecewise linear through [shotT, capT] pairs, held at both ends
+  function capTime(map, t) {
+    if (t <= map[0][0]) return map[0][1];
+    for (let i = 1; i < map.length; i++) {
+      if (t <= map[i][0]) {
+        const [t0, c0] = map[i - 1], [t1, c1] = map[i];
+        return lerp(c0, c1, (t - t0) / (t1 - t0));
+      }
+    }
+    return map[map.length - 1][1] + (t - map[map.length - 1][0]) * (map.hold ?? 1);
+  }
+
+  // ---------------------------------------------------------------- builders
+  function buildApp(shot) {
+    const el = document.createElement("div");
+    el.className = "layer app";
+    const p = F.panel;
+    const cap = document.createElement("div");
+    cap.className = "cap";
+    cap.style.left = F.cap.x + "px";
+    cap.style.width = F.cap.w + "px";
+    cap.innerHTML = `<p class="eyebrow"><span class="bar"></span><span>${shot.eyebrow}</span></p><h2 class="title">${words(shot.title)}</h2>`;
+    el.appendChild(cap);
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    Object.assign(panel.style, { left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px", background: shot.bg || "#F9F9FB" });
+    const img = document.createElement("img");
+    img.decoding = "sync";
+    panel.appendChild(img);
+    // the pointer, at the recorded positions of the real mouse events (capture.js)
+    const ptr = document.createElement("div");
+    ptr.className = "ptr";
+    ptr.innerHTML = '<span class="ring"></span><svg viewBox="0 0 26 26"><path d="M3 2.5v19.2l5.1-4.9 3.3 7.4 3.4-1.5-3.3-7.3 7.1-.3z" ' +
+      'fill="#0D0D10" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+    panel.appendChild(ptr);
+    el.appendChild(panel);
+    const note = document.createElement("p");
+    note.className = "note";
+    note.style.left = F.note.x + "px";
+    note.style.top = F.note.y + "px";
+    note.textContent = "Interface réelle · scénario de démonstration" + (shot.note ? " · " + shot.note : "");
+    el.appendChild(note);
+    stage.appendChild(el);
+    // vertical centring of the caption beside the panel (16:9), else top
+    if (F.cap.vcenter) cap.style.top = p.y + p.h / 2 - cap.offsetHeight / 2 + "px";
+    else cap.style.top = F.cap.y + "px";
+    return { el, img, panel, cap, ptr, ring: ptr.querySelector(".ring"), ws: [...cap.querySelectorAll(".w")], eb: cap.querySelector(".eyebrow") };
+  }
+  function buildCard(shot) {
+    const el = document.createElement("div");
+    el.className = "layer card";
+    el.innerHTML = `<div class="glow"></div><div class="inner">${CARDS[shot.card]()}</div>${shot.foot ? `<p class="k-foot">${shot.foot}</p>` : ""}`;
+    stage.appendChild(el);
+    return { el, parts: [...el.querySelectorAll("[data-in]")], ws: [...el.querySelectorAll(".w")] };
+  }
+  const markSize = { "16x9": 150, "4x5": 150, "9x16": 170 }[FMT];
+  const CARDS = {
+    mission: () => `<span class="mark" data-in="0" style="width:${markSize * 0.85}px">${LOGO}</span>
+      <p class="k-big" data-words>${words(FMT === "9x16" ? "On change le monde,<br><em>une étape</em><br><em>à la fois.</em>"
+        : "On change le monde,<br><em>une étape à la fois.</em>")}</p>`,
+    // no figure: per-request energy estimates are off the site and the films (site/README.md, 2 December 2026)
+    footprint: () => `<p class="k-eyebrow" data-in="0.1">Sobriété</p>
+      <p class="k-mid" data-words>${words("Bird consomme <em>moins d’énergie.</em>")}</p>
+      <p class="k-sub" data-in="0.75">Un petit modèle calcule moins à chaque mot.<br>Et chaque réponse affiche dans Bird <b>une estimation de ce qu’elle a coûté.</b></p>`,
+    anywhere: () => `<p class="k-eyebrow" data-in="0.1">Liberté</p>
+      <p class="k-mid" data-words>${words("Léger par nature, Bird s’installe <em>là où l’énergie vous convient.</em>")}</p>
+      <div class="k-row">${[["sun", "Solaire"], ["water", "Hydraulique"], ["wind", "Éolien"], ["home", "Chez vous"], ["cloud", "Le cloud de votre choix"]]
+        .map(([i, l], k) => `<span class="k-chip" data-in="${0.75 + k * 0.12}">${ICON[i]}${l}</span>`).join("")}</div>`,
+    end: () => `<span class="mark" data-in="0" style="width:${markSize}px">${LOGO}</span>
+      <p class="k-word" data-in="0.15" style="margin-top:calc(18 * var(--u))">Bird</p>
+      <p class="k-mid" data-words style="margin-top:calc(34 * var(--u))">${words("Rapprocher la puissance <em>du besoin.</em>")}</p>
+      <p class="k-url" data-in="1.1">askbird<span>.io</span></p>
+      <p class="k-made" data-in="1.3"><i></i>Conçu en France</p>`,
+  };
+
+  // ---------------------------------------------------------------- the timeline
+  const SHOTS = window.EDIT.shots;
+  const TR = window.EDIT.transition; // seconds of overlap between two shots
+  const built = new Map();
+  const get = (s) => {
+    if (!built.has(s)) built.set(s, s.type === "app" ? buildApp(s) : buildCard(s));
+    return built.get(s);
+  };
+  window.DURATION = window.EDIT.duration;
+  window.FRAMES = Math.round(window.EDIT.duration * FPS);
+
+  function animWords(ws, t, t0 = 0.12, step = 0.045, rise = 26) {
+    ws.forEach((w, i) => {
+      const p = easeExpo((t - t0 - i * step) / 0.55);
+      w.style.opacity = p;
+      w.style.transform = `translateY(${(1 - p) * rise * F.u}px)`;
+    });
+  }
+
+  async function renderApp(s, L, t) {
+    const meta = window.META[s.scene];
+    const ct = capTime(s.map, t);
+    const fi = clamp(Math.round(ct * FPS) + 1, 1, meta.frames);
+    const src = `${window.WORK}/cap/${s.scene}/${String(fi).padStart(5, "0")}.jpg`;
+    if (L.img.dataset.src !== src) {
+      L.img.dataset.src = src;
+      L.img.src = src;
+      await L.img.decode().catch(() => {});
+    }
+    const p = F.panel;
+    const keys = (s.cam && (s.cam[FMT] || s.cam.all)) || [{ t: 0, r: [0, 0, 1440, 900] }];
+    const minW = { "16x9": 640, "4x5": 520, "9x16": 470 }[FMT];
+    const band = (meta.marks.band && meta.marks.band.rect) || [57, 770];
+    const [cx, cy, cw] = camAt(keys, t, p.w / p.h, minW, band);
+    const sc = p.w / cw;
+    L.img.style.transform = `scale(${sc}) translate(${-cx}px, ${-cy}px)`;
+    if (s.bgAfter != null) L.panel.style.background = t >= s.bgAfter + 0.2 ? (s.darkBg || "#0B0F19") : s.bg || "#F9F9FB";
+    const c = meta.cursor && meta.cursor[fi - 1];
+    if (c && !s.noPointer) {
+      const k = Math.min(1.45, Math.max(1, sc)); // the pointer grows a little less than the zoom
+      L.ptr.style.display = "";
+      L.ptr.style.transform = `translate(${(c[0] - cx) * sc - 3 * k}px, ${(c[1] - cy) * sc - 2 * k}px) scale(${k})`;
+      const since = Math.min(...(meta.clicks || []).map((f) => (fi >= f ? fi - f : 1e9)));
+      const r = since < 14 ? since / 14 : 1;
+      L.ring.style.opacity = since < 14 ? (1 - r) * 0.9 : 0;
+      L.ring.style.transform = `scale(${0.3 + r * 1.1})`;
+    } else L.ptr.style.display = "none";
+    // caption
+    const e = easeExpo((t - 0.05) / 0.5);
+    L.eb.style.opacity = e;
+    L.eb.style.transform = `translateY(${(1 - e) * 14 * F.u}px)`;
+    animWords(L.ws, t);
+    // panel entrance (only when the previous shot was a card)
+    if (s.enter) {
+      const k = easeExpo(t / 0.7);
+      L.panel.style.transform = `translateY(${(1 - k) * 60 * F.u}px) scale(${0.96 + 0.04 * k})`;
+    }
+  }
+  function renderCard(s, L, t) {
+    if (s.settled) {
+      L.el.querySelector(".inner").style.transform = `scale(${1 + 0.035 * easeInOut(t / (s.end - s.start))})`;
+      t += 10; // every part already in place on the first frame (the thumbnail)
+    }
+    L.parts.forEach((el) => {
+      const d = parseFloat(el.dataset.in);
+      const p = easeExpo((t - d) / 0.7);
+      el.style.opacity = p;
+      el.style.transform = `translateY(${(1 - p) * 22 * F.u}px)`;
+    });
+    animWords(L.ws, t, s.wordsAt ?? 0.3, 0.06, 34);
+    // the logo: a gentle wing beat as it settles
+    const m = L.el.querySelector(".mark svg");
+    if (m) {
+      const k = easeExpo(t / 1.1);
+      m.style.transform = `translateY(${(1 - k) * 18 * F.u}px) rotate(${(1 - k) * -8}deg)`;
+      const w1 = L.el.querySelector(".lw1"), w2 = L.el.querySelector(".lw2");
+      const beat = Math.sin(clamp(t / 1.0) * Math.PI * 2) * (1 - clamp(t / 1.0)) * 12;
+      for (const w of [w1, w2]) { w.style.transformOrigin = "42px 31px"; w.style.transform = `rotate(${beat}deg)`; }
+    }
+  }
+
+  // a shot marked `cut` comes in on its downbeat with no crossfade (and the shot before it leaves then)
+  SHOTS.forEach((s, i) => { s.cutOut = !!(SHOTS[i + 1] && SHOTS[i + 1].cut); });
+  window.seek = async (frame) => {
+    const t = frame / FPS;
+    const active = [];
+    for (const s of SHOTS) {
+      if (t >= s.start - (s.cut ? 0 : TR / 2) && t < s.end + (s.cutOut ? 0 : TR / 2)) active.push(s);
+    }
+    for (const [s, L] of built) if (!active.includes(s)) L.el.style.display = "none";
+    for (const s of active) {
+      const L = get(s);
+      L.el.style.display = "";
+      const lt = t - s.start;
+      if (s.type === "app") await renderApp(s, L, Math.max(0, lt));
+      else renderCard(s, L, Math.max(0, lt));
+      // transitions: the incoming shot fades and rises in over TR around its start; the outgoing one just sits below
+      // the outgoing shot stays whole and still underneath (no shrink: it would show the stage's edge at the cut)
+      const pin = s.start === 0 || s.cut ? 1 : easeInOut((t - (s.start - TR / 2)) / TR);
+      L.el.style.opacity = s.end >= window.DURATION ? pin * (1 - easeInOut((t - (window.DURATION - 0.6)) / 0.6)) : pin;
+      L.el.style.zIndex = String(SHOTS.indexOf(s));
+      L.el.style.transform = pin >= 1 ? "none" : `translateY(${(1 - pin) * 26 * F.u}px)`;
+    }
+    return active.length;
+  };
+  window.ready = document.fonts.ready.then(() => true);
+})();
+</script>
+</body>
+</html>
