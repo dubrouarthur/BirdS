@@ -1420,7 +1420,11 @@ def test_draft_email_result_says_bird_cannot_send_and_keeps_names_apart():
 
     c = Context(config=Config(workspace=Path(".")), http=None)
     r = draft_email({"to": ["Marc Petit"], "subject": "Point", "body": "Bonjour Marc"}, c)
+    assert "n'envoie pas" in r and "Brouillon enregistré" in r and "Marc Petit" in r
+    c.lang = "en"
+    r = draft_email({"to": ["Marc Petit"], "subject": "Point", "body": "Hi Marc"}, c)
     assert "cannot send" in r and "Draft saved" in r and "Marc Petit" in r
+    c.drafts.pop()
     assert c.drafts[0]["to"] == [] and c.drafts[0]["to_hint"] == "Marc Petit"
     c.request = "Écris à Marc (marc@example.org) et à a@example.org"  # addresses the user gave are kept
     draft_email({"to": ["Marc <marc@example.org>", "a@example.org"], "subject": "s", "body": "b"}, c)
