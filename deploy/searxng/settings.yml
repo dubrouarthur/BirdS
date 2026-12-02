@@ -1,21 +1,25 @@
 # SearXNG tuned for Bird: a private, JSON-only meta-search behind Bird's server (not a public instance).
-# Engine set measured on 02/12/2026 (Railway logs of the production instance, docs/measures/search-2026-12-02.md):
-# from a cloud IP only Bing, Yahoo and the Wikimedia engines answer (Bing News: empty pages, replaced by Yahoo News); DuckDuckGo (CAPTCHA with suspended_time=0, so
-# retried on every query), Mojeek and Startpage (proof-of-work CAPTCHA, ~4 s lost per query), Qwant (403, and its
-# terms forbid scraping) and the Brave scraper (429 then suspended, removed from keep_only: Bird's fallback engines
-# never name it again) are off. Re-measure with scripts/search_record.py at every image
-# tag change and write the figures in docs/measures/.
+# Engine set measured on 02/12/2026 (40 bench queries per engine and per instance, both regions, Railway forks;
+# docs/measures/searxng-quality-2026-12-02.md). From Railway's cloud IPs Bing, and Yahoo which serves Bing's index,
+# answer HTTP 200 with results unrelated to the query (« taux du livret A » → Steam): they stay as a low-weight net
+# only. Google CSE (good@5 38/40) leads, Seznam (no block, slower) backs it up; Wikidata (timeouts then 429 on ~80 %
+# of queries, +2.5 s on p90) is out. DuckDuckGo (CAPTCHA), the Google scraper (blocked under 80 queries), the Brave
+# scraper (429), Qwant (403, and its terms forbid scraping), Mojeek and Startpage (not in the image) are off.
+# Yandex answers everything but sends the queries to Russia: off by choice. Re-measure with scripts/searxng_bench.py
+# at every image tag change and write the figures in docs/measures/.
 # Secrets come from Railway variables (SEARXNG_SECRET, BRAVE_API_KEY): never commit one here.
 
 use_default_settings:
   engines:
     # only these engines exist on the instance: fewer useless calls, faster answers
     keep_only:
+      - google cse
+      - seznam
       - bing
       - yahoo
       - braveapi
       - wikipedia
-      - wikidata
+      - bing news
       - yahoo news
       - wikinews
       - wikicommons.images
@@ -73,13 +77,28 @@ outgoing:
 
 engines:
   # ---- general web
+  # Google's Programmable Search (CSE) page: good@5 38-39/40, p50 0.4 s, in both regions. Limit seen: HTTP 429 after
+  # ~100-120 queries per IP within 10 min, so SearXNG suspends it (SearxEngineTooManyRequests, 300 s) and Seznam
+  # and Bing answer meanwhile. Not an official API: a product decision to review with Google's terms.
+  - name: google cse
+    inactive: false
+    disabled: false
+    weight: 1.5
+    timeout: 2.0
+  # Seznam (Czech index, French results fine): 40/40, never blocked, but p50 1-1.8 s
+  - name: seznam
+    inactive: false
+    disabled: false
+    weight: 1.0
+    timeout: 2.5
+  # Bing and Yahoo: off-topic answers from cloud IPs (HTTP 200, so never suspended); low weight, a net only
   - name: bing
     disabled: false
-    weight: 1.2
+    weight: 0.5
     timeout: 2.0
   - name: yahoo
     disabled: false
-    weight: 0.9
+    weight: 0.3
     timeout: 2.0
   - name: braveapi
     # Brave's official API (licensed, needs BRAVE_API_KEY). Off by default: Bird already asks Brave's API itself
@@ -93,11 +112,11 @@ engines:
   # ---- reference
   - name: wikipedia
     disabled: false
-  - name: wikidata
+  # ---- news (Bird asks without time_range: with « day » Bing News fails to parse and Yahoo News is skipped)
+  # Bing News: 14/15 on both instances (02/12/2026, 20:40 UTC), French outlets; one « Document is empty » at 17:07
+  - name: bing news
     disabled: false
-  # ---- news
-  # Bing News answers an empty page from Railway's cloud IPs (« Document is empty » on every query, both instances,
-  # Railway logs 02/12/2026): out of keep_only. Yahoo News takes its place.
+    timeout: 2.0
   - name: yahoo news
     inactive: false  # inactive upstream: without this line the engine is not even loaded
     disabled: false
