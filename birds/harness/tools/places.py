@@ -10,7 +10,7 @@ import re
 import unicodedata
 from urllib.parse import quote
 
-from birds.harness import geo
+from birds.harness import geo, toolcache
 from birds.harness.guard import ToolError
 from birds.harness.intents import KINDS
 
@@ -68,6 +68,7 @@ TYPES = {
     "bakery": {"bakery", "pastry"},
     "pharmacy": {"pharmacy", "chemist"},
     "restaurant": {"restaurant", "fast_food", "food_court", "pizza", "cafe"},
+    "pizza": {"restaurant", "fast_food", "food_court", "pizza"},
     "hospital": {"hospital", "clinic"},
     "train station": {"station", "train_station", "halt", "stop"},
     "subway station": {"subway", "station", "subway_entrance"},
@@ -149,7 +150,24 @@ def category(query: str) -> tuple[str, str] | None:
 
 
 def _radii(anchor: geo.Place) -> tuple[int, ...]:
-    return TOWN_RADII if (anchor.kind or "").lower() in TOWN_KINDS else SPOT_RADII
+    # a shared position is rounded to ≈ 1 km (brief-place.js): searched like a town, never like a precise spot
+    return TOWN_RADII if (anchor.kind or "").lower() in TOWN_KINDS | {"position"} else SPOT_RADII
+
+
+# never a place of a kind (« pizza » around a town): a town, a cemetery, a road, a river, an area of land
+NOT_POI_KINDS = TOWN_KINDS | {"cemetery", "grave_yard", "county", "state", "region", "country", "island", "islet",
+                              "locality", "isolated_dwelling", "farm", "allotments"}  # fmt: skip
+NOT_POI_CLASSES = {"place", "boundary", "landuse", "natural", "highway", "waterway", "railway", "route"}
+
+
+def is_poi(p: geo.Place, want: set[str] | None = None) -> bool:
+    """A hit is a place of the kind asked: its OSM type is one of ``want`` (TYPES) when the kind lists them, else
+    any shop, amenity or venue that is not a town, a cemetery, a road or an area of land merely named like the ask
+    (production, 02/12/2026: « Pizza — village », « PIZZA — cemetery »)."""
+    kind, cls = (p.kind or "").lower(), (p.category or "").lower()
+    if want:
+        return kind in want
+    return kind not in NOT_POI_KINDS and cls not in NOT_POI_CLASSES
 
 
 def _anchor(hits: list[geo.Place], lang: str, asked: str = "") -> geo.Place | None:
@@ -594,6 +612,63 @@ KIND_WORDS_EN = (("pizza", "Pizzerias"), ("restaurant", "Restaurants"), ("bakery
                  ("bank", "Banks"), ("atm", "Cash machines"), ("post office", "Post offices"))  # fmt: skip
 
 
+ASK_WHERE = {  # a kind of place with no centre (owner's report, 02/12/2026): one short question, never a world search
+    "fr": "Aucun lieu n'est donné et Bird ne connaît pas la position de l'utilisateur : rien n'a été cherché (une "
+    "recherche « {q} » sans centre trouverait des lieux du même nom n'importe où dans le monde). Demande en une "
+    "phrase courte dans quelle ville, quel quartier ou près de quelle adresse chercher ; une carte sous ta réponse "
+    "propose « Utiliser ma position ». Ne propose aucun lieu et ne dis pas « près de chez vous ».",
+    "en": "No place is given and Bird does not know where the user is: nothing was searched (a search for '{q}' with "
+    "no centre would find places of that name anywhere in the world). Ask in one short sentence which town, area or "
+    "address to search near; a card under your answer offers 'Use my location'. Suggest no place and do not say "
+    "'near you'.",
+}
+POSITION_NAME = {"fr": "votre position", "en": "your location"}
+_ME_NEAR = re.compile(
+    r"^(?:(?:ma|my|votre|your|la|the|current|actuelle)\s+)*(?:position|location|localisation|g[ée]oloc\w*)"
+    r"(?:\s+actuelle|\s+(?:de\s+l'utilisateur|of\s+the\s+user))?$|"
+    r"^(?:moi|me|ici|here|chez\s+moi|home|(?:l'|the\s+)?utilisateur|(?:the\s+)?user|current\s+location)$",
+    re.I,
+)
+
+
+def home_centre(ctx, lang: str) -> tuple[geo.Place | None, str]:
+    """The centre the person gave Bird on purpose (server.HomeIn, brief-place.js): a position rounded to ≈ 1 km after
+    a tap on « Utiliser ma position » (sent with that one message only), as (place, ""); « Ma ville », saved by the
+    person, as (None, its name); else (None, "")."""
+    home = getattr(ctx, "home", None)
+    if not isinstance(home, dict):
+        return None, ""
+    lat, lon = home.get("lat"), home.get("lon")
+    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and -90 <= lat <= 90 and -180 <= lon <= 180:
+        name = POSITION_NAME["en" if lang == "en" else "fr"]
+        return geo.Place(name=name, lat=round(float(lat), 2), lon=round(float(lon), 2), kind="position"), ""
+    return None, " ".join(str(home.get("name") or "").split())[:80]
+
+
+def needs_centre(args: dict | None, ctx=None) -> str:
+    """The OSM kind of a find_places call that asks for a kind of place (« pizza », « pharmacie ») with no centre and
+    no place the person gave Bird, else "". Such a call is never run: a name search for « pizza » across the world
+    found a village called Pizza and a cemetery (production, 02/12/2026); the harness asks where instead."""
+    a = args or {}
+    q = " ".join(str(a.get("query") or "").split())
+    near = " ".join(str(a.get("near") or "").split())
+    if not q or ";" in q or (near and not _ME_NEAR.match(near)):
+        return ""
+    cat = category(q)
+    if cat is None:
+        return ""
+    place, city = home_centre(ctx, "fr") if ctx is not None else (None, "")
+    return "" if place is not None or city else cat[0]
+
+
+def ask_widget(kind: str, lang: str, ask: str = "") -> dict:
+    """The « où chercher ? » card (widgets.js renderAskPlace): a town field and « Utiliser ma position ». ``ask`` is
+    the person's own words, sent again with the position when the kind has no plural to write a new ask with."""
+    words = dict(KIND_WORDS_EN if lang == "en" else KIND_WORDS_FR)
+    ask = " ".join(str(ask or "").split())[:160]
+    return {"type": "ask_place", "v": 1, "kind": kind, "kinds": words.get(kind, ""), "lang": lang, "ask": ask}
+
+
 def find_places(args: dict, ctx) -> str:
     if ctx.place_calls >= MAX_PER_RUN:
         raise ToolError("places already shown; answer with them")
@@ -604,6 +679,8 @@ def find_places(args: dict, ctx) -> str:
     # « place Bellecour à Lyon » is « place Bellecour, Lyon »: written whole, Nominatim matched the miniature of
     # France Miniature (Élancourt, 400 km away) named « Place Bellecour à Lyon »
     near = re.sub(r"\s+(?:à|a|in)\s+(?=[A-ZÀ-Ý])", ", ", near)
+    if _ME_NEAR.match(near):
+        near = ""  # « ma position », « moi », « here »: the person's place, never a name to geocode (home_centre)
     if not query:
         raise ToolError("query is empty")
     if getattr(ctx, "attached", False):
@@ -646,7 +723,19 @@ def find_places(args: dict, ctx) -> str:
             if not qualifier and query == "pharmacy" and _QUALIFIERS[0][0].search(said):
                 # « pharmacie de garde à Lyon 3e » called as query « pharmacy »: the user's « de garde » still holds
                 qualifier = "de garde"
-        if near:
+            if not near:
+                # a kind of place needs a centre: the position or « Ma ville » the person gave Bird, else a question
+                # (never a name search across the world: « pizza » found a village called Pizza, 02/12/2026)
+                center, near = home_centre(ctx, lang)
+                if center is None and not near:
+                    ctx.step_info = {"found": 0, "ask_place": query}
+                    widgets = getattr(ctx, "widgets", None)
+                    if isinstance(widgets, list) and not any(
+                        isinstance(w, dict) and w.get("type") == "ask_place" for w in widgets
+                    ):
+                        widgets.append(ask_widget(query, lang, str(getattr(ctx, "request", "") or "")))
+                    return ASK_WHERE[lang].format(q=query)
+        if near and center is None:
             # « aix »: several towns match; the most important one (a city before villages) is the likely meaning;
             # for a kind of place, a town before a wood or a river of the same name, the most populous first
             hits = g.search(near, limit=5, lang=lang)
@@ -660,19 +749,21 @@ def find_places(args: dict, ctx) -> str:
         if center is not None and cat is not None:
             mode = "near"
             radii = _radii(center)
-            places, tag_radius = _by_tags(g, query, center, radii)
-            if len(places) < 3:  # no tag search for this kind, or too few tagged: the names (Nominatim), as before
-                want = TYPES.get(query)
-                try:
-                    named = g.search(PHRASES.get(query, query), near=center, limit=20, lang=lang, radii=radii,
-                                     keep=(lambda p: (p.kind or "").lower() in want) if want else None)  # fmt: skip
-                except ToolError:
-                    if not places:
-                        raise
-                    named = []
-                # the box's corners reach farther than its radius: nothing past the last radius is « near »
-                named = [p for p in named if (p.distance_m or 0) <= radii[-1] * 1.2]
-                places = sorted(places + named, key=lambda p: p.distance_m or 0)
+            # a position the person shared stays in this instance's memory, never in the shared cache (toolcache.py)
+            with toolcache.private(center.kind == "position"):
+                places, tag_radius = _by_tags(g, query, center, radii)
+                if len(places) < 3:  # no tag search for this kind, or too few tagged: the names (Nominatim)
+                    want = TYPES.get(query)
+                    try:
+                        named = g.search(PHRASES.get(query, query), near=center, limit=20, lang=lang, radii=radii,
+                                         keep=lambda p: is_poi(p, want))  # fmt: skip
+                    except ToolError:
+                        if not places:
+                            raise
+                        named = []
+                    # the box's corners reach farther than its radius: nothing past the last radius is « near »
+                    named = [p for p in named if (p.distance_m or 0) <= radii[-1] * 1.2]
+                    places = sorted(places + named, key=lambda p: p.distance_m or 0)
             searched_m = max(tag_radius, radii[-1])
             places = _distinct(places)
             places = _sourced_first(places, ctx)[:MAX_CARDS]
@@ -727,7 +818,8 @@ def find_places(args: dict, ctx) -> str:
         "title": title,
         "center": None
         if center is None
-        else {"name": center.name, "lat": round(center.lat, 6), "lon": round(center.lon, 6)},
+        else {"name": center.name, "lat": round(center.lat, 6), "lon": round(center.lon, 6),
+              **({"position": True} if center.kind == "position" else {})},
         "single_kind": places[0].kind if len(places) == 1 else "",
         "places": cards,
         "attribution": "© OpenStreetMap contributors",
@@ -831,6 +923,16 @@ def find_places(args: dict, ctx) -> str:
     if cited_names:
         lines.append(("Nommés par les pages web lues (cite leur source [n]) : " if lang == "fr"
                       else "Named by the web pages read (cite their source [n]): ") + " ; ".join(cited_names))  # fmt: skip
+    if mode == "near" and center is not None:
+        # « near you » only when the centre is where the person is (owner's report, 02/12/2026)
+        if center.kind == "position":
+            lines.append("Le centre est la position que l'utilisateur a partagée (arrondie à environ 1 km) : tu peux "
+                         "dire « près de vous »." if lang == "fr" else "The centre is the location the user shared "
+                         "(rounded to about 1 km): you may say 'near you'.")  # fmt: skip
+        else:
+            lines.append(f"Ces lieux sont autour de {center.name}, pas de l'utilisateur : ne dis pas « près de "
+                         "vous »." if lang == "fr" else f"These places are around {center.name}, not around the "
+                         "user: do not say 'near you'.")  # fmt: skip
     if qualifier and (note := _qualifier_note(qualifier, lang)):
         lines.append(note)
         ctx.step_info["caveat"] = note

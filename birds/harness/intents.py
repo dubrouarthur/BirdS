@@ -511,6 +511,15 @@ _EDIT_ASK = re.compile(
     r"courrier|facture|devis|contrat|mail|e-mail|email|document|fichier|tableau|slide|diapo)\b",
     re.I,
 )
+# the food or the trade itself, not a place to go (« recette de pizza », « histoire de la pizza », « calories dans
+# une pizza », « pizza recipe »): a known false trigger of find_places on a kind word (router veto, 02/12/2026)
+FOOD_TOPIC = re.compile(
+    r"\b(?:recettes?|recipes?|histoire|history|origines?|origins?|calories?|kcal|ingr[ée]dients?|ingredients?|"
+    r"p[âa]te\s+[àa]|dough|cuisson|cuire|bake|baking|fai(?:re|s)\s+(?:une|des|la|ma)\s+(?:pizza|p[âa]te)|"
+    r"(?:make|making)\s+(?:a\s+)?pizza|po[èe]mes?|poems?|sondages?|polls?|quiz|blagues?|jokes?|"
+    r"(?:est|is)(?:-elle|-il)?\s+(?:it\s+)?(?:italienne?|italian|bonne?|healthy|saine?)|nutrition\w*|r[ée]gime|diet)\b",
+    re.I,
+)
 _WHERE_CUE = re.compile(
     r"\b(?:o[uù]|where|cartes?|maps?|plan\s+d'acc[èe]s|itin[ée]raire|trajet|localise\w*|situe\w*|locate|"
     r"comment\s+(?:aller|venir|se\s+rendre)|how\s+(?:do\s+i\s+|to\s+)?get|directions?|distances?|loin|far|"

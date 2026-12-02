@@ -1,4 +1,5 @@
-// The morning brief's place, privacy first (brief.js, birds/harness/tools/opendata/brief.py). Two things only, both
+// The morning brief's place, privacy first (brief.js, birds/harness/tools/opendata/brief.py; also the centre of a
+// kind of place asked with no place, « Où chercher ? » in tooldown.js, places.py home_centre). Two things only, both
 // chosen by the person, both kept in this browser:
 // - « Ma ville »: a town name saved on purpose (« Retenir Lyon comme ma ville »), sent with the messages so the next
 //   « brief du matin » needs no town; forgotten on « Oublier ma ville »;

@@ -1119,6 +1119,36 @@
     "fr",
     "fr"
    ]
+  },
+  {
+   "id": "owner_pizza",
+   "set": "owner_pizza",
+   "msgs": [
+    "super",
+    "ca va ?",
+    "plutot bien",
+    "il me faut une pizza"
+   ],
+   "expect": [
+    "ui",
+    "fr",
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "owner_pizza_variants",
+   "set": "owner_pizza",
+   "msgs": [
+    "top",
+    "merci",
+    "je veux manger une pizza"
+   ],
+   "expect": [
+    "ui",
+    "fr",
+    "fr"
+   ]
   }
  ]
 }

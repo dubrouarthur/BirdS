@@ -538,6 +538,46 @@ PLACES_RANKED_ROUTER: list[tuple[str, str, str]] = [
     ("best bakery in Toulouse?", "bakery", "Toulouse"),
     ("recommande-moi une pizzeria à Boulogne", "pizza", "Boulogne"),
 ]
+# a kind of place wanted with no place said (owner's report, 02/12/2026: « il me faut une pizza » was looked up as a
+# name across the world). Router family « places_nocentre »: find_places with the kind and NO « near » (never a
+# place made up); the harness then uses the position or « Ma ville » the person gave, else asks where (places.py
+# needs_centre). Worded apart from the training templates (scripts/build_tools_mix.py places_nocentre).
+PLACES_NOCENTRE_ROUTER: list[tuple[str, str]] = [
+    ("il me faut une pizza", "pizza"),
+    ("je veux manger une pizza", "pizza"),
+    ("j'ai trop envie d'une pizza ce soir", "pizza"),
+    ("il me faut une pharmacie", "pharmacy"),
+    ("je cherche une boulangerie", "bakery"),
+    ("I need a pizza", "pizza"),
+    ("I want to eat pizza tonight", "pizza"),
+    ("I need a pharmacy", "pharmacy"),
+]
+# the same kind with a town: the town is the centre
+PLACES_TOWN_ROUTER: list[tuple[str, str, str]] = [
+    ("pizza à Lyon", "pizza", "Lyon"),
+    ("une pizzeria à Nantes", "pizza", "Nantes"),
+    ("pizza in Lyon", "pizza", "Lyon"),
+]
+# false friends: the food, not a place (no map, no lookup)
+PLACES_FOOD_NO: list[str] = [
+    "recette de pizza", "histoire de la pizza", "comment faire une pâte à pizza ?",
+    "combien de calories dans une pizza ?", "la pizza est-elle italienne ?", "pizza recipe", "history of pizza",
+    "how many calories in a slice of pizza?", "écris un poème sur la pizza", "fais un sondage pizza ou burger pour l'équipe",
+]  # fmt: skip
+FOOD_ASK: list[tuple[str, tuple]] = [
+    ("une pizzeria près de moi", (ASK, None)),
+    ("une pizzeria autour de moi", (ASK, None)),
+    ("la pizzeria la plus proche", (ASK, None)),
+]
+
+
+def food_touched(text: str) -> bool:
+    """The food itself reached the map: a parser fired, or a router lookup of the kind would pass the veto."""
+    from birds.harness import router
+
+    return detected(text) or not router.veto_reason(router.Call("find_places", {"query": "pizza"}), text)
+
+
 # names that start with a kind word: a name, never a category
 MAPS_CATEGORY_NO: list[str] = [
     "gare de Lyon", "école des Mines", "Hôtel de Ville", "Pharmacie Lafayette", "boulangerie Paul",

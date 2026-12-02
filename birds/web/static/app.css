@@ -2468,6 +2468,49 @@ details[open] > summary > .chev {
 .notice-calm > .icon {
   color: var(--accent);
 }
+/* « Où chercher ? » (tooldown.js renderAskPlace): a town field and « Utiliser ma position » */
+.askp .askp-form {
+  margin-block: 10px 6px;
+}
+.askp .input-row input {
+  flex: 1;
+  min-inline-size: 0;
+}
+.askp-pos {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.askp-pos:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.askp-pos:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.askp-pos .icon {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.askp-note,
+.askp-status {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.askp-status:empty {
+  display: none;
+}
 .stopped {
   display: flex;
   flex-wrap: wrap;
