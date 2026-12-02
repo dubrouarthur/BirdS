@@ -27,6 +27,9 @@ MEMO_LABELS = {
         "draft": "brouillon de mail",
         "results": "résultats de recherche",
         "notsent": "non envoyé",
+        "to": "à",
+        "body": "corps",
+        "redraft": "pour le modifier, rappeler draft_email",
         "chart": "graphique affiché",
         "columns": "colonnes",
         "figures": "chiffres lus",
@@ -40,6 +43,9 @@ MEMO_LABELS = {
         "draft": "email draft",
         "results": "search results",
         "notsent": "not sent",
+        "to": "to",
+        "body": "body",
+        "redraft": "to change it, call draft_email again",
         "chart": "chart shown",
         "columns": "columns",
         "figures": "figures read",
@@ -61,6 +67,14 @@ def _plain(text: str, limit: int) -> str:
 INTERRUPTED = {"fr": "[réponse interrompue]", "en": "[answer interrupted]"}
 MEMO_CAP = 2400
 CHART_CAP = 400
+BODY_CAP = 1500  # the mail draft's body, so « plus court » or « traduis-le » has the mail to work from
+
+
+def _quoted(text: str, limit: int) -> str:
+    """User or model text inside a memo: no « | », brackets or guillemets, so it can never read as a memo part
+    (a follow-up context, a chart line) that the harness acts on."""
+    s = _plain(text, limit)
+    return s.translate(str.maketrans({"|": "¦", "[": "(", "]": ")", "«": '"', "»": '"'}))
 
 
 def _num(v) -> str:
@@ -169,7 +183,7 @@ def memo(
     if files:
         parts.append(f"{lab['files']} : " + ", ".join(_plain(f, 80) for f in files[:6]))
     if draft:
-        parts.append(f"{lab['draft']} : « {_plain(draft.get('subject'), 120)} » ({lab['notsent']})")
+        parts.append(f"{lab['draft']} : « {_quoted(draft.get('subject'), 120)} » ({lab['notsent']} ; {lab['redraft']})")
     if context:
         from birds.harness.followup import memo_part
 
@@ -182,6 +196,13 @@ def memo(
         parts.append(f"{lab['todo']} : " + ", ".join(_plain(t, 40) for t in todo[:4]))
     for c in (charts or [])[:3]:
         parts.append(chart_line(c, lab))
+    if draft and str(draft.get("body") or "").strip():
+        # last, so the memo cap only ever shortens the body: every other part stays whole
+        to = ", ".join(_quoted(a, 80) for a in list(draft.get("to") or [])[:4])
+        lead = (f"{lab['to']} : {to} ; " if to else "") + f"{lab['body']} : "
+        room = min(BODY_CAP, MEMO_CAP - len(f"[{lab['head']} — " + " | ".join(parts)) - len(lead) - 4)
+        if room >= 200:
+            parts.append(lead + _quoted(draft["body"], room))
     out = f"[{lab['head']} — " + " | ".join(parts) + "]" if parts else ""
     return out if len(out) <= MEMO_CAP else out[: MEMO_CAP - 2] + "…]"
 

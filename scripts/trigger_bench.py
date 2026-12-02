@@ -1110,6 +1110,38 @@ def _follow(prev, q):
     return (got.tool, got.args)
 
 
+# an edit of the mail just drafted: the draft's body is in the history the model sees, draft_email stays offered,
+# and no widget or chart is started in its place (exchanges 02/12/2026: the memo kept only the subject)
+DRAFT_EDIT_YES = [
+    "Rends ce mail plus court.",
+    "Rends ce mail plus formel.",
+    "Traduis ce mail en anglais.",
+    "plus court",
+    "traduis-le en anglais",
+    "plus formel stp",
+    "ajoute que le pot est offert par l'équipe",
+    "enlève la dernière phrase",
+    "tutoie plutôt",
+    "Raccourcis ta réponse précédente.",
+    "Make this e-mail shorter.",
+    "Translate this e-mail into French.",
+]
+_DRAFT = {"to": ["equipe@exemple.fr"], "subject": "Pot de départ de Claire",
+          "body": "Bonjour à tous,\n\nJe vous invite au pot de départ de Claire vendredi à 18 h.\n\nMarc"}  # fmt: skip
+
+
+def draft_carried(q: str) -> bool:
+    from birds.harness.history import memo, window
+
+    m = memo("fr", [{"tool": "draft_email", "arguments": {"subject": _DRAFT["subject"]}}], [], [], _DRAFT)
+    history = [{"role": "user", "content": "Écris un mail à equipe@exemple.fr pour le pot de départ de Claire"},
+               {"role": "assistant", "content": "Le mail est prêt à relire.", "memo": m}]  # fmt: skip
+    msgs, _, _ = window(history, 4000)
+    seen = "Je vous invite au pot de départ de Claire vendredi à 18 h." in msgs[-1]["content"]
+    hijack = any(i.args for i in intents.detect(q, False, "fr")) or followup.resolve(q, followup.previous(msgs), "fr")
+    return seen and "draft_email" not in route(q) and not hijack and not followup.chart_retype(q)
+
+
 def followup_ok(item) -> bool:
     prev, q, want = item
     return _follow(prev, q) == want
@@ -1415,6 +1447,7 @@ if __name__ == "__main__":
         ("events", EVENT_YES, EVENT_NO, event_card),
         ("office_agent", OFFICE_AGENT_YES, OFFICE_AGENT_NO, agent_on),
         ("followups", FOLLOWUP_YES, FOLLOWUP_NO, followup_ok, followup_touched),
+        ("draft_edits", DRAFT_EDIT_YES, [], draft_carried),
         ("images", IMAGES_YES, IMAGES_NO, images_ok),
         ("realistic", REALISTIC_YES, OFFICE_NO, realistic_ok, anything),
         ("chart_howto", [], CHART_HOWTO_NO, chart_touched),
