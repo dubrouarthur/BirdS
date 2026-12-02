@@ -317,7 +317,7 @@ du compte (jamais une clé dans le navigateur) : `birds/web/api_account.py`, `st
 - **États de la bêta** : non connecté (« Se connecter »), sans accès (« Demander l'accès »), demande envoyée (en
   attente), solde à zéro (message clair : 402 tant que Bird n'a pas ajouté de crédits).
 
-Le journal des appels : `bird.api_calls` (migration `0008_api_calls.sql`), une ligne par appel facturable écrite par
+Le journal des appels : `bird.api_calls` (migration `0009_api_calls.sql`), une ligne par appel facturable écrite par
 le serveur au règlement (`api_v1.py`, `api_calls.py`, sans jamais ralentir ni faire échouer l'appel), lue par
 `public.bird_api_calls` et `public.bird_api_usage` (propriétaire seulement : l'identifiant vient de la session, un
 identifiant de clé d'autrui ne rend rien). Purge à 90 jours par la tâche horaire `bird-api-gc`
@@ -533,7 +533,7 @@ revoke, last use, daily cap and today's spend. **Call log**: time, route, key pr
 reasoning level, pages and images, metadata only. **Credits**: the wallet's ledger made readable. **Quick start**:
 chat, JSON extraction, ask a PDF, OCR in curl, Python and JavaScript with the deployment's real address, the
 expected answer and the hold; **"Try it"** runs a small fixed sample through the normal path (hold, run, settle,
-log) for the signed-in account after a confirmation. Call log: `bird.api_calls` (migration `0008_api_calls.sql`),
+log) for the signed-in account after a confirmation. Call log: `bird.api_calls` (migration `0009_api_calls.sql`),
 owner-only accessors, 90-day purge by the hourly `bird-api-gc` job, deleted with the account.
 
 ## 12. Privacy

@@ -1,5 +1,5 @@
 -- Bird: the call log of the API console (« Bird API » in the app, birds/web/api_calls.py, docs/API.md § 12).
--- To apply after 0006_api_beta_keys_wallet (renumber at merge if needed).
+-- To apply after 0006_api_beta_keys_wallet and 0008_workspace (renumber at merge if needed).
 --
 -- Same conventions as 0001/0006: private schema `bird`, row level security on and no policy, nothing granted to anon
 -- or authenticated; every function is security definer with an empty search_path and executable by service_role
@@ -202,7 +202,9 @@ end;
 $$;
 
 -- ------------------------------------------------------------------ the right to be forgotten
--- 0006's bird_forget with the call log (same body for the earlier tables).
+-- The production bird_forget (0006 + 0008_workspace: synced conversations, settings, memory, consents) plus the call
+-- log. Every block is guarded by to_regclass, so this body is a SUPERSET whatever order the migrations land in:
+-- redefining it must never drop another migration's deletions (tests/test_api_console.py checks the list).
 create or replace function public.bird_forget(uid uuid)
 returns jsonb
 language plpgsql
@@ -211,18 +213,28 @@ set search_path = ''
 as $$
 begin
   perform set_config('bird.forget', 'on', true);
-  -- the remaining credits stay in the accounts as one anonymous row (no owner, no e-mail)
-  insert into bird.wallet_closures (balance_left)
-  select w.balance from bird.wallets w where w.owner = uid and w.balance > 0;
-  delete from bird.api_idempotency where owner = uid;
+  if to_regclass('bird.ws_convs') is not null then
+    delete from bird.ws_convs where user_id = uid;
+    delete from bird.ws_prefs where user_id = uid;
+    delete from bird.memory_items where user_id = uid;
+    delete from bird.memory_snapshots where user_id = uid;
+    delete from bird.memory_state where user_id = uid;
+    delete from bird.consents where user_id = uid;
+  end if;
   if to_regclass('bird.api_calls') is not null then
     execute 'delete from bird.api_calls where owner = $1' using uid;
   end if;
-  delete from bird.wallet_ledger where owner = uid;
-  delete from bird.wallets where owner = uid;
-  delete from bird.api_keys where owner = uid;
-  delete from bird.api_beta_requests where user_id = uid;
-  delete from bird.api_beta where email = (select lower(email) from auth.users where id = uid);
+  if to_regclass('bird.wallets') is not null then
+    -- the remaining credits stay in the accounts as one anonymous row (no owner, no e-mail)
+    insert into bird.wallet_closures (balance_left)
+    select w.balance from bird.wallets w where w.owner = uid and w.balance > 0;
+    delete from bird.api_idempotency where owner = uid;
+    delete from bird.wallet_ledger where owner = uid;
+    delete from bird.wallets where owner = uid;
+    delete from bird.api_keys where owner = uid;
+    delete from bird.api_beta_requests where user_id = uid;
+    delete from bird.api_beta where email = (select lower(email) from auth.users where id = uid);
+  end if;
   if to_regclass('bird.usage_daily') is not null then
     execute 'delete from bird.usage_daily where user_id = $1' using uid;
   end if;

@@ -21,7 +21,7 @@ from birds.web.api_calls import Call, MemoryCallLog, SupabaseCallLog
 from birds.web.wallet import SupabaseRpc
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "deploy" / "supabase" / "migrations" / "0008_api_calls.sql"
+MIGRATION = ROOT / "deploy" / "supabase" / "migrations" / "0009_api_calls.sql"
 RUN = {"messages": [{"role": "user", "content": "Secret de la maison : 42"}], "metadata": {"client_ref": "dossier-77"},
        "reasoning": "faucon"}  # fmt: skip
 
@@ -279,3 +279,13 @@ def test_migration_is_metadata_only_owner_only_and_kept_90_days():
     for fn in ("bird_api_calls", "bird_api_usage"):
         body = sql.split(f"function public.{fn}(")[1].split("$$;")[0]
         assert "c.owner = uid" in body  # every read is the owner's
+
+
+def test_migration_forget_is_a_superset_of_the_production_forget():
+    """Redefining bird_forget must never drop another migration's deletions (prod: 0006 + 0008_workspace)."""
+    body = MIGRATION.read_text().split("function public.bird_forget(uid uuid)")[1].split("$$;")[0]
+    for table in ("ws_convs", "ws_prefs", "memory_items", "memory_snapshots", "memory_state", "consents",
+                  "api_calls", "api_idempotency", "wallet_ledger", "wallets", "api_keys", "api_beta_requests",
+                  "api_beta", "usage_daily", "beta_requests", "local_installs", "profiles"):  # fmt: skip
+        assert re.search(rf"delete from bird\.{table} where", body), table
+    assert "insert into bird.wallet_closures" in body

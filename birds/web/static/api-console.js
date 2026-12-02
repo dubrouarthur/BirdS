@@ -75,8 +75,9 @@ export async function renderApiConsole() {
   const r = await getJSON(BASE);
   if (mine !== seq) return;
   S.v = D.consoleView(r.status, r.body);
-  if (S.v.view === "signed_out" || S.v.view === "down" || S.v.view === "hidden")
-    S.v.base = `${location.origin}/api/v1`;
+  // the API is served by this very origin: the page's own origin is the base URL the person calls (behind a proxy,
+  // the server's request.base_url can read http:// while the browser is on https://)
+  if (/^https?:\/\//.test(location.origin)) S.v.base = `${location.origin}/api/v1`;
   paint();
   if (S.v.view === "enabled") {
     await Promise.all([loadUsage(), loadCalls(), loadLedger()]);
@@ -107,6 +108,14 @@ function paint() {
   if (!root) return;
   const focusId = document.activeElement?.id;
   root.replaceChildren(head(), ...body().filter(Boolean));
+  // at 360 px the tab bar scrolls: keep the selected tab in view (« Appels types » is the last one)
+  const bar = root.querySelector(".apic-tabs");
+  const on = bar?.querySelector(".apic-tab.is-on");
+  if (bar && on && bar.scrollWidth > bar.clientWidth) {
+    const b = bar.getBoundingClientRect();
+    const o = on.getBoundingClientRect();
+    bar.scrollLeft += o.left - b.left - (b.width - o.width) / 2;
+  }
   if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
 }
 

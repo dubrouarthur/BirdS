@@ -55,7 +55,7 @@ class FakeSupabase:
         self.identities: dict[str, dict[str, bool]] = {}
         self.otp_status = 200
         self.otp_error = "over_email_send_rate_limit"  # Supabase's stable error code with otp_status
-        # the API console's call log (0008_api_calls.sql): the same contract as the SQL functions
+        # the API console's call log (0009_api_calls.sql): the same contract as the SQL functions
         from birds.web.api_calls import MemoryCallLog
 
         self.api_calls = MemoryCallLog(clock=clock)

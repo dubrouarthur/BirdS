@@ -156,7 +156,8 @@ def test_linked_from_every_footer_and_menu_and_the_bar_has_api(page):
     en = page.parent.name == "en"
     href = "/en/documents" if en else "/documents"
     nav = re.search(r'<nav class="nav".*?</nav>', s, re.S).group(0)
-    assert re.search(rf'<li class="nav-extra"><a href="{href}"[^>]*>Bird Documents</a></li>', nav)
+    # one entry per destination: « API » replaces the menu's « Bird Documents » (same page, never listed twice)
+    assert len(re.findall(rf'<a href="{href}"', nav)) == 1
     # the bar: four pages and « API » (the owner's request, 02/12/2026: put the API forward)
     assert len(re.findall(r"<li><a href=", nav)) == 5
     assert re.search(rf'<li><a href="{href}"( aria-current="page")?>API</a></li>', nav)

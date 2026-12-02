@@ -209,6 +209,11 @@ async function journey(browser, cfg) {
   // quick start and « Tester »
   await page.click("#apic-tab-start");
   await page.waitForSelector(".apic-code pre");
+  check(await page.evaluate(() => {
+    const bar = document.querySelector(".apic-tabs").getBoundingClientRect();
+    const on = document.querySelector("#apic-tab-start").getBoundingClientRect();
+    return on.left >= bar.left - 1 && on.right <= bar.right + 1;
+  }), "the selected tab stays in view in the tab bar");
   await page.click("#apic-lang-python");
   check((await page.locator(".apic-code pre").innerText()).includes("requests.post("), "Python");
   await page.click("#apic-ex-chat");

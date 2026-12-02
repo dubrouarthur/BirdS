@@ -1,4 +1,4 @@
-"""The call log of the Bird API console (deploy/supabase/migrations/0008_api_calls.sql, docs/API.md § 12).
+"""The call log of the Bird API console (deploy/supabase/migrations/0009_api_calls.sql, docs/API.md § 12).
 
 One row per billed call, written when the call is settled (api_v1.py): when, the route, the key (id and readable
 prefix), the HTTP status, the credits charged, the duration, the reasoning level and counts (pages read, scanned
