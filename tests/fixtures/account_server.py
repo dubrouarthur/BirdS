@@ -75,7 +75,8 @@ def main() -> None:
     app.add_api_route("/__test/grant", grant, methods=["POST"])
 
     async def consent(body: dict) -> dict:  # the provider's consent screen, accepted (tests/e2e/sso.spec.js)
-        return {"code": fake.consent(str(body["email"]), str(body["challenge"]), str(body.get("provider") or "google"))}
+        return {"code": fake.consent(str(body["email"]), str(body["challenge"]), str(body.get("provider") or "google"),
+                                     verified=body.get("verified", True) is not False)}  # fmt: skip
 
     app.add_api_route("/__test/consent", consent, methods=["POST"])
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")

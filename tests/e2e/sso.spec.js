@@ -8,7 +8,8 @@
 //   - the buttons are links to Bird's own server (/api/auth/sso/…), real top-level navigations;
 //   - a full trip: Bird's server → « Supabase » (intercepted: the consent screen accepted) → the callback → signed in,
 //     the message kept in the box goes at once, « ?signin=ok » removed from the address;
-//   - a cancelled consent: back on the page, a calm sentence where the buttons are;
+//   - a cancelled consent, an address the provider did not verify: back on the page, a calm sentence where the
+//     buttons are (no session for the unverified address);
 //   - SSO and email together: the buttons, « ou avec votre adresse e-mail », the field.
 // No CSP or script error, no fetch to a third party, no horizontal scroll. Screenshots: look at them.
 const { chromium } = require("playwright");
@@ -35,8 +36,8 @@ const CONFIGS = [
 ].filter((c) => !ONLY || c.name === ONLY);
 
 const TEXT = {
-  fr: { google: "Continuer avec Google", ms: "Continuer avec Microsoft", or: "ou avec votre adresse e-mail", welcome: "Bienvenue ! Votre message est parti.", cancelled: "Connexion annulée", fine: "ne voit jamais votre mot de passe" },
-  en: { google: "Continue with Google", ms: "Continue with Microsoft", or: "or with your email address", welcome: "Welcome! Your message is on its way.", cancelled: "Sign-in cancelled", fine: "never sees your password" },
+  fr: { google: "Continuer avec Google", ms: "Continuer avec Microsoft", or: "ou avec votre adresse e-mail", welcome: "Bienvenue ! Votre message est parti.", cancelled: "Connexion annulée", unverified: "pas confirmé votre adresse", fine: "ne voit jamais votre mot de passe" },
+  en: { google: "Continue with Google", ms: "Continue with Microsoft", or: "or with your email address", welcome: "Welcome! Your message is on its way.", cancelled: "Sign-in cancelled", unverified: "not confirmed your email address", fine: "never sees your password" },
 };
 
 let failures = 0;
@@ -72,7 +73,7 @@ async function open(browser, cfg, port, consent = "accept") {
     const u = new globalThis.URL(route.request().url());
     const back = u.searchParams.get("redirect_to");
     if (consent === "cancel") return route.fulfill({ status: 302, headers: { location: `${back}&error=access_denied&error_description=denied` } });
-    const { code } = await post(port, "/__test/consent", { email: `${name}@example.org`, challenge: u.searchParams.get("code_challenge"), provider: u.searchParams.get("provider") });
+    const { code } = await post(port, "/__test/consent", { email: `${name}@example.org`, challenge: u.searchParams.get("code_challenge"), provider: u.searchParams.get("provider"), verified: consent !== "unverified" });
     return route.fulfill({ status: 302, headers: { location: `${back}&code=${encodeURIComponent(code)}` } });
   });
   const page = await context.newPage();
@@ -183,6 +184,24 @@ async function cancelled(browser, cfg) {
   await s.context.close();
 }
 
+// a work address Microsoft did not verify (no xms_edov): Bird opens no session and says why, calmly
+async function unverified(browser, cfg) {
+  const s = await open(browser, cfg, PORT, "unverified");
+  const { page, T, name } = s;
+  await openPanel(s);
+  await Promise.all([page.waitForURL((u) => u.pathname === "/" && !u.search.includes("signin"), { timeout: 15000 }), page.click("#acct-sso-azure-panel")]);
+  await page.waitForSelector("#account-panel[open]", { timeout: 10000 });
+  await sleep(300);
+  const words = await page.locator("#account-panel").innerText();
+  check(words.includes(T.unverified), `[${name}] an unverified address: « ${T.unverified} » in the panel`);
+  const me = await page.evaluate(() => fetch("/api/auth/me").then((r) => r.json()));
+  check(me.account === null, "no session opened");
+  check(await noScroll(page), "no horizontal scroll");
+  await page.evaluate(() => document.activeElement.blur());
+  await shot(page, `sso-unverified-${name}.png`);
+  await s.context.close();
+}
+
 async function both(browser, cfg) {
   const s = await open(browser, cfg, PORT_BOTH);
   const { page, T, name } = s;
@@ -207,6 +226,7 @@ async function both(browser, cfg) {
     for (const cfg of CONFIGS) {
       await ssoOnly(browser, cfg);
       await cancelled(browser, cfg);
+      await unverified(browser, cfg);
       await both(browser, cfg);
     }
   } finally {

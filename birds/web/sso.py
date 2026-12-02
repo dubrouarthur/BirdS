@@ -14,8 +14,8 @@ No email to send: the person's identity provider confirms the address. The flow,
    page they came from: a same-origin path only, never another site.
 
 Accounts are one per address: Supabase links a Google or Microsoft identity to an existing user with the same
-verified email (docs/SSO.md § Comptes liés). Failures come back as ``/?signin=cancelled|expired|down`` and the page
-says so calmly; nothing is logged but the step and a stable code (never an address, a code or a token).
+verified email (docs/SSO.md § Comptes liés). An address no identity provider verified is refused
+(``verified_address``). Failures come back as ``/?signin=cancelled|expired|unverified|down`` and the page says so calmly; nothing is logged but the step and a stable code (never an address, a code or a token).
 """
 
 from __future__ import annotations
@@ -60,7 +60,28 @@ def safe_next(value: str | None) -> str:
     parts = urlsplit(v)
     if parts.scheme or parts.netloc or not parts.path.startswith("/") or parts.path.startswith("/api/"):
         return "/"
+    # « /./api/… » or « /%2e%2e/api/… »: the browser resolves dot segments, so none at all (the /api rule holds)
+    if any(seg.lower().replace("%2e", ".") in (".", "..") for seg in parts.path.split("/")):
+        return "/"
     return urlunsplit(("", "", parts.path, parts.query, ""))
+
+
+def verified_address(user) -> bool:
+    """True when one of the user's identities vouches for the address Bird will keep (``identity_data.email_verified``
+    for that same address). Supabase auto-confirms an OAuth address when « Confirm email » is off, verified by the
+    provider or not, and some places (Bird local's closed beta) trust the address: an Entra tenant can put any
+    « mail » on its users (the « nOAuth » pattern), so an address no provider verified never opens a session here."""
+    email = str((user or {}).get("email") or "").strip().casefold()
+    if not email:
+        return False
+    for ident in (user or {}).get("identities") or ():
+        data = ident.get("identity_data") if isinstance(ident, dict) else None
+        if not isinstance(data, dict):
+            continue
+        ok = data.get("email_verified")
+        if (ok is True or ok == "true") and str(data.get("email") or "").strip().casefold() == email:
+            return True
+    return False
 
 
 def with_signin(path: str, outcome: str) -> str:
@@ -188,6 +209,10 @@ def register(app, sso: SSO, *, client_ip, api_error) -> None:
             return back(request, next_path, "failed")
         try:
             session = exchange(acc.auth, code, p["cv"])
+            if not verified_address(session.get("user")):
+                acc.auth.logout(session["access_token"])  # the session Supabase opened dies here too
+                log("callback", "unverified", provider)
+                return back(request, next_path, "unverified")
             _, sealed = acc.sign_in(session, now)
         except AuthError as e:
             outcome = {"expired": "expired", "busy": "busy"}.get(e.code, "down")

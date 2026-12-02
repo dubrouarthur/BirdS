@@ -27,10 +27,15 @@ ce ne sont que des navigations de premier niveau).
 Sécurité :
 
 - **Pas de redirection ouverte** : `next` n'accepte qu'un chemin de ce site (`/…`), jamais `//`, un schéma, un hôte,
-  une barre oblique inverse, un caractère de contrôle ni `/api/…` ; sinon retour à `/`.
+  une barre oblique inverse, un caractère de contrôle ni `/api/…` (ni segment `.` / `..`, même encodé `%2e`, que le navigateur résoudrait vers `/api/…`) ; sinon retour à `/`.
 - **CSRF de connexion** : sans le cookie d'état du même navigateur, ou avec un `state` différent, le code n'est
   jamais échangé (`?signin=expired`). PKCE ferme la porte une seconde fois : un code émis pour un autre verifier est
   refusé par Supabase.
+- **Adresse vérifiée exigée** : la session n'est ouverte que si une identité de l'utilisateur
+  (`user.identities[].identity_data`) porte `email_verified` pour cette même adresse. Un administrateur Entra peut
+  donner n'importe quel « mail » à ses utilisateurs (schéma « nOAuth ») et Supabase confirme d'office une adresse
+  OAuth quand « Confirm email » est désactivé ; or l'adresse compte ailleurs dans Bird (liste d'accès de la bêta de
+  Bird local). Sinon `?signin=unverified` et la session Supabase est fermée.
 - Un fournisseur non activé répond 404 ; `/api/auth/sso/*` est limité à 10 essais par minute et par adresse IP
   (par instance ; Supabase garde ses propres limites).
 - Journaux : l'étape, le fournisseur et un code stable (`ok`, `cancelled`, `expired`, `down`…), jamais une adresse,
@@ -42,6 +47,7 @@ Erreurs, dites calmement là où sont les boutons :
 |---|---|---|
 | `cancelled` | la personne a refusé sur l'écran du fournisseur (`access_denied`) | « Connexion annulée. Vous pouvez réessayer quand vous voulez. » |
 | `expired` | cookie d'état absent ou expiré, `state` différent, code déjà utilisé | « La connexion a pris un peu trop de temps. Un clic de plus et c'est bon. » |
+| `unverified` | le fournisseur n'a pas vérifié l'adresse (Microsoft professionnel sans `xms_edov`) : Bird refuse la session et la ferme chez Supabase | « Ce compte n'a pas confirmé votre adresse e-mail. Essayez avec un autre compte, Google par exemple. » |
 | `down`, `failed` | Supabase injoignable, réponse inattendue, erreur du fournisseur | « La connexion est momentanément indisponible. Réessayez dans un instant. » |
 | `busy` | trop d'essais d'un coup | « Beaucoup d'essais d'un coup. Réessayez dans quelques minutes. » |
 
@@ -52,7 +58,8 @@ Microsoft. Supabase relie automatiquement une nouvelle identité (Google, Micros
 même adresse **vérifiée** (« automatic identity linking ») : même `auth.users.id`, donc même profil, même palier
 (Pro reste Pro), mêmes compteurs du jour, mêmes brouillons du Studio. Rien à faire côté Bird, qui ne connaît que
 l'identifiant Supabase. Google et Microsoft (comptes professionnels comme personnels) renvoient une adresse vérifiée ;
-une identité dont l'adresse n'est pas vérifiée n'est pas reliée par Supabase et crée un utilisateur à part.
+une identité dont l'adresse n'est pas vérifiée n'est pas reliée par Supabase, et Bird n'ouvre pas de session pour
+elle (voir Sécurité).
 Supprimer son compte (Réglages → Votre compte) supprime l'utilisateur et toutes ses identités.
 
 Ce que Supabase garde en plus pour une connexion Google / Microsoft : l'identité du fournisseur (`auth.identities` :
@@ -106,8 +113,8 @@ fournisseurs (la même pour Google et Microsoft) : **`https://rolzufidmhwvaqeboh
 5. **Autorisations d'API** : Microsoft Graph délégué `email`, `openid`, `profile`, `User.Read` (présents par défaut
    ou à ajouter).
 6. Recommandé par Supabase : **Configuration du jeton → Ajouter une revendication facultative** → type ID →
-   `xms_edov` (l'adresse est vérifiée par le domaine) ; sinon certaines adresses professionnelles arrivent non
-   vérifiées et ne sont pas reliées à un compte existant.
+   `xms_edov` (l'adresse est vérifiée par le domaine) ; **sans elle, les adresses professionnelles arrivent non
+   vérifiées et Bird refuse la connexion** (`?signin=unverified`) ; les comptes Microsoft personnels passent.
 7. Facultatif : **Personnalisation et propriétés** → logo, URL de la page d'accueil, et vérification de l'éditeur
    (« publisher verification ») pour que l'écran de consentement n'affiche pas « non vérifié ».
 
@@ -123,6 +130,8 @@ Tableau de bord du projet → **Authentication → Sign In / Providers** (« Aut
   `https://rolzufidmhwvaqebohvq.supabase.co/auth/v1/callback` (celle collée chez Google et Microsoft).
 - **Authentication → Sign In / Providers → User Signups** : « Allow new users to sign up » activé ; laisser
   « Allow manual linking » désactivé (le lien automatique par adresse vérifiée suffit).
+- **Email** (même page) : laisser **« Confirm email » activé**. Bird refuse de toute façon une adresse qu'aucun
+  fournisseur n'a vérifiée, mais c'est la défense de Supabase contre les adresses OAuth non vérifiées.
 
 ### 4. Supabase — URL autorisées pour le retour
 
@@ -132,9 +141,15 @@ Tableau de bord du projet → **Authentication → Sign In / Providers** (« Aut
 - **Redirect URLs** (liste d'autorisation) : ajouter
   - `https://www.askbird.io/api/auth/sso/callback**`
   - `https://askbird.io/api/auth/sso/callback**`
-  - (facultatif, pour essayer sur un déploiement de prévisualisation : `https://*-dubrou.vercel.app/api/auth/sso/callback**`)
 
-  Le `**` final couvre le `?state=…` que Bird ajoute à l'adresse de retour. Une adresse absente de la liste est
+  **Jamais de joker sur un domaine partagé** (`https://*-dubrou.vercel.app/…`, `https://*.vercel.app/…`) : n'importe
+  qui peut créer un projet Vercel nommé `quelquechose-dubrou` ; avec un tel joker, un lien d'autorisation fabriqué
+  (son propre `code_challenge`, `redirect_to` vers son domaine) lui ferait recevoir le code d'une personne connectée
+  chez Google, qu'il échangerait avec son verifier : prise de compte. Pour essayer un déploiement de
+  prévisualisation, ajouter son adresse exacte le temps de l'essai, puis la retirer.
+
+  Le `**` final couvre le `?state=…` que Bird ajoute à l'adresse de retour (`redirect_to` est construit à partir de
+  l'hôte de la requête ; les hôtes `*.vercel.app` du projet sont déjà renvoyés en 308 vers `www.askbird.io`). Une adresse absente de la liste est
   remplacée par la Site URL : la personne reviendrait sur l'accueil sans être connectée (`?code=` perdu).
 
 ### 5. Vercel — variables d'environnement (Production)

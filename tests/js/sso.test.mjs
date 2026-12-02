@@ -42,10 +42,12 @@ test("the way back: read once, then removed from the address", () => {
 test("calm sentences for every failure", () => {
   assert.equal(A.signInError("cancelled"), "account.sso.err.cancelled");
   assert.equal(A.signInError("expired"), "account.sso.err.expired");
+  assert.equal(A.signInError("unverified"), "account.sso.err.unverified");
+  assert.equal(A.signInReturn("?signin=unverified", "/").outcome, "unverified");
   assert.equal(A.signInError("busy"), "account.err.busy");
   for (const o of ["down", "failed", "whatever"]) assert.equal(A.signInError(o), "account.sso.err.down");
   for (const lang of ["fr", "en"])
-    for (const key of ["account.sso.err.cancelled", "account.sso.err.expired", "account.sso.err.down"])
+    for (const key of ["account.sso.err.cancelled", "account.sso.err.expired", "account.sso.err.unverified", "account.sso.err.down"])
       assert.ok(ACCOUNT_STRINGS[lang][key], `${lang} ${key}`);
 });
 

@@ -69,6 +69,8 @@ export const ACCOUNT_STRINGS = {
     "account.sso.err.cancelled": "Connexion annulée. Vous pouvez réessayer quand vous voulez.",
     "account.sso.err.expired": "La connexion a pris un peu trop de temps. Un clic de plus et c'est bon.",
     "account.sso.err.down": "La connexion est momentanément indisponible. Réessayez dans un instant.",
+    "account.sso.err.unverified":
+      "Ce compte n'a pas confirmé votre adresse e-mail. Essayez avec un autre compte, Google par exemple.",
     "account.wall.lead.sso":
       "Vous avez profité des {n} messages offerts sans compte aujourd'hui. En un clic, avec un compte que vous avez déjà, Bird continue tout de suite.",
     "account.wall.lead.address.sso":
@@ -162,6 +164,8 @@ export const ACCOUNT_STRINGS = {
     "account.sso.err.cancelled": "Sign-in cancelled. You can try again whenever you like.",
     "account.sso.err.expired": "The sign-in took a little too long. One more click and you are in.",
     "account.sso.err.down": "Sign-in is unavailable for a moment. Try again shortly.",
+    "account.sso.err.unverified":
+      "This account has not confirmed your email address. Try another account, Google for example.",
     "account.wall.lead.sso":
       "You have enjoyed today's {n} messages without an account. In one click, with an account you already have, Bird carries on right away.",
     "account.wall.lead.address.sso":

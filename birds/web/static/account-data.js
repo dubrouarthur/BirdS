@@ -102,7 +102,7 @@ export function ssoHref(provider, path = "/") {
   return `/api/auth/sso/${encodeURIComponent(provider)}?next=${encodeURIComponent(back)}`;
 }
 
-const OUTCOMES = new Set(["ok", "cancelled", "expired", "busy", "down", "failed"]);
+const OUTCOMES = new Set(["ok", "cancelled", "expired", "unverified", "busy", "down", "failed"]);
 
 /** What the server said on the way back (« ?signin=ok »), and the address without it (history.replaceState). */
 export function signInReturn(search, path = "/", hash = "") {
@@ -119,6 +119,7 @@ export function signInReturn(search, path = "/", hash = "") {
 export function signInError(outcome) {
   if (outcome === "cancelled") return "account.sso.err.cancelled";
   if (outcome === "expired") return "account.sso.err.expired";
+  if (outcome === "unverified") return "account.sso.err.unverified";
   if (outcome === "busy") return "account.err.busy";
   return "account.sso.err.down";
 }

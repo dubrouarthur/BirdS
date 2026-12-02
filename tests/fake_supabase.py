@@ -43,7 +43,8 @@ class FakeSupabase:
         self.down = False  # every call fails like an unreachable service
         # sign-in with Google / Microsoft (birds/web/sso.py): the codes Supabase hands back to redirect_to
         self.flows: dict[str, dict] = {}  # auth code -> {"uid", "challenge", "provider"}
-        self.identities: dict[str, set] = {}  # user id -> providers linked (« email » for the emailed code)
+        # user id -> {provider: verified}: the identities Supabase returns in user.identities (identity_data)
+        self.identities: dict[str, dict[str, bool]] = {}
         self.otp_status = 200
 
     # --- helpers for the tests
@@ -60,14 +61,16 @@ class FakeSupabase:
     def user_id(self, email: str) -> str | None:
         return next((u for u, d in self.users.items() if d["email"] == email), None)
 
-    def consent(self, email: str, challenge: str, provider: str = "google") -> str:
+    def consent(self, email: str, challenge: str, provider: str = "google", verified: bool = True) -> str:
         """The person accepted on the provider's screen: the authorization code Supabase appends to redirect_to.
-        A verified address already known is the same user (Supabase's automatic identity linking)."""
-        uid = self.user_id(email.lower())
+        A verified address already known is the same user (Supabase's automatic identity linking). An address the
+        provider does not vouch for (an Entra tenant's unverified « mail », no ``xms_edov``) is never linked: a user
+        of its own, the worst case of a project that auto-confirms (« Confirm email » off) - it still gets a session."""
+        uid = self.user_id(email.lower()) if verified else None
         if uid is None:
             uid = str(uuid.uuid4())
             self.users[uid] = {"id": uid, "email": email.lower()}
-        self.identities.setdefault(uid, set()).add(provider)
+        self.identities.setdefault(uid, {})[provider] = verified
         code = str(uuid.uuid4())
         self.flows[code] = {"uid": uid, "challenge": challenge, "provider": provider}
         return code
@@ -76,8 +79,13 @@ class FakeSupabase:
         at = _jwt(uid, int(self.clock()) + self.ttl) + "." + secrets.token_hex(4)
         rt = secrets.token_urlsafe(9)
         self.access[at], self.refresh[rt] = uid, uid
+        user = dict(self.users[uid])
+        user["identities"] = [
+            {"provider": p, "identity_data": {"email": user["email"], **({"email_verified": True} if ok else {})}}
+            for p, ok in self.identities.get(uid, {}).items()
+        ]  # like GoTrue: « email_verified » omitted when false
         return {"access_token": at, "token_type": "bearer", "expires_in": self.ttl, "refresh_token": rt,
-                "user": dict(self.users[uid])}  # fmt: skip
+                "user": user}  # fmt: skip
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)

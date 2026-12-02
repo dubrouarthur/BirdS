@@ -61,7 +61,8 @@ def test_safe_next_refuses_every_way_out_of_the_site():
     assert S.safe_next("/studio?x=1") == "/studio?x=1"
     assert S.safe_next("/#frag") == "/"
     for bad in (None, "", "https://evil.example/", "//evil.example", "/\\evil.example", "\\\\evil", "evil.example",
-                "javascript:alert(1)", "/\x00x", "/x\ny", "/api/auth/logout", "/" + "a" * 600, " //evil.example"):  # fmt: skip
+                "javascript:alert(1)", "/\x00x", "/x\ny", "/api/auth/logout", "/" + "a" * 600, " //evil.example",
+                "/./api/auth/logout", "/x/../api/auth/delete", "/%2e/api/x", "/%2E%2e/api/x", "/a/.%2E/api"):  # fmt: skip
         assert S.safe_next(bad) == "/", bad
     assert S.with_signin("/studio?x=1&signin=old", "ok") == "/studio?x=1&signin=ok"
 
@@ -186,7 +187,7 @@ def test_same_address_by_code_and_by_google_is_one_account():
         assert fake.user_id(EMAIL) == first and len(fake.users) == 1
         _, q = start(c, "azure")
         assert come_back(c, fake, q, provider="azure").headers["location"] == "/?signin=ok"
-        assert len(fake.users) == 1 and fake.identities[first] == {"google", "azure"}
+        assert len(fake.users) == 1 and set(fake.identities[first]) == {"google", "azure"}
 
 
 def test_state_mismatch_or_missing_cookie_never_exchanges_the_code():
@@ -263,3 +264,29 @@ def test_start_is_rate_limited_per_address():
     with TestClient(app, base_url=BASE) as c:
         codes = [c.get("/api/auth/sso/google", follow_redirects=False).headers["location"] for _ in range(11)]
         assert codes[-1] == "/?signin=busy" and codes[0].startswith(URL)
+
+
+def test_an_address_no_provider_verified_never_opens_a_session():
+    """« nOAuth »: an Entra tenant may give its user any « mail » (here the address of someone allowed into Bird
+    local's beta). Without ``xms_edov`` Supabase gets it unverified and, with « Confirm email » off, still opens a
+    session for a user of its own; Bird refuses it and closes that session."""
+    app, fake = make()
+    with TestClient(app, base_url=BASE) as c:
+        _, q = start(c, "azure", "/studio")
+        code = fake.consent(EMAIL, q["code_challenge"][0], "azure", verified=False)
+        back = urlsplit(q["redirect_to"][0])
+        r = c.get(f"{back.path}?{back.query}&code={code}", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/studio?signin=unverified"
+        assert not any(x.startswith("bird_s=") for x in r.headers.get_list("set-cookie"))
+        assert c.get("/api/auth/me").json()["account"] is None
+        assert not fake.access and not fake.refresh  # the session Supabase handed over is signed out
+        # the same person, verified by Google: signed in
+        _, q = start(c, "google")
+        assert come_back(c, fake, q).headers["location"] == "/?signin=ok"
+    for user in (None, {}, {"email": EMAIL}, {"email": EMAIL, "identities": None},
+                 {"email": EMAIL, "identities": [{"identity_data": {"email": EMAIL, "email_verified": False}}]},
+                 {"email": EMAIL, "identities": [{"identity_data": {"email": "other@example.org", "email_verified": True}}]},
+                 {"email": "", "identities": [{"identity_data": {"email": "", "email_verified": True}}]}):  # fmt: skip
+        assert not S.verified_address(user), user
+    assert S.verified_address({"email": EMAIL, "identities": ["x", {"identity_data": {"email": EMAIL.upper(),
+                                                                                    "email_verified": "true"}}]})  # fmt: skip
