@@ -1428,8 +1428,9 @@ function renderError(turn, isLast) {
   const down = code === "endpoint_down";
   const hosted = turn.mode === "server";
   // before the official opening, the hosted model paused or out of reach IS the launch: its date, not « une pause »
+  // (one failed connection is the launch only when the health's probe, which tries again, says the model is down)
   const launch =
-    hosted && (down || code === "unreachable") && launchAt(state.health) > 0
+    hosted && (down || (code === "unreachable" && state.health?.model_state === "down")) && launchAt(state.health) > 0
       ? launchWhen(launchAt(state.health), state.prefs.lang === "en" ? "en" : "fr")
       : "";
   const calm = code === "waking" || down || !!launch;

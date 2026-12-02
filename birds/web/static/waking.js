@@ -1,0 +1,293 @@
+// The waiting sheet: when someone writes to Bird while the hosted model's machine is starting (/api/health
+// « model_state: waking »), a calm modal sheet says why, honestly (the machines switch off when idle to save energy,
+// one is starting for them), shows a loading bar (elapsed time against a typical start, never full before the model
+// answers) and offers a little game in Bird's colours (waking-game.js, loaded when the sheet first opens). The
+// person can close it at any time: the message stays kept and goes on its own once the model answers (app.js).
+// While it is open the health is asked every 5 s; « Prêt » then closes it. Logic: waking-data.js; strings:
+// waking-i18n.js; styles: waking.css (loaded with the sheet). Never shown in the demo, Bird local or « Mon endpoint ».
+
+import { announce, button, h, state, t } from "./core.js";
+import { STRINGS } from "./i18n.js";
+import { READY_CLOSE_MS, WAKE_POLL_MS, WAKE_TYPICAL_S, wakeBar, wakeReduce } from "./waking-data.js";
+import { WAKING_STRINGS } from "./waking-i18n.js";
+
+for (const [lang, strings] of Object.entries(WAKING_STRINGS)) Object.assign(STRINGS[lang], strings);
+
+const BEST_KEY = "bird.wake.best";
+let hooks = {}; // { onHealth(health), onReady(), onClosed() }
+let S = wakeReduce(null, {});
+let firstSeen = 0; // when this visit first saw the machine starting: the bar goes on across a close and a reopen
+let dialog = null;
+let ui = null; // the sheet's live parts
+let game = null;
+let tick = 0;
+let poll = 0;
+let shutTimer = 0;
+let autoClosing = false;
+let opening = null;
+
+export function setWakingHooks(next) {
+  hooks = next || {};
+}
+
+/** The sheet is on screen (open or saying « Prêt »). */
+export const wakingShown = () => S.phase !== "closed";
+/** This wait (a turn's id) is the sheet's: shown, or closed by the person while its message stays queued. */
+export const wakingFor = (key) => key != null && (S.key === key || S.dismissed === key);
+
+const reduced = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+function readBest() {
+  try {
+    return Math.max(0, Number(localStorage.getItem(BEST_KEY)) || 0);
+  } catch {
+    return 0;
+  }
+}
+function writeBest(n) {
+  try {
+    localStorage.setItem(BEST_KEY, String(n));
+  } catch {
+    /* private window: the record lives for this visit only */
+  }
+}
+
+function sheet() {
+  const href = new URL("./waking.css", import.meta.url).href; // versioned like this file (birds/web/assets.py)
+  const there = document.querySelector(`link[href="${href}"]`);
+  if (there) return Promise.resolve();
+  const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
+  const done = new Promise((resolve) => {
+    link.addEventListener("load", resolve, { once: true });
+    link.addEventListener("error", resolve, { once: true });
+    setTimeout(resolve, 1500);
+  });
+  document.head.append(link);
+  return done;
+}
+
+function mark() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 64 56");
+  svg.setAttribute("class", "wk-mark");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  for (const d of [
+    "M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.1-3.4 5.7-6.9 7.4C38 45.2 22 49.5 5 49z",
+    "M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.9 1.3 4.3 3.3 8.2 6.8 11.3z",
+    "M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z",
+  ]) {
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("fill", "currentColor");
+    svg.append(path);
+  }
+  return svg;
+}
+
+function scoreText(score = 0) {
+  return `${t("wake.game.score", { n: score })} · ${t("wake.game.best", { n: readBest() })}`;
+}
+
+function build() {
+  const fill = h("span", { class: "wk-fill" });
+  const bar = h("div", {
+    class: "wk-bar",
+    role: "progressbar",
+    "aria-valuemin": "0",
+    "aria-valuemax": "100",
+    "aria-valuenow": "0",
+    "aria-labelledby": "wk-bar-label",
+  }, fill); // prettier-ignore
+  const secs = h("span", { class: "wk-secs num", "aria-hidden": "true" });
+  const note = h("p", { class: "wk-note", text: t("wake.usual") });
+  const label = h("span", { id: "wk-bar-label", class: "wk-bar-label", text: t("wake.bar") });
+  const canvas = h("canvas", {
+    class: "wk-canvas",
+    tabindex: "0",
+    role: "application",
+    "aria-label": t("wake.game.aria"),
+    "aria-describedby": "wk-hint",
+  });
+  const score = h("span", { class: "wk-score num", text: scoreText(0) });
+  const hint = h("p", { id: "wk-hint", class: "wk-hint", text: t(reduced() ? "wake.game.reduced" : "wake.game.hint") });
+  const live = h("p", { class: "sr-only", "aria-live": "polite" });
+  const start = reduced()
+    ? button("btn-outline btn-small", "spark", t("wake.game.start"), () => play(), { "data-act": "wake-play" })
+    : null;
+  const queued = h("p", { class: "wk-queued" });
+  const close = h("button", {
+    class: "btn btn-outline",
+    type: "button",
+    text: t("wake.close"),
+    "aria-label": t("wake.close.aria"),
+    "data-act": "wake-close",
+    onclick: () => dialog?.close(),
+  });
+  const title = h("h2", { id: "wk-title", class: "wk-title", text: t("wake.title") });
+  const d = h("dialog", { class: "wk-sheet", "aria-labelledby": "wk-title", "aria-describedby": "wk-lead" },
+    h("div", { class: "wk-head" }, h("span", { class: "wk-badge" }, mark()), title),
+    h("p", { id: "wk-lead", class: "wk-lead", text: t("wake.lead") }),
+    h("div", { class: "wk-progress" },
+      h("div", { class: "wk-bar-top" }, label, secs), bar, note),
+    h("section", { class: "wk-game", "aria-labelledby": "wk-game-title" },
+      h("div", { class: "wk-game-top" }, h("h3", { id: "wk-game-title", class: "wk-game-title", text: t("wake.game") }), score),
+      canvas, h("div", { class: "wk-game-foot" }, hint, start), live),
+    queued,
+    h("div", { class: "wk-acts" }, close));  // prettier-ignore
+  d.addEventListener("keydown", (e) => {
+    const k = e.key;
+    if (k !== " " && k !== "ArrowUp" && !(k === "Enter" && e.target === canvas)) return;
+    if (e.target.closest?.("button, a, input, textarea, select")) return; // a focused button keeps its keys
+    if (reduced() && game?.game.state === "idle" && e.target !== canvas) return;
+    e.preventDefault();
+    play();
+  });
+  canvas.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    canvas.focus({ preventScroll: true });
+    play();
+  });
+  d.addEventListener("close", onClose);
+  ui = { fill, bar, secs, note, label, canvas, score, hint, live, queued, title, close };
+  return d;
+}
+
+function paint() {
+  if (!ui) return;
+  const ready = S.phase === "ready";
+  const elapsed = (Date.now() - (S.since || Date.now())) / 1000;
+  const b = wakeBar(elapsed, WAKE_TYPICAL_S, ready);
+  ui.fill.style.transform = `scaleX(${b.pct / 100})`;
+  ui.bar.setAttribute("aria-valuenow", String(b.pct));
+  ui.bar.setAttribute("aria-valuetext", ready ? t("wake.ready") : `${b.pct} %`);
+  ui.secs.textContent = ready ? "" : t("wake.bar.s", { s: b.seconds });
+  ui.label.textContent = ready ? t("wake.ready") : t("wake.bar");
+  ui.note.textContent = ready ? t("wake.ready.long") : t(b.over ? "wake.over" : "wake.usual");
+  ui.queued.textContent = ready ? (S.queued ? t("wake.sent") : "") : t(S.queued ? "wake.queued" : "wake.write");
+  dialog?.classList.toggle("wk-is-ready", ready);
+}
+
+async function loadGame() {
+  if (game || !ui) return;
+  try {
+    const { mountGame } = await import("./waking-game.js");
+    if (!ui || game) return;
+    game = mountGame(ui.canvas, {
+      reduced: reduced(),
+      onScore: (n) => (ui.score.textContent = scoreText(n)),
+      onOver: (n) => {
+        const best = readBest();
+        if (n > best) writeBest(n);
+        ui.score.textContent = scoreText(n);
+        const said = n > best && best > 0 ? t("wake.game.record", { n }) : t("wake.game.over", { n });
+        ui.live.textContent = said;
+        ui.hint.textContent = said; // seen too, under the scene
+        ui.hint.classList.add("wk-is-over");
+      },
+    });
+  } catch {
+    ui?.canvas.closest(".wk-game")?.setAttribute("hidden", ""); // the bar and the words still say it all
+  }
+}
+
+/** Space, ↑, a click, a tap or « Jouer »: flap (start, or start again after a fall). */
+function play() {
+  if (!game || !ui) return;
+  if (game.game.state === "over") {
+    ui.hint.textContent = t("wake.game.hint");
+    ui.hint.classList.remove("wk-is-over");
+  }
+  game.flap();
+}
+
+async function askHealth() {
+  clearTimeout(poll);
+  if (S.phase !== "open") return;
+  try {
+    const r = await fetch("/api/health", { cache: "no-store" });
+    const health = await r.json();
+    if (S.phase !== "open") return;
+    if (health?.model_state === "ready") {
+      hooks.onHealth?.(health);
+      return wakingReady();
+    }
+    if (health?.model_state && health.model_state !== "waking") hooks.onHealth?.(health);
+  } catch {
+    /* the next check */
+  }
+  if (S.phase === "open") poll = setTimeout(askHealth, WAKE_POLL_MS);
+}
+
+/**
+ * Open the sheet (or update it): `key` names the wait (a turn's id; « visit » when the chat opens on a starting
+ * model), `queued` says a message waits. A sheet the person closed stays closed for that same wait.
+ */
+export async function openWaking({ key = "visit", queued = false } = {}) {
+  firstSeen = firstSeen || Date.now();
+  const before = S;
+  S = wakeReduce(S, { type: "open", key, queued, since: firstSeen, at: Date.now() });
+  if (S === before && S.phase === "closed") return; // closed by the person for this wait
+  if (before.phase !== "closed") return paint();
+  clearTimeout(shutTimer);
+  opening = (async () => {
+    await sheet();
+    if (S.phase === "closed") return;
+    dialog = build();
+    dialog.returnTo = document.activeElement;
+    document.body.append(dialog);
+    paint();
+    dialog.showModal();
+    ui.canvas.focus({ preventScroll: true });
+    clearInterval(tick);
+    tick = setInterval(paint, 500);
+    poll = setTimeout(askHealth, WAKE_POLL_MS);
+    await loadGame();
+  })();
+  return opening;
+}
+
+/** The model answers: « Prêt », the queued message goes (app.js), and the sheet closes on its own. */
+export function wakingReady() {
+  firstSeen = 0;
+  if (S.phase !== "open") {
+    if (S.phase === "closed") S = { ...S, dismissed: null };
+    return;
+  }
+  S = wakeReduce(S, { type: "ready", at: Date.now() });
+  clearTimeout(poll);
+  paint();
+  announce(t(S.queued ? "wake.sent" : "wake.ready.long"));
+  game?.pause();
+  hooks.onReady?.();
+  clearTimeout(shutTimer);
+  shutTimer = setTimeout(() => closeWaking(), READY_CLOSE_MS);
+}
+
+/** Close without counting it as the person's choice (the model answered, or the wait ended another way). */
+export function closeWaking() {
+  if (!dialog) {
+    S = wakeReduce(S, { type: "close", user: false });
+    return;
+  }
+  autoClosing = true;
+  dialog.close();
+}
+
+function onClose() {
+  const d = dialog;
+  S = wakeReduce(S, { type: "close", user: !autoClosing });
+  autoClosing = false;
+  clearInterval(tick);
+  clearTimeout(poll);
+  clearTimeout(shutTimer);
+  game?.destroy();
+  game = null;
+  ui = null;
+  dialog = null;
+  const back = d?.returnTo;
+  d?.remove();
+  if (back?.isConnected && back !== document.body) back.focus({ preventScroll: true });
+  else hooks.onClosed?.();
+}
