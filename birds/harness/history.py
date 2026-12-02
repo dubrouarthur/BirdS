@@ -263,6 +263,57 @@ def memo_sources(text: str) -> list[dict]:
     return out
 
 
+# ------------------------------------------------------------------ a request built on the conversation
+
+_DOC_NOUN = (
+    r"(?:document|doc|fichier|rapport|pdf|texte|note|notes|pi[èe]ce jointe|compte[- ]rendu|[ée]tude|article|"
+    r"tableur|tableau|file|report|attachment|paper|study|text|spreadsheet)"
+)
+_FILE_BACK = re.compile(
+    r"\b(?:fais[- ]en|tire[- ]en|tires?[- ]en|transforme[- ](?:le|la|les)|résume[- ](?:le|la)|"
+    rf"(?:à|a) partir (?:du|de ce|de cette|de la|de l['’]|des|de mon|de ma|de mes)\s+{_DOC_NOUN}|"
+    rf"(?:d['’]apr[èe]s|selon|avec|sur|dans)\s+(?:ce|cet|cette|le|la|l['’]|mon|ma|du|les)\s*{_DOC_NOUN}|"
+    rf"(?:ce|cet|cette|le|la|l['’])\s*{_DOC_NOUN}\s+(?:joint|jointe|envoy[ée]e?|que je t['’]ai|d['’]avant|"
+    r"précédent|precedent)|"
+    rf"(?:from|of|on|using|based on)\s+(?:the|this|that|my)\s+{_DOC_NOUN}|make (?:it|this|that) into|turn (?:it|this|"
+    r"that) into)\b",
+    re.I,
+)
+_TALK_BACK = re.compile(
+    r"\b(?:ce qu['’](?:on|il|elle) (?:vient de|a) (?:dire|dit|voir|vu|écrire|écrit|trouver|trouvé)|ce que tu "
+    r"(?:viens de|as) (?:dire|dit|écrire|écrit|expliquer|expliqué|trouver|trouvé|proposer|proposé)|(?:ta|cette|la) "
+    r"(?:réponse|reponse|explication|liste)(?: précédente| d['’]avant)?|notre (?:échange|conversation|discussion)|"
+    r"(?:tout )?ça en (?:présentation|document|diapos?|deck|rapport)|ces (?:infos|informations|idées|points|"
+    r"éléments)|what (?:we|you) (?:just )?(?:said|discussed|wrote|found|explained)|your (?:last |previous )?"
+    r"(?:answer|explanation|list)|this (?:conversation|discussion|chat)|our (?:chat|conversation|discussion)|"
+    r"(?:all )?(?:this|that) (?:into|as) (?:a )?(?:deck|presentation|document|report|slides))",
+    re.I,
+)
+
+
+def builds_on(words: str, earlier_files: list[str] | None = None, answered: bool = False) -> str:
+    """What a request for a new deck or document is built from, when it is not its own words: « file » (a document
+    attached in an EARLIER turn: « fais-en une présentation », « à partir du rapport », or its name), « conversation »
+    (« transforme ce qu'on vient de dire en document », after an answer), or ''. A hint for the canvas turn, which
+    then makes the deliverable in one generation that reads the history and the files (the step-by-step pipeline only
+    reads the request's words). The router's research decision stays the model's (birds.harness.grounding)."""
+    w = " ".join(str(words or "").split())
+    if not w:
+        return ""
+    names = [str(n) for n in earlier_files or [] if n]
+    if names:
+        low = w.lower()
+        for n in names:
+            stem = n.rsplit(".", 1)[0].lower()
+            if n.lower() in low or (len(stem) >= 4 and re.search(rf"\b{re.escape(stem)}\b", low)):
+                return "file"
+        if _FILE_BACK.search(w):
+            return "file"
+    if answered and (_TALK_BACK.search(w) or re.search(r"\b(?:fais[- ]en|make it into|turn it into)\b", w, re.I)):
+        return "conversation"
+    return ""
+
+
 # ------------------------------------------------------------------ the window
 
 

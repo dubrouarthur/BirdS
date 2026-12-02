@@ -3043,10 +3043,18 @@ class HarnessBackend:
                         joined = bool(new_names or image_texts)  # this message brings a file or an image
                         cplan = None if studio is not None else canvas_web.plan_for(
                             request, words, rl, self.canvas, attached=joined, agent=agent, history=kept)
+                        # « fais-en une présentation » about a file of an earlier turn, or « transforme ce qu'on vient
+                        # de dire en document »: one generation that reads the history and the files, never the
+                        # step-by-step pipeline that only reads the request's words (birds.harness.history.builds_on)
+                        from birds.harness.history import builds_on
+
+                        back = builds_on(words, [Path(n).name for n in old_names], answered=bool(kept)) \
+                            if cplan is not None and cplan.mode == "create" and not joined else ""  # fmt: skip
                         canvas_kw = dict(user_sent=user_sent, words=words, system=system, history=kept, lang=rl,
-                                         mode="server", attached=joined)  # fmt: skip
+                                         mode="server", attached=joined or back == "file", single=bool(back))  # fmt: skip
                         if cplan is not None and (
                             cplan.mode != "create"
+                            or (bool(back) and request.agent != "on")
                             or (canvas_web.progressive_for(cplan, joined) and request.agent != "on")
                         ):
                             # an edit, or a new deck / document made in steps (plan, facts and pictures gathered

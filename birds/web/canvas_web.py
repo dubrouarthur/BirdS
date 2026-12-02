@@ -471,13 +471,15 @@ def _t(lang: str, fr: str, en: str) -> str:
 
 
 def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str,
-               mode: str, attached: bool = False):  # fmt: skip
-    """A create or patch turn (see birds.canvas.turn). Returns the harness Run; ``run.canvas`` holds the result."""
+               mode: str, attached: bool = False, single: bool = False):  # fmt: skip
+    """A create or patch turn (see birds.canvas.turn). Returns the harness Run; ``run.canvas`` holds the result.
+    ``single``: the request is built on the conversation (a file of an earlier turn, what was just said:
+    birds.harness.history.builds_on), so it is made in one generation that reads the history, not in steps."""
     if p.mode == "direct":
         return run_direct(p, ctx, agent, lang, mode)
     if p.mode == "reopen":
         return run_reopen(p, ctx, agent, lang)
-    if progressive_for(p, attached):
+    if not single and progressive_for(p, attached):
         run = run_progressive(agent, p, request, ctx, words=words, lang=lang, mode=mode, history=history)
         if run is not None:
             return run
