@@ -3543,7 +3543,7 @@ function previewPane(a, doc, lang, files, open) {
         "data-k": "offline-note",
         text: t("cv.ext.note", {
           libs: b.external.map((x) => x.name).join(", "),
-          them: t(b.external.length > 1 ? "cv.ext.many" : "cv.ext.one"),
+          n: b.external.length,
         }),
       }),
     h("p", {
