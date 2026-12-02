@@ -48,6 +48,20 @@ REFUSAL = re.compile(
     r"(?:graph|courbe|chart|visuali)|"
     r"\bi\s+(?:do\s+not|don['’]t)\s+have\s+(?:access\s+to\s+)?(?:the\s+)?(?:internet|web|real[- ]time|browsing|"
     r"your\s+(?:desktop|computer|files)|(?:this|the)\s+(?:file|document|email))|"
+    # « je n'ai pas accès à un moteur de recherche en direct » (live 02/12/2026, web search configured), « pas de
+    # recherche en direct », « I don't have live search », « I can't browse the web »
+    r"\bje\s+n['’]ai\s+(?:pas|aucun|ni)\s+(?:d['’]\s*|de\s+)?(?:accès\s+(?:direct\s+)?(?:à|a)\s+(?:un|une|aucun|des|"
+    r"la|le)?\s*)?(?:moteurs?\s+de\s+recherche|recherches?\s+(?:web|internet|en\s+ligne|en\s+direct|en\s+temps\s+"
+    r"réel))|"
+    r"\b(?:je\s+ne\s+(?:peux|suis\s+pas\s+en\s+mesure\s+de)|je\s+peux\s+pas)\s+(?:pas\s+)?(?:faire|effectuer|lancer|"
+    r"mener)\s+(?:de|des|une|d['’])\s*recherches?\s+(?:sur\s+(?:le\s+web|internet)|en\s+ligne|web|en\s+direct)|"
+    r"\b(?:je\s+ne\s+peux\s+pas|je\s+peux\s+pas)\s+(?:chercher|rechercher|naviguer)\s+(?:sur\s+(?:le\s+web|internet)|"
+    r"en\s+ligne)|"
+    r"\bi\s+(?:do\s+not|don['’]t)\s+have\s+(?:access\s+to\s+)?(?:a\s+|any\s+)?(?:live\s+|real[- ]time\s+|web\s+|"
+    r"internet\s+)+(?:search|browsing)|"
+    r"\bi\s+(?:do\s+not|don['’]t)\s+have\s+(?:access\s+to\s+)?(?:a\s+|any\s+)?search\s+engines?|"
+    r"\bi\s+(?:can(?:no|['’])t|cannot|am\s+unable\s+to|['’]m\s+unable\s+to)\s+(?:search|browse)\s+(?:the\s+)?"
+    r"(?:web|internet|online)|"
     r"\bas\s+an\s+ai[^.\n]{0,40}(?:can(?:no|['’])t|unable)",
     re.I,
 )

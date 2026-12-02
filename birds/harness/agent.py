@@ -783,6 +783,18 @@ def _made_file(run, ctx: Context) -> bool:
     )  # a chart is shown in the chat, it is not a file
 
 
+def web_after_empty_card(step, ctx: Context, allowed) -> bool:
+    """An entity lookup that found no entry while a web search is configured: the web goes back into the tool block
+    (the tool result asks for a web_search; a withdrawn tool cannot be called, live 02/12/2026)."""
+    return (
+        getattr(step, "tool", "") == "lookup_entity"
+        and not getattr(step, "error", None)
+        and (getattr(step, "info", None) or {}).get("found") == 0
+        and getattr(ctx, "search", None) is not None
+        and "web_search" in set(allowed)
+    )
+
+
 def _calm_failure(name: str, outcome: str, error, lang: str, step) -> str:
     """A provider failure of a data tool (timeout, 429, 5xx, garbage), in calm words: the step carries its code and
     sentence (the UI shows that, never the transport's text), the model reads what to say and that nothing may be made
@@ -2123,6 +2135,12 @@ class Agent:
                     hooks.on_step_end(len(run.steps) - 1, step)
                 messages.append({"role": "tool", "content": result})
                 self._remember(step, result, run, memory, repair.canonical(c["name"], c["arguments"]))
+                if web_after_empty_card(step, ctx, self._allowed()):
+                    # « qui est Arthur Dubrou » (live 02/12/2026): no encyclopedia entry, and the routing had set the
+                    # web aside; the tool result says to search, so the search is offered again for the next
+                    # generation (else the model wrote « je n'ai pas accès à un moteur de recherche »)
+                    withdrawn -= {"web_search", "read_page"}
+                    routed -= {"web_search", "read_page"}
             if not paused and taskplan.active(tplan) and messages and messages[-1]["role"] == "tool":
                 # the checklist, ticked from what really happened, after the last result of the step
                 shown = self._plan_event(tplan, run, ctx, "", offered_names=self._offered(withdrawn))

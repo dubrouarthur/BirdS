@@ -215,6 +215,7 @@ export function h(tag, attrs, ...children) {
 // Icons are constants defined here, never model output.
 const ICONS = {
   web_search: '<circle cx="9" cy="9" r="5.2"/><path d="M13 13l4 4"/>',
+  about_bird: '<circle cx="10" cy="10" r="7"/><path d="M10 9.200v4.800M10 6.200v.300"/>',
   lookup_entity:
     '<path d="M10 5.500C8.300 4.300 6 3.800 3.500 4v11c2.500-.200 4.800.300 6.500 1.500 1.700-1.200 4-1.700 6.500-1.500V4c-2.500-.200-4.800.300-6.500 1.500z"/><path d="M10 5.500v11"/>',
   read_page:

@@ -5,6 +5,7 @@ export const ANSWER_STRINGS = {
   fr: {
     // every tool of the harness has a human label (tests/test_answers.py): never « lookup_entity » on screen
     "tool.lookup_entity": "Fiche encyclopédique",
+    "tool.about_bird": "Fiche officielle de Bird",
     "tool.find_commune": "Fiche de la commune",
     "tool.get_statistics": "Statistiques publiques",
     "tool.find_papers": "Publications scientifiques",
@@ -46,6 +47,7 @@ export const ANSWER_STRINGS = {
     "about.oss.carlito": "Carlito, la police des aperçus de documents — licence SIL Open Font 1.1",
     "about.oss.licence": "Lire la licence",
     "live.lookup_entity": "Bird consulte l'encyclopédie",
+    "live.about_bird": "Bird ouvre sa fiche officielle",
     "live.find_commune": "Bird consulte la fiche de la commune",
     "live.get_statistics": "Bird consulte les statistiques publiques",
     "live.find_papers": "Bird cherche des publications",
@@ -60,6 +62,7 @@ export const ANSWER_STRINGS = {
   },
   en: {
     "tool.lookup_entity": "Encyclopedia card",
+    "tool.about_bird": "Bird's official card",
     "tool.find_commune": "Municipality profile",
     "tool.get_statistics": "Public statistics",
     "tool.find_papers": "Research papers",
@@ -101,6 +104,7 @@ export const ANSWER_STRINGS = {
     "about.oss.carlito": "Carlito, the font of document previews — SIL Open Font License 1.1",
     "about.oss.licence": "Read the licence",
     "live.lookup_entity": "Bird is checking the encyclopedia",
+    "live.about_bird": "Bird is opening its official card",
     "live.find_commune": "Bird is reading the municipality profile",
     "live.get_statistics": "Bird is checking public statistics",
     "live.find_papers": "Bird is looking for research papers",

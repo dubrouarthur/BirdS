@@ -366,6 +366,11 @@ def _lookup(args: dict, ctx) -> str:
     name = " ".join(str(args.get("name") or "").split())[:80]
     if len(name) < 2:
         raise ToolError("name is empty: ask the user what to look up")
+    from . import about  # Bird's own names (« Arthur Dubrou », « Bird AI »): its official facts, never Wikipedia's
+
+    own = about.match(name)
+    if own:
+        return about.result(own, lang, ctx)
     summary = _summary(ctx, name, lang)
     hits: list[dict] = []
     if not _usable(summary):
@@ -390,8 +395,20 @@ def _lookup(args: dict, ctx) -> str:
                         f"No Wikipedia or Wikidata entry for '{name}'. That is not an answer: call web_search now with "
                         f"'{name}' (and the question's context), then answer from the results, citing [n]. If nothing "
                         "reliable comes up, say so; invent nothing.")  # fmt: skip
-            return (f"Aucune fiche Wikipédia ou Wikidata pour « {name} ». Dis-le simplement ; n'invente rien."
-                    if lang == "fr" else f"No Wikipedia or Wikidata entry for '{name}'. Say so; invent nothing.")  # fmt: skip
+            # no search backend in this deployment: say so calmly and accurately (never « je n'ai pas accès à un
+            # moteur de recherche », a self-deprecation), and offer what Bird can do with more context
+            return (f"Aucune fiche Wikipédia ou Wikidata pour « {name} », et la recherche web n'est pas disponible "
+                    "pour le moment. Dis-le simplement et calmement, en une phrase (« Je n'ai pas trouvé de fiche "
+                    f"publique sur {name}, et la recherche web n'est pas disponible pour le moment. »), sans dire que "
+                    "tu n'as pas accès à un moteur de recherche ; puis propose une suite utile : avec un contexte "
+                    "(entreprise, domaine, ville), tu peux chercher sa société dans le registre des entreprises ou "
+                    "l'aider à rédiger un message ; n'invente rien."
+                    if lang == "fr" else
+                    f"No Wikipedia or Wikidata entry for '{name}', and web search is not available right now. Say so "
+                    f"calmly in one sentence (\"I found no public entry for {name}, and web search is not available "
+                    "right now.\"), without saying you have no access to a search engine; then offer a useful next "
+                    "step: with some context (company, field, town) you can look up their company in the business "
+                    "register or help write a message; invent nothing.")  # fmt: skip
         qid = str(hits[0]["id"])
         ent = _entities(ctx, [qid], "claims|labels|descriptions|sitelinks", lang).get(qid) or {}
         site = (ent.get("sitelinks") or {}).get(f"{lang}wiki") or {}

@@ -129,7 +129,8 @@ def test_the_fault_matrix_holds_no_crash_and_no_raw_message():
 def test_every_networked_tool_of_the_catalogue_is_in_the_audit():
     from birds.harness import catalog
 
-    networked = {m.name for m in catalog.MODULES if m.kind == catalog.PREFILL} - {"plot_function", "get_brief"}
+    # about_bird: local data (the press kit), no network
+    networked = {m.name for m in catalog.MODULES if m.kind == catalog.PREFILL} - {"plot_function", "get_brief", "about_bird"}
     assert networked <= set(TA.CASES), networked - set(TA.CASES)
 
 

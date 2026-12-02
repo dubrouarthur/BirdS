@@ -56,7 +56,7 @@ SOURCE, LICENSE = "bird_tools", "apache-2.0"
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
-          "route_travel", "check_identifier", "water_quality", "get_brief"}
+          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1402,6 +1402,43 @@ def water(rng):
         yield tid, "en" if tid.startswith("wane") else "fr", t, None, _lab([], web=False)
 
 
+# ---------------------------------------------------------------- Bird's own facts (family "about")
+# templates worded apart from scripts/bench_about.py (the evaluation set): who made Bird, Bird AI, its co-founder, the
+# press contact; the negatives are the look-alikes (another founder, another Arthur, writing to Arthur Dubrou)
+AB_POS = [("ab1", "fr", "qui t'a fabriqué ?", "bird"), ("ab1", "fr", "qui t'a entraîné ?", "bird"),
+          ("ab1", "fr", "qui t'a programmé ?", "bird"), ("ab2", "fr", "qui est ton concepteur ?", "bird"),
+          ("ab2", "fr", "qui est votre créateur ?", "bird"), ("ab3", "fr", "quelle société t'a conçu ?", "company"),
+          ("ab3", "fr", "quelle startup t'a développé ?", "company"), ("ab4", "fr", "qui a conçu Bird ?", "bird"),
+          ("ab4", "fr", "qui a développé Bird ?", "bird"), ("ab5", "fr", "c'est qui Arthur Dubrou", "founder"),
+          ("ab5", "fr", "vous connaissez Arthur Dubrou ?", "founder"),
+          ("ab5", "fr", "présente-moi Arthur Dubrou", "founder"),
+          ("ab6", "fr", "cofondateur de Bird AI", "company"), ("ab6", "fr", "le siège de Bird AI", "company"),
+          ("ab7", "fr", "qu'est-ce que Bird Models ?", "company"), ("ab7", "fr", "c'est quoi l'entreprise Bird AI",
+          "company"), ("ab8", "fr", "contact presse chez Bird AI", "contact"),
+          ("ab8", "fr", "attaché de presse de Bird", "contact"),
+          ("abe1", "en", "who trained you?", "bird"), ("abe1", "en", "who designed you?", "bird"),
+          ("abe2", "en", "who are your developers?", "bird"), ("abe3", "en", "what company built you?", "company"),
+          ("abe4", "en", "who's Arthur Dubrou?", "founder"), ("abe4", "en", "do you know Arthur Dubrou?", "founder"),
+          ("abe5", "en", "what's Bird AI?", "company"), ("abe5", "en", "who are the co-founders of Bird AI?",
+          "company"), ("abe6", "en", "media contact for Bird", "contact")]  # fmt: skip
+AB_NEG = [("abn1", "fr", "qui est le fondateur de Doctolib ?"), ("abn1", "fr", "qui a créé Linux ?"),
+          ("abn1", "fr", "qui a fondé Free ?"), ("abn2", "fr", "qui est Arthur Rimbaud ?"),
+          ("abn2", "fr", "c'est qui Arthur Pierre ?"), ("abn3", "fr", "écris un mail à Arthur Dubrou pour le remercier"),
+          ("abn3", "fr", "rédige une présentation de Bird AI pour un salon"), ("abn4", "fr", "c'est quoi un oiseau migrateur ?"),
+          ("abn4", "fr", "qui a réalisé le film Bird ?"), ("abn5", "fr", "que peux-tu faire pour moi ?"),
+          ("abne1", "en", "who founded Airbnb?"), ("abne1", "en", "who made the Eiffel Tower?"),
+          ("abne2", "en", "who made you so angry?"), ("abne3", "en", "draft an email to Arthur Dubrou"),
+          ("abne4", "en", "what can you do?")]  # fmt: skip
+
+
+def about(rng):
+    for tid, lang, t, subject in AB_POS:
+        m = _m("about_bird", about=subject)
+        yield tid, lang, t, None, _lab([m], native=m)
+    for tid, lang, t in AB_NEG:
+        yield tid, lang, t, None, _lab([], web=tid in ("abn1", "abne1"))
+
+
 # ---------------------------------------------------------------- the morning brief (family "brief")
 BR_NEG = [  # (template id, text): a brief to write, a debrief, a brief on a topic, the weather or the news alone
     ("brn1", "rédige le brief créatif pour l'agence"), ("brn1", "écris un brief client pour la refonte du site"),
@@ -1495,6 +1532,7 @@ FAMILIES = (
     identifiers,
     water,
     briefs,
+    about,
     multi,
 )
 
@@ -1541,7 +1579,7 @@ def check(text: str, history, label: dict) -> bool:
             return False
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
-        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief") and R.veto_reason(R.Call(m["tool"], args),
+        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -1579,7 +1617,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "briefs": 0.03, "multi": 0.02}  # fmt: skip
+                "identifiers": 0.04, "water": 0.03, "briefs": 0.03, "about": 0.01, "multi": 0.02}  # fmt: skip
 
 
 def _negative(label: dict) -> bool:

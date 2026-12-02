@@ -87,6 +87,19 @@ test("next asks of an entity card use the asked name and follow its kind", () =>
   assert.deepEqual(entityAsks({ title: long }), []); // no short name: no ask built from a 70-character title
 });
 
+test("Bird's own card (about_bird) proposes what Bird does, where it runs, then the news", () => {
+  state.prefs.lang = "fr";
+  const own = { first_party: true, name: "Arthur Dubrou", kind: "company" };
+  assert.deepEqual(entityAsks(own), [
+    "Que sait faire Bird ?",
+    "Où peut-on installer Bird ?",
+    "Actualités récentes sur Bird AI",
+  ]);
+  state.prefs.lang = "en";
+  assert.equal(entityAsks(own)[0], "What can Bird do?");
+  state.prefs.lang = "fr";
+});
+
 // ---- the calendar cards as an .ics file (ics.js buildIcsCalendar, opendata.js calendarEvents)
 import { buildIcsCalendar } from "../../birds/web/static/ics.js";
 import { calendarEvents } from "../../birds/web/static/opendata.js";

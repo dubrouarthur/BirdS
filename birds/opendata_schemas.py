@@ -178,6 +178,19 @@ OPENDATA_SCHEMAS.append(
         ["day"],
     )
 )  # fmt: skip
+# Bird's own public facts (birds/harness/tools/opendata/about.py): the press kit, local, no network
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "about_bird",
+        "Bird's official facts as a card (Bird AI's press kit): who makes Bird (Bird AI, co-founded by Arthur "
+        "Dubrou, headquartered in Paris), the model (Bird S 4B), where to use it, the press contact. For any "
+        "question about you, Bird AI, Bird Models or Arthur Dubrou; never for another company or person.",
+        {"about": {"type": "string", "enum": ["bird", "company", "founder", "contact"],
+                   "description": "bird (you, the assistant), company (Bird AI), founder (Arthur Dubrou), contact "
+                   "(press contact)."}},
+        ["about"],
+    )
+)  # fmt: skip
 OPENDATA_NAMES = [t["function"]["name"] for t in OPENDATA_SCHEMAS]
 OPENDATA_EXAMPLES = {
     "work_calendar": '{"period": "2027-05", "zone": "metropole"}',
@@ -192,6 +205,7 @@ OPENDATA_EXAMPLES = {
     "check_identifier": '{"value": "FR76 3000 6000 0112 3456 7890 189", "kind": "iban"}',
     "water_quality": '{"commune": "Lille"}',
     "get_brief": '{"day": "today", "place": "Lyon"}',
+    "about_bird": '{"about": "founder"}',
 }
 # what the settings panel says about each tool (birds.web.server.tools_info)
 OPENDATA_TEXT = {
@@ -236,4 +250,8 @@ OPENDATA_TEXT["check_identifier"] = (
 OPENDATA_TEXT["get_brief"] = (
     "Brief du matin : météo du jour, soleil, jour ouvré et vacances, titres de presse avec leurs liens, EUR/USD",
     "Morning brief: the day's weather, sun, working day and holidays, headlines with their links, EUR/USD",
+)
+OPENDATA_TEXT["about_bird"] = (
+    "Fiche officielle de Bird : Bird AI, son cofondateur, le modèle Bird S 4B, le contact presse (dossier de presse)",
+    "Bird's official card: Bird AI, its co-founder, the Bird S 4B model, the press contact (press kit)",
 )
