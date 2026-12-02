@@ -142,6 +142,16 @@ class AgentNoteBody(AgentNoteIn):
     run: str = Field(min_length=8, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
 
 
+class PersonalIn(BaseModel):
+    """« Instructions personnalisées » (Réglages → Personnalisation): the person's preferences, capped like the form;
+    birds.harness.personal cleans and quotes them, they never become Bird's rules."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    about: str = Field(default="", max_length=1500)  # « Ce que Bird doit savoir de vous »
+    style: str = Field(default="", max_length=1500)  # « Comment Bird doit répondre »
+
+
 class ChatBody(BaseModel):
     messages: list[Message] = Field(min_length=1)
     thinking: bool = False
@@ -164,6 +174,7 @@ class ChatBody(BaseModel):
     )
     tz: str | None = Field(default=None, max_length=64)  # Intl.DateTimeFormat().resolvedOptions().timeZone
     canvas: dict | None = None  # the artifact open in the canvas ({aid, version, doc, target}): see canvas_web
+    personal: PersonalIn | None = None  # « Instructions personnalisées », when the person turned them on
 
 
 class TestBody(BaseModel):
@@ -1114,6 +1125,7 @@ def create_app(
             raise ApiError(413, "attachment_too_long", "the attached files and images are too large together")
         total = sum(len(m.content) for m in body.messages) + sum(len(a.content) for a in texts)
         total += sum(len(k) + len(v) for a in body.attachments for k, v in (a.ocr or {}).items())
+        total += len(body.personal.about) + len(body.personal.style) if body.personal else 0
         if total > s.max_request_chars:
             raise ApiError(413, "request_too_large", "the conversation is too long: start a new one")
         if body.approved and body.denied:
@@ -1228,6 +1240,7 @@ def create_app(
                 q_headers["Set-Cookie"] = quota_cookie(request, qp, q_state, q_now)
             q_headers.update(quota_mod.headers(qp, q_state, q_now))
 
+        from birds.harness import personal as personal_mod
         from birds.harness import reflexion as reflexion_mod
 
         # Bird local (birds/harness/capacity.py): what the person's model server can hold decides the levels offered.
@@ -1279,6 +1292,7 @@ def create_app(
             canvas=canvas_in,
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
+            personal=personal_mod.normalize(body.personal.model_dump()) if body.personal else None,
         )
 
         loop = asyncio.get_running_loop()
