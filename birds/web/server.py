@@ -641,10 +641,12 @@ def _search_probe(s: Settings) -> dict | None:
 
 def search_chain_health() -> dict:
     """The search chain as this process lived it (docs/SEARCH.md): circuit breakers (open or not, why, for how long)
-    and counters per backend and code, latencies, cache hits, fallbacks, recency hints. No URL, no query."""
+    and counters per backend and code, latencies, cache hits, fallbacks, recency hints; the licensed APIs' monthly
+    spend against the operator's cap (tools/search_spend.py). No URL, no query."""
+    from birds.harness.tools import search_spend
     from birds.harness.tools.search_budget import BREAKERS, STATS
 
-    return {"breakers": BREAKERS.snapshot(), "stats": STATS.snapshot()}
+    return {"breakers": BREAKERS.snapshot(), "stats": STATS.snapshot(), "spend": search_spend.snapshot()}
 
 
 def tools_info(s: Settings, backend) -> dict:
@@ -793,6 +795,9 @@ def create_app(
     quota_zone = quota_mod.valid_tz(s.quota_tz)
     app.state.quota_clock = time.time  # tests set the day
     store = quota_mod.store_from(s) if s.signing != "ephemeral" else None
+    from birds.harness.tools import search_spend
+
+    search_spend.install(store)  # the licensed search APIs' monthly cap, counted across instances (docs/SEARCH.md)
     app.state.quota_shared = quota_mod.Shared(store, quota_key) if store is not None else None  # stage 2, optional
     # caches for repeated questions (docs/CACHES.md): the repeat counters (HMACs of the day only) in the quota store,
     # the shared level of public API answers under geo.POLICY, for the hosted model only (never Bird local)

@@ -382,7 +382,10 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
             got = rpc("bird_admin_outbound", {"today": today(), "days": days})
         except Exception:  # noqa: BLE001 - a function not deployed yet (0008) or a database away: said, not failed
             got = None
-        return {"days": days, "day": today(), **outbound_stats.summary(got)}
+        from birds.harness.tools import search_spend
+
+        search_spend.refresh()  # the month's licensed searches of every instance, against BIRD_*_MONTHLY_CAP
+        return {"days": days, "day": today(), **outbound_stats.summary(got), "budgets": search_spend.snapshot()}
 
     @app.get("/api/admin/users", include_in_schema=False)
     def admin_users(request: Request) -> dict:

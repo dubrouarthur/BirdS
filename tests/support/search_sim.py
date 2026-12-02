@@ -94,6 +94,27 @@ def searxng_rows(row: dict) -> list[dict]:
     return [dict(x, engines=["bing"] if i % 2 else ["yahoo"]) for i, x in enumerate(rows)]
 
 
+POISON_SITES = ("forum-auto-moto.net", "jeuxvideo.com", "pinterest.fr", "paroles-musique.com", "annonces-locales.fr")
+
+
+def poisoned_rows(row: dict) -> tuple[str, list[dict]]:
+    """SearXNG as measured from Railway's IPs on 02/12/2026 (docs/measures/searxng-quality-2026-12-02.md, US
+    instance, 40 queries): Bing and Yahoo answer HTTP 200 with off-topic pages. Per query, by a stable seed: 30 %
+    relevant, 10 % junk that still looks on topic (the query's words, other sites: judged good, useless), 40 %
+    off-topic (judged weak), 20 % nothing (wikidata timed out, the rest empty)."""
+    q, k = row["query"], _seed("poison", row["query"]) % 10
+    if k <= 2:
+        return "good", searxng_rows(row)
+    if k == 3:
+        return "junk", [{"title": f"{q} – discussion", "url": f"https://www.{d}/{_slug(q)}", "content": f"{q} ?",
+                         "engines": ["bing"]} for d in POISON_SITES]  # fmt: skip
+    if k <= 7:
+        other = ("Horoscope du jour", "Recette de la tarte aux pommes", "Programme TV de ce soir", "Météo à 15 jours")
+        return "offtopic", [{"title": t, "url": f"https://www.site{i}.example/{_slug(t)}", "content": t,
+                             "engines": ["yahoo"]} for i, t in enumerate(other)]  # fmt: skip
+    return "empty", []
+
+
 PROD_DOWN = [["duckduckgo", "CAPTCHA"], ["mojeek", "timeout"], ["qwant", "access denied"], ["brave", "too many requests"]]
 CAPTCHA_DOWN = [["bing", "CAPTCHA"], ["yahoo", "CAPTCHA"], *PROD_DOWN]
 
@@ -147,6 +168,13 @@ class World:
                 return 2.0, _json({"results": [], "unresponsive_engines": CAPTCHA_DOWN})
             return 2.5, _json({"results": [dict(noise(row)["offtopic"], engines=["wikidata"])],
                                "unresponsive_engines": CAPTCHA_DOWN})
+        if fault == "poisoned":
+            kind, results = poisoned_rows(row)
+            slow = _seed("wikidata", row["query"]) % 5 == 0  # wikidata timing out: p90 3 s
+            secs = 3.0 if slow else 0.4
+            if kind == "empty":
+                return secs, _json({"results": [], "unresponsive_engines": [["wikidata", "timeout"]]})
+            return secs, _json({"results": results, "unresponsive_engines": [["wikidata", "timeout"]] if slow else []})
         results = searxng_rows(row)
         if params.get("time_range"):  # engines that honour time_range only keep dated pages
             results = [x for x in results if x.get("publishedDate")] or results
@@ -272,12 +300,22 @@ SCENARIOS = {
                            "both SearXNG instances hanging, Brave healthy but answering in 2 s"),
     "sx1_hang_sx2_weak": ({"sx1": "timeout", "sx2": "weak"},
                           "instance 1 hanging, instance 2 answering one weak result in 0.5 s"),
+    # added with the licensed-first chain (docs/measures/search-scalable-2026-12-02.md)
+    "poisoned": ({"sx1": "poisoned", "sx2": "poisoned"},
+                 "SearXNG as measured on 02/12 (Bing/Yahoo off-topic, wikidata 3 s), Brave healthy"),
+    "poisoned_brave429q": ({"sx1": "poisoned", "sx2": "poisoned", "brave": "429q"},
+                           "SearXNG poisoned, Brave's monthly quota used up (429)"),
+    "poisoned_cap20": ({"sx1": "poisoned", "sx2": "poisoned", "brave_cap": "20"},
+                       "SearXNG poisoned, the operator's Brave cap at 20 requests (a quarter of the bench)"),
 }
 
 
 def env_for(faults: dict) -> dict:
     """Environment variables a scenario needs: Wikimedia Enterprise credentials when it simulates Enterprise."""
-    return {"BIRD_WIKIMEDIA_ENTERPRISE_TOKEN": "sim-token"} if "enterprise" in faults else {}
+    env = {"BIRD_WIKIMEDIA_ENTERPRISE_TOKEN": "sim-token"} if "enterprise" in faults else {}
+    if "brave_cap" in faults:
+        env["BIRD_BRAVE_MONTHLY_CAP"] = str(faults["brave_cap"])
+    return env
 
 
 def config(**kw):
