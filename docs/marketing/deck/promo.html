@@ -1,0 +1,309 @@
+<!doctype html>
+<!--
+  « Bird crée vos présentations », LinkedIn promo, composed frame by frame by render.js (Playwright screenshots,
+  then ffmpeg). ?f=4x5 (1080 × 1350, feed) | 9x16 (1080 × 1920, stories/reels) | 16x9 (1920 × 1080).
+  The middle of the film is the REAL app, recorded by capture.js on the demo server (frames in ?clip=<dir>, the
+  moments of the flow in ?marks=<json>). Captions in French (LinkedIn autoplays muted), placed on those moments.
+  A camera frames the recording (the phone comes closer, the laptop window zooms on the canvas): framing only, the
+  pixels are the app's. Honesty: « Interface réelle · scénario de démonstration » stays on screen during the
+  recording; the deck's own cover says « Exemple de démonstration (contenu scripté) », the caption over the slides
+  too. No figure is added by the film: the only numbers on screen are the interface's own. The answer's footer
+  (the demo's token and time counter) is never in frame (see capture.js).
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Présentations Bird, promo</title>
+<style>
+@font-face { font-family: "Plus Jakarta Sans"; font-weight: 200 800; src: url("../../../site/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plus Jakarta Sans"; font-weight: 200 800; src: url("../../../site/assets/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-024F, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "DM Sans"; font-weight: 100 1000; src: url("../../../site/assets/fonts/dm-sans-latin-wght-normal.woff2") format("woff2"); }
+:root {
+  --canvas: #fafafc; --surface: #ffffff; --ink: #0d0d10; --ink-2: #52525b; --line: #e4e4e7; --cobalt: #1d4ed8;
+  --obsidian: #0d0d10; --on-dark: #ffffff; --muted-dark: #a1a1aa; --azure: #93c5fd;
+  --display: "Plus Jakarta Sans", system-ui, sans-serif; --sans: "DM Sans", system-ui, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { background: var(--canvas); }
+body { width: var(--w); height: var(--h); overflow: hidden; position: relative; font-family: var(--sans); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.layer { position: absolute; inset: 0; overflow: hidden; }
+.mark { display: block; }
+
+/* ---------- title and end cards: obsidian, diffuse light, the mark */
+.card-dark { background: var(--obsidian); color: var(--on-dark); display: grid; place-items: center; text-align: center; }
+.card-dark::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 70% 55% at 50% 38%, rgba(147, 197, 253, 0.10), transparent 70%); }
+.card-in { position: relative; display: grid; justify-items: center; gap: calc(var(--u) * 1.1); padding: 0 calc(var(--u) * 2.4); }
+.brandrow { display: flex; align-items: center; gap: calc(var(--u) * 0.6); font: 700 calc(var(--u) * 1.5) / 1 var(--display); letter-spacing: -0.02em; }
+.brandrow .mark { width: calc(var(--u) * 2.2); height: auto; }
+.eyebrow { font: 500 calc(var(--u) * 0.95) / 1.3 var(--sans); color: var(--muted-dark); letter-spacing: 0.01em; }
+.title { font: 700 calc(var(--u) * 4.4) / 1.04 var(--display); letter-spacing: -0.035em; text-wrap: balance; }
+.title em { font-style: normal; color: var(--azure); }
+.sub { font: 400 calc(var(--u) * 1.45) / 1.35 var(--sans); color: #d4d4d8; text-wrap: balance; max-width: 21em; }
+.end .mark { width: calc(var(--u) * 6); height: auto; margin-bottom: calc(var(--u) * 0.2); }
+.end .title { font-size: calc(var(--u) * 4.2); }
+.slogan { font: 600 calc(var(--u) * 1.75) / 1.22 var(--display); letter-spacing: -0.02em; text-wrap: balance; }
+.slogan2 { font: 500 calc(var(--u) * 1.25) / 1.3 var(--sans); color: #d4d4d8; text-wrap: balance; }
+.url { font: 600 calc(var(--u) * 1.35) / 1 var(--display); color: var(--azure); letter-spacing: -0.01em; margin-top: calc(var(--u) * 0.6); }
+.made { font: 500 calc(var(--u) * 0.9) / 1 var(--sans); color: var(--muted-dark); }
+
+/* ---------- the recording: the app in a device, captions above it (phone) or beside it (laptop) */
+.stage { background: var(--canvas); }
+.stage::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 60% 45% at 60% 60%, rgba(29, 78, 216, 0.06), transparent 70%); }
+.device { position: absolute; overflow: hidden; background: #fff; }
+.device img { display: block; position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.phone { box-shadow: 0 0 0 calc(var(--u) * 0.55) var(--obsidian), 0 calc(var(--u) * 1.4) calc(var(--u) * 4) rgba(13, 13, 16, 0.18); }
+.phone img { width: 100%; height: 100%; }
+.window { border-radius: calc(var(--u) * 0.7); box-shadow: 0 0 0 1px var(--line), 0 calc(var(--u) * 1.2) calc(var(--u) * 3.6) rgba(13, 13, 16, 0.14); }
+.window .bar { height: calc(var(--u) * 1.6); background: #f4f4f5; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: calc(var(--u) * 0.4); padding: 0 calc(var(--u) * 0.7); }
+.window .bar i { width: calc(var(--u) * 0.5); height: calc(var(--u) * 0.5); border-radius: 50%; background: #d4d4d8; }
+.window .shot { position: absolute; inset: calc(var(--u) * 1.6) 0 0 0; overflow: hidden; }
+/* the vertical formats: an opaque band above the phone, which slides under it when the camera comes closer */
+.band { position: absolute; left: 0; right: 0; top: 0; background: var(--canvas); z-index: 2; }
+.band::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: calc(var(--u) * 1.6); background: linear-gradient(var(--canvas), rgba(250, 250, 252, 0)); }
+.cap { position: absolute; display: grid; gap: calc(var(--u) * 0.55); align-content: start; z-index: 3; }
+.cap .k { font: 600 calc(var(--u) * 0.95) / 1.2 var(--sans); color: var(--cobalt); display: flex; align-items: center; gap: calc(var(--u) * 0.45); }
+.cap .k .mark { width: calc(var(--u) * 1.3); height: auto; color: var(--ink); }
+.cap .line { font: 700 calc(var(--u) * var(--line-size, 2.35)) / 1.08 var(--display); letter-spacing: -0.03em; text-wrap: balance; }
+.cap .note { font: 400 calc(var(--u) * var(--note-size, 1.1)) / 1.35 var(--sans); color: var(--ink-2); text-wrap: balance; }
+.cap .note b { color: var(--ink); font-weight: 600; }
+.tag { position: absolute; z-index: 3; font: 500 calc(var(--u) * 0.78) / 1 var(--sans); color: var(--ink-2); display: flex; align-items: center; gap: calc(var(--u) * 0.4); white-space: nowrap; }
+.tag::before { content: ""; width: calc(var(--u) * 0.45); height: calc(var(--u) * 0.45); border-radius: 50%; border: 1.5px solid var(--ink-2); }
+.dots { position: absolute; z-index: 3; display: flex; gap: calc(var(--u) * 0.4); }
+.dots i { width: calc(var(--u) * 0.45); height: calc(var(--u) * 0.45); border-radius: 50%; background: var(--line); }
+.dots i.on { background: var(--ink); }
+</style>
+</head>
+<body>
+<!-- Bird's mark: the two-winged bird of site/assets/mark.svg -->
+<svg width="0" height="0" style="position:absolute"><defs><g id="bird"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></defs></svg>
+
+<section class="layer card-dark intro" id="intro">
+  <div class="card-in">
+    <p class="brandrow"><svg class="mark" viewBox="0 0 64 56" fill="currentColor" aria-hidden="true"><use href="#bird"/></svg>Bird</p>
+    <p class="eyebrow">Dans le chat Bird · conçu en France</p>
+    <h1 class="title">Une présentation, <em>en une phrase.</em></h1>
+    <p class="sub">Bird écrit, met en page et vous livre un vrai fichier PowerPoint.</p>
+  </div>
+</section>
+
+<section class="layer stage" id="stage">
+  <div class="band" id="band"></div>
+  <div class="device" id="device"><img id="clip" alt=""></div>
+  <div class="cap" id="cap"><p class="k"><svg class="mark" viewBox="0 0 64 56" fill="currentColor" aria-hidden="true"><use href="#bird"/></svg><span>Présentations</span></p><p class="line" id="cap-line"></p><p class="note" id="cap-note"></p></div>
+  <p class="tag" id="tag">Interface réelle · scénario de démonstration</p>
+  <div class="dots" id="dots"></div>
+</section>
+
+<section class="layer card-dark end" id="end">
+  <div class="card-in">
+    <svg class="mark" viewBox="0 0 64 56" fill="currentColor" aria-hidden="true"><use href="#bird"/></svg>
+    <h2 class="title">Bird</h2>
+    <p class="slogan">Des présentations, en une conversation.</p>
+    <p class="slogan2">Rapprocher la puissance du besoin.</p>
+    <p class="url">askbird.io</p>
+    <p class="made">Conçu en France</p>
+  </div>
+</section>
+
+<script>
+const Q = new URLSearchParams(location.search);
+const F = Q.get("f") || "9x16";
+const SIZES = { "4x5": [1080, 1350], "9x16": [1080, 1920], "16x9": [1920, 1080] };
+const [W, H] = SIZES[F];
+const u = Math.min(W, H) / 40; // 27 px on 1080
+document.body.style.setProperty("--w", W + "px");
+document.body.style.setProperty("--h", H + "px");
+document.body.style.setProperty("--u", u + "px");
+
+// the recording: its frames (30 fps) and its moments, from capture.js
+const CLIP = JSON.parse(Q.get("marks") || "{}");
+const M = CLIP.marks || {};
+const CLIP_FRAMES = Number(Q.get("frames") || 0);
+const CLIP_DIR = Q.get("clip") || "";
+const CLIP_W = CLIP.size ? CLIP.size.width : 780;
+const CLIP_H = CLIP.size ? CLIP.size.height : 1688;
+const LAPTOP = F === "16x9";
+
+// the film: title card, the recording (from the empty chat, trimmed to its moments), the end card
+const INTRO = 2.6;
+const XF = 0.5;
+const C0 = Math.max(0, (M.tap || 3) - 1.3); // the recording starts 1.3 s before the tap (the empty chat, settled)
+const C1 = (M.end || 26) - 0.2;             // and ends on the file being prepared
+const CLIP_LEN = C1 - C0;
+const END = 4.2;
+window.DURATION = INTRO + CLIP_LEN + END;
+
+// captions on the moments of the flow (seconds of the recording); the note is the small line under the caption
+const STEPS = [
+  { at: "tap", line: "Une phrase suffit.", note: "Le bouton <b>Présentation</b> prépare la demande&nbsp;: changez le sujet, envoyez." },
+  { at: LAPTOP ? "canvas" : "card", line: "Les diapositives arrivent, une à une.", note: "Bird écrit, le canevas met en page&nbsp;: sommaire, chapitres, chiffres clés." },
+  { at: "slides", line: "Des mises en page qui parlent.", note: "Chiffres clés, frise, comparaison. Ici un <b>exemple de démonstration</b>&nbsp;: la couverture l’indique." },
+  LAPTOP
+    ? { at: "ask", line: "Changez d’avis&nbsp;? Dites-le.", note: "La conversation continue&nbsp;: Bird applique, le canevas suit." }
+    : { at: "menu", line: "Un autre thème, en un geste.", note: "Les outils du canevas&nbsp;: versions, thèmes, téléchargement." },
+  { at: LAPTOP ? "sent2" : "theme", line: "Version 2, aussitôt.", note: "Chaque changement crée une version&nbsp;: l’historique reste à portée de main." },
+  { at: "export", line: "Un vrai fichier PowerPoint.", note: "Le <b>.pptx</b> se télécharge, texte modifiable, prêt à présenter." },
+].filter((s) => M[s.at] !== undefined);
+
+// the camera, on the same moments: z = how close, fx / fy = which part stays in view (0 left/top, 1 right/bottom)
+const CLOSE = { "4x5": 1.55, "9x16": 1.22 }[F] || 1;
+const CAMERA = LAPTOP
+  ? [
+      { at: 0, z: 1, fx: 0.5, fy: 0.5 },
+      { at: M.canvas - 0.1, z: 1.4, fx: 1, fy: 0 },       // the canvas side: the deck as it is written
+      { at: M.ask - 0.25, z: 1.9, fx: 0, fy: 1 },         // the message box, the change being typed
+      { at: M.sent2, z: 1.4, fx: 1, fy: 0, d: 0.6 },      // back on the canvas for version 2
+    ]
+  : [
+      { at: 0, z: 1, fy: 1 },
+      { at: M.tap - 0.7, z: CLOSE, fy: 1 },               // closer: the starters and the message box
+      { at: M.sent + 0.1, z: CLOSE, fy: 0 },              // the answer, then the sheet: the top of the screen
+      { at: M.menu - 0.1, z: CLOSE, fy: 1 },              // the sheet's tools, at the bottom
+      { at: M.theme + 0.5, z: CLOSE, fy: 0.15 },          // the deck in its new theme
+      { at: M.export - 0.2, z: CLOSE, fy: 1 },            // versions and download, at the bottom
+    ];
+
+// layout per format
+const dev = document.getElementById("device");
+const img = document.getElementById("clip");
+const cap = document.getElementById("cap");
+const tag = document.getElementById("tag");
+const dots = document.getElementById("dots");
+const band = document.getElementById("band");
+STEPS.forEach(() => dots.append(document.createElement("i")));
+function place(el, x, y, w, h) {
+  Object.assign(el.style, { left: x + "px", top: y + "px", width: w != null ? w + "px" : "", height: h != null ? h + "px" : "" });
+}
+let BOX = null; // vertical formats: the region under the band where the phone sits at z = 1
+let SHOT = null; // laptop: the window's screen
+if (LAPTOP) {
+  band.remove();
+  dev.classList.add("window");
+  const bar = document.createElement("div"); bar.className = "bar"; bar.innerHTML = "<i></i><i></i><i></i>";
+  const shot = document.createElement("div"); shot.className = "shot"; shot.append(img);
+  dev.append(bar, shot);
+  const ww = 1240, sh = Math.round(ww * CLIP_H / CLIP_W), wh = Math.round(sh + 1.6 * u);
+  place(dev, W - ww - 90, Math.round((H - wh) / 2), ww, wh);
+  SHOT = { w: ww, h: sh };
+  place(img, 0, 0, ww, sh);
+  place(cap, 96, 250, 470);
+  place(tag, 96, H - 92);
+  place(dots, 96, 200);
+} else if (F === "4x5") {
+  dev.classList.add("phone");
+  const top = 352;
+  band.style.height = top - 22 + "px";
+  BOX = { top, h: H - top - 34 };
+  place(dots, 64, 46);
+  place(tag, 0, 40); tag.style.right = "64px"; tag.style.left = "auto";
+  place(cap, 64, 92, W - 128);
+  cap.style.setProperty("--line-size", "2.05");
+  cap.style.setProperty("--note-size", "1.02");
+} else {
+  dev.classList.add("phone");
+  const top = 470;
+  band.style.height = top - 26 + "px";
+  BOX = { top, h: H - top - 56 };
+  place(dots, 80, 82);
+  place(tag, 0, 76); tag.style.right = "80px"; tag.style.left = "auto";
+  place(cap, 80, 140, W - 160);
+}
+
+// easing and helpers
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = (k) => 1 - Math.pow(1 - clamp(k), 3);
+const smooth = (k) => { k = clamp(k); return k * k * (3 - 2 * k); };
+const seg = (t, a, d) => ease((t - a) / d);
+const $ = (id) => document.getElementById(id);
+let shown = -1;
+
+/** The camera at time ct of the recording: each move eases from where the previous one ended. */
+function camera(ct) {
+  let cur = { ...CAMERA[0] };
+  for (let i = 1; i < CAMERA.length; i++) {
+    const c = CAMERA[i];
+    if (ct < c.at) break;
+    const k = smooth((ct - c.at) / (c.d || 0.9));
+    const from = { ...cur };
+    for (const key of ["z", "fx", "fy"]) if (c[key] !== undefined) cur[key] = (from[key] ?? 0.5) + (c[key] - (from[key] ?? 0.5)) * k;
+  }
+  return cur;
+}
+
+function frameDevice(ct) {
+  const c = camera(ct);
+  if (LAPTOP) {
+    // the window stays; its screen zooms (framing only)
+    const z = c.z, ox = -c.fx * (z - 1) * SHOT.w, oy = -c.fy * (z - 1) * SHOT.h;
+    img.style.transform = `translate(${ox}px, ${oy}px) scale(${z})`;
+    return;
+  }
+  // the phone comes closer: bigger, its top at the band (fy 0) or its bottom at the box's end (fy 1)
+  const h0 = BOX.h, w0 = h0 * CLIP_W / CLIP_H;
+  const ph = h0 * c.z, pw = w0 * c.z;
+  const y = BOX.top - c.fy * (ph - h0);
+  place(dev, Math.round((W - pw) / 2), Math.round(y), Math.round(pw), Math.round(ph));
+  dev.style.borderRadius = Math.round(pw * 0.075) + "px";
+}
+
+/** Draws the film at time t (s); returns the recording's frame to show (or -1). */
+window.setTime = function (t) {
+  const intro = $("intro"), stage = $("stage"), end = $("end");
+  const tEnd = INTRO + CLIP_LEN;
+  intro.style.opacity = String(1 - seg(t, INTRO - XF, XF));
+  intro.style.display = t < INTRO ? "" : "none";
+  intro.querySelectorAll(".card-in > *").forEach((el, i) => {
+    const k = seg(t, 0.15 + i * 0.16, 0.7);
+    el.style.opacity = String(k);
+    el.style.transform = `translateY(${(1 - k) * u * 1.2}px)`;
+  });
+  stage.style.display = t >= INTRO - XF && t < tEnd + XF ? "" : "none";
+  const ct = clamp(t - INTRO, 0, CLIP_LEN) + C0; // time in the recording
+  frameDevice(ct);
+  const k = seg(t, INTRO - XF, 0.9);
+  dev.style.opacity = String(k);
+  dev.style.translate = `0 ${(1 - k) * u * 2.4}px`;
+  let idx = -1;
+  STEPS.forEach((s, i) => { if (ct >= M[s.at] - 0.15) idx = i; });
+  if (idx < 0) idx = 0;
+  const s = STEPS[idx];
+  if (idx !== shown) { $("cap-line").innerHTML = s.line; $("cap-note").innerHTML = s.note; shown = idx; }
+  const since = idx === 0 ? t - INTRO + XF : ct - (M[s.at] - 0.15);
+  const ck = seg(since, 0, 0.55);
+  $("cap-line").style.opacity = String(ck);
+  $("cap-line").style.transform = `translateY(${(1 - ck) * u * 0.9}px)`;
+  const nk = seg(since, 0.18, 0.55);
+  $("cap-note").style.opacity = String(nk);
+  $("cap-note").style.transform = `translateY(${(1 - nk) * u * 0.7}px)`;
+  cap.style.opacity = tag.style.opacity = dots.style.opacity = String(k);
+  [...dots.children].forEach((d, i) => d.classList.toggle("on", i === idx));
+  end.style.display = t >= tEnd - XF ? "" : "none";
+  end.style.opacity = String(seg(t, tEnd - XF, XF));
+  end.querySelectorAll(".card-in > *").forEach((el, i) => {
+    const kk = seg(t, tEnd - XF + 0.2 + i * 0.14, 0.7);
+    el.style.opacity = String(kk);
+    el.style.transform = `translateY(${(1 - kk) * u * 1}px)`;
+  });
+  if (!(t >= INTRO - XF && t < tEnd + XF)) return -1;
+  return Math.min(CLIP_FRAMES - 1, Math.max(0, Math.round(ct * 30)));
+};
+
+/** Shows frame n of the recording and resolves when it is decoded. */
+window.showFrame = async function (n) {
+  if (n < 0 || !CLIP_DIR) return;
+  const src = `${CLIP_DIR}/${String(n + 1).padStart(5, "0")}.jpg`;
+  if (img.getAttribute("src") === src) return;
+  img.src = src;
+  await img.decode().catch(() => {});
+};
+
+// the soundtrack's cues (audio.py): a soft tick on each caption change, the two card transitions
+window.AUDIO = {
+  duration: window.DURATION,
+  ticks: STEPS.slice(1).map((s) => +(INTRO + M[s.at] - 0.15 - C0).toFixed(3)),
+  swells: [0, +(INTRO + CLIP_LEN - XF).toFixed(3)],
+};
+window.setTime(0);
+</script>
+</body>
+</html>
