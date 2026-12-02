@@ -134,6 +134,28 @@ def test_chart_retype(text, yes):
     assert followup.chart_retype(text) is yes
 
 
+@pytest.mark.parametrize(
+    "text,lang,place",
+    [
+        # the « La météo là-bas » chip of a map card (followups.js) names the place: it resolves after a route, a
+        # list or a search around a place, where « et la météo là-bas ? » alone had no place to read
+        ("et la météo à Place Bellecour ?", "fr", "Place Bellecour"),
+        ("et la météo à Tour Eiffel ?", "fr", "Tour Eiffel"),
+        ("et la météo à Louvre ?", "fr", "Louvre"),
+        ("what's the weather in Place Bellecour?", "en", "Place Bellecour"),
+    ],
+)
+def test_map_card_weather_chip_names_its_place(text, lang, place):
+    got = [i for i in intents.detect(text, False, lang) if i.args]
+    assert got and got[0].tool == "get_weather" and got[0].args == {"place": place}
+
+
+def test_route_chip_is_gone_because_a_route_without_origin_resolves_nowhere():
+    # why followups.js offers no « Itinéraire » chip any more: no starting point, and the article is lost
+    got = intents.detect("itinéraire pour aller à Le Moderne", False, "fr")
+    assert all(i.args.get("near") is None for i in got if i.tool == "find_places")
+
+
 # ---------------------------------------------------------------- in the agent
 
 
