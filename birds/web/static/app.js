@@ -2080,6 +2080,11 @@ function apiMessages(resend = false) {
     } else if (turn.answer?.content) {
       const m = { role: "assistant", content: turn.answer.content };
       if (turn.answer.memo) m.memo = turn.answer.memo;
+      // the chart it showed, as data: « Trie par valeur » edits these rows (birds/harness/followup.previous_chart)
+      const ch = (turn.answer.charts || [])[0];
+      if (ch && Array.isArray(ch.columns) && Array.isArray(ch.rows))
+        m.chart = { title: ch.title, type: ch.type, columns: ch.columns, rows: ch.rows, unit: ch.unit || null,
+          source: ch.source || null };
       if (["stopped", "length", "repetition"].includes(turn.answer.stop_reason))
         m.interrupted = true;
       messages.push(m);

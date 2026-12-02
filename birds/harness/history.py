@@ -174,6 +174,10 @@ def _render(m: dict, lang: str, cap_chars: int) -> dict:
             content = (content + "\n\n" + _plain(m["memo"], MEMO_CAP)).strip()
         if m.get("interrupted"):
             content += "\n\n" + INTERRUPTED["en" if lang == "en" else "fr"]
+        if isinstance(m.get("chart"), dict):
+            # the chart that answer showed, as data for the harness (« trie par valeur » edits its rows,
+            # followup.previous_chart); never rendered into the prompt, so the prefix and the budget are unchanged
+            return {"role": "assistant", "content": cap(content, cap_chars), "chart": m["chart"]}
     return {"role": m["role"], "content": cap(content, cap_chars)}
 
 

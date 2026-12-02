@@ -649,6 +649,20 @@ FOLLOWUP_YES = [  # (previous context, follow-up, the call it must start)
     (_CHART, "en camembert plutôt", ("chart", "pie")),
     (_CHART, "et en courbe ?", ("chart", "line")),
     (_CHART, "plutôt en barres", ("chart", "bar")),
+    # the chips under a chart (followups.js), word for word, and the same steps typed: edits the harness makes on
+    # the chart's own rows (followup.chart_edit / apply_chart_edit), never rows re-typed by the model
+    (_CHART, "Mets ce graphique en camembert.", ("chart", "pie")),
+    (_CHART, "Show this chart as a pie chart.", ("chart", "pie")),
+    (_CHART, "Mets ce graphique en courbe.", ("chart", "line")),
+    (_CHART, "Show this chart as a line chart.", ("chart", "line")),
+    (_CHART, "Trie le graphique par valeur décroissante.", ("chart_edit", ["T3", "T2", "T1"])),
+    (_CHART, "Sort the chart by value, highest first.", ("chart_edit", ["T3", "T2", "T1"])),
+    (_CHART, "trie par ordre croissant", ("chart_edit", ["T1", "T2", "T3"])),
+    (_CHART, "Ajoute une série au graphique : Objectif : 130, 140, 150", ("chart_edit", ["T", "CA", "Objectif"])),
+    (_CHART, "Add a series to the chart: target 130 140 150", ("chart_edit", ["T", "CA", "target"])),
+    (_CHART, "garde les 2 premiers", ("chart_edit", ["T3", "T2"])),
+    (_CHART, "renomme le graphique en « CA 2026 »", ("chart_edit", "CA 2026")),
+    (_CHART, "rename the chart to 2026 revenue", ("chart_edit", "2026 revenue")),
 ]
 OFFICE_NO = [  # ordinary office prompts: no rich content at all, alone or right after a rich result
     # a mail whose content names a deck, a report or a table (a clause of the mail, not a second deliverable)
@@ -1065,9 +1079,17 @@ _CHART_HISTORY = [
 def _follow(prev, q):
     """What a follow-up starts: ("chart", type) | ("clock", [cities]) | (tool, args) | None."""
     if prev == _CHART:
+        rows = figures_in(_previous_answer(_CHART_HISTORY))
+        edit = followup.chart_edit(q)
+        if edit is not None and rows:
+            got = followup.apply_chart_edit({"title": "CA", "type": "bar", "columns": ["T", "CA"], "rows": rows[1]}, edit)
+            if got is None:
+                return None
+            if edit["op"] == "title":
+                return ("chart_edit", got["title"])
+            return ("chart_edit", got["columns"] if edit["op"] == "series" else [r[0] for r in got["rows"]])
         if not followup.chart_retype(q):
             return None
-        rows = figures_in(_previous_answer(_CHART_HISTORY))
         return ("chart", chart_call(q, rows, "fr")["type"]) if rows else None
     if intents.detect(q, False, "fr") and any(i.args for i in intents.detect(q, False, "fr")):
         return None  # a complete ask of its own is read as itself

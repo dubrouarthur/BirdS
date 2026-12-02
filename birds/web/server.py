@@ -26,7 +26,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from . import accounts as accounts_mod
 from . import assets, tokens
@@ -97,11 +97,36 @@ MODES = ("demo", "server", "user")
 INTERNAL_ERROR = {"fr": "Une erreur interne est survenue.", "en": "Something went wrong on our side."}
 
 
+_ChartCell = Annotated[str, Field(max_length=80)] | float | int | None
+
+
+class ChartIn(BaseModel):
+    """The chart an answer showed (answer.charts[0]), sent back with that answer so a follow-up (« Trie par valeur »,
+    « Ajoute une série : … ») edits its rows; checked again by birds.harness.followup.previous_chart."""
+
+    title: str = Field(default="", max_length=200)
+    type: str = Field(max_length=16)
+    columns: list[Annotated[str, Field(max_length=80)]] = Field(max_length=7)
+    rows: list[Annotated[list[_ChartCell], Field(max_length=7)]] = Field(max_length=50)
+    unit: str | None = Field(default=None, max_length=12)
+    source: str | None = Field(default=None, max_length=12)
+
+
 class Message(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     memo: str | None = Field(default=None, max_length=4000)  # compact record of the tools of that turn
     interrupted: bool = False  # the answer was stopped or cut by max_tokens: marked as such in the history
+    chart: ChartIn | None = None  # the chart that answer showed (data for the harness, never for the model)
+
+    @field_validator("chart", mode="wrap")
+    @classmethod
+    def _chart_or_nothing(cls, value, handler):
+        """A chart of another shape (a richer analysis chart, an older app) is dropped, never the whole request."""
+        try:
+            return handler(value)
+        except ValidationError:
+            return None
 
 
 class ImageIn(BaseModel):
