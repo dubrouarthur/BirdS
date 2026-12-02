@@ -12,8 +12,9 @@ Pour tout autre usage (publicité, produit dérivé) : [À compléter : contact 
   propres au mode démo sont masquées (« démo », « scripté », bandeau démo du Studio, illustration de démonstration) ;
   dans le brief du matin, la rubrique « À la une » de la démo (titres fictifs) est masquée. Rien n'est ajouté ni retouché :
   les cartes affichent les données publiques enregistrées par la démo, avec leur source et leur licence
-  (Eurostat, OpenAlex, MET Norway, calendrier.api.gouv.fr, data.education.gouv.fr, BCE). Les chiffres de la carte
-  Empreinte sont l'estimation de Bird appliquée aux tokens de l'échange affiché.
+  (Eurostat, OpenAlex, MET Norway, calendrier.api.gouv.fr, data.education.gouv.fr, BCE).
+  Le kit ne montre aucun chiffre d'énergie ou d'eau par requête : la démo tourne sans `--demo-energy`, et la carte
+  Empreinte ne fait pas partie des captures.
 - **Visuels** : en-tête 1600 × 900 (et 3200 × 1800) en thème sombre et clair, image de partage 1200 × 630, au design
   system de Bird (Plus Jakarta Sans et DM Sans, licence SIL OFL ; obsidienne #0D0D10 / #141418 / azur #93C5FD ;
   clair #FAFAFC / encre #0D0D10 / cobalt #1D4ED8). Les écrans qu'ils montrent sont les captures ci-dessous.
@@ -23,7 +24,7 @@ Pour tout autre usage (publicité, produit dérivé) : [À compléter : contact 
 Refaire les fichiers (Playwright préinstallé, jamais `playwright install`) :
 
 ```sh
-BIRD_RATE_LIMIT=0 .venv/bin/python scripts/serve.py --demo --demo-energy --port 8857 &
+BIRD_RATE_LIMIT=0 .venv/bin/python scripts/serve.py --demo --port 8857 &
 BIRD_URL=http://127.0.0.1:8857/ OUT=/tmp/press-shots node press/src/capture.js   # captures brutes
 .venv/bin/python press/src/optimize.py /tmp/press-shots                          # PNG + WebP, copies web
 node press/src/render.js                                                         # logos PNG, planche, visuels
@@ -81,10 +82,10 @@ Sources : `press/src/` (`capture.js`, `render.js`, `optimize.py`, `hero.html`, `
 | `press/screenshots/webp/bird-chat-empty-light.webp` | 2880 × 1800 px | 105 Ko | Accueil du chat, conversation vide (vue bureau 1440 × 900) · thème clair |
 | `press/screenshots/png/bird-chat-empty-dark.png` | 2880 × 1800 px | 244 Ko | Accueil du chat, conversation vide (vue bureau 1440 × 900) · thème sombre |
 | `press/screenshots/webp/bird-chat-empty-dark.webp` | 2880 × 1800 px | 104 Ko | Accueil du chat, conversation vide (vue bureau 1440 × 900) · thème sombre |
-| `press/screenshots/png/bird-deck-canvas-light.png` | 2880 × 1800 px | 683 Ko | Présentation générée dans le canevas : diapositives modifiables, export .pptx · thème clair |
-| `press/screenshots/webp/bird-deck-canvas-light.webp` | 2880 × 1800 px | 148 Ko | Présentation générée dans le canevas : diapositives modifiables, export .pptx · thème clair |
-| `press/screenshots/png/bird-deck-canvas-dark.png` | 2880 × 1800 px | 680 Ko | Présentation générée dans le canevas : diapositives modifiables, export .pptx · thème sombre |
-| `press/screenshots/webp/bird-deck-canvas-dark.webp` | 2880 × 1800 px | 145 Ko | Présentation générée dans le canevas : diapositives modifiables, export .pptx · thème sombre |
+| `press/screenshots/png/bird-deck-canvas-light.png` | 2880 × 1800 px | 680 Ko | Présentation générée dans le canevas : diapositives modifiables, export .pptx · thème clair |
+| `press/screenshots/webp/bird-deck-canvas-light.webp` | 2880 × 1800 px | 147 Ko | Présentation générée dans le canevas : diapositives modifiables, export .pptx · thème clair |
+| `press/screenshots/png/bird-deck-canvas-dark.png` | 2880 × 1800 px | 677 Ko | Présentation générée dans le canevas : diapositives modifiables, export .pptx · thème sombre |
+| `press/screenshots/webp/bird-deck-canvas-dark.webp` | 2880 × 1800 px | 144 Ko | Présentation générée dans le canevas : diapositives modifiables, export .pptx · thème sombre |
 | `press/screenshots/png/bird-sourced-answer-light.png` | 1584 × 2410 px | 398 Ko | Réponse sourcée : publications scientifiques (données OpenAlex, CC0), citations numérotées · thème clair |
 | `press/screenshots/webp/bird-sourced-answer-light.webp` | 1584 × 2410 px | 223 Ko | Réponse sourcée : publications scientifiques (données OpenAlex, CC0), citations numérotées · thème clair |
 | `press/screenshots/png/bird-sourced-answer-dark.png` | 1584 × 2410 px | 404 Ko | Réponse sourcée : publications scientifiques (données OpenAlex, CC0), citations numérotées · thème sombre |
@@ -97,10 +98,6 @@ Sources : `press/src/` (`capture.js`, `render.js`, `optimize.py`, `hero.html`, `
 | `press/screenshots/webp/bird-morning-brief-light.webp` | 1584 × 1374 px | 83 Ko | Brief du matin : météo (MET Norway, CC BY 4.0), calendrier (Licence Ouverte 2.0), taux de référence BCE · thème clair |
 | `press/screenshots/png/bird-morning-brief-dark.png` | 1584 × 1374 px | 176 Ko | Brief du matin : météo (MET Norway, CC BY 4.0), calendrier (Licence Ouverte 2.0), taux de référence BCE · thème sombre |
 | `press/screenshots/webp/bird-morning-brief-dark.webp` | 1584 × 1374 px | 81 Ko | Brief du matin : météo (MET Norway, CC BY 4.0), calendrier (Licence Ouverte 2.0), taux de référence BCE · thème sombre |
-| `press/screenshots/png/bird-footprint-light.png` | 1596 × 1664 px | 237 Ko | Empreinte d'une réponse : énergie, eau, émissions, équivalents sourcés (ADEME, EPA) · thème clair |
-| `press/screenshots/webp/bird-footprint-light.webp` | 1596 × 1664 px | 126 Ko | Empreinte d'une réponse : énergie, eau, émissions, équivalents sourcés (ADEME, EPA) · thème clair |
-| `press/screenshots/png/bird-footprint-dark.png` | 1596 × 1664 px | 237 Ko | Empreinte d'une réponse : énergie, eau, émissions, équivalents sourcés (ADEME, EPA) · thème sombre |
-| `press/screenshots/webp/bird-footprint-dark.webp` | 1596 × 1664 px | 120 Ko | Empreinte d'une réponse : énergie, eau, émissions, équivalents sourcés (ADEME, EPA) · thème sombre |
 | `press/screenshots/png/bird-reasoning-light.png` | 1596 × 1008 px | 115 Ko | Niveaux de réflexion : cinq oiseaux, du Colibri à l'Albatros · thème clair |
 | `press/screenshots/webp/bird-reasoning-light.webp` | 1596 × 1008 px | 48 Ko | Niveaux de réflexion : cinq oiseaux, du Colibri à l'Albatros · thème clair |
 | `press/screenshots/png/bird-reasoning-dark.png` | 1596 × 1008 px | 112 Ko | Niveaux de réflexion : cinq oiseaux, du Colibri à l'Albatros · thème sombre |
@@ -135,8 +132,6 @@ Sources : `press/src/` (`capture.js`, `render.js`, `optimize.py`, `hero.html`, `
 | `site/assets/presse/bird-chat-empty-light.webp` | 1600 × 1000 px | 44 Ko | Page Presse du site : version allégée du fichier maître de `press/` |
 | `site/assets/presse/bird-deck-canvas-dark.webp` | 1600 × 1000 px | 59 Ko | Page Presse du site : version allégée du fichier maître de `press/` |
 | `site/assets/presse/bird-deck-canvas-light.webp` | 1600 × 1000 px | 58 Ko | Page Presse du site : version allégée du fichier maître de `press/` |
-| `site/assets/presse/bird-footprint-dark.webp` | 1596 × 1664 px | 96 Ko | Page Presse du site : version allégée du fichier maître de `press/` |
-| `site/assets/presse/bird-footprint-light.webp` | 1596 × 1664 px | 101 Ko | Page Presse du site : version allégée du fichier maître de `press/` |
 | `site/assets/presse/bird-hero-dark.webp` | 1600 × 900 px | 56 Ko | Page Presse du site : version allégée du fichier maître de `press/` |
 | `site/assets/presse/bird-hero-light.webp` | 1600 × 900 px | 58 Ko | Page Presse du site : version allégée du fichier maître de `press/` |
 | `site/assets/presse/bird-morning-brief-dark.webp` | 1584 × 1374 px | 66 Ko | Page Presse du site : version allégée du fichier maître de `press/` |

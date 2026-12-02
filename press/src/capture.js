@@ -1,4 +1,5 @@
 // Press screenshots from the real demo app at 2x, light and dark. Demo-only badges are masked (site/README.md).
+// Run the demo WITHOUT --demo-energy: the press kit carries no per-request energy or water figure (owner decision).
 const pw = require("playwright");
 const fs = require("fs");
 const URL = process.env.BIRD_URL || "http://127.0.0.1:8857/";
@@ -102,16 +103,6 @@ const SHOTS = {
     await send(p, "brief du matin à Lyon");
     await hideComposer(p);
     await clipShot(p, `${OUT}/morning-brief-${theme}.png`, [".widget-brief"], 28);
-    await ctx.close();
-  },
-  async "footprint"(b, theme) {
-    const { ctx, p } = await open(b, theme, { width: 1440, height: 2800 });
-    await send(p, "le chômage en France et en Allemagne depuis 2015");
-    await p.locator(".turn-bird").last().locator(".receipt-chip").click();
-    await p.waitForTimeout(1200);
-    await hideComposer(p);
-    await p.evaluate(() => document.querySelectorAll(".turn-bird .chips-row, .turn-bird .od-next").forEach((e) => (e.style.visibility = "hidden")));
-    await clipShot(p, `${OUT}/footprint-${theme}.png`, [".turn-bird .receipt-chip", ".turn-bird .receipt-fold"], 28);
     await ctx.close();
   },
   async "reasoning"(b, theme) {
