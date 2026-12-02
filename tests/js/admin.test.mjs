@@ -1,0 +1,59 @@
+// The owner's console, page side (birds/web/admin/admin.js, admin-i18n.js): FR/EN parity and coverage of the keys the
+// code uses, the pager's range, dates, key states and error messages.
+// Run: node --test tests/js/
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import * as A from "../../birds/web/admin/admin.js";
+import { ADMIN_STRINGS } from "../../birds/web/admin/admin-i18n.js";
+
+test("French and English have the same keys, and every key the code names exists", () => {
+  const fr = Object.keys(ADMIN_STRINGS.fr).sort();
+  const en = Object.keys(ADMIN_STRINGS.en).sort();
+  assert.deepEqual(fr, en);
+  const src = readFileSync(new URL("../../birds/web/admin/admin.js", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../../birds/web/admin/index.html", import.meta.url), "utf8");
+  const used = new Set([...src.matchAll(/\bt\("([a-z][\w.]*)"/g)].map((m) => m[1]));
+  for (const m of html.matchAll(/data-i18n="([\w.]+)"/g)) used.add(m[1]);
+  for (const k of used) assert.ok(k in ADMIN_STRINGS.fr, `missing string ${k}`);
+  for (const lang of ["fr", "en"]) for (const [k, v] of Object.entries(ADMIN_STRINGS[lang])) assert.ok(v.trim(), `${lang} ${k} empty`);
+});
+
+test("placeholders are the same in both languages", () => {
+  for (const k of Object.keys(ADMIN_STRINGS.fr)) {
+    const vars = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    assert.deepEqual(vars(ADMIN_STRINGS.fr[k]), vars(ADMIN_STRINGS.en[k]), k);
+  }
+});
+
+test("translate fills and falls back to French", () => {
+  assert.equal(A.translate("fr", "page.range", { from: 1, to: 50, total: 63 }), "1–50 sur 63");
+  assert.equal(A.translate("en", "page.range", { from: 51, to: 63, total: 63 }), "51–63 of 63");
+  assert.equal(A.translate("de", "tab.users"), "Comptes");
+  assert.equal(A.translate("fr", "no.such.key"), "no.such.key");
+  assert.equal(A.fill("{a} {b}", { a: 1 }), "1 {b}");
+});
+
+test("the pager", () => {
+  assert.deepEqual(A.pageInfo(1, 50, 0), { from: 0, to: 0, total: 0, prev: null, next: null });
+  assert.deepEqual(A.pageInfo(1, 50, 63), { from: 1, to: 50, total: 63, prev: null, next: 2 });
+  assert.deepEqual(A.pageInfo(2, 50, 63), { from: 51, to: 63, total: 63, prev: 1, next: null });
+  assert.deepEqual(A.pageInfo(2, 50, 100), { from: 51, to: 100, total: 100, prev: 1, next: null });
+});
+
+test("dates, addresses, key states, errors", () => {
+  assert.match(A.shortDate("2026-12-02", "fr"), /2 déc\.? 2026/);
+  assert.match(A.shortDate("2026-12-02T23:30:00Z", "en"), /3 Dec 2026/); // Paris time
+  assert.equal(A.shortDate(null, "fr"), "");
+  assert.equal(A.shortDate("garbage", "fr"), "");
+  assert.ok(A.looksLikeEmail(" a@b.fr ") && !A.looksLikeEmail("a@b") && !A.looksLikeEmail(""));
+  assert.equal(A.keyState({ revoked_at: "2026-12-01" }), "revoked");
+  assert.equal(A.keyState({ expires_at: "2026-01-01T00:00:00Z" }, Date.parse("2026-12-02")), "expired");
+  assert.equal(A.keyState({ expires_at: null }), "live");
+  assert.equal(A.errorKey(0), "err.offline");
+  assert.equal(A.errorKey(401, "admin_signed_out"), "err.expired");
+  assert.equal(A.errorKey(503, "no_database"), "err.db");
+  assert.equal(A.errorKey(503, "unavailable"), "err.down");
+  assert.equal(A.errorKey(400, "x"), "err.generic");
+});

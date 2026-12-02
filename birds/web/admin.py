@@ -1,0 +1,501 @@
+"""The owner's console « Administration » (docs/ADMIN.md): people, tiers, Bird local's beta, API requests and keys,
+webinar sign-ups, at ``/admin``.
+
+Who gets in — the owner only, by one of two doors, each giving a short-lived admin session:
+
+- **the admin code** (``BIRD_ADMIN_CODE``, 16 characters at least): typed in the page, compared in constant time,
+  rate limited (5 tries per 15 minutes per address, 30 wrong codes an hour in all, per instance). It works while accounts are off
+  (``BIRD_ACCOUNTS=0``), which is the case in production until the owner sets a custom SMTP in Supabase;
+- **the owner's own account** (``BIRD_ADMIN_EMAILS``): a signed-in account whose address is on the list (only when
+  accounts are on). The account is checked again on every admin request (a sign-out or a deletion closes the door).
+
+The admin session is a cookie this server signs (``bird_adm``: HttpOnly, SameSite=Strict, Path=/api/admin, Secure in
+HTTPS): 30 minutes from the last action, 8 hours at most, bound to the door it came through (changing the admin code
+or removing an address from the list ends the sessions it opened). Every state-changing call wants the same origin
+and the ``X-Bird-Admin: 1`` header (a cross-site page cannot send it without a preflight, which this server never
+answers). Nothing is cached (``Cache-Control: no-store`` on every answer). One log line per action, without an
+address, a code or an id in clear: ``{"event": "admin", "action", "via", "ok", "target": <12 hex of a SHA-256>}``.
+
+Every read and write goes from this server to Supabase with the secret key, through SQL functions only
+(``deploy/supabase/migrations/0007_admin.sql`` for the reads, the tier and the dropped requests; the existing grant /
+revoke functions of 0004 and 0006; the self-deletion path of birds/web/accounts.py to delete an account).
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import hmac
+import io
+import json
+import re
+import time
+from collections import deque
+from pathlib import Path
+
+from fastapi import Request
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import quota as quota_mod
+from . import tokens
+from .accounts import EMAIL_MAX, AuthError, Member, Window, clean_email
+
+COOKIE = "bird_adm"
+VERSION = 1
+IDLE_S = 1800.0  # 30 minutes from the last action
+MAX_S = 8 * 3600.0  # never longer than a working day
+FAILS_PER_HOUR = 30  # wrong codes from every address together, per instance: then the code door rests an hour
+CODE_MIN = 16  # a shorter BIRD_ADMIN_CODE still opens /api/health/full, never this console
+PAGE = 50
+RPC_TIMEOUT_S = 6.0
+EXPORT_MAX = 50_000
+ASSETS_DIR = Path(__file__).with_name("admin")
+ASSETS = {"admin.js": "text/javascript", "admin-i18n.js": "text/javascript", "admin.css": "text/css"}
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+PAGE_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Robots-Tag": "noindex, nofollow, noarchive",
+}
+
+
+def _fp(*parts: str) -> str:
+    return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:32]
+
+
+def audit(action: str, via: str | None, ok: bool, target: str | None = None, **extra) -> None:
+    """One line per admin action: never an address, a code, a key or an id in clear."""
+    line = {"event": "admin", "action": action, "via": via, "ok": ok}
+    if target:
+        line["target"] = hashlib.sha256(target.encode("utf-8")).hexdigest()[:12]
+    line.update({k: v for k, v in extra.items() if isinstance(v, (int, bool)) or v in ("free", "pro", "beta", "api")})
+    print(json.dumps(line), flush=True)
+
+
+def csv_cell(value) -> str:
+    """A cell a spreadsheet will not run: a leading = + - @ (or a tab, a return) is quoted with an apostrophe."""
+    text = "" if value is None else re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", str(value))
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+class Admin:
+    """The doors and the admin session. ``open`` False: /admin and /api/admin/* answer 404."""
+
+    def __init__(self, s, accounts):
+        self.accounts = accounts
+        code = (getattr(s, "admin_code", None) or "").strip()
+        self.code = code if len(code) >= CODE_MIN else None
+        self.emails = frozenset(e for e in (clean_email(x) for x in getattr(s, "admin_emails", ()) or ()) if e)
+        self.key = hmac.new(s.signing_secret, b"bird-admin-v1", hashlib.sha256).digest()
+        self.windows = {"ip": Window(5, 900)}  # every try, per address
+        self.fails: deque = deque()  # wrong codes from anywhere, last hour (the owner's own successes never count)
+        self.fails_max = FAILS_PER_HOUR
+
+    def too_many_fails(self, now: float) -> bool:
+        while self.fails and now - self.fails[0] > 3600:
+            self.fails.popleft()
+        return len(self.fails) >= self.fails_max
+
+    def note_fail(self, now: float) -> None:
+        self.fails.append(now)
+
+    # --- doors
+    @property
+    def by_code(self) -> bool:
+        return self.code is not None
+
+    @property
+    def by_account(self) -> bool:
+        return bool(self.emails) and self.accounts.enabled
+
+    @property
+    def open(self) -> bool:
+        return self.by_code or self.by_account
+
+    @property
+    def db(self):
+        return self.accounts.auth  # the secret key's client, even while accounts are off
+
+    def code_ok(self, given: str | None) -> bool:
+        if not self.code or not isinstance(given, str) or len(given) > 512:
+            return False
+        return hmac.compare_digest(given.strip().encode("utf-8"), self.code.encode("utf-8"))
+
+    def admin_member(self, request: Request) -> Member | None:
+        """The signed-in account, when it is one of the owner's addresses."""
+        if not self.by_account:
+            return None
+        resolve = getattr(request.app.state, "account_of", None)
+        member = resolve(request) if resolve is not None else None
+        return member if member is not None and member.email.lower() in self.emails else None
+
+    # --- the session
+    def seal(self, via: str, fp: str, started: float, now: float) -> str:
+        return tokens.sign({"k": "admin", "v": VERSION, "via": via, "fp": fp, "t0": int(started)}, self.key, IDLE_S, now)
+
+    def session(self, request: Request, now: float) -> dict | None:
+        """The live admin session of this request, or None (no cookie, forged, expired, door closed since)."""
+        try:
+            p = tokens.verify(request.cookies.get(COOKIE) or "", self.key, now)
+        except tokens.TokenError:
+            return None
+        if p.get("k") != "admin" or p.get("v") != VERSION or not isinstance(p.get("t0"), int):
+            return None
+        if now - p["t0"] > MAX_S:
+            return None
+        if p.get("via") == "code":
+            return p if self.code and hmac.compare_digest(str(p.get("fp")), _fp("code", self.code)) else None
+        if p.get("via") == "account":
+            member = self.admin_member(request)
+            if member is None or not hmac.compare_digest(str(p.get("fp")), _fp("account", member.id, member.email)):
+                return None
+            return p
+        return None
+
+    def cookie(self, value: str, *, secure: bool, max_age: int) -> str:
+        parts = [f"{COOKIE}={value}", "HttpOnly", "SameSite=Strict", "Path=/api/admin", f"Max-Age={max_age}"]
+        return "; ".join(parts + (["Secure"] if secure else []))
+
+
+# ---------------------------------------------------------------- bodies
+
+
+class SessionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str | None = Field(default=None, max_length=512)
+    via: str | None = Field(default=None, max_length=16)
+
+
+class TierBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tier: str = Field(max_length=16)
+
+
+class DeleteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(max_length=EMAIL_MAX + 10)  # the address typed again, as a confirmation
+
+
+class GrantBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(max_length=EMAIL_MAX + 10)
+    grant: bool = True
+    note: str | None = Field(default=None, max_length=200)
+
+
+class DecisionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: str = Field(max_length=16)
+
+
+# ---------------------------------------------------------------- routes
+
+
+def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: str) -> Admin:
+    adm = app.state.admin = Admin(s, accounts)
+
+    def secure(request: Request) -> bool:
+        return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").startswith("https")
+
+    def closed():
+        return api_error(404, "not_found", "not found")
+
+    def gate(request: Request, *, write: bool = False) -> dict:
+        """The admin session (renewed for another 30 minutes), or 401; a write also wants the same origin and
+        the X-Bird-Admin header."""
+        if not adm.open:
+            raise closed()
+        if write:
+            same_origin(request)
+            if request.headers.get("x-bird-admin") != "1":
+                raise api_error(403, "admin_header", "this call needs the console's header")
+        now = time.time()
+        p = adm.session(request, now)
+        if p is None:
+            raise api_error(401, "admin_signed_out", "sign in to the console")
+        cookies = getattr(request.state, "bird_cookies", None) or []
+        cookies.append(adm.cookie(adm.seal(p["via"], p["fp"], p["t0"], now), secure=secure(request),
+                                  max_age=int(IDLE_S)))  # fmt: skip
+        request.state.bird_cookies = cookies  # written on the response by accounts' middleware
+        return p
+
+    def rpc(name: str, args: dict, timeout: float = RPC_TIMEOUT_S):
+        if adm.db is None:
+            raise api_error(503, "no_database", "Bird's database is not configured on this deployment")
+        try:
+            return adm.db.rpc(name, args, timeout=timeout)
+        except AuthError:
+            raise api_error(503, "unavailable", "the database did not answer, try again shortly") from None
+
+    def today() -> str:
+        return quota_mod.day_of(time.time(), quota_tz)
+
+    def page_of(request: Request) -> tuple[int, int]:
+        try:
+            page = max(1, min(int(request.query_params.get("page") or 1), 20_000))
+        except ValueError:
+            page = 1
+        return page, (page - 1) * PAGE
+
+    def query_of(request: Request) -> str | None:
+        q = re.sub(r"[\x00-\x1f\x7f]+", " ", request.query_params.get("q") or "").strip()[:120]
+        return q or None
+
+    def listing(got, page: int) -> dict:
+        got = got if isinstance(got, dict) else {}
+        rows = got.get("rows") if isinstance(got.get("rows"), list) else []
+        total = got.get("total") if isinstance(got.get("total"), int) else len(rows)
+        out = {"rows": rows, "total": total, "page": page, "size": PAGE}
+        if "available" in got:
+            out["available"] = bool(got["available"])
+        if "api" in got:
+            out["api"] = bool(got["api"])
+        return out
+
+    def uid_of(raw: str) -> str:
+        uid = (raw or "").lower()
+        if not _UUID.fullmatch(uid):
+            raise api_error(404, "not_found", "not found")
+        return uid
+
+    # --- the page and its files
+    @app.get("/admin", include_in_schema=False)
+    def admin_page() -> HTMLResponse:
+        if not adm.open:
+            raise closed()
+        html = (ASSETS_DIR / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(html, headers=PAGE_HEADERS)
+
+    @app.get("/admin/assets/{name}", include_in_schema=False)
+    def admin_asset(name: str):
+        if not adm.open or name not in ASSETS:
+            raise closed()
+        return FileResponse(ASSETS_DIR / name, media_type=ASSETS[name], headers=PAGE_HEADERS)
+
+    # --- the session
+    @app.get("/api/admin/session", include_in_schema=False)
+    def admin_session(request: Request) -> dict:
+        if not adm.open:
+            raise closed()
+        p = adm.session(request, time.time())
+        member = adm.admin_member(request) if adm.by_account else None
+        return {
+            "signed_in": p is not None,
+            "via": p["via"] if p else None,
+            "doors": {"code": adm.by_code, "account": adm.by_account},
+            "account": {"email": member.email} if member else None,
+            "database": adm.db is not None,
+        }
+
+    @app.post("/api/admin/session", include_in_schema=False)
+    def admin_sign_in(body: SessionBody, request: Request) -> dict:
+        if not adm.open:
+            raise closed()
+        same_origin(request)
+        now = time.time()
+        if body.via == "account":
+            member = adm.admin_member(request)
+            if member is None:
+                audit("sign_in", "account", False)
+                raise api_error(403, "not_admin", "this account cannot open the console")
+            fp, via = _fp("account", member.id, member.email), "account"
+        else:
+            if not adm.by_code:
+                raise api_error(403, "no_code", "the admin code is not set on this deployment")
+            if adm.too_many_fails(now) or not adm.windows["ip"].allow(client_ip(request)):
+                audit("sign_in", "code", False, limited=True)
+                raise api_error(429, "busy", "too many tries, wait a quarter of an hour",
+                                headers={"Retry-After": "900"})  # fmt: skip
+            if not adm.code_ok(body.code):
+                adm.note_fail(now)
+                audit("sign_in", "code", False)
+                raise api_error(401, "bad_code", "this code is not the admin code")
+            fp, via = _fp("code", adm.code), "code"
+        cookies = getattr(request.state, "bird_cookies", None) or []
+        cookies.append(adm.cookie(adm.seal(via, fp, now, now), secure=secure(request), max_age=int(IDLE_S)))
+        request.state.bird_cookies = cookies
+        audit("sign_in", via, True)
+        return {"signed_in": True, "via": via}
+
+    @app.post("/api/admin/logout", include_in_schema=False)
+    def admin_logout(request: Request) -> dict:
+        if not adm.open:
+            raise closed()
+        same_origin(request)
+        cookies = getattr(request.state, "bird_cookies", None) or []
+        cookies.append(adm.cookie("", secure=secure(request), max_age=0))
+        request.state.bird_cookies = cookies
+        audit("sign_out", None, True)
+        return {"signed_in": False}
+
+    # --- reads
+    @app.get("/api/admin/overview", include_in_schema=False)
+    def admin_overview(request: Request) -> dict:
+        gate(request)
+        got = rpc("bird_admin_overview", {"today": today()})
+        got = got if isinstance(got, dict) else {}
+        return {"counts": got, "day": today(), "accounts": accounts.enabled}
+
+    @app.get("/api/admin/users", include_in_schema=False)
+    def admin_users(request: Request) -> dict:
+        gate(request)
+        page, off = page_of(request)
+        got = rpc("bird_admin_users", {"q": query_of(request), "lim": PAGE, "off": off, "today": today()})
+        return listing(got, page)
+
+    @app.get("/api/admin/requests", include_in_schema=False)
+    def admin_requests(request: Request) -> dict:
+        gate(request)
+        kind = request.query_params.get("kind") or "beta"
+        if kind not in ("beta", "api"):
+            raise api_error(400, "bad_kind", "kind is beta or api")
+        page, off = page_of(request)
+        return listing(rpc("bird_admin_requests", {"kind": kind, "lim": PAGE, "off": off}), page)
+
+    @app.get("/api/admin/keys", include_in_schema=False)
+    def admin_keys(request: Request) -> dict:
+        gate(request)
+        page, off = page_of(request)
+        return listing(rpc("bird_admin_keys", {"q": query_of(request), "lim": PAGE, "off": off}), page)
+
+    @app.get("/api/admin/webinar", include_in_schema=False)
+    def admin_webinar(request: Request) -> dict:
+        gate(request)
+        page, off = page_of(request)
+        return listing(rpc("bird_admin_webinar", {"q": query_of(request), "lim": PAGE, "off": off}), page)
+
+    @app.get("/api/admin/webinar.csv", include_in_schema=False)
+    def admin_webinar_csv(request: Request) -> Response:
+        p = gate(request)
+        cols = ("webinar", "email", "name", "organisation", "lang", "consent_at", "created_at")
+        buf = io.StringIO()
+        w = csv.writer(buf, lineterminator="\r\n")
+        w.writerow(cols)
+        off, n = 0, 0
+        while off < EXPORT_MAX:
+            got = rpc("bird_admin_webinar", {"q": None, "lim": 5000, "off": off}, timeout=15.0)
+            rows = got.get("rows") if isinstance(got, dict) and isinstance(got.get("rows"), list) else []
+            for row in rows:
+                w.writerow([csv_cell(row.get(c)) for c in cols])
+            n += len(rows)
+            if len(rows) < 5000:
+                break
+            off += 5000
+        audit("webinar_export", p["via"], True, rows=n)
+        name = f"bird-webinaire-{today()}.csv"
+        return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})  # fmt: skip
+
+    # --- writes
+    def email_of(uid: str) -> str:
+        got = rpc("bird_admin_email", {"uid": uid})
+        email = clean_email(got if isinstance(got, str) else None)
+        if email is None:
+            raise api_error(404, "not_found", "no such account")
+        return email
+
+    @app.post("/api/admin/users/{uid}/tier", include_in_schema=False)
+    def admin_tier(uid: str, body: TierBody, request: Request) -> dict:
+        p = gate(request, write=True)
+        uid = uid_of(uid)
+        if body.tier not in ("free", "pro"):
+            raise api_error(422, "bad_tier", "tier is free or pro")
+        got = rpc("bird_admin_set_tier", {"uid": uid, "t": body.tier})
+        ok = isinstance(got, dict) and got.get("ok") is True
+        audit("tier", p["via"], ok, uid, tier=body.tier)
+        if not ok:
+            raise api_error(404, "not_found", "no such account")
+        accounts.forget_member(uid)  # this instance at once; the others within their 2-minute check
+        return {"ok": True, "tier": body.tier}
+
+    @app.post("/api/admin/users/{uid}/delete", include_in_schema=False)
+    def admin_delete(uid: str, body: DeleteBody, request: Request) -> dict:
+        p = gate(request, write=True)
+        uid = uid_of(uid)
+        email = email_of(uid)
+        if clean_email(body.email) != email:
+            audit("delete", p["via"], False, uid)
+            raise api_error(400, "confirm", "type the account's address to confirm")
+        ok = accounts.delete(Member(uid, email))  # the self-deletion path: bird_forget, then the Auth admin API
+        audit("delete", p["via"], ok, uid)
+        if not ok:
+            raise api_error(503, "unavailable", "Supabase did not delete the account, try again shortly")
+        local = getattr(app.state, "local_beta", None)
+        if local is not None:
+            local.forget(uid)
+        return {"ok": True}
+
+    @app.post("/api/admin/beta", include_in_schema=False)
+    def admin_beta(body: GrantBody, request: Request) -> dict:
+        """Bird local's closed beta, by address (the person may not have an account yet)."""
+        p = gate(request, write=True)
+        email = clean_email(body.email)
+        if email is None:
+            raise api_error(422, "invalid_email", "this does not look like an email address")
+        if body.grant:
+            note = re.sub(r"[\x00-\x1f\x7f]+", " ", body.note or "").strip()[:200] or None
+            rpc("bird_beta_grant", {"addr": email, "why": note})
+        else:
+            rpc("bird_beta_revoke", {"addr": email})
+        audit("beta_grant" if body.grant else "beta_revoke", p["via"], True, email)
+        local = getattr(app.state, "local_beta", None)
+        if local is not None:
+            local.forget()  # the status cache of this instance; the others within a minute
+        return {"ok": True, "email": email, "beta": body.grant}
+
+    @app.post("/api/admin/requests/{kind}/{uid}", include_in_schema=False)
+    def admin_decide(kind: str, uid: str, body: DecisionBody, request: Request) -> dict:
+        p = gate(request, write=True)
+        uid = uid_of(uid)
+        if kind not in ("beta", "api") or body.decision not in ("approve", "refuse"):
+            raise api_error(400, "bad_request", "kind is beta or api, decision approve or refuse")
+        if body.decision == "refuse":
+            dropped = rpc("bird_admin_request_drop", {"kind": kind, "uid": uid})
+            audit(f"{kind}_refuse", p["via"], dropped is True, uid)
+            if dropped is not True:
+                raise api_error(404, "not_found", "no such request")
+            return {"ok": True, "decision": "refuse"}
+        email = email_of(uid)
+        if kind == "beta":
+            rpc("bird_beta_grant", {"addr": email, "why": "console"})
+            local = getattr(app.state, "local_beta", None)
+            if local is not None:
+                local.forget(uid)
+        else:
+            rpc("bird_api_beta_grant", {"addr": email, "why": "console"})
+        audit(f"{kind}_approve", p["via"], True, uid)
+        return {"ok": True, "decision": "approve"}
+
+    @app.post("/api/admin/api-access", include_in_schema=False)
+    def admin_api_access(body: GrantBody, request: Request) -> dict:
+        """The API beta, by address: grant, or revoke (which revokes the person's keys too)."""
+        p = gate(request, write=True)
+        email = clean_email(body.email)
+        if email is None:
+            raise api_error(422, "invalid_email", "this does not look like an email address")
+        if body.grant:
+            rpc("bird_api_beta_grant", {"addr": email, "why": "console"})
+        else:
+            rpc("bird_api_beta_revoke", {"addr": email})
+            api = getattr(app.state, "api", None)
+            if api is not None:
+                api.checker.forget_all()  # this instance at once; the others within the key check's minute
+        audit("api_grant" if body.grant else "api_revoke", p["via"], True, email)
+        return {"ok": True, "email": email, "api": body.grant}
+
+    @app.post("/api/admin/keys/{key_id}/revoke", include_in_schema=False)
+    def admin_key_revoke(key_id: str, request: Request) -> dict:
+        p = gate(request, write=True)
+        key_id = uid_of(key_id)
+        got = rpc("bird_admin_key_revoke", {"key_id": key_id})
+        ok = isinstance(got, dict) and got.get("ok") is True
+        audit("key_revoke", p["via"], ok, key_id)
+        if not ok:
+            raise api_error(404, "not_found", "no such key")
+        api = getattr(app.state, "api", None)
+        owner = got.get("owner")
+        if api is not None and isinstance(owner, str):
+            api.checker.forget_owner(owner)
+        return {"ok": True}
+
+    return adm

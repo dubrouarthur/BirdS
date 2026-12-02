@@ -841,6 +841,11 @@ def create_app(
     beta = local_beta_mod.from_settings(s, accounts)
     local_beta_mod.register(app, beta, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
                             script_path=lambda kind: Path(__file__).with_name(f"install.{kind}"))  # fmt: skip
+    # the owner's console /admin (birds/web/admin.py, docs/ADMIN.md): BIRD_ADMIN_CODE or BIRD_ADMIN_EMAILS, else 404
+    from . import admin as admin_mod
+
+    admin_mod.register(app, s, accounts, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
+                       quota_tz=quota_zone)  # fmt: skip
 
     def resolve_mode(request: Request) -> str:
         mode = (request.headers.get("x-bird-mode") or "").strip().lower() or default_mode()

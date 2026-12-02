@@ -1,0 +1,645 @@
+// The owner's console (docs/ADMIN.md). Every call goes to Bird's own server (/api/admin/*), with the admin session
+// cookie (HttpOnly, set by the server) and the X-Bird-Admin header on writes. Nothing is stored in the browser except
+// the language and theme the app already keeps (bird.prefs); no admin data is cached.
+
+import { ADMIN_STRINGS } from "./admin-i18n.js";
+
+// ------------------------------------------------------------------ pure helpers (tests/js/admin.test.mjs)
+
+export function fill(text, vars = {}) {
+  return String(text).replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined || vars[k] === null ? m : String(vars[k])));
+}
+
+export function translate(lang, key, vars) {
+  const table = ADMIN_STRINGS[lang] || ADMIN_STRINGS.fr;
+  return fill(table[key] ?? ADMIN_STRINGS.fr[key] ?? key, vars);
+}
+
+/** « 1–50 sur 123 », the previous / next pages, for a listing answer {page, size, total}. */
+export function pageInfo(page, size, total) {
+  const p = Math.max(1, page | 0);
+  const n = Math.max(0, total | 0);
+  const from = n === 0 ? 0 : (p - 1) * size + 1;
+  const to = Math.min(n, p * size);
+  return { from, to, total: n, prev: p > 1 ? p - 1 : null, next: p * size < n ? p + 1 : null };
+}
+
+/** A day (YYYY-MM-DD) or an instant (ISO) shown in the page's language; "" for none. */
+export function shortDate(value, lang) {
+  if (!value) return "";
+  const s = String(value);
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + "T12:00:00Z") : new Date(s);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Paris" }).format(d);
+}
+
+export function looksLikeEmail(value) {
+  return /^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$/.test(String(value || "").trim());
+}
+
+/** The state of an API key row: live | revoked | expired. */
+export function keyState(row, now = Date.now()) {
+  if (row?.revoked_at) return "revoked";
+  if (row?.expires_at && new Date(row.expires_at).getTime() <= now) return "expired";
+  return "live";
+}
+
+/** The message key for a failed call: {status, code} of the server's error. */
+export function errorKey(status, code) {
+  if (status === 0) return "err.offline";
+  if (status === 401 && code === "admin_signed_out") return "err.expired";
+  if (code === "no_database") return "err.db";
+  if (status === 503) return "err.down";
+  return "err.generic";
+}
+
+// ------------------------------------------------------------------ the page
+
+const state = {
+  lang: "fr",
+  session: null,
+  overview: null,
+  tab: "users",
+  lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" } },
+};
+
+const t = (key, vars) => translate(state.lang, key, vars);
+
+function h(tag, attrs = {}, children = []) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "text") el.textContent = v;
+    else if (k === "class") el.className = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (v === true) el.setAttribute(k, "");
+    else el.setAttribute(k, String(v));
+  }
+  for (const c of [].concat(children)) if (c !== null && c !== undefined && c !== false) el.append(c);
+  return el;
+}
+
+async function call(path, { method = "GET", body } = {}) {
+  const headers = { Accept: "application/json" };
+  if (method !== "GET") {
+    headers["Content-Type"] = "application/json";
+    headers["X-Bird-Admin"] = "1";
+  }
+  try {
+    const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin", cache: "no-store" });
+    let data = null;
+    try {
+      data = await r.json();
+    } catch {
+      /* no body */
+    }
+    return { ok: r.ok, status: r.status, data, code: data?.detail?.code };
+  } catch {
+    return { ok: false, status: 0, data: null, code: null };
+  }
+}
+
+let toastTimer = 0;
+function toast(text, kind = "ok") {
+  const el = document.getElementById("toast");
+  el.textContent = text;
+  el.dataset.kind = kind;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 4200);
+}
+
+function failed(r) {
+  if (r.status === 401 && r.code === "admin_signed_out") {
+    state.session = { ...(state.session || {}), signed_in: false };
+    toast(t("err.expired"), "error");
+    render();
+    return;
+  }
+  toast(t(errorKey(r.status, r.code)), "error");
+}
+
+function setLang(lang) {
+  state.lang = lang === "en" ? "en" : "fr";
+  document.documentElement.lang = state.lang;
+  try {
+    const prefs = JSON.parse(localStorage.getItem("bird.prefs") || "{}") || {};
+    prefs.lang = state.lang;
+    localStorage.setItem("bird.prefs", JSON.stringify(prefs));
+  } catch {
+    /* storage unavailable: this page only */
+  }
+  for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
+  const btn = document.getElementById("btn-lang");
+  btn.textContent = t("lang");
+  btn.lang = state.lang === "fr" ? "en" : "fr";
+  document.title = `Bird · ${t("title")}`;
+}
+
+// ------------------------------------------------------------------ sign-in
+
+function signInView() {
+  const doors = state.session?.doors || {};
+  const err = h("p", { class: "error", role: "alert", id: "signin-error", hidden: true });
+  const code = h("input", { id: "admin-code", type: "password", autocomplete: "off", spellcheck: "false", required: true, "aria-describedby": "signin-error" });
+  const go = h("button", { class: "btn btn-primary", type: "submit", text: t("signin.go") });
+  const showError = (key) => {
+    err.textContent = t(key);
+    err.hidden = false;
+  };
+  const form = h("form", {
+    class: "signin-form",
+    novalidate: true,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      if (!code.value.trim()) return code.focus();
+      go.disabled = true;
+      const r = await call("/api/admin/session", { method: "POST", body: { code: code.value } });
+      go.disabled = false;
+      if (!r.ok) {
+        code.select();
+        return showError(r.status === 429 ? "signin.busy" : r.code === "bad_code" ? "signin.bad" : errorKey(r.status, r.code));
+      }
+      code.value = "";
+      await boot();
+    },
+  }, [h("label", { class: "field", for: "admin-code" }, [h("span", { text: t("signin.code") }), code]), go]);
+  const parts = [h("h1", { text: t("signin.title") }), h("p", { class: "lead", text: t("signin.lead") })];
+  if (doors.code) parts.push(form);
+  if (doors.account && state.session?.account) {
+    if (doors.code) parts.push(h("p", { class: "or", text: t("signin.or") }));
+    parts.push(
+      h("button", {
+        class: doors.code ? "btn btn-outline wide" : "btn btn-primary wide",
+        type: "button",
+        text: t("signin.account", { email: state.session.account.email }),
+        onclick: async () => {
+          const r = await call("/api/admin/session", { method: "POST", body: { via: "account" } });
+          if (!r.ok) return showError(r.code === "not_admin" ? "signin.notadmin" : errorKey(r.status, r.code));
+          await boot();
+        },
+      }),
+    );
+  }
+  if (!doors.code && !state.session?.account) parts.push(h("p", { class: "muted", text: t("signin.nodoor") }));
+  parts.push(err, h("p", { class: "foot", text: t("signin.foot") }));
+  return wrapSignin(parts);
+}
+
+function wrapSignin(parts) {
+  const sec = h("section", { class: "signin card" }, parts);
+  const title = sec.querySelector("h1");
+  title.id = "signin-title";
+  sec.setAttribute("aria-labelledby", "signin-title");
+  return sec;
+}
+
+// ------------------------------------------------------------------ console
+
+function stat(label, value, sub, extra) {
+  return h("li", { class: "stat" }, [
+    h("span", { class: "stat-label", text: label }),
+    h("span", { class: "stat-value", text: value }),
+    sub ? h("span", { class: "stat-sub", text: sub }) : null,
+    extra ? h("span", { class: "stat-sub", text: extra }) : null,
+  ]);
+}
+
+function statsView() {
+  const c = state.overview?.counts;
+  if (!c) return h("ul", { class: "stats", "aria-busy": "true" });
+  const nf = new Intl.NumberFormat(state.lang === "en" ? "en-GB" : "fr-FR");
+  const api = c.api || {};
+  return h("ul", { class: "stats", "aria-label": t("title") }, [
+    stat(t("stat.users"), nf.format(c.users || 0), t("stat.users.sub", { n: c.new_7d || 0 }), c.pro ? t("stat.pro", { n: c.pro }) : null),
+    stat(t("stat.active"), nf.format(c.active_7d || 0), t("stat.active.sub", { n: c.active_today || 0 })),
+    stat(t("stat.beta"), nf.format(c.beta || 0), c.beta_pending === 1 ? t("stat.beta.sub.one") : t("stat.beta.sub", { n: c.beta_pending || 0 })),
+    api.available ? stat(t("stat.api"), nf.format(api.beta || 0), t("stat.api.sub", { keys: api.keys || 0, pending: api.pending || 0 })) : stat(t("stat.api"), "—", t("stat.api.off")),
+    stat(t("stat.webinar"), nf.format(c.webinar || 0), t("stat.webinar.sub")),
+  ]);
+}
+
+const TABS = ["users", "requests", "keys", "webinar"];
+
+function tabsView() {
+  const c = state.overview?.counts || {};
+  const pending = (c.beta_pending || 0) + (c.api?.pending || 0);
+  const list = h("div", { class: "tabs", role: "tablist", "aria-label": t("title") });
+  for (const id of TABS) {
+    const selected = state.tab === id;
+    const b = h("button", {
+      class: "tab",
+      role: "tab",
+      type: "button",
+      id: `tab-${id}`,
+      "aria-selected": selected ? "true" : "false",
+      "aria-controls": "panel",
+      tabindex: selected ? "0" : "-1",
+      onclick: () => selectTab(id),
+      onkeydown: (e) => {
+        const i = TABS.indexOf(id);
+        const to = e.key === "ArrowRight" ? TABS[(i + 1) % TABS.length] : e.key === "ArrowLeft" ? TABS[(i + TABS.length - 1) % TABS.length] : e.key === "Home" ? TABS[0] : e.key === "End" ? TABS[TABS.length - 1] : null;
+        if (to) {
+          e.preventDefault();
+          selectTab(to, true);
+        }
+      },
+    }, [h("span", { text: t(`tab.${id}`) }), id === "requests" && pending ? h("span", { class: "badge", text: String(pending) }) : null]);
+    list.append(b);
+  }
+  return list;
+}
+
+function selectTab(id, focus = false) {
+  state.tab = id;
+  render();
+  if (focus) document.getElementById(`tab-${id}`)?.focus();
+}
+
+function pager(kind, info, total) {
+  const p = pageInfo(info.page, info.size || 50, total);
+  if (!p.total) return null;
+  const go = (page) => {
+    state.lists[kind].page = page;
+    loadPanel();
+  };
+  return h("nav", { class: "pager", "aria-label": t("page.nav") }, [
+    h("span", { class: "muted", text: t("page.range", { from: p.from, to: p.to, total: p.total }) }),
+    h("div", { class: "pager-btns" }, [
+      h("button", { class: "btn btn-outline", type: "button", disabled: !p.prev, text: t("page.prev"), onclick: () => go(p.prev) }),
+      h("button", { class: "btn btn-outline", type: "button", disabled: !p.next, text: t("page.next"), onclick: () => go(p.next) }),
+    ]),
+  ]);
+}
+
+function searchBox(kind, placeholderKey) {
+  const input = h("input", { type: "search", id: `q-${kind}`, value: state.lists[kind].q, placeholder: t(placeholderKey), autocomplete: "off", spellcheck: "false" });
+  let timer = 0;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      state.lists[kind] = { page: 1, q: input.value.trim() };
+      loadPanel({ keepFocus: `q-${kind}` });
+    }, 300);
+  });
+  return h("div", { class: "search", role: "search" }, [h("label", { class: "sr-only", for: `q-${kind}`, text: t(placeholderKey) }), input]);
+}
+
+function emptyRow(text) {
+  return h("p", { class: "empty", text });
+}
+
+function table(captionKey, columns, rows) {
+  return h("div", { class: "table-wrap" }, [
+    h("table", { class: "table" }, [
+      h("caption", { class: "sr-only", text: t(captionKey) }),
+      h("thead", {}, [h("tr", {}, columns.map((c) => h("th", { scope: "col", text: t(c) })))]),
+      h("tbody", {}, rows),
+    ]),
+  ]);
+}
+
+function td(colKey, content, cls) {
+  return h("td", { "data-label": t(colKey), class: cls }, [].concat(content));
+}
+
+// --- users
+
+function usersView(list) {
+  const rows = (list.rows || []).map((u) => {
+    const tier = h("select", {
+      "aria-label": t("tier.label", { email: u.email }),
+      onchange: async (e) => {
+        const value = e.target.value;
+        e.target.disabled = true;
+        const r = await call(`/api/admin/users/${u.id}/tier`, { method: "POST", body: { tier: value } });
+        e.target.disabled = false;
+        if (!r.ok) {
+          e.target.value = u.tier;
+          return failed(r);
+        }
+        u.tier = value;
+        toast(t("tier.done", { email: u.email, tier: t(`tier.${value}`) }));
+        refreshOverview();
+      },
+    }, ["free", "pro"].map((v) => h("option", { value: v, selected: u.tier === v, text: t(`tier.${v}`) })));
+    const beta = u.beta
+      ? h("button", { class: "btn btn-chip on", type: "button", text: t("beta.on"), title: t("beta.revoke.aria", { email: u.email }), "aria-label": t("beta.revoke.aria", { email: u.email }), onclick: () => setBeta(u.email, false) })
+      : h("button", { class: "btn btn-chip", type: "button", text: u.beta_requested ? t("beta.asked") + " · " + t("beta.grant") : t("beta.grant"), "aria-label": t("beta.grant.aria", { email: u.email }), onclick: () => setBeta(u.email, true) });
+    const api = u.api ? `${t("api.on")} · ${t("api.keys", { n: u.keys || 0 })}` : u.api_requested ? t("api.asked") : t("api.none");
+    return h("tr", {}, [
+      td("col.email", h("span", { class: "email", text: u.email }), "cell-email"),
+      td("col.created", shortDate(u.created_at, state.lang)),
+      td("col.tier", tier),
+      td("col.last", u.last_day ? shortDate(u.last_day, state.lang) : t("never")),
+      td("col.today", h("span", { title: t("today.of", { m: u.today_m || 0, a: u.today_a || 0 }), text: t("today.short", { m: u.today_m || 0, a: u.today_a || 0 }) })),
+      td("col.beta", beta),
+      ...(list.api ? [td("col.api", api)] : []),
+      td("col.actions", h("button", { class: "btn btn-danger-quiet", type: "button", text: t("delete"), "aria-label": t("delete.aria", { email: u.email }), onclick: () => askDelete(u) })),
+    ]);
+  });
+  const cols = ["col.email", "col.created", "col.tier", "col.last", "col.today", "col.beta", ...(list.api ? ["col.api"] : []), "col.actions"];
+  const q = state.lists.users.q;
+  return [
+    searchBox("users", "search.users"),
+    rows.length ? table("tab.users", cols, rows) : emptyRow(q ? t("users.none", { q }) : t("users.empty")),
+    pager("users", list, list.total),
+  ];
+}
+
+async function setBeta(email, grant) {
+  const r = await call("/api/admin/beta", { method: "POST", body: { email, grant } });
+  if (!r.ok) return failed(r);
+  toast(t(grant ? "beta.granted" : "beta.revoked", { email }));
+  refreshOverview();
+  loadPanel();
+}
+
+function askDelete(u) {
+  const dlg = document.getElementById("dlg-delete");
+  const input = document.getElementById("dlg-delete-input");
+  const err = document.getElementById("dlg-delete-error");
+  document.getElementById("dlg-delete-body").textContent = t("del.body", { email: u.email });
+  for (const el of dlg.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
+  input.value = "";
+  err.hidden = true;
+  dlg.dataset.uid = u.id;
+  dlg.dataset.email = u.email;
+  dlg.showModal();
+  input.focus();
+}
+
+function wireDeleteDialog() {
+  const dlg = document.getElementById("dlg-delete");
+  const input = document.getElementById("dlg-delete-input");
+  const err = document.getElementById("dlg-delete-error");
+  const go = document.getElementById("dlg-delete-go");
+  document.getElementById("dlg-delete-cancel").addEventListener("click", () => dlg.close());
+  document.getElementById("form-delete").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = dlg.dataset.email;
+    if (input.value.trim().toLowerCase() !== email) {
+      err.textContent = t("del.mismatch");
+      err.hidden = false;
+      input.focus();
+      return;
+    }
+    go.disabled = true;
+    const r = await call(`/api/admin/users/${dlg.dataset.uid}/delete`, { method: "POST", body: { email: input.value.trim() } });
+    go.disabled = false;
+    if (!r.ok) {
+      err.textContent = t(r.code === "confirm" ? "del.mismatch" : errorKey(r.status, r.code));
+      err.hidden = false;
+      return;
+    }
+    dlg.close();
+    toast(t("del.done"));
+    refreshOverview();
+    loadPanel();
+  });
+}
+
+// --- requests
+
+function requestCard(kind, row) {
+  const decide = async (decision) => {
+    const r = await call(`/api/admin/requests/${kind}/${row.id}`, { method: "POST", body: { decision } });
+    if (!r.ok) return failed(r);
+    toast(t(decision === "approve" ? "req.approved" : "req.refused", { email: row.email }));
+    refreshOverview();
+    loadPanel();
+  };
+  return h("li", { class: "req" }, [
+    h("div", { class: "req-main" }, [
+      h("span", { class: "email", text: row.email }),
+      h("span", { class: "muted", text: t("req.asked", { date: shortDate(row.created_at, state.lang) }) + (row.lang ? ` · ${row.lang.toUpperCase()}` : "") }),
+      row.text ? h("p", { class: "req-text", text: row.text }) : null,
+    ]),
+    h("div", { class: "req-actions" }, [
+      h("button", { class: "btn btn-outline", type: "button", text: t("req.refuse"), "aria-label": t("req.refuse.aria", { email: row.email }), onclick: () => decide("refuse") }),
+      h("button", { class: "btn btn-primary", type: "button", text: t("req.approve"), "aria-label": t("req.approve.aria", { email: row.email }), onclick: () => decide("approve") }),
+    ]),
+  ]);
+}
+
+function requestsView(beta, api) {
+  const section = (kind, titleKey, list) => {
+    const id = `req-${kind}`;
+    const body = list.available === false
+      ? h("p", { class: "empty", text: t("req.api.off") })
+      : list.rows?.length
+        ? h("ul", { class: "reqs" }, list.rows.map((row) => requestCard(kind, row)))
+        : h("p", { class: "empty", text: t("req.empty") });
+    return h("section", { class: "block", "aria-labelledby": id }, [h("h2", { id, text: t(titleKey) }), body]);
+  };
+  return [section("beta", "req.beta", beta), section("api", "req.api", api), grantForm(api.available !== false)];
+}
+
+function grantForm(apiAvailable) {
+  const email = h("input", { id: "grant-email", type: "email", autocomplete: "off", spellcheck: "false", required: true });
+  const what = h("select", { id: "grant-what", "aria-label": t("grant.title") }, [
+    h("option", { value: "beta", text: t("grant.beta") }),
+    apiAvailable ? h("option", { value: "api", text: t("grant.api") }) : null,
+  ]);
+  const err = h("p", { class: "error", role: "alert", hidden: true });
+  const act = async (grant) => {
+    const addr = email.value.trim().toLowerCase();
+    if (!looksLikeEmail(addr)) {
+      err.textContent = t("grant.bad");
+      err.hidden = false;
+      return email.focus();
+    }
+    err.hidden = true;
+    const path = what.value === "api" ? "/api/admin/api-access" : "/api/admin/beta";
+    const r = await call(path, { method: "POST", body: { email: addr, grant } });
+    if (!r.ok) return failed(r);
+    email.value = "";
+    toast(t(grant ? "grant.done" : "grant.undone", { what: t(`grant.${what.value}`), email: addr }));
+    refreshOverview();
+    loadPanel();
+  };
+  return h("section", { class: "block", "aria-labelledby": "grant-title" }, [
+    h("h2", { id: "grant-title", text: t("grant.title") }),
+    h("p", { class: "muted", text: t("grant.lead") }),
+    h("form", { class: "grant", novalidate: true, onsubmit: (e) => (e.preventDefault(), act(true)) }, [
+      h("label", { class: "field grow", for: "grant-email" }, [h("span", { text: t("grant.email") }), email]),
+      h("label", { class: "field" }, [h("span", { "aria-hidden": "true", text: " " }), what]),
+      h("div", { class: "grant-btns" }, [
+        h("button", { class: "btn btn-outline", type: "button", text: t("grant.revoke"), onclick: () => act(false) }),
+        h("button", { class: "btn btn-primary", type: "submit", text: t("grant.go") }),
+      ]),
+    ]),
+    err,
+  ]);
+}
+
+// --- keys
+
+function keysView(list) {
+  if (list.available === false) return [h("p", { class: "empty", text: t("keys.off") })];
+  const rows = (list.rows || []).map((k) => {
+    const st = keyState(k);
+    return h("tr", {}, [
+      td("col.prefix", h("code", { text: k.prefix + "…" })),
+      td("col.label", k.label || "—"),
+      td("col.owner", h("span", { class: "email", text: k.email || "—" }), "cell-email"),
+      td("col.mode", k.mode),
+      td("col.created", shortDate(k.created_at, state.lang)),
+      td("col.used", k.last_used_on ? shortDate(k.last_used_on, state.lang) : t("never")),
+      td("col.state", h("span", { class: `state state-${st}`, text: t(`keys.${st}`) })),
+      td("col.actions", st === "live" ? h("button", {
+        class: "btn btn-danger-quiet", type: "button", text: t("keys.revoke"), "aria-label": t("keys.revoke.aria", { prefix: k.prefix }),
+        onclick: async () => {
+          if (!window.confirm(t("keys.revoke.confirm", { prefix: k.prefix }))) return;
+          const r = await call(`/api/admin/keys/${k.id}/revoke`, { method: "POST", body: {} });
+          if (!r.ok) return failed(r);
+          toast(t("keys.done", { prefix: k.prefix }));
+          refreshOverview();
+          loadPanel();
+        },
+      }) : ""),
+    ]);
+  });
+  return [
+    searchBox("keys", "search.keys"),
+    rows.length ? table("tab.keys", ["col.prefix", "col.label", "col.owner", "col.mode", "col.created", "col.used", "col.state", "col.actions"], rows) : emptyRow(t("keys.empty")),
+    pager("keys", list, list.total),
+  ];
+}
+
+// --- webinar
+
+function webinarView(list) {
+  const rows = (list.rows || []).map((w) =>
+    h("tr", {}, [
+      td("col.email", h("span", { class: "email", text: w.email }), "cell-email"),
+      td("col.name", w.name || "—"),
+      td("col.org", w.organisation || "—"),
+      td("col.lang", (w.lang || "fr").toUpperCase()),
+      td("col.when", shortDate(w.created_at, state.lang)),
+    ]),
+  );
+  return [
+    h("div", { class: "row-tools" }, [
+      searchBox("webinar", "search.webinar"),
+      h("a", { class: "btn btn-outline", href: "/api/admin/webinar.csv", download: "", text: t("web.export") }),
+    ]),
+    rows.length ? table("tab.webinar", ["col.email", "col.name", "col.org", "col.lang", "col.when"], rows) : emptyRow(t("web.empty")),
+    pager("webinar", list, list.total),
+  ];
+}
+
+// ------------------------------------------------------------------ loading
+
+async function refreshOverview() {
+  const r = await call("/api/admin/overview");
+  if (r.ok) {
+    state.overview = r.data;
+    const stats = document.querySelector(".stats");
+    if (stats) stats.replaceWith(statsView());
+    const tabs = document.querySelector(".tabs");
+    if (tabs) {
+      const focused = tabs.contains(document.activeElement) ? document.activeElement.id : null;
+      tabs.replaceWith(tabsView());
+      if (focused) document.getElementById(focused)?.focus(); // a badge update never steals the keyboard focus
+    }
+  }
+}
+
+let loadSeq = 0;
+async function loadPanel({ keepFocus } = {}) {
+  const panel = document.getElementById("panel");
+  if (!panel) return;
+  const seq = ++loadSeq;
+  panel.setAttribute("aria-busy", "true");
+  const tab = state.tab;
+  let parts;
+  if (tab === "requests") {
+    const [b, a] = await Promise.all([call("/api/admin/requests?kind=beta"), call("/api/admin/requests?kind=api")]);
+    if (seq !== loadSeq) return;
+    if (!b.ok) return panelError(panel, b);
+    parts = requestsView(b.data, a.ok ? a.data : { available: false });
+  } else {
+    const l = state.lists[tab];
+    const qs = new URLSearchParams({ page: String(l.page) });
+    if (l.q) qs.set("q", l.q);
+    const r = await call(`/api/admin/${tab}?${qs}`);
+    if (seq !== loadSeq) return;
+    if (!r.ok) return panelError(panel, r);
+    parts = tab === "users" ? usersView(r.data) : tab === "keys" ? keysView(r.data) : webinarView(r.data);
+  }
+  panel.replaceChildren(...parts.filter(Boolean));
+  panel.removeAttribute("aria-busy");
+  if (keepFocus) {
+    const el = document.getElementById(keepFocus);
+    if (el) {
+      el.focus();
+      el.setSelectionRange?.(el.value.length, el.value.length);
+    }
+  }
+}
+
+function panelError(panel, r) {
+  panel.removeAttribute("aria-busy");
+  if (r.status === 401 && r.code === "admin_signed_out") return failed(r);
+  panel.replaceChildren(
+    h("div", { class: "state-box", role: "alert" }, [
+      h("p", { text: t(errorKey(r.status, r.code)) }),
+      h("button", { class: "btn btn-outline", type: "button", text: t("retry"), onclick: () => loadPanel() }),
+    ]),
+  );
+}
+
+function render() {
+  const main = document.getElementById("main");
+  const signed = !!state.session?.signed_in;
+  document.getElementById("btn-logout").hidden = !signed;
+  if (!signed) {
+    main.replaceChildren(signInView());
+    document.getElementById("admin-code")?.focus();
+    return;
+  }
+  const notes = [];
+  if (state.overview && state.overview.accounts === false) notes.push(h("p", { class: "note", text: t("accounts.off") }));
+  main.replaceChildren(
+    h("h1", { class: "sr-only", text: t("title") }),
+    ...notes,
+    statsView(),
+    tabsView(),
+    h("div", { id: "panel", class: "panel", role: "tabpanel", "aria-labelledby": `tab-${state.tab}`, tabindex: "0" }),
+  );
+  loadPanel();
+}
+
+async function boot() {
+  const r = await call("/api/admin/session");
+  if (!r.ok) {
+    document.getElementById("main").replaceChildren(
+      h("div", { class: "state-box", role: "alert" }, [h("p", { text: t(errorKey(r.status, r.code)) }), h("button", { class: "btn btn-outline", type: "button", text: t("retry"), onclick: boot })]),
+    );
+    return;
+  }
+  state.session = r.data;
+  if (state.session.signed_in) {
+    const o = await call("/api/admin/overview");
+    if (o.ok) state.overview = o.data;
+    else if (o.status === 401) state.session.signed_in = false;
+  }
+  render();
+}
+
+if (typeof document !== "undefined" && document.getElementById("main")) {
+  setLang(document.documentElement.lang === "en" ? "en" : "fr");
+  document.getElementById("btn-lang").addEventListener("click", () => {
+    setLang(state.lang === "fr" ? "en" : "fr");
+    render();
+  });
+  document.getElementById("btn-logout").addEventListener("click", async () => {
+    await call("/api/admin/logout", { method: "POST", body: {} });
+    state.session = { ...(state.session || {}), signed_in: false };
+    state.overview = null;
+    render();
+  });
+  wireDeleteDialog();
+  boot();
+}

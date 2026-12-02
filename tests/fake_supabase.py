@@ -38,9 +38,18 @@ class FakeSupabase:
         self.beta: dict[str, bool] = {}  # email -> granted (False: revoked)
         self.requests: dict[str, str | None] = {}  # user id -> message
         self.installs: dict[str, dict] = {}  # token hash -> {"owner", "ticket", "revoked"}
+        # the owner's console (0007_admin.sql) and the API beta (0006): created_at per user, the webinar list, keys
+        self.created: dict[str, str] = {}  # user id -> ISO instant
+        self.webinar: list[dict] = []
+        self.api_available = True
+        self.api_beta: dict[str, bool] = {}  # email -> granted
+        self.api_requests: dict[str, dict] = {}  # user id -> {"use_case", "lang", "created_at"}
+        self.api_keys: dict[str, dict] = {}  # key id -> {"owner", "prefix", "label", "mode", "revoked_at", ...}
+        self.request_at: dict[str, str] = {}  # user id -> when the Bird local request was made
         self.calls: list[tuple[str, str, dict]] = []  # (method, path, headers)
         self.down = False  # every call fails like an unreachable service
         self.otp_status = 200
+        self.otp_error = "over_email_send_rate_limit"  # Supabase's stable error code with otp_status
 
     # --- helpers for the tests
     def grant(self, email: str) -> None:
@@ -52,6 +61,12 @@ class FakeSupabase:
         for row in self.installs.values():
             if row["owner"] == uid:
                 row["revoked"] = True
+
+    def add_user(self, email: str, created_at: str = "2026-12-01T09:00:00+00:00") -> str:
+        uid = str(uuid.uuid4())
+        self.users[uid] = {"id": uid, "email": email.lower()}
+        self.created[uid] = created_at
+        return uid
 
     def user_id(self, email: str) -> str | None:
         return next((u for u, d in self.users.items() if d["email"] == email), None)
@@ -83,11 +98,12 @@ class FakeSupabase:
         bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
         if path == "/auth/v1/otp":
             if self.otp_status != 200:
-                return httpx.Response(self.otp_status, json={"msg": "email rate limit exceeded"})
+                return httpx.Response(self.otp_status, json={"msg": "refused", "error_code": self.otp_error})
             email = body["email"]
             if body.get("create_user") and self.user_id(email) is None:
                 uid = str(uuid.uuid4())
                 self.users[uid] = {"id": uid, "email": email}
+                self.created[uid] = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(self.clock()))
             self.codes[email] = self.fixed_code or f"{secrets.randbelow(10**6):06d}"
             return httpx.Response(200, json={})
         if path == "/auth/v1/verify":
@@ -156,7 +172,11 @@ class FakeSupabase:
                                              "requested": a["uid"] in self.requests})  # fmt: skip
         if name == "bird_beta_request":
             self.requests[a["uid"]] = a.get("msg")
+            self.request_at.setdefault(a["uid"], "2026-12-02T10:00:00+00:00")
             return httpx.Response(200, json={"ok": True})
+        if name.startswith("bird_admin_") or name in ("bird_beta_grant", "bird_beta_revoke", "bird_api_beta_grant",
+                                                      "bird_api_beta_revoke"):
+            return self.admin_rpc(name, a)
         if name == "bird_relay_issue":
             if any(r["ticket"] == a["tkt"] for r in self.installs.values()):
                 return httpx.Response(200, json={"ok": False, "why": "ticket_used"})
@@ -171,10 +191,128 @@ class FakeSupabase:
                                              "revoked": row["revoked"], "allowed": self.beta.get(mail or "", False)})  # fmt: skip
         if name == "bird_forget":
             self.requests.pop(a["uid"], None)
+            self.api_requests.pop(a["uid"], None)
+            for k in [k for k, r in self.api_keys.items() if r["owner"] == a["uid"]]:
+                del self.api_keys[k]
             for h in [h for h, r in self.installs.items() if r["owner"] == a["uid"]]:
                 del self.installs[h]
             self.profiles.pop(a["uid"], None)
             for k in [k for k in self.usage if k[0] == a["uid"]]:
                 del self.usage[k]
             return httpx.Response(200, json={"ok": True})
+        return httpx.Response(404, json={"message": "no function"})
+
+    # --- the owner's console (deploy/supabase/migrations/0007_admin.sql), same shapes as the SQL functions
+    def _pending(self, kind: str) -> list[tuple[str, dict]]:
+        out = []
+        if kind == "beta":
+            for uid, msg in self.requests.items():
+                mail = self.users.get(uid, {}).get("email")
+                if mail and not self.beta.get(mail):
+                    out.append((uid, {"id": uid, "email": mail, "created_at": self.request_at.get(uid, ""), "text": msg,
+                                      "lang": None}))
+        else:
+            for uid, r in self.api_requests.items():
+                mail = self.users.get(uid, {}).get("email")
+                if mail and not self.api_beta.get(mail):
+                    out.append((uid, {"id": uid, "email": mail, "created_at": r.get("created_at", ""),
+                                      "text": r.get("use_case"), "lang": r.get("lang", "fr")}))
+        return sorted(out, key=lambda x: x[1]["created_at"])
+
+    @staticmethod
+    def _match(q, *values) -> bool:
+        q = (q or "").strip().lower()
+        return not q or any(q in (v or "").lower() for v in values)
+
+    def admin_rpc(self, name: str, a: dict) -> httpx.Response:
+        ok = lambda body: httpx.Response(200, json=body)  # noqa: E731
+        if name == "bird_admin_overview":
+            d = a["today"]
+            active = {u for (u, day), (m, ag) in self.usage.items() if day == d and (m or ag)}
+            out = {"users": len(self.users), "new_7d": len(self.users), "active_today": len(active),
+                   "active_7d": len({u for (u, _), (m, ag) in self.usage.items() if m or ag}),
+                   "pro": sum(1 for p in self.profiles.values() if p.get("tier") == "pro"),
+                   "beta": sum(1 for v in self.beta.values() if v), "beta_pending": len(self._pending("beta")),
+                   "webinar": len(self.webinar), "api": {"available": False}}
+            if self.api_available:
+                out["api"] = {"available": True, "beta": sum(1 for v in self.api_beta.values() if v),
+                              "pending": len(self._pending("api")),
+                              "keys": sum(1 for k in self.api_keys.values() if not k.get("revoked_at"))}
+            return ok(out)
+        if name == "bird_admin_users":
+            rows = []
+            for uid, u in self.users.items():
+                if not self._match(a.get("q"), u["email"]):
+                    continue
+                days = [day for (x, day), (m, ag) in self.usage.items() if x == uid and (m or ag)]
+                m, ag = self.usage.get((uid, a["today"]), [0, 0])
+                mail = u["email"].lower()
+                rows.append({"id": uid, "email": mail, "created_at": self.created.get(uid, ""), "last_sign_in_at": None,
+                             "tier": self.profiles.get(uid, {}).get("tier", "free"), "last_day": max(days) if days else None,
+                             "today_m": m, "today_a": ag, "beta": bool(self.beta.get(mail)),
+                             "beta_requested": uid in self.requests,
+                             "api": bool(self.api_available and self.api_beta.get(mail)),
+                             "api_requested": uid in self.api_requests,
+                             "keys": sum(1 for k in self.api_keys.values() if k["owner"] == uid and not k.get("revoked_at"))})
+            rows.sort(key=lambda r: (r["created_at"], r["id"]), reverse=True)
+            n, off = max(1, min(a["lim"], 200)), max(0, a["off"])
+            return ok({"total": len(rows), "rows": rows[off:off + n], "api": self.api_available})
+        if name == "bird_admin_email":
+            u = self.users.get(a["uid"])
+            return ok(u["email"].lower() if u else None)
+        if name == "bird_admin_set_tier":
+            if a["t"] not in ("free", "pro"):
+                return httpx.Response(400, json={"message": "bad tier"})
+            if a["uid"] not in self.users:
+                return ok({"ok": False, "code": "unknown_user"})
+            p = self.profiles.setdefault(a["uid"], {"tier": "free", "created_at": "2026-12-02T08:00:00+00:00",
+                                                    "display_name": None})
+            p["tier"] = a["t"]
+            return ok({"ok": True, "tier": a["t"]})
+        if name == "bird_admin_requests":
+            if a["kind"] == "api" and not self.api_available:
+                return ok({"available": False, "total": 0, "rows": []})
+            rows = [r for _, r in self._pending(a["kind"])]
+            return ok({"available": True, "total": len(rows), "rows": rows[a["off"]:a["off"] + a["lim"]]})
+        if name == "bird_admin_request_drop":
+            table = self.requests if a["kind"] == "beta" else self.api_requests
+            return ok(table.pop(a["uid"], "missing") != "missing")
+        if name == "bird_admin_keys":
+            if not self.api_available:
+                return ok({"available": False, "total": 0, "rows": []})
+            rows = [dict(k, id=kid, email=self.users.get(k["owner"], {}).get("email"),
+                         live=not k.get("revoked_at")) for kid, k in self.api_keys.items()
+                    if self._match(a.get("q"), self.users.get(k["owner"], {}).get("email"), k["prefix"])]
+            rows.sort(key=lambda r: (r["live"], r.get("created_at", "")), reverse=True)
+            return ok({"available": True, "total": len(rows), "rows": rows[a["off"]:a["off"] + a["lim"]]})
+        if name == "bird_admin_key_revoke":
+            k = self.api_keys.get(a["key_id"])
+            if k is None:
+                return ok({"ok": False, "owner": None})
+            k["revoked_at"] = k.get("revoked_at") or "2026-12-02T12:00:00+00:00"
+            return ok({"ok": True, "owner": k["owner"]})
+        if name == "bird_admin_webinar":
+            rows = [w for w in self.webinar if self._match(a.get("q"), w["email"], w.get("name"), w.get("organisation"))]
+            rows = sorted(rows, key=lambda w: w["created_at"], reverse=True)
+            n = max(1, min(a["lim"], 5000))
+            return ok({"total": len(rows), "rows": rows[a["off"]:a["off"] + n]})
+        if name == "bird_beta_grant":
+            self.grant(a["addr"].strip().lower())
+            return ok({"ok": True, "email": a["addr"].strip().lower()})
+        if name == "bird_beta_revoke":
+            self.revoke(a["addr"].strip().lower())
+            return ok({"ok": True, "installs_revoked": 0})
+        if not self.api_available:
+            return httpx.Response(404, json={"message": "no function"})
+        if name == "bird_api_beta_grant":
+            self.api_beta[a["addr"].strip().lower()] = True
+            return ok({"ok": True, "email": a["addr"].strip().lower()})
+        if name == "bird_api_beta_revoke":
+            mail = a["addr"].strip().lower()
+            self.api_beta[mail] = False
+            n = 0
+            for k in self.api_keys.values():
+                if self.users.get(k["owner"], {}).get("email") == mail and not k.get("revoked_at"):
+                    k["revoked_at"], n = "2026-12-02T12:00:00+00:00", n + 1
+            return ok({"ok": True, "keys_revoked": n})
         return httpx.Response(404, json={"message": "no function"})

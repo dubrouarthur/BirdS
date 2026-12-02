@@ -29,7 +29,21 @@ viendront sur cette même base.
   `bird_relay_issue`, `bird_relay_check` (serveur), `bird_beta_grant`, `bird_beta_revoke` (administration en SQL) ;
   `bird_forget` efface aussi la liste d'attente et les installations. Vérifiées en direct, conseillers propres.
 
+- `migrations/0007_admin.sql` (appliquée le 02/12/2026) : la console du propriétaire `/admin` (`docs/ADMIN.md`).
+  Lectures entre personnes (compteurs, comptes paginés et recherchés, demandes en attente, clés, webinaire), palier
+  d'une personne, refus d'une demande, révocation d'une clé par son id ; `security definer`, `service_role` seulement.
+  Les fonctions qui lisent les tables de l'API (0006, pas encore appliquée) répondent `"available": false` tant
+  qu'elles manquent. Vérifiées en direct dans une transaction annulée ; conseillers inchangés.
+- `migrations/0006_api_beta_keys_wallet.sql` : **pas encore appliquée** sur le projet (à appliquer avec la mise en
+  service de l'API). Depuis le 02/12/2026, le serveur appelle `bird_forget` **avant** la suppression Auth : la ligne
+  d'invitation API (par adresse) et le solde restant (ligne anonyme `wallet_closures`) sont donc bien traités.
+
+Administration : la console `/admin` remplace le SQL à la main (`docs/ADMIN.md`).
+
 ## Comptes : réglages du tableau de bord (à faire par le propriétaire)
+
+La liste complète et à jour (SMTP, SPF/DKIM, modèles, limites, variables Vercel) est dans `docs/ADMIN.md` § « Ouvrir
+les comptes en production ».
 
 Bird envoie et vérifie un **code à 6 chiffres** par e-mail (pas de lien magique), toujours depuis son serveur.
 

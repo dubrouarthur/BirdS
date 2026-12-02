@@ -173,6 +173,27 @@ def test_supabase_refusing_or_down_gives_a_generic_answer():
         assert EMAIL not in r.text
 
 
+def test_supabase_refusals_are_told_apart_and_logged_for_the_operator(capsys):
+    """Audit of 02/12/2026: an address Supabase refuses was « sign-in unavailable » (503) and the log said only
+    « unavailable »; now the person can fix their address, and the log names Supabase's status and error code
+    (an SMTP failure, a limit, signups off), never the address."""
+    app, fake = make()
+    with TestClient(app) as c:
+        fake.otp_status, fake.otp_error = 400, "email_address_invalid"
+        r = c.post("/api/auth/start", json={"email": "x@invalid.example"})
+        assert r.status_code == 422 and r.json()["detail"]["code"] == "invalid_email"
+        fake.otp_status, fake.otp_error = 500, "unexpected_failure"  # e.g. the SMTP server refused the message
+        r = c.post("/api/auth/start", json={"email": EMAIL})
+        assert r.status_code == 503 and r.json()["detail"]["code"] == "unavailable"
+        fake.otp_status, fake.otp_error = 422, "otp_disabled"  # signups off in the dashboard
+        assert c.post("/api/auth/start", json={"email": EMAIL}).json()["detail"]["code"] == "unavailable"
+    out = capsys.readouterr().out
+    lines = [json.loads(x) for x in out.splitlines() if x.startswith('{"event": "auth"')]
+    assert {(x["status"], x["reason"]) for x in lines} >= {(400, "email_address_invalid"), (500, "unexpected_failure"),
+                                                           (422, "otp_disabled")}  # fmt: skip
+    assert EMAIL not in out and "invalid.example" not in out
+
+
 # ---------------------------------------------------------------- the day's use, per person
 
 

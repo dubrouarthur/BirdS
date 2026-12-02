@@ -239,6 +239,12 @@ class KeyChecker:
                 cache.popitem(last=False)
         return info
 
+    def forget_all(self) -> None:
+        """The owner revoked an address's API beta (the console): every cached answer of this process is dropped."""
+        with self._lock:
+            self._cache.clear()
+            self._misses.clear()
+
     def forget_owner(self, owner: str) -> None:
         """A revocation made in this process takes effect here at once (other instances: within the TTL)."""
         with self._lock:
