@@ -2,7 +2,7 @@
 
 # Bird on one page
 
-*Small models for real work. Bringing power closer to need.*
+*Small models for real work. Bringing power closer to need. Making AI a real tool for the future.*
 
 ## What Bird is
 

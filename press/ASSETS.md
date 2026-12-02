@@ -83,7 +83,7 @@ Tableau régénéré par `kit.py` (poids : 1 Ko = 1000 octets, comme la méthode
 | `site/assets/presse/bird-hero-dark.webp` | 1600 × 900 px | 38 Ko | Page Presse du site |
 | `site/assets/presse/bird-hero-light.webp` | 1600 × 900 px | 38 Ko | Page Presse du site |
 | `site/assets/presse/bird-og-1200x630.png` | 1200 × 630 px | 185 Ko | Page Presse du site |
-| `site/assets/presse/bird-press-kit.zip` | archive | 3634 Ko | Page Presse du site |
+| `site/assets/presse/bird-press-kit.zip` | archive | 3635 Ko | Page Presse du site |
 | `site/assets/presse/communique-01-petit-modele-francais-fr.pdf` | A4 | 140 Ko | Page Presse du site |
 | `site/assets/presse/fact-sheet-en.pdf` | A4 | 117 Ko | Page Presse du site |
 | `site/assets/presse/fiche-produit-fr.pdf` | A4 | 129 Ko | Page Presse du site |

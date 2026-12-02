@@ -2,7 +2,7 @@
 
 # Bird en trois messages
 
-*Des petits modèles pour de vrais usages. Rapprocher la puissance du besoin.*
+*Des petits modèles pour de vrais usages. Rapprocher la puissance du besoin. Faire de l’IA un vrai outil d’avenir.*
 
 ## Les trois messages
 

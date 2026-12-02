@@ -2,7 +2,7 @@
 
 # Bird en une page
 
-*Des petits modèles pour de vrais usages. Rapprocher la puissance du besoin.*
+*Des petits modèles pour de vrais usages. Rapprocher la puissance du besoin. Faire de l’IA un vrai outil d’avenir.*
 
 ## Ce qu’est Bird
 

@@ -2350,6 +2350,14 @@ main > section:first-child {
   font-size: 1.25rem;
   letter-spacing: -0.02em;
 }
+.footer-id .footer-mojo {
+  margin-top: 0.25rem;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+}
+.final-mojo {
+  margin-bottom: 0.75rem;
+}
 .footer-meta {
   max-width: 34rem;
   color: var(--ink-2);

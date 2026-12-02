@@ -2,7 +2,7 @@
 
 # Bird in three messages
 
-*Small models for real work. Bringing power closer to need.*
+*Small models for real work. Bringing power closer to need. Making AI a real tool for the future.*
 
 ## The three messages
 
