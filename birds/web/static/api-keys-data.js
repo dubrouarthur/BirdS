@@ -18,6 +18,13 @@ export function panelView(status, body) {
   return { view: body.beta === "requested" ? "requested" : "none" };
 }
 
+/** A kept answer is drawn again only for the person it was asked for (``owner``: the address signed in when it was
+ *  asked, null signed out), and a signed-out answer is always asked again: after a sign-out on a shared computer,
+ *  never the previous person's balance; after a sign-in, never « connectez-vous » until a reload. */
+export function keepView(cached, owner, who) {
+  return !!cached && cached.view !== "signed_out" && (owner || null) === (who || null);
+}
+
 /** active | revoked | expired, for one key row. */
 export function keyState(key, now = Date.now()) {
   if (key?.revoked_at) return "revoked";

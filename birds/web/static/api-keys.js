@@ -1,10 +1,13 @@
 // « Clés API » in Réglages: the signed-in person's access to the Bird API (paid beta on invitation), credits and keys
 // (docs/API.md). Shown only when the deployment opens the API (/api/health « api.enabled »); a deployment without
-// accounts answers 404 and nothing is drawn. Three states: signed out (one line), beta not open (the request card),
-// open (balance, keys, last movements). No price and no payment here: credits are granted by Bird.
+// accounts answers 404 and nothing is drawn. Three states: signed out (the pitch and « Se connecter »), beta not open
+// (the request card), open (balance, keys, last movements). No price and no payment here: credits are granted by Bird.
+// The kept answer belongs to the address it was asked for: a sign-in, a sign-out or a deletion asks again
+// (api-keys-data.js keepView), so a shared computer never shows the previous person's balance.
 //
 // A new key is shown once, in a dialog, with « Copier » and the warning never to put it in a web page. Dialogs are
 // native <dialog> (focus kept inside, Escape closes, focus back where it was). Logic: api-keys-data.js.
+import { accountEmail, openPanel } from "./account.js";
 import { confirmDialog } from "./conversation.js";
 import { announce, button, copyText, fmtInt, h, state, t, toast } from "./core.js";
 import { API_KEYS_STRINGS } from "./api-keys-i18n.js";
@@ -22,25 +25,51 @@ function sheet() {
   document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
 }
 
-// the last answer, kept across renders of Réglages: {view, ...} or null (not asked yet)
+// the last answer, kept across renders of Réglages: {view, ...} or null (not asked yet), and whose it is
 let cache = null;
+let owner = null;
 let asking = null;
+let gen = 0; // forgetApiKeys() bumps it: an answer still on its way for the previous person is dropped
 
 async function load() {
   if (asking) return asking;
+  const mine = gen;
+  const who = accountEmail();
   asking = (async () => {
+    let view;
     try {
       const r = await fetch(URL_STATUS, { cache: "no-store", credentials: "same-origin" });
       const body = r.status === 200 ? await r.json() : null;
-      cache = D.panelView(r.status, body);
+      view = D.panelView(r.status, body);
     } catch {
-      cache = { view: "down" };
+      view = { view: "down" };
     }
+    if (mine === gen) [cache, owner] = [view, who];
     asking = null;
     return cache;
   })();
   return asking;
 }
+
+/** The person changed (sign-in, sign-out, deletion): what was loaded is forgotten, Réglages asks again. */
+export function forgetApiKeys() {
+  cache = null;
+  owner = null;
+  asking = null;
+  gen += 1;
+}
+
+// the section on screen, if any: a change of person redraws it in place (Réglages may stay open behind the panel)
+let live = null;
+document.addEventListener("bird:account", (e) => {
+  const who = e.detail?.email || null;
+  if (D.keepView(cache, owner, who)) return;
+  forgetApiKeys();
+  if (!live?.section.isConnected) return;
+  live.section.replaceChildren(h("h3", { id: "apikeys-title", text: t("apikeys.title") }),
+    h("p", { class: "hint", text: t("apikeys.loading") }));  // prettier-ignore
+  load().then(live.draw);
+});
 
 async function send(method, path, body) {
   const r = await fetch(path, {
@@ -62,7 +91,8 @@ const failText = (res) => t(D.errorCode(res.body) ? `apikeys.error.${D.errorCode
 const credits = (n) => t(n === 1 ? "apikeys.credit" : "apikeys.credits", { n: fmtInt(n) });
 const day = (iso) => {
   try {
-    return new Intl.DateTimeFormat(lang() === "en" ? "en-GB" : "fr-FR", { dateStyle: "medium" }).format(new Date(iso));
+    const at = typeof iso === "number" && iso < 1e12 ? iso * 1000 : iso; // an instant in seconds (a local store)
+    return new Intl.DateTimeFormat(lang() === "en" ? "en-GB" : "fr-FR", { dateStyle: "medium" }).format(new Date(at));
   } catch {
     return "";
   }
@@ -75,14 +105,17 @@ export function apiKeysPanel() {
   const section = h("section", { class: "panel apikeys", id: "reglages-api", "aria-labelledby": "apikeys-title" });
   const status = h("p", { class: "sr-only", role: "status", "aria-live": "polite" });
   const draw = () => {
-    if (cache?.view === "hidden") {
+    if (cache === null) return; // an answer dropped for the previous person: the next one draws
+    if (cache.view === "hidden") {
       section.hidden = true;
       return;
     }
     section.hidden = false;
     section.replaceChildren(...content(draw), status);
   };
-  if (cache === null) {
+  live = { section, draw };
+  if (!D.keepView(cache, owner, accountEmail())) {
+    if (cache !== null) forgetApiKeys(); // another person, or signed out last time: never drawn again
     section.replaceChildren(h("h3", { id: "apikeys-title", text: t("apikeys.title") }),
       h("p", { class: "hint", text: t("apikeys.loading") }));  // prettier-ignore
     load().then(draw);
@@ -93,7 +126,11 @@ export function apiKeysPanel() {
 function content(redraw) {
   const v = cache || { view: "down" };
   const title = h("h3", { id: "apikeys-title", text: t("apikeys.title") });
-  if (v.view === "signed_out") return [h("p", { class: "apikeys-line", text: t("apikeys.signedout") })];
+  if (v.view === "signed_out")
+    return [title, h("p", { class: "apikeys-pitch", text: t("apikeys.pitch") }),
+      h("p", { class: "apikeys-line", text: t("apikeys.signedout") }),
+      h("div", { class: "apikeys-acts" },
+        button("btn-primary btn-natural", null, t("apikeys.signin"), () => openPanel(), { "data-act": "apikeys-signin", "aria-haspopup": "dialog" }))];  // prettier-ignore
   if (v.view === "down")
     return [title, h("p", { class: "hint", text: t("apikeys.down") }),
       button("btn-outline btn-small btn-natural", "retry", t("apikeys.retry"), () => ((cache = null), load().then(redraw)))];  // prettier-ignore
@@ -270,6 +307,5 @@ function showKey(dialog, key) {
 
 /** Tests and the screenshot script: forget what was loaded. */
 export function _reset() {
-  cache = null;
-  asking = null;
+  forgetApiKeys();
 }

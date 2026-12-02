@@ -76,7 +76,8 @@ class FakeSupabase:
     def user_id(self, email: str) -> str | None:
         return next((u for u, d in self.users.items() if d["email"] == email), None)
 
-    def consent(self, email: str, challenge: str, provider: str = "google", verified: bool = True) -> str:
+    def consent(self, email: str, challenge: str, provider: str = "google", verified: bool = True,
+                name: str | None = None) -> str:
         """The person accepted on the provider's screen: the authorization code Supabase appends to redirect_to.
         A verified address already known is the same user (Supabase's automatic identity linking). An address the
         provider does not vouch for (an Entra tenant's unverified « mail », no ``xms_edov``) is never linked: a user
@@ -84,7 +85,9 @@ class FakeSupabase:
         uid = self.user_id(email.lower()) if verified else None
         if uid is None:
             uid = str(uuid.uuid4())
-            self.users[uid] = {"id": uid, "email": email.lower()}
+            self.users[uid] = {"id": uid, "email": email.lower(), "app_metadata": {"provider": provider}}
+        if name is not None:  # the name the provider gives (GoTrue: user_metadata.full_name and .name)
+            self.users[uid]["user_metadata"] = {"full_name": name, "name": name}
         self.identities.setdefault(uid, {})[provider] = verified
         code = str(uuid.uuid4())
         self.flows[code] = {"uid": uid, "challenge": challenge, "provider": provider}

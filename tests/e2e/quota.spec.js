@@ -37,7 +37,7 @@ const CONFIGS = [
 
 const TEXT = {
   fr: {
-    caution: /Bird montre ses sources/,
+    caution: /Bird (montre|cite) ses sources/, // the phone shows the short line (composer.caution.short)
     two: "Encore 2 messages aujourd'hui.",
     one: "Encore 1 message aujourd'hui.",
     title: "C'est tout pour aujourd'hui en ligne",
@@ -49,7 +49,7 @@ const TEXT = {
     simple: "Envoyer en mode simple",
   },
   en: {
-    caution: /Bird shows its sources/,
+    caution: /Bird (shows|cites) its sources/,
     two: "2 messages left today.",
     one: "1 message left today.",
     title: "That's all for today online",

@@ -100,13 +100,42 @@ async function call(path, { method = "GET", body } = {}) {
 }
 
 let toastTimer = 0;
-function toast(text, kind = "ok") {
+/** A short message at the bottom; with ``action`` ({label, run}), one button (« Annuler ») and a longer stay. */
+function toast(text, kind = "ok", action = null) {
   const el = document.getElementById("toast");
-  el.textContent = text;
+  const act = action
+    ? h("button", { class: "toast-act", type: "button", text: action.label, onclick: () => (el.classList.remove("show"), action.run()) })
+    : null;
+  el.replaceChildren(h("span", { text }), act);
   el.dataset.kind = kind;
+  el.classList.toggle("has-act", !!act);
   el.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove("show"), 4200);
+  toastTimer = setTimeout(() => el.classList.remove("show"), act ? 9000 : 4200);
+}
+
+/** A confirmation in a native <dialog> (focus kept inside, Escape cancels, focus back where it was): true to go on. */
+function askConfirm({ title, body, ok }) {
+  const back = document.activeElement;
+  return new Promise((resolve) => {
+    let answer = false;
+    const dlg = h("dialog", { class: "dialog", "aria-labelledby": "dlg-confirm-title", "aria-describedby": "dlg-confirm-body" });
+    const cancel = h("button", { class: "btn btn-quiet", type: "button", text: t("cancel"), onclick: () => dlg.close() });
+    const go = h("button", { class: "btn btn-danger", type: "button", text: ok, onclick: () => ((answer = true), dlg.close()) });
+    dlg.append(h("form", { method: "dialog" }, [
+      h("h2", { id: "dlg-confirm-title", text: title }),
+      h("p", { id: "dlg-confirm-body", text: body }),
+      h("div", { class: "dialog-actions" }, [cancel, go]),
+    ]));
+    dlg.addEventListener("close", () => {
+      dlg.remove();
+      if (back?.isConnected) back.focus();
+      resolve(answer);
+    });
+    document.body.append(dlg);
+    dlg.showModal();
+    cancel.focus(); // a stray Enter never confirms
+  });
 }
 
 function failed(r) {
@@ -244,7 +273,10 @@ function tabsView() {
           selectTab(to, true);
         }
       },
-    }, [h("span", { text: t(`tab.${id}`) }), id === "requests" && pending ? h("span", { class: "badge", text: String(pending) }) : null]);
+    }, [
+      ...(id === "keys" ? [h("span", { class: "tab-long", text: t("tab.keys") }), h("span", { class: "tab-short", text: t("tab.keys.short") })] : [h("span", { text: t(`tab.${id}`) })]),
+      id === "requests" && pending ? h("span", { class: "badge", text: String(pending) }) : null,
+    ]);
     list.append(b);
   }
   return list;
@@ -312,32 +344,27 @@ function usersView(list) {
   const rows = (list.rows || []).map((u) => {
     const tier = h("select", {
       "aria-label": t("tier.label", { email: u.email }),
-      onchange: async (e) => {
-        const value = e.target.value;
-        e.target.disabled = true;
-        const r = await call(`/api/admin/users/${u.id}/tier`, { method: "POST", body: { tier: value } });
-        e.target.disabled = false;
-        if (!r.ok) {
-          e.target.value = u.tier;
-          return failed(r);
-        }
-        u.tier = value;
-        toast(t("tier.done", { email: u.email, tier: t(`tier.${value}`) }));
-        refreshOverview();
-      },
+      onchange: (e) => setTier(u, e.target.value, e.target),
     }, ["free", "pro"].map((v) => h("option", { value: v, selected: u.tier === v, text: t(`tier.${v}`) })));
-    const beta = u.beta
-      ? h("button", { class: "btn btn-chip on", type: "button", text: t("beta.on"), title: t("beta.revoke.aria", { email: u.email }), "aria-label": t("beta.revoke.aria", { email: u.email }), onclick: () => setBeta(u.email, false) })
-      : h("button", { class: "btn btn-chip", type: "button", text: u.beta_requested ? t("beta.asked") + " · " + t("beta.grant") : t("beta.grant"), "aria-label": t("beta.grant.aria", { email: u.email }), onclick: () => setBeta(u.email, true) });
+    // the state and the action are two things: a badge says where the person is, a quiet button changes it
+    const beta = h("div", { class: "beta-cell" }, u.beta
+      ? [h("span", { class: "state state-on", text: t("beta.on") }),
+        h("button", { class: "btn btn-quiet btn-small", type: "button", text: t("beta.revoke"), "aria-label": t("beta.revoke.aria", { email: u.email }), onclick: () => revokeBeta(u.email) })]
+      : [u.beta_requested ? h("span", { class: "state state-asked", text: t("beta.state.asked") }) : null,
+        h("button", { class: "btn btn-outline btn-small", type: "button", text: t("beta.grant"), "aria-label": t("beta.grant.aria", { email: u.email }), onclick: () => setBeta(u.email, true) })]);
     const api = u.api ? `${t("api.on")} · ${t("api.keys", { n: u.keys || 0 })}` : u.api_requested ? t("api.asked") : t("api.none");
+    const last = u.last_day ? shortDate(u.last_day, state.lang) : t("never");
+    // on a phone, the low-value columns are one muted line under the address
+    const meta = [t("meta.created", { date: shortDate(u.created_at, state.lang) }), t("meta.last", { date: last }),
+      t("today.short", { m: u.today_m || 0, a: u.today_a || 0 }), list.api ? t("meta.api", { api }) : null].filter(Boolean).join(" · ");
     return h("tr", {}, [
-      td("col.email", h("span", { class: "email", text: u.email }), "cell-email"),
-      td("col.created", shortDate(u.created_at, state.lang)),
+      td("col.email", [h("span", { class: "email", text: u.email }), h("span", { class: "row-meta", text: meta })], "cell-email"),
+      td("col.created", shortDate(u.created_at, state.lang), "cell-desk"),
       td("col.tier", tier),
-      td("col.last", u.last_day ? shortDate(u.last_day, state.lang) : t("never")),
-      td("col.today", h("span", { title: t("today.of", { m: u.today_m || 0, a: u.today_a || 0 }), text: t("today.short", { m: u.today_m || 0, a: u.today_a || 0 }) })),
+      td("col.last", last, "cell-desk"),
+      td("col.today", h("span", { title: t("today.of", { m: u.today_m || 0, a: u.today_a || 0 }), text: t("today.short", { m: u.today_m || 0, a: u.today_a || 0 }) }), "cell-desk"),
       td("col.beta", beta),
-      ...(list.api ? [td("col.api", api)] : []),
+      ...(list.api ? [td("col.api", api, "cell-desk")] : []),
       td("col.actions", h("button", { class: "btn btn-danger-quiet", type: "button", text: t("delete"), "aria-label": t("delete.aria", { email: u.email }), onclick: () => askDelete(u) })),
     ]);
   });
@@ -350,12 +377,37 @@ function usersView(list) {
   ];
 }
 
-async function setBeta(email, grant) {
+/** Bird local for one address; every change can be undone from its toast (« Annuler » posts the previous value). */
+async function setBeta(email, grant, undoing = false) {
   const r = await call("/api/admin/beta", { method: "POST", body: { email, grant } });
   if (!r.ok) return failed(r);
-  toast(t(grant ? "beta.granted" : "beta.revoked", { email }));
+  if (undoing) toast(t("undone", { email }));
+  else toast(t(grant ? "beta.granted" : "beta.revoked", { email }), "ok", { label: t("undo"), run: () => setBeta(email, !grant, true) });
   refreshOverview();
   loadPanel();
+}
+
+/** Removing Bird local revokes the person's installs: asked first, in a dialog. */
+async function revokeBeta(email) {
+  if (!(await askConfirm({ title: t("beta.revoke.title", { email }), body: t("beta.revoke.body"), ok: t("beta.revoke.go") }))) return;
+  return setBeta(email, false);
+}
+
+async function setTier(u, value, select = null, undoing = false) {
+  const before = u.tier;
+  if (select) select.disabled = true;
+  const r = await call(`/api/admin/users/${u.id}/tier`, { method: "POST", body: { tier: value } });
+  if (select) select.disabled = false;
+  if (!r.ok) {
+    if (select) select.value = before;
+    return failed(r);
+  }
+  u.tier = value;
+  if (undoing) {
+    toast(t("undone", { email: u.email }));
+    loadPanel();
+  } else toast(t("tier.done", { email: u.email, tier: t(`tier.${value}`) }), "ok", { label: t("undo"), run: () => setTier(u, before, null, true) });
+  refreshOverview();
 }
 
 function askDelete(u) {
@@ -493,7 +545,7 @@ function keysView(list) {
       td("col.actions", st === "live" ? h("button", {
         class: "btn btn-danger-quiet", type: "button", text: t("keys.revoke"), "aria-label": t("keys.revoke.aria", { prefix: k.prefix }),
         onclick: async () => {
-          if (!window.confirm(t("keys.revoke.confirm", { prefix: k.prefix }))) return;
+          if (!(await askConfirm({ title: t("keys.revoke.title", { prefix: k.prefix }), body: t("keys.revoke.body"), ok: t("keys.revoke") }))) return;
           const r = await call(`/api/admin/keys/${k.id}/revoke`, { method: "POST", body: {} });
           if (!r.ok) return failed(r);
           toast(t("keys.done", { prefix: k.prefix }));

@@ -302,6 +302,33 @@ p {
   color: var(--eco);
   font-weight: 600;
 }
+/* Bird local in the accounts table: the state (a badge, not a button) and its action side by side */
+.beta-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+}
+.state-on {
+  color: var(--eco);
+  font-weight: 600;
+}
+.state-asked {
+  color: var(--accent);
+  font-weight: 600;
+}
+.btn-small {
+  min-block-size: 32px;
+  padding: 0 10px;
+  font-size: var(--fs-xs);
+}
+.row-meta {
+  display: none;
+}
+.tab-short {
+  display: none;
+}
 .wide {
   inline-size: 100%;
 }
@@ -676,6 +703,30 @@ code {
   background: var(--danger-ink);
   color: var(--surface);
 }
+.toast.has-act {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+.toast.has-act.show {
+  pointer-events: auto;
+}
+.toast-act {
+  flex: none;
+  min-block-size: 36px;
+  padding: 0 var(--sp-3);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-s, 8px);
+  background: none;
+  color: inherit;
+  font: 600 var(--fs-s) / 1 var(--sans);
+  cursor: pointer;
+}
+.toast-act:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 .dialog {
   inline-size: min(440px, calc(100vw - 32px));
   padding: var(--sp-5);
@@ -797,9 +848,58 @@ code {
     display: none;
   }
 }
-@media (max-width: 380px) {
+/* phones: the counts are one compact strip (label and number on one line), the tabs fit without being cut, each
+   account card keeps its actions and gathers the rest in one muted line under the address */
+@media (max-width: 480px) {
   .stats {
-    grid-template-columns: 1fr 1fr;
+    display: flex;
+    gap: var(--sp-2);
+    min-block-size: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: -16px;
+    padding-inline: 16px;
+    scroll-padding-inline: 16px;
+  }
+  .stat {
+    flex: none;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 8px 12px;
+  }
+  .stat-value {
+    order: -1;
+    font-size: var(--fs-m);
+  }
+  .stat-sub {
+    display: none;
+  }
+  .tabs {
+    gap: 0;
+  }
+  .tab {
+    padding: 0 7px;
+  }
+  /* the strip scrolls sideways: its end fades, a cue that more counts follow */
+  .stats {
+    mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+  }
+  .tab-long {
+    display: none;
+  }
+  .tab-short {
+    display: inline;
+  }
+  .table td.cell-desk {
+    display: none;
+  }
+  .row-meta {
+    display: block;
+    margin-block-start: 2px;
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    overflow-wrap: anywhere;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -822,8 +922,4 @@ code {
     display: none;
   }
 }
-@media (max-width: 400px) {
-  .tab {
-    padding: 0 10px;
-  }
-}
+

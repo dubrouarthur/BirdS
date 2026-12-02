@@ -24,6 +24,7 @@ import json
 import re
 import threading
 import time
+import unicodedata
 from collections import deque
 from dataclasses import dataclass
 from typing import Any
@@ -61,14 +62,41 @@ class AuthError(Exception):
         self.status, self.reason = status, reason
 
 
+NAME_MAX = 60
+PROVIDERS = ("email", "google", "azure", "apple")  # how a person signed in (Supabase app_metadata.provider)
+
+
 @dataclass(frozen=True)
 class Member:
     id: str
     email: str
     tier: str = "free"
+    name: str = ""  # as the identity provider gives it (Google, Microsoft…), cleaned; "" with the emailed code
+    provider: str = ""  # one of PROVIDERS, "" when Supabase did not say
 
     def public(self) -> dict:
-        return {"email": self.email, "tier": self.tier}
+        return {"email": self.email, "tier": self.tier, "name": self.name, "provider": self.provider}
+
+
+def clean_name(value) -> str:
+    """A display name from a provider: text only (no control or format character, one space between words), at most
+    NAME_MAX characters; "" for anything else, an address included (never shown twice)."""
+    if not isinstance(value, str):
+        return ""
+    text = "".join(" " if unicodedata.category(c)[0] in "CZ" else c for c in value)
+    text = " ".join(text.split())[:NAME_MAX].strip()
+    return "" if "@" in text else text
+
+
+def identity(user) -> tuple[str, str]:
+    """(name, provider) of a Supabase user: user_metadata's full_name / name, app_metadata's provider."""
+    if not isinstance(user, dict):
+        return "", ""
+    meta = user.get("user_metadata") if isinstance(user.get("user_metadata"), dict) else {}
+    app = user.get("app_metadata") if isinstance(user.get("app_metadata"), dict) else {}
+    name = clean_name(meta.get("full_name")) or clean_name(meta.get("name"))
+    provider = app.get("provider") if app.get("provider") in PROVIDERS else ""
+    return name, provider
 
 
 def clean_email(value: str | None) -> str | None:
@@ -290,6 +318,7 @@ class Accounts:
 
     def seal(self, member: Member, session: dict, now: float) -> str:
         payload = {"k": "session", "v": VERSION, "uid": member.id, "em": member.email, "tier": member.tier,
+                   "nm": member.name, "pv": member.provider,
                    "at": session["access_token"], "rt": session["refresh_token"]}  # fmt: skip
         return tokens.sign(payload, self.key, SESSION_TTL, now)
 
@@ -330,7 +359,7 @@ class Accounts:
             tier = self._tier(uid)
         except AuthError:
             tier = "free"  # the profile is created at the next call; the person is signed in all the same
-        member = Member(uid, email, tier)
+        member = Member(uid, email, tier, *identity(user))
         self.remember(session["access_token"], member)
         return member, self.seal(member, session, now)
 
@@ -342,7 +371,8 @@ class Accounts:
         p = self.unseal(value, now)
         if p is None:
             return None, ""
-        trusted = Member(p["uid"], p["em"], p["tier"] if p.get("tier") in TIERS else "free")
+        trusted = Member(p["uid"], p["em"], p["tier"] if p.get("tier") in TIERS else "free", clean_name(p.get("nm")),
+                         p.get("pv") if p.get("pv") in PROVIDERS else "")  # fmt: skip
         at, rt, new = p["at"], p["rt"], None
         try:
             if int(jwt_claims(at).get("exp") or 0) - REFRESH_MARGIN_S <= now:
@@ -360,7 +390,9 @@ class Accounts:
                 if user is None or user.get("id") != trusted.id:
                     self.forget_token(at)
                     return None, ""
-                member = Member(trusted.id, str(user.get("email") or trusted.email), self._tier(trusted.id))
+                name, provider = identity(user)
+                member = Member(trusted.id, str(user.get("email") or trusted.email), self._tier(trusted.id),
+                                name or trusted.name, provider or trusted.provider)  # fmt: skip
                 self.remember(at, member)
         except AuthError:
             # Supabase unreachable: the cookie Bird signed still names the person (every doubt lets them work); a

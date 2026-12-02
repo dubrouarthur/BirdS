@@ -14,7 +14,12 @@ test("GET /api/auth/me becomes the page's state, whatever comes back", () => {
   const anon = A.accountState({ enabled: true, account: null, offer: { messages: 100, agent: 10 } });
   assert.deepEqual(anon, { enabled: true, account: null, offer: { messages: 100, agent: 10 } });
   const member = A.accountState({ enabled: true, account: { email: "camille@example.org", tier: "free" }, offer: {} });
-  assert.deepEqual(member.account, { email: "camille@example.org", tier: "free" });
+  assert.deepEqual(member.account, { email: "camille@example.org", tier: "free", name: "", provider: "" });
+  const sso = A.accountState({ enabled: true, account: { email: "c@x.org", name: "  Camille \n Dupont ", provider: "google" } });
+  assert.equal(sso.account.name, "Camille Dupont");
+  assert.equal(A.providerName(sso.account), "Google");
+  assert.equal(A.accountState({ enabled: true, account: { email: "c@x.org", provider: "evil" } }).account.provider, "");
+  assert.equal(A.accountState({ enabled: true, account: { email: "c@x.org", name: 42 } }).account.name, "");
   assert.deepEqual(member.offer, { messages: null, agent: null });
   assert.equal(A.accountState({ enabled: true, account: { email: "" } }).account, null);
   assert.equal(A.accountState({ enabled: true, account: { email: "a@b.fr", tier: 3 } }).account.tier, "free");
@@ -111,6 +116,30 @@ test("French first, English parity, true and warm words", () => {
     }
     assert.ok(S["account.fine"].includes(lang === "fr" ? "adresse IP" : "IP address"), "the fine print says no IP");
     assert.ok(S["account.wall.lead"].includes("{n}") && S["account.code.lead"].includes("{email}"));
+  }
+});
+
+test("the signed-in person: initials, provider, an address that breaks only after its local part", () => {
+  assert.equal(A.initials({ name: "Camille Dupont", email: "x@y.fr" }), "CD");
+  assert.equal(A.initials({ name: "Jean-Pierre de la Tour", email: "x@y.fr" }), "JT");
+  assert.equal(A.initials({ name: "Élodie", email: "x@y.fr" }), "ÉL");
+  assert.equal(A.initials({ name: "", email: "camille.dupont@example.org" }), "CD");
+  assert.equal(A.initials({ email: "camille@example.org" }), "CA");
+  assert.equal(A.initials({ name: "  ", email: "m360-dark@example.org" }), "MD");
+  assert.equal(A.initials({ email: "" }), "?");
+  assert.equal(A.providerName({ provider: "azure" }), "Microsoft");
+  assert.equal(A.providerName({ provider: "" }), "");
+  assert.deepEqual(A.emailParts("camille.dupont@example.org"), ["camille.dupont", "@example.org"]);
+  assert.deepEqual(A.emailParts("plain"), ["plain"]);
+  assert.deepEqual(A.shortOffer({ messages: 100, agent: 10 }), { key: "account.wall.short", n: 100, m: 10 });
+  assert.deepEqual(A.shortOffer({ messages: 100, agent: null }), { key: "account.wall.short.m", n: 100 });
+  assert.equal(A.shortOffer({ messages: null }), null);
+  for (const lang of ["fr", "en"]) {
+    const S = ACCOUNT_STRINGS[lang];
+    // returning members find their door: « Se connecter » in the sidebar, « … ou créez un compte » on the panel
+    assert.match(S["account.side.join"], lang === "fr" ? /Se connecter/ : /Sign in/);
+    assert.match(S["account.panel.title.anon"], lang === "fr" ? /Connectez-vous ou créez un compte/ : /Sign in or/);
+    assert.ok(S["account.with"].includes("{provider}"));
   }
 });
 

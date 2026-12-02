@@ -44,7 +44,9 @@ const TEXT = {
     sent: "Un code à 6 chiffres vient de partir vers",
     wrong: "Ce code ne fonctionne pas ou a expiré",
     welcome: "Bienvenue ! Votre message est parti.",
-    kept: "Votre message reste dans la zone de saisie",
+    kept: "Votre message partira dès la connexion",
+    short: "100 messages par jour et 10 missions du Mode Agent, gratuitement.",
+    what: "Ce que Bird garde",
     fine: "ni adresse IP, ni conversation",
     tier: "Compte gratuit",
     logout: "Se déconnecter",
@@ -52,7 +54,7 @@ const TEXT = {
     del: "Supprimer mon compte",
     delGo: "Supprimer définitivement",
     deleted: "Votre compte est supprimé.",
-    join: "Créer un compte",
+    join: "Se connecter",
   },
   en: {
     caution: /Bird (shows|cites) its sources/,
@@ -64,7 +66,9 @@ const TEXT = {
     sent: "A 6-digit code is on its way to",
     wrong: "This code does not work or has expired",
     welcome: "Welcome! Your message is on its way.",
-    kept: "Your message stays in the box",
+    kept: "Your message goes as soon as you are signed in",
+    short: "100 messages a day and 10 Agent Mode missions, free.",
+    what: "What Bird keeps",
     fine: "no IP address, no conversation",
     tier: "Free account",
     logout: "Sign out",
@@ -72,7 +76,7 @@ const TEXT = {
     del: "Delete my account",
     delGo: "Delete for good",
     deleted: "Your account is deleted.",
-    join: "Create an account",
+    join: "Sign in",
   },
 };
 
@@ -157,8 +161,22 @@ async function journey(browser, cfg) {
   check(await page.evaluate(() => !document.querySelector("dialog[open]")), "no dialog open");
   const words = await wall.innerText();
   check(words.includes(T.title), `« ${T.title} »`);
-  check(T.benefits.every((b) => words.includes(b)), "the benefits are the server's offer (100 messages, 10 missions, this device)");
-  check(words.includes(T.fine), "the privacy fine print");
+  if (s.mobile) {
+    // a phone: one line of what the account gives, no list, no mark: the buttons are on the first screen
+    check(words.includes(T.short) && !words.includes(T.benefits[2]), `one line on a phone: « ${T.short} »`);
+    const fits = await page.evaluate(() => {
+      const w = document.getElementById("account-wall").getBoundingClientRect();
+      const top = document.querySelector(".main > header.top")?.getBoundingClientRect().bottom || 0;
+      return { h: Math.round(w.height), top: Math.round(w.top), bar: Math.round(top), vh: innerHeight };
+    });
+    check(fits.h < fits.vh * 0.85, `the card fits on a phone screen (${fits.h} px for ${fits.vh})`);
+    check(fits.top >= fits.bar - 1, `its title is not under the top bar (${fits.top} ≥ ${fits.bar})`);
+  } else check(T.benefits.every((b) => words.includes(b)), "the benefits are the server's offer (100 messages, 10 missions, this device)");
+  check(await page.evaluate(() => getComputedStyle(document.getElementById("btn-jump")).visibility === "hidden"), "« Aller à la fin » steps aside while the card is up");
+  check(!words.includes(T.fine) && words.includes(T.what), `the privacy text folded under « ${T.what} »`);
+  await page.click("#account-wall .acct-what summary");
+  check((await wall.innerText()).includes(T.fine), "« Ce que Bird garde » opens the privacy fine print");
+  await page.click("#account-wall .acct-what summary");
   const legal = await page.evaluate(() => [...document.querySelectorAll("#account-wall .acct-legal a")].map((a) => `${a.getAttribute("href")} ${a.target}`));
   const site = cfg.lang === "en" ? ["/a-propos/en/terms", "/a-propos/en/privacy"] : ["/a-propos/conditions", "/a-propos/confidentialite"];
   check(legal.length === 2 && site.every((u, i) => legal[i] === `${u} _blank`), `under the form: the terms of use and the privacy policy (${legal.join(", ")})`);
@@ -166,7 +184,7 @@ async function journey(browser, cfg) {
     const st = (await page.request.get(URL.replace(/\/$/, "") + u)).status();
     check(st === 200, `${u} answers 200 (${st})`);
   }
-  check(await page.evaluate(() => !!document.querySelector("#account-wall .acct-mark")), "Bird's own mark on the card");
+  if (!s.mobile) check(await page.evaluate(() => !!document.querySelector("#account-wall .acct-mark")?.getBoundingClientRect().width), "Bird's own mark on the card");
   check((await page.locator("#acct-email-wall").getAttribute("autocomplete")) === "email", "the email field: autocomplete=email");
   await page.fill("#composer-input", "Mon message important");
   const before = seen.chats;

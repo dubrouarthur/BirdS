@@ -13,9 +13,13 @@ import {
   authError,
   benefits,
   codeDigits,
+  emailParts,
+  initials,
   looksLikeEmail,
   legalLinks,
+  providerName,
   resendIn,
+  shortOffer,
   signInError,
   signInReturn,
   signInWays,
@@ -65,6 +69,15 @@ const LOGOS = {
 const online = () => !!state.health?.accounts && activeMode() === "server";
 const signedIn = () => online() && !!acc.account;
 const ways = () => signInWays(state.health);
+
+/** The address signed in on this page, or null: what « Clés API » keys its kept answer on (api-keys.js). */
+export const accountEmail = () => (signedIn() ? acc.account.email : null);
+
+/** « camille.dupont<wbr>@example.org »: a narrow line breaks before « @ », never inside the domain. */
+const emailNode = (email, cls) => h("span", { class: cls }, emailParts(email).flatMap((part, i) => (i ? [h("wbr"), part] : [part])));
+
+/** The two-letter disc that stands for the signed-in person (sidebar, panel). */
+const avatar = (cls) => h("span", { class: `acct-avatar ${cls || ""}`.trim(), "aria-hidden": "true", text: initials(acc.account) });
 
 /** Wired once by app.js. */
 export function initAccount(next) {
@@ -137,6 +150,16 @@ async function call(path, body) {
   }
 }
 
+// the address last told to the page (undefined: not known yet): « bird:account » goes out when it changes, so what
+// was loaded for one person (« Clés API » in Réglages: balance, keys, activity) is never drawn for the next one
+let toldEmail;
+function personChanged() {
+  const email = acc.account?.email || null;
+  if (email === toldEmail) return;
+  toldEmail = email;
+  document.dispatchEvent(new CustomEvent("bird:account", { detail: { email } }));
+}
+
 /** Who is signed in (GET /api/auth/me): once when the page knows accounts are offered, again after a change. */
 export function loadAccount(force = false) {
   if (!online() || (loaded && !force)) return loading || Promise.resolve();
@@ -146,6 +169,7 @@ export function loadAccount(force = false) {
     if (!ok) return;
     acc = accountState(data);
     accQuota = data?.quota || null;
+    personChanged();
     if (acc.account && data?.quota) setQuota(data.quota);
     else renderQuota();
     paintPanel();
@@ -183,6 +207,7 @@ async function checkCode() {
   }
   acc = accountState({ enabled: true, account: data?.account, offer: acc.offer });
   accQuota = data?.quota || null;
+  personChanged();
   Object.assign(flow, { step: "email", code: "", sentAt: 0, busy: false, error: "", note: "" });
   closePanel();
   if (data?.quota) setQuota(data.quota);
@@ -226,7 +251,8 @@ function form(where) {
     return h(
       "form",
       { class: "acct-form", novalidate: true, "data-step": "code", onsubmit: (e) => (e.preventDefault(), checkCode()) },
-      h("p", { class: "acct-sent", id: `acct-sent-${where}` }, t("account.code.lead", { email: flow.email.trim() })),
+      h("p", { class: "acct-sent", id: `acct-sent-${where}` },
+        t("account.code.lead", { email: "\u0000" }).split("\u0000").flatMap((part, i) => (i ? [emailNode(flow.email.trim(), "acct-addr"), part] : [part]))),  // prettier-ignore
       h("label", { class: "acct-label", for: `acct-code-${where}`, text: t("account.code.label") }),
       h(
         "div",
@@ -376,10 +402,10 @@ function legalLine() {
   );
 }
 
-function benefitList() {
+function benefitList(extra = "") {
   return h(
     "ul",
-    { class: "acct-benefits" },
+    { class: `acct-benefits ${extra}`.trim() },
     benefits(acc.offer).map((b) => h("li", {}, icon("check"), h("span", { text: t(b.key, { n: b.n }) }))),
   );
 }
@@ -401,6 +427,9 @@ function wallCard(scope) {
   const local = !!hooks.localOffered?.();
   const limit = state.quota?.messages?.limit ?? "";
   const sso = ways().sso.length ? ".sso" : "";
+  const short = shortOffer(acc.offer);
+  // one decision, few blocks: the title, why (on a phone: one line of what the account gives), the buttons, then one
+  // small line (the terms, « Ce que Bird garde » folded) and one quiet way to wait
   return [
     h(
       "div",
@@ -409,22 +438,41 @@ function wallCard(scope) {
       h("h2", { class: "acct-title", id: "account-wall-title", text: t("account.wall.title") }),
     ),
     h("p", {
-      class: "acct-lead",
+      class: `acct-lead${short ? " acct-wide" : ""}`,
       text: scope === "address" ? t(`account.wall.lead.address${sso}`) : t(`account.wall.lead${sso}`, { n: limit }),
     }),
-    benefitList(),
+    short && h("p", { class: "acct-short", text: t(short.key, { n: short.n, m: short.m }) }),
+    short ? benefitList("acct-wide") : benefitList(),
     h("div", { class: "acct-slot", "data-where": "wall" }, signInBlock("wall")),
-    legalLine(),
     h("p", { class: "acct-kept", hidden: true, text: t("account.kept") }),
+    h(
+      "div",
+      { class: "acct-small" },
+      legalLine(),
+      h(
+        "details",
+        { class: "acct-what" },
+        h("summary", { text: t("account.what") }),
+        h("p", { class: "acct-fine", text: t(`account.fine${sso}`) }),
+      ),
+    ),
     h(
       "p",
       { class: "acct-later" },
       h("span", { text: t("account.later", { when: when() }) }),
-      (local && button("btn-outline btn-small acct-local", "monitor", t("error.uselocal"), () => hooks.onUseLocal?.(), { "data-act": "use-local" })) || "",
+      (local && button("btn-quiet btn-small acct-local", "monitor", t("error.uselocal"), () => hooks.onUseLocal?.(), { "data-act": "use-local" })) || "",
     ), // prettier-ignore
-    h("p", { class: "acct-fine", text: t(`account.fine${sso}`) }),
   ];
 }
+
+/** The card into view: whole when it fits, else from its title (never its title under the header, its end cut). */
+function showWall(wall) {
+  const room = innerHeight - ($("composer-input")?.closest("form")?.offsetHeight || 0) - 64;
+  wall.scrollIntoView({ block: wall.offsetHeight <= room ? "nearest" : "start" });
+}
+
+/** « Aller à la fin » (↓) steps aside while the card is up: it would sit on the card's lines. */
+const jumpAside = (on) => document.documentElement.classList.toggle("acct-walled", on);
 
 /** Called by renderQuota (every refresh of the message box): true when the sign-up card is the one shown. */
 function render(q, scope) {
@@ -454,9 +502,10 @@ function render(q, scope) {
   if (kept) kept.hidden = !hooks.typed?.();
   const appear = show && wall.hidden;
   wall.hidden = !show;
+  jumpAside(show);
   if (appear) {
     announce(`${t("account.wall.title")}. ${wall.querySelector(".acct-lead")?.textContent || ""}`);
-    requestAnimationFrame(() => wall.scrollIntoView({ block: "nearest" }));
+    requestAnimationFrame(() => showWall(wall));
   }
   return show;
 }
@@ -481,7 +530,7 @@ function line(left) {
 function nudge() {
   const wall = $("account-wall");
   if (!wall || wall.hidden) return false;
-  wall.scrollIntoView({ block: "nearest" });
+  showWall(wall);
   focusField();
   announce(t("account.wall.title"));
   return true;
@@ -504,14 +553,23 @@ function paintSide() {
   } // prettier-ignore
   item.hidden = false;
   const btn = $("nav-account");
-  const label = acc.account ? acc.account.email : t("account.side.join");
-  const sig = `${label}|${state.prefs.lang}`;
+  const a = acc.account;
+  const label = a ? a.name || a.email : t("account.side.join");
+  const sig = `${label}|${a?.email || ""}|${state.prefs.lang}`;
   if (btn.dataset.sig === sig) return;
   btn.dataset.sig = sig;
-  const glyph = h("span", { class: "acct-glyph" });
-  glyph.innerHTML = PERSON;
-  btn.replaceChildren(glyph.firstChild, h("span", { class: "acct-side-label", text: label }));
-  btn.setAttribute("aria-label", acc.account ? `${t("account.side.aria")} : ${label}` : label);
+  btn.classList.toggle("is-member", !!a);
+  if (a) {
+    // signed in: the person's initials and name (the address under it on the panel), never the signed-out glyph
+    btn.replaceChildren(avatar("acct-avatar-s"), h("span", { class: "acct-side-label", text: label }));
+    btn.title = a.email;
+  } else {
+    const glyph = h("span", { class: "acct-glyph" });
+    glyph.innerHTML = PERSON;
+    btn.replaceChildren(glyph.firstChild, h("span", { class: "acct-side-label", text: label }));
+    btn.removeAttribute("title");
+  }
+  btn.setAttribute("aria-label", a ? `${t("account.side.aria")} : ${a.name ? `${a.name}, ${a.email}` : a.email}` : label);
   btn.setAttribute("aria-haspopup", "dialog");
 }
 
@@ -595,6 +653,7 @@ const forgetStudio = () => import("./studio-lib.js").then((m) => m.forgetAccount
 async function signOut() {
   await call("/api/auth/logout", {});
   acc = { ...acc, account: null };
+  personChanged();
   accQuota = null;
   forgetStudio();
   closePanel();
@@ -609,6 +668,7 @@ async function deleteAccount() {
   const { ok, status, data } = await call("/api/auth/delete", { confirm: true });
   if (!ok) return toast(t(authError(status, data?.detail?.code)), "error");
   acc = { ...acc, account: null };
+  personChanged();
   accQuota = null;
   forgetStudio();
   closePanel();
@@ -645,13 +705,19 @@ function paintPanel() {
       ),
     ];
   } else {
+    const a = acc.account;
+    const via = providerName(a);
     body = [
       head("account.title"),
       h(
         "div",
         { class: "acct-who" },
-        h("span", { class: "acct-avatar", "aria-hidden": "true", text: acc.account.email.slice(0, 1).toUpperCase() }),
-        h("div", {}, h("p", { class: "acct-email", text: acc.account.email }), h("p", { class: "acct-tier", text: t(tierKey(acc.account.tier)) })),
+        avatar(),
+        h("div", {},
+          a.name && h("p", { class: "acct-name", text: a.name }),
+          h("p", { class: a.name ? "acct-email is-second" : "acct-email" }, emailNode(a.email)),
+          h("p", { class: "acct-tier" }, [t(tierKey(a.tier)), via && t("account.with", { provider: via })].filter(Boolean)
+            .flatMap((part, i) => [i ? " · " : "", h("span", { class: "acct-nowrap", text: part })]))),  // prettier-ignore
       ),
       usage(),
       h(
@@ -660,7 +726,8 @@ function paintPanel() {
         button("btn-outline", "", t("account.logout"), signOut, { "data-act": "logout" }),
         h("button", { class: "link acct-delete", type: "button", onclick: () => ((panelView = "delete"), paintPanel()), text: t("account.delete") }),
       ),
-      h("p", { class: "acct-fine", text: t("account.fine") }),
+      // what Bird keeps, as it was said at sign-in: the name too when a provider gave it
+      h("p", { class: "acct-fine", text: t(via ? "account.fine.sso" : "account.fine") }),
     ]; // prettier-ignore
   }
   dlg.replaceChildren(h("div", { class: "modal-body acct-body" }, body));

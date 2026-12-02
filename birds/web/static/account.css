@@ -179,7 +179,11 @@
 }
 .acct-sent {
   color: var(--ink-2);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* the address breaks before « @ » (<wbr>), not inside its domain */
+}
+.acct-addr {
+  color: var(--ink);
+  font-weight: 600;
 }
 .acct-error {
   font-size: 0.88rem;
@@ -209,15 +213,61 @@
   font-size: 0.88rem;
   color: var(--ink-2);
 }
+/* the way to wait: one quiet row, no rule above it */
 .acct-later {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  padding-block-start: 12px;
-  border-block-start: 1px solid var(--line);
-  font-size: 0.88rem;
+  gap: 2px 10px;
+  font-size: 0.84rem;
   color: var(--muted);
+}
+.acct-later .acct-local {
+  min-block-size: 32px;
+  padding-inline: 6px;
+  color: var(--ink-2);
+  font-size: 0.84rem;
+}
+/* the one small line under the buttons: the terms, then « Ce que Bird garde » folded */
+.acct-small {
+  display: grid;
+  gap: 2px;
+}
+.acct-what > summary {
+  display: inline-flex;
+  min-block-size: 24px;
+  align-items: center;
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  list-style: none;
+}
+.acct-what > summary::-webkit-details-marker {
+  display: none;
+}
+.acct-what > summary:hover {
+  color: var(--ink);
+}
+.acct-what > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.acct-what[open] > .acct-fine {
+  margin-block-start: 2px;
+}
+.acct-short {
+  display: none;
+  color: var(--ink-2);
+}
+.acct-wall {
+  scroll-margin-block: 72px 16px; /* « start »: the title clears the top bar */
+}
+/* « Aller à la fin » (↓) would sit on the card's lines: it steps aside while the card is up */
+.acct-walled #btn-jump {
+  visibility: hidden;
 }
 .acct-fine {
   font-size: 0.78rem;
@@ -246,7 +296,20 @@
   font-weight: 600;
 }
 
-/* the sidebar entry */
+/* the sidebar entry: signed in, the person's initials replace the outline glyph */
+.acct-avatar-s.acct-avatar {
+  inline-size: 24px;
+  block-size: 24px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 600 0.66rem/1 var(--sans);
+  letter-spacing: 0.02em;
+}
+@media (forced-colors: active) {
+  .acct-avatar {
+    border: 1px solid CanvasText;
+  }
+}
 .nav-account .acct-side-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -281,12 +344,26 @@
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--link);
-  font: 600 1.05rem/1 var(--display);
+  font: 600 0.95rem/1 var(--display);
+  letter-spacing: 0.02em;
+}
+.acct-nowrap {
+  white-space: nowrap;
+}
+.acct-name {
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: break-word;
 }
 .acct-email {
   font-weight: 600;
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* the address breaks before « @ » (<wbr>), not inside its domain */
+}
+.acct-email.is-second {
+  font-weight: 400;
+  font-size: 0.9rem;
+  color: var(--ink-2);
 }
 .acct-tier {
   font-size: 0.86rem;
@@ -346,7 +423,8 @@
 
 /* the code step: the choice is made, the card keeps to the code */
 .acct-card:has(.acct-form[data-step="code"]) .acct-benefits,
-.acct-card:has(.acct-form[data-step="code"]) .acct-lead {
+.acct-card:has(.acct-form[data-step="code"]) .acct-lead,
+.acct-card:has(.acct-form[data-step="code"]) .acct-short {
   display: none;
 }
 
@@ -362,7 +440,19 @@
     gap: 2px;
   }
   .acct-card {
+    gap: 12px;
     padding: 18px 16px 16px;
+  }
+  /* a phone: one line of what the account gives in place of the lead and the list, no mark beside the title */
+  .acct-wall .acct-wide,
+  .acct-wall .acct-mark {
+    display: none;
+  }
+  .acct-wall .acct-short {
+    display: block;
+  }
+  .acct-wall .acct-title {
+    font-size: 1.18rem;
   }
   .acct-form[data-step="email"] .acct-row {
     flex-direction: column;

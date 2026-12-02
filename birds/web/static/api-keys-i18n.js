@@ -5,7 +5,8 @@ export const API_KEYS_STRINGS = {
   fr: {
     "apikeys.title": "Mode API · bêta sur invitation",
     "apikeys.pitch": "Bird Documents et le harnais complet de Bird, par API.",
-    "apikeys.signedout": "Mode API · bêta sur invitation — connectez-vous pour demander l'accès.",
+    "apikeys.signedout": "Connectez-vous pour demander l'accès : un compte gratuit suffit.",
+    "apikeys.signin": "Se connecter",
     "apikeys.loading": "Chargement…",
     "apikeys.down": "Le mode API est momentanément indisponible. Réessayez dans un instant.",
     "apikeys.retry": "Réessayer",
@@ -67,7 +68,8 @@ export const API_KEYS_STRINGS = {
   en: {
     "apikeys.title": "API mode · invitation-only beta",
     "apikeys.pitch": "Bird Documents and Bird's whole harness, through an API.",
-    "apikeys.signedout": "API mode · invitation-only beta — sign in to request access.",
+    "apikeys.signedout": "Sign in to request access: a free account is all it takes.",
+    "apikeys.signin": "Sign in",
     "apikeys.loading": "Loading…",
     "apikeys.down": "API mode is unavailable right now. Try again in a moment.",
     "apikeys.retry": "Try again",
