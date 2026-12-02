@@ -63,10 +63,13 @@ def _history(prev) -> list[dict] | None:
         return None
     if prev == B._CHART:
         return list(B._CHART_HISTORY)
+    if prev == B._CHART2:
+        return list(B._CHART2_HISTORY)
     tool, args = prev["tool"], prev["args"]
     ask = {
         "get_weather": "météo à Lyon demain",
-        "find_places": "restaurants près de la gare de Lyon" if args.get("near") else "où est la tour Eiffel ?",
+        "find_places": (f"{'pharmacies' if args.get('query') == 'pharmacy' else 'restaurants'} près de la gare de Lyon"
+                        if args.get("near") else "où est la tour Eiffel ?"),
         "convert_currency": "100 euros en dollars",
         "clock": "quelle heure est-il à Tokyo",
         "find_company": "qui dirige Michelin ?",
@@ -128,7 +131,7 @@ def items() -> list[dict]:
     out += [_item("images", q, "yes", ["images"], {"tool": "images", "args": {"subject": s}}) for q, s in B.IMAGES_YES]
     out += [_item("images", q, "no", ["images"]) for q in B.IMAGES_NO]
     for prev, q, want in B.FOLLOWUP_YES:
-        tool, val = want
+        tool, val = want[:2]  # a chart: ("chart", type[, title, unit, columns, rows])
         if tool == "chart":
             exp = {"tool": "make_chart", "args": {"type": val}}
         elif tool == "clock":

@@ -27,6 +27,9 @@ MEMO_LABELS = {
         "draft": "brouillon de mail",
         "results": "résultats de recherche",
         "notsent": "non envoyé",
+        "to": "à",
+        "body": "corps",
+        "redraft": "pour le modifier, rappeler draft_email",
         "chart": "graphique affiché",
         "columns": "colonnes",
         "figures": "chiffres lus",
@@ -40,6 +43,9 @@ MEMO_LABELS = {
         "draft": "email draft",
         "results": "search results",
         "notsent": "not sent",
+        "to": "to",
+        "body": "body",
+        "redraft": "to change it, call draft_email again",
         "chart": "chart shown",
         "columns": "columns",
         "figures": "figures read",
@@ -61,6 +67,14 @@ def _plain(text: str, limit: int) -> str:
 INTERRUPTED = {"fr": "[réponse interrompue]", "en": "[answer interrupted]"}
 MEMO_CAP = 2400
 CHART_CAP = 400
+BODY_CAP = 1500  # the mail draft's body, so « plus court » or « traduis-le » has the mail to work from
+
+
+def _quoted(text: str, limit: int) -> str:
+    """User or model text inside a memo: no « | », brackets or guillemets, so it can never read as a memo part
+    (a follow-up context, a chart line) that the harness acts on."""
+    s = _plain(text, limit)
+    return s.translate(str.maketrans({"|": "¦", "[": "(", "]": ")", "«": '"', "»": '"'}))
 
 
 def _num(v) -> str:
@@ -80,6 +94,45 @@ def chart_line(chart: dict, lab: dict) -> str:
     rows = " ; ".join(_plain(r[0], 30) + " " + "/".join(_num(v) for v in r[1:]) for r in chart.get("rows") or [] if r)
     line = head + rows
     return line if len(line) <= CHART_CAP else line[: CHART_CAP - 1].rstrip() + "…"
+
+
+# the inverse of chart_line, for « en courbe plutôt »: the chart shown is carried as data, never re-read from prose
+_CHART_LINE = re.compile(
+    r"(?:graphique affiché|chart shown) : « (?P<title>.*?) » \((?P<type>[a-z0-9]+)(?:, (?P<unit>[^()]{1,24}))?\) "
+    r"(?:colonnes|columns) (?P<cols>.*?) — (?P<rows>.*?)(?= \| |\]\s*(?:\n|$)|\n|$)"
+)
+
+
+def _value(v: str):
+    if v == "–":
+        return None
+    n = float(v)  # ValueError for anything chart_line did not write
+    return int(n) if n.is_integer() and "e" not in v and "." not in v else n
+
+
+def charts_in(text: str) -> list[dict]:
+    """The charts a turn memo records (``chart_line``), as {title, type, unit, columns, rows}: every series of every
+    row, in order. A row cut by the memo cap is dropped; a line that does not read back cleanly is skipped whole."""
+    out = []
+    for m in _CHART_LINE.finditer(text or ""):
+        cols = [c.strip() for c in m.group("cols").split(" / ")]
+        raw = [r.strip() for r in m.group("rows").split(" ; ") if r.strip()]
+        if raw and raw[-1].endswith("…"):
+            raw.pop()  # cut by CHART_CAP or MEMO_CAP: its numbers are not all there
+        rows = []
+        try:
+            for r in raw:
+                label, _, vals = r.rpartition(" ")
+                values = [_value(v) for v in vals.split("/")]
+                if not label or len(values) != len(cols) - 1:
+                    raise ValueError(r)
+                rows.append([label, *values])
+        except ValueError:
+            continue
+        if len(cols) >= 2 and rows:
+            out.append({"title": m.group("title"), "type": m.group("type"), "unit": (m.group("unit") or "").strip(),
+                        "columns": cols, "rows": rows})  # fmt: skip
+    return out
 
 
 SUMMARY_CAP = 2100
@@ -130,7 +183,7 @@ def memo(
     if files:
         parts.append(f"{lab['files']} : " + ", ".join(_plain(f, 80) for f in files[:6]))
     if draft:
-        parts.append(f"{lab['draft']} : « {_plain(draft.get('subject'), 120)} » ({lab['notsent']})")
+        parts.append(f"{lab['draft']} : « {_quoted(draft.get('subject'), 120)} » ({lab['notsent']} ; {lab['redraft']})")
     if context:
         from birds.harness.followup import memo_part
 
@@ -143,6 +196,13 @@ def memo(
         parts.append(f"{lab['todo']} : " + ", ".join(_plain(t, 40) for t in todo[:4]))
     for c in (charts or [])[:3]:
         parts.append(chart_line(c, lab))
+    if draft and str(draft.get("body") or "").strip():
+        # last, so the memo cap only ever shortens the body: every other part stays whole
+        to = ", ".join(_quoted(a, 80) for a in list(draft.get("to") or [])[:4])
+        lead = (f"{lab['to']} : {to} ; " if to else "") + f"{lab['body']} : "
+        room = min(BODY_CAP, MEMO_CAP - len(f"[{lab['head']} — " + " | ".join(parts)) - len(lead) - 4)
+        if room >= 200:
+            parts.append(lead + _quoted(draft["body"], room))
     out = f"[{lab['head']} — " + " | ".join(parts) + "]" if parts else ""
     return out if len(out) <= MEMO_CAP else out[: MEMO_CAP - 2] + "…]"
 

@@ -30,6 +30,7 @@ import * as cm from "./canvas-media.js";
 import * as kept from "./keep.js";
 import { highlight } from "./richcode.js";
 import { hasInline, inlineRuns } from "./canvas-inline.js";
+import { branchMoves } from "./canvas-branch.js";
 import * as pages from "./canvas-doc.js";
 import {
   CATALOGUE,
@@ -282,6 +283,7 @@ export function onEvent(c, turn, ev) {
       phase: "final",
       version: a.versions.at(-1).n,
     };
+    madeBy(turn, a, Number.isInteger(ev.base) ? ev.base : null);
   }
   if (c !== conv) return true;
   if (ev.open !== false && ev.phase !== "abort") {
@@ -355,9 +357,44 @@ function offer(a) {
   );
 }
 
+/** The version this turn made: kept on the turn (a regenerate or another branch brings the canvas back, see
+ * canvas-branch.js) and marked as Bird's on the version (a version made by hand is never moved). */
+function madeBy(turn, a, base) {
+  const v = a.versions.at(-1);
+  v.bird = true;
+  turn.canvasMade = { aid: a.aid, n: v.n, base };
+}
+
+/** The canvas follows the branch shown (a regenerate, an edited question, another answer version): each
+ * deliverable goes back to the version this branch ended on, every version staying in its history; the next
+ * message carries that version. ``dropped``: the answer being regenerated (its edit starts again from its base). */
+export function followBranch(c, dropped = null) {
+  const s = store(c);
+  let moved = false;
+  for (const m of branchMoves(s.list, c?.turns, dropped)) {
+    const a = s.list[m.aid];
+    if (m.hide) {
+      if (s.active !== m.aid) continue;
+      s.active = null; // made in a branch now hidden: the next message is not an edit of it
+      if (c === conv && view.aid === m.aid && isOpen()) close(false);
+      continue;
+    }
+    a.cur = m.cur;
+    a.draft = null;
+    a.fresh = true;
+    moved = true;
+    if (c === conv && view.aid === m.aid && isOpen()) render();
+    handlers.changed?.(m.aid);
+  }
+  return moved;
+}
+
 /** The answer's ``canvas`` field: a document a trained file tool made arrives here (not streamed). */
 export function onAnswer(c, turn, ref) {
   if (!ref || typeof ref.aid !== "string") return;
+  // the card says the version the canvas numbered (after a regenerate the server's own count can lag behind)
+  if (turn.canvasMade?.aid === ref.aid && turn.answer?.canvas?.aid === ref.aid)
+    turn.answer.canvas.version = turn.canvasMade.n;
   const live = turn.canvasLive;
   turn.canvasLive = live?.phase === "variants" ? live : null;
   if (ref.doc) {
@@ -371,6 +408,7 @@ export function onAnswer(c, turn, ref) {
         draft: null,
       };
       pushVersion(s.list[ref.aid], ref.doc, t("cv.label.created"));
+      madeBy(turn, s.list[ref.aid], null);
     }
     // a Word-like document made by the trained tool: the canvas opens on it at once (one deliverable, one card)
     if (ref.open && c === conv) {

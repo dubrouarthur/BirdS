@@ -17,11 +17,11 @@ from zoneinfo import ZoneInfo  # noqa: E402
 from birds.canvas import intents as canvas_intents  # noqa: E402
 from birds.harness import clock, crew, followup, intents, when  # noqa: E402
 from birds.harness.agent import (  # noqa: E402
-    _previous_answer,
     chart_ask,
     chart_call,
     detect_lang,
     figures_in,
+    retyped_chart,
     route,
 )
 from birds.web.widgets import event_widget  # noqa: E402
@@ -627,7 +627,9 @@ _PW = {"tool": "find_places", "args": {"query": "tour Eiffel"}}
 _F = {"tool": "convert_currency", "args": {"from": "EUR", "to": "USD", "amount": 100}}
 _C = {"tool": "clock", "args": {"cities": ["Tokyo"], "mode": "time"}}
 _CO = {"tool": "find_company", "args": {"name": "Michelin"}}
+_PH = {"tool": "find_places", "args": {"query": "pharmacy", "near": "gare de Lyon"}}
 _CHART = "chart"  # the previous answer showed a chart
+_CHART2 = "chart2"  # a titled two-series chart with a unit, after an answer that holds a number of its own
 FOLLOWUP_YES = [  # (previous context, follow-up, the call it must start)
     (_W, "et à Paris ?", ("get_weather", {"place": "Paris", "day": "demain"})),
     (_W, "et Tokyo ?", ("get_weather", {"place": "Tokyo", "day": "demain"})),
@@ -650,6 +652,21 @@ FOLLOWUP_YES = [  # (previous context, follow-up, the call it must start)
     (_CHART, "en camembert plutôt", ("chart", "pie")),
     (_CHART, "et en courbe ?", ("chart", "line")),
     (_CHART, "plutôt en barres", ("chart", "bar")),
+    # another station for the same search: « gare » is part of the place, not a new kind (exchanges 02/12/2026)
+    (_PH, "et près de la gare du Nord ?", ("find_places", {"query": "pharmacy", "near": "gare du Nord"})),
+    (_PH, "plutôt autour de la gare du Nord", ("find_places", {"query": "pharmacy", "near": "gare du Nord"})),
+    (_PH, "et autour de la gare Montparnasse ?", ("find_places", {"query": "pharmacy", "near": "gare Montparnasse"})),
+    # a correction that starts with « non » is a follow-up too
+    (_W, "non, plutôt à Paris", ("get_weather", {"place": "Paris", "day": "demain"})),
+    (_W, "non, Paris", ("get_weather", {"place": "Paris", "day": "demain"})),
+    (_W, "non je voulais dire Paris", ("get_weather", {"place": "Paris", "day": "demain"})),
+    (_W, "pas Lyon, Paris", ("get_weather", {"place": "Paris", "day": "demain"})),
+    (_W, "no, I meant Paris", ("get_weather", {"place": "Paris", "day": "demain"})),
+    (_F, "non, en livres plutôt", ("convert_currency", {"from": "EUR", "to": "GBP", "amount": 100})),
+    (_F, "non, 200", ("convert_currency", {"from": "EUR", "to": "USD", "amount": 200.0})),
+    # a retype keeps the title, the unit, the columns and every series; the answer's own numbers are not data
+    (_CHART2, "en courbe plutôt", ("chart", "line", "Ventes 2025", "k€", ("Trimestre", "Ventes", "Objectif"), 4)),
+    (_CHART2, "et en barres ?", ("chart", "bar", "Ventes 2025", "k€", ("Trimestre", "Ventes", "Objectif"), 4)),
 ]
 OFFICE_NO = [  # ordinary office prompts: no rich content at all, alone or right after a rich result
     # a mail whose content names a deck, a report or a table (a clause of the mail, not a second deliverable)
@@ -702,6 +719,10 @@ OFFICE_NO = [  # ordinary office prompts: no rich content at all, alone or right
     "et pour la réunion ?",
     "et le projet ?",
     "ok",
+    "non merci",
+    "non, c'est bon",
+    "pas maintenant, merci",
+    "non, rédige plutôt le mail",
     "et à Lyon, combien de salariés ?",
     # « je cherche / je recherche » is « I am looking for / I want to understand », not a web search
     "Je cherche à comprendre la différence entre CDD et CDI.",
@@ -716,7 +737,7 @@ OFFICE_NO = [  # ordinary office prompts: no rich content at all, alone or right
     "Écris un script Python qui envoie un mail avec smtplib.",
     "Donne-moi un exemple de JSON pour un appel de fonction de recherche web.",
 ]
-FOLLOWUP_NO = [(prev, q) for prev in (_W, _P, _PW, _F, _C, _CO, _CHART) for q in OFFICE_NO]
+FOLLOWUP_NO = [(prev, q) for prev in (_W, _P, _PW, _PH, _F, _C, _CO, _CHART) for q in OFFICE_NO]
 IMAGES_YES = [  # (ask, the subject searched)
     ("montre-moi une photo de la tour Eiffel", "tour Eiffel"),
     ("à quoi ressemble le Mont-Saint-Michel ?", "Mont-Saint-Michel"),
@@ -1061,15 +1082,25 @@ _CHART_HISTORY = [
     {"role": "assistant", "content": "Voilà.\n\n[Mémo de ce tour — graphique affiché : « CA » (bar) colonnes T / CA — "
      "T1 120 ; T2 135 ; T3 150]"},
 ]  # fmt: skip
+_CHART2_HISTORY = [
+    {"role": "user", "content": "graphique des ventes 2025 par trimestre avec l'objectif"},
+    {"role": "assistant", "content": "Voici le graphique des ventes 2025.\n\n[Mémo de ce tour — outils : make_chart "
+     "« Ventes 2025 » | graphique affiché : « Ventes 2025 » (bar, k€) colonnes Trimestre / Ventes / Objectif — "
+     "T1 120/100 ; T2 135/130 ; T3 150/140 ; T4 170/160]"},
+]  # fmt: skip
 
 
 def _follow(prev, q):
     """What a follow-up starts: ("chart", type) | ("clock", [cities]) | (tool, args) | None."""
-    if prev == _CHART:
+    if prev in (_CHART, _CHART2):
         if not followup.chart_retype(q):
             return None
-        rows = figures_in(_previous_answer(_CHART_HISTORY))
-        return ("chart", chart_call(q, rows, "fr")["type"]) if rows else None
+        c = retyped_chart(_CHART_HISTORY if prev == _CHART else _CHART2_HISTORY, q)  # the agent's own path
+        if not c:
+            return None
+        if prev == _CHART:
+            return ("chart", c["type"])
+        return ("chart", c["type"], c["title"], c.get("unit", ""), tuple(c["columns"]), len(c["rows"]))
     if intents.detect(q, False, "fr") and any(i.args for i in intents.detect(q, False, "fr")):
         return None  # a complete ask of its own is read as itself
     got = followup.resolve(q, prev, "fr")
@@ -1079,6 +1110,38 @@ def _follow(prev, q):
         found = clock.detect(got.args["text"])
         return ("clock", [c["fr"] for c in found["cities"]]) if found else None
     return (got.tool, got.args)
+
+
+# an edit of the mail just drafted: the draft's body is in the history the model sees, draft_email stays offered,
+# and no widget or chart is started in its place (exchanges 02/12/2026: the memo kept only the subject)
+DRAFT_EDIT_YES = [
+    "Rends ce mail plus court.",
+    "Rends ce mail plus formel.",
+    "Traduis ce mail en anglais.",
+    "plus court",
+    "traduis-le en anglais",
+    "plus formel stp",
+    "ajoute que le pot est offert par l'équipe",
+    "enlève la dernière phrase",
+    "tutoie plutôt",
+    "Raccourcis ta réponse précédente.",
+    "Make this e-mail shorter.",
+    "Translate this e-mail into French.",
+]
+_DRAFT = {"to": ["equipe@exemple.fr"], "subject": "Pot de départ de Claire",
+          "body": "Bonjour à tous,\n\nJe vous invite au pot de départ de Claire vendredi à 18 h.\n\nMarc"}  # fmt: skip
+
+
+def draft_carried(q: str) -> bool:
+    from birds.harness.history import memo, window
+
+    m = memo("fr", [{"tool": "draft_email", "arguments": {"subject": _DRAFT["subject"]}}], [], [], _DRAFT)
+    history = [{"role": "user", "content": "Écris un mail à equipe@exemple.fr pour le pot de départ de Claire"},
+               {"role": "assistant", "content": "Le mail est prêt à relire.", "memo": m}]  # fmt: skip
+    msgs, _, _ = window(history, 4000)
+    seen = "Je vous invite au pot de départ de Claire vendredi à 18 h." in msgs[-1]["content"]
+    hijack = any(i.args for i in intents.detect(q, False, "fr")) or followup.resolve(q, followup.previous(msgs), "fr")
+    return seen and "draft_email" not in route(q) and not hijack and not followup.chart_retype(q)
 
 
 def followup_ok(item) -> bool:
@@ -1386,6 +1449,7 @@ if __name__ == "__main__":
         ("events", EVENT_YES, EVENT_NO, event_card),
         ("office_agent", OFFICE_AGENT_YES, OFFICE_AGENT_NO, agent_on),
         ("followups", FOLLOWUP_YES, FOLLOWUP_NO, followup_ok, followup_touched),
+        ("draft_edits", DRAFT_EDIT_YES, [], draft_carried),
         ("images", IMAGES_YES, IMAGES_NO, images_ok),
         ("realistic", REALISTIC_YES, OFFICE_NO, realistic_ok, anything),
         ("chart_howto", [], CHART_HOWTO_NO, chart_touched),

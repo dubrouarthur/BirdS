@@ -125,6 +125,13 @@ _LEAD = re.compile(
     r"what\s+about|how\s+about|sinon|plut[ôo]t|maintenant|now|aussi)\b\s*",
     re.I,
 )
+# « non, plutôt à Lyon », « pas Paris, Lyon », « no, I meant London »: a correction of the previous ask leads with a
+# « no » (or « pas <the old value>, ») and sometimes « je voulais dire »; what follows is read like any follow-up
+_CORRECTION = re.compile(
+    r"^(?:(?:non|nan|no|nope)\b[\s,!.]*|pas\s+(?!loin\b|maintenant\b|now\b)[\w'À-ÿ-]+(?:\s+[\w'À-ÿ-]+)?\s*,\s*)?"
+    r"(?:(?:je\s+voulais\s+dire|je\s+parlais\s+d[eu']?|c'[ée]tait|I\s+meant|I\s+mean)\b\s*)?",
+    re.I,
+)
 _FILL = frozenset(
     """à a au aux en in at for sur on de du des d' la le les l' the pour vers avec with alors plutôt plutot aussi
     sinon donc maintenant now too also instead then please stp svp merci ça ca quoi là-bas la-bas there là
@@ -147,6 +154,7 @@ _CUR_ALONE = re.compile(r"^(?:les\s+|le\s+|la\s+|the\s+)?(?P<to>" + intents._CUR
 
 def _strip(text: str) -> str:
     t = " ".join(intents._POLITE.sub(" ", (text or "").replace("’", "'")).split()).strip(" ?!.,;:")
+    t = _CORRECTION.sub("", t, count=1).strip(" ?!.,;:")
     for _ in range(2):
         t = _LEAD.sub("", t).strip(" ?!.,;:")
     return t
@@ -205,7 +213,7 @@ def resolve(text: str, prev: dict | None, lang: str = "fr") -> intents.Intent | 
     if not raw or len(raw) > 80 or "\n" in (text or ""):
         return None
     t = _strip(raw)
-    if not t or len(t.split()) > 7:
+    if not t or len(t.split()) > 9:  # 9: « des hôtels près de la gare du Nord »; 7 past the place branch below
         return None
     tool, a = prev["tool"], dict(prev["args"])
     # slots in the user's words, each removed as it is read; whatever is left must be a place or nothing
@@ -213,6 +221,23 @@ def resolve(text: str, prev: dict | None, lang: str = "fr") -> intents.Intent | 
     # the reply to « près de quel lieu ? » (after « une pharmacie autour de moi ») is the place, whole: « à la gare
     # de Lyon » is not a search for stations
     asked = tool == "find_places" and not a.get("near") and a.get("query", "").lower() in _KIND_KEYS
+    # « et près de la gare du Nord ? » after « pharmacies près de la gare de Lyon »: what follows « près de » is the
+    # place, whole, landmark included; a kind is only read before it (« et des hôtels près de la gare du Nord ? »)
+    near = _AROUND.search(t)
+    tail = _leftover(t[near.end() :]) if near else ""
+    if near and tail and _named(tail) and tool in ("find_places", "get_weather"):
+        m = None if asked else _KIND_ANY.search(t[: near.start()])
+        if m:
+            kind = intents._kind_of(m.group("kind"))
+        t, there = t[: near.start()], tail
+        t = (t[: m.start()] + " " + t[m.end() :]).strip() if m else t
+        if _leftover(t):
+            return None  # words before « près de » that are not a kind: an ordinary request
+        if not kind and (tool != "find_places" or a.get("query", "").lower() not in _KIND_KEYS):
+            return None  # « et près de la gare du Nord ? » after the weather or a named place: ambiguous
+        return intents.Intent("find_places", {"query": kind or a["query"], "near": there}, keep_web=False, mode="near")
+    if len(t.split()) > 7:
+        return None
     m = None if asked else _KIND_ANY.search(t)
     if m:
         kind = intents._kind_of(m.group("kind"))

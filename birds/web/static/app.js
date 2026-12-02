@@ -2847,8 +2847,10 @@ function regenerate(at) {
   const i = Number.isInteger(at) ? at : turns.length - 1;
   if (turns[i]?.role !== "assistant" || turns[i - 1]?.role !== "user") return;
   const failed = turns[i].status === "error";
+  const dropped = turns[i];
   const turn = newAssistantTurn();
   fork(turns, i, [turn]);
+  lazy.mods.canvas?.followBranch(conv, dropped); // its deck or document edit starts again from the same version
   if ($("scroll").contains(document.activeElement)) keepFocus(); // the Regenerate button is about to be redrawn
   renderChat();
   scrollToEnd(true);
@@ -2894,6 +2896,7 @@ function showVersion(i, j) {
   if (state.busy) return;
   const turns = state.conv.turns;
   if (!switchVersion(turns, i, j)) return;
+  lazy.mods.canvas?.followBranch(state.conv); // the deliverable shows the version this branch ended on
   const g = turns[i].alts;
   renderChat();
   saveConv();
@@ -3061,6 +3064,7 @@ function editSend(i, text) {
   if (imgs) sentImages.set(user, imgs);
   const turn = newAssistantTurn();
   fork(turns, i, [user, turn]);
+  lazy.mods.canvas?.followBranch(conv);
   keepThumbs(conv, user);
   if (i === 0) conv.title = autoTitle(text);
   saveConv(conv);
