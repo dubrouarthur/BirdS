@@ -9,6 +9,7 @@
 const { chromium, devices } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+const { chooseDownload } = require("./canvas-ui.js");
 const { execFileSync } = require("child_process");
 
 const URL = process.env.BIRD_URL || "http://127.0.0.1:9243/";
@@ -154,8 +155,7 @@ async function run(name, options, scheme) {
   const [dl] = await Promise.all([
     page.waitForEvent("download", { timeout: 30000 }),
     (async () => {
-      await page.locator('#canvas [data-k="download"]').click();
-      await page.locator('#canvas [data-k="dl-pptx"]').click();
+      await chooseDownload(page, "pptx");
     })(),
   ]);
   const file = path.join(SHOTS, `images-${tag}.pptx`);

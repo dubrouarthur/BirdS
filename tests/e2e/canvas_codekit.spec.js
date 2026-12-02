@@ -8,6 +8,7 @@
 const { chromium, devices } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+const { openReady } = require("./canvas-ui.js");
 
 const URL = process.env.BIRD_URL || "http://127.0.0.1:9252/";
 const SHOTS = process.env.SHOTS || path.join(__dirname, "shots");
@@ -106,7 +107,7 @@ async function run(name, options, scheme) {
     await idle(page);
     // a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it
     if (phone && !(await page.locator("#canvas:not([hidden])").count()))
-      await page.locator("#toasts .toast-action").last().click({ timeout: 10000 });
+      await openReady(page);
     const frame = await shownFrame(page);
     const h1 =
       (await frame

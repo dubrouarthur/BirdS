@@ -6,6 +6,7 @@
 const { chromium, devices } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+const { chooseDownload, openReady, pickTheme, pickVersion, shownVersionLabel, versionCount } = require("./canvas-ui.js");
 
 const URL = process.env.BIRD_URL || "http://127.0.0.1:9241/";
 const SHOTS = process.env.SHOTS || path.join(__dirname, "shots");
@@ -54,9 +55,8 @@ async function run(name, options, scheme) {
     // a phone: the full-screen sheet never covers the answer by itself; a toast opens it (docs/UX.md, lot 2)
     await idle(page);
     check(await page.locator("#canvas:not([hidden])").count() === 0, "phone: the sheet stays closed over the answer");
-    const ready = page.locator("#toasts .toast-action").last();
-    check((await ready.count()) === 1, `phone: toast « ${await page.locator("#toasts .toast").last().innerText()} »`);
-    await ready.click();
+    // the card is on screen with its own « Ouvrir »: no toast over it (canvas UX pass, 02/12/2026)
+    check((await openReady(page)) === "card", "phone: the card opens the sheet, no « prête » toast over it");
     await page.waitForSelector("#canvas:not([hidden]) .cv-slide", { timeout: 20000 });
   } else {
     await page.waitForSelector("#canvas:not([hidden]) .cv-slide", { timeout: 20000 });
@@ -108,7 +108,7 @@ async function run(name, options, scheme) {
 
   // themes: each re-draws at once
   for (const [label, cls] of [["Forêt", "forest"], ["Nuit", "night"], ["Terracotta", "warm"], ["Bleu Bird", "corporate"]]) {
-    await (await reveal(page, `#canvas .cv-swatch[aria-label="${label}"]`)).click();
+    await pickTheme(page, cls);
     await page.waitForTimeout(120);
     check((await page.locator(`#canvas .cv-body.cvt-${cls}`).count()) === 1, `theme ${cls}`);
     if (cls !== "corporate") {
@@ -118,8 +118,9 @@ async function run(name, options, scheme) {
         await slides.nth(k).screenshot({ path: path.join(SHOTS, `deck-${tag}-theme-${cls}-${String(k).padStart(2, "0")}.png`) });
     }
   }
-  const versions = await page.locator("#canvas .cv-select option").count();
-  check(versions === 5, `a version per theme (got ${versions})`);
+  // four themes tried in a row are one step of the history (canvas-history.js): v1 and the theme kept
+  const versions = await versionCount(page);
+  check(versions === 2, `the themes tried are one version (got ${versions})`);
 
   // layout menu: the « Les points » slide as cards
   const b = await page.locator("#canvas .cv-slide-wrap").nth(4).getAttribute("data-block");
@@ -154,20 +155,18 @@ async function run(name, options, scheme) {
   await page.locator('#canvas [data-k="cover-off"]').click();
   await page.waitForTimeout(120);
   check((await page.locator("#canvas .cv-cover img").count()) === 0, "cover without picture");
-  const n = await page.locator("#canvas .cv-select option").count();
-  await reveal(page, "#canvas .cv-select");
-  await page.selectOption("#canvas .cv-select", String(n - 2));
+  const n = await versionCount(page);
+  await pickVersion(page, n - 2);
   await page.locator('#canvas [data-k="restore"]').click();
   await page.waitForTimeout(120);
   check((await page.locator("#canvas .cv-cover img").count()) === 1, "restored version has its cover picture");
-  check((await page.locator("#canvas .cv-select option").count()) === n + 1, "restore is a new version");
+  check((await versionCount(page)) === n + 1, "restore is a new version");
 
   // export: the .pptx of what is shown
   const [dl] = await Promise.all([
     page.waitForEvent("download", { timeout: 30000 }),
     (async () => {
-      await (await reveal(page, '#canvas [data-k="download"]')).click();
-      await page.locator('#canvas [data-k="dl-pptx"]').click();
+      await chooseDownload(page, "pptx");
     })(),
   ]);
   const file = path.join(SHOTS, `deck-${tag}.pptx`);
@@ -204,8 +203,7 @@ async function run(name, options, scheme) {
   const [dl2] = await Promise.all([
     page.waitForEvent("download", { timeout: 30000 }),
     (async () => {
-      await (await reveal(page, '#canvas [data-k="download"]')).click();
-      await page.locator('#canvas [data-k="dl-pptx"]').click();
+      await chooseDownload(page, "pptx");
     })(),
   ]);
   const file2 = path.join(SHOTS, `deck-${tag}-charts.pptx`);

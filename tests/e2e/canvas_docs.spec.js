@@ -10,6 +10,7 @@
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+const { openReady, pickTheme, pickVersion, shownVersionLabel, versionCount } = require("./canvas-ui.js");
 
 const URL = process.env.BIRD_URL || "http://127.0.0.1:9361/";
 const SHOTS = process.env.SHOTS || path.join(__dirname, "shots");
@@ -41,16 +42,11 @@ async function say(page, text) {
   // a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it
   if ((await page.evaluate(() => matchMedia("(max-width: 1000px)").matches)) &&
       !(await page.locator("#canvas:not([hidden])").count())) {
-    const act = page.locator("#toasts .toast-action").last();
-    if (await act.count()) await act.click();
+    await openReady(page);
   }
 }
 
-const version = (page) =>
-  page.evaluate(() => {
-    const sel = document.querySelector('#canvas [data-k="versions"]');
-    return sel ? sel.options.length : 0;
-  });
+const version = (page) => versionCount(page);
 
 async function run(name, options, scheme) {
   console.log(`${name} (${scheme})`);
@@ -316,9 +312,7 @@ async function run(name, options, scheme) {
     (await page.locator("#canvas .cv-variants").count()) === 0,
     "the chooser is gone",
   );
-  const label = await page
-    .locator('#canvas [data-k="versions"] option:checked')
-    .innerText();
+  const label = await shownVersionLabel(page);
   check(/Variante 2/.test(label), `the version says which variant (${label})`);
 
   // 6. a next-step chip adds the missing section where the template puts it, and the turn shows « Version N »
@@ -359,9 +353,7 @@ async function run(name, options, scheme) {
   // 7. history: an older version, then « Restaurer »
   const vn = await version(page);
   // a phone keeps the version list with the header tools behind ⋯ (a bottom sheet), as in canvas.spec.js
-  if (!(await page.locator('#canvas [data-k="versions"]').isVisible()))
-    await page.locator('#canvas [data-k="more"]').click();
-  await page.selectOption('#canvas [data-k="versions"]', "0");
+  await pickVersion(page, 0);
   await page.waitForSelector('#canvas [data-k="restore"]');
   await page.locator('#canvas [data-k="restore"]').click();
   await page.waitForTimeout(250);

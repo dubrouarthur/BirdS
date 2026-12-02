@@ -32,6 +32,7 @@ import { highlight } from "./richcode.js";
 import { hasInline, inlineRuns } from "./canvas-inline.js";
 import { branchMoves } from "./canvas-branch.js";
 import { popShift, roveIndex } from "./canvas-keys.js";
+import { addVersion, canUndo } from "./canvas-history.js";
 import * as pages from "./canvas-doc.js";
 import {
   CATALOGUE,
@@ -46,7 +47,6 @@ import {
 Object.assign(STRINGS.fr, CANVAS_STRINGS.fr);
 Object.assign(STRINGS.en, CANVAS_STRINGS.en);
 
-const MAX_VERSIONS = 24;
 const REF_TEXT_CHARS = 16000; // the text sent with a reference, panel closed (canvas_web.REF_TEXT_CHARS)
 const THEMES = ["corporate", "modern", "warm"]; // documents
 const DECK_THEMES = ["corporate", "forest", "warm", "night"]; // decks: the four of deck_pptx.py
@@ -99,6 +99,16 @@ export function setup(h_) {
     close();
   });
   narrowMq()?.addEventListener?.("change", () => setModal(isOpen() && isModal()));
+  // a menu of the panel (versions, themes, download, a block's) closes on a press anywhere else
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!panel || panel.hidden || !panel.querySelector(".cv-pop:not([hidden]):not(.is-inline)")) return;
+      if (e.target?.closest?.(".cv-menu-wrap, .cv-pop")) return;
+      closePops(e.target);
+    },
+    true,
+  );
 }
 
 // On phones and tablets the panel is a full-screen sheet over the chat: a modal. What is behind it is inert (no
@@ -172,21 +182,10 @@ async function toJpeg(bmp, side, quality) {
   return { data: btoa(bin), w, h: hh };
 }
 
-function pushVersion(a, doc, label, changes = null) {
+function pushVersion(a, doc, label, changes = null, opts = {}) {
   const prev = a.versions.at(-1)?.doc;
   if (!changes && prev && doc.kind === "code") changes = cc.diffFiles(prev, doc);
-  a.versions.push({
-    n: (a.versions.at(-1)?.n || 0) + 1,
-    doc,
-    label: String(label || "").slice(0, 80),
-    at: Date.now(),
-    ...(Array.isArray(changes) ? { changes: changes.slice(0, 12) } : {}),
-  });
-  if (a.versions.length > MAX_VERSIONS)
-    a.versions.splice(1, a.versions.length - MAX_VERSIONS); // v1 is kept
-  a.cur = a.versions.length - 1;
-  a.draft = null;
-  a.fresh = true; // the next message carries it even if the panel is closed (« plus court » right after)
+  return addVersion(a, doc, label, { changes, ...opts });
 }
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -195,17 +194,44 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 /** An older version is shown: it is read only (restore it first), so no tool silently drops the versions after it. */
 const viewingOld = (a) => !!a && !a.draft && a.cur < a.versions.length - 1;
 
-function commit(mutate, label) {
+function commit(mutate, label, { kind = null, undo = false } = {}) {
   const a = art(view.aid);
-  if (!a) return;
-  if (viewingOld(a)) return toast(t("cv.readonly"));
+  if (!a) return null;
+  if (viewingOld(a)) {
+    toast(t("cv.readonly"));
+    return null;
+  }
   const doc = clone(current(a));
-  if (mutate(doc) === false) return;
-  pushVersion(a, doc, label);
+  if (mutate(doc) === false) return null;
+  // a run of the same small gesture (a theme tried, a slide moved again, a title typed again) stays one version
+  const { v } = pushVersion(a, doc, label, null, { kind, manual: true });
   handlers.save(conv);
   render();
   handlers.changed?.(a.aid);
-  announce(t("cv.live.version", { n: a.versions.at(-1).n }));
+  announce(t("cv.live.version", { n: v.n }));
+  if (undo) offerUndo(a, v, undo);
+  return v;
+}
+
+/** After a delete or a move: « Supprimé · Annuler » for 6 s; « Annuler » brings back the version it started from
+ * (a new version: the history keeps every step), only while nothing else was changed since. */
+function offerUndo(a, v, text) {
+  const at = v.at;
+  toast(text, "info", {
+    ms: 6000,
+    action: {
+      label: t("cv.undo"),
+      run: () => {
+        if (!canUndo(a, v, at)) return toast(t("cv.undo.late"));
+        restoreVersion(a, v.prev);
+        a.versions.at(-1).you = true;
+        handlers.save(conv);
+        if (view.aid === a.aid) render();
+        handlers.changed?.(a.aid);
+        announce(t("cv.undo.done"));
+      },
+    },
+  });
 }
 
 // ------------------------------------------------------------------ events from the chat stream
@@ -357,10 +383,34 @@ function showChanged(a) {
   });
 }
 
+let offers = 0;
 let offered = null; // the last « prête » toast: a newer version replaces it
 /** On a phone: « Présentation prête · Ouvrir » for a new artifact, « Version 2 prête · Voir la v2 » for a change. */
 function offer(a) {
   offered?.remove();
+  offered = null;
+  const seq = ++offers;
+  // the card in the chat already says it with its own « Ouvrir »: no second call to action over it. The card is
+  // drawn after this event, so it is looked for a moment later.
+  setTimeout(() => {
+    if (seq === offers && !cardInView(a.aid)) showOffer(a);
+  }, 600);
+}
+
+/** The newest card of deliverable ``aid`` is on screen, whole, in the chat's scroll area. */
+export function cardInView(aid, root = document) {
+  const esc = globalThis.CSS?.escape ? CSS.escape(aid) : aid;
+  const opens = root.querySelectorAll(`[data-act="cv-open-${esc}"]`);
+  const card = opens[opens.length - 1]?.closest(".cv-card");
+  if (!card) return false;
+  const r = card.getBoundingClientRect();
+  const box = root.getElementById?.("scroll")?.getBoundingClientRect();
+  const top = box ? box.top : 0;
+  const bottom = box ? box.bottom : globalThis.innerHeight || 0;
+  return r.height > 0 && r.top >= top - 2 && r.bottom <= bottom + 2;
+}
+
+function showOffer(a) {
   const n = a.versions.at(-1)?.n || 1;
   const ready = t(`cv.toast.ready.${a.kind}`);
   offered = toast(
@@ -590,7 +640,8 @@ export function canvasCard(turn) {
 /** « · à jour : v3 » on a card whose version is no longer the newest one. */
 function newer(a, v) {
   const last = a.versions.at(-1)?.n || 0;
-  return v && v.n < last ? t("cv.card.newer", { n: last }) : "";
+  // « à jour : v5 » never breaks between its words (non-breaking spaces)
+  return v && v.n < last ? t("cv.card.newer", { n: last }).replace(/ /g, "\u00a0") : "";
 }
 
 /** The panel shows this very version: the card says « Affiché » instead of « Ouvrir ». */
@@ -935,7 +986,7 @@ function closePops(keep = null, refocus = false) {
   // ⋯ row closes alone, the sheet or the row on the next Escape
   let back = null;
   if (refocus && panel) {
-    const pop = panel.querySelector(".cv-pop:not([hidden])");
+    const pop = panel.querySelector(".cv-pop:not([hidden]):not(.is-inline)");
     if (pop) {
       back = pop.parentElement?.querySelector(":scope > [aria-expanded='true']") || null;
       keep = keep || back;
@@ -954,7 +1005,19 @@ function closePops(keep = null, refocus = false) {
   panel
     ?.querySelectorAll("[aria-expanded='true']:not(.cv-btools-more)")
     .forEach((b) => b.setAttribute("aria-expanded", "false"));
+  panel?.querySelectorAll(".cv-head").forEach(sheetRows);
+  panel?.querySelector(".cv-head.is-more [data-k='more']")?.setAttribute("aria-expanded", "true");
   back?.focus({ preventScroll: true });
+}
+
+/** The phone sheet shows the themes and the download formats in place, as rows (no popover over the sheet). */
+function sheetRows(head) {
+  const on = head.classList.contains("is-more");
+  head.querySelectorAll(".cv-theme-pop, .cv-dl-pop").forEach((p) => {
+    p.classList.toggle("is-inline", on);
+    if (on) p.hidden = false;
+    else if (p.classList.contains("is-inline")) p.hidden = true;
+  });
 }
 
 /** Arrow keys in a menu (Up, Down, Home, End) and in the theme radiogroup (the four arrows also select). */
@@ -977,6 +1040,7 @@ function rove(e) {
   const inSheet = !!next.closest(".cv-head.is-more");
   next.click(); // a radio is chosen as it gets focus; the panel may be drawn again
   if (inSheet) reopenSheet();
+  else if (next.closest(".cv-theme-pop")) reopenThemes();
   (key && panel.querySelector(`[data-k="${CSS.escape(key)}"]`))?.focus({ preventScroll: true });
 }
 
@@ -985,6 +1049,7 @@ function reopenSheet() {
   const hd = panel?.querySelector(".cv-head");
   hd?.classList.add("is-more");
   hd?.querySelector("[data-k='more']")?.setAttribute("aria-expanded", "true");
+  if (hd) sheetRows(hd);
 }
 
 /** A popover just shown, kept inside the panel and the viewport (the phone sheet's menus, « Demander à Bird »). */
@@ -1038,6 +1103,7 @@ function render() {
   const nb = panel.querySelector(".cv-body");
   if (nb) nb.scrollTop = scroll;
   if (keep) restorePath(keep);
+  fitWide();
   // a document opened for the first time: straight to section 1 (its cover is one scroll above, never 600 px of
   // white before the first line)
   if (view.toFirst && doc.kind === "doc" && !a.draft && nb)
@@ -1081,72 +1147,8 @@ function restorePath(k) {
 
 function head(a, doc) {
   const kind = doc.kind || a.kind;
-  const versions = h(
-    "select",
-    {
-      class: "cv-select",
-      "aria-label": t("cv.version"),
-      "data-k": "versions",
-      disabled: !!a.draft || a.versions.length < 2,
-      onchange: (e) => {
-        const inSheet = !!e.target.closest(".cv-head.is-more");
-        a.cur = Number(e.target.value);
-        a.draft = null;
-        handlers.save(conv);
-        render();
-        // the panel is drawn again: the list keeps the focus (and the phone sheet stays open), so arrows go on
-        if (inSheet) reopenSheet();
-        restorePath("versions");
-        announce(t("cv.version.shown", { n: a.versions[a.cur]?.n }));
-      },
-    },
-    // the first version is being written: one honest option, never an empty unlabelled list
-    !a.versions.length && a.draft
-      ? h("option", { value: "0", selected: true, text: t("cv.version.writing") })
-      : null,
-    a.versions.map((v, i) =>
-      h("option", {
-        value: String(i),
-        selected: i === a.cur,
-        text:
-          (v.label
-            ? t("cv.version.label", { n: v.n, label: v.label })
-            : t("cv.version.n", { n: v.n })) + hhmm(v.at),
-      }),
-    ),
-  );
-  const themes =
-    kind === "deck" || kind === "doc"
-      ? h(
-          "div",
-          {
-            class: "cv-themes",
-            role: "radiogroup",
-            "aria-label": t("cv.theme"),
-          },
-          (kind === "deck" ? DECK_THEMES : THEMES).map((name) =>
-            h("button", {
-              type: "button",
-              role: "radio",
-              class: `cv-swatch cvt-${name}`,
-              "aria-checked": String((doc.theme || "corporate") === name),
-              tabindex: (doc.theme || "corporate") === name ? "0" : "-1", // the group is one Tab stop
-              "aria-label": t(`cv.theme.${name}`),
-              title: t(`cv.theme.${name}`),
-              "data-k": `theme-${name}`,
-              disabled: !!a.draft,
-              onclick: () =>
-                commit(
-                  (d) => {
-                    if (d.theme === name) return false;
-                    d.theme = name;
-                  },
-                  t("cv.label.theme.n", { name: t(`cv.theme.${name}`) }),
-                ),
-            }),
-          ),
-        )
-      : null;
+  const versions = versionMenu(a);
+  const themes = kind === "deck" || kind === "doc" ? themeMenu(a, doc, kind) : null;
   // a phone (< 640 px): one row « × | title | ⋯ »; the ⋯ opens the tools as a sheet at the bottom (canvas.css)
   const more = button(
     "btn-quiet btn-icon cv-more",
@@ -1157,8 +1159,9 @@ function head(a, doc) {
       const on = !head.classList.contains("is-more");
       closePops();
       head.classList.toggle("is-more", on);
+      sheetRows(head);
       e.currentTarget.setAttribute("aria-expanded", String(on));
-      if (on) head.querySelector(".cv-tools select, .cv-tools button")?.focus();
+      if (on) head.querySelector(".cv-tools button:not(:disabled)")?.focus();
     },
     { "aria-expanded": "false", "aria-controls": "cv-tools", "data-k": "more" },
   );
@@ -1192,9 +1195,12 @@ function head(a, doc) {
       },
       versions,
       themes,
-      button("btn-quiet btn-icon", "copy", t("cv.copy"), () => copyDoc(doc), {
-        "data-k": "copy",
-      }),
+      // in the phone sheet, a labelled row « Copier le texte » (its visible words are its name)
+      sheetLabelled(
+        button("btn-quiet btn-icon cv-copy", "copy", t("cv.copy.text"), () => copyDoc(doc), {
+          "data-k": "copy",
+        }),
+      ),
       downloadMenu(doc),
       button(
         "btn-quiet btn-icon cv-wide",
@@ -1221,6 +1227,190 @@ function head(a, doc) {
       { "data-k": "close" },
     ),
   );
+}
+
+/** An icon button that shows its name as text in the phone sheet (canvas.css .cv-sheet-label). */
+function sheetLabelled(btn) {
+  btn.append(h("span", { class: "cv-sheet-label", "aria-hidden": "true", text: btn.getAttribute("aria-label") }));
+  return btn;
+}
+
+/** « Thème »: one button (the current theme's disc) opening the themes as a radio group of labelled rows; in the
+ * phone sheet the rows are shown in place, under a « Thème » label. A theme tried keeps the list open. */
+function themeMenu(a, doc, kind) {
+  const now = doc.theme || "corporate";
+  const pop = h(
+    "div",
+    { class: "cv-pop cv-theme-pop", hidden: true },
+    h("span", { class: "cv-pop-title", id: "cv-theme-title", text: t("cv.theme") }),
+    h(
+      "div",
+      { class: "cv-themes", role: "radiogroup", "aria-labelledby": "cv-theme-title" },
+      (kind === "deck" ? DECK_THEMES : THEMES).map((name) =>
+        h(
+          "button",
+          {
+            type: "button",
+            role: "radio",
+            class: "cv-theme-opt",
+            "aria-checked": String(now === name),
+            tabindex: now === name ? "0" : "-1", // the group is one Tab stop
+            "data-k": `theme-${name}`,
+            disabled: !!a.draft,
+            onclick: () => {
+              const inSheet = !!panel?.querySelector(".cv-head.is-more");
+              commit(
+                (d) => {
+                  if (d.theme === name) return false;
+                  d.theme = name;
+                },
+                t("cv.label.theme.n", { name: t(`cv.theme.${name}`) }),
+                { kind: "theme" },
+              );
+              if (inSheet) reopenSheet();
+              else reopenThemes();
+              panel?.querySelector(`[data-k="theme-${name}"]`)?.focus({ preventScroll: true });
+            },
+          },
+          h("span", { class: `cv-swatch cvt-${name}`, "aria-hidden": "true" }),
+          h("span", { class: "cv-theme-name", text: t(`cv.theme.${name}`) }),
+        ),
+      ),
+    ),
+  );
+  const label = t("cv.theme.now", { name: t(`cv.theme.${now}`) });
+  const btn = h(
+    "button",
+    {
+      type: "button",
+      class: "btn btn-quiet btn-small cv-theme-btn",
+      "aria-haspopup": "true",
+      "aria-expanded": "false",
+      "aria-label": label,
+      title: label,
+      "data-k": "themes",
+      disabled: !!a.draft,
+      onclick: (e) => {
+        const openNow = pop.hidden;
+        closePops(e.currentTarget);
+        pop.hidden = !openNow;
+        if (openNow) fitPop(pop);
+        e.currentTarget.setAttribute("aria-expanded", String(openNow));
+        if (openNow) pop.querySelector("[aria-checked='true']")?.focus();
+      },
+    },
+    h("span", { class: `cv-swatch cvt-${now}`, "aria-hidden": "true" }),
+    icon("chevron", "cv-ver-chev"),
+  );
+  return h("div", { class: "cv-menu-wrap cv-theme-wrap" }, btn, pop);
+}
+
+/** The themes list open again after the panel was drawn again (a theme tried on a laptop). */
+function reopenThemes() {
+  const pop = panel?.querySelector(".cv-theme-pop");
+  if (!pop) return;
+  pop.hidden = false;
+  panel.querySelector("[data-k='themes']")?.setAttribute("aria-expanded", "true");
+}
+
+/** The history: one button (« v5 ») opening the list, newest first, each version with its number, its label on two
+ * lines, its time and who made it (Bird or you); an older version shown gets « Restaurer » at the list's foot. */
+function versionMenu(a) {
+  const shown = a.versions[a.cur];
+  const old = !a.draft && a.cur < a.versions.length - 1 ? shown : null;
+  const pick = (i, e) => {
+    const inSheet = !!e.currentTarget.closest(".cv-head.is-more");
+    closePops();
+    a.cur = i;
+    a.draft = null;
+    handlers.save(conv);
+    render();
+    if (inSheet) reopenSheet(); // the panel is drawn again: the phone sheet stays open
+    restorePath("versions");
+    announce(t("cv.version.shown", { n: a.versions[a.cur]?.n }));
+  };
+  const pop = h(
+    "div",
+    { class: "cv-pop cv-menu cv-versions", role: "menu", "aria-label": t("cv.versions"), hidden: true },
+    a.versions
+      .map((v, i) => [v, i])
+      .reverse()
+      .map(([v, i]) =>
+        h(
+          "button",
+          {
+            type: "button",
+            role: "menuitemradio",
+            class: "cv-menu-item cv-ver",
+            "aria-checked": String(i === a.cur),
+            "data-k": `ver-${v.n}`,
+            onclick: (e) => pick(i, e),
+          },
+          h("span", { class: "cv-ver-n", text: t("cv.version.n", { n: v.n }) }),
+          h(
+            "span",
+            { class: "cv-ver-text" },
+            h("span", { class: "cv-ver-label", text: v.label || t("cv.version.n", { n: v.n }) }),
+            h("span", { class: "cv-ver-meta", text: hhmm(v.at).replace(/^ · /, "") }),
+          ),
+          h("span", {
+            class: `cv-ver-by${byYou(v) ? " is-you" : ""}`,
+            text: t(byYou(v) ? "cv.version.you" : "cv.version.bird"),
+          }),
+        ),
+      ),
+    old &&
+      h(
+        "div",
+        { class: "cv-ver-foot" },
+        button(
+          "btn-outline btn-small",
+          "retry",
+          t("cv.doc.restore"),
+          () => {
+            closePops();
+            restoreOld(a, old);
+          },
+          { "data-k": "ver-restore" },
+        ),
+      ),
+  );
+  const label = !a.versions.length && a.draft ? t("cv.version.writing") : t("cv.version.n", { n: shown?.n || 1 });
+  const btn = button(
+    "btn-quiet btn-small cv-ver-btn",
+    null,
+    label,
+    (e) => {
+      const openNow = pop.hidden;
+      closePops(e.currentTarget); // the phone sheet it sits in stays open
+      pop.hidden = !openNow;
+      if (openNow) fitPop(pop);
+      e.currentTarget.setAttribute("aria-expanded", String(openNow));
+      if (openNow) (pop.querySelector("[aria-checked='true']") || pop.querySelector("button"))?.focus();
+    },
+    {
+      "aria-haspopup": "menu",
+      "aria-expanded": "false",
+      "aria-label": t("cv.versions.of", { v: label }),
+      "data-k": "versions",
+      disabled: !!a.draft || a.versions.length < 2,
+    },
+  );
+  btn.append(icon("chevron", "cv-ver-chev"));
+  return h("div", { class: "cv-menu-wrap cv-ver-wrap" }, btn, pop);
+}
+
+/** A version made by hand in the panel (it keeps the version it started from), not by Bird. */
+const byYou = (v) => !v.bird && (Number.isInteger(v.prev) || !!v.you);
+
+/** « Restaurer »: the older version shown becomes the newest one, a step of yours. */
+function restoreOld(a, old) {
+  restoreVersion(a, old.n);
+  a.versions.at(-1).you = true;
+  handlers.save(conv);
+  render();
+  handlers.changed?.(a.aid);
+  announce(t("cv.live.version", { n: a.versions.at(-1).n }));
 }
 
 const hhmm = (at) =>
@@ -1262,13 +1452,7 @@ function status(a, doc) {
         "btn-outline btn-small cv-restore",
         "retry",
         t("cv.doc.restore"),
-        () => {
-          restoreVersion(a, old.n);
-          handlers.save(conv);
-          render();
-          handlers.changed?.(a.aid);
-          announce(t("cv.live.version", { n: a.versions.at(-1).n }));
-        },
+        () => restoreOld(a, old),
         { "data-k": "restore" },
       ),
     old &&
@@ -1307,7 +1491,8 @@ function downloadMenu(doc) {
   }
   const pop = h(
     "div",
-    { class: "cv-pop cv-menu", role: "menu", hidden: true },
+    { class: "cv-pop cv-menu cv-dl-pop", role: "menu", "aria-label": t("cv.download.as"), hidden: true },
+    h("span", { class: "cv-pop-title cv-sheet-only", "aria-hidden": "true", text: t("cv.download.as") }),
     items.map(([fmt, label]) =>
       h(
         "button",
@@ -1327,7 +1512,7 @@ function downloadMenu(doc) {
     ),
   );
   const btn = button(
-    "btn-quiet btn-icon",
+    "btn-quiet btn-icon cv-dl-btn",
     "download",
     t("cv.download"),
     (e) => {
@@ -1340,7 +1525,7 @@ function downloadMenu(doc) {
     },
     { "aria-haspopup": "menu", "aria-expanded": "false", "data-k": "download" },
   );
-  return h("div", { class: "cv-menu-wrap" }, btn, pop);
+  return h("div", { class: "cv-menu-wrap cv-dl-wrap" }, btn, pop);
 }
 
 async function exportAs(doc, fmt) {
@@ -1545,6 +1730,7 @@ function editable(
         t(
           /(^|:)title$/.test(String(path)) ? "cv.label.title" : "cv.label.text",
         ),
+        { kind: `text:${String(path).split(":")[0]}` }, // retyping the same block within 30 s: one version
       );
     };
     const onBlur = () => finish(true);
@@ -1654,17 +1840,51 @@ function moveBlock(id, delta) {
     const j = i + delta;
     if (i < 0 || j < 0 || j >= d.blocks.length) return false;
     [d.blocks[i], d.blocks[j]] = [d.blocks[j], d.blocks[i]];
-  }, t("cv.label.moved"));
+  }, t("cv.label.moved"), { kind: "move", undo: t(movedKey()) });
   panel
     ?.querySelector(`[data-k="${delta < 0 ? "up" : "down"}-${id}"]`)
     ?.focus();
 }
+
+/** A deck's slides are counted as the slide footer, the presenter and Bird's own edits count them (patch.refs): the
+ * cover is slide 1, so the block at ``index`` is slide ``index + 2`` (« supprime la diapo 3 » means what is shown). */
+export const slideNo = (index) => index + 2;
+/** The footer of the block at ``index`` in a deck of ``total`` blocks: « 3 / 8 » (the cover counted). */
+export const slideFoot = (index, total) => `${slideNo(index)} / ${total + 1}`;
+
+const isDeck = () => current(art(view.aid))?.kind === "deck";
+const movedKey = () => (isDeck() ? "cv.undo.moved.slide" : "cv.undo.moved.section");
+const deletedKey = () => (isDeck() ? "cv.undo.deleted.slide" : "cv.undo.deleted.section");
 
 function nextId(d) {
   const used = d.blocks.map((b) => Number(String(b.id).slice(1)) || 0);
   const n = Math.max(Number(d._next) || 1, ...used.map((u) => u + 1));
   d._next = n + 1;
   return `b${n}`;
+}
+
+/** A touch screen: one ⋯ per slide or section; it opens the block's tools as a row of labelled buttons. */
+function blockMore(b) {
+  return h(
+    "button",
+    {
+      type: "button",
+      class: "btn btn-quiet btn-icon cv-btools-more",
+      "aria-label": t("cv.block.tools"),
+      title: t("cv.block.tools"),
+      "aria-expanded": "false",
+      "data-k": `tools-${b.id}`,
+      onclick: (e) => {
+        const bar = e.currentTarget.parentElement;
+        const on = !bar.classList.contains("is-more");
+        closePops();
+        panel.querySelectorAll(".cv-block-tools.is-more").forEach((x) => x !== bar && x.classList.remove("is-more"));
+        bar.classList.toggle("is-more", on);
+        e.currentTarget.setAttribute("aria-expanded", String(on));
+      },
+    },
+    icon("more"),
+  );
 }
 
 function blockTools(a, doc, b, index, layout = null) {
@@ -1775,26 +1995,7 @@ function blockTools(a, doc, b, index, layout = null) {
     if (openNow)
       (pop.querySelector("input") || pop.querySelector("button"))?.focus();
   };
-  const moreBtn = h(
-    "button",
-    {
-      type: "button",
-      class: "btn btn-quiet btn-icon cv-btools-more",
-      "aria-label": t("cv.block.tools"),
-      title: t("cv.block.tools"),
-      "aria-expanded": "false",
-      "data-k": `tools-${b.id}`,
-      onclick: (e) => {
-        const bar = e.currentTarget.parentElement;
-        const on = !bar.classList.contains("is-more");
-        closePops();
-        panel.querySelectorAll(".cv-block-tools.is-more").forEach((x) => x !== bar && x.classList.remove("is-more"));
-        bar.classList.toggle("is-more", on);
-        e.currentTarget.setAttribute("aria-expanded", String(on));
-      },
-    },
-    icon("more"),
-  );
+  const moreBtn = blockMore(b);
   return h(
     "div",
     {
@@ -1802,7 +2003,7 @@ function blockTools(a, doc, b, index, layout = null) {
       role: "toolbar",
       "aria-label":
         doc.kind === "deck"
-          ? t("cv.slide.n", { n: index + 1 })
+          ? t("cv.slide.n", { n: slideNo(index) })
           : t("cv.section.n", { n: index + 1 }),
     },
     doc.kind === "deck"
@@ -1818,7 +2019,7 @@ function blockTools(a, doc, b, index, layout = null) {
             ondragstart: (e) => dragStart(e, b.id),
             ondragend: dragEnd,
           },
-          h("span", { class: "cv-block-n", text: String(index + 1) }),
+          h("span", { class: "cv-block-n", text: String(slideNo(index)) }),
         )
       : h("span", { class: "cv-block-n", text: String(index + 1) }),
     moreBtn,
@@ -1855,7 +2056,7 @@ function blockTools(a, doc, b, index, layout = null) {
         commit((d) => {
           if (d.blocks.length <= 1) return false;
           d.blocks = d.blocks.filter((x) => x.id !== b.id);
-        }, t("cv.label.deleted")),
+        }, t("cv.label.deleted"), { undo: t(deletedKey()) }),
       { disabled: busy || n <= 1, "data-k": `del-${b.id}` },
     ),
     h(
@@ -1884,7 +2085,7 @@ function blockTools(a, doc, b, index, layout = null) {
         "spark",
         t("cv.ask"),
         toggle(ask),
-        { disabled: busy, "aria-expanded": "false", "data-k": `ask-${b.id}` },
+        { disabled: busy, "aria-expanded": "false", "aria-label": t("cv.ask"), "data-k": `ask-${b.id}` },
       ),
       ask,
     ),
@@ -2180,6 +2381,31 @@ function setWide(on) {
   render();
 }
 
+/** « Agrandir » never crushes the chat: the wide panel stops where the chat column keeps CHAT_MIN px (its composer,
+ * its title), the sidebar open or not; where that leaves no real gain over the normal width, the button is hidden. */
+const CHAT_MIN = 420;
+export function wideWidth(vw, room) {
+  const normal = Math.min(860, Math.max(380, 0.46 * vw));
+  const cap = Math.floor(Math.min(0.7 * vw, 1400, room - CHAT_MIN));
+  return { width: Math.max(normal, cap), useful: cap > normal + 40 };
+}
+let wideWatch = null;
+function fitWide() {
+  if (!panel || panel.hidden) return;
+  const main = document.querySelector(".app > .main");
+  if (!main || isModal()) return;
+  const now = panel.getBoundingClientRect().width;
+  const { width, useful } = wideWidth(window.innerWidth, main.getBoundingClientRect().width + now);
+  panel.classList.toggle("no-wide", !useful);
+  const v = `${width}px`;
+  if (panel.style.getPropertyValue("--cv-large") !== v) panel.style.setProperty("--cv-large", v);
+  if (!wideWatch && typeof ResizeObserver === "function") {
+    // the sidebar opened or closed, the window resized: the room changes
+    wideWatch = new ResizeObserver(() => requestAnimationFrame(fitWide));
+    wideWatch.observe(main);
+  }
+}
+
 /** The deck as shown in the panel, one slide at a time over the whole screen (Fullscreen API when allowed):
  * arrows, space, swipe, Escape to leave. Read only: the slides are copies of the panel's, without their tools. */
 export function present(start = 0) {
@@ -2325,7 +2551,7 @@ function deckView(a, doc) {
         {
           class: `cv-slide-wrap${a.draft && i === total - 1 ? " is-new" : ""}`,
           "data-block": b.id,
-          "aria-label": `${t("cv.slide.n", { n: i + 1 })} : ${b.title || ""}`,
+          "aria-label": `${t("cv.slide.n", { n: slideNo(i) })} : ${b.title || ""}`,
           ondragover: (e) => dragOver(e, b.id),
           // a phone: touching a slide shows it full screen (its tools are behind ⋯)
           onclick: (e) => {
@@ -2375,7 +2601,7 @@ function dropOn(e, id) {
     let j = d.blocks.findIndex((x) => x.id === id);
     if (after) j += 1;
     d.blocks.splice(j, 0, blk);
-  }, t("cv.label.moved"));
+  }, t("cv.label.moved"), { kind: "move", undo: t(movedKey()) });
 }
 function dragEnd(e) {
   dragging = null;
@@ -2386,14 +2612,16 @@ function dragEnd(e) {
 
 // ------------------------------------------------------------------ the cover
 
+const coverName = () => `${t("cv.slide.n", { n: 1 })} · ${t("cv.cover")}`;
+
 function coverSlide(a, doc) {
   const cv = doc.cover || {};
   const url = cv.media && !cv.off ? mediaUrl(cv.media, doc) : null;
   const meta = url ? mediaMeta(doc, cv.media) : null;
   const tools = h(
     "div",
-    { class: "cv-block-tools cv-block-tools-cover", role: "toolbar", "aria-label": t("cv.cover") },
-    h("span", { class: "cv-block-n", text: t("cv.cover") }),
+    { class: "cv-block-tools cv-block-tools-cover", role: "toolbar", "aria-label": coverName() },
+    h("span", { class: "cv-block-n", text: `1 · ${t("cv.cover")}` }),
     url &&
       button("btn-quiet btn-small", "retry", t("cv.image.again"), () => coverImage(a, "again"), {
         disabled: !!a.draft,
@@ -2412,7 +2640,7 @@ function coverSlide(a, doc) {
   );
   return h(
     "section",
-    { class: "cv-slide-wrap", "aria-label": t("cv.cover") },
+    { class: "cv-slide-wrap", "aria-label": coverName() },
     tools,
     h(
       "div",
@@ -2541,7 +2769,7 @@ function slide(doc, b, index, layout, sections) {
       "footer",
       { class: "cv-slide-foot" },
       h("span", { text: doc.title || "" }),
-      h("span", { text: `${index + 2} / ${total + 1}` }),
+      h("span", { text: slideFoot(index, total) }),
     );
   const k = main ? b.parts.indexOf(main) : -1;
   const shell = (body, extra = {}) =>
@@ -3164,6 +3392,7 @@ function docTools(a, doc, b, index) {
       role: "toolbar",
       "aria-label": t("cv.section.n", { n: index + 1 }),
     },
+    blockMore(b),
     button(
       "btn-quiet btn-icon btn-small cv-up",
       "down",
@@ -3197,7 +3426,7 @@ function docTools(a, doc, b, index) {
         commit((d) => {
           if (d.blocks.length <= 1) return false;
           d.blocks = d.blocks.filter((x) => x.id !== b.id);
-        }, t("cv.label.deleted")),
+        }, t("cv.label.deleted"), { undo: t(deletedKey()) }),
       { disabled: busy || n <= 1, "data-k": `del-${b.id}` },
     ),
     h(
@@ -3225,7 +3454,7 @@ function docTools(a, doc, b, index) {
         "spark",
         t("cv.doc.rework"),
         toggle(rework),
-        { disabled: busy, "aria-expanded": "false", "data-k": `ask-${b.id}` },
+        { disabled: busy, "aria-expanded": "false", "aria-label": t("cv.doc.rework"), "data-k": `ask-${b.id}` },
       ),
       rework,
     ),
@@ -4040,7 +4269,7 @@ function sheetView(a, doc) {
       while (rows.length <= r) rows.push(d.sheet.columns.map(() => ""));
       if ((rows[r][c] ?? "") === value) return false;
       rows[r][c] = value.slice(0, 1000);
-    }, t("cv.label.sheet"));
+    }, t("cv.label.sheet"), { kind: `cell:${r}:${c}` });
   bar.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -4223,21 +4452,27 @@ function sheetView(a, doc) {
       },
       { "data-k": "ask-sheet" },
     ),
+    // « + Ligne », « + Colonne »: visible words, inside their accessible names (« Ajouter une ligne », WCAG 2.5.3)
     button(
-      "btn-quiet btn-icon btn-small",
+      "btn-quiet btn-small cv-sheet-add",
       "plus",
-      t("cv.sheet.addrow"),
+      t("cv.sheet.row"),
       () =>
         commit((d) => {
           if (d.sheet.rows.length >= sheet.MAX_ROWS) return false;
           d.sheet.rows.push(d.sheet.columns.map(() => ""));
         }, t("cv.label.sheet")),
-      { disabled: !!a.draft, "data-k": "addrow" },
+      {
+        disabled: !!a.draft,
+        "aria-label": t("cv.sheet.addrow"),
+        title: t("cv.sheet.addrow"),
+        "data-k": "addrow",
+      },
     ),
     button(
-      "btn-quiet btn-small",
+      "btn-quiet btn-small cv-sheet-add",
       "plus",
-      sheet.colName(sh.columns.length),
+      t("cv.sheet.col"),
       () =>
         commit((d) => {
           if (d.sheet.columns.length >= sheet.MAX_COLS) return false;

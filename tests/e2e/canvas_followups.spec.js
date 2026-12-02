@@ -7,6 +7,7 @@
 const { chromium, devices } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+const { openReady } = require("./canvas-ui.js");
 
 const URL = process.env.BIRD_URL || "http://127.0.0.1:9261/";
 const SHOTS = process.env.SHOTS || path.join(__dirname, "shots");
@@ -32,9 +33,7 @@ async function idle(page) {
 async function reopen(page) {
   if (!(await page.evaluate(() => matchMedia("(max-width: 1000px)").matches)))
     return;
-  if (await page.locator("#canvas:not([hidden])").count()) return;
-  const act = page.locator("#toasts .toast-action").last();
-  if (await act.count()) await act.click();
+  await openReady(page);
 }
 
 async function say(page, text) {

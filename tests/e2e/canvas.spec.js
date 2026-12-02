@@ -6,6 +6,7 @@
 const { chromium, devices } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+const { chooseDownload, openReady, pickTheme, pickVersion, shownVersionLabel, versionCount } = require("./canvas-ui.js");
 
 const URL = process.env.BIRD_URL || "http://127.0.0.1:9241/";
 const SHOTS = process.env.SHOTS || path.join(__dirname, "shots");
@@ -39,9 +40,7 @@ async function say(page, text) {
 // « … prête · Ouvrir ») opens it on the block that changed
 async function reopen(page) {
   if (!(await page.evaluate(() => matchMedia("(max-width: 1000px)").matches))) return;
-  if (await page.locator("#canvas:not([hidden])").count()) return;
-  const act = page.locator("#toasts .toast-action").last();
-  if (await act.count()) await act.click();
+  await openReady(page);
 }
 
 // a phone keeps each slide's tools behind its own ⋯
@@ -197,13 +196,13 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
     (await page.locator("#canvas .cv-slide").count()) === 9,
     "one more slide, the others kept",
   );
-  const versions = await page.locator("#canvas .cv-select option").count();
+  const versions = await versionCount(page);
   check(versions === 2, `two versions (got ${versions})`);
 
   // 3. the words alone change the picture: no model needed
   await say(page, "remplace l'image de la slide 1 par une photo de vélo cargo");
   check(
-    (await page.locator("#canvas .cv-select option").count()) === 3,
+    (await versionCount(page)) === 3,
     "a third version",
   );
 
@@ -217,7 +216,7 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
     await page.waitForTimeout(200);
     check((await page.locator(".cv-present").count()) === 0 && (await page.locator("#canvas:not([hidden])").count()) === 1,
       "phone: Escape leaves the presenter, the sheet stays");
-    await (await tool(page, '#canvas .cv-swatch[aria-label="Forêt"]')).click(); // the 4th version, as on a laptop
+    await pickTheme(page, "forest"); // the 4th version, as on a laptop
     await page.waitForTimeout(150);
   } else if (full) {
     const title = page.locator("#canvas .cv-slide-title").nth(1);
@@ -234,28 +233,26 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
   }
   if (full) {
     check(
-      (await page.locator("#canvas .cv-select option").count()) === 4,
+      (await versionCount(page)) === 4,
       "inline edit (a theme on a phone) is a new version",
     );
     // reorder, then theme
     await (await blockTool(page, '#canvas [data-k^="down-"]')).click();
     await page.waitForTimeout(100);
-    await (await tool(page, '#canvas .cv-swatch[aria-label="Terracotta"]')).click();
+    await pickTheme(page, "warm");
     await page.waitForTimeout(100);
     check(
       (await page.locator("#canvas .cv-body.cvt-warm").count()) === 1,
       "theme applied",
     );
     // version switch is diff-free: v1 back, then the last one
-    await tool(page, "#canvas .cv-select");
-    await page.selectOption("#canvas .cv-select", "0");
+    await pickVersion(page, 0);
     check(
       (await page.locator("#canvas .cv-slide").count()) === 8,
       "v1 shows the first deck",
     );
-    const last = (await page.locator("#canvas .cv-select option").count()) - 1;
-    await tool(page, "#canvas .cv-select");
-    await page.selectOption("#canvas .cv-select", String(last));
+    const last = (await versionCount(page)) - 1;
+    await pickVersion(page, last);
     await page.screenshot({
       path: path.join(SHOTS, `canvas-deck-edited-${tag}.png`),
     });
@@ -263,8 +260,7 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
     const [dl] = await Promise.all([
       page.waitForEvent("download", { timeout: 20000 }),
       (async () => {
-        await (await tool(page, '#canvas [data-k="download"]')).click();
-        await page.locator('#canvas [data-k="dl-pptx"]').click();
+        await chooseDownload(page, "pptx");
       })(),
     ]);
     const file = path.join(SHOTS, `canvas-${tag}.pptx`);
@@ -283,7 +279,7 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
     await page.waitForTimeout(150);
     await idle(page);
     check(
-      (await page.locator("#canvas .cv-select option").count()) >= 7,
+      (await versionCount(page)) >= 7,
       "scoped instruction made a new version",
     );
   }
