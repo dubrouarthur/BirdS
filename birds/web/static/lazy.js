@@ -77,6 +77,13 @@ export function whenReady(fn) {
   return undefined;
 }
 
+/** Call `fn(mods)` now when loaded, or once (deduplicated by identity) when they arrive, without asking for them. */
+export function whenLoaded(fn) {
+  if (ready()) return fn(mods);
+  waiting.add(fn);
+  return undefined;
+}
+
 /** Ask for them when the page is idle: the first answer or the canvas never waits. */
 export function soon() {
   if (typeof window === "undefined") return;

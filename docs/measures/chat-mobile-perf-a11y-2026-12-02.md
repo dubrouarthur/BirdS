@@ -52,8 +52,7 @@ and done paths. What is left per token is style recalculation (≈ 20 – 35 ms 
   the same 4G profile (they compete with the style sheet and the first modules; the headline then waits for the
   strings). Not shipped; `tests/test_chat_mobile_audit.py` keeps it off.
 - Splitting the 350 KB first-screen CSS and moving agents/research/footprint/… behind `import()`: not done in this
-  pass (large, cross-cutting); the numbers above are unchanged for the empty chat. Next step: measure the split
-  with the same `cold.js` profile.
+  pass (large, cross-cutting); done in the next one (« The empty chat loads like ChatGPT », below).
 
 ## Accessibility and phone fixes (checked in tests/e2e/chat_mobile_audit.spec.js)
 
@@ -67,3 +66,55 @@ targets for « + Outils » rows, card source links and the canvas block tools on
 opens without a ring and holds at 360 × 640; the deck card counts the cover like the sheet and the .pptx (« 7
 diapositives », « 2 / 7 »); the Research starter offers a recorded request in the demo
 (`tests/test_demo_starters.py` runs every starter on DemoBackend).
+
+## The empty chat loads like ChatGPT (findings 11 and 12, 02/12/2026)
+
+Same profile as above (Pixel 7 emulation, CPU 4×, 150 ms / 1.6 Mb/s, cache off, scripted demo, the welcome already
+seen), three runs each, the same script on the code before (commit 25f25c0) and after. « Composer ready »: the
+starters drawn and the message box usable. TBT: long tasks after FCP, in the first 9 s (14 s for the long chat).
+Long chat: one stored conversation of 160 turns (a deck and a sheet in the canvas, a chart, a map, code, the weather
+card, the morning brief, repeated), the time until its 80 answers are drawn.
+
+| Measure | Before | After |
+|---|---|---|
+| Empty chat: FCP | 1 928 – 2 000 ms | 680 – 712 ms |
+| Empty chat: LCP | 2 568 – 2 712 ms | 1 412 – 1 428 ms |
+| Empty chat: composer ready | 3 978 – 4 071 ms | 2 714 – 2 744 ms |
+| Empty chat: TBT (9 s) | 72 – 185 ms | 42 – 102 ms |
+| Empty chat: CLS (the starters rising, unchanged) | 0.103 | 0.099 |
+| Requests / bytes on the wire until the composer is ready | 68 / 602 539 | 49 / 361 292 |
+| … of which render-blocking CSS (gzip) | 73 186 (358 KB raw) | 12 814 (58 KB raw) |
+| … modules before the composer (gzip) | 63 / 396 260 | 42 / 225 559 |
+| Everything after 9 s (idle loads included) | 104 / 866 643 | 105 / 882 996 |
+| Long chat (160 turns): FCP | 1 940 – 2 040 ms | 732 – 768 ms |
+| … 80 answers drawn | 6 056 – 6 190 ms | 5 092 – 5 137 ms |
+| … TBT (14 s) / CLS | 2 372 – 2 716 ms / 0.24 | 1 473 – 1 510 ms / 0.135 |
+| … what shows meanwhile | the empty chat's hero, then the turns | the header and the composer, then the turns |
+
+What changed:
+
+- **CSS.** The page blocks on `first-screen.css` only: the 447 rules (of 3 051) that the empty chat, its composer,
+  the sidebar with conversations, the welcome and the menus (« + Outils », « / », model, photo, a row's « ⋯ »)
+  use, at 360, 412, 768, 1024 and 1440 px, copied rule for rule from the sheets in their order
+  (`scripts/first_screen_css.mjs`; a rule's @media is not looked at, so dark mode, landscape and the keyboard come
+  with their elements). The whole sheets (`all.css`, the bundle as before) are inserted right after it once the page
+  is drawn, and the first-screen sheet goes: since it is a copy of what all.css holds, in the same order, nothing
+  moves. Checked: `first_screen_css.mjs --check` holds all.css, takes every computed style of every element (360,
+  412, 1440 px; light and dark; empty chat, sidebar, a row's menu, « + Outils », typing), lets all.css in and
+  compares: no change. `tests/js/first_screen_css.test.mjs` fails when a copied rule was edited in its sheet.
+- **JS.** `turns.js`, `views.js`, `agents.js`, `plan.js`, `modules.js`, `research.js`, `followups.js`,
+  `richcode.js` and `delight.js` (with Markdown, previews, footprint, answers, API keys, backup…) leave the first
+  screen: app.js imports them with `import()` (`engine()`) when the page is idle, at the first touch, key or focus,
+  and at once when a stored conversation, a page link (#reglages) or the welcome needs them; their whole graph is
+  fetched in one go (`<meta name="bird-engine">` → modulepreload). A message sent before they are here waits for
+  them and goes once; their arrival draws what is open. The canvas modules (lazy.js) now load after them, and only
+  when the conversation shown has nothing for the canvas.
+- **No hero before a stored conversation.** theme.js marks the page before the first paint when the stored
+  conversation has turns; the empty chat's hero stays hidden until they are drawn (it showed for 4 s before).
+
+Tried and kept off: font preload (see above). Not done: splitting `i18n.js` by language (43 kB gzip of the
+225 kB left; the strings are read synchronously everywhere) and the Studio chip's data (14 kB gzip).
+Checked by hand at 360 and 1440 px, light and dark (screenshots): a deck in the canvas, a chart, a map, the morning
+brief, code, a sheet, the weather card, Réglages, Empreinte, Studio, the welcome, a cold #reglages, the long chat
+restored; no console error, no third-party request. `tests/e2e/chat_mobile_audit.spec.js lateModules` covers the
+late modules (a message sent before them goes once, no hero before stored turns, a cold #reglages is drawn).

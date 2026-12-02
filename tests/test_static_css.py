@@ -8,7 +8,8 @@ import pytest
 
 from birds.web.server import STATIC_DIR
 
-CSS = sorted(STATIC_DIR.glob("*.css"))
+# first-screen.css is a generated copy of the other sheets' first-screen rules (scripts/first_screen_css.mjs)
+CSS = sorted(p for p in STATIC_DIR.glob("*.css") if p.name != "first-screen.css")
 
 
 def _strip(text: str) -> str:

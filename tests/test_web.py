@@ -799,7 +799,9 @@ def test_static_payload_budget():
     # and the Studio's review fixes (Escape, Forward, drafts per owner, a version conflict, templates folded, a draft's
     # menu, the stale-draft banner, the chat and play icons: studio*.js/.css, conversation.js, app.js +17 kB raw)
     # measured 2607501 after the mobile audit (02/12/2026: keyed redraw, one-row phone composer, switches, kb ring)
-    assert total < 2611001, f"static payload is {total} bytes"  # measured 2587362 after the canvas edit pass (02/12/2026)
+    # then 2674362 with first-screen.css (58 kB, a generated copy of the first screen's rules: the page blocks on it,
+    # not on the 358 kB of sheets) and the conversation's modules loaded after the first screen (02/12/2026)
+    assert total < 2677863, f"static payload is {total} bytes"  # measured 2587362 after the canvas edit pass (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1087,8 +1089,10 @@ def test_green_node_unit_tests():
 def test_green_modules_load_on_first_need_and_delights_with_the_first_screen(client):
     html = client.get("/").text
     preloads = re.findall(r'rel="modulepreload" href="/static/v/[0-9a-f]{12}/([\w.-]+)"', html)
-    # the small delights come with the page; the Empreinte drawing and the card only when the page opens
-    assert "delight.js" in preloads and "green.js" not in preloads
+    # the small delights come right after the first screen (app.js engine()); the Empreinte drawing and the card only
+    # when the page opens
+    later = re.search(r'<meta name="bird-engine" content="([^"]+)"', html).group(1).split()
+    assert "delight.js" in later and "delight.js" not in preloads and "green.js" not in preloads + later
     assert "delight.css" in assets.sheets() and "green.css" not in assets.sheets()
     footprint = (STATIC_DIR / "footprint.js").read_text()
     assert 'import("./green.js")' in footprint and "bird:answer-metered" in footprint

@@ -294,6 +294,48 @@ const CHECKS = {
     if (!kept[0] || !kept[1]) fail(`long chat: earlier turns drawn again on send (${kept})`);
     await ctx.close();
   },
+
+  // the empty chat blocks on first-screen.css and 40-odd modules; turns.js, views.js and all.css come after it
+  // (app.js engine()). A message sent before they are here goes once, when they come; a page opened meanwhile is
+  // drawn on their arrival; a stored conversation never shows the empty chat's hero first.
+  async lateModules(browser) {
+    const { ctx, page } = await open(browser, W360, { seed: { welcomed: true } });
+    const first = await page.evaluate(() => ({
+      sheets: [...document.querySelectorAll('link[rel="stylesheet"]')].map((l) => l.href.split("/").pop()),
+    }));
+    if (!first.sheets.includes("all.css") || first.sheets.includes("first-screen.css"))
+      fail(`late modules: all.css did not replace first-screen.css (${first.sheets})`);
+    await ctx.close();
+    // turns.js held for 2.5 s: the message waits, then goes once
+    const c2 = await browser.newContext({ ...DESK, locale: "fr-FR" });
+    await c2.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true })));
+    const p2 = await c2.newPage();
+    p2.on("pageerror", (e) => fail(`late modules pageerror: ${e.message}`));
+    await p2.route(/\/turns\.js$/, async (r) => {
+      await new Promise((d) => setTimeout(d, 2500));
+      r.continue().catch(() => {});
+    });
+    await p2.goto(URL, { waitUntil: "domcontentloaded" });
+    await p2.waitForSelector("#starters li");
+    await p2.fill("#composer-input", "Bonjour");
+    await p2.press("#composer-input", "Enter");
+    await p2.press("#composer-input", "Enter");
+    await p2.waitForSelector(".turn-bird", { timeout: 20000 });
+    await p2.waitForFunction(() => !document.querySelector('.turn-bird[aria-busy="true"]'), null, { timeout: 30000 });
+    const users = await p2.locator(".turn-user").count();
+    if (users !== 1) fail(`late modules: ${users} questions sent for one Enter before turns.js`);
+    // reloaded on the stored conversation, turns.js held: no hero meanwhile, the turns once it comes
+    await p2.reload({ waitUntil: "domcontentloaded" });
+    await p2.waitForTimeout(800);
+    const hero = await p2.evaluate(() => getComputedStyle(document.getElementById("empty")).visibility);
+    if (hero !== "hidden") fail(`late modules: the empty chat's hero shows before the stored turns (${hero})`);
+    await p2.waitForSelector(".turn-bird", { timeout: 20000 });
+    // #reglages opened cold: the page is drawn
+    const p3 = await c2.newPage();
+    await p3.goto(URL + "#reglages", { waitUntil: "domcontentloaded" });
+    await p3.waitForFunction(() => document.getElementById("view-settings-body").children.length > 0, null, { timeout: 20000 });
+    await c2.close();
+  },
 };
 
 (async () => {
