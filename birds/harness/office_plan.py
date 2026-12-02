@@ -127,6 +127,19 @@ def series_of(title: str, bullets: list[str]) -> dict | None:
     }
 
 
+def _grounded(spec: dict | None, options: dict, lang: str) -> dict | None:
+    """A chart read from the model's bullets, drawn only from figures the run holds (options['known'], set by
+    tools/files.py: the request, the files, the pages read), and made sensible (birds/harness/chartsense.py)."""
+    if spec is None:
+        return None
+    from birds.harness import chartsense
+
+    out = chartsense.grounded(spec, options.get("known"), options.get("user") or "", lang)
+    if out is not None and spec.get("takeaway"):
+        out["takeaway"] = spec["takeaway"]  # the bullets left beside the chart (office_deck panel)
+    return out
+
+
 def table_of(bullets: list[str]) -> list[list[str]] | None:
     """Rows (header first) when the bullets are comparable items: a Markdown table written in the bullets, or
     'Item : label value, label value' with the same labels in the same order for every item."""
@@ -287,7 +300,7 @@ def expand_deck(title: str, slides: list[dict], media: list[Media], lang: str = 
                 s["layout"] = "sources"
             elif bullets and (q := quote_of(bullets)):
                 s["layout"], s["quote"] = "quote", q
-            elif bullets and (spec := series_of(t, bullets)):
+            elif bullets and (spec := _grounded(series_of(t, bullets), options, lang)):
                 s["layout"], s["chart"] = "chart", spec
             elif bullets and (tl := timeline_of(bullets)):
                 s["layout"], s["timeline"] = "timeline", tl

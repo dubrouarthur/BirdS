@@ -653,6 +653,11 @@ def chart_png(spec: dict, colors: list[str], ink: str = "121A2E", muted: str = "
     lo = math.floor(vmin / step) * step
     hi = math.ceil(vmax / step) * step
     hi = hi if hi > lo else lo + step
+    lk = spec.get("look") or {}
+    if all(isinstance(lk.get(k), int | float) for k in ("ymin", "ymax", "step")) and lk["ymax"] > lk["ymin"]:
+        lo, hi, step = float(lk["ymin"]), float(lk["ymax"]), float(lk["step"])  # the preview's and the .pptx's range
+    if kind == "bar" and lk.get("orient") == "h":
+        return _hbars(im, d, spec, labels, values, series, pal, lo, hi, step, top, ink, muted, hair, lang, unit)
 
     def y_of(v):
         return bottom - (v - lo) / (hi - lo) * (bottom - top - 30)
@@ -675,10 +680,16 @@ def chart_png(spec: dict, colors: list[str], ink: str = "121A2E", muted: str = "
         d.text((left + slot * (i + 0.5) - d.textlength(t, font=f_lab) / 2, bottom + 18), t, fill=_hex(ink), font=f_lab)
     if kind == "line":
         for j in range(k):
-            pts = [(left + slot * (i + 0.5), y_of(values[i][j])) for i in range(n) if values[i][j] is not None]
-            if len(pts) > 1:
-                d.line(pts, fill=pal[j % len(pal)], width=6, joint="curve")
-            for i, (x, y) in enumerate(pts):
+            pts = [(i, left + slot * (i + 0.5), y_of(values[i][j])) for i in range(n) if values[i][j] is not None]
+            run: list = []  # a missing value breaks the line (never drawn as zero, never bridged)
+            for i in range(n + 1):
+                if i < n and values[i][j] is not None:
+                    run.append((left + slot * (i + 0.5), y_of(values[i][j])))
+                    continue
+                if len(run) > 1:
+                    d.line(run, fill=pal[j % len(pal)], width=6, joint="curve")
+                run = []
+            for i, x, y in pts:
                 d.ellipse((x - 9, y - 9, x + 9, y + 9), fill=(255, 255, 255), outline=pal[j % len(pal)], width=5)
                 if k == 1 and (n <= 12):
                     t = fmt_num(values[i][j], lang)
@@ -699,18 +710,61 @@ def chart_png(spec: dict, colors: list[str], ink: str = "121A2E", muted: str = "
                         (x0 + (bw - 4) / 2 - d.textlength(t, font=f_val) / 2, y0 - 38), t, fill=_hex(ink), font=f_val
                     )
     d.line((left, y_of(max(lo, 0.0)), right, y_of(max(lo, 0.0))), fill=_hex(muted), width=2)
-    if unit:
-        d.text((left - 90, top - 6 if top > 40 else 4), unit[:12], fill=_hex(muted), font=f_lab)
+    if unit:  # the axis title, above the value labels and inside the picture
+        d.text((16, max(2, top - 40)), unit[:12], fill=_hex(muted), font=f_lab)
     out = io.BytesIO()
     im.save(out, "PNG", optimize=True)
     return out.getvalue()
 
 
-def chart_media(spec: dict, mid: str) -> Media:
+def _hbars(im, d, spec, labels, values, series, pal, lo, hi, step, top, ink, muted, hair, lang, unit) -> bytes:
+    """Horizontal bars (long labels, many categories): the labels read in full on the left, bars from zero."""
+    w, h = im.size
+    f_lab, f_val = _font(26), _font(26, bold=True)
+    lab_w = min(int(w * 0.36), max(int(d.textlength(x[:34], font=f_lab)) for x in labels) + 24)
+    left, right, bottom = lab_w + 16, w - 140, h - 30
+    n, k = len(labels), len(series)
+    slot = (bottom - top) / max(1, n)
+    lo = min(lo, 0.0)
+
+    def x_of(v):
+        return left + (v - lo) / ((hi - lo) or 1.0) * (right - left)
+
+    for i, lab in enumerate(labels):
+        t = lab if len(lab) <= 34 else lab[:33] + "…"
+        d.text((left - 16 - d.textlength(t, font=f_lab), top + slot * (i + 0.5) - 14), t, fill=_hex(ink), font=f_lab)
+        bh = slot * 0.64 / k
+        for j in range(k):
+            v = values[i][j]
+            if v is None:
+                continue
+            y0 = top + slot * i + slot * 0.18 + j * bh
+            x0, x1 = sorted((x_of(0.0), x_of(v)))
+            d.rectangle((x0, y0, x1, y0 + bh - 4), fill=pal[j % len(pal)])
+            t = fmt_num(v, lang) + (f" {unit}" if unit and k == 1 else "")
+            d.text((x1 + 10, y0 + (bh - 4) / 2 - 14), t, fill=_hex(ink), font=f_val)
+    d.line((x_of(0.0), top, x_of(0.0), bottom), fill=_hex(muted), width=2)
+    out = io.BytesIO()
+    im.save(out, "PNG", optimize=True)
+    return out.getvalue()
+
+
+def chart_media(spec: dict, mid: str, lang: str = "fr") -> Media:
     """A chart from make_chart (or a table of figures): kept as data, drawn natively in decks and as a picture in
     documents."""
-    keep = {k: spec[k] for k in ("title", "type", "columns", "rows", "unit", "source") if k in spec}
-    return Media(id=mid, kind="chart", alt=str(spec.get("title") or "")[:160], title=str(spec.get("title") or "")[:120],
+    from birds.harness import chartsense
+
+    keep = {k: spec[k] for k in ("title", "type", "columns", "rows", "unit") if k in spec}
+    # the source as a structured {label, dataset, url, licence} (an open-data series names its own and its licence;
+    # « request » is the person's figures): printed under the chart in the .pptx and in the .docx caption
+    src = chartsense.src_of(spec)
+    if src:
+        keep["src"] = src
+    keep["look"] = chartsense.look(keep)
+    if lines := chartsense.headlines(keep, lang):
+        keep["headline"] = lines[0]
+    keep["alt"] = chartsense.describe(keep, lang)
+    return Media(id=mid, kind="chart", alt=keep["alt"][:250], title=str(spec.get("title") or "")[:120],
                  spec=keep, w=16, h=9)  # fmt: skip
 
 

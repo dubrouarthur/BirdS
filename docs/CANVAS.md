@@ -43,7 +43,9 @@ méthode), `compare` (`A | B` puis les points, ou « A : » suivi de puces), `ca
 `image query="…"`, `quote` (ou `>`), `code` (ou une clôture ` ``` `), `note` / `attention` (encadrés), `notes` (notes
 de l'orateur). En tête : `image: <mots>` pour la photo de couverture. Une mise en page peut être demandée
 (`# Titre {versus}` ou `layout: étapes`) ; le harnais ne la garde que si le contenu s'y prête (§ 9). Les
-alias français sont lus (`graphique`, `frise`, `citation`, `tableau`, `chiffres`…).
+alias français sont lus (`graphique`, `frise`, `citation`, `tableau`, `chiffres`…). Un `chart` n'a jamais de
+source écrite par le modèle : la provenance, le type qui va avec les données, la phrase à retenir, la mise en page
+commune aperçu / .pptx / .docx et l'alternative texte viennent du harnais ([CHARTS.md](CHARTS.md)).
 
 **Le parseur ne plante jamais** (`dsl.parse`, essai à données aléatoires dans les tests) et liste ses réparations :
 bloc `:::` non fermé, titres numérotés (« Diapositive 3 : »), titre du deck en `#` et diapositives en `##`, « Titre : »

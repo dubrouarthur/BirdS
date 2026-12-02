@@ -804,7 +804,10 @@ def test_static_payload_budget():
     # personal-data.js, the recall cards recall.js, personal-ui.js loaded with Réglages, their strings and CSS:
     # +72.6 kB raw, 02/12/2026), merged with Studio: measured 3056001;
     # the opening card withdrawn (launch.js, launch-data.js, launch-i18n.js, launch.css, 02/12/2026): measured 3035529
-    assert total < 3039029, f"static payload is {total} bytes"
+    # charts of decks and documents (the shared layout in previews.js — range, axis, gaps, horizontal bars —, the
+    # takeaway, « Voir les données » and the narrow drawing in canvas.js / canvas.css, docs/CHARTS.md, 02/12/2026):
+    # measured 3042806
+    assert total < 3046306, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

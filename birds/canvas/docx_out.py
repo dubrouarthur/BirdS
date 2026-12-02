@@ -70,8 +70,11 @@ def outline(doc: dict) -> list[dict]:
                     "licence": m.get("licence") or "", "source": m.get("source") or ""})  # fmt: skip
             elif t == "chart":
                 fig += 1
-                out.append({"k": "figure", "n": fig, "chart": p, "caption": p.get("title") or b.get("title") or "",
-                            "credit": p.get("source") or "", "licence": "", "source": ""})  # fmt: skip
+                cap = p.get("title") or b.get("title") or ""
+                if p.get("headline"):  # the takeaway computed from the figures (chartsense), as in the canvas
+                    cap = f"{cap} — {p['headline']}" if cap else p["headline"]
+                out.append({"k": "figure", "n": fig, "chart": p, "caption": cap, "credit": p.get("source") or "",
+                            "licence": "", "source": (p.get("src") or {}).get("url") or ""})  # fmt: skip
             else:
                 out.append({"k": t, "part": p})
     notes = dsl.footnote_order(doc)
@@ -156,8 +159,10 @@ def _figure(d, item: dict, media: dict[str, Media], lang: str) -> bool:
         spec.setdefault("title", item["caption"])
         if not chart_spec_ok(spec):
             return False
+        spec["look"] = p.get("look") or {}  # the canvas's layout: same orientation and range as the preview
         data = chart_png(spec, o.chart_colors(), C.INK, C.MUTED, C.HAIR, lang)
-        m = Media(id=f"c{item['n']}", kind="chart", data=data, fmt="png", w=1600, h=820, alt=item["caption"])
+        m = Media(id=f"c{item['n']}", kind="chart", data=data, fmt="png", w=1600, h=820,
+                  alt=str(p.get("alt") or item["caption"])[:250])  # fmt: skip
         od._picture(d, m, 15.0)
     else:
         m = media.get(item["media"])

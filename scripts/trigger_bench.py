@@ -34,6 +34,7 @@ import bench_canvas_edit_pass  # noqa: E402  (✦ on a block, moves, typed undo,
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
+import bench_deck_charts  # noqa: E402  (charts in decks and documents: true, sensible, sourced, in every format)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
@@ -1687,6 +1688,12 @@ if __name__ == "__main__":
         ("chart_edits_model", bench_charts.EDITS_MODEL, [], bench_charts.edit_model_ok),
         # every other family's ask said right after a chart: never an edit of it (review of 02/12/2026)
         ("chart_edits_cross", [], chart_edits_cross_no(), bench_charts.edit_touched),
+        # charts in decks and documents (scripts/bench_deck_charts.py): true (no figure no one gave, even under a
+        # typed source), sensible (chartsense guard), source and licence in the preview, the .pptx and the .docx
+        ("deck_chart_sense", bench_deck_charts.WRITER, [], bench_deck_charts.writer_ok),
+        ("deck_chart_stats", bench_deck_charts.STATS, [], bench_deck_charts.stats_ok),
+        ("deck_chart_office", bench_deck_charts.OFFICE, [], bench_deck_charts.office_ok),
+        ("deck_chart_plan", bench_deck_charts.PLAN, [], bench_deck_charts.plan_ok),
         ("cards", CARD_YES, CARD_NO, card_kind),
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
         ("data_analysis", DATA_YES, DATA_NO, data_planned),

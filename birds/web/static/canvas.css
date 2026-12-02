@@ -713,7 +713,7 @@ ol.cv-list > li::before {
   display: block;
   inline-size: 100%;
   block-size: auto;
-  max-block-size: 30cqi;
+  max-block-size: 34cqi;
 }
 .cv-chart text {
   fill: var(--t-muted);
@@ -746,6 +746,84 @@ ol.cv-list > li::before {
   margin: 0.6cqi 0 0;
   font-size: 1.3cqi;
   color: var(--t-muted);
+}
+/* the takeaway computed from the figures, the data behind the chart (chartsense, docs/CHARTS.md) */
+.cv-chart {
+  position: relative;
+}
+.cv-chart-head {
+  margin: 0 0 0.8cqi;
+  font-size: 1.75cqi;
+  font-weight: 600;
+  color: var(--t-ink);
+}
+.cv-chart-data {
+  margin-block-start: 0.4cqi;
+  font-size: 1.25cqi;
+  color: var(--t-muted);
+}
+.cv-chart-data summary {
+  inline-size: fit-content;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.cv-chart-data summary:focus-visible {
+  outline: 2px solid var(--t-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.cv-chart-data[open] .cv-table {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 2.6cqi;
+  z-index: 2;
+  display: block;
+  max-block-size: 85%;
+  overflow: auto;
+  background: var(--t-bg, #fff);
+  color: var(--t-ink);
+  box-shadow: 0 0.4cqi 1.6cqi rgb(0 0 0 / 0.18);
+  font-size: 1.4cqi;
+}
+.cv-chart-data .cv-table th,
+.cv-chart-data .cv-table td {
+  padding: 0.5cqi 1cqi;
+  text-align: end;
+}
+.cv-chart-data .cv-table th[scope="row"],
+.cv-chart-data .cv-table thead th:first-child {
+  text-align: start;
+}
+.cv-chart svg.cv-chart-narrow {
+  display: none;
+}
+@container (max-width: 560px) {
+  .cv-chart svg.cv-chart-wide {
+    display: none;
+  }
+  .cv-chart svg.cv-chart-narrow {
+    display: block;
+  }
+}
+.cv-doc.is-narrow .cv-chart svg.cv-chart-wide {
+  display: none;
+}
+.cv-doc.is-narrow .cv-chart svg.cv-chart-narrow {
+  display: block;
+}
+.cv-a4 .cv-chart-head {
+  margin: 0 0 0.4em;
+  font-size: 0.95em;
+}
+.cv-a4 .cv-chart-data {
+  font-size: 0.8em;
+}
+.cv-a4 .cv-chart-data[open] .cv-table {
+  position: static;
+  margin-block-start: 0.5em;
+  box-shadow: none;
+  font-size: 0.85em;
 }
 .cv-table-wrap {
   overflow: auto;
@@ -2357,6 +2435,7 @@ ol.cv-list > li::before {
 .cv-a4 .cv-chart svg {
   inline-size: 100%;
   block-size: auto;
+  max-block-size: none; /* a document's figure takes the column's width (the slide's height cap is not for it) */
 }
 .cv-a4 .cv-quote p {
   font-size: 1.1em;

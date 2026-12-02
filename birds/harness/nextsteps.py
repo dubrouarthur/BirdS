@@ -835,6 +835,16 @@ DEMO_MORE = {
                 ("Switch to the Forest theme", "Switch the document to the Forest theme.", "theme!forest")],
     },
 }
+# with a chart in the deck or document, steps about it come first (docs/CHARTS.md § Présentations et documents:
+# continuity, each turn shows the new version and offers what to do with its chart)
+DEMO_CHART = {
+    "fr": [("Commente le graphique", "Ajoute sous le graphique une phrase qui en tire la conclusion.", "chart"),
+           ("Passe le graphique en barres", "Passe le graphique en barres.", "chart!line"),
+           ("Compare avec l'Allemagne", "Ajoute l'Allemagne au graphique pour comparer.", "chart!statistics")],
+    "en": [("Comment on the chart", "Add a sentence under the chart that draws its conclusion.", "chart"),
+           ("Show the chart as bars", "Show the chart as bars.", "chart!line"),
+           ("Compare with Germany", "Add Germany to the chart to compare.", "chart!statistics")],
+}
 # the block a scripted step is about (its title), and what it does
 _STEP_NEEDS = {"Mets la diapositive Contexte en trois blocs visuels.": "cards:contexte",
                "Change the Context slide into three visual blocks.": "cards:context|contexte"}  # fmt: skip
@@ -858,6 +868,13 @@ def _step_fits(prompt: str, need: str, doc: dict | None, words: str) -> bool:
     if not isinstance(doc, dict):
         return True
     need = need or _STEP_NEEDS.get(prompt, "")
+    if need.startswith("chart"):
+        charts = [p for b in doc.get("blocks") or [] for p in b.get("parts") or [] if p.get("t") == "chart"]
+        if need == "chart!line":
+            return any(c.get("type") == "line" for c in charts)
+        if need == "chart!statistics":
+            return any(c.get("origin") == "statistics" for c in charts) and "allemagne" not in _fold(words)
+        return bool(charts)
     if need.startswith("theme!"):
         return doc.get("theme") != need[6:]
     if need.startswith("cards:"):
@@ -876,5 +893,7 @@ def demo(kind: str, lang: str = "fr", doc: dict | None = None, words: str = "") 
     if doc is None and not words:
         return [{"label": a, "prompt": b} for a, b, _ in base]
     pool = base + list(DEMO_MORE[lg].get(kind, []))
+    if kind in ("deck", "doc") and isinstance(doc, dict):
+        pool = list(DEMO_CHART[lg]) + pool  # a chart shown: what to do with it first, when it fits this version
     out = [{"label": a, "prompt": b} for a, b, need in pool if _step_fits(b, need, doc, words)]
     return out[: max(len(base), 2)][:3]

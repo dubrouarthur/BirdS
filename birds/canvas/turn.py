@@ -734,6 +734,14 @@ def describe(canvas: dict | None, lang: str = "fr") -> str:
     unit = ("diapositives" if fr else "slides") if kind == "deck" else "sections"
     titles = "; ".join(str(b.get("title") or "")[:30] for b in blocks[:6] if b.get("title"))
     out = f"{head} ({len(blocks)} {unit}{' : ' + titles if titles and fr else ': ' + titles if titles else ''})"
+    # its own charts, so that the next steps name the one shown (« Passe « Chômage » en barres »)
+    own = [p for b in blocks for p in b.get("parts") or [] if p.get("t") == "chart"]
+    if own:
+        c = own[-1]
+        what = {"bar": ("barres", "bars"), "line": ("courbe", "line"), "pie": ("anneau", "doughnut")}.get(
+            c.get("type") or "bar", ("", ""))[0 if fr else 1]  # fmt: skip
+        out += (f" ; graphique « {str(c.get('title') or '')[:50]} » ({what}, {len(c.get('rows') or [])} points)" if fr
+                else f"; chart \"{str(c.get('title') or '')[:50]}\" ({what}, {len(c.get('rows') or [])} points)")  # fmt: skip
     # what the conversation holds that could go into it (« insère cette courbe dans le document »)
     charts, table = canvas.get("charts") or [], canvas.get("table")
     if charts:
