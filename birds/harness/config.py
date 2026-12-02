@@ -142,6 +142,12 @@ class Context:
     # not with a later, unrelated search of the same run (never logged)
     query_of: dict[str, str] = field(default_factory=dict)
     pages: list[dict] = field(default_factory=list)  # pages read_page read: {url, title, date, site} (source cards)
+    # web_search is allowed for this agent and configured (None: unknown, a tool called outside the agent): an empty
+    # entity lookup then words its result for the harness's own web search, else for a calm « no web » sentence
+    web_ok: bool | None = None
+    # the person Bird searched the web for itself after an empty lookup (birds/harness/person.py): the answer's final
+    # check takes out a phone number, a street address or an email the user did not write
+    person_web: str = ""
 
     @property
     def workspace(self) -> Path:

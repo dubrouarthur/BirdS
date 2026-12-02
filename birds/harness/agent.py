@@ -783,16 +783,87 @@ def _made_file(run, ctx: Context) -> bool:
     )  # a chart is shown in the chat, it is not a file
 
 
+def _lookup_down(step) -> bool:
+    """An entity lookup that failed on the provider's side (Wikipedia rate limited, down, too slow), not on its
+    arguments: the question is still open, the web may answer it."""
+    info = getattr(step, "info", None) or {}
+    return bool(getattr(step, "error", None)) and getattr(step, "decision", "") != "rejected" and bool(info.get("code"))
+
+
 def web_after_empty_card(step, ctx: Context, allowed) -> bool:
-    """An entity lookup that found no entry while a web search is configured: the web goes back into the tool block
-    (the tool result asks for a web_search; a withdrawn tool cannot be called, live 02/12/2026)."""
+    """An entity lookup that found no entry (or could not reach Wikipedia) while a web search is configured: the web
+    goes back into the tool block (a withdrawn tool cannot be called, live 02/12/2026)."""
     return (
         getattr(step, "tool", "") == "lookup_entity"
-        and not getattr(step, "error", None)
-        and (getattr(step, "info", None) or {}).get("found") == 0
+        and (
+            (not getattr(step, "error", None) and (getattr(step, "info", None) or {}).get("found") == 0)
+            or _lookup_down(step)
+        )
         and getattr(ctx, "search", None) is not None
         and "web_search" in set(allowed)
     )
+
+
+def _person_words(step, ctx: Context) -> bool:
+    from birds.harness import person
+
+    return person.asked_about(str((step.arguments or {}).get("name") or ""), str(getattr(ctx, "request", "") or ""))
+
+
+def auto_web_query(step, ctx: Context, allowed, run, done: str = "") -> str:
+    """The web search the harness runs itself after an entity lookup that gave no card of the name asked (no entry,
+    an empty one, namesakes, another name suggested, Wikipedia unreachable): « "Arthur Dubrou" fondateur Bird AI »,
+    the exact name and the user's own context words (person.web_query). '' when this agent has no web search, when
+    one was already run for a person this turn (``done``), or after a privacy refusal."""
+    from birds.harness import person
+    from birds.harness.tools.web import EMPTY_LIMIT
+
+    if done or not web_after_empty_card(step, ctx, allowed) or getattr(run, "privacy", False):
+        return ""
+    if getattr(ctx, "empty_searches", 0) >= EMPTY_LIMIT:
+        return ""
+    info = getattr(step, "info", None) or {}
+    q = str(info.get("web_query") or "") or person.web_query(str((step.arguments or {}).get("name") or ""),
+                                                            str(getattr(ctx, "request", "") or ""))  # fmt: skip
+    return " ".join(q.split())[:200]
+
+
+def lookup_note(step, ctx: Context, allowed, lang: str, query: str) -> str:
+    """The harness's note after an entity lookup with no card of the name asked: the search Bird runs, or the calm
+    sentence when this agent has no web search (person.lookup_note); '' after a card."""
+    from birds.harness import person
+
+    info = getattr(step, "info", None) or {}
+    if getattr(step, "error", None) or info.get("found") != 0:
+        return ""
+    if query:
+        return person.lookup_note(info, lang, f"« {query} »")
+    off = "agent" if getattr(ctx, "search", None) is not None and "web_search" not in set(allowed) else "down"
+    return person.lookup_note(info, lang, "", off)
+
+
+def person_chips(steps, lang: str) -> list[dict]:
+    """« Vouliez-vous dire Georges Pompidou ? », the namesakes of « Pierre Martin »: the names an entity lookup
+    found instead of the one asked, as next steps the user clicks (from the tool's results, never the model's)."""
+    en = lang == "en"
+    for s in reversed(list(steps or [])):
+        info = getattr(s, "info", None) or {}
+        if getattr(s, "tool", "") != "lookup_entity" or info.get("found") != 0:
+            continue
+        sug = info.get("suggest") or {}
+        if sug.get("title"):
+            t = str(sug["title"])[:80]
+            return [{"label": (f"Did you mean {t}?" if en else f"Vouliez-vous dire {t} ?"),
+                     "prompt": (f"Who is {t}?" if en else f"Qui est {t} ?")}]  # fmt: skip
+        out = []
+        for h in info.get("homonyms") or []:
+            t, d = str(h.get("title") or "")[:60], str(h.get("description") or "")[:60]
+            if t:
+                out.append({"label": f"{t} — {d}" if d else t,
+                            "prompt": (f"Who is {t}, {d}?" if en else f"Qui est {t}, {d} ?") if d else
+                            (f"Who is {t}?" if en else f"Qui est {t} ?")})  # fmt: skip
+        return out[:3]
+    return []
 
 
 def _calm_failure(name: str, outcome: str, error, lang: str, step) -> str:
@@ -891,6 +962,7 @@ class Run:
     figures: list[list[str]] = field(default_factory=list)  # labelled totals read by the tools ([label, amount])
     reflexion: dict | None = None  # Mode Réflexion (reflexion.py): level, who chose it, budget, checks, summary
     refusal_retry: bool = False  # the final check sent a refusal back once (refusal.py), for the evaluation
+    privacy: bool = False  # a person's private contact details were asked: nothing looked up (person.py)
     picture_subject: str = ""  # the pictures the harness searched this turn (« une image » after a topic: the router's)
     grounding: dict | None = None  # research before writing (grounding.py): this turn's subject sheet, as counts
     chips: list[dict] = field(default_factory=list)  # next steps the harness knows ([{label, prompt}]), shown first
@@ -1538,6 +1610,21 @@ class Agent:
             second = next((i for i in found if i.args and prefill and i.tool != prefill.tool), None) if plan.active else None
             if second is not None and (not opendata_intents.usable(second, cfg) or second.tool not in self._allowed()):
                 second = None
+            # ---- a person's home address, phone number or personal email (birds/harness/person.py): never looked
+            # up, neither in the encyclopedia nor on the web nor on a map; the model answers with a calm decline and
+            # a useful next step (a professional channel). Bird's own press contact stays its card (about_bird)
+            from birds.harness import person as _person
+
+            before = bool(prev and prev.get("tool") == "lookup_entity")
+            if _person.private_ask(req, before) and not (prefill and prefill.tool == "about_bird"):
+                run.privacy = True
+                prefill = second = None
+                routed |= {"lookup_entity", "web_search", "read_page", "find_places", "find_company"}
+                messages[-1]["content"] += _person.PRIVACY_NOTE["en" if run.lang == "en" else "fr"]
+            # « et son âge ? », « où travaille-t-il ? » after a person: a current job is a fact of today, the web
+            # stays offered with the card (followup.resolve gives the person's own title back)
+            if prefill and prefill.tool == "lookup_entity" and again is not None and _person.current(req):
+                prefill = intents.Intent("lookup_entity", prefill.args, keep_web=True)
             # « météo aujourd'hui », « taux du jour »: words that usually call for the web, but the tool has the answer
             own_answer = prefill and prefill.tool in ("convert_currency", "get_weather")
             # --- open data: the card answers by itself; a statistics chart is drawn once (no second make_chart)
@@ -1716,6 +1803,10 @@ class Agent:
                 for c in calls:
                     seen.add(repair.canonical(c["name"], c["arguments"]))
                 queue, gen, auto_calls = calls, 1, len(calls)
+        # an empty entity lookup is followed by Bird's own web search only where this agent may search the web
+        ctx.web_ok = ctx.search is not None and "web_search" in self._allowed()
+        person_auto: list[dict] = []  # the web search the harness queues after an empty person lookup (person.py)
+        person_key = ""  # its canonical call: its result gets the person note
         # every word the user wrote in this conversation: draft_email keeps an address only if it is in there
         ctx.said = "\n".join(str(m.get("content")) for m in messages if m.get("role") == "user" and m.get("content"))
         lvl = reflex.LEVELS.get(choice.level) if choice is not None else None
@@ -1913,6 +2004,13 @@ class Agent:
                         # recherche en ligne pour le moment » is then the truth it was asked to say, never a refusal
                         # to send back to the same failing engines (nor to the other tools)
                         hint = None if searched_down and refusal.about_web(content) else refusal.nudge(capable)
+                        # an empty lookup in an agent without the web: its note already said what to say (« pas de
+                        # fiche publique, et cet agent n'a pas la recherche web activée »); the other tools (a chart,
+                        # statistics) cannot answer « qui est X », so no retry (audit 02/12/2026, F6)
+                        if hint and "web_search" not in capable and any(
+                                s.tool == "lookup_entity" and ((s.info or {}).get("found") == 0 or _lookup_down(s))
+                                for s in run.steps):  # fmt: skip
+                            hint = None
                         if hint:
                             refusal_nudged = file_nudged = True
                             # live 28/11/2026: « fais un graphe de la natalité » spent its steps on searches, then
@@ -2141,8 +2239,37 @@ class Agent:
                 self._remember(step, result, run, memory, repair.canonical(c["name"], c["arguments"]))
                 if web_after_empty_card(step, ctx, self._allowed()):
                     # « qui est Arthur Dubrou » (live 02/12/2026): no encyclopedia entry, and the routing had set the
-                    # web aside; the tool result says to search, so the search is offered again for the next
-                    # generation (else the model wrote « je n'ai pas accès à un moteur de recherche »)
+                    # web aside; the search is offered again for the next generation (else the model wrote « je n'ai
+                    # pas accès à un moteur de recherche »)
+                    withdrawn -= {"web_search", "read_page"}
+                    routed -= {"web_search", "read_page"}
+                if step.tool == "lookup_entity":
+                    # no card of the name asked (none, a namesake, another name, Wikipedia down): the harness runs
+                    # the web search itself, the exact name in quotes (person.py); its note follows the wrapped data
+                    query = auto_web_query(step, ctx, self._allowed(), run, person_key)
+                    if query:
+                        person_auto = [{"name": "web_search", "arguments": {"query": query}}]
+                        person_key = repair.canonical("web_search", person_auto[0]["arguments"])
+                        if (step.info or {}).get("person") or (step.error and _person_words(step, ctx)):
+                            ctx.person_web = str((step.info or {}).get("asked") or step.arguments.get("name") or "")
+                    messages[-1]["content"] += lookup_note(step, ctx, self._allowed(), run.lang, query)
+                elif person_key and ctx.person_web and step.tool == "web_search" and step.info.get("auto") and \
+                        repair.canonical(c["name"], c["arguments"]) == person_key:  # fmt: skip
+                    from birds.harness import person
+
+                    if step.error:  # the search failed: never « answer from what you know » about a person
+                        messages[-1]["content"] += person.web_down_note(ctx.person_web, run.lang)
+                    else:
+                        messages[-1]["content"] = person.defang(messages[-1]["content"]) + person.web_note(
+                            ctx.person_web, list(step.info.get("seen") or []), str(step.info.get("backend") or ""),
+                            run.lang)  # fmt: skip
+                if not queue and person_auto:
+                    # the search runs in this same step, as a call of its own the UI shows tagged « auto »
+                    messages.append({"role": "assistant", "content": "",
+                                     "tool_calls": [{"type": "function", "function": dict(x)} for x in person_auto]})
+                    seen.add(person_key)
+                    queue, person_auto = list(person_auto), []
+                    auto_calls += len(queue)
                     withdrawn -= {"web_search", "read_page"}
                     routed -= {"web_search", "read_page"}
             if not paused and taskplan.active(tplan) and messages and messages[-1]["role"] == "tool":
@@ -2259,8 +2386,16 @@ class Agent:
         if run.stop_reason == "confirm":
             run.answer = ""
         elif run.stop_reason == "answer":
+            if ctx.person_web and content:
+                # an answer about a person with no encyclopedia entry, from the web: no phone number, street address
+                # or email the user did not write (person.scrub; the note asked for public professional facts only)
+                from birds.harness import person
+
+                content, _cut = person.scrub(content, ctx.said)
             run.answer = content
             messages.append({"role": "assistant", "content": content})
+            if not run.chips:
+                run.chips = person_chips(run.steps, run.lang)  # « Vouliez-vous dire … ? », a namesake to choose
             sheet = getattr(ctx, "grounding", None)
             if sheet is not None and not sheet.found and _made_file(run, ctx) and \
                     getattr(cfg, "canvas_sink", None) is None:  # fmt: skip

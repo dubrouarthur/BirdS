@@ -118,7 +118,7 @@ def test_no_entry_without_web_search_says_so_calmly_never_no_search_engine(monke
     for lang in ("fr", "en"):
         ctx = _ctx(lang)
         out = entity.lookup_entity({"name": "Zorglub Martin"}, ctx)
-        assert ctx.step_info == {"found": 0}
+        assert ctx.step_info["found"] == 0 and ctx.step_info["asked"] == "Zorglub Martin"
         assert ("n'est pas disponible pour le moment" in out) if lang == "fr" else ("not available right now" in out)
         assert "web_search" not in out  # no tool named that this deployment does not offer
 

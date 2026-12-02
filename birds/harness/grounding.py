@@ -445,7 +445,12 @@ def build(tool, choice: Choice, lang: str = "fr", *, full: bool = False, budget_
         title = str(w.get("title") or "")
         desc = _descriptor(words, choice.subject)
         about = _fold_words(f"{w.get('description', '')} {w.get('extract', '')}")
-        if not _names_it(title, choice.subject) or (desc and not desc & about):
+        from birds.harness import person
+
+        # a person's card: every word of her name in the subject, whole (« Sophie Bernard » is not « Sophie
+        # Bernardi », « Jean Dupontel » not « Jean Dupont »: the 5-letter prefix rule is for typos of things)
+        namesake = w.get("kind") == "human" and not person.names_it(person.bare(title), choice.subject)
+        if namesake or not _names_it(title, choice.subject) or (desc and not desc & about):
             sh.ambiguous = title  # a namesake (« Mercure (planète) » for « Mercure de France »): never its facts
         else:
             sh.widget, sh.qid = w, str(w.get("qid") or "")

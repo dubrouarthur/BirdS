@@ -345,7 +345,8 @@ def _spelled(ctx, name: str, lang: str) -> str:
     suggestion = str((q.get("searchinfo") or {}).get("suggestion") or "")
     for cand in ([suggestion] if suggestion else []) + found:
         if cand and _close(name, cand):
-            return cand
+            # the suggestion is lowercase (« sophie bernard »): the article's own title when a result is that page
+            return next((f for f in found if _fold(f) == _fold(cand)), cand)
     return ""
 
 
@@ -361,7 +362,99 @@ def lookup_entity(args: dict, ctx) -> str:
         raise
 
 
+# a Wikidata item that is a name, not a person or a thing (« Dubrou (nom de famille) », « Arthur (prénom) »)
+_NOT_AN_ENTRY = re.compile(r"homonymie|disambiguation|Wikimedia|nom de famille|family name|patronyme|surname|"
+                           r"pr[ée]nom|given name|first name|anthroponym", re.I)  # fmt: skip
+
+
+def _word(w: str) -> str:
+    return w.split("'")[-1].split("’")[-1]
+
+
+def _asked(name: str, ctx) -> str:
+    """The user's own spelling of ``name`` (« georges pompidoo » when the model wrote « Georges Pompidou »): each
+    word of the name read back from the request, else the name itself."""
+    from birds.harness.opendata_route import near_twin
+
+    words = [_word(w) for w in re.findall(r"[\w'’-]+", str(getattr(ctx, "request", "") or "")) if len(_word(w)) >= 2]
+    out = []
+    for nw in name.split():
+        f = _fold(nw)
+        hit = next((w for w in words if _fold(w) == f), None) or next(
+            (w for w in words if near_twin(f, _fold(w))), None)  # fmt: skip
+        if hit is None:
+            return name
+        out.append(hit)
+    return " ".join(out) or name
+
+
+def _desc(h: dict) -> str:
+    return http.clean(str(h.get("description") or ""), 120)
+
+
+def _miss(ctx, lang: str, name: str, asked: str, *, suggest: dict | None = None, homonyms: list | None = None,
+          person_like: bool = False, empty: bool = False) -> str:
+    """No card of the name asked: the step says why (for the harness's own web search, the chips and the UI), the
+    text says what was found, as data. What to do next is the harness's note, never written here when the web is on
+    (this text is wrapped as external data: an instruction in it is one « not to follow »)."""
+    from birds.harness import person
+
+    request = str(getattr(ctx, "request", "") or "")
+    who = bool(person_like or person.asked_about(asked, request))
+    info: dict = {"found": 0, "name": name, "asked": asked, "person": who,
+                  "web_query": person.web_query(asked, request, quoted=who)}  # fmt: skip
+    from . import about
+
+    own = about.near(asked) if not homonyms else ""
+    if own:  # « Arthur Dubroux »: Bird's own founder is the likelier one; Wikipedia's look-alike is not offered
+        title, desc = about.SUBJECTS[own]["en" if lang == "en" else "fr"]
+        suggest = {"title": title, "description": desc, "first_party": True}
+    if suggest:
+        info["suggest"] = suggest
+    if homonyms:
+        info["homonyms"] = homonyms[:4]
+    ctx.step_info = info
+    flag = getattr(ctx, "web_ok", None)
+    web_ok = getattr(ctx, "search", None) is not None if flag is None else bool(flag)
+    en = lang == "en"
+    if homonyms:
+        listed = "; ".join(f"{h['title']}" + (f" ({h['description']})" if h.get("description") else "")
+                           for h in homonyms[:4])  # fmt: skip
+        head = (f"Several entries bear the name '{asked}': {listed}." if en else
+                f"Plusieurs fiches portent le nom « {asked} » : {listed}.")  # fmt: skip
+    elif suggest:
+        d = f" ({suggest['description']})" if suggest.get("description") else ""
+        head = (f"No Wikipedia or Wikidata entry for '{asked}'. The closest entry is a different name, "
+                f"'{suggest['title']}'{d}: not necessarily the same person." if en else
+                f"Aucune fiche Wikipédia ou Wikidata pour « {asked} ». L'entrée la plus proche porte un autre nom, "
+                f"« {suggest['title']} »{d} : ce n'est pas forcément la même personne.")  # fmt: skip
+    elif empty:
+        head = f"The entry for '{asked}' is empty." if en else f"La fiche de « {asked} » est vide."
+    else:
+        head = (f"No Wikipedia or Wikidata entry for '{asked}'." if en else
+                f"Aucune fiche Wikipédia ou Wikidata pour « {asked} ».")  # fmt: skip
+    if web_ok:
+        return head
+    # no web search for this turn: say so calmly and accurately (never « je n'ai pas accès à un moteur de
+    # recherche », a self-deprecation), and offer what Bird can do with more context
+    agent_off = flag is False and getattr(ctx, "search", None) is not None  # configured, not for this agent
+    if en:
+        why = "web search is not turned on for this agent" if agent_off else "web search is not available right now"
+        return (f"{head} Say so calmly in one sentence (\"I found no public entry for {asked}, and {why}.\"), "
+                "without saying you have no access to a search engine; then offer a useful next step: with some "
+                "context (company, field, town) you can look up their company in the business register or help "
+                "write a message; invent nothing.")  # fmt: skip
+    why = "cet agent n'a pas la recherche web activée" if agent_off else \
+        "la recherche web n'est pas disponible pour le moment"  # fmt: skip
+    return (f"{head} Dis-le simplement et calmement, en une phrase (« Je n'ai pas trouvé de fiche publique sur "
+            f"{asked}, et {why}. »), sans dire que tu n'as pas accès à un moteur de recherche ; puis propose une "
+            "suite utile : avec un contexte (entreprise, domaine, ville), tu peux chercher sa société dans le "
+            "registre des entreprises ou l'aider à rédiger un message ; n'invente rien.")  # fmt: skip
+
+
 def _lookup(args: dict, ctx) -> str:
+    from birds.harness import person
+
     lang = http.lang_of(ctx)
     name = " ".join(str(args.get("name") or "").split())[:80]
     if len(name) < 2:
@@ -371,44 +464,53 @@ def _lookup(args: dict, ctx) -> str:
     own = about.match(name)
     if own:
         return about.result(own, lang, ctx)
+    # the user's own spelling: for a person, a name the model or Wikipedia corrected is a suggestion, never her card
+    asked = _asked(name, ctx)
+    request = str(getattr(ctx, "request", "") or "")
+    shaped = person.person_shaped(name) or person.asked_about(asked, request)
+    words = person.context_words(request, asked)
     summary = _summary(ctx, name, lang)
     hits: list[dict] = []
+    corrected = False  # the title came from a spelling suggestion or from a hit that is not the name asked
     if not _usable(summary):
-        hits = [h for h in _search(ctx, name, lang) if not re.search(r"homonymie|disambiguation|Wikimedia",
-                                                                       str(h.get("description", "")), re.I)]  # fmt: skip
-        # no hit, or a hit that is not the name asked (« victor hugot » matched a surname item): Wikipedia's spelling
-        said = [str((h.get("match") or {}).get("text") or h.get("label") or "") for h in hits[:1]]
-        same = bool(said) and _fold(said[0]) == _fold(name)  # wbsearchentities matched this very label or alias
-        fixed = "" if same else _spelled(ctx, name, lang)
-        if fixed:  # a typo: the card of the name Wikipedia suggests (the card shows its real title)
-            summary = _summary(ctx, fixed, lang)
+        disamb = bool(summary) and summary.get("type") == "disambiguation"
+        if disamb and person.first_name_only(name):  # « Arthur » alone: whose? never the legendary king's card
+            return _miss(ctx, lang, name, asked, person_like=True)
+        hits = [h for h in _search(ctx, name, lang) if not _NOT_AN_ENTRY.search(str(h.get("description", "")))]
+        said = [str((h.get("match") or {}).get("text") or h.get("label") or "") for h in hits]
+        exact = [h for h, s in zip(hits, said, strict=True)
+                 if _fold(s) == _fold(name) or _fold(str(h.get("label") or "")) == _fold(name)]  # fmt: skip
+        if len(exact) >= 2 and (shaped or disamb):
+            # namesakes (« Pierre Martin »): the user's own context words pick one (« le footballeur »), else the
+            # user is asked which; never the first hit taken silently
+            want = set(_fold(" ".join(words)).split())
+            fit = [h for h in exact if want & set(_fold(_desc(h)).split())]
+            if len(fit) == 1:
+                exact = fit
+            else:
+                return _miss(ctx, lang, name, asked, person_like=True, homonyms=[
+                    {"title": str(h.get("label") or name), "description": _desc(h)} for h in exact])  # fmt: skip
+        if exact:
+            hits = exact[:1]
+        else:
+            near = next((h for h, s in zip(hits, said, strict=True) if _close(name, s)), None)
+            if shaped:
+                hits = []  # « Jean Dupontel » for « Jean Dupont » (a prefix match): another person, never her card
+            # no hit, or a hit that is not the name asked (« victor hugot » matched a surname item): Wikipedia's
+            # spelling suggestion
+            fixed = _spelled(ctx, name, lang)
+            if shaped and near and not fixed and not person.same_name(asked, str(near.get("label") or "")):
+                return _miss(ctx, lang, name, asked, person_like=True,
+                             suggest={"title": str(near.get("label") or ""), "description": _desc(near)})  # fmt: skip
+            if fixed:
+                # a typo (« airbuss », « Louis Vuiton »): the page Wikipedia suggests; whether it is a person is read
+                # on Wikidata below (a person's card under another name is a suggestion; a company keeps its card)
+                summary, corrected = _summary(ctx, fixed, lang), True
+                if shaped and not _usable(summary):  # no page behind the suggestion: no dead-end chip either
+                    return _miss(ctx, lang, name, asked, person_like=True)
     if not _usable(summary):
         if not hits:
-            ctx.step_info = {"found": 0}
-            if getattr(ctx, "search", None) is not None:
-                # no encyclopedia entry is not the end of the question (« qui est Arthur Dubrou », live 02/12/2026):
-                # the web may know this person, company or thing; the model searches, then answers from what it read
-                return (f"Aucune fiche Wikipédia ou Wikidata pour « {name} ». Ce n'est pas une réponse : appelle "
-                        f"maintenant web_search avec « {name} » (et le contexte de la question), puis réponds d'après "
-                        "les résultats en citant [n]. Si rien de fiable n'en sort, dis-le ; n'invente rien."
-                        if lang == "fr" else
-                        f"No Wikipedia or Wikidata entry for '{name}'. That is not an answer: call web_search now with "
-                        f"'{name}' (and the question's context), then answer from the results, citing [n]. If nothing "
-                        "reliable comes up, say so; invent nothing.")  # fmt: skip
-            # no search backend in this deployment: say so calmly and accurately (never « je n'ai pas accès à un
-            # moteur de recherche », a self-deprecation), and offer what Bird can do with more context
-            return (f"Aucune fiche Wikipédia ou Wikidata pour « {name} », et la recherche web n'est pas disponible "
-                    "pour le moment. Dis-le simplement et calmement, en une phrase (« Je n'ai pas trouvé de fiche "
-                    f"publique sur {name}, et la recherche web n'est pas disponible pour le moment. »), sans dire que "
-                    "tu n'as pas accès à un moteur de recherche ; puis propose une suite utile : avec un contexte "
-                    "(entreprise, domaine, ville), tu peux chercher sa société dans le registre des entreprises ou "
-                    "l'aider à rédiger un message ; n'invente rien."
-                    if lang == "fr" else
-                    f"No Wikipedia or Wikidata entry for '{name}', and web search is not available right now. Say so "
-                    f"calmly in one sentence (\"I found no public entry for {name}, and web search is not available "
-                    "right now.\"), without saying you have no access to a search engine; then offer a useful next "
-                    "step: with some context (company, field, town) you can look up their company in the business "
-                    "register or help write a message; invent nothing.")  # fmt: skip
+            return _miss(ctx, lang, name, asked)
         qid = str(hits[0]["id"])
         ent = _entities(ctx, [qid], "claims|labels|descriptions|sitelinks", lang).get(qid) or {}
         site = (ent.get("sitelinks") or {}).get(f"{lang}wiki") or {}
@@ -421,6 +523,16 @@ def _lookup(args: dict, ctx) -> str:
             ent = _entities(ctx, [qid], "claims|labels|descriptions", lang).get(qid) or {}
         except ToolError:  # Wikidata busy (429) or down: the Wikipedia summary alone still makes a card
             ent = {}
+    title = str(summary.get("title") or name)
+    human = _kind(ent) == "human" if ent else shaped
+    # the name asked reached this page by itself (Wikipedia's own redirect: « Einstein » → « Albert Einstein »), or
+    # it was changed on the way (a spelling suggestion, the model's correction of the user's words)
+    changed = corrected or not person.same_name(asked, name)
+    if human and changed and not person.same_name(asked, title):
+        # a person: a different name (Wikipedia's suggestion, the model's correction, a near hit) is a suggestion,
+        # never the card of the answer (live 02/12/2026: « Arthur Dubrou » became « arthur du roi »)
+        return _miss(ctx, lang, name, asked, person_like=True,
+                     suggest={"title": title, "description": http.clean(summary.get("description"), 120)})  # fmt: skip
     kind = _kind(ent) if ent else "other"
     ids = []
     for prop, *_rest in FACTS[kind]:
@@ -448,19 +560,19 @@ def _lookup(args: dict, ctx) -> str:
                    "url": page or wd_url},
         "license": WP_LICENSE, "data_license": WD_LICENSE,
     }  # fmt: skip
-    if not (extract or facts):
-        ctx.step_info = {"found": 0}
-        return (f"La fiche de « {name} » est vide. Dis-le ; n'invente rien." if lang == "fr"
-                else f"The entry for '{name}' is empty. Say so; invent nothing.")  # fmt: skip
+    if not (extract or facts):  # an empty entry answers nothing: the same way as no entry (the web)
+        return _miss(ctx, lang, name, _asked(name, ctx), person_like=kind == "human", empty=True)
     ctx.step_info = {"widget": w, "label": "Wikipédia / Wikidata", "found": 1}
     n_src = http.cite(ctx, page or wd_url)
     lines = "; ".join(f"{f['label']} : {f['value']}" + (f" ({f['date']})" if f["date"] else "") for f in facts)
     if lang == "fr":
-        return (f"Fiche « {w['title']} »" + (f" — {w['description']}" if w["description"] else "") + f". Résumé "
-                f"Wikipédia : {extract}" + (f"\nFaits Wikidata : {lines}." if lines else "") + "\nUne fiche est "
+        return (f"Fiche « {w['title']} »" + (f" — {w['description']}" if w["description"] else "") + "."
+                + (f" Résumé Wikipédia : {extract}" if extract else "")
+                + (f"\nFaits Wikidata : {lines}." if lines else "") + "\nUne fiche est "
                 "affichée sous ta réponse (résumé, image, faits, sources) : réponds en 2 ou 3 phrases à partir de ces "
                 f"éléments seulement, sans tout recopier. Source à citer : [{n_src}].")  # fmt: skip
-    return (f"Entry '{w['title']}'" + (f" — {w['description']}" if w["description"] else "") + f". Wikipedia "
-            f"summary: {extract}" + (f"\nWikidata facts: {lines}." if lines else "") + "\nA card is shown under your "
+    return (f"Entry '{w['title']}'" + (f" — {w['description']}" if w["description"] else "") + "."
+            + (f" Wikipedia summary: {extract}" if extract else "")
+            + (f"\nWikidata facts: {lines}." if lines else "") + "\nA card is shown under your "
             "answer (summary, picture, facts, sources): answer in 2 or 3 sentences from these facts only, without "
             f"copying everything. Source to cite: [{n_src}].")  # fmt: skip
