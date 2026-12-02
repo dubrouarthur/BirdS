@@ -39,6 +39,9 @@ Ce que le dépôt contient pour cela :
 | `BIRD_ACCESS_CODE`                                                      | conseillé sur une adresse publique          | `un-code-a-partager`                                     | Code demandé une fois dans l'interface pour utiliser le modèle (pas la démo).                                                       |
 | `BIRD_ADMIN_CODE`                                                       | facultatif                                  | `un-code-long-et-prive`                                  | Ouvre `GET /api/health/full` (en-tête `X-Bird-Admin`) : modèle servi, backend, hôtes, moteurs de recherche. Sans lui, la route répond 404 ; `/api/health` reste public et ne dit rien de l'infrastructure. |
 | `BIRD_SEARXNG_URL`                                                      | non                                         | `https://searx.exemple.org`                              | Moteur SearXNG (format JSON activé). **Prioritaire** sur tous les autres moteurs (voir § 2 bis).                                    |
+| `BIRD_SEARXNG_URL_2`, `BIRD_SEARXNG_URL_3` (ou `BIRD_SEARXNG_URLS`) | non | `https://searx-2.exemple.org` | Autres instances SearXNG : Bird fait tourner l'instance de tête et lance la suivante si la première est lente ou faible (docs/SEARCH.md). |
+| `BIRD_SEARXNG_KEY` | non | (secret) | Clé de la porte devant SearXNG (`deploy/searxng-gate`), envoyée dans `X-Bird-Search-Key`. Jamais journalisée. |
+| `BIRD_SEARCH_BUDGET_S` | non | `9` | Budget de temps d'une recherche web, tous moteurs compris (2 à 30 s). |
 | `BIRD_BRAVE_API_KEY`                                                    | non                                         | `BSA…`                                                   | Clé de l'API Brave Search, utilisée si SearXNG n'est pas configuré. Jamais renvoyée au navigateur ni journalisée.                  |
 | `BIRD_TAVILY_API_KEY`                                                   | non                                         | `tvly-…`                                                 | Clé Tavily, utilisée si ni SearXNG ni Brave ne sont configurés.                                                                     |
 | `BIRD_SEARCH_DEFAULT`                                                   | non                                         | `none`                                                   | Par défaut `wikipedia` : sans clé, la recherche passe par l'API de Wikipédia. `none` masque l'outil de recherche.                   |
@@ -92,13 +95,31 @@ Ce que le dépôt contient pour cela :
 | 3 | Tavily | `BIRD_TAVILY_API_KEY` | API pensée pour les agents, extraits déjà nettoyés | Compte et crédits ; un service de plus entre vous et le web |
 | 4 | Wikipédia (défaut) | aucune | Aucun compte, aucune clé, usage serveur prévu par Wikimedia | Encyclopédique : bon pour les faits, définitions, organisations ; **mauvais pour l'actualité, les prix, les taux** |
 
-- Wikipédia est interrogée en français ou en anglais selon la langue de la conversation, par l'API officielle (`/w/api.php`, recherche plein texte + introduction des pages, en une seule requête). Wikimedia exige un User-Agent descriptif avec un contact (<https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy>) et limite les clients non authentifiés (<https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits>) : Bird envoie `BirdAssistant/0.3 (bot; small work assistant; <BIRD_CONTACT>)`, respecte `Retry-After` (une seule relance courte) et n'envoie qu'une requête par recherche.
-- Wikipédia résiste aux limites de débit (règles Wikimedia 2026 : User-Agent avec contact, 3 requêtes simultanées au plus, `Retry-After` respecté) : quand l'API Action répond 429, 403 ou 503, Bird interroge l'API REST (limitée séparément), puis Wikimedia Enterprise si configuré ; un `Retry-After` de 3 s au plus est attendu une fois, un plus long met l'API de côté jusque-là. Les réponses sont gardées 6 h (recherche) ou 24 h (fiches). Sinon, l'étape dit « Wikipédia limite les requêtes, réessayez dans une minute ». Mesures : `docs/measures/wikipedia-resilience-2026-11-29.md`.
-- Un moteur à clé qui échoue (quota épuisé, clé refusée, panne) **bascule automatiquement sur Wikipédia** pour cette recherche ; l'étape l'affiche (« Brave Search indisponible : résultats de Wikipédia »). Avec `BIRD_SEARCH_DEFAULT=none`, pas de bascule : l'étape affiche l'erreur (« Quota de recherche atteint »).
-- Brave : code 429 avec `X-RateLimit-Remaining` mensuel à 0 → « quota de recherche atteint » ; 429 sur la fenêtre d'une seconde → une relance après le délai indiqué ; 401/403 → « clé refusée ». Seules les requêtes réussies sont décomptées par Brave (<https://api-dashboard.search.brave.com/documentation/guides/rate-limiting>).
-- Ajouter SearXNG plus tard ne demande rien d'autre que `BIRD_SEARXNG_URL` : il passe devant Brave au déploiement suivant.
-- L'interface dit quel moteur a répondu (badge « Wikipédia » / « Brave Search » sur l'étape, et Réglages → Outils disponibles).
-- Les garde-fous de `read_page` ne changent pas (adresses publiques seulement, DNS épinglé, 2 Mo, délais). Les moteurs, eux, sont appelés à une adresse fixée par l'exploitant.
+- **Architecture, budgets, secours, diagnostic et redéploiement de SearXNG : `docs/SEARCH.md`.** En bref : un budget de
+  9 s pour toute la recherche, deux instances SearXNG « hedged » puis Brave puis Wikipédia ; une réponse faible
+  (moins de 3 résultats, un seul domaine, hors sujet) est fusionnée avec le moteur suivant (RRF) au lieu d'être
+  passée telle quelle ; un moteur qui échoue deux fois est mis de côté 120 s (ou son `Retry-After`) ; chaque étape est
+  tracée (« SearXNG (blocage) → Brave Search (quota) → Wikipédia ») ; les résultats sont gardés 20 min en mémoire.
+- Le modèle choisit la fraîcheur (`recency` : day, week, month, year) et peut donner une seconde formulation
+  (`alt_query`) ; la langue et le pays sont transmis à chaque moteur (`fr-FR`, `country=FR`, `ui_lang`).
+- Wikipédia : API Action, puis API REST sur **toute** panne (429/403/5xx, délai, page HTML, `maxlag`), puis Wikimedia
+  Enterprise pour un titre (donné par `opensearch`). Règles Wikimedia 2026 respectées : User-Agent avec contact,
+  3 requêtes simultanées au plus, `Retry-After` respecté, jamais de répartition sur plusieurs User-Agent. Mesures :
+  `docs/measures/wikipedia-resilience-2026-11-29.md`, `docs/measures/search-2026-12-02.md`.
+- Brave : pays, langue d'interface et fraîcheur transmis ; 429 mensuel → « quota » et Brave mis de côté jusqu'à la
+  remise à zéro ; 429 par seconde → une relance seulement s'il reste du budget ; 401/403 → « clé refusée ». L'offre
+  gratuite a été remplacée en février 2026 par un crédit mensuel de 5 $ (environ 1 000 requêtes), avec attribution
+  exigée : Brave n'est appelé que quand SearXNG est faible ou en panne.
+- **CGU** : scraper Google, Bing, Qwant ou Yahoo, même à travers SearXNG, est contraire à leurs conditions
+  d'utilisation : un risque commercial pour un produit. La voie durable est sous licence : API Brave, Staan (index
+  Qwant/Ecosia, API en libre-service, à évaluer comme moteur français principal), API Mojeek, Marginalia ; pour les
+  faits publics français, data.gouv et recherche-entreprises (déjà dans les outils open data). Jamais de solveur de
+  CAPTCHA, de proxys « gris » ni de rotation de User-Agent.
+- Production au 02/12/2026 : ni Tavily ni Kiwix ne sont configurés ; la chaîne réelle est SearXNG (×2) → Brave →
+  Wikipédia (+ Enterprise).
+- L'interface dit quel moteur a répondu (badge sur l'étape, trace dans son détail, Réglages → Outils disponibles).
+- Les garde-fous de `read_page` ne changent pas (adresses publiques seulement, DNS épinglé, 2 Mo, délais) ; il lit
+  aussi les PDF (8 Mo, 30 pages, sans OCR). Les moteurs, eux, sont appelés à une adresse fixée par l'exploitant.
 
 ## 3. Brancher un Inference Endpoint Hugging Face
 

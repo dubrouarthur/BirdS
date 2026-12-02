@@ -218,4 +218,10 @@ Format : nom — pourquoi — source — effort.
   donne aujourd'hui le matériel, l'énergie d'entraînement et des formules d'auto-dénigrement (« Bird sait qu'il est
   petit »), contraires aux règles du projet. Avec l'accord du propriétaire.
 
+- Recherche web (02/12/2026, `docs/SEARCH.md`, `docs/measures/search-2026-12-02.md`) : fait — deux instances SearXNG
+  « hedged », budget de 9 s, disjoncteurs, fusion RRF des réponses faibles, fraîcheur décidée par le modèle, PDF et
+  encodages dans `read_page`. Reste : redéployer SearXNG et sa porte (étapes dans `docs/SEARCH.md`), enregistrer les
+  cassettes réelles (`scripts/search_record.py`), mesurer `recency` sur le modèle après le prochain entraînement,
+  évaluer Staan (index européen sous licence) comme moteur français principal.
+
 Références : `docs/research/competitors-2026-11.md`.
