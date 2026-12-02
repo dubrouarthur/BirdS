@@ -235,7 +235,7 @@ def test_describe_change_names_a_shortened_section_and_a_translation():
     new = dsl.clone(base)
     new["blocks"][1]["parts"][0]["items"] = ["un point"]
     said, label = turn.describe_change(base, new, "fr")
-    assert said.startswith("Section 2 « Objectifs » raccourcie (3 → 1 points)") and label
+    assert said.startswith("Section 2 « Objectifs » raccourcie (3 → 1 point)") and label
     en = dsl.clone(base)
     en["lang"] = "en"
     assert "traduit en anglais" in turn.describe_change(base, en, "fr")[0]
@@ -280,6 +280,16 @@ def test_undo_emits_a_restore_and_names_the_version(client):
     assert "Version 2 restored" in _answer(evs)
 
 
+def test_undo_from_an_older_version_numbers_the_copy_after_the_newest():
+    # v2 of 4 is shown: « annule » restores v1, and the browser numbers the copy v5 (after its newest), never v3
+    deck = dsl.parse("# A\n- a\n# B\n- b\n", "deck", "fr")
+    cv = _canvas(deck, version=2, versions=[{"n": k, "label": ""} for k in (1, 2, 3, 4)])
+    from birds.web.canvas_web import canvas_in
+
+    p = turn.plan("annule", canvas_in(cv), "fr")
+    assert p.mode == "restore" and p.ops[0] == {"op": "restore", "to": 1, "next": 5}
+
+
 # ------------------------------------------------------------------ moves
 
 
@@ -317,6 +327,26 @@ def test_a_translation_sets_the_language_and_says_so():
     assert new["lang"] == "en" and "traduite en anglais" in said and label == "Traduction en anglais"
     assert intents.translate_to("translate it into French") == "fr"
     assert intents.translate_to("traduis en espagnol") is None
+
+
+@pytest.mark.parametrize("target", [None, "b2"])
+def test_a_partial_translation_keeps_the_language_and_claims_no_translation(target):
+    # « réécris la conclusion en anglais », or ✦ « traduis en anglais » on one slide: one block is in English, the
+    # deck is still French (its exports, its dates); the chat never says « Présentation traduite »
+    base = dsl.parse("# Contexte\n- a\n# Conclusion\n- b\n# Suite\n- c\n", "deck", "fr")
+    new = dsl.clone(base)
+    new["blocks"][1]["title"], new["blocks"][1]["parts"][0]["items"] = "Conclusion (EN)", ["b in English"]
+    p = turn.Plan("patch", "deck", "a" + "1" * 12, base, 1, target)
+    said, _ = turn.settle_patch(p, new, "réécris la conclusion en anglais", "fr")
+    assert (new.get("lang") or "fr") == "fr" and "traduite" not in said and "Diapositive 2" in said
+
+
+def test_a_translation_asked_from_a_slide_in_the_demo_never_flips_the_deck(client):
+    deck = _deck(client)
+    evs = _events(client, "Traduis en anglais", _canvas(deck, "b2"))
+    f = _final(evs)
+    assert f is None or (f["doc"].get("lang") or "fr") == "fr"
+    assert "traduite" not in _answer(evs)
 
 
 # ------------------------------------------------------------------ demo chips fit the current version

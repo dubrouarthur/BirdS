@@ -377,11 +377,11 @@ def describe_change(base: dict | None, new: dict | None, lang: str) -> tuple[str
     new_by = {b.get("id"): b for b in new.get("blocks") or []}
     if (new.get("lang") or "fr") != (base.get("lang") or "fr"):
         name = _LANG_NAME.get(new.get("lang") or "fr", ("", ""))[1 if en else 0]
-        n = len(new_ids)
-        what = (("deck" if deck else "document") + f" translated into {name}: {n} {lower}{'s' if n != 1 else ''} "
-                "and the cover") if en else (("Présentation traduite" if deck else "Document traduit")
-                                             + f" en {name} : {n} {lower}{'s' if n > 1 else ''} et la couverture")
-        what = what[:1].upper() + what[1:]
+        # the count follows in chat_text (« (7 diapositives) »); the cover is named only when it was translated too
+        cover = any((new.get(k) or "") != (base.get(k) or "") for k in ("title", "subtitle"))
+        what = (("Deck" if deck else "Document") + f" translated into {name}" + (", cover included" if cover else "")
+                if en else ("Présentation traduite" if deck else "Document traduit") + f" en {name}"
+                + (", couverture comprise" if cover else ""))  # fmt: skip
         return what + ".", (f"Translated into {name}" if en else f"Traduction en {name}")
     bits: list[str] = []
     if (new.get("theme") or "") != (base.get("theme") or ""):
@@ -457,7 +457,8 @@ def describe_change(base: dict | None, new: dict | None, lang: str) -> tuple[str
             ("expanded" if en else f"développé{fem}") if sn > so * 1.15 else ("rewritten" if en else f"réécrit{fem}"))
         lo = sum(len(p.get("items") or []) for p in ob.get("parts") or [] if p.get("t") == "list")
         ln_ = sum(len(p.get("items") or []) for p in nb.get("parts") or [] if p.get("t") == "list")
-        extra = f" ({lo} → {ln_} {'points' if not en else 'bullets'})" if lo and ln_ and lo != ln_ else ""
+        unit = ("bullet" if en else "point") + ("s" if ln_ > 1 else "")
+        extra = f" ({lo} → {ln_} {unit})" if lo and ln_ and lo != ln_ else ""
         types_o = [p.get("t") for p in ob.get("parts") or []]
         types_n = [p.get("t") for p in nb.get("parts") or []]
         if "cards" in types_n and "cards" not in types_o:
@@ -874,7 +875,7 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                     (f" (« {label} »)" if label else "") + " : elle devient la version la plus récente ; les suivantes "
                     "restent dans l'historique.")  # fmt: skip
             return Plan("restore", kind, canvas["aid"], doc, int(canvas.get("version") or 1),
-                        ops=[{"op": "restore", "to": to}], said=said,
+                        ops=[{"op": "restore", "to": to, "next": max(n for n, _ in versions) + 1}], said=said,
                         label=(f"Version {to} restored" if en else f"Version {to} restaurée"))  # fmt: skip
         if intents.edit_ask(words, kind or "deck", targeted=bool(target), shown=shown):
             aid = canvas.get("aid") or new_aid()
@@ -1062,12 +1063,26 @@ def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int
     return a
 
 
+def _whole(base: dict | None, doc: dict) -> bool:
+    """The patch rewrote the whole document (a translation of it, not of one slide or of its title): at least 80 %
+    of its blocks changed. « Réécris la conclusion en anglais » or ✦ « traduis » on one slide never flips the language
+    of the whole deck (its exports, its dates), nor says « Présentation traduite »."""
+    if not isinstance(base, dict):
+        return False
+    old = {b.get("id"): _content(b) for b in base.get("blocks") or []}
+    blocks = doc.get("blocks") or []
+    if not blocks:
+        return False
+    changed = sum(1 for b in blocks if old.get(b.get("id")) != _content(b))
+    return changed >= 0.8 * len(blocks)
+
+
 def settle_patch(p: Plan, doc: dict, words: str, lang: str) -> tuple[str, str] | None:
     """After a deck or document patch: the language a translation asked for is set on the new version (its exports
     follow it), then what changed is named — (sentence, label) for the chat and the version list. None when the new
     version is identical to its base: no version, and the answer says so (never « Nouvelle version »)."""
     to = intents.translate_to(words)
-    if to and to != (doc.get("lang") or "fr"):
+    if to and to != (doc.get("lang") or "fr") and not p.target and _whole(p.base, doc):
         doc["lang"] = to
     if same_doc(p.base, doc):
         return None

@@ -691,7 +691,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
         from birds.web.canvas_web import emit_restore
 
         emit_restore(ctx, p)
-        _ref(demo_run, p, {}, p.version + 1)
+        _ref(demo_run, p, {}, (p.ops or [{}])[0].get("next") or p.version + 1)
         demo_run.finish(p.said)
         return
     if p.mode == "direct":

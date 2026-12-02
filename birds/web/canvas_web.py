@@ -488,7 +488,8 @@ def run_restore(p: turn.Plan, ctx, agent, lang: str):
     run = Run(lang=lang, answer=p.said, stop_reason="answer")
     run.report = meter.report([], wall_seconds=time.monotonic() - t0, tool_calls=0, bytes_fetched=0,
                               measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
-    run.canvas = {"aid": p.aid, "version": p.version + 1, "doc": {}}
+    # the browser numbers the copy after its newest version (the one shown may be an older one)
+    run.canvas = {"aid": p.aid, "version": (p.ops or [{}])[0].get("next") or p.version + 1, "doc": {}}
     return run
 
 

@@ -8,6 +8,8 @@ import io
 import re
 import zipfile
 
+import pytest
+
 from birds.canvas import deck_pptx, dsl, export, images
 
 W, H = deck_pptx.W, deck_pptx.H
@@ -104,3 +106,21 @@ def test_demo_illustration_label_has_no_seed_pipe():
     assert m.alt == "atelier équipe" and m.title == "atelier équipe"
     other = images.generated("atelier équipe", "g1", "corporate", "fr", seed="m1")
     assert other.alt == "atelier équipe" and other.data != m.data
+
+
+@pytest.mark.parametrize("note", [True, False])
+def test_a_table_too_long_for_its_slide_never_runs_over_the_more_line(note):
+    # rows are never drawn shorter than their font allows (LibreOffice: 0.25 in at 9 pt): 27 rows on a slide ran
+    # over the footer and hid « +N lignes dans les notes » (seen rendered, 02/12/2026)
+    rows = [["Année", "Valeur", "Écart"]] + [[str(2000 + k), f"{k} k€", f"+{k} %"] for k in range(26)]
+    parts = [{"t": "table", "rows": rows}] + ([{"t": "text", "text": "Lecture : euros courants."}] if note else [])
+    doc = dsl.validate({"v": 1, "kind": "deck", "title": "T", "lang": "fr",
+                        "blocks": [{"id": "b1", "title": "Tableau", "parts": parts}]})  # fmt: skip
+    s = list(_prs(doc).slides)[1]
+    shape = next(sh for sh in s.shapes if sh.has_table)
+    more = next(sh for sh in s.shapes if sh.name == "more")
+    n = len(shape.table.rows)
+    drawn = n * deck_pptx._row_min(n) * 914400  # the height LibreOffice gives it, at least
+    assert shape.top + drawn <= more.top
+    assert f"+{27 - n} lignes" in more.text_frame.text
+    assert str(2000 + n - 1) in s.notes_slide.notes_text_frame.text  # the first row left out is in the notes

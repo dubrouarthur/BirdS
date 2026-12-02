@@ -48,6 +48,30 @@ MONO = "Consolas"
 TITLE_MAX = 200  # dsl.MAX_TITLE: a slide title is never cut where the preview shows it whole
 # what one slide holds; beyond, the rest goes to the speaker notes and the slide says so (« +4 lignes dans les notes »)
 TABLE_MAX, TIMELINE_MAX, CODE_MAX = 20, 8, 30
+def _row_size(n: int) -> int:
+    """The font size (pt) of a table of ``n`` rows on a slide."""
+    return 18 if n <= 6 else 15 if n <= 9 else 12 if n <= 12 else 10 if n <= 16 else 9
+
+
+def _row_min(n: int) -> float:
+    """The smallest height (in) a row of a table of ``n`` rows is drawn at, whatever height is set: one line of its
+    font, its margins and the cell's inner padding (measured in LibreOffice: 0.25 in at 9 pt, 0.27 in at 10 pt)."""
+    return _row_size(n) * 1.2 / 72 + (0.04 if n > 12 else 0.1) + 0.06
+
+
+def table_rows(b: dict) -> int:
+    """How many rows of the block's table its slide shows (header included): the room under the title (and under
+    the reading note, when there is one) holds them at the smallest height a row is drawn at; when some are left
+    out, the « +N lignes dans les notes » line takes the last 0.3 in. The table never runs over that line or the
+    footer."""
+    every = [r for r in ((layouts.main_part(b) or {}).get("rows") or []) if r]
+    room = 4.7 - (0.55 if _text_parts(b) else 0)
+    if len(every) <= TABLE_MAX and len(every) * _row_min(len(every)) <= room + 0.15:
+        return len(every)
+    n = min(TABLE_MAX, len(every))
+    while n > 1 and n * _row_min(n) > room - 0.3:
+        n -= 1
+    return n
 CODE_BOX = {"night": "1C2440"}  # the code panel stays a distinct panel on the night background (canvas.css)
 # a delta pill: (fill, ink) when it goes up / down, darker on the night theme (as .cvt-night .cv-delta)
 PILLS = {"light": (("E6F5EC", "1A8A5A"), ("FBE9E6", "B23B2A")), "night": (("17382A", "7FD8A6"), ("3F1E1C", "F2A193"))}
@@ -643,7 +667,7 @@ def draw_table(c, s, b, n):
 
     head(c, s, b.get("title"))
     every = [r for r in ((layouts.main_part(b) or {}).get("rows") or []) if r]
-    rows = every[:TABLE_MAX]
+    rows = every[: table_rows(b)]
     if not rows:
         return
     rest = _text_parts(b)  # « Lecture : … [1] »: shown with the table (above it), as in the preview
@@ -652,10 +676,12 @@ def draw_table(c, s, b, n):
     more(c, s, len(every) - len(rows), "rows")
     ncol = max(len(r) for r in rows)
     h = min(room, _i(0.62) * len(rows))
+    if len(rows) < len(every):  # the « +N lignes » line under it
+        h = min(h, room - _i(0.3))
     shape = s.shapes.add_table(len(rows), ncol, M, top, CW, h)
     tbl = shape.table
     _plain_table(tbl)
-    size = 18 if len(rows) <= 6 else 15 if len(rows) <= 9 else 12 if len(rows) <= 12 else 10 if len(rows) <= 16 else 9
+    size = _row_size(len(rows))
     if rest:
         items_list(c, s, rest, M, _i(1.95), CW, _i(0.5), 14)
     for r, row in enumerate(rows):
@@ -751,10 +777,10 @@ def notes_for(c: _Ctx, b: dict) -> str:
             for r in main.get("rows") or [] if len(r) > 1))  # fmt: skip
         if source_of(main):
             out.append(("Source: " if c.lang == "en" else "Source : ") + source_of(main))
-    if main and main.get("t") == "table" and len([r for r in main.get("rows") or [] if r]) > TABLE_MAX:
+    if main and main.get("t") == "table" and len([r for r in main.get("rows") or [] if r]) > table_rows(b):
         rows = [r for r in main.get("rows") or [] if r]
         out.append(("Rows not on the slide:\n" if c.lang == "en" else "Lignes hors de la diapositive :\n")
-                   + "\n".join(" | ".join(str(x) for x in r) for r in rows[TABLE_MAX:]))  # fmt: skip
+                   + "\n".join(" | ".join(str(x) for x in r) for r in rows[table_rows(b):]))  # fmt: skip
     if main and main.get("t") == "timeline" and len(main.get("items") or []) > TIMELINE_MAX:
         out.append(("Steps not on the slide:\n" if c.lang == "en" else "Étapes hors de la diapositive :\n") + "\n".join(
             f"{x.get('when')} : {x.get('what')}" if x.get("when") else str(x.get("what"))
