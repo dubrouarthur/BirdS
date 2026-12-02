@@ -520,6 +520,23 @@ MAPS_CATEGORY: list[tuple[str, str, str, str]] = [
     ("les meilleures boulangeries à Lyon", "bakery", "lyon", "meilleures boulangeries"),
     ("best bakeries in Lyon", "bakery", "lyon", "the best bakeries"),
     ("top 5 restaurants à Lille", "restaurant", "lille", "top 5 restaurants"),
+    # « ou est la meilleure pizzeria de Boulogne » (production, 02/12/2026): the singular « meilleure » was read as a
+    # name (« meilleure pizzeria de Boulogne », looked up whole, nothing found)
+    ("ou est la meilleure pizzeria de Boulogne", "pizza", "boulogne", "la meilleure pizzeria"),
+    ("où se trouve la meilleure boulangerie de Nantes ?", "bakery", "nantes", "la meilleure boulangerie"),
+    ("où est le meilleur restaurant de Lille ?", "restaurant", "lille", "meilleur restaurant"),
+    ("c'est où la pharmacie la mieux notée de Rennes", "pharmacy", "rennes", "la pharmacie la mieux notée"),
+]
+# a kind of place asked with a rank or for opinions, in words the parsers do not read (router family
+# « places_ranked »): the router answers find_places with needs_web, the harness reads the web first and the map
+# marks the places the pages name (birds/harness/agent.py, places.wants_sources)
+PLACES_RANKED_ROUTER: list[tuple[str, str, str]] = [
+    ("les meilleures boulangeries de Nantes", "bakery", "Nantes"),
+    ("quelle est la pizzeria la plus réputée de Lyon ?", "pizza", "Lyon"),
+    ("un bon restaurant à Lille, tu as des avis ?", "restaurant", "Lille"),
+    ("top 3 des pizzerias à Bordeaux", "pizza", "Bordeaux"),
+    ("best bakery in Toulouse?", "bakery", "Toulouse"),
+    ("recommande-moi une pizzeria à Boulogne", "pizza", "Boulogne"),
 ]
 # names that start with a kind word: a name, never a category
 MAPS_CATEGORY_NO: list[str] = [
@@ -536,7 +553,10 @@ def category_ok(item) -> bool:
     text, kind, near, model_query = item
     got = _intent(text)
     args = (got.args or {}) if got is not None else {}
-    parsed = got is not None and got.mode == "near" and args.get("query") == kind and _f(args.get("near")) == _f(near)
+    # the query is the kind, with a rank OSM cannot check kept as its qualifier (« pizza les meilleures »)
+    q = str(args.get("query") or "")
+    same = q == kind or (category(q) or ("",))[0] == kind
+    parsed = got is not None and got.mode == "near" and same and _f(args.get("near")) == _f(near)
     mapped = (category(model_query) or ("",))[0] == kind
     return parsed and mapped
 

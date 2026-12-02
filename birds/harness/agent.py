@@ -1255,6 +1255,15 @@ class Agent:
                 calls = [call]
                 if second is not None and prefill.tool != "web_search":
                     calls.append({"name": second.tool, "arguments": dict(second.args)})
+                # « la meilleure pizzeria de Boulogne »: a rank is an opinion OpenStreetMap cannot give; the web is
+                # read first (reviews, guides: cited [n]) and the map marks the places those pages name. Decided by
+                # the router's needs_web on a kind of place, with the rank words as the guard (places.wants_sources)
+                if prefill.tool == "find_places" and "web_search" in self._allowed() and ctx.search is not None:
+                    from birds.harness.tools.places import wants_sources
+
+                    if wants_sources(prefill.args, bool(plan.active and plan.decision.needs_web)):
+                        calls.insert(0, {"name": "web_search", "arguments": {"query": " ".join(req.split())[:200]}})
+                        routed -= {"web_search", "read_page"}
                 messages.append(
                     {"role": "assistant", "content": "",
                      "tool_calls": [{"type": "function", "function": dict(c)} for c in calls]}

@@ -230,6 +230,141 @@ def run_multi() -> dict:
             "wanted_modules": sum(len(r["want"]) for r in rows), "misses": [r for r in rows if not r["ok"]]}  # fmt: skip
 
 
+# ---------------------------------------------------------------- places of a kind around a town (live bug 02/12)
+# « ou est la meilleure pizzeria de Boulogne » (production, real model): one OpenStreetMap step, « je ne trouve pas
+# de pizzeria classée », chips in English. Replayed on a HAND-BUILT sample shaped like Nominatim and Overpass answers
+# (tests/fixtures/places_boulogne_sample.json, marked so): the sandbox reaches neither service.
+PLACES_FIX = ROOT / "tests" / "fixtures" / "places_boulogne_sample.json"
+
+
+class PlacesTransport:
+    """Nominatim and Overpass answers from the sample; ``overpass``: "ok", "empty" or "down"."""
+
+    def __init__(self, overpass: str = "ok"):
+        self.fix = json.loads(PLACES_FIX.read_text(encoding="utf-8"))
+        self.overpass, self.asked = overpass, []
+
+    def __call__(self, request):
+        from urllib.parse import parse_qs
+
+        import httpx
+
+        q = {k: v[0] for k, v in parse_qs(request.url.query.decode()).items()}
+        host = request.url.host
+        self.asked.append(host)
+        js = lambda d: httpx.Response(200, json=d, request=request)  # noqa: E731
+        if host == "overpass-api.de":
+            if self.overpass == "down":
+                return httpx.Response(503, headers={"content-type": "text/plain"}, content=b"busy", request=request)
+            ok = self.overpass == "ok" and "around:1500," in q.get("data", "")
+            return js(self.fix["overpass_pizza_1500"] if ok else {"elements": []})
+        if host == "nominatim.openstreetmap.org":
+            if "viewbox" in q:
+                return js(self.fix["nominatim_pizzeria_in_box"])
+            return js(self.fix["nominatim_boulogne"] if q.get("q", "").lower().startswith("boulogne") else [])
+        return js({"features": []})  # Photon, BAN: nothing
+
+
+# (case, find_places arguments, Overpass state, language, expected: town, at least n places, other town offered)
+PLACES: list[tuple[str, dict, str, str, dict]] = [
+    ("ranked", {"query": "pizza les meilleures", "near": "Boulogne"}, "ok", "fr",
+     {"town": "Boulogne-Billancourt", "n": 3, "alt": "Boulogne-sur-Mer"}),
+    ("as-the-model-wrote-it", {"query": "meilleure pizzeria de Boulogne"}, "ok", "fr",
+     {"town": "Boulogne-Billancourt", "n": 3, "alt": "Boulogne-sur-Mer"}),
+    ("plain", {"query": "pizzeria", "near": "Boulogne"}, "ok", "fr", {"town": "Boulogne-Billancourt", "n": 3}),
+    ("english", {"query": "pizza", "near": "Boulogne"}, "ok", "en",
+     {"town": "Boulogne-Billancourt", "n": 3, "alt": "Boulogne-sur-Mer", "ask": "Pizzerias in Boulogne-sur-Mer"}),
+    ("tags-down", {"query": "pizza", "near": "Boulogne"}, "down", "fr",
+     {"town": "Boulogne-Billancourt", "n": 0, "alt": "Boulogne-sur-Mer", "help": True}),
+    ("nothing-tagged", {"query": "pizza", "near": "Boulogne"}, "empty", "fr",
+     {"town": "Boulogne-Billancourt", "n": 0, "alt": "Boulogne-sur-Mer", "help": True, "widened": 12000}),
+]  # fmt: skip
+
+
+def _places_ctx(t: PlacesTransport, lang: str, fetched=None):
+    import httpx
+
+    from birds.harness import Config, Context
+
+    cfg = Config(workspace=Path(tempfile.gettempdir()), audit_file=None, pin_dns=False)
+    ctx = Context(config=cfg, http=httpx.Client(transport=httpx.MockTransport(t)), lang=lang)
+    ctx.request = ctx.message = ""
+    ctx.fetched = list(fetched or [])
+    return ctx
+
+
+def run_places() -> dict:
+    from birds.harness import geo, guard
+    from birds.harness.tools import TOOLS
+
+    geo.POLICY.sleep = lambda s: None
+    real = guard.resolve
+    guard.resolve = lambda h: ["93.184.216.34"]
+    rows = []
+    try:
+        for name, args, overpass, lang, want in PLACES:
+            geo.POLICY.reset()
+            t = PlacesTransport(overpass)
+            ctx = _places_ctx(t, lang)
+            from birds.harness import coerce
+
+            args = dict(args)
+            coerce._flat(args, "find_places", [])  # the argument repair the harness applies to every call
+            try:
+                text = str(TOOLS["find_places"](args, ctx))
+                err = ""
+            except guard.ToolError as e:
+                text, err = "", str(e)
+            info = ctx.step_info or {}
+            w = info.get("widget") or {}
+            town = (w.get("center") or {}).get("name") or (info.get("searched") or {}).get("near", "")
+            alts = w.get("alternatives") or info.get("alternatives") or []
+            ok = town == want["town"] and len(w.get("places") or []) >= want["n"] and not err
+            if want.get("alt"):
+                ok = ok and any(want["alt"] in a["name"] for a in alts) and want["alt"] in text
+            if want.get("ask"):
+                ok = ok and any(a["ask"] == want["ask"] for a in alts)
+            if want.get("help"):  # never a dead end: the other town and a next step are in the model's text
+                ok = ok and ("propose" in text or "offer" in text)
+            if want.get("widened"):
+                ok = ok and (info.get("searched") or {}).get("radius_m") == want["widened"]
+            rows.append({"case": name, "ok": ok, "town": town, "places": len(w.get("places") or []),
+                         "alternatives": [a["name"] for a in alts], "error": err})  # fmt: skip
+    finally:
+        guard.resolve = real
+    return {"n": len(rows), "ok": sum(r["ok"] for r in rows), "misses": [r for r in rows if not r["ok"]], "rows": rows}
+
+
+def run_ranked() -> dict:
+    """« ou est la meilleure pizzeria de Boulogne » through the agent: the web is read first, then the map, which
+    marks the places the pages name. Scripted client (router off: the rank words are the guard), sample answers."""
+    import httpx
+
+    from birds.harness import Agent, Config, FakeClient, geo, guard
+    from birds.harness.template import TemplateTokenizer
+    from birds.harness.tools.web import StaticBackend
+
+    fix = json.loads(PLACES_FIX.read_text(encoding="utf-8"))
+    geo.POLICY.sleep = lambda s: None
+    real = guard.resolve
+    guard.resolve = lambda h: ["93.184.216.34"]
+    geo.POLICY.reset()
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(workspace=Path(tmp), audit_file=Path(tmp) / "a.jsonl", pin_dns=False)
+            agent = Agent(FakeClient(["Voici."]), TemplateTokenizer(), cfg, search=StaticBackend(fix["search_results"]),
+                          http=httpx.Client(transport=httpx.MockTransport(PlacesTransport("ok"))))  # fmt: skip
+            run = agent.run("ou est la meilleure pizzeria de Boulogne")
+    finally:
+        guard.resolve = real
+    tools = [s.tool for s in run.steps]
+    places = next((s for s in run.steps if s.tool == "find_places"), None)
+    w = ((places.info if places else {}) or {}).get("widget") or {}
+    cited = [c["name"] for c in w.get("places") or [] if c.get("cited")]
+    ok = tools[:2] == ["web_search", "find_places"] and set(cited) == {"Il Forno Exemple", "Napoli Exemple"}
+    return {"ok": ok, "tools": tools, "cited": cited, "places": len(w.get("places") or [])}
+
+
 def run_faults(lang: str = "fr") -> dict:
     import tools_audit as T
 
@@ -262,8 +397,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", default="")
     a = ap.parse_args(argv)
-    out = {"args": run_args(), "multi": run_multi(), "faults_fr": run_faults("fr"), "faults_en": run_faults("en")}
-    for k in ("args", "multi"):
+    out = {"args": run_args(), "multi": run_multi(), "places": run_places(), "ranked": run_ranked(),
+           "faults_fr": run_faults("fr"), "faults_en": run_faults("en")}  # fmt: skip
+    print("ranked:", json.dumps(out["ranked"], ensure_ascii=False))
+    for k in ("args", "multi", "places"):
         print(f"{k}: {out[k]['ok']}/{out[k]['n']}")
         for m in out[k]["misses"]:
             print("  miss:", json.dumps(m, ensure_ascii=False))

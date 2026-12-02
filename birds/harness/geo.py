@@ -40,6 +40,7 @@ INTERVALS = {  # seconds between two requests to the same host, process-wide
     "api-adresse.data.gouv.fr": 0.05,
     "recherche-entreprises.api.gouv.fr": 0.2,
     "api.met.no": 0.1,  # MET Norway: well under its limit of 20 requests a second per application
+    "overpass-api.de": 1.1,  # public Overpass instance: a few requests a minute per process, cached a week
 }
 DEFAULT_INTERVAL = 1.1  # an operator's own instance gets the conservative default unless listed
 
@@ -177,6 +178,7 @@ class Place:
     region: str = ""  # state / région (weather card subtitle)
     country: str = ""
     country_code: str = ""  # ISO 3166-1 alpha-2, upper case (weather: the time zone of a single-zone country)
+    population: int = 0  # a town's population when OSM gives it (an ambiguous name: the larger town first)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -281,6 +283,48 @@ def from_nominatim(item: dict) -> Place | None:
         region=_clean(addr.get("state") or addr.get("region"), 80),
         country=_clean(addr.get("country"), 80),
         country_code=_clean(addr.get("country_code"), 2).upper(),
+        population=_int(tags.get("population")),
+    )
+
+
+def _int(v) -> int:
+    try:
+        return max(0, int(str(v or "0").replace(" ", "").split(";")[0].split(".")[0]))
+    except ValueError:
+        return 0
+
+
+def from_overpass(el: dict) -> Place | None:
+    """An Overpass element (node, or way / relation with its ``center``) as a place: its OSM tags only."""
+    tags = el.get("tags") or {}
+    pos = el if el.get("type") == "node" else (el.get("center") or {})
+    try:
+        lat, lon = float(pos["lat"]), float(pos["lon"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    name = _clean(tags.get("name") or tags.get("brand"), 120)
+    kind = next((str(tags[k]) for k in ("amenity", "shop", "railway", "tourism", "leisure") if tags.get(k)), "")
+    if not name and kind in UNNAMED_OK:
+        name = _clean(" ".join(x for x in (tags.get("addr:housenumber", ""), tags.get("addr:street", "")) if x), 120)
+    if not name:
+        return None
+    street = " ".join(x for x in (tags.get("addr:housenumber", ""), tags.get("addr:street", "")) if x)
+    town = " ".join(x for x in (tags.get("addr:postcode", ""), tags.get("addr:city", "")) if x)
+    website = tags.get("website") or tags.get("contact:website") or ""
+    return Place(
+        name=name,
+        lat=lat,
+        lon=lon,
+        kind=kind,
+        address=_clean(", ".join(x for x in (street, town) if x), 160),
+        detail=_clean(str(tags.get("cuisine") or "").replace(";", ", ").replace("_", " "), 160),
+        hours=_clean(tags.get("opening_hours"), 200),
+        website=website if re.match(r"^https?://[^\s<>\"']+$", website) else "",
+        phone=_clean(tags.get("phone") or tags.get("contact:phone"), 30),
+        source_url=_osm_url(el.get("type", ""), el.get("id", "")),
+        provider="overpass",
+        category="amenity" if tags.get("amenity") else "shop" if tags.get("shop") else "",
+        country_code="",
     )
 
 
@@ -482,6 +526,24 @@ class Geocoder:
         if not found and errors and not answered:
             raise _unavailable(errors)
         return found[:limit]
+
+    def overpass(self, filters: list[str], near: Place, radius: int, limit: int = 40) -> list[Place]:
+        """Places within ``radius`` metres of ``near`` matching any of the OSM tag ``filters`` (Overpass QL
+        selectors built by the server from a fixed table, never from the user's words): ``["amenity"~"^(restaurant|
+        fast_food)$"]["cuisine"~"pizza",i]``. Nearest first."""
+        base = getattr(self.cfg, "overpass_url", "") or ""
+        if not base:
+            raise ToolError("the tag search is off")
+        around = f"(around:{int(radius)},{near.lat:.5f},{near.lon:.5f})"
+        body = "".join(f"nwr{around}{f};" for f in filters)
+        q = f"[out:json][timeout:12];({body});out center tags {int(limit)};"
+        data = get_json(self.ctx, self._url(base, {"data": q}), count=self.count)
+        els = data.get("elements", []) if isinstance(data, dict) else []
+        out = [p for p in (from_overpass(e) for e in els if isinstance(e, dict)) if p]
+        for p in out:
+            p.distance_m = distance_m(near.lat, near.lon, p.lat, p.lon)
+        out.sort(key=lambda p: p.distance_m or 0)
+        return out
 
     def _second_opinion(self, q: str, found: list[Place], limit: int, lang: str) -> list[Place]:
         """A weak top hit (« place Bellecour à Lyon » gives only the France Miniature replica, importance 6e-05):

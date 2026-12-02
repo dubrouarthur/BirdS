@@ -163,6 +163,10 @@ def items() -> list[dict]:
     out += [_item("identifier", q, "no", idt) for q in ID.IDENT_NO]
     out += [_item("identifier_router", q, "yes", idt, {"tool": "check_identifier", "args": a})
             for q, a in ID.IDENT_ROUTER_YES]  # fmt: skip
+    import bench_maps as MP
+
+    out += [{**_item("places_ranked", q, "yes", ["find_places"], {"tool": "find_places", "args": {"query": k, "near": n}}),
+             "web": True} for q, k, n in MP.PLACES_RANKED_ROUTER]  # fmt: skip
     wa = ["water_quality"]  # tap water (scripts/bench_water.py)
     out += [_item("water", q, "yes", wa, {"tool": "water_quality", "args": a}) for q, a in WA.WATER_YES]
     out += [_item("water", q, "no", wa) for q in WA.WATER_NO]
@@ -293,6 +297,8 @@ def judge(decision, item) -> dict:
         hit += [R.Call("find_places", {"query": c.args["to"], "near": c.args["from"]})
                 for c in decision.modules if c.tool == "route_travel"]
     good = bool(hit) and args_ok(hit[0], exp)
+    if item.get("web") and not decision.needs_web:  # « la meilleure pizzeria »: an opinion, the web must be read
+        good = False
     return {"pred": bool(hit), "ok": good, "args": good or not hit}
 
 
@@ -336,7 +342,7 @@ def oracle(item) -> dict:
             args = dict(got.args) if got else {"query": item["text"].split(" les ", 1)[-1].strip(" ?")[:80]}
         mods.append({"tool": exp["tool"], "args": args})
     agent = "on" if item["agent"] and item["label"] == "yes" else "auto"
-    return {"modules": mods, "agent": agent, "needs_web": False}
+    return {"modules": mods, "agent": agent, "needs_web": bool(item.get("web"))}
 
 
 _MSG = re.compile(r"(?:^|\n)Message ?: (?P<m>[^\n]*?)(?:<\|im_end\|>|\n|$)")

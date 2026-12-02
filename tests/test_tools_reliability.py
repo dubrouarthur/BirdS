@@ -211,3 +211,70 @@ def test_the_demo_shows_the_unavailable_card_only_on_its_explicit_phrase():
     assert backends.pick_scenario("/demo source indisponible : météo à Lyon demain") == "tooldown"
     assert backends.pick_scenario("simulate a source outage") == "tooldown"
     assert backends.pick_scenario("la source est indisponible ?") != "tooldown"
+
+
+# ---------------------------------------------------------------- places of a kind around a town (live bug 02/12)
+# « ou est la meilleure pizzeria de Boulogne » (production): one OSM step, nothing found, a dead end. Replayed on a
+# HAND-BUILT sample (tests/fixtures/places_boulogne_sample.json, marked so).
+
+
+def test_the_boulogne_failure_is_fixed_as_a_class_on_every_fixed_case():
+    out = BT.run_places()
+    assert out["ok"] == out["n"] == len(BT.PLACES), out["misses"]
+
+
+def test_a_rank_reads_the_web_first_and_the_map_marks_what_the_pages_name():
+    out = BT.run_ranked()
+    assert out["ok"], out
+    assert out["tools"][:2] == ["web_search", "find_places"] and out["places"] == 4
+
+
+def test_a_town_before_a_wood_and_the_most_populous_town_first():
+    from birds.harness.geo import Place
+    from birds.harness.tools.places import town_anchor
+
+    wood = Place("Bois de Boulogne", 48.86, 2.25, kind="wood", category="natural", importance=0.64)
+    sea = Place("Boulogne-sur-Mer", 50.7, 1.6, kind="town", category="place", importance=0.61, population=40600,
+                country_code="FR")  # fmt: skip
+    city = Place("Boulogne-Billancourt", 48.8, 2.2, kind="city", category="place", importance=0.58, population=121300,
+                 country_code="FR")  # fmt: skip
+    top, alts = town_anchor([wood, sea, city], "fr", "Boulogne")
+    assert top is city and [a.name for a in alts] == ["Boulogne-sur-Mer"]
+    lyon = Place("Lyon", 45.7, 4.8, kind="city", category="place", importance=0.7, population=520000, country_code="FR")
+    assert town_anchor([lyon], "fr", "Lyon") == (lyon, [])
+
+
+def test_overpass_elements_become_places_with_their_tags_only():
+    from birds.harness.geo import from_overpass
+
+    p = from_overpass({"type": "way", "id": 7, "center": {"lat": 48.1, "lon": 2.1},
+                       "tags": {"amenity": "restaurant", "name": "Chez X", "cuisine": "pizza;italian"}})  # fmt: skip
+    assert p.name == "Chez X" and p.kind == "restaurant" and p.detail == "pizza, italian"
+    assert p.source_url == "https://www.openstreetmap.org/way/7" and p.provider == "overpass"
+    assert from_overpass({"type": "node", "id": 1, "lat": 1, "lon": 2, "tags": {"amenity": "restaurant"}}) is None
+
+
+@pytest.mark.parametrize("args,web,want", [
+    ({"query": "pizza les meilleures", "near": "Boulogne"}, False, True),
+    ({"query": "meilleure pizzeria de Boulogne"}, False, True),
+    ({"query": "la pizzeria la plus réputée de Lyon"}, False, True),
+    ({"query": "pizza", "near": "Lyon"}, True, True),  # the router said the web is needed
+    ({"query": "pizza", "near": "Lyon"}, False, False),
+    ({"query": "tour Eiffel"}, True, False),  # a named place: the map answers
+    ({"query": "Louvre ; Orsay"}, True, False),
+])  # fmt: skip
+def test_the_web_is_read_for_an_opinion_on_a_kind_of_place_only(args, web, want):
+    from birds.harness.tools.places import wants_sources
+
+    assert wants_sources(args, web) is want
+
+
+def test_nothing_found_still_offers_the_other_town_in_the_run_language():
+    from birds.web.widgets import place_alternatives_card
+
+    alts = [{"name": "Boulogne-sur-Mer", "ask": "Pizzerias à Boulogne-sur-Mer"}]
+    info = {"found": 0, "alternatives": alts, "alt_lead": "Vous pensiez à une autre commune ?", "none_text": "Aucun."}
+    step = SimpleNamespace(tool="find_places", error=None, info=info)
+    card = place_alternatives_card([step], set())
+    assert card["type"] == "place_alts" and card["alternatives"][0]["ask"] == "Pizzerias à Boulogne-sur-Mer"
+    assert place_alternatives_card([step], {"find_places"}) is None

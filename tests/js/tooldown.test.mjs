@@ -75,3 +75,18 @@ test("the plain-text copy is the sentence", () => {
   assert.equal(unavailableText(W), W.summary);
   assert.equal(unavailableText({}), "");
 });
+
+test("other towns of the name: one ready ask each, sent as written by the server", async () => {
+  const { renderPlaceAlts } = await import("../../birds/web/static/tooldown.js");
+  sent.length = 0;
+  const el = renderPlaceAlts({
+    type: "place_alts",
+    lead: "Vous pensiez à une autre commune ?",
+    text: "Aucun lieu de ce type autour de Boulogne-Billancourt.",
+    alternatives: [{ name: "Boulogne-sur-Mer", ask: "Pizzerias à Boulogne-sur-Mer" }],
+  });
+  assert.match(el.textContent, /Vous pensiez à une autre commune/);
+  el.querySelector("button").click();
+  assert.equal(sent[0].detail, "Pizzerias à Boulogne-sur-Mer");
+  assert.equal(renderPlaceAlts({ alternatives: [] }), null);
+});

@@ -826,6 +826,21 @@ function renderPlaces(w, turn) {
       ? `https://www.openstreetmap.org/?mlat=${center.lat}&mlon=${center.lon}#map=16/${center.lat}/${center.lon}`
       : first.osm || "",
   );
+  // « Vous pensiez à Boulogne-sur-Mer ? »: other towns of the name asked, each a ready ask in the conversation's
+  // language (written by the server, places.py)
+  const alts = (w.alternatives || []).filter((a) => a && a.ask);
+  const others =
+    alts.length > 0 &&
+    h(
+      "p",
+      { class: "place-route place-alts" },
+      w.alt_lead && h("span", { text: String(w.alt_lead) }),
+      alts.map((a) =>
+        button("btn-outline btn-small", "search", String(a.name || a.ask), () =>
+          document.dispatchEvent(new CustomEvent("bird:ask", { detail: String(a.ask) })),
+        ),
+      ),
+    );
   const route =
     w.mode === "route" &&
     h(
@@ -916,6 +931,7 @@ function renderPlaces(w, turn) {
     ),
     frame,
     route,
+    others,
     planBlock(w, prefix),
     missingLine(w),
     h("div", { class: "place-sheet" }, list, more),
@@ -928,7 +944,9 @@ function renderPlaces(w, turn) {
           ? "Base Adresse Nationale"
           : w.provider === "photon"
             ? "Photon"
-            : "Nominatim",
+            : w.provider === "overpass"
+              ? "Overpass API"
+              : "Nominatim",
       ),
       w.mode === "near" &&
         h("span", { class: "muted", text: ` — ${t("places.incomplete")}` }),
@@ -2394,7 +2412,7 @@ export function widgetsText(turn, markdown = false) {
       out.push(identifierText(w, markdown)); // identifiers (identifier.js)
     } else if (w.type === "water") {
       out.push(waterText(w, markdown)); // tap water (water.js)
-    } else if (w.type === "unavailable") {
+    } else if (w.type === "unavailable" || w.type === "place_alts") {
       out.push(unavailableText(w)); // a data source down (tooldown.js)
     } else if (w.type === "route") {
       out.push(routeText(w, markdown)); // road routes (route.js)

@@ -370,6 +370,14 @@ def places(rng):
         for lm in rng.sample(LANDMARKS_EN, 3):
             m = _m("find_places", query=key, near=lm.removeprefix("the "))
             yield "ple1", "en", f"{en} near {lm}", None, _lab([m], native=m)
+        # a rank or opinions (« top 3 des boulangeries à Lyon »): OSM has no ratings, the web is read (needs_web);
+        # worded apart from bench_maps.PLACES_RANKED_ROUTER (the evaluation set)
+        for town in rng.sample(TOWNS_FR, 2):
+            m = _m("find_places", query=key, near=town)
+            tid, t = rng.choice([("pl11", f"top 5 des {plur} à {town}"), ("pl12", f"avis sur les {plur} de {town}"),
+                                 ("pl13", f"quels {plur} sont les mieux notés à {town} ?")])  # fmt: skip
+            yield tid, "fr", t, None, _lab([m], web=True)
+            yield "ple3", "en", f"top rated {en} in {town}", None, _lab([m], web=True)
     for a, lm in LANDMARKS:
         m = _m("find_places", query=lm)
         for tid, t in (("pl7", f"où est {_art(a, lm)} ?"), ("pl8", f"c'est où {_art(a, lm)} ?"),

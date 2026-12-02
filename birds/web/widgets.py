@@ -186,6 +186,23 @@ def unavailable_card(steps, request_text: str, shown: set, lang: str) -> dict | 
     return None
 
 
+def place_alternatives_card(steps, shown: set) -> dict | None:
+    """« pizzeria à Boulogne », nothing found around Boulogne-Billancourt: the other towns of that name as ready asks
+    (« Vous pensiez à Boulogne-sur-Mer ? »), from the tool's own lookup, in the run's language. Never a dead end."""
+    if "find_places" in shown:
+        return None
+    for s in steps:
+        info = getattr(s, "info", None) or {}
+        alts = info.get("alternatives")
+        if getattr(s, "tool", "") == "find_places" and not getattr(s, "error", None) and alts:
+            clean = [{"name": str(a.get("name", ""))[:120], "ask": str(a.get("ask", ""))[:120]}
+                     for a in alts[:2] if isinstance(a, dict) and a.get("ask")]  # fmt: skip
+            if clean:
+                return {"type": "place_alts", "text": str(info.get("none_text") or "")[:200],
+                        "lead": str(info.get("alt_lead") or "")[:80], "alternatives": clean}  # fmt: skip
+    return None
+
+
 def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: bytes, *, draft: dict | None = None,
                   holidays=None, layer: str = "osm", geo_on: bool = True, extra=None) -> list[dict]:  # fmt: skip
     """``extra``: cards the harness computed itself without a tool (the world clock), kept as they are."""
@@ -221,6 +238,9 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
     down = unavailable_card(steps, request_text, done, lang)
     if down:
         out.append(down)
+    alts = place_alternatives_card(steps, done)
+    if alts:
+        out.append(alts)
     for w in extra or []:
         if isinstance(w, dict) and (w.get("type") == "clock" or w.get("type") in HARNESS_CARDS):
             out.append(json.loads(json.dumps(w)))

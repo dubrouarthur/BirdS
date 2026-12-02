@@ -1383,8 +1383,11 @@ class _DemoRun:
 
         intent = self.followup or next(i for i in intents.detect(self._last()) if i.args)
         widgets, urls, _ = self._widget_step("find_places", intent.args)
-        w = widgets[0] if widgets else None
+        w = next((x for x in widgets if x.get("type") == "places"), None)  # not the « other towns » card
         osm = self.t("OpenStreetMap — carte", "OpenStreetMap — map")
+        if not w and any(x.get("type") == "place_alts" for x in widgets):
+            alts = [x for x in widgets if x.get("type") == "place_alts"]
+            return self.finish(alts[0].get("text") or "", widgets=alts)
         if not w and intent.args.get("near"):
             what, near = intent.args.get("query") or "", intent.args["near"]
             return self.finish(

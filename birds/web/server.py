@@ -273,7 +273,7 @@ def harness_config(s: Settings) -> dict:
         "geo_cache_dir": s.geo_cache_dir,
         **{
             k: getattr(s, k)
-            for k in ("nominatim_url", "photon_url", "ban_url", "company_url", "fx_url", "met_url")
+            for k in ("nominatim_url", "photon_url", "ban_url", "company_url", "fx_url", "met_url", "overpass_url")
             if getattr(s, k, None)
         },
     }

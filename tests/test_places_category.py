@@ -212,7 +212,8 @@ def test_nothing_found_says_what_bird_searched_never_ask_a_neighbour(tmp_path):
     TOOLS["find_places"]({"query": "boulangerie", "near": "Saint-Cloud"}, ctx)  # the fake has no bakery
     steps = [SimpleNamespace(tool="find_places", info=ctx.step_info, error=None)]
     fixed = check_places_answer("Rien sur la carte. Demandez à un voisin.", [], steps, "fr")
-    assert fixed.startswith("J'ai cherché les boulangeries sur OpenStreetMap dans un rayon de 5,0 km autour de Saint")
+    # the tag search widens to 12 km around a town before saying nothing is there (places.TAG_RADII)
+    assert fixed.startswith("J'ai cherché les boulangeries sur OpenStreetMap dans un rayon de 12,0 km autour de Saint")
     assert "élargir" in fixed
     assert check_places_answer("Aucune boulangerie n'est répertoriée ; je peux élargir la zone.", [], steps, "fr") is None
 
