@@ -141,7 +141,7 @@ def test_vercel_bundle_keeps_referenced_assets():
         for path in re.findall(r'["(](/static/[^"\')?#]+)', page.read_text(encoding="utf-8")):
             refs.add("birds/web" + path)
     for page in (ROOT / "site").rglob("*.html"):
-        for path in re.findall(r'(?:href|src|srcset)="(/assets/[^"?#]+)"', page.read_text(encoding="utf-8")):
+        for path in re.findall(r'(?:href|src|srcset|poster)="(/assets/[^"?#]+)"', page.read_text(encoding="utf-8")):
             refs.add("site" + path)
     assert refs and any(r.endswith(".png") for r in refs)
     missing = sorted(r for r in refs if not (ROOT / r).is_file())
@@ -163,3 +163,36 @@ def test_internal_site_files_are_not_served():
     home = c.get("/a-propos/").text
     # root-relative links, <picture> sources included, point inside /a-propos/
     assert 'srcset="/a-propos/assets/' in home and 'srcset="/assets/' not in home
+
+
+def test_the_brief_loop_plays_on_the_site_and_under_a_propos():
+    """The morning brief's muted loop (site/assets/video): small, lazy, poster first, MP4 + WebM, same origin only
+    (media-src 'self' in the app's CSP and in site/vercel.json), served under /a-propos/ with its video type."""
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from birds.web.server import create_app
+
+    video = ROOT / "site" / "assets" / "video"
+    sizes = {f: (video / f).stat().st_size for f in ("brief.mp4", "brief.webm", "brief-poster.webp")}
+    assert sizes["brief.mp4"] < 1_250_000 and sizes["brief.webm"] < 1_250_000, sizes  # < 2.5 MB together
+    assert sizes["brief-poster.webp"] < 80_000, sizes
+    for page in (ROOT / "site" / "index.html", ROOT / "site" / "en" / "index.html"):
+        html = page.read_text(encoding="utf-8")
+        tag = re.search(r"<video[^>]*>", html).group(0)
+        for attr in ("muted", "loop", "playsinline", 'preload="none"', 'poster="/assets/video/brief-poster.webp"'):
+            assert attr in tag, (page.name, attr)
+        assert 'src="/assets/video/brief.webm" type="video/webm"' in html and 'src="/assets/video/brief.mp4"' in html
+        assert "autoplay" not in tag  # site.js plays it on screen only, never with reduced motion
+        assert 'data-try-qa="brief"' in html
+    csp = json.loads((ROOT / "site" / "vercel.json").read_text())["headers"][0]["headers"][0]["value"]
+    assert "media-src 'self';" in csp and "default-src 'none'" in csp
+    c = TestClient(create_app())
+    home = c.get("/a-propos/")
+    assert "media-src 'self'" in home.headers["content-security-policy"]
+    assert 'poster="/a-propos/assets/video/brief-poster.webp"' in home.text
+    assert 'src="/a-propos/assets/video/brief.mp4"' in home.text
+    for name, kind in (("brief.mp4", "video/mp4"), ("brief.webm", "video/webm"), ("brief-poster.webp", "image/webp")):
+        r = c.get(f"/a-propos/assets/video/{name}")
+        assert r.status_code == 200 and r.headers["content-type"].startswith(kind), name

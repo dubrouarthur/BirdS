@@ -61,6 +61,7 @@ def csp_for(local_port: int | None) -> str:
     local = f" http://127.0.0.1:{local_port} http://localhost:{local_port}" if local_port else ""
     return (
         f"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:{local}; font-src 'self'; "
+        "media-src 'self'; "  # the morning brief's muted loop on /a-propos/ (site/assets/video), same origin only
         f"connect-src 'self'{local}; "
         "frame-src 'self'; "  # only the canvas preview frame (/canvas/frame, sandboxed, no network: see canvas_web)
         "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -1536,9 +1537,9 @@ def create_app(
         site_root = SITE_DIR.resolve()
         # the site is written for its own domain (links like "/demarche", "/assets/site.css"): under /a-propos/
         # those root-relative links are rewritten on the fly, and clean URLs map to their .html file
-        root_link = _re.compile(r'((?:href|src|srcset|action|content)=")/(?!/)')
+        root_link = _re.compile(r'((?:href|src|srcset|action|content|poster)=")/(?!/)')
         # only what a page needs: README.md, COPY.md, vercel.json and other internal files stay private
-        site_types = {".html", ".css", ".js", ".webp", ".png", ".svg", ".ico", ".woff2"}
+        site_types = {".html", ".css", ".js", ".webp", ".png", ".svg", ".ico", ".woff2", ".mp4", ".webm"}
 
         def site_file(path: str) -> Path | None:
             target = (site_root / path).resolve()
@@ -1578,7 +1579,8 @@ def create_app(
                 # new HTML over a cached old site.css (seen on 02/12/2026: an unstyled theme button on the old palette)
                 html = site_versioned.sub(lambda m: f"{m.group(1)}?v={site_version(m.group(2))}{m.group(3)}", html)
                 return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
-            kind = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+            kind = {".webm": "video/webm", ".mp4": "video/mp4"}.get(f.suffix) or mimetypes.guess_type(f.name)[0]
+            kind = kind or "application/octet-stream"
             # a versioned asset (?v=…) never changes under its URL; an unversioned one is revalidated
             cache = "public, max-age=31536000, immutable" if request.query_params.get("v") else "no-cache"
             return FileResponse(f, media_type=kind, headers={"Cache-Control": cache})
