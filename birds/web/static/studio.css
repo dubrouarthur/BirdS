@@ -1348,6 +1348,11 @@ textarea.sd-input {
     transform: translateY(4px);
   }
 }
+/* a finished turn off screen costs no layout nor paint while the next one streams */
+.sd-msg-done {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
 .sd-msg-user {
   justify-self: end;
   max-inline-size: 85%;

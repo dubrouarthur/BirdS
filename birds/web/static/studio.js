@@ -1140,9 +1140,9 @@ function refresh() {
   paintStatus();
   const next = (view.base?.version || 0) + 1;
   setText(ui.save.querySelector(".sd-publish-long"), view.dirty ? t("studio.publish", { v: next }) : t("studio.published.btn"));
-  ui.save.setAttribute("aria-disabled", String(!view.dirty));
+  setAttr(ui.save, "aria-disabled", String(!view.dirty));
   ui.save.classList.toggle("is-clean", !view.dirty);
-  if (ui.history) ui.history.hidden = !view.base;
+  if (ui.history && ui.history.hidden !== !view.base) ui.history.hidden = !view.base;
   const n = D.TOOL_GROUPS.filter((g) => g.tools.some((x) => a.tools.includes(x) && L.available().includes(x))).length;
   setText(ui.toolsTitle, n === 1 ? t("studio.f.tools.on1") : n ? t("studio.f.tools.on", { n }) : t("studio.f.tools"));
   const sum = [
@@ -1658,11 +1658,16 @@ function decide(turn, allow) {
 
 /** Paint a turn now (its node made once); a streaming turn is painted at most once per frame (``paintSoon``). */
 function paintSoon(turn) {
-  if (turn.raf) return;
-  turn.raf = requestAnimationFrame(() => {
-    turn.raf = 0;
-    paintTurn(turn);
-  });
+  if (turn.raf || turn.timer) return;
+  const wait = Math.max(0, 32 - (performance.now() - (turn.painted || 0))); // ≈ 30 paints a second at most
+  turn.timer = setTimeout(() => {
+    turn.timer = 0;
+    turn.raf = requestAnimationFrame(() => {
+      turn.raf = 0;
+      turn.painted = performance.now();
+      paintTurn(turn);
+    });
+  }, wait);
 }
 
 function paintTurn(turn) {
@@ -1671,7 +1676,7 @@ function paintTurn(turn) {
   const stick = nearBottom();
   if (!turn.el || !turn.el.root.isConnected) {
     if (turn.role === "user") {
-      turn.el = { root: h("div", { class: "sd-msg sd-msg-user", text: turn.content }) };
+      turn.el = { root: h("div", { class: "sd-msg sd-msg-user sd-msg-done", text: turn.content }) };
     } else {
       const by = h("div", { class: "sd-msg-by" }, tile(view.draft, "sd-tile-s"), h("span", { text: view.draft.name || t("studio.untitled") }));
       const el = { notes: h("div", { class: "sd-msg-notes" }), steps: h("div", { class: "sd-steps-box" }), think: h("div", { class: "sd-think", role: "status" }),
@@ -1723,6 +1728,7 @@ function paintAssistant(turn) {
   const tailKey = `${turn.done}|${turn.error || ""}|${turn.stopped || ""}`;
   if (k.tail !== tailKey) {
     k.tail = tailKey;
+    el.root.classList.toggle("sd-msg-done", !!(turn.done || turn.error || turn.stopped));
     el.tail.replaceChildren(
       turn.error ? h("p", { class: "sd-msg-note is-bad", role: "alert" }, icon("alert"), h("span", { text: t("studio.test.error", { message: turn.error }) })) : "",
       turn.stopped ? h("p", { class: "sd-msg-note", text: t("studio.test.stopped") }) : "",
@@ -1851,10 +1857,9 @@ async function run(messages, extra = {}, resumeTurn = null) {
     if (tt.controller === controller) tt.controller = null;
     tt.busy = false;
     if (!turn.confirm) turn.done = !turn.error;
-    if (turn.raf) {
-      cancelAnimationFrame(turn.raf);
-      turn.raf = 0;
-    }
+    clearTimeout(turn.timer);
+    cancelAnimationFrame(turn.raf);
+    turn.timer = turn.raf = 0;
     if (view.test === tt) {
       paintTurn(turn);
       paintBusy();

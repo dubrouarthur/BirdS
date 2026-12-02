@@ -13,7 +13,7 @@ const { chromium } = require("playwright");
 const URL = process.env.URL || "http://127.0.0.1:9481/";
 const TURNS = Number(process.env.TURNS || 8);
 const STRICT = process.env.STRICT !== "0";
-const LIMITS = { layoutMs: 150, longTasks50: 0, jank: 3, wallS: 3.0, ratio: 0.1, keyMutations: 1, keyP95: 0.3, keyMax: 4 };
+const LIMITS = { layoutMs: 150, longTasks50: 0, jank: 3, ratio: 0.1, keyMutations: 1, keyP95: 0.3, keyMax: 4 };
 
 function stub() {
   // a stream like a model's: 241 deltas of ≈ 4 characters every 12 ms, Markdown blocks and a list
@@ -26,6 +26,7 @@ function stub() {
     let i = 0;
     const parts = [];
     for (let k = 0; k < 241; k += 1) parts.push(k % 40 === 39 ? "\n\n- " : words.slice((k * 4) % words.length, ((k * 4) % words.length) + 4));
+    window.__sdStart = performance.now();
     const body = new ReadableStream({
       start(ctl) {
         ctl.enqueue(enc.encode(`data: ${JSON.stringify({ type: "studio", agent: { id: "x", name: "Perf", color: "teal" }, skills: [], tools: {} })}\n\n`));
@@ -33,6 +34,7 @@ function stub() {
           if (opts?.signal?.aborted) return ctl.close();
           if (i >= parts.length) {
             ctl.enqueue(enc.encode(`data: ${JSON.stringify({ type: "answer", content: parts.join("") })}\n\ndata: {"type":"done"}`)); // last frame: no blank line
+            window.__sdEnd = performance.now();
             return ctl.close();
           }
           ctl.enqueue(enc.encode(`data: ${JSON.stringify({ type: "delta", content: parts[i] })}\n\n`));
@@ -103,12 +105,17 @@ async function tester(browser) {
         return { scrollTop: log.scrollTop, selection: String(getSelection()).length };
       });
     }
-    await page.waitForFunction(() => !document.querySelector("#sd-test-send.is-stop") && document.querySelectorAll(".sd-msg-bot").length > 0 && !document.querySelector("#sd-test-send[disabled]"), null, { timeout: 30000, polling: 50 });
-    await page.waitForFunction((n) => document.querySelectorAll(".sd-msg-bot").length >= n, turn).catch(() => null);
-    const wall = (Date.now() - t0) / 1000;
+    await page.waitForFunction((n) => {
+      const done = window.__sdEnd > window.__sdStart && document.querySelectorAll(".sd-msg-bot").length >= n && !document.querySelector("#sd-test-send.is-stop") && !document.querySelector("#sd-test-send[disabled]");
+      if (done) window.__sdDone = performance.now();
+      return done;
+    }, turn, { timeout: 30000, polling: "raf" });
+    const t = await page.evaluate(() => ({ wall: (window.__sdDone - window.__sdStart) / 1000, stream: (window.__sdEnd - window.__sdStart) / 1000 }));
+    const wall = t.wall;
+    void t0;
     const layout = (await metrics(cdp)) - before;
     const got = await page.evaluate(() => ({ frames: window.__sdFrames.filter((d) => d > 34).length, long: window.__sdLong.filter((d) => d > 50).length, maxLong: Math.max(0, ...window.__sdLong) }));
-    rows.push({ turn, layoutMs: Math.round(layout), longTasks: got.long, maxLong: Math.round(got.maxLong), jank: got.frames, wallS: Number(wall.toFixed(2)) });
+    rows.push({ turn, layoutMs: Math.round(layout), longTasks: got.long, maxLong: Math.round(got.maxLong), jank: got.frames, streamS: Number(t.stream.toFixed(2)), wallS: Number(wall.toFixed(2)) });
     await page.evaluate(() => getSelection().removeAllRanges());
   }
   await ctx.close();
@@ -164,7 +171,7 @@ async function typing(browser) {
     if (r.layoutMs >= LIMITS.layoutMs) fails.push(`turn ${r.turn}: layout + style ${r.layoutMs} ms ≥ ${LIMITS.layoutMs}`);
     if (r.longTasks > LIMITS.longTasks50) fails.push(`turn ${r.turn}: ${r.longTasks} long task(s) > 50 ms`);
     if (r.jank > LIMITS.jank) fails.push(`turn ${r.turn}: ${r.jank} janky frames > ${LIMITS.jank}`);
-    if (r.wallS > LIMITS.wallS + 0.6) fails.push(`turn ${r.turn}: ${r.wallS} s for a 2.9 s stream`);
+    if (r.wallS > r.streamS + 0.15) fails.push(`turn ${r.turn}: ${r.wallS} s on screen for a ${r.streamS} s stream`);
   }
   if (Math.abs(last.wallS - first.wallS) / first.wallS > LIMITS.ratio) fails.push(`turn ${last.turn} vs turn 1: ${last.wallS} s vs ${first.wallS} s`);
   if (!t.kept || t.kept.scrollTop > 40 || t.kept.selection === 0) fails.push(`scroll or selection lost during a stream: ${JSON.stringify(t.kept)}`);
