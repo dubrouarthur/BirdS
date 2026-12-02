@@ -172,7 +172,11 @@ def unavailable_card(steps, request_text: str, shown: set, lang: str) -> dict | 
     Built from the step's code and sentence (the harness's), never from the model's text. At most one per answer."""
     from birds.harness import toolerrors
 
-    for s in steps:
+    ask = " ".join(str(request_text or "").split())[:400]
+    search = search_down_card(steps, ask, lang)
+    if search:
+        return search
+    for i, s in enumerate(steps):
         info = getattr(s, "info", None) or {}
         code = str(info.get("code") or "")
         tool = getattr(s, "tool", "")
@@ -180,10 +184,49 @@ def unavailable_card(steps, request_text: str, shown: set, lang: str) -> dict | 
             continue
         if code[5:] not in toolerrors.CODES or not info.get("summary"):
             continue
-        ask = " ".join(str(request_text or "").split())[:400]
+        if tool == "read_page" and _researched(steps, i):
+            continue  # a page that failed during a research that went on is part of it, not an outage
         return {"type": "unavailable", "tool": tool, "code": code[5:], "what": toolerrors.what(tool, lang),
                 "summary": str(info["summary"])[:300], "retry": bool(info.get("retry")) and bool(ask), "ask": ask}  # fmt: skip
     return None
+
+
+def _researched(steps, at: int) -> bool:
+    """Another page was read after this one, or a search of the run gave results: the answer has sources."""
+    for j, s in enumerate(steps):
+        if getattr(s, "error", None):
+            continue
+        tool = getattr(s, "tool", "")
+        if tool == "read_page" and j > at:
+            return True
+        if tool == "web_search" and (getattr(s, "info", None) or {}).get("results"):
+            return True
+    return False
+
+
+_SEARCH_DOWN = {"search_unavailable", "circuit_open", "timeout", "search_failed",
+                "search_rate_limited"}  # fmt: skip
+
+
+def search_down_card(steps, ask: str, lang: str) -> dict | None:
+    """The last web search of the answer failed because every engine was down (not « nothing found »): one calm
+    card, « Réessayer » with the person's words, and when the engines are set aside, about when to try again."""
+    last = next((s for s in reversed(list(steps)) if getattr(s, "tool", "") == "web_search"), None)
+    info = getattr(last, "info", None) or {}
+    if last is None or not getattr(last, "error", None) or str(info.get("code") or "") not in _SEARCH_DOWN:
+        return None
+    wait = int(info.get("retry_in") or 0)
+    minutes = max(1, round(wait / 60)) if wait else 0
+    if lang == "en":
+        summary = "Web search is temporarily unavailable: " + (
+            f"try again in about {minutes} min." if minutes else "try again in a moment.")
+        what = "Web search"
+    else:
+        summary = "La recherche web est momentanément indisponible : " + (
+            f"réessayez dans ~{minutes} min." if minutes else "réessayez dans un instant.")
+        what = "La recherche web"
+    return {"type": "unavailable", "tool": "web_search", "code": "unreachable", "what": what, "summary": summary,
+            "retry": bool(ask), "ask": ask, **({"retry_in": wait} if wait else {})}  # fmt: skip
 
 
 def place_alternatives_card(steps, shown: set) -> dict | None:
@@ -292,12 +335,17 @@ def source_kind(host: str) -> str:
 
 def enrich_sources(sources: list[dict], steps, secret: bytes, icons: bool = True) -> list[dict]:
     """Add ``domain``, ``kind``, ``icon`` (signed same-origin favicon URL), and for URLs that came from
-    web_search the result's ``date`` and short ``snippet`` (never page text)."""
-    found = {}
+    web_search the result's ``date`` and short ``snippet`` (never page text). The date read on the page itself
+    (read_page: its own metadata) comes first, then the engine's; a page reached through a redirect finds its search
+    result by the address that was asked."""
+    found, pages = {}, {}
     for s in steps:
+        info = getattr(s, "info", None) or {}
+        if getattr(s, "tool", "") == "read_page" and isinstance(info.get("page"), dict) and not getattr(s, "error", None):
+            pages.setdefault(str(info["page"].get("url") or ""), info["page"])
         if getattr(s, "tool", "") != "web_search":
             continue
-        for r in (getattr(s, "info", None) or {}).get("results", []) or []:
+        for r in list(info.get("results", []) or []) + list(info.get("seen", []) or []):
             if r.get("url"):
                 found.setdefault(str(r["url"]), r)
     out = []
@@ -313,12 +361,15 @@ def enrich_sources(sources: list[dict], steps, secret: bytes, icons: bool = True
             src["kind"] = source_kind(host)
             if icons and mapimg._HOST.match(host):
                 src["icon"] = mapimg.icon_src(secret, host)
-            r = found.get(str(src.get("url")))
+            page = pages.get(str(src.get("url"))) or {}
+            r = found.get(str(src.get("url"))) or found.get(str(page.get("asked") or ""))
             if r:
                 if r.get("snippet"):
                     src["snippet"] = str(r["snippet"])[:161]
                 if r.get("date"):
                     src["date"] = str(r["date"])[:32]
+            if page.get("date"):
+                src["date"] = str(page["date"])[:32]
         out.append(src)
     return out
 

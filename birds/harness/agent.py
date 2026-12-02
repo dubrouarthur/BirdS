@@ -790,6 +790,10 @@ def _calm_failure(name: str, outcome: str, error, lang: str, step) -> str:
     the tool's own message stays."""
     from birds.harness import toolerrors
 
+    page = toolerrors.page_failure(str(getattr(error, "code", "") or ""), lang) if name == "read_page" else None
+    if page is not None:  # the page itself (a scanned PDF, a cookie wall): a calm line; the model's text is kept
+        step.info = {**(step.info or {}), "code": "page_" + page["code"], "summary": page["summary"], "retry": False}
+        return ""
     d = toolerrors.describe(name, outcome, str(error), lang)
     if d is None:
         return ""

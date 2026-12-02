@@ -159,7 +159,8 @@ def test_brave_backend_request_and_parsing():
 
     out = BraveBackend("brv-key", _client(handler)).search("taux tva", 3, lang="fr")
     assert seen["url"].startswith("https://api.search.brave.com/res/v1/web/search?") and "q=taux+tva" in seen["url"]
-    assert "count=3" in seen["url"] and "search_lang=fr" in seen["url"] and seen["key"] == "brv-key"
+    # 3 × n: the per-site cap and the adult filter run before the cut at n (pass 2, same credit per call)
+    assert "count=9" in seen["url"] and "search_lang=fr" in seen["url"] and seen["key"] == "brv-key"
     assert out[0] == {
         "title": "Taux de TVA",
         "url": "https://impots.example/tva",
@@ -206,7 +207,7 @@ def test_tavily_backend():
     def handler(req):
         body = json.loads(req.content)
         assert req.url == "https://api.tavily.com/search" and req.headers["authorization"] == "Bearer tvly-k"
-        assert body["query"] == "q" and body["max_results"] == 2
+        assert body["query"] == "q" and body["max_results"] == 6  # 3 × n (pass 2)
         return httpx.Response(200, json={"results": [{"title": "T", "url": "https://t.example", "content": "C"}]})
 
     assert TavilyBackend("tvly-k", _client(handler)).search("q", 2) == [
@@ -890,10 +891,10 @@ def test_searxng_with_real_results_is_used_and_brave_never_called():
     def handler(req):
         calls.append(req.url.host)
         return httpx.Response(200, json={"results": [
-            {"title": f"Taux du livret A {i}", "url": f"https://site{i}.example.org/livret", "content": "taux"}
-            for i in range(3)]})  # fmt: skip
+            {"title": f"Taux du livret A {i}", "url": f"https://site{i}.example/livret", "content": "taux"}
+            for i in range(3)]})  # fmt: skip  (three sites: subdomains of one site count once since pass 2)
 
     s = make_search(Config(workspace=".", searxng_url="http://s", brave_api_key="b"), _client(handler))
     got = s.search("taux livret A", 3)
-    assert got[0]["url"] == "https://site0.example.org/livret" and s.last["backend"] == "searxng"
+    assert got[0]["url"] == "https://site0.example/livret" and s.last["backend"] == "searxng"
     assert calls == ["s"]  # a good answer: the paid backend is never asked

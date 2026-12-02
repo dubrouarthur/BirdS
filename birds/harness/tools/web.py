@@ -124,26 +124,77 @@ UNAVAILABLE = (
     "could not check online, and give no precise figures."
 )
 # A safety net only, logged as « recency_hint » to measure how often the model forgets the field: the model decides
-# ``recency`` (tool schema, training records of scripts/build_tools_mix.py); these words only fill it in when absent.
-_RECENT_WORDS = re.compile(
-    r"\b(?:aujourd'?hui|ce matin|ce soir|cette semaine|derni[eè]res?(?: nouvelles| infos?| actualit[ée]s)?|"
-    r"en ce moment|actuellement|today|this morning|this week|latest|breaking|right now)\b", re.I
+# ``recency`` (tool schema, training records of scripts/build_tools_mix.py); these words only fill it in when absent,
+# and only in the query or in the clause of the user's message that holds the search's subject (« Aujourd'hui j'ai
+# un exposé, cherche les causes de la Révolution » is not a « today » search). Same words, same windows as
+# birds/harness/coerce.py (« aujourd'hui » → day).
+_DAY_WORDS = re.compile(
+    r"\b(?:aujourd'hui|ce matin|cet apr[eè]s-midi|hier(?: soir| matin)?|avant-hier|today|this morning|this afternoon|"
+    r"yesterday|last night|tonight's (?:news|results?|scores?))\b", re.I
 )
+_WEEK_WORDS = re.compile(
+    r"\b(?:cette semaine|ces derniers jours|derni[eè]re?s? (?:nouvelles|infos?|actualit[ée]s|r[ée]sultats?|matchs?|"
+    r"scores?|chiffres|sondages?|bilans?|annonces?|d[ée]clarations?)|dernier (?:match|r[ée]sultat|score|sondage|bilan)|"
+    r"en ce moment|actuellement|this week|past few days|latest|breaking|right now|currently|last (?:match|game))\b",
+    re.I,
+)
+# the time of the user's own day, not of the subject: « Today I want to learn… », « Ce matin j'ai lu… »
+_OWN_TIME = re.compile(r"\b(?:aujourd'hui|today|ce matin|this morning|hier|yesterday|cette semaine|this week)\s*,?\s+"
+                       r"(?:j'|je\b|i\b|i'm\b|we\b|nous\b|on\b|my\b|mon\b|ma\b|mes\b)", re.I)  # fmt: skip
+_PAST = re.compile(r"\b(?:[ée]tait|[ée]taient|fut|furent|a [ée]t[ée]|was|were|used to)\b", re.I)
+_CLAUSES = re.compile(r"[.;:!?\n]+|,\s+|\s+(?:mais|et puis|puis|but|then)\s+", re.I)
+
+
+def _hint(text: str) -> str | None:
+    """The window the words of ``text`` ask for: day, week, or None. « actuellement » / « en ce moment » in a past
+    tense clause (« qui était Napoléon ») ask for nothing."""
+    text = _OWN_TIME.sub(" ", str(text or "").replace("\u2019", "'").replace("\u02bc", "'"))
+    if _DAY_WORDS.search(text):
+        return "day"
+    m = _WEEK_WORDS.search(text)
+    if m and not (m.group(0).lower() in ("actuellement", "en ce moment", "currently") and _PAST.search(text)):
+        return "week"
+    return None
+
+
+def subject_clauses(request: str, query: str) -> list[str]:
+    """The clauses of the user's message that share a word with the search query (its subject), not the rest."""
+    from birds.harness.tools.search_rank import terms
+
+    words = set(terms(query))
+    if not words:
+        return []
+    out = []
+    for part in _CLAUSES.split(str(request or "").replace("\u2019", "'")):
+        if part.strip() and words & set(terms(part)):
+            out.append(part)
+    return out
 
 
 def recency_of(args: dict, ctx) -> str | None:
-    """The freshness to ask the engines for: the model's ``recency`` (validated), else the hint above."""
+    """The freshness to ask the engines for: the model's ``recency`` (validated), else the hint above, read on the
+    query and on the clauses of the user's message about the same subject — never again on a retry after a search
+    that found nothing (the filter is then what emptied it)."""
     from birds.harness.tools.search import RECENCY
     from birds.harness.tools.search_budget import STATS
 
     value = args.get("recency")
     if value in RECENCY:
         return value
-    words = f"{args.get('query') or ''} {getattr(ctx, 'request', '') or ''}"
-    if _RECENT_WORDS.search(words):
+    if getattr(ctx, "empty_searches", 0):
+        return None
+    query = str(args.get("query") or "")
+    found = _hint(query)
+    for clause in subject_clauses(getattr(ctx, "request", "") or "", query) if not found else ():
+        found = _hint(clause)
+        if found:
+            break
+    if found:
         STATS.count("recency_hint")
-        return "week"
-    return None
+    return found
+
+
+WIDER = {"day": "week", "week": None, "month": None, "year": None}  # the window asked again after an empty answer
 
 
 def _failed_step(tried: list[dict]) -> dict:
@@ -180,8 +231,17 @@ def web_search(args: dict, ctx) -> str:
             check_untrusted_query(alt, ctx)
     recency = recency_of(args, ctx)
     ctx.last_query = query  # read_page picks its passages with it (never logged)
+    n = _count(args.get("max_results"))
+    relaxed = None
     try:
-        results, info = S.search_many(backend, [query, alt], args.get("max_results") or 5, ctx.lang, recency=recency)
+        deadline = S.Deadline()
+        results, info = S.search_many(backend, [query, alt], n + 3, ctx.lang, recency=recency, deadline=deadline)
+        while not results and recency and deadline.left() > 1.5:
+            # nothing in the window asked (an evergreen subject, or a filter the model or the hint added): a wider
+            # window, within the same budget, before telling the model nothing was found (day → week → none)
+            relaxed, recency = relaxed or recency, WIDER.get(recency)
+            results, info = S.search_many(backend, [query, alt], n + 3, ctx.lang, recency=recency, deadline=deadline)
+            STATS_count("recency_relaxed")
     except Exception as e:
         tried = list(getattr(e, "tried", None) or [])
         bad = _failed_step(tried)
@@ -190,16 +250,20 @@ def web_search(args: dict, ctx) -> str:
                                      getattr(backend, "label", ""))  # fmt: skip
         ctx.step_info = {"backend": bad.get("backend") or getattr(backend, "name", "?"), "label": label,
                          "code": code, **({"tried": _trail(tried)} if tried else {})}  # fmt: skip
+        wait = _breaker_wait(backend)
+        if wait:
+            ctx.step_info["retry_in"] = wait  # seconds until the first engine of the chain is asked again
         ctx.empty_searches = getattr(ctx, "empty_searches", 0) + 1
         if ctx.empty_searches >= EMPTY_LIMIT:
             raise ToolError(f"{UNAVAILABLE} {_no_figures(lang)}") from e
         raise ToolError(UNAVAILABLE) from e
     from birds.harness import safety
 
-    results = safety.clean_results(results)  # adult sites never reach the model nor the page
+    results = safety.clean_results(results)[:n]  # adult sites never reach the model nor the page (then the cut)
     tried = info.pop("tried", None) or []
     ctx.step_info = {k: v for k, v in info.items() if k in ("backend", "label", "engines", "down", "via", "cached",
-                                                             "fallback_from", "fallback_code", "merged", "instances", "alt_query")}  # fmt: skip
+                                                             "fallback_from", "fallback_code", "merged", "instances",
+                                                             "alt_query", "not_recent", "query_lang", "alt_lang")}  # fmt: skip
     if not ctx.step_info.get("label"):
         ctx.step_info["label"] = backend.label_for(ctx.lang) if hasattr(backend, "label_for") else getattr(
             backend, "label", "")  # fmt: skip
@@ -208,8 +272,10 @@ def web_search(args: dict, ctx) -> str:
         ctx.step_info["tried"] = _trail(tried)
     if recency:
         ctx.step_info["recency"] = recency
-    # the memo of the turn keeps titles and URLs only (follow-ups: "the second source"); the short snippet and the
-    # date are for the source cards of the UI (birds.web.widgets.enrich_sources), never for the memo
+    if relaxed:
+        ctx.step_info["recency_relaxed"] = relaxed
+    # the memo of the turn keeps titles and URLs only (follow-ups: "the second source"), the first five; the short
+    # snippet and the date are for the source cards of the UI (birds.web.widgets.enrich_sources), never for the memo
     ctx.step_info["results"] = [
         {
             "title": " ".join(str(r.get("title") or "").split())[:150],
@@ -219,10 +285,22 @@ def web_search(args: dict, ctx) -> str:
         }
         for r in results[:5]
     ]
+    # every result the model saw, with what it saw of the snippet (capped): the citation check of the answer
+    # (birds.web.citations) vouches for a mark from any of them, not only from the first five
+    ctx.step_info["seen"] = [
+        {"title": " ".join(str(r.get("title") or "").split())[:150], "url": str(r.get("url") or ""),
+         "snippet": " ".join(str(r.get("snippet") or "").split())[:300], "date": str(r.get("date") or "")[:32]}
+        for r in results
+    ]  # fmt: skip
+    from birds.harness.tools.search_rank import canonical
+
+    queries = getattr(ctx, "query_of", None)
     for r in results:
         url = str(r.get("url") or "")
         if url and url not in ctx.found:
             ctx.found.append(url)
+        if url and isinstance(queries, dict):
+            queries.setdefault(canonical(url), query)  # read_page ranks this page's passages with its own query
     from birds.harness.intents import images
 
     wide = images(getattr(ctx, "request", "") or "") is not None  # « des photos de Kyoto »: pictures are the answer
@@ -230,16 +308,61 @@ def web_search(args: dict, ctx) -> str:
         if r.get("image"):
             add_image(ctx, str(r["image"]), str(r.get("url") or ""), str(r.get("title") or ""), "", "search")
     if not results:
+        ctx.step_info["code"] = "empty"  # the UI: « Aucun résultat », never the line written for the model
         ctx.empty_searches = getattr(ctx, "empty_searches", 0) + 1
         if ctx.empty_searches >= EMPTY_LIMIT:
             return _no_figures(lang)
         return f"{NO_RESULTS} Try once more with fewer, simpler keywords, or answer without the search."
-    lines = [f"Today's date: {_today(ctx)}. Results:"]
+    from birds.harness.tools.search_rank import years
+
+    asked = years(query)
+    head = f"Today's date: {_today(ctx)}. Results:"
+    if relaxed:
+        window = {"day": "the past day", "week": "the past week", "month": "the past month"}.get(relaxed, relaxed)
+        head = (f"Today's date: {_today(ctx)}. Nothing was found in {window}; older results (check each date, and "
+                f"say that the information may not be current):")  # fmt: skip
+    lines = [head]
+    stale = [r for r in results if r.get("undated_index")] if recency in ("day", "week") else []
+    if stale:
+        lines.append("Results marked (encyclopedia, not current) are encyclopedic pages, not today's news: give no "
+                     "current price, rate or figure from them; say that you found no up-to-date source for it.")  # fmt: skip
     for i, r in enumerate(results, 1):
         snippet = " ".join(str(r.get("snippet") or "").split())[:300]
         date = f" ({r['date']})" if r.get("date") else ""
-        lines.append(f"{i}. {' '.join(str(r.get('title') or '').split())[:150]}{date}\n   {r.get('url')}\n   {snippet}")
+        if asked and r.get("date") and str(r["date"])[:4] < min(asked):
+            date = f" ({r['date']}; older than {min(asked)}, the year asked)"
+        mark = " (encyclopedia, not current)" if r in stale else ""
+        lines.append(f"{i}. {' '.join(str(r.get('title') or '').split())[:150]}{date}{mark}\n   {r.get('url')}\n"
+                     f"   {snippet}")  # fmt: skip
     return "\n".join(lines)
+
+
+def _count(value) -> int:
+    try:
+        return max(1, min(int(value or 5), 20))
+    except (TypeError, ValueError):
+        return 5
+
+
+def STATS_count(name: str) -> None:  # noqa: N802 - the counters of tools/search_budget.py
+    from birds.harness.tools.search_budget import STATS
+
+    STATS.count(name)
+
+
+def _breaker_wait(backend) -> int:
+    """Seconds until a search engine of the chain is asked again, when every one is set aside (open breakers);
+    0 otherwise. Shown on the « unavailable » card (« réessayez dans ~2 min »)."""
+    from birds.harness.tools import search as S
+    from birds.harness.tools.search_budget import BREAKERS, key_of
+
+    try:
+        keys = [key_of(b) for b in S.instances(backend)]
+    except Exception:  # noqa: BLE001 - a hint, never an error
+        return 0
+    if not keys or not all(BREAKERS.is_open(k) for k in keys):
+        return 0
+    return int(min(BREAKERS.left(k) for k in keys)) + 1
 
 
 def _today(ctx) -> str:
@@ -428,8 +551,23 @@ PDF_MAX_PAGES = 30
 SHORT_TEXT = 300  # below this many characters, the extraction is retried, then the page is called partial
 _JS_WALL = re.compile(r"enable javascript|activer (?:le )?javascript|javascript (?:est )?(?:d[ée]sactiv|required|is "
                       r"disabled)|requires javascript|<div id=[\"']?(?:root|app|__next)[\"']?\s*>\s*</div>", re.I)  # fmt: skip
-_CONSENT_WALL = re.compile(r"cookies?|consentement|consent|vie priv[ée]e|privacy|accepter|accept all|tout accepter",
+_CONSENT_WALL = re.compile(r"cookies?|consentement|consent|vie priv[ée]e|privacy|accepter|accept all|tout accepter|"
+                           r"traceurs?|partenaires|partners|personnaliser|param[ée]trer|refuser|reject all|tcf|iab",
                            re.I)  # fmt: skip
+# a consent or privacy gateway by its address (Yahoo's consent.yahoo.com/v2/collectConsent, a CMP's /privacy-gate)
+_CONSENT_URL = re.compile(r"^https?://(?:consent|cmp|privacy|gdpr)\.[^/]+/|/(?:collectConsent|privacy-gate(?:way)?|"
+                          r"consent(?:-wall|management)?|cookie-?wall)(?:[/?#]|$)", re.I)  # fmt: skip
+CONSENT_DENSITY = 4.0  # consent words per 1,000 characters above which a page is a cookie wall, whatever its length
+
+
+class PageError(ToolError):
+    """A page read_page cannot use, for a reason of the page itself (no text, a scanned PDF, a cookie wall, an adult
+    site): ``code`` names it (birds.harness.toolerrors.PAGE_CODES gives the person's sentence), the message stays the
+    model's instruction (« choose another result »). Never retryable: the same page fails the same way."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
 _URL_ANY = re.compile(r"https?://[^\s<>\"'\]\)»]+", re.I)
 _URL_TAIL = ".,;:!?»”’\"'"
 _WEB_LOG = logging.getLogger("bird.read")
@@ -545,7 +683,9 @@ def read_html(page: str, url: str) -> dict:
             wide = t_extract(page, url=url, output_format="markdown", include_links=False, include_images=False,
                              favor_recall=True)  # fmt: skip
             text = max((wide or "").strip(), text, html_to_text(page), key=len)
-        doc = extract_metadata(page, default_url=url)
+        # extensive=False: the page's own metadata only (article:published_time, JSON-LD, <time>), never a date
+        # guessed from the body (« décret du 12 mars 2019 », a © year): an undated page gets no Date line
+        doc = extract_metadata(page, default_url=url, extensive=False)
         meta = doc.as_dict() if hasattr(doc, "as_dict") else dict(doc or {})
     except Exception:  # noqa: BLE001 - not installed, or the extractor choked on this page
         pass
@@ -562,16 +702,31 @@ def read_html(page: str, url: str) -> dict:
             "date": norm_date(meta.get("date")), "site": str(meta.get("sitename") or "")[:80]}  # fmt: skip
 
 
-def _wall(page: str, text: str) -> str | None:
-    """Why a page is unreadable without a browser (a JavaScript shell, a cookie wall), or None. Only for a short
-    text: a real article that mentions cookies is read as usual."""
+def _wall(page: str, text: str, url: str = "") -> str | None:
+    """Why a page is unreadable without a browser (a JavaScript shell, a cookie wall), or None. A consent page by its
+    address (``consent.yahoo.com/…/collectConsent``) or by the share of consent words in its text (CONSENT_DENSITY
+    per 1,000 characters: a consent text of 1,000 characters has a dozen, an article that mentions cookies once or
+    twice is read as usual); a JavaScript shell only for a short text."""
+    found = [fold_word(w) for w in _CONSENT_WALL.findall(text)]
+    hits, kinds = len(found), len(set(found))
+    if _CONSENT_URL.search(url or "") and hits:
+        return "consent"
+    # dense AND varied (cookies, partenaires, accepter, refuser…): a recipe for cookies is dense but not varied
+    if kinds >= 4 and hits * 1000 / max(len(text), 1) >= CONSENT_DENSITY and len(text) < 6000:
+        return "consent"
     if len(text) >= SHORT_TEXT:
         return None
     if _JS_WALL.search(page) or ("<noscript" in page.lower() and len(text) < 120):
         return "javascript"
-    if len(_CONSENT_WALL.findall(text)) >= 2:
+    if hits >= 2:
         return "consent"
     return None
+
+
+def fold_word(w: str) -> str:
+    from birds.harness.tools.search_rank import fold
+
+    return fold(w).rstrip("s")
 
 
 def _pdf_pages(body: bytes) -> tuple[list[str], bool]:
@@ -601,18 +756,66 @@ def read_pdf(body: bytes, limit: float | None = None) -> str:
         pages, more = job.result(timeout=PDF_PARSE_S if limit is None else limit)
     except Late:
         job.cancel()
-        raise ToolError("this PDF takes too long to read (too complex or malformed). Choose another result.") from None
+        raise PageError("pdf_slow", "this PDF takes too long to read (too complex or malformed). Choose another "
+                        "result.") from None  # fmt: skip
     except Exception as e:  # noqa: BLE001 - an encrypted or broken PDF, or one over pypdf's limits
-        raise ToolError("this PDF cannot be read (encrypted or damaged). Choose another result.") from e
+        raise PageError("pdf_broken", "this PDF cannot be read (encrypted or damaged). Choose another result.") from e
     from birds.harness.tools.files import SCANNED_CHARS
 
     if not any(len(t) >= SCANNED_CHARS for t in pages):
-        raise ToolError("this PDF has no text layer, no text (scanned pages): Bird reads no image of a PDF found on "
-                        "the web. Choose another result.")  # fmt: skip
+        raise PageError("scanned_pdf", "this PDF has no text layer, no text (scanned pages): Bird reads no image of a "
+                        "PDF found on the web. Choose another result.")  # fmt: skip
     parts = [f"[page {i}]\n{t}" for i, t in enumerate(pages, 1) if t]
     if more:
         parts.append(f"[… the PDF has more than {PDF_MAX_PAGES} pages: only the first {PDF_MAX_PAGES} were read]")
     return "\n\n".join(parts)
+
+
+# PDFs served under a generic or legacy type (ministries, S3 / CDN downloads): accepted only when the body starts
+# with %PDF- (guard.fetch checks the first bytes), any other binary is still refused
+PDF_TYPES = {"application/pdf": PDF_MAX_BYTES, "application/x-pdf": PDF_MAX_BYTES}
+PDF_SNIFF = {t: (PDF_MAX_BYTES, b"%PDF-") for t in ("application/octet-stream", "binary/octet-stream",
+                                                    "application/force-download", "application/download")}  # fmt: skip
+_REFRESH = re.compile(r"<meta[^>]+http-equiv=[\"']?refresh[\"']?[^>]*content=[\"']\s*(\d+(?:\.\d+)?)\s*[;,]\s*"
+                      r"(?:url\s*=\s*)?[\"']?([^\"'>\s]+)", re.I)  # fmt: skip
+REFRESH_MAX_S = 5
+
+
+def _fetch(ctx, target: str):
+    try:
+        if tainted(ctx):
+            check_untrusted_url(target, ctx)
+        return guard.fetch(ctx, target, extra_types=PDF_TYPES, sniff_types=PDF_SNIFF, full_type=True)
+    except guard.Blocked as e:
+        _refused(str(e).split(":")[0], target)
+        raise
+
+
+def _refresh_target(page: str, url: str) -> str | None:
+    """The page a ``<meta http-equiv=refresh content="0; url=…">`` stub sends to (delay of REFRESH_MAX_S or less),
+    resolved against the page's URL; None for anything else."""
+    from urllib.parse import urljoin
+
+    m = _REFRESH.search(page[:20000])
+    if not m or float(m.group(1)) > REFRESH_MAX_S:
+        return None
+    target = urljoin(url, html.unescape(m.group(2)).strip())
+    return target if target.startswith(("http://", "https://")) and target != url else None
+
+
+def page_query(url: str, target: str, ctx) -> str:
+    """The words read_page ranks a long page's passages with: the query of the search that found this page, else
+    the user's own words (a URL they pasted, URLs left out) with the latest query, else the message."""
+    from birds.harness.tools.search_rank import canonical
+
+    queries = getattr(ctx, "query_of", None) or {}
+    for u in (target, url):
+        q = queries.get(canonical(u))
+        if q:
+            return q
+    own = _URL_IN_TEXT.sub(" ", getattr(ctx, "request", "") or "")
+    q = " ".join(f"{own} {getattr(ctx, 'last_query', '') or ''}".split())
+    return q or " ".join(_URL_IN_TEXT.sub(" ", getattr(ctx, "message", "") or "").split())[:500]
 
 
 def read_page(args: dict, ctx) -> str:
@@ -621,19 +824,20 @@ def read_page(args: dict, ctx) -> str:
     raw = str(args.get("url") or "")
     target = normalize_page_arg(raw, ctx)
     if safety.is_adult_url(target):
-        raise ToolError("this page is an adult site: Bird does not read it. Use another source.")
-    try:
-        if tainted(ctx):
-            check_untrusted_url(target, ctx)
-        url, ctype, body = guard.fetch(ctx, target, extra_types={"application/pdf": PDF_MAX_BYTES}, full_type=True)
-    except guard.Blocked as e:
-        _refused(str(e).split(":")[0], target)
-        raise
+        raise PageError("adult", "this page is an adult site: Bird does not read it. Use another source.")
+    url, ctype, body = _fetch(ctx, target)
     if safety.is_adult_url(url):  # after redirects
-        raise ToolError("this page is an adult site: Bird does not read it. Use another source.")
+        raise PageError("adult", "this page is an adult site: Bird does not read it. Use another source.")
+    if "html" in ctype.lower() and len(body) < 20000:  # a « Redirection en cours… » stub: its target, once
+        nxt = _refresh_target(decode_page(body, ctype), url)
+        if nxt and not safety.is_adult_url(nxt):
+            url, ctype, body = _fetch(ctx, nxt)  # every hop checked again by the guard (and the taint rule)
+            if safety.is_adult_url(url):
+                raise PageError("adult", "this page is an adult site: Bird does not read it. Use another source.")
     base_type = ctype.split(";")[0].strip().lower()
     head = [f"URL: {url}"]
-    if base_type == "application/pdf" or body[:5] == b"%PDF-":
+    got = {}
+    if base_type in PDF_TYPES or body[:5] == b"%PDF-":
         text, is_html, page = read_pdf(body), False, ""
         head.append("Type: PDF")
     else:
@@ -643,11 +847,11 @@ def read_page(args: dict, ctx) -> str:
             got = read_html(page, url)
             text = got["text"]
             if safety.is_adult_text(got["title"]):
-                raise ToolError("this page is adult content: Bird does not read it. Use another source.")
-            wall = _wall(page, text)
+                raise PageError("adult", "this page is adult content: Bird does not read it. Use another source.")
+            wall = _wall(page, text, url)
             if wall:
-                raise ToolError("this page is unreadable without a browser (it needs JavaScript or a cookie consent): "
-                                "choose another result.")  # fmt: skip
+                raise PageError("needs_browser", "this page is unreadable without a browser (it needs JavaScript or "
+                                "a cookie consent): choose another result.")  # fmt: skip
             head += [f"Title: {got['title']}"] if got["title"] else []
             head += [f"Date: {got['date']}"] if got["date"] else []
             head += [f"Site: {got['site']}"] if got["site"] else []
@@ -657,17 +861,24 @@ def read_page(args: dict, ctx) -> str:
         else:
             text = page.strip()
     if not text:
-        raise ToolError("the page has no readable text (it may need JavaScript): choose another result.")
-    query = getattr(ctx, "last_query", "") or ""
+        raise PageError("no_text", "the page has no readable text (it may need JavaScript): choose another result.")
     cap = max(1000, int(getattr(ctx.config, "max_result_chars", 6000)) - 400)
-    if query and len(text) > cap:  # a long page: its introduction and the passages about the question (BM25)
-        from birds.harness.tools.search_rank import passages
+    if len(text) > cap:  # a long page: never more than the agent keeps; its introduction and the passages about
+        from birds.harness.tools.search_rank import passages  # the question (BM25), else its head
 
-        text, cut = passages(query, text, cap)
+        text, cut = passages(page_query(url, target, ctx), text, cap)
         if cut:
             head.append("Note: long page, the passages closest to the search were kept ([…] marks the gaps)")
     if url not in ctx.sources:
         ctx.sources.append(url)
+    # the source card's date comes from the page itself (its own metadata), the search result's from the address
+    # that was asked (a redirect): birds.web.widgets.enrich_sources
+    page_info = {"url": url, "asked": target, "title": str(got.get("title") or "")[:150],
+                 "date": str(got.get("date") or ""), "site": str(got.get("site") or "")}  # fmt: skip
+    ctx.step_info = {**(ctx.step_info or {}), "page": page_info}
+    pages = getattr(ctx, "pages", None)
+    if isinstance(pages, list) and not any(p.get("url") == url for p in pages):
+        pages.append(page_info)
     if is_html:
         found = extract_image(page, url)  # for the UI only: the model gets the text, never the image URL
         if found:

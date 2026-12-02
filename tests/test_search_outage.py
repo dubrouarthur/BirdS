@@ -114,9 +114,10 @@ def test_searxng_then_brave_then_wikipedia_when_a_brave_key_is_set(tmp_path):
     assert s.last["label"] == "Brave Search" and s.last["fallback_from"] == "SearXNG"
 
 
-def test_fallback_keeps_an_official_home_page_after_the_articles():
-    """« Site de la mairie de Saint-Cloud » in degraded mode: the town's home page is the answer, so it is kept (after
-    the article pages); the engine's own pages and broken links are still kept out."""
+def test_fallback_keeps_an_official_home_page_in_its_rank():
+    """« Site de la mairie de Saint-Cloud » in degraded mode: the town's home page is the answer, so it keeps its rank
+    (its host and title hold the query's words; pass 2, 02/12: it used to be moved after the articles and cut at n);
+    the engine's own pages and broken links are still kept out."""
     rows = [
         {"title": "Bing", "url": "https://in.bing.com/"},
         {"title": "r", "url": "https://www.bing.com/ck/a?u=xyz"},
@@ -137,7 +138,7 @@ def test_fallback_keeps_an_official_home_page_after_the_articles():
     )
     urls = [x["url"] for x in out]
     assert urls == [
+        "https://www.saintcloud.fr/",
         "https://www.saintcloud.fr/horaires",
         "https://support.google.com/maps/answer/1",
-        "https://www.saintcloud.fr/",
     ]

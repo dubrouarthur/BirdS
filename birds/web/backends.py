@@ -3489,21 +3489,6 @@ class HarnessBackend:
                 {"n": n, "title": titles.get(str(url)) or _source_title(url), "url": str(url)}
                 for n, url in enumerate(run.sources, 1)
             ]
-            turn_memo = memo(
-                run.lang,
-                [{"tool": s.tool, "arguments": s.arguments} for s in run.steps if not s.error],
-                sources,
-                [f["name"] for f in files],
-                draft,
-                [r for s in run.steps for r in (getattr(s, "info", {}) or {}).get("results", [])],
-                list(getattr(run, "charts", []) or []),
-                context_of(run.steps, getattr(run, "widgets", None)),
-                figures=list(getattr(run, "figures", None) or []),  # task plan (w1-harness): totals read by tools
-                todo=list((getattr(run, "plan", None) or {}).get("missing") or []),
-            )
-            turn_memo = canvas_web.memo_with_canvas(turn_memo, run, out)
-            if data_prep is not None and data_prep.plan:  # the analysis spec, for « en courbe plutôt » next turn
-                turn_memo = (turn_memo + "\n" + data_hooks.memo_line(data_prep)).strip()
             request_words = (
                 str((request.resume or {}).get("state", {}).get("request", ""))
                 if request.resume is not None
@@ -3528,8 +3513,25 @@ class HarnessBackend:
                 content, _footer = citations.strip_footer(content, sources)
                 content, sources, _cites = citations.reconcile(
                     content, sources, citations.source_texts(run.messages, run.steps, sources),
-                    citations.search_results(run.steps),
+                    citations.search_results(run.steps), citations.earlier_results(run.steps),
                 )
+            # the memo of the turn, built AFTER the citations: a snippet the answer was credited to is a source with
+            # its panel number, so « que dit la source 1 ? » next turn means the same page as the [1] of the answer
+            turn_memo = memo(
+                run.lang,
+                [{"tool": s.tool, "arguments": s.arguments} for s in run.steps if not s.error],
+                sources,
+                [f["name"] for f in files],
+                draft,
+                [r for s in run.steps for r in (getattr(s, "info", {}) or {}).get("results", [])],
+                list(getattr(run, "charts", []) or []),
+                context_of(run.steps, getattr(run, "widgets", None)),
+                figures=list(getattr(run, "figures", None) or []),  # task plan (w1-harness): totals read by tools
+                todo=list((getattr(run, "plan", None) or {}).get("missing") or []),
+            )
+            turn_memo = canvas_web.memo_with_canvas(turn_memo, run, out)
+            if data_prep is not None and data_prep.plan:  # the analysis spec, for « en courbe plutôt » next turn
+                turn_memo = (turn_memo + "\n" + data_hooks.memo_line(data_prep)).strip()
             widgets = self._widgets(run, request, ctx, out, draft)
             subject = getattr(run, "picture_subject", "") or _picture_subject(request_words)
             web_pictures = pick_web_images(run, answer_text, request_words, sources, ctx.sign_image, subject=subject)
@@ -3825,8 +3827,11 @@ class HarnessBackend:
             if step.tool == "web_search" or code in _SEARCH_CODES:  # never the model's directive or a raw error
                 summary = _t(lang, *_SEARCH_CODES.get(code, _SEARCH_DEFAULT)) + (
                     f" ({info.get('label')})" if info.get("label") and not info.get("tried") else "")  # fmt: skip
-            elif str(code or "").startswith("tool_") and info.get("summary"):
+            elif str(code or "").startswith(("tool_", "page_")) and info.get("summary"):
                 summary = str(info["summary"])[:300]  # a provider's failure in calm words (harness/toolerrors.py)
+        elif step.tool == "web_search" and info.get("code") == "empty":
+            status = "empty"  # nothing found: a neutral mark, never the ✓ nor the line written for the model
+            summary = _t(lang, "Aucun résultat pour cette recherche", "No results for this search")
         elif step.tool == "make_chart":
             status = "done"
             summary = chart_summary(lang, info.get("values", 0), info.get("series", 0))
@@ -3845,7 +3850,12 @@ class HarnessBackend:
                 text = text.split("\n", 1)[-1]
             if text.startswith("Today's date:"):  # web_search's line for the model, not for the person
                 text = text.split("\n", 1)[-1]
+            if step.tool == "web_search":  # never a line written for the model (directives, warnings)
+                text = "\n".join(x for x in text.split("\n") if not x.startswith("Results marked"))
+                text = "" if text.startswith(("No results", "Search unavailable")) else text
             preview = " ".join(text.split())[:200]
+            if step.tool == "web_search" and info.get("not_recent"):
+                summary += _t(lang, " · encyclopédie, non actualisé", " · encyclopedia, not up to date")
         if step.tool == "web_search" and info.get("tried"):  # the engines asked, as one line (no URL, no query)
             info["trail"] = search_trail(info.pop("tried"), lang)
             if status == "error":

@@ -62,8 +62,27 @@ def user_agent(contact: str | None = None) -> str:
 
 
 def _locale(lang: str | None) -> str:
-    """The language-region code engines expect: fr-FR / en-US (SearXNG, Brave's ui_lang)."""
+    """The language-region code engines expect: fr-FR / en-US (SearXNG, Brave's ui_lang); an English query of a
+    French conversation (``QueryLang("en", region="fr")``): plain ``en`` (English pages, wherever they are)."""
+    if region_of(lang) != str(lang or ""):
+        return str(lang)
     return {"fr": "fr-FR", "en": "en-US"}.get(str(lang or ""), str(lang or ""))
+
+
+class QueryLang(str):
+    """The language of one query string (``"en"``) that keeps the conversation's region (``region="fr"``): an English
+    technical query of a French conversation is searched in English, still from France (Brave's ``country``)."""
+
+    region: str = ""
+
+    def __new__(cls, value: str, region: str = ""):
+        obj = super().__new__(cls, value)
+        obj.region = region or value
+        return obj
+
+
+def region_of(lang) -> str:
+    return getattr(lang, "region", "") or str(lang or "")
 
 
 def _recency(value) -> str | None:
@@ -210,25 +229,31 @@ class SearxngBackend:
         data = self._ask(query, lang, spare if degraded and spare else (), deadline, recency)
         down = _down(data)
         used = "fallback" if degraded and spare else "default"
-        if not data.get("results") and down and spare and not degraded and (deadline is None or deadline.left() > 1):
+        room = deadline is None or deadline.left() > 1
+        if not data.get("results") and down and spare and not degraded and room:
             _DEGRADED[self.url] = self.clock() + DEGRADED_S
             data, used = self._ask(query, lang, spare, deadline, recency), "fallback"
+            down = _down(data)
+        elif not data.get("results") and down and degraded and spare and room:
+            # degraded, and the fallback engines fail now: the default engines may be back (symmetric to the step
+            # above); without this, a healthy instance stays « blocked » for the rest of DEGRADED_S
+            data, used = self._ask(query, lang, (), deadline, recency), "default"
             down = _down(data)
         raw = [x for x in data.get("results") or [] if isinstance(x, dict)]
         alive = sorted({str(e) for x in raw for e in (x.get("engines") or [])})
         raw = [x for x in raw if _link(x.get("url"))]  # bing.com/ck/…, in.bing.com/: never a source
-        raw = [x for x in raw if _article(x.get("url"))] + [x for x in raw if not _article(x.get("url"))]
+        raw = _demote_homes(query, raw)
         if not raw and down:
             raise SearchError("search_unavailable", f"{self.label}: no engine answered ({', '.join(down[:4])})")
         if raw and used == "default":
             _DEGRADED.pop(self.url, None)
         out = []
-        for x in R.dedupe(raw):
+        for x in R.dedupe(raw):  # the whole list (up to KEEP × n): the chain caps per site, then cuts at n
             date = R.norm_date(x.get("publishedDate") or x.get("pubdate"))
             out.append({"title": _clean(x.get("title")), "url": str(x.get("url") or ""),
                         "snippet": _clean(x.get("content"))[:600], **({"date": date} if date else {}),
                         **_image(x.get("thumbnail") or x.get("img_src"))})  # fmt: skip
-            if len(out) >= n:
+            if len(out) >= KEEP * n:
                 break
         info = {"backend": self.name, "label": self.label, "engines": used, **({"down": down[:6]} if down else {}),
                 **({"asked": sorted(set(alive) | set(down))} if alive or down else {})}  # fmt: skip
@@ -277,6 +302,30 @@ def _news_link(url) -> bool:
     except ValueError:
         return False
     return _link(url) and not _ENGINE_HOSTS.search(host)
+
+
+KEEP = 3  # a backend returns up to KEEP × n results: the per-site cap and the adult filter run before the cut at n
+
+
+def _demote_homes(query: str, raw: list[dict]) -> list[dict]:
+    """The engines' order, except a bare home page that is neither the engines' first answer nor about the query
+    (its host or title holds none of the query's words): moved after the pages. « site officiel de la CAF »:
+    ``caf.fr/`` ranked first stays first. At most one home page keeps its rank."""
+    words = R.terms(query)
+    out, late, kept = [], [], 0
+    for i, x in enumerate(raw):
+        url = x.get("url")
+        if _article(url):
+            out.append(x)
+            continue
+        own = R.terms(f"{R.domain(url).replace('.', ' ')} {x.get('title') or ''}")
+        on_subject = i == 0 or any(t in own for t in words)
+        if on_subject and not kept:
+            kept += 1
+            out.append(x)
+        else:
+            late.append(x)
+    return out + late
 
 
 def _article(url) -> bool:
@@ -383,11 +432,13 @@ class BraveBackend:
 
     @classmethod
     def params(cls, query: str, n: int, lang: str | None, recency: str | None) -> dict:
-        country = {"fr": "FR", "en": "US"}.get(str(lang or ""))
+        country = {"fr": "FR", "en": "US"}.get(region_of(lang))
         return {
             "q": query,
-            "count": max(1, min(int(n), 20)),
-            **({"search_lang": lang, "ui_lang": _locale(lang)} if lang in ("fr", "en") else {}),
+            "count": max(1, min(KEEP * int(n), 20)),  # one credit whatever the count: the cap per site needs more
+            # an English query of a French chat: no language filter (Brave's search_lang is a hard one), same country
+            **({"search_lang": str(lang), "ui_lang": _locale(lang)} if lang in ("fr", "en")
+               and region_of(lang) == str(lang) else {}),
             **({"country": country} if country else {}),
             **({"freshness": cls.FRESHNESS[recency]} if _recency(recency) else {}),
             "extra_snippets": "true",
@@ -416,7 +467,7 @@ class BraveBackend:
                 raise err
         results = ((_json(r, self.label).get("web") or {}).get("results")) or []
         out = []
-        for x in results[:n]:
+        for x in results[: KEEP * n]:
             if not isinstance(x, dict):
                 continue
             extra = " ".join(_clean(e) for e in (x.get("extra_snippets") or [])[:2] if isinstance(e, str))
@@ -469,13 +520,14 @@ class TavilyBackend:
         return results
 
     def search_with_info(self, query, n, lang=None, *, deadline=None, recency=None) -> tuple[list[dict], dict]:
-        body = {"query": query, "max_results": max(1, min(int(n), 20)), "search_depth": "basic", "topic": "general",
-                **({"country": self.COUNTRY[lang]} if lang in self.COUNTRY else {}),
+        body = {"query": query, "max_results": max(1, min(KEEP * int(n), 20)), "search_depth": "basic",
+                "topic": "general",
+                **({"country": self.COUNTRY[region_of(lang)]} if region_of(lang) in self.COUNTRY else {}),
                 **({"time_range": recency} if _recency(recency) else {})}  # fmt: skip
         headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
         r = self.http.post(self.URL, json=body, headers=headers, timeout=timeout_for(deadline, self.timeout))
         out = []
-        for x in (_json(r, self.label).get("results") or [])[:n]:
+        for x in (_json(r, self.label).get("results") or [])[: KEEP * n]:
             if isinstance(x, dict):
                 date = R.norm_date(x.get("published_date"))
                 out.append({"title": _clean(x.get("title")), "url": x.get("url") or "",
@@ -511,6 +563,7 @@ class WikipediaBackend:
     """
 
     name = "wikipedia"
+    honours_recency = False  # an encyclopedia: no freshness filter, its pages are never « today's » news
     LANGS = ("fr", "en")
     _warned: set = set()
 
@@ -732,6 +785,7 @@ class KiwixBackend:
     conversation's. The URL is the operator's (it may be a private address), never the model's."""
 
     name = "kiwix"
+    honours_recency = False  # an offline copy of an encyclopedia: nothing in it is « today's »
     ISO3 = {"fr": "fra", "en": "eng"}
 
     def __init__(self, base_url: str, http, book: str | None = None, timeout: float = 4.0, lang: str = "fr"):
@@ -843,9 +897,11 @@ def attempt(backend, query: str, n: int, lang, deadline, recency) -> dict:
     label = info.get("label") or _label_of(backend, lang)
     entry = {"backend": getattr(backend, "name", "?"), "label": label, "code": code, "seconds": round(seconds, 2),
              "results": len(results)}  # fmt: skip
+    if recency and not getattr(backend, "honours_recency", True):
+        entry["recency_ignored"] = True  # the trace says so: this tier has no freshness filter
     sub = list(info.get("tried") or getattr(exc, "tried", None) or [])
     return {"backend": backend, "results": list(results), "info": info, "code": code, "exc": exc, "entry": entry,
-            "sub": sub}  # fmt: skip
+            "sub": sub, "recency": recency if recency in ("day", "week") else None}  # fmt: skip
 
 
 def assess(query: str, a: dict) -> None:
@@ -882,13 +938,20 @@ def _merge(query: str, answers: list[dict], n: int) -> list[dict]:
     """One answer: deduplicated (tracking copies, http/https) and at most 2 results per domain, whatever the backend
     (Brave, Tavily, the relay; a single-site backend such as Wikipedia keeps its pages); several: reciprocal rank
     fusion, which does the same."""
+    lists = [(getattr(a["backend"], "name", "?"), _marked(a)) for a in answers]
     if len(answers) == 1:
-        rows = R.dedupe(answers[0]["results"])
-        if len({R.domain(r.get("url") or "") for r in rows}) > 1:  # Wikipedia, Kiwix: one site by nature
-            rows = R.cap_domains(rows)
-        return rows[:n]
-    lists = [(getattr(a["backend"], "name", "?"), a["results"]) for a in answers]
+        rows = answers[0]["results"]
+        single = len({R.site(r.get("url") or "") for r in rows}) <= 1  # Wikipedia, Kiwix: one site by nature
+        return R.rrf(lists, query=query, per_domain=None if single else R.PER_DOMAIN, tag=False)[:n]
     return R.rrf(lists, query=query)[:n]
+
+
+def _marked(a: dict) -> list[dict]:
+    """The rows of an answer, each one flagged ``undated_index`` when its backend ignores the freshness asked
+    (Wikipedia, Kiwix): web_search tells the model these are not current."""
+    if getattr(a["backend"], "honours_recency", True) or not a.get("recency"):
+        return a["results"]
+    return [dict(r, undated_index=True) for r in a["results"]]
 
 
 class SearxngPool:
@@ -935,7 +998,7 @@ class SearxngPool:
         order = self.backends[start:] + self.backends[:start]
         tried, live = [], []
         for b in order:
-            if not deadline_bonus(deadline) and BREAKERS.is_open(key_of(b)):
+            if BREAKERS.is_open(key_of(b)):  # the alternative query too: an instance set aside gets no request
                 tried.append({"backend": b.name, "label": b.label, "code": "circuit_open", "seconds": 0.0,
                               "results": 0})  # fmt: skip
             else:
@@ -1038,7 +1101,7 @@ class FallbackSearch:
     def _cache_key(self, query, n, lang, recency) -> str:
         sig = [(type(b).__name__, getattr(b, "name", ""), getattr(b, "url", "") or getattr(b, "base", ""))
                for b in chain(self)]  # fmt: skip
-        return CACHE.key(sig, " ".join(R.fold(query).split()), lang or "", recency or "", n)
+        return CACHE.key(sig, " ".join(R.fold(query).split()), f"{lang or ''}/{region_of(lang)}", recency or "", n)
 
     def search_with_info(self, query, n, lang=None, *, deadline=None, recency=None) -> tuple[list[dict], dict]:
         recency = _recency(recency)
@@ -1059,7 +1122,7 @@ class FallbackSearch:
                 continue
             if deadline_bonus(deadline) and getattr(b, "costly", False):
                 continue  # the alternative query never spends a paid credit nor the relay's daily quota
-            if not getattr(b, "composite", False) and not deadline_bonus(deadline) and BREAKERS.is_open(key_of(b)):
+            if not getattr(b, "composite", False) and BREAKERS.is_open(key_of(b)):  # bonus or not: set aside
                 tried.append({"backend": getattr(b, "name", "?"), "label": _label_of(b, lang), "code": "circuit_open",
                               "seconds": 0.0, "results": 0})  # fmt: skip
                 continue
@@ -1091,6 +1154,8 @@ class FallbackSearch:
             info.update(backend=info.get("backend") or getattr(win["backend"], "name", "?"), label=" + ".join(labels))
             if len(kept) > 1:
                 info["merged"] = [getattr(a["backend"], "name", "?") for a in kept]
+            if any(r.get("undated_index") for r in results):
+                info["not_recent"] = True  # a day / week ask answered (in part) by an encyclopedia
             if win["backend"] is not first:
                 info.update(fallback_from=_label_of(first, lang), fallback_code=_first_code(tried))
                 STATS.count("fallback")
@@ -1165,15 +1230,21 @@ def search_many(search, queries: list[str], n: int, lang=None, *, recency=None, 
     answered it gets at most ``ALT_GRACE_S`` more. An alternative that fails or is late changes nothing."""
     queries = [q for q in queries if q]
     deadline = deadline or Deadline()
+    langs = [query_lang(q, lang) for q in queries]
     if len(queries) == 1:
-        return search_with_info(search, queries[0], n, lang, deadline=deadline, recency=recency)
+        results, info = search_with_info(search, queries[0], n, langs[0], deadline=deadline, recency=recency)
+        return results, _with_lang(info, langs[0], lang)
     free = [b for b in chain(search) if not getattr(b, "costly", False)]
     alt = None
     if free:
         bonus = deadline.sub(deadline.left(), bonus=True)
         target = search if isinstance(search, FallbackSearch) else free[0]
-        alt = _executor("alt").submit(search_with_info, target, queries[1], n, lang, deadline=bonus, recency=recency)
-    results, info = search_with_info(search, queries[0], n, lang, deadline=deadline, recency=recency)
+        alt = _executor("alt").submit(search_with_info, target, queries[1], n, langs[1], deadline=bonus,
+                                      recency=recency)  # fmt: skip
+    results, info = search_with_info(search, queries[0], n, langs[0], deadline=deadline, recency=recency)
+    info = _with_lang(info, langs[0], lang)
+    if str(langs[1]) != str(lang or ""):
+        info = dict(info, alt_lang=str(langs[1]))
     more = []
     if alt is not None:
         grace = min(ALT_GRACE_S, deadline.left()) if results else deadline.left()
@@ -1182,12 +1253,26 @@ def search_many(search, queries: list[str], n: int, lang=None, *, recency=None, 
         except Exception:  # noqa: BLE001 - the alternative is a bonus (late, failed or nothing found)
             more = []
     if more:
-        results = R.rrf([("main", results), ("alt", more)], weights={"main": 1.0, "alt": 0.8}, query=queries[0])[:n]
+        results = R.rrf([("main", results), ("alt", more)], weights={"main": 1.0, "alt": 0.8}, query=queries[0],
+                        use_prior=False)[:n]  # fmt: skip
         info = dict(info, alt_query=True)
     return results, info
 
 
 ALT_GRACE_S = 1.0
+
+
+def query_lang(query: str, lang):
+    """The language one query string is searched in: the conversation's, unless the string itself is plainly in the
+    other language (search_rank.query_lang: an English technical query in a French chat); the region stays."""
+    found = R.query_lang(query)
+    if found and lang in ("fr", "en") and found != str(lang):
+        return QueryLang(found, region=str(lang))
+    return lang
+
+
+def _with_lang(info: dict, used, lang) -> dict:
+    return dict(info, query_lang=str(used)) if str(used or "") != str(lang or "") else info
 
 
 def news(search, query: str, n: int, lang: str | None = None) -> tuple[list[dict], str, str]:

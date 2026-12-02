@@ -2435,6 +2435,7 @@ details[open] > summary > .chev {
 .stopped > span {
   font-style: italic;
 }
+.status-empty,
 .status-stopped {
   color: var(--muted);
 }

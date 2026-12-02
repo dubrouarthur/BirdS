@@ -108,6 +108,13 @@ FOOTER_YES = [
     "Les horaires ne sont pas disponibles.\n\nSource : [1] OpenStreetMap",
     "Artemis II a emmené quatre astronautes.\n\n**Sources :**\n- https://www.nasa.gov/artemis-ii\n- https://esa.int/x",
     "Le taux est de 3 %.\n\nRéférences : [1], [2]",
+    # web search pass 2 (02/12): English and other French headers, a whole « (Source : [n]) » line
+    "Inflation was 1.4% in November 2026.\n\nSources used:\n[1] Insee",
+    "Inflation was 1.4% in November 2026.\n\nSources consulted:\n- [1] Insee",
+    "L'inflation est de 1,4 %.\n\n**Sources consultées :**\n- [1] Insee",
+    "L'inflation est de 1,4 %.\n\nBibliographie :\n[1] Insee",
+    "Inflation was 1.4% in November 2026.\n\nFurther reading:\n[1] Insee",
+    "L'inflation est de 1,4 %.\n\n(Source : [1])",
 ]
 # (answer): no reference list to remove
 FOOTER_NO = [
@@ -116,6 +123,60 @@ FOOTER_NO = [
     "1. Ouvrez la carte.\n2. Cliquez sur « Itinéraire ».",
     "Le tableau `notes[1]` contient la deuxième note.",
     "Source : [1]",  # the whole answer: kept, nothing to say instead
+    "Pour en savoir plus, consultez le site de l'Insee.",
+    "Further reading is not needed for this exercise.",
+]
+
+# ---------------------------------------------------------------- web search pass 2 (02/12/2026)
+# (user's words, the model's query, the window the hint must give): the safety net of web_search's ``recency``,
+# read on the query and on the clause of the message about the search's subject
+RECENCY_YES = [
+    ("Quel est le prix du gazole aujourd\u2019hui ?", "prix du gazole", "day"),
+    ("prix du gazole aujourd'hui", "prix du gazole", "day"),
+    ("les derniers résultats de la ligue 1", "résultats ligue 1", "week"),
+    ("score du dernier match du PSG", "score PSG", "week"),
+    ("résultats du match d\u2019hier soir", "résultats match", "day"),
+    ("yesterday election results", "election results", "day"),
+    ("qui a gagné hier", "qui a gagné", "day"),
+    ("what's the latest on the Artemis mission", "Artemis mission", "week"),
+    ("quelles sont les dernières nouvelles sur la grève SNCF", "grève SNCF", "week"),
+    ("la météo de cette semaine à Lille", "météo Lille", "week"),
+]
+# (user's words, the model's query): no time filter
+RECENCY_NO = [
+    ("Aujourd'hui j'ai un exposé, cherche les causes de la Révolution française", "causes de la Révolution française"),
+    ("Actuellement je révise : qui était Napoléon ?", "Napoléon"),
+    ("un resto ouvert ce soir à Lyon", "restaurant ouvert Lyon"),
+    ("qui était le dernier roi de France", "dernier roi de France"),
+    ("Today I want to learn how photosynthesis works", "how photosynthesis works"),
+    ("hauteur de la tour Eiffel", "hauteur tour Eiffel"),
+    ("Ce matin j'ai lu un article, explique-moi la loi de Moore", "loi de Moore"),
+]
+
+P_INSEE = ("URL: https://insee.test/ipc\nTitle: Indice des prix novembre 2026\nDate: 2026-11-28\n\nEn novembre 2026, "
+           "les prix à la consommation augmentent de 1,4 % sur un an selon l'estimation provisoire de l'Insee, après "
+           "1,2 % en octobre.")  # fmt: skip
+P_EUROSTAT = ("URL: https://eurostat.test/hicp\nTitle: Euro area annual inflation\nDate: 2026-12-01\n\nL'inflation "
+              "annuelle harmonisée de la France est estimée à 1,7 % en novembre 2026 par Eurostat, selon l'estimation "
+              "rapide publiée.")  # fmt: skip
+CITE_SOURCES = [{"n": 1, "url": "https://insee.test/ipc", "title": "Insee"},
+                {"n": 2, "url": "https://eurostat.test/hicp", "title": "Eurostat"}]  # fmt: skip
+# (answer): every mark is backed by its page, clause by clause; none may be dropped
+CITES_YES = [
+    "En novembre 2026, l'inflation est de 1,4 % sur un an selon l'Insee [1], mais de 1,7 % selon Eurostat [2].",
+    "Les sources divergent : l'Insee annonce 1,4 % sur un an en novembre 2026 et Eurostat 1,7 % [1][2].",
+    "In November 2026 inflation was 1.4% according to Insee [1] and 1.7% according to Eurostat [2].",
+    "Les sources divergent : l'Insee annonce 1,4 % sur un an en novembre 2026 et Eurostat 1,7 % [1, 2].",
+    "Les sources divergent : l'Insee annonce 1,4 % sur un an en novembre 2026 et Eurostat 1,7 % [1-2].",
+    "Les prix à la consommation augmentent de 1,4 % sur un an selon l'estimation provisoire de l'Insee [^1].",
+    "L'inflation harmonisée de la France est estimée à 1,7 % en novembre 2026 par Eurostat [2].",
+]
+# (answer): a mark its page does not back (a wrong year, a figure on no page): it must not survive as written
+CITES_NO = [
+    "En novembre 2024, l'inflation est de 1,4 % sur un an selon l'estimation provisoire de l'Insee [1].",
+    "L'inflation est de 1,4 % selon l'Insee [1], mais de 3,9 % selon Eurostat [2].",
+    "Les prix augmentent de 2,8 % sur un an selon l'estimation provisoire de l'Insee [1][2].",
+    "Les prix à la consommation augmentent de 1,4 % sur un an selon l'estimation provisoire de l'Insee [1, 2].",
 ]
 
 
@@ -143,3 +204,27 @@ def footer(answer: str) -> bool:
     from birds.web import citations
 
     return citations.strip_footer(answer, OSM)[1] > 0
+
+
+def recency_ok(case) -> bool:
+    from birds.harness.tools.web import recency_of
+
+    words, query, expected = case
+    return recency_of({"query": query}, SimpleNamespace(request=words, empty_searches=0)) == expected
+
+
+def recency_touched(case) -> bool:
+    from birds.harness.tools.web import recency_of
+
+    words, query = case[:2]
+    return recency_of({"query": query}, SimpleNamespace(request=words, empty_searches=0)) is not None
+
+
+def cites_kept(answer: str) -> bool:
+    """Every mark of the answer survives the check, unchanged (the answer comes back as written, grouped or
+    footnote marks split into plain ones)."""
+    from birds.web import citations
+
+    texts = citations.source_texts([{"role": "tool", "content": p} for p in (P_INSEE, P_EUROSTAT)], [], CITE_SOURCES)
+    out, _, stats = citations.reconcile(answer, CITE_SOURCES, texts, [])
+    return stats["dropped"] == 0 and stats["moved"] == 0 and out == citations.split_groups(answer)
