@@ -1737,7 +1737,8 @@ def create_app(
         # those root-relative links are rewritten on the fly, and clean URLs map to their .html file
         root_link = _re.compile(r'((?:href|src|srcset|action|content|poster)=")/(?!/)')
         # only what a page needs: README.md, COPY.md, vercel.json and other internal files stay private
-        site_types = {".html", ".css", ".js", ".webp", ".png", ".svg", ".ico", ".woff2", ".mp4", ".webm"}
+        # .pdf and .zip: the press kit's downloads (site/assets/presse/), 404 before 02/12/2026
+        site_types = {".html", ".css", ".js", ".webp", ".png", ".svg", ".ico", ".woff2", ".mp4", ".webm", ".pdf", ".zip"}
 
         def site_file(path: str) -> Path | None:
             target = (site_root / path).resolve()
@@ -1777,7 +1778,8 @@ def create_app(
                 # new HTML over a cached old site.css (seen on 02/12/2026: an unstyled theme button on the old palette)
                 html = site_versioned.sub(lambda m: f"{m.group(1)}?v={site_version(m.group(2))}{m.group(3)}", html)
                 return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
-            kind = {".webm": "video/webm", ".mp4": "video/mp4"}.get(f.suffix) or mimetypes.guess_type(f.name)[0]
+            kind = {".webm": "video/webm", ".mp4": "video/mp4", ".pdf": "application/pdf",
+                    ".zip": "application/zip"}.get(f.suffix) or mimetypes.guess_type(f.name)[0]  # fmt: skip
             kind = kind or "application/octet-stream"
             # a versioned asset (?v=…) never changes under its URL; an unversioned one is revalidated
             cache = "public, max-age=31536000, immutable" if request.query_params.get("v") else "no-cache"

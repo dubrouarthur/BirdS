@@ -165,6 +165,24 @@ def test_internal_site_files_are_not_served():
     assert 'src="/a-propos/assets/' in home and 'src="/assets/' not in home and 'srcset="/assets/' not in home
 
 
+def test_every_press_kit_download_is_served_with_its_type():
+    """Every PDF and ZIP the press page links to downloads (404 before 02/12/2026: .pdf and .zip were not served)."""
+    from fastapi.testclient import TestClient
+
+    from birds.web.server import create_app
+
+    c = TestClient(create_app())
+    for page in ("presse", "en/press"):
+        html = c.get(f"/a-propos/{page}").text
+        links = set(re.findall(r'href="(/a-propos/assets/presse/[^"]+\.(?:pdf|zip))"', html))
+        assert len(links) >= 7, (page, links)
+        for link in links:
+            r = c.get(link)
+            assert r.status_code == 200, link
+            assert r.headers["content-type"] == ("application/zip" if link.endswith(".zip") else "application/pdf")
+            assert r.content[:4] in (b"%PDF", b"PK\x03\x04"), link
+
+
 # ---------------------------------------------------------------- SearXNG and its gate (deploy/searxng*, docs/SEARCH.md)
 
 
