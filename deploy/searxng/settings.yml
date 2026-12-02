@@ -1,43 +1,41 @@
-# SearXNG tuned for Bird: a private, JSON-first meta-search behind Bird's server (not a public instance).
-# Principle: many engines, each asked rarely, so none of them blocks us; engines that hit a CAPTCHA are
-# suspended for a while and the others answer. Bird can also ask engines by name (`engines=` parameter).
-# The secret comes from the SEARXNG_SECRET variable (never commit one here).
+# SearXNG tuned for Bird: a private, JSON-only meta-search behind Bird's server (not a public instance).
+# Engine set measured on 02/12/2026 (Railway logs of the production instance, docs/measures/search-2026-12-02.md):
+# from a cloud IP only Bing, Yahoo and the Wikimedia engines answer; DuckDuckGo (CAPTCHA with suspended_time=0, so
+# retried on every query), Mojeek and Startpage (proof-of-work CAPTCHA, ~4 s lost per query), Qwant (403, and its
+# terms forbid scraping) and the Brave scraper (429) are off. Re-measure with scripts/search_record.py at every image
+# tag change and write the figures in docs/measures/.
+# Secrets come from Railway variables (SEARXNG_SECRET, BRAVE_API_KEY): never commit one here.
 
 use_default_settings:
   engines:
     # only these engines exist on the instance: fewer useless calls, faster answers
     keep_only:
       - bing
-      - brave
-      - duckduckgo
-      - google
-      - mojeek
-      - qwant
-      - startpage
       - yahoo
+      - brave
+      - braveapi
       - wikipedia
       - wikidata
-      - wikicommons.images
       - bing news
-      - qwant news
-      - yahoo news
+      - wikinews
+      - wikicommons.images
       - bing images
       - openverse
       - currency
-      - wikinews
 
 general:
   instance_name: "Bird Search"
   debug: false
-  enable_metrics: true
+  enable_metrics: true      # /stats/errors: per-engine errors, read by Bird's /api/health/full through the gate
+  # Wikimedia engines refuse to load without a contact (« wikipedia engine requires general.contact_url »)
+  contact_url: "https://www.askbird.io/a-propos/"
 
 search:
-  safe_search: 1           # moderate
-  autocomplete: ""
-  default_lang: "all"       # Bird sends `language` per request (fr, en…)
+  safe_search: 1            # moderate; Bird's own adult filter (safety.clean_results) is the real guard
+  autocomplete: ""          # no /autocompleter for anyone
+  default_lang: "all"       # Bird sends `language` per request (fr-FR, en-US)
   formats:
-    - html
-    - json                  # Bird's API format
+    - json                  # Bird's API format only: no HTML search page
   ban_time_on_fail: 5
   max_ban_time_on_fail: 120
   suspended_times:
@@ -51,9 +49,9 @@ search:
 server:
   # SEARXNG_SECRET (Railway variable) overrides this placeholder; the container refuses the default key
   secret_key: "set-SEARXNG_SECRET"
-  limiter: false            # only Bird's server calls this instance (no bot protection needed, no Valkey)
+  limiter: false            # closed by the gate (deploy/searxng-gate) instead: no Valkey, no limiter.toml
   public_instance: false
-  image_proxy: false
+  image_proxy: false        # no /image proxy of third-party pictures
   method: "GET"
   http_protocol_version: "1.1"
 
@@ -66,40 +64,35 @@ ui:
   infinite_scroll: false
 
 outgoing:
-  request_timeout: 4.0      # one slow engine never holds the answer
-  max_request_timeout: 8.0
+  request_timeout: 2.5      # one slow engine never holds the answer (Bird's own budget is 9 s for the whole chain)
+  max_request_timeout: 5.0
   pool_connections: 100
-  pool_maxsize: 20
   enable_http2: true
-  retries: 1                # one retry, on another connection
+  retries: 0                # the next engine is a better bet than the same one again
 
 engines:
-  # ---- general web: several independent indexes, so a CAPTCHA on one changes nothing
+  # ---- general web
   - name: bing
     disabled: false
     weight: 1.2
-  - name: brave
-    disabled: false
-    weight: 1.2
-  - name: mojeek
-    disabled: false
-    inactive: false
-    weight: 0.8
-  - name: qwant
-    disabled: false
-    weight: 1.0
+    timeout: 2.0
   - name: yahoo
     disabled: false
     weight: 0.9
-  - name: duckduckgo
-    disabled: false
-    weight: 1.0
-  - name: startpage
-    # uses a proof-of-work captcha: kept off by default, enable it when the others are short
+    timeout: 2.0
+  - name: brave
+    # the search.brave.com scraper answers 429 from Railway (« Too many request », suspended 300 s, 01-02/12):
+    # off; re-enable only if scripts/search_record.py measures more than 80 % success from the instance's IP
     disabled: true
-  - name: google
-    # blocks shared cloud IPs quickly: off by default; turn on if your instance is not blocked
-    disabled: true
+  - name: braveapi
+    # Brave's official API (licensed, needs BRAVE_API_KEY). Off by default: Bird already asks Brave's API itself
+    # when SearXNG is weak, and the plan's credit (about 1,000 queries a month) would go in a week here.
+    # start.sh turns it on when SEARXNG_BRAVEAPI=1 and BRAVE_API_KEY are set on the service.
+    engine: braveapi
+    api_key: "__BRAVE_API_KEY__"
+    inactive: true
+    weight: 1.3
+    timeout: 2.0
   # ---- reference
   - name: wikipedia
     disabled: false
@@ -108,10 +101,7 @@ engines:
   # ---- news
   - name: bing news
     disabled: false
-  - name: qwant news
-    disabled: false
-  - name: yahoo news
-    disabled: false
+    timeout: 2.0
   - name: wikinews
     disabled: false
   # ---- images (licences are checked by Bird; Openverse and Commons are openly licensed)
