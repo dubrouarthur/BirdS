@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bird — zone de protection du logo</title>
+<style>
+  /* 1600 × 1000 sheet, rendered by render.js. Design system: Plus Jakarta Sans + DM Sans, #FAFAFC / #0D0D10 / #1D4ED8. */
+  @font-face { font-family: "Plus Jakarta Sans"; src: url("../../site/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; }
+  @font-face { font-family: "Plus Jakarta Sans"; src: url("../../site/assets/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 200 800; unicode-range: U+0100-02AF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "DM Sans"; src: url("../../site/assets/fonts/dm-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 100 1000; }
+  @font-face { font-family: "DM Sans"; src: url("../../site/assets/fonts/dm-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 100 1000; unicode-range: U+0100-02AF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  :root { --bg: #FAFAFC; --ink: #0D0D10; --muted: #5B5B66; --line: #E4E4EA; --cobalt: #1D4ED8; --obs: #0D0D10; --obs2: #141418; --azure: #93C5FD; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1600px; height: 1000px; background: var(--bg); color: var(--ink); font-family: "DM Sans", sans-serif; }
+  .sheet { padding: 64px 72px; display: grid; grid-template-rows: auto 1fr auto; height: 100%; gap: 40px; }
+  header { display: flex; justify-content: space-between; align-items: end; border-bottom: 1px solid var(--line); padding-bottom: 24px; }
+  h1 { font-family: "Plus Jakarta Sans", sans-serif; font-weight: 700; font-size: 40px; letter-spacing: -0.02em; }
+  header p { color: var(--muted); font-size: 18px; }
+  .grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 32px; }
+  .panel { border: 1px solid var(--line); border-radius: 20px; background: #fff; display: grid; place-items: center; position: relative; padding: 40px; }
+  .panel.dark { background: var(--obs); border-color: var(--obs2); }
+  .label { position: absolute; left: 24px; top: 20px; font-size: 15px; color: var(--muted); }
+  .dark .label { color: #A1A1AA; }
+  /* The rule: clear space all around = x, x = half the height of the mark. Drawn as dashed boxes. */
+  .zone { position: relative; padding: var(--x); outline: 2px dashed var(--cobalt); outline-offset: 0; background: repeating-linear-gradient(45deg, rgba(29,78,216,.06) 0 8px, transparent 8px 16px); }
+  .dark .zone { outline-color: var(--azure); background: repeating-linear-gradient(45deg, rgba(147,197,253,.08) 0 8px, transparent 8px 16px); }
+  .zone .in { background: #fff; outline: 1px solid rgba(29,78,216,.35); }
+  .dark .zone .in { background: var(--obs); outline-color: rgba(147,197,253,.4); }
+  .zone img { display: block; }
+  .x { position: absolute; font: 600 18px "Plus Jakarta Sans", sans-serif; color: var(--cobalt); }
+  .dark .x { color: var(--azure); }
+  .x.t { top: calc(var(--x) / 2 - 12px); left: 50%; transform: translateX(-50%); }
+  .x.l { left: calc(var(--x) / 2 - 6px); top: 50%; transform: translateY(-50%); }
+  .rules { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+  .rule h2 { font-family: "Plus Jakarta Sans", sans-serif; font-size: 18px; font-weight: 700; margin-bottom: 6px; }
+  .rule p { font-size: 16px; line-height: 1.45; color: var(--muted); }
+  .sw { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; margin-right: 6px; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <h1>Logo Bird : zone de protection</h1>
+    <p>Kit presse · askbird.io</p>
+  </header>
+  <div class="grid">
+    <div class="panel">
+      <span class="label">Logo horizontal · x = la moitié de la hauteur de l'oiseau</span>
+      <div class="zone" style="--x: 52px"><span class="x t">x</span><span class="x l">x</span><div class="in"><img src="../logos/svg/bird-logo-horizontal-dark-on-light.svg" style="height: 132px" alt="Bird"></div></div>
+    </div>
+    <div class="panel dark">
+      <span class="label">Oiseau seul · version claire sur fond sombre</span>
+      <div class="zone" style="--x: 54px"><span class="x t">x</span><span class="x l">x</span><div class="in"><img src="../logos/svg/bird-mark-light-on-dark.svg" style="height: 140px" alt="Bird"></div></div>
+    </div>
+  </div>
+  <div class="rules">
+    <div class="rule"><h2>Zone de protection</h2><p>Autour du logo, laisser au moins x vide, x étant la moitié de la hauteur de l'oiseau.</p></div>
+    <div class="rule"><h2>Taille minimale</h2><p>Oiseau seul : 24 px (6 mm). Logo horizontal : 96 px de large (25 mm).</p></div>
+    <div class="rule"><h2>Couleurs</h2><p><span class="sw" style="background:#0B1B3F"></span>#0B1B3F sur fond clair, <span class="sw" style="background:#F2F4F8"></span>#F2F4F8 sur fond sombre.</p></div>
+    <div class="rule"><h2>À éviter</h2><p>Déformer, recolorer, ajouter une ombre ou placer le logo sur une image chargée.</p></div>
+  </div>
+</div>
+</body>
+</html>
