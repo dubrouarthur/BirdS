@@ -56,7 +56,7 @@ SOURCE, LICENSE = "bird_tools", "apache-2.0"
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
-          "route_travel", "check_identifier"}
+          "route_travel", "check_identifier", "water_quality"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1320,6 +1320,32 @@ def identifiers(rng):
         yield tid, "en" if tid.startswith("idne") else "fr", t, None, _lab([], web=False)
 
 
+# ---------------------------------------------------------------- tap water (family "water")
+# templates worded apart from scripts/bench_water.py (the evaluation set); the towns are the slot list's
+WA_FR = [("wa1", "l'eau du robinet est potable à {t} ?"), ("wa2", "résultats du contrôle de l'eau potable à {t}"),
+         ("wa3", "taux de nitrates de l'eau à {t}"), ("wa4", "est-ce que l'eau est dure à {t} ?"),
+         ("wa5", "on peut boire l'eau du robinet de {t} ?"), ("wa6", "qualité de l'eau potable de {t}"),
+         ("wa7", "il y a des bactéries dans l'eau du robinet à {t} ?")]  # fmt: skip
+WA_EN = [("wae1", "can I drink the tap water in {t}?"), ("wae2", "drinking water test results for {t}"),
+         ("wae3", "is the tap water hard in {t}?")]  # fmt: skip
+WA_NEG = [("wan1", "explique comment l'eau potable est traitée"), ("wan2", "rédige une affiche sur l'eau du robinet"),
+          ("wan3", "qualité de l'eau de baignade à Biarritz"), ("wan4", "eau minérale ou eau du robinet, laquelle est "
+          "la meilleure ?"), ("wan5", "notre facture d'eau a doublé"), ("wan6", "l'eau de mon puits est-elle potable ?"),
+          ("wane1", "what is the best water filter for tap water?"), ("wane2", "air quality in Lyon")]  # fmt: skip
+
+
+def water(rng):
+    for t in TOWNS_FR:
+        tid, tpl = rng.choice(WA_FR)
+        m = _m("water_quality", commune=t)
+        yield tid, "fr", tpl.format(t=t), None, _lab([m], native=m)
+        if rng.random() < 0.4:
+            tid, tpl = rng.choice(WA_EN)
+            yield tid, "en", tpl.format(t=t), None, _lab([m], native=m)
+    for tid, t in WA_NEG:
+        yield tid, "en" if tid.startswith("wane") else "fr", t, None, _lab([], web=False)
+
+
 FAMILIES = (
     weather,
     places,
@@ -1340,6 +1366,7 @@ FAMILIES = (
     plot,
     routes,
     identifiers,
+    water,
 )
 
 
@@ -1385,7 +1412,7 @@ def check(text: str, history, label: dict) -> bool:
             return False
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
-        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier") and R.veto_reason(R.Call(m["tool"], args),
+        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -1423,7 +1450,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04}  # fmt: skip
+                "identifiers": 0.04, "water": 0.03}  # fmt: skip
 
 
 def _negative(label: dict) -> bool:

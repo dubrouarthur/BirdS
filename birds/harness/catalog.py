@@ -118,6 +118,15 @@ MODULES: tuple[Module, ...] = (
          ("le SIRET 383 474 814 00027 est-il valide ?", {"value": "383 474 814 00027", "kind": "siret"}),
          ("is the VAT number FR89383474814 valid?", {"value": "FR89383474814", "kind": "vat"})),
     ),
+    Module(  # tap water (birds/harness/tools/opendata/water.py): the health agencies' checks via Hub'Eau
+        "water_quality", PREFILL, "water",
+        "qualité de l'eau du robinet d'une commune (contrôle sanitaire)",
+        "tap water quality of a French commune (health checks)",
+        {"commune": Arg("str", True, fr="commune", en="commune")},
+        (("l'eau du robinet est-elle potable à Lille ?", {"commune": "Lille"}),
+         ("nitrates dans l'eau de Quimper", {"commune": "Quimper"}),
+         ("tap water quality in Lyon", {"commune": "Lyon"})),
+    ),
     Module(
         "find_company", PREFILL, "company_fx",
         "fiche d'entreprise française (SIREN, dirigeants, adresse)",

@@ -50,6 +50,9 @@ HOSTS: dict[str, tuple[float, float]] = {
     # school holidays (school.py): Opendatasoft Explore v2.1 of the Ministry of Education, keyless (Etalab 2.0);
     # the calendar changes a few times a year at most
     "data.education.gouv.fr": (0.3, 7 * DAY),
+    # tap water (water.py): Hub'Eau, the sanitary checks of the regional health agencies, keyless (Etalab 2.0);
+    # new results arrive a few times a month: one day
+    "hubeau.eaufrance.fr": (0.3, DAY),
 }
 for _host, (_gap, _) in HOSTS.items():
     geo.INTERVALS.setdefault(_host, _gap)

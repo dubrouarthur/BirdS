@@ -47,7 +47,8 @@ def _opendata(url: str):
         _OPENDATA = {}
         # finance: markets (scripts/finance_live.py --demo); route: road routes and their geocoding
         # (scripts/route_live.py --record)
-        for name in ("opendata.json", "finance.json", "route.json", "identifier.json"):
+        # water.json: Hub'Eau answers, once recorded live (scripts/opendata_live.py --demo --record); never hand-made
+        for name in ("opendata.json", "finance.json", "route.json", "identifier.json", "water.json"):
             p = DATA / name
             _OPENDATA.update(json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {})
     return _OPENDATA.get(opendata_key(url))
@@ -62,7 +63,8 @@ def recorded(url: str):
         got = _opendata(url)
         if got is not None:
             return got
-        if u.hostname in ("fr.wikipedia.org", "en.wikipedia.org", "api.crossref.org"):
+        # not recorded: as a missing page, never invented (and never « no sample published » for the tap water)
+        if u.hostname in ("fr.wikipedia.org", "en.wikipedia.org", "api.crossref.org", "hubeau.eaufrance.fr"):
             from birds.harness.guard import ToolError
 
             raise ToolError("HTTP 404")  # not recorded: as a missing page, never invented
