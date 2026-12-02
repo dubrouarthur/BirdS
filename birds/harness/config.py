@@ -118,6 +118,9 @@ class Context:
     place_calls: int = 0  # successful find_places calls of this run
     widgets: list[dict] = field(default_factory=list)  # cards the harness computed itself, no tool (world clock)
     places: list[dict] = field(default_factory=list)  # places find_places showed in this run (maps in office files)
+    # the subject sheet of a deck or a document about something real (birds/harness/grounding.py): make_slides and
+    # make_document check their claims against it and list its sources
+    grounding: Any = None
 
     @property
     def workspace(self) -> Path:

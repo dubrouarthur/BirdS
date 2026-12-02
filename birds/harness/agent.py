@@ -677,6 +677,7 @@ class Run:
     reflexion: dict | None = None  # Mode Réflexion (reflexion.py): level, who chose it, budget, checks, summary
     refusal_retry: bool = False  # the final check sent a refusal back once (refusal.py), for the evaluation
     picture_subject: str = ""  # the pictures the harness searched this turn (« une image » after a topic: the router's)
+    grounding: dict | None = None  # research before writing (grounding.py): this turn's subject sheet, as counts
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -886,6 +887,59 @@ class Agent:
             return []
         src = self._base + "\n" + "\n".join(t for _, t in ctx.fetched)
         return facts.missing_figures(facts.wanted(facts.key_figures(src), ctx.request), text)[:5]
+
+    def _ground(self, req: str, attached: bool, plan, run: Run, ctx: Context, deadline: float) -> str:
+        """The subject sheet of a deck or a document about something real (birds/harness/grounding.py), as a note
+        for the turn message ('' when there is nothing to research). The model decides the subject (the router's
+        ``office.subject``); with the router off, the words' hint is kept only on a real Wikipedia card."""
+        import copy
+
+        from birds.harness import grounding
+        from birds.harness.tools.opendata import http as od_http
+
+        office = plan.decision.get("office") if plan.active else None
+        if plan.active and (office is None or office.args.get("kind") not in ("slides", "document")):
+            return ""
+        if not plan.active and not (grounding.FILE.search(req or "") and _FILE_ASK.search(req or "")):
+            return ""
+        choice = grounding.decide(req, attached, plan)
+        if not choice.subject:
+            return ""
+        allowed = self._allowed()
+        if not ({"make_slides", "make_document"} & allowed) and getattr(self.cfg, "canvas_sink", None) is None:
+            return ""
+        sub = copy.copy(ctx)  # what the lookup adds to the run (sources, pages) is kept only if the sheet is
+        sub.sources, sub.fetched, sub.used, sub.found, sub.images = [], [], [], [], []
+        clone = copy.copy(self)
+        clone.hooks = Hooks()
+        steps: list[Step] = []
+
+        def tool(name: str, args: dict, ctx=None):
+            step, text = clone._call(name, args, 0, Run(lang=run.lang), ctx or sub, 0, None, frozenset())
+            steps.append(step)
+            return step, text, ctx or sub
+
+        left = deadline - time.monotonic() - 30.0
+        sheet = grounding.build(tool if left > 2 else None, choice, run.lang, full=False,
+                                budget_s=max(0.0, min(grounding.BUDGET_FAST_S, left)),
+                                unavailable="" if "lookup_entity" in allowed else "no_egress")  # fmt: skip
+        run.grounding = sheet.as_dict()
+        if choice.hint_only and not sheet.found:  # router off, no real card for the guess: no research at all
+            return ""
+        for step in steps:  # the research is shown: the entity card as an automatic step
+            step.info = {**(step.info or {}), "auto": True}
+            if self.hooks.on_step_start:
+                self.hooks.on_step_start(len(run.steps), step.tool, step.arguments)
+            run.steps.append(step)
+            if self.hooks.on_step_end:
+                self.hooks.on_step_end(len(run.steps) - 1, step)
+        if not sheet.found:
+            return "\n\n" + grounding.note(sheet, run.lang)
+        ctx.grounding = sheet
+        ctx.used += [s.tool for s in steps if not s.error]
+        ctx.fetched += [x for x in sub.fetched]
+        numbers = {i: od_http.cite(ctx, s["url"]) for i, s in enumerate(sheet.sources, 1)}
+        return "\n\n" + grounding.note(sheet, run.lang, numbers)
 
     def _plan_event(self, tplan, run: Run, ctx: Context, content: str, *, offered_names: set[str], final=False):
         """The checklist ticked from what really happened; sent to the UI when the plan is active."""
@@ -1224,6 +1278,11 @@ class Agent:
                 tplan = taskplan.for_canvas(tplan, getattr(cfg, "canvas_kind", "") or "deck")
             if taskplan.active(tplan):
                 messages[-1]["content"] += taskplan.note(tplan, run.lang)
+            # ---- research before writing (grounding.py): a deck or a document about something real gets its
+            # subject sheet first (Wikipedia / Wikidata, else one web search), numbered in the turn message; the web
+            # tools stay withheld from the model (HARNESS.md: offered them, it searched and never made the file)
+            if not prefill and getattr(cfg, "widgets", True):
+                messages[-1]["content"] += self._ground(req, attached, plan, run, ctx, deadline)
             self._base = self._base_text(messages, turn_at)
             if prefill and prefill.tool in self._allowed():
                 # "prefill": the harness makes the call the parser is sure of, before the first generation, on the

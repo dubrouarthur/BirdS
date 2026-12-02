@@ -343,7 +343,33 @@ def _added_note(added: list[str], media: list, lang: str) -> str:
     return f" The harness added: {', '.join(parts)}." if parts else ""
 
 
+def _ground(tool: str, args: dict, ctx) -> tuple[dict, str]:
+    """Research before writing (birds/harness/grounding.py): a deck or a document about a researched subject keeps
+    only the dates, figures and quotations its sources carry, and a deck lists those sources on its last slide (tool
+    data, never the model's text). Returns (arguments, a note for the step)."""
+    sheet = getattr(ctx, "grounding", None)
+    if sheet is None or not getattr(sheet, "found", False):
+        return args, ""
+    from birds.harness import grounding
+
+    corpus = grounding.corpus_of(sheet) + "\n" + "\n".join(t for k, t in getattr(ctx, "fetched", None) or []
+                                                          if k == "web")  # fmt: skip
+    out, audit = grounding.audit_args(tool, args, corpus, getattr(ctx, "request", "") or "")
+    if not out.get("sources"):  # the run's sources (as cited), the sheet's with their title and licence
+        lic = {s["url"]: s for s in sheet.sources}
+        out["sources"] = [{**r, "title": (f"{lic[r['url']]['title']} ({lic[r['url']]['licence']})" if
+                                          lic[r["url"]].get("licence") else lic[r["url"]]["title"])}
+                          if r["url"] in lic else r for r in read_sources(ctx)]  # fmt: skip
+    if audit.removed:
+        ctx.grounding_audit = audit.as_dict()
+        lang = getattr(ctx, "lang", "fr")
+        return out, (f" {audit.removed} point(s) without a source (date, figure or quotation) removed." if lang == "en"
+                     else f" {audit.removed} point(s) sans source (date, chiffre ou citation) retiré(s).")  # fmt: skip
+    return out, ""
+
+
 def make_slides(args: dict, ctx) -> str:
+    args, grounded = _ground("make_slides", args, ctx)
     if (sink := getattr(ctx.config, "canvas_sink", None)) is not None:  # a canvas turn (birds.canvas.turn)
         return sink("make_slides", args, ctx)
     _need("pptx", "python-pptx")
@@ -378,10 +404,11 @@ def make_slides(args: dict, ctx) -> str:
     return _done(ctx, p, f"title slide + {len(slides)} slides{extra}") + (
         f"\nSlides: {titles}.{added}{_added_note(out['added'], media, lang)}\n"
         "Describe the deck from this list only: do not claim content that is not in it."
-    )
+    ) + grounded
 
 
 def make_document(args: dict, ctx) -> str:
+    args, grounded = _ground("make_document", args, ctx)
     if (sink := getattr(ctx.config, "canvas_sink", None)) is not None:  # a canvas turn (birds.canvas.turn)
         return sink("make_document", args, ctx)
     _need("docx", "python-docx")
@@ -402,7 +429,7 @@ def make_document(args: dict, ctx) -> str:
     figs = f", {stats['figures']} figure(s)" if stats.get("figures") else ""
     return _done(ctx, p, f"{len(args['sections'])} sections{tables}{figs}") + _added_note(
         stats.get("added", []), media, lang
-    )
+    ) + grounded
 
 
 def make_sheet(args: dict, ctx) -> str:

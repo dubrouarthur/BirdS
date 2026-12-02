@@ -771,3 +771,80 @@ def test_platform_logs_hold_metadata_only():
     out = stream.getvalue()
     assert "Paul" not in out and "4 200" not in out and "a@b.fr" not in out and "dossier" not in out
     assert '"body": 25' in out and "exemple.fr" in out and ".xlsx" in out
+
+
+# ------------------------------------------------------------------ research before writing (grounding.py)
+
+
+def _curie_lookup(seen: list):
+    from pathlib import Path
+
+    from birds.harness.tools.opendata import http as od_http
+
+    widget = json.loads((Path(__file__).parent / "fixtures" / "entity" / "marie_curie.json").read_text("utf-8"))
+
+    def lookup(args, ctx):
+        seen.append(args["name"])
+        ctx.step_info = {"widget": widget, "label": "Wikipédia / Wikidata", "found": 1}
+        n = od_http.cite(ctx, widget["url"])
+        return f"Fiche « Marie Curie ». Source à citer : [{n}]."
+
+    return lookup
+
+
+def _office_plan(monkeypatch, args):
+    from birds.harness import router as R
+
+    d = R.Decision([R.Call("office", args)], source="model")
+    monkeypatch.setattr(R, "plan_turn", lambda *a, **k: R.Plan(d))
+
+
+def test_a_powerpoint_about_someone_is_researched_before_it_is_written(tmp_path, monkeypatch):
+    seen: list = []
+    monkeypatch.setitem(TOOLS, "lookup_entity", _curie_lookup(seen))
+    _office_plan(monkeypatch, {"kind": "slides", "subject": "Marie Curie", "research": "entity"})
+    slides = [{"title": "Sa vie", "bullets": ["Née à Varsovie en 1867 [1]", "Prix Nobel de physique en 1903 [1]",
+                                               "« Je n'ai rien inventé » (citation inspirée de Marie Curie)",
+                                               "Elle fonde un laboratoire à Lyon en 1925"]}]  # fmt: skip
+    agent, llm = make(tmp_path, [call("make_slides", title="Marie Curie", slides=slides), "Voici la présentation."])
+    run = agent.run("Fais un powerpoint sur Marie Curie")
+    assert seen == ["Marie Curie"]
+    first = json.loads(llm.prompts[0])
+    assert "web_search" not in first["tools"] and "make_slides" in first["tools"]  # the harness researched, not the model
+    user = [m for m in first["messages"] if m["role"] == "user"][-1]["content"]
+    assert "Faits établis sur « Marie Curie »" in user and "[1] Marie Curie : physicienne" in user
+    assert run.steps[0].tool == "lookup_entity" and run.steps[0].info.get("auto") and run.steps[1].tool == "make_slides"
+    assert run.grounding["status"] == "found"
+    from pptx import Presentation
+
+    pptx = tmp_path / next(f for f in run.files if f.endswith(".pptx"))
+    text = "\n".join(sh.text_frame.text for s in Presentation(pptx).slides for sh in s.shapes if sh.has_text_frame)
+    assert "Varsovie en 1867" in text and "1925" not in text and "citation inspirée" not in text
+    assert "wikipedia.org/wiki/Marie_Curie" in text and "CC BY-SA 4.0" in text  # the sources slide, with licence
+
+
+def test_own_figures_are_never_looked_up_and_keep_the_web_withheld(tmp_path, monkeypatch):
+    seen: list = []
+    monkeypatch.setitem(TOOLS, "lookup_entity", _curie_lookup(seen))
+    _office_plan(monkeypatch, {"kind": "slides", "subject": "bilan 2016", "research": "entity"})  # a wrong subject
+    agent, llm = make(tmp_path, ["Voici le plan."])
+    agent.run("Fais une présentation sur notre bilan 2016")
+    assert seen == []  # the veto wins over the router (own material)
+    first = json.loads(llm.prompts[0])
+    assert "web_search" not in first["tools"]
+
+
+def test_router_off_a_guess_without_a_card_makes_no_sheet(tmp_path, monkeypatch):
+    seen: list = []
+
+    def miss(args, ctx):
+        seen.append(args["name"])
+        ctx.step_info = {"found": 0}
+        return "Aucune fiche Wikipédia ou Wikidata."
+
+    monkeypatch.setitem(TOOLS, "lookup_entity", miss)
+    agent, llm = make(tmp_path, ["Voici le plan."])
+    run = agent.run("Fais une présentation sur Jean-Marc Dupuis")
+    assert seen == ["Jean-Marc Dupuis"] and run.steps == []  # nothing shown, nothing added
+    user = [m for m in json.loads(llm.prompts[0])["messages"] if m["role"] == "user"][-1]["content"]
+    assert "Faits établis" not in user and "Aucune source" not in user
