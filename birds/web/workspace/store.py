@@ -19,7 +19,7 @@ from typing import Protocol
 OPS = (
     "state", "consent", "changes", "get", "put", "flags", "delete", "wipe", "prefs_get", "prefs_put", "export_page",
     "mem_get", "mem_set", "mem_item_put", "mem_item_delete", "mem_clear", "mem_pause", "mem_claim", "mem_snapshot",
-    "rekey_page", "rekey_put",
+    "rekey_page", "rekey_put", "mem_touch",
 )  # fmt: skip
 TOMB_DAYS = 90
 SNAPSHOTS = 3
@@ -267,6 +267,13 @@ class MemoryWorkspace:
                 b["snaps"].clear()
                 b["mem_state"].update(rev=b["mem_state"]["rev"] + 1)
                 return {"rev": b["mem_state"]["rev"]}
+            if op == "mem_touch":  # 0010_personal.sql: the notes a turn used, one more use each (no revision)
+                now = dt.datetime.now(dt.UTC).isoformat()
+                for mid in list(args.get("ids") or [])[:MAX_MEMORY]:
+                    if mid in b["mem"]:
+                        b["mem"][mid]["uses"] = int(b["mem"][mid].get("uses") or 0) + 1
+                        b["mem"][mid]["last_used"] = now
+                return {"ok": True}
             if op == "mem_pause":
                 p["memory_paused"] = bool(args.get("paused"))
                 return {"paused": p["memory_paused"]}

@@ -89,6 +89,30 @@ class CustomPrefs(BaseModel):
     style: str = Field(default="", max_length=1500)
 
 
+class VoicePrefs(BaseModel):
+    """« Votre ton » (docs/PERSONALIZATION.md): typed fields, plus who set each one and when (``prov``)."""
+
+    model_config = ConfigDict(extra="ignore")
+    address: Literal["auto", "tu", "vous"] = "auto"
+    length: Literal["balanced", "short", "detailed"] = "balanced"
+    layout: Literal["auto", "bullets", "prose"] = "auto"
+    emoji: Literal["auto", "none", "some"] = "auto"
+    warmth: Literal["neutral", "warm", "direct", "formal"] = "neutral"
+    name: str = Field(default="", max_length=40)
+    audience: str = Field(default="", max_length=40)
+    prov: dict[Literal["address", "length", "layout", "emoji", "warmth", "name", "audience"], dict] = Field(
+        default_factory=dict)  # {field: {"src": "you" | "confirmed", "at": ms}}
+
+
+class DefaultsPrefs(BaseModel):
+    """Habits the person accepted as defaults (a proposal, then « Oui »): typed values only."""
+
+    model_config = ConfigDict(extra="ignore")
+    theme_deck: Literal["corporate", "forest", "warm", "night"] | None = None
+    reflexion: Literal["auto", "colibri", "hirondelle", "faucon", "chouette", "albatros"] | None = None
+    prov: dict[Literal["theme_deck", "reflexion"], dict] = Field(default_factory=dict)
+
+
 class Prefs(BaseModel):
     """The settings that follow the person (an allowlist): never an endpoint, a token, an access code, a mode, a
     model or anything tied to this device (pairing, the open conversation, the sidebar)."""
@@ -102,6 +126,8 @@ class Prefs(BaseModel):
     agent: Literal["auto", "on", "off"] | None = None
     brief_city: str | None = Field(default=None, max_length=200)
     footprint: dict | None = None
+    voice: VoicePrefs | None = None
+    defaults: DefaultsPrefs | None = None
 
 
 class PrefsBody(BaseModel):
@@ -113,6 +139,7 @@ class PrefsBody(BaseModel):
 class ExcerptItem(BaseModel):
     t: str = Field(max_length=6000)
     ts: int | None = None
+    c: str | None = Field(default=None, pattern=r"^[\w-]{1,80}$")  # the conversation it was said in (provenance)
 
 
 class RefreshBody(BaseModel):
@@ -145,6 +172,12 @@ class WorkspaceConfig:
     runs_cap: int = 2000
     backend: object = None  # the hosted model (memory), or None
     enabled: bool = False  # accounts on
+    personalize_mode: str = "0"  # BIRD_PERSONALIZE: "1" everyone, "owner" the admin accounts, "0" off
+
+    def perso(self, member) -> bool:
+        """« Votre ton », « Pourquoi ? », the proposals and the recall tools, for this person (BIRD_PERSONALIZE)."""
+        m = self.personalize_mode
+        return m == "1" or (m == "owner" and member is not None and member.email.lower() in self.admin_emails)
 
     def deploy(self) -> dict:
         """What /api/health says: whether this deployment offers each feature at all."""
@@ -179,6 +212,7 @@ def config_from(s, *, store=None, ring=None, backend=None, enabled=True) -> Work
         runs_cap=int(s.memory_runs_per_day),
         backend=backend,
         enabled=enabled,
+        personalize_mode=getattr(s, "personalize_mode", "0"),
     )
 
 
@@ -214,6 +248,8 @@ def public_state(cfg: WorkspaceConfig, member, st: dict, now: float | None = Non
                    "count": int(st.get("mem_count") or 0), "rev": int(st.get("mem_rev") or 0),
                    "due": mem_on and not st.get("memory_paused") and (age is None or age >= 1)},
         "ask": ask,
+        # BIRD_PERSONALIZE: the tone and « Pourquoi ? » for this person; the recall tools need the synced copy too
+        "perso": {"on": cfg.perso(member), "recall": cfg.perso(member) and sync_on},
         "epoch": int(st.get("ws_epoch") or 0),
         "cursor": int(st.get("cursor") or 0),
         "quota": {"bytes": int(st.get("bytes") or 0), "max_bytes": max_bytes, "convs": int(st.get("convs") or 0),
@@ -291,7 +327,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
 
     def _me(member):
         if not any(cfg.offered(member)):
-            return None
+            return {"perso": {"on": True, "recall": False}} if cfg.perso(member) else None
         try:
             st = cfg.store.call("state", member.id, {})
         except Exception:  # noqa: BLE001 - the database is away: the page works as before, nothing synced
@@ -537,16 +573,29 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             got = crypto.open_(cfg.ring, row["key_id"], crypto.unb64(row["body"]), uid=uid, kind="mem", rid=row["id"])
         except crypto.SealError:
             return None
+        origin = str(got.get("origin") or "")
         return {"id": row["id"], "kind": row["kind"], "text": str(got.get("text") or ""), "source": row["source"],
-                "status": row["status"], "updated": row.get("updated")}  # fmt: skip
+                "status": row["status"], "updated": row.get("updated"),
+                "origin": origin if _ID.fullmatch(origin) else "", "created": got.get("created") or row.get("updated"),
+                "uses": int(row.get("uses") or 0), "last_used": row.get("last_used")}  # fmt: skip
 
     def _seal_item(uid: str, item: dict) -> dict:
-        kid, b64 = sealed(uid, {"text": item["text"]}, "mem", item["id"])
+        """The text and its provenance (where and when it was learned) sealed together: the database sees neither;
+        the use count and the last use stay in clear (0010_personal.sql: a number and a date, never a word)."""
+        body = {"text": item["text"], "origin": item.get("origin") or "", "created": item.get("created") or now_iso()}
+        kid, b64 = sealed(uid, body, "mem", item["id"])
         return {"id": item["id"], "kind": item["kind"], "source": item.get("source", "bird"),
-                "status": item.get("status", "on"), "key_id": kid, "body": b64}  # fmt: skip
+                "status": item.get("status", "on"), "key_id": kid, "body": b64, "uses": int(item.get("uses") or 0),
+                "last_used": item.get("last_used")}  # fmt: skip
 
     def _snapshot(uid: str, items: list[dict], rev_hint: int) -> dict:
-        kid, b64 = sealed(uid, {"remember": memory_mod.remember_lines(items)}, "mem", "snapshot")
+        """What a turn reads: the active notes' lines (older readers) and the notes with their id and kind (the turn's
+        selection under its budget, « Pourquoi ? », the use count)."""
+        lines = memory_mod.remember_lines(items)
+        notes = [{"id": i["id"], "kind": i["kind"], "text": memory_mod.clean_text(i["text"]),
+                  "source": i.get("source", "bird")} for i in items
+                 if i.get("status", "on") == "on" and memory_mod.clean_text(i["text"]) in lines]  # fmt: skip
+        kid, b64 = sealed(uid, {"remember": lines, "notes": notes}, "mem", "snapshot")
         return {"key_id": kid, "body": b64}
 
     async def items_of(uid: str) -> tuple[list[dict], dict]:
@@ -587,6 +636,14 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         except Exception:  # noqa: BLE001 - endpoint down, invalid JSON, cut off: nothing changes
             print(json.dumps({"event": "memory_refresh", "ok": False}), flush=True)
             return JSONResponse({"items": items, "changed": False, "failed": True})
+        before = {i["id"]: i for i in items}
+        excerpt_rows = [i.model_dump() for i in body.excerpt]
+        for i in new:
+            old = before.get(i["id"])
+            if old is not None:
+                i.update({k: old.get(k) for k in ("origin", "created", "uses", "last_used")})
+            else:
+                i.update(origin=provenance(i["text"], excerpt_rows), created=now_iso(), uses=0, last_used=None)
         changed = [(i["id"], i["kind"], i["text"], i["status"]) for i in new] != [
             (i["id"], i["kind"], i["text"], i["status"]) for i in items]  # fmt: skip
         await call("mem_set", member.id, {"items": [_seal_item(member.id, i) for i in new], "ran": True,
@@ -613,7 +670,9 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         old = next((i for i in items if i["id"] == mid), None)
         item = {"id": mid, "kind": body.kind, "text": memory_mod.clean_text(body.text), "status": body.status,
                 "source": "you" if old is None or old["text"] != memory_mod.clean_text(body.text) or
-                old["kind"] != body.kind else old["source"]}  # fmt: skip
+                old["kind"] != body.kind else old["source"],
+                "origin": (old or {}).get("origin") or "", "created": (old or {}).get("created") or now_iso(),
+                "uses": int((old or {}).get("uses") or 0), "last_used": (old or {}).get("last_used")}  # fmt: skip
         after = [i for i in items if i["id"] != mid] + [item]
         if sum(len(i["text"]) for i in after if i["status"] == "on") > memory_mod.MAX_ACTIVE_CHARS:
             raise fail(422, "too_long")
@@ -651,7 +710,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
 
     # ------------------------------------------------------------ what a chat turn reads
 
-    def remember_for(member, mem_rev: int | None) -> tuple[list[str], int]:
+    def remember_for(member, mem_rev: int | None) -> tuple[list, int]:
         """The notes for this person's turn (a cached snapshot, 60 s per instance), or ([], 0): memory off, paused,
         not chosen, or the database away. ``mem_rev``: the snapshot the conversation pinned at its first message."""
         if not cfg.offered(member)[1]:
@@ -671,7 +730,9 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
                 if snap.get("body"):
                     got = crypto.open_(cfg.ring, snap["key_id"], crypto.unb64(snap["body"]), uid=member.id, kind="mem",
                                        rid="snapshot")  # fmt: skip
-                    lines = [str(x) for x in got.get("remember") or []][: memory_mod.MAX_ITEMS]
+                    notes = got.get("notes") if isinstance(got.get("notes"), list) else None
+                    lines = ([n for n in notes if isinstance(n, dict)] if notes is not None else
+                             [str(x) for x in got.get("remember") or []])[: memory_mod.MAX_ITEMS]  # fmt: skip
         except Exception:  # noqa: BLE001 - the turn goes without the notes
             return [], 0
         if len(mem_cache) > 5000:
@@ -680,4 +741,79 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         return lines, rev
 
     app.state.workspace_remember = remember_for
+
+    def touch(member, ids: list[str]) -> None:
+        """After a turn (never on its path): the notes it used count one more use. Without 0010 applied, nothing."""
+        ids = [i for i in ids if _MEM_ID.fullmatch(str(i))][: memory_mod.MAX_ITEMS]
+        if not ids or not cfg.offered(member)[1]:
+            return
+        try:
+            cfg.store.call("mem_touch", member.id, {"ids": ids})
+        except Exception:  # noqa: BLE001 - a count, never worth an error
+            pass
+
+    app.state.workspace_touch = touch
+
+    # ------------------------------------------------------------ « Tout oublier » and the recall tools
+
+    @app.delete("/api/workspace/personal", include_in_schema=False)
+    async def ws_personal_forget(request: Request) -> dict:
+        """« Tout oublier »: the notes and their snapshots, the tone, the accepted defaults and the habits kept on
+        the account, in one go; the conversations stay. The page clears this browser's own copies itself."""
+        member = gate(request, "write", "any")
+        sync_ok, mem_ok = cfg.offered(member)
+        if mem_ok:
+            await call("mem_clear", member.id, {})
+            forget_cached(member.id)
+        if sync_ok:
+            st = await call("state", member.id, {})
+            if st.get("sync_on"):
+                row = await call("prefs_get", member.id, {})
+                if row.get("body"):
+                    prefs = open_body(member.id, row, "prefs", "prefs")
+                    kept = {k: v for k, v in prefs.items() if k not in ("voice", "defaults", "habits")}
+                    kid, b64 = sealed(member.id, kept, "prefs", "prefs")
+                    await call("prefs_put", member.id, {"base_rev": row["rev"], "updated": int(time.time() * 1000),
+                                                       "key_id": kid, "body": b64})  # fmt: skip
+        print(json.dumps({"event": "personal_forget", "ok": True}), flush=True)
+        return {"ok": True}
+
+    from . import recall as recall_mod
+
+    def recaller(member):
+        """The person's own recall (birds/web/workspace/recall.py), or None: personalization off for them, or no
+        synced copy to search (the sync off or not chosen)."""
+        if member is None or not cfg.perso(member):
+            return None
+        sync_ok, mem_ok = cfg.offered(member)
+        if not sync_ok and not mem_ok:
+            return None
+        return recall_mod.Recaller(cfg, member, open_meta=open_meta, open_item=_open_item, sync_ok=sync_ok,
+                                   mem_ok=mem_ok)  # fmt: skip
+
+    app.state.workspace_recall = recaller
     return cfg
+
+
+def now_iso() -> str:
+    return dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+
+
+def provenance(text: str, excerpt: list[dict]) -> str:
+    """The conversation a new note most likely comes from: the excerpt message sharing the most words with it (ties:
+    the newest). Shown as « appris dans … »; '' when nothing matches. Provenance only: it decides nothing."""
+    from .recall import words
+
+    mine = set(words(text))
+    best, score = "", 0.0
+    for row in excerpt or []:
+        cid = str(row.get("c") or "")
+        if not cid or not _ID.fullmatch(cid):
+            continue
+        theirs = set(words(str(row.get("t") or "")))
+        if not theirs:
+            continue
+        s = len(mine & theirs) / (len(mine) or 1)
+        if s > score:
+            best, score = cid, s
+    return best if score >= 0.25 else ""

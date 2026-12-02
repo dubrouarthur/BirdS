@@ -37,7 +37,8 @@ import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API b
 import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
 import { legalLinks } from "./account-data.js"; // the privacy policy and terms of use of the « À propos » site
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
-import { memoryPanel, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
+import { forgetPersonal, memoryPanel, perso, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
+import { dataPanel, habitsPanel, voicePanel } from "./personal-ui.js"; // « Votre ton », « Vos habitudes », « Vos données »
 
 let hooks = {};
 // replaceChildren would print null/false as text: drop them first
@@ -1272,8 +1273,11 @@ export function renderSettings() {
         ),
       ),
     ),
+    perso().on ? voicePanel() : null, // « Votre ton » (BIRD_PERSONALIZE): typed, applied in a temporary chat too
     personalPanel(),
     memoryPanel(),
+    perso().on ? habitsPanel() : null,
+    perso().on ? dataPanel({ forgetServer: forgetPersonal }) : null,
     h(
       "section",
       {

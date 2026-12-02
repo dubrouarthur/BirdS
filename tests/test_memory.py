@@ -175,7 +175,7 @@ def test_memory_routes_claim_once_a_day_and_never_store_the_excerpt(monkeypatch)
         got = c.get("/api/workspace/memory").json()
         assert {i["text"] for i in got["items"]} == {"Aime les tableaux comparatifs.", "Juriste."}
         lines, rev = app.state.workspace_remember(who, None)
-        assert lines == ["Aime les tableaux comparatifs."] and rev > 0  # paused: not in the prompt
+        assert [n["text"] for n in lines] == ["Aime les tableaux comparatifs."] and rev > 0  # paused: not in the prompt
         assert c.delete("/api/workspace/memory/items/mperso1").json() == {"ok": True}
         assert c.post("/api/workspace/memory/pause", json={"paused": True}).json() == {"paused": True}
         assert c.post("/api/workspace/memory/refresh", json={"excerpt": [{"t": "x"}]}).status_code == 204
@@ -214,11 +214,12 @@ def test_a_deleted_note_never_reaches_a_conversation_that_pinned_an_older_snapsh
         c.put("/api/workspace/memory/items/mperso1", json={"kind": "role", "text": "Juriste."})
         c.put("/api/workspace/memory/items/mperso2", json={"kind": "tone", "text": "Préfère le vouvoiement."})
         lines, pinned = app.state.workspace_remember(who, None)  # the conversation pins this snapshot
-        assert "Juriste." in lines and pinned > 0
+        assert "Juriste." in [n["text"] for n in lines] and pinned > 0
+        assert {n["id"] for n in lines} == {"mperso1", "mperso2"}  # with their ids: « Pourquoi ? », the use count
         assert app.state.workspace_remember(who, pinned)[0] == lines  # cached for this conversation
         c.delete("/api/workspace/memory/items/mperso1")
         lines, rev = app.state.workspace_remember(who, pinned)
-        assert lines == ["Préfère le vouvoiement."] and rev != pinned  # the cache and the old snapshot are gone
+        assert [n["text"] for n in lines] == ["Préfère le vouvoiement."] and rev != pinned  # cache and old snapshot gone
         c.put("/api/workspace/memory/items/mperso2", json={"kind": "tone", "text": "Préfère le vouvoiement.",
                                                            "status": "paused"})  # fmt: skip
         assert app.state.workspace_remember(who, pinned)[0] == []

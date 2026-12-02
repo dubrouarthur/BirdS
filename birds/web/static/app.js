@@ -240,6 +240,24 @@ const newConv = () => ({
   attachments: [],
 });
 
+/** What the person set (docs/PERSONALIZATION.md): the free instructions, « Votre ton » (a temporary chat too), the
+ * accepted defaults and at most one proposal candidate (never in a temporary chat). « Pas cette fois » under an
+ * answer sends that question once without any of it ({nopers}: the server reads no note either). */
+let noPersonalOnce = false;
+const pzHooksShow = (id) => {
+  showView("settings");
+  requestAnimationFrame(() => $(id)?.scrollIntoView({ block: "start", behavior: "smooth" }));
+};
+function personalPayload(conv) {
+  if (noPersonalOnce) {
+    noPersonalOnce = false;
+    return { nopers: true };
+  }
+  const p = wsp.perso();
+  const candidate = p.on ? pz.prefCandidate(conv, { perso: true, recall: p.recall, memoryOffered: p.memory && !wsp.memoryRev() }) : "";
+  return pz.customPayload(state.prefs, { temp: pz.isTemp(conv), candidate });
+}
+
 /** {temp} for a temporary chat, else the memory snapshot this conversation pinned at its first message (stable prompt). */
 function memoryPayload(conv) {
   if (pz.isTemp(conv)) return { temp: true };
@@ -888,6 +906,7 @@ function exportConv(id) {
 /** Delete at once, with « Annuler » in the toast for a few seconds (no blocking confirm()). */
 function deleteConv(id, title) {
   running.get(id)?.controller.abort(); // an answer still being written there stops with it
+  pz.forgetHabits(id); // its clicks leave « Vos habitudes » too
   const wasOpen = state.conv?.id === id;
   const raw =
     wasOpen && state.conv.turns.length
@@ -2703,8 +2722,13 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     case "usage":
       turn.usage = event;
       break;
+    case "personal": // what shaped this answer (« Personnalisé · Pourquoi ? »): fields and counts, never a text
+      turn.personal = { applied: event.applied && typeof event.applied === "object" ? event.applied : null, tokens: Number(event.tokens) || 0 };
+      break;
     case "suggestions": // Bird's next steps (birds/harness/nextsteps.py): normally late, after « final »
       if (turn.answer) turn.answer.suggestions = FU.cleanSuggestions(event.items);
+      if (turn.answer && typeof event.pref === "string" && /^[a-z_.]+=[a-z0-9_-]+$|^discover\.[a-z]+$/.test(event.pref))
+        turn.answer.pref = event.pref; // a proposal the model kept among the next steps (personal-data.js « Vos habitudes »)
       FU.chipsWaiting.delete(turn);
       break;
     case "agent_plan": {
@@ -2892,7 +2916,7 @@ async function runTurn(turn, extra = {}) {
       })),
       ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
-      ...pz.customPayload(state.prefs), // « Instructions personnalisées », when on (the person's preferences)
+      ...personalPayload(conv), // « Instructions personnalisées », « Votre ton », accepted defaults, one candidate
       ...memoryPayload(conv), // « Ce que Bird retient »: never in a temporary chat; one snapshot per conversation
       ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion)), // Bird AI Studio: the agent
       ...extra,
@@ -4055,6 +4079,7 @@ function bind() {
   bindLightbox();
   $("btn-stop").addEventListener("click", stop);
   mountPicker($("rf-slot"), (choice) => {
+    pz.noteHabit(`reflexion.${choice}`); // a level chosen by hand, counted (« Vos habitudes »)
     state.reflexion = choice;
     state.thinking = thinks(choice);
     store.set("bird.reflexion", choice);
@@ -4546,6 +4571,33 @@ async function init() {
   pz.setPersonalHooks({
     openConv,
     deleteConv,
+    redraw: (turn) => (updateTurn(turn), saveConv()),
+    showPersonal: (id) => {
+      showView("settings");
+      requestAnimationFrame(() => {
+        const el = $(id || "settings-voice") || $("settings-personal");
+        el?.scrollIntoView({ block: "start", behavior: "smooth" });
+        el?.querySelector("button, input, [tabindex='0']")?.focus({ preventScroll: true });
+      });
+    },
+    regenerateWithout: (turn) => {
+      noPersonalOnce = true;
+      regenerate(state.conv.turns.indexOf(turn));
+    },
+    fillComposer: (text) => {
+      const box = input();
+      box.value = text;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      box.focus();
+      box.setSelectionRange(text.length, text.length);
+    },
+    setReflexion: (level) => {
+      state.reflexion = normalizeChoice(level);
+      state.thinking = thinks(state.reflexion);
+      store.set("bird.reflexion", state.reflexion);
+      rfPref = state.reflexion;
+      updatePicker();
+    },
     flagged: (id) => wsp.flagged(id),
     saveIndex: () => {
       store.set("bird.convs", JSON.stringify(state.convs));
@@ -4598,6 +4650,17 @@ async function init() {
     testEndpoint,
   }));
   // a card's next ask (opendata.js « Pour continuer »): sent like a typed message, never while a turn runs
+  // the personal recall's « Ouvrir » (recall.js): the conversation, then its deliverable in the canvas
+  document.addEventListener("bird:open", (e) => {
+    const { conv, aid } = e.detail || {};
+    if (!conv || !/^[\w-]{1,80}$/.test(conv)) return;
+    if (!state.convs.some((c) => c.id === conv)) return toast(t("pz.rc.missing"), "info");
+    pz.noteHabit("recall.used");
+    openConv(conv);
+    if (aid) setTimeout(() => lazy.load().then((m) => m.canvas.open(aid)), 60);
+  });
+  document.addEventListener("bird:settings", (e) => pzHooksShow(String(e.detail || "")));
+  document.addEventListener("bird:redraw", (e) => e.detail && (updateTurn(e.detail), saveConv()));
   document.addEventListener("bird:ask", (e) => {
     const text = typeof e.detail === "string" ? e.detail.trim() : "";
     if (text && text.length <= 300 && !state.busy && !pendingConfirm())

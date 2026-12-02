@@ -43,6 +43,7 @@ import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
 import bench_person  # noqa: E402  (person lookups: never another name's card, privacy, follow-ups; 02/12/2026)
 import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
+import bench_recall  # noqa: E402  (the personal recall: past exchanges, deliverables, notes)
 import bench_route  # noqa: E402  (road routes: travel time and distance, IGN Géoplateforme)
 import bench_water  # noqa: E402  (tap water of a French commune: the health agencies' checks)
 
@@ -1792,6 +1793,13 @@ if __name__ == "__main__":
          bench_exchange_grounding.recency_ok, bench_exchange_grounding.recency_touched),
         ("grounding_cites", bench_exchange_grounding.CITES_YES, bench_exchange_grounding.CITES_NO,
          bench_exchange_grounding.cites_kept),
+        # the personal recall (scripts/bench_recall.py, docs/PERSONALIZATION.md): a past exchange, a deliverable to
+        # reopen, « que sais-tu de moi », « oublie que… »; never a text being edited, a lesson, another app's chat
+        ("recall", bench_recall.RECALL_YES, bench_recall.RECALL_NO, bench_recall.started, bench_recall.touched),
+        # the router's recall module on a known false trigger is vetoed whichever module it chose
+        ("recall_veto", [], bench_recall.RECALL_NO, lambda q: not bench_recall.vetoed_everywhere(q)),
+        # every "no" and every ask of the other families: never the person's past
+        ("recall_cross", [], about_cross_no(), bench_recall.touched),
     ):
         ok, n = bench(*args)
         total[0] += ok

@@ -41,6 +41,11 @@ from birds.harness.tools.opendata import OPENDATA_TOOLS  # noqa: E402
 
 TOOLS.update(OPENDATA_TOOLS)
 # --- end open data
+# --- personal recall (birds/harness/tools/recall.py): the person's own exchanges, deliverables and notes
+from birds.harness.tools.recall import memory_forget, memory_lookup, open_deliverable, recall  # noqa: E402
+
+TOOLS.update({"recall": recall, "open_deliverable": open_deliverable, "memory_lookup": memory_lookup,
+              "memory_forget": memory_forget})  # fmt: skip
 
 __all__ = [
     "TOOLS",

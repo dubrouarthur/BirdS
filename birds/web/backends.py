@@ -252,6 +252,10 @@ class ChatRequest:
     personal: dict | None = None
     # Bird AI Studio (birds/web/studio): {"payload", "owner", "secrets", "cfg"} resolved by the server; None: Bird
     studio: dict | None = None
+    # the person's own recall (birds/web/workspace/recall.Recaller), bound by the server for this turn; None: off
+    recall: object = None
+    # one proposal the page's habit counters made possible (personal.CANDIDATES): the next-steps call may keep it
+    pref_candidate: str = ""
     # the Bird API (birds/web/api_v1.py): {"task": "run"|"extract"|"ask"|"summarize"|"ocr", "config": {allowed
     # harness overrides}, "ocr_verbatim": bool}. None: the chat, unchanged
     api: dict | None = None
@@ -2924,6 +2928,7 @@ def prepare_turn(
     budget = max(history_tokens // 2, history_tokens - prefs_tokens)  # never more than half the history for them
     kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens)
     stats["personal_tokens_est"] = prefs_tokens
+    stats["personal_applied"] = personal_mod.applied(personal, conv) if prefs else None
     told = "\n".join(str(m.get("content") or "") for m in kept if m.get("role") == "user")
     gone = [n for n in earlier_names if f"[{_ATTACH_NOTE[rl]} : {n}]" not in told and n not in user]
     if gone:
@@ -3253,6 +3258,7 @@ class HarnessBackend:
                 hooks=hooks,
                 extras=studio.extras if studio is not None else None,
             )
+            agent._recall = request.recall  # the person's own recall tools (birds/harness/tools/recall.py), or None
             if studio is not None and request.resume is not None:
                 ctx.emit(studio.event())  # the byline stays the agent's after a confirmation
             carry = {"seconds": 0.0, "energy_wh": None}
@@ -3328,6 +3334,9 @@ class HarnessBackend:
                     personal=request.personal,
                 )
                 user_sent = with_canvas_note(user_sent, canvas_files, request, rl)
+                if hist_stats.get("personal_applied"):  # « Personnalisé · Pourquoi ? »: what shaped this answer
+                    ctx.emit({"type": "personal", "applied": hist_stats["personal_applied"],
+                              "tokens": hist_stats.get("personal_tokens_est", 0)})  # fmt: skip
                 state_ui = len(kept) + 1  # index of this turn's user message in the agent's messages
                 if studio is not None:  # the model picks the skills from their index; their bodies join this turn
                     ctx.emit(studio.event())  # the byline at once; the skills chosen follow in a second event
@@ -3713,7 +3722,8 @@ class HarnessBackend:
                 users = [m for m in request.messages[:-1] if m.get("role") == "user"]
                 previous = own_words(str(users[-1].get("content") or "")) if users else ""
                 got = self._suggest(agent, cfg, request_words, content, rl, ctx, made=made, element=element,
-                                    previous=previous, first=first)  # fmt: skip
+                                    previous=previous, first=first,
+                                    candidate=getattr(request, "pref_candidate", ""))  # fmt: skip
                 used = (got or {}).get("usage") or {}
                 if used.get("prompt_tokens") or used.get("completion_tokens"):
                     # the receipt again, with the next-steps call in it: the Consommation panel and the ledger
@@ -3748,7 +3758,7 @@ class HarnessBackend:
     @staticmethod
     def _suggest(agent, cfg, request_words: str, content: str, lang: str, ctx: RunContext,
                  made: bool = False, first: list[dict] | None = None, element: str = "",
-                 previous: str = "") -> dict | None:  # fmt: skip
+                 previous: str = "", candidate: str = "") -> dict | None:  # fmt: skip
         """The ``suggestions`` event: 0-3 next steps written by the model, validated (nextsteps.validate). Sent
         only when the model answered; nothing on a failure (the client keeps its widget chips). Never raises."""
         import logging
@@ -3764,7 +3774,7 @@ class HarnessBackend:
             got = nextsteps.generate(agent.llm, agent.tok, request_words, content, lang=lang, names=names,
                                      tools=tools, budget=min(nextsteps.BUDGET_S, left),
                                      cache_salt=cfg.cache_salt, made=made, element=element,
-                                     previous=previous)  # fmt: skip
+                                     previous=previous, candidate=candidate)  # fmt: skip
         except Exception:  # noqa: BLE001 - next steps are optional: never lose the turn for them
             return None
         logging.getLogger("bird.nextsteps").info(json.dumps({
@@ -3775,7 +3785,8 @@ class HarnessBackend:
             for it in got["items"]:  # the harness's own next steps stay first, Bird's fill up to three
                 if len(items) < 3 and all(str(x.get("prompt")) != str(it.get("prompt")) for x in items):
                     items.append(it)
-            ctx.emit({"type": "suggestions", "items": items, "source": "model"})
+            ctx.emit({"type": "suggestions", "items": items, "source": "model",
+                      **({"pref": got["pref"]} if got.get("pref") else {})})  # a proposal the model kept
         return got
 
     # ---- rich results independent of the model (birds/web/rescue.py)

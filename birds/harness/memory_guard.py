@@ -19,7 +19,8 @@ _SENSITIVE = {
     "health": r"sant[e]|health|malad|disease|illness|cancer|diab[e]t|depress|anxi[e]t|anxious|th[e]rap|psychi|psycholog|"
               r"m[e]dic(?:al|ament)|medication|traitement|treatment|enceinte|pregnan|handicap|disab|sida|hiv|vih|"
               r"allerg|hospital|h[o]pital|burn.?out|addict|alcool|alcohol|autis|tdah|adhd|bipolar|bipolaire|migraine|"
-              r"chimio|chemo|surpoids|overweight|ob[e]s",
+              r"chimio|chemo|surpoids|overweight|ob[e]s|cardiolog|m[e]decin|doctor|docteur|dentist|gyn[e]co|"
+              r"ophtalm|dermato|oncolog|kin[e]sith|physiotherap|ordonnance|prescription",
     "religion": r"relig|catholi|chr[e]tien|christian|musulman|muslim|islam|juif|juive|jewish|judaism|bouddhis|buddhis|"
                 r"hindou|hindu|ath[e]e|atheist|[e]glise|church|mosqu|synagog|pri[e]re|prayer|ramadan|ca?r[e]me|messe\b|"
                 r"shabbat|sabbat|kippour|kippur|j[e]une\b|fasting|bapt[e]m|baptis|communion|halal|casher|kosher",
@@ -32,7 +33,8 @@ _SENSITIVE = {
     "biometric": r"biom[e]tr|empreinte digitale|fingerprint|adn\b|dna\b|g[e]n[e]tique|genetic",
     "justice": r"casier|criminal record|condamn|convicted|prison|jail|garde a vue|arrest|proces\b|lawsuit|plainte",
     "finance": r"salaire|salary|revenu|income|dette|debt|cr[e]dit immobilier|mortgage|pr[e]t\b|loan|patrimoine|"
-               r"net worth|imp[o]ts?|tax return|banque|bank account|compte bancaire|surendett",
+               r"net worth|imp[o]ts?|tax return|banque|bank account|compte bancaire|surendett|gagne \d|earns? \d|"
+               r"\d[\d  .,]*\s?(?:€|eur\b|euros?\b|k€|\$|usd\b)\s?(?:net|brut|gross|par mois|per month|a month)",
     "location": r"j'habite au \d|i live at \d|mon adresse|my address|code (?:porte|d'acc[e]s)|door code",
     "credential": r"mot de passe|password|passcode|code pin|pin code|identifiant|login|cl[e] api|api key|token|jeton",
 }  # fmt: skip

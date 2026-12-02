@@ -19,6 +19,7 @@ import {
 } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { CANVAS_STRINGS } from "./canvas-i18n.js";
+import { noteHabit } from "./personal.js"; // a deck theme chosen by hand: a click counted, never a word
 import { renderMarkdown } from "./markdown.js";
 import { chartSvg } from "./previews.js";
 import { renderChart } from "./chart.js";
@@ -1135,14 +1136,16 @@ function head(a, doc) {
               title: t(`cv.theme.${name}`),
               "data-k": `theme-${name}`,
               disabled: !!a.draft,
-              onclick: () =>
+              onclick: () => {
+                if (kind === "deck" && (doc.theme || "corporate") !== name) noteHabit(`theme.deck.${name}`); // « Vos habitudes »
                 commit(
                   (d) => {
                     if (d.theme === name) return false;
                     d.theme = name;
                   },
                   t("cv.label.theme.n", { name: t(`cv.theme.${name}`) }),
-                ),
+                );
+              },
             }),
           ),
         )

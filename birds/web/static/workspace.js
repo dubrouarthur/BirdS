@@ -47,6 +47,14 @@ const syncOn = () => !!(ws.info?.sync?.on && ws.owner && !onLocalOrigin() && !ws
 /** Is this device syncing now? (« Tout effacer » then says the synced conversations go everywhere.) */
 export const syncing = () => syncOn();
 export const owner = () => (ws.account ? ws.owner : "");
+/** BIRD_PERSONALIZE for this person: {on} « Votre ton », « Pourquoi ? », the proposals; {recall} the recall tools
+ * (their synced copy is searched). Everyone when the deployment says so (health), else the server's word (/api/auth/me). */
+export const perso = () => ({
+  on: state.health?.personalize === true || !!ws.info?.perso?.on,
+  recall: !!ws.info?.perso?.recall && syncOn(),
+  memory: !!ws.info?.memory?.available,
+  account: !!ws.account,
+});
 export const memoryRev = () => (ws.info?.memory?.on && !ws.info.memory.paused ? ws.info.memory.rev || 0 : null);
 
 function readState() {
@@ -465,6 +473,8 @@ function applySettings(p) {
     if (p.theme) state.prefs.theme = p.theme;
     if (typeof p.thinking === "boolean") state.prefs.thinking = p.thinking;
     if (p.custom) state.prefs.custom = { ...p.custom };
+    if (p.voice) state.prefs.voice = { ...p.voice }; // « Votre ton »: the account's (docs/PERSONALIZATION.md)
+    if (p.defaults) state.prefs.defaults = { ...p.defaults };
     savePrefs();
     hooks.applySettings?.(p);
   } finally {
@@ -682,7 +692,11 @@ async function answer(kind, value) {
   }
   if (value === true && kind === "memory") announce(t("ws.announce.mem"));
   if (!left && !ws.adopt?.length) {
-    setTimeout(() => $("ws-consent")?.open && $("ws-consent").close(), value === true && kind === "sync" ? 900 : 300);
+    setTimeout(() => {
+      if ($("ws-consent")?.open) $("ws-consent").close();
+      // the first day (docs/PERSONALIZATION.md § J0): « Faisons connaissance », two taps, once
+      import("./personal.js").then((m) => m.maybeFirstDay({ on: perso().on }));
+    }, value === true && kind === "sync" ? 900 : 300);
   }
   paintConsent(left ? 1 : 2);
   $("ws-consent")?.querySelector("[data-ws-focus]")?.focus();
@@ -958,7 +972,7 @@ function noteRow(it) {
   return h(
     "li",
     { class: `ws-note${paused ? " is-paused" : ""}`, "data-note": it.id },
-    h("div", { class: "ws-note-text" }, h("span", { text: it.text }), h("span", { class: `ws-chip ws-chip-${it.source}`, text: t(it.source === "you" ? "ws.mem.by.you" : "ws.mem.by.bird") })),
+    h("div", { class: "ws-note-text" }, h("span", { text: it.text }), h("span", { class: `ws-chip ws-chip-${it.source}`, text: t(it.source === "you" ? "ws.mem.by.you" : "ws.mem.by.bird") }), provenanceText(it) ? h("span", { class: "ws-note-prov", text: provenanceText(it) }) : null),
     h(
       "div",
       { class: "ws-note-acts" },
@@ -1089,6 +1103,47 @@ async function refreshMemory(manual) {
     toast(t("ws.mem.now.wait"), "info");
   }
   paintMemory();
+}
+
+/** « Tout oublier » (Réglages › Personnalisation › Vos données): the account's tone, defaults and notes go, in one
+ * request; true when the server said yes, "local" without an account (this browser only), false on a failure. */
+export async function forgetPersonal() {
+  if (!ws.account || (!ws.info?.sync?.available && !ws.info?.memory?.available)) return "local";
+  const { ok } = await api("/api/workspace/personal", { method: "DELETE" });
+  if (!ok) return false;
+  ws.memory = { ...(ws.memory || {}), items: [] };
+  paintMemory();
+  return true;
+}
+
+/** Forget one note from a chat card (memory_forget's confirmation): the same DELETE as Réglages. */
+export async function forgetNote(id) {
+  const { ok } = await api(`/api/workspace/memory/items/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (ok && ws.memory?.items) ws.memory = { ...ws.memory, items: ws.memory.items.filter((x) => x.id !== id) };
+  return ok;
+}
+
+/** « Appris le 12 nov. dans « CR CSE » · utilisé 9 fois »: where and when a note was learned, from the server's
+ * sealed provenance and this device's own titles (a conversation gone says so). */
+export function provenanceText(it) {
+  const when = it.created ? shortDay(it.created) : "";
+  const parts = [];
+  if (it.source !== "you" && when) {
+    const conv = it.origin ? state.convs.find((c) => c.id === it.origin) : null;
+    parts.push(conv ? t("pz.mn.learned.in", { date: when, title: conv.title || t("pz.rc.untitled") }) :
+      it.origin ? t("pz.mn.deleted", { date: when }) : t("pz.mn.learned", { date: when })); // prettier-ignore
+  }
+  const n = Number(it.uses) || 0;
+  if (n) parts.push(n === 1 ? t("pz.mn.uses.one") : t("pz.mn.uses", { n }));
+  return parts.join(" · ");
+}
+
+function shortDay(iso) {
+  try {
+    return new Intl.DateTimeFormat(state.prefs.lang === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "short" }).format(new Date(iso));
+  } catch {
+    return "";
+  }
 }
 
 /** Under the custom instructions: the device's own text, once, when the account's won (« Utiliser celui-ci »). */

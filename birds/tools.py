@@ -266,6 +266,10 @@ from birds.opendata_schemas import OPENDATA_SCHEMAS  # noqa: E402
 
 EXTRA_TOOLS += OPENDATA_SCHEMAS
 # --- end open data
+# --- personal recall (birds/recall_schemas.py): offered only with the person's own recall (Agent._allowed)
+from birds.recall_schemas import RECALL_SCHEMAS  # noqa: E402
+
+EXTRA_TOOLS += RECALL_SCHEMAS
 EXTRA_TOOL_NAMES = [t["function"]["name"] for t in EXTRA_TOOLS]
 PRODUCT_TOOLS = BIRD_TOOLS + EXTRA_TOOLS
 PRODUCT_TOOL_NAMES = [t["function"]["name"] for t in PRODUCT_TOOLS]
