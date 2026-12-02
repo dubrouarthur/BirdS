@@ -33,6 +33,7 @@ import { footprintNote, localOffered, localPanel } from "./local.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
 import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: only when linked to Bird local
 import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
+import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
 
 let hooks = {};
 // replaceChildren would print null/false as text: drop them first
@@ -1258,6 +1259,7 @@ export function renderSettings() {
         ),
       ),
     ),
+    personalPanel(),
     h(
       "section",
       {
@@ -1313,6 +1315,7 @@ export function renderSettings() {
           accessInput,
         ),
     ),
+    archivedPanel(),
     // « Mon ordinateur · bêta »: the folders Bird local may read (never on the hosted chat alone)
     foldersPanel({ onChange: () => hooks.onFolders?.() }),
     toolsPanel(),

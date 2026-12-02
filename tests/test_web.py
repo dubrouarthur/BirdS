@@ -772,7 +772,9 @@ def test_static_payload_budget():
     # and free accounts: the soft sign-up wall, the code step, the account panel (account.js, account-data.js,
     # account-i18n.js, account.css: +42 kB raw, 02/12/2026)
     # and Bird local's closed beta (beta.js, its strings and rules: +8 kB raw, 02/12/2026)
-    assert total < 2_160_000, f"static payload is {total} bytes"  # measured 2 156 897 with accounts (02/12/2026)
+    # and the ChatGPT-level basics (custom instructions, temporary chat, pin / archive, read aloud: personal.js,
+    # personal-data.js, personal-i18n.js, personal.css and their hooks: +34 kB raw, 02/12/2026)
+    assert total < 2_195_000, f"static payload is {total} bytes"  # measured 2 191 016 with the ChatGPT basics (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -802,9 +804,13 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # the official opening too (launch-i18n.js, merged at load; parity in tests/js/launch.test.mjs)
     la = (STATIC_DIR / "launch-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(launch\.[\w.]+)":', la, re.M))
+    # custom instructions, temporary chat, pin / archive, read aloud (personal-i18n.js, pz.* keys; parity in
+    # tests/js/personal.test.mjs)
+    pz = (STATIC_DIR / "personal-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"(pz\.[\w.]+)":', pz, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
-                 "conversation.js", "answers.js"]:
+                 "conversation.js", "answers.js", "personal.js"]:
         used |= set(re.findall(r'\bt\(\s*"([\w.]+)"', (STATIC_DIR / name).read_text()))
     used |= set(re.findall(r'data-i18n(?:-aria|-placeholder)?="([\w.]+)"', (STATIC_DIR / "index.html").read_text()))
     assert not used - fr, sorted(used - fr)

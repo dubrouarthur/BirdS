@@ -222,6 +222,8 @@ class ChatRequest:
     history_cap: tuple[int, int] | None = None
     # the morning brief's place (birds/harness/tools/opendata/brief.py): {"name"} or {"lat", "lon"} rounded to ≈ 1 km
     home: dict | None = None
+    # « Instructions personnalisées » (birds.harness.personal): {"about", "style"}, the person's preferences, quoted
+    personal: dict | None = None
 
 
 def reflexion_info(request: ChatRequest, run, lang: str) -> dict | None:
@@ -2477,6 +2479,7 @@ def prepare_turn(
     msg_cap_tokens: int,
     clock: Callable[[], datetime] = paris_now,
     earlier_names: Sequence[str] = (),
+    personal: dict | None = None,
 ):
     """Pure: (system, kept history, user_sent, stats) for one request. user_sent is EXACTLY the text the model gets
     as this turn's user message; the client stores it and sends it back as that turn's content afterwards.
@@ -2484,8 +2487,13 @@ def prepare_turn(
     ``attachment_names`` are the files THIS message brings (noted « [Fichier joint : x] », read first);
     ``earlier_names`` are the files of earlier messages, still in the workspace: the history already notes them, so
     nothing is added (a general question after a document is answered as such, never « d'après le fichier »), except
-    for a file whose note the history window cut, named once as available only if the request is about it."""
+    for a file whose note the history window cut, named once as available only if the request is about it.
+
+    ``personal`` (« Instructions personnalisées »): the person's preferences, quoted in a delimited block of the system
+    message (birds.harness.personal), never as Bird's rules; their size comes out of the history budget."""
     from birds.harness import guard
+    from birds.harness import personal as personal_mod
+    from birds.harness.history import tokens as est_tokens
     from birds.harness.history import window
     from birds.sources.identity import DEFAULT_SYSTEM
 
@@ -2499,14 +2507,18 @@ def prepare_turn(
     lines = [ln for ln in lines if ln not in user]
     if lines:
         user += "\n\n" + "\n".join(lines)
-    kept, summary, stats = window(history, history_tokens, lang=conv, msg_cap_tokens=msg_cap_tokens)
+    prefs = personal_mod.block(personal, conv)
+    prefs_tokens = est_tokens(prefs) if prefs else 0
+    budget = max(history_tokens // 2, history_tokens - prefs_tokens)  # never more than half the history for them
+    kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens)
+    stats["personal_tokens_est"] = prefs_tokens
     told = "\n".join(str(m.get("content") or "") for m in kept if m.get("role") == "user")
     gone = [n for n in earlier_names if f"[{_ATTACH_NOTE[rl]} : {n}]" not in told and n not in user]
     if gone:
         user += "\n\n" + "\n".join(f"[{_EARLIER_NOTE[rl]} : {n}]" for n in gone)
     user_sent = guard.defang(user)
     kept = [{**m, "content": guard.defang(m["content"])} for m in kept]
-    system = DEFAULT_SYSTEM[conv] + ("\n\n" + summary if summary else "")
+    system = DEFAULT_SYSTEM[conv] + ("\n\n" + prefs if prefs else "") + ("\n\n" + summary if summary else "")
     system += "\n\n" + date_line(conv, clock())  # last: a small model otherwise guesses "today" with confidence
     return system, kept, user_sent, stats
 
@@ -2867,6 +2879,7 @@ class HarnessBackend:
                     image_texts,
                     *(request.history_cap or (self.history_tokens, self.msg_cap_tokens)),
                     earlier_names=old_names,
+                    personal=request.personal,
                 )
                 state_ui = len(kept) + 1  # index of this turn's user message in the agent's messages
                 # ---- data analysis hook: an attached CSV / XLSX (or a pasted table) is computed on by the harness;

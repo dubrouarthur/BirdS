@@ -113,6 +113,7 @@ import {
 } from "./local.js"; // Bird local (docs/LOCAL.md)
 import { foldersShown, loadFolders, renderFoldersChip } from "./folders.js"; // « Mon ordinateur · bêta »
 import { loadAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
+import * as pz from "./personal.js"; // custom instructions, temporary chat, pin / archive, read aloud
 import "./delight.js"; // the bird lands when an answer is metered, the receipt's leaf sprouts, an Easter egg
 let planTimer = 0; // the plan card's countdown (Auto, high confidence)
 let teamDone = false; // a team finished while the tab was hidden: « ✓ » in the tab title
@@ -258,13 +259,13 @@ function slimTurn(turn) {
 }
 
 function saveConv(conv = state.conv) {
-  if (!conv) return;
+  if (!conv || pz.isTemp(conv)) return; // a temporary chat is never written to this browser
   if (!conv.turns.length) {
     store.set(`bird.conv.${conv.id}`, null);
     state.convs = state.convs.filter((c) => c.id !== conv.id);
   } else {
     conv.updated = Date.now();
-    const entry = {
+    const entry = pz.keepFlags(state.convs.find((c) => c.id === conv.id), {
       id: conv.id,
       title: conv.title,
       created: conv.created,
@@ -275,7 +276,7 @@ function saveConv(conv = state.conv) {
         : conv.turns.some((x) => (x.images || []).length)
           ? "image"
           : "",
-    };
+    });
     state.convs = [entry, ...state.convs.filter((c) => c.id !== conv.id)];
     let saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
     for (let i = 0; !saved && i < 6 && state.convs.length > 1; i++) {
@@ -361,6 +362,7 @@ function openConv(id) {
 
 /** The thumbnails of a question's images, kept in this browser so a reload shows them (never sent anywhere). */
 function keepThumbs(conv, user) {
+  if (pz.isTemp(conv)) return;
   for (const img of user?.images || []) {
     const blob = img.thumb && kept.blobs.get(img.thumb);
     if (blob) kept.keep(conv.id, "img", `${user.id}:${img.name}`, { blob });
@@ -505,6 +507,10 @@ function searchText(c) {
 function renderSidebar() {
   const list = $("conv-list");
   const q = search.trim();
+  // a redraw in the background (a title proposed, an answer saved) keeps the keyboard where it was in the list
+  const had = !sideFocus && list.contains(document.activeElement) && document.activeElement.closest("[data-conv]");
+  if (had && document.activeElement.matches(".conv-open, .conv-more"))
+    sideFocus = { id: had.dataset.conv, what: document.activeElement.matches(".conv-more") ? "more" : "open" };
   // a first visit: nothing to search and nothing to leave, so neither the search box nor « Nouvelle conversation »
   // (HOME-06: fewer controls on the first screen; both come back with the first conversation)
   const first = !state.convs.length && !(state.conv?.turns || []).length;
@@ -512,7 +518,7 @@ function renderSidebar() {
   $("btn-new").hidden = first;
   // the title first, then the questions and answers (accents and case ignored); a match in the text shows its snippet
   const snippets = new Map();
-  const items = state.convs.filter((c) => {
+  const items = state.convs.filter((c) => !c.arch).filter((c) => {
     if (!q || findIn(c.title || "", q)) return true;
     const hit = findIn(searchText(c), q, 12);
     if (hit) snippets.set(c.id, hit);
@@ -522,22 +528,14 @@ function renderSidebar() {
     list.replaceChildren(
       h("p", {
         class: "side-empty",
-        text: t(state.convs.length ? "side.none" : "side.empty"),
+        text: t(q ? "side.none" : "side.empty"),
       }),
     );
     $("btn-clear").hidden = !state.convs.length;
+    pz.syncArchivedLink();
     return;
   }
-  const day = 86_400_000;
-  const start = new Date().setHours(0, 0, 0, 0);
-  const groups = [
-    ["side.today", items.filter((c) => c.updated >= start)],
-    [
-      "side.week",
-      items.filter((c) => c.updated < start && c.updated >= start - 7 * day),
-    ],
-    ["side.older", items.filter((c) => c.updated < start - 7 * day)],
-  ];
+  const groups = pz.sideGroups(items, new Date().setHours(0, 0, 0, 0)); // « Épinglées » first, archived apart
   const row = (c) => {
     const title = c.title || t("side.untitled");
     const current = state.conv?.id === c.id;
@@ -689,6 +687,11 @@ function renderSidebar() {
             () => exportConv(c.id),
             { "data-conv-act": "export", role: "menuitem", tabindex: "-1" },
           ),
+          ...pz.menuItems(c, (id) => {
+            document.removeEventListener("pointerdown", convMenuOutside, true);
+            menuFor = null;
+            if (id) sideFocus = { id, what: "more" };
+          }),
           button(
             "btn-quiet btn-small btn-danger",
             "trash",
@@ -699,6 +702,7 @@ function renderSidebar() {
         ),
     );
   };
+  pz.syncArchivedLink();
   list.replaceChildren(
     ...groups
       .filter(([, g]) => g.length)
@@ -1034,6 +1038,7 @@ function updateTop() {
   $("btn-deliverables").hidden = !deliv.length || state.view !== "chat";
   $("deliverables-n").textContent = deliv.length ? String(deliv.length) : "";
   syncFootprintChip(totals(convUsages(state.conv)));
+  pz.syncTemp(); // « Conversation temporaire »: its switch on an empty chat, its banner
   syncTitle();
 }
 
@@ -1533,7 +1538,7 @@ function addAttachment(name, content, encoding = "text", size = 0) {
       safe = `${stem}-${n}${ext}`;
     list.push({ name: safe, content, encoding, size: size || content.length });
   }
-  if (encoding === "base64")
+  if (encoding === "base64" && !pz.isTemp(state.conv))
     kept.keep(state.conv.id, "doc", safe, {
       content,
       encoding,
@@ -2408,7 +2413,7 @@ async function readLate(turn, conv, events, controller, stopWatch) {
 function countUsage(turn, conv) {
   if (turn.usage && turn.status === "done" && !turn.counted) {
     turn.counted = true;
-    ledgerAdd(turn.usage, conv.id);
+    ledgerAdd(turn.usage, pz.isTemp(conv) ? null : conv.id); // a temporary chat: the footprint's numbers only
   }
 }
 
@@ -2474,6 +2479,7 @@ async function runTurn(turn, extra = {}) {
       })),
       ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
+      ...pz.customPayload(state.prefs), // « Instructions personnalisées », when on (the person's preferences)
       ...extra,
     };
     const response = await fetch("/api/chat", {
@@ -3962,6 +3968,19 @@ async function init() {
     onSuggest: (text) => send(text),
     headers: requestHeaders,
   });
+  pz.setPersonalHooks({
+    openConv,
+    deleteConv,
+    saveIndex: () => {
+      store.set("bird.convs", JSON.stringify(state.convs));
+      renderSidebar();
+    },
+    showArchived: () => {
+      showView("settings");
+      $("settings-archived")?.focus();
+    },
+  });
+  pz.initSpeech(() => (forgetRendered(), renderConversation())); // an on-device voice appeared: « Lire à voix haute »
   setViewHooks({
     onFolders: () => foldersChip(),
     onPrefs: () => {

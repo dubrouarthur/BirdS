@@ -15,6 +15,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
+from fake_supabase import PUBLISHABLE, SECRET, URL, FakeSupabase
 from fastapi.testclient import TestClient
 
 from birds.harness.tools import search as S
@@ -22,7 +23,6 @@ from birds.web import local as L
 from birds.web import local_beta as B
 from birds.web.server import create_app
 from birds.web.settings import Settings
-from fake_supabase import PUBLISHABLE, SECRET, URL, FakeSupabase
 
 KEY = b"b" * 32
 EMAIL = "camille@example.org"
