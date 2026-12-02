@@ -1346,6 +1346,36 @@ def water(rng):
         yield tid, "en" if tid.startswith("wane") else "fr", t, None, _lab([], web=False)
 
 
+# ---------------------------------------------------------------- two modules in one ask (family "multi")
+# the router may answer two modules and the harness makes both (birds/harness/agent.py, « second »); templates
+# worded apart from scripts/bench_tools.py (MULTI, the evaluation set)
+MU_FR = [("mu1", "météo à {t} {d} et convertis {a} {c} en euros"),
+         ("mu2", "quel temps à {t} {d} ? et le trajet de {t} à {u} en voiture"),
+         ("mu3", "code postal de {t} et la météo là-bas {d}"),
+         ("mu4", "il fera beau à {t} {d} ? au fait, l'eau du robinet y est potable ?")]  # fmt: skip
+MU_EN = [("mue1", "weather in {t} {d} and convert {a} {c} to euros")]
+
+
+def multi(rng):
+    for t in TOWNS_FR[:10]:
+        u = rng.choice([x for x in TOWNS_FR[:10] if x != t])
+        d = rng.choice(DAYS_FR)
+        fr, en, code = rng.choice([c for c in CURRENCIES if c[2] != "EUR"])
+        shown, amount = rng.choice(AMOUNTS)
+        wx = _m("get_weather", place=t, day=d)
+        tid, tpl = rng.choice(MU_FR)
+        text = tpl.format(t=t, d=d, a=shown, c=fr, u=u)
+        second = {"mu1": _m("convert_currency", amount=amount, **{"from": code, "to": "EUR"}),
+                  "mu2": _m("route_travel", **{"from": t, "to": u, "mode": "car"}),
+                  "mu3": _m("find_commune", name=t), "mu4": _m("water_quality", commune=t)}[tid]  # fmt: skip
+        mods = [second, wx] if tid == "mu3" else [wx, second]
+        yield tid, "fr", text, None, _lab(mods)
+        if rng.random() < 0.4:
+            de = rng.choice(["tomorrow", "on Friday", "on Saturday"])
+            yield "mue1", "en", MU_EN[0][1].format(t=t, d=de, a=shown, c=en), None, _lab(
+                [_m("get_weather", place=t, day=de), _m("convert_currency", amount=amount, **{"from": code, "to": "EUR"})])
+
+
 FAMILIES = (
     weather,
     places,
@@ -1367,6 +1397,7 @@ FAMILIES = (
     routes,
     identifiers,
     water,
+    multi,
 )
 
 
@@ -1450,7 +1481,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03}  # fmt: skip
+                "identifiers": 0.04, "water": 0.03, "multi": 0.02}  # fmt: skip
 
 
 def _negative(label: dict) -> bool:

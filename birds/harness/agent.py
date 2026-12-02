@@ -1142,11 +1142,19 @@ class Agent:
             if not opendata_intents.usable(prefill, cfg):  # markets: shares need the licensed feed's key
                 routed.add(prefill.tool)
                 prefill = None
+            # a second module the ROUTER decided with its arguments (« météo à Lyon demain et les jours fériés de
+            # mai »): made too, after the first, on the same path; never from the parsers alone (the model decides)
+            second = next((i for i in found if i.args and prefill and i.tool != prefill.tool), None) if plan.active else None
+            if second is not None and (not opendata_intents.usable(second, cfg) or second.tool not in self._allowed()):
+                second = None
             # « météo aujourd'hui », « taux du jour »: words that usually call for the web, but the tool has the answer
             own_answer = prefill and prefill.tool in ("convert_currency", "get_weather")
             # --- open data: the card answers by itself; a statistics chart is drawn once (no second make_chart)
             own_answer = own_answer or opendata_intents.own(prefill)
             routed |= opendata_intents.withdraw(prefill)
+            if second is not None:
+                own_answer = own_answer and (second.tool in ("convert_currency", "get_weather") or opendata_intents.own(second))
+                routed |= opendata_intents.withdraw(second)
             # --- end open data
             if prefill and not prefill.keep_web and (own_answer or not _NEEDS_WEB.search(req)):
                 routed |= {"web_search", "read_page"}
@@ -1244,11 +1252,16 @@ class Agent:
                 # "prefill": the harness makes the call the parser is sure of, before the first generation, on the
                 # same path as a model call (validation, gate, injection scan); the step is tagged auto for the UI
                 call = {"name": prefill.tool, "arguments": dict(prefill.args)}
+                calls = [call]
+                if second is not None and prefill.tool != "web_search":
+                    calls.append({"name": second.tool, "arguments": dict(second.args)})
                 messages.append(
-                    {"role": "assistant", "content": "", "tool_calls": [{"type": "function", "function": dict(call)}]}
-                )
-                seen.add(repair.canonical(call["name"], call["arguments"]))
-                queue, gen, auto_calls = [call], 1, 1
+                    {"role": "assistant", "content": "",
+                     "tool_calls": [{"type": "function", "function": dict(c)} for c in calls]}
+                )  # fmt: skip
+                for c in calls:
+                    seen.add(repair.canonical(c["name"], c["arguments"]))
+                queue, gen, auto_calls = calls, 1, len(calls)
         # every word the user wrote in this conversation: draft_email keeps an address only if it is in there
         ctx.said = "\n".join(str(m.get("content")) for m in messages if m.get("role") == "user" and m.get("content"))
         lvl = reflex.LEVELS.get(choice.level) if choice is not None else None
@@ -1609,7 +1622,7 @@ class Agent:
                                           pre_notes=fixes)  # fmt: skip
                 forced = None
                 if auto_calls:
-                    step.info["auto"], auto_calls = True, 0
+                    step.info["auto"], auto_calls = True, auto_calls - 1  # each prefilled call (up to two)
                 if step.decision == "pause":
                     paused = True
                     break
