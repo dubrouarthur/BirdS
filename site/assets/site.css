@@ -381,9 +381,31 @@ figcaption {
   text-decoration-thickness: 1px;
   text-underline-offset: 0.5em;
 }
-.header-cta {
+.header-end {
   grid-area: cta;
   justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+/* La langue, toujours visible, à côté de l'action : « EN » / « FR » */
+.lang-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border-radius: 8px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+}
+.lang-link:hover {
+  color: var(--ink);
+  background: var(--surface-2);
 }
 .icon-btn {
   display: inline-flex;
@@ -410,7 +432,10 @@ figcaption {
   display: none;
 }
 @media (min-width: 901px) {
-  .nav .nav-extra {
+  /* Sur bureau, la barre garde ses cinq pages ; une page du menu complet (Sécurité, Presse) s'y ajoute quand on y
+     est, marquée comme page courante. L'accueil, c'est la marque. */
+  .nav .nav-extra:not(:has(> a[aria-current="page"])),
+  .nav .nav-home {
     display: none;
   }
 }
@@ -1560,6 +1585,23 @@ main > section:first-child {
   display: flex;
   flex-direction: column;
 }
+/* Sur téléphone, un carrousel : une carte et le bord de la suivante, au doigt ou au clavier (tabindex, site.js) */
+@media (max-width: 639px) {
+  .bento {
+    grid-auto-flow: column;
+    grid-auto-columns: 82%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--gutter);
+    margin-inline: calc(-1 * var(--gutter));
+    padding: 0 var(--gutter) 0.75rem;
+    scrollbar-width: thin;
+  }
+  .bento > .bt {
+    scroll-snap-align: start;
+  }
+}
 /* Une illustration au trait par fonction (dessinée, jamais une capture d'écran) */
 .bt-ill {
   display: block;
@@ -2257,11 +2299,19 @@ main > section:first-child {
 .scene-fig > figcaption {
   margin-top: 0.85rem;
 }
-@media (min-width: 600px) {
-  /* La maquette de téléphone ne masque pas le bouton d'envoi */
-  .hero-scene .sc-composer {
-    margin-right: calc(var(--sc-pad) + 4.5rem);
-  }
+.shot-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.shot-bar i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--line-strong);
 }
 @media (max-width: 600px) {
   .scene {
@@ -3246,6 +3296,18 @@ main > section:first-child {
 .docs-file {
   font-size: 0.8125rem;
   color: var(--ink-2);
+}
+/* Bird Documents : la référence de l'API (adresse, clé, tâches, limites, erreurs) et le lien vers la spécification */
+.api-ref-h {
+  margin: 2.25rem 0 0.75rem;
+}
+.api-ref code {
+  font-size: 0.875em;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.api-ref + p {
+  margin-top: 1rem;
 }
 .docs-rows {
   margin: 0;

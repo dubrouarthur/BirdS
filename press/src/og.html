@@ -33,5 +33,21 @@
   <h1>Des petits modèles pour de <em>vrais</em> usages.</h1>
   <p class="foot"><b>askbird.io</b> · Rapprocher la puissance du besoin.</p>
 </div>
+<script>
+  // ?site=fr|en: the share image of the corporate site's pages (site/assets/og/), rendered by render-site-og.js.
+  // Without it: the press room's image (press kit). Inline script: this file is a render source, never served.
+  const site = new URLSearchParams(location.search).get("site");
+  const copy = {
+    fr: ["Conçu en France", "Bird S 4B", "Léger. Installé <em>où vous voulez</em>.", "Rapprocher la puissance du besoin."],
+    en: ["Designed in France", "Bird S 4B", "Light. Installed <em>wherever you want</em>.", "Bringing power closer to need."],
+  }[site];
+  if (copy) {
+    document.documentElement.lang = site;
+    document.querySelector(".pill").textContent = copy[0];
+    document.querySelector(".kicker").textContent = copy[1];
+    document.querySelector("h1").innerHTML = copy[2];
+    document.querySelector(".foot").innerHTML = "<b>askbird.io</b> · " + copy[3];
+  }
+</script>
 </body>
 </html>

@@ -222,8 +222,8 @@ def test_header_language_link_matches_the_alternate():
         alt = re.search(rf'<link rel="alternate" hreflang="{other}" href="([^"]+)"', s)
         if not alt:
             continue
-        nav = re.search(r'<nav class="nav".*?</nav>', s, re.S).group(0)
-        link = re.search(rf'<a href="([^"]+)" hreflang="{other}"', nav)
+        header = re.search(r'<header class="site-header">.*?</header>', s, re.S).group(0)  # « EN » / « FR », always shown
+        link = re.search(rf'<a class="lang-link" href="([^"]+)" hreflang="{other}"', header)
         assert link and link.group(1) == alt.group(1), (page.name, link and link.group(1), alt.group(1))
 
 

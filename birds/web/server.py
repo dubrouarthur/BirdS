@@ -1780,7 +1780,10 @@ def create_app(
         root_link = _re.compile(r'((?:href|src|srcset|action|content|poster)=")/(?!/)')
         # only what a page needs: README.md, COPY.md, vercel.json and other internal files stay private
         # .pdf and .zip: the press kit's downloads (site/assets/presse/), 404 before 02/12/2026
-        site_types = {".html", ".css", ".js", ".webp", ".png", ".svg", ".ico", ".woff2", ".mp4", ".webm", ".pdf", ".zip"}
+        # .json and .txt, under assets/ only: the API's OpenAPI spec (linked from Bird Documents) and the fonts' licences
+        # (linked from the Terms page)
+        site_types = {".html", ".css", ".js", ".json", ".txt", ".webp", ".png", ".svg", ".ico", ".woff2", ".mp4", ".webm",
+                      ".pdf", ".zip"}
 
         def site_file(path: str) -> Path | None:
             target = (site_root / path).resolve()
@@ -1788,6 +1791,8 @@ def create_app(
                 return None
             for cand in (target, target.with_suffix(".html") if not target.suffix else None, target / "index.html"):
                 if cand is not None and cand.is_file():
+                    if cand.suffix.lower() in (".json", ".txt") and site_root / "assets" not in cand.parents:
+                        return None  # vercel.json and any other config file stay private
                     return cand if cand.suffix.lower() in site_types else None
             return None
 
@@ -1820,7 +1825,8 @@ def create_app(
                 # new HTML over a cached old site.css (seen on 02/12/2026: an unstyled theme button on the old palette)
                 html = site_versioned.sub(lambda m: f"{m.group(1)}?v={site_version(m.group(2))}{m.group(3)}", html)
                 return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
-            kind = {".webm": "video/webm", ".mp4": "video/mp4", ".pdf": "application/pdf",
+            kind = {".webm": "video/webm", ".mp4": "video/mp4", ".pdf": "application/pdf", ".json": "application/json",
+                    ".txt": "text/plain; charset=utf-8",
                     ".zip": "application/zip"}.get(f.suffix) or mimetypes.guess_type(f.name)[0]  # fmt: skip
             kind = kind or "application/octet-stream"
             # a versioned asset (?v=…) never changes under its URL; an unversioned one is revalidated

@@ -4,13 +4,39 @@
   var root = document.documentElement;
   root.classList.add("js");
 
-  // Thème : choix mémorisé, sinon réglage du système.
+  // Thème : le même que dans l'application (même origine, « bird.prefs ».theme), sinon l'ancien choix du site
+  // (« bird-theme »), sinon le réglage du système. Un « system » choisi dans l'application suit le système.
   var KEY = "bird-theme";
+  var PREFS = "bird.prefs";
+  function savedTheme(store) {
+    var prefs = null;
+    try {
+      prefs = JSON.parse(store.getItem(PREFS) || "null");
+    } catch (e) {}
+    if (prefs && typeof prefs === "object" && prefs.theme) {
+      return prefs.theme === "light" || prefs.theme === "dark" ? prefs.theme : "";
+    }
+    var own = store.getItem(KEY);
+    return own === "light" || own === "dark" ? own : "";
+  }
+  // Le bouton du site écrit le choix pour les deux : l'application s'ouvre dans le même thème (ses autres réglages
+  // restent tels quels).
+  function saveTheme(store, theme) {
+    var prefs = {};
+    try {
+      prefs = JSON.parse(store.getItem(PREFS) || "{}") || {};
+    } catch (e) {}
+    if (typeof prefs !== "object" || Array.isArray(prefs)) prefs = {};
+    prefs.theme = theme;
+    store.setItem(PREFS, JSON.stringify(prefs));
+    store.setItem(KEY, theme);
+  }
   try {
-    var saved = localStorage.getItem(KEY);
-    if (saved === "light" || saved === "dark")
-      root.setAttribute("data-theme", saved);
+    var saved = savedTheme(localStorage);
+    if (saved) root.setAttribute("data-theme", saved);
   } catch (e) {}
+
+  window.BirdSite = { savedTheme: savedTheme, saveTheme: saveTheme }; // tests/js/site.test.mjs
 
   function currentTheme() {
     var t = root.getAttribute("data-theme");
@@ -88,7 +114,7 @@
         var next = currentTheme() === "dark" ? "light" : "dark";
         root.setAttribute("data-theme", next);
         try {
-          localStorage.setItem(KEY, next);
+          saveTheme(localStorage, next);
         } catch (e) {}
         sync();
       });
@@ -349,10 +375,14 @@
       status.textContent = text;
       status.setAttribute("data-kind", kind || "");
     }
+    // Inscriptions fermées : la section et les liens qui y mènent disparaissent (jamais un lien vers une promesse
+    // « très bientôt »). Le site n'annonce pas de date d'ouverture : c'est l'application qui le fait (règle du
+    // propriétaire, tests/test_launch.py).
     function close() {
-      var fields = form.querySelectorAll(".wf-row, .wf-consent, .wf-actions");
-      for (var i = 0; i < fields.length; i++) fields[i].hidden = true;
-      form.querySelector(".wf-closed").hidden = false;
+      var section = form.closest("[data-webinar]");
+      if (section) section.hidden = true;
+      var links = document.querySelectorAll('a[href="#webinaire"]');
+      for (var k = 0; k < links.length; k++) links[k].hidden = true;
     }
     fetch("/api/webinar", { cache: "no-store" })
       .then(function (r) { return r.ok ? r.json() : { open: false }; })
