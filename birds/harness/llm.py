@@ -537,22 +537,35 @@ class CompletionsClient:
         tin, tout = self._post(body, min(self.timeout, 20.0), lambda piece: False)
         return {"seconds": round(time.monotonic() - t0, 3), "usage_reported": tin is not None or tout is not None}
 
-    def status(self, timeout: float = 6.0) -> str:
+    def status(self, timeout: float = 6.0, tries: int = 2) -> str:
         """« ready », « waking » or « down », from GET /v1/models: no token is generated, nothing is billed per
-        token. Never raises."""
+        token. Never raises.
+
+        Only an explicit refusal is « down » (in error or paused, a refused token, no such route, a server error)
+        or an endpoint still unreachable after ``tries`` attempts. A machine that is starting is never « down »:
+        503, a gateway that has no replica yet (502, 504) and a status call that times out (the proxy holds the
+        request while the replica boots) read « waking »; a rate limit (429) means it runs."""
         import httpx
 
-        try:
-            target, headers, ext = self._target(self.url.rsplit("/completions", 1)[0] + "/models")
-            r = self.http.get(target, headers=headers, extensions=ext, timeout=httpx.Timeout(timeout))
-        except EndpointError:
-            return "down"
-        except httpx.HTTPError:
-            return "down"
-        if r.status_code < 300:
-            return "ready"
-        kind = _http_error(r.status_code, r.text[:400]).kind
-        return "waking" if kind == "waking" else "down"
+        for attempt in range(max(1, tries)):
+            try:
+                target, headers, ext = self._target(self.url.rsplit("/completions", 1)[0] + "/models")
+                r = self.http.get(target, headers=headers, extensions=ext, timeout=httpx.Timeout(timeout))
+            except EndpointError:
+                return "down"  # refused by the egress policy: nothing to wait for
+            except httpx.TimeoutException:
+                return "waking"
+            except httpx.HTTPError:
+                if attempt + 1 < max(1, tries):
+                    self.sleep(0.5)
+                continue
+            if r.status_code < 300 or r.status_code == 429:
+                return "ready"
+            if r.status_code in (502, 504):
+                return "waking"
+            kind = _http_error(r.status_code, r.text[:400]).kind
+            return "waking" if kind == "waking" else "down"
+        return "down"  # unreachable after every attempt
 
 
 def _safe(text) -> str:
