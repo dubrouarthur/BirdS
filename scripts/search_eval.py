@@ -94,6 +94,7 @@ def one(row: dict, world, args_extra: dict) -> dict:
     return {
         "id": row["id"], "cat": row["cat"], "answered": bool(top), "useful": bool(top) and has_kw and has_dom,
         "domains": len(set(hosts)), "leak": any(_in(h, row["bad_domains"]) for h in hosts),
+        "junk": any(_in(h, sim.POISON_SITES) or h.endswith(".example") for h in hosts),
         "dated": sum(1 for r in top if r.get("date")), "n": len(top), "seconds": round(seconds, 2),
         "backend": info.get("backend") or "", "fallback": bool(info.get("fallback_from")),
         "tried": [t.get("code") for t in info.get("tried") or []], "error": error,
@@ -125,7 +126,7 @@ def scenario(name: str, rows: list[dict], workers: int, args_extra: dict) -> dic
     pct = lambda k: round(100 * sum(1 for r in res if r[k]) / len(res), 1)  # noqa: E731
     return {
         "scenario": name, "description": desc, "queries": len(res), "answered_pct": pct("answered"),
-        "useful5_pct": pct("useful"), "leak_pct": pct("leak"),
+        "useful5_pct": pct("useful"), "leak_pct": pct("leak"), "junk5_pct": pct("junk"),
         "distinct_domains_avg": round(statistics.mean(r["domains"] for r in res), 2),
         "dated_news_pct": round(100 * sum(r["dated"] for r in news) / max(1, sum(r["n"] for r in news)), 1),
         "p50_s": round(statistics.median(secs), 2), "p95_s": round(secs[int(0.95 * (len(secs) - 1))], 2),
@@ -164,12 +165,13 @@ def main(argv=None) -> int:
     if not a.only and sim.CASSETTES.is_dir() and any(sim.CASSETTES.iterdir()):
         names.append("recorded")
     out = {"date": time.strftime("%Y-%m-%d"), "scale": sim.SCALE, "recency_from_model": a.recency, "scenarios": []}
-    print(f"{'scenario':16} {'ans%':>6} {'use@5':>6} {'leak%':>6} {'dom':>5} {'dated':>6} {'p50':>6} {'p95':>6} "
-          f"{'max':>6} {'fb%':>5}  calls")  # fmt: skip
+    print(f"{'scenario':16} {'ans%':>6} {'use@5':>6} {'leak%':>6} {'junk%':>6} {'dom':>5} {'dated':>6} {'p50':>6} "
+          f"{'p95':>6} {'max':>6} {'fb%':>5}  calls")  # fmt: skip
     for name in names:
         s = scenario(name, rows, a.workers, {"recency": a.recency})
         out["scenarios"].append(s)
-        print(f"{name:16} {s['answered_pct']:6} {s['useful5_pct']:6} {s['leak_pct']:6} {s['distinct_domains_avg']:5} "
+        print(f"{name:16} {s['answered_pct']:6} {s['useful5_pct']:6} {s['leak_pct']:6} {s['junk5_pct']:6} "
+              f"{s['distinct_domains_avg']:5} "
               f"{s['dated_news_pct']:6} {s['p50_s']:6} {s['p95_s']:6} {s['max_s']:6} {s['fallback_pct']:5}  "
               f"{s['calls']} open={s['breakers_open']}")  # fmt: skip
     if a.out:

@@ -562,6 +562,29 @@ function bar(value, max) {
   return h("span", { class: "svc-bar", "aria-hidden": "true" }, [sized(h("span", { class: "svc-bar-fill" }), "inlineSize", pct)]);
 }
 
+/** The licensed search APIs' month against the operator's cap (BIRD_BRAVE_MONTHLY_CAP…): one line per provider,
+ * an alert from 80 %, « SearXNG answers » once the cap is reached. Read in words first, the bar is a hint. */
+function budgetsView(budgets, nf, pf) {
+  const rows = (budgets || []).filter((b) => b && b.cap);
+  if (!rows.length) return null;
+  return h("section", { class: "svc-budgets", "aria-labelledby": "svc-budget-h" }, [
+    h("h2", { class: "svc-h", id: "svc-budget-h", text: t("svc.budget.h") }),
+    ...rows.map((b) => {
+      const level = b.exhausted ? "cap" : b.alert ? "alert" : "ok";
+      const pct = Math.min(100, Math.round(100 * (b.share || 0)));
+      return h("div", { class: `svc-budget svc-budget-${level}`, role: level === "ok" ? null : "status" }, [
+        h("p", { class: "svc-budget-line" }, [
+          h("strong", { text: serviceLabel(state.lang, b.provider) }),
+          h("span", { text: t("svc.budget.used", { used: nf.format(b.used || 0), cap: nf.format(b.cap), share: pf.format(b.share || 0), month: b.month }) }),
+        ]),
+        h("span", { class: "svc-bar svc-budget-bar", "aria-hidden": "true" }, [sized(h("span", { class: "svc-bar-fill" }), "inlineSize", Math.max(2, pct))]),
+        level === "ok" ? null : h("p", { class: "svc-budget-note", text: t(`svc.budget.${level}`) }),
+        b.shared ? null : h("p", { class: "muted svc-budget-note", text: t("svc.budget.local") }),
+      ]);
+    }),
+  ]);
+}
+
 function servicesView(data) {
   const nf = new Intl.NumberFormat(state.lang === "en" ? "en-GB" : "fr-FR");
   const pf = new Intl.NumberFormat(state.lang === "en" ? "en-GB" : "fr-FR", { style: "percent", maximumFractionDigits: 1 });
@@ -578,9 +601,10 @@ function servicesView(data) {
       },
     })));
   const head = h("div", { class: "row-tools svc-head" }, [h("p", { class: "muted svc-intro", text: t("svc.intro") }), period]);
-  if (!data.available) return [head, h("p", { class: "note", text: t("svc.off") })];
+  const budgets = budgetsView(data.budgets, nf, pf);
+  if (!data.available) return [head, budgets, h("p", { class: "note", text: t("svc.off") })];
   const services = data.services || [];
-  if (!services.length) return [head, emptyRow(t("svc.empty"))];
+  if (!services.length) return [head, budgets, emptyRow(t("svc.empty"))];
   const max = Math.max(...services.map((s) => s.calls || 0));
   const rows = services.map((s) => h("tr", {}, [
     td("col.service", h("span", { class: "svc-name" }, [h("strong", { text: serviceLabel(state.lang, s.name) }), bar(s.calls, max)])),
@@ -610,6 +634,7 @@ function servicesView(data) {
     : null;
   return [
     head,
+    budgets,
     h("p", { class: "svc-total", text: t("svc.total", { n: nf.format(data.total || 0), days: data.days }) }),
     daily,
     h("h2", { class: "svc-h", text: t("svc.services") }),

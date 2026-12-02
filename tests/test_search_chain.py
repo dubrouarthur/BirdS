@@ -28,6 +28,13 @@ FACT = {"id": "t-2", "cat": "facts", "lang": "fr", "query": "hauteur de la tour 
 
 
 @pytest.fixture(autouse=True)
+def searxng_first(monkeypatch):
+    """These tests are about SearXNG itself (the pool, hedging, merges, breakers) with Brave as its backup: the order
+    of before the licensed-first chain (BIRD_SEARCH_PRIMARY=searxng). The default order: tests/test_search_spend.py."""
+    monkeypatch.setenv("BIRD_SEARCH_PRIMARY", "searxng")
+
+
+@pytest.fixture(autouse=True)
 def scaled_time(monkeypatch):
     # 1 simulated second = 0.1 s here (the bench uses 0.02): thread overheads stay small even on a loaded test machine
     monkeypatch.setattr(sim, "SCALE", 0.1)

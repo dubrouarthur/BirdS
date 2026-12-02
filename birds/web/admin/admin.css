@@ -566,6 +566,47 @@ main:focus {
 .svc-daily {
   margin: 0 0 var(--sp-3);
 }
+/* licensed search APIs: the month against the operator's cap (calm under 80 %, warn from 80 %, danger at the cap) */
+.svc-budget {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  margin: 0 0 var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.svc-budget-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  margin: 0;
+  font-size: var(--fs-s);
+}
+.svc-budget-bar {
+  max-inline-size: none;
+}
+.svc-budget-note {
+  margin: 0;
+  font-size: var(--fs-s);
+}
+.svc-budget-alert {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.svc-budget-alert .svc-bar-fill {
+  background: var(--warn-ink);
+}
+.svc-budget-cap {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.svc-budget-cap .svc-bar-fill {
+  background: var(--danger-ink);
+}
 .svc-days {
   list-style: none;
   display: flex;

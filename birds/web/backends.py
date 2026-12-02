@@ -2413,6 +2413,7 @@ MAX_SCAN_PAGES = 6  # scanned PDF pages read as images in one request (about 10 
 _IMAGE_NOTE = {"fr": "Image jointe", "en": "Attached image"}
 _SEARCH_CODES = {
     "search_quota": ("Quota de recherche atteint", "Search quota reached"),
+    "search_budget": ("Budget mensuel de recherche atteint", "Monthly search budget reached"),
     "search_rate_limited": (
         "Trop de recherches à la suite, réessayez dans un instant",
         "Too many searches, try again shortly",
@@ -2443,7 +2444,8 @@ _TRAIL_WORDS = {
     "timeout": ("trop lent", "too slow"), "circuit_open": ("mis de côté", "set aside"),
     "skipped_budget": ("non interrogé, temps écoulé", "not asked, out of time"),
     "pending": ("toujours en attente", "still waiting"),
-    "search_quota": ("quota", "quota"), "search_rate_limited": ("limite de débit", "rate limited"),
+    "search_quota": ("quota", "quota"), "search_budget": ("budget du mois atteint", "monthly budget reached"),
+    "search_rate_limited": ("limite de débit", "rate limited"),
     "search_unauthorized": ("clé refusée", "key refused"), "search_unavailable": ("blocage", "blocked"),
     "search_failed": ("panne", "down"), "search_bad_request": ("requête refusée", "query refused"),
     "wikipedia_rate_limited": ("limite de débit", "rate limited"), "wikipedia_unavailable": ("panne", "down"),

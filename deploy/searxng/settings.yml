@@ -73,6 +73,12 @@ outgoing:
 
 engines:
   # ---- general web
+  # Bing and Yahoo are kept in the default (measured 02/12/2026 on the US instance, 40 queries, docs/measures/
+  # searxng-quality-2026-12-02.md): 12 relevant answers judged good vs 4 off-topic ones judged good; the other 24
+  # (weak or empty) are caught by Bird's quality check and passed on. Without them this instance has no web engine
+  # at all. Since docs/measures/search-scalable-2026-12-02.md, Bird asks Brave's licensed API first and SearXNG only
+  # as the free fallback (cap reached, quota, outage, weak answer) and for headlines: their share of the traffic
+  # drops from every search to the few the licensed tier does not answer. No scraping engine is added here.
   - name: bing
     disabled: false
     weight: 1.2
@@ -82,8 +88,8 @@ engines:
     weight: 0.9
     timeout: 2.0
   - name: braveapi
-    # Brave's official API (licensed, needs BRAVE_API_KEY). Off by default: Bird already asks Brave's API itself
-    # when SearXNG is weak, and the plan's credit (about 1,000 queries a month) would go in a week here.
+    # Brave's official API (licensed, needs BRAVE_API_KEY). Off by default: Bird asks Brave's API itself, first,
+    # within its monthly cap (BIRD_BRAVE_MONTHLY_CAP); asking it here too would bill the same query twice.
     # start.sh turns it on when SEARXNG_BRAVEAPI=1 and BRAVE_API_KEY are set on the service.
     engine: braveapi
     api_key: "__BRAVE_API_KEY__"
@@ -94,7 +100,9 @@ engines:
   - name: wikipedia
     disabled: false
   - name: wikidata
-    disabled: false
+    # off by default (kept loaded, reachable by name): it held the p90 at 3 s and timed out or answered 429 on 26 to
+    # 33 queries of 40 (02/12/2026), with no web result to give; Wikipedia stays in the default
+    disabled: true
   # ---- news
   # Bing News answers an empty page from Railway's cloud IPs (« Document is empty » on every query, both instances,
   # Railway logs 02/12/2026): out of keep_only. Yahoo News takes its place.
