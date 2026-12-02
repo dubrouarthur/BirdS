@@ -59,6 +59,20 @@ export function flightFacts(rf) {
 }
 
 /** The muted line after the bird's name: its label, and who chose it. */
+/**
+ * Whether the answer's flight header says something the person does not already see: they chose the level, the
+ * turn reasoned above the quick tier, the agent team ran, or Bird checked something (a calculation, the points).
+ * Otherwise (a quick answer Bird chose, a haiku) the level goes in the receipt line (« Rapide · 2,1 s »), the bird's
+ * name in its tooltip: never a header nearly as tall as the answer.
+ */
+export function flightShown(rf) {
+  if (!rf || !LEVELS.includes(rf.level) || rf.level === "colibri") return false;
+  if (rf.source === "crew") return true;
+  if (rf.source !== "demo" && !rf.auto) return true; // the person's choice
+  if (LEVELS.indexOf(rf.level) > LEVELS.indexOf("hirondelle")) return true; // it reasoned
+  return flightFacts(rf).some((f) => f.kind !== "info");
+}
+
 export function flightMetaKeys(rf) {
   if (!rf || !LEVELS.includes(rf.level)) return [];
   // the demo is said once, by the pill and the welcome note (TURN-15): not again on every answer

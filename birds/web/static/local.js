@@ -332,7 +332,18 @@ export function renderLocalStrip({ onPrefs, onSettings } = {}) {
     btn.disabled = false;
     if (r !== "ok") onSettings?.(); // not running yet (the install card) or a code to type: the settings panel
   };
-  // on a phone, the same as a tile in the free cell beside « Plus d'outils » (app.css shows one or the other)
+  // on a phone, the same as a tile in the free cell beside « Plus d'outils » (app.css shows one or the other). A
+  // phone cannot run Bird local (L.osOf): its tile sends the page's link to a computer instead (share sheet, or copy)
+  const phone = L.osOf(globalThis.navigator?.userAgent) === "mobile" && !on;
+  const sendLink = async () => {
+    const url = `${globalThis.location?.origin || ""}/#reglages-modele`;
+    try {
+      if (globalThis.navigator?.share) return await globalThis.navigator.share({ title: t("local.share.title"), url });
+    } catch (e) {
+      if (e?.name === "AbortError") return; // the person closed the share sheet
+    }
+    if (await copyText(url)) toast(t("local.mobile.copied"), "ok");
+  };
   const list = $("starters");
   if (list) {
     list.querySelector(".local-tile")?.remove();
@@ -343,17 +354,18 @@ export function renderLocalStrip({ onPrefs, onSettings } = {}) {
         h(
           "button",
           {
-            class: `starter starter-local${on ? " is-on" : ""}`,
+            class: `starter starter-local${on ? " is-on" : ""}${phone ? " is-phone" : ""}`,
             type: "button",
-            "data-act": on ? "lt-on" : "lt-use",
-            onclick: (e) => (on ? onSettings?.() : use(e.currentTarget)),
+            "data-act": on ? "lt-on" : phone ? "lt-send" : "lt-use",
+            ...(phone ? { "aria-label": t("local.tile.phone.aria") } : {}),
+            onclick: (e) => (on ? onSettings?.() : phone ? sendLink() : use(e.currentTarget)),
           },
           h("span", { class: "starter-icon" }, icon("monitor")),
           h(
             "span",
             { class: "starter-text" },
-            h("span", { class: "starter-title", text: t("local.name") }),
-            h("span", { class: "starter-desc", text: t(on ? "local.tile.on" : "local.tile.p") }),
+            h("span", { class: "starter-title", text: t(phone ? "local.tile.phone.title" : "local.name") }),
+            h("span", { class: "starter-desc", text: t(on ? "local.tile.on" : phone ? "local.tile.phone" : "local.tile.p") }),
           ),
         ),
       ),

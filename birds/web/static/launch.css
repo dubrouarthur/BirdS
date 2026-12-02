@@ -9,7 +9,7 @@
   width: 100%;
   display: flex;
   justify-content: center;
-  padding: clamp(8px, 4vh, 40px) 0 8px;
+  padding: clamp(8px, 4vh, 40px) 0 24px; /* the last button keeps air above the message box when scrolled to the end */
 }
 
 .launch-card {

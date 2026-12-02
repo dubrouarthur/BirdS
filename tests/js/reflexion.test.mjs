@@ -70,3 +70,17 @@ test("every string in French and English, every key used exists", () => {
   }
   assert.equal(REFLEXION_STRINGS.en["rf.flight"], "Bird took flight as {bird}");
 });
+
+test("the flight header only when it says something: a quick answer Bird chose keeps its level in the receipt", () => {
+  // a haiku: quick, chosen by Bird, nothing checked -> no header
+  assert.equal(R.flightShown({ level: "hirondelle", auto: true, checks: {} }), false);
+  assert.equal(R.flightShown({ level: "hirondelle", auto: true, source: "demo", checks: {} }), false);
+  assert.equal(R.flightShown({ level: "colibri", auto: false }), false);
+  assert.equal(R.flightShown(null), false);
+  // the person chose the level, the turn reasoned, the agent team ran, or Bird checked something -> the header
+  assert.equal(R.flightShown({ level: "hirondelle", auto: false, checks: {} }), true);
+  assert.equal(R.flightShown({ level: "faucon", auto: true, checks: {} }), true);
+  assert.equal(R.flightShown({ level: "hirondelle", source: "crew", checks: {} }), true);
+  assert.equal(R.flightShown({ level: "hirondelle", auto: true, checks: { calcs: 1 } }), true);
+  for (const lang of ["fr", "en"]) assert.match(REFLEXION_STRINGS[lang]["rf.receipt.tip"], /\{bird\}.*\{hint\}/);
+});

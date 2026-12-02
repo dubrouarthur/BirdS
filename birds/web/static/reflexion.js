@@ -3,7 +3,7 @@
 // (birds/harness/reflexion.py). Drawings and facts: reflexion-data.js; strings: reflexion-i18n.js (rf.* keys).
 import { h, icon, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
-import { BIRDS, CHOICES, LEVELS, clampLevel, flightFacts, flightMetaKeys, isLimited, normalizeChoice, offReason } from "./reflexion-data.js";
+import { BIRDS, CHOICES, LEVELS, clampLevel, flightFacts, flightMetaKeys, flightShown, isLimited, normalizeChoice, offReason } from "./reflexion-data.js";
 import { REFLEXION_STRINGS } from "./reflexion-i18n.js";
 
 for (const [lang, strings] of Object.entries(REFLEXION_STRINGS)) Object.assign(STRINGS[lang], strings);
@@ -234,7 +234,7 @@ export function flyingText(turn) {
  */
 export function renderFlight(turn, detailsFn, fullReasoning) {
   const rf = turn.answer?.reflexion;
-  if (!rf || !LEVELS.includes(rf.level) || rf.level === "colibri") return null;
+  if (!flightShown(rf)) return null; // a quick answer Bird chose: its level is in the receipt line (flightTag)
   const facts = flightFacts(rf);
   const summary = Array.isArray(rf.summary) ? rf.summary.filter((s) => typeof s === "string" && s) : [];
   const first = !arrived.has(turn.id);
@@ -282,6 +282,17 @@ export function renderFlight(turn, detailsFn, fullReasoning) {
   );
   el.dataset.level = rf.level;
   return el;
+}
+
+/** The level in the receipt line when the flight header is not shown: « Rapide », and in the tooltip the bird with
+ *  one line on what it means (« Hirondelle : le niveau rapide, choisi par Bird pour une demande simple »). */
+export function flightTag(turn) {
+  const rf = turn?.answer?.reflexion;
+  if (!rf || !LEVELS.includes(rf.level) || flightShown(rf)) return null;
+  return {
+    text: t(`rf.level.${rf.level}.label`),
+    title: t("rf.receipt.tip", { bird: t(`rf.level.${rf.level}`), hint: t(`rf.level.${rf.level}.hint`) }),
+  };
 }
 
 export function flightText(rf) {

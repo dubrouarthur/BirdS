@@ -40,7 +40,7 @@ import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
 import { versionInfo } from "./conversation-data.js";
 import { speakButton } from "./personal.js"; // « Lire à voix haute »
-import { birdIcon, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
+import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
 import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js"; // math, citations, rich copy, feedback (chat audit C2)
 
 const cache = new Map(); // turn id -> { md, blocks }
@@ -1064,11 +1064,13 @@ function renderReceipt(turn, isLast = true) {
   const open = !!turn.ui.receipt;
   const energy = hasEnergy(u) ? `${fmtEnergy(u.energy_wh, u.energy_kind)} · ` : "";
   const id = `rc-${turn.id}`;
+  const level = flightTag(turn); // a quick answer: its level here (« Rapide · »), not a header above the answer
   const chip = h(
     "button",
     {
       class: "receipt-chip",
       type: "button",
+      ...(level ? { title: level.title } : {}),
       "aria-expanded": String(open),
       "aria-controls": id,
       onclick: () => {
@@ -1078,7 +1080,7 @@ function renderReceipt(turn, isLast = true) {
       },
     },
     icon("leaf"),
-    h("span", { class: "receipt-chip-text num" }, `${energy}${u.tokens_kind === "estimated" ? "≈ " : ""}${fmtInt(u.prompt_tokens + u.completion_tokens)} ${t("meter.tokens")} · ${fmtSeconds(u.seconds)}`),
+    h("span", { class: "receipt-chip-text num" }, `${level ? `${level.text} · ` : ""}${energy}${u.tokens_kind === "estimated" ? "≈ " : ""}${fmtInt(u.prompt_tokens + u.completion_tokens)} ${t("meter.tokens")} · ${fmtSeconds(u.seconds)}`),
     u.tokens_kind === "scripted" && h("span", { class: "tag tag-scripted", text: t("kind.scripted") }),
     icon("chevron", "chev"),
   );

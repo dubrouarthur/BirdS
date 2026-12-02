@@ -115,3 +115,12 @@ export function withGame(prefs, on) {
   else next.wakeGame = "off";
   return next;
 }
+
+/**
+ * The wait's key: one start of the machine (the server's `waking_since`, else this page's own sighting), never a
+ * turn. A sheet the person closed stays closed for the whole start, whatever is sent meanwhile; « Prêt » ends it.
+ */
+export function wakeEpisode(health) {
+  const since = Math.floor(Number(health?.waking_since) || 0);
+  return since > 0 ? `start:${since}` : "start:page";
+}

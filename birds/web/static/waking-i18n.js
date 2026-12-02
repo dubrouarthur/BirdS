@@ -9,7 +9,7 @@ export const WAKING_STRINGS = {
     "wake.lead":
       "Bird est soucieux de son énergie : ses machines s'éteignent quand elles ne servent pas, et une nouvelle machine démarre pour répondre à la demande.",
     "wake.queued": "Votre message est gardé : il partira tout seul dès que Bird est prêt.",
-    "wake.write": "Fermez cette fenêtre pour écrire votre message : il partira dès que Bird est prêt.",
+    "wake.write": "Votre message partira dès que Bird est prêt.",
     "wake.bar": "Démarrage de la machine",
     "wake.bar.s": "{s} s",
     "wake.usual": "En général, une à quelques minutes.",
@@ -43,7 +43,7 @@ export const WAKING_STRINGS = {
     "wake.lead":
       "Bird cares about its energy use: its machines switch off when they are idle, and a new machine is starting to meet the demand.",
     "wake.queued": "Your message is kept: it will go on its own as soon as Bird is ready.",
-    "wake.write": "Close this window to write your message: it will go as soon as Bird is ready.",
+    "wake.write": "Your message will go as soon as Bird is ready.",
     "wake.bar": "Starting the machine",
     "wake.bar.s": "{s} s",
     "wake.usual": "Usually one to a few minutes.",

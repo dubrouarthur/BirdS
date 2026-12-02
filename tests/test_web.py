@@ -801,7 +801,10 @@ def test_static_payload_budget():
     # measured 2607501 after the mobile audit (02/12/2026: keyed redraw, one-row phone composer, switches, kb ring)
     # Bird's own card (+3.9 kB) and the sober waiting game (+7.6 kB, loaded with the sheet only): measured 2617500 (02/12/2026)
     # Google/Microsoft sign-in (+15.4 kB) and the legal links (+3.5 kB): measured 2634555 (02/12/2026)
-    assert total < 2638055, f"static payload is {total} bytes"
+    # the onboarding pass (the waking card above the message box, the quota card in the conversation, the welcome and
+    # starters at 360 px, Bird local's pending block and phone tile, the footprint's folds, the flight in the receipt:
+    # +17 kB raw, most of it comments): measured 2651745 (02/12/2026)
+    assert total < 2655245, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

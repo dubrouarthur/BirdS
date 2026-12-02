@@ -12,6 +12,8 @@ export const QUOTA_STRINGS = {
     "quota.body.address":
       "Beaucoup de messages sont partis de votre réseau aujourd'hui. Bird en ligne revient {when}.",
     "quota.kept": "Votre message reste dans la zone de saisie.",
+    "quota.dock": "Bird en ligne revient {when}.",
+    "quota.dock.kept": "Votre message reste dans la zone de saisie · Bird en ligne revient {when}.",
     "quota.local": "Bird local n'a aucune limite : le modèle s'installe sur votre ordinateur.",
     "quota.when.midnight": "à minuit",
     "quota.when.time": "à {time}",
@@ -32,6 +34,8 @@ export const QUOTA_STRINGS = {
     "quota.body.one": "Without an account, Bird online gives you 1 message a day. It comes back {when}.",
     "quota.body.address": "Many messages came from your network today. Bird online comes back {when}.",
     "quota.kept": "Your message stays in the box.",
+    "quota.dock": "Bird online comes back {when}.",
+    "quota.dock.kept": "Your message stays in the box · Bird online comes back {when}.",
     "quota.local": "Bird local has no limit: the model installs on your computer.",
     "quota.when.midnight": "at midnight",
     "quota.when.time": "at {time}",
