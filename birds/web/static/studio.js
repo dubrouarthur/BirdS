@@ -1,163 +1,490 @@
-// Bird AI Studio, the page (docs/STUDIO.md): the agents, the skills library, the MCP servers, and the agent editor in
-// two panes — « Configurer » on the left, « Tester » on the right (one at a time on a phone). Loaded on first visit
-// of the page (app.js showView). Everything the person types is shown with textContent; answers go through the
-// app's own Markdown renderer. The server checks again whatever is saved or sent.
+// Bird AI Studio, the page (docs/STUDIO.md): the agents (templates first), the skills library, the MCP servers, and
+// the agent workspace in two panes — « Configurer » on the left, « Tester » on the right (one at a time on a phone).
+// Loaded on first visit of the page (app.js showView). Drawn once, then patched: typing, publishing, switching panes
+// or adding a server never rebuild the workspace (focus, scroll and unsent text stay). The Tester paints like the
+// chat: one node per turn, the streaming turn at most once per frame. Drafts are kept in the browser as they are
+// typed (bird.studio.drafts.v1); « Publier » makes a version. Everything the person types is shown with
+// textContent; answers go through the app's own Markdown renderer. The server checks again whatever is saved or sent.
 
 import { $, activeMode, button, download, h, icon, state, t, toast, toolLabel } from "./core.js";
+import * as cx from "./conversation.js";
 import { renderMarkdown } from "./markdown.js";
+import { birdIcon } from "./reflexion.js";
 import * as D from "./studio-data.js";
+import { STRINGS } from "./i18n.js";
+import { STUDIO_STRINGS } from "./studio-i18n.js";
+import * as TPL from "./studio-templates.js";
 import * as L from "./studio-lib.js";
 import { openChatWith, tile, useAgent } from "./studio-pick.js";
 
-const view = { mode: "list", tab: "agents", draft: null, base: null, pane: "edit", drafts: new Map(), test: null };
+for (const [l, strings] of Object.entries(STUDIO_STRINGS)) Object.assign(STRINGS[l], strings); // with the page only
+
+const view = { mode: "list", tab: "agents", key: null, draft: null, base: null, pane: "edit", test: null, ui: null, query: "", tried: false };
+const tests = new Map(); // agent id → its Tester conversation (kept while the page lives)
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
+const locale = () => (lang() === "en" ? "en-GB" : "fr-FR");
 const errText = (e) => {
   const key = `studio.err.${e?.code}`;
   const s = t(key);
   return s === key ? t("studio.err.generic") : s;
 };
-const kb = (n) => `${(n / 1000).toLocaleString(lang() === "en" ? "en-GB" : "fr-FR", { maximumFractionDigits: 1 })} ${lang() === "en" ? "kB" : "ko"}`;
+const kb = (n) => `${(n / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 })} ${lang() === "en" ? "kB" : "ko"}`;
+const mac = () => /Mac|iPhone|iPad/.test(navigator.platform || "");
+const mod = (key) => `${mac() ? "⌘" : "Ctrl+"}${key}`;
+const narrow = () => window.matchMedia("(max-width: 960px)").matches;
+const setText = (el, text) => el && el.textContent !== text && (el.textContent = text);
+const setAttr = (el, name, value) => el && el.getAttribute(name) !== value && el.setAttribute(name, value);
+let unsubscribe = null;
 
-/** Draw the page. ``open``: an agent id to edit at once, or "new". */
+/** A Studio message: one at a time (a new one replaces the last), gone when the page is left (app.js). */
+function note(text, kind = "info", opts = {}) {
+  for (const old of document.querySelectorAll('#toasts [data-scope="studio"]')) old.remove();
+  const el = toast(text, kind, opts);
+  if (el) el.dataset.scope = "studio";
+  return el;
+}
+
+/** An async action on a button: disabled while it runs (a double click does it once), aria-busy, a spinner. */
+async function busy(btn, work) {
+  if (btn?.dataset.busy) return undefined;
+  if (btn) {
+    btn.dataset.busy = "1";
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    btn.classList.add("is-busy");
+  }
+  try {
+    return await (typeof work === "function" ? work() : work);
+  } finally {
+    if (btn) {
+      delete btn.dataset.busy;
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      btn.classList.remove("is-busy");
+    }
+  }
+}
+
+/** The page's own style sheet, versioned like this module (birds/web/assets.py): with the page, never with the chat. */
+const styled = new Promise((done) => {
+  const href = new URL("./studio.css", import.meta.url).href;
+  if (document.querySelector(`link[href="${href}"]`)) return done();
+  const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
+  link.onload = link.onerror = () => done();
+  document.head.append(link);
+});
+
+/** Draw the page. ``open``: "new", "agent/<id>" (an address, app.js), or an agent id. */
 export async function renderStudio(open) {
+  await styled;
   const body = $("view-studio-body");
   if (!body) return;
-  if (!L.lib.loaded) {
-    body.replaceChildren(h("p", { class: "sd-loading", text: "…" }));
-    await L.load();
+  L.loadQuick(); // at once: the browser's copy, or this session's copy of the account's library
+  if (!unsubscribe) unsubscribe = L.onChange(onLibrary);
+  if (!L.lib.loaded) L.load();
+  const route = String(open || "");
+  if (route === "new") return edit(null);
+  const id = route.startsWith("agent/") ? route.slice(6) : route;
+  if (id) return edit(id);
+  if (view.mode === "edit" && view.draft) {
+    drawEditor();
+    cx.openLayer("studio-editor", () => leaveEditor(false), `#studio/agent/${view.key}`);
+    return;
   }
-  if (open === "new") return edit(null);
-  if (open) return edit(open);
-  if (view.mode === "edit" && view.draft) return drawEditor();
   drawList();
+}
+
+function onLibrary() {
+  if ($("view-studio")?.hidden) return;
+  if (view.mode === "list") drawList({ keepFocus: true });
+  else if (view.ui) {
+    banner();
+    // the background load landed while the workspace was open: its blocks once (the actions redraw their own)
+    if (L.lib.loaded && !view.ui.loadedSeen) {
+      view.ui.loadedSeen = true;
+      const inside = view.ui.edit.contains(document.activeElement);
+      view.ui.tools.replaceWith((view.ui.tools = toolsBlock()));
+      if (!inside) redrawBlock("skills");
+      if (!inside && !view.ui.servers.querySelector(".sd-srv-open")) redrawBlock("servers");
+    }
+  }
+}
+
+/** The page is left (app.js showView): the draft is written, a test answer stops, Studio messages go. */
+export function leaveStudio() {
+  flushDraft();
+  view.test?.controller?.abort();
+  for (const old of document.querySelectorAll('#toasts [data-scope="studio"]')) old.remove();
+}
+
+// ------------------------------------------------------------------ menus and popovers (top layer)
+
+/** A small popover anchored to ``trigger``: in the top layer, clamped to the viewport, closed on Escape and outside
+ *  click, focus back to the trigger. ``build(close)`` returns its content. Menus get arrow keys, Home and End. */
+function popover(trigger, build, { cls = "", role = "menu", label = "" } = {}) {
+  if (trigger.getAttribute("aria-expanded") === "true") return;
+  const pop = h("div", { class: `sd-pop ${cls}`, role, "aria-label": label || null, popover: "manual" });
+  const ctl = new AbortController();
+  const close = (focus = true) => {
+    ctl.abort();
+    try {
+      pop.hidePopover?.();
+    } catch {
+      /* hidden */
+    }
+    pop.remove();
+    trigger.setAttribute("aria-expanded", "false");
+    if (focus && trigger.isConnected) trigger.focus();
+  };
+  pop.append(...[build(close)].flat().filter(Boolean));
+  document.body.append(pop);
+  try {
+    pop.showPopover?.();
+  } catch {
+    /* fixed position anyway */
+  }
+  trigger.setAttribute("aria-expanded", "true");
+  const box = trigger.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth;
+  const vh = window.innerHeight;
+  const below = box.bottom + 6 + pop.offsetHeight <= vh - 16 || box.top < vh / 2;
+  pop.style.left = `${Math.max(16, Math.min(box.right - pop.offsetWidth, vw - 16 - pop.offsetWidth, Math.max(box.left, 16)))}px`;
+  if (box.left + pop.offsetWidth <= vw - 16) pop.style.left = `${Math.max(16, box.left)}px`;
+  pop.style.top = below ? `${Math.min(box.bottom + 6, vh - 16 - pop.offsetHeight)}px` : `${Math.max(16, box.top - 6 - pop.offsetHeight)}px`;
+  const items = () => [...pop.querySelectorAll('[role^="menuitem"], [role="radio"]')].filter((x) => !x.disabled);
+  pop.addEventListener("keydown", (e) => {
+    const list = items();
+    const i = list.indexOf(document.activeElement);
+    const go = (n) => (e.preventDefault(), list[(n + list.length) % list.length]?.focus());
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") go(i + 1);
+    else if (e.key === "ArrowUp" || e.key === "ArrowLeft") go(i - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(list.length - 1);
+    else if (e.key === "Tab") close(false);
+  });
+  const opts = { signal: ctl.signal, capture: true };
+  document.addEventListener("keydown", (e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), close()), opts);
+  document.addEventListener("pointerdown", (e) => !pop.contains(e.target) && !trigger.contains(e.target) && close(false), opts);
+  window.addEventListener("resize", () => close(false), { signal: ctl.signal });
+  (pop.querySelector('[aria-checked="true"]') || items()[0])?.focus({ preventScroll: true });
+  return close;
+}
+
+const menuItem = (iconName, label, fn, close, extra = {}) =>
+  h("button", { class: `sd-pop-item${extra.danger ? " is-danger" : ""}`, type: "button", role: "menuitem", tabindex: "-1", disabled: extra.disabled || null, "data-act": extra.act || null,
+    onclick: () => (close(false), fn()) }, icon(iconName), h("span", { text: label }));
+
+function moreButton(label, items, id) {
+  const btn = h("button", { class: "btn btn-quiet btn-icon sd-more", type: "button", id: id || null, "aria-label": label, title: label, "aria-haspopup": "menu", "aria-expanded": "false" }, icon("more"));
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    popover(btn, (close) => items(close).filter(Boolean), { label });
+  });
+  return btn;
 }
 
 // ------------------------------------------------------------------ the list
 
-function storageNote() {
+function infoLine() {
   const account = L.lib.storage === "account";
-  return h(
-    "p",
-    { class: "sd-where", id: "sd-where" },
-    icon(account ? "shield" : "folder"),
+  const demo = activeMode() === "demo";
+  return h("p", { class: "sd-where", id: "sd-where" }, icon(account ? "shield" : "folder"),
     h("span", { text: account ? t("studio.where.account", { email: L.lib.info?.email || "" }) : t("studio.where.browser") }),
-  );
+    demo && h("span", { class: "sd-where-demo", text: t("studio.demo.short"), title: t("studio.demo") }));
 }
 
 function tabs() {
+  const order = ["agents", "skills", "servers"];
   const list = h("div", { class: "sd-tabs", role: "tablist", "aria-label": t("studio.title") });
-  for (const key of ["agents", "skills", "servers"]) {
+  const counts = { agents: L.lib.data.agents.length, skills: L.lib.data.skills.length, servers: L.lib.data.servers.length };
+  for (const key of order) {
     const on = view.tab === key;
-    list.append(
-      h("button", { class: "sd-tab", type: "button", role: "tab", id: `sd-tab-${key}`, "aria-selected": String(on), "aria-controls": "sd-panel", tabindex: on ? "0" : "-1",
-        onclick: () => ((view.tab = key), drawList(), $(`sd-tab-${key}`)?.focus()) }, t(`studio.tab.${key}`),
-        h("span", { class: "sd-tab-n num", text: String((key === "agents" ? L.lib.data.agents : key === "skills" ? L.lib.data.skills : L.lib.data.servers).length) })),
-    );
+    list.append(h("button", { class: "sd-tab", type: "button", role: "tab", id: `sd-tab-${key}`, "aria-selected": String(on), "aria-controls": "sd-panel", tabindex: on ? "0" : "-1",
+      onclick: () => ((view.tab = key), drawList(), $(`sd-tab-${key}`)?.focus()) }, t(`studio.tab.${key}`),
+      h("span", { class: "sd-tab-n num", text: String(counts[key]) })));
   }
   list.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    const order = ["agents", "skills", "servers"];
     const i = order.indexOf(view.tab);
-    view.tab = order[(i + (e.key === "ArrowRight" ? 1 : 2)) % 3];
+    const next = { ArrowRight: i + 1, ArrowLeft: i + 2, Home: 0, End: 2 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    view.tab = order[next % 3];
     drawList();
     $(`sd-tab-${view.tab}`)?.focus();
   });
   return list;
 }
 
-function drawList() {
+function skeleton(n = 3) {
+  return h("ul", { class: "sd-grid sd-skeleton", "aria-hidden": "true" }, Array.from({ length: n }, () => h("li", { class: "sd-card is-ghost" }, h("span", { class: "sd-ghost-line" }), h("span", { class: "sd-ghost-line is-short" }))));
+}
+
+function errorBanner() {
+  if (!L.lib.error) return null;
+  const retry = button("btn-outline btn-small", "retry", t("studio.load.retry"), () => busy(retry, L.load({ force: true })), { id: "sd-retry" });
+  return h("div", { class: "sd-banner is-bad", role: "alert" }, icon("alert"), h("span", { text: t("studio.load.failed") }), retry);
+}
+
+function drawList({ keepFocus = false } = {}) {
   view.mode = "list";
   view.draft = null;
+  view.ui = null;
   const body = $("view-studio-body");
+  const active = keepFocus && document.activeElement?.id;
+  $("view-studio")?.classList.remove("sd-editing");
+  const waiting = !L.lib.loaded && !L.lib.cached && !L.lib.data.agents.length && !L.lib.info;
   const panel = h("div", { id: "sd-panel", class: "sd-panel", role: "tabpanel", "aria-labelledby": `sd-tab-${view.tab}` });
-  if (view.tab === "agents") panel.append(...agentsPanel());
+  if (waiting && view.tab === "agents") panel.append(skeleton());
+  else if (view.tab === "agents") panel.append(...agentsPanel());
   else if (view.tab === "skills") panel.append(...skillsPanel());
   else panel.append(...serversPanel());
-  body.replaceChildren(storageNote(), tabs(), panel);
-  if (activeMode() === "demo") body.prepend(h("p", { class: "sd-demo", text: t("studio.demo") }));
+  body.replaceChildren(h("div", { class: "sd-list" }, errorBanner(), h("div", { class: "sd-listhead" }, tabs(), infoLine()), panel));
+  if (active) $(active)?.focus({ preventScroll: true });
 }
 
 function importButton() {
   const input = h("input", { type: "file", accept: ".json,application/json", class: "sr-only", tabindex: "-1", "aria-hidden": "true" });
+  const btn = button("btn-quiet sd-btn", "upload", t("studio.import"), () => input.click(), { id: "sd-import" });
   input.addEventListener("change", async () => {
     const file = input.files?.[0];
     input.value = "";
-    if (!file || file.size > 400_000) return toast(t("studio.import.bad"), "error");
-    try {
-      const got = await L.importAgent(JSON.parse(await file.text()));
-      toast(t("studio.import.done", { name: got.agent.name }), "ok");
-      for (const n of got.notes.filter((x) => x.code === "server_connect")) toast(t("studio.import.connect", { name: n.name }), "info");
-      drawList();
-    } catch (e) {
-      toast(e?.code === "bad_file" || e instanceof SyntaxError ? t("studio.import.bad") : errText(e), "error");
-    }
+    if (!file || file.size > 400_000) return note(t("studio.import.bad"), "error");
+    await busy(btn, async () => {
+      try {
+        const got = await L.importAgent(JSON.parse(await file.text()));
+        note(t("studio.import.done", { name: got.agent.name }), "ok");
+        for (const n of got.notes.filter((x) => x.code === "server_connect")) note(t("studio.import.connect", { name: n.name }), "info");
+      } catch (e) {
+        note(e?.code === "bad_file" || e instanceof SyntaxError ? t("studio.import.bad") : errText(e), "error");
+      }
+    });
   });
-  return [button("btn-outline sd-btn", "upload", t("studio.import"), () => input.click()), input];
+  return [btn, input];
+}
+
+function templateCard(tpl, compact = false) {
+  const text = tpl ? tpl[lang()] : null;
+  const name = text ? text.name : t("studio.tpl.blank");
+  const desc = text ? text.description : t("studio.tpl.blank.desc");
+  const tools = tpl ? tpl.tools.filter((x) => L.available().includes(x)) : [];
+  return h("li", { class: `sd-tpl${compact ? " sd-compact" : ""}` },
+    h("button", { class: "sd-tpl-btn", type: "button", "data-template": tpl?.key || "blank", onclick: (e) => fromTemplate(tpl?.key || "blank", e.currentTarget) },
+      tpl ? h("span", { class: `sd-tile sd-c-${tpl.color}`, "aria-hidden": "true" }, icon(tools[0] || "spark")) : h("span", { class: "sd-tile sd-tile-ghost", "aria-hidden": "true" }, icon("plus")),
+      h("span", { class: "sd-tpl-text" }, h("span", { class: "sd-tpl-name", text: name }), h("span", { class: "sd-tpl-desc", text: desc }),
+        tpl && !compact && h("span", { class: "sd-tpl-tools", text: [...new Set(tools.map((x) => D.TOOL_GROUPS.find((g) => g.tools.includes(x))?.key))].filter(Boolean).map((g) => t(`studio.group.${g}`)).join(" · ") }))));
+}
+
+const AI_FIELDS = ["name", "description", "instructions", "starters", "reflexion", "tools"];
+
+/** « Décrivez votre agent » (list) or « Améliorer avec Bird » (workspace): one sentence, Bird drafts or changes the
+ *  agent (POST /api/studio/draft: the model, validated by the agent schema; never a server or a token). */
+function describeForm(where) {
+  const list = where === "list";
+  const id = list ? "sd-describe" : "sd-refine";
+  const input = h("input", { id, class: "sd-describe-input", type: "text", maxlength: "4000", autocomplete: "off", enterkeyhint: "send",
+    placeholder: t(list ? "studio.describe.ph" : "studio.refine.ph"), "aria-label": t(list ? "studio.describe.label" : "studio.refine.label") });
+  const go = button(`${list ? "btn-primary" : "btn-outline"} btn-small sd-describe-go`, "spark", t(list ? "studio.describe.go" : "studio.refine.go"), null, { type: "submit", id: `${id}-go` });
+  return h("form", { class: `sd-describe${list ? "" : " sd-refine"}`, onsubmit: async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return input.focus();
+    await busy(go, async () => {
+      try {
+        const got = await L.draftAgent(text, list ? null : view.draft, lang());
+        if (list) fromDescription(got);
+        else {
+          applyRefine(got);
+          input.value = "";
+        }
+      } catch (err) {
+        note(errText(err), "error");
+      }
+    });
+  } }, icon("spark"), input, go);
+}
+
+function fromDescription(got) {
+  const agent = { ...D.cleanAgent({ ...got.agent, id: D.newId("agent") }), color: D.COLORS[Math.floor(Math.random() * D.COLORS.length)] };
+  edit(null, agent);
+  view.ai = { prev: null, fields: AI_FIELDS.filter((f) => f !== "reflexion" || agent.reflexion !== "auto"), source: got.source, flagged: got.flagged };
+  banner();
+  highlight(view.ai.fields);
+}
+
+function applyRefine(got) {
+  const prev = JSON.parse(JSON.stringify(view.draft));
+  for (const f of AI_FIELDS) view.draft[f] = Array.isArray(got.agent[f]) ? [...got.agent[f]] : got.agent[f];
+  const fields = D.changedFields(view.draft, prev).filter((f) => AI_FIELDS.includes(f));
+  view.ai = { prev, fields, source: got.source, flagged: got.flagged };
+  view.aiHold = true; // the form drawn again is not an edit of the person's
+  redrawForm();
+  touch();
+  view.aiHold = false;
+  banner();
+  highlight(fields);
+}
+
+function undoAi() {
+  const ai = view.ai;
+  view.ai = null;
+  if (!ai?.prev) return discardNew();
+  Object.assign(view.draft, ai.prev);
+  redrawForm();
+  touch();
+  banner();
+  $("sd-refine")?.focus();
+}
+
+const AI_TARGET = { name: "sd-name", description: "sd-description", instructions: "sd-instructions", starters: "sd-starters", reflexion: "sd-reflexion", tools: "sd-tools" };
+function highlight(fields) {
+  for (const f of fields) {
+    const el = $(AI_TARGET[f]);
+    if (!el) continue;
+    el.classList.remove("sd-ai");
+    void el.offsetWidth;
+    el.classList.add("sd-ai");
+  }
 }
 
 function agentsPanel() {
-  const head = h("div", { class: "sd-bar" }, button("btn-primary sd-btn", "plus", t("studio.new"), () => edit(null), { id: "sd-new" }), ...importButton());
   const agents = L.lib.data.agents;
-  if (!agents.length)
-    return [head, h("div", { class: "sd-empty" }, h("span", { class: "sd-empty-mark", "aria-hidden": "true" }, icon("spark")),
-      h("h3", { text: t("studio.empty.title") }), h("p", { text: t("studio.empty.text") }))];
+  const drafts = L.orphanDrafts();
+  const tpls = TPL.templatesFor(L.lib.info?.tools || null);
+  if (!agents.length && !drafts.length)
+    return [
+      h("div", { class: "sd-hero" }, h("h3", { class: "sd-hero-title", text: t("studio.empty.title") }), h("p", { class: "sd-hero-text", text: t("studio.empty.text") }), describeForm("list")),
+      h("ul", { class: "sd-tpls", "aria-label": t("studio.tpl.title") }, ...tpls.map((x) => templateCard(x)), templateCard(null)),
+      h("div", { class: "sd-bar is-end" }, ...importButton()),
+    ];
+  const q = view.query.trim().toLowerCase();
+  const shown = q ? agents.filter((a) => `${a.name} ${a.description}`.toLowerCase().includes(q)) : agents;
+  const search = agents.length >= 6 && h("input", { id: "sd-search", class: "sd-input sd-search", type: "search", placeholder: t("studio.search"), "aria-label": t("studio.search"), value: view.query,
+    oninput: (e) => {
+      view.query = e.target.value;
+      const grid = $("sd-agents");
+      if (grid) grid.replaceWith(agentGrid(e.target.value.trim().toLowerCase() ? agents.filter((a) => `${a.name} ${a.description}`.toLowerCase().includes(e.target.value.trim().toLowerCase())) : agents, drafts));
+    } });
   return [
-    head,
-    h(
-      "ul",
-      { class: "sd-grid", "aria-label": t("studio.tab.agents") },
-      agents.map((a) => {
-        const c = D.agentCounts(a);
-        return h(
-          "li",
-          { class: "sd-card", "data-agent": a.id },
-          h("div", { class: "sd-card-top" }, tile(a), h("div", { class: "sd-card-text" },
-            h("h3", { class: "sd-card-name" }, h("button", { class: "sd-card-link", type: "button", onclick: () => edit(a.id), text: a.name || t("studio.untitled") })),
-            a.description && h("p", { class: "sd-card-desc", text: a.description }))),
-          h("p", { class: "sd-card-meta num" }, c.tools === 1 ? t("studio.card.tool") : t("studio.card.tools", { n: c.tools }),
-            c.skills ? ` · ${c.skills === 1 ? t("studio.card.skill") : t("studio.card.skills", { n: c.skills })}` : ""),
-          h("div", { class: "sd-card-actions" },
-            button("btn-quiet btn-small", "edit", t("studio.card.edit"), () => edit(a.id)),
-            button("btn-outline btn-small", "send", t("studio.card.use"), () => useIt(a.id), { "data-use": a.id })),
-        );
-      }),
-    ),
+    describeForm("list"),
+    h("section", { class: "sd-sub", "aria-labelledby": "sd-tpl-title" }, h("h3", { class: "sd-sub-title", id: "sd-tpl-title", text: t("studio.tpl.title") }),
+      h("ul", { class: "sd-tpls is-row" }, ...tpls.map((x) => templateCard(x, true)))),
+    h("section", { class: "sd-sub", "aria-labelledby": "sd-mine-title" },
+      h("div", { class: "sd-bar" }, h("h3", { class: "sd-sub-title", id: "sd-mine-title", text: t("studio.mine") }), search, ...importButton()),
+      agentGrid(shown, q ? [] : drafts)),
   ];
 }
 
-const useIt = (id) => openChatWith(id);
+const ago = (ts) => (ts ? D.ago(ts, Date.now(), lang()) : "");
+
+function agentGrid(agents, drafts) {
+  const grid = h("ul", { class: "sd-grid", id: "sd-agents", "aria-label": t("studio.tab.agents") },
+    h("li", { class: "sd-card sd-card-new" }, h("button", { class: "sd-card-link sd-new", id: "sd-new", type: "button", onclick: () => edit(null) }, h("span", { class: "sd-tile sd-tile-ghost", "aria-hidden": "true" }, icon("plus")), h("span", { text: t("studio.new") }))),
+    drafts.map((d) => agentCard(d.agent, { draft: true, at: d.at })),
+    agents.map((a) => agentCard(a)));
+  return grid;
+}
+
+function agentCard(a, { draft = false, at = 0 } = {}) {
+  const c = D.agentCounts(a);
+  const local = !draft && L.getDraft(a.id);
+  const meta = [
+    draft || local ? t("studio.card.draft") : null,
+    t("studio.card.modified", { ago: ago(draft ? at : a.updated_at) || "—" }),
+    c.tools === 1 ? t("studio.card.tool") : t("studio.card.tools", { n: c.tools }),
+    c.skills ? (c.skills === 1 ? t("studio.card.skill") : t("studio.card.skills", { n: c.skills })) : null,
+  ].filter(Boolean).join(" · ");
+  return h("li", { class: `sd-card${draft ? " is-draft" : ""}`, "data-agent": a.id },
+    h("div", { class: "sd-card-top" }, tile(a),
+      h("div", { class: "sd-card-text" },
+        h("h4", { class: "sd-card-name" }, h("button", { class: "sd-card-link", type: "button", onclick: () => edit(a.id), text: a.name || t("studio.untitled") })),
+        a.description && h("p", { class: "sd-card-desc", text: a.description }))),
+    a.starters?.filter(Boolean).length > 0 && h("ul", { class: "sd-card-starters", "aria-label": t("studio.f.starters") }, a.starters.filter(Boolean).slice(0, 2).map((s) => h("li", { text: s }))),
+    h("div", { class: "sd-card-foot" }, h("p", { class: "sd-card-meta num", text: meta }),
+      h("div", { class: "sd-card-actions" },
+        !draft && button("btn-outline btn-small", "send", t("studio.card.use"), () => openChatWith(a.id), { "data-use": a.id }),
+        !draft && moreButton(t("studio.more"), (close) => [
+          menuItem("copy", t("studio.duplicate"), () => duplicate(a), close, { act: "duplicate" }),
+          menuItem("download", t("studio.export"), () => exportIt(a), close, { act: "export" }),
+          menuItem("trash", t("studio.delete"), () => removeWithUndo(a), close, { danger: true, act: "delete" }),
+        ]))));
+}
+
+async function duplicate(a) {
+  const copy = { ...D.cleanAgent(a), id: D.newId("agent"), name: `${a.name} (${t("studio.copy")})`.slice(0, D.LIMITS.name) };
+  try {
+    await L.saveAgent(copy);
+    note(t("studio.duplicated", { name: copy.name }), "ok");
+  } catch (e) {
+    note(errText(e), "error");
+  }
+}
+
+// a deletion waits 5 s behind « Annuler », then goes to the storage (page left: at once)
+const pendingDeletes = new Map();
+function removeWithUndo(a) {
+  const restore = L.lib.data.agents.slice();
+  L.lib.data = { ...L.lib.data, agents: L.lib.data.agents.filter((x) => x.id !== a.id) };
+  if (state.conv?.studio === a.id) useAgent(null);
+  const finish = () => {
+    const p = pendingDeletes.get(a.id);
+    if (!p) return;
+    pendingDeletes.delete(a.id);
+    clearTimeout(p.timer);
+    L.lib.data = { ...L.lib.data, agents: [...L.lib.data.agents.filter((x) => x.id !== a.id), a] }; // the storage removes it itself
+    L.removeAgent(a.id, { keepalive: true }).catch((e) => note(errText(e), "error"));
+  };
+  pendingDeletes.set(a.id, { timer: setTimeout(finish, 5000), finish });
+  if (view.mode === "edit" && view.key === a.id) closeEditor();
+  else drawList();
+  note(t("studio.delete.done.undo", { name: a.name || t("studio.untitled") }), "ok", {
+    ms: 5000,
+    action: { label: t("studio.undo"), run: () => {
+      const p = pendingDeletes.get(a.id);
+      if (!p) return;
+      clearTimeout(p.timer);
+      pendingDeletes.delete(a.id);
+      L.lib.data = { ...L.lib.data, agents: restore.filter((x) => x.id === a.id || L.lib.data.agents.some((y) => y.id === x.id)) };
+      if (view.mode === "list") drawList();
+    } },
+  });
+}
+window.addEventListener("pagehide", () => [...pendingDeletes.values()].forEach((p) => p.finish()));
 
 function skillsPanel() {
-  const head = h("div", { class: "sd-bar" }, button("btn-primary sd-btn", "plus", t("studio.skill.new"), () => skillDialog(null), { id: "sd-skill-new" }));
+  const head = h("div", { class: "sd-bar" }, button("btn-primary sd-btn", "plus", t("studio.skill.new"), (e) => skillDialog(null, { trigger: e.currentTarget }), { id: "sd-skill-new" }));
   const skills = L.lib.data.skills;
-  if (!skills.length) return [head, h("div", { class: "sd-empty" }, h("p", { text: t("studio.skill.empty") }))];
+  if (!skills.length)
+    return [h("div", { class: "sd-hero is-small" }, h("span", { class: "sd-hero-mark", "aria-hidden": "true" }, icon("markdown")), h("h3", { class: "sd-hero-title", text: t("studio.skill.empty.title") }),
+      h("p", { class: "sd-hero-text", text: t("studio.skill.empty") }),
+      h("div", { class: "sd-bar is-center" }, button("btn-primary sd-btn", "plus", t("studio.skill.new"), (e) => skillDialog(null, { trigger: e.currentTarget }), { id: "sd-skill-new" }),
+        button("btn-outline sd-btn", "spark", t("studio.skill.example"), (e) => skillDialog(null, { trigger: e.currentTarget, example: true }))))];
   return [
     head,
-    h(
-      "ul",
-      { class: "sd-rows" },
-      skills.map((s) => {
-        const used = L.lib.data.agents.filter((a) => a.skills.includes(s.id)).length;
-        return h("li", { class: "sd-row" },
-          h("button", { class: "sd-row-main", type: "button", onclick: () => skillDialog(s) },
-            h("span", { class: "sd-row-icon", "aria-hidden": "true" }, icon("markdown")),
-            h("span", { class: "sd-row-text" }, h("span", { class: "sd-row-name sd-mono", text: s.name }), h("span", { class: "sd-row-desc", text: s.description })),
-            h("span", { class: "sd-row-meta num", text: t("studio.skill.used", { n: used }) })));
-      }),
-    ),
+    h("ul", { class: "sd-rows" }, skills.map((s) => {
+      const used = L.lib.data.agents.filter((a) => a.skills.includes(s.id)).length;
+      return h("li", { class: "sd-row" },
+        h("button", { class: "sd-row-main", type: "button", onclick: (e) => skillDialog(s, { trigger: e.currentTarget }) },
+          h("span", { class: "sd-row-icon", "aria-hidden": "true" }, icon("markdown")),
+          h("span", { class: "sd-row-text" }, h("span", { class: "sd-row-name", text: D.skillToForm(s).title || s.name }), h("span", { class: "sd-row-desc", text: s.description })),
+          h("span", { class: "sd-row-meta num", text: t("studio.skill.used", { n: used }) })));
+    })),
   ];
 }
 
 function serversPanel() {
-  const head = h("div", { class: "sd-bar" }, button("btn-primary sd-btn", "plus", t("studio.server.new"), () => serverDialog(null), { id: "sd-server-new" }));
+  const list = h("div", { class: "sd-servers", id: "sd-lib-servers" });
+  const add = button("btn-primary sd-btn", "plus", t("studio.server.new"), () => {
+    if (list.querySelector(".sd-server.is-new")) return list.querySelector(".sd-server.is-new input")?.focus();
+    const card = serverEditor(null, { onDone: () => drawList() });
+    list.prepend(card);
+    card.querySelector("input")?.focus();
+  }, { id: "sd-server-new" });
   const servers = L.lib.data.servers;
-  const out = [head, h("p", { class: "sd-safety" }, icon("shield"), h("span", { text: t("studio.server.safety") }))];
-  if (!servers.length) return [...out, h("div", { class: "sd-empty" }, h("p", { text: t("studio.server.empty") }))];
-  out.push(h("ul", { class: "sd-rows" }, servers.map((s) => h("li", { class: "sd-row" },
-    h("button", { class: "sd-row-main", type: "button", onclick: () => serverDialog(s) },
-      h("span", { class: "sd-row-icon", "aria-hidden": "true" }, icon("tool")),
-      h("span", { class: "sd-row-text" }, h("span", { class: "sd-row-name", text: s.label }), h("span", { class: "sd-row-desc sd-mono", text: hostOf(s.url) })),
-      h("span", { class: "sd-row-meta num", text: `${(s.tools || []).length} · ${D.tokenSaved(s) ? t("studio.server.token.saved") : t("studio.server.auth.none")}` }))))));
+  for (const s of servers)
+    list.append(h("div", { class: "sd-server", "data-server": s.id },
+      serverHead(s, () => list.querySelector(`[data-server="${s.id}"]`)?.replaceWith(serverEditor(s, { onDone: () => drawList() })))));
+  const out = [h("div", { class: "sd-bar" }, add), h("p", { class: "sd-safety" }, icon("shield"), h("span", { text: t("studio.server.safety") })), list];
+  if (!servers.length) list.append(h("div", { class: "sd-hero is-small" }, h("span", { class: "sd-hero-mark", "aria-hidden": "true" }, icon("tool")), h("h3", { class: "sd-hero-title", text: t("studio.server.empty.title") }), h("p", { class: "sd-hero-text", text: t("studio.server.empty") })));
   return out;
 }
 
@@ -169,164 +496,401 @@ const hostOf = (url) => {
   }
 };
 
-// ------------------------------------------------------------------ the editor
+function serverHead(s, onEdit) {
+  return h("div", { class: "sd-server-head" },
+    h("span", { class: "sd-row-icon", "aria-hidden": "true" }, icon("tool")),
+    h("span", { class: "sd-row-text" }, h("span", { class: "sd-row-name", text: s.label }),
+      h("span", { class: "sd-row-desc" }, h("span", { class: "sd-mono", text: hostOf(s.url) }), ` · ${(s.tools || []).length === 1 ? t("studio.server.ntools1") : t("studio.server.ntools", { n: (s.tools || []).length })}${D.tokenSaved(s) ? ` · ${t("studio.server.token.kept")}` : ""}`)),
+    button("btn-quiet btn-small", "edit", t("studio.card.edit"), onEdit, { "data-edit-server": s.id }));
+}
 
-function edit(id) {
+// ------------------------------------------------------------------ the editor: open, close, address
+
+function testFor(id) {
+  if (!tests.has(id)) tests.set(id, { agentKey: id, turns: [], busy: false, cid: null, controller: null, sig: "" });
+  return tests.get(id);
+}
+
+/** Open the workspace on an agent (``id``), a new blank agent (null) or a template's agent (``seed``). */
+function edit(id, seed = null) {
   const saved = id ? L.findAgent(id) : null;
-  if (id && !saved) return drawList();
-  const key = id || "new";
-  const draft = view.drafts.get(key) || (saved ? D.cleanAgent(saved) : D.emptyAgent(L.lib.info?.default_tools || D.DEFAULT_TOOLS));
+  const local = id ? L.getDraft(id) : null;
+  if (id && !saved && !local) {
+    if (!L.lib.loaded && L.lib.storage === "account") return L.load().then(() => (L.findAgent(id) ? edit(id) : drawList()));
+    return drawList();
+  }
+  if (view.test && view.test.agentKey !== id) view.test.controller?.abort(); // a test answer of another agent stops
+  const draft = seed || (local ? local.agent : saved ? D.cleanAgent(saved) : D.emptyAgent(L.lib.info?.default_tools || D.DEFAULT_TOOLS));
   view.mode = "edit";
   view.draft = draft;
   view.base = saved;
-  view.key = key;
-  view.test = view.test?.agentKey === key ? view.test : { agentKey: key, turns: [], busy: false, cid: null };
+  view.key = draft.id;
+  view.tried = false;
+  view.resumed = local && saved && D.changedFields(local.agent, saved).length ? local : null;
+  view.ai = null;
+  view.savedAt = local ? local.at : 0;
+  view.test = testFor(draft.id);
+  view.pane = "edit";
   drawEditor();
-  $("sd-name")?.focus();
+  cx.openLayer("studio-editor", () => leaveEditor(false), `#studio/agent/${draft.id}`);
+  if (seed) scheduleDraft(0); // a template is a draft at once: a reload keeps it
+  const first = seed || saved ? $("sd-instructions") : $("sd-name");
+  // a phone keeps its keyboard down for a template (read first); the pane takes the focus
+  if (narrow() && seed) view.ui.edit.focus({ preventScroll: true });
+  else first?.focus({ preventScroll: true });
 }
 
-const dirty = () => !view.base || !D.sameAgent(view.draft, view.base);
-
-function touch() {
-  view.drafts.set(view.key, view.draft);
-  const status = $("sd-status");
-  if (status) status.textContent = statusText();
-  const save = $("sd-save");
-  if (save) save.disabled = D.agentProblems(view.draft).length > 0 || !dirty();
-  const name = $("sd-ed-name");
-  if (name) name.textContent = view.draft.name || t("studio.untitled");
-  const big = $("sd-ed-tile");
-  if (big) big.replaceWith(Object.assign(tile(view.draft, "sd-tile-m"), { id: "sd-ed-tile" }));
+async function fromTemplate(key, btn) {
+  const draft = TPL.templateAgent(key, lang(), L.lib.info?.tools || null);
+  const tpl = TPL.TEMPLATES.find((x) => x.key === key);
+  if (tpl?.skill) {
+    // the template's skill joins the library once (the same name is reused), then the agent
+    await busy(btn, async () => {
+      try {
+        const text = D.skillFromForm(tpl.skill[lang()]);
+        const parsed = D.parseSkill(text).skill;
+        const same = L.lib.data.skills.find((s) => s.name === parsed.name);
+        const skill = same || (await L.saveSkill({ id: D.newId("skill"), ...parsed }));
+        draft.skills = [skill.id];
+      } catch {
+        /* the agent still opens, without the skill */
+      }
+    });
+  }
+  edit(null, draft);
 }
 
-const statusText = () => (dirty() ? t("studio.unsaved") : t("studio.uptodate", { v: view.base?.version || 1 }));
+function leaveEditor(byButton = true) {
+  flushDraft();
+  view.test?.controller?.abort();
+  if (byButton) cx.closedLayer("studio-editor");
+  view.mode = "list";
+  drawList();
+  $(`sd-agents`)?.querySelector(`[data-agent="${view.key}"] .sd-card-link`)?.focus({ preventScroll: true });
+}
+const closeEditor = () => leaveEditor(true);
+
+// ------------------------------------------------------------------ the editor: drawn once
 
 function drawEditor() {
   const body = $("view-studio-body");
   const a = view.draft;
-  const head = h(
-    "div",
-    { class: "sd-ed-head" },
-    h("button", { class: "sd-back link", type: "button", onclick: () => ((view.mode = "list"), drawList()) }, icon("back"), t("studio.back")),
-    h("div", { class: "sd-ed-id" },
-      Object.assign(tile(a, "sd-tile-m"), { id: "sd-ed-tile" }),
-      h("div", { class: "sd-ed-titles" }, h("h3", { id: "sd-ed-name", class: "sd-ed-name", text: a.name || t("studio.untitled") }),
-        h("p", { id: "sd-status", class: "sd-status", role: "status", text: statusText() }))),
-    h("div", { class: "sd-ed-actions" },
-      view.base && button("btn-outline sd-btn", "send", t("studio.use"), () => useIt(view.base.id), { id: "sd-use" }),
-      button("btn-primary sd-btn", "check", t("studio.save"), save, { id: "sd-save", disabled: D.agentProblems(a).length > 0 || !dirty() }),
-      moreMenu()),
-  );
-  const switcher = h("div", { class: "sd-panes-tabs", role: "tablist", "aria-label": t("studio.test.tabs") },
-    ...["edit", "test"].map((p) => h("button", { class: "sd-tab", type: "button", role: "tab", "aria-selected": String(view.pane === p), "aria-controls": `sd-pane-${p}`,
-      onclick: () => ((view.pane = p), drawEditor()) }, t(p === "edit" ? "studio.edit.title" : "studio.test.title"))));
-  const panes = h("div", { class: `sd-panes is-${view.pane}` },
-    h("section", { id: "sd-pane-edit", class: "sd-pane sd-pane-edit", "aria-label": t("studio.edit.title") }, ...form()),
-    h("section", { id: "sd-pane-test", class: "sd-pane sd-pane-test", "aria-label": t("studio.test.title") }, ...tester()));
-  body.replaceChildren(head, switcher, panes);
-  drawTest();
+  $("view-studio")?.classList.add("sd-editing");
+  const ui = (view.ui = { loadedSeen: L.lib.loaded });
+  ui.tile = h("button", { id: "sd-ed-tile", class: `sd-tile sd-tile-m sd-c-${a.color} sd-tile-btn`, type: "button", "aria-label": t("studio.f.color"), title: t("studio.f.color"), "aria-haspopup": "dialog", "aria-expanded": "false", text: D.initial(a.name) });
+  ui.tileKey = `${D.initial(a.name)}${a.color}`;
+  ui.tile.addEventListener("click", () => colorPopover(ui.tile));
+  ui.name = h("input", { id: "sd-name", class: "sd-name", type: "text", maxlength: String(D.LIMITS.name), placeholder: t("studio.f.name.ph"), "aria-label": t("studio.f.name"), "aria-describedby": "sd-name-msg", autocomplete: "off", spellcheck: "false" });
+  ui.name.value = a.name;
+  ui.name.addEventListener("input", () => ((a.name = ui.name.value), touch()));
+  ui.name.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && (e.preventDefault(), $("sd-instructions")?.focus()));
+  ui.status = h("span", { id: "sd-status", class: "sd-status", role: "status" });
+  ui.check = h("span", { class: "sd-saved-check", "aria-hidden": "true" }, icon("check"));
+  ui.nameMsg = h("span", { id: "sd-name-msg", class: "sd-name-msg", role: "alert" });
+  ui.history = h("button", { class: "sd-linkbtn", id: "sd-history", type: "button", text: t("studio.history"), "aria-haspopup": "dialog", onclick: (e) => versionsDialog(e.currentTarget) });
+  ui.save = h("button", { id: "sd-save", class: "btn btn-primary sd-btn sd-publish", type: "button", "aria-keyshortcuts": mac() ? "Meta+S" : "Control+S", title: `${t("studio.publish.title")} (${mod("S")})`, onclick: publish },
+    icon("check"), h("span", { class: "btn-label sd-publish-long" }), h("span", { class: "btn-label sd-publish-short", text: t("studio.publish.short") }));
+  ui.use = button("btn-outline sd-btn", "send", t("studio.use"), useFromEditor, { id: "sd-use" });
+  const more = moreButton(t("studio.more"), (close) => [
+    menuItem("spark", t("studio.f.color"), () => colorPopover(ui.tile.getClientRects().length ? ui.tile : more), close, { act: "color" }),
+    menuItem("copy", t("studio.duplicate"), () => view.base && duplicate(view.base), close, { disabled: !view.base, act: "duplicate" }),
+    menuItem("download", t("studio.export"), () => view.base && exportIt(view.base), close, { disabled: !view.base, act: "export" }),
+    menuItem("retry", t("studio.versions"), () => versionsDialog(ui.history.getClientRects().length ? ui.history : more), close, { disabled: !view.base, act: "versions" }),
+    menuItem("keyboard", t("studio.keys"), () => keysDialog(more), close, { act: "keys" }),
+    menuItem("trash", t("studio.delete"), () => (view.base ? removeWithUndo(view.base) : discardNew()), close, { danger: true, act: "delete" }),
+  ], "sd-more");
+  const top = h("header", { class: "sd-top" },
+    h("button", { class: "btn btn-quiet btn-icon sd-back", type: "button", "aria-label": t("studio.back"), title: t("studio.back"), onclick: closeEditor }, icon("back")),
+    ui.tile,
+    h("div", { class: "sd-top-titles" }, ui.name, h("p", { class: "sd-top-status" }, ui.check, ui.status, ui.nameMsg, ui.history)),
+    h("div", { class: "sd-top-actions" }, ui.use, ui.save, more));
+  ui.paneTabs = paneTabs();
+  ui.edit = h("section", { id: "sd-pane-edit", class: "sd-pane sd-pane-edit", role: "tabpanel", "aria-labelledby": "sd-ptab-edit", tabindex: "-1" }, ...form());
+  ui.testPane = h("section", { id: "sd-pane-test", class: "sd-pane sd-pane-test", role: "tabpanel", "aria-labelledby": "sd-ptab-test", tabindex: "-1" }, ...tester());
+  ui.panes = h("div", { class: `sd-panes is-${view.pane}` }, ui.edit, ui.testPane);
+  ui.ws = h("div", { class: "sd-ws" }, top, ui.paneTabs, ui.panes);
+  body.replaceChildren(ui.ws);
+  sizeWorkspace();
+  refresh();
+  paintTests(true);
+  banner();
 }
 
-function moreMenu() {
-  const details = h("details", { class: "sd-more" },
-    h("summary", { class: "btn btn-quiet btn-icon", "aria-label": t("studio.more"), title: t("studio.more") }, icon("more")));
-  const item = (iconName, label, fn, extra = {}) => h("button", { class: "sd-more-item", type: "button", onclick: () => ((details.open = false), fn()), ...extra }, icon(iconName), h("span", { text: label }));
-  details.append(h("div", { class: "sd-more-list", role: "menu" },
-    item("download", t("studio.export"), exportIt, { disabled: !view.base }),
-    item("retry", t("studio.versions"), versionsDialog, { disabled: !view.base }),
-    item("trash", t("studio.delete"), deleteDialog, { disabled: !view.base, class: "sd-more-item is-danger" })));
-  return details;
+function sizeWorkspace() {
+  const scroll = $("scroll") || document.documentElement;
+  const topOf = Math.max(0, Math.round(scroll.getBoundingClientRect().top));
+  document.documentElement.style.setProperty("--sd-top", `${topOf}px`);
+}
+window.addEventListener("resize", () => view.ui && sizeWorkspace());
+
+function paneTabs() {
+  const tab = (p) => h("button", { class: "sd-ptab", type: "button", role: "tab", id: `sd-ptab-${p}`, "aria-controls": `sd-pane-${p}`, "aria-selected": String(view.pane === p), tabindex: view.pane === p ? "0" : "-1",
+    "aria-keyshortcuts": p === "edit" ? "Alt+1" : "Alt+2", onclick: () => setPane(p, true) }, icon(p === "edit" ? "edit" : "send"), t(p === "edit" ? "studio.edit.title" : "studio.test.title"));
+  const list = h("div", { class: "sd-panes-tabs", role: "tablist", "aria-label": t("studio.test.tabs") }, tab("edit"), tab("test"));
+  list.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const p = e.key === "Home" ? "edit" : e.key === "End" ? "test" : view.pane === "edit" ? "test" : "edit";
+    setPane(p, true);
+  });
+  return list;
 }
 
-function section(title, hint, ...children) {
-  if (!title) return h("section", { class: "sd-sec" }, ...children); // a section whose field names itself
-  const id = `sd-s-${title.replace(/\W+/g, "").slice(0, 16)}`;
-  return h("section", { class: "sd-sec", "aria-labelledby": id }, h("h4", { class: "sd-sec-title", id, text: title }), hint && h("p", { class: "sd-hint", text: hint }), ...children);
+/** Configurer / Tester on a phone: a class and aria-selected, nothing redrawn; each pane keeps its scroll. */
+function setPane(p, focusTab = false) {
+  const ui = view.ui;
+  if (!ui || view.pane === p) return;
+  const pane = (q) => (q === "edit" ? ui.edit : ui.log);
+  ui.scrolls = { ...(ui.scrolls || {}), [view.pane]: pane(view.pane).scrollTop };
+  view.pane = p;
+  ui.panes.classList.toggle("is-edit", p === "edit");
+  ui.panes.classList.toggle("is-test", p === "test");
+  for (const q of ["edit", "test"]) {
+    const b = $(`sd-ptab-${q}`);
+    setAttr(b, "aria-selected", String(q === p));
+    setAttr(b, "tabindex", q === p ? "0" : "-1");
+  }
+  if (ui.scrolls[p] !== undefined) pane(p).scrollTop = ui.scrolls[p];
+  if (focusTab) $(`sd-ptab-${p}`)?.focus();
+  if (p === "test" && ui.scrolls.test === undefined) stickBottom(true);
 }
 
-function textField(id, label, value, max, onInput, { multiline = false, placeholder = "", rows = 8, hint = "" } = {}) {
-  const counter = h("span", { class: "sd-count num", id: `${id}-count`, "aria-live": "polite" });
-  const control = h(multiline ? "textarea" : "input", { id, class: "sd-input", ...(multiline ? { rows } : { type: "text" }), maxlength: String(max), placeholder, "aria-describedby": `${id}-count${hint ? ` ${id}-hint` : ""}` });
+function banner() {
+  const ui = view.ui;
+  if (!ui) return;
+  const old = $("sd-banner");
+  const r = view.resumed;
+  const err = errorBanner();
+  const ai = view.ai;
+  if (!r && !err && !ai) return old?.remove();
+  const el = ai
+    ? h("div", { class: "sd-banner is-ai", id: "sd-banner", role: "status" }, icon("spark"),
+        h("span", { text: [ai.fields.length ? t("studio.ai.done", { fields: ai.fields.map((f) => t(`studio.ai.f.${f}`)).join(", ") }) : t("studio.ai.same"),
+          ai.flagged ? t("studio.ai.flagged") : "", ai.source === "script" ? t("studio.ai.script") : ""].filter(Boolean).join(" ") }),
+        button("btn-quiet btn-small", null, t("studio.draft.keep.ai"), () => ((view.ai = null), banner(), $("sd-instructions")?.focus())),
+        button("btn-outline btn-small", "retry", t("studio.undo"), undoAi, { id: "sd-ai-undo" }))
+    : r
+    ? h("div", { class: "sd-banner", id: "sd-banner", role: "status" }, icon("info"), h("span", { text: t("studio.draft.resumed", { ago: ago(r.at) }) }),
+        button("btn-quiet btn-small", null, t("studio.draft.keep"), () => ((view.resumed = null), banner(), $("sd-instructions")?.focus())),
+        button("btn-outline btn-small", "retry", t("studio.draft.revert", { v: view.base?.version || 1 }), revertToBase, { id: "sd-revert" }))
+    : Object.assign(err, { id: "sd-banner" });
+  if (old) old.replaceWith(el);
+  else ui.edit.prepend(el);
+}
+
+function revertToBase() {
+  if (!view.base) return;
+  Object.assign(view.draft, D.cleanAgent(view.base));
+  L.dropDraft(view.key);
+  view.resumed = null;
+  view.savedAt = 0;
+  redrawForm();
+  banner();
+  $("sd-instructions")?.focus();
+}
+
+function discardNew() {
+  L.dropDraft(view.key);
+  tests.delete(view.key);
+  clearTimeout(view.draftTimer);
+  view.draftTimer = 0;
+  closeEditor();
+}
+
+/** The form again from the draft (after « Revenir à la version », a restore): the panes and the Tester stay. */
+function redrawForm() {
+  const ui = view.ui;
+  if (!ui) return;
+  const top = ui.edit.scrollTop;
+  ui.name.value = view.draft.name;
+  ui.edit.replaceChildren(...form());
+  ui.edit.scrollTop = top;
+  refresh();
+}
+
+// ------------------------------------------------------------------ the form
+
+function section(id, title, hint, ...children) {
+  return h("section", { class: "sd-sec", "aria-labelledby": id }, h("div", { class: "sd-sec-head" }, h("h4", { class: "sd-sec-title", id, text: title }), hint && h("p", { class: "sd-hint", text: hint })), ...children);
+}
+
+const fieldSizing = typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content");
+
+function textField(id, label, value, max, onInput, { multiline = false, placeholder = "", rows = 8, hint = "", labelHidden = false } = {}) {
+  const counter = h("span", { class: "sd-count num", id: `${id}-count`, hidden: true });
+  const msg = h("p", { class: "sd-field-msg", id: `${id}-msg` });
+  const control = h(multiline ? "textarea" : "input", { id, class: `sd-input${multiline ? " sd-auto" : ""}`, ...(multiline ? { rows } : { type: "text" }), maxlength: String(max), placeholder,
+    "aria-describedby": [hint && `${id}-hint`, `${id}-msg`, `${id}-count`].filter(Boolean).join(" ") });
   control.value = value || "";
+  const maxText = max.toLocaleString(locale());
+  const near = Math.floor(max * 0.8);
+  let shown = false;
   const count = () => {
-    counter.textContent = t("studio.f.count", { n: control.value.length.toLocaleString(lang() === "en" ? "en-GB" : "fr-FR"), max: max.toLocaleString(lang() === "en" ? "en-GB" : "fr-FR") });
-    counter.classList.toggle("is-near", control.value.length > max * 0.9);
+    const n = control.value.length;
+    const show = n >= near;
+    if (show !== shown) ((shown = show), (counter.hidden = !show));
+    if (show) {
+      setText(counter, t("studio.f.count", { n: n.toLocaleString(locale()), max: maxText }));
+      counter.classList.toggle("is-near", n > max * 0.95);
+    }
   };
-  control.addEventListener("input", () => (onInput(control.value), count(), touch()));
+  const grow = () => {
+    if (!multiline || fieldSizing) return;
+    control.style.blockSize = "auto";
+    control.style.blockSize = `${Math.min(control.scrollHeight + 2, 640)}px`;
+  };
+  control.addEventListener("input", () => (onInput(control.value), count(), grow(), touch()));
+  control.addEventListener("blur", () => view.tried && showProblems(false));
   count();
-  return h("div", { class: "sd-field" }, h("div", { class: "sd-label-row" }, h("label", { for: id, text: label }), counter), control, hint && h("p", { class: "sd-hint", id: `${id}-hint`, text: hint }));
+  requestAnimationFrame(grow);
+  return h("div", { class: "sd-field", "data-field": id.replace(/^sd-/, "") },
+    h("div", { class: "sd-label-row" }, h("label", { for: id, class: labelHidden ? "sr-only" : "sd-label", text: label }), counter),
+    control, hint && h("p", { class: "sd-hint", id: `${id}-hint`, text: hint }), msg);
 }
 
 function form() {
   const a = view.draft;
-  const colors = h("div", { class: "sd-colors", role: "radiogroup", "aria-label": t("studio.f.color") },
-    D.COLORS.map((c) => h("button", { class: `sd-swatch sd-c-${c}`, type: "button", role: "radio", "aria-checked": String(a.color === c), "aria-label": t(`studio.color.${c}`), title: t(`studio.color.${c}`),
-      onclick: (e) => { a.color = c; for (const b of e.currentTarget.parentElement.children) b.setAttribute("aria-checked", String(b === e.currentTarget)); touch(); } })));
-  const starters = h("div", { class: "sd-starters" });
-  const drawStarters = () => {
-    starters.replaceChildren(
-      ...a.starters.map((s, i) => {
-        const input = h("input", { class: "sd-input", type: "text", maxlength: String(D.LIMITS.starter), placeholder: t("studio.f.starter.ph"), "aria-label": `${t("studio.f.starters")} ${i + 1}` });
-        input.value = s;
-        input.addEventListener("input", () => ((a.starters[i] = input.value), touch()));
-        return h("div", { class: "sd-starter-row" }, input, button("btn-quiet btn-icon btn-small", "cross", t("studio.f.starter.remove", { n: i + 1 }), () => (a.starters.splice(i, 1), drawStarters(), touch())));
-      }),
-      a.starters.length < D.LIMITS.starters && button("btn-quiet btn-small sd-add", "plus", t("studio.f.starter.add"), () => (a.starters.push(""), drawStarters(), starters.querySelector("input:last-of-type")?.focus())),
-    );
-  };
+  const ui = view.ui;
+  ui.starters = h("div", { class: "sd-starters", id: "sd-starters" });
   drawStarters();
-  const reflexion = h("select", { id: "sd-reflexion", class: "sd-input sd-select" },
-    D.REFLEXION.map((k) => h("option", { value: k, selected: a.reflexion === k, text: `${t(`rf.level.${k}`)} · ${t(`rf.level.${k}.label`)}` })));
-  reflexion.addEventListener("change", () => ((a.reflexion = reflexion.value), touch()));
+  ui.tools = toolsBlock();
+  ui.toolsTitle = h("h4", { class: "sd-sec-title", id: "sd-s-tools" });
+  ui.skills = h("div", { class: "sd-checks", id: "sd-skills" });
+  ui.servers = h("div", { class: "sd-servers", id: "sd-servers" });
+  redrawBlock("skills");
+  redrawBlock("servers");
+  ui.advSummary = h("span", { class: "sd-adv-sum num", id: "sd-adv-sum" });
+  ui.adv = h("details", { class: "sd-adv", id: "sd-adv" },
+    h("summary", { class: "sd-adv-head" }, h("span", { class: "sd-adv-title", text: t("studio.adv") }), ui.advSummary, icon("chevron", "sd-adv-chev")),
+    h("div", { class: "sd-adv-body" },
+      section("sd-s-reflexion", t("studio.f.reflexion"), t("studio.f.reflexion.hint"), reflexionControl()),
+      section("sd-s-skills", t("studio.f.skills"), t("studio.f.skills.hint"), ui.skills),
+      section("sd-s-servers", t("studio.f.servers"), t("studio.f.servers.hint"), ui.servers)));
   return [
-    section(t("studio.f.identity"), null,
-      textField("sd-name", t("studio.f.name"), a.name, D.LIMITS.name, (v) => (a.name = v), { placeholder: t("studio.f.name.ph") }),
-      textField("sd-description", t("studio.f.description"), a.description, D.LIMITS.description, (v) => (a.description = v), { placeholder: t("studio.f.description.ph") }),
-      h("div", { class: "sd-field" }, h("span", { class: "sd-label", text: t("studio.f.color") }), colors)),
-    section(null, null,
-      textField("sd-instructions", t("studio.f.instructions"), a.instructions, D.LIMITS.instructions, (v) => (a.instructions = v),
-        { multiline: true, rows: 9, placeholder: t("studio.f.instructions.ph"), hint: t("studio.f.instructions.hint") })),
-    section(t("studio.f.starters"), t("studio.f.starters.hint"), starters),
-    section(t("studio.f.reflexion"), null, h("div", { class: "sd-field" }, h("label", { class: "sr-only", for: "sd-reflexion", text: t("studio.f.reflexion") }), reflexion)),
-    section(t("studio.f.tools"), t("studio.f.tools.hint"), toolsBlock()),
-    section(t("studio.f.skills"), t("studio.f.skills.hint"), skillsBlock()),
-    section(t("studio.f.servers"), t("studio.f.servers.hint"), serversBlock()),
+    describeForm("edit"),
+    textField("sd-description", t("studio.f.description"), a.description, D.LIMITS.description, (v) => (a.description = v), { placeholder: t("studio.f.description.ph") }),
+    textField("sd-instructions", t("studio.f.instructions"), a.instructions, D.LIMITS.instructions, (v) => (a.instructions = v),
+      { multiline: true, rows: 8, placeholder: t("studio.f.instructions.ph"), hint: t("studio.f.instructions.hint") }),
+    section("sd-s-starters", t("studio.f.starters"), t("studio.f.starters.hint"), ui.starters),
+    h("section", { class: "sd-sec", "aria-labelledby": "sd-s-tools" }, h("div", { class: "sd-sec-head" }, ui.toolsTitle, h("p", { class: "sd-hint", text: t("studio.f.tools.hint") })), ui.tools),
+    ui.adv,
   ];
 }
 
-function sw(id, on, label, onToggle, extra = {}) {
-  const btn = h("button", { id, class: "switch", type: "button", role: "switch", "aria-checked": String(on), "aria-label": label, ...extra },
-    h("span", { class: "switch-track" }, h("span", { class: "switch-thumb" })));
-  btn.addEventListener("click", () => {
-    const next = btn.getAttribute("aria-checked") !== "true";
-    btn.setAttribute("aria-checked", String(next));
-    onToggle(next);
+function drawStarters(focusIndex = -1) {
+  const a = view.draft;
+  const box = view.ui.starters;
+  box.replaceChildren(
+    ...a.starters.map((s, i) => {
+      const input = h("input", { class: "sd-chip-input", type: "text", maxlength: String(D.LIMITS.starter), placeholder: t("studio.f.starter.ph"), "aria-label": `${t("studio.f.starter")} ${i + 1}` });
+      input.value = s;
+      input.addEventListener("input", () => ((a.starters[i] = input.value), touch()));
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.isComposing) (e.preventDefault(), addStarter());
+        if (e.key === "Backspace" && !input.value) (e.preventDefault(), removeStarter(i));
+      });
+      return h("div", { class: "sd-chip sd-starter-row" }, input,
+        h("button", { class: "sd-chip-x", type: "button", "aria-label": t("studio.f.starter.remove", { n: i + 1 }), title: t("studio.f.starter.remove", { n: i + 1 }), onclick: () => removeStarter(i) }, icon("cross")));
+    }),
+    a.starters.length < D.LIMITS.starters && h("button", { class: "sd-chip sd-chip-add sd-add", type: "button", onclick: addStarter }, icon("plus"), h("span", { text: t("studio.f.starter.add") })),
+  );
+  if (focusIndex >= 0) box.querySelectorAll(".sd-chip-input")[focusIndex]?.focus();
+}
+function addStarter() {
+  const a = view.draft;
+  if (a.starters.length >= D.LIMITS.starters) return;
+  a.starters.push("");
+  drawStarters(a.starters.length - 1);
+  touch();
+}
+function removeStarter(i) {
+  const a = view.draft;
+  a.starters.splice(i, 1);
+  drawStarters(Math.max(0, Math.min(i, a.starters.length - 1)));
+  if (!a.starters.length) view.ui.starters.querySelector(".sd-chip-add")?.focus();
+  touch();
+}
+
+function colorPopover(trigger) {
+  const a = view.draft;
+  popover(trigger, (close) => h("div", { class: "sd-colors", role: "radiogroup", "aria-label": t("studio.f.color") },
+    D.COLORS.map((c) => h("button", { class: `sd-swatch sd-c-${c}`, type: "button", role: "radio", tabindex: "-1", "aria-checked": String(a.color === c), "aria-label": t(`studio.color.${c}`), title: t(`studio.color.${c}`),
+      onclick: () => ((a.color = c), touch(), close()) }))), { cls: "sd-pop-colors", role: "dialog", label: t("studio.f.color") });
+}
+
+function reflexionControl() {
+  const a = view.draft;
+  const group = h("div", { class: "sd-seg", role: "radiogroup", "aria-label": t("studio.f.reflexion"), id: "sd-reflexion" });
+  const paint = () => {
+    for (const b of group.children) {
+      const on = b.dataset.level === a.reflexion;
+      setAttr(b, "aria-checked", String(on));
+      setAttr(b, "tabindex", on ? "0" : "-1");
+    }
+  };
+  for (const k of D.REFLEXION)
+    group.append(h("button", { class: "sd-seg-opt", type: "button", role: "radio", "data-level": k, title: `${t(`rf.level.${k}`)} · ${t(`rf.level.${k}.label`)}`,
+      onclick: () => ((a.reflexion = k), paint(), touch()) }, k === "auto" ? icon("spark") : birdIcon(k), h("span", { text: k === "auto" ? t("rf.level.auto") : t(`rf.level.${k}.label`) })));
+  group.addEventListener("keydown", (e) => {
+    const i = D.REFLEXION.indexOf(a.reflexion);
+    const next = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: D.REFLEXION.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    a.reflexion = D.REFLEXION[(next + D.REFLEXION.length) % D.REFLEXION.length];
+    paint();
+    group.querySelector(`[data-level="${a.reflexion}"]`)?.focus();
+    touch();
   });
-  return btn;
+  paint();
+  return group;
+}
+
+/** A switch (app.css .switch): role=switch, its whole row is the label. */
+function sw(id, on, labelledby) {
+  return h("button", { id, class: "switch", type: "button", role: "switch", "aria-checked": String(on), "aria-labelledby": labelledby }, h("span", { class: "switch-track", "aria-hidden": "true" }, h("span", { class: "switch-thumb" })));
 }
 
 function toolsBlock() {
   const a = view.draft;
   const avail = L.available();
-  return h("ul", { class: "sd-groups" }, D.TOOL_GROUPS.map((g) => {
+  const grid = h("ul", { class: "sd-groups", id: "sd-tools" });
+  for (const g of D.TOOL_GROUPS) {
     const tools = g.tools.filter((x) => avail.includes(x));
-    if (!tools.length) return null;
+    if (!tools.length) continue;
     const on = tools.some((x) => a.tools.includes(x));
-    return h("li", { class: "sd-group" },
-      h("div", { class: "sd-group-text" }, h("span", { class: "sd-group-name", id: `sd-g-${g.key}`, text: t(`studio.group.${g.key}`) }),
-        h("span", { class: "sd-group-tools", text: tools.map(toolLabel).join(" · ") })),
-      sw(`sd-sw-${g.key}`, on, t(`studio.group.${g.key}`), (next) => {
-        a.tools = next ? [...new Set([...a.tools, ...tools])] : a.tools.filter((x) => !tools.includes(x));
-        touch();
-      }, { "aria-labelledby": `sd-g-${g.key}` }));
-  }));
+    const s = sw(`sd-sw-${g.key}`, on, `sd-g-${g.key}`);
+    const row = h("li", { class: `sd-group${on ? " is-on" : ""}` },
+      h("span", { class: "sd-group-icon", "aria-hidden": "true" }, icon(tools[0])),
+      h("span", { class: "sd-group-text" }, h("span", { class: "sd-group-name", id: `sd-g-${g.key}`, text: t(`studio.group.${g.key}`) }),
+        h("span", { class: "sd-group-tools", text: tools.map(toolLabel).join(" · ") })), s);
+    const toggle = () => {
+      const next = s.getAttribute("aria-checked") !== "true";
+      s.setAttribute("aria-checked", String(next));
+      row.classList.toggle("is-on", next);
+      a.tools = next ? [...new Set([...a.tools, ...tools])] : a.tools.filter((x) => !tools.includes(x));
+      touch();
+    };
+    s.addEventListener("click", (e) => (e.stopPropagation(), toggle()));
+    row.addEventListener("click", () => (toggle(), s.focus({ preventScroll: true })));
+    grid.append(row);
+  }
+  return grid;
+}
+
+function redrawBlock(which, focusSel = null) {
+  const ui = view.ui;
+  if (!ui) return;
+  if (which === "skills") ui.skills.replaceChildren(...skillsBlock());
+  else ui.servers.replaceChildren(...serversBlock());
+  if (focusSel) (ui[which].querySelector(focusSel) || ui[which].querySelector(".sd-add"))?.focus();
+  touch();
 }
 
 function skillsBlock() {
   const a = view.draft;
+  const out = [];
   const skills = L.lib.data.skills;
-  const wrap = h("div", { class: "sd-checks" });
-  if (!skills.length) wrap.append(h("p", { class: "sd-none", text: t("studio.f.skills.none") }));
+  if (!skills.length) out.push(h("p", { class: "sd-none", text: t("studio.f.skills.none") }));
   for (const s of skills) {
     const id = `sd-k-${s.id}`;
     const box = h("input", { type: "checkbox", id, checked: a.skills.includes(s.id), disabled: !a.skills.includes(s.id) && a.skills.length >= D.LIMITS.skillsPerAgent });
@@ -334,358 +898,730 @@ function skillsBlock() {
       a.skills = box.checked ? [...a.skills, s.id] : a.skills.filter((x) => x !== s.id);
       touch();
     });
-    wrap.append(h("label", { class: "sd-check", for: id }, box, h("span", { class: "sd-check-text" }, h("span", { class: "sd-check-name sd-mono", text: s.name }), h("span", { class: "sd-check-desc", text: s.description }))));
+    out.push(h("div", { class: "sd-check-row" }, h("label", { class: "sd-check", for: id }, box, h("span", { class: "sd-check-text" }, h("span", { class: "sd-check-name", text: D.skillToForm(s).title || s.name }), h("span", { class: "sd-check-desc", text: s.description }))),
+      button("btn-quiet btn-icon btn-small", "edit", t("studio.skill.edit"), (e) => skillDialog(s, { attach: true, trigger: e.currentTarget }))));
   }
-  wrap.append(button("btn-quiet btn-small sd-add", "plus", t("studio.f.skills.add"), () => skillDialog(null, { attach: true })));
-  return wrap;
+  out.push(button("btn-quiet btn-small sd-add", "plus", t("studio.f.skills.add"), (e) => skillDialog(null, { attach: true, trigger: e.currentTarget }), { id: "sd-skill-add" }));
+  return out;
 }
 
 function serversBlock() {
   const a = view.draft;
-  const wrap = h("div", { class: "sd-servers" });
-  const count = h("p", { class: "sd-count num", id: "sd-mcp-count", "aria-live": "polite" });
+  const out = [];
+  const count = h("p", { class: "sd-count num", id: "sd-mcp-count" });
   const setCount = () => {
     const n = D.enabledMcpTools(a);
-    count.textContent = t("studio.f.mcp.count", { n, max: D.LIMITS.mcpTools });
+    setText(count, t("studio.f.mcp.count", { n, max: D.LIMITS.mcpTools }));
     count.classList.toggle("is-near", n >= D.LIMITS.mcpTools);
   };
-  if (!L.lib.data.servers.length) wrap.append(h("p", { class: "sd-none", text: t("studio.f.servers.none") }));
   for (const s of L.lib.data.servers) {
-    const link = () => a.mcp.find((m) => m.server === s.id);
-    const box = h("div", { class: "sd-server" },
-      h("div", { class: "sd-server-head" },
-        h("span", { class: "sd-row-icon", "aria-hidden": "true" }, icon("tool")),
-        h("span", { class: "sd-row-text" }, h("span", { class: "sd-row-name", text: s.label }), h("span", { class: "sd-row-desc sd-mono", text: hostOf(s.url) })),
-        button("btn-quiet btn-small", "gear", t("studio.card.edit"), () => serverDialog(s))));
-    if (!(s.tools || []).length) box.append(h("p", { class: "sd-hint", text: t("studio.server.need_connect") }));
-    const list = h("ul", { class: "sd-tools" });
-    for (const tool of s.tools || []) {
-      const id = `sd-t-${s.id}-${tool.name}`.replace(/[^\w-]/g, "_");
-      const on = !!link()?.tools.includes(tool.name);
-      const chk = h("input", { type: "checkbox", id, checked: on, disabled: !tool.supported || (!on && D.enabledMcpTools(a) >= D.LIMITS.mcpTools) });
-      chk.addEventListener("change", () => {
-        let m = link();
-        if (!m) a.mcp.push((m = { server: s.id, tools: [] }));
-        m.tools = chk.checked ? [...new Set([...m.tools, tool.name])] : m.tools.filter((x) => x !== tool.name);
-        if (!m.tools.length) a.mcp = a.mcp.filter((x) => x !== m);
-        setCount();
-        for (const other of wrap.querySelectorAll(".sd-tools input")) if (!other.checked) other.disabled = other.dataset.unsupported === "1" || D.enabledMcpTools(a) >= D.LIMITS.mcpTools;
-        touch();
-      });
-      if (!tool.supported) chk.dataset.unsupported = "1";
-      list.append(h("li", null, h("label", { class: "sd-check", for: id }, chk, h("span", { class: "sd-check-text" },
-        h("span", { class: "sd-check-name" }, tool.title || tool.name,
-          h("span", { class: `sd-badge${tool.read_only ? "" : " is-write"}`, text: !tool.supported ? t("studio.server.unsupported") : tool.read_only ? t("studio.server.readonly") : t("studio.server.write") })),
-        tool.description && h("span", { class: "sd-check-desc", text: tool.description })))));
-    }
-    box.append(list);
-    wrap.append(box);
+    const card = h("div", { class: "sd-server", "data-server": s.id });
+    const edit = () => {
+      const ed = serverEditor(s, { agent: a, onDone: (focus) => redrawBlock("servers", focus) });
+      card.replaceWith(ed);
+      ed.querySelector("input")?.focus();
+    };
+    card.append(serverHead(s, edit));
+    if (!(s.tools || []).length) card.append(h("p", { class: "sd-hint", text: t("studio.server.need_connect") }));
+    card.append(toolChecks(s, a, setCount));
+    out.push(card);
   }
   setCount();
-  if (L.lib.data.servers.length) wrap.append(count, h("p", { class: "sd-hint", text: t("studio.server.limit") }));
-  wrap.append(button("btn-quiet btn-small sd-add", "plus", t("studio.f.servers.add"), () => serverDialog(null)));
-  return wrap;
+  if (L.lib.data.servers.length) out.push(count);
+  const add = button("btn-quiet btn-small sd-add", "plus", t("studio.f.servers.add"), () => {
+    if (view.ui.servers.querySelector(".sd-server.is-new")) return view.ui.servers.querySelector(".sd-server.is-new input")?.focus();
+    const ed = serverEditor(null, { agent: a, onDone: (focus) => redrawBlock("servers", focus) });
+    add.before(ed);
+    ed.querySelector("input")?.focus();
+  }, { id: "sd-server-add" });
+  out.push(add);
+  return out;
 }
 
-async function save() {
-  const problems = D.agentProblems(view.draft);
-  if (problems.length) return toast(t(`studio.problem.${problems[0].code}`), "error");
-  const btn = $("sd-save");
-  if (btn) btn.disabled = true;
-  try {
-    const saved = await L.saveAgent(view.draft);
-    view.drafts.delete(view.key);
-    view.key = saved.id;
-    view.base = saved;
-    view.draft = D.cleanAgent(saved);
-    toast(t("studio.saved", { v: saved.version }), "ok");
-    drawEditor();
-  } catch (e) {
-    toast(errText(e), "error");
-    touch();
+/** An agent's checkboxes for a server's tools (badge « lecture » or « demande votre accord »). */
+function toolChecks(s, a, setCount, picked = null) {
+  const list = h("ul", { class: "sd-tools" });
+  const link = () => a.mcp.find((m) => m.server === s.id);
+  for (const tool of s.tools || []) {
+    const id = `sd-t-${s.id}-${tool.name}`.replace(/[^\w-]/g, "_");
+    const on = picked ? picked.has(tool.name) : !!link()?.tools.includes(tool.name);
+    const chk = h("input", { type: "checkbox", id, checked: on, "data-tool": tool.name, disabled: !tool.supported || (!on && !picked && D.enabledMcpTools(a) >= D.LIMITS.mcpTools) });
+    if (!tool.supported) chk.dataset.unsupported = "1";
+    chk.addEventListener("change", () => {
+      if (picked) {
+        if (chk.checked) picked.add(tool.name);
+        else picked.delete(tool.name);
+        setCount?.();
+        return;
+      }
+      let m = link();
+      if (!m) a.mcp.push((m = { server: s.id, tools: [] }));
+      m.tools = chk.checked ? [...new Set([...m.tools, tool.name])] : m.tools.filter((x) => x !== tool.name);
+      if (!m.tools.length) a.mcp = a.mcp.filter((x) => x !== m);
+      setCount?.();
+      for (const other of view.ui.servers.querySelectorAll(".sd-tools input")) if (!other.checked) other.disabled = other.dataset.unsupported === "1" || D.enabledMcpTools(a) >= D.LIMITS.mcpTools;
+      touch();
+    });
+    list.append(h("li", null, h("label", { class: "sd-check", for: id }, chk, h("span", { class: "sd-check-text" },
+      h("span", { class: "sd-check-name" }, tool.title || tool.name,
+        h("span", { class: `sd-badge${tool.read_only ? "" : " is-write"}`, text: !tool.supported ? t("studio.server.unsupported") : tool.read_only ? t("studio.server.readonly") : t("studio.server.write") })),
+      tool.description && h("span", { class: "sd-check-desc", text: tool.description })))));
+  }
+  return list;
+}
+
+/** A server, edited in place (no dialog): one URL field, connection on paste or blur, the token asked only when the
+ *  server says so (401), its tools checkable at once when opened from an agent (read-only ones pre-checked up to the
+ *  limit, write tools left to the person: they ask before each use). The server side is unchanged: SSRF guard,
+ *  sealing, the /mcp/connect rate limit. */
+function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
+  const s = server ? { ...server, auth: { ...(server.auth || { kind: "none" }) } } : { id: D.newId("srv"), label: "", url: "", auth: { kind: "none" }, tools: [] };
+  let listed = server ? s.tools || [] : null;
+  let sealed = null;
+  let lastUrl = server ? s.url : "";
+  let needToken = s.auth.kind !== "none";
+  const picked = new Set(agent ? (agent.mcp.find((m) => m.server === s.id)?.tools || []) : []);
+  const card = h("div", { class: `sd-server sd-srv-open${server ? "" : " is-new"}`, "data-server": s.id });
+  const url = h("input", { id: "sd-srv-url", class: "sd-input sd-mono", type: "url", inputmode: "url", placeholder: t("studio.server.url.ph"), maxlength: "500", autocomplete: "off", spellcheck: "false", "aria-describedby": "sd-srv-msg" });
+  url.value = s.url;
+  const label = h("input", { id: "sd-srv-label", class: "sd-input", type: "text", placeholder: t("studio.server.label.ph"), maxlength: "40" });
+  label.value = s.label;
+  const saved = server && D.tokenSaved(server);
+  const token = h("input", { id: "sd-srv-token", class: "sd-input sd-mono", type: "password", autocomplete: "off", maxlength: "4096", placeholder: saved ? t("studio.server.token.saved") : "" });
+  const header = h("input", { id: "sd-srv-header", class: "sd-input sd-mono", type: "text", maxlength: "40", autocomplete: "off" });
+  header.value = s.auth.header || "";
+  const tokenField = h("div", { class: "sd-field", hidden: !needToken },
+    h("label", { for: "sd-srv-token", class: "sd-label", text: saved ? t("studio.server.token.replace") : t("studio.server.token") }), token,
+    h("p", { class: "sd-hint", text: t("studio.server.token.hint") }));
+  const headerField = s.auth.kind === "header" ? h("div", { class: "sd-field" }, h("label", { for: "sd-srv-header", class: "sd-label", text: t("studio.server.header") }), header) : null;
+  const msg = h("p", { class: "sd-check-line", id: "sd-srv-msg", role: "status" });
+  const tools = h("div", { class: "sd-listing" });
+  const connectBtn = button("btn-outline btn-small", "retry", t("studio.server.connect"), () => connect(true), { id: "sd-srv-connect" });
+  const saveBtn = button("btn-primary btn-small", "check", "", () => saveIt(), { id: "sd-srv-save" });
+  const saveLabel = () => {
+    const n = picked.size;
+    setText(saveBtn.querySelector(".btn-label"), agent ? t("studio.server.add_to_agent", { n }) : t("studio.server.save"));
+    saveBtn.disabled = !listed || (agent && D.enabledMcpTools({ mcp: agent.mcp.filter((m) => m.server !== s.id) }) + n > D.LIMITS.mcpTools);
+  };
+  const say = (kind, text) => {
+    msg.className = `sd-check-line${kind ? ` is-${kind}` : ""}`;
+    msg.replaceChildren(...(text ? [icon(kind === "ok" ? "check" : kind === "bad" ? "alert" : "info"), h("span", { text })] : []));
+  };
+  const current = () => {
+    const kind = s.auth.kind === "header" ? "header" : needToken || token.value.trim() ? "bearer" : "none";
+    return { ...s, url: url.value.trim(), label: label.value.trim() || hostOf(url.value.trim()).slice(0, 40),
+      auth: { kind, ...(kind === "header" ? { header: header.value.trim() } : {}), ...(s.auth.sealed && !token.value ? { sealed: s.auth.sealed } : {}) } };
+  };
+  const drawTools = () => {
+    if (!listed) return tools.replaceChildren();
+    if (agent && !server) {
+      // pre-checked: read-only tools, up to the agent's room
+      let room = D.LIMITS.mcpTools - D.enabledMcpTools({ mcp: agent.mcp.filter((m) => m.server !== s.id) });
+      if (!picked.size) for (const x of listed) if (x.supported && x.read_only && room > 0) (picked.add(x.name), (room -= 1));
+    }
+    tools.replaceChildren(h("p", { class: "sd-label", text: t("studio.server.tools") }),
+      agent ? toolChecks({ ...s, tools: listed }, agent, saveLabel, picked) : h("ul", { class: "sd-tools sd-tools-read" }, listed.map((x) => h("li", null, h("span", { class: "sd-check-name" }, x.title || x.name,
+        h("span", { class: `sd-badge${x.read_only ? "" : " is-write"}`, text: !x.supported ? t("studio.server.unsupported") : x.read_only ? t("studio.server.readonly") : t("studio.server.write") })),
+        x.description && h("span", { class: "sd-check-desc", text: x.description })))));
+    saveLabel();
+  };
+  const valid = (v) => /^https?:\/\/[^\s/]+\.?[^\s]*$/i.test(v);
+  let timer = 0;
+  async function connect(manual = false) {
+    const v = url.value.trim();
+    clearTimeout(timer);
+    if (!valid(v)) return manual ? say("bad", t("studio.err.bad_url")) : undefined;
+    if (!manual && v === lastUrl) return undefined; // the same address again: only « Connecter » (or Enter) retries
+    lastUrl = v;
+    say("", t("studio.server.connecting"));
+    return busy(connectBtn, async () => {
+      try {
+        const got = await L.connect(current(), token.value.trim() || null);
+        listed = got.tools || [];
+        sealed = got.sealed || null;
+        if (!label.value.trim() && got.server?.name) label.value = got.server.name.slice(0, 40);
+        say("ok", t("studio.server.connected", { name: got.server?.name || label.value || hostOf(v), n: listed.length }));
+        drawTools();
+      } catch (e) {
+        listed = server ? listed : null;
+        if (e?.code === "unauthorized" || e?.code === "token_required" || e?.code === "token_lost") {
+          needToken = true;
+          tokenField.hidden = false;
+          say("info", e.code === "token_lost" ? t("studio.err.token_lost") : token.value ? t("studio.err.unauthorized") : t("studio.server.needs_token"));
+          token.focus();
+        } else say("bad", errText(e));
+        drawTools();
+        saveLabel();
+      }
+    });
+  }
+  url.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => connect(false), 700);
+  });
+  url.addEventListener("paste", () => setTimeout(() => connect(false), 0));
+  url.addEventListener("blur", () => (clearTimeout(timer), connect(false)));
+  url.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && (e.preventDefault(), connect(true)));
+  token.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && (e.preventDefault(), connect(true)));
+  async function saveIt() {
+    await busy(saveBtn, async () => {
+      try {
+        if (!listed) await connect(true);
+        if (!listed) return;
+        const typed = token.value.trim() || null;
+        const got = await L.saveServer({ ...current(), tools: listed }, typed, sealed);
+        token.value = ""; // the token leaves the page: only « •••• enregistré » from now on
+        if (agent) {
+          agent.mcp = agent.mcp.filter((m) => m.server !== got.id);
+          const names = [...picked].filter((n) => listed.some((x) => x.name === n && x.supported));
+          if (names.length) agent.mcp.push({ server: got.id, tools: names });
+        }
+        note(t("studio.server.added", { name: got.label }), "ok");
+        onDone(`[data-server="${got.id}"] [data-edit-server]`);
+      } catch (e) {
+        say("bad", errText(e));
+      }
+    });
+  }
+  const cancel = button("btn-quiet btn-small", null, t("studio.cancel"), () => (token.value = "", onDone(server ? `[data-server="${s.id}"] [data-edit-server]` : null)));
+  const del = server && button("btn-quiet btn-small sd-danger-quiet", "trash", t("studio.server.delete"), async (e) => {
+    await busy(e.currentTarget, async () => {
+      try {
+        await L.removeServer(server.id);
+        if (view.draft) view.draft.mcp = view.draft.mcp.filter((m) => m.server !== server.id);
+        note(t("studio.server.deleted"), "ok");
+        onDone(null);
+      } catch (err) {
+        say("bad", errText(err));
+      }
+    });
+  });
+  card.append(
+    h("div", { class: "sd-field" }, h("label", { for: "sd-srv-url", class: "sd-label", text: t("studio.server.url") }), h("div", { class: "sd-inline" }, url, connectBtn)),
+    msg, tokenField, headerField,
+    h("div", { class: "sd-field" }, h("label", { for: "sd-srv-label", class: "sd-label", text: t("studio.server.label") }), label),
+    tools,
+    h("p", { class: "sd-safety is-small" }, icon("shield"), h("span", { text: t("studio.server.safety.short") })),
+    h("div", { class: "sd-server-actions" }, del, h("span", { class: "sd-grow" }), cancel, saveBtn));
+  card.addEventListener("keydown", (e) => e.key === "Escape" && (e.stopPropagation(), cancel.click()));
+  drawTools();
+  saveLabel();
+  return card;
+}
+
+// ------------------------------------------------------------------ live state: status, problems, autosave
+
+function touch() {
+  if (!view.ui) return;
+  if (view.ai && !view.aiHold) {
+    view.ai = null;
+    banner();
+  }
+  if (!view.raf) view.raf = requestAnimationFrame(refresh);
+  scheduleDraft();
+}
+
+/** Once per frame at most: the tile, the status, the publish button, the problems, the counts. Each setter writes
+ *  only what changed (typing a letter changes the counter at most). */
+function refresh() {
+  view.raf = 0;
+  const ui = view.ui;
+  if (!ui) return;
+  const a = view.draft;
+  view.changes = D.changedFields(a, view.base);
+  view.dirty = !view.base || view.changes.length > 0;
+  view.problems = D.agentProblems(a);
+  const key = `${D.initial(a.name)}${a.color}`;
+  if (ui.tileKey !== key) {
+    ui.tileKey = key;
+    ui.tile.textContent = D.initial(a.name);
+    ui.tile.className = `sd-tile sd-tile-m sd-c-${a.color} sd-tile-btn`;
+  }
+  paintStatus();
+  const next = (view.base?.version || 0) + 1;
+  setText(ui.save.querySelector(".sd-publish-long"), view.dirty ? t("studio.publish", { v: next }) : t("studio.published.btn"));
+  ui.save.setAttribute("aria-disabled", String(!view.dirty));
+  ui.save.classList.toggle("is-clean", !view.dirty);
+  if (ui.history) ui.history.hidden = !view.base;
+  const n = D.TOOL_GROUPS.filter((g) => g.tools.some((x) => a.tools.includes(x) && L.available().includes(x))).length;
+  setText(ui.toolsTitle, n === 1 ? t("studio.f.tools.on1") : n ? t("studio.f.tools.on", { n }) : t("studio.f.tools"));
+  const sum = [
+    a.reflexion === "auto" ? t("rf.level.auto") : t(`rf.level.${a.reflexion}.label`),
+    a.skills.length === 1 ? t("studio.card.skill") : t("studio.card.skills", { n: a.skills.length }),
+    D.enabledMcpTools(a) === 1 ? t("studio.adv.mcp1") : t("studio.adv.mcp", { n: D.enabledMcpTools(a) }),
+  ].join(" · ");
+  setText(ui.advSummary, sum);
+  if (view.tried) showProblems(false);
+  paintEmpty();
+  paintStale();
+}
+
+function paintStatus() {
+  const ui = view.ui;
+  let text;
+  if (!view.dirty) text = t("studio.published", { v: view.base?.version || 1 });
+  else if (view.savedAt && view.draftOk !== false) text = t("studio.draft.saved", { ago: ago(view.savedAt) });
+  else if (view.draftOk === false) text = t("studio.unsaved");
+  else text = view.base ? t("studio.unsaved.edits") : t("studio.draft.new");
+  setText(ui.status, text);
+  ui.status.closest(".sd-top-status")?.classList.toggle("is-clean", !view.dirty);
+}
+setInterval(() => view.ui && view.dirty && view.savedAt && paintStatus(), 10_000);
+
+const FIELD_OF = { name: "sd-name", description: "sd-description", instructions: "sd-instructions", skills: "sd-skill-add", mcp: "sd-server-add" };
+
+/** Inline problems: aria-invalid on the field, its message under it (the name's in the top bar). */
+function showProblems(focusFirst) {
+  const ui = view.ui;
+  const by = Object.fromEntries((view.problems || []).map((p) => [p.field, p]));
+  for (const [field, id] of Object.entries(FIELD_OF)) {
+    const el = $(id);
+    if (!el) continue;
+    const p = by[field];
+    if (["name", "description", "instructions"].includes(field)) {
+      setAttr(el, "aria-invalid", p ? "true" : "false");
+      const msg = field === "name" ? ui.nameMsg : $(`${id}-msg`);
+      setText(msg, p ? t(field === "name" && p.code === "required" ? "studio.problem.name" : `studio.problem.${p.code}`) : "");
+    }
+  }
+  if (focusFirst && view.problems?.length) {
+    const p = view.problems[0];
+    if (p.field === "skills" || p.field === "mcp") ui.adv.open = true;
+    $(FIELD_OF[p.field])?.focus();
   }
 }
 
-function exportIt() {
-  if (!view.base) return;
-  const data = D.exportAgent(L.lib.data, view.base);
-  const slug = (view.base.name || "agent").normalize("NFKD").replace(/[^\w]+/g, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 40) || "agent";
-  download(`${slug}.bird-agent.json`, "application/json", JSON.stringify(data, null, 2));
+// a draft is written 600 ms after the last change (both storages: a draft never leaves the browser)
+function scheduleDraft(ms = 600) {
+  clearTimeout(view.draftTimer);
+  view.draftTimer = setTimeout(flushDraft, ms);
+}
+function flushDraft() {
+  clearTimeout(view.draftTimer);
+  view.draftTimer = 0;
+  if (!view.draft || view.mode !== "edit") return;
+  const differs = !view.base || D.changedFields(view.draft, view.base).length > 0;
+  if (!differs) {
+    L.dropDraft(view.key);
+    view.draftOk = true;
+    return;
+  }
+  const empty = !view.base && !view.draft.name.trim() && !view.draft.instructions.trim() && !view.draft.description.trim();
+  if (empty) return;
+  view.draftOk = L.putDraft(view.draft, view.base?.version || 0);
+  if (view.draftOk) {
+    view.savedAt = Date.now();
+    view.ui?.check.classList.remove("is-pop");
+  }
+  if (view.ui) paintStatus();
+}
+window.addEventListener("beforeunload", (e) => {
+  if (view.draftTimer) flushDraft(); // a pending draft is written now: nothing to ask
+  if (view.mode === "edit" && view.dirty && view.draftOk === false) e.preventDefault(); // the browser cannot keep it
+});
+
+// ------------------------------------------------------------------ publish, use, export
+
+function nameFromInstructions(text) {
+  const line = String(text || "").split("\n").map((x) => x.replace(/^[#>*\-\d.\s]+/, "").trim()).find(Boolean) || "";
+  if (!line) return "";
+  const words = line.replace(/[.:;!?].*$/, "").split(/\s+/);
+  let out = "";
+  for (const w of words) if (`${out} ${w}`.trim().length <= 40) out = `${out} ${w}`.trim();
+  return out.charAt(0).toUpperCase() + out.slice(1);
 }
 
-// ------------------------------------------------------------------ dialogs
+async function publish() {
+  const ui = view.ui;
+  if (!ui) return null;
+  const a = view.draft;
+  if (!a.name.trim() && a.instructions.trim()) {
+    a.name = nameFromInstructions(a.instructions);
+    ui.name.value = a.name;
+  }
+  refresh();
+  view.tried = true;
+  if (view.problems.length) {
+    showProblems(true);
+    return null;
+  }
+  if (!view.dirty) return view.base;
+  const snap = JSON.parse(JSON.stringify(a));
+  return busy(ui.save, async () => {
+    try {
+      const saved = await L.saveAgent(snap);
+      view.base = saved;
+      view.resumed = null;
+      banner();
+      const later = D.changedFields(view.draft, snap).length > 0; // typed during the save: kept, still a draft
+      if (later) L.putDraft(view.draft, saved.version);
+      else L.dropDraft(saved.id);
+      view.test.agentKey = saved.id;
+      refresh();
+      ui.check.classList.remove("is-pop");
+      void ui.check.offsetWidth;
+      ui.check.classList.add("is-pop");
+      $("sd-test-status") && setText($("sd-test-status"), t("studio.published", { v: saved.version }));
+      return saved;
+    } catch (e) {
+      note(errText(e), "error");
+      return null;
+    }
+  });
+}
 
-function dialog(title, ...content) {
+/** « Utiliser dans le chat »: published first when there is something to publish. */
+async function useFromEditor() {
+  const saved = view.dirty || !view.base ? await publish() : view.base;
+  if (!saved) return;
+  flushDraft();
+  view.test?.controller?.abort();
+  cx.closedLayer("studio-editor");
+  view.mode = "list";
+  openChatWith(saved.id);
+}
+
+function exportIt(agent) {
+  const data = D.exportAgent(L.lib.data, agent);
+  download(`${D.slugify(agent.name || "agent") || "agent"}.bird-agent.json`, "application/json", JSON.stringify(data, null, 2));
+}
+
+// ------------------------------------------------------------------ dialogs (skills, versions, keys)
+
+function dialog(title, trigger, ...content) {
   const dlg = h("dialog", { class: "modal sd-dialog", "aria-labelledby": "sd-dlg-title" });
   const close = () => dlg.close();
   dlg.append(h("div", { class: "modal-body" },
     h("div", { class: "modal-head" }, h("h2", { id: "sd-dlg-title", text: title }), button("btn-quiet btn-icon", "cross", t("studio.close"), close)),
     ...content));
-  dlg.addEventListener("close", () => dlg.remove());
+  dlg.addEventListener("close", () => {
+    dlg.remove();
+    const back = dlg.returnFocus === undefined ? trigger : dlg.returnFocus;
+    if (back?.isConnected && back.getClientRects().length) back.focus();
+    else if (view.ui) view.ui.save.focus();
+  });
   document.body.append(dlg);
   dlg.showModal();
   return dlg;
 }
 
-async function versionsDialog() {
-  let list = [];
-  try {
-    list = await L.versions(view.base.id);
-  } catch (e) {
-    return toast(errText(e), "error");
-  }
-  const now = Date.now();
-  const dlg = dialog(t("studio.versions"),
-    list.length
-      ? h("ol", { class: "sd-versions" }, list.map((v) => h("li", { class: "sd-version" },
-          h("span", { class: "sd-version-text" }, h("span", { class: "sd-version-n", text: t("studio.version", { v: v.version }) }),
-            h("span", { class: "sd-hint num", text: `${v.name || ""} · ${D.ago(v.at, now, lang())}` })),
-          v.version === view.base.version
-            ? h("span", { class: "sd-badge", text: t("studio.version.current") })
-            : button("btn-outline btn-small", "retry", t("studio.version.restore"), async () => {
-                try {
-                  const got = await L.restore(view.base.id, v.version);
-                  view.drafts.delete(view.key);
-                  view.base = got;
-                  view.draft = D.cleanAgent(got);
-                  dlg.close();
-                  toast(t("studio.version.restored", { v: v.version, n: got.version }), "ok");
-                  drawEditor();
-                } catch (e) {
-                  toast(errText(e), "error");
-                }
-              }))))
-      : h("p", { text: t("studio.versions.none") }));
-  return dlg;
-}
-
-function deleteDialog() {
-  const name = view.base?.name || t("studio.untitled");
-  const dlg = dialog(t("studio.delete.title", { name }), h("p", { text: t("studio.delete.text") }),
-    h("div", { class: "modal-actions" },
-      button("btn-outline", null, t("studio.cancel"), () => dlg.close()),
-      button("btn-primary sd-danger", "trash", t("studio.delete"), async () => {
-        try {
-          await L.removeAgent(view.base.id);
-          view.drafts.delete(view.key);
-          if (state.conv?.studio === view.base.id) useAgent(null);
-          dlg.close();
-          toast(t("studio.delete.done"), "ok");
-          drawList();
-        } catch (e) {
-          toast(errText(e), "error");
-        }
-      }, { id: "sd-delete-yes" })));
-}
-
-function skillDialog(skill, { attach = false } = {}) {
-  const area = h("textarea", { id: "sd-skill-text", class: "sd-input sd-mono sd-skill-text", rows: 14, spellcheck: "false", "aria-describedby": "sd-skill-hint sd-skill-check" });
-  area.value = skill ? D.skillText(skill) : D.SKILL_TEMPLATE[lang()];
-  const check = h("p", { id: "sd-skill-check", class: "sd-check-line", role: "status" });
-  const saveBtn = button("btn-primary", "check", t("studio.skill.save"), async () => {
-    const got = await L.checkSkill(area.value);
-    if (!got.ok) return paint();
-    try {
-      const saved = await L.saveSkill({ id: skill?.id || D.newId("skill"), ...got.skill });
-      if (attach && view.draft && !view.draft.skills.includes(saved.id) && view.draft.skills.length < D.LIMITS.skillsPerAgent) view.draft.skills.push(saved.id);
-      dlg.close();
-      toast(t("studio.skill.saved", { name: saved.name }), "ok");
-      view.mode === "edit" ? (drawEditor(), touch()) : drawList();
-    } catch (e) {
-      toast(t(`studio.skill.${e?.code}`) !== `studio.skill.${e?.code}` ? t(`studio.skill.${e.code}`) : errText(e), "error");
+function versionLine(parts) {
+  return parts.map((p) => {
+    if (p.code === "tools") {
+      const on = p.on.map((g) => `+${t(`studio.group.${g}`)}`);
+      const off = p.off.map((g) => `−${t(`studio.group.${g}`)}`);
+      return t("studio.ch.tools", { list: [...on, ...off].join(", ") || "±" });
     }
-  }, { id: "sd-skill-save" });
+    if (p.n !== undefined) return t(`studio.ch.${p.code}`, { n: p.n > 0 ? `+${p.n}` : String(p.n) });
+    return t(`studio.ch.${p.code}`);
+  }).join(" · ");
+}
+
+function versionsDialog(trigger) {
+  if (!view.base) return;
+  const id = view.base.id;
+  const list = h("ol", { class: "sd-versions", "aria-busy": "true" }, Array.from({ length: 3 }, () => h("li", { class: "sd-version is-ghost" }, h("span", { class: "sd-ghost-line" }))));
+  const dlg = dialog(t("studio.versions"), trigger, list);
+  dlg.classList.add("sd-dialog-wide");
+  const exact = new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" });
+  L.versions(id).then((items) => {
+    list.removeAttribute("aria-busy");
+    if (!items.length) return list.replaceChildren(h("li", { class: "sd-none", text: t("studio.versions.none") }));
+    list.replaceChildren(...items.map((v, i) => {
+      const prev = items[i + 1];
+      const current = v.version === view.base.version;
+      const summary = v.spec ? versionLine(D.versionSummary(prev?.spec || null, v.spec)) : v.name || "";
+      const diffBox = h("div", { class: "sd-diff", hidden: true });
+      const showDiff = button("btn-quiet btn-small", "eye", t("studio.version.diff"), () => {
+        if (diffBox.hidden && !diffBox.childElementCount)
+          diffBox.append(...D.lineDiff(view.draft.instructions, v.spec?.instructions || "").filter((x) => x.op !== "=" || x.text.trim()).slice(0, 200)
+            .map((x) => h("div", { class: `sd-diff-line is-${x.op === "+" ? "add" : x.op === "-" ? "del" : "same"}` }, h("span", { class: "sd-diff-op", "aria-hidden": "true", text: x.op === "=" ? " " : x.op }),
+              h("span", { class: "sr-only", text: x.op === "+" ? t("studio.diff.add") : x.op === "-" ? t("studio.diff.del") : "" }), h("span", { text: x.text || " " }))));
+        diffBox.hidden = !diffBox.hidden;
+      });
+      return h("li", { class: "sd-version" },
+        h("div", { class: "sd-version-row" },
+          h("span", { class: "sd-version-text" }, h("span", { class: "sd-version-n", text: t("studio.version", { v: v.version }) }),
+            h("span", { class: "sd-hint num", text: `${v.at ? exact.format(new Date(v.at)) : ""}` }),
+            summary && h("span", { class: "sd-version-sum", text: summary })),
+          current ? h("span", { class: "sd-badge", text: t("studio.version.current") }) : h("span", { class: "sd-version-actions" }, v.spec && showDiff,
+            button("btn-outline btn-small", "retry", t("studio.version.restore"), (e) => restoreVersion(v.version, e.currentTarget, dlg), { "data-restore": String(v.version) }))),
+        diffBox);
+    }));
+  }).catch((e) => list.replaceChildren(h("li", { class: "sd-check-line is-bad", role: "alert" }, icon("alert"), h("span", { text: errText(e) }))));
+}
+
+async function restoreVersion(version, btn, dlg) {
+  const before = view.base.version;
+  const id = view.base.id;
+  await busy(btn, async () => {
+    try {
+      const got = await L.restore(id, version);
+      applyRestored(got);
+      dlg?.close();
+      note(t("studio.version.restored.undo", { v: version }), "ok", {
+        ms: 8000,
+        action: { label: t("studio.undo"), run: async () => {
+          try {
+            applyRestored(await L.restore(id, before));
+          } catch (e) {
+            note(errText(e), "error");
+          }
+        } },
+      });
+    } catch (e) {
+      note(errText(e), "error");
+    }
+  });
+}
+
+function applyRestored(got) {
+  if (view.mode !== "edit" || view.key !== got.id) return;
+  view.base = got;
+  Object.assign(view.draft, D.cleanAgent(got));
+  L.dropDraft(got.id);
+  view.resumed = null;
+  redrawForm();
+  banner();
+}
+
+function keysDialog(trigger) {
+  const row = (keys, label) => h("li", null, h("kbd", { text: keys }), h("span", { text: label }));
+  dialog(t("studio.keys"), trigger, h("ul", { class: "sd-keys" },
+    row(mod("S"), t("studio.keys.publish")), row(mod("↵"), t("studio.keys.test")), row(`${mac() ? "⌘" : "Ctrl+"}⇧K`, t("studio.keys.clear")),
+    row("Alt+1 / Alt+2", t("studio.keys.panes")), row("Esc", t("studio.keys.close"))));
+}
+
+function skillDialog(skill, { attach = false, trigger = null, example = false } = {}) {
+  const startForm = skill ? D.skillToForm(skill) : example ? TPL.TEMPLATES[0].skill[lang()] : { title: "", when: "", method: "" };
+  const title = h("input", { id: "sd-skill-title", class: "sd-input", type: "text", maxlength: "64", placeholder: t("studio.skill.f.title.ph") });
+  const when = h("textarea", { id: "sd-skill-when", class: "sd-input sd-auto", rows: 2, maxlength: "1024", placeholder: t("studio.skill.f.when.ph") });
+  const method = h("textarea", { id: "sd-skill-method", class: "sd-input sd-auto", rows: 8, placeholder: t("studio.skill.f.method.ph") });
+  title.value = startForm.title;
+  when.value = startForm.when;
+  method.value = startForm.method;
+  const area = h("textarea", { id: "sd-skill-text", class: "sd-input sd-mono sd-skill-text", rows: 14, spellcheck: "false", "aria-describedby": "sd-skill-hint sd-skill-check" });
+  area.value = skill ? D.skillText(skill) : D.skillFromForm(startForm);
+  let mode = "form";
+  const check = h("p", { id: "sd-skill-check", class: "sd-check-line", role: "status" });
+  const text = () => (mode === "form" ? D.skillFromForm({ title: title.value, when: when.value, method: method.value }) : area.value);
   const paint = () => {
-    const got = D.parseSkill(area.value);
+    const got = D.parseSkill(text());
     check.className = `sd-check-line ${got.ok ? "is-ok" : "is-bad"}`;
     check.replaceChildren(icon(got.ok ? "check" : "alert"), h("span", { text: got.ok ? t("studio.skill.valid", { name: got.skill.name, size: kb(got.skill.size) }) : t(`studio.skill.${got.code}`) }));
     saveBtn.disabled = !got.ok;
   };
-  area.addEventListener("input", paint);
+  const saveBtn = button("btn-primary", "check", t("studio.skill.save"), async () => {
+    await busy(saveBtn, async () => {
+      const got = await L.checkSkill(text(), lang());
+      if (!got.ok) return paint();
+      try {
+        const saved = await L.saveSkill({ id: skill?.id || D.newId("skill"), ...got.skill });
+        if (attach && view.draft && !view.draft.skills.includes(saved.id) && view.draft.skills.length < D.LIMITS.skillsPerAgent) view.draft.skills.push(saved.id);
+        note(t("studio.skill.saved", { name: saved.name }), "ok");
+        if (view.mode === "edit") {
+          dlg.returnFocus = null;
+          dlg.close();
+          redrawBlock("skills", `#sd-k-${saved.id}`);
+        } else {
+          dlg.close();
+          drawList();
+        }
+      } catch (e) {
+        const key = `studio.skill.${e?.code}`;
+        check.className = "sd-check-line is-bad";
+        check.replaceChildren(icon("alert"), h("span", { text: t(key) !== key ? t(key) : errText(e) }));
+      }
+    });
+  }, { id: "sd-skill-save" });
+  for (const el of [title, when, method, area]) el.addEventListener("input", paint);
   const file = h("input", { type: "file", accept: ".md,.markdown,text/markdown,text/plain", class: "sr-only", tabindex: "-1", "aria-hidden": "true" });
-  file.addEventListener("change", async () => {
-    const f = file.files?.[0];
-    file.value = "";
+  const loadFile = async (f) => {
     if (!f) return;
-    if (f.size > D.LIMITS.skillBytes * 2) {
-      area.value = "";
-      check.textContent = t("studio.skill.too_large");
-      return;
-    }
+    if (f.size > D.LIMITS.skillBytes * 2) return (check.textContent = t("studio.skill.too_large"));
     area.value = await f.text();
+    setMode("file");
     paint();
-  });
-  const dlg = dialog(skill ? t("studio.skill.edit") : t("studio.skill.new"),
-    h("div", { class: "sd-field" }, h("div", { class: "sd-label-row" }, h("label", { for: "sd-skill-text", text: t("studio.skill.text") }),
-      button("btn-quiet btn-small", "upload", t("studio.skill.upload"), () => file.click())), area, file,
-      h("p", { class: "sd-hint", id: "sd-skill-hint", text: t("studio.skill.hint") }), check),
+  };
+  file.addEventListener("change", () => (loadFile(file.files?.[0]), (file.value = "")));
+  const formBox = h("div", { class: "sd-skill-form", id: "sd-skill-form", role: "tabpanel", "aria-labelledby": "sd-sk-tab-form" },
+    h("div", { class: "sd-field" }, h("label", { for: "sd-skill-title", class: "sd-label", text: t("studio.skill.f.title") }), title),
+    h("div", { class: "sd-field" }, h("label", { for: "sd-skill-when", class: "sd-label", text: t("studio.skill.f.when") }), when, h("p", { class: "sd-hint", text: t("studio.skill.f.when.hint") })),
+    h("div", { class: "sd-field" }, h("label", { for: "sd-skill-method", class: "sd-label", text: t("studio.skill.f.method") }), method));
+  const fileBox = h("div", { class: "sd-field", id: "sd-skill-file", role: "tabpanel", "aria-labelledby": "sd-sk-tab-file", hidden: true },
+    h("div", { class: "sd-label-row" }, h("label", { for: "sd-skill-text", class: "sd-label", text: t("studio.skill.text") }), button("btn-quiet btn-small", "upload", t("studio.skill.upload"), () => file.click())),
+    area, file, h("p", { class: "sd-hint", id: "sd-skill-hint", text: t("studio.skill.hint") }));
+  const tabBtn = (m, label) => h("button", { class: "sd-ptab", type: "button", role: "tab", id: `sd-sk-tab-${m}`, "aria-controls": m === "form" ? "sd-skill-form" : "sd-skill-file", "aria-selected": String(mode === m), tabindex: mode === m ? "0" : "-1", onclick: () => setMode(m, true) }, label);
+  const skTabs = h("div", { class: "sd-panes-tabs is-always", role: "tablist", "aria-label": t("studio.skill.text") }, tabBtn("form", t("studio.skill.tab.form")), tabBtn("file", t("studio.skill.tab.file")));
+  skTabs.addEventListener("keydown", (e) => ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key) && (e.preventDefault(), setMode(mode === "form" ? "file" : "form", true)));
+  function setMode(m, focus = false) {
+    if (m === mode) return;
+    if (m === "file") area.value = text();
+    else {
+      const got = D.parseSkill(area.value);
+      if (got.ok) Object.assign(startForm, D.skillToForm(got.skill)), (title.value = startForm.title), (when.value = startForm.when), (method.value = startForm.method);
+    }
+    mode = m;
+    formBox.hidden = m !== "form";
+    fileBox.hidden = m !== "file";
+    for (const b of skTabs.children) (b.setAttribute("aria-selected", String(b.id === `sd-sk-tab-${m}`)), b.setAttribute("tabindex", b.id === `sd-sk-tab-${m}` ? "0" : "-1"));
+    if (focus) $(`sd-sk-tab-${m}`)?.focus();
+    paint();
+  }
+  const dlg = dialog(skill ? t("studio.skill.edit") : t("studio.skill.new"), trigger, skTabs, formBox, fileBox, check,
     h("div", { class: "modal-actions" },
-      skill && button("btn-quiet sd-danger-quiet", "trash", t("studio.skill.delete"), async () => {
-        try {
-          await L.removeSkill(skill.id);
-          if (view.draft) view.draft.skills = view.draft.skills.filter((x) => x !== skill.id);
-          dlg.close();
-          toast(t("studio.skill.deleted"), "ok");
-          view.mode === "edit" ? drawEditor() : drawList();
-        } catch (e) {
-          toast(errText(e), "error");
-        }
+      skill && button("btn-quiet sd-danger-quiet", "trash", t("studio.skill.delete"), async (e) => {
+        await busy(e.currentTarget, async () => {
+          try {
+            await L.removeSkill(skill.id);
+            if (view.draft) view.draft.skills = view.draft.skills.filter((x) => x !== skill.id);
+            note(t("studio.skill.deleted"), "ok");
+            dlg.returnFocus = null;
+            dlg.close();
+            if (view.mode === "edit") redrawBlock("skills", ".sd-add");
+            else drawList();
+          } catch (err) {
+            note(errText(err), "error");
+          }
+        });
       }),
       saveBtn));
   dlg.classList.add("sd-dialog-wide");
+  dlg.addEventListener("dragover", (e) => (e.preventDefault(), dlg.classList.add("sd-drop")));
+  dlg.addEventListener("dragleave", () => dlg.classList.remove("sd-drop"));
+  dlg.addEventListener("drop", (e) => (e.preventDefault(), dlg.classList.remove("sd-drop"), loadFile(e.dataTransfer?.files?.[0])));
   paint();
-  area.focus();
+  title.focus();
 }
 
-function serverDialog(server) {
-  const s = server ? { ...server, auth: { ...(server.auth || { kind: "none" }) } } : { id: D.newId("srv"), label: "", url: "", auth: { kind: "none" }, tools: [] };
-  let listed = server ? s.tools || [] : null;
-  let sealed = null;
-  const url = h("input", { id: "sd-srv-url", class: "sd-input sd-mono", type: "url", inputmode: "url", placeholder: t("studio.server.url.ph"), maxlength: "500", autocomplete: "off" });
-  url.value = s.url;
-  const label = h("input", { id: "sd-srv-label", class: "sd-input", type: "text", placeholder: t("studio.server.label.ph"), maxlength: "40" });
-  label.value = s.label;
-  const kind = h("select", { id: "sd-srv-auth", class: "sd-input sd-select" }, ["none", "bearer", "header"].map((k) => h("option", { value: k, selected: s.auth.kind === k, text: t(`studio.server.auth.${k}`) })));
-  const header = h("input", { id: "sd-srv-header", class: "sd-input sd-mono", type: "text", placeholder: "X-Api-Key", maxlength: "40", autocomplete: "off" });
-  header.value = s.auth.header || "";
-  const saved = server && D.tokenSaved(server);
-  const token = h("input", { id: "sd-srv-token", class: "sd-input sd-mono", type: "password", autocomplete: "off", maxlength: "4096", placeholder: saved ? t("studio.server.token.saved") : "" });
-  const headerField = h("div", { class: "sd-field" }, h("label", { for: "sd-srv-header", text: t("studio.server.header") }), header);
-  const tokenField = h("div", { class: "sd-field" }, h("label", { for: "sd-srv-token", text: saved ? t("studio.server.token.replace") : t("studio.server.token") }), token);
-  const sync = () => {
-    headerField.hidden = kind.value !== "header";
-    tokenField.hidden = kind.value === "none";
-  };
-  kind.addEventListener("change", sync);
-  const result = h("div", { class: "sd-listing", "aria-live": "polite" });
-  const drawListing = (info) => {
-    if (!listed) return result.replaceChildren();
-    result.replaceChildren(
-      info && h("p", { class: "sd-check-line is-ok" }, icon("check"), h("span", { text: t("studio.server.connected", { name: info.name || label.value || hostOf(url.value), n: listed.length }) })),
-      h("h3", { class: "sd-sec-title", text: t("studio.server.tools") }),
-      h("ul", { class: "sd-tools sd-tools-read" }, listed.map((x) => h("li", null, h("span", { class: "sd-check-name" }, x.title || x.name,
-        h("span", { class: `sd-badge${x.read_only ? "" : " is-write"}`, text: !x.supported ? t("studio.server.unsupported") : x.read_only ? t("studio.server.readonly") : t("studio.server.write") })),
-        x.description && h("span", { class: "sd-check-desc", text: x.description })))));
-  };
-  const current = () => ({ ...s, url: url.value.trim(), label: label.value.trim() || hostOf(url.value.trim()).slice(0, 40), auth: { kind: kind.value, ...(kind.value === "header" ? { header: header.value.trim() } : {}), ...(s.auth.sealed && !token.value ? { sealed: s.auth.sealed } : {}) } });
-  const connectBtn = button("btn-outline", "retry", t("studio.server.connect"), async () => {
-    connectBtn.disabled = true;
-    connectBtn.querySelector(".btn-label").textContent = t("studio.server.connecting");
-    try {
-      const got = await L.connect(current(), token.value.trim() || null);
-      listed = got.tools || [];
-      sealed = got.sealed || null;
-      if (!label.value.trim() && got.server?.name) label.value = got.server.name.slice(0, 40);
-      drawListing(got.server);
-      saveBtn.disabled = false;
-    } catch (e) {
-      result.replaceChildren(h("p", { class: "sd-check-line is-bad", role: "alert" }, icon("alert"), h("span", { text: errText(e) })));
-    } finally {
-      connectBtn.disabled = false;
-      connectBtn.querySelector(".btn-label").textContent = t("studio.server.connect");
-    }
-  }, { id: "sd-srv-connect" });
-  const saveBtn = button("btn-primary", "check", t("studio.save"), async () => {
-    try {
-      const typed = token.value.trim() || null;
-      await L.saveServer({ ...current(), tools: listed || [] }, typed, sealed);
-      token.value = ""; // the token leaves the page: only « •••• enregistré » from now on
-      dlg.close();
-      view.mode === "edit" ? drawEditor() : drawList();
-    } catch (e) {
-      toast(errText(e), "error");
-    }
-  }, { id: "sd-srv-save", disabled: !listed });
-  const dlg = dialog(server ? s.label : t("studio.server.new"),
-    h("p", { class: "sd-safety" }, icon("shield"), h("span", { text: t("studio.server.safety") })),
-    h("div", { class: "sd-field" }, h("label", { for: "sd-srv-url", text: t("studio.server.url") }), url),
-    h("div", { class: "sd-field" }, h("label", { for: "sd-srv-label", text: t("studio.server.label") }), label),
-    h("div", { class: "sd-field" }, h("label", { for: "sd-srv-auth", text: t("studio.server.auth") }), kind),
-    headerField, tokenField, connectBtn, result,
-    h("div", { class: "modal-actions" },
-      server && button("btn-quiet sd-danger-quiet", "trash", t("studio.server.delete"), async () => {
-        try {
-          await L.removeServer(server.id);
-          if (view.draft) view.draft.mcp = view.draft.mcp.filter((m) => m.server !== server.id);
-          dlg.close();
-          toast(t("studio.server.deleted"), "ok");
-          view.mode === "edit" ? drawEditor() : drawList();
-        } catch (e) {
-          toast(errText(e), "error");
-        }
-      }),
-      saveBtn));
-  dlg.classList.add("sd-dialog-wide");
-  dlg.addEventListener("close", () => (token.value = ""));
-  sync();
-  drawListing(null);
-  (server ? token : url).focus();
-}
-
-// ------------------------------------------------------------------ « Tester »
+// ------------------------------------------------------------------ « Tester »: one node per turn, painted per frame
 
 function tester() {
-  const input = h("textarea", { id: "sd-test-input", class: "sd-test-input", rows: 1, placeholder: t("studio.test.ph"), "aria-label": t("studio.test.ph"), maxlength: "24000" });
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+  const ui = view.ui;
+  ui.input = h("textarea", { id: "sd-test-input", class: "sd-test-input", rows: 1, placeholder: t("studio.test.ph"), "aria-label": t("studio.test.ph"), maxlength: "24000",
+    "aria-keyshortcuts": mac() ? "Meta+Enter" : "Control+Enter" });
+  ui.input.value = view.test.unsent || "";
+  ui.input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       send();
     }
   });
-  input.addEventListener("input", () => {
-    input.style.blockSize = "auto";
-    input.style.blockSize = `${Math.min(input.scrollHeight, 160)}px`;
+  ui.input.addEventListener("input", () => {
+    view.test.unsent = ui.input.value;
+    if (!fieldSizing) {
+      ui.input.style.blockSize = "auto";
+      ui.input.style.blockSize = `${Math.min(ui.input.scrollHeight, 160)}px`;
+    }
   });
+  ui.sendBtn = h("button", { id: "sd-test-send", class: "btn btn-primary btn-icon sd-test-send", type: "submit", "aria-label": t("studio.test.send"), title: t("studio.test.send") }, icon("send"));
+  ui.log = h("div", { id: "sd-test-log", class: "sd-test-log", role: "log", "aria-label": t("studio.test.log"), tabindex: "0" });
+  ui.log.addEventListener("scroll", () => {
+    const near = nearBottom();
+    if (near !== !ui.jump.hidden) return;
+    ui.jump.hidden = near;
+  }, { passive: true });
+  ui.jump = h("button", { class: "sd-jump", id: "sd-test-jump", type: "button", hidden: true, onclick: () => stickBottom(true) }, icon("down"), h("span", { text: t("studio.test.latest") }));
+  ui.stale = h("button", { class: "sd-stale", id: "sd-test-stale", type: "button", hidden: true, onclick: rerunLast }, icon("retry"), h("span", { text: t("studio.test.stale") }));
+  ui.testStatus = h("p", { class: "sr-only", id: "sd-test-status", "aria-live": "polite" });
+  const reset = button("btn-quiet btn-icon btn-small", "trash", t("studio.test.reset"), clearTest, { id: "sd-test-reset", "aria-keyshortcuts": mac() ? "Meta+Shift+K" : "Control+Shift+K", title: `${t("studio.test.reset")} (${mac() ? "⌘" : "Ctrl+"}⇧K)` });
   return [
-    h("div", { class: "sd-test-head" }, h("h4", { class: "sd-sec-title", text: t("studio.test.title") }),
-      button("btn-quiet btn-small", "retry", t("studio.test.reset"), () => {
-        view.test.controller?.abort();
-        view.test = { agentKey: view.key, turns: [], busy: false, cid: null };
-        drawTest();
-      }, { id: "sd-test-reset" })),
-    h("div", { id: "sd-test-log", class: "sd-test-log", "aria-live": "polite" }),
-    h("form", { class: "sd-test-form", onsubmit: (e) => (e.preventDefault(), send()) }, input,
-      h("button", { id: "sd-test-send", class: "btn btn-primary btn-icon sd-test-send", type: "submit", "aria-label": t("studio.test.send"), title: t("studio.test.send") }, icon("send"))),
+    h("div", { class: "sd-test-head" }, h("h4", { class: "sr-only", text: t("studio.test.title") }), h("span", { class: "sd-test-label", text: t("studio.test.preview") }), reset),
+    h("div", { class: "sd-test-body" }, ui.log, ui.jump),
+    ui.testStatus,
+    ui.stale,
+    h("form", { class: "sd-test-form", onsubmit: (e) => (e.preventDefault(), view.test.busy ? stop() : send()) }, ui.input, ui.sendBtn),
   ];
 }
 
-function drawTest() {
-  const log = $("sd-test-log");
-  if (!log) return;
-  const tt = view.test;
-  if (!tt.turns.length) {
-    log.replaceChildren(h("div", { class: "sd-test-empty" }, tile(view.draft, "sd-tile-l"), h("p", { text: t("studio.test.empty") }),
-      view.draft.starters.filter(Boolean).length > 0 && h("ul", { class: "sd-hello-starters" },
-        view.draft.starters.filter(Boolean).map((s) => h("li", null, h("button", { class: "sd-starter", type: "button", onclick: () => send(s) }, h("span", { text: s }), icon("send")))))));
-  } else {
-    log.replaceChildren(...tt.turns.map((turn) => (turn.role === "user" ? h("div", { class: "sd-msg sd-msg-user", text: turn.content }) : assistantBlock(turn))));
-    log.scrollTop = log.scrollHeight;
-  }
-  const btn = $("sd-test-send");
-  if (btn) btn.disabled = tt.busy;
+const nearBottom = () => {
+  const log = view.ui?.log;
+  return !log || log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+};
+function stickBottom(force = false) {
+  const ui = view.ui;
+  if (!ui) return;
+  if (force || ui.stuck !== false) ui.log.scrollTop = ui.log.scrollHeight;
+  ui.jump.hidden = true;
 }
 
-function assistantBlock(turn) {
-  const body = h("div", { class: "sd-msg-body markdown" });
-  body.innerHTML = renderMarkdown(turn.text || "");
-  const steps = turn.steps.length
-    ? h("ul", { class: "sd-steps" }, turn.steps.map((s) => h("li", { class: `sd-step is-${s.status}` }, icon(s.status === "done" ? "check" : s.status === "error" || s.status === "denied" ? "ban" : "tool"),
-        h("span", { text: s.info?.studio?.label || toolLabel(s.tool) }), (s.flags || []).includes("possible_injection") && h("span", { class: "sd-badge is-write", text: "!" }))))
-    : null;
-  return h("div", { class: "sd-msg sd-msg-bot" },
-    h("div", { class: "sd-msg-by" }, tile(view.draft, "sd-tile-s"), h("span", { text: view.draft.name || t("studio.untitled") })),
-    turn.skills?.length > 0 && h("p", { class: "sd-msg-note" }, icon("markdown"), h("span", { text: t("studio.test.skills", { names: turn.skills.join(", ") }) })),
-    turn.unavailable?.length > 0 && h("p", { class: "sd-msg-note is-bad" }, icon("alert"), h("span", { text: t("studio.test.unavailable", { names: turn.unavailable.join(", ") }) })),
-    steps,
-    body,
-    turn.confirm && h("div", { class: "sd-confirm", role: "group", "aria-label": t("studio.test.confirm", { label: turn.confirm.label }) },
-      h("p", null, icon("shield"), h("span", { text: t("studio.test.confirm", { label: turn.confirm.label }) })),
-      turn.confirm.reason && h("p", { class: "sd-hint", text: turn.confirm.reason }),
-      h("div", { class: "sd-confirm-actions" },
-        button("btn-outline btn-small", null, t("studio.test.deny"), () => decide(turn, false), { "data-sd-deny": "1" }),
-        button("btn-primary btn-small", null, t("studio.test.allow"), () => decide(turn, true), { "data-sd-allow": "1" }))),
-    turn.error && h("p", { class: "sd-msg-note is-bad", role: "alert" }, icon("alert"), h("span", { text: t("studio.test.error", { message: turn.error }) })),
-  );
+function clearTest() {
+  view.test.controller?.abort();
+  const fresh = { agentKey: view.key, turns: [], busy: false, cid: null, controller: null, sig: "", unsent: view.ui?.input.value || "" };
+  tests.set(view.key, fresh);
+  view.test = fresh;
+  paintTests(true);
+  view.ui?.input.focus();
+}
+
+function stop() {
+  view.test.controller?.abort();
+}
+
+/** Every turn's node (once), the empty state, the send / stop button. ``rebuild``: a new log (workspace drawn). */
+function paintTests(rebuild = false) {
+  const ui = view.ui;
+  if (!ui) return;
+  const tt = view.test;
+  if (rebuild) {
+    ui.log.replaceChildren();
+    ui.emptyKey = "";
+    for (const turn of tt.turns) turn.el = null;
+  }
+  if (!tt.turns.length) paintEmpty(true);
+  else {
+    ui.log.querySelector(".sd-test-empty")?.remove();
+    ui.emptyKey = "";
+    for (const turn of tt.turns) paintTurn(turn);
+    stickBottom(true);
+  }
+  paintBusy();
+}
+
+function paintBusy() {
+  const ui = view.ui;
+  if (!ui) return;
+  const on = !!view.test.busy;
+  if (ui.sendBtn.classList.contains("is-stop") === on) return;
+  ui.sendBtn.classList.toggle("is-stop", on);
+  ui.sendBtn.replaceChildren(icon(on ? "stop" : "send"));
+  const label = on ? t("studio.test.stop") : t("studio.test.send");
+  ui.sendBtn.setAttribute("aria-label", label);
+  ui.sendBtn.title = on ? label : `${label} (↵ · ${mod("↵")})`;
+}
+
+/** The empty Tester: the agent's tile, one line, its starters first. Rebuilt only when they change. */
+function paintEmpty(force = false) {
+  const ui = view.ui;
+  if (!ui || view.test.turns.length) return;
+  const a = view.draft;
+  const starters = a.starters.map((s) => s.trim()).filter(Boolean);
+  const key = JSON.stringify([D.initial(a.name), a.color, starters]);
+  if (!force && ui.emptyKey === key) return;
+  ui.emptyKey = key;
+  const box = h("div", { class: "sd-test-empty" },
+    starters.length > 0 && h("ul", { class: "sd-hello-starters sd-test-starters" }, starters.map((s) => h("li", null, h("button", { class: "sd-starter", type: "button", onclick: () => send(s) }, h("span", { text: s }), icon("send"))))),
+    h("p", { class: "sd-test-hint" }, tile(a, "sd-tile-s"), h("span", { text: t("studio.test.empty") })));
+  const old = ui.log.querySelector(".sd-test-empty");
+  if (old) old.replaceWith(box);
+  else ui.log.replaceChildren(box);
+}
+
+const testSig = () => JSON.stringify(D.cleanAgent(view.draft));
+function paintStale() {
+  const ui = view.ui;
+  if (!ui) return;
+  const tt = view.test;
+  const show = !tt.busy && tt.turns.length > 0 && !!tt.sig && testSig() !== tt.sig;
+  if (ui.stale.hidden === !show) return;
+  ui.stale.hidden = !show;
+}
+
+function rerunLast() {
+  const tt = view.test;
+  const lastUser = [...tt.turns].reverse().find((x) => x.role === "user");
+  if (!lastUser || tt.busy) return;
+  send(lastUser.content);
 }
 
 function history() {
@@ -695,18 +1631,178 @@ function history() {
 }
 
 function send(text) {
-  const input = $("sd-test-input");
-  const words = String(text ?? input?.value ?? "").trim();
+  const ui = view.ui;
+  const words = String(text ?? ui?.input.value ?? "").trim();
   if (!words || view.test.busy) return;
-  if (input) (input.value = ""), (input.style.blockSize = "auto");
-  view.test.turns.push({ role: "user", content: words });
+  if (ui && text === undefined) {
+    ui.input.value = "";
+    view.test.unsent = "";
+    if (!fieldSizing) ui.input.style.blockSize = "auto";
+  }
+  if (narrow() && view.pane !== "test") setPane("test");
+  const turn = { role: "user", content: words };
+  view.test.turns.push(turn);
+  if (ui) {
+    ui.log.querySelector(".sd-test-empty")?.remove();
+    paintTurn(turn);
+  }
   run(history());
 }
 
 function decide(turn, allow) {
   const token = turn.confirm?.token;
   turn.confirm = null;
+  turn.dirty = true;
   run(turn.messages, { [allow ? "approved" : "denied"]: [token] }, turn);
+}
+
+/** Paint a turn now (its node made once); a streaming turn is painted at most once per frame (``paintSoon``). */
+function paintSoon(turn) {
+  if (turn.raf) return;
+  turn.raf = requestAnimationFrame(() => {
+    turn.raf = 0;
+    paintTurn(turn);
+  });
+}
+
+function paintTurn(turn) {
+  const ui = view.ui;
+  if (!ui || !view.test.turns.includes(turn)) return;
+  const stick = nearBottom();
+  if (!turn.el || !turn.el.root.isConnected) {
+    if (turn.role === "user") {
+      turn.el = { root: h("div", { class: "sd-msg sd-msg-user", text: turn.content }) };
+    } else {
+      const by = h("div", { class: "sd-msg-by" }, tile(view.draft, "sd-tile-s"), h("span", { text: view.draft.name || t("studio.untitled") }));
+      const el = { notes: h("div", { class: "sd-msg-notes" }), steps: h("div", { class: "sd-steps-box" }), think: h("div", { class: "sd-think", role: "status" }),
+        body: h("div", { class: "sd-msg-body markdown" }), confirm: h("div", { class: "sd-confirm-box" }), tail: h("div", { class: "sd-msg-tail" }), stable: null, live: null };
+      el.root = h("div", { class: "sd-msg sd-msg-bot" }, by, el.notes, el.steps, el.think, el.body, el.confirm, el.tail);
+      turn.el = el;
+      turn.keys = {};
+    }
+    ui.log.append(turn.el.root);
+  }
+  if (turn.role === "assistant") paintAssistant(turn);
+  if (stick) stickBottom(true);
+  else if (view.test.busy) ui.jump.hidden = false;
+}
+
+function paintAssistant(turn) {
+  const el = turn.el;
+  const k = turn.keys;
+  const notesKey = JSON.stringify([turn.skills, turn.unavailable]);
+  if (k.notes !== notesKey) {
+    k.notes = notesKey;
+    el.notes.replaceChildren(...[
+      turn.skills?.length > 0 && h("p", { class: "sd-msg-note" }, icon("markdown"), h("span", { text: t("studio.test.skills", { names: turn.skills.join(", ") }) })),
+      turn.unavailable?.length > 0 && h("p", { class: "sd-msg-note is-bad" }, icon("alert"), h("span", { text: t("studio.test.unavailable", { names: turn.unavailable.join(", ") }) })),
+    ].filter(Boolean));
+  }
+  const stepsKey = JSON.stringify(turn.steps.map((s) => [s.index, s.status, s.seconds, (s.flags || []).length]));
+  if (k.steps !== stepsKey) {
+    k.steps = stepsKey;
+    el.steps.replaceChildren(turn.steps.length ? h("ul", { class: "sd-steps" }, turn.steps.map(stepCard)) : "");
+  }
+  const thinking = !turn.done && !turn.error && !turn.stopped && !turn.text && !turn.confirm && !turn.steps.some((s) => s.status === "running");
+  if (k.think !== thinking) {
+    k.think = thinking;
+    el.think.replaceChildren(...(thinking ? [h("span", { class: "sd-dots", "aria-hidden": "true" }, h("i"), h("i"), h("i")), h("span", { class: "sd-think-text", text: t("studio.test.thinking", { name: view.draft.name || t("studio.untitled") }) })] : []));
+  }
+  paintBody(turn);
+  const confirmKey = turn.confirm ? turn.confirm.token : "";
+  if (k.confirm !== confirmKey) {
+    k.confirm = confirmKey;
+    el.confirm.replaceChildren(turn.confirm ? h("div", { class: "sd-confirm", role: "group", "aria-label": t("studio.test.confirm", { label: turn.confirm.label }) },
+      h("p", null, icon("shield"), h("span", { text: t("studio.test.confirm", { label: turn.confirm.label }) })),
+      turn.confirm.reason && h("p", { class: "sd-hint", text: turn.confirm.reason }),
+      h("div", { class: "sd-confirm-actions" },
+        button("btn-outline btn-small", null, t("studio.test.deny"), () => decide(turn, false), { "data-sd-deny": "1" }),
+        button("btn-primary btn-small", null, t("studio.test.allow"), () => decide(turn, true), { "data-sd-allow": "1" }))) : "");
+    if (turn.confirm) el.confirm.querySelector("[data-sd-allow]")?.focus({ preventScroll: true });
+  }
+  const tailKey = `${turn.done}|${turn.error || ""}|${turn.stopped || ""}`;
+  if (k.tail !== tailKey) {
+    k.tail = tailKey;
+    el.tail.replaceChildren(
+      turn.error ? h("p", { class: "sd-msg-note is-bad", role: "alert" }, icon("alert"), h("span", { text: t("studio.test.error", { message: turn.error }) })) : "",
+      turn.stopped ? h("p", { class: "sd-msg-note", text: t("studio.test.stopped") }) : "",
+      turn.done && turn.text ? h("div", { class: "sd-msg-actions" },
+        button("btn-quiet btn-icon btn-small", "copy", t("studio.test.copy"), () => copyAnswer(turn)),
+        button("btn-quiet btn-icon btn-small", "retry", t("studio.test.regen"), () => regenerate(turn))) : "");
+  }
+}
+
+/** Markdown while streaming: the finished blocks once (appended), only the last block again on each frame; one full
+ *  render at the end. A block ends at a blank line outside a code fence. */
+function paintBody(turn) {
+  const el = turn.el;
+  const text = turn.text || "";
+  if (turn.done || turn.error || turn.stopped) {
+    if (turn.keys.final === text) return;
+    turn.keys.final = text;
+    el.stable = el.live = null;
+    turn.cut = 0;
+    el.body.innerHTML = renderMarkdown(text);
+    return;
+  }
+  if (!el.stable) {
+    el.stable = h("div", { class: "sd-md-stable" });
+    el.live = h("div", { class: "sd-md-live" });
+    el.body.replaceChildren(el.stable, el.live);
+    turn.cut = 0;
+    turn.keys.live = "";
+  }
+  if (text.length < turn.cut) {
+    el.stable.replaceChildren();
+    turn.cut = 0;
+  }
+  let cut = text.lastIndexOf("\n\n");
+  while (cut > turn.cut && (text.slice(0, cut).match(/^```/gm) || []).length % 2 === 1) cut = text.lastIndexOf("\n\n", cut - 1);
+  if (cut > turn.cut) {
+    el.stable.insertAdjacentHTML("beforeend", renderMarkdown(text.slice(turn.cut, cut)));
+    turn.cut = cut;
+  }
+  const rest = text.slice(turn.cut);
+  if (turn.keys.live !== rest) {
+    turn.keys.live = rest;
+    el.live.innerHTML = renderMarkdown(rest);
+  }
+}
+
+/** A tool step as in the chat: label, status, duration; unfolded, its arguments, its result and where it ran. */
+function stepCard(s) {
+  const label = s.info?.studio?.label || toolLabel(s.tool);
+  const args = Object.entries(s.arguments || {}).slice(0, 8);
+  const secs = s.seconds ? `${s.seconds.toLocaleString(locale(), { maximumFractionDigits: 1 })} s` : "";
+  return h("li", { class: `sd-step is-${s.status}` },
+    h("details", { class: "sd-step-card" },
+      h("summary", null, s.status === "running" ? h("span", { class: "spinner sd-step-spin", "aria-hidden": "true" }) : icon(s.status === "done" ? "check" : s.status === "error" || s.status === "denied" ? "ban" : "tool"),
+        h("span", { class: "sd-step-label", text: label }), (s.flags || []).includes("possible_injection") && h("span", { class: "sd-badge is-write", text: t("studio.test.flagged") }),
+        secs && h("span", { class: "sd-step-time num", text: secs })),
+      h("div", { class: "sd-step-body" },
+        args.length > 0 && h("dl", { class: "sd-step-args" }, args.flatMap(([key, v]) => [h("dt", { text: key }), h("dd", { text: typeof v === "string" ? v.slice(0, 300) : JSON.stringify(v).slice(0, 300) })])),
+        s.summary && h("p", { class: "sd-hint", text: s.summary }),
+        s.preview && h("pre", { class: "sd-step-preview", text: String(s.preview).slice(0, 300) }),
+        h("p", { class: "sd-step-source" }, icon(s.info?.studio?.server ? "tool" : "shield"),
+          h("span", { text: s.info?.studio?.server ? t("studio.test.source.mcp", { name: s.info.studio.server }) : t("studio.test.source.bird") })))));
+}
+
+async function copyAnswer(turn) {
+  try {
+    await navigator.clipboard.writeText(turn.text);
+    note(t("studio.test.copied"), "ok");
+  } catch {
+    note(t("studio.err.generic"), "error");
+  }
+}
+
+function regenerate(turn) {
+  const tt = view.test;
+  if (tt.busy) return;
+  const i = tt.turns.indexOf(turn);
+  if (i < 0) return;
+  for (const x of tt.turns.splice(i)) x.el?.root?.remove();
+  run(history());
 }
 
 async function run(messages, extra = {}, resumeTurn = null) {
@@ -714,8 +1810,14 @@ async function run(messages, extra = {}, resumeTurn = null) {
   tt.cid ||= crypto.randomUUID?.() || "00000000-0000-4000-8000-000000000000";
   const turn = resumeTurn || { role: "assistant", text: "", steps: [], done: false, messages };
   if (!resumeTurn) tt.turns.push(turn);
+  turn.done = false;
+  turn.error = null;
+  turn.stopped = false;
   tt.busy = true;
-  drawTest();
+  tt.sig = testSig();
+  paintTurn(turn); // the thinking dots at once, before any byte
+  paintBusy();
+  paintStale();
   const controller = new AbortController();
   tt.controller = controller;
   const body = { messages, lang: lang(), conv_lang: lang(), conversation_id: tt.cid, agent: "off", studio: L.payload(view.draft), ...extra };
@@ -739,14 +1841,26 @@ async function run(messages, extra = {}, resumeTurn = null) {
       const got = D.sseFrames(buf + decoder.decode(value, { stream: true }));
       buf = got.rest;
       for (const ev of got.events) apply(turn, ev);
-      drawTest();
+      if (got.events.length) paintSoon(turn);
     }
+    for (const ev of D.sseFlush(buf + decoder.decode())) apply(turn, ev); // a last frame without its blank line
   } catch (e) {
-    if (!controller.signal.aborted) turn.error = e?.message || String(e);
+    if (controller.signal.aborted) turn.stopped = !turn.confirm;
+    else turn.error = e?.message || String(e);
   } finally {
+    if (tt.controller === controller) tt.controller = null;
     tt.busy = false;
     if (!turn.confirm) turn.done = !turn.error;
-    drawTest();
+    if (turn.raf) {
+      cancelAnimationFrame(turn.raf);
+      turn.raf = 0;
+    }
+    if (view.test === tt) {
+      paintTurn(turn);
+      paintBusy();
+      paintStale();
+      setText(view.ui?.testStatus, turn.error ? t("studio.test.error", { message: turn.error }) : turn.confirm ? t("studio.test.confirm", { label: turn.confirm.label }) : t("studio.test.done"));
+    }
   }
 }
 
@@ -771,6 +1885,7 @@ function apply(turn, ev) {
       const i = turn.steps.findIndex((s) => s.index === ev.index);
       if (i >= 0) turn.steps[i] = ev;
       else turn.steps.push(ev);
+      paintTurn(turn); // a step chip shows at once
       break;
     }
     case "confirm":
@@ -785,3 +1900,31 @@ function apply(turn, ev) {
     default:
   }
 }
+
+// ------------------------------------------------------------------ keyboard
+
+document.addEventListener("keydown", (e) => {
+  if (view.mode !== "edit" || !view.ui || e.isComposing || $("view-studio")?.hidden || document.querySelector("dialog[open]")) return;
+  const cmd = e.metaKey || e.ctrlKey;
+  const k = e.key.toLowerCase();
+  if (cmd && !e.shiftKey && k === "s") {
+    e.preventDefault();
+    publish();
+  } else if (cmd && k === "enter") {
+    e.preventDefault();
+    const typed = view.ui.input.value.trim();
+    if (typed) send();
+    else {
+      const first = view.draft.starters.find((s) => s.trim());
+      if (narrow()) setPane("test");
+      view.ui.input.focus();
+      if (!typed && first && !view.test.turns.length) send(first);
+    }
+  } else if (cmd && e.shiftKey && k === "k") {
+    e.preventDefault();
+    clearTest();
+  } else if (e.altKey && (e.key === "1" || e.key === "2" || e.code === "Digit1" || e.code === "Digit2")) {
+    e.preventDefault();
+    setPane(e.key === "1" || e.code === "Digit1" ? "edit" : "test", true);
+  }
+});

@@ -46,6 +46,16 @@ Tout vit en jetons dans `:root` en tête de `birds/web/static/app.css` ; les feu
   grise neutre (rayon 20).
 - **Suites proposées** (`.chips-row .mchip`) : arrondi doux, trait à 3:1 neutre, sans glyphe « ↳ ».
 - **Toasts et dialogues** : encre pleine, rayon 12 ; dialogues rayon 16, titre display 20 px.
+- **Interrupteur** (`.switch` > `.switch-track` > `.switch-thumb`, `role="switch"`, `aria-checked`) : piste 36×20,
+  `--control-line` éteint (3:1 sur la page), `--accent` allumé, pouce de 16 px qui glisse en `transform`
+  (`--dur-1 --ease`), anneau `:focus-visible`, state layers `--hover` / `--pressed` autour de la piste, 44 px à
+  toucher (`::before`), `forced-colors` (`CanvasText` / `Highlight`). Sa ligne entière peut être l'étiquette (cartes
+  d'outils du Studio : un clic n'importe où sur la carte bascule).
+- **Pop-over** (menu de l'agent dans la zone de saisie, ⋯ et couleur du Studio) : attribut `popover` (couche du
+  dessus, jamais rogné par un conteneur qui défile), placé depuis le `getBoundingClientRect()` du déclencheur et
+  borné à 16 px de l'écran, ouvert vers le haut puis retourné s'il manque la place ; feuille du bas sous 560 px.
+  Un seul `AbortController` pour ses écouteurs (Échap, clic dehors, redimensionnement) ; rôles `menuitem` /
+  `menuitemradio`, flèches, Début et Fin ; le focus revient au déclencheur.
 
 ### Mesures (02/12/2026, serveur de démo)
 

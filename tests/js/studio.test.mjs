@@ -5,21 +5,25 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import * as D from "../../birds/web/static/studio-data.js";
+import { CHIP_STRINGS } from "../../birds/web/static/studio-chip-i18n.js";
 import { STUDIO_STRINGS } from "../../birds/web/static/studio-i18n.js";
+import * as TPL from "../../birds/web/static/studio-templates.js";
 
 const SKILL = "---\nname: compte-rendu\ndescription: Rédige un compte rendu de réunion structuré.\n---\n# Compte rendu\nDécisions, actions.";
 let seed = 1;
 const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 
 test("strings: same keys in French and English, none empty, all under studio.*", () => {
-  const fr = Object.keys(STUDIO_STRINGS.fr).sort();
-  const en = Object.keys(STUDIO_STRINGS.en).sort();
-  assert.deepEqual(fr, en);
-  for (const lang of ["fr", "en"])
-    for (const [k, v] of Object.entries(STUDIO_STRINGS[lang])) {
-      assert.ok(k.startsWith("studio."), k);
-      assert.ok(v.trim(), `${lang} ${k}`);
-    }
+  for (const dict of [STUDIO_STRINGS, CHIP_STRINGS]) {
+    assert.deepEqual(Object.keys(dict.fr).sort(), Object.keys(dict.en).sort());
+    for (const lang of ["fr", "en"])
+      for (const [k, v] of Object.entries(dict[lang])) {
+        assert.ok(k.startsWith("studio."), k);
+        assert.ok(v.trim(), `${lang} ${k}`);
+      }
+  }
+  // the chat's few strings and the page's are two dictionaries, never the same key twice
+  assert.deepEqual(Object.keys(CHIP_STRINGS.fr).filter((k) => k in STUDIO_STRINGS.fr), []);
   // every skill error code of the server has a sentence
   for (const code of ["too_large", "no_frontmatter", "no_name", "bad_name", "no_description", "long_description", "empty_body", "control", "template", "bad_yaml"])
     assert.ok(STUDIO_STRINGS.fr[`studio.skill.${code}`], code);
@@ -130,4 +134,101 @@ test("SSE frames: events, heartbeats skipped, the unfinished rest kept", () => {
   assert.deepEqual(D.sseFrames(got.rest + 'ta"}\n\n').events, [{ type: "delta" }]);
   assert.equal(D.ago(0, 30_000, "fr"), "à l'instant");
   assert.equal(D.ago(0, 3 * 3600_000, "en"), "3 h ago");
+});
+
+test("file names: accents dropped, never « re-unions »", () => {
+  assert.equal(D.slugify("Assistant réunions"), "assistant-reunions");
+  assert.equal(D.slugify("  Café — été 2027 "), "cafe-ete-2027");
+  assert.equal(D.slugify("Ça"), "ca");
+  assert.equal(D.slugify("!!!"), "");
+});
+
+test("SSE: a last frame without its blank line is read at the end of the stream", () => {
+  const got = D.sseFrames('data: {"type":"delta","content":"a"}\n\ndata: {"type":"done"}');
+  assert.deepEqual(got.events, [{ type: "delta", content: "a" }]);
+  assert.deepEqual(D.sseFlush(got.rest), [{ type: "done" }]);
+  assert.deepEqual(D.sseFlush(""), []);
+});
+
+test("dirty, field by field: what the person sees as a change, nothing else", () => {
+  const base = D.cleanAgent({ id: "agent-000001", name: "A", instructions: "x", starters: ["un"], tools: ["web_search", "read_page"] });
+  assert.deepEqual(D.changedFields({ ...base, name: " A  ", starters: ["un", ""], tools: ["read_page", "web_search"] }, base), []);
+  assert.deepEqual(D.changedFields({ ...base, instructions: "y" }, base), ["instructions"]);
+  assert.deepEqual(D.changedFields({ ...base, mcp: [{ server: "srv-000001", tools: ["a"] }] }, base), ["mcp"]);
+  assert.deepEqual(D.changedFields(base, null), ["new"]);
+});
+
+test("version summary and the instructions diff", () => {
+  const v1 = D.cleanAgent({ id: "agent-000001", name: "A", instructions: "Réponds court.", starters: ["un"], tools: ["web_search"] });
+  const v2 = { ...v1, instructions: "Réponds court.\nCite la source.", starters: ["un", "deux"], tools: ["web_search", "make_chart"] };
+  assert.deepEqual(D.versionSummary(v1, v2), [{ code: "instructions" }, { code: "starters", n: 1 }, { code: "tools", on: ["charts"], off: [] }]);
+  assert.deepEqual(D.versionSummary(null, v1), [{ code: "created" }]);
+  assert.deepEqual(D.versionSummary(v1, v1), [{ code: "same" }]);
+  assert.deepEqual(D.lineDiff("a\nb", "a\nc").map((x) => x.op + x.text), ["=a", "-b", "+c"]);
+});
+
+test("drafts: written as typed, read back, gone after 30 days, 20 at most", () => {
+  const a = { ...D.emptyAgent(D.DEFAULT_TOOLS, rand), name: "Brouillon ", instructions: "Réponds " };
+  let map = D.putDraft({}, a, 2, 1000);
+  const got = D.readDraft(map, a.id, 2000);
+  assert.equal(got.agent.name, "Brouillon "); // the caret stays: not trimmed
+  assert.equal(got.base, 2);
+  assert.equal(D.readDraft(map, a.id, 1000 + 31 * 86400_000), null);
+  for (let i = 0; i < 25; i += 1) map = D.putDraft(map, { ...a, id: `agent-${String(i).padStart(6, "0")}` }, 0, 2000 + i);
+  assert.equal(Object.keys(map).length, D.DRAFT_MAX);
+  assert.ok(map["agent-000024"] && !map["agent-000000"]);
+});
+
+test("browser storage: a full storage is said, never « enregistré »; history under its own key", async () => {
+  const data = {};
+  let room = 6000;
+  globalThis.localStorage = {
+    getItem: (k) => data[k] ?? null,
+    setItem: (k, v) => {
+      const size = Object.entries({ ...data, [k]: String(v) }).reduce((n, [x, y]) => n + x.length + y.length, 0);
+      if (size > room) throw new Error("QuotaExceededError");
+      data[k] = String(v);
+    },
+    removeItem: (k) => delete data[k],
+    key: () => null,
+    get length() {
+      return Object.keys(data).length;
+    },
+  };
+  globalThis.sessionStorage = { getItem: () => null, setItem: () => {} };
+  const L = await import("../../birds/web/static/studio-lib.js");
+  L.lib.storage = "browser";
+  const a = { ...D.emptyAgent(D.DEFAULT_TOOLS, rand), name: "Petit", instructions: "court" };
+  const saved = await L.saveAgent(a);
+  assert.equal(saved.version, 1);
+  assert.ok(!data["bird.studio.v1"].includes('"spec"'), "the agents' key holds no history");
+  assert.equal(JSON.parse(data["bird.studio.v1.hist"])[a.id].length, 1);
+  assert.equal((await L.versions(a.id))[0].version, 1);
+  await assert.rejects(L.saveAgent({ ...a, instructions: "x".repeat(7000) }), (e) => e.code === "quota");
+  assert.equal(L.findAgent(a.id).instructions, "court"); // nothing changed in the page either
+  room = 1e9;
+  assert.equal((await L.saveAgent({ ...a, instructions: "x".repeat(7000) })).version, 2);
+});
+
+test("templates: valid agents, FR and EN, tools limited to the deployment", () => {
+  for (const tpl of TPL.TEMPLATES)
+    for (const lang of ["fr", "en"]) {
+      const a = TPL.templateAgent(tpl.key, lang, null, rand);
+      assert.deepEqual(D.agentProblems(a), [], `${tpl.key} ${lang}`);
+      assert.deepEqual(D.cleanAgent(a).tools.sort(), [...a.tools].sort());
+      assert.equal(a.starters.length, 3);
+      assert.ok(!/GPU|carte graphique|graphics card/i.test(JSON.stringify(a)));
+    }
+  assert.deepEqual(TPL.templateAgent("watch", "fr", ["web_search"]).tools, ["web_search"]);
+  assert.ok(TPL.templatesFor(["draft_email"]).every((x) => x.tools.includes("draft_email")));
+  assert.ok(D.parseSkill(D.skillFromForm(TPL.TEMPLATES[0].skill.fr)).ok);
+});
+
+test("the skill form makes a SKILL.md the parser accepts, and reads it back", () => {
+  const form = { title: "Compte rendu de réunion", when: "Rédiger un compte rendu à partir de notes.", method: "1. Décisions\n2. Actions" };
+  const got = D.parseSkill(D.skillFromForm(form));
+  assert.equal(got.ok, true);
+  assert.equal(got.skill.name, "compte-rendu-de-reunion");
+  assert.deepEqual(D.skillToForm(got.skill), form);
+  assert.equal(D.parseSkill(D.skillFromForm({ title: "x", when: "", method: "y" })).code, "no_description");
 });
