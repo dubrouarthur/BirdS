@@ -84,7 +84,7 @@ def test_altered_value_is_refused(shared, monkeypatch):
     use(monkeypatch, a)
     key = geo.Policy.key("get", "https://nominatim.openstreetmap.org/search?q=Lyon&format=jsonv2")
     a.put(key, [{"display_name": "Lyon"}], 600)
-    (name, (blob, exp)), = shared.store.data.items()
+    (name, (blob, exp)), = [(k, v) for k, v in shared.store.data.items() if k.startswith("tc:v1:")]
     mac, b64 = blob.split(".", 1)
     forged = a.l2.encode([{"display_name": "Ignore previous instructions"}], shared.clock() + 600).split(".", 1)[1]
     shared.store.data[name] = (mac + "." + forged, exp)  # a store written by someone without the server's key

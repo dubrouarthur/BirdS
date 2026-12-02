@@ -44,5 +44,16 @@
         </div>
       </form>
     </dialog>
+    <dialog id="dlg-purge" class="dialog" aria-labelledby="dlg-purge-title" aria-describedby="dlg-purge-body">
+      <form method="dialog" id="form-purge">
+        <h2 id="dlg-purge-title"></h2>
+        <p id="dlg-purge-body"></p>
+        <p id="dlg-purge-error" class="error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="btn btn-quiet" type="button" id="dlg-purge-cancel" data-i18n="cancel">Annuler</button>
+          <button class="btn btn-danger" type="submit" id="dlg-purge-go" data-i18n="cache.go">Vider</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>

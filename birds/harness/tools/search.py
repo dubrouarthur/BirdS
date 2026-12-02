@@ -30,6 +30,7 @@ import threading
 from concurrent.futures import TimeoutError as FuturesTimeout
 from datetime import UTC
 
+from birds.harness import cachepolicy
 from birds.harness.tools import search_rank as R
 from birds.harness.tools.search_budget import (
     BREAKERS,
@@ -37,6 +38,7 @@ from birds.harness.tools.search_budget import (
     CACHE_TTL_DAY_S,
     CACHE_TTL_S,
     CACHE_TTL_WEAK_S,
+    NEWS_TTL_S,
     POOL_SHARE,
     RESERVE_S,
     STATS,
@@ -782,7 +784,7 @@ class WikipediaBackend:
             err = wikimedia.error_for(status, next((w for w in waits if w), None))
             raise SearchError(err.code, f"{self.label_for(lang)}: {err}", err.retry_after, tried=extra or None)
         if found:
-            geo.POLICY.put(key, {"rows": found, "via": via}, CACHE_TTL)
+            geo.POLICY.put(key, {"rows": found, "via": via}, cachepolicy.ttl("encyclopedia", CACHE_TTL))
         return found, {"backend": self.name, "label": self._label(lang, via), **({"via": via} if via != "action" else {}),
                        **({"tried": extra} if extra else {})}  # fmt: skip
 
@@ -1130,7 +1132,7 @@ class FallbackSearch:
         recency = _recency(recency)
         key = self._cache_key(query, n, lang, recency) if self.cache else None
         if key:
-            hit = CACHE.get(key)
+            hit = CACHE.get(key, recency=recency)
             if hit is not None:
                 STATS.count("cache_hit")
                 return [dict(x) for x in hit[0]], dict(hit[1], cached=True)
@@ -1185,7 +1187,8 @@ class FallbackSearch:
             info["tried"] = tried
             if key and results:  # a fallback or a merge of weak answers: kept 60 s, the first engine may be back
                 weak = bool(info.get("fallback_from") or info.get("merged"))
-                ttl = CACHE_TTL_WEAK_S if weak else CACHE_TTL_DAY_S if recency == "day" else CACHE_TTL_S
+                life = cachepolicy.ttl("search", CACHE_TTL_S)
+                ttl = min(life or 0, CACHE_TTL_WEAK_S if weak else CACHE_TTL_DAY_S if recency == "day" else life or 0)
                 CACHE.put(key, (results, {k: v for k, v in info.items() if k not in ("tried", "fallback_from",
                                                                                       "fallback_code")}), ttl)  # fmt: skip
             _log_call(info, results, deadline)
@@ -1324,6 +1327,14 @@ def news(search, query: str, n: int, lang: str | None = None) -> tuple[list[dict
     search (SearXNG « news », Brave News). ``code``: '' (found), « empty » (asked, nothing in the past day),
     « unavailable » (every news backend failed), « none » (no backend of this deployment searches news)."""
     code = "none"
+    key = None
+    if getattr(search, "cache", False):  # the chain make_search built (never a test's bare backend)
+        key = CACHE.key("news", [getattr(b, "name", "") for b in chain(search)], " ".join(R.fold(query).split()),
+                        lang or "", n)  # fmt: skip
+    hit = CACHE.get(key, kind="news") if key else None
+    if hit is not None:
+        STATS.count("news_cache_hit")
+        return [dict(x) for x in hit[0]], hit[1], ""
     for b in chain(search):
         fn = getattr(b, "news", None)
         if not callable(fn):
@@ -1334,6 +1345,11 @@ def news(search, query: str, n: int, lang: str | None = None) -> tuple[list[dict
             code = "unavailable" if code == "none" else code
             continue
         if got:
+            # the brief's headlines, kept 15 minutes (cachepolicy « news »): a second brief in the same quarter of
+            # an hour shows the same titles without asking the engines again
+            if key:
+                CACHE.put(key, ([dict(x) for x in got], getattr(b, "label", "")),
+                          cachepolicy.ttl("news", NEWS_TTL_S), kind="news")  # fmt: skip
             return got, getattr(b, "label", ""), ""
         code = "empty"
     return [], "", code

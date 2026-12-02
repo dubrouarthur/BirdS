@@ -333,7 +333,7 @@ class L2:
         self._k_key = hmac.new(secret, b"bird|toolcache|key", hashlib.sha256).digest()
         self._k_mac = hmac.new(secret, b"bird|toolcache|mac", hashlib.sha256).digest()
         self.epoch, self.wall = str(epoch or "0")[:16], wall
-        self.notes: OrderedDict[str, tuple[str, str]] = OrderedDict()
+        self.notes: OrderedDict[str, tuple[str, str, str]] = OrderedDict()  # key -> (host, normalized, kind)
         self._lock = threading.Lock()
         self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="bird-l2") if background else None
 
@@ -342,13 +342,15 @@ class L2:
         got = describe(parts)
         if got is None:
             return
+        from birds.harness import cachepolicy
+
         with self._lock:
-            self.notes[key] = got
+            self.notes[key] = (*got, cachepolicy.kind_of_parts(parts))
             self.notes.move_to_end(key)
             while len(self.notes) > MAX_NOTES:
                 self.notes.popitem(last=False)
 
-    def _desc(self, key: str) -> tuple[str, str] | None:
+    def _desc(self, key: str) -> tuple[str, str, str] | None:
         with self._lock:
             return self.notes.get(key)
 
@@ -356,22 +358,27 @@ class L2:
         got = self._desc(key)
         return got[0] if got else None
 
-    def store_key(self, normalized: str) -> str:
+    def store_key(self, normalized: str, kind: str = "other") -> str:
+        """``tc:v1:<BIRD_CACHE_EPOCH>:<kind>.<the kind's purge epoch>:<HMAC>``: « Vider le cache » of one kind bumps
+        its epoch (birds/harness/cachepolicy.py) and the old entries are never read again."""
+        from birds.harness import cachepolicy
+
         h = hmac.new(self._k_key, normalized.encode("utf-8"), hashlib.sha256).hexdigest()[:40]
-        return f"tc:{VERSION}:{self.epoch}:{h}"
+        return f"tc:{VERSION}:{self.epoch}:{cachepolicy.EPOCHS.tag(kind)}:{h}"
 
     def _mac(self, payload: bytes) -> str:
         return hmac.new(self._k_mac, payload, hashlib.sha256).hexdigest()[:32]
 
-    def encode(self, value, exp: float) -> str | None:
-        raw = json.dumps({"v": value, "exp": round(exp, 1)}, ensure_ascii=False, separators=(",", ":"), default=str)
+    def encode(self, value, exp: float, born: float | None = None) -> str | None:
+        rec = {"v": value, "exp": round(exp, 1), **({"t": round(born, 1)} if born is not None else {})}
+        raw = json.dumps(rec, ensure_ascii=False, separators=(",", ":"), default=str)
         packed = zlib.compress(raw.encode("utf-8"), 6)
         if len(packed) > MAX_VALUE:
             return None
         b64 = base64.b64encode(packed)
         return self._mac(b64) + "." + b64.decode("ascii")
 
-    def decode(self, blob) -> tuple[object, float] | None:
+    def decode(self, blob) -> tuple[object, float, float | None] | None:
         if not isinstance(blob, str) or "." not in blob:
             return None
         mac, b64 = blob.split(".", 1)
@@ -379,26 +386,26 @@ class L2:
             return None  # altered in the store: never served
         try:
             rec = json.loads(zlib.decompress(base64.b64decode(b64), bufsize=MAX_VALUE * 8))
-            return rec["v"], float(rec["exp"])
+            return rec["v"], float(rec["exp"]), (float(rec["t"]) if rec.get("t") is not None else None)
         except (ValueError, KeyError, TypeError, zlib.error):
             return None
 
-    def eligible(self, key: str) -> tuple[str, str] | None:
+    def eligible(self, key: str) -> tuple[str, str, str] | None:
         got = self._desc(key)
         if got is None or got[0] not in SHARED_HOSTS:
             return None
         return got
 
     def get(self, key: str):
-        """(value, absolute expiry) from the shared store, or None."""
+        """(value, absolute expiry, when it was written or None) from the shared store, or None."""
         got = self.eligible(key)
         if got is None:
             return None
-        host, normalized = got
+        host, normalized, kind = got
         if is_private():
             count("l2", host, "skip_private")
             return None
-        rows = self.breaker.run([["GET", self.store_key(normalized)]])
+        rows = self.breaker.run([["GET", self.store_key(normalized, kind)]])
         hit = self.decode(rows[0]) if rows else None
         if hit is None or hit[1] <= self.wall():
             count("l2", host, "miss")
@@ -406,11 +413,13 @@ class L2:
         count("l2", host, "hit_l2")
         return hit
 
-    def put(self, key: str, value, exp: float, shared: bool = True) -> None:
+    def put(self, key: str, value, exp: float, shared: bool = True, *, born: float | None = None) -> None:
+        from birds.harness import cachepolicy
+
         got = self.eligible(key)
         if got is None:
             return
-        host, normalized = got
+        host, normalized, kind = got
         if not shared or empty(value):
             count("l2", host, "skip_empty")
             return
@@ -420,11 +429,11 @@ class L2:
         ttl = int(exp - self.wall())
         if ttl < 1:
             return
-        blob = self.encode(value, exp)
+        blob = self.encode(value, exp, born)
         if blob is None:
             count("l2", host, "skip_size")
             return
-        cmd = [["SET", self.store_key(normalized), blob, "EX", ttl]]
+        cmd = [["SET", self.store_key(normalized, kind), blob, "EX", ttl], cachepolicy.note_write(kind)]
 
         def write() -> None:
             if self.breaker.run(cmd) is not None:
@@ -454,4 +463,7 @@ def install(s, *, store=None) -> L2 | None:
         geo.POLICY.l2 = None
         return None
     geo.POLICY.l2 = L2(store, s.signing_secret, epoch=getattr(s, "cache_epoch", "0"))
+    from birds.harness import cachepolicy
+
+    cachepolicy.EPOCHS.attach(geo.POLICY.l2.breaker.run)  # the purge epochs live in the same store
     return geo.POLICY.l2

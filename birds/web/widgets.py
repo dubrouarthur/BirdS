@@ -12,7 +12,7 @@ from datetime import datetime
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from birds.harness import geo, when
+from birds.harness import cachepolicy, geo, when
 
 from . import (
     mapimg,
@@ -386,7 +386,7 @@ def holiday_lookup(ctx_factory, url_template: str, zone: str):
         if not re.fullmatch(r"[a-z-]{3,40}", zone or "") or not 2000 <= year <= 2100:
             return {}
         try:
-            data = geo.get_json(ctx_factory(), url_template.format(zone=zone, year=year), cache_ttl=30 * 86400,
+            data = geo.get_json(ctx_factory(), url_template.format(zone=zone, year=year), cache_ttl=cachepolicy.ttl("holidays", 30 * 86400),
                                 count=False)  # fmt: skip
         except (Blocked, ToolError):
             return {}

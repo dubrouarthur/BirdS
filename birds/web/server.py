@@ -35,6 +35,8 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from birds.harness import cachepolicy
+
 from . import accounts as accounts_mod
 from . import assets, outbound_stats, search_stats, tokens
 from . import endpoint as ep
@@ -1732,6 +1734,9 @@ def create_app(
             except Exception:  # noqa: BLE001 - an error sentence must never fail
                 return "en" if body.lang == "en" else "fr"
 
+        last_user = next((m.content for m in reversed(body.messages) if m.role == "user"), "")
+        wants_fresh = bool(body.fresh) or cachepolicy.asks_fresh(last_user if isinstance(last_user, str) else "")
+
         def worker() -> None:
             from birds.harness import guard
             from birds.harness.llm import EndpointError
@@ -1740,7 +1745,10 @@ def create_app(
             memo_token = answer_cache.begin(memo_turn)  # this thread's turn, for the memo of the model's calls
             repeat_stats.observe_turn(observed)
             try:
-                backend.run(chat_request, ctx)
+                # fresh data asked (« Régénérer », or as a net words such as « aujourd'hui », « latest »): the caches
+                # serve no entry their kind deems too old for it (birds/harness/cachepolicy.py)
+                with cachepolicy.fresh(wants_fresh):
+                    backend.run(chat_request, ctx)
                 finished = not cancel.is_set()
                 if mode == "server":
                     ep.note_model_state("ready")  # the hosted model answered: the page's status dot is green again

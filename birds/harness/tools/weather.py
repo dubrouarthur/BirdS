@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 
-from birds.harness import clock, geo, guard, when
+from birds.harness import cachepolicy, clock, geo, guard, when
 from birds.harness.guard import ToolError
 
 DOC_URL = "https://api.met.no/weatherapi/locationforecast/2.0/documentation"
@@ -294,7 +294,9 @@ def fetch(ctx, lat: float, lon: float):
             raise ToolError("the weather service returned invalid JSON") from e
         ctx.bytes_fetched += len(body)
     exp = _http_date(h.get("expires"))
-    fresh = min(MAX_TTL, max(MIN_TTL, (exp - now) if exp else 1800.0))
+    # MET's own Expires, never shortened (its terms: no new request before it); without one, the life of the kind
+    # (cachepolicy « weather »: 30 min, BIRD_CACHE_TTL_WEATHER)
+    fresh = min(MAX_TTL, max(MIN_TTL, (exp - now) if exp else (cachepolicy.ttl("weather", 1800.0) or MIN_TTL)))
     lm = h.get("last-modified") or (entry.get("lm") if isinstance(entry, dict) else "")
     geo.POLICY.put(key, {"data": data, "exp": now + fresh, "lm": lm}, KEEP, disk)
     return data

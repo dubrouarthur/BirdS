@@ -369,6 +369,23 @@ _JSON = _Once(ttl=600.0, entries=128)  # picture search answers (Openverse, Comm
 _IMAGES = _Once(ttl=600.0, entries=64, max_bytes=48_000_000)  # pictures downloaded to be checked or shown
 
 
+def _purge_images() -> int:
+    """« Vider le cache » of the images kind (birds/harness/cachepolicy.py): this process's pictures and searches."""
+    n = len(_JSON._data) + len(_IMAGES._data)
+    _JSON.clear()
+    _IMAGES.clear()
+    return n
+
+
+def _hook() -> None:
+    from birds.harness import cachepolicy
+
+    cachepolicy.EPOCHS.on_purge("images", _purge_images)
+
+
+_hook()
+
+
 class Fetcher:
     """Network access for pictures, through the harness egress guard (check_url on every hop, DNS pinning, size
     caps, no cookie). Tests pass a fake with the same two methods. The same search or the same picture asked twice

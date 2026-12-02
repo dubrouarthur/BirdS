@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from urllib.parse import quote
 
-from birds.harness import geo, wikimedia
+from birds.harness import cachepolicy, geo, wikimedia
 from birds.harness.guard import ToolError
 
 from . import http
@@ -108,7 +108,7 @@ def _enterprise_summary(ctx, title: str, lang: str) -> dict | None:
             **({"thumbnail": {"source": image.get("content_url"), "width": image.get("width"),
                               "height": image.get("height")}} if image.get("content_url") else {}),
         }  # fmt: skip
-        geo.POLICY.put(key, hit, http.DAY, disk)
+        geo.POLICY.put(key, hit, cachepolicy.ttl("encyclopedia", http.DAY), disk)
     return hit
 
 

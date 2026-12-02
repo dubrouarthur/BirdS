@@ -27,6 +27,7 @@ import os
 import random
 import re
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -301,15 +302,176 @@ def live(n: int) -> dict:
     return {"rows": rows}
 
 
+# ---------------------------------------------------------------- lives (--ttl): the table before / after
+
+# the lives before the change of 2 December 2026 (the constants then in code), set through BIRD_CACHE_TTL_<KIND>
+OLD_TTLS = {"encyclopedia": "1d", "papers": "1d", "companies": "1d", "places": "7d", "statistics": "1d",
+            "images": "7d", "holidays": "30d", "water": "1d", "routes": "7d", "search": "20m", "weather": "30m",
+            "news": "0", "quotes": "5m", "tenders": "1h"}  # fmt: skip
+NONE_TTLS = dict.fromkeys(OLD_TTLS, "0")  # no cache at all: the reference answers (weather keeps MET's minimum)
+# the tool calls of the public questions of REPLAY (same daily proportions), run as the agent runs them: the
+# chat path is not used here, because the request's tool selection refuses the scripted model's lookup_entity and
+# find_commune (the server offers a subset of tools per request), so it never reached Wikipedia nor the API Géo
+DAILY = [
+    ("get_weather", {"place": "Lyon"}, 10), ("get_weather", {"place": "Lille", "day": "demain"}, 4),
+    ("convert_currency", {"amount": 100, "from": "USD", "to": "EUR"}, 8), ("lookup_entity", {"name": "Unesco"}, 6),
+    ("find_commune", {"name": "Roubaix"}, 5), ("work_calendar", {"period": "2026"}, 5),
+    ("find_papers", {"query": "batteries sodium-ion"}, 4),
+]  # fmt: skip
+
+
+class AgedPolicy(geo.Policy):
+    """geo.Policy that notes the age of every entry it serves (per kind): how stale a longer life can make data."""
+
+    def __init__(self, ages: dict):
+        super().__init__()
+        self.ages = ages
+
+    def get(self, key, disk=None):
+        got = super().get(key, disk)
+        if got is not None:
+            hit = self.cache.get(key)
+            if hit is not None and hit[2]:
+                self.ages.setdefault(self.kind_of(key), []).append(self.wall() - hit[2])
+        return got
+
+
+def ttl_run(table: dict, *, days: int = 14, instances: int = 4, idle_s: float = 900.0, seed: int = 7) -> dict:
+    """The tool calls of DAILY every day for ``days`` days (simulated clock, random waking hours), on ``instances``
+    instances that start cold after ``idle_s`` without a request (Vercel), L2 on: upstream calls per kind, hit rate,
+    the tools' texts and widgets, ages of what was served."""
+    from birds.harness import Config, cachepolicy, guard
+    from birds.harness.tools import TOOLS, weather
+    from birds.web import demo_widgets
+    from tests.cache_fixtures import RecordedHttp, run_tool
+
+    saved = {k: os.environ.get(cachepolicy._env_name(k)) for k in cachepolicy.KINDS}
+    for k, v in table.items():
+        os.environ[cachepolicy._env_name(k)] = v
+    try:
+        recorded = datetime.fromisoformat(demo_widgets.MET_RECORDED)
+        guard.resolve = lambda host: ["93.184.216.34"]
+        weather.utcnow = lambda: recorded
+        clock = [recorded.timestamp()]
+        sim = lambda: clock[0]  # noqa: E731
+        http, store = RecordedHttp(), MemoryCacheStore(now=sim)
+        rng = random.Random(seed)
+        start = clock[0] - (clock[0] % 86400)
+        calls = []
+        for d in range(days):
+            for tool, args, n in DAILY:
+                for _ in range(n):
+                    calls.append((start + d * 86400 + rng.uniform(8 * 3600, 22 * 3600), tool, args))
+        calls.sort(key=lambda c: c[0])
+        ages: dict = {}
+
+        def instance() -> geo.Policy:
+            p = AgedPolicy(ages)
+            p.sleep, p.wait_turn, p.wall = (lambda x: None), (lambda host: None), sim
+            p.l2 = L2(store, SECRET, background=False, wall=sim)
+            return p
+
+        pool = [instance() for _ in range(instances)]
+        last = [0.0] * instances
+        out, colds = [], 0
+        toolcache.STATS.clear()
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Config(workspace=Path(tmp), audit_file=None, geo_cache_dir=None)
+            for at, tool, args in calls:
+                clock[0] = at
+                k = rng.randrange(instances)
+                if at - last[k] > idle_s:
+                    pool[k], colds = instance(), colds + 1
+                last[k] = at
+                geo.POLICY = pool[k]
+                try:
+                    got = run_tool(TOOLS[tool], args, cfg, http, now=at)
+                except Exception as e:  # noqa: BLE001 - a tool error is an outcome too (compared as such)
+                    got = {"text": f"error: {e}", "widget": None}
+                out.append({"tool": tool, "text": got["text"],
+                            "widget": json.dumps(got["widget"], sort_keys=True, ensure_ascii=False, default=str)})  # fmt: skip
+        geo.POLICY = geo.Policy()
+        per_kind: dict[str, int] = {}
+        for host in http.calls:
+            kind = cachepolicy.kind_of_url(f"https://{host}/")
+            per_kind[kind] = per_kind.get(kind, 0) + 1
+
+        def pct(xs, p):
+            xs = sorted(xs)
+            return round(xs[int(p * (len(xs) - 1))] / 3600, 1) if xs else None
+
+        return {"turns": out, "upstream": len(http.calls), "upstream_per_kind": dict(sorted(per_kind.items())),
+                "hits": toolcache_hits(dict(toolcache.STATS)), "cold_starts": colds,
+                "served_age_h": {k: {"n": len(v), "p50": pct(v, 0.5), "p95": pct(v, 0.95), "max": pct(v, 1.0)}
+                                 for k, v in sorted(ages.items()) if k != "weather"}}  # fmt: skip
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(cachepolicy._env_name(k), None)
+            else:
+                os.environ[cachepolicy._env_name(k)] = v
+
+
+# cache-level model for the kinds the replay does not reach (no recorded answers for them): a day's requests
+# (Zipf 1.1 over distinct keys, at random waking hours), a single shared level. An assumption of load, said as such.
+MODEL_LOAD = {"companies": (30, 400), "search": (300, 2000), "news": (60, 12), "quotes": (80, 40), "routes": (30, 300),
+              "statistics": (40, 150), "images": (50, 500), "water": (20, 200), "tenders": (10, 50)}  # fmt: skip
+
+
+def ttl_model(kind: str, life: float, *, days: int = 14, seed: int = 11) -> dict:
+    per_day, keys = MODEL_LOAD[kind]
+    rng = random.Random(seed)
+    weights = [1 / (i + 1) ** 1.1 for i in range(keys)]
+    asks = sorted((d * 86400 + rng.uniform(8 * 3600, 22 * 3600), rng.choices(range(keys), weights)[0])
+                  for d in range(days) for _ in range(per_day))  # fmt: skip
+    born: dict[int, float] = {}
+    hits, ages = 0, []
+    for at, key in asks:
+        b = born.get(key)
+        if b is not None and at - b < life:
+            hits += 1
+            ages.append(at - b)
+        else:
+            born[key] = at
+    ages.sort()
+    return {"asks": len(asks), "upstream": len(asks) - hits, "hit_rate": round(hits / len(asks), 3),
+            "age_p50_h": round(ages[len(ages) // 2] / 3600, 2) if ages else None}  # fmt: skip
+
+
+def ttl_compare() -> dict:
+    from birds.harness import cachepolicy
+
+    none, old, new = ttl_run(NONE_TTLS), ttl_run(OLD_TTLS), ttl_run({})
+    out: dict = {"turns": len(new["turns"]), "cold_starts": new["cold_starts"]}
+    for label, run in (("none", none), ("old", old), ("new", new)):
+        out[label] = {"upstream": run["upstream"], "upstream_per_kind": run["upstream_per_kind"],
+                      "hit_rate": run["hits"].get("hit_rate"), "served_age_h": run["served_age_h"]}  # fmt: skip
+    for label, run in (("old", old), ("new", new)):
+        pairs = list(zip(none["turns"], run["turns"], strict=True))
+        out[label]["same_text_as_none"] = sum(a["text"] == b["text"] for a, b in pairs)
+        out[label]["same_widget_as_none"] = sum(a["widget"] == b["widget"] for a, b in pairs)
+    model = {}
+    for kind in MODEL_LOAD:
+        o = cachepolicy.parse_duration(OLD_TTLS[kind]) or 0.0
+        n = cachepolicy.ttl(kind) or 0.0
+        model[kind] = {"old_s": o, "new_s": n, "old": ttl_model(kind, o), "new": ttl_model(kind, n)}
+    out["model"] = model
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--offline", action="store_true")
+    ap.add_argument("--ttl", action="store_true", help="the lives before / after over 14 simulated days")
     ap.add_argument("--live", type=int, default=0)
     ap.add_argument("--latency", type=float, default=0.0, help="simulated store latency per call, seconds")
     ap.add_argument("--json")
     a = ap.parse_args()
     result: dict = {}
-    if a.offline or not a.live:
+    if a.ttl:
+        result["ttl"] = ttl_compare()
+        print(json.dumps(result["ttl"], indent=1, ensure_ascii=False))
+    if a.offline or not (a.live or a.ttl):
         off, on = offline(False, latency=a.latency), offline(True, latency=a.latency)
         result["offline"] = compare(off, on)
         result["offline_wall_s"] = [off["wall_s"], on["wall_s"]]

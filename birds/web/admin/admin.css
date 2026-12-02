@@ -895,6 +895,50 @@ code {
   }
 }
 
+/* caches */
+.cache-name {
+  display: grid;
+  gap: 2px;
+  white-space: normal;
+}
+.cache-src {
+  font-size: var(--fs-xs);
+}
+.cache-terms {
+  font-size: var(--fs-xs);
+  color: var(--warn-ink);
+  max-inline-size: 46ch;
+}
+.cache-life {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.badge-soft {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.cache-done {
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--eco-soft);
+  color: var(--ink);
+  font-size: var(--fs-s);
+}
+.cache-foot {
+  font-size: var(--fs-xs);
+  max-inline-size: 90ch;
+}
+@media (max-width: 720px) {
+  .table td.cell-email .cache-terms {
+    max-inline-size: none;
+  }
+  #cache-all {
+    inline-size: 100%;
+  }
+}
+
 /* a hidden element stays hidden whatever its class sets (.btn is inline-flex) */
 [hidden] {
   display: none !important;
