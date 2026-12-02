@@ -75,7 +75,7 @@
 
   --display: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "DejaVu Sans Mono", "Liberation Mono", monospace;
 
   --gutter: clamp(1rem, 4vw, 3rem);
   --max: 72rem;
@@ -1878,6 +1878,11 @@ main > section:first-child {
   font-size: 0.75rem;
   color: var(--ink-2);
 }
+.st-chip.warn::before {
+  content: "!";
+  font-weight: 700;
+  color: var(--ink);
+}
 .st-chip.ok::before {
   content: "✓";
   color: var(--ink);
@@ -2794,6 +2799,10 @@ main > section:first-child {
   color: var(--ink);
   white-space: pre;
   tab-size: 2;
+}
+/* <code> prend « monospace » du navigateur par défaut : il suit la pile --mono et la taille du bloc. */
+.code code {
+  font: inherit;
 }
 .code:focus-visible {
   outline: 2px solid var(--accent);

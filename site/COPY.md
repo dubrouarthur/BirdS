@@ -855,12 +855,16 @@ Conçu en France. [Demander l’accès] · Voir un exemple
 
 - **Ce que fait l’API — Quatre tâches, *un* appel.** Extraire (votre schéma JSON, résultat validé, chaque valeur citée avec
   sa page) · Interroger (réponse qui cite ses pages ; « introuvable » plutôt qu’une supposition) · Résumer (points clés reliés
-  aux pages lues) · Lire et OCR (texte mot pour mot, page par page, scans compris).
+  aux pages lues) · Lire et OCR (texte mot pour mot, page par page, scans compris ; prévenu si certaines pages n’ont pas pu
+  être lues).
 - **Honnête par construction — Ce que Bird a lu, *et* ce qu’il n’a pas lu.** Couverture déclarée (calculée par le harnais) ·
-  citations vérifiées · un document reste une donnée · rien n’est conservé (seul le décompte des crédits).
+  citations vérifiées · un document reste une donnée · rien n’est conservé (seule une ligne de crédits par appel : montant, type d’appel,
+  référence).
 - **Le harnais complet — Tout Bird, *par* API.** Raisonnement (Colibri à Albatros) · Vision · Fichiers Office en sortie ·
   Compatible SDK OpenAI (route chat/completions).
-- **Exemple — Une facture, *un* JSON vérifié.** Requête curl `documents/extract` ; « Exemple de réponse, facture de test (extrait) ».
+- **Exemple — Une facture, *un* JSON vérifié.** Requête curl `documents/extract` (numéro, total, IBAN, échéance) ;
+  « Réponse enregistrée par nos tests, facture de test (extrait) : l’IBAN cité n’est pas sur la page, il est écarté ;
+  l’échéance est absente, elle est signalée ».
 - **Accès et tarif — Bêta sur invitation, *crédits* prépayés.** Crédits prépayés · tarif bêta communiqué à l’ouverture de votre
   accès, susceptible d’évoluer · clés côté serveur, révocables · documentation complète avec l’accès.
 - **Appel final — Vos documents, lus *par* Bird.** Accès anticipé, sur invitation : demandez le vôtre depuis les réglages de Bird.
@@ -872,12 +876,15 @@ Early access · by invitation
 An API that reads your PDF, Word, Excel, PowerPoint files and scanned images with Bird’s reasoning, harness and vision.
 Designed in France. [Request access] · See an example
 
-- **What the API does — Four tasks, *one* call.** Extract · Ask · Summarize · Read and OCR.
+- **What the API does — Four tasks, *one* call.** Extract · Ask · Summarize · Read and OCR (scans included; you are told
+  if some pages could not be read).
 - **Honest by design — What Bird read, *and* what it did not.** Declared coverage · verified citations · a document stays
-  data · nothing is kept (only your credit count).
+  data · nothing is kept (only one credit line per call: amount, call type, reference).
 - **The full harness — All of Bird, *through* an API.** Reasoning (Colibri to Albatros) · Vision · Office files as output ·
   OpenAI SDK compatible (chat/completions route).
-- **Example — An invoice, *a* verified JSON.** curl request to `documents/extract`; “Sample response, test invoice (excerpt)”.
+- **Example — An invoice, *a* verified JSON.** curl request to `documents/extract` (number, total, IBAN, due date);
+  “Response recorded by our tests, test invoice (excerpt): the cited IBAN is not on the page, so it is set aside; the due
+  date is absent, so it is flagged”.
 - **Access and pricing — Beta by invitation, *prepaid* credits.** Prepaid credits · a beta rate shared when your access opens,
   may change · server-side keys, revocable · full documentation with your access.
 - **Final call — Your documents, *read* by Bird.** Early access, by invitation: request yours from Bird’s settings.

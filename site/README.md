@@ -28,7 +28,7 @@ site/
 2. **Adresse de contact (facultatif)** : aucune adresse n'est publiée par défaut (`CONTACT_EMAIL: ""` dans `config.js`) ; la section Contact, le lien « Contact » des menus et les boutons « Nous écrire » / « Parler de votre projet » (`data-contact-only`, cachés par `hidden`) restent alors invisibles : aucun lien ne promet d'écrire sans le permettre. Renseigner `CONTACT_EMAIL` avec une adresse réelle : le script les affiche sur toutes les pages et les fait ouvrir un mail (liens `data-contact`, et `data-contact-href` pour les boutons avec objet). Ne jamais publier d'adresse inventée.
 3. **Poids affiché en pied de page** : chaque page affiche son propre poids. Si une page change, remesurer et mettre à jour son pied de page.
    Méthode : charger la page dans Chromium (1440 px, cache désactivé), faire défiler jusqu'en bas pour charger toutes les images, additionner la taille des fichiers reçus, puis ajouter la favicon (`assets/favicon.svg`, que Chromium sans interface ne demande pas). 1 Ko = 1 000 octets. Le chiffre « compressé » est la même somme avec les fichiers texte (HTML, CSS, JS, SVG) compressés en gzip niveau 9 ; les images WebP sont comptées telles quelles.
-   Valeurs actuelles (thème clair, 1440 px, décembre 2026, polices comprises, remesurées à l’ajout de Bird Documents) : accueil FR **484 Ko** (16 requêtes, 397 Ko compressé) ; accueil EN 482 KB (16) ; Entraîner Bird 152 Ko (8) ; Train Bird 152 KB (8) ; Notre démarche 150 Ko (8) ; Our approach 150 KB (8) ; Sobriété 205 Ko (10, 134 Ko compressé) ; Frugality 204 KB (10) ; Recherche 148 Ko (7) ; Sécurité 148 Ko (7) ; Research 147 KB (7) ; Safety 148 KB (7) ; Bird Documents 153 Ko (8) ; Bird Documents EN 152 KB (8).
+   Valeurs actuelles (thème clair, 1440 px, décembre 2026, polices comprises, remesurées après la relecture de Bird Documents) : accueil FR **485 Ko** (16 requêtes, 397 Ko compressé) ; accueil EN 483 KB (16) ; Entraîner Bird 153 Ko (8) ; Train Bird 153 KB (8) ; Notre démarche 151 Ko (8) ; Our approach 150 KB (8) ; Sobriété 206 Ko (10, 134 Ko compressé) ; Frugality 205 KB (10) ; Recherche 149 Ko (7) ; Sécurité 149 Ko (7) ; Research 148 KB (7) ; Safety 148 KB (7) ; Bird Documents 154 Ko (8) ; Bird Documents EN 153 KB (8).
    Les polices woff2 sont déjà compressées : elles comptent telles quelles, comme les images.
 
 ## Système visuel
@@ -120,7 +120,11 @@ Ratios arrondis en défaveur de Bird : 0,34 / 0,07 ≈ 4,9 (« plus de 4× ») ;
 API de lecture de documents, en **accès anticipé sur invitation** : ni prix public, ni limite chiffrée, ni performance ;
 « tarif bêta, communiqué à l’ouverture de votre accès, susceptible d’évoluer ». Lien dans le menu mobile (`nav-extra`, jamais
 un cinquième lien de la barre), dans la colonne « Bird » du pied de page de chaque page, et une courte section de l’accueil
-juste après « Bird en action ». « Demander l’accès » (`data-app="#reglages-api"`) mène au panneau « Clés API » des réglages
-de l’application : même URL que « Essayer Bird » (`TRY_URL`), plus l’ancre ; sans application configurée, le lien reste sur
-la page. L’exemple de code est statique (`<pre>`, pas de widget) : la requête suit le contrat de `docs/API.md` et la réponse
+juste après « Bird en action ». « Demander l’accès » (`data-app="#reglages-api"`) reste sur la section « Accès et tarif » de la page
+tant que `API_OPEN` vaut `false` dans `config.js` (par défaut) ; passé à `true` une fois l’API activée dans le déploiement
+(`BIRD_API_ENABLED`, migration Supabase appliquée), il mène au panneau « Clés API » des réglages de l’application : même
+URL que « Essayer Bird » (`TRY_URL`), plus l’ancre. Sans application configurée, le lien reste sur la page. L’exemple de code est statique (`<pre>`, pas de widget) : la requête suit le contrat de `docs/API.md` et la réponse
 est la fixture `tests/fixtures/documents_extract_facture.json`, mot pour mot (`tests/test_site_documents.py` le vérifie).
+Cette fixture est la sortie enregistrée de l’API sur la facture de test de `tests/api_helpers.py` (`INVOICE`, celle de
+`tests/test_documents_api.py` et de `docs/API.md`), moins `id`, `reasoning`, `usage` et `credits` ; quand l’API est
+présente, un test rejoue la requête de la page dans le vrai harnais et compare.

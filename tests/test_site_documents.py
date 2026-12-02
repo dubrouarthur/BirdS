@@ -1,7 +1,9 @@
 """The « Bird Documents » site page: FR and EN, strict CSP, only allowed figures, no price, linked everywhere.
 
 The code sample is the API contract (docs/API.md, POST /api/v1/documents/extract): the response shown is the test
-fixture, word for word, so the page cannot drift from what the API returns.
+fixture, word for word, and that fixture is the API's recorded output on the test invoice of tests/api_helpers.py. When
+the API is in the tree, the page's own request is replayed through the real harness and compared, so the page cannot
+drift from what the API returns.
 """
 
 from __future__ import annotations
@@ -67,13 +69,71 @@ def test_code_sample_is_the_api_contract(lang):
     body = body.replace("'\"$(base64 -w0 facture.pdf)\"'", "B64")
     sent = json.loads(body)
     assert sent["files"] == [{"name": "facture.pdf", "data": "B64"}]
-    assert sent["schema"]["required"] == ["numero", "total_ttc"]
+    assert sent["schema"]["required"] == ["numero", "total_ttc", "date_echeance"]
     shown = json.loads(res)
     assert shown == json.loads(text(FIXTURE))
     assert shown["object"] == "document.extract" and shown["documents"][0]["coverage"] == "complete"
     assert set(shown["data"]) == set(sent["schema"]["properties"])
-    for pointer, cites in shown["citations"].items():  # every value cited with its page, verified
-        assert pointer.lstrip("/") in shown["data"] and all(c["verified"] and c["page"] for c in cites)
+    for pointer, cites in shown["citations"].items():  # every citation has its page; a kept value is verified
+        key = pointer.lstrip("/")
+        assert key in shown["data"] and all(c["page"] for c in cites)
+        verified = all(c["verified"] for c in cites)
+        assert verified == (pointer not in shown["unverified"])
+        assert (shown["data"][key] is None) == (not verified)  # strict: an unverified value is set aside
+    for pointer in shown["missing"]:  # a required value not found stays null, never invented
+        assert shown["data"][pointer.lstrip("/")] is None and pointer not in shown["citations"]
+    assert shown["unverified"] and shown["missing"]  # the sample shows both, not only the happy path
+
+
+def _page_request(lang: str = "fr") -> dict:
+    req = h.unescape(re.findall(r"<pre [^>]*><code>(.*?)</code></pre>", text(DOCS[lang]), re.S)[0])
+    body = re.search(r"-d '(.*)'$", req, re.S).group(1)
+    return json.loads(body.replace("'\"$(base64 -w0 facture.pdf)\"'", "B64"))
+
+
+def test_sample_is_the_recorded_api_output_on_the_test_invoice():
+    """One source of truth: the page's request, sent to the real API (HarnessBackend, scripted model, no network) on the
+    test invoice of tests/api_helpers.py, returns the fixture shown on the page. Skipped while the API is not in the
+    tree (this site branch alone)."""
+    pytest.importorskip("fastapi")
+    helpers = pytest.importorskip("api_helpers", reason="Bird API not in this tree")
+    from fastapi.testclient import TestClient
+
+    from birds.harness.llm import FakeClient
+    from birds.web.backends import HarnessBackend
+
+    class _Tok:
+        def apply_chat_template(self, messages, tools=None, **_):
+            return json.dumps({"tools": [t["function"]["name"] for t in tools or []], "messages": messages})
+
+    sent = _page_request()
+    for lang in ("fr", "en"):
+        assert _page_request(lang) == sent
+    # The model's turn, scripted: read the file, then answer with three citations (the IBAN quote is not on page 3).
+    read = "<tool_call>\n<function=read_file>\n<parameter=path>\nfacture.pdf\n</parameter>\n</function>\n</tool_call>"
+    answer = json.dumps(
+        {
+            "data": {"numero": "F-2026-042", "total_ttc": 1240.0, "iban": "FR76 9999 0000", "date_echeance": None},
+            "citations": {
+                "/numero": [{"file": "facture.pdf", "page": 1, "quote": "FACTURE F-2026-042"}],
+                "/total_ttc": [{"file": "facture.pdf", "page": 2, "quote": "Total TTC 1 240,00 EUR"}],
+                "/iban": [{"file": "facture.pdf", "page": 3, "quote": "IBAN FR76 9999 0000"}],
+            },
+        }
+    )
+    app, key = helpers.make_app(HarnessBackend(FakeClient([read, answer]), _Tok()))
+    body = {**sent, "reasoning": "colibri"}
+    body["files"] = [{"name": "facture.pdf", "data": helpers.b64(helpers.text_pdf(helpers.INVOICE))}]
+    with TestClient(app) as c:
+        r = c.post("/api/v1/documents/extract", json=body, headers=helpers.auth(key))
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out.pop("id").startswith("ext_")
+    for k in ("reasoning", "usage", "credits"):  # left out of the page: no token or credit figures
+        out.pop(k, None)
+    expected = json.loads(text(FIXTURE))
+    expected.pop("id")
+    assert out == expected
 
 
 @pytest.mark.parametrize("lang", ["fr", "en"])
@@ -113,12 +173,68 @@ def test_home_has_a_short_section_right_after_the_features(page, href):
     assert (
         "Bird Documents · Accès anticipé" if page == "index.html" else "Bird Documents · Early access"
     ) in sec.group(0)
+    # The card shows the recorded API output: same values and pages as the fixture, the unverified IBAN set aside.
+    fx = json.loads(text(FIXTURE))
+    rows = re.findall(r"<dt>([^<]+)</dt><dd>([^<]+)</dd><dd class=\"docs-src\"><span class=\"st-chip (\w+)\">([^<]+)<",
+                      sec.group(0))  # fmt: skip
+    assert [r[0] for r in rows] == ["numero", "total_ttc", "iban"]
+    for k, shown, chip, label in rows:
+        assert json.loads(shown) == fx["data"][k] if k != "numero" else shown == fx["data"][k]
+        cite = fx["citations"]["/" + k][0]
+        if cite["verified"]:
+            assert chip == "ok" and label == f"p. {cite['page']}"
+        else:
+            assert chip == "warn" and "/" + k in fx["unverified"]
+    assert f"1-{fx['documents'][0]['pages_total']} " in sec.group(0)
 
 
-def test_site_script_deep_links_to_the_api_keys_panel():
+def test_site_script_deep_links_to_the_api_keys_panel_only_when_the_api_is_open():
     js = text(SITE / "assets" / "site.js")
     block = js[js.index("[data-app") : js.index("// Adresse de contact")]
-    assert 'url.charAt(0) !== "#"' in block and "^#[a-z0-9-]+$" in block
+    assert 'cfg.API_OPEN === true && url.charAt(0) !== "#"' in block and "^#[a-z0-9-]+$" in block
+    # Off by default: until the API is on in the deployment, « Demander l'accès » stays on the page's access section.
+    assert re.search(r"API_OPEN:\s*false\b", text(SITE / "config.js"))
+
+
+@pytest.mark.parametrize(("api_open", "try_url", "expected"), [
+    (False, "/", "#acces"), (True, "/", "/#reglages-api"), (True, "#essayer", "#acces"),
+    (True, "https://app.example.com/?x=1#top", "https://app.example.com/?x=1#reglages-api"),
+])  # fmt: skip
+def test_request_access_link_in_a_real_script_run(tmp_path, api_open, try_url, expected):
+    """site.js run under Node against a tiny DOM stub: the hero link's href for each configuration."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    harness = tmp_path / "run.js"
+    harness.write_text(
+        """
+const fs = require("fs");
+const link = { attrs: { href: "#acces", "data-app": "#reglages-api" },
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+  setAttribute(k, v) { this.attrs[k] = String(v); }, removeAttribute(k) { delete this.attrs[k]; } };
+const noop = () => {};
+const el = new Proxy({}, { get: (t, k) => (k === "classList" ? { add: noop, remove: noop, toggle: noop, contains: () => false }
+  : k === "style" ? {} : k === "dataset" ? {} : noop) });
+global.window = { BIRD_CONFIG: JSON.parse(process.argv[2]), addEventListener: noop, matchMedia: () => ({ matches: false,
+  addEventListener: noop }), scrollY: 0, innerHeight: 800 };
+global.localStorage = { getItem: () => null, setItem: noop };
+global.matchMedia = window.matchMedia;
+global.document = { documentElement: { classList: el.classList, getAttribute: () => null, setAttribute: noop,
+  removeAttribute: noop, style: {} }, readyState: "complete",
+  querySelectorAll: (sel) => (sel === "[data-app]" ? [link] : []), querySelector: () => null,
+  getElementById: () => null, addEventListener: noop, body: el };
+try { eval(fs.readFileSync(process.argv[3], "utf8")); } catch (e) { console.error(String(e)); }
+setTimeout(() => console.log(link.attrs.href), 0);
+""",
+        encoding="utf-8",
+    )
+    cfg = json.dumps({"TRY_URL": try_url, "CONTACT_EMAIL": "", "API_OPEN": api_open})
+    out = subprocess.run([node, str(harness), cfg, str(SITE / "assets" / "site.js")], capture_output=True, text=True,
+                         timeout=20, check=True)  # fmt: skip
+    assert out.stdout.strip().splitlines()[-1] == expected, out.stderr
 
 
 def test_served_by_the_app_under_a_propos():

@@ -6,8 +6,12 @@
  * CONTACT_EMAIL : adresse de contact. Vide (par défaut) : la section Contact, le lien « Contact » des menus et
  *   les boutons « Nous écrire » / « Parler de votre projet » restent cachés (pas de lien qui promet d'écrire sans
  *   le permettre). Renseignée (par ex. "bonjour@votre-domaine.fr") : ils apparaissent et ouvrent un mail vers elle.
+ * API_OPEN : false (par défaut) : les boutons « Demander l’accès » de Bird Documents restent sur la section « Accès et
+ *   tarif » de la page. true, seulement une fois l’API activée dans le déploiement (BIRD_API_ENABLED et migration
+ *   Supabase appliquée) : ils ouvrent le panneau « Clés API » des réglages de l’application (TRY_URL + #reglages-api).
  */
 window.BIRD_CONFIG = Object.freeze({
   TRY_URL: "/",
-  CONTACT_EMAIL: ""
+  CONTACT_EMAIL: "",
+  API_OPEN: false
 });

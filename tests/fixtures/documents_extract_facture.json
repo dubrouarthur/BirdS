@@ -2,14 +2,15 @@
   "id": "ext_…",
   "object": "document.extract",
   "status": "completed",
-  "data": {"numero": "FAC-2026-014", "total_ttc": 1240.0},
+  "data": {"numero": "F-2026-042", "total_ttc": 1240.0, "iban": null, "date_echeance": null},
   "citations": {
-    "/numero": [{"file": "facture.pdf", "page": 1, "quote": "Facture n° FAC-2026-014", "verified": true}],
-    "/total_ttc": [{"file": "facture.pdf", "page": 2, "quote": "Total TTC 1 240,00 €", "verified": true}]
+    "/numero": [{"file": "facture.pdf", "page": 1, "quote": "FACTURE F-2026-042", "verified": true}],
+    "/total_ttc": [{"file": "facture.pdf", "page": 2, "quote": "Total TTC 1 240,00 EUR", "verified": true}],
+    "/iban": [{"file": "facture.pdf", "page": 3, "quote": "IBAN FR76 9999 0000", "verified": false}]
   },
-  "unverified": [],
-  "missing": [],
+  "unverified": ["/iban"],
+  "missing": ["/date_echeance"],
   "validation": {"valid": true, "repaired": false, "errors": []},
-  "documents": [{"name": "facture.pdf", "kind": "pdf", "pages_total": 2, "pages_read": [1, 2], "pages_ocr": [], "pages_unread": [], "coverage": "complete"}],
+  "documents": [{"name": "facture.pdf", "kind": "pdf", "pages_total": 3, "pages_read": [1, 2, 3], "pages_ocr": [], "pages_unread": [], "coverage": "complete"}],
   "warnings": []
 }

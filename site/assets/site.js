@@ -32,8 +32,9 @@
       if (/^https?:/i.test(url)) tries[i].setAttribute("rel", "noopener");
     }
     // [data-app="#reglages-api"] : un panneau précis de l'application (même URL que « Essayer Bird », plus l'ancre).
-    // Sans application configurée (TRY_URL en « #… »), le lien garde sa cible sur la page.
-    if (url.charAt(0) !== "#") {
+    // Seulement quand l'API est ouverte dans le déploiement (API_OPEN, /config.js) : sinon le panneau n'existe pas et le
+    // lien garde sa cible sur la page, comme sans application configurée (TRY_URL en « #… »).
+    if (cfg.API_OPEN === true && url.charAt(0) !== "#") {
       var apps = document.querySelectorAll("[data-app]");
       for (var a = 0; a < apps.length; a++) {
         var hash = apps[a].getAttribute("data-app") || "";
