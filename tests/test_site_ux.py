@@ -88,7 +88,8 @@ def test_header_language_link_is_always_visible_and_the_press_room_is_in_the_men
     lang = re.search(r'<div class="header-end"><a class="lang-link" href="([^"]+)" hreflang="(\w+)" lang="(\w+)" '
                      r'aria-label="([^"]+)">(\w\w)</a><a class="btn btn-sm header-cta"', header)  # fmt: skip
     assert lang and lang.group(1) == alt and lang.group(2) == lang.group(3) == other
-    assert lang.group(5) == other.upper() and lang.group(4) == ("Version française" if en else "English version")
+    # the accessible name starts with the visible « EN » / « FR » (WCAG 2.5.3, label in name: « click EN » works)
+    assert lang.group(5) == other.upper() and lang.group(4) == ("FR, version française" if en else "EN, English version")
     assert "English</a>" not in nav and "Français</a>" not in nav  # one language switch, outside the menu
     press = "/en/press" if en else "/presse"
     current = page.name in ("presse.html", "press.html")
@@ -217,3 +218,10 @@ def test_site_script_shares_the_theme_with_the_app_and_folds_a_closed_webinar():
     assert '"bird.prefs"' in js and "saveTheme(localStorage, next)" in js
     assert 'a[href="#webinaire"]' in js and "section.hidden = true" in js
     assert "/api/health" not in js  # the site never announces the opening date (tests/test_launch.py)
+
+
+@pytest.mark.parametrize("page", [SITE / "index.html", SITE / "en" / "index.html"], ids=ids)
+def test_a_closed_webinar_never_promises_very_soon(page):
+    """Closed sign-ups fold the whole section (site.js): no « très bientôt » notice left in the markup, shown or not."""
+    s = text(page)
+    assert "wf-closed" not in s and "très bientôt" not in s and "very soon" not in s

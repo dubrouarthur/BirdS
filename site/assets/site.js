@@ -155,7 +155,7 @@
       });
     }
 
-    // Galerie : un arrêt de tabulation seulement quand elle défile (carrousel sous 900 px), pour qu'on la
+    // Galerie : un arrêt de tabulation seulement quand elle défile (carrousel sous 640 px), pour qu'on la
     // fasse défiler au clavier ; sur bureau elle tient en entier et ne doit pas ajouter un arrêt vide.
     var bentos = document.querySelectorAll(".bento");
     if (bentos.length) {
