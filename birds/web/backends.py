@@ -3310,7 +3310,7 @@ class HarnessBackend:
 
             shown = bool(widgets or draft is not None or files or sources or getattr(run, "charts", None)
                          or canvas_web.ref(run) or web_pictures)  # fmt: skip
-            later = stop_reason == "answer" and _ns.wanted(content, shown) and self._suggest_on(ctx)
+            later = stop_reason == "answer" and _ns.wanted(content, shown, request_words) and self._suggest_on(ctx)
             ctx.emit(final_event(["suggestions"] if later else []))
             if later:
                 made = draft is not None or bool(files) or bool(canvas_web.ref(run))  # a mail, a file, a deck

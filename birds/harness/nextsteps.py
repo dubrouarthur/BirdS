@@ -506,20 +506,29 @@ _SHORTEN = re.compile(r"\b(?:version\s+(?:plus\s+)?courte|plus\s+court|raccourci
                       r"shorter|shorten\w*|short\s+version|condense\w*)", re.I)
 
 
-SMALL_TALK = 200  # characters: below, with no element and no real question, the answer needs no next step
-SMALL_QUESTION = 60  # « Comment puis-je vous aider ? » is shorter; « Quelle commande est en retard… ? » is not
+SMALL_TALK = 200  # characters: a longer answer, or one that shows an element, always gets the call
+_SMALL_ASK = re.compile(
+    r"^\s*(?:bonjour|bonsoir|salut|coucou|merci|hello|hi|hey|thanks?|thank you|ok|okay|d'accord|super|parfait|top|"
+    r"g[ée]nial|cool|bonne (?:journ[ée]e|soir[ée]e|nuit)|au revoir|bye|[çc]a va|how are you|good (?:morning|night))\b",
+    re.I,
+)
 
 
-def wanted(answer: str, element: bool) -> bool:
-    """Is a next-steps call worth making (and its ghost row worth showing)? Not after « Avec plaisir ! » or « Bonjour !
-    Comment puis-je vous aider ? » when nothing is shown: the guide asks for no suggestion there and the model returns
-    ``[]`` 1.5-2.5 s later, so the row would flash and collapse. A short answer that asks a real question (« Souhaitez-
-    vous une version courte ou détaillée ? », « Quelle commande est en retard ? ») still gets its options; any element
-    (card, mail, file, chart, sources) too."""
+def small_talk(request: str) -> bool:
+    """« Salut, ça va ? », « merci, c'est parfait », « ok super »: a greeting or thanks of a few words."""
+    t = " ".join(str(request or "").split())
+    return bool(_SMALL_ASK.match(t)) and len(t.split()) <= 8
+
+
+def wanted(answer: str, element: bool, request: str = "") -> bool:
+    """Is a next-steps call worth making (and its ghost row worth showing)? Not after small talk that shows nothing
+    (« merci, c'est parfait » → « Avec plaisir ! »): the guide asks for no suggestion there and the model returns
+    ``[]`` 1.5-2.5 s later, so the row would flash and collapse. Any element (card, mail, file, chart, sources), a
+    longer answer, or a short answer to a real request (a translation, a question back) keeps the call."""
     a = " ".join(str(answer or "").split())
     if not a:
         return False
-    return element or len(a) >= SMALL_TALK or ("?" in a and len(a) >= SMALL_QUESTION)
+    return element or len(a) >= SMALL_TALK or not small_talk(request)
 
 
 def _near_twin(a: str, b: str) -> bool:

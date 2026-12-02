@@ -381,12 +381,14 @@ def test_the_server_passes_the_mail_and_the_request_before(monkeypatch):
 def test_small_talk_gets_no_next_steps_call_so_no_ghost_row(monkeypatch):
     """« merci, c'est parfait » → « Avec plaisir ! »: nothing pending, so the client draws no ghost row that would
     collapse 2 s later (the model returns [] there anyway); an element or a real question keeps the call."""
-    assert not N.wanted("Avec plaisir ! Bonne journée.", False)
-    assert not N.wanted("Bonjour ! Comment puis-je vous aider aujourd'hui ?", False)
-    assert not N.wanted("   ", True)
-    assert N.wanted("Avec plaisir !", True)  # a card, a mail, a chart: its next steps
-    assert N.wanted("Souhaitez-vous une version courte du mail ou une version détaillée avec le contexte ?", False)
-    assert N.wanted(PLAN, False)
+    assert not N.wanted("Avec plaisir ! Bonne journée.", False, "merci, c'est parfait")
+    assert not N.wanted("Ça va, merci. Et vous ?", False, "Salut, ça va ?")
+    assert not N.wanted("   ", True, "")
+    assert N.wanted("Avec plaisir !", True, "merci")  # a card, a mail, a chart: its next steps
+    # a short answer to a real request keeps them (live, 28/11, v_translate: two chips judged « o »)
+    assert N.wanted('Here is the translation: "Thank you for your quick reply."', False, "Traduis en anglais : « Merci »")
+    assert N.wanted("Quelle commande est en retard ?", False, "écris au fournisseur pour le retard")
+    assert N.wanted(PLAN, False, "merci")
     monkeypatch.setenv("BIRD_ROUTER", "regex")
     llm = Probeable(["Avec plaisir ! Bonne journée."], nexts=json.dumps(obj(("Fais-le", "Fais-le."))))
     app = create_app(Settings(rate_limit=0), server_backend=HarnessBackend(llm, Tok()))
