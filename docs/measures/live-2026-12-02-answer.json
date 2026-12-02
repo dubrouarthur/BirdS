@@ -1,0 +1,64 @@
+[
+ {
+  "label": "live-2026-12-02",
+  "id": "dates",
+  "seconds": 8.3,
+  "steps": [
+   "web_search"
+  ],
+  "named": 4,
+  "right": 4,
+  "wrong": [],
+  "ok": true,
+  "excerpt": "La Révolution française se marque par six dates clés : le 14 juillet 1789, prise de la Bastille ; le 20 juin 1792, exécution de Louis XVI ; le 9 thermidor an II (27 juillet 1794), chute de Robespierre ; le 21 janvier 1793, execution de Louis XVI ; le 18 brumaire an VIII (9 novembre 1799), coup d'État de Napoléon ; le 2 mai 1803, retour de Napoléon au pouvoir.\n\nAttention : je n'ai pas pu consulter "
+ },
+ {
+  "label": "live-2026-12-02",
+  "id": "poem8",
+  "seconds": 9.7,
+  "steps": [
+   "web_search"
+  ],
+  "verses": 12,
+  "ok": false,
+  "excerpt": "La mer, vaste et profonde,  \nSous le ciel d'azur, elle dort.  \nVagues qui dansent, sans fin,  \nPortent les secrets de l'océan.  \n\nLe soleil se lève, d'or,  \nEt dore les flots en mouvement.  \nLes oiseaux chantent, libres,  \nSur les cimes des rochers.  \n\nLa mer, mère des vagues,  \nÉcoute les vœux des marins.  \nElle est calme, elle est féroce,  \nElle est vie, elle est éternelle."
+ },
+ {
+  "label": "live-2026-12-02",
+  "id": "code",
+  "seconds": 9.8,
+  "steps": [
+   "web_search"
+  ],
+  "blocks": 1,
+  "parses": true,
+  "runs": false,
+  "error": "ValueError: time data '14 juillet 1789' does not match format '%d %B %Y'",
+  "ok": false,
+  "excerpt": "Voici une fonction qui transforme une chaîne du type « 14 juillet 1789 » en objet `datetime`, sans dépendre de la locale du système :\n\n```python\nfrom datetime import datetime\n\ndef fr_date_a_datetime(chaine: str) -> datetime:\n    return datetime.strptime(chaine, \"%d %B %Y\")\n\n# Exemple d'utilisation\ndate = fr_date_a_datetime(\"14 juillet 1789\")\nprint(date)  # 1789-07-14 00:00:00\n```\n\nLa clé est le fo"
+ },
+ {
+  "label": "live-2026-12-02",
+  "id": "math",
+  "seconds": 8.1,
+  "steps": [],
+  "tex_commands": 0,
+  "typeset": 0,
+  "raw_left": 0,
+  "ok": true,
+  "excerpt": "La photosynthèse transforme l'énergie lumineuse en énergie chimique :\n- les chloroplastes captent les photons et transforment l'énergie lumineuse en énergie chimique ;\n- l'eau est oxydée en oxygène, les électrons et des protons ;\n- l'énergie est stockée dans l'ATP et le NADPH ;\n- le CO2 est réduit en glucose, en utilisant l'énergie de l'ATP et le NADPH ;\n- l'équation globale est : 6 CO2 + 6 H2O + "
+ },
+ {
+  "label": "live-2026-12-02",
+  "id": "mail",
+  "seconds": 9.7,
+  "steps": [
+   "draft_email"
+  ],
+  "draft": true,
+  "to": [],
+  "invented": [],
+  "ok": true,
+  "excerpt": "Le brouillon est prêt à votre inspection ; il vous reste à ajouter l'adresse e-mail de votre propriétaire sur la carte."
+ }
+]

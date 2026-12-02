@@ -1,0 +1,91 @@
+{
+ "après": {
+  "slide_ask": {
+   "chips": [
+    "Intègre des images spécifiques",
+    "Structure la diapo visuellement"
+   ],
+   "ok": true,
+   "seconds": 2.545
+  },
+  "format_ask": {
+   "chips": [
+    "Fais le mail de présentation",
+    "Fais la note de présentation",
+    "Fais le tableau de présentation"
+   ],
+   "ok": true,
+   "seconds": 2.366
+  },
+  "length_ask": {
+   "chips": [
+    "Fais la version détaillée"
+   ],
+   "ok": true,
+   "seconds": 1.988
+  },
+  "hello": {
+   "chips": [],
+   "ok": true,
+   "seconds": 0.259
+  },
+  "thanks": {
+   "chips": [],
+   "ok": true,
+   "seconds": 0.274
+  },
+  "info_needed": {
+   "chips": [
+    "Draft the email with blanks"
+   ],
+   "ok": true,
+   "seconds": 0.901
+  },
+  "mail_done": {
+   "chips": [
+    "Rends le ton plus ferme",
+    "Ajoute les pénalités de retard",
+    "Traduis-le en anglais"
+   ],
+   "ok": true,
+   "seconds": 2.581
+  },
+  "offsite_en": {
+   "chips": [
+    "Draft a sample invitation",
+    "Estimate a budget"
+   ],
+   "ok": true,
+   "seconds": 1.306
+  },
+  "facts_asked": {
+   "chips": [],
+   "ok": true,
+   "seconds": 0.304
+  },
+  "map_museum": {
+   "chips": [
+    "Trouve des cafés près du musée",
+    "Donne les horaires d'ouverture"
+   ],
+   "ok": true,
+   "seconds": 1.727
+  },
+  "weather_city": {
+   "chips": [
+    "Donne la météo de dimanche à Toulouse",
+    "Compare avec Bordeaux demain"
+   ],
+   "ok": true,
+   "seconds": 1.383
+  },
+  "sales_trend": {
+   "chips": [
+    "Fais un graphique de ces ventes"
+   ],
+   "ok": true,
+   "seconds": 1.22
+  },
+  "score": "12/12"
+ }
+}

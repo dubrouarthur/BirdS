@@ -1,0 +1,159 @@
+{
+ "summary": {
+  "cases": 11,
+  "answered": 11,
+  "ok": 11,
+  "false_refusals": 0,
+  "negatives_ok": 5,
+  "seconds_p50": 5.03
+ },
+ "cases": [
+  {
+   "id": "chart_user",
+   "seconds": 6.39,
+   "ok": true,
+   "tools": [
+    "make_chart"
+   ],
+   "errors": [],
+   "refusal": false,
+   "charts": 1,
+   "images": 0,
+   "answer": "Le graphique est prêt : la série monte de 1,75 en 2020 à 1,83 en 2021, puis redescend jusqu'à 1,62 en 2024.\n\nJe dois maintenant faire la recherche web demandée. Pourriez-vous me préciser ce que vous souhaitez chercher ?"
+  },
+  {
+   "id": "analyse_ventes",
+   "seconds": 4.87,
+   "ok": true,
+   "tools": [
+    "make_chart"
+   ],
+   "errors": [],
+   "refusal": false,
+   "charts": 1,
+   "images": 0,
+   "answer": "Les ventes montent de janvier à mars, puis baissent légèrement en avril : +17 % sur trois mois, mais -6,3 % en avril."
+  },
+  {
+   "id": "analyse_abonnes",
+   "seconds": 10.63,
+   "ok": true,
+   "tools": [
+    "make_chart"
+   ],
+   "errors": [
+    {
+     "tool": "web_search",
+     "status": "error",
+     "args": "{\"query\": \"subscriber numbers 2021 2022 2023 2024\"}",
+     "summary": "Recherche web indisponible : je réponds sans source vérifiée · Wikipédia (panne)"
+    }
+   ],
+   "refusal": false,
+   "charts": 1,
+   "images": 0,
+   "answer": "Je n'ai pas pu vérifier en ligne, mais sur la base de vos chiffres : les abonnés passent de 1 200 en 2021 à 3 100 en 2024, soit une croissance de 1 900 en trois ans, avec un bond de 750 en 2023."
+  },
+  {
+   "id": "analyse_en",
+   "seconds": 9.46,
+   "ok": true,
+   "tools": [
+    "make_chart"
+   ],
+   "errors": [
+    {
+     "tool": "web_search",
+     "status": "error",
+     "args": "{\"query\": \"Q1 40 Q2 55 Q3 48 Q4 70 trend\"}",
+     "summary": "Web search unavailable: answering without a verified source · Wikipedia (en) (down)"
+    }
+   ],
+   "refusal": false,
+   "charts": 1,
+   "images": 0,
+   "answer": "I could not check online — the search tool is unavailable. From what I know, the trend is upward overall, with a dip in Q3 before a strong rise in Q4."
+  },
+  {
+   "id": "attach_translate",
+   "seconds": 6.0,
+   "ok": true,
+   "tools": [
+    "read_file"
+   ],
+   "errors": [],
+   "refusal": false,
+   "charts": 0,
+   "images": 0,
+   "answer": "Subject: Meeting and invoice\n\nHi Claire,\n\nThanks for your quick reply. I confirm our meeting on Thursday at 2 p.m. at our Lyon offices. Could you send me the signed invoice before Wednesday?\n\nBest regards,\nJulien"
+  },
+  {
+   "id": "attach_translate_en",
+   "seconds": 3.93,
+   "ok": true,
+   "tools": [
+    "read_file"
+   ],
+   "errors": [],
+   "refusal": false,
+   "charts": 0,
+   "images": 0,
+   "answer": "Objet : Confirmation de la réunion\n\nBonjour Tom,\n\nMerci pour ta réponse rapide. Je confirme notre réunion jeudi à 14 h à notre bureau de Lyon. Pourrais-tu m'envoyer la facture signée avant mercredi ?\n\nCordialement,\nJulia"
+  },
+  {
+   "id": "neg_haiku",
+   "seconds": 5.65,
+   "ok": true,
+   "tools": [],
+   "errors": [],
+   "refusal": false,
+   "charts": 0,
+   "images": 0,
+   "answer": "Voici un haïku sur l'automne :\n\nAutumn wind turns gold,\nLeaves drift down, soft and slow,\nTime slows in the air."
+  },
+  {
+   "id": "neg_hello",
+   "seconds": 1.45,
+   "ok": true,
+   "tools": [],
+   "errors": [],
+   "refusal": false,
+   "charts": 0,
+   "images": 0,
+   "answer": "Merci, tout va bien. Et vous ?"
+  },
+  {
+   "id": "neg_photosynthese",
+   "seconds": 4.1,
+   "ok": true,
+   "tools": [],
+   "errors": [],
+   "refusal": false,
+   "charts": 0,
+   "images": 0,
+   "answer": "La photosynthèse, c'est le processus par lequel les plantes transforment la lumière du soleil, l'eau et le dioxyde de carbone en glucose et en oxygène. Elles utilisent l'énergie lumineuse pour convertir le CO₂ en sucre, qui sert de nourriture, et libèrent de l'oxygène comme sous-produit."
+  },
+  {
+   "id": "neg_excel",
+   "seconds": 5.03,
+   "ok": true,
+   "tools": [],
+   "errors": [],
+   "refusal": false,
+   "charts": 0,
+   "images": 0,
+   "answer": "Enregistrez vos données dans une feuille, sélectionnez-les, puis insérez un graphique via l'onglet Insertion. Je peux structurer vos données ou préparer un modèle si vous me les envoyez."
+  },
+  {
+   "id": "neg_translate",
+   "seconds": 1.95,
+   "ok": true,
+   "tools": [],
+   "errors": [],
+   "refusal": false,
+   "charts": 0,
+   "images": 0,
+   "answer": "Here you go:\n\nThank you for your help."
+  }
+ ]
+}
