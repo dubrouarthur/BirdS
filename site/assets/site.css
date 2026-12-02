@@ -3212,3 +3212,73 @@ main > section:first-child {
     padding-left: 0;
   }
 }
+
+/* ---------- Presse (salle de presse : un communiqué en colonne de lecture, filets 1px) ---------- */
+.press-wrap {
+  max-width: 46rem;
+}
+.press-meta {
+  margin: 0 0 1rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--ink-2);
+}
+.press-release .h2 {
+  text-wrap: balance;
+}
+.press-dek {
+  margin-top: 1.25rem;
+  color: var(--ink);
+}
+.press-body {
+  margin-top: 2.5rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--line);
+}
+.press-body .h3 {
+  margin: 2rem 0 0.5rem;
+}
+.press-body .prose + .prose {
+  margin-top: 1rem;
+}
+.press-quote {
+  margin: 2.5rem 0;
+  padding: 1.5rem 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.press-quote p {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(1.125rem, 2.2vw, 1.375rem);
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.press-quote footer {
+  margin-top: 1rem;
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+}
+.press-about {
+  margin-top: 3rem;
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.press-about .h3 {
+  margin: 0 0 0.5rem;
+}
+.press-notes {
+  margin: 1.25rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.p-press .page-hero .wrap {
+  max-width: 46rem;
+}
