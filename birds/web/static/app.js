@@ -2823,6 +2823,7 @@ async function readLate(turn, conv, events, controller, stopWatch) {
       if (done || event.type === "done") break;
       if (event.type === "suggestions" || event.type === "usage")
         handleEvent(turn, event, conv);
+      else if (event.type === "quota" && turn.mode === "server") quotaEvent(event); // a late refund ticket
       if (event.type === "usage") syncConvFootprint(conv); // the top bar follows the turn's late receipt
     }
   } catch {

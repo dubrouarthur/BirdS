@@ -1867,7 +1867,15 @@ def create_app(
         async def stream():
             thread = threading.Thread(target=worker, name="bird-chat", daemon=True)
             thread.start()
-            charged_a, failed, answered, started = q_a, False, False, False
+            charged_a, failed, answered, started, refunded = q_a, False, False, False, False
+
+            def refund() -> tuple[int, int] | None:
+                """What this turn gives back: a turn that failed on the server costs nothing; a mission is counted
+                only when a team started (« on » with nothing to deliver, or a plan card to approve first)."""
+                lost = failed and not answered
+                m_back, a_back = (q_m if lost else 0), (charged_a if lost or not started else 0)
+                return (m_back, a_back) if m_back or a_back else None
+
             try:
                 yield ": bird\n\n"  # first bytes at once, so proxies open the stream
                 if qp is not None:  # what is left today, for the page's discreet line
@@ -1880,20 +1888,24 @@ def create_app(
                         continue
                     if event is None:
                         break
-                    yield _sse(apply_carbon(event, s.grid_intensity))
                     kind = event.get("type")
+                    if kind == "final" and qp is not None and not refunded:
+                        # the page stops its main read at « final » (late events only after it): the refund
+                        # goes before it, or a visitor's cookie keeps a mission given back (audit, P1)
+                        refunded = True
+                        back = refund()
+                        if back:
+                            yield _sse(await asyncio.to_thread(quota_event, -back[0], -back[1]))
+                    yield _sse(apply_carbon(event, s.grid_intensity))
                     failed, answered = failed or kind == "error", answered or kind == "answer"
                     started = started or kind == "agent_start"
                     if kind == "agent_start" and qp is not None and qp.agent and not charged_a and not q_next:
                         charged_a = 1  # a team decided in « auto »: its mission is counted when it starts
                         yield _sse(await asyncio.to_thread(quota_event, 0, 1))
-                if qp is not None:
-                    # a turn that failed on the server costs nothing; a mission is counted only when a team
-                    # started (« on » with nothing to deliver, or a plan card to approve first: a message)
-                    lost = failed and not answered
-                    m_back, a_back = (q_m if lost else 0), (charged_a if lost or not started else 0)
-                    if m_back or a_back:
-                        yield _sse(await asyncio.to_thread(quota_event, -m_back, -a_back))
+                if qp is not None and not refunded:
+                    back = refund()
+                    if back:
+                        yield _sse(await asyncio.to_thread(quota_event, -back[0], -back[1]))
                 yield _sse({"type": "done"})
             finally:
                 if not cancel.is_set():  # the client left first: its state is free at once for « Reprendre »
