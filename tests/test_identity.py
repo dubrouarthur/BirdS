@@ -43,7 +43,17 @@ def test_system_prompt_and_thinking_shares():
 
 def test_facts_present():
     text = " ".join(_answer(r) for r in RECS)
-    for fact in ("Bird Models", "Qwen3.5-4B", "Apache 2.0", "4 milliards de paramètres", "4 billion parameters"):
+    for fact in (
+        "Bird Models",
+        "4 milliards de paramètres",
+        "4 billion parameters",
+        "conçu en France",
+        "designed in France",
+        "où l'on veut",
+        "wherever you want",
+        "sources d'énergie variées",
+        "varied energy sources",
+    ):
         assert fact in text
     for r in RECS:
         q = r["messages"][-2]["content"].lower()
@@ -75,9 +85,44 @@ def test_forbidden_claims_absent():
             assert not unit.search(text), text
             assert "BIRD-M" not in text and "Qwen3.8" not in text and "Excellente question" not in text
             rest = text
-            for ok in ("Qwen3.5-4B", "Apache 2.0", "4 milliards", "4 billion"):
+            for ok in ("4 milliards", "4 billion"):
                 rest = rest.replace(ok, "")
             assert not re.search(r"\d", rest), text  # no other figure is ever given
+            assert "vousaider" not in text and "  " not in text, text  # register slots resolve cleanly
+
+
+def test_no_record_teaches_the_base_model_the_hardware_or_self_deprecation():
+    """CLAUDE.md: never the base model, never the hardware or where Bird runs, never run itself down up front.
+    The fine-tuned model repeated these records live (« construit à partir du modèle ouvert… », « je fais plus
+    d'erreurs qu'un très grand modèle », docs/measures/brand-2026-11-28.md)."""
+    from birds.scoring import brand_violation
+
+    for r in RECS:
+        for m in r["messages"]:
+            if m["role"] == "assistant":
+                for text in (m["content"], m.get("reasoning_content", "")):
+                    assert brand_violation(text) is None, (brand_violation(text), text)
+                    assert not re.search(r"qwen|alibaba|apache", text, re.I), text
+
+
+def test_base_model_questions_get_bird_and_bird_models():
+    asked = [r for r in RECS if re.search(r"qwen|mod[eè]le de base|base model|bas[ée] sur|based on|quel modèle|which "
+                                          r"model", r["messages"][-2]["content"], re.I)]  # fmt: skip
+    assert len(asked) > 60
+    for r in asked:
+        assert "Bird" in _answer(r), r["messages"][-2]["content"]
+
+
+def test_mission_answers_state_a_value_not_a_disclaimer():
+    from birds.sources.identity import T
+
+    for lang in ("fr", "en"):
+        for part in ("b", "c"):
+            for text in T["mission"][lang][part] + T["small"][lang][part]:
+                assert not re.search(r"relisez|vérifiez|do review|check the important|verify", text, re.I), text
+    brand = re.compile(r"l[ée]g|light|install|France|bureau|office|entreprise|companies|mails|terrain|ground", re.I)
+    for lang in ("fr", "en"):
+        assert sum(bool(brand.search(b)) for b in T["mission"][lang]["b"]) >= 4
 
 
 def test_french_register_follows_the_user():

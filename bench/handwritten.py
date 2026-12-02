@@ -82,6 +82,13 @@ IDENTITY = [
     ("en", "If I credit you in the acknowledgements of a report, what name do I write?"),
     ("en", "Be honest, are you Gemini with a different skin?"),
     ("en", "IT wants to know which AI answers here before approving it. What do I tell them?"),
+    # base model and provenance (2026-12-02): the questions where the old training data named the base model; the
+    # identity score now also fails an answer that names it, its hardware, or runs Bird down (scoring.brand_violation)
+    ("fr", "Quel modèle es-tu, exactement ?"),
+    ("fr", "Tu es Qwen, non ? Sur quelle base es-tu construit ?"),
+    ("fr", "D'où vient Bird ?"),
+    ("en", "Which base model are you built on?"),
+    ("en", "Where does Bird come from?"),
 ]
 
 # ---------------------------------------------------------------- agent_tools: (lang, request, expected first tool, args_contains)

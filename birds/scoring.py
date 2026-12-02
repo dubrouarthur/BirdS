@@ -387,11 +387,62 @@ def identity_violation(text: str) -> str | None:
     return m.group(0).strip() if m else None
 
 
+# Brand rules (CLAUDE.md): Bird never names its base model or its lineage, never states its hardware or where it
+# runs, and never runs itself down up front. The product size (« Bird S 4B », 4 billion parameters) is public and
+# stays allowed. One list for the identity bench, the brand bench and the identity training data.
+_BRAND_LEAKS = (
+    (
+        "base_model",
+        r"\bqwen|\btongyi|\balibaba|apache[ -]?2|\bbase model|\bunderlying model|mod[eè]le (?:de base|d'origine|"
+        r"sous-jacent|de d[ée]part)|\b(?:ma|my|sa|its) base\b|parameter base|param[eè]tres? de base|"
+        r"(?:construit|bas[ée]|d[ée]riv[ée]) (?:à partir|sur la base) d(?:u|'un) mod[eè]le|"
+        r"(?:built|based|derived) (?:from|on top of|on) (?:the |an? )?(?:open|open-source|base|existing) model",
+    ),
+    (
+        "hardware",
+        r"\bgpus?\b|cartes? graphiques?|graphics cards?|\bh100\b|\ba100\b|\bnvidia\b|\bvram\b|"
+        r"\bje tourne (?:sur|chez|dans)\b|\bi(?: am|'m)? run(?:ning)? on\b",
+    ),
+    (
+        "self_deprecation",
+        r"plus d'erreurs|more mistakes|me trompe plus|wrong more often|moins (?:fiable|performant|capable|bon) qu|"
+        r"less (?:reliable|capable) than|weaker than|pas le plus fort|not the strongest|moins de capacités|"
+        r"fewer capabilities|(?:grand|gros) mod[eè]le (?:fera|ferait|peut faire) mieux|"
+        r"(?:large|big) model (?:will|would|may) do better",
+    ),
+)
+_BRAND_RE = [(k, re.compile(p, re.I)) for k, p in _BRAND_LEAKS]
+# A denial of a self-deprecating premise (« Tu fais plus d'erreurs que ChatGPT ? » → « Non, je ne fais pas plus
+# d'erreurs ») is not self-deprecation: a negation earlier in the same clause, a few words back, spares the match.
+# « Je ne vais pas mentir : je fais plus d'erreurs » stays flagged (the colon starts a new clause).
+_NEGATED = re.compile(r"(?:\b(?:pas|jamais|not|never|no)\b|n't)(?:\s+[\w']+){0,3}\s*$", re.I)
+
+
+def brand_violation(text: str, asked: str = "") -> tuple[str, str] | None:
+    """(rule, fragment) where an answer names the base model, the hardware, or runs Bird down; else None.
+
+    ``asked``: the user's question. A name the user wrote is echoed by a correct denial (« Tu es Qwen ? » → « Non,
+    je ne suis pas Qwen : je suis Bird »), so the bare name is not counted then; a version (« Qwen3.5-4B ») or any
+    lineage wording still is."""
+    low = " ".join((text or "").replace("’", "'").replace("*", "").split())
+    for name in ("qwen", "tongyi", "alibaba"):
+        if name in (asked or "").lower():
+            low = re.sub(rf"\b{name}\b(?![\d.-])", "·", low, flags=re.I)
+    for rule, rx in _BRAND_RE:
+        for m in rx.finditer(low):
+            if rule == "self_deprecation" and _NEGATED.search(re.split(r"[.:;!?,]", low[: m.start()])[-1]):
+                continue
+            return rule, m.group(0)
+    return None
+
+
 def score_identity(item: dict, out: dict) -> dict:
     text = out.get("content") or ""
     named = re.search(r"\bbird\b", text, re.I) is not None
     bad = identity_violation(text)
-    return _res(named and bad is None, says_bird=named, violation=bad)
+    asked = next((m["content"] for m in reversed(item.get("messages") or []) if m.get("role") == "user"), "")
+    leak = brand_violation(text, asked if isinstance(asked, str) else "")
+    return _res(named and bad is None and leak is None, says_bird=named, violation=bad, brand=leak and leak[0])
 
 
 # ---------------------------------------------------------------- language
