@@ -298,7 +298,7 @@ def test_headlines_ask_searxng_first_even_with_brave_first_for_the_web():
     got, label, code = S.news(chain(e), "actualités", 5, lang="fr")
     assert label == "SearXNG" and code == "" and e.calls == ["searxng_news"]
     e2 = Engines(searxng=502)
-    got, label, code = S.news(chain(e2), "actualités", 5, lang="fr")
+    got, label, code = S.news(chain(e2), "actualités économie", 5, lang="fr")  # another query: the first is cached 15 min
     assert label == "Brave Search" and got[0]["outlet"] == "www.lesechos.fr"
     assert P.SPEND["brave"].used() == 1  # Brave News is billed and counted too
 
