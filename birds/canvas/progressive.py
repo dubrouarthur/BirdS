@@ -48,6 +48,41 @@ INDICATORS = ("unemployment", "inflation", "gdp", "gdp_growth", "population", "b
               "exports", "creations")  # the data engine's series (birds.harness.tools.opendata.stats.PRESETS)
 LAYOUTS = tuple(x for x in dsl.LAYOUT_NAMES if x not in ("agenda", "closing", "code"))
 BOUNDS = {"deck": (6, 12), "doc": (4, 8)}
+# the count the user asked for (« présentation de 5 diapos », « a short presentation (3 slides) », « document d'une
+# page »): a hint read in the words, bounded; live 02/12/2026, 5 asked gave 8 slides, 3 asked gave 7 (in 48 s)
+_NUMBERS = {"deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9, "dix": 10,
+            "two": 2, "three": 3, "four": 4, "five": 5, "seven": 7, "eight": 8, "nine": 9, "ten": 10}  # fmt: skip
+_COUNT = re.compile(
+    r"\b(?P<n>\d{1,2}|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|two|three|four|five|seven|eight|nine|ten)\s*"
+    r"(?:-\s*)?(?P<unit>diapos?(?:itives?)?|slides?|transparents?|sections?|parties|chapitres?|chapters?|parts|pages?)\b",
+    re.I,
+)
+_ONE_PAGE = re.compile(r"\b(?:d['’]\s*une\s+page|une\s+seule\s+page|en\s+une\s+page|one[- ]page(?:r)?|single[- ]page|"
+                       r"une\s+page|1\s+page)\b", re.I)  # fmt: skip
+_SHORT = re.compile(r"\b(?:courte?s?|bri[èe]ve?s?|short|brief|concise)\b", re.I)
+MAX_COUNT = 20
+
+
+def bounds(kind: str, words: str = "") -> tuple[int, int]:
+    """(fewest, most) slides or sections for this request: the count asked (cover excluded), else « une page » (2-3
+    sections), « court / short » (3-5), else the defaults (BOUNDS)."""
+    lo, hi = BOUNDS[kind]
+    w = words or ""
+    m = _COUNT.search(w)
+    if m:
+        raw = m.group("n").lower()
+        n = int(raw) if raw.isdigit() else _NUMBERS.get(raw, 0)
+        unit = m.group("unit").lower()
+        if n and unit.startswith("page") and kind == "doc":
+            return (2, 3) if n == 1 else (min(MAX_COUNT, n + 1), min(MAX_COUNT, 2 * n + 1))
+        if n and not unit.startswith("page"):
+            n = max(2, min(MAX_COUNT, n))
+            return n, n
+    if kind == "doc" and _ONE_PAGE.search(w):
+        return 2, 3
+    if _SHORT.search(w):
+        return 3, 5
+    return lo, hi
 PLAN_TOKENS = 1600
 WRITE_TOKENS = {"deck": 460, "doc": 900}
 WORKERS = 5
@@ -72,8 +107,8 @@ def depth_of(level: str | None) -> str:
 # ------------------------------------------------------------------ 1. the plan (structured output)
 
 
-def schema(kind: str) -> dict:
-    lo, hi = BOUNDS[kind]
+def schema(kind: str, words: str = "") -> dict:
+    lo, hi = bounds(kind, words)
     item = {
         "type": "object",
         "properties": {
@@ -185,8 +220,8 @@ PLAN = {
 
 
 def plan_message(words: str, kind: str, lang: str, depth: str = "full", sheet: str = "") -> str:
-    lo, hi = BOUNDS[kind]
-    if depth == "fast":
+    lo, hi = bounds(kind, words)
+    if depth == "fast" and (lo, hi) == BOUNDS[kind]:
         hi = min(hi, lo + 2)
     lg = "en" if lang == "en" else "fr"
     return words + "\n\n" + (sheet + "\n" if sheet else "") + PLAN[kind][lg].format(lo=lo, hi=hi, layouts="|".join(LAYOUTS),
@@ -280,7 +315,7 @@ def parse_outline(
     if not isinstance(rows, list):
         return None
     allowed = cc.allowed_figures(words)
-    lo, hi = BOUNDS[kind]
+    lo, hi = bounds(kind, words)
     items: list[Item] = []
     seen: set[str] = set()
     used_queries: set[str] = set()
@@ -350,7 +385,7 @@ def parse_outline(
         items.append(Item(title, _s(r.get("intent"), 200), layout, visual, query, data, indicator,
                           _s(r.get("places"), 80), _s(r.get("since"), 10), _s(r.get("search"), 120),
                           facts[:4]))  # fmt: skip
-    if len(items) < 3:
+    if len(items) < min(3, lo):
         return None
     if len(items) > hi:
         repairs.append(f"plan cut from {len(items)} to {hi} items")
@@ -700,6 +735,7 @@ class Env:
     hint_only: bool = False
     unavailable: str = ""
     said: str = ""  # the user's earlier messages: their dates and figures are evidence, never removed by the audit
+    stream_plan: bool = False  # send the plan sentence as the first words of the answer (the web app)
 
 
 @dataclass
@@ -713,6 +749,7 @@ class Result:
     counts: dict = field(default_factory=dict)
     lines: list[dict] = field(default_factory=list)
     plan: list[dict] = field(default_factory=list)  # the checklist (research, plan, write, check) as last sent
+    lead: str = ""  # « 5 diapositives : Pourquoi composter, … »: the plan in one sentence, streamed first
 
 
 class Progress:
@@ -792,7 +829,7 @@ class Pipeline:
         depth = depth_of(e.level)
         self.progress.set("plan", "Plan en cours…" if self.fr else "Planning…", "running")
         raw = self.generate(plan_message(e.words, e.kind, e.lang, depth, self._sheet_note()), PLAN_TOKENS,
-                            schema(e.kind), 0.3)  # fmt: skip
+                            schema(e.kind, e.words), 0.3)  # fmt: skip
         self.res.raw_plan = raw
         o = parse_outline(raw, e.kind, e.words, e.lang, self.res.repairs)
         if o is None:
@@ -805,6 +842,10 @@ class Pipeline:
         unit = (_pl(n, "diapositive", "diapositives") if e.kind == "deck" else _pl(n, "section", "sections")) if \
             self.fr else (_pl(n, "slide", "slides") if e.kind == "deck" else _pl(n, "section", "sections"))  # fmt: skip
         self.progress.set("plan", (f"Plan : {unit}" if self.fr else f"Plan: {unit}"))
+        # the first words of the answer, as soon as the plan is read (before: nothing streamed for 23-48 s)
+        self.res.lead = plan_sentence(o, e.kind, e.lang)
+        if e.stream_plan and self.res.lead:
+            e.emit({"type": "delta", "content": self.res.lead + "\n\n"})
         if self.sheet is not None:  # a researched subject: the plan's memory is an intention, never a fact
             self.demote(o)
         return o
@@ -1374,6 +1415,29 @@ class Pipeline:
             head = "Vérifié" if self.fr else "Checked"
             self.progress.set("check", head + (" : " if self.fr else ": ") + ", ".join(bits) if bits else
                               ("Vérifié : chiffres et visuels" if self.fr else "Checked: figures and visuals"))  # fmt: skip
+
+
+def plan_sentence(o: Outline, kind: str, lang: str) -> str:
+    """« Plan : une couverture et 3 diapositives, « A », « B » et « C ». » (FR) / « Outline: a cover and 3 slides,
+    “A”, “B” and “C”. » (EN). Titles are quoted: they hold colons and commas of their own."""
+    n = len(o.items)
+    if not n:
+        return ""
+    fr = lang != "en"
+    shown = [f"« {it.title} »" if fr else f"“{it.title}”" for it in o.items[:6]]
+    if n > 6:
+        names = ", ".join(shown) + (" …" if fr else "…")
+    elif n > 1:
+        names = ", ".join(shown[:-1]) + (" et " if fr else " and ") + shown[-1]
+    else:
+        names = shown[0]
+    if fr:
+        unit = _pl(n, "diapositive", "diapositives") if kind == "deck" else _pl(n, "section", "sections")
+        # « une couverture et 3 diapositives »: the answer below counts the cover (« 4 diapositives »), so the two
+        # sentences read as the same deck (live 02/12/2026: « 3 diapositives après la couverture » then « 4 »)
+        return "Plan : " + ("une couverture et " if kind == "deck" else "") + f"{unit}, {names}."
+    unit = _pl(n, "slide", "slides") if kind == "deck" else _pl(n, "section", "sections")
+    return "Outline: " + ("a cover and " if kind == "deck" else "") + f"{unit}, {names}."
 
 
 def summary(o: Outline | None, lang: str) -> list[str]:

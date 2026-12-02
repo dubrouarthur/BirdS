@@ -175,7 +175,11 @@ def regex_decision(
         kind = next((k for k in M.asked_kinds(text) if k in ("calc", "sources") or M.card(k, text, lang)), None)
         if kind and catalog.BY_NAME.get("card"):
             mods.append(Call("card", {"kind": kind}))
+    from birds.harness import turnchecks
+
     office = A._FILE_ASK.search(text)
+    if office and turnchecks.reword_inline(text):
+        office = None  # « reformule plus poliment : « envoie-moi le rapport ce soir » »: reworded inline, no file
     if office and len(mods) < catalog.MAX_MODULES:
         word = office.group(0).lower()
         kind = (
@@ -426,6 +430,12 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
         bad = bad or ((_CHART_FALSE.search(t) or _TABLE.search(t)) and not A._CHART_ASK.search(t))
         fires = "make_chart" not in A.route(t, attached)
         return "chart false trigger" if bad and not fires else ""
+    if call.tool == "office" and call.args.get("kind") == "email":
+        from birds.harness import turnchecks
+
+        # « Reformule plus poliment : « envoie-moi le rapport ce soir » »: the sentence is reworded inline, never a
+        # draft card (live 02/12/2026: a draft with an invented recipient)
+        return "a sentence to reword, not an email" if turnchecks.reword_inline(t) else ""
     if call.tool == "images":
         s = call.args.get("subject", "")
         bad = intents._IMG_MAKE.search(t) or _IMG_NOT.search(t) or intents._IMG_NOT_SUBJECT.match(s)
@@ -1222,6 +1232,13 @@ def plan_turn(agent, req: str, history, *, attached: bool, lang: str, deadline: 
     memo = getattr(agent, "_router_memo", None)
     if memo is not None and memo[0] == key:  # asked already in this request (Albatros: is it a team task?)
         return memo[1]
+    from birds.harness import turnchecks
+
+    if not artifact and not attached and turnchecks.small_talk(req, history):
+        # « Bonjour, ça va ? », « merci ! »: nothing to route, and the call cost about 0.9 s (up to 1.8 s) before the
+        # first token (harness pass 02/12/2026); the parsers stay on, as when the router is off
+        log.info(json.dumps({"event": "router_skip", "why": "small_talk"}))
+        return Plan(None)
     try:
         left = deadline - time.monotonic() - 5.0
         if left < 1.5:

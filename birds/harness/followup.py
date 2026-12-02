@@ -496,7 +496,10 @@ def chart_edit(text: str) -> dict | None:
         return {"op": "top", "n": n} if n >= 1 else None
     if (m := _SORT.match(t)) and (_SORT_WHAT.search(m.group("rest")) or not m.group("rest").strip()) \
             and not _OTHER_THING.search(m.group("rest")):  # fmt: skip
-        asc = bool(_ASC.search(t)) and not _DESC_WORD.search(t)
+        from birds.harness.chartedit import ascending
+
+        order = ascending(t)
+        asc = order if order is not None else bool(_ASC.search(t)) and not _DESC_WORD.search(t)
         return {"op": "sort", "desc": not asc}
     return None
 

@@ -104,6 +104,18 @@ def plan_for(request, words: str, lang: str, enabled: bool = True, attached: boo
         p = turn.plan(words, canvas, lang, attached=attached)
     except Exception:  # noqa: BLE001 - the canvas must never break an ordinary turn
         return None
+    if p is not None and p.mode == "create" and not isinstance((canvas or {}).get("doc"), dict) and \
+            orphan_edit(words, p.kind):  # fmt: skip
+        prior = earlier_ask(history, p.kind)
+        if prior:
+            p.prior = prior
+        else:
+            name = turn.NAMES.get(p.kind, turn.NAMES["doc"])["en" if lang == "en" else "fr"]
+            said = (f"Which deliverable should I change? Nothing is open right now: open it again from the "
+                    f"conversation, or tell me the subject and I will make {name}." if lang == "en" else
+                    f"Quel livrable dois-je modifier ? Rien n'est ouvert pour l'instant : rouvrez-le depuis la "
+                    f"conversation, ou donnez-moi le sujet et je fais {name}.")  # fmt: skip
+            return turn.Plan("ask", p.kind, p.aid, said=said)
     if agent is None or not isinstance((canvas or {}).get("doc"), dict) or (canvas or {}).get("target"):
         return p
     try:
@@ -111,6 +123,28 @@ def plan_for(request, words: str, lang: str, enabled: bool = True, attached: boo
     except Exception:  # noqa: BLE001
         _LOG.warning("canvas router failed", exc_info=True)
         return p
+
+
+_DELIVERABLE = re.compile(r"\b(?:deck|slides?|diapos?\w*|pr[ée]sentation|presentation|pitch|document|rapport|report|"
+                          r"note|guide|page|site)\b", re.I)  # fmt: skip
+
+
+def orphan_edit(words: str, kind: str) -> bool:
+    """« make slide 2 shorter », « raccourcis la diapo 3 » with no deliverable open: an edit, not a new subject."""
+    from birds.canvas import intents as ci
+
+    return kind in ("deck", "doc") and ci.edit_ask(words, kind, shown=True) and not ci._NEW_SUBJECT.search(words or "")
+
+
+def earlier_ask(history, kind: str) -> str:
+    """The last earlier user request for a deliverable (« Make a 4-slide deck pitching a tool library »), or ''."""
+    for m in reversed(list(history or [])):
+        if not isinstance(m, dict) or m.get("role") != "user":
+            continue
+        text = str(m.get("content") or "").strip()
+        if text and _DELIVERABLE.search(text) and not orphan_edit(text, kind) and len(text.split()) >= 4:
+            return text[:600]
+    return ""
 
 
 def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, history):
@@ -507,6 +541,17 @@ def run_reopen(p: turn.Plan, ctx, agent, lang: str):
     return run
 
 
+def run_said(p: turn.Plan, agent):
+    """One short question, no model call (an edit asked with nothing open and no earlier subject)."""
+    from birds.harness import meter
+    from birds.harness.agent import Run
+
+    run = Run(lang="en" if "Which deliverable" in p.said else "fr", answer=p.said, stop_reason="answer")
+    run.report = meter.report([], wall_seconds=0.0, tool_calls=0, bytes_fetched=0, measured_wh=None,
+                              **meter.energy_options(agent.cfg))  # fmt: skip
+    return run
+
+
 def emit_reopen(ctx, p: turn.Plan) -> None:
     ctx.emit({"type": "canvas", "phase": "reopen", "aid": p.aid, "kind": p.kind})
 
@@ -526,6 +571,11 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         return run_reopen(p, ctx, agent, lang)
     if p.mode == "restore":
         return run_restore(p, ctx, agent, lang)
+    if p.mode == "ask":
+        return run_said(p, agent)
+    if p.mode == "create" and p.prior:
+        # the subject is the earlier request's; this message says what to change in the new version
+        words, user_sent = f"{p.prior}\n{words}", f"{p.prior}\n\n{user_sent}"
     if not single and progressive_for(p, attached):
         run = run_progressive(agent, p, request, ctx, words=words, lang=lang, mode=mode, history=history)
         if run is not None:
@@ -949,6 +999,13 @@ def _research_line(counts: dict, lang: str) -> str:
     return "\n\n" + line + "."
 
 
+def _withdraw_lead(ctx, res) -> None:
+    """The plan sentence was streamed, then the steps failed: it is withdrawn before the single generation writes its
+    own answer (else « Plan : 3 diapositives… » would stay glued to an answer about another plan)."""
+    if res is not None and getattr(res, "lead", ""):
+        ctx.emit({"type": "delta_reset", "why": "check"})
+
+
 def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str, mode: str, history=None):
     """A new deck or document in steps (docs/CANVAS.md § 11). None when the plan could not be read: the caller then
     makes it in one generation, as before."""
@@ -968,12 +1025,15 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
                  subject=choice.subject, research=choice.research, research_source=choice.source,
                  hint_only=choice.hint_only, unavailable=_no_research(agent, mode),
                  said="\n".join(str(m.get("content") or "") for m in history or [] if isinstance(m, dict) and
-                                m.get("role") == "user"))  # fmt: skip
+                                m.get("role") == "user"), stream_plan=True)  # fmt: skip
+    pipe = None
     try:
-        res = pg.Pipeline(env).run()
+        pipe = pg.Pipeline(env)
+        res = pipe.run()
     except Exception:  # noqa: BLE001 - the single generation stays the fallback, never a broken turn
         res = None
     if res is None or res.doc is None or not _enough(res.doc):
+        _withdraw_lead(ctx, res if res is not None else getattr(pipe, "res", None))
         return None
     doc = res.doc
     repairs = list(res.repairs)
@@ -982,10 +1042,13 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
         doc = dsl.validate(doc)
     except dsl.Invalid as e:
         repairs.append(f"progressive document invalid ({e}): single generation")
+        _withdraw_lead(ctx, res)
         return None
     emit_doc(ctx, p, doc, "final", lang, label=_t(lang, "Création", "Created"))
     run = Run(lang=lang, stop_reason="answer")
     run.answer = turn.chat_text(p.kind, doc, lang, verb="create", version=1)
+    if res.lead:  # streamed first, as soon as the plan was read: the answer keeps it, so nothing shown changes
+        run.answer = res.lead + "\n\n" + run.answer
     run.answer += _research_line(res.counts, lang)
     if res.plan:  # the research checklist stays under the answer, folded (plan.js)
         run.plan = {"items": res.plan, "final": True}

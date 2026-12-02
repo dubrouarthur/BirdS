@@ -1,0 +1,304 @@
+"""The harness's own checks of a turn, kept from replacing a good answer with a worse one (harness pass 02/12/2026).
+
+Each function here is a HINT read in the words, never the decision: it says whether a reminder the harness was about
+to send makes sense, or which short tool result to give instead of running a tool for nothing. Live findings:
+
+- « j'ai besoin d'aide » → « Dites-moi ce qu'il faut faire et je m'en occupe. » was sent back as an unkept promise,
+  and became « Je ne fais que ce dont vous me demandez » (``promise``);
+- « Can you make charts? » → « Yes… send me the values » was sent back to make a chart with no figures
+  (``capability_question``, ``chart_data``);
+- a haïku, a recipe, a bio: web_search called while the router said no web was needed (``self_contained``,
+  ``WEB_NOT_NEEDED``), the answer then opened with « Je ne peux pas vérifier le web » (``drop_web_disclaimers``);
+- « Tu peux lire un PDF si je te l'envoie ? » → read_file("/workspace/plan.md") and « je n'ai pas accès à vos
+  fichiers » (``NO_FILE``);
+- « Le brouillon est mis à jour » with no draft made (``draft_claim``).
+"""
+
+from __future__ import annotations
+
+import re
+
+_NUMBER = re.compile(r"(?<![\w])\d+(?:[.,]\d+)?")
+_SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+# ---------------------------------------------------------------- an announced task (« je m'en occupe »)
+
+# the sentence asks the user for something first: the work depends on them (« Dites-moi … et je m'en occupe »)
+_ASKS_USER = re.compile(
+    r"\b(?:dites[- ]moi|dis[- ]moi|donnez[- ]moi|donne[- ]moi|envoyez(?:[- ]moi)?|envoie[- ]moi|pr[ée]cisez|pr[ée]cise|"
+    r"indiquez(?:[- ]moi)?|indique[- ]moi|partagez|collez|copiez|joignez|expliquez[- ]moi|décrivez|décris|"
+    r"tell\s+me|send\s+(?:me|it|them)|let\s+me\s+know|give\s+me|share|paste|attach|describe)\b",
+    re.I,
+)
+# a promise with no verb of its own: it needs an object in the request to mean anything
+_GENERIC_PROMISE = re.compile(r"\b(?:m'en occupe|m'y (?:mets|remets)|i(?:'ll| will) (?:take care|handle))\b", re.I)
+_FILE_WORD = re.compile(
+    r"\b(?:fichier|file|pi[èe]ce jointe|attachment|document|image|photo|pdf|docx|xlsx|pptx|tableau|table|liste|list|"
+    r"texte|text|mail|e-?mail|code)\b|[«\"“].{12,}",
+    re.I | re.S,
+)
+
+
+def promise_sentences(content: str, rx: re.Pattern) -> list[str]:
+    return [s for s in _SENTENCE.split(content or "") if rx.search(s)]
+
+
+def promise(content: str, request: str, rx: re.Pattern, *, attached: bool = False, worked: bool = False) -> bool:
+    """The answer announces work the model could do now (``rx``, agent._PROMISE), and that work does not wait on the
+    user: a sentence that asks the user for something first (« dites-moi … et je m'en occupe ») is an offer, and a
+    promise with no verb of its own is one only when the request has something to act on (an attachment, figures, a
+    file or a quoted text, a tool already run this turn)."""
+    said = [s for s in promise_sentences(content, rx) if not _ASKS_USER.search(s)]
+    if not said:
+        return False
+    if all(_GENERIC_PROMISE.search(s) and not re.search(r"\b(?:je vais|let me|i'll|i will)\b", s, re.I) for s in said):
+        req = request or ""
+        has_object = attached or worked or len(_NUMBER.findall(req)) >= 2 or bool(_FILE_WORD.search(req))
+        return has_object and len(req.split()) > 4
+    return True
+
+
+# ---------------------------------------------------------------- a question about what Bird can do
+
+_CAN_Q = re.compile(
+    r"^\s*(?:et\s+|and\s+|bonjour[ ,!]*|salut[ ,!]*|hi[ ,!]*|hello[ ,!]*)?(?:est[- ]ce\s+que\s+|est-ce\s+qu['’]\s*)?"
+    r"(?:peux[- ]tu|pouvez[- ]vous|sais[- ]tu|savez[- ]vous|tu\s+(?:peux|sais|es\s+capable|arrives?)|"
+    r"vous\s+(?:pouvez|savez|[êe]tes\s+capable)|es[- ]tu\s+capable|[êe]tes[- ]vous\s+capable|c['’]est\s+possible\s+de|"
+    r"can\s+you|could\s+you|do\s+you|are\s+you\s+able|is\s+it\s+possible|can\s+bird|does\s+bird|bird\s+(?:peut|sait))\b",
+    re.I,
+)
+
+
+_IF = re.compile(r"\b(?:si|if|when|quand|lorsque)\b[^?,;]*", re.I)
+_REFERS = re.compile(r"\b(?:le|la|les|l['’]|ça|ca|ces|cette|cet|ce|mes|nos|vos|tes|this|that|these|those|it|them|my|"
+                     r"our|your)\b|\b(?:ci-dessus|above|below|ci-dessous)\b", re.I)
+
+
+def capability_question(request: str) -> bool:
+    """« Tu sais faire des graphiques ? », « Can you make charts? », « Tu peux lire un PDF si je te l'envoie ? »: a
+    question about an ability, with no data to act on. The model's « oui, envoyez-moi… » is the right answer."""
+    t = (request or "").strip()
+    if not (t.endswith("?") and _CAN_Q.search(t) and len(_NUMBER.findall(t)) < 2 and len(t) <= 160):
+        return False
+    # « tu peux le mettre en courbe ? », « can you graph this? »: a polite request about data already there
+    core = re.sub(r"\best[- ]ce\s+qu", " ", _IF.sub(" ", t), flags=re.I)
+    return not _REFERS.search(core)
+
+
+def chart_data(request: str, tool_results: list[str], previous: str = "") -> bool:
+    """Figures a chart could be drawn from: in the request (two numbers or more), in a result of this turn, or in the
+    previous answer (a follow-up « mets ça en graphique »)."""
+    if len(_NUMBER.findall(request or "")) >= 2:
+        return True
+    if any(len(_NUMBER.findall(r or "")) >= 2 and not str(r).startswith("Error") for r in tool_results):
+        return True
+    # the chart shown in the previous answer (its memo line) is data too, even when its rows are partial
+    return len(_NUMBER.findall(previous or "")) >= 2 or bool(re.search(r"(?:graphique affiché|chart shown) : ", previous or ""))
+
+
+# ---------------------------------------------------------------- a web search the turn does not need
+
+# a date, a time of year or a freshness word: the router's « no web » is then not trusted to stop a search
+_FRESH = re.compile(
+    r"\b(?:19|20)\d\d\b|\b(?:aujourd|hier|demain|ce\s+(?:matin|soir|mois|week-end)|cette\s+(?:semaine|ann[ée]e)|"
+    r"actuel\w*|en\s+ce\s+moment|maintenant|r[ée]cent\w*|derni\w*|nouveau\w*|nouvelle\w*|prix|tarif\w*|cours|taux|"
+    r"m[ée]t[ée]o|score|r[ée]sultats?|news|actualit\w*|today|yesterday|tomorrow|now|current\w*|latest|recent\w*|"
+    r"price\w*|rates?|weather|who\s+is|qui\s+est|qui\s+a|combien\s+(?:co[ûu]te|vaut)|o[ùu]\s+(?:se\s+trouve|est))\b|"
+    r"https?://|www\.|"
+    # a search asked in words (« cherche une recette de crêpes », « sur internet », « avec sources »): never stopped
+    r"\b(?:cherche\w*|recherche\w*|search\w*|google\w*|look\s+up|browse|v[ée]rifie\w*|verify|check|sources?|"
+    r"internet|en\s+ligne|online|web)\b",
+    re.I,
+)
+_STARTS = re.compile(r"(?:^|[.!?:;\n«\"“(]\s*)$")
+_CAP = re.compile(r"\b[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'’-]{1,}")
+# capitalised words that are not names (a sentence start is skipped already)
+_NOT_NAMES = frozenset(
+    "Je J Tu Il Elle On Nous Vous Ils Elles I You We They Me Moi Un Une Le La Les Des Du De Peux Pouvez Fais Faites "
+    "Écris Ecris Donne Donnez Propose Proposez Write Make Give Can Could Please Merci Thanks Bonjour Hello Salut "
+    "Lundi Mardi Mercredi Jeudi Vendredi Samedi Dimanche Monday Tuesday Wednesday Thursday Friday Saturday Sunday "
+    "Monsieur Madame Mme Mr Mrs Ms Dear Cher Chère Bonjour Bonsoir Cordialement Regards Voici Here Oui Non Yes No "
+    "Nom Prénom Name".split()
+)
+
+
+def _names(text: str) -> list[str]:
+    out = []
+    for m in _CAP.finditer(text or ""):
+        if _STARTS.search(text[: m.start()]) or m.group(0) in _NOT_NAMES:
+            continue
+        out.append(m.group(0))
+    return out
+
+
+def self_contained(request: str, attached: bool = False) -> bool:
+    """The user's message holds everything the answer needs: no attachment to search about, no named entity (a
+    capitalised word inside a sentence), no date, freshness or price word, no link. A haïku, a recipe, a bio, a
+    summary of a pasted text, a comparison of plans the user gave."""
+    t = request or ""
+    if attached or not t.strip() or _FRESH.search(t):
+        return False
+    quoted = re.sub(r"«[^»]*»|“[^”]*”|\"[^\"]*\"", " ", t)  # a pasted text's own names are not looked up
+    return not _names(quoted)
+
+
+WEB_NOT_NEEDED = (
+    "Error: no web search for this request: it needs none."
+)
+
+# a lead sentence that disclaims the web when no search was needed
+_WEB_DISCLAIM = re.compile(
+    r"\b(?:je\s+ne\s+peux\s+pas\s+(?:v[ée]rifier|consulter|chercher|acc[ée]der)[^.!?\n]{0,30}\b(?:web|internet|en\s+ligne)|"
+    r"(?:la\s+)?recherche\s+(?:web|en\s+ligne|internet)\s+n['’]a\s+rien\s+donn[ée]|"
+    r"je\s+n['’]ai\s+(?:pas|rien)\s+(?:consult[ée]|trouv[ée]|v[ée]rifi[ée])[^.!?\n]{0,40}\b(?:web|internet|en\s+ligne)|"
+    r"sans\s+(?:recherche|consulter\s+le\s+web)|"
+    r"i\s+(?:can(?:no|['’])t|cannot|could\s+not|couldn['’]t|did\s+not|didn['’]t)\s+(?:check|search|browse|verify|"
+    r"look)[^.!?\n]{0,30}\b(?:web|internet|online)|without\s+(?:a\s+)?(?:web\s+)?search(?:ing)?|"
+    r"the\s+(?:web\s+)?search\s+(?:found|returned)\s+nothing)",
+    re.I,
+)
+
+
+_LEAD = re.compile(r"\s*(?P<s>[^\n]*?(?:[.!?:](?=\s|$)|\n|$))")
+
+
+def drop_web_disclaimers(content: str) -> str:
+    """The first sentences that disclaim the web (« Un haïku simple, sans recherche : »), when none was needed. The
+    rest of the answer is kept; an answer that would be left almost empty is returned as it was."""
+    text = rest = content or ""
+    for _ in range(2):
+        m = _LEAD.match(rest)
+        lead = m.group("s") if m else ""
+        if not lead.strip() or len(lead) > 220 or not _WEB_DISCLAIM.search(lead):
+            break
+        rest = rest[m.end():]
+    if rest is text:
+        return content
+    rest = rest.lstrip(" \n:—-")
+    if len(rest.strip()) < 20:
+        return content
+    return rest[:1].upper() + rest[1:]
+
+
+# ---------------------------------------------------------------- read_file with nothing to read
+
+NO_FILE = {
+    "fr": "Aucun fichier n'est joint à ce message, et il n'y a rien à lire ici. Si l'utilisateur demande si tu peux "
+    "lire un fichier, réponds oui : il le joint avec le trombone (PDF, DOCX, XLSX, PPTX, images) et tu le lis. "
+    "N'invente aucun chemin de fichier.",
+    "en": "No file is attached to this message, so there is nothing to read here. If the user asks whether you can "
+    "read a file, say yes: they attach it with the paperclip (PDF, DOCX, XLSX, PPTX, images), and you read it. Never "
+    "make up a file path.",
+}
+
+# ---------------------------------------------------------------- an email draft claimed, none made
+
+_DRAFT_CLAIM = re.compile(
+    r"\b(?:brouillon|mail|e-?mail|courriel|message|draft|email)\b[^.!?\n]{0,40}\b(?:mis\s+à\s+jour|modifi[ée]|"
+    r"r[ée][ée]crit|est\s+(?:plus\s+)?(?:ferme|court|poli|formel)|updated|rewritten|revised|changed)\b|"
+    r"\b(?:j['’]ai|i(?:['’]ve|\s+have))\s+(?:mis\s+à\s+jour|modifi[ée]|r[ée][ée]crit|updated|revised|rewritten)\s+"
+    r"(?:le|votre|ton|the|your)\s+(?:brouillon|mail|e-?mail|message|draft|email)\b",
+    re.I,
+)
+
+
+def draft_claim(content: str) -> bool:
+    """« Le brouillon est mis à jour : le ton est ferme », « I've updated the draft »: a draft said changed. « Le mail
+    est prêt » is not counted (it also describes a draft made in an earlier turn)."""
+    return bool(_DRAFT_CLAIM.search(content or ""))
+
+
+DRAFT_NUDGE = (
+    "Your answer says the email draft is ready or updated, but no draft was made in this turn. Call draft_email now "
+    "with the whole new text (subject and body); leave \"to\" empty ([]) when the address is not known: the card "
+    "asks the user for it."
+)
+DRAFT_ASK_NUDGE = (
+    "Do not ask for details first: call draft_email now with a complete draft (subject and body) written from what "
+    "the user said, with \"to\": [] (the card asks the user for the recipient). They can change it afterwards."
+)
+# the answer only asks for details (address, subject, content) instead of drafting
+_ASKS_DETAILS = re.compile(
+    r"\b(?:adresse|destinataire|objet|sujet|contenu|address|recipient|subject|details|content|body)\b", re.I
+)
+
+
+def asks_details(content: str) -> bool:
+    """A short answer that only asks for an address, a subject or a body (« Quelle est l'adresse de votre manager,
+    l'objet et le contenu ? »)."""
+    c = (content or "").strip()
+    return bool(c) and len(c) < 600 and "?" in c and bool(_ASKS_DETAILS.search(c))
+
+
+# « reformule plus poliment : « envoie-moi le rapport ce soir » »: a sentence reworded inline, never a draft card
+_REWORD = re.compile(
+    r"\b(?:reformul\w*|rephras\w*|reword\w*|paraphras\w*|"
+    r"rends?[- ](?:la|le|les|-la|-le)?\s*plus|"
+    r"(?:dis|dites|écris|ecris)[- ](?:le|la|ça|ca)\s+(?:plus|autrement)|make\s+(?:it|this)\s+(?:more|less)|"
+    r"plus\s+poliment|more\s+polite(?:ly)?)\b",
+    re.I,
+)
+_QUOTE = re.compile(r"«[^»]{6,}»|“[^”]{6,}”|\"[^\"]{6,}\"|:\s*\S.{10,}", re.S)
+
+
+def reword_inline(request: str) -> bool:
+    """A sentence given in the message to reword (« Reformule plus poliment : « … » »): answered inline."""
+    t = request or ""
+    return bool(_REWORD.search(t) and _QUOTE.search(t))
+
+
+# ---------------------------------------------------------------- small talk: no router call
+
+_SMALL_TALK = re.compile(
+    r"^\s*(?:(?:bonjour|bonsoir|salut|coucou|hello|hi|hey|yo|merci(?:\s+beaucoup|\s+bien)?|thanks?(?:\s+you)?|"
+    r"thx|ok(?:ay)?|d['’]accord|super|parfait|g[ée]nial|top|cool|nickel|bravo|great|perfect|nice|awesome|"
+    r"bonne\s+(?:journ[ée]e|soir[ée]e|nuit)|good\s+(?:morning|evening|night)|au\s+revoir|bye|[àa]\s+plus|"
+    r"(?:comment\s+)?[çc]a\s+va|tu\s+vas\s+bien|how\s+are\s+you|quoi\s+de\s+neuf)"
+    r"(?:\s+(?:bird|à\s+toi|a\s+toi|toi|you|!|\?))*[\s,!.?😀🙂😊👍🙏]*){1,3}$",
+    re.I,
+)
+
+
+def small_talk(request: str, history: list[dict] | None = None) -> bool:
+    """« Bonjour, ça va ? », « merci ! », « ok »: a conversational turn with nothing to route. The router is skipped
+    (its call costs about 0.9 s before the first token); the parsers stay on, as when the router is off."""
+    t = (request or "").strip()
+    if not t or len(t) > 60 or _NUMBER.search(t) or not _SMALL_TALK.match(t):
+        return False
+    # « ok », « d'accord », « parfait » right after Bird asked or offered something (« Je le mets en graphique ? »)
+    # is a yes to that offer: the router plans it. A greeting or a thanks stays small talk.
+    if not _GREET_THANKS.search(t):
+        last = next((str(m.get("content") or "") for m in reversed(history or []) if m.get("role") == "assistant"), "")
+        if "?" in last[-400:]:
+            return False
+    return True
+
+
+_GREET_THANKS = re.compile(
+    r"\b(?:bonjour|bonsoir|salut|coucou|hello|hi|hey|yo|merci|thanks?|thx|bonne\s+(?:journ[ée]e|soir[ée]e|nuit)|"
+    r"good\s+(?:morning|evening|night)|au\s+revoir|bye|[çc]a\s+va|vas\s+bien|how\s+are\s+you|quoi\s+de\s+neuf)\b|"
+    r"[àa]\s+plus\b",
+    re.I,
+)
+
+
+# ---------------------------------------------------------------- a translation is never a mail draft
+
+_TRANSLATE_ASK = re.compile(r"\b(?:tradui[st]\w*|traduction|translat\w*)\b", re.I)
+_MAIL_WORD = re.compile(r"\b(?:brouillon|mail|e-?mails?|courriels?|draft|lettre|letter|message)\b", re.I)
+
+def no_draft_translation(target: str) -> str:
+    """The short result a draft_email call gets on a plain translation (``target``: 'en', 'fr' or '')."""
+    into = {"en": "into English", "fr": "into French"}.get(target, "into the language asked")
+    return (f"No email draft for this request: it asks for a translation, not an email. Your answer is the "
+            f"translation itself, {into}: never the original text again.")
+
+
+def translate_only(request: str, history: list[dict] | None = None) -> bool:
+    """« Traduis en anglais : « Je serai en retard » »: a translation with no mail in the request nor in the last
+    exchange. « Traduis ce mail en anglais », or « traduis-le » right after a draft, stay drafts."""
+    t = request or ""
+    if not _TRANSLATE_ASK.search(t) or _MAIL_WORD.search(t):
+        return False
+    recent = " ".join(str(m.get("content") or "") + " " + str(m.get("memo") or "") for m in (history or [])[-2:])
+    return not _MAIL_WORD.search(recent)

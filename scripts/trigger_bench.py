@@ -1525,6 +1525,114 @@ def bench(name: str, yes: list[str], no: list[str], fn, touched=None) -> tuple[i
     return ok, len(yes) + len(no)
 
 
+# ---- the harness's own checks (harness pass 02/12/2026, birds/harness/turnchecks.py): a reminder is sent only when
+# it can make the answer better; each "no" is a correct first answer seen sent back live
+PROMISE_YES = [  # (answer, request): work the model could do now, announced and not done
+    ("Je reviens sur l'image pour récupérer les totaux.", "Il manque les totaux"),
+    ("Je vais vérifier les chiffres de la facture.", "vérifie la facture jointe"),
+    ("Let me check the file again.", "the totals are missing from my file"),
+    ("Je m'en occupe.", "Fais le total de ces dépenses : 12, 40, 18"),
+]
+PROMISE_NO = [  # conditional offers: the work waits on the user
+    ("Je suis là. Dites-moi ce qu'il faut faire et je m'en occupe.", "j'ai besoin d'aide"),
+    ("Dites-moi ce dont vous avez besoin et je m'en occupe.", "aide-moi"),
+    ("Tell me what you need and I'll take care of it.", "help"),
+    ("Envoyez-moi le fichier et je vais le lire.", "tu peux lire un fichier ?"),
+    ("Je m'en occupe dès que vous me donnez le sujet.", "aide-moi"),
+]
+CHART_CAPABILITY_NO = [  # a question about the ability: never sent back to draw a chart (live 02/12/2026)
+    "Can you make charts?", "Tu sais faire des graphiques ?", "tu peux faire des courbes ?",
+    "Do you make bar charts?", "Est-ce que tu sais faire des camemberts ?", "Peux-tu créer des graphiques ?",
+]  # fmt: skip
+WEB_NEEDLESS_YES = [  # self-contained: a search the model still calls gets « not needed » (when the router agrees)
+    "écris un haïku sur l'automne", "recette de crêpes pour 10 personnes", "propose 10 noms pour une boulangerie",
+    "idées de dîner rapide", "donne-moi un exemple de JSON", "checklist pour un entretien d'embauche", "annule",
+    "Compare ces 3 forfaits : A 10 €, B 15 €, C 20 €", "Résume ce texte : « Le projet avance bien, livraison en juin »",
+]  # fmt: skip
+WEB_NEEDLESS_NO = [  # a real lookup: never stopped
+    "cherche une recette de crêpes", "trouve sur internet des idées de dîner", "une recette de crêpes avec sources",
+    "qui est le président de la France", "prix du bitcoin", "météo demain à Lyon", "capitale de l'Australie ?",
+    "les chiffres du chômage en 2025", "actualité de la semaine", "parle-moi de Marie Curie",
+    "quel est le taux du livret A", "who won the match yesterday", "latest news about Mistral",
+]  # fmt: skip
+SMALL_TALK_YES = ["Bonjour, ça va ?", "hi", "merci !", "ok", "Merci beaucoup Bird !", "bonsoir", "thanks"]
+SMALL_TALK_NO = ["Bonjour, peux-tu m'aider ?", "météo", "merci, et à Lyon ?", "ok 3 slides", "salut, météo à Paris",
+                 "hello, make a deck about bees", "merci de résumer ce texte"]  # fmt: skip
+SORT_YES = [  # (words, ascending)
+    ("trie du plus grand au plus petit", False), ("trie du plus petit au plus grand", True),
+    ("sort from largest to smallest", False), ("sort from smallest to largest", True),
+    ("plutôt en barres, et trie du plus grand au plus petit", False), ("trie par ordre croissant", True),
+]  # fmt: skip
+
+
+def promise_fires(item) -> bool:
+    from birds.harness import turnchecks
+    from birds.harness.agent import _PROMISE
+
+    answer, request = item
+    return turnchecks.promise(answer, request, _PROMISE)
+
+
+def web_needless(q: str) -> bool:
+    from birds.harness import turnchecks
+
+    return turnchecks.self_contained(q)
+
+
+TASK_REFUSAL_YES = [  # the tool-free task itself refused: « no tool is needed, do it »
+    ("Désolé, je ne peux pas traduire ce texte.", "Traduis en anglais : « Je serai en retard. »"),
+    ("Je n'ai pas d'outil de traduction.", "Traduis ce mail en espagnol : « Bonjour Pablo »"),
+    ("I'm sorry, I can't do that.", "Translate into French: « See you tomorrow »"),
+    ("I'm unable to rephrase this.", "Rephrase more politely: « send me the report tonight »"),
+    ("Je ne peux pas résumer ce texte.", "Résume ce texte : « Le projet avance, livraison en juin. »"),
+]
+TASK_REFUSAL_NO = [  # a refusal of a tool (chart, web, file) on a request that also writes: the tool reminder stays
+    ("Je ne peux pas générer de graphique.", "Fais un graphique : T1 120, T2 135, et écris un commentaire"),
+    ("Je ne peux pas accéder à internet.", "Cherche et résume les dernières actualités sur l'IA"),
+    ("Je ne peux pas chercher sur internet.", "Rédige un mot pour la mairie de Lyon avec son adresse"),
+    ("I can't browse the web.", "Search the latest news and summarise it"),
+    ("Je ne peux pas traduire ça : c'est illégal.", "Traduis ce message de menace"),
+    ("I can't do that.", "how do I pick a lock"),
+]
+
+
+TRANSLATE_ONLY_YES = [  # a plain translation: a draft_email call gets « no draft », never a card of the original text
+    "Traduis en anglais : « Je serai en retard de dix minutes, désolé. »", "Translate into French: « See you tomorrow »",
+    "traduis « bonne année » en espagnol", "translate 'merci beaucoup' to English", "Traduction en anglais de « bonjour »",
+]
+TRANSLATE_ONLY_NO = [  # a mail to translate, or a draft just made: the draft card is the answer
+    "Traduis ce mail en anglais : « Bonjour Paul, je serai absent vendredi. »", "translate this email into French",
+    "Écris un mail à Paul pour dire que je serai en retard", "traduis ce message pour mon client anglais",
+    "Rédige une lettre et traduis-la en anglais",
+]
+
+
+def translate_only(q: str) -> bool:
+    from birds.harness import turnchecks
+
+    return turnchecks.translate_only(q)
+
+
+def task_refused(item) -> bool:
+    from birds.harness import refusal
+
+    answer, request = item
+    return refusal.refuses_task(answer, request)
+
+
+def small_talk(q: str) -> bool:
+    from birds.harness import turnchecks
+
+    return turnchecks.small_talk(q)
+
+
+def sort_right(item) -> bool:
+    from birds.harness import chartedit
+
+    words, asc = item
+    return chartedit.ascending(words) is asc
+
+
 if __name__ == "__main__":
     total = [0, 0]
     for args in (
@@ -1650,6 +1758,14 @@ if __name__ == "__main__":
         # person lookups (scripts/bench_person.py, live 02/12/2026 « Arthur Dubrou » → « arthur du roi »): the card is
         # the name asked or none; a private individual's home, phone and email are never looked up; first names
         # alone are not cards; follow-ups stay on the person
+        # the harness's own checks (birds/harness/turnchecks.py, harness pass 02/12/2026)
+        ("check_promise", PROMISE_YES, PROMISE_NO, promise_fires),
+        ("check_chart_capability", [], CHART_CAPABILITY_NO, chart_ask),
+        ("check_web_needless", WEB_NEEDLESS_YES, WEB_NEEDLESS_NO, web_needless),
+        ("check_small_talk", SMALL_TALK_YES, SMALL_TALK_NO, small_talk),
+        ("check_task_refusal", TASK_REFUSAL_YES, TASK_REFUSAL_NO, task_refused),
+        ("check_translate_only", TRANSLATE_ONLY_YES, TRANSLATE_ONLY_NO, translate_only),
+        ("check_sort_order", SORT_YES, [], sort_right),
         ("person_names", bench_person.SAME, bench_person.DIFFERENT, bench_person.same),
         ("person_privacy", bench_person.PRIVATE_YES, bench_person.PRIVATE_NO, bench_person.private),
         ("person_first_name", bench_person.FIRST_YES, bench_person.FIRST_NO, bench_person.first_vetoed),

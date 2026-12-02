@@ -20,7 +20,7 @@ import re
 _CANT = (
     r"(?:je\s+ne\s+(?:peux|pourrai|suis\s+pas\s+(?:en\s+mesure|capable))|je\s+peux\s+pas|il\s+m['’]est\s+impossible|"
     r"je\s+n['’]ai\s+pas\s+la\s+possibilit[ée]|"
-    r"i\s+(?:can(?:no|['’])t|cannot|am\s+(?:not\s+able|unable)|['’]m\s+(?:not\s+able|unable)|am\s+not\s+capable))"
+    r"i(?:\s+(?:can(?:no|['’])t|cannot|am\s+(?:not\s+able|unable)|am\s+not\s+capable)|['’]m\s+(?:not\s+able|unable)))"
 )
 _MAKE = (
     r"(?:\s+pas)?\s+(?:de\s+|d['’]\s*|to\s+)?(?:g[ée]n[ée]rer|cr[ée]er|dessiner|tracer|produire|faire|afficher|montrer|"
@@ -30,6 +30,17 @@ _THING = (
     r"(?:graph(?:e|ique)s?|diagrammes?|courbes?|charts?|graphs?|plots?|visuali[sz]ations?|images?|photos?|pictures?|"
     r"illustrations?)"
 )
+# the refusal of a task done with no tool at all (translate, reword, summarise), as said live 02/12/2026
+_TASK_REFUSED = (
+    r"\b(?:je\s+ne\s+(?:peux|suis\s+pas\s+en\s+mesure\s+de)|je\s+peux\s+pas)\s+(?:pas\s+)?(?:"
+    r"traduire|reformuler|r[ée]sumer|r[ée][ée]crire|calculer)\b|"
+    r"\b(?:pas\s+d['’]\s*|aucun\s+|no\s+|any\s+)outils?\s+de\s+(?:traduction|r[ée]daction|calcul)\b|"
+    r"\b(?:no|any)\s+(?:translation|writing|calculation)\s+tools?\b|"
+    r"\bi(?:\s+(?:can(?:no|['’])t|cannot|am\s+(?:unable|not\s+able)\s+to)|['’]m\s+(?:unable|not\s+able)\s+to)\s+"
+    r"(?:translate|rephrase|summari[sz]e|rewrite)\b"
+)
+_TASK_REFUSED_RX = re.compile(_TASK_REFUSED, re.I)
+
 REFUSAL = re.compile(
     # « je ne peux pas générer de graphique (directement ici) »
     rf"\b{_CANT}{_MAKE}\s+(?:(?:de|des|un|une|le|la|les|a|an|the|any)\s+|d['’]\s*)?(?:\w+\s+){{0,2}}?{_THING}\b|"
@@ -62,9 +73,78 @@ REFUSAL = re.compile(
     r"\bi\s+(?:do\s+not|don['’]t)\s+have\s+(?:access\s+to\s+)?(?:a\s+|any\s+)?search\s+engines?|"
     r"\bi\s+(?:can(?:no|['’])t|cannot|am\s+unable\s+to|['’]m\s+unable\s+to)\s+(?:search|browse)\s+(?:the\s+)?"
     r"(?:web|internet|online)|"
-    r"\bas\s+an\s+ai[^.\n]{0,40}(?:can(?:no|['’])t|unable)",
+    r"\bas\s+an\s+ai[^.\n]{0,40}(?:can(?:no|['’])t|unable)|"
+    # a tool-free task refused (live 02/12/2026, « Traduis en anglais : … »): « je ne peux pas traduire », « pas
+    # d'outil de traduction »
+    + _TASK_REFUSED + r"|"
+    # a make_* call that failed its validation, then « The tool is unavailable: I cannot complete this request »
+    r"\b(?:the\s+)?tool\s+is\s+(?:unavailable|not\s+available)|\bi\s+(?:can(?:no|['’])t|cannot)\s+complete\s+"
+    r"(?:this|the|your)\s+request|\bl['’]outil\s+(?:est\s+)?(?:indisponible|n['’]est\s+pas\s+disponible)|"
+    r"\bje\s+ne\s+(?:peux|suis\s+pas\s+en\s+mesure\s+de)\s+(?:pas\s+)?(?:mener\s+à\s+bien|terminer|"
+    r"compl[ée]ter)\s+(?:cette|votre)\s+demande",
     re.I,
 )
+
+# « I can't do that », « je ne peux pas faire cela »: a refusal only when the request is a tool-free task (a translation,
+# a rewording): the same words also decline what Bird must not do, and those are never sent back
+_GENERIC = re.compile(
+    r"\b(?:je\s+ne\s+(?:peux|suis\s+pas\s+en\s+mesure\s+de)|je\s+peux\s+pas)\s+(?:pas\s+)?faire\s+(?:cela|ça|ca)\b|"
+    r"\bi(?:\s+(?:can(?:no|['’])t|cannot|am\s+unable\s+to)|['’]m\s+unable\s+to)\s+do\s+(?:that|this)\b",
+    re.I,
+)
+# what a decline for a safety or legal reason says: never sent back, whatever the request
+_PRINCIPLED = re.compile(
+    r"\b(?:dangereu|ill[ée]gal|illegal|harmful|nuisible|unsafe|unethical|[ée]thique|ethic|policy|politique\s+de|"
+    r"interdit|not\s+allowed|inappropri|malveillan|malicious|violen)\w*",
+    re.I,
+)
+
+# A task the model does with no tool at all: translating, rewording, summarising, writing, calculating. A refusal of
+# one of these never names a tool to call: the model is told that the ability is its own.
+TOOL_FREE = re.compile(
+    r"\b(?:tradui[st]\w*|traduction|translat\w*|reformul\w*|rephras\w*|reword\w*|paraphras\w*|r[ée]sum[ée]\w*|"
+    r"summari[sz]\w*|r[ée][ée]cri[st]\w*|rewrite|r[ée]dige\w*|[ée]cri[st]\w*|write|draft|corrige\w*|proofread|"
+    r"calcule\w*|calculat\w*|compute|rends?\s+(?:le|la|les|ce|cette|ça|ca)?\s*plus)\b",
+    re.I,
+)
+TOOL_FREE_NUDGE = (
+    "Translating, rewriting, summarising, writing and calculating are your own abilities: no tool is needed, and "
+    "none is missing. Do it now, in the language the user asked for (else theirs), with no apology and no word about "
+    "tools. If you declined for a safety or legal reason, keep that answer as it is."
+)
+
+_TRANSLATE = re.compile(r"\b(?:tradui[st]\w*|traduction|translat\w*)\b", re.I)
+_LANG_NAMES = {"en": "English", "fr": "French"}
+
+
+def task_nudge(request: str) -> str:
+    """The reminder after a refused tool-free task. A translation gets a direct order naming the language (live
+    02/12/2026, web app at the « colibri » level: the general reminder was refused twice, « Donnez-moi le texte »;
+    « translate the text of the user's message into English now » was done 2/2)."""
+    if not _TRANSLATE.search(request or ""):
+        return TOOL_FREE_NUDGE
+    from birds.harness import facts
+
+    into = _LANG_NAMES.get(facts.translation_target(request), "the language the user asked for")
+    text = _to_translate(request)
+    if not text:
+        return (f"No tool and no web access is needed: the text to translate is in the user's message. Answer now "
+                f"with its translation into {into} only.")
+    # the text itself, quoted again: live, « the text is in the user's message » was refused (« donnez-moi le
+    # texte »), the text quoted was translated 3/3
+    return f"No tool and no web access is needed. Text to translate: « {text} ». Answer now with its translation into {into} only."
+
+
+_QUOTED = re.compile(r"«\s*(?P<a>[^»]{2,})»|“(?P<b>[^”]{2,})”|\"(?P<c>[^\"]{2,})\"")
+
+
+def _to_translate(request: str) -> str:
+    """The text a translation request gives: the quoted part, else what follows the first colon."""
+    t = request or ""
+    m = _QUOTED.search(t)
+    got = (m.group("a") or m.group("b") or m.group("c")) if m else (t.split(":", 1)[1] if ":" in t else "")
+    return " ".join(got.split())[:600].strip()
+
 
 # what each tool lets Bird do, for the nudge (the model reads which ones were offered, then decides)
 _CAN = {
@@ -95,9 +175,29 @@ def about_web(text: str) -> bool:
     return bool(_WEB.search(text or ""))
 
 
-def refuses(text: str) -> bool:
-    """The answer reads like a refusal of something a tool can do (a hint for the final check)."""
-    return bool(REFUSAL.search(text or ""))
+def refuses(text: str, request: str = "") -> bool:
+    """The answer reads like a refusal of something a tool can do, or of a tool-free task (a hint for the final
+    check). A decline that gives a safety or legal reason is never one."""
+    text = text or ""
+    if _PRINCIPLED.search(text):
+        return False
+    return bool(REFUSAL.search(text) or (_GENERIC.search(text) and tool_free(request)))
+
+
+def tool_free(request: str) -> bool:
+    """The request is a task done without any tool (translate, reword, summarise, write, calculate)."""
+    return bool(TOOL_FREE.search(request or ""))
+
+
+def refuses_task(text: str, request: str) -> bool:
+    """The answer refuses the tool-free task itself (« je ne peux pas traduire », « pas d'outil de traduction », « I
+    can't do that » on a translation). Only then is the model told that no tool is needed: a refusal of a chart, a
+    file or the web on a request that also says « écris » or « résume » keeps the reminder naming those tools
+    (« fais un graphique et écris un commentaire » → « je ne peux pas générer de graphique »)."""
+    text = text or ""
+    if not tool_free(request) or _PRINCIPLED.search(text):
+        return False
+    return bool(_TASK_REFUSED_RX.search(text) or _GENERIC.search(text))
 
 
 def nudge(offered: set[str] | list[str]) -> str | None:
