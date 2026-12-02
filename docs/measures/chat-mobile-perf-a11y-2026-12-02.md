@@ -118,3 +118,19 @@ Checked by hand at 360 and 1440 px, light and dark (screenshots): a deck in the 
 brief, code, a sheet, the weather card, Réglages, Empreinte, Studio, the welcome, a cold #reglages, the long chat
 restored; no console error, no third-party request. `tests/e2e/chat_mobile_audit.spec.js lateModules` covers the
 late modules (a message sent before them goes once, no hero before stored turns, a cold #reglages is drawn).
+
+Review of the same day (fixed, each with a check in `lateModules` that fails on the first version):
+
+- **The hosted model's own first screens.** Before the opening (until 14/12), a paused model puts the launch card in
+  the empty chat, before any touch, so before all.css: its rules were not in `first-screen.css` (the generator only
+  looked at the demo), and the card showed unstyled (a 300 px bird, the countdown as a column) until all.css came.
+  The generator now also looks at the paused model before the opening, paused, waking and Bird local
+  (`HEALTH` in `scripts/first_screen_css.mjs`, /api/health rewritten): 481 rules, 62 kB (13.8 kB gzip), and
+  `--check` compares those states too.
+- **Bird local's tile** in the starters was wiped when views.js drew them after the first screen: views.js keeps it.
+- **A cold `#reglages-modele`** opened at the top of Réglages: the scroll to the model's section waits for the page.
+  `#reglages-api` waits for it too (its 3 s of retries could run out before views.js on a slow line).
+- **A message changed before turns.js came** (Enter, then the text edited and Enter again): the first text went and
+  the box, with the newer text, was emptied. The box as it reads when they come goes now, once.
+- **all.css failing to load** let the conversation be drawn without its styles: it fails the late modules now (the
+  « Recharger » toast; the message stays in the box).

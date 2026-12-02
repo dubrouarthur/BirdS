@@ -106,10 +106,11 @@ let engineToldFail = false;
 const engineSetup = []; // hooks and wiring given to the modules once they are here (init)
 
 /** The whole style sheets (all.css), right after the first screen's own rules: the cascade keeps its order, and the
- * first-screen sheet, now a copy of what all.css holds, goes. Resolves when they apply (or failed to load). */
+ * first-screen sheet, now a copy of what all.css holds, goes. Resolves when they apply; rejects when they failed to
+ * load (the conversation's modules then fail with them: never a conversation drawn without its styles). */
 let allCss = null;
 function loadAllCss() {
-  allCss ||= new Promise((done) => {
+  allCss ||= new Promise((done, failed) => {
     const first = document.querySelector("link[data-all]");
     if (!first) return done();
     const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: first.dataset.all });
@@ -121,7 +122,7 @@ function loadAllCss() {
     link.onerror = () => {
       allCss = null; // asked again at the next need
       link.remove();
-      done();
+      failed(new Error("all.css"));
     };
     first.after(link); // before any sheet a module adds later (canvas.css…): the cascade's order stays
   });
@@ -1035,10 +1036,15 @@ function showModelSettings() {
   showView("settings", "#reglages-modele");
   // the page's own scroller only: scrollIntoView also scrolled the window (body overflow: hidden), which pushed the
   // top bar off screen with no way back, on a phone and on a desktop (red-team review of lot 3)
-  const section = document.getElementById("settings-model");
-  const scroller = $("scroll");
-  if (section && scroller)
-    scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  const go = () => {
+    const section = document.getElementById("settings-model");
+    const scroller = $("scroll");
+    if (section && scroller && state.view === "settings")
+      scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  };
+  // views.js draws Réglages: on a cold #reglages-modele it is not here yet, and its arrival draws the page first
+  if (V) go();
+  else engine().then(go, needEngine);
 }
 /** Réglages, on « Clés API » once it is drawn (it asks the server first): the page's own scroller only. */
 function showApiSettings(tries = 20) {
@@ -1051,7 +1057,8 @@ function showApiSettings(tries = 20) {
       section.querySelector("textarea, button")?.focus({ preventScroll: true });
     } else if (left > 0) setTimeout(() => go(left - 1), 150);
   };
-  go(tries);
+  if (V) go(tries);
+  else engine().then(() => go(tries), needEngine); // a cold #reglages-api: views.js draws the page first
 }
 let studioRoute = ""; // Bird AI Studio: the workspace of one agent (#studio/agent/<id>), or a new one (#studio/new)
 function openFromHash() {
@@ -2942,16 +2949,23 @@ function unsendForQuota(conv, turn, content, images, docs) {
   saveConv(conv);
 }
 
-let sendWaits = false;
+let sendWaits = null; // the message waiting for the conversation's modules: the last one asked
 function send(text, opts = {}) {
-  // the conversation's modules are not here yet (a message typed in the first seconds): it goes once they are
+  // the conversation's modules are not here yet (a message typed in the first seconds): it goes once they are. One
+  // message only, the last asked; one typed in the message box goes as the box then reads (the person may have
+  // changed it meanwhile: never sent stale, never their newer text wiped by the old one)
   if (!T) {
-    if (sendWaits) return;
-    sendWaits = true;
-    engine().then(
-      () => ((sendWaits = false), send(text, opts)),
-      () => ((sendWaits = false), needEngine()),
-    );
+    const first = !sendWaits;
+    sendWaits = { text, opts, typed: text === input().value };
+    if (first)
+      engine().then(
+        () => {
+          const w = sendWaits;
+          sendWaits = null;
+          send(w.typed ? input().value : w.text, w.opts);
+        },
+        () => ((sendWaits = null), needEngine()),
+      );
     return;
   }
   const images = readyImages();

@@ -4,8 +4,9 @@
 // every rule of this file is also in all.css, in the same order, so their arrival changes nothing on screen.
 //
 // A rule is kept when its selector, without its user states (:hover, :focus…), pseudo-elements, attribute values
-// and the root's own state (html.kb-open, :root[data-theme]…), matches an element in one of the states below, at
-// one of five widths; its @media / @supports conditions are not looked at (a dark theme, a phone in landscape, a
+// and the root's own state (html.kb-open, :root[data-theme]…), matches an element in one of the states below (the
+// demo's, and the hosted model paused before the opening, paused or waking: HEALTH), at one of five widths; its
+// @media / @supports conditions are not looked at (a dark theme, a phone in landscape, a
 // keyboard: their rules come with their elements). @font-face rules are kept, and the @keyframes the kept rules name.
 //
 //   BIRD_RATE_LIMIT=0 .venv/bin/python scripts/serve.py --demo --port 9311 &
@@ -172,6 +173,22 @@ function storedConvs() {
   return out;
 }
 
+// The hosted model's states the first screen also shows before any touch (so before all.css): /api/health of the
+// demo, rewritten. Before the opening, a paused model puts the launch card in the empty chat (launch.js, docs/LAUNCH.md);
+// paused without an opening, the status line says so; waking, its own line (the waking sheet brings waking.css).
+const HEALTH = {
+  launch: (h, now) => ({ ...h, modes: { ...h.modes, demo: false, server: true }, default_mode: "server", model_state: "down", launch: { at: now + 7 * 86400, until: now + 6 * 86400, tz: "Europe/Paris" } }),
+  down: (h) => ({ ...h, modes: { ...h.modes, demo: false, server: true }, default_mode: "server", model_state: "down", launch: null }),
+  waking: (h, now) => ({ ...h, modes: { ...h.modes, demo: false, server: true }, default_mode: "server", model_state: "waking", waking_since: now - 20, launch: null }),
+};
+async function withHealth(ctx, name) {
+  if (!name) return;
+  await ctx.route(/\/api\/health(\?.*)?$/, async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: HEALTH[name](await res.json(), Math.floor(Date.now() / 1000)) });
+  });
+}
+
 const press = (page, sel) => page.locator(sel).first().click({ timeout: 1500 }).catch(() => {});
 const ACTIONS = [
   ["start", async () => {}],
@@ -265,6 +282,8 @@ async function collect(base) {
     { prefs: { welcomed: true } },
     { prefs: { welcomed: true }, extra: storedConvs() },
     { prefs: null }, // the welcome
+    ...Object.keys(HEALTH).map((health) => ({ prefs: { welcomed: true }, health, still: true })),
+    { prefs: { welcomed: true, mode: "local" }, still: true }, // Bird local chosen: its strip and status line
   ];
   for (const width of WIDTHS)
     for (const seed of seeds) {
@@ -276,10 +295,11 @@ async function collect(base) {
         for (const [k, v] of Object.entries(extra || {})) localStorage.setItem(k, v);
         sessionStorage.setItem("seeded", "1");
       }, seed);
+      await withHealth(ctx, seed.health);
       const page = await ctx.newPage();
       await page.goto(base, { waitUntil: "networkidle" });
       await page.waitForTimeout(400);
-      const actions = seed.prefs ? ACTIONS : ACTIONS.slice(0, 1);
+      const actions = seed.prefs && !seed.still ? ACTIONS : ACTIONS.slice(0, 1);
       for (const [, act] of actions) {
         await act(page);
         await page.waitForTimeout(250);
@@ -305,7 +325,11 @@ function snapshot() {
   const all = document.querySelectorAll("body *");
   for (const el of all) {
     if (el.closest("svg") && el.tagName.toLowerCase() !== "svg") continue;
-    if (el.getAnimations().length) continue; // caught mid-animation (the starters rising): no stable value
+    // caught mid-animation, itself or a parent (the starters rising, one after the other): no stable value
+    let moving = false;
+    for (let a = el; a && !moving; a = a.parentElement) moving = a.getAnimations().length > 0;
+    if (moving) continue;
+    if (el.closest(".wk-secs, .wk-fill, .launch-count > *")) continue; // a clock that ticks: its text moves, not a rule
     const cs = getComputedStyle(el);
     const id = el.id || el.className?.baseVal || el.className || el.tagName;
     const r = el.getBoundingClientRect();
@@ -366,6 +390,42 @@ async function check(base) {
           for (const p of Object.keys(v))
             // a used auto margin is sometimes read from a stale layout: the box says whether it moved
             if (v[p] !== w[p] && !(/^margin/.test(p) && near(v.box, w.box)) && !(p === "box" && near(v.box, w.box)) && n++ < 80) problems.push(`${width.name} ${scheme} ${name}: ${k} ${p}: ${v[p]} -> ${w[p]}`);
+        });
+        await ctx.close();
+      }
+  // the hosted model's states, untouched (nothing asks for all.css before a touch): the launch card, a pause, waking
+  for (const width of pick([WIDTHS[0], WIDTHS[4]], (w) => w.name))
+    for (const scheme of pick(["light", "dark"], (x) => x))
+      for (const health of pick(Object.keys(HEALTH), (x) => x)) {
+        const ctx = await browser.newContext({ ...width, colorScheme: scheme, locale: "fr-FR", timezoneId: "Europe/Paris" });
+        await ctx.addInitScript(() => {
+          if (sessionStorage.getItem("seeded")) return;
+          localStorage.clear();
+          localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true }));
+          sessionStorage.setItem("seeded", "1");
+        });
+        await withHealth(ctx, health);
+        const page = await ctx.newPage();
+        let release;
+        const held = new Promise((r) => (release = r));
+        await page.route(/\/all\.css$/, async (route) => {
+          await held;
+          await route.continue();
+        });
+        await page.goto(base, { waitUntil: "domcontentloaded" });
+        await page.waitForTimeout(2500);
+        const before = await page.evaluate(snapshot);
+        release();
+        await page.waitForFunction(() => !document.querySelector("link[data-all]"), null, { timeout: 15000 }).catch(() => problems.push(`${width.name} ${scheme} ${health}: all.css never applied`));
+        await page.waitForTimeout(300);
+        const after = await page.evaluate(snapshot);
+        const map = new Map(after.map(([k, v], i) => [`${i}|${k}`, v]));
+        let n = 0;
+        before.forEach(([k, v], i) => {
+          const w = map.get(`${i}|${k}`);
+          if (!w) return;
+          for (const p of Object.keys(v))
+            if (v[p] !== w[p] && !(/^margin/.test(p) && near(v.box, w.box)) && !(p === "box" && near(v.box, w.box)) && n++ < 80) problems.push(`${width.name} ${scheme} ${health}: ${k} ${p}: ${v[p]} -> ${w[p]}`);
         });
         await ctx.close();
       }

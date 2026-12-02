@@ -801,7 +801,9 @@ def test_static_payload_budget():
     # measured 2607501 after the mobile audit (02/12/2026: keyed redraw, one-row phone composer, switches, kb ring)
     # then 2674362 with first-screen.css (58 kB, a generated copy of the first screen's rules: the page blocks on it,
     # not on the 358 kB of sheets) and the conversation's modules loaded after the first screen (02/12/2026)
-    assert total < 2677863, f"static payload is {total} bytes"  # measured 2587362 after the canvas edit pass (02/12/2026)
+    # then 2679171 once the hosted model's own first screens (the launch card, paused, waking) and Bird local's are in
+    # first-screen.css too (+3.9 kB: shown before any touch, so before all.css; review of 02/12/2026)
+    assert total < 2682700, f"static payload is {total} bytes"  # measured 2587362 after the canvas edit pass (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
