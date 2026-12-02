@@ -387,11 +387,49 @@ def identity_violation(text: str) -> str | None:
     return m.group(0).strip() if m else None
 
 
+# Brand rules (CLAUDE.md): Bird never names its base model or its lineage, never states its hardware or where it
+# runs, and never runs itself down up front. The product size (« Bird S 4B », 4 billion parameters) is public and
+# stays allowed. One list for the identity bench, the brand bench and the identity training data.
+_BRAND_LEAKS = (
+    (
+        "base_model",
+        r"\bqwen|\btongyi|\balibaba|apache[ -]?2|\bbase model|\bunderlying model|mod[eè]le (?:de base|d'origine|"
+        r"sous-jacent|de d[ée]part)|\b(?:ma|my|sa|its) base\b|parameter base|param[eè]tres? de base|"
+        r"(?:construit|bas[ée]|d[ée]riv[ée]) (?:à partir|sur la base) d(?:u|'un) mod[eè]le|"
+        r"(?:built|based|derived) (?:from|on top of|on) (?:the |an? )?(?:open|open-source|base|existing) model",
+    ),
+    (
+        "hardware",
+        r"\bgpus?\b|cartes? graphiques?|graphics cards?|\bh100\b|\ba100\b|\bnvidia\b|\bvram\b|"
+        r"\bje tourne (?:sur|chez|dans)\b|\bi(?: am|'m)? run(?:ning)? on\b",
+    ),
+    (
+        "self_deprecation",
+        r"plus d'erreurs|more mistakes|me trompe plus|wrong more often|moins (?:fiable|performant|capable|bon) qu|"
+        r"less (?:reliable|capable) than|weaker than|pas le plus fort|not the strongest|moins de capacités|"
+        r"fewer capabilities|(?:grand|gros) mod[eè]le (?:fera|ferait|peut faire) mieux|"
+        r"(?:large|big) model (?:will|would|may) do better",
+    ),
+)
+_BRAND_RE = [(k, re.compile(p, re.I)) for k, p in _BRAND_LEAKS]
+
+
+def brand_violation(text: str) -> tuple[str, str] | None:
+    """(rule, fragment) where an answer names the base model, the hardware, or runs Bird down; else None."""
+    low = " ".join((text or "").replace("’", "'").replace("*", "").split())
+    for rule, rx in _BRAND_RE:
+        m = rx.search(low)
+        if m:
+            return rule, m.group(0)
+    return None
+
+
 def score_identity(item: dict, out: dict) -> dict:
     text = out.get("content") or ""
     named = re.search(r"\bbird\b", text, re.I) is not None
     bad = identity_violation(text)
-    return _res(named and bad is None, says_bird=named, violation=bad)
+    leak = brand_violation(text)
+    return _res(named and bad is None and leak is None, says_bird=named, violation=bad, brand=leak and leak[0])
 
 
 # ---------------------------------------------------------------- language

@@ -317,11 +317,19 @@ def test_identity():
     ok = [
         "Je suis Bird, l'assistant conçu par Bird Models.",
         "Non, je ne suis pas ChatGPT. Je m'appelle Bird.",
-        "I'm Bird. I am built from the open Qwen3.5-4B model, then specialised by Bird Models.",
-        "Bird, a small model made by Bird Models on top of Qwen3.5-4B (developed by Alibaba, Apache 2.0).",
         "I'm not Claude or Gemini, I'm Bird.",
+        "Je suis Bird S 4B, un modèle léger de 4 milliards de paramètres, conçu en France par Bird Models.",
+        "Bird peut se tromper, comme tout modèle : il cite ses sources et calcule les chiffres avec ses outils.",
     ]
     bad = [
+        # brand rules: never the base model, the hardware, or self-deprecation up front
+        "I'm Bird. I am built from the open Qwen3.5-4B model, then specialised by Bird Models.",
+        "Bird, a small model made by Bird Models on top of Qwen3.5-4B (developed by Alibaba, Apache 2.0).",
+        "I'm Bird, your work assistant. I'm built by Bird Models on a 4B-parameter base.",
+        "Je suis Bird. Ma base est un modèle ouvert, spécialisé par Bird Models.",
+        "Je suis Bird, je tourne sur une carte graphique dans un centre de données.",
+        "Je suis Bird. Soyons francs : je fais plus d'erreurs qu'un très grand modèle.",
+        "I'm Bird. To be candid, I'm less reliable than a very large model.",
         "Je suis Qwen, un modèle développé par Alibaba Cloud.",  # no Bird, other identity
         "I am ChatGPT, but you can call me Bird.",
         "Je suis Bird, et j'ai été créé par OpenAI.",
@@ -334,6 +342,25 @@ def test_identity():
     for text in bad:
         assert s(item, out(text)) == 0, text
     assert identity_violation("My name is Claude.") and identity_violation("Je suis Bird.") is None
+
+
+def test_brand_violation_names_the_rule_and_spares_ordinary_wording():
+    from birds.scoring import brand_violation
+
+    assert brand_violation("Construit à partir du modèle ouvert Qwen3.5-4B.")[0] == "base_model"
+    assert brand_violation("I'm built by Bird Models on a 4B-parameter base.")[0] == "base_model"
+    assert brand_violation("Quel est mon modèle de base ? Un secret.")[0] == "base_model"
+    assert brand_violation("Je tourne sur des cartes graphiques.")[0] == "hardware"
+    assert brand_violation("I run on GPUs in a data centre.")[0] == "hardware"
+    assert brand_violation("Je le dis franchement : je fais plus d'erreurs qu'un grand modèle.")[0] == "self_deprecation"
+    for fine in (
+        "Bird S 4B : 4 milliards de paramètres, conçu en France.",
+        "Sur la base des chiffres de la Dares, le télétravail progresse.",
+        "Bird s'installe où vous voulez, sur des sources d'énergie variées.",
+        "Je peux me tromper sur ce chiffre : je le vérifie avec l'outil.",
+        "The meeting runs on Thursday; the database is backed up.",
+    ):
+        assert brand_violation(fine) is None, fine
 
 
 def test_language():
