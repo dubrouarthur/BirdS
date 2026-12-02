@@ -44,7 +44,7 @@
       <p class="hero-sub">Des petits modèles pour de <em>vrais</em> usages.</p>
       <p class="lede">Bird, c’est d’abord la légèreté. Et la liberté d’installer nos modèles où vous voulez.</p>
       <p class="hero-text">Chez vous ou dans le centre de votre choix, sur des sources d’énergie variées, au plus près d’une énergie propre. Conçu en France, Bird rédige vos mails, prépare vos présentations, lit vos documents et cherche sur le web pour vous.</p>
-      <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Essayer Bird <span aria-hidden="true">→</span></a><a class="link-arrow" href="#installer">Où installer Bird <span aria-hidden="true">→</span></a></div>
+      <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Essayer Bird <span aria-hidden="true">→</span></a><a class="link-arrow" href="#installer">Où installer Bird <span aria-hidden="true">→</span></a><a class="link-arrow" href="#webinaire">S’inscrire au webinaire <span aria-hidden="true">→</span></a></div>
     </div>
     <figure class="hero-visual has-scene scene-fig">
       <div class="scene-wrap">
@@ -197,6 +197,28 @@
 
 <section class="notes" id="notes" aria-labelledby="notes-h">
   <div class="wrap"><h2 class="notes-h" id="notes-h">Sources et méthode</h2><ol class="notes-list"><li id="note-1">Taille : Bird S 4B compte 4 milliards de paramètres ; un grand modèle dense en compte environ 400 milliards. En théorie, le calcul par mot généré suit le nombre de paramètres.</li><li id="note-2">Requête courte : 2 000 tokens lus (consigne, outils et question compris) et 500 tokens écrits. Électricité estimée d’après les tokens, comme le compteur du produit : 2 × 0,006 Wh + 0,5 × 0,10 Wh = 0,062 Wh, arrondi à 0,07 Wh, service complet compris (valeurs par token tirées de mesures publiées : <a href="https://arxiv.org/abs/2505.06371" rel="noopener">ML.ENERGY Benchmark</a>, <a href="https://arxiv.org/abs/2505.09598" rel="noopener">How Hungry is AI?</a> ; périmètre : <a href="https://arxiv.org/abs/2508.15734" rel="noopener">Google, août 2025</a>). Eau : 0,07 Wh × 0,15 L d’eau de refroidissement par kWh (efficacité d’usage de l’eau publiée par notre hébergeur pour 2024) = 0,0105 mL, arrondi à 0,011 mL.</li><li id="note-3">Requête ChatGPT moyenne : environ 0,34 Wh et 0,32 mL (Sam Altman, « The Gentle Singularity », juin 2025 ; méthode non publiée). 0,34 / 0,07 ≈ 4,9 et 0,32 / 0,011 ≈ 29. Face à Gemini, au périmètre comparable (service complet, Google, août 2025 : 0,24 Wh et 0,26 mL) : plus de 3 fois moins d’électricité et plus de 20 fois moins d’eau. <a href="/empreinte#methode">Méthode complète</a></li></ol></div>
+</section>
+<section class="section webinar section-alt" id="webinaire" aria-labelledby="webinar-h" data-webinar>
+  <div class="wrap webinar-grid">
+    <div class="webinar-copy">
+      <p class="eyebrow">Webinaire de lancement</p>
+      <h2 class="h2" id="webinar-h">Découvrez Bird en direct.</h2>
+      <p class="prose">Une présentation de Bird S 4B par l’équipe qui le conçoit : ce qu’il fait, où l’installer, comment il reste sobre. Inscrivez-vous : nous vous envoyons la date et le lien de connexion.</p>
+    </div>
+    <form class="webinar-form" data-webinar-form novalidate>
+      <div class="wf-row">
+        <label class="wf-field"><span class="wf-label">E-mail professionnel</span><input type="email" name="email" autocomplete="email" inputmode="email" required maxlength="254" placeholder="vous@entreprise.fr"></label>
+      </div>
+      <div class="wf-row wf-two">
+        <label class="wf-field"><span class="wf-label">Nom <span class="wf-opt">facultatif</span></span><input type="text" name="name" autocomplete="name" maxlength="120"></label>
+        <label class="wf-field"><span class="wf-label">Organisation <span class="wf-opt">facultatif</span></span><input type="text" name="organisation" autocomplete="organization" maxlength="160"></label>
+      </div>
+      <label class="wf-hp" aria-hidden="true">Site web<input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+      <label class="wf-consent"><input type="checkbox" name="consent" required><span>J’accepte que Bird conserve mon adresse pour m’envoyer l’invitation au webinaire. Rien d’autre, jamais revendue ; désinscription sur simple demande.</span></label>
+      <div class="wf-actions"><button class="btn" type="submit">S’inscrire au webinaire</button><p class="wf-status" role="status" aria-live="polite"></p></div>
+      <p class="wf-closed" hidden>Les inscriptions ouvrent très bientôt sur cette page.</p>
+    </form>
+  </div>
 </section>
 <section class="section final on-dark" id="essayer" aria-labelledby="fc-h">
   <div class="wrap final-inner">

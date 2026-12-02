@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import assets, tokens
 from . import endpoint as ep
 from . import quota as quota_mod
+from . import webinar as webinar_mod
 from . import widgets as widgets_mod
 from .backends import Backend, Cancelled, ChatRequest, DemoBackend, Event, HarnessBackend, RunContext, sanitize_filename
 from .settings import ENERGY_SOURCES, Settings
@@ -932,6 +933,8 @@ def create_app(
         return JSONResponse({"quota": quota_mod.public(policy, state, now), "applied": applied}, headers=headers)
 
     relay_limiter = RateLimiter(30)
+    # webinar sign-ups from the « À propos » site (birds/web/webinar.py, docs/WEBINAR.md): 5 a minute per address
+    webinar_mod.mount(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(5))
     relay_daily = quota_mod.DailyCounter()
     relay_search: list = []  # built once, on first use
 

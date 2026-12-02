@@ -44,7 +44,7 @@
       <p class="hero-sub">Small models for <em>real</em> work.</p>
       <p class="lede">Bird is lightness, first. And the freedom to install our models wherever you want.</p>
       <p class="hero-text">On your premises or in the data centre of your choice, on varied energy sources, as close as possible to clean energy. Designed in France, Bird drafts your emails, builds your decks, reads your documents and searches the web for you.</p>
-      <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Try Bird <span aria-hidden="true">→</span></a><a class="link-arrow" href="#install">Where to install Bird <span aria-hidden="true">→</span></a></div>
+      <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Try Bird <span aria-hidden="true">→</span></a><a class="link-arrow" href="#install">Where to install Bird <span aria-hidden="true">→</span></a><a class="link-arrow" href="#webinaire">Sign up for the webinar <span aria-hidden="true">→</span></a></div>
     </div>
     <figure class="hero-visual has-scene scene-fig">
       <div class="scene-wrap">
@@ -197,6 +197,28 @@
 
 <section class="notes" id="notes" aria-labelledby="notes-h">
   <div class="wrap"><h2 class="notes-h" id="notes-h">Sources and method</h2><ol class="notes-list"><li id="note-1">Size: Bird S 4B has 4 billion parameters; a large dense model has about 400 billion. In theory, compute per generated word follows the number of parameters.</li><li id="note-2">Short request: 2,000 tokens read (instructions, tools and question included) and 500 tokens written. Electricity estimated from tokens, like the in-app meter: 2 × 0.006 Wh + 0.5 × 0.10 Wh = 0.062 Wh, rounded up to 0.07 Wh, whole service included (per-token values from published measurements: <a href="https://arxiv.org/abs/2505.06371" rel="noopener">ML.ENERGY Benchmark</a>, <a href="https://arxiv.org/abs/2505.09598" rel="noopener">How Hungry is AI?</a>; scope: <a href="https://arxiv.org/abs/2508.15734" rel="noopener">Google, August 2025</a>). Water: 0.07 Wh × 0.15 L of cooling water per kWh (the water usage effectiveness our host published for 2024) = 0.0105 mL, rounded up to 0.011 mL.</li><li id="note-3">Average ChatGPT query: about 0.34 Wh and 0.32 mL (Sam Altman, “The Gentle Singularity”, June 2025; method not published). 0.34 / 0.07 ≈ 4.9 and 0.32 / 0.011 ≈ 29. Against Gemini, on a comparable scope (whole service, Google, August 2025: 0.24 Wh and 0.26 mL): over 3 times less electricity and over 20 times less water. <a href="/en/footprint#methode">Full method</a></li></ol></div>
+</section>
+<section class="section webinar section-alt" id="webinaire" aria-labelledby="webinar-h" data-webinar>
+  <div class="wrap webinar-grid">
+    <div class="webinar-copy">
+      <p class="eyebrow">Launch webinar</p>
+      <h2 class="h2" id="webinar-h">Meet Bird, live.</h2>
+      <p class="prose">A presentation of Bird S 4B by the team that designs it: what it does, where to install it, how it stays frugal. Sign up and we will send you the date and the link to join.</p>
+    </div>
+    <form class="webinar-form" data-webinar-form novalidate>
+      <div class="wf-row">
+        <label class="wf-field"><span class="wf-label">Work email</span><input type="email" name="email" autocomplete="email" inputmode="email" required maxlength="254" placeholder="you@company.com"></label>
+      </div>
+      <div class="wf-row wf-two">
+        <label class="wf-field"><span class="wf-label">Name <span class="wf-opt">optional</span></span><input type="text" name="name" autocomplete="name" maxlength="120"></label>
+        <label class="wf-field"><span class="wf-label">Organisation <span class="wf-opt">optional</span></span><input type="text" name="organisation" autocomplete="organization" maxlength="160"></label>
+      </div>
+      <label class="wf-hp" aria-hidden="true">Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+      <label class="wf-consent"><input type="checkbox" name="consent" required><span>I agree that Bird keeps my address to send me the webinar invitation. Nothing else, never sold; unsubscribe on simple request.</span></label>
+      <div class="wf-actions"><button class="btn" type="submit">Sign up for the webinar</button><p class="wf-status" role="status" aria-live="polite"></p></div>
+      <p class="wf-closed" hidden>Sign-ups open very soon on this page.</p>
+    </form>
+  </div>
 </section>
 <section class="section final on-dark" id="essayer" aria-labelledby="fc-h">
   <div class="wrap final-inner">

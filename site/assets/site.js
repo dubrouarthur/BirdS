@@ -276,7 +276,77 @@
       ).observe(scene);
     });
   }
+  // Webinaire : le formulaire écrit à Bird (POST /api/webinar), qui enregistre côté serveur. Le navigateur ne parle
+  // qu'à Bird ; sur un domaine sans l'API (site seul), le formulaire se ferme avec une phrase calme.
+  function webinar() {
+    var form = document.querySelector("[data-webinar-form]");
+    if (!form || !window.fetch) return;
+    var en = document.documentElement.lang === "en";
+    var T = en
+      ? { bad: "Check the email address.", consent: "Tick the box to sign up.", wait: "Sending…",
+          ok: "You are signed up. The invitation will reach you by email.", fail: "Sign-ups are unavailable right now; try again in a moment.",
+          busy: "Too many tries: wait a minute." }
+      : { bad: "Vérifiez l’adresse e-mail.", consent: "Cochez la case pour vous inscrire.", wait: "Envoi…",
+          ok: "C’est noté. L’invitation vous arrivera par e-mail.", fail: "Les inscriptions sont indisponibles pour l’instant ; réessayez dans un moment.",
+          busy: "Trop d’essais : patientez une minute." }; // prettier-ignore
+    var status = form.querySelector(".wf-status");
+    var button = form.querySelector("button[type=submit]");
+    function say(text, kind) {
+      status.textContent = text;
+      status.setAttribute("data-kind", kind || "");
+    }
+    function close() {
+      var fields = form.querySelectorAll(".wf-row, .wf-consent, .wf-actions");
+      for (var i = 0; i < fields.length; i++) fields[i].hidden = true;
+      form.querySelector(".wf-closed").hidden = false;
+    }
+    fetch("/api/webinar", { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : { open: false }; })
+      .then(function (d) { if (!d || d.open !== true) close(); })
+      .catch(close); // prettier-ignore
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var email = form.elements.email.value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+        say(T.bad, "error");
+        form.elements.email.focus();
+        return;
+      }
+      if (!form.elements.consent.checked) {
+        say(T.consent, "error");
+        form.elements.consent.focus();
+        return;
+      }
+      button.disabled = true;
+      say(T.wait, "");
+      fetch("/api/webinar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: email,
+          name: form.elements.name.value,
+          organisation: form.elements.organisation.value,
+          website: form.elements.website.value,
+          consent: true,
+          lang: en ? "en" : "fr",
+        }),
+      })
+        .then(function (r) {
+          if (r.ok) {
+            say(T.ok, "ok");
+            form.reset();
+            form.classList.add("is-done");
+          } else say(r.status === 429 ? T.busy : r.status === 422 ? T.bad : T.fail, "error");
+        })
+        .catch(function () { say(T.fail, "error"); })
+        .then(function () { button.disabled = false; }); // prettier-ignore
+    });
+  }
+  function start() {
+    ready();
+    webinar();
+  }
   if (document.readyState === "loading")
-    document.addEventListener("DOMContentLoaded", ready);
-  else ready();
+    document.addEventListener("DOMContentLoaded", start);
+  else start();
 })();
