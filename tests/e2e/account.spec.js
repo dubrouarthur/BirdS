@@ -1,0 +1,278 @@
+// Free accounts and the soft sign-up wall, end to end (docs/QUOTAS.md § Comptes gratuits), against the real server
+// path: tests/fixtures/account_server.py is the real app with a stable signing key, 10 messages a day without an
+// account, and a Supabase in memory (tests/fake_supabase.py: no network, no email, the code is always 123456).
+//   node tests/e2e/account.spec.js            (starts and stops the server itself; port 9464, or ACCOUNT_PORT)
+//   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/account.spec.js
+// Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
+// Checks, at 360 px and 1440 px, light and dark, French and English:
+//   - far from the limit: the usual note; from 3 left: « Encore 3 messages sans compte · Créer un compte gratuit »;
+//   - at the limit: the sign-up card IN the conversation (no modal, no card over the message box), true benefits,
+//     a typed message stays in the box and Send focuses the email field;
+//   - the code step (one-time-code, paste of « 123 456 »), a wrong code, then the right one: signed in, a toast,
+//     the kept message goes at once, the card leaves;
+//   - the sidebar entry and the panel (address, tier, today's use), sign out, delete (confirmed);
+// No CSP or script error, no third party, no horizontal scroll. Screenshots: look at them.
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const path = require("path");
+const fs = require("fs");
+const http = require("http");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const PY = process.env.PYTHON || path.join(ROOT, ".venv", "bin", "python");
+const PORT = Number(process.env.ACCOUNT_PORT || 9464);
+const URL = `http://127.0.0.1:${PORT}/`;
+const OUT = process.env.SHOTS || path.join(__dirname, "shots");
+const ONLY = process.env.ONLY || "";
+fs.mkdirSync(OUT, { recursive: true });
+
+const CONFIGS = [
+  { name: "desk-light", lang: "fr", viewport: { width: 1440, height: 900 }, colorScheme: "light" },
+  { name: "desk-dark", lang: "en", viewport: { width: 1440, height: 900 }, colorScheme: "dark" },
+  { name: "m360-light", lang: "fr", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", isMobile: true, hasTouch: true },
+  { name: "m360-dark", lang: "fr", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "dark", isMobile: true, hasTouch: true },
+].filter((c) => !ONLY || c.name === ONLY);
+
+const TEXT = {
+  fr: {
+    caution: /Bird montre ses sources/,
+    line: "Encore 3 messages sans compte · Créer un compte gratuit",
+    one: "Encore 1 message sans compte",
+    title: "Continuez avec un compte gratuit",
+    benefits: ["100 messages par jour", "10 missions du Mode Agent par jour", "Vos conversations restent sur cet appareil"],
+    send: "Recevoir mon code",
+    sent: "Un code à 6 chiffres vient de partir vers",
+    wrong: "Ce code ne fonctionne pas ou a expiré",
+    welcome: "Bienvenue ! Votre message est parti.",
+    kept: "Votre message reste dans la zone de saisie",
+    fine: "ni adresse IP, ni conversation",
+    tier: "Compte gratuit",
+    logout: "Se déconnecter",
+    out: "Vous êtes déconnecté.",
+    del: "Supprimer mon compte",
+    delGo: "Supprimer définitivement",
+    deleted: "Votre compte est supprimé.",
+    join: "Créer un compte",
+  },
+  en: {
+    caution: /Bird shows its sources/,
+    line: "3 messages left without an account · Create a free account",
+    one: "1 message left without an account",
+    title: "Keep going with a free account",
+    benefits: ["100 messages a day", "10 Agent Mode missions a day", "Your conversations stay on this device"],
+    send: "Get my code",
+    sent: "A 6-digit code is on its way to",
+    wrong: "This code does not work or has expired",
+    welcome: "Welcome! Your message is on its way.",
+    kept: "Your message stays in the box",
+    fine: "no IP address, no conversation",
+    tier: "Free account",
+    logout: "Sign out",
+    out: "You are signed out.",
+    del: "Delete my account",
+    delGo: "Delete for good",
+    deleted: "Your account is deleted.",
+    join: "Create an account",
+  },
+};
+
+let failures = 0;
+const check = (cond, what) => {
+  if (!cond) {
+    failures += 1;
+    console.error(`  FAILED  ${what}`);
+  } else console.log(`  ok  ${what}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const up = () =>
+  new Promise((resolve) => {
+    http.get(URL + "api/health", (res) => (res.resume(), resolve(res.statusCode === 200))).on("error", () => resolve(false));
+  });
+
+async function open(browser, cfg) {
+  const { name, lang, ...options } = cfg;
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  const seen = { chats: 0, errors: [], third: [] };
+  page.on("console", (m) => m.type() === "error" && !/status of (4\d\d)/.test(m.text()) && seen.errors.push(m.text()));
+  page.on("pageerror", (e) => seen.errors.push(String(e)));
+  page.on("request", (r) => {
+    if (r.url().includes("/api/chat")) seen.chats += 1;
+    if (!r.url().startsWith(URL) && !/^(data|blob):/.test(r.url()) && !r.url().startsWith("http://127.0.0.1:8765")) seen.third.push(r.url());
+  });
+  await page.addInitScript((l) => localStorage.setItem("bird.prefs", JSON.stringify({ lang: l, welcomed: true })), lang);
+  await page.goto(URL);
+  await page.waitForSelector("#composer-input");
+  await page.waitForFunction(() => !!document.querySelector(".dock-note")?.textContent.trim());
+  return { context, page, seen, T: TEXT[lang], name, mobile: !!cfg.isMobile };
+}
+
+async function say(page, text) {
+  await page.fill("#composer-input", text);
+  await page.click("#btn-send");
+  await page.waitForFunction(() => !document.getElementById("btn-send").hidden, null, { timeout: 15000 });
+  await sleep(120);
+}
+const note = (page) => page.locator(".dock-note").innerText().then((x) => x.replace(/[\u00a0\u202f]/g, " "));
+const wallShown = (page) => page.evaluate(() => !!document.getElementById("account-wall") && !document.getElementById("account-wall").hidden);
+const noScroll = (page) =>
+  page.evaluate(() =>
+    document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+    [...document.querySelectorAll("#account-wall:not([hidden]), #account-wall:not([hidden]) *, #account-panel[open] *")].every((el) => el.getBoundingClientRect().right <= window.innerWidth + 0.5),
+  );
+const shot = (page, file) => page.screenshot({ path: path.join(OUT, file) });
+const toastText = (page) => page.evaluate(() => [...document.querySelectorAll("#toasts .toast")].map((t) => t.textContent.replace(/[\u00a0\u202f]/g, " ")).join(" | "));
+
+async function openSide(s) {
+  if (s.mobile) {
+    await s.page.click("#btn-menu");
+    await sleep(350);
+  }
+  await s.page.click("#nav-account");
+  await s.page.waitForSelector("#account-panel[open]");
+  await sleep(300);
+}
+
+async function journey(browser, cfg) {
+  const s = await open(browser, cfg);
+  const { page, T, name, seen } = s;
+  const email = `${name}@example.org`;
+  console.log(`\n[${name}] approach, the wall, the code, the panel`);
+  check(T.caution.test(await note(page)), "before any message: the usual note");
+  for (let i = 1; i <= 6; i++) await say(page, `Message ${i}`);
+  check(T.caution.test(await note(page)), "4 left of 10: still nothing");
+  await say(page, "Message 7");
+  const flat = (x) => x.replace(/\s*·\s*/g, " ").replace(/\s+/g, " ").trim(); // the dot steps aside on a phone
+  check(flat(await note(page)) === flat(T.line), `3 left: « ${T.line} »`);
+  check(await page.locator(".dock-note .acct-line-cta").isVisible(), "the sign-up link is a real button in the line");
+  await shot(page, `account-approach-${name}.png`);
+  await say(page, "Message 8");
+  await say(page, "Message 9");
+  check((await note(page)).includes(T.one), `1 left: « ${T.one} »`);
+  await say(page, "Message 10");
+  check(await wallShown(page), "0 left: the sign-up card is shown");
+  const wall = page.locator("#account-wall");
+  check(await page.evaluate(() => document.getElementById("view-chat").contains(document.getElementById("account-wall"))), "the card is in the conversation, not a modal");
+  check(await page.evaluate(() => !document.getElementById("quota-card") || document.getElementById("quota-card").hidden), "no limit card over the message box");
+  check(await page.evaluate(() => !document.querySelector("dialog[open]")), "no dialog open");
+  const words = await wall.innerText();
+  check(words.includes(T.title), `« ${T.title} »`);
+  check(T.benefits.every((b) => words.includes(b)), "the benefits are the server's offer (100 messages, 10 missions, this device)");
+  check(words.includes(T.fine), "the privacy fine print");
+  check(await page.evaluate(() => !!document.querySelector("#account-wall .acct-mark")), "Bird's own mark on the card");
+  check((await page.locator("#acct-email-wall").getAttribute("autocomplete")) === "email", "the email field: autocomplete=email");
+  await page.fill("#composer-input", "Mon message important");
+  const before = seen.chats;
+  await page.click("#btn-send");
+  await sleep(600);
+  check(seen.chats === before, "Send at the limit makes no request");
+  check(await page.evaluate(() => document.activeElement?.id === "acct-email-wall"), "Send at the limit focuses the email field");
+  check((await wall.innerText()).includes(T.kept), `« ${T.kept} »`);
+  check(await noScroll(page), "no horizontal scroll");
+  await page.evaluate(() => document.activeElement.blur());
+  await page.locator("#account-wall").scrollIntoViewIfNeeded();
+  await shot(page, `account-wall-${name}.png`);
+  // --- the address, then the code
+  await page.fill("#acct-email-wall", "pas-une-adresse");
+  await page.click("#account-wall .acct-go");
+  await sleep(200);
+  check(await page.locator("#account-wall .acct-error").isVisible(), "an address that cannot be one is refused on the page");
+  await page.fill("#acct-email-wall", email);
+  await page.click("#account-wall .acct-go");
+  await page.waitForSelector("#acct-code-wall");
+  check((await wall.innerText()).includes(T.sent) && (await wall.innerText()).includes(email), "the code step names the address");
+  check((await page.locator("#acct-code-wall").getAttribute("autocomplete")) === "one-time-code", "the code field: autocomplete=one-time-code");
+  check((await page.locator("#acct-code-wall").getAttribute("inputmode")) === "numeric", "the code field: numeric keyboard");
+  check(await noScroll(page), "the code step fits the width");
+  check(await page.evaluate(() => document.activeElement?.id === "acct-code-wall"), "the code field is focused");
+  check(await page.locator("#account-wall .acct-resend").isDisabled(), "« Renvoyer le code » waits a little");
+  await shot(page, `account-code-${name}.png`);
+  await page.fill("#acct-code-wall", "000000");
+  await page.waitForSelector("#account-wall .acct-error");
+  check((await wall.innerText()).includes(T.wrong), "a wrong code: a clear message, nothing else");
+  check(await page.evaluate(() => document.getElementById("acct-code-wall").getAttribute("aria-invalid") === "true"), "the field is marked invalid");
+  await shot(page, `account-code-wrong-${name}.png`);
+  // paste « 123 456 »: the digits are kept, and six digits sign in on their own
+  const chatsBefore = seen.chats;
+  await page.evaluate(() => {
+    const el = document.getElementById("acct-code-wall");
+    el.value = "123 456";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.waitForFunction(() => document.getElementById("account-wall").hidden, null, { timeout: 8000 });
+  check(true, "signed in: the card leaves");
+  await page.waitForFunction(() => !document.getElementById("btn-send").hidden, null, { timeout: 15000 });
+  await sleep(300);
+  check(seen.chats === chatsBefore + 1, "the kept message went at once");
+  check((await page.inputValue("#composer-input")) === "", "the box is empty: the message is in the conversation");
+  const toasts = await toastText(page);
+  check(toasts.includes(T.welcome), `« ${T.welcome} » (${toasts})`);
+  check(T.caution.test(await note(page)), "a member far from the limit: the usual note");
+  await shot(page, `account-signed-in-${name}.png`);
+  // --- the sidebar entry and the panel
+  if (s.mobile) await page.evaluate(() => document.querySelector(".toasts")?.replaceChildren());
+  await openSide(s);
+  const panel = page.locator("#account-panel");
+  const ptext = await panel.innerText();
+  check(ptext.includes(email) && ptext.includes(T.tier), "the panel: the address and the tier");
+  check(/1\s*(sur|of)\s*100/.test(ptext), "today's use: 1 of 100 messages");
+  check(await page.evaluate(() => !!document.querySelector("#account-panel .acct-bar[role=progressbar]")), "the meters are progress bars");
+  check(await noScroll(page), "no horizontal scroll with the panel");
+  await shot(page, `account-panel-${name}.png`);
+  await page.click(`#account-panel button:has-text("${T.del}")`);
+  await sleep(200);
+  await shot(page, `account-delete-${name}.png`);
+  check(await page.evaluate(() => document.activeElement?.classList.contains("acct-delete-go")), "the confirmation is focused");
+  if (name.includes("dark")) {
+    await page.click(`#account-panel button:has-text("${T.delGo}")`);
+    await page.waitForFunction(() => !document.querySelector("#account-panel[open]"));
+    await sleep(300);
+    check((await toastText(page)).includes(T.deleted), `deleted: « ${T.deleted} »`);
+  } else {
+    await page.click(`#account-panel button:has-text("${T.delGo === "Delete for good" ? "Cancel" : "Annuler"}")`);
+    await sleep(150);
+    await page.click(`#account-panel button:has-text("${T.logout}")`);
+    await page.waitForFunction(() => !document.querySelector("#account-panel[open]"));
+    await sleep(300);
+    check((await toastText(page)).includes(T.out), `signed out: « ${T.out} »`);
+  }
+  check(await page.evaluate(() => fetch("/api/auth/me").then((r) => r.json()).then((m) => m.account === null)), "nobody is signed in any more");
+  await sleep(300);
+  check(await wallShown(page), "back without an account at the limit: the card again");
+  if (s.mobile) {
+    await page.click("#btn-menu");
+    await sleep(350);
+  }
+  check((await page.locator("#nav-account").innerText()).trim() === T.join, `the sidebar says « ${T.join} »`);
+  check(seen.errors.length === 0, `no script or CSP error ${seen.errors.join(" | ")}`);
+  check(seen.third.length === 0, `no third party ${seen.third.join(" ")}`);
+  await s.context.close();
+}
+
+async function anonPanel(browser, cfg) {
+  const s = await open(browser, cfg);
+  await openSide(s);
+  check((await s.page.locator("#account-panel").innerText()).includes(s.T.send), `[${s.name}] the panel without an account offers the form`);
+  await shot(s.page, `account-panel-anon-${s.name}.png`);
+  await s.context.close();
+}
+
+(async () => {
+  let server = null;
+  if (!(await up())) {
+    server = spawn(PY, [path.join(ROOT, "tests", "fixtures", "account_server.py"), "--port", String(PORT)], { cwd: ROOT, stdio: "inherit" });
+    for (let i = 0; i < 80 && !(await up()); i++) await sleep(150);
+  }
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+  try {
+    for (const cfg of CONFIGS) {
+      await journey(browser, cfg);
+      await anonPanel(browser, cfg);
+    }
+  } finally {
+    await browser.close();
+    if (server) server.kill();
+  }
+  console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
+  process.exit(failures ? 1 : 0);
+})();

@@ -764,7 +764,9 @@ def test_static_payload_budget():
     # and the working days between two dates (the calendar card's range, its two month grids: +4.3 kB raw)
     # and the meeting slot as an .ics file with the asked day on the clock card (widgets.js, i18n.js: +3 kB raw)
     # and the official opening card (launch.js, launch-data.js, launch-i18n.js, launch.css: +17 kB raw, 02/12/2026)
-    assert total < 2_027_500, f"static payload is {total} bytes"  # measured 2 024 068 (02/12/2026)
+    # and free accounts: the soft sign-up wall, the code step, the account panel (account.js, account-data.js,
+    # account-i18n.js, account.css: +42 kB raw, 02/12/2026)
+    assert total < 2_070_000, f"static payload is {total} bytes"  # measured 2 066 323 (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

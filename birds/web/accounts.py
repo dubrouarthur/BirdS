@@ -237,6 +237,13 @@ class Accounts:
         self._checked: dict[str, tuple[float, Member]] = {}  # digest of the access token -> (until, member)
         self._lock = threading.Lock()
         self._paused_until = -1e18
+        # sign-in attempts, per address and per email, in this process (Supabase Auth keeps its own limits behind)
+        self.windows = {
+            "start_ip": Window(5, 60),
+            "start_mail": Window(4, 3600),
+            "verify_ip": Window(10, 60),
+            "verify_mail": Window(8, 600),
+        }
 
     # --- tiers
     def policy(self, member: Member) -> quota_mod.Policy | None:
@@ -391,6 +398,29 @@ class Accounts:
         return True
 
 
+User = Member  # the name other modules use (Bird AI Studio, shared deliverables…)
+
+
+def current_user(request) -> User | None:
+    """The signed-in person of this request (``id`` = auth.users.id, ``email``, ``tier``), or None: nobody signed in,
+    accounts off on this deployment, or a session Supabase no longer knows. Resolved once per request (cached on
+    ``request.state``); a refreshed or dead session cookie is set on the response by this module's middleware.
+    For any module that owns rows per person: key them by ``user.id`` (see deploy/supabase/README.md)."""
+    resolve = getattr(request.app.state, "account_of", None)
+    return resolve(request) if resolve is not None else None
+
+
+def require_user(request) -> User:
+    """``current_user`` or a 401 ``{"code": "signed_out"}`` (the page then offers the sign-in panel). The caller still
+    guards a state-changing route with the server's same-origin check, like every other POST of the API."""
+    from fastapi import HTTPException
+
+    user = current_user(request)
+    if user is None:
+        raise HTTPException(401, {"code": "signed_out", "message": "sign in to use this"})
+    return user
+
+
 def from_settings(s, *, client=None) -> Accounts:
     auth = None
     if getattr(s, "supabase_url", None) and getattr(s, "supabase_secret_key", None):
@@ -427,8 +457,7 @@ class DeleteBody(BaseModel):
 def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of) -> None:
     """/api/auth/start, /verify, /me, /logout, /delete, and the middleware that sets a refreshed session cookie.
     ``usage_of(request, member)``: the member's quota object for the page (or None), from the server."""
-    start_ip, start_mail = Window(5, 60), Window(4, 3600)
-    verify_ip, verify_mail = Window(10, 60), Window(8, 600)
+    w = acc.windows
 
     def secure(request: Request) -> bool:
         return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").startswith("https")
@@ -475,12 +504,12 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
     @app.post("/api/auth/start")
     def auth_start(body: StartBody, request: Request) -> dict:
         guard(request)
-        if not start_ip.allow(client_ip(request)):
+        if not w["start_ip"].allow(client_ip(request)):
             raise refuse(429, "busy", {"Retry-After": "60"})
         email = clean_email(body.email)
         if email is None:
             raise refuse(422, "invalid_email")
-        if not start_mail.allow(_digest("mail|" + email)):
+        if not w["start_mail"].allow(_digest("mail|" + email)):
             raise refuse(429, "busy", {"Retry-After": "600"})
         try:
             acc.auth.send_code(email)
@@ -494,7 +523,9 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
     def auth_verify(body: VerifyBody, request: Request) -> dict:
         guard(request)
         email, code = clean_email(body.email), clean_code(body.code)
-        if not verify_ip.allow(client_ip(request)) or (email and not verify_mail.allow(_digest("code|" + email))):
+        if not w["verify_ip"].allow(client_ip(request)) or (
+            email and not w["verify_mail"].allow(_digest("code|" + email))
+        ):
             raise refuse(429, "busy", {"Retry-After": "60"})
         if email is None or code is None:
             raise refuse(400, "invalid_code")

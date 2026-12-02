@@ -1,0 +1,298 @@
+/* Free accounts (account.js): the sign-up card in the conversation, the approach line's link, the sidebar entry
+   and the account panel. Tokens of app.css only: light and dark follow on their own. */
+
+.acct-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a field's intrinsic width never widens the card past the column */
+  gap: 14px;
+  margin-block: -20px 32px; /* close under the last turn; the conversation keeps its own room for « Aller à la fin » */
+  padding: 22px 22px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.acct-card[hidden] {
+  display: none;
+}
+.acct-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.acct-mark {
+  inline-size: 30px;
+  block-size: auto;
+  flex: none;
+  color: var(--brand);
+}
+.acct-title {
+  font: 600 1.3rem/1.2 var(--display);
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.acct-lead {
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+.acct-benefits {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+.acct-benefits li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--ink);
+}
+.acct-benefits .icon {
+  flex: none;
+  margin-block-start: 2px;
+  color: var(--accent);
+}
+
+/* the form: the address, then the code */
+.acct-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.acct-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.acct-row {
+  display: flex;
+  gap: 8px;
+}
+.acct-input {
+  flex: 1 1 0;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+.acct-input:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  outline-offset: 1px;
+}
+.acct-input[aria-invalid="true"] {
+  border-color: var(--danger-ink);
+}
+.acct-code {
+  max-inline-size: 12rem;
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: 0.35em;
+  font-variant-numeric: tabular-nums;
+}
+.acct-go {
+  min-block-size: 44px;
+  border-radius: var(--radius-s);
+  padding: 0 16px;
+  white-space: nowrap;
+}
+.acct-sent {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.acct-error {
+  font-size: 0.88rem;
+  color: var(--danger-ink);
+}
+.acct-note {
+  font-size: 0.88rem;
+  color: var(--ink-2);
+}
+.acct-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 0.86rem;
+}
+.acct-links .acct-resend:disabled {
+  color: var(--muted);
+  text-decoration: none;
+  cursor: default;
+  font-variant-numeric: tabular-nums;
+}
+.acct-dot {
+  color: var(--muted);
+}
+.acct-kept {
+  font-size: 0.88rem;
+  color: var(--ink-2);
+}
+.acct-later {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.acct-fine {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+/* the approach line under the message box */
+.acct-line {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0 6px;
+}
+.acct-line-cta {
+  font-weight: 600;
+}
+
+/* the sidebar entry */
+.nav-account .acct-side-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-account .icon {
+  flex: none;
+}
+
+/* the panel */
+.acct-modal .acct-body {
+  gap: 16px;
+}
+.acct-modal .acct-title {
+  font-size: 1.35rem;
+}
+.acct-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-inline-size: 0;
+}
+.acct-who > div {
+  min-inline-size: 0;
+}
+.acct-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--link);
+  font: 600 1.05rem/1 var(--display);
+}
+.acct-email {
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.acct-tier {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.acct-usage {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.acct-sub {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+.acct-meter {
+  display: grid;
+  gap: 6px;
+}
+.acct-meter-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+.acct-meter-head .acct-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.acct-bar {
+  block-size: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.acct-bar > span {
+  display: block;
+  block-size: 100%;
+  background: var(--accent);
+}
+.acct-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.acct-delete {
+  font-size: 0.88rem;
+  color: var(--danger-ink);
+}
+
+/* the code step: the choice is made, the card keeps to the code */
+.acct-card:has(.acct-form[data-step="code"]) .acct-benefits,
+.acct-card:has(.acct-form[data-step="code"]) .acct-lead {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  /* the line wraps on a phone: the link goes under the count, without a dangling dot */
+  .acct-line .acct-dot,
+  .acct-links .acct-dot {
+    display: none;
+  }
+  .acct-links {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .acct-card {
+    padding: 18px 16px 16px;
+  }
+  .acct-form[data-step="email"] .acct-row {
+    flex-direction: column;
+  }
+  .acct-form[data-step="email"] .acct-go {
+    inline-size: 100%;
+  }
+  .acct-code {
+    max-inline-size: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .acct-card:not([hidden]) {
+    animation: rise 0.2s ease-out;
+  }
+}

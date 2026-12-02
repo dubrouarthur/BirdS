@@ -1,0 +1,83 @@
+// Free accounts on the page (docs/QUOTAS.md § Comptes gratuits), the pure part: tests/js/account.test.mjs. The server
+// decides everything (who is signed in, the tier, the caps, what is left); the page shows it and asks for a code.
+
+const count = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : null);
+
+/** The page's view of GET /api/auth/me: accounts offered?, who is signed in, what a free account gives. */
+export function accountState(me) {
+  if (!me || typeof me !== "object" || !me.enabled) return { enabled: false, account: null, offer: null };
+  const a = me.account;
+  const account =
+    a && typeof a === "object" && typeof a.email === "string" && a.email
+      ? { email: a.email, tier: typeof a.tier === "string" && a.tier ? a.tier : "free" }
+      : null;
+  const o = me.offer && typeof me.offer === "object" ? me.offer : {};
+  return {
+    enabled: true,
+    account,
+    offer: { messages: count(o.messages), agent: count(o.agent) },
+  };
+}
+
+/** The soft wall applies: accounts are offered and nobody is signed in. */
+export const walls = (acc) => !!acc?.enabled && !acc.account;
+
+/** The sign-up card takes the place of the limit card: the day's messages without an account are used up (a cap on
+ *  the agent alone never shows it: Bird answers in simple mode). */
+export const wallShown = (acc, scope) => walls(acc) && (scope === "messages" || scope === "address");
+
+/** The approach line, with the sign-up link: « Encore 3 messages sans compte ». */
+export function wallLine(left) {
+  if (!left || !(left.n > 0)) return null;
+  return left.n === 1 ? { key: "account.line.one", n: 1 } : { key: "account.line.many", n: left.n };
+}
+
+/** The benefits a free account really has, from the server's offer (never promised beyond it). */
+export function benefits(offer) {
+  const out = [];
+  if (offer?.messages) out.push({ key: "account.benefit.messages", n: offer.messages });
+  if (offer?.agent) out.push({ key: "account.benefit.agent", n: offer.agent });
+  out.push({ key: "account.benefit.device" });
+  return out;
+}
+
+/** A plausible address (the server checks again): enables « Recevoir mon code ». */
+export function looksLikeEmail(text) {
+  const v = String(text || "").trim();
+  return v.length <= 254 && /^[^@\s]{1,64}@[^@\s.]+(\.[^@\s.]+)+$/.test(v);
+}
+
+/** What is kept of a typed or pasted code: its digits (« 123 456 », « 123-456 »), six at most. */
+export const codeDigits = (text, size = 6) => String(text || "").replace(/\D/g, "").slice(0, size);
+
+/** The string of a refusal of /api/auth/* (its stable code), never the server's own text. */
+export function authError(status, code) {
+  if (code === "invalid_email") return "account.err.email";
+  if (code === "invalid_code") return "account.err.code";
+  if (status === 429 || code === "busy") return "account.err.busy";
+  if (status === 0) return "account.err.offline";
+  return "account.err.down";
+}
+
+/** The rows of the account panel: what is used today and the cap, for messages and missions. */
+export function usageRows(q) {
+  const rows = [];
+  for (const [key, c] of [
+    ["account.use.messages", q?.messages],
+    ["account.use.agent", q?.agent],
+  ]) {
+    const limit = count(c?.limit);
+    const remaining = count(c?.remaining);
+    if (!limit || remaining === null) continue;
+    const used = Math.max(0, limit - Math.min(limit, remaining));
+    rows.push({ key, used, limit, ratio: used / limit });
+  }
+  return rows;
+}
+
+/** « Compte gratuit » / « Compte Pro »: a tier this page does not know reads as its name. */
+export const tierKey = (tier) => (tier === "pro" ? "account.tier.pro" : "account.tier.free");
+
+/** Seconds before « Renvoyer le code » is offered again. */
+export const resendIn = (sentAt, now = Date.now(), wait = 30) =>
+  sentAt ? Math.max(0, Math.ceil(wait - (now - sentAt) / 1000)) : 0;

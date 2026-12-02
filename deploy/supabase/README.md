@@ -1,8 +1,9 @@
 # Base de données de Bird (Supabase, Paris)
 
 Projet « Bird », organisation « Bird Models », région `eu-west-3` (Paris). Créé le 30/11/2026.
-Première brique : le compteur partagé du quota quotidien sans compte (`docs/QUOTAS.md`, étage 2). Les comptes,
-abonnements et le partage de livrables viendront sur cette même base.
+Première brique : le compteur partagé du quota quotidien sans compte (`docs/QUOTAS.md`, étage 2). Depuis le
+02/12/2026 : les comptes gratuits (`docs/QUOTAS.md` § 15). Abonnements, Bird AI Studio et partage de livrables
+viendront sur cette même base.
 
 ## Ce qui est en place
 
@@ -13,12 +14,65 @@ abonnements et le partage de livrables viendront sur cette même base.
   (jamais d'adresse IP, de compte ni de contenu de message) ; chaque ligne expire au plus tard le surlendemain et les
   lignes expirées sont supprimées à chaque appel.
 
+- `migrations/0003_accounts.sql` (appliquée le 02/12/2026) : les comptes gratuits (`docs/QUOTAS.md` § 15).
+  Tables `bird.profiles` (`id` = `auth.users.id`, `created_at`, `tier` `free` par défaut, `display_name` facultatif)
+  et `bird.usage_daily` (`user_id`, `day`, `messages`, `agent` ; 35 jours au plus), toutes deux
+  `references auth.users (id) on delete cascade`, sécurité par ligne activée **sans politique** ; fonctions
+  `public.bird_member(uid)`, `public.bird_usage(uid, d, dm, da, cap_m, cap_a)` (comptage atomique dans les plafonds),
+  `public.bird_forget(uid)`, exécutables par `service_role` seulement. Vérifiées en direct (création d'un utilisateur
+  de test dans une transaction, débit, refus au plafond, remboursement, cascade à la suppression) ; conseillers
+  Supabase : aucune alerte de sécurité ni de performance hormis l'information « RLS activée sans politique », voulue.
+
+## Comptes : réglages du tableau de bord (à faire par le propriétaire)
+
+Bird envoie et vérifie un **code à 6 chiffres** par e-mail (pas de lien magique), toujours depuis son serveur.
+
+1. **Authentication → Emails → Templates** : dans « Magic Link » **et** « Confirm signup » (le premier code d'une
+   nouvelle adresse peut partir avec ce modèle), mettre le code à la place du lien, par exemple :
+   sujet `Votre code Bird : {{ .Token }}`, corps `<p>Votre code de connexion à Bird : <strong>{{ .Token }}</strong></p>
+   <p>Il expire dans une heure. Si vous n'avez rien demandé, ignorez ce message.</p>`.
+2. **Authentication → Sign In / Providers → Email** : fournisseur e-mail activé, « Email OTP Length » = **6** (la page
+   attend 6 chiffres), « Email OTP Expiration » = 3600 s ou moins.
+3. **SMTP personnalisé — indispensable en production** (Authentication → Emails → SMTP Settings) : l'envoi intégré de
+   Supabase est réservé aux essais (quelques e-mails par heure pour tout le projet). Un fournisseur européen (Brevo,
+   Scaleway TEM, Mailjet…) avec un domaine d'envoi vérifié (SPF, DKIM), expéditeur par exemple `Bird <code@…>`.
+4. **Authentication → Rate Limits** : toutes les demandes arrivent des adresses de Vercel (le navigateur ne parle
+   jamais à Supabase) ; relever « sign-ups and sign-ins » et « token verifications » (par adresse IP), et l'envoi
+   d'e-mails par heure une fois le SMTP branché. Bird applique déjà ses propres limites par personne et par e-mail.
+5. **Authentication → URL Configuration** : « Site URL » = l'adresse publique de Bird (utilisée seulement par
+   `{{ .SiteURL }}` dans les modèles ; aucune redirection n'est utilisée).
+
+## Tables par personne : le modèle à suivre (Bird AI Studio, partages…)
+
+Le serveur sait qui est connecté : `from birds.web.accounts import current_user, require_user`.
+`current_user(request) -> User | None`, `require_user(request) -> User` (sinon 401 `signed_out`) ; `User.id` est
+l'`uuid` de `auth.users`, `User.email`, `User.tier`. Une table qui appartient à une personne :
+
+```sql
+create table if not exists bird.<chose> (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null references auth.users (id) on delete cascade,  -- supprimer le compte efface tout
+  created_at timestamptz not null default now(),
+  -- … colonnes bornées par des check (longueurs, valeurs permises)
+);
+create index if not exists <chose>_owner on bird.<chose> (owner);      -- clé étrangère indexée (conseiller)
+alter table bird.<chose> enable row level security;                    -- aucune politique : illisible hors serveur
+revoke all on bird.<chose> from public, anon, authenticated;
+```
+
+Accès uniquement par le serveur (clé secrète), via des fonctions `security definer set search_path = ''` qui prennent
+`owner` en premier argument et filtrent dessus, avec `revoke all … from public, anon, authenticated` puis
+`grant execute … to service_role` (comme `bird_usage`). Le serveur passe toujours `require_user(request).id`, jamais
+un identifiant venu de la page. Ajouter la table à `bird_forget` si elle ne dépend pas de `auth.users` par cascade.
+Après chaque migration : enregistrer le fichier ici, appliquer, lancer les conseillers (sécurité et performance).
+
 ## Brancher le serveur (Vercel)
 
 | Variable | Valeur |
 |---|---|
 | `BIRD_SUPABASE_URL` | l'adresse du projet (`https://<ref>.supabase.co`) |
 | `BIRD_SUPABASE_SECRET_KEY` | la clé **secrète** du projet (Supabase → Project Settings → API Keys → `sb_secret_…`), côté serveur uniquement |
+| `BIRD_SUPABASE_PUBLISHABLE_KEY` | la clé **publishable** (`sb_publishable_…`) : le serveur l'utilise pour les appels Auth de la personne (comptes). Facultative (à défaut, la clé secrète) mais recommandée |
 
 Sans ces deux variables, rien ne change : le quota reste sur le cookie signé. Base en panne ou lente : le tour passe.
 La clé secrète ne doit jamais être mise dans le dépôt, dans le navigateur ni dans une conversation.

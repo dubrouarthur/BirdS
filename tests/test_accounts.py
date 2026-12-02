@@ -50,6 +50,7 @@ def make(fake: FakeSupabase | None = None, **kw):
     if app.state.accounts.auth is not None:
         app.state.accounts.auth._client = fake.client()
     app.state.quota_clock = lambda: NOON
+    app.state.quota_shared = None  # the anonymous shared counter (bird_quota) is tested in test_quota_api.py
     return app, fake
 
 
@@ -332,3 +333,24 @@ def test_quota_public_tier_field():
     p = Q.Policy(messages=10, agent=2)
     pub = Q.public(p, Q.fresh(NOON, "Europe/Paris"), NOON)
     assert pub["tier"] == "anon" and pub["warn_at"] == 3
+
+
+def test_current_user_and_require_user_for_other_modules():
+    """The helper other modules build on (Bird AI Studio): who is signed in, or a 401."""
+
+    def mine(request: A.Request) -> dict:
+        user = A.require_user(request)
+        return {"id": user.id, "email": user.email, "tier": user.tier, "same": A.current_user(request) is user}
+
+    app, fake = make()
+    app.add_api_route("/api/__test/mine", mine)
+    with TestClient(app) as c:
+        r = c.get("/api/__test/mine")
+        assert r.status_code == 401 and r.json()["detail"]["code"] == "signed_out"
+        sign_in(c)
+        got = c.get("/api/__test/mine").json()
+        assert got == {"id": fake.user_id(EMAIL), "email": EMAIL, "tier": "free", "same": True}
+    app, _ = make(supabase_url=None)  # accounts off: nobody, a plain 401
+    app.add_api_route("/api/__test/mine", mine)
+    with TestClient(app) as c:
+        assert c.get("/api/__test/mine").status_code == 401

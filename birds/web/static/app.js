@@ -37,6 +37,7 @@ import {
   setQuota,
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
+import { initAccount } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
 import { launchNow, launchWhenText, renderLaunch, setLaunchHooks } from "./launch.js"; // the official opening
 import { wire as wireRich } from "./richcode.js";
 import {
@@ -3837,6 +3838,13 @@ async function init() {
       clearQuotaStop();
       send(input().value, { agent: "off" });
     },
+  });
+  initAccount({
+    typed: () => input().value.trim(),
+    send: () => send(input().value),
+    localOffered: () => localOffered() && activeMode() !== "local",
+    onUseLocal: () => useLocalNow(),
+    closeSide: () => isNarrow() && setSidebar(false),
   });
   setHandlers({
     onConfirm: answerConfirm,

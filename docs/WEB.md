@@ -166,8 +166,8 @@ gagne à vider ses cookies.
 
 | Variable                                                                                   | Défaut         | Rôle                                                                                       |
 | ------------------------------------------------------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------ |
-| `BIRD_ANON_DAILY_MESSAGES`                                                                 | `50`           | messages par jour et par navigateur ; `0` = pas de plafond                                 |
-| `BIRD_ANON_DAILY_AGENT`                                                                    | `5`            | missions du Mode Agent par jour ; `0` = pas de sous-plafond                                |
+| `BIRD_ANON_DAILY_MESSAGES`                                                                 | `10`           | messages par jour et par navigateur ; `0` = pas de plafond                                 |
+| `BIRD_ANON_DAILY_AGENT`                                                                    | `2`             | missions du Mode Agent par jour ; `0` = pas de sous-plafond                                |
 | `BIRD_ANON_IP_FACTOR`                                                                      | `10`           | avec le magasin : plafond par adresse = facteur × plafond navigateur ; `0` = aucun         |
 | `BIRD_QUOTA_TZ`                                                                            | `Europe/Paris` | fuseau de la remise à zéro (minuit)                                                        |
 | `BIRD_RELAY_DAILY`                                                                         | `300`          | recherches relayées par jour et par adresse (`/api/search/relay`, Bird local) ; `0` = aucun |

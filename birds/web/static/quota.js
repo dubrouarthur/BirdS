@@ -27,6 +27,17 @@ export function setQuotaHandlers(next) {
   handlers = next || {};
 }
 
+// free accounts (account.js): { member() -> signed in?, render(q, scope) -> true when the sign-up card takes the
+// place of the card above the message box, line(left) -> {node, text} for the approach line, nudge() -> handled? }
+let extras = {};
+export function setQuotaExtras(next) {
+  extras = next || {};
+  renderQuota();
+}
+/** A member's own wording (« Votre compte offre… ») where account-i18n.js has one, else the anonymous one. */
+const tk = (key) =>
+  extras.member?.() && STRINGS[state.prefs.lang]?.[`${key}.user`] ? `${key}.user` : key;
+
 const applies = () => !!state.quota && activeMode() === "server";
 
 /** The server's quota object (health, the stream, POST /api/quota, a 429): kept and shown. */
@@ -48,6 +59,7 @@ export function quotaStop() {
  *  (a wrong device clock, a state kept from another day): what the page believes never holds a message back. */
 export function quotaNudge() {
   renderQuota();
+  if (extras.nudge?.()) return refreshQuota(); // the sign-up card is shown and focused instead
   const card = $("quota-card");
   if (card && !card.hidden)
     announce(card.querySelector(".notice-text")?.textContent || "");
@@ -129,10 +141,10 @@ function card(q, scope) {
   const n = (agent ? q.agent?.limit : q.messages?.limit) ?? "";
   const one = n === 1 ? ".one" : "";
   const body = agent
-    ? t(`quota.agent.body${one}`, { n, when: when(q) })
+    ? t(tk(`quota.agent.body${one}`), { n, when: when(q) })
     : scope === "address"
       ? t("quota.body.address", { when: when(q) })
-      : t(`quota.body${one}`, { n, when: when(q) });
+      : t(tk(`quota.body${one}`), { n, when: when(q) });
   return [
     icon("moon"),
     h(
@@ -179,8 +191,9 @@ export function renderQuota() {
   const scope = q
     ? quotaBlocks(q) || (q.stop === "agent" ? "agent" : null)
     : null;
+  const walled = !!extras.render?.(q, scope); // the sign-up card, in the conversation (account.js)
   let box = $("quota-card");
-  if (!box && scope) {
+  if (!box && scope && !walled) {
     box = h("div", {
       id: "quota-card",
       class: "notice notice-calm quota-card",
@@ -190,7 +203,7 @@ export function renderQuota() {
     dock.before(box);
   }
   if (box) {
-    const show = !!scope && state.view === "chat";
+    const show = !!scope && !walled && state.view === "chat";
     const sig = show ? [scope, state.prefs.lang, q.resetAt, !!$("composer-input")?.value.trim(), !!handlers.localOffered?.()].join("|") : ""; // prettier-ignore
     if (box.dataset.sig !== sig) {
       box.dataset.sig = sig;
@@ -204,6 +217,18 @@ export function renderQuota() {
   const note = document.querySelector(".dock-note");
   if (!note) return;
   const left = q && !scope ? leftLine(q) : null;
+  const custom = left && extras.line?.(left); // « Encore 3 messages sans compte · Créer un compte gratuit »
+  if (custom) {
+    if (note.dataset.custom !== custom.text || !note.firstElementChild) {
+      note.dataset.custom = custom.text;
+      note.replaceChildren(custom.node);
+    }
+    note.classList.add("is-quota");
+    if (custom.text !== said) announce(custom.text);
+    said = custom.text;
+    return;
+  }
+  delete note.dataset.custom;
   const text = left
     ? t(left.key, { n: left.n })
     : q && !scope && agentSpent(q) && state.agent !== "off"
@@ -211,7 +236,7 @@ export function renderQuota() {
       : "";
   note.classList.toggle("is-quota", !!text);
   const shown = text || t(note.dataset.i18n || "composer.caution");
-  if (note.textContent !== shown) note.textContent = shown;
+  if (note.textContent !== shown || note.children.length) note.textContent = shown;
   if (text && text !== said) announce(text);
   said = text;
 }
