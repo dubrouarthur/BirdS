@@ -5,7 +5,8 @@
 // At 360 px (touch) and 1440 px, light and dark: « / » and « ? » typed in a canvas inline edit stay there; a title the
 // user typed survives an edit of the first question; files dropped on the conversation are attached (the tab stays);
 // a table's Copier / CSV / Excel bar; Regenerate under every answer; ↑ in the empty box edits the last question;
-// Enter writes a new line on a phone; a draft stays with its conversation; the shortcuts dialog lists the new keys.
+// Enter writes a new line on a phone; a draft stays with its conversation (and goes with « Effacer les conversations »);
+// a file dropped on the canvas joins the message; the shortcuts dialog lists the new keys.
 const { chromium } = require("playwright");
 const path = require("path");
 const fs = require("fs");
@@ -227,6 +228,26 @@ async function run(cfg) {
       if (v1 !== v0 + 1 || !saved.endsWith("2024/2025 ?")) fail(`saved « ${saved} », versions ${v0} → ${v1}`);
       else ok("the whole edit is one new version");
     }
+    // a file dropped on the canvas (it takes none of its own) joins the message, as the layer over it says
+    const onCanvas = await page.evaluate(() => {
+      const target = document.querySelector("#canvas .cv-doc, #canvas") || null;
+      if (!target) return null;
+      const dt = new DataTransfer();
+      dt.items.add(new File(["Annexe : calendrier.\n"], "annexe.txt", { type: "text/plain" }));
+      target.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dt }));
+      const over = new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt });
+      target.dispatchEvent(over);
+      const drop = new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt });
+      target.dispatchEvent(drop);
+      return { over: over.defaultPrevented, drop: drop.defaultPrevented };
+    });
+    await page.waitForTimeout(500);
+    const onTray = await page.locator(".att-tray .att-card", { hasText: "annexe" }).count();
+    if (!onCanvas) fail("no canvas to drop on");
+    else if (!onCanvas.over || !onCanvas.drop || !onTray)
+      fail(`a file dropped on the canvas is lost: ${JSON.stringify({ ...onCanvas, onTray })}`);
+    else ok("a file dropped on the canvas is attached to the message");
+    await page.evaluate(() => document.querySelectorAll('.att-tray [data-act="remove"], .att-tray .att-remove').forEach((b) => b.click()));
   }
 
   // 8. the shortcuts dialog
@@ -246,6 +267,25 @@ async function run(cfg) {
     if ((await page.evaluate(() => document.activeElement?.id)) !== "conv-search") fail("Ctrl+Shift+F did not reach the search");
     else ok("Ctrl+Shift+F searches the conversations");
   }
+
+  // 9. « Effacer les conversations » also takes what was typed and not sent (a draft is the user's words too)
+  await page.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
+  await newChat(page);
+  await send(page, "Bonsoir");
+  await page.fill("#composer-input", "texte privé jamais envoyé");
+  await page.waitForTimeout(500);
+  await newChat(page);
+  const draftKeys = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("bird.draft.")).length);
+  const before = await draftKeys();
+  if (phone && !(await page.evaluate(() => document.body.classList.contains("side-open")))) await page.click("#btn-menu");
+  await page.click("#btn-clear");
+  await page.click('[data-act="confirm-ok"]');
+  await page.waitForTimeout(400);
+  const after = await draftKeys();
+  const composer = await page.inputValue("#composer-input");
+  if (!before) fail("no draft was kept before « Effacer »");
+  else if (after || composer) fail(`drafts left after « Effacer les conversations »: ${after} key(s), composer ${JSON.stringify(composer)}`);
+  else ok("« Effacer les conversations » also clears the drafts");
 
   const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
   if (wide) fail("horizontal scroll");

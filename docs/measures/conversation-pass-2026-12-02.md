@@ -55,3 +55,19 @@ retirés) sont déjà dans la demande ou dans un titre de la réponse est écart
   configuration tactile envoient maintenant avec Ctrl+Entrée (même effet sur ordinateur) ; `conversation.spec.js` en
   m360-light passe, sauf R4 « le canevas ne s'ouvre pas » : au téléphone le canevas ne s'ouvre jamais seul (lot 2),
   constat antérieur à cette passe.
+
+## Revue indépendante (même jour)
+
+Deux défauts trouvés dans le code de la passe, corrigés, avec un test navigateur chacun (`conversation_pass2.spec.js`,
+4 configurations, 0 échec ; les deux nouveaux contrôles échouent sur le code relu) :
+
+- **« Effacer les conversations » laissait les brouillons** (`bird.draft.<id>`) dans le navigateur : le texte tapé et
+  jamais envoyé survivait à l'effacement. `clearAll()` retire maintenant les clés, la mémoire et la zone de saisie ;
+  une conversation évincée faute de place emporte aussi son brouillon.
+- **Fichier déposé sur le canevas perdu** : le calque plein écran disait « Déposez vos fichiers ici » au-dessus du
+  canevas, mais le canevas (qui n'a aucun dépôt de fichier à lui) refusait le dépôt en silence. Il est joint au message
+  comme ailleurs.
+
+Non corrigé, noté : Ctrl+Maj+; (copier la dernière réponse) n'est pas atteignable tel quel sur un clavier AZERTY (« ; »
+sans Maj) ; `e.code === "Semicolon"` y correspond à la touche M. Le garde-fou `asked` des suggestions écarte aussi une
+suite demandée mais absente de la réponse (il lit la demande et les titres, pas le corps de la réponse).

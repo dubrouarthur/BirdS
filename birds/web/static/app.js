@@ -284,6 +284,7 @@ function saveConv(conv = state.conv) {
     for (let i = 0; !saved && i < 6 && state.convs.length > 1; i++) {
       const oldest = state.convs.pop(); // storage full: let the oldest conversation go
       store.set(`bird.conv.${oldest.id}`, null);
+      store.set(`bird.draft.${oldest.id}`, null);
       saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
       if (i === 0) toast(t("toast.storage"), "error");
     }
@@ -844,6 +845,10 @@ async function clearAll() {
   if (!ok) return;
   for (const r of running.values()) r.controller.abort();
   for (const key of store.keys("bird.conv.")) store.set(key, null);
+  for (const key of store.keys("bird.draft.")) store.set(key, null); // nor what was typed and not sent
+  window.clearTimeout(draftTimer);
+  drafts.clear();
+  input().value = "";
   kept.dropAll();
   state.convs = [];
   store.set("bird.convs", null);
@@ -1710,11 +1715,12 @@ function imagesAvailable() {
 }
 
 /** Files dropped anywhere in the window, not only on the composer: a full-window layer says where they go, and a
- * drop never makes the browser open the file (which would leave Bird and cut an answer). The canvas, the dialogs
- * (Studio) and the composer keep their own handling; outside the chat view a drop is only stopped. */
+ * drop never makes the browser open the file (which would leave Bird and cut an answer). The dialogs
+ * (Studio) and the composer keep their own handling; the canvas has none, so a file dropped on it joins the message.
+ * Outside the chat view a drop is only stopped. */
 function bindPageDrop() {
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
-  const own = (e) => !!e.target?.closest?.("#canvas, dialog, #composer");
+  const own = (e) => !!e.target?.closest?.("dialog, #composer");
   let layer = null;
   let depth = 0;
   const show = (on) => {
