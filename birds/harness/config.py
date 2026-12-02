@@ -115,6 +115,7 @@ class Context:
     # are credited to the web or a file only if they appear there (make_chart's source)
     fetched: list[list[str]] = field(default_factory=list)
     charts: list[dict] = field(default_factory=list)  # chart specs shown in the chat (make_chart)
+    prev_chart: dict | None = None  # the chart of the previous answer, that edit_chart changes (chartedit.py)
     images: list[dict] = field(default_factory=list)  # web image candidates {src, page, title, alt, origin}
     attached: bool = False  # the request comes with a document or an image (find_places: the user's words only)
     geo_calls: int = 0  # upstream geocoder requests of this run (cap: geo.MAX_LOOKUPS_PER_RUN)

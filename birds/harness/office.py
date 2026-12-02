@@ -2354,3 +2354,62 @@ def sheet_preview(ws, title, width, n_rows, totals, grand, kinds, widths, lang="
         "rows": shown_rows,
         "total_rows": n_rows,
     }
+
+
+def add_xlsx_chart(path, chart: dict) -> bool:
+    """The chart of the chat as a native Excel chart beside the table build_xlsx wrote (header row 1, data from row
+    2): same type, horizontal bars, and the colours the user named per bar or per series (chartedit.HEX, light).
+    False when the sheet does not hold the chart's table. Called by the chart card's « .xlsx » export."""
+    from openpyxl import load_workbook
+    from openpyxl.chart import BarChart, LineChart, PieChart, Reference
+    from openpyxl.chart.series import DataPoint
+
+    from birds.harness.chartedit import HEX
+
+    wb = load_workbook(path)
+    ws = wb.active
+    n_rows, n_cols = ws.max_row, ws.max_column
+    if n_rows < 2 or n_cols < 2:
+        return False
+    kind = chart.get("type") if chart.get("type") in ("bar", "line", "pie") else "bar"
+    if kind == "pie":
+        ch = PieChart()
+    elif kind == "line":
+        ch = LineChart()
+    else:
+        ch = BarChart()
+        ch.type = "bar" if chart.get("horizontal") else "col"
+        ch.gapWidth = 60
+    ch.title = str(chart.get("title") or "")[:120] or None
+    last_col = 2 if kind == "pie" else n_cols
+    data = Reference(ws, min_col=2, max_col=last_col, min_row=1, max_row=n_rows)
+    cats = Reference(ws, min_col=1, min_row=2, max_row=n_rows)
+    ch.add_data(data, titles_from_data=True)
+    ch.set_categories(cats)
+    colors = chart.get("colors") or {}
+    palette = HEX["light"]
+    points = colors.get("points") or {}
+    series = colors.get("series") or {}
+    labels = [str(ws.cell(row=r, column=1).value) for r in range(2, n_rows + 1)]
+    for j, s in enumerate(ch.series):
+        name = str(ws.cell(row=1, column=j + 2).value)
+        key = series.get(name)
+        if key in palette:
+            hex_ = palette[key][1:].upper()
+            if kind == "line":
+                s.graphicalProperties.line.solidFill = hex_
+            else:
+                s.graphicalProperties.solidFill = hex_
+        if points and n_cols == 2 and kind != "line":
+            for i, label in enumerate(labels):
+                k = points.get(label)
+                if k in palette:
+                    pt = DataPoint(idx=i)
+                    pt.graphicalProperties.solidFill = palette[k][1:].upper()
+                    s.dPt.append(pt)
+    if len(ch.series) == 1 and kind != "pie":
+        ch.legend = None
+    ch.width, ch.height = 16, 8.5
+    ws.add_chart(ch, ws.cell(row=1, column=n_cols + 2).coordinate)
+    wb.save(path)
+    return True

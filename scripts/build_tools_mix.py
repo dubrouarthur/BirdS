@@ -1821,6 +1821,15 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["tool_call_extra"] += len(wq[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in wq[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(wq["held"]))
+    ce = chart_edit_records(seed)  # a change to the chart just shown: router + edit_chart (02/12/2026)
+    for split in ("train", "eval"):
+        out[split] += ce[split]
+        st[split]["chart_edit"] = len(ce[split])
+        st[split]["records"] += len(ce[split])
+        st[split]["router"] += sum(r["task"] == "router" for r in ce[split])
+        st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in ce[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in ce[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(ce["held"]))
     out["stats"] = st
     return out
 
@@ -2163,6 +2172,101 @@ def search_query_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
                 out[split].append({"id": f"{SOURCE}-{split}-q{len(out[split]):06d}", "source": SOURCE,
                                    "license": LICENSE, "lang": lang, "task": "tool_call_extra", "thinking": False,
                                    "tools": tools, "messages": msgs, "template": tid})  # fmt: skip
+    return out
+
+
+# ---------------------------------------------------------------- a change to the chart just shown (edit_chart)
+# Owner's report 02/12/2026: « change la couleur des barres en bleu pour T1… » after a chart was answered with the
+# chart's syntax as text. Two lessons: the router keeps « make_chart » for such a follow-up (the previous turn shows
+# a chart), and the main model calls edit_chart with only the change, the previous chart's data being in the
+# harness's note (chartedit.note), exactly as the turn is built live. Labels from chartedit.parse_edit, checked by
+# apply_edit; the bench cases of scripts/bench_charts.py never reach train.
+
+CE_CHARTS = [  # (subject, labels, values, unit)
+    ("Ventes par trimestre", ["T1", "T2", "T3", "T4"], [120, 150, 170, 210], ""),
+    ("CA par région", ["Nord", "Sud", "Est", "Ouest"], [48, 35, 52, 41], "k€"),
+    ("Inscriptions par mois", ["janvier", "février", "mars", "avril"], [310, 280, 355, 402], ""),
+    ("Visites par jour", ["lundi", "mardi", "mercredi", "jeudi", "vendredi"], [820, 760, 905, 870, 990], ""),
+    ("Sales by quarter", ["Q1", "Q2", "Q3", "Q4"], [80, 95, 90, 120], "k$"),
+]
+CE_TEMPLATES = [  # (template id, lang, request with {a} {b} {c} = labels, {ca} {cb} = colours, {n} = a new number)
+    ("ce_colors", "fr", "change la couleur des barres : {ca} pour {a}, {cb} pour {b}"),
+    ("ce_colors2", "fr", "mets {a} en {ca} et {b} en {cb}"),
+    ("ce_all", "fr", "mets toutes les barres en {ca}"),
+    ("ce_highlight", "fr", "mets {a} en {ca} et les autres barres en gris"),
+    ("ce_sort", "fr", "trie le graphique par valeur décroissante"),
+    ("ce_horizontal", "fr", "affiche-le en barres horizontales"),
+    ("ce_pie", "fr", "mets-le en camembert"),
+    ("ce_title", "fr", "change le titre en « {title} 2026 »"),
+    ("ce_remove", "fr", "retire {c}"),
+    ("ce_set", "fr", "mets {b} à {n}"),
+    ("ce_colors_en", "en", "make {a} {ca} and {b} {cb}"),
+    ("ce_sort_en", "en", "sort it highest first"),
+    ("ce_horizontal_en", "en", "show it as horizontal bars"),
+    ("ce_remove_en", "en", "remove {c}"),
+]
+CE_COLORS = {"fr": ["bleu", "vert", "orange", "rouge", "violet", "jaune"], "en": ["blue", "green", "orange", "red",
+                                                                                "purple", "yellow"]}  # fmt: skip
+
+
+def chart_edit_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
+    """{"train": […], "eval": […], "held": [template ids]}: the router keeps make_chart for a change to the chart
+    just shown (task « router », with the previous turn), and the main model calls edit_chart with the change
+    (task « tool_call_extra », the harness's note carrying the previous chart)."""
+    import bench_charts as BC
+
+    from birds.harness import chartedit
+    from birds.harness.history import MEMO_LABELS, chart_line, memo
+    from birds.harness.tools.chart import normalize_chart
+
+    rng = random.Random(f"{seed}-chart-edit")
+    held = {t for t, *_ in CE_TEMPLATES if int(hashlib.sha1(f"{seed}{t}".encode()).hexdigest(), 16) % 1000
+            < heldout_share * 1000 * 2}  # fmt: skip
+    bench = {R.fold(q) for q, *_ in BC.EDITS} | {R.fold(q) for q in BC.EDITS_NO}
+    out, seen = {"train": [], "eval": [], "held": sorted(held)}, set()
+    tools = BIRD_TOOLS + [t for t in EXTRA_TOOLS if t["function"]["name"] in NATIVE | {"make_chart", "edit_chart"}]
+    for title, labels, values, unit in CE_CHARTS:
+        lang0 = "en" if title.isascii() and title.startswith("Sales") else "fr"
+        ask = f"{'make a chart' if lang0 == 'en' else 'fais un graphique'} : {title.lower()}, " + ", ".join(
+            f"{a} {v}" for a, v in zip(labels, values, strict=False))  # fmt: skip
+        args = {"title": title, "columns": ["Libellé", "Valeur"], "rows": [[a, v] for a, v in zip(labels, values,
+                strict=False)], **({"unit": unit} if unit else {})}  # fmt: skip
+        spec = {**normalize_chart(args, lang0, ask)[0], "source": "request"}
+        hist = [{"role": "user", "content": ask},
+                {"role": "assistant", "content": "Voici le graphique.",
+                 "memo": memo(lang0, [{"tool": "make_chart", "arguments": {}}], [], [], None, charts=[spec])}]  # fmt: skip
+        prev = chartedit.previous_chart(hist)
+        router_hist = [hist[0], {"role": "assistant", "content": "Voici le graphique.\n\n" + hist[1]["memo"]}]
+        for tid, lang, tpl in CE_TEMPLATES:
+            if lang != lang0:
+                continue
+            a, b, c = rng.sample(labels, 3)
+            ca, cb = rng.sample(CE_COLORS[lang], 2)
+            n = rng.randint(50, 500)
+            text = tpl.format(a=a, b=b, c=c, ca=ca, cb=cb, n=n, title=title)
+            if R.fold(text) in bench or R.fold(text) in seen:
+                continue
+            edit = chartedit.parse_edit(text, prev, lang)
+            if edit is None or not chartedit.edit_ask(text, prev):
+                continue
+            try:
+                chartedit.apply_edit(prev, edit, lang, text)
+            except Exception:  # noqa: BLE001 - a label the harness would refuse is never taught
+                continue
+            seen.add(R.fold(text))
+            split = "eval" if tid in held else "train"
+            label = {"modules": [{"tool": "make_chart", "args": {}}], "agent": "off", "needs_web": False}
+            rec = router_record(text, lang, router_hist, label, rng, f"{SOURCE}-{split}-ce{len(out[split]):06d}")
+            out[split].append({**rec, "template": tid})
+            line = chart_line(prev, MEMO_LABELS[lang])
+            msgs = [{"role": "system", "content": DEFAULT_SYSTEM[lang]},
+                    {"role": "user", "content": text + chartedit.note(prev, lang)},
+                    {"role": "assistant", "content": "", "tool_calls": [{"type": "function", "function": {
+                        "name": "edit_chart", "arguments": edit}}]}]  # fmt: skip
+            assert line in msgs[1]["content"]
+            out[split].append({"id": f"{SOURCE}-{split}-cen{len(out[split]):06d}", "source": SOURCE,
+                               "license": LICENSE, "lang": lang, "task": "tool_call_extra", "thinking": False,
+                               "tools": tools, "messages": msgs, "template": tid})  # fmt: skip
     return out
 
 

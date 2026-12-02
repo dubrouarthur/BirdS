@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_brief  # noqa: E402  (the morning brief: the day's card, never a brief to write)
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
+import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
@@ -1406,6 +1407,11 @@ if __name__ == "__main__":
         # a request about the whole deck or document (« ajoute des images »: owner's report 02/12/2026)
         ("canvas_whole", bench_canvas_whole.CASES, [], bench_canvas_whole.case_ok),
         ("quick_actions", QUICK_YES, [], quick_ok),
+        # charts (scripts/bench_charts.py, live report of 02/12/2026): the type from the shape of the data, a change to
+        # the chart just shown as a new version, a chart written as text read back and never shown
+        ("chart_shapes", bench_charts.SHAPES, [], bench_charts.shape_ok),
+        ("chart_edits", bench_charts.EDITS, bench_charts.EDITS_NO, bench_charts.edit_ok, bench_charts.edit_touched),
+        ("chart_leaks", bench_charts.LEAKS, bench_charts.LEAKS_NO, bench_charts.leak_ok, bench_charts.leak_touched),
         ("cards", CARD_YES, CARD_NO, card_kind),
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
         ("data_analysis", DATA_YES, DATA_NO, data_planned),

@@ -777,7 +777,7 @@ def test_static_payload_budget():
     # and the canvas audit (CDN libraries and shadowed handlers named in the preview, inline Markdown drawn like the
     # exported files, whole-deck pictures chips: canvas-code.js, canvas-inline.js, canvas*.js/.css: +12 kB raw)
     # and the « source unavailable » and « other towns » cards (tooldown.js, places alternatives: +4.2 kB raw)
-    assert total < 2_210_149, f"static payload is {total} bytes"  # measured 2206649 (02/12/2026)
+    assert total < 2_216_175, f"static payload is {total} bytes"  # measured 2212675 (02/12/2026, chart colours)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

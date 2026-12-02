@@ -2900,6 +2900,13 @@ async function chartXlsx(turn, spec) {
           columns: spec.columns,
           rows: spec.rows,
         },
+        // the chart itself, as a native Excel chart beside the table (type, horizontal, named colours)
+        chart: {
+          type: spec.type,
+          title: spec.title,
+          horizontal: spec.horizontal === true,
+          colors: spec.colors || {},
+        },
         lang: state.prefs.lang,
       }),
     });

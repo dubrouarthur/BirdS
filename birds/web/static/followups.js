@@ -180,7 +180,12 @@ export function suggestions(answer) {
   }
   // a chart the turn drew (answer.charts): another form, more data, another order
   const chart = (answer.charts || [])[0];
-  if (chart) {
+  if (chart && Array.isArray(chart.next) && chart.next.length) {
+    // steps the server chose for THIS chart (birds/harness/chartedit.py suggestions): never what it already has
+    for (const n of chart.next.slice(0, 3))
+      if (n && n.label && n.prompt)
+        add(String(n.label), String(n.prompt), n.fill ? "fill" : undefined);
+  } else if (chart) {
     if (chart.type !== "pie")
       add(L("En camembert", "As a pie chart"), L("Mets ce graphique en camembert.", "Show this chart as a pie chart."));
     else

@@ -170,7 +170,9 @@ def test_rows_as_broken_lines_seen_live():
 
 def test_type_synonyms():
     assert norm({**Q, "type": "Histogramme"})["type"] == "bar"
-    assert norm({**Q, "type": "courbe"})["type"] == "line"
+    assert norm({**Q, "type": "courbe"}, request="en courbe")["type"] == "line"
+    # a line through quarters compared side by side, nobody asked for: bars (live report, 02/12/2026)
+    assert norm({**Q, "type": "courbe"}, request="graphique du CA par trimestre")["type"] == "bar"
     spec = norm({**Q, "type": "radar"})  # unknown: removed and inferred
     assert spec["type"] == "bar"
 
@@ -188,7 +190,7 @@ def test_total_row_dropped_for_bar_and_pie_kept_for_line():
     for kind in ("bar", "pie"):
         spec = norm({"title": "T", "type": kind, "columns": ["X", "Y"], "rows": rows})
         assert [r[0] for r in spec["rows"]] == ["A", "B", "C"] and spec["reshaped"]
-    spec = norm({"title": "T", "type": "line", "columns": ["X", "Y"], "rows": rows})
+    spec = norm({"title": "T", "type": "line", "columns": ["X", "Y"], "rows": rows}, request="trace la courbe")
     assert len(spec["rows"]) == 4
 
 
@@ -453,8 +455,13 @@ def test_follow_up_nudge_points_to_the_memo_and_an_empty_claim_is_replaced(tmp_p
     ]
     agent, llm = make(tmp_path, ["Voici la courbe du CA :", "Voici la courbe du CA :"])
     run = agent.run("refais-le en courbe", history=history)
+    # the harness reads the change itself now (chartedit.parse_edit): a new version, in a line, at once
+    assert run.steps[0].tool == "edit_chart" and run.charts[0]["type"] == "line" and run.charts[0]["version"] == 2
+    # a change the words do not spell out: the model is reminded once, then an empty claim is replaced
+    agent, llm = make(tmp_path, ["Voici le graphique :", "Voici le graphique :"])
+    run = agent.run("change le style du graphique pour la réunion", history=history)
     nudge = json.loads(llm.prompts[1])["messages"][-1]["content"]
-    assert "memo of your previous answer" in nudge and '"type": "line"' in nudge
+    assert "edit_chart" in nudge and "Never write the chart" in nudge
     assert run.answer.startswith("Je n'ai pas pu afficher le graphique")
 
 

@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 
-from birds.harness import calc, facts, followup, guard, intents, meter, refusal, repair, router
+from birds.harness import calc, chartedit, facts, followup, guard, intents, meter, refusal, repair, router
 from birds.harness import plan as taskplan
 from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context
@@ -132,6 +132,13 @@ _CHART_VERB = re.compile(
     re.I,
 )
 _NUMBER = re.compile(r"(?<![\w])\d+(?:[.,]\d+)?")
+EDIT_NUDGE = (
+    "The user asked to change the chart shown in your previous answer, and no new version was made. Call edit_chart "
+    "now with only the change asked (for example {\"colors\": {\"T1\": \"blue\"}}, {\"type\": \"line\"} or "
+    "{\"sort\": \"desc\"}). Never write the chart or its data as text."
+)
+# what the answer says when the chart it wrote as text was made into the chart, and nothing else was left
+LEAK_DONE = {"fr": "Voici le graphique mis à jour.", "en": "Here is the updated chart."}
 NO_CHART = {
     "fr": "Je n'ai pas pu afficher le graphique cette fois. Redemandez-le en redonnant les chiffres.",
     "en": "I could not show the chart this time. Ask again, with the figures.",
@@ -466,11 +473,6 @@ _KIND_ASKED = (
     ("pie", re.compile(r"\b(?:camemberts?|pie(?:\s+charts?)?|donuts?|doughnuts?|secteurs)\b", re.I)),
     ("bar", re.compile(r"\b(?:barres?|b[âa]tons|histogrammes?|histograms?|bar\s+charts?|bars?)\b", re.I)),
 )
-_TIME_LABEL = re.compile(
-    r"^(?:(?:19|20)\d\d|t[1-4]|q[1-4]|janv|f[ée]vr|mars|avr|mai|juin|juil|ao[uû]|sept|oct|nov|d[ée]c|jan|feb|mar|apr|"
-    r"may|jun|jul|aug|sep|dec|lundi|mardi|mercredi|jeudi|vendredi|semaine|mois|week|month)",
-    re.I,
-)
 
 
 def _unit_of(m: re.Match) -> str:
@@ -525,14 +527,51 @@ def figures_in(text: str) -> tuple[list[str], list[list[str]], str] | None:
     return None
 
 
+# « Fais un graphique : ventes par trimestre, T1 120, … », « graphique des ventes par mois : janvier 120 »: the subject
+# the user named, between the chart noun and the first figure, is the title
+_TITLE_AFTER = re.compile(
+    r"\b(?:graphiques?|graphes?|courbes?|diagrammes?|camemberts?|histogrammes?|charts?|graphs?|plots?)\b"
+    r"(?:\s+en\s+(?:barres|b[âa]tons|courbe|camembert|secteurs))?\s*(?::|\bd[eu]s?\b|\bd'|\bof\b|\bfor\b|-)?\s*"
+    r"(?P<t>[^\W\d_][^:\n\d]{1,70}?)\s*(?::|,|—|-)\s*[^\W\d_]{0,12}\s*\d",
+    re.I,
+)
+_TITLE_BEFORE = re.compile(r"^\s*(?P<t>[^\W\d_][^:\n\d]{1,60}?)\s*:\s*[^\W\d_]{0,12}\s*\d", re.I)
+_TITLE_JUNK = re.compile(r"^(?:(?:les|la|le|l'|mes|nos|my|our|the|des|du)\s+)", re.I)
+
+
+def chart_title(request: str) -> str:
+    """The subject the user named for the chart (« Ventes par trimestre »), '' when none."""
+    words = " ".join((request or "").split())
+    m = _TITLE_AFTER.search(words) or _TITLE_BEFORE.search(words)
+    if not m:
+        return ""
+    t = _TITLE_JUNK.sub("", m.group("t").strip(" .,;:-—'’")).strip()
+    if not t or _CHART_ASK.search(t) or _CHART_VERB.search(t) or len(t) < 2:
+        return ""
+    return t[:1].upper() + t[1:80]
+
+
 def chart_call(request: str, data, lang: str) -> dict:
     """The make_chart arguments for figures found by the harness (type from the ask and the labels)."""
+    from birds.harness.tools.chart import NotANumber, chart_number, suggest_type
+
     columns, rows, unit = data
     kind = next((k for k, rx in _KIND_ASKED if rx.search(_chart_words(request))), None)
+    if kind is None and _PIE.search(request):
+        kind = "pie"
     if kind is None:
-        kind = "pie" if _PIE.search(request) else "line" if (trend_ask(request) or all(
-            _TIME_LABEL.match(r[0]) for r in rows)) else "bar"  # fmt: skip
-    title = ("Vos chiffres" if lang != "en" else "Your figures") if columns[1] in ("Valeur", "Value") else columns[1]
+        # the shape of the data decides (quarters compared: bars; a time series: a line), as make_chart would
+        values = []
+        for r in rows:
+            try:
+                values.append(chart_number(r[1], lang)[0])
+            except NotANumber:
+                values.append(None)
+        kind = "line" if trend_ask(request) and len(rows) >= 2 else suggest_type([r[0] for r in rows], values, unit,
+                                                                                    request)[0]  # fmt: skip
+    title = chart_title(request) or (
+        ("Vos chiffres" if lang != "en" else "Your figures") if columns[1] in ("Valeur", "Value") else columns[1]
+    )
     args = {"title": title, "type": kind, "columns": columns, "rows": rows}
     if unit:
         args["unit"] = unit
@@ -853,6 +892,61 @@ class Agent:
             str(m.get("content") or "") for m in messages[: turn_at + 1] if m.get("role") in ("user", "assistant")
         )
 
+    def _leaked_chart(self, content: str, history, gen: int, run, ctx: Context) -> str:
+        """A chart the model wrote as text (its memo syntax, « Type: bar Colonnes: … Lignes: … », the tool's JSON):
+        never shown raw. With no chart made this turn it becomes the chart, through the same tool and checks as a
+        call (edit_chart when it is the previous chart changed, make_chart otherwise: an invented number is tagged
+        or refused there); the text around it is kept. Live, 02/12/2026 (owner): « [Chart: « Ventes par
+        trimestre »] Type: bar Colonnes: Libellé, Valeur Lignes: T1, 120, bleu … » shown as the answer."""
+        leak = chartedit.leaked_chart(content)
+        if leak is None:
+            return content
+        args, rest = leak
+        if not ctx.charts:
+            prev = ctx.prev_chart or (chartedit.previous_chart(history) if history else None)
+            edit = chartedit.leak_as_edit(args, prev) if prev else None
+            name, call = None, None
+            if edit and "edit_chart" in self._allowed():
+                ctx.prev_chart, name, call = prev, "edit_chart", edit
+            elif "make_chart" in self._allowed():
+                name, call = "make_chart", {k: args[k] for k in ("title", "type", "columns", "rows", "unit") if k in args}
+            if name:
+                step, _ = self._call(name, call, gen, run, ctx, 0, None)
+                step.info = {**(step.info or {}), "auto": True, "repaired": "chart written as text"}
+                step.repairs.append("a chart written in the answer became the chart")
+                run.steps.append(step)
+                if self.hooks.on_step_end:
+                    self.hooks.on_step_end(len(run.steps) - 1, step)
+        if ctx.charts:
+            last = ctx.charts[-1]
+            done = chartedit.describe(last, run.lang) if last.get("edits") else LEAK_DONE["en" if run.lang == "en" else "fr"]
+            return rest.strip() or done
+        return rest.strip() or NO_CHART["en" if run.lang == "en" else "fr"]
+
+    def _chart_edit(self, req: str, history, plan, attached: bool) -> tuple[dict, dict | None] | None:
+        """(the previous chart, the edit read in the user's words or None) when this request changes the chart of
+        the previous answer: the router decided a chart for it (« make_chart » with a chart shown), or, router off,
+        the words are a chart edit (chartedit.edit_ask); in both cases no new set of figures of its own. The edit
+        is prefilled when every part of the words is understood (chartedit.parse_edit), otherwise edit_chart is
+        offered and the model fills it."""
+        if attached or not history or "edit_chart" not in self._allowed():
+            return None
+        if getattr(self.cfg, "canvas_sink", None) is not None:
+            return None
+        prev = chartedit.previous_chart(history)
+        if prev is None:
+            return None
+        hint = chartedit.parse_edit(req, prev)
+        if hint is None and followup.chart_retype(req):
+            return None  # « refais-le en barres » on a bar chart: drawn again as it is (the retype path below)
+        if plan.active:
+            decided = plan.decision.get("make_chart") is not None
+            if not (decided and chartedit.edit_ask(req, prev)) and hint is None:
+                return None
+        elif not chartedit.edit_ask(req, prev):
+            return None
+        return prev, hint
+
     def _offered(self, withdrawn: set[str]) -> set[str]:
         return {t["function"]["name"] for t in self.tools if t["function"]["name"] not in withdrawn}
 
@@ -1138,6 +1232,15 @@ class Agent:
             found, clock_words = plan.found(found), plan.clock_words(clock_words)
             routed = plan.routed(routed)
             # ---- end of the model router hook ------------------------------------------------------------------
+            # ---- a change to the chart of the previous answer (birds/harness/chartedit.py): a new version of it
+            edit_prev = self._chart_edit(req, history, plan, attached)
+            if edit_prev is not None:
+                prev_chart, edit_args = edit_prev
+                ctx.prev_chart = prev_chart
+                found = [intents.Intent("edit_chart", edit_args or {})] + [
+                    i for i in found if i.tool not in ("make_chart", "edit_chart")]  # fmt: skip
+                routed.add("make_chart")  # the chart shown is changed, not drawn again from scratch
+                messages[-1]["content"] += chartedit.note(prev_chart, run.lang)
             routed |= set(EXTRA_TOOL_NAMES) - {"make_chart"} - {i.tool for i in found}
             prefill = next((i for i in found if i.args), None)
             if not opendata_intents.usable(prefill, cfg):  # markets: shares need the licensed feed's key
@@ -1224,6 +1327,7 @@ class Agent:
                 and bool(_CHART_MEMO.search(str(last.get("content") or "") + str(last.get("memo") or "")))
                 and followup.chart_retype(req)
                 and plan.allows("make_chart")
+                and edit_prev is None  # the chart edit above already makes the new version (colours kept)
             )
             if retype:
                 routed.discard("make_chart")
@@ -1477,6 +1581,29 @@ class Agent:
                         run.stop_reason == "answer"
                         and not file_nudged
                         and not canvas
+                        and ctx.prev_chart is not None
+                        and "edit_chart" not in withdrawn
+                        and not ctx.charts
+                        and chartedit.leaked_chart(content) is None  # written as text: made into the chart below
+                        and not content.rstrip().endswith("?")
+                        and gen < cfg.max_steps - 1
+                        and time.monotonic() < deadline
+                    ):
+                        # a change to the chart just shown, answered in words only (« c'est fait »): remind once
+                        file_nudged = True
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            hooks.on_reset()
+                        messages.append(
+                            {"role": "assistant", "content": parsed["content"],
+                             "reasoning_content": parsed["reasoning"]}
+                        )  # fmt: skip
+                        messages.append({"role": "tool", "content": EDIT_NUDGE})
+                        gen += 1
+                        continue
+                    if (
+                        run.stop_reason == "answer"
+                        and not file_nudged
+                        and not canvas
                         and "make_chart" not in withdrawn
                         and chart_ask(ctx.request)
                         and not ctx.charts
@@ -1502,11 +1629,12 @@ class Agent:
                         continue
                     if (
                         run.stop_reason == "answer"
-                        and chart_ask(ctx.request)
+                        and (chart_ask(ctx.request) or ctx.prev_chart is not None)
                         and not ctx.charts
                         and not _made_file(run, ctx)
                         and not canvas
                         and chart_claim(content)
+                        and chartedit.leaked_chart(content) is None
                     ):
                         content = NO_CHART[run.lang]  # "Voici la courbe :" with no chart: say so, plainly
                     if (
@@ -1747,6 +1875,9 @@ class Agent:
             rinfo["think_chars"] = rinfo.get("think_chars", 0) + len(all_reasoning)
             rinfo["summary"] = reflex.summary(all_reasoning, run.lang) if all_reasoning else rinfo.get("summary", [])
             run.reflexion = rinfo
+        if run.stop_reason == "answer" and content and getattr(cfg, "canvas_sink", None) is None:
+            # last, after any merge with an earlier draft: a chart written as text is never what is shown
+            content = self._leaked_chart(content, history, gen, run, ctx)
         if run.stop_reason == "confirm":
             run.answer = ""
         elif run.stop_reason == "answer":

@@ -39,6 +39,7 @@ EXAMPLES = {
     "run_python": '{"code": "print(1 + 1)"}',
     "make_chart": '{"title": "CA par trimestre", "type": "bar", "columns": ["Trimestre", "CA (k€)"], '
     '"rows": [["T1", 120], ["T2", 135]]}',
+    "edit_chart": '{"colors": {"T1": "blue", "T2": "green"}}',
     "find_places": '{"query": "restaurant", "near": "gare de Lyon, Paris"}',
     "find_company": '{"name": "Airbus"}',
     "convert_currency": '{"amount": 1200, "from": "USD", "to": "EUR"}',
