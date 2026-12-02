@@ -1170,8 +1170,43 @@ def create_app(
     # Bird AI Studio: agents, skills, MCP servers (birds/web/studio/api.py, docs/STUDIO.md)
     from .studio import api as studio_api
 
+    def studio_quota(request: Request) -> dict:
+        """« Décrivez votre agent » with the hosted model: counted as one message of the daily quota (an account:
+        in the database; a visitor: the signed cookie and the shared store), refused past the cap like a chat
+        message. Returns the headers to send (the counter's cookie). Called in a thread (the store may be slow)."""
+        mode = default_mode()
+        member = member_of(request) if quota_applies(mode) else None
+        qp = quota_policy(mode, member)
+        if qp is None:
+            return {}
+        now = app.state.quota_clock()
+        if member is not None:
+            got = accounts.charge(member, qp, 1, 0, now)
+            if got is None:
+                return {}
+            state, scope = got
+            if scope is not None:
+                raise quota_refuse(qp, state, scope, now)
+            return quota_mod.headers(qp, state, now)
+        state = quota_state(request, qp, now)
+        scope = quota_mod.refusal(qp, state, 1, 0)
+        if scope is not None:
+            raise quota_refuse(qp, state, scope, now)
+        shared, ip = app.state.quota_shared, client_ip(request)
+        counts = shared.charge(state, ip, 1, 0, now, qp.tz) if shared else None
+        scope = quota_mod.store_refusal(qp, counts, 1, 0) if counts is not None else None
+        if scope is not None:
+            shared.adjust(state, ip, -1, 0, now, qp.tz)
+            quota_mod.realign(state, {"t": counts["t"] - 1, "ta": counts["ta"], "i": 0, "ia": 0})
+            raise quota_refuse(qp, state, scope, now, quota_cookie(request, qp, state, now))
+        state.m += 1
+        if counts is not None:
+            quota_mod.realign(state, counts)
+        return {"Set-Cookie": quota_cookie(request, qp, state, now), **quota_mod.headers(qp, state, now)}
+
     studio_cfg = studio_api.register(app, s, guard_request, RateLimiter(studio_api.connects_per_minute()), client_ip,
-                                     getattr(server or demo, "tools", None), backend=server or demo)  # fmt: skip
+                                     getattr(server or demo, "tools", None), backend=server or demo,
+                                     quota_gate=studio_quota)  # fmt: skip
 
     @app.post("/api/chat")
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:

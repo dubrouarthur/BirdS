@@ -524,6 +524,33 @@ def stale_listing(key: str) -> tuple[dict, list[dict]] | None:
     return None
 
 
+_refreshing: dict[str, float] = {}  # key → when a refresh started (in flight) or last failed (backoff)
+_REFRESH_BACKOFF = 60.0
+
+
+def claim_refresh(key: str, now: float | None = None) -> bool:
+    """One background refresh per listing at a time, and none for a minute after one failed: a server that is down
+    is not asked again on every turn (each one is an outbound connection)."""
+    now = time.monotonic() if now is None else now
+    with _cache_lock:
+        started = _refreshing.get(key)
+        if started is not None and now - started < _REFRESH_BACKOFF:
+            return False
+        _refreshing[key] = now
+        if len(_refreshing) > 256:
+            _refreshing.pop(next(iter(_refreshing)))
+        return True
+
+
+def end_refresh(key: str, ok: bool) -> None:
+    """A refresh is over: done (the next stale turn may start another), or failed (the backoff stays)."""
+    with _cache_lock:
+        if ok:
+            _refreshing.pop(key, None)
+        else:
+            _refreshing[key] = time.monotonic()
+
+
 def remember_listing(key: str, server: dict, tools: list[dict]) -> None:
     with _cache_lock:
         if len(_CACHE) >= _CACHE_MAX:

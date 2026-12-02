@@ -13,6 +13,7 @@ import json
 from dataclasses import dataclass
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from . import draft as draft_mod
@@ -93,13 +94,23 @@ def connects_per_minute() -> int:
         return 12
 
 
+DRAFT_MESSAGES = {
+    "draft_flagged": {"fr": "Cette demande ne décrit pas d'agent : dites ce qu'il doit faire, pour qui, avec quels outils.",
+                      "en": "This request does not describe an agent: say what it should do, for whom, with which tools."},
+    "draft_failed": {"fr": "Bird n'a pas pu modifier l'agent cette fois : il est resté tel quel. Réessayez.",
+                     "en": "Bird could not change the agent this time: it is unchanged. Try again."},
+}  # fmt: skip
+
+
 def lang_of(v: str | None) -> str:
     return "en" if v == "en" else "fr"
 
 
-def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_tools, backend=None) -> StudioConfig:
+def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_tools, backend=None,
+             quota_gate=None) -> StudioConfig:
     """Add the routes. ``guard_request``: same-origin + rate limit of the app; ``limiter``: a stricter limiter for
-    the calls that reach an MCP server (they cost an outbound connection)."""
+    the calls that reach an MCP server (they cost an outbound connection); ``quota_gate(request)``: the daily quota
+    of the hosted model for a model draft (raises a 429, or returns the headers to send: the counter's cookie)."""
     cfg = config_from(settings, backend_tools)
     app.state.studio = cfg
 
@@ -183,17 +194,31 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
         """« Décrivez votre agent »: a draft agent from a sentence (the model, or the demo's script), validated by
         spec.clean_agent; never a server, a URL or a token (birds/web/studio/draft.py)."""
         guard_request(request)
+        model = getattr(backend, "llm", None) is not None and getattr(backend, "tok", None) is not None
+        if model:  # a model call: the deployment's access code, like a chat message (server.py resolve_mode)
+            access(request)
         if not drafts.allow(client_ip(request)):
             raise fail(429, "rate_limited", "too many drafts: wait a minute")
+        lang = lang_of(body.lang)
         current = None
         if body.current is not None:
             try:
                 current = spec.clean_agent({**body.current, "name": body.current.get("name") or "draft"})
             except (spec.SpecError, AttributeError):
                 current = None
-        got = await asyncio.to_thread(draft_mod.draft, backend, body.description, current=current,
-                                      lang=lang_of(body.lang), available=list(cfg.tools))  # fmt: skip
-        return got
+        text, _ = draft_mod.clean_input(body.description)
+        if not text.strip():  # only orders to the assistant: nothing to draft, no model called, nothing counted
+            raise fail(422, "draft_flagged", DRAFT_MESSAGES["draft_flagged"][lang])
+        # the hosted model's daily quota counts a draft like a message (server.py studio_quota); the demo is free
+        headers = (await asyncio.to_thread(quota_gate, request)) if model and quota_gate is not None else {}
+        try:
+            got = await asyncio.to_thread(draft_mod.draft, backend, body.description, current=current, lang=lang,
+                                          available=list(cfg.tools))  # fmt: skip
+        except draft_mod.DraftFlagged:
+            raise fail(422, "draft_flagged", DRAFT_MESSAGES["draft_flagged"][lang]) from None
+        except draft_mod.DraftFailed:
+            raise fail(502, "draft_failed", DRAFT_MESSAGES["draft_failed"][lang]) from None
+        return JSONResponse(got, headers=headers or None)
 
     @app.post("/api/studio/mcp/connect")
     async def mcp_connect(body: ConnectBody, request: Request) -> dict:

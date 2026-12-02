@@ -234,15 +234,19 @@ def _open_server(srv: dict, *, owner: str, key: bytes, policy: mcp.Policy, http_
 
 def _refresh(srv: dict, headers: dict, policy: mcp.Policy, http_factory) -> None:
     """Stale-while-revalidate: a listing older than the cache's life is used for this turn and fetched again here,
-    on its own client, for the next one."""
+    on its own client, for the next one (one refresh per listing at a time: mcp.claim_refresh)."""
+    ck = mcp.cache_key(srv["url"], headers)
     client = mcp.McpClient(srv["url"], headers, policy=policy, http=http_factory() if http_factory else None)
+    ok = False
     try:
         info = client.initialize()
-        mcp.remember_listing(mcp.cache_key(srv["url"], headers), info, client.list_tools())
+        mcp.remember_listing(ck, info, client.list_tools())
+        ok = True
     except mcp.McpError:
         pass
     finally:
         client.close()
+        mcp.end_refresh(ck, ok)
 
 
 def _listing(client, srv: dict, headers: dict, policy: mcp.Policy, http_factory) -> list[dict]:
@@ -252,8 +256,10 @@ def _listing(client, srv: dict, headers: dict, policy: mcp.Policy, http_factory)
         return got[1]
     old = mcp.stale_listing(ck)
     if old is not None:
-        threading.Thread(target=_refresh, args=(srv, headers, policy, http_factory), daemon=True).start()
-        return old[1]
+        if mcp.claim_refresh(ck):
+            threading.Thread(target=_refresh, args=(srv, headers, policy, http_factory), daemon=True).start()
+        # an old listing never grants « read-only »: its tools ask for confirmation until the server says it again
+        return [{**t, "read_only": False} for t in old[1]]
     server_info = client.initialize()
     listed = client.list_tools()
     mcp.remember_listing(ck, server_info, listed)

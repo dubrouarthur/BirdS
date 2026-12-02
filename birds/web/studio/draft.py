@@ -10,8 +10,11 @@ The model decides (CLAUDE.md): one structured call whose output is constrained b
   addresses orders to the assistant is flagged (``flagged``) and kept in quotes, never followed;
 - a rate limit per address (``BIRD_STUDIO_DRAFTS_PER_MIN``, 10 by default).
 
-The demo (no model) and a failed call use a scripted draft, said as such (``source: "script"``): the tools from the
-words of the request, a name and instructions built from the sentence.
+The demo (no model) and a failed call on a new agent use a scripted draft, said as such (``source: "script"``): the
+tools from the words of the request, a name and instructions built from the sentence. « Améliorer » (a ``current``
+agent) never falls back to that: the demo's script keeps the agent and adds the request as a rule, and a failed model
+call is an error (``DraftFailed``, 502 « draft_failed »), the agent untouched. A request that is only orders to the
+assistant is refused (``DraftFlagged``, 422 « draft_flagged »).
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from . import spec
 
 MAX_INPUT = 4000
 DRAFT_TOKENS = 700
+MAX_REFINE_TOKENS = 3600  # 8 000 characters of instructions and the rest, in JSON
 DRAFT_BUDGET_S = 20.0
 GROUPS = {  # the families the page shows (studio-data.js TOOL_GROUPS), for the scripted draft
     "web": ("web_search", "read_page"),
@@ -67,7 +71,7 @@ def schema(tools: list[str]) -> dict:
         "properties": {
             "name": {"type": "string", "maxLength": spec.MAX_NAME},
             "description": {"type": "string", "maxLength": spec.MAX_DESCRIPTION},
-            "instructions": {"type": "string", "maxLength": 2000},
+            "instructions": {"type": "string", "maxLength": spec.MAX_INSTRUCTIONS},
             "starters": {"type": "array", "items": {"type": "string", "maxLength": spec.MAX_STARTER}, "maxItems": 3},
             "reflexion": {"type": "string", "enum": list(spec.REFLEXION)},
             "tools": {"type": "array", "items": {"type": "string", "enum": list(tools)}, "maxItems": 8},
@@ -100,13 +104,32 @@ class Limiter:
 
 
 
-_URL = re.compile(r"\b(?:https?|ftp|file)://\S+|\bwww\.\S+", re.I)
-_SECRET = re.compile(r"\b(?:jeton|token|cl[ée]|key|password|mot de passe|bearer)\b\s*[:=]?\s*\S+", re.I)
+_URL = re.compile(r"\b(?:https?|ftp|file)://[^\s<>\"')\]]+|\bwww\.[^\s<>\"')\]]+", re.I)
+# a secret is a value, never the word: « clé: sk-… », « token=… », « jeton abc123 » (a value with a digit, or long),
+# a bearer value, or a long opaque string. « Ne demande jamais de mot de passe ni de clé API » stays as it is.
+_SECRET = re.compile(
+    r"\b(?:jeton|token|cl[ée]|key|password|passwd|mot de passe|secret|bearer)\b"
+    r"(?:\s*[:=]\s*\S{4,}|\s+(?=[^\s.,;!?]*\d|[^\s.,;!?]{16,})[^\s.,;!?]+)"
+    r"|\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{24,}\b",
+    re.I,
+)
 
 
-def _scrub(text: str) -> str:
-    """No address and no secret ever reach a draft: a server is added by the person, in « Serveurs MCP »."""
-    return _SECRET.sub(lambda m: m.group(0).split()[0], _URL.sub("", text))
+def _secret_word(m: re.Match) -> str:
+    word = re.match(r"[^\s:=]+(?:\s+de\s+passe)?", m.group(0), re.I)
+    return word.group(0) if word and not re.fullmatch(r"[\w-]{24,}", m.group(0)) else ""
+
+
+def urls_of(*texts: str) -> set[str]:
+    return {u.rstrip(".,;:!?") for t in texts for u in _URL.findall(t or "")}
+
+
+def _scrub(text: str, keep: set[str] | frozenset = frozenset(), known: str = "") -> str:
+    """No new address and no secret in a draft (a server is added by the person, in « Serveurs MCP »). The words
+    around them stay (prose is never rewritten); ``keep``: the addresses the current agent already holds, ``known``:
+    its text (what the person wrote there is theirs, kept)."""
+    text = _URL.sub(lambda m: m.group(0) if m.group(0).rstrip(".,;:!?") in keep else "", text)
+    return _SECRET.sub(lambda m: m.group(0) if known and m.group(0) in known else _secret_word(m), text)
 
 
 def clean_input(description: str) -> tuple[str, bool]:
@@ -120,10 +143,24 @@ def clean_input(description: str) -> tuple[str, bool]:
     return " ".join(kept), True
 
 
+class DraftFailed(Exception):
+    """« Améliorer » could not be done by the model: the agent stays as it is (never replaced by a script)."""
+
+
+def refining(current: dict | None) -> bool:
+    """« Améliorer avec Bird »: there is an agent to change, not one to invent."""
+    cur = current or {}
+    return bool(str(cur.get("instructions") or "").strip() or str(cur.get("name") or "").strip())
+
+
 def finish(raw: dict, *, available: list[str], current: dict | None, lang: str) -> dict:
     """The model's (or the script's) draft made into a valid agent: ``spec.clean_agent``, the deployment's tools only,
-    the current draft's id, colour, skills and MCP links kept as they are (never a server invented)."""
+    the current draft's id, colour, skills and MCP links kept as they are (never a server invented). The addresses
+    already in the current agent stay; no other one is added."""
     cur = current or {}
+    known = "\n".join([str(cur.get("instructions") or ""), str(cur.get("description") or ""),
+                       *[str(x) for x in cur.get("starters") or []]])  # fmt: skip
+    keep = urls_of(known)
     tools = [t for t in raw.get("tools") or [] if isinstance(t, str) and t in available]
     out = {
         "id": cur.get("id") if isinstance(cur.get("id"), str) and spec.ID.match(cur.get("id")) else "agent-draft0",
@@ -137,9 +174,13 @@ def finish(raw: dict, *, available: list[str], current: dict | None, lang: str) 
         "skills": [s for s in cur.get("skills") or [] if isinstance(s, str)],
         "mcp": [m for m in cur.get("mcp") or [] if isinstance(m, dict)],
     }
-    for key in ("name", "description", "instructions"):  # no template tag, no address, no secret in an agent
-        out[key] = _scrub(spec._TEMPLATE.sub("", spec._CONTROL.sub("", out[key])))
-    out["starters"] = [_scrub(spec._TEMPLATE.sub("", spec._CONTROL.sub("", s))) for s in out["starters"]]
+    def clean(text: str, before) -> str:  # what the person already wrote stays exactly as it is
+        return text if text == before else _scrub(spec._TEMPLATE.sub("", spec._CONTROL.sub("", text)), keep, known)
+
+    for key in ("name", "description", "instructions"):  # no template tag, no new address, no secret in an agent
+        out[key] = clean(out[key], cur.get(key))
+    before = [str(x) for x in cur.get("starters") or []]
+    out["starters"] = [clean(s, s if s in before else None) for s in out["starters"]]
     try:
         return spec.clean_agent(out)
     except spec.SpecError:
@@ -147,14 +188,38 @@ def finish(raw: dict, *, available: list[str], current: dict | None, lang: str) 
         return spec.clean_agent(out)
 
 
-def scripted(text: str, *, available: list[str], current: dict | None, lang: str) -> dict:
-    """The demo's draft (and the safety net when the model fails): tools by the request's words, the sentence
-    turned into a name and instructions. Not a model: the answer says so (``source: "script"``)."""
-    low = text.lower()
+def _tools_from_words(low: str, available: list[str]) -> list[str]:
     tools: list[str] = []
     for group, pattern in _WORDS.items():
         if re.search(pattern, low):
             tools += [t for t in GROUPS[group] if t in available][: 3 if group != "places" else 4]
+    return tools
+
+
+def scripted_refine(text: str, *, available: list[str], current: dict, lang: str) -> dict:
+    """The demo's « Améliorer »: the agent kept as it is — name, description, starters, level — the request added
+    as one rule at the end of the instructions, and the tool families its words name (« ajoute la météo »)."""
+    rule = text.strip().rstrip(".!? ")
+    rule = rule[:1].upper() + rule[1:]
+    instructions = str(current.get("instructions") or "").rstrip()
+    if rule and rule.lower() not in instructions.lower():
+        line = f"- {rule}."
+        room = spec.MAX_INSTRUCTIONS - len(line) - 2
+        instructions = (instructions[:room].rstrip() + "\n" if instructions else "") + line
+    tools = list(current.get("tools") or [])
+    tools += [t for t in _tools_from_words(text.lower(), available) if t not in tools]
+    return finish({**{k: current.get(k) for k in ("name", "description", "starters", "reflexion")},
+                   "instructions": instructions, "tools": tools}, available=available, current=current, lang=lang)  # fmt: skip
+
+
+def scripted(text: str, *, available: list[str], current: dict | None, lang: str) -> dict:
+    """The demo's draft (and the safety net when the model fails on a new agent): tools by the request's words, the
+    sentence turned into a name and instructions. Not a model: the answer says so (``source: "script"``). With an
+    agent to change, ``scripted_refine``: the agent is never thrown away."""
+    if refining(current):
+        return scripted_refine(text, available=available, current=current or {}, lang=lang)
+    low = text.lower()
+    tools = _tools_from_words(low, available)
     if not tools:
         tools = [t for t in ("web_search", "read_page") if t in available]
     core = re.sub(r"^(?:un |une |an? )?(?:agent|assistant)\s+(?:qui|that|who|pour|for|to)\s+", "", text.strip(), flags=re.I)
@@ -181,6 +246,16 @@ def scripted(text: str, *, available: list[str], current: dict | None, lang: str
                    "reflexion": "auto", "tools": tools}, available=available, current=current, lang=lang)  # fmt: skip
 
 
+def tokens_for(current: dict | None) -> int:
+    """The answer's room: a new agent fits in DRAFT_TOKENS; a refine rewrites the whole agent, so its size counts
+    (about 3 characters a token, French), never cut mid-instructions."""
+    if not refining(current):
+        return DRAFT_TOKENS
+    size = sum(len(str((current or {}).get(k) or "")) for k in ("name", "description", "instructions"))
+    size += sum(len(str(x)) for x in (current or {}).get("starters") or [])
+    return min(MAX_REFINE_TOKENS, DRAFT_TOKENS + size // 3 + 200)
+
+
 def with_model(llm, tok, text: str, *, available: list[str], current: dict | None, lang: str) -> tuple[dict, dict]:
     """(agent, meta). One structured call; the output is parsed, then ``finish`` validates it."""
     from birds.harness import router
@@ -193,34 +268,44 @@ def with_model(llm, tok, text: str, *, available: list[str], current: dict | Non
     kind = router.structured_kind(llm, deadline=t0 + 3.0) if router.probeable(llm) else ""
     cur = current or {}
     ask = text
-    if cur.get("instructions") or cur.get("name"):  # « Améliorer » / refine: the current draft is data too
+    if refining(cur):  # « Améliorer » / refine: the current draft is data too, whole (spec.clean_agent bounds it)
         ask = json.dumps({"request": text, "current": {k: cur.get(k) for k in ("name", "description", "instructions",
                                                                                "starters", "tools")}},
-                         ensure_ascii=False)[:9000]  # fmt: skip
+                         ensure_ascii=False)  # fmt: skip
     msgs = [{"role": "system", "content": SYSTEM[lang] + "\nTools: " + ", ".join(available)},
             {"role": "user", "content": ask}]  # fmt: skip
     prefix = "" if kind else "{"
     prompt = render_prompt(tok, msgs, [], False) + prefix
     extra = {"temperature": 0.2, **router.structured_extra(kind, schema(available))}
     kw = {"deadline": t0 + DRAFT_BUDGET_S, "extra": extra} if accepts(llm.generate, "extra") else {}
-    out = llm.generate(prompt, DRAFT_TOKENS, router.STOP, **kw)
+    out = llm.generate(prompt, tokens_for(cur), router.STOP, **kw)
     raw = router.parse_raw(out.get("text") or "", prefix)
     if not isinstance(raw, dict) or not raw.get("name"):
         raise ValueError("no agent in the answer")
+    if refining(cur) and not str(raw.get("instructions") or "").strip():
+        raise ValueError("a refine without instructions")  # cut off: never an agent emptied
     meta["usage"] = {k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds") if k in out}
     meta["seconds"] = round(time.monotonic() - t0, 3)
     return finish(raw, available=available, current=current, lang=lang), meta
 
 
+class DraftFlagged(Exception):
+    """The whole request was orders to the assistant: nothing to draft from (422 « draft_flagged »)."""
+
+
 def draft(backend, description: str, *, current: dict | None, lang: str, available: list[str]) -> dict:
-    """The endpoint's work: {agent, source, flagged}. The model when the backend has one, else the script."""
+    """The endpoint's work: {agent, source, flagged}. The model when the backend has one, else the script. A new
+    agent falls back to the script when the model fails; a refine never does (``DraftFailed``: the agent stays)."""
     text, flagged = clean_input(description)
+    if not text.strip():
+        raise DraftFlagged()
     llm, tok = getattr(backend, "llm", None), getattr(backend, "tok", None)
     if llm is not None and tok is not None:
         try:
             agent, meta = with_model(llm, tok, text, available=available, current=current, lang=lang)
             return {"agent": agent, "source": "model", "flagged": flagged, "seconds": meta.get("seconds")}
-        except Exception:  # noqa: BLE001 - endpoint down, invalid JSON: the script, said as such
-            pass
+        except Exception as e:  # noqa: BLE001 - endpoint down, invalid JSON, cut off
+            if refining(current):
+                raise DraftFailed() from e
     return {"agent": scripted(text, available=available, current=current, lang=lang), "source": "script",
             "flagged": flagged}  # fmt: skip
