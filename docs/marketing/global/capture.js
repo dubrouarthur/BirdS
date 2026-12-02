@@ -19,6 +19,8 @@
 //     clocks (.crew-time, .crew-now-time), the steps' total and each step's time (.steps-time, .step-status .num) and the token / time receipt under each
 //     answer (.receipt-fold). The server is slowed for the capture: these numbers would show the capture's pace,
 //     not Bird's, and the film shows no speed or energy figure;
+//   - the round scroll-to-end button (#btn-jump) and the home's demo line (#demo-note) hidden: the film's own overlay
+//     « Interface réelle · scénario de démonstration » is on every app shot, and « Bird S 4B · démo » stays visible;
 //   - scrollbars hidden (Chromium's --hide-scrollbars).
 const { chromium } = require("playwright");
 const fs = require("fs");
@@ -37,6 +39,9 @@ const H = 900;
 const STYLE = `
   /* the demo's clocks and receipts (slowed for the capture: not Bird's speed; no figure of speed or energy) */
   .live-time, .crew-time, .crew-now-time, .steps-time, .step-status .num, .receipt-fold { display: none !important; }
+  /* the round « Aller à la fin » button (it only floats over the answer); the home's demo line: the film's overlay
+     « Interface réelle · scénario de démonstration » says it on every app shot */
+  #btn-jump, #demo-note { display: none !important; }
 `;
 
 function init(style) {

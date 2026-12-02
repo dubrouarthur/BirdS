@@ -25,13 +25,14 @@ Même chaîne que les films précédents, copiée ici et non modifiée là-bas :
   Mode Agent). Rien n'est redessiné. La mention « Interface réelle · scénario de démonstration » est à l'écran pendant
   chaque plan d'application, avec la précision du plan (« titres fictifs », « contenu d'exemple scripté », « fiche
   Wikipédia enregistrée », « données OpenStreetMap enregistrées », « pages et acteurs fictifs »).
-- Les marques du mode démo **restent visibles** : « Bird S 4B · démo » en haut, « Mode démo : réponses écrites à
-  l'avance » sur l'accueil, « Exemples fictifs » sur les titres du brief, « Exemple de démonstration (contenu
+- Les marques du mode démo **restent visibles** : « Bird S 4B · démo » en haut, « Exemples fictifs » sur les titres du brief, « Exemple de démonstration (contenu
   scripté) » sur la couverture du deck, « scénario de démonstration » sur le Mode Agent.
 - **Retouches (toutes)** : les compteurs du mode démo sont masqués par une feuille de style ajoutée à la capture
   (`capture.js`) : le « 1 s, 2 s » qui court pendant que Bird écrit (`.live-time`), les chronos du tableau du Mode
   Agent (`.crew-time`, `.crew-now-time`), le total des étapes et le temps de chaque étape (`.steps-time`, `.step-status .num`) et le reçu tokens / temps sous chaque
-  réponse (`.receipt-fold`). Le résumé replié du Mode Agent, qui donne la durée du travail, n'est jamais à l'image :
+  réponse (`.receipt-fold`). Sont masqués aussi le bouton rond « Aller à la fin » (`#btn-jump`), qui flotte sur la
+  réponse, et la ligne « Mode démo : réponses écrites à l'avance » de l'accueil (`#demo-note`) : la mention du film
+  « Interface réelle · scénario de démonstration » la remplace sur chaque plan d'application. Le résumé replié du Mode Agent, qui donne la durée du travail, n'est jamais à l'image :
   le plan s'arrête avant (repère `folded`). Le pointeur est dessiné aux positions réelles de la souris (Chromium sans
   tête n'en affiche pas) ; il est masqué là où il ne fait que se reposer. Barres de défilement masquées.
 - **Le temps** : le montage raccourcit les attentes (de l'envoi à la réponse) et accélère le travail du Mode Agent

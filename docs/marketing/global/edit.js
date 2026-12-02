@@ -48,10 +48,12 @@
     });
 
     // 16-18 s: the empty chat, once: Bird's own promise, the starters
+    // revealFrom: the opening's dot opens onto this shot (a disc mask growing from 15.15 s), no white flash
     app("home", 8, 9, {
       enter: true,
+      revealFrom: 15.15,
       eyebrow: "Bird S 4B · conçu en France",
-      title: "Un petit modèle. <em>De vrais usages.</em>",
+      title: "Un petit modèle. <em>Tout ce qu’il vous faut.</em>",
       map: [[0, m("home", "start", 0.2)], [BAR, m("home", "start", 0.2 + BAR)]],
       cam: { all: [{ t: 0, r: [460, 64, 790, 600] }, { t: BAR, r: [470, 90, 766, 560], d: BAR }] },
     });
@@ -105,7 +107,12 @@
         title: "Sourcé, <em>licence comprise.</em>",
         note: "fiche Wikipédia enregistrée",
         map: [...sent(s, 0.5), [0.9, m(s, "answer")], [1.8, m(s, "card")], [4, m(s, "end")]],
-        cam: { all: [banded({ t: 0, r: TOP }), banded({ t: 1.8, r: [c[0] - 12, c[1] - 8, c[2] + 24, c[3] + 16], d: 0.9 })] },
+        // the whole answer on clean block edges: from above its step row down to the source and licence line
+        // (vertical: from Bird's header, down to the composer)
+        cam: {
+          all: [banded({ t: 0, r: TOP }), banded({ t: 1.8, r: [c[0] - 30, c[1] - 178, c[2] + 60, c[3] + 176], d: 0.9 })],
+          "9x16": [banded({ t: 0, r: TOP }), { t: 1.8, r: [470, c[1] - 177, 766, 700], d: 0.9 }],
+        },
       });
     }
 
@@ -130,11 +137,15 @@
         eyebrow: "Documents",
         title: "Un document Word, <em>prêt à partager.</em>",
         note: "contenu d’exemple scripté",
-        map: [[0, m(s, "sent", 0.35)], [0.3, m(s, "canvas")], [2.1, m(s, "done")], [2.5, m(s, "built")],
+        map: [[0, m(s, "sent", 0.35)], [0.3, m(s, "canvas")], [2.0, m(s, "done")],
           [4, m(s, "table", 0.9)]], // late enough for the suggestion chips under the card to have their words
         noPointer: true,
+        // the note written in the canvas, then a cut on the downbeat (2 s) to its .docx / PDF card, held 2 s: no pan
+        // across the canvas edge
+        // (from Bird's header, below the request bubble, to the suggestion chips)
         cam: {
-          all: [{ t: 0, r: CANVAS_TOP }, { t: 2.9, r: [0, c[1] - 200, 770, c[3] + 300], d: 0.7 }],
+          all: [{ t: 0, r: CANVAS_TOP }, { t: 2.0, r: [0, c[1] - 198, 770, 574], d: 0.001 }],
+          "9x16": [{ t: 0, r: CANVAS_TOP }, { t: 2.0, r: [0, c[1] - 200, 770, c[3] + 300], d: 0.001 }],
         },
       });
     }
@@ -150,15 +161,20 @@
         noPointer: true,
         // the board while the team works (sped up about 3x), cut before it folds into its summary line
         map: [[0, m(s, "sent", 0.35)], [0.4, m(s, "board")], [4, m(s, "folded", -0.3)]],
-        cam: { all: [banded({ t: 0, r: [470, 57, 766, 560] }), banded({ t: 1.0, r: [470, b[1] - 10, 766, 600], d: 0.8 })] },
+        cam: {
+          all: [banded({ t: 0, r: [470, 57, 766, 560] }), banded({ t: 1.0, r: [470, b[1] - 10, 766, 600], d: 0.8 })],
+          // vertical: the request scrolls off the top as the board grows, so the frame starts at Bird's header
+          // (down to the composer) rather than on half the request bubble
+          "9x16": [banded({ t: 0, r: [470, 57, 766, 560] }), { t: 1.0, r: [483, 140, 738, 760], d: 0.8 }],
+        },
       });
     }
 
-    // 46-52 s: trust, one line a bar
+    // 46-52 s: trust, one line a beat (the card full after 2 s), then a slow push
     S.push({
       type: "card", card: "trust", start: at(23), end: at(26),
       eyebrow: "Confiance",
-      rowsAt: [0.15, 2.0, 4.0],
+      rowsAt: [0.15, 1.0, 2.0], // on the beats: the card is full after 2 s
       rows: [
         ["source", "Les sources et les licences, <em>affichées.</em>"],
         ["mail", "Aucun mail envoyé <em>à votre place.</em>"],
@@ -184,7 +200,7 @@
       montage: [at(8), at(23)],
       trust: [at(23), at(26)],
       end: at(26),
-      ticks: [at(9), at(11), at(13), at(15), at(17), at(19), at(21), at(24), at(25)],
+      ticks: [at(9), at(11), at(13), at(15), at(17), at(19), at(21), at(23) + 1.0, at(23) + 2.0],
       pops: [5.0, 11.0, 11.5, 12.0, 12.5, 13.0],
       hits: [at(8), at(23), at(26)],
     },
