@@ -1,0 +1,431 @@
+/* The morning brief card (brief.js). One card, hairlines between its sections (no card inside the card), 12 px
+   plain micro-labels, tabular figures, no pill, no glow, no coloured side border. Its own quiet palette, light and
+   dark, each pair above 4.5:1 for text (secondary #52525B on #FFFFFF: 7.7:1; #A1A1AA on #141418: 7.4:1; accent
+   #1D4ED8 on #FFFFFF: 6.7:1; #93C5FD on #141418: 10:1). */
+.widget-brief {
+  --b-canvas: #fafafc;
+  --b-surface: #ffffff;
+  --b-ink: #0d0d10;
+  --b-ink-2: #52525b;
+  --b-line: #e4e4e7;
+  --b-accent: #1d4ed8;
+  --b-up: #15803d;
+  --b-down: #b91c1c;
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--b-line);
+  border-radius: 12px;
+  background: var(--b-surface);
+  color: var(--b-ink);
+  overflow: hidden;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .widget-brief {
+    --b-canvas: #0d0d10;
+    --b-surface: #141418;
+    --b-ink: #ffffff;
+    --b-ink-2: #a1a1aa;
+    --b-line: #27272a;
+    --b-accent: #93c5fd;
+    --b-up: #86efac;
+    --b-down: #fca5a5;
+  }
+}
+:root[data-theme="dark"] .widget-brief {
+  --b-canvas: #0d0d10;
+  --b-surface: #141418;
+  --b-ink: #ffffff;
+  --b-ink-2: #a1a1aa;
+  --b-line: #27272a;
+  --b-accent: #93c5fd;
+  --b-up: #86efac;
+  --b-down: #fca5a5;
+}
+.widget-brief .brief-meta,
+.widget-brief .brief-sun,
+.widget-brief .brief-item-meta {
+  font-variant-numeric: tabular-nums;
+}
+.widget-brief p {
+  margin: 0;
+}
+
+/* header: eyebrow, the greeting line, the region; refresh and copy on the right */
+.brief-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+}
+.brief-head-text {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+}
+.brief-eyebrow,
+.brief-label,
+.brief-src,
+.brief-region {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--b-ink-2);
+}
+.brief-label {
+  margin: 0 0 6px;
+  font-weight: 500;
+}
+.brief-hello {
+  margin: 0;
+  font-size: 1.32rem;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--b-ink);
+  text-wrap: balance;
+}
+.brief-dot {
+  color: var(--b-ink-2);
+  font-weight: 400;
+}
+.brief-tools {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+.widget-brief .brief-tool {
+  color: var(--b-ink-2);
+  background: transparent;
+  border-color: transparent;
+}
+.widget-brief .brief-tool:hover {
+  color: var(--b-ink);
+  background: var(--b-canvas);
+}
+
+/* sections, one hairline between each */
+.brief-sec {
+  display: grid;
+  gap: 8px;
+  padding: 14px 20px;
+  border-block-start: 1px solid var(--b-line);
+  min-inline-size: 0;
+}
+.brief-calm {
+  font-size: 0.92rem;
+  color: var(--b-ink-2);
+}
+
+/* weather hero */
+.brief-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+.brief-now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-inline-size: 0;
+}
+.brief-glyph {
+  display: grid;
+  flex: none;
+}
+.brief-temp {
+  display: grid;
+  line-height: 1;
+}
+.brief-temp-v {
+  font-size: 2.6rem;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+.brief-temp-k {
+  margin-block-start: 4px;
+  font-size: 12px;
+  color: var(--b-ink-2);
+}
+.brief-now-text {
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+}
+.brief-sky {
+  font-weight: 500;
+  font-size: 0.98rem;
+}
+.brief-meta,
+.brief-sun {
+  font-size: 0.86rem;
+  color: var(--b-ink-2);
+}
+.brief-hours {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.brief-hours li {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-inline-size: 48px;
+  font-size: 0.84rem;
+}
+.brief-h {
+  font-size: 12px;
+  color: var(--b-ink-2);
+}
+.brief-h-t {
+  font-weight: 500;
+}
+
+/* headlines */
+.brief-list {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+.brief-item {
+  display: grid;
+  gap: 2px;
+}
+.widget-brief .brief-headline {
+  color: var(--b-ink);
+  font-weight: 500;
+  line-height: 1.4;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.widget-brief .brief-headline:hover,
+.widget-brief .brief-headline:focus-visible {
+  color: var(--b-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.brief-item-meta {
+  font-size: 12px;
+  color: var(--b-ink-2);
+}
+
+/* the day */
+.brief-line {
+  font-size: 0.94rem;
+  line-height: 1.5;
+}
+
+/* markets */
+.brief-quotes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.brief-quotes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 0.94rem;
+}
+.brief-q-name {
+  font-weight: 500;
+  min-inline-size: 72px;
+}
+.brief-q-ch.brief-up {
+  color: var(--b-up);
+}
+.brief-q-ch.brief-down {
+  color: var(--b-down);
+}
+.brief-q-asof {
+  font-size: 12px;
+  color: var(--b-ink-2);
+}
+
+/* sources: plain words, links in the accent only on hover */
+.widget-brief .brief-src a,
+.widget-brief .brief-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--b-line);
+  text-underline-offset: 3px;
+}
+.widget-brief .brief-src a:hover,
+.widget-brief .brief-link:hover {
+  color: var(--b-accent);
+  text-decoration-color: currentColor;
+}
+.brief-demo-note {
+  padding: 0 20px 12px;
+}
+
+/* place: the form when no town is known, « Utiliser ma position » */
+.brief-ask {
+  display: grid;
+  gap: 10px;
+}
+.brief-place {
+  display: grid;
+  gap: 6px;
+  max-inline-size: 420px;
+}
+.brief-place .brief-label {
+  margin: 0;
+}
+.brief-place-row {
+  display: flex;
+  gap: 8px;
+}
+.brief-input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--b-line);
+  border-radius: 8px;
+  background: var(--b-surface);
+  color: var(--b-ink);
+  font: inherit;
+}
+.brief-input:focus-visible {
+  outline: 2px solid var(--b-accent);
+  outline-offset: 1px;
+}
+.widget-brief .brief-go {
+  min-block-size: 40px;
+  border-radius: 8px;
+}
+.brief-textbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--b-accent);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.brief-textbtn:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.brief-textbtn:focus-visible {
+  outline: 2px solid var(--b-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.brief-textbtn .icon,
+.brief-privacy .icon {
+  inline-size: 16px;
+  block-size: 16px;
+  flex: none;
+}
+.brief-status:empty {
+  display: none;
+}
+.brief-status {
+  font-size: 12px;
+  color: var(--b-ink-2);
+}
+
+/* foot: the privacy line and the next asks */
+.brief-foot {
+  gap: 10px;
+  background: var(--b-canvas);
+}
+.brief-privacy {
+  display: grid;
+  gap: 2px;
+}
+.brief-privacy .brief-src {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.brief-privacy .brief-textbtn {
+  font-size: 12px;
+  min-block-size: 24px;
+}
+.widget-brief .brief-chip {
+  border-color: var(--b-line);
+  background: var(--b-surface);
+  color: var(--b-ink);
+}
+.widget-brief .brief-chip:hover {
+  border-color: var(--b-accent);
+  background: var(--b-surface);
+}
+
+/* phones (360 px): the hourly row under the hero, a little less padding */
+@media (max-width: 520px) {
+  .brief-head {
+    padding: 14px 14px 12px;
+  }
+  .brief-sec {
+    padding: 12px 14px;
+  }
+  .brief-demo-note {
+    padding: 0 14px 10px;
+  }
+  .brief-hello {
+    font-size: 1.14rem;
+  }
+  .brief-hero {
+    display: grid;
+  }
+  .brief-hours {
+    justify-content: space-between;
+  }
+  .brief-hours li {
+    min-inline-size: 0;
+    flex: 1;
+  }
+  .brief-temp-v {
+    font-size: 2.2rem;
+  }
+}
+
+/* the next asks: plain rectangles with the card's radius, no pill inside this card */
+.widget-brief .brief-chip {
+  border-radius: 8px;
+}
+
+/* every section's column may shrink to the card (an input's intrinsic width must never push it wider) */
+.widget-brief .brief-sec,
+.widget-brief .brief-ask,
+.widget-brief .brief-place {
+  grid-template-columns: minmax(0, 1fr);
+}
+.widget-brief .brief-calm {
+  overflow-wrap: anywhere;
+}
+.widget-brief .brief-input {
+  inline-size: 100%;
+}
+.widget-brief .brief-go {
+  padding-inline: 14px;
+  border: 1px solid var(--b-ink);
+  background: var(--b-ink);
+  color: var(--b-surface);
+  font-weight: 500;
+}
+.widget-brief .brief-go:hover {
+  border-color: var(--b-accent);
+  background: var(--b-accent);
+}
+.brief-privacy .brief-src > span:not(.brief-status) {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}

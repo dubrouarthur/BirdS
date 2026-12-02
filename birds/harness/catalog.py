@@ -252,6 +252,19 @@ MODULES: tuple[Module, ...] = (
          ("cours du bitcoin", {"symbols": "bitcoin"}),
          ("le CAC 40 sur 5 ans", {"symbols": "CAC 40", "range": "5y"})),
     ),
+    # ---- the morning brief (birds/harness/tools/opendata/brief.py): weather, sun, the day, headlines in one card
+    Module(
+        "get_brief", PREFILL, "brief",
+        "brief du matin : météo, jour, titres (ville si nommée)",
+        "morning brief: weather, the day, headlines (town if named)",
+        {"day": Arg("enum", True, ("today", "tomorrow"), fr="jour", en="day"),
+         "place": Arg("str", fr="ville", en="town"),
+         "markets": Arg("enum", choices=("yes", "no"), fr="marchés", en="markets")},
+        (("fais-moi mon brief du matin", {"day": "today"}),
+         ("brief du jour à Nantes", {"day": "today", "place": "Nantes"}),
+         ("my morning brief with the markets", {"day": "today", "markets": "yes"}),
+         ("mon brief pour demain", {"day": "tomorrow"})),
+    ),
     # ---- the scientific grapher (birds/harness/tools/opendata/plot.py): curves and their points computed by Bird
     Module(
         "plot_function", PREFILL, "plot",

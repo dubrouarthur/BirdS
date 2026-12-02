@@ -54,6 +54,8 @@ def module_of(events: list[dict]) -> str:
     kinds = {w.get("type") for w in answer.get("widgets") or []} | {
         w.get("type") for e in events if e["type"] == "widget" for w in e.get("widgets") or []
     }
+    if "brief" in kinds:
+        return "brief"  # the morning brief (brief.js): its own card, the weather inside it
     if "places" in kinds:
         return "map"
     if "weather" in kinds:
@@ -70,7 +72,7 @@ def module_of(events: list[dict]) -> str:
 
 
 EXPECTED = {"site": "site", "deck": "deck", "doc": "doc", "cr": "doc", "chart": "chart", "map": "map",
-            "weather": "weather", "mail": "mail", "search": "search", "code": "code"}  # fmt: skip
+            "weather": "weather", "mail": "mail", "search": "search", "code": "code", "brief": "brief"}  # fmt: skip
 
 
 @pytest.mark.parametrize(("lang", "key", "text"), templates())

@@ -1,5 +1,6 @@
 // Bird web chat. Vanilla ES modules, no framework, no build step, no external request.
 // The frontend depends only on the API contract: /api/health, /api/chat (SSE), /api/endpoint/test.
+import { placePayload } from "./brief-place.js"; // the morning brief's place
 import {
   $,
   activeMode,
@@ -2471,6 +2472,7 @@ async function runTurn(turn, extra = {}) {
         ...(ocr && encoding === "base64" ? { ocr } : {}),
       })),
       ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
+      ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
       ...extra,
     };
     const response = await fetch("/api/chat", {

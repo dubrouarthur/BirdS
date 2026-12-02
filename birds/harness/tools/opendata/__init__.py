@@ -27,5 +27,8 @@ OPENDATA_TOOLS = {
     "check_identifier": check_identifier,  # IBAN, SIREN/SIRET, VAT: computed here, VIES for VAT
     "water_quality": water_quality,  # tap water: the health agencies' checks (Hub'Eau)
 }
+from .brief import get_brief  # noqa: E402  (the morning brief: the tools above, cut to one card)
+
+OPENDATA_TOOLS["get_brief"] = get_brief
 
 __all__ = ["OPENDATA_TOOLS"]

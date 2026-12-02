@@ -163,6 +163,21 @@ OPENDATA_SCHEMAS.append(
         ["commune"],
     )
 )  # fmt: skip
+# the morning brief (birds/harness/tools/opendata/brief.py): weather, sun, the day, headlines, markets in one card
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "get_brief",
+        "The user's morning brief in one card: the day's weather (MET Norway), sunrise and sunset, working day, next "
+        "public holiday and school holidays, the latest headlines with their links (never summarised), EUR/USD. "
+        "Without a town, the user's saved town or position is used, or the card asks for it: never guess one.",
+        {
+            "day": {"type": "string", "enum": ["today", "tomorrow"], "description": "today (default) or tomorrow."},
+            "place": {**_S, "description": "Optional: the town the user named, e.g. Lyon."},
+            "markets": {"type": "string", "enum": ["yes", "no"], "description": "Optional: markets shown or not."},
+        },
+        ["day"],
+    )
+)  # fmt: skip
 OPENDATA_NAMES = [t["function"]["name"] for t in OPENDATA_SCHEMAS]
 OPENDATA_EXAMPLES = {
     "work_calendar": '{"period": "2027-05", "zone": "metropole"}',
@@ -176,6 +191,7 @@ OPENDATA_EXAMPLES = {
     "route_travel": '{"from": "Paris", "to": "Lyon", "mode": "car"}',
     "check_identifier": '{"value": "FR76 3000 6000 0112 3456 7890 189", "kind": "iban"}',
     "water_quality": '{"commune": "Lille"}',
+    "get_brief": '{"day": "today", "place": "Lyon"}',
 }
 # what the settings panel says about each tool (birds.web.server.tools_info)
 OPENDATA_TEXT = {
@@ -216,4 +232,8 @@ OPENDATA_TEXT["route_travel"] = (
 OPENDATA_TEXT["check_identifier"] = (
     "Vérification d'IBAN, de SIREN / SIRET et de numéro de TVA intracommunautaire (calcul de Bird, VIES)",
     "IBAN, SIREN / SIRET and EU VAT number checks (computed by Bird, VIES)",
+)
+OPENDATA_TEXT["get_brief"] = (
+    "Brief du matin : météo du jour, soleil, jour ouvré et vacances, titres de presse avec leurs liens, EUR/USD",
+    "Morning brief: the day's weather, sun, working day and holidays, headlines with their links, EUR/USD",
 )

@@ -72,7 +72,9 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    # geolocation for this origin only: the morning brief's « Utiliser ma position », asked on a tap, rounded to ≈ 1 km
+    # by the page and never stored (birds/harness/tools/opendata/brief.py); every frame and third party stays without
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(self)",
 }
 MODES = ("demo", "server", "user")
 INTERNAL_ERROR = {"fr": "Une erreur interne est survenue.", "en": "Something went wrong on our side."}
@@ -164,6 +166,25 @@ class ChatBody(BaseModel):
     )
     tz: str | None = Field(default=None, max_length=64)  # Intl.DateTimeFormat().resolvedOptions().timeZone
     canvas: dict | None = None  # the artifact open in the canvas ({aid, version, doc, target}): see canvas_web
+    home: HomeIn | None = None  # the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km (HomeIn)
+
+
+class HomeIn(BaseModel):
+    """The morning brief's place (birds/harness/tools/opendata/brief.py): « Ma ville » as the person saved it in
+    this browser, or, after a tap on « Utiliser ma position », coordinates the page rounded to 2 decimals (≈ 1 km).
+    Used by that tool only, rounded again here, never logged nor stored."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str | None = Field(default=None, max_length=80, pattern=r"^[^<>{}\[\]\\|\"\n\r\t]+$")
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+
+    def plain(self) -> dict | None:
+        if self.lat is not None and self.lon is not None:
+            return {"lat": round(self.lat, 2), "lon": round(self.lon, 2)}
+        name = " ".join((self.name or "").split())
+        return {"name": name} if name else None
 
 
 class TestBody(BaseModel):
@@ -1279,6 +1300,7 @@ def create_app(
             canvas=canvas_in,
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
+            home=body.home.plain() if body.home else None,
         )
 
         loop = asyncio.get_running_loop()

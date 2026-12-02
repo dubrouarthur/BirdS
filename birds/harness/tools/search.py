@@ -150,6 +150,20 @@ class SearxngBackend:
             for x in results[:n]
         ]
 
+    def news(self, query: str, n: int, lang: str | None = None) -> list[dict]:
+        """Headlines of the last 24 hours: SearXNG's « news » category (``time_range=day``). Title, link, date and
+        the engine's own source name only: the morning brief shows headlines and links, never article text."""
+        params = {"q": query, "format": "json", "safesearch": 2, "categories": "news", "time_range": "day",
+                  **({"language": lang} if lang else {})}  # fmt: skip
+        data = _json(self.http.get(self.url, params=params, timeout=self.timeout), self.label)
+        out = []
+        for x in data.get("results") or []:
+            if isinstance(x, dict) and _news_link(x.get("url")):
+                out.append({"title": _clean(x.get("title")), "url": str(x.get("url")), "date":
+                            str(x.get("publishedDate") or x.get("pubdate") or "")[:32],
+                            "outlet": _clean(x.get("source") or "")[:60]})  # fmt: skip
+        return out[:n]
+
 
 _ENGINE_HOSTS = re.compile(r"(^|\.)(bing|yahoo|brave|duckduckgo|google|msn)\.[a-z.]+$")
 _ENGINE_PATHS = ("/search", "/ck/", "/aclick", "/go/", "/url", "/r/")
@@ -167,6 +181,17 @@ def _link(url) -> bool:
     host = p.hostname or ""
     engine_page = _ENGINE_HOSTS.search(host) and (p.path.strip("/") == "" or p.path.startswith(_ENGINE_PATHS))
     return p.scheme in ("http", "https") and "." in host and not engine_page
+
+
+def _news_link(url) -> bool:
+    """A headline's link: an article of an outlet, never a page of the search engine itself (« bing.com/news/… »)."""
+    from urllib.parse import urlsplit
+
+    try:
+        host = urlsplit(str(url or "")).hostname or ""
+    except ValueError:
+        return False
+    return _link(url) and not _ENGINE_HOSTS.search(host)
 
 
 def _article(url) -> bool:
@@ -278,6 +303,25 @@ class BraveBackend:
                 {"title": _clean(x.get("title")), "url": x.get("url") or "", "snippet": snippet, "date": age, **image}
             )
         return out
+
+    NEWS_URL = "https://api.search.brave.com/res/v1/news/search"
+
+    def news(self, query: str, n: int, lang: str | None = None) -> list[dict]:
+        """Brave's News Search (``freshness=pd``: the past day). Title, link, age and the outlet's host only."""
+        params = {"q": query, "count": max(1, min(int(n), 20)), "freshness": "pd", "safesearch": "strict",
+                  **({"search_lang": lang} if lang else {}), **({"country": "fr"} if lang == "fr" else {})}  # fmt: skip
+        headers = {"Accept": "application/json", "X-Subscription-Token": self.key}
+        r = self.http.get(self.NEWS_URL, params=params, headers=headers, timeout=self.timeout)
+        if r.status_code == 429:
+            raise self.limit_error(r)
+        out = []
+        for x in _json(r, self.label).get("results") or []:
+            if isinstance(x, dict) and _news_link(x.get("url")):
+                meta = x.get("meta_url") if isinstance(x.get("meta_url"), dict) else {}
+                out.append({"title": _clean(x.get("title")), "url": str(x.get("url")),
+                            "date": str(x.get("page_age") or "")[:32] or _clean(x.get("age"))[:32],
+                            "outlet": _clean(meta.get("hostname") or "")[:60]})  # fmt: skip
+        return out[:n]
 
 
 class TavilyBackend:
@@ -593,6 +637,26 @@ def chain(search) -> list:
         out.append(search.primary)
         search = search.fallback
     return out + ([search] if search is not None else [])
+
+
+def news(search, query: str, n: int, lang: str | None = None) -> tuple[list[dict], str, str]:
+    """(headlines, label of the engine that answered, code) from the first backend of the chain that has a news
+    search (SearXNG « news », Brave News). ``code``: '' (found), « empty » (asked, nothing in the past day),
+    « unavailable » (every news backend failed), « none » (no backend of this deployment searches news)."""
+    code = "none"
+    for b in chain(search):
+        fn = getattr(b, "news", None)
+        if not callable(fn):
+            continue
+        try:
+            got = fn(query, n, lang=lang)
+        except Exception:  # noqa: BLE001 - a news backend down: the next one, then a calm « unavailable »
+            code = "unavailable" if code == "none" else code
+            continue
+        if got:
+            return got, getattr(b, "label", ""), ""
+        code = "empty"
+    return [], "", code
 
 
 def probe_chain(search, query: str = "actualités France", n: int = 3, lang: str | None = "fr", clock=None) -> list[dict]:
