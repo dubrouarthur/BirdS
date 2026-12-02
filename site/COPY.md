@@ -1,3 +1,7 @@
+> **Décision du 2 décembre 2026** : les estimations d'énergie et d'eau par requête (et les comparaisons chiffrées à ChatGPT
+> ou Gemini) ne sont plus publiées. Elles sont retirées de ce fichier comme des pages ; la sobriété se dit en qualitatif.
+> Blocs publiés à jour : section « Sobriété sans chiffres par requête » en fin de fichier.
+
 > **Obsolète (refonte promotionnelle, novembre 2026)** : les pages HTML font foi ; ce fichier décrit l'ancienne version du site. Règles éditoriales à jour : voir README.md.
 
 > Note : le texte publié fait foi (pages HTML). Ce fichier reprend les corrections de relecture principales ; titres, sections « Ce que fait Bird », limites et précautions d'Empreinte ont été resserrés dans les pages.
@@ -148,17 +152,9 @@ Alors relisez ce qui compte. C'est vrai pour tout assistant. Chez nous, c'est é
 
 ## Ce que coûte une réponse.
 
-Pour une requête courte (2 000 tokens lus, 500 écrits), notre estimation d'après les tokens : **≈ 0,07 Wh**.
-*Méthode : 2 × 0,006 Wh + 0,5 × 0,10 Wh = 0,062 Wh, arrondi à 0,07 Wh, service complet compris.*
+*[Retiré le 2 décembre 2026 : estimations d'énergie et d'eau par requête et comparaisons chiffrées, jugées pas assez fiables. Voir README.md, « Règles éditoriales ».]*
 
-En génération, sur notre banc de mesure : **0,36 Wh pour 1 000 tokens générés**.
-*GPU seul, NVIDIA A10G, requêtes groupées.*
-
-Pour situer, chiffres publiés par d'autres :
-- OpenAI : environ 0,34 Wh par requête ChatGPT moyenne (Sam Altman, « The Gentle Singularity », juin 2025 ; méthode non publiée).
-- Google : 0,24 Wh pour la requête texte médiane de Gemini (août 2025, arxiv.org/abs/2508.15734).
-
-Les méthodes diffèrent. Ces chiffres ne se comparent pas ligne à ligne. Nous expliquons pourquoi.
+Bird consomme moins d'énergie : un petit modèle calcule moins à chaque mot. Chaque réponse affiche dans Bird une estimation de ce qu'elle a coûté.
 
 → Voir la méthode complète
 
@@ -209,7 +205,7 @@ Un modèle plus petit demande moins de calcul à chaque mot écrit. C'est un lev
 ## Ce qu'on ne mesure pas, on ne le promet pas.
 
 - **Entraînement** : la version actuelle a consommé 1,8 kWh, mesurés sur le GPU (1 × NVIDIA L40S, 5 h 26).
-- **Génération** : 0,36 Wh pour 1 000 tokens générés sur notre banc (GPU seul, NVIDIA A10G, requêtes groupées).
+- **Génération** : *[chiffre retiré le 2 décembre 2026]*
 - **Dans le produit** : chaque réponse affiche ses tokens, son temps et une estimation d'énergie d'après ses tokens.
 
 Nous testons aussi la qualité. Notre banc d'essai interne compte 1 369 cas automatiques, notés de 0 à 1 :
@@ -278,9 +274,7 @@ Nos chiffres, comment on les obtient, et ce qu'ils ne disent pas.
 
 **Dans le produit.** Chaque réponse affiche trois choses : les tokens lus et écrits, le temps de calcul, et une estimation d'énergie.
 
-Cette estimation part des **tokens** : 0,10 Wh pour 1 000 tokens écrits et 0,006 Wh pour 1 000 tokens lus, valeurs tirées de mesures publiées de serveurs vLLM, ramenées à Bird S 4B sur une NVIDIA L4 et comptées pour tout le service (GPU × 1,72). Le détail de la réponse donne la fourchette et les sources.
-
-**Ce qu'on ne compte pas.** La fabrication du matériel, le réseau, votre appareil. L'eau est estimée à partir de la même énergie : 0,15 L d'eau de refroidissement par kWh, soit ≈ 0,011 mL par requête courte (0,0105 arrondi au-dessus). Nous ne convertissons pas en CO₂ quand l'intensité carbone du réseau n'est pas déclarée.
+Cette estimation part des tokens lus et écrits. *[Retiré le 2 décembre 2026 : estimations d'énergie et d'eau par requête et comparaisons chiffrées, jugées pas assez fiables. Voir README.md, « Règles éditoriales ».]*
 
 **Où ça tourne.** Le modèle est servi depuis AWS, région us-east-1. Conçu en France, oui ; hébergé en France, non. Vos conversations, elles, restent dans votre navigateur.
 
@@ -291,8 +285,7 @@ Cette estimation part des **tokens** : 0,10 Wh pour 1 000 tokens écrits et 0,00
 | | Valeur | Méthode |
 |---|---|---|
 | Entraînement de la version actuelle | **1,8 kWh** | Mesuré sur le GPU. 1 × NVIDIA L40S, 5 h 26. |
-| Génération | **0,36 Wh / 1 000 tokens** | Notre banc de mesure. GPU seul, NVIDIA A10G, requêtes groupées. |
-| Une requête courte | **≈ 0,07 Wh** | D'après les tokens : 2 000 lus × 0,006 Wh / 1 000 + 500 écrits × 0,10 Wh / 1 000 = 0,062 Wh, arrondi à 0,07 Wh. |
+| Génération | *[retiré le 2 décembre 2026]* | |
 
 ### Le calcul par token
 
@@ -304,25 +297,7 @@ Soit environ **100 fois moins de calcul par token, en théorie**.
 
 En pratique, l'énergie ne suit pas un pour un : le matériel, le taux d'occupation, la longueur des réponses et l'infrastructure changent tout. Ce ratio indique une direction, pas une économie garantie.
 
-### Les chiffres publiés par d'autres
-
-## Pour situer.
-
-| Source | Énergie | Eau | Précisions |
-|---|---|---|---|
-| OpenAI — requête ChatGPT moyenne | ≈ 0,34 Wh | ≈ 0,32 mL | Sam Altman, « The Gentle Singularity », juin 2025. Méthode non publiée. |
-| Google — requête texte médiane de Gemini | 0,24 Wh | 0,26 mL | Août 2025. arxiv.org/abs/2508.15734 |
-| Bird S 4B — requête courte | ≈ 0,07 Wh | ≈ 0,011 mL | 2 000 tokens lus, 500 écrits. Service complet (× 1,72), périmètre comparable à Google. Eau : 0,15 L/kWh (WUE 2024 publiée par l'hébergeur, AWS Sustainability Report 2024 ; ne pas nommer sur le site). |
-
-### Les précautions
-
-## Ce que ce tableau ne permet pas de dire.
-
-- **Les méthodes diffèrent.** Moyenne d'un côté, médiane de l'autre, requête courte type chez nous. Périmètres différents. Une méthode n'est même pas publiée.
-- **Les requêtes diffèrent.** Une « requête » ne fait pas la même longueur partout.
-- **Ce n'est pas un classement.** Nous publions nos chiffres à côté des leurs pour donner un ordre de grandeur, pas pour annoncer une victoire.
-
-Si vous avez une meilleure méthode, écrivez-nous. Nous la préférerons à la nôtre.
+*[Retiré le 2 décembre 2026 : estimations d'énergie et d'eau par requête et comparaisons chiffrées, jugées pas assez fiables. Voir README.md, « Règles éditoriales ».]*
 
 [Essayer Bird]
 
@@ -474,17 +449,9 @@ So check what matters. That's true of any assistant. We just write it down.
 
 ## What an answer costs.
 
-For a short request (2,000 tokens read, 500 written), our token-based estimate: **≈ 0.07 Wh**.
-*Method: 2 × 0.006 Wh + 0.5 × 0.10 Wh = 0.062 Wh, rounded up to 0.07 Wh, whole service included.*
+*[Removed on 2 December 2026: per-request energy and water estimates and numeric comparisons, judged not reliable enough. See README.md, « Règles éditoriales ».]*
 
-For generation, on our benchmark: **0.36 Wh per 1,000 generated tokens**.
-*GPU only, NVIDIA A10G, batched requests.*
-
-For context, figures published by others:
-- OpenAI: about 0.34 Wh per average ChatGPT query (Sam Altman, "The Gentle Singularity", June 2025; method not published).
-- Google: 0.24 Wh for the median Gemini text prompt (August 2025, arxiv.org/abs/2508.15734).
-
-Methods differ. These numbers don't compare line by line. We explain why.
+Bird uses less energy: a small model computes less for every word. Every answer shows, in Bird, an estimate of what it cost.
 
 → See the full method
 
@@ -535,7 +502,7 @@ A smaller model needs less compute for every word it writes. It is a direct leve
 ## If we haven't measured it, we don't promise it.
 
 - **Training**: the current version used 1.8 kWh, measured on the GPU (1 × NVIDIA L40S, 5 h 26 min).
-- **Generation**: 0.36 Wh per 1,000 generated tokens on our benchmark (GPU only, NVIDIA A10G, batched).
+- **Generation**: *[figure removed on 2 December 2026]*
 - **In the product**: every answer shows its tokens, its time and an energy estimate from its tokens.
 
 We test quality too. Our internal benchmark has 1,369 automatic cases, scored 0 to 1:
@@ -604,9 +571,7 @@ Our numbers, how we get them, and what they don't say.
 
 **In the product.** Every answer shows three things: tokens read and written, compute time, and an energy estimate.
 
-That estimate starts from **tokens**: 0.10 Wh per 1,000 tokens written and 0.006 Wh per 1,000 tokens read, values drawn from published measurements of vLLM servers, scaled to Bird S 4B on an NVIDIA L4 and counted for the whole service (GPU × 1.72). The answer's detail gives the range and the sources.
-
-**What we don't count.** Hardware manufacturing, the network, your device. Water is estimated from the same energy: 0.15 L of cooling water per kWh, i.e. ≈ 0.011 mL per short request (0.0105 rounded up). We don't convert to CO₂ when the grid's carbon intensity isn't declared.
+That estimate starts from the tokens read and written. *[Removed on 2 December 2026: per-request energy and water estimates and numeric comparisons, judged not reliable enough. See README.md, « Règles éditoriales ».]*
 
 **Where it runs.** The model is served from AWS, us-east-1 region. Designed in France, yes; hosted in France, no. Your conversations stay in your browser.
 
@@ -617,8 +582,7 @@ That estimate starts from **tokens**: 0.10 Wh per 1,000 tokens written and 0.006
 | | Value | Method |
 |---|---|---|
 | Training the current version | **1.8 kWh** | Measured on the GPU. 1 × NVIDIA L40S, 5 h 26 min. |
-| Generation | **0.36 Wh / 1,000 tokens** | Our benchmark. GPU only, NVIDIA A10G, batched. |
-| One short request | **≈ 0.07 Wh** | From tokens: 2,000 read × 0.006 Wh / 1,000 + 500 written × 0.10 Wh / 1,000 = 0.062 Wh, rounded up to 0.07 Wh. |
+| Generation | *[removed on 2 December 2026]* | |
 
 ### Compute per token
 
@@ -630,25 +594,7 @@ That's roughly **100 times less compute per token, in theory**.
 
 In practice, energy doesn't follow one-to-one: hardware, utilisation, answer length and infrastructure all change the result. The ratio shows a direction, not a guaranteed saving.
 
-### Published figures
-
-## For context.
-
-| Source | Energy | Water | Notes |
-|---|---|---|---|
-| OpenAI — average ChatGPT query | ≈ 0.34 Wh | ≈ 0.32 mL | Sam Altman, "The Gentle Singularity", June 2025. Method not published. |
-| Google — median Gemini text prompt | 0.24 Wh | 0.26 mL | August 2025. arxiv.org/abs/2508.15734 |
-| Bird S 4B — short request | ≈ 0.07 Wh | ≈ 0.011 mL | 2,000 tokens read, 500 written. Whole service (× 1.72), comparable scope to Google. Water: 0.15 L/kWh (host's published 2024 WUE, AWS Sustainability Report 2024; do not name on the site). |
-
-### Caveats
-
-## What this table doesn't tell you.
-
-- **Methods differ.** An average on one side, a median on the other, a typical short request for us. Different scopes. One method isn't even published.
-- **Queries differ.** A "query" isn't the same length everywhere.
-- **It's not a ranking.** We put our numbers next to theirs to give an order of magnitude, not to claim a win.
-
-If you have a better method, write to us. We'll prefer it to ours.
+*[Removed on 2 December 2026: per-request energy and water estimates and numeric comparisons, judged not reliable enough. See README.md, « Règles éditoriales ».]*
 
 [Try Bird]
 
@@ -682,9 +628,9 @@ Philosophy · Our approach · Footprint · Contact · Français
 
 Textes en ligne (accueil FR/EN, juste après le héros ; repris sur Sobriété / Frugality). Aucun chiffre nouveau : uniquement les chiffres par token déjà publiés et leurs notes.
 
-- Héros, preuves : « Plus de 4× moins d’électricité · par requête courte » / « Environ 30× moins d’eau · face à ChatGPT » / « Conçu en France · vos données sous contrôle ».
+- Héros, preuves : *[preuves chiffrées d'électricité et d'eau retirées le 2 décembre 2026]* / « Conçu en France · vos données sous contrôle ».
 - RSE · Sobriété — « La sobriété, par conception. » (EN « Frugal by design. ») + « Moins de calcul, moins d’énergie, autant d’efficacité. » (EN « Less compute, less energy, just as effective. »). Le credo reste dans le hero seulement. Illustration à l’échelle : surface des disques proportionnelle aux paramètres (≈ 400 Md / 4 Md).
-- Chiffres en grand : plus de 4× (électricité, 0,34 → ≈ 0,07 Wh), environ 30× (eau, 0,32 → ≈ 0,011 mL), environ 100× (taille, ≈ 400 Md → 4 Md ; calcul par mot « en théorie »).
+- Chiffre en grand : environ 100× (taille, ≈ 400 Md → 4 Md ; calcul par mot « en théorie »). *[Électricité et eau retirées le 2 décembre 2026.]*
 - Trois idées : « Moins de calcul, à chaque mot. » · « Léger, par conception. » (veille) · « Chaque réponse montre son empreinte. » (compteur, écran Empreinte).
 - Un avantage pour votre entreprise — « Sobre, et efficace. » (EN « Frugal, and effective. » ; **déplacé : sur
   Sobriété / Frugality seulement depuis novembre 2026, retiré de l’accueil**, où « Installez Bird où vous voulez »
@@ -889,3 +835,41 @@ Liste à faire valider par le propriétaire : `README.md` (« Chiffres autorisé
   en partie synthétiques ; Hinton seul pour « la distillation transfère le savoir », Hsieh seul pour le raisonnement ;
   Izacard sur Natural Questions à 64 exemples, « près de 3 points » ; Luccioni sur les tâches étudiées, à paramètres égaux.
 - Jamais sur cette page : latence, jetons par seconde, taille mémoire des cartes, nom du moteur ou du modèle de base.
+
+---
+
+## Sobriété sans chiffres par requête (2 décembre 2026) / Frugality without per-request figures (2 December 2026)
+
+Décision du propriétaire : les estimations d'énergie et d'eau par requête ne sont pas assez fiables pour le site. Retirés
+partout (accueil, Sobriété, Recherche, FR et EN) : les valeurs en Wh et en mL par requête, les chiffres de ChatGPT et de
+Gemini, les ratios « N fois moins », les barres et la goutte qui les illustraient, leurs notes de méthode, et la valeur
+d'énergie visible dans les captures du compteur et de l'écran Empreinte (captures recadrées). Restent : 4 Md de paramètres,
+« environ 100 fois plus petit » qu'un grand modèle dense (≈ 400 Md), les poids de page, les résultats mesurés de Recherche.
+
+### Accueil (FR / EN)
+
+- Sous-titre : « Un petit modèle calcule moins à chaque mot. Bird consomme moins d’énergie, se met en veille quand personne
+  ne l’utilise et répond vite : et chaque réponse affiche ce qu’elle a coûté. » / “A small model computes less for every
+  word. Bird uses less energy, sleeps when nobody is using it and answers fast: and every answer shows what it cost.”
+- Les trois cartes chiffrées sont retirées ; les trois idées illustrées restent, la première finit par « C’est pour cela
+  que Bird consomme moins d’énergie. » / “That is why Bird uses less energy.” Notes : la note sur la taille seulement.
+
+### Sobriété / Frugality
+
+- Chapô : « Moins de calcul à chaque mot : Bird consomme moins d’énergie. Il dort quand personne ne l’utilise, s’installe
+  au plus près d’une énergie propre, et chaque réponse affiche ce qu’elle a coûté. »
+- Pourquoi petit — « Moins de calcul, moins d’énergie. » / “Less compute, less energy.” : Taille (environ 100×) ·
+  Veille (« en veille » quand personne ne l’utilise) · Énergie (« propre » : solaire, hydraulique, éolien).
+- Le compteur — inchangé dans le texte ; captures recadrées sans valeur d’énergie, la légende dit que l’estimation
+  s’affiche dans Bird.
+- Énergie propre — « Installez Bird au plus près d’une énergie propre. » / “Install Bird close to clean energy.”
+- Nos engagements : « Publier nos chiffres » devient « Mesurer avant de promettre. Un chiffre d’énergie n’arrive sur ce
+  site qu’avec sa mesure et sa méthode. » / “Measure before we promise.”
+- À mesurer — « Mesuré avant d’être promis. » / “Measured before it is promised.” : le service complet, la veille,
+  chaque installation, une méthode ouverte.
+- Note sur la taille / A note on size : seule note restante.
+
+### Recherche / Research
+
+- Renvoi vers Sobriété : « Pourquoi Bird consomme moins d’énergie, et ce que nous mesurerons ensuite » / “Why Bird uses
+  less energy, and what we will measure next”. Références de la littérature inchangées (aucune ne soutenait un chiffre retiré).

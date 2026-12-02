@@ -103,13 +103,15 @@ Les captures de contrôle ne sont pas rangées dans `site/` : elles alourdiraien
 ## Règles éditoriales
 
 Ton promotionnel, mais chaque affirmation doit être vraie et vérifiable (publicité comparative : comparaisons objectives, sources en notes).
-Chiffres autorisés : 4 Md de paramètres, ≈ 400 Md pour un grand modèle dense (≈ 100× plus petit ; « 100× moins de calcul par mot » seulement avec « en théorie »),
-≈ 0,07 Wh et ≈ 0,011 mL par requête courte (2 000 tokens lus, 500 écrits ; estimation d'après les tokens, la méthode du compteur), 0,34 Wh / 0,32 mL (ChatGPT, Altman, juin 2025),
-0,24 Wh / 0,26 mL (Gemini, Google, août 2025), « plus de 4 fois moins d'électricité », « environ 30 fois moins d'eau »,
-le banc d'essai interne de Notre démarche ; pour la page Recherche seulement, les chiffres listés avec leur source dans `COPY.md`, section « Recherche » (liste à faire valider par le propriétaire). Écrire « conçu en France » uniquement : jamais hébergé / entraîné en France, ni renouvelable aujourd'hui,
+Chiffres autorisés, et seulement ceux-là : 4 Md de paramètres, ≈ 400 Md pour un grand modèle dense (« environ 100 fois plus petit » ; « 100× moins de calcul par mot » seulement avec « en théorie »),
+les poids de page en pied de page, le banc d'essai interne de Notre démarche ; pour la page Recherche seulement, ses propres résultats mesurés (routage, compression, harnais, évaluations) et les chiffres listés avec leur source dans `COPY.md`, section « Recherche ».
+**Chiffres interdits (décision du propriétaire, 2 décembre 2026)** : les estimations d'énergie et d'eau par requête ne sont pas assez fiables pour le site. Donc aucune valeur en Wh ou en mL par requête ou par réponse pour Bird,
+aucun chiffre d'énergie ou d'eau publié par OpenAI (ChatGPT) ou Google (Gemini), aucun ratio « N fois moins d'électricité / d'eau », ni les illustrations, barres, gouttes ou notes de méthode qui en découlent,
+y compris dans les captures de l'application (recadrer la capture plutôt que montrer une valeur). Le test `tests/test_site_brand.py::test_no_per_request_energy_figures` tient la liste exacte et échoue si l'un d'eux revient.
+À la place, en qualitatif : « Bird consomme moins d'énergie » (un petit modèle calcule moins à chaque mot), léger par conception, en veille quand personne ne l'utilise, à installer au plus près d'une énergie propre
+(solaire, hydraulique, éolien) sur des sources d'énergie variées, et chaque réponse affiche dans Bird une estimation de ce qu'elle a coûté (le dire, sans chiffre). Un chiffre d'énergie ne reviendra qu'une fois mesuré
+sur le service réel, avec sa méthode (section « À mesurer » de Sobriété).
+Écrire « conçu en France » uniquement : jamais hébergé / entraîné en France, ni renouvelable aujourd'hui,
 ni neutre en carbone, ni « le plus sobre du marché » ; ne pas nommer le modèle de base ni la région du serveur. Les objectifs énergie se lisent comme des objectifs.
 Jamais de nombre de GPU ni de matériel, jamais d'énergie d'entraînement, jamais où ni sur quoi Bird tourne. Vitesse et coût d'entraînement : en qualitatif
 (« répond vite », « pour un coût bien inférieur ») ; aucun chiffre de latence tant qu'il n'est pas mesuré sur le modèle réel.
-Notes de méthode : 0,006 Wh / 1 000 tokens lus et 0,10 Wh / 1 000 tokens écrits (`birds/web/settings.py`, service complet, × 1,72 compris),
-0,062 Wh arrondi à 0,07 Wh ; eau : 0,15 L/kWh d'eau de refroidissement (efficacité d'usage de l'eau publiée par l'hébergeur pour 2024, source dans COPY.md), sans nommer l'hébergeur ni de centre de données ; 0,07 × 0,15 = 0,0105 mL, affiché 0,011 mL.
-Ratios arrondis en défaveur de Bird : 0,34 / 0,07 ≈ 4,9 (« plus de 4× ») ; 0,32 / 0,011 ≈ 29 (« environ 30× ») ; Gemini, périmètre comparable : 0,24 / 0,07 ≈ 3,4 (« plus de 3× »), 0,26 / 0,011 ≈ 23 (« plus de 20× »). Si les constantes de `settings.py` changent, recalculer ces chiffres.
