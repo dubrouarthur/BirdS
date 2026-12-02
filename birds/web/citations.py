@@ -110,7 +110,12 @@ def _years_ok(sentence: str, text: str) -> bool:
     """Every year the sentence states is on the page (its text, its « Date: » line, the snippet's date): « En
     novembre 2026, l'inflation est de 1,3 % [1] » is not backed by a page about November 2024."""
     page = set(_YEAR.findall(text or ""))
-    return all(y in page for y in _YEAR.findall(_CITE.sub(" ", sentence)))
+    missing = [y for y in _YEAR.findall(_CITE.sub(" ", sentence)) if y not in page]
+    if not missing:
+        return True
+    # « 2000 € » written « 2 000 € » on the page is an amount, not a year: its figure on the page backs it
+    amounts = cc.allowed_figures(text or "")
+    return all(cc.on_page(float(y), amounts) for y in missing)
 
 
 def _backs(sentence: str, text: str, figures: set[float]) -> float:
@@ -393,8 +398,8 @@ def attribute(content: str, sources: list[dict], texts: dict[int, str]) -> tuple
 
 _REF_LINE = re.compile(r"^\s*(?:[-*•]\s*)?\[(\d{1,2})\]\s*[:.\-–—]?\s*(.{0,240})$")
 _SOURCES_HEAD = re.compile(
-    r"^\s*\(?\s*(?:\*\*|__|#{1,4}\s*)?(?:sources?|r[ée]f[ée]rences?|bibliograph(?:ie|y)|further reading|"
-    r"pour en savoir plus|lectures? compl[ée]mentaires?|to learn more)"
+    r"^\s*\(?\s*(?:\*\*|__|#{1,4}\s*)?(?:sources?|r[ée]f[ée]rences?|bibliograph(?:ie|y)|(?P<more>further reading|"
+    r"pour en savoir plus|lectures? compl[ée]mentaires?|to learn more))"
     r"(?:\s+(?:utilis[ée]e?s|consult[ée]e?s|cit[ée]e?s|used|consulted|cited))?\s*(?:\*\*|__)?\s*"
     r"(?:(?::|\s:)\s*(?:\*\*|__)?\s*(?P<rest>.{0,240}?))?\s*(?:\*\*|__)?\s*\)?\s*\.?$",
     re.I,
@@ -451,7 +456,9 @@ def strip_footer(content: str, sources: list[dict]) -> tuple[str, int]:
         head = _SOURCES_HEAD.match(line)
         if ref:
             marks.append(int(ref.group(1)))
-        elif head and _reference_rest(head.group("rest") or ""):
+        elif head and _reference_rest(head.group("rest") or "") and not (
+                head.group("more") and _CITE.sub("", head.group("rest") or "").strip(" ,;.")):
+            # « Pour en savoir plus : [2] » is a list; « Pour en savoir plus : appelez le 3939 » is the answer
             marks += [int(x) for x in _CITE.findall(head.group("rest") or "")]
         elif _LIST_ITEM.match(line) and re.search(r"https?://", line):
             pass  # « - https://… » under a « Sources : » line

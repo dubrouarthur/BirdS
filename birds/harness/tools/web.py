@@ -239,8 +239,13 @@ def web_search(args: dict, ctx) -> str:
         while not results and recency and deadline.left() > 1.5:
             # nothing in the window asked (an evergreen subject, or a filter the model or the hint added): a wider
             # window, within the same budget, before telling the model nothing was found (day → week → none)
-            relaxed, recency = relaxed or recency, WIDER.get(recency)
-            results, info = S.search_many(backend, [query, alt], n + 3, ctx.lang, recency=recency, deadline=deadline)
+            wider = WIDER.get(recency)
+            try:
+                more, more_info = S.search_many(backend, [query, alt], n + 3, ctx.lang, recency=wider,
+                                                deadline=deadline)  # fmt: skip
+            except Exception:  # noqa: BLE001 - the wider ask is a bonus: the first answer (nothing found) stands
+                break
+            relaxed, recency, results, info = relaxed or recency, wider, more, more_info
             STATS_count("recency_relaxed")
     except Exception as e:
         tried = list(getattr(e, "tried", None) or [])
@@ -551,9 +556,10 @@ PDF_MAX_PAGES = 30
 SHORT_TEXT = 300  # below this many characters, the extraction is retried, then the page is called partial
 _JS_WALL = re.compile(r"enable javascript|activer (?:le )?javascript|javascript (?:est )?(?:d[ée]sactiv|required|is "
                       r"disabled)|requires javascript|<div id=[\"']?(?:root|app|__next)[\"']?\s*>\s*</div>", re.I)  # fmt: skip
-_CONSENT_WALL = re.compile(r"cookies?|consentement|consent|vie priv[ée]e|privacy|accepter|accept all|tout accepter|"
-                           r"traceurs?|partenaires|partners|personnaliser|param[ée]trer|refuser|reject all|tcf|iab",
-                           re.I)  # fmt: skip
+# whole words only: « iab » / « tcf » inside « fiable », « variable » are not consent words
+_CONSENT_WALL = re.compile(r"\b(?:cookies?|consentement|consent|vie priv[ée]e|privacy|accepter|accept all|"
+                           r"tout accepter|traceurs?|partenaires|partners|personnaliser|param[ée]trer|refuser|"
+                           r"reject all|tcf|iab)\b", re.I)  # fmt: skip
 # a consent or privacy gateway by its address (Yahoo's consent.yahoo.com/v2/collectConsent, a CMP's /privacy-gate)
 _CONSENT_URL = re.compile(r"^https?://(?:consent|cmp|privacy|gdpr)\.[^/]+/|/(?:collectConsent|privacy-gate(?:way)?|"
                           r"consent(?:-wall|management)?|cookie-?wall)(?:[/?#]|$)", re.I)  # fmt: skip
@@ -702,7 +708,7 @@ def read_html(page: str, url: str) -> dict:
             "date": norm_date(meta.get("date")), "site": str(meta.get("sitename") or "")[:80]}  # fmt: skip
 
 
-def _wall(page: str, text: str, url: str = "") -> str | None:
+def _wall(page: str, text: str, url: str = "", query: str = "") -> str | None:
     """Why a page is unreadable without a browser (a JavaScript shell, a cookie wall), or None. A consent page by its
     address (``consent.yahoo.com/…/collectConsent``) or by the share of consent words in its text (CONSENT_DENSITY
     per 1,000 characters: a consent text of 1,000 characters has a dozen, an article that mentions cookies once or
@@ -711,8 +717,10 @@ def _wall(page: str, text: str, url: str = "") -> str | None:
     hits, kinds = len(found), len(set(found))
     if _CONSENT_URL.search(url or "") and hits:
         return "consent"
-    # dense AND varied (cookies, partenaires, accepter, refuser…): a recipe for cookies is dense but not varied
-    if kinds >= 4 and hits * 1000 / max(len(text), 1) >= CONSENT_DENSITY and len(text) < 6000:
+    # dense AND varied (cookies, partenaires, accepter, refuser…): a recipe for cookies is dense but not varied; never
+    # when the search itself is about consent (« que dit la loi sur les cookies ? »: the CNIL's page is the answer)
+    about = bool(_CONSENT_WALL.search(query or ""))
+    if not about and kinds >= 4 and hits * 1000 / max(len(text), 1) >= CONSENT_DENSITY and len(text) < 6000:
         return "consent"
     if len(text) >= SHORT_TEXT:
         return None
@@ -848,7 +856,7 @@ def read_page(args: dict, ctx) -> str:
             text = got["text"]
             if safety.is_adult_text(got["title"]):
                 raise PageError("adult", "this page is adult content: Bird does not read it. Use another source.")
-            wall = _wall(page, text, url)
+            wall = _wall(page, text, url, page_query(url, target, ctx))
             if wall:
                 raise PageError("needs_browser", "this page is unreadable without a browser (it needs JavaScript or "
                                 "a cookie consent): choose another result.")  # fmt: skip

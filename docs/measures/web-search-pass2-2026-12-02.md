@@ -93,3 +93,26 @@ test_resolve_searches_in_parallel_and_shares_one_picture_per_query`, test de tem
 Étapes et fiche sous la réponse (recherche vide au tiret neutre, recherche du jour « encyclopédie, non actualisé »,
 page refusée en une ligne calme, fiche « La recherche web est momentanément indisponible : réessayez dans ~2 min »),
 360 px et 1440 px, clair et sombre, regardées ; aucune requête vers un tiers.
+
+## Relecture (02/12/2026)
+
+Cinq défauts trouvés à la relecture, chacun reproduit avant correction puis couvert par un test
+(`tests/test_search_pass2.py`, `tests/test_answers_pass2.py`, rubrique « review of pass 2 ») :
+
+- **Mots du consentement sans bornes de mot** : « iab » dans « fiable », « variable » comptait ; un texte court de
+  290 caractères (« données fiables et variables ») était pris pour un mur de cookies. Mots entiers désormais.
+- **Page sur les cookies refusée** : un article de 2 400 caractères sur la loi des cookies (CNIL) passait la règle de
+  densité. Elle ne joue plus quand la requête qui a trouvé la page parle elle-même de consentement.
+- **Montant pris pour une année** : « 2000 € [1] » contre une page « 2 000 € » faisait tomber la marque (contrôle
+  des années, constat 24). Une « année » absente de la page est acceptée quand le même nombre y figure comme montant ;
+  « novembre 2026 » contre une page de 2024 reste refusé.
+- **Élargissement de la fenêtre qui échoue** : une recherche vide puis un moteur en panne à la relance donnait
+  « recherche indisponible » (et la fiche Réessayer) au lieu de « aucun résultat ». La première réponse est gardée.
+- « Pour en savoir plus : appelez le 0 808 800 700 » en dernière ligne était retiré comme une liste de sources :
+  ces intitulés ne retirent plus que des marques.
+
+Après relecture : les 31 sondes donnent exactement les mêmes résultats (`probes.py`, aucun écart), banc des
+déclenchements 8530/8530, `ruff` propre, `node --test` 337/337, `pytest -n 8` 5255 passés (échecs de charge connus :
+`test_crew::test_deck_runs_in_parallel_within_the_limits`, qui échoue aussi sur la branche de base sous `-n 8`,
+`test_search_review::test_a_hanging_enterprise_never_takes_the_search_past_its_budget`, 9,01 s seul sur les deux
+arbres, et `test_quota_api`, connu ; `test_core` demande `transformers`, absent du bac à sable).

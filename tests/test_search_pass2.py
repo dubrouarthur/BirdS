@@ -462,3 +462,36 @@ def test_the_alternative_query_never_asks_an_instance_set_aside():
     chain = S.FallbackSearch(sx, web.StaticBackend([{"title": "Lyon", "url": "https://l.example/a", "snippet": "x"}]))
     S.search_many(chain, ["Lyon Part-Dieu horaires", "horaires gare Lyon"], 5, "fr")
     assert calls == []
+
+
+# ---------------------------------------------------------------- review of pass 2
+
+
+def test_consent_words_are_whole_words_never_inside_fiable_or_variable():
+    text = ("Les données sont fiables et variables selon les cas. " * 3)[:290]
+    assert web._wall("<html></html>", text, "https://x.example/a") is None
+
+
+def test_a_page_about_cookies_found_by_a_search_about_cookies_is_read():
+    law = ("Cookies et traceurs : que dit la loi ? Les cookies et autres traceurs sont soumis au consentement. "
+           "Les sites doivent permettre de refuser aussi facilement que d'accepter. Les partenaires publicitaires "
+           "ne peuvent déposer de traceurs sans consentement. Le bouton tout accepter va avec un bouton tout "
+           "refuser. ") * 5  # fmt: skip
+    assert web._wall("<html></html>", law, "https://cnil.example/cookies") == "consent"  # dense: a wall by default
+    assert web._wall("<html></html>", law, "https://cnil.example/cookies", "loi cookies consentement") is None
+
+
+def test_a_wider_window_that_fails_keeps_the_empty_answer_not_an_outage():
+    calls = []
+
+    def h(req):
+        calls.append(dict(req.url.params).get("time_range"))
+        if len(calls) == 1:
+            return httpx.Response(200, json={"results": [], "unresponsive_engines": []})
+        return httpx.Response(503)
+
+    ctx = _ctx(h, request="cherche les causes de la Révolution française")
+    ctx.search = S.FallbackSearch(S.SearxngBackend("http://searx.local", ctx.http), None)
+    out = web.web_search({"query": "causes de la Révolution française", "recency": "week"}, ctx)
+    assert out.startswith(web.NO_RESULTS) and ctx.step_info.get("code") == "empty"
+    assert "recency_relaxed" not in ctx.step_info

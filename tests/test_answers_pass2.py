@@ -211,3 +211,23 @@ def test_the_benchs_families_of_pass_2_hold():
 
     assert all(B.recency_ok(c) for c in B.RECENCY_YES) and not any(B.recency_touched(c) for c in B.RECENCY_NO)
     assert all(B.cites_kept(a) for a in B.CITES_YES) and not any(B.cites_kept(a) for a in B.CITES_NO)
+
+
+# ---------------------------------------------------------------- review of pass 2
+
+
+def test_an_amount_that_looks_like_a_year_is_backed_by_its_figure():
+    from birds.harness import crew_checks as cc
+
+    page = "Le plafond de l'aide est fixé à 2 000 € par logement pour les ménages modestes selon le barème."
+    s = "Le plafond de l'aide est de 2000 € par logement pour les ménages modestes [1]."
+    assert C._holds(s, page, cc.allowed_figures(page))
+    old = "En novembre 2024, l'inflation sur un an est de 1,3 % selon l'Insee, après 1,2 % en octobre."
+    assert not C._holds("En novembre 2026, l'inflation est de 1,3 % selon l'Insee [1].", old, cc.allowed_figures(old))
+
+
+def test_further_reading_with_a_sentence_after_it_stays_in_the_answer():
+    body = "L'aide couvre 50 % des travaux [1].\n\nPour en savoir plus : appelez France Rénov' au 0 808 800 700"
+    assert C.strip_footer(body, SRC) == (body, 0)
+    assert C.strip_footer("L'aide couvre 50 % des travaux [1].\n\nPour en savoir plus : [2]", SRC) == (
+        "L'aide couvre 50 % des travaux [1] [2].", 1)

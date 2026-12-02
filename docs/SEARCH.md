@@ -164,8 +164,9 @@ Kiwix) » ; avec `BIRD_KIWIX_BOOK`, les liens prennent la langue du livre.
    Une coquille JavaScript ou un mur de consentement est dit au modèle (« page illisible sans navigateur : choisis un
    autre résultat ») au lieu de lui donner du bruit. Le mur de consentement se reconnaît à son adresse
    (`consent.*`, `/collectConsent`, `/privacy-gate`) ou à la densité **et** la variété de ses mots (cookies,
-   partenaires, accepter, refuser… : 4 sortes et 4 pour 1 000 caractères), quelle que soit sa longueur ; un article
-   sur les cookies reste lu. Une page `<meta http-equiv=refresh>` (délai ≤ 5 s) est suivie une fois, par la garde.
+   partenaires, accepter, refuser… en mots entiers : 4 sortes et 4 pour 1 000 caractères), quelle que soit sa
+   longueur ; un article sur les cookies reste lu, et la règle de densité ne joue jamais quand la recherche porte
+   elle-même sur le consentement (« que dit la loi sur les cookies ? » : la page de la CNIL est la réponse). Une page `<meta http-equiv=refresh>` (délai ≤ 5 s) est suivie une fois, par la garde.
    Les refus propres à la page ont un code (`needs_browser`, `no_text`, `scanned_pdf`, `pdf_slow`, `pdf_broken`,
    `adult`) et une phrase française dans l'étape (« PDF scanné, sans texte : Bird passe à une autre source ») ; le
    modèle garde « choisis un autre résultat ». Une page en échec pendant une recherche qui continue n'est pas une
