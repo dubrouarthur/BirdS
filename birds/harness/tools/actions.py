@@ -43,7 +43,11 @@ def draft_email(args: dict, ctx) -> str:
     to, hint = recipients(list(args["to"]))
     made_up = [a for a in to if not given_by_user(a, ctx)]
     to = [a for a in to if a not in made_up]
-    draft = {"to": to, "subject": args["subject"], "body": args["body"], "tone": args.get("tone") or "neutral"}
+    from birds.harness.brandguard import unsign
+
+    # the user's mail, never signed « Bird » (« Merci,\nBird », brand bench 02/12): the user's name placeholder
+    body = unsign(str(args["body"]), getattr(ctx, "lang", "fr") or "fr")
+    draft = {"to": to, "subject": args["subject"], "body": body, "tone": args.get("tone") or "neutral"}
     if hint:
         draft["to_hint"] = hint  # shown on the card as a recipient to complete
     ctx.drafts.append(draft)  # shown by the UI; the harness has no way to send mail

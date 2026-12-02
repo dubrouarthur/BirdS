@@ -283,8 +283,9 @@ def web_note(name: str, results: list[dict], backend: str, lang: str) -> str:
     elif not rows:
         parts.append(f"Nothing came up: say calmly that you found nothing reliable about « {name} » on the web, then "
                      "offer a next step (their company, field or town)." if en else
-                     f"Rien n'est sorti : dis calmement que tu n'as rien trouvé de fiable sur « {name} » sur le web, "
-                     "puis propose une suite (son entreprise, son domaine ou sa ville).")  # fmt: skip
+                     f"Rien n'est sorti : dis calmement, en une ou deux phrases, que tu n'as rien trouvé de fiable sur "
+                     f"« {name} » sur le web (dis « une recherche sur le web », jamais « web search »), puis propose "
+                     "une suite : son entreprise, son domaine ou sa ville pour mieux chercher.")  # fmt: skip
     elif len(naming) < len(rows):
         parts.append(f"Only results {', '.join(f'[{i}]' for i in naming)} name this person." if en else
                      f"Seuls les résultats {', '.join(f'[{i}]' for i in naming)} nomment cette personne.")

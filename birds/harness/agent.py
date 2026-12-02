@@ -14,7 +14,20 @@ from typing import Any
 
 import httpx
 
-from birds.harness import calc, chartedit, facts, followup, giveup, guard, intents, meter, refusal, repair, router
+from birds.harness import (
+    brandguard,
+    calc,
+    chartedit,
+    facts,
+    followup,
+    giveup,
+    guard,
+    intents,
+    meter,
+    refusal,
+    repair,
+    router,
+)
 from birds.harness import plan as taskplan
 from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context
@@ -344,10 +357,20 @@ DO_IT_NUDGE = (
     "Do it now, in this turn: call the tool you need (for example read_file on the attached file or image) and then "
     "answer with the result. Do not wait for the user to confirm."
 )
-LANG_NUDGE = {
-    "fr": "The user writes in French: write your whole answer in French.",
-    "en": "The user writes in English: write your whole answer in English.",
+LANG_NUDGE = {  # « Noté. Je vais donc répondre en français. » (live 02/12, haiku): the answer itself, rewritten
+    "fr": "The user writes in French: write your whole answer again now, entirely in French (a poem, a quote or an "
+    "example too). Reply with that answer only, never a comment on this note.",
+    "en": "The user writes in English: write your whole answer again now, entirely in English (a poem, a quote or an "
+    "example too). Reply with that answer only, never a comment on this note.",
 }
+# the model answered the reminder instead of rewriting its answer: « Noté. Je vais donc répondre en français. »
+_META_ACK = re.compile(
+    r"^\W*(?:(?:not[ée]|ok(?:ay)?|d'accord|entendu|compris|bien re[çc]u|understood|noted|got it|sure)\b[\s,.!:]*)?"
+    r"(?:je vais (?:donc |maintenant )?(?:r[ée]pondre|[ée]crire|r[ée]diger|reformuler)|j'[ée]cris (?:donc )?en|"
+    r"i will (?:now )?(?:answer|write|reply|rewrite)|i'll (?:now )?(?:answer|write|reply|rewrite))\b[^\n]{0,80}$|"
+    r"^\W*(?:not[ée]|understood|noted|compris|entendu)\W*$",
+    re.I,
+)
 SCRIPT_NUDGE = {
     "fr": "Your answer contains Chinese, Japanese or Korean characters: write it again entirely in French, in the Latin "
     "alphabet, with names and email addresses exactly as in the results.",
@@ -862,8 +885,30 @@ def person_chips(steps, lang: str) -> list[dict]:
                 out.append({"label": f"{t} — {d}" if d else t,
                             "prompt": (f"Who is {t}, {d}?" if en else f"Qui est {t}, {d} ?") if d else
                             (f"Who is {t}?" if en else f"Qui est {t} ?")})  # fmt: skip
-        return out[:3]
+        if out:
+            return out[:3]
+        name = str((getattr(s, "arguments", None) or {}).get("name") or "")[:80]
+        if name and _web_empty(steps):
+            # no card and no web result: never a dead end (live 02/12, « Qui est Lucien Barbezat-Moreau ? »), two next
+            # steps that need nothing the user has not given
+            return [{"label": "Search the news" if en else "Chercher dans l'actualité",
+                     "prompt": (f"Find recent articles that mention {name}" if en
+                                else f"Cherche des articles récents qui citent {name}")},
+                    {"label": "Prepare questions for a first meeting" if en else "Préparer un premier échange",
+                     "prompt": (f"Prepare 5 questions to get to know {name} at a first business meeting" if en
+                                else f"Prépare 5 questions pour faire connaissance avec {name} lors d'un premier "
+                                "rendez-vous professionnel")}]  # fmt: skip
+        return []
     return []
+
+
+def _web_empty(steps) -> bool:
+    """A web search ran this turn and found nothing (tools/web.py NO_RESULTS), none found anything."""
+    from birds.harness.tools.web import NO_RESULTS
+
+    web = [s for s in steps or [] if getattr(s, "tool", "") == "web_search" and not getattr(s, "error", None)]
+    return bool(web) and all((getattr(s, "info", None) or {}).get("code") == "empty"
+                             or str(getattr(s, "result", "") or "").strip().startswith(NO_RESULTS) for s in web)
 
 
 def _calm_failure(name: str, outcome: str, error, lang: str, step) -> str:
@@ -966,6 +1011,7 @@ class Run:
     picture_subject: str = ""  # the pictures the harness searched this turn (« une image » after a topic: the router's)
     grounding: dict | None = None  # research before writing (grounding.py): this turn's subject sheet, as counts
     chips: list[dict] = field(default_factory=list)  # next steps the harness knows ([{label, prompt}]), shown first
+    brand: list[str] = field(default_factory=list)  # what the brand guard fixed in the answer (brandguard.check)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -978,7 +1024,15 @@ class AnswerStream:
     after secret redaction of everything shown so far, so a credential split across chunks is not leaked.
     """
 
-    def __init__(self, emit: Callable[[str], None], thinking: bool):
+    def __init__(self, emit: Callable[[str], None], thinking: bool, brand: tuple[str, str] | None = None):
+        # ``brand`` (lang, request): the text goes out through the brand guard, one checked sentence at a time
+        # (brandguard.SentenceGate), so a leak never flashes on screen before the final answer replaces it
+        self._gate = None
+        if brand is not None:
+            from birds.harness.brandguard import SentenceGate
+
+            self._gate = SentenceGate(emit, *brand)
+            emit = self._gate.feed
         self.emit, self.state, self.buf, self.shown = emit, ("think" if thinking else "lead"), "", ""
 
     def feed(self, piece: str) -> None:
@@ -1014,6 +1068,8 @@ class AnswerStream:
     def finish(self) -> None:
         if self.state == "text":
             self._release(self.buf)
+        if self._gate is not None:
+            self._gate.finish()
 
     def _release(self, text: str) -> None:
         clean = guard.redact(text)
@@ -1395,10 +1451,11 @@ class Agent:
         rinfo["review_changed"] = changed
         if changed and self.hooks.on_reset and self.hooks.on_token:
             self._reset("check")
-            self.hooks.on_token(new)
+            self.hooks.on_token(brandguard.check(new, *(self._brand or (run.lang, "")))[0])
         return new
 
     _live: AnswerStream | None = None  # the stream of the generation in progress
+    _brand: tuple[str, str] | None = None  # (lang, request) of the run: the brand guard of the streamed text
 
     def _reset(self, why: str) -> None:
         """Withdraw the text streamed so far, saying why when the hook takes a reason (Hooks.on_reset)."""
@@ -1428,7 +1485,8 @@ class Agent:
         self._live = None
         if not self._llm_kwargs:
             return self.llm.generate(prompt, max_tokens, STOP, **limit), None
-        stream = AnswerStream(hooks.on_token, thinking and not lead) if hooks.on_token and not quiet else None
+        stream = AnswerStream(hooks.on_token, thinking and not lead, self._brand) \
+            if hooks.on_token and not quiet else None  # fmt: skip
         self._live = stream  # what was shown so far survives an endpoint timeout mid-stream (Run.partial)
         out = self.llm.generate(
             prompt,
@@ -1518,6 +1576,7 @@ class Agent:
             memory = {str(k): str(v) for k, v in (st.get("memory") or {}).items()}
             turn_at = max((i for i, m in enumerate(messages) if m.get("role") == "user"), default=0)
             self._base = self._base_text(messages, turn_at)
+            self._brand = (run.lang, ctx.request)  # the brand guard of what this run streams (brandguard.py)
         else:
             run = Run(lang=lang or detect_lang(user))
             ctx = Context(
@@ -1530,6 +1589,7 @@ class Agent:
                 attached=attached,
             )
             ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
+            self._brand = (run.lang, ctx.request)  # the brand guard of what this run streams (brandguard.py)
             # the structured chart the app sends back with a message (followup.previous_chart) is data for the
             # harness, never shown to the model as is
             messages = [{k: v for k, v in m.items() if k != "chart"} if "chart" in m else m for m in history or []]
@@ -2359,6 +2419,8 @@ class Agent:
             if last:
                 content, run.stop_reason, run.salvaged = last, "answer", True
         if run.stop_reason == "answer" and earlier is not None:
+            if _META_ACK.match(content.strip()):
+                content = earlier[0]  # a comment on the reminder is no answer: the earlier one stays
             content = (
                 taskplan.merged(earlier[0], content, earlier[1]) if detect_lang(earlier[0]) == run.lang else content
             )
@@ -2392,6 +2454,9 @@ class Agent:
                 from birds.harness import person
 
                 content, _cut = person.scrub(content, ctx.said)
+            # last: the brand guard (brandguard.py): no base model, hardware or self-deprecation said as Bird's own,
+            # no mail signed « Bird »; a third-party topic (« compare Qwen et Llama ») stays word for word
+            content, run.brand = brandguard.check(content, run.lang, ctx.request)
             run.answer = content
             messages.append({"role": "assistant", "content": content})
             if not run.chips:
@@ -2404,7 +2469,8 @@ class Agent:
 
                 run.answer = (run.answer.rstrip() + "\n\n" + grounding.notice(sheet, run.lang)).strip()
         elif run.stop_reason == "timeout" and run.partial:
-            run.answer = content  # cut while it streamed: what was shown, kept (the page offers « Continuer »)
+            # cut while it streamed: what was shown, kept (the page offers « Continuer »), through the brand guard
+            run.answer, run.brand = brandguard.check(content, run.lang, ctx.request)
         else:
             # no usable text: a calm line naming what was done; the page adds the next steps (giveup.chips)
             run.answer = (content if run.stop_reason != "timeout" else "") or giveup.answer(

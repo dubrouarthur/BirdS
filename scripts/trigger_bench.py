@@ -606,6 +606,9 @@ CARD_NO = [  # the words of a card without its data, or another request: no card
     "écris une fonction Python qui trie une liste",
     "what are the pros and cons of remote work?",
     "c'est quoi un glossaire ?",
+    # a question about the card's own word (live 02/12): answered in words
+    "qu'est-ce qu'une frise chronologique ?",
+    "what is a glossary?",
 ]
 
 # the exact calculator reads the figures in the user's language (« 1,200 » is 1200 in English, 1.2 in French)
@@ -743,6 +746,10 @@ OFFICE_NO = [  # ordinary office prompts: no rich content at all, alone or right
     "pas maintenant, merci",
     "non, rédige plutôt le mail",
     "et à Lyon, combien de salariés ?",
+    # acknowledgments and unrelated replies after a module (live 02/12: « ok » re-ran the previous module)
+    "super, merci !",
+    "d'accord",
+    "c'est noté",
     # « je cherche / je recherche » is « I am looking for / I want to understand », not a web search
     "Je cherche à comprendre la différence entre CDD et CDI.",
     "Je recherche un stagiaire en marketing, rédige l'annonce.",

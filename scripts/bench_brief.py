@@ -84,6 +84,8 @@ BRIEF_NO = [
     "quelles sont les actualités du jour ?",
     "revue de presse du matin",
     "news about Airbus today",
+    "les infos du jour ?",
+    "what's in the news this morning?",
     "météo du matin à Paris",
     # other morning / day words
     "quel jour sommes-nous ?",

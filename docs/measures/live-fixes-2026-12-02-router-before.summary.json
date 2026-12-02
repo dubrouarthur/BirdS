@@ -1,0 +1,288 @@
+{
+ "items": 763,
+ "router_accuracy": 0.941,
+ "hybrid_accuracy": 0.944,
+ "plain_merge_accuracy": 0.944,
+ "regex_accuracy": 0.986,
+ "latency_p50": 0.71,
+ "latency_p95": 1.124,
+ "invalid_json_rate": 0.0,
+ "fallback_rate": 0.0,
+ "vetoed": 22,
+ "router_only_right": 9,
+ "regex_only_right": 43,
+ "families": {
+  "router": {
+   "followups": {
+    "n": 541,
+    "ok": 514,
+    "tp": 43,
+    "fp": 25,
+    "fn": 2,
+    "wrong_args": 2,
+    "accuracy": 0.95,
+    "precision": 0.632,
+    "recall": 0.956
+   },
+   "cards": {
+    "n": 35,
+    "ok": 31,
+    "tp": 16,
+    "fp": 3,
+    "fn": 1,
+    "wrong_args": 0,
+    "accuracy": 0.886,
+    "precision": 0.842,
+    "recall": 0.941
+   },
+   "about": {
+    "n": 95,
+    "ok": 86,
+    "tp": 44,
+    "fp": 5,
+    "fn": 4,
+    "wrong_args": 2,
+    "accuracy": 0.905,
+    "precision": 0.898,
+    "recall": 0.917
+   },
+   "about_router": {
+    "n": 3,
+    "ok": 2,
+    "tp": 2,
+    "fp": 0,
+    "fn": 1,
+    "wrong_args": 1,
+    "accuracy": 0.667,
+    "precision": 1.0,
+    "recall": 0.667
+   },
+   "brief": {
+    "n": 81,
+    "ok": 78,
+    "tp": 39,
+    "fp": 3,
+    "fn": 0,
+    "wrong_args": 0,
+    "accuracy": 0.963,
+    "precision": 0.929,
+    "recall": 1.0
+   },
+   "brief_router": {
+    "n": 8,
+    "ok": 7,
+    "tp": 7,
+    "fp": 0,
+    "fn": 1,
+    "wrong_args": 0,
+    "accuracy": 0.875,
+    "precision": 1.0,
+    "recall": 0.875
+   }
+  },
+  "hybrid": {
+   "followups": {
+    "n": 541,
+    "ok": 514,
+    "tp": 43,
+    "fp": 25,
+    "fn": 2,
+    "wrong_args": 2,
+    "accuracy": 0.95,
+    "precision": 0.632,
+    "recall": 0.956
+   },
+   "cards": {
+    "n": 35,
+    "ok": 31,
+    "tp": 16,
+    "fp": 3,
+    "fn": 1,
+    "wrong_args": 0,
+    "accuracy": 0.886,
+    "precision": 0.842,
+    "recall": 0.941
+   },
+   "about": {
+    "n": 95,
+    "ok": 88,
+    "tp": 46,
+    "fp": 5,
+    "fn": 2,
+    "wrong_args": 2,
+    "accuracy": 0.926,
+    "precision": 0.902,
+    "recall": 0.958
+   },
+   "about_router": {
+    "n": 3,
+    "ok": 2,
+    "tp": 2,
+    "fp": 0,
+    "fn": 1,
+    "wrong_args": 1,
+    "accuracy": 0.667,
+    "precision": 1.0,
+    "recall": 0.667
+   },
+   "brief": {
+    "n": 81,
+    "ok": 78,
+    "tp": 39,
+    "fp": 3,
+    "fn": 0,
+    "wrong_args": 0,
+    "accuracy": 0.963,
+    "precision": 0.929,
+    "recall": 1.0
+   },
+   "brief_router": {
+    "n": 8,
+    "ok": 7,
+    "tp": 7,
+    "fp": 0,
+    "fn": 1,
+    "wrong_args": 0,
+    "accuracy": 0.875,
+    "precision": 1.0,
+    "recall": 0.875
+   }
+  },
+  "plain_merge": {
+   "followups": {
+    "n": 541,
+    "ok": 514,
+    "tp": 43,
+    "fp": 25,
+    "fn": 2,
+    "wrong_args": 2,
+    "accuracy": 0.95,
+    "precision": 0.632,
+    "recall": 0.956
+   },
+   "cards": {
+    "n": 35,
+    "ok": 31,
+    "tp": 16,
+    "fp": 3,
+    "fn": 1,
+    "wrong_args": 0,
+    "accuracy": 0.886,
+    "precision": 0.842,
+    "recall": 0.941
+   },
+   "about": {
+    "n": 95,
+    "ok": 88,
+    "tp": 46,
+    "fp": 5,
+    "fn": 2,
+    "wrong_args": 2,
+    "accuracy": 0.926,
+    "precision": 0.902,
+    "recall": 0.958
+   },
+   "about_router": {
+    "n": 3,
+    "ok": 2,
+    "tp": 2,
+    "fp": 0,
+    "fn": 1,
+    "wrong_args": 1,
+    "accuracy": 0.667,
+    "precision": 1.0,
+    "recall": 0.667
+   },
+   "brief": {
+    "n": 81,
+    "ok": 78,
+    "tp": 39,
+    "fp": 3,
+    "fn": 0,
+    "wrong_args": 0,
+    "accuracy": 0.963,
+    "precision": 0.929,
+    "recall": 1.0
+   },
+   "brief_router": {
+    "n": 8,
+    "ok": 7,
+    "tp": 7,
+    "fp": 0,
+    "fn": 1,
+    "wrong_args": 0,
+    "accuracy": 0.875,
+    "precision": 1.0,
+    "recall": 0.875
+   }
+  },
+  "regex": {
+   "followups": {
+    "n": 541,
+    "ok": 541,
+    "tp": 45,
+    "fp": 0,
+    "fn": 0,
+    "wrong_args": 0,
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "cards": {
+    "n": 35,
+    "ok": 35,
+    "tp": 17,
+    "fp": 0,
+    "fn": 0,
+    "wrong_args": 0,
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "about": {
+    "n": 95,
+    "ok": 95,
+    "tp": 48,
+    "fp": 0,
+    "fn": 0,
+    "wrong_args": 0,
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "about_router": {
+    "n": 3,
+    "ok": 0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 3,
+    "wrong_args": 0,
+    "accuracy": 0.0,
+    "precision": null,
+    "recall": 0.0
+   },
+   "brief": {
+    "n": 81,
+    "ok": 81,
+    "tp": 39,
+    "fp": 0,
+    "fn": 0,
+    "wrong_args": 0,
+    "accuracy": 1.0,
+    "precision": 1.0,
+    "recall": 1.0
+   },
+   "brief_router": {
+    "n": 8,
+    "ok": 0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 8,
+    "wrong_args": 0,
+    "accuracy": 0.0,
+    "precision": null,
+    "recall": 0.0
+   }
+  }
+ }
+}
