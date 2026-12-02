@@ -1,0 +1,751 @@
+[
+ {
+  "mode": "before",
+  "by_ui": {
+   "fr": {
+    "ok": 71,
+    "total": 121,
+    "first": [
+     46,
+     77
+    ],
+    "followups": [
+     25,
+     44
+    ],
+    "persona_changes": 0
+   },
+   "en": {
+    "ok": 80,
+    "total": 121,
+    "first": [
+     57,
+     77
+    ],
+    "followups": [
+     23,
+     44
+    ],
+    "persona_changes": 0
+   }
+  },
+  "by_set": {
+   "dev": [
+    104,
+    164
+   ],
+   "holdout": [
+    40,
+    66
+   ],
+   "followup_paste": [
+    7,
+    12
+   ]
+  },
+  "failures": [
+   {
+    "ui": "fr",
+    "case": "en_deck",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_deck",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_deck",
+    "turn": 3,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_mail",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_mail",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_mail",
+    "turn": 3,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_hello",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_hello",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_thanks",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_weather",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_slides_ai",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_slides_ai",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_trip",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_elysee",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_cafe",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "fr_translate_en_text",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "fr",
+    "case": "en_translate_fr_text",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "fr_summary_en_mail",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "fr",
+    "case": "en_after_fr_article",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_quote_fr",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_code",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "fr_code",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "fr",
+    "case": "en_long",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_long",
+    "turn": 3,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_question_short",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_question_short",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_imperative",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_please",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_please",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_doc_edit",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_doc_edit",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_with_french_quote",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_recipe",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_recipe",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_site",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_site",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_site",
+    "turn": 3,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_sheet",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_sheet",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_map",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_fr_pasted_code_en_comments",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_pasted_fr_letter",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_courtesy_mix",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_short_followups",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_short_followups",
+    "turn": 3,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_numbers",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "h_en_all_caps",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "fr_followup_pasted_en_mail",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "fr",
+    "case": "en_followup_pasted_fr_mail",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "fr",
+    "case": "en_followup_pasted_fr_mail",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "en",
+    "case": "owner_larcher",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "owner_larcher_short",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "owner_larcher_short",
+    "turn": 3,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_mail",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_mail",
+    "turn": 3,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_no_accents",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_hello",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_hello",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_thanks",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_deck_ia",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_trip",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_translate_en_text",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "en_translate_fr_text",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "en",
+    "case": "fr_summary_en_mail",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_summary_en_mail",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "en_after_fr_article",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "en",
+    "case": "fr_quote_en",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_code",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_inline_code",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_greeting_mixed",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_long",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_question_short",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_question_short",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_imperative",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_svp",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_doc_edit",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_stocks",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_with_english_quote",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "h_fr_recette",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "h_fr_site",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "h_fr_site",
+    "turn": 3,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "h_fr_tableur",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "h_fr_tableur",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "h_fr_pasted_code_en_comments",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "h_en_pasted_fr_letter",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "en",
+    "case": "h_fr_short_followups",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "h_fr_short_followups",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "h_fr_short_followups",
+    "turn": 3,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "h_fr_numbers",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "fr_followup_pasted_en_mail",
+    "turn": 2,
+    "want": "fr",
+    "got": "en"
+   },
+   {
+    "ui": "en",
+    "case": "en_followup_pasted_fr_mail",
+    "turn": 2,
+    "want": "en",
+    "got": "fr"
+   }
+  ],
+  "ok": 151,
+  "total": 242
+ },
+ {
+  "mode": "after",
+  "by_ui": {
+   "fr": {
+    "ok": 120,
+    "total": 121,
+    "first": [
+     76,
+     77
+    ],
+    "followups": [
+     44,
+     44
+    ],
+    "persona_changes": 0
+   },
+   "en": {
+    "ok": 120,
+    "total": 121,
+    "first": [
+     76,
+     77
+    ],
+    "followups": [
+     44,
+     44
+    ],
+    "persona_changes": 0
+   }
+  },
+  "by_set": {
+   "dev": [
+    163,
+    164
+   ],
+   "holdout": [
+    65,
+    66
+   ],
+   "followup_paste": [
+    12,
+    12
+   ]
+  },
+  "failures": [
+   {
+    "ui": "fr",
+    "case": "en_slides_ai",
+    "turn": 1,
+    "want": "en",
+    "got": "fr"
+   },
+   {
+    "ui": "en",
+    "case": "h_fr_numbers",
+    "turn": 1,
+    "want": "fr",
+    "got": "en"
+   }
+  ],
+  "ok": 240,
+  "total": 242
+ }
+]

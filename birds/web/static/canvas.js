@@ -728,7 +728,7 @@ export function openCode(c, lang, code, title = "") {
     v: 1,
     kind: "code",
     title,
-    lang: state.prefs.lang === "en" ? "en" : "fr",
+    lang: (state.conv?.lang || state.prefs.lang) === "en" ? "en" : "fr", // the conversation's language
     code: { lang, text: code },
     media: {},
   };
@@ -1736,7 +1736,7 @@ async function fetchImage(query, exclude, theme) {
       query: query.slice(0, 120),
       exclude: exclude.slice(0, 8),
       theme: theme || null,
-      lang: state.prefs.lang === "en" ? "en" : "fr",
+      lang: (state.conv?.lang || state.prefs.lang) === "en" ? "en" : "fr",
       mid: freeMediaId(handlers.mode() === "demo" ? "g" : "w"),
     }),
   });

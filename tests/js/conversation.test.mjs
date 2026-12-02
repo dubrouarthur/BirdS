@@ -114,3 +114,19 @@ test("R5: kept files are pruned by age, then oldest first to the byte cap", asyn
   assert.deepEqual(planPrune(rows, now, 100).sort(), ["a", "old"]);
   assert.deepEqual(planPrune(rows, now, 1000), ["old"]);
 });
+
+test("conversation language: the server's (user event) is kept and sent back; a pin from the interface is not", () => {
+  // owner's report (02/12/2026): an English interface, « Fais une présentation sur Gérard Larcher… »
+  const conv = { turns: [] };
+  assert.equal(C.convLangToSend(conv), undefined); // first message: the server reads the text
+  assert.equal(C.keepConvLang(conv, "fr"), true);
+  assert.equal(C.convLangToSend(conv), "fr"); // « ajoute des images »: the conversation stays French
+  assert.equal(C.keepConvLang(conv, undefined), false); // a user event without it (not decided yet)
+  assert.equal(C.keepConvLang(conv, "de"), false);
+  assert.equal(conv.lang, "fr");
+  // a conversation pinned by an older app from the interface's language: dropped, the server decides again
+  const legacy = { turns: [], lang: "en" };
+  assert.equal(C.convLangToSend(legacy), undefined);
+  assert.equal(legacy.lang, undefined);
+  assert.equal(C.convLangToSend(null), undefined);
+});

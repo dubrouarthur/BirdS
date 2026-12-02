@@ -32,7 +32,17 @@ from . import endpoint as ep
 from . import quota as quota_mod
 from . import webinar as webinar_mod
 from . import widgets as widgets_mod
-from .backends import Backend, Cancelled, ChatRequest, DemoBackend, Event, HarnessBackend, RunContext, sanitize_filename
+from .backends import (
+    Backend,
+    Cancelled,
+    ChatRequest,
+    DemoBackend,
+    Event,
+    HarnessBackend,
+    RunContext,
+    pin_lang,
+    sanitize_filename,
+)
 from .settings import ENERGY_SOURCES, Settings
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -160,7 +170,7 @@ class ChatBody(BaseModel):
     images: list[ImageIn] = Field(default_factory=list, max_length=3)  # for the last user message only
     approved: list[str] = Field(default_factory=list, max_length=1)  # confirm token the user approved
     denied: list[str] = Field(default_factory=list, max_length=1)  # confirm token the user refused
-    conv_lang: Literal["fr", "en"] | None = None  # pinned at the first message of the conversation
+    conv_lang: Literal["fr", "en"] | None = None  # the language the server decided at the first message (user event)
     conversation_id: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     )
@@ -1165,7 +1175,7 @@ def create_app(
                 "m": [{k: m.get(k) for k in ("role", "content", "memo", "interrupted")} for m in messages],
                 "a": [[a["name"], tokens.digest(a["content"])] for a in attachments],
                 "cid": body.conversation_id,
-                "lang": body.conv_lang,
+                "lang": pin_lang(body.conv_lang, messages, body.lang),  # the language decided, not the one sent
             }
         )
         resume, decision = None, None

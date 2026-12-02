@@ -157,3 +157,26 @@ export function contextDocs(attachments) {
     lost: list.filter((a) => a.lost),
   };
 }
+
+// ------------------------------------------------------------------ the conversation's language
+//
+// The server reads the language the person writes in (birds/harness/lang.py) and says it in the « user » event
+// (`conv_lang`); the app keeps it on the conversation (`lang`, `langFrom: "text"`) and sends it back as `conv_lang`,
+// so the persona never changes within the conversation. Before 02/12/2026 the app pinned the interface's language
+// without reading the text (owner's report: an English interface, a French request, English harness sentences):
+// such a pin is dropped, and the server decides again from the person's messages.
+
+/** The `conv_lang` to send for this conversation (undefined: the server decides), a legacy pin removed. */
+export function convLangToSend(conv) {
+  if (!conv) return undefined;
+  if (conv.lang && conv.langFrom !== "text") delete conv.lang; // pinned from the interface, not read in the text
+  return conv.lang === "fr" || conv.lang === "en" ? conv.lang : undefined;
+}
+
+/** Keeps the language the server decided (`conv_lang` of the « user » event); true when it was one. */
+export function keepConvLang(conv, lang) {
+  if (!conv || (lang !== "fr" && lang !== "en")) return false;
+  conv.lang = lang;
+  conv.langFrom = "text";
+  return true;
+}

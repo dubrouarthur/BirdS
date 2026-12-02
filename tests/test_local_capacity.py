@@ -350,7 +350,7 @@ def test_a_plan_signed_before_the_server_shrank_is_answered_without_the_team():
     a, rec = local_app(8192)
     msgs = [Message(role="user", content="bonjour").model_dump(exclude_none=True)]
     conv = tokens.digest({"m": [{k: m.get(k) for k in ("role", "content", "memo", "interrupted")} for m in msgs],
-                          "a": [], "cid": None, "lang": None})  # fmt: skip
+                          "a": [], "cid": None, "lang": "fr"})  # fmt: skip  # « bonjour »: the language decided
     bind = "server:" + tokens.digest(["completions", "bird"])[:16]
     tok = tokens.sign({"k": "crew_plan", "conv": conv, "bind": bind}, a.state.settings.signing_secret, 600)
     with TestClient(a, base_url=LOCAL_URL) as client:

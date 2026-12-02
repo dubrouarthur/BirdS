@@ -92,9 +92,11 @@ import * as kept from "./keep.js"; // PDFs, office files and image thumbnails ke
 import {
   cleanTitle,
   contextDocs,
+  convLangToSend,
   convText,
   findIn,
   fork,
+  keepConvLang,
   switchVersion,
   validGroup,
 } from "./conversation-data.js";
@@ -424,7 +426,7 @@ async function proposeTitle(conv, turn) {
       body: JSON.stringify({
         question: users[0].content.slice(0, 4000),
         answer: String(turn.answer.content).slice(0, 1500),
-        lang: conv.lang === "en" ? "en" : "fr",
+        lang: (conv.lang || state.prefs.lang) === "en" ? "en" : "fr",
         subject: String(turn.answer.draft_email?.subject || "").slice(0, 300),
       }),
     });
@@ -2170,6 +2172,8 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       turn.live = null;
       return paintSoon(turn);
     case "user": {
+      // the conversation's language, decided by the server from the person's words: kept and sent back
+      keepConvLang(conv, event.conv_lang);
       if (turn.cont) return; // « Continuer »: the question stays as it was
       // the exact user text the model got: stored on the user turn and sent back as history from now on
       const turns = conv.turns;
@@ -2442,7 +2446,8 @@ async function runTurn(turn, extra = {}) {
     const { resend, ...rest } = extra;
     extra = rest;
     if (!conv.cid) conv.cid = randomId();
-    if (!conv.lang) conv.lang = state.prefs.lang === "en" ? "en" : "fr"; // pinned for the conversation
+    // conv.lang: the language the server read in the FIRST message (conv_lang of the « user » event), sent back on every turn so the
+    // conversation keeps it; never the interface's (owner's report, 02/12/2026: an English UI, a French request)
     // already there most often (asked for when the page was idle); without it the message still goes
     await lazy.load().catch(() => null);
     const docs = conv.attachments.filter((a) => a.content && !a.lost);
@@ -2451,7 +2456,7 @@ async function runTurn(turn, extra = {}) {
     const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
     const body = {
       messages: apiMessages(!!resend),
-      conv_lang: conv.lang,
+      conv_lang: convLangToSend(conv),
       conversation_id: conv.cid,
       tz: browserTz(),
       thinking: !!turn.thinking,
@@ -2857,7 +2862,7 @@ async function retryStep(turn, step) {
       body: JSON.stringify({
         tool: step.tool,
         arguments: step.arguments || {},
-        lang: state.prefs.lang,
+        lang: state.conv?.lang || state.prefs.lang,
       }),
     });
     const data = await response.json();
@@ -2893,7 +2898,7 @@ async function chartXlsx(turn, spec) {
           columns: spec.columns,
           rows: spec.rows,
         },
-        lang: state.prefs.lang,
+        lang: state.conv?.lang || state.prefs.lang,
       }),
     });
     const data = await response.json();

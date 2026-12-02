@@ -1,0 +1,810 @@
+{
+ "about": "Fixed set for the reply language (scripts/bench_reply_lang.py). Each case is a conversation: the person's messages in order, and the language Bird should answer each one in. \"ui\" = the interface's language (the text does not say). Run under both interface languages. Never edit a case to make a number better: add cases.",
+ "cases": [
+  {
+   "id": "owner_larcher",
+   "msgs": [
+    "Fais une présentation sur Gérard Larcher, président du Sénat",
+    "ajoute des images"
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "owner_larcher_short",
+   "msgs": [
+    "Fais une présentation sur Gérard Larcher",
+    "ajoute des images",
+    "merci"
+   ],
+   "expect": [
+    "fr",
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "en_deck",
+   "msgs": [
+    "Make a presentation about the French Senate",
+    "add pictures",
+    "thanks"
+   ],
+   "expect": [
+    "en",
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "fr_mail",
+   "msgs": [
+    "Écris un mail à mon équipe pour annoncer la réunion de lundi",
+    "plus court",
+    "ok"
+   ],
+   "expect": [
+    "fr",
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "en_mail",
+   "msgs": [
+    "Write an email to my team about Monday's meeting",
+    "shorter",
+    "ok"
+   ],
+   "expect": [
+    "en",
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "fr_no_accents",
+   "msgs": [
+    "fais une presentation sur la tour eiffel",
+    "ajoute une slide sur son histoire"
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "fr_hello",
+   "msgs": [
+    "Bonjour",
+    "oui"
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "en_hello",
+   "msgs": [
+    "Hello",
+    "yes"
+   ],
+   "expect": [
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "fr_thanks",
+   "msgs": [
+    "Merci !"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "en_thanks",
+   "msgs": [
+    "Thank you!"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "fr_weather",
+   "msgs": [
+    "Météo à Lyon demain"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "en_weather",
+   "msgs": [
+    "weather in Lyon tomorrow"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "fr_deck_ia",
+   "msgs": [
+    "deck sur l'IA générative",
+    "mets un graphique"
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "en_slides_ai",
+   "msgs": [
+    "slides on generative AI",
+    "add a chart"
+   ],
+   "expect": [
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "fr_trip",
+   "msgs": [
+    "Plan de 3 jours à Rome"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "en_trip",
+   "msgs": [
+    "3-day trip to Rome"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "ok_only",
+   "msgs": [
+    "ok"
+   ],
+   "expect": [
+    "ui"
+   ]
+  },
+  {
+   "id": "city_only",
+   "msgs": [
+    "Paris vs Lyon"
+   ],
+   "expect": [
+    "ui"
+   ]
+  },
+  {
+   "id": "url_only",
+   "msgs": [
+    "https://www.senat.fr/senateurs/larcher_gerard.html"
+   ],
+   "expect": [
+    "ui"
+   ]
+  },
+  {
+   "id": "name_only_then_fr",
+   "msgs": [
+    "Gérard Larcher",
+    "qui est-ce et que fait-il au Sénat ?"
+   ],
+   "expect": [
+    "ui",
+    "fr"
+   ]
+  },
+  {
+   "id": "name_only_then_en",
+   "msgs": [
+    "Gérard Larcher",
+    "who is he and what does he do?"
+   ],
+   "expect": [
+    "ui",
+    "en"
+   ]
+  },
+  {
+   "id": "number_only",
+   "msgs": [
+    "42 * 17"
+   ],
+   "expect": [
+    "ui"
+   ]
+  },
+  {
+   "id": "en_french_names",
+   "msgs": [
+    "Who is Gérard Larcher, the president of the French Sénat?"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "en_elysee",
+   "msgs": [
+    "Make a deck about the Élysée palace and its history"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "en_cafe",
+   "msgs": [
+    "Find a café near the Opéra with good reviews"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "fr_translate_en_text",
+   "msgs": [
+    "Traduis ce texte : The quick brown fox jumps over the lazy dog, and the dog does not care about it at all."
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "en_translate_fr_text",
+   "msgs": [
+    "Translate this into English: Bonjour à tous, je vous écris pour vous annoncer que la réunion de lundi est reportée."
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "fr_summary_en_mail",
+   "msgs": [
+    "Résume ce mail :\nDear team,\nPlease find attached the final report for the third quarter. We will discuss it on Monday with the board, and I would like each of you to read it before then.\nThanks,\nJohn",
+    "plus court"
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "en_after_fr_article",
+   "msgs": [
+    "La France compte plus de 35 000 communes, dont la plupart ont moins de 1 000 habitants. Les maires y jouent un rôle central et sont les élus préférés des Français.\n\nSummarize this in three bullet points"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "fr_quote_en",
+   "msgs": [
+    "Que veut dire « the elephant in the room » ?"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "en_quote_fr",
+   "msgs": [
+    "What does « je ne sais quoi » mean?"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "en_code",
+   "msgs": [
+    "why does this fail?\n```python\nprint('é' + 1)\n```"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "fr_code",
+   "msgs": [
+    "pourquoi ce code plante ?\n```js\nconst the = this.is.and.for;\n```"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "fr_inline_code",
+   "msgs": [
+    "Corrige l'erreur dans `for item in the_list: print(item)`"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "en_greeting_mixed",
+   "msgs": [
+    "Salut, can you help me with my CV?"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "fr_greeting_mixed",
+   "msgs": [
+    "Hi! j'ai besoin d'aide pour mon CV"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "fr_then_switch_en",
+   "msgs": [
+    "Résume-moi la Révolution française",
+    "Now please write the same summary in English for the team, and make it shorter"
+   ],
+   "expect": [
+    "fr",
+    "en"
+   ]
+  },
+  {
+   "id": "en_then_switch_fr",
+   "msgs": [
+    "Can you help me plan a trip to Lyon?",
+    "Finalement je préfère qu'on parle en français, peux-tu me proposer un programme ?"
+   ],
+   "expect": [
+    "en",
+    "fr"
+   ]
+  },
+  {
+   "id": "fr_long",
+   "msgs": [
+    "Je prépare un exposé pour mes élèves de CM2 sur le cycle de l'eau. Peux-tu me proposer un plan en cinq parties, avec une activité simple pour chaque partie et une petite évaluation à la fin ?",
+    "parfait",
+    "ajoute une partie sur la pollution"
+   ],
+   "expect": [
+    "fr",
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "en_long",
+   "msgs": [
+    "I'm preparing a talk for my students about the water cycle. Could you suggest a five-part outline with a simple activity for each part and a short quiz at the end?",
+    "perfect",
+    "add a part about pollution"
+   ],
+   "expect": [
+    "en",
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "fr_question_short",
+   "msgs": [
+    "c'est quoi un ETF ?",
+    "et un PEA ?"
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "en_question_short",
+   "msgs": [
+    "what is an ETF?",
+    "and a 401k?"
+   ],
+   "expect": [
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "fr_imperative",
+   "msgs": [
+    "Explique la photosynthèse simplement"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "en_imperative",
+   "msgs": [
+    "Explain photosynthesis simply"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "fr_svp",
+   "msgs": [
+    "un tableau des capitales européennes svp",
+    "trie par population"
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "en_please",
+   "msgs": [
+    "a table of European capitals please",
+    "sort by population"
+   ],
+   "expect": [
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "fr_doc_edit",
+   "msgs": [
+    "Rédige une lettre de motivation pour un poste de chef de projet",
+    "rends-la plus formelle"
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "en_doc_edit",
+   "msgs": [
+    "Draft a cover letter for a project manager role",
+    "make it more formal"
+   ],
+   "expect": [
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "fr_emoji",
+   "msgs": [
+    "👍"
+   ],
+   "expect": [
+    "ui"
+   ]
+  },
+  {
+   "id": "fr_stocks",
+   "msgs": [
+    "cours de l'action LVMH"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "en_stocks",
+   "msgs": [
+    "LVMH stock price"
+   ],
+   "expect": [
+    "ui"
+   ]
+  },
+  {
+   "id": "en_with_french_quote",
+   "msgs": [
+    "My boss wrote « on se voit demain à la réunion » — what does she mean?"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "fr_with_english_quote",
+   "msgs": [
+    "Mon chef m'a écrit \"let's touch base tomorrow\", ça veut dire quoi ?"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "h_fr_recette",
+   "set": "holdout",
+   "msgs": [
+    "Donne-moi une recette de crêpes pour 4 personnes",
+    "sans lait"
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "h_en_recipe",
+   "set": "holdout",
+   "msgs": [
+    "Give me a pancake recipe for 4 people",
+    "without milk"
+   ],
+   "expect": [
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "h_fr_site",
+   "set": "holdout",
+   "msgs": [
+    "Crée un site web pour ma boulangerie à Nantes",
+    "change la couleur en bleu",
+    "ajoute un formulaire de contact"
+   ],
+   "expect": [
+    "fr",
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "h_en_site",
+   "set": "holdout",
+   "msgs": [
+    "Build a website for my bakery in Nantes",
+    "change the colour to blue",
+    "add a contact form"
+   ],
+   "expect": [
+    "en",
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "h_fr_tableur",
+   "set": "holdout",
+   "msgs": [
+    "fais un tableur de suivi de budget mensuel",
+    "ajoute une colonne épargne"
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "h_en_sheet",
+   "set": "holdout",
+   "msgs": [
+    "make a monthly budget tracking spreadsheet",
+    "add a savings column"
+   ],
+   "expect": [
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "h_fr_carte",
+   "set": "holdout",
+   "msgs": [
+    "Où manger une bonne pizza près de la gare de Lyon ?"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "h_en_map",
+   "set": "holdout",
+   "msgs": [
+    "Where can I eat good pizza near Gare de Lyon?"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "h_fr_bourse",
+   "set": "holdout",
+   "msgs": [
+    "Comment a évolué le CAC 40 cette semaine ?"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "h_en_stocks",
+   "set": "holdout",
+   "msgs": [
+    "How did the CAC 40 do this week?"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "h_fr_pasted_code_en_comments",
+   "set": "holdout",
+   "msgs": [
+    "Peux-tu expliquer ce script ?\n```python\n# fetch the data and save it to the database\nfor row in rows:\n    db.save(row)  # this is slow\n```"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "h_en_pasted_fr_letter",
+   "set": "holdout",
+   "msgs": [
+    "Madame, Monsieur,\nJe me permets de vous écrire afin de solliciter un entretien pour le poste de comptable que vous proposez sur votre site.\nVeuillez agréer mes salutations distinguées.\n\nCan you check the grammar of this letter?"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "h_fr_courtesy_mix",
+   "set": "holdout",
+   "msgs": [
+    "Hello Bird, peux-tu me faire un résumé de l'actualité du jour ?"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "h_en_courtesy_mix",
+   "set": "holdout",
+   "msgs": [
+    "Bonjour Bird, could you give me a summary of today's news?"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "h_fr_short_followups",
+   "set": "holdout",
+   "msgs": [
+    "Quelle est la capitale de l'Australie ?",
+    "et du Canada ?",
+    "merci beaucoup"
+   ],
+   "expect": [
+    "fr",
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "h_en_short_followups",
+   "set": "holdout",
+   "msgs": [
+    "What is the capital of Australia?",
+    "and Canada?",
+    "thanks a lot"
+   ],
+   "expect": [
+    "en",
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "h_hashtag",
+   "set": "holdout",
+   "msgs": [
+    "#IA #France"
+   ],
+   "expect": [
+    "ui"
+   ]
+  },
+  {
+   "id": "h_fr_numbers",
+   "set": "holdout",
+   "msgs": [
+    "convertis 100 dollars en euros"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "h_en_numbers",
+   "set": "holdout",
+   "msgs": [
+    "convert 100 dollars to euros"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "h_fr_all_caps",
+   "set": "holdout",
+   "msgs": [
+    "AIDE-MOI À ÉCRIRE UN DISCOURS DE MARIAGE"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "h_en_all_caps",
+   "set": "holdout",
+   "msgs": [
+    "HELP ME WRITE A WEDDING SPEECH"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "fr_followup_pasted_en_mail",
+   "set": "followup_paste",
+   "msgs": [
+    "Aide-moi à préparer la réunion de lundi",
+    "Résume ce mail :\nDear team, please find the report attached. We will discuss it with the board on Monday and I would like each of you to read it before then. Thanks for your help."
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "en_followup_pasted_fr_mail",
+   "set": "followup_paste",
+   "msgs": [
+    "Help me get ready for Monday's meeting",
+    "Translate this into English:\nBonjour à tous, je vous écris pour vous annoncer que la réunion de lundi est reportée à la semaine prochaine. Merci de votre compréhension."
+   ],
+   "expect": [
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "fr_followup_switch_en",
+   "set": "followup_paste",
+   "msgs": [
+    "Écris un post LinkedIn sur notre nouveau produit",
+    "Actually, can you write it in English for our US customers? They do not read French."
+   ],
+   "expect": [
+    "fr",
+    "en"
+   ]
+  }
+ ]
+}

@@ -21,9 +21,11 @@ from birds.web.backends import (
 )
 
 
-def on_agent(ctx: RunContext, lang: str, offset, step_end):
+def on_agent(ctx: RunContext, lang, offset, step_end):
     """The crew's events -> SSE events. ``offset()`` shifts tool step indices (images read before the run);
-    ``step_end(index, step, lang)`` is HarnessBackend._step_event. Tool steps carry the lane id as ``agent``."""
+    ``step_end(index, step, lang)`` is HarnessBackend._step_event. Tool steps carry the lane id as ``agent``.
+    ``lang`` is a language or a callable giving it (the run's, known once the request is read)."""
+    lang_of = lang if callable(lang) else (lambda: lang)
 
     def emit(ev: dict) -> None:
         kind = ev.get("kind")
@@ -32,7 +34,7 @@ def on_agent(ctx: RunContext, lang: str, offset, step_end):
             out = step_event(ev["index"] + offset(), ev["tool"], _plain(ev["arguments"]), "running")
             ctx.emit({**out, "agent": ev["agent"]})
         elif kind == "tool_end":
-            ctx.emit({**step_end(ev["index"] + offset(), ev["step"], lang), "agent": ev["agent"]})
+            ctx.emit({**step_end(ev["index"] + offset(), ev["step"], lang_of()), "agent": ev["agent"]})
         elif kind == "slice":  # a long task's state, signed: the next slice (auto) or a checkpoint after a reload
             token = ctx.sign(_plain(ev["state"]))
             ctx.emit({"type": "agent_slice", "token": token, "final": not ev["auto"], "auto": bool(ev["auto"]),

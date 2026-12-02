@@ -205,7 +205,7 @@ class ChatRequest:
     resume: dict | None = None  # verified payload of a confirm token
     decision: bool | None = None  # the user's answer to that confirmation
     images: list[dict] = field(default_factory=list)  # [{"name", "url": data URL}] of the LAST user message only
-    conv_lang: str | None = None  # pinned by the client at the first message of the conversation
+    conv_lang: str | None = None  # the language the server decided and the app sent back (pin_lang)
     conversation_id: str | None = None  # random UUID from the client: cache salt and log id, never shown
     tz: str | None = None  # the browser's time zone (event card); validated, Europe/Paris otherwise
     agent: str = "auto"  # Mode Agent: "auto" | "on" | "off" (birds.harness.crew.decide)
@@ -2374,26 +2374,69 @@ def claims_unmade_change(answer: str, open_canvas, run) -> bool:
     return bool(canvas_turn.CHANGE_CLAIM.search(answer or ""))
 
 
+def decided_lang(pinned: str | None, messages: list[dict], ui: str | None) -> str | None:
+    """The conversation's language once it is decided, None while no message of the person has said it.
+
+    It is the language the person writes in (birds/harness/lang.py): their first message, or the first one that says
+    it when the first did not (« ok », a URL, a name). The server sends it to the app (``conv_lang`` of the ``user``
+    event), which stores it and sends it back: a pin is kept, so the persona never changes afterwards. At the first
+    message (one user message), the interface's language an older app pinned without reading the text is not a
+    decision.
+    A pure function of the person's messages: the same on a retry and on a confirmation (its token digests it)."""
+    from birds.harness.lang import guess
+
+    ui = "en" if ui == "en" else "fr"
+    users = [m for m in messages or [] if isinstance(m, dict) and m.get("role") == "user"]
+    if pinned in ("fr", "en") and not (len(users) <= 1 and pinned == ui):
+        return pinned
+    for m in users:
+        if got := guess(own_words(str(m.get("content") or ""))):
+            return got
+    return None
+
+
+def pin_lang(pinned: str | None, messages: list[dict], ui: str | None) -> str:
+    """The conversation's language for this request: the persona, the summary note and the markers of past turns
+    depend on it, so the prompt prefix stays stable. The interface's language while the text has not said
+    (``decided_lang``)."""
+    return decided_lang(pinned, messages, ui) or (pinned if pinned in ("fr", "en") else "en" if ui == "en" else "fr")
+
+
 def conv_lang(request: ChatRequest) -> str:
-    """The conversation's language, pinned by the client at its first message (never detected, never changes):
-    the persona, the summary note and the markers of past turns depend on it, so the prompt prefix stays stable."""
+    """The conversation's language for this request (see ``pin_lang``)."""
+    return pin_lang(getattr(request, "conv_lang", None), request.messages, request.lang)
+
+
+def turn_lang(request: ChatRequest, conv: str) -> str:
+    """The language of THIS request: the conversation's at the first message, or when this message is the one that
+    decided it (its words were just read, birds/harness/lang.py), else ``run_lang`` (a clear switch only)."""
     pinned = getattr(request, "conv_lang", None)
-    return pinned if pinned in ("fr", "en") else ("en" if request.lang == "en" else "fr")
+    n_users = sum(1 for m in request.messages if isinstance(m, dict) and m.get("role") == "user")
+    if n_users <= 1 or decided_lang(pinned, request.messages[:-1], request.lang) is None:
+        return conv
+    return run_lang(request.messages[-1]["content"], conv)
 
 
 def run_lang(raw_last: str, conv: str) -> str:
     """Language of THIS request: the conversation's, unless the raw message clearly says otherwise (>= 3 markers
-    and twice as many as the other language). "ok", "oui" or a bare URL keep the conversation's language."""
+    and twice as many as the other language). "ok", "oui" or a bare URL keep the conversation's language; so does a
+    text handed over in the other language when the person's own instruction is in the conversation's
+    (« Résume ce mail : <an English mail> », birds/harness/lang.py)."""
     from birds.harness.agent import _EN, _FR
+    from birds.harness.lang import guess
 
-    raw_last = re.sub(r"«[^»]{0,2000}»", " ", raw_last or "")  # quoted words (an error message) are not the request's
+    raw = raw_last or ""
+    raw_last = re.sub(r"«[^»]{0,2000}»", " ", raw)  # quoted words (an error message) are not the request's
     n_fr, n_en = len(_FR.findall(raw_last)), len(_EN.findall(raw_last))
+    other = None
     if max(n_fr, n_en) >= 3:
         if n_fr >= 2 * n_en and n_fr > n_en:
-            return "fr"
-        if n_en >= 2 * n_fr and n_en > n_fr:
-            return "en"
-    return conv
+            other = "fr"
+        elif n_en >= 2 * n_fr and n_en > n_fr:
+            other = "en"
+    if other is None or other == conv or guess(raw) == conv:
+        return conv
+    return other
 
 
 def cache_salt(cid: str | None) -> str:
@@ -2733,7 +2776,10 @@ class HarnessBackend:
         from birds.harness.meter import energy_options, estimate_power_time, estimate_tokens
         from birds.web import canvas_web, crew_web
 
-        lang = "en" if request.lang == "en" else "fr"
+        lang = "en" if request.lang == "en" else "fr"  # the interface's language: only the fallback below
+        # the language of what Bird says in this turn (cards, harness sentences, widgets): the run's, set below once
+        # it is known (the person's, not the interface's: owner's report, 02/12/2026)
+        out = lang
         ephemeral = self.workspace is None
         workspace = Path(tempfile.mkdtemp(prefix="bird-run-")) if ephemeral else self.workspace
         t0 = time.monotonic()
@@ -2774,8 +2820,8 @@ class HarnessBackend:
             live_charts: list[dict] = []  # the charts drawn by a tool (public statistics), kept the same way
 
             def on_step_end(index: int, step) -> None:
-                ctx.emit(self._step_event(index + offset, step, lang))
-                cards = self._live_widgets(step, ctx, lang)
+                ctx.emit(self._step_event(index + offset, step, out))
+                cards = self._live_widgets(step, ctx, out)
                 from .widgets import _same_card
 
                 shown = {_same_card(w) for _, _, got in live for w in got}
@@ -2793,7 +2839,7 @@ class HarnessBackend:
                 on_step_end=on_step_end,
                 on_status=lambda state, info: ctx.emit({"type": "status", "state": state, **(info or {})}),
                 cancel=ctx.cancel,  # stop closes the endpoint stream and ends the wake-up retries
-                on_agent=crew_web.on_agent(ctx, lang, lambda: offset, self._step_event),
+                on_agent=crew_web.on_agent(ctx, lambda: out, lambda: offset, self._step_event),
                 on_plan=lambda plan: ctx.emit({"type": "plan", **_plain(plan)}),  # the task plan's live checklist
                 on_reflexion=lambda info: ctx.emit({"type": "reflexion", **info}),  # Mode Réflexion: the bird
             )
@@ -2816,6 +2862,7 @@ class HarnessBackend:
                     run = crew_web.resume_crew(agent, request, ctx)  # the paused build step only: nothing regenerated
                 else:
                     state = _resume_state(request.resume.get("state"), workspace)
+                    out = state.get("lang") if state.get("lang") in ("fr", "en") else out
                     ui = request.resume.get("state_ui")
                     if isinstance(ui, int) and 0 <= ui < len(state["messages"]):
                         ctx.emit({"type": "user", "content": state["messages"][ui]["content"]})
@@ -2824,13 +2871,15 @@ class HarnessBackend:
             else:
                 last = request.messages[-1]
                 conv = conv_lang(request)
-                rl = run_lang(last["content"], conv)
+                rl = out = turn_lang(request, conv)
+                # the app stores the language once decided and sends it back (conv_lang): a field of the user event
+                decided = decided_lang(getattr(request, "conv_lang", None), request.messages, request.lang)
                 words = own_words(last["content"])
                 pure_ocr = ocr_only(words)
                 if request.images:
                     if not self.images:
                         raise HarnessUnavailable(
-                            _t(lang, "ce modèle ne peut pas lire d'images ici", "this model cannot read images here")
+                            _t(rl, "ce modèle ne peut pas lire d'images ici", "this model cannot read images here")
                         )
                     image_texts, image_usage = self._read_images(
                         request.images, ctx, rl, 0, last["content"], salt=cfg.cache_salt, verbatim=pure_ocr
@@ -2883,7 +2932,7 @@ class HarnessBackend:
                 )
                 if data_prep is not None:
                     user_sent = data_hooks.strip_note(user_sent) + data_prep.note
-                ctx.emit({"type": "user", "content": user_sent})
+                ctx.emit({"type": "user", "content": user_sent, **({"conv_lang": conv} if decided else {})})
                 if pure_ocr and (image_texts or names):
                     docs = [(Path(n).name, document_text(workspace / n, rl)) for n in names]
                     run = self._ocr_answer(image_texts + docs, image_usage, rl, cfg, time.monotonic() - t0)
@@ -2950,6 +2999,7 @@ class HarnessBackend:
             ctx.check()
             if run.stop_reason in ("plan", "slice"):  # the plan card, or a long task's slice: its events are sent
                 return
+            out = run.lang if run.lang in ("fr", "en") else out
             if run.stop_reason != "confirm":
                 canvas_web.adopt_files(run, ctx, run.lang or lang, words,  # a trained tool's file: also in the canvas
                                        request.canvas, agent=agent)  # with its pictures (header, figures)
@@ -3020,7 +3070,7 @@ class HarnessBackend:
                         "id": token[-16:],
                         "tool": run.pending["tool"],
                         "arguments": _plain(run.pending["arguments"]),
-                        "reason": _CONFIRM_REASON[lang],
+                        "reason": _CONFIRM_REASON[out],
                         "token": token,
                         "files": files,
                     }
@@ -3050,7 +3100,7 @@ class HarnessBackend:
                 figures=list(getattr(run, "figures", None) or []),  # task plan (w1-harness): totals read by tools
                 todo=list((getattr(run, "plan", None) or {}).get("missing") or []),
             )
-            turn_memo = canvas_web.memo_with_canvas(turn_memo, run, lang)
+            turn_memo = canvas_web.memo_with_canvas(turn_memo, run, out)
             if data_prep is not None and data_prep.plan:  # the analysis spec, for « en courbe plutôt » next turn
                 turn_memo = (turn_memo + "\n" + data_hooks.memo_line(data_prep)).strip()
             answer_text = hide_out_paths(strip_tool_echo(strip_memo(str(run.answer))))
@@ -3058,8 +3108,8 @@ class HarnessBackend:
                 from birds.canvas import turn as canvas_turn
 
                 kind = ((request.canvas or {}).get("doc") or {}).get("kind") or "doc"
-                name = canvas_turn.NAMES.get(kind, canvas_turn.NAMES["doc"])[canvas_turn._lang2(lang)]
-                answer_text = run.answer = canvas_turn.UNCHANGED[canvas_turn._lang2(lang)].format(name=name)
+                name = canvas_turn.NAMES.get(kind, canvas_turn.NAMES["doc"])[canvas_turn._lang2(out)]
+                answer_text = run.answer = canvas_turn.UNCHANGED[canvas_turn._lang2(out)].format(name=name)
             request_words = (
                 str((request.resume or {}).get("state", {}).get("request", ""))
                 if request.resume is not None
@@ -3071,7 +3121,7 @@ class HarnessBackend:
             content, _cited = citations.attribute(
                 content, sources, citations.source_texts(run.messages, run.steps, sources)
             )
-            widgets = self._widgets(run, request, ctx, lang, draft)
+            widgets = self._widgets(run, request, ctx, out, draft)
             subject = getattr(run, "picture_subject", "") or _picture_subject(request_words)
             web_pictures = pick_web_images(run, answer_text, request_words, sources, ctx.sign_image, subject=subject)
             if not web_pictures and getattr(run, "picture_subject", "") and run.stop_reason == "answer":
