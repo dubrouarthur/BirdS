@@ -6,11 +6,14 @@ envelope per task. The harness then does what a small model must never be truste
 * **coverage**: which pages were really returned to the model (the ``[page i]`` / ``[slide i]`` / ``[sheet X]``
   labels of the read_file results of THIS run, plus the scans read by OCR). Never the model's word: a page cut by a
   truncation counts as unread, and a document is ``complete`` only when every page was returned;
-* **schemas**: the caller's JSON Schema is checked (size, depth, refs, patterns) before it reaches the prompt, the
-  model's output is validated (Draft 2020-12) with one repair turn, then grounded;
+* **schemas**: the caller's JSON Schema is checked (size, depth, refs without cycles, patterns of a linear-time
+  subset) before it reaches the prompt, the model's output is validated (Draft 2020-12) with one repair turn, then
+  grounded. Validation errors shown to the caller carry the path and the keyword, never the model's output;
 * **quotes**: each cited quote must be found, after normalisation (NFKC, case, spaces, numbers ``1 245,00`` ≡
-  ``1245.00``), in the text of the page it names, and that page must have been read. A value without a verified
-  quote is set to null (``strict``) and listed in ``unverified``; a required value left null is in ``missing``.
+  ``1245.00``), in the text of the page it names, and that page must have been read; and the extracted value itself
+  must be in its quote (numbers by value, dates by day, month and year; booleans and enum values exempt). A value
+  without such a quote is set to null (``strict``) and listed in ``unverified``; a required value left null is in
+  ``missing``. ``ask``: an answer whose figures are not in the pages its verified quotes come from is not ``found``.
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ MAX_DEPTH = 6
 MAX_PROPERTIES = 128
 MAX_BRANCHES = 4
 MAX_PATTERN = 200
+MAX_PATTERN_LOOPS = 2  # unbounded quantifiers in one pattern (Python's re backtracks: n^k on k of them)
+MAX_PATTERN_INPUT = 2000  # a string longer than this is not matched against a caller's pattern
 FORMATS = {"date", "date-time", "email", "uri"}
 _DESC_CHARS = 300
 
@@ -42,6 +47,84 @@ class SchemaRefused(ValueError):
 
 def _ptr(path: list) -> str:
     return "schema" + "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in path)
+
+
+def pattern_refusal(pat: str) -> str | None:
+    """Why a caller's pattern is refused, or None. Python's ``re`` backtracks, and a pattern runs on the model's
+    output (which the caller steers): only a subset with no catastrophic case is accepted — no quantified group, no
+    backreference, at most MAX_PATTERN_LOOPS unbounded quantifiers (``*``, ``+``, ``{n,}``, ``{n,m}`` with m > 64)."""
+    loops, i, in_class, n = 0, 0, False, len(pat)
+    while i < n:
+        c = pat[i]
+        if c == "\\":
+            nxt = pat[i + 1:i + 2]
+            if not in_class and (nxt.isdigit() and nxt != "0" or nxt == "g"):
+                return "backreferences are not accepted in a pattern"
+            i += 2
+            continue
+        if in_class:
+            in_class = c != "]"
+            i += 1
+            continue
+        if c == "[":
+            in_class = True
+            i += 1 + (pat[i + 1:i + 2] == "]")
+            continue
+        if c == "(" and pat[i + 1:i + 4] == "?P=":
+            return "backreferences are not accepted in a pattern"
+        if c in "*+?{" and i > 0 and pat[i - 1] == ")":
+            return "a quantified group (…)* is not accepted in a pattern"
+        if c in "*+":
+            loops += 1
+        elif c == "{":
+            m = re.match(r"\{(\d*)(,?)(\d*)\}", pat[i:])
+            if m and m.group(2) and (not m.group(3) or int(m.group(3)) > 64):
+                loops += 1
+        i += 1
+    if loops > MAX_PATTERN_LOOPS:
+        return f"a pattern may hold at most {MAX_PATTERN_LOOPS} unbounded quantifiers (*, +, {{n,}})"
+    return None
+
+
+def _ref_cycle(defs: dict) -> str | None:
+    """The name of a $defs entry that reaches itself through local references, or None."""
+    edges = {}
+    for name, sub in (defs or {}).items():
+        found: set[str] = set()
+
+        def walk(node, found=found):
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if k == "$ref" and isinstance(v, str) and v.startswith("#/$defs/"):
+                        found.add(v.split("/", 2)[2])
+                    else:
+                        walk(v)
+            elif isinstance(node, list):
+                for x in node:
+                    walk(x)
+
+        walk(sub)
+        edges[name] = found
+    state: dict[str, int] = {}
+
+    def visit(n: str) -> str | None:
+        if state.get(n) == 1:
+            return n
+        if state.get(n) == 2 or n not in edges:
+            return None
+        state[n] = 1
+        for m in edges[n]:
+            hit = visit(m)
+            if hit:
+                return hit
+        state[n] = 2
+        return None
+
+    for n in edges:
+        hit = visit(n)
+        if hit:
+            return hit
+    return None
 
 
 def check_schema(schema) -> dict:
@@ -72,8 +155,10 @@ def check_schema(schema) -> dict:
         for k, v in node.items():
             here = path + [k]
             if k == "$ref":
-                if not isinstance(v, str) or not v.startswith("#/$defs/"):
-                    raise SchemaRefused(_ptr(here), "only local references to #/$defs/... are accepted")
+                if not isinstance(v, str) or not v.startswith("#/$defs/") or "/" in v[len("#/$defs/"):]:
+                    raise SchemaRefused(_ptr(here), "only local references to #/$defs/<name> are accepted")
+                if v[len("#/$defs/"):] not in (schema.get("$defs") or {}):
+                    raise SchemaRefused(_ptr(here), f"{v} is not defined in $defs")
             elif k in ("$id", "$schema", "$dynamicRef", "$dynamicAnchor", "$anchor"):
                 if k != "$schema":
                     raise SchemaRefused(_ptr(here), f"{k} is not accepted")
@@ -88,6 +173,9 @@ def check_schema(schema) -> dict:
                         re.compile(pat)
                     except re.error:
                         raise SchemaRefused(_ptr(here), "a pattern is not a valid regular expression") from None
+                    why = pattern_refusal(pat)
+                    if why:
+                        raise SchemaRefused(_ptr(here), why)
             elif k == "format" and isinstance(v, str) and v not in FORMATS:
                 raise SchemaRefused(_ptr(here), "format must be one of " + ", ".join(sorted(FORMATS)))
             elif k == "properties" and isinstance(v, dict):
@@ -106,7 +194,12 @@ def check_schema(schema) -> dict:
                 out[k] = walk(v, here, child_depth)
         return out
 
+    if "$defs" in schema and not isinstance(schema["$defs"], dict):
+        raise SchemaRefused("schema.$defs", "$defs must be an object")
     clean = walk(schema, [], 1)
+    cycle = _ref_cycle(clean.get("$defs") or {})
+    if cycle:
+        raise SchemaRefused(f"schema.$defs.{cycle}", "a reference cycle in $defs is not accepted")
     try:
         Draft202012Validator.check_schema(clean)
     except _JsSchemaError as e:
@@ -140,12 +233,54 @@ def nullable(schema: dict) -> dict:
     return out
 
 
+def _pattern(validator, pattern, instance, schema):
+    """``pattern`` with a length cap: a caller's pattern never runs on a long string (see ``pattern_refusal``)."""
+    from jsonschema import ValidationError
+
+    if not validator.is_type(instance, "string"):
+        return
+    if len(instance) > MAX_PATTERN_INPUT:
+        yield ValidationError(f"a string longer than {MAX_PATTERN_INPUT} characters is not matched against a pattern")
+    elif not re.search(pattern, instance):
+        yield ValidationError(f"{instance!r} does not match {pattern!r}")
+
+
+def _validator_class():
+    from jsonschema import validators
+
+    return validators.extend(Draft202012Validator, {"pattern": _pattern})
+
+
+_Validator = _validator_class()
+
+
+def _public_message(e) -> str:
+    """The keyword and the schema's own value: never the instance (the model's output stays behind the paywall)."""
+    try:
+        value = json.dumps(e.validator_value, ensure_ascii=False)
+    except (TypeError, ValueError):
+        value = "…"
+    return f"{e.validator}: {value[:120]}"
+
+
 def validate(instance, schema: dict) -> list[dict]:
-    """[{path, message}] of the instance against the schema (Draft 2020-12), at most 20, sorted."""
-    errs = sorted(Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
-                  .iter_errors(instance), key=lambda e: (list(e.absolute_path), e.message))  # fmt: skip
-    return [{"path": "/" + "/".join(str(p) for p in e.absolute_path), "message": str(e.message)[:200]}
-            for e in errs[:20]]  # fmt: skip
+    """[{path, keyword, message, detail}] of the instance against the schema (Draft 2020-12), at most 20, sorted.
+    ``message`` (keyword and schema value) is for the caller; ``detail`` (jsonschema's words, which quote the
+    instance) only goes back to the model in the repair turn. Never raises: a schema that cannot be evaluated on
+    this instance is one error."""
+    try:
+        errs = sorted(_Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER).iter_errors(instance),
+                      key=lambda e: (list(map(str, e.absolute_path)), e.message))  # fmt: skip
+        return [{"path": "/" + "/".join(str(p) for p in e.absolute_path), "keyword": str(e.validator),
+                 "message": _public_message(e), "detail": str(e.message)[:200]} for e in errs[:20]]  # fmt: skip
+    except (RecursionError, Exception):  # noqa: BLE001 - jsonschema on a hostile schema
+        return [{"path": "/", "keyword": "schema", "message": "the schema could not be evaluated on this output",
+                 "detail": "the schema could not be evaluated"}]  # fmt: skip
+
+
+def public_errors(errors: list[dict]) -> list[dict]:
+    """Validation errors as the caller sees them: path, keyword, message; never ``detail``."""
+    return [{k: e[k] for k in ("path", "keyword", "message") if k in e} for e in errors or []]
 
 
 # ------------------------------------------------------------------ the model's envelope
@@ -443,7 +578,7 @@ def task_message(task: str, lang: str, names: list[str], **p) -> str:
         return (
             ("Ta réponse précédente ne respecte pas le format attendu. Erreurs :\n" if fr else
              "Your previous answer does not match the expected format. Errors:\n")
-            + "\n".join(f"- {e['path']}: {e['message']}" for e in p["errors"][:10])
+            + "\n".join(f"- {e['path']}: {e.get('detail') or e['message']}" for e in p["errors"][:10])
             + ("\nRéécris-la, corrigée. " if fr else "\nWrite it again, corrected. ") + only
         )  # fmt: skip
     if task == "ocr":
@@ -502,22 +637,93 @@ def _missing(data, schema: dict, path: str = "", defs: dict | None = None) -> li
     return out
 
 
+_MONTHS = {
+    1: ("janv", "jan"), 2: ("fevr", "févr", "feb"), 3: ("mars", "mar"), 4: ("avr", "apr"), 5: ("mai", "may"),
+    6: ("juin", "jun"), 7: ("juil", "jul"), 8: ("aout", "août", "aug"), 9: ("sept", "sep"), 10: ("oct",),
+    11: ("nov",), 12: ("dec", "déc"),
+}  # fmt: skip
+_NUM = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def numbers_in(text: str) -> list[float]:
+    """The numbers of a text, once normalised (« 1 240,00 » -> 1240.0)."""
+    out = []
+    for m in _NUM.finditer(normalize(text)):
+        try:
+            out.append(float(m.group(0)))
+        except ValueError:
+            continue
+    return out
+
+
+def value_in_quote(value, quote: str, sub: dict | None = None) -> bool | None:
+    """Whether the extracted value is what its quote says: True, False, or None when it cannot be told from the
+    words (a boolean, an enum or const value, which the model maps from other words)."""
+    if isinstance(value, bool) or (isinstance(sub, dict) and ("enum" in sub or "const" in sub)):
+        return None
+    if isinstance(value, (int, float)):
+        return any(abs(n - float(value)) < 0.005 or abs(abs(n) - abs(float(value))) < 0.005
+                   for n in numbers_in(quote))  # fmt: skip
+    v = normalize(str(value)).strip(" .\"'")
+    if not v:
+        return None
+    q = normalize(quote)
+    if v in q:
+        return True
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})(?:[t ].*)?", v)
+    if m:  # an ISO date against « 3 novembre 2026 », « 03/11/2026 »…
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        nums = {int(n) for n in numbers_in(q.replace("/", " ").replace("-", " ")) if float(n).is_integer()}
+        named = any(w in q for w in _MONTHS.get(mo, ()))
+        return y in nums and d in nums and (mo in nums or named)
+    if numbers_in(v) and not re.search(r"[a-z]{3}", v):  # a number given as a string
+        return all(any(abs(n - x) < 0.005 for x in numbers_in(q)) for n in numbers_in(v))
+    return False
+
+
+def _sub_at(schema: dict, ptr: str) -> dict | None:
+    """The caller's subschema at a JSON pointer of the data (properties, items, local $refs)."""
+    defs = schema.get("$defs") or {}
+    node = schema
+    for part in [p.replace("~1", "/").replace("~0", "~") for p in ptr.split("/")[1:]]:
+        for _ in range(8):
+            if isinstance(node, dict) and isinstance(node.get("$ref"), str):
+                node = defs.get(node["$ref"].split("/")[-1]) or {}
+        if not isinstance(node, dict):
+            return None
+        if part.isdigit() and isinstance(node.get("items"), dict):
+            node = node["items"]
+        elif isinstance(node.get("properties"), dict) and part in node["properties"]:
+            node = node["properties"][part]
+        else:
+            return None
+    for _ in range(8):
+        if isinstance(node, dict) and isinstance(node.get("$ref"), str):
+            node = defs.get(node["$ref"].split("/")[-1]) or {}
+    return node if isinstance(node, dict) else None
+
+
 def ground_extract(obj: dict, schema: dict, pages: dict, documents: list[dict], *, strict: bool = True) -> dict:
-    """data with each value checked against its quote: {data, citations, unverified, missing}."""
+    """data with each value checked against its quote: the quote is on the cited page read in this call, and the
+    value is in the quote (``value_in_quote``). {data, citations, unverified, missing}."""
     import copy
 
     data = copy.deepcopy(obj.get("data"))
     raw = obj.get("citations") if isinstance(obj.get("citations"), dict) else {}
     read = read_set(documents)
     cites, unverified = {}, []
-    for ptr, _value in list(_leaves(data)):
+    for ptr, value in list(_leaves(data)):
         given = raw.get(ptr) or []
         checked = []
+        sub = _sub_at(schema or {}, ptr)
         for c in given if isinstance(given, list) else []:
             if isinstance(c, dict):
-                ok = verify_cite(c, pages, read)
+                quote = str(c.get("quote") or "")[:600]
+                on_page = verify_cite(c, pages, read)
+                matches = value_in_quote(value, quote, sub) if on_page else None
                 checked.append({"file": _file_of(c.get("file"), pages) or str(c.get("file") or "")[:200],
-                                "page": c.get("page"), "quote": str(c.get("quote") or "")[:600], "verified": ok})  # fmt: skip
+                                "page": c.get("page"), "quote": quote, "verified": on_page and matches is not False,
+                                "value_in_quote": matches})  # fmt: skip
         if checked:
             cites[ptr] = checked
         if not any(c["verified"] for c in checked):
@@ -534,14 +740,20 @@ def ground_ask(obj: dict, pages: dict, documents: list[dict], lang: str) -> dict
         if isinstance(c, dict) and verify_cite(c, pages, read):
             cites.append({"n": len(cites) + 1, "file": _file_of(c.get("file"), pages), "page": c["page"],
                           "quote": str(c.get("quote"))[:600], "verified": True})  # fmt: skip
-    found = bool(obj.get("found")) and bool(cites)
     answer = str(obj.get("answer") or "").strip()
+    found = bool(obj.get("found")) and bool(cites)
+    supported = True
+    if found:  # each figure of the answer must be on a page a verified quote comes from
+        hay = " ".join((pages.get(c["file"]) or {}).get(c["page"], "") for c in cites)
+        have = numbers_in(hay)
+        supported = all(any(abs(n - x) < 0.005 for x in have) for n in numbers_in(answer) if n not in (0,))
+        found = supported
     if not found:
         seen = "; ".join(f"{d['name']} p. {_spans(d.get('pages_read') or [])}" for d in documents if d.get("pages_read"))
         answer = (f"Les pages lues ({seen or 'aucune'}) ne contiennent pas cette information." if lang != "en" else
                   f"The pages read ({seen or 'none'}) do not contain this information.")  # fmt: skip
         cites = []
-    return {"answer": answer, "citations": cites, "found": found}
+    return {"answer": answer, "citations": cites, "found": found, **({} if supported else {"unsupported": True})}
 
 
 def ground_summary(obj: dict, documents: list[dict]) -> tuple[dict, list[str]]:

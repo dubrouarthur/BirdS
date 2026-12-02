@@ -180,7 +180,7 @@ def test_idempotency_conflict_in_progress_and_replay():
     assert other.status_code == 409 and other.json()["error"]["code"] == "idempotency_conflict"
     assert bad.status_code == 400
     assert w["balance"] == 1000 - first.json()["credits"]["charged"]  # charged once
-    assert {x["ref"] for x in w["ledger"]} == {"idem:order-12345"}
+    assert {x["ref"] for x in w["ledger"]} == {first.headers["X-Request-Id"]}  # the attempt's ref, not the key
 
 
 def test_idempotency_in_progress():

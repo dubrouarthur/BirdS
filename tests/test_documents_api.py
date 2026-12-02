@@ -100,9 +100,21 @@ def test_extract_invalid_then_repaired():
     assert out["documents"][0]["pages_read"] == [1, 2, 3]
 
 
-def test_extract_invalid_twice_is_422_and_refunded():
+def test_extract_invalid_twice_is_422_and_charged_at_the_real_usage():
+    """The caller's schema: the model ran twice, its real usage is owed (else an impossible schema is free compute)."""
     r, _, app = run([call("facture.pdf"), "pas du JSON", "toujours pas"], "/api/v1/documents/extract",
                     {"files": [PDF], "schema": SCHEMA})  # fmt: skip
+    err = r.json()["error"]
+    assert r.status_code == 422 and err["code"] == "output_invalid_charged"
+    wallet = app.state.api.wallet
+    spent = -sum(x["delta"] for x in wallet.ledger)
+    assert spent == err["credits"]["charged"] >= 1 and err["credits"]["balance"] == 1000 - spent
+
+
+def test_ask_invalid_twice_is_422_and_refunded():
+    """Bird's own envelope (ask): an output the model could not shape is not charged."""
+    r, _, app = run([call("facture.pdf"), "pas du JSON", "toujours pas"], "/api/v1/documents/ask",
+                    {"files": [PDF], "question": "Total ?"})  # fmt: skip
     assert r.status_code == 422 and r.json()["error"]["code"] == "output_invalid"
     wallet = app.state.api.wallet
     assert sum(x["delta"] for x in wallet.ledger) == 0 and list(wallet.balances.values()) == [1000]

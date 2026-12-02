@@ -2313,7 +2313,7 @@ def document_text(path: Path, lang: str) -> str:
     page by page; unreadable pages are named, never filled in."""
     import json
 
-    from birds.harness.tools.files import READERS, SCANNED_CHARS, pdf_pages, pdf_sidecar
+    from birds.harness.tools.files import READERS, is_text_page, pdf_pages, pdf_sidecar
 
     try:
         if path.suffix.lower() == ".pdf":
@@ -2322,7 +2322,7 @@ def document_text(path: Path, lang: str) -> str:
             read = json.loads(side.read_text(encoding="utf-8")) if side.is_file() else {}
             parts = []
             for i, text in enumerate(pages, 1):
-                body = text if len(text) >= SCANNED_CHARS else (read.get(str(i)) or "").strip()
+                body = text if is_text_page(text) else (read.get(str(i)) or "").strip()
                 if not body:
                     body = _t(lang, "_(page scannée : texte illisible)_", "_(scanned page: text could not be read)_")
                 parts.append((f"**Page {i}**\n\n" if len(pages) > 1 else "") + body)

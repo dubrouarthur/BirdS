@@ -24,11 +24,50 @@ def test_hold_settle_refund_and_idempotent_ref():
     assert [x["reason"] for x in w.ledger] == ["hold", "settle_refund"]
 
 
-def test_settle_never_charges_more_than_the_hold():
+def test_settle_debits_an_overrun_up_to_the_balance_never_below_zero():
     w = MemoryWallet({"u": 100})
     w.hold("u", 10, "r")
-    assert w.settle("u", "r", 500) == {"balance": 90, "charged": 10}
-    assert w.settle("u", "unknown", 5) == {"balance": 90, "charged": 0}
+    assert w.settle("u", "r", 25) == {"balance": 75, "charged": 25}  # the real cost, above the estimate
+    assert w.ledger[-1]["reason"] == "settle_refund" and w.ledger[-1]["delta"] == -15
+    w.hold("u", 10, "r2")
+    assert w.settle("u", "r2", 500) == {"balance": 0, "charged": 75}  # capped by what is left
+    assert w.settle("u", "unknown", 5) == {"balance": 0, "charged": 0}
+    assert w.balances["u"] == 100 + sum(x["delta"] for x in w.ledger)  # the balance is the ledger's sum
+
+
+def test_a_settled_ref_is_never_held_again():
+    w = MemoryWallet({"u": 100})
+    w.hold("u", 8, "req_1")
+    w.settle("u", "req_1", 0)  # a failed attempt, refunded
+    got = w.hold("u", 8, "req_1")
+    assert got["ok"] is False and got["code"] == "ref_used" and w.balances["u"] == 100
+
+
+def test_daily_cap_counts_what_the_key_spent_today():
+    now = [86400 * 1000 + 10.0]
+    w = MemoryWallet({"u": 1000}, clock=lambda: now[0])
+    for i in range(2):
+        assert w.hold("u", 3, f"r{i}", key_id="k1", daily_cap=7)["ok"]
+        w.settle("u", f"r{i}", 3)
+    assert w.hold("u", 3, "r2", key_id="k1", daily_cap=7) == {"ok": False, "balance": 994, "replay": False,
+                                                                  "code": "daily_cap"}  # fmt: skip
+    assert w.hold("u", 3, "r3", key_id="k2", daily_cap=7)["ok"]  # another key has its own cap
+    w.settle("u", "r3", 0)
+    now[0] += 86400  # the next UTC day
+    assert w.hold("u", 3, "r4", key_id="k1", daily_cap=7)["ok"]
+
+
+def test_stale_holds_are_refunded():
+    now = [1000.0]
+    w = MemoryWallet({"u": 50}, clock=lambda: now[0])
+    w.hold("u", 20, "crashed")
+    w.idem[("u", "key-12345")] = {"hash": "h", "state": "running", "run_id": None, "charged": None, "at": now[0]}
+    w.hold("u", 5, "settled")
+    w.settle("u", "settled", 5)
+    assert w.settle_stale(3600) == 0
+    now[0] += 4000
+    assert w.settle_stale(3600) == 1 and w.balances["u"] == 45 and not w.idem
+    assert w.settle_stale(3600) == 0
 
 
 def test_insufficient_balance_and_no_negative():
@@ -111,6 +150,13 @@ def test_sql_contract():
     assert "grant execute on function %s to service_role" in sql and "to anon" not in sql.split("$$", 1)[1]
     assert "to authenticated" not in sql.split("$$", 1)[1]
     assert "on delete cascade" in sql
+    # the hold refuses a settled ref and checks the daily cap; settle debits an overrun; open holds are swept
+    assert "'ref_used'" in sql and "'daily_cap'" in sql and "held + bal" in sql
+    assert "function public.bird_wallet_settle_stale(" in sql and "bird_wallet_settle_stale(3600)" in sql
+    # the ledger cannot be truncated, the balance moves through the functions only, service_role writes neither
+    assert "before truncate on bird.wallet_ledger" in sql and "bird.wallets_guard()" in sql
+    assert "revoke insert, update, delete, truncate on bird.wallets, bird.wallet_ledger" in sql
+    assert "insert into bird.wallet_closures (balance_left)" in sql
 
 
 def test_pricing_formula_and_estimate():

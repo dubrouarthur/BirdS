@@ -10,8 +10,14 @@
 -- * bird.api_beta_requests: the waitlist (« Demander l'accès »).
 -- * bird.api_keys: one row per key; only the HMAC of the key is stored (pepper on the server), never the key.
 -- * bird.wallets + bird.wallet_ledger: prepaid credits. The balance never goes below 0; the ledger is append-only
---   (an update or a delete raises, except the account's deletion). Each API call holds its worst-case cost, then
---   settles at the real cost (refund of the difference), once per ref.
+--   (an update, a delete or a truncate raises, except the account's deletion) and the balance only moves through the
+--   wallet functions (a trigger), never by a direct update; service_role has no direct write on either table. Each
+--   API call holds its estimated cost under a ref of its own (the request id), then settles once at the real cost:
+--   a refund of the difference, or a debit of the overrun up to the balance. A ref already settled is never held
+--   again. A key's daily cap is checked in the hold against what the key spent today. bird_api_gc settles at 0 the
+--   holds a crash left open.
+-- * bird.wallet_closures: when an account is forgotten, its remaining credits as one anonymous row (no owner, no
+--   e-mail), for the accounts once credits are paid.
 -- * bird.api_idempotency: the Idempotency-Key of a request: the body's hash, its state, the run id and the credits
 --   charged; never the body nor the answer. Purged after 24 h.
 create schema if not exists bird;
@@ -59,11 +65,20 @@ create table if not exists bird.wallet_ledger (
   reason text not null check (reason in ('grant', 'hold', 'settle_refund', 'admin_debit')),
   ref text not null check (char_length(ref) between 1 and 160),
   key_prefix text check (key_prefix is null or char_length(key_prefix) <= 40),
+  key_id uuid,  -- the API key of a hold and its settle line (the daily cap); no foreign key: the ledger is append-only
   note text check (note is null or char_length(note) <= 200),
   created_at timestamptz not null default now(),
   unique (owner, reason, ref)
 );
 create index if not exists wallet_ledger_owner_at on bird.wallet_ledger (owner, created_at desc);
+create index if not exists wallet_ledger_key_day on bird.wallet_ledger (key_id, created_at) where key_id is not null;
+create index if not exists wallet_ledger_open_holds on bird.wallet_ledger (created_at) where reason = 'hold';
+
+create table if not exists bird.wallet_closures (
+  id bigserial primary key,
+  balance_left bigint not null check (balance_left >= 0),
+  closed_at timestamptz not null default now()
+);
 
 create table if not exists bird.api_idempotency (
   owner uuid not null references auth.users (id) on delete cascade,
@@ -83,9 +98,12 @@ alter table bird.api_keys enable row level security;
 alter table bird.wallets enable row level security;
 alter table bird.wallet_ledger enable row level security;
 alter table bird.api_idempotency enable row level security;
+alter table bird.wallet_closures enable row level security;
 revoke all on schema bird from public, anon, authenticated;
 revoke all on all tables in schema bird from public, anon, authenticated;
 revoke all on all sequences in schema bird from public, anon, authenticated;
+-- the server's secret key reaches the wallet through the functions below only (they run as their owner)
+revoke insert, update, delete, truncate on bird.wallets, bird.wallet_ledger, bird.wallet_closures from service_role;
 
 -- The ledger is append-only. A delete passes only for the account's deletion: the cascade from auth.users (the
 -- owner row is already gone when the cascade runs) or public.bird_forget (which sets bird.forget for its
@@ -110,6 +128,42 @@ drop trigger if exists wallet_ledger_append_only on bird.wallet_ledger;
 create trigger wallet_ledger_append_only
   before update or delete on bird.wallet_ledger
   for each row execute function bird.wallet_ledger_append_only();
+
+create or replace function bird.wallet_no_truncate()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  raise exception 'bird.wallet_ledger and bird.wallets cannot be truncated';
+end;
+$$;
+
+drop trigger if exists wallet_ledger_no_truncate on bird.wallet_ledger;
+create trigger wallet_ledger_no_truncate before truncate on bird.wallet_ledger
+  for each statement execute function bird.wallet_no_truncate();
+drop trigger if exists wallets_no_truncate on bird.wallets;
+create trigger wallets_no_truncate before truncate on bird.wallets
+  for each statement execute function bird.wallet_no_truncate();
+
+-- The balance moves only inside the wallet functions (each sets bird.wallet_fn for its transaction), so it always
+-- matches the ledger lines they write; a direct update raises.
+create or replace function bird.wallets_guard()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.balance is distinct from old.balance and coalesce(current_setting('bird.wallet_fn', true), '') <> 'on' then
+    raise exception 'bird.wallets.balance changes through the wallet functions only';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists wallets_guard on bird.wallets;
+create trigger wallets_guard before update on bird.wallets
+  for each row execute function bird.wallets_guard();
 
 -- ------------------------------------------------------------------ allowlist and waitlist
 
@@ -259,7 +313,12 @@ $$;
 
 -- ------------------------------------------------------------------ wallet
 
-create or replace function public.bird_wallet_hold(uid uuid, amount bigint, ref text, key_prefix text)
+drop function if exists public.bird_wallet_hold(uuid, bigint, text, text);  -- an earlier draft
+-- Holds `amount` under `ref` (one ref per attempt: the request id). Refused: a ref already settled (never held twice),
+-- the key's daily cap (what the key spent today + amount), a balance too low.
+create or replace function public.bird_wallet_hold(
+  uid uuid, amount bigint, ref text, key_prefix text, key_id uuid default null, daily_cap bigint default null
+)
 returns jsonb
 language plpgsql
 security definer
@@ -267,6 +326,7 @@ set search_path = ''
 as $$
 declare
   bal bigint;
+  spent bigint;
 begin
   if amount is null or amount < 0 or ref is null or char_length(ref) not between 1 and 160 then
     raise exception 'bad hold';
@@ -274,19 +334,34 @@ begin
   insert into bird.wallets (owner) values (uid) on conflict (owner) do nothing;
   select balance into bal from bird.wallets where owner = uid for update;
   if exists (select 1 from bird.wallet_ledger l where l.owner = uid and l.reason = 'hold' and l.ref = bird_wallet_hold.ref) then
+    if exists (select 1 from bird.wallet_ledger l
+                where l.owner = uid and l.reason = 'settle_refund' and l.ref = bird_wallet_hold.ref) then
+      return jsonb_build_object('ok', false, 'balance', bal, 'replay', true, 'code', 'ref_used');
+    end if;
     return jsonb_build_object('ok', true, 'balance', bal, 'replay', true);
+  end if;
+  if bird_wallet_hold.key_id is not null and daily_cap is not null then
+    select coalesce(-sum(l.delta), 0) into spent from bird.wallet_ledger l
+     where l.key_id = bird_wallet_hold.key_id and l.reason in ('hold', 'settle_refund')
+       and l.created_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc';
+    if spent + amount > daily_cap then
+      return jsonb_build_object('ok', false, 'balance', bal, 'replay', false, 'code', 'daily_cap');
+    end if;
   end if;
   if bal < amount then
     return jsonb_build_object('ok', false, 'balance', bal, 'replay', false);
   end if;
+  perform set_config('bird.wallet_fn', 'on', true);
   update bird.wallets set balance = balance - amount, updated_at = now() where owner = uid returning balance into bal;
-  insert into bird.wallet_ledger (owner, delta, reason, ref, key_prefix)
-  values (uid, -amount, 'hold', bird_wallet_hold.ref, left(key_prefix, 40));
+  perform set_config('bird.wallet_fn', 'off', true);
+  insert into bird.wallet_ledger (owner, delta, reason, ref, key_prefix, key_id)
+  values (uid, -amount, 'hold', bird_wallet_hold.ref, left(key_prefix, 40), bird_wallet_hold.key_id);
   return jsonb_build_object('ok', true, 'balance', bal, 'replay', false);
 end;
 $$;
 
--- Settles a hold at the real cost: refunds hold - least(actual, hold), once per ref; never charges more than held.
+-- Settles a hold at the real cost, once per ref: refunds hold - actual, or debits the overrun (actual - hold) up to
+-- the balance, never below 0. One 'settle_refund' line whose delta is hold - charged (negative for an overrun).
 create or replace function public.bird_wallet_settle(uid uuid, ref text, actual bigint)
 returns jsonb
 language plpgsql
@@ -294,26 +369,63 @@ security definer
 set search_path = ''
 as $$
 declare
+  h bird.wallet_ledger;
   held bigint;
   back bigint;
+  charged bigint;
   bal bigint;
 begin
   select balance into bal from bird.wallets where owner = uid for update;
-  select -l.delta into held from bird.wallet_ledger l
+  select * into h from bird.wallet_ledger l
    where l.owner = uid and l.reason = 'hold' and l.ref = bird_wallet_settle.ref;
-  if held is null then
+  if not found then
     return jsonb_build_object('balance', coalesce(bal, 0), 'charged', 0, 'settled', false);
   end if;
-  if exists (select 1 from bird.wallet_ledger l
-              where l.owner = uid and l.reason = 'settle_refund' and l.ref = bird_wallet_settle.ref) then
-    select coalesce(sum(l.delta), 0) into back from bird.wallet_ledger l
-     where l.owner = uid and l.reason = 'settle_refund' and l.ref = bird_wallet_settle.ref;
+  held := -h.delta;
+  select l.delta into back from bird.wallet_ledger l
+   where l.owner = uid and l.reason = 'settle_refund' and l.ref = bird_wallet_settle.ref;
+  if found then
     return jsonb_build_object('balance', bal, 'charged', held - back, 'settled', true, 'replay', true);
   end if;
-  back := held - least(greatest(coalesce(actual, 0), 0), held);
+  charged := least(greatest(coalesce(actual, 0), 0), held + bal);
+  back := held - charged;
+  perform set_config('bird.wallet_fn', 'on', true);
   update bird.wallets set balance = balance + back, updated_at = now() where owner = uid returning balance into bal;
-  insert into bird.wallet_ledger (owner, delta, reason, ref) values (uid, back, 'settle_refund', bird_wallet_settle.ref);
-  return jsonb_build_object('balance', bal, 'charged', held - back, 'settled', true, 'replay', false);
+  perform set_config('bird.wallet_fn', 'off', true);
+  insert into bird.wallet_ledger (owner, delta, reason, ref, key_id)
+  values (uid, back, 'settle_refund', bird_wallet_settle.ref, h.key_id);
+  return jsonb_build_object('balance', bal, 'charged', charged, 'settled', true, 'replay', false);
+end;
+$$;
+
+-- Holds a crash or a deploy left open (no settle line after `older_than_s` seconds) are refunded in full.
+create or replace function public.bird_wallet_settle_stale(older_than_s int default 3600)
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  h record;
+  n int := 0;
+begin
+  for h in
+    select l.owner, l.ref, l.delta, l.key_id from bird.wallet_ledger l
+     where l.reason = 'hold' and l.created_at < now() - make_interval(secs => greatest(older_than_s, 600))
+       and not exists (select 1 from bird.wallet_ledger s
+                        where s.owner = l.owner and s.reason = 'settle_refund' and s.ref = l.ref)
+     order by l.id
+     limit 1000
+  loop
+    perform 1 from bird.wallets where owner = h.owner for update;
+    perform set_config('bird.wallet_fn', 'on', true);
+    update bird.wallets set balance = balance - h.delta, updated_at = now() where owner = h.owner;
+    perform set_config('bird.wallet_fn', 'off', true);
+    insert into bird.wallet_ledger (owner, delta, reason, ref, key_id, note)
+    values (h.owner, -h.delta, 'settle_refund', h.ref, h.key_id, 'stale');
+    n := n + 1;
+  end loop;
+  return n;
 end;
 $$;
 
@@ -355,7 +467,9 @@ begin
   insert into bird.wallets (owner) values (uid) on conflict (owner) do nothing;
   select balance into bal from bird.wallets where owner = uid for update;
   d := case when amount > 0 then amount else -least(-amount, bal) end;
+  perform set_config('bird.wallet_fn', 'on', true);
   update bird.wallets set balance = balance + d, updated_at = now() where owner = uid returning balance into bal;
+  perform set_config('bird.wallet_fn', 'off', true);
   insert into bird.wallet_ledger (owner, delta, reason, ref, note)
   values (uid, d, case when amount > 0 then 'grant' else 'admin_debit' end,
           'admin:' || gen_random_uuid()::text, left(note, 200));
@@ -418,9 +532,11 @@ as $$
 declare
   n int;
 begin
-  delete from bird.api_idempotency where created_at < now() - interval '24 hours';
+  -- idempotency rows: done after 24 h; a 'running' row a crash left behind after 1 h
+  delete from bird.api_idempotency
+   where created_at < now() - interval '24 hours' or (state = 'running' and created_at < now() - interval '1 hour');
   get diagnostics n = row_count;
-  return n;
+  return n + public.bird_wallet_settle_stale(3600);
 end;
 $$;
 
@@ -462,6 +578,9 @@ set search_path = ''
 as $$
 begin
   perform set_config('bird.forget', 'on', true);
+  -- the remaining credits stay in the accounts as one anonymous row (no owner, no e-mail)
+  insert into bird.wallet_closures (balance_left)
+  select w.balance from bird.wallets w where w.owner = uid and w.balance > 0;
   delete from bird.api_idempotency where owner = uid;
   delete from bird.wallet_ledger where owner = uid;
   delete from bird.wallets where owner = uid;
@@ -497,8 +616,9 @@ begin
     'public.bird_api_key_issue(uuid, text, text, text, text, timestamptz)',
     'public.bird_api_key_check(text)',
     'public.bird_api_key_revoke(uuid, uuid)',
-    'public.bird_wallet_hold(uuid, bigint, text, text)',
+    'public.bird_wallet_hold(uuid, bigint, text, text, uuid, bigint)',
     'public.bird_wallet_settle(uuid, text, bigint)',
+    'public.bird_wallet_settle_stale(int)',
     'public.bird_wallet_get(uuid, int)',
     'public.bird_wallet_grant(uuid, bigint, text)',
     'public.bird_api_idem_claim(uuid, text, text)',
@@ -506,7 +626,9 @@ begin
     'public.bird_api_gc()',
     'public.bird_api_status(uuid)',
     'public.bird_forget(uuid)',
-    'bird.wallet_ledger_append_only()'
+    'bird.wallet_ledger_append_only()',
+    'bird.wallet_no_truncate()',
+    'bird.wallets_guard()'
   ] loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
   end loop;
@@ -517,8 +639,9 @@ begin
     'public.bird_api_key_issue(uuid, text, text, text, text, timestamptz)',
     'public.bird_api_key_check(text)',
     'public.bird_api_key_revoke(uuid, uuid)',
-    'public.bird_wallet_hold(uuid, bigint, text, text)',
+    'public.bird_wallet_hold(uuid, bigint, text, text, uuid, bigint)',
     'public.bird_wallet_settle(uuid, text, bigint)',
+    'public.bird_wallet_settle_stale(int)',
     'public.bird_wallet_get(uuid, int)',
     'public.bird_wallet_grant(uuid, bigint, text)',
     'public.bird_api_idem_claim(uuid, text, text)',

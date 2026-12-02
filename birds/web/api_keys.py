@@ -19,6 +19,7 @@ import secrets
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -29,6 +30,8 @@ KEY_RE = re.compile(r"^bird_sk_(live|test)_[A-Za-z0-9_-]{43}$")
 PREFIX_CHARS = len(LIVE) + 4  # « bird_sk_live_Ab3x »
 MAX_ACTIVE_KEYS = 5
 CACHE_TTL_S = 60.0
+CACHE_MAX = 5000  # keys in use, least recently used evicted first
+MISSES_MAX = 2000  # unknown keys (negative answers), in their own LRU
 
 
 def new_key(mode: str = "live") -> str:
@@ -205,7 +208,9 @@ class KeyChecker:
                  clock=time.monotonic):  # fmt: skip
         self.store, self.pepper, self.ttl, self.clock = store, pepper, ttl, clock
         self.test_hashes = tuple(h for h in test_hashes if re.fullmatch(r"[0-9a-f]{64}", h or ""))
-        self._cache: dict[str, tuple[float, KeyInfo]] = {}
+        # two bounded LRUs: made-up keys (negative answers) can never evict the keys in use
+        self._cache: OrderedDict[str, tuple[float, KeyInfo]] = OrderedDict()
+        self._misses: OrderedDict[str, tuple[float, KeyInfo]] = OrderedDict()
         self._lock = threading.Lock()
 
     def check(self, key: str) -> KeyInfo:
@@ -218,16 +223,20 @@ class KeyChecker:
                            mode="test")  # fmt: skip
         now = self.clock()
         with self._lock:
-            hit = self._cache.get(h)
-            if hit is not None and now - hit[0] < self.ttl:
-                return hit[1]
+            for cache in (self._cache, self._misses):
+                hit = cache.get(h)
+                if hit is not None and now - hit[0] < self.ttl:
+                    cache.move_to_end(h)
+                    return hit[1]
         if self.store is None:
             return KeyInfo(known=False)
         info = KeyInfo.of(self.store.check(h))
         with self._lock:
-            if len(self._cache) > 5000:
-                self._cache.clear()
-            self._cache[h] = (now, info)
+            cache, cap = (self._cache, CACHE_MAX) if info.known else (self._misses, MISSES_MAX)
+            cache[h] = (now, info)
+            cache.move_to_end(h)
+            while len(cache) > cap:
+                cache.popitem(last=False)
         return info
 
     def forget_owner(self, owner: str) -> None:

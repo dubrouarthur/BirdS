@@ -15,8 +15,10 @@ Deux principes tenus par le harnais, jamais par le modèle seul :
 - **la couverture** : chaque réponse dit quelles pages ont été lues, lesquelles ont été lues par OCR et lesquelles
   ne l'ont pas été (`documents[].coverage` vaut `complete` seulement si toutes l'ont été) ;
 - **les citations vérifiées** : chaque extrait cité doit se trouver, après normalisation, sur la page qu'il nomme,
-  et cette page doit avoir été lue. Une valeur sans citation vérifiée passe à `null` (`unverified`), une question
-  sans réponse dans les pages lues répond `found: false` plutôt qu'une supposition.
+  et cette page doit avoir été lue ; la valeur extraite doit elle-même figurer dans son extrait (les nombres par
+  leur valeur, les dates par jour, mois et année). Une valeur sans citation vérifiée passe à `null`
+  (`unverified`) ; une question sans réponse dans les pages lues, ou dont les chiffres ne sont pas sur les pages
+  citées, répond `found: false` plutôt qu'une supposition.
 
 L'accès est une **bêta sur invitation** avec des **crédits prépayés** (section 11). Le serveur ne garde ni vos
 documents ni les réponses (section 12).
@@ -44,8 +46,11 @@ r = client.chat.completions.create(
 print(r.choices[0].message.content, r.model_extra["bird"]["credits"])
 ```
 
-Une clé de **test** (`bird_sk_test_…`) répond avec les vraies formes de réponse (bac à sable : réponses d'exemple
-sur vos fichiers, jamais facturées, en-tête `X-Bird-Test: 1`).
+Une clé de **test** (`bird_sk_test_…`) répond avec les vraies formes de réponse, jamais facturées, en-tête
+`X-Bird-Test: 1`. Sur les routes documents, le bac à sable lit vraiment vos fichiers (pages et `pages` compris) et
+renvoie des réponses d'exemple tirées de la première page. Sur `/run` et `/chat/completions`, il renvoie le texte de
+démonstration de Bird, quel que soit le message : ni `json_schema` respecté, ni couverture des fichiers. Une clé de
+test ne passe pas par `Idempotency-Key` (chaque appel est rejoué).
 
 ## 3. Authentification et sécurité
 
@@ -53,8 +58,8 @@ sur vos fichiers, jamais facturées, en-tête `X-Bird-Test: 1`).
   Réglages → « Clés API », une fois la bêta ouverte pour votre compte ; une clé n'est **affichée qu'une fois**.
 - **Serveur à serveur uniquement** : une requête portant `Origin` ou `Sec-Fetch-Site` (un navigateur) reçoit 403
   `browser_not_allowed`. Aucun en-tête CORS, aucun cookie lu ni posé. Ne mettez jamais une clé dans une page web.
-- Les en-têtes `x-bird-mode`, `x-bird-endpoint`, `x-bird-token`, `x-bird-access`, `x-bird-admin` sont refusés
-  (400) : l'API utilise toujours le modèle de Bird, derrière son garde d'egress.
+- Tout en-tête `x-bird-…` est refusé (400 `unsupported_header`) : l'API utilise toujours le modèle de Bird,
+  derrière son garde d'egress.
 - Le serveur ne stocke qu'un HMAC-SHA256 de la clé (avec un secret serveur) et un préfixe lisible
   (`bird_sk_live_Ab3x`). Révocation et rotation : Réglages → « Clés API » ; une clé révoquée est refusée **sous 60 s**
   (cache de vérification). Cinq clés actives au plus par compte, expiration au choix (30, 90 ou 365 jours).
@@ -105,12 +110,19 @@ Entrées communes : `files` (1 à 4), `pages` (facultatif, ex. `"1-5,9"`, pour t
 ### `POST /api/v1/documents/extract`
 
 `{files, schema, instructions?, pages?, strict: true}`. Votre JSON Schema (racine `object`, 16 Ko, profondeur 6,
-128 propriétés, `anyOf` de 4 branches, `$ref` vers `#/$defs` seulement, `pattern` de 200 caractères, `format`
-`date`, `date-time`, `email`, `uri`) est vérifié avant tout appel (422 `invalid_schema` avec `param`). Chaque valeur
-peut être `null` quand elle n'est pas dans les pages lues ; une valeur requise restée `null` est listée dans
-`missing`. Avec `strict: true`, une valeur sans citation vérifiée passe à `null` et va dans `unverified` ; avec
-`strict: false`, elle est gardée et signalée. Sortie invalide même après une correction : 422 `output_invalid`, rien
-n'est débité.
+128 propriétés, `anyOf` de 4 branches, `$ref` vers `#/$defs/<nom>` défini et sans cycle, `format` `date`,
+`date-time`, `email`, `uri`) est vérifié avant tout appel (422 `invalid_schema` avec `param`). Un `pattern` (200
+caractères au plus) reste dans un sous-ensemble sans retour arrière catastrophique : ni groupe quantifié `(…)*`, ni
+référence arrière, au plus 2 quantificateurs illimités ; il ne s'applique pas à une chaîne de plus de 2 000
+caractères. Chaque valeur peut être `null` quand elle n'est pas dans les pages lues ; une valeur requise restée
+`null` est listée dans `missing`. Une citation est vérifiée quand son extrait est sur la page lue qu'elle nomme
+**et** que la valeur y figure (`value_in_quote` : les nombres par leur valeur, `1240.0` ≡ « 1 240,00 », les dates
+ISO par jour, mois et année ; `null` pour un booléen ou une valeur d'`enum`, que le modèle déduit d'autres mots).
+Avec `strict: true`, une valeur sans citation vérifiée passe à `null` et va dans `unverified`
+(`warnings: ["value_not_in_quote"]` quand la valeur contredit son extrait) ; avec `strict: false`, elle est gardée
+et signalée. Sortie qui ne respecte pas **votre** schéma même après une correction : 422 `output_invalid_charged`,
+le modèle a tourné et son usage réel est débité (`error.credits`) ; les erreurs donnent le chemin et le mot-clé du
+schéma, jamais la sortie du modèle.
 
 Exemple de réponse (données de test, facture de 3 pages, `tests/test_documents_api.py`) :
 
@@ -138,7 +150,9 @@ Exemple de réponse (données de test, facture de 3 pages, `tests/test_documents
 
 `{files, question, pages?}` → `{id: "ask_…", answer, found, citations: [{n, file, page, quote, verified}], documents,
 warnings, reasoning, usage, credits}`. Seules les citations vérifiées sont gardées ; sans aucune, `found: false` et
-la réponse dit que les pages lues ne contiennent pas l'information.
+la réponse dit que les pages lues ne contiennent pas l'information. `found: true` garantit qu'au moins une citation
+est vérifiée **et** que chaque nombre de la réponse figure sur une page citée ; sinon `found: false` avec
+`warnings: ["answer_unsupported"]`. Le sens de la réponse, lui, n'est pas vérifié mot à mot : lisez les citations.
 
 ```bash
 curl https://<app>/api/v1/documents/ask -H "Authorization: Bearer $BIRD_API_KEY" -H "Content-Type: application/json" \
@@ -187,7 +201,11 @@ Réponse : `chat.completion` standard plus `bird {…}` (couverture, crédits, r
 
 `GET /api/v1/me` les donne pour votre clé. Par défaut : 20 requêtes/min par clé, 2 appels simultanés par compte,
 4 fichiers et 3 images par appel, 3 400 000 caractères base64 pour l'ensemble des fichiers et images, corps de
-4,5 Mo, 240 s par appel, images de 200 000 pixels au moins (côté court ≥ 300 px, côté long ≤ 2 048 px).
+4,5 Mo, 240 s par appel, images de 200 000 pixels au moins (côté court ≥ 300 px, côté long ≤ 2 048 px), PDF de
+500 pages au plus (413 `too_many_pages`) dont le texte se lit en 20 s (sinon 422 `unreadable_document`), `pages`
+dans les limites du document (sinon 400 `invalid_value`). 120 requêtes/min par adresse avant toute vérification de
+clé. **Pendant la bêta**, la limite d'appels simultanés est tenue par instance du serveur (le compteur par minute,
+lui, est partagé et refuse l'appel s'il est injoignable).
 **Pages scannées** : 6 au plus par appel (et aucune quand il reste moins de 45 s) ; les autres restent dans
 `pages_unread` avec `warnings: ["scanned_pages_capped"]`. Un long document se lit par fenêtres : relancez avec
 `pages` sur la suite (`"7-12"`, …) ; `coverage` n'est `complete` que si toutes les pages ont été lues.
@@ -201,25 +219,28 @@ Toujours `{"error": {"type", "code", "message", "param", "request_id", "retryabl
 | 400 | invalid_request | `bad_json`, `last_not_user`, `unsupported_parameter`, `unsupported_header`, `invalid_value` |
 | 401 | authentication | `missing_key`, `invalid_key`, `revoked_key`, `expired_key` |
 | 402 | insufficient_credits | `insufficient_credits` (+ `balance`, `estimate`) |
-| 403 | permission | `browser_not_allowed`, `beta_revoked` |
+| 403 | permission | `browser_not_allowed`, `beta_revoked`, `beta_required` (création de clé) |
 | 404 | not_found | `not_found` |
 | 409 | conflict | `idempotency_conflict`, `idempotency_in_progress`, `idempotency_replayed` |
-| 413 | payload_too_large | `body`, `binary_total`, `too_many_files`, `too_many_images`, `image_too_large`, `file_too_large` |
+| 413 | payload_too_large | `body`, `binary_total`, `too_many_files`, `too_many_images`, `image_too_large`, `file_too_large`, `too_many_pages` |
 | 415 | unsupported_media_type | `unsupported_media_type` |
-| 422 | unprocessable | `bad_base64`, `image_too_small`, `zip_bomb`, `unreadable_document`, `invalid_schema`, `output_invalid` |
+| 422 | unprocessable | `bad_base64`, `image_too_small`, `zip_bomb`, `unreadable_document`, `invalid_schema`, `output_invalid`, `output_invalid_charged` |
 | 429 | rate_limited | `rate_limited`, `concurrency_limit`, `daily_cap` (+ `Retry-After`, `RateLimit-*`) |
 | 500 | internal | `internal` (détail masqué) |
 | 503 | unavailable | `api_disabled`, `billing_unavailable`, `model_unavailable` |
 | 504 | timeout | `timeout` (rien d'utilisable, rien débité) |
 
-Toute erreur sans réponse est réglée à 0 crédit.
+Toute erreur sans réponse est réglée à 0 crédit, sauf `output_invalid_charged` (le modèle a tourné sur votre
+schéma : son usage réel est débité).
 
 ## 10. Idempotence
 
 En-tête facultatif `Idempotency-Key` (8 à 128 caractères `[A-Za-z0-9_-]`), gardé 24 h par compte. Même clé, même
 corps, appel en cours : 409 `idempotency_in_progress`. Même clé, appel terminé : 409 `idempotency_replayed` avec
 l'`id` d'origine et `credits.charged` : rien n'est débité deux fois et rien du contenu n'est gardé pour être
-rejoué. Même clé, autre corps : 409 `idempotency_conflict`.
+rejoué. Même clé, autre corps : 409 `idempotency_conflict`. Un appel qui échoue libère sa clé : le relancer avec
+la même clé est un nouvel appel, réservé et débité comme tout autre (chaque tentative a sa propre référence dans le
+journal, jamais la clé d'idempotence).
 
 ## 11. Bêta, crédits et tarification (provisoire)
 
@@ -228,10 +249,14 @@ rejoué. Même clé, autre corps : 409 `idempotency_conflict`.
 - **Portefeuille prépayé.** Chaque compte a un solde en crédits, visible dans « Clés API » et par
   `GET /api/v1/wallet` (solde + 50 derniers mouvements). Pas de paiement en ligne pendant la bêta : les crédits sont
   attribués par Bird.
-- **Débit en deux temps.** Avant l'appel, le pire cas estimé est réservé (`hold`) ; s'il dépasse le solde : 402
-  `insufficient_credits` avec `balance` et `estimate`. Après l'appel, le coût réel est réglé (`settle`) et la
-  différence est rendue ; jamais plus que la réserve. Erreur sans réponse : tout est rendu.
-- **Unité et formule** : `crédits = ⌈(base + entrée/1000 × e + sortie/1000 × s + pages OCR + images) × niveau⌉`.
+- **Débit en deux temps.** Avant l'appel, le coût estimé est réservé (`hold`) ; s'il dépasse le solde : 402
+  `insufficient_credits` avec `balance` et `estimate`. Après l'appel, le coût réel est réglé (`settle`) : la
+  différence est rendue, ou, si le coût réel dépasse l'estimation, le dépassement est débité dans la limite du solde
+  (jamais sous 0). Erreur sans réponse : tout est rendu. Une réserve restée ouverte (arrêt du serveur) est rendue en
+  entier par `bird_api_gc` au bout d'une heure.
+- **Plafond quotidien par clé** (`daily_cap`, posé par Bird) : ce que la clé a dépensé depuis minuit UTC plus la
+  réserve de l'appel ; au-delà, 429 `daily_cap`.
+- **Unité et formule** : `crédits = ⌈(base + entrée/1000 × e + sortie/1000 × s + pages OCR + images + web) × niveau⌉`.
 
 | Constante | Valeur (tarif bêta, susceptible d'évoluer) |
 |---|---|
@@ -260,7 +285,11 @@ select r.user_id, u.email, r.created_at, r.use_case from bird.api_beta_requests 
 select public.bird_api_beta_revoke('personne@exemple.fr');                       -- ferme la bêta et révoque ses clés
 ```
 
-Le journal `bird.wallet_ledger` est en ajout seul (ni modification ni suppression, sauf la suppression du compte).
+Le journal `bird.wallet_ledger` est en ajout seul (ni modification, ni suppression, ni `truncate`, sauf la
+suppression du compte) et le solde ne bouge que par les fonctions du portefeuille, qui écrivent chaque mouvement au
+journal (un déclencheur refuse toute autre mise à jour ; la clé serveur n'a aucun droit d'écriture directe). À la
+suppression d'un compte, le solde restant est gardé en une ligne anonyme (`bird.wallet_closures`). À planifier :
+`select public.bird_api_gc();` toutes les heures (purge des clés d'idempotence, réserves orphelines rendues).
 Migration : `deploy/supabase/migrations/0006_api_beta_keys_wallet.sql`.
 
 ## 12. Confidentialité
@@ -303,8 +332,9 @@ Two rules kept by the harness, never by the model alone:
 - **coverage**: each answer says which pages were read, which by OCR and which were not
   (`documents[].coverage` is `complete` only when all were);
 - **verified citations**: every quoted excerpt must be found, once normalised, on the page it names, and that page
-  must have been read. A value without a verified citation becomes `null` (`unverified`); a question whose answer is
-  not in the pages read gets `found: false` rather than a guess.
+  must have been read; the extracted value itself must be in its excerpt (numbers by value, dates by day, month and
+  year). A value without a verified citation becomes `null` (`unverified`); a question whose answer is not in the
+  pages read, or whose figures are not on the pages cited, gets `found: false` rather than a guess.
 
 Access is an **invitation-only beta** with **prepaid credits** (section 11). The server keeps neither your documents
 nor the answers (section 12).
@@ -332,8 +362,10 @@ r = client.chat.completions.create(
 print(r.choices[0].message.content, r.model_extra["bird"]["credits"])
 ```
 
-A **test** key (`bird_sk_test_…`) answers with the real response shapes (sandbox: sample answers on your files,
-never charged, `X-Bird-Test: 1` header).
+A **test** key (`bird_sk_test_…`) answers with the real response shapes, never charged, `X-Bird-Test: 1` header.
+On the documents routes the sandbox really reads your files (`pages` included) and returns sample answers taken from
+the first page. On `/run` and `/chat/completions` it returns Bird's demo text whatever the message: no `json_schema`
+honoured, no file coverage. A test key skips `Idempotency-Key` (each call runs again).
 
 ## 3. Authentication and security
 
@@ -341,8 +373,8 @@ never charged, `X-Bird-Test: 1` header).
   Settings → "Clés API" (API keys), once the beta is open for your account; a key is **shown once**.
 - **Server to server only**: a request carrying `Origin` or `Sec-Fetch-Site` (a browser) gets 403
   `browser_not_allowed`. No CORS header, no cookie read or set. Never put a key in a web page.
-- The `x-bird-mode`, `x-bird-endpoint`, `x-bird-token`, `x-bird-access`, `x-bird-admin` headers are refused (400):
-  the API always uses Bird's model, behind its egress guard.
+- Any `x-bird-…` header is refused (400 `unsupported_header`): the API always uses Bird's model, behind its egress
+  guard.
 - The server only stores an HMAC-SHA256 of the key (with a server secret) and a readable prefix
   (`bird_sk_live_Ab3x`). Revocation and rotation: Settings → API keys; a revoked key is refused **within 60 s**
   (check cache). Five active keys at most per account, optional expiry (30, 90 or 365 days).
@@ -372,15 +404,24 @@ PDF pages, PPTX slides, XLSX sheets in order), `reasoning` (default `hirondelle`
 The web is never used.
 
 - **`POST /api/v1/documents/extract`** — `{files, schema, instructions?, pages?, strict: true}`. Your JSON Schema
-  (root `object`, 16 KB, depth 6, 128 properties, `anyOf` of 4 branches, `$ref` to `#/$defs` only, `pattern` of
-  200 characters, `format` `date`, `date-time`, `email`, `uri`) is checked before any call (422 `invalid_schema`
-  with `param`). Any value may be `null` when it is not in the pages read; a required value left `null` is listed
-  in `missing`. With `strict: true`, a value without a verified citation becomes `null` and goes to `unverified`;
-  with `strict: false` it is kept and flagged. Invalid output even after one repair: 422 `output_invalid`, nothing
-  charged. Example response: see the French section (test data, a 3-page invoice).
+  (root `object`, 16 KB, depth 6, 128 properties, `anyOf` of 4 branches, `$ref` to a defined `#/$defs/<name>`
+  without cycles, `format` `date`, `date-time`, `email`, `uri`) is checked before any call (422 `invalid_schema`
+  with `param`). A `pattern` (200 characters at most) must stay in a subset with no catastrophic backtracking: no
+  quantified group `(…)*`, no backreference, at most 2 unbounded quantifiers; it is not applied to a string longer
+  than 2,000 characters. Any value may be `null` when it is not in the pages read; a required value left `null` is
+  listed in `missing`. A citation is verified when its excerpt is on the read page it names **and** the value is in
+  it (`value_in_quote`: numbers by value, `1240.0` ≡ "1 240,00", ISO dates by day, month and year; `null` for a
+  boolean or an `enum` value, which the model infers from other words). With `strict: true`, a value without a
+  verified citation becomes `null` and goes to `unverified` (`warnings: ["value_not_in_quote"]` when the value
+  contradicts its excerpt); with `strict: false` it is kept and flagged. Output that does not match **your** schema
+  even after one repair: 422 `output_invalid_charged`, the model ran and its real usage is charged
+  (`error.credits`); errors give the path and the schema keyword, never the model's output. Example response: see
+  the French section (test data, a 3-page invoice).
 - **`POST /api/v1/documents/ask`** — `{files, question, pages?}` → `{answer, found, citations: [{n, file, page,
   quote, verified}], documents, …}`. Only verified citations are kept; with none, `found: false` and the answer
-  says the pages read do not contain the information.
+  says the pages read do not contain the information. `found: true` guarantees at least one verified citation
+  **and** that every number of the answer is on a cited page; otherwise `found: false` with
+  `warnings: ["answer_unsupported"]`. The meaning of the answer is not checked word for word: read the citations.
 - **`POST /api/v1/documents/summarize`** — `{files, length, focus?, format, pages?}` → `{summary, key_points:
   [{text, file, pages}], …}`. A key point citing no page read is dropped (`key_point_unsupported`).
 - **`POST /api/v1/documents/ocr`** — `{files, pages?}` → `{pages: [{file, page, kind: "text"|"ocr"|"unreadable",
@@ -410,20 +451,26 @@ parts), `stream`, `max_tokens` / `max_completion_tokens`, `response_format` `jso
 
 `GET /api/v1/me` gives them for your key. Defaults: 20 requests/min per key, 2 concurrent calls per account, 4 files
 and 3 images per call, 3,400,000 base64 characters for all files and images, 4.5 MB body, 240 s per call, images of
-at least 200,000 pixels (short side ≥ 300 px, long side ≤ 2,048 px). **Scanned pages**: 6 at most per call (none
+at least 200,000 pixels (short side ≥ 300 px, long side ≤ 2,048 px), PDFs of 500 pages at most (413
+`too_many_pages`) whose text reads in 20 s (else 422 `unreadable_document`), `pages` within the document (else 400
+`invalid_value`). 120 requests/min per address before any key check. **During the beta** the concurrency limit is
+held per server instance (the per-minute counter is shared, and refuses the call when unreachable). **Scanned pages**: 6 at most per call (none
 when less than 45 s remain); the others stay in `pages_unread` with `scanned_pages_capped`. Read a long document in
 windows: call again with `pages` on the rest; `coverage` is `complete` only when every page was read.
 
 ## 9. Errors
 
 Always `{"error": {"type", "code", "message", "param", "request_id", "retryable"}}` and the `X-Request-Id` header;
-the table of the French section lists every status and code. Any error without an answer is settled at 0 credits.
+the table of the French section lists every status and code. Any error without an answer is settled at 0 credits,
+except `output_invalid_charged` (the model ran on your schema: its real usage is charged).
 
 ## 10. Idempotency
 
 Optional `Idempotency-Key` header (8 to 128 characters `[A-Za-z0-9_-]`), kept 24 h per account. Same key and body
 while running: 409 `idempotency_in_progress`; once done: 409 `idempotency_replayed` with the original `id` and
-`credits.charged` (nothing charged twice, no content kept to replay); another body: 409 `idempotency_conflict`.
+`credits.charged` (nothing charged twice, no content kept to replay); another body: 409 `idempotency_conflict`. A
+call that fails frees its key: retrying with the same key is a new call, held and charged like any other (each
+attempt has its own ledger reference, never the idempotency key).
 
 ## 11. Beta, credits and pricing (provisional)
 
@@ -431,10 +478,14 @@ while running: 409 `idempotency_in_progress`; once done: 409 `idempotency_replay
   by account; without it, creating a key answers 403 `beta_required`.
 - **Prepaid wallet.** Each account has a credit balance, shown in API keys and by `GET /api/v1/wallet` (balance +
   last 50 movements). No online payment during the beta: Bird grants the credits.
-- **Two-step charge.** The estimated worst case is held before the call (402 `insufficient_credits` with `balance`
-  and `estimate` when it exceeds the balance); the real cost is settled after it and the difference refunded, never
-  more than the hold. An error without an answer refunds everything.
-- **Unit and formula**: `credits = ⌈(base + input/1000 × i + output/1000 × o + OCR pages + images) × level⌉`, with
+- **Two-step charge.** The estimated cost is held before the call (402 `insufficient_credits` with `balance` and
+  `estimate` when it exceeds the balance); the real cost is settled after it: the difference is refunded or, when
+  the real cost is above the estimate, the overrun is debited up to the balance (never below 0). An error without
+  an answer refunds everything. A hold left open (server stopped) is refunded in full by `bird_api_gc` after an
+  hour.
+- **Daily cap per key** (`daily_cap`, set by Bird): what the key spent since midnight UTC plus the call's hold;
+  beyond it, 429 `daily_cap`.
+- **Unit and formula**: `credits = ⌈(base + input/1000 × i + output/1000 × o + OCR pages + images + web) × level⌉`, with
   the constants of the French table — **beta pricing, subject to change** — kept in `birds/web/api_pricing.py`
   and published by `/api/v1/me` with `status: "beta"`. Administration SQL one-liners: see the French section.
 

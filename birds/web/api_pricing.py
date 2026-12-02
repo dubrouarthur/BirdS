@@ -99,7 +99,7 @@ def public(lang: str = "fr") -> dict:
         "per_text_page": PER_TEXT_PAGE,
         "web": WEB,
         "level_multiplier": dict(LEVEL),
-        "formula": "ceil((base + in/1000*per_1k_input + out/1000*per_1k_output + ocr_pages + images) * level)",
+        "formula": "ceil((base + in/1000*per_1k_input + out/1000*per_1k_output + ocr_pages + images + web) * level)",
         "status": STATUS,
         "note": NOTE["en" if lang == "en" else "fr"],
     }

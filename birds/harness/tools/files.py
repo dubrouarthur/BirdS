@@ -31,18 +31,56 @@ def _need(module: str, package: str):
         raise ToolError(f"this file type needs the '{package}' package, which is not installed") from None
 
 
-SCANNED_CHARS = 40  # a PDF page with less extractable text than this is treated as a scanned image
+SCANNED_CHARS = 40  # a PDF page with less extractable text than this, and an image on it, is a scanned image
 
 
-def pdf_pages(p: Path) -> list[str]:
-    """The text layer of each page ('' for a scanned page)."""
+class PageText(str):
+    """The text layer of a PDF page, with whether the page draws an image (``has_image``)."""
+
+    has_image: bool = True
+
+
+def _has_image(page) -> bool:
+    """The page draws an image XObject (or a form, which may hold one): a short text layer may then be a scan."""
+    try:
+        xobjects = page.get("/Resources", {}).get_object().get("/XObject")
+        if xobjects is None:
+            return False
+        for ref in xobjects.get_object().values():
+            sub = ref.get_object().get("/Subtype")
+            if sub in ("/Image", "/Form"):
+                return True
+        return False
+    except Exception:  # noqa: BLE001 - when in doubt, the page may be a scan
+        return True
+
+
+def pdf_pages(p: Path, *, max_pages: int | None = None, deadline: float | None = None) -> list[str]:
+    """The text layer of each page ('' for a scanned page), as ``PageText`` (``has_image``). ``max_pages`` /
+    ``deadline`` (time.monotonic()): ValueError beyond them (a crafted PDF must not hold a worker for minutes)."""
     reader = _need("pypdf", "pypdf").PdfReader(str(p))
-    return [(page.extract_text() or "").strip() for page in reader.pages]
+    pages = reader.pages
+    if max_pages is not None and len(pages) > max_pages:
+        raise ValueError(f"more than {max_pages} pages")
+    out = []
+    for page in pages:
+        if deadline is not None and time.monotonic() > deadline:
+            raise ValueError("the PDF takes too long to read")
+        t = PageText((page.extract_text() or "").strip())
+        t.has_image = _has_image(page) if len(t) < SCANNED_CHARS else True
+        out.append(t)
+    return out
+
+
+def is_text_page(text: str) -> bool:
+    """A page read from its text layer: enough text, or a short text with no image on the page (a short invoice
+    page, a cover). Otherwise it is a scan, read as an image."""
+    return bool(text) and (len(text) >= SCANNED_CHARS or not getattr(text, "has_image", True))
 
 
 def pdf_scanned(pages: list[str]) -> list[int]:
     """1-based numbers of the pages that carry (almost) no text: scans or photos to be read as images."""
-    return [i for i, t in enumerate(pages, 1) if len(t) < SCANNED_CHARS]
+    return [i for i, t in enumerate(pages, 1) if not is_text_page(t)]
 
 
 def pdf_sidecar(p: Path) -> Path:
@@ -114,7 +152,7 @@ def _pdf(p: Path, cap: int | None = None) -> str:
     read = json.loads(side.read_text(encoding="utf-8")) if side.is_file() else {}
     parts, unknown = [], []
     for i, text in enumerate(pages, 1):
-        if len(text) >= SCANNED_CHARS:
+        if is_text_page(text):
             parts.append(f"[page {i}]\n{text}")
         elif read.get(str(i)):
             parts.append(f"[page {i}, scanned, read as an image]\n{read[str(i)].strip()}")
