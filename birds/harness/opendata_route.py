@@ -106,6 +106,10 @@ def ground(call, text: str, context: str) -> str:
         from birds.harness.identifier_intents import grounded
 
         return "" if grounded(str(a.get("value", "")), src) else "identifier not in the user's words"
+    if call.tool == "get_brief":  # the morning brief (brief_intents.py): a town only when the user named it
+        from birds.harness.brief_intents import ground as ground_brief
+
+        return ground_brief(a, src)
     if call.tool == "route_travel":
         for k in ("from", "to"):
             if not _grounded(str(a.get(k, "")), src):
@@ -325,6 +329,10 @@ def veto_reason(call, text: str) -> str:
         from birds.harness.identifier_intents import veto
 
         return veto(t)
+    if call.tool == "get_brief":  # a brief to write, a debrief, a brief on a topic (brief_intents.py)
+        from birds.harness.brief_intents import veto as veto_brief
+
+        return veto_brief(t)
     if O.own_data(call.tool, t):
         return "open data false trigger (own data)"  # even when a parser fires: the card would stand in for it
     fires = any(i.tool == call.tool and i.args for i in O.detect(t))

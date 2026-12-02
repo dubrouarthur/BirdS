@@ -1064,6 +1064,7 @@ class Agent:
                 message=user,
                 attached=attached,
             )
+            ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
             messages = list(history or [])
             if not messages or messages[0]["role"] != "system":
                 messages.insert(0, {"role": "system", "content": system or DEFAULT_SYSTEM[run.lang]})

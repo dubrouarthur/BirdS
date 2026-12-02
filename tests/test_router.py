@@ -48,8 +48,9 @@ def test_catalogue_is_small_static_and_lists_only_available_modules():
         # 985 with the six open-data modules as well, 1 049 with the market module (get_quote, 28/11/2026), 1 143
         # with the scientific grapher (plot_function, 29/11/2026: 3 924 characters), 1 208 with the road routes
         # (route_travel, 30/11/2026: 4 140 characters), 1 296 with the identifier checks (check_identifier, 30/11/2026:
-        # 4 366 characters), 4 398 with the working days between two dates (work_calendar « until »)
-        assert len(t) < 4450
+        # 4 366 characters), 4 398 with the working days between two dates (work_calendar « until »), 4 562 with the
+        # morning brief (get_brief, 02/12/2026)
+        assert len(t) < 4600
         for m in catalog.MODULES:
             assert (f"- {m.name}(" in t) == m.available
     assert "data_analysis(" in catalog.text("fr", R.available_names(Config(workspace=Path("."), allow_python=True)))

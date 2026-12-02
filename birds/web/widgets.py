@@ -212,6 +212,7 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
     for w in out:  # caps of the history: each widget <= 8 KB (a list of places 16 KB), all <= 32 KB
         cap = MAX_LIST_BYTES if w.get("type") == "places" and w.get("mode") == "list" else MAX_WIDGET_BYTES
         cap = MAX_REPORT_BYTES if w.get("type") == "report" else MAX_PLOT_BYTES if w.get("type") == "plot" else cap
+        cap = MAX_PLOT_BYTES if w.get("type") == "brief" else cap  # the morning brief: five sections (≈ 4 kB)
         n = _size(w)
         if n > cap and cap == MAX_LIST_BYTES:
             from birds.harness.tools.places import fit_list

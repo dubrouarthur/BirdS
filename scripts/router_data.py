@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import bench_brief as BR  # noqa: E402
 import bench_finance as FI  # noqa: E402
 import bench_identifier as ID  # noqa: E402
 import bench_opendata as OD  # noqa: E402
@@ -162,6 +163,10 @@ def items() -> list[dict]:
     out += [_item("identifier", q, "no", idt) for q in ID.IDENT_NO]
     out += [_item("identifier_router", q, "yes", idt, {"tool": "check_identifier", "args": a})
             for q, a in ID.IDENT_ROUTER_YES]  # fmt: skip
+    br = ["get_brief"]  # the morning brief (scripts/bench_brief.py)
+    out += [_item("brief", q, "yes", br, {"tool": "get_brief", "args": a}) for q, a in BR.BRIEF_YES]
+    out += [_item("brief", q, "no", br) for q in BR.BRIEF_NO]
+    out += [_item("brief_router", q, "yes", br, {"tool": "get_brief", "args": a}) for q, a in BR.BRIEF_ROUTER_YES]
     # the route look-alikes last: some are a map's ask (« comment aller à la tour Eiffel »), never a route
     out += [_item("route", q, "no", rt) for q in RT.ROUTE_NO]
     for fam, yes, no in (("agent", B.AGENT_YES, B.AGENT_NO), ("office_agent", B.OFFICE_AGENT_YES, B.OFFICE_AGENT_NO),
@@ -264,6 +269,8 @@ def args_ok(call, expect: dict) -> bool:
         return RT.args_match(call.args, want)
     if call.tool == "check_identifier":  # the same identifier, spaces and case aside
         return ID.args_match(call.args, want)
+    if call.tool == "get_brief":  # the day asked, and a town only when the user named one
+        return BR.args_match(call.args, want)
     return all(k in call.args and _same(call.args[k], v) for k, v in want.items())
 
 
@@ -388,7 +395,8 @@ class Imitator:
                     "find_papers": {"query": it["text"].split()[-1]},
                     "find_commune": {"name": it["text"].split()[-1]},
                     "get_quote": {"symbols": "CAC 40"}, "plot_function": {"expr": "x^2"},
-                    "check_identifier": {"value": it["text"]}}.get(tool, {})  # fmt: skip
+                    "check_identifier": {"value": it["text"]},
+                    "get_brief": {"day": "today"}}.get(tool, {})  # fmt: skip
             return json.dumps({"modules": [{"tool": tool, "args": args}], "agent": "auto", "needs_web": False})
         return json.dumps({"modules": [], "agent": "auto", "needs_web": False})  # a missed module
 

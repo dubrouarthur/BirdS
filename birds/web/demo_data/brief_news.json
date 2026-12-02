@@ -1,0 +1,29 @@
+{
+  "_note": "Demo headlines of the morning brief: FICTIONAL, written for the demo (no news source could be recorded), on example.org links; the card labels them « Titres de démonstration ». A live brief shows the search engine's real headlines.",
+  "fr": {
+    "national": [
+      {"title": "Grisaille et fraîcheur : la semaine démarre sous les nuages dans le Centre-Est", "url": "https://example.org/demo/brief/grisaille", "date": "2026-11-23T06:42:00Z"},
+      {"title": "Transports : le point sur le trafic ferroviaire de ce lundi matin", "url": "https://example.org/demo/brief/trafic", "date": "2026-11-23T06:10:00Z"},
+      {"title": "Fêtes de fin d'année : les premiers marchés de Noël ouvrent leurs portes", "url": "https://example.org/demo/brief/marches-noel", "date": "2026-11-23T05:31:00Z"},
+      {"title": "Économie : les indicateurs à suivre cette semaine", "url": "https://example.org/demo/brief/indicateurs", "date": "2026-11-22T19:05:00Z"}
+    ],
+    "local": [
+      {"title": "Les illuminations se préparent avant la Fête des Lumières", "url": "https://example.org/demo/brief/lumieres", "date": "2026-11-23T05:55:00Z"},
+      {"title": "Travaux sur les quais : circulation modifiée toute la semaine", "url": "https://example.org/demo/brief/quais", "date": "2026-11-22T16:20:00Z"},
+      {"title": "Une nouvelle piste cyclable ouvre entre deux arrondissements", "url": "https://example.org/demo/brief/piste", "date": "2026-11-22T11:48:00Z"}
+    ]
+  },
+  "en": {
+    "national": [
+      {"title": "Grey and chilly: the week starts under the clouds in east-central France", "url": "https://example.org/demo/brief/grey", "date": "2026-11-23T06:42:00Z"},
+      {"title": "Transport: where rail traffic stands this Monday morning", "url": "https://example.org/demo/brief/rail", "date": "2026-11-23T06:10:00Z"},
+      {"title": "Holiday season: the first Christmas markets open their doors", "url": "https://example.org/demo/brief/markets", "date": "2026-11-23T05:31:00Z"},
+      {"title": "Economy: the indicators to watch this week", "url": "https://example.org/demo/brief/indicators", "date": "2026-11-22T19:05:00Z"}
+    ],
+    "local": [
+      {"title": "Lights go up ahead of the Festival of Lights", "url": "https://example.org/demo/brief/lights", "date": "2026-11-23T05:55:00Z"},
+      {"title": "Works on the riverbanks: traffic changes all week", "url": "https://example.org/demo/brief/riverbanks", "date": "2026-11-22T16:20:00Z"},
+      {"title": "A new cycle lane opens between two districts", "url": "https://example.org/demo/brief/cycle-lane", "date": "2026-11-22T11:48:00Z"}
+    ]
+  }
+}

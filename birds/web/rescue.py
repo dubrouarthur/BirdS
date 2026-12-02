@@ -140,6 +140,15 @@ def summary_text(widgets: list[dict], lang: str) -> str:
                 temp = f", {s['min']} à {s['max']} °C" if fr else f", {s['min']} to {s['max']} °C"
             label = str(s.get("label") or "").lower()
             out.append((f"Prévisions pour {name} : " if fr else f"Forecast for {name}: ") + f"{label}{temp}.")
+        elif t == "brief":  # the morning brief (birds/harness/tools/opendata/brief.py): its weather line, else the card
+            wx, name = w.get("weather") or {}, (w.get("place") or {}).get("name") or ""
+            where = (f" à {name}" if fr else f" in {name}") if name else ""
+            if wx.get("ok") and wx.get("min") is not None:
+                out.append((f"Voici votre brief du matin{where} : " if fr else f"Here is your morning brief{where}: ")
+                           + f"{str(wx.get('label') or '').lower()}, {wx['min']} "
+                           + (f"à {wx['max']} °C." if fr else f"to {wx['max']} °C."))  # fmt: skip
+            else:
+                out.append("Voici votre brief du matin." if fr else "Here is your morning brief.")
     return " ".join(x for x in out if x)
 
 

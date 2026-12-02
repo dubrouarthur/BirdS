@@ -220,6 +220,8 @@ class ChatRequest:
     # (history tokens, one message's cap) bounded to its context; None: no limit (the hosted deployment)
     reflexion_levels: tuple[str, ...] | None = None
     history_cap: tuple[int, int] | None = None
+    # the morning brief's place (birds/harness/tools/opendata/brief.py): {"name"} or {"lat", "lon"} rounded to ≈ 1 km
+    home: dict | None = None
 
 
 def reflexion_info(request: ChatRequest, run, lang: str) -> dict | None:
@@ -514,7 +516,7 @@ def widget_scenario(text: str) -> str:
     found = [i for i in found if opendata_intents.usable(i, None)]
     if found:
         return {"find_places": "places", "find_company": "company", "convert_currency": "fx",
-                "get_weather": "weather"}.get(found[0].tool, "opendata")  # fmt: skip
+                "get_weather": "weather", "get_brief": "brief"}.get(found[0].tool, "opendata")  # fmt: skip
     ck = clock.detect(text)
     if ck and ck["cities"]:
         return "clock"
@@ -1465,6 +1467,11 @@ class _DemoRun:
         text, titles = opendata_demo.answer(intent.tool, widgets, charts, info, self.lang)
         self.finish(text, sources=self._sources(urls, titles), widgets=[w for w in widgets if w.get("type") != "event"],
                     charts=charts)  # fmt: skip
+
+    def scenario_brief(self) -> None:
+        from . import brief_demo  # the morning brief on recorded answers (birds/web/brief_demo.py)
+
+        brief_demo.run(self)
 
     def scenario_company(self) -> None:
         from birds.harness import intents
@@ -2916,6 +2923,7 @@ class HarnessBackend:
                             if run is None and cplan is not None:
                                 run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
                         if run is None:
+                            agent._home = request.home  # the morning brief's place (tools/opendata/brief.py) only
                             run = agent.run(
                                 user_sent,
                                 history=kept or None,

@@ -27,6 +27,7 @@ from birds.harness.agent import (  # noqa: E402
 from birds.web.widgets import event_widget  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bench_brief  # noqa: E402  (the morning brief: the day's card, never a brief to write)
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
@@ -1178,6 +1179,8 @@ def quick_ok(item) -> bool:
         return _started(q, "chart")
     if key == "map":
         return "find_places" in started
+    if key == "brief":  # the morning brief (scripts/bench_brief.py)
+        return bench_brief.started((q, {"day": "today", "place": "Lyon"}))
     if key == "weather":
         return "get_weather" in started
     if key == "mail":
@@ -1340,6 +1343,19 @@ def plot_cross_no() -> list[str]:
     return out
 
 
+def brief_cross_no() -> list[str]:
+    """Every "no" of the other families, and their own asks (a forecast, a holiday, a quote, a route): no brief."""
+    out = plot_cross_no()
+    seen = set(out)
+    extra = [q if isinstance(q, str) else q[0] for q in WEATHER_YES + bench_route.ROUTE_YES + bench_identifier.IDENT_YES
+             + bench_plot.PLOT_YES + bench_route.ROUTE_NO + bench_identifier.IDENT_NO + bench_plot.PLOT_NO]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
 def bench(name: str, yes: list[str], no: list[str], fn, touched=None) -> tuple[int, int]:
     miss = [q for q in yes if not fn(q)]
     false = [q for q in no if (touched or fn)(q)]
@@ -1434,6 +1450,10 @@ if __name__ == "__main__":
              if q not in bench_route.OTHER_FAMILIES_YES],
             bench_route.touched,
         ),
+        # the morning brief (scripts/bench_brief.py): the day's card, never a brief to write or a topic's summary
+        ("brief", bench_brief.BRIEF_YES, bench_brief.BRIEF_NO, bench_brief.started, bench_brief.touched),
+        # every "no" and every other family's ask (weather, open data, markets, routes): no brief
+        ("brief_cross", [], brief_cross_no(), bench_brief.touched),
     ):
         ok, n = bench(*args)
         total[0] += ok

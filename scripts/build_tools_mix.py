@@ -56,7 +56,7 @@ SOURCE, LICENSE = "bird_tools", "apache-2.0"
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
-          "route_travel", "check_identifier"}
+          "route_travel", "check_identifier", "get_brief"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -1320,6 +1320,47 @@ def identifiers(rng):
         yield tid, "en" if tid.startswith("idne") else "fr", t, None, _lab([], web=False)
 
 
+# ---------------------------------------------------------------- the morning brief (family "brief")
+BR_NEG = [  # (template id, text): a brief to write, a debrief, a brief on a topic, the weather or the news alone
+    ("brn1", "rédige le brief créatif pour l'agence"), ("brn1", "écris un brief client pour la refonte du site"),
+    ("brn1", "prépare le briefing du matin pour mon équipe"), ("brn1", "template de brief design"),
+    ("brn2", "débrief de la réunion d'hier"), ("brn2", "fais-moi un brief sur le dossier Dupont"),
+    ("brn3", "quelles sont les actualités du jour ?"), ("brn3", "revue de presse du matin"),
+    ("brn4", "c'est quoi un brief en publicité ?"), ("brn4", "en bref, que dit ce texte ?"),
+    ("brne1", "write a creative brief for the agency"), ("brne1", "brief me on the Q3 report"),
+    ("brne2", "brief history of the Roman Empire"), ("brne2", "what is a legal brief?"),
+]  # fmt: skip
+
+
+def briefs(rng):
+    fr = (("br1", "fais-moi mon brief du matin"), ("br2", "brief du jour"), ("br3", "mon briefing du matin stp"),
+          ("br4", "le point du matin"), ("br5", "qu'est-ce que je dois savoir ce matin ?"),
+          ("br6", "donne-moi le brief du matin"))  # fmt: skip
+    for tid, t in fr:
+        m = _m("get_brief", day="today")
+        yield tid, "fr", t, None, _lab([m], native=m)
+    for p in TOWNS_FR:
+        tid, t = rng.choice([("br7", f"brief du matin à {p}"), ("br8", f"mon brief du jour pour {p}"),
+                             ("br9", f"fais-moi le point du matin à {p}")])  # fmt: skip
+        m = _m("get_brief", day="today", place=p)
+        yield tid, "fr", t, None, _lab([m], native=m)
+        m = _m("get_brief", day="tomorrow", place=p)
+        yield "br10", "fr", f"mon brief pour demain à {p}", None, _lab([m], native=m)
+    m = _m("get_brief", day="today", markets="yes")
+    yield "br11", "fr", "mon brief du matin avec la bourse", None, _lab([m], native=m)
+    m = _m("get_brief", day="today", markets="no")
+    yield "br12", "fr", "brief du jour sans les marchés", None, _lab([m], native=m)
+    for tid, t in (("bre1", "morning brief"), ("bre2", "give me my daily briefing"), ("bre3", "brief me for today"),
+                   ("bre4", "what do I need to know this morning?")):  # fmt: skip
+        m = _m("get_brief", day="today")
+        yield tid, "en", t, None, _lab([m], native=m)
+    for p in TOWNS_EN:
+        m = _m("get_brief", day="today", place=p)
+        yield "bre5", "en", f"my morning brief in {p}", None, _lab([m], native=m)
+    for tid, t in BR_NEG:
+        yield tid, "en" if tid.startswith("brne") else "fr", t, None, _lab([], web=False)
+
+
 FAMILIES = (
     weather,
     places,
@@ -1340,6 +1381,7 @@ FAMILIES = (
     plot,
     routes,
     identifiers,
+    briefs,
 )
 
 
@@ -1385,7 +1427,7 @@ def check(text: str, history, label: dict) -> bool:
             return False
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
-        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier") and R.veto_reason(R.Call(m["tool"], args),
+        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "brief") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -1423,7 +1465,7 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04}  # fmt: skip
+                "identifiers": 0.04, "briefs": 0.03}  # fmt: skip
 
 
 def _negative(label: dict) -> bool:
