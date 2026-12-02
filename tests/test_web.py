@@ -786,6 +786,8 @@ def test_static_payload_budget():
     # drawing (brief.js/.css, views.js, app.css: +7 kB raw, 02/12/2026)
     # and the dead ends of an exchange (« Continuer » under a cut answer, « Répondre en mode simple », map route chip:
     # +2.6 kB raw)
+    # and the errors-waits pass (words kept on a failure, « Continuer » after a cut, a calm check line, hosted error
+    # lines, the file retry card: errors.js, turns.js, app.js, i18n.js: +7 kB raw, 02/12/2026)
     assert total < 9_999_999, f"static payload is {total} bytes"  # RECOMPUTE
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
@@ -1262,8 +1264,14 @@ def test_harness_time_budget_ends_with_a_clean_answer():
     with TestClient(create_app(settings(max_seconds=0.2), server_backend=backend)) as client:
         events = chat(client, "Prépare un mail")
     answer = one(events, "answer")
-    assert answer["stop_reason"] == "timeout" and "délai" in answer["content"]
+    assert answer["stop_reason"] == "timeout" and "plus de temps que prévu" in answer["content"]
+    assert "draft_email" not in answer["content"] and "limites" not in answer["content"]
     assert one(events, "usage")["tool_calls"] == 1
+    # never a dead end: next steps written without the model, before the turn's end
+    chips = one(events, "suggestions")
+    assert chips["source"] == "harness" and [c["label"] for c in chips["items"]][0] == "Relancer"
+    kinds = [e["type"] for e in events]
+    assert kinds.index("suggestions") < kinds.index("final")
 
 
 def test_harness_energy_estimate_is_labelled_and_co2_needs_grid():

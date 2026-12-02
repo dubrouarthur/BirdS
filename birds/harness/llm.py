@@ -290,6 +290,11 @@ class CompletionsClient:
 
     WAKE_STATUS = (503,)
     WAKE_BACKOFF = (3.0, 5.0, 8.0, 12.0, 15.0)
+    # Waiting for a sleeping endpoint stops once this share of the call's time budget is gone: a model woken at
+    # 200 s of 240 left the turn 40 s for routing, tools and the answer, and it ended out of time. Past this share
+    # the « waking » error goes to the page (calm card, « Me prévenir »), which sends the message again on its own
+    # once the model is up, with a whole new budget.
+    WAKE_SHARE = 0.6
 
     def __init__(
         self,
@@ -452,7 +457,7 @@ class CompletionsClient:
             body = {**body, "max_tokens": max(64, min(int(body.get("max_tokens") or max_tokens), room))}
         if self.stream:
             body.setdefault("stream_options", {"include_usage": True})
-        attempt, conservative = 0, False
+        attempt, conservative, waited = 0, False, 0.0
         while True:
             cutter = _StopCutter(stop, on_token)
             mark = {"start": time.monotonic(), "first": None}
@@ -502,6 +507,11 @@ class CompletionsClient:
                 attempt += 1
                 if deadline is not None and time.monotonic() + wait + 5 > deadline:
                     raise
+                # the wait so far (the real clock, or the waits themselves when ``sleep`` is not a real one)
+                spent = max(time.monotonic() - t0, waited)
+                if deadline is not None and spent + wait > self.WAKE_SHARE * (deadline - t0):
+                    raise
+                waited += wait
                 if deadline is None and attempt > 40:
                     raise
                 if on_status:

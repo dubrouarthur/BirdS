@@ -146,8 +146,8 @@ def _ok_tools(run) -> set[str]:
     return {s.tool for s in run.steps if not s.error and s.decision in ("allow", "confirmed")}
 
 
-FALLBACKS = ("Je n'ai pas pu aboutir", "I could not reach", "Je n'ai pas produit de fichier", "Je me suis mis à tourner",
-             "I started going round")  # fmt: skip
+FALLBACKS = ("Je préfère vous donner", "I'd rather give you", "Le fichier n'est pas encore créé", "Je repars sur une base",
+             "Let me start afresh", "Cette demande mérite", "This request deserves", "J'ai déjà avancé", "Already done:")  # fmt: skip
 
 
 def score(sc: Scenario, run, model) -> dict[str, bool]:
