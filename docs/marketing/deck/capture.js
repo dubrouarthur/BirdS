@@ -1,5 +1,5 @@
-// Records the REAL presentation flow of the demo server with Playwright, at 2× (phone) and 1.5× (laptop) pixel
-// density: the empty chat → a tap on the « Présentation » starter → the request waits in the message box
+// Records the REAL presentation flow of the demo server with Playwright, at 3× (phone) and 2.25× (laptop) pixel
+// density (the camera of promo.html then never enlarges a captured pixel): the empty chat → a tap on the « Présentation » starter → the request waits in the message box
 // (« Fais une présentation sur la tour Eiffel ») → sent → the deck builds in the canvas, slide by slide → a glide
 // through its slides → one change, version 2 → the .pptx download. Nothing is mocked: this is the app's own page on
 // the demo server (scripted demo content, which the deck's cover itself labels « Exemple de démonstration (contenu
@@ -15,7 +15,8 @@
 // The change, per device, is the one the demo really plays on that screen:
 //   - laptop: typed in the message box, « Passe la présentation en thème Nuit » (the demo applies the theme and
 //     answers « Thème appliqué : Nuit. », version 2 in the canvas);
-//   - phone: the canvas sheet's theme swatch « Nuit » (a change made by hand is a version too: « v2 · Thème Nuit »).
+//   - phone: the canvas sheet's theme swatch « Nuit » (a change made by hand is a version too). Picking a swatch
+//     closes the tools; they are opened again so that « v2 · Thème Nuit » is on screen while the caption says so.
 //     On a phone the sheet covers the chat; going back to the chat would show the answer's footer (below).
 //
 // How, and why not recordVideo: same as docs/marketing/brief/capture.js. With deviceScaleFactor > 1, recordVideo
@@ -28,9 +29,11 @@
 // (from « sent » to the end of the answer); in the film each answer lasts exactly that (`real` in the JSON). Every
 // other moment is in real time.
 //
-// Never on screen: the answer's footer (the demo's token and time counter). On the laptop it sits at the bottom of
-// the chat column: the camera of promo.html frames the canvas side while it is there, and the chat is scrolled back
-// up (a reader's gesture) before the camera shows the whole window again. On the phone the sheet covers it.
+// Never on screen: the demo's time and token counters (the live « Bird prend son vol… 1 s » line while it writes,
+// the answer's footer after). On the laptop both sit in the chat column, left: the camera of promo.html moves onto
+// the canvas side as the request is sent, and the chat is scrolled back up (a reader's gesture) before the camera
+// frames the message box. On the phone the film dissolves from the request being sent to the answer's card, framed
+// above the live line, until the sheet covers the chat (see promo.html).
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");
@@ -44,9 +47,9 @@ const ASK = "Passe la présentation en thème Nuit"; // the laptop's change, typ
 
 const SETUPS = {
   // the vertical formats (4:5, 9:16): a phone, 390 × 844 CSS px at 2× (780 × 1688 frames)
-  phone: { viewport: { width: 390, height: 844 }, scale: 2, isMobile: true, slow: 2 },
-  // the 16:9 cut: a laptop window, 1280 × 720 CSS px at 1.5× (1920 × 1080 frames)
-  desktop: { viewport: { width: 1280, height: 720 }, scale: 1.5, isMobile: false, slow: 3 },
+  phone: { viewport: { width: 390, height: 844 }, scale: 3, isMobile: true, slow: 3 },
+  // the 16:9 cut: a laptop window, 1280 × 720 CSS px at 2.25× (2880 × 1620 frames)
+  desktop: { viewport: { width: 1280, height: 720 }, scale: 2.25, isMobile: false, slow: 4 },
 };
 
 /** The flow, once: `shoot` false is the measuring pass (real time, no capture), true the recording. */
@@ -83,10 +86,10 @@ async function flow(name, shoot) {
   const wait = (ms) => page.waitForTimeout(ms * SLOW);
 
   /** A soft tap ring where the finger lands (CSSOM + Web Animations: the app's strict CSP is untouched). */
-  async function tap(locator) {
+  async function tap(locator, ring = true) {
     const box = await locator.boundingBox();
     if (!box) return;
-    if (shoot)
+    if (shoot && ring)
       await page.evaluate(
         ([x, y]) => {
           const d = document.createElement("div");
@@ -202,7 +205,7 @@ async function flow(name, shoot) {
     const open = page.locator(".turn-bird .btn", { hasText: "Ouvrir" }).first();
     await open.waitFor({ timeout: 30000 });
     mark("card");
-    await wait(350);
+    await wait(250);
     await tap(open);
     await open.click();
     await page.waitForSelector("#canvas:not([hidden]) .cv-slide", { timeout: 30000 });
@@ -213,19 +216,25 @@ async function flow(name, shoot) {
   }
   await idle();
   mark("done");
-  await wait(1500); // the finished cover, its picture in
+  if (name === "phone") await wait(1500); // the finished deck
+  else {
+    // the laptop's panel shows the cover while the slides land below it: a first glide down, to the agenda
+    await wait(300);
+    await glide(BODY, await toSlide(1), 900);
+  }
   // through the slides: the key figures, then the timeline and the comparison
   mark("slides");
   await glide(BODY, await toSlide(3), 1100);
-  await wait(1300);
+  await wait(name === "phone" ? 1300 : 1100);
   mark("more");
   await glide(BODY, await toSlide(name === "phone" ? 5 : 4), 1100);
-  await wait(1000);
+  await wait(name === "phone" ? 1000 : 700);
   if (name === "desktop") {
     // the chat back to the top of the answer (the footer below the fold), then the change, typed
     await glide("#scroll", -2000, 700);
     await wait(300);
     mark("ask");
+    await wait(700); // the camera settles on the message box before a letter is typed
     const box = page.locator("#composer-input");
     await tap(box);
     await box.click();
@@ -236,34 +245,34 @@ async function flow(name, shoot) {
     mark("sent2");
     await idle();
     mark("done2");
-    await wait(1400);
+    await wait(1100);
     mark("v2");
     await glide(BODY, await toSlide(3), 900);
-    await wait(1400);
+    await wait(1200);
     mark("export");
     const dl = page.locator('#canvas [data-k="download"]');
     await tap(dl);
     await dl.click();
     await wait(1300); // the formats offered, PowerPoint first
   } else {
-    // the sheet's tools: versions, themes, copy, download
+    // the sheet's tools (versions, themes, copy, download), at the bottom: the camera is there first. The « ⋯ »
+    // button is at the top of the sheet, out of that frame: no ring for it, the tools rising are the cause on screen.
     mark("menu");
+    await wait(700);
     const more = page.locator('#canvas [data-k="more"]');
-    await tap(more);
+    await tap(more, false);
     await more.click();
-    await wait(900);
+    await wait(1300); // the tools, the swatches, held before the tap
     const night = page.locator('#canvas [data-k="theme-night"]');
     await tap(night);
     await night.click();
     mark("theme");
-    await wait(1600); // the whole deck in the new theme
-    mark("v2");
-    await glide(BODY, await toSlide(3), 900);
-    await wait(1100);
-    mark("export");
-    await tap(more);
+    await wait(1100); // the whole deck in the new theme (picking a swatch closes the tools)
+    await tap(more, false);
     await more.click();
-    await wait(1000); // « v2 · Thème Nuit » in the version list
+    mark("v2"); // « v2 · Thème Nuit » in the version list
+    await wait(1800);
+    mark("export");
     const dl = page.locator('#canvas [data-k="download"]');
     await tap(dl);
     await dl.click();

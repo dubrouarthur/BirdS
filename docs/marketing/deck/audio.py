@@ -7,6 +7,8 @@ The « Brief du matin » soundtrack (docs/marketing/brief/audio.py) rearranged f
 brighter key (D major), a slightly quicker harmonic rhythm (Dmaj9, Bm9, Gmaj7(#11), A6sus, 1.8 s each), and a
 soft plucked arpeggio in eighths over the warm pad, like slides falling into place; a light sub, high bell-like
 notes on the caption changes (`ticks`, D major pentatonic), a gentle swell on the title and end cards (`swells`).
+The payoff lifts (`lift`, the PowerPoint caption): the bed rises about 2.5 dB and a soft bell chord opens it; under
+the end card it settles about 3 dB below the body of the film before the fade-out.
 Fades in over 1.0 s, out over the last 2.5 s. Mastered with ffmpeg loudnorm to -16 LUFS integrated, true peak
 <= -1.5 dBTP. Output: 48 kHz stereo 24-bit WAV. Needs numpy.
 """
@@ -161,6 +163,21 @@ def main(cues_path, out):
         a = max(0, int((t0 - 0.6) * SR))
         e = min(n, a + len(s))
         mix[a:e, :] += s[: e - a, None]
+    lift = cues.get("lift")
+    if lift is not None:
+        for m in (86, 90, 93):  # D6 F#6 A6: the chord opens on the payoff
+            b = bell(hz(m), 2.4) * 0.06
+            a = int((lift + 0.03 * (m - 86) / 4) * SR)
+            e = min(n, a + len(b))
+            if a < n:
+                mix[a:e, :] += b[: e - a, None]
+    # dynamics: +2.5 dB from the payoff, -3 dB (below the body) under the end card
+    g = np.ones(n)
+    if lift is not None:
+        g += (10 ** (2.5 / 20) - 1) * np.clip((t - lift) / 0.5, 0, 1)
+    if len(swells) >= 2:
+        g += (10 ** (-3 / 20) - g) * np.clip((t - swells[1] - 0.2) / 1.0, 0, 1)
+    mix *= g[:, None]
     mix *= np.clip(t / 1.0, 0, 1)[:, None] * np.clip((dur - t) / 2.5, 0, 1)[:, None] ** 1.3
     mix /= np.max(np.abs(mix)) + 1e-9
     mix *= 0.7

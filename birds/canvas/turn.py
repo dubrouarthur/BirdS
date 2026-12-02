@@ -641,6 +641,7 @@ class Plan:
     variants: int = 0  # ✦ on a section: this many rewrites to choose from (2), none applied yet
     kit: dict | None = None  # a new page: what the code kit gives it (codekit.Picked.as_dict()), set before writing
     offer: str = ""  # the chart or table the conversation holds, in the document's format (a patch about it)
+    label: str = ""  # the new version's name in the version list (« Thème Nuit »), when ``said`` is a sentence
 
 
 def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attached: bool = False) -> Plan | None:
@@ -704,7 +705,9 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
 
                         name = THEME_NAMES.get(ops[0]["theme"], {}).get(_lang2(lang), ops[0]["theme"])
                         said = said.format(theme=name)
-                    return Plan("direct", kind, aid, doc, ver, None, ops, said)
+                    # the version list names it like a theme picked by hand (« v2 · Thème Nuit »), not by the answer
+                    label = (f"{name} theme" if _lang2(lang) == "en" else f"Thème {name}") if what == "theme" else ""
+                    return Plan("direct", kind, aid, doc, ver, None, ops, said, label=label)
             variants = 2 if target and canvas.get("variants") and kind == "doc" else 0
             if not target and kind in ("deck", "doc"):
                 # « améliore la section 2 », « développe la partie sur le marché »: the edit is aimed at that block
