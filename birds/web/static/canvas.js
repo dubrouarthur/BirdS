@@ -19,6 +19,7 @@ import {
 } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { CANVAS_STRINGS } from "./canvas-i18n.js";
+import { noteHabit } from "./personal.js"; // a deck theme chosen by hand: a click counted, never a word
 import { renderMarkdown } from "./markdown.js";
 import { chartSvg } from "./previews.js";
 import { renderChart } from "./chart.js";
@@ -1259,6 +1260,7 @@ function themeMenu(a, doc, kind) {
             disabled: !!a.draft,
             onclick: () => {
               const inSheet = !!panel?.querySelector(".cv-head.is-more");
+              if (kind === "deck" && now !== name) noteHabit(`theme.deck.${name}`); // « Vos habitudes »
               commit(
                 (d) => {
                   if (d.theme === name) return false;

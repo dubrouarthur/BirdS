@@ -193,6 +193,9 @@ class Settings:
     # birds/web/workspace/crypto.py from the environment, never kept here)
     sync_mode: str = "0"  # BIRD_SYNC
     memory_mode: str = "0"  # BIRD_MEMORY
+    # BIRD_PERSONALIZE (docs/PERSONALIZATION.md): « Votre ton », the « Pourquoi ? » badge, the habit proposals and
+    # the personal recall tools; "owner" (default) the BIRD_ADMIN_EMAILS accounts, "1" everyone, "0" off (kill switch)
+    personalize_mode: str = "owner"
     sync_quota_free: tuple[int, int] = (500, 50_000_000)  # conversations, encrypted bytes (BIRD_SYNC_QUOTA_FREE)
     sync_quota_pro: tuple[int, int] = (5000, 500_000_000)  # BIRD_SYNC_QUOTA_PRO "5000,500000000"
     memory_runs_per_day: int = 2000  # all people together (BIRD_MEMORY_RUNS_PER_DAY)
@@ -429,6 +432,7 @@ class Settings:
             pro_daily_agent=_num(get("BIRD_PRO_DAILY_AGENT"), 100, int, 0),
             sync_mode=_rollout(get("BIRD_SYNC")),
             memory_mode=_rollout(get("BIRD_MEMORY")),
+            personalize_mode=_rollout(get("BIRD_PERSONALIZE") or "owner"),
             sync_quota_free=_pair(get("BIRD_SYNC_QUOTA_FREE"), (500, 50_000_000)),
             sync_quota_pro=_pair(get("BIRD_SYNC_QUOTA_PRO"), (5000, 500_000_000)),
             memory_runs_per_day=_num(get("BIRD_MEMORY_RUNS_PER_DAY"), 2000, int, 0),
@@ -470,11 +474,12 @@ DEFAULT_LAUNCH_HIDE = "2026-12-14T00:00:00+01:00"  # the card is withdrawn from 
 
 
 def _launch(value: str | None) -> float | None:
-    """BIRD_LAUNCH_AT: an ISO 8601 instant with its offset (default: the official opening); « off » or garbage: none."""
+    """BIRD_LAUNCH_AT: an ISO 8601 instant with its offset; unset, « off » or garbage: none. The launch card is off by
+    default (owner decision 02/12/2026: a model that is down says « Bird se réveille », never an opening date)."""
     from datetime import datetime
 
-    raw = (value or DEFAULT_LAUNCH).strip()
-    if raw.lower() in ("off", "0", "none", "no"):
+    raw = (value or "").strip()
+    if not raw or raw.lower() in ("off", "0", "none", "no"):
         return None
     try:
         when = datetime.fromisoformat(raw)

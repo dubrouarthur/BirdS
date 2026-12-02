@@ -161,3 +161,363 @@
   font-weight: 600;
   color: var(--ink);
 }
+
+/* ------------------------------------------------------------ « Votre ton », « Vos habitudes », « Vos données »
+   (personal-ui.js, docs/PERSONALIZATION.md): segmented choices on a grey track, 44 px targets, one column at 360 px */
+.pz-voice {
+  display: grid;
+  gap: 14px;
+}
+.pz-vrow {
+  display: grid;
+  gap: 6px;
+}
+.pz-vlabel {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.pz-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--side);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+.pz-seg-b {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.pz-seg-b:hover {
+  color: var(--ink);
+}
+.pz-seg-b[aria-checked="true"] {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.pz-seg-b:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.pz-prov {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.pz-vtexts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+.pz-vtext input {
+  min-block-size: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font: inherit;
+  color: var(--ink);
+}
+.pz-preview-box {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.pz-preview {
+  margin: 0;
+  white-space: pre-line;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--ink);
+}
+.pz-habits-box > summary {
+  display: flex;
+  align-items: center;
+  min-block-size: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+.pz-habits-box > summary::-webkit-details-marker {
+  display: none;
+}
+.pz-habits-box > summary::after {
+  content: "";
+  inline-size: 8px;
+  block-size: 8px;
+  margin-inline-start: auto;
+  border-inline-end: 1.6px solid var(--muted);
+  border-block-end: 1.6px solid var(--muted);
+  transform: rotate(45deg);
+}
+.pz-habits-box[open] > summary::after {
+  transform: rotate(225deg);
+}
+.pz-sum {
+  margin: 0;
+}
+.pz-habits {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pz-habit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 0;
+  border-block-end: 1px solid var(--line);
+}
+.pz-habit > .btn {
+  margin-inline-start: auto;
+}
+.pz-forget {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+}
+.pz-forget[hidden] {
+  display: none;
+}
+.pz-forget input {
+  min-block-size: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font: inherit;
+}
+.pz-forget-q {
+  margin: 0;
+  font-size: 0.9rem;
+}
+.pz-forget-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pz-j0 .pz-vrow {
+  margin-block: 10px;
+}
+
+/* ------------------------------------------------------------ « Personnalisé · Pourquoi ? » and the proposal row */
+.pz-why-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.pz-why {
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.pz-why .icon {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.pz-why.is-on {
+  color: var(--ink);
+}
+.pz-why-pop {
+  position: absolute;
+  inset-block-end: calc(100% + 6px); /* upward: the last answer sits above the composer */
+  inset-inline-start: 0;
+  z-index: 20;
+  display: grid;
+  gap: 8px;
+  inline-size: min(300px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px var(--scroll-shade);
+}
+.pz-why-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.pz-why-list {
+  margin: 0;
+  padding-inline-start: 18px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.pz-why-acts,
+.pz-pref-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pz-pref {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-block-start: 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  font-size: 0.9rem;
+}
+.pz-pref-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.pz-pref-tag .icon {
+  inline-size: 15px;
+  block-size: 15px;
+}
+.pz-pref-q {
+  flex: 1 1 200px;
+  color: var(--ink);
+}
+.pz-pref .btn,
+.pz-why-pop .btn {
+  min-block-size: 36px;
+}
+@media (pointer: coarse) {
+  .pz-pref .btn,
+  .pz-why-pop .btn {
+    min-block-size: 44px;
+  }
+}
+
+/* ------------------------------------------------------------ the personal recall cards (recall.js) */
+.rc-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.rc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.rc-h {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--ink);
+}
+.rc-lead,
+.rc-scan,
+.rc-done {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.rc-done {
+  color: var(--ink);
+}
+.rc-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rc-hit,
+.rc-note {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: start;
+  gap: 4px 10px;
+  padding: 8px 0;
+  border-block-start: 1px solid var(--line);
+}
+.rc-note {
+  grid-template-columns: 1fr;
+}
+.rc-note.is-forget .rc-title {
+  text-decoration: line-through;
+  text-decoration-color: var(--muted);
+}
+.rc-ic {
+  color: var(--muted);
+  padding-block-start: 2px;
+}
+.rc-text {
+  min-inline-size: 0;
+}
+.rc-title {
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+.rc-meta {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.rc-snip {
+  margin: 4px 0 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.rc-open {
+  min-block-size: 36px;
+}
+.rc-acts,
+.rc-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rc-foot {
+  justify-content: space-between;
+}
+.rc-source {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  flex: 1 1 220px;
+}
+@media (max-width: 480px) {
+  .rc-hit {
+    grid-template-columns: auto 1fr;
+  }
+  .rc-open {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+.ws-note-prov {
+  flex-basis: 100%;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+@media (max-width: 480px) {
+  .pz-seg {
+    inline-size: 100%;
+  }
+  .pz-seg-b {
+    flex: 1 1 auto;
+    padding: 0 10px;
+  }
+}

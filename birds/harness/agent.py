@@ -36,6 +36,7 @@ from birds.harness.config import Config, Context
 from birds.harness.llm import STOP, EndpointError, accepts
 from birds.harness.tools import TOOLS, make_search
 from birds.parse import parse_output
+from birds.recall_schemas import RECALL_NAMES
 from birds.render import prompt as render_prompt
 from birds.sources.identity import DEFAULT_SYSTEM  # same text as docs/PERSONA.md
 from birds.tools import EXTRA_TOOL_NAMES, PRODUCT_TOOLS
@@ -1202,6 +1203,8 @@ class Agent:
         off = set() if self.cfg.allow_python else {"run_python"}
         off |= set() if self.search else {"web_search"}
         off |= set() if getattr(self.cfg, "widgets", True) else set(EXTRA_TOOL_NAMES)
+        # the personal recall tools: only with this person's own recall, bound by the server for this turn
+        off |= set() if getattr(self, "_recall", None) is not None else set(RECALL_NAMES)
         return (set(self.cfg.allowed_tools) - off) | set(getattr(self, "extras", None) or ())
 
     @staticmethod
@@ -1640,6 +1643,7 @@ class Agent:
                 attached=attached,
             )
             ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
+            ctx.recall = getattr(self, "_recall", None)  # the person's own recall (birds/web/workspace/recall.py)
             self._brand = (run.lang, ctx.request)  # the brand guard of what this run streams (brandguard.py)
             # the structured chart the app sends back with a message (followup.previous_chart) is data for the
             # harness, never shown to the model as is
@@ -1658,6 +1662,13 @@ class Agent:
             from birds.harness import opendata_intents
 
             found = opendata_intents.merge(found, req, attached, run.lang) if getattr(cfg, "widgets", True) else found
+            if getattr(self, "_recall", None) is not None and not attached and not any(i.args for i in found):
+                # the personal recall's words: a hint and the fallback when the router is off (recall_intents.py)
+                from birds.harness import intents as _intents
+                from birds.harness import recall_intents
+
+                if (rc := recall_intents.detect(req, run.lang)) is not None:
+                    found = [_intents.Intent(rc.tool, dict(rc.args)), *found]
             # --- end open data
             # « et à Lyon ? », « et en livres ? »: a short follow-up re-asks the previous turn's rich result, read from
             # the memo the server wrote after it (never from the model's text, see followup.py)
@@ -1699,6 +1710,14 @@ class Agent:
                     run.usage.append({**plan.decision.meta["usage"], "kind": "router"})
             found, clock_words = plan.found(found), plan.clock_words(clock_words)
             routed = plan.routed(routed)
+            if plan.active and getattr(self, "_recall", None) is not None and not attached and not any(i.args for i in found):
+                # the personal recall's safety net until the router is fine-tuned on it (docs/PERSONALIZATION.md:
+                # router alone 0.59 on its cases): the router chose no module and the words clearly ask for the
+                # person's own past (recall_intents: hint, known false triggers vetoed); measured, never silent
+                from birds.harness import recall_intents
+
+                if (rc := recall_intents.detect(req, run.lang)) is not None:
+                    found = [intents.Intent(rc.tool, dict(rc.args)), *found]
             # ---- end of the model router hook ------------------------------------------------------------------
             # ---- a change to the chart of the previous answer (birds/harness/chartedit.py): a new version of it
             edit_prev = self._chart_edit(req, history, plan, attached)
@@ -1741,6 +1760,9 @@ class Agent:
             # --- open data: the card answers by itself; a statistics chart is drawn once (no second make_chart)
             own_answer = own_answer or opendata_intents.own(prefill)
             routed |= opendata_intents.withdraw(prefill)
+            if prefill and prefill.tool in RECALL_NAMES:  # the person's own past: never the web for it
+                own_answer = True
+                routed |= {"web_search", "read_page"}
             if second is not None:
                 own_answer = own_answer and (second.tool in ("convert_currency", "get_weather") or opendata_intents.own(second))
                 routed |= opendata_intents.withdraw(second)

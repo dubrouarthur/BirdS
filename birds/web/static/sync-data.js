@@ -3,7 +3,7 @@
 // message: a « copy from this device » when both moved), how the index merges the server's changes, which bodies the
 // browser may drop when its storage is full (the ones safely on the server), and when to ask or to run the memory.
 
-export const SETTINGS_KEYS = ["lang", "theme", "thinking", "reflexion", "custom", "agent", "brief_city", "footprint"];
+export const SETTINGS_KEYS = ["lang", "theme", "thinking", "reflexion", "custom", "agent", "brief_city", "footprint", "voice", "defaults"];
 export const LOCAL_MODES = ["local", "user"]; // Bird local's and one's own endpoint's turns never leave the device
 export const KEEP_FILE_B64 = 400_000; // app.js: larger generated files are not kept, here either
 export const MAX_CONV_BYTES = 3_000_000; // the server's cap on one conversation (JSON)
@@ -178,6 +178,9 @@ export function settingsOut(prefs, extra = {}) {
   if (["auto", "on", "off"].includes(extra.agent)) out.agent = extra.agent;
   if (typeof extra.brief_city === "string" && extra.brief_city) out.brief_city = extra.brief_city.slice(0, 200);
   if (extra.footprint && typeof extra.footprint === "object") out.footprint = extra.footprint;
+  // « Votre ton » and the accepted defaults (docs/PERSONALIZATION.md): typed fields only, the server checks them again
+  if (prefs?.voice && typeof prefs.voice === "object") out.voice = { ...prefs.voice };
+  if (prefs?.defaults && typeof prefs.defaults === "object") out.defaults = { ...prefs.defaults };
   return out;
 }
 
@@ -200,7 +203,7 @@ export function excerptFrom(convs, sinceMs = 0, ctx = {}) {
     if (ctx.owner && conv.own && conv.own !== ctx.owner) continue;
     for (const t of conv.turns || [])
       if (t?.role === "user" && !t.hidden && String(t.content || "").trim())
-        msgs.push({ t: String(t.content).trim(), ts: conv.updated || 0 });
+        msgs.push({ t: String(t.content).trim(), ts: conv.updated || 0, ...(conv.id ? { c: String(conv.id).slice(0, 80) } : {}) });
   }
   msgs.sort((a, b) => b.ts - a.ts);
   const out = [];
@@ -209,7 +212,7 @@ export function excerptFrom(convs, sinceMs = 0, ctx = {}) {
     if (out.length >= MAX_EXCERPT.messages || chars >= MAX_EXCERPT.chars) break;
     const t = m.t.slice(0, MAX_EXCERPT.chars - chars);
     chars += t.length;
-    out.push({ t, ts: m.ts });
+    out.push({ t, ts: m.ts, ...(m.c ? { c: m.c } : {}) }); // c: where it was said (« appris dans … »)
   }
   return out;
 }

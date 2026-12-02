@@ -31,9 +31,36 @@ class Model:
 
     def run(self, request, ctx) -> None:
         n = sum(1 for m in request.messages if m["role"] == "user")
+        last = str(request.messages[-1].get("content") or "")
+        widgets = []
+        if request.personal:  # « Personnalisé · Pourquoi ? » (the real backend: prepare_turn's ``applied``)
+            from birds.harness import personal
+
+            applied = personal.applied(request.personal, "fr")
+            if applied["voice"] or applied["n_notes"] or applied["hints"]:
+                ctx.emit({"type": "personal", "applied": applied, "tokens": 60})
+        if request.recall is not None and "retrouve" in last.lower():  # the recall card, from the real search
+            from types import SimpleNamespace
+
+            from birds.harness.tools import TOOLS
+
+            c = SimpleNamespace(recall=request.recall, lang="fr", step_info=None, sources=[])
+            TOOLS["recall"]({"query": last.lower().split(" sur ", 1)[-1].strip(" ?")}, c)
+            widgets.append(c.step_info["widget"])
+        if request.recall is not None and last.lower().startswith("oublie que"):
+            from types import SimpleNamespace
+
+            from birds.harness.tools import TOOLS
+
+            c = SimpleNamespace(recall=request.recall, lang="fr", step_info=None, sources=[])
+            TOOLS["memory_forget"]({"query": last[len("oublie que"):]}, c)
+            widgets.append(c.step_info["widget"])
         ctx.emit({"type": "answer", "content": f"Réponse {n} : bien reçu.", "sources": [], "files": [],
-                  "draft_email": None})  # fmt: skip
+                  "draft_email": None, "widgets": widgets})  # fmt: skip
         ctx.emit(usage_event(model=self.model, thinking=False, prompt_tokens=20, completion_tokens=6))
+        if getattr(request, "pref_candidate", ""):  # the model keeps the proposal among its next steps
+            ctx.emit({"type": "suggestions", "items": [{"label": "Un exemple", "prompt": "Donne un exemple"}],
+                      "source": "model", "pref": request.pref_candidate})  # fmt: skip
 
 
 def workspace(app) -> None:
@@ -80,6 +107,7 @@ def main() -> None:
     ap.add_argument("--email", choices=("auto", "on", "off"), default="auto", help="the emailed code next to SSO")
     ap.add_argument("--workspace", action="store_true", help="the synced workspace and the memory (docs/SYNC.md)")
     ap.add_argument("--api", action="store_true", help="the Bird API beta: « Clés API » in Réglages")
+    ap.add_argument("--personalize", action="store_true", help="BIRD_PERSONALIZE=1 (docs/PERSONALIZATION.md)")
     args = ap.parse_args()
     s = Settings(demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=b"e2e-account-key-" * 3,
                  anon_daily_messages=args.messages, anon_daily_agent=args.agent, supabase_url=URL,
@@ -87,10 +115,12 @@ def main() -> None:
                  user_daily_agent=10, local_beta=args.beta,
                  sso_providers=tuple(p.strip() for p in args.sso.split(",") if p.strip()),
                  auth_email={"auto": None, "on": True, "off": False}[args.email],
-                 api_enabled=args.api, api_key_pepper="e2e-pepper" if args.api else None)  # fmt: skip
+                 api_enabled=args.api, api_key_pepper="e2e-pepper" if args.api else None,
+                 personalize_mode="1" if args.personalize else "0")  # fmt: skip
     app = create_app(s, server_backend=Model())
     if args.workspace:
         workspace(app)
+        app.state.workspace.personalize_mode = "1" if args.personalize else "0"
     fake = FakeSupabase(fixed_code="123456")
     app.state.accounts.auth._client = fake.client()
     for window in [*app.state.accounts.windows.values(), *app.state.sso.windows.values()]:  # all from 127.0.0.1

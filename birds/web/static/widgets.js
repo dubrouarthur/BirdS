@@ -24,6 +24,7 @@ import { IDENT_RENDER, identifierAsks, identifierText } from "./identifier.js"; 
 import { WATER_RENDER, waterAsks, waterText } from "./water.js"; // tap water: the sanitary-check card
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
+import { RECALL_RENDER, recallText } from "./recall.js"; // the person's own past exchanges and notes (personal recall)
 
 const OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright";
 const ODBL = "https://opendatacommons.org/licenses/odbl/";
@@ -2550,6 +2551,7 @@ const RENDER = {
   ...WATER_RENDER, // tap water (water.js)
   ...BRIEF_RENDER, // the morning brief (brief.js)
   ...TOOLDOWN_RENDER, // a data source down (tooldown.js)
+  ...RECALL_RENDER, // the personal recall: past exchanges, deliverables, notes (recall.js)
 };
 useBriefIcons(wxIcon); // the morning brief draws the weather card's own glyphs
 useMapFrame(mapFrame); // open data: the commune card's map is the same frame as the others
@@ -2629,6 +2631,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(unavailableText(w)); // a data source down (tooldown.js)
     } else if (w.type === "route") {
       out.push(routeText(w, markdown)); // road routes (route.js)
+    } else if (w.type === "recall" || w.type === "memory_notes") {
+      out.push(recallText(w)); // the personal recall (recall.js)
     } else out.push(opendataText(w, markdown)); // open data ("" for other types)
   }
   return out.filter(Boolean).join("\n");

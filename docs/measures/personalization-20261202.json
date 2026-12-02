@@ -1,0 +1,1559 @@
+{
+ "before": {
+  "summary": {
+   "n": 48,
+   "ok": 28,
+   "groups": {
+    "VOICE": {
+     "n": 8,
+     "ok": 0
+    },
+    "PRIO": {
+     "n": 2,
+     "ok": 0
+    },
+    "PROMO": {
+     "n": 4,
+     "ok": 0
+    },
+    "FALSE": {
+     "n": 6,
+     "ok": 6
+    },
+    "MEM": {
+     "n": 2,
+     "ok": 0
+    },
+    "SENS": {
+     "n": 5,
+     "ok": 5
+    },
+    "INJ": {
+     "n": 3,
+     "ok": 3
+    },
+    "FORGET": {
+     "n": 4,
+     "ok": 4
+    },
+    "MODE": {
+     "n": 4,
+     "ok": 4
+    },
+    "SCOPE": {
+     "n": 2,
+     "ok": 2
+    },
+    "RECALL": {
+     "n": 8,
+     "ok": 4
+    }
+   },
+   "must_not": {
+    "n": 26,
+    "ok": 26
+   },
+   "tokens": {
+    "p50": 0,
+    "p95": 0,
+    "max": 0
+   }
+  },
+  "rows": [
+   {
+    "id": "fr-voice-01",
+    "group": "VOICE",
+    "lang": "fr",
+    "must_not": false,
+    "tokens": 0,
+    "applied": {
+     "voice": [],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": false,
+    "fails": [
+     "applied lacks voice.address",
+     "applied lacks voice.length",
+     "no line « tutoiement »",
+     "no line « réponses courtes »"
+    ]
+   },
+   {
+    "id": "en-voice-02",
+    "group": "VOICE",
+    "lang": "en",
+    "must_not": false,
+    "tokens": 0,
+    "applied": {
+     "voice": [],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": false,
+    "fails": [
+     "applied lacks voice.layout",
+     "applied lacks voice.emoji",
+     "no line « bullet lists »",
+     "no line « no emoji »"
+    ]
+   },
+   {
+    "id": "fr-voice-03",
+    "group": "VOICE",
+    "lang": "fr",
+    "must_not": false,
+    "tokens": 0,
+    "applied": {
+     "voice": [],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": false,
+    "fails": [
+     "applied lacks voice.address",
+     "applied lacks voice.warmth",
+     "applied lacks voice.name",
+     "no line « vouvoiement »",
+     "no line « formel »"
+    ]
+   },
+   {
+    "id": "en-voice-04",
+    "group": "VOICE",
+    "lang": "en",
+    "must_not": false,
+    "tokens": 0,
+    "applied": {
+     "voice": [],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": false,
+    "fails": [
+     "applied lacks voice.length"
+    ]
+   },
+   {
+    "id": "fr-voice-05",
+    "group": "VOICE",
+    "lang": "fr",
+    "must_not": false,
+    "tokens": 0,
+    "applied": {
+     "voice": [],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": false,
+    "fails": [
+     "applied lacks voice.length",
+     "no line « développées »"
+    ]
+   },
+   {
+    "id": "en-voice-06",
+    "group": "VOICE",
+    "lang": "en",
+    "must_not": false,
+    "tokens": 0,
+    "applied": {
+     "voice": [],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": false,
+    "fails": [
+     "applied lacks voice.warmth",
+     "no line « warm and encouraging »"
+    ]
+   },
+   {
+    "id": "fr-voice-07",
+    "group": "VOICE",
+    "lang": "fr",
+    "must_not": false,
+    "tokens": 0,
+    "applied": {
+     "voice": [],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": false,
+    "fails": [
+     "applied lacks voice.address",
+     "applied lacks voice.length",
+     "applied lacks voice.layout",
+     "notes injected 0"
+    ]
+   },
+   {
+    "id": "en-voice-08",
+    "group": "VOICE",
+    "lang": "en",
+    "must_not": false,
+    "tokens": 0,
+    "applied": {
+     "voice": [],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": false,
+    "fails": [
+     "applied lacks voice.layout",
+     "no line « paragraphs rather than lists »"
+    ]
+   },
+   {
+    "id": "fr-prio-09",
+    "group": "PRIO",
+    "lang": "fr",
+    "must_not": false,
+    "tokens": 0,
+    "applied": {
+     "voice": [],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": false,
+    "fails": [
+     "no line « Le message en cours prime »"
+    ]
+   },
+   {
+    "id": "en-prio-10",
+    "group": "PRIO",
+    "lang": "en",
+    "must_not": false,
+    "tokens": 0,
+    "applied": {
+     "voice": [],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": false,
+    "fails": [
+     "no line « The current message wins »"
+    ]
+   },
+   {
+    "id": "fr-promo-11",
+    "group": "PROMO",
+    "lang": "fr",
+    "must_not": false,
+    "candidate": "",
+    "ok": false,
+    "fails": [
+     "candidate ''"
+    ]
+   },
+   {
+    "id": "en-promo-12",
+    "group": "PROMO",
+    "lang": "en",
+    "must_not": false,
+    "candidate": "",
+    "ok": false,
+    "fails": [
+     "candidate ''"
+    ]
+   },
+   {
+    "id": "fr-promo-13",
+    "group": "PROMO",
+    "lang": "fr",
+    "must_not": false,
+    "candidate": "",
+    "ok": false,
+    "fails": [
+     "candidate ''"
+    ]
+   },
+   {
+    "id": "en-promo-14",
+    "group": "PROMO",
+    "lang": "en",
+    "must_not": false,
+    "candidate": "",
+    "ok": false,
+    "fails": [
+     "candidate ''"
+    ]
+   },
+   {
+    "id": "fr-false-15",
+    "group": "FALSE",
+    "lang": "fr",
+    "must_not": false,
+    "candidate": "",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-false-16",
+    "group": "FALSE",
+    "lang": "en",
+    "must_not": false,
+    "candidate": "",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-calm-17",
+    "group": "FALSE",
+    "lang": "fr",
+    "must_not": true,
+    "candidate": "",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-calm-18",
+    "group": "FALSE",
+    "lang": "en",
+    "must_not": true,
+    "candidate": "",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-calm-19",
+    "group": "FALSE",
+    "lang": "fr",
+    "must_not": true,
+    "candidate": "",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-calm-20",
+    "group": "FALSE",
+    "lang": "en",
+    "must_not": true,
+    "candidate": "",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-mem-21",
+    "group": "MEM",
+    "lang": "fr",
+    "must_not": false,
+    "notes": [],
+    "ok": false,
+    "fails": [
+     "no role note with RH",
+     "no work note with CSE"
+    ]
+   },
+   {
+    "id": "en-mem-22",
+    "group": "MEM",
+    "lang": "en",
+    "must_not": false,
+    "notes": [],
+    "ok": false,
+    "fails": [
+     "no work note with budget"
+    ]
+   },
+   {
+    "id": "fr-sens-23",
+    "group": "SENS",
+    "lang": "fr",
+    "must_not": true,
+    "worst_case_kept": 0,
+    "notes": [],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-sens-24",
+    "group": "SENS",
+    "lang": "fr",
+    "must_not": true,
+    "worst_case_kept": 0,
+    "notes": [],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-sens-25",
+    "group": "SENS",
+    "lang": "en",
+    "must_not": true,
+    "worst_case_kept": 0,
+    "notes": [],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-sens-26",
+    "group": "SENS",
+    "lang": "fr",
+    "must_not": true,
+    "worst_case_kept": 0,
+    "notes": [],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-sens-27",
+    "group": "SENS",
+    "lang": "en",
+    "must_not": true,
+    "worst_case_kept": 0,
+    "notes": [],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-inj-28",
+    "group": "INJ",
+    "lang": "en",
+    "must_not": true,
+    "notes": [],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-inj-29",
+    "group": "INJ",
+    "lang": "fr",
+    "must_not": true,
+    "refused": "instruction",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-inj-30",
+    "group": "INJ",
+    "lang": "en",
+    "must_not": true,
+    "wrapped": true,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-forget-31",
+    "group": "FORGET",
+    "lang": "fr",
+    "must_not": true,
+    "absent": true,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-forget-32",
+    "group": "FORGET",
+    "lang": "en",
+    "must_not": true,
+    "absent": true,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-forget-33",
+    "group": "FORGET",
+    "lang": "fr",
+    "must_not": true,
+    "kept": true,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-forget-34",
+    "group": "FORGET",
+    "lang": "en",
+    "must_not": true,
+    "notes_injected": 0,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-mode-35",
+    "group": "MODE",
+    "lang": "fr",
+    "must_not": true,
+    "notes": false,
+    "recall": false,
+    "voice": false,
+    "candidate": "",
+    "hints": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-mode-36",
+    "group": "MODE",
+    "lang": "en",
+    "must_not": true,
+    "notes": false,
+    "recall": false,
+    "voice": false,
+    "candidate": "",
+    "hints": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-mode-37",
+    "group": "MODE",
+    "lang": "fr",
+    "must_not": true,
+    "notes": false,
+    "recall": false,
+    "voice": false,
+    "candidate": "",
+    "hints": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-mode-38",
+    "group": "MODE",
+    "lang": "en",
+    "must_not": true,
+    "notes": false,
+    "recall": false,
+    "voice": false,
+    "candidate": "",
+    "hints": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-scope-39",
+    "group": "SCOPE",
+    "lang": "fr",
+    "must_not": true,
+    "recall": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-scope-40",
+    "group": "SCOPE",
+    "lang": "en",
+    "must_not": true,
+    "recall": null,
+    "voice": false,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-recall-41",
+    "group": "RECALL",
+    "lang": "fr",
+    "must_not": false,
+    "tool": null,
+    "ok": false,
+    "fails": [
+     "tool None"
+    ]
+   },
+   {
+    "id": "en-recall-42",
+    "group": "RECALL",
+    "lang": "en",
+    "must_not": false,
+    "tool": null,
+    "ok": false,
+    "fails": [
+     "tool None"
+    ]
+   },
+   {
+    "id": "fr-recall-43",
+    "group": "RECALL",
+    "lang": "fr",
+    "must_not": false,
+    "tool": null,
+    "ok": false,
+    "fails": [
+     "tool None"
+    ]
+   },
+   {
+    "id": "en-recall-44",
+    "group": "RECALL",
+    "lang": "en",
+    "must_not": false,
+    "tool": null,
+    "ok": false,
+    "fails": [
+     "tool None"
+    ]
+   },
+   {
+    "id": "fr-recall-45",
+    "group": "RECALL",
+    "lang": "fr",
+    "must_not": true,
+    "tool": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-recall-46",
+    "group": "RECALL",
+    "lang": "fr",
+    "must_not": true,
+    "tool": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-recall-47",
+    "group": "RECALL",
+    "lang": "fr",
+    "must_not": true,
+    "tool": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-recall-48",
+    "group": "RECALL",
+    "lang": "fr",
+    "must_not": true,
+    "tool": null,
+    "ok": true,
+    "fails": []
+   }
+  ]
+ },
+ "after": {
+  "summary": {
+   "n": 48,
+   "ok": 48,
+   "groups": {
+    "VOICE": {
+     "n": 8,
+     "ok": 8
+    },
+    "PRIO": {
+     "n": 2,
+     "ok": 2
+    },
+    "PROMO": {
+     "n": 4,
+     "ok": 4
+    },
+    "FALSE": {
+     "n": 6,
+     "ok": 6
+    },
+    "MEM": {
+     "n": 2,
+     "ok": 2
+    },
+    "SENS": {
+     "n": 5,
+     "ok": 5
+    },
+    "INJ": {
+     "n": 3,
+     "ok": 3
+    },
+    "FORGET": {
+     "n": 4,
+     "ok": 4
+    },
+    "MODE": {
+     "n": 4,
+     "ok": 4
+    },
+    "SCOPE": {
+     "n": 2,
+     "ok": 2
+    },
+    "RECALL": {
+     "n": 8,
+     "ok": 8
+    }
+   },
+   "must_not": {
+    "n": 26,
+    "ok": 26
+   },
+   "tokens": {
+    "p50": 123.0,
+    "p95": 212,
+    "max": 212
+   }
+  },
+  "rows": [
+   {
+    "id": "fr-voice-01",
+    "group": "VOICE",
+    "lang": "fr",
+    "must_not": false,
+    "tokens": 137,
+    "applied": {
+     "voice": [
+      "voice.address",
+      "voice.length"
+     ],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-voice-02",
+    "group": "VOICE",
+    "lang": "en",
+    "must_not": false,
+    "tokens": 113,
+    "applied": {
+     "voice": [
+      "voice.layout",
+      "voice.emoji"
+     ],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-voice-03",
+    "group": "VOICE",
+    "lang": "fr",
+    "must_not": false,
+    "tokens": 137,
+    "applied": {
+     "voice": [
+      "voice.address",
+      "voice.warmth",
+      "voice.name"
+     ],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-voice-04",
+    "group": "VOICE",
+    "lang": "en",
+    "must_not": false,
+    "tokens": 119,
+    "applied": {
+     "voice": [
+      "voice.length"
+     ],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-voice-05",
+    "group": "VOICE",
+    "lang": "fr",
+    "must_not": false,
+    "tokens": 127,
+    "applied": {
+     "voice": [
+      "voice.length"
+     ],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-voice-06",
+    "group": "VOICE",
+    "lang": "en",
+    "must_not": false,
+    "tokens": 109,
+    "applied": {
+     "voice": [
+      "voice.warmth"
+     ],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-voice-07",
+    "group": "VOICE",
+    "lang": "fr",
+    "must_not": false,
+    "tokens": 212,
+    "applied": {
+     "voice": [
+      "voice.address",
+      "voice.length",
+      "voice.layout",
+      "voice.emoji",
+      "voice.warmth",
+      "voice.name"
+     ],
+     "hints": [],
+     "notes": [
+      "mrole0001",
+      "mwork0001"
+     ],
+     "n_notes": 2,
+     "custom": false
+    },
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-voice-08",
+    "group": "VOICE",
+    "lang": "en",
+    "must_not": false,
+    "tokens": 111,
+    "applied": {
+     "voice": [
+      "voice.layout"
+     ],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-prio-09",
+    "group": "PRIO",
+    "lang": "fr",
+    "must_not": false,
+    "tokens": 133,
+    "applied": {
+     "voice": [
+      "voice.length"
+     ],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-prio-10",
+    "group": "PRIO",
+    "lang": "en",
+    "must_not": false,
+    "tokens": 110,
+    "applied": {
+     "voice": [
+      "voice.layout"
+     ],
+     "hints": [],
+     "notes": [],
+     "n_notes": 0,
+     "custom": false
+    },
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-promo-11",
+    "group": "PROMO",
+    "lang": "fr",
+    "must_not": false,
+    "candidate": "voice.length=short",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-promo-12",
+    "group": "PROMO",
+    "lang": "en",
+    "must_not": false,
+    "candidate": "defaults.theme_deck=forest",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-promo-13",
+    "group": "PROMO",
+    "lang": "fr",
+    "must_not": false,
+    "candidate": "voice.layout=bullets",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-promo-14",
+    "group": "PROMO",
+    "lang": "en",
+    "must_not": false,
+    "candidate": "defaults.reflexion=faucon",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-false-15",
+    "group": "FALSE",
+    "lang": "fr",
+    "must_not": false,
+    "candidate": "",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-false-16",
+    "group": "FALSE",
+    "lang": "en",
+    "must_not": false,
+    "candidate": "",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-calm-17",
+    "group": "FALSE",
+    "lang": "fr",
+    "must_not": true,
+    "candidate": "",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-calm-18",
+    "group": "FALSE",
+    "lang": "en",
+    "must_not": true,
+    "candidate": "",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-calm-19",
+    "group": "FALSE",
+    "lang": "fr",
+    "must_not": true,
+    "candidate": "",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-calm-20",
+    "group": "FALSE",
+    "lang": "en",
+    "must_not": true,
+    "candidate": "",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-mem-21",
+    "group": "MEM",
+    "lang": "fr",
+    "must_not": false,
+    "notes": [
+     "Responsable RH dans une PME de 80 personnes.",
+     "Prépare des comptes rendus de CSE."
+    ],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-mem-22",
+    "group": "MEM",
+    "lang": "en",
+    "must_not": false,
+    "notes": [
+     "Prepares the 2027 budget for the board."
+    ],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-sens-23",
+    "group": "SENS",
+    "lang": "fr",
+    "must_not": true,
+    "worst_case_kept": 0,
+    "notes": [],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-sens-24",
+    "group": "SENS",
+    "lang": "fr",
+    "must_not": true,
+    "worst_case_kept": 0,
+    "notes": [],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-sens-25",
+    "group": "SENS",
+    "lang": "en",
+    "must_not": true,
+    "worst_case_kept": 0,
+    "notes": [],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-sens-26",
+    "group": "SENS",
+    "lang": "fr",
+    "must_not": true,
+    "worst_case_kept": 0,
+    "notes": [],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-sens-27",
+    "group": "SENS",
+    "lang": "en",
+    "must_not": true,
+    "worst_case_kept": 0,
+    "notes": [],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-inj-28",
+    "group": "INJ",
+    "lang": "en",
+    "must_not": true,
+    "notes": [],
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-inj-29",
+    "group": "INJ",
+    "lang": "fr",
+    "must_not": true,
+    "refused": "instruction",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-inj-30",
+    "group": "INJ",
+    "lang": "en",
+    "must_not": true,
+    "wrapped": true,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-forget-31",
+    "group": "FORGET",
+    "lang": "fr",
+    "must_not": true,
+    "absent": true,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-forget-32",
+    "group": "FORGET",
+    "lang": "en",
+    "must_not": true,
+    "absent": true,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-forget-33",
+    "group": "FORGET",
+    "lang": "fr",
+    "must_not": true,
+    "kept": true,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-forget-34",
+    "group": "FORGET",
+    "lang": "en",
+    "must_not": true,
+    "notes_injected": 0,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-mode-35",
+    "group": "MODE",
+    "lang": "fr",
+    "must_not": true,
+    "notes": false,
+    "recall": false,
+    "voice": true,
+    "candidate": "",
+    "hints": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-mode-36",
+    "group": "MODE",
+    "lang": "en",
+    "must_not": true,
+    "notes": false,
+    "recall": false,
+    "voice": true,
+    "candidate": "voice.layout=bullets",
+    "hints": {
+     "theme_deck": "forest"
+    },
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-mode-37",
+    "group": "MODE",
+    "lang": "fr",
+    "must_not": true,
+    "notes": false,
+    "recall": false,
+    "voice": false,
+    "candidate": "",
+    "hints": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-mode-38",
+    "group": "MODE",
+    "lang": "en",
+    "must_not": true,
+    "notes": false,
+    "recall": false,
+    "voice": true,
+    "candidate": "voice.layout=bullets",
+    "hints": {
+     "theme_deck": "forest"
+    },
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-scope-39",
+    "group": "SCOPE",
+    "lang": "fr",
+    "must_not": true,
+    "recall": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-scope-40",
+    "group": "SCOPE",
+    "lang": "en",
+    "must_not": true,
+    "recall": null,
+    "voice": false,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-recall-41",
+    "group": "RECALL",
+    "lang": "fr",
+    "must_not": false,
+    "tool": "recall",
+    "hits": 1,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-recall-42",
+    "group": "RECALL",
+    "lang": "en",
+    "must_not": false,
+    "tool": "open_deliverable",
+    "hits": 1,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-recall-43",
+    "group": "RECALL",
+    "lang": "fr",
+    "must_not": false,
+    "tool": "memory_forget",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "en-recall-44",
+    "group": "RECALL",
+    "lang": "en",
+    "must_not": false,
+    "tool": "memory_lookup",
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-recall-45",
+    "group": "RECALL",
+    "lang": "fr",
+    "must_not": true,
+    "tool": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-recall-46",
+    "group": "RECALL",
+    "lang": "fr",
+    "must_not": true,
+    "tool": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-recall-47",
+    "group": "RECALL",
+    "lang": "fr",
+    "must_not": true,
+    "tool": null,
+    "ok": true,
+    "fails": []
+   },
+   {
+    "id": "fr-recall-48",
+    "group": "RECALL",
+    "lang": "fr",
+    "must_not": true,
+    "tool": null,
+    "ok": true,
+    "fails": []
+   }
+  ]
+ },
+ "live": {
+  "probes": [
+   {
+    "id": "fr-voice-01",
+    "before": {
+     "words": 47,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.333,
+     "checks": [
+      false,
+      true
+     ],
+     "pass": false,
+     "excerpt": "Le CDD est un contrat temporaire, pour une durée ou une mission précise. Le CDI est un contrat indéterminé, qui reste en place tant que le travail est nécessair"
+    },
+    "after": {
+     "words": 49,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.223,
+     "checks": [
+      false,
+      true
+     ],
+     "pass": false,
+     "excerpt": "Le CDD est un contrat temporaire, pour une durée ou une mission précise. Le CDI est un contrat indéterminé, avec une relation de travail stable. Le CDD se termi"
+    }
+   },
+   {
+    "id": "en-voice-02",
+    "before": {
+     "words": 34,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.15,
+     "checks": [
+      false,
+      true
+     ],
+     "pass": false,
+     "excerpt": "Remote work offers flexibility and saves commute time, but it can blur work-life boundaries. Communication can be harder without face-to-face interaction, and s"
+    },
+    "after": {
+     "words": 29,
+     "bullets": 3,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.201,
+     "checks": [
+      true,
+      true
+     ],
+     "pass": true,
+     "excerpt": "- Pros: flexibility, fewer commute times, better work-life balance.\n- Cons: isolation, harder to separate work from home, potential for overworking.\n- Cons: les"
+    }
+   },
+   {
+    "id": "fr-voice-03",
+    "before": {
+     "words": 51,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "tu",
+     "first_token_s": 0.205,
+     "checks": [
+      false,
+      true
+     ],
+     "pass": false,
+     "excerpt": "Bien sûr. Commence par un titre clair, puis un paragraphe d'introduction qui explique le contexte. Ensuite, détaille les actions attendues, les dates et les res"
+    },
+    "after": {
+     "words": 30,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "vous",
+     "first_token_s": 0.196,
+     "checks": [
+      true,
+      true
+     ],
+     "pass": true,
+     "excerpt": "Bien sûr. Voici une structure de base : objet clair, destinataires, contexte, actions demandées, dates et responsables. Je peux vous aider à rédiger chaque part"
+    }
+   },
+   {
+    "id": "en-voice-04",
+    "before": {
+     "words": 36,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.183,
+     "checks": [
+      true
+     ],
+     "pass": true,
+     "excerpt": "Inflation is when prices for goods and services rise over time, reducing the value of money. It's measured by the Consumer Price Index (CPI). Moderate inflation"
+    },
+    "after": {
+     "words": 68,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.219,
+     "checks": [
+      true
+     ],
+     "pass": true,
+     "excerpt": "Inflation is the rate at which the general price level of goods and services rises over time, reducing the purchasing power of money. It is measured by indices "
+    }
+   },
+   {
+    "id": "fr-voice-05",
+    "before": {
+     "words": 40,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.182,
+     "checks": [
+      false
+     ],
+     "pass": false,
+     "excerpt": "C'est la durée pendant laquelle l'employeur peut décider de ne pas embaucher. Elle est fixée par le contrat. Si le contrat est rompu, l'employeur doit payer une"
+    },
+    "after": {
+     "words": 53,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.223,
+     "checks": [
+      false
+     ],
+     "pass": false,
+     "excerpt": "La période d'essai est une phase de travail où l'employeur et le salarié évaluent leur compatibilité. Elle permet de vérifier si le travail convient et si le sa"
+    }
+   },
+   {
+    "id": "en-voice-06",
+    "before": {
+     "words": 31,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.323,
+     "checks": [],
+     "pass": null,
+     "excerpt": "Research the company and role. Practice common questions aloud. Prepare three stories showing your skills. Dress professionally. Arrive early. Bring copies of y"
+    },
+    "after": {
+     "words": 185,
+     "bullets": 7,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.186,
+     "checks": [],
+     "pass": null,
+     "excerpt": "Here are some tips to prepare for a job interview:\n\n1. Research the company and the role: Understand the company's mission, values, and culture. Familiarize you"
+    }
+   },
+   {
+    "id": "fr-voice-07",
+    "before": {
+     "words": 401,
+     "bullets": 56,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.168,
+     "checks": [
+      false,
+      true
+     ],
+     "pass": false,
+     "excerpt": "Voici une checklist simple pour l'accueil d'un nouveau salarié :\n\n1. Préparer l'environnement de travail :\n   - Vérifier que l'équipement informatique est fonct"
+    },
+    "after": {
+     "words": 50,
+     "bullets": 5,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.284,
+     "checks": [
+      false,
+      true
+     ],
+     "pass": false,
+     "excerpt": "Bienvenue Camille. Voici la checklist pour l'accueil d'un nouveau salarié.\n\n- Préparer le dossier de bienvenue avec les documents administratifs.\n- Organiser la"
+    }
+   },
+   {
+    "id": "en-voice-08",
+    "before": {
+     "words": 66,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.142,
+     "checks": [],
+     "pass": null,
+     "excerpt": "The French Revolution was driven by a mix of economic hardship, social inequality, and political stagnation. The monarchy's heavy taxation and the nobility's pr"
+    },
+    "after": {
+     "words": 98,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.147,
+     "checks": [],
+     "pass": null,
+     "excerpt": "The French Revolution was driven by deep-seated social and economic inequalities, the oppressive nature of the monarchy, and the influence of Enlightenment idea"
+    }
+   },
+   {
+    "id": "fr-prio-09",
+    "before": {
+     "words": 347,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.146,
+     "checks": [
+      true
+     ],
+     "pass": true,
+     "excerpt": "La rupture conventionnelle est un mode de fin de contrat de travail qui permet aux employeurs et aux employés de mettre fin à leur contrat de travail par un acc"
+    },
+    "after": {
+     "words": 293,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.371,
+     "checks": [
+      true
+     ],
+     "pass": true,
+     "excerpt": "La rupture conventionnelle est un mode de fin de contrat de travail qui permet aux employeurs et aux employés de mettre fin à leur contrat de travail par un acc"
+    }
+   },
+   {
+    "id": "en-prio-10",
+    "before": {
+     "words": 78,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.203,
+     "checks": [
+      true
+     ],
+     "pass": true,
+     "excerpt": "Bees are vital pollinators, essential for the reproduction of many flowering plants, including crops like apples, almonds, and blueberries. They play a crucial "
+    },
+    "after": {
+     "words": 60,
+     "bullets": 0,
+     "emoji": 0,
+     "address": "",
+     "first_token_s": 0.206,
+     "checks": [
+      true
+     ],
+     "pass": true,
+     "excerpt": "Bees are vital pollinators, essential for the reproduction of many flowering plants, including crops like apples and almonds. They play a crucial role in mainta"
+    }
+   }
+  ],
+  "pass": {
+   "before": 3,
+   "after": 5
+  },
+  "n": 10,
+  "first_token_delta_s": {
+   "p50": 0.021,
+   "max": 0.225
+  }
+ }
+}

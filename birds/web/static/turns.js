@@ -39,7 +39,7 @@ import { enhanceAnswer } from "./modules.js";
 import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
 import { versionInfo } from "./conversation-data.js";
-import { speakButton } from "./personal.js"; // « Lire à voix haute »
+import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
 import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js"; // math, citations, rich copy, feedback (chat audit C2)
 
@@ -1297,6 +1297,7 @@ function renderActions(turn, isLast) {
       { "data-act": "copy" },
     ),
     speakButton(turn), // « Lire à voix haute »: an on-device voice only, else no button (personal.js)
+    (isLast || turn.ui?.whyOpen) && personalBadge(turn), // « Personnalisé · Pourquoi ? »: the last answer only (calm)
     // every answer can be drawn again (a new version from there, the pager keeps the others); an earlier answer does
     // not read the busy state, so a send redraws only the last turn: the CSS hides its button while one is written
     (!isLast || !busyNow()) &&
@@ -1342,7 +1343,10 @@ function renderActions(turn, isLast) {
             t("act.rewrite"),
             "rewrite",
             null,
-            transforms().map(([label, prompt], i) => [glyph(REWRITE_GLYPHS[i] || "edit"), label, `tf-${i}`, () => handlers.onSuggest(prompt)]),
+            transforms().map(([label, prompt], i) => [glyph(REWRITE_GLYPHS[i] || "edit"), label, `tf-${i}`, () => {
+              noteHabit(`transform.${REWRITE_GLYPHS[i]}`); // a click counted (never a word): « Vos habitudes »
+              handlers.onSuggest(prompt);
+            }]),
           ]]
         : []),
     ]),
@@ -2028,6 +2032,7 @@ function fillAssistant(el, turn, isLast) {
     // a failed or stopped turn without text still shows its versions (it was a retry)
     !turn.answer && turn.status !== "running" && pagerRow(turn),
     isLast && handlers.onSuggest && renderChips(turn, handlers.onSuggest, busyNow()),
+    isLast && !busyNow() && prefChip(turn, handlers.onSuggest), // a proposal the model kept (one row, rare)
     renderReceipt(turn, isLast),
   ];
   const kids = children.filter(Boolean);

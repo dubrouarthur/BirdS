@@ -257,6 +257,25 @@ def use_tools_items() -> list[dict]:
     return out
 
 
+# the personal recall (scripts/bench_recall.py, docs/PERSONALIZATION.md § Rappel): router cases and training examples
+# for the four catalogue entries recall, open_deliverable, memory_lookup, memory_forget. They are offered only with the
+# person's own recall, so the router sees them with ``names`` = the default catalogue + RECALL_MODULES (``extra``).
+def recall_items() -> list[dict]:
+    import bench_recall as RC
+
+    from birds.harness import recall_intents
+    from birds.harness.catalog import RECALL_MODULES
+
+    out = []
+    for q, tool in RC.RECALL_YES:
+        got = recall_intents.detect(q)
+        args = dict(got.args) if got is not None and got.tool == tool else {}
+        args.pop("kind", None)
+        out.append({**_item("recall", q, "yes", [tool], {"tool": tool, "args": args}), "extra": list(RECALL_MODULES)})
+    out += [{**_item("recall", q, "no", list(RECALL_MODULES)), "extra": list(RECALL_MODULES)} for q in RC.RECALL_NO]
+    return out
+
+
 # ---------------------------------------------------------------- scoring
 
 
@@ -273,6 +292,10 @@ def _cities(call) -> list[str]:
 
 def args_ok(call, expect: dict) -> bool:
     want = expect.get("args") or {}
+    from birds.harness import recall_intents
+
+    if call.tool in recall_intents.NAMES:  # the personal recall: the right module with a query from the words
+        return True
     if call.tool == "get_statistics" and want.get("indicator"):  # the parser's key or the model's word, same series
         from birds.harness.tools.opendata.stats import indicator_of
 

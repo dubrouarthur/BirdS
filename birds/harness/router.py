@@ -271,6 +271,10 @@ def ground(call: Call, text: str, context: str, lang: str = "fr") -> str:
 
     if call.tool in opendata_route.NAMES:
         return opendata_route.ground(call, text, context)
+    from birds.harness import recall_intents
+
+    if call.tool in recall_intents.NAMES:
+        return recall_intents.ground(call.tool, a, text, context)
     if call.tool == "get_weather":
         return "" if grounded(a["place"], text, context) else "place not in the user's words"
     if call.tool == "find_places":
@@ -397,6 +401,10 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
         if call.tool == "plot_function":  # « et avec la dérivée ? » after a graph: the formula is in the context
             return opendata_route.veto_plot(t, context)
         return "" if follow else opendata_route.veto_reason(call, t)
+    from birds.harness import recall_intents
+
+    if call.tool in recall_intents.NAMES:
+        return recall_intents.veto_reason(call.tool, t)
     if call.tool == "get_weather":
         bad = intents._WX_NEVER.search(t) or intents._WX_FALSE_ASK.search(t)
         fires = (w := intents.weather(t)) is not None and w.args
@@ -1281,4 +1289,6 @@ def available_names(cfg, agent=None) -> set[str]:
         names.discard("images")
     if getattr(cfg, "allow_python", False):
         names.add("data_analysis")
+    if agent is not None and getattr(agent, "_recall", None) is not None:
+        names |= set(catalog.RECALL_MODULES)  # the person's own recall, bound for this turn (recall_intents.py)
     return names

@@ -130,7 +130,9 @@ def test_every_networked_tool_of_the_catalogue_is_in_the_audit():
     from birds.harness import catalog
 
     # about_bird: local data (the press kit), no network
-    networked = {m.name for m in catalog.MODULES if m.kind == catalog.PREFILL} - {"plot_function", "get_brief", "about_bird"}
+    # the personal recall (recall, open_deliverable, memory_*): the person's own synced data, never a public network
+    networked = {m.name for m in catalog.MODULES if m.kind == catalog.PREFILL} - {"plot_function", "get_brief", "about_bird",
+                                                                                *catalog.RECALL_MODULES}
     assert networked <= set(TA.CASES), networked - set(TA.CASES)
 
 

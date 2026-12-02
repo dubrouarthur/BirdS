@@ -36,7 +36,7 @@ PREFIX = '{"suggestions":'
 NEVER_IDS = ("user", "none")
 
 
-def schema(ids: list[str] | None = None) -> dict:
+def schema(ids: list[str] | None = None, candidate: str = "") -> dict:
     """``needs`` first: the capability the suggestion uses, chosen from this deployment's list before the words
     (vetoed in ``validate`` when it is ``user``, ``none`` or a module that is off)."""
     item = {
@@ -49,12 +49,35 @@ def schema(ids: list[str] | None = None) -> dict:
         "required": ["needs", "label", "prompt"],
         "additionalProperties": False,
     }
-    return {
-        "type": "object",
-        "properties": {"suggestions": {"type": "array", "items": item, "maxItems": MAX_ITEMS}},
-        "required": ["suggestions"],
-        "additionalProperties": False,
-    }
+    props: dict = {"suggestions": {"type": "array", "items": item, "maxItems": MAX_ITEMS}}
+    if candidate:  # a proposal the page made possible (personal.CANDIDATES): the model keeps it or not, nothing else
+        props["pref"] = {"type": "string", "enum": ["", candidate]}
+    return {"type": "object", "properties": props, "required": ["suggestions"], "additionalProperties": False}
+
+
+PREF_LINE = {
+    "fr": ('Proposition possible pour la personne : {what}. Si, après CETTE réponse, la lui proposer est utile et '
+           'naturel, ajoute "pref": "{key}" ; sinon "pref": "". Jamais après une réponse en erreur, une question '
+           "sensible ou une tâche ponctuelle."),
+    "en": ('Possible proposal for the user: {what}. If, after THIS answer, offering it is useful and natural, add '
+           '"pref": "{key}"; otherwise "pref": "". Never after a failed answer, a sensitive question or a one-off '
+           "task."),
+}  # fmt: skip
+
+
+def pref_line(candidate: str, lang: str) -> str:
+    from birds.harness.personal import CANDIDATES
+
+    if candidate not in CANDIDATES:
+        return ""
+    lg = "en" if lang == "en" else "fr"
+    return PREF_LINE[lg].format(what=CANDIDATES[candidate][lg == "en"], key=candidate)
+
+
+def pref_of(obj, candidate: str) -> str:
+    """The proposal the model kept: exactly the candidate it was given, else ''."""
+    v = obj.get("pref") if isinstance(obj, dict) else None
+    return candidate if candidate and v == candidate else ""
 
 
 # ---------------------------------------------------------------- what Bird can do here (static per deployment)
@@ -349,7 +372,7 @@ def element_line(lang: str = "fr", *, draft: dict | None = None, canvas: str = "
 
 
 def messages(request: str, answer: str, lang: str = "fr", caps=None, element: str = "",
-             previous: str = "") -> list[dict]:  # fmt: skip
+             previous: str = "", candidate: str = "") -> list[dict]:  # fmt: skip
     """[system, user]: the guide, the capabilities and fixed examples (static per deployment: the endpoint reuses
     them from its prefix cache), then this turn: the previous request on a follow-up, the user's own request, the
     element the turn shows (``element_line``: built by the server) and Bird's answer, nothing else."""
@@ -370,6 +393,8 @@ def messages(request: str, answer: str, lang: str = "fr", caps=None, element: st
     if element.strip():
         turn.append(f"{el}{sep}{_flat(element, MAX_ELEMENT_CHARS)}")
     turn.append(f"{ans}{sep}{clip_answer(answer)}")
+    if candidate and (line := pref_line(candidate, lg)):
+        turn.append(line)  # last: the static prefix above stays in the endpoint's cache
     return [{"role": "system", "content": guide + "\n" + shots}, {"role": "user", "content": "\n".join(turn)}]
 
 
@@ -682,7 +707,7 @@ def parse(raw: str, prefix: str = "") -> dict | None:
 def generate(llm, tok, request: str, answer: str, *, lang: str = "fr", names: set[str] | None = None,
              tools: set[str] | None = None, budget: float = BUDGET_S, cache_salt: str | None = None,
              structured: str | None = None, made: bool = False, element: str = "",
-             previous: str = "") -> dict:  # fmt: skip
+             previous: str = "", candidate: str = "") -> dict:  # fmt: skip
     """One short call. Never raises: {"items": [...], "source": "model" | "none", "seconds", "dropped", "why"}.
     ``element``: what the turn shows (``element_line``), ``previous``: the request before this one (a follow-up)."""
     from birds.harness import router
@@ -699,8 +724,9 @@ def generate(llm, tok, request: str, answer: str, *, lang: str = "fr", names: se
     try:
         kind = router.structured_kind(llm, deadline=t0 + budget) if structured is None else structured
         caps = capabilities(lang, names, tools)
-        p = render_prompt(tok, messages(request, answer, lang, caps, element, previous), [], False) + ("" if kind else PREFIX)
-        extra = {"temperature": 0, **router.structured_extra(kind, schema([i for i, _ in caps]))}
+        p = render_prompt(tok, messages(request, answer, lang, caps, element, previous, candidate), [], False) + (
+            "" if kind else PREFIX)
+        extra = {"temperature": 0, **router.structured_extra(kind, schema([i for i, _ in caps], candidate))}
         if cache_salt:
             extra["cache_salt"] = cache_salt
         out = llm.generate(p, MAX_TOKENS, STOP, deadline=t0 + budget, extra=extra)
@@ -719,7 +745,8 @@ def generate(llm, tok, request: str, answer: str, *, lang: str = "fr", names: se
         # « Fais une version courte » under a five-line answer: the known passe-partout, never offered there
         dropped += [(x["label"], "already_short") for x in items if _SHORTEN.search(x["label"] + " " + x["prompt"])]
         items = [x for x in items if not _SHORTEN.search(x["label"] + " " + x["prompt"])]
-    return {"items": items, "source": "model", "seconds": seconds, "dropped": dropped, "why": "", "usage": usage}
+    return {"items": items, "source": "model", "seconds": seconds, "dropped": dropped, "why": "", "usage": usage,
+            "pref": pref_of(obj, candidate)}
 
 
 # ---------------------------------------------------------------- the demo (no model): scripted, per scenario

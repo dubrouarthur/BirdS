@@ -145,6 +145,12 @@ la clé manque, `403 {code: "no_consent"}` sans consentement ; limites par perso
 | `GET/PUT /api/workspace/prefs` | Réglages (liste autorisée) avec `base_rev` |
 | `GET /api/workspace/export` | Flux JSON `bird.account-export` v1 ; sa section `conversations` se réimporte (Réglages › Données › Importer) |
 | `GET /api/workspace/memory`, `POST …/memory/refresh`, `PUT/DELETE …/memory/items/{id}`, `DELETE …/memory`, `POST …/memory/pause` | Mémoire |
+| `DELETE /api/workspace/personal` | « Tout oublier » (docs/PERSONALIZATION.md) : notes, instantanés, ton, valeurs par défaut ; les conversations restent |
+
+Chaque repère porte sa **provenance** (la conversation où il a été appris et la date, scellées avec son texte : la
+base ne les voit pas) et son **nombre d'usages** avec la date du dernier (deux colonnes en clair, un nombre et une
+date, migration `0010_personal.sql`, op `mem_touch` appelée après le tour, hors du chemin critique). L'instantané lu
+par un tour porte aussi les identifiants et types des notes (sélection sous budget, « Pourquoi ? »).
 
 ## Déploiement progressif et coupe-circuit
 
@@ -153,6 +159,7 @@ la clé manque, `403 {code: "no_consent"}` sans consentement ; limites par perso
 | `BIRD_DATA_KEY` | `k1:<base64url 32 octets>[,k0:…]` | absente → tout coupé |
 | `BIRD_SYNC` | `0` \| `owner` (comptes de `BIRD_ADMIN_EMAILS`) \| `1` | `0` |
 | `BIRD_MEMORY` | `0` \| `owner` \| `1` (exige aussi le modèle hébergé) | `0` |
+| `BIRD_PERSONALIZE` | `0` \| `owner` \| `1` : « Votre ton », « Pourquoi ? », propositions, rappel personnel | `owner` |
 | `BIRD_MEMORY_RUNS_PER_DAY` | entier | 2000 |
 | `BIRD_SYNC_QUOTA_FREE`, `BIRD_SYNC_QUOTA_PRO` | `conversations,octets` | `500,50000000`, `5000,500000000` |
 

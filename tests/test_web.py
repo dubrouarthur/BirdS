@@ -799,8 +799,11 @@ def test_static_payload_budget():
     # and the Studio's review fixes (Escape, Forward, drafts per owner, a version conflict, templates folded, a draft's
     # menu, the stale-draft banner, the chat and play icons: studio*.js/.css, conversation.js, app.js +17 kB raw)
     # measured 2607501 after the mobile audit (02/12/2026: keyed redraw, one-row phone composer, switches, kb ring)
-    # all of 02/12/2026 (first screen, sign-in, legal, API console, passes, sync, Studio): measured 2982213
-    assert total < 2985713, f"static payload is {total} bytes"
+    # all of 02/12/2026 (first screen, sign-in, legal, API console, passes, sync): measured 2935133
+    # and personalization P0 (« Votre ton », « Pourquoi ? », the proposal row, the habits' counters in
+    # personal-data.js, the recall cards recall.js, personal-ui.js loaded with Réglages, their strings and CSS:
+    # +72.6 kB raw, 02/12/2026), merged with Studio: measured 3056001
+    assert total < 3059501, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

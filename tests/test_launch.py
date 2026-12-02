@@ -32,9 +32,11 @@ def health(settings: Settings, server=True) -> dict:
         return c.get("/api/health").json()
 
 
-def test_default_is_the_official_opening_in_paris():
+def test_the_launch_card_is_off_unless_asked():
+    # owner decision 02/12/2026: no opening card by default; BIRD_LAUNCH_AT turns it on explicitly
     assert DEFAULT_LAUNCH == "2026-12-15T19:00:00+01:00"
-    assert Settings.from_env({}).launch_at == OPENING
+    assert Settings.from_env({}).launch_at is None
+    assert Settings.from_env({"BIRD_LAUNCH_AT": DEFAULT_LAUNCH}).launch_at == OPENING
     assert Settings.from_env({"BIRD_LAUNCH_AT": "2027-01-05T09:30:00+01:00"}).launch_at == datetime.fromisoformat(
         "2027-01-05T09:30:00+01:00"
     ).timestamp()

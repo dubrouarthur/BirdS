@@ -266,8 +266,8 @@ def test_backend_priority_and_fallback():
     assert isinstance(alone, FallbackSearch) and isinstance(alone.primary, WikipediaBackend) and alone.fallback is None
     assert make_search(cfg(search_default="none"), http) is None
     s = make_search(cfg(searxng_url="http://s", brave_api_key="b", tavily_api_key="t"), http)
-    assert isinstance(s, FallbackSearch) and isinstance(s.primary, BraveBackend)  # the licensed API first
-    assert isinstance(s.fallback.primary, SearxngBackend)  # then the free tier, then Tavily, then Wikipedia
+    assert isinstance(s, FallbackSearch) and isinstance(s.primary, SearxngBackend)  # the free meta search first
+    assert isinstance(s.fallback.primary, BraveBackend)  # Brave only as the paid fallback, then Tavily, Wikipedia
     assert isinstance(make_search(cfg(searxng_url="http://s", tavily_api_key="t"), http).primary, SearxngBackend)
     assert isinstance(make_search(cfg(brave_api_key="b", tavily_api_key="t"), http).primary, BraveBackend)
     assert isinstance(make_search(cfg(tavily_api_key="t"), http).primary, TavilyBackend)

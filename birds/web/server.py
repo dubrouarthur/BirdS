@@ -210,6 +210,43 @@ class PersonalIn(BaseModel):
 
     about: str = Field(default="", max_length=1500)  # « Ce que Bird doit savoir de vous »
     style: str = Field(default="", max_length=1500)  # « Comment Bird doit répondre »
+    voice: VoiceIn | None = None  # « Votre ton » (typed, docs/PERSONALIZATION.md): applied in a temporary chat too
+    hints: HintsIn | None = None  # accepted defaults and one proposal candidate: never in a temporary chat
+
+
+class VoiceIn(BaseModel):
+    """« Votre ton »: enumerated fields only, rendered by birds.harness.personal's templates (never free text but
+    the first name and the audience, 40 characters, cleaned there)."""
+
+    model_config = ConfigDict(extra="ignore")
+    address: Literal["auto", "tu", "vous"] = "auto"
+    length: Literal["balanced", "short", "detailed"] = "balanced"
+    layout: Literal["auto", "bullets", "prose"] = "auto"
+    emoji: Literal["auto", "none", "some"] = "auto"
+    warmth: Literal["neutral", "warm", "direct", "formal"] = "neutral"
+    name: str = Field(default="", max_length=40)
+    audience: str = Field(default="", max_length=40)
+
+
+class HintsIn(BaseModel):
+    """What the person's habits made of this turn (birds/web/static/habits.js): an accepted default, and at most one
+    proposal the model may offer among its next steps (nextsteps.candidate_line); the key is one of a fixed list."""
+
+    model_config = ConfigDict(extra="ignore")
+    theme_deck: Literal["corporate", "forest", "warm", "night"] | None = None
+    candidate: str | None = Field(default=None, max_length=60)
+
+    @field_validator("candidate", mode="before")
+    @classmethod
+    def _known_candidate(cls, v):
+        """One of ``personal.CANDIDATES`` (a habit « voice.length=short » or a discovery « discover.voice »), else
+        dropped: a stale or unknown key from an older page never fails the turn (it used to answer 422)."""
+        from birds.harness.personal import candidate
+
+        return candidate(v) or None
+
+
+PersonalIn.model_rebuild()
 
 
 class ChatBody(BaseModel):
@@ -243,6 +280,7 @@ class ChatBody(BaseModel):
     temporary: bool | None = None
     fresh: bool = False
     temp: bool = False  # a temporary chat: the memory is neither read nor fed (docs/SYNC.md)
+    nopers: bool = False  # « Pas cette fois »: this question once without any personalization (no tone, no note)
     mem_rev: int | None = Field(default=None, ge=0, le=10**9)  # the memory snapshot the conversation pinned
 
 
@@ -588,6 +626,9 @@ TOOL_TEXT = {  # why a tool is on or off on this deployment, for the "available 
 from birds.opendata_schemas import OPENDATA_TEXT  # noqa: E402
 
 TOOL_TEXT.update(OPENDATA_TEXT)
+from birds.recall_schemas import RECALL_TEXT  # noqa: E402  (the personal recall: the person's own exchanges)
+
+TOOL_TEXT.update(RECALL_TEXT)
 # --- end open data
 
 
@@ -869,6 +910,12 @@ def create_app(
         auth = getattr(accounts, "auth", None)
         return (lambda name, args: auth.rpc(name, args, timeout=3.0)) if auth is not None else None
 
+    def personalize_on(member) -> bool:
+        """BIRD_PERSONALIZE: "1" everyone (a visitor's declared tone too), "owner" the admin accounts, "0" off."""
+        m = s.personalize_mode
+        return m == "1" or (m == "owner" and member is not None and
+                            str(getattr(member, "email", "")).lower() in {e.lower() for e in s.admin_emails})
+
     def member_of(request: Request):
         """The signed-in person, when accounts are on and the hosted model's quota applies; else None."""
         if not accounts.enabled or not quota_applies(default_mode()):
@@ -1077,6 +1124,8 @@ def create_app(
             "quota": quota_public(request),
             # free accounts are offered (the soft sign-up wall, /api/auth/*): the page asks /api/auth/me
             "accounts": accounts.enabled,
+            # « Votre ton » and « Pourquoi ? » for everyone (True); "owner": only for the accounts /api/auth/me names
+            "personalize": s.personalize_mode == "1",
             # the synced workspace and the memory offered on this deployment (docs/SYNC.md); never on Bird local
             "workspace": app.state.workspace.deploy() if hasattr(app.state, "workspace") and
             getattr(app.state, "bird_local", None) is None else {"sync": False, "memory": False},
@@ -1663,14 +1712,25 @@ def create_app(
             thinking = any(reflexion_mod.level(k).thinking for k in reflexion_mod.auto_levels(reflexion_levels))
         # « Ce que Bird retient » (birds/web/workspace): the notes of a signed-in person who chose the memory, on the
         # hosted model only, never in a temporary chat; the conversation's pinned snapshot keeps the prompt stable
-        personal_in = body.personal.model_dump() if body.personal else None
+        someone = app.state.account_of(request) if accounts.enabled else None
+        # BIRD_PERSONALIZE (docs/PERSONALIZATION.md): what this turn may use, decided by one pure function
+        # (personal.gate, also replayed by scripts/personalization_eval.py): a temporary chat keeps only the declared
+        # tone, « Pas cette fois » (nopers) nothing, the notes and the recall only on the hosted model, signed in
+        g = personal_mod.gate(body.personal.model_dump() if body.personal else None, perso_on=personalize_on(someone),
+                              temporary=body.temp or body.temporary is True, nopers=body.nopers, mode=mode,
+                              signed_in=someone is not None and accounts.enabled,
+                              studio=studio_in is not None)  # fmt: skip
+        personal_in, pref_candidate = g["personal"], g["candidate"]
         remember_of = getattr(app.state, "workspace_remember", None)
-        if remember_of is not None and mode == "server" and not body.temp and accounts.enabled:
-            someone = app.state.account_of(request)
-            if someone is not None:
-                notes, _rev = await asyncio.to_thread(remember_of, someone, body.mem_rev)
-                if notes:
-                    personal_in = {**(personal_in or {"about": "", "style": ""}), "remember": notes}
+        if remember_of is not None and g["notes"]:
+            notes, _rev = await asyncio.to_thread(remember_of, someone, body.mem_rev)
+            if notes:
+                personal_in = {**(personal_in or {"about": "", "style": ""}), "notes": notes}
+        # the personal recall tools (birds/web/workspace/recall.py): the person's own synced exchanges
+        recall_of = getattr(app.state, "workspace_recall", None)
+        recaller = recall_of(someone) if recall_of is not None and g["recall"] else None
+        personal_norm = personal_mod.normalize(personal_in) if personal_in else None
+        used_notes = [n["id"] for n in (personal_norm or {}).get("notes") or [] if n.get("id")]
         chat_request = ChatRequest(
             messages,
             thinking,
@@ -1693,8 +1753,10 @@ def create_app(
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
             home=body.home.plain() if body.home else None,
-            personal=personal_mod.normalize(personal_in) if personal_in else None,
+            personal=personal_norm,
             studio=studio_in,
+            recall=recaller,
+            pref_candidate=pref_candidate,
         )
 
         memo_turn, observed = None, False
@@ -1755,6 +1817,9 @@ def create_app(
                 with cachepolicy.fresh(wants_fresh):
                     backend.run(chat_request, ctx)
                 finished = not cancel.is_set()
+                touch = getattr(app.state, "workspace_touch", None)
+                if finished and used_notes and touch is not None and someone is not None:
+                    threading.Thread(target=touch, args=(someone, used_notes), daemon=True).start()  # off the path
                 if mode == "server":
                     ep.note_model_state("ready")  # the hosted model answered: the page's status dot is green again
             except Cancelled:
