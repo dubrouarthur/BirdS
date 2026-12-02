@@ -133,10 +133,10 @@ def test_the_reminder_still_brings_an_english_answer_back_to_french_without_its_
 
 
 def test_places_fixed_set_before_after():
-    """scripts/bench_places_centre.py: 15 cases, all right, no place out of context, no world lookup for a kind."""
+    """scripts/bench_places_centre.py: 17 cases, all right, no place out of context, no world lookup for a kind."""
     s = BP.summary(BP.run())
-    assert s == {"cases": 15, "right": 15, "out_of_context_shown": 0, "world_lookups_for_a_kind": 0,
-                 "asked_where": 7}  # fmt: skip
+    assert s == {"cases": 17, "right": 17, "out_of_context_shown": 0, "world_lookups_for_a_kind": 0,
+                 "asked_where": 9}  # fmt: skip
 
 
 @pytest.mark.parametrize("args, home, want", [
@@ -151,10 +151,27 @@ def test_places_fixed_set_before_after():
     ({"query": "tour Eiffel"}, None, ""),
     ({"query": "Louvre ; Orsay"}, None, ""),
     ({"query": "Pizza Hut"}, None, ""),
+    # the kind word with an article or a plural, or in English (review 02/12/2026: « une pizza » went to the world)
+    ({"query": "une pizza"}, None, "pizza"),
+    ({"query": "pizzas"}, None, "pizza"),
+    ({"query": "a pizza"}, None, "pizza"),
+    ({"query": "pizza places"}, None, "pizza"),
+    ({"query": "a bakery"}, None, "bakery"),
+    ({"query": "Pizza Paradiso"}, None, ""),
 ])  # fmt: skip
 def test_needs_centre(args, home, want):
     ctx = SimpleNamespace(home=home)
     assert P.needs_centre(args, ctx) == want
+
+
+@pytest.mark.parametrize("q, want", [
+    ("une pizza", ("pizza", "")), ("des pizzas", ("pizza", "")), ("pizza place", ("pizza", "")),
+    ("the pizza places", ("pizza", "")), ("pizza les meilleures", ("pizza", "les meilleures")),
+    ("pizza végétarienne", ("pizza", "végétarienne")), ("Pizza Hut", None), ("gare de Lyon", None),
+    ("lescar", None), ("pharmacie de garde", ("pharmacy", "de garde")),
+])  # fmt: skip
+def test_the_kind_word_whatever_its_article_or_number(q, want):
+    assert P.category(q) == want
 
 
 def test_only_places_of_the_kind():

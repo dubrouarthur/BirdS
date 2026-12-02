@@ -61,3 +61,30 @@ aucune erreur CSP.
 
 Repéré au passage, hors de ce correctif : `app.js` `syncConvFootprint` appelle `totals(...)` sans l'importer
 (« ReferenceError: totals is not defined » à chaque tour en démo).
+
+## Revue indépendante (02/12/2026)
+
+- **Diagnostic de langue à nuancer.** La conversation rapportée montre une interface **française** (« Vous »,
+  « Instantané », « 1 étape », « terminé »). Le chemin « interface anglaise » est reproduit (jeu `owner_pizza`, 9/14
+  avant), mais avec l'interface française, l'ancienne app comme le serveur actuel donnent `fr` à ce tour : la source
+  exacte du `en` en production n'est pas reproduite hors ligne. Le garde (jamais de consigne de langue vers une langue
+  que les mots de la personne contredisent) et le retrait de la ligne « Here is the same answer… » valent quelle que
+  soit la source.
+- **Trou corrigé : le mot du type avec un article, un pluriel ou en anglais.** `places.category` ne reconnaissait que
+  la clé nue ou les mots de `intents.KINDS` : `find_places({"query": "une pizza"})`, `"pizzas"`, `"a pizza"` ou
+  `"pizza places"` sans `near` repartaient en recherche mondiale par nom (le village Pizza). Désormais la clé avec un
+  article ou un pluriel est le même type (règle générale, toutes les clés), et « pizza place(s) / shop(s) / joint(s)
+  / restaurant(s) » rejoint `pizza` dans `KINDS` (parité anglaise). Jeu hors ligne porté à 17 cas (+2 :
+  `pizzas_plural_no_centre_fr`, `pizza_places_no_centre_en`) :
+
+  | Version de `places.py` | justes | hors contexte | recherches mondiales | questions |
+  | --- | --- | --- | --- | --- |
+  | b2c7a67 (base) | 2/17 | 15 | 13 | 0 |
+  | af5cbf1 (correctif) | 15/17 | 2 | 2 | 7 |
+  | revue | **17/17** | **0** | **0** | 9 |
+
+  Banc des déclenchements : 2 cas ajoutés à `maps_food` (« a pizza place near me », « pizza places in Lyon ») ;
+  avec l'ancien `intents.KINDS` 12476/12478, après **12478/12478**. Évaluation du routeur : 1 cas
+  `places_nocentre` (« I'm looking for a good pizza place »), entraînement : 1 gabarit `nce3` (43/43 au `check`).
+- **Reste ouvert.** Un nom de plat hors catalogue (« sushi », « kebab », « burger ») sans centre passe encore en mode
+  « where » (recherche par nom) : il faudrait un type OSM `cuisine=*` au catalogue, pas une règle au cas par cas.

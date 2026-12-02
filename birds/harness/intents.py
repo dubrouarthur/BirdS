@@ -82,7 +82,7 @@ KINDS: list[tuple[str, str]] = [
     (r"cr[èe]ches?|nurseries", "kindergarten"),
     (r"[ée]coles?|schools?", "school"),
     (r"brasseries?", "restaurant"),
-    (r"pizzerias?", "pizza"),
+    (r"pizzerias?|pizza (?:places?|shops?|joints?|restaurants?)", "pizza"),  # EN parity: « a pizza place »
     (r"fleuristes?|florists?", "florist"),
     (r"laveries?|laundrettes?", "laundry"),
 ]

@@ -405,7 +405,8 @@ def places_nocentre(rng):
         word = en.rstrip("s") if not en.endswith("ies") else en[:-3] + "y"
         a = "an" if word[:1].lower() in "aeiou" else "a"
         yield "nce1", "en", f"where can I find {a} {word}?", None, _lab([_m("find_places", query=key)])
-    for tid, t in (("nc5", "envie d'une pizza, une idée ?"), ("nce2", "craving a pizza right now")):
+    for tid, t in (("nc5", "envie d'une pizza, une idée ?"), ("nce2", "craving a pizza right now"),
+                   ("nce3", "any decent pizza place you know?")):  # « pizza place »: the kind, as « pizzeria »
         yield tid, "fr" if tid == "nc5" else "en", t, None, _lab([_m("find_places", query="pizza")])
     for the, one, word in NOCENTRE_FOOD:
         for tid, t in (("nn1", f"donne-moi une recette de {word}"), ("nn2", f"{the} : d'où ça vient ?"),

@@ -3454,7 +3454,7 @@ class HarnessBackend:
                             if run is None and cplan is not None:
                                 run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
                         if run is None:
-                            agent._home = request.home  # the morning brief's place (tools/opendata/brief.py) only
+                            agent._home = request.home  # the brief's place, the centre of a kind of place (places.home_centre)
                             plain = studio is None and not api and data_prep is None
                             run = agent.run(
                                 user_sent,

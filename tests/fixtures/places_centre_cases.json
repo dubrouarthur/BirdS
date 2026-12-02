@@ -49,6 +49,8 @@
     {"id": "pizza_saved_city", "args": {"query": "pizza"}, "request": "il me faut une pizza", "lang": "fr", "home": {"name": "Lyon"}, "expect": ["Pizzeria Napoli", "Pizza Pino", "Il Forno"], "centre": "Lyon"},
     {"id": "pharmacy_lyon", "args": {"query": "pharmacie", "near": "Lyon"}, "request": "une pharmacie à Lyon", "lang": "fr", "expect": ["Pharmacie Bellecour", "Pharmacie des Terreaux"], "centre": "Lyon"},
     {"id": "bakery_position_en", "args": {"query": "bakery"}, "request": "Bakeries near my location", "lang": "en", "home": {"lat": 45.76, "lon": 4.84}, "expect": ["Boulangerie du Palais", "Le Fournil"], "centre": "position"},
+    {"id": "pizzas_plural_no_centre_fr", "args": {"query": "une pizza"}, "request": "il me faut une pizza", "lang": "fr", "expect": "ask"},
+    {"id": "pizza_places_no_centre_en", "args": {"query": "pizza places"}, "request": "any pizza places?", "lang": "en", "expect": "ask"},
     {"id": "tour_eiffel", "args": {"query": "tour Eiffel"}, "request": "où est la tour Eiffel ?", "lang": "fr", "expect": ["Tour Eiffel"]}
   ]
 }

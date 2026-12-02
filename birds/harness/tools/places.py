@@ -30,6 +30,7 @@ _CATEGORY = re.compile(
     + r")(?P<rest>(?:\s+[\w'’-]+){0,3})$",
     re.I,
 )
+_KEY_ART = re.compile(r"^(?:les|des|un|une|la|le|l'|the|a|an|some|quelques)\s+", re.I)
 _NEAREST_LEAD = re.compile(r"^(?P<art>(?:the|a)\s+)?(?:nearest|closest)\s+", re.I)
 _RANK_LEAD = re.compile(
     r"^(?:(?:les|des|the|la|le|l'|une?|a)\s*)?(?:\d+\s+)?(?P<rank>(?:meilleur(?:es|e|s)?|mieux\s+not[ée]e?s?|"
@@ -133,8 +134,17 @@ def category(query: str) -> tuple[str, str] | None:
         return None
     if q.lower() in _KIND_KEYS:
         return q.lower(), ""
-    key = next((k for k in sorted(_KIND_KEYS, key=len, reverse=True) if q.lower().startswith(k + " ")), None)
+    # the key itself as a noun, with an article or a plural (« une pizza », « pizzas », « a bakery » written as the
+    # key): the same category, never a name matched across the world (« Pizza », a village, 02/12/2026)
+    bare = _KEY_ART.sub("", q).lower()
+    for k in (bare, bare[:-1] if bare.endswith("s") else ""):
+        if k in _KIND_KEYS:
+            return k, ""
     m = _CATEGORY.match(q)
+    # « pizza places »: a kind word of several words wins over the key it starts with (« pizza » + « places »)
+    key = None if m and not m.group("rest").strip() else next(
+        (k for k in sorted(_KIND_KEYS, key=len, reverse=True) if q.lower().startswith(k + " ")), None
+    )
     if key is not None:  # the key and a qualifier (« pizza les meilleures », written by the argument repair)
         kind, rest = key, q[len(key):].strip()
     elif m:

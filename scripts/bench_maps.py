@@ -551,6 +551,7 @@ PLACES_NOCENTRE_ROUTER: list[tuple[str, str]] = [
     ("I need a pizza", "pizza"),
     ("I want to eat pizza tonight", "pizza"),
     ("I need a pharmacy", "pharmacy"),
+    ("I'm looking for a good pizza place", "pizza"),  # EN parity: « pizza place » is the kind (review 02/12/2026)
 ]
 # the same kind with a town: the town is the centre
 PLACES_TOWN_ROUTER: list[tuple[str, str, str]] = [
@@ -568,6 +569,9 @@ FOOD_ASK: list[tuple[str, tuple]] = [
     ("une pizzeria près de moi", (ASK, None)),
     ("une pizzeria autour de moi", (ASK, None)),
     ("la pizzeria la plus proche", (ASK, None)),
+    # EN parity (review 02/12/2026): « pizza place » is the kind, as « pizzeria »
+    ("a pizza place near me", (ASK, None)),
+    ("pizza places in Lyon", (N, "pizza", "Lyon")),
 ]
 
 

@@ -66,7 +66,8 @@ def _ctx(data: dict, case: dict, tmp: Path, log: list) -> Context:
         log.append(("world", text or url))
         if text in data["towns"]:
             return httpx.Response(200, json=[data["towns"][text]])
-        key = {"pizzeria": "pizza", "pharmacie": "pharmacy", "boulangerie": "bakery"}.get(text, text)
+        key = {"pizzeria": "pizza", "pharmacie": "pharmacy", "boulangerie": "bakery", "une pizza": "pizza",
+               "pizza places": "pizza"}.get(text, text)  # fmt: skip
         return httpx.Response(200, json=data["world"].get(key, []))
 
     cfg = Config(workspace=tmp, audit_file=None, ban_url="https://ban.invalid/search")
