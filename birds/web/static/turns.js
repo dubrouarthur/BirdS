@@ -1155,6 +1155,7 @@ function paintMarkdown(turn, entry) {
   // Safe by construction: renderBlocks escapes all model text before emitting its own tags.
   const blocks = renderBlocks(source, {
     cites,
+    citesPending: streaming, // the sources come with the answer event: [n] is a plain superscript until then
     anchor: `src-${turn.id}`,
     citeLabel: `${t("sources.title")} {n}`,
     copyCode: t("code.copy.label"),

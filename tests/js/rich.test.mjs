@@ -453,3 +453,68 @@ test("code blocks keep their layout from the first streamed line to the final re
   assert.doesNotMatch(md(closed, { expanded: [0] }), /data-collapsed/);
   assert.match(md(closed, { expanded: [0] }), /aria-expanded="true"[^]*Réduire/);
 });
+
+// ------------------------------------------------------------------ answer-format pass (02/12/2026)
+
+test("a fenced block under a numbered step is a code block, and the numbering carries on after it", () => {
+  const out = md(
+    `1. Installez le paquet :\n   ${FENCE}bash\n   pip install requests\n   ${FENCE}\n2. Lancez le script :\n\n` +
+      `   ${FENCE}python\n   import requests\n   ${FENCE}\n\n3. C'est prêt.`,
+  );
+  assert.equal((out.match(/<figure class="code-block"/g) || []).length, 2);
+  assert.match(out, /data-lang="bash"/);
+  assert.match(out, /<span class="tk-bi">pip<\/span> install requests<\/span><\/code>/); // dedented, one line
+  assert.match(out, /<ol start="2"><li>Lancez le script/);
+  assert.match(out, /<ol start="3"><li>C’est prêt/);
+  assert.doesNotMatch(out, /``|<li>[^<]*pip install/);
+});
+
+test("a fence under a 10. item (four spaces) is still a code block", () => {
+  const out = md(`10. Copiez :\n    ${FENCE}\n    x = 1\n    ${FENCE}\n11. Fin.`);
+  assert.match(out, /<figure class="code-block"/);
+  assert.match(out, /<ol start="11">/);
+});
+
+test("a table indented under a bullet is a table, not pipes in the item text", () => {
+  const out = md("- Option A :\n  | a | b |\n  |---|---|\n  | 1 | 2 |\n- Option B");
+  assert.match(out, /<table class="md-table">/);
+  assert.doesNotMatch(out, /\|---\|/);
+  assert.match(out, /<li>Option B<\/li>/);
+});
+
+test("a one-word direct reply on the first line is never a section title", () => {
+  for (const s of [
+    "Oui\nC'est exactement ce que dit l'article 3 du contrat, qui prévoit un préavis de trois mois.",
+    "Paris\nLa capitale de la France compte un peu plus de deux millions d'habitants intra-muros.",
+    "Feuilles mortes\nLe vent les emporte au loin, et l'automne chante doucement sous la pluie.",
+    "Exactement\nLe délai court à partir de la réception de la lettre recommandée par le salarié.",
+  ])
+    assert.doesNotMatch(md(s), /md-ph/, s);
+  // an outlined answer keeps its titles (two titled paragraphs)
+  const two =
+    "Contexte\nLe projet a démarré en janvier avec une équipe de cinq personnes et un budget serré.\n\n" +
+    "Recommandation\nPoursuivre la phase 2 en recrutant un développeur supplémentaire dès le mois prochain.";
+  assert.match(md(two), /<h4 class="md-ph">Contexte<\/h4>/);
+  assert.match(md(two), /<h4 class="md-ph">Recommandation<\/h4>/);
+  // « Oui » never, even in an outlined answer
+  const oui = "Oui\nC'est exactement ce que dit l'article 3 du contrat, qui prévoit un préavis.\n\n- a\n- b";
+  assert.doesNotMatch(md(oui), /md-ph">Oui/);
+});
+
+test("<br> in a table cell is a line break, never the text « <br> »; in code it stays literal", () => {
+  const out = md("| Point | Détail |\n|---|---|\n| Avantages<br>- rapide<br/>- peu cher | x<br />y |");
+  assert.match(out, /<td>Avantages<br>- rapide<br>- peu cher<\/td>/);
+  assert.match(out, /x<br>y/);
+  assert.doesNotMatch(out, /&lt;br/);
+  assert.match(md("Écrivez `<br>` dans la cellule."), /<code>&lt;br&gt;<\/code>/);
+  assert.doesNotMatch(renderMarkdown("a <br> b"), /<br>/); // plain mode: escaped as before
+});
+
+test("while the answer streams, [n] is a plain superscript; once final, a link or the text", () => {
+  const streaming = md("Le taux est de 1,0957 USD [1].", { final: false, citesPending: true });
+  assert.match(streaming, /<sup class="cite cite-pending">1<\/sup>/);
+  assert.doesNotMatch(streaming, /\[1\]/);
+  const final = md("Le taux est de 1,0957 USD [1].", { cites: [1] });
+  assert.match(final, /<sup class="cite"><a href="#src-1"/);
+  assert.match(md("Le tableau [3] reste."), /\[3\]/); // final, no such source: the text as written
+});
