@@ -346,8 +346,8 @@ figcaption {
   letter-spacing: -0.03em;
 }
 .brand .mark {
-  width: 1.375rem;
-  height: 1.375rem;
+  width: 1.6rem;
+  height: 1.4rem;
 }
 .nav {
   grid-area: nav;
@@ -2038,7 +2038,7 @@ main > section:first-child {
   gap: 1.5rem;
 }
 .final-mark {
-  width: 2.5rem;
+  width: 2.9rem;
   height: 2.5rem;
   color: var(--ink);
   margin-bottom: 1.25rem; /* espace libre autour du symbole */
@@ -2450,8 +2450,8 @@ main > section:first-child {
   letter-spacing: -0.03em;
 }
 .footer-brand .mark {
-  width: 1.375rem;
-  height: 1.375rem;
+  width: 1.6rem;
+  height: 1.4rem;
 }
 .footer-id .footer-sign {
   margin-top: 1.25rem;
