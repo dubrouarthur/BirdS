@@ -1593,7 +1593,8 @@ class Agent:
                             content = drop_sentences(content, _CHART_CLAIM_LINE) or content
                         else:
                             content = NO_CHART[run.lang]  # "Voici la courbe :" with no figures: say so, plainly
-                            run.chips = chart_chips(ctx.request, run.lang)
+                            # a subject to look up (never a follow-up such as « refais-le en courbe »)
+                            run.chips = [] if _followup(ctx.request) else chart_chips(ctx.request, run.lang)
                     if (
                         run.stop_reason == "answer"
                         and not checked
