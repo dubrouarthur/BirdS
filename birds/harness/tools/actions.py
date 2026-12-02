@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -38,34 +39,6 @@ def given_by_user(address: str, ctx) -> bool:
 # run's language (the English « ready to review » came back as « prêt à votre review » in French answers), asks for
 # a one-line summary of what the draft says (the next turn knows it too), and no « not sent » disclaimer: the card
 # already shows it. Recorded live: docs/measures/followups-2026-11-28-verify.json (v_mail_pot, v_linkedin).
-_DRAFT_RESULT = {
-    "fr": {
-        "head": "Brouillon enregistré et affiché à l'utilisateur dans une carte (boutons copier, lien pour l'ouvrir "
-        "dans sa messagerie). Bird n'envoie pas de mails : ne propose pas de l'envoyer, et ne précise pas qu'il "
-        "n'a pas été envoyé, la carte le montre. Ne recopie ni le corps, ni les destinataires, ni l'objet. Dis en "
-        "une phrase, en français, que le brouillon est prêt à relire, et résume en quelques mots ce qu'il dit.",
-        "to": "Destinataires : {}.",
-        "none": "(aucun)",
-        "hint": " Destinataire à compléter par l'utilisateur : {}.",
-        "made_up": " Adresse retirée : {}, l'utilisateur ne l'a jamais donnée. La carte lui demande de l'ajouter ; "
-        "n'écris aucune adresse toi-même.",
-        "subject": "Objet : {}",
-    },
-    "en": {
-        "head": "Draft saved and shown to the user as a card with copy buttons and an open-in-mail-app link. Bird "
-        "cannot send emails: never offer to send it, and do not point out that it was not sent, the card shows it. "
-        "Do not repeat the body, the recipients or the subject. Say in one sentence that the draft is ready to "
-        "review, and sum up in a few words what it says.",
-        "to": "To: {}.",
-        "none": "(none)",
-        "hint": " Recipient to be completed by the user: {}.",
-        "made_up": " Removed {}: the user never gave this address. The card asks the user to add the address; do not "
-        "write any address yourself.",
-        "subject": "Subject: {}",
-    },
-}
-
-
 def draft_email(args: dict, ctx) -> str:
     to, hint = recipients(list(args["to"]))
     made_up = [a for a in to if not given_by_user(a, ctx)]
@@ -74,11 +47,21 @@ def draft_email(args: dict, ctx) -> str:
     if hint:
         draft["to_hint"] = hint  # shown on the card as a recipient to complete
     ctx.drafts.append(draft)  # shown by the UI; the harness has no way to send mail
-    w = _DRAFT_RESULT["en" if getattr(ctx, "lang", "fr") == "en" else "fr"]
-    missing = w["hint"].format(hint) if hint else ""
     if made_up:
-        missing += w["made_up"].format(", ".join(made_up))
-    return f"{w['head']} {w['to'].format(', '.join(to) or w['none'])}{missing} {w['subject'].format(draft['subject'])}"
+        ctx.step_info = {**(getattr(ctx, "step_info", None) or {}), "rejected": made_up}  # never shown in the answer
+    state = {"draft": "saved", "shown_as_card": True, "sent": False, "can_send": False,
+             "recipient_missing": not to, "made_up_address_removed": bool(made_up)}  # fmt: skip
+    if hint:
+        state["recipient_to_complete"] = hint
+    # compact facts + one guidance line: the old « To: … Subject: … » template was copied as is into the answer
+    # (« The note is ready to review. To: colleague@example.com. Subject: … Body: … », 3/3 EN brand-eval runs)
+    return (
+        json.dumps(state, ensure_ascii=False)
+        + "\nDraft saved and shown as a card (copy buttons, open-in-mail-app link). You cannot send emails: never "
+        "offer to send it. Answer with one natural sentence in the user's language saying the draft is ready to "
+        "review" + (" and that the recipient's address is to be added on the card" if not to else "")
+        + "; do not list To/Subject/Body, do not repeat the text and write no email address."
+    )
 
 
 def _limits(cpu_s: int):

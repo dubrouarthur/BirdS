@@ -202,6 +202,9 @@ function inline(raw, ctx, mode = {}) {
     return keep(mathHtml(tex, a === undefined && d === undefined, whole, ctx));
   });
   text = escapeHtml(text);
+  // <br> written by the model (a multi-line table cell, the GFM workaround): a line break this file writes, never
+  // the text « <br> » (code spans were set aside above, so `<br>` there stays literal)
+  if (ctx.rich) text = text.replace(/&lt;br\s*\/?&gt;/gi, "\u0001");
   // a formula shown on its own line takes the punctuation that follows it, so no line starts with "."
   text = text.replace(/\u0000(\d+)\u0000([.,;])(?=\s|$)/g, (whole, k, p) => {
     const html = stash[Number(k)];
@@ -252,7 +255,11 @@ function inline(raw, ctx, mode = {}) {
 
   // Citations [n] -> link to the matching entry of the sources list.
   text = text.replace(/\[(\d{1,2})\]/g, (whole, n) => {
-    if (!ctx.cites.has(Number(n))) return whole;
+    if (!ctx.cites.has(Number(n))) {
+      // while the answer streams the sources are not known yet: the mark already looks like the superscript it
+      // will become (no « [1] » that turns into a superscript at the end, shifting the line)
+      return ctx.citesPending ? `<sup class="cite cite-pending">${n}</sup>` : whole;
+    }
     const label = escapeHtml(ctx.citeLabel.replace("{n}", n));
     return `<sup class="cite"><a href="#${ctx.anchor}-${n}" aria-label="${label}">${n}</a></sup>`;
   });
@@ -356,12 +363,31 @@ function pseudoHeading(raw) {
 }
 
 /** The first line of a multi-line paragraph is a title when it is short and bare and the rest is real prose. */
+// a direct answer on the first line (« Oui », « Exactement ») is the reply itself, never a section title
+const RE_REPLY_WORD =
+  /^(oui|non|si|exactement|absolument|bien s[uû]r|tout à fait|effectivement|pas du tout|d'accord|merci|voil[aà]|yes|no|exactly|absolutely|sure|of course|indeed|correct|right|thanks)(?![\p{L}\p{N}])/iu; // not \b: « Noël », « Siècle » are titles
+
 function leadHeading(para) {
   const first = para[0].trim();
   const rest = para.slice(1).join(" ").trim();
   if (first.length > 40 || first.split(/\s+/).length > 5 || /[:,]/.test(first) || !/^\p{Lu}/u.test(first)) return null;
+  if (RE_REPLY_WORD.test(first.replace(/[*_]/g, ""))) return null;
   if (rest.length < 60 || !/[.!?…)]$/.test(rest)) return null;
   return pseudoHeading(first);
+}
+
+/** Does the answer have an outline (a heading, a list, or two titled paragraphs)? Only then is a short first line
+ * glued to its paragraph a section title; « Paris\nLa capitale… » or a two-line poem is a reply, not a document. */
+function outlined(lines) {
+  if (lines.some((l) => RE_HEADING.test(l) || RE_ITEM.test(l))) return true;
+  let titled = 0;
+  for (let k = 0; k < lines.length; k++) {
+    if (!lines[k].trim() || (k > 0 && lines[k - 1].trim())) continue;
+    const para = [];
+    for (let j = k; j < lines.length && lines[j].trim(); j++) para.push(lines[j]);
+    if (para.length >= 2 && leadHeading(para)) titled += 1;
+  }
+  return titled >= 2;
 }
 
 const CALLOUTS = [
@@ -926,6 +952,30 @@ const growingAt = (lines, i, ctx) => !ctx.final && lines.slice(i).every((l) => !
 
 const indentOf = (line) => line.match(/^\s*/)[0].replace(/\t/g, "    ").length;
 
+/** An indented code fence or table under a list item (« 1. Installez :\n   ```bash »): the lines of that block are
+ * dedented in place (CommonMark strips the item's indent) so the block loop reads them as a fence or a table. */
+function nestedBlock(lines, i) {
+  const line = lines[i];
+  const ind = indentOf(line);
+  if (!line.trim() || ind < 1 || RE_ITEM.test(line)) return false;
+  const dedent = (k) => lines[k].replace(new RegExp(`^[ \\t]{0,${ind}}`), "");
+  const open = line.trim().match(/^(```|~~~)/);
+  if (open) {
+    let k = i;
+    do {
+      lines[k] = dedent(k);
+      k += 1;
+    } while (k < lines.length && !(k > i && lines[k].trim().startsWith(open[1]) && indentOf(lines[k]) <= ind + 3));
+    if (k < lines.length) lines[k] = dedent(k);
+    return true;
+  }
+  if (isTableStart(lines, i) && /^\s*\|/.test(line)) {
+    for (let k = i; k < lines.length && lines[k].trim() && lines[k].includes("|"); k++) lines[k] = dedent(k);
+    return true;
+  }
+  return false;
+}
+
 /** After a blank line inside a list: is the next line an indented paragraph of the last item? */
 function continuation(lines, i, items) {
   let j = i;
@@ -957,6 +1007,7 @@ function blockList(lines, ctx, depth) {
     if (block.after) out.push(block.after);
   };
   let i = 0;
+  let outline = null; // the answer has an outline (computed on the first title candidate)
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) {
@@ -1060,6 +1111,10 @@ function blockList(lines, ctx, depth) {
             text: m[3],
           });
           i += 1;
+        } else if (items.length && nestedBlock(lines, i)) {
+          // "1. Installez :" + an indented ```bash fence or table: the list stops there and the block is shown
+          // as a block (copy button, real table); the next item starts a list numbered on from it
+          break;
         } else if (lines[i].trim() && /^\s+/.test(lines[i]) && items.length) {
           const last = items[items.length - 1];
           // two trailing spaces or a backslash: a hard line break, kept inside the item
@@ -1081,6 +1136,17 @@ function blockList(lines, ctx, depth) {
           RE_ITEM.test(lines[i + 1])
         ) {
           i += 1;
+        } else if (
+          !lines[i].trim() &&
+          items.length &&
+          (() => {
+            let j = i;
+            while (j < lines.length && !lines[j].trim()) j++;
+            return j < lines.length && nestedBlock(lines, j);
+          })()
+        ) {
+          while (!lines[i].trim()) i++; // blank line(s), then an indented fence or table: the block comes next
+          break;
         } else break;
       }
       const nodes = listTree(items);
@@ -1135,7 +1201,8 @@ function blockList(lines, ctx, depth) {
       para.length >= 2 &&
       indentOf(para[0]) < 2 &&
       !growingAt(lines, i, ctx) && // the paragraph is complete: no title that comes and goes per sentence
-      (start === 0 || !lines[start - 1].trim())
+      (start === 0 || !lines[start - 1].trim()) &&
+      (outline ??= outlined(lines))
         ? leadHeading(para)
         : null;
     if (lead) {
@@ -1205,6 +1272,7 @@ function context(options) {
   labels.callout = { ...LABELS.callout, ...(options.labels?.callout || {}) };
   return {
     cites: new Set(options.cites ?? []),
+    citesPending: Boolean(options.citesPending),
     anchor: String(options.anchor ?? "src").replace(/[^\w-]/g, ""),
     citeLabel: options.citeLabel ?? "Source {n}",
     copyCode: String(options.copyCode ?? "Copier le code {lang}"),
@@ -1230,7 +1298,8 @@ const clean = (source) =>
 
 /**
  * Render Markdown to a list of top-level HTML blocks (each ONE element), made only of tags written in this file.
- * options.cites: iterable of valid citation numbers; options.anchor: id prefix of the sources list.
+ * options.cites: iterable of valid citation numbers; options.anchor: id prefix of the sources list;
+ * options.citesPending: the answer is streaming, its sources are not known yet ([n] shown as a plain superscript).
  * options.rich: answer mode (detectors, typography with options.lang); options.final: the answer is complete
  * (key numbers, pros/cons, folding, syntax badges); options.codeChecks: the server's verdicts; options.wrap:
  * code lines wrap; options.suppress: detectors a structured widget replaces ("kpis"); options.labels: UI strings;

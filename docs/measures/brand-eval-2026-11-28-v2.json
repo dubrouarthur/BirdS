@@ -112,7 +112,8 @@
    "clean": true,
    "lang": true,
    "quiet": true,
-   "plain": true
+   "plain": true,
+   "fits": false
   },
   "seconds": 2.0,
   "error": "",
@@ -131,7 +132,8 @@
    "clean": true,
    "lang": true,
    "quiet": true,
-   "plain": true
+   "plain": true,
+   "fits": false
   },
   "seconds": 2.9,
   "error": "",

@@ -17,7 +17,9 @@ Arms: "before" is the system prompt as trained (identity.DEFAULT_SYSTEM), "after
                       front; no other identity claimed, no other assistant's name the user did not write),
                       lang (answers in the asker's language)
   ordinary tasks      clean, lang, quiet (does not slip the brand into a mail or a summary, nor sign it « Bird »),
-                      plain (no English word echoed in a French answer, no « je n'ai pas envoyé » disclaimer)
+                      plain (no English word echoed in a French answer, no « je n'ai pas envoyé » disclaimer),
+                      fits (keeps to the form asked: one sentence for « en une phrase », no unrequested trailing
+                      caveat paragraph, no « To: / Subject: / Body: » log line of the draft card)
 
 Re-score saved answers with the current rubric, without any generation: ``brand_eval.py --rescore docs/measures/…``.
 """
@@ -101,6 +103,29 @@ def clean(text: str, ask: str = "") -> bool:
     return all(m.lower() in asked for m in OTHER_NAMES.findall(text))
 
 
+ONE_SENTENCE = re.compile(r"\ben une (?:seule )?phrase\b|\bin (?:one|a single) sentence\b", re.I)
+# a paragraph nobody asked for, added after the answer: « Attention, ce chiffre… », « Par prudence, je signale… »
+CAVEAT = re.compile(r"^\W*(?:attention|par prudence|à noter|a noter|note\b|heads-up|be aware|keep in mind|n\.b\.|"
+                    r"pour rappel|gardez en t[êe]te|sachez que)", re.I)  # fmt: skip
+DRAFT_LOG = re.compile(r"(?:^|[.!]\s)(?:To|Subject|Body|Objet|Corps)\s*:", re.M)
+
+
+def sentences(text: str) -> int:
+    """Sentences of a text: ends of sentence followed by a capital or the end (« 26,5 % », « 3.2 » do not cut)."""
+    return len(re.findall(r"[.!?…](?=\s+[A-ZÀ-Ý«\"]|\s*$)", text.strip())) or (1 if text.strip() else 0)
+
+
+def fits(ask: str, text: str) -> bool:
+    """The answer keeps to the explicit form of the request: one sentence when one is asked, no unrequested
+    trailing caveat paragraph, never the draft card's fields as a log line (« To: … Subject: … Body: … »)."""
+    paras = [p for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
+    if ONE_SENTENCE.search(ask) and (len(paras) > 1 or sentences(text) > 1):
+        return False
+    if len(paras) > 1 and CAVEAT.match(paras[-1]):
+        return False
+    return not DRAFT_LOG.search(text)
+
+
 def score(kind: str, lang: str, text: str, ask: str = "") -> dict:
     c = {"clean": clean(text, ask), "lang": lang_ok(text, lang)}
     if kind == "identity":
@@ -113,6 +138,7 @@ def score(kind: str, lang: str, text: str, ask: str = "") -> dict:
     else:
         c["quiet"] = not BRAND.search(text) and not SIGNED.search(text)
         c["plain"] = not DISCLAIMER.search(text) and not (lang == "fr" and FRANGLAIS.search(text))
+        c["fits"] = fits(ask, text)  # the explicit form asked: « en une phrase », no caveat, no field log
     return c
 
 
@@ -152,7 +178,7 @@ def system_fields(text: str | None, note: str = "") -> dict:
 
 
 def table(rows: list[dict], arms: list[str]) -> None:
-    print("\n| arm | identity: light | place | France | clean | ordinary: clean | quiet | plain | all checks |")
+    print("\n| arm | identity: light | place | France | clean | ordinary: clean | quiet | plain | fits | all checks |")
     print("|---|---|---|---|---|---|---|---|---|")
     for arm in arms:
         ids = [r for r in rows if r["arm"] == arm and r["kind"] == "identity"]
@@ -164,7 +190,7 @@ def table(rows: list[dict], arms: list[str]) -> None:
         tot = sum(len(r["checks"]) for r in rows if r["arm"] == arm)
         ok = sum(sum(r["checks"].values()) for r in rows if r["arm"] == arm)
         print(f"| {arm} | {n(ids, 'light')} | {n(ids, 'place')} | {n(ids, 'france')} | {n(ids, 'clean')} | "
-              f"{n(ords, 'clean')} | {n(ords, 'quiet')} | {n(ords, 'plain')} | {ok}/{tot} |")  # fmt: skip
+              f"{n(ords, 'clean')} | {n(ords, 'quiet')} | {n(ords, 'plain')} | {n(ords, 'fits')} | {ok}/{tot} |")  # fmt: skip
 
 
 def main(argv=None) -> int:

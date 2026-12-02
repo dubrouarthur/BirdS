@@ -80,28 +80,9 @@ def test_draft_email_drops_an_address_the_user_never_gave():
     c = _ctx(request="Écris un mail à mon propriétaire pour signaler une fuite d'eau")
     r = draft_email({"to": ["proprietaire@email.com"], "subject": "Fuite", "body": "Bonjour"}, c)
     assert c.drafts[0]["to"] == [] and "to_hint" not in c.drafts[0]
-    assert "proprietaire@email.com" in r and "jamais donnée" in r and "Destinataires : (aucun)" in r
-    c = _ctx(request="Write to my landlord about a leak", lang="en")
-    r = draft_email({"to": ["landlord@email.com"], "subject": "Leak", "body": "Hello"}, c)
-    assert "never gave" in r and "To: (none)" in r
-
-
-def test_draft_email_result_speaks_the_run_language_without_franglais_or_disclaimer():
-    """The model echoes the tool result: a French run gets French words (« prêt à relire », never « review ») and a
-    request for a one-line summary of the draft, not a « not sent » disclaimer (recorded live: « prêt à votre
-    review. À noter : je n'ai pas envoyé le message »)."""
-    import re
-
-    from birds.harness.tools.actions import draft_email
-
-    args = {"to": ["claire@atelier.fr"], "subject": "Réunion décalée", "body": "Bonjour Claire"}
-    fr = draft_email(args, _ctx(request="Écris à claire@atelier.fr : réunion décalée", lang="fr"))
-    assert "prêt à relire" in fr and "résume" in fr and "Objet : Réunion décalée" in fr
-    assert not re.search(r"\b(review|draft|sent|send|subject)\b", fr, re.I), fr  # no English word to echo
-    assert "ne précise pas qu'il n'a pas été envoyé" in fr  # the card shows it: no defensive disclaimer
-    en = draft_email(args, _ctx(request="Write to claire@atelier.fr", lang="en"))
-    assert "ready to review" in en and "sum up" in en and "Subject: Réunion décalée" in en
-    assert not re.search(r"\b(relire|brouillon|objet)\b", en, re.I)
+    # the model is told the address was removed and to write none, never the address itself (it would copy it)
+    assert '"made_up_address_removed": true' in r and '"recipient_missing": true' in r and "write no email address" in r
+    assert "proprietaire@email.com" not in r and c.step_info["rejected"] == ["proprietaire@email.com"]
 
 
 def test_draft_email_keeps_addresses_from_the_conversation_or_an_attached_document():
@@ -257,5 +238,5 @@ def test_the_answer_event_carries_the_citations():
 
     src = Path(backends.__file__).read_text()
     i = src.index("content, sources, _cites = citations.reconcile(")
-    assert src.rindex("content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text)))", 0, i) > i - 900
+    assert src.rindex("content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text), run.lang or out, request_words))", 0, i) > i - 900
     assert src.index('"content": content', i) > i

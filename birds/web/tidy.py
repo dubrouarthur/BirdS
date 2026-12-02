@@ -364,7 +364,10 @@ def code_checks(text: str) -> list[dict]:
         if end is None:
             continue
         lang = lang.lower()
-        code = "\n".join(lines[start + 1 : end])
+        # a fence indented under a list item (« 1. Installez :\n   ```bash »): its lines lose that indent, as the
+        # client shows them (markdown.js nestedBlock), so « unexpected indent » is never reported on good code
+        pad = len(lines[start]) - len(lines[start].lstrip(" "))
+        code = "\n".join(re.sub(rf"^ {{0,{pad}}}", "", x) for x in lines[start + 1 : end])
         if not code.strip() or len(code) > 20_000 or end - start - 1 > 400:
             continue
         n = end - start - 1  # the client matches a verdict to its block by index AND line count

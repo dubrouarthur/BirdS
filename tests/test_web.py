@@ -791,7 +791,9 @@ def test_static_payload_budget():
     # and the follow-up chips read in the element (no passe-partout, no twin of Bird's own chip, no route chip:
     # followups.js +5.8 kB raw, 02/12/2026)
     # and the chart colours, versions and the native Excel chart (chart.js, app.css, i18n.js, app.js)
-    assert total < 2436385, f"static payload is {total} bytes"  # measured 2432885 after the waking sheet fixes (02/12/2026)
+    # and the answer-format pass (blocks under list items, reply-first lines, <br> in cells, pending citation marks:
+    # markdown.js +4.3 kB raw, 02/12/2026)
+    assert total < 2440193, f"static payload is {total} bytes"  # measured 2436693 after the answer-format merge (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1441,11 +1443,7 @@ def test_draft_email_result_says_bird_cannot_send_and_keeps_names_apart():
 
     c = Context(config=Config(workspace=Path(".")), http=None)
     r = draft_email({"to": ["Marc Petit"], "subject": "Point", "body": "Bonjour Marc"}, c)
-    assert "n'envoie pas" in r and "Brouillon enregistré" in r and "Marc Petit" in r
-    c.lang = "en"
-    r = draft_email({"to": ["Marc Petit"], "subject": "Point", "body": "Hi Marc"}, c)
-    assert "cannot send" in r and "Draft saved" in r and "Marc Petit" in r
-    c.drafts.pop()
+    assert '"can_send": false' in r and '"sent": false' in r and "never offer to send it" in r and "Marc Petit" in r
     assert c.drafts[0]["to"] == [] and c.drafts[0]["to_hint"] == "Marc Petit"
     c.request = "Écris à Marc (marc@example.org) et à a@example.org"  # addresses the user gave are kept
     draft_email({"to": ["Marc <marc@example.org>", "a@example.org"], "subject": "s", "body": "b"}, c)

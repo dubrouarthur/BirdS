@@ -358,13 +358,85 @@ def _fmt_dist(m: int | None, lang: str) -> str:
     return (km.replace(".", ",") if lang == "fr" else km) + " km"
 
 
+_OSM_DAYS = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
+_DAY_NAMES = {
+    "fr": ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"),
+    "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
+}
+_DAY = r"(?:Mo|Tu|We|Th|Fr|Sa|Su)"
+_DAYS_SPEC = re.compile(rf"^((?:(?:{_DAY}|PH)(?:-{_DAY})?)(?:,(?:{_DAY}|PH)(?:-{_DAY})?)*)?\s*(.*)$")
+_SPAN = re.compile(r"^([01]?\d|2[0-4]):([0-5]\d)\+?-([01]?\d|2[0-4]):([0-5]\d)\+?$")
+
+
+def human_hours(raw: str | None, lang: str) -> str:
+    """OSM opening_hours in words (« du lundi au samedi 8 h 30-20 h 30, dimanche 8 h 30-12 h 30 ») for the model's
+    text and the harness's own answers: the subset of the syntax the card reads (widgets.js fmtHours). "" when the
+    value goes beyond it (the card still shows it), so the model never sees « Mo-Sa » or « PH off » to copy."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    fr = lang != "en"
+    if text == "24/7":
+        return "ouvert 24 h/24, 7 j/7" if fr else "open 24/7"
+    names = _DAY_NAMES["fr" if fr else "en"]
+
+    def clock(h: str, m: str) -> str:
+        hh, mm = int(h), int(m)
+        if not fr:
+            return f"{hh:02d}:{mm:02d}"
+        if hh in (0, 24) and mm == 0:
+            return "minuit"
+        return f"{hh} h {mm:02d}" if mm else f"{hh} h"
+
+    rules = []
+    for part in (x.strip() for x in text.split(";")):
+        if not part:
+            continue
+        m = _DAYS_SPEC.match(part)
+        rest = m.group(2).strip() if m else ""
+        if not m or not rest:
+            return ""
+        if re.fullmatch(r"off|closed", rest, re.I):
+            hours = "fermé" if fr else "closed"
+        else:
+            spans = [_SPAN.match(x.strip()) for x in rest.split(",")]
+            if not all(spans):
+                return ""
+            hours = (" et " if fr else " and ").join(
+                ("24 h/24" if fr else "24 hours") if (int(a), int(b), int(c), int(d)) == (0, 0, 24, 0)
+                else f"{clock(a, b)}-{clock(c, d)}"
+                for a, b, c, d in (s.groups() for s in spans)
+            )
+        closed = hours in ("fermé", "closed")
+        labels = []
+        for spec in (m.group(1) or "Mo-Su").split(","):
+            if spec == "PH":
+                labels.append(("les jours fériés" if closed else "jours fériés") if fr else "public holidays")
+                continue
+            a, _, b = spec.partition("-")
+            i = _OSM_DAYS.index(a)
+            if not b:
+                labels.append(("le " if fr and closed else "") + names[i])
+            elif (i, _OSM_DAYS.index(b)) == (0, 6):
+                labels.append("tous les jours" if fr else "every day")
+            else:
+                j = _OSM_DAYS.index(b)
+                labels.append(f"du {names[i]} au {names[j]}" if fr else f"{names[i]} to {names[j]}")
+        days = (" et " if fr else " and ").join(labels) if len(labels) == 2 else ", ".join(labels)
+        if closed:
+            rules.append(f"fermé {days}" if fr else f"closed on {days}")
+        else:
+            rules.append(f"{days} {hours}" if fr else f"{days} {hours}")
+    return ("; " if not fr else " ; " if any("," in r for r in rules) else ", ").join(rules)
+
+
 def _line(n, p: geo.Place, lang: str) -> str:
     parts = [p.name, p.kind or ""]
     if p.detail:
         parts[-1] = (parts[-1] + ", " if parts[-1] else "") + p.detail
     parts += [p.address, _fmt_dist(p.distance_m, lang)]
-    if p.hours:
-        parts.append(("horaires : " if lang == "fr" else "hours: ") + p.hours)
+    if hours := human_hours(p.hours, lang):  # never the raw OSM syntax: the model would copy « Mo-Sa » as is
+        parts.append(("horaires : " if lang == "fr" else "hours: ") + hours)
     parts.append(p.source_url or _osm(p.lat, p.lon))
     return f"{n}. " + " — ".join(x for x in parts if x)
 
@@ -372,26 +444,29 @@ def _line(n, p: geo.Place, lang: str) -> str:
 def _tail(lang: str, mode: str = "") -> str:
     if lang == "fr":
         lead = (
-            "Ces lieux répondent à la demande : présente les 3 à 5 plus proches, chacun avec son nom, son adresse, "
-            "sa distance et ses horaires quand ils sont donnés ; ne dis jamais que tu n'as rien trouvé. "
+            "Ces lieux répondent à la demande. Réponds en une ou deux phrases : nomme le plus proche (ou les deux "
+            "plus proches) avec sa distance, et ses horaires du jour s'ils sont donnés, puis dis que les autres sont "
+            "sur la carte ci-dessous ; pas de liste champ par champ (adresse, distance, horaires) : la carte et les "
+            "fiches les montrent déjà. Ne dis jamais que tu n'as rien trouvé. "
             if mode == "near"
             else ""
         )
         return lead + (
             "Ces lieux viennent d'OpenStreetMap. Une carte et des fiches sont affichées "
-            "à l'utilisateur sous ta réponse : ne recopie pas toutes les adresses ; résume, ne cite que ces lieux, "
+            "à l'utilisateur sous ta réponse : ne recopie pas les adresses ; résume, ne cite que ces lieux, "
             "ne donne ni note, ni prix, ni temps de trajet. Tu ne connais ni les lignes de métro ou de bus, ni les "
             "parkings, ni les entrées : ne les invente pas ; dis que le lien « Itinéraire » de la carte donne l'accès."
         )
     lead = (
-        "These places answer the request: give the 3 to 5 nearest, each with its name, address, distance and opening "
-        "hours when given; never say you found nothing. "
+        "These places answer the request. Answer in one or two sentences: name the nearest one (or two) with its "
+        "distance, and today's hours if given, then say the others are on the map below; no field-by-field list "
+        "(address, distance, hours): the map and cards already show them. Never say you found nothing. "
         if mode == "near"
         else ""
     )
     return lead + (
         "These come from OpenStreetMap. A map and cards are shown to the user under your "
-        "answer: do not repeat every address; summarise, mention only these places, give no ratings, prices or "
+        "answer: do not repeat the addresses; summarise, mention only these places, give no ratings, prices or "
         "travel times. You know no metro or bus lines, car parks or entrances: do not invent them; say that the "
         "map's 'Directions' link shows how to get there."
     )
