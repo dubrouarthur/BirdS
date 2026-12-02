@@ -2169,7 +2169,27 @@ function globalKey() {
   } catch {
     prefs = String(Date.now()); // unreadable: never reuse
   }
-  return [state.conv?.id, activeMode(), state.online, (state.conv?.attachments || []).length, prefs].join("|");
+  // the conversation's language (code blocks, read aloud) and the health are read too (a receipt's grid intensity and
+  // energy sources): a turn drawn before /api/health answered is not kept once it has (error turns never are, turnKey)
+  return [
+    state.conv?.id,
+    state.conv?.lang || "",
+    activeMode(),
+    state.online,
+    (state.conv?.attachments || []).length,
+    prefs,
+    healthStamp(state.health),
+    state.waitTurn || "",
+  ].join("|");
+}
+
+const healthIds = new WeakMap();
+let healthSeq = 0;
+/** One number per health object received (and its model state, which a poll updates in place). */
+function healthStamp(health) {
+  if (!health || typeof health !== "object") return "-";
+  if (!healthIds.has(health)) healthIds.set(health, ++healthSeq);
+  return `${healthIds.get(health)}:${health.model_state || ""}`;
 }
 
 const altsKey = (key, value) =>
