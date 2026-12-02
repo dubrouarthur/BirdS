@@ -145,6 +145,11 @@ class Settings:
     # Auth calls go with the publishable key (BIRD_SUPABASE_PUBLISHABLE_KEY), else with the secret one, from the server
     supabase_publishable_key: str | None = None
     accounts: bool = True
+    # Bird local in closed beta (birds/web/local_beta.py): "closed" on the hosted deployment by default
+    # (BIRD_LOCAL_BETA=open lifts it), "open" for a Settings built in code; BIRD_LOCAL_BETA_EMAILS bootstraps the list
+    local_beta: str = "open"
+    local_beta_emails: tuple[str, ...] = ()
+    search_relay_token: str | None = field(default=None, repr=False)  # Bird local: its relay token (bird_local.py)
     user_daily_messages: int = 100  # a free account, per day (BIRD_USER_DAILY_MESSAGES); 0 = no cap
     user_daily_agent: int = 10  # Mode Agent missions of a free account, per day (BIRD_USER_DAILY_AGENT)
     pro_daily_messages: int = 1000  # the « pro » tier, set per person in bird.profiles (BIRD_PRO_DAILY_MESSAGES)
@@ -337,6 +342,10 @@ class Settings:
             supabase_secret_key=get("BIRD_SUPABASE_SECRET_KEY"),
             supabase_publishable_key=get("BIRD_SUPABASE_PUBLISHABLE_KEY") or None,
             accounts=_flag(get("BIRD_ACCOUNTS"), default=True),
+            local_beta=(get("BIRD_LOCAL_BETA") or ("closed" if get("VERCEL") else "open")).strip().lower(),
+            local_beta_emails=tuple(
+                e.strip().lower() for e in (get("BIRD_LOCAL_BETA_EMAILS") or "").split(",") if "@" in e
+            ),
             user_daily_messages=_num(get("BIRD_USER_DAILY_MESSAGES"), 100, int, 0),
             user_daily_agent=_num(get("BIRD_USER_DAILY_AGENT"), 10, int, 0),
             pro_daily_messages=_num(get("BIRD_PRO_DAILY_MESSAGES"), 1000, int, 0),

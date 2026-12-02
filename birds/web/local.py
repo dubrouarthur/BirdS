@@ -312,7 +312,10 @@ def install_folders(app, cfg: LocalConfig) -> None:
             store.check(real)
         except FolderRefused as e:
             store.audit("add", via, e.code, origin=origin)
-            if not (cross and typed) or e.code in ("already", "too_many"):  # the list itself: no secret to a paired page
+            if not (cross and typed) or e.code in (
+                "already",
+                "too_many",
+            ):  # the list itself: no secret to a paired page
                 return refused(e, lang, cross=cross, typed=typed)
             # a path typed from another origin that this disk refuses (not there, a file, a mount, a link to a closed
             # folder…): the same course as one that exists. The person is asked on this machine, and the page learns
@@ -534,3 +537,75 @@ def load_or_create_secret(path: Path | None = None, *, rotate: bool = False) -> 
     except OSError:
         pass  # not kept: a new secret next time (the link changes), nothing breaks
     return secret
+
+
+# ---------------------------------------------------------------- the relay token (Bird local in closed beta)
+# What the install traded its ticket for (birds/web/local_beta.py): sent with each search relayed by the hosted chat.
+# Kept like the pairing secret: a 0600 file of this user, never a log or a command line.
+
+RELAY_TOKEN_SHAPE = re.compile(r"^brl_[A-Za-z0-9_-]{40,60}$")
+
+
+def relay_file() -> Path:
+    return code_file().with_name("relay.json")
+
+
+def load_relay_token(path: Path | None = None) -> str | None:
+    """BIRD_RELAY_TOKEN, else the stored token (same checks as the pairing secret's file), else None."""
+    env = (os.environ.get("BIRD_RELAY_TOKEN") or "").strip()
+    if RELAY_TOKEN_SHAPE.match(env):
+        return env
+    path = path or relay_file()
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > 4096:
+            return None
+        if os.name == "posix" and (st.st_mode & 0o077 or st.st_uid != os.getuid()):
+            return None
+        with os.fdopen(fd, "r", encoding="utf-8") as f:
+            fd = -1
+            got = json.loads(f.read()).get("relay")
+    except (OSError, ValueError, AttributeError):
+        return None
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    return got if isinstance(got, str) and RELAY_TOKEN_SHAPE.match(got) else None
+
+
+def save_relay_token(token: str, path: Path | None = None) -> None:
+    if not RELAY_TOKEN_SHAPE.match(token or ""):
+        raise ValueError("not a relay token")
+    path = path or relay_file()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"relay": token}, f)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def redeem(site: str, ticket: str, label: str, *, client=None) -> str:
+    """Trade an install ticket for this installation's relay token (POST <site>/api/local/beta/redeem), keep it.
+    Raises ValueError with a short reason."""
+    import httpx
+
+    if not re.match(r"^https?://[A-Za-z0-9.-]+(:\d+)?$", site or "") or not ticket:
+        raise ValueError("bad site or ticket")
+    http = client or httpx.Client(timeout=20.0, follow_redirects=False)
+    r = http.post(site.rstrip("/") + "/api/local/beta/redeem", json={"ticket": ticket, "label": label[:80]})
+    if r.status_code != 200:
+        raise ValueError(f"refused ({r.status_code})")
+    token = (r.json() or {}).get("relay_token")
+    if token is None:
+        return ""  # the beta is open on that site: nothing to keep
+    save_relay_token(token)
+    return token

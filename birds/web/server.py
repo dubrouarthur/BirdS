@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import accounts as accounts_mod
 from . import assets, tokens
 from . import endpoint as ep
+from . import local_beta as local_beta_mod
 from . import quota as quota_mod
 from . import widgets as widgets_mod
 from .backends import Backend, Cancelled, ChatRequest, DemoBackend, Event, HarnessBackend, RunContext, sanitize_filename
@@ -250,6 +251,7 @@ def harness_config(s: Settings) -> dict:
     return {
         "searxng_url": s.searxng_url,
         "search_relay_url": s.search_relay_url,
+        "search_relay_token": s.search_relay_token,
         "brave_api_key": s.brave_api_key,
         "tavily_api_key": s.tavily_api_key,
         "twelvedata_api_key": s.twelvedata_api_key,
@@ -685,6 +687,10 @@ def create_app(
 
     accounts_mod.register(app, accounts, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
                           usage_of=lambda request, member: quota_public(request, member))  # fmt: skip
+    # Bird local in closed beta (birds/web/local_beta.py): the install scripts, the tickets, the relay's tokens
+    beta = local_beta_mod.from_settings(s, accounts)
+    local_beta_mod.register(app, beta, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
+                            script_path=lambda kind: Path(__file__).with_name(f"install.{kind}"))  # fmt: skip
 
     def resolve_mode(request: Request) -> str:
         mode = (request.headers.get("x-bird-mode") or "").strip().lower() or default_mode()
@@ -794,7 +800,8 @@ def create_app(
             # what the model server can hold: the Mode Réflexion levels it allows (birds/harness/capacity.py)
             **({"local_model": cap.public()} if cap is not None and paired else {}),
             # the hosted page may look for a Bird local on this machine (its default port); None: not offered
-            "local_bird": {"offered": True} if s.local_bird_port and not local else None,
+            # Bird local, offered to all, or in closed beta to the allowed only (birds/web/local_beta.py)
+            "local_bird": beta.public(request) if s.local_bird_port and not local else None,
             "model_label": s.model_label,
             "model_state": model_state(),
             # the official opening, while it is ahead and a hosted model is configured; the page shows its card only
@@ -971,6 +978,8 @@ def create_app(
             raise ApiError(404, "not_found", "no search relay here")
         if not relay_limiter.allow(client_ip(request)):
             raise ApiError(429, "rate_limited", "too many searches, wait a minute")
+        if not beta.relay_ok(request.headers.get(local_beta_mod.RELAY_HEADER)):  # closed beta: a live install only
+            raise ApiError(403, "beta_closed", "Bird local is in closed beta: this installation has no access")
         if s.relay_daily > 0:  # a daily cap per address, by its fingerprint of the day (never the address itself)
             now = app.state.quota_clock()
             day, ip = quota_mod.day_of(now, quota_zone), client_ip(request)
@@ -1456,15 +1465,7 @@ def create_app(
     def manifest() -> FileResponse:
         return FileResponse(STATIC_DIR / "manifest.webmanifest", media_type="application/manifest+json")
 
-    @app.get("/install.sh", include_in_schema=False)
-    def install_script() -> FileResponse:
-        # « curl -fsSL https://<site>/install.sh | sh »: Bird and its model on the user's own machine (docs/LOCAL.md)
-        return FileResponse(Path(__file__).with_name("install.sh"), media_type="text/plain; charset=utf-8")
-
-    @app.get("/install.ps1", include_in_schema=False)
-    def install_script_windows() -> FileResponse:
-        # « irm https://<site>/install.ps1 | iex »: the same, from Windows PowerShell (WSL, or a local server)
-        return FileResponse(Path(__file__).with_name("install.ps1"), media_type="text/plain; charset=utf-8")
+    # /install.sh and /install.ps1: birds/web/local_beta.py (served as is, or behind the closed beta's ticket)
 
     @app.get("/favicon.ico", include_in_schema=False)
     def favicon() -> FileResponse:

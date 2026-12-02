@@ -1727,7 +1727,7 @@ def test_windows_installer_offers_wsl_more_memory_with_the_users_yes():
         ps = client.get("/install.ps1").text
     assert "/MemTotal/" in ps and "TotalPhysicalMemory" in ps and "Read-Host" in ps
     assert "memory=${gb}GB" in ps and ".wslconfig.bak-bird" in ps and "& wsl.exe --shutdown" in ps
-    assert ps.index("Set-WslMemory $wantGb") < ps.index("curl -fsSL $Site/install.sh | sh")
+    assert ps.index("Set-WslMemory $wantGb") < ps.index("curl -fsSL '$ShUrl' | sh")
     assert "'^\\s*(n|non|no)\\s*$'" in ps  # « n » declines; Enter accepts
 
 

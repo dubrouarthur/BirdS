@@ -34,11 +34,25 @@ class FakeSupabase:
         self.refresh: dict[str, str] = {}  # refresh token -> user id
         self.profiles: dict[str, dict] = {}
         self.usage: dict[tuple[str, str], list[int]] = {}
+        # Bird local's closed beta (0004_local_beta.sql)
+        self.beta: dict[str, bool] = {}  # email -> granted (False: revoked)
+        self.requests: dict[str, str | None] = {}  # user id -> message
+        self.installs: dict[str, dict] = {}  # token hash -> {"owner", "ticket", "revoked"}
         self.calls: list[tuple[str, str, dict]] = []  # (method, path, headers)
         self.down = False  # every call fails like an unreachable service
         self.otp_status = 200
 
     # --- helpers for the tests
+    def grant(self, email: str) -> None:
+        self.beta[email.lower()] = True
+
+    def revoke(self, email: str) -> None:  # bird_beta_revoke: the access and that person's installations
+        self.beta[email.lower()] = False
+        uid = self.user_id(email.lower())
+        for row in self.installs.values():
+            if row["owner"] == uid:
+                row["revoked"] = True
+
     def user_id(self, email: str) -> str | None:
         return next((u for u, d in self.users.items() if d["email"] == email), None)
 
@@ -133,7 +147,32 @@ class FakeSupabase:
                 return httpx.Response(200, json={"m": m, "a": ag, "ok": False, "scope": "agent"})
             row[0], row[1] = max(0, m + dm), max(0, ag + da)
             return httpx.Response(200, json={"m": row[0], "a": row[1], "ok": True, "scope": None})
+        if name == "bird_beta_status":
+            user = self.users.get(a["uid"])
+            if user is None:
+                return httpx.Response(200, json={"email": None, "allowed": False, "requested": False})
+            mail = user["email"].lower()
+            return httpx.Response(200, json={"email": mail, "allowed": self.beta.get(mail, False),
+                                             "requested": a["uid"] in self.requests})  # fmt: skip
+        if name == "bird_beta_request":
+            self.requests[a["uid"]] = a.get("msg")
+            return httpx.Response(200, json={"ok": True})
+        if name == "bird_relay_issue":
+            if any(r["ticket"] == a["tkt"] for r in self.installs.values()):
+                return httpx.Response(200, json={"ok": False, "why": "ticket_used"})
+            self.installs[a["hash"]] = {"owner": a["uid"], "ticket": a["tkt"], "label": a.get("lbl"), "revoked": False}
+            return httpx.Response(200, json={"ok": True})
+        if name == "bird_relay_check":
+            row = self.installs.get(a["hash"])
+            if row is None:
+                return httpx.Response(200, json={"known": False})
+            mail = self.users.get(row["owner"], {}).get("email")
+            return httpx.Response(200, json={"known": True, "owner": row["owner"], "email": mail,
+                                             "revoked": row["revoked"], "allowed": self.beta.get(mail or "", False)})  # fmt: skip
         if name == "bird_forget":
+            self.requests.pop(a["uid"], None)
+            for h in [h for h, r in self.installs.items() if r["owner"] == a["uid"]]:
+                del self.installs[h]
             self.profiles.pop(a["uid"], None)
             for k in [k for k in self.usage if k[0] == a["uid"]]:
                 del self.usage[k]

@@ -74,6 +74,17 @@ FR_EN = {
         "                    (full link with its pairing key: {cmd} --link)",
     ),
     "search": ("Recherche web       {kind}", "Web search          {kind}"),
+    "relay_ok": (
+        "Bêta de Bird local   accès enregistré sur cette machine (recherche web de Bird)",
+        "Bird local beta      access saved on this machine (Bird's web search)",
+    ),
+    "relay_open": ("Bêta de Bird local   ouverte : rien à enregistrer", "Bird local beta      open: nothing to save"),
+    "relay_refused": (
+        "Bêta de Bird local   accès non enregistré ({why}) : Bird local marche, la recherche web passe par Wikipédia.\n"
+        "                      Redemandez un lien d'installation sur le site (Réglages → Modèle → Bird local).",
+        "Bird local beta      access not saved ({why}): Bird local works, the web search uses Wikipedia.\n"
+        "                      Ask the site for a new install link (Settings → Model → Bird local).",
+    ),
     "folders": (
         "Mode sécurisé       en préparation · {n} dossier(s) préparé(s), aucun fichier lu pour l'instant : {names}",
         "Secure mode         in preparation · {n} folder(s) prepared, no file read for now: {names}",
@@ -131,6 +142,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--require-code", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--open-local", action="store_true", help="open the page served here, not the hosted chat")
     p.add_argument("--link", action="store_true", help="print the link that opens the chat paired with this machine")
+    # the closed beta (birds/web/local_beta.py): the installers trade their ticket for this installation's relay token
+    p.add_argument("--redeem", default=None, metavar="TICKET", help=argparse.SUPPRESS)
+    p.add_argument("--site", default=None, metavar="URL", help=argparse.SUPPRESS)
     p.add_argument("--measure-gpu", action="store_true", help="sample nvidia-smi: energy measured on this machine")
     p.add_argument("--workspace", default=None, help="folder the agent may read (default: a temporary folder)")
     p.add_argument(
@@ -200,6 +214,7 @@ def build(args: argparse.Namespace, status: local.VllmStatus, secret: str):
         search_relay_url=None
         if (args.searxng or base.searxng_url or base.brave_api_key or base.tavily_api_key)
         else args.origins[0],
+        search_relay_token=local.load_relay_token(),  # the closed beta: this installation's token, if it has one
         allow_user_endpoint=False,
         access_code=None,
         rate_limit=max(base.rate_limit, 120),
@@ -295,6 +310,16 @@ def main(argv: list[str] | None = None) -> int:
     safe_console()
     args = parse_args(argv)
     lang = args.lang
+    if args.redeem is not None:  # the installers, once: never the ticket or the token in a log
+        import platform
+
+        try:
+            got = local.redeem(args.site or args.origins[0], args.redeem.strip(), platform.system() or "Bird local")
+        except Exception as e:  # noqa: BLE001 - network, refusal: Bird local works all the same (Wikipedia search)
+            print(say("relay_refused", lang, why=str(e)[:80]), flush=True)
+            return 1
+        print(say("relay_ok" if got else "relay_open", lang), flush=True)
+        return 0
     if args.link:  # the installers: the link to open, read from the 0600 file (never from bird.log)
         # read only: a secret made here would not be the running Bird local's (no secret: the page asks for it)
         stored = local.load_secret()
