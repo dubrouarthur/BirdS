@@ -492,6 +492,10 @@ class Research(Crew):
 
         self.message, self.own, self.docs = message, own, list(docs or [])
         self.history, self.kept = self._digest(history or []), list(history or [])
+        if not self.standing:
+            from birds.harness import standing as standing_mod
+
+            self.standing = standing_mod.lines(standing_mod.merge(self.kept), self.lang)
         self.instr, self.pasted = split_request(own)
         self.max_calls = 6
         self.pool = ThreadPoolExecutor(MAX_CONCURRENT, thread_name_prefix="bird-research")
@@ -880,8 +884,11 @@ class Research(Crew):
 
     def _write(self, topic, questions, claims, pages):
         fr = self.lang == "fr"
-        lines = [("Demande : " if fr else "Request: ") + self.instr, "",
-                 "Sous-questions :" if fr else "Sub-questions:", *[f"- {q}" for q in questions], "",
+        lines = [("Demande : " if fr else "Request: ") + self.instr, ""]
+        if getattr(self, "standing", None):  # audience, address, format asked earlier (typed, birds.harness.standing)
+            lines += ["Consignes de la conversation (à respecter) :" if fr else "Instructions from the conversation (to "
+                      "follow):", *[f"- {w}" for w in self.standing], ""]  # fmt: skip
+        lines += ["Sous-questions :" if fr else "Sub-questions:", *[f"- {q}" for q in questions], "",
                  "Affirmations vérifiées (numéro de la source entre crochets) :" if fr else
                  "Verified claims (source number in brackets):"]  # fmt: skip
         lines += [f"[{c['n']}] {c['claim']}" + (f" ({c['date']})" if c["date"] else "") for c in claims]

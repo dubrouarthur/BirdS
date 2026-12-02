@@ -584,6 +584,9 @@ class Crew:
         self.trace: dict = {}  # what the team did, for « Ce que l'équipe a fait » (counts only, no text)
         self.n_drafts = DRAFTS
         self.own = self.message = self.instr = self.pasted = self.history = ""
+        # the person's standing instructions of the WHOLE conversation (birds.harness.standing: tutoiement, audience,
+        # format…), typed and rendered from templates, never their raw text; set by the web layer from all messages
+        self.standing: list[str] = []
         self.docs: list[tuple[str, str]] = []
         self._last_progress: dict[str, float] = {}
         # a run resumed after a confirmation (Crew.resume): what the first request did, for the done event
@@ -864,6 +867,10 @@ class Crew:
         conversation messages (a compact digest of the last turn goes into the shared brief)."""
         self.message, self.own, self.docs = message, own, list(docs or [])
         self.history, self.kept = self._digest(history or []), list(history or [])
+        if not self.standing:
+            from birds.harness import standing as standing_mod
+
+            self.standing = standing_mod.lines(standing_mod.merge(self.kept), self.lang)
         self.instr, self.pasted = split_request(own)
         if not self.pasted and self.docs:
             self.pasted = "\n\n".join(f"{n}\n{t}" for n, t in self.docs)[:20000]
@@ -922,7 +929,8 @@ class Crew:
                  "notes": self.note_log[-12:],
                  "carry": {"seconds": round(elapsed, 2), "gpu_union": round(self._union() + self.carried_union, 3)},
                  "message": self.message[:24000], "own": self.own[:24000], "instr": self.instr[:4000],
-                 "history": self.history, "system": self.system[:8000], "thinking": self.thinking,
+                 "history": self.history, "standing": self.standing[:8], "system": self.system[:8000],
+                 "thinking": self.thinking,
                  "attached": self.attached}  # fmt: skip
         size = len(json.dumps(state, ensure_ascii=False, default=str))
         if size > SLICE_CAP:
@@ -955,6 +963,7 @@ class Crew:
         crew.message, crew.own = str(state.get("message") or ""), str(state.get("own") or "")
         crew.instr, crew.pasted = split_request(crew.own)
         crew.history, crew.kept = str(state.get("history") or ""), list(history or [])
+        crew.standing = [str(x)[:160] for x in state.get("standing") or [] if isinstance(x, str)][:8]
         crew.usage_carried = [u for u in state.get("usage") or [] if isinstance(u, dict)]
         crew.calls = _int(state.get("calls"), len(crew.usage_carried))
         crew.steps = [_restore_step(s) for s in state.get("steps") or [] if isinstance(s, dict)]
@@ -1417,6 +1426,9 @@ class Crew:
         tool = self.d.deliverable or "make_document"
         b = self._new_brief(tool)
         data = (self.history + "\n\n" if getattr(self, "history", "") else "") + self.instr
+        if self.standing:  # the planner shapes the points for the audience and format asked earlier
+            data += ("\n\nConsignes de la conversation :\n" if self.lang == "fr" else
+                     "\n\nInstructions from the conversation:\n") + "\n".join(f"- {w}" for w in self.standing)  # fmt: skip
         data += "\n\n" + self.pasted[:4000] if self.pasted else ""
         g = self._gen("planificateur", "brief", self._user(data, PROMPTS[self.lang]["planner"]), [], 400,
                       temperature=0.0, until=self.t0 + BRIEF_S)  # fmt: skip
@@ -1459,6 +1471,10 @@ class Crew:
             out.append(("Contexte de la conversation (tour précédent) :\n" if fr else "Conversation so far (last turn):\n")
                        + self.history)  # fmt: skip
         out.append(("Demande : " if fr else "Request: ") + b.instr)
+        if self.standing:  # tutoiement, audience, format given earlier in the conversation (typed, from templates)
+            out.append(("Consignes de la conversation (à respecter) :\n" if fr else
+                        "Instructions from the conversation (to follow):\n")
+                       + "\n".join(f"- {w}" for w in self.standing))  # fmt: skip
         wants = cp.constraint_lines(self.plan, self.lang)
         if wants:  # the plan's typed choices, rendered from templates (never the user's raw text as an instruction)
             out.append(("Choix de l'utilisateur (à respecter) :\n" if fr else "The user's choices (to follow):\n")
