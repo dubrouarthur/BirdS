@@ -3745,3 +3745,30 @@ main > section:first-child {
 .press-reach a:hover {
   color: var(--accent);
 }
+
+/* ---------- Pages légales : confidentialité, conditions d’utilisation ---------- */
+.p-legal .chapter-sec {
+  padding-block: clamp(2.5rem, 6vw, 4rem);
+}
+.p-legal .chapter-body .h2 {
+  max-width: 32ch;
+}
+.p-legal .chapter-body > .legal-h {
+  margin-top: 2.5rem;
+}
+.p-legal .chapter-body > .legal-h + .defs {
+  margin-top: 0.75rem;
+}
+.p-legal code {
+  font-family: var(--mono);
+  font-size: 0.875em;
+}
+.p-legal .chapter-body a {
+  overflow-wrap: anywhere;
+}
+.p-legal .table-wrap {
+  max-width: 48rem;
+}
+.legal-table tbody th {
+  min-width: 7.5rem;
+}

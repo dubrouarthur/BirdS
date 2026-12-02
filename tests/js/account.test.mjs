@@ -113,3 +113,17 @@ test("French first, English parity, true and warm words", () => {
     assert.ok(S["account.wall.lead"].includes("{n}") && S["account.code.lead"].includes("{email}"));
   }
 });
+
+test("the sign-in sheet links the terms of use and the privacy policy, in the page's language", () => {
+  assert.deepEqual(A.legalLinks("/a-propos/", "fr"), { privacy: "/a-propos/confidentialite", terms: "/a-propos/conditions" });
+  assert.deepEqual(A.legalLinks("/a-propos/", "en"), { privacy: "/a-propos/en/privacy", terms: "/a-propos/en/terms" });
+  assert.deepEqual(A.legalLinks("/a-propos", "de"), { privacy: "/a-propos/confidentialite", terms: "/a-propos/conditions" });
+  // no site on this deployment, or anything but a same-origin path: no link at all
+  for (const bad of [null, undefined, "", "https://evil.example/", "//evil.example/", 3]) assert.equal(A.legalLinks(bad, "fr"), null);
+  for (const lang of ["fr", "en"]) {
+    const parts = A.slotParts(ACCOUNT_STRINGS[lang]["account.legal"]);
+    assert.deepEqual(parts.filter((p) => typeof p !== "string").map((p) => p.slot).sort(), ["privacy", "terms"]);
+    assert.ok(ACCOUNT_STRINGS[lang]["account.legal.terms"] && ACCOUNT_STRINGS[lang]["account.legal.privacy"]);
+  }
+  assert.deepEqual(A.slotParts("a {x} b"), ["a ", { slot: "x" }, " b"]);
+});

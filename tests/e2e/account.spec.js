@@ -35,7 +35,7 @@ const CONFIGS = [
 
 const TEXT = {
   fr: {
-    caution: /Bird montre ses sources/,
+    caution: /Bird (montre|cite) ses sources/, // the phone shows the short line (composer.caution.short)
     line: "Encore 3 messages sans compte · Créer un compte gratuit",
     one: "Encore 1 message sans compte",
     title: "Continuez avec un compte gratuit",
@@ -55,7 +55,7 @@ const TEXT = {
     join: "Créer un compte",
   },
   en: {
-    caution: /Bird shows its sources/,
+    caution: /Bird (shows|cites) its sources/,
     line: "3 messages left without an account · Create a free account",
     one: "1 message left without an account",
     title: "Keep going with a free account",
@@ -159,6 +159,13 @@ async function journey(browser, cfg) {
   check(words.includes(T.title), `« ${T.title} »`);
   check(T.benefits.every((b) => words.includes(b)), "the benefits are the server's offer (100 messages, 10 missions, this device)");
   check(words.includes(T.fine), "the privacy fine print");
+  const legal = await page.evaluate(() => [...document.querySelectorAll("#account-wall .acct-legal a")].map((a) => `${a.getAttribute("href")} ${a.target}`));
+  const site = cfg.lang === "en" ? ["/a-propos/en/terms", "/a-propos/en/privacy"] : ["/a-propos/conditions", "/a-propos/confidentialite"];
+  check(legal.length === 2 && site.every((u, i) => legal[i] === `${u} _blank`), `under the form: the terms of use and the privacy policy (${legal.join(", ")})`);
+  for (const u of site) {
+    const st = (await page.request.get(URL.replace(/\/$/, "") + u)).status();
+    check(st === 200, `${u} answers 200 (${st})`);
+  }
   check(await page.evaluate(() => !!document.querySelector("#account-wall .acct-mark")), "Bird's own mark on the card");
   check((await page.locator("#acct-email-wall").getAttribute("autocomplete")) === "email", "the email field: autocomplete=email");
   await page.fill("#composer-input", "Mon message important");

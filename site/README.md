@@ -14,7 +14,9 @@ site/
 ├── recherche.html      Recherche sur les petits modèles : questions, méthode, résultats datés, limites, références (FR)
 ├── securite.html       Sécurité, par conception (FR)
 ├── documents.html      Bird Documents : l’API de lecture de documents, accès anticipé sur invitation (FR)
-├── en/                 Version anglaise (index, training, approach, research, safety, documents, footprint = « Frugality »)
+├── confidentialite.html  Politique de confidentialité (FR) ; servie aussi sous /a-propos/confidentialite
+├── conditions.html     Conditions d’utilisation (FR) ; /a-propos/conditions
+├── en/                 Version anglaise (index, training, approach, research, safety, documents, footprint = « Frugality », privacy, terms)
 ├── config.js           URL du bouton « Essayer Bird » et adresse de contact
 ├── assets/             site.css, site.js, fonts/ (woff2 + licences OFL), images WebP (img/app/ : captures de l'application, claire et sombre), img/grain.svg, favicon, marque
 ├── vercel.json         URL propres + en-têtes de sécurité (CSP stricte)
@@ -28,7 +30,7 @@ site/
 2. **Adresse de contact (facultatif)** : aucune adresse n'est publiée par défaut (`CONTACT_EMAIL: ""` dans `config.js`) ; la section Contact, le lien « Contact » des menus et les boutons « Nous écrire » / « Parler de votre projet » (`data-contact-only`, cachés par `hidden`) restent alors invisibles : aucun lien ne promet d'écrire sans le permettre. Renseigner `CONTACT_EMAIL` avec une adresse réelle : le script les affiche sur toutes les pages et les fait ouvrir un mail (liens `data-contact`, et `data-contact-href` pour les boutons avec objet). Ne jamais publier d'adresse inventée.
 3. **Poids affiché en pied de page** : chaque page affiche son propre poids. Si une page change, remesurer et mettre à jour son pied de page.
    Méthode : charger la page dans Chromium (1440 px, cache désactivé), faire défiler jusqu'en bas pour charger toutes les images, additionner la taille des fichiers reçus, puis ajouter la favicon (`assets/favicon.svg`, que Chromium sans interface ne demande pas). 1 Ko = 1 000 octets. Le chiffre « compressé » est la même somme avec les fichiers texte (HTML, CSS, JS, SVG) compressés en gzip niveau 9 ; les images WebP sont comptées telles quelles.
-   Valeurs actuelles (thème clair, 1440 px, 2 décembre 2026, polices et favicon comprises, page entièrement défilée ; somme des corps de réponse, compressé = gzip niveau 9) : accueil FR **489 Ko** (16 requêtes, vidéo du brief comprise) ; accueil EN 488 KB (16) ; Entraîner Bird 169 Ko (8, 90 Ko compressé) ; Train Bird 168 KB (8) ; Notre démarche 167 Ko (8) ; Our approach 166 KB (8) ; Sobriété 175 Ko (8, 91 Ko compressé) ; Frugality 174 KB (8) ; Recherche 202 Ko (8, 99 Ko compressé) ; Research 199 KB (8) ; Sécurité 165 Ko (7) ; Safety 164 KB (7) ; Bird Documents 170 Ko (8) ; Bird Documents EN 170 KB (8) ; Presse 176 Ko (9, 92 Ko compressé : aucune image matricielle, logos en SVG) ; Press 174 KB (9). L'appel de l'accueil à `/api/webinar` (inscription) n'est pas compté : ce n'est pas un fichier du site. Les fichiers à télécharger de la salle de presse (kit ZIP, PDF, visuels) ne sont pas comptés : ils ne se chargent qu'au clic.
+   Valeurs actuelles (thème clair, 1440 px, remesurées le 2 décembre 2026 après l'ajout des pages légales, polices et favicon comprises, page entièrement défilée ; somme des corps de réponse) : accueil FR **196 Ko** (8 requêtes) ; accueil EN 195 KB (8) ; Entraîner Bird 172 Ko (8) ; Train Bird 171 KB (8) ; Notre démarche 170 Ko (8) ; Our approach 169 KB (8) ; Sobriété 178 Ko (8) ; Frugality 177 KB (8) ; Recherche 205 Ko (8) ; Research 202 KB (8) ; Sécurité 168 Ko (7) ; Safety 167 KB (7) ; Bird Documents 173 Ko (8) ; Bird Documents EN 173 KB (8) ; Presse 180 Ko (9 : aucune image matricielle, logos en SVG) ; Press 178 KB (9) ; Politique de confidentialité 181 Ko (7) ; Privacy policy 179 KB (7) ; Conditions d'utilisation 171 Ko (7) ; Terms of use 170 KB (7). L'appel de l'accueil à `/api/webinar` (inscription) n'est pas compté : ce n'est pas un fichier du site. Les fichiers à télécharger de la salle de presse (kit ZIP, PDF, visuels) ne sont pas comptés : ils ne se chargent qu'au clic.
    Les polices woff2 sont déjà compressées : elles comptent telles quelles, comme les images.
 
 ## Système visuel
@@ -129,6 +131,20 @@ celle d'Arthur Dubrou ; ni modèle de base, ni matériel, ni lieu d'exécution, 
 reste tel que publié (la typographie de `page.py` ne touche que le bloc du kit). Droits : usage éditorial
 consacré à Bird, mention « Bird » ; nom et logos sans modification. `tests/test_press_kit.py` vérifie tout cela,
 y compris le texte extrait des PDF et le contenu du ZIP.
+
+### Pages légales (`confidentialite.html`, `conditions.html`, `en/privacy.html`, `en/terms.html`)
+
+Politique de confidentialité et conditions d’utilisation, exigées notamment par l’écran de consentement OAuth de Google
+(liens publics : `https://www.askbird.io/a-propos/confidentialite`, `/a-propos/conditions`, `/a-propos/en/privacy`,
+`/a-propos/en/terms`). Liées depuis la colonne « Bird » du pied de page de **chaque** page, depuis la vue « À propos »
+du chat et sous le formulaire de connexion (« En continuant, vous acceptez les conditions d’utilisation et la politique
+de confidentialité de Bird »). Chaque fait de la politique est tenu par le code : `tests/test_site_legal.py` relit les
+constantes (compteurs gardés 35 jours, session de 30 jours, cookies `bird_q` / `bird_s` / `bird_sso`, empreintes
+d’adresse de 48 h au plus, cache de recherche de 20 minutes, clés d’idempotence de 24 h, fichiers joints gardés 30 jours
+dans le navigateur, tables effacées par `bird_forget`). Changer une durée ou une donnée stockée = mettre ces pages à
+jour (FR et EN, mêmes sections) et changer la date « En vigueur au ». Les prestataires sont nommés (Vercel, Supabase,
+moteurs de recherche) ; le prestataire qui sert le modèle est désigné par sa catégorie seulement (règle de marque :
+jamais où ni sur quoi tourne le modèle). À faire relire par un juriste avant de s’y engager davantage.
 
 ### Bird Documents (`documents.html`, `en/documents.html`)
 
