@@ -42,6 +42,10 @@ from .backends import (
     RunContext,
     pin_lang,
     sanitize_filename,
+    turn_lang,
+)
+from .backends import (
+    conv_lang as backend_conv_lang,
 )
 from .settings import ENERGY_SOURCES, Settings
 
@@ -171,6 +175,7 @@ class ChatBody(BaseModel):
     approved: list[str] = Field(default_factory=list, max_length=1)  # confirm token the user approved
     denied: list[str] = Field(default_factory=list, max_length=1)  # confirm token the user refused
     conv_lang: Literal["fr", "en"] | None = None  # the language the server decided at the first message (user event)
+    conv_lang_src: Literal["text", "ui"] | None = None  # how it was decided (backends.decided_lang); none: older app
     conversation_id: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     )
@@ -1175,7 +1180,7 @@ def create_app(
                 "m": [{k: m.get(k) for k in ("role", "content", "memo", "interrupted")} for m in messages],
                 "a": [[a["name"], tokens.digest(a["content"])] for a in attachments],
                 "cid": body.conversation_id,
-                "lang": pin_lang(body.conv_lang, messages, body.lang),  # the language decided, not the one sent
+                "lang": pin_lang(body.conv_lang, messages, body.lang, body.conv_lang_src),  # decided, not the UI's
             }
         )
         resume, decision = None, None
@@ -1299,6 +1304,7 @@ def create_app(
             decision,
             images,
             conv_lang=body.conv_lang,
+            conv_lang_src=body.conv_lang_src,
             conversation_id=body.conversation_id,
             tz=str(widgets_mod.tz_or_default(body.tz)),
             agent=agent_mode,
@@ -1340,6 +1346,13 @@ def create_app(
             },
         )
 
+        def reply_lang() -> str:
+            """The language the person writes in (this turn's), not the interface's: for the error sentences."""
+            try:
+                return turn_lang(chat_request, backend_conv_lang(chat_request))
+            except Exception:  # noqa: BLE001 - an error sentence must never fail
+                return "en" if body.lang == "en" else "fr"
+
         def worker() -> None:
             from birds.harness import guard
             from birds.harness.llm import EndpointError
@@ -1355,14 +1368,14 @@ def create_app(
             except EndpointError as exc:  # the model endpoint, not the user: say it calmly, with a stable code
                 if mode == "server" and exc.kind in ("waking", "endpoint_down", "unreachable"):
                     ep.note_model_state("waking" if exc.kind == "waking" else "down")
-                emit({"type": "error", "code": exc.kind, "message": ep.explain(exc.kind, body.lang)})
+                emit({"type": "error", "code": exc.kind, "message": ep.explain(exc.kind, reply_lang())})
             except Exception as exc:  # noqa: BLE001 - reported to the user as an error event
                 # a plain sentence for the user; the redacted exception text only as a technical detail
                 emit(
                     {
                         "type": "error",
                         "code": "internal",
-                        "message": INTERNAL_ERROR["en" if body.lang == "en" else "fr"],
+                        "message": INTERNAL_ERROR[reply_lang()],
                         "detail": guard.redact(str(exc))[:400] or exc.__class__.__name__,
                     }
                 )

@@ -75,3 +75,57 @@ du premier message qui la dit : le persona change une fois à ce moment-là (2 c
   la langue du serveur, abandonne une épingle d'interface).
 - Non mesuré ici : le modèle réel (endpoint non joignable depuis ce bac à sable). La langue de la réponse du modèle
   suit le persona et la consigne de langue, désormais correctes ; à confirmer en évaluation live.
+
+## Revue du 02/12/2026 (deuxième passe)
+
+Onze remarques de relecture, vérifiées une à une sur le code ; chaque correction a son test
+(`tests/test_reply_lang.py`, section « review ») et ses cas dans le jeu fixe (ensemble `review`, 30 conversations,
+37 messages, écrites **avec** les corrections : c'est un jeu de non-régression, pas un `holdout`).
+
+- Consigne d'un mot + texte collé (« Résume : <texte anglais> », « Summarize: <texte français> », consigne à la fin) :
+  un verbe d'instruction d'une seule langue (liste courte) décide, dans les deux sens, au premier message comme en
+  suite (`run_lang` ne bascule plus).
+- Citations entre apostrophes (' ' et ‘ ’, 3 mots ou plus, jamais une élision) et code indenté sans accents graves :
+  écartés comme les citations « » et le code entre accents graves.
+- Noms composés français dans une phrase anglaise (« président du Sénat », « Conseil d'État », « la Belle Époque ») :
+  retirés avant le comptage. « A presentation on Gérard Larcher, président du Sénat » devient indécidable (repli sur
+  l'interface) : seul échec nouveau, sous interface FR.
+- Demandes courtes françaises (« Présentation Larcher », « Météo Paris », « Recette Crêpes », « calcule 2+2 »,
+  « convertis 100 dollars en euros », « diapos IA », « PIB France 2020-2024 ») : un petit lexique de noms et verbes
+  courants n'est jamais pris pour un nom propre ; verbes fréquents sans accents ajoutés. Le cas `holdout`
+  « convertis » laissé ouvert à la première passe est donc corrigé ici, sur remarque de relecture : le `holdout`
+  n'est plus vierge pour ce cas.
+- Phrases d'erreur du flux (`ep.explain`, `INTERNAL_ERROR`) : langue du tour, plus celle de l'interface.
+- `run_lang` : une phrase française complète sans accents (≥ 3 mots fréquents, trois fois plus que d'anglais)
+  bascule le tour ; « ajoute des images » toujours pas.
+- Ancien onglet (app d'avant le déploiement, qui renvoie la langue de l'interface à chaque tour, sans marque) : une
+  épingle sans `conv_lang_src: "text"` n'est jamais une décision, à aucun tour. Mode `oldapp` ajouté au banc.
+- Premier message modifié : avec un seul message, le texte est relu (l'épingle n'est qu'un repli).
+- Conversation indécise (« ok ») : le serveur renvoie la langue de repli marquée « ui » ; l'app la garde et la renvoie,
+  donc ni le persona ni le jeton de confirmation ne suivent un changement de langue d'interface ultérieur.
+- Banc : nouveau compteur `persona_changes_all` (tous les changements depuis le tour 1, conversations indécises
+  comprises).
+
+| Mesure | Avant (origine) | f0afc84 | Après revue | Après revue, ancienne app |
+| --- | --- | --- | --- | --- |
+| Total (316) | 173 | 261 | **314 (99,4 %)** | 314 |
+| Interface FR (158) | 85 | 134 | 156 | 156 |
+| Interface EN (158) | 88 | 127 | 158 | 158 |
+| Premiers messages (2 × 107) | 123 | 173 | 212 | 212 |
+| Suites (2 × 51) | 50 | 88 | **102 (100 %)** | 102 |
+| `dev` (164) | 104 | 163 | 163 | 163 |
+| `holdout` (66) | 40 | 65 | 66 | 66 |
+| `followup_paste` (12) | 7 | 12 | 12 | 12 |
+| `review` (74) | 22 | 21 | 73 | 73 |
+| Changements de persona après décision (FR / EN) | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Changements de persona depuis le tour 1 (FR / EN) | 0 / 0 | — | 2 / 1 | 2 / 1 |
+
+La colonne f0afc84 rejoue le code du premier commit sur le jeu étendu (son banc ne modélise pas l'ancienne app : en
+mode ancienne app, le cas du propriétaire y repassait en anglais dès le tour 2 ; testé par
+`test_an_old_app_across_the_deploy_keeps_the_owners_case_french`).
+
+Échecs restants : « slides on generative AI » et « A presentation on Gérard Larcher, président du Sénat » sous
+interface FR (aucun marqueur sûr → l'interface). Les 3 changements de persona depuis le tour 1 sont les conversations
+ouvertes sans rien dire (« ok », « Gérard Larcher ») qui basculent une fois au premier message qui dit la langue.
+
+Données brutes : `docs/measures/reply-language-2026-12-02.json` (modes `before`, `after`, `oldapp`).

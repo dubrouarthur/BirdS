@@ -161,22 +161,26 @@ export function contextDocs(attachments) {
 // ------------------------------------------------------------------ the conversation's language
 //
 // The server reads the language the person writes in (birds/harness/lang.py) and says it in the « user » event
-// (`conv_lang`); the app keeps it on the conversation (`lang`, `langFrom: "text"`) and sends it back as `conv_lang`,
-// so the persona never changes within the conversation. Before 02/12/2026 the app pinned the interface's language
-// without reading the text (owner's report: an English interface, a French request, English harness sentences):
-// such a pin is dropped, and the server decides again from the person's messages.
+// (`conv_lang`, with `conv_lang_src`: "text" when read in the person's words, "ui" while the text has said nothing and
+// the interface's language stands in); the app keeps both on the conversation (`lang`, `langFrom`) and sends them back
+// (`conv_lang`, `conv_lang_src`), so the persona never changes once decided and a provisional choice does not follow
+// later interface toggles. Before 02/12/2026 the app pinned the interface's language without reading the text
+// (owner's report: an English interface, a French request, English harness sentences): such a pin is dropped, and
+// the server decides again from the person's messages.
 
-/** The `conv_lang` to send for this conversation (undefined: the server decides), a legacy pin removed. */
+/** The `conv_lang` / `conv_lang_src` to send for this conversation (empty: the server decides), a legacy pin removed. */
 export function convLangToSend(conv) {
-  if (!conv) return undefined;
-  if (conv.lang && conv.langFrom !== "text") delete conv.lang; // pinned from the interface, not read in the text
-  return conv.lang === "fr" || conv.lang === "en" ? conv.lang : undefined;
+  if (!conv) return {};
+  if (conv.lang && conv.langFrom !== "text" && conv.langFrom !== "ui") delete conv.lang; // pinned by an older app
+  if (conv.lang !== "fr" && conv.lang !== "en") return {};
+  return { conv_lang: conv.lang, conv_lang_src: conv.langFrom };
 }
 
-/** Keeps the language the server decided (`conv_lang` of the « user » event); true when it was one. */
-export function keepConvLang(conv, lang) {
+/** Keeps the language the server gave (`conv_lang`, `conv_lang_src` of the « user » event); true when it was one.
+ * An event without `conv_lang_src` (a server older than the app) means a decision read in the text. */
+export function keepConvLang(conv, lang, src) {
   if (!conv || (lang !== "fr" && lang !== "en")) return false;
   conv.lang = lang;
-  conv.langFrom = "text";
+  conv.langFrom = src === "ui" ? "ui" : "text";
   return true;
 }

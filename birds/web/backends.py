@@ -206,6 +206,7 @@ class ChatRequest:
     decision: bool | None = None  # the user's answer to that confirmation
     images: list[dict] = field(default_factory=list)  # [{"name", "url": data URL}] of the LAST user message only
     conv_lang: str | None = None  # the language the server decided and the app sent back (pin_lang)
+    conv_lang_src: str | None = None  # "text": read in the person's words; "ui": provisional (decided_lang)
     conversation_id: str | None = None  # random UUID from the client: cache salt and log id, never shown
     tz: str | None = None  # the browser's time zone (event card); validated, Europe/Paris otherwise
     agent: str = "auto"  # Mode Agent: "auto" | "on" | "off" (birds.harness.crew.decide)
@@ -2374,52 +2375,64 @@ def claims_unmade_change(answer: str, open_canvas, run) -> bool:
     return bool(canvas_turn.CHANGE_CLAIM.search(answer or ""))
 
 
-def decided_lang(pinned: str | None, messages: list[dict], ui: str | None) -> str | None:
+def decided_lang(pinned: str | None, messages: list[dict], ui: str | None, src: str | None = None) -> str | None:
     """The conversation's language once it is decided, None while no message of the person has said it.
 
     It is the language the person writes in (birds/harness/lang.py): their first message, or the first one that says
-    it when the first did not (« ok », a URL, a name). The server sends it to the app (``conv_lang`` of the ``user``
-    event), which stores it and sends it back: a pin is kept, so the persona never changes afterwards. At the first
-    message (one user message), the interface's language an older app pinned without reading the text is not a
-    decision.
-    A pure function of the person's messages: the same on a retry and on a confirmation (its token digests it)."""
+    it when the first did not (« ok », a URL, a name). The server sends it to the app (``conv_lang`` and
+    ``conv_lang_src`` of the ``user`` event), which stores it and sends both back:
+
+    - a pin read in the text (``src == "text"``) is kept from the second message on, so the persona never changes;
+      with one message only the text is read again (the first message was edited, possibly into another language);
+    - any other pin (« ui »: the interface's, given while the text said nothing; or none: an app older than
+      02/12/2026, which pinned the interface's language every turn without reading the text) is no decision: the
+      first message that says the language decides, the pin is only the fallback (``pin_lang``).
+
+    A pure function of the request: the same on a retry and on a confirmation (its token digests ``pin_lang``)."""
     from birds.harness.lang import guess
 
-    ui = "en" if ui == "en" else "fr"
     users = [m for m in messages or [] if isinstance(m, dict) and m.get("role") == "user"]
-    if pinned in ("fr", "en") and not (len(users) <= 1 and pinned == ui):
+    firm = pinned in ("fr", "en") and src == "text"
+    if firm and len(users) > 1:
         return pinned
     for m in users:
         if got := guess(own_words(str(m.get("content") or ""))):
             return got
-    return None
+    return pinned if firm else None
 
 
-def pin_lang(pinned: str | None, messages: list[dict], ui: str | None) -> str:
+def pin_lang(pinned: str | None, messages: list[dict], ui: str | None, src: str | None = None) -> str:
     """The conversation's language for this request: the persona, the summary note and the markers of past turns
-    depend on it, so the prompt prefix stays stable. The interface's language while the text has not said
-    (``decided_lang``)."""
-    return decided_lang(pinned, messages, ui) or (pinned if pinned in ("fr", "en") else "en" if ui == "en" else "fr")
+    depend on it, so the prompt prefix stays stable. While the text has not said it (``decided_lang``): the pin the
+    app sent back (the interface's language when the conversation began, not the live setting), else the
+    interface's."""
+    return decided_lang(pinned, messages, ui, src) or (
+        pinned if pinned in ("fr", "en") else "en" if ui == "en" else "fr"
+    )
 
 
 def conv_lang(request: ChatRequest) -> str:
     """The conversation's language for this request (see ``pin_lang``)."""
-    return pin_lang(getattr(request, "conv_lang", None), request.messages, request.lang)
+    return pin_lang(
+        getattr(request, "conv_lang", None), request.messages, request.lang, getattr(request, "conv_lang_src", None)
+    )
 
 
 def turn_lang(request: ChatRequest, conv: str) -> str:
-    """The language of THIS request: the conversation's at the first message, or when this message is the one that
-    decided it (its words were just read, birds/harness/lang.py), else ``run_lang`` (a clear switch only)."""
-    pinned = getattr(request, "conv_lang", None)
-    n_users = sum(1 for m in request.messages if isinstance(m, dict) and m.get("role") == "user")
-    if n_users <= 1 or decided_lang(pinned, request.messages[:-1], request.lang) is None:
+    """The language of THIS request: the conversation's at the first message, or when this message is the first
+    whose words say the language (birds/harness/lang.py), else ``run_lang`` (a clear switch only)."""
+    from birds.harness.lang import guess
+
+    earlier = [m for m in request.messages[:-1] if isinstance(m, dict) and m.get("role") == "user"]
+    if not any(guess(own_words(str(m.get("content") or ""))) for m in earlier):
         return conv
     return run_lang(request.messages[-1]["content"], conv)
 
 
 def run_lang(raw_last: str, conv: str) -> str:
     """Language of THIS request: the conversation's, unless the raw message clearly says otherwise (>= 3 markers
-    and twice as many as the other language). "ok", "oui" or a bare URL keep the conversation's language; so does a
+    and twice as many as the other language; or, without accents, >= 3 words of birds/harness/lang.py and three
+    times as many as the other language). "ok", "oui" or a bare URL keep the conversation's language; so does a
     text handed over in the other language when the person's own instruction is in the conversation's
     (« Résume ce mail : <an English mail> », birds/harness/lang.py)."""
     from birds.harness.agent import _EN, _FR
@@ -2433,6 +2446,14 @@ def run_lang(raw_last: str, conv: str) -> str:
         if n_fr >= 2 * n_en and n_fr > n_en:
             other = "fr"
         elif n_en >= 2 * n_fr and n_en > n_fr:
+            other = "en"
+    if other is None:  # a full sentence without accents (« fais une presentation sur Gerard Larcher »)
+        from birds.harness.lang import _clean, scores
+
+        s_fr, s_en = scores(_clean(raw))
+        if s_fr >= 3 and s_fr >= 3 * s_en:
+            other = "fr"
+        elif s_en >= 3 and s_en >= 3 * s_fr:
             other = "en"
     if other is None or other == conv or guess(raw) == conv:
         return conv
@@ -2872,8 +2893,12 @@ class HarnessBackend:
                 last = request.messages[-1]
                 conv = conv_lang(request)
                 rl = out = turn_lang(request, conv)
-                # the app stores the language once decided and sends it back (conv_lang): a field of the user event
-                decided = decided_lang(getattr(request, "conv_lang", None), request.messages, request.lang)
+                # the app stores the language and sends it back (conv_lang, conv_lang_src): fields of the user event;
+                # « ui » while the text has not said it (a provisional pin: the interface's language at that time)
+                decided = decided_lang(
+                    getattr(request, "conv_lang", None), request.messages, request.lang,
+                    getattr(request, "conv_lang_src", None),
+                )  # fmt: skip
                 words = own_words(last["content"])
                 pure_ocr = ocr_only(words)
                 if request.images:
@@ -2932,7 +2957,8 @@ class HarnessBackend:
                 )
                 if data_prep is not None:
                     user_sent = data_hooks.strip_note(user_sent) + data_prep.note
-                ctx.emit({"type": "user", "content": user_sent, **({"conv_lang": conv} if decided else {})})
+                ctx.emit({"type": "user", "content": user_sent, "conv_lang": conv,
+                          "conv_lang_src": "text" if decided else "ui"})  # fmt: skip
                 if pure_ocr and (image_texts or names):
                     docs = [(Path(n).name, document_text(workspace / n, rl)) for n in names]
                     run = self._ocr_answer(image_texts + docs, image_usage, rl, cfg, time.monotonic() - t0)

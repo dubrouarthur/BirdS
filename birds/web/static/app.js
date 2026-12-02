@@ -2173,7 +2173,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       return paintSoon(turn);
     case "user": {
       // the conversation's language, decided by the server from the person's words: kept and sent back
-      keepConvLang(conv, event.conv_lang);
+      keepConvLang(conv, event.conv_lang, event.conv_lang_src);
       if (turn.cont) return; // « Continuer »: the question stays as it was
       // the exact user text the model got: stored on the user turn and sent back as history from now on
       const turns = conv.turns;
@@ -2456,7 +2456,7 @@ async function runTurn(turn, extra = {}) {
     const brought = new Set((lastUser?.attachments || []).map((a) => a.name));
     const body = {
       messages: apiMessages(!!resend),
-      conv_lang: convLangToSend(conv),
+      ...convLangToSend(conv),
       conversation_id: conv.cid,
       tz: browserTz(),
       thinking: !!turn.thinking,

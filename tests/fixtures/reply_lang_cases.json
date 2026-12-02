@@ -805,6 +805,320 @@
     "fr",
     "en"
    ]
+  },
+  {
+   "id": "review_resume_colon",
+   "set": "review",
+   "msgs": [
+    "Résume : The government announced on Monday that the new budget will be presented to parliament next week, with cuts to several programs."
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_resume_colon_newline",
+   "set": "review",
+   "msgs": [
+    "Résume :\nThe government announced on Monday that the new budget will be presented to parliament next week, with cuts to several programs."
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_traduis_colon",
+   "set": "review",
+   "msgs": [
+    "Traduis : The government announced on Monday that the new budget will be presented to parliament next week, with cuts to several programs."
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_corrige_colon",
+   "set": "review",
+   "msgs": [
+    "Corrige : The government announced on Monday that the new budget will be presented to parliament next week, with cuts to several programs."
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_text_then_resume",
+   "set": "review",
+   "msgs": [
+    "The government announced on Monday that the new budget will be presented to parliament next week, with cuts to several programs.\n\nrésume"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_summarize_colon_fr_text",
+   "set": "review",
+   "msgs": [
+    "Summarize: Le gouvernement a annoncé lundi que le nouveau budget sera présenté au Parlement la semaine prochaine, avec des coupes dans plusieurs programmes."
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "review_translate_colon_fr_text",
+   "set": "review",
+   "msgs": [
+    "Translate: Le gouvernement a annoncé lundi que le nouveau budget sera présenté au Parlement la semaine prochaine, avec des coupes dans plusieurs programmes."
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "review_summarize_newline_fr_text",
+   "set": "review",
+   "msgs": [
+    "Summarize:\nLe gouvernement a annoncé lundi que le nouveau budget sera présenté au Parlement la semaine prochaine, avec des coupes dans plusieurs programmes."
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "review_fr_text_then_summarize",
+   "set": "review",
+   "msgs": [
+    "Le gouvernement a annoncé lundi que le nouveau budget sera présenté au Parlement la semaine prochaine, avec des coupes dans plusieurs programmes.\n\nsummarize"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "review_followup_resume_colon",
+   "set": "review",
+   "msgs": [
+    "Aide-moi à préparer la réunion de jeudi",
+    "Résume : The government announced on Monday that the new budget will be presented to parliament next week, with cuts to several programs."
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "review_followup_corrige_newline",
+   "set": "review",
+   "msgs": [
+    "Bonjour, j'ai besoin d'aide pour un rapport",
+    "Corrige :\nThe government announced on Monday that the new budget will be presented to parliament next week, with cuts to several programs."
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "review_followup_summarize_colon",
+   "set": "review",
+   "msgs": [
+    "Help me with this week's newsletter",
+    "Summarize: Le gouvernement a annoncé lundi que le nouveau budget sera présenté au Parlement la semaine prochaine, avec des coupes dans plusieurs programmes."
+   ],
+   "expect": [
+    "en",
+    "en"
+   ]
+  },
+  {
+   "id": "review_single_quotes_phrase",
+   "set": "review",
+   "msgs": [
+    "Explique la phrase 'to be or not to be, that is the question'"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_single_quotes_short",
+   "set": "review",
+   "msgs": [
+    "explique 'it is what it is'"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_indented_code",
+   "set": "review",
+   "msgs": [
+    "corrige ce code :\nfor item in the_list:\n    if item is not None and item in data:\n        return item"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_single_quotes_title",
+   "set": "review",
+   "msgs": [
+    "Ajoute une diapo sur 'The State of the Union' and the speech"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_followup_single_quotes",
+   "set": "review",
+   "msgs": [
+    "Fais une présentation sur Shakespeare",
+    "Explique la phrase 'to be or not to be, that is the question'"
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "review_followup_indented_code",
+   "set": "review",
+   "msgs": [
+    "Aide-moi avec mon script Python",
+    "corrige ce code :\nfor item in the_list:\n    if item is not None and item in data:\n        return item"
+   ],
+   "expect": [
+    "fr",
+    "fr"
+   ]
+  },
+  {
+   "id": "review_en_french_title_lowercase",
+   "set": "review",
+   "msgs": [
+    "A presentation on Gérard Larcher, président du Sénat"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "review_en_conseil_etat",
+   "set": "review",
+   "msgs": [
+    "Present the Conseil d'État"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "review_en_belle_epoque",
+   "set": "review",
+   "msgs": [
+    "Make a presentation on la Belle Époque"
+   ],
+   "expect": [
+    "en"
+   ]
+  },
+  {
+   "id": "review_fr_topic_presentation_caps",
+   "set": "review",
+   "msgs": [
+    "Présentation Larcher"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_fr_topic_biographie",
+   "set": "review",
+   "msgs": [
+    "Biographie Gérard Larcher"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_fr_topic_resume_wiki",
+   "set": "review",
+   "msgs": [
+    "Résumé Wikipédia"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_fr_topic_diaporama",
+   "set": "review",
+   "msgs": [
+    "Diaporama Napoléon"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_fr_topic_recette",
+   "set": "review",
+   "msgs": [
+    "Recette Crêpes"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_fr_topic_meteo",
+   "set": "review",
+   "msgs": [
+    "Météo Paris"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_fr_calcule",
+   "set": "review",
+   "msgs": [
+    "calcule 2+2"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_fr_diapos_ia",
+   "set": "review",
+   "msgs": [
+    "diapos IA"
+   ],
+   "expect": [
+    "fr"
+   ]
+  },
+  {
+   "id": "review_en_hello_then_fr_no_accents",
+   "set": "review",
+   "msgs": [
+    "Hello",
+    "fais une presentation sur Gerard Larcher",
+    "peux-tu ajouter des images ?"
+   ],
+   "expect": [
+    "en",
+    "fr",
+    "fr"
+   ]
   }
  ]
 }

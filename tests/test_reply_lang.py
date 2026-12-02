@@ -94,7 +94,7 @@ def test_a_text_handed_over_in_the_other_language_keeps_the_conversation_languag
 def test_bench_fixed_set():
     """scripts/bench_reply_lang.py: the numbers of docs/measures/reply-language-2026-12-02.md, never lower."""
     after = B.measure("after")
-    assert after["ok"] >= 240 and after["total"] >= 242
+    assert after["ok"] >= 314 and after["total"] >= 316
     assert all(v["persona_changes"] == 0 for v in after["by_ui"].values())
     assert after["ok"] > B.measure("before")["ok"]
 
@@ -144,3 +144,162 @@ def test_api_owner_case_english_interface_french_person(monkeypatch):
     assert seen and all(lang == "fr" for _, lang in seen)
     answers = [e for e in ev2 if e.get("type") == "answer"]
     assert answers and "Voici" in answers[0]["content"]
+
+
+# ---------------------------------------------------------------- review of 02/12/2026 (each finding, one test)
+
+NEWS_EN = ("The government announced on Monday that the new budget will be presented to parliament next week, with "
+           "cuts to several programs.")  # fmt: skip
+NEWS_FR = ("Le gouvernement a annoncé lundi que le nouveau budget sera présenté au Parlement la semaine prochaine, "
+           "avec des coupes dans plusieurs programmes.")  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "text,want",
+    [
+        (f"Résume : {NEWS_EN}", "fr"),
+        (f"Résume :\n{NEWS_EN}", "fr"),
+        (f"Traduis : {NEWS_EN}", "fr"),
+        (f"Corrige : {NEWS_EN}", "fr"),
+        (f"{NEWS_EN}\n\nrésume", "fr"),
+        (f"Summarize: {NEWS_FR}", "en"),
+        (f"Translate: {NEWS_FR}", "en"),
+        (f"Summarize:\n{NEWS_FR}", "en"),
+        (f"{NEWS_FR}\n\nsummarize", "en"),
+    ],
+)
+def test_a_one_word_instruction_decides_over_the_pasted_text(text, want):
+    assert guess(text) == want
+    other = "en" if want == "fr" else "fr"
+    assert run_lang(text, want) == want  # a follow-up in a conversation of that language does not switch
+    assert guess(f"{text}") != other
+
+
+CODE = "corrige ce code :\nfor item in the_list:\n    if item is not None and item in data:\n        return item"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Explique la phrase 'to be or not to be, that is the question'",
+        "explique 'it is what it is'",
+        "Ajoute une diapo sur 'The State of the Union' and the speech",
+        "Explique la phrase ‘to be or not to be, that is the question’",
+        CODE,
+    ],
+)
+def test_single_quotes_and_indented_code_are_not_the_persons_words(text):
+    assert guess(text) == "fr"
+    assert run_lang(text, "fr") == "fr"
+
+
+def test_elisions_and_apostrophes_are_not_quotes():
+    assert guess("l'histoire de l'art au musée d'Orsay") == "fr"
+    assert guess("I don't think it's 'that bad' really, what do you think?") == "en"
+
+
+@pytest.mark.parametrize(
+    "text,want",
+    [
+        ("A presentation on Gérard Larcher, président du Sénat", None),  # undecidable: the interface decides
+        ("Present the Conseil d'État", "en"),
+        ("Make a presentation on la Belle Époque", "en"),
+        ("Fais une présentation sur Gérard Larcher, président du Sénat", "fr"),
+        ("parle-moi du Conseil d'État", "fr"),
+        ("fais une présentation sur la Tour Eiffel", "fr"),
+        ("Bonjour Marie, peux-tu m'aider ?", "fr"),
+    ],
+)
+def test_a_french_name_phrase_does_not_make_english_text_french(text, want):
+    assert guess(text) == want
+    assert first_lang("A presentation on Gérard Larcher, président du Sénat", "en") == "en"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Présentation Larcher", "Biographie Gérard Larcher", "Résumé Wikipédia", "Diaporama Napoléon", "Recette Crêpes",
+     "Météo Paris", "convertis 100 dollars en euros", "calcule 2+2", "plus court", "en francais", "aide", "diapos IA",
+     "PIB France 2020-2024", "parfait"],
+)  # fmt: skip
+def test_short_french_requests_are_french(text):
+    assert guess(text) == "fr"
+
+
+def test_an_accentless_french_sentence_switches_an_english_conversation_a_short_one_does_not():
+    assert run_lang("fais une presentation sur Gerard Larcher", "en") == "fr"
+    assert run_lang("peux-tu ajouter des images ?", "en") == "fr"
+    assert run_lang("ajoute des images", "en") == "en"
+    assert run_lang("add some pictures", "fr") == "fr"
+
+
+def test_an_old_app_across_the_deploy_keeps_the_owners_case_french():
+    """A tab still running the app of before 02/12/2026 sends the interface's language every turn, unmarked."""
+    msgs, convs = [], []
+    for text in (OWNER_1, OWNER_2, "merci"):
+        msgs = [*msgs, {"role": "user", "content": text}]
+        r = SimpleNamespace(conv_lang="en", conv_lang_src=None, messages=msgs, lang="en")
+        convs.append((conv_lang(r), turn_lang(r, conv_lang(r))))
+        msgs.append({"role": "assistant", "content": "…"})
+    assert convs == [("fr", "fr")] * 3
+
+
+def test_an_edited_first_message_is_read_again():
+    first = [{"role": "user", "content": "Make a deck about the Eiffel Tower"}]
+    assert pin_lang("fr", first, "en", "text") == "en"
+    assert pin_lang("fr", first, "fr", "text") == "en"
+    assert pin_lang("fr", [{"role": "user", "content": "ok"}], "en", "text") == "fr"  # nothing to read: the pin
+
+
+def test_a_provisional_choice_does_not_follow_the_interface_setting():
+    """« ok »: the interface's language when the conversation began, sent back as « ui »: an interface toggle
+    changes neither the persona nor a confirmation token's digest; the first message that says it decides once."""
+    ok = [{"role": "user", "content": "ok"}]
+    assert pin_lang(None, ok, "en") == "en"
+    assert pin_lang("en", ok, "fr", "ui") == "en"
+    later = [*ok, {"role": "assistant", "content": "…"}, {"role": "user", "content": "fais une présentation"}]
+    assert pin_lang("en", later, "en", "ui") == "fr"
+    assert decided_lang("en", ok, "en", "ui") is None
+
+
+def test_notes_appended_to_past_turns_do_not_decide():
+    """The app sends back ``turn.sent`` (the image or attachment note appended): only the person's words count."""
+    from birds.web.backends import _ATTACH_NOTE
+
+    note = next(iter(_ATTACH_NOTE.values()))
+    sent = f"ajoute des images\n\n[{note} : The quarterly report shows that the revenue of the company has grown.]"
+    assert decided_lang(None, [{"role": "user", "content": sent}], "en") == "fr"
+
+
+def test_bench_counts_every_persona_change_and_an_old_app():
+    after, old = B.measure("after"), B.measure("oldapp")
+    assert all(v["persona_changes_all"] <= 2 for v in after["by_ui"].values())  # only undecided openings switch
+    assert old["ok"] >= 314 and all(v["persona_changes"] == 0 for v in old["by_ui"].values())
+
+
+def test_api_provisional_choice_in_the_user_event():
+    llm = FakeClient(["D'accord."] * 2)
+    app = create_app(Settings(rate_limit=0), server_backend=HarnessBackend(llm, _Tok()))
+    with TestClient(app) as c:
+        ev = _sse(c.post("/api/chat", json={"messages": [{"role": "user", "content": "ok"}], "lang": "en"}))
+    users = [e for e in ev if e.get("type") == "user"]
+    assert [(e["conv_lang"], e["conv_lang_src"]) for e in users] == [("en", "ui")]
+
+
+@pytest.mark.parametrize("raise_kind", ["waking", "internal"])
+def test_api_error_sentences_follow_the_persons_language(raise_kind):
+    from birds.harness.llm import EndpointError
+    from birds.web import endpoint as ep
+    from birds.web.server import INTERNAL_ERROR
+
+    class Boom(HarnessBackend):
+        def run(self, request, ctx):
+            if raise_kind == "internal":
+                raise RuntimeError("boom")
+            raise EndpointError("waking", "asleep")
+
+    app = create_app(Settings(rate_limit=0), server_backend=Boom(FakeClient([]), _Tok()))
+    with TestClient(app) as c:
+        ev = _sse(c.post("/api/chat", json={"messages": [{"role": "user", "content": OWNER_1}], "lang": "en"}))
+    errors = [e for e in ev if e.get("type") == "error"]
+    want = INTERNAL_ERROR["fr"] if raise_kind == "internal" else ep.explain("waking", "fr")
+    assert errors and errors[0]["message"] == want

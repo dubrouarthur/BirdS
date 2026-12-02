@@ -118,15 +118,27 @@ test("R5: kept files are pruned by age, then oldest first to the byte cap", asyn
 test("conversation language: the server's (user event) is kept and sent back; a pin from the interface is not", () => {
   // owner's report (02/12/2026): an English interface, « Fais une présentation sur Gérard Larcher… »
   const conv = { turns: [] };
-  assert.equal(C.convLangToSend(conv), undefined); // first message: the server reads the text
-  assert.equal(C.keepConvLang(conv, "fr"), true);
-  assert.equal(C.convLangToSend(conv), "fr"); // « ajoute des images »: the conversation stays French
-  assert.equal(C.keepConvLang(conv, undefined), false); // a user event without it (not decided yet)
+  assert.deepEqual(C.convLangToSend(conv), {}); // first message: the server reads the text
+  assert.equal(C.keepConvLang(conv, "fr", "text"), true);
+  // « ajoute des images »: the conversation stays French, marked as read in the text
+  assert.deepEqual(C.convLangToSend(conv), { conv_lang: "fr", conv_lang_src: "text" });
+  assert.equal(C.keepConvLang(conv, undefined), false); // a user event without it (a resumed confirmation)
   assert.equal(C.keepConvLang(conv, "de"), false);
   assert.equal(conv.lang, "fr");
   // a conversation pinned by an older app from the interface's language: dropped, the server decides again
   const legacy = { turns: [], lang: "en" };
-  assert.equal(C.convLangToSend(legacy), undefined);
+  assert.deepEqual(C.convLangToSend(legacy), {});
   assert.equal(legacy.lang, undefined);
-  assert.equal(C.convLangToSend(null), undefined);
+  assert.deepEqual(C.convLangToSend(null), {});
+});
+
+test("conversation language: a provisional choice (« ok ») is kept and sent back as such", () => {
+  // the text said nothing: the interface's language at that time, so the persona and a confirmation token do not
+  // follow a later interface toggle; the first message that says the language replaces it once
+  const conv = { turns: [] };
+  assert.equal(C.keepConvLang(conv, "en", "ui"), true);
+  assert.deepEqual(C.convLangToSend(conv), { conv_lang: "en", conv_lang_src: "ui" });
+  assert.equal(C.keepConvLang(conv, "fr", "text"), true);
+  assert.deepEqual(C.convLangToSend(conv), { conv_lang: "fr", conv_lang_src: "text" });
+  assert.equal(C.keepConvLang({}, "fr"), true); // an event from an older server: a decision read in the text
 });
