@@ -335,7 +335,7 @@ Ordre à respecter : le code de Bird qui sait envoyer la clé de la porte est d�
   compteurs.
 - Pas de Google : ni Custom Search (CSE) ni scraping, même en secours (décision du 02/12/2026) ; pas de moteur qui
   bloque ou empoisonne les IP de centre de données ajouté au défaut (wikidata est retiré du défaut : délais).
-- Brave et SearXNG ne sont pas interrogés en parallèle à chaque recherche (le retour arrière
-  `BIRD_SEARCH_PRIMARY=searxng` remet l'ancien ordre : Brave seulement quand SearXNG est faible ou en panne).
+- Brave et SearXNG ne sont pas interrogés en parallèle à chaque recherche : SearXNG d'abord, Brave seulement quand
+  SearXNG est faible ou en panne (`BIRD_SEARCH_PRIMARY=licensed` inverse l'ordre).
   Le coût apparaît dans les compteurs et dans « Services appelés ».
 - Pas d'embeddings ni de reranker neuronal dans la fonction Vercel (taille) ; BM25 pur Python, mesuré.
