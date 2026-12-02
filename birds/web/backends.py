@@ -2917,7 +2917,7 @@ class HarnessBackend:
 
             hooks = Hooks(
                 on_token=lambda text: ctx.emit({"type": "delta", "content": text}),
-                on_reset=lambda: ctx.emit({"type": "delta_reset"}),
+                on_reset=lambda why="tool": ctx.emit({"type": "delta_reset", "why": why}),
                 on_step_start=on_step_start,
                 on_step_end=on_step_end,
                 on_status=lambda state, info: ctx.emit({"type": "status", "state": state, **(info or {})}),
@@ -3230,7 +3230,7 @@ class HarnessBackend:
                 # pictures were asked (the router's « images »), the web gave none: the free-licence banks
                 web_pictures = free_pictures(agent, run.picture_subject, ctx.sign_image, run.lang or lang)
             stop_reason, fallback = tidied.stop_reason, None
-            if run.stop_reason in rescue.NO_ANSWER and widgets and not run.salvaged:
+            if run.stop_reason in rescue.NO_ANSWER and widgets and not run.salvaged and not getattr(run, "partial", 0):
                 # out of time, or no usable output, after a pre-called tool returned: the results answer
                 text = rescue.summary_text(widgets, run.lang)
                 if text:
@@ -3306,6 +3306,15 @@ class HarnessBackend:
             # next steps the user may want (birds/harness/nextsteps.py), from the request and the answer only, as
             # a late event of the same stream
             later = stop_reason == "answer" and bool(content.strip()) and self._suggest_on(ctx)
+            if stop_reason not in ("answer", "confirm") and content.strip() and not ctx.cancel.is_set():
+                # no full answer (cut by the time budget, the step budget, a loop): never a dead end, the next
+                # steps are written here, without the model (birds/harness/giveup.py)
+                from birds.harness import giveup
+
+                searched = any(s.tool in ("web_search", "read_page") for s in run.steps)
+                missing = list((getattr(run, "plan", None) or {}).get("missing") or [])
+                ctx.emit({"type": "suggestions", "items": giveup.chips(run.lang or lang, searched=searched,
+                                                                       missing=missing), "source": "harness"})  # fmt: skip
             ctx.emit(final_event(["suggestions"] if later else []))
             if later:
                 made = draft is not None or bool(files) or bool(canvas_web.ref(run))  # a mail, a file, a deck

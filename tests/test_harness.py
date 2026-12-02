@@ -661,7 +661,7 @@ def test_false_file_claim_gets_one_reminder_then_an_honest_answer(tmp_path):
     run = agent.run("Ajoute une diapo sur les risques")
     assert len(llm.prompts) == 2  # regenerated once after the reminder
     assert "No file exists" in json.loads(llm.prompts[1])["messages"][-1]["content"]
-    assert "pas produit de fichier" in run.answer and run.stop_reason == "answer"
+    assert "pas encore créé" in run.answer and run.stop_reason == "answer"
 
 
 def test_false_file_claim_then_the_file_is_made(tmp_path):
@@ -739,7 +739,7 @@ def test_inline_answers_to_edit_or_howto_asks_are_kept(tmp_path, ask, answer):
 def test_english_false_claim_is_reminded_then_honest(tmp_path):
     agent, llm = make(tmp_path, ["Here is slide 6, added to your presentation.", "Done, the deck is updated."])
     run = agent.run("Add a slide on risks")
-    assert len(llm.prompts) == 2 and "did not produce a file" in run.answer
+    assert len(llm.prompts) == 2 and "not created yet" in run.answer
 
 
 def test_inline_answer_after_the_reminder_is_kept(tmp_path):
