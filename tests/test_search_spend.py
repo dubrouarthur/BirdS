@@ -101,7 +101,9 @@ def cfg(**kw):
 
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
-    monkeypatch.delenv("BIRD_SEARCH_PRIMARY", raising=False)
+    # the spend guard is tested with the licensed tier first (BIRD_SEARCH_PRIMARY=licensed); the default order
+    # (SearXNG first, Brave the paid fallback: owner decision 02/12/2026) is checked on its own below
+    monkeypatch.setenv("BIRD_SEARCH_PRIMARY", "licensed")
     monkeypatch.delenv("BIRD_BRAVE_MONTHLY_CAP", raising=False)
     monkeypatch.delenv("BIRD_TAVILY_MONTHLY_CAP", raising=False)
     monkeypatch.setenv("BIRD_SEARXNG_FALLBACK", "")
@@ -377,3 +379,11 @@ def test_the_budget_code_has_words_for_the_person():
 
     assert "budget" in backends._SEARCH_CODES["search_budget"][0].lower()
     assert backends._TRAIL_WORDS["search_budget"][1] == "monthly budget reached"
+
+
+def test_by_default_searxng_comes_first_and_brave_is_the_paid_fallback(monkeypatch):
+    """Owner decision (02/12/2026): « Brave doit rester secondaire »: without BIRD_SEARCH_PRIMARY, SearXNG first."""
+    monkeypatch.delenv("BIRD_SEARCH_PRIMARY", raising=False)
+    assert S.search_primary() == "searxng"
+    monkeypatch.setenv("BIRD_SEARCH_PRIMARY", "licensed")
+    assert S.search_primary() == "licensed"

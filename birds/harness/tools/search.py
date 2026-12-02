@@ -1593,11 +1593,12 @@ def make_search(cfg, http):
 
 
 def search_primary() -> str:
-    """« licensed » (default: Brave, when its key is set, before SearXNG) or « searxng » (``BIRD_SEARCH_PRIMARY``)."""
+    """« searxng » (default, owner decision 02/12/2026: the free meta search first, Brave only as the paid fallback)
+    or « licensed » (``BIRD_SEARCH_PRIMARY=licensed``: Brave, when its key is set, before SearXNG)."""
     import os
 
     v = (os.environ.get("BIRD_SEARCH_PRIMARY") or "").strip().lower()
-    return "searxng" if v == "searxng" else "licensed"
+    return "licensed" if v == "licensed" else "searxng"
 
 
 HEDGE_S = 1.5
