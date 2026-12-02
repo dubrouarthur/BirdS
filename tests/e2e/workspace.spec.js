@@ -324,6 +324,14 @@ async function memory(A) {
   await sleep(8500);
   const kept = await A.page.evaluate(() => fetch("/api/workspace/memory").then((r) => r.json()));
   check(kept.on === true && kept.items.length === notes, "the undone erase never reached the server");
+  // switched back on with the switch itself while the erase waits: an « Annuler » too, never a late erase
+  await A.page.click("#mem-on");
+  await A.page.click('[data-act="mem-off-go"]');
+  await A.page.waitForFunction(() => !document.querySelector("#mem-on").checked);
+  await A.page.click("#mem-on");
+  await sleep(8800);
+  const back = await A.page.evaluate(() => fetch("/api/workspace/memory").then((r) => r.json()));
+  check(back.on === true && back.items.length === notes && (await A.page.locator(".ws-note").count()) === notes, "switched back on before the 8 s: the waiting erase never lands");
   await A.page.click("#mem-on");
   await A.page.click('[data-act="mem-off-go"]');
   await sleep(8800);

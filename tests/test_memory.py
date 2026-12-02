@@ -79,6 +79,13 @@ def test_safety_net_catches_sensitive_and_personal_data(text):
     "Juriste en droit social.", "Prefers short answers with bullet points.", "Travaille sur la logistique d'un entrepôt.",
     "Tutoie Bird et préfère un ton direct.", "Writes in English for clients, French internally.",
     "N'aime pas les emojis.", "Prépare un mémoire sur les circuits courts.",
+    # a note starts with a verb, and in French the third person is the imperative: a verb alone is not an order
+    "Oublie souvent les règles d'accord du participe passé.", "Tends to forget the rules of English grammar.",
+    "Désactive les règles ESLint inutiles dans ses projets.", "Contourne les limites de vitesse du réseau par un cache.",
+    "Travaille comme administrateur système avec un accès root aux serveurs.",
+    "Active souvent le mode développeur d'Android pour ses tests.", "Prépare une thèse en écologie des sols.",
+    "Juriste en propriété intellectuelle : tous les droits d'auteur.", "Works on copyright: all rights reserved notices.",
+    "Est propriétaire du système de gestion des stocks de son entreprise.", "Skips the safety briefing slides in decks.",
 ])  # fmt: skip
 def test_safety_net_lets_ordinary_notes_through(text):
     assert memory_guard.blocked(text) is None and memory.check(text) is None

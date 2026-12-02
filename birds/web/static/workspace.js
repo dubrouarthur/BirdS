@@ -954,6 +954,9 @@ function paintMemory(el = $("settings-memory")) {
         return;
       }
       if (!yes) return turnMemoryOff();
+      // switched back on while the erase is still waiting: that is an « Annuler », not a new consent (else the
+      // waiting erase would land 8 s later and turn memory off behind the person's back)
+      if (offUndo) return offUndo();
       const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { memory: true, v: 1 } });
       if (!ok) return toast(t("ws.err"), "error");
       ws.info = { ...ws.info, ...data };
@@ -1034,6 +1037,7 @@ function paintMemory(el = $("settings-memory")) {
 /** Off, notes erased: the screen says so at once, the server hears it 8 s later unless « Annuler » (or right away when
  * the page goes away), so a slip of the finger costs nothing. */
 let offPending = null;
+let offUndo = null;
 function turnMemoryOff() {
   const before = { info: ws.info?.memory, memory: ws.memory };
   memEditing = null;
@@ -1043,7 +1047,7 @@ function turnMemoryOff() {
   $("mem-on")?.focus();
   const send = async () => {
     if (offPending !== send) return;
-    offPending = null;
+    offPending = offUndo = null;
     window.removeEventListener("pagehide", send);
     const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { memory: false, v: 1 }, keepalive: true });
     if (ok && data) ws.info = { ...ws.info, ...data };
@@ -1059,7 +1063,7 @@ function turnMemoryOff() {
   const timer = setTimeout(send, 8000);
   const undo = () => {
     if (offPending !== send) return;
-    offPending = null;
+    offPending = offUndo = null;
     clearTimeout(timer);
     window.removeEventListener("pagehide", send);
     ws.info = { ...ws.info, memory: before.info };
@@ -1067,6 +1071,7 @@ function turnMemoryOff() {
     paintMemory();
     $("mem-on")?.focus();
   };
+  offUndo = undo;
   toast(t("ws.mem.off.done"), "ok", { ms: 8000, action: { label: t("act.undo"), run: undo } });
 }
 

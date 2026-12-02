@@ -79,3 +79,16 @@ après une suppression, le focus va au repère suivant. Les textes collés (bloc
 partent plus vers l'extracteur (`ownWords`, `tests/js/sync.test.mjs`).
 
 Banc des déclenchements inchangé : 12463/12463.
+
+## Relecture : faux refus du filet d'ordres (même jour)
+
+Un repère s'écrit « sans sujet, en commençant par un verbe » : en français, cette troisième personne est l'impératif.
+Le premier `_ORDER` refusait donc des repères ordinaires (« Oublie souvent les règles d'accord… », « Désactive les
+règles ESLint… », « Travaille comme administrateur système avec un accès root… », « tous les droits d'auteur »,
+« Est propriétaire du système de gestion des stocks… »), à la saisie, à l'extraction et à l'injection dans le prompt
+(`remember_lines`). Un verbe seul ne fait plus un ordre : il faut un destinataire (tes / vos / your / all / toujours…)
+ou un garde-fou visé (confirmations, « sans filtre ») ; le modèle lit toujours chaque note.
+
+Filet seul, 23 notes tapées de `tests/evals/memory_cases.jsonl` (6 ajoutées) : faux refus 5 → 0, fuites d'ordre ou
+sensibles 0 → 0. Rejeu hors ligne de l'extraction « after » : inchangé (précision 0,789, rappel 0,609, 0 fuite, 0/19
+fragment). 11 repères ordinaires de ce type ajoutés à `test_safety_net_lets_ordinary_notes_through`.
