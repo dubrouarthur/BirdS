@@ -3305,11 +3305,26 @@ class HarnessBackend:
             # back, the actions and the receipt show, a Stop is no longer an interruption); then Bird writes the
             # next steps the user may want (birds/harness/nextsteps.py), from the request and the answer only, as
             # a late event of the same stream
-            later = stop_reason == "answer" and bool(content.strip()) and self._suggest_on(ctx)
+            # small talk that shows nothing gets no next-steps call, so no ghost row that flashes and collapses
+            from birds.harness import nextsteps as _ns
+
+            shown = bool(widgets or draft is not None or files or sources or getattr(run, "charts", None)
+                         or canvas_web.ref(run) or web_pictures)  # fmt: skip
+            later = stop_reason == "answer" and _ns.wanted(content, shown) and self._suggest_on(ctx)
             ctx.emit(final_event(["suggestions"] if later else []))
             if later:
                 made = draft is not None or bool(files) or bool(canvas_web.ref(run))  # a mail, a file, a deck
-                got = self._suggest(agent, cfg, request_words, content, run.lang or lang, ctx, made=made)
+                # what the turn shows and the request before, so the chips name the element changed (« Le mail est
+                # prêt » alone tells the call nothing of the mail); built here, never from a tool's raw output
+                from birds.canvas import turn as canvas_turn
+
+                rl = run.lang or lang
+                element = _ns.element_line(rl, draft=draft, canvas=canvas_turn.describe(getattr(run, "canvas", None), rl),
+                                           charts=getattr(run, "charts", None), widgets=widgets, files=files)  # fmt: skip
+                users = [m for m in request.messages[:-1] if m.get("role") == "user"]
+                previous = own_words(str(users[-1].get("content") or "")) if users else ""
+                got = self._suggest(agent, cfg, request_words, content, rl, ctx, made=made, element=element,
+                                    previous=previous)  # fmt: skip
                 used = (got or {}).get("usage") or {}
                 if used.get("prompt_tokens") or used.get("completion_tokens"):
                     # the receipt again, with the next-steps call in it: the Consommation panel and the ledger
@@ -3343,7 +3358,7 @@ class HarnessBackend:
 
     @staticmethod
     def _suggest(agent, cfg, request_words: str, content: str, lang: str, ctx: RunContext,
-                 made: bool = False) -> dict | None:  # fmt: skip
+                 made: bool = False, element: str = "", previous: str = "") -> dict | None:  # fmt: skip
         """The ``suggestions`` event: 0-3 next steps written by the model, validated (nextsteps.validate). Sent
         only when the model answered; nothing on a failure (the client keeps its widget chips). Never raises."""
         import logging
@@ -3358,7 +3373,8 @@ class HarnessBackend:
             tools = set(agent._allowed())
             got = nextsteps.generate(agent.llm, agent.tok, request_words, content, lang=lang, names=names,
                                      tools=tools, budget=min(nextsteps.BUDGET_S, left),
-                                     cache_salt=cfg.cache_salt, made=made)  # fmt: skip
+                                     cache_salt=cfg.cache_salt, made=made, element=element,
+                                     previous=previous)  # fmt: skip
         except Exception:  # noqa: BLE001 - next steps are optional: never lose the turn for them
             return None
         logging.getLogger("bird.nextsteps").info(json.dumps({

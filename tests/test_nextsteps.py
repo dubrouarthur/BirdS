@@ -50,6 +50,10 @@ class Probeable(FakeClient):
         return super().generate(prompt, max_tokens, stop, **kw)
 
 
+PLAN = ("Voici le plan du séminaire à Annecy : arrivée le jeudi matin, atelier stratégie l'après-midi, dîner au bord "
+        "du lac ; vendredi, deux ateliers d'équipe et une sortie en bateau, retour en fin de journée.")
+
+
 def _label(text: str) -> str:
     """A whole short label for a test prompt: its verb."""
     return text.split()[0].rstrip(",.")
@@ -327,6 +331,71 @@ def test_no_suggestions_event_when_off_or_when_the_call_fails(monkeypatch):
             assert [e for e in _events(r) if e["type"] == "final"] == [{"type": "final", "pending": []}]
 
 
+def test_the_chips_call_sees_the_element_and_the_previous_request():
+    """Live, 28/11 (followups-2026-11-28-verify.json, v_mail_pot, v_thanks_en): the answer was « Le mail est prêt à
+    votre review », so the call knew nothing of the mail and wrote vague chips. It now reads a short line the server
+    builds from the element (never a tool's raw output) and the request before a follow-up."""
+    draft = {"to": ["claire@example.fr"], "subject": "Pot de départ <b>", "body": "Bonjour à tous,\n\nClaire part [1]…"}
+    line = N.element_line("fr", draft=draft, canvas="document « Rapport » v2 (3 sections : Contexte; Chiffres; Suite)",
+                          charts=[{"title": "CA 2026", "type": "bar", "columns": ["Mois", "CA"], "rows": [[1, 2]] * 4}],
+                          widgets=[{"type": "weather", "place": {"name": "Lyon"}, "day": "2026-12-05"},
+                                   {"type": "places", "query": "boulangerie", "near": "place Bellecour"}],
+                          files=[{"name": "budget.xlsx"}])  # fmt: skip
+    assert line.startswith("mail « Pot de départ ‹b› » : Bonjour à tous, Claire part (1)…")
+    assert "claire@example.fr" not in line  # the recipient is not what the chips are about
+    assert "document « Rapport » v2" in line and "graphique « CA 2026 » (bar) colonnes Mois / CA, 4 lignes" in line
+    assert "météo Lyon 2026-12-05" in line and "carte « boulangerie » près de place Bellecour" in line
+    assert "fichier budget.xlsx" in line and len(line) <= N.MAX_ELEMENT_CHARS
+    assert N.element_line("en", draft={"subject": "Thanks", "body": "Hi Sam"}).startswith("email « Thanks » : Hi Sam")
+    assert N.element_line("fr") == ""
+    user = N.messages("plus court", "J'ai raccourci la section 2.", "fr", element=line, previous="Rédige le rapport")[1]
+    assert user["content"].split("\n")[:3] == ["Demande précédente : Rédige le rapport", "Demande : plus court",
+                                               "Élément affiché : " + line]  # fmt: skip
+    assert user["content"].endswith("Réponse de Bird : J'ai raccourci la section 2.")
+    system = N.messages("q", "a", "en")[0]["content"]
+    assert "Element shown: email « Thank you for the launch »" in system  # an example reads one, in each language
+    assert "Élément affiché : mail « Pot de départ de Claire" in N.messages("q", "a", "fr")[0]["content"]
+
+
+def test_the_server_passes_the_mail_and_the_request_before(monkeypatch):
+    from birds.harness import guard
+
+    monkeypatch.setenv("BIRD_ROUTER", "regex")
+    monkeypatch.setattr(guard, "gate", lambda *a, **k: "allow")
+    mail = ("<tool_call>\n<function=draft_email>\n<parameter=subject>\nPot de départ de Claire\n</parameter>\n"
+            "<parameter=body>\nBonjour à tous, Claire nous quitte vendredi après six ans.\n</parameter>\n</function>\n"
+            "</tool_call>")  # fmt: skip
+    llm = Probeable([mail, "Le mail est prêt à votre relecture."], nexts=json.dumps(obj(("Rends-le chaleureux",
+                    "Rends le mail d'invitation au pot de Claire plus chaleureux."))))  # fmt: skip
+    app = create_app(Settings(rate_limit=0), server_backend=HarnessBackend(llm, Tok()))
+    turns = [{"role": "user", "content": "qui part vendredi ?"}, {"role": "assistant", "content": "Claire."},
+             {"role": "user", "content": "écris le mail d'invitation à son pot de départ"}]  # fmt: skip
+    with TestClient(app) as c:
+        ev = _events(c.post("/api/chat", json={"messages": turns}))
+    assert any(e["type"] == "suggestions" for e in ev)
+    prompt = json.loads(next(p for k, p, _ in llm.calls if k == "next"))["messages"][1]["content"]
+    assert "Demande précédente : qui part vendredi ?" in prompt
+    assert "Élément affiché : mail « Pot de départ de Claire » : Bonjour à tous, Claire nous quitte" in prompt
+
+
+def test_small_talk_gets_no_next_steps_call_so_no_ghost_row(monkeypatch):
+    """« merci, c'est parfait » → « Avec plaisir ! »: nothing pending, so the client draws no ghost row that would
+    collapse 2 s later (the model returns [] there anyway); an element or a real question keeps the call."""
+    assert not N.wanted("Avec plaisir ! Bonne journée.", False)
+    assert not N.wanted("Bonjour ! Comment puis-je vous aider aujourd'hui ?", False)
+    assert not N.wanted("   ", True)
+    assert N.wanted("Avec plaisir !", True)  # a card, a mail, a chart: its next steps
+    assert N.wanted("Souhaitez-vous une version courte du mail ou une version détaillée avec le contexte ?", False)
+    assert N.wanted(PLAN, False)
+    monkeypatch.setenv("BIRD_ROUTER", "regex")
+    llm = Probeable(["Avec plaisir ! Bonne journée."], nexts=json.dumps(obj(("Fais-le", "Fais-le."))))
+    app = create_app(Settings(rate_limit=0), server_backend=HarnessBackend(llm, Tok()))
+    with TestClient(app) as c:
+        ev = _events(c.post("/api/chat", json={"messages": [{"role": "user", "content": "merci, c'est parfait"}]}))
+    assert [e for e in ev if e["type"] == "final"] == [{"type": "final", "pending": []}]
+    assert not [k for k, *_ in llm.calls if k == "next"]
+
+
 def test_the_turn_is_final_before_a_slow_next_steps_call(monkeypatch):
     """A slow or cold endpoint: the answer and its receipt never wait for the next steps (« final » first)."""
     import time as _time
@@ -339,7 +408,7 @@ def test_the_turn_is_final_before_a_slow_next_steps_call(monkeypatch):
                 _time.sleep(0.6)
             return super().generate(prompt, max_tokens, stop, **kw)
 
-    llm = Slow(["Voici le plan du séminaire à Annecy."], nexts=json.dumps(obj(("Détaille le budget", "Détaille le "
+    llm = Slow([PLAN], nexts=json.dumps(obj(("Détaille le budget", "Détaille le "
                "budget du séminaire à Annecy."))))  # fmt: skip
     app = create_app(Settings(rate_limit=0), server_backend=HarnessBackend(llm, Tok()))
     marks = {}
@@ -383,7 +452,7 @@ def test_demo_scripts_its_next_steps_from_what_the_answer_is():
 def test_the_next_steps_call_counts_in_the_turns_energy(monkeypatch):
     """Energy estimated from tokens: the second receipt adds the next-steps tokens to the turn's estimate."""
     monkeypatch.setenv("BIRD_ROUTER", "regex")
-    llm = Probeable(["Voici le plan."], nexts=json.dumps(obj(("Détaille le budget", "Détaille le budget."))))
+    llm = Probeable([PLAN], nexts=json.dumps(obj(("Détaille le budget", "Détaille le budget."))))
     cfg = {"energy_method": "tokens", "wh_per_1k_in": 0.01, "wh_per_1k_out": 0.1}
     app = create_app(Settings(rate_limit=0), server_backend=HarnessBackend(llm, Tok(), config=cfg))
     with TestClient(app) as c:
@@ -430,7 +499,7 @@ def test_the_guide_asks_for_doable_specific_steps_and_its_examples_pass_the_vali
     assert "trouve des cafés près de la gare de Lille-Flandres" in fr and "bilan de mi-année" in fr
     every = set(N.all_ids()) | {"web_search"}
     for lang in ("fr", "en"):
-        for _, _, items in N._SHOTS[lang]:
+        for _, _, items, *_ in N._SHOTS[lang]:
             got = {"suggestions": [{"needs": n, "label": a, "prompt": b} for n, a, b in items]}
             assert N.validate(got, lang=lang, available=every) == ([{"label": a, "prompt": b} for _, a, b in items], [])
 
