@@ -1,0 +1,11 @@
+[
+ {"text": "**Étendre le réseau de pistes cyclables** : prioriser les axes majeurs", "runs": [["b", "Étendre le réseau de pistes cyclables"], ["", " : prioriser les axes majeurs"]]},
+ {"text": "**Habitants** : jardiniers, animateurs, bénévoles", "runs": [["b", "Habitants"], ["", " : jardiniers, animateurs, bénévoles"]]},
+ {"text": "Les coursiers parcourent en moyenne **50 à 60 kilomètres par jour** [1]", "runs": [["", "Les coursiers parcourent en moyenne "], ["b", "50 à 60 kilomètres par jour"], ["", " [1]"]]},
+ {"text": "Un texte sans marque", "runs": [["", "Un texte sans marque"]]},
+ {"text": "Lancer `npm install` puis __vérifier__ le résultat", "runs": [["", "Lancer "], ["code", "npm install"], ["", " puis "], ["b", "vérifier"], ["", " le résultat"]]},
+ {"text": "Voir [le rapport](https://example.org/r.pdf) pour le détail", "runs": [["", "Voir "], ["", "le rapport"], ["", " pour le détail"]]},
+ {"text": "Un mot *en italique* et 2 * 3 = 6", "runs": [["", "Un mot en italique et 2 * 3 = 6"]]},
+ {"text": "**non fermé et *seul", "runs": [["", "**non fermé et *seul"]]},
+ {"text": "", "runs": []}
+]

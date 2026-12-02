@@ -222,6 +222,26 @@ def emit_doc(ctx, p: turn.Plan, doc: dict | None, phase: str, lang: str, open_: 
 MAX_FILES_DIFF = 12
 
 
+def tidy_code(p: turn.Plan, doc: dict, lang: str, repairs: list[str]) -> None:
+    """The HTML files the model wrote, made whole (doctype, lang, charset, viewport, what was left open:
+    ``coderepair``). On a patch turn only the files it rewrote: a file it left alone stays byte for byte."""
+    from birds.canvas import code as codefiles
+    from birds.canvas import coderepair
+
+    files = codefiles.files_of(doc)
+    only = None
+    if p.mode != "create" and (p.base or {}).get("kind") == "code":
+        before = {f["name"]: f["text"] for f in codefiles.files_of(p.base)}
+        only = {f["name"] for f in files if before.get(f["name"]) != f["text"]}
+    fixed, notes = coderepair.tidy_files(files, lang, only)
+    if notes:
+        kit = doc["code"].get("kit")
+        doc["code"] = codefiles.make_code(fixed)
+        if kit:
+            doc["code"]["kit"] = kit
+        repairs += notes
+
+
 def code_changes(p: turn.Plan, doc: dict) -> list[dict] | None:
     """Per-file change of a code patch turn (None on a creation or for another kind)."""
     if p.mode == "create" or doc.get("kind") != "code" or (p.base or {}).get("kind") != "code":
@@ -265,10 +285,11 @@ def illustrate(ctx, p: turn.Plan, doc: dict, mode: str, agent, lang: str, second
         ctx.emit({"type": "canvas_media", "aid": p.aid, "media": found})
 
 
-def plan_pictures(doc: dict, mode: str, agent, lang: str, until: float, repairs: list[str] | None = None) -> int:
+def plan_pictures(doc: dict, mode: str, agent, lang: str, until: float, repairs: list[str] | None = None,
+                  asked: bool = False) -> int:
     """The picture plan of a document without pictures: Bird's (one short structured call) when it can answer in
     time, else the section titles'. Returns how many searches were planned. Never raises."""
-    if not pictures.wanted(doc):
+    if not pictures.wanted(doc, asked):
         return 0
     chosen = None
     llm = getattr(agent, "llm", None)
@@ -280,16 +301,92 @@ def plan_pictures(doc: dict, mode: str, agent, lang: str, until: float, repairs:
             left = until - time.monotonic() - 8.0  # the searches keep most of the time
             if how != "rules" and left > 1.5:
                 chosen, meta = pictures.ask(llm, agent.tok, doc, lang, structured=kind,
-                                            budget=min(pictures.BUDGET_S, left),
+                                            budget=min(pictures.BUDGET_S, left), asked=asked,
                                             cache_salt=getattr(agent.cfg, "cache_salt", None))  # fmt: skip
                 _LOG.info(json.dumps({"event": "doc_pictures", "source": "model" if chosen is not None else "titles",
                                       **meta}))  # fmt: skip
         except Exception:  # noqa: BLE001 - the titles then
             chosen = None
     try:
-        return pictures.plan(doc, lang, chosen, repairs)
+        return pictures.plan(doc, lang, chosen, repairs, asked=asked)
     except Exception:  # noqa: BLE001 - a document without pictures, never a broken turn
         return 0
+
+
+def illustrate_asked(ctx, p: turn.Plan, doc: dict, mode: str, agent, lang: str) -> tuple[str, int]:
+    """« ajoute des images » on a whole deck or document: Bird chooses the slides or sections where a real thing
+    shows and what each picture shows (``pictures.ask``, structured; the titles stand in), the harness searches
+    free-licence pictures (Openverse, Commons: licence checked, author and source kept), keeps those it found and
+    says which, with their credits. Returns (the answer, how many pictures were added); 0: nothing changed."""
+    deck = doc.get("kind") == "deck"
+    budget = min(turn.IMAGE_SECONDS + 8, max(0.0, ctx.seconds_left() - 15))
+    until = time.monotonic() + budget
+    planned = plan_pictures(doc, mode, agent, lang, until, asked=True) if budget > 3 else 0
+    found: list[dict] = []
+    if planned:
+        try:
+            found = images.resolve(doc, _finder(mode, agent, doc, lang, until), limit=pictures.MAX_ASKED + 1,
+                                   deadline=until)  # fmt: skip
+        finally:
+            pictures.prune(doc)
+    found = [m for m in found if m["id"] in (doc.get("media") or {})]
+    if found:
+        ctx.emit({"type": "canvas_media", "aid": p.aid, "media": found})
+    spots = _picture_spots(doc, found, lang)
+    if not spots:
+        if not planned:
+            return (_t(lang, "Je n'ai pas trouvé de diapositive qui se prête à une photo : dites laquelle illustrer "
+                             "(« ajoute une image à la diapositive 2 »).",
+                       "I found no slide that suits a photo: say which one to illustrate (\"add a picture to slide "
+                       "2\").") if deck else
+                    _t(lang, "Je n'ai pas trouvé de section qui se prête à une photo : dites laquelle illustrer "
+                             "(« ajoute une image à la section 2 »).",
+                       "I found no section that suits a photo: say which one to illustrate (\"add a picture to "
+                       "section 2\").")), 0  # fmt: skip
+        busy = mode != "demo" and images.COOL.hot("commons") and images.COOL.hot("openverse")
+        if busy:
+            return _t(lang, "Les banques d'images libres ne répondent pas pour le moment : rien n'a changé, "
+                            "réessayez dans un instant.",
+                      "The free picture libraries are not answering right now: nothing changed, try again in a "
+                      "moment."), 0  # fmt: skip
+        return _t(lang, "Je n'ai trouvé aucune image libre de droits qui corresponde : rien n'a changé. Vous pouvez "
+                        "en importer une depuis le menu d'une diapositive ou d'une section.",
+                  "I found no free-licence picture that fits: nothing changed. You can import one from a slide's "
+                  "or a section's menu."), 0  # fmt: skip
+    n = len(spots)
+    s_ = "s" if n > 1 else ""
+    head = _t(lang, f"{n} image{s_} libre{s_} de droits ajoutée{s_}, avec {'leurs' if n > 1 else 'son'} crédit{s_} :",
+              f"{n} free-licence picture{s_} added, with {'their' if n > 1 else 'its'} credit{s_}:")  # fmt: skip
+    tail = (_t(lang, "Chaque image a « Une autre image » et « Sans image » dans le menu de sa diapositive.",
+               "Each picture has \"Another picture\" and \"No picture\" in its slide's menu.") if deck else
+            _t(lang, "Chaque figure se remplace ou se retire depuis sa section.",
+               "Each figure can be replaced or removed from its section."))  # fmt: skip
+    return head + "\n\n" + "\n".join(spots) + "\n\n" + tail, n
+
+
+def _picture_spots(doc: dict, found: list[dict], lang: str) -> list[str]:
+    """« - Diapositive 2 « Maire de Rambouillet » : Auteur, CC BY-SA 4.0 » for each picture found: where it went and
+    its credit (the same credit the slide and the exported file carry)."""
+    fr = lang != "en"
+    deck = doc.get("kind") == "deck"
+    cover = doc.get("cover") or {}
+    out = []
+    for m in found:
+        if cover.get("media") == m["id"]:
+            at = _t(lang, "Couverture", "Cover")
+        else:
+            n = next((i for i, b in enumerate(doc.get("blocks") or [], 1)
+                      if any(x.get("media") == m["id"] for x in b.get("parts") or [])), 0)  # fmt: skip
+            if not n:
+                continue
+            title = str(doc["blocks"][n - 1].get("title") or "").strip()[:60]
+            unit = _t(lang, "Diapositive" if deck else "Section", "Slide" if deck else "Section")
+            at = f"{unit} {n}" + ((f" « {title} »" if fr else f' "{title}"') if title else "")
+        credit, licence = str(m.get("credit") or "").strip(), str(m.get("licence") or "").strip()
+        if licence and licence not in credit:  # the credit line usually names the licence already
+            credit = ", ".join(x for x in (credit, licence) if x)
+        out.append(f"- {at} : {credit}" if fr else f"- {at}: {credit}")
+    return out
 
 
 def pick_kit(agent, words: str, lang: str, ctx=None) -> dict | None:
@@ -330,9 +427,18 @@ def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
 
     t0 = time.monotonic()
     doc, done, failed = patch.apply_all(p.base, p.ops or [])
-    illustrate(ctx, p, doc, mode, agent, lang)
+    said = p.said
+    if any(o.get("op") == "illustrate" for o in p.ops or []):
+        said, added = illustrate_asked(ctx, p, doc, mode, agent, lang)
+        if not added:  # nothing found: the deliverable stays as it was, no new version
+            run = Run(lang=lang, answer=said, stop_reason="answer")
+            run.report = meter.report([], wall_seconds=time.monotonic() - t0, tool_calls=0, bytes_fetched=0,
+                                      measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
+            return run
+    else:
+        illustrate(ctx, p, doc, mode, agent, lang)
     emit_doc(ctx, p, doc, "final", lang, label=p.said)
-    run = Run(lang=lang, answer=p.said if done else _t(lang, "Je n'ai rien pu changer : ", "Nothing changed: ")
+    run = Run(lang=lang, answer=said if done else _t(lang, "Je n'ai rien pu changer : ", "Nothing changed: ")
               + "; ".join(failed), stop_reason="answer")  # fmt: skip
     if done and failed:
         run.answer += " " + _t(lang, "(en partie : ", "(partly: ") + "; ".join(failed) + ")"
@@ -491,6 +597,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         blanked = figures.cells(doc, said, p.base, lang, repairs)
     else:
         waiting = blanked = 0
+    if kind == "code":
+        tidy_code(p, doc, lang, repairs)
     illustrate(ctx, p, doc, mode, agent, lang)
     changes = code_changes(p, doc)
     if changes == []:  # the model rewrote the files exactly as they were: no new version

@@ -1176,52 +1176,13 @@ class Pipeline:
                 elif o.items[i].intent:
                     b["parts"].insert(0, {"t": "text", "text": o.items[i].intent})
                 filled += 1
-        # sources: numbered by first citation, unknown numbers removed
-        order: list[int] = []
-        known = {s["n"] for s in self.sources}
-        for b in doc["blocks"]:
-            for p in b["parts"]:
-                for t in _part_texts(p) + [str(p.get("source") or "")]:
-                    for m in _CITE.finditer(t):
-                        k = int(m.group(1))
-                        if k in known and k not in order:
-                            order.append(k)
-        remap = {old: new for new, old in enumerate(order, 1)}
-
-        def renum(text: str) -> str:
-            def sub(m):
-                k = int(m.group(1))
-                if k not in remap:
-                    return ""
-                return f"[^{remap[k]}]" if o.kind == "doc" else f"[{remap[k]}]"
-
-            return re.sub(r"\s?\[\^?(\d{1,2})\]", lambda m: (" " if o.kind == "deck" else "") + sub(m) if sub(m) else "",
-                          text)  # fmt: skip
+        # sources: numbered by first citation, unknown numbers removed (citations.attach: a « Sources » slide for a
+        # deck, footnotes for a document — the same hook any research step uses)
+        from . import citations
 
         for b in doc["blocks"]:
-            for p in b["parts"]:
-                for key in ("text", "by", "source", "caption"):
-                    if isinstance(p.get(key), str):
-                        p[key] = renum(p[key]).strip()
-                if isinstance(p.get("items"), list):
-                    p["items"] = [renum(x).strip() if isinstance(x, str) else
-                                  {k: renum(v).strip() if isinstance(v, str) else v for k, v in x.items()}
-                                  for x in p["items"]]  # fmt: skip
-                for col in p.get("columns") or []:
-                    if isinstance(col, dict):
-                        col["items"] = [renum(x).strip() for x in col.get("items") or []]
-                if p.get("t") == "table":
-                    p["rows"] = [[renum(c).strip() for c in r] for r in p.get("rows") or []]
             b.pop("_notes", None)
-        by_n = {s["n"]: s for s in self.sources}
-        cited = [{**by_n[old], "n": new} for old, new in remap.items()]
-        doc["sources"] = cited
-        if cited and o.kind == "deck":
-            items = [f"[{s['n']}] {s['title']} — {s['url']}" for s in cited]
-            doc["blocks"].append({"id": f"b{len(doc['blocks']) + 1}", "title": "Sources", "notes": "",
-                                  "parts": [{"t": "list", "items": items[: dsl.MAX_ITEMS], "ordered": False}]})  # fmt: skip
-        elif cited:
-            doc["footnotes"] = [{"n": str(s["n"]), "text": f"{s['title']}, {s['domain']} — {s['url']}"} for s in cited]
+        cited = citations.attach(doc, self.sources, o.kind)
         self.res.sources = self.sources
         missing = sum(1 for b in doc["blocks"] for p in b["parts"] if p.get("t") == "image" and p.get("missing"))
         body = [b for b in doc["blocks"] if b.get("title") != "Sources"]

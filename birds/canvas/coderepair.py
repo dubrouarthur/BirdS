@@ -1,0 +1,114 @@
+"""The page a small model wrote, made whole: what a browser silently guesses, written down once so that the preview,
+the downloaded files and a phone read the same page.
+
+Measured on the real pages of the live code evaluation (docs/measures/code-eval-2026-11-28-*.json,
+``scripts/bench_canvas_quality.py``): two of nine pages had no ``<meta name="viewport">`` (a phone shows them at
+980 px, zoomed out), and a page cut by the length limit can end inside a ``<style>``, a ``<script>`` or a comment,
+which then swallows the rest of the page. Each fix is technical, never content: the page's own words, classes and
+scripts are left as they are, and every fix is named (``repairs``).
+
+- no ``<!doctype html>``: added (quirks mode otherwise: boxes, tables and fonts sized differently);
+- ``<html>`` without ``lang``: the conversation's language (screen readers, hyphenation);
+- no ``<meta charset>`` / no viewport: added at the top of ``<head>``;
+- a fragment (no ``<html>``, ``<head>`` or ``<body>``): put in a whole page, its first heading as the title;
+- a comment, ``<style>``, ``<script>`` or ``<textarea>`` left open, a missing ``</body>`` / ``</html>``: closed.
+
+Idempotent and pure; nothing here runs the code.
+"""
+
+from __future__ import annotations
+
+import html as _html
+import re
+
+_DOCTYPE = re.compile(r"^\s*(?:<!--.*?-->\s*)*<!doctype\s", re.I | re.S)
+_HTML_OPEN = re.compile(r"<html\b[^>]*>", re.I)
+_HEAD_OPEN = re.compile(r"<head\b[^>]*>", re.I)
+_CHARSET = re.compile(r"<meta\b[^>]*\bcharset\s*=", re.I)
+_VIEWPORT = re.compile(r"<meta\b[^>]*\bname\s*=\s*[\"']?viewport\b", re.I)
+_RAW = ("script", "style", "textarea")
+
+
+def _lang_attr(tag: str) -> bool:
+    return bool(re.search(r"\blang\s*=", tag, re.I))
+
+
+def _unclosed(text: str, tag: str) -> bool:
+    """True when the last ``<tag>`` has no ``</tag>`` after it (its content would run to the end of the page)."""
+    opens = [m.end() for m in re.finditer(rf"<{tag}\b[^>]*>", text, re.I)]
+    if not opens:
+        return False
+    return re.search(rf"</{tag}\s*>", text[opens[-1] :], re.I) is None
+
+
+def _title_of(text: str) -> str:
+    m = re.search(r"<h1\b[^>]*>(.*?)</h1\s*>", text, re.I | re.S)
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", m.group(1))).strip()[:80] if m else ""
+
+
+def tidy_html(text: str, lang: str = "fr") -> tuple[str, list[str]]:
+    """The page with what is missing added and what is left open closed; the list says what was done."""
+    src = str(text or "")
+    if not src.strip():
+        return src, []
+    notes: list[str] = []
+    lg = "en" if lang == "en" else "fr"
+    s = src
+    # what is left open first: an open comment or <style> would hide what is added at the end
+    if s.rfind("<!--") > s.rfind("-->"):
+        s = s.rstrip() + " -->\n"
+        notes.append("unclosed comment closed")
+    for tag in _RAW:
+        if _unclosed(s, tag):
+            s = s.rstrip() + f"\n</{tag}>\n"
+            notes.append(f"unclosed <{tag}> closed")
+    whole = bool(_HTML_OPEN.search(s) or _HEAD_OPEN.search(s) or re.search(r"<body\b", s, re.I))
+    if not whole:
+        title = _title_of(s)
+        s = (f'<!doctype html>\n<html lang="{lg}">\n<head>\n<meta charset="utf-8">\n'
+             f'<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+             f"<title>{_html.escape(title)}</title>\n</head>\n<body>\n{s.strip()}\n</body>\n</html>\n")  # fmt: skip
+        notes.append("fragment put in a whole page")
+        return s, notes
+    if not _DOCTYPE.match(s):
+        s = "<!doctype html>\n" + s.lstrip()
+        notes.append("doctype added")
+    m = _HTML_OPEN.search(s)
+    if m and not _lang_attr(m.group(0)):
+        tag = m.group(0)[:-1].rstrip("/ ") + f' lang="{lg}">'
+        s = s[: m.start()] + tag + s[m.end() :]
+        notes.append("lang added")
+    head_end = re.search(r"</head\s*>", s, re.I)
+    head = s[: head_end.start()] if head_end else s[: (re.search(r"<body\b", s, re.I) or re.search(r"$", s)).start()]
+    add = []
+    if not _CHARSET.search(head):
+        add.append('<meta charset="utf-8">')
+        notes.append("charset added")
+    if not _VIEWPORT.search(head):
+        add.append('<meta name="viewport" content="width=device-width, initial-scale=1">')
+        notes.append("viewport added")
+    if add:
+        at = _HEAD_OPEN.search(s) or _HTML_OPEN.search(s)
+        pos = at.end() if at else 0
+        s = s[:pos] + "\n" + "\n".join(add) + s[pos:]
+    if re.search(r"<body\b", s, re.I) and not re.search(r"</body\s*>", s, re.I):
+        s = s.rstrip() + "\n</body>\n"
+        notes.append("</body> added")
+    if _HTML_OPEN.search(s) and not re.search(r"</html\s*>", s, re.I):
+        s = s.rstrip() + "\n</html>\n"
+        notes.append("</html> added")
+    return s, notes
+
+
+def tidy_files(files: list[dict], lang: str = "fr", only: set[str] | None = None) -> tuple[list[dict], list[str]]:
+    """Every HTML file of a page tidied (``only``: just these names — the files a patch turn rewrote); new dicts,
+    the fixes named with their file."""
+    out, notes = [], []
+    for f in files:
+        if f.get("lang") == "html" and (only is None or f.get("name") in only):
+            text, done = tidy_html(f.get("text", ""), lang)
+            out.append(dict(f, text=text))
+            notes += [f"{f.get('name')}: {d}" for d in done]
+        else:
+            out.append(dict(f))
+    return out, notes

@@ -29,6 +29,7 @@ import * as cc from "./canvas-code.js";
 import * as cm from "./canvas-media.js";
 import * as kept from "./keep.js";
 import { highlight } from "./richcode.js";
+import { hasInline, inlineRuns } from "./canvas-inline.js";
 import * as pages from "./canvas-doc.js";
 import {
   CATALOGUE,
@@ -688,6 +689,13 @@ export function canvasSuggestions(ref) {
   const waiting = (doc.blocks || []).find((b) => (b.parts || []).some((p) => p.need === "figures"));
   if (waiting) add("cv.chip.give", { title: waiting.title || "" }, "fill");
   if (!parts.some((p) => p.t === "image") && !miss.length) add("cv.chip.images");
+  // pictures just placed (« ajoute des images »): the next steps are about them — another one, or none
+  const shown = (doc.blocks || []).findIndex((b) => (b.parts || []).some((p) => p.t === "image" && p.media));
+  if (shown >= 0 && !miss.length) {
+    add("cv.chip.another", { n: shown + 1 });
+    if ((doc.blocks || []).filter((b) => (b.parts || []).some((p) => p.t === "image" && p.media)).length > 1)
+      add("cv.chip.bare");
+  }
   if (!waiting && !parts.some((p) => p.t === "kpi" || p.t === "chart")) add("cv.chip.chart", {}, "fill");
   const n = (doc.blocks || []).length;
   const last = doc.blocks?.[n - 1];
@@ -1312,8 +1320,8 @@ function editable(
     "data-path": path,
     title: t("cv.edit.hint"),
     "aria-label": label ? `${label} — ${t("cv.edit.hint")}` : t("cv.edit.hint"),
-    text: text ?? "",
   });
+  paintInline(el, text);
   const start = () => {
     const a = art(view.aid);
     // a phone: a touch on a slide opens it full screen (present), the text is changed with « Demander à Bird »
@@ -1325,7 +1333,8 @@ function editable(
       (isPhone() && el.closest(".cv-slide"))
     )
       return;
-    const before = el.textContent;
+    const before = String(text ?? "");
+    el.textContent = before; // the raw text, markers included, is what one edits
     el.contentEditable = "plaintext-only";
     if (el.contentEditable !== "plaintext-only") el.contentEditable = "true";
     el.classList.add("is-editing");
@@ -1346,7 +1355,7 @@ function editable(
         .replace(/\s+\n/g, "\n")
         .trim();
       if (!save || value === before.trim()) {
-        el.textContent = before;
+        paintInline(el, before);
         return;
       }
       commit(
@@ -1379,6 +1388,25 @@ function editable(
     }
   });
   return el;
+}
+
+/** A field's text with its inline Markdown drawn as the exported file draws it (bold, code, a link's label),
+ * never the stars themselves (canvas-inline.js). Built from text nodes: nothing is parsed as HTML. */
+function paintInline(el, text) {
+  const s = String(text ?? "");
+  if (!hasInline(s)) {
+    el.textContent = s;
+    return;
+  }
+  el.replaceChildren(
+    ...inlineRuns(s).map(([style, chunk]) =>
+      style === "b"
+        ? h("strong", { text: chunk })
+        : style === "code"
+          ? h("code", { text: chunk })
+          : document.createTextNode(chunk),
+    ),
+  );
 }
 
 /** Write ``value`` at ``path`` ("title", "subtitle", "b3:title", "b3:p0:text", "b3:p1:i2", "b3:p0:k1:value",
@@ -3495,11 +3523,29 @@ function previewPane(a, doc, lang, files, open) {
   // version stays on screen, or, for a first version, an animated « Bird code… » until the code is complete
   const done = a.draft ? a.versions[a.cur]?.doc || null : doc;
   const b = done?.kind === "code" || done?.code
-    ? cc.bundle(done, { missing: (name) => t("cv.missing", { name }) })
+    ? cc.bundle(done, {
+        missing: (name) => t("cv.missing", { name }),
+        notes: {
+          external: (lib, kind) => t(kind === "script" ? "cv.ext.script" : "cv.ext.style", { lib }),
+          shadow: (handler, name, owner) =>
+            t("cv.shadow", { handler, name, owner: t(`cv.shadow.${owner}`) }),
+        },
+      })
     : { previewable: false, html: "" };
   view.pending = { html: b.previewable ? b.html : "", files, writing: a.draft ? open || entry?.name || "" : "", building: !!a.draft };
   pane.append(
     h("div", { class: "cv-stage-slot" }),
+    // a library the page loads from the web is not in the preview: said once, plainly, above the console
+    b.external?.length > 0 &&
+      h("p", {
+        class: "cv-offline",
+        role: "note",
+        "data-k": "offline-note",
+        text: t("cv.ext.note", {
+          libs: b.external.map((x) => x.name).join(", "),
+          n: b.external.length,
+        }),
+      }),
     h("p", {
       class: "cv-muted cv-sandbox",
       // the building card already says which file Bird writes: the note keeps its one job

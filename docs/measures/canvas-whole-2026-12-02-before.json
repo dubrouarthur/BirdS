@@ -1,0 +1,174 @@
+{
+ "ok": 10,
+ "total": 28,
+ "rows": [
+  [
+   "ajoute des images",
+   "deck",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "Ajoute des images",
+   "deck",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "mets une image sur chaque diapo",
+   "deck",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "illustre la présentation",
+   "deck",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "ajoute des photos",
+   "deck",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "rajoute quelques illustrations",
+   "deck",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "il faudrait des images dans les slides",
+   "deck",
+   "illustrate",
+   "none"
+  ],
+  [
+   "add pictures",
+   "deck",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "add some images to the slides",
+   "deck",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "illustrate the deck",
+   "deck",
+   "illustrate",
+   "none"
+  ],
+  [
+   "ajoute des images au document",
+   "doc",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "illustre le rapport",
+   "doc",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "add photos to the document",
+   "doc",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "Ajoute une image sur deux diapositives qui s'y prêtent",
+   "deck",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "Add a picture to two slides that suit one",
+   "deck",
+   "illustrate",
+   "rewrite"
+  ],
+  [
+   "Remplace l'image de la diapositive 2",
+   "deck+",
+   "direct:image",
+   "direct:image"
+  ],
+  [
+   "enlève toutes les images",
+   "deck+",
+   "unillustrate",
+   "rewrite"
+  ],
+  [
+   "sans images",
+   "deck+",
+   "unillustrate",
+   "none"
+  ],
+  [
+   "remove all the pictures",
+   "deck+",
+   "unillustrate",
+   "rewrite"
+  ],
+  [
+   "change le thème",
+   "deck",
+   "theme",
+   "theme"
+  ],
+  [
+   "passe en thème nuit",
+   "deck",
+   "theme",
+   "theme"
+  ],
+  [
+   "traduis tout en anglais",
+   "deck",
+   "rewrite",
+   "rewrite"
+  ],
+  [
+   "translate the whole deck into French",
+   "deck",
+   "rewrite",
+   "rewrite"
+  ],
+  [
+   "rends-la plus courte",
+   "deck",
+   "rewrite",
+   "rewrite"
+  ],
+  [
+   "ajoute une conclusion",
+   "doc",
+   "rewrite",
+   "rewrite"
+  ],
+  [
+   "rends le document plus formel",
+   "doc",
+   "rewrite",
+   "rewrite"
+  ],
+  [
+   "où trouves-tu les images ?",
+   "deck",
+   "none",
+   "none"
+  ],
+  [
+   "les images sont-elles libres de droits ?",
+   "deck",
+   "none",
+   "none"
+  ]
+ ]
+}

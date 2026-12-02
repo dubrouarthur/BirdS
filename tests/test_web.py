@@ -774,7 +774,9 @@ def test_static_payload_budget():
     # and Bird local's closed beta (beta.js, its strings and rules: +8 kB raw, 02/12/2026)
     # and the ChatGPT-level basics (custom instructions, temporary chat, pin / archive, read aloud: personal.js,
     # personal-data.js, personal-i18n.js, personal.css and their hooks: +34 kB raw, 02/12/2026)
-    assert total < 2_195_000, f"static payload is {total} bytes"  # measured 2 191 016 with the ChatGPT basics (02/12/2026)
+    # and the canvas audit (CDN libraries and shadowed handlers named in the preview, inline Markdown drawn like the
+    # exported files, whole-deck pictures chips: canvas-code.js, canvas-inline.js, canvas*.js/.css: +12 kB raw)
+    assert total < 2_206_256, f"static payload is {total} bytes"  # measured 2 202 756 (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

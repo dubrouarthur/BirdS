@@ -223,6 +223,23 @@
   gap: 4px;
   flex-wrap: wrap;
 }
+/* desktop: the title gives way (ellipsis), the tools stay on one row — the close button never wraps alone under
+   the title (seen on a document: versions + three themes + four buttons in a 660 px panel) */
+@media (min-width: 641px) {
+  .cv-head {
+    flex-wrap: nowrap;
+  }
+  .cv-heading {
+    flex: 1 1 0;
+  }
+  .cv-tools {
+    flex-wrap: nowrap;
+    flex: none;
+  }
+  .cv-tools .cv-select {
+    max-inline-size: 10.5rem;
+  }
+}
 .cv-select {
   max-inline-size: 13rem;
   min-block-size: 36px;
@@ -1508,6 +1525,17 @@ ol.cv-list > li::before {
   .cv-frame {
     transition: none;
   }
+}
+/* a library the page loads from the web: not in the offline preview, said once above the console */
+.cv-offline {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-s);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: 0.85rem;
+  line-height: 1.45;
 }
 .cv-console {
   border: 1px solid var(--line);
@@ -3444,6 +3472,7 @@ ol.cv-list > li::before {
   .cv-slide-wrap > .cv-block-tools.is-more > :not(.cv-btools-more) {
     display: inline-flex;
   }
+  /* a light glass chip over the slide's corner: the 44 px target stays, the slide stays readable under it */
   .cv-btools-more {
     display: inline-flex;
     order: 1;

@@ -142,6 +142,15 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
                 continue
             blocks[i]["parts"].append(dsl.clone(op["part"]))
             done.append(f"append {op['id']}")
+        elif kind == "illustrate":
+            done.append("illustrate")  # the pictures are planned and searched by the turn (canvas_web.run_direct)
+        elif kind == "uncover":
+            cover = out.get("cover")
+            if isinstance(cover, dict) and cover.get("media"):
+                out["cover"] = {**cover, "off": True}
+                done.append("uncover")
+            else:
+                failed.append("uncover: no cover picture")
         elif kind in ("image", "unimage"):
             i = _index(out, op.get("id"))
             if i < 0:
@@ -232,7 +241,12 @@ _THEME_NAME = re.compile(
 _IMAGE_WORD = re.compile(r"\b(?:images?|photos?|illustrations?|visuels?|pictures?|picture)\b", re.I)
 _REPLACE = re.compile(r"\b(?:remplace[rz]?|change[rz]?|modifie[rz]?|autre|nouvelle|replace|swap|another|different)\b",
                       re.I)  # fmt: skip
-_ADD_IMAGE = re.compile(r"\b(?:ajoute[rz]?|mets?|ins[èe]re[rz]?|add|insert|put)\b", re.I)
+_ADD_IMAGE = re.compile(r"\b(?:r?ajoute[rz]?|mets?|ins[èe]re[rz]?|add|insert|put)\b", re.I)
+# the whole deliverable illustrated (« illustre la présentation », « il faudrait des images ») or left bare
+_ILLUSTRATE = re.compile(r"\b(?:illustre[rz]?|illustrate|(?:il faudrait|il manque|j.aimerais|je voudrais|i.d like|"
+                         r"we need) (?:des |une |un |plus d.|some |more )?(?:images?|photos?|illustrations?|visuels?|"
+                         r"pictures?))\b", re.I)  # fmt: skip
+_BARE = re.compile(r"\b(?:sans|without|no) (?:images?|photos?|pictures?|illustrations?)\b", re.I)
 _RENAME = re.compile(r"\b(?:renomme[rz]?|rename|retitle|change[rz]? le titre|titre)\b", re.I)
 
 
@@ -284,7 +298,11 @@ def direct_ops(words: str, doc: dict) -> tuple[list[dict], str] | None:
     """(operations, kind) when the user's words alone say what to change; None when the model must write it (and
     always on a negation, a contrast, a question, a hesitation or two actions: see ``_unsure``)."""
     text = (words or "").strip()
-    if not text or len(text) > 240 or not doc or doc.get("kind") not in ("deck", "doc") or _unsure(text):
+    # « sans images » alone is an instruction, not a hesitation (« sans » otherwise leaves the words to the model)
+    bare_only = re.fullmatch(r"\W*(?:et\s+)?(?:sans|without|no)\s+(?:les\s+|the\s+)?(?:images?|photos?|pictures?|"
+                             r"illustrations?)\W*", text, re.I)  # fmt: skip
+    if not text or len(text) > 240 or not doc or doc.get("kind") not in ("deck", "doc") or (
+            _unsure(text) and not bare_only):  # fmt: skip
         return None
     ids = refs(text, doc)
     theme = _THEME_NAME.search(text)
@@ -294,6 +312,20 @@ def direct_ops(words: str, doc: dict) -> tuple[list[dict], str] | None:
         order = list(dsl.DECK_THEMES if doc.get("kind") == "deck" else dsl.THEMES[:3])
         cur = doc.get("theme") if doc.get("theme") in order else "corporate"
         return [{"op": "theme", "theme": order[(order.index(cur) + 1) % len(order)]}], "theme"
+    if not ids and (_IMAGE_WORD.search(text) or _ILLUSTRATE.search(text)):
+        # « ajoute des images », « illustre la présentation », « enlève toutes les images »: the whole deliverable.
+        # The patch format has no picture operation: left to the model, nothing could be applied (live 02/12/2026,
+        # « ajoute des images » on a 5-slide deck: « I left the deck as it was »). Which slides get a picture, and
+        # of what, is then the model's choice (``pictures.ask``, structured), the titles standing in.
+        if _BARE.search(text) or (_DELETE.search(text) and not _REPLACE.search(text)):
+            ops = [{"op": "unimage", "id": b["id"]} for b in doc.get("blocks") or []
+                   if any(p.get("t") == "image" for p in b.get("parts") or [])]  # fmt: skip
+            if (doc.get("cover") or {}).get("media") and not doc["cover"].get("off"):
+                ops.append({"op": "uncover"})
+            return (ops, "unimage_all") if ops else None
+        if _ADD_IMAGE.search(text) or _ILLUSTRATE.search(text):
+            return [{"op": "illustrate"}], "illustrate"
+        return None
     if not ids:
         return None
     if _IMAGE_WORD.search(text):

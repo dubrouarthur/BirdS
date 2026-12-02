@@ -712,3 +712,23 @@ de bord, météo) sont la cause corrigée ensuite (outils du tour) ; les 6 deman
 Lychaons, calculatrice, jeu, portfolio, événement) et ces 2 corrections attendent le redémarrage du serveur du
 modèle pour la mesure live. Captures regardées : e2e `canvas_codekit.spec.js` (minisite Lychaons, site vitrine,
 tableau de bord ; clair / sombre ; 360 px et bureau) et les pages de production (landing, produit, tableau).
+
+## 14. Audit du 02/12/2026 : demandes sur tout le livrable, aperçu = fichier, pages réparées
+
+Mesures et liste des faiblesses : `docs/measures/canvas-audit-2026-12-02.md`.
+
+- **Tout le livrable** (`scripts/bench_canvas_whole.py`, famille `canvas_whole`) : « ajoute des images »,
+  « illustre la présentation », « il faudrait des images » → opération `illustrate` ; Bird choisit les diapositives
+  ou sections et ce que montre chaque photo (`pictures.ask` avec `asked=True` : 5 au plus, la couverture en plus),
+  le harnais cherche, garde ce qu'il trouve et cite chaque image dans la réponse (`canvas_web.illustrate_asked`) ;
+  « enlève toutes les images », « sans images » → `unimage` sur chaque bloc et `uncover`. Thème, traduction, « plus
+  court », conclusion restent des réécritures du modèle (tour de modification sans bloc visé).
+- **Aperçu = fichier pour le texte en ligne** : `canvas-inline.js` dessine `**gras**`, `` `code` `` et le libellé
+  d'un lien comme `office.inline_runs` (jeu commun `tests/fixtures/canvas_inline.json`) ; une ligne tout en gras est
+  un sous-titre (`dsl._BOLD_LINE`), `<br>` une espace.
+- **Code** : `coderepair.tidy_html` (doctype, `lang`, charset, viewport, éléments laissés ouverts) sur une création
+  et sur les seuls fichiers réécrits d'une modification ; dans l'aperçu, une bibliothèque en ligne n'est jamais
+  demandée au réseau, elle est nommée (erreur pour un script, avertissement pour un style, note « Hors ligne dans
+  l'aperçu ») ; un gestionnaire `onclick="clear()"` / `append()` masqué par le navigateur est nommé en erreur.
+- **Sources numérotées** : `citations.attach` (diapositive « Sources » ou notes du document) est le point
+  d'accroche des étapes de recherche.
