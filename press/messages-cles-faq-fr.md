@@ -18,17 +18,11 @@ Un assistant d’IA construit sur Bird S 4B, un petit modèle de langage de 4 mi
 **Pourquoi un petit modèle ?**
 Parce que l’essentiel du travail de bureau n’a pas besoin d’un géant. Bird S 4B est environ 100 fois plus petit qu’un grand modèle. Pour les chiffres et les faits, Bird s’appuie sur des outils qui calculent et sur des sources qu’il cite, plutôt que de deviner.
 
-**Où tourne le modèle ?**
-Bird, c’est d’abord la liberté d’installer nos modèles où vous voulez : chez vous ou dans le centre de votre choix, sur des sources d’énergie variées, au plus près d’une énergie propre. Nous ne communiquons pas sur l’infrastructure de notre service en ligne.
-
-**Sur quel modèle de base Bird S 4B est-il construit ?**
-Nous ne le communiquons pas. Ce qui compte, c’est ce que Bird fait sur vos tâches réelles, mesuré avant d’être promis.
-
 **Bird fonctionne-t-il à l’énergie renouvelable ?**
 Bird est pensé pour : parce qu’il est léger, il consomme moins d’énergie et peut être installé au plus près d’une énergie propre (solaire, hydraulique, éolienne), chez vous ou dans le centre de votre choix.
 
 **Combien consomme une réponse ?**
-Moins qu’avec un grand modèle : Bird est environ 100 fois plus petit, il se met en veille quand personne ne l’utilise, et le réglage économe est le réglage d’origine.
+Moins qu’avec un grand modèle : un petit modèle calcule moins à chaque mot, Bird se met en veille quand personne ne l’utilise, et le réglage économe est le réglage d’origine.
 
 **Que deviennent mes conversations ?**
 Elles restent dans votre navigateur. Bird n’agit jamais à votre place : il rédige vos mails, il ne les envoie pas. Une page web qu’il lit reste une donnée, jamais un ordre.

@@ -1,15 +1,15 @@
-"""Press exports: optimised PNG + WebP masters under press/, light WebP web copies under site/assets/presse/.
+"""Press exports: optimised PNG + WebP masters of the visuals under press/, light web copies under site/assets/presse/.
 
-    .venv/bin/python press/src/optimize.py <folder of raw captures from capture.js>
+    .venv/bin/python press/src/optimize.py
 
-Raw captures are named <shot>-<light|dark>.png (2x, real demo app). Masters keep the full 2x size; web copies are
-resized to at most 1600 px wide so the press page stays light (site/README.md page-weight method).
+Run after render.js. No screenshot in the kit (owner decision, December 2026: no app capture anywhere, in the site or
+in communication); the visuals are drawn (hero.html, og.html). Web copies are at most 1600 px wide so the press page
+stays light (site/README.md page-weight method).
 """
 
 from __future__ import annotations
 
 import shutil
-import sys
 from pathlib import Path
 
 from PIL import Image
@@ -33,17 +33,8 @@ def web_copy(img: Image.Image, dest: Path, quality: int = 82) -> None:
     save_webp(img, dest, quality)
 
 
-def main(raw: Path) -> None:
-    shots = ROOT / "screenshots"
-    (shots / "png").mkdir(parents=True, exist_ok=True)
-    (shots / "webp").mkdir(parents=True, exist_ok=True)
+def main() -> None:
     SITE.mkdir(parents=True, exist_ok=True)
-    for f in sorted(raw.glob("*.png")):
-        img = Image.open(f).convert("RGB")
-        name = f"bird-{f.stem}"
-        save_png(img, shots / "png" / f"{name}.png")
-        save_webp(img, shots / "webp" / f"{name}.webp", 90)
-        web_copy(img, SITE / f"{name}.webp")
     vis = ROOT / "visuals"
     for f in sorted(vis.glob("*.png")):
         img = Image.open(f).convert("RGB")
@@ -63,4 +54,4 @@ def main(raw: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main()

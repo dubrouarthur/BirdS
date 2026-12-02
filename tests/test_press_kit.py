@@ -1,5 +1,6 @@
 """The press kit (press/, site/presse.html, site/en/press.html, site/assets/presse/): press-facing only, no withdrawn
-figure, no unfinished placeholder, honest captions, and the newsroom's language switch on the right page."""
+figure, no unfinished placeholder, no screenshot anywhere (page, ZIP, PDF), no em dash, no quote but Arthur Dubrou's,
+and the newsroom's language switch on the right page."""
 
 from __future__ import annotations
 
@@ -27,10 +28,29 @@ PUBLIC_MD = [
     "key-messages-faq-en.md",
 ]
 # Owner decision: the kit's only figures are « 4 milliards de paramètres » and « environ 100 fois plus petit ».
+# No per-request energy or water, no comparison with another assistant, no « N fois moins », no launch date or
+# webinar, never the hardware, the base model or where the model runs.
 BANNED = re.compile(
-    r"\bWh\b|\bmL\b|0,07|0,011|0\.07|0\.011|Gemini|ChatGPT|OpenAI|15 décembre|15 December|webinaire|webinar|\bGPU|"
-    r"cartes? graphiques?|hébergé en France|entraîné en France|100 % français",
+    r"\bWh\b|\bkWh\b|\bmL\b|millilit|0,07|0,011|0\.07|0\.011|Gemini|ChatGPT|OpenAI|Altman|Claude\b|"
+    r"\bfois moins\b|\btimes less\b|\btimes fewer\b|\d+\s?[x×] moins|\d+\s?[x×] less|"
+    r"15 décembre|15 December|December 15|webinaire|webinar|\bGPU|cartes? graphiques?|graphics cards?|Nvidia|\bH100\b|"
+    r"modèle de base|base model|Où tourne|Where does the model run|hébergé en France|entraîné en France|100 % français",
     re.I,
+)
+SCREENSHOT = re.compile(r"captures? d[’']écran|\bcaptures?\b|screenshots?|screen captures?|\bthumb/", re.I)
+QUOTE_FR = (
+    "« On nous a habitués à croire qu’une IA performante devait être gigantesque. Nous pensons l’inverse : la bonne IA "
+    "est celle qui a la bonne taille pour la tâche, et qui peut tourner sur une énergie propre, produite près de chez "
+    "nous. Bird est petit par conviction. »"
+)
+QUOTE_EN = (
+    "“We have been taught to believe that a powerful AI must be gigantic. We think the opposite: the right AI is the "
+    "one sized for the task, and able to run on clean energy produced close to home. Bird is small by conviction.”"
+)
+# what the kit publishes (site/assets/presse/): logos (SVG), drawn visuals, the share image, the PDFs and the ZIP
+ALLOWED_ASSETS = re.compile(
+    r"logos/bird-(logo-(horizontal|stacked)|mark)-(dark-on-light|light-on-dark)\.svg|bird-hero-(light|dark)\.webp|"
+    r"bird-og-1200x630\.png|[\w-]+\.pdf|bird-press-kit\.zip"
 )
 PLACEHOLDER = re.compile(r"À compléter|To be completed", re.I)
 
@@ -45,6 +65,36 @@ def _docs():
 def _kit_block(lang: str) -> str:
     s = PAGES[lang].read_text(encoding="utf-8")
     return re.search(r"<main\b.*?</main>", s, re.S).group(0)
+
+
+def _kit_only(lang: str) -> str:
+    """What page.py writes: the kit below release n°1, the hero's download line and the release's PDF links."""
+    s = PAGES[lang].read_text(encoding="utf-8")
+    parts = re.findall(r"<!-- kit(?:-hero|-release)?:start -->(.*?)<!-- kit(?:-hero|-release)?:end -->", s, re.S)
+    assert len(parts) == 3
+    return "".join(parts)
+
+
+def _norm(t: str) -> str:
+    return " ".join(t.replace("\u00a0", " ").replace("\u202f", " ").split())
+
+
+def _pdf_text(pdf: Path) -> str:
+    return subprocess.run(["pdftotext", str(pdf), "-"], capture_output=True, text=True, check=True).stdout
+
+
+def _kit_texts() -> dict[str, str]:
+    """Every text a journalist reads: the press Markdown, the pages' <main> and meta, the ZIP's texts, the PDFs."""
+    public = _docs().public  # the drafts keep the owner's « À compléter » fields; the public text never does
+    out = {name: public((PRESS / name).read_text(encoding="utf-8")) for name in PUBLIC_MD}
+    for lang, page in PAGES.items():
+        s = page.read_text(encoding="utf-8")
+        out[f"page-{lang}"] = _text(_kit_block(lang))
+        out[f"meta-{lang}"] = " ".join(re.findall(r'<meta (?:name|property)="(?:description|og:description)" content="([^"]+)"', s))
+    out.update(_zip_texts())
+    if shutil.which("pdftotext"):
+        out.update({pdf.name: _pdf_text(pdf) for pdf in sorted(ASSETS.glob("*.pdf"))})
+    return out
 
 
 def _text(fragment: str) -> str:
@@ -121,8 +171,7 @@ def test_zip_is_press_facing_only():
     texts = _zip_texts()
     for t in texts.values():
         assert "serve.py" not in t and "--demo" not in t and "/tmp/" not in t
-    assert "scénario de démonstration" in texts["bird-press-kit/LISEZ-MOI.txt"]
-    assert "MET Norway (CC BY 4.0)" in texts["bird-press-kit/FICHIERS.md"]
+    assert "visuels/" in texts["bird-press-kit/LISEZ-MOI.txt"]
 
 
 def test_internal_spokesperson_guide_stays_internal():
@@ -137,29 +186,9 @@ def test_internal_spokesperson_guide_stays_internal():
 def test_every_press_asset_link_exists(lang):
     s = PAGES[lang].read_text(encoding="utf-8")
     hrefs = set(re.findall(r'(?:href|src)="(/assets/presse/[^"]+)"', s))
-    assert len(hrefs) > 20
+    assert len(hrefs) >= 15
     for h in hrefs:
         assert (SITE / h.lstrip("/")).is_file(), h
-
-
-@pytest.mark.parametrize("lang", ["fr", "en"])
-def test_gallery_full_size_link_matches_the_theme(lang):
-    s = PAGES[lang].read_text(encoding="utf-8")
-    figs = re.findall(r'<figure class="press-shot">(.*?)</figure>', s)
-    assert len(figs) == 7
-    for f in figs:
-        links = re.findall(r'<a class="th-(l|d)" href="/assets/presse/bird-[\w-]+-(light|dark)\.webp"[^>]*><img src="/assets/presse/thumb/bird-[\w-]+-(light|dark)\.webp"', f)
-        assert sorted(x[0] for x in links) == ["d", "l"], f
-        for cls, full, thumb in links:
-            assert full == thumb and full[0] == cls
-
-
-@pytest.mark.parametrize("lang", ["fr", "en"])
-def test_captions_say_demonstration_scenario(lang):
-    text = _text(_kit_block(lang))
-    assert ("scénario de démonstration" if lang == "fr" else "demonstration scenario") in text
-    assert "application réelle" not in text and "real app" not in text
-    assert "présentation générée" not in text and "generated deck" not in text
 
 
 @pytest.mark.parametrize("lang", ["fr", "en"])
@@ -182,8 +211,7 @@ def test_release_one_matches_the_kit_text():
 
 
 def test_french_typography_in_the_newsroom():
-    main = _kit_block("fr")
-    for t in re.findall(r">([^<]+)<", main):
+    for t in re.findall(r">([^<]+)<", _kit_only("fr")):
         assert not re.search(r" [:;?!»]|« ", t), t
 
 
@@ -209,3 +237,87 @@ def test_site_css_braces_balance():
         if re.match(r"^[.#:a-z\[]", line) and "{" in line:
             assert depth == 1, line
     assert depth == 0
+
+
+# ---- owner rules (December 2026): no screenshot anywhere, no unreliable figure, no em dash, no invented quote
+
+
+def test_no_screenshot_file_in_the_kit():
+    """« Pas de captures d'écran nulle part, ni en communication » : logos and drawn visuals only."""
+    assert not (PRESS / "screenshots").exists()
+    assert not (ASSETS / "thumb").exists()
+    assert not (PRESS / "src" / "capture.js").exists()
+    for p in ASSETS.rglob("*"):
+        if p.is_file():
+            assert ALLOWED_ASSETS.fullmatch(p.relative_to(ASSETS).as_posix()), p
+    for p in (PRESS / "visuals").iterdir():
+        assert re.fullmatch(r"bird-(hero-(1600x900|3200x1800)-(light|dark)|og-1200x630)\.(png|webp)", p.name), p
+    for src in ("hero.html", "og.html"):  # the visuals are drawn: no raster image but the official logo SVGs
+        for img in re.findall(r'src="([^"]+)"', (PRESS / "src" / src).read_text(encoding="utf-8")):
+            assert img.startswith("../logos/svg/") and img.endswith(".svg"), (src, img)
+
+
+def test_no_screenshot_in_the_zip():
+    with _zip() as z:
+        names = [n.removeprefix("bird-press-kit/") for n in z.namelist()]
+    assert not any(n.startswith("captures/") for n in names)
+    for n in names:
+        if n.endswith((".png", ".webp", ".jpg", ".jpeg")):
+            assert n.startswith(("logos/png/", "visuels/bird-hero-", "visuels/bird-og-")), n
+    for name, text in _zip_texts().items():
+        assert not SCREENSHOT.search(text), (name, SCREENSHOT.search(text).group(0))
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_no_screenshot_on_the_press_page(lang):
+    s = PAGES[lang].read_text(encoding="utf-8")
+    for src in re.findall(r'<(?:img|source)\b[^>]*\b(?:src|srcset)="([^"]+)"', s):
+        assert src.endswith(".svg"), src
+    assert "press-shot" not in s and "/thumb/" not in s
+    text = _text(_kit_block(lang)) + " " + _kit_texts()[f"meta-{lang}"]
+    assert not SCREENSHOT.search(text), SCREENSHOT.search(text).group(0)
+
+
+@pytest.mark.skipif(not shutil.which("pdfimages"), reason="pdfimages not installed")
+def test_no_image_inside_the_pdfs():
+    for pdf in [*sorted(ASSETS.glob("*.pdf")), *sorted((PRESS / "pdf").glob("*.pdf"))]:
+        rows = subprocess.run(["pdfimages", "-list", str(pdf)], capture_output=True, text=True, check=True).stdout
+        assert len(rows.strip().splitlines()) <= 2, pdf.name  # header lines only: no embedded raster
+
+
+def test_every_kit_text_keeps_the_owner_rules():
+    texts = _kit_texts()
+    assert len(texts) >= len(PUBLIC_MD) + 4
+    for name, text in texts.items():
+        assert not BANNED.search(text), (name, BANNED.search(text).group(0))
+        assert not PLACEHOLDER.search(text), name
+        assert "—" not in text, name
+        assert not SCREENSHOT.search(text), (name, SCREENSHOT.search(text).group(0))
+
+
+def test_the_only_quote_is_arthur_dubrous():
+    """No invented quote or spokesperson: one quote, word for word, signed Arthur Dubrou, cofounder."""
+    for name in PUBLIC_MD:
+        md = (PRESS / name).read_text(encoding="utf-8")
+        quotes = [_norm(q) for q in re.findall(r"^> ([«“].+[»”])$", md, re.M)]
+        assert quotes in ([], [_norm(QUOTE_FR)], [_norm(QUOTE_EN)]), name
+        assert len(re.findall(r"^>", md, re.M)) in (0, 3), name  # the quote, a blank line, the signature
+        for sig in re.findall(r"^> ([^«“\n].+)$", md, re.M):
+            assert sig in ("Arthur Dubrou, cofondateur de Bird AI", "Arthur Dubrou, co-founder of Bird AI"), sig
+    for lang in PAGES:
+        main = _kit_block(lang)
+        assert len(re.findall(r"<blockquote\b", main)) == 1
+        assert _norm(QUOTE_FR if lang == "fr" else QUOTE_EN)[1:-1] in _norm(_text(main))
+    for name, text in _kit_texts().items():  # a cofounder, a CEO, a spokesperson: only ever Arthur Dubrou
+        flat = _norm(text)
+        for m in re.finditer(r"co-?fondat\w*|co-?found\w*|cofond\w*|\bPDG\b|\bCEO\b|porte-parole|spokesperson", flat, re.I):
+            window = flat[max(0, m.start() - 60) : m.end() + 40]
+            assert "Arthur Dubrou" in window, (name, window)
+
+
+def test_release_one_stays_as_published():
+    """The kit goes below release n°1: page.py never rewrites it (no word, no space), only adds its PDF links."""
+    s = PAGES["fr"].read_text(encoding="utf-8")
+    assert s.index('id="communique-01"') < s.index("<!-- kit:start -->")
+    release = re.search(r'<section class="section press-release".*?</section>', s, re.S).group(0)
+    assert "Bird, l’IA française qui a choisi de rester petite : un assistant 100&nbsp;fois plus léger" in release

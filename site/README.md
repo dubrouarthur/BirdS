@@ -28,7 +28,7 @@ site/
 2. **Adresse de contact (facultatif)** : aucune adresse n'est publiée par défaut (`CONTACT_EMAIL: ""` dans `config.js`) ; la section Contact, le lien « Contact » des menus et les boutons « Nous écrire » / « Parler de votre projet » (`data-contact-only`, cachés par `hidden`) restent alors invisibles : aucun lien ne promet d'écrire sans le permettre. Renseigner `CONTACT_EMAIL` avec une adresse réelle : le script les affiche sur toutes les pages et les fait ouvrir un mail (liens `data-contact`, et `data-contact-href` pour les boutons avec objet). Ne jamais publier d'adresse inventée.
 3. **Poids affiché en pied de page** : chaque page affiche son propre poids. Si une page change, remesurer et mettre à jour son pied de page.
    Méthode : charger la page dans Chromium (1440 px, cache désactivé), faire défiler jusqu'en bas pour charger toutes les images, additionner la taille des fichiers reçus, puis ajouter la favicon (`assets/favicon.svg`, que Chromium sans interface ne demande pas). 1 Ko = 1 000 octets. Le chiffre « compressé » est la même somme avec les fichiers texte (HTML, CSS, JS, SVG) compressés en gzip niveau 9 ; les images WebP sont comptées telles quelles.
-   Valeurs actuelles (thème clair, 1440 px, 2 décembre 2026, polices et favicon comprises, page entièrement défilée ; somme des corps de réponse, compressé = gzip niveau 6) : accueil FR **501 Ko** (17 requêtes, 398 Ko compressé) ; accueil EN 499 KB (17) ; Entraîner Bird 169 Ko (8) ; Train Bird 168 KB (8) ; Notre démarche 166 Ko (8) ; Our approach 166 KB (8) ; Sobriété 221 Ko (10, 136 Ko compressé) ; Frugality 221 KB (10) ; Recherche 202 Ko (8, 99 Ko compressé) ; Research 199 KB (8) ; Sécurité 164 Ko (7) ; Safety 164 KB (7) ; Bird Documents 170 Ko (8) ; Bird Documents EN 169 KB (8) ; Presse 428 Ko (16, 337 Ko compressé : les 7 vignettes de captures du thème affiché, chargées à la demande) ; Press 426 KB (16). L'appel de l'accueil à `/api/webinar` (inscription) n'est pas compté : ce n'est pas un fichier du site. Les fichiers à télécharger de la salle de presse (kit ZIP, PDF, captures en grand) ne sont pas comptés : ils ne se chargent qu'au clic.
+   Valeurs actuelles (thème clair, 1440 px, 2 décembre 2026, polices et favicon comprises, page entièrement défilée ; somme des corps de réponse, compressé = gzip niveau 9) : accueil FR **489 Ko** (16 requêtes, vidéo du brief comprise) ; accueil EN 488 KB (16) ; Entraîner Bird 169 Ko (8, 90 Ko compressé) ; Train Bird 168 KB (8) ; Notre démarche 167 Ko (8) ; Our approach 166 KB (8) ; Sobriété 175 Ko (8, 91 Ko compressé) ; Frugality 174 KB (8) ; Recherche 202 Ko (8, 99 Ko compressé) ; Research 199 KB (8) ; Sécurité 165 Ko (7) ; Safety 164 KB (7) ; Bird Documents 170 Ko (8) ; Bird Documents EN 170 KB (8) ; Presse 176 Ko (9, 92 Ko compressé : aucune image matricielle, logos en SVG) ; Press 174 KB (9). L'appel de l'accueil à `/api/webinar` (inscription) n'est pas compté : ce n'est pas un fichier du site. Les fichiers à télécharger de la salle de presse (kit ZIP, PDF, visuels) ne sont pas comptés : ils ne se chargent qu'au clic.
    Les polices woff2 sont déjà compressées : elles comptent telles quelles, comme les images.
 
 ## Système visuel
@@ -123,8 +123,12 @@ entre les marqueurs `<!-- kit… -->`, avec les poids réels des fichiers. Les t
 ils gardent les champs que le propriétaire doit encore remplir ; tout ce qui est public (PDF, Markdown du ZIP) passe par `docs.public()`, qui
 retire chaque ligne inachevée. `press/interne/` (guide des porte-parole) et `press/ASSETS.md` (fabrication) ne sont
 jamais publiés. Seuls chiffres du kit : 4 milliards de paramètres, environ 100 fois plus petit qu’un grand modèle.
-Captures : « interface réelle, scénario de démonstration », données tierces créditées. Droits : usage éditorial
-consacré à Bird, mention « Bird » ; nom et logos sans modification. `tests/test_press_kit.py` vérifie tout cela.
+Aucune capture d'écran, ni sur la page, ni dans le ZIP, ni dans les PDF (décision du propriétaire) : des logos et des
+illustrations dessinées (visuel d'en-tête : la figure « À l'échelle »). Pas de tiret cadratin, pas d'autre citation que
+celle d'Arthur Dubrou ; ni modèle de base, ni matériel, ni lieu d'exécution, ni date de lancement. Le communiqué n°1
+reste tel que publié (la typographie de `page.py` ne touche que le bloc du kit). Droits : usage éditorial
+consacré à Bird, mention « Bird » ; nom et logos sans modification. `tests/test_press_kit.py` vérifie tout cela,
+y compris le texte extrait des PDF et le contenu du ZIP.
 
 ### Bird Documents (`documents.html`, `en/documents.html`)
 

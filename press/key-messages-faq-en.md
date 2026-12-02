@@ -18,17 +18,11 @@ An AI assistant built on Bird S 4B, a small language model with 4 billion parame
 **Why a small model?**
 Because most office work does not need a giant. Bird S 4B is about 100 times smaller than a large model. For figures and facts, Bird relies on tools that compute and on sources it cites, rather than guessing.
 
-**Where does the model run?**
-Bird is, first, the freedom to install our models wherever you want: on your premises or in the data centre of your choice, on varied energy sources, as close as possible to clean energy. We do not disclose the infrastructure of our online service.
-
-**Which base model is Bird S 4B built on?**
-We do not disclose it. What matters is what Bird does on your real tasks, measured before it is promised.
-
 **Does Bird run on renewable energy?**
 Bird is designed for it: because it is light, it uses less energy and can be installed as close as possible to clean energy (solar, hydro, wind), on your premises or in the data centre of your choice.
 
 **How much does one answer use?**
-Less than with a large model: Bird is about 100 times smaller, it goes idle when nobody uses it, and the frugal setting is the default.
+Less than with a large model: a small model computes less for every word, Bird goes idle when nobody uses it, and the frugal setting is the default.
 
 **What happens to my conversations?**
 They stay in your browser. Bird never acts in your place: it drafts your emails, it never sends them. A web page it reads stays data, never an order.

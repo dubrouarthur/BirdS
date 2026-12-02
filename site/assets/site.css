@@ -3280,7 +3280,7 @@ main > section:first-child {
   font-size: 0.8125rem;
   color: var(--ink-2);
 }
-/* Salle de presse : téléchargements, fiche produit, logos, captures (filets 1 px, pas de carte dans une carte) */
+/* Salle de presse : téléchargements, fiche produit, messages clés, logos (filets 1 px, pas de carte dans une carte) */
 .press-dl {
   display: flex;
   flex-wrap: wrap;
@@ -3415,61 +3415,6 @@ main > section:first-child {
 }
 .press-rules li + li {
   margin-top: 0.35rem;
-}
-.press-shots {
-  columns: 2 20rem;
-  column-gap: 1rem;
-}
-.press-shot {
-  break-inside: avoid;
-  margin: 0 0 1rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  overflow: hidden;
-  background: var(--surface);
-}
-.press-shot a {
-  display: block;
-}
-.press-shot a.th-d {
-  display: none;
-}
-:root[data-theme="dark"] .press-shot a.th-l {
-  display: none;
-}
-:root[data-theme="dark"] .press-shot a.th-d {
-  display: block;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .press-shot a.th-l {
-    display: none;
-  }
-  :root:not([data-theme="light"]) .press-shot a.th-d {
-    display: block;
-  }
-}
-@media print {
-  .press-shot a.th-l {
-    display: block !important;
-  }
-  .press-shot a.th-d {
-    display: none !important;
-  }
-}
-.press-shot img {
-  width: 100%;
-  height: auto;
-}
-.press-shot figcaption {
-  padding: 0.75rem 1rem;
-  border-top: 1px solid var(--line);
-  font-size: 0.8125rem;
-  line-height: 1.45;
-  color: var(--ink-2);
-}
-.press-shot figcaption strong {
-  color: var(--ink);
-  font-weight: 500;
 }
 .press-files {
   list-style: none;

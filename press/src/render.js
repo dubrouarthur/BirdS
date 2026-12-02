@@ -1,6 +1,6 @@
 // Renders the press visuals with the pre-installed Playwright (Chromium); never run `playwright install`.
 //   node press/src/render.js            logos (PNG 512 / 1024 / 2048, transparent), clear-space sheet, hero, OG image
-// The screenshots come from capture.js (real demo app), then press/src/optimize.py makes the PNG / WebP exports.
+// No screenshot in the kit (owner decision): the visuals are drawn. Then press/src/optimize.py makes the PNG / WebP exports.
 const { chromium } = require("playwright");
 const fs = require("fs");
 const path = require("path");

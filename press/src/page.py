@@ -6,7 +6,9 @@ Run after kit.py. Rewrites only what sits between <!-- kit:start --> and <!-- ki
 whose text is never touched), plus two download lines: the page hero's (<!-- kit-hero:start/end -->) and the
 release's PDFs under its boilerplate (<!-- kit-release:start/end -->).
 Wording rules (owner, December 2026): the only figures are « 4 milliards de paramètres » and « environ 100 fois plus
-petit qu'un grand modèle »; no per-request energy or water figure, no launch date, no em dash.
+petit qu'un grand modèle »; no per-request energy or water figure, no launch date, no em dash. No screenshot: the kit
+shows logos and drawn illustrations only. French typography (no-break spaces) is set on the kit block alone: the
+release n°1 above it stays exactly as published.
 """
 
 from __future__ import annotations
@@ -14,12 +16,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from PIL import Image
-
 ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / "site"
 ASSETS = SITE / "assets" / "presse"
-SHOTS = ["deck-canvas", "sourced-answer", "chart", "morning-brief", "reasoning", "studio", "chat-empty"]
 NB = " "
 
 
@@ -29,11 +28,6 @@ def size(path: Path, lang: str) -> str:
         v = f"{n / 1e6:.1f}"
         return (v.replace(".", ",") + f"{NB}Mo") if lang == "fr" else f"{v}{NB}MB"
     return f"{round(n / 1000)}{NB}Ko" if lang == "fr" else f"{round(n / 1000)}{NB}KB"
-
-
-def dims(name: str) -> tuple[int, int]:
-    with Image.open(ASSETS / "thumb" / f"bird-{name}-light.webp") as im:
-        return im.size
 
 
 T = {
@@ -69,8 +63,6 @@ T = {
             ("Mesuré avant d’être promis.", "Réponses sourcées, chiffres tirés de données publiques avec leur licence, étapes visibles, et chaque changement mesuré avant et après sur un jeu fixe."),
         ],
         "faq": [
-            ("Où tourne le modèle ?", "Bird, c’est d’abord la liberté d’installer nos modèles où vous voulez : chez vous ou dans le centre de votre choix, sur des sources d’énergie variées, au plus près d’une énergie propre. Nous ne communiquons pas sur l’infrastructure de notre service en ligne."),
-            ("Sur quel modèle de base Bird S 4B est-il construit ?", "Nous ne le communiquons pas. Ce qui compte, c’est ce que Bird fait sur vos tâches réelles, mesuré avant d’être promis."),
             ("Bird fonctionne-t-il à l’énergie renouvelable ?", "Il est pensé pour : parce qu’il est léger, il consomme moins d’énergie et peut être installé au plus près d’une énergie propre (solaire, hydraulique, éolienne), chez vous ou dans le centre de votre choix."),
             ("Que deviennent mes conversations ?", "Elles restent dans votre navigateur. Bird n’agit jamais à votre place : il rédige vos mails, il ne les envoie pas."),
             ("Que peuvent en faire les entreprises ?", "L’utiliser pour le travail de tous les jours, créer leurs propres agents avec Bird AI Studio, et faire entraîner Bird sur leurs documents, leurs formats et leur ton, pour un coût bien inférieur à celui d’un grand modèle, vérifié sur leurs cas réels avant toute mise en service."),
@@ -83,29 +75,16 @@ T = {
         "logo_dark": ("Pour fond sombre", "Logo Bird, version pour fond sombre"),
         "logo_kinds": ("Horizontal", "Vertical", "Symbole"),
         "rules": ["Utilisez les fichiers tels quels : pas de déformation, de recoloration ni d’effet.", "La version sombre va sur fond clair, la version claire sur fond sombre.", "Laissez de l’espace autour du logo ; le nom Bird et le logo ne suggèrent ni partenariat ni approbation."],
-        "shots_eb": "Captures",
-        "shots_h": "L’interface, en images.",
-        "shots_p": "L’interface réelle de Bird sur un scénario de démonstration, en thème clair et sombre (cette page montre celles de votre thème). Les cartes affichent les données publiques enregistrées pour ce scénario, avec leur source et leur licence, à créditer. Versions haute définition (PNG, échelle 2) dans le kit presse.",
-        "open": "ouvrir en grand",
-        "shots": {
-            "deck-canvas": ("Capture : présentation dans le canevas de Bird", "<strong>Canevas.</strong> Une présentation dans le canevas, diapositives modifiables, export .pptx."),
-            "sourced-answer": ("Capture : réponse sourcée avec publications scientifiques", "<strong>Réponse sourcée.</strong> Publications scientifiques (données OpenAlex, CC0), citations numérotées."),
-            "chart": ("Capture : graphique Eurostat dans Bird", "<strong>Graphique.</strong> Statistique publique d’Eurostat (réutilisation autorisée avec mention de la source)."),
-            "morning-brief": ("Capture : brief du matin de Bird", "<strong>Brief du matin.</strong> Météo (MET Norway, CC BY 4.0), calendrier (Licence Ouverte 2.0), taux de change de référence (BCE)."),
-            "reasoning": ("Capture : choix du niveau de réflexion", "<strong>Niveaux de réflexion.</strong> Cinq oiseaux, du Colibri à l’Albatros."),
-            "studio": ("Capture : Bird AI Studio", "<strong>Bird AI Studio.</strong> Créer un agent : consignes, outils, compétences, serveurs MCP."),
-            "chat-empty": ("Capture : accueil du chat Bird", "<strong>Accueil du chat.</strong> Une conversation vide, vue bureau."),
-        },
         "dl_eb": "Téléchargements",
         "dl_h": "Le kit presse.",
-        "dl_p": "Reproduction autorisée pour un usage éditorial consacré à Bird, avec la mention « Bird ». Les données tierces des captures se créditent comme indiqué ; le nom et les logos de Bird s’utilisent sans modification.",
+        "dl_p": "Reproduction autorisée pour un usage éditorial consacré à Bird, avec la mention « Bird ». Le nom et les logos de Bird s’utilisent sans modification.",
         "kit": "Kit presse complet",
-        "kit_list": "Communiqué, fiche produit, messages clés et questions fréquentes, en français et en anglais (PDF et Markdown) · 6{NB}logos SVG et 18{NB}PNG transparents · 14{NB}captures haute définition, thème clair et sombre (PNG) · 5{NB}visuels : en-têtes 1600{NB}×{NB}900 et 3200{NB}×{NB}1800, image de partage 1200{NB}×{NB}630 (PNG) · liste des fichiers, crédits et droits d’usage.",
+        "kit_list": "Communiqué, fiche produit, messages clés et questions fréquentes, en français et en anglais (PDF et Markdown) · 6{NB}logos SVG et 18{NB}PNG transparents · 5{NB}visuels dessinés : en-têtes 1600{NB}×{NB}900 et 3200{NB}×{NB}1800 en thème clair et sombre, image de partage 1200{NB}×{NB}630 (PNG) · liste des fichiers et droits d’usage.",
         "rows": [
             ("Communiqué : Bird, l’IA française qui a choisi de rester petite", [("communique-01-petit-modele-francais-fr.pdf", None, "FR"), ("release-01-small-french-model-en.pdf", "en", "EN")]),
             ("Fiche produit, une page", [("fiche-produit-fr.pdf", None, "FR"), ("fact-sheet-en.pdf", "en", "EN")]),
             ("Messages clés et questions fréquentes", [("messages-cles-faq-fr.pdf", None, "FR"), ("key-messages-faq-en.pdf", "en", "EN")]),
-            (f"Visuel d’en-tête, 1600{NB}×{NB}900", [("bird-hero-dark.webp", None, "Sombre"), ("bird-hero-light.webp", None, "Clair")]),
+            (f"Visuel d’en-tête, illustration dessinée, 1600{NB}×{NB}900", [("bird-hero-dark.webp", None, "Sombre"), ("bird-hero-light.webp", None, "Clair")]),
             (f"Image de partage, 1200{NB}×{NB}630", [("bird-og-1200x630.png", None, "PNG")]),
         ],
     },
@@ -141,8 +120,6 @@ T = {
             ("Measured before promised.", "Sourced answers, figures from public data with their licence, visible steps, and every change measured before and after on a fixed set."),
         ],
         "faq": [
-            ("Where does the model run?", "Bird is, first, the freedom to install our models wherever you want: on your premises or in the data centre of your choice, on varied energy sources, as close as possible to clean energy. We do not disclose the infrastructure of our online service."),
-            ("Which base model is Bird S 4B built on?", "We do not disclose it. What matters is what Bird does on your real tasks, measured before it is promised."),
             ("Does Bird run on renewable energy?", "It is designed for it: because it is light, it uses less energy and can be installed as close as possible to clean energy (solar, hydro, wind), on your premises or in the data centre of your choice."),
             ("What happens to my conversations?", "They stay in your browser. Bird never acts in your place: it drafts your emails, it never sends them."),
             ("What can companies do with it?", "Use it for everyday work, build their own agents with Bird AI Studio, and have Bird trained on their documents, formats and tone, at a far lower cost than a large model, checked on their real cases before going live."),
@@ -155,29 +132,16 @@ T = {
         "logo_dark": ("For dark backgrounds", "Bird logo, for dark backgrounds"),
         "logo_kinds": ("Horizontal", "Stacked", "Mark"),
         "rules": ["Use the files as they are: no stretching, recolouring or effects.", "The dark version goes on light backgrounds, the light version on dark backgrounds.", "Leave space around the logo; the Bird name and logo imply no partnership or endorsement."],
-        "shots_eb": "Screenshots",
-        "shots_h": "The interface, in pictures.",
-        "shots_p": "Bird’s real interface on a demonstration scenario, in light and dark themes (this page shows the ones for your theme). The cards show the public data recorded for that scenario, with their source and licence, to be credited. High-resolution versions (PNG, 2×) are in the press kit.",
-        "open": "open full size",
-        "shots": {
-            "deck-canvas": ("Screenshot: a deck in Bird’s canvas", "<strong>Canvas.</strong> A deck in the canvas, editable slides, .pptx export."),
-            "sourced-answer": ("Screenshot: sourced answer with scientific papers", "<strong>Sourced answer.</strong> Scientific papers (OpenAlex data, CC0), numbered citations."),
-            "chart": ("Screenshot: Eurostat chart in Bird", "<strong>Chart.</strong> Public statistic from Eurostat (reuse authorised, source credited)."),
-            "morning-brief": ("Screenshot: Bird’s morning brief", "<strong>Morning brief.</strong> Weather (MET Norway, CC BY 4.0), calendar (Licence Ouverte 2.0), ECB reference rates."),
-            "reasoning": ("Screenshot: choosing the reasoning level", "<strong>Reasoning levels.</strong> Five birds, from the Hummingbird to the Albatross."),
-            "studio": ("Screenshot: Bird AI Studio", "<strong>Bird AI Studio.</strong> Building an agent: instructions, tools, skills, MCP servers."),
-            "chat-empty": ("Screenshot: Bird chat home", "<strong>Chat home.</strong> An empty conversation, desktop view."),
-        },
         "dl_eb": "Downloads",
         "dl_h": "The press kit.",
-        "dl_p": "Reproduction allowed for editorial use about Bird, credited “Bird”. Third-party data in the screenshots is credited as shown; the Bird name and logos are used unmodified.",
+        "dl_p": "Reproduction allowed for editorial use about Bird, credited “Bird”. The Bird name and logos are used unmodified.",
         "kit": "Full press kit",
-        "kit_list": "Press release, fact sheet, key messages and FAQ, in French and English (PDF and Markdown) · 6{NB}SVG logos and 18 transparent PNGs · 14 high-resolution screenshots, light and dark themes (PNG) · 5{NB}visuals: headers 1600{NB}×{NB}900 and 3200{NB}×{NB}1800, share image 1200{NB}×{NB}630 (PNG) · file list, credits and usage rights.",
+        "kit_list": "Press release, fact sheet, key messages and FAQ, in French and English (PDF and Markdown) · 6{NB}SVG logos and 18 transparent PNGs · 5{NB}drawn visuals: headers 1600{NB}×{NB}900 and 3200{NB}×{NB}1800 in light and dark themes, share image 1200{NB}×{NB}630 (PNG) · file list and usage rights.",
         "rows": [
             ("Press release: Bird, the French AI that chose to stay small", [("release-01-small-french-model-en.pdf", None, "EN"), ("communique-01-petit-modele-francais-fr.pdf", "fr", "FR")]),
             ("Fact sheet, one page", [("fact-sheet-en.pdf", None, "EN"), ("fiche-produit-fr.pdf", "fr", "FR")]),
             ("Key messages and FAQ", [("key-messages-faq-en.pdf", None, "EN"), ("messages-cles-faq-fr.pdf", "fr", "FR")]),
-            (f"Header visual, 1600{NB}×{NB}900", [("bird-hero-dark.webp", None, "Dark"), ("bird-hero-light.webp", None, "Light")]),
+            (f"Header visual, drawn illustration, 1600{NB}×{NB}900", [("bird-hero-dark.webp", None, "Dark"), ("bird-hero-light.webp", None, "Light")]),
             (f"Share image, 1200{NB}×{NB}630", [("bird-og-1200x630.png", None, "PNG")]),
         ],
     },
@@ -214,7 +178,7 @@ def head(eb: str, h_id: str, h: str, p: str) -> str:
 
 def block(lang: str) -> str:
     t = T[lang]
-    ids = ("fiche", "messages", "logos", "captures", "telechargements") if lang == "fr" else ("fact-sheet", "key-messages", "logos", "screenshots", "downloads")
+    ids = ("fiche", "messages", "logos", "telechargements") if lang == "fr" else ("fact-sheet", "key-messages", "logos", "downloads")
     o = []
     # fact sheet
     facts = "".join(f"<div><dt>{esc(a)}</dt><dd>{esc(b.replace(' ', NB, 1) if b[0].isdigit() else b)}<small>{esc(c)}</small></dd></div>" for a, b, c in t["facts"])
@@ -237,27 +201,13 @@ def block(lang: str) -> str:
 
     rules = "".join(f"<li>{esc(r)}</li>" for r in t["rules"])
     o.append(f'<section class="section" id="{ids[2]}" aria-labelledby="logos-h">\n  <div class="wrap">\n' + head(t["logos_eb"], "logos-h", t["logos_h"], t["logos_p"]) + f'    <div class="press-logos">{logo("dark-on-light", t["logo_light"], False)}{logo("light-on-dark", t["logo_dark"], True)}</div>\n    <ul class="press-rules">{rules}</ul>\n  </div>\n</section>\n')
-    # screenshots
-    figs = []
-    for s in SHOTS:
-        alt, cap = t["shots"][s]
-        w, h = dims(s)
-        load = "lazy"  # eager would load the other theme's thumbnails too (hidden, never shown): heavier page
-        # one link per theme, shown with its thumbnail: the full-size image matches the theme the reader sees
-        links = "".join(
-            f'<a class="th-{th[0]}" href="/assets/presse/bird-{s}-{th}.webp" aria-label="{esc(alt)}, {t["open"]}">'
-            f'<img src="/assets/presse/thumb/bird-{s}-{th}.webp" width="{w}" height="{h}" loading="{load}" decoding="async" alt="{esc(alt)}"></a>'
-            for th in ("light", "dark")
-        )
-        figs.append(f'      <figure class="press-shot">{links}<figcaption>{esc(cap)}</figcaption></figure>\n')
-    o.append(f'<section class="section" id="{ids[3]}" aria-labelledby="captures-h">\n  <div class="wrap">\n' + head(t["shots_eb"], "captures-h", t["shots_h"], t["shots_p"]) + '    <div class="press-shots">\n' + "".join(figs) + "    </div>\n  </div>\n</section>\n")
     # downloads
     zp = ASSETS / "bird-press-kit.zip"
     rows = [f'      <li class="is-kit"><span>{esc(t["kit"])}</span><a href="/assets/presse/bird-press-kit.zip" download>ZIP <span class="dl-size">{esc(size(zp, lang))}</span></a><p>{esc(t["kit_list"])}</p></li>\n']
     for label, files in t["rows"]:
         ls = " · ".join(link(fn, hl, lb, lang) for fn, hl, lb in files)
         rows.append(f"      <li><span>{esc(label)}</span><span>{ls}</span></li>\n")
-    o.append(f'<section class="section" id="{ids[4]}" aria-labelledby="dl-h">\n  <div class="wrap">\n' + head(t["dl_eb"], "dl-h", t["dl_h"], t["dl_p"]) + '    <ul class="press-files">\n' + "".join(rows) + "    </ul>\n  </div>\n</section>\n")
+    o.append(f'<section class="section" id="{ids[3]}" aria-labelledby="dl-h">\n  <div class="wrap">\n' + head(t["dl_eb"], "dl-h", t["dl_h"], t["dl_p"]) + '    <ul class="press-files">\n' + "".join(rows) + "    </ul>\n  </div>\n</section>\n")
     return "".join(o)
 
 
@@ -275,13 +225,15 @@ def hero(lang: str) -> str:
 
 def patch(page: Path, lang: str) -> None:
     s = page.read_text(encoding="utf-8")
-    s, n1 = re.subn(r"<!-- kit:start -->.*?<!-- kit:end -->\n", lambda _: "<!-- kit:start -->\n" + block(lang) + "<!-- kit:end -->\n", s, flags=re.S)
-    s, n2 = re.subn(r"<!-- kit-hero:start -->.*?<!-- kit-hero:end -->", lambda _: "<!-- kit-hero:start -->" + hero(lang) + "<!-- kit-hero:end -->", s, flags=re.S)
-    s, n3 = re.subn(r"<!-- kit-release:start -->.*?<!-- kit-release:end -->", lambda _: "<!-- kit-release:start -->" + release(lang) + "<!-- kit-release:end -->", s, flags=re.S)
+
+    def fix(h: str) -> str:  # French typography on the kit's own text only, never on release n°1
+        return re.sub(r">([^<]+)<", lambda t: ">" + typo_fr(t.group(1)) + "<", h) if lang == "fr" else h
+
+    s, n1 = re.subn(r"<!-- kit:start -->.*?<!-- kit:end -->\n", lambda _: "<!-- kit:start -->\n" + fix(block(lang)) + "<!-- kit:end -->\n", s, flags=re.S)
+    s, n2 = re.subn(r"<!-- kit-hero:start -->.*?<!-- kit-hero:end -->", lambda _: "<!-- kit-hero:start -->" + fix(hero(lang)) + "<!-- kit-hero:end -->", s, flags=re.S)
+    s, n3 = re.subn(r"<!-- kit-release:start -->.*?<!-- kit-release:end -->", lambda _: "<!-- kit-release:start -->" + fix(release(lang)) + "<!-- kit-release:end -->", s, flags=re.S)
     if not (n1 and n2 and n3):
         raise SystemExit(f"{page}: kit markers missing")
-    if lang == "fr":  # French typography on the text of <main> (release n°1 included: spaces only, never a word)
-        s = re.sub(r"<main\b.*?</main>", lambda m: re.sub(r">([^<]+)<", lambda t: ">" + typo_fr(t.group(1)) + "<", m.group(0)), s, flags=re.S)
     page.write_text(s, encoding="utf-8")
     print(page)
 

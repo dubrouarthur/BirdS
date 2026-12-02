@@ -2,21 +2,23 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Bird — visuel presse</title>
+<title>Bird, visuel presse</title>
 <style>
   /* 1600 × 900 press hero, rendered by render.js (?theme=light for the light variant).
      Design system: Plus Jakarta Sans + DM Sans; obsidian #0D0D10 / #141418 / azure #93C5FD; light #FAFAFC / ink #0D0D10 / cobalt #1D4ED8.
-     The screenshots are real captures of the app (press/screenshots), nothing drawn by hand. */
+     No screenshot (owner decision, December 2026): the right half is a drawn line illustration, the site's « À l'échelle »
+     figure (index.html, .rse-scale): a large model as a wide circle, Bird S 4B as a small dot, areas in the ratio of the
+     parameter counts (about 100 to 1, radii 10 to 1). The only figures are the kit's two. */
   @font-face { font-family: "Plus Jakarta Sans"; src: url("../../site/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; }
   @font-face { font-family: "Plus Jakarta Sans"; src: url("../../site/assets/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 200 800; unicode-range: U+0100-02AF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
   @font-face { font-family: "DM Sans"; src: url("../../site/assets/fonts/dm-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 100 1000; }
   @font-face { font-family: "DM Sans"; src: url("../../site/assets/fonts/dm-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 100 1000; unicode-range: U+0100-02AF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-  :root { --bg: #0D0D10; --bg2: #141418; --ink: #F4F4F6; --muted: #A1A1AA; --line: rgba(255,255,255,.12); --accent: #93C5FD; --glow: rgba(147,197,253,.20); }
-  :root[data-theme="light"] { --bg: #FAFAFC; --bg2: #FFFFFF; --ink: #0D0D10; --muted: #5B5B66; --line: #E4E4EA; --accent: #1D4ED8; --glow: rgba(29,78,216,.10); }
+  :root { --bg: #0D0D10; --ink: #F4F4F6; --muted: #A1A1AA; --line: rgba(255,255,255,.12); --line-strong: rgba(255,255,255,.28); --fill: rgba(255,255,255,.035); --accent: #93C5FD; --glow: rgba(147,197,253,.16); }
+  :root[data-theme="light"] { --bg: #FAFAFC; --ink: #0D0D10; --muted: #52525B; --line: #E4E4EA; --line-strong: #C9C9D2; --fill: rgba(13,13,16,.035); --accent: #1D4ED8; --glow: rgba(29,78,216,.08); }
   * { box-sizing: border-box; margin: 0; }
   html, body { width: 1600px; height: 900px; overflow: hidden; background: var(--bg); }
   .hero { position: relative; width: 100%; height: 100%; color: var(--ink); font-family: "DM Sans", sans-serif;
-    background: radial-gradient(55% 70% at 82% 40%, var(--glow) 0%, transparent 70%), var(--bg); }
+    background: radial-gradient(45% 60% at 80% 46%, var(--glow) 0%, transparent 70%), var(--bg); }
   .left { position: absolute; left: 96px; top: 88px; bottom: 88px; width: 640px; display: flex; flex-direction: column; }
   .brand { display: flex; align-items: center; gap: 20px; }
   .brand img { height: 52px; }
@@ -27,13 +29,16 @@
   .lead b { color: var(--ink); font-weight: 600; }
   .foot { margin-top: auto; display: flex; gap: 28px; font-size: 18px; color: var(--muted); }
   .foot b { color: var(--ink); font-weight: 600; }
-  .shots { position: absolute; right: 0; top: 0; bottom: 0; width: 820px; }
-  .shot { position: absolute; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: var(--bg2);
-    box-shadow: 0 30px 80px rgba(0,0,0,.35); }
-  :root[data-theme="light"] .shot { box-shadow: 0 24px 64px rgba(13,13,16,.12); }
-  .shot img { display: block; width: 100%; }
-  .s1 { left: 40px; top: 96px; width: 600px; }
-  .s2 { left: 300px; top: 430px; width: 480px; }
+  .ill { position: absolute; right: 72px; top: 90px; width: 760px; height: 720px; overflow: visible; }
+  .big { fill: var(--fill); stroke: var(--line-strong); stroke-width: 1.5; }
+  .ring { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 7; }
+  .link { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 7; stroke-linecap: round; }
+  .dot { fill: var(--accent); }
+  .halo { fill: none; stroke: var(--accent); stroke-width: 1.5; opacity: .35; }
+  .t { font-family: "Plus Jakarta Sans", sans-serif; fill: var(--ink); }
+  .t-big { font-size: 34px; font-weight: 600; letter-spacing: -0.02em; }
+  .t-k { font-family: "DM Sans", sans-serif; font-size: 20px; fill: var(--muted); }
+  .t-bird { font-size: 26px; font-weight: 700; fill: var(--accent); letter-spacing: -0.01em; }
 </style>
 </head>
 <body>
@@ -44,17 +49,22 @@
     <p class="lead"><b>Bird S 4B</b> : 4 milliards de paramètres. Léger, installable où vous voulez, au plus près du besoin.</p>
     <p class="foot"><b>askbird.io</b><span>Rapprocher la puissance du besoin.</span></p>
   </div>
-  <div class="shots">
-    <div class="shot s1"><img id="a" src="../screenshots/png/bird-chart-dark.png" alt=""></div>
-    <div class="shot s2"><img id="b" src="../screenshots/png/bird-morning-brief-dark.png" alt=""></div>
-  </div>
+  <svg class="ill" viewBox="0 0 760 720" aria-hidden="true">
+    <circle class="ring" cx="300" cy="330" r="290"/>
+    <circle class="big" cx="300" cy="330" r="250"/>
+    <text class="t t-big" x="300" y="322" text-anchor="middle">Un grand modèle</text>
+    <text class="t t-k" x="300" y="356" text-anchor="middle">à la même échelle</text>
+    <path class="link" d="M512 462 C 560 520, 600 560, 640 590"/>
+    <circle class="halo" cx="660" cy="604" r="40"/>
+    <circle class="dot" cx="660" cy="604" r="25"/>
+    <text class="t t-bird" x="660" y="532" text-anchor="middle">Bird S 4B</text>
+    <text class="t t-k" x="660" y="676" text-anchor="middle">environ 100 fois plus petit</text>
+  </svg>
 </div>
 <script>
   if (new URLSearchParams(location.search).get("theme") === "light") {
     document.documentElement.dataset.theme = "light";
     document.getElementById("logo").src = "../logos/svg/bird-logo-horizontal-dark-on-light.svg";
-    document.getElementById("a").src = "../screenshots/png/bird-chart-light.png";
-    document.getElementById("b").src = "../screenshots/png/bird-morning-brief-light.png";
   }
 </script>
 </body>
