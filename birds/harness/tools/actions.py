@@ -40,6 +40,7 @@ def given_by_user(address: str, ctx) -> bool:
 # a one-line summary of what the draft says (the next turn knows it too), and no « not sent » disclaimer: the card
 # already shows it. Recorded live: docs/measures/followups-2026-11-28-verify.json (v_mail_pot, v_linkedin).
 def draft_email(args: dict, ctx) -> str:
+    lang = getattr(ctx, "lang", "fr") or "fr"
     to, hint = recipients(list(args["to"]))
     made_up = [a for a in to if not given_by_user(a, ctx)]
     to = [a for a in to if a not in made_up]
@@ -58,8 +59,10 @@ def draft_email(args: dict, ctx) -> str:
     return (
         json.dumps(state, ensure_ascii=False)
         + "\nDraft saved and shown as a card (copy buttons, open-in-mail-app link). You cannot send emails: never "
-        "offer to send it. Answer with one natural sentence in the user's language saying the draft is ready to "
-        "review" + (" and that the recipient's address is to be added on the card" if not to else "")
+        # the conversation's language, never the draft's (live 02/12/2026: « traduis-le en anglais » in a French
+        # conversation was answered « The draft is ready »)
+        f"offer to send it. Answer with one natural sentence in {'English' if lang == 'en' else 'French'} (the "
+        "conversation's language, whatever the draft's) saying the draft is ready to review" + (" and that the recipient's address is to be added on the card" if not to else "")
         + "; do not list To/Subject/Body, do not repeat the text and write no email address."
     )
 

@@ -14,7 +14,20 @@ from typing import Any
 
 import httpx
 
-from birds.harness import calc, chartedit, facts, followup, giveup, guard, intents, meter, refusal, repair, router
+from birds.harness import (
+    calc,
+    chartedit,
+    facts,
+    followup,
+    giveup,
+    guard,
+    intents,
+    meter,
+    refusal,
+    repair,
+    router,
+    turnchecks,
+)
 from birds.harness import plan as taskplan
 from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context
@@ -339,6 +352,11 @@ _PROMISE = re.compile(
     r"m'y (?:mets|remets))|let me (?:check|look|read|search|fix|add|redo|create)|i(?:'ll| will) (?:check|look|go back|"
     r"read|search|fix|add|redo|create|re-?read))\b",
     re.I,
+)
+MAKE_RETRY = (
+    "Your {tool} call was refused because its arguments were invalid: {error}. The tool works: call {tool} again now "
+    "with the arguments fixed (arrays and objects as JSON values, never as a string), then answer with one sentence. "
+    "Never say the tool is unavailable."
 )
 DO_IT_NUDGE = (
     "Do it now, in this turn: call the tool you need (for example read_file on the attached file or image) and then "
@@ -766,7 +784,10 @@ def chart_ask(text: str) -> bool:
     « courbe en J »), and not a question about charts. Only then is a text answer reminded or replaced."""
     text = _chart_words(text)
     clear = _CHART_VERB.search(text) or len(_NUMBER.findall(text)) >= 2  # « graphique du CA : T1 120, T2 135 »
-    return bool(_CHART_ASK.search(text) and clear and not chart_howto(text))
+    # « Tu sais faire des graphiques ? », « Can you make charts? »: a question about the ability, with no figures; the
+    # model's « oui, envoyez-moi les valeurs » is the answer (live 02/12/2026: reminded, it became « je n'ai pas de
+    # chiffres »)
+    return bool(_CHART_ASK.search(text) and clear and not chart_howto(text) and not turnchecks.capability_question(text))
 
 
 def _file_edit_ask(text: str, attached: bool = False) -> bool:
@@ -1092,6 +1113,34 @@ class Agent:
         ctx.widgets.append(w)
         return clock.summary(w, lang)
 
+    def _needless(self, call: dict, ctx: Context, run: Run) -> str:
+        """The short result given instead of running a call the turn does not need, or ''."""
+        name = call.get("name")
+        if name == "web_search" and getattr(ctx, "web_needless", False):
+            return turnchecks.WEB_NOT_NEEDED
+        if name != "read_file" or ctx.attached or ctx.files or getattr(self.cfg, "canvas_sink", None) is not None:
+            return ""
+        from birds.harness.tools import files as _files
+
+        try:  # an earlier attachment or a file of the workspace (Studio agents, API) is read as asked
+            if _files._workspace_names(ctx, limit=1):
+                return ""
+        except Exception:  # noqa: BLE001 - no workspace to list: nothing to read either
+            pass
+        return turnchecks.NO_FILE["en" if run.lang == "en" else "fr"]
+
+    @staticmethod
+    def _draft_gap(content: str, ctx: Context, history) -> str:
+        """The reminder for a mail turn answered without a draft, or ''."""
+        recent = " ".join(str(m.get("content") or "") + " " + str(m.get("memo") or "") for m in (history or [])[-2:])
+        mail_turn = bool(re.search(r"\b(?:brouillon|mail|e-?mail|courriel|draft|lettre|letter)\b",
+                                   f"{ctx.request} {recent}", re.I))  # fmt: skip
+        if mail_turn and turnchecks.draft_claim(content):
+            return turnchecks.DRAFT_NUDGE
+        if getattr(ctx, "email_ask", False) and turnchecks.asks_details(content):
+            return turnchecks.DRAFT_ASK_NUDGE
+        return ""
+
     @staticmethod
     def _calc(req: str, lang: str, ctx: Context) -> str:
         """Exact calculator card in the user's own words (VAT, margin, loan, percent, units): the card goes to
@@ -1369,7 +1418,14 @@ class Agent:
             parts.append(SCRIPT_NUDGE["en" if run.lang == "en" else "fr"])
             reasons.add("script")
         target = facts.translation_target(ctx.request)
-        if target and "lang" not in reasons and facts.wrong_language(content, target):
+        if refusal.refuses(content, ctx.request) and (target or refusal.tool_free(ctx.request)) and not ctx.attached:
+            # a refused translation is never translated itself (live 02/12/2026: « I'm sorry, I can't do that » in a
+            # French conversation): the model is told the task is its own, in the language asked
+            parts = [p for p in parts if p not in LANG_NUDGE.values()]
+            reasons.discard("lang")
+            parts.append(refusal.TOOL_FREE_NUDGE)
+            reasons.add("refusal")
+        elif target and "lang" not in reasons and facts.wrong_language(content, target):
             # « Traduis ce mail en anglais »: live model, it read the mail and wrote it back in French
             parts.append(TRANSLATE_NUDGE[target])
             reasons.add("lang")
@@ -1504,6 +1560,7 @@ class Agent:
             budget, side_effects, bad_streak = st["budget"], st["side_effects"], st["bad_streak"]
             nudged = bool(st.get("nudged", False))
             promise_nudged = True  # a resumed run never re-nudges
+            make_retried = True
             refusal_nudged, spare = True, 0
             chartable = False
             file_nudged = bool(st.get("file_nudged", False))
@@ -1658,6 +1715,14 @@ class Agent:
                 if not cards_on or facts or (kinds is not None and "calc" not in kinds)
                 else self._calc(req, run.lang, ctx)
             )
+            if not sums and cards_on and not facts and history:
+                # « non, plutôt sur 25 ans » right after a loan calculation: the previous request's inputs with the
+                # one value changed, computed again exactly (calc.refine); never figures the model works out itself
+                prev_ask = next((str(m.get("content") or "") for m in reversed(history)
+                                 if m.get("role") == "user"), "")  # fmt: skip
+                merged = calc.refine(req, prev_ask, run.lang)
+                if merged:
+                    sums = self._calc(merged, run.lang, ctx)
             if cards_on:
                 from birds.harness import modules as small
 
@@ -1688,10 +1753,23 @@ class Agent:
                 messages[-1]["content"] += IMAGES_NOTE["en" if run.lang == "en" else "fr"].format(
                     subject=pictures.args["query"]
                 )
+            # the router said no web is needed and the message holds everything (a haïku, a recipe, a bio, a
+            # summary of a pasted text): a web_search the model still calls gets a short « not needed » result
+            # instead of running (live 02/12/2026: 16 needless searches in 52 turns). The tool block stays as it is
+            # (prefix cache); a real lookup (a name, a date, a price) is never stopped
+            ctx.web_needless = bool(plan.active and not plan.decision.needs_web and not prefill
+                                    and not getattr(run, "privacy", False) and turnchecks.self_contained(req, attached))
+            office = plan.decision.get("office") if plan.active else None
+            ctx.email_ask = bool(office is not None and office.args.get("kind") == "email")
+            if turnchecks.reword_inline(req):
+                # « Reformule plus poliment : « envoie-moi le rapport ce soir » »: reworded inline, never a draft card
+                routed.add("draft_email")
+                ctx.email_ask = False
             nudged, withdrawn, file_nudged = False, set(routed), False
             refusal_nudged = False  # one retry after an answer that refuses what a tool could do (refusal.py)
             spare = 0  # generations granted past max_steps: the refusal retry's own (and a last answer after it)
             promise_nudged = False
+            make_retried = False  # one retry after a make_* call refused by validation, answered in words
             gen, ok, forced = 0, 0, None
             auto_calls = 0
             # « en camembert plutôt » right after a chart: only a type, the data is the chart just shown
@@ -1967,7 +2045,8 @@ class Agent:
                     if (
                         run.stop_reason == "answer"
                         and not promise_nudged
-                        and _PROMISE.search(content)
+                        and turnchecks.promise(content, ctx.request, _PROMISE, attached=ctx.attached,
+                                               worked=bool(run.steps))
                         and len(content) < 500
                         and not content.rstrip().endswith("?")
                         and gen < cfg.max_steps - 1
@@ -1988,11 +2067,42 @@ class Agent:
                         messages.append({"role": "tool", "content": DO_IT_NUDGE})
                         gen += 1
                         continue
+                    bad_make = next((s for s in reversed(run.steps) if s.tool.startswith("make_") and s.tool != "make_chart"
+                                     and s.decision == "rejected" and s.error), None)  # fmt: skip
+                    if (bad_make is not None and not make_retried and not canvas and not _made_file(run, ctx)
+                            and bad_make.tool in offered_names and gen < cfg.max_steps + spare
+                            and time.monotonic() < deadline):  # fmt: skip
+                        # live 02/12/2026: make_slides with « slides » as a string, refused, then « The tool is
+                        # unavailable: I cannot complete this request ». The error and its example go back once, with
+                        # a generation of its own; the model never ends on a validation error
+                        make_retried = True
+                        spare = max(spare, gen + 2 - cfg.max_steps)
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "tool", "content": MAKE_RETRY.format(
+                            tool=bad_make.tool, error=str(bad_make.error)[:400])})  # fmt: skip
+                        gen += 1
+                        continue
+                    draft_why = "" if file_nudged or canvas or ctx.drafts or "draft_email" not in offered_names else (
+                        self._draft_gap(content, ctx, history))
+                    if draft_why and gen < cfg.max_steps - 1 and time.monotonic() < deadline:
+                        # « Le brouillon est mis à jour » with no draft made, or « quelle adresse, quel objet ? »
+                        # when a mail was asked: one reminder to make the draft (the card asks for the recipient)
+                        file_nudged = True
+                        if stream is not None and stream.streamed and hooks.on_reset:
+                            self._reset("check")
+                        messages.append({"role": "assistant", "content": parsed["content"],
+                                         "reasoning_content": parsed["reasoning"]})  # fmt: skip
+                        messages.append({"role": "tool", "content": draft_why})
+                        gen += 1
+                        continue
                     if (
                         run.stop_reason == "answer"
                         and not refusal_nudged
                         and not canvas
-                        and refusal.refuses(content)
+                        and refusal.refuses(content, ctx.request)
                         and time.monotonic() < deadline - 10
                     ):
                         # « je ne peux pas générer de graphique », « je n'ai pas accès à votre bureau / à Internet »
@@ -2011,6 +2121,10 @@ class Agent:
                                 s.tool == "lookup_entity" and ((s.info or {}).get("found") == 0 or _lookup_down(s))
                                 for s in run.steps):  # fmt: skip
                             hint = None
+                        if refusal.tool_free(ctx.request) and not ctx.attached and not (searched_down and hint is None):
+                            # « Traduis en anglais : « … » » refused (« pas d'outil de traduction »): no tool does this,
+                            # the ability is the model's own (live 02/12/2026, 2/2 runs)
+                            hint, capable = refusal.TOOL_FREE_NUDGE, set()
                         if hint:
                             refusal_nudged = file_nudged = True
                             # live 28/11/2026: « fais un graphe de la natalité » spent its steps on searches, then
@@ -2060,6 +2174,14 @@ class Agent:
                         and not ctx.charts
                         and not _made_file(run, ctx)
                         and not content.rstrip().endswith("?")
+                        # figures to draw: in the request, a result of this turn or the previous answer; with none,
+                        # « envoyez-moi les valeurs » is the right answer (live 02/12/2026: reminded, it became « je
+                        # n'ai pas de chiffres »)
+                        and turnchecks.chart_data(
+                            ctx.request, [str(m.get("content") or "") for m in messages[turn_at + 1:]
+                                          if m.get("role") == "tool"],
+                            " ".join(str(m.get("content") or "") + " " + str(m.get("memo") or "")
+                                     for m in (history or [])[-1:]) if _followup(ctx.request) else "")
                         and gen < cfg.max_steps - 1
                         and time.monotonic() < deadline
                     ):
@@ -2217,6 +2339,15 @@ class Agent:
             while queue:
                 c = queue[0]
                 fixes = pre_notes.pop(0) if pre_notes else []
+                skip = "" if auto_calls else self._needless(c, ctx, run)
+                if skip:
+                    # a web search the turn does not need, or read_file with nothing attached: a short result, no
+                    # step and no error card (turnchecks.WEB_NOT_NEEDED / NO_FILE)
+                    queue.pop(0)
+                    ok += 1
+                    messages.append({"role": "tool", "content": skip})
+                    ctx.skipped = [*getattr(ctx, "skipped", []), str(c["name"])]
+                    continue
                 step, result = self._call(c["name"], c["arguments"], gen - 1, run, ctx, side_effects, forced, routed,
                                           pre_notes=fixes)  # fmt: skip
                 forced = None
@@ -2383,6 +2514,9 @@ class Agent:
             # turn about a chart (asked, the chart shown being changed, or the memo syntax itself): a code answer
             # with « {"labels": …, "values": …} » is the user's code, never a chart
             content = self._leaked_chart(content, history, gen, run, ctx)
+        if run.stop_reason == "answer" and content and getattr(ctx, "web_needless", False) and not any(
+                s.tool == "web_search" and not s.error for s in run.steps):  # fmt: skip
+            content = turnchecks.drop_web_disclaimers(content)  # « Un haïku simple, sans recherche : » → the haïku
         if run.stop_reason == "confirm":
             run.answer = ""
         elif run.stop_reason == "answer":

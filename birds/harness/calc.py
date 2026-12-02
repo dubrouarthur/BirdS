@@ -510,6 +510,56 @@ NOTE = {
 }
 
 
+# « non, plutôt sur 25 ans », « et à 4 % ? », « and over 25 years? »: one parameter of the previous calculation changed
+_CORRECTION = re.compile(
+    r"^\s*(?:non\b|plut[ôo]t\b|et\b|mais\b|ok\b|d['’]accord\b|si\b|avec\b|sur\b|à\b|a\b|pour\b|"
+    r"no\b|and\b|what\s+about\b|how\s+about\b|actually\b|rather\b|instead\b|with\b|over\b|at\b|now\b)",
+    re.I,
+)
+_YEARS_LOOSE = re.compile(r"(?P<y>\d{1,2})\s?(?:ans|années|years?)\b", re.I)
+_MONTHS_LOOSE = re.compile(r"(?P<n>\d{1,3})\s?(?:mois|months?)\b", re.I)
+_RATE_LOOSE = re.compile(r"(?P<r>\d+(?:[.,]\d+)?)\s?%", re.I)
+_AMOUNT_LOOSE = re.compile(rf"(?P<a>{_NUM})\s?(?P<am>k|m)?\s?(?:€|euros?|\$)", re.I)
+
+
+def refine(text: str, previous: str, lang: str = "fr") -> str | None:
+    """The previous calculation's words with the one value this short follow-up changes (« non, plutôt sur 25 ans »
+    after « mensualité d'un prêt de 200 000 € sur 20 ans à 3,5 % »), or None. Only a loan is merged: its other
+    inputs stay those the user gave (live 02/12/2026: the model made up « 1 027,65 € » for 25 years)."""
+    t = " ".join(str(text or "").split())
+    prev = " ".join(str(previous or "").split())
+    if not t or not prev or len(t) > 120 or not _CORRECTION.search(t) or detect(t, lang) is not None:
+        return None
+    got = detect(prev, lang)
+    if not got or got.get("kind") != "loan":
+        return None
+    new, changed = prev, False
+    if m := _YEARS_LOOSE.search(t):
+        term = f"sur {m['y']} ans" if lang != "en" else f"over {m['y']} years"
+        old = _YEARS.search(new) or _MONTHS.search(new)
+        new = new[: old.start()] + term + new[old.end():] if old else f"{new} {term}"
+        changed = True
+    elif m := _MONTHS_LOOSE.search(t):
+        term = f"sur {m['n']} mois" if lang != "en" else f"over {m['n']} months"
+        old = _YEARS.search(new) or _MONTHS.search(new)
+        new = new[: old.start()] + term + new[old.end():] if old else f"{new} {term}"
+        changed = True
+    if m := _RATE_LOOSE.search(t):
+        term = f"à {m['r']} %" if lang != "en" else f"at {m['r']}%"
+        old = _RATE.search(new)
+        new = new[: old.start()] + term + new[old.end():] if old else f"{new} {term}"
+        changed = True
+    if not changed and (m := _AMOUNT_LOOSE.search(t)):
+        old = _PRINCIPAL_BEFORE.search(new) or _PRINCIPAL.search(new)
+        if old:
+            new = new[: old.start("a")] + m["a"] + (m["am"] or "") + new[old.end("a") + len(old["am"] or ""):]
+            changed = True
+    if not changed:
+        return None
+    again = detect(new, lang)
+    return new if again and again.get("kind") == "loan" and again != got else None
+
+
 def facts_for(text: str, lang: str = "fr") -> tuple[dict | None, str]:
     """(card, facts) for the user's words, or (None, "")."""
     try:

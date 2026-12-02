@@ -503,6 +503,27 @@ _SORT = re.compile(
     r"\b(?:trie\w*|tri|classe\w*|ordonne\w*|range\w*|sort\w*|order\w*|rank\w*)\b(?P<rest>[^.;\n]{0,60})", re.I
 )
 _ASC = re.compile(r"(?<!d[ée])croissant|plus\s+petit|plus\s+bas|ascending|\basc\b|lowest|smallest", re.I)
+# « du plus grand au plus petit », « from largest to smallest »: the extreme named FIRST gives the order, whatever
+# words follow (live 02/12/2026: « trie du plus grand au plus petit » was sorted ascending, as « plus petit » matched)
+_LOW = r"(?:plus\s+(?:petit|bas|faible)e?s?|moins\s+(?:grand|[ée]lev[ée]|fort|important)e?s?|smallest|lowest|least|minimum)"
+_HIGH = (r"(?:plus\s+(?:grand|haut|fort|gros|[ée]lev[ée]|important)e?s?|largest|highest|biggest|greatest|most|"
+         r"maximum)")
+_RANGE = re.compile(rf"\b(?:du|de\s+la|de|from(?:\s+the)?)\s+(?P<a>{_LOW}|{_HIGH})\b[^.;\n]{{0,30}}?"
+                    rf"\b(?:au|à\s+la|à|a|to(?:\s+the)?)\s+(?P<b>{_LOW}|{_HIGH})\b", re.I)  # fmt: skip
+_DESC = re.compile(r"\bd[ée]croissant\w*|\bdescending\b|\bdesc\b|\b(?:highest|largest|biggest)\s+first\b", re.I)
+
+
+def ascending(text: str) -> bool | None:
+    """The order a sort asks for: True ascending, False descending, None not said. « du X au Y » / « from X to Y »
+    is read by its first extreme; then the words croissant / décroissant / ascending / descending."""
+    m = _RANGE.search(text or "")
+    if m:
+        return bool(re.fullmatch(_LOW, m.group("a"), re.I))
+    if _DESC.search(text or ""):
+        return False
+    if _ASC.search(text or ""):
+        return True
+    return None
 _ALPHA = re.compile(r"alphab[ée]t\w*|par\s+(?:nom|libell[ée])|by\s+(?:name|label)|a\s*(?:→|->|à|to)\s*z", re.I)
 _HORIZONTAL = re.compile(r"\bhorizonta\w*|\bcouch[ée]e?s\b|\bsideways\b", re.I)
 _VERTICAL = re.compile(r"\bverticale?s?\b|\bvertically\b|\bdebout\b", re.I)
@@ -661,7 +682,7 @@ def parse_edit(request: str, prev: dict | None, lang: str = "fr") -> dict | None
     m = _SORT.search(text)
     if m:
         rest = m.group("rest")
-        edit["sort"] = "label" if _ALPHA.search(rest) else "asc" if _ASC.search(rest) else "desc"
+        edit["sort"] = "label" if _ALPHA.search(rest) else "asc" if ascending(rest) else "desc"
     if _HORIZONTAL.search(text):
         edit["horizontal"] = True
     elif _VERTICAL.search(text) and prev.get("horizontal"):

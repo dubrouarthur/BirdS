@@ -59,6 +59,12 @@ EDITS = [
     ("colorie le 1er trimestre en violet", "fr", lambda s: _pts(s) == {"T1": "purple"}),
     ("trie par valeur décroissante", "fr", lambda s: [r[0] for r in s["rows"]] == ["T4", "T3", "T2", "T1"]),
     ("trie du plus petit au plus grand", "fr", lambda s: [r[0] for r in s["rows"]] == ["T1", "T2", "T3", "T4"]),
+    # live 02/12/2026: « du plus grand au plus petit » was sorted ascending (the extreme named first gives the order)
+    ("trie du plus grand au plus petit", "fr", lambda s: [r[0] for r in s["rows"]] == ["T4", "T3", "T2", "T1"]),
+    ("plutôt en barres, et trie du plus grand au plus petit", "fr",
+     lambda s: [r[0] for r in s["rows"]] == ["T4", "T3", "T2", "T1"] and s["type"] == "bar"),
+    ("sort from largest to smallest", "en", lambda s: [r[0] for r in s["rows"]] == ["T4", "T3", "T2", "T1"]),
+    ("sort from smallest to largest", "en", lambda s: [r[0] for r in s["rows"]] == ["T1", "T2", "T3", "T4"]),
     ("en barres horizontales", "fr", lambda s: s.get("horizontal") is True and s["type"] == "bar"),
     ("en camembert", "fr", lambda s: s["type"] == "pie"),
     ("refais-le en courbe", "fr", lambda s: s["type"] == "line"),

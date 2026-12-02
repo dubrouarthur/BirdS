@@ -818,6 +818,9 @@ class Plan:
     kit: dict | None = None  # a new page: what the code kit gives it (codekit.Picked.as_dict()), set before writing
     offer: str = ""  # the chart or table the conversation holds, in the document's format (a patch about it)
     label: str = ""  # the new version's name in the version list (« Thème Nuit »), when ``said`` is a sentence
+    # « make slide 2 shorter » with nothing open: the earlier request the new version is made from (its subject), so
+    # a deck is never started from an empty subject (live 02/12/2026: « The Future of Work », asked by nobody)
+    prior: str = ""
 
 
 def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attached: bool = False) -> Plan | None:

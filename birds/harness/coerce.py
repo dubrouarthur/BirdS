@@ -56,6 +56,13 @@ def parse_json_like(text: str):
             return json.loads(c)
         except ValueError:
             pass
+    # a raw newline or tab inside a string (« "body": "ligne 1
+    # ligne 2" »), live 02/12/2026 on make_slides: strict JSON refuses control characters, the intent is clear
+    for c in candidates:
+        try:
+            return json.loads(c, strict=False)
+        except ValueError:
+            pass
     try:  # Python-style literal: single quotes, True/False/None
         value = ast.literal_eval(_balance(s))
         # '["Mon", 120], ["Tue", 98]' (outer brackets forgotten, seen live) reads as a tuple: it is a list
