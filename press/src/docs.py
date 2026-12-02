@@ -2,6 +2,11 @@
 
     .venv/bin/python press/src/docs.py <out folder>      # writes <out>/<name>.html for every document below
 
+The press/*.md files are drafts: they keep the « [À compléter : …] » placeholders for what the owner still has to
+provide. Everything public (the PDFs, the Markdown in the ZIP) is built from public(md), which drops every line, table
+row or section that still holds a placeholder: a journalist never receives an unfinished line.
+press/interne/ (the spokesperson guide) is never built, linked or zipped.
+
 No dependency: the texts use a small Markdown subset (headings, paragraphs, bold, italic, lists, quotes, tables,
 rules), converted here. The pages use Bird's design system (Plus Jakarta Sans + DM Sans, self-hosted from
 site/assets/fonts, ink #0D0D10, cobalt #1D4ED8) and Bird's own mark (site/assets/mark.svg).
@@ -25,8 +30,40 @@ DOCS = {  # file -> (lang, label in the page header)
     "release-01-small-french-model-en.md": ("en", "Press release"),
     "fiche-produit-fr.md": ("fr", "Fiche produit"),
     "fact-sheet-en.md": ("en", "Fact sheet"),
-    "messages-cles.md": ("fr", "Messages clés"),
+    "messages-cles-faq-fr.md": ("fr", "Messages clés et questions fréquentes"),
+    "key-messages-faq-en.md": ("en", "Key messages and FAQ"),
 }
+PLACEHOLDER = re.compile(r"\[(?:À compléter|To be completed)[^\]]*\]")
+
+
+def public(md: str) -> str:
+    """The press-facing text: placeholders removed with the line, row or section they would leave unfinished."""
+    out: list[str] = []
+    for line in md.split("\n"):
+        if not PLACEHOLDER.search(line):
+            out.append(line)
+            continue
+        rest = PLACEHOLDER.sub("", line)
+        rest = re.sub(r"(\s*·\s*)+$", "", rest.rstrip()).rstrip()
+        core = re.sub(r"^(- |\| )", "", rest).strip(" |")
+        if not core or core.endswith(":") or rest.startswith("|"):
+            continue  # nothing left but a label: drop the whole line or row
+        out.append(rest)
+    text = "\n".join(out)
+    # a heading left with no content under it (e.g. « Contact presse ») goes too
+    text = re.sub(r"^#{2,} [^\n]+\n+(?=#{1,2} |\Z)", "", text, flags=re.M)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip() + "\n"
+    assert not PLACEHOLDER.search(text)
+    return text
+
+
+def typo(s: str, lang: str) -> str:
+    """French typography on plain text: no-break spaces before : ; ! ? » and after «. English text is unchanged."""
+    if lang != "fr":
+        return s
+    s = re.sub(r" ([;!?])", "\u202f\\1", s)
+    s = re.sub(r" ([:»])", "\u00a0\\1", s)
+    return s.replace("« ", "«\u00a0")
 
 
 def inline(s: str) -> str:
@@ -34,7 +71,6 @@ def inline(s: str) -> str:
     s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
     s = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", s)
     s = re.sub(r"`(.+?)`", r"<code>\1</code>", s)
-    s = re.sub(r"\[(À compléter|To be completed)([^\]]*)\]", r'<span class="todo">[\1\2]</span>', s)
     # French typography: thin no-break space before ; ! ?, no-break space before : and inside « », in numbers and units
     s = re.sub(r" ([;!?])", "\u202f\\1", s)
     s = re.sub(r" ([:»])", "\u00a0\\1", s)
@@ -126,7 +162,6 @@ th{font-weight:600}
 td:first-child{white-space:nowrap;color:#52525B;width:30%}
 tr:has(>td:nth-child(3))>td,tr:has(>th:nth-child(3))>th{white-space:normal;width:33%;color:inherit}
 table:has(td:nth-child(3)){table-layout:fixed;font-size:9pt}
-.todo{background:#FEF3C7;color:#78350F;padding:0 2px;border-radius:2px}
 a{color:#1D4ED8}
 .fiche body{font-size:9pt;line-height:1.4}
 .fiche .top{padding-bottom:5mm;margin-bottom:5mm}
@@ -155,9 +190,9 @@ def page(md: str, lang: str, kind: str) -> str:
     fiche = "fiche" if kind in ("Fiche produit", "Fact sheet") else ""
     title = re.search(r"^# (.+)$", md, re.M).group(1)
     body, foot = md, ""
-    if fiche:  # one page: contact and method notes in a full-width band under the two columns
-        cut = re.search(r"^## (Contact presse|Press contact)$", md, re.M).start()
-        body, foot = md[:cut], f'<section class="foot">{md_to_html(md[cut:])}</section>'
+    cut = re.search(r"^## (Contact presse|Press contact)$", md, re.M)
+    if fiche and cut:  # one page: the press contact, once filled in, in a full-width band under the two columns
+        body, foot = md[: cut.start()], f'<section class="foot">{md_to_html(md[cut.start():])}</section>'
     return (
         f'<!doctype html><html lang="{lang}" class="{fiche}"><head><meta charset="utf-8">'
         f"<title>{html.escape(title)}</title><style>{CSS.replace('FONTS', FONTS)}</style></head>"
@@ -169,7 +204,7 @@ def page(md: str, lang: str, kind: str) -> str:
 def main(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     for name, (lang, kind) in DOCS.items():
-        md = (PRESS / name).read_text(encoding="utf-8")
+        md = public((PRESS / name).read_text(encoding="utf-8"))
         (out / name.replace(".md", ".html")).write_text(page(md, lang, kind), encoding="utf-8")
         print(out / name.replace(".md", ".html"))
 

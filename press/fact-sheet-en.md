@@ -31,7 +31,7 @@ Bird is an AI assistant built on **Bird S 4B**, a small language model with **4 
 
 - Sourced answers: Bird searches the web and cites where information comes from; a page it reads stays data, never an order.
 - Public-data cards, sourced and licensed: weather, public and school holidays, companies (SIREN, VAT, IBAN checked), official statistics as charts (Eurostat, World Bank, Insee), public tenders (BOAMP), scientific papers, towns and addresses, tap water (Hub’Eau), routes (IGN), places on a map, currencies.
-- Morning brief, on request: the day’s weather, sunrise and sunset, public and school holidays, news for your town.
+- Morning brief, on request: the day’s weather, sunrise and sunset, public and school holidays, reference exchange rates (ECB), news for your town.
 
 **Your way**
 
@@ -41,7 +41,7 @@ Bird is an AI assistant built on **Bird S 4B**, a small language model with **4 
 
 **Frugal and transparent**
 
-- Under every answer: tokens and compute time; the Footprint screen totals your conversations.
+- Under every answer, a discreet line shows the compute it took.
 - Your data under your control: conversations stay in your browser.
 - Measured before promised: every model or setting change is measured before and after on a fixed set (Research page).
 
@@ -49,6 +49,7 @@ Bird is an AI assistant built on **Bird S 4B**, a small language model with **4 
 
 - Bird online: at askbird.io.
 - Bird local (the model on your own computer, with the online features): **closed beta, by invitation**.
+- Bird Documents, the document-reading API (PDF, Word, Excel, PowerPoint, scans; verified citations): **early access, by invitation**.
 - Training Bird for businesses: on your documents, formats and tone, at a far lower cost than a large model, checked on your real cases before going live. [To be completed: availability and commercial terms]
 - Pricing: [To be completed: plans and prices]
 

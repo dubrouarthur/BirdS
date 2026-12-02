@@ -49,62 +49,62 @@ T = {
         "facts_p": "Bird est un assistant d’intelligence artificielle construit sur Bird S 4B, un petit modèle de langage en français et en anglais, conçu en France par Bird AI. Léger, il s’installe où vous voulez : chez vous ou dans le centre de votre choix, sur des sources d’énergie variées. Il est pensé pour les énergies renouvelables.",
         "facts": [
             ("Modèle", "4 milliards", "de paramètres, en français et en anglais"),
-            ("Taille", "100 fois plus petit", "environ, qu’un grand modèle"),
-            ("Énergie", "Moins d’énergie", "en veille quand personne ne l’utilise ; pensé pour tourner au plus près d’une énergie propre"),
+            ("Taille", "Environ 100{NB}fois plus petit", "qu’un grand modèle"),
+            ("Énergie", "Moins d’énergie", "qu’un grand modèle ; en veille quand personne ne l’utilise, pensé pour tourner au plus près d’une énergie propre"),
             ("Entreprise", "Bird AI", "cofondée par Arthur Dubrou ; siège à Paris"),
         ],
         "feats": [
             ("Rédiger et produire", ["De vraies présentations PowerPoint, des documents Word, des tableurs Excel et du code avec aperçu en direct, affinés au fil de l’échange, avec l’historique des versions.", "Mode Agent : une équipe d’agents (recherche, lecture, rédaction, vérification), plan affiché et modifiable avant le lancement.", "Bird rédige vos mails ; il ne les envoie jamais à votre place."]),
-            ("Chercher et vérifier", ["Réponses sourcées : Bird cite d’où vient l’information ; une page lue reste une donnée, jamais un ordre.", "Fiches de données publiques avec leur source et leur licence : météo, calendrier, entreprises, statistiques officielles en graphique, appels d’offres, publications scientifiques, eau du robinet, itinéraires.", "Brief du matin, sur demande : météo, soleil, jours fériés et vacances, actualités de votre ville."]),
+            ("Chercher et vérifier", ["Réponses sourcées : Bird cite d’où vient l’information ; une page lue reste une donnée, jamais un ordre.", "Fiches de données publiques avec leur source et leur licence : météo, calendrier, entreprises, statistiques officielles en graphique, appels d’offres, publications scientifiques, eau du robinet, itinéraires, devises.", "Brief du matin, sur demande : météo, soleil, jours fériés et vacances, taux de change de référence (BCE), actualités de votre ville."]),
             ("À votre main", ["Cinq niveaux de réflexion, du Colibri à l’Albatros, ou « Auto ».", "Instructions personnalisées, conversations temporaires, épingler et archiver, lecture à voix haute.", "Bird AI Studio : vos propres agents, avec consignes, outils, compétences et serveurs MCP."]),
-            ("Sobre et à vous", ["Sous chaque réponse : les tokens et le temps de calcul ; l’écran Empreinte fait le total.", "Les conversations restent dans votre navigateur.", "Bird local, le modèle sur votre ordinateur, est en bêta fermée, sur invitation."]),
+            ("Sobre et à vous", ["Sous chaque réponse, une ligne discrète indique ce qu’elle a demandé de calcul.", "Les conversations restent dans votre navigateur.", "Bird local, le modèle sur votre ordinateur, est en bêta fermée, sur invitation.", "Bird Documents, l’API de lecture de documents, est en accès anticipé, sur invitation."]),
         ],
         "fiche_dl": [("fiche-produit-fr.pdf", None, "Fiche produit"), ("fact-sheet-en.pdf", "en", "Fact sheet, in English")],
         "msg_eb": "Messages clés",
         "msg_h": "Ce que Bird défend.",
-        "msg_p": "Trois messages, les formulations justes et les réponses aux questions qu’on nous pose le plus.",
+        "msg_p": "Trois messages et les réponses aux questions qu’on nous pose le plus.",
         "msgs": [
             ("Un petit modèle français pour de vrais usages.", "L’essentiel du travail de bureau (un mail, un compte rendu, une synthèse, un tableau, une recherche) n’a pas besoin d’un géant. Une IA utile est à la taille de la tâche."),
-            ("Léger, donc libre.", "Environ 100 fois plus petit qu’un grand modèle, Bird consomme moins d’énergie et s’installe où l’on veut, au plus près d’une énergie propre. Il est pensé pour les énergies renouvelables."),
+            ("Léger, donc libre.", "Environ 100{NB}fois plus petit qu’un grand modèle, Bird consomme moins d’énergie et s’installe où l’on veut, au plus près d’une énergie propre. Il est pensé pour les énergies renouvelables."),
             ("Mesuré avant d’être promis.", "Réponses sourcées, chiffres tirés de données publiques avec leur licence, étapes visibles, et chaque changement mesuré avant et après sur un jeu fixe."),
         ],
         "faq": [
             ("Où tourne le modèle ?", "Bird, c’est d’abord la liberté d’installer nos modèles où vous voulez : chez vous ou dans le centre de votre choix, sur des sources d’énergie variées, au plus près d’une énergie propre. Nous ne communiquons pas sur l’infrastructure de notre service en ligne."),
             ("Sur quel modèle de base Bird S 4B est-il construit ?", "Nous ne le communiquons pas. Ce qui compte, c’est ce que Bird fait sur vos tâches réelles, mesuré avant d’être promis."),
-            ("Bird fonctionne-t-il à l’énergie renouvelable ?", "Il est pensé pour : parce qu’il est léger, il consomme moins d’énergie et peut être installé au plus près d’une énergie propre (solaire, hydraulique, éolienne). Il ne tourne pas aujourd’hui sur une énergie renouvelable certifiée."),
+            ("Bird fonctionne-t-il à l’énergie renouvelable ?", "Il est pensé pour : parce qu’il est léger, il consomme moins d’énergie et peut être installé au plus près d’une énergie propre (solaire, hydraulique, éolienne), chez vous ou dans le centre de votre choix."),
             ("Que deviennent mes conversations ?", "Elles restent dans votre navigateur. Bird n’agit jamais à votre place : il rédige vos mails, il ne les envoie pas."),
             ("Que peuvent en faire les entreprises ?", "L’utiliser pour le travail de tous les jours, créer leurs propres agents avec Bird AI Studio, et faire entraîner Bird sur leurs documents, leurs formats et leur ton, pour un coût bien inférieur à celui d’un grand modèle, vérifié sur leurs cas réels avant toute mise en service."),
         ],
-        "msg_dl": ("messages-cles.pdf", "Messages clés et questions fréquentes", "PDF"),
+        "msg_dl": [("messages-cles-faq-fr.pdf", None, "Messages clés et questions fréquentes"), ("key-messages-faq-en.pdf", "en", "Key messages and FAQ, in English")],
         "logos_eb": "Logos",
         "logos_h": "L’oiseau à deux ailes.",
-        "logos_p": "Le symbole officiel de Bird et son mot-symbole, en version pour fond clair et pour fond sombre. Formats SVG ici ; PNG transparents (512, 1024 et 2048{NB}px) et planche « zone de protection » dans le kit presse.",
+        "logos_p": "Le symbole officiel de Bird et son mot-symbole, en version pour fond clair et pour fond sombre. Formats SVG ici ; PNG transparents (512, 1024 et 2048{NB}px) dans le kit presse.",
         "logo_light": ("Pour fond clair", "Logo Bird, version pour fond clair"),
         "logo_dark": ("Pour fond sombre", "Logo Bird, version pour fond sombre"),
         "logo_kinds": ("Horizontal", "Vertical", "Symbole"),
-        "rules": ["Utilisez les fichiers tels quels : pas de déformation, de recoloration ni d’effet.", "La version sombre va sur fond clair, la version claire sur fond sombre.", "Laissez de l’espace autour du logo, comme sur la planche « zone de protection » du kit."],
+        "rules": ["Utilisez les fichiers tels quels : pas de déformation, de recoloration ni d’effet.", "La version sombre va sur fond clair, la version claire sur fond sombre.", "Laissez de l’espace autour du logo ; le nom Bird et le logo ne suggèrent ni partenariat ni approbation."],
         "shots_eb": "Captures",
-        "shots_h": "L’application, telle qu’elle est.",
-        "shots_p": "Captures de l’application réelle, en thème clair et sombre (cette page montre celles de votre thème). Les cartes affichent des données publiques avec leur source et leur licence. Versions haute définition (PNG, échelle 2) dans le kit presse.",
+        "shots_h": "L’interface, en images.",
+        "shots_p": "L’interface réelle de Bird sur un scénario de démonstration, en thème clair et sombre (cette page montre celles de votre thème). Les cartes affichent les données publiques enregistrées pour ce scénario, avec leur source et leur licence, à créditer. Versions haute définition (PNG, échelle 2) dans le kit presse.",
         "open": "ouvrir en grand",
         "shots": {
-            "deck-canvas": ("Capture : présentation dans le canevas de Bird", "<strong>Canevas.</strong> Une présentation générée, diapositives modifiables, export .pptx."),
+            "deck-canvas": ("Capture : présentation dans le canevas de Bird", "<strong>Canevas.</strong> Une présentation dans le canevas, diapositives modifiables, export .pptx."),
             "sourced-answer": ("Capture : réponse sourcée avec publications scientifiques", "<strong>Réponse sourcée.</strong> Publications scientifiques (données OpenAlex, CC0), citations numérotées."),
-            "chart": ("Capture : graphique Eurostat dans Bird", "<strong>Graphique.</strong> Statistique publique tirée d’Eurostat, source affichée."),
-            "morning-brief": ("Capture : brief du matin de Bird", "<strong>Brief du matin.</strong> Météo (MET Norway, CC BY 4.0), calendrier (Licence Ouverte 2.0), taux de référence BCE."),
+            "chart": ("Capture : graphique Eurostat dans Bird", "<strong>Graphique.</strong> Statistique publique d’Eurostat (réutilisation autorisée avec mention de la source)."),
+            "morning-brief": ("Capture : brief du matin de Bird", "<strong>Brief du matin.</strong> Météo (MET Norway, CC BY 4.0), calendrier (Licence Ouverte 2.0), taux de change de référence (BCE)."),
             "reasoning": ("Capture : choix du niveau de réflexion", "<strong>Niveaux de réflexion.</strong> Cinq oiseaux, du Colibri à l’Albatros."),
             "studio": ("Capture : Bird AI Studio", "<strong>Bird AI Studio.</strong> Créer un agent : consignes, outils, compétences, serveurs MCP."),
             "chat-empty": ("Capture : accueil du chat Bird", "<strong>Accueil du chat.</strong> Une conversation vide, vue bureau."),
         },
         "dl_eb": "Téléchargements",
         "dl_h": "Le kit presse.",
-        "dl_p": "Libre de droits pour la presse, citer Bird. Les logos s’utilisent tels quels.",
+        "dl_p": "Reproduction autorisée pour un usage éditorial consacré à Bird, avec la mention « Bird ». Les données tierces des captures se créditent comme indiqué ; le nom et les logos de Bird s’utilisent sans modification.",
         "kit": "Kit presse complet",
-        "kit_list": "Communiqué et fiche produit en français et en anglais, messages clés (PDF et Markdown) · 6{NB}logos SVG et 18{NB}PNG transparents, planche « zone de protection » (PNG et PDF) · 14{NB}captures haute définition, thème clair et sombre (PNG) · 5{NB}visuels : en-têtes 1600{NB}×{NB}900 et 3200{NB}×{NB}1800, image de partage 1200{NB}×{NB}630 (PNG) · liste des fichiers et droits d’usage.",
+        "kit_list": "Communiqué, fiche produit, messages clés et questions fréquentes, en français et en anglais (PDF et Markdown) · 6{NB}logos SVG et 18{NB}PNG transparents · 14{NB}captures haute définition, thème clair et sombre (PNG) · 5{NB}visuels : en-têtes 1600{NB}×{NB}900 et 3200{NB}×{NB}1800, image de partage 1200{NB}×{NB}630 (PNG) · liste des fichiers, crédits et droits d’usage.",
         "rows": [
             ("Communiqué : Bird, l’IA française qui a choisi de rester petite", [("communique-01-petit-modele-francais-fr.pdf", None, "FR"), ("release-01-small-french-model-en.pdf", "en", "EN")]),
             ("Fiche produit, une page", [("fiche-produit-fr.pdf", None, "FR"), ("fact-sheet-en.pdf", "en", "EN")]),
-            ("Messages clés et questions fréquentes", [("messages-cles.pdf", None, "FR")]),
+            ("Messages clés et questions fréquentes", [("messages-cles-faq-fr.pdf", None, "FR"), ("key-messages-faq-en.pdf", "en", "EN")]),
             (f"Visuel d’en-tête, 1600{NB}×{NB}900", [("bird-hero-dark.webp", None, "Sombre"), ("bird-hero-light.webp", None, "Clair")]),
             (f"Image de partage, 1200{NB}×{NB}630", [("bird-og-1200x630.png", None, "PNG")]),
         ],
@@ -121,20 +121,20 @@ T = {
         "facts_p": "Bird is an artificial intelligence assistant built on Bird S 4B, a small language model working in French and English, designed in France by Bird AI. Light, it installs wherever you want: on your premises or in the data centre of your choice, on varied energy sources. It is designed for renewable energy.",
         "facts": [
             ("Model", "4 billion", "parameters, in French and English"),
-            ("Size", "100 times smaller", "about, than a large model"),
-            ("Energy", "Less energy", "idle when nobody uses it; designed to run as close as possible to clean energy"),
+            ("Size", "About 100 times smaller", "than a large model"),
+            ("Energy", "Less energy", "than a large model; idle when nobody uses it, designed to run as close as possible to clean energy"),
             ("Company", "Bird AI", "co-founded by Arthur Dubrou; headquartered in Paris"),
         ],
         "feats": [
             ("Write and produce", ["Real PowerPoint decks, Word documents, Excel sheets and code with a live preview, refined turn by turn, with version history.", "Agent Mode: a team of agents (research, reading, drafting, verification), with a plan shown and editable before launch.", "Bird drafts your emails; it never sends them for you."]),
-            ("Search and check", ["Sourced answers: Bird cites where information comes from; a page it reads stays data, never an order.", "Public-data cards with their source and licence: weather, calendar, companies, official statistics as charts, public tenders, scientific papers, tap water, routes.", "Morning brief, on request: weather, sunrise and sunset, holidays, news for your town."]),
+            ("Search and check", ["Sourced answers: Bird cites where information comes from; a page it reads stays data, never an order.", "Public-data cards with their source and licence: weather, calendar, companies, official statistics as charts, public tenders, scientific papers, tap water, routes, currencies.", "Morning brief, on request: weather, sunrise and sunset, holidays, reference exchange rates (ECB), news for your town."]),
             ("Yours to shape", ["Five reasoning levels, from the Hummingbird to the Albatross, or “Auto”.", "Custom instructions, temporary chats, pin and archive, read aloud.", "Bird AI Studio: your own agents, with instructions, tools, skills and MCP servers."]),
-            ("Frugal and yours", ["Under every answer: tokens and compute time; the Footprint screen adds it all up.", "Conversations stay in your browser.", "Bird local, the model on your own computer, is in closed beta, by invitation."]),
+            ("Frugal and yours", ["Under every answer, a discreet line shows the compute it took.", "Conversations stay in your browser.", "Bird local, the model on your own computer, is in closed beta, by invitation.", "Bird Documents, the document-reading API, is in early access, by invitation."]),
         ],
         "fiche_dl": [("fact-sheet-en.pdf", None, "Fact sheet"), ("fiche-produit-fr.pdf", "fr", "Fiche produit, en français")],
         "msg_eb": "Key messages",
         "msg_h": "What Bird stands for.",
-        "msg_p": "Three messages, the right wording and answers to the questions we are asked most.",
+        "msg_p": "Three messages and answers to the questions we are asked most.",
         "msgs": [
             ("A small French model for real work.", "Most office work (an email, meeting notes, a summary, a spreadsheet, a search) does not need a giant. Useful AI fits the task."),
             ("Light, therefore free.", "About 100 times smaller than a large model, Bird uses less energy and installs wherever you want, as close as possible to clean energy. It is designed for renewable energy."),
@@ -143,26 +143,26 @@ T = {
         "faq": [
             ("Where does the model run?", "Bird is, first, the freedom to install our models wherever you want: on your premises or in the data centre of your choice, on varied energy sources, as close as possible to clean energy. We do not disclose the infrastructure of our online service."),
             ("Which base model is Bird S 4B built on?", "We do not disclose it. What matters is what Bird does on your real tasks, measured before it is promised."),
-            ("Does Bird run on renewable energy?", "It is designed for it: because it is light, it uses less energy and can be installed as close as possible to clean energy (solar, hydro, wind). It does not run on certified renewable energy today."),
+            ("Does Bird run on renewable energy?", "It is designed for it: because it is light, it uses less energy and can be installed as close as possible to clean energy (solar, hydro, wind), on your premises or in the data centre of your choice."),
             ("What happens to my conversations?", "They stay in your browser. Bird never acts in your place: it drafts your emails, it never sends them."),
             ("What can companies do with it?", "Use it for everyday work, build their own agents with Bird AI Studio, and have Bird trained on their documents, formats and tone, at a far lower cost than a large model, checked on their real cases before going live."),
         ],
-        "msg_dl": ("messages-cles.pdf", "Key messages and FAQ, in French", "PDF"),
+        "msg_dl": [("key-messages-faq-en.pdf", None, "Key messages and FAQ"), ("messages-cles-faq-fr.pdf", "fr", "Messages clés, en français")],
         "logos_eb": "Logos",
         "logos_h": "The two-winged bird.",
-        "logos_p": "Bird’s official mark and wordmark, for light and for dark backgrounds. SVG files here; transparent PNGs (512, 1024 and 2048{NB}px) and the clear-space sheet are in the press kit.",
+        "logos_p": "Bird’s official mark and wordmark, for light and for dark backgrounds. SVG files here; transparent PNGs (512, 1024 and 2048{NB}px) are in the press kit.",
         "logo_light": ("For light backgrounds", "Bird logo, for light backgrounds"),
         "logo_dark": ("For dark backgrounds", "Bird logo, for dark backgrounds"),
         "logo_kinds": ("Horizontal", "Stacked", "Mark"),
-        "rules": ["Use the files as they are: no stretching, recolouring or effects.", "The dark version goes on light backgrounds, the light version on dark backgrounds.", "Leave space around the logo, as shown on the clear-space sheet in the kit."],
+        "rules": ["Use the files as they are: no stretching, recolouring or effects.", "The dark version goes on light backgrounds, the light version on dark backgrounds.", "Leave space around the logo; the Bird name and logo imply no partnership or endorsement."],
         "shots_eb": "Screenshots",
-        "shots_h": "The app, as it is.",
-        "shots_p": "Screenshots of the real app, in light and dark themes (this page shows the ones for your theme). The cards show public data with their source and licence. High-resolution versions (PNG, 2×) are in the press kit.",
+        "shots_h": "The interface, in pictures.",
+        "shots_p": "Bird’s real interface on a demonstration scenario, in light and dark themes (this page shows the ones for your theme). The cards show the public data recorded for that scenario, with their source and licence, to be credited. High-resolution versions (PNG, 2×) are in the press kit.",
         "open": "open full size",
         "shots": {
-            "deck-canvas": ("Screenshot: a deck in Bird’s canvas", "<strong>Canvas.</strong> A generated deck, editable slides, .pptx export."),
+            "deck-canvas": ("Screenshot: a deck in Bird’s canvas", "<strong>Canvas.</strong> A deck in the canvas, editable slides, .pptx export."),
             "sourced-answer": ("Screenshot: sourced answer with scientific papers", "<strong>Sourced answer.</strong> Scientific papers (OpenAlex data, CC0), numbered citations."),
-            "chart": ("Screenshot: Eurostat chart in Bird", "<strong>Chart.</strong> Public statistic from Eurostat, source shown."),
+            "chart": ("Screenshot: Eurostat chart in Bird", "<strong>Chart.</strong> Public statistic from Eurostat (reuse authorised, source credited)."),
             "morning-brief": ("Screenshot: Bird’s morning brief", "<strong>Morning brief.</strong> Weather (MET Norway, CC BY 4.0), calendar (Licence Ouverte 2.0), ECB reference rates."),
             "reasoning": ("Screenshot: choosing the reasoning level", "<strong>Reasoning levels.</strong> Five birds, from the Hummingbird to the Albatross."),
             "studio": ("Screenshot: Bird AI Studio", "<strong>Bird AI Studio.</strong> Building an agent: instructions, tools, skills, MCP servers."),
@@ -170,18 +170,25 @@ T = {
         },
         "dl_eb": "Downloads",
         "dl_h": "The press kit.",
-        "dl_p": "Free for press use, please credit Bird. Logos are used as they are.",
+        "dl_p": "Reproduction allowed for editorial use about Bird, credited “Bird”. Third-party data in the screenshots is credited as shown; the Bird name and logos are used unmodified.",
         "kit": "Full press kit",
-        "kit_list": "Press release and fact sheet in French and English, key messages (PDF and Markdown) · 6{NB}SVG logos and 18 transparent PNGs, clear-space sheet (PNG and PDF) · 14 high-resolution screenshots, light and dark themes (PNG) · 5{NB}visuals: headers 1600{NB}×{NB}900 and 3200{NB}×{NB}1800, share image 1200{NB}×{NB}630 (PNG) · file list and usage rights.",
+        "kit_list": "Press release, fact sheet, key messages and FAQ, in French and English (PDF and Markdown) · 6{NB}SVG logos and 18 transparent PNGs · 14 high-resolution screenshots, light and dark themes (PNG) · 5{NB}visuals: headers 1600{NB}×{NB}900 and 3200{NB}×{NB}1800, share image 1200{NB}×{NB}630 (PNG) · file list, credits and usage rights.",
         "rows": [
             ("Press release: Bird, the French AI that chose to stay small", [("release-01-small-french-model-en.pdf", None, "EN"), ("communique-01-petit-modele-francais-fr.pdf", "fr", "FR")]),
             ("Fact sheet, one page", [("fact-sheet-en.pdf", None, "EN"), ("fiche-produit-fr.pdf", "fr", "FR")]),
-            ("Key messages and FAQ, in French", [("messages-cles.pdf", "fr", "FR")]),
+            ("Key messages and FAQ", [("key-messages-faq-en.pdf", None, "EN"), ("messages-cles-faq-fr.pdf", "fr", "FR")]),
             (f"Header visual, 1600{NB}×{NB}900", [("bird-hero-dark.webp", None, "Dark"), ("bird-hero-light.webp", None, "Light")]),
             (f"Share image, 1200{NB}×{NB}630", [("bird-og-1200x630.png", None, "PNG")]),
         ],
     },
 }
+
+
+def typo_fr(s: str) -> str:
+    """No-break space before : and », after «; narrow no-break space before ; ! ? (HTML text, idempotent)."""
+    s = re.sub(r" ([;!?])", "&#8239;\\1", s)
+    s = re.sub(r" ([:»])", "&nbsp;\\1", s)
+    return s.replace("« ", "«&nbsp;")
 
 
 def esc(s: str) -> str:
@@ -217,8 +224,7 @@ def block(lang: str) -> str:
     # key messages
     msgs = "".join(f"<li><strong>{esc(a)}</strong>{esc(b)}</li>" for a, b in t["msgs"])
     faq = "".join(f"<details><summary>{esc(q)}</summary><p>{esc(a)}</p></details>" for q, a in t["faq"])
-    fn, lb, _ = t["msg_dl"]
-    mdl = link(fn, "fr" if lang == "en" else None, lb, lang, "link-arrow")
+    mdl = "".join(link(fn, hl, lb, lang, "link-arrow") for fn, hl, lb in t["msg_dl"])
     o.append(f'<section class="section" id="{ids[1]}" aria-labelledby="msg-h">\n  <div class="wrap">\n' + head(t["msg_eb"], "msg-h", t["msg_h"], t["msg_p"]) + f'    <ul class="press-msgs">{msgs}</ul>\n    <div class="press-faq">{faq}</div>\n    <p class="press-dl">{mdl}</p>\n  </div>\n</section>\n')
     # logos
     k1, k2, k3 = t["logo_kinds"]
@@ -236,8 +242,14 @@ def block(lang: str) -> str:
     for s in SHOTS:
         alt, cap = t["shots"][s]
         w, h = dims(s)
-        imgs = "".join(f'<img class="th-{th[0]}" src="/assets/presse/thumb/bird-{s}-{th}.webp" width="{w}" height="{h}" loading="lazy" decoding="async" alt="{esc(alt)}">' for th in ("light", "dark"))
-        figs.append(f'      <figure class="press-shot"><a href="/assets/presse/bird-{s}-light.webp" aria-label="{esc(alt)}, {t["open"]}">{imgs}</a><figcaption>{esc(cap)}</figcaption></figure>\n')
+        load = "lazy"  # eager would load the other theme's thumbnails too (hidden, never shown): heavier page
+        # one link per theme, shown with its thumbnail: the full-size image matches the theme the reader sees
+        links = "".join(
+            f'<a class="th-{th[0]}" href="/assets/presse/bird-{s}-{th}.webp" aria-label="{esc(alt)}, {t["open"]}">'
+            f'<img src="/assets/presse/thumb/bird-{s}-{th}.webp" width="{w}" height="{h}" loading="{load}" decoding="async" alt="{esc(alt)}"></a>'
+            for th in ("light", "dark")
+        )
+        figs.append(f'      <figure class="press-shot">{links}<figcaption>{esc(cap)}</figcaption></figure>\n')
     o.append(f'<section class="section" id="{ids[3]}" aria-labelledby="captures-h">\n  <div class="wrap">\n' + head(t["shots_eb"], "captures-h", t["shots_h"], t["shots_p"]) + '    <div class="press-shots">\n' + "".join(figs) + "    </div>\n  </div>\n</section>\n")
     # downloads
     zp = ASSETS / "bird-press-kit.zip"
@@ -268,6 +280,8 @@ def patch(page: Path, lang: str) -> None:
     s, n3 = re.subn(r"<!-- kit-release:start -->.*?<!-- kit-release:end -->", lambda _: "<!-- kit-release:start -->" + release(lang) + "<!-- kit-release:end -->", s, flags=re.S)
     if not (n1 and n2 and n3):
         raise SystemExit(f"{page}: kit markers missing")
+    if lang == "fr":  # French typography on the text of <main> (release n°1 included: spaces only, never a word)
+        s = re.sub(r"<main\b.*?</main>", lambda m: re.sub(r">([^<]+)<", lambda t: ">" + typo_fr(t.group(1)) + "<", m.group(0)), s, flags=re.S)
     page.write_text(s, encoding="utf-8")
     print(page)
 

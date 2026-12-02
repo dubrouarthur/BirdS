@@ -1,5 +1,6 @@
 // Press screenshots from the real demo app at 2x, light and dark. Demo-only badges are masked (site/README.md).
 // Run the demo WITHOUT --demo-energy: the press kit carries no per-request energy or water figure (owner decision).
+// The per-answer line (tokens, time) of a scripted demo turn is not a measurement: it is masked too (.receipt-chip).
 const pw = require("playwright");
 const fs = require("fs");
 const URL = process.env.BIRD_URL || "http://127.0.0.1:8857/";
@@ -10,7 +11,7 @@ fs.mkdirSync(OUT, { recursive: true });
 // Masks what exists only because the app runs in demo mode: the « démo » labels, never the content of a real-data card.
 function scrub() {
   const style = document.getElementById("press-scrub") || document.head.appendChild(Object.assign(document.createElement("style"), { id: "press-scrub" }));
-  style.textContent = `.demo-note,.brief-demo-note,.fp-demo,.sd-demo,.brief-sec[data-sec="news"],#btn-scroll-bottom,.scroll-bottom,.toast,#toasts{display:none!important}
+  style.textContent = `.demo-note,.brief-demo-note,.receipt-chip,.receipt,.fp-demo,.sd-demo,.brief-sec[data-sec="news"],#btn-scroll-bottom,.scroll-bottom,.toast,#toasts{display:none!important}
   *{caret-color:transparent!important}`;
   document.querySelectorAll(".brief-demo").forEach((x) => { const pr = x.previousSibling; if (pr && pr.nodeType === 3) pr.nodeValue = ""; x.remove(); });
   const exact = /^(scripté|scripted|Illustration \(démo\)|Démo|démo|Exemple de démonstration|Image de démonstration)$/;

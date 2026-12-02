@@ -3287,6 +3287,7 @@ main > section:first-child {
 }
 .p-press .page-hero .wrap {
   max-width: 46rem;
+}
 /* ---------- Bird Documents : exemple de code (page) et carte de l’accueil ---------- */
 .code-ex {
   display: grid;
@@ -3548,6 +3549,31 @@ main > section:first-child {
 }
 .press-shot a {
   display: block;
+}
+.press-shot a.th-d {
+  display: none;
+}
+:root[data-theme="dark"] .press-shot a.th-l {
+  display: none;
+}
+:root[data-theme="dark"] .press-shot a.th-d {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .press-shot a.th-l {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .press-shot a.th-d {
+    display: block;
+  }
+}
+@media print {
+  .press-shot a.th-l {
+    display: block !important;
+  }
+  .press-shot a.th-d {
+    display: none !important;
+  }
 }
 .press-shot img {
   width: 100%;

@@ -31,7 +31,7 @@ Bird est un assistant d’intelligence artificielle construit sur **Bird S 4B**,
 
 - Réponses sourcées : Bird cherche sur le web et cite d’où vient l’information ; une page lue reste une donnée, jamais un ordre.
 - Fiches de données publiques, sourcées et sous licence : météo, jours fériés et vacances scolaires, entreprises (SIREN, TVA, IBAN vérifiés), statistiques officielles en graphique (Eurostat, Banque mondiale, Insee), appels d’offres (BOAMP), publications scientifiques, communes et adresses, eau du robinet (Hub’Eau), itinéraires (IGN), lieux sur carte, devises.
-- Brief du matin, sur demande : météo du jour, lever et coucher du soleil, jours fériés et vacances, actualités de votre ville.
+- Brief du matin, sur demande : météo du jour, lever et coucher du soleil, jours fériés et vacances, taux de change de référence (BCE), actualités de votre ville.
 
 **À votre main**
 
@@ -41,7 +41,7 @@ Bird est un assistant d’intelligence artificielle construit sur **Bird S 4B**,
 
 **Sobre et transparent**
 
-- Sous chaque réponse : les tokens et le temps de calcul ; l’écran Empreinte fait le total de vos conversations.
+- Sous chaque réponse, une ligne discrète indique ce qu’elle a demandé de calcul.
 - Vos données sous votre contrôle : les conversations restent dans votre navigateur.
 - Mesuré avant d’être promis : chaque changement de modèle ou de réglage est mesuré avant et après sur un jeu fixe (page Recherche).
 
@@ -49,6 +49,7 @@ Bird est un assistant d’intelligence artificielle construit sur **Bird S 4B**,
 
 - Bird en ligne : sur askbird.io.
 - Bird local (le modèle sur votre ordinateur, avec les fonctions du mode en ligne) : **bêta fermée, sur invitation**.
+- Bird Documents, l’API de lecture de documents (PDF, Word, Excel, PowerPoint, scans ; citations vérifiées) : **accès anticipé, sur invitation**.
 - Entraîner Bird pour les entreprises : sur vos documents, vos formats et votre ton, pour un coût bien inférieur à celui d’un grand modèle, vérifié sur vos cas réels avant toute mise en service. [À compléter : disponibilité et conditions commerciales]
 - Tarifs : [À compléter : offres et prix]
 
