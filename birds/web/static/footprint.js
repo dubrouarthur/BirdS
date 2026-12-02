@@ -82,6 +82,8 @@ export function recordFootprint(usage) {
   if (!totals.since)
     deviceTotals(); // the seed already contains this answer
   else F.recordTotals(store, usage);
+  // the answer is metered: delight.js lands the bird and sprouts the receipt's leaf
+  document.dispatchEvent(new CustomEvent("bird:answer-metered", { detail: usage }));
 }
 
 // ------------------------------------------------------------------ small pieces
@@ -1011,6 +1013,25 @@ function methodTable() {
 }
 
 /**
+ * green.js hook, loaded on first need: « Votre empreinte avec Bird » (drop, battery, saving, carte sobriété) after the
+ * figures; with no answer yet, its drawing takes the place of the empty figures.
+ */
+function greenSlot(heroEl, sum, ctx) {
+  const slot = h("div", { class: "fp-green-slot", hidden: true });
+  import("./green.js")
+    .then((g) => g.ready.then(() => g))
+    .then((g) => {
+      if (!slot.isConnected) return;
+      if (!sum.n) {
+        heroEl.replaceWith(g.emptyPanel());
+        slot.remove();
+      } else slot.replaceWith(g.greenPanel(sum, ctx) || "");
+    })
+    .catch(() => slot.remove());
+  return slot;
+}
+
+/**
  * Hook of views.js renderFootprint(): keeps the scope switch on top, adds the totals, the chart, the comparison and
  * the story, and folds the page's former detailed figures under « Every figure for the period ».
  */
@@ -1044,10 +1065,12 @@ export function mountFootprintPage(body, { scope, usages, rerender }) {
   // each answer when energy is not known, as in the demo); the rest of the figures, the comparison and the story after
   const perAnswer = energyChart(list, refs[0]) || rest.find((el) => el.querySelector?.(".chart-scroll"));
   if (perAnswer) all.lastElementChild.replaceChildren(...rest.filter((el) => el !== perAnswer));
+  const heroEl = hero(scope, sum, since, isDemo, again, list);
   body.replaceChildren(
     ...[
       head,
-      hero(scope, sum, since, isDemo, again, list),
+      heroEl,
+      greenSlot(heroEl, sum, { scope, since, demo: isDemo, refs, grid: grid() }),
       perAnswer,
       isDemo && h("p", { class: "demo-note", text: t("footprint.demo") }),
       rest.length > 1 && all,
