@@ -269,3 +269,19 @@ def test_the_brief_section_is_a_drawn_card_not_a_video():
         assert "<video" not in section and "<img" not in section and 'class="bf-card"' in section
         assert 'role="img"' in section and 'data-try-qa="brief"' in section
     assert not (ROOT / "site" / "assets" / "video").exists()
+
+
+def test_the_vercel_app_alias_redirects_to_askbird_keeping_path_and_query():
+    """Someone on bird-s.vercel.app by mistake lands on www.askbird.io (308, same path and query); deployment URLs
+    (previews, a build being checked) and the real domain are served as they are."""
+    from fastapi.testclient import TestClient
+
+    from birds.web.server import create_app
+
+    c = TestClient(create_app(), follow_redirects=False)
+    for host in ("bird-s.vercel.app", "bird-s-dubrou.vercel.app", "BIRD-S.vercel.app"):
+        r = c.get("/a-propos/presse?x=1", headers={"host": host})
+        assert r.status_code == 308 and r.headers["location"] == "https://www.askbird.io/a-propos/presse?x=1", host
+    assert c.post("/api/chat", headers={"host": "bird-s.vercel.app"}, json={}).status_code == 308
+    for host in ("www.askbird.io", "bird-1fwitsvbe-dubrou.vercel.app", "testserver"):
+        assert c.get("/a-propos/presse", headers={"host": host}).status_code == 200, host

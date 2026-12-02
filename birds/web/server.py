@@ -24,7 +24,14 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -716,6 +723,22 @@ def create_app(
 
             frame_headers(response)  # the sandboxed preview frame has its own, stricter-on-network policy
         return response
+
+    # the project's own vercel.app aliases (a mistyped or old link) go to the real domain, path and query kept;
+    # deployment URLs (bird-<hash>-<team>.vercel.app, previews) are not touched: they are how a build is checked
+    import os as _os
+
+    canonical = (_os.environ.get("BIRD_CANONICAL_HOST") or "www.askbird.io").strip().lower()
+    mistaken = {h.strip().lower() for h in (_os.environ.get("BIRD_REDIRECT_HOSTS")
+                                            or "bird-s.vercel.app,bird-s-dubrou.vercel.app").split(",") if h.strip()}  # fmt: skip
+
+    @app.middleware("http")
+    async def canonical_host(request: Request, call_next):
+        host = (request.headers.get("host") or "").split(":")[0].strip().lower()
+        if canonical and host in mistaken and host != canonical:
+            url = f"https://{canonical}{request.url.path}" + (f"?{request.url.query}" if request.url.query else "")
+            return RedirectResponse(url, status_code=308)
+        return await call_next(request)
 
     # ------------------------------------------------------------------ request guards
 
