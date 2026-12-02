@@ -133,6 +133,21 @@ def test_code_and_ordinary_identifiers_are_left_alone():
     assert strip_tool_echo(prose) == prose
 
 
+def test_a_tool_name_that_is_the_users_own_identifier_stays():
+    """read_file, run_python, web_search are also ordinary function names: the user's code is never relabelled."""
+    asked = "La fonction `read_file` ouvre le fichier et renvoie son contenu."
+    assert strip_tool_echo(asked, "fr", "Écris une fonction read_file en Python") == asked
+    call = "Here, read_file(path) returns the text; then call run_python() and `web_search.run(q)`."
+    assert strip_tool_echo(call, "en") == call
+    fenced = "```python\ndef web_search(q):\n    ...\n```\n\nLa fonction `web_search` renvoie une liste."
+    assert strip_tool_echo(fenced, "fr") == fenced
+    # jargon in prose still goes, and the label follows the answer's language
+    assert strip_tool_echo("Selon web_search, il fera beau.", "fr") == "Selon la recherche web, il fera beau."
+    assert strip_tool_echo("According to web_search, it will be sunny.", "en") == (
+        "According to web search, it will be sunny."
+    )
+
+
 def test_the_french_chart_note_is_removed_in_both_forms():
     bracket = ("Voici : [Graphique affiché à l'utilisateur (ne cite pas cette note) : « PIB » (France), données "
                "Eurostat] Le PIB monte.")  # fmt: skip

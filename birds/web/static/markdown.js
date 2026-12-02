@@ -365,7 +365,7 @@ function pseudoHeading(raw) {
 /** The first line of a multi-line paragraph is a title when it is short and bare and the rest is real prose. */
 // a direct answer on the first line (« Oui », « Exactement ») is the reply itself, never a section title
 const RE_REPLY_WORD =
-  /^(oui|non|si|exactement|absolument|bien s[uû]r|tout à fait|effectivement|pas du tout|d'accord|merci|voil[aà]|yes|no|exactly|absolutely|sure|of course|indeed|correct|right|thanks)\b/i;
+  /^(oui|non|si|exactement|absolument|bien s[uû]r|tout à fait|effectivement|pas du tout|d'accord|merci|voil[aà]|yes|no|exactly|absolutely|sure|of course|indeed|correct|right|thanks)(?![\p{L}\p{N}])/iu; // not \b: « Noël », « Siècle » are titles
 
 function leadHeading(para) {
   const first = para[0].trim();

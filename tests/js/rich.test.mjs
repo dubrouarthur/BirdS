@@ -499,6 +499,12 @@ test("a one-word direct reply on the first line is never a section title", () =>
   // « Oui » never, even in an outlined answer
   const oui = "Oui\nC'est exactement ce que dit l'article 3 du contrat, qui prévoit un préavis.\n\n- a\n- b";
   assert.doesNotMatch(md(oui), /md-ph">Oui/);
+  // a title that only starts like a reply word (« No|ël », « Si|ècle ») stays a title
+  const titles =
+    "Noël en Alsace\nLes marchés ouvrent fin novembre et attirent des visiteurs de toute l'Europe chaque année.\n\n" +
+    "Siècle des Lumières\nLes philosophes y défendent la raison, la tolérance et la liberté contre l'arbitraire.";
+  assert.match(md(titles), /<h4 class="md-ph">Noël en Alsace<\/h4>/);
+  assert.match(md(titles), /<h4 class="md-ph">Siècle des Lumières<\/h4>/);
 });
 
 test("<br> in a table cell is a line break, never the text « <br> »; in code it stays literal", () => {

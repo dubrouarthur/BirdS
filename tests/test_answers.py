@@ -236,5 +236,5 @@ def test_the_answer_event_carries_the_citations():
 
     src = Path(backends.__file__).read_text()
     i = src.index("content, _cited = citations.attribute(")
-    assert src.rindex("content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text)))", 0, i) > i - 300
+    assert src.rindex("content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text), run.lang or out, request_words))", 0, i) > i - 300
     assert src.index('"content": content', i) > i

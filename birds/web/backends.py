@@ -2485,9 +2485,22 @@ def _tool_label(m: re.Match, fr: bool) -> str:
     return fr_label if fr else en_label
 
 
-def strip_tool_echo(text: str) -> str:
+def _users_names(text: str, request: str) -> set[str]:
+    """Tool names that are the user's own identifiers, never harness jargon: named in the request (« écris une
+    fonction read_file »), in the answer's code blocks, or written as a call or attribute (« read_file(path) »)."""
+    res = _tool_res()
+    own = {m.group(1).lower() for m in res["word"].finditer(request or "")}
+    for m in _FENCED.finditer(text):
+        own |= {w.group(1).lower() for w in res["word"].finditer(m.group(0))}
+    own |= {m.group(1).lower() for m in res["word"].finditer(text) if re.match(r"`?\s*[(.]\w|`?\(", text[m.end():])}
+    return own
+
+
+def strip_tool_echo(text: str, lang: str = "", request: str = "") -> str:
     """Remove a chart tool result the model quoted in its answer, and every trace of the harness: a source line citing
-    an internal tool (« [1] réponse de l'outil find_places »), a « (source : web_search) », a `read_page` in prose."""
+    an internal tool (« [1] réponse de l'outil find_places »), a « (source : web_search) », a `read_page` in prose.
+    ``lang``: the answer's language (the label of a tool named in prose); ``request``: the user's words, whose
+    identifiers (a function the user called read_file) are theirs and stay."""
     if _CHART_CHEAP.search(text):
         out = _CHART_ECHO.sub(lambda m: " " if m.group(0).startswith((" ", "\t")) else "", text)
         if out != text:
@@ -2495,11 +2508,18 @@ def strip_tool_echo(text: str) -> str:
     if "_" in text:  # every internal tool name has one
         res = _tool_res()
         if res["word"].search(_without_code(text)):
-            fr = bool(re.search(r"\b(?:le|la|les|des|est|une|du|pour)\b", text, re.I))
+            if lang in ("fr", "en"):
+                fr = lang == "fr"
+            else:
+                fr = bool(re.search(r"\b(?:le|la|les|des|est|une|du|pour|selon|avec|il|elle|j['’])", text, re.I))
+            own = _users_names(text, request)
+
+            def label(m: re.Match) -> str:
+                return m.group(0) if m.group(1).lower() in own else _tool_label(m, fr)
 
             def scrub(t: str) -> str:
                 t = res["paren"].sub("", res["line"].sub("", t))
-                t = res["word"].sub(lambda m: _tool_label(m, fr), t)
+                t = res["word"].sub(label, t)
                 return re.sub(r"[ \t]+([.,])(?=\s|$)", r"\1", t)
 
             text = re.sub(r"\n{3,}", "\n\n", _outside_code(text, scrub)).strip()
@@ -3347,20 +3367,20 @@ class HarnessBackend:
             turn_memo = canvas_web.memo_with_canvas(turn_memo, run, out)
             if data_prep is not None and data_prep.plan:  # the analysis spec, for « en courbe plutôt » next turn
                 turn_memo = (turn_memo + "\n" + data_hooks.memo_line(data_prep)).strip()
-            answer_text = hide_out_paths(strip_tool_echo(strip_memo(str(run.answer))))
+            request_words = (
+                str((request.resume or {}).get("state", {}).get("request", ""))
+                if request.resume is not None
+                else own_words(request.messages[-1]["content"])
+            )
+            answer_text = hide_out_paths(strip_tool_echo(strip_memo(str(run.answer)), run.lang or out, request_words))
             if claims_unmade_change(answer_text, request.canvas, run):
                 from birds.canvas import turn as canvas_turn
 
                 kind = ((request.canvas or {}).get("doc") or {}).get("kind") or "doc"
                 name = canvas_turn.NAMES.get(kind, canvas_turn.NAMES["doc"])[canvas_turn._lang2(out)]
                 answer_text = run.answer = canvas_turn.UNCHANGED[canvas_turn._lang2(out)].format(name=name)
-            request_words = (
-                str((request.resume or {}).get("state", {}).get("request", ""))
-                if request.resume is not None
-                else own_words(request.messages[-1]["content"])
-            )
             tidied = tidy(str(run.answer), run.stop_reason)
-            content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text)))
+            content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text), run.lang or out, request_words))
             # a sourced answer the model left unmarked: [n] after each sentence the page read really holds (R27)
             content, _cited = citations.attribute(
                 content, sources, citations.source_texts(run.messages, run.steps, sources)
