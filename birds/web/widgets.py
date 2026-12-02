@@ -166,6 +166,26 @@ def _same_card(w: dict) -> str:
     return json.dumps({k: v for k, v in w.items() if k not in ("map", "auto")}, sort_keys=True, ensure_ascii=False)
 
 
+def unavailable_card(steps, request_text: str, shown: set, lang: str) -> dict | None:
+    """A data tool's provider failed (timeout, 429, 5xx, garbage: ``harness/toolerrors.py``) and no card of that tool
+    came back: one calm card says what is unavailable and offers « Réessayer » (the person's own words sent again).
+    Built from the step's code and sentence (the harness's), never from the model's text. At most one per answer."""
+    from birds.harness import toolerrors
+
+    for s in steps:
+        info = getattr(s, "info", None) or {}
+        code = str(info.get("code") or "")
+        tool = getattr(s, "tool", "")
+        if not getattr(s, "error", None) or not code.startswith("tool_") or tool in shown:
+            continue
+        if code[5:] not in toolerrors.CODES or not info.get("summary"):
+            continue
+        ask = " ".join(str(request_text or "").split())[:400]
+        return {"type": "unavailable", "tool": tool, "code": code[5:], "what": toolerrors.what(tool, lang),
+                "summary": str(info["summary"])[:300], "retry": bool(info.get("retry")) and bool(ask), "ask": ask}  # fmt: skip
+    return None
+
+
 def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: bytes, *, draft: dict | None = None,
                   holidays=None, layer: str = "osm", geo_on: bool = True, extra=None) -> list[dict]:  # fmt: skip
     """``extra``: cards the harness computed itself without a tool (the world clock), kept as they are."""
@@ -196,6 +216,11 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
             continue
         seen.add(key)
         out.append(w)
+    done = {getattr(s, "tool", "") for s in steps
+            if not getattr(s, "error", None) and isinstance((getattr(s, "info", None) or {}).get("widget"), dict)}
+    down = unavailable_card(steps, request_text, done, lang)
+    if down:
+        out.append(down)
     for w in extra or []:
         if isinstance(w, dict) and (w.get("type") == "clock" or w.get("type") in HARNESS_CARDS):
             out.append(json.loads(json.dumps(w)))
