@@ -236,29 +236,18 @@
     flex-wrap: nowrap;
     flex: none;
   }
-  .cv-tools .cv-select {
-    max-inline-size: 10.5rem;
-  }
-}
-.cv-select {
-  max-inline-size: 13rem;
-  min-block-size: 36px;
-  padding: 4px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-s);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--fs-s);
+
 }
 .cv-themes {
   display: flex;
-  gap: 4px;
-  padding-inline: 4px;
+  flex-direction: column;
+  gap: 2px;
 }
 .cv-swatch {
-  inline-size: 22px;
-  block-size: 22px;
+  display: inline-block;
+  flex: none;
+  inline-size: 24px;
+  block-size: 24px;
   border-radius: 50%;
   border: 2px solid var(--surface);
   box-shadow: 0 0 0 1px var(--line-strong);
@@ -270,12 +259,8 @@
   cursor: pointer;
   padding: 0;
 }
-.cv-swatch[aria-checked="true"] {
+.cv-theme-opt[aria-checked="true"] .cv-swatch {
   box-shadow: 0 0 0 2px var(--accent);
-}
-.cv-swatch:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 .cv-status {
   margin: 0;
@@ -1829,23 +1814,12 @@ ol.cv-list > li::before {
      a 44 px cell (the header itself is one row « × | title | ⋯ », lot 2) */
   .cv-tab,
   .cv-console summary,
-  .cv-head button:not(.cv-swatch) {
+  .cv-head button {
     min-block-size: 44px;
   }
-  .cv-head button:not(.cv-swatch),
+  .cv-head button,
   .cv-ask-btn {
     min-inline-size: 44px;
-  }
-  .cv-swatch {
-    inline-size: 44px;
-    block-size: 44px;
-    border: 9px solid transparent;
-    background-clip: padding-box;
-    box-shadow: inset 0 0 0 1px var(--line-strong);
-  }
-  .cv-swatch[aria-checked="true"] {
-    box-shadow: 0 0 0 2px var(--accent) inset;
-    border-width: 7px;
   }
   .cv-split {
     grid-template-columns: 1fr 0.9fr;
@@ -3455,15 +3429,8 @@ ol.cv-list > li::before {
     background: var(--surface);
     box-shadow: var(--shadow-lg);
   }
-  .cv-head.is-more .cv-select {
-    flex: 1 1 100%;
-    max-inline-size: none;
-    min-block-size: 44px;
-  }
-  .cv-head.is-more .cv-themes {
-    flex: 1 1 auto;
-    gap: 14px;
-  }
+
+
   .cv-head.is-more .cv-pop {
     inset-block-start: auto;
     inset-block-end: calc(100% + 4px);
@@ -3492,17 +3459,20 @@ ol.cv-list > li::before {
     margin: 0;
     opacity: 1;
   }
-  .cv-slide-wrap > .cv-block-tools > :not(.cv-btools-more) {
+  .cv-slide-wrap > .cv-block-tools > :not(.cv-btools-more),
+  .cv-doc-tools > :not(.cv-btools-more) {
     display: none;
   }
-  .cv-slide-wrap > .cv-block-tools.is-more {
+  .cv-slide-wrap > .cv-block-tools.is-more,
+  .cv-doc-tools.is-more {
     padding: 4px;
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
     box-shadow: var(--elev);
   }
-  .cv-slide-wrap > .cv-block-tools.is-more > :not(.cv-btools-more) {
+  .cv-slide-wrap > .cv-block-tools.is-more > :not(.cv-btools-more),
+  .cv-doc-tools.is-more > :not(.cv-btools-more) {
     display: inline-flex;
   }
   /* a light glass chip over the slide's corner: the 44 px target stays, the slide stays readable under it */
@@ -3522,7 +3492,6 @@ ol.cv-list > li::before {
 }
 /* touch screens: every target of the canvas is 44 px; a theme swatch keeps its 26 px disc, its hit area grows */
 @media (pointer: coarse) {
-  .cv-select,
   .cv-tab,
   .cv-menu-item {
     min-block-size: 44px;
@@ -3530,14 +3499,6 @@ ol.cv-list > li::before {
   .cv-device {
     min-inline-size: 44px;
     min-block-size: 44px;
-  }
-  .cv-swatch {
-    position: relative;
-  }
-  .cv-swatch::before {
-    content: "";
-    position: absolute;
-    inset: -9px;
   }
 }
 @media (max-width: 640px) {
@@ -3577,7 +3538,10 @@ ol.cv-list > li::before {
 /* « Agrandir » on a laptop: the panel takes about 70 % of the width */
 @media (min-width: 1001px) {
   .cv.is-large {
-    inline-size: clamp(380px, 70vw, 1400px);
+    inline-size: var(--cv-large, clamp(380px, 70vw, 1400px));
+  }
+  .cv.no-wide .cv-wide {
+    display: none;
   }
 }
 @media (max-width: 1000px) {
@@ -3656,12 +3620,368 @@ ol.cv-list > li::before {
 /* a phone held upright: the slide is turned a quarter, so it uses the screen's length (twice the text size) */
 @media (orientation: portrait) and (max-width: 640px) {
   .cv-present-stage {
+    position: relative;
     overflow: hidden;
     padding: 0;
   }
   .cv-present-slide {
+    position: absolute;
+    inset-inline-start: 50%;
+    inset-block-start: 50%;
     inline-size: min(calc(100dvh - 88px), calc((100vw - 24px) * 16 / 9));
-    flex: none;
-    transform: rotate(90deg);
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+}
+
+/* ------------------------------------------------------------ canvas UX pass (02/12/2026) */
+/* the header at every panel width: the kind never breaks letter by letter, the title keeps room */
+.cv-kind {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 1001px) {
+  .cv {
+    container: cvpanel / inline-size;
+  }
+}
+@container cvpanel (max-width: 600px) {
+  .cv-heading {
+    min-inline-size: 7rem;
+  }
+  .cv-head {
+    padding-inline-start: 12px;
+    gap: 4px;
+  }
+}
+/* the history and the theme: one compact button each, their lists in a popover */
+.cv-ver-btn,
+.cv-theme-btn {
+  gap: 4px;
+  padding-inline: 8px 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cv-ver-chev {
+  inline-size: 14px;
+  block-size: 14px;
+  rotate: 90deg;
+  color: var(--muted);
+}
+.cv-versions {
+  inline-size: min(22rem, 86vw);
+  max-block-size: min(60vh, 30rem);
+  overflow: auto;
+}
+.cv-ver {
+  align-items: flex-start;
+}
+.cv-ver-n {
+  flex: none;
+  min-inline-size: 2.4em;
+  padding-block-start: 1px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.cv-ver-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+.cv-ver-label {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.cv-ver-meta {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.cv-ver-by {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft, color-mix(in srgb, var(--accent) 12%, transparent));
+  color: var(--ink-2);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+.cv-ver-by.is-you {
+  background: var(--hover);
+}
+.cv-ver-foot {
+  padding: 6px 4px 2px;
+  border-block-start: 1px solid var(--line);
+  margin-block-start: 4px;
+}
+.cv-pop-title {
+  display: block;
+  padding: 2px 10px 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+.cv-sheet-only,
+.cv-sheet-label {
+  display: none;
+}
+.cv-theme-pop {
+  min-inline-size: 12rem;
+}
+.cv-theme-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: 40px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-s);
+  text-align: start;
+  cursor: pointer;
+}
+.cv-theme-opt:hover,
+.cv-theme-opt:focus-visible {
+  background: var(--hover);
+  outline: none;
+}
+.cv-theme-opt:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.cv-theme-opt[aria-checked="true"] {
+  font-weight: 600;
+}
+.cv-ask-btn {
+  white-space: nowrap;
+}
+/* the sheet's « + Ligne » « + Colonne » */
+.cv-sheet-add {
+  white-space: nowrap;
+}
+/* « Agrandir »: the chat's top bar gives way chips first, its title last (ids: the bar belongs to app.css) */
+@media (min-width: 1001px) {
+  html.cv-open #top-title {
+    min-inline-size: min(9rem, 30%);
+  }
+  html.cv-open :is(#btn-model, #btn-deliverables, #btn-footprint) {
+    flex-shrink: 1;
+    min-inline-size: 0;
+  }
+  html.cv-open :is(#btn-model, #btn-deliverables, #btn-footprint) > span {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  html.cv-open #btn-model {
+    min-inline-size: 5.5rem;
+  }
+  /* « Livrables » keeps its folder and its count (its name stays: aria-label), wide or on a laptop under 1280 px —
+     never a cut word « Livra… » */
+  html.cv-open:has(.cv.is-large) #btn-deliverables > span:not(#deliverables-n) {
+    display: none;
+  }
+}
+@media (min-width: 1001px) and (max-width: 1279px) {
+  html.cv-open #btn-deliverables > span:not(#deliverables-n) {
+    display: none;
+  }
+}
+
+/* desktop (a mouse): one model for slides and sections — the tools appear on hover, on focus or while one of their
+   menus is open; at rest only the slide's number (and its grip) stays */
+@media (hover: hover) and (pointer: fine) {
+  .cv-slide-wrap > .cv-block-tools {
+    flex-wrap: nowrap;
+  }
+  /* a narrow panel: the layout and « Demander à Bird » buttons keep their icon (their name stays, aria-label) */
+  @container (max-width: 600px) {
+    .cv-slide-wrap > .cv-block-tools .cv-layout-btn .btn-label,
+    .cv-slide-wrap > .cv-block-tools .cv-ask-btn .btn-label {
+      display: none;
+    }
+  }
+  /* (no pointer-events: none — the pointer is over the slide, so they show, before it can reach them) */
+  .cv-slide-wrap > .cv-block-tools > :not(.cv-grip):not(.cv-block-n) {
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .cv-slide-wrap:hover > .cv-block-tools > :not(.cv-grip):not(.cv-block-n),
+  .cv-slide-wrap:focus-within > .cv-block-tools > :not(.cv-grip):not(.cv-block-n),
+  .cv-slide-wrap > .cv-block-tools:has([aria-expanded="true"]) > :not(.cv-grip):not(.cv-block-n) {
+    opacity: 1;
+  }
+}
+
+/* touch screens: one ⋯ per slide and per section, its tools as a row of labelled buttons (phones and tablets) */
+.cv-doc-tools > .cv-btools-more {
+  display: none;
+}
+@media (pointer: coarse) {
+  .cv-slide-wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  .cv-slide-wrap > .cv-block-tools:not(.cv-block-tools-cover),
+  .cv-doc-tools {
+    position: relative;
+    order: -1;
+    align-self: flex-end;
+    z-index: 3;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    max-inline-size: calc(100% - 12px);
+    min-block-size: 0;
+    margin: 0 0 6px;
+    opacity: 1;
+  }
+  .cv-doc-tools {
+    display: flex;
+    margin-inline-start: auto;
+    inline-size: fit-content;
+    pointer-events: auto;
+  }
+  .cv-slide-wrap > .cv-block-tools:not(.cv-block-tools-cover) > :not(.cv-btools-more),
+  .cv-doc-tools > :not(.cv-btools-more) {
+    display: none;
+  }
+  .cv-slide-wrap > .cv-block-tools.is-more,
+  .cv-doc-tools.is-more {
+    gap: 2px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--elev);
+  }
+  .cv-slide-wrap > .cv-block-tools.is-more > :not(.cv-btools-more),
+  .cv-doc-tools.is-more > :not(.cv-btools-more) {
+    display: inline-flex;
+  }
+  .cv-block-tools.is-more > .cv-block-n,
+  .cv-block-tools.is-more > .cv-grip {
+    display: none;
+  }
+  /* the open row says what each button does: its name, as text, next to its icon */
+  .cv-block-tools.is-more button[aria-label]:not(.cv-btools-more):not(:has(.btn-label)) {
+    inline-size: auto;
+    padding-inline: 8px 10px;
+    gap: 6px;
+  }
+  .cv-block-tools.is-more button[aria-label]:not(.cv-btools-more):not(:has(.btn-label))::after {
+    content: attr(aria-label);
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+  .cv-block-tools.is-more .cv-ask-btn .btn-label {
+    display: inline;
+  }
+  .cv-btools-more {
+    display: inline-flex;
+    order: 1;
+    inline-size: 44px;
+    block-size: 44px;
+    min-block-size: 44px;
+    padding: 0;
+    justify-content: center;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-s);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+  .cv-doc-tools > .cv-btools-more {
+    display: inline-flex;
+  }
+  .cv-theme-opt {
+    min-block-size: 44px;
+  }
+}
+
+/* the phone's tools sheet: labelled rows — the version, « Thème » and its four choices, « Copier le texte », then
+   « Télécharger » with its formats in place (no second popover over the sheet) */
+@media (max-width: 640px) {
+  .cv-head .cv-more,
+  .cv-block-tools .cv-btools-more {
+    color: var(--ink-2);
+  }
+  .cv-head.is-more .cv-tools {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    max-block-size: 80dvh;
+    overflow: auto;
+  }
+  .cv-head.is-more .cv-tools > :not(.cv-wide),
+  .cv-head.is-more .cv-menu-wrap {
+    display: flex;
+    inline-size: 100%;
+  }
+  .cv-head.is-more .cv-ver-btn {
+    justify-content: space-between;
+    inline-size: 100%;
+  }
+  /* the history opens in place under its button (the sheet scrolls: a popover above it would be cut) */
+  .cv-head.is-more .cv-ver-wrap {
+    flex-direction: column;
+  }
+  .cv-head.is-more .cv-versions {
+    position: static;
+    inline-size: auto;
+    max-block-size: 40dvh;
+    box-shadow: none;
+  }
+  .cv-head.is-more .cv-theme-wrap,
+  .cv-head.is-more .cv-dl-wrap {
+    flex-direction: column;
+  }
+  .cv-head.is-more .cv-theme-btn,
+  .cv-head.is-more .cv-dl-btn {
+    display: none;
+  }
+  .cv-head.is-more .cv-theme-pop,
+  .cv-head.is-more .cv-dl-pop {
+    position: static;
+    display: block;
+    min-inline-size: 0;
+    padding: 4px 0;
+    border: 0;
+    border-block-start: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    background: none;
+  }
+  .cv-head.is-more .cv-theme-pop .cv-themes {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .cv-head.is-more .cv-theme-opt {
+    inline-size: auto;
+    flex: 1 1 calc(50% - 2px);
+  }
+  .cv-head.is-more .cv-sheet-only {
+    display: block;
+  }
+  .cv-head.is-more .cv-copy {
+    justify-content: flex-start;
+    gap: 10px;
+    inline-size: 100%;
+    padding-inline: 10px;
+    border-block-start: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .cv-head.is-more .cv-sheet-label {
+    display: inline;
+    font-size: var(--fs-s);
+    color: var(--ink);
   }
 }

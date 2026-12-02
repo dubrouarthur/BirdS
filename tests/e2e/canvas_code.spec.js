@@ -8,6 +8,7 @@
 const { chromium, devices } = require("playwright");
 const fs = require("fs");
 const path = require("path");
+const { chooseDownload, openReady, pickTheme, pickVersion, shownVersionLabel, versionCount } = require("./canvas-ui.js");
 
 const URL = process.env.BIRD_URL || "http://127.0.0.1:9252/";
 const SHOTS = process.env.SHOTS || path.join(__dirname, "shots");
@@ -44,9 +45,7 @@ async function more(page) {
 // a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it
 async function reopen(page) {
   if (!(await page.evaluate(() => matchMedia("(max-width: 1000px)").matches))) return;
-  if (await page.locator("#canvas:not([hidden])").count()) return;
-  const act = page.locator("#toasts .toast-action").last();
-  if (await act.count()) await act.click();
+  await openReady(page);
 }
 
 /** The preview frame shown (not one still loading behind it). */
@@ -194,23 +193,22 @@ async function run(name, options, { scheme = "light", security = true } = {}) {
   check(green === "rgb(13, 148, 136)", `the button is green in the preview (${green})`);
   const strip = await page.locator("#canvas .cv-changes").textContent();
   check(/v4/.test(strip) && /style\.css/.test(strip) && !/script\.js/.test(strip), `v4 changed style.css only: ${strip}`);
-  check((await page.locator("#canvas .cv-select option").count()) === 4, "four versions in the history");
+  check((await versionCount(page)) === 4, "four versions in the history");
   await more(page);
-  await page.locator("#canvas .cv-select").selectOption({ index: 0 });
+  await pickVersion(page, 0);
   frame = await shownFrame(page);
   const blue = await frame.evaluate(() => getComputedStyle(document.querySelector("button")).backgroundColor);
   check(blue === "rgb(30, 91, 216)", `v1 restored in the preview (${blue})`);
   await more(page);
-  await page.locator("#canvas .cv-select").selectOption({ index: 3 });
+  await pickVersion(page, 3);
   await shownFrame(page);
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(SHOTS, `code-v4-${tag}.png`) });
 
   // 6. the .zip of the files
   await more(page);
-  await page.locator('#canvas [data-k="download"]').click();
   const dl = page.waitForEvent("download");
-  await page.locator('#canvas [data-k="dl-zip"]').click();
+  await chooseDownload(page, "zip");
   const zipPath = await (await dl).path();
   const zip = fs.readFileSync(zipPath);
   check(
