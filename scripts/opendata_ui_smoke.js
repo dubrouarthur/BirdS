@@ -25,7 +25,7 @@ const CASES = {
   "about-en": { ask: "who made you?", sel: ".widget-entity", source: /Bird Models · press kit/, lang: "en", has: ["Bird Models", "Bird S 4B", "4 billion parameters"] },
   "no-about": { ask: "qui est le fondateur de Mistral ?", none: true },
   stats: { ask: "le chômage en France et en Allemagne depuis 2015", sel: ".od-chart-src", source: /Eurostat/ },
-  worldbank: { ask: "PIB de la France et du Japon depuis 2010", sel: ".od-chart-src", source: /Banque mondiale|World Bank/ },
+  worldbank: { ask: "PIB de la France et du Japon depuis 2010", sel: ".od-chart-src", source: /Banque mondiale|World Bank/, timeChips: true },
   insee: { ask: "population de Roubaix depuis 1968", sel: ".od-chart-src", source: /Insee|INSEE/ },
   tenders: { ask: "appels d'offres maintenance informatique", sel: ".widget-tenders", source: /BOAMP/, next: true },
   papers: { ask: "articles scientifiques sur les batteries sodium-ion", sel: ".widget-papers", source: /OpenAlex/, next: true },
@@ -52,7 +52,7 @@ const CASES = {
   // the widgets.js cards (tools pass 02/12/2026): source AND licence linked, the namesakes open their card in Bird
   company: { ask: "fiche entreprise Airbus", sel: ".widget-company", source: /Annuaire des entreprises/, chips: 2, has: ["Licence Ouverte 2.0", "Construction aéronautique et spatiale"] },
   fx: { ask: "convertis 250 euros en dollars", sel: ".widget-fx", source: /BCE/, next: true, has: ["réutilisation autorisée"] },
-  places: { ask: "restaurants près de la gare de Lyon", sel: ".widget-places", source: /OpenStreetMap/, chips: 2, has: ["ODbL"] },
+  places: { ask: "restaurants près de la gare de Lyon", sel: ".widget-places", source: /OpenStreetMap/, chips: 2, has: ["ODbL"], menu: true },
   images: { ask: "photos du Mont-Saint-Michel", sel: ".web-images", source: /CC BY 2\.0/, foot: ".web-image-list > li", chips: 2 },
 };
 const OD_CARDS = ".widget-calendar, .widget-entity, .widget-tenders, .widget-papers, .widget-commune, .od-chart-src";
@@ -135,6 +135,23 @@ async function run(browser, name, c, width, scheme) {
       check(/\.ics$/.test(dl.suggestedFilename()) && /^BEGIN:VCALENDAR/.test(ics) && c.ics.test(ics),
         `${label}: .ics export holds the card's days (${dl.suggestedFilename()})`);
     }
+    if (c.menu) {
+      // the « ⋯ » menu of a place behaves as a menu: Escape closes it (focus back on « ⋯ »), so does a click outside
+      const menu = card.locator(".place-menu").first();
+      await menu.locator("summary").click();
+      check(await menu.evaluate((e) => e.open), `${label}: « ⋯ » opens the place's menu`);
+      await page.keyboard.press("Escape");
+      check(await menu.evaluate((e) => !e.open && document.activeElement === e.querySelector("summary")),
+        `${label}: Escape closes the menu, focus back on « ⋯ »`);
+      await menu.locator("summary").click();
+      await page.waitForTimeout(150); // the toggle event is asynchronous
+      await page.mouse.click(4, 4);
+      check(await menu.evaluate((e) => !e.open), `${label}: a click outside closes the menu`);
+    }
+    if (c.timeChips) await page.waitForSelector(".chips-ghost", { state: "detached", timeout: 8000 }).catch(() => {});
+    if (c.timeChips)
+      check(!(await page.locator(".chips-row .mchip").allInnerTexts()).some((x) => /camembert|Trie par valeur/.test(x)),
+        `${label}: no pie nor sort by value under a series over time`);
     if (c.chips)
       check((await page.locator(".chips-row .mchip").count()) >= c.chips, `${label}: ${c.chips}+ next asks under the answer`);
     if (c.next && width === WIDE && scheme === "light") {

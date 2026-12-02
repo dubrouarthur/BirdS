@@ -93,3 +93,19 @@ fiche.
   `plot_ui_smoke.js` OK ; `tests/e2e/route.spec.js` (12 fiches, puces) OK après l'ajout du clic sur la fiche
   d'accueil ; `identifier.spec.js` (36) OK ; `brief.spec.js` (23) OK.
 - Poids statique : 2 617 905 → 2 639 878 octets (+22,0 ko bruts), plafond porté à 2 643 378.
+
+## Revue indépendante (02/12/2026)
+
+- **Camembert / tri sous une série temporelle** : le correctif ne couvrait que les puces de secours du client. Les
+  prochaines étapes de Bird (modèle, ou script de démo `nextsteps.DEMO["chart"]`) passaient encore : sous « PIB de la
+  France et du Japon depuis 2010 », la démo affichait « En camembert » et « Trie par valeur ». Garde-fou ajouté
+  (`followups.breaksTimeline`, appliqué aux étapes de Bird dans `chipItems`) ; avant 2 puces fautives, après 0.
+- **Mois** : `timeLike` acceptait tout mot commençant comme un mois (« Marseille », « Mayotte », « Decathlon ») ; la
+  liste est désormais celle des noms et abréviations réels.
+- **Menu « ⋯ » des lieux** : il ne se fermait ni par Échap ni par un clic à côté ni après une action ; il se ferme
+  maintenant dans les trois cas (focus rendu à « ⋯ » sur Échap). Vérifié dans `opendata_ui_smoke.js places`.
+- **« Trajet à pied de Le Havre »** : le départ suit la même contraction que l'arrivée (« du Havre », « des Halles »).
+- Tests : `node --test tests/js/*.mjs` 359/359 ; `followup_chips_replay` 0 violation ; `opendata_ui_smoke`
+  places / worldbank / company / fx / images aux 4 tailles et thèmes, tout passe.
+- Reste ouvert : sous un graphique de source publique, la démo n'offre plus aucune puce (le modèle en écrit en
+  ligne) ; `water.json` toujours à enregistrer ; URL des conditions BCE à vérifier hors bac à sable.

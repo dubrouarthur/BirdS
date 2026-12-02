@@ -613,8 +613,13 @@ export function placeRouteAsk(p, from) {
     : /^les\s/i.test(place) ? `aux ${place.slice(4)}`
     : /^le\s/i.test(place) ? `au ${place.slice(3)}`
     : `à ${place}`;
+  // « de Gare de Lyon », « du Havre », « des Halles »: never « de Le … »
+  const src = state.prefs.lang === "en" ? from
+    : /^les\s/i.test(from) ? `des ${from.slice(4)}`
+    : /^le\s/i.test(from) ? `du ${from.slice(3)}`
+    : `de ${from}`;
   const walk = !(Number(p.distance_m) > 2500);
-  return t(walk ? "places.ask.walk" : "places.ask.drive", { from, to });
+  return t(walk ? "places.ask.walk" : "places.ask.drive", { from: src, to });
 }
 
 /** One primary action per place (« Itinéraire »: Bird's own route card when the search had a centre, else the
@@ -648,21 +653,36 @@ function placeActions(p, from, { copy, site, tel }) {
     tel && h("a", { class: "widget-link", href: tel }, h("span", { text: t("places.call") })),
     ext(safeUrl(p.wiki || ""), "Wikipédia"),
   ].filter(Boolean);
-  return h(
-    "div",
-    { class: "place-actions place-actions-row" },
-    primary,
-    h(
-      "details",
-      { class: "place-menu" },
-      h(
-        "summary",
-        { class: "btn btn-ghost btn-small place-menu-btn", "aria-label": t("places.moreActions", { name: p.name }) },
-        icon("more"),
-      ),
-      h("div", { class: "place-menu-list" }, more),
-    ),
+  return h("div", { class: "place-actions place-actions-row" }, primary, placeMenu(p, more));
+}
+
+/** The « ⋯ » menu of a place: a <details> that behaves as a menu, closed by Escape (focus back on « ⋯ »), by a
+ * click or a tap outside it, and once one of its actions is used. */
+export function placeMenu(p, items) {
+  const summary = h(
+    "summary",
+    { class: "btn btn-ghost btn-small place-menu-btn", "aria-label": t("places.moreActions", { name: p.name }) },
+    icon("more"),
   );
+  const menu = h("details", { class: "place-menu" }, summary, h("div", { class: "place-menu-list" }, items));
+  const outside = (e) => {
+    if (!menu.contains(e.target)) menu.open = false;
+  };
+  menu.addEventListener("toggle", () => {
+    if (menu.open) document.addEventListener("pointerdown", outside, true);
+    else document.removeEventListener("pointerdown", outside, true);
+  });
+  menu.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !menu.open) return;
+    e.stopPropagation(); // the menu only: a full-screen map around it stays open
+    menu.open = false;
+    summary.focus();
+  });
+  // an action used (copied, opened in a new tab): the menu has done its job
+  menu.addEventListener("click", (e) => {
+    if (e.target?.closest?.(".place-menu-list a, .place-menu-list button")) menu.open = false;
+  });
+  return menu;
 }
 
 function placesTitle(w) {

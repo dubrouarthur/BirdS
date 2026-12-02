@@ -11,7 +11,7 @@ install();
 const { state } = await import("../../birds/web/static/core.js");
 const { mods } = await import("../../birds/web/static/lazy.js");
 const widgets = await import("../../birds/web/static/widgets.js");
-const { cardItems, chartOfSource, chipItems, suggestions, timeLike } = await import("../../birds/web/static/followups.js");
+const { breaksTimeline, cardItems, chartOfSource, chipItems, suggestions, timeLike } = await import("../../birds/web/static/followups.js");
 mods.widgets = widgets; // the cards' module, as lazy.js loads it before any card is drawn
 state.prefs.lang = "fr";
 
@@ -22,12 +22,32 @@ test("a series over time is never offered a pie nor a sort by value; categories 
   assert.ok(timeLike(["2026-06-02", "2026-11-24"]));
   assert.ok(timeLike(["janvier", "février", "mars"]));
   assert.ok(!timeLike(["Paris", "Lyon"]));
+  assert.ok(timeLike(["janv. 2026", "Sept 2026", "Aug", "décembre"]));
+  // categories that only start like a month are categories (they keep their pie and their sort)
+  assert.ok(!timeLike(["Marseille", "Mayotte"]));
+  assert.ok(!timeLike(["Decathlon", "Octave", "Mardi"]));
   const years = suggestions({ charts: [{ type: "line", rows: [["2010", 1], ["2011", 2], ["2012", 3]] }] });
   assert.ok(!labels(years).includes("En camembert"));
   assert.ok(!labels(years).includes("Trie par valeur"));
   assert.deepEqual(labels(years), ["Ajoute une série"]);
   const sales = suggestions({ charts: [{ type: "bar", rows: [["Nord", 120], ["Sud", 90], ["Est", 70]] }] });
   assert.deepEqual(labels(sales), ["En camembert", "Ajoute une série", "Trie par valeur"]);
+});
+
+test("Bird's own pie or sort under a series over time is dropped (model or demo script); categories keep it", () => {
+  const pie = { label: "En camembert", prompt: "Mets ce graphique en camembert." };
+  const sort = { label: "Trie par valeur", prompt: "Trie le graphique par valeur décroissante." };
+  const other = { label: "Ajoute l'Allemagne", prompt: "Ajoute l'Allemagne au graphique." };
+  const gdp = { type: "line", source: "data", data_source: { label: "Banque mondiale" },
+    rows: [["2010", 1], ["2011", 2], ["2025", 3]] };
+  assert.ok(breaksTimeline(pie, { charts: [gdp] }) && breaksTimeline(sort, { charts: [gdp] }));
+  assert.ok(!breaksTimeline(other, { charts: [gdp] }));
+  assert.deepEqual(labels(chipItems({ charts: [gdp], suggestions: [pie, sort, other] })), ["Ajoute l'Allemagne"]);
+  const en = { label: "As a pie chart", prompt: "Show this chart as a pie chart." };
+  const enSort = { label: "Sort by value", prompt: "Sort the chart by value, highest first." };
+  assert.deepEqual(chipItems({ charts: [gdp], suggestions: [en, enSort] }), []);
+  const sales = { type: "bar", rows: [["Nord", 120], ["Sud", 90], ["Est", 70]] };
+  assert.deepEqual(labels(chipItems({ charts: [sales], suggestions: [pie, sort] })), ["En camembert", "Trie par valeur", "Ajoute une série"]);
 });
 
 test("a chart of a public source (open data, markets, statistics) gets no generic chart chips", () => {
@@ -68,6 +88,11 @@ test("company, places, a source down and pictures get their own chips", () => {
   assert.equal(places[0].label, "Itinéraire vers le plus proche");
   assert.equal(places[0].prompt, "Trajet à pied de Gare de Lyon au Train Bleu (Place Louis-Armand)");
   assert.ok(labels(places).includes("La météo là-bas"));
+  // « du Havre », « des Halles », « aux Deux Magots »: never « de Le … », « à Les … »
+  const around = (from, name, d = 300) => chipItems({ widgets: [{ type: "places", mode: "near", center: { name: from },
+    places: [{ n: 1, name, distance_m: d }] }] })[0].prompt;
+  assert.equal(around("Le Havre", "Les Deux Magots"), "Trajet à pied du Havre aux Deux Magots");
+  assert.equal(around("Les Halles", "La Coupole", 4000), "Trajet en voiture des Halles à La Coupole");
   const down = chipItems({ widgets: [{ type: "unavailable", tool: "get_weather", ask: "météo à Lyon demain", summary: "x" }] });
   assert.deepEqual(down.map((c) => [c.label, c.prompt.replace(/\s/g, " ")]), [["Chercher sur le web", "Cherche sur le web : météo à Lyon demain"]]);
   assert.deepEqual(chipItems({ widgets: [{ type: "unavailable", tool: "web_search", ask: "x", summary: "y" }] }), []);

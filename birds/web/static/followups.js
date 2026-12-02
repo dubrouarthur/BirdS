@@ -47,7 +47,14 @@ export function firstPoint(text) {
 }
 
 const TIME_X = /^(?:\d{4}-\d{2}(?:-\d{2})?|(?:1[89]|20|21)\d{2}|(?:t|q)[1-4]\s+\d{4}|\d{4}\s*(?:t|q)[1-4])$/i;
-const MONTHS = /^(?:janv|févr|fevr|mars|avr|mai|juin|juil|août|aout|sept|oct|nov|déc|dec|jan|feb|mar|apr|may|jun|jul|aug|sep)[a-zé.]*\.?(?:\s+\d{4})?$/i;
+// a month's name, whole or cut (« janv. », « Sept », "Aug"), with its year or not: never a word that only starts
+// like one (« Marseille », « Mayotte », « Decathlon » are categories)
+const MONTHS = new RegExp(
+  "^(?:janv(?:ier)?|f[ée]vr?(?:ier)?|mars|avr(?:il)?|mai|juin|juil(?:let)?|ao[uû]t|sept(?:embre)?|oct(?:obre)?|" +
+    "nov(?:embre)?|d[ée]c(?:embre)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|" +
+    "sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?(?:\\s+\\d{4})?$",
+  "i",
+);
 
 /** Is a chart's x column time (ISO dates, months, years, quarters, month names)? Such a series keeps its order. */
 export function timeLike(xs) {
@@ -357,6 +364,16 @@ export function cleanSuggestions(items) {
   return out;
 }
 
+const RESHAPE = /\b(?:camembert|secteurs?|donut|pie)\b|\b(?:trie|trier|tri|sort|classe)\b.*\b(?:valeur|value|decroissant|highest)\b/;
+
+/** A next step that would break a series over time (a pie, a sort by value) under a chart whose x column is time:
+ * the known false step (written by the model or the demo script), never offered: a guard, not a choice. */
+export function breaksTimeline(item, answer) {
+  const chart = (answer?.charts || [])[0];
+  if (!chart || !timeLike((chart.rows || []).map((r) => r?.[0]))) return false;
+  return RESHAPE.test(` ${fold(item?.label)} ${fold(item?.prompt)} `);
+}
+
 /** The chips of an answer: Bird's own next steps first, then the widget chips (weather, map, draft…) to fill up
  * to three, without repeating a request. No regex cuts Bird's question into pieces any more. ``played``: the
  * request this answer replies to (a chip just clicked is never offered again under its own result). */
@@ -365,6 +382,7 @@ export function chipItems(answer, played = "") {
   const done = fold(played);
   const own = cleanSuggestions(answer.suggestions)
     .filter((x) => !done || fold(x.prompt) !== done)
+    .filter((x) => !breaksTimeline(x, answer))
     .map((x) => ({ ...x, kind: "next" }));
   // the card's own asks come first (2 when Bird wrote next steps too, so its voice keeps a place), then Bird's
   const items = cardItems(answer)
