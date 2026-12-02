@@ -110,6 +110,7 @@ import {
 } from "./local.js"; // Bird local (docs/LOCAL.md)
 import { foldersShown, loadFolders, renderFoldersChip } from "./folders.js"; // « Mon ordinateur · bêta »
 import { loadAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
+import "./delight.js"; // the bird lands when an answer is metered, the receipt's leaf sprouts, an Easter egg
 let planTimer = 0; // the plan card's countdown (Auto, high confidence)
 let teamDone = false; // a team finished while the tab was hidden: « ✓ » in the tab title
 // Mode Réflexion and the Settings reasoning switch say the same thing: the bird picked is the more precise choice,
