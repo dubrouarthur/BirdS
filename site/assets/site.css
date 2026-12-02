@@ -3166,3 +3166,49 @@ main > section:first-child {
     margin-top: 0.25rem;
   }
 }
+.cell-note {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.result .kpis-2 {
+  max-width: 52rem;
+}
+/* Téléphone, tableaux de chiffres : le nom de la ligne, puis ses valeurs sur une seule ligne. */
+@media (max-width: 639px) {
+  .rtable-num tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 1.1rem;
+    row-gap: 0.15rem;
+    padding: 0.6rem 0;
+  }
+  .rtable-num tbody th {
+    flex: 1 0 100%;
+    padding-bottom: 0.1rem;
+  }
+  .rtable-num td.n {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.35rem;
+  }
+  .rtable-num td.n::before {
+    display: inline;
+  }
+  .rtable-num .cell-note {
+    display: inline;
+    margin-left: 0.3rem;
+  }
+}
+@media (max-width: 479px) {
+  .kpis-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kpis-2 li + li {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding-left: 0;
+  }
+}

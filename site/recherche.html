@@ -40,11 +40,11 @@
   <div class="wrap">
     <p class="eyebrow">Recherche · Petits modèles</p>
     <h1 class="display" id="page-h">Rendre les petits modèles <em>capables</em>.</h1>
-    <p class="lede">Notre programme : montrer qu’un modèle de 4 milliards de paramètres, conçu avec son environnement d’exécution, fait le travail de bureau de façon fiable. Chaque résultat de cette page a son protocole, sa date, sa taille d’échantillon et ses limites.</p>
+    <p class="lede">Notre programme : montrer qu’un modèle de 4 milliards de paramètres, conçu avec son environnement d’exécution, fait le travail de bureau de façon fiable. Chaque résultat de cette page porte son protocole, sa date, sa taille d’échantillon et ses limites.</p>
     <p class="dated">Mis à jour le <time datetime="2026-12-02">2 décembre 2026</time> · Bird S 4B, conçu en France</p>
     <div class="abstract">
       <p class="abstract-k">Résumé</p>
-      <p>Nous étudions ce qu’un petit modèle peut accomplir quand il décide et que son harnais exécute et vérifie. Trois résultats, mesurés sur des jeux fixes. <strong>Le modèle décide mieux que des règles</strong> : quand Bird choisit les outils et que les règles écrites à la main ne servent que d’indices, l’exactitude du routage atteint 0,976 sur 334 cas, contre 0,949 pour les règles seules (<a href="#r-routage">§5.2</a>). <strong>Le modèle choisit, le moteur calcule</strong> : sur 8 questions fixes posées à un tableur, les analyses justes passent de 2/8 avec des règles à 6/8 quand Bird choisit l’analyse (<a href="#r-routage">§5.2</a>). <strong>Un petit modèle se compresse bien</strong> : à 8 bits, pour un ordinateur personnel, sa perplexité ne bouge que de +0,08 % ± 0,08 (<a href="#r-compression">§5.3</a>).</p>
+      <p>Nous étudions ce qu’un petit modèle peut accomplir quand il décide et que son harnais exécute et vérifie. Trois résultats, mesurés sur des jeux fixes. <strong>Le modèle décide, les règles conseillent</strong> : en mode hybride, où Bird choisit les outils et où les règles écrites à la main ne servent que d’indices et de garde-fous, le routage est au moins aussi exact que les règles seules (0,975 contre 0,972 sur 323 cas) et corrige leur point faible, les consignes portant sur un texte collé : 11/11 contre 3/11 (<a href="#r-routage">§5.2</a>). <strong>Le modèle choisit, le moteur calcule</strong> : sur 8 questions fixes posées à un tableur, les analyses justes passent de 2/8 avec des règles à 5/8 quand Bird choisit l’analyse, puis à 6/8 après des correctifs réglés sur ces questions (<a href="#r-routage">§5.2</a>). <strong>Bird se compresse bien</strong> : à 8 bits, pour un ordinateur personnel, sa perplexité ne bouge que de +0,08 % ± 0,08 (<a href="#r-compression">§5.3</a>).</p>
     </div>
     <ul class="toc"><li><a href="#questions">Questions</a></li><li><a href="#petits">Pourquoi petit</a></li><li><a href="#coconception">Co-conception</a></li><li><a href="#methode">Méthode</a></li><li><a href="#resultats">Résultats</a></li><li><a href="#limites">Questions ouvertes</a></li><li><a href="#journal">Notes de recherche</a></li><li><a href="#references">Références</a></li></ul>
   </div>
@@ -67,11 +67,11 @@
     <div class="chapter-body reveal"><h2 class="h2" id="petits-h">La taille n’est qu’un levier parmi d’autres.</h2>
       <p class="lit-k">Ce que montre la littérature</p>
       <ul class="list lit">
-        <li><strong>Les données comptent autant que les paramètres.</strong> La perte d’un modèle de langage suit des lois d’échelle régulières en taille, en données et en calcul<sup class="fn"><a href="#ref-1">1</a></sup>. À calcul égal, il faut faire croître taille et données dans la même proportion : un modèle de 70 milliards bien entraîné dépasse un modèle de 280 milliards<sup class="fn"><a href="#ref-2">2</a></sup>.</li>
+        <li><strong>Les données pèsent autant que la taille.</strong> La perte d’un modèle de langage suit des lois d’échelle régulières en taille, en données et en calcul<sup class="fn"><a href="#ref-1">1</a></sup>. Contrairement à ces premières estimations, qui privilégiaient la taille, il faut, à calcul égal, faire croître taille et données dans la même proportion : avec le même budget de calcul et environ 4 fois plus de données, un modèle de 70 milliards dépasse un modèle de 280 milliards sur un large éventail de tâches<sup class="fn"><a href="#ref-2">2</a></sup>.</li>
         <li><strong>Le coût d’usage favorise les petits modèles.</strong> Dès qu’un modèle sert beaucoup, l’optimum se déplace vers des modèles plus petits entraînés plus longtemps<sup class="fn"><a href="#ref-3">3</a></sup>.</li>
-        <li><strong>Un entraînement ciblé peut battre la taille.</strong> Un modèle de 1,3 milliard aligné sur les consignes a été préféré par des évaluateurs humains à un modèle de 175 milliards<sup class="fn"><a href="#ref-5">5</a></sup> ; des données de qualité « manuel scolaire » mènent un modèle de 1,3 milliard à 50,6 % sur HumanEval<sup class="fn"><a href="#ref-6">6</a></sup> ; distiller le raisonnement d’un grand modèle permet à de petits modèles spécialisés de dépasser un grand modèle sur les bancs étudiés<sup class="fn"><a href="#ref-4">4</a></sup><sup class="fn"><a href="#ref-7">7</a></sup>.</li>
-        <li><strong>Les outils et la recherche externalisent le savoir.</strong> Un modèle de 6,7 milliards qui apprend quand et comment appeler des outils est souvent compétitif avec des modèles bien plus grands<sup class="fn"><a href="#ref-8">8</a></sup> ; un modèle de 11 milliards adossé à la recherche documentaire dépasse de 3 points un modèle de 540 milliards, avec 50 fois moins de paramètres<sup class="fn"><a href="#ref-9">9</a></sup>.</li>
-        <li><strong>Les tâches agentiques se découpent en sous-tâches spécialisées</strong>, pour lesquelles des petits modèles suffisent et coûtent moins : c’est une prise de position récente, pas encore un résultat établi<sup class="fn"><a href="#ref-10">10</a></sup>. Mesurée à l’usage, l’énergie des modèles généralistes dépasse de plusieurs ordres de grandeur celle de systèmes dédiés à une tâche<sup class="fn"><a href="#ref-11">11</a></sup>.</li>
+        <li><strong>Un entraînement ciblé peut battre la taille.</strong> Un modèle de 1,3 milliard aligné sur les consignes a été préféré par des évaluateurs humains à un modèle de 175 milliards<sup class="fn"><a href="#ref-5">5</a></sup> ; des données de qualité « manuel scolaire », en partie synthétiques, mènent un modèle de 1,3 milliard à 50,6 % (pass@1) sur HumanEval<sup class="fn"><a href="#ref-6">6</a></sup> ; la distillation transfère le savoir d’un grand modèle, ou d’un ensemble de modèles, à un modèle unique<sup class="fn"><a href="#ref-4">4</a></sup>, et distiller le raisonnement d’un grand modèle permet à de petits modèles spécialisés de dépasser un grand modèle sur les bancs étudiés<sup class="fn"><a href="#ref-7">7</a></sup>.</li>
+        <li><strong>Les outils et la recherche externalisent le savoir.</strong> Un modèle de 6,7 milliards qui apprend quand et comment appeler des outils est souvent compétitif avec des modèles bien plus grands<sup class="fn"><a href="#ref-8">8</a></sup> ; en questions-réponses sur Natural Questions avec seulement 64 exemples, un modèle de 11 milliards adossé à la recherche documentaire dépasse de près de 3 points un modèle de 540 milliards, avec 50 fois moins de paramètres<sup class="fn"><a href="#ref-9">9</a></sup>.</li>
+        <li><strong>Les tâches agentiques se découpent en sous-tâches spécialisées</strong>, pour lesquelles des petits modèles suffisent et coûtent moins : c’est une prise de position récente, pas encore un résultat établi<sup class="fn"><a href="#ref-10">10</a></sup>. Mesurée à l’usage sur les tâches étudiées, l’énergie des modèles généralistes dépasse de plusieurs ordres de grandeur celle de systèmes dédiés à une tâche, même à nombre de paramètres égal<sup class="fn"><a href="#ref-11">11</a></sup>.</li>
       </ul>
       <p class="lit-k">Ce que nous en tirons</p>
       <p class="prose">Bird S 4B compte 4 milliards de paramètres, environ 100 fois moins qu’un grand modèle dense d’environ 400 milliards : en théorie, environ 100 fois moins de calcul par mot. Notre pari est de combiner les leviers ci-dessus dans un seul système : un entraînement ciblé sur les tâches réelles, des outils pour tout ce qui relève du savoir ou du calcul, et un harnais conçu pour les erreurs typiques d’un petit modèle. Petit, il s’installe où l’on veut, jusque sur un ordinateur personnel.</p>
@@ -103,8 +103,8 @@
       <ol class="principles">
         <li><h3 class="h3">Le modèle décide ; les règles conseillent.</h3><p>Les règles écrites à la main ne sont qu’indices, repli et veto contre des faux amis connus. <a href="#r-routage">§5.2</a></p></li>
         <li><h3 class="h3">Des arguments réparés, jamais crus sur parole.</h3><p>Un petit modèle écrit parfois une liste en texte ou un nombre entre guillemets : le harnais remet en forme, puis valide. <a href="#r-echecs">§5.5</a></p></li>
-        <li><h3 class="h3">Réfléchir avec un budget.</h3><p>Cinq niveaux de réflexion ; une réflexion qui dépasse son budget n’est pas jetée, le modèle répond à partir de ce qu’il a établi. <a href="#r-routage">§5.2</a></p></li>
-        <li><h3 class="h3">Rien n’est inventé à l’écran.</h3><p>Les modules viennent des résultats d’outils ou des données de la personne ; une réponse qui cite un chiffre introuvable est corrigée. <a href="#r-harnais">§5.4</a></p></li>
+        <li><h3 class="h3">Réfléchir avec un budget.</h3><p>Cinq niveaux de réflexion, choisis par le modèle (<a href="#r-routage">§5.2</a>) ; une réflexion qui dépasse son budget n’est pas jetée, le modèle répond à partir de ce qu’il a établi : mécanisme testé, pas encore déclenché sur nos jeux mesurés (<a href="#r-echecs">§5.5</a>).</p></li>
+        <li><h3 class="h3">Rien n’est inventé à l’écran.</h3><p>Les modules viennent des résultats d’outils ou des données de la personne. Dans une analyse de tableur, une réponse qui cite un chiffre introuvable dans le résultat est remplacée par la phrase exacte du harnais : 2 réponses sur 8 au premier passage réel (<a href="#r-routage">§5.2</a>).</p></li>
       </ol>
     </div>
   </div>
@@ -112,13 +112,13 @@
 <section class="section chapter-sec" id="methode" aria-labelledby="methode-h">
   <div class="wrap chapter">
     <p class="chapter-k"><span aria-hidden="true">04</span>Méthode</p>
-    <div class="chapter-body reveal"><h2 class="h2" id="methode-h">Mesurer avant de promettre.</h2><p class="prose">Chaque changement de prompt, de routage ou de modèle est mesuré avant et après, sur un jeu fixe, avec le même script. « Avant » est une version nommée du code ; les résultats bruts sont archivés. Un changement qui fait reculer une mesure ne part pas.</p>
+    <div class="chapter-body reveal"><h2 class="h2" id="methode-h">Mesurer avant de promettre.</h2><p class="prose">Chaque changement de prompt, de routage ou de modèle est mesuré avant et après, sur un jeu fixe, avec le même script. « Avant » est une version nommée du code ; les résultats bruts sont archivés. Un recul est mesuré, publié et mis au programme (<a href="#limites">§06</a>).</p>
       <figure class="table-fig">
         <div class="table-wrap" role="region" aria-labelledby="t-proto" tabindex="0">
           <table class="rtable">
             <thead><tr><th scope="col">Protocole</th><th scope="col">Ce qu’il mesure</th><th scope="col">Réglages</th></tr></thead>
             <tbody>
-              <tr><th scope="row">Réel</th><td data-label="Ce qu’il mesure">Bird S 4B lui-même, sur des demandes fixes</td><td data-label="Réglages">Température 0, graine fixe pour les tirages, un passage sauf mention</td></tr>
+              <tr><th scope="row">Réel</th><td data-label="Ce qu’il mesure">Bird S 4B lui-même, sur des demandes fixes</td><td data-label="Réglages">Décisions courtes (routage, niveau de réflexion, suites proposées) à température 0 ; réponses complètes aux réglages de l’application, échantillonnées dans l’évaluation du plan (§5.4). Graine fixe pour le tirage des exemples ; un passage sauf mention</td></tr>
               <tr><th scope="row">Modèle scripté</th><td data-label="Ce qu’il mesure">Le harnais seul, face à un modèle qui reproduit les erreurs connues d’un 4B</td><td data-label="Réglages">Même scénario avant et après ; aucun tirage</td></tr>
               <tr><th scope="row">Sans modèle</th><td data-label="Ce qu’il mesure">Ce que le harnais lance ou refuse : règles, repli, veto</td><td data-label="Réglages">Déterministe ; rejoué à chaque changement</td></tr>
             </tbody>
@@ -128,7 +128,7 @@
       </figure>
       <aside class="method" aria-labelledby="m-bench">
         <p class="method-k" id="m-bench">Garde-fou de non-régression</p>
-        <p><strong class="num">6 872 / 6 872</strong> cas du banc des déclenchements réussis le 2 décembre 2026 : 44 familles de modules, 1 146 demandes à servir et 5 726 à ne pas servir, dont des faux amis, en français et en anglais. Ce banc ne contient aucun modèle : il rejoue les décisions déterministes du harnais. Il a grandi avec les modules (3 613 cas le 29 novembre) et doit rester à 100 % à chaque changement. Comme il a servi à régler les règles, il les avantage : c’est un garde-fou, pas une mesure de capacité du modèle.</p>
+        <p><strong class="num">6 872 / 6 872</strong> cas du banc des déclenchements réussis le 2 décembre 2026, en français et en anglais : 44 jeux (familles de modules, variantes et 7 contrôles croisés), 1 146 cas à servir et 5 726 à ne pas servir. Parmi ces derniers, des faux amis, et 4 482 contrôles croisés qui reprennent les demandes d’autres familles. Ce banc ne contient aucun modèle : il rejoue les décisions déterministes du harnais. Il a grandi avec les modules (3 613 cas le 29 novembre) et doit rester à 100 % à chaque changement. Comme il a servi à régler les règles, il les avantage : c’est un garde-fou, pas une mesure de capacité du modèle.</p>
       </aside>
       <aside class="method" aria-labelledby="m-not">
         <p class="method-k" id="m-not">Ce que nous ne mesurons pas encore</p>
@@ -144,10 +144,10 @@
 
       <div class="result" id="r-modele">
         <h3 class="res-h"><span class="res-n">5.1</span>Le modèle : de v0 à v1</h3>
-        <p class="prose">Bird est spécialisé par entraînement sur les tâches du harnais. Entre v0 et v1, l’appel d’outils passe de 0,38 à 0,89 et la moyenne des 11 suites communes de 0,77 à 0,82. Quatre suites reculent : elles sont en tête de nos questions ouvertes.</p>
+        <p class="prose">Bird est spécialisé par entraînement sur les tâches du harnais. v1 corrige le recul de v0 sur l’appel d’outils (0,38 → 0,89) et porte la moyenne des 11 suites communes de 0,77 à 0,82. Cinq suites reculent, dont une en mode réflexion : elles sont en tête de nos questions ouvertes.</p>
         <figure class="table-fig">
           <div class="table-wrap" role="region" aria-labelledby="t-model" tabindex="0">
-            <table class="rtable">
+            <table class="rtable rtable-num">
               <thead><tr><th scope="col">Suite</th><th scope="col" class="n">Cas</th><th scope="col" class="n">v0</th><th scope="col" class="n">v1</th></tr></thead>
               <tbody>
                 <tr><th scope="row">Appel d’outils (BFCL)</th><td data-label="Cas" class="n">200</td><td data-label="v0" class="n">0,38</td><td data-label="v1" class="n"><strong>0,89</strong></td></tr>
@@ -167,33 +167,34 @@
               </tbody>
             </table>
           </div>
-          <figcaption id="t-model">Tableau 2. Banc d’essai interne, 1 369 cas, scores automatiques entre 0 et 1. Les suites en mode réflexion : appel d’outils 0,67 → 0,73, choix du bon outil 0,97 → 0,90, finance 0,31 → 0,33.</figcaption>
+          <figcaption id="t-model">Tableau 2. Banc d’essai interne, 1 369 cas, scores automatiques entre 0 et 1 ; résultats publiés le 28 novembre 2026 avec la fiche technique de v1. Les suites en mode réflexion : appel d’outils 0,67 → 0,73, choix du bon outil 0,97 → 0,90, finance 0,31 → 0,33.</figcaption>
         </figure>
-        <aside class="method" aria-label="Méthode du résultat 5.1"><p class="method-k">Méthode</p><dl class="method-dl"><div><dt>Jeu</dt><dd>14 suites, 1 369 cas fixes ; les jeux de test des bancs publics (BFCL, When2Call, PIAF, réponses ancrées, JSON) sont exclus de l’entraînement.</dd></div><div><dt>Score</dt><dd>Déterministe et grossier (forme d’un appel, présence d’un nombre, motifs de refus) : il ne remplace pas une relecture humaine.</dd></div><div><dt>Lecture</dt><dd>v0 avait perdu en appel d’outils ; v1 corrige ce recul avec des appels d’outils directs et parallèles dans les données. Les calculs exacts restent faibles pour un modèle seul : c’est pourquoi le harnais les recalcule (§5.2, §5.4).</dd></div></dl></aside>
+        <aside class="method" aria-label="Méthode du résultat 5.1"><p class="method-k">Méthode</p><dl class="method-dl"><div><dt>Jeu</dt><dd>14 suites, 1 369 cas fixes ; les jeux de test des bancs publics (BFCL, When2Call, PIAF, réponses ancrées, JSON) sont exclus de l’entraînement.</dd></div><div><dt>Score</dt><dd>Déterministe et grossier (forme d’un appel, présence d’un nombre, motifs de refus) : il ne remplace pas une relecture humaine.</dd></div><div><dt>Lecture</dt><dd>v0 avait perdu en appel d’outils ; v1 corrige ce recul avec des appels d’outils directs et parallèles dans les données. Les calculs exacts restent faibles pour un modèle seul : c’est pourquoi le harnais les recalcule (§5.2, §5.4). Ce tableau compare deux versions de Bird : il mesure les progrès de v1 sur v0, pas l’apport de la spécialisation elle-même.</dd></div></dl></aside>
       </div>
 
       <div class="result" id="r-routage">
         <h3 class="res-h"><span class="res-n">5.2</span>Le modèle décide</h3>
-        <p class="prose">Le routeur est un appel court où Bird choisit les modules dans un schéma imposé. Mesuré en réel sur les familles de modules du banc, le mode hybride, où le modèle décide et les règles n’ajoutent qu’un appel sûr ou un veto, dépasse le modèle seul et les règles seules.</p>
+        <p class="prose">Le routeur est un appel court où Bird choisit les modules dans un schéma imposé. Mesuré en réel sur les familles de modules du banc, le mode hybride, où le modèle décide et les règles n’ajoutent qu’un appel sûr, fait au moins aussi bien que les règles seules, et nettement mieux là où elles échouent.</p>
         <figure class="table-fig">
           <div class="table-wrap" role="region" aria-labelledby="t-route" tabindex="0">
-            <table class="rtable">
-              <thead><tr><th scope="col">Jeu</th><th scope="col" class="n">Cas</th><th scope="col" class="n">Modèle seul</th><th scope="col" class="n">Hybride</th><th scope="col" class="n">Règles seules</th></tr></thead>
+            <table class="rtable rtable-num">
+              <thead><tr><th scope="col">Jeu</th><th scope="col" class="n">Cas</th><th scope="col" class="n">Modèle validé</th><th scope="col" class="n">Hybride</th><th scope="col" class="n">Règles seules</th></tr></thead>
               <tbody>
-                <tr><th scope="row">Familles de modules</th><td data-label="Cas" class="n">334</td><td data-label="Modèle seul" class="n">0,967</td><td data-label="Hybride" class="n"><strong>0,976</strong></td><td data-label="Règles seules" class="n">0,949</td></tr>
-                <tr><th scope="row">Consigne sur un texte collé</th><td data-label="Cas" class="n">11</td><td data-label="Modèle seul" class="n">1,000</td><td data-label="Hybride" class="n"><strong>1,000</strong></td><td data-label="Règles seules" class="n">0,273</td></tr>
-                <tr><th scope="row">Décision « Mode Agent »</th><td data-label="Cas" class="n">25</td><td data-label="Modèle seul" class="n">0,640</td><td data-label="Hybride" class="n">—</td><td data-label="Règles seules" class="n">0,600</td></tr>
+                <tr><th scope="row">Familles de modules</th><td data-label="Cas" class="n">323</td><td data-label="Modèle validé" class="n">0,966</td><td data-label="Hybride" class="n"><strong>0,975</strong></td><td data-label="Règles seules" class="n">0,972</td></tr>
+                <tr><th scope="row">Consigne sur un texte collé</th><td data-label="Cas" class="n">11</td><td data-label="Modèle validé" class="n">0,545<span class="cell-note">1,000 avec le veto</span></td><td data-label="Hybride" class="n"><strong>1,000</strong></td><td data-label="Règles seules" class="n">0,273</td></tr>
+                <tr><th scope="row">Décision « Mode Agent », 3 jeux</th><td data-label="Cas" class="n">66</td><td data-label="Modèle validé" class="n">53/66</td><td data-label="Hybride" class="n">idem</td><td data-label="Règles seules" class="n">53/66</td></tr>
               </tbody>
             </table>
           </div>
-          <figcaption id="t-route">Tableau 3. Exactitude du routage, Bird S 4B en réel, 27 novembre 2026. Les trois bras sont notés sur le même appel.</figcaption>
+          <figcaption id="t-route">Tableau 3. Exactitude du routage, Bird S 4B en réel, 27 novembre 2026 : un passage de 400 appels ; le texte collé est rejoué le même jour après l’ajout de son veto, une règle écrite à la main. « Modèle validé » : la décision du modèle après validation par schéma, ancrage des arguments et veto contre les faux amis connus, sans appel ajouté par les règles. Modèle validé et hybride sont notés sur le même appel ; les règles seules n’appellent pas le modèle.</figcaption>
         </figure>
-        <p class="prose">Les erreurs du modèle et celles des règles tombent sur des cas différents : sur les 323 cas de la première mesure, le modèle a raison 18 fois là où les règles se trompent, l’inverse 19 fois. C’est la raison du mode hybride par défaut. Le modèle voit aussi ce que les règles ne voient pas : « il fera quel temps demain du côté de Strasbourg ? » est servi par la fiche météo ; sur 3 demandes de données publiques invisibles aux règles, 3 sont routées juste.</p>
+        <p class="prose">Faux déclenchements sur les 323 cas : 3 pour le modèle validé comme pour l’hybride, 2 pour les règles seules ; sur le texte collé, aucun pour l’hybride, 8 pour les règles. Pour le Mode Agent, modèle et règles font jeu égal sur des cas différents : le modèle dit oui trop souvent (12 faux positifs, dont 10 sur des demandes d’étude), les règles ne disent jamais oui à une demande d’étude. Cette décision est mesurée, mais ne pilote encore rien.</p>
+        <p class="prose">Les erreurs du modèle et celles des règles tombent sur des cas différents : sur les 389 cas d’une première mesure le même jour (familles de modules et décision Agent), le modèle a raison 18 fois là où les règles se trompent, l’inverse 19 fois. C’est la raison du mode hybride par défaut. Le modèle voit aussi ce que les règles ne voient pas : dans l’application, le 27 novembre, « il fera quel temps demain du côté de Strasbourg ? », invisible aux règles, est servi par la fiche météo (une observation, pas une mesure) ; le 28 novembre, en réel, 3 demandes de données publiques invisibles aux règles sur 3 sont routées juste.</p>
         <ul class="kpis kpis-2">
-          <li><span class="kpi-v num">2/8 → 6/8</span><span class="kpi-k">analyses de tableur justes quand Bird choisit l’analyse et que le moteur la calcule (réel, 28/11, 8 questions fixes)</span></li>
-          <li><span class="kpi-v num">7/8</span><span class="kpi-k">niveaux de réflexion bien choisis par le modèle (réel, 28/11, 8 demandes fixes)</span></li>
+          <li><span class="kpi-v num">2/8 → 5/8 → 6/8</span><span class="kpi-k">analyses de tableur justes : règles, puis Bird choisit l’analyse et le moteur la calcule, puis après correctifs réglés sur ces 8 questions (réel, 28/11)</span></li>
+          <li><span class="kpi-v num">7/8</span><span class="kpi-k">niveaux de réflexion bien choisis par le modèle (réel, 28/11, sur 8 des 12 demandes fixes)</span></li>
         </ul>
-        <aside class="method" aria-label="Méthode du résultat 5.2"><p class="method-k">Méthode</p><dl class="method-dl"><div><dt>Routage</dt><dd>15 exemples au plus par famille et par classe (à servir, à ne pas servir), graine 0, 400 appels (389 pour la décision « Mode Agent », même jour), sorties structurées ; JSON invalide : 0,3 %, repli sur les règles. Le banc a servi à régler les règles, ce qui les avantage ; un seul passage.</dd></div><div><dt>Analyse</dt><dd>8 questions fixes sur un même tableur, 25 générations, deux passages ; « avant » = les règles fixes. Les deux erreurs restantes donnent une analyse exacte mais moins précise que la demande, jamais un chiffre faux.</dd></div><div><dt>Réflexion</dt><dd>Choix du niveau sur 8 demandes fixes. Sur 8 calculs fixes, la justesse reste 7/8 avant et après : le choix automatique du niveau n’a pas changé les réponses de ce jeu.</dd></div></dl></aside>
+        <aside class="method" aria-label="Méthode du résultat 5.2"><p class="method-k">Méthode</p><dl class="method-dl"><div><dt>Routage</dt><dd>15 exemples au plus par famille et par classe (à servir, à ne pas servir), tirés avec la graine 0 ; 400 appels, sorties structurées ; JSON invalide : 0,3 %, repli sur les règles. Le banc a servi à régler les règles, ce qui les avantage ; la famille du texte collé est née d’une erreur connue des règles. Un seul passage, sans intervalle.</dd></div><div><dt>Analyse</dt><dd>8 des 14 questions fixes d’origine sur un même tableur ; les règles en réussissent 8/14 sur les 14, 2/8 sur ces 8. 25 générations, deux passages ; « avant » = les règles fixes. Le second passage suit des correctifs tirés du premier : il est réglé sur ce jeu. Les deux erreurs restantes donnent une analyse exacte mais moins précise que la demande, jamais un chiffre faux.</dd></div><div><dt>Réflexion</dt><dd>Choix du niveau sur 8 des 12 demandes fixes ; les 12 restent à mesurer. Sur 8 calculs fixes, la justesse reste 7/8 avant et après : le choix automatique du niveau n’a pas changé les réponses de ce jeu.</dd></div></dl></aside>
       </div>
 
       <div class="result" id="r-compression">
@@ -204,9 +205,9 @@
             <div><p class="comp-k">Mot suivant différent du modèle complet</p><ul class="bars"><li class="bar-row bird"><span class="bar-label">8 bits (Q8_0)</span><span class="track"><i class="fill bird w21"></i></span><span class="bar-val num">2,4 % ± 0,2</span></li><li class="bar-row bird"><span class="bar-label">5 bits (Q5_K_M)</span><span class="track"><i class="fill bird w58"></i></span><span class="bar-val num">6,5 % ± 0,3</span></li><li class="bar-row bird"><span class="bar-label">4 bits (Q4_K_M)</span><span class="track"><i class="fill bird w100"></i></span><span class="bar-val num">11,3 % ± 0,4</span></li></ul></div>
             <div><p class="comp-k">Perplexité en plus</p><ul class="bars"><li class="bar-row bird"><span class="bar-label">8 bits (Q8_0)</span><span class="track"><i class="fill bird w6"></i></span><span class="bar-val num">+0,08 % ± 0,08</span></li><li class="bar-row bird"><span class="bar-label">5 bits (Q5_K_M)</span><span class="track"><i class="fill bird w58"></i></span><span class="bar-val num">+0,82 % ± 0,24</span></li><li class="bar-row bird"><span class="bar-label">4 bits (Q4_K_M)</span><span class="track"><i class="fill bird w100"></i></span><span class="bar-val num">+1,41 % ± 0,36</span></li></ul></div>
           </div>
-          <figcaption>Figure 2. Écart au modèle complet selon la compression (plus court = plus fidèle). Divergence KL moyenne : 0,0013, 0,0117 et 0,0293. Mesuré le 28 novembre 2026.</figcaption>
+          <figcaption>Figure 2. Écart au modèle complet selon la compression (plus court = plus fidèle ; dans chaque panneau, les barres sont à l’échelle de la version 4 bits). Divergence KL moyenne : 0,0013, 0,0117 et 0,0293. Mesuré le 28 novembre 2026.</figcaption>
         </figure>
-        <aside class="method" aria-label="Méthode du résultat 5.3"><p class="method-k">Méthode</p><dl class="method-dl"><div><dt>Jeu</dt><dd>24 blocs de 512 jetons d’un texte français fixe, même moteur d’inférence pour toutes les versions ; référence : le modèle en pleine précision.</dd></div><div><dt>Mesures</dt><dd>Accord sur le mot le plus probable (accord top-1), divergence KL moyenne entre distributions, rapport de perplexité ; ± = incertitude statistique calculée sur les 24 blocs. Les versions 5 et 4 bits sont calibrées sur un autre texte français.</dd></div><div><dt>Limite</dt><dd>Fidélité au modèle complet, pas qualité des réponses : celle-ci est vérifiée à part sur des tâches (mail, extraction JSON, appel d’outil).</dd></div></dl></aside>
+        <aside class="method" aria-label="Méthode du résultat 5.3"><p class="method-k">Méthode</p><dl class="method-dl"><div><dt>Jeu</dt><dd>24 blocs de 512 jetons d’un texte français fixe, même moteur d’inférence pour toutes les versions ; référence : le modèle en pleine précision.</dd></div><div><dt>Mesures</dt><dd>Accord sur le mot le plus probable (accord top-1), divergence KL moyenne entre distributions, rapport de perplexité ; ± = incertitude statistique calculée sur les 24 blocs. Les versions 5 et 4 bits sont calibrées sur un autre texte français.</dd></div><div><dt>Limite</dt><dd>Fidélité au modèle complet, pas qualité des réponses. Celle-ci est vérifiée à part sur la version 4 bits, une tâche de chaque type (mail, extraction JSON, appel d’outil) : un contrôle, pas une mesure.</dd></div></dl></aside>
       </div>
 
       <div class="result" id="r-harnais">
@@ -217,24 +218,25 @@
             <table class="rtable">
               <thead><tr><th scope="col">Changement</th><th scope="col">Mesure</th><th scope="col" class="n">Avant → après</th><th scope="col">Protocole</th></tr></thead>
               <tbody>
-                <tr><th scope="row">Plan de tâche et vérification finale</th><td data-label="Mesure">Scénarios à plusieurs étapes menés au bout</td><td data-label="Avant → après" class="n">20/52 → 52/52</td><td data-label="Protocole">Scripté, 28/11</td></tr>
+                <tr><th scope="row">Plan de tâche et vérification finale</th><td data-label="Mesure">Scénarios à plusieurs étapes menés au bout</td><td data-label="Avant → après" class="n">20/52 → 52/52</td><td data-label="Protocole">Scripté, avant le 27/11</td></tr>
                 <tr><th scope="row">Même plan, modèle réel</th><td data-label="Mesure">Tâches réussies (12 tâches fixes)</td><td data-label="Avant → après" class="n">5/12 → 7/12</td><td data-label="Protocole">Réel, 27/11, un passage</td></tr>
-                <tr><th scope="row">Mises en page des présentations</th><td data-label="Mesure">Mises en page distinctes par présentation (6 demandes)</td><td data-label="Avant → après" class="n">3,5 → 6,2</td><td data-label="Protocole">Réel, 28/11</td></tr>
-                <tr><th scope="row">Suites proposées</th><td data-label="Mesure">Part des suites proposées irréprochables (20 réponses, puces relues à la main)</td><td data-label="Avant → après" class="n">0,62 → 0,86</td><td data-label="Protocole">Réel, 28/11</td></tr>
+                <tr><th scope="row">Présentations au canevas</th><td data-label="Mesure">Présentations créées (6 demandes fixes)</td><td data-label="Avant → après" class="n">2/6 → 5/6</td><td data-label="Protocole">Réel, 28/11, passage final après 2 passages intermédiaires</td></tr>
+                <tr><th scope="row">Mises en page des présentations</th><td data-label="Mesure">Mises en page distinctes par présentation, sur les 2 présentations créées avant comme après</td><td data-label="Avant → après" class="n">3,5 → 6,5</td><td data-label="Protocole">Réel, 28/11, même passage</td></tr>
+                <tr><th scope="row">Suites proposées</th><td data-label="Mesure">Part des suites proposées irréprochables (20 réponses, puces relues à la main) : version livrée, ancienne invite avec la validation actuelle, nouvelle invite</td><td data-label="Avant → après" class="n">0,62 → 0,78 → 0,86</td><td data-label="Protocole">Réel, 28/11 ; nouvelle invite réglée sur ces 20 réponses</td></tr>
                 <tr><th scope="row">Pertinence des sources</th><td data-label="Mesure">Pages hors sujet retenues en recherche approfondie</td><td data-label="Avant → après" class="n">7/9 → 0/9</td><td data-label="Protocole">Scripté, 29/11</td></tr>
                 <tr><th scope="row">Suivis d’un livrable ouvert</th><td data-label="Mesure">Suivis bien routés (62 suivis FR/EN)</td><td data-label="Avant → après" class="n">43/62 → 62/62</td><td data-label="Protocole">Sans modèle, 29/11</td></tr>
                 <tr><th scope="row">Réponse coupée par la longueur</th><td data-label="Mesure">Fichiers tronqués fusionnés (6 cas)</td><td data-label="Avant → après" class="n">3 → 0</td><td data-label="Protocole">Scripté, 30/11</td></tr>
               </tbody>
             </table>
           </div>
-          <figcaption id="t-harness">Tableau 4. Avant = la version nommée du code juste avant le changement, même jeu et même script.</figcaption>
+          <figcaption id="t-harness">Tableau 4. Avant = la version nommée du code juste avant le changement, même jeu et même script ; les suites proposées ont trois bras, du code livré à la nouvelle invite.</figcaption>
         </figure>
-        <aside class="method" aria-label="Méthode du résultat 5.4"><p class="method-k">Méthode</p><dl class="method-dl"><div><dt>Scripté</dt><dd>Un modèle de remplacement reproduit les erreurs connues d’un 4B et réagit à ce que le harnais lui rend. La suite de scénarios a été écrite en même temps que les correctifs : elle mesure les modes d’échec connus.</dd></div><div><dt>Réel</dt><dd>Un passage par tâche, modèle échantillonné : l’écart de 5/12 à 7/12 tient en partie du tirage. Contrôles réussis : 51/62 → 54/62. Sur les pages sur le sujet, rien n’est perdu : 8/9 retenues avant comme après.</dd></div><div><dt>Coût</dt><dd>La vérification ajoute un rappel seulement quand il manque quelque chose : 2,38 → 2,65 générations en moyenne, les demandes ordinaires restent à 1,33.</dd></div></dl></aside>
+        <aside class="method" aria-label="Méthode du résultat 5.4"><p class="method-k">Méthode</p><dl class="method-dl"><div><dt>Scripté</dt><dd>Un modèle de remplacement reproduit les erreurs connues d’un 4B et réagit à ce que le harnais lui rend. La suite de scénarios a été écrite en même temps que les correctifs : elle mesure les modes d’échec connus. Sur la pertinence des sources, rien n’est perdu : 8/9 pages sur le sujet retenues avant comme après.</dd></div><div><dt>Réel</dt><dd>Un passage par tâche, modèle échantillonné : l’écart de 5/12 à 7/12 tient en partie du tirage. Contrôles réussis : 51/62 → 54/62. Présentations : 6,2 mises en page en moyenne sur les 5 créées après, contre 3,5 sur les 2 créées avant.</dd></div><div><dt>Coût</dt><dd>La vérification ajoute un rappel seulement quand il manque quelque chose : 2,38 → 2,65 générations en moyenne, les demandes ordinaires restent à 1,33.</dd></div></dl></aside>
       </div>
 
       <div class="result" id="r-echecs">
         <h3 class="res-h"><span class="res-n">5.5</span>Les erreurs typiques d’un petit modèle, et leur réparation</h3>
-        <p class="prose">Un modèle de 4 milliards de paramètres se trompe souvent sur la forme plutôt que sur le fond. Nous avons relevé ces formes sur le modèle réel et les traitons en code, avant la validation par schéma, qui reste la même.</p>
+        <p class="prose">Un modèle de 4 milliards de paramètres se trompe souvent sur la forme plutôt que sur le fond. Nous avons relevé ces formes sur le modèle réel ou dans nos données d’entraînement, et les traitons en code, avant la validation par schéma, qui reste la même.</p>
         <figure class="table-fig">
           <div class="table-wrap" role="region" aria-labelledby="t-fail" tabindex="0">
             <table class="rtable">
@@ -250,7 +252,7 @@
               </tbody>
             </table>
           </div>
-          <figcaption id="t-fail">Tableau 5. Un argument qui reste faux après réparation est refusé, avec un message qui dit quoi corriger. Exemple réel : une présentation dont les diapositives arrivaient en texte JSON tronqué n’était pas créée ; elle l’est depuis.</figcaption>
+          <figcaption id="t-fail">Tableau 5. Un argument qui reste faux après réparation est refusé, avec un message qui dit quoi corriger. Exemple réel (22 novembre 2026) : une présentation dont les diapositives arrivaient en texte JSON tronqué n’était pas créée ; elle l’est depuis. Ce sont des mécanismes testés ; la reprise après dépassement de budget n’a pas encore été déclenchée sur nos jeux mesurés.</figcaption>
         </figure>
       </div>
     </div>
@@ -262,12 +264,12 @@
     <div class="chapter-body reveal"><h2 class="h2" id="limites-h">Notre programme de travail.</h2><p class="prose">Une page de recherche dit aussi ce qui reste à établir. Voici les questions que nous traitons maintenant.</p>
       <ul class="list lit">
         <li><strong>Généraliser.</strong> Mesurer le routeur en réel sur des tournures jamais vues, tenues à l’écart de l’entraînement.</li>
-        <li><strong>Décider du Mode Agent.</strong> La décision de lancer une petite équipe d’agents atteint 0,640 : elle est mesurée, mais ne pilote encore rien.</li>
-        <li><strong>Ne garder que les gains.</strong> Ramener au niveau de v0 les quatre suites qui ont reculé en v1, à commencer par l’appel d’outil inutile (0,97 → 0,85).</li>
+        <li><strong>Décider du Mode Agent.</strong> Sur la décision de lancer une petite équipe d’agents, modèle et règles font jeu égal (53/66) ; le modèle dit oui trop souvent. La décision est mesurée, mais ne pilote encore rien.</li>
+        <li><strong>Ne garder que les gains.</strong> Ramener au niveau de v0 les cinq suites qui ont reculé en v1, à commencer par l’appel d’outil inutile (0,97 → 0,85).</li>
         <li><strong>Valider en réel.</strong> Confirmer sur le modèle réel les résultats obtenus avec un modèle scripté ou sans modèle (§5.4), avec plusieurs passages.</li>
         <li><strong>Apprendre nativement les modules.</strong> Passer des sorties structurées à l’appel de fonctions natif, appris par entraînement.</li>
       </ul>
-      <aside class="method" aria-labelledby="m-valid"><p class="method-k" id="m-valid">Menaces sur la validité</p><ul class="method-list"><li>Bancs et règles réglés ensemble : le banc des déclenchements avantage les règles.</li><li>Petits échantillons : 8 à 62 cas pour plusieurs mesures ; les tailles sont données à chaque ligne.</li><li>Un seul passage pour plusieurs mesures réelles : un écart de quelques cas peut tenir du tirage.</li></ul></aside>
+      <aside class="method" aria-labelledby="m-valid"><p class="method-k" id="m-valid">Menaces sur la validité</p><ul class="method-list"><li>Bancs et règles réglés ensemble : le banc des déclenchements avantage les règles.</li><li>Petits échantillons : 3 à 62 cas pour plusieurs mesures ; les tailles sont données à chaque ligne.</li><li>Réglage sur le jeu de mesure : les analyses de tableur (6/8) et les suites proposées (0,86) suivent des correctifs tirés du même jeu ; la valeur d’avant réglage est donnée à côté.</li><li>Des jeux nés d’erreurs connues : la famille du texte collé a été créée à partir d’un échec connu des règles.</li><li>Un seul passage pour plusieurs mesures réelles : un écart de quelques cas peut tenir du tirage.</li></ul></aside>
     </div>
   </div>
 </section>
@@ -276,12 +278,12 @@
     <p class="chapter-k"><span aria-hidden="true">07</span>Notes de recherche</p>
     <div class="chapter-body reveal"><h2 class="h2" id="journal-h">Le carnet, daté.</h2>
       <ol class="journal">
-        <li><time datetime="2026-11-27">27 nov. 2026</time><div><h3 class="h3">Le modèle pilote le routage.</h3><p>Hybride 0,976 sur 334 cas ; texte collé 0,273 → 1,000.</p></div></li>
+        <li><time datetime="2026-11-27">27 nov. 2026</time><div><h3 class="h3">Le modèle pilote le routage.</h3><p>Hybride 0,975 sur 323 cas de modules (règles 0,972) ; texte collé : 11/11 contre 3/11 pour les règles.</p></div></li>
         <li><time datetime="2026-11-28">28 nov. 2026</time><div><h3 class="h3">Compression pour l’ordinateur personnel.</h3><p>Trois versions mesurées contre le modèle complet ; 8 bits : +0,08 % de perplexité.</p></div></li>
-        <li><time datetime="2026-11-28">28 nov. 2026</time><div><h3 class="h3">Le modèle choisit l’analyse, le moteur calcule.</h3><p>Analyses de tableur justes : 2/8 → 6/8.</p></div></li>
+        <li><time datetime="2026-11-28">28 nov. 2026</time><div><h3 class="h3">Le modèle choisit l’analyse, le moteur calcule.</h3><p>Analyses de tableur justes : 2/8 → 5/8, puis 6/8 après correctifs.</p></div></li>
         <li><time datetime="2026-11-29">29 nov. 2026</time><div><h3 class="h3">Suivis d’un livrable et sources hors sujet.</h3><p>Suivis bien routés 43/62 → 62/62 ; pages hors sujet retenues 7/9 → 0/9.</p></div></li>
         <li><time datetime="2026-11-30">30 nov. 2026</time><div><h3 class="h3">Réponses coupées, code intact.</h3><p>Fichiers tronqués fusionnés : 3 → 0.</p></div></li>
-        <li><time datetime="2026-12-02">2 déc. 2026</time><div><h3 class="h3">Banc des déclenchements étendu.</h3><p>6 872 cas, 44 familles, 100 % réussis.</p></div></li>
+        <li><time datetime="2026-12-02">2 déc. 2026</time><div><h3 class="h3">Banc des déclenchements étendu.</h3><p>6 872 cas, 44 jeux, 100 % réussis.</p></div></li>
       </ol>
     </div>
   </div>
@@ -340,7 +342,7 @@
       </div>
     </div>
     <div class="footer-bar">
-      <div class="weight"><p class="weight-fig"><span class="weight-lead">Cette page pèse</span> <strong class="weight-num">185&nbsp;Ko</strong></p><p class="weight-note">Mesuré : images comprises, 8 requêtes. Aucun traceur, aucune police externe, aucun cookie.</p></div>
+      <div class="weight"><p class="weight-fig"><span class="weight-lead">Cette page pèse</span> <strong class="weight-num">191&nbsp;Ko</strong></p><p class="weight-note">Mesuré : images comprises, 8 requêtes. Aucun traceur, aucune police externe, aucun cookie.</p></div>
       <div class="prefs" role="group" aria-label="Préférences"><p class="langs"><span class="visually-hidden">Langue : </span><a href="/recherche" hreflang="fr" lang="fr" aria-current="true">FR</a><span aria-hidden="true"> / </span><a href="/en/research" hreflang="en" lang="en">EN</a></p><button class="theme-btn" type="button" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Thème sombre</span></button></div>
     </div>
   </div>
