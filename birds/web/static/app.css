@@ -1,31 +1,75 @@
-/* Bird — system fonts only, no external resource.
+/* Bird — self-hosted brand type (DM Sans, Plus Jakarta Sans; static/type/), no external resource.
    Logical properties throughout (inline/block), so the layout mirrors correctly in RTL. */
 
-/* Brand: navy ink + one blue accent, on calm paper. Blue is for interaction (links, focus, active states);
+/* Brand (design system, 02/12/2026): obsidian ink + one cobalt accent on a light gallery canvas (#FAFAFC), 1px
+   hairlines, 12px cards, no heavy shadow; dark = obsidian (#0D0D10) with an icy azure accent. Blue is for interaction (links, focus, active states);
    the restrained green is kept ONLY as the semantic colour of the footprint (leaf, receipt, eco charts). */
+/* Brand type (design system): DM Sans for text, Plus Jakarta Sans for display; self-hosted variable woff2
+   (static/type/, SIL OFL 1.1), latin + latin-ext only, swapped in when ready. */
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("type/dm-sans-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("type/dm-sans-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "DM Sans";
+  font-style: italic;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("type/dm-sans-latin-wght-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("type/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("type/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 :root {
-  --scroll-shade: rgba(11, 27, 63, 0.18);
-  --bg: #f6f5f0;
-  --surface: #fdfcf9;
-  --surface-2: #eceae2;
-  --side: #f0eee7;
-  --ink: #121a2e;
-  --ink-2: #39435c;
-  --muted: #586078;
-  --line: #dddbd1;
-  --line-strong: #bcbab0;
-  --control-line: #80848f; /* resting borders of form controls: 3:1 against the page */
-  --brand: #0b1b3f;
-  --brand-sub: #1e5bd8;
-  --accent: #1e5bd8;
-  --accent-strong: #174bb5;
+  --scroll-shade: rgba(13, 13, 16, 0.14);
+  --bg: #fafafc;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --side: #f4f4f6;
+  --ink: #0d0d10;
+  --ink-2: #3f3f46;
+  --muted: #52525b;
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --control-line: #85858f; /* resting borders of form controls: 3:1 against the page */
+  --brand: #0d0d10;
+  --brand-sub: #1d4ed8;
+  --accent: #1d4ed8;
+  --accent-strong: #1e40af;
   --accent-ink: #ffffff;
-  --accent-soft: #e2e9f8;
-  --link: #1a50c4;
-  --primary: #0b1b3f;
-  --primary-hover: #17306b;
+  --accent-soft: #eaf0fd;
+  --link: #1d4ed8;
+  --primary: #0d0d10;
+  --primary-hover: #27272a;
   --primary-ink: #ffffff;
-  --user-bg: #e6e9f1;
+  --user-bg: #f0f0f3;
   --eco: #2c6a4f;
   --eco-soft: #dde9dc;
   --warn-ink: #734700;
@@ -59,21 +103,24 @@
   --ck-part: #e6efe8;
   --ck-night: #e3e3ea;
   --ck-band: #12764a;
-  --shadow: 0 1px 2px rgb(18 26 46 / 0.05), 0 8px 24px -12px rgb(18 26 46 / 0.18);
-  --shadow-lg: 0 2px 6px rgb(18 26 46 / 0.06), 0 24px 48px -20px rgb(18 26 46 / 0.3);
-  --backdrop: rgb(11 27 63 / 0.4);
+  --shadow: 0 1px 2px rgb(13 13 16 / 0.04), 0 4px 16px -8px rgb(13 13 16 / 0.1);
+  --shadow-lg: 0 1px 3px rgb(13 13 16 / 0.05), 0 16px 40px -20px rgb(13 13 16 / 0.2);
+  --backdrop: rgb(13 13 16 / 0.36);
 
   --sans:
-    system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans",
-    Arial, sans-serif;
+    "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+    "Noto Sans", Arial, sans-serif;
+  --display:
+    "Plus Jakarta Sans", "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto,
+    sans-serif;
   --serif:
     "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia,
     "Times New Roman", serif;
   --mono:
     ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono", Menlo, Consolas,
     "Liberation Mono", monospace;
-  --radius: 14px;
-  --radius-s: 9px;
+  --radius: 12px;
+  --radius-s: 8px;
   --col: 46rem;
   --gutter: 20px;
   --side-w: 17.5rem;
@@ -86,27 +133,27 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --scroll-shade: rgba(0, 0, 0, 0.6);
-    --bg: #0b1220;
-    --surface: #111a2c;
-    --surface-2: #1b2640;
-    --side: #080e1a;
-    --ink: #e9edf5;
-    --ink-2: #c5cddd;
-    --muted: #9ba6bc;
-    --line: #202b43;
-    --line-strong: #3a4763;
-    --control-line: #64739a;
-    --brand: #f2f4f8;
-    --brand-sub: #8fb3ff;
-    --accent: #8fb3ff;
-    --accent-strong: #b0c9ff;
-    --accent-ink: #0b1220;
-    --accent-soft: #17274b;
-    --link: #8fb3ff;
-    --primary: #e9edf5;
-    --primary-hover: #ffffff;
-    --primary-ink: #0b1220;
-    --user-bg: #1a2540;
+    --bg: #0d0d10;
+    --surface: #141418;
+    --surface-2: #1c1c21;
+    --side: #0a0a0c;
+    --ink: #f4f4f5;
+    --ink-2: #d4d4d8;
+    --muted: #a1a1aa;
+    --line: #27272a;
+    --line-strong: #3f3f46;
+    --control-line: #71717a;
+    --brand: #ffffff;
+    --brand-sub: #93c5fd;
+    --accent: #93c5fd;
+    --accent-strong: #bfdbfe;
+    --accent-ink: #0d0d10;
+    --accent-soft: #172036;
+    --link: #93c5fd;
+    --primary: #ffffff;
+    --primary-hover: #e4e4e7;
+    --primary-ink: #0d0d10;
+    --user-bg: #1c1c21;
     --eco: #8fd0a9;
     --eco-soft: #173226;
     --warn-ink: #f0c56d;
@@ -138,35 +185,35 @@
     --ck-part: #193628;
     --ck-night: #141c2e;
     --ck-band: #5fd3a0;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -12px rgb(0 0 0 / 0.6);
-    --shadow-lg: 0 2px 6px rgb(0 0 0 / 0.4), 0 28px 56px -20px rgb(0 0 0 / 0.8);
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px -10px rgb(0 0 0 / 0.5);
+    --shadow-lg: 0 2px 6px rgb(0 0 0 / 0.35), 0 20px 44px -20px rgb(0 0 0 / 0.7);
     --backdrop: rgb(0 0 0 / 0.6);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --scroll-shade: rgba(0, 0, 0, 0.6);
-  --bg: #0b1220;
-  --surface: #111a2c;
-  --surface-2: #1b2640;
-  --side: #080e1a;
-  --ink: #e9edf5;
-  --ink-2: #c5cddd;
-  --muted: #9ba6bc;
-  --line: #202b43;
-  --line-strong: #3a4763;
-  --control-line: #64739a;
-  --brand: #f2f4f8;
-  --brand-sub: #8fb3ff;
-  --accent: #8fb3ff;
-  --accent-strong: #b0c9ff;
-  --accent-ink: #0b1220;
-  --accent-soft: #17274b;
-  --link: #8fb3ff;
-  --primary: #e9edf5;
-  --primary-hover: #ffffff;
-  --primary-ink: #0b1220;
-  --user-bg: #1a2540;
+  --bg: #0d0d10;
+  --surface: #141418;
+  --surface-2: #1c1c21;
+  --side: #0a0a0c;
+  --ink: #f4f4f5;
+  --ink-2: #d4d4d8;
+  --muted: #a1a1aa;
+  --line: #27272a;
+  --line-strong: #3f3f46;
+  --control-line: #71717a;
+  --brand: #ffffff;
+  --brand-sub: #93c5fd;
+  --accent: #93c5fd;
+  --accent-strong: #bfdbfe;
+  --accent-ink: #0d0d10;
+  --accent-soft: #172036;
+  --link: #93c5fd;
+  --primary: #ffffff;
+  --primary-hover: #e4e4e7;
+  --primary-ink: #0d0d10;
+  --user-bg: #1c1c21;
   --eco: #8fd0a9;
   --eco-soft: #173226;
   --warn-ink: #f0c56d;
@@ -198,8 +245,8 @@
   --ck-part: #193628;
   --ck-night: #141c2e;
   --ck-band: #5fd3a0;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 10px 28px -12px rgb(0 0 0 / 0.6);
-  --shadow-lg: 0 2px 6px rgb(0 0 0 / 0.4), 0 28px 56px -20px rgb(0 0 0 / 0.8);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px -10px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 2px 6px rgb(0 0 0 / 0.35), 0 20px 44px -20px rgb(0 0 0 / 0.7);
   --backdrop: rgb(0 0 0 / 0.6);
   color-scheme: dark;
 }
@@ -331,7 +378,7 @@ a {
   stroke: none;
 }
 .mark {
-  inline-size: 32px;
+  inline-size: 28px;
   block-size: 28px;
   flex: none;
 }
@@ -925,8 +972,8 @@ html[data-side="closed"] body:not(.side-open) .side {
 }
 /* the bird mark next to « Bird »; its wings beat gently while an answer is being prepared */
 .byline-mark {
-  inline-size: 22px;
-  block-size: 19px;
+  inline-size: 20px;
+  block-size: 20px;
   flex: none;
   fill: var(--ink);
   overflow: visible;
@@ -7747,12 +7794,13 @@ ol.a4-list > li::before {
 
 /* type: one heavy sans for titles; the serif italic is kept for the accent word only */
 .top-title {
-  font: 650 0.98rem/1.3 var(--sans);
-  letter-spacing: -0.01em;
+  font: 600 0.98rem/1.3 var(--display);
+  letter-spacing: -0.015em;
 }
 .page-title {
-  font: 800 clamp(1.75rem, 4.6vw, 2.35rem) / 1.08 var(--sans);
-  letter-spacing: -0.04em;
+  font: 700 clamp(1.75rem, 4.6vw, 2.35rem) / 1.08 var(--display);
+  letter-spacing: -0.03em;
+  text-wrap: balance;
   color: var(--brand);
 }
 .page-lead {
@@ -7761,24 +7809,25 @@ ol.a4-list > li::before {
 .panel h3:not(.eyebrow),
 .modal h2,
 .byline-name {
-  font-family: var(--sans);
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-family: var(--display);
+  font-weight: 650;
+  letter-spacing: -0.02em;
 }
 .panel {
-  border-radius: 18px;
+  border-radius: 12px;
 }
 .stat-hero .stat-value {
-  font: 800 2.6rem/1.05 var(--sans);
-  letter-spacing: -0.045em;
+  font: 700 2.6rem/1.05 var(--display);
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
   color: var(--brand);
 }
 
 /* empty chat */
 .empty-title em,
 .w-title em {
-  font: italic 500 1.04em/1 var(--serif);
-  letter-spacing: -0.01em;
+  font: inherit;
+  font-style: normal;
   color: var(--accent);
 }
 .empty {
@@ -7787,23 +7836,11 @@ ol.a4-list > li::before {
   padding-block-start: clamp(4px, 5vh, 56px);
   text-align: center;
 }
-.empty::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: -60px 0 auto;
-  block-size: 460px;
-  background: radial-gradient(
-    circle min(240px, 46vw) at 50% 150px,
-    color-mix(in srgb, var(--accent) 13%, transparent),
-    transparent
-  );
-  pointer-events: none;
-}
+/* no halo behind the mark (design system: no glow); whitespace carries the screen */
 .fi-mark {
   display: block;
-  inline-size: 64px;
-  block-size: 56px;
+  inline-size: 48px;
+  block-size: 48px;
   margin-inline: auto;
   fill: var(--brand);
   overflow: visible;
@@ -7815,8 +7852,8 @@ ol.a4-list > li::before {
 .empty-title {
   max-inline-size: 15em;
   margin: 18px auto 0;
-  font: 800 clamp(2rem, 5.2vw, 3.05rem) / 1.04 var(--sans);
-  letter-spacing: -0.045em;
+  font: 700 clamp(2rem, 5.2vw, 3.05rem) / 1.06 var(--display);
+  letter-spacing: -0.03em;
   color: var(--brand);
   text-wrap: balance;
 }
@@ -8040,8 +8077,8 @@ ol.a4-list > li::before {
     padding-block-start: 0;
   }
   .fi-mark {
-    inline-size: 42px;
-    block-size: 37px;
+    inline-size: 40px;
+    block-size: 40px;
   }
   .empty-title {
     margin-block-start: 10px;
@@ -8273,8 +8310,8 @@ ol.a4-list > li::before {
   color: var(--brand-sub);
 }
 .w-mark {
-  inline-size: 34px;
-  block-size: 30px;
+  inline-size: 32px;
+  block-size: 32px;
   fill: var(--brand);
 }
 .w-tools {

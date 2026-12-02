@@ -669,12 +669,19 @@ def test_index_has_no_inline_code_and_no_external_origin(client):
     assert not re.search(r"\son[a-z]+\s*=", html), "inline event handler"
     assert not re.search(r"https?://|//[a-z]", html), "external origin in index.html"
     css = (STATIC_DIR / "app.css").read_text()
-    # the only url() is the same-origin Carlito of the file previews (fonts/*.woff2, served from /static/fonts)
+    # the only url() are same-origin fonts: Carlito of the file previews (fonts/*.woff2) and the brand type of the
+    # design system (type/: DM Sans, Plus Jakarta Sans, variable woff2, SIL OFL 1.1)
     urls = re.findall(r"url\(([^)]*)\)", css)
-    assert urls and all(re.fullmatch(r'"fonts/carlito-(regular|bold)\.woff2"', u) for u in urls), urls
-    assert "@import" not in css and css.count("@font-face") == 2
+    brand_type = r'"type/(dm-sans-latin(-ext)?-wght-(normal|italic)|plus-jakarta-sans-latin(-ext)?-wght-normal)\.woff2"'
+    assert urls and all(
+        re.fullmatch(r'"fonts/carlito-(regular|bold)\.woff2"', u) or re.fullmatch(brand_type, u) for u in urls
+    ), urls
+    assert "@import" not in css and css.count("@font-face") == 7
     for name in ("carlito-regular.woff2", "carlito-bold.woff2", "OFL.txt"):
         assert client.get(f"/static/fonts/{name}").status_code == 200
+    for u in urls:
+        assert client.get("/static/" + u.strip('"')).status_code == 200, u
+    assert client.get("/static/type/OFL.txt").status_code == 200
     scripts = ["app.js", "core.js", "turns.js", "views.js", "markdown.js", "i18n.js", "theme.js", "previews.js", "chart.js", "richcode.js", "widgets.js", "ics.js", "agents.js", "editor.js"]
     brand = [
         "mark.svg",
@@ -699,7 +706,11 @@ def test_static_payload_budget():
     files = [p for p in STATIC_DIR.rglob("*") if p.is_file() and "demo" not in p.relative_to(STATIC_DIR).parts]
     fonts = STATIC_DIR / "fonts"
     vendor = STATIC_DIR / "vendor"
-    total = sum(p.stat().st_size for p in files if fonts not in p.parents and vendor not in p.parents)
+    brand_type = STATIC_DIR / "type"
+    total = sum(p.stat().st_size for p in files if not {fonts, vendor, brand_type} & set(p.parents))
+    # the brand type (DM Sans + Plus Jakarta Sans, latin + latin-ext variable woff2, unicode-range: a page in French
+    # loads two files), cached for a year: its own budget
+    assert sum(p.stat().st_size for p in brand_type.iterdir()) < 160_000
     # the self-hosted KaTeX (vendor/katex: script, stylesheet, woff2 fonts, licence) loads only when an answer holds a
     # formula, then stays cached: its own budget, outside the page's
     assert sum(p.stat().st_size for p in vendor.rglob("*") if p.is_file()) < 600_000
