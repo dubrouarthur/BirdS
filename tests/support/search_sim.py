@@ -1,0 +1,272 @@
+"""A simulated search world for the fixed search bench (scripts/search_eval.py) and the timing tests.
+
+Every engine Bird asks (two SearXNG instances, Brave, Wikipedia's Action / REST / opensearch APIs, Tavily) is served
+by ``httpx.MockTransport``: no network. Latencies run in *scaled real time* (``SCALE`` real seconds per simulated
+second), so hedged requests in threads, deadlines and timeouts behave as they would in production while a scenario of
+80 queries takes seconds. A request whose simulated latency passes its own httpx timeout sleeps that timeout, then
+raises ``ReadTimeout``, as a real slow engine would.
+
+The answers come from recorded cassettes when ``bench/search_eval/cassettes/<backend>/<id>.json`` exists (written by
+scripts/search_record.py from a machine that reaches the engines), else from a synthetic world built from the query
+row (expected keywords and domains): good pages, the engine's own redirect links, tracking-parameter duplicates, an
+off-topic page, publication dates for news. Faults are injected per scenario (CAPTCHA, outages, quota, timeouts).
+
+Nothing here reads a conversation; the cassettes hold engine answers to the fixed bench queries only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import threading
+import time
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlsplit
+
+import httpx
+
+ROOT = Path(__file__).resolve().parents[2]
+QUERIES = ROOT / "bench" / "search_eval" / "queries.jsonl"
+CASSETTES = ROOT / "bench" / "search_eval" / "cassettes"
+SCALE = 0.02  # real seconds per simulated second
+TODAY = "2026-12-02"
+
+_T0 = time.monotonic()
+_real_sleep = time.sleep
+
+
+def vclock() -> float:
+    """Simulated seconds since import."""
+    return (time.monotonic() - _T0) / SCALE
+
+
+def vsleep(seconds: float) -> None:
+    if seconds and seconds > 0:
+        _real_sleep(seconds * SCALE)
+
+
+def load_queries(path: Path = QUERIES) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+# ---------------------------------------------------------------- the synthetic world
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60] or "page"
+
+
+def _seed(*parts) -> int:
+    return int(hashlib.sha1("|".join(map(str, parts)).encode()).hexdigest()[:8], 16)
+
+
+def good_pages(row: dict) -> list[dict]:
+    kw = " ".join(row["keywords"])
+    out = []
+    for i, d in enumerate(row["good_domains"]):
+        if d == "wikipedia.org":
+            url = f"https://{row['lang']}.wikipedia.org/wiki/{quote(row['keywords'][0].title().replace(' ', '_'))}"
+        else:
+            url = f"https://www.{d}/{_slug(row['query'])}-{i}"
+        page = {"title": f"{kw.title()} : {row['query']} | {d}", "url": url,
+                "content": f"{row['query']} — informations sur {kw} publiées par {d}."}
+        if row["recency"] != "none" and i % 4 != 3:
+            page["publishedDate"] = f"2026-11-{28 - i:02d}T08:00:00"
+        out.append(page)
+    return out
+
+
+def noise(row: dict) -> dict:
+    q = row["query"]
+    return {
+        "engine": {"title": q, "url": f"https://www.bing.com/ck/a?!&&p={_seed(q) % 99999}&u=a1aHR0", "content": q},
+        "generic": {"title": f"{q} : tout savoir", "url": f"https://www.annuaire-pratique.fr/{_slug(q)}",
+                    "content": f"Tout sur {q}."},
+        "offtopic": {"title": "Page d'accueil", "url": "https://www.wikidata.org/wiki/Q90", "content": "Élément"},
+    }
+
+
+def searxng_rows(row: dict) -> list[dict]:
+    good, n = good_pages(row), noise(row)
+    dup = dict(good[0], url=good[0]["url"] + ("&" if "?" in good[0]["url"] else "?") + "utm_source=bing&utm_medium=s")
+    rows = [good[0], n["engine"], n["generic"], dup, *good[1:]]
+    return [dict(x, engines=["bing"] if i % 2 else ["yahoo"]) for i, x in enumerate(rows)]
+
+
+PROD_DOWN = [["duckduckgo", "CAPTCHA"], ["mojeek", "timeout"], ["qwant", "access denied"], ["brave", "too many requests"]]
+CAPTCHA_DOWN = [["bing", "CAPTCHA"], ["yahoo", "CAPTCHA"], *PROD_DOWN]
+
+
+class World:
+    """The engines' answers for one scenario. ``faults``: a dict backend → fault name (see ``scenario``)."""
+
+    def __init__(self, rows: list[dict], faults: dict | None = None, cassettes: Path | None = None):
+        self.by_query = {r["query"]: r for r in rows}
+        self.faults = dict(faults or {})
+        self.cassettes = cassettes if cassettes and cassettes.is_dir() else None
+        self.calls: dict[str, int] = {}
+        self.lock = threading.Lock()
+
+    def _row(self, q: str) -> dict:
+        q = " ".join(str(q or "").split())
+        if q in self.by_query:
+            return self.by_query[q]
+        for k, row in self.by_query.items():  # alt queries and rewritten ones: the closest bench row
+            if q.lower().startswith(k.lower()[:12]) or k.lower().startswith(q.lower()[:12]):
+                return row
+        words = set(re.findall(r"\w+", q.lower()))
+        return max(self.by_query.values(), key=lambda r: len(words & set(re.findall(r"\w+", r["query"].lower()))))
+
+    def _cassette(self, backend: str, row: dict):
+        if self.cassettes is None:
+            return None
+        f = self.cassettes / backend / f"{row['id']}.json"
+        if not f.exists():
+            return None
+        data = json.loads(f.read_text(encoding="utf-8"))
+        body = data.get("body")
+        raw = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+        return float(data.get("seconds") or 0.5), httpx.Response(
+            int(data.get("status") or 200), content=raw, headers={"content-type": data.get("content_type") or
+                                                                  "application/json"})  # fmt: skip
+
+    # each method returns (simulated seconds, response) or (simulated seconds, exception class)
+    def searxng(self, inst: str, params: dict):
+        row = self._row(params.get("q", ""))
+        fault = self.faults.get(inst, "prod")
+        rec = self._cassette(inst, row) if fault == "recorded" else None
+        if rec:
+            return rec
+        if fault == "down":
+            return 0.1, httpx.Response(502, content=b"<html>Bad gateway</html>", headers={"content-type": "text/html"})
+        if fault == "timeout":
+            return 60.0, httpx.ReadTimeout
+        if fault == "captcha":
+            if params.get("engines"):
+                return 2.0, _json({"results": [], "unresponsive_engines": CAPTCHA_DOWN})
+            return 2.5, _json({"results": [dict(noise(row)["offtopic"], engines=["wikidata"])],
+                               "unresponsive_engines": CAPTCHA_DOWN})
+        results = searxng_rows(row)
+        if params.get("time_range"):  # engines that honour time_range only keep dated pages
+            results = [x for x in results if x.get("publishedDate")] or results
+        if fault == "healthy":
+            return 0.8, _json({"results": results, "unresponsive_engines": []})
+        return 4.1, _json({"results": results, "unresponsive_engines": PROD_DOWN})  # « prod »: mojeek holds 4 s
+
+    def brave(self, params: dict):
+        row = self._row(params.get("q", ""))
+        fault = self.faults.get("brave", "ok")
+        rec = self._cassette("brave", row) if fault == "recorded" else None
+        if rec:
+            return rec
+        if fault == "401":
+            return 0.2, _json({"error": "invalid key"}, 401)
+        if fault == "402":
+            return 0.2, _json({"error": "payment"}, 402)
+        if fault == "429q":
+            return 0.2, _json({}, 429, {"x-ratelimit-remaining": "1, 0", "x-ratelimit-reset": "1, 86400"})
+        if fault == "429s":
+            return 0.2, _json({}, 429, {"x-ratelimit-remaining": "0, 900", "x-ratelimit-reset": "1, 86400"})
+        if fault == "timeout":
+            return 60.0, httpx.ReadTimeout
+        out = []
+        for i, p in enumerate(reversed(good_pages(row))):
+            x = {"title": p["title"], "url": p["url"], "description": p["content"]}
+            if p.get("publishedDate"):
+                x["page_age"] = p["publishedDate"]
+                x["age"] = f"{i + 2} days ago"
+            out.append(x)
+        return 0.7, _json({"web": {"results": out}})
+
+    def wiki(self, kind: str, host: str, params: dict):
+        q = params.get("gsrsearch") or params.get("q") or params.get("search") or ""
+        row = self._row(q)
+        fault = self.faults.get("wiki_" + kind, self.faults.get("wiki", "ok"))
+        lang = host.split(".")[0]
+        if fault == "500":
+            return 0.3, httpx.Response(500, content=b"<html>error</html>", headers={"content-type": "text/html"})
+        if fault == "timeout":
+            return 60.0, httpx.ReadTimeout
+        if fault == "maxlag":
+            return 0.2, _json({"error": {"code": "maxlag", "info": "Waiting for a database server"}}, 200,
+                              {"retry-after": "5"})
+        if fault == "429":
+            return 0.1, _json({}, 429, {"retry-after": "30"})
+        title = row["keywords"][0].title()
+        if kind == "open":
+            return 0.3, _json([q, [title], [""], [f"https://{lang}.wikipedia.org/wiki/{quote(title)}"]])
+        if kind == "rest":
+            return 0.4, _json({"pages": [{"key": title.replace(" ", "_"), "title": title, "description": title,
+                                          "excerpt": f"{title} est un sujet encyclopédique."}]})
+        return 0.4, _json({"query": {"pages": [
+            {"index": 1, "title": title, "fullurl": f"https://{lang}.wikipedia.org/wiki/{quote(title)}",
+             "extract": f"{title} est un sujet encyclopédique."},
+            {"index": 2, "title": f"{title} (homonymie)",
+             "fullurl": f"https://{lang}.wikipedia.org/wiki/{quote(title)}_(homonymie)", "extract": "Homonymie."}]}})
+
+    def handler(self, req: httpx.Request) -> httpx.Response:
+        host, path = req.url.host, req.url.path
+        params = {k: v[0] for k, v in parse_qs(urlsplit(str(req.url)).query).items()}
+        if host.startswith("sx1."):
+            key, (secs, out) = "sx1", self.searxng("sx1", params)
+        elif host.startswith("sx2."):
+            key, (secs, out) = "sx2", self.searxng("sx2", params)
+        elif "brave.com" in host:
+            key, (secs, out) = "brave", self.brave(params)
+        elif host.endswith("wikipedia.org"):
+            kind = "rest" if "rest.php" in path else "open" if params.get("action") == "opensearch" else "action"
+            key, (secs, out) = "wiki_" + kind, self.wiki(kind, host, params)
+        else:
+            key, secs, out = "other", 0.01, httpx.ConnectError
+        with self.lock:
+            self.calls[key] = self.calls.get(key, 0) + 1
+        limit = (req.extensions.get("timeout") or {}).get("read") or 30.0
+        if secs > limit:
+            vsleep(limit)
+            raise httpx.ReadTimeout("timed out", request=req)
+        vsleep(secs)
+        if isinstance(out, type) and issubclass(out, Exception):
+            raise out("simulated", request=req)
+        return out
+
+
+def _json(data, status: int = 200, headers: dict | None = None) -> httpx.Response:
+    return httpx.Response(status, content=json.dumps(data).encode(),
+                          headers={"content-type": "application/json", **(headers or {})})  # fmt: skip
+
+
+SCENARIOS = {
+    # name: (faults, description)
+    "prod": ({"sx1": "prod", "sx2": "prod"}, "SearXNG as in production on 02/12 (4 of 6 engines down, ~4 s)"),
+    "healthy": ({"sx1": "healthy", "sx2": "healthy"}, "SearXNG with the fixed engine set (~0.8 s)"),
+    "captcha1": ({"sx1": "captcha", "sx2": "prod"}, "instance 1 CAPTCHA'd (one off-topic result), instance 2 ok"),
+    "both_down": ({"sx1": "down", "sx2": "down"}, "both SearXNG instances down (502)"),
+    "down_brave401": ({"sx1": "down", "sx2": "down", "brave": "401"}, "SearXNG down, Brave key refused"),
+    "down_brave402": ({"sx1": "down", "sx2": "down", "brave": "402"}, "SearXNG down, Brave plan exhausted"),
+    "down_brave429q": ({"sx1": "down", "sx2": "down", "brave": "429q"}, "SearXNG down, Brave monthly quota"),
+    "down_wiki500": ({"sx1": "down", "sx2": "down", "brave": "402", "wiki_action": "500"},
+                     "only Wikipedia left, its Action API answers 500"),
+    "down_wikimaxlag": ({"sx1": "down", "sx2": "down", "brave": "402", "wiki_action": "maxlag"},
+                        "only Wikipedia left, its Action API answers 200 maxlag"),
+    "all_timeout": ({"sx1": "timeout", "sx2": "timeout", "brave": "timeout", "wiki": "timeout"},
+                    "every engine times out"),
+}
+
+
+def config(**kw):
+    """The production-like configuration: two SearXNG instances, a Brave key, Wikipedia last; no Tavily, no Kiwix."""
+    from types import SimpleNamespace
+
+    d = dict(searxng_url="https://sx1.test", searxng_urls=("https://sx1.test", "https://sx2.test"),
+             brave_api_key="k", tavily_api_key=None, search_relay_url=None, search_relay_token=None,
+             search_default="wikipedia", search_contact=None, kiwix_url=None, kiwix_book=None, searxng_key=None)  # fmt: skip
+    d.update(kw)
+    return SimpleNamespace(**d)
+
+
+def context(search, row: dict):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(search=search, lang=row["lang"], empty_searches=0, fetched=[], request=row["query"],
+                           message=row["query"], sources=[], found=[], step_info=None, images=[], last_query="")  # fmt: skip
