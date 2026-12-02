@@ -17,6 +17,8 @@ use_default_settings:
       - wikipedia
       - wikidata
       - yahoo news
+      - bing news
+      - mwmbl
       - wikinews
       - wikicommons.images
       - bing images
@@ -112,6 +114,11 @@ engines:
     timeout: 2.0
   - name: wikinews
     disabled: false
+  - name: bing news
+    disabled: true
+  - name: mwmbl
+    disabled: true
+    timeout: 2.0
   # ---- images (licences are checked by Bird; Openverse and Commons are openly licensed)
   - name: openverse
     disabled: false
