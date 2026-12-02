@@ -281,6 +281,23 @@ def test_searxng_news_asks_the_news_category_of_the_past_day():
     assert got == [{"title": "Titre", "url": "https://www.lemonde.fr/x", "date": "2026-11-23T06:00:00", "outlet": ""}]
 
 
+def test_searxng_news_in_english_asks_yahoo_news_without_time_range_and_keeps_the_past_36_hours():
+    """Yahoo News (the one news engine that answers from Railway, 02/12/2026) has no time_range support: SearXNG
+    skips it when « day » is asked. In English the request goes without it and Bird keeps the fresh headlines."""
+    from datetime import datetime, timedelta
+
+    now = datetime.now(UTC)
+    fresh, old = (now - timedelta(hours=3)).isoformat(), (now - timedelta(days=4)).isoformat()
+    http = _Http({"results": [{"title": "Fresh", "url": "https://apnews.com/a", "publishedDate": fresh},
+                              {"title": "Old", "url": "https://apnews.com/b", "publishedDate": old},
+                              {"title": "Undated", "url": "https://apnews.com/c"}]})  # fmt: skip
+    got = S.SearxngBackend("http://searx.local", http).news("France", 5, lang="en")
+    assert "time_range" not in http.calls[0][1] and http.calls[0][1]["categories"] == "news"
+    assert [g["title"] for g in got] == ["Fresh"]
+    assert S._fresh("2026-12-02T10:00:00", 36, now=datetime(2026, 12, 2, 12, tzinfo=UTC))
+    assert not S._fresh("not a date", 36) and not S._fresh(None, 36)
+
+
 def test_brave_news_endpoint_and_the_chain_helper():
     http = _Http({"results": [{"title": "T", "url": "https://www.reuters.com/x", "page_age": "2026-11-23T05:00:00",
                                "meta_url": {"hostname": "www.reuters.com"}}]})  # fmt: skip

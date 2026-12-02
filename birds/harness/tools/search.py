@@ -27,6 +27,7 @@ import json
 import logging
 import re
 import threading
+from datetime import UTC
 
 from birds.harness.tools import search_rank as R
 from birds.harness.tools.search_budget import (
@@ -262,12 +263,20 @@ class SearxngBackend:
     def news(self, query: str, n: int, lang: str | None = None) -> list[dict]:
         """Headlines of the last 24 hours: SearXNG's « news » category (``time_range=day``). Title, link, date and
         the engine's own source name only: the morning brief shows headlines and links, never article text."""
-        params = {"q": query, "format": "json", "safesearch": SAFESEARCH, "categories": "news", "time_range": "day",
-                  **({"language": _locale(lang)} if lang else {})}  # fmt: skip
+        # From Railway's IPs only Yahoo News answers (Bing News: empty pages, 02/12/2026), and it has no time_range
+        # support: with « day » SearXNG skips it and nothing comes back. Yahoo News is English-language (US
+        # outlets whatever the locale): asked without time_range in English only, kept to the past 36 hours by its
+        # own dates. In French the request stays « day » (Wikinews, rarely fresh) and the chain goes on to Brave
+        # News, which has French outlets.
+        english = (lang or "").lower().startswith("en")
+        params = {"q": query, "format": "json", "safesearch": SAFESEARCH, "categories": "news",
+                  **({} if english else {"time_range": "day"}), **({"language": _locale(lang)} if lang else {})}  # fmt: skip
         data = _json(self.http.get(self.url, params=params, headers=self._headers(), timeout=self.timeout),
                      self.label)  # fmt: skip
         out = []
         for x in data.get("results") or []:
+            if english and not _fresh(x.get("publishedDate") or x.get("pubdate"), hours=36):
+                continue
             if isinstance(x, dict) and _news_link(x.get("url")):
                 out.append({"title": _clean(x.get("title")), "url": str(x.get("url")), "date":
                             str(x.get("publishedDate") or x.get("pubdate") or "")[:32],
@@ -291,6 +300,19 @@ def _link(url) -> bool:
     host = p.hostname or ""
     engine_page = _ENGINE_HOSTS.search(host) and (p.path.strip("/") == "" or p.path.startswith(_ENGINE_PATHS))
     return p.scheme in ("http", "https") and "." in host and not engine_page
+
+
+def _fresh(date, hours: float, now=None) -> bool:
+    """A headline dated within the last ``hours`` (ISO date, naive = UTC). No date or an unreadable one: not fresh."""
+    from datetime import datetime
+
+    try:
+        d = datetime.fromisoformat(str(date or "").replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    d = d if d.tzinfo else d.replace(tzinfo=UTC)
+    age = ((now or datetime.now(UTC)) - d).total_seconds()
+    return -3600 <= age <= hours * 3600
 
 
 def _news_link(url) -> bool:
