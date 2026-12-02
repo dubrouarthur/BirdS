@@ -1760,7 +1760,13 @@ class Agent:
             # time as the router's (no extra wall time); a chosen level needs no call
             box: dict = {}
             picker = None
-            if reflexion == "auto":
+            if (reflexion == "auto" and not attached and not getattr(self, "_open_artifact", None)
+                    and turnchecks.small_talk(req, history)):  # fmt: skip
+                # « Bonjour », « merci ! »: the router is skipped (router.plan_turn) and the level is known (Colibri):
+                # no call, no wait of up to 4.25 s before the first token (audit of the chat systems, P1)
+                choice = reflex.Choice(reflex.auto_within("colibri", getattr(cfg, "reflexion_levels", None)), "hint",
+                                       0.0, None, "small_talk")  # fmt: skip
+            elif reflexion == "auto":
                 picker = threading.Thread(
                     target=lambda: box.update(c=reflex.decide(self.llm, self.tok, req, lang=run.lang,
                                                           cache_salt=cfg.cache_salt,
