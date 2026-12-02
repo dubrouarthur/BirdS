@@ -14,7 +14,11 @@ harness checks (docs/CANVAS.md § 11).
             becomes a DESIGNED placeholder (``missing``: « Image à ajouter » in the canvas, never text), sources
             numbered in reading order
 
-Colibri / Hirondelle: plan + pictures + write (no web, no statistics). Faucon / Chouette (and Albatros outside the
+research  every level, before the plan: a deck or a document about something real gets its subject sheet
+            (birds.harness.grounding: Wikipedia / Wikidata card, else one web search), given to the plan and to
+            every write as numbered facts; with none, the file says it was written without research
+
+Colibri / Hirondelle: research + plan + pictures + write (no per-slide web, no statistics). Faucon / Chouette (and Albatros outside the
 team): the whole pipeline. Progress is sent as calm lines (``canvas_progress``): « Plan : 8 diapositives »,
 « 5 images trouvées », « 2 graphiques à partir d'Eurostat ».
 
@@ -180,12 +184,12 @@ PLAN = {
 }
 
 
-def plan_message(words: str, kind: str, lang: str, depth: str = "full") -> str:
+def plan_message(words: str, kind: str, lang: str, depth: str = "full", sheet: str = "") -> str:
     lo, hi = BOUNDS[kind]
     if depth == "fast":
         hi = min(hi, lo + 2)
     lg = "en" if lang == "en" else "fr"
-    return words + "\n\n" + PLAN[kind][lg].format(lo=lo, hi=hi, layouts="|".join(LAYOUTS),
+    return words + "\n\n" + (sheet + "\n" if sheet else "") + PLAN[kind][lg].format(lo=lo, hi=hi, layouts="|".join(LAYOUTS),
                                                     indicators="|".join(INDICATORS))  # fmt: skip
 
 
@@ -202,6 +206,7 @@ class Item:
     since: str = ""
     search: str = ""
     facts: list[str] = field(default_factory=list)  # from the request only (checked)
+    ideas: list[str] = field(default_factory=list)  # planned facts no source carries: an intention, never a fact
 
 
 @dataclass
@@ -445,7 +450,9 @@ class Gathered:
     error: str = ""
 
 
-def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered) -> str:
+def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead: str = "") -> str:
+    """``lead``: the subject sheet's lines for this slide (grounding.note), right after the request so that the
+    prefix the slides share stays cached."""
     lg = "en" if lang == "en" else "fr"
     it = o.items[i]
     fr = lg == "fr"
@@ -472,15 +479,19 @@ def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered) -> s
             if fr
             else "; cite a fact's source by its number in brackets, for example [2]"
         )
-        if any(n for n, _ in facts)
+        if any(n for n, _ in facts) or re.search(r"^\[\d+\]", lead, re.M)
         else ""
     )
     aud = (f" pour {o.audience}" if fr else f" for {o.audience}") if o.audience else ""
+    intent = it.intent or it.title
+    if it.ideas:  # what the plan wanted to say without a source: an intention, to check or to leave out
+        intent += (" (pistes non vérifiées, à ne pas présenter comme des faits : " if fr else
+                   " (unverified leads, never to be written as facts: ") + "; ".join(it.ideas[:2]) + ")"  # fmt: skip
     body = WRITE[o.kind][lg].format(title=o.title, audience=aud, message=o.message or o.title, i=i + 1,
-                                    n=len(o.items), stitle=it.title, intent=it.intent or it.title, facts=lines,
+                                    n=len(o.items), stitle=it.title, intent=intent, facts=lines,
                                     visual=hint, cite=cite)  # fmt: skip
     return (("Demande de l'utilisateur : « " if fr else "The user's request: \"") + words.strip()[:1200]
-            + (" »\n\n" if fr else "\"\n\n") + body)  # fmt: skip
+            + (" »\n\n" if fr else "\"\n\n") + (lead + "\n" if lead else "") + body)  # fmt: skip
 
 
 def read_block(text: str, o: Outline, i: int, lang: str, repairs: list[str]) -> dict:
@@ -681,6 +692,13 @@ class Env:
     level: str = "hirondelle"
     structured: str | None = None  # the endpoint's structured-output form (None: detect)
     pause: float = 0.0  # demo: a pause between two snapshots
+    # research before writing (birds.harness.grounding): the subject the router chose (or the words' hint when it
+    # is off), entity | topic | none, and why nothing may be looked up (secure mode, no egress: '' when it may)
+    subject: str = ""
+    research: str = "none"
+    research_source: str = ""
+    hint_only: bool = False
+    unavailable: str = ""
 
 
 @dataclass
@@ -693,6 +711,7 @@ class Result:
     sources: list[dict] = field(default_factory=list)
     counts: dict = field(default_factory=dict)
     lines: list[dict] = field(default_factory=list)
+    plan: list[dict] = field(default_factory=list)  # the checklist (research, plan, write, check) as last sent
 
 
 class Progress:
@@ -734,6 +753,9 @@ class Pipeline:
         self.reads = 0
         self.fetched: list[str] = []  # texts read (the figure check's allowed set)
         self.used_pictures: set[str] = set()  # the sources of the pictures placed (never the same one twice)
+        self.sheet = None  # grounding.Sheet: the subject's checked facts (research before writing)
+        self.sheet_n: dict[int, int] = {}  # the sheet's source index -> this deck's source number
+        self.steps: dict[str, dict] = {}  # the checklist shown in the chat (plan event): research, plan, write, check
 
     # ---- generations
     def generate(self, message: str, max_tokens: int, schema_: dict | None = None, temperature: float = 0.4) -> str:
@@ -768,7 +790,8 @@ class Pipeline:
         e = self.env
         depth = depth_of(e.level)
         self.progress.set("plan", "Plan en cours…" if self.fr else "Planning…", "running")
-        raw = self.generate(plan_message(e.words, e.kind, e.lang, depth), PLAN_TOKENS, schema(e.kind), 0.3)
+        raw = self.generate(plan_message(e.words, e.kind, e.lang, depth, self._sheet_note()), PLAN_TOKENS,
+                            schema(e.kind), 0.3)  # fmt: skip
         self.res.raw_plan = raw
         o = parse_outline(raw, e.kind, e.words, e.lang, self.res.repairs)
         if o is None:
@@ -781,6 +804,7 @@ class Pipeline:
         unit = (_pl(n, "diapositive", "diapositives") if e.kind == "deck" else _pl(n, "section", "sections")) if \
             self.fr else (_pl(n, "slide", "slides") if e.kind == "deck" else _pl(n, "section", "sections"))  # fmt: skip
         self.progress.set("plan", (f"Plan : {unit}" if self.fr else f"Plan: {unit}"))
+        self.demote(o)
         return o
 
     def facts_fallback(self, o: Outline) -> None:
@@ -792,6 +816,8 @@ class Pipeline:
         if sum(1 for it in o.items if it.data in ("web", "statistics")) >= 2:
             return
         subject = convert.subject(self.env.words) or o.title
+        if self.sheet is not None and self.sheet.subject:  # « {title} {subject} »: each section on the real subject
+            subject = self.sheet.subject
         n = 0
         for it in o.items:
             if n >= MAX_READS - 2:
@@ -801,6 +827,102 @@ class Pipeline:
                 n += 1
         if n:
             self.res.repairs.append(f"no fact planned: web facts for {n} item(s)")
+
+    # ---- 0. research before writing (birds.harness.grounding)
+    def research(self) -> None:
+        from birds.harness import grounding
+
+        e = self.env
+        if not e.subject or e.research == "none":
+            return
+        self.step("research", "running", ("Recherche sur « " if self.fr else "Research on \"") + e.subject[:30] +
+                  (" »" if self.fr else "\""))  # fmt: skip
+        choice = grounding.Choice(e.subject, e.research, e.research_source or "model", e.hint_only)
+        full = depth_of(e.level) == "full"
+        left = (e.deadline - time.monotonic() - 30.0) if e.deadline else 99.0
+        budget = max(0.0, min(grounding.BUDGET_FULL_S if full else grounding.BUDGET_FAST_S, left))
+        try:
+            sh = grounding.build(e.tool if budget > 0 else None, choice, e.lang, full=full, budget_s=budget,
+                                 unavailable=e.unavailable)  # fmt: skip
+        except Exception:  # noqa: BLE001 - research that fails is said in the file, never a broken turn
+            sh = grounding.Sheet(subject=e.subject, status="none", research=e.research)
+        if e.hint_only and not sh.found:  # router off: a guessed subject with no real card is not a subject at all
+            self.res.counts["research"] = sh.as_dict()
+            self.step("research", "unavailable", "")
+            self.steps.pop("research", None)
+            self.sheet = None
+            return
+        self.sheet = sh
+        for i, src in enumerate(sh.sources, 1):
+            n = self.sheet_n[i] = self.source(src["url"], src["title"])
+            with self.lock:
+                for x in self.sources:
+                    if x["n"] == n and src.get("licence"):
+                        x["licence"] = src["licence"]
+        if sh.corpus:
+            with self.lock:
+                self.fetched.append(grounding.corpus_of(sh))
+        self.res.counts["research"] = sh.as_dict()
+        if sh.widget:
+            self.env.emit({"type": "canvas_research", "aid": e.aid, "widget": sh.widget, "sources": len(sh.sources)})
+        if sh.found:
+            names = " · ".join(dict.fromkeys("Wikipédia" if "wikipedia.org" in s["url"] else "Wikidata" if
+                                             "wikidata.org" in s["url"] else _domain(s["url"]) for s in sh.sources))
+            note = f"{names} — " + (_pl(len(sh.sources), "source", "sources"))  # fmt: skip
+            self.step("research", "done", note)
+        elif sh.status == "unavailable":
+            self.step("research", "unavailable", "hors ligne" if self.fr else "offline")
+        else:
+            self.step("research", "failed", "aucune source trouvée" if self.fr else "no source found")
+
+    def _sheet_note(self, title: str | None = None) -> str:
+        from birds.harness import grounding
+
+        sh = self.sheet
+        if sh is None:
+            return ""
+        lines = grounding.lines_for(sh, title, 3) if title is not None and sh.found else None
+        return grounding.note(sh, self.env.lang, self.sheet_n, lines)
+
+    def demote(self, o: Outline) -> None:
+        """The plan's own facts are the model's memory: one no source carries (the request, the sheet) becomes an
+        intention for its slide, never a « fact to use » (seen live: names and dates written from memory, then kept
+        by the figure check because the plan had said them)."""
+        from birds.harness import crew_checks as cc
+
+        pool = set(re.findall(r"[a-z0-9]{3,}", cc.fold(self.env.words + "\n" + "\n".join(self.fetched))))
+        moved = 0
+        for it in o.items:
+            keep = []
+            for f in it.facts:
+                words = re.findall(r"[a-z0-9]{3,}", cc.fold(f))
+                if words and sum(w in pool for w in words) >= 0.7 * len(words):
+                    keep.append(f)
+                else:
+                    it.ideas.append(f)
+                    moved += 1
+            it.facts = keep
+        if moved:
+            self.res.counts["planned_facts_demoted"] = moved
+
+    def step(self, key: str, status: str, note: str = "") -> None:
+        """The chat's checklist (the ``plan`` event plan.js renders): research, plan, writing, check."""
+        labels = {"research": ("Recherche sur le sujet", "Research on the subject"), "plan": ("Plan", "Outline"),
+                  "write": ("Rédaction", "Writing"), "check": ("Vérification des faits", "Fact check")}  # fmt: skip
+        if status == "unavailable" and not note:
+            return
+        self.steps[key] = {"kind": key, "label": labels[key][0 if self.fr else 1], "status": status,
+                           **({"note": note[:60]} if note else {})}  # fmt: skip
+        if "research" not in self.steps:  # no research this turn: the canvas progress lines suffice
+            return
+        order = [self.steps.get(k) or {"kind": k, "label": labels[k][0 if self.fr else 1], "status": "todo"}
+                 for k in ("research", "plan", "write", "check")]  # fmt: skip
+        self.res.plan = [dict(x) for x in order]
+        try:
+            self.env.emit({"type": "plan", "items": order, "final": all(x["status"] != "todo" and x["status"] !=
+                                                                         "running" for x in order)})  # fmt: skip
+        except Exception:  # noqa: BLE001 - the checklist is a view, never a failure
+            pass
 
     # ---- the document as it stands
     def skeleton(self, o: Outline) -> dict:
@@ -971,7 +1093,8 @@ class Pipeline:
     def write(self, o: Outline, i: int, got: Gathered) -> dict:
         repairs: list[str] = []
         try:
-            text = self.generate(write_message(o, i, self.env.words, self.env.lang, got), WRITE_TOKENS[o.kind])
+            text = self.generate(write_message(o, i, self.env.words, self.env.lang, got,
+                                               self._sheet_note(o.items[i].title)), WRITE_TOKENS[o.kind])  # fmt: skip
         except Exception as e:  # noqa: BLE001 - a slide the endpoint failed to write is filled by the check
             repairs.append(f"slide {i + 1} not written ({type(e).__name__})")
             text = ""
@@ -984,8 +1107,11 @@ class Pipeline:
     def run(self) -> Result:
         e = self.env
         t0 = time.monotonic()
+        self.research()
+        self.step("plan", "running")
         o = self.plan()
         self.res.outline = o
+        self.step("plan", "done" if o is not None else "failed")
         if o is None:
             self.progress.set("plan", "Plan illisible : rédaction directe" if self.fr else "Plan unreadable: writing "
                               "directly", "done")  # fmt: skip
@@ -993,6 +1119,7 @@ class Pipeline:
         full = depth_of(e.level) == "full" and e.tool is not None
         if full:
             self.facts_fallback(o)
+        self.step("write", "running")
         doc = self.skeleton(o)
         self.snapshot(doc)
         self.gather_until = time.monotonic() + GATHER_SECONDS
@@ -1091,6 +1218,7 @@ class Pipeline:
         for i in range(n):  # a slide never written (budget): its planned facts, else its intent
             if i not in written:
                 doc["blocks"][i] = {"id": f"b{i + 1}", "title": o.items[i].title, "parts": [], "notes": ""}
+        self.step("write", "done")
         self.check(o, doc, gathered, full)
         self.res.doc = doc
         self.res.counts["seconds"] = round(time.monotonic() - t0, 1)
@@ -1154,21 +1282,35 @@ class Pipeline:
 
         if full:
             self.progress.set("check", "Vérification…" if self.fr else "Checking…", "running")
-        facts_all = [f.text for g in gathered.values() for f in g.facts] + [f for it in o.items for f in it.facts]
+        from birds.harness import grounding
+
+        # the plan's facts are not evidence: only what a tool returned, the request, and the plan's facts that one of
+        # them carries (``demote``) may let a figure stay
+        facts_all = [f.text for g in gathered.values() for f in g.facts]
         chart_vals = [str(v) for g in gathered.values() if g.chart for r in g.chart["rows"] for v in r[1:]]
         allowed = cc.allowed_figures(self.env.words, *facts_all, *self.fetched, " ".join(chart_vals))
         dropped = cuts = filled = 0
+        # dates and quotations too, once there is something to check them against (a subject sheet or web facts)
+        sh = self.sheet
+        web_facts = any(f.n for g in gathered.values() for f in g.facts)
+        audit = grounding.Audit() if (sh is not None and sh.found) or web_facts else None
+        corpus = "\n".join([*self.fetched, *facts_all])
         for i, b in enumerate(doc["blocks"]):
             b.pop("pending", None)
             scrub(b)
             if o.kind == "deck":
                 cuts += dedupe_visual(b)
             dropped += check_figures(b, allowed, o.kind)
+            if audit is not None:
+                grounding.audit_block(b, corpus, self.env.words, audit)
             cuts += balance(b, o.kind)
             body = [p for p in b["parts"] if p.get("t") != "image"]
             if not body:  # a slide left empty: its facts (sourced), else what it was planned to say
                 g = gathered.get(i) or Gathered()
                 pts = [f"{f.text} [{f.n}]" if f.n else f.text for f in g.facts[:3]] or list(o.items[i].facts[:3])
+                if not pts and sh is not None and sh.found:  # the subject's checked facts, never the plan's memory
+                    pts = [f"{t} [{self.sheet_n.get(n, n)}]" for n, t in grounding.lines_for(sh, b.get("title") or
+                                                                                             "", 2)[1:]]  # fmt: skip
                 if pts and o.kind == "deck":
                     b["parts"].insert(0, {"t": "list", "items": [_s(x, POINT_CHARS) for x in pts], "ordered": False})
                 elif pts:
@@ -1176,6 +1318,16 @@ class Pipeline:
                 elif o.items[i].intent:
                     b["parts"].insert(0, {"t": "text", "text": o.items[i].intent})
                 filled += 1
+        removed = audit.removed if audit is not None else 0
+        if audit is not None:
+            self.res.counts.update(audit.as_dict())
+            if removed:
+                self.res.repairs.append(f"{removed} unsourced claim(s) removed (dates, quotations)")
+        if sh is not None and not sh.found and doc["blocks"]:  # written without research: the file says so
+            first = doc["blocks"][0]
+            first["parts"].insert(0, {"t": "callout", "tone": "warn", "text": grounding.notice(
+                sh, self.env.lang, secure=sh.status == "unavailable" and "secure" in (self.env.unavailable or ""))})
+            self.res.counts["honest_notice"] = True
         # sources: numbered by first citation, unknown numbers removed
         order: list[int] = []
         known = {s["n"] for s in self.sources}
@@ -1217,17 +1369,24 @@ class Pipeline:
         cited = [{**by_n[old], "n": new} for old, new in remap.items()]
         doc["sources"] = cited
         if cited and o.kind == "deck":
-            items = [f"[{s['n']}] {s['title']} — {s['url']}" for s in cited]
+            items = [f"[{s['n']}] {s['title']} — {s['url']}" + (f" ({s['licence']})" if s.get("licence") else "")
+                     for s in cited]  # fmt: skip
             doc["blocks"].append({"id": f"b{len(doc['blocks']) + 1}", "title": "Sources", "notes": "",
                                   "parts": [{"t": "list", "items": items[: dsl.MAX_ITEMS], "ordered": False}]})  # fmt: skip
         elif cited:
-            doc["footnotes"] = [{"n": str(s["n"]), "text": f"{s['title']}, {s['domain']} — {s['url']}"} for s in cited]
+            doc["footnotes"] = [{"n": str(s["n"]), "text": f"{s['title']}, {s['domain']} — {s['url']}" + (
+                f" ({s['licence']})" if s.get("licence") else "")} for s in cited]  # fmt: skip
         self.res.sources = self.sources
         missing = sum(1 for b in doc["blocks"] for p in b["parts"] if p.get("t") == "image" and p.get("missing"))
         body = [b for b in doc["blocks"] if b.get("title") != "Sources"]
         self.res.counts.update(figures_dropped=dropped, balanced=cuts, filled=filled, missing_images=missing,
                                with_visual=sum(1 for b in body if has_visual(b)), slides=len(body),
                                cited=len(cited), read=len(self.sources))  # fmt: skip
+        if self.sheet is not None:
+            nsrc = len(cited)
+            self.step("check", "done", (f"Sources : {nsrc}" if self.fr else f"Sources: {nsrc}") + (
+                (f" · {_pl(removed + dropped, 'affirmation retirée', 'affirmations retirées')}" if self.fr else
+                 f" · {_pl(removed + dropped, 'claim removed', 'claims removed')}") if removed + dropped else ""))
         if full:
             bits = []
             if dropped:

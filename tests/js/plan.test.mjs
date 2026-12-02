@@ -63,3 +63,17 @@ test("the head is ticked only when every item is done (« 0 sur 2 faites » afte
   assert.equal(planHead(two("done", "todo"), "stopped").icon, null);
   assert.equal(planHead(two("done", "done", { final: true, partial: true }), "done").icon, "alert");
 });
+
+test("the research step before a deck: running, then done with its note (capped)", () => {
+  const plan = cleanPlan({
+    items: [
+      { kind: "research", label: "Recherche sur le sujet", status: "running", note: "Recherche sur « Marie Curie »" },
+      { kind: "plan", label: "Plan", status: "todo" },
+    ],
+  });
+  assert.equal(plan.items[0].status, "running");
+  assert.equal(plan.items[0].note, "Recherche sur « Marie Curie »");
+  assert.equal(plan.items[1].note, "");
+  const long = cleanPlan({ items: [{ label: "a", status: "done", note: "x".repeat(90) }, { label: "b" }] });
+  assert.equal(long.items[0].note.length, 60);
+});
