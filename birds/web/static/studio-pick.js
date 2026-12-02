@@ -11,7 +11,7 @@ import { CHIP_STRINGS } from "./studio-chip-i18n.js";
 // the chat's few Studio strings at once; the page's own come with it (studio.js, studio-i18n.js)
 for (const [lang, strings] of Object.entries(CHIP_STRINGS)) Object.assign(STRINGS[lang], strings);
 
-const pick = { hooks: { onChange: () => {}, openStudio: () => {}, fill: () => {}, newChat: () => {} }, open: false, btn: null, menu: null, abort: null, key: "", hello: "" };
+const pick = { hooks: { onChange: () => {}, openStudio: () => {}, fill: () => {}, newChat: () => {}, placeholder: () => {} }, open: false, btn: null, menu: null, abort: null, key: "", hello: "", ph: null };
 
 export function setStudioHooks(hooks) {
   Object.assign(pick.hooks, hooks);
@@ -19,6 +19,12 @@ export function setStudioHooks(hooks) {
 }
 
 export const currentAgent = (conv = state.conv) => (conv?.studio ? L.findAgent(conv.studio) : null);
+
+/** The composer's placeholder while an agent answers (« Écrire à Comptes rendus… »), or "" for plain Bird. */
+export function agentPlaceholder(conv = state.conv) {
+  const agent = currentAgent(conv);
+  return agent ? t("studio.pick.placeholder", { name: agent.name }) : "";
+}
 
 /** The ``studio`` field of /api/chat (and the agent's default reasoning when the person left « Auto »). */
 export function studioPayload(conv, reflexion) {
@@ -204,10 +210,12 @@ export function syncPick() {
       pick.name.textContent = agent ? agent.name : waiting ? "…" : t("studio.pick.label");
     }
   }
-  const input = $("composer-input");
-  if (input) {
-    const ph = agent ? t("studio.pick.placeholder", { name: agent.name }) : t("composer.placeholder");
-    if (input.placeholder !== ph) input.placeholder = ph;
+  // the placeholder names the agent and stays fixed while one answers (the chat's rotating examples are Bird's,
+  // not the agent's): app.js draws it, once per change of agent
+  const phKey = agent ? `${agent.id}|${agent.name}|${state.prefs.lang}` : "";
+  if (pick.ph !== phKey) {
+    pick.ph = phKey;
+    pick.hooks.placeholder();
   }
   const empty = $("empty");
   const hello = $("sd-hello");

@@ -92,7 +92,7 @@ import { foldersShown, loadFolders, renderFoldersChip } from "./folders.js"; // 
 import { loadAgentMode, saveAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
 import * as pz from "./personal.js"; // custom instructions, temporary chat, pin / archive, read aloud
 import * as wsp from "./workspace.js"; // the synced workspace and the memory (signed in, with the person's yes)
-import { initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
+import { agentPlaceholder, initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
 
 // ------------------------------------------------------------------ the conversation's modules, after the first screen
 // The empty chat and its composer need none of these: the turns and their answers (turns.js, Markdown, previews,
@@ -635,6 +635,13 @@ function searchText(c) {
   return text;
 }
 
+/** « Nouvelle conversation » in the sidebar: hidden on a first visit's empty chat (HOME-06), but always there on a
+ *  page (Studio, Réglages…): on a large screen with the sidebar open it is the one visible way back to the chat. */
+function syncNewButton() {
+  const first = !state.convs.length && !(state.conv?.turns || []).length;
+  $("btn-new").hidden = first && state.view === "chat";
+}
+
 function renderSidebar() {
   const list = $("conv-list");
   const q = search.trim();
@@ -644,9 +651,8 @@ function renderSidebar() {
     sideFocus = { id: had.dataset.conv, what: document.activeElement.matches(".conv-more") ? "more" : "open" };
   // a first visit: nothing to search and nothing to leave, so neither the search box nor « Nouvelle conversation »
   // (HOME-06: fewer controls on the first screen; both come back with the first conversation)
-  const first = !state.convs.length && !(state.conv?.turns || []).length;
   $("conv-search").closest(".side-search").hidden = !state.convs.length && !q;
-  $("btn-new").hidden = first;
+  syncNewButton();
   // the title first, then the questions and answers (accents and case ignored); a match in the text shows its snippet
   const snippets = new Map();
   const items = state.convs.filter((c) => !c.arch && !(c.own && state.wsOwner && c.own !== state.wsOwner)).filter((c) => {
@@ -1067,6 +1073,7 @@ function showView(view, hash = VIEW_HASH[view]) {
     $(`view-${name}`).hidden = name !== view;
   $("dock").hidden = view !== "chat";
   $("btn-back").hidden = view === "chat";
+  syncNewButton();
   if (PAGES.includes(view)) drawPage(view); // views.js: drawn now, or on its arrival
   if (view === "studio") {
     const route = studioRoute; // #studio/agent/<id> or #studio/new, read once at start (Back, reload)
@@ -2019,8 +2026,11 @@ function syncPlaceholder() {
   const el = input();
   clearInterval(phTimer);
   phTimer = 0;
-  if ((state.conv?.turns || []).length) {
-    el.placeholder = t("composer.placeholder");
+  if ($("composer").inert) return; // « Modifiez le message ci-dessus » stays while an edit waits
+  // an agent answers: its own name, fixed (Bird's examples may be requests the agent is not made for)
+  const agentPh = agentPlaceholder();
+  if (agentPh || (state.conv?.turns || []).length) {
+    el.placeholder = agentPh || t("composer.placeholder");
     return;
   }
   const show = () =>
@@ -4333,6 +4343,7 @@ async function init() {
     openStudio: () => showView("studio"),
     fill: (text) => send(text),
     newChat: () => openConv(null),
+    placeholder: () => syncPlaceholder(),
   });
   initStudioPick();
   cx.bindLayers(); // back closes the open layer (drawer, canvas, sheet, Settings, a dialog)

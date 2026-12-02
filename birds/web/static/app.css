@@ -3039,12 +3039,12 @@ details[open] > summary > .chev {
   }
   .dock:not(.is-typing)
     .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
-    :is(#btn-photo, #sd-slot, #rf-slot, #rf-button, #composer-count, .btn-tools-label) {
+    :is(#btn-photo, #rf-slot, #rf-button, #composer-count, .btn-tools-label) {
     display: none;
   }
   .dock:not(.is-typing)
     .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
-    :is(#btn-tools, #btn-send, #btn-stop) {
+    :is(#btn-tools, #btn-send, #btn-stop, #sd-slot) {
     flex: none;
   }
 }
@@ -8395,6 +8395,25 @@ span.wx-tile {
 @media (min-width: 901px) {
   body.side-open .top.is-page #btn-back {
     display: none;
+  }
+}
+/* a phone or a tablet in the Studio's workspace: its own bar is the only header (as Claude's and ChatGPT's editors);
+   this one would only hold the « new chat » pencil there, its back arrow giving way to the Studio's own */
+@media (max-width: 900px) {
+  .app:has(#view-studio:not([hidden]) [data-sd-ws]) .top > :not(#top-title) {
+    display: none;
+  }
+  /* the page's h1 (« Bird AI Studio ») stays for screen readers: out of sight, never a tab stop */
+  .app:has(#view-studio:not([hidden]) [data-sd-ws]) .top {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    min-block-size: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 /* the pencil only where the sidebar's « Nouvelle conversation » is out of sight (as ChatGPT) */
