@@ -44,6 +44,8 @@ const ws = {
 prefsListeners.add(() => prefsChanged());
 
 const syncOn = () => !!(ws.info?.sync?.on && ws.owner && !onLocalOrigin() && !ws.stopped);
+/** Is this device syncing now? (« Tout effacer » then says the synced conversations go everywhere.) */
+export const syncing = () => syncOn();
 export const owner = () => (ws.account ? ws.owner : "");
 export const memoryRev = () => (ws.info?.memory?.on && !ws.info.memory.paused ? ws.info.memory.rev || 0 : null);
 
@@ -157,6 +159,7 @@ export function signingOut() {
 
 /** After the sign-out: the synced bodies leave this device when asked (the device-only ones always stay). */
 export function signedOut(remove) {
+  const synced = !!ws.info?.sync?.on;
   if (remove && ws.owner) {
     for (const e of state.convs) if (e.own === ws.owner) store.set(`bird.conv.${e.id}`, null);
     state.convs = state.convs.filter((e) => e.own !== ws.owner);
@@ -166,8 +169,13 @@ export function signedOut(remove) {
   }
   for (const timer of ws.timers.values()) clearTimeout(timer);
   ws.timers.clear();
-  Object.assign(ws, { account: null, info: null, owner: "", st: null, memory: null, stopped: false });
+  Object.assign(ws, { account: null, info: null, owner: "", st: null, memory: null, stopped: false, deviceCustom: null });
   state.wsOwner = "";
+  if (remove && synced && state.prefs.custom) {
+    // the custom instructions followed the account (they are on it): they leave a shared computer with it
+    state.prefs.custom = { on: false, about: "", style: "" };
+    savePrefs(); // the sync is off by now (no account): nothing is sent
+  }
   hooks.renderSidebar?.();
 }
 
@@ -614,12 +622,13 @@ function paintConsent(step) {
         h("h3", { id: `ws-q-${kind}`, class: "ws-q-title", text: t(q) }),
         h("p", { class: "ws-body", text: t(body) }),
         chosen
-          ? h("p", { class: "ws-chosen", role: "status" }, icon(chosen === "yes" ? "check" : "minus"), h("span", { text: t(chosen === "yes" ? "ws.chosen.yes" : "ws.chosen.later") }))
+          ? h("p", { class: "ws-chosen", role: "status" }, icon(chosen === "yes" ? "check" : "minus"), h("span", { text: t(`ws.chosen.${chosen}`) }))
           : h(
               "div",
               { class: "ws-actions" },
               button("btn-primary", "", t("ws.yes"), () => answer(kind, true), { "data-act": `ws-${kind}-yes`, "data-ws-focus": kind === firstOpen() ? "" : null }),
-              button("btn-outline", "", t("ws.later"), () => answer(kind, "later"), { "data-act": `ws-${kind}-later` }),
+              button("btn-outline", "", t("ws.no"), () => answer(kind, false), { "data-act": `ws-${kind}-no` }),
+              button("btn-quiet", "", t("ws.later"), () => answer(kind, "later"), { "data-act": `ws-${kind}-later` }),
             ),
       ),
     ); // prettier-ignore
@@ -651,7 +660,7 @@ function firstOpen() {
 }
 
 async function answer(kind, value) {
-  ws.answers[kind] = value === true ? "yes" : "later";
+  ws.answers[kind] = value === true ? "yes" : value === false ? "no" : "later";
   const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { [kind]: value, v: 1 } });
   if (ok && data) ws.info = { ...ws.info, ...data, sync: { ...data.sync, decided: true }, memory: { ...data.memory } };
   const info = ws.info || {};

@@ -16,6 +16,7 @@
 //   5. « Effacer mes conversations synchronisées » in A: B says the sync is off and keeps its copies.
 //   6. Sign out of B with « Retirer… » ticked: its synced conversations leave localStorage.
 //   7. « Plus tard pour les deux » on a third account: no PUT ever leaves the page.
+//   8. « Non » to the memory, « Garder sur cet appareil » at step 2: that conversation, continued, is never sent.
 // Then screenshots of the sheet, « Personnalisation » and « Données » at 360 and 1440 px, light and dark: look at
 // them. No CSP or script error, no third party, no horizontal scroll.
 const { chromium } = require("playwright");
@@ -332,6 +333,33 @@ async function later(browser) {
   await D.context.close();
 }
 
+async function keepHereThenContinue(browser) {
+  console.log("\n[8] « Non » to the memory, « Garder sur cet appareil » at step 2, then the old conversation continues");
+  const E = await device(browser, {}, OLD);
+  const sent = [];
+  E.page.on("request", (r) => r.method() === "PUT" && r.url().includes("/api/workspace/convs/") && sent.push(r.url()));
+  await signIn(E, "mia@example.org");
+  await E.page.waitForSelector("#ws-consent[open]", { timeout: 8000 });
+  await E.page.click('[data-act="ws-sync-yes"]');
+  await sleep(400);
+  await E.page.click('[data-act="ws-memory-no"]');
+  await E.page.waitForSelector('[data-act="ws-keep"]', { timeout: 6000 });
+  await E.page.click('[data-act="ws-keep"]');
+  await sleep(400);
+  const me = await E.page.evaluate(() => fetch("/api/workspace").then((r) => r.json()));
+  check(me.memory?.decided === true && me.memory?.on === false, "« Non »: the memory is decided and off (never asked again)");
+  await openSide(E);
+  await E.page.click('#conv-list .conv-title:text("Ancienne note de cadrage")');
+  await sleep(400);
+  await say(E.page, "Ajoute un calendrier");
+  await say(E.page, "Et un budget");
+  await settled(E.page);
+  check(!sent.some((u) => u.includes("/convs/cold1")), `the conversation kept on this device never leaves it (${sent.join(", ")})`);
+  const entry = (await index(E.page)).find((e) => e.id === "cold1");
+  check(entry?.device === true && !entry?.own, "its « this device only » mark survives the new messages");
+  await E.context.close();
+}
+
 const SHOTS = [
   { name: "desk-light", viewport: { width: 1440, height: 900 }, colorScheme: "light", lang: "fr" },
   { name: "desk-dark", viewport: { width: 1440, height: 900 }, colorScheme: "dark", lang: "en" },
@@ -387,6 +415,7 @@ let browser_ = null;
     await A.context.close();
     await B.context.close();
     await later(browser);
+    await keepHereThenContinue(browser);
     if (!process.env.NO_SHOTS) await screenshots(browser);
   } catch (e) {
     failures += 1;

@@ -203,3 +203,23 @@ def test_memory_off_clears_the_notes(monkeypatch):
         c.post("/api/workspace/consent", json={"memory": False})
         assert cfg.store.people[next(iter(cfg.store.people))]["mem"] == {}
         assert c.get("/api/workspace/memory").json()["items"] == []
+
+
+def test_a_deleted_note_never_reaches_a_conversation_that_pinned_an_older_snapshot():
+    from fastapi.testclient import TestClient
+
+    app, cfg, who = make_app()
+    with TestClient(app) as c:
+        c.post("/api/workspace/consent", json={"memory": True})
+        c.put("/api/workspace/memory/items/mperso1", json={"kind": "role", "text": "Juriste."})
+        c.put("/api/workspace/memory/items/mperso2", json={"kind": "tone", "text": "Préfère le vouvoiement."})
+        lines, pinned = app.state.workspace_remember(who, None)  # the conversation pins this snapshot
+        assert "Juriste." in lines and pinned > 0
+        assert app.state.workspace_remember(who, pinned)[0] == lines  # cached for this conversation
+        c.delete("/api/workspace/memory/items/mperso1")
+        lines, rev = app.state.workspace_remember(who, pinned)
+        assert lines == ["Préfère le vouvoiement."] and rev != pinned  # the cache and the old snapshot are gone
+        c.put("/api/workspace/memory/items/mperso2", json={"kind": "tone", "text": "Préfère le vouvoiement.",
+                                                           "status": "paused"})  # fmt: skip
+        assert app.state.workspace_remember(who, pinned)[0] == []
+        assert len(cfg.store.people[who.id]["snaps"]) == 1

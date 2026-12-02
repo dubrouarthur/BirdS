@@ -42,9 +42,12 @@ export const tempSwitchShown = (conv, view) =>
 // ------------------------------------------------------------------ pin and archive (the sidebar index)
 
 /** The index entry kept by saveConv: the pin and the archive survive a save; a new message takes it out of the
- * archive (the person is using it again), as ChatGPT does. */
+ * archive (the person is using it again), as ChatGPT does. The synced workspace's marks survive too (workspace.js):
+ * whose account it belongs to (own), the server's revision (rev), « this device only » (device) and the flags' clock;
+ * dropping them would send a conversation the person kept on this device, or one of another account. */
 export function keepFlags(prev, entry) {
   const out = { ...entry };
+  for (const k of ["own", "rev", "device", "flagsAt"]) if (prev?.[k] !== undefined && prev[k] !== null) out[k] = prev[k];
   if (prev?.pin) out.pin = prev.pin;
   if (prev?.arch && !(entry.n > (prev.n || 0))) out.arch = prev.arch;
   return out;

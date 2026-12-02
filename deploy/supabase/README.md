@@ -55,6 +55,11 @@ viendront sur cette même base.
   **La clé `BIRD_DATA_KEY` n'est pas dans la base** : elle vit dans les variables Vercel et dans une copie hors ligne
   chez le propriétaire. La perdre rend illisibles les copies du serveur (les appareils gardent les leurs). Rotation :
   `docs/SYNC.md` § Chiffrement (`scripts/rekey_workspace.py`).
+- `migrations/0009_workspace_memory_prune.sql` (appliquée le 02/12/2026, migration `workspace_memory_prune`) : dans
+  `bird_workspace`, `mem_item_put` / `mem_item_delete` (un repère modifié, mis en pause ou supprimé par la personne)
+  effacent tous les instantanés plus anciens ; `mem_set` (passage du modèle) garde les 3 derniers. Appliquée en
+  remplaçant cette seule clause dans la fonction en production (droits inchangés : `service_role` seulement),
+  vérifiée dans une transaction annulée ; conseillers inchangés.
 
 Administration : la console `/admin` remplace le SQL à la main (`docs/ADMIN.md`).
 

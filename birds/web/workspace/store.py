@@ -325,12 +325,11 @@ class MemoryWorkspace:
             raise WorkspaceError("bad_request")
 
     def _bump(self, b: dict, args: dict) -> dict:
+        """The person edited, paused or deleted a note: the new snapshot is the only one left (0009)."""
         ms = b["mem_state"]
         ms["rev"] += 1
         if args.get("snapshot"):
-            b["snaps"][ms["rev"]] = dict(args["snapshot"])
-            for old in sorted(b["snaps"])[:-SNAPSHOTS]:
-                del b["snaps"][old]
+            b["snaps"] = {ms["rev"]: dict(args["snapshot"])}
         return {"ok": True, "rev": ms["rev"]}
 
     def forget(self, uid: str) -> None:

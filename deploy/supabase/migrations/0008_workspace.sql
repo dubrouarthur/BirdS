@@ -377,7 +377,10 @@ begin
       insert into bird.memory_snapshots (user_id, rev, key_id, body)
       values (uid, v_mrev, args->'snapshot'->>'key_id', decode(args->'snapshot'->>'body', 'base64'))
       on conflict (user_id, rev) do update set key_id = excluded.key_id, body = excluded.body;
-      delete from bird.memory_snapshots s where s.user_id = uid and s.rev <= v_mrev - 3;
+      -- the person edited, paused or deleted a note: no older snapshot keeps it (a conversation pinned to one falls
+      -- back to this one); the model's daily run keeps the last 3 (the prompt of an open conversation stays stable)
+      delete from bird.memory_snapshots s
+       where s.user_id = uid and (s.rev <= v_mrev - 3 or (op <> 'mem_set' and s.rev < v_mrev));
     end if;
     return jsonb_build_object('ok', true, 'rev', v_mrev);
 

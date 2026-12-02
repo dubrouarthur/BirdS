@@ -18,6 +18,7 @@ mode sécurisé : rien ne change, le module ne fait rien.
 | `birds/harness/memory_guard.py` | Filet de secours : lexique FR/EN des catégories sensibles, formats de données personnelles, ordres |
 | `birds/harness/personal.py` | Troisième champ du bloc personnel : « Ce que Bird retient de la personne » (cité, nettoyé) |
 | `deploy/supabase/migrations/0008_workspace.sql` | Tables, `public.bird_workspace(op, uid, args)`, `bird_forget` étendu |
+| `deploy/supabase/migrations/0009_workspace_memory_prune.sql` | Un repère modifié ou supprimé par la personne ne survit dans aucun instantané |
 | `static/sync-data.js` | Logique pure : `eligible`, `slimForSync`, `resolve`, `mergeIndex`, `evictable`, `excerptFrom`… |
 | `static/workspace.js` | Moteur de synchro, feuille de consentement, panneaux « Synchronisation » et « Mémoire », déconnexion |
 | `static/workspace-i18n.js`, `static/workspace.css` | Textes FR/EN, styles (clair/sombre, 360 px et bureau) |
@@ -121,7 +122,9 @@ autres appareils s'arrêtent et gardent leurs copies (« La synchronisation est 
 - Usage dans un tour : `server.py` ajoute `remember` au bloc personnel pour un membre qui l'a choisie, mémoire non
   en pause, conversation non temporaire (`temp: true`), sur le modèle hébergé seulement. La conversation fixe
   `mem_rev` au premier envoi (préfixe stable pour le cache) ; le serveur sert cet instantané (3 derniers gardés) ou le
-  plus récent, cache de 60 s par instance. Le routage, les outils et le garde d'egress ne lisent jamais la mémoire.
+  plus récent, cache de 60 s par instance. Quand la personne modifie, met en pause ou supprime un repère, les
+  instantanés plus anciens sont effacés (`0009`) et le cache de l'instance est vidé : un repère supprimé n'est plus
+  jamais lu, même par une conversation qui avait fixé un instantané antérieur (au plus 60 s sur une autre instance). Le routage, les outils et le garde d'egress ne lisent jamais la mémoire.
 - Mesures : `docs/measures/memory-2026-12-02.md` (0 fuite sensible, 0 repère d'ordre sur 42 cas).
 
 ## API

@@ -840,7 +840,7 @@ function deleteConv(id, title) {
 async function clearAll() {
   const ok = await cx.confirmDialog({
     title: t("cx.clear.title"),
-    text: t("cx.clear.text"),
+    text: wsp.syncing() ? `${t("cx.clear.text")} ${t("ws.clear.synced")}` : t("cx.clear.text"),
     ok: t("cx.clear.ok"),
     cancel: t("cx.clear.cancel"),
   });

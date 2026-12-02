@@ -230,6 +230,11 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
                "export": accounts_mod.Window(3, 3600), "refresh": accounts_mod.Window(8, 3600)}  # fmt: skip
     mem_cache: dict[tuple[str, int], tuple[float, list[str]]] = {}
 
+    def forget_cached(uid: str) -> None:
+        """This person's notes changed: no turn on this instance reads the cached ones again."""
+        for key in [k for k in mem_cache if k[0] == uid]:
+            mem_cache.pop(key, None)
+
     async def call(op: str, uid: str, args: dict) -> dict:
         try:
             return await asyncio.to_thread(cfg.store.call, op, uid, args)
@@ -317,7 +322,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         st = await call("consent", member.id, args)
         if args["memory"] == "no":  # memory turned off: its notes go at once (nothing kept « just in case »)
             await call("mem_clear", member.id, {})
-            mem_cache.clear()
+        forget_cached(member.id)
         print(json.dumps({"event": "workspace_consent", "sync": args["sync"], "memory": args["memory"]}), flush=True)
         return public_state(cfg, member, st)
 
@@ -586,6 +591,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             (i["id"], i["kind"], i["text"], i["status"]) for i in items]  # fmt: skip
         await call("mem_set", member.id, {"items": [_seal_item(member.id, i) for i in new], "ran": True,
                                           "snapshot": _snapshot(member.id, new, 0)})  # fmt: skip
+        forget_cached(member.id)
         print(json.dumps({"event": "memory_refresh", "ok": True, "n": len(new), "changed": changed,
                           "seconds": meta.get("seconds")}), flush=True)  # counts only, never a note
         st = await call("state", member.id, {})
@@ -613,6 +619,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             raise fail(422, "too_long")
         got = await call("mem_item_put", member.id, {"item": _seal_item(member.id, item),
                                                      "snapshot": _snapshot(member.id, after, 0)})  # fmt: skip
+        forget_cached(member.id)
         if got.get("ok") is False:
             raise fail(409, "limit_memory")
         return {"item": item}
@@ -625,18 +632,21 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         items, _ = await items_of(member.id)
         after = [i for i in items if i["id"] != mid]
         await call("mem_item_delete", member.id, {"id": mid, "snapshot": _snapshot(member.id, after, 0)})
+        forget_cached(member.id)
         return {"ok": True}
 
     @app.delete("/api/workspace/memory", include_in_schema=False)
     async def ws_memory_clear(request: Request) -> dict:
         member = gate(request, "write", "memory")
         await call("mem_clear", member.id, {})
+        forget_cached(member.id)
         return {"ok": True}
 
     @app.post("/api/workspace/memory/pause", include_in_schema=False)
     async def ws_memory_pause(body: PauseBody, request: Request) -> dict:
         member = gate(request, "write", "memory")
         got = await call("mem_pause", member.id, {"paused": body.paused})
+        forget_cached(member.id)
         return {"paused": got.get("paused")}
 
     # ------------------------------------------------------------ what a chat turn reads

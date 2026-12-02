@@ -11,8 +11,10 @@ export const WORKSPACE_STRINGS = {
     "ws.mem.body":
       "Bird retient quelques repères (votre métier, vos sujets, le ton et les formats que vous aimez) pour vous répondre plus juste dès le premier message. Vous les voyez, les modifiez ou les effacez dans Réglages › Personnalisation. Jamais de santé, de convictions ni d'autre information sensible.",
     "ws.yes": "Oui",
+    "ws.no": "Non",
     "ws.later": "Plus tard",
     "ws.chosen.yes": "Activé",
+    "ws.chosen.no": "Désactivé",
     "ws.chosen.later": "Plus tard",
     "ws.foot": "Vous pouvez changer d'avis à tout moment dans Réglages.",
     "ws.privacy": "Confidentialité",
@@ -123,7 +125,8 @@ export const WORKSPACE_STRINGS = {
     // sign out
     "ws.out.title": "Se déconnecter",
     "ws.out.remove": "Retirer mes conversations synchronisées de cet appareil",
-    "ws.out.remove.hint": "Recommandé sur un ordinateur partagé. Elles restent sur votre compte.",
+    "ws.out.remove.hint": "Vos instructions personnalisées aussi. Recommandé sur un ordinateur partagé ; tout reste sur votre compte.",
+    "ws.clear.synced": "Les conversations synchronisées seront aussi supprimées de votre compte et de vos autres appareils.",
     "ws.out.go": "Se déconnecter",
   },
   en: {
@@ -136,8 +139,10 @@ export const WORKSPACE_STRINGS = {
     "ws.mem.body":
       "Bird keeps a few notes (your job, your topics, the tone and formats you like) to answer you better from the first message. You see, edit or delete them in Settings › Personalisation. Never health, beliefs or other sensitive information.",
     "ws.yes": "Yes",
+    "ws.no": "No",
     "ws.later": "Not now",
     "ws.chosen.yes": "On",
+    "ws.chosen.no": "Off",
     "ws.chosen.later": "Not now",
     "ws.foot": "You can change your mind any time in Settings.",
     "ws.privacy": "Privacy",
@@ -244,7 +249,8 @@ export const WORKSPACE_STRINGS = {
     "ws.mem.device.use": "Use this one",
     "ws.out.title": "Sign out",
     "ws.out.remove": "Remove my synced conversations from this device",
-    "ws.out.remove.hint": "Recommended on a shared computer. They stay on your account.",
+    "ws.out.remove.hint": "Your custom instructions too. Recommended on a shared computer; everything stays on your account.",
+    "ws.clear.synced": "Synced conversations will also be deleted from your account and your other devices.",
     "ws.out.go": "Sign out",
   },
 };
