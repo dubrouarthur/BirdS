@@ -1149,7 +1149,14 @@ def _part_dsl(p: dict) -> list[str]:
         return ["::: kpi"] + [" | ".join(x for x in (k.get("value"), k.get("label"), k.get("delta")) if x)
                               for k in p.get("items") or []] + [":::"]  # fmt: skip
     if t == "image":
-        return [f'::: image query="{p.get("query", "")}"', ":::"]
+        q = str(p.get("query", "")).replace('"', "'")
+        head = f'::: image query="{q}"'
+        alt, cap = str(p.get("alt") or "").replace('"', "'"), str(p.get("caption") or "").replace('"', "'")
+        if alt and alt != p.get("query"):
+            head += f' alt="{alt}"'  # a hand-written alt text, shown so that a rewrite keeps it
+        if cap:
+            head += f' caption="{cap}"'
+        return [head, ":::"]
     if t == "chart":
         head = f"::: chart type={p.get('type', 'bar')}" + (f' unit="{p["unit"]}"' if p.get("unit") else "")
         cols = p.get("columns") or []

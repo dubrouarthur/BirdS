@@ -354,3 +354,54 @@ def own_words_of(words: str) -> str:
 
 def _family(kind: str) -> str:
     return {"diagram": "code"}.get(kind, kind)
+
+
+# « annule », « reviens à la version précédente », « restaure la v2 », « undo », « go back to version 2 »: a version the
+# canvas already holds becomes the newest again (the browser has every version; the server names the one to restore)
+_RESTORE = re.compile(
+    r"^\W*(?:(?:s['’]il te pla[iî]t|stp|please)\s*,?\s*)?(?:"
+    r"annule[rz]?(?:\s+(?:[çc]a|cela|(?:la|ta)\s+derni[èe]re\s+(?:modification|modif|action|version)|"
+    r"(?:le|ton)\s+dernier\s+changement|les?\s+changements?))?|"
+    r"undo(?:\s+(?:that|it|the\s+last\s+(?:change|edit)))?|revert(?:\s+(?:that|it|the\s+last\s+change))?|"
+    r"(?:reviens|revenir|retourne[rz]?|retour|repasse[rz]?|go\s+back|revert|roll\s*back|switch\s+back)\s+"
+    r"(?:(?:à|a|au|en|sur|to)\s+)?(?:la\s+|the\s+)?(?P<rel>version\s+(?:pr[ée]c[ée]dente|d['’]avant|"
+    r"d['’]origine|initiale)|previous\s+version|version\s+before|original\s+version|"
+    r"(?:v|version\s*)(?P<n>\d{1,3}))|"
+    r"restaure[rz]?\s+(?:la\s+)?(?:version\s+(?:pr[ée]c[ée]dente|d['’]avant)|(?:v|version\s*)(?P<n2>\d{1,3}))|"
+    r"restore\s+(?:the\s+)?(?:previous\s+version|(?:v|version\s*)(?P<n3>\d{1,3}))"
+    r")\s*[.!]*\s*(?:s['’]il te pla[iî]t|stp|please)?\W*$",
+    re.I,
+)
+
+
+def restore_ask(words: str, versions: list[tuple[int, str]], current: int) -> int | None:
+    """The version a typed undo or restore names (« annule » / « reviens à la version précédente »: the one before
+    ``current``; « reviens à la v2 »: 2; « version d'origine »: the first), when the browser holds it and it is not
+    the one shown; else None. A hint the words alone settle (a short, whole sentence), never a guess."""
+    m = _RESTORE.match(str(words or "").strip())
+    if not m or not versions:
+        return None
+    nums = [n for n, _ in versions]
+    said = m.group("n") or m.group("n2") or m.group("n3")
+    if said:
+        n = int(said)
+    elif m.group("rel") and re.search(r"origin|initial", m.group("rel"), re.I):
+        n = nums[0]
+    else:
+        before = [x for x in nums if x < current]
+        n = before[-1] if before else None
+    return n if n in nums and n != current else None
+
+
+_TRANSLATE = re.compile(r"\b(?:tradui[st]?|traduire|traduction|translate|translation|passe[rz]?|mets?|r[ée][ée]cri[st]|"
+                        r"rewrite|write)\b[^.?!]{0,60}?\b(?:en|in|into)\s+(?P<l>anglais|english|fran[çc]ais|french)\b",
+                        re.I)  # fmt: skip
+
+
+def translate_to(words: str) -> str | None:
+    """The language a translation ask names, when the document format has it (« traduis en anglais » -> 'en',
+    « translate it into French » -> 'fr'), else None: the new version's ``lang`` (exports, dates) follows it."""
+    m = _TRANSLATE.search(str(words or ""))
+    if not m:
+        return None
+    return "en" if m.group("l").lower() in ("anglais", "english") else "fr"

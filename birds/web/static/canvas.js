@@ -256,6 +256,16 @@ export function onEvent(c, turn, ev) {
     }
     return true;
   }
+  if (ev.phase === "restore") {
+    // « annule », « reviens à la v2 »: that version becomes the newest one (as the « Restaurer » button does)
+    const old = restoreVersion(a, ev.to);
+    if (old && c === conv) {
+      s.active = ev.aid;
+      if (!panel || panel.hidden || view.aid !== ev.aid) open(ev.aid, { focus: false });
+      else render();
+    }
+    return !!old;
+  }
   if (ev.phase === "reopen") {
     // an edit asked while the panel was closed: it opens again, and the next message carries the document
     if (c === conv && a.versions.length) {
@@ -301,6 +311,16 @@ export function onEvent(c, turn, ev) {
       showChanged(a);
   } else if (view.aid === ev.aid) render();
   return true;
+}
+
+/** Version ``n`` of an artifact made the newest one again (a copy: the history keeps every step); the version
+ * restored, or null when it is not held or already the newest. */
+export function restoreVersion(a, n) {
+  const old = a?.versions?.find((x) => x.n === n);
+  if (!old || old === a.versions.at(-1)) return null;
+  a.changed = changedBlock(a.versions.at(-1).doc, old.doc);
+  pushVersion(a, clone(old.doc), t("cv.doc.restored", { n }));
+  return old;
 }
 
 /** The first block a new version added or changed (deck, document), or null. */
@@ -454,6 +474,8 @@ export function payload(c) {
   }
   const out = { aid: a.aid, version: v.n, doc: clone(v.doc), open: !!shown };
   if (fresh) out.fresh = true;
+  // the versions held here (number and label): « annule », « reviens à la v2 » name one, the server never had them
+  out.versions = a.versions.slice(-30).map((x) => ({ n: x.n, label: x.label }));
   // the charts the conversation showed: « insère cette courbe dans le document » places the last one as it is
   if (a.kind === "doc" || a.kind === "deck") {
     const charts = shownCharts(c);
@@ -1123,8 +1145,7 @@ function status(a, doc) {
         "retry",
         t("cv.doc.restore"),
         () => {
-          const n = old.n;
-          pushVersion(a, clone(old.doc), t("cv.doc.restored", { n }));
+          restoreVersion(a, old.n);
           handlers.save(conv);
           render();
           handlers.changed?.(a.aid);

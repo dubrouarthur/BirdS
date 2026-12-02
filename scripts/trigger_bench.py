@@ -29,6 +29,7 @@ from birds.web.widgets import event_widget  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_brief  # noqa: E402  (the morning brief: the day's card, never a brief to write)
+import bench_canvas_edit_pass  # noqa: E402  (✦ on a block, moves, typed undo, layout words: review 02/12/2026)
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
@@ -1535,6 +1536,12 @@ if __name__ == "__main__":
         ("canvas_ranges", bench_canvas_followups.RANGES, [], bench_canvas_followups.range_ok),
         ("canvas_replay", [tuple(bench_canvas_followups.REPLAY)], [], bench_canvas_followups.replay_ok),
         ("doc_followups", bench_doc_followups.CASES, [], bench_doc_followups.case_ok),
+        # ✦ on a block, moves, typed undo, layout words never a picture ask (review of 02/12/2026)
+        ("canvas_target", bench_canvas_edit_pass.TARGET, [], bench_canvas_edit_pass.target_ok),
+        ("canvas_moves", bench_canvas_edit_pass.MOVES, [], bench_canvas_edit_pass.move_ok),
+        ("canvas_restore", bench_canvas_edit_pass.RESTORE_YES, bench_canvas_edit_pass.RESTORE_NO,
+         bench_canvas_edit_pass.restore_ok, bench_canvas_edit_pass.restore_touched),
+        ("canvas_layout_words", [], bench_canvas_edit_pass.LAYOUT_WORDS_NO, bench_canvas_edit_pass.layout_touched),
         # a request about the whole deck or document (« ajoute des images »: owner's report 02/12/2026)
         ("canvas_whole", bench_canvas_whole.CASES, [], bench_canvas_whole.case_ok),
         ("quick_actions", QUICK_YES, [], quick_ok),

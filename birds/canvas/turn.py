@@ -147,6 +147,8 @@ PATCH = {
         "@after <repère>    puis le nouveau bloc (# Titre, puis son contenu) : pour ajouter\n"
         "@replace <repère>  puis le bloc complet réécrit : pour modifier, raccourcir ou développer\n"
         "@delete <repère>   seulement si la demande dit de supprimer\n"
+        "@move <repère> after <repère>   pour déplacer un bloc (sans le réécrire)\n"
+        "@title <texte> / @subtitle <texte>   pour le titre ou le sous-titre de la couverture\n"
         "Même format que le document. N'écris aucun bloc qui ne change pas."
     ),
     "en": (
@@ -156,6 +158,8 @@ PATCH = {
         "@after <tag>    then the new block (# Title, then its content): to add\n"
         "@replace <tag>  then the complete rewritten block: to change, shorten or expand\n"
         "@delete <tag>   only if the request says to delete\n"
+        "@move <tag> after <tag>   to move a block (without rewriting it)\n"
+        "@title <text> / @subtitle <text>   for the cover's title or subtitle\n"
         "Same format as the document. Write no block that does not change."
     ),
 }
@@ -316,6 +320,167 @@ def deleted_said(ops: list[dict], doc: dict, lang: str) -> str:
     return f"{unit} {_span(nums, lang)}{title} {done} : {rest}."
 
 
+def _ordinal(n: int, lang: str) -> str:
+    if lang == "en":
+        return f"{n}{'st' if n % 10 == 1 and n != 11 else 'nd' if n % 10 == 2 and n != 12 else 'rd' if n % 10 == 3 and n != 13 else 'th'}"
+    return "1re" if n == 1 else f"{n}e"
+
+
+def _content(b: dict) -> str:
+    """A block's content for comparing two versions (a picture found later, or excluded, is not a change)."""
+    import json
+
+    parts = [{k: v for k, v in p.items() if k not in ("media", "exclude")} for p in b.get("parts") or []]
+    return json.dumps([b.get("title") or "", parts, b.get("notes") or "", b.get("layout") or ""], sort_keys=True,
+                      ensure_ascii=False)  # fmt: skip
+
+
+def same_doc(a: dict | None, b: dict | None) -> bool:
+    """Two versions that show the same thing (blocks in the same order, same theme, title, subtitle, cover, lang):
+    a « new version » of it would be a version identical to its base."""
+    if not isinstance(a, dict) or not isinstance(b, dict):
+        return False
+    keys = ("title", "subtitle", "theme", "lang", "template", "author", "recipient")
+    if any((a.get(k) or "") != (b.get(k) or "") for k in keys):
+        return False
+    ca, cb = a.get("cover") or {}, b.get("cover") or {}
+    if (ca.get("query"), bool(ca.get("off"))) != (cb.get("query"), bool(cb.get("off"))):
+        return False
+    ba, bb = a.get("blocks") or [], b.get("blocks") or []
+    return [(x.get("id"), _content(x)) for x in ba] == [(x.get("id"), _content(x)) for x in bb]
+
+
+_LANG_NAME = {"fr": ("français", "French"), "en": ("anglais", "English")}
+
+
+def _size(b: dict) -> int:
+    return len(dsl.block_dsl(b, ids=False))
+
+
+def describe_change(base: dict | None, new: dict | None, lang: str) -> tuple[str, str]:
+    """(sentence, short label) naming what changed between two versions of a deck or a document: « Diapositive 8
+    « Le financement » ajoutée après « Ce qu'on attend » », « Section 2 « Objectifs » raccourcie (3 → 2 points) »,
+    « Diapositives 2 et 3 inversées : … ». Built from the documents, never from the model's text; ('', '') when
+    nothing changed."""
+    if not isinstance(base, dict) or not isinstance(new, dict):
+        return "", ""
+    en = lang == "en"
+    deck = (new.get("kind") or base.get("kind")) == "deck"
+    one = ("Slide" if deck else "Section") if en else ("Diapositive" if deck else "Section")
+    many = ("Slides" if deck else "Sections") if en else ("Diapositives" if deck else "Sections")
+    lower = one.lower()
+    fem = "e" if not en else ""  # diapositive and section are feminine
+    q = (lambda t: f"“{t}”") if en else (lambda t: f"« {t} »")
+    old_ids = [b.get("id") for b in base.get("blocks") or []]
+    new_ids = [b.get("id") for b in new.get("blocks") or []]
+    old_by = {b.get("id"): b for b in base.get("blocks") or []}
+    new_by = {b.get("id"): b for b in new.get("blocks") or []}
+    if (new.get("lang") or "fr") != (base.get("lang") or "fr"):
+        name = _LANG_NAME.get(new.get("lang") or "fr", ("", ""))[1 if en else 0]
+        n = len(new_ids)
+        what = (("deck" if deck else "document") + f" translated into {name}: {n} {lower}{'s' if n != 1 else ''} "
+                "and the cover") if en else (("Présentation traduite" if deck else "Document traduit")
+                                             + f" en {name} : {n} {lower}{'s' if n > 1 else ''} et la couverture")
+        what = what[:1].upper() + what[1:]
+        return what + ".", (f"Translated into {name}" if en else f"Traduction en {name}")
+    bits: list[str] = []
+    if (new.get("theme") or "") != (base.get("theme") or ""):
+        from birds.harness.office import THEME_NAMES
+
+        tn = THEME_NAMES.get(new.get("theme") or "", {}).get("en" if en else "fr", new.get("theme") or "")
+        bits.append(f"{tn} theme applied" if en else f"Thème {tn} appliqué")
+    for key, fr_word, en_word in (("title", "Titre", "Title"), ("subtitle", "Sous-titre", "Subtitle")):
+        if (new.get(key) or "") != (base.get(key) or ""):
+            bits.append(f"{en_word if en else fr_word}: {q(base.get(key) or '…')} → {q(new.get(key) or '…')}"
+                        if en else f"{fr_word} : {q(base.get(key) or '…')} → {q(new.get(key) or '…')}")  # fmt: skip
+    deleted = [i for i in old_ids if i not in new_by]
+    if deleted:
+        nums = [old_ids.index(i) + 1 for i in deleted]
+        if len(nums) == 1:
+            t = old_by[deleted[0]].get("title") or ""
+            bits.append(f"{one} {nums[0]}{' ' + q(t) if t else ''} " + ("removed" if en else f"supprimé{fem}"))
+        else:
+            bits.append(f"{many} {_span(nums, lang)} " + ("removed" if en else f"supprimé{fem}s"))
+    for i in [x for x in new_ids if x not in old_by]:
+        k = new_ids.index(i)
+        nb = new_by[i]
+        src = next((o for o in old_ids if o in new_by and _content(old_by[o]) == _content(nb)), None)
+        if src is not None:
+            n0 = old_ids.index(src) + 1
+            t = old_by[src].get("title") or ""
+            bits.append(f"{one} {n0}{' ' + q(t) if t else ''} duplicated (new {lower} {k + 1})" if en else
+                        f"{one} {n0}{' ' + q(t) if t else ''} dupliqué{fem} (nouvelle {lower} {k + 1})")  # fmt: skip
+            continue
+        t = nb.get("title") or ""
+        prev = new_by[new_ids[k - 1]].get("title") if k else ""
+        where = (f" after {q(prev)}" if prev else " at the start" if not k else "") if en else (
+            f" après {q(prev)}" if prev else " en tête" if not k else "")  # fmt: skip
+        bits.append(f"{one} {k + 1}{' ' + q(t) if t else ''} " + ("added" if en else f"ajouté{fem}") + where)
+    oc = [i for i in old_ids if i in new_by]
+    nc = [i for i in new_ids if i in old_by]
+    if oc != nc:
+        diff = [k for k in range(len(oc)) if oc[k] != nc[k]]
+        moved = next((x for x in oc if [y for y in oc if y != x] == [y for y in nc if y != x]), None)
+        if len(diff) == 2 and oc[diff[0]] == nc[diff[1]] and oc[diff[1]] == nc[diff[0]]:
+            a, b = new_by[nc[diff[0]]].get("title") or "", new_by[nc[diff[1]]].get("title") or ""
+            n1, n2 = new_ids.index(nc[diff[0]]) + 1, new_ids.index(nc[diff[1]]) + 1
+            bits.append(f"{many} {n1} and {n2} swapped: {q(a)} now comes before {q(b)}" if en else
+                        f"{many} {n1} et {n2} inversées : {q(a)} passe avant {q(b)}")  # fmt: skip
+        elif moved is not None:
+            t = new_by[moved].get("title") or ""
+            pos = new_ids.index(moved) + 1
+            bits.append(f"{one} {q(t)} moved to {_ordinal(pos, lang)} position" if en else
+                        f"{one} {q(t)} déplacé{fem} en {_ordinal(pos, lang)} position")  # fmt: skip
+        else:
+            bits.append(f"Order of the {lower}s changed" if en else f"Ordre des {lower}s modifié")
+    layout_names = {"columns": ("deux colonnes", "two columns"), "section": ("intercalaire", "section divider"),
+                    "image-left": ("image à gauche", "picture on the left"),
+                    "image-right": ("image à droite", "picture on the right")}  # fmt: skip
+    for i in [x for x in new_ids if x in old_by]:
+        ob, nb = old_by[i], new_by[i]
+        if _content(ob) == _content(nb):
+            continue
+        n = new_ids.index(i) + 1
+        t = nb.get("title") or ob.get("title") or ""
+        if (ob.get("title") or "") != (nb.get("title") or "") and \
+                _content({**ob, "title": ""}) == _content({**nb, "title": ""}):  # fmt: skip
+            bits.append(f"Title of {lower} {n}: {q(ob.get('title') or '…')} → {q(t)}" if en else
+                        f"Titre de la {lower} {n} : {q(ob.get('title') or '…')} → {q(t)}")  # fmt: skip
+            continue
+        if (ob.get("layout") or "") != (nb.get("layout") or "") and \
+                _content({**ob, "layout": ""}) == _content({**nb, "layout": ""}):  # fmt: skip
+            ln = layout_names.get(nb.get("layout") or "", (nb.get("layout") or "auto",) * 2)[1 if en else 0]
+            bits.append(f"{one} {n} {q(t)}: layout {ln}" if en else f"{one} {n} {q(t)} : mise en page {ln}")
+            continue
+        so, sn = _size(ob), _size(nb)
+        verb = ("shortened" if en else f"raccourci{fem}") if sn < so * 0.85 else (
+            ("expanded" if en else f"développé{fem}") if sn > so * 1.15 else ("rewritten" if en else f"réécrit{fem}"))
+        lo = sum(len(p.get("items") or []) for p in ob.get("parts") or [] if p.get("t") == "list")
+        ln_ = sum(len(p.get("items") or []) for p in nb.get("parts") or [] if p.get("t") == "list")
+        extra = f" ({lo} → {ln_} {'points' if not en else 'bullets'})" if lo and ln_ and lo != ln_ else ""
+        types_o = [p.get("t") for p in ob.get("parts") or []]
+        types_n = [p.get("t") for p in nb.get("parts") or []]
+        if "cards" in types_n and "cards" not in types_o:
+            k = len(next(p for p in nb["parts"] if p.get("t") == "cards").get("items") or [])
+            extra = f" in {k} cards" if en else f" en {k} blocs"
+            verb = "laid out" if en else f"mis{fem}"
+        elif "image" in types_n and "image" not in types_o:
+            extra, verb = "", ("illustrated" if en else f"illustré{fem}")
+        bits.append(f"{one} {n}{' ' + q(t) if t else ''} {verb}{extra}")
+    if not bits:
+        return "", ""
+    shown = bits[:3]
+    more = len(bits) - len(shown)
+    tail = (f"; and {more} more change{'s' if more > 1 else ''}" if en else
+            f" ; et {more} autre{'s' if more > 1 else ''} changement{'s' if more > 1 else ''}") if more else ""  # fmt: skip
+    sentence = ("; " if en else " ; ").join(shown) + tail + "."
+    label = bits[0] if len(bits) == 1 else ((f"{len(bits)} changes" if en else f"{len(bits)} changements") + " · "
+                                            + bits[0])  # fmt: skip
+    if len(label) > 80:
+        label = label[:79].rsplit(" ", 1)[0].rstrip(" :;,") + "…"
+    return sentence, label
+
+
 _CHART_WORD = re.compile(r"\b(?:graphi\w*|chart|diagramme|courbe|camembert|histogramme|barres?|bar chart|pie)\b", re.I)
 
 
@@ -390,8 +555,9 @@ class Stream:
 
 def chat_text(kind: str, doc: dict, lang: str, before: str = "", after: str = "", cut: bool = False,
               verb: str = "create", repairs: list[str] | None = None, version: int = 1,
-              changes: list[dict] | None = None) -> str:  # fmt: skip
-    """What the chat says about the artifact (the content itself is in the canvas, never pasted twice)."""
+              changes: list[dict] | None = None, change: str = "") -> str:  # fmt: skip
+    """What the chat says about the artifact (the content itself is in the canvas, never pasted twice). ``change``:
+    what a patch did, named (``describe_change``), in place of a bare « Nouvelle version »."""
     fr = lang != "en"
     n = len(doc.get("blocks") or [])
     title = doc.get("title") or ""
@@ -428,6 +594,8 @@ def chat_text(kind: str, doc: dict, lang: str, before: str = "", after: str = ""
             parts = [head, tip]
         else:
             parts = [f"Version {version} du document ({what})." if fr else f"Version {version} of the document ({what})."]
+            if change:
+                parts = [f"{change.rstrip('.')} (version {version}, {what})."]
     elif verb == "create":
         head = (f"{name[:1].upper() + name[1:]} « {title} » est dans le canevas : {what}." if fr and title
                 else f"{name[:1].upper() + name[1:]} est dans le canevas : {what}." if fr
@@ -454,6 +622,8 @@ def chat_text(kind: str, doc: dict, lang: str, before: str = "", after: str = ""
         if kind == "code" and changes is not None:
             sep = " : " if fr else ": "
             parts = [("Nouvelle version " if fr else "New version ") + of + sep + codefiles.diff_text(changes, fr) + "."]
+        elif change:
+            parts = [f"{change.rstrip('.')} ({what})."]
         else:
             parts = [("Nouvelle version " if fr else "New version ") + of + f" ({what})."]
     if cut:
@@ -514,6 +684,10 @@ def without_claim(text: str, lang: str, name: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "".join(out)).strip()
 
 
+NOTHING_TO_DO = {
+    "fr": "{name} est déjà ainsi : rien à changer, aucune nouvelle version.",
+    "en": "{name} is already that way: nothing to change, no new version.",
+}
 UNCHANGED = {
     "fr": "Je n'ai pas modifié {name} cette fois : aucune nouvelle version n'a été produite. Précisez le changement "
           "(la section, le fichier ou l'élément à modifier) et je l'applique.",
@@ -630,7 +804,7 @@ def finish_doc(doc: dict, kind: str, words: str, lang: str, repairs: list[str] |
 class Plan:
     """What this turn does with the canvas, decided before any generation."""
 
-    mode: str  # "create" | "patch" | "direct" | "reopen" (an edit asked while the panel is closed)
+    mode: str  # "create" | "patch" | "direct" | "reopen" (an edit asked while the panel is closed) | "restore"
     kind: str  # deck | doc | code | diagram | sheet
     aid: str
     base: dict | None = None  # the current document (patch, direct)
@@ -690,24 +864,27 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                 # deck (the model places the chart), not a chat answer that comments the figures
                 return Plan("patch", kind, canvas.get("aid") or new_aid(), doc, int(canvas.get("version") or 1),
                             target)  # fmt: skip
+        versions = canvas.get("versions") or []
+        to = intents.restore_ask(words, versions, int(canvas.get("version") or 1)) if not target else None
+        if to is not None and canvas.get("aid"):
+            label = next((lb for n, lb in versions if n == to), "")
+            en = _lang2(lang) == "en"
+            said = (f"Version {to} restored" + (f" (“{label}”)" if label else "") + ": it is now the newest version; "
+                    "the later ones stay in the history." if en else f"Version {to} restaurée" +
+                    (f" (« {label} »)" if label else "") + " : elle devient la version la plus récente ; les suivantes "
+                    "restent dans l'historique.")  # fmt: skip
+            return Plan("restore", kind, canvas["aid"], doc, int(canvas.get("version") or 1),
+                        ops=[{"op": "restore", "to": to}], said=said,
+                        label=(f"Version {to} restored" if en else f"Version {to} restaurée"))  # fmt: skip
         if intents.edit_ask(words, kind or "deck", targeted=bool(target), shown=shown):
             aid = canvas.get("aid") or new_aid()
             ver = int(canvas.get("version") or 1)
-            if not target:
-                found = patch.direct_ops(words, doc)
-                if found:
-                    ops, what = found
-                    said = DIRECT_SAID.get(what, ("C'est fait.", "Done."))[0 if lang != "en" else 1]
-                    if what == "delete":
-                        said = deleted_said(ops, doc, lang)
-                    if what == "theme":
-                        from birds.harness.office import THEME_NAMES
-
-                        name = THEME_NAMES.get(ops[0]["theme"], {}).get(_lang2(lang), ops[0]["theme"])
-                        said = said.format(theme=name)
-                    # the version list names it like a theme picked by hand (« v2 · Thème Nuit »), not by the answer
-                    label = (f"{name} theme" if _lang2(lang) == "en" else f"Thème {name}") if what == "theme" else ""
-                    return Plan("direct", kind, aid, doc, ver, None, ops, said, label=label)
+            # the words alone say the change (on the block pointed at too: « supprime cette diapo », « passe au
+            # thème Nuit », « ajoute une image » from ✦ are applied, never sent as a rewrite of that block)
+            found = patch.direct_ops(words, doc, target)
+            if found:
+                ops, what = found
+                return direct_plan(kind, aid, doc, ver, ops, what, lang)
             variants = 2 if target and canvas.get("variants") and kind == "doc" else 0
             if not target and kind in ("deck", "doc"):
                 # « améliore la section 2 », « développe la partie sur le marché »: the edit is aimed at that block
@@ -719,6 +896,39 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
     if kind is None:
         return None
     return Plan("create", kind, new_aid())
+
+
+def direct_plan(kind: str, aid: str, doc: dict, ver: int, ops: list[dict], what: str, lang: str) -> Plan:
+    """The plan of a change the words alone describe, with what the chat and the version list will say: the
+    slide or section moved, duplicated, swapped or renamed is named (« Diapositive « Méthode » déplacée en 1re
+    position »), never a bare « C'est déplacé. »."""
+    en = _lang2(lang) == "en"
+    said = DIRECT_SAID.get(what, ("C'est fait.", "Done."))[1 if en else 0]
+    label = ""
+    if what == "delete":
+        said = deleted_said(ops, doc, lang)
+        label = describe_change(doc, patch.apply_all(doc, ops)[0], lang)[1]
+    elif what == "theme":
+        from birds.harness.office import THEME_NAMES
+
+        name = THEME_NAMES.get(ops[0]["theme"], {}).get(_lang2(lang), ops[0]["theme"])
+        said = said.format(theme=name)
+        # the version list names it like a theme picked by hand (« v2 · Thème Nuit »), not by the answer
+        label = f"{name} theme" if en else f"Thème {name}"
+    elif what == "illustrate":
+        deck = doc.get("kind") == "deck"
+        said = (("Looking for free-licence pictures for the slides that suit one." if deck else
+                 "Looking for free-licence pictures for the sections that suit one.") if en else
+                ("Je cherche des images libres de droits pour les diapositives qui s'y prêtent." if deck else
+                 "Je cherche des images libres de droits pour les sections qui s'y prêtent."))  # fmt: skip
+        label = "Pictures added" if en else "Images ajoutées"
+    elif what in ("image", "unimage", "unimage_all"):
+        label = {"image": ("Image remplacée", "Picture replaced"), "unimage": ("Image retirée", "Picture removed"),
+                 "unimage_all": ("Images retirées", "Pictures removed")}[what][1 if en else 0]  # fmt: skip
+    else:
+        sentence, label = describe_change(doc, patch.apply_all(doc, ops)[0], lang)
+        said = sentence or said
+    return Plan("direct", kind, aid, doc, ver, None, ops, said, label=label)
 
 
 def offer_of(canvas: dict, words: str, lang: str) -> str:
@@ -850,3 +1060,15 @@ def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int
     a.tools = [t for t in a.tools if t["function"]["name"] not in hide
                and (keep_only is None or t["function"]["name"] in keep_only)]  # fmt: skip
     return a
+
+
+def settle_patch(p: Plan, doc: dict, words: str, lang: str) -> tuple[str, str] | None:
+    """After a deck or document patch: the language a translation asked for is set on the new version (its exports
+    follow it), then what changed is named — (sentence, label) for the chat and the version list. None when the new
+    version is identical to its base: no version, and the answer says so (never « Nouvelle version »)."""
+    to = intents.translate_to(words)
+    if to and to != (doc.get("lang") or "fr"):
+        doc["lang"] = to
+    if same_doc(p.base, doc):
+        return None
+    return describe_change(p.base, doc, lang)
