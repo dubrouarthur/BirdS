@@ -73,6 +73,16 @@ OPENDATA_YES = [
     ("c'est quoi Airbus ?", "lookup_entity", {"name": "Airbus"}),
     ("c'est quoi l'OCDE ?", "lookup_entity", {"name": "OCDE"}),
     ("qu'est-ce que la Banque de France ?", "lookup_entity", {"name": "Banque de France"}),
+    # a figure of history, asked in the past tense (the home screen's research example, 02/12/2026)
+    ("Qui était Marie Curie ?", "lookup_entity", {"name": "Marie Curie"}),
+    ("qui était Victor Hugo ?", "lookup_entity", {"name": "Victor Hugo"}),
+    ("qui fut Jeanne d'Arc ?", "lookup_entity", {"name": "Jeanne d'Arc"}),
+    ("Qui était Léonard de Vinci ?", "lookup_entity", {"name": "Léonard de Vinci"}),
+    ("Who was Marie Curie?", "lookup_entity", {"name": "Marie Curie"}),
+    ("who was Napoleon?", "lookup_entity", {"name": "Napoleon"}),
+    ("Qui était Charles de Gaulle ?", "lookup_entity", {"name": "Charles de Gaulle"}),
+    ("Who was Ludwig van Beethoven?", "lookup_entity", {"name": "Ludwig van Beethoven"}),
+    ("qui était Louis XIV ?", "lookup_entity", {"name": "Louis XIV"}),
     # official statistics (Eurostat, World Bank, INSEE)
     ("évolution du chômage en France depuis 2015", "get_statistics", {"indicator": "unemployment", "since": "2015"}),
     ("le chômage en France et en Allemagne depuis 2010", "get_statistics",
@@ -122,6 +132,26 @@ OPENDATA_YES = [
 ]  # fmt: skip
 
 OPENDATA_NO = [
+    # « qui était … » about a moment, a role, a first name alone, or inside a piece of writing: no entity card
+    "qui était à la réunion hier ?",
+    "qui était Paul ?",
+    "qui était le client de ce matin ?",
+    "qui était là quand c'est arrivé ?",
+    "qui était le président en 1990 ?",
+    "rédige un exposé : qui était Marie Curie ?",
+    "who was at the meeting?",
+    "who was the first man on the moon?",
+    # a first name and a moment of the user's life, a role, a place in a year (review 02/12/2026): never Wikipedia
+    "Who was Sarah talking to?",
+    "Qui était Thomas sur la photo ?",
+    "Qui était Julie au téléphone ?",
+    "Qui était Pierre, mon grand-père ?",
+    "Qui était Lyon en 1990 ?",
+    "Who was Apple's first CEO?",
+    "Who was Elon Musk's first wife?",
+    "qui était Camille à la soirée de vendredi ?",
+    "who was Tom with yesterday?",
+    "Qui était Marc dans l'équipe avant toi ?",
     # a span of dates without « jours ouvrés », a statement, the user's own leave or project: no calendar card
     "combien de jours entre le 3 mars et le 17 avril 2027 ?",
     "on livre entre le 3 et le 17 mars, en jours ouvrés",

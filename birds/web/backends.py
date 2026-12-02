@@ -1517,8 +1517,10 @@ class _DemoRun:
         charts: list = []
         widgets, urls, info = self._widget_step(intent.tool, intent.args, words, charts=charts)
         text, titles = opendata_demo.answer(intent.tool, widgets, charts, info, self.lang)
-        self.finish(text, sources=self._sources(urls, titles), widgets=[w for w in widgets if w.get("type") != "event"],
-                    charts=charts)  # fmt: skip
+        shown = [w for w in widgets if w.get("type") != "event"]
+        missing = not shown and not charts  # not in the recording: what the demo does hold, one click away
+        self.finish(text, sources=self._sources(urls, titles), widgets=shown, charts=charts,
+                    next_steps=opendata_demo.recorded_asks(self.lang) if missing else None)  # fmt: skip
 
     def scenario_brief(self) -> None:
         from . import brief_demo  # the morning brief on recorded answers (birds/web/brief_demo.py)

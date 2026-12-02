@@ -53,6 +53,10 @@ test("typing after « / » filters, accents and case aside; a document filters t
   assert.ok(slashList("METEO", fr).some((a) => a.key === "weather"));
   assert.ok(slashList("graph", fr).some((a) => a.key === "chart"));
   assert.deepEqual(slashList("zzz", fr), []);
+  // « Recherche » opens the encyclopedia card (Wikipedia, Wikidata) since 02/12/2026: its icon and words say so
+  assert.equal(byKey("search").icon, "lookup_entity");
+  assert.ok(!byKey("search").aliases.includes("web"));
+  assert.ok(slashList("wiki", fr).some((a) => a.key === "search"));
   const doc = slashList("", fr, { withDoc: true });
   assert.ok(doc.length >= 3 && doc.every((a) => a.doc) && doc.some((a) => a.key === "summary"));
   assert.ok(!slashList("", fr).some((a) => a.key === "summary"), "summary needs a document");

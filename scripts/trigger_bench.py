@@ -1251,6 +1251,24 @@ QUICK_YES = _quick_templates() + [
     ("code", "Écris une fonction JavaScript qui formate un numéro de téléphone"),
     ("deck", "Prépare une présentation de 5 diapositives sur le bilan RSE"),
     ("doc", "Rédige une note de cadrage pour le déménagement des bureaux de Lille"),
+    # the home screen's examples before 02/12/2026 (the user's own subject, no public source): still their module
+    ("site", "Crée un mini-site vitrine pour ma boulangerie à Lyon"),
+    ("site", "Build a small website for my bakery in Lyon"),
+    ("deck", "Prépare une présentation de 5 diapositives sur le bilan du trimestre"),
+    ("doc", "Rédige une note de cadrage pour le projet CRM de l'équipe commerciale"),
+    ("chart", "Fais un graphique : ventes par trimestre, T1 120, T2 150, T3 170, T4 210"),
+    ("chart", "Make a chart of sales per quarter: Q1 120, Q2 150, Q3 170, Q4 210"),
+    ("web", "Cherche sur le web et cite tes sources : les aides à la rénovation énergétique en 2026"),
+    ("web", "Search the web and cite your sources: energy renovation grants in 2026"),
+    # the same public-source examples made one's own (02/12/2026): another figure, another subject, another series
+    ("search", "Qui était Victor Hugo ?"),
+    ("search", "Qui fut Jeanne d'Arc ?"),
+    ("search", "Who was Napoleon?"),
+    ("site", "Crée un mini-site sur les phares de Bretagne"),
+    ("deck", "Fais une présentation sur le château de Versailles"),
+    ("chart", "Graphique du chômage en Italie depuis 2012"),
+    ("chart", "Graphique du chômage en France et en Allemagne depuis 2015"),
+    ("chart", "Chart unemployment in France and Germany since 2015"),
 ]
 
 
@@ -1269,8 +1287,8 @@ def quick_ok(item) -> bool:
         return kind == key
     if key == "cr":
         return kind == "doc"
-    if key == "chart":
-        return _started(q, "chart")
+    if key == "chart":  # the user's figures (make_chart), or an official series (get_statistics: Eurostat, INSEE)
+        return _started(q, "chart") or _regex_calls(q).get("get_statistics") is not None
     if key == "map":
         return "find_places" in started
     if key == "brief":  # the morning brief (scripts/bench_brief.py)
@@ -1279,9 +1297,18 @@ def quick_ok(item) -> bool:
         return "get_weather" in started
     if key == "mail":
         return kind is None and not started and "draft_email" not in route(q)
-    if key == "search":
+    if key == "search":  # a figure of history, a place: the Wikipedia card (lookup_entity), never the open web
+        return kind is None and not started and _regex_calls(q).get("lookup_entity") is not None
+    if key == "web":
         return kind is None and not started and "web_search" not in route(q)
     return False
+
+
+def _regex_calls(q: str) -> dict:
+    """The parsers' prefilled calls (router.regex_decision), by tool."""
+    from birds.harness import router
+
+    return {c.tool: c.args for c in router.regex_decision(q).modules}
 
 
 def canvas_edited(item) -> bool:

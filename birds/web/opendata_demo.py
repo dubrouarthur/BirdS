@@ -48,6 +48,12 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     if tool == "get_statistics" and charts:
         return _stats(charts[0], lang)
     if w is None:
+        if tool == "lookup_entity":  # Wikipedia is an encyclopedia, not an official source: say which one is asked
+            return (_t(lang, "Cette fiche ne fait pas partie de l'enregistrement de démonstration. Avec le vrai "
+                       "modèle, Bird interroge Wikipédia et Wikidata en direct et affiche la fiche : résumé, image, "
+                       "faits clés, source et licence.",
+                       "This entry is not part of the demo recording. With the real model, Bird queries Wikipedia "
+                       "and Wikidata live and shows the card: summary, picture, key facts, source and licence."), {})  # fmt: skip
         return (_t(lang, "Ces données ne font pas partie de l'enregistrement de démonstration. Avec le vrai modèle, "
                    "Bird interroge la source officielle en direct et affiche sa fiche, source et licence comprises.",
                    "This data is not part of the demo recording. With the real model, Bird queries the official "
@@ -56,6 +62,16 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     titles = {src.get("url", ""): src.get("label", "")} if src.get("url") else {}
     return {"calendar": _calendar, "entity": _entity, "tenders": _tenders, "papers": _papers,
             "commune": _commune}[w["type"]](w, lang), titles  # fmt: skip
+
+
+def recorded_asks(lang: str) -> list[tuple[str, str]]:
+    """(label, prompt) of cards the demo recording holds, offered when the one asked is not in it: never a dead end."""
+    if lang == "en":
+        return [("GDP of France and Japan", "Chart the GDP of France and Japan since 2010"),
+                ("Holidays in Germany", "Public holidays in Germany in 2027")]  # fmt: skip
+    return [("Fiche de l'Unesco", "C'est quoi l'Unesco ?"),
+            ("PIB France et Japon", "Graphique du PIB de la France et du Japon depuis 2010"),
+            ("Jours fériés 2027", "Jours fériés 2027")]  # fmt: skip
 
 
 def _plot(w: dict, lang: str) -> str:

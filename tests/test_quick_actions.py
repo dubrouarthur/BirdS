@@ -54,6 +54,9 @@ def module_of(events: list[dict]) -> str:
     kinds = {w.get("type") for w in answer.get("widgets") or []} | {
         w.get("type") for e in events if e["type"] == "widget" for w in e.get("widgets") or []
     }
+    if "entity" in kinds or any(e["type"] == "step" and e.get("tool") == "lookup_entity" for e in events):
+        # the Wikipedia card (entity.js); the demo replays only recorded pages, an unrecorded figure says so
+        return "entity"
     if "brief" in kinds:
         return "brief"  # the morning brief (brief.js): its own card, the weather inside it
     if "places" in kinds:
@@ -72,7 +75,7 @@ def module_of(events: list[dict]) -> str:
 
 
 EXPECTED = {"site": "site", "deck": "deck", "doc": "doc", "cr": "doc", "chart": "chart", "map": "map",
-            "weather": "weather", "mail": "mail", "search": "search", "code": "code", "brief": "brief"}  # fmt: skip
+            "weather": "weather", "mail": "mail", "search": "entity", "code": "code", "brief": "brief"}  # fmt: skip
 
 
 @pytest.mark.parametrize(("lang", "key", "text"), templates())
@@ -87,6 +90,66 @@ def test_a_site_for_a_business_in_a_town_is_a_page_not_a_map():
         assert not [i for i in intents.detect(q, False, "fr") if i.tool == "find_places"], q
     # the guard is narrow: a map ask still is one
     assert any(i.tool == "find_places" and i.args for i in intents.detect("boulangeries près de la gare de Lyon"))
+
+
+def test_the_home_examples_lean_on_public_sources(client):
+    """The large cards ask about public subjects (02/12/2026, owner): a figure of history opens its Wikipedia card,
+    the chart draws an official series (Eurostat), the deck, page and document are about a real subject; never a
+    bare web search, never figures the model would have to make up."""
+    src = I18N.read_text(encoding="utf-8")
+    en_at = src.index("  en: {")
+    for part in (src[:en_at], src[en_at:]):
+        tpl = dict(re.findall(r'"qa\.(\w+)\.tpl": "((?:[^"\\]|\\.)*)"', part))
+        assert not re.search(r"(?i)\b(?:web|cherche|search)\b", tpl["search"]), tpl["search"]
+        assert not re.search(r"\d+\s*,\s*[TQ]\d", tpl["chart"]), tpl["chart"]  # no figures to type in
+        assert tpl["chart"].lower().count("pib") + tpl["chart"].lower().count("gdp") == 1  # one series, both langs
+    for lang, ask, src in (("fr", "Graphique du PIB de la France et du Japon depuis 2010", "Banque mondiale"),
+                           ("en", "Chart the GDP of France and Japan since 2010", "World Bank")):  # fmt: skip
+        answer = next(e for e in turn(client, ask, lang) if e["type"] == "answer")
+        assert answer["charts"] and src in answer["content"], (lang, answer["content"])
+    steps = [e for e in turn(client, "Qui était Marie Curie ?", "fr") if e["type"] == "step"]
+    assert steps and steps[0]["tool"] == "lookup_entity" and steps[0]["arguments"] == {"name": "Marie Curie"}
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_an_entry_the_demo_did_not_record_is_never_a_dead_end(client, lang):
+    """Not in the recording (Wikipedia was out of reach when the examples were set): the demo says which source the
+    real model reads (Wikipedia, never « official ») and offers cards it does hold, one click away."""
+    ask = "Qui était Marie Curie ?" if lang == "fr" else "Who was Marie Curie?"
+    answer = next(e for e in turn(client, ask, lang) if e["type"] == "answer")
+    assert "Wikip" in answer["content"] and "official" not in answer["content"] and "officielle" not in answer["content"]
+    nxt = answer.get("demo_next") or []
+    assert 2 <= len(nxt) <= 3
+    for chip in nxt:  # every chip opens a recorded card or chart
+        a = next(e for e in turn(client, chip["prompt"], lang) if e["type"] == "answer")
+        assert a["widgets"] or a["charts"], chip
+
+
+@pytest.mark.parametrize(("lang", "ask", "words"), [
+    ("fr", "Fais une présentation sur la tour Eiffel", ("1889", "Gustave Eiffel", "330 m")),
+    ("en", "Make a presentation about the Eiffel Tower", ("1889", "Gustave Eiffel", "330 m")),
+    ("fr", "Rédige une note de synthèse sur la Révolution française", ("14 juillet 1789", "Bastille", "Directoire")),
+    ("en", "Write a short report on the French Revolution", ("14 July 1789", "Bastille", "Directory")),
+    ("fr", "Crée un mini-site sur les châteaux de la Loire", ("Chambord", "Chenonceau", "Unesco")),
+    ("en", "Build a mini-site about the castles of the Loire Valley", ("Chambord", "Chenonceau", "Unesco")),
+])  # fmt: skip
+def test_the_public_subject_examples_get_content_about_their_subject_in_the_demo(client, lang, ask, words):
+    """The home examples' demo content is about the subject, in the chat's language, and says it is scripted: never
+    the generic business pilot (review 02/12/2026)."""
+    canvas = [e for e in turn(client, ask, lang) if e["type"] == "canvas" and e.get("phase") == "final"][-1]
+    text = json.dumps(canvas["doc"], ensure_ascii=False)
+    for w in words:
+        assert w in text, (ask, w)
+    for business in ("pilote", "pilot", "équipes pilotes", "Les usages progressent"):
+        assert business not in text, (ask, business)
+    assert ("scripté" if lang == "fr" else "scripted") in text
+
+
+def test_the_english_demo_report_is_written_in_english(client):
+    canvas = [e for e in turn(client, "Write a report on the sales team's CRM project", "en")
+              if e["type"] == "canvas" and e.get("phase") == "final"][-1]  # fmt: skip
+    text = json.dumps(canvas["doc"], ensure_ascii=False)
+    assert "Summary" in text and "Synthèse" not in text and "Ce rapport" not in text
 
 
 def test_the_demo_writes_a_single_function_in_the_chat():
