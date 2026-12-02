@@ -128,6 +128,15 @@ MODULES: tuple[Module, ...] = (
          ("nitrates dans l'eau de Quimper", {"commune": "Quimper"}),
          ("tap water quality in Lyon", {"commune": "Lyon"})),
     ),
+    Module(  # Bird's own facts (birds/harness/tools/opendata/about.py): the press kit, never Wikipedia or the web
+        "about_bird", PREFILL, "about",
+        "fiche officielle de Bird : qui t'a créé, Bird AI, Arthur Dubrou, contact presse",
+        "Bird's official card: who made you, Bird AI, Arthur Dubrou, press contact",
+        {"about": Arg("enum", True, ("bird", "company", "founder", "contact"), fr="sujet", en="subject")},
+        (("qui t'a créé ?", {"about": "bird"}), ("qui est Arthur Dubrou ?", {"about": "founder"}),
+         ("c'est quoi Bird AI ?", {"about": "company"}), ("who made you?", {"about": "bird"}),
+         ("press contact for Bird", {"about": "contact"})),
+    ),
     Module(
         "find_company", PREFILL, "company_fx",
         "fiche d'entreprise française (SIREN, dirigeants, adresse)",

@@ -175,6 +175,19 @@ Non vérifié en direct : Hub'Eau était injoignable depuis l'environnement de d
 échantillon au schéma publié, marqué comme tel (`tests/fixtures/hubeau_qualite_eau_sample.json`) ; la démo n'affiche la
 fiche qu'après un enregistrement réel (`scripts/opendata_live.py --demo --record birds/web/demo_data/water.json`).
 
+## Fiche officielle de Bird (02/12/2026) : `about_bird`, dossier de presse
+
+« Qui est Arthur Dubrou ? », « qui t'a créé ? », « c'est quoi Bird AI ? », « contact presse de Bird » : la fiche vient
+d'une seule source versionnée, `birds/harness/tools/opendata/about.py`, copiée du dossier de presse et de la page presse
+(aucun chiffre nouveau, jamais le matériel, le modèle de base ni le lieu d'exécution ; `tests/test_about.py` vérifie les
+deux). Données locales : même fiche en ligne, en Bird local et en démo. C'est la fiche « entité » marquée `first_party`
+(« Fiche officielle », source « Bird AI · dossier de presse », texte officiel, date). Le modèle choisit `about_bird`
+(catalogue, famille `about`) ; `lookup_entity` sert la même fiche, avant Wikipédia, pour un nom qui est celui de Bird
+(nom entier seulement). L'analyseur `birds/harness/about_intents.py` est un indice et un garde-fou : jamais pour un autre
+Arthur, un autre fondateur, un autre « Bird », ni pour un mail ou une présentation à rédiger. Après un `lookup_entity`
+sans fiche, la recherche web revient dans le bloc d'outils quand elle est configurée ; sinon Bird le dit calmement
+(« la recherche web n'est pas disponible pour le moment »). Mesures : `docs/measures/about-bird-2026-12-02.md`.
+
 ## Non vérifié
 
 - Faits Wikidata et images Commons en direct de façon répétée : la sortie partagée de l'environnement reçoit des 429 ;

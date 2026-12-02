@@ -51,6 +51,13 @@ export const OPENDATA_STRINGS = {
     "ent.more": "Lire sur Wikipédia",
     "ent.extract": "Extrait de Wikipédia",
     "ent.facts": "Données Wikidata",
+    "ent.own.title": "Fiche officielle",
+    "ent.own.more": "Lire la page presse de Bird AI",
+    "ent.own.source": "Source :",
+    "ent.own.date": "à jour du {date}",
+    "ask.own.can": "Que sait faire Bird ?",
+    "ask.own.install": "Où peut-on installer Bird ?",
+    "ask.own.news": "Actualités récentes sur Bird AI",
     "ent.image": "Image",
     "ten.title": "Appels d'offres publics",
     "ten.count": "{n} avis publiés depuis le {since}",
@@ -170,6 +177,13 @@ export const OPENDATA_STRINGS = {
     "ent.more": "Read on Wikipedia",
     "ent.extract": "From Wikipedia",
     "ent.facts": "Wikidata facts",
+    "ent.own.title": "Official card",
+    "ent.own.more": "Read Bird AI's press page",
+    "ent.own.source": "Source:",
+    "ent.own.date": "as of {date}",
+    "ask.own.can": "What can Bird do?",
+    "ask.own.install": "Where can Bird be installed?",
+    "ask.own.news": "Recent news about Bird AI",
     "ent.image": "Image",
     "ten.title": "Public tenders",
     "ten.count": "{n} notices published since {since}",
@@ -339,6 +353,9 @@ const monthName = (y, m) =>
 
 /** The entity card's next asks, on the name the user asked for (« Unesco », not the article's long title). */
 export function entityAsks(w) {
+  // Bird's own card (about_bird): what Bird does and where it runs, then the web for the news
+  if (w.first_party)
+    return [tt("ask.own.can"), tt("ask.own.install"), tt("ask.own.news")];
   const name = String(w.name || w.title || "").trim();
   if (!name || name.length > 60) return [];
   return [
@@ -1071,7 +1088,14 @@ function renderEntity(w) {
                     .replace(/^https?:\/\/(www\.)?/, "")
                     .replace(/\/$/, ""),
                 )
-              : f.value,
+              : f.email && String(f.value).includes("@")
+                ? // an address breaks at « @ » on a phone, never inside « gmail.co / m »
+                  [
+                    String(f.value).split("@")[0] + "@",
+                    h("wbr"),
+                    String(f.value).split("@").slice(1).join("@"),
+                  ]
+                : f.value,
             f.date &&
               h("span", { class: "muted od-date", text: ` (${f.date})` }),
           ),
@@ -1101,7 +1125,12 @@ function renderEntity(w) {
       h("p", { class: "od-main", text: w.title || "" }),
       w.description && h("p", { class: "muted od-sub", text: w.description }),
       w.extract && h("p", { class: "od-extract", text: w.extract }),
-      w.url && h("p", { class: "od-more" }, ext(w.url, tt("ent.more"))),
+      w.url &&
+        h(
+          "p",
+          { class: "od-more" },
+          ext(w.url, tt(w.first_party ? "ent.own.more" : "ent.more")),
+        ),
     ),
   );
   // a picture the server could not fetch (502, 429 upstream) never shows its alt text or a broken glyph: its slot
@@ -1112,12 +1141,29 @@ function renderEntity(w) {
     box.dataset.img = "failed";
     credit?.remove();
   });
+  // Bird's own card (about_bird): Bird AI's press page and its official text, dated; no encyclopedia licence
+  const own =
+    w.first_party &&
+    h(
+      "footer",
+      { class: "widget-source od-source" },
+      h("span", { text: `${tt("ent.own.source")} ` }),
+      ext(w.source?.url, w.source?.label || "Bird AI"),
+      " (",
+      ext(w.license?.url, w.license?.label || "Bird AI"),
+      ")",
+      w.updated &&
+        h("span", {
+          text: ` · ${tt("ent.own.date", { date: fmtDay(w.updated) })}`,
+        }),
+    );
   return section(
     "entity",
-    tt("ent.title"),
+    tt(w.first_party ? "ent.own.title" : "ent.title"),
     box,
     kv,
     entityAsks(w).length > 0 && nextSteps(entityAsks(w)),
+    own ||
     h(
       "footer",
       { class: "widget-source od-source" },

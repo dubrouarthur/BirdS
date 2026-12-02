@@ -28,6 +28,7 @@ from birds.harness.agent import (  # noqa: E402
 from birds.web.widgets import event_widget  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bench_about  # noqa: E402  (Bird's own facts: who made Bird, Bird AI, Arthur Dubrou, press contact)
 import bench_brief  # noqa: E402  (the morning brief: the day's card, never a brief to write)
 import bench_canvas_edit_pass  # noqa: E402  (✦ on a block, moves, typed undo, layout words: review 02/12/2026)
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
@@ -1489,6 +1490,21 @@ def brief_cross_no() -> list[str]:
     return out
 
 
+def about_cross_no() -> list[str]:
+    """Every "no" and every ask of the other families (a forecast, a holiday, a person's card, a route…): never
+    Bird's own card."""
+    out = brief_cross_no()
+    seen = set(out)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_opendata.OPENDATA_YES + bench_opendata.OPENDATA_NO
+             + bench_finance.FINANCE_YES + bench_finance.FINANCE_NO + bench_water.WATER_YES + bench_water.WATER_NO
+             + bench_brief.BRIEF_YES + bench_brief.BRIEF_NO]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen and q not in bench_about.OTHER_FAMILIES_YES:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
 def bench(name: str, yes: list[str], no: list[str], fn, touched=None) -> tuple[int, int]:
     miss = [q for q in yes if not fn(q)]
     false = [q for q in no if (touched or fn)(q)]
@@ -1618,6 +1634,11 @@ if __name__ == "__main__":
         ("brief", bench_brief.BRIEF_YES, bench_brief.BRIEF_NO, bench_brief.started, bench_brief.touched),
         # every "no" and every other family's ask (weather, open data, markets, routes): no brief
         ("brief_cross", [], brief_cross_no(), bench_brief.touched),
+        # Bird's own facts (scripts/bench_about.py, live 02/12/2026 « qui est Arthur Dubrou »): who made Bird, Bird
+        # AI, its co-founder, the press contact; never another Arthur, another founder or another « Bird »
+        ("about", bench_about.ABOUT_YES, bench_about.ABOUT_NO, bench_about.started, bench_about.touched),
+        # every "no" and every ask of the other families: no Bird card
+        ("about_cross", [], about_cross_no(), bench_about.touched),
         # research before writing (scripts/bench_grounding.py): a deck or a document about something real is
         # researched first (the router-off fallback: veto, then hint); the user's own material never is
         ("grounding", bench_grounding.GROUND_YES, bench_grounding.GROUND_NO, bench_grounding.correct,

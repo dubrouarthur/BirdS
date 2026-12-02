@@ -44,6 +44,9 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     r = next((x for x in widgets if x.get("type") == "route"), None)
     if tool == "route_travel" and r is not None:  # road routes (tools/opendata/route.py)
         return _route(r, lang), {r["source"]["url"]: r["source"]["label"]}
+    own = next((x for x in widgets if x.get("type") == "entity" and x.get("first_party")), None)
+    if own is not None:  # Bird's own card (tools/opendata/about.py): written from the card's facts only
+        return _about(own, lang), {own["source"]["url"]: own["source"]["label"]}
     w = next((x for x in widgets if x.get("type") in ("calendar", "entity", "tenders", "papers", "commune")), None)
     if tool == "get_statistics" and charts:
         return _stats(charts[0], lang)
@@ -185,6 +188,33 @@ def _entity(w: dict, lang: str) -> str:
     lead = f"**{w.get('title')}**" + (f", {w['description']}" if w.get("description") else "")
     return _t(lang, f"{lead} [1]. La fiche reprend l'extrait de Wikipédia et les données clés de Wikidata.",
               f"{lead} [1]. The card shows the Wikipedia extract and the key facts from Wikidata.")  # fmt: skip
+
+
+def _about(w: dict, lang: str) -> str:
+    """Bird's own card (about_bird): two sentences from the press kit's facts shown on the card, nothing else."""
+    lead = {
+        "founder": _t(lang, "**Arthur Dubrou** est le cofondateur de **Bird AI**, l'équipe française qui me conçoit, "
+                            "avec son siège à Paris [1].",
+                      "**Arthur Dubrou** is the co-founder of **Bird AI**, the French team that builds me, "
+                      "headquartered in Paris [1]."),
+        "company": _t(lang, "**Bird AI** est l'équipe française qui me conçoit : cofondée par Arthur Dubrou, siège à "
+                            "Paris [1].",
+                      "**Bird AI** is the French team that builds me: co-founded by Arthur Dubrou, headquartered in "
+                      "Paris [1]."),
+        "contact": _t(lang, "Le contact presse de **Bird AI** est **Arthur Dubrou**, son cofondateur : "
+                            "dubrou.arthur@gmail.com [1].",
+                      "**Bird AI**'s press contact is **Arthur Dubrou**, its co-founder: dubrou.arthur@gmail.com [1]."),
+    }.get(w.get("about"), _t(lang, "Je suis **Bird**, conçu en France par **Bird AI**, cofondée par Arthur Dubrou, "
+                                   "siège à Paris [1].",
+                             "I am **Bird**, designed in France by **Bird AI**, co-founded by Arthur Dubrou, "
+                             "headquartered in Paris [1]."))  # fmt: skip
+    return lead + " " + _t(
+        lang,
+        "Son premier modèle, **Bird S 4B** (4 milliards de paramètres, environ 100 fois plus petit qu'un grand "
+        "modèle), est léger et s'installe là où ses utilisateurs le décident, sur des sources d'énergie variées.",
+        "Its first model, **Bird S 4B** (4 billion parameters, about 100 times smaller than a large model), is light "
+        "and can be installed wherever its users decide, on varied energy sources.",
+    )
 
 
 def _tenders(w: dict, lang: str) -> str:

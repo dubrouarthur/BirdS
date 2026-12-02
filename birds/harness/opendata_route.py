@@ -98,6 +98,10 @@ def ground(call, text: str, context: str) -> str:
         return "" if _grounded(a["name"], src) or near_grounded(a["name"], src) else "name not in the user's words"
     if call.tool == "find_commune":
         return "" if _grounded(a["name"], src) else "name not in the user's words"
+    if call.tool == "about_bird":  # an enum, nothing copied: the family's words are checked by the veto
+        from birds.harness.about_intents import CUE
+
+        return "" if CUE.search(src) else "none of Bird's names in the user's words"
     if call.tool == "get_quote":
         return _ground_quote(a, src)
     if call.tool == "plot_function":
@@ -276,6 +280,7 @@ _CUES = {
         re.I,
     ),
     "lookup_entity": re.compile(r".", re.S),  # a proper name is enough (checked below)
+    "about_bird": re.compile(r".", re.S),  # checked by about_intents.veto
     "get_statistics": re.compile(
         r"ch[ôo]mage|unemploy|inflation|prix\s+[àa]\s+la\s+consommation|\bpib\b|\bgdp\b|croissance|growth|"
         r"population|habitants|inhabitants|[ée]lectricit[ée]|electricity|export|cr[ée]ations?\s+d'entreprises|"
@@ -349,6 +354,10 @@ def veto_reason(call, text: str) -> str:
         from birds.harness.brief_intents import veto as veto_brief
 
         return veto_brief(t)
+    if call.tool == "about_bird":  # Bird's own facts: writing about Bird, or no Bird word (about_intents.py)
+        from birds.harness.about_intents import veto as veto_about
+
+        return veto_about(t)
     if O.own_data(call.tool, t):
         return "open data false trigger (own data)"  # even when a parser fires: the card would stand in for it
     fires = any(i.tool == call.tool and i.args for i in O.detect(t))

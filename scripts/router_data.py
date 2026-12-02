@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import bench_about as AB  # noqa: E402
 import bench_brief as BR  # noqa: E402
 import bench_finance as FI  # noqa: E402
 import bench_identifier as ID  # noqa: E402
@@ -189,6 +190,11 @@ def items() -> list[dict]:
     out += [_item("water", q, "yes", wa, {"tool": "water_quality", "args": a}) for q, a in WA.WATER_YES]
     out += [_item("water", q, "no", wa) for q in WA.WATER_NO]
     out += [_item("water_router", q, "yes", wa, {"tool": "water_quality", "args": a}) for q, a in WA.WATER_ROUTER_YES]
+    ab = ["about_bird"]  # Bird's own facts (scripts/bench_about.py): the press kit's card
+    out += [_item("about", q, "yes", ab, {"tool": "about_bird", "args": {"about": a}}) for q, a in AB.ABOUT_YES]
+    out += [_item("about", q, "no", ab) for q in AB.ABOUT_NO]
+    out += [_item("about_router", q, "yes", ab, {"tool": "about_bird", "args": {"about": a}})
+            for q, a in AB.ABOUT_ROUTER_YES]  # fmt: skip
     br = ["get_brief"]  # the morning brief (scripts/bench_brief.py)
     out += [_item("brief", q, "yes", br, {"tool": "get_brief", "args": a}) for q, a in BR.BRIEF_YES]
     out += [_item("brief", q, "no", br) for q in BR.BRIEF_NO]
@@ -427,7 +433,7 @@ class Imitator:
                     "get_quote": {"symbols": "CAC 40"}, "plot_function": {"expr": "x^2"},
                     "check_identifier": {"value": it["text"]},
                     "water_quality": {"commune": it["text"].split()[-1]},
-                    "get_brief": {"day": "today"}}.get(tool, {})  # fmt: skip
+                    "get_brief": {"day": "today"}, "about_bird": {"about": "bird"}}.get(tool, {})  # fmt: skip
             return json.dumps({"modules": [{"tool": tool, "args": args}], "agent": "auto", "needs_web": False})
         return json.dumps({"modules": [], "agent": "auto", "needs_web": False})  # a missed module
 

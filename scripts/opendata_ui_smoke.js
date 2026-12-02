@@ -13,12 +13,17 @@ const path = require("path");
 const URL = process.env.BIRD_URL || "http://127.0.0.1:9477/";
 const SHOTS = process.env.SHOTS || path.join(process.cwd(), "opendata-shots");
 const failures = [];
+const WIDE = Number(process.env.WIDE || 1280); // the desktop width (WIDE=1440 for a wider review)
 
 const CASES = {
   calendar: { ask: "jours fériés de mai 2027", sel: ".widget-calendar", source: /calendrier\.api\.gouv\.fr/, next: true, ics: /DTSTART;VALUE=DATE:20270506\r\nDTEND;VALUE=DATE:20270507\r\nSUMMARY:Ascension/ },
   year: { ask: "quels sont les jours fériés en 2027 ?", sel: ".widget-calendar", source: /calendrier/, next: true },
   germany: { ask: "public holidays in Germany in 2027", sel: ".widget-calendar", source: /Nager/i, lang: "en" },
   entity: { ask: "c'est quoi l'Unesco ?", sel: ".widget-entity", source: /Wikip/ },
+  // Bird's own card (about_bird, live 02/12/2026 « qui est Arthur Dubrou »): the press kit's facts, never Wikipedia
+  about: { ask: "Qui est Arthur Dubrou ?", sel: ".widget-entity", source: /Bird AI · dossier de presse/, has: ["Arthur Dubrou", "Cofondateur de Bird AI", "Paris", "Bird S 4B", "4 milliards de paramètres", "dubrou.arthur@gmail.com", "Que sait faire Bird ?"] },
+  "about-en": { ask: "who made you?", sel: ".widget-entity", source: /Bird AI · press kit/, lang: "en", has: ["Bird AI", "Bird S 4B", "4 billion parameters"] },
+  "no-about": { ask: "qui est le fondateur de Mistral ?", none: true },
   stats: { ask: "le chômage en France et en Allemagne depuis 2015", sel: ".od-chart-src", source: /Eurostat/ },
   worldbank: { ask: "PIB de la France et du Japon depuis 2010", sel: ".od-chart-src", source: /Banque mondiale|World Bank/ },
   insee: { ask: "population de Roubaix depuis 1968", sel: ".od-chart-src", source: /Insee|INSEE/ },
@@ -119,7 +124,7 @@ async function run(browser, name, c, width, scheme) {
       check(/\.ics$/.test(dl.suggestedFilename()) && /^BEGIN:VCALENDAR/.test(ics) && c.ics.test(ics),
         `${label}: .ics export holds the card's days (${dl.suggestedFilename()})`);
     }
-    if (c.next && width === 1280 && scheme === "light") {
+    if (c.next && width === WIDE && scheme === "light") {
       const chips = page.locator(".od-next-chip");
       check((await chips.count()) >= 2, `${label}: 2-3 next asks`);
       const before = await page.locator(".widget, .chart-card").count();
@@ -145,7 +150,7 @@ async function run(browser, name, c, width, scheme) {
   const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(CASES);
   for (const name of names) {
     console.log(name);
-    for (const [width, scheme] of [[1280, "light"], [360, "dark"], [360, "light"], [1280, "dark"]])
+    for (const [width, scheme] of [[WIDE, "light"], [360, "dark"], [360, "light"], [WIDE, "dark"]])
       await run(browser, name, CASES[name], width, scheme);
   }
   await browser.close();
