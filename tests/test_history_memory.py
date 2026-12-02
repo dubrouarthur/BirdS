@@ -226,3 +226,51 @@ def test_a_deck_from_an_earlier_attachment_is_made_from_the_conversation(tmp_pat
     assert made, "the canvas generation got the request"
     assert "read_file" in made[-1]["tools"]  # the earlier file can be read
     assert any("hausse de 12 %" in str(m.get("content")) for m in made[-1]["messages"])  # with the conversation
+
+
+def test_a_question_about_the_closed_deck_is_answered_from_its_text(tmp_path, monkeypatch):
+    """The panel is closed: the browser sends a reference with the deck's text; the model is told the file exists
+    and reads it (« qu'as-tu mis sur la diapo 2 ? »), instead of answering from « Voici la présentation »."""
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from birds.harness import FakeClient
+    from birds.web.backends import HarnessBackend
+    from birds.web.server import create_app
+    from birds.web.settings import Settings
+
+    class Tok:
+        def apply_chat_template(self, messages, tools=None, **_):
+            return json.dumps({"tools": [t["function"]["name"] for t in tools or []], "messages": messages})
+
+    call = "<tool_call>\n<function=read_file>\n<parameter=path>\ncanvas/presentation.md\n</parameter>\n</function>\n</tool_call>"
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    llm = FakeClient([call, "Sur la diapositive 2, j'ai mis : livraison et familles."])
+    backend = HarnessBackend(llm, Tok(), model="bird-test")
+    s = Settings(demo_delay=0.0, signing_secret=b"x" * 32, signing="configured", rate_limit=0)
+    text = "# Vélos cargo\n\n## Le marché\nVentes 2023 : 42 000.\n\n## Les usages\n- Livraison\n- Familles"
+    body = {"messages": [{"role": "user", "content": "fais une présentation sur les vélos cargo"},
+                         {"role": "assistant", "content": "Voici la présentation (2 diapositives)."},
+                         {"role": "user", "content": "qu'est-ce que tu as mis sur la diapo 2 ?"}],
+            "canvas": {"aid": "a0123456789ab", "version": 1, "kind": "deck", "open": False, "text": text}}  # fmt: skip
+    with TestClient(create_app(s, server_backend=backend)) as client:
+        r = client.post("/api/chat", json=body)
+    events = [json.loads(f[6:]) for f in r.text.split("\n\n") if f.startswith("data: ")]
+    first = json.loads(llm.prompts[0])["messages"][-1]["content"]
+    assert first.endswith("[Document ouvert dans le canevas, à lire avec read_file si la demande porte sur son "
+                          "contenu : canvas/presentation.md]")  # fmt: skip
+    user = next(e for e in events if e["type"] == "user")
+    assert user["content"] == first  # the browser keeps the exact text the model got
+    read = json.loads(llm.prompts[1])["messages"]
+    assert any("- Familles" in str(m.get("content")) for m in read if m.get("role") == "tool")
+    assert next(e for e in events if e["type"] == "answer")["content"].startswith("Sur la diapositive 2")
+
+
+def test_the_canvas_reference_text_is_validated():
+    from birds.web import canvas_web
+
+    ref = canvas_web.canvas_in({"aid": "a0123456789ab", "kind": "deck", "version": 2, "text": "x" * 40_000})
+    assert ref["ref"] and len(ref["text"]) == canvas_web.REF_TEXT_CHARS and "doc" not in ref
+    assert "text" not in canvas_web.canvas_in({"aid": "a0123456789ab", "kind": "code", "text": "<p>x</p>"})
+    assert "text" not in canvas_web.canvas_in({"aid": "a0123456789ab", "kind": "deck", "text": 12})

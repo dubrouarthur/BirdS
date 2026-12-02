@@ -2207,6 +2207,26 @@ _EARLIER_NOTE = {
     "fr": "Document de la conversation, à lire seulement si la demande porte dessus",
     "en": "Document from this conversation, to read only if the request is about it",
 }
+# the deliverable of the conversation (deck, document), written as text into the run's workspace: a question about
+# its content (« qu'as-tu mis sur la diapo 4 ? ») is answered from it, never from memory (canvas_web.materialize)
+_CANVAS_NOTE = {
+    "fr": "Document ouvert dans le canevas, à lire avec read_file si la demande porte sur son contenu",
+    "en": "Document open in the canvas, to read with read_file if the request is about its content",
+}
+
+
+def with_canvas_note(user_sent: str, paths: list[str], request, lang: str) -> str:
+    """The user message with one note per file of the conversation's deliverable (« [Document ouvert dans le
+    canevas… : canvas/presentation.md] »), so the model knows it can read it. Not on an edit aimed at one block
+    (the canvas turn gives that block itself), never twice (a regenerated turn comes back with its notes)."""
+    canvas = getattr(request, "canvas", None)
+    if not paths or (isinstance(canvas, dict) and canvas.get("target")):
+        return user_sent
+    lines = [f"[{_CANVAS_NOTE['en' if lang == 'en' else 'fr']} : {p}]" for p in paths[:4]]
+    lines = [ln for ln in lines if ln not in user_sent]
+    return user_sent + "\n\n" + "\n".join(lines) if lines else user_sent
+
+
 ATTACH_DIR = "pieces-jointes"
 
 
@@ -2890,8 +2910,9 @@ class HarnessBackend:
 
                 studio = studio_runner.for_request(request.studio)
                 cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(studio.allowed))
+            canvas_files: list[str] = []
             if ephemeral:  # the open deliverable's files, readable by read_file (never in a user's own folder)
-                canvas_web.materialize(getattr(request, "canvas", None), workspace)
+                canvas_files = canvas_web.materialize(getattr(request, "canvas", None), workspace)
 
             def on_step_start(index: int, tool: str, arguments: dict) -> None:
                 ctx.check()  # stop between two tool calls when the user pressed stop
@@ -3008,6 +3029,7 @@ class HarnessBackend:
                     earlier_names=old_names,
                     personal=request.personal,
                 )
+                user_sent = with_canvas_note(user_sent, canvas_files, request, rl)
                 state_ui = len(kept) + 1  # index of this turn's user message in the agent's messages
                 if studio is not None:  # the model picks the skills from their index; their bodies join this turn
                     studio.chosen, studio.pick = studio_runner.pick_skills(

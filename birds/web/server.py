@@ -1644,11 +1644,12 @@ def user_sent_extra(s: Settings) -> int:
     """Largest growth of a user message between what the user typed and what the model received (3.3.1)."""
     from birds.harness import guard
 
-    from .backends import _ATTACH_NOTE, _IMAGE_NOTE, ATTACH_DIR, IMAGE_TEXT_CHARS
+    from .backends import _ATTACH_NOTE, _CANVAS_NOTE, _EARLIER_NOTE, _IMAGE_NOTE, ATTACH_DIR, IMAGE_TEXT_CHARS
 
     note = 2 + max(map(len, _IMAGE_NOTE.values())) + 4 + 160 + 1 + max(map(len, guard.UNTRUSTED_NOTE.values())) + 1
-    attach = 1 + max(map(len, _ATTACH_NOTE.values())) + 4 + len(ATTACH_DIR) + 1 + 160 + 1
-    return 3 * (IMAGE_TEXT_CHARS + note) + s.max_attachments * attach
+    attach = 1 + max(map(len, [*_ATTACH_NOTE.values(), *_EARLIER_NOTE.values()])) + 4 + len(ATTACH_DIR) + 1 + 160 + 1
+    canvas = 4 * (2 + max(map(len, _CANVAS_NOTE.values())) + 4 + 80)  # at most 4 files of the deliverable
+    return 3 * (IMAGE_TEXT_CHARS + note) + s.max_attachments * attach + canvas
 
 
 def check_image(url: str) -> str:
