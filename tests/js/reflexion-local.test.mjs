@@ -94,32 +94,34 @@ test("the picker greys out the birds out of reach and says why", async () => {
   button.dispatch("click", { detail: 1 });
   const menu = document.getElementById("rf-menu");
   assert.equal(menu.hidden, false);
-  const ticks = menu.querySelectorAll(".rf-tick");
+  const ticks = menu.querySelectorAll(".rf-tick").filter((b) => b.getAttribute("data-level") !== "auto");
   const off = ticks.filter((b) => b._cls().includes("rf-off")).map((b) => b.getAttribute("data-level"));
   assert.deepEqual(off, ["faucon", "chouette", "albatros"]);
   assert.match(ticks[3].title, /Indisponible sur ce modèle local\s:\scontexte 8\sk/);
   assert.equal(ticks[3].getAttribute("aria-disabled"), "true");
   assert.equal(ticks[1].getAttribute("aria-disabled"), null);
+  // the row out of reach says why in its own hint line (visible, not only on hover)
+  assert.match(document.getElementById("rf-hint-chouette").textContent, /^Indisponible sur ce modèle local\s:\scontexte 8\sk$/);
   const note = document.getElementById("rf-local-note");
   assert.equal(note.hidden, false);
   assert.match(note.textContent, /^Bird local\s:\sréflexion adaptée à votre carte$/);
   // a bird out of reach (aria-disabled): nothing chosen, nothing stored (the person's own bird comes back with the
-  // hosted model), the reason in the hint (read aloud: aria-live)
+  // hosted model), the reason read aloud (aria-live)
   ticks[3].click();
   assert.deepEqual(picked, []);
   assert.equal(state.reflexion, "auto");
   assert.match(document.getElementById("rf-now-hint").textContent, /^Indisponible sur ce modèle local\s:\scontexte 8\sk$/);
-  assert.match(menu.querySelector(".rf-now").textContent, /Chouette · Approfondi/); // the bird asked for, named
-  // the slider dragged past the limit stays at Hirondelle
-  const range = document.getElementById("rf-range");
-  range.value = "4";
-  range.dispatch("input");
+  // a bird it can hold: chosen, checked, the menu closes
+  ticks[1].click();
   assert.deepEqual(picked, ["hirondelle"]);
   assert.equal(state.reflexion, "hirondelle");
-  assert.equal(range.value, "1");
-  // back on the hosted model: nothing greyed, no note
+  assert.equal(ticks[1].getAttribute("aria-checked"), "true");
+  assert.equal(menu.hidden, true);
+  // back on the hosted model: reopened, nothing greyed, no note
   state.reflexionLimits = null;
   updatePicker();
+  button.dispatch("click", { detail: 1 });
+  assert.equal(menu.hidden, false);
   assert.equal(menu.querySelectorAll(".rf-tick").filter((b) => b._cls().includes("rf-off")).length, 0);
-  assert.equal(note.hidden, true);
+  assert.equal(document.getElementById("rf-local-note").hidden, true);
 });

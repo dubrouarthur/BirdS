@@ -54,38 +54,38 @@
 [data-level="albatros"] { --rf-tint: var(--rf-albatros); }
 [data-level="auto"] { --rf-tint: var(--rf-auto); }
 
-/* ---- the picker: a pill like the model menu of a chat app */
+/* ---- the picker: a quiet ghost button in the composer, a ChatGPT-like menu of six rows (design system: ink, hairlines,
+   8/12 px radii, no slider, no coloured badge; the bird drawings stay monochrome here) */
 .rf-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-block-size: 34px;
-  padding: 0 6px 0 9px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
   background: none;
   color: var(--ink-2);
-  font: 550 0.85rem var(--sans);
+  font: 500 0.875rem var(--sans);
   flex: none;
   cursor: pointer;
-  transition:
-    background-color 0.15s,
-    border-color 0.15s;
+  transition: background-color 0.15s, color 0.15s;
 }
 /* the last control before the counter and Send: Send stays at the end of the row (the Agent pill used to push it) */
 .composer-row .rf-pill {
   margin-inline-end: auto;
 }
 .rf-pill .rf-bird {
-  color: var(--rf-tint);
+  color: currentColor;
 }
-.rf-pill:hover {
-  background: var(--surface-2);
-}
+.rf-pill:hover,
 .rf-pill[aria-expanded="true"] {
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  background: var(--accent-soft);
+  background: var(--surface-2);
   color: var(--ink);
+}
+.rf-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .rf-pill-caret .icon {
   inline-size: 12px;
@@ -103,7 +103,7 @@
 @media (max-width: 400px) {
   .rf-pill {
     gap: 3px;
-    padding-inline: 7px 4px;
+    padding-inline: 6px;
   }
   .rf-pill-caret {
     display: none; /* a phone keeps the bird and its short name (« Auto »): the caret is the one to go */
@@ -122,119 +122,72 @@
 .rf-menu {
   position: fixed; /* placed above the pill by reflexion.js */
   z-index: 60;
-  display: grid;
-  gap: 2px;
-  inline-size: min(22rem, calc(100vw - 32px));
+  inline-size: min(21rem, calc(100vw - 32px));
   padding: 6px;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 12px;
   background: var(--surface);
-  box-shadow: var(--shadow-lg);
+  box-shadow: 0 1px 2px rgb(13 13 16 / 0.04), 0 12px 32px -12px rgb(13 13 16 / 0.18);
   animation: rf-rise 0.14s ease-out;
 }
 .rf-menu[hidden] {
   display: none;
 }
-.rf-menu-head {
-  display: grid;
-  gap: 8px;
+.rf-menu:focus {
+  outline: none;
 }
 .rf-menu-title {
   margin: 0;
-  padding: 6px 8px 0;
-  font-size: 0.76rem;
-  font-weight: 600;
+  padding: 8px 10px 6px;
+  font: 500 0.75rem/1.3 var(--sans);
+  letter-spacing: 0.01em;
   color: var(--muted);
 }
-/* « Auto »: one row, a switch at the end, as a settings line */
-.rf-auto {
-  display: flex;
+.rf-list {
+  display: grid;
+  gap: 1px;
+}
+.rf-sep {
+  block-size: 1px;
+  margin: 4px 10px;
+  background: var(--line);
+}
+.rf-opt {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 18px;
   align-items: center;
   gap: 12px;
-  min-block-size: 48px;
-  padding: 6px 8px;
-  border-radius: 12px;
+  inline-size: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
   cursor: pointer;
 }
-.rf-auto:hover {
+.rf-opt:hover,
+.rf-opt:focus-visible {
   background: var(--surface-2);
+  outline: none;
 }
-.rf-auto-text {
-  display: grid;
-  flex: 1;
-  gap: 1px;
-  font-size: 0.92rem;
-}
-.rf-auto-text b {
-  font-weight: 650;
-}
-.rf-auto-hint {
-  font-size: 0.78rem;
-  color: var(--muted);
-}
-.rf-switch {
-  appearance: none;
-  flex: none;
-  position: relative;
-  inline-size: 38px;
-  block-size: 22px;
-  margin: 0;
-  border-radius: 999px;
-  background: var(--line-strong, var(--line));
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.rf-switch::after {
-  content: "";
-  position: absolute;
-  inset-block-start: 3px;
-  inset-inline-start: 3px;
-  inline-size: 16px;
-  block-size: 16px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-  transition: transform 0.15s;
-}
-.rf-switch:checked {
-  background: var(--accent);
-}
-.rf-switch:checked::after {
-  transform: translateX(16px);
-}
-[dir="rtl"] .rf-switch:checked::after {
-  transform: translateX(-16px);
-}
-.rf-menu:focus {
-  outline: none; /* focused on open by a tap: the sheet, not a control */
-}
-.rf-switch:focus-visible,
-.rf-range:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-/* the bird under the thumb: drawing, name · label, what it is for */
-.rf-now {
-  display: grid;
-  grid-template-columns: 32px 1fr;
-  align-items: center;
-  gap: 10px;
-  margin-block-start: 4px;
-  padding: 8px;
-  border-top: 1px solid var(--line);
+.rf-opt:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .rf-opt-icon {
   display: grid;
   place-items: center;
-  inline-size: 32px;
-  block-size: 32px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--rf-tint) 14%, transparent);
-  color: var(--rf-tint);
+  inline-size: 24px;
+  block-size: 24px;
+  color: var(--ink-2);
 }
 .rf-opt-icon .rf-bird {
   inline-size: 20px;
   block-size: 20px;
+}
+.rf-opt.is-on .rf-opt-icon {
+  color: var(--ink);
 }
 .rf-opt-text {
   display: grid;
@@ -242,130 +195,56 @@
   min-inline-size: 0;
 }
 .rf-opt-name {
-  font-size: 0.92rem;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-inline-size: 0;
 }
 .rf-opt-name b {
-  font-weight: 650;
+  font: 500 0.875rem/1.35 var(--sans);
+  color: var(--ink);
 }
-.rf-opt-label {
-  color: var(--ink-2);
+.rf-opt-bird {
+  font-size: 0.75rem;
+  color: var(--muted);
 }
 .rf-opt-hint {
   font-size: 0.78rem;
+  line-height: 1.35;
   color: var(--muted);
 }
-/* the slider: a native range (keyboard, screen readers, touch), its track filled up to the bird chosen */
-.rf-slider {
-  --rf-pos: 50%;
-  display: grid;
-  gap: 2px;
-  padding: 4px 8px 8px;
-}
-.rf-now[hidden] {
-  display: none;
-}
-.rf-slider.is-auto {
-  border-top: 1px solid var(--line);
-  padding-block-start: 10px;
-}
-.rf-range {
-  appearance: none;
-  border-radius: 999px;
-  inline-size: 100%;
-  block-size: 28px;
-  margin: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.rf-range::-webkit-slider-runnable-track {
-  block-size: 6px;
-  border-radius: 999px;
-  background: linear-gradient(to right, var(--rf-tint) var(--rf-pos), var(--surface-2) var(--rf-pos));
-}
-.rf-range::-moz-range-track {
-  block-size: 6px;
-  border-radius: 999px;
-  background: var(--surface-2);
-}
-.rf-range::-moz-range-progress {
-  block-size: 6px;
-  border-radius: 999px;
-  background: var(--rf-tint);
-}
-.rf-range::-webkit-slider-thumb {
-  appearance: none;
-  inline-size: 22px;
-  block-size: 22px;
-  margin-block-start: -8px;
-  border: 3px solid var(--rf-tint);
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
-}
-.rf-range::-moz-range-thumb {
-  inline-size: 16px;
-  block-size: 16px;
-  border: 3px solid var(--rf-tint);
-  border-radius: 50%;
-  background: var(--surface);
-}
-[dir="rtl"] .rf-range::-webkit-slider-runnable-track {
-  background: linear-gradient(to left, var(--rf-tint) var(--rf-pos), var(--surface-2) var(--rf-pos));
-}
-/* « Auto »: the track rests grey, the thumb stays movable (moving it gives the choice back to you) */
-.rf-slider.is-auto {
-  --rf-tint: var(--muted);
-}
-.rf-ticks {
-  display: flex;
-  justify-content: space-between;
-  /* the ticks sit under the thumb's centre: half a thumb in from each end */
-  margin-inline: -2px;
-}
-.rf-tick {
+.rf-opt-check {
   display: grid;
   place-items: center;
-  inline-size: 26px;
-  block-size: 26px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
+  color: var(--ink);
+  visibility: hidden;
+}
+.rf-opt-check .icon {
+  inline-size: 16px;
+  block-size: 16px;
+}
+.rf-opt.is-on .rf-opt-check {
+  visibility: visible;
+}
+/* Bird local (birds/harness/capacity.py): a level its model server cannot hold, greyed, its reason as its own hint */
+.rf-opt.rf-off {
+  cursor: not-allowed;
+}
+.rf-opt.rf-off :is(.rf-opt-icon, .rf-opt-name) {
+  opacity: 0.45;
+}
+.rf-opt.rf-off:hover {
   background: none;
+}
+.rf-local-note {
+  margin: 4px 0 0;
+  padding: 8px 10px 4px;
+  border-top: 1px solid var(--line);
+  font-size: 0.75rem;
   color: var(--muted);
-  cursor: pointer;
 }
-.rf-tick:hover {
-  color: var(--rf-tint);
-  background: var(--surface-2);
-}
-.rf-tick.is-on {
-  color: var(--rf-tint);
-  background: color-mix(in srgb, var(--rf-tint) 14%, transparent);
-}
-.rf-scale {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  font-size: 0.78rem;
-  line-height: 1.2;
-  color: var(--ink-2, var(--muted));
-  text-align: center;
-}
-.rf-scale > span {
-  white-space: nowrap;
-}
-.rf-scale > :first-child {
-  text-align: start;
-}
-.rf-scale > :last-child {
-  text-align: end;
-}
-.rf-scale > .is-on {
-  color: var(--text);
-  font-weight: 650;
-}
-/* Auto: the ticks fade, the words stay readable (contrast was 2.4:1 at 55 % opacity) */
-.rf-slider.is-auto .rf-ticks {
-  opacity: 0.55;
+.rf-local-note[hidden] {
+  display: none;
 }
 .rf-scrim {
   position: fixed;
@@ -382,7 +261,10 @@
     inline-size: auto;
     max-inline-size: 26rem;
     margin-inline: auto;
-    border-radius: 20px;
+    border-radius: 16px;
+  }
+  .rf-opt {
+    min-block-size: 52px;
   }
 }
 
@@ -574,121 +456,4 @@
   .rf-pill {
     min-block-size: 44px;
   }
-}
-
-/* the bird riding the thumb: a badge in the bird's tint over the thumb, a little flight at each new choice */
-.rf-track {
-  position: relative;
-  padding-block: 4px; /* the badge (34 px) overflows the range (28 px) by 3 px above and below */
-}
-.rf-flyer {
-  position: absolute;
-  inset-block-start: 1px; /* centred on the track: 4 px padding + 14 px (half the range) - 17 px (half the badge) */
-  /* the thumb's centre: half a thumb in from each end of the range */
-  inset-inline-start: calc(11px + (100% - 22px) * var(--rf-pos-n, 0.5));
-  display: grid;
-  place-items: center;
-  inline-size: 34px;
-  block-size: 34px;
-  margin-inline-start: -17px;
-  border-radius: 50%;
-  background: var(--rf-tint);
-  color: var(--surface);
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--rf-tint) 40%, transparent);
-  pointer-events: none;
-  transition:
-    inset-inline-start 0.22s cubic-bezier(0.3, 1.4, 0.5, 1),
-    background 0.2s;
-}
-.rf-flyer .rf-bird {
-  inline-size: 22px;
-  block-size: 22px;
-}
-.rf-flyer .rf-eye {
-  fill: var(--rf-tint);
-}
-.rf-flyer[data-level="auto"] {
-  background: var(--surface-2);
-  color: var(--muted);
-  box-shadow: none;
-}
-/* the thumb under the badge: only its ring shows, the badge is the handle the eye follows */
-.rf-track .rf-range::-webkit-slider-thumb {
-  opacity: 0;
-}
-.rf-track .rf-range::-moz-range-thumb {
-  opacity: 0;
-}
-.rf-track .rf-range:focus-visible + .rf-flyer {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.rf-track .rf-range:focus-visible {
-  outline: none;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .rf-flyer .rf-wing {
-    transform-box: fill-box;
-    transform-origin: 50% 45%;
-  }
-  .rf-flyer.rf-in-flight {
-    animation: rf-hop 0.55s cubic-bezier(0.3, 1.5, 0.5, 1);
-  }
-  .rf-flyer.rf-in-flight .rf-wing {
-    animation: rf-beat 0.14s ease-in-out 4 alternate;
-  }
-  /* at rest the chosen bird hovers gently, as a hummingbird would */
-  .rf-flyer:not([data-level="auto"]) .rf-bird {
-    animation: rf-hover 2.4s ease-in-out infinite;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .rf-flyer {
-    transition: none;
-  }
-}
-@keyframes rf-hop {
-  0% {
-    translate: 0 0;
-    scale: 0.85;
-  }
-  45% {
-    translate: 0 -9px;
-    scale: 1.15;
-  }
-  100% {
-    translate: 0 0;
-    scale: 1;
-  }
-}
-@media (max-width: 400px) {
-  .rf-scale {
-    column-gap: 4px;
-    font-size: 0.64rem;
-  }
-}
-/* Bird local (birds/harness/capacity.py): a level its model server cannot hold, greyed out, its reason on hover */
-.rf-tick.rf-off {
-  opacity: 0.38;
-  cursor: not-allowed;
-}
-.rf-tick.rf-off:hover {
-  color: var(--muted);
-  background: none;
-}
-.rf-now.rf-off .rf-opt-name,
-.rf-now.rf-off svg {
-  opacity: 0.55;
-}
-.rf-scale > .rf-off {
-  opacity: 0.5;
-}
-.rf-local-note {
-  margin: 0;
-  padding: 2px 8px 0;
-  font-size: 0.76rem;
-  color: var(--muted);
-}
-.rf-local-note[hidden] {
-  display: none;
 }

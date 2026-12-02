@@ -67,31 +67,28 @@ async function newConv(page) {
     await page.evaluate(() => document.querySelector("dialog[open]")?.close());
     const pill = page.locator("#rf-button");
     if ((await pill.getAttribute("aria-label")) !== "Réflexion\u00a0: Auto") problems.push(`${name}: pill label ${await pill.getAttribute("aria-label")}`);
-    // ---- the slider (as Claude's), with the keyboard: an « Auto » switch and five birds on a native range
+    // ---- the menu (as ChatGPT's model picker), with the keyboard: « Auto » then five birds, one row each
     await pill.focus();
     await page.keyboard.press("Enter");
     await page.waitForTimeout(250);
     if ((await page.locator("#rf-menu").getAttribute("role")) !== "dialog") problems.push(`${name}: popover role`);
-    if (!(await page.isChecked("#rf-auto"))) problems.push(`${name}: Auto switch off on open`);
-    const ticks = await page.locator("#rf-menu .rf-tick").count();
-    if (ticks !== 5) problems.push(`${name}: ${ticks} birds on the slider`);
-    const drawn = await page.locator("#rf-menu .rf-tick svg path").count();
-    if (drawn < 5) problems.push(`${name}: ${drawn} drawings`);
-    const focused = await page.evaluate(() => document.activeElement?.id);
-    if (focused !== "rf-range") problems.push(`${name}: focus on open ${focused}`);
+    const rows = await page.locator("#rf-menu .rf-opt").count();
+    if (rows !== 6) problems.push(`${name}: ${rows} rows in the menu`);
+    if ((await page.locator('#rf-menu .rf-opt[data-level="auto"]').getAttribute("aria-checked")) !== "true") problems.push(`${name}: Auto not checked on open`);
+    const drawn = await page.locator("#rf-menu .rf-opt svg path").count();
+    if (drawn < 6) problems.push(`${name}: ${drawn} drawings`);
+    const focused = await page.evaluate(() => document.activeElement?.dataset?.level);
+    if (focused !== "auto") problems.push(`${name}: focus on open ${focused}`);
     await page.screenshot({ path: path.join(OUT, `rf-menu-${name}.png`) });
-    await page.keyboard.press("ArrowRight");
-    await page.keyboard.press("ArrowLeft");
-    await page.waitForTimeout(150);
-    if ((await page.locator("#rf-range").getAttribute("aria-valuetext")) !== "Faucon · Précis") problems.push(`${name}: arrows ${await page.locator("#rf-range").getAttribute("aria-valuetext")}`);
-    if (await page.isChecked("#rf-auto")) problems.push(`${name}: moving the slider kept Auto`);
-    if (await page.locator("#rf-menu").isHidden()) problems.push(`${name}: a choice closed the slider`);
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(150);
-    if (!(await page.locator("#rf-menu").isHidden())) problems.push(`${name}: Escape did not close`);
+    for (const _ of [1, 2, 3]) await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(100);
+    if ((await page.evaluate(() => document.activeElement?.dataset?.level)) !== "faucon") problems.push(`${name}: arrows`);
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(200);
+    if (!(await page.locator("#rf-menu").isHidden())) problems.push(`${name}: a choice did not close the menu`);
     if ((await page.evaluate(() => document.activeElement?.id)) !== "rf-button") problems.push(`${name}: focus not returned`);
     if ((await pill.getAttribute("data-level")) !== "faucon") problems.push(`${name}: Faucon not picked`);
-    // ---- opened by a click or a tap: focus on the sheet itself, no focus ring drawn around the slider
+    // ---- opened by a click or a tap: focus on the sheet itself, no focus ring drawn on a row
     await pill.click();
     await page.waitForTimeout(250);
     const tapFocus = await page.evaluate(() => document.activeElement?.id);
@@ -161,8 +158,7 @@ async function newConv(page) {
     // ---- Auto: Bird chooses (in the demo, the fallback cues: no model)
     await pill.click();
     await page.waitForTimeout(200);
-    await page.locator("#rf-auto").check({ timeout: 5000 });
-    await page.keyboard.press("Escape");
+    await page.locator('#rf-menu .rf-opt[data-level="auto"]').click({ timeout: 5000 });
     await page.waitForTimeout(150);
     await newConv(page);
     await send(page, CALC);
@@ -196,8 +192,7 @@ async function newConv(page) {
     const pill = page.locator("#rf-button");
     if ((await pill.getAttribute("data-level")) !== "colibri") problems.push(`settings: reasoning off reads ${await pill.getAttribute("data-level")}`);
     await pill.click();
-    await page.locator('#rf-menu .rf-tick[data-level="faucon"]').click();
-    await page.keyboard.press("Escape");
+    await page.locator('#rf-menu .rf-opt[data-level="faucon"]').click();
     await page.waitForTimeout(200);
     await page.click("#nav-settings");
     await page.waitForTimeout(400);

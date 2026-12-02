@@ -22,9 +22,6 @@ const asOf = (key) => t(`rf.level.${key}.as`); // « Faucon » / « an Owl », f
 
 let picker = null; // {button, menu, scrim, onPick}
 
-// the slider's resting place while Bird chooses (« Auto »): the middle bird, the usual flight
-const AUTO_REST = LEVELS.indexOf("faucon");
-
 function close(focusButton = true) {
   if (!picker || picker.menu.hidden) return;
   picker.menu.hidden = true;
@@ -40,25 +37,24 @@ function outside(e) {
 
 function open(byKeyboard = true) {
   renderMenu();
-  // the menu says it itself (its last line): the quiet line of the switch to Bird local never covers the slider
+  // the menu says it itself (its last line): the quiet line of the switch to Bird local never covers the list
   for (const el of [...(document.getElementById("toasts")?.children || [])])
     if (el.dataset?.text === t("rf.local.adapted")) el.remove();
   const phone = window.matchMedia("(max-width: 640px)").matches;
   const box = picker.button.getBoundingClientRect();
   // fixed, never absolute: the dock scrolls and would clip a popover (the photo menu's lesson); a phone gets a sheet
-  picker.menu.style.insetInlineStart = phone ? "" : `${Math.max(12, Math.min(box.left, window.innerWidth - 372))}px`;
+  picker.menu.style.insetInlineStart = phone ? "" : `${Math.max(12, Math.min(box.left, window.innerWidth - 352))}px`;
   picker.menu.style.insetBlockEnd = phone ? "" : `${Math.max(12, window.innerHeight - box.top + 8)}px`;
   picker.menu.hidden = false;
   picker.scrim.hidden = !phone;
   picker.button.setAttribute("aria-expanded", "true");
   document.addEventListener("pointerdown", outside, true);
-  // from the keyboard, straight onto the slider; from a tap or a click, onto the sheet itself, so no focus ring
-  // is drawn around the slider (Tab still goes to the switch, then the slider)
-  if (byKeyboard) picker.menu.querySelector("#rf-range")?.focus();
+  // from the keyboard, onto the current choice (arrows move, Enter picks); from a tap, onto the list itself
+  if (byKeyboard) (picker.menu.querySelector('.rf-opt[aria-checked="true"]') || picker.menu.querySelector(".rf-opt"))?.focus();
   else picker.menu.focus({ preventScroll: true });
 }
 
-const valueText = (key) => `${nameOf(key)} · ${t(`rf.level.${key}.label`)}`;
+const valueText = (key) => `${t(`rf.level.${key}.label`)} · ${nameOf(key)}`;
 // Bird local: the levels its model server holds (app.js sets state.reflexionLimits from /api/health), null elsewhere
 const limits = () => state.reflexionLimits || null;
 const reasonText = (key) => {
@@ -66,74 +62,51 @@ const reasonText = (key) => {
   return r ? t(r.key, r.vars) : "";
 };
 
-/** The popover, as Claude's: one « Auto » switch and one slider from the hummingbird to the albatross. Built once per
- * opening; a choice updates it in place (syncMenu), never rebuilds it: a slider rebuilt under the pointer drops the drag. */
+/** The menu, as ChatGPT's model picker: « Auto » then the five birds, one row each (the bird, what it does, which
+ *  bird it is, a check on the current one). A choice applies and closes. Built once per opening, synced in place. */
 function renderMenu() {
   picker.lang = state.prefs.lang;
-  const range = h("input", {
-    id: "rf-range",
-    class: "rf-range",
-    type: "range",
-    min: "0",
-    max: String(LEVELS.length - 1),
-    step: "1",
-    "aria-labelledby": "rf-menu-title",
-    "aria-describedby": "rf-now-hint",
-  });
-  // live while dragging, committed at once: no « OK » button
-  range.addEventListener("input", () => {
-    // a level this Bird local cannot hold: the thumb stays at the highest one it can, and the hint says why
-    const want = LEVELS[Number(range.value)] || "faucon";
-    const got = clampLevel(want, limits());
-    picker.ui.refused = got === want ? null : want;
-    pick(got);
-  });
-  const autoSwitch = h("input", {
-    id: "rf-auto",
-    class: "rf-switch",
-    type: "checkbox",
-    role: "switch",
-    "aria-describedby": "rf-auto-hint",
-    onchange: (e) => pick(e.target.checked ? "auto" : LEVELS[Number(range.value)]),
-  });
-  const nowIcon = h("span", { class: "rf-opt-icon" });
-  const nowName = h("b");
-  const nowLabel = h("span", { class: "rf-opt-label" });
-  const nowHint = h("span", { class: "rf-opt-hint", id: "rf-now-hint" });
-  const now = h("div", { class: "rf-now", "aria-live": "polite" }, nowIcon, h("span", { class: "rf-opt-text" }, h("span", { class: "rf-opt-name" }, nowName, nowLabel), nowHint));
-  const ticks = LEVELS.map((key) =>
-    h("button", { class: "rf-tick", type: "button", tabindex: "-1", "data-level": key, title: valueText(key), onclick: () => tick(key) }, birdIcon(key)),
-  );
-  const stops = LEVELS.map((key) => h("span", { "data-level": key, text: t(`rf.level.${key}.label`) }));
+  const row = (key) => {
+    const hint = h("span", { class: "rf-opt-hint", id: `rf-hint-${key}` });
+    const el = h(
+      "button",
+      {
+        class: "rf-opt rf-tick",
+        type: "button",
+        role: "menuitemradio",
+        "data-level": key,
+        tabindex: "-1",
+        "aria-describedby": `rf-hint-${key}`,
+        onclick: () => choose(key),
+      },
+      h("span", { class: "rf-opt-icon", "data-level": key }, birdIcon(key)),
+      h(
+        "span",
+        { class: "rf-opt-text" },
+        h(
+          "span",
+          { class: "rf-opt-name" },
+          h("b", { text: key === "auto" ? t("rf.level.auto") : t(`rf.level.${key}.label`) }),
+          key === "auto" ? null : h("span", { class: "rf-opt-bird", text: nameOf(key) }),
+        ),
+        hint,
+      ),
+      h("span", { class: "rf-opt-check", "aria-hidden": "true" }, icon("check")),
+    );
+    return { key, el, hint };
+  };
+  const rows = ["auto", ...LEVELS].map(row);
   // Bird local: one quiet line, only when its model server holds fewer levels than the hosted model
   const note = h("p", { class: "rf-local-note", id: "rf-local-note", text: t("rf.local.adapted") });
-  // the bird rides the thumb: a tinted badge that follows the slider and flaps its wings at each new choice
-  const flyer = h("span", { class: "rf-flyer", "aria-hidden": "true" });
-  const slider = h(
-    "div",
-    { class: "rf-slider" },
-    h("div", { class: "rf-track" }, range, flyer),
-    h("div", { class: "rf-ticks", "aria-hidden": "true" }, ...ticks),
-    // each stop says what it means (HOME-08): Instantané … Endurance, not five bare birds
-    h("div", { class: "rf-scale", "aria-hidden": "true" }, ...stops),
-  );
+  // the reason of a bird out of reach, read aloud when one is tried (the row itself says it too)
+  const live = h("p", { class: "sr-only", id: "rf-now-hint", "aria-live": "polite" });
   picker.menu.replaceChildren(
-    h(
-      "div",
-      { class: "rf-menu-head" },
-      h("p", { class: "rf-menu-title", id: "rf-menu-title", text: t("rf.menu") }),
-      h(
-        "label",
-        { class: "rf-auto", for: "rf-auto" },
-        h("span", { class: "rf-auto-text" }, h("b", { text: t("rf.level.auto") }), h("span", { id: "rf-auto-hint", class: "rf-auto-hint", text: t("rf.slider.auto") })),
-        autoSwitch,
-      ),
-    ),
-    now,
-    slider,
+    h("p", { class: "rf-menu-title", id: "rf-menu-title", text: t("rf.menu") }),
+    h("div", { class: "rf-list", role: "menu", "aria-labelledby": "rf-menu-title" }, rows[0].el, h("div", { class: "rf-sep", role: "separator" }), ...rows.slice(1).map((r) => r.el)),
     note,
+    live,
   );
-  picker.ui = { range, autoSwitch, now, nowIcon, nowName, nowLabel, nowHint, ticks, stops, slider, flyer, note, shown: null, refused: null };
+  picker.ui = { rows, note, live };
   syncMenu();
 }
 
@@ -141,110 +114,49 @@ function syncMenu() {
   const ui = picker.ui;
   if (!ui) return;
   const current = normalizeChoice(state.reflexion);
-  const auto = current === "auto";
-  // while Bird chooses, the thumb rests where it was (the middle bird at first): « Auto » off goes back to it
-  const shown = clampLevel(auto ? ui.shown || LEVELS[AUTO_REST] : current, limits());
-  ui.shown = shown;
-  const index = LEVELS.indexOf(shown);
-  const key = auto ? "auto" : shown;
-  ui.autoSwitch.checked = auto;
-  if (ui.range.value !== String(index)) ui.range.value = String(index);
-  ui.range.setAttribute("aria-valuetext", auto ? `${t("rf.level.auto")} · ${t("rf.level.auto.hint")}` : valueText(shown));
-  const n = index / (LEVELS.length - 1);
-  ui.slider.style.setProperty("--rf-pos-n", String(n));
-  // the filled track ends under the thumb's centre (half a thumb in from each end)
-  ui.slider.style.setProperty("--rf-pos", `calc(11px + (100% - 22px) * ${n})`);
-  ui.slider.dataset.level = shown;
-  ui.slider.classList.toggle("is-auto", auto);
-  // while Bird chooses, the slider only rests (moving it gives the choice back to you)
-  if (auto) ui.range.setAttribute("aria-disabled", "true");
-  else ui.range.removeAttribute("aria-disabled");
-  ui.now.hidden = auto; // « Auto » is already said by the switch row: the card names a bird only when one is chosen
-  ui.now.dataset.level = key;
-  ui.nowIcon.dataset.level = key;
-  if (ui.nowIcon.dataset.drawn !== key) {
-    ui.nowIcon.dataset.drawn = key;
-    ui.nowIcon.replaceChildren(birdIcon(key));
-  }
-  ui.nowName.textContent = auto ? t("rf.level.auto") : nameOf(shown);
-  ui.nowLabel.textContent = auto ? "" : ` · ${t(`rf.level.${shown}.label`)}`;
-  ui.nowHint.textContent = t(`rf.level.${key}.hint`);
-  ui.ticks.forEach((b, i) => b.classList.toggle("is-on", !auto && i === index));
-  ui.stops.forEach((s, i) => s.classList.toggle("is-on", !auto && i === index));
-  // Bird local: the levels its model server cannot hold are greyed out, their reason on hover and in the hint
   const lim = limits();
   ui.note.hidden = !isLimited(lim);
-  LEVELS.forEach((k, i) => {
-    const why = reasonText(k);
-    ui.ticks[i].classList.toggle("rf-off", !!why);
-    ui.stops[i].classList.toggle("rf-off", !!why);
-    ui.ticks[i].title = why ? `${valueText(k)} · ${why}` : valueText(k);
-    if (why) ui.ticks[i].setAttribute("aria-disabled", "true");
-    else ui.ticks[i].removeAttribute("aria-disabled");
-  });
-  if (ui.refused && reasonText(ui.refused)) {
-    // the bird asked for, named, greyed, with its reason (the choice itself has not moved)
-    const r = ui.refused;
-    ui.now.hidden = false;
-    ui.now.dataset.level = r;
-    ui.nowIcon.dataset.drawn = r;
-    ui.nowIcon.replaceChildren(birdIcon(r));
-    ui.nowName.textContent = nameOf(r);
-    ui.nowLabel.textContent = ` · ${t(`rf.level.${r}.label`)}`;
-    ui.nowHint.textContent = reasonText(r);
-  }
-  ui.now.classList.toggle("rf-off", !!(ui.refused && reasonText(ui.refused)));
-  ui.range.setAttribute("aria-describedby", isLimited(lim) ? "rf-now-hint rf-local-note" : "rf-now-hint");
-  if (ui.flyer.dataset.drawn !== key) {
-    const first = !ui.flyer.dataset.drawn;
-    ui.flyer.dataset.drawn = key;
-    ui.flyer.dataset.level = key;
-    ui.flyer.replaceChildren(birdIcon(key));
-    if (!first) {
-      // restart the flight: remove, force a layout, add again
-      ui.flyer.classList.remove("rf-in-flight");
-      void ui.flyer.offsetWidth;
-      ui.flyer.classList.add("rf-in-flight");
-    }
+  for (const { key, el, hint } of ui.rows) {
+    const why = key === "auto" ? "" : reasonText(key);
+    const on = key === current;
+    el.setAttribute("aria-checked", String(on));
+    el.classList.toggle("is-on", on);
+    el.classList.toggle("rf-off", !!why);
+    if (why) el.setAttribute("aria-disabled", "true");
+    else el.removeAttribute("aria-disabled");
+    el.title = why ? `${valueText(key)} · ${why}` : key === "auto" ? t("rf.level.auto.hint") : valueText(key);
+    hint.textContent = why || (key === "auto" ? t("rf.slider.auto") : t(`rf.level.${key}.hint`));
   }
 }
 
-/** A choice applies at once and the popover stays open: Escape, Tab past the slider or a click outside closes it. */
-function pick(key) {
+/** A row: chosen and the menu closes; on a Bird local that cannot hold it (aria-disabled), only its reason is read:
+ *  nothing chosen, nothing stored, so the person's own bird comes back with the hosted model. */
+function choose(key) {
+  if (key !== "auto" && clampLevel(key, limits()) !== key) {
+    if (picker.ui) picker.ui.live.textContent = reasonText(key);
+    return;
+  }
   const next = normalizeChoice(key);
   if (next !== state.reflexion) picker.onPick(next);
   syncMenu();
-  if (picker.ui) picker.ui.refused = null; // said once, at the attempt: the next move shows the bird's own hint
-}
-
-/** A bird under the slider: chosen, or, on a Bird local that cannot hold it (aria-disabled), only its reason in the
- *  hint: nothing chosen, nothing stored, so the person's own bird comes back with the hosted model. */
-function tick(key) {
-  if (clampLevel(key, limits()) !== key) {
-    if (!picker.ui) return;
-    picker.ui.refused = key;
-    syncMenu();
-    picker.ui.refused = null;
-    return;
-  }
-  if (picker.ui) picker.ui.refused = null;
-  pick(key);
+  close();
 }
 
 function onKey(e) {
+  const items = [...picker.menu.querySelectorAll(".rf-opt")];
+  const i = items.indexOf(document.activeElement);
   if (e.key === "Escape") {
     e.preventDefault();
     close();
+  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const j = i < 0 ? 0 : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[j]?.focus();
+  } else if (e.key === "Home" || e.key === "End") {
+    e.preventDefault();
+    items[e.key === "Home" ? 0 : items.length - 1]?.focus();
   } else if (e.key === "Tab") {
-    // two controls: Tab moves between the switch and the slider, leaving them closes (as the menu did)
-    const stops = [...picker.menu.querySelectorAll("#rf-auto, #rf-range")];
-    const i = stops.indexOf(document.activeElement);
-    const j = i + (e.shiftKey ? -1 : 1);
-    if (j < 0 || j >= stops.length) close(false);
-    else {
-      e.preventDefault();
-      stops[j].focus();
-    }
+    close(false);
   }
 }
 
@@ -254,7 +166,7 @@ export function mountPicker(slot, onPick) {
     id: "rf-button",
     class: "rf-pill",
     type: "button",
-    "aria-haspopup": "dialog",
+    "aria-haspopup": "menu",
     "aria-expanded": "false",
     "aria-controls": "rf-menu",
   });
