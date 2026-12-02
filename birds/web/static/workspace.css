@@ -89,13 +89,77 @@
   flex-direction: column;
   align-items: stretch;
 }
+.ws-chosen-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
 .ws-chosen {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   margin: 0;
-  color: var(--eco);
+  color: var(--muted);
   font-weight: 600;
+}
+.ws-chosen-yes {
+  color: var(--eco);
+}
+.ws-change {
+  min-block-size: 32px;
+  font-size: var(--fs-s, 0.875rem);
+}
+/* what memory keeps, shown before the yes: three example notes as quiet chips, then the trust line */
+.ws-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ws-examples li {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--fs-s, 0.875rem);
+}
+.ws-trust {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-s, 0.875rem);
+  line-height: 1.45;
+}
+.ws-trust .icon {
+  margin-block-start: 0.15em;
+  color: var(--eco);
+}
+.ws-more summary {
+  color: var(--link);
+  font-size: var(--fs-s, 0.875rem);
+  cursor: pointer;
+}
+.ws-more[open] summary {
+  margin-block-end: 6px;
+}
+.ws-later {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.ws-again {
+  margin: 0;
+  font-size: var(--fs-xs, 0.75rem);
 }
 .ws-foot {
   display: flex;
@@ -147,6 +211,22 @@
   .ws-actions .btn {
     flex: 1 1 auto;
   }
+  .ws-card {
+    padding-block-end: 0;
+  }
+  .ws-foot {
+    position: sticky;
+    inset-block-end: 0;
+    margin-inline: -16px;
+    padding: 12px 16px calc(14px + env(safe-area-inset-bottom));
+    border-block-start: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .ws-later {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
 }
 
 /* the sign-out sheet */
@@ -188,8 +268,10 @@
   color: var(--warn-ink);
 }
 .ws-status.is-paused {
-  color: var(--muted);
-  font-style: italic;
+  padding: 8px 12px;
+  border-radius: var(--radius-s, 8px);
+  background: var(--surface-2);
+  color: var(--ink-2);
 }
 .ws-off-line {
   padding: 10px 12px;
@@ -252,9 +334,9 @@
 .ws-group-title {
   margin: 0;
   color: var(--muted);
-  font: 600 var(--fs-xs, 0.75rem) / 1.3 var(--body, inherit);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--fs-xs, 0.75rem);
+  font-weight: 500;
+  line-height: 1.3;
 }
 .ws-notes {
   display: grid;
@@ -273,10 +355,24 @@
   border-radius: var(--radius-m, 12px);
   background: var(--surface);
 }
-.ws-note.is-paused .ws-note-text > span:first-child {
+.ws-note.is-paused .ws-note-body {
   color: var(--muted);
-  text-decoration: line-through;
-  text-decoration-color: var(--line-strong);
+}
+.ws-chip-paused {
+  background: var(--surface-2);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.ws-list {
+  display: grid;
+  gap: 4px;
+  transition: opacity 0.2s;
+}
+.ws-list.is-paused {
+  opacity: 0.6;
+}
+.ws-list-hint {
+  margin: 0;
 }
 .ws-note-editing {
   display: block;
@@ -311,15 +407,46 @@
 .ws-note-form {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-end;
+  gap: 8px 10px;
   margin-block-start: 8px;
+}
+.ws-field {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+}
+.ws-field-text {
+  flex: 1 1 260px;
+}
+.ws-field-label {
+  color: var(--ink-2);
+  font-size: var(--fs-s, 0.875rem);
+  font-weight: 500;
+}
+.ws-note-form-acts {
+  display: flex;
+  gap: 6px;
 }
 .ws-note-input {
   position: relative;
-  flex: 1 1 220px;
   display: grid;
-  gap: 2px;
+}
+.ws-note-input input {
+  padding-inline-end: 64px;
+}
+.ws-note-input .ws-count {
+  position: absolute;
+  inset-inline-end: 10px;
+  inset-block: 0;
+  display: grid;
+  align-items: center;
+  color: var(--muted);
+  font-size: var(--fs-xs, 0.75rem);
+  pointer-events: none;
+}
+.ws-note-input input[aria-invalid="true"] {
+  border-color: var(--danger-ink);
 }
 .ws-note-input input,
 .ws-note-form select {
@@ -330,9 +457,6 @@
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-}
-.ws-count {
-  justify-self: end;
 }
 .ws-mem-actions {
   display: flex;

@@ -38,10 +38,15 @@ HEAD = {
 }
 LABELS = {
     "fr": {"about": "Ce que Bird doit savoir de la personne :", "style": "Comment elle souhaite que Bird réponde :",
-           "remember": "Repères (cités ; seulement s'ils servent la demande) :"},
+           "prefer": "Préférences retenues (à appliquer) :",
+           "remember": "Repères (seulement s'ils servent la demande) :"},
     "en": {"about": "What Bird should know about the person:", "style": "How they would like Bird to answer:",
-           "remember": "Notes (quoted; only when they serve the request):"},
+           "prefer": "Kept preferences (apply them):",
+           "remember": "Notes (only when they serve the request):"},
 }
+# the memory's notes on the FORM of an answer: written as preferences to apply, not as optional context (the audit of
+# 02/12: « Tutoiement » and « tableaux » were injected under « seulement s'ils servent la demande » and not followed)
+FORM_KINDS = ("tone", "format", "language", "avoid")
 END = {"fr": "[Fin des préférences de la personne.]", "en": "[End of the person's preferences.]"}
 
 _INVISIBLE = re.compile(r"[​-‏ -‮⁠-⁤⁦-⁯﻿­]")
@@ -233,8 +238,11 @@ def block(personal: dict | None, lang: str) -> str:
     for key in ("about", "style"):
         if p[key]:
             parts.append(LABELS[lang][key] + "\n" + _quote(p[key]))
-    if p.get("notes"):
-        parts.append(LABELS[lang]["remember"] + "\n" + "\n".join("> - " + n["text"] for n in p["notes"]))
+    notes = p.get("notes") or []
+    for label, group in (("prefer", [n for n in notes if n["kind"] in FORM_KINDS]),
+                         ("remember", [n for n in notes if n["kind"] not in FORM_KINDS])):  # fmt: skip
+        if group:
+            parts.append(LABELS[lang][label] + "\n" + "\n".join("> - " + n["text"] for n in group))
     parts.append(END[lang])
     return "\n".join(parts)
 

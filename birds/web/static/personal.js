@@ -11,7 +11,7 @@ import { $, announce, fmtDate, h, savePrefs, state, store, t, toast } from "./co
 import { STRINGS } from "./i18n.js";
 import { PERSONAL_STRINGS } from "./personal-i18n.js";
 import * as D from "./personal-data.js";
-import { deviceCustomNote } from "./workspace.js";
+import { deviceCustomNote, syncing } from "./workspace.js";
 
 for (const [lang, strings] of Object.entries(PERSONAL_STRINGS)) Object.assign(STRINGS[lang], strings);
 
@@ -120,7 +120,7 @@ export function personalPanel() {
     "section",
     { class: "panel pz-panel", id: "settings-personal", "aria-labelledby": "pz-title" },
     h("h3", { id: "pz-title", text: t("pz.set.title") }),
-    h("p", { class: "hint", text: t("pz.set.lead") }),
+    h("p", { class: "hint", text: t(syncing() ? "pz.set.lead.sync" : "pz.set.lead") }),
     h(
       "label",
       { class: "check" },

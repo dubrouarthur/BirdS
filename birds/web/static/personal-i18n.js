@@ -6,6 +6,8 @@ export const PERSONAL_STRINGS = {
     "pz.set.title": "Personnalisation",
     "pz.set.lead":
       "Dites à Bird qui vous êtes et comment vous aimez qu'il réponde. Vos préférences restent dans ce navigateur et accompagnent chacun de vos messages.",
+    "pz.set.lead.sync":
+      "Dites à Bird qui vous êtes et comment vous aimez qu'il réponde. Vos instructions vous suivent sur vos appareils connectés.",
     "pz.custom.on": "Instructions personnalisées",
     "pz.custom.on.hint": "Activées, elles s'appliquent à toutes vos conversations, temporaires comprises.",
     "pz.about": "Ce que Bird doit savoir de vous",
@@ -197,6 +199,8 @@ export const PERSONAL_STRINGS = {
     "pz.set.title": "Personalisation",
     "pz.set.lead":
       "Tell Bird who you are and how you like it to answer. Your preferences stay in this browser and go with each of your messages.",
+    "pz.set.lead.sync":
+      "Tell Bird who you are and how you like it to answer. Your instructions follow you on your signed-in devices.",
     "pz.custom.on": "Custom instructions",
     "pz.custom.on.hint": "When on, they apply to all your conversations, temporary ones included.",
     "pz.about": "What Bird should know about you",

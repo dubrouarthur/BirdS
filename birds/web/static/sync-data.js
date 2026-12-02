@@ -196,14 +196,30 @@ export function mergeSettings(local, server) {
 
 /** The person's own words from the conversations that may feed the memory, newest first: 30 messages and 6 000
  * characters at most, only from conversations changed since the last run. Never Bird's answers, pages or files. */
+/** The person's own words in a message, for the memory: a pasted document is not how they work (and may carry an
+ * instruction written by someone else), so fenced blocks (``` … ```), blocks between two « --- » lines and quoted lines
+ * (« > ») go; a message still over 600 characters keeps its first 300 (the request, not the pasted text). */
+export function ownWords(text) {
+  let s = String(text || "").replace(/\r\n?/g, "\n");
+  s = s.replace(/```[\s\S]*?(?:```|$)/g, " ");
+  s = s.replace(/^\s*-{3,}\s*$[\s\S]*?(?:^\s*-{3,}\s*$|(?![\s\S]))/gm, " ");
+  s = s
+    .split("\n")
+    .filter((line) => !/^\s*>/.test(line))
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .filter(Boolean)
+    .join("\n");
+  return s.length > 600 ? `${s.slice(0, 300).trimEnd()}…` : s;
+}
+
 export function excerptFrom(convs, sinceMs = 0, ctx = {}) {
   const msgs = [];
   for (const conv of convs || []) {
     if (!conv || conv.temp || deviceOnly(conv) || (conv.updated || 0) <= sinceMs) continue;
     if (ctx.owner && conv.own && conv.own !== ctx.owner) continue;
     for (const t of conv.turns || [])
-      if (t?.role === "user" && !t.hidden && String(t.content || "").trim())
-        msgs.push({ t: String(t.content).trim(), ts: conv.updated || 0, ...(conv.id ? { c: String(conv.id).slice(0, 80) } : {}) });
+      if (t?.role === "user" && !t.hidden && ownWords(t.content))
+        msgs.push({ t: ownWords(t.content), ts: conv.updated || 0, ...(conv.id ? { c: String(conv.id).slice(0, 80) } : {}) });
   }
   msgs.sort((a, b) => b.ts - a.ts);
   const out = [];
