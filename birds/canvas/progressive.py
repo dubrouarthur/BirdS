@@ -1418,8 +1418,8 @@ class Pipeline:
 
 
 def plan_sentence(o: Outline, kind: str, lang: str) -> str:
-    """« Plan : 3 diapositives après la couverture, « A », « B » et « C ». » (FR) / « Outline: 3 slides after the
-    cover, “A”, “B” and “C”. » (EN). Titles are quoted: they hold colons and commas of their own."""
+    """« Plan : une couverture et 3 diapositives, « A », « B » et « C ». » (FR) / « Outline: a cover and 3 slides,
+    “A”, “B” and “C”. » (EN). Titles are quoted: they hold colons and commas of their own."""
     n = len(o.items)
     if not n:
         return ""
@@ -1433,9 +1433,11 @@ def plan_sentence(o: Outline, kind: str, lang: str) -> str:
         names = shown[0]
     if fr:
         unit = _pl(n, "diapositive", "diapositives") if kind == "deck" else _pl(n, "section", "sections")
-        return f"Plan : {unit}" + (" après la couverture" if kind == "deck" else "") + f", {names}."
+        # « une couverture et 3 diapositives »: the answer below counts the cover (« 4 diapositives »), so the two
+        # sentences read as the same deck (live 02/12/2026: « 3 diapositives après la couverture » then « 4 »)
+        return "Plan : " + ("une couverture et " if kind == "deck" else "") + f"{unit}, {names}."
     unit = _pl(n, "slide", "slides") if kind == "deck" else _pl(n, "section", "sections")
-    return f"Outline: {unit}" + (" after the cover" if kind == "deck" else "") + f", {names}."
+    return "Outline: " + ("a cover and " if kind == "deck" else "") + f"{unit}, {names}."
 
 
 def summary(o: Outline | None, lang: str) -> list[str]:

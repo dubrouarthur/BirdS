@@ -245,8 +245,8 @@ def test_a_three_slide_plan_is_kept_and_cut_to_the_count():
     o = pg.parse_outline(json.dumps({"title": "Abeilles", "audience": "", "message": "", "slides": rows}), "deck",
                          "Create a short presentation (3 slides) about bees", "en")  # fmt: skip
     assert len(o.items) == 3
-    assert pg.plan_sentence(o, "deck", "en") == "Outline: 3 slides after the cover, “Partie 0”, “Partie 1” and “Partie 2”."
-    assert pg.plan_sentence(o, "deck", "fr") == ("Plan : 3 diapositives après la couverture, « Partie 0 », « Partie 1 » "
+    assert pg.plan_sentence(o, "deck", "en") == "Outline: a cover and 3 slides, “Partie 0”, “Partie 1” and “Partie 2”."
+    assert pg.plan_sentence(o, "deck", "fr") == ("Plan : une couverture et 3 diapositives, « Partie 0 », « Partie 1 » "
                                                  "et « Partie 2 ».")
 
 
@@ -446,7 +446,7 @@ def test_a_streamed_plan_sentence_is_withdrawn_when_the_steps_fail(monkeypatch, 
             self.res = pg.Result(None)
 
         def run(self):
-            self.res.lead = "Plan : 3 diapositives après la couverture, « A », « B » et « C »."
+            self.res.lead = "Plan : une couverture et 3 diapositives, « A », « B » et « C »."
             events.append({"type": "delta", "content": self.res.lead})
             raise RuntimeError("write failed")
 
