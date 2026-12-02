@@ -95,6 +95,9 @@ de catalogue + des exemples + des cas d'évaluation), sans `max_tokens` imposé.
 | `BIRD_PERSONALIZE` | `0` (coupe-circuit) \| `owner` (comptes de `BIRD_ADMIN_EMAILS`) \| `1` | `owner` |
 | `BIRD_SYNC`, `BIRD_MEMORY` | voir `docs/SYNC.md` | `0` |
 
+En production : `BIRD_PERSONALIZE=1`, ouvert à tous (décision du propriétaire, 02/12/2026), comme `BIRD_SYNC=1` et
+`BIRD_MEMORY=1` ; chacun garde la main (consentement, « Pas cette fois », chat temporaire, « Tout oublier »).
+
 Migration : `deploy/supabase/migrations/0010_personal.sql` (colonnes `uses`, `last_used`, op `mem_touch`), appliquée en
 production le 02/12/2026. Sans elle, le code fonctionne : le compteur d'usages reste à 0.
 
