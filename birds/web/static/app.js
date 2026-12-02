@@ -20,6 +20,7 @@ import {
   state,
   store,
   t,
+  stepTool,
   toast,
   uid,
   modelLabel,
@@ -2391,7 +2392,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       turn.live = null;
       if (event.status === "running")
         announce(
-          `${t(`live.${event.tool}`) === `live.${event.tool}` ? t("live.tool") : t(`live.${event.tool}`)}…`,
+          `${t(`live.${stepTool(event)}`) === `live.${stepTool(event)}` ? t("live.tool") : t(`live.${stepTool(event)}`)}…`,
         );
       break;
     }

@@ -309,6 +309,16 @@ class Backend(Protocol):
     def run(self, request: ChatRequest, ctx: RunContext) -> None: ...
 
 
+def live_info(tool: str, arguments: dict | None) -> dict | None:
+    """What the live line needs to name a running step right: « qui est Arthur Dubrou » runs lookup_entity on Bird's
+    own card (no encyclopedia is consulted), so the line reads « Bird ouvre sa fiche officielle »."""
+    if tool != "lookup_entity":
+        return None
+    from birds.harness.tools.opendata import about
+
+    return {"first_party": 1} if about.match(str((arguments or {}).get("name") or "")) else None
+
+
 def step_event(
     index: int,
     tool: str,
@@ -3190,7 +3200,7 @@ class HarnessBackend:
 
             def on_step_start(index: int, tool: str, arguments: dict) -> None:
                 ctx.check()  # stop between two tool calls when the user pressed stop
-                ctx.emit(step_event(index + offset, tool, _plain(arguments), "running"))
+                ctx.emit(step_event(index + offset, tool, _plain(arguments), "running", info=live_info(tool, arguments)))
 
             # ---- rich results independent of the model (birds/web/rescue.py): each card is sent as soon as its
             # tool returns, and kept to answer from if the model then fails

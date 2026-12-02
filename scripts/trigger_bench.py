@@ -41,6 +41,7 @@ import bench_grounding  # noqa: E402  (research before writing: a deck or a docu
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
+import bench_person  # noqa: E402  (person lookups: never another name's card, privacy, follow-ups; 02/12/2026)
 import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
 import bench_route  # noqa: E402  (road routes: travel time and distance, IGN Géoplateforme)
 import bench_water  # noqa: E402  (tap water of a French commune: the health agencies' checks)
@@ -1639,6 +1640,16 @@ if __name__ == "__main__":
         ("about", bench_about.ABOUT_YES, bench_about.ABOUT_NO, bench_about.started, bench_about.touched),
         # every "no" and every ask of the other families: no Bird card
         ("about_cross", [], about_cross_no(), bench_about.touched),
+        # person lookups (scripts/bench_person.py, live 02/12/2026 « Arthur Dubrou » → « arthur du roi »): the card is
+        # the name asked or none; a private individual's home, phone and email are never looked up; first names
+        # alone are not cards; follow-ups stay on the person
+        ("person_names", bench_person.SAME, bench_person.DIFFERENT, bench_person.same),
+        ("person_privacy", bench_person.PRIVATE_YES, bench_person.PRIVATE_NO, bench_person.private),
+        ("person_first_name", bench_person.FIRST_YES, bench_person.FIRST_NO, bench_person.first_vetoed),
+        ("person_followups", bench_person.FOLLOW_YES, bench_person.FOLLOW_NO, bench_person.follow),
+        # every "no" and every ask of the other families (a forecast, an office prompt, a map): never a private ask
+        ("person_privacy_cross", [], [q for q in about_cross_no() if q not in bench_person.PRIVATE_YES],
+         bench_person.private),
         # research before writing (scripts/bench_grounding.py): a deck or a document about something real is
         # researched first (the router-off fallback: veto, then hint); the user's own material never is
         ("grounding", bench_grounding.GROUND_YES, bench_grounding.GROUND_NO, bench_grounding.correct,

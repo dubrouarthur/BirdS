@@ -15,7 +15,7 @@ import re
 
 from birds.harness import intents
 
-TOOLS = ("get_weather", "find_places", "convert_currency", "find_company", "clock")
+TOOLS = ("get_weather", "find_places", "convert_currency", "find_company", "clock", "lookup_entity")
 LABEL = {"fr": "contexte", "en": "context"}
 _KEYS = {
     "get_weather": ("place", "day"),
@@ -23,6 +23,7 @@ _KEYS = {
     "convert_currency": ("from", "to", "amount"),
     "find_company": ("name",),
     "clock": ("cities", "mode"),
+    "lookup_entity": ("name",),  # the person or the thing of the card: its own title (a namesake resolved)
 }
 _CTX = re.compile(r"(?:^|\|)\s*(?:contexte|context) : (?P<tool>[a-z_]+) (?P<args>\{[^|]*\})\s*(?:$|\|)")
 _SAFE = re.compile(r"[^\[\]|<>{}\\\n\r\t\"]{1,80}")
@@ -75,6 +76,20 @@ def context_of(steps, widgets=None) -> dict | None:
         tool = getattr(s, "tool", None) or (s.get("tool") if isinstance(s, dict) else None)
         err = getattr(s, "error", None) if not isinstance(s, dict) else s.get("error")
         args = getattr(s, "arguments", None) if not isinstance(s, dict) else s.get("arguments")
+        if tool == "lookup_entity" and not err:
+            # the card's own title (« Pierre Martin (homme politique) », a namesake resolved): « et son âge ? » is
+            # about that one; a person found on the web only keeps the name asked (her follow-up searches it again)
+            info = (getattr(s, "info", None) if not isinstance(s, dict) else s.get("info")) or {}
+            w = info.get("widget") if isinstance(info.get("widget"), dict) else {}
+            name = ""
+            if w and (w.get("kind") == "human" or w.get("about") == "founder"):
+                name = str(w.get("title") or "")
+            elif info.get("found") == 0 and info.get("person") and not info.get("homonyms"):
+                name = str(info.get("asked") or "")
+            got = _clean_args(tool, {"name": " ".join(name.split())[:80]}) if name else None
+            if got:
+                return {"tool": tool, "args": got}
+            continue
         if tool in _KEYS and tool != "clock" and not err and isinstance(args, dict):
             keep = {k: v for k, v in args.items() if k in _KEYS[tool] and v not in (None, "")}
             got = _clean_args(tool, keep)
@@ -209,6 +224,12 @@ def resolve(text: str, prev: dict | None, lang: str = "fr") -> intents.Intent | 
     Intent is ``clock`` with ``args = {"text": <a complete clock ask>}`` that the harness reads like the user's."""
     if not prev or prev.get("tool") not in TOOLS:
         return None
+    if prev["tool"] == "lookup_entity":  # « et son âge ? », « où travaille-t-il ? »: the same person, by her title
+        from birds.harness import person
+
+        name = str(prev["args"].get("name") or "")
+        return intents.Intent("lookup_entity", {"name": name}, keep_web=person.current(text)) \
+            if name and person.follow_up(text) else None  # fmt: skip
     raw = " ".join((text or "").split())
     if not raw or len(raw) > 80 or "\n" in (text or ""):
         return None

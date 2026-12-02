@@ -4,7 +4,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { ANSWER_STRINGS } from "../../birds/web/static/answers-i18n.js";
-import { state, toolLabel } from "../../birds/web/static/core.js";
+import { state, stepTool, toolLabel } from "../../birds/web/static/core.js";
+
+test("Bird's own card served by lookup_entity reads as Bird's card, never the encyclopedia", () => {
+  assert.equal(stepTool({ tool: "lookup_entity", info: { first_party: 1 } }), "about_bird");
+  assert.equal(stepTool({ tool: "lookup_entity", info: {} }), "lookup_entity");
+  assert.equal(stepTool({ tool: "lookup_entity" }), "lookup_entity");
+  assert.equal(stepTool({ tool: "web_search", info: { first_party: 1 } }), "web_search");
+  assert.equal(ANSWER_STRINGS.fr["live.about_bird"], "Bird ouvre sa fiche officielle");
+});
 
 test("answer strings: French first, English parity", () => {
   assert.deepEqual(Object.keys(ANSWER_STRINGS.fr).sort(), Object.keys(ANSWER_STRINGS.en).sort());

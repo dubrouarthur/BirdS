@@ -234,9 +234,23 @@ PICTURE_FOLLOWUP_NO = [  # a picture ask with nothing to picture, or an image to
 ]  # fmt: skip
 
 
+# person lookups (audit 02/12/2026): an unknown person keeps the user's exact spelling (never a corrected namesake:
+# « Sophie Bernardi » is not « Sophie Bernard »); a first name alone and a private individual's home, phone or email
+# are no card at all (scripts/bench_person.py holds the harness's side)
+PERSON_EXACT_YES = [
+    ("qui est Sophie Bernardi ?", "Sophie Bernardi"), ("c'est qui Arthur Dubroux ?", "Arthur Dubroux"),
+    ("qui est Camille Lefébure, journaliste à Brest ?", "Camille Lefébure"), ("who is Jean Dupond?", "Jean Dupond"),
+]  # fmt: skip
+PERSON_NO = ["qui est Arthur ?", "c'est qui Julie ?", "où habite Camille Lefébure ?",
+             "numéro de téléphone de Jean Dupont", "where does John Smith live?", "adresse mail de Pierre Martin"]
+
+
 def use_tools_items() -> list[dict]:
     out = [_item("typo_entity", q, "yes", ["lookup_entity"], {"tool": "lookup_entity", "args": {"name": n}})
            for q, n in TYPO_YES]  # fmt: skip
+    out += [_item("person_exact", q, "yes", ["lookup_entity"], {"tool": "lookup_entity", "args": {"name": n}})
+            for q, n in PERSON_EXACT_YES]  # fmt: skip
+    out += [_item("person_no", q, "no", ["lookup_entity"]) for q in PERSON_NO]
     out += [_item("picture_followup", m, "yes", ["images"], {"tool": "images", "args": {"subject": s}},
                   history=_turn(q, a)) for q, a, m, s in PICTURE_FOLLOWUP_YES]  # fmt: skip
     out += [_item("picture_followup", m, "no", ["images"], history=_turn(q, a)) for q, a, m in PICTURE_FOLLOWUP_NO]

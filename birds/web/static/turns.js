@@ -20,6 +20,7 @@ import {
   t,
   toast,
   toolLabel,
+  stepTool,
   modelLabel,
 } from "./core.js";
 import { renderBlocks, renderMarkdown, safeUrl, stabilize } from "./markdown.js";
@@ -101,7 +102,7 @@ function liveLine(turn) {
   } else if (turn.live?.state === "checking" && !running) {
     text = t("live.checking"); // a full draft went back to the model once: never an erased answer, silently
   } else if (running) {
-    const key = `live.${running.tool}`;
+    const key = `live.${stepTool(running)}`;
     const label = t(key) === key ? t("live.tool") : t(key);
     const what = target(running.tool, running.arguments);
     text = what ? `${label} : ${what}…` : `${label}…`;
@@ -277,7 +278,7 @@ function renderSteps(turn) {
           h(
             "span",
             { class: "step-title" },
-            h("span", { class: "step-label", text: toolLabel(step.tool) }),
+            h("span", { class: "step-label", text: toolLabel(stepTool(step)) }),
             what && h("span", { class: "step-target", text: what }),
           ),
           step.info?.label &&

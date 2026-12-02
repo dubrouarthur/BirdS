@@ -555,7 +555,20 @@ def entity(text: str, lang: str = "fr") -> Intent | None:
             return None  # « fiche de poste », « fiche entreprise X »: a job sheet or the company register
         if x:
             return Intent("lookup_entity", {"name": x}, keep_web=False)
+    # « qui est Camille Lefébure ? » (present tense, a first name and a surname): maybe a colleague, maybe a public
+    # person; nothing is looked up by the parser, the tool is only offered next to the web (router off: the model
+    # decides, and an empty lookup is followed by Bird's own web search)
+    m = _RX_IS.match(t)
+    if m:
+        from birds.harness import person
+
+        x = m.group("x").strip(" '\"«»?.!")
+        if person.person_shaped(x) and all(w[:1].isupper() for w in x.split() if w.lower() not in ("de", "du", "d'")):
+            return Intent("lookup_entity", None, keep_web=True)
     return None
+
+
+_RX_IS = re.compile(r"^(?:et\s+)?(?:qui\s+est|c'est\s+qui|who\s+is|who's)\s+(?P<x>[^,;:()]{3,60}?)\s*\??$", re.I)
 
 
 # ---------------------------------------------------------------- public tenders (BOAMP)

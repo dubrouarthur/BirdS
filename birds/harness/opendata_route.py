@@ -399,6 +399,13 @@ def veto_reason(call, text: str) -> str:
         first = re.escape(name.split()[0]) if name.split() else "$^"
         if not name[:1].isupper() or re.search(rf"\b(?:un|une|a|an)\s+{first}", t, re.I):
             return "not a proper name"
+        from birds.harness import person
+
+        # « qui est Arthur ? »: a first name alone names nobody in particular (the parser's _proper says the same)
+        if person.first_name_only(name):
+            return "a first name alone (the model asks who)"
+        if person.private_ask(t):  # « où habite Camille Lefébure ? »: never looked up (person.PRIVACY_NOTE)
+            return "a person's private contact details"
         return ""
     if _HOWTO.search(t):
         return "open data false trigger (how-to or definition)"

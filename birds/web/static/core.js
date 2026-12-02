@@ -394,6 +394,10 @@ export const fmtCo2 = (g) => `≈ ${fmtSig(g)} g CO₂e`;
 // the labels of tools that are not Bird's own (a Studio agent's MCP tools: « Créer une note · Carnet »), set by
 // studio-pick.js from the server's ``studio`` event; plain text, shown with textContent
 export const extraToolLabels = new Map();
+// the tool a step is shown as: lookup_entity serving Bird's own card (« qui est Arthur Dubrou ») reads as Bird's
+// official card, never « Bird consulte l'encyclopédie » (no encyclopedia is consulted)
+export const stepTool = (step) =>
+  step?.tool === "lookup_entity" && step?.info?.first_party ? "about_bird" : step?.tool;
 export const toolLabel = (tool) => {
   const key = `tool.${tool}`;
   const label = t(key);

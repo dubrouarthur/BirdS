@@ -117,18 +117,19 @@ def test_a_city_of_the_world_gazetteer_outside_france_is_not_a_commune():
 
 def test_an_entity_not_recorded_is_a_missing_page_never_invented():
     text, ctx = _run("lookup_entity", {"name": "Zorglub Industries"})
-    assert ctx.step_info == {"found": 0} and "n'invente rien" in text
+    assert ctx.step_info["found"] == 0 and "n'invente rien" in text
 
 
 def test_no_entry_with_web_search_on_steers_to_the_web_not_to_a_dead_end():
-    """« qui est Arthur Dubrou » (live, 02/12/2026): no Wikipedia entry ended the answer; with a search engine the
-    tool now asks the model to search the web for that name, and still never to invent."""
-    for lang, word in (("fr", "appelle maintenant web_search"), ("en", "call web_search now")):
+    """« qui est Arthur Dubrou » (live, 02/12/2026): no Wikipedia entry ended the answer. With a search engine, the
+    step carries the query the HARNESS runs itself (person.py, agent.auto_web_query); the tool text is plain data,
+    with no instruction inside the external-data block (it would read as one « not to follow »: audit F3)."""
+    for lang in ("fr", "en"):
         ctx = _ctx(lang)
         ctx.search = object()  # a search engine is configured on this deployment
         text = OPENDATA_TOOLS["lookup_entity"]({"name": "Zorglub Industries"}, ctx)
-        assert ctx.step_info == {"found": 0} and word in text and "Zorglub Industries" in text
-        assert ("n'invente rien" if lang == "fr" else "invent nothing") in text
+        assert ctx.step_info["found"] == 0 and ctx.step_info["web_query"] == "Zorglub Industries"
+        assert "Zorglub Industries" in text and "web_search" not in text and "appelle" not in text
 
 
 # ---------------------------------------------------------------- the HTTP path: hosts, cap, cache, retries
