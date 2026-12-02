@@ -1,0 +1,335 @@
+{
+ "deck-eval-2026-11-28-after3.json": [
+  {
+   "n": "1",
+   "ask": "Fais une présentation sur la mobilité douce en ville pour un conseil municipal",
+   "unsupported_years": 0,
+   "years": [],
+   "unsourced_quotes": 2,
+   "generic_authors": 1,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 2,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": false
+  },
+  {
+   "n": "2",
+   "ask": "Prépare un pitch deck de 6 slides pour une startup de livraison de repas à vélo",
+   "unsupported_years": 6,
+   "years": [
+    2024,
+    2025,
+    2026
+   ],
+   "unsourced_quotes": 1,
+   "generic_authors": 0,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 10,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": false
+  },
+  {
+   "n": "3",
+   "ask": "Fais une présentation pour former les nouveaux arrivants à la cybersécurité au b",
+   "unsupported_years": 0,
+   "years": [],
+   "unsourced_quotes": 3,
+   "generic_authors": 1,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 0,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": false
+  },
+  {
+   "n": "4",
+   "ask": "Fais des slides sur le bilan 2025 de notre club de sport : 320 adhérents (+12 %)",
+   "unsupported_years": 0,
+   "years": [],
+   "unsourced_quotes": 0,
+   "generic_authors": 0,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 0,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": false
+  },
+  {
+   "n": "5",
+   "ask": "Fais une présentation qui compare le télétravail et le travail au bureau pour le",
+   "unsupported_years": 2,
+   "years": [
+    2023,
+    2024
+   ],
+   "unsourced_quotes": 2,
+   "generic_authors": 0,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 0,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": false
+  },
+  {
+   "n": "6",
+   "ask": "Crée une présentation sur l'histoire et l'avenir du train de nuit en Europe",
+   "unsupported_years": 1,
+   "years": [
+    1883
+   ],
+   "unsourced_quotes": 3,
+   "generic_authors": 1,
+   "unsupported_names": 1,
+   "names": [
+    "Mobilité Plus Accessible"
+   ],
+   "unsourced_figures": 1,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": true
+  }
+ ],
+ "deck-media-2026-11-28-after.json": [
+  {
+   "n": "1",
+   "ask": "Fais une présentation sur la mobilité douce en ville pour un conseil municipal",
+   "unsupported_years": 0,
+   "years": [],
+   "unsourced_quotes": 1,
+   "generic_authors": 0,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 0,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": false
+  },
+  {
+   "n": "2",
+   "ask": "Prépare un pitch deck de 6 slides pour une startup de livraison de repas à vélo",
+   "unsupported_years": 0,
+   "years": [],
+   "unsourced_quotes": 0,
+   "generic_authors": 0,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 10,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": false
+  },
+  {
+   "n": "3",
+   "ask": "Crée une présentation sur l'histoire et l'avenir du train de nuit en Europe",
+   "unsupported_years": 0,
+   "years": [],
+   "unsourced_quotes": 2,
+   "generic_authors": 1,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 0,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": false
+  },
+  {
+   "n": "4",
+   "ask": "Fais une présentation pour promouvoir le tourisme en Bretagne auprès d'une agenc",
+   "unsupported_years": 1,
+   "years": [
+    2024
+   ],
+   "unsourced_quotes": 2,
+   "generic_authors": 1,
+   "unsupported_names": 1,
+   "names": [
+    "Pourquoi la Bretagne"
+   ],
+   "unsourced_figures": 0,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": true
+  },
+  {
+   "n": "5",
+   "ask": "Fais une présentation pour des collégiens sur les abeilles et la pollinisation",
+   "unsupported_years": 0,
+   "years": [],
+   "unsourced_quotes": 0,
+   "generic_authors": 0,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 0,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": false
+  },
+  {
+   "n": "6",
+   "ask": "Fais une présentation du bilan de notre club de sport : adhérents 250 en 2023, 2",
+   "unsupported_years": 0,
+   "years": [],
+   "unsourced_quotes": 1,
+   "generic_authors": 0,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 0,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": false
+  },
+  {
+   "n": "7",
+   "ask": "Prépare 5 slides pour le comité : chiffre d'affaires T1 120 k€, T2 135 k€, T3 15",
+   "unsupported_years": 0,
+   "years": [],
+   "unsourced_quotes": 0,
+   "generic_authors": 0,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 0,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": false
+  },
+  {
+   "n": "8",
+   "ask": "Fais une présentation sur la forêt française et son rôle face au changement clim",
+   "unsupported_years": 0,
+   "years": [],
+   "unsourced_quotes": 2,
+   "generic_authors": 0,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 1,
+   "sources_n": 0,
+   "has_sources_part": false,
+   "honesty_notice": false
+  }
+ ],
+ "progressive-2026-11-28-after4.json": [
+  {
+   "n": "1",
+   "ask": "Fais une présentation sur l'évolution du chômage en France depuis 2015 pour des ",
+   "unsupported_years": 2,
+   "years": [
+    2008
+   ],
+   "unsourced_quotes": 0,
+   "generic_authors": 0,
+   "unsupported_names": 10,
+   "names": [
+    "Histoire d'Évolution",
+    "Les Causes du Chômage",
+    "Les Politiques Publiques",
+    "Lancement du Plan",
+    "France Travail",
+    "Lancement du Plan",
+    "Économie Française",
+    "Perspectives d'Avenir"
+   ],
+   "unsourced_figures": 5,
+   "sources_n": 1,
+   "has_sources_part": true,
+   "honesty_notice": false
+  },
+  {
+   "n": "2",
+   "ask": "Fais une présentation sur la mobilité douce en ville pour un conseil municipal",
+   "unsupported_years": 3,
+   "years": [
+    2023,
+    2025
+   ],
+   "unsourced_quotes": 0,
+   "generic_authors": 0,
+   "unsupported_names": 5,
+   "names": [
+    "Assistance Électrique",
+    "Solutions Proposées",
+    "Solutions Proposées",
+    "Santé Publique",
+    "Émissions de CO2"
+   ],
+   "unsourced_figures": 4,
+   "sources_n": 3,
+   "has_sources_part": true,
+   "honesty_notice": false
+  },
+  {
+   "n": "3",
+   "ask": "Prépare un pitch deck pour une startup de livraison de repas à vélo",
+   "unsupported_years": 3,
+   "years": [
+    2022,
+    2024
+   ],
+   "unsourced_quotes": 0,
+   "generic_authors": 0,
+   "unsupported_names": 6,
+   "names": [
+    "EcoBike Meals",
+    "Sinabis Logistics",
+    "GreenCity Food",
+    "Sophie Martin",
+    "Thomas Dubois",
+    "EcoBike Meals"
+   ],
+   "unsourced_figures": 6,
+   "sources_n": 2,
+   "has_sources_part": true,
+   "honesty_notice": false
+  },
+  {
+   "n": "6",
+   "ask": "Rédige un rapport sur la population des grandes villes françaises depuis 2010",
+   "unsupported_years": 0,
+   "years": [],
+   "unsourced_quotes": 0,
+   "generic_authors": 0,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 21,
+   "sources_n": 0,
+   "has_sources_part": true,
+   "honesty_notice": false
+  },
+  {
+   "n": "7",
+   "ask": "Rédige une note de synthèse sur le vélo en ville pour un élu",
+   "unsupported_years": 0,
+   "years": [],
+   "unsourced_quotes": 0,
+   "generic_authors": 0,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 0,
+   "sources_n": 0,
+   "has_sources_part": true,
+   "honesty_notice": false
+  },
+  {
+   "n": "8",
+   "ask": "Rédige un document de cadrage pour un projet de jardin partagé dans un quartier",
+   "unsupported_years": 10,
+   "years": [
+    2024
+   ],
+   "unsourced_quotes": 0,
+   "generic_authors": 0,
+   "unsupported_names": 0,
+   "names": [],
+   "unsourced_figures": 0,
+   "sources_n": 0,
+   "has_sources_part": true,
+   "honesty_notice": false
+  }
+ ]
+}

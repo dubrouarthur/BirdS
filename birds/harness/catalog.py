@@ -54,6 +54,7 @@ class Arg:
     fr: str = ""
     en: str = ""
     max_items: int = 4  # list only
+    soft: bool = False  # an optional detail: when invalid it is dropped, never the whole module
 
 
 @dataclass(frozen=True)
@@ -282,10 +283,16 @@ MODULES: tuple[Module, ...] = (
     ),
     Module(
         "office", HINT, "office",
-        "un fichier ou un brouillon : présentation, document, tableur, mail",
-        "a file or a draft: slides, document, spreadsheet, email",
-        {"kind": Arg("enum", choices=("slides", "document", "sheet", "email"), fr="type", en="kind")},
-        (("fais une présentation de 4 slides sur le télétravail", {"kind": "slides"}),
+        "un fichier ou un brouillon : présentation, document, tableur, mail ; subject : sujet réel à rechercher, "
+        "jamais ses données ni une fiction",
+        "a file or a draft: slides, document, spreadsheet, email; subject: a real subject to research, never their "
+        "own data nor fiction",
+        {"kind": Arg("enum", choices=("slides", "document", "sheet", "email"), fr="type", en="kind"),
+         "subject": Arg("str", fr="sujet à rechercher", en="subject to research", soft=True),
+         "research": Arg("enum", choices=("entity", "topic", "none"), fr="recherche", en="research", soft=True)},
+        (("fais un powerpoint sur Marie Curie", {"kind": "slides", "subject": "Marie Curie", "research": "entity"}),
+         ("fais une présentation de 4 slides sur le télétravail", {"kind": "slides", "subject": "télétravail",
+                                                                   "research": "topic"}),
          ("rédige un mail de relance pour la facture 2024-118", {"kind": "email"})),
     ),
     Module(
@@ -334,8 +341,8 @@ _HEAD = {
         "Un module seulement si l'utilisateur le demande vraiment (« météo des marchés », « charte "
         "graphique », « où en est le projet », « image de marque » : aucun) ; arguments copiés de ses mots ; "
         'au plus 2 modules ; sinon {"modules":[]}. agent "on" pour une étude, un dossier ou un livrable sourcé '
-        'en plusieurs étapes, "off" pour une question simple, sinon "auto". needs_web : il faut chercher des faits '
-        "récents ou extérieurs. Les indices (règles fixes) peuvent se tromper.\nModules :"
+        'en plusieurs étapes, "off" pour une question simple, sinon "auto". needs_web : le message demande des faits '
+        "récents ou extérieurs vérifiables (sujet réel, dates, chiffres, actualité). Les indices (règles fixes) peuvent se tromper.\nModules :"
     ),
     "en": (
         "You are Bird's router: pick the modules useful to the message, or none. Answer with ONE JSON line: "
@@ -343,7 +350,8 @@ _HEAD = {
         'Rules: a module only if the user really asks for it ("sales forecast", "brand image", "where are we '
         'on the project": none); arguments copied from their words; at most 2 modules; otherwise '
         '{"modules":[]}. agent "on" for a study, a report or a sourced multi-step deliverable, "off" for a simple '
-        'question, else "auto". needs_web: recent or outside facts must be searched. Hints (fixed rules) can be '
+        'question, else "auto". needs_web: the message needs recent or outside facts that can be checked (a real '
+        "subject, dates, figures, news). Hints (fixed rules) can be "
         "wrong.\nModules:"
     ),
 }
@@ -460,10 +468,15 @@ def _clean_str(v) -> str | None:
 
 def check_args(name: str, args) -> tuple[dict | None, str]:
     """(clean args, '') or (None, why). Unknown keys are dropped; a wrong type, a missing required argument or an
-    over-long string makes the whole module invalid (never guessed)."""
+    over-long string makes the whole module invalid (never guessed), except a ``soft`` detail, dropped alone."""
     m = BY_NAME.get(name)
     if m is None:
         return None, "unknown module"
+    return _check(m, args)
+
+
+def _check(m: Module, args) -> tuple[dict | None, str]:
+    name = m.name
     if args is None:
         args = {}
     if not isinstance(args, dict):
@@ -475,6 +488,12 @@ def check_args(name: str, args) -> tuple[dict | None, str]:
                 return None, f"missing {k}"
             continue
         v = args[k]
+        if a.soft:  # an optional detail (office.subject): a bad value is dropped, the module stays
+            sub = Module(name, m.kind, m.family, "", "", {k: Arg(a.type, choices=a.choices)}, ())
+            got, _why = _check(sub, {k: v})
+            if got:
+                out.update(got)
+            continue
         if a.type == "num":
             if isinstance(v, str):
                 try:

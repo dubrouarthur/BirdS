@@ -71,10 +71,12 @@ def attach(doc: dict, sources: list[dict], kind: str | None = None) -> list[dict
     cited = [{**by_n[old], "n": new} for old, new in remap.items()]
     doc["sources"] = cited
     if cited and kind == "deck":
-        items = [f"[{s['n']}] {s['title']} — {s['url']}" for s in cited]
+        items = [f"[{s['n']}] {s['title']} — {s['url']}" + (f" ({s['licence']})" if s.get("licence") else "")
+                 for s in cited]  # fmt: skip
         doc.setdefault("blocks", []).append({"id": f"b{len(doc['blocks']) + 1}", "title": "Sources", "notes": "",
                                              "parts": [{"t": "list", "items": items[: dsl.MAX_ITEMS],
                                                         "ordered": False}]})  # fmt: skip
     elif cited:
-        doc["footnotes"] = [{"n": str(s["n"]), "text": f"{s['title']}, {s['domain']} — {s['url']}"} for s in cited]
+        doc["footnotes"] = [{"n": str(s["n"]), "text": f"{s['title']}, {s['domain']} — {s['url']}" + (
+            f" ({s['licence']})" if s.get("licence") else "")} for s in cited]  # fmt: skip
     return cited

@@ -746,9 +746,10 @@ def sink_for(captured: list[dict]):
 
 
 def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int = CANVAS_MAX_TOKENS,
-                 keep_only: set[str] | None = None, kind: str = ""):  # fmt: skip
+                 keep_only: set[str] | None = None, kind: str = "", mode: str = "create", base=None):  # fmt: skip
     """A copy of the turn's agent for a canvas turn: same model, network and limits, a larger answer budget,
-    the file tools captured by ``sink`` and the ``hide`` tools left out of the tool block."""
+    the file tools captured by ``sink`` and the ``hide`` tools left out of the tool block. ``mode`` and ``base``
+    (the version being edited): research before writing reuses its subject and never re-audits what it held."""
     from birds.harness import Agent
 
     cfg = dataclasses.replace(agent.cfg, max_tokens=max(agent.cfg.max_tokens, max_tokens))
@@ -756,6 +757,13 @@ def derive_agent(agent, hooks, sink, hide: tuple[str, ...] = (), max_tokens: int
         cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in keep_only)
     cfg.canvas_sink = sink  # read by the file tools (tools/files.py) and by the agent's file reminders
     cfg.canvas_kind = kind  # read by the task plan (plan.for_canvas): the canvas is the deliverable
+    cfg.canvas_mode = mode  # create | patch | …: an edit never researches a new subject (agent._ground)
+    if mode != "create" and isinstance(base, dict):
+        from birds.harness import crew_checks as cc
+        from birds.harness import grounding
+
+        cfg.canvas_research = grounding.subject_of(base)  # the subject the first version was researched on
+        cfg.canvas_keep = cc.flat_text(base)  # what it already holds: never removed by the audit (files._ground)
     a = Agent(agent.llm, agent.tok, cfg, confirm=agent.confirm, http=agent.http, search=agent.search, hooks=hooks)
     for key in ("_router_memo", "_open_artifact"):  # the router's answer of this turn is not asked twice
         if getattr(agent, key, None) is not None:
