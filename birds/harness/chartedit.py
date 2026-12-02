@@ -464,7 +464,7 @@ _VERB = re.compile(
 )
 _CHART_WORD = re.compile(
     r"\b(?:graphiques?|graphes?|courbes?|camemberts?|histogrammes?|diagrammes?|barres?|b[âa]tons|secteurs|"
-    r"couleurs?|colou?rs?|charts?|graphs?|bars?|slices?|parts?|titre|title|l[ée]gende|axes?|valeurs?|values?|"
+    r"couleurs?|colou?rs?|charts?|graphs?|bars?|slices?|parts?|titre|title|l[ée]gendes?|legends?|axes?|valeurs?|values?|"
     r"s[ée]ries?)\b",
     re.I,
 )
@@ -522,18 +522,18 @@ _FILLER = re.compile(
 def _labels_in(text: str, spec: dict) -> list[int]:
     """Indexes of the chart's labels named in ``text`` (whole words, « T1 » = « Q1 » = « 1er trimestre »)."""
     t = " " + fold(text) + " "
-    out = []
-    for i, r in enumerate(spec["rows"]):
-        keys = {fold(r[0])}
-        c = canon(r[0])
-        if re.fullmatch(r"t[1-4]", c):
-            n = c[1]
-            keys |= {f"t{n}", f"q{n}", f"t {n}", f"q {n}", f"trimestre {n}", f"quarter {n}"} | {
-                f"{n}{o} trimestre" for o in ("er", "e", "eme", "nd", "rd", "th", "st")} | {
-                f"{n}{o} quarter" for o in ("st", "nd", "rd", "th")}  # fmt: skip
-        if any(k and f" {k} " in t for k in keys):
-            out.append(i)
-    return out
+    return [i for i, r in enumerate(spec["rows"]) if any(k and f" {k} " in t for k in _label_keys(r[0]))]
+
+
+def _label_keys(label) -> set[str]:
+    keys = {fold(label)}
+    c = canon(label)
+    if re.fullmatch(r"t[1-4]", c):
+        n = c[1]
+        keys |= {f"t{n}", f"q{n}", f"t {n}", f"q {n}", f"trimestre {n}", f"quarter {n}"} | {
+            f"{n}{o} trimestre" for o in ("er", "e", "eme", "nd", "rd", "th", "st")} | {
+            f"{n}{o} quarter" for o in ("st", "nd", "rd", "th")}  # fmt: skip
+    return keys
 
 
 def _series_in(text: str, spec: dict) -> list[int]:
@@ -541,8 +541,55 @@ def _series_in(text: str, spec: dict) -> list[int]:
     return [j for j, c in enumerate(spec["columns"][1:]) if len(spec["columns"]) > 2 and f" {fold(c)} " in t]
 
 
+# a colour word directly followed by a number names a label (« Ajoute Bordeaux 260000 », « Orange 12 »), never a colour
+_LABEL_NUM = re.compile(r"\s*(?:[:=]|(?:à|a|at|to|de|of|avec|with)\s)?\s*[-+]?\d")
+
+
 def _colors_in(text: str) -> list[tuple[int, str]]:
-    return [(m.start(), next(k for k, v in m.groupdict().items() if v)) for m in _COLOR_RX.finditer(text)]
+    return [(m.start(), next(k for k, v in m.groupdict().items() if v)) for m in _COLOR_RX.finditer(text)
+            if not _LABEL_NUM.match(text, m.end())]  # fmt: skip
+
+
+# what may stand around an edit besides the chart's own labels (« trie du plus petit au plus grand », « T1 en vert
+# stp »): verbs, colours, chart and type words, sort orders and filler. Anything else (« Pourquoi le ciel est bleu ? »,
+# « Trie mes mails par date », « Fais un résumé en vert », « durée du trajet Paris Bordeaux ») is another request:
+# no edit is read from the words, the model answers (and may still call edit_chart itself).
+_BARE = re.compile(
+    r"(?:le|la|les|l|lui|leur|tout|tous|toutes|en|in|into|it|its|them|all|every|everything|ca|cela|ceci|that|this|"
+    r"stp|svp|please|merci|thanks|moi|me|the|a|an|un|une|plutot|instead|rather|par|by|du|de|des|d|au|aux|to|from|"
+    r"plus|petit|grand|bas|haut|haute|grande|petite|ordre|order|decroissante?|croissante?|descending|ascending|"
+    r"highest|lowest|smallest|largest|biggest|first|premier|alphabetique|alphabetical|alphabetiquement|nom|name|label|"
+    r"labels|libelles?|z|sens|inverse|reverse|y|peux|tu|can|you|could|pourrais|vous|pouvez|ok|oui|yes|maintenant|now|"
+    r"aussi|also|too|encore|again|ensuite|then|et|and|puis|pour|for|with|avec|as|sous|forme|form|autres?|others?|"
+    r"rest|reste|sauf|except|but|mais|mettre|mettrais|mettez|colorer|colorier|mets|highlight|souligne|surligne|"
+    r"plain|instead|version|type|style|horizontales?|horizontal|horizontally|verticales?|vertical|vertically|couchees?|"
+    r"sideways|debout|ligne|lignes|line|pie|donut|doughnut|histograms?|batons|refais|redo|redraw|plutot|so|en)",
+    re.I,
+)
+_ASKS = re.compile(r"^\s*(?:pourquoi|why|quel(?:le)?s?|which|what|qu'est|est[- ]ce|combien|how\s+(?:much|many|come)|"
+                   r"comment|how)\b", re.I)  # fmt: skip
+
+
+def _bare(text: str, prev: dict) -> bool:
+    """Nothing but the edit: the chart's labels and series, verbs, colours, chart words, sort orders, filler."""
+    t = " " + fold(_COLOR_RX.sub(" ", text)) + " "
+    keys = sorted({k for r in prev["rows"] for k in _label_keys(r[0])} | {fold(c) for c in prev["columns"][1:]},
+                  key=len, reverse=True)  # fmt: skip
+    for k in keys:
+        if k:
+            t = t.replace(f" {k} ", " ").replace(f" {k} ", " ")
+    for w in t.split():
+        if not (_BARE.fullmatch(w) or _VERB.fullmatch(w) or _SORT.fullmatch(w) or _CHART_WORD.fullmatch(w)
+                or w.isdigit() or re.fullmatch(_ORD.replace("?", ""), w)):  # fmt: skip
+            return False
+    return True
+
+
+def _tail_ok(tail: str) -> bool:
+    """What follows a removed label in its clause: nothing, or the chart itself (« retire T2 du graphique »)."""
+    t = _SPLIT.split(tail, 1)[0]
+    return not re.search(r"\w", re.sub(r"\b(?:du|de|des|from|of|the|le|la|les|l)\b|" + _CHART_WORD.pattern[2:-2]
+                                         + r"|\b(?:stp|svp|please|aussi|too)\b", " ", t, flags=re.I))
 
 
 def parse_edit(request: str, prev: dict | None, lang: str = "fr") -> dict | None:
@@ -553,6 +600,8 @@ def parse_edit(request: str, prev: dict | None, lang: str = "fr") -> dict | None
     from birds.harness.agent import _KIND_ASKED
 
     text = " ".join(request.replace("’", "'").split())
+    if _ASKS.match(text):
+        return None  # « Pourquoi T4 est rouge ? »: a question about the chart, answered in words
     edit: dict = {}
     used = []  # spans of the request the parser understood
     # a title in quotes first: its words are not colours or labels
@@ -568,19 +617,20 @@ def parse_edit(request: str, prev: dict | None, lang: str = "fr") -> dict | None
         for m in list(rx.finditer(text)):
             label = m.group("label").strip()
             known = _find_label(label, [str(r[0]) for r in prev["rows"]]) is not None
-            if (key == "set") != known or _COLOR_RX.search(label) or _CHART_WORD.fullmatch(label.split()[-1]):
+            if (key == "set") != known or _CHART_WORD.fullmatch(label.split()[-1]):
                 continue
+            if _COLOR_RX.search(label) and not (known or _COLOR_RX.fullmatch(label)):
+                continue  # « ajoute T5 en rouge à 230 »; « Ajoute Bordeaux 260000 » is a label (the city)
             edit.setdefault(key, {})[label] = m.group("num").strip()
             used.append(m.span())
     for m in _REMOVE.finditer(text):
-        if _find_label(m.group("label"), [str(r[0]) for r in prev["rows"]]) is not None:
+        if _find_label(m.group("label"), [str(r[0]) for r in prev["rows"]]) is not None and _tail_ok(text[m.end():]):
             edit.setdefault("remove", []).append(m.group("label"))
             used.append(m.span())
     m = _SORT.search(text)
     if m:
         rest = m.group("rest")
         edit["sort"] = "label" if _ALPHA.search(rest) else "asc" if _ASC.search(rest) else "desc"
-        used.append(m.span())
     if _HORIZONTAL.search(text):
         edit["horizontal"] = True
     elif _VERTICAL.search(text) and prev.get("horizontal"):
@@ -624,6 +674,12 @@ def parse_edit(request: str, prev: dict | None, lang: str = "fr") -> dict | None
         edit["colors"] = colors
     if not edit:
         return None
+    # the rest of the words: only the edit itself (the spans read as a value, a removal or a unit are set aside)
+    rest = text
+    for a, b in sorted(used + [m.span() for m in _UNIT.finditer(text)], reverse=True):
+        rest = rest[:a] + " " + rest[b:]
+    if not _bare(rest, prev):
+        return None
     # every clause understood? Anything left with content words (« ajoute une légende », « avec des étiquettes »)
     # is for the model, which may fill the rest of the edit
     for clause in clauses:
@@ -637,7 +693,7 @@ def parse_edit(request: str, prev: dict | None, lang: str = "fr") -> dict | None
             or _VERTICAL.search(c)
             or any(rx.search(c) for _, rx in _KIND_ASKED)
             or _UNIT.search(c)
-            or _REMOVE.search(c)
+            or any(_tail_ok(c[m.end():]) for m in _REMOVE.finditer(c))
             or _ADD.search(c)
             or _SET.search(c)
             or re.search(r"\b(?:barres?|bars?|graphique|chart|par\s+valeur|by\s+value|décroissante?|"
@@ -664,7 +720,24 @@ def edit_ask(request: str, prev: dict | None) -> bool:
         return False  # « fais un graphique : Paris 12, Lyon 8, Nice 5 »: a new chart, not an edit
     if parse_edit(request, prev) is not None:
         return True
+    if len(re.findall(r"\d+(?:[.,]\d+)?", request)) >= 2 or _NEW_CHART.search(request) or _OTHER_THING.search(request):
+        return False  # figures of its own, « une courbe de l'inflation », « le titre de la présentation »: not this chart
     return bool(_VERB.search(request) and _CHART_WORD.search(request))
+
+
+# a new chart of its own subject (« fais un diagramme de la part de marché », « show me a chart of revenue »)
+_NEW_CHART = re.compile(
+    r"\b(?:une?|a|an|another|autre|nouveau|nouvelle|new)\s+(?:\w+\s+)?(?:graphiques?|graphes?|courbes?|camemberts?|"
+    r"histogrammes?|diagrammes?|charts?|graphs?|plots?)\s+(?:\w+\s+)?(?:de|des|du|d'|sur|qui|pour|of|about|on|that|"
+    r"comparing|showing|for)\b",
+    re.I,
+)
+# another thing named as what is changed (a known false trigger: « change le titre de la présentation »)
+_OTHER_THING = re.compile(
+    r"\b(?:pr[ée]sentation|diapos?|diaporama|slides?|deck|document|doc|page|site|mail|e-?mail|lettre|letter|rapport|"
+    r"report|fichier|file|tableau|table|cv|note|carte|map|logo|texte|text)s?\b",
+    re.I,
+)
 
 
 def note(prev: dict, lang: str = "fr") -> str:
@@ -703,6 +776,19 @@ _LEAK_ROW = re.compile(
 _JSON_HINT = re.compile(r'"(?:rows|columns|labels|series|values)"\s*:', re.I)
 
 
+_FENCE = re.compile(r"```[ \t]*(?P<lang>[\w+#.-]*)[^\n]*\n.*?(?:```|$)", re.S)
+_TOOL_KEYS = ("title", "type", "unit", "columns")
+
+
+def _in_code(text: str, at: int) -> bool:
+    """``at`` is inside a fenced block of code (```python, ```js…): the user's code, never a chart. A bare or ```json
+    block holding only the tool's JSON is the model's chart written as text."""
+    for m in _FENCE.finditer(text):
+        if m.start() <= at < m.end():
+            return fold(m.group("lang")) not in ("", "json")
+    return False
+
+
 def _leaked_json(text: str):
     start = text.find("{")
     while start >= 0:
@@ -724,12 +810,28 @@ def _leaked_json(text: str):
                 obj = json.loads(chunk)
             except ValueError:
                 obj = None
-            if isinstance(obj, dict):
-                if isinstance(obj.get("arguments"), dict):
+            if isinstance(obj, dict) and not _in_code(text, start):
+                call = isinstance(obj.get("arguments"), dict) and obj.get("name") in ("make_chart", "edit_chart")
+                if call:
                     obj = obj["arguments"]
-                return obj, start, end + 1
+                # the tool's own call, or its arguments (a title or a type with the data): « {"labels": […],
+                # "values": […]} » alone is a JSON example, not a chart
+                if call or any(k in obj for k in _TOOL_KEYS):
+                    return obj, start, end + 1
         start = text.find("{", end + 1)
     return None
+
+
+def chart_turn(request: str, answer: str, prev_chart: dict | None = None, charted: bool = False) -> bool:
+    """A turn where a chart written as text may be read back: a chart asked, the chart shown being changed, a chart
+    made this turn, or the answer copying the memo's or the « [Chart: « … »] » syntax. Never on other turns: a code
+    answer or a JSON example is the answer itself."""
+    from birds.harness.agent import chart_ask
+
+    if prev_chart or charted or chart_ask(request or ""):
+        return True
+    head = _LEAK_HEAD.search(answer or "")
+    return bool(head and not _in_code(answer, head.start()))
 
 
 def leaked_chart(text: str) -> tuple[dict, str] | None:
@@ -753,7 +855,7 @@ def leaked_chart(text: str) -> tuple[dict, str] | None:
             rest = re.sub(r"```(?:json)?\s*```", "", rest).strip()
             return {k: args[k] for k in ("title", "type", "columns", "rows", "unit") if k in args}, rest
     head = _LEAK_HEAD.search(src)
-    if head is None:
+    if head is None or _in_code(src, head.start()):
         return None
     title = (head.group("title") or head.group("mtitle") or "").strip()
     start = head.start()

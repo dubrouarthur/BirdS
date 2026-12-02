@@ -246,6 +246,87 @@ def test_no_leak_in_plain_text():
     assert chartedit.leaked_chart("Type: un tableau. Voici mon analyse.") is None
 
 
+# ---------------------------------------------------------------- review of 02/12/2026: the model decides
+
+CITY = "Fais un graphique : Paris 2100000, Lyon 520000, Marseille 870000, Nice 340000"
+
+
+def city_chart():
+    spec, _ = normalize_chart(chart_call(CITY, figures_in(CITY), "fr"), "fr", CITY)
+    return {**spec, "id": "c1", "source": "request"}
+
+
+@pytest.mark.parametrize(
+    "ask, base",
+    [("Pourquoi le ciel est bleu ?", ASK), ("Traduis en anglais : la voiture rouge", ASK),
+     ("Supprime Paris de mes favoris", CITY), ("Trie mes mails par date", CITY),
+     ("Range les villes par population décroissante dans un tableau", CITY), ("Fais un résumé en vert", CITY),
+     ("durée du trajet Paris Bordeaux", CITY), ("Pourquoi T4 est en rouge ?", ASK)],
+)  # fmt: skip
+def test_another_request_after_a_chart_never_edits_it(tmp_path, ask, base):
+    # the parser read a colour or a sort verb in any request said after a chart and ran edit_chart itself
+    agent, _ = make(tmp_path, ["Voici ma réponse."])
+    run = agent.run(ask, history=history_after(first_chart() if base == ASK else city_chart(), ask=base))
+    assert not any(s.tool == "edit_chart" for s in run.steps) and not run.charts
+    assert run.answer == "Voici ma réponse."
+
+
+def test_with_the_router_on_an_edit_is_prefilled_only_when_it_chose_a_chart(tmp_path):
+    from types import SimpleNamespace
+
+    from birds.harness.router import Call, Decision
+
+    agent, _ = make(tmp_path, ["ok"])
+    hist = history_after(first_chart())
+    other = SimpleNamespace(active=True, decision=Decision(modules=[], source="model"))
+    chart = SimpleNamespace(active=True, decision=Decision(modules=[Call("make_chart", {})], source="model"))
+    assert agent._chart_edit("mets T1 en bleu", hist, other, False) is None  # the router answered in words
+    prev, hint = agent._chart_edit("mets T1 en bleu", hist, chart, False)
+    assert hint == {"colors": {"T1": "blue"}} and prev["rows"][0][0] == "T1"
+
+
+@pytest.mark.parametrize(
+    "ask, base, check",
+    [("Ajoute Bordeaux 260000", CITY, lambda s: s["rows"][-1] == ["Bordeaux", 260000]),
+     ("retire Paris du graphique", CITY, lambda s: [r[0] for r in s["rows"]] == ["Lyon", "Marseille", "Nice"]),
+     ("Paris en bleu, le reste en gris", CITY, lambda s: s["colors"]["points"]["Paris"] == "blue")],
+)  # fmt: skip
+def test_a_colour_word_that_names_a_label_is_the_label(ask, base, check):
+    # « Bordeaux » (the city) is also a red: followed by a number it is a value to add, never a colour
+    prev = chartedit.previous_chart(history_after(city_chart(), ask=CITY))
+    edit = chartedit.parse_edit(ask, prev)
+    assert edit is not None and (ask != "Ajoute Bordeaux 260000" or "colors" not in edit)
+    spec, _ = chartedit.apply_edit(prev, edit, "fr", ask)
+    assert check(spec)
+
+
+def test_a_label_that_is_a_colour_is_set_not_painted():
+    ask = "Fais un graphique des abonnés : Orange 10, SFR 8, Free 9, Bouygues 7"
+    spec, _ = normalize_chart(chart_call(ask, figures_in(ask), "fr"), "fr", ask)
+    prev = chartedit.previous_chart(history_after({**spec, "id": "c1", "source": "request"}, ask=ask))
+    assert chartedit.parse_edit("Passe Orange à 12", prev) == {"set": {"Orange": "12"}}
+    assert chartedit.parse_edit("mets Orange en bleu", prev) == {"colors": {"Orange": "blue"}}
+
+
+@pytest.mark.parametrize("ask", ["Make Paris blue and add a legend", "Mets Paris en rouge et ajoute une légende"])
+def test_a_mixed_edit_is_offered_to_the_model_fr_and_en(ask):
+    prev = chartedit.previous_chart(history_after(city_chart(), ask=CITY))
+    assert chartedit.edit_ask(ask, prev) and chartedit.parse_edit(ask, prev) is None
+
+
+def test_a_code_answer_is_never_read_as_a_chart(tmp_path):
+    ans = ('Voici comment passer des données à Chart.js en Python :\n\n```python\nimport json\npayload = {"labels": '
+           '["Janvier", "Février"], "values": [10, 20]}\nprint(json.dumps(payload))\n```\n\nEnsuite, envoie ce JSON.')
+    agent, _ = make(tmp_path, [ans])
+    run = agent.run("Comment je sérialise mes données en JSON pour Chart.js en Python ?")
+    assert run.answer == ans and not run.steps and not run.charts
+    assert chartedit.leaked_chart('Voici un exemple de JSON : {"labels": ["a","b"], "values": [1, 2]}') is None
+    assert chartedit.leaked_chart('```js\nconst c = {"title": "V", "rows": [["T1", 1]], "columns": ["a", "b"]};\n```') is None
+    assert chartedit.leaked_chart("```text\n[Chart: « Ventes »] Type: bar Lignes: T1, 120 T2, 150\n```") is None
+    assert not chartedit.chart_turn("Comment je sérialise mes données en JSON ?", ans)
+    assert chartedit.chart_turn("Fais un graphique des ventes", ans) and chartedit.chart_turn("merci", LEAK)
+
+
 # ---------------------------------------------------------------- 4. colours: palette, contrast
 
 

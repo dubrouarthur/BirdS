@@ -2205,6 +2205,19 @@ CE_TEMPLATES = [  # (template id, lang, request with {a} {b} {c} = labels, {ca} 
     ("ce_horizontal_en", "en", "show it as horizontal bars"),
     ("ce_remove_en", "en", "remove {c}"),
 ]
+# another request said right after a chart, with a colour, a sort verb or one of its labels in it (review of
+# 02/12/2026: « Pourquoi le ciel est bleu ? » recoloured the chart): the router decides no chart, the model answers
+CE_NO_TEMPLATES = [
+    ("ceno_sky", "fr", "pourquoi le ciel est {ca} ?"),
+    ("ceno_translate", "fr", "traduis en anglais : un ballon {ca}"),
+    ("ceno_summary", "fr", "fais un résumé de ta réponse en {ca}"),
+    ("ceno_sort", "fr", "range mes fichiers par date"),
+    ("ceno_list", "fr", "supprime {a} de ma liste de courses"),
+    ("ceno_why", "fr", "pourquoi {a} est plus haut que {b} ?"),
+    ("ceno_sky_en", "en", "why is the sky {ca}?"),
+    ("ceno_sort_en", "en", "sort my files by date"),
+    ("ceno_why_en", "en", "why is {a} higher than {b}?"),
+]
 CE_COLORS = {"fr": ["bleu", "vert", "orange", "rouge", "violet", "jaune"], "en": ["blue", "green", "orange", "red",
                                                                                 "purple", "yellow"]}  # fmt: skip
 
@@ -2220,7 +2233,7 @@ def chart_edit_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
     from birds.harness.tools.chart import normalize_chart
 
     rng = random.Random(f"{seed}-chart-edit")
-    held = {t for t, *_ in CE_TEMPLATES if int(hashlib.sha1(f"{seed}{t}".encode()).hexdigest(), 16) % 1000
+    held = {t for t, *_ in CE_TEMPLATES + CE_NO_TEMPLATES if int(hashlib.sha1(f"{seed}{t}".encode()).hexdigest(), 16) % 1000
             < heldout_share * 1000 * 2}  # fmt: skip
     bench = {R.fold(q) for q, *_ in BC.EDITS} | {R.fold(q) for q in BC.EDITS_NO}
     out, seen = {"train": [], "eval": [], "held": sorted(held)}, set()
@@ -2267,6 +2280,18 @@ def chart_edit_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
             out[split].append({"id": f"{SOURCE}-{split}-cen{len(out[split]):06d}", "source": SOURCE,
                                "license": LICENSE, "lang": lang, "task": "tool_call_extra", "thinking": False,
                                "tools": tools, "messages": msgs, "template": tid})  # fmt: skip
+        for tid, lang, tpl in CE_NO_TEMPLATES:
+            if lang != lang0:
+                continue
+            a, b = rng.sample(labels, 2)
+            text = tpl.format(a=a, b=b, ca=rng.choice(CE_COLORS[lang]))
+            if R.fold(text) in bench or R.fold(text) in seen or chartedit.parse_edit(text, prev, lang) is not None:
+                continue
+            seen.add(R.fold(text))
+            split = "eval" if tid in held else "train"
+            label = {"modules": [], "agent": "off", "needs_web": False}
+            rec = router_record(text, lang, router_hist, label, rng, f"{SOURCE}-{split}-ceno{len(out[split]):06d}")
+            out[split].append({**rec, "template": tid})
     return out
 
 

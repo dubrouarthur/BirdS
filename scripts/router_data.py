@@ -107,6 +107,8 @@ def items() -> list[dict]:
                + _memo("fr", [{"tool": "make_chart", "arguments": {}}], [], [], None, charts=[ce])}]  # fmt: skip
     out += [_item("chart_edits", q, "yes", ["make_chart"], {"tool": "make_chart", "args": {}}, ce_hist)
             for q, _lang, _check in B.bench_charts.EDITS]  # fmt: skip
+    out += [_item("chart_edits", q, "yes", ["make_chart"], {"tool": "make_chart", "args": {}}, ce_hist)
+            for q, base in B.bench_charts.EDITS_MODEL if base == B.bench_charts.ASK]  # fmt: skip
     out += [_item("chart_edits", q, "no", ["make_chart"], None, ce_hist) for q in B.bench_charts.EDITS_NO
             if not B.chart_ask(q)]  # fmt: skip
     mp = ["find_places", "route_travel"]  # the maps family: a place on the map, or a computed road route

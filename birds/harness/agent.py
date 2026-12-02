@@ -940,8 +940,10 @@ class Agent:
         if hint is None and followup.chart_retype(req):
             return None  # « refais-le en barres » on a bar chart: drawn again as it is (the retype path below)
         if plan.active:
-            decided = plan.decision.get("make_chart") is not None
-            if not (decided and chartedit.edit_ask(req, prev)) and hint is None:
+            # the router decides: an edit only when it chose a chart for this turn (never the parsers alone: « Pourquoi
+            # le ciel est bleu ? » after a chart is a question). Its hint then prefills the call when fully understood.
+            decided = any(plan.decision.get(t) is not None for t in ("make_chart", "edit_chart"))
+            if not decided or (hint is None and not chartedit.edit_ask(req, prev)):
                 return None
         elif not chartedit.edit_ask(req, prev):
             return None
@@ -1239,7 +1241,9 @@ class Agent:
                 ctx.prev_chart = prev_chart
                 found = [intents.Intent("edit_chart", edit_args or {})] + [
                     i for i in found if i.tool not in ("make_chart", "edit_chart")]  # fmt: skip
-                routed.add("make_chart")  # the chart shown is changed, not drawn again from scratch
+                if edit_args or not chart_ask(req):
+                    routed.add("make_chart")  # the chart shown is changed, not drawn again from scratch
+                # else « mets ça en graphique » after a chart: both tools offered, the model decides
                 messages[-1]["content"] += chartedit.note(prev_chart, run.lang)
             routed |= set(EXTRA_TOOL_NAMES) - {"make_chart"} - {i.tool for i in found}
             prefill = next((i for i in found if i.args), None)
@@ -1875,8 +1879,11 @@ class Agent:
             rinfo["think_chars"] = rinfo.get("think_chars", 0) + len(all_reasoning)
             rinfo["summary"] = reflex.summary(all_reasoning, run.lang) if all_reasoning else rinfo.get("summary", [])
             run.reflexion = rinfo
-        if run.stop_reason == "answer" and content and getattr(cfg, "canvas_sink", None) is None:
-            # last, after any merge with an earlier draft: a chart written as text is never what is shown
+        if (run.stop_reason == "answer" and content and getattr(cfg, "canvas_sink", None) is None
+                and chartedit.chart_turn(ctx.request, content, ctx.prev_chart, bool(ctx.charts))):
+            # last, after any merge with an earlier draft: a chart written as text is never what is shown. Only on a
+            # turn about a chart (asked, the chart shown being changed, or the memo syntax itself): a code answer
+            # with « {"labels": …, "values": …} » is the user's code, never a chart
             content = self._leaked_chart(content, history, gen, run, ctx)
         if run.stop_reason == "confirm":
             run.answer = ""

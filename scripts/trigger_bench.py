@@ -1346,6 +1346,17 @@ def plot_cross_no() -> list[str]:
     return out
 
 
+def chart_edits_cross_no() -> list[str]:
+    """Every "no" of the other families and their own asks (weather, places, cards, open data, maps…), minus the
+    chart asks and the edits of an open document (scripts/bench_charts.cross_no)."""
+    own = [q if isinstance(q, str) else q[0] for lst in (
+        WEATHER_YES, CLOCK_YES, MAP_YES, MAP_YES2, COMPANY_FX_YES, EVENT_YES, IMAGES_YES, CARD_YES, STUDY_YES,
+        OFFICE_AGENT_YES, AGENT_YES, bench_route.ROUTE_YES, bench_identifier.IDENT_YES, bench_plot.PLOT_YES,
+        [q for q, _ in bench_finance.FINANCE_YES]) for q in lst]  # fmt: skip
+    canvas_edits = [q if isinstance(q, str) else q[0] for q in CANVAS_EDIT_YES + CANVAS_EDIT_NO]
+    return bench_charts.cross_no(brief_cross_no() + own, CHART_YES + CHART_YES2 + canvas_edits)
+
+
 def brief_cross_no() -> list[str]:
     """Every "no" of the other families, and their own asks (a forecast, a holiday, a quote, a route): no brief."""
     out = plot_cross_no()
@@ -1412,6 +1423,10 @@ if __name__ == "__main__":
         ("chart_shapes", bench_charts.SHAPES, [], bench_charts.shape_ok),
         ("chart_edits", bench_charts.EDITS, bench_charts.EDITS_NO, bench_charts.edit_ok, bench_charts.edit_touched),
         ("chart_leaks", bench_charts.LEAKS, bench_charts.LEAKS_NO, bench_charts.leak_ok, bench_charts.leak_touched),
+        ("chart_edits_more", bench_charts.EDITS_MORE, [], bench_charts.edit_more_ok),
+        ("chart_edits_model", bench_charts.EDITS_MODEL, [], bench_charts.edit_model_ok),
+        # every other family's ask said right after a chart: never an edit of it (review of 02/12/2026)
+        ("chart_edits_cross", [], chart_edits_cross_no(), bench_charts.edit_touched),
         ("cards", CARD_YES, CARD_NO, card_kind),
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
         ("data_analysis", DATA_YES, DATA_NO, data_planned),
