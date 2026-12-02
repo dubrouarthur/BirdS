@@ -802,7 +802,8 @@ def test_static_payload_budget():
     # Bird's own card (+3.9 kB) and the sober waiting game (+7.6 kB, loaded with the sheet only): measured 2617500 (02/12/2026)
     # Google/Microsoft sign-in (+15.4 kB) and the legal links (+3.5 kB): measured 2634555 (02/12/2026)
     # the Studio UX pass (way back to the chat, agent kept in the phone composer, Tester errors in words, MCP dedupe and
-    # folded library servers, drafts with 4-8 rules, one header on a phone, plurals): measured 2646500 (02/12/2026)
+    # folded library servers, drafts with 4-8 rules, one header on a phone, plurals): measured 2646500 (02/12/2026);
+    # its review (a stale « Utiliser ce serveur », « Réessayer » in view, the h1 kept for screen readers): 2647567
     assert total < 2650000, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)

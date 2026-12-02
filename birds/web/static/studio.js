@@ -1200,6 +1200,13 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
   }
   url.addEventListener("input", () => {
     clearTimeout(timer);
+    // the address changed away from the library's server: « Utiliser ce serveur » no longer applies
+    if (dup && D.serverKey(url.value.trim()) !== D.serverKey(dup.url)) {
+      dup = null;
+      lastUrl = "";
+      say("", "");
+      saveLabel();
+    }
     timer = setTimeout(() => connect(false), 700);
   });
   url.addEventListener("paste", () => setTimeout(() => connect(false), 0));
@@ -1219,7 +1226,7 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
     onDone(`[data-server="${found.id}"] [data-edit-server]`);
   }
   async function saveIt() {
-    if (!server) dup = D.findServerByUrl(L.lib.data.servers, url.value.trim()) || dup;
+    if (!server) dup = D.findServerByUrl(L.lib.data.servers, url.value.trim()); // the address as it is now, never a stale match
     if (dup) return reuse(dup);
     await busy(saveBtn, async () => {
       try {
@@ -2057,10 +2064,14 @@ async function run(messages, extra = {}, resumeTurn = null) {
     cancelAnimationFrame(turn.raf);
     turn.timer = turn.raf = 0;
     if (view.test === tt) {
+      const stick = nearBottom();
       paintTurn(turn);
       paintBusy();
       paintStale();
       setText(view.ui?.testStatus, turn.error ? t("studio.test.error", { message: turn.error }) : turn.confirm ? t("studio.test.confirm", { label: turn.confirm.label }) : t("studio.test.done"));
+      // a failure's « Réessayer » never left under the composer: two frames later, once the finished turn's
+      // content-visibility has measured its real height (its placeholder size held before, without the new tail)
+      if (stick || turn.error) requestAnimationFrame(() => requestAnimationFrame(() => view.test === tt && stickBottom(true)));
     }
   }
 }

@@ -576,7 +576,7 @@ export const STUDIO_STRINGS = {
     "studio.server.use_existing": "Use this server",
     "studio.server.show_existing": "Show this server",
     "studio.server.link": "Add",
-    "studio.server.link.aria": "Add “{name}” to this agent",
+    "studio.server.link.aria": "Add « {name} » to this agent",
     "studio.server.library": "Other servers in your library",
     "studio.describe.label": "Describe your agent",
     "studio.describe.ph": "Describe your agent: « an agent that follows my industry's news »",

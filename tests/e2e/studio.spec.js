@@ -160,6 +160,12 @@ async function run(browser, cfg) {
   await page.waitForSelector("[data-sd-retry]");
   const failText = await page.locator(".sd-msg-fail").textContent();
   check(!/HTTP|Failed|fetch/.test(failText) && tx.limited.test(failText), `a failed test says it in words (${failText.replace(/\s+/g, " ")})`);
+  // the log follows to the end two frames after the turn (its real height measured): « Réessayer » under the pointer
+  const retryHit = await page.waitForFunction(() => {
+    const r = document.querySelector("[data-sd-retry]").getBoundingClientRect();
+    return !!document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("[data-sd-retry]");
+  }, null, { timeout: 2000 }).then(() => true, () => false);
+  check(retryHit, "« Réessayer » is in view, not under the test box");
   await shot(page, cfg, "tester-error");
   await page.unroute("**/api/chat");
   await page.click("[data-sd-retry]");
@@ -256,6 +262,12 @@ async function run(browser, cfg) {
   await page.press(".sd-server.is-new #sd-srv-url", "Enter");
   await page.waitForFunction((re) => new RegExp(re).test(document.querySelector(".sd-server.is-new #sd-srv-msg")?.textContent || ""), tx.exists.source);
   check(true, "the same address again says « Déjà dans votre bibliothèque »");
+  // the address edited away (here into an invalid one): « Utiliser ce serveur » goes, nothing is linked on save
+  await page.fill(".sd-server.is-new #sd-srv-url", "notanurl");
+  check(await page.locator(".sd-server.is-new #sd-srv-save").isDisabled(), "an address edited away from the library's server: save is off");
+  await page.fill(".sd-server.is-new #sd-srv-url", MCP_URL);
+  await page.press(".sd-server.is-new #sd-srv-url", "Enter");
+  await page.waitForFunction((re) => new RegExp(re).test(document.querySelector(".sd-server.is-new #sd-srv-msg")?.textContent || ""), tx.exists.source);
   await shot(page, cfg, "mcp-inline");
   await page.click(".sd-server.is-new #sd-srv-save");
   await page.waitForFunction(() => !document.querySelector(".sd-server.is-new"));
