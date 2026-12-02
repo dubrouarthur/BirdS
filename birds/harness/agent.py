@@ -36,9 +36,49 @@ OUT_OF_TIME = {
 }
 MAX_SAME_FILE = 2  # make_* calls of one tool in a turn: then the tool is withdrawn for the rest of the run
 NO_FILE = {
-    "fr": "Je n'ai pas produit de fichier cette fois. Redemandez-le en reprenant le contenu.",
-    "en": "I did not produce a file this time. Ask for it again, with the content.",
+    "fr": "Je n'ai pas produit de fichier cette fois : « Créer le fichier » le génère maintenant.",
+    "en": "I did not produce a file this time: “Create the file” makes it now.",
 }
+# the content written inline is kept; only the false claim goes, and one line says how to get the file
+FILE_PENDING = {
+    "fr": "Le fichier n'est pas encore créé : « Créer le fichier » le génère avec ce contenu.",
+    "en": "The file is not created yet: “Create the file” makes it with this content.",
+}
+_FILE_KINDS = (
+    (r"pr[ée]sentation|diapo\w*|slides?|deck|pptx|powerpoint",
+     ("la présentation", "Crée la présentation avec ce contenu.", "Crée la présentation : "),
+     ("the deck", "Create the deck with this content.", "Create the deck: ")),
+    (r"tableur|tableau excel|feuille de calcul|excel|xlsx|spreadsheet|sheet",
+     ("le tableur", "Crée le tableur avec ce contenu.", "Crée le tableur : "),
+     ("the spreadsheet", "Create the spreadsheet with this content.", "Create the spreadsheet: ")),
+    (r".",
+     ("le document", "Crée le document Word avec ce contenu.", "Crée le document : "),
+     ("the document", "Create the Word document with this content.", "Create the document: ")),
+)  # fmt: skip
+
+
+def drop_sentences(content: str, claim: re.Pattern) -> str:
+    """The answer without the sentences (or lines) ``claim`` matches; table rows and code are never touched."""
+    out, pos, text = [], 0, content or ""
+    for sep in [*_SENTENCE.finditer(text), None]:
+        end = sep.start() if sep else len(text)
+        sent = text[pos:end]
+        if not (claim.search(sent) and "|" not in sent and "```" not in sent):
+            out.append(sent + (sep.group(0) if sep else ""))
+        pos = sep.end() if sep else end
+    return re.sub(r"\n{3,}", "\n\n", "".join(out)).strip()
+
+
+def file_chips(request: str, lang: str, kept: bool) -> list[dict]:
+    """The one-click way to the file the answer claimed: the make_* tool on the content already written (``kept``),
+    else on the request itself."""
+    en = lang == "en"
+    for rx, fr_words, en_words in _FILE_KINDS:
+        if re.search(rf"\b(?:{rx})", request or "", re.I) or rx == r".":
+            words = en_words if en else fr_words
+            prompt = words[1] if kept else (words[2] + str(request or "").strip())[:190]
+            return [{"label": "Create the file" if en else "Créer le fichier", "prompt": prompt}]
+    return []
 # The answer says a file exists ("diapositive 6, intégrée à votre présentation") while no make_* tool ran.
 _EDIT_ASK = re.compile(
     r"\b(?:ajoute[rz]?|modifie[rz]?|met[sz]? à jour|mettre à jour|add (?:a|an|one) (?:slide|section|sheet)|update)\b",
@@ -48,7 +88,11 @@ _EDIT_ASK = re.compile(
 # answer ("pour que votre présentation soit prête"), so they are not claims.
 _FILE_CLAIM = re.compile(
     r"\b(?:fichier|pr[ée]sentation|diapositive|diapo|document|tableur|file|deck|presentation|slide|spreadsheet)\b"
-    r".{0,40}\b(?:int[ée]gr[ée]e?s?|mise? à jour|ajout[ée]e?s?|enregistr[ée]e?s?|integrated|updated|saved|added)\b",
+    r".{0,40}\b(?:int[ée]gr[ée]e?s?|mise? à jour|ajout[ée]e?s?|enregistr[ée]e?s?|integrated|updated|saved|added)\b|"
+    # the other order: « la section a été ajoutée au document », « added to the deck »
+    r"\b(?:int[ée]gr[ée]e?s?|ajout[ée]e?s?|enregistr[ée]e?s?|integrated|added|saved)\s+(?:au|à la|à votre|dans (?:le|la|"
+    r"votre)|to (?:the|your)|in(?:to)? (?:the|your))\s+(?:fichier|pr[ée]sentation|document|tableur|file|deck|"
+    r"presentation|spreadsheet)\b",
     re.I | re.S,
 )
 # A file named in the answer as changed (« Je l'ai intégré dans le fichier index.html existant », « I've updated
@@ -133,9 +177,20 @@ _CHART_VERB = re.compile(
 )
 _NUMBER = re.compile(r"(?<![\w])\d+(?:[.,]\d+)?")
 NO_CHART = {
-    "fr": "Je n'ai pas pu afficher le graphique cette fois. Redemandez-le en redonnant les chiffres.",
-    "en": "I could not show the chart this time. Ask again, with the figures.",
+    "fr": "Je n'ai pas encore de chiffres sûrs pour tracer ce graphique. Donnez-moi les valeurs à tracer "
+    "(« 2022 : 120 ; 2023 : 135 »), ou je les cherche pour vous.",
+    "en": "I have no reliable figures to chart yet. Give me the values to plot (“2022: 120; 2023: 135”), or I "
+    "can look them up for you.",
 }
+
+
+def chart_chips(request: str, lang: str) -> list[dict]:
+    """The next step of NO_CHART: look the figures up, then draw them (a request the user could have typed)."""
+    ask = str(request or "").strip()[:150]
+    if lang == "en":
+        return [{"label": "Look up the figures", "prompt": f"Look up the figures on the web, then chart them: {ask}"}]
+    return [{"label": "Chercher les chiffres", "prompt": f"Cherche les chiffres sur le web, puis trace le graphique : "
+                                                          f"{ask}"}]  # fmt: skip
 # An answer that presents a chart ("Voici la courbe du CA :") although none was shown. Tested on the answer
 # without _NOT_CHART words (« Voici une proposition de charte graphique », « Voici l'idée de la courbe en J »).
 _CHART_CLAIM = re.compile(
@@ -143,6 +198,17 @@ _CHART_CLAIM = re.compile(
     r"histogramme|chart|graph|plot)",
     re.I | re.S,
 )
+
+
+class _ClaimLine:
+    """A sentence that presents a chart (« Voici le graphique de l'évolution : »), on its own words."""
+
+    @staticmethod
+    def search(sent: str):
+        return _CHART_CLAIM.search(_chart_words(sent))
+
+
+_CHART_CLAIM_LINE = _ClaimLine()
 
 
 def _chart_words(text: str) -> str:
@@ -693,6 +759,7 @@ class Run:
     reflexion: dict | None = None  # Mode Réflexion (reflexion.py): level, who chose it, budget, checks, summary
     refusal_retry: bool = False  # the final check sent a refusal back once (refusal.py), for the evaluation
     picture_subject: str = ""  # the pictures the harness searched this turn (« une image » after a topic: the router's)
+    chips: list[dict] = field(default_factory=list)  # next steps the harness knows ([{label, prompt}]), shown first
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -820,6 +887,17 @@ class Agent:
         off |= set() if self.search else {"web_search"}
         off |= set() if getattr(self.cfg, "widgets", True) else set(EXTRA_TOOL_NAMES)
         return set(self.cfg.allowed_tools) - off
+
+    @staticmethod
+    def _no_file(content: str, run: Run, ctx) -> str:
+        """An answer that claims a file no make_* tool made: the content written inline stays (« ajoute une section
+        budget » answered in full), only the claim goes; one chip makes the file. Nothing written: NO_FILE."""
+        kept = drop_sentences(content, _FILE_CLAIM)
+        substantial = len(re.sub(r"\s+", " ", kept)) >= 120
+        run.chips = file_chips(ctx.request, run.lang, kept=substantial)
+        if not substantial:
+            return NO_FILE[run.lang]
+        return kept + "\n\n" + FILE_PENDING[run.lang]
 
     def _last_answer(
         self, messages: list[dict], lang: str, deadline: float, notes: list[str] | None = None
@@ -1414,9 +1492,10 @@ class Agent:
                                 messages.append({"role": "tool", "content": NO_FILE_NUDGE})
                                 gen += 1
                                 continue
-                            content = NO_FILE[run.lang]
+                            content = self._no_file(content, run, ctx)
                         elif file_nudged and claims:
-                            content = NO_FILE[run.lang]  # reminded once, and still claims a file: say so, plainly
+                            # reminded once, and still claims a file: the content stays, the claim goes
+                            content = self._no_file(content, run, ctx)
                         # reminded once and now answering inline without a claim: that answer is kept
                     if run.stop_reason == "answer" and not canvas:
                         content = unmade_claims(content, ctx.files)  # « intégré dans index.html », nothing written
@@ -1508,7 +1587,13 @@ class Agent:
                         and not canvas
                         and chart_claim(content)
                     ):
-                        content = NO_CHART[run.lang]  # "Voici la courbe :" with no chart: say so, plainly
+                        if chartable and "make_chart" in self._allowed() and figures_in(content):
+                            # « Voici le graphique : » over a correct table: the table stays (the harness draws it
+                            # below), only the false lead-in goes
+                            content = drop_sentences(content, _CHART_CLAIM_LINE) or content
+                        else:
+                            content = NO_CHART[run.lang]  # "Voici la courbe :" with no figures: say so, plainly
+                            run.chips = chart_chips(ctx.request, run.lang)
                     if (
                         run.stop_reason == "answer"
                         and not checked

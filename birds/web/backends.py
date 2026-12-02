@@ -3279,11 +3279,17 @@ class HarnessBackend:
             # back, the actions and the receipt show, a Stop is no longer an interruption); then Bird writes the
             # next steps the user may want (birds/harness/nextsteps.py), from the request and the answer only, as
             # a late event of the same stream
-            later = stop_reason == "answer" and bool(content.strip()) and self._suggest_on(ctx)
+            # the next steps the harness knows (« Créer le fichier », « Chercher les chiffres »): shown at once, first
+            first = [c for c in (getattr(run, "chips", None) or []) if isinstance(c, dict)][:3]
+            if first and stop_reason in ("answer", "length") and content.strip():
+                ctx.emit({"type": "suggestions", "items": first, "source": "harness"})
+            # an answer cut by the length limit gets its next steps too (the « Continuer » row comes first)
+            later = stop_reason in ("answer", "length") and bool(content.strip()) and self._suggest_on(ctx)
             ctx.emit(final_event(["suggestions"] if later else []))
             if later:
                 made = draft is not None or bool(files) or bool(canvas_web.ref(run))  # a mail, a file, a deck
-                got = self._suggest(agent, cfg, request_words, content, run.lang or lang, ctx, made=made)
+                got = self._suggest(agent, cfg, request_words, content, run.lang or lang, ctx, made=made,
+                                    first=first)  # fmt: skip
                 used = (got or {}).get("usage") or {}
                 if used.get("prompt_tokens") or used.get("completion_tokens"):
                     # the receipt again, with the next-steps call in it: the Consommation panel and the ledger
@@ -3315,7 +3321,7 @@ class HarnessBackend:
 
     @staticmethod
     def _suggest(agent, cfg, request_words: str, content: str, lang: str, ctx: RunContext,
-                 made: bool = False) -> dict | None:  # fmt: skip
+                 made: bool = False, first: list[dict] | None = None) -> dict | None:  # fmt: skip
         """The ``suggestions`` event: 0-3 next steps written by the model, validated (nextsteps.validate). Sent
         only when the model answered; nothing on a failure (the client keeps its widget chips). Never raises."""
         import logging
@@ -3337,7 +3343,11 @@ class HarnessBackend:
             "event": "nextsteps", "source": got["source"], "n": len(got["items"]), "seconds": got["seconds"],
             "dropped": [why for _, why in got.get("dropped", [])], "why": got.get("why", "")}))  # fmt: skip
         if got["source"] == "model" and not ctx.cancel.is_set():
-            ctx.emit({"type": "suggestions", "items": got["items"], "source": "model"})
+            items = list(first or [])
+            for it in got["items"]:  # the harness's own next steps stay first, Bird's fill up to three
+                if len(items) < 3 and all(str(x.get("prompt")) != str(it.get("prompt")) for x in items):
+                    items.append(it)
+            ctx.emit({"type": "suggestions", "items": items, "source": "model"})
         return got
 
     # ---- rich results independent of the model (birds/web/rescue.py)

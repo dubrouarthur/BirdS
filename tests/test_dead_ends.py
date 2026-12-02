@@ -48,3 +48,126 @@ def test_direct_delete_answer_names_what_was_removed():
     assert p.said == "Diapositives 2 à 4 supprimées : la présentation compte maintenant 2 diapositives."
     p = turn.plan("delete slide 3", canvas, "en")
     assert p.said == "Slide 3 (“Outils”) removed: the deck now has 4 slides."
+
+
+# ---- 2. « Voici le graphique : » over a correct table: NO_CHART threw the table away, the harness could not draw it
+
+class Tok:
+    def apply_chat_template(self, messages, tools=None, tokenize=False, add_generation_prompt=True, **kw):
+        return "\n".join(str(m.get("content")) for m in messages)
+
+
+BIRTHS = ("Voici le graphique de l'évolution :\n\n| Année | Naissances |\n|---|---|\n| 2020 | 735000 |\n"
+          "| 2021 | 742000 |\n| 2022 | 726000 |\n| 2023 | 678000 |")  # fmt: skip
+
+
+def test_a_chart_claim_over_a_table_keeps_the_table_and_the_harness_draws_it(tmp_path):
+    from birds.harness import Agent, Config, FakeClient
+    from birds.harness.agent import NO_CHART
+
+    run = Agent(FakeClient([BIRTHS, BIRTHS]), Tok(), Config(workspace=tmp_path)).run(
+        "fais un graphique des naissances en France 2020-2023", lang="fr")  # fmt: skip
+    assert run.answer != NO_CHART["fr"] and "| 2023 | 678000 |" in run.answer
+    assert "Voici le graphique" not in run.answer
+    assert any(s.tool == "make_chart" for s in run.steps)
+
+
+def test_a_chart_claim_without_figures_asks_one_precise_question_with_a_chip(tmp_path):
+    from birds.harness import Agent, Config, FakeClient
+    from birds.harness.agent import NO_CHART
+
+    said = "Voici le graphique de l'évolution des naissances."
+    run = Agent(FakeClient([said, said]), Tok(), Config(workspace=tmp_path)).run(
+        "fais un graphique des naissances en France 2020-2023", lang="fr")  # fmt: skip
+    assert run.answer == NO_CHART["fr"] and "Redemandez" not in run.answer
+    assert run.chips and run.chips[0]["label"] == "Chercher les chiffres"
+    assert "naissances en France" in run.chips[0]["prompt"]
+
+
+# ---- 5. NO_FILE threw away the section the model wrote inline and asked the person to re-send it
+
+SECTION = ("## Budget\n\nLe budget prévisionnel s'élève à 120 000 € sur deux ans : 70 000 € pour le développement, "
+           "30 000 € pour la communication et 20 000 € de réserve.\n\nLa section a été ajoutée au document.")  # fmt: skip
+
+
+def test_a_false_file_claim_keeps_the_content_written_and_offers_the_file(tmp_path):
+    from birds.harness import Agent, Config, FakeClient
+
+    run = Agent(FakeClient([SECTION, SECTION]), Tok(), Config(workspace=tmp_path)).run(
+        "ajoute une section budget au document", lang="fr")  # fmt: skip
+    assert "120 000 €" in run.answer and "ajoutée au document" not in run.answer
+    assert "Redemandez" not in run.answer and "« Créer le fichier »" in run.answer
+    assert run.chips == [{"label": "Créer le fichier", "prompt": "Crée le document Word avec ce contenu."}]
+
+
+def test_a_bare_false_file_claim_says_so_with_the_chip(tmp_path):
+    from birds.harness import Agent, Config, FakeClient
+    from birds.harness.agent import NO_FILE
+
+    claim = "Voici la diapositive 6, intégrée à votre présentation."
+    run = Agent(FakeClient([claim, claim]), Tok(), Config(workspace=tmp_path)).run(
+        "Ajoute une diapo sur les risques", lang="fr")  # fmt: skip
+    assert run.answer == NO_FILE["fr"]
+    assert run.chips[0]["prompt"] == "Crée la présentation : Ajoute une diapo sur les risques"
+
+
+# ---- the server: the harness's chips reach the browser; an answer cut by length keeps its next steps
+
+
+def _server(llm):
+    from birds.web.backends import HarnessBackend
+    from birds.web.server import create_app
+    from tests.test_web import _Tok, settings
+
+    return create_app(settings(), server_backend=HarnessBackend(llm, _Tok(), kind="completions", model="bird-test"))
+
+
+def _post(app, text, messages=None):
+    from fastapi.testclient import TestClient
+
+    from tests.test_web import post_chat
+
+    with TestClient(app) as client:
+        return post_chat(client, {"messages": messages or [{"role": "user", "content": text}], "lang": "fr"})
+
+
+def test_the_harness_chips_are_sent_as_suggestions(monkeypatch):
+    from birds.harness import FakeClient
+
+    monkeypatch.setenv("BIRD_NEXTSTEPS", "off")
+    said = "Voici le graphique de l'évolution des naissances."
+    events = _post(_server(FakeClient([said, said, said, said])), "fais un graphique des naissances en France 2020-2023")
+    chips = [e for e in events if e["type"] == "suggestions"]
+    assert chips and chips[0]["source"] == "harness" and chips[0]["items"][0]["label"] == "Chercher les chiffres"
+
+
+class _Cut:
+    """A model whose answer stops at the length limit."""
+
+    def __init__(self, text):
+        from birds.harness import FakeClient
+
+        self.inner, self.text = FakeClient([]), text
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    def generate(self, prompt, max_tokens, stop, *, on_token=None, **_):
+        self.inner.prompts.append(prompt)
+        if on_token:
+            on_token(self.text)
+        return {"text": self.text, "prompt_tokens": 10, "completion_tokens": max_tokens, "seconds": 0.01,
+                "finish_reason": "length"}  # fmt: skip
+
+    def chat(self, messages, max_tokens, *, on_token=None, **_):
+        return self.generate("<chat>", max_tokens, [], on_token=on_token)
+
+
+def test_an_answer_cut_by_length_is_marked_and_still_gets_next_steps(monkeypatch):
+    monkeypatch.setenv("BIRD_NEXTSTEPS", "on")
+    text = "Le compostage transforme les déchets organiques en humus. Il demande de l'air, de l'eau et"
+    events = _post(_server(_Cut(text)), "Explique-moi le compostage en détail")
+    answer = next(e for e in events if e["type"] == "answer")
+    assert answer["stop_reason"] == "length" and answer["content"].startswith("Le compostage")
+    final = next(e for e in events if e["type"] == "final")
+    assert "suggestions" in (final.get("pending") or [])
