@@ -319,7 +319,8 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
             chunk: list = []
             for b in blocks:
                 chunk.append(b)
-                if b.kind == "table" and charts < MAX_TABLE_CHARTS and (spec := table_series(b.rows, heading)):
+                if (b.kind == "table" and charts < MAX_TABLE_CHARTS and options.get("table_charts", True)
+                        and (spec := table_series(b.rows, heading))):  # fmt: skip
                     o._blocks_to_docx(doc, chunk, base_level=2, context=heading)
                     chunk = []
                     png = chart_png(spec, colors, C.INK, C.MUTED, C.HAIR, lang)

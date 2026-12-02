@@ -31,7 +31,31 @@ def _index(doc: dict, bid: str | None) -> int:
 def _fresh(doc: dict, block: dict, keep_id: str | None = None) -> dict:
     b = {"id": keep_id or dsl.new_id(doc), "title": str(block.get("title") or ""), "parts": list(block.get("parts") or []),
          "notes": str(block.get("notes") or "")}  # fmt: skip
+    if block.get("layout") in dsl.LAYOUT_NAMES:
+        b["layout"] = block["layout"]
     return b
+
+
+def _carry(old: dict, nb: dict) -> None:
+    """What a rewritten block keeps of the one it replaces: the layout the person picked (when the model wrote
+    none), and for a picture of the same search its media, its alt text and its caption (the block shown to the
+    model may not carry them: a hand-written alt text is never lost on a rewrite)."""
+    if not nb.get("layout") and old.get("layout") in dsl.LAYOUT_NAMES:
+        nb["layout"] = old["layout"]
+    olds = [p for p in old.get("parts") or [] if p.get("t") == "image"]
+    for p in nb.get("parts") or []:
+        if p.get("t") != "image":
+            continue
+        prev = next((o for o in olds if o.get("query") == p.get("query")), None)
+        if prev is None:
+            continue
+        for k in ("media", "exclude"):
+            if prev.get(k) and not p.get(k):
+                p[k] = dsl.clone(prev[k]) if isinstance(prev[k], dict | list) else prev[k]
+        if prev.get("alt") and (not p.get("alt") or p.get("alt") == p.get("query")):
+            p["alt"] = prev["alt"]
+        if prev.get("caption") and not p.get("caption"):
+            p["caption"] = prev["caption"]
 
 
 def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
@@ -50,6 +74,7 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
             nb = _fresh(out, op["block"], blocks[i]["id"])
             if not nb["title"]:
                 nb["title"] = blocks[i].get("title") or ""  # « @replace b3 » followed by bullets only
+            _carry(blocks[i], nb)
             blocks[i] = nb
             done.append(f"replace {blocks[i]['id']}")
         elif kind == "insert":
@@ -142,6 +167,18 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
                 continue
             blocks[i]["parts"].append(dsl.clone(op["part"]))
             done.append(f"append {op['id']}")
+        elif kind == "layout":
+            i = _index(out, op.get("id"))
+            name = op.get("layout")
+            if i < 0 or name not in dsl.LAYOUT_NAMES:
+                failed.append(f"layout: no block {op.get('id')} or unknown layout")
+                continue
+            blocks[i]["layout"] = name
+            done.append(f"layout {op['id']}")
+        elif kind == "lang":
+            if op.get("lang") in ("fr", "en"):
+                out["lang"] = op["lang"]
+                done.append("lang")
         elif kind == "illustrate":
             done.append("illustrate")  # the pictures are planned and searched by the turn (canvas_web.run_direct)
         elif kind == "uncover":
@@ -276,6 +313,54 @@ _ILLUSTRATE = re.compile(r"\b(?:illustre[rz]?|illustrate|(?:il faudrait|il manqu
                          r"pictures?))\b", re.I)  # fmt: skip
 _BARE = re.compile(r"\b(?:sans|without|no) (?:images?|photos?|pictures?|illustrations?)\b", re.I)
 _RENAME = re.compile(r"\b(?:renomme[rz]?|rename|retitle|change[rz]? le titre|titre)\b", re.I)
+# layout vocabulary (« en trois blocs visuels », « en deux colonnes », « in visual blocks »): never a picture ask,
+# though « visuels » / « visual » is also a picture word
+_LAYOUT_WORDS = re.compile(r"\b(?:blocs?|blocks?|colonnes?|columns?|cartes|cards|tuiles|tiles|mise en page|layout)\b",
+                           re.I)  # fmt: skip
+# the slide layouts the words alone name (« mets-la en deux colonnes », « en intercalaire », « image à gauche »)
+_LAYOUT_ASK = (
+    (re.compile(r"\b(?:en|in|on|sur)\s+(?:deux|2|two)\s+(?:colonnes|columns)\b", re.I), "columns"),
+    (re.compile(r"\b(?:en\s+intercalaire|as\s+a\s+(?:section\s+)?divider)\b", re.I), "section"),
+    (re.compile(r"\b(?:image|photo|picture)\s+(?:à|a|on the|to the)\s+gauche\b|\b(?:image|photo|picture)\s+"
+                r"(?:on the |to the )?left\b", re.I), "image-left"),  # fmt: skip
+    (re.compile(r"\b(?:image|photo|picture)\s+(?:à|a)\s+droite\b|\b(?:image|photo|picture)\s+"
+                r"(?:on the |to the )?right\b", re.I), "image-right"),  # fmt: skip
+)
+# the block the person pointed at in the canvas, named by a pronoun (« supprime cette diapo », « delete this slide »,
+# « mets-la à la fin », « move it to the end »): with a target, those words are about it
+_DEICTIC = re.compile(r"\b(?:cette|ce|cet|this|that)\s+(?:diapo(?:sitive)?|slide|section|partie|bloc|block|page|"
+                      r"paragraphe|part)\b|-(?:la|le|les)\b|\b(?:it|celle-ci|celui-ci)\b", re.I)  # fmt: skip
+# « déplace la 3 après la 5 », « inverse la 2 et la 3 »: a bare number after a move or swap verb is a block
+_BARE_NUM = re.compile(r"\b(?:la|le|l['’]|the|apr[èe]s|avant|after|before|et|and)\s+(?:la\s+|le\s+|the\s+)?"
+                       r"(\d{1,2})\b(?!\s*(?:%|points?|mots?|lignes?|words?|lines?|bullets?|puces?|fois|times))", re.I)
+_STRICT_MOVE = re.compile(r"\b(?:d[ée]place[rz]?|move|inverse[rz]?|[ée]change[rz]?|permute[rz]?|swap)\b", re.I)
+_POSITION = re.compile(r"\b(?:en|à la|a la|in|to|at)\s+(?:position|place|rang)\s+(?:n°\s*)?(\d{1,2})\b", re.I)
+
+
+def move_refs(words: str, doc: dict) -> list[str]:
+    """``refs`` plus the bare numbers a move or a swap names (« déplace la 3 après la 5 »), in the order said."""
+    blocks = doc.get("blocks") or []
+    found: list[tuple[int, str]] = []
+    for m in _REF.finditer(words or ""):
+        ids = refs(m.group(0), doc)
+        found += [(m.start(), i) for i in ids[:1]]
+    if _STRICT_MOVE.search(words or "") or re.search(rf"\b{_UNIT}\b", words or "", re.I):
+        for m in _BARE_NUM.finditer(words or ""):
+            if _POSITION.search((words or "")[max(0, m.start() - 12) : m.end()]):
+                continue
+            n = int(m.group(1))
+            if 1 <= n <= len(blocks) and not any(abs(pos - m.start(1)) < 3 for pos, _ in found):
+                found.append((m.start(1), blocks[n - 1]["id"]))
+    found.sort()
+    return list(dict.fromkeys(i for _, i in found))
+
+
+def position_after(doc: dict, bid: str, n: int) -> str | None:
+    """The ``after`` of a move that puts ``bid`` at position ``n`` (1 = first), or None out of range."""
+    rest = [b["id"] for b in doc.get("blocks") or [] if b["id"] != bid]
+    if not 1 <= n <= len(rest) + 1:
+        return None
+    return "start" if n == 1 else rest[n - 2]
 
 
 def _image_query(words: str) -> str:
@@ -322,9 +407,11 @@ def _unsure(text: str) -> bool:
     return bool(_UNSURE.search(bare)) or len(_ACTION.findall(bare)) > 1
 
 
-def direct_ops(words: str, doc: dict) -> tuple[list[dict], str] | None:
+def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[dict], str] | None:
     """(operations, kind) when the user's words alone say what to change; None when the model must write it (and
-    always on a negation, a contrast, a question, a hesitation or two actions: see ``_unsure``)."""
+    always on a negation, a contrast, a question, a hesitation or two actions: see ``_unsure``). ``target``: the
+    block the person pointed at (« Demander à Bird » on it): « supprime cette diapo », « mets-la à la fin », « ajoute
+    une image » are then about it."""
     text = (words or "").strip()
     # « sans images » alone is an instruction, not a hesitation (« sans » otherwise leaves the words to the model)
     bare_only = re.fullmatch(r"\W*(?:et\s+)?(?:sans|without|no)\s+(?:les\s+|the\s+)?(?:images?|photos?|pictures?|"
@@ -332,7 +419,13 @@ def direct_ops(words: str, doc: dict) -> tuple[list[dict], str] | None:
     if not text or len(text) > 240 or not doc or doc.get("kind") not in ("deck", "doc") or (
             _unsure(text) and not bare_only):  # fmt: skip
         return None
-    ids = refs(text, doc)
+    ids = move_refs(text, doc) if (_MOVE.search(text) or _SWAP.search(text)) else refs(text, doc)
+    implied = False
+    if target and _index(doc, target) >= 0 and (not ids or _DEICTIC.search(text) and target not in ids):
+        # ✦ on a block: the words are about it (« supprime cette diapo »), a number said is another block
+        ids = [target] + [i for i in ids if i != target]
+        implied = True
+    pictures = bool(_IMAGE_WORD.search(text)) and not _LAYOUT_WORDS.search(text)
     theme = _THEME_NAME.search(text)
     if _THEME_WORD.search(text) and (theme or re.search(r"\b(?:change|autre|another|different)", text, re.I)):
         if theme:
@@ -340,7 +433,7 @@ def direct_ops(words: str, doc: dict) -> tuple[list[dict], str] | None:
         order = list(dsl.DECK_THEMES if doc.get("kind") == "deck" else dsl.THEMES[:3])
         cur = doc.get("theme") if doc.get("theme") in order else "corporate"
         return [{"op": "theme", "theme": order[(order.index(cur) + 1) % len(order)]}], "theme"
-    if not ids and (_IMAGE_WORD.search(text) or _ILLUSTRATE.search(text)):
+    if not ids and (pictures or _ILLUSTRATE.search(text)):
         # « ajoute des images », « illustre la présentation », « enlève toutes les images »: the whole deliverable.
         # The patch format has no picture operation: left to the model, nothing could be applied (live 02/12/2026,
         # « ajoute des images » on a 5-slide deck: « I left the deck as it was »). Which slides get a picture, and
@@ -356,7 +449,15 @@ def direct_ops(words: str, doc: dict) -> tuple[list[dict], str] | None:
         return None
     if not ids:
         return None
-    if _IMAGE_WORD.search(text):
+    for pattern, name in _LAYOUT_ASK:
+        if pattern.search(text) and len(ids) == 1:
+            from . import layouts
+
+            block = doc["blocks"][_index(doc, ids[0])]
+            if doc.get("kind") != "deck" or not layouts.fits(block, name):
+                return None  # the content must change to take that layout: the model rewrites the block
+            return [{"op": "layout", "id": ids[0], "layout": name}], "layout"
+    if pictures:
         if _DELETE.search(text) and not _REPLACE.search(text):
             return [{"op": "unimage", "id": i} for i in ids], "unimage"
         if _REPLACE.search(text) or _ADD_IMAGE.search(text):
@@ -365,7 +466,11 @@ def direct_ops(words: str, doc: dict) -> tuple[list[dict], str] | None:
         return None
     if _SWAP.search(text) and len(ids) == 2:
         return [{"op": "swap", "id": ids[0], "other": ids[1]}], "swap"
-    if (_DELETE.search(text) or _DUP.search(text)) and _numbers_said(text) > len(dict.fromkeys(ids)):
+    pos = _POSITION.search(text)
+    if pos and _MOVE.search(text) and ids:
+        after = position_after(doc, ids[0], int(pos.group(1)))
+        return ([{"op": "move", "id": ids[0], "after": after}], "move") if after else None
+    if (_DELETE.search(text) or _DUP.search(text)) and _numbers_said(text) > len(dict.fromkeys(ids)) - implied:
         return None  # « supprime les diapos 2 à 9 » on five: never a partial change said done
     if _DELETE.search(text) and not re.search(r"\b(?:mots?|phrases?|lignes?|points?|puces?|words?|sentences?|bullets?|"
                                               r"lines?|chiffres?|ce qui|tout ce)\b", text, re.I):  # fmt: skip
@@ -375,14 +480,15 @@ def direct_ops(words: str, doc: dict) -> tuple[list[dict], str] | None:
     if _MOVE.search(text) and (
         len(ids) == 2
         or re.search(
-            r"\b(?:au d[ée]but|en premier|at the start|first|"
-            r"à la fin|en dernier|at the end|last)\b",
+            r"\b(?:au d[ée]but|en premier|en t[êe]te|(?:at|to) the (?:start|beginning)|first|"
+            r"à la fin|en dernier|(?:at|to) the end|last)\b",
             text,
             re.I,
         )
     ):
         if re.search(
-            r"\b(?:au d[ée]but|en premier|en premi[èe]re position|at the start|to the start|first)\b", text, re.I
+            r"\b(?:au d[ée]but|en premier|en t[êe]te|en premi[èe]re position|(?:at|to) the (?:start|beginning)|"
+            r"first)\b", text, re.I
         ):
             return [{"op": "move", "id": ids[0], "after": "start"}], "move"
         if re.search(r"\b(?:à la fin|a la fin|en dernier|at the end|to the end|last)\b", text, re.I):
@@ -396,7 +502,8 @@ def direct_ops(words: str, doc: dict) -> tuple[list[dict], str] | None:
                     return None
                 return [{"op": "move", "id": ids[0], "after": after}], "move"
             return [{"op": "move", "id": ids[0], "after": target}], "move"
-    if _RENAME.search(text) and len(ids) == 1:
+    if _RENAME.search(text) and len(ids) == 1 and (not implied or re.search(r"\b(?:renomme|rename|retitle)", text,
+                                                                               re.I)):  # fmt: skip
         m = re.search(r"\b(?:en|:|par|to|as)\s+[«\"“']?(?P<t>[^«»\"”']{2,120}?)[»\"”']?\s*$", text, re.I)
         if m:
             return [{"op": "retitle", "id": ids[0], "title": m.group("t").strip()}], "retitle"
@@ -433,6 +540,10 @@ def named_target(words: str, doc: dict) -> str | None:
         return None
     if _NEW_BLOCK.search(text) or _RELATIVE.search(text):
         return None
+    if _SWAP.search(text) or _STRICT_MOVE.search(text) or _POSITION.search(text) or (_MOVE.search(text) and re.search(
+            r"\b(?:au d[ée]but|à la fin|a la fin|en t[êe]te|en premier|en dernier|(?:at|to) the (?:start|beginning|end))\b",
+            text, re.I)):  # fmt: skip
+        return None  # a move is not a rewrite of the block moved (the outline and @move say it)
     ids = list(dict.fromkeys(refs(text, doc)))
     if len(ids) == 1:
         return ids[0]
@@ -463,7 +574,7 @@ _OP = re.compile(
     r"^\s*@?\s*(?P<verb>replace|remplace[rz]?|modifie[rz]?|update|edit|r[ée][ée]cri[st]|rewrite|"
     r"insert[- ]?after|insert|ins[èe]re[rz]?(?: apr[èe]s)?|add[- ]?after|add|append|ajoute[rz]?(?: apr[èe]s)?|after|"
     r"apr[èe]s|before|avant|insert[- ]?before|start|d[ée]but|end|fin|delete|remove|supprime[rz]?|retire[rz]?|"
-    r"move|d[ée]place[rz]?|theme|th[èe]me|title|titre)\b\s*:?\s*(?P<rest>.*)$",
+    r"move|d[ée]place[rz]?|theme|th[èe]me|subtitle|sous[- ]titre|title|titre)\b\s*:?\s*(?P<rest>.*)$",
     re.I,
 )
 
@@ -478,6 +589,8 @@ def _verb(v: str) -> str:
         return "move"
     if re.match(r"theme|th[èe]me", v):
         return "theme"
+    if re.match(r"subtitle|sous", v):
+        return "subtitle"
     if re.match(r"title|titre", v):
         return "title"
     if re.match(r"before|avant|insert[- ]?before", v):
@@ -561,16 +674,7 @@ def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None
     lines = content.split("\n")
     ops: list[dict] = []
     if target:
-        new = dsl.parse(content, kind, doc.get("lang") or "fr", repairs)
-        if new["blocks"]:
-            first = new["blocks"][0]
-            ops.append({"op": "replace", "id": target, "block": first})
-            anchor = target
-            for b in new["blocks"][1:]:
-                ops.append({"op": "insert", "after": anchor, "block": b})
-                anchor = "__last__"
-            return _resolve_last(ops), "target"
-        return [], "none"
+        return _target_ops(content, doc, words, target, repairs)
     if any(_is_op_line(ln) for ln in lines):
         chunks: list[tuple[re.Match, list[str]]] = []
         for ln in lines:
@@ -587,8 +691,8 @@ def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None
             if verb == "theme":
                 ops.append({"op": "theme", "theme": rest.split()[0] if rest else ""})
                 continue
-            if verb == "title":
-                ops.append({"op": "meta", "title": rest.strip("\"'«» ")})
+            if verb in ("title", "subtitle"):
+                ops.append({"op": "meta", verb: rest.strip("\"'«» ")})
                 continue
             if verb == "delete":
                 for x in re.findall(r"\bb\d{1,3}\b", rest) or ([bid_s] if bid_s else []):
@@ -672,6 +776,87 @@ def parse_patch(text: str, doc: dict, words: str = "", target: str | None = None
         ops.append({"op": "insert", "after": after, "block": b})
         after = "__last__"
     return _resolve_last(ops), "insert"
+
+
+def _target_ops(content: str, doc: dict, words: str, target: str, repairs: list[str]) -> tuple[list[dict], str]:
+    """« Demander à Bird » on one block: that block rewritten, never sibling blocks inserted next to it. Operation
+    lines the model wrote are read as operations (« @theme night » changes the theme, never becomes slide text;
+    « @delete b2 » deletes it), and extra headings are folded into the block (cards on a slide, sub-headings in a
+    document section)."""
+    kind = doc.get("kind") or "deck"
+    base = doc["blocks"][_index(doc, target)]
+    doc_ops: list[dict] = []
+    body: list[str] = []
+    deleted = False
+    for ln in content.split("\n"):
+        m = _is_op_line(ln)
+        if not m:
+            body.append(ln)
+            continue
+        verb, rest = _verb(m.group("verb")), m.group("rest").strip()
+        found = re.findall(r"\bb\d{1,3}\b", rest)
+        if verb == "theme" and rest:
+            doc_ops.append({"op": "theme", "theme": rest.split()[0]})
+        elif verb in ("title", "subtitle") and rest:
+            doc_ops.append({"op": "meta", verb: rest.strip("\"'«» ")})
+        elif verb == "delete":
+            doc_ops += [{"op": "delete", "id": x} for x in (found or [target])]
+            deleted = deleted or target in (found or [target])
+        elif verb == "move":
+            after = "start" if re.search(r"d[ée]but|start", rest, re.I) else "end"
+            others = [x for x in found if x != target]
+            if others:
+                after = others[0]
+                if re.search(r"\b(?:avant|before)\b", rest, re.I):
+                    j = _index(doc, others[0])
+                    after = doc["blocks"][j - 1]["id"] if j > 0 else "start"
+            doc_ops.append({"op": "move", "id": target, "after": after})
+        # @replace / @after lines only announce the block that follows
+    text = "\n".join(body)
+    blocks = dsl.parse(text, kind, doc.get("lang") or "fr", repairs)["blocks"] if text.strip() else []
+    if doc_ops:
+        repairs.append(f"target: {len(doc_ops)} operation line(s) read as operations")
+    ops = fit(doc_ops, words, doc, repairs)
+    if blocks and not deleted:
+        ops.insert(0, {"op": "replace", "id": target, "block": _one_block(blocks, base, kind, text, repairs)})
+    return (ops, "target") if ops else ([], "none")
+
+
+def _card_text(b: dict) -> str:
+    for p in b.get("parts") or []:
+        if p.get("t") == "text" and p.get("text"):
+            return str(p["text"])
+        if p.get("t") == "list" and p.get("items"):
+            return "; ".join(str(x).strip() for x in p["items"] if str(x).strip())
+    return ""
+
+
+def _one_block(blocks: list[dict], base: dict, kind: str, text: str, repairs: list[str]) -> dict:
+    """The one block a targeted answer gives: several headings (« # Pourquoi », « # Observé », « # À décider »
+    written for « en 3 blocs ») become the cards of that slide (a section's sub-headings in a document)."""
+    if len(blocks) == 1:
+        return blocks[0]
+    head = blocks[0]
+    same = _fold(head.get("title")) == _fold(base.get("title")) or _tag_of(text, head) == base.get("id")
+    rest = blocks[1:] if same else blocks
+    out = {"title": (head.get("title") if same else base.get("title")) or "", "notes": head.get("notes") or "",
+           "parts": list(head.get("parts") or []) if same else []}  # fmt: skip
+    if head.get("layout") and same:
+        out["layout"] = head["layout"]
+    items = [{"title": dsl._cut(b.get("title") or "", 80), "text": dsl._cut(_card_text(b), 300)} for b in rest]
+    if kind == "deck" and 2 <= len(items) <= 6 and all(i["title"] or i["text"] for i in items):
+        out["parts"] = [p for p in out["parts"] if p.get("t") not in ("list", "cards")]
+        out["parts"].append({"t": "cards", "items": items})
+        out.pop("layout", None)
+        repairs.append(f"target: {len(rest)} extra headings folded into cards")
+    else:
+        for b in rest:
+            if b.get("title"):
+                out["parts"].append({"t": "heading", "level": 2, "text": b["title"]})
+            out["parts"] += list(b.get("parts") or [])
+        repairs.append(f"target: {len(rest)} extra blocks merged into the block")
+    out["parts"] = out["parts"][: dsl.MAX_PARTS]
+    return out
 
 
 _ADD_ASK = re.compile(r"\b(?:ajoute[rz]?|rajoute[rz]?|ins[èe]re[rz]?|add|insert|append)\b", re.I)

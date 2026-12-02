@@ -604,11 +604,12 @@ _PALETTES = {
 }
 
 
-def generated(query: str, mid: str = "g1", theme: str | None = None, lang: str = "fr") -> om.Media:
-    """An abstract, theme-coloured illustration for ``query`` (demo mode): soft shapes, no text, deterministic."""
+def generated(query: str, mid: str = "g1", theme: str | None = None, lang: str = "fr", seed: str | None = None) -> om.Media:
+    """An abstract, theme-coloured illustration for ``query`` (demo mode): soft shapes, no text, deterministic.
+    ``seed`` (the pictures to avoid, for « une autre image ») changes the drawing, never its alt text or title."""
     from PIL import Image, ImageDraw, ImageFilter
 
-    seed = int(hashlib.sha256(str(query).encode("utf-8")).hexdigest()[:12], 16)
+    seed = int(hashlib.sha256((str(query) + ("|" + seed if seed is not None else "")).encode("utf-8")).hexdigest()[:12], 16)
     pal = _PALETTES.get(theme or "corporate", _PALETTES["corporate"])
     w, h = 1280, 800
     small = Image.new("RGB", (16, 10))
@@ -749,6 +750,6 @@ def finder(mode: str, fetch=None, theme: str | None = None, lang: str = "fr", ju
     """The ``find`` function for ``resolve``: Openverse and Commons (looked at by the model when ``judge``) in
     server mode, the drawn illustration in demo mode."""
     if mode == "demo":
-        return lambda q, exclude, mid: generated(q + "|" + "|".join(exclude), mid.replace("w", "g", 1), theme, lang)
+        return lambda q, exclude, mid: generated(q, mid.replace("w", "g", 1), theme, lang, seed="|".join(exclude))
     # the language goes with the search: a French query falls back to its head noun (« chaton heureux » → « chaton »)
     return lambda q, exclude, mid: search_web(q, fetch, exclude, mid, deadline, judge, lang=lang)

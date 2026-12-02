@@ -72,8 +72,13 @@ def canvas_in(raw) -> dict | None:
 
     charts = [c for c in (inserts.chart_part(x) for x in (raw.get("charts") if isinstance(raw.get("charts"), list)
                                                            else [])[-2:]) if c]  # fmt: skip
+    # the versions the browser holds (number and label only): « reviens à la v2 », « annule » name one of them
+    versions = []
+    for v in (raw.get("versions") if isinstance(raw.get("versions"), list) else [])[-30:]:
+        if isinstance(v, dict) and isinstance(v.get("n"), int) and 0 < v["n"] < 10_000:
+            versions.append((v["n"], str(v.get("label") or "")[:80] if isinstance(v.get("label"), str) else ""))
     return {"doc": doc, "aid": aid or turn.new_aid(), "version": ver, "target": target if shown else None,
-            "open": shown, "fresh": raw.get("fresh") is True, "charts": charts,
+            "open": shown, "fresh": raw.get("fresh") is True, "charts": charts, "versions": versions,
             "variants": shown and bool(target) and raw.get("variants") == 2}  # fmt: skip
 
 
@@ -116,7 +121,7 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
     kind = doc.get("kind") or "deck"
     hint = "edit" if p is not None and p.mode != "create" else "new" if p is not None else "none"
     agent._open_artifact = (turn.describe(canvas, lang), hint)
-    if p is not None and p.mode in ("direct", "reopen"):
+    if p is not None and p.mode in ("direct", "reopen", "restore"):
         return p  # the words alone said the change (no model call needed for it)
     got = router.plan_turn(agent, words, history, attached=attached, lang=lang, deadline=time.monotonic() + 30.0)
     d = got.decision
@@ -438,6 +443,15 @@ def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
     t0 = time.monotonic()
     doc, done, failed = patch.apply_all(p.base, p.ops or [])
     said = p.said
+    if not any(o.get("op") == "illustrate" for o in p.ops or []) and turn.same_doc(p.base, doc):
+        # « thème Nuit » on a deck already in Nuit: no version identical to the one shown
+        name = turn.NAMES.get(p.kind, turn.NAMES["doc"])[turn._lang2(lang)]
+        run = Run(lang=lang, answer=turn.NOTHING_TO_DO[turn._lang2(lang)].format(name=name[:1].upper() + name[1:])
+                  if done else _t(lang, "Je n'ai rien pu changer : ", "Nothing changed: ") + "; ".join(failed),
+                  stop_reason="answer")  # fmt: skip
+        run.report = meter.report([], wall_seconds=time.monotonic() - t0, tool_calls=0, bytes_fetched=0,
+                                  measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
+        return run
     if any(o.get("op") == "illustrate" for o in p.ops or []):
         said, added = illustrate_asked(ctx, p, doc, mode, agent, lang)
         if not added:  # nothing found: the deliverable stays as it was, no new version
@@ -455,6 +469,27 @@ def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
     run.report = meter.report([], wall_seconds=time.monotonic() - t0, tool_calls=0, bytes_fetched=0,
                               measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
     run.canvas = {"aid": p.aid, "version": p.version + 1, "doc": doc}
+    return run
+
+
+def emit_restore(ctx, p: turn.Plan) -> None:
+    """The browser makes the named version the newest one (it holds every version; the server never had them)."""
+    to = (p.ops or [{}])[0].get("to")
+    ctx.emit({"type": "canvas", "phase": "restore", "aid": p.aid, "kind": p.kind, "to": to, "label": p.label})
+
+
+def run_restore(p: turn.Plan, ctx, agent, lang: str):
+    """« Annule », « reviens à la v2 »: that version becomes the newest one, named in the answer. No model call."""
+    from birds.harness import meter
+    from birds.harness.agent import Run
+
+    t0 = time.monotonic()
+    emit_restore(ctx, p)
+    run = Run(lang=lang, answer=p.said, stop_reason="answer")
+    run.report = meter.report([], wall_seconds=time.monotonic() - t0, tool_calls=0, bytes_fetched=0,
+                              measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
+    # the browser numbers the copy after its newest version (the one shown may be an older one)
+    run.canvas = {"aid": p.aid, "version": (p.ops or [{}])[0].get("next") or p.version + 1, "doc": {}}
     return run
 
 
@@ -489,6 +524,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         return run_direct(p, ctx, agent, lang, mode)
     if p.mode == "reopen":
         return run_reopen(p, ctx, agent, lang)
+    if p.mode == "restore":
+        return run_restore(p, ctx, agent, lang)
     if not single and progressive_for(p, attached):
         run = run_progressive(agent, p, request, ctx, words=words, lang=lang, mode=mode, history=history)
         if run is not None:
@@ -625,6 +662,18 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         waiting = blanked = 0
     if kind == "code":
         tidy_code(p, doc, lang, repairs)
+    change = label = ""
+    if p.mode == "patch" and kind in ("deck", "doc"):
+        settled_doc = turn.settle_patch(p, doc, words, lang)
+        if settled_doc is None:  # the operations left it as it was: no « new version » identical to the base
+            if stream.doc is not None:
+                emit_doc(ctx, p, None, "abort", lang)
+            name = turn.NAMES.get(kind, turn.NAMES["doc"])[turn._lang2(lang)]
+            run.answer = turn.UNCHANGED[turn._lang2(lang)].format(name=name)
+            repairs.append("patch left the document unchanged: no version")
+            run.stop_reason = "answer"
+            return run
+        change, label = settled_doc
     illustrate(ctx, p, doc, mode, agent, lang)
     changes = code_changes(p, doc)
     if changes == []:  # the model rewrote the files exactly as they were: no new version
@@ -633,13 +682,13 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         run.answer = _t(lang, "Le code est resté identique : précisez le changement voulu (fichier, élément, effet).",
                         "The code stayed the same: say what to change (file, element, effect).")  # fmt: skip
         return run
-    emit_doc(ctx, p, doc, "final", lang, label=_t(lang, "Création", "Created") if p.mode == "create" else words[:80],
-             changes=changes)  # fmt: skip
+    emit_doc(ctx, p, doc, "final", lang, label=_t(lang, "Création", "Created") if p.mode == "create"
+             else (label or words[:80]), changes=changes)  # fmt: skip
     version = (p.version + 1) if p.mode != "create" else 1
     run.answer = turn.chat_text("code" if p.kind == "diagram" else kind, doc, lang, before, after,
                                 cut=run.stop_reason == "length" and settled is None,
                                 verb="create" if p.mode == "create" else "patch",
-                                version=version, changes=changes)  # fmt: skip
+                                version=version, changes=changes, change=change)  # fmt: skip
     if p.mode == "create" and (run.grounding or {}).get("status") in ("none", "unavailable"):
         run.answer += _research_line({"research": run.grounding}, lang)  # the harness says it, not the model
     if settled is not None and settled[1]:
@@ -970,8 +1019,12 @@ def finish_variants(ctx, p: turn.Plan, run, text: str, words: str, lang: str, re
                         f"I could not rework the section \"{title}\": please rephrase.")  # fmt: skip
         return run
     doc = patch.apply_all(p.base, [{"op": "replace", "id": p.target, "block": found[0]}])[0]
-    emit_doc(ctx, p, doc, "final", lang, label=words[:80])
-    run.answer = turn.chat_text("doc", doc, lang, verb="patch", version=p.version + 1)
+    settled = turn.settle_patch(p, doc, words, lang)
+    if settled is None:
+        run.answer = turn.UNCHANGED[turn._lang2(lang)].format(name=turn.NAMES["doc"][turn._lang2(lang)])
+        return run
+    emit_doc(ctx, p, doc, "final", lang, label=settled[1] or words[:80])
+    run.answer = turn.chat_text("doc", doc, lang, verb="patch", version=p.version + 1, change=settled[0])
     run.stop_reason = "answer"
     run.canvas = {"aid": p.aid, "version": p.version + 1, "doc": doc, "repairs": repairs, "raw": text[:8000]}
     return run
@@ -1259,8 +1312,8 @@ def make_router(settings, guard_request, check_access, resolve_mode, fetch_clien
         mode = resolve_mode(request)
         mid = body.mid or "w1"
         if mode == "demo":
-            m = images.generated(body.query + "|" + "|".join(body.exclude), mid.replace("w", "g", 1), body.theme,
-                                 body.lang)  # fmt: skip
+            m = images.generated(body.query, mid.replace("w", "g", 1), body.theme, body.lang,
+                                 seed="|".join(body.exclude))  # the label stays the query (no stray « | »)
         else:
             from birds.harness import Config
             from birds.harness import office_media as om

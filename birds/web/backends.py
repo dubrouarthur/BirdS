@@ -714,12 +714,17 @@ class DemoBackend:
         live turn, after the answer, picked from what the answer is (a draft, a deck, a question, a text)."""
         seen: list[dict] = []
         made: list[str] = []  # the canvas kinds this turn made (deck, doc)
+        docs: list[dict] = []  # the version this turn showed: the next steps fit it (never a slide that is gone)
         emit = ctx.emit
 
         def watch(event: dict) -> None:
             if event.get("type") == "answer":
                 seen.append(event)
             elif event.get("type") == "canvas" and event.get("phase") == "final":
+                made.append(str(event.get("kind") or ""))
+                if isinstance(event.get("doc"), dict):
+                    docs.append(event["doc"])
+            elif event.get("type") == "canvas" and event.get("phase") == "restore":
                 made.append(str(event.get("kind") or ""))
             emit(event)
 
@@ -737,7 +742,12 @@ class DemoBackend:
                 from birds.harness import nextsteps
 
                 lang = "en" if request.lang == "en" else "fr"
-                items = seen[-1]["demo_next"] if kind == "own" else nextsteps.demo(kind, lang)
+                cv = getattr(request, "canvas", None)
+                shown = docs[-1] if docs else (cv.get("doc") if isinstance(cv, dict) else None)
+                words = next((str(m.get("content") or "") for m in reversed(request.messages)
+                              if m.get("role") == "user"), "")  # fmt: skip
+                items = seen[-1]["demo_next"] if kind == "own" else (
+                    nextsteps.demo(kind, lang, shown, words) if kind in ("deck", "doc") else nextsteps.demo(kind, lang))
                 ctx.emit({"type": "suggestions", "items": items, "source": "demo"})
 
     def _run(self, request: ChatRequest, ctx: RunContext) -> None:

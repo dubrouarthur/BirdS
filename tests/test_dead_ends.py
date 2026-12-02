@@ -56,7 +56,7 @@ def test_direct_theme_names_the_version_after_the_theme():
     p = turn.plan("Passe la présentation en thème Nuit", canvas, "fr")
     assert p.mode == "direct" and p.said == "Thème appliqué : Nuit." and p.label == "Thème Nuit"
     p = turn.plan("delete slide 3", canvas, "en")
-    assert p.label == ""
+    assert p.label == "Slide 3 “Outils” removed"  # named, short (the answer keeps the full sentence: review 02/12/2026)
 
 
 # ---- 2. « Voici le graphique : » over a correct table: NO_CHART threw the table away, the harness could not draw it

@@ -21,6 +21,8 @@ export const CANVAS_STRINGS = {
     "cv.version": "Version",
     "cv.version.n": "v{n}",
     "cv.version.label": "v{n} · {label}",
+    "cv.version.writing": "v1 · en cours…",
+    "cv.version.shown": "Version {n} affichée",
     "cv.theme": "Thème",
     "cv.theme.corporate": "Bleu Bird",
     "cv.theme.modern": "Moderne",
@@ -201,6 +203,7 @@ export const CANVAS_STRINGS = {
     "cv.empty": "Rien à afficher pour l'instant.",
     "cv.credit": "Crédit",
     "cv.source": "source",
+    "cv.chart.source": "Source : {s}",
     "cv.lost.note":
       "Les images ne sont gardées que pendant la session : relancez la recherche pour les retrouver.",
     "cv.print.title": "Impression",
@@ -275,6 +278,8 @@ export const CANVAS_STRINGS = {
     "cv.version": "Version",
     "cv.version.n": "v{n}",
     "cv.version.label": "v{n} · {label}",
+    "cv.version.writing": "v1 · writing…",
+    "cv.version.shown": "Version {n} shown",
     "cv.theme": "Theme",
     "cv.theme.corporate": "Bird blue",
     "cv.theme.modern": "Modern",
@@ -453,6 +458,7 @@ export const CANVAS_STRINGS = {
     "cv.empty": "Nothing to show yet.",
     "cv.credit": "Credit",
     "cv.source": "source",
+    "cv.chart.source": "Source: {s}",
     "cv.lost.note":
       "Pictures are kept for the session only: search again to get them back.",
     "cv.print.title": "Print",

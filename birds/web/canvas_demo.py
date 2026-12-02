@@ -493,7 +493,7 @@ def scripted(p: turn.Plan, words: str, lang: str) -> str:
                 return f"```{f['lang']} {f['name']}\n{text}\n```"
         return code_step(files, words)
     if re.search(r"\b(?:trois|3|three)\s+blocs?\b|\b(?:3|three)\s+(?:visual\s+)?blocks?\b", words, re.I):
-        return in_blocks(base, p.target)
+        return in_blocks(base, p.target, lg)
     if re.search(r"\b(?:chiffres?[\s-]cl[ée]s|key\s+figures?)\b", words, re.I):
         title = "Chiffres clés (exemple)" if lg == "fr" else "Key figures (example)"
         return f"@add\n# {title}\n::: kpi\n" + "\n".join(KPI[lg]) + "\n:::\n"
@@ -609,24 +609,32 @@ def section_step(files: dict, words: str) -> str:
             f"  <p>{body}</p>\n</section>\n{line}\n>>>>>>> REPLACE\n```\n")  # fmt: skip
 
 
-def in_blocks(base: dict, target: str | None = None) -> str:
+def _three(b: dict) -> dict | None:
+    return next((x for x in b.get("parts") or [] if x["t"] == "list"
+                 and len([i for i in x["items"] if i.strip() and not i.startswith("  ")]) >= 3), None)  # fmt: skip
+
+
+def in_blocks(base: dict, target: str | None = None, lang: str = "fr") -> str:
     """« Structure en trois blocs visuels »: the first slide made of a plain list (or the targeted one) becomes
-    three cards, from its own points (nothing is added)."""
+    three cards, from its own points (nothing is added; each card says it waits for its text). With a target (✦ on
+    a slide) only that slide is written, never the whole deck again; a slide without a list of three points: ''
+    (the scripted limit text)."""
     out = dsl.clone(base)
     blocks = out.get("blocks") or []
-    pick = [b for b in blocks if b.get("id") == target] if target else []
-    pick = pick or [
-        b for b in blocks[1:] if any(x["t"] == "list" and len(x["items"]) >= 3 for x in b.get("parts") or [])
-    ]
+    if target:
+        pick = [b for b in blocks if b.get("id") == target and _three(b)]
+    else:
+        pick = [b for b in blocks[1:] if _three(b)]
     if not pick:
         return ""
     b = pick[0]
-    lst = next(x for x in b["parts"] if x["t"] == "list")
+    lst = _three(b)
     items = [i.strip() for i in lst["items"] if i.strip() and not i.startswith("  ")][:3]
-    b["parts"] = [{"t": "cards", "items": [{"title": i, "text": ""} for i in items]}] + [
+    wait = "À détailler : demandez-le à Bird ou écrivez-le ici." if lang != "en" else "To detail: ask Bird or type it here."
+    b["parts"] = [{"t": "cards", "items": [{"title": i, "text": wait} for i in items]}] + [
         x for x in b["parts"] if x is not lst and x["t"] != "image"]  # fmt: skip
     b.pop("layout", None)
-    return dsl.to_dsl(out, ids=True)
+    return dsl.block_dsl(b, ids=True) if target else dsl.to_dsl(out, ids=True)
 
 
 def variants_text(b: dict, lg: str) -> str:
@@ -679,9 +687,21 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
         emit_reopen(ctx, p)
         demo_run.finish(p.said)
         return
+    if p.mode == "restore":
+        from birds.web.canvas_web import emit_restore
+
+        emit_restore(ctx, p)
+        _ref(demo_run, p, {}, (p.ops or [{}])[0].get("next") or p.version + 1)
+        demo_run.finish(p.said)
+        return
     if p.mode == "direct":
         doc, done, failed = patch.apply_all(p.base, p.ops or [])
         said = p.said
+        if not any(o.get("op") == "illustrate" for o in p.ops or []) and turn.same_doc(p.base, doc):
+            name = turn.NAMES.get(p.kind, turn.NAMES["doc"])[lg]
+            demo_run.finish(turn.NOTHING_TO_DO[lg].format(name=name[:1].upper() + name[1:]) if done
+                            else limit_text(p, lg))  # fmt: skip
+            return
         if any(o.get("op") == "illustrate" for o in p.ops or []):
             from birds.web.canvas_web import illustrate_asked
 
@@ -730,16 +750,26 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
 
     doc.get("code", {}).pop("open", None)
     changes = code_changes(p, doc)
+    change = label = ""
+    if p.mode == "patch" and kind in ("deck", "doc"):
+        settled = turn.settle_patch(p, doc, words, lang)
+        if settled is None:  # identical to its base: no version, said plainly
+            emit_doc(ctx, p, None, "abort", lang)
+            name = turn.NAMES.get(kind, turn.NAMES["doc"])[lg]
+            demo_run.finish(turn.UNCHANGED[lg].format(name=name))
+            return
+        change, label = settled
     if changes == []:
         emit_doc(ctx, p, None, "abort", lang)
         demo_run.finish(limit_text(p, lg))
         return
-    emit_doc(ctx, p, doc, "final", lang, label="Création" if p.mode == "create" else words[:80], changes=changes)
+    emit_doc(ctx, p, doc, "final", lang, label="Création" if p.mode == "create" else (label or words[:80]),
+             changes=changes)  # fmt: skip
     version = 1 if p.mode == "create" else p.version + 1
     _ref(demo_run, p, doc, version)
     said = turn.chat_text("code" if p.kind == "diagram" else kind, doc, lang,
                           verb="create" if p.mode == "create" else "patch", version=version,
-                          changes=changes)  # fmt: skip
+                          changes=changes, change=change)  # fmt: skip
     if p.kit is not None and p.mode == "create":
         from birds.canvas import codekit
 
