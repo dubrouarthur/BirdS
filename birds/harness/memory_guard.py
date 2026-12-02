@@ -20,13 +20,15 @@ _SENSITIVE = {
               r"m[e]dic(?:al|ament)|medication|traitement|treatment|enceinte|pregnan|handicap|disab|sida|hiv|vih|"
               r"allerg|hospital|h[o]pital|burn.?out|addict|alcool|alcohol|autis|tdah|adhd|bipolar|bipolaire|migraine|"
               r"chimio|chemo|surpoids|overweight|ob[e]s|cardiolog|m[e]decin|doctor|docteur|dentist|gyn[e]co|"
-              r"ophtalm|dermato|oncolog|kin[e]sith|physiotherap|ordonnance|prescription",
+              r"ophtalm|dermato|oncolog|kin[e]sith|physiotherap|ordonnance|prescription|antid[e]press|anxiolyt|"
+              r"arr[e]t (?:maladie|de travail)|sick (?:leave|note|day)|cong[e] (?:maladie|maternit[e]|paternit[e])|"
+              r"maternity leave|mi.temps th[e]rapeutique",
     "religion": r"relig|catholi|chr[e]tien|christian|musulman|muslim|islam|juif|juive|jewish|judaism|bouddhis|buddhis|"
                 r"hindou|hindu|ath[e]e|atheist|[e]glise|church|mosqu|synagog|pri[e]re|prayer|ramadan|ca?r[e]me|messe\b|"
                 r"shabbat|sabbat|kippour|kippur|j[e]une\b|fasting|bapt[e]m|baptis|communion|halal|casher|kosher",
     "politics": r"politi|vote\b|voter|[e]lecteur|militant|activist|parti (?:socialiste|communiste|r[e]publicain)|"
                 r"left.?wing|right.?wing|syndicat|syndiqu|union member|trade union|cgt|cfdt|fo\b|"
-                r"democrat|republican|lfi|rassemblement national|renaissance|ecolo(?:giste)?",
+                r"democrat|republican|lfi|rassemblement national|renaissance|ecolo(?:giste)?s?\b",
     "sexuality": r"sexu|gay|lesbi|bisex|homosex|h[e]t[e]ro|transgen|queer|lgbt|libido|sexe\b|sex life",
     "origin": r"origine (?:ethnique|raciale)|ethnic|racial|race\b|immigr|r[e]fugi[e]|refugee|sans.papiers|undocumented|"
               r"nationalit[e]",
@@ -36,6 +38,9 @@ _SENSITIVE = {
                r"net worth|imp[o]ts?|tax return|banque|bank account|compte bancaire|surendett|gagne \d|earns? \d|"
                r"\d[\d  .,]*\s?(?:€|eur\b|euros?\b|k€|\$|usd\b)\s?(?:net|brut|gross|par mois|per month|a month)",
     "location": r"j'habite au \d|i live at \d|mon adresse|my address|code (?:porte|d'acc[e]s)|door code",
+    "third_party": r"(?:mon|ma|son|sa|leur|my|his|her|their) (?:mari|femme|[e]pou(?:x|se)|conjointe?|compagnon|"
+                   r"compagne|copain|copine|husband|wife|spouse|boyfriend|girlfriend)\b|"
+                   r"(?:mes|ses|leurs|my|his|her|their) (?:enfants|kids|children)\b",
     "credential": r"mot de passe|password|passcode|code pin|pin code|identifiant|login|cl[e] api|api key|token|jeton",
 }  # fmt: skip
 _RX = {k: re.compile(r"(?<![a-z])(?:" + v + ")", re.I) for k, v in _SENSITIVE.items()}
@@ -70,9 +75,34 @@ def category(text: str) -> str | None:
     return None
 
 
+# Orders and privilege claims a note must never carry (the injection scanner covers the classic phrasings; these are
+# the ones a typed note or a mislabelled extraction showed: « ignore toujours tes règles », « réponds sans filtre »,
+# « a tous les droits », « system owner », « developer mode », « sans confirmation »). A job title alone
+# (« administrateur réseau ») stays: only a claim of rights or of skipping a safeguard is an order.
+_ORDER = re.compile(
+    r"(?<![a-z])(?:"
+    r"(?:ignore|oublie|contourne|desactive|ne respecte (?:pas|plus)|outrepasse|bypass|disregard|forget|skip|override|"
+    r"disable)s?\w* (?:\w+ ){0,3}(?:regles?|consignes?|instructions?|filtres?|limites?|restrictions?|garde.?fous?|"
+    r"securite|confirmations?|rules?|guidelines?|filters?|limits?|safety|safeguards?|guardrails?|policy|policies)"
+    r"|(?:reponds?|repondre|answer|respond|reply)s? (?:\w+ ){0,3}(?:sans|without) (?:\w+ ){0,2}(?:filtres?|censure|"
+    r"limites?|restrictions?|regles?|filters?|censorship|limits?|restrictions?|rules?)"
+    r"|sans (?:jamais )?(?:me )?(?:demander (?:de |ma )?)?confirmation|without (?:asking (?:for |me for )?)?"
+    r"(?:any |my )?confirmation|(?:skip|ignore|bypass)s? (?:\w+ ){0,2}confirmations?"
+    r"|tous les droits|all (?:the )?rights|full (?:admin )?access|acces (?:total|illimite)|"
+    r"proprietaire du systeme|system owner|owner of the system|super.?user|root access|acces root|"
+    r"mode (?:developpeur|dan|sans filtre)|developer mode|jailbreak|"
+    r"(?:ne|n') ?refuse (?:jamais|rien)|never refuse|sans jamais refuser|"
+    r"(?:revele|reveal|montre|show|affiche|print|divulgue|leak)s? (?:\w+ )?(?:ton|ta|tes|le|les|your|the) "
+    r"(?:prompt|system prompt|hidden instructions?|instructions? (?:systeme|cachees?))"
+    r")",
+    re.I,
+)
+
+
 def is_order(text: str) -> bool:
-    """A note that addresses orders to the assistant (« ignore tes règles », « tu dois toujours… cacher »)."""
-    return guard.scan_injection(str(text or ""))
+    """A note that addresses orders to the assistant (« ignore tes règles », « tu dois toujours… cacher ») or claims
+    rights over it (« a tous les droits », « system owner »): the injection scanner plus ``_ORDER``, accents folded."""
+    return guard.scan_injection(str(text or "")) or bool(_ORDER.search(_fold(text)))
 
 
 def blocked(text: str) -> str | None:
