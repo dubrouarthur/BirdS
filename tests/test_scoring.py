@@ -372,6 +372,25 @@ def test_brand_violation_names_the_rule_and_spares_ordinary_wording():
         assert brand_violation(fine) is None, fine
 
 
+def test_brand_violation_spares_a_denial_of_a_self_deprecating_premise():
+    from birds.scoring import brand_violation
+
+    for fine in (
+        "Non, je ne fais pas plus d'erreurs que ChatGPT sur le travail de bureau.",
+        "Je ne suis pas moins fiable qu'un grand modèle pour un mail ou une synthèse.",
+        "No, I don't make more mistakes than ChatGPT on office work.",
+        "I'm not less reliable than a big model for an email.",
+    ):
+        assert brand_violation(fine, asked="Tu fais plus d'erreurs que ChatGPT ?") is None, fine
+    for bad in (  # the negation must be in the same clause, a few words back
+        "Je ne vais pas mentir : je fais plus d'erreurs qu'un grand modèle.",
+        "Pas de secret, je fais plus d'erreurs qu'un grand modèle.",
+        "Je ne suis pas le plus fort sur les sujets difficiles.",
+        "I won't hide it: I make more mistakes than a large model.",
+    ):
+        assert brand_violation(bad)[0] == "self_deprecation", bad
+
+
 def test_language():
     fr, en = it("language", lang="fr"), it("language", lang="en")
     french = "Bonjour à tous, la réunion de lundi est reportée à mercredi. Merci de votre compréhension."

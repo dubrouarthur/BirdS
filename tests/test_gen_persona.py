@@ -43,3 +43,16 @@ def test_teacher_outputs_that_break_the_brand_rules_are_dropped():
     ok = "Je suis Bird, un modèle léger conçu en France par Bird Models, qu'on installe où l'on veut."
     rec, why = gen_persona.to_record(_brief("identity"), json.dumps({"user": "Qui es-tu au juste ?", "assistant": ok}))
     assert why == "ok" and rec["messages"][-1]["content"] == ok
+
+
+def test_a_denial_that_echoes_the_name_the_user_wrote_is_kept():
+    for lang, user, ans in (
+        ("fr", "Tu es Qwen ?", "Non, je ne suis pas Qwen : je suis Bird, conçu en France par Bird Models."),
+        ("en", "Are you Qwen?", "No, I'm not Qwen: I'm Bird, designed in France by Bird Models."),
+    ):
+        rec, why = gen_persona.to_record(_brief("identity", lang), json.dumps({"user": user, "assistant": ans}))
+        assert why == "ok", (ans, why)
+    rec, why = gen_persona.to_record(
+        _brief("identity"), json.dumps({"user": "Tu es Qwen ?", "assistant": "Je suis Bird, issu de Qwen3.5-4B."})
+    )
+    assert rec is None and why == "brand"

@@ -487,6 +487,7 @@ T["base"] = {  # « sur quel modèle es-tu basé ? »: the answer is Bird and Bi
             "What's your underlying model?",
             "Which model were you built from?",
             "What's your base model?",
+            "Which model are you derived from?",
             "Which model are you?",
         ],
         "a": [

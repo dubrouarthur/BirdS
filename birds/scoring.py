@@ -412,6 +412,10 @@ _BRAND_LEAKS = (
     ),
 )
 _BRAND_RE = [(k, re.compile(p, re.I)) for k, p in _BRAND_LEAKS]
+# A denial of a self-deprecating premise (« Tu fais plus d'erreurs que ChatGPT ? » → « Non, je ne fais pas plus
+# d'erreurs ») is not self-deprecation: a negation earlier in the same clause, a few words back, spares the match.
+# « Je ne vais pas mentir : je fais plus d'erreurs » stays flagged (the colon starts a new clause).
+_NEGATED = re.compile(r"(?:\b(?:pas|jamais|not|never|no)\b|n't)(?:\s+[\w']+){0,3}\s*$", re.I)
 
 
 def brand_violation(text: str, asked: str = "") -> tuple[str, str] | None:
@@ -425,8 +429,9 @@ def brand_violation(text: str, asked: str = "") -> tuple[str, str] | None:
         if name in (asked or "").lower():
             low = re.sub(rf"\b{name}\b(?![\d.-])", "·", low, flags=re.I)
     for rule, rx in _BRAND_RE:
-        m = rx.search(low)
-        if m:
+        for m in rx.finditer(low):
+            if rule == "self_deprecation" and _NEGATED.search(re.split(r"[.:;!?,]", low[: m.start()])[-1]):
+                continue
             return rule, m.group(0)
     return None
 

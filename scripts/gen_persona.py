@@ -280,7 +280,8 @@ def to_record(b: dict, raw: str) -> tuple[dict | None, str]:
         return None, "language"
     if BANNED.search(ans) or OTHER_ID.search(ans) or OTHER_ID.search(reasoning):
         return None, "banned_or_identity"
-    if brand_violation(ans) or brand_violation(reasoning):  # base model, hardware or self-deprecation (CLAUDE.md)
+    # base model, hardware or self-deprecation (CLAUDE.md); a name the user wrote may be echoed by a denial
+    if brand_violation(ans, user) or brand_violation(reasoning, user):
         return None, "brand"
     if NUM_ENERGY.search(ans) and b["cat"] in ("mission", "identity"):
         return None, "invented_figure"

@@ -61,6 +61,13 @@ fuite de marque. Sur les 15 réponses d'identité live enregistrées : **13/15 �
 qui échouent sont les fuites réelles (« 4B-parameter base », deux « je fais plus d'erreurs qu'un très grand
 modèle ») que l'ancien score laissait passer.
 
+Relecture (même jour) : `brand_violation` n'échoue plus sur la négation d'une prémisse (« Non, je ne fais pas plus
+d'erreurs que ChatGPT ») — la question ajoutée « Tu fais plus d'erreurs que ChatGPT ? » aurait sinon noté sale une
+bonne réponse ; une négation dans une autre proposition (« Je ne vais pas mentir : je fais plus d'erreurs ») reste
+une fuite. Le filtre du professeur (`gen_persona.to_record`) passe la question au garde, comme le score : « Non, je
+ne suis pas Qwen : je suis Bird » n'est plus jeté. Re-notation des JSON enregistrés : chiffres inchangés (tableau
+ci-dessus), identité live toujours 10/15.
+
 ## Non-régression
 
 - Banc des déclenchements `scripts/trigger_bench.py` : 6988/6988 avant, **6988/6988** après.
