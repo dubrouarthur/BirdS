@@ -120,6 +120,20 @@ def _agg(xs: list, agg: str) -> float | None:
     raise QueryError(f"unknown aggregate '{agg}'")
 
 
+def _ordinal(f: Frame, by: str | None) -> bool:
+    """A category whose values are periods or a sequence (« T1 … T4 », « S1, S2 », month names): with no sort
+    asked, its groups keep the file's order (T1, T2, T3, T4), never a ranking by value that reads as a broken axis."""
+    if not by:
+        return False
+    from birds.harness.tools.chart import label_shape
+
+    c = f.col(by)
+    if c.type != "category":
+        return False
+    seen = list(dict.fromkeys(str(v) for v in c.values if v is not None))
+    return 2 <= len(seen) <= 60 and label_shape(seen) in ("period", "time")
+
+
 def _label_of(v, c: Column, grain: str, lang: str) -> tuple[object, str]:
     """(sort key, label) of one group."""
     if isinstance(v, dt.datetime):
@@ -218,7 +232,7 @@ def normalize(f: Frame, q: dict) -> dict:
     sort = q.get("sort")
     if sort not in (None, "desc", "asc", "natural"):
         raise QueryError("sort must be desc, asc or natural")
-    out["sort"] = sort or ("natural" if out.get("period") else "desc")
+    out["sort"] = sort or ("natural" if out.get("period") or _ordinal(f, out.get("by")) else "desc")
     if q.get("top") is not None:
         try:
             top = int(q["top"])

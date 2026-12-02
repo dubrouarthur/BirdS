@@ -287,6 +287,20 @@ def test_suggestions_are_computed(frame):
     json.dumps(s)
 
 
+
+def test_periods_keep_their_order_and_categories_rank():
+    """« T1 … T4 » read in order on vertical bars (a ranking T4, T2, T3, T1 looks like a broken time axis);
+    plain categories stay ranked by value."""
+    q = frame_of(read_text_table("Trimestre;Ventes (k€)\nT1;120\nT2;150\nT3;135\nT4;190\n", "v.csv"))
+    by = next(x for x in suggestions(q, "fr") if x["id"] == "by")
+    assert by["query"]["sort"] == "natural" and by["chart"]["labels"] == ["T1", "T2", "T3", "T4"]
+    assert by["chart"]["type"] == "bar"
+    r = frame_of(read_text_table("Région;CA\nNord;12\nSud;30\nEst;20\n", "r.csv"))
+    by = next(x for x in suggestions(r, "fr") if x["id"] == "by")
+    assert by["query"]["sort"] == "desc" and by["chart"]["labels"] == ["Sud", "Est", "Nord"]
+    assert run_query(r, {"op": "aggregate", "measure": "CA", "agg": "sum", "by": "Région", "sort": "asc"})["rows"][0][0] == "Nord"
+
+
 # ---------------------------------------------------------------- number check of answers
 
 

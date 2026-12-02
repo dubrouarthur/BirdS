@@ -57,8 +57,8 @@ def suggestions(f: Frame, lang: str = "fr", limit: int = 5, source_label: str = 
     if m and dims:
         d = dims[0]
         label = f"Total by {_short(d.name).lower()}" if en else f"Total par {_short(d.name).lower()}"
-        out.append(("by", label, "bar", {"op": "aggregate", "measure": m.name, "agg": "sum", "by": d.name,
-                                         "sort": "desc"}))  # fmt: skip
+        # no sort given: a ranking by value, except for periods (« T1 … T4 »), kept in order (query.normalize)
+        out.append(("by", label, "bar", {"op": "aggregate", "measure": m.name, "agg": "sum", "by": d.name}))
     if m and longs:
         c = next((x for x in longs if x not in dims[:1]), longs[0])
         n = 10 if _distinct(c) > 10 else 5
