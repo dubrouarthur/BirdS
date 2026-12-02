@@ -192,20 +192,41 @@ def probe(client: CompletionsClient, lang: str) -> dict:
 # ------------------------------------------------------------------ the hosted model's state, for /api/health
 # « ready », « waking » or « down »: a cheap status call (GET /v1/models, no token) at most every MODEL_STATE_TTL_S,
 # in a thread; health never waits more than MODEL_STATE_WAIT_S for it. A first probe still running after that wait
-# reads « waking » (a ready endpoint answers /v1/models in milliseconds; a cold one holds the call while it boots):
-# never « down », which would put the opening card in front of a model that is merely starting. A live turn that fails (endpoint in error,
+# reads « probing »: nothing is known yet, so the page shows neither the waiting sheet nor the opening card and asks
+# again shortly (a ready endpoint answers /v1/models in milliseconds; a cold one holds the call while it boots, and
+# its probe then says « waking »). Never « down » before an answer. A live turn that fails (endpoint in error,
 # waking) or succeeds says so at once (``note_model_state``), so the page shows the real state without a new probe.
+# ``waking_since`` is when the current start was first seen (wall clock): the page's bar counts from it, across
+# a reload or a second tab.
 MODEL_STATE_TTL_S = 30.0
 MODEL_STATE_WAKING_TTL_S = 8.0  # while a machine starts, ask more often: the waiting sheet closes as soon as it runs
 MODEL_STATE_WAIT_S = 1.5
-_STATE: dict = {"at": -1e9, "value": None, "running": False}  # None: never probed yet
+_STATE: dict = {"at": -1e9, "value": None, "running": False, "since": None}  # None: never probed yet
 _STATE_LOCK = threading.Lock()
+
+
+def _keep(value: str, seen_at: float | None = None) -> None:
+    """Store a state (the lock held); a start keeps its first sighting, any other state ends it."""
+    if value == "waking":
+        if _STATE["value"] != "waking" or not _STATE.get("since"):
+            _STATE["since"] = seen_at if seen_at is not None else time.time()
+    else:
+        _STATE["since"] = None
+    _STATE["value"] = value
 
 
 def note_model_state(value: str) -> None:
     if value in ("ready", "waking", "down"):
         with _STATE_LOCK:
-            _STATE.update(at=time.monotonic(), value=value)
+            _keep(value)
+            _STATE["at"] = time.monotonic()
+
+
+def waking_since() -> int | None:
+    """When the current start of the hosted model was first seen (Unix seconds), or None when it is not starting."""
+    with _STATE_LOCK:
+        since = _STATE.get("since")
+        return int(since) if _STATE["value"] == "waking" and since else None
 
 
 def model_state(llm) -> str:
@@ -221,16 +242,17 @@ def model_state(llm) -> str:
         done = threading.Event()
 
         def run() -> None:
+            asked = time.time()  # a start is seen from the moment the probe was held, not from its answer
             try:
                 value = llm.status()
             except Exception:  # noqa: BLE001 - the probe reports, never breaks health; a bug is not a paused model
                 value = None
             with _STATE_LOCK:
                 if value in ("ready", "waking", "down"):
-                    _STATE.update(value=value)
+                    _keep(value, asked)
                 _STATE.update(at=time.monotonic(), running=False)
             done.set()
 
         threading.Thread(target=run, name="bird-model-state", daemon=True).start()
         done.wait(MODEL_STATE_WAIT_S)
-    return _STATE["value"] or "waking"  # not answered yet: starting, never « down »
+    return _STATE["value"] or "probing"  # not answered yet: unknown, never « down » nor a sheet on a guess

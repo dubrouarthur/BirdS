@@ -282,13 +282,15 @@ class CompletionsClient:
     """OpenAI-compatible ``/v1/completions`` with a raw prompt (vLLM, llama.cpp server, TGI, Ollama).
 
     Tolerant of engine differences: streamed or plain JSON answers, ``usage`` present or not, servers that refuse
-    ``stream_options`` or more than four stop sequences. A 503 while a scaled-to-zero endpoint wakes up is retried
-    with backoff until ``deadline``. With ``egress`` (an object with ``allowed_ports``, ``allow_domains``,
+    ``stream_options`` or more than four stop sequences. A 503 (or a gateway's 502/504) while a scaled-to-zero
+    endpoint wakes up is retried with backoff until ``deadline``. With ``egress`` (an object with ``allowed_ports``, ``allow_domains``,
     ``deny_domains``) the URL is checked by the harness egress guard before every request, the connection goes
     to the validated address (DNS pinning) and redirects are refused: use it for URLs typed by a user.
     """
 
-    WAKE_STATUS = (503,)
+    # 503 while a scaled-to-zero endpoint starts, and a gateway with no replica behind it yet (502, 504): the same
+    # calm wait as ``status()`` reads them (« waking »), never an error card for a machine that is merely starting
+    WAKE_STATUS = (502, 503, 504)
     WAKE_BACKOFF = (3.0, 5.0, 8.0, 12.0, 15.0)
     # Waiting for a sleeping endpoint stops once this share of the call's time budget is gone: a model woken at
     # 200 s of 240 left the turn 40 s for routing, tools and the answer, and it ended out of time. Past this share
@@ -553,8 +555,10 @@ class CompletionsClient:
 
         Only an explicit refusal is « down » (in error or paused, a refused token, no such route, a server error)
         or an endpoint still unreachable after ``tries`` attempts. A machine that is starting is never « down »:
-        503, a gateway that has no replica yet (502, 504) and a status call that times out (the proxy holds the
-        request while the replica boots) read « waking »; a rate limit (429) means it runs."""
+        503, a gateway that has no replica yet (502, 504) and a status call whose answer does not come in time
+        (``ReadTimeout``: connected, the proxy holds the request while the replica boots) read « waking »; a rate
+        limit (429) means it runs. A timeout before the request is even sent (connect, pool, write) says nothing
+        about a replica: it is a failed connection like ``ConnectError``, tried again, then « down »."""
         import httpx
 
         for attempt in range(max(1, tries)):
@@ -563,16 +567,14 @@ class CompletionsClient:
                 r = self.http.get(target, headers=headers, extensions=ext, timeout=httpx.Timeout(timeout))
             except EndpointError:
                 return "down"  # refused by the egress policy: nothing to wait for
-            except httpx.TimeoutException:
+            except httpx.ReadTimeout:
                 return "waking"
-            except httpx.HTTPError:
+            except httpx.HTTPError:  # ConnectError, ConnectTimeout, PoolTimeout, WriteTimeout...
                 if attempt + 1 < max(1, tries):
                     self.sleep(0.5)
                 continue
             if r.status_code < 300 or r.status_code == 429:
                 return "ready"
-            if r.status_code in (502, 504):
-                return "waking"
             kind = _http_error(r.status_code, r.text[:400]).kind
             return "waking" if kind == "waking" else "down"
         return "down"  # unreachable after every attempt

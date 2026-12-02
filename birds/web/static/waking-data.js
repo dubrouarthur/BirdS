@@ -49,3 +49,55 @@ export function wakeReduce(s, ev) {
       return s;
   }
 }
+
+export const WAKE_FIRST_POLL_MS = 1000; // the sheet's first look at the health, then every WAKE_POLL_MS
+
+/**
+ * What a health answer means for the open sheet: « ready » (say « Prêt », the message goes), « close » (the model is
+ * down: the page's paused or opening card takes over, the sheet goes), « wait » (still starting, or not known yet).
+ */
+export function wakeHealth(health) {
+  const ms = health?.model_state;
+  if (ms === "ready") return "ready";
+  if (ms === "down") return "close";
+  return "wait";
+}
+
+/** When the current start began (ms), from the server's `waking_since` (Unix s): never in the future, never older
+ *  than an hour (a stale value or another clock), else 0 (the page counts from its own first sighting). */
+export function wakeSince(health, now = Date.now()) {
+  const at = Number(health?.waking_since) * 1000;
+  if (!Number.isFinite(at) || at <= 0) return 0;
+  if (at > now) return now;
+  return now - at > 3600_000 ? 0 : at;
+}
+
+/**
+ * The game's record, kept the moment a run beats it: a sheet closed mid-run (« Prêt », « Fermer », Échap) never
+ * loses it. `read()` / `write(n)` reach the storage. start() at each new run; score(n) on every point; over(n) says
+ * whether the run set a new record (beating an earlier one, not the very first score).
+ */
+export function bestKeeper(read, write) {
+  let best = Math.max(0, Number(read()) || 0);
+  let before = best;
+  const score = (n) => {
+    if (n > best) {
+      best = n;
+      write(n);
+    }
+    return best;
+  };
+  return {
+    start() {
+      before = best = Math.max(best, Number(read()) || 0);
+    },
+    score,
+    over(n) {
+      score(n);
+      return n > before && before > 0;
+    },
+    get best() {
+      return best;
+    },
+  };
+}

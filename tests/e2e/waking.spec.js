@@ -9,7 +9,10 @@
 // the sheet again with « Votre message est gardé »; the bar moves (aria-valuenow); Space starts the game (the score
 // moves); the turn that ran out of time waits (queued) and goes on its own once the health says ready (« Prêt », the
 // sheet closes, the answer is drawn); a message in flight while the machine starts: « Prêt » on the first words. No
-// CSP or script error, no third party, no horizontal scroll. Screenshots: look at them.
+// CSP or script error, no third party, no horizontal scroll. Also: the record survives « Fermer » mid-run; at
+// 360 × 640 (touch) the whole sheet fits, « Fermer » included, the hint says « Touchez » and the « visit » sheet asks
+// to close it to write; a model gone « down » while it is open closes it for the paused card.
+// Screenshots: look at them.
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
 const path = require("path");
@@ -19,8 +22,8 @@ const ROOT = path.resolve(__dirname, "..", "..");
 const PY = process.env.PYTHON || path.join(ROOT, ".venv", "bin", "python");
 const OUT = process.env.SHOTS || path.join(__dirname, "shots");
 const ONLY = process.env.ONLY || "";
-const FAKE = 8412;
-const PORT = 9612;
+const FAKE = Number(process.env.FAKE_PORT) || 8412;
+const PORT = Number(process.env.PORT) || 9612;
 const URL = `http://127.0.0.1:${PORT}/`;
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -68,6 +71,7 @@ async function newPage(browser, cfg, problems, health) {
     deviceScaleFactor: 2,
     locale: "fr-FR",
     timezoneId: "Europe/Paris",
+    ...(cfg.touch ? { hasTouch: true, isMobile: true } : {}),
   });
   const page = await ctx.newPage();
   await page.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ lang: "fr", welcomed: true })));
@@ -76,6 +80,7 @@ async function newPage(browser, cfg, problems, health) {
     const r = await route.fetch();
     const j = await r.json();
     if (health.waking) j.model_state = "waking";
+    if (health.state) j.model_state = health.state;
     await route.fulfill({ response: r, json: j });
   });
   page.on("request", (r) => {
@@ -137,8 +142,10 @@ async function queued(browser, cfg) {
   check(/Score [1-9]/.test(score), `${cfg.name}: Space starts the game (${score})`);
   await page.screenshot({ path: path.join(OUT, `waking-game-${cfg.name}.png`) });
   await noHScroll(page, cfg.name);
-  // « Fermer »: the composer gets the focus back
+  // « Fermer » mid-run: the record is kept, the composer gets the focus back
   await s.locator('[data-act="wake-close"]').click();
+  const best = await page.evaluate(() => Number(localStorage.getItem("bird.wake.best")) || 0);
+  check(best > 0, `${cfg.name}: closed mid-run, the record is kept (${best})`);
   await s.waitFor({ state: "detached", timeout: 3000 });
   check(await page.evaluate(() => document.activeElement?.id === "composer-input"), `${cfg.name}: closed, the composer has the focus`);
   // a message while it starts: the sheet again, « gardé »
@@ -186,6 +193,65 @@ async function inflight(browser, cfg) {
   await ctx.close();
 }
 
+/** A small phone (360 × 640, touch): the whole sheet fits, « Fermer » included; « Touchez »; close to write. */
+async function smallPhone(browser, colorScheme) {
+  const problems = [];
+  const health = { waking: true };
+  const cfg = { name: `phone640-${colorScheme}`, width: 360, height: 640, colorScheme, touch: true };
+  const { ctx, page } = await newPage(browser, cfg, problems, health);
+  await page.goto(URL);
+  const s = sheet(page);
+  await s.waitFor({ state: "visible", timeout: 15000 });
+  await sleep(600);
+  const box = await s.locator('[data-act="wake-close"]').boundingBox();
+  check(box && box.y >= 0 && box.y + box.height <= 640 && box.x + box.width <= 360, `${cfg.name}: « Fermer » is on screen (${JSON.stringify(box)})`);
+  const scrolls = await s.evaluate((d) => d.scrollHeight - d.clientHeight);
+  check(scrolls <= 0, `${cfg.name}: the sheet fits without scrolling (${scrolls} px over)`);
+  const text = await s.innerText();
+  check(/Touchez pour battre des ailes/.test(text), `${cfg.name}: the touch hint`);
+  check(/Fermez cette fenêtre pour écrire votre message/.test(text) && !/déjà écrire/.test(text), `${cfg.name}: close it to write`);
+  await page.screenshot({ path: path.join(OUT, `waking-open-${cfg.name}.png`) });
+  // a tap plays; a first flap lives well past the first seconds
+  await s.locator("canvas.wk-canvas").tap();
+  await sleep(2200);
+  check(!/Touché/.test(await s.locator(".wk-hint").innerText()), `${cfg.name}: a single first tap survives 2 s`);
+  await page.screenshot({ path: path.join(OUT, `waking-game-${cfg.name}.png`) });
+  // no more taps: the first smokestack ends the run, « Touché » on the scene and under it
+  await page.waitForFunction(() => /Touché/.test(document.querySelector(".wk-hint")?.innerText || ""), null, { timeout: 12000 });
+  check(/Touchez pour rejouer/.test(await s.locator(".wk-hint").innerText()), `${cfg.name}: game over, « Touchez pour rejouer »`);
+  await sleep(500);
+  await page.screenshot({ path: path.join(OUT, `waking-over-${cfg.name}.png`) });
+  const best = await page.evaluate(() => Number(localStorage.getItem("bird.wake.best")) || 0);
+  // the model is ready after a run: « Prêt » with the run's score beside it
+  health.waking = false;
+  await page.waitForFunction(() => /Prêt/.test(document.querySelector("dialog.wk-sheet")?.innerText || ""), null, { timeout: 10000 });
+  check(/Votre score\s*:\s*\d+/.test(await s.innerText()), `${cfg.name}: « Prêt » with the final score (record ${best})`);
+  await page.screenshot({ path: path.join(OUT, `waking-ready-${cfg.name}.png`) });
+  await noHScroll(page, cfg.name);
+  check(problems.length === 0, `${cfg.name}: no error ${problems.join(" | ")}`);
+  await ctx.close();
+}
+
+/** The model goes « down » while the sheet is open: the sheet closes, the paused line (or opening card) says it. */
+async function wentDown(browser) {
+  const problems = [];
+  const health = { waking: true };
+  const cfg = { name: "down", width: 1440, height: 900, colorScheme: "light" };
+  const { ctx, page } = await newPage(browser, cfg, problems, health);
+  await page.goto(URL);
+  await sheet(page).waitFor({ state: "visible", timeout: 15000 });
+  health.waking = false;
+  health.state = "down";
+  await sheet(page).waitFor({ state: "detached", timeout: 9000 });
+  const said = await page.evaluate(
+    () => !!(document.querySelector("#model-status:not([hidden])") || document.querySelector(".launch-card")),
+  );
+  check(said, "down: the sheet closed, the paused line or the opening card says it");
+  await page.screenshot({ path: path.join(OUT, "waking-down.png") });
+  check(problems.length === 0, `down: no error ${problems.join(" | ")}`);
+  await ctx.close();
+}
+
 /** Reduced motion: a still scene, « Jouer » starts a slow run. */
 async function reducedMotion(browser) {
   const problems = [];
@@ -221,6 +287,10 @@ async function reducedMotion(browser) {
     if (!ONLY || ONLY === "desk-light") {
       await inflight(browser, CONFIGS[0]);
       await reducedMotion(browser);
+      await wentDown(browser);
+    }
+    if (!ONLY || ONLY.startsWith("phone640")) {
+      for (const scheme of ["light", "dark"]) await smallPhone(browser, scheme);
     }
   } finally {
     await browser.close();

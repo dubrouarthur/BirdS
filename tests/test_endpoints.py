@@ -195,6 +195,29 @@ def test_waking_endpoint_is_retried_with_backoff_then_answers():
     assert waits == [3.0, 5.0, 8.0] and statuses == [("waking", 1), ("waking", 2), ("waking", 3)]
 
 
+@pytest.mark.parametrize("status", [502, 504])
+def test_a_gateway_with_no_replica_yet_takes_the_calm_waking_path(status):
+    """A live turn meets 502/504 while the replica boots: the same calm wait as status() (« waking »: the sheet,
+    then « Me prévenir »), never an error card."""
+    calls, waits, statuses = [], [], []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(status, text="Bad Gateway") if len(calls) < 3 else stream_response(VLLM)
+
+    out = client_for(handler, sleep=waits.append).generate(
+        "x", 8, STOP, on_status=lambda s, info: statuses.append(s)
+    )
+    assert out["text"] == "Bonjour !" and statuses == ["waking", "waking"] and waits == [3.0, 5.0]
+    import time
+
+    with pytest.raises(EndpointError) as err:  # still no replica when the turn's time runs out: « waking »
+        client_for(lambda r: httpx.Response(status), sleep=lambda s: None).generate(
+            "x", 8, STOP, deadline=time.monotonic() + 9
+        )
+    assert err.value.kind == "waking" and err.value.status == status
+
+
 def test_waking_gives_up_cleanly_at_the_deadline():
     import time
 

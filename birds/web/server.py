@@ -938,7 +938,9 @@ def create_app(
             # Bird local, offered to all, or in closed beta to the allowed only (birds/web/local_beta.py)
             "local_bird": beta.public(request) if s.local_bird_port and not local else None,
             "model_label": s.model_label,
-            "model_state": model_state(),
+            "model_state": (hosted := model_state()),
+            # when the current start of the hosted model was first seen (Unix s): the waiting sheet's bar counts from it
+            "waking_since": ep.waking_since() if hosted == "waking" else None,
             # the official opening, while it is ahead and a hosted model is configured; the page shows its card only
             # when that model is down (paused, in error, unreachable): a running endpoint never hides behind it
             "launch": launch_public(),
