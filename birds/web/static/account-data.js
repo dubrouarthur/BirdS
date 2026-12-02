@@ -122,6 +122,7 @@ export function signInError(outcome) {
   if (outcome === "unverified") return "account.sso.err.unverified";
   if (outcome === "busy") return "account.err.busy";
   return "account.sso.err.down";
+}
 
 // The legal pages of the « À propos » site (site/confidentialite.html, site/conditions.html and their English pages),
 // under the site's address that /api/health gives (`site_url`, "/a-propos/"). No site: no link.
