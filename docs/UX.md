@@ -47,6 +47,15 @@ Tout vit en jetons dans `:root` en tête de `birds/web/static/app.css` ; les feu
 - **Suites proposées** (`.chips-row .mchip`) : arrondi doux, trait à 3:1 neutre, sans glyphe « ↳ ».
 - **Toasts et dialogues** : encre pleine, rayon 12 ; dialogues rayon 16, titre display 20 px.
 
+### Mesures (02/12/2026, serveur de démo)
+
+- Charge statique : 2 089 051 → 2 079 512 octets (−9,5 kB) ; `app.css` 233 828 → 225 014 octets, malgré les jetons
+  ajoutés (règles mortes retirées, surcharges « passe » fusionnées dans leur composant).
+- Captures avant / après (1440 et 360 px, clair et sombre : accueil, menu « / », menu du modèle, graphique, carte,
+  présentation dans le canevas, Empreinte, Réglages) regardées une à une.
+- e2e : `home_quick`, `ux_pass`, `footprint` (avec `--demo-energy`), `brand` (ONLY=chat) passent ; pytest complet
+  vert hors l'échec connu du bac à sable (DNS, `test_quota_api`).
+
 ### À faire / à ne pas faire
 
 - À faire : un jeton plutôt qu'une valeur ; `--hover` / `--selected` pour tout état sur fond transparent ; une icône

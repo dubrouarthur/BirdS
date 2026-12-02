@@ -7920,24 +7920,26 @@ ol.a4-list > li::before {
 }
 .w-lang {
   display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-s);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-2);
 }
 .w-lang-opt {
   min-inline-size: 44px;
   min-block-size: 44px;
   padding-inline: 8px;
   border: 0;
-  border-radius: var(--radius-s);
+  border-radius: 7px;
   background: none;
-  font: 700 0.8rem/1 var(--sans);
-  color: var(--ink-2);
+  font: 500 var(--fs-s) / 1 var(--sans);
+  color: var(--muted);
   cursor: pointer;
 }
 .w-lang-opt[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--primary-ink);
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line);
 }
 .welcome .w-close {
   inline-size: 44px;
@@ -7976,8 +7978,8 @@ ol.a4-list > li::before {
   gap: 2px;
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--bg);
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 .w-vicon {
   display: grid;
@@ -7985,17 +7987,14 @@ ol.a4-list > li::before {
   inline-size: 30px;
   block-size: 30px;
   margin-block-end: 6px;
-  border-radius: 9px;
-  background: var(--accent-soft);
-  color: var(--link);
+  color: var(--ink-2);
 }
 .w-value:first-child .w-vicon {
-  background: var(--eco-soft);
   color: var(--eco);
 }
 .w-value b {
   font-size: 0.95rem;
-  font-weight: 750;
+  font-weight: 600;
 }
 .w-value span:last-child {
   font-size: 0.8rem;
@@ -8016,7 +8015,7 @@ ol.a4-list > li::before {
   gap: 5px;
 }
 .w-caps .icon {
-  color: var(--link);
+  color: var(--ink-2);
 }
 .w-actions {
   display: flex;
@@ -8184,7 +8183,7 @@ ol.a4-list > li::before {
   gap: 4px;
   padding: 10px 12px;
   border-radius: var(--radius-s);
-  background: var(--eco-soft);
+  background: var(--surface-2);
 }
 .fp-gpu-line {
   font-size: 0.9rem;
@@ -10689,11 +10688,8 @@ ol.a4-list > li::before {
   cursor: pointer;
 }
 .w-cap:hover {
-  border-color: var(--accent);
-}
-.w-cap.is-featured {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border-color: var(--line-strong);
+  background: var(--hover);
 }
 @media (pointer: coarse) {
   .w-cap {
