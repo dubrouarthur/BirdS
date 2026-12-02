@@ -500,7 +500,7 @@ point d'accès personnel n'ont toujours aucun plafond, et aucun mur.
 - Le navigateur ne parle qu'à Bird (CSP stricte) : `POST /api/auth/start` (`{email}` → `POST /auth/v1/otp`,
   `create_user: true`), `POST /api/auth/verify` (`{email, code}` → `POST /auth/v1/verify`, `type: "email"`),
   `GET /api/auth/me`, `POST /api/auth/logout` (`POST /auth/v1/logout?scope=local`), `POST /api/auth/delete`
-  (`{confirm: true}` → `DELETE /auth/v1/admin/users/{id}` puis `bird_forget`). Même origine exigée, réponses
+  (`{confirm: true}` → `bird_forget` puis `DELETE /auth/v1/admin/users/{id}` ; ordre inversé le 02/12/2026 pour que l'adresse et le portefeuille soient lus avant la cascade). Même origine exigée, réponses
   génériques : `start` répond `{"ok": true}` que l'adresse ait un compte ou non ; codes stables `invalid_email`,
   `invalid_code`, `busy` (429), `unavailable` (503).
 - Limites : 5 demandes de code par minute et par adresse IP, 4 par heure et par e-mail ; 10 vérifications par minute
@@ -520,7 +520,7 @@ point d'accès personnel n'ont toujours aucun plafond, et aucun mur.
   `quota.tier` vaut `free` ou `pro`.
 - Paliers (`bird.profiles.tier`) : `free` (`BIRD_USER_DAILY_MESSAGES` 100, `BIRD_USER_DAILY_AGENT` 10), `pro`
   (`BIRD_PRO_DAILY_MESSAGES` 1000, `BIRD_PRO_DAILY_AGENT` 100). Un palier inconnu compte comme `free`. Passer quelqu'un
-  en `pro` : `update bird.profiles set tier = 'pro' where id = '<uuid>';` (effet sous 2 minutes).
+  en `pro` : console `/admin` (`docs/ADMIN.md`), menu « Offre » (effet sous 2 minutes).
 - Connexion sans e-mail : « Continuer avec Google / Microsoft » (`BIRD_SSO_PROVIDERS=google,azure`, `docs/SSO.md`),
   même session `bird_s`, même compte par adresse vérifiée ; le code par e-mail est alors masqué sauf `BIRD_AUTH_EMAIL=1`.
 - `BIRD_ACCOUNTS=0` coupe les comptes ; ils sont aussi inactifs sans `BIRD_SUPABASE_URL` + `BIRD_SUPABASE_SECRET_KEY`

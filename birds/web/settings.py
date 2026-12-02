@@ -139,6 +139,9 @@ class Settings:
     # protection of a public URL
     access_code: str | None = None
     admin_code: str | None = None  # BIRD_ADMIN_CODE: opens GET /api/health/full (the operator's diagnostics)
+    # the owner's console /admin (birds/web/admin.py, docs/ADMIN.md): signed-in accounts with one of these addresses
+    # (BIRD_ADMIN_EMAILS, comma-separated) may open it, besides BIRD_ADMIN_CODE (16 characters at least)
+    admin_emails: tuple[str, ...] = ()
     rate_limit: int = 20  # requests per minute and per IP, per instance (best effort)
     img_rate_limit: int = 60  # /api/img requests per minute and per IP (a separate window: an answer shows 3)
     # daily quota of visitors without an account (birds/web/quota.py, docs/QUOTAS.md). 0 = no cap. A Settings built
@@ -354,6 +357,7 @@ class Settings:
             equivalent=equivalent,
             access_code=access,
             admin_code=get("BIRD_ADMIN_CODE") or None,
+            admin_emails=tuple(e.strip().lower() for e in (get("BIRD_ADMIN_EMAILS") or "").split(",") if "@" in e),
             rate_limit=_num(get("BIRD_RATE_LIMIT"), 20, int, 0),
             img_rate_limit=_num(get("BIRD_IMG_RATE_LIMIT"), 60, int, 0),
             # the caps apply by default on the hosted deployment only (Vercel): one's own server has none

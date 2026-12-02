@@ -846,6 +846,11 @@ def create_app(
     beta = local_beta_mod.from_settings(s, accounts)
     local_beta_mod.register(app, beta, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
                             script_path=lambda kind: Path(__file__).with_name(f"install.{kind}"))  # fmt: skip
+    # the owner's console /admin (birds/web/admin.py, docs/ADMIN.md): BIRD_ADMIN_CODE or BIRD_ADMIN_EMAILS, else 404
+    from . import admin as admin_mod
+
+    admin_mod.register(app, s, accounts, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
+                       quota_tz=quota_zone)  # fmt: skip
 
     def resolve_mode(request: Request) -> str:
         mode = (request.headers.get("x-bird-mode") or "").strip().lower() or default_mode()
@@ -913,7 +918,15 @@ def create_app(
     @app.get("/api/health/full")
     def health_full(request: Request) -> dict:
         given = request.headers.get("x-bird-admin") or ""
-        if not s.admin_code or not hmac.compare_digest(given.encode("utf-8"), s.admin_code.encode("utf-8")):
+        if not s.admin_code or not given:
+            raise ApiError(404, "not_found", "not found")
+        # the same code opens the console: wrong guesses here count against the console's limits (5 per 15 minutes
+        # per address, 30 an hour in all), else this header would be an unlimited oracle for BIRD_ADMIN_CODE
+        adm, ip, now = app.state.admin, client_ip(request), time.time()
+        if adm.guess_blocked(ip, now):
+            raise ApiError(404, "not_found", "not found")
+        if not hmac.compare_digest(given.encode("utf-8"), s.admin_code.encode("utf-8")):
+            adm.guessed_wrong(ip, now)
             raise ApiError(404, "not_found", "not found")
         shown = server if server is not None else demo
         return {

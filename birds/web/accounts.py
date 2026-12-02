@@ -53,9 +53,12 @@ TIERS = ("free", "pro")  # a tier this code does not know counts as « free »
 class AuthError(Exception):
     """A refusal or a failure of Supabase Auth, as a stable code: ``invalid_code`` | ``busy`` | ``unavailable``."""
 
-    def __init__(self, code: str):
+    def __init__(self, code: str, status: int | None = None, reason: str | None = None):
         super().__init__(code)
         self.code = code
+        # for the operator's log only: Supabase's HTTP status and its stable error code (« over_email_send_rate_limit »,
+        # « otp_disabled »…), never an address or a token
+        self.status, self.reason = status, reason
 
 
 @dataclass(frozen=True)
@@ -132,13 +135,27 @@ class SupabaseAuth:
         except ValueError:
             return None
 
+    @classmethod
+    def _fail(cls, r, code: str) -> AuthError:
+        data = cls._json(r)
+        reason = None
+        if isinstance(data, dict):
+            reason = data.get("error_code") or data.get("code") or data.get("error")
+        reason = reason if isinstance(reason, str) and re.fullmatch(r"[a-z_]{1,60}", reason) else None
+        return AuthError(code, r.status_code, reason)
+
     def send_code(self, email: str) -> None:
         """Email a one-time code; the account is created at the first one (same answer either way)."""
         r = self._call("POST", "/auth/v1/otp", body={"email": email, "create_user": True})
         if r.status_code == 429:
-            raise AuthError("busy")
+            raise self._fail(r, "busy")
+        if r.status_code in (400, 422):
+            err = self._fail(r, "unavailable")
+            if err.reason in ("email_address_invalid", "validation_failed", "email_address_not_authorized"):
+                err.code = "invalid_email"  # Supabase refuses this address: the person can fix it
+            raise err
         if r.status_code >= 300:
-            raise AuthError("unavailable")
+            raise self._fail(r, "unavailable")
 
     def _session(self, r) -> dict:
         data = self._json(r)
@@ -150,11 +167,11 @@ class SupabaseAuth:
     def verify(self, email: str, code: str) -> dict:
         r = self._call("POST", "/auth/v1/verify", body={"type": "email", "email": email, "token": code})
         if r.status_code == 429:
-            raise AuthError("busy")
+            raise self._fail(r, "busy")
         if 400 <= r.status_code < 500:
-            raise AuthError("invalid_code")
+            raise self._fail(r, "invalid_code")
         if r.status_code >= 300:
-            raise AuthError("unavailable")
+            raise self._fail(r, "unavailable")
         return self._session(r)
 
     def refresh(self, refresh_token: str) -> dict | None:
@@ -219,6 +236,13 @@ class Window:
                 return False
             hits.append(now)
             return True
+
+    def full(self, key: str) -> bool:
+        """Whether ``allow(key)`` would refuse now, without counting an event."""
+        now = self.clock()
+        with self._lock:
+            hits = self._hits.get(key)
+            return bool(hits) and sum(1 for t in hits if now - t <= self.seconds) >= self.n
 
 
 class Accounts:
@@ -384,17 +408,25 @@ class Accounts:
         if m or a:
             self._run(member, quota_mod.day_of(now, self.tz), m, a, (0, 0))
 
+    def forget_member(self, uid: str) -> None:
+        """Drop this instance's check of a person (a tier changed by the owner shows at their next request)."""
+        with self._lock:
+            for k in [k for k, (_, mb) in self._checked.items() if mb.id == uid]:
+                del self._checked[k]
+
     def delete(self, member: Member) -> bool:
-        """The account and everything Bird keeps about it. False: Supabase did not delete it (nothing promised)."""
+        """The account and everything Bird keeps about it. False: Supabase did not delete it (nothing promised).
+
+        ``bird_forget`` runs FIRST, while the person still exists in auth.users: it reads their address (the API
+        allowlist row) and their wallet (the anonymous closure row of 0006) before the Auth cascade removes them.
+        The cascade then removes whatever a failed ``bird_forget`` left."""
+        try:
+            self.auth.rpc("bird_forget", {"uid": member.id}, timeout=AUTH_TIMEOUT_S)
+        except AuthError:
+            pass  # the cascade below still removes every row that references the person
         if not self.auth.delete_user(member.id):
             return False
-        try:
-            self.auth.rpc("bird_forget", {"uid": member.id})  # the cascade already did it; belt and braces
-        except AuthError:
-            pass
-        with self._lock:
-            for k in [k for k, (_, mb) in self._checked.items() if mb.id == member.id]:
-                del self._checked[k]
+        self.forget_member(member.id)
         return True
 
 
@@ -514,8 +546,10 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
         try:
             acc.auth.send_code(email)
         except AuthError as e:
-            print(json.dumps({"event": "auth", "step": "start", "error": e.code}), flush=True)  # never the address
-            raise refuse(429 if e.code == "busy" else 503, e.code) from None
+            # never the address; Supabase's status and stable error code tell the operator what to fix (SMTP, limits)
+            print(json.dumps({"event": "auth", "step": "start", "error": e.code, "status": e.status,
+                              "reason": e.reason}), flush=True)  # fmt: skip
+            raise refuse({"busy": 429, "invalid_email": 422}.get(e.code, 503), e.code) from None
         # the same answer for a new address and a known one: nothing tells whether an account exists
         return {"ok": True}
 
@@ -533,7 +567,8 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
             session = acc.auth.verify(email, code)
             found, sealed = acc.sign_in(session, time.time())
         except AuthError as e:
-            print(json.dumps({"event": "auth", "step": "verify", "error": e.code}), flush=True)
+            print(json.dumps({"event": "auth", "step": "verify", "error": e.code, "status": e.status,
+                              "reason": e.reason}), flush=True)  # fmt: skip
             status = {"invalid_code": 400, "busy": 429}.get(e.code, 503)
             raise refuse(status, e.code) from None
         pending(request, sealed)
