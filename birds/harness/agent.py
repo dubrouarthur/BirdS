@@ -30,8 +30,8 @@ FALLBACK = giveup.GIVE_UP
 OUT_OF_TIME = giveup.OUT_OF_TIME
 MAX_SAME_FILE = 2  # make_* calls of one tool in a turn: then the tool is withdrawn for the rest of the run
 NO_FILE = {
-    "fr": "Je n'ai pas produit de fichier cette fois : « Créer le fichier » le génère maintenant.",
-    "en": "I did not produce a file this time: “Create the file” makes it now.",
+    "fr": "Le fichier n'est pas encore créé : « Créer le fichier » le génère maintenant.",
+    "en": "The file is not created yet: “Create the file” makes it now.",
 }
 # the content written inline is kept; only the false claim goes, and one line says how to get the file
 FILE_PENDING = {

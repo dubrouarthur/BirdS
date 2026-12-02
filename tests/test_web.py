@@ -790,7 +790,7 @@ def test_static_payload_budget():
     # lines, the file retry card: errors.js, turns.js, app.js, i18n.js: +7 kB raw, 02/12/2026)
     # and the follow-up chips read in the element (no passe-partout, no twin of Bird's own chip, no route chip:
     # followups.js +5.8 kB raw, 02/12/2026)
-    assert total < 9_999_999, f"static payload is {total} bytes"  # RECOMPUTE
+    assert total < 2_419_532, f"static payload is {total} bytes"  # measured 2416032 after the merges (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

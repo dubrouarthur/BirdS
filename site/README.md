@@ -90,12 +90,9 @@ ou passer par `npx vercel dev`, qui applique `vercel.json`.
 
 Les captures de contrôle ne sont pas rangées dans `site/` : elles alourdiraient le dépôt sans être publiées.
 
-## Captures et scènes
+## Visuels et scènes
 
-- `assets/img/app/*-light.webp` / `*-dark.webp` : captures réelles de l'application (`scripts/serve.py --demo`, Chromium, échelle 2),
-  recadrées au plus près de la carte riche (graphique, tableur, diapositive, note Word, code, Mode Agent), prises à 390-600 px de large
-  pour s'afficher à leur taille réelle : le texte reste à 11 px ou plus à 1440 px comme sur téléphone. `map-m-*` et `slides-m-*` sont les
-  recadrages téléphone, servis par `<picture>` sous 760 px. Les badges propres au mode démo sont masqués. La version sombre ne se charge qu'en thème sombre (`.th-l` / `.th-d`).
+- **Aucune capture d'écran**, ni sur le site ni en communication (décision du 2 décembre 2026) : les fonctions se disent en mots (grille « Bird en action ») et se montrent par les scènes HTML ci-dessous. `tests/test_site_brand.py` le vérifie.
 - Vidéo : `assets/video/brief.{webm,mp4}` + `brief-poster.webp`, la boucle muette du brief du matin (interface réelle, scénario de démonstration, titres fictifs marqués), refaite par `docs/marketing/brief/render.js site`. `preload="none"`, affiche d'abord, lecture seulement à l'écran (`site.js`, `video[data-loop]`) ; en mouvement réduit, l'affiche reste avec les commandes. CSP : `media-src 'self'` (ici et dans `birds/web/server.py`, pour `/a-propos/`).
 - Scènes (`[data-scene]` dans le HTML, lecteur dans `site.js`) : un échange rejoué en HTML et CSS, sans vidéo.
   `data-at` (apparition, en ms), `data-out` (disparition), `data-type` / `data-stream` (texte écrit lettre à lettre / mot à mot pendant `data-dur`).

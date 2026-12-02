@@ -3326,11 +3326,13 @@ class HarnessBackend:
             # itself goes (the sources panel is the list); each mark is checked against its page (a search result's
             # position becomes the number of the page read from it, or its snippet becomes a source); an unmarked
             # sentence gets [n] when a page read really holds it (R27)
-            content, _footer = citations.strip_footer(content, sources)
-            content, sources, _cites = citations.reconcile(
-                content, sources, citations.source_texts(run.messages, run.steps, sources),
-                citations.search_results(run.steps),
-            )
+            # never on the API's structured output: « "pages": [2] » is data, not a citation mark
+            if not (api and content.lstrip()[:1] in ("{", "[")):
+                content, _footer = citations.strip_footer(content, sources)
+                content, sources, _cites = citations.reconcile(
+                    content, sources, citations.source_texts(run.messages, run.steps, sources),
+                    citations.search_results(run.steps),
+                )
             widgets = self._widgets(run, request, ctx, out, draft)
             subject = getattr(run, "picture_subject", "") or _picture_subject(request_words)
             web_pictures = pick_web_images(run, answer_text, request_words, sources, ctx.sign_image, subject=subject)

@@ -161,8 +161,8 @@ def test_internal_site_files_are_not_served():
     assert c.get("/a-propos/assets/site.css").status_code == 200
     assert c.get("/a-propos/demarche").status_code == 200
     home = c.get("/a-propos/").text
-    # root-relative links, <picture> sources included, point inside /a-propos/
-    assert 'srcset="/a-propos/assets/' in home and 'srcset="/assets/' not in home
+    # root-relative links (the brief loop's video and poster included) point inside /a-propos/
+    assert 'src="/a-propos/assets/' in home and 'src="/assets/' not in home and 'srcset="/assets/' not in home
 
 
 # ---------------------------------------------------------------- SearXNG and its gate (deploy/searxng*, docs/SEARCH.md)
