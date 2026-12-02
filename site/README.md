@@ -11,7 +11,7 @@ site/
 ├── entrainer.html      Entraîner Bird sur vos tâches (FR, pour les entreprises)
 ├── demarche.html       Notre démarche (FR)
 ├── empreinte.html      Sobriété (FR ; le nom de fichier reste empreinte.html)
-├── recherche.html      Recherche : tâches précises, co-conception modèle et harnais, évaluation (FR)
+├── recherche.html      Recherche sur les petits modèles : questions, méthode, résultats datés, limites, références (FR)
 ├── securite.html       Sécurité, par conception (FR)
 ├── en/                 Version anglaise (index, training, approach, research, safety, footprint = « Frugality »)
 ├── config.js           URL du bouton « Essayer Bird » et adresse de contact
@@ -27,7 +27,7 @@ site/
 2. **Adresse de contact (facultatif)** : aucune adresse n'est publiée par défaut (`CONTACT_EMAIL: ""` dans `config.js`) ; la section Contact, le lien « Contact » des menus et les boutons « Nous écrire » / « Parler de votre projet » (`data-contact-only`, cachés par `hidden`) restent alors invisibles : aucun lien ne promet d'écrire sans le permettre. Renseigner `CONTACT_EMAIL` avec une adresse réelle : le script les affiche sur les 8 pages et les fait ouvrir un mail (liens `data-contact`, et `data-contact-href` pour les boutons avec objet). Ne jamais publier d'adresse inventée.
 3. **Poids affiché en pied de page** : chaque page affiche son propre poids. Si une page change, remesurer et mettre à jour son pied de page.
    Méthode : charger la page dans Chromium (1440 px, cache désactivé), faire défiler jusqu'en bas pour charger toutes les images, additionner la taille des fichiers reçus, puis ajouter la favicon (`assets/favicon.svg`, que Chromium sans interface ne demande pas). 1 Ko = 1 000 octets. Le chiffre « compressé » est la même somme avec les fichiers texte (HTML, CSS, JS, SVG) compressés en gzip niveau 9 ; les images WebP sont comptées telles quelles.
-   Valeurs actuelles (thème clair, 1440 px, décembre 2026, polices comprises) : accueil FR **471 Ko** (16 requêtes, 394 Ko compressé) ; accueil EN 469 KB (16) ; Entraîner Bird 143 Ko (8) ; Train Bird 142 KB (8) ; Notre démarche 141 Ko (8) ; Our approach 140 KB (8) ; Sobriété 196 Ko (10, 131 Ko compressé) ; Frugality 195 KB (10) ; Recherche 139 Ko (7) ; Sécurité 139 Ko (7) ; Research 138 KB (7) ; Safety 138 KB (7).
+   Valeurs actuelles (thème clair, 1440 px, 2 décembre 2026, polices comprises) : accueil FR **488 Ko** (16 requêtes, 398 Ko compressé) ; accueil EN 487 KB (16) ; Entraîner Bird 158 Ko (8) ; Train Bird 157 KB (8) ; Notre démarche 155 Ko (8) ; Our approach 155 KB (8) ; Sobriété 210 Ko (10, 135 Ko compressé) ; Frugality 209 KB (10) ; Recherche 191 Ko (8, 97 Ko compressé) ; Research 188 KB (8) ; Sécurité 153 Ko (7) ; Safety 153 KB (7). L'appel de l'accueil à `/api/webinar` (inscription) n'est pas compté : ce n'est pas un fichier du site.
    Les polices woff2 sont déjà compressées : elles comptent telles quelles, comme les images.
 
 ## Système visuel
@@ -106,7 +106,7 @@ Ton promotionnel, mais chaque affirmation doit être vraie et vérifiable (publi
 Chiffres autorisés : 4 Md de paramètres, ≈ 400 Md pour un grand modèle dense (≈ 100× plus petit ; « 100× moins de calcul par mot » seulement avec « en théorie »),
 ≈ 0,07 Wh et ≈ 0,011 mL par requête courte (2 000 tokens lus, 500 écrits ; estimation d'après les tokens, la méthode du compteur), 0,34 Wh / 0,32 mL (ChatGPT, Altman, juin 2025),
 0,24 Wh / 0,26 mL (Gemini, Google, août 2025), « plus de 4 fois moins d'électricité », « environ 30 fois moins d'eau »,
-le banc d'essai interne de Notre démarche. Écrire « conçu en France » uniquement : jamais hébergé / entraîné en France, ni renouvelable aujourd'hui,
+le banc d'essai interne de Notre démarche ; pour la page Recherche seulement, les chiffres listés avec leur source dans `COPY.md`, section « Recherche » (liste à faire valider par le propriétaire). Écrire « conçu en France » uniquement : jamais hébergé / entraîné en France, ni renouvelable aujourd'hui,
 ni neutre en carbone, ni « le plus sobre du marché » ; ne pas nommer le modèle de base ni la région du serveur. Les objectifs énergie se lisent comme des objectifs.
 Jamais de nombre de GPU ni de matériel, jamais d'énergie d'entraînement, jamais où ni sur quoi Bird tourne. Vitesse et coût d'entraînement : en qualitatif
 (« répond vite », « pour un coût bien inférieur ») ; aucun chiffre de latence tant qu'il n'est pas mesuré sur le modèle réel.

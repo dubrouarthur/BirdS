@@ -77,8 +77,8 @@ avec llama.cpp et la version GGUF du modèle (`adubrou/Bird-S-4B-GGUF`), avec la
 | Linux / WSL avec une puce graphique vue par Vulkan | `ubuntu-vulkan-x64` / `arm64` | la puce graphique (Vulkan) |
 | Linux / WSL sans puce graphique | `ubuntu-x64` / `arm64` | le processeur — lent |
 
-- **Fichier selon la mémoire** (`sysctl hw.memsize` sur Mac, `/proc/meminfo` sous Linux) : Q8_0 (4,5 Go, 97,6 % du
-  modèle complet sur birds-bench) ; avec 8 Go ou moins, Q5_K_M (3,1 Go, 93,5 %) : Q8_0, la vision et le cache
+- **Fichier selon la mémoire** (`sysctl hw.memsize` sur Mac, `/proc/meminfo` sous Linux) : Q8_0 (4,5 Go, même mot suivant que le
+  modèle complet dans 97,6 % des positions d'un texte français fixe, perplexité +0,08 %) ; avec 8 Go ou moins, Q5_K_M (3,1 Go, 93,5 %) : Q8_0, la vision et le cache
   dépasseraient ce qu'un Mac de 8 Go laisse à Metal. `BIRD_GGUF=Q5_K_M` pour choisir. La vision
   (`mmproj`, 0,7 Go) est toujours là. Contexte : 8 192 jetons, 16 384 à partir de 16 Go.
 - **llama.cpp officiel, épinglé** : la release `b12400` de github.com/ggml-org/llama.cpp, dont la somme SHA-256 de
@@ -381,7 +381,7 @@ back on the hosted model.
 
 Mac, or a PC without an NVIDIA card: `install.sh` runs Bird with llama.cpp and the GGUF build
 (`adubrou/Bird-S-4B-GGUF`, same Hugging Face login): Metal on Apple Silicon (`-ngl 99`), the processor on an Intel Mac
-or a Linux/WSL machine (Vulkan when a real graphics chip is seen). Q8_0 (4.5 GB, 97.6 % of the full model), Q5_K_M
+or a Linux/WSL machine (Vulkan when a real graphics chip is seen). Q8_0 (4.5 GB, same next token as the full model at 97.6 % of positions on a fixed French text), Q5_K_M
 with 8 GB of memory or less (`BIRD_GGUF`), vision included; 8,192 tokens of context, 16,384 from 16 GB. The official
 llama.cpp release `b12400` is pinned with each archive's SHA-256 in the script, kept in `~/.bird/llama.cpp` (no sudo,
 no PATH change; macOS quarantine lifted from that folder only; Homebrew as a fallback only if present).

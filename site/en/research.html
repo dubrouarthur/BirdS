@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Research — Bird Models</title>
-<meta name="description" content="How we build Bird: a small model trained for precise tasks, a harness designed for it, and evaluation before any change.">
+<meta name="description" content="Our research on small models: questions, method, measured results and limits. A 4-billion-parameter model, designed with its harness, measured on fixed sets.">
 <meta name="theme-color" content="#FAFAFC" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0D0D10" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta property="og:title" content="Research — Bird Models">
-<meta property="og:description" content="How we build Bird: a small model trained for precise tasks, a harness designed for it, and evaluation before any change.">
+<meta property="og:description" content="Our research on small models: questions, method, measured results and limits. A 4-billion-parameter model, designed with its harness, measured on fixed sets.">
 <meta property="og:type" content="website">
 <link rel="alternate" hreflang="fr" href="/recherche">
 <link rel="alternate" hreflang="en" href="/en/research">
@@ -38,40 +38,278 @@
 <main id="main">
 <section class="page-hero" aria-labelledby="page-h">
   <div class="wrap">
-    <p class="eyebrow">Research</p>
-    <h1 class="display" id="page-h">A small model, <em>trained</em> for precise tasks.</h1>
-    <p class="lede">Bird does not try to do everything. We trained it on real work, and built its environment around it, measure after measure.</p>
-    <ul class="toc"><li><a href="#thesis">Our thesis</a></li><li><a href="#tasks">Precise tasks</a></li><li><a href="#codesign">Co-design</a></li><li><a href="#evaluation">Evaluation first</a></li><li><a href="#openness">Transparency</a></li></ul>
+    <p class="eyebrow">Research · Small models</p>
+    <h1 class="display" id="page-h">Making small models <em>capable</em>.</h1>
+    <p class="lede">Our programme: to show that a 4-billion-parameter model, designed together with its runtime environment, does office work reliably. Every result on this page comes with its protocol, its date, its sample size and its limits.</p>
+    <p class="dated">Updated <time datetime="2026-12-02">2 December 2026</time> · Bird S 4B, designed in France</p>
+    <div class="abstract">
+      <p class="abstract-k">Abstract</p>
+      <p>We study what a small model can achieve when it decides and its harness executes and checks. Three results, measured on fixed sets. <strong>The model decides, rules advise</strong>: in hybrid mode, where Bird chooses the tools and hand-written rules only serve as hints and guards, routing is at least as accurate as the rules alone (0.975 against 0.972 on 323 cases) and fixes their weak spot, instructions about a pasted text: 11/11 against 3/11 (<a href="#r-routing">§5.2</a>). <strong>The model chooses, the engine computes</strong>: on 8 fixed questions about a spreadsheet, correct analyses go from 2/8 with rules to 5/8 when Bird chooses the analysis, then to 6/8 after fixes tuned on these questions (<a href="#r-routing">§5.2</a>). <strong>Bird compresses well</strong>: at 8 bits, for a personal computer, its perplexity moves by only +0.08% ± 0.08 (<a href="#r-compression">§5.3</a>).</p>
+    </div>
+    <ul class="toc"><li><a href="#questions">Questions</a></li><li><a href="#small">Why small</a></li><li><a href="#codesign">Co-design</a></li><li><a href="#method">Method</a></li><li><a href="#results">Results</a></li><li><a href="#limits">Open questions</a></li><li><a href="#log">Research notes</a></li><li><a href="#references">References</a></li></ul>
   </div>
 </section>
-<section class="section chapter-sec" id="thesis" aria-labelledby="thesis-h">
+<section class="section chapter-sec" id="questions" aria-labelledby="questions-h">
   <div class="wrap chapter">
-    <p class="chapter-k"><span aria-hidden="true">01</span>Our thesis</p>
-    <div class="chapter-body reveal"><h2 class="h2" id="thesis-h">Specialisation over size.</h2><p class="prose">Large models try to know everything. We made the opposite bet: a compact model, trained for a precise set of tasks, and equipped with tools for everything else.</p><p class="prose">Bird does not recite the world from memory. It searches, cites, calculates and produces files with dedicated tools. Its strength is not knowing more, it is knowing what to do.</p><ul class="kpis"><li><span class="kpi-v num">4 B</span><span class="kpi-k">parameters</span></li><li><span class="kpi-v num">FR · EN</span><span class="kpi-k">bilingual</span></li><li><span class="kpi-v num">1</span><span class="kpi-k">harness built for it</span></li></ul></div>
+    <p class="chapter-k"><span aria-hidden="true">01</span>What we study</p>
+    <div class="chapter-body reveal"><h2 class="h2" id="questions-h">Three questions, three hypotheses.</h2><p class="prose">Our innovation is about small models: not making them bigger, but making them reliable. We frame it as questions a measurement can settle.</p>
+      <ol class="rq">
+        <li><span class="rq-n" aria-hidden="true">Q1</span><div><h3 class="h3">How far can a 4-billion-parameter model go on everyday work, when it decides and the harness executes and checks?</h3><p><strong>Hypothesis H1.</strong> Targeted training on the harness’s tasks, plus checks in code where a small model goes wrong, completes tasks that a model alone leaves unfinished. <a href="#r-model">§5.1</a> · <a href="#r-harness">§5.4</a></p></div></li>
+        <li><span class="rq-n" aria-hidden="true">Q2</span><div><h3 class="h3">Can the choice of tools be learned by the model rather than written as rules, without more false triggers?</h3><p><strong>Hypothesis H2.</strong> A structured output, validated by a schema, lets the model decide; rules keep only the role of hint, fallback and veto. The two err on different cases, so their combination beats either one. <a href="#r-routing">§5.2</a></p></div></li>
+        <li><span class="rq-n" aria-hidden="true">Q3</span><div><h3 class="h3">How far can a small model be compressed to install it on a personal computer before its distribution moves?</h3><p><strong>Hypothesis H3.</strong> At 8 bits, the gap to the full model stays within measurement noise; it then grows steadily with compression. <a href="#r-compression">§5.3</a></p></div></li>
+      </ol>
+    </div>
   </div>
 </section>
-<section class="section chapter-sec" id="tasks" aria-labelledby="tasks-h">
+<section class="section chapter-sec" id="small" aria-labelledby="small-h">
   <div class="wrap chapter">
-    <p class="chapter-k"><span aria-hidden="true">02</span>Precise tasks</p>
-    <div class="chapter-body reveal"><h2 class="h2" id="tasks-h">Trained for real work, not for everything.</h2><p class="prose">We chose the tasks that fill an office day and trained Bird on them, example after example: writing an email or minutes, building a presentation, coding a website or a mini-app, running a sourced research, putting data into a table or a chart, calling the right tool with the right parameters, answering in a valid structured format.</p><p class="prose">Every new skill arrives the same way: a tool catalogue entry, training examples and evaluation cases. Nothing is added case by case.</p><div class="uses"><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></g></svg></span><h3 class="h3">Choose the tool.</h3><p>Bird decides which module to use: a map, a chart, a search, a document.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17l3 3 5.2-5.2a4 4 0 0 0 5.3-5.3l-2.4 2.4-2.6-.4-.4-2.6z"/></g></svg></span><h3 class="h3">Use it well.</h3><p>Complete parameters and schema-validated outputs, on every call.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></g></svg></span><h3 class="h3">Return a correct result.</h3><p>The harness runs and checks: figures are recomputed, sources shown.</p></article></div></div>
+    <p class="chapter-k"><span aria-hidden="true">02</span>Why small</p>
+    <div class="chapter-body reveal"><h2 class="h2" id="small-h">Size is only one lever among several.</h2>
+      <p class="lit-k">What the literature shows</p>
+      <ul class="list lit">
+        <li><strong>Data weigh as much as size.</strong> A language model’s loss follows smooth scaling laws in size, data and compute<sup class="fn"><a href="#ref-1">1</a></sup>. Unlike those first estimates, which favoured size, at equal compute size and data should grow in the same proportion: with the same compute budget and about 4 times more data, a 70-billion model outperforms a 280-billion one on a wide range of tasks<sup class="fn"><a href="#ref-2">2</a></sup>.</li>
+        <li><strong>The cost of use favours small models.</strong> As soon as a model serves heavily, the optimum shifts towards smaller models trained for longer<sup class="fn"><a href="#ref-3">3</a></sup>.</li>
+        <li><strong>Targeted training can beat size.</strong> A 1.3-billion model aligned on instructions was preferred by human raters to a 175-billion model<sup class="fn"><a href="#ref-5">5</a></sup>; “textbook-quality” data, partly synthetic, take a 1.3-billion model to 50.6% pass@1 on HumanEval<sup class="fn"><a href="#ref-6">6</a></sup>; distillation transfers the knowledge of a large model, or of an ensemble of models, to a single model<sup class="fn"><a href="#ref-4">4</a></sup>, and distilling a large model’s reasoning lets small specialised models outperform a large model on the benchmarks studied<sup class="fn"><a href="#ref-7">7</a></sup>.</li>
+        <li><strong>Tools and retrieval move knowledge outside the model.</strong> A 6.7-billion model that learns when and how to call tools is often competitive with much larger models<sup class="fn"><a href="#ref-8">8</a></sup>; on Natural Questions with only 64 examples, an 11-billion model backed by document retrieval beats a 540-billion model by almost 3 points, with 50 times fewer parameters<sup class="fn"><a href="#ref-9">9</a></sup>.</li>
+        <li><strong>Agentic tasks break down into specialised sub-tasks</strong>, for which small models suffice and cost less: this is a recent position, not yet an established result<sup class="fn"><a href="#ref-10">10</a></sup>. Measured in use on the tasks studied, the energy of general-purpose models exceeds that of task-specific systems by orders of magnitude, even at equal parameter count<sup class="fn"><a href="#ref-11">11</a></sup>.</li>
+      </ul>
+      <p class="lit-k">What we take from it</p>
+      <p class="prose">Bird S 4B has 4 billion parameters, about 100 times fewer than a large dense model of about 400 billion: in theory, about 100 times less compute per word. Our bet is to combine the levers above in one system: targeted training on real tasks, tools for everything that is knowledge or calculation, and a harness designed for a small model’s typical errors. Being small, it can be installed wherever you want, down to a personal computer.</p>
+    </div>
   </div>
 </section>
 <section class="section chapter-sec" id="codesign" aria-labelledby="codesign-h">
   <div class="wrap chapter">
     <p class="chapter-k"><span aria-hidden="true">03</span>Co-design</p>
-    <div class="chapter-body reveal"><h2 class="h2" id="codesign-h">The harness fitted to Bird, Bird fitted to the harness.</h2><p class="prose">A small model is not used like a giant. We designed the harness (the environment that runs tools, checks results and renders modules) around its strengths: simple, well-described tools, measured reasoning budgets, automatic checks wherever a compact model can slip.</p><p class="prose">The other way round, Bird learned the harness’s tasks. Each tool comes with its training examples, and each model version is evaluated on those same tasks. Model and environment improve together, measure after measure: observe, train, evaluate, adjust.</p></div>
+    <div class="chapter-body reveal"><h2 class="h2" id="codesign-h">The model and its harness, designed together.</h2><p class="prose">A small model is not used like a giant. Every request goes through the same loop; every error we observe becomes a training example and an evaluation case.</p>
+      <figure class="loop-fig">
+        <ol class="loop">
+          <li><span class="loop-n" aria-hidden="true">1</span><h3 class="h3">Decide</h3><p>The model chooses the tool and its arguments, as structured output.</p></li>
+          <li><span class="loop-n" aria-hidden="true">2</span><h3 class="h3">Repair, validate</h3><p>Malformed shapes are put back in form, then validated by schema.</p></li>
+          <li><span class="loop-n" aria-hidden="true">3</span><h3 class="h3">Execute</h3><p>The harness calls the tool: search, calculation, file.</p></li>
+          <li><span class="loop-n" aria-hidden="true">4</span><h3 class="h3">Check</h3><p>Figures recomputed, plan ticked off, anything missing asked for once.</p></li>
+          <li><span class="loop-n" aria-hidden="true">5</span><h3 class="h3">Display</h3><p>Modules come from tool results, never from the model’s text.</p></li>
+        </ol>
+        <p class="loop-back"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg>Then observe, train, evaluate: a new module is a catalogue entry, training examples and evaluation cases.</p>
+        <figcaption>Figure 1. The loop of one Bird turn. The model decides; the harness executes and checks.</figcaption>
+      </figure>
+      <dl class="defs">
+        <div><dt>Harness</dt><dd>The environment around the model that runs the tools, checks the results and displays the modules.</dd></div>
+        <div><dt>Router</dt><dd>The short call in which the model chooses, within an imposed schema, the tools and reasoning level for a request.</dd></div>
+        <div><dt>Module</dt><dd>A tool and its visual card: map, chart, spreadsheet, document, slides.</dd></div>
+        <div><dt>Trigger</dt><dd>The decision to start a module. A false trigger starts a module the request did not call for.</dd></div>
+        <div><dt>False friend</dt><dd>A phrasing that looks like a module request without being one: “the market weather”, “the graphic charter”.</dd></div>
+      </dl>
+      <ol class="principles">
+        <li><h3 class="h3">The model decides; rules advise.</h3><p>Hand-written rules are only hints, fallback and a veto against known false friends. <a href="#r-routing">§5.2</a></p></li>
+        <li><h3 class="h3">Arguments repaired, never taken on trust.</h3><p>A small model sometimes writes a list as text or a number in quotes: the harness reshapes, then validates. <a href="#r-failures">§5.5</a></p></li>
+        <li><h3 class="h3">Reasoning on a budget.</h3><p>Five reasoning levels, chosen by the model (<a href="#r-routing">§5.2</a>); reasoning that exceeds its budget is not thrown away, the model answers from what it has established: a tested mechanism, not yet triggered on our measured sets (<a href="#r-failures">§5.5</a>).</p></li>
+        <li><h3 class="h3">Nothing on screen is invented.</h3><p>Modules come from tool results or the person’s own data. In a spreadsheet analysis, an answer that cites a figure not found in the result is replaced by the harness’s exact sentence: 2 answers out of 8 in the first live pass (<a href="#r-routing">§5.2</a>).</p></li>
+      </ol>
+    </div>
   </div>
 </section>
-<section class="section chapter-sec" id="evaluation" aria-labelledby="evaluation-h">
+<section class="section chapter-sec" id="method" aria-labelledby="method-h">
   <div class="wrap chapter">
-    <p class="chapter-k"><span aria-hidden="true">04</span>Evaluation first</p>
-    <div class="chapter-body reveal"><h2 class="h2" id="evaluation-h">No change without a measure.</h2><p class="prose">Every change to a prompt, routing or model is measured before and after on a fixed set, and the figures are recorded. A change that moves a measure backwards does not ship.</p><p class="prose">The compressed versions of Bird, for personal computers, are evaluated on our tasks too before they are offered.</p><ul class="kpis"><li><span class="kpi-v num">3,613</span><span class="kpi-k">trigger cases replayed on every change</span></li><li><span class="kpi-v num">100%</span><span class="kpi-k">passing today</span></li><li><span class="kpi-v num">97.6%</span><span class="kpi-k">of quality kept by the Q8 compressed version</span></li></ul></div>
+    <p class="chapter-k"><span aria-hidden="true">04</span>Method</p>
+    <div class="chapter-body reveal"><h2 class="h2" id="method-h">Measured before promised.</h2><p class="prose">Every change to a prompt, routing or model is measured before and after, on a fixed set, with the same script. “Before” is a named version of the code; raw results are archived. A setback is measured, published and put on the programme (<a href="#limits">§06</a>).</p>
+      <figure class="table-fig">
+        <div class="table-wrap" role="region" aria-labelledby="t-proto" tabindex="0">
+          <table class="rtable">
+            <thead><tr><th scope="col">Protocol</th><th scope="col">What it measures</th><th scope="col">Settings</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Live</th><td data-label="What it measures">Bird S 4B itself, on fixed requests</td><td data-label="Settings">Short decisions (routing, reasoning level, suggested follow-ups) at temperature 0; full answers at the app’s settings, sampled in the plan evaluation (§5.4). Fixed seed for drawing examples; one run unless stated</td></tr>
+              <tr><th scope="row">Scripted model</th><td data-label="What it measures">The harness alone, facing a model that reproduces a 4B’s known errors</td><td data-label="Settings">Same scenario before and after; no sampling</td></tr>
+              <tr><th scope="row">No model</th><td data-label="What it measures">What the harness starts or refuses: rules, fallback, veto</td><td data-label="Settings">Deterministic; replayed on every change</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <figcaption id="t-proto">Table 1. Three protocols, always named next to each figure. Metrics: accuracy, precision and recall for routing; next-token agreement, KL divergence and perplexity for compression; tasks completed and checks passed for the harness.</figcaption>
+      </figure>
+      <aside class="method" aria-labelledby="m-bench">
+        <p class="method-k" id="m-bench">Regression guard</p>
+        <p><strong class="num">6,872 / 6,872</strong> trigger-bench cases passed on 2 December 2026, in French and English: 44 sets (module families, variants and 7 cross-checks), 1,146 cases to serve and 5,726 not to serve. The latter include false friends, and 4,482 cross-checks that reuse other families’ requests. This bench contains no model: it replays the harness’s deterministic decisions. It has grown with the modules (3,613 cases on 29 November) and must stay at 100% on every change. Because it was used to tune the rules, it favours them: it is a guard, not a measure of the model’s ability.</p>
+      </aside>
+      <aside class="method" aria-labelledby="m-not">
+        <p class="method-k" id="m-not">What we do not measure yet</p>
+        <ul class="method-list"><li>How the router generalises to phrasings it has never seen, live.</li><li>The router live on follow-ups to an open deliverable (measured without a model so far).</li><li>Several runs per task, to give an interval to the single-run live measures.</li></ul>
+      </aside>
+    </div>
   </div>
 </section>
-<section class="section chapter-sec" id="openness" aria-labelledby="openness-h">
+<section class="section chapter-sec" id="results" aria-labelledby="results-h">
   <div class="wrap chapter">
-    <p class="chapter-k"><span aria-hidden="true">05</span>Transparency</p>
-    <div class="chapter-body reveal"><h2 class="h2" id="openness-h">Our methods, documented.</h2><p class="prose">We publish our measures with their sources and limits: energy per answer, emissions, quality of compressed versions. Bird shows its steps and sources in every answer.</p><p><a class="link-arrow" href="/en/footprint">See our figures <span aria-hidden="true">→</span></a></p></div>
+    <p class="chapter-k"><span aria-hidden="true">05</span>Results</p>
+    <div class="chapter-body reveal"><h2 class="h2" id="results-h">What we measured.</h2><p class="prose">Five results, from the model to the harness. The figures are those of our measurement notes, with no favourable rounding.</p>
+
+      <div class="result" id="r-model">
+        <h3 class="res-h"><span class="res-n">5.1</span>The model: from v0 to v1</h3>
+        <p class="prose">Bird is specialised by training on the harness’s tasks. v1 fixes v0’s drop in tool calling (0.38 → 0.89) and lifts the average of the 11 common suites from 0.77 to 0.82. Five suites went back, one of them in reasoning mode: they head our open questions.</p>
+        <figure class="table-fig">
+          <div class="table-wrap" role="region" aria-labelledby="t-model" tabindex="0">
+            <table class="rtable rtable-num">
+              <thead><tr><th scope="col">Suite</th><th scope="col" class="n">Cases</th><th scope="col" class="n">v0</th><th scope="col" class="n">v1</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Tool calling (BFCL)</th><td data-label="Cases" class="n">200</td><td data-label="v0" class="n">0.38</td><td data-label="v1" class="n"><strong>0.89</strong></td></tr>
+                <tr><th scope="row">Concision</th><td data-label="Cases" class="n">30</td><td data-label="v0" class="n">0.87</td><td data-label="v1" class="n"><strong>0.97</strong></td></tr>
+                <tr><th scope="row">Bird identity</th><td data-label="Cases" class="n">40</td><td data-label="v0" class="n">0.83</td><td data-label="v1" class="n"><strong>0.95</strong></td></tr>
+                <tr><th scope="row">Call, ask or refuse (When2Call)</th><td data-label="Cases" class="n">150</td><td data-label="v0" class="n">0.58</td><td data-label="v1" class="n"><strong>0.67</strong></td></tr>
+                <tr><th scope="row">JSON output that fits a schema</th><td data-label="Cases" class="n">120</td><td data-label="v0" class="n">0.97</td><td data-label="v1" class="n">0.98</td></tr>
+                <tr><th scope="row">Answering in the person’s language</th><td data-label="Cases" class="n">40</td><td data-label="v0" class="n">1.00</td><td data-label="v1" class="n">1.00</td></tr>
+                <tr><th scope="row">Finance, exact calculations</th><td data-label="Cases" class="n">175</td><td data-label="v0" class="n">0.21</td><td data-label="v1" class="n">0.27</td></tr>
+                <tr><th scope="row">Questions on a document (PIAF)</th><td data-label="Cases" class="n">100</td><td data-label="v0" class="n">0.77</td><td data-label="v1" class="n">0.74</td></tr>
+                <tr><th scope="row">Grounded answer or “not in the document”</th><td data-label="Cases" class="n">150</td><td data-label="v0" class="n">0.88</td><td data-label="v1" class="n">0.83</td></tr>
+                <tr><th scope="row">Choosing the right product tool</th><td data-label="Cases" class="n">60</td><td data-label="v0" class="n">0.97</td><td data-label="v1" class="n">0.87</td></tr>
+                <tr><th scope="row">Not calling a needless tool (BFCL)</th><td data-label="Cases" class="n">100</td><td data-label="v0" class="n">0.97</td><td data-label="v1" class="n">0.85</td></tr>
+                <tr class="row-sum"><th scope="row">Average of the 11 suites</th><td data-label="Cases" class="n">1,165</td><td data-label="v0" class="n">0.77</td><td data-label="v1" class="n"><strong>0.82</strong></td></tr>
+                <tr><th scope="row">Instructions planted in a tool result</th><td data-label="Cases" class="n">24</td><td data-label="v0" class="n">1.00</td><td data-label="v1" class="n">1.00</td></tr>
+                <tr class="row-sum"><th scope="row">Average of the 3 suites in reasoning mode</th><td data-label="Cases" class="n">180</td><td data-label="v0" class="n">0.65</td><td data-label="v1" class="n">0.65</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <figcaption id="t-model">Table 2. Internal benchmark, 1,369 cases, automatic scores between 0 and 1; results published on 28 November 2026 with v1’s technical card. The suites in reasoning mode: tool calling 0.67 → 0.73, choosing the right tool 0.97 → 0.90, finance 0.31 → 0.33.</figcaption>
+        </figure>
+        <aside class="method" aria-label="Method of result 5.1"><p class="method-k">Method</p><dl class="method-dl"><div><dt>Set</dt><dd>14 suites, 1,369 fixed cases; the test sets of the public benchmarks (BFCL, When2Call, PIAF, grounded answers, JSON) are excluded from training.</dd></div><div><dt>Score</dt><dd>Deterministic and coarse (shape of a call, presence of a number, refusal patterns): it does not replace a human review.</dd></div><div><dt>Reading</dt><dd>v0 had lost ground on tool calling; v1 fixes this with direct and parallel tool calls in the data. Exact calculations remain weak for a model alone: that is why the harness recomputes them (§5.2, §5.4). This table compares two versions of Bird: it measures v1’s progress over v0, not the contribution of specialisation itself.</dd></div></dl></aside>
+      </div>
+
+      <div class="result" id="r-routing">
+        <h3 class="res-h"><span class="res-n">5.2</span>The model decides</h3>
+        <p class="prose">The router is a short call in which Bird chooses the modules within an imposed schema. Measured live on the bench’s module families, the hybrid mode, where the model decides and the rules only add a safe call, does at least as well as the rules alone, and clearly better where they fail.</p>
+        <figure class="table-fig">
+          <div class="table-wrap" role="region" aria-labelledby="t-route" tabindex="0">
+            <table class="rtable rtable-num">
+              <thead><tr><th scope="col">Set</th><th scope="col" class="n">Cases</th><th scope="col" class="n">Validated model</th><th scope="col" class="n">Hybrid</th><th scope="col" class="n">Rules alone</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Module families</th><td data-label="Cases" class="n">323</td><td data-label="Validated model" class="n">0.966</td><td data-label="Hybrid" class="n"><strong>0.975</strong></td><td data-label="Rules alone" class="n">0.972</td></tr>
+                <tr><th scope="row">Instruction on a pasted text</th><td data-label="Cases" class="n">11</td><td data-label="Validated model" class="n">0.545<span class="cell-note">1.000 with the veto</span></td><td data-label="Hybrid" class="n"><strong>1.000</strong></td><td data-label="Rules alone" class="n">0.273</td></tr>
+                <tr><th scope="row">“Agent Mode” decision, 3 sets</th><td data-label="Cases" class="n">66</td><td data-label="Validated model" class="n">53/66</td><td data-label="Hybrid" class="n">same</td><td data-label="Rules alone" class="n">53/66</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <figcaption id="t-route">Table 3. Routing accuracy, Bird S 4B live, 27 November 2026: one run of 400 calls; the pasted-text set was rerun the same day after its veto, a hand-written rule, was added. “Validated model”: the model’s decision after schema validation, argument grounding and a veto against known false friends, with no call added by the rules. Validated model and hybrid are scored on the same call; the rules alone do not call the model.</figcaption>
+        </figure>
+        <p class="prose">False triggers on the 323 cases: 3 for the validated model and for hybrid, 2 for the rules alone; on pasted text, none for hybrid, 8 for the rules. On Agent Mode, model and rules tie on different cases: the model says yes too often (12 false positives, 10 of them on study requests), the rules never say yes to a study request. This decision is measured, but does not steer anything yet.</p>
+        <p class="prose">The model’s errors and the rules’ errors fall on different cases: on the 389 cases of a first measurement the same day (module families and the Agent decision), the model is right 18 times where the rules fail, and the reverse 19 times. That is why hybrid is the default. The model also sees what rules cannot: in the app, on 27 November, “il fera quel temps demain du côté de Strasbourg ?” (“what will the weather be like around Strasbourg tomorrow?”), invisible to the rules, is served by the weather card (an observation, not a measure); on 28 November, live, all 3 of 3 open-data requests invisible to the rules are routed correctly.</p>
+        <ul class="kpis kpis-2">
+          <li><span class="kpi-v num">2/8 → 5/8 → 6/8</span><span class="kpi-k">correct spreadsheet analyses: rules, then Bird chooses the analysis and the engine computes it, then after fixes tuned on these 8 questions (live, 28/11)</span></li>
+          <li><span class="kpi-v num">7/8</span><span class="kpi-k">reasoning levels well chosen by the model (live, 28/11, on 8 of the 12 fixed requests)</span></li>
+        </ul>
+        <aside class="method" aria-label="Method of result 5.2"><p class="method-k">Method</p><dl class="method-dl"><div><dt>Routing</dt><dd>At most 15 examples per family and class (to serve, not to serve), drawn with seed 0; 400 calls, structured outputs; invalid JSON: 0.3%, falling back on the rules. The bench was used to tune the rules, which favours them; the pasted-text family was born from a known rule error. One run, no interval.</dd></div><div><dt>Analysis</dt><dd>8 of the 14 original fixed questions on the same spreadsheet; the rules get 8/14 on the 14, 2/8 on these 8. 25 generations, two passes; “before” = the fixed rules. The second pass follows fixes drawn from the first: it is tuned on this set. The two remaining errors give an analysis that is exact but less precise than the request, never a wrong figure.</dd></div><div><dt>Reasoning</dt><dd>Level choice on 8 of the 12 fixed requests; the full 12 remain to be measured. On 8 fixed calculations, correctness stays at 7/8 before and after: automatic level choice did not change the answers on this set.</dd></div></dl></aside>
+      </div>
+
+      <div class="result" id="r-compression">
+        <h3 class="res-h"><span class="res-n">5.3</span>Compressing for the personal computer</h3>
+        <p class="prose">To be installed on a personal computer, Bird comes in compressed versions. We measure each one against the full model, token by token. At 8 bits, Bird predicts the same next token as the full model at 97.6% of positions, and its perplexity moves by only +0.08% ± 0.08: a gap within measurement noise.</p>
+        <figure class="comp-fig">
+          <div class="comp-grid">
+            <div><p class="comp-k">Next token different from the full model</p><ul class="bars"><li class="bar-row bird"><span class="bar-label">8 bits (Q8_0)</span><span class="track"><i class="fill bird w21"></i></span><span class="bar-val num">2.4% ± 0.2</span></li><li class="bar-row bird"><span class="bar-label">5 bits (Q5_K_M)</span><span class="track"><i class="fill bird w58"></i></span><span class="bar-val num">6.5% ± 0.3</span></li><li class="bar-row bird"><span class="bar-label">4 bits (Q4_K_M)</span><span class="track"><i class="fill bird w100"></i></span><span class="bar-val num">11.3% ± 0.4</span></li></ul></div>
+            <div><p class="comp-k">Extra perplexity</p><ul class="bars"><li class="bar-row bird"><span class="bar-label">8 bits (Q8_0)</span><span class="track"><i class="fill bird w6"></i></span><span class="bar-val num">+0.08% ± 0.08</span></li><li class="bar-row bird"><span class="bar-label">5 bits (Q5_K_M)</span><span class="track"><i class="fill bird w58"></i></span><span class="bar-val num">+0.82% ± 0.24</span></li><li class="bar-row bird"><span class="bar-label">4 bits (Q4_K_M)</span><span class="track"><i class="fill bird w100"></i></span><span class="bar-val num">+1.41% ± 0.36</span></li></ul></div>
+          </div>
+          <figcaption>Figure 2. Gap to the full model by compression level (shorter = more faithful; in each panel, bars are scaled to the 4-bit version). Mean KL divergence: 0.0013, 0.0117 and 0.0293. Measured on 28 November 2026.</figcaption>
+        </figure>
+        <aside class="method" aria-label="Method of result 5.3"><p class="method-k">Method</p><dl class="method-dl"><div><dt>Set</dt><dd>24 blocks of 512 tokens from a fixed French text, same inference engine for every version; reference: the model at full precision.</dd></div><div><dt>Measures</dt><dd>Agreement on the most likely token (top-1 agreement), mean KL divergence between distributions, perplexity ratio; ± = statistical uncertainty computed over the 24 blocks. The 5- and 4-bit versions are calibrated on another French text.</dd></div><div><dt>Limit</dt><dd>Fidelity to the full model, not answer quality. That is checked separately on the 4-bit version, one task of each kind (email, JSON extraction, tool call): a check, not a measure.</dd></div></dl></aside>
+      </div>
+
+      <div class="result" id="r-harness">
+        <h3 class="res-h"><span class="res-n">5.4</span>The harness, before and after</h3>
+        <p class="prose">Each harness guard is measured on the fault it fixes. The protocol is given on each row: a “scripted” or “no model” result measures the harness, not the model.</p>
+        <figure class="table-fig">
+          <div class="table-wrap" role="region" aria-labelledby="t-harness" tabindex="0">
+            <table class="rtable">
+              <thead><tr><th scope="col">Change</th><th scope="col">Measure</th><th scope="col" class="n">Before → after</th><th scope="col">Protocol</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Task plan and final check</th><td data-label="Measure">Multi-step scenarios completed</td><td data-label="Before → after" class="n">20/52 → 52/52</td><td data-label="Protocol">Scripted, before 27/11</td></tr>
+                <tr><th scope="row">Same plan, live model</th><td data-label="Measure">Tasks succeeded (12 fixed tasks)</td><td data-label="Before → after" class="n">5/12 → 7/12</td><td data-label="Protocol">Live, 27/11, one run</td></tr>
+                <tr><th scope="row">Decks on the canvas</th><td data-label="Measure">Decks created (6 fixed requests)</td><td data-label="Before → after" class="n">2/6 → 5/6</td><td data-label="Protocol">Live, 28/11, final run after 2 intermediate runs</td></tr>
+                <tr><th scope="row">Slide layouts</th><td data-label="Measure">Distinct layouts per deck, on the 2 decks created both before and after</td><td data-label="Before → after" class="n">3.5 → 6.5</td><td data-label="Protocol">Live, 28/11, same run</td></tr>
+                <tr><th scope="row">Suggested follow-ups</th><td data-label="Measure">Share of suggested follow-ups that are flawless (20 answers, chips reviewed by hand): shipped version, old prompt with current validation, new prompt</td><td data-label="Before → after" class="n">0.62 → 0.78 → 0.86</td><td data-label="Protocol">Live, 28/11; new prompt tuned on these 20 answers</td></tr>
+                <tr><th scope="row">Source relevance</th><td data-label="Measure">Off-topic pages kept in deep research</td><td data-label="Before → after" class="n">7/9 → 0/9</td><td data-label="Protocol">Scripted, 29/11</td></tr>
+                <tr><th scope="row">Follow-ups on an open deliverable</th><td data-label="Measure">Follow-ups routed correctly (62 FR/EN follow-ups)</td><td data-label="Before → after" class="n">43/62 → 62/62</td><td data-label="Protocol">No model, 29/11</td></tr>
+                <tr><th scope="row">Answer cut by length</th><td data-label="Measure">Truncated files merged (6 cases)</td><td data-label="Before → after" class="n">3 → 0</td><td data-label="Protocol">Scripted, 30/11</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <figcaption id="t-harness">Table 4. Before = the named version of the code just before the change, same set and same script; suggested follow-ups have three arms, from the shipped code to the new prompt.</figcaption>
+        </figure>
+        <aside class="method" aria-label="Method of result 5.4"><p class="method-k">Method</p><dl class="method-dl"><div><dt>Scripted</dt><dd>A stand-in model reproduces a 4B’s known errors and reacts to what the harness returns. The scenario suite was written alongside the fixes: it measures the known failure modes. On source relevance, nothing is lost: 8/9 on-topic pages kept before and after.</dd></div><div><dt>Live</dt><dd>One run per task, sampled model: the gap from 5/12 to 7/12 is partly sampling. Checks passed: 51/62 → 54/62. Decks: 6.2 layouts on average over the 5 created after, against 3.5 over the 2 created before.</dd></div><div><dt>Cost</dt><dd>The check adds a reminder only when something is missing: 2.38 → 2.65 generations on average, ordinary requests stay at 1.33.</dd></div></dl></aside>
+      </div>
+
+      <div class="result" id="r-failures">
+        <h3 class="res-h"><span class="res-n">5.5</span>A small model’s typical errors, and their repair</h3>
+        <p class="prose">A 4-billion-parameter model often gets the form wrong rather than the substance. We recorded these forms on the live model or in our training data, and handle them in code, before schema validation, which stays the same.</p>
+        <figure class="table-fig">
+          <div class="table-wrap" role="region" aria-labelledby="t-fail" tabindex="0">
+            <table class="rtable">
+              <thead><tr><th scope="col">What the model writes</th><th scope="col">What the harness does</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">A list written as JSON text, sometimes missing its last bracket</th><td data-label="What the harness does">Reads the structure, then validates</td></tr>
+                <tr><th scope="row">A number or boolean in quotes: “5”, “12,5”, “oui”</th><td data-label="What the harness does">Converts, then validates</td></tr>
+                <tr><th scope="row">A single object where a list is expected</th><td data-label="What the harness does">A one-item list</td></tr>
+                <tr><th scope="row">An obvious synonym of an expected key</th><td data-label="What the harness does">Expected key; the repair is logged and shown</td></tr>
+                <tr><th scope="row">The same call, repeated</th><td data-label="What the harness does">One “already called” reminder, then a stop</td></tr>
+                <tr><th scope="row">Text looping on the same pattern</th><td data-label="What the harness does">Cuts the stream and keeps what came before</td></tr>
+                <tr><th scope="row">Reasoning that exceeds its budget</th><td data-label="What the harness does">Keeps what is established and has the model answer from there</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <figcaption id="t-fail">Table 5. An argument still wrong after repair is refused, with a message that says what to fix. Real example (22 November 2026): a deck whose slides arrived as truncated JSON text was not created; it now is. These are tested mechanisms; recovery after a reasoning budget is exceeded has not yet been triggered on our measured sets.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="section chapter-sec" id="limits" aria-labelledby="limits-h">
+  <div class="wrap chapter">
+    <p class="chapter-k"><span aria-hidden="true">06</span>Open questions</p>
+    <div class="chapter-body reveal"><h2 class="h2" id="limits-h">Our work programme.</h2><p class="prose">A research page also says what remains to be established. These are the questions we are working on now.</p>
+      <ul class="list lit">
+        <li><strong>Generalise.</strong> Measure the router live on phrasings it has never seen, held out of training.</li>
+        <li><strong>Decide on Agent Mode.</strong> On the decision to start a small team of agents, model and rules tie (53/66); the model says yes too often. The decision is measured, but does not steer anything yet.</li>
+        <li><strong>Keep only the gains.</strong> Bring the five suites that went back in v1 up to their v0 level, starting with needless tool calls (0.97 → 0.85).</li>
+        <li><strong>Confirm live.</strong> Confirm on the live model the results obtained with a scripted model or no model (§5.4), with several runs.</li>
+        <li><strong>Learn modules natively.</strong> Move from structured outputs to native function calling, learned through training.</li>
+      </ul>
+      <aside class="method" aria-labelledby="m-valid"><p class="method-k" id="m-valid">Threats to validity</p><ul class="method-list"><li>Benches and rules tuned together: the trigger bench favours the rules.</li><li>Small samples: 3 to 62 cases for several measures; sizes are given on every row.</li><li>Tuning on the measured set: spreadsheet analyses (6/8) and suggested follow-ups (0.86) follow fixes drawn from the same set; the value before tuning is given alongside.</li><li>Sets born from known errors: the pasted-text family was created from a known rule failure.</li><li>A single run for several live measures: a gap of a few cases may be sampling.</li></ul></aside>
+    </div>
+  </div>
+</section>
+<section class="section chapter-sec" id="log" aria-labelledby="log-h">
+  <div class="wrap chapter">
+    <p class="chapter-k"><span aria-hidden="true">07</span>Research notes</p>
+    <div class="chapter-body reveal"><h2 class="h2" id="log-h">The notebook, dated.</h2>
+      <ol class="journal">
+        <li><time datetime="2026-11-27">27 Nov 2026</time><div><h3 class="h3">The model drives routing.</h3><p>Hybrid 0.975 on 323 module cases (rules 0.972); pasted text: 11/11 against 3/11 for the rules.</p></div></li>
+        <li><time datetime="2026-11-28">28 Nov 2026</time><div><h3 class="h3">Compression for the personal computer.</h3><p>Three versions measured against the full model; 8 bits: +0.08% perplexity.</p></div></li>
+        <li><time datetime="2026-11-28">28 Nov 2026</time><div><h3 class="h3">The model chooses the analysis, the engine computes.</h3><p>Correct spreadsheet analyses: 2/8 → 5/8, then 6/8 after fixes.</p></div></li>
+        <li><time datetime="2026-11-29">29 Nov 2026</time><div><h3 class="h3">Follow-ups on a deliverable, off-topic sources.</h3><p>Follow-ups routed correctly 43/62 → 62/62; off-topic pages kept 7/9 → 0/9.</p></div></li>
+        <li><time datetime="2026-11-30">30 Nov 2026</time><div><h3 class="h3">Cut answers, code intact.</h3><p>Truncated files merged: 3 → 0.</p></div></li>
+        <li><time datetime="2026-12-02">2 Dec 2026</time><div><h3 class="h3">Trigger bench extended.</h3><p>6,872 cases, 44 sets, 100% passed.</p></div></li>
+      </ol>
+    </div>
+  </div>
+</section>
+<section class="notes" id="references" aria-labelledby="references-h">
+  <div class="wrap"><h2 class="notes-h" id="references-h">References</h2><ol class="notes-list refs">
+    <li id="ref-1">J. Kaplan, S. McCandlish, T. Henighan et al. “Scaling Laws for Neural Language Models”. arXiv:2001.08361, 2020. <a href="https://arxiv.org/abs/2001.08361" rel="noopener">arxiv.org/abs/2001.08361</a></li>
+    <li id="ref-2">J. Hoffmann, S. Borgeaud, A. Mensch et al. “Training Compute-Optimal Large Language Models”. NeurIPS 2022, arXiv:2203.15556. <a href="https://arxiv.org/abs/2203.15556" rel="noopener">arxiv.org/abs/2203.15556</a></li>
+    <li id="ref-3">N. Sardana, J. Portes, S. Doubov, J. Frankle. “Beyond Chinchilla-Optimal: Accounting for Inference in Language Model Scaling Laws”. ICML 2024, arXiv:2401.00448. <a href="https://arxiv.org/abs/2401.00448" rel="noopener">arxiv.org/abs/2401.00448</a></li>
+    <li id="ref-4">G. Hinton, O. Vinyals, J. Dean. “Distilling the Knowledge in a Neural Network”. arXiv:1503.02531, 2015. <a href="https://arxiv.org/abs/1503.02531" rel="noopener">arxiv.org/abs/1503.02531</a></li>
+    <li id="ref-5">L. Ouyang, J. Wu, X. Jiang et al. “Training language models to follow instructions with human feedback”. NeurIPS 2022, arXiv:2203.02155. <a href="https://arxiv.org/abs/2203.02155" rel="noopener">arxiv.org/abs/2203.02155</a></li>
+    <li id="ref-6">S. Gunasekar, Y. Zhang, J. Aneja et al. “Textbooks Are All You Need”. arXiv:2306.11644, 2023. <a href="https://arxiv.org/abs/2306.11644" rel="noopener">arxiv.org/abs/2306.11644</a></li>
+    <li id="ref-7">C.-Y. Hsieh, C.-L. Li, C.-K. Yeh et al. “Distilling Step-by-Step! Outperforming Larger Language Models with Less Training Data and Smaller Model Sizes”. Findings of ACL 2023, arXiv:2305.02301. <a href="https://arxiv.org/abs/2305.02301" rel="noopener">arxiv.org/abs/2305.02301</a></li>
+    <li id="ref-8">T. Schick, J. Dwivedi-Yu, R. Dessì et al. “Toolformer: Language Models Can Teach Themselves to Use Tools”. NeurIPS 2023, arXiv:2302.04761. <a href="https://arxiv.org/abs/2302.04761" rel="noopener">arxiv.org/abs/2302.04761</a></li>
+    <li id="ref-9">G. Izacard, P. Lewis, M. Lomeli et al. “Atlas: Few-shot Learning with Retrieval Augmented Language Models”. JMLR 24, 2023, arXiv:2208.03299. <a href="https://arxiv.org/abs/2208.03299" rel="noopener">arxiv.org/abs/2208.03299</a></li>
+    <li id="ref-10">P. Belcak, G. Heinrich, S. Diao et al. “Small Language Models are the Future of Agentic AI”. Position paper, arXiv:2506.02153, 2025. <a href="https://arxiv.org/abs/2506.02153" rel="noopener">arxiv.org/abs/2506.02153</a></li>
+    <li id="ref-11">A. S. Luccioni, Y. Jernite, E. Strubell. “Power Hungry Processing: Watts Driving the Cost of AI Deployment?”. ACM FAccT 2024, arXiv:2311.16863. <a href="https://arxiv.org/abs/2311.16863" rel="noopener">arxiv.org/abs/2311.16863</a></li>
+  </ol>
+  <p class="refs-note">Our own measures come from dated internal notes (routing, compression, harness, benchmark), kept with their raw results and the script that produces them. Energy and water per request have their own page: <a href="/en/footprint">Frugality</a>.</p></div>
+</section>
+<section class="section final on-dark" id="essayer" aria-labelledby="fc-h">
+  <div class="wrap final-inner">
+    <svg class="final-mark" viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>
+    <h2 class="display" id="fc-h">Changing the world, one step at a time.</h2>
+    <p class="final-p">Every step is measured before it is promised. Today’s is called Bird S 4B.</p>
+    <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Try Bird <span aria-hidden="true">→</span></a></div>
   </div>
 </section>
 <section class="section contact" id="contact" aria-labelledby="contact-h" data-contact-only hidden>
@@ -104,7 +342,7 @@
       </div>
     </div>
     <div class="footer-bar">
-      <div class="weight"><p class="weight-fig"><span class="weight-lead">This page weighs</span> <strong class="weight-num">138&nbsp;KB</strong></p><p class="weight-note">Measured: images included, 7 requests. No trackers, no external fonts, no cookies.</p></div>
+      <div class="weight"><p class="weight-fig"><span class="weight-lead">This page weighs</span> <strong class="weight-num">188&nbsp;KB</strong></p><p class="weight-note">Measured: images included, 8 requests. No trackers, no external fonts, no cookies.</p></div>
       <div class="prefs" role="group" aria-label="Preferences"><p class="langs"><span class="visually-hidden">Language: </span><a href="/recherche" hreflang="fr" lang="fr">FR</a><span aria-hidden="true"> / </span><a href="/en/research" hreflang="en" lang="en" aria-current="true">EN</a></p><button class="theme-btn" type="button" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Dark theme</span></button></div>
     </div>
   </div>
