@@ -212,6 +212,7 @@ class RelayBody(BaseModel):
     n: int = Field(default=6, ge=1, le=10)
     lang: Literal["fr", "en"] | None = None
     recency: Literal["day", "week", "month", "year"] | None = None
+    budget: float | None = Field(default=None, ge=0.5, le=30)  # seconds the Bird local client waits for the answer
 
 
 class ToolBody(BaseModel):
@@ -1052,11 +1053,14 @@ def create_app(
         if engine is None:
             raise ApiError(404, "not_found", "web search is off on this server")
         from birds.harness.tools import search as search_mod
-        from birds.harness.tools.search_budget import RELAY_BUDGET_S, Deadline
+        from birds.harness.tools.search_budget import RELAY_BUDGET_S, RELAY_MARGIN_S, Deadline
 
+        # within what the client waits, minus a margin: an answer it would never read is no answer (Bird local's
+        # client then opened its relay breaker and gave its Wikipedia tier no time)
+        total = RELAY_BUDGET_S if body.budget is None else min(RELAY_BUDGET_S, max(1.0, body.budget - RELAY_MARGIN_S))
         try:  # (results, info) per call: two relayed searches at once never mix their « last »
             found, last = search_mod.search_with_info(engine, body.q, body.n, body.lang,
-                                                      deadline=Deadline(RELAY_BUDGET_S), recency=body.recency)  # fmt: skip
+                                                      deadline=Deadline(total), recency=body.recency)  # fmt: skip
         except Exception as e:  # noqa: BLE001 - the local side falls back to Wikipedia, with the real reason
             wait = getattr(e, "retry_after", None)
             return {"results": [], "error": search_mod.code_of(e),

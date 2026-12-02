@@ -458,7 +458,7 @@ def test_kiwix_refuses_an_xml_with_entities():
 def test_kiwix_is_off_by_default_and_first_when_configured(monkeypatch):
     http = _client(lambda r: httpx.Response(200, json={}))
     cfg = Config(workspace=Path("."))
-    assert isinstance(S.make_search(cfg, http), S.WikipediaBackend)  # nothing set: unchanged
+    assert [type(b) for b in S.chain(S.make_search(cfg, http))] == [S.WikipediaBackend]  # nothing set: Wikipedia only
     monkeypatch.setenv("BIRD_KIWIX_URL", "http://kiwix.internal:8080")
     chain = S.chain(S.make_search(cfg, http))
     assert [b.name for b in chain] == ["kiwix", "wikipedia"]

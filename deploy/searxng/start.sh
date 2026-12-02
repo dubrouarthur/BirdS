@@ -7,6 +7,15 @@ set -eu
 
 export GRANIAN_PORT="${PORT:-8080}"
 
+# no instance with the placeholder (publicly known) secret key of settings.yml: a new service, or a copy whose
+# variables were not carried over, stops here instead of starting with it
+case "${SEARXNG_SECRET:-}" in
+    "" | set-SEARXNG_SECRET | ultrasecretkey)
+        echo "start.sh: set SEARXNG_SECRET (openssl rand -hex 32) on the service" >&2
+        exit 1
+        ;;
+esac
+
 if [ "${SEARXNG_BRAVEAPI:-0}" = "1" ] && [ -n "${BRAVE_API_KEY:-}" ]; then
     dir="$(mktemp -d)"
     umask 077

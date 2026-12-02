@@ -24,8 +24,16 @@ from collections import OrderedDict
 CLOCK = time.monotonic
 REAL_PER_SECOND = 1.0  # real seconds of one budget second (1 in production; the bench scales time down)
 BUDGET_S = 9.0
-RELAY_BUDGET_S = 10.0  # the hosted relay answers within this (Bird local's client waits 15 s)
+# the hosted relay answers within this, and within the time the Bird local client says it will wait (``budget`` in
+# the request, minus a margin): the client keeps ~2 s of its own 9 s for its local Wikipedia tier after the relay
+RELAY_BUDGET_S = 6.0
+RELAY_MARGIN_S = 0.5  # the server ends this much before the client gives up (network, JSON)
 SHORT_S = 3.0  # with less than this left, no retry and no polite wait
+# the SearXNG pool, when backups follow, never takes more than this share of the budget (5.85 s of 9: an instance
+# hedged at 1.5 s still has the ~4.1 s production answered in before the redeploy; Brave keeps 3.15 s)
+POOL_SHARE = 0.65
+RESERVE_S = 2.0  # any other tier that has backups after it leaves them this much (when it still has 2.5 s itself)
+FAIR_S = 4.0  # a timeout trips a breaker only when the backend had min(its own timeout, this) seconds to answer
 FAILS_TO_OPEN = 2
 OPEN_S = 120.0
 MAX_OPEN_S = 6 * 3600.0
@@ -55,10 +63,20 @@ def search_budget() -> float:
 class Deadline:
     """The time one search may still spend, shared by every backend it asks."""
 
-    def __init__(self, total: float | None = None, clock=None):
+    def __init__(self, total: float | None = None, clock=None, bonus: bool = False):
         self.clock = clock or now
         self.total = search_budget() if total is None else float(total)
         self.end = self.clock() + self.total
+        # a bonus search (the model's alt_query): it never records a breaker failure, never reaches a paid tier
+        self.bonus = bonus
+
+    def sub(self, seconds: float, *, bonus: bool | None = None) -> Deadline:
+        """A share of this budget: ends after ``seconds`` or with this one, whichever comes first."""
+        d = Deadline.__new__(Deadline)
+        d.clock, d.total = self.clock, self.total
+        d.end = min(self.end, self.clock() + max(0.0, seconds))
+        d.bonus = self.bonus if bonus is None else bonus
+        return d
 
     def left(self) -> float:
         return max(0.0, self.end - self.clock())
@@ -79,6 +97,16 @@ class Deadline:
 
 def timeout_for(deadline: Deadline | None, own: float):
     return deadline.timeout(own) if deadline is not None else own
+
+
+def breaker_code(code: str, granted: float | None, own) -> str:
+    """The code a breaker records for one attempt: a timeout counts as a failure of the backend only when it had a
+    fair time to answer (``min(own timeout, FAIR_S)``); a backend asked late and cut by the shared budget is not
+    down (« budget_cut », neutral): before, a healthy Brave asked with 1.5 s left was set aside for 120 s."""
+    if code != "timeout" or granted is None:
+        return code
+    fair = min(float(own), FAIR_S) if isinstance(own, (int, float)) and own > 0 else FAIR_S
+    return "timeout" if granted >= fair - 0.05 else "budget_cut"
 
 
 # ---------------------------------------------------------------- circuit breakers
@@ -180,6 +208,7 @@ class ResultCache:
 CACHE = ResultCache()
 CACHE_TTL_S = 20 * 60.0
 CACHE_TTL_DAY_S = 3 * 60.0
+CACHE_TTL_WEAK_S = 60.0  # a fallback or merged weak answer: a recovered first engine gets its turn again soon
 
 
 # ---------------------------------------------------------------- counters (no query, ever)

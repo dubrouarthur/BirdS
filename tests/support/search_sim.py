@@ -152,6 +152,8 @@ class World:
             results = [x for x in results if x.get("publishedDate")] or results
         if fault == "healthy":
             return 0.8, _json({"results": results, "unresponsive_engines": []})
+        if fault == "weak":  # one engine left, one result: a weak answer, fast
+            return 0.5, _json({"results": results[:1], "unresponsive_engines": PROD_DOWN})
         return 4.1, _json({"results": results, "unresponsive_engines": PROD_DOWN})  # « prod »: mojeek holds 4 s
 
     def brave(self, params: dict):
@@ -171,13 +173,23 @@ class World:
         if fault == "timeout":
             return 60.0, httpx.ReadTimeout
         out = []
+        secs = 2.0 if fault == "slow" else 0.7  # « slow »: healthy, answers in 2 s
         for i, p in enumerate(reversed(good_pages(row))):
             x = {"title": p["title"], "url": p["url"], "description": p["content"]}
             if p.get("publishedDate"):
                 x["page_age"] = p["publishedDate"]
                 x["age"] = f"{i + 2} days ago"
             out.append(x)
-        return 0.7, _json({"web": {"results": out}})
+        return secs, _json({"web": {"results": out}})
+
+    def enterprise(self, path: str, params: dict):
+        fault = self.faults.get("enterprise", "ok")
+        if fault == "slow":  # the Enterprise API hanging: 9 s per request
+            return 9.0, _json({})
+        if "login" in path:
+            return 0.2, _json({"access_token": "t", "expires_in": 86400})
+        title = path.rsplit("/", 1)[-1].replace("_", " ")
+        return 0.5, _json([{"name": title, "abstract": f"{title} (Enterprise).", "is_part_of": {"identifier": "frwiki"}}])
 
     def wiki(self, kind: str, host: str, params: dict):
         q = params.get("gsrsearch") or params.get("q") or params.get("search") or ""
@@ -214,6 +226,8 @@ class World:
             key, (secs, out) = "sx2", self.searxng("sx2", params)
         elif "brave.com" in host:
             key, (secs, out) = "brave", self.brave(params)
+        elif host.endswith("enterprise.wikimedia.com"):
+            key, (secs, out) = "enterprise", self.enterprise(path, params)
         elif host.endswith("wikipedia.org"):
             kind = "rest" if "rest.php" in path else "open" if params.get("action") == "opensearch" else "action"
             key, (secs, out) = "wiki_" + kind, self.wiki(kind, host, params)
@@ -251,7 +265,19 @@ SCENARIOS = {
                         "only Wikipedia left, its Action API answers 200 maxlag"),
     "all_timeout": ({"sx1": "timeout", "sx2": "timeout", "brave": "timeout", "wiki": "timeout"},
                     "every engine times out"),
+    # added after the review of 02/12 (budget shares, Enterprise, the pool's grace)
+    "enterprise_hang": ({"sx1": "down", "sx2": "down", "brave": "timeout", "wiki": "500", "enterprise": "slow"},
+                        "SearXNG 502, Brave timeout, Wikipedia 500, Wikimedia Enterprise hanging 9 s"),
+    "sx_hang_brave_slow": ({"sx1": "timeout", "sx2": "timeout", "brave": "slow"},
+                           "both SearXNG instances hanging, Brave healthy but answering in 2 s"),
+    "sx1_hang_sx2_weak": ({"sx1": "timeout", "sx2": "weak"},
+                          "instance 1 hanging, instance 2 answering one weak result in 0.5 s"),
 }
+
+
+def env_for(faults: dict) -> dict:
+    """Environment variables a scenario needs: Wikimedia Enterprise credentials when it simulates Enterprise."""
+    return {"BIRD_WIKIMEDIA_ENTERPRISE_TOKEN": "sim-token"} if "enterprise" in faults else {}
 
 
 def config(**kw):

@@ -244,17 +244,24 @@ def fetch(ctx, url: str, *, extra_types: dict | None = None, full_type: bool = F
             cap = extra.get(ctype, cfg.max_bytes)
             if int(r.headers.get("content-length") or 0) > cap:
                 raise Blocked("response too large")
-            body = b""
+            body, cut = b"", False
             try:
                 for chunk in r.iter_bytes():
                     body += chunk
                     if len(body) > cap and ctype in extra:  # a PDF cut in the middle is unreadable: refused
                         raise Blocked("response too large")
-                    if len(body) >= cap or deadline.left() <= 0:
+                    if len(body) >= cap:
+                        break
+                    if deadline.left() <= 0:
+                        cut = True
                         break
             except httpx.HTTPError:
                 if not (deadline.over and body):
                     raise
+                cut = True
+            if ctype in extra and (cut or len(body) < int(r.headers.get("content-length") or 0)):
+                # never a partial PDF (it would read as « damaged »): the real reason, a slow download
+                raise ToolError("the file took too long to download (slow server): choose another result.")
             ctx.bytes_fetched += len(body)
             shown = (r.headers.get("content-type") or "").strip()[:200] if full_type else ctype
             return final, shown, body[:cap]

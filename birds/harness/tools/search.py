@@ -34,8 +34,12 @@ from birds.harness.tools.search_budget import (
     CACHE,
     CACHE_TTL_DAY_S,
     CACHE_TTL_S,
+    CACHE_TTL_WEAK_S,
+    POOL_SHARE,
+    RESERVE_S,
     STATS,
     Deadline,
+    breaker_code,
     key_of,
     now,
     real,
@@ -129,9 +133,12 @@ def code_of(exc: BaseException) -> str:
 
 # Engines a SearXNG instance can query without a key or a CAPTCHA, asked by name when its default engines answer
 # nothing (``engines=`` reaches an engine even when the instance has it off). Probe of the production instance,
-# 28/11/2026: duckduckgo (CAPTCHA) and google cse (suspended) answered 0 results; bing 10, brave 20, yahoo 7;
-# qwant « access denied »; mojeek, startpage, wikipedia not installed. ``BIRD_SEARXNG_FALLBACK`` overrides the list.
-FALLBACK_ENGINES = ("bing", "brave", "yahoo")
+# 28/11/2026: duckduckgo (CAPTCHA) and google cse (suspended) answered 0 results; bing 10, yahoo 7; qwant « access
+# denied ». The Brave scraper is out (429 then suspended 300 s from Railway, logs 29/11-02/12; deploy/searxng/
+# settings.yml has it off): Bird asks the Brave API itself. Every name here must be enabled in settings.yml
+# (tests/test_deploy.py); wikipedia answers when the general engines are blocked. ``BIRD_SEARXNG_FALLBACK``
+# overrides the list.
+FALLBACK_ENGINES = ("bing", "yahoo", "wikipedia")
 DEGRADED_S = 300.0  # once the default engines failed, the fallback engines are asked first for this long
 _DEGRADED: dict[str, float] = {}
 _TIME_RANGE = {"day": "day", "week": "week", "month": "month", "year": "year"}
@@ -338,6 +345,7 @@ class BraveBackend:
     ``search_lang``, ``ui_lang`` and ``freshness``; without a country Brave answers for the United States)."""
 
     name, label = "brave", "Brave Search"
+    costly = True  # a paid credit per call: never asked for the alternative query
     URL = "https://api.search.brave.com/res/v1/web/search"
     FRESHNESS = {"day": "pd", "week": "pw", "month": "pm", "year": "py"}
 
@@ -445,6 +453,7 @@ class TavilyBackend:
     for the general topic, ``time_range``)."""
 
     name, label = "tavily", "Tavily"
+    costly = True
     URL = "https://api.tavily.com/search"
     COUNTRY = {"fr": "france", "en": "united states"}
 
@@ -481,6 +490,9 @@ class _Refused(Exception):
     def __init__(self, status: int, wait: float | None):
         super().__init__(f"HTTP {status}" if status > 0 else "no answer")
         self.status, self.wait = status, wait
+
+
+ENTERPRISE_MIN_S = 1.5  # below this, Wikimedia Enterprise is not asked
 
 
 class WikipediaBackend:
@@ -623,14 +635,16 @@ class WikipediaBackend:
         (``wikipedia_enterprise_auth`` for refused credentials), '' otherwise."""
         from birds.harness import wikimedia
 
+        if deadline is not None and deadline.left() < ENTERPRISE_MIN_S:
+            return [], ""  # not enough time left for a lookup (login included): the error of the first two stays
         title = self._title(query, lang, deadline)
         if not title:
             return [], ""
         title = title[:1].upper() + title[1:]
         try:
-            row = self.enterprise.article(self.http, title, lang)
+            row = self.enterprise.article(self.http, title, lang, deadline=deadline)
         except Exception as e:  # noqa: BLE001 - the last route: its failure leaves the error of the first two
-            code = getattr(e, "code", "") or "wikipedia_failed"
+            code = getattr(e, "code", "") or ("timeout" if code_of(e) == "timeout" else "wikipedia_failed")
             if code == "wikipedia_enterprise_auth" and code not in self._warned:
                 self._warned.add(code)
                 log.warning(json.dumps({"event": "search_backend_auth", "backend": "wikimedia_enterprise"}))
@@ -809,8 +823,11 @@ def _label_of(backend, lang) -> str:
 
 
 def attempt(backend, query: str, n: int, lang, deadline, recency) -> dict:
-    """Ask one backend; never raises. Records its breaker and counters (a composite records its members)."""
+    """Ask one backend; never raises. Records its breaker and counters (a composite records its members). A bonus
+    search (``deadline.bonus``: the alternative query) records counters only, never a breaker: its failures say
+    nothing the main query will not say."""
     t0 = now()
+    granted = deadline.left() if deadline is not None else None
     exc, results, info = None, [], {}
     try:
         results, info = search_with_info(backend, query, n, lang, deadline=deadline, recency=recency)
@@ -819,7 +836,9 @@ def attempt(backend, query: str, n: int, lang, deadline, recency) -> dict:
         exc, code = e, code_of(e)
     seconds = now() - t0
     if not getattr(backend, "composite", False):
-        BREAKERS.record(key_of(backend), code, getattr(exc, "retry_after", None))
+        if not getattr(deadline, "bonus", False):
+            BREAKERS.record(key_of(backend), breaker_code(code, granted, getattr(backend, "timeout", None)),
+                            getattr(exc, "retry_after", None))  # fmt: skip
         STATS.attempt(getattr(backend, "name", "?"), code, seconds)
     label = info.get("label") or _label_of(backend, lang)
     entry = {"backend": getattr(backend, "name", "?"), "label": label, "code": code, "seconds": round(seconds, 2),
@@ -860,8 +879,14 @@ def _executor(kind: str = "hedge"):
 
 
 def _merge(query: str, answers: list[dict], n: int) -> list[dict]:
+    """One answer: deduplicated (tracking copies, http/https) and at most 2 results per domain, whatever the backend
+    (Brave, Tavily, the relay; a single-site backend such as Wikipedia keeps its pages); several: reciprocal rank
+    fusion, which does the same."""
     if len(answers) == 1:
-        return R.cap_domains(answers[0]["results"])[:n] if len(answers[0]["results"]) > n else answers[0]["results"]
+        rows = R.dedupe(answers[0]["results"])
+        if len({R.domain(r.get("url") or "") for r in rows}) > 1:  # Wikipedia, Kiwix: one site by nature
+            rows = R.cap_domains(rows)
+        return rows[:n]
     lists = [(getattr(a["backend"], "name", "?"), a["results"]) for a in answers]
     return R.rrf(lists, query=query)[:n]
 
@@ -910,7 +935,7 @@ class SearxngPool:
         order = self.backends[start:] + self.backends[:start]
         tried, live = [], []
         for b in order:
-            if BREAKERS.is_open(key_of(b)):
+            if not deadline_bonus(deadline) and BREAKERS.is_open(key_of(b)):
                 tried.append({"backend": b.name, "label": b.label, "code": "circuit_open", "seconds": 0.0,
                               "results": 0})  # fmt: skip
             else:
@@ -919,13 +944,14 @@ class SearxngPool:
             raise SearchError("circuit_open", "SearXNG: every instance is set aside for a while", tried=tried)
         deadline = deadline or Deadline()
         t0, futs, seen, answers = deadline.clock(), [], set(), []
+        weak_at = None  # when the first weak answer came in
 
         def launch(b):
-            futs.append(_executor().submit(attempt, b, query, n, lang, deadline, recency))
+            futs.append((_executor().submit(attempt, b, query, n, lang, deadline, recency), b, deadline.clock()))
 
         launch(live.pop(0))
         while True:
-            for f in futs:
+            for f, _, _ in futs:
                 if f.done() and id(f) not in seen:
                     seen.add(id(f))
                     a = f.result()
@@ -933,32 +959,56 @@ class SearxngPool:
                     tried.append(a["entry"])
                     if a["results"]:
                         answers.append(a)
+                        weak_at = weak_at if weak_at is not None else deadline.clock()
             if any(a["good"] for a in answers):
                 break
-            running = [f for f in futs if not f.done()]
+            running = [f for f, _, _ in futs if not f.done()]
             late = deadline.clock() - t0 >= self.hedge_after
             if live and (not running or late) and deadline.left() > 1.0:
                 launch(live.pop(0))
                 continue
             if not running or deadline.expired():
                 break
+            # every instance asked and a weak answer in hand: an instance still running after ``stall`` seconds
+            # (3 × hedge_after) is given up for this turn and the next tier gets its turn (before: the hung
+            # instance's whole timeout, ~6 s); a younger one, hedged late, still gets its chance
+            stall = STALL_FACTOR * self.hedge_after
+            ages = [deadline.clock() - at for f, _, at in futs if not f.done()]
+            if not live and weak_at is not None and min(ages) >= stall:
+                break
             wait_for = deadline.left()
             if live:
                 wait_for = min(wait_for, max(0.01, self.hedge_after - (deadline.clock() - t0)))
+            if weak_at is not None and not live:
+                wait_for = min(wait_for, max(0.01, stall - min(ages)))
             wait(running, timeout=real(wait_for), return_when=FIRST_COMPLETED)
+        for f, b, at in futs:  # an instance still running when the pool answers: shown, never hidden
+            if not f.done():
+                tried.append({"backend": b.name, "label": b.label, "code": "pending",
+                              "seconds": round(deadline.clock() - at, 2), "results": 0})  # fmt: skip
         if not answers:
-            last = next((t["code"] for t in reversed(tried) if t["code"] not in ("circuit_open", "empty")), None)
+            last = next((t["code"] for t in reversed(tried) if t["code"] not in ("circuit_open", "empty", "pending")),
+                        None)  # fmt: skip
             if last is None and any(t["code"] == "empty" for t in tried):
                 return [], {"backend": self.name, "label": self.label, "tried": tried}
-            raise SearchError(last or "search_unavailable", "SearXNG: no instance answered", tried=tried)
+            raise SearchError(last or "timeout", "SearXNG: no instance answered", tried=tried)
         good = [a for a in answers if a["good"]]
+        used = answers
         best = good[0] if good else answers[0]
-        results = _merge(query, answers, n)
+        results = _merge(query, used, n)
         info = {k: v for k, v in best["info"].items() if k not in ("tried",)}
-        info.update(backend=self.name, label=self.label, tried=tried, instances=len(self.backends))
-        if len(answers) > 1:
-            info["merged"] = len(answers)
+        labels = list(dict.fromkeys(a["entry"]["label"] for a in (good[:1] or answers)))  # who really answered
+        info.update(backend=self.name, label=" + ".join(labels), tried=tried, instances=len(self.backends))
+        if len(used) > 1:
+            info["merged"] = len(used)
         return results, info
+
+
+STALL_FACTOR = 3.0  # an instance running 3 × hedge_after (4.5 s) while another one answered weakly: given up
+
+
+def deadline_bonus(deadline) -> bool:
+    return bool(getattr(deadline, "bonus", False))
 
 
 class FallbackSearch:
@@ -977,6 +1027,9 @@ class FallbackSearch:
         self.name, self.label = primary.name, primary.label
         self.cache = False  # make_search turns it on for the chain it builds
         self.last: dict = {}
+
+    def label_for(self, lang) -> str:
+        return _label_of(self.primary, lang)
 
     def search(self, query: str, n: int, lang: str | None = None, *, deadline=None, recency=None) -> list[dict]:
         results, self.last = self.search_with_info(query, n, lang, deadline=deadline, recency=recency)
@@ -1000,15 +1053,17 @@ class FallbackSearch:
         tiers = chain(self)
         tried, kept, empty_from = [], [], None
         for i, b in enumerate(tiers):
-            if deadline.expired():
-                tried.append({"backend": getattr(b, "name", "?"), "label": _label_of(b, lang), "code": "timeout",
-                              "seconds": 0.0, "results": 0})  # fmt: skip
+            if deadline.expired():  # never asked: not « too slow », « not asked (out of time) »
+                tried.append({"backend": getattr(b, "name", "?"), "label": _label_of(b, lang),
+                              "code": "skipped_budget", "seconds": 0.0, "results": 0})  # fmt: skip
                 continue
-            if not getattr(b, "composite", False) and BREAKERS.is_open(key_of(b)):
+            if deadline_bonus(deadline) and getattr(b, "costly", False):
+                continue  # the alternative query never spends a paid credit nor the relay's daily quota
+            if not getattr(b, "composite", False) and not deadline_bonus(deadline) and BREAKERS.is_open(key_of(b)):
                 tried.append({"backend": getattr(b, "name", "?"), "label": _label_of(b, lang), "code": "circuit_open",
                               "seconds": 0.0, "results": 0})  # fmt: skip
                 continue
-            a = attempt(b, query, n, lang, deadline, recency)
+            a = attempt(b, query, n, lang, _share(deadline, b, i == len(tiers) - 1), recency)
             if getattr(b, "composite", False) and a["sub"]:
                 tried.extend(a["sub"])  # the pool's own trace: one step per instance
             else:
@@ -1040,9 +1095,11 @@ class FallbackSearch:
                 info.update(fallback_from=_label_of(first, lang), fallback_code=_first_code(tried))
                 STATS.count("fallback")
             info["tried"] = tried
-            if key and results:
-                CACHE.put(key, (results, {k: v for k, v in info.items() if k != "tried"}),
-                          CACHE_TTL_DAY_S if recency == "day" else CACHE_TTL_S)  # fmt: skip
+            if key and results:  # a fallback or a merge of weak answers: kept 60 s, the first engine may be back
+                weak = bool(info.get("fallback_from") or info.get("merged"))
+                ttl = CACHE_TTL_WEAK_S if weak else CACHE_TTL_DAY_S if recency == "day" else CACHE_TTL_S
+                CACHE.put(key, (results, {k: v for k, v in info.items() if k not in ("tried", "fallback_from",
+                                                                                      "fallback_code")}), ttl)  # fmt: skip
             _log_call(info, results, deadline)
             return results, info
         if empty_from is not None:
@@ -1053,6 +1110,18 @@ class FallbackSearch:
             return [], info
         _log_call({"backend": "none", "tried": tried}, [], deadline)
         raise SearchError("search_unavailable", "every search engine failed", tried=tried)
+
+
+def _share(deadline: Deadline, backend, last: bool) -> Deadline:
+    """The part of the budget one tier may use: all of what is left for the last one; the SearXNG pool at most
+    ``POOL_SHARE`` of the budget when backups follow (a paid fallback always gets ~4 s); any other tier leaves
+    ``RESERVE_S`` to the ones after it, when it keeps 2.5 s itself (the relay: Bird local's Wikipedia still answers)."""
+    left = deadline.left()
+    if last:
+        return deadline
+    if isinstance(backend, SearxngPool) or getattr(backend, "name", "") == "searxng":
+        return deadline.sub(min(left, max(2.0, deadline.total * POOL_SHARE)))
+    return deadline.sub(left - RESERVE_S) if left - RESERVE_S >= 2.5 else deadline
 
 
 def _first_code(tried: list[dict]) -> str:
@@ -1091,21 +1160,34 @@ def instances(search) -> list:
 
 def search_many(search, queries: list[str], n: int, lang=None, *, recency=None, deadline=None) -> tuple[list, dict]:
     """The model's query and its alternative (``alt_query``) asked in parallel within one budget, merged by RRF; the
-    info is the first query's. An alternative that fails changes nothing."""
+    info is the first query's. The alternative is a bonus: it only asks the chain's free tiers (SearXNG, Kiwix,
+    Wikipedia; never Brave, Tavily or the relay's quota), never records a breaker failure, and once the main query has
+    answered it gets at most ``ALT_GRACE_S`` more. An alternative that fails or is late changes nothing."""
     queries = [q for q in queries if q]
     deadline = deadline or Deadline()
     if len(queries) == 1:
         return search_with_info(search, queries[0], n, lang, deadline=deadline, recency=recency)
-    alt = _executor("alt").submit(search_with_info, search, queries[1], n, lang, deadline=deadline, recency=recency)
+    free = [b for b in chain(search) if not getattr(b, "costly", False)]
+    alt = None
+    if free:
+        bonus = deadline.sub(deadline.left(), bonus=True)
+        target = search if isinstance(search, FallbackSearch) else free[0]
+        alt = _executor("alt").submit(search_with_info, target, queries[1], n, lang, deadline=bonus, recency=recency)
     results, info = search_with_info(search, queries[0], n, lang, deadline=deadline, recency=recency)
-    try:
-        more, _ = alt.result(timeout=real(deadline.left() + 0.5))
-    except Exception:  # noqa: BLE001 - the alternative is a bonus
-        more = []
+    more = []
+    if alt is not None:
+        grace = min(ALT_GRACE_S, deadline.left()) if results else deadline.left()
+        try:
+            more, _ = alt.result(timeout=real(grace))
+        except Exception:  # noqa: BLE001 - the alternative is a bonus (late, failed or nothing found)
+            more = []
     if more:
         results = R.rrf([("main", results), ("alt", more)], weights={"main": 1.0, "alt": 0.8}, query=queries[0])[:n]
         info = dict(info, alt_query=True)
     return results, info
+
+
+ALT_GRACE_S = 1.0
 
 
 def news(search, query: str, n: int, lang: str | None = None) -> tuple[list[dict], str, str]:
@@ -1162,10 +1244,13 @@ class RelayBackend:
     engine of its own: the person uses Bird from its web page, nothing to configure. Search only — pages are still
     read from this machine. The site is set by the launcher (an allowed origin), never by the model. The server's
     error code is kept (a daily quota is not an outage); a quota or a rate limit sets the relay aside for its
-    ``Retry-After`` (the chain's breaker) instead of paying a 15 s wait at every turn."""
+    ``Retry-After`` (the chain's breaker) instead of paying a 15 s wait at every turn. The request says how long
+    this client waits (``budget``: its share of the 9 s, ~2 s kept for the local Wikipedia tier), and the server
+    answers within that minus a margin, never more than ``RELAY_BUDGET_S``."""
 
     name, label = "relay", "Bird"
     trusted_quality = True  # the server's chain already checked and merged
+    costly = True  # each call counts against the relay's daily quota and rate limit
 
     def __init__(self, site: str, http, timeout: float = 15.0, token: str | None = None):
         self.url, self.http, self.timeout = site.rstrip("/") + "/api/search/relay", http, timeout
@@ -1182,7 +1267,9 @@ class RelayBackend:
     def search_with_info(self, query, n, lang=None, *, deadline=None, recency=None) -> tuple[list[dict], dict]:
         headers = {"X-Bird-Relay": self.token} if self.token else {}
         body = {"q": query[:300], "n": max(1, min(int(n), 10)), "lang": lang,
-                **({"recency": recency} if _recency(recency) else {})}  # fmt: skip
+                **({"recency": recency} if _recency(recency) else {}),
+                # how long this client waits: the server ends its own chain before (search_budget.RELAY_MARGIN_S)
+                **({"budget": round(min(30.0, max(1.0, deadline.left())), 1)} if deadline is not None else {})}  # fmt: skip
         r = self.http.post(self.url, json=body, headers=headers, timeout=timeout_for(deadline, self.timeout))
         if r.status_code == 403:  # the closed beta: no token, or a revoked installation; Wikipedia takes over
             raise SearchError("beta_closed", "Bird local · bêta fermée : la recherche relayée par Bird demande l'accès")
@@ -1264,7 +1351,7 @@ def make_search(cfg, http):
     for i, b in enumerate(sx[1:], 2):
         b.label = f"SearXNG {i}"
     if len(sx) > 1:
-        tiers.append(SearxngPool(sx))
+        tiers.append(SearxngPool(sx, hedge_after=hedge_after()))
     elif sx:
         tiers.append(sx[0])
     if getattr(cfg, "brave_api_key", None):
@@ -1276,9 +1363,27 @@ def make_search(cfg, http):
     tail = wiki
     for backend in reversed(tiers):
         tail = FallbackSearch(backend, tail) if tail else backend
-    if isinstance(tail, FallbackSearch):
+    if tail is not None and not isinstance(tail, FallbackSearch):
+        tail = FallbackSearch(tail, None)  # one backend alone still gets breakers, the cache, counters, the log line
+    if tail is not None:
         tail.cache = True
     return tail
+
+
+HEDGE_S = 1.5
+
+
+def hedge_after() -> float:
+    """Seconds before the pool asks the next SearXNG instance (``BIRD_SEARXNG_HEDGE_S``): set it above the real p75
+    of an instance (scripts/search_record.py, docs/measures/), else most searches hit both instances and double the
+    scraping of their engines. 1.5 s until measured."""
+    import os
+
+    try:
+        v = float(os.environ.get("BIRD_SEARXNG_HEDGE_S") or HEDGE_S)
+    except ValueError:
+        v = HEDGE_S
+    return min(max(v, 0.3), 5.0)
 
 
 def reset_state() -> None:

@@ -2235,6 +2235,8 @@ _SEARCH_DEFAULT = ("La recherche web n'a pas abouti", "The web search did not su
 _TRAIL_WORDS = {
     "empty": ("rien trouvé", "nothing found"), "low_quality": ("résultats faibles", "weak results"),
     "timeout": ("trop lent", "too slow"), "circuit_open": ("mis de côté", "set aside"),
+    "skipped_budget": ("non interrogé, temps écoulé", "not asked, out of time"),
+    "pending": ("toujours en attente", "still waiting"),
     "search_quota": ("quota", "quota"), "search_rate_limited": ("limite de débit", "rate limited"),
     "search_unauthorized": ("clé refusée", "key refused"), "search_unavailable": ("blocage", "blocked"),
     "search_failed": ("panne", "down"), "search_bad_request": ("requête refusée", "query refused"),

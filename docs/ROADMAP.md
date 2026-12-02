@@ -221,7 +221,14 @@ Format : nom — pourquoi — source — effort.
 - Recherche web (02/12/2026, `docs/SEARCH.md`, `docs/measures/search-2026-12-02.md`) : fait — deux instances SearXNG
   « hedged », budget de 9 s, disjoncteurs, fusion RRF des réponses faibles, fraîcheur décidée par le modèle, PDF et
   encodages dans `read_page`. Reste : redéployer SearXNG et sa porte (étapes dans `docs/SEARCH.md`), enregistrer les
-  cassettes réelles (`scripts/search_record.py`), mesurer `recency` sur le modèle après le prochain entraînement,
-  évaluer Staan (index européen sous licence) comme moteur français principal.
+  cassettes réelles (`scripts/search_record.py`), régler `BIRD_SEARXNG_HEDGE_S` sur le p75 mesuré, mesurer `recency`
+  sur le modèle après le prochain entraînement. Revue du 02/12 corrigée : parts du budget (pool 65 %, relais
+  ≤ budget du client, Enterprise), délais coupés par le budget neutres pour les disjoncteurs, `alt_query` bonus
+  (niveaux gratuits seulement), garde de `read_page` à l'URL enregistrée exacte, PDF bornés.
+- **Recherche sous licence** (risque CGU accepté provisoirement, responsable : l'exploitant de la recherche,
+  échéance fin T1 2027) : aujourd'hui SearXNG scrape Bing et Yahoo, contraire à leurs CGU. Faire d'une API sous
+  licence le niveau principal — Staan (index européen Qwant/Ecosia, moteur français) ou l'API Brave (attribution
+  exigée) selon le banc et le coût par requête — et garder SearXNG en complément ; mesurer avant / après sur
+  `scripts/search_eval.py` (scénario `recorded`).
 
 Références : `docs/research/competitors-2026-11.md`.

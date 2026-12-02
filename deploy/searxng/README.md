@@ -17,9 +17,11 @@ Une instance SearXNG privée, réglée pour Bird et mesurée le 02/12/2026 (`doc
   domaine public, qui exige l'en-tête `X-Bird-Search-Key` et ne laisse passer que `GET /search?format=json`,
   `/healthz` et `/stats/errors`. Elle ne journalise aucune requête.
 
-Google n'est pas installé (`keep_only`) : il bloque les IP de cloud en quelques minutes, et le scraper de moteurs
-commerciaux est contraire à leurs CGU (risque commercial, voir `docs/DEPLOY_VERCEL.md` § 2 bis). Les sources sous
-licence (API Brave, Staan, Marginalia, API Mojeek) sont la voie durable.
+Google n'est pas installé (`keep_only`) : il bloque les IP de cloud en quelques minutes. Scraper des moteurs
+commerciaux est contraire à leurs CGU, **et c'est ce que fait ce jeu de moteurs avec Bing et Yahoo** : un risque
+accepté provisoirement, avec une échéance (fin T1 2027, `docs/ROADMAP.md`, « Recherche sous licence » ; voir
+`docs/DEPLOY_VERCEL.md` § 2 bis). Les sources sous licence (API Brave, Staan, Marginalia, API Mojeek) deviendront le
+niveau principal, SearXNG un complément.
 
 ## Architecture
 
@@ -39,7 +41,7 @@ Côté Bird (variables Vercel) :
 | -------------------- | -------------------------------------------------------------------- |
 | `BIRD_SEARXNG_URL`   | URL publique de la porte de l'instance 1                             |
 | `BIRD_SEARXNG_URL_2` | URL publique de la porte de l'instance 2 (`_3` pour une troisième)   |
-| `BIRD_SEARXNG_KEY`   | la même valeur que `BIRD_SEARCH_KEY` des portes (jamais journalisée) |
+| `BIRD_SEARXNG_KEY`   | la valeur de `BIRD_SEARCH_KEY`, **identique sur toutes les portes** (une seule clé côté Bird) |
 | `BIRD_BRAVE_API_KEY` | le secours sous licence quand les instances sont faibles ou en panne |
 
 Bird fait tourner l'instance de tête à chaque recherche, lance la seconde si la première n'a pas répondu en 1,5 s ou
@@ -48,19 +50,23 @@ Détails : `docs/SEARCH.md`.
 
 ## Déployer une instance (Railway)
 
-1. Service **SearXNG** : source GitHub, branche `main`, **Root Directory** `deploy/searxng`, builder **Dockerfile**
-   (`railway.json`).
+1. Service **SearXNG** : source GitHub, branche `main`, **Root Directory** `deploy/searxng`, et **Railway Config
+   File** `/deploy/searxng/railway.json` — chemin absolu depuis la racine du dépôt : Railway ne cherche pas ce
+   fichier dans le Root Directory. Il donne le builder Dockerfile, le healthcheck `/healthz` et le redémarrage ;
+   vérifiez-les dans les réglages du service après le déploiement.
 2. Variables du service SearXNG :
 
    | Variable            | Valeur                                                                     |
    | ------------------- | -------------------------------------------------------------------------- |
-   | `SEARXNG_SECRET`    | une longue chaîne aléatoire, différente par instance (`openssl rand -hex 32`) |
+   | `SEARXNG_SECRET`    | obligatoire (`start.sh` refuse de démarrer sans) : une longue chaîne aléatoire, différente par instance (`openssl rand -hex 32`) |
    | `SEARXNG_BASE_URL`  | l'URL publique de la porte                                                 |
    | `SEARXNG_BRAVEAPI`  | facultatif : `1` pour activer le moteur `braveapi` (avec `BRAVE_API_KEY`)  |
 
-   Supprimez `SEARXNG_REDIS_URL` et `SEARXNG_VALKEY_URL` s'ils existent : `settings.yml` n'utilise pas Valkey.
-3. Service **searxng-gate** : même dépôt, Root Directory `deploy/searxng-gate`, variables
-   `BIRD_SEARCH_KEY` (`openssl rand -hex 24`, 24 caractères ou plus) et
+   Supprimez `SEARXNG_REDIS_URL` et `SEARXNG_VALKEY_URL` s'ils existent (`settings.yml` n'utilise pas Valkey), ainsi
+   que `UWSGI_WORKERS`, `UWSGI_THREADS` et `INSTANCE_NAME` (restes de l'image uWSGI, ignorés par Granian).
+3. Service **searxng-gate** : même dépôt, Root Directory `deploy/searxng-gate`, Railway Config File
+   `/deploy/searxng-gate/railway.json`, variables `BIRD_SEARCH_KEY` (`openssl rand -hex 24`, 24 caractères ou plus,
+   **la même valeur pour toutes les portes**) et
    `SEARXNG_UPSTREAM=http://<nom-privé-du-service-searxng>.railway.internal:8080`. Générez son domaine public.
 4. Vérifiez : `/healthz` de la porte répond `OK` ; une recherche avec la clé renvoie 200 ; sans clé, 403 ; `/` renvoie
    403. Dans les logs de démarrage de SearXNG : plus de « can't register engine », d'« AuthenticationError » ni de

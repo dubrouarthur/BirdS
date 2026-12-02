@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import sys
 import time
@@ -38,6 +39,12 @@ def _reset() -> None:
             fn()
     wikimedia.reset()
     geo.POLICY.reset()
+
+
+def _breakers() -> list[dict]:
+    from birds.harness.tools import search_budget as B
+
+    return B.BREAKERS.snapshot()
 
 
 def _host(url: str) -> str:
@@ -98,8 +105,18 @@ def scenario(name: str, rows: list[dict], workers: int, args_extra: dict) -> dic
                                                                           "brave": "recorded"}, "recorded cassettes")
     _reset()
     world = sim.World(rows, faults, sim.CASSETTES)
-    with ThreadPoolExecutor(workers) as pool:
-        res = list(pool.map(lambda r: one(r, world, args_extra), rows))
+    env = sim.env_for(faults)
+    saved = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        with ThreadPoolExecutor(workers) as pool:
+            res = list(pool.map(lambda r: one(r, world, args_extra), rows))
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
     secs = sorted(r["seconds"] for r in res)
     news = [r for r in res if r["cat"] == "news" and r["n"]]
     backends: dict[str, int] = {}
@@ -114,6 +131,7 @@ def scenario(name: str, rows: list[dict], workers: int, args_extra: dict) -> dic
         "p50_s": round(statistics.median(secs), 2), "p95_s": round(secs[int(0.95 * (len(secs) - 1))], 2),
         "max_s": round(secs[-1], 2), "fallback_pct": pct("fallback"), "backends": backends,
         "errors": sum(1 for r in res if r["error"]), "calls": dict(sorted(world.calls.items())),
+        "breakers_open": sorted(b["backend"] for b in _breakers() if b["open"]),
         "rows": res,
     }  # fmt: skip
 
@@ -153,7 +171,7 @@ def main(argv=None) -> int:
         out["scenarios"].append(s)
         print(f"{name:16} {s['answered_pct']:6} {s['useful5_pct']:6} {s['leak_pct']:6} {s['distinct_domains_avg']:5} "
               f"{s['dated_news_pct']:6} {s['p50_s']:6} {s['p95_s']:6} {s['max_s']:6} {s['fallback_pct']:5}  "
-              f"{s['calls']}")  # fmt: skip
+              f"{s['calls']} open={s['breakers_open']}")  # fmt: skip
     if a.out:
         a.out.parent.mkdir(parents=True, exist_ok=True)
         a.out.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

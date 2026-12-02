@@ -2,7 +2,8 @@
 # Engine set measured on 02/12/2026 (Railway logs of the production instance, docs/measures/search-2026-12-02.md):
 # from a cloud IP only Bing, Yahoo and the Wikimedia engines answer; DuckDuckGo (CAPTCHA with suspended_time=0, so
 # retried on every query), Mojeek and Startpage (proof-of-work CAPTCHA, ~4 s lost per query), Qwant (403, and its
-# terms forbid scraping) and the Brave scraper (429) are off. Re-measure with scripts/search_record.py at every image
+# terms forbid scraping) and the Brave scraper (429 then suspended, removed from keep_only: Bird's fallback engines
+# never name it again) are off. Re-measure with scripts/search_record.py at every image
 # tag change and write the figures in docs/measures/.
 # Secrets come from Railway variables (SEARXNG_SECRET, BRAVE_API_KEY): never commit one here.
 
@@ -12,7 +13,6 @@ use_default_settings:
     keep_only:
       - bing
       - yahoo
-      - brave
       - braveapi
       - wikipedia
       - wikidata
@@ -47,7 +47,8 @@ search:
     recaptcha_SearxEngineCaptcha: 3600
 
 server:
-  # SEARXNG_SECRET (Railway variable) overrides this placeholder; the container refuses the default key
+  # SEARXNG_SECRET (Railway variable) overrides this placeholder; start.sh refuses to start without it (SearXNG's
+  # own check only knows its « ultrasecretkey », not this placeholder)
   secret_key: "set-SEARXNG_SECRET"
   limiter: false            # closed by the gate (deploy/searxng-gate) instead: no Valkey, no limiter.toml
   public_instance: false
@@ -80,10 +81,6 @@ engines:
     disabled: false
     weight: 0.9
     timeout: 2.0
-  - name: brave
-    # the search.brave.com scraper answers 429 from Railway (« Too many request », suspended 300 s, 01-02/12):
-    # off; re-enable only if scripts/search_record.py measures more than 80 % success from the instance's IP
-    disabled: true
   - name: braveapi
     # Brave's official API (licensed, needs BRAVE_API_KEY). Off by default: Bird already asks Brave's API itself
     # when SearXNG is weak, and the plan's credit (about 1,000 queries a month) would go in a week here.

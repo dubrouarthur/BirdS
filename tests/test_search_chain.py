@@ -232,7 +232,7 @@ class _Ent:
     def __init__(self, error=None):
         self.titles, self.error = [], error
 
-    def article(self, http, title, lang, cfg=None):
+    def article(self, http, title, lang, cfg=None, deadline=None):
         self.titles.append(title)
         if self.error:
             raise self.error

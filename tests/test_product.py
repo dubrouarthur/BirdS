@@ -261,13 +261,14 @@ def test_wikipedia_honours_a_short_retry_after():
 def test_backend_priority_and_fallback():
     http = _client(lambda r: httpx.Response(200, json={}))
     cfg = lambda **kw: Config(workspace=".", **kw)  # noqa: E731
-    assert isinstance(make_search(cfg(), http), WikipediaBackend)
+    alone = make_search(cfg(), http)  # one backend alone is still a chain: breakers, cache, counters, log line
+    assert isinstance(alone, FallbackSearch) and isinstance(alone.primary, WikipediaBackend) and alone.fallback is None
     assert make_search(cfg(search_default="none"), http) is None
     s = make_search(cfg(searxng_url="http://s", brave_api_key="b", tavily_api_key="t"), http)
     assert isinstance(s, FallbackSearch) and isinstance(s.primary, SearxngBackend)
     assert isinstance(make_search(cfg(brave_api_key="b", tavily_api_key="t"), http).primary, BraveBackend)
     assert isinstance(make_search(cfg(tavily_api_key="t"), http).primary, TavilyBackend)
-    assert isinstance(make_search(cfg(brave_api_key="b", search_default="none"), http), BraveBackend)
+    assert isinstance(make_search(cfg(brave_api_key="b", search_default="none"), http).primary, BraveBackend)
 
     def handler(req):
         if "brave" in req.url.host:

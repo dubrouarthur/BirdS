@@ -189,10 +189,35 @@ def test_searxng_settings_json_only_contact_and_measured_engines():
     for gone in ("mojeek", "duckduckgo", "qwant", "qwant news", "startpage", "google", "yahoo news"):
         assert gone not in kept, gone
     engines = _engines_block(text)
-    assert "disabled: true" in engines["brave"]  # the scraper: 429 from Railway
+    assert "brave" not in engines and "brave" not in kept  # the scraper: 429 from Railway, never named again
     assert "inactive: true" in engines["braveapi"] and "__BRAVE_API_KEY__" in engines["braveapi"]
     assert "pool_maxsize" not in text and re.search(r"\n  retries: 0", text)
     assert re.search(r"\n  request_timeout: 2\.5", text)
+
+
+def test_bird_fallback_engines_are_all_enabled_on_the_instance():
+    """Bird asks these by name when the default engines answer nothing: an engine the instance has off or removed
+    (the Brave scraper, 429 from Railway) would only get suspended again."""
+    from birds.harness.tools.search import FALLBACK_ENGINES
+
+    text = (ROOT / "deploy/searxng/settings.yml").read_text(encoding="utf-8")
+    kept = {x.strip("- \n") for x in re.search(r"keep_only:\n((?:      - .*\n)+)", text).group(1).splitlines()}
+    engines = _engines_block(text)
+    for name in FALLBACK_ENGINES:
+        assert name in kept and name in engines and "disabled: false" in engines[name], name
+
+
+def test_searxng_start_refuses_the_placeholder_secret(tmp_path):
+    if not shutil.which("sh"):
+        pytest.skip("no POSIX shell")
+    script = (ROOT / "deploy/searxng/start.sh").read_text(encoding="utf-8")
+    script = script.replace("exec /usr/local/searxng/entrypoint.sh", "echo started")
+    (tmp_path / "start.sh").write_text(script, encoding="utf-8")
+    for secret, ok in ((None, False), ("", False), ("set-SEARXNG_SECRET", False), ("ultrasecretkey", False),
+                       ("0123456789abcdef0123456789abcdef", True)):  # fmt: skip
+        env = {"PATH": "/usr/bin:/bin", **({"SEARXNG_SECRET": secret} if secret is not None else {})}
+        r = subprocess.run(["sh", str(tmp_path / "start.sh")], env=env, capture_output=True, text=True, timeout=10)
+        assert (r.returncode == 0 and "started" in r.stdout) is ok, (secret, r.stderr)
 
 
 def test_searxng_and_gate_files_hold_no_secret():

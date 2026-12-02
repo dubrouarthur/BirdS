@@ -89,20 +89,21 @@ def check_untrusted_url(url: object, ctx) -> None:
     from urllib.parse import urlsplit
 
     url = str(url or "").strip()
-    own = {u.rstrip(".,;:") for u in _URL_IN_TEXT.findall(getattr(ctx, "request", "") or "")}
+    own = _own_urls(ctx)
     if url in own or url.rstrip("/") in {u.rstrip("/") for u in own}:
-        return
-    from birds.harness.tools.search_rank import canonical
-
-    if canonical(url) in {canonical(u) for u in own}:
         return
     if len(urlsplit(url).query) > 64:
         raise guard.Blocked("page suggested by untrusted content (long query string)")
-    from birds.harness.tools.search_rank import canonical
-
-    known = set(ctx.sources) | set(ctx.found)
-    if url not in known and canonical(url) not in {canonical(k) for k in known}:  # same page, written another way
+    # exact match only (up to a trailing slash): « the same page written another way » (utm_…, ref=, http, m.) is
+    # mapped to the stored URL by normalize_page_arg before this check, never accepted as written — a tracking
+    # parameter is a channel too (``?utm_source=<the user's IBAN>`` to a host already in the conversation)
+    known = {u.rstrip("/") for u in (*ctx.sources, *ctx.found)}
+    if url.rstrip("/") not in known:
         raise guard.Blocked("page suggested by untrusted content")
+
+
+def _own_urls(ctx) -> list[str]:
+    return list(dict.fromkeys(u.rstrip(".,;:") for u in _URL_IN_TEXT.findall(getattr(ctx, "request", "") or "")))
 
 
 def check_untrusted_query(query: str, ctx) -> None:
@@ -146,9 +147,11 @@ def recency_of(args: dict, ctx) -> str | None:
 
 
 def _failed_step(tried: list[dict]) -> dict:
-    """The step of the trace that really failed last (not the head of the chain)."""
-    bad = [t for t in tried or [] if t.get("code") not in ("ok", "empty", "low_quality")]
-    return bad[-1] if bad else (tried[-1] if tried else {})
+    """The step of the trace that really failed last (not the head of the chain, never a tier that was not asked
+    because the time ran out, nor an instance still running)."""
+    asked = [t for t in tried or [] if t.get("code") not in ("skipped_budget", "pending")]
+    bad = [t for t in asked if t.get("code") not in ("ok", "empty", "low_quality")]
+    return bad[-1] if bad else (asked[-1] if asked else {})
 
 
 def _trail(tried: list[dict]) -> list[dict]:
@@ -420,6 +423,7 @@ def extract_image(page: str, url: str) -> dict | None:
 
 
 PDF_MAX_BYTES = 8_000_000  # a PDF notice (service-public, Insee, Journal officiel) read whole, never cut
+PDF_PARSE_S = 15.0  # wall-clock limit of one PDF parse (read_pdf)
 PDF_MAX_PAGES = 30
 SHORT_TEXT = 300  # below this many characters, the extraction is retried, then the page is called partial
 _JS_WALL = re.compile(r"enable javascript|activer (?:le )?javascript|javascript (?:est )?(?:d[ée]sactiv|required|is "
@@ -451,22 +455,25 @@ def normalize_page_arg(arg, ctx) -> str:
         matches = [u for u in found if u.startswith(prefix)]
         if len(matches) == 1:
             return matches[0]
-    if url not in found:  # the same page as a search result, written another way (www., slash, utm_…)
-        from birds.harness.tools.search_rank import canonical
+    known = list(dict.fromkeys([*found, *(getattr(ctx, "sources", None) or []), *_own_urls(ctx)]))
+    if url not in known:  # a search result, a page read or a URL the user typed, written another way (www., m.,
+        from birds.harness.tools.search_rank import canonical  # http, a slash, utm_…): the stored URL, exactly
 
-        same = [u for u in found if canonical(u) == canonical(url)]
+        same = list(dict.fromkeys(u for u in known if canonical(u) == canonical(url)))
         if len(same) == 1:
             return same[0]
     return url
 
 
 def _refused(kind: str, url: str) -> None:
-    """One log line for a refused read_page: the kind of refusal, the scheme and the host; never the whole URL."""
+    """One log line for a refused read_page: the kind of refusal, the scheme and the site (the host's last two
+    labels); never the whole URL nor the full host, which injected text can fill with the user's data
+    (``<iban>.attacker.tld``): what the egress guard stopped must not reach the logs either."""
     from urllib.parse import urlsplit
 
     try:
         p = urlsplit(url)
-        scheme, host = p.scheme[:10], (p.hostname or "")[:80]
+        scheme, host = p.scheme[:10], ".".join((p.hostname or "").split(".")[-2:])[:80]
     except ValueError:
         scheme, host = "", ""
     _WEB_LOG.info(json.dumps({"event": "read_page_refused", "kind": kind[:60], "scheme": scheme, "host": host}))
@@ -567,18 +574,35 @@ def _wall(page: str, text: str) -> str | None:
     return None
 
 
-def read_pdf(body: bytes) -> str:
-    """The text layer of a PDF's first 30 pages (pypdf, already a dependency; no OCR). A PDF with no text layer is
-    an explicit error: the model is told to choose another result, never given an empty page."""
+def _pdf_pages(body: bytes) -> tuple[list[str], bool]:
     import io
 
-    try:
-        from pypdf import PdfReader
+    from pypdf import PdfReader
 
-        reader = PdfReader(io.BytesIO(body))
-        pages = [(p.extract_text() or "").strip() for p in reader.pages[:PDF_MAX_PAGES]]
-        more = len(reader.pages) > PDF_MAX_PAGES
-    except Exception as e:  # noqa: BLE001 - an encrypted or broken PDF
+    reader = PdfReader(io.BytesIO(body))
+    return [(p.extract_text() or "").strip() for p in reader.pages[:PDF_MAX_PAGES]], len(reader.pages) > PDF_MAX_PAGES
+
+
+_PDF_POOL: list = []
+
+
+def read_pdf(body: bytes, limit: float | None = None) -> str:
+    """The text layer of a PDF's first 30 pages (pypdf, already a dependency; no OCR). A PDF with no text layer is
+    an explicit error: the model is told to choose another result, never given an empty page. A PDF from the web is
+    the attacker's choice: pypdf ≥ 6.1 caps decompression (Flate bombs), and the parse runs in a worker with a
+    wall-clock limit (``PDF_PARSE_S``), so a crafted file never holds the turn."""
+    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import TimeoutError as Late
+
+    if not _PDF_POOL:
+        _PDF_POOL.append(ThreadPoolExecutor(max_workers=2, thread_name_prefix="bird-pdf"))
+    job = _PDF_POOL[0].submit(_pdf_pages, body)
+    try:
+        pages, more = job.result(timeout=PDF_PARSE_S if limit is None else limit)
+    except Late:
+        job.cancel()
+        raise ToolError("this PDF takes too long to read (too complex or malformed). Choose another result.") from None
+    except Exception as e:  # noqa: BLE001 - an encrypted or broken PDF, or one over pypdf's limits
         raise ToolError("this PDF cannot be read (encrypted or damaged). Choose another result.") from e
     from birds.harness.tools.files import SCANNED_CHARS
 

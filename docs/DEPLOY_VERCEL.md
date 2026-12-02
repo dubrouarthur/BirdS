@@ -111,8 +111,10 @@ Ce que le dépôt contient pour cela :
   gratuite a été remplacée en février 2026 par un crédit mensuel de 5 $ (environ 1 000 requêtes), avec attribution
   exigée : Brave n'est appelé que quand SearXNG est faible ou en panne.
 - **CGU** : scraper Google, Bing, Qwant ou Yahoo, même à travers SearXNG, est contraire à leurs conditions
-  d'utilisation : un risque commercial pour un produit. La voie durable est sous licence : API Brave, Staan (index
-  Qwant/Ecosia, API en libre-service, à évaluer comme moteur français principal), API Mojeek, Marginalia ; pour les
+  d'utilisation : un risque commercial pour un produit. **Le jeu de moteurs de production de notre SearXNG (Bing,
+  Yahoo) est dans ce cas** : un risque accepté provisoirement, avec un responsable et une échéance (fin T1 2027,
+  `docs/ROADMAP.md`, « Recherche sous licence »). La voie durable est sous licence et deviendra le niveau principal :
+  API Brave, Staan (index Qwant/Ecosia, API en libre-service, moteur français), API Mojeek, Marginalia ; pour les
   faits publics français, data.gouv et recherche-entreprises (déjà dans les outils open data). Jamais de solveur de
   CAPTCHA, de proxys « gris » ni de rotation de User-Agent.
 - Production au 02/12/2026 : ni Tavily ni Kiwix ne sont configurés ; la chaîne réelle est SearXNG (×2) → Brave →
