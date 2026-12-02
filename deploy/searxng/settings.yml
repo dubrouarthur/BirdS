@@ -2,8 +2,8 @@
 # Engine set measured on 02/12/2026 (40 bench queries per engine and per instance, both regions, Railway forks;
 # docs/measures/searxng-quality-2026-12-02.md). From Railway's cloud IPs Bing, and Yahoo which serves Bing's index,
 # answer HTTP 200 with results unrelated to the query (« taux du livret A » → Steam): they stay as a low-weight net
-# only. Google CSE (good@5 38/40) leads, Seznam (slower, off by default) is Bird's fallback; Wikidata (timeouts then 429 on ~80 %
-# of queries, +2.5 s on p90) is out. DuckDuckGo (CAPTCHA), the Google scraper (blocked under 80 queries), the Brave
+# only. Google CSE (good@5 38/40) leads, Seznam (slower, off by default) is Bird's fallback; Wikidata (timeouts
+# then 429 on ~80 % of queries, +2.5 s on p90) is out. DuckDuckGo (CAPTCHA), the Google scraper (blocked under 80 queries), the Brave
 # scraper (429), Qwant (403, and its terms forbid scraping), Mojeek and Startpage (not in the image) are off.
 # Yandex answers everything but sends the queries to Russia: off by choice. Re-measure with scripts/searxng_bench.py
 # at every image tag change and write the figures in docs/measures/.

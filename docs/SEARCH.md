@@ -54,6 +54,40 @@ Brave 1,1, Wikipédia 0,7).
 Les liens propres aux moteurs (`bing.com/ck/…`) ne sont jamais des sources. Les seuils viennent du banc (voir les
 mesures) ; le reclassement BM25 après fusion n'a rien apporté sur le banc, son poids est à 0.
 
+### Les moteurs de SearXNG (mesurés le 02/12/2026)
+
+Depuis les IP de datacenter de Railway, **Bing et Yahoo (qui sert l'index de Bing) répondent HTTP 200 avec des
+résultats sans rapport** avec la requête (« taux du livret A » → Steam, « SMIC 2026 » → une marque de cosmétiques) ;
+SearXNG ne peut ni les suspendre ni les signaler. Le jeu de moteurs (`deploy/searxng/settings.yml`) est donc :
+
+| Rôle | Moteurs | Pourquoi |
+| --- | --- | --- |
+| défaut, en tête | `google cse` (poids 1,5) | good@5 38/40, p50 0,4 s, dans les deux régions |
+| défaut, filet | `bing` (0,5), `yahoo` (0,3) | répondent toujours, mais souvent hors sujet : poids bas |
+| secours nommé par Bird | `google cse`, `seznam`, `bing` (`FALLBACK_ENGINES`) | Seznam : 40/40, mais p50 1-1,8 s, donc hors défaut |
+| actualité | `bing news`, `yahoo news`, `wikinews` | sans `time_range` (voir plus bas) |
+| retirés | `wikidata` | délai puis 429 sur ~80 % des requêtes, +2,5 s au p90 |
+
+- **Plafonds par IP** : Google CSE répond 429 après environ 85-120 requêtes en 10-20 min, Seznam après environ 80 ;
+  SearXNG suspend alors le moteur 300 s. Le volume réel de Bird en est loin (quelques dizaines de recherches par
+  heure), mais un banc les atteint : **pas plus de 40 requêtes par instance et par passe** (`scripts/searxng_bench.py`
+  fait une passe de 40).
+- **Secours dans l'instance** (`SearxngBackend.search_with_info`) : une réponse vide avec des moteurs en panne, ou
+  **faible** (même jugement que `assess()`) **avec un moteur en panne** (CSE suspendu, il ne reste que Bing et
+  Yahoo), fait poser la question aux moteurs de secours encore actifs (`engines=seznam,bing`) avant l'instance
+  suivante ou Brave ; l'instance reste « dégradée » 300 s (secours demandés d'emblée). Une réponse faible sans
+  moteur en panne n'est pas redemandée : c'est le meilleur des moteurs, la chaîne décide. Une réponse faible arrivée
+  après la fenêtre de hedge (1,5 s) non plus : l'instance suivante est déjà interrogée.
+- **Actualité** : jamais de `time_range` (avec `day`, Bing News échoue à l'analyse et Yahoo News est sauté). Bing
+  News n'a pas de date et les dates de Yahoo News / Wikinews sont surtout anciennes : seuls les titres datés des
+  dernières 36 h sont gardés, donc en français la chaîne passe encore le plus souvent à Brave News. Qwant News (daté,
+  médias français, 12/15) marcherait, mais ses conditions interdisent le scraping : décision produit en attente.
+- **Écartés, mesurés** : DuckDuckGo (CAPTCHA 75 %), le scraper Google (bloqué en moins de 80 requêtes), le scraper
+  Brave (429), Qwant web (403), yep, privacywall, fastbot, gmx, gabanza, tusksearch, resulthunter, crowdview ;
+  mwmbl (pas d'extraits). **Yandex** répond à tout sans blocage, mais envoie les requêtes en Russie : écarté par
+  choix (confidentialité). Startpage, Mojeek, Presearch et Marginalia n'existent pas dans l'image `2026.11.26`.
+- Chiffres et méthode : `docs/measures/searxng-quality-2026-12-02.md`.
+
 ### Ce que le modèle décide
 
 Le schéma de `web_search` (`birds/tools.py`) a deux champs facultatifs, validés (`birds/harness/coerce.py`) :

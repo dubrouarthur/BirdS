@@ -237,7 +237,13 @@ class SearxngBackend:
     def search_with_info(self, query, n, lang=None, *, deadline=None, recency=None) -> tuple[list[dict], dict]:
         spare = fallback_engines()
         degraded = _DEGRADED.get(self.url, 0.0) > self.clock()
+        clock = deadline.clock if deadline is not None else self.clock
+        t0 = clock()
         data = self._ask(query, lang, spare if degraded and spare else (), deadline, recency)
+        # a second ask for a weak answer only when this one came back within the pool's hedge window: a slow
+        # instance already has the next one asked, and its weak answer is worth more to the pool now than later
+        # (search_eval « captcha1 », a 2.5 s weak instance: 158 requests to it without this guard, 80 with it)
+        fast = clock() - t0 < hedge_after()
         down = _down(data)
         used = "fallback" if degraded and spare else "default"
         room = deadline is None or deadline.left() > 1
@@ -245,7 +251,7 @@ class SearxngBackend:
             _DEGRADED[self.url] = self.clock() + DEGRADED_S
             data, used = self._ask(query, lang, spare, deadline, recency), "fallback"
             down = _down(data)
-        elif data.get("results") and down and spare and not degraded and room and _weak(query, data, down):
+        elif data.get("results") and down and spare and not degraded and room and fast and _weak(query, data, down):
             # some engines down (Google CSE suspended after a 429) and the rest off-topic (Bing and Yahoo from cloud
             # IPs): the spare engines still up, before the next instance or Brave
             alt = tuple(e for e in spare if e not in down)

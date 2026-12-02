@@ -230,7 +230,7 @@ def test_searxng_settings_json_only_contact_and_measured_engines():
 def test_bird_fallback_engines_are_all_loaded_on_the_instance():
     """Bird asks these by name when the default answer is empty, or weak while engines are down: an engine the
     instance does not load (removed from keep_only, or inactive) answers nothing. Off by default is fine:
-    ``engines=`` reaches a loaded engine that is disabled (Seznam, checked on a Railway fork on 02/12/2026)."""
+    ``engines=`` reaches a loaded engine that is disabled (production probe of 28/11/2026, google cse then off)."""
     from birds.harness.tools.search import FALLBACK_ENGINES
 
     text = (ROOT / "deploy/searxng/settings.yml").read_text(encoding="utf-8")

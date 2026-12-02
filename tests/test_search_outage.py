@@ -71,6 +71,23 @@ def test_off_topic_answer_while_an_engine_is_down_asks_the_spare_engines_still_u
     assert got[0]["title"].startswith("Taux du livret A") and "google cse" in b.last["down"]
 
 
+def test_a_slow_off_topic_answer_goes_back_to_the_pool_at_once():
+    """Past the pool's hedge window the next instance is already asked: the weak answer is returned, not retried."""
+    seen, t = [], [0.0]
+    steam = [{"title": f"Steam {i}", "url": f"https://s{i}.example/", "content": "games", "engines": ["bing"]}
+             for i in range(6)]  # fmt: skip
+
+    def handler(req):
+        seen.append(parse_qs(urlsplit(str(req.url)).query).get("engines", [""])[0])
+        t[0] += 2.5
+        return httpx.Response(200, json={"results": steam, "unresponsive_engines": [["google cse", "429"]]})
+
+    b = S.SearxngBackend("https://searx.example", httpx.Client(transport=httpx.MockTransport(handler)),
+                         clock=lambda: t[0])  # fmt: skip
+    b.search("taux du livret A", 5, lang="fr")
+    assert seen == [""] and b.last["engines"] == "default"
+
+
 def test_off_topic_answer_with_every_engine_up_is_not_asked_again():
     """A weak answer with no engine down is the engines' honest best: no second request (the chain decides)."""
     seen = []
