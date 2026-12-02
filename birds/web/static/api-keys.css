@@ -1,0 +1,193 @@
+/* « Clés API » in Réglages (api-keys.js). The app's tokens only: light and dark follow app.css's variables. */
+.apikeys h4 {
+  font: 600 var(--fs-s) / 1.4 var(--sans);
+  color: var(--ink-2);
+}
+.apikeys-line {
+  color: var(--ink-2);
+  font-size: var(--fs-s);
+}
+.apikeys-pitch {
+  color: var(--ink-2);
+}
+.apikeys-done {
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius-s);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.apikeys textarea {
+  min-block-size: 76px;
+  padding: 10px 12px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.apikeys-acts {
+  display: flex;
+  gap: 8px;
+}
+.apikeys-msg:empty {
+  display: none;
+}
+.apikeys-msg {
+  color: var(--danger-ink);
+  font-size: var(--fs-s);
+}
+.apikeys-balance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.apikeys-k {
+  inline-size: 100%;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.apikeys-n {
+  font: 600 var(--fs-xl) / 1.15 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+.apikeys-note {
+  color: var(--muted);
+  font-size: var(--fs-s);
+}
+.apikeys-note a {
+  color: var(--link);
+}
+.apikeys-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-start: var(--sp-2);
+}
+.apikeys-keys,
+.apikeys-ledger {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.apikeys-key {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: center;
+  padding-block: 10px;
+  border-block-start: 1px solid var(--line);
+}
+.apikeys-key:first-child {
+  border-block-start: 0;
+}
+.apikeys-key .btn {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+.apikeys-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-inline-size: 0;
+}
+.apikeys-id code,
+.apikeys-key-text {
+  font: 500 var(--fs-s) / 1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+.apikeys-label {
+  font-size: var(--fs-s);
+}
+.apikeys-meta {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.apikeys-key.is-revoked .apikeys-id,
+.apikeys-key.is-expired .apikeys-id {
+  color: var(--muted);
+}
+.apikeys-ledger li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  padding-block: 8px;
+  border-block-start: 1px solid var(--line);
+  font-size: var(--fs-s);
+}
+.apikeys-ledger li:first-child {
+  border-block-start: 0;
+}
+.apikeys-when {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.apikeys-why {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.apikeys-delta {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.apikeys-delta.is-in {
+  color: var(--eco);
+}
+.apikeys-form {
+  display: grid;
+  gap: var(--sp-4);
+}
+.apikeys-modes {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.apikeys-modes legend {
+  margin-block-end: 6px;
+  font-size: var(--fs-s);
+  font-weight: 500;
+}
+.apikeys-secret {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-block: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+.apikeys-secret code {
+  flex: 1 1 14rem;
+  user-select: all;
+}
+.apikeys-warn {
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-s);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: var(--fs-s);
+}
+@media (max-width: 480px) {
+  .apikeys-ledger li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .apikeys-when {
+    grid-column: 1 / -1;
+    font-size: var(--fs-xs);
+  }
+}
+.apikeys-id,
+.apikeys-meta {
+  grid-column: 1;
+}

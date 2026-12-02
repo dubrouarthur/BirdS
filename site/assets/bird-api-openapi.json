@@ -1,0 +1,3003 @@
+{
+ "components": {
+  "schemas": {
+   "AskBody": {
+    "additionalProperties": false,
+    "properties": {
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/FileIn"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "title": "Files",
+      "type": "array"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "enum": [
+         "fr",
+         "en"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     },
+     "metadata": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "maxProperties": 16,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Metadata"
+     },
+     "pages": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Pages"
+     },
+     "question": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Question",
+      "type": "string"
+     },
+     "reasoning": {
+      "default": "hirondelle",
+      "enum": [
+       "auto",
+       "colibri",
+       "hirondelle",
+       "faucon",
+       "chouette",
+       "albatros"
+      ],
+      "title": "Reasoning",
+      "type": "string"
+     },
+     "stream": {
+      "default": false,
+      "title": "Stream",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "files",
+     "question"
+    ],
+    "title": "AskBody",
+    "type": "object"
+   },
+   "ChatCompletion": {
+    "properties": {
+     "bird": {
+      "type": "object"
+     },
+     "choices": {
+      "items": {
+       "properties": {
+        "finish_reason": {
+         "enum": [
+          "stop",
+          "length"
+         ]
+        },
+        "index": {
+         "type": "integer"
+        },
+        "message": {
+         "properties": {
+          "content": {
+           "type": "string"
+          },
+          "role": {
+           "const": "assistant"
+          }
+         },
+         "required": [
+          "role",
+          "content"
+         ],
+         "type": "object"
+        }
+       },
+       "required": [
+        "index",
+        "message",
+        "finish_reason"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "created": {
+      "type": "integer"
+     },
+     "id": {
+      "pattern": "^chatcmpl-",
+      "type": "string"
+     },
+     "model": {
+      "type": "string"
+     },
+     "object": {
+      "const": "chat.completion"
+     },
+     "usage": {
+      "properties": {
+       "completion_tokens": {
+        "type": "integer"
+       },
+       "prompt_tokens": {
+        "type": "integer"
+       },
+       "total_tokens": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "prompt_tokens",
+       "completion_tokens",
+       "total_tokens"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "object",
+     "created",
+     "model",
+     "choices",
+     "usage",
+     "bird"
+    ],
+    "type": "object"
+   },
+   "ChatCompletionsBody": {
+    "properties": {
+     "bird": {
+      "description": "reasoning, tools, instructions, lang, metadata (RunBody)",
+      "type": "object"
+     },
+     "max_completion_tokens": {
+      "type": "integer"
+     },
+     "max_tokens": {
+      "type": "integer"
+     },
+     "messages": {
+      "items": {
+       "properties": {
+        "content": {
+         "type": [
+          "string",
+          "array"
+         ]
+        },
+        "role": {
+         "enum": [
+          "user",
+          "assistant",
+          "system",
+          "developer"
+         ]
+        }
+       },
+       "required": [
+        "role",
+        "content"
+       ],
+       "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+     },
+     "model": {
+      "type": "string"
+     },
+     "response_format": {
+      "type": "object"
+     },
+     "stream": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "messages"
+    ],
+    "type": "object"
+   },
+   "Citation": {
+    "properties": {
+     "file": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "n": {
+      "type": "integer"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "quote": {
+      "type": "string"
+     },
+     "value_in_quote": {
+      "type": [
+       "boolean",
+       "null"
+      ]
+     },
+     "verified": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "file",
+     "page",
+     "quote",
+     "verified"
+    ],
+    "type": "object"
+   },
+   "Credits": {
+    "properties": {
+     "balance": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "breakdown": {
+      "type": "object"
+     },
+     "charged": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "charged",
+     "balance",
+     "breakdown"
+    ],
+    "type": "object"
+   },
+   "Document": {
+    "properties": {
+     "coverage": {
+      "enum": [
+       "complete",
+       "partial",
+       "none"
+      ]
+     },
+     "error": {
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "pdf",
+       "docx",
+       "xlsx",
+       "pptx",
+       "image",
+       "text"
+      ]
+     },
+     "name": {
+      "type": "string"
+     },
+     "pages_ocr": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array"
+     },
+     "pages_read": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array"
+     },
+     "pages_total": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "pages_unread": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "kind",
+     "pages_total",
+     "pages_read",
+     "pages_ocr",
+     "pages_unread",
+     "coverage"
+    ],
+    "type": "object"
+   },
+   "DocumentAnswer": {
+    "properties": {
+     "answer": {
+      "type": "string"
+     },
+     "citations": {
+      "items": {
+       "$ref": "#/components/schemas/Citation"
+      },
+      "type": "array"
+     },
+     "credits": {
+      "$ref": "#/components/schemas/Credits"
+     },
+     "documents": {
+      "items": {
+       "$ref": "#/components/schemas/Document"
+      },
+      "type": "array"
+     },
+     "found": {
+      "type": "boolean"
+     },
+     "id": {
+      "type": "string"
+     },
+     "metadata": {
+      "type": "object"
+     },
+     "object": {
+      "const": "document.answer"
+     },
+     "reasoning": {
+      "properties": {
+       "chosen_by": {
+        "enum": [
+         "model",
+         "caller"
+        ]
+       },
+       "level": {
+        "type": "string"
+       },
+       "plan": {
+        "type": "array"
+       },
+       "summary": {
+        "type": "array"
+       }
+      },
+      "required": [
+       "level",
+       "chosen_by"
+      ],
+      "type": "object"
+     },
+     "status": {
+      "enum": [
+       "completed",
+       "incomplete"
+      ]
+     },
+     "usage": {
+      "$ref": "#/components/schemas/Usage"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "object",
+     "status",
+     "documents",
+     "warnings",
+     "usage",
+     "credits",
+     "answer",
+     "found",
+     "citations"
+    ],
+    "type": "object"
+   },
+   "DocumentExtract": {
+    "properties": {
+     "citations": {
+      "additionalProperties": {
+       "items": {
+        "$ref": "#/components/schemas/Citation"
+       },
+       "type": "array"
+      },
+      "type": "object"
+     },
+     "credits": {
+      "$ref": "#/components/schemas/Credits"
+     },
+     "data": {},
+     "documents": {
+      "items": {
+       "$ref": "#/components/schemas/Document"
+      },
+      "type": "array"
+     },
+     "id": {
+      "type": "string"
+     },
+     "metadata": {
+      "type": "object"
+     },
+     "missing": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "object": {
+      "const": "document.extract"
+     },
+     "reasoning": {
+      "properties": {
+       "chosen_by": {
+        "enum": [
+         "model",
+         "caller"
+        ]
+       },
+       "level": {
+        "type": "string"
+       },
+       "plan": {
+        "type": "array"
+       },
+       "summary": {
+        "type": "array"
+       }
+      },
+      "required": [
+       "level",
+       "chosen_by"
+      ],
+      "type": "object"
+     },
+     "status": {
+      "enum": [
+       "completed",
+       "incomplete"
+      ]
+     },
+     "unverified": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "usage": {
+      "$ref": "#/components/schemas/Usage"
+     },
+     "validation": {
+      "properties": {
+       "errors": {
+        "items": {
+         "properties": {
+          "keyword": {
+           "type": "string"
+          },
+          "message": {
+           "type": "string"
+          },
+          "path": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "path",
+          "message"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "repaired": {
+        "type": "boolean"
+       },
+       "valid": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "valid",
+       "repaired",
+       "errors"
+      ],
+      "type": "object"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "object",
+     "status",
+     "documents",
+     "warnings",
+     "usage",
+     "credits",
+     "data",
+     "citations",
+     "unverified",
+     "missing",
+     "validation"
+    ],
+    "type": "object"
+   },
+   "DocumentOcr": {
+    "properties": {
+     "credits": {
+      "$ref": "#/components/schemas/Credits"
+     },
+     "documents": {
+      "items": {
+       "$ref": "#/components/schemas/Document"
+      },
+      "type": "array"
+     },
+     "id": {
+      "type": "string"
+     },
+     "metadata": {
+      "type": "object"
+     },
+     "object": {
+      "const": "document.ocr"
+     },
+     "pages": {
+      "items": {
+       "properties": {
+        "file": {
+         "type": "string"
+        },
+        "kind": {
+         "enum": [
+          "text",
+          "ocr",
+          "unreadable"
+         ]
+        },
+        "page": {
+         "type": "integer"
+        },
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "file",
+        "page",
+        "kind",
+        "text"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "reasoning": {
+      "properties": {
+       "chosen_by": {
+        "enum": [
+         "model",
+         "caller"
+        ]
+       },
+       "level": {
+        "type": "string"
+       },
+       "plan": {
+        "type": "array"
+       },
+       "summary": {
+        "type": "array"
+       }
+      },
+      "required": [
+       "level",
+       "chosen_by"
+      ],
+      "type": "object"
+     },
+     "status": {
+      "enum": [
+       "completed",
+       "incomplete"
+      ]
+     },
+     "usage": {
+      "$ref": "#/components/schemas/Usage"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "object",
+     "status",
+     "documents",
+     "warnings",
+     "usage",
+     "credits",
+     "pages"
+    ],
+    "type": "object"
+   },
+   "DocumentSummary": {
+    "properties": {
+     "credits": {
+      "$ref": "#/components/schemas/Credits"
+     },
+     "documents": {
+      "items": {
+       "$ref": "#/components/schemas/Document"
+      },
+      "type": "array"
+     },
+     "id": {
+      "type": "string"
+     },
+     "key_points": {
+      "items": {
+       "properties": {
+        "file": {
+         "type": "string"
+        },
+        "pages": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "text",
+        "pages"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "metadata": {
+      "type": "object"
+     },
+     "object": {
+      "const": "document.summary"
+     },
+     "reasoning": {
+      "properties": {
+       "chosen_by": {
+        "enum": [
+         "model",
+         "caller"
+        ]
+       },
+       "level": {
+        "type": "string"
+       },
+       "plan": {
+        "type": "array"
+       },
+       "summary": {
+        "type": "array"
+       }
+      },
+      "required": [
+       "level",
+       "chosen_by"
+      ],
+      "type": "object"
+     },
+     "status": {
+      "enum": [
+       "completed",
+       "incomplete"
+      ]
+     },
+     "summary": {
+      "type": "string"
+     },
+     "usage": {
+      "$ref": "#/components/schemas/Usage"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "object",
+     "status",
+     "documents",
+     "warnings",
+     "usage",
+     "credits",
+     "summary",
+     "key_points"
+    ],
+    "type": "object"
+   },
+   "Error": {
+    "properties": {
+     "error": {
+      "properties": {
+       "code": {
+        "type": "string"
+       },
+       "message": {
+        "type": "string"
+       },
+       "param": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "request_id": {
+        "type": "string"
+       },
+       "retryable": {
+        "type": "boolean"
+       },
+       "type": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "type",
+       "code",
+       "message",
+       "request_id",
+       "retryable"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "error"
+    ],
+    "type": "object"
+   },
+   "ExtractBody": {
+    "additionalProperties": false,
+    "properties": {
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/FileIn"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "title": "Files",
+      "type": "array"
+     },
+     "instructions": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Instructions"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "enum": [
+         "fr",
+         "en"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     },
+     "metadata": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "maxProperties": 16,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Metadata"
+     },
+     "pages": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Pages"
+     },
+     "reasoning": {
+      "default": "hirondelle",
+      "enum": [
+       "auto",
+       "colibri",
+       "hirondelle",
+       "faucon",
+       "chouette",
+       "albatros"
+      ],
+      "title": "Reasoning",
+      "type": "string"
+     },
+     "schema": {
+      "additionalProperties": true,
+      "title": "Schema",
+      "type": "object"
+     },
+     "stream": {
+      "default": false,
+      "title": "Stream",
+      "type": "boolean"
+     },
+     "strict": {
+      "default": true,
+      "title": "Strict",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "files",
+     "schema"
+    ],
+    "title": "ExtractBody",
+    "type": "object"
+   },
+   "FileIn": {
+    "additionalProperties": false,
+    "properties": {
+     "data": {
+      "anyOf": [
+       {
+        "maxLength": 3400000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Data"
+     },
+     "name": {
+      "maxLength": 160,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "pages": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Pages"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "maxLength": 400000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Text"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "FileIn",
+    "type": "object"
+   },
+   "ImageApiIn": {
+    "additionalProperties": false,
+    "properties": {
+     "data": {
+      "maxLength": 1500000,
+      "minLength": 16,
+      "title": "Data",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 160,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "data"
+    ],
+    "title": "ImageApiIn",
+    "type": "object"
+   },
+   "Me": {
+    "properties": {
+     "key": {
+      "properties": {
+       "mode": {
+        "enum": [
+         "live",
+         "test"
+        ]
+       },
+       "prefix": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "prefix",
+       "mode"
+      ],
+      "type": "object"
+     },
+     "limits": {
+      "type": "object"
+     },
+     "pricing": {
+      "properties": {
+       "status": {
+        "const": "beta"
+       },
+       "unit": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "unit",
+       "status"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "key",
+     "limits",
+     "pricing"
+    ],
+    "type": "object"
+   },
+   "MessageIn": {
+    "additionalProperties": false,
+    "properties": {
+     "content": {
+      "maxLength": 400000,
+      "title": "Content",
+      "type": "string"
+     },
+     "role": {
+      "enum": [
+       "user",
+       "assistant"
+      ],
+      "title": "Role",
+      "type": "string"
+     }
+    },
+    "required": [
+     "role",
+     "content"
+    ],
+    "title": "MessageIn",
+    "type": "object"
+   },
+   "Models": {
+    "properties": {
+     "data": {
+      "items": {
+       "properties": {
+        "capabilities": {
+         "type": "object"
+        },
+        "id": {
+         "type": "string"
+        },
+        "object": {
+         "const": "model"
+        }
+       },
+       "required": [
+        "id",
+        "object",
+        "capabilities"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "object": {
+      "const": "list"
+     }
+    },
+    "required": [
+     "object",
+     "data"
+    ],
+    "type": "object"
+   },
+   "OcrBody": {
+    "additionalProperties": false,
+    "properties": {
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/FileIn"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "title": "Files",
+      "type": "array"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "enum": [
+         "fr",
+         "en"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     },
+     "metadata": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "maxProperties": 16,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Metadata"
+     },
+     "pages": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Pages"
+     },
+     "reasoning": {
+      "default": "hirondelle",
+      "enum": [
+       "auto",
+       "colibri",
+       "hirondelle",
+       "faucon",
+       "chouette",
+       "albatros"
+      ],
+      "title": "Reasoning",
+      "type": "string"
+     },
+     "stream": {
+      "default": false,
+      "title": "Stream",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "files"
+    ],
+    "title": "OcrBody",
+    "type": "object"
+   },
+   "ResponseFormatIn": {
+    "additionalProperties": false,
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Name"
+     },
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Schema"
+     },
+     "strict": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Strict"
+     },
+     "type": {
+      "default": "text",
+      "enum": [
+       "text",
+       "json_schema"
+      ],
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "title": "ResponseFormatIn",
+    "type": "object"
+   },
+   "Run": {
+    "properties": {
+     "answer": {
+      "properties": {
+       "citations": {
+        "type": "array"
+       },
+       "text": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "text",
+       "citations"
+      ],
+      "type": "object"
+     },
+     "api_version": {
+      "const": "v1"
+     },
+     "cards": {
+      "type": "array"
+     },
+     "credits": {
+      "$ref": "#/components/schemas/Credits"
+     },
+     "data": {},
+     "data_check": {
+      "type": [
+       "object",
+       "null"
+      ]
+     },
+     "documents": {
+      "items": {
+       "$ref": "#/components/schemas/Document"
+      },
+      "type": "array"
+     },
+     "files": {
+      "type": "array"
+     },
+     "id": {
+      "type": "string"
+     },
+     "images_read": {
+      "type": "array"
+     },
+     "metadata": {
+      "type": "object"
+     },
+     "model": {
+      "type": "string"
+     },
+     "object": {
+      "const": "run"
+     },
+     "reasoning": {
+      "properties": {
+       "chosen_by": {
+        "enum": [
+         "model",
+         "caller"
+        ]
+       },
+       "level": {
+        "type": "string"
+       },
+       "plan": {
+        "type": "array"
+       },
+       "summary": {
+        "type": "array"
+       }
+      },
+      "required": [
+       "level",
+       "chosen_by"
+      ],
+      "type": "object"
+     },
+     "sources": {
+      "type": "array"
+     },
+     "status": {
+      "enum": [
+       "completed",
+       "incomplete"
+      ]
+     },
+     "steps": {
+      "type": "array"
+     },
+     "stop_reason": {
+      "enum": [
+       "end",
+       "length",
+       "time",
+       "confirmation_required"
+      ]
+     },
+     "usage": {
+      "$ref": "#/components/schemas/Usage"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "object",
+     "status",
+     "documents",
+     "warnings",
+     "usage",
+     "credits",
+     "model",
+     "stop_reason",
+     "answer",
+     "data",
+     "steps"
+    ],
+    "type": "object"
+   },
+   "RunBody": {
+    "additionalProperties": false,
+    "properties": {
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/FileIn"
+      },
+      "maxItems": 4,
+      "title": "Files",
+      "type": "array"
+     },
+     "images": {
+      "items": {
+       "$ref": "#/components/schemas/ImageApiIn"
+      },
+      "maxItems": 3,
+      "title": "Images",
+      "type": "array"
+     },
+     "instructions": {
+      "anyOf": [
+       {
+        "maxLength": 4000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Instructions"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "enum": [
+         "fr",
+         "en"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     },
+     "max_output_tokens": {
+      "anyOf": [
+       {
+        "minimum": 16,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Max Output Tokens"
+     },
+     "messages": {
+      "items": {
+       "$ref": "#/components/schemas/MessageIn"
+      },
+      "maxItems": 60,
+      "minItems": 1,
+      "title": "Messages",
+      "type": "array"
+     },
+     "metadata": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "maxProperties": 16,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Metadata"
+     },
+     "reasoning": {
+      "default": "auto",
+      "enum": [
+       "auto",
+       "colibri",
+       "hirondelle",
+       "faucon",
+       "chouette",
+       "albatros"
+      ],
+      "title": "Reasoning",
+      "type": "string"
+     },
+     "response_format": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ResponseFormatIn"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "stream": {
+      "default": false,
+      "title": "Stream",
+      "type": "boolean"
+     },
+     "tools": {
+      "$ref": "#/components/schemas/ToolsIn"
+     }
+    },
+    "required": [
+     "messages"
+    ],
+    "title": "RunBody",
+    "type": "object"
+   },
+   "SummarizeBody": {
+    "additionalProperties": false,
+    "properties": {
+     "files": {
+      "items": {
+       "$ref": "#/components/schemas/FileIn"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "title": "Files",
+      "type": "array"
+     },
+     "focus": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Focus"
+     },
+     "format": {
+      "default": "text",
+      "enum": [
+       "text",
+       "bullets"
+      ],
+      "title": "Format",
+      "type": "string"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "enum": [
+         "fr",
+         "en"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     },
+     "length": {
+      "default": "medium",
+      "enum": [
+       "short",
+       "medium",
+       "long"
+      ],
+      "title": "Length",
+      "type": "string"
+     },
+     "metadata": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "maxProperties": 16,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Metadata"
+     },
+     "pages": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Pages"
+     },
+     "reasoning": {
+      "default": "hirondelle",
+      "enum": [
+       "auto",
+       "colibri",
+       "hirondelle",
+       "faucon",
+       "chouette",
+       "albatros"
+      ],
+      "title": "Reasoning",
+      "type": "string"
+     },
+     "stream": {
+      "default": false,
+      "title": "Stream",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "files"
+    ],
+    "title": "SummarizeBody",
+    "type": "object"
+   },
+   "ToolsIn": {
+    "additionalProperties": false,
+    "properties": {
+     "charts": {
+      "default": true,
+      "title": "Charts",
+      "type": "boolean"
+     },
+     "code": {
+      "default": true,
+      "title": "Code",
+      "type": "boolean"
+     },
+     "office": {
+      "default": true,
+      "title": "Office",
+      "type": "boolean"
+     },
+     "web": {
+      "default": false,
+      "title": "Web",
+      "type": "boolean"
+     }
+    },
+    "title": "ToolsIn",
+    "type": "object"
+   },
+   "Usage": {
+    "properties": {
+     "cached_tokens": {
+      "type": "integer"
+     },
+     "co2_g": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "energy_method": {
+      "type": [
+       "string",
+       "null"
+      ]
+     },
+     "energy_wh": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "input_tokens": {
+      "type": "integer"
+     },
+     "output_tokens": {
+      "type": "integer"
+     },
+     "seconds": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "input_tokens",
+     "output_tokens",
+     "seconds"
+    ],
+    "type": "object"
+   },
+   "Wallet": {
+    "properties": {
+     "balance": {
+      "type": "integer"
+     },
+     "ledger": {
+      "items": {
+       "properties": {
+        "at": {},
+        "delta": {
+         "type": "integer"
+        },
+        "key_prefix": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "reason": {
+         "enum": [
+          "grant",
+          "hold",
+          "settle_refund",
+          "admin_debit"
+         ]
+        },
+        "ref": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "delta",
+        "reason"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "unit": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "balance",
+     "unit",
+     "ledger"
+    ],
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "bearer": {
+    "description": "bird_sk_live_… ou bird_sk_test_…",
+    "scheme": "bearer",
+    "type": "http"
+   }
+  }
+ },
+ "info": {
+  "description": "Bird Documents et le harnais complet de Bird, par API. Bêta sur invitation, crédits prépayés, tarif bêta susceptible d'évoluer. Conçu en France. Voir docs/API.md.",
+  "title": "Bird API",
+  "version": "v1"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/api/v1/chat/completions": {
+   "post": {
+    "parameters": [
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{8,128}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChatCompletionsBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChatCompletion"
+        }
+       },
+       "text/event-stream": {
+        "schema": {
+         "description": "stream: true (docs/API.md §7)",
+         "type": "string"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "504": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "summary": "Compatibilité OpenAI Chat Completions."
+   }
+  },
+  "/api/v1/documents/ask": {
+   "post": {
+    "parameters": [
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{8,128}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AskBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DocumentAnswer"
+        }
+       },
+       "text/event-stream": {
+        "schema": {
+         "description": "stream: true (docs/API.md §7)",
+         "type": "string"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "504": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "summary": "Répondre à une question sur des documents, citée."
+   }
+  },
+  "/api/v1/documents/extract": {
+   "post": {
+    "parameters": [
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{8,128}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExtractBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DocumentExtract"
+        }
+       },
+       "text/event-stream": {
+        "schema": {
+         "description": "stream: true (docs/API.md §7)",
+         "type": "string"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "504": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "summary": "Extraire des données selon votre JSON Schema, citées."
+   }
+  },
+  "/api/v1/documents/ocr": {
+   "post": {
+    "parameters": [
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{8,128}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/OcrBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DocumentOcr"
+        }
+       },
+       "text/event-stream": {
+        "schema": {
+         "description": "stream: true (docs/API.md §7)",
+         "type": "string"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "504": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "summary": "Lire le texte des documents, page par page, OCR compris."
+   }
+  },
+  "/api/v1/documents/summarize": {
+   "post": {
+    "parameters": [
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{8,128}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SummarizeBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DocumentSummary"
+        }
+       },
+       "text/event-stream": {
+        "schema": {
+         "description": "stream: true (docs/API.md §7)",
+         "type": "string"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "504": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "summary": "Résumer des documents, points clés par page."
+   }
+  },
+  "/api/v1/me": {
+   "get": {
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Me"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "summary": "La clé, ses limites, la tarification bêta."
+   }
+  },
+  "/api/v1/models": {
+   "get": {
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Models"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "summary": "Le modèle et ses capacités."
+   }
+  },
+  "/api/v1/run": {
+   "post": {
+    "parameters": [
+     {
+      "in": "header",
+      "name": "Idempotency-Key",
+      "required": false,
+      "schema": {
+       "pattern": "^[A-Za-z0-9_-]{8,128}$",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RunBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Run"
+        }
+       },
+       "text/event-stream": {
+        "schema": {
+         "description": "stream: true (docs/API.md §7)",
+         "type": "string"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "402": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "415": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "504": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "summary": "Le harnais complet de Bird (raisonnement, vision, outils)."
+   }
+  },
+  "/api/v1/wallet": {
+   "get": {
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Wallet"
+        }
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "429": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "500": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "Error"
+     }
+    },
+    "security": [
+     {
+      "bearer": []
+     }
+    ],
+    "summary": "Le solde de crédits et les 50 derniers mouvements."
+   }
+  }
+ },
+ "servers": [
+  {
+   "url": "/"
+  }
+ ]
+}

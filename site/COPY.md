@@ -889,3 +889,66 @@ Liste à faire valider par le propriétaire : `README.md` (« Chiffres autorisé
   en partie synthétiques ; Hinton seul pour « la distillation transfère le savoir », Hsieh seul pour le raisonnement ;
   Izacard sur Natural Questions à 64 exemples, « près de 3 points » ; Luccioni sur les tâches étudiées, à paramètres égaux.
 - Jamais sur cette page : latence, jetons par seconde, taille mémoire des cartes, nom du moteur ou du modèle de base.
+---
+
+## Bird Documents — blocs publiés (décembre 2026) / Bird Documents — published blocks (December 2026)
+
+Accès anticipé sur invitation : aucun prix public, aucune limite chiffrée, aucune performance. Rien que ce que l’API fait.
+Early access by invitation: no public price, no limits in figures, no performance claims. Only what the API does.
+
+### Accueil — section après « Bird en action » (FR)
+
+Bird Documents · Accès anticipé
+## Vos documents, lus *par* Bird.
+Une API pour extraire, interroger, résumer et lire vos PDF, Word, Excel, PowerPoint et scans. Chaque valeur est citée avec
+sa page, et Bird dit ce qu’il n’a pas lu. → Découvrir Bird Documents
+
+### Home — section after “Bird in action” (EN)
+
+Bird Documents · Early access
+## Your documents, *read* by Bird.
+An API to extract, ask, summarize and read your PDF, Word, Excel, PowerPoint files and scans. Every value is cited with its
+page, and Bird tells you what it did not read. → Discover Bird Documents
+
+### Page Bird Documents (FR)
+
+Accès anticipé · sur invitation
+# Bird Documents
+Une API pour lire vos PDF, Word, Excel, PowerPoint et images scannées avec le raisonnement, le harnais et la vision de Bird.
+Conçu en France. [Demander l’accès] · Voir un exemple
+
+- **Ce que fait l’API — Quatre tâches, *un* appel.** Extraire (votre schéma JSON, résultat validé, chaque valeur citée avec
+  sa page) · Interroger (réponse qui cite ses pages ; « introuvable » plutôt qu’une supposition) · Résumer (points clés reliés
+  aux pages lues) · Lire et OCR (texte mot pour mot, page par page, scans compris ; prévenu si certaines pages n’ont pas pu
+  être lues).
+- **Honnête par construction — Ce que Bird a lu, *et* ce qu’il n’a pas lu.** Couverture déclarée (calculée par le harnais) ·
+  citations vérifiées · un document reste une donnée · rien n’est conservé (seule une ligne de crédits par appel : montant, type d’appel,
+  référence).
+- **Le harnais complet — Tout Bird, *par* API.** Raisonnement (Colibri à Albatros) · Vision · Fichiers Office en sortie ·
+  Compatible SDK OpenAI (route chat/completions).
+- **Exemple — Une facture, *un* JSON vérifié.** Requête curl `documents/extract` (numéro, total, IBAN, échéance) ;
+  « Réponse enregistrée par nos tests, facture de test (extrait) : l’IBAN cité n’est pas sur la page, il est écarté ;
+  l’échéance est absente, elle est signalée ».
+- **Accès et tarif — Bêta sur invitation, *crédits* prépayés.** Crédits prépayés · tarif bêta communiqué à l’ouverture de votre
+  accès, susceptible d’évoluer · clés côté serveur, révocables · documentation complète avec l’accès.
+- **Appel final — Vos documents, lus *par* Bird.** Accès anticipé, sur invitation : demandez le vôtre depuis les réglages de Bird.
+
+### Bird Documents page (EN)
+
+Early access · by invitation
+# Bird Documents
+An API that reads your PDF, Word, Excel, PowerPoint files and scanned images with Bird’s reasoning, harness and vision.
+Designed in France. [Request access] · See an example
+
+- **What the API does — Four tasks, *one* call.** Extract · Ask · Summarize · Read and OCR (scans included; you are told
+  if some pages could not be read).
+- **Honest by design — What Bird read, *and* what it did not.** Declared coverage · verified citations · a document stays
+  data · nothing is kept (only one credit line per call: amount, call type, reference).
+- **The full harness — All of Bird, *through* an API.** Reasoning (Colibri to Albatros) · Vision · Office files as output ·
+  OpenAI SDK compatible (chat/completions route).
+- **Example — An invoice, *a* verified JSON.** curl request to `documents/extract` (number, total, IBAN, due date);
+  “Response recorded by our tests, test invoice (excerpt): the cited IBAN is not on the page, so it is set aside; the due
+  date is absent, so it is flagged”.
+- **Access and pricing — Beta by invitation, *prepaid* credits.** Prepaid credits · a beta rate shared when your access opens,
+  may change · server-side keys, revocable · full documentation with your access.
+- **Final call — Your documents, *read* by Bird.** Early access, by invitation: request yours from Bird’s settings.

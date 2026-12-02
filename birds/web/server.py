@@ -888,6 +888,7 @@ def create_app(
             "modes": {"demo": True, "server": server is not None, "user": bool(s.allow_user_endpoint)},
             "demo_model": demo.model,
             "access_required": bool(s.access_code),
+            "api": {"enabled": bool(s.api_enabled and s.api_key_pepper)},  # the Bird API (docs/API.md), no counts
             # the day's quota of a visitor without an account (caps, what is left, the reset), or None: no quota
             "quota": quota_public(request),
             # free accounts are offered (the soft sign-up wall, /api/auth/*): the page asks /api/auth/me
@@ -1018,6 +1019,11 @@ def create_app(
     relay_limiter = RateLimiter(30)
     # webinar sign-ups from the « À propos » site (birds/web/webinar.py, docs/WEBINAR.md): 5 a minute per address
     webinar_mod.mount(app, s, same_origin=same_origin, client_ip=client_ip, api_error=ApiError, limiter=RateLimiter(5))
+    # the Bird API (docs/API.md): /api/v1/* by key, server to server, and the « Clés API » routes of the Settings
+    from . import api_account, api_v1
+
+    api_v1.mount(app, s, check_image=check_image, apply_carbon=apply_carbon, client_ip=client_ip)
+    api_account.mount(app, s, guard_request=guard_request, api_error=ApiError, limiter=RateLimiter(5))
     relay_daily = quota_mod.DailyCounter()
     relay_search: list = []  # built once, on first use
 

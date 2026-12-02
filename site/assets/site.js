@@ -31,6 +31,18 @@
       tries[i].setAttribute("href", url);
       if (/^https?:/i.test(url)) tries[i].setAttribute("rel", "noopener");
     }
+    // [data-app="#reglages-api"] : un panneau précis de l'application (même URL que « Essayer Bird », plus l'ancre).
+    // Seulement quand l'API est ouverte dans le déploiement (API_OPEN, /config.js) : sinon le panneau n'existe pas et le
+    // lien garde sa cible sur la page, comme sans application configurée (TRY_URL en « #… »).
+    if (cfg.API_OPEN === true && url.charAt(0) !== "#") {
+      var apps = document.querySelectorAll("[data-app]");
+      for (var a = 0; a < apps.length; a++) {
+        var hash = apps[a].getAttribute("data-app") || "";
+        if (!/^#[a-z0-9-]+$/.test(hash)) continue;
+        apps[a].setAttribute("href", url.split("#")[0] + hash);
+        if (/^https?:/i.test(url)) apps[a].setAttribute("rel", "noopener");
+      }
+    }
 
     // Adresse de contact : une seule constante dans /config.js.
     var mail =
