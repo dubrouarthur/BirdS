@@ -146,6 +146,33 @@ function roundedHBar(x, y, w, hgt, right) {
   return `M${x + w},${y}H${x + r}Q${x},${y} ${x},${y + r}V${y + hgt - r}Q${x},${y + hgt} ${x + r},${y + hgt}H${x + w}Z`;
 }
 
+// ---- colours the user named (edit_chart, birds/harness/chartedit.py): a palette key per label or per series,
+// drawn with CSS classes (strict CSP), light and dark (app.css --paint-*); the PNG copies the computed colours
+const PAINTS = new Set(["blue", "orange", "green", "yellow", "pink", "purple", "grey", "red", "teal", "brown", "black"]);
+
+/** The palette key of label ``label`` (bars of one series, slices) or of series ``j`` (0-based), or null. */
+export function paintOf(spec, label, j) {
+  const c = spec && spec.colors;
+  if (!c) return null;
+  const nS = (spec.columns || []).length - 1;
+  const byPoint = c.points && nS === 1 ? c.points[String(label)] : null;
+  const bySeries = c.series ? c.series[spec.columns[j + 1]] : null;
+  const k = byPoint || bySeries;
+  return PAINTS.has(k) ? k : null;
+}
+
+/** The fill class of one mark: the named colour, else the series colour. */
+function fillClass(spec, label, j, fallback) {
+  const k = paintOf(spec, label, j);
+  return k ? `paint-${k}` : fallback;
+}
+
+/** The swatch class of a series (legend, tooltip): the named colour, else the series colour. */
+function swatchClass(spec, j) {
+  const k = paintOf(spec, null, j);
+  return k ? `paint-bg-${k}` : `series-bg-${j + 1}`;
+}
+
 function valuesOf(spec) {
   return spec.rows
     .flatMap((r) => r.slice(1))
@@ -158,7 +185,9 @@ function drawBars(spec, fmt) {
   const labels = spec.rows.map((r) => String(r[0]));
   const nS = spec.columns.length - 1;
   const horizontal =
-    labels.length > 8 || Math.max(...labels.map((l) => l.length)) > 12;
+    spec.horizontal === true ||
+    labels.length > 8 ||
+    Math.max(...labels.map((l) => l.length)) > 12;
   const vals = valuesOf(spec);
   const lo = Math.min(0, ...vals);
   const hi = Math.max(0, ...vals);
@@ -212,7 +241,7 @@ function drawBars(spec, fmt) {
         const top = y(Math.max(0, v));
         const hgt = Math.abs(y(v) - y(0));
         const path = s("path", {
-          class: `chart-mark series-${j + 1}`,
+          class: `chart-mark ${fillClass(spec, label, j, `series-${j + 1}`)}`,
           d: roundedBar(x0 + j * bw + 1, top, Math.max(1, bw - 2), hgt, v >= 0),
         });
         group.push(path);
@@ -342,7 +371,7 @@ function drawBars(spec, fmt) {
       const left = x(Math.min(0, v));
       const w = Math.abs(x(v) - x(0));
       const path = s("path", {
-        class: `chart-mark series-${j + 1}`,
+        class: `chart-mark ${fillClass(spec, label, j, `series-${j + 1}`)}`,
         d: roundedHBar(left, y0 + j * bh + 1, w, Math.max(1, bh - 2), v >= 0),
       });
       group.push(path);
@@ -476,12 +505,18 @@ function drawLine(spec, fmt) {
       d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
       pen = true;
     });
-    g.append(s("path", { class: `chart-line stroke-${j + 1}`, d }));
+    const paint = paintOf(spec, null, j);
+    g.append(
+      s("path", {
+        class: `chart-line ${paint ? `paint-stroke-${paint}` : `stroke-${j + 1}`}`,
+        d,
+      }),
+    );
     spec.rows.forEach((r, i) => {
       const v = r[j + 1];
       if (typeof v !== "number") return;
       const dot = s("circle", {
-        class: `chart-mark chart-point series-${j + 1}${markers ? "" : " chart-point-hidden"}`,
+        class: `chart-mark chart-point ${paint ? `paint-${paint}` : `series-${j + 1}`}${markers ? "" : " chart-point-hidden"}`,
         cx: x(i),
         cy: y(v),
         r: 4,
@@ -550,7 +585,7 @@ function drawPie(spec, fmt, lang) {
         : `M${p(R, a)}A${R},${R} 0 ${large} 1 ${p(R, a1)}L${p(r0, a1)}A${r0},${r0} 0 ${large} 0 ${p(r0, a)}Z`;
     const slice = s("path", {
       // 6 hues, then two neutral greys for slices 7-8 (the last one is "Autres"): never a cycled hue
-      class: `chart-mark chart-slice series-${Math.min(i, 7) + 1}`,
+      class: `chart-mark chart-slice ${fillClass(spec, row[0], 0, `series-${Math.min(i, 7) + 1}`)}`,
       d,
     });
     g.append(slice);
@@ -646,7 +681,7 @@ function standaloneSvg(svg, { title = "", foot = "", legend = [] } = {}) {
   const src = [svg, ...svg.querySelectorAll("*")];
   const swatches = legend.map(([, k]) => {
     const el = document.createElement("span");
-    el.className = `series-bg-${k}`;
+    el.className = typeof k === "string" ? k : `series-bg-${k}`;
     document.body.append(el);
     return el;
   });
@@ -875,7 +910,7 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
                 "span",
                 { class: "chart-tip-row" },
                 h("span", {
-                  class: `chart-swatch series-bg-${j + 1}`,
+                  class: `chart-swatch ${swatchClass(spec, j)}`,
                   "aria-hidden": "true",
                 }),
                 `${name}${sep} ${fmt(spec.rows[i][j + 1])}`,
@@ -1009,11 +1044,15 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
   });
   plot.addEventListener("blur", hide);
 
+  // [name, swatch class]: the series colour, or the colour the user named
   const legendItems =
     type === "pie"
-      ? spec.rows.map((r, i) => [String(r[0]), Math.min(i, 7) + 1])
+      ? spec.rows.map((r, i) => {
+          const k = paintOf(spec, r[0], 0);
+          return [String(r[0]), k ? `paint-bg-${k}` : `series-bg-${Math.min(i, 7) + 1}`];
+        })
       : series.length >= 2
-        ? series.map((name, j) => [name, j + 1])
+        ? series.map((name, j) => [name, swatchClass(spec, j)])
         : [];
   const legend =
     legendItems.length > 0 &&
@@ -1025,7 +1064,7 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
           "li",
           null,
           h("span", {
-            class: `chart-swatch series-bg-${k}${type === "line" ? " is-line" : ""}`,
+            class: `chart-swatch ${k}${type === "line" ? " is-line" : ""}`,
             "aria-hidden": "true",
           }),
           h("span", { text: name }),
@@ -1071,8 +1110,11 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
   const source = ["request", "file", "web", "model"].includes(spec.source)
     ? spec.source
     : dataSrc ? "data" : "model";
+  // a new version of the chart of the previous answer (edit_chart): its number, the earlier one stays above
+  const version = Number(spec.version) > 1 ? t("chart.version", { n: Number(spec.version) }) : "";
   const meta = [
     t(`chart.type.${type}`),
+    version,
     spec.unit || "",
     source !== "model" && source !== "data" ? t(`chart.source.${source}`) : "",
   ]

@@ -126,11 +126,12 @@ MEMO = (
 @pytest.mark.parametrize(
     "ask,previous,kind",
     [
-        ("mets ça en graphique", TABLE, "line"),
+        # quarters compared side by side: bars (live report of 02/12/2026), a line only when asked
+        ("mets ça en graphique", TABLE, "bar"),
         ("fais-en un camembert", TABLE, "pie"),
         ("tu peux le mettre en courbe ?", MEMO, "line"),
         ("refais le en barres", MEMO, "bar"),
-        ("make it a chart", TABLE, "line"),
+        ("make it a chart", TABLE, "bar"),
     ],
 )
 def test_a_follow_up_charts_the_previous_answer(tmp_path, ask, previous, kind):
@@ -139,7 +140,9 @@ def test_a_follow_up_charts_the_previous_answer(tmp_path, ask, previous, kind):
         ask, lang="fr", history=history
     )
     assert run.charts and run.charts[0]["type"] == kind and len(run.charts[0]["rows"]) == 4
-    assert run.steps[0].tool == "make_chart" and run.answer != NO_CHART["fr"]
+    # a chart shown before is changed into a new version of it (edit_chart keeps its colours); a table, drawn
+    assert run.steps[0].tool in (("edit_chart", "make_chart") if previous == MEMO else ("make_chart",))
+    assert run.answer != NO_CHART["fr"]
 
 
 def test_a_follow_up_without_history_draws_nothing_by_itself(tmp_path):

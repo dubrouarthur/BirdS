@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo  # noqa: E402
 from birds.canvas import intents as canvas_intents  # noqa: E402
 from birds.harness import clock, crew, followup, intents, when  # noqa: E402
 from birds.harness.agent import (  # noqa: E402
+    _previous_answer,
     chart_ask,
     chart_call,
     detect_lang,
@@ -30,10 +31,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_brief  # noqa: E402  (the morning brief: the day's card, never a brief to write)
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
+import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
+import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
 import bench_grounding  # noqa: E402  (research before writing: a deck or a document about something real)
-import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
@@ -1435,6 +1437,17 @@ def plot_cross_no() -> list[str]:
     return out
 
 
+def chart_edits_cross_no() -> list[str]:
+    """Every "no" of the other families and their own asks (weather, places, cards, open data, maps…), minus the
+    chart asks and the edits of an open document (scripts/bench_charts.cross_no)."""
+    own = [q if isinstance(q, str) else q[0] for lst in (
+        WEATHER_YES, CLOCK_YES, MAP_YES, MAP_YES2, COMPANY_FX_YES, EVENT_YES, IMAGES_YES, CARD_YES, STUDY_YES,
+        OFFICE_AGENT_YES, AGENT_YES, bench_route.ROUTE_YES, bench_identifier.IDENT_YES, bench_plot.PLOT_YES,
+        [q for q, _ in bench_finance.FINANCE_YES]) for q in lst]  # fmt: skip
+    canvas_edits = [q if isinstance(q, str) else q[0] for q in CANVAS_EDIT_YES + CANVAS_EDIT_NO]
+    return bench_charts.cross_no(brief_cross_no() + own, CHART_YES + CHART_YES2 + canvas_edits)
+
+
 def brief_cross_no() -> list[str]:
     """Every "no" of the other families, and their own asks (a forecast, a holiday, a quote, a route): no brief."""
     out = plot_cross_no()
@@ -1498,6 +1511,15 @@ if __name__ == "__main__":
         # a request about the whole deck or document (« ajoute des images »: owner's report 02/12/2026)
         ("canvas_whole", bench_canvas_whole.CASES, [], bench_canvas_whole.case_ok),
         ("quick_actions", QUICK_YES, [], quick_ok),
+        # charts (scripts/bench_charts.py, live report of 02/12/2026): the type from the shape of the data, a change to
+        # the chart just shown as a new version, a chart written as text read back and never shown
+        ("chart_shapes", bench_charts.SHAPES, [], bench_charts.shape_ok),
+        ("chart_edits", bench_charts.EDITS, bench_charts.EDITS_NO, bench_charts.edit_ok, bench_charts.edit_touched),
+        ("chart_leaks", bench_charts.LEAKS, bench_charts.LEAKS_NO, bench_charts.leak_ok, bench_charts.leak_touched),
+        ("chart_edits_more", bench_charts.EDITS_MORE, [], bench_charts.edit_more_ok),
+        ("chart_edits_model", bench_charts.EDITS_MODEL, [], bench_charts.edit_model_ok),
+        # every other family's ask said right after a chart: never an edit of it (review of 02/12/2026)
+        ("chart_edits_cross", [], chart_edits_cross_no(), bench_charts.edit_touched),
         ("cards", CARD_YES, CARD_NO, card_kind),
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
         ("data_analysis", DATA_YES, DATA_NO, data_planned),

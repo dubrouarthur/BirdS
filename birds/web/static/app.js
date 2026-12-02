@@ -2108,7 +2108,8 @@ function apiMessages(resend = false) {
       const ch = (turn.answer.charts || [])[0];
       if (ch && Array.isArray(ch.columns) && Array.isArray(ch.rows))
         m.chart = { title: ch.title, type: ch.type, columns: ch.columns, rows: ch.rows, unit: ch.unit || null,
-          source: ch.source || null };
+          source: ch.source || null, colors: ch.colors || null, horizontal: ch.horizontal === true || null,
+          version: ch.version || null };
       if (CUT_REASONS.has(turn.answer.stop_reason)) m.interrupted = true;
       messages.push(m);
     }
@@ -2970,6 +2971,13 @@ async function chartXlsx(turn, spec) {
           title: String(spec.title || "Graphique").slice(0, 120),
           columns: spec.columns,
           rows: spec.rows,
+        },
+        // the chart itself, as a native Excel chart beside the table (type, horizontal, named colours)
+        chart: {
+          type: spec.type,
+          title: spec.title,
+          horizontal: spec.horizontal === true,
+          colors: spec.colors || {},
         },
         lang: state.conv?.lang || state.prefs.lang,
       }),

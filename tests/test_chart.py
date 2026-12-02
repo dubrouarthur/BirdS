@@ -170,7 +170,9 @@ def test_rows_as_broken_lines_seen_live():
 
 def test_type_synonyms():
     assert norm({**Q, "type": "Histogramme"})["type"] == "bar"
-    assert norm({**Q, "type": "courbe"})["type"] == "line"
+    assert norm({**Q, "type": "courbe"}, request="en courbe")["type"] == "line"
+    # a line through quarters compared side by side, nobody asked for: bars (live report, 02/12/2026)
+    assert norm({**Q, "type": "courbe"}, request="graphique du CA par trimestre")["type"] == "bar"
     spec = norm({**Q, "type": "radar"})  # unknown: removed and inferred
     assert spec["type"] == "bar"
 
@@ -188,7 +190,7 @@ def test_total_row_dropped_for_bar_and_pie_kept_for_line():
     for kind in ("bar", "pie"):
         spec = norm({"title": "T", "type": kind, "columns": ["X", "Y"], "rows": rows})
         assert [r[0] for r in spec["rows"]] == ["A", "B", "C"] and spec["reshaped"]
-    spec = norm({"title": "T", "type": "line", "columns": ["X", "Y"], "rows": rows})
+    spec = norm({"title": "T", "type": "line", "columns": ["X", "Y"], "rows": rows}, request="trace la courbe")
     assert len(spec["rows"]) == 4
 
 
@@ -469,6 +471,19 @@ def test_a_retype_redraws_the_chart_of_the_memo_without_the_model(tmp_path):
     run = agent.run("refais-le en courbe", history=history)
     assert run.charts and run.charts[0]["type"] == "line" and run.charts[0]["title"] == "CA"
     assert run.charts[0]["rows"] == [["T1", 120], ["T2", 135]] and run.steps[0].info.get("auto")
+
+
+def test_a_chart_change_the_words_do_not_spell_out_is_nudged_to_edit_chart(tmp_path):
+    # a change the words do not spell out: the model is reminded once to call edit_chart, then an empty claim is
+    # replaced (never « c'est fait » with no new version)
+    memo_line = "[Mémo de ce tour — graphique affiché : « CA » (bar) colonnes T / CA — T1 120 ; T2 135]"
+    history = [{"role": "user", "content": "graphique du CA : T1 120, T2 135"},
+               {"role": "assistant", "content": "Voilà.\n\n" + memo_line}]
+    agent, llm = make(tmp_path, ["Voici le graphique :", "Voici le graphique :"])
+    run = agent.run("change le style du graphique pour la réunion", history=history)
+    nudge = json.loads(llm.prompts[1])["messages"][-1]["content"]
+    assert "edit_chart" in nudge and "Never write the chart" in nudge
+    assert run.answer.startswith("Je n'ai pas pu modifier le graphique") and not run.chips
 
 
 def test_no_nudge_for_questions_about_charts(tmp_path):

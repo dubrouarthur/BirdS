@@ -165,10 +165,10 @@ MODULES: tuple[Module, ...] = (
     ),
     Module(
         "make_chart", CARD, "charts",
-        "graphique (barres, courbe, camembert) de chiffres ou d'une évolution",
-        "chart (bar, line, pie) of figures or of a trend",
+        "graphique de chiffres, ou changer celui affiché (couleurs, type, tri)",
+        "chart of figures, or a change to the one shown (colours, type, order)",
         {"type": Arg("enum", choices=("bar", "line", "pie"), fr="type", en="type")},
-        (("graphique des ventes : janvier 120, février 135", {"type": "line"}),
+        (("ventes par trimestre : T1 120, T2 150", {"type": "bar"}),
          ("un camembert de la répartition des dépenses", {"type": "pie"}),
          ("la population de Paris depuis 2012", {"type": "line"})),
     ),

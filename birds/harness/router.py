@@ -157,6 +157,11 @@ def regex_decision(
         and bool(A._CHART_MEMO.search(str(last.get("content") or "") + str(last.get("memo") or "")))
         and (followup.chart_retype(text) or followup.chart_edit(text) is not None)  # « trie par valeur » too
     )
+    if not retype and last.get("role") == "assistant" and not attached:
+        # « change la couleur des barres en bleu pour T1… » after a chart: a change to that chart (chartedit.py)
+        from birds.harness import chartedit
+
+        retype = chartedit.edit_ask(text, chartedit.previous_chart(history))
     plotted = pre is not None and pre.tool == "plot_function"  # a formula to draw: the grapher, not a data chart
     if not plotted and (retype or ("make_chart" not in A.route(text, attached)
                                    and (A.chart_ask(text) or A.trend_ask(text)))):  # fmt: skip
@@ -604,6 +609,9 @@ _FEW_SHOT = {
         ("Message : fais une étude comparative des 3 principaux CRM du marché avec des sources",
          '{"modules":[{"tool":"office","args":{"kind":"document","subject":"CRM","research":"topic"}}],'
          '"agent":"on","needs_web":true}'),
+        ("Tour précédent : graphique affiché | demande : ventes par trimestre : T1 120, T2 150, T3 170\nMessage : "
+         "mets T1 en bleu et T3 en rouge", '{"modules":[{"tool":"make_chart","args":{}}],"agent":"off",'
+         '"needs_web":false}'),
         ("Livrable ouvert : code « Vélos cargo » (index.html, style.css)\nMessage : ajoute une section sur pourquoi "
          "des vélos cargo à Paris", '{"modules":[],"agent":"off","needs_web":false,"canvas":"edit"}'),
         ("Livrable ouvert : document « Rapport » (5 sections)\nMessage : quelle météo demain à Lyon ?",
@@ -628,6 +636,8 @@ _FEW_SHOT = {
          '"research":"none"}}],"agent":"auto","needs_web":false}'),
         ("Message: write a comparative study of the main project management tools on the market",
          '{"modules":[{"tool":"office","args":{"kind":"document"}}],"agent":"on","needs_web":true}'),
+        ("Previous turn: a chart was shown | request: sales by quarter: Q1 120, Q2 150, Q3 170\nMessage: sort it "
+         "highest first", '{"modules":[{"tool":"make_chart","args":{}}],"agent":"off","needs_web":false}'),
         ("Open deliverable: code \"Cargo bikes\" (index.html, style.css)\nMessage: ok put the report into the site",
          '{"modules":[],"agent":"off","needs_web":false,"canvas":"edit"}'),
         ("Open deliverable: deck \"Remote work\" (6 slides)\nMessage: write a report about cargo bikes",
