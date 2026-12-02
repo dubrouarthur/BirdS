@@ -452,7 +452,7 @@ def test_a_streamed_plan_sentence_is_withdrawn_when_the_steps_fail(monkeypatch, 
 
     monkeypatch.setattr(pg, "Pipeline", Boom)
     monkeypatch.setattr(cw, "_research_choice", lambda *a, **k: SimpleNamespace(
-        subject="", research=False, source="", hint_only=False))  # fmt: skip
+        subject="", research=False, source="", hint_only=False, own=False))  # fmt: skip
     monkeypatch.setattr(cw, "_finder", lambda *a, **k: None)
     agent, _ = make(tmp_path, [])
     ctx = SimpleNamespace(emit=events.append)
