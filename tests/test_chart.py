@@ -457,7 +457,8 @@ def test_follow_up_nudge_points_to_the_memo_and_an_empty_claim_is_replaced(tmp_p
     run = agent.run("refais-le en courbe", history=history)
     nudge = json.loads(llm.prompts[1])["messages"][-1]["content"]
     assert "memo of your previous answer" in nudge and '"type": "line"' in nudge
-    assert run.answer.startswith("Je n'ai pas pu afficher le graphique")
+    assert run.answer.startswith("Je n'ai pas encore de chiffres sûrs")
+    assert not run.chips  # a follow-up: the figures are the earlier chart's, nothing to look up
 
 
 def test_no_nudge_for_questions_about_charts(tmp_path):

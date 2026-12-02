@@ -147,7 +147,7 @@ def test_a_request_refused_by_a_validation_costs_nothing():
     with TestClient(app) as c:
         assert c.post("/api/chat", json={"messages": []}).status_code == 422
         assert c.post("/api/chat", json={"messages": [{"role": "assistant", "content": "x"}]}).status_code == 422
-        long = [{"role": "user", "content": "x"}] * 61
+        long = [{"role": "user", "content": "x" * 200_000}]  # too long (a long conversation is trimmed, not refused)
         assert c.post("/api/chat", json={"messages": long}).status_code == 413
         assert chat(c, approved=["forged.token"]).status_code == 400
         assert chat(c, agent_slice="forged.token-forged").status_code == 400

@@ -552,9 +552,18 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
             if not _enough(doc):
                 doc = None
         else:
+            mark = len(repairs)
             ops, how = patch.parse_patch(text, p.base, words, p.target, repairs)
             doc = patch.apply_all(p.base, ops)[0] if ops else None
             repairs.append(f"patch mode: {how}")
+            if doc is None and rejected_edit(p, text):
+                # a clear ask, operations the harness refused (« plus court » answered by a longer slide, a new one
+                # and a deletion: live 27/11/2026): once more, told why, before any question to the person
+                run, text2, doc = retry_rejected_patch(agent, p, run, text, repairs[mark:], ctx, request,
+                                                       user_sent=user_sent, words=words, system=system,
+                                                       history=history, lang=lang, attached=attached, hide=hide,
+                                                       kind=kind, captured=captured, repairs=repairs)  # fmt: skip
+                text = text2 or text
     if doc is None:
         if stream.doc is not None:
             emit_doc(ctx, p, None, "abort", lang)
@@ -564,6 +573,10 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
             run.answer = turn.CODE_LEFT[lg].format(file=settled[1] or "le fichier",
                                                    state=turn.CODE_LEFT_STATE[lg][0])  # fmt: skip
             run.stop_reason = "answer"
+        elif p.mode == "patch" and text and (p.base or {}).get("kind") in ("deck", "doc") and rejected_edit(p, text):
+            # still refused after the second try: ONE question, with one chip per block it may concern
+            run.answer, run.chips = which_block(p, words, text, lang)
+            repairs.append("edit refused twice: asked which block")
         elif p.mode == "patch" and text and turn.CHANGE_CLAIM.search(text):
             # « Je l'ai intégré dans le fichier index.html » while no version came out (live 29/11/2026): the
             # harness checks, the model's claim is not passed on
@@ -644,6 +657,91 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
 
 
 CONTINUE_MIN_SECONDS = 40.0  # a second generation only with this much of the turn left
+
+
+def rejected_edit(p: turn.Plan, text: str) -> bool:
+    """A deck or document edit the model answered with operations the harness refused, or with a change claimed
+    and none made."""
+    if p.mode != "patch" or (p.base or {}).get("kind") not in ("deck", "doc") or not text:
+        return False
+    return any(patch._is_op_line(ln) for ln in text.split("\n")) or bool(turn.CHANGE_CLAIM.search(text))
+
+
+RETRY_NOTE = (
+    "Your answer changed nothing: {why}. Answer again with patch operations that do exactly what the user asked "
+    "(\"{words}\"): change only the blocks it concerns, keep every other block as it is, add or delete a block only if "
+    "the user asked for it, and on a request to shorten, write each changed block shorter than the original. Write "
+    "the operations, never a sentence saying it is done."
+)
+
+
+def retry_rejected_patch(agent, p: turn.Plan, run, text: str, refused: list[str], ctx, request, *, user_sent: str,
+                         words: str, system, history, lang: str, attached: bool, hide: tuple[str, ...], kind: str,
+                         captured: list[dict], repairs: list[str]):  # fmt: skip
+    """One more generation after a refused edit, told why (the harness's own repairs, in the model's language of
+    instructions). Returns (the run to answer with — both generations counted —, its text, the new document or
+    None). Never a second retry; nothing when the turn has too little time left."""
+    from birds.harness import meter
+    from birds.harness.llm import EndpointError
+
+    left = ctx.seconds_left() if hasattr(ctx, "seconds_left") else 120.0
+    if left < CONTINUE_MIN_SECONDS:
+        return run, "", None
+    why = "; ".join(r for r in refused if not r.startswith("patch mode")) or "no operation was applied"
+    stream = turn.Stream(turn.compute_for(p, words, lang), lambda d: emit_doc(ctx, p, d, "stream", lang))
+    hooks = dataclasses.replace(agent.hooks, on_token=stream.feed, on_reset=stream.reset)
+    a3 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
+                           max_tokens=turn.answer_tokens(p))  # fmt: skip
+    ask = turn.turn_message(p, user_sent, lang) + "\n\n" + RETRY_NOTE.format(why=why[:400], words=words[:200])
+    try:
+        run2 = a3.run(ask, history=history or None, system=system, thinking=request.thinking, lang=lang,
+                      request_text=words, attached=attached, tz=request.tz)  # fmt: skip
+    except EndpointError:
+        return run, "", None
+    stream.flush()
+    text2 = str(run2.answer or "") if run2.stop_reason in ("answer", "length", "repetition") else ""
+    ops = patch.parse_patch(text2, p.base, words, p.target, repairs)[0] if text2 and not captured else []
+    doc = patch.apply_all(p.base, ops)[0] if ops else None
+    repairs.append("edit refused: asked again once" + (", applied" if doc is not None else ", refused again"))
+    if doc is None and stream.doc is not None:
+        emit_doc(ctx, p, None, "abort", lang)
+    run2.usage = list(run.usage) + list(run2.usage)  # the receipt counts both generations
+    run2.steps = list(run.steps) + list(run2.steps)
+    try:
+        run2.report = meter.report(run2.usage, wall_seconds=float((run.report or {}).get("wall_seconds") or 0)
+                                   + float((run2.report or {}).get("wall_seconds") or 0),
+                                   tool_calls=len(run2.steps), bytes_fetched=int((run.report or {}).get(
+                                       "bytes_fetched") or 0) + int((run2.report or {}).get("bytes_fetched") or 0),
+                                   measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
+    except Exception:  # noqa: BLE001 - the report of the second generation alone then
+        pass
+    return run2, text2, doc
+
+
+def which_block(p: turn.Plan, words: str, text: str, lang: str) -> tuple[str, list[dict]]:
+    """An edit refused twice: one question, and chips the person clicks — the blocks the model tried to change
+    first (they are what the words were read as), then the others, and the whole deliverable."""
+    blocks = (p.base or {}).get("blocks") or []
+    deck = (p.base or {}).get("kind") == "deck"
+    touched = re.findall(r"@(?:replace|delete|after)\s+(b\d{1,3})\b", text or "")
+    order = [i for i, b in enumerate(blocks) if b.get("id") in touched]
+    order += [i for i, b in enumerate(blocks) if i not in order and (i or len(blocks) == 1)]
+    ask = (words or "").strip().rstrip(" .!") or _t(lang, "modifie", "change")
+    sep = ": " if lang == "en" else " : "
+    chips = []
+    for i in order[:2]:
+        title = str(blocks[i].get("title") or "").strip()
+        unit = (_t(lang, "diapositive", "slide") if deck else "section") + f" {i + 1}"
+        chips.append({"label": title if 0 < len(title) <= 28 else unit[:1].upper() + unit[1:],
+                      "prompt": f"{ask}{sep}{unit}"})  # fmt: skip
+    every = (_t(lang, "toutes les diapositives", "every slide") if deck
+             else _t(lang, "toutes les sections", "every section"))  # fmt: skip
+    chips.append({"label": _t(lang, "Toutes", "All of them"), "prompt": f"{ask}{sep}{every}"})
+    name = turn.NAMES["deck" if deck else "doc"][turn._lang2(lang)]
+    q = _t(lang, f"Je n'ai pas encore modifié {name} : sur quelle {'diapositive' if deck else 'section'} appliquer "
+                 f"« {ask} » ?",
+           f"I have not changed {name} yet: which {'slide' if deck else 'section'} should “{ask}” apply to?")  # fmt: skip
+    return q, chips
 
 
 def finish_cut_patch(agent, p: turn.Plan, run, text: str, ctx, request, *, user_sent: str, words: str, system,

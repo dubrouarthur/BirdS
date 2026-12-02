@@ -1904,6 +1904,19 @@ function fillAssistant(el, turn, isLast) {
           !state.busy &&
           button("btn-outline btn-small", "retry", t("turn.restart"), () => handlers.onRetry(turn), { "data-act": "restart" }),
       ),
+    // an answer longer than one generation: a calm row and « Continuer » (it picks up where the text ends)
+    turn.status !== "stopped" &&
+      turn.answer?.stop_reason === "length" &&
+      turn.answer?.content &&
+      h(
+        "div",
+        { class: "stopped", "data-notice": "cut" },
+        icon("pause"),
+        h("span", { text: t("turn.cut") }),
+        isLast &&
+          !state.busy &&
+          button("btn-outline btn-small", "send", t("cx.continue"), () => handlers.onContinue(turn), { "data-act": "continue" }),
+      ),
     turn.status === "stopped" &&
       h(
         "div",

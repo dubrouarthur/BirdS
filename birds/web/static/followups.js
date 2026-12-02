@@ -96,10 +96,16 @@ export function suggestions(answer) {
       // no « Restaurants autour » under a forecast: Bird's own next steps fill the row
     } else if (w.type === "places" && (w.places || []).length) {
       const p = w.places[0];
-      add(
-        L("Itinéraire", "Directions"),
-        L(`itinéraire pour aller à ${p.name}`, `directions to ${p.name}`),
-      );
+      // a route needs a start: from the place the search was centred on (« cafés près de la gare »), A → B with
+      // the directions link; with no start, never an « Itinéraire » that would only show the same pin again
+      const from = w.mode === "near" && w.center?.name ? String(w.center.name) : "";
+      if (from && from !== p.name)
+        add(
+          L("Itinéraire", "Directions"),
+          L(`itinéraire de ${from} à ${p.name}`, `directions from ${from} to ${p.name}`),
+        );
+      else if (w.mode !== "route")
+        add(L("En savoir plus", "Tell me more"), L(`dis-m'en plus sur ${p.name}`, `tell me more about ${p.name}`));
       if (p.address)
         add(
           L("La météo là-bas", "Weather there"),

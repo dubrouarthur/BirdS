@@ -421,14 +421,17 @@ ROLES = {
 }
 ABSTAIN = {
     "fr": {
-        "no_facts": "Je n'ai trouvé aucun chiffre vérifiable dans les sources consultées : je préfère ne pas produire "
-        "un fichier avec des chiffres inventés. Donnez-moi les chiffres ou une source, ou relancez en mode simple.",
-        "default": "L'équipe d'agents n'a pas pu aboutir dans le temps imparti. Relancez la demande en mode simple.",
+        "no_facts": "Je n'ai trouvé aucun chiffre vérifiable dans les sources consultées, et je ne mets jamais de "
+        "chiffres inventés dans un fichier. Donnez-moi les chiffres ou une source, ou je réponds directement : "
+        "« Répondre en mode simple ».",
+        "default": "L'équipe d'agents n'a pas terminé dans le temps imparti. Je reprends en réponse directe ? "
+        "« Répondre en mode simple ».",
     },
     "en": {
-        "no_facts": "I found no verifiable figure in the sources I read, so I would rather not produce a file with "
-        "invented figures. Give me the figures or a source, or try again in simple mode.",
-        "default": "The agent team could not finish in the time allowed. Try the request again in simple mode.",
+        "no_facts": "I found no verifiable figure in the sources I read, and I never put invented figures in a file. "
+        "Give me the figures or a source, or I answer directly: “Answer in simple mode”.",
+        "default": "The agent team did not finish in the time allowed. Shall I answer directly? “Answer in simple "
+        "mode”.",
     },
 }
 _COUNTRIES = (
