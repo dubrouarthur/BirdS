@@ -4151,12 +4151,31 @@ async function init() {
   scrollToEnd(true);
   document.body.classList.add("ready");
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
+  const linked = quickFromLink();
   if (!state.prefs.welcomed) openWelcome();
   else {
-    input().focus();
+    if (!linked) input().focus();
     // the chat opens while the hosted model's machine starts: the waiting sheet says so (once; the person may close it)
     if (activeMode() === "server" && modelState() === "waking" && state.view === "chat") openWaking({ key: "visit" });
   }
+}
+
+/** A link from the site (« Essayer le brief du matin » → /?qa=brief) fills the message box with that quick action,
+ * the part to make one's own selected, exactly as its card would; nothing is sent. Only a key of the catalogue is
+ * read, never text from the address; the address is cleaned at once. */
+function quickFromLink() {
+  let key = "";
+  try {
+    key = new URLSearchParams(location.search).get("qa") || "";
+  } catch {
+    return false;
+  }
+  if (!key) return false;
+  history.replaceState(history.state, "", location.pathname + location.hash);
+  const a = qa.byKey(key);
+  if (!a || a.docOnly) return false;
+  pickSlash(a.key);
+  return true;
 }
 
 init();

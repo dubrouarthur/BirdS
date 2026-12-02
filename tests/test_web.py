@@ -783,6 +783,10 @@ def test_static_payload_budget():
     # and the waiting sheet while the model's machine starts, with its little game (waking*.js, waking.css: the game
     # and the stylesheet loaded with the sheet only: +34.5 kB raw, 02/12/2026)
     assert total < 2_393_200, f"static payload is {total} bytes"  # measured 2389662 (02/12/2026)
+
+    # and the brief's hero (greeting, summary line, share), its section reveal and its large home card with its
+    # drawing (brief.js/.css, views.js, app.css: +7 kB raw, 02/12/2026)
+    assert total < 2_168_000, f"static payload is {total} bytes"  # measured 2 163 885 with the brief's hero (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

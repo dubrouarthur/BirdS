@@ -20,13 +20,14 @@ const failures = [];
 
 const CASES = {
   brief: { ask: "Fais-moi mon brief du matin", has: ["Bonjour", "lundi 23 novembre", "Lyon", "MET Norway", "CC BY 4.0",
+    "Partiellement nuageux, 5° à 9° · jour ouvré · Jour de Noël dans 32 j", "Exemples fictifs",
     "À la une", "Jour ouvré", "Jour de Noël", "Vacances de Noël", "EUR/USD", "BCE", "Titres de démonstration", "Lever 07:52"],
     sections: ["weather", "news", "calendar", "markets"], chips: 3 },
   nantes: { ask: "brief du jour à Nantes", has: ["Nantes", "Pays de la Loire", "Vacances scolaires (Zone B) : le calendrier ne répond pas", "Ville de votre message"],
     sections: ["weather", "news", "calendar", "markets"], chips: 3 },
   ask: { ask: "brief du matin à Brest", has: ["Aucun lieu trouvé pour « Brest »", "Votre ville", "Utiliser ma position",
     "À la une", "Jour ouvré"], form: true, chips: 1 },
-  en: { ask: "Give me my morning brief", lang: "en", has: ["Good morning", "Monday 23 November", "Lyon", "Headlines",
+  en: { ask: "Give me my morning brief", lang: "en", has: ["Good morning", "Monday 23 November", "Lyon", "Headlines", "Fictional examples",
     "Working day", "Jour de Noël", "EUR/USD", "Demo headlines"], sections: ["weather", "news", "calendar", "markets"], chips: 3 },
   "no-write": { ask: "rédige le brief créatif pour l'agence", none: true },
 }; // prettier-ignore
@@ -121,6 +122,41 @@ async function run(browser, name, c, width, scheme) {
   await ctx.close();
 }
 
+/** The empty chat's large « Brief du matin » card: it fills one request with the town selected, Enter sends it,
+ * the card builds (the owner's ask, 2/12/2026). */
+async function starter(browser, width) {
+  const { ctx, page } = await open(browser, width, "light", "fr");
+  const tile = page.locator('#starters [data-starter="brief"]');
+  check((await tile.count()) === 1, `starter-${width}: the « Brief du matin » card is on the empty chat`);
+  check((await tile.getAttribute("class")).includes("is-featured"), `starter-${width}: a large card`);
+  await tile.click();
+  const sel = await page.evaluate(() => {
+    const el = document.querySelector("#composer-input");
+    return { text: el.value, sel: el.value.slice(el.selectionStart, el.selectionEnd) };
+  });
+  check(sel.text === "Fais-moi mon brief du matin à Lyon" && sel.sel === "Lyon", `starter-${width}: the request waits, the town selected (${JSON.stringify(sel)})`);
+  await page.press("#composer-input", "Enter");
+  await page.waitForSelector(".widget-brief", { timeout: 30000 });
+  await page.waitForSelector("#btn-send:not([hidden])", { timeout: 30000 });
+  const card = page.locator(".widget-brief").last();
+  check((await card.locator(".brief-summary").innerText()).includes("jour ouvré"), `starter-${width}: the day in one line`);
+  // the site's « Essayer le brief du matin » link (/?qa=brief): the same request waits, the address is cleaned;
+  // a key outside the catalogue does nothing
+  await page.goto(`${URL}?qa=brief`);
+  await page.waitForTimeout(700);
+  const linked = await page.evaluate(() => {
+    const el = document.querySelector("#composer-input");
+    return { text: el.value, sel: el.value.slice(el.selectionStart, el.selectionEnd), search: location.search };
+  });
+  check(linked.text === "Fais-moi mon brief du matin à Lyon" && linked.sel === "Lyon" && linked.search === "", `starter-${width}: /?qa=brief fills the request (${JSON.stringify(linked)})`);
+  await page.goto(`${URL}?qa=%3Cscript%3E`);
+  await page.waitForTimeout(500);
+  check((await page.inputValue("#composer-input")) === "", `starter-${width}: an unknown ?qa= does nothing`);
+  check(page.errors.length === 0 && page.csp.length === 0, `starter-${width}: no page or CSP error`);
+  check(page.thirdParty.length === 0, `starter-${width}: no third-party request`);
+  await ctx.close();
+}
+
 /** « Utiliser ma position »: the position leaves rounded to 2 decimals, with that one message only. */
 async function position(browser) {
   const { ctx, page } = await open(browser, 1440, "light", "fr", true);
@@ -154,9 +190,14 @@ async function position(browser) {
 
 (async () => {
   const browser = await chromium.launch();
-  const names = process.argv.slice(2).length ? process.argv.slice(2) : [...Object.keys(CASES), "position"];
+  const names = process.argv.slice(2).length ? process.argv.slice(2) : [...Object.keys(CASES), "starter", "position"];
   let n = 0;
   for (const name of names) {
+    if (name === "starter") {
+      for (const width of [1440, 360]) await starter(browser, width);
+      n += 2;
+      continue;
+    }
     if (name === "position") {
       await position(browser);
       n += 1;

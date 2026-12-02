@@ -183,7 +183,27 @@ async function home(browser, opts) {
     });
     // every tile of the grid, « Plus d'outils » and Bird local included, above the message box (UX lot 3)
     const tiles = [...document.querySelectorAll("#starters > li")].filter((li) => getComputedStyle(li).display !== "none");
+    // a balanced grid: the rows of tiles (by their top), each row's tiles summing to the grid's width; the three
+    // large cards (presentation, site, morning brief) share one band on a wide screen
+    const grid = document.querySelector("#starters").getBoundingClientRect();
+    const rows = new Map();
+    for (const li of tiles) {
+      const r = li.getBoundingClientRect();
+      const k = Math.round(r.top);
+      rows.set(k, [...(rows.get(k) || []), r]);
+    }
+    const ragged = [...rows.values()].filter((rs) => {
+      const right = Math.max(...rs.map((r) => r.right));
+      const left = Math.min(...rs.map((r) => r.left));
+      return Math.abs(left - grid.left) > 1 || Math.abs(right - grid.right) > 1;
+    }).length;
+    const feat = [...document.querySelectorAll("#starters .starter.is-featured")].map((c) => ({
+      k: c.dataset.starter,
+      top: Math.round(c.getBoundingClientRect().top),
+    }));
     return {
+      ragged,
+      feat,
       first: cards[0]?.k,
       visible: cards.filter((c) => c.ok).length,
       cards: cards.length,
@@ -197,6 +217,12 @@ async function home(browser, opts) {
     m.first === "deck",
     `${tag}: « Présentation » is the first starter, « Site & mini-app » beside it`,
   );
+  check(
+    m.feat.map((f) => f.k).join() === "deck,site,brief" &&
+      (opts.phone || new Set(m.feat.map((f) => f.top)).size === 1),
+    `${tag}: « Brief du matin » is the third large card (${m.feat.map((f) => f.k).join(", ")})`,
+  );
+  check(m.ragged === 0, `${tag}: a balanced grid, every row full (${m.ragged} ragged)`);
   check(
     m.visible === m.cards && m.tilesHidden === 0,
     `${tag}: ${m.visible}/${m.cards} starters visible above the message box, ${m.tilesHidden} tile under it`,

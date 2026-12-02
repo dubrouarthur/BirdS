@@ -429,3 +429,123 @@
   flex: 1 1 12rem;
   min-inline-size: 0;
 }
+
+/* ---- the hero (2/12/2026): the greeting in the display face, the date and the town under it, one line that sums
+   the day up from the card's own fields; the temperature in the display face too */
+.brief-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+}
+.brief-eyebrow-mark {
+  display: inline-grid;
+  margin-inline-end: 2px;
+  color: var(--b-accent);
+}
+.brief-eyebrow-mark .icon {
+  inline-size: 15px;
+  block-size: 15px;
+}
+.brief-hello {
+  display: grid;
+  gap: 2px;
+  margin-block-start: 4px;
+}
+.brief-hello-word {
+  font-family: var(--display, inherit);
+  font-size: 2.05rem;
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+.brief-hello-day {
+  font-size: 1.06rem;
+  line-height: 1.35;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.brief-summary {
+  margin-block-start: 6px;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: var(--b-ink);
+  text-wrap: pretty;
+}
+.brief-temp-v {
+  font-family: var(--display, inherit);
+  font-size: 3rem;
+  font-weight: 700;
+}
+/* demo headlines carry their label next to the heading, not only in the small print */
+.brief-tag {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--b-line);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--b-ink-2);
+  vertical-align: 1px;
+}
+@media (max-width: 520px) {
+  .brief-hello-word {
+    font-size: 1.7rem;
+  }
+  .brief-hello-day {
+    font-size: 0.98rem;
+  }
+  .brief-summary {
+    font-size: 0.9rem;
+  }
+  .brief-temp-v {
+    font-size: 2.5rem;
+  }
+}
+/* the sections arrive one after the other, once; nothing moves for those who ask for less motion */
+@media (prefers-reduced-motion: no-preference) {
+  .widget-brief > * {
+    animation: brief-in 0.48s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .widget-brief > :nth-child(2) {
+    animation-delay: 0.08s;
+  }
+  .widget-brief > :nth-child(3) {
+    animation-delay: 0.16s;
+  }
+  .widget-brief > :nth-child(4) {
+    animation-delay: 0.24s;
+  }
+  .widget-brief > :nth-child(5) {
+    animation-delay: 0.32s;
+  }
+  .widget-brief > :nth-child(n + 6) {
+    animation-delay: 0.4s;
+  }
+}
+@keyframes brief-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+/* on a phone the tools sit in the corner and the greeting takes the card's whole width */
+@media (max-width: 520px) {
+  .brief-head {
+    position: relative;
+    display: block;
+  }
+  .brief-tools {
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-end: 8px;
+  }
+  .brief-eyebrow {
+    padding-inline-end: 84px;
+  }
+  .brief-head:has(.brief-tools > :nth-child(3)) .brief-eyebrow {
+    padding-inline-end: 124px;
+  }
+}
