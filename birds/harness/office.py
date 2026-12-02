@@ -177,11 +177,11 @@ def inline_runs(text: str) -> list[tuple[str, str]]:
     for part in _INLINE.split(text):
         if not part:
             continue
-        if part.startswith(("**", "__")) and len(part) > 4:
+        if _INLINE.fullmatch(part) and part.startswith(("**", "__")):  # a stray « ** » is text, never cut
             runs.append(("b", part[2:-2]))
-        elif part.startswith("`"):
+        elif _INLINE.fullmatch(part) and part.startswith("`"):
             runs.append(("code", part[1:-1]))
-        elif part.startswith("[") and "](" in part:
+        elif _INLINE.fullmatch(part) and part.startswith("["):
             runs.append(("", part[1 : part.index("](")]))
         else:
             runs.append(("", re.sub(r"(?<![\w*])\*(?!\s)([^*\n]+?)\*(?![\w*])", r"\1", part)))

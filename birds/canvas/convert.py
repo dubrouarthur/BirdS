@@ -167,18 +167,66 @@ def sheet_from_table(text: str, title: str = "", lang: str = "fr") -> dict | Non
     return doc
 
 
+_VERB = (r"(?:faire|cr[ée]er|r[ée]diger|[ée]crire|pr[ée]parer|fais|fait|faites|cr[ée]+e?z?|r[ée]dige[sz]?|[ée]cri[st]|pr[ée]pare[sz]?|code[sz]?|g[ée]n[èe]re[sz]?|"
+         r"dessine[sz]?|monte[sz]?|con[çc]oi[st]|propose[sz]?|make|create|write|build|draft|prepare|design|generate)")
+_COUNT = r"(?:\d+|deux|trois|quatre|cinq|six|sept|huit|dix|two|three|four|five|six|ten)"
+_UNIT = r"(?:diapositives?|diapos?|slides?|pages?|sections?|parties|questions|mots|words|parts?)"
+# the deliverable named before its subject: « une note de cadrage », « un pitch deck », « une page produit »
+_KIND = (r"(?:pitch[\s-]deck|landing[\s-]page|note\s+de\s+(?:cadrage|synth[èe]se)|document\s+de\s+(?:cadrage|synth[èe]se)|"
+         r"compte[\s-]rendu|proposition\s+commerciale|tableau\s+de\s+(?:bord|donn[ée]es)|page\s+(?:web|produit|"
+         r"portfolio|m[ée]t[ée]o|de\s+tarifs|d'accueil)|(?:mini[\s-]?)?site(?:\s+web)?|mini[\s-]jeu|pr[ée]sentation|"
+         r"diaporama|deck|slides|diapos?|document|note|rapport|lettre|courrier|proc[ée]dure|guide|fiche|page|quiz|"
+         r"application|appli|app|formulaire|convertisseur|calculatrice|jeu|presentation|report|letter|memo|"
+         r"brief|website|page|dashboard|form|game|calculator|converter)")
+# who the deliverable is for, not what it is about: « … pour des lycéens », « … pour le comité de direction »
+_AUDIENCE = (r"(?:lyc[ée]ens|[ée]l[èe]ves|[ée]tudiants|enfants|[ée]lus?|conseil|comit[ée]|direction|investisseurs|"
+             r"clients|nouveaux\s+arrivants|[ée]quipe|coll[èe]gues|managers?|board|students|investors|team)")
+
+
 def subject(words: str) -> str:
     """A title from the request when the model gave none: « fais une présentation sur le télétravail en 2026 »
-    -> 'Le télétravail en 2026'."""
-    m = re.search(r"\b(?:sur|about|on|concernant|à propos d[eu]|de|pour)\s+(?P<s>[^.?!:\n]{3,90})", words or "", re.I)
-    if not m:
+    -> 'Le télétravail en 2026'; « fais une présentation de 6 diapositives sur le vélo en ville » -> 'Le vélo en
+    ville'; « rédige un document Word : note de cadrage pour le projet CRM » -> 'Le projet CRM'. The request's own
+    words only (never invented); '' when nothing is left. Fixed set: tests/test_canvas_subject.py."""
+    s = re.sub(r"\s+", " ", str(words or "")).strip()
+    head, colon, tail = s.partition(":")
+    if colon and re.search(rf"\b(?:{_KIND}|word|docx|pdf)\s*$", head.strip(), re.I) and tail.strip():
+        s = tail.strip()  # « Rédige un document Word : note de cadrage pour … »: what follows is the request
+    elif colon:
+        s = head.strip()  # « … une page produit : prix, couleur… »: the details are not the subject
+    s = re.sub(rf"^(?:(?:peux|pourrais)[\s-]tu\s+(?:me\s+|m['’])?|(?:can|could) you\s+|merci de\s+|please\s+)?"
+               rf"{_VERB}\b\s*(?:-?moi\s+)?",
+               "", s, flags=re.I)  # fmt: skip
+    s = re.sub(r"^(?:un|une|le|la|les|des|l'|mon|ma|mes|notre|nos|a|an|the|my|our)\s+", "", s, flags=re.I)
+    s = re.sub(rf"^{_COUNT}[\s-]{_UNIT}\s+", "", s, flags=re.I)  # « a 5-slide deck », « a two-page report »
+    kind = re.match(rf"^(?:petite?s?\s+|short\s+|simple\s+)?{_KIND}\b(?:(?:\s+(?:en|in))?\s+(?:word|docx|pdf|web|html)\b)?",
+                    s, re.I)  # fmt: skip
+    if kind:
+        s = s[kind.end():].strip()
+        s = re.sub(r"^(?:qui|that|which)\s+\S+\s+", "", s, flags=re.I)  # « une présentation qui compare … »
+    of = re.match(r"^(?:de|du|des|d['’]|of)\s*(?=\S)", s, re.I) if kind else None
+    s = re.sub(rf"^(?:de|en|of|in|with)\s+{_COUNT}\s+{_UNIT}\b\s*", "", s, flags=re.I)
+    s = re.sub(r"^(?:(?:sur|about|on|concernant|à propos d[eu]|au sujet d[eu]|pour|for|de|du|des|of)\s+|d['’]\s*)",
+               "", s, flags=re.I)  # fmt: skip
+    # « pour présenter notre startup », « pour parler des Lychaons »: the purpose's verb is not the subject
+    s = re.sub(r"^(?:[a-zàâçéèêëîïôûù]{3,}(?:er|ir|re|oir))\s+(?:(?:des|du|de)\s+|d['’])?(?=\S)", "", s, flags=re.I)
+    s = re.split(rf"(?:^|\s+)(?:avec|with|en \d+ (?:slides?|diapos?)|de \d+ (?:slides?|diapos?)|pour (?:lundi|demain)\b|"
+                 rf"pour (?:[a-zàâçéèêëîïôûù]{{2,}}(?:er|ir|re|oir))\b|to (?:sell|show|help|present|explain)\b|"
+                 rf"(?:pour|for) (?:(?:un|une|des|le|la|les|l'|mon|ma|nos|notre|the|our|a)\s*)?{_AUDIENCE}\b|"
+                 rf"en (?:html|css|javascript|js)\b|in (?:html|javascript)\b|qui |that |étape par étape|step by step|"
+                 rf"[,;.!?])",
+                 s, flags=re.I)[0]  # fmt: skip
+    s = s.strip(" ,;:-")
+    if kind and (not s or not re.search(r"[A-Za-zÀ-ÿ]{3}", s) or len(s.split()) == 1 and s.islower()
+                 and not re.match(r"^(?:sur|about|on)\b", s)):  # fmt: skip
+        # « une application kanban », « une calculatrice simple »: the deliverable is the subject
+        s = (kind.group(0) + (" " + of.group(0).strip() + (" " if of.group(0).strip()[-1] not in "'’" else "")
+                              if of and s else " " if s else "") + s).strip()
+        s = re.sub(r"^(?:petite?s?|short)\s+", "", s, flags=re.I)
+        s = re.sub(r"\s+(?:simple|word|docx|pdf|web)$", "", s, flags=re.I)
+    if not re.search(r"[A-Za-zÀ-ÿ]{2}", s):
         return ""
-    # « … sur les velo cargo pour vendre des velo cargo a paris »: the purpose (« pour » + a verb) is not the title
-    s = re.split(r"\s+(?:avec|with|en \d+ (?:slides?|diapos?)|de \d+ (?:slides?|diapos?)|pour (?:lundi|demain|le)|"
-                 r"pour (?:[a-zàâçéèêëîïôûù]{2,}(?:er|ir|re|oir))\b|to (?:sell|show|help|present|explain)\b|,)",
-                 m.group("s"))[0]  # fmt: skip
-    s = s.strip(" ,;")
-    return s[:1].upper() + s[1:] if s else ""
+    return s[:1].upper() + s[1:90]
 
 
 def from_json_text(text: str, lang: str = "fr") -> dict | None:

@@ -101,6 +101,8 @@ MAX_SHEET_ROWS, MAX_SHEET_COLS = 200, 26
 MAX_ROWS = 40  # chart / table rows
 
 _DIRECTIVE = re.compile(r"^\s*:{3,}\s*([A-Za-zÀ-ÿ][\w-]*)?\s*(.*?)\s*:*\s*$")
+# a whole line in bold, no sentence end inside (« **Chiffres clés :** », « __Objectifs__ »)
+_BOLD_LINE = re.compile(r"^\s{0,3}(?:\*\*|__)\s*([^*_\n.!?]{2,80}?)\s*:?\s*(?:\*\*|__)\s*:?\s*$")
 _HEADING = re.compile(r"^\s{0,3}(#{1,6})\s*(.*?)\s*#*\s*$")
 _BULLET = re.compile(r"^(\s*)(?:[-*+•▪◦·]|–)\s+(.*)$")
 _ORDERED = re.compile(r"^(\s*)(\d{1,2})[.)]\s+(.*)$")
@@ -183,7 +185,7 @@ def _cut(text: object, n: int) -> str:
 def _clean_inline(text: str) -> str:
     """One line of model text: control characters out, surrounding spaces and stray ``**`` wrappers trimmed."""
     s = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", str(text or ""))
-    s = s.strip()
+    s = re.sub(r"\s*<br\s*/?>\s*", " ", s, flags=re.I).strip()  # « <br> » in a line or a cell: a space
     if re.fullmatch(r"\*\*[^*]+\*\*", s) or re.fullmatch(r"__[^_]+__", s):
         s = s[2:-2].strip()
     return s
@@ -719,6 +721,15 @@ def _content_parts(lines: list[str], repairs: list[str]) -> list[dict]:
                 rows.append(lines[i])
                 i += 1
             parts.append({"t": "table", "rows": table_rows(rows)})
+            continue
+        bold = _BOLD_LINE.match(line)
+        if bold and len(bold.group(1).split()) <= 12:
+            # « **Chiffres clés :** » alone on its line: a small model's sub-heading (live, 28/11/2026). Joined to the
+            # next paragraph it read « Chiffres clés : Texte… » with the stars dropped; a sub-heading it is
+            flush()
+            parts.append({"t": "heading", "text": _cut(bold.group(1).strip(), MAX_TITLE), "level": 3})
+            repairs.append("bold line read as a sub-heading")
+            i += 1
             continue
         para.append(line)
         i += 1
