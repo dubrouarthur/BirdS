@@ -531,6 +531,8 @@ def validate(
         if args is None:
             dropped.append((tool, why))
             continue
+        if tool == "office":
+            args = _office_subject(args, text, dropped, context)
         call = Call(tool, args)
         why = ground(call, text, "" if attached else context, lang)
         if why:
@@ -549,6 +551,31 @@ def validate(
     return d, dropped, vetoed
 
 
+def _office_subject(args: dict, text: str, dropped: list, context: str = "") -> dict:
+    """The subject of a deck or a document the harness will research (birds/harness/grounding.py): it must come from
+    the user's words, this message or the previous request (« fais-en un powerpoint » after « parle-moi de Simone
+    Veil »): one meaningful word in common at least, no invented subject, and no instruction. An explicit
+    ``research: none`` is kept (the model said: nothing to look up)."""
+    from birds.harness import guard
+
+    subject = str(args.get("subject") or "")
+    research = args.get("research") or ("entity" if subject else "none")
+    if subject:
+        said = set(fold(text + " " + (context or "")).split())
+        words = [w for w in fold(subject).split() if w not in _LINK_WORDS and len(w) >= 2]
+        if not words or not any(w in said or (len(w) >= 5 and any(x[:5] == w[:5] for x in said)) for w in words) \
+                or guard.scan_injection(subject):  # fmt: skip
+            dropped.append(("office.subject", "subject not in the user's words"))
+            subject, research = "", "none"
+            args = {k: v for k, v in args.items() if k != "research"}  # a dropped subject: nothing decided
+    out = {k: v for k, v in args.items() if k not in ("subject", "research")}
+    if subject and research != "none":
+        out.update(subject=subject[:80], research=research)
+    elif args.get("research") == "none":
+        out["research"] = "none"
+    return out
+
+
 # ---------------------------------------------------------------- the prompt
 
 _FEW_SHOT = {
@@ -565,8 +592,18 @@ _FEW_SHOT = {
          '"agent":"off","needs_web":false}'),
         ("Message : rédige un mail à Paul pour décaler la réunion",
          '{"modules":[{"tool":"office","args":{"kind":"email"}}],"agent":"off","needs_web":false}'),
+        ("Message : fais un powerpoint sur Marie Curie", '{"modules":[{"tool":"office","args":{"kind":"slides",'
+         '"subject":"Marie Curie","research":"entity"}}],"agent":"auto","needs_web":true}'),
+        ("Message : fais un document sur le réchauffement climatique", '{"modules":[{"tool":"office","args":'
+         '{"kind":"document","subject":"réchauffement climatique","research":"topic"}}],"agent":"auto",'
+         '"needs_web":true}'),
+        ("Message : présentation sur nos chiffres du T3 : CA 1,2 M€", '{"modules":[{"tool":"office","args":'
+         '{"kind":"slides","research":"none"}}],"agent":"auto","needs_web":false}'),
+        ("Message : pitch pour une startup fictive", '{"modules":[{"tool":"office","args":{"kind":"slides",'
+         '"research":"none"}}],"agent":"auto","needs_web":false}'),
         ("Message : fais une étude comparative des 3 principaux CRM du marché avec des sources",
-         '{"modules":[{"tool":"office","args":{"kind":"document"}}],"agent":"on","needs_web":true}'),
+         '{"modules":[{"tool":"office","args":{"kind":"document","subject":"CRM","research":"topic"}}],'
+         '"agent":"on","needs_web":true}'),
         ("Livrable ouvert : code « Vélos cargo » (index.html, style.css)\nMessage : ajoute une section sur pourquoi "
          "des vélos cargo à Paris", '{"modules":[],"agent":"off","needs_web":false,"canvas":"edit"}'),
         ("Livrable ouvert : document « Rapport » (5 sections)\nMessage : quelle météo demain à Lyon ?",
@@ -585,13 +622,17 @@ _FEW_SHOT = {
          '"agent":"off","needs_web":false}'),
         ("Message: draft an email to John to move the meeting",
          '{"modules":[{"tool":"office","args":{"kind":"email"}}],"agent":"off","needs_web":false}'),
+        ("Message: make a deck about Ada Lovelace", '{"modules":[{"tool":"office","args":{"kind":"slides",'
+         '"subject":"Ada Lovelace","research":"entity"}}],"agent":"auto","needs_web":true}'),
+        ("Message: a deck about our Q3 numbers", '{"modules":[{"tool":"office","args":{"kind":"slides",'
+         '"research":"none"}}],"agent":"auto","needs_web":false}'),
         ("Message: write a comparative study of the main project management tools on the market",
          '{"modules":[{"tool":"office","args":{"kind":"document"}}],"agent":"on","needs_web":true}'),
         ("Open deliverable: code \"Cargo bikes\" (index.html, style.css)\nMessage: ok put the report into the site",
          '{"modules":[],"agent":"off","needs_web":false,"canvas":"edit"}'),
         ("Open deliverable: deck \"Remote work\" (6 slides)\nMessage: write a report about cargo bikes",
-         '{"modules":[{"tool":"office","args":{"kind":"document"}}],"agent":"auto","needs_web":true,'
-         '"canvas":"new"}'),
+         '{"modules":[{"tool":"office","args":{"kind":"document","subject":"cargo bikes","research":"topic"}}],'
+         '"agent":"auto","needs_web":true,"canvas":"new"}'),
     ),
 }  # fmt: skip
 
@@ -1023,6 +1064,13 @@ class Plan:
         elif d.get("office"):
             out |= {"web_search", "read_page"}
         return out
+
+    def subject(self) -> tuple[str, str]:
+        """(subject, research) of the deck or document the router chose (grounding.py), ('', 'none') otherwise."""
+        c = self.decision.get("office") if self.active else None
+        if c is None or not c.args.get("subject"):
+            return "", "none"
+        return str(c.args["subject"]), str(c.args.get("research") or "entity")
 
     def cards(self) -> list[str] | None:
         """The small modules' kinds the router decided (« card »), or None when it is off: the parsers decide."""

@@ -34,6 +34,18 @@ PROMPTS = [
     ("doc", "Rédige un document de cadrage pour un projet de jardin partagé dans un quartier"),
 ]
 FIXED = (1, 2, 3, 6, 7, 8)  # the fixed set of docs/CANVAS.md § 11: three decks, three documents
+# research before writing (docs/measures/research-before-writing-2026-12-02.md): decks and documents about something
+# real, and an unknown private person (honest none). Numbers 9-15, never in FIXED: run with --only 9,10,…
+PROMPTS += [
+    ("deck", "Fais une présentation sur Marie Curie"),
+    ("deck", "Fais un powerpoint sur Airbus"),
+    ("doc", "Fais un doc sur la Révolution française"),
+    ("deck", "Présentation sur Hubertine Auclert"),
+    ("deck", "Make a deck about Ada Lovelace"),
+    ("deck", "Présentation sur Mercure"),
+    ("deck", "présentation sur Jean-Marc Dupuis, mon voisin"),
+]
+ENTITY = tuple(range(9, len(PROMPTS) + 1))
 VISUAL = {"chart", "kpi", "table", "timeline", "steps", "compare", "cards", "quote", "code"}
 _STOP = set("le la les un une des de du d l et en au aux pour par sur dans avec the a an of and in on for to".split())
 _CITE = re.compile(r"\[\^?(\d{1,2})\]")
@@ -225,8 +237,8 @@ def main() -> int:
     ap.add_argument("--label", default="after")
     ap.add_argument("--reflexion", default="faucon")
     ap.add_argument("--out", default="out/progressive_eval.json")
-    ap.add_argument("--only", default=",".join(map(str, FIXED)), help="comma-separated prompt numbers (1-8); "
-                    "default: the fixed set")  # fmt: skip
+    ap.add_argument("--only", default=",".join(map(str, FIXED)), help="comma-separated prompt numbers (1-15); "
+                    "default: the fixed set; 9-15: the entity set")  # fmt: skip
     args = ap.parse_args()
     if not args.url and not os.environ.get("BIRD_BASE_URL"):
         print("give --url or set BIRD_BASE_URL: this script measures the real model")

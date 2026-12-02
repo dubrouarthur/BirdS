@@ -593,6 +593,37 @@ def cards(rng):
         yield "cd14", "fr", t, None, card("sources")
 
 
+# (subject as the user writes it, research): persons (well and lesser known, one typo), companies, events, places,
+# works, and dated topics (research « topic »)
+ENTITIES = [
+    ("Jean Moulin", "entity"), ("Gustave Eiffel", "entity"), ("Olympe de Gouges", "entity"), ("Renault", "entity"),
+    ("Danone", "entity"), ("la bataille de Waterloo", "entity"), ("le château de Versailles", "entity"),
+    ("Rosalind Franklyn", "entity"), ("Thales", "entity"), ("la Commune de Paris", "entity"),
+    ("le canal du Midi", "entity"), ("Germaine Tillion", "entity"), ("le roman Madame Bovary", "entity"),
+    ("Jacques Cartier", "entity"), ("l'histoire du métro parisien", "topic"),
+    ("l'histoire de l'aviation civile en France", "topic"), ("la conquête spatiale européenne", "topic"),
+    ("Dassault Systèmes", "entity"),
+]
+ENTITIES_EN = [("Alan Turing", "entity"), ("SpaceX", "entity"), ("the Berlin Wall", "entity"),
+               ("Frida Kahlo", "entity"), ("the history of the London Underground", "topic"), ("Nokia", "entity")]
+GROUND_NEG = [  # the user's own material, a template, fiction: an office file, nothing to research
+    ("fais une présentation sur nos résultats du semestre : CA 2,4 M€, marge 9 %", "slides"),
+    ("rédige un document à partir de mes notes ci-dessous", "document"),
+    ("présentation sur notre client Renault pour la réunion de mardi", "slides"),
+    ("fais un modèle vierge de rapport mensuel", "document"),
+    ("écris un conte pour enfants sur un dragon timide", "document"),
+    ("fais un pitch pour une application imaginaire de covoiturage", "slides"),
+    ("fais une présentation sur mon projet de potager", "slides"),
+    ("a deck about our team's Q2 objectives", "slides"),
+]
+
+
+def _strip_article(s: str) -> str:
+    import re as _re
+
+    return _re.sub(r"^(?:le |la |les |l'|the |l’)", "", s)
+
+
 def office(rng):
     for topic in TOPICS:
         n = rng.choice([3, 4, 5, 6, 8])
@@ -612,6 +643,23 @@ def office(rng):
         yield "of5", "fr", f"crée un tableur avec les colonnes {cols}", None, _lab([_m("office", kind="sheet")])
     for p in PEOPLE_EN[:4]:
         yield "ofe1", "en", f"draft an email to {p} to move the meeting", None, _lab([_m("office", kind="email")])
+    # research before writing (birds/harness/grounding.py): a deck or a document about something real names its
+    # subject, so the harness researches it first; the user's own material, a template or fiction never does. The
+    # entities here are not those of the eval sets (scripts/bench_grounding.py).
+    for i, (s, research) in enumerate(ENTITIES):
+        wording = ("fais une présentation sur {s}", "fais un powerpoint sur {s}", "crée un ppt sur {s}",
+                   "rédige un document sur {s}", "fais un doc sur {s}", "prépare un exposé sur {s}")[i % 6]  # fmt: skip
+        kind = "document" if "doc" in wording else "slides"
+        yield ("og1", "fr", wording.format(s=s), None,
+               _lab([_m("office", kind=kind, subject=_strip_article(s), research=research)], web=True))  # fmt: skip
+    for i, (s, research) in enumerate(ENTITIES_EN):
+        wording = ("make a deck about {s}", "make a PowerPoint about {s}", "write a report on {s}")[i % 3]
+        kind = "document" if "report" in wording else "slides"
+        yield ("oge2", "en", wording.format(s=s), None,
+               _lab([_m("office", kind=kind, subject=_strip_article(s), research=research)], web=True))  # fmt: skip
+    for text, kind in GROUND_NEG:
+        yield "og2", "fr" if not text.startswith(("a ", "make", "write")) else "en", text, None, _lab(
+            [_m("office", kind=kind)])
     for s in STUDY:
         yield (
             "ag1",

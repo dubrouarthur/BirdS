@@ -8,6 +8,7 @@ const MARK = {
   done: "check",
   failed: "cross",
   unavailable: "minus",
+  running: null, // a step under way (the research before a deck): the item says so, with its note
   todo: null,
 };
 
@@ -21,6 +22,8 @@ export function cleanPlan(raw) {
       kind: String(i.kind || ""),
       label: i.label.slice(0, 60),
       status: MARK[i.status] !== undefined ? i.status : "todo",
+      // one plain line under the step (« Wikipédia · Wikidata — 2 sources », « aucune source trouvée »)
+      note: typeof i.note === "string" ? i.note.slice(0, 60) : "",
     }));
   if (items.length < 2) return null;
   return {
@@ -98,13 +101,18 @@ export function renderPlan(turn) {
       plan.items.map((item) =>
         h(
           "li",
-          { class: `tplan-item is-${item.status}` },
+          {
+            class: `tplan-item is-${item.status}`,
+            "aria-busy": item.status === "running" ? "true" : null,
+          },
           h(
             "span",
             { class: "tplan-mark", "aria-hidden": "true" },
             MARK[item.status] ? icon(MARK[item.status]) : null,
           ),
           h("span", { class: "tplan-label", text: item.label }),
+          item.note &&
+            h("span", { class: "tplan-note", text: ` · ${item.note}` }),
           h("span", {
             class: "sr-only",
             text: ` — ${t(`plan.status.${item.status}`)}`,

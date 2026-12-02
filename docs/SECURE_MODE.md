@@ -207,6 +207,11 @@ Les règles écrites restent un filet de secours, conformément à CLAUDE.md. Ce
 
 ---
 
+**Recherche avant de rédiger** (`birds/harness/grounding.py`) : sans `lookup_entity` autorisé, aucune fiche n'est
+cherchée (aucun appel) et la fiche a le statut `unavailable`. Le harnais du mode sécurisé passera
+`unavailable="secure"` : le fichier portera alors l'encadré « Rédigé sans recherche (mode sécurisé : hors ligne) —
+noms et dates à vérifier » (`grounding.notice(..., secure=True)`, testé ; le branchement reste à faire avec ce mode).
+
 ## 4. MCP : ce qu'on reprend et ce qu'on laisse
 
 **On reprend :**

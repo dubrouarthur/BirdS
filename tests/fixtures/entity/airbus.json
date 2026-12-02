@@ -1,0 +1,16 @@
+{
+ "_note": "Shaped like lookup_entity's widget; text from the French Wikipedia summary and Wikidata (Q67), trimmed for the tests.",
+ "type": "entity", "v": 1, "title": "Airbus", "name": "Airbus",
+ "description": "constructeur aéronautique européen",
+ "extract": "Airbus SE est un constructeur aéronautique européen dont le siège social est situé à Leyde, aux Pays-Bas, et le siège opérationnel à Blagnac, près de Toulouse. Le groupe conçoit des avions de ligne, des hélicoptères et des systèmes de défense et d'espace.",
+ "kind": "company",
+ "facts": [
+  {"label": "Fondation", "value": "1970", "date": ""},
+  {"label": "Siège", "value": "Leyde", "date": ""}
+ ],
+ "image": null,
+ "url": "https://fr.wikipedia.org/wiki/Airbus", "qid": "Q67",
+ "wikidata": "https://www.wikidata.org/wiki/Q67",
+ "source": {"label": "Wikipédia", "url": "https://fr.wikipedia.org/wiki/Airbus"},
+ "license": "CC BY-SA 4.0", "data_license": "CC0"
+}

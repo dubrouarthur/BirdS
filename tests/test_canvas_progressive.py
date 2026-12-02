@@ -8,6 +8,7 @@ import base64
 import io
 import json
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 from birds.canvas import dsl, export, images
@@ -315,3 +316,141 @@ def test_an_unrelated_search_result_is_never_a_source_and_a_slide_never_says_it_
                                     {"when": "1870", "what": "extension du réseau en Allemagne"}]},
     ]}  # fmt: skip
     assert pg.dedupe_visual(block) == 1 and [x["t"] for x in block["parts"]] == ["timeline"]
+
+
+# ------------------------------------------------------------------ research before writing (grounding.py)
+
+CURIE = json.loads((Path(__file__).parent / "fixtures" / "entity" / "marie_curie.json").read_text(encoding="utf-8"))
+
+
+class CurieLLM(LLM):
+    """Each slide: two facts of the sheet (cited), an invented year and a quotation of an invented author."""
+
+    def generate(self, prompt, max_tokens, stop, deadline=None, extra=None):
+        if "[Plan]" in prompt:
+            return super().generate(prompt, max_tokens, stop, deadline, extra)
+        with self.lock:
+            self.calls.append(prompt)
+        title = prompt.split("« ", 3)[3].split(" »", 1)[0] if "diapositive" in prompt else "Section"
+        return {"text": f"# {title}\n- Marie Curie naît à Varsovie en 1867 [1]\n- Prix Nobel de physique en 1903 [1]\n"
+                        "- Elle fonde un laboratoire à Lyon en 1925\n- « La science éclaire le monde » — auteur inconnu\n",
+                "completion_tokens": 80, "prompt_tokens": 400}  # fmt: skip
+
+
+def _curie_env(level="hirondelle", widget=CURIE, plan=None, events=None):
+    calls: list = []
+
+    def t(name, args, ctx=None):
+        calls.append(name)
+        if name == "lookup_entity":
+            step = SimpleNamespace(error=None, flags=[], info={"widget": widget} if widget else {"found": 0},
+                                   decision="allow")  # fmt: skip
+            return step, "fiche", ctx
+        if name == "web_search" and widget is None:
+            return SimpleNamespace(error=None, flags=[], info={"results": []}, decision="allow"), "", SimpleNamespace()
+        return tool(name, args, ctx)
+
+    p = plan or {**PLAN, "title": "Marie Curie", "slides": [{**s, "data": "none"} for s in PLAN["slides"]]}
+    p["slides"][0] = {**p["slides"][0], "facts": ["Marie Curie fonde l'Institut du radium en 1925",
+                                                  "Marie Curie naît à Varsovie"]}  # fmt: skip
+    e = env(events=events, plan=p)
+    e.llm = CurieLLM(p)
+    e.words, e.level, e.tool = "Fais une présentation sur Marie Curie", level, t
+    e.subject, e.research, e.research_source = "Marie Curie", "entity", "model"
+    return e, calls
+
+
+def test_a_fast_level_researches_the_subject_once_before_the_plan():
+    events: list = []
+    e, calls = _curie_env(events=events)
+    res = pg.Pipeline(e).run()
+    assert calls == ["lookup_entity"]  # Hirondelle: the subject sheet only, never a per-slide web search
+    plan_prompt = next(c for c in e.llm.calls if "[Plan]" in c)
+    assert "Faits établis sur « Marie Curie »" in plan_prompt and "physicienne et chimiste" in plan_prompt
+    writes = [c for c in e.llm.calls if "[Plan]" not in c]
+    assert writes and all(c.index("Faits établis") < c.index("[Canevas]") for c in writes)  # right after the ask
+    src = {s["url"]: s for s in res.doc["sources"]}
+    assert src["https://fr.wikipedia.org/wiki/Marie_Curie"]["licence"] == "CC BY-SA 4.0"
+    sources_slide = next(b for b in res.doc["blocks"] if b["title"] == "Sources")
+    assert "(CC BY-SA 4.0)" in sources_slide["parts"][0]["items"][0]
+    assert res.counts["research"]["status"] == "found"
+    text = json.dumps([b for b in res.doc["blocks"] if b["title"] != "Sources"], ensure_ascii=False)
+    assert "Varsovie en 1867" in text and "1925" not in text and "auteur inconnu" not in text
+    assert res.counts["removed"] >= 2 * 6 and res.counts["removed_quote_author"] >= 6
+
+
+def test_a_planned_fact_no_source_carries_is_an_intention_never_a_fact():
+    e, _ = _curie_env()
+    res = pg.Pipeline(e).run()
+    first = res.outline.items[0]
+    assert first.facts == ["Marie Curie naît à Varsovie"]  # carried by the sheet
+    assert first.ideas == ["Marie Curie fonde l'Institut du radium en 1925"]
+    msg = next(c for c in e.llm.calls if "diapositive 1 sur" in c)
+    assert "- Marie Curie naît à Varsovie" in msg and "pistes non vérifiées" in msg
+    assert "1925" not in json.dumps(res.doc, ensure_ascii=False)  # an unsupported year never reaches the deck
+
+
+def test_no_source_found_the_deck_says_so_and_the_checklist_shows_the_research():
+    events: list = []
+    e, calls = _curie_env(widget=None, events=events)
+    e.level = "faucon"
+    res = pg.Pipeline(e).run()
+    assert calls[:2] == ["lookup_entity", "web_search"]
+    first = res.doc["blocks"][0]["parts"][0]
+    assert first["t"] == "callout" and first["tone"] == "warn" and "aucune source trouvée" in first["text"]
+    plans = [ev for ev in events if ev["type"] == "plan"]
+    assert plans and plans[0]["items"][0]["kind"] == "research"
+    first_write = next(i for i, ev in enumerate(events) if ev["type"] == "canvas")
+    first_research = next(i for i, ev in enumerate(events) if ev["type"] == "plan")
+    assert first_research < first_write  # the research is shown before anything is written
+    final = plans[-1]["items"]
+    assert final[0]["status"] == "failed" and final[0]["note"] == "aucune source trouvée"
+    assert dsl.validate(res.doc)["blocks"]
+
+
+def test_own_material_makes_no_lookup_in_the_pipeline():
+    from birds.harness import grounding
+
+    c = grounding.decide("Fais une présentation sur notre bilan 2016")
+    e, calls = _curie_env()
+    e.subject, e.research = c.subject, c.research
+    pg.Pipeline(e).run()
+    assert calls == []
+
+
+def test_without_research_the_plans_facts_stay_facts():
+    e, calls = _curie_env()
+    e.subject, e.research = "", "none"  # the user's own deck: nothing researched, the plan is not demoted
+    res = pg.Pipeline(e).run()
+    assert calls == [] and res.outline.items[0].ideas == []
+    assert "Marie Curie fonde l'Institut du radium en 1925" in res.outline.items[0].facts
+
+
+def test_no_source_found_still_removes_invented_dates_and_authors():
+    e, _calls = _curie_env(widget=None)
+    e.said = "Ma classe est allée au musée en 2019."
+    res = pg.Pipeline(e).run()
+    text = json.dumps([b for b in res.doc["blocks"] if b["title"] != "Sources"], ensure_ascii=False)
+    assert "1925" not in text and "auteur inconnu" not in text and "Rédigé sans recherche" in text
+
+
+def test_the_canvas_asks_the_router_with_the_conversation():
+    from birds.harness import router as R
+    from birds.web import canvas_web
+
+    seen: list = []
+    d = R.Decision([R.Call("office", {"kind": "slides", "subject": "Simone Veil", "research": "entity"})],
+                   source="model")  # fmt: skip
+
+    def plan_turn(agent, words, history, **kw):
+        seen.append(history)
+        return R.Plan(d)
+
+    hist = [{"role": "user", "content": "parle-moi de Simone Veil"}, {"role": "assistant", "content": "…"}]
+    old = R.plan_turn
+    R.plan_turn = plan_turn
+    try:
+        c = canvas_web._research_choice(SimpleNamespace(), "fais-en une présentation", "fr", "server", 200.0, hist)
+    finally:
+        R.plan_turn = old
+    assert seen == [hist] and c.subject == "Simone Veil"

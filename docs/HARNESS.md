@@ -65,7 +65,7 @@ Chaque réparation est notée sur l'étape (`repairs`, journal d'audit, et « Ar
 
 **Appel répété** : le même appel avec les mêmes arguments reçoit une fois un rappel (« déjà appelé, utilise le résultat ») et l'outil est retiré pour le reste de la requête ; à la deuxième répétition, arrêt `loop`.
 
-**Outils proposés selon la demande** (`agent.route`) : une demande de fichier ou de brouillon (présentation, document, compte rendu, tableur, mail…) qui ne demande aucune information extérieure (cherche, web, actualité, récent, prix, taux, une année, une URL…) ne reçoit pas `web_search` ni `read_page`. Raison mesurée sur l'endpoint réel : avec la recherche proposée, « fais une présentation de 4 diapositives sur le télétravail » déclenchait une recherche, puis la même recherche en boucle, et jamais le .pptx ; sans elle, le .pptx est créé du premier coup. Coût : sur les tours concernés, le bloc d'outils du prompt change, donc le préfixe mis en cache par vLLM n'est pas réutilisé pour ce tour (voir § 9). `Config.route_tools=False` le désactive. La règle s'applique aussi à toute demande accompagnée d'un document ou d'une image, et ne regarde que les mots de l'utilisateur, jamais la transcription : les dates et les prix d'une facture photographiée déclenchaient la recherche web, et le modèle réel appelait `read_page` sur la pièce jointe. **OCR seul** (« fais l'OCR », « extrais le texte », « transcris »…, sans autre demande) : la transcription de l'image est la réponse, sans deuxième génération (`backends.ocr_only`). Une demande d'OCR utilise une consigne stricte (le texte exact, sans description, 1 800 tokens, 6 000 caractères gardés). **PDF scannés** : les pages sans couche texte (moins de 40 caractères) sont rendues en image (pypdfium2, 1 568 px) et lues par le modèle de vision, 6 pages au plus par requête ; `read_file` rend ce texte, et dit explicitement quelles pages restent illisibles pour que le modèle n'invente rien. Mesure sur l'endpoint réel (lettre A4 connue) : PDF scanné 2 % de similarité (lettre inventée) → 98 % ; image 95 % → 98 % (en-tête désormais lu).
+**Outils proposés selon la demande** (`agent.route`) : une demande de fichier ou de brouillon (présentation, document, compte rendu, tableur, mail…) qui ne demande aucune information extérieure (cherche, web, actualité, récent, prix, taux, une année, une URL…) ne reçoit pas `web_search` ni `read_page`. Raison mesurée sur l'endpoint réel : avec la recherche proposée, « fais une présentation de 4 diapositives sur le télétravail » déclenchait une recherche, puis la même recherche en boucle, et jamais le .pptx ; sans elle, le .pptx est créé du premier coup. Coût : sur les tours concernés, le bloc d'outils du prompt change, donc le préfixe mis en cache par vLLM n'est pas réutilisé pour ce tour (voir § 9). `Config.route_tools=False` le désactive. Une présentation ou un document **sur un sujet réel** n'est pas pour autant écrit de mémoire : le harnais fait la recherche lui-même avant la première génération (fiche du sujet, § 22), sans rendre les outils web au modèle. La règle s'applique aussi à toute demande accompagnée d'un document ou d'une image, et ne regarde que les mots de l'utilisateur, jamais la transcription : les dates et les prix d'une facture photographiée déclenchaient la recherche web, et le modèle réel appelait `read_page` sur la pièce jointe. **OCR seul** (« fais l'OCR », « extrais le texte », « transcris »…, sans autre demande) : la transcription de l'image est la réponse, sans deuxième génération (`backends.ocr_only`). Une demande d'OCR utilise une consigne stricte (le texte exact, sans description, 1 800 tokens, 6 000 caractères gardés). **PDF scannés** : les pages sans couche texte (moins de 40 caractères) sont rendues en image (pypdfium2, 1 568 px) et lues par le modèle de vision, 6 pages au plus par requête ; `read_file` rend ce texte, et dit explicitement quelles pages restent illisibles pour que le modèle n'invente rien. Mesure sur l'endpoint réel (lettre A4 connue) : PDF scanné 2 % de similarité (lettre inventée) → 98 % ; image 95 % → 98 % (en-tête désormais lu).
 
 **Graphiques** (`make_chart`) : l'outil n'est proposé que si les mots de l'utilisateur contiennent un nom de graphique (graphique, graphe, courbe, diagramme, camembert, histogramme, visualiser, chart, graph, plot…), après retrait des expressions qui n'en sont pas (« charte graphique », « identité graphique », « courbe en J », « courbe d'apprentissage »). « secteurs » et « barres » seuls ne comptent pas. Sinon le prompt est identique, octet pour octet, à celui d'avant. Sur un tour de graphique, le bloc d'outils change (coût de cache, comme pour la recherche). Une demande de graphique garde `web_search`/`read_page` (« graphique de la population des 5 plus grandes villes » cherche d'abord) ; elle ne les perd que si le message porte lui-même les chiffres (au moins deux nombres) ou un document, et ne demande rien d'extérieur. Faux positifs acceptés pour l'offre de l'outil : « camembert » (le fromage), « explique ce qu'est un histogramme ». Le rappel et le remplacement ci-dessous, eux, n'ont lieu que pour une demande claire : un verbe d'action près du nom (« fais / trace / montre / refais-le en courbe / make / draw / plot ») ou des chiffres dans le message, et jamais si un fichier ou un brouillon a été produit dans le tour. Une demande de graphique à laquelle le modèle répond en texte reçoit **un** rappel (`NO_CHART_NUDGE`, même budget que le rappel de fichier) ; il indique, pour une reprise (« refais-le en courbe »), que les données sont dans le mémo du tour précédent (`history.memo` y garde 400 caractères des données du graphique) et le type demandé. Une réponse qui présente encore un graphique inexistant (« Voici la courbe : ») est remplacée par une phrase qui le dit.
 
@@ -1427,3 +1427,103 @@ autres familles du banc sont inchangées ligne à ligne. Captures regardées : s
 racines, extremums, intersections ; puis la suite « avec la dérivée »), x² − 4x + 3, la cardioïde, e^(−x²) en anglais,
 tan sur [−π ; π] coupée aux asymptotes ; 360 px et 1 280 px, clair et sombre (`scripts/plot_ui_smoke.js` : aucun tiers
 contacté, aucune erreur CSP, pas de défilement horizontal).
+
+## 22. Rechercher avant de rédiger : la fiche du sujet (02/12/2026)
+
+Signalement du propriétaire : « je demande à Bird de créer un powerpoint ou un doc sur quelqu'un ou quelque chose mais
+il omet de faire des recherches dessus, du coup il hallucine ». Causes trouvées : `agent.route()` retire la recherche
+à toute demande de fichier sans mot « web » (17 des 21 demandes du jeu fixe) ; Colibri et Hirondelle (le choix du
+client quand la réflexion est coupée, et les seuls niveaux de Bird local 8k) ne cherchent rien ; à Faucon, chaque
+diapositive cherche sur son titre, jamais le sujet lui-même ; les faits du plan (la mémoire du modèle) passaient pour
+des faits ; la vérification ne regardait que les chiffres (années 1900-2100 exclues), ni les dates, ni les citations.
+
+**Le modèle décide.** Le module `office` du routeur porte deux arguments optionnels : `subject` (le sujet réel,
+recopié des mots de l'utilisateur) et `research` (`entity` | `topic` | `none`). `router.validate` rejette un sujet qui
+ne partage aucun mot avec la demande ou qui porte une consigne (`_office_subject`) ; un argument « souple » invalide
+est retiré seul, jamais le module (`catalog.Arg.soft`). Trois exemples courts dans le prompt (un powerpoint sur
+Marie Curie, des chiffres du T3, un pitch fictif ; Ada Lovelace et « our Q3 numbers » en anglais). `Plan.subject()`
+le rend au harnais ; la décision est mémorisée pour le tour (`agent._router_memo`), le canevas et le chemin agent
+font le même appel. Routeur coupé : `grounding.hint` (le sujet après « sur / about »), gardé **seulement** si
+Wikipédia a une vraie fiche dont le titre est ce sujet (une page d'homonymie, « Mercure (planète) » pour « Mercure de
+France », un nom inconnu : aucune fiche, rien d'affiché, aucune recherche web sur une supposition).
+
+**Filet de sécurité, jamais déclencheur** (`grounding.veto`) : pièce jointe, deux chiffres ou plus dans la demande,
+notes collées, possessif lié au sujet (« sur notre bilan », « Jean-Marc Dupuis, mon voisin », « our Q3 numbers »),
+genres écrits pour soi (règlement intérieur, compte rendu, fiche de poste, lettre de motivation, pitch…), modèle
+vierge, fiction. Le veto l'emporte aussi sur le routeur.
+
+**La fiche** (`grounding.build`) : `lookup_entity` par l'appel d'outil du harnais (validation, garde d'egress,
+analyse d'injection, créneau Wikimedia, cache 7 jours) ; résumé Wikipédia (CC BY-SA 4.0) coupé à 3 phrases et 4 faits
+Wikidata datés (CC0). Pour un thème (`topic`) ou sans fiche : une recherche web (3 extraits), et à Faucon une page
+lue réduite par `crew_checks.evidence`. Au plus 6 lignes numérotées, 900 caractères (≈ 250 jetons), 6 s (8 s à
+Faucon), jamais au-delà de l'échéance − 30 s. Sans egress (`lookup_entity` non autorisé) : statut `unavailable`, aucun
+appel. Bird local : `lookup_entity` interroge Wikipédia depuis la machine (aucune clé serveur, pas de relais
+nécessaire) ; Colibri et Hirondelle recherchent donc aussi en local.
+
+**Utilisation.** Canevas progressif (« présentation », « document ») : la fiche est faite avant le plan, à **tous**
+les niveaux, donnée au plan (« Faits établis sur « X » ») et à chaque rédaction juste après la demande (préfixe
+partagé), ses sources numérotées comme les autres. Chemin des outils entraînés (« powerpoint », « ppt », « doc ») :
+`Agent._ground` ajoute la fiche numérotée au message du tour, affiche l'étape `lookup_entity` (fiche d'entité, étape
+automatique), garde `web_search` / `read_page` retirés (la ligne 68 reste vraie). Rien trouvé : le prompt dit de
+rester général, sans date, chiffre, citation ni nom absent de la demande ; le fichier porte un encadré
+« Rédigé sans recherche : aucune source trouvée sur X — noms et dates à vérifier » et le chat le dit.
+
+**Audit avant livraison** (`grounding.audit_block`, `audit_args`) : dès qu'il existe une fiche ou des faits du web, un
+point (ou une phrase) qui écrit une année absente des sources et de la demande (`crew_checks.dates`, années 1000-2100 ;
+l'année en cours et la suivante permises), une citation que les sources ne portent pas à 80 % (`quote_supported`) ou
+un chiffre non sourcé est retiré ; une citation d'auteur générique (« auteur inconnu », « citation inspirée de »,
+« Expert en… ») l'est toujours. Les noms propres absents des sources sont **comptés** (`unsupported_names`), jamais
+retirés seuls (changement à mesurer à part). Les faits du plan qu'aucune source ne porte deviennent une intention
+(« pistes non vérifiées »), ne servent plus à valider un chiffre ni à remplir une diapositive vide (remplie depuis la
+fiche). `make_slides` / `make_document` passent par le même audit et listent les sources de la fiche avec leur
+licence.
+
+**Visible.** Le canevas envoie la liste d'étapes (`plan` : recherche, plan, rédaction, vérification ; `plan.js` gagne
+l'état `running` avec `aria-busy` et une note d'une ligne : « Wikipédia · Wikidata — 2 sources », « aucune source
+trouvée ») ; elle reste repliée sous la réponse. La ligne du chat : « Sources : 3 · 2 affirmations retirées faute de
+source ».
+
+**Mesures** (`docs/measures/research-before-writing-2026-12-02.md`) : banc 6 872 → 6 913 / 6 913, familles existantes
+identiques, famille `grounding` 41 / 41 (0 recherche à tort sur 20 cas de matière propre) ; `router_eval --fake`
+inchangé (0,962 / 0,989 / 0,970), `--grounding` sujet 0 → 21 / 21 ; scénario scripté (année inventée et citation
+d'auteur inconnu sur chaque diapositive) : 12 années et 12 citations non sourcées laissées → 0 à Colibri, Hirondelle et
+Faucon. Prompt du routeur : +463 caractères FR. Mesure en direct (fiche trouvée, entité juste, temps du premier slide,
+vrai routeur 4B) : `scripts/grounding_eval.py`, à faire sur l'endpoint.
+
+**Revue du 02/12/2026** (corrections, mesures au tableau 5 du fichier de mesures) :
+- *Veto étroit.* Durs (gagnent toujours) : pièce jointe, notes collées (aussi « ci-dessus », « ci-joint », « que je t'ai
+  envoyé », ou un renvoi « ça » juste après des notes collées), possessif **sur** le sujet (« sur notre bilan », « de
+  mon projet », « X, ma boîte », « avec nos chiffres », « interne »), modèle. Faibles (le sujet nommé par le routeur
+  les emporte) : chiffres (un nombre de diapos, « Apollo 11 », « 14 juillet » ne comptent plus ; un montant ou un
+  pourcentage oui), genre écrit pour soi **quand il est le livrable** (« rédige le compte rendu », pas « sur la Charte
+  des Nations unies »), fiction **quand elle est écrite** ou inventée (« un conte », « une ville imaginée », pas « et le
+  poème L'Albatros »). « Pour mon exposé / for my class » n'est plus un possessif sur le sujet.
+- *Routeur muet.* Le routeur choisit un deck ou un document sans `subject` (ou aucun module sur une demande de fichier) :
+  l'indice des mots, gardé seulement sur une vraie fiche, comme routeur coupé. `research: "none"` explicite est
+  respecté. Exemples « télétravail », « réchauffement climatique », « cargo bikes », « CRM » : `research: "topic"`.
+  Un sujet nommé dans la demande précédente est accepté (« fais-en un powerpoint »).
+- *Indice routeur coupé.* N'envoie qu'un nom d'allure publique : au plus 5 mots, une majuscule écrite par
+  l'utilisateur, ni première ou deuxième personne, ni affaire privée (licenciement, maladie, salaire…), ni « un X
+  nommé Y », ni consigne (`guard.scan_injection`). La porte du chemin agent est `grounding.wants_file` (« ppt »,
+  « exposé », « dossier », « fiche », « biographie » compris), la même que le banc.
+- *Fiche.* Le titre de la fiche doit nommer le sujet aussi pour un sujet du routeur, et un descriptif de la demande
+  (« Paul Martin, directeur commercial chez Decathlon ») doit se retrouver dans la fiche : sinon homonyme refusé
+  (`ambiguous`), recherche web ensuite. Chaque appel tourne sous l'échéance réelle (fil + `result(timeout)`) : un
+  Wikipédia lent rend `unavailable` (« la recherche n'a pas pu être faite »), jamais 12 s × 4. Un résultat marqué
+  (injection) n'est jamais utilisé et marque le tour (`run.flagged`) ; chaque extrait passe `scan_injection`,
+  `defang`, `redact` ; des extraits web s'annoncent « extraits de recherche web, à recouper », jamais « sources
+  vérifiées ». Seule l'étape réussie (la fiche) est affichée.
+- *Audit.* Aussi sans source (sur les mots de l'utilisateur seuls) ; titre, sous-titre, titres de diapositive (date
+  retirée du titre, pas le titre), notes, intertitres ; une diapositive ou une section dont tout est retiré part ;
+  une année doit être portée **près du même événement** (naissance, mort, mariage dits de plusieurs façons ; jour et
+  mois aussi) ; siècles, nombres en lettres devant un objet compté (« trois prix », « trente-six ans », « mille neuf
+  cent neuf »), discours indirect (« a déclaré que »), lien de parenté vers un nom absent (« fille d'Albert Einstein »).
+  Preuve : la demande, **tous** les messages de l'utilisateur, les fichiers lus, et la version éditée ; ce qu'elle
+  contenait n'est jamais réaudité. Sans source, le sous-titre du fichier dit « Rédigé sans recherche » et le harnais
+  l'ajoute à la réponse (chemin entraîné et repli `a2.run` du canevas).
+- *Édition.* Une modification d'un deck ouvert ne lance jamais de nouvelle recherche : seul le sujet de la version
+  éditée (sa source Wikipédia, `grounding.subject_of`) est repris, et seul ce que le tour ajoute est audité.
+- *Canevas.* `_research_choice` passe l'historique au routeur (même clé de mémo que `plan_for`). Les faits du plan ne
+  sont rétrogradés en intentions que sur un sujet recherché.
+- Non fait : mode sécurisé non branché dans le harnais (`lookup_entity` non autorisé y donne déjà `unavailable`) ;
+  puces « Ce n'est pas le bon X » ; captures.

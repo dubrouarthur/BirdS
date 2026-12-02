@@ -523,6 +523,18 @@ capturée) a été faite sur le serveur de démonstration en simulant l'échec (
 Configuration : `BIRD_PEXELS_API_KEY` (clé gratuite, pexels.com/api) donne une source d'images à quota par clé,
 non limitée par l'adresse partagée ; c'est le levier principal pour que les emplacements se remplissent.
 
+### Recherche avant le plan (02/12/2026)
+
+Une présentation ou un document sur un sujet réel (une personne, une entreprise, un événement, un lieu, une œuvre,
+un thème daté) reçoit d'abord sa **fiche** (`birds/harness/grounding.py`, `docs/HARNESS.md` § 22) : à tous les
+niveaux, Colibri et Hirondelle compris, une recherche `lookup_entity` (Wikipédia CC BY-SA 4.0, Wikidata CC0), sinon une
+recherche web ; 6 lignes numérotées au plus, données au plan et à chaque rédaction, sources numérotées comme les
+autres (licence dans la diapositive Sources et les notes). Les faits du plan qu'aucune source ne porte deviennent une
+intention et ne valident plus aucun chiffre ; la vérification retire aussi les années et les citations non sourcées
+(une citation d'« auteur inconnu » toujours). Sans source : encadré « Rédigé sans recherche … — noms et dates à
+vérifier » en tête du fichier, et le chat le dit. La recherche est une étape de la liste montrée dans le chat.
+Mesures : `docs/measures/research-before-writing-2026-12-02.md`.
+
 ## 12. Images libres de droits : les causes mesurées, corrigées à la racine (28/11/2026)
 
 Retour répété : « il manque encore souvent des images dans les prez ». Mesure d'abord, sur un jeu **fixe** de

@@ -1,0 +1,380 @@
+{
+ "date": "2026-12-02",
+ "offline": true,
+ "trigger_bench": {
+  "before": {
+   "charts": "24/24  (missed 0/18, false 0/6)",
+   "maps": "22/22  (missed 0/15, false 0/7)",
+   "weather": "44/44  (missed 0/18, false 0/26)",
+   "clock": "37/37  (missed 0/21, false 0/16)",
+   "agent": "11/11  (missed 0/6, false 0/5)",
+   "charts+": "48/48  (missed 0/27, false 0/21)",
+   "maps+": "57/57  (missed 0/34, false 0/23)",
+   "company_fx": "61/61  (missed 0/38, false 0/23)",
+   "events": "52/52  (missed 0/31, false 0/21)",
+   "office_agent": "49/49  (missed 0/25, false 0/24)",
+   "followups": "427/427  (missed 0/21, false 0/406)",
+   "images": "39/39  (missed 0/18, false 0/21)",
+   "realistic": "93/93  (missed 0/35, false 0/58)",
+   "chart_howto": "11/11  (missed 0/0, false 0/11)",
+   "agent_study": "30/30  (missed 0/10, false 0/20)",
+   "maps_real": "260/260  (missed 0/200, false 0/60)",
+   "maps_heldout": "57/57  (missed 0/33, false 0/24)",
+   "maps_category": "37/37  (missed 0/24, false 0/13)",
+   "canvas": "149/149  (missed 0/34, false 0/115)",
+   "canvas_edit": "21/21  (missed 0/8, false 0/13)",
+   "canvas_followups": "62/62  (missed 0/62, false 0/0)",
+   "canvas_replay": "1/1  (missed 0/1, false 0/0)",
+   "doc_followups": "32/32  (missed 0/32, false 0/0)",
+   "quick_actions": "29/29  (missed 0/29, false 0/0)",
+   "cards": "35/35  (missed 0/17, false 0/18)",
+   "calc_values": "10/10  (missed 0/7, false 0/3)",
+   "data_analysis": "24/24  (missed 0/18, false 0/6)",
+   "data_earlier": "20/20  (missed 0/8, false 0/12)",
+   "opendata": "161/161  (missed 0/82, false 0/79)",
+   "opendata_cross": "442/442  (missed 0/0, false 0/442)",
+   "finance": "98/98  (missed 0/55, false 0/43)",
+   "finance_stocks": "24/24  (missed 0/15, false 0/9)",
+   "finance_cross": "520/520  (missed 0/0, false 0/520)",
+   "plot": "57/57  (missed 0/33, false 0/24)",
+   "plot_vs_chart": "33/33  (missed 0/33, false 0/0)",
+   "plot_cross": "662/662  (missed 0/0, false 0/662)",
+   "identifier": "59/59  (missed 0/28, false 0/31)",
+   "identifier_cross": "633/633  (missed 0/0, false 0/633)",
+   "route": "82/82  (missed 0/51, false 0/31)",
+   "route_cross": "563/563  (missed 0/0, false 0/563)",
+   "water": "53/53  (missed 0/20, false 0/33)",
+   "water_cross": "787/787  (missed 0/0, false 0/787)",
+   "brief": "81/81  (missed 0/39, false 0/42)",
+   "brief_cross": "875/875  (missed 0/0, false 0/875)",
+   "total": "6872/6872"
+  },
+  "after": {
+   "charts": "24/24  (missed 0/18, false 0/6)",
+   "maps": "22/22  (missed 0/15, false 0/7)",
+   "weather": "44/44  (missed 0/18, false 0/26)",
+   "clock": "37/37  (missed 0/21, false 0/16)",
+   "agent": "11/11  (missed 0/6, false 0/5)",
+   "charts+": "48/48  (missed 0/27, false 0/21)",
+   "maps+": "57/57  (missed 0/34, false 0/23)",
+   "company_fx": "61/61  (missed 0/38, false 0/23)",
+   "events": "52/52  (missed 0/31, false 0/21)",
+   "office_agent": "49/49  (missed 0/25, false 0/24)",
+   "followups": "427/427  (missed 0/21, false 0/406)",
+   "images": "39/39  (missed 0/18, false 0/21)",
+   "realistic": "93/93  (missed 0/35, false 0/58)",
+   "chart_howto": "11/11  (missed 0/0, false 0/11)",
+   "agent_study": "30/30  (missed 0/10, false 0/20)",
+   "maps_real": "260/260  (missed 0/200, false 0/60)",
+   "maps_heldout": "57/57  (missed 0/33, false 0/24)",
+   "maps_category": "37/37  (missed 0/24, false 0/13)",
+   "canvas": "149/149  (missed 0/34, false 0/115)",
+   "canvas_edit": "21/21  (missed 0/8, false 0/13)",
+   "canvas_followups": "62/62  (missed 0/62, false 0/0)",
+   "canvas_replay": "1/1  (missed 0/1, false 0/0)",
+   "doc_followups": "32/32  (missed 0/32, false 0/0)",
+   "quick_actions": "29/29  (missed 0/29, false 0/0)",
+   "cards": "35/35  (missed 0/17, false 0/18)",
+   "calc_values": "10/10  (missed 0/7, false 0/3)",
+   "data_analysis": "24/24  (missed 0/18, false 0/6)",
+   "data_earlier": "20/20  (missed 0/8, false 0/12)",
+   "opendata": "161/161  (missed 0/82, false 0/79)",
+   "opendata_cross": "442/442  (missed 0/0, false 0/442)",
+   "finance": "98/98  (missed 0/55, false 0/43)",
+   "finance_stocks": "24/24  (missed 0/15, false 0/9)",
+   "finance_cross": "520/520  (missed 0/0, false 0/520)",
+   "plot": "57/57  (missed 0/33, false 0/24)",
+   "plot_vs_chart": "33/33  (missed 0/33, false 0/0)",
+   "plot_cross": "662/662  (missed 0/0, false 0/662)",
+   "identifier": "59/59  (missed 0/28, false 0/31)",
+   "identifier_cross": "633/633  (missed 0/0, false 0/633)",
+   "route": "82/82  (missed 0/51, false 0/31)",
+   "route_cross": "563/563  (missed 0/0, false 0/563)",
+   "water": "53/53  (missed 0/20, false 0/33)",
+   "water_cross": "787/787  (missed 0/0, false 0/787)",
+   "brief": "81/81  (missed 0/39, false 0/42)",
+   "brief_cross": "875/875  (missed 0/0, false 0/875)",
+   "grounding": "41/41  (missed 0/21, false 0/20)",
+   "total": "6913/6913"
+  }
+ },
+ "router_eval_fake": {
+  "before": {
+   "items": 1736,
+   "router_accuracy": 0.962,
+   "hybrid_accuracy": 0.989,
+   "plain_merge_accuracy": 0.988,
+   "regex_accuracy": 0.97,
+   "latency_p50": 0.0,
+   "latency_p95": 0.001,
+   "invalid_json_rate": 0.077,
+   "fallback_rate": 0.077,
+   "vetoed": 35,
+   "router_only_right": 47,
+   "regex_only_right": 61
+  },
+  "after": {
+   "items": 1736,
+   "router_accuracy": 0.962,
+   "hybrid_accuracy": 0.989,
+   "plain_merge_accuracy": 0.988,
+   "regex_accuracy": 0.97,
+   "latency_p50": 0.0,
+   "latency_p95": 0.001,
+   "invalid_json_rate": 0.077,
+   "fallback_rate": 0.077,
+   "vetoed": 35,
+   "router_only_right": 47,
+   "regex_only_right": 61
+  }
+ },
+ "router_eval_fake_grounding": {
+  "before": {
+   "yes": 21,
+   "no": 20,
+   "office": 1.0,
+   "research_recall": 0.0,
+   "research_exact": 0.0,
+   "subject_match": 0.0,
+   "needs_web_recall": 1.0,
+   "looked_up_yes": 0,
+   "false_lookups_no": 0,
+   "no_false_research": 0
+  },
+  "after": {
+   "yes": 21,
+   "no": 20,
+   "office": 1.0,
+   "research_recall": 1.0,
+   "research_exact": 1.0,
+   "subject_match": 1.0,
+   "needs_web_recall": 1.0,
+   "looked_up_yes": 21,
+   "false_lookups_no": 0,
+   "no_false_research": 0
+  }
+ },
+ "pipeline_scripted": {
+  "before_head": [
+   {
+    "level": "colibri",
+    "arm": "before (HEAD)",
+    "calls": [],
+    "lookups": 0,
+    "figures_dropped": 6,
+    "cited": 0,
+    "unsupported_years": 12,
+    "unsourced_quotes": 12,
+    "unsourced_figures": 0,
+    "sources_n": 0,
+    "has_sources_part": false
+   },
+   {
+    "level": "hirondelle",
+    "arm": "before (HEAD)",
+    "calls": [],
+    "lookups": 0,
+    "figures_dropped": 6,
+    "cited": 0,
+    "unsupported_years": 12,
+    "unsourced_quotes": 12,
+    "unsourced_figures": 0,
+    "sources_n": 0,
+    "has_sources_part": false
+   },
+   {
+    "level": "faucon",
+    "arm": "before (HEAD)",
+    "calls": [
+     "web_search",
+     "web_search",
+     "read_page",
+     "web_search",
+     "web_search"
+    ],
+    "lookups": 0,
+    "figures_dropped": 6,
+    "cited": 1,
+    "unsupported_years": 12,
+    "unsourced_quotes": 12,
+    "unsourced_figures": 0,
+    "sources_n": 1,
+    "has_sources_part": true
+   }
+  ],
+  "this_branch": [
+   {
+    "level": "colibri",
+    "arm": "before",
+    "calls": [],
+    "lookups": 0,
+    "research": null,
+    "removed": 0,
+    "figures_dropped": 6,
+    "cited": 0,
+    "demoted": 2,
+    "unsupported_years": 12,
+    "unsourced_quotes": 12,
+    "unsourced_figures": 0,
+    "sources_n": 0,
+    "has_sources_part": false
+   },
+   {
+    "level": "colibri",
+    "arm": "after",
+    "calls": [
+     "lookup_entity"
+    ],
+    "lookups": 1,
+    "research": "found",
+    "removed": 12,
+    "figures_dropped": 0,
+    "cited": 1,
+    "demoted": 1,
+    "unsupported_years": 0,
+    "unsourced_quotes": 0,
+    "unsourced_figures": 0,
+    "sources_n": 1,
+    "has_sources_part": true
+   },
+   {
+    "level": "hirondelle",
+    "arm": "before",
+    "calls": [],
+    "lookups": 0,
+    "research": null,
+    "removed": 0,
+    "figures_dropped": 6,
+    "cited": 0,
+    "demoted": 2,
+    "unsupported_years": 12,
+    "unsourced_quotes": 12,
+    "unsourced_figures": 0,
+    "sources_n": 0,
+    "has_sources_part": false
+   },
+   {
+    "level": "hirondelle",
+    "arm": "after",
+    "calls": [
+     "lookup_entity"
+    ],
+    "lookups": 1,
+    "research": "found",
+    "removed": 12,
+    "figures_dropped": 0,
+    "cited": 1,
+    "demoted": 1,
+    "unsupported_years": 0,
+    "unsourced_quotes": 0,
+    "unsourced_figures": 0,
+    "sources_n": 1,
+    "has_sources_part": true
+   },
+   {
+    "level": "faucon",
+    "arm": "before",
+    "calls": [
+     "web_search",
+     "web_search",
+     "web_search",
+     "web_search",
+     "read_page"
+    ],
+    "lookups": 0,
+    "research": null,
+    "removed": 18,
+    "figures_dropped": 6,
+    "cited": 1,
+    "demoted": 2,
+    "unsupported_years": 0,
+    "unsourced_quotes": 0,
+    "unsourced_figures": 0,
+    "sources_n": 1,
+    "has_sources_part": true
+   },
+   {
+    "level": "faucon",
+    "arm": "after",
+    "calls": [
+     "lookup_entity",
+     "web_search",
+     "web_search",
+     "web_search",
+     "web_search",
+     "read_page"
+    ],
+    "lookups": 1,
+    "research": "found",
+    "removed": 12,
+    "figures_dropped": 0,
+    "cited": 1,
+    "demoted": 1,
+    "unsupported_years": 0,
+    "unsourced_quotes": 0,
+    "unsourced_figures": 0,
+    "sources_n": 1,
+    "has_sources_part": true
+   }
+  ]
+ },
+ "router_prompt_chars": {
+  "before": {
+   "fr": 6490,
+   "en": 6264
+  },
+  "after": {
+   "fr": 6953,
+   "en": 6569
+  }
+ },
+ "live": "not run: the sandbox cannot reach the model endpoint (scripts/grounding_eval.py, owner)",
+ "review_2026_12_02": {
+  "ground_real_not_vetoed": {
+   "before": "3/23",
+   "after": "23/23"
+  },
+  "ground_private_lookups_agent_gate": {
+   "before": "18/20",
+   "after": "0/20"
+  },
+  "ground_private_lookups_canvas": {
+   "before": "19/20",
+   "after": "0/20"
+  },
+  "ground_yes_through_agent_gate_router_off": {
+   "before": "17/21",
+   "after": "21/21"
+  },
+  "planted_claims_left_make_slides": {
+   "before": "13/13",
+   "after": "0/13"
+  },
+  "planted_claims_left_no_source": {
+   "before": "13/13 (audit skipped)",
+   "after": "0/13"
+  },
+  "true_claims_kept": "10/10",
+  "trigger_bench_total": {
+   "before": "6913/6913",
+   "after": "6956/6956",
+   "grounding_review": "43/43"
+  },
+  "router_eval_fake": {
+   "router": 0.962,
+   "hybrid": 0.989,
+   "regex": 0.97
+  },
+  "router_prompt_chars": {
+   "before": {
+    "fr": 6953,
+    "en": 6569
+   },
+   "after": {
+    "fr": 7232,
+    "en": 6630
+   }
+  },
+  "pytest": "4238 passed, 49 skipped, 19 xfailed; 7 failed (1 DNS sandbox, 2 timing also failing on HEAD, 4 pass serially)"
+ }
+}

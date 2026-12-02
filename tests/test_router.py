@@ -49,8 +49,9 @@ def test_catalogue_is_small_static_and_lists_only_available_modules():
         # with the scientific grapher (plot_function, 29/11/2026: 3 924 characters), 1 208 with the road routes
         # (route_travel, 30/11/2026: 4 140 characters), 1 296 with the identifier checks (check_identifier, 30/11/2026:
         # 4 366 characters), 4 398 with the working days between two dates (work_calendar « until »), 4 560 (FR) /
-        # 4 434 (EN) with the tap water (water_quality, 02/12/2026), 4 724 (FR) with the morning brief too (get_brief, 02/12/2026)
-        assert len(t) < 4760
+        # 4 434 (EN) with the tap water (water_quality, 02/12/2026), 4 724 (FR) with the morning brief too (get_brief, 02/12/2026),
+        # 4 913 (FR) with the office subject to research (research before writing, 02/12/2026)
+        assert len(t) < 4930
         for m in catalog.MODULES:
             assert (f"- {m.name}(" in t) == m.available
     assert "data_analysis(" in catalog.text("fr", R.available_names(Config(workspace=Path("."), allow_python=True)))
@@ -662,3 +663,20 @@ def test_hybrid_keeps_the_exact_calculator_and_the_parsers_drop_a_card_beside_a_
     assert R.regex_decision("Crée un graphique avec ces KPI : janvier : 12 000 €, février : 15 000 €").tools() == [
         "make_chart"
     ]
+
+
+def test_the_router_names_the_subject_of_a_deck_and_never_invents_one():
+    from birds.harness import router as R
+
+    raw = {"modules": [{"tool": "office", "args": {"kind": "slides", "subject": "Marie Curie", "research": "entity"}}],
+           "agent": "auto", "needs_web": True}  # fmt: skip
+    d, dropped, _ = R.validate(raw, "fais un powerpoint sur marie curie")
+    assert d.get("office").args == {"kind": "slides", "subject": "Marie Curie", "research": "entity"}
+    assert R.Plan(d).subject() == ("Marie Curie", "entity")
+    # a subject that is not in the user's words: dropped, the deck stays
+    d, dropped, _ = R.validate(raw, "fais une présentation sur notre bilan")
+    assert d.get("office").args == {"kind": "slides"} and ("office.subject", "subject not in the user's words") in dropped
+    # a bad research value or an over-long subject is dropped alone, never the module
+    bad = {"modules": [{"tool": "office", "args": {"kind": "document", "subject": "x" * 200, "research": "maybe"}}]}
+    d, _, _ = R.validate(bad, "rédige un document")
+    assert d.get("office").args == {"kind": "document"} and R.Plan(d).subject() == ("", "none")
