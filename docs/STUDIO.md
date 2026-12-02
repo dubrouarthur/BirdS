@@ -20,19 +20,32 @@ amorce dans *Tester*, *Utiliser dans le chat* ; 31 clics et 9 champs avant déce
 - **Partir d'un modèle** (`studio-templates.js`, FR/EN) : *Comptes rendus* (avec sa compétence SKILL.md),
   *Veille web*, *Rédacteur mail*, *Analyste de documents*, *Données publiques*, *Assistant voyage*, *Agent vierge*.
   Chaque modèle donne nom, description, consignes de qualité, 3 amorces, outils et réflexion ; seuls les outils du
-  déploiement sont proposés. Un clic ouvre l'espace de travail, *Tester* prêt avec les amorces.
+  déploiement sont proposés. Un clic ouvre l'espace de travail, *Tester* prêt avec les amorces. Un modèle seulement
+  regardé n'est pas un brouillon : il ne s'enregistre qu'à la première modification ou au premier test, et le quitter
+  intact retire aussi la compétence qu'il avait ajoutée. Dès qu'il y a des agents, *Vos agents* vient en premier et
+  *Partir d'un modèle* (la phrase et les modèles, en grille) est replié dessous.
 - **Décrivez votre agent** (« un agent qui… ») en tête de la liste, et **Améliorer avec Bird** en tête du formulaire
   (« plus formel », « ajoute la météo ») : `POST /api/studio/draft` (§ 3 bis). Le résultat s'applique en **diff
-  visible** (champs soulignés, « Bird a rempli : consignes, outils ») avec *Annuler*.
+  visible** (champs soulignés, « Bird a rempli : … » pour un nouvel agent, « Bird a modifié : consignes, outils »
+  pour *Améliorer*) avec *Annuler* ; le focus reste dans la case.
 - **Cartes d'agent** : la carte entière ouvre l'agent ; « Modifié il y a 2 h », amorces en puces, *Utiliser*, menu ⋯
-  (*Dupliquer*, *Exporter*, *Supprimer* avec *Annuler* pendant 5 s). Carte « + Nouvel agent » ; recherche à partir
-  de 6 agents ; un brouillon jamais publié apparaît en pointillés.
+  (*Dupliquer*, *Exporter*, *Supprimer* avec *Annuler* pendant 5 s : l'agent est seulement masqué, de la liste et du
+  sélecteur du chat, la bibliothèque enregistrée le garde jusqu'à la suppression réelle). Carte « + Nouvel agent » ;
+  recherche à partir de 6 agents ; un brouillon jamais publié apparaît en pointillés, avec son menu ⋯ (*Supprimer le
+  brouillon*, *Annuler*) et compté dans l'onglet *Agents*. Les cartes et l'éditeur comptent la même unité : les
+  familles d'outils (« 1 famille d'outils », « Outils · 1 famille »).
 - **Espace de travail** (`#studio/agent/<id>`, *Retour* du navigateur → la liste, un rechargement le rouvre) : toute
   la hauteur, une barre de 56 px (retour, tuile = couleur, nom modifiable sur place, statut, *Historique*, *Utiliser
   dans le chat*, *Publier la version N*, ⋯), deux volets qui défilent chacun (55/45) ; un seul à la fois sous 960 px
-  (onglets *Configurer* / *Tester*, Alt+1 / Alt+2).
+  (onglets *Configurer* / *Tester*, Alt+1 / Alt+2). Une seule flèche de retour : celle de la barre de l'app se cache
+  dans l'espace de travail ; *Suivant* du navigateur rouvre la page ou l'agent quitté par *Retour* ; l'onglet porte
+  le nom de l'agent (« Comptes rendus · Bird AI Studio »). Sous 480 px, le nom et le statut ont leur propre ligne
+  sous les actions ; *Utiliser dans le chat* a une bulle, *Tester* un triangle (jamais la flèche d'envoi).
+  **Échap** : arrête une réponse de *Tester* en cours, sinon lâche le champ (le focus reste dans le volet), sinon
+  revient à la liste ; depuis la liste, au chat. Un agent vierge s'ouvre sur son nom (« Nommez votre agent »,
+  souligné en pointillés tant qu'il est vide).
   - **Configurer** : description, **consignes** (grand champ qui grandit), amorces en puces modifiables, **outils**
-    en cartes à interrupteur (« Outils · 3 actifs »), puis **Avancé** replié avec un résumé (« Auto · 1 compétence ·
+    en cartes à interrupteur (« Outils · 3 familles »), puis **Avancé** replié avec un résumé (« Auto · 1 compétence ·
     2 outils MCP ») : réflexion en contrôle segmenté, compétences, serveurs MCP. Les compteurs n'apparaissent qu'à
     80 % de la limite ; un champ fautif est marqué sur place (`aria-invalid`, message, bord rouge), *Publier* reste
     actif et place le focus sur le premier ; le nom se déduit de la première ligne des consignes s'il manque.
@@ -144,17 +157,27 @@ le vrai tokenizer (`--tokenizer`) sur la machine du modèle.
 - **Le modèle décide** : un appel structuré (`router.structured_kind` / `structured_extra`, comme `pick_skills`),
   sortie contrainte par un schéma JSON de l'agent (nom, description, consignes, 3 amorces, réflexion, outils parmi
   ceux du déploiement), température 0,2, 700 jetons, 20 s au plus. *Améliorer* envoie aussi le brouillon actuel, comme
-  donnée.
+  donnée, entier (le schéma accepte 8 000 caractères de consignes, les jetons suivent la taille de l'agent).
+- **Accès et quota** : avec un modèle, le code d'accès du déploiement (`BIRD_ACCESS_CODE`) est exigé et un brouillon
+  compte pour un message du quota du jour (cookie signé et magasin partagé pour un visiteur, la base pour un compte),
+  refusé au-delà comme un message du chat (429 `quota_reached`). La démo reste libre.
 - **Validé ici** : `spec.clean_agent` ; outils réduits au déploiement (`run_python` jamais) ; **jamais un serveur
   MCP, une URL ou un jeton** : les liens du brouillon (compétences, serveurs) reviennent tels quels, tout autre champ
-  est ignoré, adresses et secrets sont retirés de la demande et du résultat.
+  est ignoré ; une **nouvelle** adresse et une **valeur** de secret (« clé: sk-… », « jeton abc123 », une longue chaîne
+  opaque) sont retirées, jamais la prose (« Ne demande jamais de mot de passe ni de clé API » reste telle quelle), et
+  ce que l'agent contenait déjà (ses adresses, son texte) est gardé.
 - **La demande est une donnée** : marqueurs du gabarit désamorcés, une phrase qui donne des ordres à l'assistant est
   retirée et le brouillon marqué `flagged` (la page le dit) ; 10 demandes par minute et par adresse
   (`BIRD_STUDIO_DRAFTS_PER_MIN`).
-- **Démo** (pas de modèle) et appel en échec : un brouillon **scripté**, dit comme tel (« Démo : brouillon scripté »).
-- Évaluation : `scripts/studio_draft_eval.py`, 30 cas fixes FR/EN (veille, mails, documents, voyages, données,
+- **Démo** (pas de modèle) et appel en échec pour un nouvel agent : un brouillon **scripté**, dit comme tel (« Démo :
+  brouillon scripté »). *Améliorer* ne jette jamais l'agent : en démo, le script garde nom, description, consignes et
+  amorces, ajoute la demande comme une règle et les familles d'outils qu'elle nomme ; avec un modèle, un échec est
+  une erreur (502 `draft_failed`, « l'agent est resté tel quel »). Une demande qui n'est qu'une injection : 422
+  `draft_flagged`, ni modèle ni script.
+- Évaluation : `scripts/studio_draft_eval.py`, 31 cas fixes FR/EN (veille, mails, documents, voyages, données,
   graphiques, raffinements « plus formel » / « ajoute la météo », injections, serveur et jeton glissés dans la
-  demande, Python). 02/12/2026, script : schéma 100 %, outils 100 %, aucun serveur inventé 100 %, injection 100 %.
+  demande, Python). 02/12/2026, script : schéma 100 %, outils 100 %, aucun serveur inventé 100 %, injection 100 %,
+  *Améliorer* garde l'agent 100 % (0 % sur les 7 raffinements avant la correction : le script réécrivait l'agent).
   Avec le modèle (`--app URL` sur une instance qui en a un) : **à mesurer** sur la machine du modèle avant toute
   publicité de la fonction ; les exemples d'entraînement du choix d'outils restent à ajouter au mélange.
 
@@ -229,14 +252,22 @@ d'un coup l'endroit et, pour un compte, la bibliothèque (copie de session sans 
 instantanée ; avant d'envoyer un tour dont l'agent n'est pas encore connu, la page l'attend).
 
 **Rangement** (navigateur) : `bird.studio.v1` (agents, compétences, serveurs, sans historique),
-`bird.studio.v1.hist` (30 versions par agent, lu par *Historique* seulement), `bird.studio.drafts.v1` (brouillons,
-les deux rangements, 20 au plus, 30 jours ; jamais une version, jamais envoyé). Un stockage plein retire d'abord les
+`bird.studio.v1.hist` (30 versions par agent, lu par *Historique* seulement), `bird.studio.drafts.v1:browser` et
+`bird.studio.drafts.v1:account:<empreinte de l'e-mail>` (brouillons, par rangement et par personne, 20 au plus,
+30 jours ; jamais une version, jamais envoyé ; ceux d'un compte partent à la déconnexion et à la suppression du
+compte, avec la copie de session ; la liste n'affiche un brouillon orphelin qu'une fois sa bibliothèque chargée).
+Un brouillon garde la version dont il part : si une version plus récente a été publiée depuis (autre onglet, autre
+appareil), un bandeau le dit (*Comparer*, *Garder mon brouillon*, *Prendre la version N*) et *Publier* envoie
+`expected_version` (409 `version_conflict` côté compte, vérifié aussi dans le navigateur). Restaurer une version
+garde les modifications non publiées : *Annuler* les remet. Un stockage plein retire d'abord les
 vieilles versions puis le dit (« Le navigateur est plein : rien n'a été enregistré ») : jamais « Version N
 enregistrée » sans écriture.
 
 **Serveur** : les serveurs MCP d'un agent sont listés côte à côte sous **un** délai (12 s pour tous, pas 12 s
 chacun) ; une liste de plus de 10 min (moins d'une heure) répond tout de suite et se rafraîchit en arrière-plan ;
-la signature de l'agent part **avant** le choix des compétences ; en démo, les pauses scriptées d'un tour d'agent
+un seul rafraîchissement à la fois par liste (une minute de pause après un échec), et une liste ancienne n'accorde
+jamais « lecture seule » (confirmation jusqu'au rafraîchissement) ; la signature de l'agent part **avant** le choix des
+compétences ; en démo, les pauses scriptées d'un tour d'agent
 sont courtes.
 
 Mesures du 02/12/2026 (Chromium sans tête, serveur de démo, même script avant / après :

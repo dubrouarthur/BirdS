@@ -35,6 +35,9 @@ const narrow = () => window.matchMedia("(max-width: 960px)").matches;
 const setText = (el, text) => el && el.textContent !== text && (el.textContent = text);
 const setAttr = (el, name, value) => el && el.getAttribute(name) !== value && el.setAttribute(name, value);
 let unsubscribe = null;
+const baseTitle = document.title;
+const setTitle = (text) => document.title !== text && (document.title = text);
+const backBtn = (shown) => $("btn-back") && ($("btn-back").hidden = !shown); // one back affordance in the workspace
 
 /** A Studio message: one at a time (a new one replaces the last), gone when the page is left (app.js). */
 function note(text, kind = "info", opts = {}) {
@@ -87,6 +90,7 @@ export async function renderStudio(open) {
   const id = route.startsWith("agent/") ? route.slice(6) : route;
   if (id) return edit(id);
   if (view.mode === "edit" && view.draft) {
+    backBtn(false);
     drawEditor();
     cx.openLayer("studio-editor", () => leaveEditor(false), `#studio/agent/${view.key}`);
     return;
@@ -104,8 +108,8 @@ function onLibrary() {
       view.ui.loadedSeen = true;
       const inside = view.ui.edit.contains(document.activeElement);
       view.ui.tools.replaceWith((view.ui.tools = toolsBlock()));
-      if (!inside) redrawBlock("skills");
-      if (!inside && !view.ui.servers.querySelector(".sd-srv-open")) redrawBlock("servers");
+      if (!inside) redrawBlock("skills", null, false);
+      if (!inside && !view.ui.servers.querySelector(".sd-srv-open")) redrawBlock("servers", null, false);
     }
   }
 }
@@ -113,7 +117,9 @@ function onLibrary() {
 /** The page is left (app.js showView): the draft is written, a test answer stops, Studio messages go. */
 export function leaveStudio() {
   flushDraft();
+  dropPristine();
   view.test?.controller?.abort();
+  setTitle(baseTitle);
   for (const old of document.querySelectorAll('#toasts [data-scope="studio"]')) old.remove();
 }
 
@@ -196,7 +202,7 @@ function infoLine() {
 function tabs() {
   const order = ["agents", "skills", "servers"];
   const list = h("div", { class: "sd-tabs", role: "tablist", "aria-label": t("studio.title") });
-  const counts = { agents: L.lib.data.agents.length, skills: L.lib.data.skills.length, servers: L.lib.data.servers.length };
+  const counts = { agents: L.shownAgents().length + L.orphanDrafts().length, skills: L.lib.data.skills.length, servers: L.lib.data.servers.length };
   for (const key of order) {
     const on = view.tab === key;
     list.append(h("button", { class: "sd-tab", type: "button", role: "tab", id: `sd-tab-${key}`, "aria-selected": String(on), "aria-controls": "sd-panel", tabindex: on ? "0" : "-1",
@@ -229,6 +235,8 @@ function drawList({ keepFocus = false } = {}) {
   view.mode = "list";
   view.draft = null;
   view.ui = null;
+  setTitle(t("studio.title"));
+  if (!$("view-studio")?.hidden) backBtn(true);
   const body = $("view-studio-body");
   const active = keepFocus && document.activeElement?.id;
   $("view-studio")?.classList.remove("sd-editing");
@@ -238,6 +246,7 @@ function drawList({ keepFocus = false } = {}) {
   else if (view.tab === "agents") panel.append(...agentsPanel());
   else if (view.tab === "skills") panel.append(...skillsPanel());
   else panel.append(...serversPanel());
+  $("view-studio")?.classList.toggle("sd-has-agents", L.shownAgents().length > 0);
   body.replaceChildren(h("div", { class: "sd-list" }, errorBanner(), h("div", { class: "sd-listhead" }, tabs(), infoLine()), panel));
   if (active) $(active)?.focus({ preventScroll: true });
 }
@@ -306,6 +315,8 @@ function describeForm(where) {
 function fromDescription(got) {
   const agent = { ...D.cleanAgent({ ...got.agent, id: D.newId("agent") }), color: D.COLORS[Math.floor(Math.random() * D.COLORS.length)] };
   edit(null, agent);
+  view.pristine = false; // asked for: a draft at once (a reload keeps it)
+  scheduleDraft(0);
   view.ai = { prev: null, fields: AI_FIELDS.filter((f) => f !== "reflexion" || agent.reflexion !== "auto"), source: got.source, flagged: got.flagged };
   banner();
   highlight(view.ai.fields);
@@ -320,8 +331,11 @@ function applyRefine(got) {
   redrawForm();
   touch();
   view.aiHold = false;
+  view.pristine = false; // asked by the person: kept as a draft
+  scheduleDraft(0);
   banner();
   highlight(fields);
+  $("sd-refine")?.focus({ preventScroll: true }); // the form was drawn again: the focus stays where the person typed
 }
 
 function undoAi() {
@@ -347,7 +361,7 @@ function highlight(fields) {
 }
 
 function agentsPanel() {
-  const agents = L.lib.data.agents;
+  const agents = L.shownAgents();
   const drafts = L.orphanDrafts();
   const tpls = TPL.templatesFor(L.lib.info?.tools || null);
   if (!agents.length && !drafts.length)
@@ -364,13 +378,16 @@ function agentsPanel() {
       const grid = $("sd-agents");
       if (grid) grid.replaceWith(agentGrid(e.target.value.trim().toLowerCase() ? agents.filter((a) => `${a.name} ${a.description}`.toLowerCase().includes(e.target.value.trim().toLowerCase())) : agents, drafts));
     } });
-  return [
+  // the person's own agents first; « Partir d'un modèle » (a sentence or a template) folded under them, a grid
+  const more = h("details", { class: "sd-sub sd-more-tpl", id: "sd-tpl-more", open: view.tplOpen || null, ontoggle: (e) => (view.tplOpen = e.currentTarget.open) },
+    h("summary", { class: "sd-more-head" }, h("h3", { class: "sd-sub-title", id: "sd-tpl-title", text: t("studio.tpl.more") }), icon("chevron", "sd-adv-chev")),
     describeForm("list"),
-    h("section", { class: "sd-sub", "aria-labelledby": "sd-tpl-title" }, h("h3", { class: "sd-sub-title", id: "sd-tpl-title", text: t("studio.tpl.title") }),
-      h("ul", { class: "sd-tpls is-row" }, ...tpls.map((x) => templateCard(x, true)))),
+    h("ul", { class: "sd-tpls is-grid", "aria-labelledby": "sd-tpl-title" }, ...tpls.map((x) => templateCard(x, true)), templateCard(null, true)));
+  return [
     h("section", { class: "sd-sub", "aria-labelledby": "sd-mine-title" },
       h("div", { class: "sd-bar" }, h("h3", { class: "sd-sub-title", id: "sd-mine-title", text: t("studio.mine") }), search, ...importButton()),
       agentGrid(shown, q ? [] : drafts)),
+    more,
   ];
 }
 
@@ -384,13 +401,15 @@ function agentGrid(agents, drafts) {
   return grid;
 }
 
+const familiesOf = (a) => D.TOOL_GROUPS.filter((g) => g.tools.some((x) => a.tools.includes(x) && L.available().includes(x))).length;
+
 function agentCard(a, { draft = false, at = 0 } = {}) {
-  const c = D.agentCounts(a);
+  const c = { ...D.agentCounts(a), families: familiesOf(a) }; // the same unit as the editor's « Outils · n familles »
   const local = !draft && L.getDraft(a.id);
   const meta = [
     draft || local ? t("studio.card.draft") : null,
     t("studio.card.modified", { ago: ago(draft ? at : a.updated_at) || "—" }),
-    c.tools === 1 ? t("studio.card.tool") : t("studio.card.tools", { n: c.tools }),
+    c.families === 1 ? t("studio.card.family") : t("studio.card.families", { n: c.families }),
     c.skills ? (c.skills === 1 ? t("studio.card.skill") : t("studio.card.skills", { n: c.skills })) : null,
   ].filter(Boolean).join(" · ");
   return h("li", { class: `sd-card${draft ? " is-draft" : ""}`, "data-agent": a.id },
@@ -401,12 +420,25 @@ function agentCard(a, { draft = false, at = 0 } = {}) {
     a.starters?.filter(Boolean).length > 0 && h("ul", { class: "sd-card-starters", "aria-label": t("studio.f.starters") }, a.starters.filter(Boolean).slice(0, 2).map((s) => h("li", { text: s }))),
     h("div", { class: "sd-card-foot" }, h("p", { class: "sd-card-meta num", text: meta }),
       h("div", { class: "sd-card-actions" },
-        !draft && button("btn-outline btn-small", "send", t("studio.card.use"), () => openChatWith(a.id), { "data-use": a.id }),
+        !draft && button("btn-outline btn-small", "chat", t("studio.card.use"), () => openChatWith(a.id), { "data-use": a.id }),
         !draft && moreButton(t("studio.more"), (close) => [
           menuItem("copy", t("studio.duplicate"), () => duplicate(a), close, { act: "duplicate" }),
           menuItem("download", t("studio.export"), () => exportIt(a), close, { act: "export" }),
           menuItem("trash", t("studio.delete"), () => removeWithUndo(a), close, { danger: true, act: "delete" }),
+        ]),
+        draft && moreButton(t("studio.more"), (close) => [
+          menuItem("trash", t("studio.draft.delete"), () => removeDraft(a.id), close, { danger: true, act: "delete-draft" }),
         ]))));
+}
+
+/** A draft of an agent never published goes (with « Annuler »: written back as it was). */
+function removeDraft(id) {
+  const kept = L.getDraft(id);
+  L.dropDraft(id);
+  tests.delete(id);
+  drawList();
+  $("sd-new")?.focus({ preventScroll: true });
+  if (kept) note(t("studio.draft.deleted"), "ok", { ms: 5000, action: { label: t("studio.undo"), run: () => (L.putDraft(kept.agent, kept.base), view.mode === "list" && drawList()) } });
 }
 
 async function duplicate(a) {
@@ -419,19 +451,20 @@ async function duplicate(a) {
   }
 }
 
-// a deletion waits 5 s behind « Annuler », then goes to the storage (page left: at once)
+// a deletion waits 5 s behind « Annuler », then goes to the storage (page left: at once). Meanwhile the agent is only
+// hidden (L.hideAgent: the list and the composer's picker); the stored library keeps it, whatever else is saved.
 const pendingDeletes = new Map();
 function removeWithUndo(a) {
-  const restore = L.lib.data.agents.slice();
-  L.lib.data = { ...L.lib.data, agents: L.lib.data.agents.filter((x) => x.id !== a.id) };
+  L.hideAgent(a.id);
   if (state.conv?.studio === a.id) useAgent(null);
   const finish = () => {
     const p = pendingDeletes.get(a.id);
     if (!p) return;
     pendingDeletes.delete(a.id);
     clearTimeout(p.timer);
-    L.lib.data = { ...L.lib.data, agents: [...L.lib.data.agents.filter((x) => x.id !== a.id), a] }; // the storage removes it itself
-    L.removeAgent(a.id, { keepalive: true }).catch((e) => note(errText(e), "error"));
+    L.removeAgent(a.id, { keepalive: true })
+      .catch((e) => note(errText(e), "error"))
+      .finally(() => L.hideAgent(a.id, false));
   };
   pendingDeletes.set(a.id, { timer: setTimeout(finish, 5000), finish });
   if (view.mode === "edit" && view.key === a.id) closeEditor();
@@ -443,8 +476,7 @@ function removeWithUndo(a) {
       if (!p) return;
       clearTimeout(p.timer);
       pendingDeletes.delete(a.id);
-      L.lib.data = { ...L.lib.data, agents: restore.filter((x) => x.id === a.id || L.lib.data.agents.some((y) => y.id === x.id)) };
-      if (view.mode === "list") drawList();
+      L.hideAgent(a.id, false); // the list redraws itself (onLibrary)
     } },
   });
 }
@@ -527,21 +559,26 @@ function edit(id, seed = null) {
   view.key = draft.id;
   view.tried = false;
   view.resumed = local && saved && D.changedFields(local.agent, saved).length ? local : null;
+  // a draft started on an older version than the one published since (another tab, another device)
+  view.stale = view.resumed && (local.base || 0) < (saved.version || 0) ? { base: local.base || 0, v: saved.version } : null;
+  view.draftBase = view.resumed ? local.base || 0 : saved?.version ?? null;
+  view.pristine = !!seed && !local && !saved; // a template only looked at is not a draft (dropPristine)
   view.ai = null;
   view.savedAt = local ? local.at : 0;
   view.test = testFor(draft.id);
   view.pane = "edit";
   drawEditor();
   cx.openLayer("studio-editor", () => leaveEditor(false), `#studio/agent/${draft.id}`);
-  if (seed) scheduleDraft(0); // a template is a draft at once: a reload keeps it
-  const first = seed || saved ? $("sd-instructions") : $("sd-name");
+  // a blank agent starts at its name; a template or an agent at the instructions
+  const first = (seed || saved) && draft.name.trim() ? $("sd-instructions") : $("sd-name");
   // a phone keeps its keyboard down for a template (read first); the pane takes the focus
-  if (narrow() && seed) view.ui.edit.focus({ preventScroll: true });
+  if (narrow() && seed && draft.name.trim()) view.ui.edit.focus({ preventScroll: true });
   else first?.focus({ preventScroll: true });
 }
 
 async function fromTemplate(key, btn) {
   const draft = TPL.templateAgent(key, lang(), L.lib.info?.tools || null);
+  let created = null;
   const tpl = TPL.TEMPLATES.find((x) => x.key === key);
   if (tpl?.skill) {
     // the template's skill joins the library once (the same name is reused), then the agent
@@ -552,15 +589,30 @@ async function fromTemplate(key, btn) {
         const same = L.lib.data.skills.find((s) => s.name === parsed.name);
         const skill = same || (await L.saveSkill({ id: D.newId("skill"), ...parsed }));
         draft.skills = [skill.id];
+        created = same ? null : skill.id;
       } catch {
         /* the agent still opens, without the skill */
       }
     });
   }
   edit(null, draft);
+  view.tplSkill = created;
+}
+
+/** A template opened and left untouched: no draft, and the skill it added to the library goes with it. */
+function dropPristine() {
+  if (view.mode !== "edit" || !view.pristine || view.base) return;
+  clearTimeout(view.draftTimer);
+  view.draftTimer = 0;
+  L.dropDraft(view.key);
+  tests.delete(view.key);
+  const skill = view.tplSkill; // view.pristine stays: flushDraft writes nothing for it
+  view.tplSkill = null;
+  if (skill && !L.lib.data.agents.some((x) => x.skills.includes(skill))) L.removeSkill?.(skill)?.catch?.(() => {});
 }
 
 function leaveEditor(byButton = true) {
+  dropPristine();
   flushDraft();
   view.test?.controller?.abort();
   if (byButton) cx.closedLayer("studio-editor");
@@ -590,7 +642,7 @@ function drawEditor() {
   ui.history = h("button", { class: "sd-linkbtn", id: "sd-history", type: "button", text: t("studio.history"), "aria-haspopup": "dialog", onclick: (e) => versionsDialog(e.currentTarget) });
   ui.save = h("button", { id: "sd-save", class: "btn btn-primary sd-btn sd-publish", type: "button", "aria-keyshortcuts": mac() ? "Meta+S" : "Control+S", title: `${t("studio.publish.title")} (${mod("S")})`, onclick: publish },
     icon("check"), h("span", { class: "btn-label sd-publish-long" }), h("span", { class: "btn-label sd-publish-short", text: t("studio.publish.short") }));
-  ui.use = button("btn-outline sd-btn", "send", t("studio.use"), useFromEditor, { id: "sd-use" });
+  ui.use = button("btn-outline sd-btn sd-use", "chat", t("studio.use"), useFromEditor, { id: "sd-use", title: t("studio.use") });
   const more = moreButton(t("studio.more"), (close) => [
     menuItem("spark", t("studio.f.color"), () => colorPopover(ui.tile.getClientRects().length ? ui.tile : more), close, { act: "color" }),
     menuItem("copy", t("studio.duplicate"), () => view.base && duplicate(view.base), close, { disabled: !view.base, act: "duplicate" }),
@@ -599,10 +651,11 @@ function drawEditor() {
     menuItem("keyboard", t("studio.keys"), () => keysDialog(more), close, { act: "keys" }),
     menuItem("trash", t("studio.delete"), () => (view.base ? removeWithUndo(view.base) : discardNew()), close, { danger: true, act: "delete" }),
   ], "sd-more");
+  ui.heading = h("h2", { class: "sr-only", id: "sd-ed-title" });
   const top = h("header", { class: "sd-top" },
     h("button", { class: "btn btn-quiet btn-icon sd-back", type: "button", "aria-label": t("studio.back"), title: t("studio.back"), onclick: closeEditor }, icon("back")),
     ui.tile,
-    h("div", { class: "sd-top-titles" }, ui.name, h("p", { class: "sd-top-status" }, ui.check, ui.status, ui.nameMsg, ui.history)),
+    h("div", { class: "sd-top-titles" }, ui.heading, ui.name, h("p", { class: "sd-top-status" }, ui.check, ui.status, ui.nameMsg, ui.history)),
     h("div", { class: "sd-top-actions" }, ui.use, ui.save, more));
   ui.paneTabs = paneTabs();
   ui.edit = h("section", { id: "sd-pane-edit", class: "sd-pane sd-pane-edit", role: "tabpanel", "aria-labelledby": "sd-ptab-edit", tabindex: "-1" }, ...form());
@@ -610,6 +663,7 @@ function drawEditor() {
   ui.panes = h("div", { class: `sd-panes is-${view.pane}` }, ui.edit, ui.testPane);
   ui.ws = h("div", { class: "sd-ws" }, top, ui.paneTabs, ui.panes);
   body.replaceChildren(ui.ws);
+  backBtn(false);
   sizeWorkspace();
   refresh();
   paintTests(true);
@@ -625,7 +679,7 @@ window.addEventListener("resize", () => view.ui && sizeWorkspace());
 
 function paneTabs() {
   const tab = (p) => h("button", { class: "sd-ptab", type: "button", role: "tab", id: `sd-ptab-${p}`, "aria-controls": `sd-pane-${p}`, "aria-selected": String(view.pane === p), tabindex: view.pane === p ? "0" : "-1",
-    "aria-keyshortcuts": p === "edit" ? "Alt+1" : "Alt+2", onclick: () => setPane(p, true) }, icon(p === "edit" ? "edit" : "send"), t(p === "edit" ? "studio.edit.title" : "studio.test.title"));
+    "aria-keyshortcuts": p === "edit" ? "Alt+1" : "Alt+2", onclick: () => setPane(p, true) }, icon(p === "edit" ? "edit" : "play"), t(p === "edit" ? "studio.edit.title" : "studio.test.title"));
   const list = h("div", { class: "sd-panes-tabs", role: "tablist", "aria-label": t("studio.test.tabs") }, tab("edit"), tab("test"));
   list.addEventListener("keydown", (e) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
@@ -662,20 +716,34 @@ function banner() {
   const r = view.resumed;
   const err = errorBanner();
   const ai = view.ai;
-  if (!r && !err && !ai) return old?.remove();
-  const el = ai
+  const st = view.stale;
+  if (!r && !err && !ai && !st) return old?.remove();
+  const el = st
+    ? h("div", { class: "sd-banner sd-warn", id: "sd-banner", role: "alert" }, icon("alert"), h("span", { text: t("studio.draft.stale", { base: st.base, v: st.v }) }),
+        button("btn-quiet btn-small sd-keep", "eye", t("studio.draft.stale.diff"), (e) => versionsDialog(e.currentTarget), { id: "sd-stale-diff" }),
+        button("btn-quiet btn-small sd-keep", null, t("studio.draft.stale.mine"), keepMine, { id: "sd-stale-mine" }),
+        button("btn-outline btn-small", "retry", t("studio.draft.stale.take", { v: st.v }), revertToBase, { id: "sd-stale-take" }))
+    : ai
     ? h("div", { class: "sd-banner is-ai", id: "sd-banner", role: "status" }, icon("spark"),
-        h("span", { text: [ai.fields.length ? t("studio.ai.done", { fields: ai.fields.map((f) => t(`studio.ai.f.${f}`)).join(", ") }) : t("studio.ai.same"),
+        h("span", { text: [ai.fields.length ? t(ai.prev ? "studio.ai.changed" : "studio.ai.done", { fields: ai.fields.map((f) => t(`studio.ai.f.${f}`)).join(", ") }) : t("studio.ai.same"),
           ai.flagged ? t("studio.ai.flagged") : "", ai.source === "script" ? t("studio.ai.script") : ""].filter(Boolean).join(" ") }),
-        button("btn-quiet btn-small", null, t("studio.draft.keep.ai"), () => ((view.ai = null), banner(), $("sd-instructions")?.focus())),
+        button("btn-quiet btn-small sd-keep", null, t("studio.draft.keep.ai"), () => ((view.ai = null), banner(), $("sd-instructions")?.focus()), { id: "sd-ai-keep" }),
         button("btn-outline btn-small", "retry", t("studio.undo"), undoAi, { id: "sd-ai-undo" }))
     : r
     ? h("div", { class: "sd-banner", id: "sd-banner", role: "status" }, icon("info"), h("span", { text: t("studio.draft.resumed", { ago: ago(r.at) }) }),
-        button("btn-quiet btn-small", null, t("studio.draft.keep"), () => ((view.resumed = null), banner(), $("sd-instructions")?.focus())),
+        button("btn-quiet btn-small sd-keep", null, t("studio.draft.keep"), () => ((view.resumed = null), banner(), $("sd-instructions")?.focus())),
         button("btn-outline btn-small", "retry", t("studio.draft.revert", { v: view.base?.version || 1 }), revertToBase, { id: "sd-revert" }))
     : Object.assign(err, { id: "sd-banner" });
   if (old) old.replaceWith(el);
   else ui.edit.prepend(el);
+}
+
+/** « Garder mon brouillon »: the person has seen the newer version; their draft is published over it knowingly. */
+function keepMine() {
+  view.stale = null;
+  view.draftBase = view.base?.version ?? null;
+  banner();
+  $("sd-instructions")?.focus();
 }
 
 function revertToBase() {
@@ -683,6 +751,8 @@ function revertToBase() {
   Object.assign(view.draft, D.cleanAgent(view.base));
   L.dropDraft(view.key);
   view.resumed = null;
+  view.stale = null;
+  view.draftBase = view.base.version;
   view.savedAt = 0;
   redrawForm();
   banner();
@@ -690,6 +760,8 @@ function revertToBase() {
 }
 
 function discardNew() {
+  view.pristine = true;
+  dropPristine();
   L.dropDraft(view.key);
   tests.delete(view.key);
   clearTimeout(view.draftTimer);
@@ -711,7 +783,7 @@ function redrawForm() {
 // ------------------------------------------------------------------ the form
 
 function section(id, title, hint, ...children) {
-  return h("section", { class: "sd-sec", "aria-labelledby": id }, h("div", { class: "sd-sec-head" }, h("h4", { class: "sd-sec-title", id, text: title }), hint && h("p", { class: "sd-hint", text: hint })), ...children);
+  return h("section", { class: "sd-sec", "aria-labelledby": id }, h("div", { class: "sd-sec-head" }, h("h3", { class: "sd-sec-title", id, text: title }), hint && h("p", { class: "sd-hint", text: hint })), ...children);
 }
 
 const fieldSizing = typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content");
@@ -754,11 +826,11 @@ function form() {
   ui.starters = h("div", { class: "sd-starters", id: "sd-starters" });
   drawStarters();
   ui.tools = toolsBlock();
-  ui.toolsTitle = h("h4", { class: "sd-sec-title", id: "sd-s-tools" });
+  ui.toolsTitle = h("h3", { class: "sd-sec-title", id: "sd-s-tools" });
   ui.skills = h("div", { class: "sd-checks", id: "sd-skills" });
   ui.servers = h("div", { class: "sd-servers", id: "sd-servers" });
-  redrawBlock("skills");
-  redrawBlock("servers");
+  redrawBlock("skills", null, false); // drawn, not edited: no draft for that
+  redrawBlock("servers", null, false);
   ui.advSummary = h("span", { class: "sd-adv-sum num", id: "sd-adv-sum" });
   ui.adv = h("details", { class: "sd-adv", id: "sd-adv" },
     h("summary", { class: "sd-adv-head" }, h("span", { class: "sd-adv-title", text: t("studio.adv") }), ui.advSummary, icon("chevron", "sd-adv-chev")),
@@ -877,13 +949,14 @@ function toolsBlock() {
   return grid;
 }
 
-function redrawBlock(which, focusSel = null) {
+function redrawBlock(which, focusSel = null, person = true) {
   const ui = view.ui;
   if (!ui) return;
   if (which === "skills") ui.skills.replaceChildren(...skillsBlock());
   else ui.servers.replaceChildren(...serversBlock());
   if (focusSel) (ui[which].querySelector(focusSel) || ui[which].querySelector(".sd-add"))?.focus();
-  touch();
+  if (person) touch();
+  else if (!view.raf) view.raf = requestAnimationFrame(refresh);
 }
 
 function skillsBlock() {
@@ -981,7 +1054,7 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
   let lastUrl = server ? s.url : "";
   let needToken = s.auth.kind !== "none";
   const picked = new Set(agent ? (agent.mcp.find((m) => m.server === s.id)?.tools || []) : []);
-  const card = h("div", { class: `sd-server sd-srv-open${server ? "" : " is-new"}`, "data-server": s.id });
+  const card = h("div", { class: `sd-server sd-srv-open${server ? "" : " is-new"}`, "data-server": s.id, "data-esc-own": "" });
   const url = h("input", { id: "sd-srv-url", class: "sd-input sd-mono", type: "url", inputmode: "url", placeholder: t("studio.server.url.ph"), maxlength: "500", autocomplete: "off", spellcheck: "false", "aria-describedby": "sd-srv-msg" });
   url.value = s.url;
   const label = h("input", { id: "sd-srv-label", class: "sd-input", type: "text", placeholder: t("studio.server.label.ph"), maxlength: "40" });
@@ -1117,6 +1190,7 @@ function touch() {
     view.ai = null;
     banner();
   }
+  if (!view.aiHold) view.pristine = false; // the person changed something: a draft from now on
   if (!view.raf) view.raf = requestAnimationFrame(refresh);
   scheduleDraft();
 }
@@ -1138,12 +1212,15 @@ function refresh() {
     ui.tile.className = `sd-tile sd-tile-m sd-c-${a.color} sd-tile-btn`;
   }
   paintStatus();
+  const shownName = a.name.trim() || t("studio.untitled");
+  setTitle(`${shownName} · ${t("studio.title")}`);
+  setText(ui.heading, t("studio.ed.title", { name: shownName }));
   const next = (view.base?.version || 0) + 1;
   setText(ui.save.querySelector(".sd-publish-long"), view.dirty ? t("studio.publish", { v: next }) : t("studio.published.btn"));
   setAttr(ui.save, "aria-disabled", String(!view.dirty));
   ui.save.classList.toggle("is-clean", !view.dirty);
   if (ui.history && ui.history.hidden !== !view.base) ui.history.hidden = !view.base;
-  const n = D.TOOL_GROUPS.filter((g) => g.tools.some((x) => a.tools.includes(x) && L.available().includes(x))).length;
+  const n = familiesOf(a);
   setText(ui.toolsTitle, n === 1 ? t("studio.f.tools.on1") : n ? t("studio.f.tools.on", { n }) : t("studio.f.tools"));
   const sum = [
     a.reflexion === "auto" ? t("rf.level.auto") : t(`rf.level.${a.reflexion}.label`),
@@ -1173,6 +1250,7 @@ const FIELD_OF = { name: "sd-name", description: "sd-description", instructions:
 /** Inline problems: aria-invalid on the field, its message under it (the name's in the top bar). */
 function showProblems(focusFirst) {
   const ui = view.ui;
+  if (!ui) return; // a blur after the workspace was left (Back during a publish)
   const by = Object.fromEntries((view.problems || []).map((p) => [p.field, p]));
   for (const [field, id] of Object.entries(FIELD_OF)) {
     const el = $(id);
@@ -1199,7 +1277,7 @@ function scheduleDraft(ms = 600) {
 function flushDraft() {
   clearTimeout(view.draftTimer);
   view.draftTimer = 0;
-  if (!view.draft || view.mode !== "edit") return;
+  if (!view.draft || view.mode !== "edit" || view.pristine) return; // a template only looked at is no draft
   const differs = !view.base || D.changedFields(view.draft, view.base).length > 0;
   if (!differs) {
     L.dropDraft(view.key);
@@ -1246,11 +1324,17 @@ async function publish() {
     return null;
   }
   if (!view.dirty) return view.base;
+  if (view.stale) {
+    note(t("studio.err.version_conflict"), "error");
+    $("sd-banner")?.querySelector("button")?.focus();
+    return null;
+  }
   const snap = JSON.parse(JSON.stringify(a));
   return busy(ui.save, async () => {
     try {
-      const saved = await L.saveAgent(snap);
+      const saved = await L.saveAgent(snap, view.base ? view.draftBase ?? view.base.version : null);
       view.base = saved;
+      view.draftBase = saved.version;
       view.resumed = null;
       banner();
       const later = D.changedFields(view.draft, snap).length > 0; // typed during the save: kept, still a draft
@@ -1264,10 +1348,23 @@ async function publish() {
       $("sd-test-status") && setText($("sd-test-status"), t("studio.published", { v: saved.version }));
       return saved;
     } catch (e) {
+      if (e?.code === "version_conflict") await conflict();
       note(errText(e), "error");
       return null;
     }
   });
+}
+
+/** A newer version was published elsewhere: the library is read again, the draft kept, the choice offered. */
+async function conflict() {
+  const from = view.draftBase ?? view.base?.version ?? 0;
+  await L.load({ force: true }).catch(() => {});
+  const saved = L.findAgent(view.key);
+  if (!view.ui || !saved) return;
+  view.base = saved;
+  view.stale = { base: from, v: saved.version };
+  refresh();
+  banner();
 }
 
 /** « Utiliser dans le chat »: published first when there is something to publish. */
@@ -1354,16 +1451,25 @@ function versionsDialog(trigger) {
 async function restoreVersion(version, btn, dlg) {
   const before = view.base.version;
   const id = view.base.id;
+  // unpublished edits are never lost to a restore: « Annuler » brings them back as the draft they were
+  const unsaved = view.dirty ? { agent: JSON.parse(JSON.stringify(view.draft)), base: view.draftBase ?? before } : null;
   await busy(btn, async () => {
     try {
       const got = await L.restore(id, version);
       applyRestored(got);
       dlg?.close();
       note(t("studio.version.restored.undo", { v: version }), "ok", {
-        ms: 8000,
+        ms: 10000,
         action: { label: t("studio.undo"), run: async () => {
           try {
             applyRestored(await L.restore(id, before));
+            if (unsaved && view.mode === "edit" && view.key === id) {
+              Object.assign(view.draft, unsaved.agent);
+              view.draftBase = view.base.version;
+              L.putDraft(view.draft, view.base.version);
+              redrawForm();
+              note(t("studio.restore.kept"), "ok");
+            }
           } catch (e) {
             note(errText(e), "error");
           }
@@ -1378,9 +1484,11 @@ async function restoreVersion(version, btn, dlg) {
 function applyRestored(got) {
   if (view.mode !== "edit" || view.key !== got.id) return;
   view.base = got;
+  view.draftBase = got.version;
   Object.assign(view.draft, D.cleanAgent(got));
   L.dropDraft(got.id);
   view.resumed = null;
+  view.stale = null;
   redrawForm();
   banner();
 }
@@ -1499,7 +1607,7 @@ function skillDialog(skill, { attach = false, trigger = null, example = false } 
 function tester() {
   const ui = view.ui;
   ui.input = h("textarea", { id: "sd-test-input", class: "sd-test-input", rows: 1, placeholder: t("studio.test.ph"), "aria-label": t("studio.test.ph"), maxlength: "24000",
-    "aria-keyshortcuts": mac() ? "Meta+Enter" : "Control+Enter" });
+    "aria-keyshortcuts": "Enter" });
   ui.input.value = view.test.unsent || "";
   ui.input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.ctrlKey && !e.metaKey) {
@@ -1526,7 +1634,7 @@ function tester() {
   ui.testStatus = h("p", { class: "sr-only", id: "sd-test-status", "aria-live": "polite" });
   const reset = button("btn-quiet btn-icon btn-small", "trash", t("studio.test.reset"), clearTest, { id: "sd-test-reset", "aria-keyshortcuts": mac() ? "Meta+Shift+K" : "Control+Shift+K", title: `${t("studio.test.reset")} (${mac() ? "⌘" : "Ctrl+"}⇧K)` });
   return [
-    h("div", { class: "sd-test-head" }, h("h4", { class: "sr-only", text: t("studio.test.title") }), h("span", { class: "sd-test-label", text: t("studio.test.preview") }), reset),
+    h("div", { class: "sd-test-head" }, h("h3", { class: "sr-only", text: t("studio.test.title") }), h("span", { class: "sd-test-label", text: t("studio.test.preview") }), reset),
     h("div", { class: "sd-test-body" }, ui.log, ui.jump),
     ui.testStatus,
     ui.stale,
@@ -1600,7 +1708,7 @@ function paintEmpty(force = false) {
   if (!force && ui.emptyKey === key) return;
   ui.emptyKey = key;
   const box = h("div", { class: "sd-test-empty" },
-    starters.length > 0 && h("ul", { class: "sd-hello-starters sd-test-starters" }, starters.map((s) => h("li", null, h("button", { class: "sd-starter", type: "button", onclick: () => send(s) }, h("span", { text: s }), icon("send"))))),
+    starters.length > 0 && h("ul", { class: "sd-hello-starters sd-test-starters" }, starters.map((s) => h("li", null, h("button", { class: "sd-starter", type: "button", onclick: () => (view.ui?.input.focus({ preventScroll: true }), send(s)) }, h("span", { text: s }), icon("send"))))),
     h("p", { class: "sd-test-hint" }, tile(a, "sd-tile-s"), h("span", { text: t("studio.test.empty") })));
   const old = ui.log.querySelector(".sd-test-empty");
   if (old) old.replaceWith(box);
@@ -1634,6 +1742,7 @@ function send(text) {
   const ui = view.ui;
   const words = String(text ?? ui?.input.value ?? "").trim();
   if (!words || view.test.busy) return;
+  if (view.pristine) ((view.pristine = false), scheduleDraft(0)); // tested: a draft from now on
   if (ui && text === undefined) {
     ui.input.value = "";
     view.test.unsent = "";
@@ -1907,6 +2016,27 @@ function apply(turn, ev) {
 }
 
 // ------------------------------------------------------------------ keyboard
+
+/** Escape in the Studio, before the app's own (which leaves any page for the chat): a test answer being written
+ *  stops; a field lets go of the focus (autocomplete, an IME, a half-typed starter: the workspace stays); else one
+ *  level back (workspace → list). From the list, the app's Escape goes back to the chat. Menus, dialogs and an open
+ *  server card close themselves first. */
+function onEscape(e) {
+  if (e.key !== "Escape" || e.isComposing || e.defaultPrevented || $("view-studio")?.hidden) return;
+  if (view.mode !== "edit" || !view.ui || document.querySelector("dialog[open], .sd-pop")) return;
+  const target = e.target instanceof Element ? e.target : null;
+  if (target?.closest("[data-esc-own]")) return;
+  e.preventDefault();
+  const ui = view.ui;
+  const inTest = !target || target === document.body || ui.testPane.contains(target);
+  if (view.test?.busy && inTest) return stop();
+  if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) {
+    (ui.testPane.contains(target) ? ui.testPane : ui.edit).focus({ preventScroll: true });
+    return;
+  }
+  closeEditor();
+}
+document.addEventListener("keydown", onEscape, true);
 
 document.addEventListener("keydown", (e) => {
   if (view.mode !== "edit" || !view.ui || e.isComposing || $("view-studio")?.hidden || document.querySelector("dialog[open]")) return;

@@ -164,14 +164,30 @@ export function loadQuick() {
 }
 
 export const findAgent = (id) => lib.data.agents.find((a) => a.id === id) || null;
+
+// a deletion waits behind « Annuler » (studio.js): the agent is hidden from the page and the picker, never taken out
+// of the stored library before it really goes (another save in those seconds keeps it)
+export const pendingDeletes = new Set();
+export const shownAgents = () => (pendingDeletes.size ? lib.data.agents.filter((a) => !pendingDeletes.has(a.id)) : lib.data.agents);
+export function hideAgent(id, hidden = true) {
+  if (hidden) pendingDeletes.add(id);
+  else pendingDeletes.delete(id);
+  changed();
+}
 export const payload = (agent) => D.chatPayload(lib.data, agent);
 export const available = () => lib.info?.tools || D.TOOL_GROUPS.flatMap((g) => g.tools);
 
 // ------------------------------------------------------------------ agents
 
-export async function saveAgent(draft) {
+/** Save a version. ``expected``: the version the draft started from; a newer one published since (another tab or
+ *  device) is a « version_conflict », never overwritten in silence. */
+export async function saveAgent(draft, expected = null) {
+  if (expected !== null && lib.storage === "browser") {
+    const now = (readLocal().agents.find((a) => a.id === draft.id) || {}).version || 0; // another tab of this browser
+    if (now > expected) throw new StudioError("version_conflict");
+  }
   if (lib.storage === "account") {
-    const got = await api(`/api/studio/agents/${encodeURIComponent(draft.id)}`, { method: "PUT", body: { agent: D.cleanAgent(draft) } });
+    const got = await api(`/api/studio/agents/${encodeURIComponent(draft.id)}`, { method: "PUT", body: { agent: D.cleanAgent(draft), ...(expected !== null ? { expected_version: expected } : {}) } });
     const saved = { ...got.agent, version: got.version, updated_at: Date.now(), versions: [] };
     const agents = lib.data.agents.some((a) => a.id === saved.id) ? lib.data.agents.map((a) => (a.id === saved.id ? saved : a)) : [saved, ...lib.data.agents];
     commit({ ...lib.data, agents });
@@ -305,25 +321,49 @@ export function draftAgent(description, current, lang) {
 
 // ------------------------------------------------------------------ local drafts
 
-const readDrafts = () => store.json(DRAFTS, {}) || {};
+// Drafts are kept per storage and per owner (bird.studio.drafts.v1:browser, …:account:<hash of the email>): an
+// account's drafts never show in the browser library or to the next person on this browser (cleared on sign-out,
+// account.js), and the list shows orphan drafts only once the library they belong to is loaded.
+const DRAFTS_ACCOUNT = `${DRAFTS}:account:`;
+const hash = (text) => {
+  let x = 0x811c9dc5;
+  for (const ch of String(text || "")) x = Math.imul(x ^ ch.codePointAt(0), 0x01000193) >>> 0;
+  return x.toString(36);
+};
+export const draftsKey = (storage = lib.storage, email = lib.info?.email) => (storage === "account" ? `${DRAFTS_ACCOUNT}${hash(email)}` : `${DRAFTS}:browser`);
+store.set(DRAFTS, null); // the first, unscoped key (12/2026, never released): gone
+const readDrafts = () => store.json(draftsKey(), {}) || {};
 
 /** The editor's draft of an agent: {agent, base, at} or null. */
 export const getDraft = (id) => D.readDraft(readDrafts(), id);
 
 /** Keep a draft (debounced by the editor). Returns false when the browser cannot keep it (private mode, full). */
 export function putDraft(agent, base) {
-  return store.set(DRAFTS, JSON.stringify(D.putDraft(readDrafts(), agent, base)));
+  return store.set(draftsKey(), JSON.stringify(D.putDraft(readDrafts(), agent, base)));
 }
 
 export function dropDraft(id) {
   const all = readDrafts();
   if (!all[id]) return;
   delete all[id];
-  store.set(DRAFTS, JSON.stringify(all));
+  store.set(draftsKey(), JSON.stringify(all));
 }
 
-/** Drafts of agents never published (shown in the list as « Brouillon »). */
+/** Drafts of agents never published (shown in the list as « Brouillon »): only once the library is loaded, so an
+ *  account's agents still loading never look like orphans. */
 export function orphanDrafts() {
+  if (!lib.loaded) return [];
   const all = D.pruneDrafts(readDrafts());
   return Object.keys(all).filter((id) => !findAgent(id)).map((id) => D.readDraft(all, id)).filter(Boolean);
+}
+
+/** Sign-out or account deleted (account.js): the account's drafts and its session copy leave this browser. */
+export function forgetAccount() {
+  for (const key of store.keys?.(DRAFTS_ACCOUNT) || []) store.set(key, null);
+  try {
+    sessionStorage.removeItem(CACHE);
+  } catch {
+    /* nothing kept */
+  }
+  if (lib.storage === "account") Object.assign(lib, { info: null, data: D.emptyLibrary(), storage: "browser", loaded: false, cached: false });
 }

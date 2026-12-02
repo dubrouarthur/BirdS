@@ -85,6 +85,22 @@
 .sd-banner > span {
   flex: 1 1 12rem;
 }
+.sd-banner.sd-warn {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+/* the quiet choice of a banner (« Garder », « Comparer »): a visible button, not loose text */
+.sd-banner .sd-keep {
+  background: var(--hover);
+  color: var(--ink);
+}
+.sd-banner .sd-keep:hover {
+  background: var(--pressed);
+}
+.sd-banner .sd-keep:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .sd-banner.is-bad {
   border-color: var(--danger-line);
   background: var(--danger-bg);
@@ -282,6 +298,47 @@
   overflow-x: auto;
   scroll-snap-type: x proximity;
   scrollbar-width: thin;
+}
+/* « Partir d'un modèle » under the person's agents: folded, a grid that wraps (nothing cut at the edge) */
+.sd-more-tpl {
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.sd-more-tpl[open] {
+  gap: var(--sp-3);
+  padding-block-end: var(--sp-4);
+}
+.sd-more-tpl > :not(summary) {
+  margin-inline: var(--sp-4);
+}
+.sd-more-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-block-size: 52px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--radius);
+  list-style: none;
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease);
+}
+.sd-more-head::-webkit-details-marker {
+  display: none;
+}
+.sd-more-head:hover {
+  background: var(--hover);
+}
+.sd-more-head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.sd-more-tpl[open] .sd-adv-chev {
+  transform: rotate(90deg);
+}
+.sd-tpls.is-grid {
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
 }
 .sd-tpl {
   display: flex;
@@ -705,6 +762,16 @@
 }
 .sd-name[aria-invalid="true"] {
   border-color: var(--danger-ink);
+}
+/* an agent with no name says so: a quiet placeholder and a dashed line, never a name it does not have */
+.sd-name::placeholder {
+  color: var(--muted);
+  font-weight: 500;
+  opacity: 1;
+}
+.sd-name:placeholder-shown {
+  border-block-end: 1px dashed var(--control-line);
+  border-radius: var(--sp-1) var(--sp-1) 0 0;
 }
 .sd-top-status {
   display: flex;
@@ -1854,9 +1921,41 @@ textarea.sd-input {
     white-space: nowrap;
   }
 }
-@media (max-width: 420px) {
-  .sd-top .sd-tile-btn {
-    display: none; /* the colour is in the ⋯ menu: the name keeps its room */
+@media (max-width: 480px) {
+  /* the name and its status get a whole row under the actions: never « Rédacteu… » */
+  .sd-top {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: 2px var(--sp-2);
+  }
+  .sd-top-titles .sd-name {
+    font-size: var(--fs-m);
+    padding-block: 0;
+  }
+  .sd-ptab {
+    min-block-size: 40px;
+  }
+  .sd-pane-edit {
+    padding-block-start: var(--sp-3);
+  }
+  .sd-top-actions {
+    margin-inline-start: auto;
+  }
+  .sd-top-titles {
+    order: 5;
+    flex: 1 1 100%;
+    padding-inline: var(--sp-1);
+  }
+  .sd-top-status {
+    flex-wrap: wrap;
+  }
+  .sd-new {
+    min-block-size: 56px; /* « Nouvel agent » is a row on a phone: the person's agents come up */
+    justify-content: flex-start;
+    padding-inline: var(--sp-4);
+  }
+  #view-studio.sd-has-agents h2 + p {
+    display: none; /* the person knows the page: their agents come up first */
   }
 }
 @media (prefers-reduced-motion: reduce) {

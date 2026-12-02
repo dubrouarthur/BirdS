@@ -519,6 +519,14 @@ def test_api_account_storage_with_versions_and_secret_kept_server_side(monkeypat
         assert lib["agents"][0]["name"] == "Réunions v2" and "sealed" not in json.dumps(lib) and TOKEN not in json.dumps(lib)
         versions = c.get("/api/studio/agents/agent-0001/versions").json()["versions"]
         assert [v["version"] for v in versions] == [2, 1]
+        # a draft started on v1 never silently overwrites v2 published since (another tab, another device)
+        stale = c.put("/api/studio/agents/agent-0001", json={"agent": agent(name="Vieux"), "expected_version": 1})
+        assert stale.status_code == 409 and stale.json()["detail"]["code"] == "version_conflict"
+        assert stale.json()["detail"]["version"] == 2
+        assert c.get("/api/studio/library").json()["agents"][0]["name"] == "Réunions v2"
+        new = c.put("/api/studio/agents/agent-0009", json={"agent": agent(id="agent-0009"), "expected_version": 0})
+        assert new.status_code == 200 and new.json()["version"] == 1
+        c.delete("/api/studio/agents/agent-0009")
         back = c.post("/api/studio/agents/agent-0001/restore", json={"version": 1}).json()
         assert back["agent"]["name"] == "Assistant réunions" and back["version"] == 3
         # reconnect without typing the token again: the saved one is used, on the server

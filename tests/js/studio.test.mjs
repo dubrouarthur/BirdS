@@ -232,3 +232,48 @@ test("the skill form makes a SKILL.md the parser accepts, and reads it back", ()
   assert.deepEqual(D.skillToForm(got.skill), form);
   assert.equal(D.parseSkill(D.skillFromForm({ title: "x", when: "", method: "y" })).code, "no_description");
 });
+
+test("drafts are kept per storage and owner: never shown to another account, gone on sign-out", async () => {
+  // a Web Storage with its keys as own properties (core.js store.keys reads Object.keys(localStorage))
+  const mem = () => {
+    const s = {};
+    Object.defineProperties(s, {
+      getItem: { value: (k) => (Object.hasOwn(s, k) ? s[k] : null) },
+      setItem: { value: (k, v) => (s[k] = String(v)) },
+      removeItem: { value: (k) => delete s[k] },
+    });
+    return s;
+  };
+  globalThis.localStorage = mem();
+  globalThis.sessionStorage = mem();
+  const L = await import("../../birds/web/static/studio-lib.js");
+  const agent = (id, name) => ({ ...D.emptyAgent([]), id, name, instructions: "x" });
+  const as = (storage, email) => Object.assign(L.lib, { storage, info: { storage, email }, loaded: true, data: D.emptyLibrary() });
+
+  as("account", "alice@example.org");
+  L.putDraft(agent("agent-alice1", "Alice"), 0);
+  assert.equal(L.orphanDrafts().length, 1);
+  as("account", "bob@example.org");
+  assert.deepEqual(L.orphanDrafts(), []); // another account on this browser: nothing of Alice's
+  as("browser", null);
+  assert.deepEqual(L.orphanDrafts(), []); // the browser library: nothing of an account's
+  L.putDraft(agent("agent-visit1", "Visiteur"), 0);
+  as("account", "alice@example.org");
+  L.lib.loaded = false;
+  assert.deepEqual(L.orphanDrafts(), []); // the account's library still loading: no orphan shown
+  L.lib.loaded = true;
+  assert.deepEqual(L.orphanDrafts().map((d) => d.agent.id), ["agent-alice1"]);
+  L.forgetAccount(); // sign-out
+  as("account", "alice@example.org");
+  assert.deepEqual(L.orphanDrafts(), []);
+  as("browser", null);
+  assert.deepEqual(L.orphanDrafts().map((d) => d.agent.id), ["agent-visit1"]); // the visitor's own stay
+
+  // a deletion pending behind « Annuler » hides the agent but never takes it out of the stored library
+  L.lib.data = { ...D.emptyLibrary(), agents: [agent("agent-keep01", "A"), agent("agent-gone01", "B")] };
+  L.hideAgent("agent-gone01");
+  assert.deepEqual(L.shownAgents().map((a) => a.id), ["agent-keep01"]);
+  assert.equal(L.lib.data.agents.length, 2);
+  L.hideAgent("agent-gone01", false);
+  assert.equal(L.shownAgents().length, 2);
+});

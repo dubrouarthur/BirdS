@@ -44,6 +44,7 @@ class SkillSaveBody(BaseModel):
 
 class AgentSaveBody(BaseModel):
     agent: dict
+    expected_version: int | None = Field(default=None, ge=0)  # the version the draft started from (lost update)
 
 
 class RestoreBody(BaseModel):
@@ -286,6 +287,17 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
             agent = spec.clean_agent({**body.agent, "id": agent_id})
         except spec.SpecError as e:
             raise fail(422, e.code, e.field) from None
+        if body.expected_version is not None:  # a draft made on v2 never silently overwrites a v3 published since
+            try:
+                listed = await store_call(st, "agent_versions", me.user_id, {"id": agent["id"]})
+            except HTTPException as e:
+                if e.status_code != 404:
+                    raise
+                listed = {"versions": []}
+            latest = max((v.get("version") or 0 for v in listed.get("versions") or []), default=0)
+            if latest > body.expected_version:
+                raise HTTPException(409, {"code": "version_conflict", "message": "a newer version was published",
+                                          "version": latest})  # fmt: skip
         got = await store_call(st, "agent_save", me.user_id, {"agent": agent})
         return {"agent": agent, "version": got.get("version"), "updated_at": got.get("updated_at")}
 

@@ -73,3 +73,27 @@ La première ouverture après coup (87 ms) charge `studio.css` ; les suivantes s
 
 Captures regardées : `studio2/after/` du bloc-notes de la session (liste, modèles, espace de travail, Avancé, MCP sur
 place, Tester en flux, historique et diff, menu de l'agent) à 1440 clair, 1440 sombre et 360.
+
+## Revue (02/12/2026, second passage)
+
+| | Avant la revue | Après |
+| --- | --- | --- |
+| Échap dans un champ de l'espace de travail | quitte le Studio pour le chat | lâche le champ, le volet garde le focus |
+| Échap pendant une réponse de *Tester* | quitte le Studio | arrête la réponse |
+| *Améliorer* en démo (« plus formel et ajoute la météo ») | nom, consignes et amorces remplacés par la phrase | agent gardé, règle ajoutée, météo ajoutée |
+| *Améliorer* quand le modèle échoue | agent remplacé par le script | 502 `draft_failed`, agent intact |
+| `_scrub` sur « Ne demande jamais de mot de passe ni de clé API » | « … de mot de clé » | inchangé |
+| `/api/studio/draft` avec `BIRD_ACCESS_CODE`, sans code | 200, modèle appelé | 401, modèle non appelé |
+| Brouillons au-delà du quota du jour (2 messages) | illimités (10/min) | 200, 200, 429 `quota_reached` |
+| Modèle ouvert puis quitté 3 fois | 3 brouillons « Comptes rendus » | aucun |
+| Focus après une amorce de *Tester* / *Améliorer* / *Utiliser* (1440) | `BODY` / `BODY` / `BODY` | la case de test / la case *Améliorer* / la saisie du chat |
+| Nom de l'agent à 360 px | ≈ 98 px (« Rédacteu… ») | 320 px, sa propre ligne |
+| Premier champ à 360 px | < 200 px | 216 px (la ligne du nom ; seuil e2e 230) |
+| *Suivant* du navigateur après *Retour* | `#studio` affiché sur le chat | la liste, puis l'agent |
+| Refreshs MCP en arrière-plan d'une liste ancienne | un fil par tour, une heure durant | un à la fois, une minute de pause après un échec |
+| `draft_eval`, *Améliorer* garde l'agent (7 cas) | 0 % | 100 % |
+
+e2e : 4 configurations, 206 vérifications, « all good » (ports libres choisis par le script). `tests/test_studio.py` :
+59 ; `tests/js/studio.test.mjs` : 17. Captures regardées : `studio3/e2e/` et `studio3/shots/` (agent vierge et
+« Nom requis », modèles repliés en grille, bandeau du brouillon dépassé, *Améliorer* en diff) à 1440 clair et 360
+sombre.

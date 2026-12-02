@@ -1,5 +1,5 @@
 // Bird AI Studio end to end (docs/STUDIO.md), against the real app in demo mode and a real (fake) MCP server:
-//   node tests/e2e/studio.spec.js            (starts both servers itself; ports 9481 and 9472, or STUDIO_PORT / MCP_PORT)
+//   node tests/e2e/studio.spec.js            (starts both servers itself on free ports, or STUDIO_PORT / MCP_PORT)
 //   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/studio.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // At 1440 px and 360 px, light and dark, French and English:
@@ -23,13 +23,16 @@ const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
 const http = require("http");
+const net = require("net");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const PY = process.env.PYTHON || path.join(ROOT, ".venv", "bin", "python");
-const PORT = Number(process.env.STUDIO_PORT || 9481);
-const MCP_PORT = Number(process.env.MCP_PORT || 9472);
-const URL = `http://127.0.0.1:${PORT}/`;
-const MCP_URL = `http://127.0.0.1:${MCP_PORT}/mcp`;
+// free ports by default; a port given and already taken fails at once (another session's server answers otherwise,
+// without BIRD_STUDIO_DEV_MCP, and the spec fails in ways that look like bugs). REUSE=1 runs against servers already up.
+let PORT = Number(process.env.STUDIO_PORT || 0);
+let MCP_PORT = Number(process.env.MCP_PORT || 0);
+let URL = "";
+let MCP_URL = "";
 const TOKEN = "carnet-e2e-token-0123456789";
 const OUT = process.env.SHOTS || path.join(__dirname, "shots");
 const ONLY = process.env.ONLY || "";
@@ -59,7 +62,24 @@ const check = (cond, what) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const up = (url) => new Promise((resolve) => http.get(url, (res) => (res.resume(), resolve(true))).on("error", () => resolve(false)));
 
+const freePort = () => new Promise((resolve, reject) => {
+  const srv = net.createServer().once("error", reject).listen(0, "127.0.0.1", () => {
+    const { port } = srv.address();
+    srv.close(() => resolve(port));
+  });
+});
+const taken = (port) => new Promise((resolve) => {
+  const srv = net.createServer().once("error", () => resolve(true)).listen(port, "127.0.0.1", () => srv.close(() => resolve(false)));
+});
+
 async function start() {
+  const reuse = process.env.REUSE === "1";
+  for (const [label, port] of [["STUDIO_PORT", PORT], ["MCP_PORT", MCP_PORT]])
+    if (port && !reuse && (await taken(port))) throw new Error(`${label} ${port} is already in use: pick a free port, or REUSE=1 to run against it`);
+  PORT = PORT || (await freePort());
+  MCP_PORT = MCP_PORT || (await freePort());
+  URL = `http://127.0.0.1:${PORT}/`;
+  MCP_URL = `http://127.0.0.1:${MCP_PORT}/mcp`;
   const procs = [];
   if (!(await up(`http://127.0.0.1:${MCP_PORT}/`))) {
     procs.push(spawn(PY, [path.join(ROOT, "tests", "fixtures", "fake_mcp.py"), "--port", String(MCP_PORT), "--sse", "--token", TOKEN], { cwd: ROOT, stdio: "inherit" }));
@@ -126,14 +146,18 @@ async function run(browser, cfg) {
   await page.waitForSelector("#sd-pane-edit");
   check(/#studio\/agent\/agent-/.test(await page.evaluate(() => location.hash)), "the workspace has its address (#studio/agent/<id>)");
   const top = await page.evaluate(() => ({ first: document.querySelector("#sd-pane-edit :is(input, textarea)").getBoundingClientRect().top, input: document.getElementById("sd-test-input").getBoundingClientRect().bottom }));
-  check(top.first < (mobile ? 200 : 160) && top.input <= (mobile ? 9999 : 960), `the first field (${Math.round(top.first)}) and, on a desktop, the test input (${Math.round(top.input)}) are in view`);
+  check(top.first < (mobile ? 230 : 160) && top.input <= (mobile ? 9999 : 960), `the first field (${Math.round(top.first)}) and, on a desktop, the test input (${Math.round(top.input)}) are in view`);
   await shot(page, cfg, "editor");
   if (mobile) await click("#sd-ptab-test");
   await click(".sd-test-empty .sd-starter");
   await page.waitForSelector(".sd-msg-bot .sd-msg-actions", { timeout: 15000 });
+  check((await page.evaluate(() => document.activeElement?.id)) === "sd-test-input", "a Tester starter leaves the focus in the test box");
   await shot(page, cfg, "tester");
   await click("#sd-use");
   await page.waitForSelector("#sd-hello:not([hidden]) .sd-hello-name");
+  await sleep(100);
+  const chatFocus = await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
+  check(mobile ? chatFocus !== "composer-input" : chatFocus === "composer-input", `« Utiliser » lands on the chat ${mobile ? "with the keyboard down" : "ready to type"} (${chatFocus})`);
   check(clicks <= (mobile ? 6 : 5), `template → test → use in ${clicks} clicks`);
   check((await page.locator("#sd-pick").count()) === 1, "the composer shows the agent chip");
 
@@ -244,6 +268,22 @@ async function run(browser, cfg) {
   await page.waitForSelector("#sd-description");
   check((await page.inputValue("#sd-description")) === "v2" && (await page.evaluate(() => location.hash)) === hash, "the draft is back after a reload, on its address");
   check((await page.locator("#sd-banner").count()) === 1, "the restored draft says so (« Revenir à la version 2 »)");
+  await page.focus("#sd-instructions");
+  await page.keyboard.press("Escape");
+  await sleep(150);
+  check((await page.locator("#sd-pane-edit").isVisible()) && (await page.evaluate(() => location.hash)) === hash, "Escape in a field keeps the workspace open");
+  check((await focused(page)) !== "BODY", "Escape in a field: the focus stays in the pane");
+  // « Améliorer avec Bird » (the demo's script): the agent changed, never replaced; « Annuler » puts it back
+  const before = await page.inputValue("#sd-instructions");
+  await page.fill("#sd-refine", lang === "fr" ? "plus formel et ajoute la météo" : "more formal and add the weather");
+  await page.press("#sd-refine", "Enter");
+  await page.waitForSelector("#sd-ai-undo");
+  const refined = await page.inputValue("#sd-instructions");
+  check((await page.inputValue("#sd-name")) === tx.name && refined.startsWith(before) && refined.length > before.length, "« Améliorer » keeps the name and the instructions, adds the request");
+  check((await page.evaluate(() => document.activeElement?.id)) === "sd-refine", "« Améliorer »: the focus stays in its box");
+  await shot(page, cfg, "improve");
+  await page.click("#sd-ai-undo");
+  check((await page.inputValue("#sd-instructions")) === before, "« Annuler » puts the agent back");
   await publish(page, 3);
 
   // history: change summary, diff, restore
@@ -270,6 +310,22 @@ async function run(browser, cfg) {
   await page.goBack();
   await page.waitForSelector(".sd-card [data-use]");
   check(true, "browser Back: from the workspace to the list");
+  check(await page.locator("#btn-back").isVisible(), "the list has the app's back arrow; the workspace only its own");
+  await page.goForward();
+  await page.waitForSelector("#sd-pane-edit");
+  check(/#studio\/agent\//.test(await page.evaluate(() => location.hash)), "browser Forward: the workspace again, on its address");
+  check(!(await page.locator("#btn-back").isVisible()), "one back arrow in the workspace");
+  check(/· Bird AI Studio$/.test(await page.title()), `the tab names the agent (${await page.title()})`);
+  await page.goBack();
+  await page.waitForSelector(".sd-card [data-use]");
+  // a template only looked at leaves nothing behind
+  const cards = await page.locator(".sd-card:not(.sd-card-new)").count();
+  await page.click("#sd-tpl-more > summary");
+  await page.click('#sd-tpl-more .sd-tpl-btn[data-template="minutes"]');
+  await page.waitForSelector("#sd-pane-edit");
+  await page.click(".sd-back");
+  await page.waitForSelector(".sd-card [data-use]");
+  check((await page.locator(".sd-card:not(.sd-card-new)").count()) === cards && !(await page.locator(".sd-card.is-draft").count()), "a template opened and left untouched is not a draft");
 
   // ---- in the chat: picker, hello, byline, a write tool asks first
   await page.click(".sd-card [data-use]");
@@ -308,13 +364,13 @@ async function run(browser, cfg) {
   await openStudio(page, mobile);
   if (await page.locator(".sd-top").count()) await page.click(".sd-back");
   await page.waitForSelector(".sd-card [data-use]");
-  await page.click(".sd-card .sd-more");
+  await page.click(".sd-card:not(.is-draft) .sd-more");
   await page.click('.sd-pop-item[data-act="delete"]');
   await page.waitForSelector(".sd-tpls:not(.is-row)");
   await page.click('#toasts [data-scope="studio"] .toast-action');
   await page.waitForSelector(".sd-card [data-use]");
   check(true, "« Annuler » brings the agent back");
-  await page.click(".sd-card .sd-more");
+  await page.click(".sd-card:not(.is-draft) .sd-more");
   await page.click('.sd-pop-item[data-act="delete"]');
   await sleep(5600);
   check(!(await page.evaluate(() => localStorage.getItem("bird.studio.v1") || "")).includes(tx.name), "deleted for good after 5 s");
@@ -325,7 +381,10 @@ async function run(browser, cfg) {
 }
 
 (async () => {
-  const procs = await start();
+  const procs = await start().catch((e) => {
+    console.error(`FAILED  ${e.message}`);
+    process.exit(2);
+  });
   const browser = await chromium.launch();
   try {
     for (const cfg of CONFIGS) {

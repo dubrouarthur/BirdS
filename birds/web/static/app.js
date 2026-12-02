@@ -997,6 +997,26 @@ function openFromHash() {
   return true;
 }
 
+// Forward after Back (a page, the Studio's workspace): the entry is opened again where it was
+cx.onForward((st) => {
+  const hash = location.hash;
+  if (st.birdLayer === "view" && state.view === "chat") {
+    const route = /^#studio\/(new|agent\/[A-Za-z0-9_-]{6,64})$/.test(hash) ? hash.slice(8) : "";
+    const view = route ? "studio" : hash === "#reglages-modele" ? "settings" : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
+    if (!view) return false;
+    studioRoute = route;
+    cx.adoptLayer("view");
+    showView(view, route ? "#studio" : hash);
+    return true;
+  }
+  if (st.birdLayer === "studio-editor" && state.view === "studio" && /^#studio\/agent\/[A-Za-z0-9_-]{6,64}$/.test(hash)) {
+    cx.adoptLayer("studio-editor");
+    import("./studio.js").then((m) => m.renderStudio(hash.slice(8)));
+    return true;
+  }
+  return false;
+});
+
 function updateTop() {
   syncPick(); // Bird AI Studio: the conversation's agent, in the composer and the empty chat
   syncReflexionLimits(); // health or the local Bird just answered: its levels, before anything is drawn

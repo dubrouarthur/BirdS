@@ -782,7 +782,9 @@ def test_static_payload_budget():
     # and the Studio's fluidity pass (templates, the full-height workspace, the per-turn Tester, inline MCP servers,
     # the skill form, the history's diff, « Décrivez votre agent », drafts kept: studio*.js/.css +126 kB raw, all
     # with the page; the chat's own share went down: studio-chip.css and studio-chip-i18n.js, 20 kB gz instead of 25)
-    assert total < 2_457_500, f"static payload is {total} bytes"  # measured 2453909 (02/12/2026)
+    # and the Studio's review fixes (Escape, Forward, drafts per owner, a version conflict, templates folded, a draft's
+    # menu, the stale-draft banner, the chat and play icons: studio*.js/.css, conversation.js, app.js +17 kB raw)
+    assert total < 2_490_000, f"static payload is {total} bytes"  # measured 2471284 (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

@@ -48,10 +48,12 @@ export function useAgent(id) {
   syncPick();
 }
 
-/** « Utiliser dans le chat »: a new conversation with this agent. */
+/** « Utiliser dans le chat »: a new conversation with this agent, the composer ready to type (a computer: a phone
+ *  keeps its keyboard down until the person taps the box). */
 export function openChatWith(id) {
   pick.hooks.newChat();
   useAgent(id);
+  if (!window.matchMedia("(max-width: 720px)").matches) requestAnimationFrame(() => $("composer-input")?.focus({ preventScroll: true }));
 }
 
 export function tile(agent, cls = "") {
@@ -127,7 +129,7 @@ function openMenu() {
     "div",
     { id: "sd-menu", class: "sd-menu", role: "menu", "aria-label": t("studio.pick.aria"), popover: "manual" },
     option(null, t("studio.pick.none"), t("studio.pick.none.hint"), h("span", { class: "sd-tile sd-tile-bird", "aria-hidden": "true" }, icon("spark"))),
-    ...L.lib.data.agents.map((a) => option(a.id, a.name || t("studio.untitled"), a.description, tile(a))),
+    ...L.shownAgents().map((a) => option(a.id, a.name || t("studio.untitled"), a.description, tile(a))),
     h("div", { class: "sd-opt-sep", role: "separator" }),
     h("button", { class: "sd-opt sd-opt-manage", type: "button", role: "menuitem", tabindex: "-1", onclick: () => (closeMenu(false), pick.hooks.openStudio()) },
       h("span", { class: "sd-tile sd-tile-ghost", "aria-hidden": "true" }, icon("edit")), h("span", { class: "sd-opt-name", text: t("studio.pick.manage") })),
@@ -183,7 +185,7 @@ export function syncPick() {
   if (!slot) return;
   const agent = currentAgent();
   const waiting = !agent && !!state.conv?.studio && !L.lib.loaded; // an account's agent, not known yet
-  const any = L.lib.data.agents.length > 0 || !!agent || waiting;
+  const any = L.shownAgents().length > 0 || !!agent || waiting;
   if (!any) {
     if (pick.open) closeMenu(false);
     if (slot.firstChild) slot.replaceChildren();
