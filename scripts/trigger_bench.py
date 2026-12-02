@@ -1401,6 +1401,7 @@ if __name__ == "__main__":
         ("canvas_edit", CANVAS_EDIT_YES, CANVAS_EDIT_NO, canvas_edited),
         # follow-ups on an open page, document or deck (owner's report 29/11/2026): edit it, never the team
         ("canvas_followups", bench_canvas_followups.FOLLOWUPS, [], bench_canvas_followups.followup_ok),
+        ("canvas_ranges", bench_canvas_followups.RANGES, [], bench_canvas_followups.range_ok),
         ("canvas_replay", [tuple(bench_canvas_followups.REPLAY)], [], bench_canvas_followups.replay_ok),
         ("doc_followups", bench_doc_followups.CASES, [], bench_doc_followups.case_ok),
         # a request about the whole deck or document (« ajoute des images »: owner's report 02/12/2026)

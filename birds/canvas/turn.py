@@ -280,6 +280,42 @@ DIRECT_SAID = {
 }
 
 
+def _span(nums: list[int], lang: str) -> str:
+    """« 2 à 4 » for a run, « 1, 3 et 5 » otherwise (« 2 to 4 », « 1, 3 and 5 »)."""
+    nums = sorted(nums)
+    if len(nums) > 2 and nums == list(range(nums[0], nums[-1] + 1)):
+        return f"{nums[0]} {'to' if lang == 'en' else 'à'} {nums[-1]}"
+    words = [str(n) for n in nums]
+    last = " and " if lang == "en" else " et "
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + last + words[-1]
+
+
+def deleted_said(ops: list[dict], doc: dict, lang: str) -> str:
+    """What a deletion did, named: « Diapositives 2 à 4 supprimées : la présentation compte maintenant 2
+    diapositives. », never a bare « C'est supprimé. » that leaves the person counting."""
+    blocks = doc.get("blocks") or []
+    ids = [b.get("id") for b in blocks]
+    nums = sorted({ids.index(o["id"]) + 1 for o in ops if o.get("id") in ids})
+    if not nums:
+        return DIRECT_SAID["delete"][1 if lang == "en" else 0]
+    left = len(blocks) - len(nums)
+    deck = doc.get("kind") == "deck"
+    one = len(nums) == 1
+    name = blocks[nums[0] - 1].get("title") if one else ""
+    if lang == "en":
+        unit = ("Slide" if one else "Slides") if deck else ("Section" if one else "Sections")
+        title = f" (“{name}”)" if name else ""
+        rest = (f"the deck now has {left} slide{'s' if left != 1 else ''}" if deck
+                else f"the document now has {left} section{'s' if left != 1 else ''}")  # fmt: skip
+        return f"{unit} {_span(nums, lang)}{title} removed: {rest}."
+    unit = ("Diapositive" if one else "Diapositives") if deck else ("Section" if one else "Sections")
+    title = f" (« {name} »)" if name else ""
+    done = ("supprimée" if one else "supprimées")
+    rest = (f"la présentation compte maintenant {left} diapositive{'s' if left > 1 else ''}" if deck
+            else f"le document compte maintenant {left} section{'s' if left > 1 else ''}")  # fmt: skip
+    return f"{unit} {_span(nums, lang)}{title} {done} : {rest}."
+
+
 _CHART_WORD = re.compile(r"\b(?:graphi\w*|chart|diagramme|courbe|camembert|histogramme|barres?|bar chart|pie)\b", re.I)
 
 
@@ -623,6 +659,8 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                 if found:
                     ops, what = found
                     said = DIRECT_SAID.get(what, ("C'est fait.", "Done."))[0 if lang != "en" else 1]
+                    if what == "delete":
+                        said = deleted_said(ops, doc, lang)
                     if what == "theme":
                         from birds.harness.office import THEME_NAMES
 

@@ -187,6 +187,40 @@ def followup_ok(case) -> bool:
     return got in (NONE, TEAM) if want == NONE else got == want
 
 
+# several slides named at once (audit 02/12/2026: « supprime les diapositives 1 à 4 » deleted slide 1 only and said
+# « C'est supprimé. »): every slide named is deleted, or none and the model writes the change (None)
+RANGES: list[tuple[str, list[int] | None]] = [
+    ("supprime les diapositives 1 à 4", [1, 2, 3, 4]),
+    ("supprime les diapos 2 à 4", [2, 3, 4]),
+    ("delete slides 2-4", [2, 3, 4]),
+    ("delete slides 2 through 4", [2, 3, 4]),
+    ("supprime les slides 2 à 5", [2, 3, 4, 5]),
+    ("supprime les diapos de 2 à 4", [2, 3, 4]),
+    ("supprime la diapositive 2 et la 3", [2, 3]),
+    ("supprime les diapositives 1, 2, 3 et 4", [1, 2, 3, 4]),
+    ("remove slides 3 and 5", [3, 5]),
+    ("supprime la diapo 3", [3]),
+    ("supprime les diapos 2 à 9", None),
+    ("supprime la diapo 3 et la 9", None),
+]
+
+
+def range_ok(case) -> bool:
+    """The deletion the words alone describe, on the five-slide deck of scripts/canvas_eval.py: all the slides named,
+    never only the first of a range."""
+    from canvas_eval import BASE_DECK
+
+    from birds.canvas import dsl, patch
+
+    words, want = case
+    doc = dsl.parse(BASE_DECK, "deck", "fr")
+    got = patch.direct_ops(words, doc)
+    if want is None:
+        return got is None
+    ids = [b["id"] for b in doc["blocks"]]
+    return got is not None and got[1] == "delete" and [ids.index(o["id"]) + 1 for o in got[0]] == want
+
+
 def replay_ok(_=None) -> bool:
     """The eight turns in order: turn 1 creates the page, the seven others are edits of it."""
     return all(r == w for r, w in replay())
