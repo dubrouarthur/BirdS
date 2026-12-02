@@ -380,6 +380,16 @@ def _lookup(args: dict, ctx) -> str:
     if not _usable(summary):
         if not hits:
             ctx.step_info = {"found": 0}
+            if getattr(ctx, "search", None) is not None:
+                # no encyclopedia entry is not the end of the question (« qui est Arthur Dubrou », live 02/12/2026):
+                # the web may know this person, company or thing; the model searches, then answers from what it read
+                return (f"Aucune fiche Wikipédia ou Wikidata pour « {name} ». Ce n'est pas une réponse : appelle "
+                        f"maintenant web_search avec « {name} » (et le contexte de la question), puis réponds d'après "
+                        "les résultats en citant [n]. Si rien de fiable n'en sort, dis-le ; n'invente rien."
+                        if lang == "fr" else
+                        f"No Wikipedia or Wikidata entry for '{name}'. That is not an answer: call web_search now with "
+                        f"'{name}' (and the question's context), then answer from the results, citing [n]. If nothing "
+                        "reliable comes up, say so; invent nothing.")  # fmt: skip
             return (f"Aucune fiche Wikipédia ou Wikidata pour « {name} ». Dis-le simplement ; n'invente rien."
                     if lang == "fr" else f"No Wikipedia or Wikidata entry for '{name}'. Say so; invent nothing.")  # fmt: skip
         qid = str(hits[0]["id"])
