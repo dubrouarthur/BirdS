@@ -774,7 +774,12 @@ function paintSync(el = $("ws-sync")) {
           const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { footprint: e.target.checked, v: 1 } });
           if (ok) (ws.info = { ...ws.info, ...data }), prefsChanged();
         } }),
-        h("span", { class: "check-title", text: t("ws.sync.footprint") }),
+        h(
+          "span",
+          { class: "ws-check-text" },
+          h("span", { class: "check-title", text: t("ws.sync.footprint") }),
+          h("span", { class: "ws-check-desc", text: t("ws.sync.footprint.desc") }),
+        ),
       ),
     ); // prettier-ignore
     if (offStep === "ask")

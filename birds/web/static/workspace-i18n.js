@@ -50,7 +50,9 @@ export const WORKSPACE_STRINGS = {
     "ws.sync.space": "Espace utilisé : {used} sur {max}",
     "ws.sync.full":
       "Espace plein : les nouvelles conversations restent sur cet appareil. Supprimez-en ou archivez-en pour libérer de la place.",
-    "ws.sync.footprint": "Inclure mon historique d'empreinte",
+    "ws.sync.footprint": "Synchroniser aussi mon bilan énergétique",
+    "ws.sync.footprint.desc":
+      "Les totaux d'énergie et d'émissions de vos réponses (page Empreinte), pour les retrouver sur vos autres appareils. Seulement les chiffres, jamais le contenu des conversations.",
     "ws.sync.stopped": "La synchronisation est désactivée. Les conversations déjà sur cet appareil y restent.",
     "ws.sync.off.ask": "Que faire des copies gardées sur nos serveurs ?",
     "ws.sync.off.wipe": "Désactiver et effacer les copies du serveur",
@@ -177,7 +179,9 @@ export const WORKSPACE_STRINGS = {
     "ws.sync.space": "Space used: {used} of {max}",
     "ws.sync.full":
       "Space full: new conversations stay on this device. Delete or archive some to make room.",
-    "ws.sync.footprint": "Include my footprint history",
+    "ws.sync.footprint": "Also sync my energy record",
+    "ws.sync.footprint.desc":
+      "The energy and emissions totals of your answers (Footprint page), so you find them on your other devices. Only the figures, never the content of your conversations.",
     "ws.sync.stopped": "Sync is off. The conversations already on this device stay here.",
     "ws.sync.off.ask": "What should happen to the copies kept on our servers?",
     "ws.sync.off.wipe": "Turn off and erase the server copies",

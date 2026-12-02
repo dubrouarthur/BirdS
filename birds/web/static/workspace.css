@@ -374,3 +374,14 @@
     animation: none;
   }
 }
+
+/* « Synchroniser aussi mon bilan énergétique »: the title, then one muted line that says what it means */
+.ws-check-text {
+  display: grid;
+  gap: 2px;
+}
+.ws-check-desc {
+  font-size: var(--fs-xs, 0.8125rem);
+  color: var(--muted);
+  line-height: 1.4;
+}
