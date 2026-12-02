@@ -154,8 +154,9 @@ def code_of(exc: BaseException) -> str:
 # Engines a SearXNG instance can query without a key or a CAPTCHA, asked by name when its default engines answer
 # nothing, or answer off-topic while some of them are down (``engines=`` reaches an engine the instance loads even
 # when it is off by default). Bench of 02/12/2026 (40 queries per engine, both regions, docs/measures/
-# searxng-quality-2026-12-02.md): google cse good@5 38/40 (but 429 after ~100 queries per IP in 10 min), seznam
-# 40/40 answered and never blocked (good@5 17, p50 1-1.8 s), bing a net (HTTP 200 with off-topic results from cloud
+# searxng-quality-2026-12-02.md): google cse good@5 38/40 (but 429 after ~85 queries per IP in ~20 min, still 429
+# more than 15 min later), seznam 40/40 answered (good@5 16-17, p50 1-1.8 s, 429 after ~84 queries in ~15 min; no
+# safesearch support: Bird's own adult filter is the guard), bing a net (HTTP 200 with off-topic results from cloud
 # IPs). Before: bing, yahoo (Bing's index again) and wikipedia (an infobox on an exact title only, never a web
 # result): the fallback asked the same poisoned index again. Every name here must be loaded by settings.yml
 # (tests/test_deploy.py). ``BIRD_SEARXNG_FALLBACK`` overrides the list.

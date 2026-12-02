@@ -78,6 +78,30 @@ tourner deux fois de suite sur la même IP.
 - `news()` : plus de `time_range` (français compris) ; fraîcheur par la date de chaque résultat (36 h).
 - `assess()` / `MIN_COVERAGE` inchangés : le rejeu du diagnostic montrait ses LOW justes à 93 %.
 
+## Contre-mesure de relecture (21 h 15-21 h 20 UTC, nouveau fork du commit 3358a13)
+
+Les 20 premières requêtes du banc (actualité 15, faits 5), `--spare` pour rejouer le second essai de Bird, une
+passe par instance. **Google CSE était en 429 sur les deux IP du fork dès la première requête** (l'IP US avait servi
+au banc vers 21 h : le blocage dure bien plus que les 300 s de suspension de SearXNG). Ces chiffres sont donc ceux du
+**mode dégradé**, à comparer à la production mesurée au même moment sur les mêmes requêtes :
+
+| Instance | Configuration | ok3 | good@5 | kw@5 | p50 / p90 (s) | Bonnes (dont hors sujet) |
+| --- | --- | --- | --- | --- | --- | --- |
+| US | production (secours `bing,yahoo,wikipedia`) | 19/20 | 6 | 3 | 0,79 / 3,23 | 10 (5) |
+| US | branche, CSE en 429, défaut seul | 16/20 | 4 | 3 | 0,52 / 0,94 | 7 (3) |
+| US | branche, CSE en 429, + secours de Bird | 18/20 | 6 | 9 | 0,56 / 2,58 | 15 (4) |
+| AMS | production | 11/20 | 4 | 2 | 0,85 / 3,13 | 6 (2) |
+| AMS | branche, CSE en 429, + secours de Bird | 20/20 | 6 | 15 | 1,55 / 2,77 | 20 (3) |
+
+- Le chiffre-phare (good@5 38/40) **dépend de CSE** : sans lui, good@5 reste au niveau d'avant ; le gain vient de
+  Seznam par le secours de Bird (kw@5 et réponses jugées bonnes en hausse, plus de vides à Amsterdam).
+- `engines=seznam` atteint bien le moteur désactivé par défaut (vérifié sur le fork : 10 résultats ; un délai
+  dépassé sur la première requête).
+- `/config` de l'instance : `google cse`, `bing`, `yahoo` gèrent safesearch ; **`seznam`, `bing news`, `yahoo news`
+  et `wikipedia` non** : leurs résultats ne passent que par le filtre adulte de Bird (`safety.clean_results`).
+- **Conditions d'utilisation (décision du propriétaire, avant fusion)** : Google CSE (page du Programmable Search
+  Element interrogée hors de son widget) et Seznam sont du scraping, comme Bing et Yahoo déjà en production.
+
 ## Ce qui reste à faire en production (non fait ici)
 
 1. Fusionner la branche dans la branche que déploient les services `SearXNG` et `SearXNG-copy`

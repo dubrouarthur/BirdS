@@ -78,7 +78,8 @@ outgoing:
 engines:
   # ---- general web
   # Google's Programmable Search (CSE) page: good@5 38/40 with Bing and Yahoo beside it, p50 0.4 s, p90 0.7 s, in
-  # both regions. Limit seen: HTTP 429 after ~85-120 queries per IP within ~20 min, so SearXNG suspends it
+  # both regions. Limit seen: HTTP 429 after ~85-120 queries per IP within ~20 min, still 429 15 min later on the
+  # US IP (review fork, 21:15 UTC), so SearXNG suspends it
   # (SearxEngineTooManyRequests, 300 s) and Bird asks Seznam and Bing by name meanwhile (FALLBACK_ENGINES). Not an
   # official API: a product decision to review with Google's terms.
   - name: google cse
@@ -86,7 +87,9 @@ engines:
     disabled: false
     weight: 1.5
     timeout: 2.0
-  # Seznam (Czech index, French results fine): 40/40 answered, never blocked, but p50 1-1.8 s. Loaded and off by
+  # Seznam (Czech index, French results fine): 40/40 answered, but p50 1-1.8 s and 429 after ~84 queries per IP in
+  # ~15 min. No safesearch support in SearXNG (/config: safesearch false): its results rely on Bird's adult filter.
+  # Scraping of seznam.cz: terms to review, like Google CSE (owner's decision). Loaded and off by
   # default (in the default set the p50 went 0.4 → 1.6 s, past the pool's 1.5 s hedge, so every query also hit the
   # second instance): Bird asks it by name when the default answer is empty or off-topic with an engine down.
   - name: seznam
