@@ -196,3 +196,14 @@ def test_an_answer_cut_by_length_is_marked_and_still_gets_next_steps(monkeypatch
     assert answer["stop_reason"] == "length" and answer["content"].startswith("Le compostage")
     final = next(e for e in events if e["type"] == "final")
     assert "suggestions" in (final.get("pending") or [])
+
+
+# ---- 6. the team's abstention told the person to « relancez en mode simple » with no button once done
+
+
+def test_the_team_abstention_names_the_one_click_way_out():
+    from birds.harness.crew import ABSTAIN
+
+    for lang, button in (("fr", "« Répondre en mode simple »"), ("en", "“Answer in simple mode”")):
+        for text in ABSTAIN[lang].values():
+            assert button in text and "elancez" not in text and "try again" not in text.lower()

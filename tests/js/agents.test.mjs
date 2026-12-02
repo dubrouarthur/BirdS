@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { activity, addNote, applyAgentEvent, deliverablesOf, noteText, tn } from "../../birds/web/static/agents.js";
+import { activity, addNote, applyAgentEvent, deliverablesOf, noteText, offersSimple, tn } from "../../birds/web/static/agents.js";
 import { state } from "../../birds/web/static/core.js";
 
 state.prefs.lang = "fr";
@@ -51,6 +51,22 @@ test("a server error or a lost connection: lanes never read « non nécessaire �
     assert.equal(s.redacteur_b, "cancelled");
     assert.equal(s.assembleur, "cancelled");
   }
+});
+
+test("a team that abstained offers « Répondre en mode simple » once done, never after a Stop or a fallback", () => {
+  const done = (ev, status = "done") => {
+    const turn = team();
+    applyAgentEvent(turn, { type: "agent_done", ok: false, caveats: [], ...ev });
+    turn.status = status;
+    return offersSimple(turn);
+  };
+  assert.equal(done({ reason: "no_facts" }), true);
+  assert.equal(done({ reason: "default" }), true);
+  assert.equal(done({ reason: "no_facts" }, "running"), false);
+  assert.equal(done({ reason: "no_facts", fallback: "single" }), false); // the simple answer is already coming
+  assert.equal(done({ stopped: true }), false);
+  assert.equal(done({ error: true, dropped: true }), false);
+  assert.equal(done({ ok: true, reason: "x" }), false);
 });
 
 test("the user's Stop: running lanes « arrêté », waiting ones « non lancé », the line « interrompue »", () => {
