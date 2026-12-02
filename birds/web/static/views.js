@@ -1626,7 +1626,6 @@ export function openWelcome({ focusLang } = {}) {
         h(
           "p",
           { class: "w-foot" },
-          h("span", { text: t("welcome.local") }),
           site &&
             h("a", { class: "w-more", href: site, text: t("welcome.more") }),
         ),

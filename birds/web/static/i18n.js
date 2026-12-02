@@ -36,7 +36,6 @@ export const STRINGS = {
       "Effacer toutes les conversations de ce navigateur ? Cette action est définitive.",
     "side.delete.confirm": "Supprimer « {title} » ?",
     "side.rename.prompt": "Nouveau titre",
-    "side.local": "Conservées dans ce navigateur uniquement.",
     "side.untitled": "Nouvelle conversation",
     "empty.title": "Des petits modèles pour de ",
     "empty.p1": "Présentations, sites et mini-apps, documents, recherches sourcées : par quoi commençons-nous ?",
@@ -717,7 +716,6 @@ export const STRINGS = {
     "about.meter.p":
       "Chaque réponse affiche ce qu'elle a coûté. Un chiffre est mesuré, estimé (et étiqueté), ou indisponible : jamais inventé.",
     "about.current": "Modèle actuel : {model} ({mode}).",
-    "welcome.local": "Vos conversations restent dans ce navigateur.",
     "welcome.start": "Commencer",
     "welcome.credo": "Bird, c'est d'abord la légèreté. Et la liberté d'installer nos modèles où vous voulez.",
     "welcome.values": "Nos principes",
@@ -1434,7 +1432,6 @@ export const STRINGS = {
       "Clear every conversation in this browser? This cannot be undone.",
     "side.delete.confirm": "Delete “{title}”?",
     "side.rename.prompt": "New title",
-    "side.local": "Kept in this browser only.",
     "side.untitled": "New conversation",
     "empty.title": "Small models for ",
     "empty.p1": "Decks, sites and mini-apps, documents, sourced research: where shall we start?",
@@ -2112,7 +2109,6 @@ export const STRINGS = {
     "about.meter.p":
       "Every answer shows what it cost. A number is measured, estimated (and labelled), or unavailable: never invented.",
     "about.current": "Current model: {model} ({mode}).",
-    "welcome.local": "Your conversations stay in this browser.",
     "welcome.start": "Get started",
     "welcome.credo": "Bird is lightness, first. And the freedom to install our models wherever you want.",
     "welcome.values": "Our principles",
