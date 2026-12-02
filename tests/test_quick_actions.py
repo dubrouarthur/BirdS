@@ -54,6 +54,9 @@ def module_of(events: list[dict]) -> str:
     kinds = {w.get("type") for w in answer.get("widgets") or []} | {
         w.get("type") for e in events if e["type"] == "widget" for w in e.get("widgets") or []
     }
+    if "entity" in kinds or any(e["type"] == "step" and e.get("tool") == "lookup_entity" for e in events):
+        # the Wikipedia card (entity.js); the demo replays only recorded pages, an unrecorded figure says so
+        return "entity"
     if "brief" in kinds:
         return "brief"  # the morning brief (brief.js): its own card, the weather inside it
     if "places" in kinds:
@@ -72,7 +75,7 @@ def module_of(events: list[dict]) -> str:
 
 
 EXPECTED = {"site": "site", "deck": "deck", "doc": "doc", "cr": "doc", "chart": "chart", "map": "map",
-            "weather": "weather", "mail": "mail", "search": "search", "code": "code", "brief": "brief"}  # fmt: skip
+            "weather": "weather", "mail": "mail", "search": "entity", "code": "code", "brief": "brief"}  # fmt: skip
 
 
 @pytest.mark.parametrize(("lang", "key", "text"), templates())
@@ -87,6 +90,23 @@ def test_a_site_for_a_business_in_a_town_is_a_page_not_a_map():
         assert not [i for i in intents.detect(q, False, "fr") if i.tool == "find_places"], q
     # the guard is narrow: a map ask still is one
     assert any(i.tool == "find_places" and i.args for i in intents.detect("boulangeries près de la gare de Lyon"))
+
+
+def test_the_home_examples_lean_on_public_sources(client):
+    """The large cards ask about public subjects (02/12/2026, owner): a figure of history opens its Wikipedia card,
+    the chart draws an official series (Eurostat), the deck, page and document are about a real subject; never a
+    bare web search, never figures the model would have to make up."""
+    src = I18N.read_text(encoding="utf-8")
+    en_at = src.index("  en: {")
+    for part in (src[:en_at], src[en_at:]):
+        tpl = dict(re.findall(r'"qa\.(\w+)\.tpl": "((?:[^"\\]|\\.)*)"', part))
+        assert not re.search(r"(?i)\b(?:web|cherche|search)\b", tpl["search"]), tpl["search"]
+        assert not re.search(r"\d+\s*,\s*[TQ]\d", tpl["chart"]), tpl["chart"]  # no figures to type in
+    events = turn(client, "Graphique du chômage en France et en Allemagne depuis 2015", "fr")
+    answer = next(e for e in events if e["type"] == "answer")
+    assert answer["charts"] and "Eurostat" in answer["content"]
+    steps = [e for e in turn(client, "Qui était Marie Curie ?", "fr") if e["type"] == "step"]
+    assert steps and steps[0]["tool"] == "lookup_entity" and steps[0]["arguments"] == {"name": "Marie Curie"}
 
 
 def test_the_demo_writes_a_single_function_in_the_chat():

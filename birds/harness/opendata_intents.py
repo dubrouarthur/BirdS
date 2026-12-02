@@ -493,6 +493,13 @@ _RX_FACT = re.compile(
     r"(?P<x>[\w' -]{3,40}?)\s*\??$",
     re.I,
 )
+# « Qui était Marie Curie ? », « who was Napoleon? »: the past tense asks about a figure of history, the home screen's
+# research example (quick-actions « search »). The present tense (« qui est Paul Martin ? ») may be a colleague: the
+# model decides that one, never this hint.
+_RX_WAS = re.compile(
+    r"^(?:et\s+)?(?:qui\s+(?:[ée]tait|fut)|who\s+was)\s+(?P<x>.{2,60}?)\s*\??$",
+    re.I,
+)
 _GENERIC = re.compile(
     r"^(?:un|une|des|les|mon|ma|mes|ton|ta|tes|notre|nos|votre|vos|ce|cet|cette|ces|ça|ca|a|an|the|my|our|your|"
     r"le\s+meilleur|la\s+meilleure|le\s+mieux|la\s+diff[ée]rence|le\s+probl[èe]me|la\s+proc[ée]dure|le\s+plus)\b",
@@ -500,8 +507,9 @@ _GENERIC = re.compile(
 )
 
 
-def _proper(x: str) -> str:
-    """The name of a thing, or '' (a common noun, a person's first name, a sentence)."""
+def _proper(x: str, figure: bool = False) -> str:
+    """The name of a thing, or '' (a common noun, a person's first name, a sentence). ``figure``: asked in the past
+    tense (« qui était … »), a first name and a surname name a figure of history (« Marie Curie »), not a colleague."""
     x = x.strip(" '\"«»?.!")
     x = re.sub(r"\s+(?:exactement|en bref|en r[ée]sum[ée]|stp|svp|please|au juste)$", "", x, flags=re.I)
     if not x or _GENERIC.match(x) or len(x.split()) > 5 or re.search(r"(?i:\b(?:d'une?|un|une|des)\b)", x):
@@ -514,7 +522,7 @@ def _proper(x: str) -> str:
     if not core[:1].isupper() or core.lower() in FIRST_NAMES:
         return ""
     words = core.split()
-    if len(words) == 2 and words[0].lower() in FIRST_NAMES:
+    if len(words) == 2 and words[0].lower() in FIRST_NAMES and not figure:
         return ""  # « Marie Dupont »: a person, maybe a colleague; never looked up
     if re.search(r"\b(?:projet|project|dossier|client|fichier|file|r[ée]union|meeting|[ée]quipe|team)\b", core, re.I):
         return ""
@@ -522,15 +530,16 @@ def _proper(x: str) -> str:
 
 
 def entity(text: str, lang: str = "fr") -> Intent | None:
-    """« C'est quoi Airbus ? », « fiche sur le Portugal (capitale, population, monnaie) », « capitale du Kenya »."""
+    """« C'est quoi Airbus ? », « fiche sur le Portugal (capitale, population, monnaie) », « capitale du Kenya »,
+    « qui était Marie Curie ? »."""
     t = _clean(text)
     if not t or len(t) > 160 or _DELIVERABLE.search(t):
         return None
-    for rx in (_RX_SHEET, _RX_WHAT, _RX_FACT):
+    for rx in (_RX_SHEET, _RX_WHAT, _RX_WAS, _RX_FACT):
         m = rx.match(t) if rx is not _RX_FACT else rx.search(t)
         if not m:
             continue
-        x = _proper(m.group("x"))
+        x = _proper(m.group("x"), figure=rx is _RX_WAS)
         if rx is _RX_FACT and not countries.find(x):
             continue  # « la capitale de notre réseau »: only a country's facts
         if rx is _RX_SHEET and re.search(r"\b(?:entreprise|soci[ée]t[ée]|poste|paie|produit|client|fournisseur)\b",

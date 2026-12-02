@@ -669,6 +669,9 @@ CODEKIT_CASES = [
     ("home_site_en", "Build a small website for my bakery in Lyon", {"landing"}, set(), set()),
     ("site_shop", "Fais un site pour mon salon de coiffure", {"landing"}, set(), set()),
     ("site_subject", "Crée un mini-site sur les phares de Bretagne", {"minisite"}, set(), set()),
+    # the home screen's example since 02/12/2026: a public subject (pictures and facts from open sources)
+    ("home_subject", "Crée un mini-site sur les châteaux de la Loire", {"minisite"}, set(), set()),
+    ("home_subject_en", "Build a mini-site about the castles of the Loire Valley", {"minisite"}, set(), set()),
     # « un site pour mon… » names the owner, not what the page does: a game, a dashboard or a form stays one
     ("own_game", "Fais un site pour mon jeu de morpion", {"game"}, set(), set()),
     ("own_game_en", "Make a website for my snake game", {"game"}, set(), set()),
