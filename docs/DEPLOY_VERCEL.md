@@ -74,6 +74,8 @@ Ce que le dépôt contient pour cela :
 | `BIRD_USER_DAILY_MESSAGES` | non | `100` | Messages par jour d'un compte gratuit (palier `free`) ; `0` : pas de plafond. |
 | `BIRD_USER_DAILY_AGENT` | non | `10` | Missions du Mode Agent par jour d'un compte gratuit. |
 | `BIRD_PRO_DAILY_MESSAGES`, `BIRD_PRO_DAILY_AGENT` | non | `1000`, `100` | Plafonds du palier `pro` (posé à la main dans `bird.profiles.tier`). |
+| `BIRD_LOCAL_BETA` | non | `closed` sur Vercel | Bird local en bêta fermée : installation, scripts et recherche relayée réservés aux personnes connectées et invitées (`docs/LOCAL.md` § Bêta fermée). `open` : comme avant. |
+| `BIRD_LOCAL_BETA_EMAILS` | non | absent | Adresses invitées sans passer par la base (amorçage), séparées par des virgules. |
 | `BIRD_IMG_RATE_LIMIT`                                                   | non                                         | `60`                                                     | Requêtes `/api/img` par minute et par adresse IP, fenêtre séparée (0 : désactivé).                                                  |
 | `BIRD_IMAGE_TTL`                                                        | non                                         | `604800`                                                 | Durée de validité (secondes) d'une URL d'image du web signée (7 jours).                                                             |
 | `BIRD_MODEL_LABEL`                                                      | non                                         | `Bird S 4B`                                              | Nom affiché dans l'interface.                                                                                                       |

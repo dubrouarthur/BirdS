@@ -540,6 +540,10 @@ point d'accès personnel n'ont toujours aucun plafond, et aucun mur.
 - Suppression : « Supprimer mon compte » → `DELETE /auth/v1/admin/users/{id}` (clé secrète, côté serveur), qui
   efface `bird.profiles` et `bird.usage_daily` en cascade, puis `bird_forget` par sûreté. Le cookie est effacé.
 - Journaux : jamais d'adresse, de code, de jeton ni d'identifiant (`{"event":"auth","step":…,"error":…}`).
+- Bêta fermée de Bird local (`docs/LOCAL.md`) : la liste des adresses invitées (`bird.beta_access`, gérée par le
+  propriétaire), la demande d'accès (identifiant, date, message facultatif) et, par machine installée, le hash d'un
+  jeton, une étiquette (système), la date et le dernier jour d'usage. Effacés avec le compte (sauf l'invitation par
+  adresse, que le propriétaire retire par `bird_beta_revoke`).
 - À faire par le propriétaire : compléter la politique de confidentialité du site (`site/securite.html`,
   `site/en/safety.html`) avec une phrase sur les comptes (non modifiées ici : d'autres chantiers éditent le site).
 

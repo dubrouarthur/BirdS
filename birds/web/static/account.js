@@ -37,7 +37,7 @@ let acc = { enabled: false, account: null, offer: null };
 let accQuota = null; // the member's day, from /api/auth/me (the panel)
 let loaded = false;
 let loading = null;
-let hooks = {}; // { typed() -> text in the box, send(), localOffered(), onUseLocal(), closeSide() }
+let hooks = {}; // { typed() -> text in the box, send(), localOffered(), onUseLocal(), closeSide(), refresh() }
 // the sign-in flow, shared by the card and the panel: kept across repaints (renderQuota runs at every keystroke)
 const flow = { step: "email", email: "", code: "", sentAt: 0, busy: false, error: "", note: "" };
 let panelView = "main"; // "main" | "delete"
@@ -123,6 +123,7 @@ async function checkCode() {
   else refreshQuota();
   paintSide();
   const typed = !!hooks.typed?.();
+  hooks.refresh?.(); // what the server offers this person now (Bird local's closed beta…)
   toast(t(typed ? "account.welcome.sent" : "account.welcome"), "ok");
   if (typed) hooks.send?.(); // the message kept in the box goes now
   else $("composer-input")?.focus({ preventScroll: true });
@@ -466,6 +467,7 @@ async function signOut() {
   paintSide();
   await refreshQuota();
   renderQuota();
+  hooks.refresh?.();
   toast(t("account.logout.done"), "ok");
 }
 
@@ -478,6 +480,7 @@ async function deleteAccount() {
   paintSide();
   await refreshQuota();
   renderQuota();
+  hooks.refresh?.();
   toast(t("account.delete.done"), "ok");
 }
 

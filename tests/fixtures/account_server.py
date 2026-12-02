@@ -4,7 +4,8 @@
 
 The real app (create_app) with a stable signing key: visitors without an account get ``--messages`` a day, then the
 soft sign-up wall; the account calls go to tests/fake_supabase.py (no network, no email: the code is always 123456).
-Test-only routes: POST /__test/clock {"add": 86400} | {"reset": true} moves the quota's clock.
+Test-only routes: POST /__test/clock {"add": 86400} | {"reset": true} moves the quota's clock; POST /__test/grant
+{"email": …} puts an address on Bird local's beta list (with --beta closed).
 """
 
 from __future__ import annotations
@@ -39,11 +40,12 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=9464)
     ap.add_argument("--messages", type=int, default=10)
     ap.add_argument("--agent", type=int, default=2)
+    ap.add_argument("--beta", choices=("open", "closed"), default="open", help="Bird local's closed beta")
     args = ap.parse_args()
     s = Settings(demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=b"e2e-account-key-" * 3,
                  anon_daily_messages=args.messages, anon_daily_agent=args.agent, supabase_url=URL,
                  supabase_secret_key=SECRET, supabase_publishable_key=PUBLISHABLE, user_daily_messages=100,
-                 user_daily_agent=10)  # fmt: skip
+                 user_daily_agent=10, local_beta=args.beta)  # fmt: skip
     app = create_app(s, server_backend=Model())
     fake = FakeSupabase(fixed_code="123456")
     app.state.accounts.auth._client = fake.client()
@@ -58,6 +60,13 @@ def main() -> None:
         return {"offset": offset[0]}
 
     app.add_api_route("/__test/clock", clock, methods=["POST"])
+
+    async def grant(body: dict) -> dict:  # the owner's « select bird_beta_grant(…) », for the spec
+        fake.grant(str(body.get("email") or ""))
+        app.state.local_beta.forget()
+        return {"ok": True}
+
+    app.add_api_route("/__test/grant", grant, methods=["POST"])
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 

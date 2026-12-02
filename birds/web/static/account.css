@@ -296,3 +296,23 @@
     animation: rise 0.2s ease-out;
   }
 }
+
+/* Bird local in closed beta (beta.js): the card of Settings → Modèle, the line of the home screen */
+.beta-card {
+  margin-block-start: 8px;
+}
+.beta-note {
+  margin-block-start: 4px;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.beta-done {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+@media (max-width: 520px) {
+  /* a phone hides Bird local's line for its tile; the closed beta has no tile: its line stays */
+  #local-strip[data-beta] {
+    display: flex;
+  }
+}

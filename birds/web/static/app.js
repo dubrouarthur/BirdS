@@ -3845,6 +3845,7 @@ async function init() {
     localOffered: () => localOffered() && activeMode() !== "local",
     onUseLocal: () => useLocalNow(),
     closeSide: () => isNarrow() && setSidebar(false),
+    refresh: () => loadHealth().then(() => state.health && refreshAll()),
   });
   setHandlers({
     onConfirm: answerConfirm,

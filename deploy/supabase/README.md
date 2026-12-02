@@ -23,6 +23,12 @@ viendront sur cette même base.
   de test dans une transaction, débit, refus au plafond, remboursement, cascade à la suppression) ; conseillers
   Supabase : aucune alerte de sécurité ni de performance hormis l'information « RLS activée sans politique », voulue.
 
+- `migrations/0004_local_beta.sql` (appliquée le 02/12/2026) : la bêta fermée de Bird local (`docs/LOCAL.md`).
+  `bird.beta_access` (liste par e-mail), `bird.beta_requests` (liste d'attente), `bird.local_installs` (une ligne par
+  installation : hash du jeton de relais, révocable) ; fonctions `bird_beta_status`, `bird_beta_request`,
+  `bird_relay_issue`, `bird_relay_check` (serveur), `bird_beta_grant`, `bird_beta_revoke` (administration en SQL) ;
+  `bird_forget` efface aussi la liste d'attente et les installations. Vérifiées en direct, conseillers propres.
+
 ## Comptes : réglages du tableau de bord (à faire par le propriétaire)
 
 Bird envoie et vérifie un **code à 6 chiffres** par e-mail (pas de lien magique), toujours depuis son serveur.

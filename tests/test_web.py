@@ -766,7 +766,8 @@ def test_static_payload_budget():
     # and the official opening card (launch.js, launch-data.js, launch-i18n.js, launch.css: +17 kB raw, 02/12/2026)
     # and free accounts: the soft sign-up wall, the code step, the account panel (account.js, account-data.js,
     # account-i18n.js, account.css: +42 kB raw, 02/12/2026)
-    assert total < 2_070_000, f"static payload is {total} bytes"  # measured 2 066 323 (02/12/2026)
+    # and Bird local's closed beta (beta.js, its strings and rules: +8 kB raw, 02/12/2026)
+    assert total < 2_080_000, f"static payload is {total} bytes"  # measured 2 074 600 (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
