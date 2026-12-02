@@ -1172,8 +1172,10 @@ def create_app(
         mode = resolve_mode(request)
         if body.messages[-1].role != "user":
             raise ApiError(422, "invalid_request", "the last message must come from the user")
-        if len(body.messages) > s.max_messages:
-            raise ApiError(413, "too_many_messages", f"at most {s.max_messages} messages per conversation")
+        if len(body.messages) > s.max_messages or sum(len(m.content) for m in body.messages) > s.max_request_chars:
+            # a long conversation keeps working: the oldest turns go (history.window never showed them to the model
+            # anyway, its summary line stands in), never a « commencez-en une nouvelle » dead end
+            body.messages = keep_tail(body.messages, s.max_messages, s.max_request_chars)
         # earlier user turns come back as the exact text the model received (image transcriptions and attachment
         # notes included), so they may exceed the raw limit by USER_SENT_EXTRA, derived from the code's own caps
         extra = user_sent_extra(s)
@@ -1626,6 +1628,17 @@ def create_app(
 IMAGE_MIN_PIXELS = 200_000  # below this, the live model hallucinated on a real test (400 x 220): refuse
 IMAGE_MIN_SIDE = 300
 IMAGE_MAX_SIDE = 2048  # the browser downsizes to 1568 px; anything larger did not come from our UI
+
+
+def keep_tail(messages: list, most: int, chars: int) -> list:
+    """The latest messages of a conversation within ``most`` messages and ``chars`` characters, starting on a user
+    message (the oldest go first; the last message is always kept, its own size is checked apart)."""
+    out = list(messages[-max(1, most):])
+    while len(out) > 1 and sum(len(m.content) for m in out) > chars:
+        out.pop(0)
+    while len(out) > 1 and out[0].role != "user":
+        out.pop(0)
+    return out
 
 
 def user_sent_extra(s: Settings) -> int:

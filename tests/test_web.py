@@ -430,8 +430,8 @@ def test_request_limits(client):
         return response.status_code, response.json()["detail"]["code"] if response.status_code != 422 else None
 
     msg = {"role": "user", "content": "x"}
-    many = [msg, {"role": "assistant", "content": "y"}] * 30 + [msg]
-    assert code({"messages": many}) == (413, "too_many_messages")
+    many = [msg, {"role": "assistant", "content": "y"}] * 35 + [msg]
+    assert client.post("/api/chat", json={"messages": many}).status_code == 200  # the oldest go, never a 413
     from birds.web.server import user_sent_extra
 
     extra = user_sent_extra(Settings())  # a user turn may come back with its image/attachment notes (exact text sent)

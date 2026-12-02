@@ -141,6 +141,31 @@ def test_the_harness_chips_are_sent_as_suggestions(monkeypatch):
     assert chips and chips[0]["source"] == "harness" and chips[0]["items"][0]["label"] == "Chercher les chiffres"
 
 
+def test_a_conversation_of_seventy_messages_still_gets_an_answer():
+    from birds.harness import FakeClient
+
+    llm = FakeClient(["Voici la suite."])
+    many = []
+    for i in range(35):
+        many += [{"role": "user", "content": f"question {i}"}, {"role": "assistant", "content": f"réponse {i}"}]
+    many.append({"role": "user", "content": "et la suite ?"})
+    events = _post(_server(llm), "", messages=many)
+    assert next(e for e in events if e["type"] == "answer")["content"].startswith("Voici la suite")
+    assert not [e for e in events if e["type"] == "error"]
+    assert "question 0" not in llm.prompts[0] and "et la suite ?" in llm.prompts[0]
+
+
+def test_keep_tail_starts_on_a_user_message_and_fits_the_size():
+    from birds.web.server import ChatBody, keep_tail
+
+    body = ChatBody(messages=[{"role": "user", "content": "a" * 50}, {"role": "assistant", "content": "b" * 50},
+                              {"role": "user", "content": "c" * 50}, {"role": "assistant", "content": "d" * 50},
+                              {"role": "user", "content": "e"}])  # fmt: skip
+    assert [m.content[0] for m in keep_tail(body.messages, 4, 10_000)] == ["c", "d", "e"]
+    assert [m.content[0] for m in keep_tail(body.messages, 60, 120)] == ["c", "d", "e"]
+    assert [m.content[0] for m in keep_tail(body.messages, 60, 10)] == ["e"]
+
+
 class _Cut:
     """A model whose answer stops at the length limit."""
 
