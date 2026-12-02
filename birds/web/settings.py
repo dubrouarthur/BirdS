@@ -157,6 +157,11 @@ class Settings:
     # Auth calls go with the publishable key (BIRD_SUPABASE_PUBLISHABLE_KEY), else with the secret one, from the server
     supabase_publishable_key: str | None = None
     accounts: bool = True
+    # sign-in with Google / Microsoft / Apple (birds/web/sso.py, docs/SSO.md): the providers enabled in Supabase, from
+    # BIRD_SSO_PROVIDERS ("google,azure"); the emailed code (it needs a custom SMTP) stays offered unless
+    # BIRD_AUTH_EMAIL=0, and is off by default once a provider is set (BIRD_AUTH_EMAIL=1 keeps both)
+    sso_providers: tuple[str, ...] = ()
+    auth_email: bool | None = None  # None: on without a provider, off with one
     # Bird local in closed beta (birds/web/local_beta.py): "closed" on the hosted deployment by default
     # (BIRD_LOCAL_BETA=open lifts it), "open" for a Settings built in code; BIRD_LOCAL_BETA_EMAILS bootstraps the list
     local_beta: str = "open"
@@ -364,6 +369,9 @@ class Settings:
             supabase_secret_key=get("BIRD_SUPABASE_SECRET_KEY"),
             supabase_publishable_key=get("BIRD_SUPABASE_PUBLISHABLE_KEY") or None,
             accounts=_flag(get("BIRD_ACCOUNTS"), default=True),
+            sso_providers=tuple(dict.fromkeys(p.strip().lower() for p in (get("BIRD_SSO_PROVIDERS") or "").split(",")
+                                              if p.strip().lower() in ("google", "azure", "apple"))),  # fmt: skip
+            auth_email=_flag(get("BIRD_AUTH_EMAIL"), True) if (get("BIRD_AUTH_EMAIL") or "").strip() else None,
             local_beta=(get("BIRD_LOCAL_BETA") or ("closed" if get("VERCEL") else "open")).strip().lower(),
             local_beta_emails=tuple(
                 e.strip().lower() for e in (get("BIRD_LOCAL_BETA_EMAILS") or "").split(",") if "@" in e

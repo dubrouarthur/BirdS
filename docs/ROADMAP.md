@@ -186,7 +186,7 @@ Un affinage court du modèle actuel, pas un nouvel entraînement complet.
   - **Fait (02/12) : comptes gratuits par code e-mail et mur d'inscription doux** (`docs/QUOTAS.md` § 15) :
     10 messages par jour sans compte, puis « Continuez avec un compte gratuit » (100 messages et 10 missions par
     jour) ; paliers `free` / `pro` dans `bird.profiles` ; `current_user` / `require_user` pour les modules à venir
-    (Bird AI Studio). Reste : SMTP personnalisé, synchronisation des conversations (non promise), abonnement.
+    (Bird AI Studio). Connexion Google / Microsoft sans e-mail (`docs/SSO.md`, 02/12/2026). Reste : SMTP personnalisé (pour le code par e-mail), synchronisation des conversations (non promise), abonnement.
   - **Fait (30/11) : quota quotidien sans compte** (`docs/QUOTAS.md`). Sur le modèle hébergé, un visiteur sans compte a
     un nombre de messages et de missions du Mode Agent par jour (`BIRD_ANON_DAILY_MESSAGES`, 10 depuis le 02/12 ;
     `BIRD_ANON_DAILY_AGENT`, 2 ; 0 = désactivé ; chiffres proposés, au propriétaire de trancher). Compteur sans base :

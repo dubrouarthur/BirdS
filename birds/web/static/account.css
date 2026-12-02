@@ -55,6 +55,80 @@
   color: var(--accent);
 }
 
+/* sign-in with Google / Microsoft (docs/SSO.md): full-width neutral buttons, the provider's own mark at the start,
+   as their brand guidelines allow (white or dark ground, the logo unaltered, « Continuer avec … ») */
+.acct-slot,
+.acct-sso {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.acct-sso-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-block-size: 48px;
+  padding: 0 18px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.acct-sso-btn:hover {
+  background: var(--surface-2);
+  border-color: var(--ink-2);
+}
+.acct-sso-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.acct-sso-btn[aria-busy="true"] {
+  color: var(--ink-2);
+  cursor: progress;
+}
+.acct-sso-glyph {
+  display: inline-flex;
+  flex: none;
+}
+.acct-sso-logo {
+  inline-size: 20px;
+  block-size: 20px;
+}
+.acct-sso-apple {
+  inline-size: 22px;
+  block-size: 22px;
+}
+.acct-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-block: 2px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.acct-or::before,
+.acct-or::after {
+  content: "";
+  flex: 1 1 0;
+  border-block-start: 1px solid var(--line);
+}
+@media (prefers-reduced-motion: reduce) {
+  .acct-sso-btn {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .acct-sso-btn {
+    border-color: ButtonText;
+  }
+}
+
 /* the form: the address, then the code */
 .acct-form {
   display: grid;

@@ -521,6 +521,8 @@ point d'accès personnel n'ont toujours aucun plafond, et aucun mur.
 - Paliers (`bird.profiles.tier`) : `free` (`BIRD_USER_DAILY_MESSAGES` 100, `BIRD_USER_DAILY_AGENT` 10), `pro`
   (`BIRD_PRO_DAILY_MESSAGES` 1000, `BIRD_PRO_DAILY_AGENT` 100). Un palier inconnu compte comme `free`. Passer quelqu'un
   en `pro` : `update bird.profiles set tier = 'pro' where id = '<uuid>';` (effet sous 2 minutes).
+- Connexion sans e-mail : « Continuer avec Google / Microsoft » (`BIRD_SSO_PROVIDERS=google,azure`, `docs/SSO.md`),
+  même session `bird_s`, même compte par adresse vérifiée ; le code par e-mail est alors masqué sauf `BIRD_AUTH_EMAIL=1`.
 - `BIRD_ACCOUNTS=0` coupe les comptes ; ils sont aussi inactifs sans `BIRD_SUPABASE_URL` + `BIRD_SUPABASE_SECRET_KEY`
   ou avec une clé de signature éphémère. `/api/health` → `accounts: true|false`.
 - Pour les autres modules (Bird AI Studio, livrables partagés) : `birds.web.accounts.current_user(request) -> User |

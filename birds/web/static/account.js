@@ -15,6 +15,10 @@ import {
   codeDigits,
   looksLikeEmail,
   resendIn,
+  signInError,
+  signInReturn,
+  signInWays,
+  ssoHref,
   tierKey,
   usageRows,
   wallLine,
@@ -42,14 +46,73 @@ let hooks = {}; // { typed() -> text in the box, send(), localOffered(), onUseLo
 const flow = { step: "email", email: "", code: "", sentAt: 0, busy: false, error: "", note: "" };
 let panelView = "main"; // "main" | "delete"
 let tick = 0;
+let back = null; // the way back from Google / Microsoft (« ?signin=… »), settled once /api/auth/me has answered
+let ssoError = ""; // a calm sentence under the provider buttons
+const DRAFT = "bird.signin.draft"; // the message in the box, kept across the trip to the provider (this tab only)
+
+// the providers' own marks, drawn here as their brand guidelines give them (constants, never model output)
+const LOGOS = {
+  google:
+    '<svg class="acct-sso-logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>',
+  azure:
+    '<svg class="acct-sso-logo" viewBox="0 0 21 21" aria-hidden="true" focusable="false"><rect x="1" y="1" width="9" height="9" fill="#F25022"/><rect x="11" y="1" width="9" height="9" fill="#7FBA00"/><rect x="1" y="11" width="9" height="9" fill="#00A4EF"/><rect x="11" y="11" width="9" height="9" fill="#FFB900"/></svg>',
+  apple:
+    '<svg class="acct-sso-logo acct-sso-apple" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.48.83-.72 0-1.82-.81-3-.79-1.54.02-2.96.9-3.76 2.28-1.6 2.78-.41 6.9 1.15 9.16.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.77-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.4-.92-2.42-3.65zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.01.61-2.66 1.37-.58.67-1.09 1.75-.96 2.79 1.02.08 2.05-.52 2.68-1.27z"/></svg>',
+};
 
 const online = () => !!state.health?.accounts && activeMode() === "server";
 const signedIn = () => online() && !!acc.account;
+const ways = () => signInWays(state.health);
 
 /** Wired once by app.js. */
 export function initAccount(next) {
   hooks = next || {};
   setQuotaExtras({ member: signedIn, render, line, nudge });
+  back = signInReturn(location.search, location.pathname, location.hash);
+  if (back) history.replaceState(history.state, "", back.url); // a reload never replays the message
+}
+
+function keepDraft() {
+  try {
+    const text = hooks.typed?.() || "";
+    if (text) sessionStorage.setItem(DRAFT, text);
+    else sessionStorage.removeItem(DRAFT);
+  } catch {
+    /* storage refused: the message stays in the box only */
+  }
+}
+
+function takeDraft() {
+  try {
+    const text = sessionStorage.getItem(DRAFT) || "";
+    sessionStorage.removeItem(DRAFT);
+    return text;
+  } catch {
+    return "";
+  }
+}
+
+/** Back from the provider: welcome (and the kept message goes), or a calm sentence where the buttons are. */
+function settleReturn() {
+  const was = back;
+  back = null;
+  const draft = takeDraft();
+  const box = $("composer-input");
+  if (draft && box && !box.value.trim()) {
+    box.value = draft;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  if (was.outcome === "ok" && acc.account) {
+    hooks.refresh?.(); // what the server offers this person now (Bird local's closed beta…)
+    toast(t(draft ? "account.welcome.sent" : "account.welcome"), "ok");
+    if (draft) hooks.send?.();
+    return;
+  }
+  ssoError = signInError(was.outcome === "ok" ? "down" : was.outcome);
+  const wall = $("account-wall");
+  if (wall && !wall.hidden) paintForms();
+  else openPanel();
+  announce(t(ssoError));
 }
 
 async function call(path, body) {
@@ -84,6 +147,7 @@ export function loadAccount(force = false) {
     if (acc.account && data?.quota) setQuota(data.quota);
     else renderQuota();
     paintPanel();
+    if (back) settleReturn();
   });
   return loading;
 }
@@ -224,11 +288,55 @@ function form(where) {
   ); // prettier-ignore
 }
 
+/** « Continuer avec Google » / « … Microsoft »: links to Bird's own server, which sends the person on to the
+ *  provider (a top-level navigation: the page itself never talks to Supabase). */
+function ssoButtons(where, providers) {
+  const here = `${location.pathname}${location.search}`;
+  const list = h(
+    "div",
+    { class: "acct-sso", role: "group", "aria-label": t("account.panel.title.anon") },
+    providers.map((p) => {
+      const glyph = h("span", { class: "acct-sso-glyph" });
+      glyph.innerHTML = LOGOS[p] || "";
+      const label = h("span", { class: "acct-sso-label", text: t(`account.sso.${p}`) });
+      return h("a", {
+        class: "acct-sso-btn",
+        id: `acct-sso-${p}-${where}`,
+        href: ssoHref(p, here),
+        "data-provider": p,
+        "aria-describedby": ssoError ? `acct-sso-err-${where}` : null,
+        onclick: (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; // a new tab: nothing to keep
+          keepDraft();
+          ssoError = "";
+          const a = e.currentTarget;
+          a.setAttribute("aria-busy", "true");
+          a.querySelector(".acct-sso-label").textContent = t("account.sso.going");
+        },
+      }, glyph, label); // prettier-ignore
+    }),
+  );
+  const err = ssoError
+    ? h("p", { class: "acct-error", role: "alert", id: `acct-sso-err-${where}`, text: t(ssoError) })
+    : null;
+  return [list, err];
+}
+
+/** What a slot holds: the provider buttons, then the emailed code when this deployment offers it. */
+function signInBlock(where) {
+  const w = ways();
+  if (!w.sso.length) return [form(where)];
+  if (w.email && flow.step === "code") return [form(where)]; // a code on its way: that step only
+  const out = ssoButtons(where, w.sso);
+  if (w.email) out.push(h("p", { class: "acct-or", text: t("account.sso.or") }), form(where));
+  return out;
+}
+
 /** Repaint every form on the page (the card, the panel) from the flow; focus stays where it was. */
 function paintForms() {
   const active = document.activeElement?.id || "";
   for (const slot of document.querySelectorAll(".acct-slot"))
-    slot.replaceChildren(form(slot.dataset.where));
+    slot.replaceChildren(...signInBlock(slot.dataset.where));
   if (active) $(active)?.focus({ preventScroll: true });
   clearInterval(tick);
   if (flow.step === "code" && resendIn(flow.sentAt) > 0)
@@ -244,7 +352,8 @@ function paintForms() {
 
 function focusField() {
   const where = $("account-panel")?.open ? "panel" : "wall";
-  const el = $(flow.step === "code" ? `acct-code-${where}` : `acct-email-${where}`);
+  const first = document.querySelector(`.acct-slot[data-where="${where}"] .acct-sso-btn`);
+  const el = flow.step === "code" ? $(`acct-code-${where}`) : $(`acct-email-${where}`) || first;
   el?.focus({ preventScroll: where === "panel" });
 }
 
@@ -272,6 +381,7 @@ const when = () => {
 function wallCard(scope) {
   const local = !!hooks.localOffered?.();
   const limit = state.quota?.messages?.limit ?? "";
+  const sso = ways().sso.length ? ".sso" : "";
   return [
     h(
       "div",
@@ -281,10 +391,10 @@ function wallCard(scope) {
     ),
     h("p", {
       class: "acct-lead",
-      text: scope === "address" ? t("account.wall.lead.address") : t("account.wall.lead", { n: limit }),
+      text: scope === "address" ? t(`account.wall.lead.address${sso}`) : t(`account.wall.lead${sso}`, { n: limit }),
     }),
     benefitList(),
-    h("div", { class: "acct-slot", "data-where": "wall" }, form("wall")),
+    h("div", { class: "acct-slot", "data-where": "wall" }, signInBlock("wall")),
     h("p", { class: "acct-kept", hidden: true, text: t("account.kept") }),
     h(
       "p",
@@ -292,7 +402,7 @@ function wallCard(scope) {
       h("span", { text: t("account.later", { when: when() }) }),
       (local && button("btn-outline btn-small acct-local", "monitor", t("error.uselocal"), () => hooks.onUseLocal?.(), { "data-act": "use-local" })) || "",
     ), // prettier-ignore
-    h("p", { class: "acct-fine", text: t("account.fine") }),
+    h("p", { class: "acct-fine", text: t(`account.fine${sso}`) }),
   ];
 }
 
@@ -313,7 +423,7 @@ function render(q, scope) {
     $("conversation")?.after(wall);
   }
   if (!wall) return false;
-  const sig = show ? [scope, state.prefs.lang, q.messages?.limit, q.resetAt, JSON.stringify(acc.offer), !!hooks.localOffered?.()].join("|") : ""; // prettier-ignore
+  const sig = show ? [scope, state.prefs.lang, JSON.stringify(ways()), q.messages?.limit, q.resetAt, JSON.stringify(acc.offer), !!hooks.localOffered?.()].join("|") : ""; // prettier-ignore
   if (wall.dataset.sig !== sig) {
     wall.dataset.sig = sig;
     const focused = wall.contains(document.activeElement) ? document.activeElement.id : "";
@@ -494,12 +604,13 @@ function paintPanel() {
   if (!dlg) return;
   let body;
   if (!acc.account) {
+    const sso = ways().sso.length ? ".sso" : "";
     body = [
       head("account.panel.title.anon"),
-      h("p", { class: "acct-lead", text: t("account.panel.lead.anon") }),
+      h("p", { class: "acct-lead", text: t(sso ? "account.panel.lead.sso" : "account.panel.lead.anon") }),
       benefitList(),
-      h("div", { class: "acct-slot", "data-where": "panel" }, form("panel")),
-      h("p", { class: "acct-fine", text: t("account.fine") }),
+      h("div", { class: "acct-slot", "data-where": "panel" }, signInBlock("panel")),
+      h("p", { class: "acct-fine", text: t(`account.fine${sso}`) }),
     ];
   } else if (panelView === "delete") {
     body = [

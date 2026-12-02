@@ -61,6 +61,23 @@ export const ACCOUNT_STRINGS = {
     "account.delete.done": "Votre compte est supprimé.",
     "account.cancel": "Annuler",
     "account.close": "Fermer",
+    "account.sso.google": "Continuer avec Google",
+    "account.sso.azure": "Continuer avec Microsoft",
+    "account.sso.apple": "Continuer avec Apple",
+    "account.sso.or": "ou avec votre adresse e-mail",
+    "account.sso.going": "Ouverture de la connexion…",
+    "account.sso.err.cancelled": "Connexion annulée. Vous pouvez réessayer quand vous voulez.",
+    "account.sso.err.expired": "La connexion a pris un peu trop de temps. Un clic de plus et c'est bon.",
+    "account.sso.err.down": "La connexion est momentanément indisponible. Réessayez dans un instant.",
+    "account.sso.err.unverified":
+      "Ce compte n'a pas confirmé votre adresse e-mail. Essayez avec un autre compte, Google par exemple.",
+    "account.wall.lead.sso":
+      "Vous avez profité des {n} messages offerts sans compte aujourd'hui. En un clic, avec un compte que vous avez déjà, Bird continue tout de suite.",
+    "account.wall.lead.address.sso":
+      "Beaucoup de messages sont partis de votre réseau aujourd'hui. En un clic, avec un compte que vous avez déjà, Bird continue tout de suite.",
+    "account.panel.lead.sso": "En un clic, avec un compte que vous avez déjà : aucun mot de passe de plus.",
+    "account.fine.sso":
+      "Google ou Microsoft confirment seulement votre adresse : Bird ne voit jamais votre mot de passe. Bird garde votre adresse e-mail, votre nom tel que le donne ce compte et le nombre de vos messages du jour, rien d'autre : ni adresse IP, ni conversation. Supprimez votre compte quand vous voulez.",
     "beta.line": "Bird local · bêta fermée",
     "beta.title": "Bird local · bêta fermée",
     "beta.body":
@@ -139,6 +156,23 @@ export const ACCOUNT_STRINGS = {
     "account.delete.done": "Your account is deleted.",
     "account.cancel": "Cancel",
     "account.close": "Close",
+    "account.sso.google": "Continue with Google",
+    "account.sso.azure": "Continue with Microsoft",
+    "account.sso.apple": "Continue with Apple",
+    "account.sso.or": "or with your email address",
+    "account.sso.going": "Opening the sign-in…",
+    "account.sso.err.cancelled": "Sign-in cancelled. You can try again whenever you like.",
+    "account.sso.err.expired": "The sign-in took a little too long. One more click and you are in.",
+    "account.sso.err.down": "Sign-in is unavailable for a moment. Try again shortly.",
+    "account.sso.err.unverified":
+      "This account has not confirmed your email address. Try another account, Google for example.",
+    "account.wall.lead.sso":
+      "You have enjoyed today's {n} messages without an account. In one click, with an account you already have, Bird carries on right away.",
+    "account.wall.lead.address.sso":
+      "Many messages came from your network today. In one click, with an account you already have, Bird carries on right away.",
+    "account.panel.lead.sso": "In one click, with an account you already have: no extra password.",
+    "account.fine.sso":
+      "Google or Microsoft only confirm your address: Bird never sees your password. Bird keeps your email address, your name as that account gives it and the number of your messages for the day, nothing else: no IP address, no conversation. Delete your account whenever you like.",
     "beta.line": "Bird local · closed beta",
     "beta.title": "Bird local · closed beta",
     "beta.body":
