@@ -304,6 +304,7 @@ const ICONS = {
     '<rect x="3.500" y="3" width="13" height="14" rx="1.600"/><path d="M9 14.500h2"/>',
   monitor:
     '<rect x="2.500" y="3.500" width="15" height="10" rx="1.400"/><path d="M7 17h6M10 13.500V17"/>',
+  calendar: '<rect x="3.5" y="4.5" width="13" height="12" rx="2"/><path d="M3.5 8.500h13M7 3v3M13 3v3"/>',
   moon: '<path d="M16 11.600A6.600 6.600 0 0 1 8.400 4a6.600 6.600 0 1 0 7.600 7.600z"/>',
   code: '<path d="M7.500 6L3.500 10l4 4M12.500 6l4 4-4 4"/>',
   tools: '<path d="M10 4v12M4 10h12"/><circle cx="10" cy="10" r="7.200"/>',

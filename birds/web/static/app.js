@@ -37,6 +37,7 @@ import {
   setQuota,
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
+import { launchNow, launchWhenText, renderLaunch, setLaunchHooks } from "./launch.js"; // the official opening
 import { wire as wireRich } from "./richcode.js";
 import {
   editUser,
@@ -1106,6 +1107,7 @@ function renderEmpty() {
   const empty = $("empty");
   const turns = state.conv?.turns || [];
   empty.hidden = turns.length > 0;
+  renderLaunch(); // before the opening, a paused hosted model shows the launch card here (docs/LAUNCH.md)
   syncPlaceholder();
   if (turns.length) return;
   // with a document attached, the actions that apply to it (the same catalogue, filtered), sent as they are
@@ -1713,10 +1715,24 @@ function syncPlaceholder() {
 function syncStatusLine(ms = modelState()) {
   const line = $("model-status");
   if (!line) return;
-  const show = state.view === "chat" && (ms === "waking" || ms === "down");
+  // the launch card already says it all on an empty chat: no second line under it
+  const card = launchNow() && !(state.conv?.turns || []).length;
+  const show = state.view === "chat" && (ms === "waking" || ms === "down") && !card;
   line.hidden = !show;
   if (!show) return line.replaceChildren();
   line.className = `model-status is-${ms === "down" ? "asleep" : "waking"}`;
+  if (launchNow()) {
+    // before the opening the pause is the launch: its date, and Bird local where offered
+    line.replaceChildren(
+      h("span", { class: "model-status-dot", "aria-hidden": "true" }),
+      h("span", { text: t("launch.status", { when: launchWhenText() }) }),
+      (localOffered() &&
+        activeMode() !== "local" &&
+        h("button", { class: "link", type: "button", text: t("error.uselocal"), onclick: () => useLocalNow() })) ||
+        "",
+    );
+    return;
+  }
   line.replaceChildren(
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
     h("span", { text: t(ms === "down" ? "status.down" : "status.waking") }),
@@ -3805,6 +3821,15 @@ async function init() {
     () => lazy.mods.canvas?.close(),
   );
   installRouting(); // Bird local: in its mode, the page's /api/ calls go to the user's machine
+  setLaunchHooks({
+    localOffered: () => localOffered() && activeMode() !== "local",
+    onUseLocal: () => useLocalNow(),
+    onHealth: (health) => {
+      state.health = health;
+      if (health.model_state === "ready") state.modelTrouble = null;
+      refreshAll();
+    },
+  });
   setQuotaHandlers({
     localOffered: () => localOffered() && activeMode() !== "local",
     onUseLocal: () => useLocalNow(),

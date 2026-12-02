@@ -752,7 +752,8 @@ def test_static_payload_budget():
     # (Bird local's pairing, folder chooser and « Mode sécurisé · en préparation » wording, above, merged in: +20 kB)
     # and the working days between two dates (the calendar card's range, its two month grids: +4.3 kB raw)
     # and the meeting slot as an .ics file with the asked day on the clock card (widgets.js, i18n.js: +3 kB raw)
-    assert total < 2_009_935, f"static payload is {total} bytes"  # measured 2 006 935 (30/11/2026)
+    # and the official opening card (launch.js, launch-data.js, launch-i18n.js, launch.css: +17 kB raw, 02/12/2026)
+    assert total < 2_027_500, f"static payload is {total} bytes"  # measured 2 024 068 (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -779,6 +780,9 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # Bird local too (local-i18n.js, merged at load; parity in tests/js/local.test.mjs)
     lc = (STATIC_DIR / "local-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(local\.[\w.]+)":', lc, re.M))
+    # the official opening too (launch-i18n.js, merged at load; parity in tests/js/launch.test.mjs)
+    la = (STATIC_DIR / "launch-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"(launch\.[\w.]+)":', la, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
                  "conversation.js", "answers.js"]:

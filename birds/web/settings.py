@@ -140,6 +140,12 @@ class Settings:
     quota_store_token: str | None = field(default=None, repr=False)
     supabase_url: str | None = None  # Bird's own database (Supabase, Paris): BIRD_SUPABASE_URL
     supabase_secret_key: str | None = field(default=None, repr=False)  # server only: BIRD_SUPABASE_SECRET_KEY
+    # the official opening (epoch seconds): until then, a hosted model that is down shows the launch card in the chat
+    # instead of « Bird fait une pause » (BIRD_LAUNCH_AT, ISO 8601; « off »: none). A Settings built in code has none
+    launch_at: float | None = None
+    # the card stops being shown from this instant (BIRD_LAUNCH_HIDE_AT; default: 14 December 2026, midnight in
+    # Paris, the owner's choice), whatever the model's state; never later than the opening itself
+    launch_hide_at: float | None = None
     image_ttl: float = 7 * 86400.0  # how long a signed web image URL stays valid (conversations reloaded later)
     max_messages: int = 60
     max_message_chars: int = 24_000
@@ -320,6 +326,8 @@ class Settings:
             quota_store_token=store_token,
             supabase_url=(get("BIRD_SUPABASE_URL") or "").rstrip("/") or None,
             supabase_secret_key=get("BIRD_SUPABASE_SECRET_KEY"),
+            launch_at=_launch(get("BIRD_LAUNCH_AT")),
+            launch_hide_at=_launch(get("BIRD_LAUNCH_HIDE_AT") or DEFAULT_LAUNCH_HIDE),
             image_ttl=_num(get("BIRD_IMAGE_TTL"), 7 * 86400.0, float, 60.0),
             max_seconds=_num(get("BIRD_MAX_SECONDS"), 240.0, float, 5.0),
             signing_secret=key,
@@ -342,6 +350,24 @@ class Settings:
             trusted_proxies=_proxies(get("BIRD_TRUSTED_PROXIES"), bool(get("VERCEL"))),
             local_bird_port=_local_port(get("BIRD_LOCAL_BIRD_PORT")),
         )
+
+
+DEFAULT_LAUNCH = "2026-12-15T19:00:00+01:00"  # Bird's official opening: Tuesday 15 December 2026, 7 pm in Paris
+DEFAULT_LAUNCH_HIDE = "2026-12-14T00:00:00+01:00"  # the card is withdrawn from 14 December, midnight in Paris
+
+
+def _launch(value: str | None) -> float | None:
+    """BIRD_LAUNCH_AT: an ISO 8601 instant with its offset (default: the official opening); « off » or garbage: none."""
+    from datetime import datetime
+
+    raw = (value or DEFAULT_LAUNCH).strip()
+    if raw.lower() in ("off", "0", "none", "no"):
+        return None
+    try:
+        when = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return when.timestamp() if when.tzinfo is not None else None
 
 
 def _zone(value: str | None) -> str:

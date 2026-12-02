@@ -29,6 +29,7 @@ import { deckPreview, docPreview, sheetPreview } from "./previews.js";
 import { modelDownCard, unreachableCard } from "./local.js";
 import { MODEL_DOWN } from "./local-data.js";
 import { CONFIG_ERRORS, errorText } from "./errors.js";
+import { launchAt, launchWhen } from "./launch-data.js"; // the official opening (docs/LAUNCH.md)
 import * as lazy from "./lazy.js"; // canvas, widgets, charts, editor: loaded on first need (SYS-03)
 import { renderAgents, renderChecks } from "./agents.js";
 import { footprintAnswer } from "./footprint.js";
@@ -1422,11 +1423,18 @@ function renderError(turn, isLast) {
   // the model asleep or paused is not the user's doing: a calm card (moon, no red), honest words (no delay promised)
   // and a way out: the demo, or « Me prévenir » (a quiet check every 30 s, then the message goes on its own)
   const down = code === "endpoint_down";
-  const calm = code === "waking" || down;
   const hosted = turn.mode === "server";
+  // before the official opening, the hosted model paused or out of reach IS the launch: its date, not « une pause »
+  const launch =
+    hosted && (down || code === "unreachable") && launchAt(state.health) > 0
+      ? launchWhen(launchAt(state.health), state.prefs.lang === "en" ? "en" : "fr")
+      : "";
+  const calm = code === "waking" || down || !!launch;
   const config = CONFIG_ERRORS.has(code);
   const http = /^http_(\d+)$/.exec(code);
-  const text = down
+  const text = launch
+    ? t("launch.error")
+    : down
     ? t("error.pause")
     : http
       ? Number(http[1]) >= 502 && Number(http[1]) <= 504
@@ -1438,7 +1446,7 @@ function renderError(turn, isLast) {
   // the server's own sentence (often English, for an administrator) is only a technical detail; for the hosted
   // model, where the visitor can do nothing about it, it is not shown at all
   const raw =
-    down && turn.mode !== "user" // only one's own server's administrator can act on its sentence
+    (down || launch) && turn.mode !== "user" // only one's own server's administrator can act on its sentence
       ? ""
       : [turn.error.detail, turn.error.message !== text ? turn.error.message : ""].filter(Boolean).join("\n");
   const done = turn.steps.filter((s) => s.status === "done").length;
@@ -1470,7 +1478,15 @@ function renderError(turn, isLast) {
     h(
       "div",
       { class: "notice-text" },
-      h("strong", { text: down ? t("error.pause.title") : calm ? t("error.waking.title") : t("turn.error") }),
+      h("strong", {
+        text: launch
+          ? t("launch.error.title", { when: launch })
+          : down
+            ? t("error.pause.title")
+            : calm
+              ? t("error.waking.title")
+              : t("turn.error"),
+      }),
       h("p", { text }),
       before,
       waiting && h("p", { class: "notice-wait", text: t("error.notify.on") }),
