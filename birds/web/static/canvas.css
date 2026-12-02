@@ -3472,12 +3472,16 @@ ol.cv-list > li::before {
   .cv-slide-wrap > .cv-block-tools.is-more > :not(.cv-btools-more) {
     display: inline-flex;
   }
+  /* a light glass chip over the slide's corner: the 44 px target stays, the slide stays readable under it */
   .cv-btools-more {
     display: inline-flex;
     order: 1;
-    border: 1px solid var(--line);
+    border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
     border-radius: 50%;
-    background: var(--surface);
+    background: color-mix(in srgb, var(--surface) 72%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
   }
 }
 /* touch screens: every target of the canvas is 44 px; a theme swatch keeps its 26 px disc, its hit area grows */

@@ -3541,7 +3541,10 @@ function previewPane(a, doc, lang, files, open) {
         class: "cv-offline",
         role: "note",
         "data-k": "offline-note",
-        text: t("cv.ext.note", { libs: b.external.map((x) => x.name).join(", ") }),
+        text: t("cv.ext.note", {
+          libs: b.external.map((x) => x.name).join(", "),
+          them: t(b.external.length > 1 ? "cv.ext.many" : "cv.ext.one"),
+        }),
       }),
     h("p", {
       class: "cv-muted cv-sandbox",
