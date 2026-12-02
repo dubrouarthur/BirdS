@@ -5,5 +5,10 @@
       "maxDuration": 300,
       "excludeFiles": "{tests/**,docs/**,scripts/**,jobs/**,out/**,bench/**,dist/**,birds/synth/**,site/screenshots/**,site/COPY.md,**/__pycache__/**}"
     }
+  },
+  "git": {
+    "deploymentEnabled": {
+      "claude/loving-keller-wv69g2": false
+    }
   }
 }
