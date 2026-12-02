@@ -105,12 +105,13 @@ test("the game: hit boxes, a smokestack ends the run, a leaf adds five points, a
   assert.equal(g.things.length, 0);
   assert.ok(g.score >= 5);
   g.things = [{ kind: "stack", x: G.BIRD.x + 4, y: 0, w: 18, h: 40 }];
-  G.step(g, 1 / 60);
+  G.step(g, 1 / 60, 10_000);
   assert.equal(g.state, "over");
+  assert.equal(g.overAt, 10_000);
   const t = g.t;
-  G.step(g, 1 / 60);
+  G.step(g, 1 / 60, 10_016);
   assert.equal(g.t, t, "a fallen Bird waits");
-  G.flap(g); // play again: a fresh run
+  G.flap(g, 10_000 + G.OVER_GRACE_MS); // play again: a fresh run
   assert.equal(g.state, "run");
   assert.equal(g.score, 0);
   assert.deepEqual(g.things, []);
@@ -162,4 +163,111 @@ test("FR first, EN parity, honest words (energy, no traffic claimed), no apology
       assert.doesNotMatch(v, /trafic|traffic|désolé|sorry|GPU|Hugging/i, v);
       assert.doesNotMatch(v, /endpoint/i, v);
     }
+});
+
+test("the first seconds are for learning: no obstacle within reach, a single first flap survives 2 s", () => {
+  for (const width of [240, 430, 600, 1000])
+    for (const seed of [1, 2, 3, 7, 42, 99, 1234]) {
+      const g = G.scene(G.newGame(width, seed));
+      assert.ok(g.things.every((x) => x.kind === "leaf"), "only leaves before the first flap");
+      G.flap(g, 0);
+      let firstObstacle = null;
+      for (let i = 0; i < 60 * 3; i++) {
+        G.step(g, 1 / 60, i * 16);
+        if (firstObstacle == null && g.things.some((x) => x.kind !== "leaf")) firstObstacle = g.t;
+        if (g.t <= 2) assert.equal(g.state, "run", `alive at ${g.t.toFixed(2)} s (width ${width}, seed ${seed})`);
+      }
+      assert.ok(firstObstacle == null || firstObstacle >= G.FIRST_SPAWN_S - 0.05, `first obstacle at ${firstObstacle}`);
+    }
+});
+
+test("a flap right after a fall is ignored (the same press), a later one starts again", () => {
+  const g = G.newGame(600, 5);
+  G.flap(g, 0);
+  g.y = 0;
+  g.vy = 0;
+  g.things = [{ kind: "stack", x: G.BIRD.x + 4, y: 0, w: 18, h: 40 }];
+  G.step(g, 1 / 60, 5000);
+  assert.equal(g.state, "over");
+  G.flap(g, 5000 + 120);
+  assert.equal(g.state, "over", "120 ms later: still the fall");
+  G.flap(g, 5000 + G.OVER_GRACE_MS - 1);
+  assert.equal(g.state, "over");
+  G.flap(g, 5000 + G.OVER_GRACE_MS);
+  assert.equal(g.state, "run");
+  assert.equal(G.OVER_GRACE_MS, 400);
+});
+
+test("the wings beat in two frames, Bird bobs as it runs, the fall shakes then fades (still with reduced motion)", () => {
+  const g = G.newGame(600, 1);
+  assert.equal(G.wingFrame(g), 0, "at rest: wings up");
+  assert.equal(G.bob(g), 0);
+  G.flap(g, 0);
+  const frames = new Set();
+  for (let i = 0; i < 12; i++) {
+    G.step(g, 1 / 60, i * 16);
+    if (g.vy > 0) frames.add(G.wingFrame(g));
+  }
+  assert.deepEqual([...frames].sort(), [0, 1], "both frames while climbing");
+  g.y = 0;
+  g.vy = 0;
+  const bobs = [0.01, 0.05, 0.09, 0.13].map((t) => G.bob({ ...g, t }));
+  assert.ok(bobs.some((b) => b > 0.5) && bobs.every((b) => b >= 0 && b <= 1.6), "a small bob on the ground");
+  const a = G.crash(40);
+  assert.ok(a.dx !== 0 && a.alpha < 1 && a.alpha > 0.55, "a shake while it fades");
+  assert.deepEqual(G.crash(400), { dx: 0, alpha: 0.55 }, "then a still, faded scene");
+  assert.deepEqual(G.crash(40, true), { dx: 0, alpha: 0.55 }, "reduced motion: no shake");
+});
+
+test("the record is kept the moment a run beats it, so a sheet closed mid-run never loses it", () => {
+  let stored = 12;
+  const writes = [];
+  const k = D.bestKeeper(() => stored, (n) => writes.push((stored = n)));
+  k.start();
+  for (const n of [3, 8, 12]) k.score(n);
+  assert.deepEqual(writes, [], "not beaten yet");
+  k.score(13); // mid-run: written now, before any fall (« Prêt », « Fermer » or Échap may close the sheet next)
+  assert.equal(stored, 13);
+  k.score(20);
+  assert.equal(stored, 20);
+  assert.equal(k.over(20), true, "a new record over the earlier 12");
+  k.start();
+  assert.equal(k.over(5), false);
+  assert.equal(stored, 20);
+  // the very first score is a score, not « a new record »
+  let none = 0;
+  const first = D.bestKeeper(() => none, (n) => (none = n));
+  first.start();
+  assert.equal(first.over(4), false);
+  assert.equal(none, 4);
+  // a private window: storage that throws is the caller's business (waking.js catches), the keeper still counts
+  const broken = D.bestKeeper(() => "x", () => {});
+  assert.equal(broken.best, 0);
+  assert.equal(broken.score(3), 3);
+});
+
+test("health while the sheet is open: ready says « Prêt », down closes it for the paused card, the rest waits", () => {
+  assert.equal(D.wakeHealth({ model_state: "ready" }), "ready");
+  assert.equal(D.wakeHealth({ model_state: "down" }), "close");
+  for (const ms of ["waking", "probing", undefined]) assert.equal(D.wakeHealth({ model_state: ms }), "wait");
+  assert.equal(D.wakeHealth(null), "wait");
+  assert.equal(D.WAKE_FIRST_POLL_MS, 1000);
+  // the server's first sighting of the start: the bar counts from it, within sane bounds
+  const now = 1_800_000_000_000;
+  assert.equal(D.wakeSince({ waking_since: now / 1000 - 40 }, now), now - 40_000);
+  assert.equal(D.wakeSince({ waking_since: now / 1000 + 30 }, now), now, "never in the future");
+  assert.equal(D.wakeSince({ waking_since: now / 1000 - 7200 }, now), 0, "stale: ignored");
+  assert.equal(D.wakeSince({ waking_since: null }, now), 0);
+  assert.equal(D.wakeSince({}, now), 0);
+});
+
+test("the « visit » sheet never claims the composer can be reached behind it; touch has its own hint", () => {
+  assert.equal(
+    WAKING_STRINGS.fr["wake.write"],
+    "Fermez cette fenêtre pour écrire votre message : il partira dès que Bird est prêt.",
+  );
+  assert.doesNotMatch(WAKING_STRINGS.fr["wake.write"], /déjà écrire/);
+  assert.doesNotMatch(WAKING_STRINGS.en["wake.write"], /already write/);
+  assert.match(WAKING_STRINGS.fr["wake.game.hint.touch"], /^Touchez pour battre des ailes/);
+  assert.match(WAKING_STRINGS.en["wake.game.hint.touch"], /^Tap/);
 });

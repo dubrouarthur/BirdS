@@ -3,12 +3,23 @@
 // one is starting for them), shows a loading bar (elapsed time against a typical start, never full before the model
 // answers) and offers a little game in Bird's colours (waking-game.js, loaded when the sheet first opens). The
 // person can close it at any time: the message stays kept and goes on its own once the model answers (app.js).
-// While it is open the health is asked every 5 s; « Prêt » then closes it. Logic: waking-data.js; strings:
+// While it is open the health is asked after 1 s, then every 5 s (the only poller then: app.js's « Me prévenir »
+// waits on it); « Prêt » then closes it, a model gone « down » closes it for the page's paused or opening card. Logic: waking-data.js; strings:
 // waking-i18n.js; styles: waking.css (loaded with the sheet). Never shown in the demo, Bird local or « Mon endpoint ».
 
 import { announce, button, h, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
-import { READY_CLOSE_MS, WAKE_POLL_MS, WAKE_TYPICAL_S, wakeBar, wakeReduce } from "./waking-data.js";
+import {
+  READY_CLOSE_MS,
+  WAKE_FIRST_POLL_MS,
+  WAKE_POLL_MS,
+  WAKE_TYPICAL_S,
+  bestKeeper,
+  wakeBar,
+  wakeHealth,
+  wakeReduce,
+  wakeSince,
+} from "./waking-data.js";
 import { WAKING_STRINGS } from "./waking-i18n.js";
 
 for (const [lang, strings] of Object.entries(WAKING_STRINGS)) Object.assign(STRINGS[lang], strings);
@@ -25,6 +36,9 @@ let poll = 0;
 let shutTimer = 0;
 let autoClosing = false;
 let opening = null;
+let gen = 0; // each opening's number: a slower, older one never builds a second sheet
+let finalScore = null; // the run's score when « Prêt » came mid-game, said beside it
+let keeper = null; // the record (waking-data.js bestKeeper), saved the moment a run beats it
 
 export function setWakingHooks(next) {
   hooks = next || {};
@@ -36,6 +50,8 @@ export const wakingShown = () => S.phase !== "closed";
 export const wakingFor = (key) => key != null && (S.key === key || S.dismissed === key);
 
 const reduced = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const coarse = () => !!window.matchMedia?.("(pointer: coarse)").matches; // a phone or a tablet: « Touchez »
+const hintKey = () => (reduced() ? "wake.game.reduced" : coarse() ? "wake.game.hint.touch" : "wake.game.hint");
 
 function readBest() {
   try {
@@ -87,7 +103,7 @@ function mark() {
 }
 
 function scoreText(score = 0) {
-  return `${t("wake.game.score", { n: score })} · ${t("wake.game.best", { n: readBest() })}`;
+  return `${t("wake.game.score", { n: score })} · ${t("wake.game.best", { n: keeper ? keeper.best : readBest() })}`;
 }
 
 function build() {
@@ -111,7 +127,7 @@ function build() {
     "aria-describedby": "wk-hint",
   });
   const score = h("span", { class: "wk-score num", text: scoreText(0) });
-  const hint = h("p", { id: "wk-hint", class: "wk-hint", text: t(reduced() ? "wake.game.reduced" : "wake.game.hint") });
+  const hint = h("p", { id: "wk-hint", class: "wk-hint", text: t(hintKey()) });
   const live = h("p", { class: "sr-only", "aria-live": "polite" });
   const start = reduced()
     ? button("btn-outline btn-small", "spark", t("wake.game.start"), () => play(), { "data-act": "wake-play" })
@@ -123,7 +139,6 @@ function build() {
     text: t("wake.close"),
     "aria-label": t("wake.close.aria"),
     "data-act": "wake-close",
-    onclick: () => dialog?.close(),
   });
   const title = h("h2", { id: "wk-title", class: "wk-title", text: t("wake.title") });
   const d = h("dialog", { class: "wk-sheet", "aria-labelledby": "wk-title", "aria-describedby": "wk-lead" },
@@ -136,6 +151,7 @@ function build() {
       canvas, h("div", { class: "wk-game-foot" }, hint, start), live),
     queued,
     h("div", { class: "wk-acts" }, close));  // prettier-ignore
+  close.addEventListener("click", () => d.close()); // its own sheet, never a newer one
   d.addEventListener("keydown", (e) => {
     const k = e.key;
     if (k !== " " && k !== "ArrowUp" && !(k === "Enter" && e.target === canvas)) return;
@@ -149,7 +165,7 @@ function build() {
     canvas.focus({ preventScroll: true });
     play();
   });
-  d.addEventListener("close", onClose);
+  d.addEventListener("close", () => onClose(d));
   ui = { fill, bar, secs, note, label, canvas, score, hint, live, queued, title, close };
   return d;
 }
@@ -162,7 +178,11 @@ function paint() {
   ui.fill.style.transform = `scaleX(${b.pct / 100})`;
   ui.bar.setAttribute("aria-valuenow", String(b.pct));
   ui.bar.setAttribute("aria-valuetext", ready ? t("wake.ready") : `${b.pct} %`);
-  ui.secs.textContent = ready ? "" : t("wake.bar.s", { s: b.seconds });
+  ui.secs.textContent = ready
+    ? finalScore != null
+      ? t("wake.ready.score", { n: finalScore })
+      : ""
+    : t("wake.bar.s", { s: b.seconds });
   ui.label.textContent = ready ? t("wake.ready") : t("wake.bar");
   ui.note.textContent = ready ? t("wake.ready.long") : t(b.over ? "wake.over" : "wake.usual");
   ui.queued.textContent = ready ? (S.queued ? t("wake.sent") : "") : t(S.queued ? "wake.queued" : "wake.write");
@@ -171,17 +191,23 @@ function paint() {
 
 async function loadGame() {
   if (game || !ui) return;
+  const mine = ui;
   try {
     const { mountGame } = await import("./waking-game.js");
-    if (!ui || game) return;
+    if (ui !== mine || game) return; // closed (or another sheet) meanwhile
+    keeper = keeper || bestKeeper(readBest, writeBest);
     game = mountGame(ui.canvas, {
       reduced: reduced(),
-      onScore: (n) => (ui.score.textContent = scoreText(n)),
+      label: t("wake.game.hit"),
+      onScore: (n) => {
+        keeper.score(n); // the record is kept at once: closing mid-run never loses it
+        if (ui) ui.score.textContent = scoreText(n);
+      },
       onOver: (n) => {
-        const best = readBest();
-        if (n > best) writeBest(n);
+        const record = keeper.over(n);
+        if (!ui) return;
         ui.score.textContent = scoreText(n);
-        const said = n > best && best > 0 ? t("wake.game.record", { n }) : t("wake.game.over", { n });
+        const said = record ? t("wake.game.record", { n }) : t(coarse() ? "wake.game.over.touch" : "wake.game.over", { n });
         ui.live.textContent = said;
         ui.hint.textContent = said; // seen too, under the scene
         ui.hint.classList.add("wk-is-over");
@@ -194,12 +220,15 @@ async function loadGame() {
 
 /** Space, ↑, a click, a tap or « Jouer »: flap (start, or start again after a fall). */
 function play() {
-  if (!game || !ui) return;
-  if (game.game.state === "over") {
-    ui.hint.textContent = t("wake.game.hint");
+  if (!game || !ui || S.phase !== "open") return;
+  const before = game.game.state;
+  if (!game.flap()) return; // a press just after a fall: the same press, not « play again »
+  if (before === "run") return;
+  keeper?.start();
+  if (before === "over") {
+    ui.hint.textContent = t(hintKey());
     ui.hint.classList.remove("wk-is-over");
   }
-  game.flap();
 }
 
 async function askHealth() {
@@ -209,11 +238,22 @@ async function askHealth() {
     const r = await fetch("/api/health", { cache: "no-store" });
     const health = await r.json();
     if (S.phase !== "open") return;
-    if (health?.model_state === "ready") {
+    const act = wakeHealth(health);
+    if (act === "ready") {
       hooks.onHealth?.(health);
       return wakingReady();
     }
-    if (health?.model_state && health.model_state !== "waking") hooks.onHealth?.(health);
+    if (act === "close") {
+      // paused or in error, not starting: the page's paused or opening card says it, the sheet goes
+      hooks.onHealth?.(health);
+      return closeWaking();
+    }
+    const since = wakeSince(health);
+    if (since && since < S.since) {
+      firstSeen = since; // the server saw this start earlier (a reload, another tab): the bar counts from there
+      S = { ...S, since };
+      paint();
+    }
   } catch {
     /* the next check */
   }
@@ -225,24 +265,32 @@ async function askHealth() {
  * model), `queued` says a message waits. A sheet the person closed stays closed for that same wait.
  */
 export async function openWaking({ key = "visit", queued = false } = {}) {
-  firstSeen = firstSeen || Date.now();
+  const server = wakeSince(state.health); // the server's first sighting of this start, when it says it
+  firstSeen = Math.min(firstSeen || Date.now(), server || Date.now());
   const before = S;
   S = wakeReduce(S, { type: "open", key, queued, since: firstSeen, at: Date.now() });
   if (S === before && S.phase === "closed") return; // closed by the person for this wait
   if (before.phase !== "closed") return paint();
   clearTimeout(shutTimer);
+  finalScore = null;
+  const mine = ++gen;
   opening = (async () => {
     await sheet();
-    if (S.phase === "closed") return;
+    // a newer opening, a close meanwhile, or a sheet already there: this one builds nothing
+    if (mine !== gen || S.phase === "closed" || dialog) return;
     dialog = build();
     dialog.returnTo = document.activeElement;
     document.body.append(dialog);
     paint();
     dialog.showModal();
+    // the scene takes the focus (Space plays at once) without a ring: the ring is for a keyboard that comes back to it
+    ui.canvas.classList.add("wk-quiet");
+    ui.canvas.addEventListener("blur", () => ui?.canvas.classList.remove("wk-quiet"), { once: true });
     ui.canvas.focus({ preventScroll: true });
     clearInterval(tick);
     tick = setInterval(paint, 500);
-    poll = setTimeout(askHealth, WAKE_POLL_MS);
+    clearTimeout(poll);
+    poll = setTimeout(askHealth, WAKE_FIRST_POLL_MS);
     await loadGame();
   })();
   return opening;
@@ -257,17 +305,24 @@ export function wakingReady() {
   }
   S = wakeReduce(S, { type: "ready", at: Date.now() });
   clearTimeout(poll);
+  // « Prêt » mid-run: the run stops here, its score is kept (record included) and said beside « Prêt »
+  const g = game?.game;
+  if (g && g.state !== "idle") {
+    finalScore = g.score;
+    keeper?.score(g.score);
+  }
   paint();
   announce(t(S.queued ? "wake.sent" : "wake.ready.long"));
   game?.pause();
   hooks.onReady?.();
   clearTimeout(shutTimer);
-  shutTimer = setTimeout(() => closeWaking(), READY_CLOSE_MS);
+  shutTimer = setTimeout(() => closeWaking(), READY_CLOSE_MS + (finalScore != null ? 1200 : 0)); // time to read it
 }
 
 /** Close without counting it as the person's choice (the model answered, or the wait ended another way). */
 export function closeWaking() {
   if (!dialog) {
+    gen += 1; // an opening still loading its styles builds nothing
     S = wakeReduce(S, { type: "close", user: false });
     return;
   }
@@ -275,15 +330,16 @@ export function closeWaking() {
   dialog.close();
 }
 
-function onClose() {
-  const d = dialog;
+function onClose(d) {
+  if (d !== dialog) return d.remove(); // an older sheet: nothing of the current one changes
   S = wakeReduce(S, { type: "close", user: !autoClosing });
   autoClosing = false;
   clearInterval(tick);
   clearTimeout(poll);
   clearTimeout(shutTimer);
-  game?.destroy();
+  game?.destroy(); // its record is already kept (bestKeeper)
   game = null;
+  finalScore = null;
   ui = null;
   dialog = null;
   const back = d?.returnTo;

@@ -27,9 +27,9 @@ def keys(obj) -> set[str]:
 
 @pytest.fixture(autouse=True)
 def fresh_state():
-    ep._STATE.update(at=-1e9, value="ready", running=False)
+    ep._STATE.update(at=-1e9, value="ready", running=False, since=None)
     yield
-    ep._STATE.update(at=-1e9, value="ready", running=False)
+    ep._STATE.update(at=-1e9, value="ready", running=False, since=None)
 
 
 def test_public_health_holds_no_infrastructure_key():
@@ -130,7 +130,7 @@ def test_unreachable_is_down_only_after_the_retries():
     assert c.status() == "down"
 
 
-def test_a_cold_health_still_probing_reads_waking_never_down(monkeypatch):
+def test_a_cold_health_still_probing_reads_probing_never_down(monkeypatch):
     import threading
 
     monkeypatch.setattr(ep, "MODEL_STATE_WAIT_S", 0.05)
@@ -142,7 +142,8 @@ def test_a_cold_health_still_probing_reads_waking_never_down(monkeypatch):
             gate.wait(2)
             return "ready"
 
-    assert ep.model_state(Slow()) == "waking"  # the probe has not finished: starting, not paused
+    # the probe has not finished: unknown (no sheet, no opening card on a guess), never paused
+    assert ep.model_state(Slow()) == "probing"
     gate.set()
     for _ in range(200):
         if not ep._STATE["running"]:
@@ -157,7 +158,7 @@ def test_a_probe_that_breaks_never_reads_down():
             raise RuntimeError("bug")
 
     ep._STATE.update(at=-1e9, value=None, running=False)
-    assert ep.model_state(Broken()) == "waking"
+    assert ep.model_state(Broken()) == "probing"
     ep._STATE.update(at=-1e9, value="ready", running=False)
     assert ep.model_state(Broken()) == "ready"  # the last known state stays
 
@@ -174,3 +175,61 @@ def test_a_waking_model_is_asked_again_sooner(monkeypatch):
     assert ep.model_state(Llm()) == "waking" and len(calls) == 1  # cached
     ep._STATE["at"] -= ep.MODEL_STATE_WAKING_TTL_S  # 8 s later, not 30
     assert ep.model_state(Llm()) == "waking" and len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [httpx.ConnectTimeout, httpx.PoolTimeout, httpx.WriteTimeout, httpx.ConnectError],
+)
+def test_a_timeout_before_the_request_is_a_failed_connection_not_a_start(exc):
+    """Only a read that times out (connected, the proxy holds the call while the replica boots) means « waking »."""
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        raise exc("no connection", request=req)
+
+    c = CompletionsClient("https://x.example/v1", "m", transport=httpx.MockTransport(handler), sleep=lambda s: None)
+    assert c.status() == "down" and len(calls) == 2  # tried again, then down
+
+    calls.clear()
+
+    def once(req):
+        calls.append(1)
+        if len(calls) == 1:
+            raise exc("blip", request=req)
+        return httpx.Response(200, text='{"data": []}')
+
+    c = CompletionsClient("https://x.example/v1", "m", transport=httpx.MockTransport(once), sleep=lambda s: None)
+    assert c.status() == "ready" and len(calls) == 2
+
+
+def test_waking_since_marks_the_first_sighting_of_a_start(monkeypatch):
+    clock = [1_000_000.0]
+    monkeypatch.setattr(ep.time, "time", lambda: clock[0])
+    assert ep.waking_since() is None
+    ep.note_model_state("waking")
+    assert ep.waking_since() == 1_000_000
+    clock[0] += 40
+    ep.note_model_state("waking")  # the same start, seen again: it keeps its first sighting
+    assert ep.waking_since() == 1_000_000
+    ep.note_model_state("ready")
+    assert ep.waking_since() is None
+    ep.note_model_state("waking")  # a new start
+    assert ep.waking_since() == 1_000_040
+    ep.note_model_state("down")
+    assert ep.waking_since() is None
+
+
+def test_public_health_says_since_when_the_hosted_model_starts(monkeypatch):
+    from birds.web import server as srv
+
+    s = Settings.from_env({"BIRD_SIGNING_SECRET": "s", "BIRD_BASE_URL": "http://127.0.0.1:9/v1"})  # a hosted model
+    s.rate_limit = 0
+    app = create_app(s)
+    monkeypatch.setattr(srv.ep, "model_state", lambda llm: "waking")
+    ep.note_model_state("waking")
+    h = TestClient(app).get("/api/health").json()
+    assert h["model_state"] == "waking" and isinstance(h["waking_since"], int)
+    monkeypatch.setattr(srv.ep, "model_state", lambda llm: "ready")
+    assert TestClient(app).get("/api/health").json()["waking_since"] is None

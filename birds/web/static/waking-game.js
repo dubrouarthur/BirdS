@@ -13,6 +13,8 @@ export const AIR_FLAPS = 2; // one from the ground, one more in the air
 export const SPEED0 = 230;
 export const SPEED_MAX = 470;
 export const RAMP = 3.5; // units per second gained each second: gentle
+export const FIRST_SPAWN_S = 2.5; // the first obstacle appears after this long: the first seconds are for learning
+export const OVER_GRACE_MS = 400; // a flap this soon after a fall is the same press, not « play again »
 const CEIL = H - GROUND - BIRD.h - 4;
 const SLACK = 5; // hit boxes are forgiving
 
@@ -31,15 +33,26 @@ export function rng(seed = 1) {
 export function newGame(width = 600, seed = Date.now(), slow = 1) {
   return {
     width, slow, rand: rng(seed), state: "idle", t: 0, dist: 0, leaves: 0, score: 0,
-    y: 0, vy: 0, flaps: 0, things: [], next: 320,
+    y: 0, vy: 0, flaps: 0, things: [], next: SPEED0 * FIRST_SPAWN_S, overAt: 0,
   }; // prettier-ignore
 }
 
+/** A few still leaves on the course before the first flap, so the scene reads as a game at once; never an obstacle
+ *  within reach (the first one spawns after FIRST_SPAWN_S). */
+export function scene(g) {
+  g.things.push({ kind: "leaf", x: 190, y: 62, w: 14, h: 14 }, { kind: "leaf", x: 300, y: 80, w: 14, h: 14 });
+  return g;
+}
+
+const clock = () => globalThis.performance?.now?.() ?? Date.now();
+
 export const speedAt = (t, slow = 1) => Math.min(SPEED_MAX, SPEED0 + RAMP * t) * slow;
 
-/** Space, ↑, a click or a tap: start, flap, or start again after a fall. */
-export function flap(g) {
+/** Space, ↑, a click or a tap: start, flap, or start again after a fall (not within OVER_GRACE_MS of it: the
+ *  press that was meant to clear the obstacle must not start a new run at once). `now` in ms (performance.now). */
+export function flap(g, now = clock()) {
   if (g.state === "over") {
+    if (now - g.overAt < OVER_GRACE_MS) return g;
     Object.assign(g, newGame(g.width, Math.floor(g.rand() * 1e9), g.slow), { state: "run" });
     return g;
   }
@@ -60,6 +73,24 @@ export function hits(a, b, slack = SLACK) {
 
 export const birdBox = (g) => ({ x: BIRD.x, y: g.y, w: BIRD.w, h: BIRD.h });
 
+/** The wings' frame: 0 lifted, 1 lowered. They beat fast while Bird climbs, slowly as it runs, and rest up in a
+ *  glide down or before the first flap. */
+export function wingFrame(g) {
+  if (g.state !== "run") return 0;
+  if (g.y > 0) return g.vy > 0 ? Math.floor(g.t / 0.07) % 2 : 0;
+  return Math.floor(g.t / 0.16) % 2;
+}
+
+/** A small bob while Bird runs on the ground (logical units, up), none in the air or at rest. */
+export const bob = (g) => (g.state === "run" && g.y <= 0 ? Math.abs(Math.sin(g.t * 20)) * 1.6 : 0);
+
+/** The shake and fade of a fall, `ms` after it: an offset in units and the scene's opacity (none when reduced). */
+export function crash(ms, reduced = false) {
+  if (reduced || ms >= 360 || ms < 0) return { dx: 0, alpha: ms < 0 ? 1 : 0.55 };
+  const k = 1 - ms / 360;
+  return { dx: Math.sin(ms / 18) * 4 * k, alpha: 1 - 0.45 * (ms / 360) };
+}
+
 function spawn(g, speed) {
   const r = g.rand;
   const x = g.width + 20;
@@ -74,8 +105,8 @@ function spawn(g, speed) {
   g.next = speed * (0.95 + r() * 0.75) + 40;
 }
 
-/** One step of dt seconds. Returns the game (mutated): its state turns « over » on a hit. */
-export function step(g, dt) {
+/** One step of dt seconds. Returns the game (mutated): its state turns « over » on a hit (at `now`, in ms). */
+export function step(g, dt, now = clock()) {
   if (g.state !== "run") return g;
   dt = Math.min(Math.max(0, dt), 1 / 20) * g.slow;
   g.t += dt;
@@ -95,7 +126,10 @@ export function step(g, dt) {
     if (thing.kind === "leaf") {
       thing.gone = true;
       g.leaves += 1;
-    } else g.state = "over";
+    } else if (g.state === "run") {
+      g.state = "over";
+      g.overAt = now;
+    }
   }
   g.things = g.things.filter((thing) => thing.x + thing.w > -10 && !thing.gone);
   g.score = Math.floor(g.dist / 60) + g.leaves * 5;
@@ -121,21 +155,25 @@ function palette(el) {
     smoke: v("--wg-smoke", "#e4e4e7"),
     leaf: v("--wg-leaf", "#2c6a4f"),
     sun: v("--wg-sun", "#e29a00"),
+    card: v("--wg-card", "#ffffff"),
   };
 }
 
-function draw(ctx, g, c, scale, dpr) {
+function draw(ctx, g, c, scale, dpr, fx = { dx: 0, alpha: 1 }, label = "") {
   const W = g.width;
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, 0, 0);
   ctx.clearRect(0, 0, W, H);
+  ctx.save();
+  ctx.translate(fx.dx, 0);
+  ctx.globalAlpha = fx.alpha;
   const gy = H - GROUND; // the ground line, in canvas coordinates
   // a low sun, far away: it does not move
   ctx.fillStyle = c.sun;
-  ctx.globalAlpha = 0.5;
+  ctx.globalAlpha = 0.5 * fx.alpha;
   ctx.beginPath();
   ctx.arc(W - 46, 34, 12, 0, Math.PI * 2);
   ctx.fill();
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = fx.alpha;
   // the ground and its dashes, which scroll
   ctx.strokeStyle = c.line;
   ctx.lineWidth = 1.5;
@@ -184,22 +222,54 @@ function draw(ctx, g, c, scale, dpr) {
       ctx.restore();
     }
   }
-  // Bird: tilted by its climb, wings lifted while it flaps
+  // Bird: tilted by its climb, its wings beating in two frames, a small bob as it runs
   ctx.save();
   const bx = BIRD.x;
-  const by = gy - g.y - BIRD.h;
+  const by = gy - g.y - BIRD.h - bob(g);
   ctx.translate(bx + BIRD.w / 2, by + BIRD.h / 2);
   ctx.rotate(Math.max(-0.35, Math.min(0.3, -g.vy / 1800)));
   ctx.scale(BIRD.w / 64, BIRD.h / 56);
   ctx.translate(-32, -28);
   ctx.fillStyle = c.ink;
-  for (const d of MARK) ctx.fill(new Path2D(d));
+  ctx.fill(new Path2D(MARK[0]));
+  if (wingFrame(g)) {
+    // lowered: the wings fold down under their root on the back (≈ 42, 31), shorter
+    ctx.translate(42, 31);
+    ctx.scale(1, -0.55);
+    ctx.translate(-42, -31);
+  }
+  ctx.fill(new Path2D(MARK[1]));
+  ctx.fill(new Path2D(MARK[2]));
   ctx.restore();
+  ctx.restore();
+  if (g.state === "over" && label) {
+    // « Touché »: a calm pill in the middle of the scene
+    ctx.font = "700 15px system-ui, sans-serif";
+    const w = ctx.measureText(label).width + 28;
+    const x = (W - w) / 2;
+    const y = H / 2 - 30;
+    ctx.globalAlpha = 0.94;
+    ctx.fillStyle = c.card;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, 30, 15);
+    else ctx.rect(x, y, w, 30);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = c.line;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = c.ink;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, W / 2, y + 15.5);
+    ctx.textBaseline = "alphabetic";
+  }
 }
 
 /**
- * The game on `canvas`. opts: { reduced (no motion until asked; then a slow pace), onScore(score, leaves),
- * onOver(score, best) }. Returns { flap(), play(), pause(), destroy(), game }.
+ * The game on `canvas`. opts: { reduced (no motion until asked; then a slow pace; no shake on a fall),
+ * label (the word drawn on a fall, « Touché »), onScore(score, leaves), onOver(score) }.
+ * Returns { flap(), play(), pause(), destroy(), game }.
  */
 export function mountGame(canvas, opts = {}) {
   const ctx = canvas.getContext("2d");
@@ -210,6 +280,10 @@ export function mountGame(canvas, opts = {}) {
   let shown = -1;
   let paused = false;
   let dims = { scale: 1, dpr: 1 };
+  let fall = 0; // the frame of the fall's shake and fade
+  const label = opts.label || "";
+  const paint = (fx) => draw(ctx, g, colors, dims.scale, dims.dpr, fx || overFx(), label);
+  const overFx = () => (g.state === "over" ? crash(1e9) : undefined);
 
   const fit = () => {
     const rect = canvas.getBoundingClientRect();
@@ -219,17 +293,28 @@ export function mountGame(canvas, opts = {}) {
     canvas.height = Math.round((rect.height || 140) * dpr);
     g.width = Math.max(240, (rect.width || 600) / scale);
     dims = { scale, dpr };
-    draw(ctx, g, colors, scale, dpr);
+    paint();
+  };
+  // the fall: a short shake and fade (reduced motion: straight to the still scene), then « Touché »
+  const shake = (now) => {
+    fall = 0;
+    if (g.state !== "over") return;
+    const ms = now - g.overAt;
+    paint(crash(ms, !!opts.reduced));
+    if (ms < 360 && !opts.reduced) fall = requestAnimationFrame(shake);
   };
   const loop = (now) => {
     frame = 0;
     if (paused || document.hidden || g.state !== "run") return;
     const dt = last ? (now - last) / 1000 : 0;
     last = now;
-    step(g, dt);
-    draw(ctx, g, colors, dims.scale, dims.dpr);
+    step(g, dt, now);
     if (g.score !== shown) opts.onScore?.((shown = g.score), g.leaves);
-    if (g.state === "over") return opts.onOver?.(g.score);
+    if (g.state === "over") {
+      shake(now);
+      return opts.onOver?.(g.score);
+    }
+    paint();
     frame = requestAnimationFrame(loop);
   };
   const run = () => {
@@ -242,15 +327,13 @@ export function mountGame(canvas, opts = {}) {
   const theme = window.matchMedia?.("(prefers-color-scheme: dark)");
   const recolor = () => {
     colors = palette(canvas);
-    draw(ctx, g, colors, dims.scale, dims.dpr);
+    paint();
   };
   const resize = typeof ResizeObserver === "function" ? new ResizeObserver(fit) : null;
   resize?.observe(canvas);
   document.addEventListener("visibilitychange", onVisible);
   theme?.addEventListener?.("change", recolor);
-  // a few still things on the course before the first flap: the scene reads as a game at once
-  g.things.push({ kind: "stack", x: 300, y: 0, w: 18, h: 40 }, { kind: "leaf", x: 420, y: 70, w: 14, h: 14 });
-  g.next = 420;
+  scene(g); // a few still leaves before the first flap; the first obstacle comes after FIRST_SPAWN_S
   fit();
   return {
     get game() {
@@ -259,12 +342,16 @@ export function mountGame(canvas, opts = {}) {
     flap() {
       paused = false;
       const before = g.state;
-      flap(g);
+      flap(g, performance.now());
+      if (g.state === "over") return false; // too soon after a fall: the same press
       if (before !== "run") {
         shown = -1;
-        g.things = before === "idle" ? g.things : [];
+        cancelAnimationFrame(fall);
+        fall = 0;
+        if (before === "over") scene(g);
       }
       run();
+      return true;
     },
     pause() {
       paused = true;
@@ -278,6 +365,7 @@ export function mountGame(canvas, opts = {}) {
     recolor,
     destroy() {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(fall);
       frame = 0;
       resize?.disconnect();
       document.removeEventListener("visibilitychange", onVisible);

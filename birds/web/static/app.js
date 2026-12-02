@@ -1810,6 +1810,11 @@ function waitForModel(turn) {
   state.waitTurn = turn.id;
   clearTimeout(waitTimer);
   const check = async () => {
+    // the open waiting sheet already asks the health every 5 s and runs this check at once on « Prêt »: one poller
+    if (wakingShown()) {
+      waitTimer = setTimeout(check, waitEvery());
+      return;
+    }
     try {
       const response = await fetch("/api/health", { cache: "no-store" });
       const health = await response.json();
@@ -3932,7 +3937,9 @@ async function init() {
   setWakingHooks({
     onHealth: (health) => {
       state.health = health;
-      if (health.model_state === "ready") state.modelTrouble = null;
+      // ready, or down (paused, in error): the health says it now, not a turn's earlier « waking »; the sheet then
+      // closes and the paused or opening card takes over
+      if (health.model_state === "ready" || health.model_state === "down") state.modelTrouble = null;
       refreshAll();
     },
     onReady: () => {
@@ -4183,7 +4190,31 @@ async function init() {
     if (!linked) input().focus();
     // the chat opens while the hosted model's machine starts: the waiting sheet says so (once; the person may close it)
     if (activeMode() === "server" && modelState() === "waking" && state.view === "chat") openWaking({ key: "visit" });
+    // the server's first look at the model has not answered yet (« probing »): nothing is shown on a guess, the
+    // health is asked again shortly, and only a confirmed start opens the sheet
+    else if (state.health?.model_state === "probing") settleProbe();
   }
+}
+
+/** « probing »: ask the health again every 1.5 s (20 s at most) until the server knows; then show the real state. */
+function settleProbe(tries = 13) {
+  clearTimeout(settleProbe.timer);
+  settleProbe.timer = setTimeout(async () => {
+    let health = null;
+    try {
+      health = await (await fetch("/api/health", { cache: "no-store" })).json();
+    } catch {
+      /* the next try */
+    }
+    if (health?.model_state === "probing" || !health) return tries > 1 && settleProbe(tries - 1);
+    if (!state.health) return;
+    state.health = health;
+    if (health.model_state === "ready") state.modelTrouble = null;
+    refreshAll();
+    const quiet = !document.querySelector("dialog[open]"); // never over another dialog (welcome, settings…)
+    if (quiet && activeMode() === "server" && modelState() === "waking" && state.view === "chat")
+      openWaking({ key: "visit" });
+  }, 1500);
 }
 
 /** A link from the site (« Essayer le brief du matin » → /?qa=brief) fills the message box with that quick action,

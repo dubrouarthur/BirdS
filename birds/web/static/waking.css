@@ -9,6 +9,7 @@
   --wg-smoke: var(--line-strong);
   --wg-leaf: var(--eco);
   --wg-sun: var(--wx-sun);
+  --wg-card: var(--surface);
   inline-size: min(34rem, calc(100vw - 32px));
   max-block-size: calc(100dvh - 32px);
   padding: 24px;
@@ -141,9 +142,13 @@
   cursor: pointer;
   touch-action: manipulation;
 }
-.wk-canvas:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* a soft ring, for the keyboard only (a click or a tap focuses the scene without one) */
+.wk-canvas:focus {
+  outline: none;
+}
+.wk-canvas:focus-visible:not(.wk-quiet) {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 3px;
 }
 .wk-game-foot {
   display: flex;
@@ -167,15 +172,47 @@
   justify-content: flex-end;
   margin-block-start: 16px;
 }
+/* a phone (360 × 640 included): the whole sheet, « Fermer » too, fits the screen without scrolling */
 @media (max-width: 480px) {
   .wk-sheet {
-    padding: 18px 16px;
+    max-block-size: calc(100dvh - 24px);
+    padding: 16px 16px 14px;
+    border-radius: 18px;
   }
-  .wk-canvas {
-    block-size: 120px;
+  .wk-head {
+    gap: 10px;
+  }
+  .wk-badge {
+    inline-size: 34px;
+    block-size: 34px;
+    border-radius: 10px;
   }
   .wk-title {
-    font-size: 1.05rem;
+    font-size: 1rem;
+  }
+  .wk-lead {
+    margin-block-start: 8px;
+    font-size: var(--fs-s);
+    line-height: 1.45;
+  }
+  .wk-progress {
+    margin-block-start: 12px;
+  }
+  .wk-game {
+    margin-block-start: 12px;
+    padding: 10px 10px 8px;
+    border-radius: 14px;
+  }
+  .wk-canvas {
+    block-size: 104px;
+    margin-block-start: 6px;
+  }
+  .wk-queued {
+    margin-block-start: 10px;
+    font-size: var(--fs-xs);
+  }
+  .wk-acts {
+    margin-block-start: 10px;
   }
 }
 @media (min-width: 900px) {

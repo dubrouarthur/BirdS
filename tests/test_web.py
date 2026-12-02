@@ -791,7 +791,7 @@ def test_static_payload_budget():
     # and the follow-up chips read in the element (no passe-partout, no twin of Bird's own chip, no route chip:
     # followups.js +5.8 kB raw, 02/12/2026)
     # and the chart colours, versions and the native Excel chart (chart.js, app.css, i18n.js, app.js)
-    assert total < 2425332, f"static payload is {total} bytes"  # measured 2421832 after the charts merge (02/12/2026)
+    assert total < 2436385, f"static payload is {total} bytes"  # measured 2432885 after the waking sheet fixes (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
