@@ -302,7 +302,12 @@ MODULES: tuple[Module, ...] = (
         (("fais un powerpoint sur Marie Curie", {"kind": "slides", "subject": "Marie Curie", "research": "entity"}),
          ("fais une présentation de 4 slides sur le télétravail", {"kind": "slides", "subject": "télétravail",
                                                                    "research": "topic"}),
-         ("rédige un mail de relance pour la facture 2024-118", {"kind": "email"})),
+         ("rédige un mail de relance pour la facture 2024-118", {"kind": "email"}),
+         # Bird itself: the subject is Bird's own name, researched from its official card (RESEARCH_SOURCES)
+         ("prépare une présentation sur Bird Models", {"kind": "slides", "subject": "Bird Models",
+                                                       "research": "entity"}),
+         ("write a document about Arthur Dubrou", {"kind": "document", "subject": "Arthur Dubrou",
+                                                   "research": "entity"})),
     ),
     Module(
         "data_analysis", HINT, "data",
@@ -341,6 +346,12 @@ MODULES: tuple[Module, ...] = (
 )  # fmt: skip
 
 BY_NAME = {m.name: m for m in MODULES}
+
+# research before writing (birds/harness/grounding.py): the tools a deck or a document's research may call, by the
+# kind of subject the model named (office.subject / office.research). « own »: the subject IS Bird (Bird Models,
+# Bird S 4B, Arthur Dubrou: about_intents.research_subject), researched from Bird's official card, never the web.
+RESEARCH_SOURCES = {"entity": ("lookup_entity", "web_search", "read_page"), "topic": ("web_search", "read_page"),
+                    "own": ("about_bird",)}  # fmt: skip
 FAMILIES = sorted({m.family for m in MODULES})
 
 _HEAD = {

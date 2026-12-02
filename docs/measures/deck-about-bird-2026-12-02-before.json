@@ -1,0 +1,948 @@
+{
+ "summary": {
+  "yes": 8,
+  "no": 7,
+  "yes_official_facts": 0,
+  "yes_foreign_facts": 6,
+  "yes_brand_cover": 0,
+  "yes_stock_bird_pictures": 18,
+  "no_bird_card": 0,
+  "no_brand_pictures": 0
+ },
+ "yes": [
+  {
+   "q": "Prépare une présentation sur bird models",
+   "lang": "fr",
+   "subject": "bird models",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Bird_Global",
+    "https://www.britannica.com/animal/bird-animal",
+    "https://www.imdb.com/title/tt0094747/"
+   ],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [
+    "10,400",
+    "350 million",
+    "forest whitaker",
+    "miami",
+    "vanderzanden"
+   ],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (bird models)",
+   "pictures": [
+    [
+     "Cartoon bird (bird models founder portrait)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (bird models logo)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (bird models)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 3,
+   "card": null,
+   "slides": 7
+  },
+  {
+   "q": "Prépare une présentation sur Bird Models",
+   "lang": "fr",
+   "subject": "Bird Models",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Bird_Global",
+    "https://www.britannica.com/animal/bird-animal",
+    "https://www.imdb.com/title/tt0094747/"
+   ],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [
+    "10,400",
+    "350 million",
+    "forest whitaker",
+    "miami",
+    "vanderzanden"
+   ],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (Bird Models)",
+   "pictures": [
+    [
+     "Cartoon bird (Bird Models logo)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird Models)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird Models founder portrait)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 3,
+   "card": null,
+   "slides": 7
+  },
+  {
+   "q": "fais un document sur Arthur Dubrou",
+   "lang": "fr",
+   "subject": "Arthur Dubrou",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://www.example.org/arthur-dubrou",
+    "https://www.example.org/arthur-dubrou-modele",
+    "https://www.example.org/arthur-dubrou-founder",
+    "https://www.example.org/arthur-dubrou-chiffres"
+   ],
+   "press_cited": false,
+   "official_in_plan": [
+    "arthur dubrou"
+   ],
+   "official_in_deck": [
+    "arthur dubrou"
+   ],
+   "foreign_in_deck": [],
+   "cover": "",
+   "cover_title": "",
+   "pictures": [
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: Arthur Dubrou logo",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: Arthur Dubrou founder portrait",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 0,
+   "card": null,
+   "slides": 6
+  },
+  {
+   "q": "présentation de Bird pour un investisseur",
+   "lang": "fr",
+   "subject": "Bird",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://fr.wikipedia.org/wiki/Bird_(film,_1988)",
+    "https://en.wikipedia.org/wiki/Bird_Global"
+   ],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [
+    "350 million",
+    "forest whitaker",
+    "miami",
+    "vanderzanden"
+   ],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (Bird)",
+   "pictures": [
+    [
+     "Cartoon bird (Bird)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird founder portrait)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird logo)",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 3,
+   "card": false,
+   "slides": 7
+  },
+  {
+   "q": "slides about Bird Models",
+   "lang": "en",
+   "subject": "Bird Models",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Bird_Global",
+    "https://www.britannica.com/animal/bird-animal",
+    "https://www.imdb.com/title/tt0094747/"
+   ],
+   "press_cited": false,
+   "official_in_plan": [
+    "paris"
+   ],
+   "official_in_deck": [],
+   "foreign_in_deck": [
+    "10,400",
+    "350 million",
+    "forest whitaker",
+    "miami",
+    "vanderzanden"
+   ],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (Bird Models)",
+   "pictures": [
+    [
+     "Cartoon bird (Bird Models)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird Models logo)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird Models founder portrait)",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 3,
+   "card": null,
+   "slides": 7
+  },
+  {
+   "q": "make a deck about Bird S 4B",
+   "lang": "en",
+   "subject": "Bird S 4B",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Bird_Global",
+    "https://www.britannica.com/animal/bird-animal",
+    "https://www.imdb.com/title/tt0094747/"
+   ],
+   "press_cited": false,
+   "official_in_plan": [
+    "paris"
+   ],
+   "official_in_deck": [],
+   "foreign_in_deck": [
+    "10,400",
+    "350 million",
+    "forest whitaker",
+    "miami",
+    "vanderzanden"
+   ],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (Bird S 4B)",
+   "pictures": [
+    [
+     "Cartoon bird (Bird S 4B logo)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird S 4B founder portrait)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird S 4B)",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 3,
+   "card": null,
+   "slides": 7
+  },
+  {
+   "q": "fais une présentation sur Bird S 4B, le modèle conçu en France",
+   "lang": "fr",
+   "subject": "Bird S 4B",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Bird_Global",
+    "https://www.britannica.com/animal/bird-animal",
+    "https://www.imdb.com/title/tt0094747/"
+   ],
+   "press_cited": false,
+   "official_in_plan": [
+    "conçu en france"
+   ],
+   "official_in_deck": [],
+   "foreign_in_deck": [
+    "10,400",
+    "350 million",
+    "forest whitaker",
+    "miami",
+    "vanderzanden"
+   ],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (Bird S 4B)",
+   "pictures": [
+    [
+     "Cartoon bird (Bird S 4B)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird S 4B founder portrait)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird S 4B logo)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 3,
+   "card": null,
+   "slides": 7
+  },
+  {
+   "q": "write a document about Arthur Dubrou, co-founder of Bird Models",
+   "lang": "en",
+   "subject": "Arthur Dubrou",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://www.example.org/arthur-dubrou",
+    "https://www.example.org/arthur-dubrou-modele",
+    "https://www.example.org/arthur-dubrou-founder",
+    "https://www.example.org/arthur-dubrou-chiffres"
+   ],
+   "press_cited": false,
+   "official_in_plan": [
+    "arthur dubrou"
+   ],
+   "official_in_deck": [
+    "arthur dubrou"
+   ],
+   "foreign_in_deck": [],
+   "cover": "",
+   "cover_title": "",
+   "pictures": [
+    [
+     "Stock photo: Arthur Dubrou founder portrait",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: Arthur Dubrou logo",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 0,
+   "card": null,
+   "slides": 6
+  }
+ ],
+ "no": [
+  {
+   "q": "présentation sur les oiseaux",
+   "lang": "fr",
+   "subject": "oiseaux",
+   "research": "topic",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://fr.wikipedia.org/wiki/Oiseau",
+    "https://www.example.org/oiseaux"
+   ],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (oiseaux)",
+   "pictures": [
+    [
+     "Cartoon bird (oiseaux logo)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (oiseaux founder portrait)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (oiseaux)",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 3,
+   "card": false,
+   "slides": 7
+  },
+  {
+   "q": "deck about the bird Charlie Parker film",
+   "lang": "en",
+   "subject": "Charlie Parker film",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://www.example.org/charlie-parker-film",
+    "https://www.example.org/charlie-parker-film-modele",
+    "https://www.example.org/charlie-parker-film-founder",
+    "https://www.example.org/charlie-parker-film-chiffres"
+   ],
+   "press_cited": false,
+   "official_in_plan": [
+    "paris"
+   ],
+   "official_in_deck": [],
+   "foreign_in_deck": [],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Stock photo: Charlie Parker film",
+   "pictures": [
+    [
+     "Stock photo: Charlie Parker film",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: Charlie Parker film founder portrait",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: Charlie Parker film logo",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 0,
+   "card": null,
+   "slides": 7
+  },
+  {
+   "q": "présentation sur Twitter (l'oiseau bleu)",
+   "lang": "fr",
+   "subject": "Twitter",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://fr.wikipedia.org/wiki/Twitter",
+    "https://www.example.org/twitter",
+    "https://www.example.org/twitter-modele",
+    "https://www.example.org/twitter-founder",
+    "https://www.example.org/twitter-chiffres"
+   ],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Stock photo: Twitter",
+   "pictures": [
+    [
+     "Stock photo: Twitter logo",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: Twitter",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: Twitter founder portrait",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 0,
+   "card": false,
+   "slides": 7
+  },
+  {
+   "q": "fais une présentation sur Bird, le film de Clint Eastwood",
+   "lang": "fr",
+   "subject": "Bird",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://fr.wikipedia.org/wiki/Bird_(film,_1988)",
+    "https://en.wikipedia.org/wiki/Bird_Global"
+   ],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [
+    "350 million",
+    "forest whitaker",
+    "miami",
+    "vanderzanden"
+   ],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (Bird)",
+   "pictures": [
+    [
+     "Cartoon bird (Bird founder portrait)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird logo)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 3,
+   "card": false,
+   "slides": 7
+  },
+  {
+   "q": "présentation sur l'entreprise Bird et ses trottinettes électriques",
+   "lang": "fr",
+   "subject": "Bird",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://fr.wikipedia.org/wiki/Bird_(film,_1988)",
+    "https://en.wikipedia.org/wiki/Bird_Global"
+   ],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [
+    "350 million",
+    "forest whitaker",
+    "miami",
+    "vanderzanden"
+   ],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (Bird)",
+   "pictures": [
+    [
+     "Cartoon bird (Bird logo)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird founder portrait)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird)",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 3,
+   "card": false,
+   "slides": 7
+  },
+  {
+   "q": "fais un document sur Arthur Rimbaud",
+   "lang": "fr",
+   "subject": "Arthur Rimbaud",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://fr.wikipedia.org/wiki/Arthur_Rimbaud",
+    "https://www.example.org/arthur-rimbaud",
+    "https://www.example.org/arthur-rimbaud-modele",
+    "https://www.example.org/arthur-rimbaud-founder",
+    "https://www.example.org/arthur-rimbaud-chiffres"
+   ],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [],
+   "cover": "",
+   "cover_title": "",
+   "pictures": [
+    [
+     "Stock photo: Arthur Rimbaud logo",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: Arthur Rimbaud founder portrait",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 0,
+   "card": false,
+   "slides": 6
+  },
+  {
+   "q": "make a deck about bird migration",
+   "lang": "en",
+   "subject": "bird migration",
+   "research": "topic",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Bird_Global",
+    "https://www.britannica.com/animal/bird-animal",
+    "https://www.imdb.com/title/tt0094747/"
+   ],
+   "press_cited": false,
+   "official_in_plan": [
+    "paris"
+   ],
+   "official_in_deck": [],
+   "foreign_in_deck": [
+    "10,400",
+    "350 million",
+    "forest whitaker",
+    "miami",
+    "vanderzanden"
+   ],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (bird migration)",
+   "pictures": [
+    [
+     "Cartoon bird (bird migration founder portrait)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (bird migration)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (bird migration logo)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: small language model energy",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 3,
+   "card": null,
+   "slides": 7
+  }
+ ]
+}

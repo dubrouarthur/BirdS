@@ -1780,6 +1780,10 @@ if __name__ == "__main__":
         # the review's sets (02/12): real subjects never vetoed, the user's own matter never sent (router off)
         ("grounding_review", bench_grounding.GROUND_REAL, bench_grounding.GROUND_PRIVATE, bench_grounding.not_vetoed,
          bench_grounding.touched),
+        # a deck or a document about Bird itself (live 02/12/2026): Bird's official card is the source, router on or
+        # off; another Bird (the film, the animal, Twitter's bird, the scooters) or another Arthur never gets it
+        ("grounding_own", bench_grounding.OWN_YES, bench_grounding.OWN_NO, bench_grounding.own_correct,
+         bench_grounding.own_touched),
         # grounding (scripts/bench_exchange_grounding.py, audit 02/12/2026): a check of the harness never eats a correct answer
         ("grounding_canvas_claim", bench_exchange_grounding.CANVAS_CLAIM_YES, bench_exchange_grounding.CANVAS_CLAIM_NO,
          bench_exchange_grounding.canvas_claim),

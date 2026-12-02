@@ -1402,7 +1402,8 @@ class Agent:
         left = deadline - time.monotonic() - 30.0
         sheet = grounding.build(tool if left > 2 else None, choice, run.lang, full=False,
                                 budget_s=max(0.0, min(grounding.BUDGET_FAST_S, left)),
-                                unavailable="" if "lookup_entity" in allowed else "no_egress", words=req)  # fmt: skip
+                                unavailable="" if ("about_bird" if choice.own else "lookup_entity") in allowed else
+                                "no_egress", words=req)  # fmt: skip
         run.grounding = sheet.as_dict()
         steps = list(steps)  # a call still running past the budget adds nothing after this point
         if sheet.flagged or any(s.flags for s in steps):  # an injection in a result taints the run (guard.gate)

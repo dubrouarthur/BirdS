@@ -1,0 +1,775 @@
+{
+ "summary": {
+  "yes": 8,
+  "no": 7,
+  "yes_official_facts": 8,
+  "yes_foreign_facts": 0,
+  "yes_brand_cover": 6,
+  "yes_stock_bird_pictures": 0,
+  "yes_brand_rule_breaks": 0,
+  "yes_numbers_not_in_kit": 1,
+  "yes_bare_100": 7,
+  "no_bird_card": 0,
+  "no_brand_pictures": 0
+ },
+ "yes": [
+  {
+   "q": "Prépare une présentation sur bird models",
+   "lang": "fr",
+   "subject": "bird models",
+   "research": "entity",
+   "own": "company",
+   "calls": [
+    "about_bird"
+   ],
+   "status": "found",
+   "sources": [
+    "https://askbird.io/a-propos/presse"
+   ],
+   "press_cited": true,
+   "official_in_plan": [
+    "4 milliards",
+    "arthur dubrou",
+    "askbird.io",
+    "conçu en france",
+    "paris"
+   ],
+   "official_in_deck": [
+    "4 milliards",
+    "arthur dubrou",
+    "askbird.io",
+    "conçu en france",
+    "paris"
+   ],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 3,
+   "numbers_not_in_kit": [],
+   "cover": "Visuel officiel de Bird Models",
+   "cover_title": "Bird Models — cover-dark",
+   "pictures": [
+    [
+     "Bird Models — cover-dark",
+     "Visuel officiel de Bird Models"
+    ],
+    [
+     "Bird Models — scale",
+     "Visuel officiel de Bird Models"
+    ],
+    [
+     "Bird Models — logo",
+     "Visuel officiel de Bird Models"
+    ]
+   ],
+   "brand_pictures": 3,
+   "stock_bird_pictures": 0,
+   "card": true,
+   "slides": 7
+  },
+  {
+   "q": "Prépare une présentation sur Bird Models",
+   "lang": "fr",
+   "subject": "Bird Models",
+   "research": "entity",
+   "own": "company",
+   "calls": [
+    "about_bird"
+   ],
+   "status": "found",
+   "sources": [
+    "https://askbird.io/a-propos/presse"
+   ],
+   "press_cited": true,
+   "official_in_plan": [
+    "4 milliards",
+    "arthur dubrou",
+    "askbird.io",
+    "conçu en france",
+    "paris"
+   ],
+   "official_in_deck": [
+    "4 milliards",
+    "arthur dubrou",
+    "askbird.io",
+    "conçu en france",
+    "paris"
+   ],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 3,
+   "numbers_not_in_kit": [],
+   "cover": "Visuel officiel de Bird Models",
+   "cover_title": "Bird Models — cover-dark",
+   "pictures": [
+    [
+     "Bird Models — cover-dark",
+     "Visuel officiel de Bird Models"
+    ],
+    [
+     "Bird Models — scale",
+     "Visuel officiel de Bird Models"
+    ],
+    [
+     "Bird Models — logo",
+     "Visuel officiel de Bird Models"
+    ],
+    [
+     "Bird Models — cover-light",
+     "Visuel officiel de Bird Models"
+    ]
+   ],
+   "brand_pictures": 4,
+   "stock_bird_pictures": 0,
+   "card": true,
+   "slides": 7
+  },
+  {
+   "q": "fais un document sur Arthur Dubrou",
+   "lang": "fr",
+   "subject": "Arthur Dubrou",
+   "research": "entity",
+   "own": "founder",
+   "calls": [
+    "about_bird"
+   ],
+   "status": "found",
+   "sources": [
+    "https://askbird.io/a-propos/presse"
+   ],
+   "press_cited": true,
+   "official_in_plan": [
+    "4 milliards",
+    "arthur dubrou",
+    "askbird.io",
+    "conçu en france",
+    "paris"
+   ],
+   "official_in_deck": [
+    "4 milliards",
+    "arthur dubrou",
+    "askbird.io",
+    "conçu en france",
+    "paris"
+   ],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 0,
+   "numbers_not_in_kit": [],
+   "cover": "",
+   "cover_title": "",
+   "pictures": [],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 0,
+   "card": true,
+   "slides": 4
+  },
+  {
+   "q": "présentation de Bird pour un investisseur",
+   "lang": "fr",
+   "subject": "Bird",
+   "research": "entity",
+   "own": "company",
+   "calls": [
+    "about_bird"
+   ],
+   "status": "found",
+   "sources": [
+    "https://askbird.io/a-propos/presse"
+   ],
+   "press_cited": true,
+   "official_in_plan": [
+    "4 milliards",
+    "arthur dubrou",
+    "askbird.io",
+    "conçu en france",
+    "paris"
+   ],
+   "official_in_deck": [
+    "4 milliards",
+    "arthur dubrou",
+    "askbird.io",
+    "conçu en france",
+    "paris"
+   ],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 2,
+   "numbers_not_in_kit": [],
+   "cover": "Visuel officiel de Bird Models",
+   "cover_title": "Bird Models — cover-dark",
+   "pictures": [
+    [
+     "Bird Models — cover-dark",
+     "Visuel officiel de Bird Models"
+    ],
+    [
+     "Bird Models — scale",
+     "Visuel officiel de Bird Models"
+    ]
+   ],
+   "brand_pictures": 2,
+   "stock_bird_pictures": 0,
+   "card": true,
+   "slides": 7
+  },
+  {
+   "q": "slides about Bird Models",
+   "lang": "en",
+   "subject": "Bird Models",
+   "research": "entity",
+   "own": "company",
+   "calls": [
+    "about_bird",
+    "web_search",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://askbird.io/a-propos/en/press",
+    "https://www.example.org/none"
+   ],
+   "press_cited": true,
+   "official_in_plan": [
+    "4 billion",
+    "arthur dubrou",
+    "askbird.io",
+    "designed in france",
+    "paris"
+   ],
+   "official_in_deck": [
+    "4 billion",
+    "arthur dubrou",
+    "askbird.io",
+    "designed in france",
+    "paris"
+   ],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 2,
+   "numbers_not_in_kit": [],
+   "cover": "Bird Models official visual",
+   "cover_title": "Bird Models — cover-dark",
+   "pictures": [
+    [
+     "Bird Models — cover-dark",
+     "Bird Models official visual"
+    ],
+    [
+     "Bird Models — scale",
+     "Bird Models official visual"
+    ]
+   ],
+   "brand_pictures": 2,
+   "stock_bird_pictures": 0,
+   "card": true,
+   "slides": 8
+  },
+  {
+   "q": "make a deck about Bird S 4B",
+   "lang": "en",
+   "subject": "Bird S 4B",
+   "research": "entity",
+   "own": "bird",
+   "calls": [
+    "about_bird"
+   ],
+   "status": "found",
+   "sources": [
+    "https://askbird.io/a-propos/en/press"
+   ],
+   "press_cited": true,
+   "official_in_plan": [
+    "4 billion",
+    "arthur dubrou",
+    "askbird.io",
+    "designed in france",
+    "paris"
+   ],
+   "official_in_deck": [
+    "4 billion",
+    "arthur dubrou",
+    "askbird.io",
+    "designed in france"
+   ],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 2,
+   "numbers_not_in_kit": [
+    "1",
+    "2",
+    "3"
+   ],
+   "cover": "Bird Models official visual",
+   "cover_title": "Bird Models — cover-dark",
+   "pictures": [
+    [
+     "Bird Models — cover-dark",
+     "Bird Models official visual"
+    ],
+    [
+     "Bird Models — scale",
+     "Bird Models official visual"
+    ]
+   ],
+   "brand_pictures": 2,
+   "stock_bird_pictures": 0,
+   "card": true,
+   "slides": 7
+  },
+  {
+   "q": "fais une présentation sur Bird S 4B, le modèle conçu en France",
+   "lang": "fr",
+   "subject": "Bird S 4B",
+   "research": "entity",
+   "own": "bird",
+   "calls": [
+    "about_bird"
+   ],
+   "status": "found",
+   "sources": [
+    "https://askbird.io/a-propos/presse"
+   ],
+   "press_cited": true,
+   "official_in_plan": [
+    "4 milliards",
+    "arthur dubrou",
+    "askbird.io",
+    "conçu en france",
+    "paris"
+   ],
+   "official_in_deck": [
+    "4 milliards",
+    "arthur dubrou",
+    "askbird.io",
+    "conçu en france",
+    "paris"
+   ],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 1,
+   "numbers_not_in_kit": [],
+   "cover": "Visuel officiel de Bird Models",
+   "cover_title": "Bird Models — cover-dark",
+   "pictures": [
+    [
+     "Bird Models — cover-dark",
+     "Visuel officiel de Bird Models"
+    ],
+    [
+     "Bird Models — scale",
+     "Visuel officiel de Bird Models"
+    ]
+   ],
+   "brand_pictures": 2,
+   "stock_bird_pictures": 0,
+   "card": true,
+   "slides": 7
+  },
+  {
+   "q": "write a document about Arthur Dubrou, co-founder of Bird Models",
+   "lang": "en",
+   "subject": "Arthur Dubrou",
+   "research": "entity",
+   "own": "founder",
+   "calls": [
+    "about_bird"
+   ],
+   "status": "found",
+   "sources": [
+    "https://askbird.io/a-propos/en/press"
+   ],
+   "press_cited": true,
+   "official_in_plan": [
+    "4 billion",
+    "arthur dubrou",
+    "askbird.io",
+    "designed in france",
+    "paris"
+   ],
+   "official_in_deck": [
+    "4 billion",
+    "arthur dubrou",
+    "askbird.io",
+    "designed in france",
+    "paris"
+   ],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 1,
+   "numbers_not_in_kit": [],
+   "cover": "",
+   "cover_title": "",
+   "pictures": [],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 0,
+   "card": true,
+   "slides": 4
+  }
+ ],
+ "no": [
+  {
+   "q": "présentation sur les oiseaux",
+   "lang": "fr",
+   "subject": "oiseaux",
+   "research": "topic",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://www.example.org/oiseaux-:-une-classe-d'animaux-vertebres",
+    "https://fr.wikipedia.org/wiki/Oiseau",
+    "https://www.example.org/oiseaux"
+   ],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 0,
+   "numbers_not_in_kit": [],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (Birds in flight)",
+   "pictures": [
+    [
+     "Cartoon bird (Birds in different habitats)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Birds in flight)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Birds in a forest)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Birds in danger)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird conservation efforts)",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 5,
+   "card": false,
+   "slides": 8
+  },
+  {
+   "q": "deck about the bird Charlie Parker film",
+   "lang": "en",
+   "subject": "Charlie Parker film",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://www.example.org/introduction-to-charlie-parker-charlie-p",
+    "https://www.example.org/the-birth-of-bebop-charlie-parker",
+    "https://www.example.org/charlie-parker-film",
+    "https://www.example.org/charlie-parker-musical-innovations"
+   ],
+   "press_cited": false,
+   "official_in_plan": [
+    "paris"
+   ],
+   "official_in_deck": [],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 0,
+   "numbers_not_in_kit": [],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Stock photo: Charlie Parker film poster",
+   "pictures": [
+    [
+     "Stock photo: Charlie Parker film poster",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: Charlie Parker playing saxophone",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 0,
+   "card": null,
+   "slides": 11
+  },
+  {
+   "q": "présentation sur Twitter (l'oiseau bleu)",
+   "lang": "fr",
+   "subject": "Twitter",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://fr.wikipedia.org/wiki/Twitter",
+    "https://www.example.org/twitter-:-l'oiseau-bleu-twitter",
+    "https://www.example.org/histoire-et-evolution-twitter"
+   ],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 0,
+   "numbers_not_in_kit": [],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (blue bird logo)",
+   "pictures": [
+    [
+     "Cartoon bird (blue bird logo)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (blue bird logo on white background)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: global map with social media icons",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 2,
+   "card": false,
+   "slides": 7
+  },
+  {
+   "q": "fais une présentation sur Bird, le film de Clint Eastwood",
+   "lang": "fr",
+   "subject": "Bird",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://www.imdb.com/title/tt0094747/",
+    "https://fr.wikipedia.org/wiki/Bird_(film,_1988)"
+   ],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [
+    "forest whitaker"
+   ],
+   "brand_rules_in_deck": [],
+   "bare_100": 0,
+   "numbers_not_in_kit": [],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Stock photo: Charlie Parker saxophone",
+   "pictures": [
+    [
+     "Stock photo: Charlie Parker saxophone",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: Charlie Parker héritage",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Stock photo: Forest Whitaker",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 0,
+   "card": false,
+   "slides": 7
+  },
+  {
+   "q": "présentation sur l'entreprise Bird et ses trottinettes électriques",
+   "lang": "fr",
+   "subject": "Bird",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity"
+   ],
+   "status": "found",
+   "sources": [],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 0,
+   "numbers_not_in_kit": [],
+   "cover": "",
+   "cover_title": "",
+   "pictures": [],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 0,
+   "card": false,
+   "slides": 0
+  },
+  {
+   "q": "fais un document sur Arthur Rimbaud",
+   "lang": "fr",
+   "subject": "Arthur Rimbaud",
+   "research": "entity",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page"
+   ],
+   "status": "found",
+   "sources": [
+    "https://fr.wikipedia.org/wiki/Arthur_Rimbaud"
+   ],
+   "press_cited": false,
+   "official_in_plan": [],
+   "official_in_deck": [],
+   "foreign_in_deck": [],
+   "brand_rules_in_deck": [],
+   "bare_100": 0,
+   "numbers_not_in_kit": [],
+   "cover": "",
+   "cover_title": "",
+   "pictures": [],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 0,
+   "card": false,
+   "slides": 4
+  },
+  {
+   "q": "make a deck about bird migration",
+   "lang": "en",
+   "subject": "bird migration",
+   "research": "topic",
+   "own": "",
+   "calls": [
+    "lookup_entity",
+    "web_search",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search",
+    "read_page",
+    "read_page",
+    "read_page",
+    "web_search"
+   ],
+   "status": "found",
+   "sources": [
+    "https://www.britannica.com/animal/bird-animal"
+   ],
+   "press_cited": false,
+   "official_in_plan": [
+    "paris"
+   ],
+   "official_in_deck": [],
+   "foreign_in_deck": [
+    "10,400"
+   ],
+   "brand_rules_in_deck": [],
+   "bare_100": 0,
+   "numbers_not_in_kit": [],
+   "cover": "Someone — CC BY — Openverse",
+   "cover_title": "Cartoon bird (Bird Migration)",
+   "pictures": [
+    [
+     "Cartoon bird (Birds in flight against a sunset)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Conservation efforts for birds)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Birds facing environmental challenges)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Bird Migration)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Diverse birds in flight)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Birds flying in formation)",
+     "Someone — CC BY — Openverse"
+    ],
+    [
+     "Cartoon bird (Birds affected by climate change)",
+     "Someone — CC BY — Openverse"
+    ]
+   ],
+   "brand_pictures": 0,
+   "stock_bird_pictures": 7,
+   "card": null,
+   "slides": 8
+  }
+ ]
+}

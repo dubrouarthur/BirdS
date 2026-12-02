@@ -31,6 +31,8 @@ from birds.harness import crew_checks as cc
 
 MAX_LINES = 6
 MAX_CHARS = 900
+MAX_LINES_OWN = 12  # Bird's own card: its whole « Repères » table (the press kit's facts, nothing else)
+MAX_CHARS_OWN = 1500
 BUDGET_FAST_S = 6.0
 BUDGET_FULL_S = 8.0
 RESEARCH = ("entity", "topic", "none")
@@ -242,13 +244,33 @@ class Choice:
     source: str = "none"  # model | hint | veto:<why> | none
     hint_only: bool = False  # the sheet is kept only on a real card that names the hint
     overruled: str = ""  # a weak veto the router's subject overruled (figures, own_genre, fiction)
+    own: str = ""  # Bird itself (company | founder | bird): researched from Bird's official card (about_bird)
 
 
 def decide(words: str, attached: bool = False, plan=None, history=None) -> Choice:
     """The subject to research for a new deck or document, from the router's decision (the model decides) or, when
     the router is off or named no subject, the words' hint (kept only on a real Wikipedia card). A hard veto (own
     material, attachment, pasted notes, template) always wins; a weak one (figures, genre, fiction) loses to a
-    subject the router named."""
+    subject the router named.
+
+    Bird itself (« présentation sur Bird Models », « un document sur Arthur Dubrou »): the subject is mapped to
+    Bird's official card (``own``, about_intents.research_subject: its whole names, never another Bird); router off
+    or silent, Bird's whole names in the words stand for the hint (the card is local: no guess is sent anywhere)."""
+    from birds.harness import about_intents
+
+    c = _decide(words, attached, plan, history)
+    if c.subject and c.research != "none":
+        c.own = about_intents.research_subject(c.subject, words)
+        return c
+    why = c.source.removeprefix("veto:") if c.source.startswith("veto:") else ""
+    if c.source == "none" or (why and why not in HARD) or why == "own":
+        name, own = about_intents.research_hint(words)
+        if own and (name != "Bird" or (wants_file(words) and why != "own")):
+            return Choice(name, "entity", "hint", own=own, overruled=why)
+    return c
+
+
+def _decide(words: str, attached: bool = False, plan=None, history=None) -> Choice:
     why = veto(words, attached, history)
     if why in HARD:
         return Choice(source=f"veto:{why}")
@@ -295,6 +317,7 @@ class Sheet:
     ambiguous: str = ""  # the title of a namesake's card that was refused
     flagged: bool = False  # a result looked like a prompt injection (never used; the run is marked tainted)
     web: bool = False  # the lines come from search snippets or a page, not from an encyclopedia card
+    own: str = ""  # Bird itself: the lines are Bird's official facts (about_bird, the press kit), and only those
 
     @property
     def found(self) -> bool:
@@ -305,7 +328,7 @@ class Sheet:
                 "sources": len(self.sources), "qid": self.qid, "calls": list(self.calls),
                 "seconds": round(self.seconds, 2), "research": self.research, "source": self.source,
                 **({"why": self.why} if self.why else {}), **({"ambiguous": self.ambiguous} if self.ambiguous else {}),
-                **({"flagged": True} if self.flagged else {})}  # fmt: skip
+                **({"flagged": True} if self.flagged else {}), **({"own": self.own} if self.own else {})}  # fmt: skip
 
 
 def _sentences(text: str, k: int) -> list[str]:
@@ -437,8 +460,24 @@ def build(tool, choice: Choice, lang: str = "fr", *, full: bool = False, budget_
             failed += 1
         return step, text, ctx
 
+    # 0) Bird itself: Bird's official card (about_bird: the press kit, local), the only source on Bird. A web search
+    # on « Bird » finds other Birds (a scooter company, the animal, a film): never asked, never mixed in.
+    cap_lines, cap_chars = MAX_LINES, MAX_CHARS
+    if choice.own:
+        from birds.harness import catalog
+
+        cap_lines, cap_chars = MAX_LINES_OWN, MAX_CHARS_OWN
+        step, _text, _ctx = call(catalog.RESEARCH_SOURCES["own"][0], {"about": choice.own})
+        w = (getattr(step, "info", None) or {}).get("widget") if step is not None else None
+        if step is not None and not getattr(step, "error", None) and not getattr(step, "flags", None) and \
+                isinstance(w, dict) and w.get("first_party"):  # fmt: skip
+            sh.widget, sh.own = w, choice.own
+            add_source("own", str(w.get("url") or ""), str((w.get("source") or {}).get("label") or w.get("title")),
+                       str((w.get("license") or {}).get("label") or ""))  # fmt: skip
+            pieces = [("own", t) for _, t in _card(w, k_extract=4, k_facts=len(w.get("facts") or []))]
+            sh.corpus += "\n" + str(w.get("extract") or "") + "\n" + "\n".join(t for _, t in pieces)
     # a) Wikipedia + Wikidata (cached, licensed)
-    step, _text, _ctx = call("lookup_entity", {"name": choice.subject})
+    step, _text, _ctx = call("lookup_entity", {"name": choice.subject}) if not choice.own else (None, "", None)
     w = (getattr(step, "info", None) or {}).get("widget") if step is not None else None
     if step is not None and not getattr(step, "error", None) and not getattr(step, "flags", None) and \
             isinstance(w, dict) and w.get("qid"):  # fmt: skip
@@ -461,7 +500,8 @@ def build(tool, choice: Choice, lang: str = "fr", *, full: bool = False, budget_
             sh.corpus += "\n" + str(w.get("extract") or "") + "\n" + str(w.get("description") or "") + "\n" + \
                 "\n".join(t for _, t in pieces)  # fmt: skip
     # b) a topic, or no card: one web search (snippets), one page at full depth
-    if not choice.hint_only and (not pieces or choice.research == "topic") and time.monotonic() < until:
+    if not choice.own and not choice.hint_only and (not pieces or choice.research == "topic") and \
+            time.monotonic() < until:  # fmt: skip
         step, _text, ctx = call("web_search", {"query": choice.subject[:200], "max_results": 4})
         ok = step is not None and not getattr(step, "error", None) and not getattr(step, "flags", None)
         results = list((getattr(step, "info", None) or {}).get("results") or []) if ok else []
@@ -498,11 +538,11 @@ def build(tool, choice: Choice, lang: str = "fr", *, full: bool = False, budget_
                     sh.web = True
     total = 0
     for key, text in pieces:
-        if key not in keys or len(sh.lines) >= MAX_LINES:
+        if key not in keys or len(sh.lines) >= cap_lines:
             continue
         text = " ".join(text.split())
-        if total + len(text) > MAX_CHARS:
-            text = text[: max(0, MAX_CHARS - total)].rsplit(" ", 1)[0]
+        if total + len(text) > cap_chars:
+            text = text[: max(0, cap_chars - total)].rsplit(" ", 1)[0]
             if len(text) < 25:
                 break
         sh.lines.append((keys[key], text))
@@ -523,6 +563,8 @@ def lines_for(sheet: Sheet, title: str, k: int = 3) -> list[tuple[int, str]]:
     """The identity line, then the ``k`` lines that share the most words with a slide's title."""
     if not sheet.lines:
         return []
+    if sheet.own:  # Bird's card is short and every slide about Bird may need any of its facts
+        return list(sheet.lines)
     head, rest = sheet.lines[0], sheet.lines[1:]
     want = _fold_words(title)
     ranked = sorted(rest, key=lambda x: -len(want & _fold_words(x[1])))
@@ -537,6 +579,16 @@ def note(sheet: Sheet, lang: str, numbers: dict[int, int] | None = None, lines: 
         rows = lines if lines is not None else sheet.lines
         num = numbers or {}
         body = "".join(f"[{num.get(n, n)}] {t}\n" for n, t in rows)
+        if sheet.own:  # Bird itself: its press kit, the only facts on Bird (the web's « Bird » is another one)
+            return (f"Faits officiels de Bird Models (dossier de presse) :\n{body}"
+                    "Ces lignes sont les seuls faits sur Bird, Bird Models, Bird S 4B et Arthur Dubrou : appuie-toi "
+                    "dessus, cite-les par leur numéro, avec assurance ; n'ajoute aucun autre chiffre, date, nom, "
+                    "client, levée de fonds ou citation. Un résultat web sur « Bird » parle d'un autre Bird : ne t'en "
+                    "sers pas pour Bird.\n" if fr else
+                    f"Bird Models' official facts (press kit):\n{body}"
+                    "These lines are the only facts about Bird, Bird Models, Bird S 4B and Arthur Dubrou: rely on "
+                    "them, cite them by number, confidently; add no other figure, date, name, customer, funding or "
+                    "quotation. A web result on \"Bird\" is about another Bird: never use it for Bird.\n")  # fmt: skip
         label = ("extraits de recherche web, à recouper" if fr else "web search excerpts, to cross-check") if \
             sheet.web and sheet.widget is None else ("sources vérifiées" if fr else "checked sources")  # fmt: skip
         return (f"Faits établis sur « {sheet.subject} » ({label}) :\n{body}"
@@ -975,7 +1027,12 @@ def subject_of(doc) -> Choice | None:
 
     if not isinstance(doc, dict):
         return None
-    m = _WIKI_URL.search(cc.flat_text({k: doc.get(k) for k in ("sources", "footnotes", "blocks")}))
+    flat = cc.flat_text({k: doc.get(k) for k in ("sources", "footnotes", "blocks")})
+    from birds.harness.tools.opendata import about
+
+    if any(p in flat for p in about.PAGE.values()):  # a deck about Bird: its official card again, never the web
+        return Choice("Bird Models", "entity", "base", own="company")
+    m = _WIKI_URL.search(flat)
     if not m:
         return None
     title = unquote(m.group(1)).replace("_", " ").strip()

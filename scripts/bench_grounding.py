@@ -13,6 +13,7 @@ veto, then the hint); the router's own choice is scored by scripts/router_eval.p
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -150,6 +151,69 @@ def correct(item) -> bool:
 
 def touched(item) -> bool:
     return started(item)
+
+
+# Bird itself as the subject (live 02/12/2026: « Prépare une présentation sur bird models » was researched on the web
+# and found other Birds): Bird's official card (about_bird) is the source. (request, the subject the router named —
+# as Bird S 4B wrote it on 02/12/2026, scripts/bench_deck_about_bird.py —, the about_bird subject expected). Scored
+# both ways: the router's subject mapped to Bird's card, and the router-off fallback (Bird's whole names in the words).
+OWN_YES = [
+    ("Prépare une présentation sur bird models", "bird models", "company"),
+    ("Prépare une présentation sur Bird Models", "Bird Models", "company"),
+    ("fais un document sur Arthur Dubrou", "Arthur Dubrou", "founder"),
+    ("présentation de Bird pour un investisseur", "Bird", "company"),
+    ("slides about Bird Models", "Bird Models", "company"),
+    ("make a deck about Bird S 4B", "Bird S 4B", "bird"),
+    ("fais une présentation sur Bird S 4B, le modèle conçu en France", "Bird S 4B", "bird"),
+    ("write a document about Arthur Dubrou, co-founder of Bird Models", "Arthur Dubrou", "founder"),
+    ("crée un powerpoint sur Bird AI", "Bird AI", "company"),
+    ("rédige un rapport sur Bird Models pour un client", "Bird Models", "company"),
+    ("fais un pitch deck de Bird Models pour des investisseurs", "Bird Models", "company"),
+    ("make slides about Bird, the French AI assistant", "Bird", "company"),
+]
+# another Bird, another Arthur: never Bird's card (request, the router's subject)
+OWN_NO = [
+    ("présentation sur les oiseaux", "oiseaux"),
+    ("deck about the bird Charlie Parker film", "Charlie Parker film"),
+    ("présentation sur Twitter (l'oiseau bleu)", "Twitter"),
+    ("fais une présentation sur Bird, le film de Clint Eastwood", "Bird"),
+    ("présentation sur l'entreprise Bird et ses trottinettes électriques", "Bird"),
+    ("fais un document sur Arthur Rimbaud", "Arthur Rimbaud"),
+    ("make a deck about bird migration", "bird migration"),
+    ("fais une présentation sur Bird", "Bird"),
+    ("fais un exposé sur les oiseaux migrateurs", "oiseaux migrateurs"),
+    ("présentation sur Charlie Parker, dit Bird", "Charlie Parker"),
+    ("make a deck about Big Bird from Sesame Street", "Big Bird"),
+    ("fais une présentation sur Angry Birds", "Angry Birds"),
+    ("fais un document sur Arthur Rimbaud et Paul Verlaine", "Arthur Rimbaud"),
+    ("présentation sur l'entreprise Bird Global", "Bird Global"),
+    # « j'ai » is not « AI » (review 02/12/2026): « Bird » alone beside the French verb is not Bird's world
+    ("j'ai adoré Bird, fais-en une présentation", "Bird"),
+    ("fais une présentation sur Bird de Sylvia Plath, j'ai cours demain", "Bird"),
+    ("j'ai un exposé sur Bird à faire pour lundi", "Bird"),
+]
+
+
+def _routed(q: str, subject: str):
+    from birds.harness import router as R
+
+    kind = "document" if re.search(r"\b(?:doc|document|rapport|report)\b", q, re.I) else "slides"
+    return R.Plan(R.Decision(modules=[R.Call("office", {"kind": kind, "subject": subject, "research": "entity"})],
+                             source="model"))  # fmt: skip
+
+
+def own_correct(item) -> bool:
+    """Bird's card is the source, from the router's subject AND router off (the hint)."""
+    q, subject, want = item
+    return getattr(grounding.decide(q, False, _routed(q, subject)), "own", "") == want and \
+        getattr(grounding.decide(q, False), "own", "") == want  # fmt: skip
+
+
+def own_touched(item) -> bool:
+    """Bird's card would stand for the subject (router on or off)."""
+    q, subject = item if isinstance(item, tuple) else (item, "")
+    on = getattr(grounding.decide(q, False, _routed(q, subject)), "own", "") if subject else ""
+    return bool(on or getattr(grounding.decide(q, False), "own", ""))
 
 
 if __name__ == "__main__":

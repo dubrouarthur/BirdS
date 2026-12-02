@@ -1528,3 +1528,13 @@ vrai routeur 4B) : `scripts/grounding_eval.py`, à faire sur l'endpoint.
   sont rétrogradés en intentions que sur un sujet recherché.
 - Non fait : mode sécurisé non branché dans le harnais (`lookup_entity` non autorisé y donne déjà `unavailable`) ;
   puces « Ce n'est pas le bon X » ; captures.
+- *Bird lui-même (02/12/2026, `docs/measures/deck-about-bird-2026-12-02.md`).* Quand le sujet que le modèle nomme est
+  Bird (« Bird Models », « Bird S 4B », « Arthur Dubrou », ou « Bird » près de mots de son monde : IA, investisseur,
+  assistant), la source de la recherche est la fiche officielle `about_bird` (dossier de presse, locale ;
+  `catalog.RESEARCH_SOURCES["own"]`, `about_intents.research_subject` / `research_hint`, `Choice.own`), jamais le web :
+  un résultat qui parle de « Bird » parle d'un autre Bird (trottinettes, oiseau, film) et n'est ni demandé ni gardé
+  (`progressive._BIRD_WORD`). Les faits sont injectés en tête, cités vers la page Presse, et seuls (audit des
+  chiffres sur le corpus du dossier de presse). Images : les visuels de Bird (`birds/canvas/brand.py`, dessinés depuis
+  les logos officiels par `press/src/deck_visuals.py`), crédités « Bird Models », jamais une photo d'oiseau ; les
+  autres images de la présentation sont cherchées comme d'habitude, un oiseau de banque d'images y est refusé.
+  Un autre Bird ou un autre Arthur n'a jamais ni la fiche ni les visuels (banc `grounding_own`).
