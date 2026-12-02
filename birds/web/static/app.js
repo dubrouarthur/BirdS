@@ -917,7 +917,7 @@ function showView(view, hash = VIEW_HASH[view]) {
   closeModelMenu(false);
   if (state.view === "studio" && view !== "studio") import("./studio.js").then((m) => m.leaveStudio()); // draft kept, test stopped
   state.view = view;
-  for (const name of ["chat", "footprint", "settings", "about", "studio"])
+  for (const name of ["chat", "footprint", "settings", "about", "studio", "api"])
     $(`view-${name}`).hidden = name !== view;
   $("dock").hidden = view !== "chat";
   $("btn-back").hidden = view === "chat";
@@ -929,6 +929,7 @@ function showView(view, hash = VIEW_HASH[view]) {
     studioRoute = "";
     import("./studio.js").then((m) => m.renderStudio(route)); // Bird AI Studio, on first need
   }
+  if (view === "api") import("./api-console.js").then((m) => m.renderApiConsole()); // « Bird API », on first need
   updateTop();
   if (view !== "chat") {
     $("scroll").scrollTop = 0;
@@ -954,6 +955,7 @@ const VIEW_HASH = {
   footprint: "#empreinte",
   about: "#a-propos",
   studio: "#studio",
+  api: "#api", // « Bird API »: the API console
 };
 function setHash(hash) {
   try {
@@ -976,19 +978,6 @@ function showModelSettings() {
   if (section && scroller)
     scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 }
-/** Réglages, on « Clés API » once it is drawn (it asks the server first): the page's own scroller only. */
-function showApiSettings(tries = 20) {
-  showView("settings");
-  const go = (left) => {
-    const section = document.getElementById("reglages-api");
-    const scroller = $("scroll");
-    if (section && !section.hidden && scroller && section.querySelector("button, textarea, .apikeys-line")) {
-      scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-      section.querySelector("textarea, button")?.focus({ preventScroll: true });
-    } else if (left > 0) setTimeout(() => go(left - 1), 150);
-  };
-  go(tries);
-}
 let studioRoute = ""; // Bird AI Studio: the workspace of one agent (#studio/agent/<id>), or a new one (#studio/new)
 function openFromHash() {
   let hash = location.hash;
@@ -999,13 +988,12 @@ function openFromHash() {
   const view =
     hash === "#reglages-modele"
       ? "model"
-      : hash === "#reglages-api" // « Demander l'accès » of the Bird Documents page: the « Clés API » section
+      : hash === "#reglages-api" // « Demander l'accès » of the site (older links): the API console, where it lives
         ? "api"
         : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
   if (!view) return false;
   setHash(""); // the entry under the page is the chat: Back from the page lands there, not on the page again
   if (view === "model") showModelSettings();
-  else if (view === "api") showApiSettings();
   else showView(view);
   return true;
 }
@@ -1039,6 +1027,7 @@ function updateTop() {
     settings: t("set.title"),
     about: t("about.title"),
     studio: t("studio.title"),
+    api: t("apikeys.console.title"),
   };
   // an empty chat shows no top title (the page's own heading says it all) and a page (Réglages, Empreinte, Studio)
   // shows its title once, as its own heading below: the level-1 heading keeps the words for screen readers only
@@ -1088,6 +1077,7 @@ function updateTop() {
   pill.setAttribute("aria-expanded", String(!!$("model-menu")));
   $("btn-menu").dataset.state = said;
   syncStatusLine(ms);
+  $("nav-api-item").hidden = !state.health?.api?.enabled; // « Bird API »: only where the deployment opens the API
   const deliv = allDeliverables(state.conv);
   $("btn-deliverables").hidden = !deliv.length || state.view !== "chat";
   $("deliverables-n").textContent = deliv.length ? String(deliv.length) : "";
@@ -1113,7 +1103,8 @@ function syncFootprintChip(s) {
 }
 
 /** While the model wakes up and the tab is in the background, the tab title says so. */
-const VIEW_TITLE = { footprint: "fp.title", settings: "set.title", about: "about.title", studio: "studio.title" };
+const VIEW_TITLE = { footprint: "fp.title", settings: "set.title", about: "about.title", studio: "studio.title",
+  api: "apikeys.console.title" };
 function syncTitle() {
   // the tab names the page shown (Réglages, Empreinte…), else the conversation
   const page = VIEW_TITLE[state.view];
@@ -3813,6 +3804,7 @@ function bind() {
   $("btn-footprint").addEventListener("click", () => showView("footprint"));
   for (const [id, view] of [
     ["nav-studio", "studio"],
+    ["nav-api", "api"],
     ["nav-footprint", "footprint"],
     ["nav-settings", "settings"],
   ])
@@ -3826,6 +3818,7 @@ function bind() {
     if (state.busy) window.open(url, "_blank", "noopener");
     else location.assign(url);
   });
+  document.addEventListener("bird:open-api", () => showView("api")); // « Ouvrir la console API » of Réglages
   $("btn-jump").addEventListener("click", () => scrollToEnd(true));
   document.addEventListener("visibilitychange", syncTitle);
   scroller().addEventListener(

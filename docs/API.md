@@ -244,9 +244,10 @@ journal, jamais la clé d'idempotence).
 
 ## 11. Bêta, crédits et tarification (provisoire)
 
-- **Bêta sur invitation.** Réglages → « Clés API » → « Demander l'accès » (avec votre usage, facultatif). Bird
+- **Bêta sur invitation.** Console API (`#api` : barre latérale « API », ou Réglages → « Bird API » → « Ouvrir la
+  console API ») → « Demander l'accès » (avec votre usage, facultatif). Bird
   ouvre l'accès compte par compte. Sans accès ouvert, la création de clé répond 403 `beta_required`.
-- **Portefeuille prépayé.** Chaque compte a un solde en crédits, visible dans « Clés API » et par
+- **Portefeuille prépayé.** Chaque compte a un solde en crédits, visible dans la console API et par
   `GET /api/v1/wallet` (solde + 50 derniers mouvements). Pas de paiement en ligne pendant la bêta : les crédits sont
   attribués par Bird.
 - **Débit en deux temps.** Avant l'appel, le coût estimé est réservé (`hold`) ; s'il dépasse le solde : 402
@@ -292,11 +293,43 @@ suppression d'un compte, le solde restant est gardé en une ligne anonyme (`bird
 `select public.bird_api_gc();` toutes les heures (purge des clés d'idempotence, réserves orphelines rendues).
 Migration : `deploy/supabase/migrations/0006_api_beta_keys_wallet.sql`.
 
+### La console API (dans l'application)
+
+Une vue de l'application (`#api`, l'ancienne ancre `#reglages-api` y mène aussi ; entrée « API » de la barre
+latérale quand le déploiement ouvre l'API ; bloc « Bird API » des Réglages). Tout vient du serveur, par la session
+du compte (jamais une clé dans le navigateur) : `birds/web/api_account.py`, `static/api-console*.js`.
+
+- **Vue d'ensemble** : solde, crédits utilisés aujourd'hui / 7 jours / 30 jours, nombre d'appels, taux d'erreur
+  (statut ≥ 400 sur 30 jours), latence médiane (appels réussis), un graphique des crédits par jour filtrable par
+  clé, par route et par période (7, 30, 90 jours). `GET /api/account/api/usage?days=&key=&route=`.
+- **Clés** : créer (affichée une seule fois, « Copier »), nom, production ou test, expiration, révoquer, dernière
+  utilisation, plafond quotidien et ce que la clé a dépensé aujourd'hui.
+- **Journal des appels** : heure, route, début de la clé, statut, crédits, durée, niveau de raisonnement, pages et
+  images ; 25 par page (`GET /api/account/api/calls?limit=&before=&key=&route=`). Métadonnées seulement (§ 12).
+- **Crédits** : le journal du portefeuille rendu lisible (crédits ajoutés ; chaque appel avec sa réserve, ce qui a
+  été rendu et son coût net). `GET /api/account/api/ledger`.
+- **Appels types** : chat (compatible OpenAI), extraction vers un JSON Schema, question sur un PDF, OCR, en curl,
+  Python et JavaScript, avec l'adresse réelle du déploiement et la variable `BIRD_API_KEY` ; l'extrait de réponse
+  attendu et la réservation maximale (`api_pricing.estimate`). **« Tester »** lance un petit exemple fixe (une facture
+  fictive de quelques lignes, niveau Colibri) par le même chemin qu'un appel (réserve, exécution, règlement, journal),
+  pour le compte connecté, après une confirmation qui annonce la réservation : `POST /api/account/api/try
+  {sample: "chat"|"extract"|"ask", confirm: true}` ; le navigateur ne choisit qu'un nom d'exemple, jamais un corps.
+- **États de la bêta** : non connecté (« Se connecter »), sans accès (« Demander l'accès »), demande envoyée (en
+  attente), solde à zéro (message clair : 402 tant que Bird n'a pas ajouté de crédits).
+
+Le journal des appels : `bird.api_calls` (migration `0008_api_calls.sql`), une ligne par appel facturable écrite par
+le serveur au règlement (`api_v1.py`, `api_calls.py`, sans jamais ralentir ni faire échouer l'appel), lue par
+`public.bird_api_calls` et `public.bird_api_usage` (propriétaire seulement : l'identifiant vient de la session, un
+identifiant de clé d'autrui ne rend rien). Purge à 90 jours par la tâche horaire `bird-api-gc`
+(`public.bird_api_gc`), suppression avec le compte (`public.bird_forget`).
+
 ## 12. Confidentialité
 
 Chaque appel travaille dans un dossier temporaire supprimé à la fin ; ni les documents, ni les messages, ni les
 réponses ne sont gardés. Restent seulement la ligne du journal de crédits (montant, motif, référence de l'appel,
-préfixe de clé) et, avec `Idempotency-Key`, l'empreinte SHA-256 du corps pendant 24 h. Les journaux techniques
+préfixe de clé), la ligne du journal des appels pendant 90 jours (heure, route, clé et son préfixe, statut, crédits,
+durée, niveau de raisonnement, nombre de pages, de pages scannées et d'images : des métadonnées, jamais le contenu,
+les noms de fichiers ni `metadata`) et, avec `Idempotency-Key`, l'empreinte SHA-256 du corps pendant 24 h. Les journaux techniques
 portent l'identifiant de requête, le préfixe de clé, la route, des tailles, des durées et le statut ; jamais la
 clé, son empreinte, le contenu, les noms de fichiers ni `metadata`. *Les données de l'API ne servent pas à
 l'entraînement (phrase à confirmer par Bird avant publication).*
@@ -474,9 +507,10 @@ attempt has its own ledger reference, never the idempotency key).
 
 ## 11. Beta, credits and pricing (provisional)
 
-- **Invitation-only beta.** Settings → API keys → "Demander l'accès" (Request access). Bird opens access account
+- **Invitation-only beta.** The API console (`#api`: the sidebar's "API", or Settings → "Bird API" → "Open the
+  API console") → "Request access". Bird opens access account
   by account; without it, creating a key answers 403 `beta_required`.
-- **Prepaid wallet.** Each account has a credit balance, shown in API keys and by `GET /api/v1/wallet` (balance +
+- **Prepaid wallet.** Each account has a credit balance, shown in the API console and by `GET /api/v1/wallet` (balance +
   last 50 movements). No online payment during the beta: Bird grants the credits.
 - **Two-step charge.** The estimated cost is held before the call (402 `insufficient_credits` with `balance` and
   `estimate` when it exceeds the balance); the real cost is settled after it: the difference is refunded or, when
@@ -489,11 +523,26 @@ attempt has its own ledger reference, never the idempotency key).
   the constants of the French table — **beta pricing, subject to change** — kept in `birds/web/api_pricing.py`
   and published by `/api/v1/me` with `status: "beta"`. Administration SQL one-liners: see the French section.
 
+### The API console (in the app)
+
+A view of the app (`#api`; the old `#reglages-api` anchor leads there too; "API" in the sidebar when the deployment
+opens the API; the "Bird API" block of Settings), fed by the server through the account's session, never a key in
+the browser. **Overview**: balance, credits used today / 7 / 30 days, calls, error rate, median latency, a chart of
+credits per day filterable by key, route and period. **Keys**: create (shown once), label, live or test, expiry,
+revoke, last use, daily cap and today's spend. **Call log**: time, route, key prefix, status, credits, duration,
+reasoning level, pages and images, metadata only. **Credits**: the wallet's ledger made readable. **Quick start**:
+chat, JSON extraction, ask a PDF, OCR in curl, Python and JavaScript with the deployment's real address, the
+expected answer and the hold; **"Try it"** runs a small fixed sample through the normal path (hold, run, settle,
+log) for the signed-in account after a confirmation. Call log: `bird.api_calls` (migration `0008_api_calls.sql`),
+owner-only accessors, 90-day purge by the hourly `bird-api-gc` job, deleted with the account.
+
 ## 12. Privacy
 
 Each call works in a temporary folder deleted at the end; documents, messages and answers are not kept. Only the
-credit ledger line (amount, reason, call reference, key prefix) remains and, with `Idempotency-Key`, the SHA-256 of
-the body for 24 h. Technical logs carry the request id, key prefix, route, sizes, durations and status; never the
+credit ledger line (amount, reason, call reference, key prefix) remains, the call log line for 90 days (time,
+route, key and its prefix, status, credits, duration, reasoning level, number of pages, scanned pages and images:
+metadata, never the content, file names or `metadata`) and, with `Idempotency-Key`, the SHA-256 of the body for
+24 h. Technical logs carry the request id, key prefix, route, sizes, durations and status; never the
 key, its hash, the content, file names or `metadata`. *API data is not used for training (sentence to be confirmed
 by Bird before publication).*
 

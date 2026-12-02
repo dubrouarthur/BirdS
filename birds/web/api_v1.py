@@ -13,7 +13,8 @@ match the CALLER's schema (``extract``): the model ran, its real usage is charge
 ref (the request id); an Idempotency-Key never maps to a ledger ref. Billing fails closed (503
 ``billing_unavailable``), and so does the shared minute counter for live keys.
 
-Privacy: nothing is kept but the ledger line and the idempotency row (hash of the body). Logs carry the request id,
+Privacy: nothing is kept but the ledger line, the idempotency row (hash of the body) and the call log's metadata
+row (api_calls.py: route, status, credits, duration, level, counts; 90 days). Logs carry the request id,
 the key prefix, the route, sizes, durations and status; never the key, its hash, content, file names or metadata.
 """
 
@@ -39,7 +40,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import api_docs, api_pricing
+from . import api_calls, api_docs, api_pricing
 from .api_keys import KeyChecker, KeyInfo, mode_of
 from .wallet import BillingUnavailable
 
@@ -616,6 +617,9 @@ class Caller:
     lang: str
     rid: str
     rate: dict = field(default_factory=dict)  # RateLimit-* headers
+    route: str = ""  # the call log (api_calls.py): which route, since when, logged once
+    t0: float = 0.0
+    logged: bool = False
 
     @property
     def owner(self) -> str:
@@ -633,6 +637,7 @@ class Api:
         self.check_image, self.apply_carbon, self.demo_factory = check_image, apply_carbon, demo_factory
         self.key_store = api_keys.store_from(s)
         self.wallet = wallet.from_settings(s)
+        self.calls = api_calls.from_settings(s)  # the console's call log (metadata only, 90 days)
         self.checker = KeyChecker(self.key_store, s.api_key_pepper, test_hashes=s.api_test_key_hashes)
         self.window = KeyWindow()
         from .server import RateLimiter
@@ -722,6 +727,27 @@ class Api:
                 self.running.pop(owner, None)
             else:
                 self.running[owner] = n
+
+    def log_call(self, caller: Caller, status: int, *, credits: int = 0, job: Job | None = None,
+                 result: dict | None = None) -> None:
+        """One metadata row of the console's call log, once per call, best effort (never the content)."""
+        if caller.logged or not caller.route:
+            return
+        caller.logged = True
+        try:
+            uuid.UUID(caller.owner)
+        except ValueError:  # a static test key (CI, staging) has no account to log under
+            return
+        docs = (result or {}).get("documents") or []
+        level = ((result or {}).get("reasoning") or {}).get("level") or (job.reasoning if job is not None else None)
+        api_calls.record(self.calls, api_calls.Call(
+            owner=caller.owner, ref=caller.rid, route=caller.route, status=status, credits=credits,
+            ms=int((time.monotonic() - caller.t0) * 1000) if caller.t0 else 0, level=level,
+            key_id=caller.info.key_id or None, key_prefix=caller.info.prefix or None, mode=caller.info.mode,
+            pages=sum(len(d.get("pages_read") or []) for d in docs if d.get("kind") != "image"),
+            ocr_pages=sum(len(d.get("pages_ocr") or []) for d in docs if d.get("kind") != "image"),
+            images=len(job.images) if job is not None else 0,
+        ))  # fmt: skip
 
     # -------------------------------------------------------------- running
 
@@ -1074,6 +1100,7 @@ def mount(app, s, *, check_image, apply_carbon, client_ip=None) -> Api:
         caller = None
         try:
             caller = api.admit(request, rid, client_ip(request) if client_ip else "")
+            caller.route, caller.t0 = route, t0
             body = await read_json(request)
             body_lang = body.get("lang") if isinstance(body.get("lang"), str) else None
             # the slot first: decoding and reading the files is CPU work, off the event loop and bounded per account
@@ -1089,6 +1116,7 @@ def mount(app, s, *, check_image, apply_carbon, client_ip=None) -> Api:
         except ApiFail as f:
             if caller is not None:
                 f.headers = {**caller.rate, **f.headers}
+                api.log_call(caller, f.status)  # refused before it ran (credits, cap, body): 0 credits
             _log(rid, route, f.status, t0, caller.info.prefix if caller else "")
             return fail_response(f, rid, lang)
 
@@ -1108,7 +1136,7 @@ def mount(app, s, *, check_image, apply_carbon, client_ip=None) -> Api:
     async def execute(request: Request, caller: Caller, job: Job) -> Response:
         """Idempotency, hold, run, settle. The concurrency slot is already taken: released here or by the worker."""
         owner, wallet = caller.owner, api.wallet
-        idem = request.headers.get("idempotency-key")
+        idem = request.headers.get("idempotency-key") if request is not None else None  # None: the console
         released = False
         try:
             if idem is not None and not IDEM_KEY.match(idem):
@@ -1182,6 +1210,9 @@ def mount(app, s, *, check_image, apply_carbon, client_ip=None) -> Api:
                         result["credits"].update(charged=settled["charged"], balance=settled["balance"])
                     elif fail is not None and fail.charge:
                         fail.extra["credits"] = {"charged": settled["charged"], "balance": settled["balance"]}
+                    api.log_call(caller, 200 if result is not None else fail.status if fail is not None else 500,
+                                 credits=0 if caller.test else int(settled["charged"] or 0), job=job,
+                                 result=result)  # fmt: skip
                     return result, fail
                 finally:
                     api.release(owner)
@@ -1292,6 +1323,53 @@ def mount(app, s, *, check_image, apply_carbon, client_ip=None) -> Api:
 
     def make_doc(task: str, model):
         return lambda body, lang: build_doc(task, parse(model, body), s, check_image, lang)
+
+    async def console_run(uid: str, sample: str, lang: str) -> Response:
+        """« Tester » of the app's API console (api_console.py): one fixed sample, run like a live call (hold, run,
+        settle, call log) for the signed-in owner, without a key in the browser. The account routes checked the
+        session, the same-origin guard and the beta before."""
+        from . import api_console
+
+        rid, t0 = new_id("req"), time.monotonic()
+        info = KeyInfo(known=True, beta=True, owner=uid, prefix="console", mode="live")
+        caller = Caller(info=info, test=False, lang=lang, rid=rid, route="console.try", t0=t0)
+        try:
+            if not api.live_ready():
+                raise ApiFail(503, "api_disabled")
+            ok, _, reset = api.window.take("console:" + uid, 10)
+            if not ok:
+                raise ApiFail(429, "rate_limited", headers={"Retry-After": str(reset)})
+            body = api_console.body(sample, lang)
+            build = (lambda b, lg: compat_job(b, s, check_image, lg, parse)) if sample == "chat" else \
+                make_doc(sample, ExtractBody if sample == "extract" else AskBody)  # fmt: skip
+            api.acquire(uid)
+            try:
+                job = await asyncio.to_thread(build, body, lang)
+            except BaseException:
+                api.release(uid)
+                raise
+            resp = await execute(None, caller, job)
+            _log(rid, "console.try", resp.status_code, t0, "console")
+            return resp
+        except ApiFail as f:
+            api.log_call(caller, f.status)
+            _log(rid, "console.try", f.status, t0, "console")
+            return fail_response(f, rid, lang)
+
+    def sample_estimate(sample: str, lang: str) -> int | None:
+        """The hold of one « Tester » sample (the most it can cost), for the confirmation."""
+        from . import api_console
+
+        try:
+            body = api_console.body(sample, lang)
+            if sample == "chat":
+                return api.estimate(compat_job(body, s, check_image, lang, parse))
+            return api.estimate(make_doc(sample, ExtractBody if sample == "extract" else AskBody)(body, lang))
+        except (ApiFail, ValueError):
+            return None
+
+    api.console_run = console_run
+    api.sample_estimate = sample_estimate
 
     @app.post("/api/v1/run", include_in_schema=False)
     async def v1_run(request: Request) -> Response:

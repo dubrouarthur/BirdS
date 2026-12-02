@@ -179,7 +179,7 @@ class MemoryKeyStore:
         with self._lock:
             self._up()
             keys = [{k: r.get(k) for k in ("id", "prefix", "label", "mode", "created_at", "last_used_on",
-                                            "expires_at", "revoked_at")}
+                                            "expires_at", "revoked_at", "daily_cap", "rate_per_min")}
                     for r in self.keys.values() if r["owner"] == uid]  # fmt: skip
             return {"beta": uid in self.beta, "requested": uid in self.waitlist, "keys": keys[::-1]}
 

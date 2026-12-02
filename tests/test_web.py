@@ -801,7 +801,9 @@ def test_static_payload_budget():
     # measured 2607501 after the mobile audit (02/12/2026: keyed redraw, one-row phone composer, switches, kb ring)
     # Bird's own card (+3.9 kB) and the sober waiting game (+7.6 kB, loaded with the sheet only): measured 2617500 (02/12/2026)
     # Google/Microsoft sign-in (+15.4 kB) and the legal links (+3.5 kB): measured 2634555 (02/12/2026)
-    assert total < 2638055, f"static payload is {total} bytes"
+    # the « Bird API » console (api-console*.js/.css, loaded on first visit; Réglages' block, the sidebar entry, the call
+    # log, quick start and « Tester »: +70.7 kB raw): measured 2705264 (02/12/2026)
+    assert total < 2708764, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -844,9 +846,15 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     for name in ("studio-i18n.js", "studio-chip-i18n.js"):
         sd = (STATIC_DIR / name).read_text().split("\n  en: {", 1)[0]
         fr |= set(re.findall(r'^\s+"(studio\.[\w.]+)":', sd, re.M))
+    # the Bird API: Réglages' block, the console's title and sidebar entry (api-keys-i18n.js, loaded with the app) and the
+    # console (api-console-i18n.js, merged when it opens); parity in tests/js/api-keys.test.mjs, api-console.test.mjs
+    for name, prefix in (("api-keys-i18n.js", "apikeys"), ("api-console-i18n.js", "apic")):
+        ak = (STATIC_DIR / name).read_text().split("\n  en: {", 1)[0]
+        fr |= set(re.findall(rf'^\s+"({prefix}\.[\w.]+)":', ak, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
-                 "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js"]:
+                 "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js",
+                 "api-keys.js", "api-console.js"]:
         used |= set(re.findall(r'\bt\(\s*"([\w.]+)"', (STATIC_DIR / name).read_text()))
     used |= set(re.findall(r'data-i18n(?:-aria|-placeholder)?="([\w.]+)"', (STATIC_DIR / "index.html").read_text()))
     assert not used - fr, sorted(used - fr)

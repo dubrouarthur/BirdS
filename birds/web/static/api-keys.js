@@ -1,12 +1,11 @@
-// « Clés API » in Réglages: the signed-in person's access to the Bird API (paid beta on invitation), credits and keys
-// (docs/API.md). Shown only when the deployment opens the API (/api/health « api.enabled »); a deployment without
-// accounts answers 404 and nothing is drawn. Three states: signed out (one line), beta not open (the request card),
-// open (balance, keys, last movements). No price and no payment here: credits are granted by Bird.
+// « Bird API » in Réglages: one block that says where the person stands with the Bird API (paid beta on invitation)
+// and opens the console (api-console.js: keys, usage, call log, credits, quick start). Shown only when the deployment
+// opens the API (/api/health « api.enabled »); a deployment without accounts answers 404 and nothing is drawn. No price
+// and no payment here: credits are granted by Bird. The request card and the key dialog live here, used by the console.
 //
 // A new key is shown once, in a dialog, with « Copier » and the warning never to put it in a web page. Dialogs are
 // native <dialog> (focus kept inside, Escape closes, focus back where it was). Logic: api-keys-data.js.
-import { confirmDialog } from "./conversation.js";
-import { announce, button, copyText, fmtInt, h, state, t, toast } from "./core.js";
+import { announce, button, copyText, fmtInt, h, state, t } from "./core.js";
 import { API_KEYS_STRINGS } from "./api-keys-i18n.js";
 import * as D from "./api-keys-data.js";
 import { STRINGS } from "./i18n.js";
@@ -42,7 +41,7 @@ async function load() {
   return asking;
 }
 
-async function send(method, path, body) {
+export async function send(method, path, body) {
   const r = await fetch(path, {
     method,
     credentials: "same-origin",
@@ -58,53 +57,58 @@ async function send(method, path, body) {
   return { ok: r.ok, status: r.status, body: out };
 }
 
-const failText = (res) => t(D.errorCode(res.body) ? `apikeys.error.${D.errorCode(res.body)}` : "apikeys.error");
+export const failText = (res) => t(D.errorCode(res.body) ? `apikeys.error.${D.errorCode(res.body)}` : "apikeys.error");
 const credits = (n) => t(n === 1 ? "apikeys.credit" : "apikeys.credits", { n: fmtInt(n) });
-const day = (iso) => {
-  try {
-    return new Intl.DateTimeFormat(lang() === "en" ? "en-GB" : "fr-FR", { dateStyle: "medium" }).format(new Date(iso));
-  } catch {
-    return "";
-  }
-};
 
-/** The section of Réglages, or null when the API is not open on this deployment. */
+/** The « Bird API » block of Réglages, or null when the API is not open on this deployment: one line on where the
+ * person stands (balance and keys, request sent, not signed in) and « Ouvrir la console API », where everything is. */
 export function apiKeysPanel() {
   if (!state.health?.api?.enabled) return null;
   sheet();
   const section = h("section", { class: "panel apikeys", id: "reglages-api", "aria-labelledby": "apikeys-title" });
-  const status = h("p", { class: "sr-only", role: "status", "aria-live": "polite" });
   const draw = () => {
     if (cache?.view === "hidden") {
       section.hidden = true;
       return;
     }
     section.hidden = false;
-    section.replaceChildren(...content(draw), status);
+    section.replaceChildren(...block());
   };
   if (cache === null) {
-    section.replaceChildren(h("h3", { id: "apikeys-title", text: t("apikeys.title") }),
-      h("p", { class: "hint", text: t("apikeys.loading") }));  // prettier-ignore
+    section.replaceChildren(...block(true));
     load().then(draw);
   } else draw();
   return section;
 }
 
-function content(redraw) {
+/** Opens the console (app.js listens): the block never draws keys or the ledger itself any more. */
+export const openConsole = () => document.dispatchEvent(new CustomEvent("bird:open-api"));
+
+function block(loading = false) {
   const v = cache || { view: "down" };
-  const title = h("h3", { id: "apikeys-title", text: t("apikeys.title") });
-  if (v.view === "signed_out") return [h("p", { class: "apikeys-line", text: t("apikeys.signedout") })];
-  if (v.view === "down")
-    return [title, h("p", { class: "hint", text: t("apikeys.down") }),
-      button("btn-outline btn-small btn-natural", "retry", t("apikeys.retry"), () => ((cache = null), load().then(redraw)))];  // prettier-ignore
-  if (v.view === "requested")
-    return [title, h("p", { class: "apikeys-pitch", text: t("apikeys.pitch") }),
-      h("p", { class: "apikeys-done", role: "status" }, t("apikeys.requested"))];  // prettier-ignore
-  if (v.view === "none") return requestCard(title, redraw);
-  return enabledView(title, v, redraw);
+  const line = loading
+    ? t("apikeys.loading")
+    : v.view === "enabled"
+      ? `${t("apikeys.balance")} : ${credits(v.balance)} · ${t(activeKeys(v) === 1 ? "apikeys.block.key" : "apikeys.block.keys", { n: fmtInt(activeKeys(v)) })}`
+      : v.view === "requested"
+        ? t("apikeys.block.requested")
+        : v.view === "signed_out"
+          ? t("apikeys.signedout")
+          : v.view === "down"
+            ? t("apikeys.down")
+            : t("apikeys.block.none");
+  return [
+    h("h3", { id: "apikeys-title", text: t("apikeys.block") }),
+    h("p", { class: "apikeys-pitch", text: t("apikeys.block.lead") }),
+    h("p", { class: `apikeys-line${v.view === "enabled" && !loading ? " num" : ""}`, role: "status", text: line }),
+    h("div", { class: "apikeys-acts" }, button("btn-primary btn-natural", "code", t("apikeys.block.open"), openConsole)),
+  ];
 }
 
-function requestCard(title, redraw) {
+const activeKeys = (v) => (v.keys || []).filter((k) => D.keyState(k) === "active").length;
+
+/** The beta request (« Demander l'accès »), for the console: use case, consent, then « requested ». */
+export function requestCard(title, redraw) {
   const area = h("textarea", { id: "apikeys-usecase", rows: "3", maxlength: "500", "aria-describedby": "apikeys-usecase-hint" });
   const consent = h("input", { type: "checkbox", id: "apikeys-consent" });
   const msg = h("p", { class: "apikeys-msg", role: "status", "aria-live": "polite" });
@@ -140,63 +144,7 @@ function requestCard(title, redraw) {
   ];  // prettier-ignore
 }
 
-function enabledView(title, v, redraw) {
-  const keys = D.sortKeys(v.keys);
-  const balance = h("div", { class: "apikeys-balance" },
-    h("span", { class: "apikeys-k", text: t("apikeys.balance") }),
-    h("strong", { class: "apikeys-n", text: credits(v.balance) }),
-    h("span", { class: "apikeys-note" }, t("apikeys.pricing"),
-      v.docs && [" · ", h("a", { href: v.docs, target: "_blank", rel: "noopener", text: t("apikeys.docs") })]));  // prettier-ignore
-  const list = keys.length
-    ? h("ul", { class: "apikeys-keys" }, keys.map((k) => keyRow(k, redraw)))
-    : h("p", { class: "hint", text: t("apikeys.keys.none") });
-  const ledger = v.ledger.length
-    ? h("ul", { class: "apikeys-ledger" }, v.ledger.map((x) =>
-        h("li", {},
-          h("span", { class: "apikeys-when", text: day(x.at) }),
-          h("span", { class: "apikeys-why", text: t(`apikeys.reason.${x.reason}`) + (x.key_prefix ? ` · ${x.key_prefix}…` : "") }),
-          h("span", { class: `apikeys-delta${x.delta > 0 ? " is-in" : ""}`, text: D.fmtDelta(x.delta, lang()) }))))
-    : h("p", { class: "hint", text: t("apikeys.ledger.none") });  // prettier-ignore
-  return [
-    title,
-    balance,
-    h("div", { class: "apikeys-head" },
-      h("h4", { text: t("apikeys.keys") }),
-      button("btn-outline btn-small btn-natural", "plus", t("apikeys.create"), (e) => createDialog(e.currentTarget, redraw))),
-    list,
-    h("h4", { text: t("apikeys.ledger") }),
-    ledger,
-  ];  // prettier-ignore
-}
-
-function keyRow(k, redraw) {
-  const st = D.keyState(k);
-  const meta = [
-    t(`apikeys.mode.${k.mode === "test" ? "test" : "live"}`),
-    k.last_used_on ? t("apikeys.used", { date: day(k.last_used_on) }) : t("apikeys.unused"),
-    k.expires_at && st === "active" ? t("apikeys.expires", { date: day(k.expires_at) }) : null,
-  ].filter(Boolean);
-  return h("li", { class: `apikeys-key is-${st}` },
-    h("div", { class: "apikeys-id" },
-      h("code", { text: `${k.prefix}…` }),
-      k.label && h("span", { class: "apikeys-label", text: k.label }),
-      st !== "active" && h("span", { class: "tag", text: t(`apikeys.${st}`) })),
-    h("span", { class: "apikeys-meta", text: meta.join(" · ") }),
-    st === "active" &&
-      button("btn-quiet btn-small btn-danger btn-natural", null, t("apikeys.revoke"), async () => {
-        const ok = await confirmDialog({ title: t("apikeys.revoke.title"), text: t("apikeys.revoke.text", { prefix: k.prefix }),
-          ok: t("apikeys.revoke.ok"), cancel: t("apikeys.cancel") });  // prettier-ignore
-        if (!ok) return;
-        const res = await send("DELETE", `${URL_STATUS}/keys/${encodeURIComponent(k.id)}`);
-        if (!res.ok) return toast(failText(res), "error");
-        toast(t("apikeys.revoke.done"), "ok");
-        cache = null;
-        await load();
-        redraw();
-      }, { "aria-label": `${t("apikeys.revoke")} ${k.prefix}…` }));  // prettier-ignore
-}
-
-function dialogShell(label) {
+export function dialogShell(label) {
   const dialog = h("dialog", { class: "cx-dialog apikeys-dialog", "aria-label": label });
   dialog.addEventListener("close", () => {
     const back = dialog.returnTo;
@@ -206,7 +154,8 @@ function dialogShell(label) {
   return dialog;
 }
 
-function createDialog(opener, redraw) {
+/** « Créer une clé »: the form, then the key shown once (the console's « Clés »). */
+export function createDialog(opener, redraw) {
   const dialog = dialogShell(t("apikeys.new.title"));
   dialog.returnTo = opener;
   const label = h("input", { id: "apikeys-new-label", type: "text", maxlength: "60", autocomplete: "off", "aria-describedby": "apikeys-new-label-hint" });

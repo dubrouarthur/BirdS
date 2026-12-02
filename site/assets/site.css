@@ -3772,3 +3772,117 @@ main > section:first-child {
 .legal-table tbody th {
   min-width: 7.5rem;
 }
+/* Accueil : la section « Bird API » (dessin SVG, promesses, appel d’exemple). Jetons du site seulement. */
+.api-home .section-head {
+  max-width: none;
+}
+.api-points {
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.7rem;
+}
+.api-points li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.65rem;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+.api-points li > :not(.ico) {
+  grid-column: 2;
+}
+.api-points .ico {
+  grid-row: span 2;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.15rem;
+  color: var(--accent);
+}
+.api-points .ico svg {
+  width: 100%;
+  height: 100%;
+}
+.api-points strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.api-home .cta-row {
+  margin-top: 1.75rem;
+}
+.api-fig {
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 1rem;
+}
+.api-ill {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.api-sheet {
+  fill: var(--surface);
+  stroke: var(--line-strong);
+  stroke-width: 1.2;
+}
+.api-sheet.mid {
+  fill: var(--surface-2);
+}
+.api-sheet.back {
+  fill: var(--surface-2);
+  opacity: 0.6;
+}
+.api-line {
+  stroke: var(--line-strong);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.api-hit {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+}
+.api-thread {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-dasharray: 3 4;
+}
+.api-pin {
+  fill: var(--accent);
+}
+.api-json {
+  fill: var(--surface-2);
+  stroke: var(--line);
+}
+.api-brace,
+.api-key,
+.api-page {
+  font-family: var(--mono);
+  font-size: 13px;
+  fill: var(--ink-2);
+}
+.api-brace {
+  font-size: 16px;
+}
+.api-key {
+  fill: var(--ink);
+}
+.api-val {
+  fill: var(--accent);
+  opacity: 0.18;
+}
+.api-page {
+  font-family: var(--sans);
+  font-size: 11px;
+  fill: var(--accent);
+}
+.api-code {
+  font-size: 0.78rem;
+}

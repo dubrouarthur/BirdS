@@ -7,6 +7,7 @@ import base64
 import io
 import json
 
+from birds.web.api_calls import MemoryCallLog
 from birds.web.api_keys import KeyChecker, MemoryKeyStore, key_hash, new_key, prefix_of
 from birds.web.server import create_app
 from birds.web.settings import Settings
@@ -30,6 +31,7 @@ def make_app(backend=None, *, balance: int = 1000, beta=(OWNER,), s: Settings | 
     api = app.state.api
     api.key_store = MemoryKeyStore(beta=set(beta))
     api.wallet = MemoryWallet({OWNER: balance})
+    api.calls = MemoryCallLog()
     api.checker = KeyChecker(api.key_store, PEPPER)
     key = issue(api, OWNER) if OWNER in beta else new_key()
     return app, key
