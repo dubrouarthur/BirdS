@@ -1,0 +1,673 @@
+"""The synced workspace and the memory (``/api/workspace/...``, docs/SYNC.md), mounted by ``server.create_app``.
+
+Every route: same origin, a signed-in person (``accounts.require_user``), the feature on for them (BIRD_SYNC /
+BIRD_MEMORY: "1", or "owner" for BIRD_ADMIN_EMAILS), BIRD_DATA_KEY present, and their consent. Nothing is ever sent
+by the page before the person said yes (the consent sheet), and nothing here logs a title, a message, a setting or
+a note: the bodies are sealed by ``crypto`` before they reach the database and opened only to be handed back.
+
+Kill switch: BIRD_SYNC=0 makes every sync route answer ``404 {"code": "sync_off"}`` (the pages fall back to this
+browser only); the data stays as it is, nothing is erased.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Literal
+
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from .. import accounts as accounts_mod
+from . import crypto
+from . import store as store_mod
+
+MAX_REQUEST = 4_000_000  # Vercel's 4.5 MB request cap, with room
+MAX_CONV_JSON = 3_000_000
+MAX_TURNS = 2000
+MAX_TITLE = 200
+MAX_PREFS = 16_000
+CONSENT_VERSION = 1
+ASK_AGAIN_DAYS = 14
+_ID = re.compile(r"^[\w-]{1,80}$", re.A)
+_MEM_ID = re.compile(r"^m[A-Za-z0-9_-]{4,24}$")
+
+
+def fail(status: int, code: str, **extra) -> HTTPException:
+    return HTTPException(status, {"code": code, "message": code, **extra})
+
+
+# ---------------------------------------------------------------- the request bodies
+
+
+class ConsentBody(BaseModel):
+    sync: bool | Literal["later"] | None = None
+    memory: bool | Literal["later"] | None = None
+    footprint: bool | None = None
+    v: int = 1
+
+
+class Meta(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    title: str = Field(default="", max_length=MAX_TITLE)
+    created: int | None = Field(default=None, ge=0)
+    n: int | None = Field(default=None, ge=0, le=100_000)
+    att: Literal["", "doc", "image"] = ""
+    pin: int | None = Field(default=None, ge=0)
+    arch: int | None = Field(default=None, ge=0)
+
+
+class PutBody(BaseModel):
+    base_rev: int = Field(ge=0)
+    updated: int = Field(ge=0)
+    meta: Meta
+    conv: dict
+
+
+class FlagsBody(BaseModel):
+    pin: int | None = Field(default=None, ge=0)
+    arch: int | None = Field(default=None, ge=0)
+    title: str | None = Field(default=None, max_length=MAX_TITLE)
+    at: int = Field(ge=0)
+    model_config = ConfigDict(extra="ignore")
+
+
+class WipeBody(BaseModel):
+    confirm: bool = False
+    stop: bool = True
+
+
+class CustomPrefs(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    on: bool = False
+    about: str = Field(default="", max_length=1500)
+    style: str = Field(default="", max_length=1500)
+
+
+class Prefs(BaseModel):
+    """The settings that follow the person (an allowlist): never an endpoint, a token, an access code, a mode, a
+    model or anything tied to this device (pairing, the open conversation, the sidebar)."""
+
+    model_config = ConfigDict(extra="ignore")
+    lang: Literal["fr", "en"] | None = None
+    theme: Literal["system", "light", "dark"] | None = None
+    thinking: bool | None = None
+    reflexion: Literal["auto", "colibri", "hirondelle", "faucon", "chouette", "albatros"] | None = None
+    custom: CustomPrefs | None = None
+    agent: Literal["auto", "on", "off"] | None = None
+    brief_city: str | None = Field(default=None, max_length=200)
+    footprint: dict | None = None
+
+
+class PrefsBody(BaseModel):
+    base_rev: int = Field(ge=0)
+    updated: int = Field(ge=0)
+    prefs: dict
+
+
+class ExcerptItem(BaseModel):
+    t: str = Field(max_length=6000)
+    ts: int | None = None
+
+
+class RefreshBody(BaseModel):
+    excerpt: list[ExcerptItem] = Field(default_factory=list, max_length=30)
+    manual: bool = False
+    lang: Literal["fr", "en"] = "fr"
+
+
+class ItemBody(BaseModel):
+    kind: Literal["role", "work", "tone", "format", "language", "avoid"]
+    text: str = Field(min_length=1, max_length=400)
+    status: Literal["on", "paused"] = "on"
+
+
+class PauseBody(BaseModel):
+    paused: bool
+
+
+# ---------------------------------------------------------------- configuration
+
+
+@dataclass
+class WorkspaceConfig:
+    ring: crypto.Keyring | None
+    store: store_mod.Workspace | None
+    sync_mode: str = "0"
+    memory_mode: str = "0"
+    admin_emails: frozenset = frozenset()
+    quotas: dict = field(default_factory=lambda: {"free": (500, 50_000_000), "pro": (5000, 500_000_000)})
+    runs_cap: int = 2000
+    backend: object = None  # the hosted model (memory), or None
+    enabled: bool = False  # accounts on
+
+    def deploy(self) -> dict:
+        """What /api/health says: whether this deployment offers each feature at all."""
+        ok = self.enabled and self.ring is not None and self.store is not None
+        mem = ok and self.memory_mode != "0" and model_ready(self.backend)
+        return {"sync": ok and self.sync_mode != "0", "memory": mem}
+
+    def offered(self, member) -> tuple[bool, bool]:
+        d = self.deploy()
+
+        def on(mode: str) -> bool:
+            return mode == "1" or (mode == "owner" and member.email.lower() in self.admin_emails)
+
+        return d["sync"] and on(self.sync_mode), d["memory"] and on(self.memory_mode)
+
+
+def model_ready(backend) -> bool:
+    return getattr(backend, "llm", None) is not None and getattr(backend, "tok", None) is not None
+
+
+def config_from(s, *, store=None, ring=None, backend=None, enabled=True) -> WorkspaceConfig:
+    ring = ring if ring is not None else crypto.Keyring.from_env()
+    if ring is None and (s.sync_mode != "0" or s.memory_mode != "0"):
+        print(json.dumps({"event": "workspace", "error": "no_data_key"}), flush=True)  # once, at start
+    return WorkspaceConfig(
+        ring=ring,
+        store=store if store is not None else store_mod.from_settings(s),
+        sync_mode=s.sync_mode,
+        memory_mode=s.memory_mode,
+        admin_emails=frozenset(e.lower() for e in (s.admin_emails or ())),
+        quotas={"free": tuple(s.sync_quota_free), "pro": tuple(s.sync_quota_pro)},
+        runs_cap=int(s.memory_runs_per_day),
+        backend=backend,
+        enabled=enabled,
+    )
+
+
+def _iso_age_days(value, now: float) -> float | None:
+    if not value:
+        return None
+    try:
+        t = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+    return (now - t) / 86400
+
+
+def public_state(cfg: WorkspaceConfig, member, st: dict, now: float | None = None) -> dict:
+    """The ``workspace`` object of /api/auth/me and GET /api/workspace."""
+    now = time.time() if now is None else now
+    sync_ok, mem_ok = cfg.offered(member)
+    sync_on = bool(st.get("sync_on")) and sync_ok
+    mem_on = bool(st.get("memory_on")) and mem_ok
+    undecided = (sync_ok and st.get("sync_on") is None) or (mem_ok and st.get("memory_on") is None)
+    asked = int(st.get("ws_asked") or 0)
+    later_age = _iso_age_days(st.get("ws_later_at"), now)
+    ask = bool(undecided) and (asked == 0 or (asked == 1 and later_age is not None and later_age >= ASK_AGAIN_DAYS))
+    max_convs, max_bytes = cfg.quotas.get(member.tier, cfg.quotas["free"])
+    last = st.get("last_run")
+    age = _iso_age_days(last, now)
+    return {
+        "sync": {"available": sync_ok, "on": sync_on, "decided": st.get("sync_on") is not None,
+                 "footprint": bool(st.get("footprint_sync"))},
+        "memory": {"available": mem_ok, "on": mem_on, "paused": bool(st.get("memory_paused")),
+                   "decided": st.get("memory_on") is not None, "last_run": last,
+                   "manual_ok": st.get("manual_day") != dt.datetime.fromtimestamp(now, dt.UTC).date().isoformat(),
+                   "count": int(st.get("mem_count") or 0), "rev": int(st.get("mem_rev") or 0),
+                   "due": mem_on and not st.get("memory_paused") and (age is None or age >= 1)},
+        "ask": ask,
+        "epoch": int(st.get("ws_epoch") or 0),
+        "cursor": int(st.get("cursor") or 0),
+        "quota": {"bytes": int(st.get("bytes") or 0), "max_bytes": max_bytes, "convs": int(st.get("convs") or 0),
+                  "max_convs": max_convs},
+    }  # fmt: skip
+
+
+# ---------------------------------------------------------------- the routes
+
+
+def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceConfig:
+    app.state.workspace = cfg
+    windows = {"read": accounts_mod.Window(120, 60), "write": accounts_mod.Window(60, 60),
+               "export": accounts_mod.Window(3, 3600), "refresh": accounts_mod.Window(8, 3600)}  # fmt: skip
+    mem_cache: dict[tuple[str, int], tuple[float, list[str]]] = {}
+
+    async def call(op: str, uid: str, args: dict) -> dict:
+        try:
+            return await asyncio.to_thread(cfg.store.call, op, uid, args)
+        except store_mod.WorkspaceError as e:
+            raise fail(404 if e.code == "not_found" else 502, e.code if e.code == "not_found" else "store_error") from None
+        except Exception:  # noqa: BLE001 - network or database: never the details to the browser
+            raise fail(502, "store_unreachable") from None
+
+    def gate(request: Request, kind: str, what: str = "sync"):
+        same_origin(request)
+        member = accounts_mod.require_user(request)
+        sync_ok, mem_ok = cfg.offered(member)
+        if what == "sync" and not sync_ok:
+            raise fail(404, "sync_off")
+        if what == "memory" and not mem_ok:
+            raise fail(404, "memory_off")
+        if what == "any" and not (sync_ok or mem_ok):
+            raise fail(404, "sync_off")
+        if not windows[kind].allow(member.id):
+            raise fail(429, "rate_limited")
+        return member
+
+    async def consented(member, what: str) -> dict:
+        st = await call("state", member.id, {})
+        if what == "sync" and not st.get("sync_on"):
+            raise fail(403, "no_consent")
+        if what == "memory" and not st.get("memory_on"):
+            raise fail(403, "no_consent")
+        return st
+
+    def open_meta(uid: str, row: dict) -> dict:
+        meta = {"title": ""}
+        if row.get("meta"):
+            try:
+                meta = crypto.open_(cfg.ring, row["key_id"], crypto.unb64(row["meta"]), uid=uid, kind="meta", rid=row["id"])
+            except crypto.SealError:
+                meta = {"title": "", "unreadable": True}
+        return {"title": str(meta.get("title") or "")[:MAX_TITLE], "created": row.get("created"), "n": row.get("n"),
+                "att": row.get("att") or "", "pin": row.get("pin"), "arch": row.get("arch"),
+                **({"unreadable": True} if meta.get("unreadable") else {})}  # fmt: skip
+
+    def open_body(uid: str, row: dict, kind: str, rid: str):
+        try:
+            return crypto.open_(cfg.ring, row["key_id"], crypto.unb64(row["body"]), uid=uid, kind=kind, rid=rid)
+        except crypto.SealError:
+            print(json.dumps({"event": "workspace", "error": "unreadable", "kind": kind}), flush=True)  # no id
+            raise fail(500, "unreadable") from None
+
+    def sealed(uid: str, obj, kind: str, rid: str) -> tuple[str, str]:
+        kid, blob = crypto.seal(cfg.ring, obj, uid=uid, kind=kind, rid=rid)
+        return kid, crypto.b64(blob)
+
+    app.state.workspace_me = lambda request, member: _me(member)
+
+    def _me(member):
+        if not any(cfg.offered(member)):
+            return None
+        try:
+            st = cfg.store.call("state", member.id, {})
+        except Exception:  # noqa: BLE001 - the database is away: the page works as before, nothing synced
+            return None
+        return public_state(cfg, member, st)
+
+    # ------------------------------------------------------------ state and consent
+
+    @app.get("/api/workspace", include_in_schema=False)
+    async def ws_state(request: Request) -> dict:
+        member = gate(request, "read", "any")
+        return public_state(cfg, member, await call("state", member.id, {}))
+
+    @app.post("/api/workspace/consent", include_in_schema=False)
+    async def ws_consent(body: ConsentBody, request: Request) -> dict:
+        member = gate(request, "write", "any")
+        sync_ok, mem_ok = cfg.offered(member)
+
+        def value(v, ok):
+            if v is None or not ok:
+                return None
+            return "later" if v == "later" else ("yes" if v else "no")
+
+        args = {"sync": value(body.sync, sync_ok), "memory": value(body.memory, mem_ok), "version": CONSENT_VERSION,
+                "later": "later" in (body.sync, body.memory)}  # fmt: skip
+        if body.footprint is not None:
+            args["footprint"] = body.footprint
+        st = await call("consent", member.id, args)
+        if args["memory"] == "no":  # memory turned off: its notes go at once (nothing kept « just in case »)
+            await call("mem_clear", member.id, {})
+            mem_cache.clear()
+        print(json.dumps({"event": "workspace_consent", "sync": args["sync"], "memory": args["memory"]}), flush=True)
+        return public_state(cfg, member, st)
+
+    # ------------------------------------------------------------ conversations
+
+    @app.get("/api/workspace/changes", include_in_schema=False)
+    async def ws_changes(request: Request, since: int = 0, limit: int = 100) -> dict:
+        member = gate(request, "read")
+        await consented(member, "sync")
+        got = await call("changes", member.id, {"since": max(0, since), "limit": max(1, min(200, limit))})
+        if got.get("reset"):
+            return {"reset": True, "items": [], "cursor": 0, "more": False, "epoch": got.get("epoch", 0)}
+        items = []
+        for row in got.get("items") or []:
+            item = {"id": row["id"], "rev": row["rev"], "deleted": bool(row.get("deleted")), "updated": row.get("updated")}
+            if not item["deleted"]:
+                item["meta"] = open_meta(member.id, row)
+            items.append(item)
+        return {"items": items, "cursor": got.get("cursor", since), "more": bool(got.get("more")),
+                "epoch": got.get("epoch", 0)}  # fmt: skip
+
+    @app.get("/api/workspace/convs/{cid}", include_in_schema=False)
+    async def ws_get(cid: str, request: Request) -> dict:
+        member = gate(request, "read")
+        if not _ID.fullmatch(cid):
+            raise fail(422, "bad_id")
+        await consented(member, "sync")
+        row = await call("get", member.id, {"id": cid})
+        conv = open_body(member.id, row, "conv", cid)
+        return {"id": cid, "rev": row["rev"], "updated": row.get("updated"), "conv": conv,
+                "meta": open_meta(member.id, row)}  # fmt: skip
+
+    @app.put("/api/workspace/convs/{cid}", include_in_schema=False)
+    async def ws_put(cid: str, request: Request):
+        member = gate(request, "write")
+        if not _ID.fullmatch(cid):
+            raise fail(422, "bad_id")
+        size = int(request.headers.get("content-length") or 0)
+        if size > MAX_REQUEST:
+            raise fail(413, "too_large")
+        raw = await request.body()
+        if len(raw) > MAX_REQUEST:
+            raise fail(413, "too_large")
+        try:
+            body = PutBody.model_validate_json(raw)
+        except ValidationError:
+            raise fail(422, "invalid_request") from None
+        turns = body.conv.get("turns")
+        if not isinstance(turns, list) or not turns or len(turns) > MAX_TURNS:
+            raise fail(422, "invalid_request")
+        conv = {**body.conv, "id": cid}
+        for k in ("temp", "device"):
+            if conv.get(k):
+                raise fail(422, "not_syncable")  # a temporary or « this device only » conversation never leaves it
+        conv_json = json.dumps(conv, ensure_ascii=False, separators=(",", ":"))
+        if len(conv_json.encode("utf-8")) > MAX_CONV_JSON:
+            raise fail(413, "too_large")
+        st = await consented(member, "sync")
+        del st
+        kid, body_b64 = sealed(member.id, conv, "conv", cid)
+        _, meta_b64 = sealed(member.id, {"title": body.meta.title}, "meta", cid)
+        max_convs, max_bytes = cfg.quotas.get(member.tier, cfg.quotas["free"])
+        got = await call("put", member.id, {
+            "id": cid, "base_rev": body.base_rev, "updated": body.updated, "created": body.meta.created,
+            "n": body.meta.n if body.meta.n is not None else len(turns), "att": body.meta.att, "pin": body.meta.pin,
+            "arch": body.meta.arch, "key_id": kid, "meta": meta_b64, "body": body_b64, "max_convs": max_convs,
+            "max_bytes": max_bytes,
+        })  # fmt: skip
+        if got.get("ok") is False:
+            if got.get("code") == "quota":
+                raise fail(413, "quota", convs=got.get("convs"), bytes=got.get("bytes"))
+            raise fail(409, "conflict", rev=got.get("rev"), updated=got.get("updated"), deleted=bool(got.get("deleted")))
+        return {"rev": got["rev"]}
+
+    @app.patch("/api/workspace/convs/{cid}/flags", include_in_schema=False)
+    async def ws_flags(cid: str, body: FlagsBody, request: Request) -> dict:
+        member = gate(request, "write")
+        if not _ID.fullmatch(cid):
+            raise fail(422, "bad_id")
+        await consented(member, "sync")
+        args: dict = {"id": cid, "at": body.at}
+        sent = body.model_dump(exclude_unset=True)
+        for k in ("pin", "arch"):
+            if k in sent:
+                args[k] = sent[k]
+        if body.title is not None:
+            args["key_id"], args["meta"] = sealed(member.id, {"title": body.title}, "meta", cid)
+        got = await call("flags", member.id, args)
+        return {"rev": got["rev"]}
+
+    @app.delete("/api/workspace/convs/{cid}", include_in_schema=False)
+    async def ws_delete(cid: str, request: Request) -> dict:
+        member = gate(request, "write")
+        if not _ID.fullmatch(cid):
+            raise fail(422, "bad_id")
+        await consented(member, "sync")
+        got = await call("delete", member.id, {"id": cid})
+        return {"rev": got["rev"]}
+
+    @app.delete("/api/workspace/convs", include_in_schema=False)
+    async def ws_wipe(body: WipeBody, request: Request) -> dict:
+        """« Effacer mes conversations synchronisées »: every server copy goes and the sync stops (the epoch moves:
+        the other devices stop too and keep their own copies)."""
+        member = gate(request, "write")
+        if not body.confirm:
+            raise fail(400, "confirm")
+        got = await call("wipe", member.id, {"stop": body.stop})
+        print(json.dumps({"event": "workspace_wipe", "ok": True}), flush=True)
+        return {"ok": True, "epoch": got.get("epoch", 0)}
+
+    # ------------------------------------------------------------ settings
+
+    def clean_prefs(raw: dict, footprint: bool) -> dict:
+        try:
+            p = Prefs.model_validate(raw)
+        except ValidationError:
+            raise fail(422, "invalid_prefs") from None
+        out = p.model_dump(exclude_none=True)
+        if "footprint" in out and (not footprint or len(json.dumps(out["footprint"])) > 12_000):
+            out.pop("footprint")
+        return out
+
+    @app.get("/api/workspace/prefs", include_in_schema=False)
+    async def ws_prefs_get(request: Request) -> dict:
+        member = gate(request, "read")
+        st = await consented(member, "sync")
+        row = await call("prefs_get", member.id, {})
+        if not row.get("body"):
+            return {"rev": 0, "prefs": None}
+        prefs = open_body(member.id, row, "prefs", "prefs")
+        return {"rev": row["rev"], "updated": row.get("updated"),
+                "prefs": clean_prefs(prefs, bool(st.get("footprint_sync")))}  # fmt: skip
+
+    @app.put("/api/workspace/prefs", include_in_schema=False)
+    async def ws_prefs_put(body: PrefsBody, request: Request) -> dict:
+        member = gate(request, "write")
+        if len(json.dumps(body.prefs)) > MAX_PREFS:
+            raise fail(413, "too_large")
+        st = await consented(member, "sync")
+        prefs = clean_prefs(body.prefs, bool(st.get("footprint_sync")))
+        kid, b64 = sealed(member.id, prefs, "prefs", "prefs")
+        got = await call("prefs_put", member.id, {"base_rev": body.base_rev, "updated": body.updated, "key_id": kid,
+                                                 "body": b64})  # fmt: skip
+        if got.get("ok") is False:
+            raise fail(409, "conflict", rev=got.get("rev"))
+        return {"rev": got["rev"], "prefs": prefs}
+
+    # ------------------------------------------------------------ export
+
+    @app.get("/api/workspace/export", include_in_schema=False)
+    async def ws_export(request: Request):
+        member = gate(request, "export", "any")
+        st = await call("state", member.id, {})
+        uid = member.id
+
+        def pages():
+            yield '{"format":"bird.account-export","version":1,"exported":' + json.dumps(
+                dt.datetime.now(dt.UTC).isoformat()) + ',"account":' + json.dumps(
+                {"email": member.email, "tier": member.tier}) + ',"workspace":' + json.dumps(
+                public_state(cfg, member, st))  # fmt: skip
+            prefs = None
+            try:
+                row = cfg.store.call("prefs_get", uid, {})
+                if row.get("body"):
+                    prefs = crypto.open_(cfg.ring, row["key_id"], crypto.unb64(row["body"]), uid=uid, kind="prefs",
+                                         rid="prefs")  # fmt: skip
+            except Exception:  # noqa: BLE001
+                prefs = None
+            yield ',"prefs":' + json.dumps(prefs, ensure_ascii=False)
+            index, after, consents, first = [], "", [], True
+            yield ',"conversations":{"format":"bird.conversations","version":1,"conversations":{'
+            while True:
+                page = cfg.store.call("export_page", uid, {"after": after, "limit": 50})
+                consents = page.get("consents") or consents
+                for row in page.get("items") or []:
+                    try:
+                        conv = crypto.open_(cfg.ring, row["key_id"], crypto.unb64(row["body"]), uid=uid, kind="conv",
+                                            rid=row["id"])  # fmt: skip
+                    except crypto.SealError:
+                        continue
+                    meta = open_meta(uid, row)
+                    index.append({"id": row["id"], "title": meta["title"], "created": row.get("created"),
+                                  "updated": row.get("updated"), "n": row.get("n"), "att": row.get("att") or "",
+                                  **({"pin": row["pin"]} if row.get("pin") else {}),
+                                  **({"arch": row["arch"]} if row.get("arch") else {})})  # fmt: skip
+                    yield ("" if first else ",") + json.dumps(row["id"]) + ":" + json.dumps(conv, ensure_ascii=False)
+                    first = False
+                after = page.get("next")
+                if not after:
+                    break
+            yield '},"index":' + json.dumps(index, ensure_ascii=False) + "}"
+            memory = []
+            try:
+                got = cfg.store.call("mem_get", uid, {})
+                memory = [_open_item(uid, i) for i in got.get("items") or []]
+            except Exception:  # noqa: BLE001
+                memory = []
+            yield ',"memory":' + json.dumps([m for m in memory if m], ensure_ascii=False)
+            yield ',"consents":' + json.dumps(consents, ensure_ascii=False, default=str) + "}"
+
+        name = f"bird-export-{dt.date.today().isoformat()}.json"
+        return StreamingResponse(pages(), media_type="application/json",
+                                 headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                          "Cache-Control": "no-store"})  # fmt: skip
+
+    # ------------------------------------------------------------ memory
+
+    from birds.harness import memory as memory_mod
+
+    def _open_item(uid: str, row: dict) -> dict | None:
+        try:
+            got = crypto.open_(cfg.ring, row["key_id"], crypto.unb64(row["body"]), uid=uid, kind="mem", rid=row["id"])
+        except crypto.SealError:
+            return None
+        return {"id": row["id"], "kind": row["kind"], "text": str(got.get("text") or ""), "source": row["source"],
+                "status": row["status"], "updated": row.get("updated")}  # fmt: skip
+
+    def _seal_item(uid: str, item: dict) -> dict:
+        kid, b64 = sealed(uid, {"text": item["text"]}, "mem", item["id"])
+        return {"id": item["id"], "kind": item["kind"], "source": item.get("source", "bird"),
+                "status": item.get("status", "on"), "key_id": kid, "body": b64}  # fmt: skip
+
+    def _snapshot(uid: str, items: list[dict], rev_hint: int) -> dict:
+        kid, b64 = sealed(uid, {"remember": memory_mod.remember_lines(items)}, "mem", "snapshot")
+        return {"key_id": kid, "body": b64}
+
+    async def items_of(uid: str) -> tuple[list[dict], dict]:
+        got = await call("mem_get", uid, {})
+        return [i for i in (_open_item(uid, r) for r in got.get("items") or []) if i], got
+
+    def mem_public(st: dict, items: list[dict], got: dict, member) -> dict:
+        pub = public_state(cfg, member, st)["memory"]
+        return {**pub, "items": items, "last_run": got.get("last_run") or pub["last_run"],
+                "paused": bool(got.get("paused", pub["paused"]))}  # fmt: skip
+
+    @app.get("/api/workspace/memory", include_in_schema=False)
+    async def ws_memory(request: Request) -> dict:
+        member = gate(request, "read", "memory")
+        st = await call("state", member.id, {})
+        if not st.get("memory_on"):
+            return {**public_state(cfg, member, st)["memory"], "items": []}
+        items, got = await items_of(member.id)
+        return mem_public(st, items, got, member)
+
+    @app.post("/api/workspace/memory/refresh", include_in_schema=False)
+    async def ws_memory_refresh(body: RefreshBody, request: Request):
+        member = gate(request, "refresh", "memory")
+        st = await consented(member, "memory")
+        if st.get("memory_paused"):
+            return Response(status_code=204)
+        quoted = memory_mod.excerpt([i.model_dump() for i in body.excerpt], body.lang)
+        if not quoted.strip():
+            return Response(status_code=204)
+        day = dt.datetime.now(dt.UTC).date().isoformat()
+        claim = await call("mem_claim", member.id, {"day": day, "manual": body.manual, "cap": cfg.runs_cap})
+        if not claim.get("ok"):
+            return Response(status_code=204, headers={"X-Bird-Memory": str(claim.get("reason") or "not_due")})
+        items, _ = await items_of(member.id)
+        llm, tok = getattr(cfg.backend, "llm", None), getattr(cfg.backend, "tok", None)
+        try:
+            new, meta = await asyncio.to_thread(memory_mod.extract, llm, tok, body.lang, items, quoted)
+        except Exception:  # noqa: BLE001 - endpoint down, invalid JSON, cut off: nothing changes
+            print(json.dumps({"event": "memory_refresh", "ok": False}), flush=True)
+            return JSONResponse({"items": items, "changed": False, "failed": True})
+        changed = [(i["id"], i["kind"], i["text"], i["status"]) for i in new] != [
+            (i["id"], i["kind"], i["text"], i["status"]) for i in items]  # fmt: skip
+        await call("mem_set", member.id, {"items": [_seal_item(member.id, i) for i in new], "ran": True,
+                                          "snapshot": _snapshot(member.id, new, 0)})  # fmt: skip
+        print(json.dumps({"event": "memory_refresh", "ok": True, "n": len(new), "changed": changed,
+                          "seconds": meta.get("seconds")}), flush=True)  # counts only, never a note
+        st = await call("state", member.id, {})
+        items, got = await items_of(member.id)
+        return {**mem_public(st, items, got, member), "changed": changed}
+
+    @app.put("/api/workspace/memory/items/{mid}", include_in_schema=False)
+    async def ws_memory_item(mid: str, body: ItemBody, request: Request) -> dict:
+        member = gate(request, "write", "memory")
+        if not _MEM_ID.fullmatch(mid):
+            raise fail(422, "bad_id")
+        await consented(member, "memory")
+        why = memory_mod.check(body.text)
+        if why == "empty" or len(body.text.strip()) > memory_mod.MAX_TEXT:
+            raise fail(422, "too_long" if why != "empty" else "empty")
+        if why:
+            raise fail(422, why)
+        items, _ = await items_of(member.id)
+        old = next((i for i in items if i["id"] == mid), None)
+        item = {"id": mid, "kind": body.kind, "text": memory_mod.clean_text(body.text), "status": body.status,
+                "source": "you" if old is None or old["text"] != memory_mod.clean_text(body.text) or
+                old["kind"] != body.kind else old["source"]}  # fmt: skip
+        after = [i for i in items if i["id"] != mid] + [item]
+        if sum(len(i["text"]) for i in after if i["status"] == "on") > memory_mod.MAX_ACTIVE_CHARS:
+            raise fail(422, "too_long")
+        got = await call("mem_item_put", member.id, {"item": _seal_item(member.id, item),
+                                                     "snapshot": _snapshot(member.id, after, 0)})  # fmt: skip
+        if got.get("ok") is False:
+            raise fail(409, "limit_memory")
+        return {"item": item}
+
+    @app.delete("/api/workspace/memory/items/{mid}", include_in_schema=False)
+    async def ws_memory_item_delete(mid: str, request: Request) -> dict:
+        member = gate(request, "write", "memory")
+        if not _MEM_ID.fullmatch(mid):
+            raise fail(422, "bad_id")
+        items, _ = await items_of(member.id)
+        after = [i for i in items if i["id"] != mid]
+        await call("mem_item_delete", member.id, {"id": mid, "snapshot": _snapshot(member.id, after, 0)})
+        return {"ok": True}
+
+    @app.delete("/api/workspace/memory", include_in_schema=False)
+    async def ws_memory_clear(request: Request) -> dict:
+        member = gate(request, "write", "memory")
+        await call("mem_clear", member.id, {})
+        return {"ok": True}
+
+    @app.post("/api/workspace/memory/pause", include_in_schema=False)
+    async def ws_memory_pause(body: PauseBody, request: Request) -> dict:
+        member = gate(request, "write", "memory")
+        got = await call("mem_pause", member.id, {"paused": body.paused})
+        return {"paused": got.get("paused")}
+
+    # ------------------------------------------------------------ what a chat turn reads
+
+    def remember_for(member, mem_rev: int | None) -> tuple[list[str], int]:
+        """The notes for this person's turn (a cached snapshot, 60 s per instance), or ([], 0): memory off, paused,
+        not chosen, or the database away. ``mem_rev``: the snapshot the conversation pinned at its first message."""
+        if not cfg.offered(member)[1]:
+            return [], 0
+        key = (member.id, int(mem_rev or 0))
+        hit = mem_cache.get(key)
+        if hit and hit[0] > time.monotonic():
+            return hit[1], key[1]
+        try:
+            st = cfg.store.call("state", member.id, {})
+            if not st.get("memory_on") or st.get("memory_paused"):
+                lines, rev = [], 0
+            else:
+                snap = cfg.store.call("mem_snapshot", member.id, {"rev": int(mem_rev or st.get("mem_rev") or 0)})
+                rev = int(snap.get("rev") or 0)
+                lines = []
+                if snap.get("body"):
+                    got = crypto.open_(cfg.ring, snap["key_id"], crypto.unb64(snap["body"]), uid=member.id, kind="mem",
+                                       rid="snapshot")  # fmt: skip
+                    lines = [str(x) for x in got.get("remember") or []][: memory_mod.MAX_ITEMS]
+        except Exception:  # noqa: BLE001 - the turn goes without the notes
+            return [], 0
+        if len(mem_cache) > 5000:
+            mem_cache.clear()
+        mem_cache[key] = (time.monotonic() + 60.0, lines)
+        return lines, rev
+
+    app.state.workspace_remember = remember_for
+    return cfg

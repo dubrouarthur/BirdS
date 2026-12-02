@@ -150,6 +150,7 @@ export function loadAccount(force = false) {
     else renderQuota();
     paintPanel();
     if (back) settleReturn();
+    hooks.onAccount?.(acc.account, data?.workspace || null); // the synced workspace (workspace.js)
   });
   return loading;
 }
@@ -193,6 +194,7 @@ async function checkCode() {
   toast(t(typed ? "account.welcome.sent" : "account.welcome"), "ok");
   if (typed) hooks.send?.(); // the message kept in the box goes now
   else $("composer-input")?.focus({ preventScroll: true });
+  loadAccount(true); // the person's workspace: the consent sheet, or their conversations from another device
 }
 
 function field(id, attrs) {
@@ -593,7 +595,11 @@ function usage() {
 const forgetStudio = () => import("./studio-lib.js").then((m) => m.forgetAccount()).catch(() => {});
 
 async function signOut() {
+  // a synced account: « Retirer mes conversations synchronisées de cet appareil » (ticked by default)
+  const out = (await hooks.beforeSignOut?.()) || { go: true, remove: false };
+  if (!out.go) return;
   await call("/api/auth/logout", {});
+  hooks.afterSignOut?.(out.remove);
   acc = { ...acc, account: null };
   accQuota = null;
   forgetStudio();
@@ -608,6 +614,7 @@ async function signOut() {
 async function deleteAccount() {
   const { ok, status, data } = await call("/api/auth/delete", { confirm: true });
   if (!ok) return toast(t(authError(status, data?.detail?.code)), "error");
+  hooks.afterSignOut?.(false); // the server copies are gone; this device keeps its own
   acc = { ...acc, account: null };
   accQuota = null;
   forgetStudio();

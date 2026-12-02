@@ -680,7 +680,7 @@ export const STRINGS = {
       "Cette instance demande un code d'accès pour utiliser le modèle.",
     "set.data": "Données",
     "set.data.lead":
-      "Vos conversations restent sur cet appareil, dans ce navigateur. Rien n'est gardé sur nos serveurs. Vider les données du site les efface : exportez-les pour les garder.",
+      "Vos conversations restent sur cet appareil, dans ce navigateur. Sans synchronisation, rien n'est gardé sur nos serveurs. Vider les données du site les efface : exportez-les pour les garder.",
     "set.data.export": "Exporter mes conversations (.json)",
     "set.data.exported": "Conversations exportées.",
     "set.data.import": "Importer",
@@ -2073,7 +2073,7 @@ export const STRINGS = {
       "This instance asks for an access code to use the model.",
     "set.data": "Data",
     "set.data.lead":
-      "Your conversations stay on this device, in this browser. Nothing is kept on our servers. Clearing the site's data deletes them: export them to keep them.",
+      "Your conversations stay on this device, in this browser. Without sync, nothing is kept on our servers. Clearing the site's data deletes them: export them to keep them.",
     "set.data.export": "Export my conversations (.json)",
     "set.data.exported": "Conversations exported.",
     "set.data.import": "Import",

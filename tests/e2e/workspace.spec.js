@@ -1,0 +1,400 @@
+// The synced workspace and the memory, end to end (docs/SYNC.md), against the real server path:
+// tests/fixtures/account_server.py --workspace is the real app with a Supabase in memory (tests/fake_supabase.py, the
+// code is always 123456), the workspace store in memory (MemoryWorkspace), a fixed test data key and a scripted
+// memory run.
+//   node tests/e2e/workspace.spec.js            (starts and stops the server itself; port 9474, or WS_PORT)
+//   SHOTS=docs/screenshots node tests/e2e/workspace.spec.js
+// Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
+// Two browser contexts are two devices of one person:
+//   1. A signs in: the consent sheet, Oui / Oui; this device's older conversation is offered (step 2) and added; a
+//      conversation, a temporary one and a Bird local one; theme and custom instructions. B (a new device) signs in:
+//      the two synced conversations, never the temporary nor the local one; theme and instructions applied; a
+//      conversation's body fetched when opened.
+//   2. Both edit one conversation (B's sending blocked, then back): a « copie de cet appareil » appears, nothing lost.
+//   3. Deleted in A: gone in B.
+//   4. Memory: « Mettre à jour maintenant », notes shown, edit, pause, delete, a sensitive note refused.
+//   5. « Effacer mes conversations synchronisées » in A: B says the sync is off and keeps its copies.
+//   6. Sign out of B with « Retirer… » ticked: its synced conversations leave localStorage.
+//   7. « Plus tard pour les deux » on a third account: no PUT ever leaves the page.
+// Then screenshots of the sheet, « Personnalisation » and « Données » at 360 and 1440 px, light and dark: look at
+// them. No CSP or script error, no third party, no horizontal scroll.
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const path = require("path");
+const fs = require("fs");
+const http = require("http");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const PY = process.env.PYTHON || path.join(ROOT, ".venv", "bin", "python");
+const PORT = Number(process.env.WS_PORT || 9474);
+const URL = `http://127.0.0.1:${PORT}/`;
+const OUT = process.env.SHOTS || path.join(__dirname, "shots");
+fs.mkdirSync(OUT, { recursive: true });
+
+let failures = 0;
+const check = (cond, what) => {
+  if (!cond) {
+    failures += 1;
+    console.error(`  FAILED  ${what}`);
+  } else console.log(`  ok  ${what}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const up = () =>
+  new Promise((resolve) => {
+    http.get(URL + "api/health", (res) => (res.resume(), resolve(res.statusCode === 200))).on("error", () => resolve(false));
+  });
+
+const DESK = { viewport: { width: 1440, height: 900 }, colorScheme: "light" };
+
+async function device(browser, opts = {}, seed = null) {
+  const { lang = "fr", ...options } = { ...DESK, ...opts };
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  const seen = { errors: [], third: [], puts: 0 };
+  page.on("console", (m) => m.type() === "error" && !/status of (4\d\d)|Failed to load resource/.test(m.text()) && seen.errors.push(m.text()));
+  page.on("pageerror", (e) => seen.errors.push(String(e)));
+  page.on("request", (r) => {
+    if (r.method() === "PUT" && r.url().includes("/api/workspace/")) seen.puts += 1;
+    if (!r.url().startsWith(URL) && !/^(data|blob):/.test(r.url())) seen.third.push(r.url());
+  });
+  await page.addInitScript(
+    ([l, s]) => {
+      if (sessionStorage.getItem("seeded")) return;
+      sessionStorage.setItem("seeded", "1");
+      localStorage.setItem("bird.prefs", JSON.stringify({ lang: l, welcomed: true }));
+      if (s) for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v);
+    },
+    [lang, seed],
+  );
+  await page.goto(URL);
+  await page.waitForSelector("#composer-input");
+  return { context, page, seen, mobile: !!options.isMobile };
+}
+
+async function openSide(d) {
+  if (d.mobile) {
+    await d.page.click("#btn-menu");
+    await sleep(350);
+  }
+}
+
+async function signIn(d, email) {
+  await openSide(d);
+  await d.page.click("#nav-account");
+  await d.page.waitForSelector("#account-panel[open]");
+  await d.page.fill("#acct-email-panel", email);
+  await d.page.click("#account-panel .acct-go");
+  await d.page.waitForSelector("#acct-code-panel");
+  await d.page.evaluate(() => {
+    const el = document.getElementById("acct-code-panel");
+    el.value = "123456";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await d.page.waitForFunction(() => !document.getElementById("account-panel")?.open, null, { timeout: 8000 });
+}
+
+async function newChat(page) {
+  if (await page.locator("#btn-back").isVisible()) await page.click("#btn-back"); // from Réglages
+  await sleep(150);
+  if (!(await page.locator("#composer-input").isVisible())) {
+    await page.goto(URL); // a first visit has no « Nouvelle conversation » in Réglages: the page opens on the chat
+    await page.waitForSelector("#composer-input");
+    await sleep(1500);
+  }
+  if (await page.locator("#btn-new-top").isVisible()) await page.click("#btn-new-top");
+  else if (await page.locator("#btn-new").isVisible()) await page.click("#btn-new"); // the sidebar is open on a desktop
+  await sleep(200);
+}
+
+async function say(page, text) {
+  await page.fill("#composer-input", text);
+  await page.click("#btn-send");
+  await page.waitForFunction(() => !document.getElementById("btn-send").hidden, null, { timeout: 15000 });
+  await sleep(150);
+}
+
+const titles = (page) =>
+  page.evaluate(() => [...document.querySelectorAll("#conv-list .conv-title")].map((x) => x.textContent));
+const index = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("bird.convs") || "[]"));
+const pending = (page) => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("bird.sync") || "{}").pending || {}).length);
+async function settled(page, ms = 9000) {
+  const t0 = Date.now();
+  await sleep(2300);
+  while (Date.now() - t0 < ms && (await pending(page))) await sleep(300);
+}
+async function pullNow(page) {
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await sleep(900);
+}
+const noScroll = (page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 0.5);
+const shot = (page, file, locator) =>
+  locator ? page.locator(locator).screenshot({ path: path.join(OUT, file) }) : page.screenshot({ path: path.join(OUT, file) });
+
+async function settings(d, anchor) {
+  await openSide(d);
+  await d.page.click("#nav-settings");
+  await d.page.waitForSelector(anchor);
+  await d.page.locator(anchor).scrollIntoViewIfNeeded();
+  await sleep(250);
+}
+
+const OLD = {
+  "bird.convs": JSON.stringify([
+    { id: "cold1", title: "Ancienne note de cadrage", created: 1, updated: Date.now() - 86400000, n: 2, att: "" },
+    { id: "clocal", title: "Question sur Bird local", created: 2, updated: Date.now() - 3600000, n: 2, att: "" },
+  ]),
+  "bird.conv.cold1": JSON.stringify({ id: "cold1", cid: "1b4e28ba-2fa1-41d2-883f-0016d3cca427", title: "Ancienne note de cadrage", created: 1, updated: Date.now() - 86400000, attachments: [],
+    turns: [{ role: "user", id: "u1", content: "Prépare une note de cadrage" }, { role: "assistant", id: "a1", mode: "server", status: "done", answer: { content: "Voici la note.", sources: [] }, steps: [], files: [] }] }),
+  "bird.conv.clocal": JSON.stringify({ id: "clocal", cid: "1b4e28ba-2fa1-41d2-883f-0016d3cca428", title: "Question sur Bird local", created: 2, updated: Date.now() - 3600000, attachments: [],
+    turns: [{ role: "user", id: "u1", content: "Question privée" }, { role: "assistant", id: "a1", mode: "local", status: "done", answer: { content: "Réponse locale.", sources: [] }, steps: [], files: [] }] }),
+}; // prettier-ignore
+
+async function twoDevices(browser) {
+  console.log("\n[1] device A signs in, says yes; device B finds the same workspace");
+  const A = await device(browser, {}, OLD);
+  await signIn(A, "ana@example.org");
+  await A.page.waitForSelector("#ws-consent[open]", { timeout: 8000 });
+  check(true, "the consent sheet shows right after the sign-in");
+  check(A.seen.puts === 0, "nothing is sent before the choice");
+  const sheet = await A.page.locator("#ws-consent").innerText();
+  check(sheet.includes("Votre espace Bird vous suit partout") && sheet.includes("Retrouver vos conversations"), "the sheet asks both questions");
+  check(await A.page.evaluate(() => document.activeElement?.dataset.act === "ws-sync-yes"), "the first « Oui » has the focus");
+  await A.page.click('[data-act="ws-sync-yes"]');
+  await sleep(400);
+  check((await A.page.locator("#ws-consent").innerText()).includes("Activé"), "the answered question says so, the other stays");
+  await A.page.click('[data-act="ws-memory-yes"]');
+  await A.page.waitForSelector('[data-act="ws-adopt"]', { timeout: 6000 });
+  const step2 = await A.page.locator("#ws-consent").innerText();
+  check(/1 conversation sur cet appareil/.test(step2), "step 2: this device's eligible conversation (never the Bird local one)");
+  await A.page.click('[data-act="ws-adopt"]');
+  await sleep(300);
+  await A.page.waitForFunction(() => !document.getElementById("ws-consent")?.open, null, { timeout: 6000 }).catch(() => {});
+  // a conversation, then a temporary one
+  await newChat(A.page);
+  await say(A.page, "Fais-moi un tableau des fournisseurs, et je te tutoie");
+  await say(A.page, "Ajoute une colonne prix");
+  await newChat(A.page);
+  await A.page.click("#pz-temp");
+  await say(A.page, "Un message temporaire");
+  await newChat(A.page);
+  // settings that follow the person, changed in Réglages
+  await settings(A, "#set-theme");
+  await A.page.selectOption("#set-theme", "dark");
+  if (!(await A.page.locator("#pz-on").isChecked())) await A.page.click("#pz-on");
+  await A.page.fill("#pz-about", "Juriste en droit social.");
+  await A.page.fill("#pz-style", "Réponses courtes.");
+  await sleep(1800);
+  await settled(A.page);
+  const idxA = await index(A.page);
+  const own = idxA.filter((e) => e.own && e.rev);
+  check(own.length === 2, `A: two conversations synced (${own.map((e) => e.title).join(", ")})`);
+  check(idxA.find((e) => e.id === "clocal")?.device === true || !idxA.find((e) => e.id === "clocal")?.own, "A: the Bird local one stays on the device");
+
+  const B = await device(browser, {}, null);
+  await signIn(B, "ana@example.org");
+  await sleep(2500);
+  check(!(await B.page.locator("#ws-consent[open]").count()), "B: no sheet again (the choice was made)");
+  const tB = await titles(B.page);
+  check(tB.length === 2 && tB.some((x) => /cadrage/.test(x)), `B: the same two conversations (${tB.join(" | ")})`);
+  check(!tB.some((x) => /temporaire|Bird local/.test(x)), "B: neither the temporary nor the Bird local one");
+  check((await B.page.evaluate(() => document.documentElement.dataset.theme)) === "dark", "B: the theme followed");
+  const prefsB = await B.page.evaluate(() => JSON.parse(localStorage.getItem("bird.prefs")));
+  check(prefsB.custom?.about === "Juriste en droit social.", "B: the custom instructions followed");
+  check(!prefsB.endpoint && !prefsB.token, "B: no endpoint or token travelled");
+  await B.page.locator("#conv-list .conv-open", { hasText: "cadrage" }).click();
+  await B.page.waitForFunction(() => document.getElementById("conversation")?.innerText.includes("Voici la note."), null, { timeout: 6000 });
+  check(true, "B: a conversation's body is fetched when it is opened");
+
+  console.log("\n[2] both devices edit the same conversation: a copy, nothing lost");
+  await B.page.route("**/api/workspace/convs/**", (route) => (route.request().method() === "PUT" ? route.abort() : route.continue()));
+  await say(B.page, "Une question écrite sur B");
+  await A.page.locator("#conv-list .conv-open", { hasText: "cadrage" }).click();
+  await sleep(300);
+  await say(A.page, "Une question écrite sur A");
+  await settled(A.page);
+  await B.page.unroute("**/api/workspace/convs/**");
+  await B.page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await settled(B.page, 12000);
+  const tB2 = await titles(B.page);
+  check(tB2.some((x) => /copie de cet appareil/.test(x)), `B: « (copie de cet appareil) » kept apart (${tB2.join(" | ")})`);
+  await B.page.locator("#conv-list .conv-open", { hasText: "copie de cet appareil" }).click();
+  await sleep(400);
+  check((await B.page.locator("#conversation").innerText()).includes("Une question écrite sur B"), "B: its own words are in the copy");
+  await B.page.locator("#conv-list .conv-open", { hasText: /cadrage$/ }).first().click();
+  await sleep(600);
+  check((await B.page.locator("#conversation").innerText()).includes("Une question écrite sur A"), "B: the original holds A's words");
+
+  console.log("\n[3] deleted on A: gone on B");
+  await pullNow(A.page);
+  const before = (await titles(A.page)).length;
+  await A.page.evaluate(() => {
+    const id = JSON.parse(localStorage.getItem("bird.convs")).find((e) => /tableau|fournisseurs/i.test(e.title || ""))?.id;
+    window.__del = id;
+  });
+  const delId = await A.page.evaluate(() => window.__del);
+  const row = A.page.locator(`[data-conv="${delId}"]`);
+  await row.hover();
+  await row.locator(".conv-more").click();
+  await A.page.click(`[data-conv="${delId}"] [data-conv-act="delete"]`);
+  check((await titles(A.page)).length === before - 1, "A: deleted here");
+  await sleep(9800); // the « Annuler » window, then the tombstone
+  await settled(A.page);
+  await pullNow(B.page);
+  check(!(await index(B.page)).some((e) => e.id === delId), "B: deleted there too");
+
+  return { A, B };
+}
+
+async function memory(A) {
+  console.log("\n[4] memory: notes, edit, pause, delete, a sensitive note refused");
+  await A.page.click("#nav-chat").catch(() => {});
+  await newChat(A.page);
+  await say(A.page, "Je te tutoie : fais un tableau comparatif des offres");
+  await settings(A, "#settings-memory");
+  check(await A.page.locator("#mem-on").isChecked(), "« Laisser Bird apprendre » is on");
+  await A.page.click('[data-act="mem-now"]');
+  await A.page.waitForSelector(".ws-note", { timeout: 8000 });
+  const text = await A.page.locator("#settings-memory").innerText();
+  check(/tableaux comparatifs/.test(text) && /Tutoie/.test(text), "Bird's notes from the person's own words");
+  check(/Déduit par Bird/.test(text), "a note says it was inferred by Bird");
+  await A.page.click('[data-act="mem-add"]');
+  await A.page.fill("#ws-note-text", "Je suis enceinte de trois mois.");
+  await A.page.click('[data-act="mem-save"]');
+  await A.page.waitForSelector("#settings-memory .ws-error");
+  check(/ne retient pas ce type d'information/.test(await A.page.locator("#settings-memory .ws-error").innerText()), "a sensitive note is refused, with the reason");
+  await A.page.fill("#ws-note-text", "Juriste en droit social dans une PME.");
+  await A.page.click('[data-act="mem-save"]');
+  await A.page.waitForFunction(() => document.getElementById("settings-memory").innerText.includes("Ajouté par vous"));
+  check(true, "the person's note is saved, « Ajouté par vous »");
+  const first = A.page.locator(".ws-note").first();
+  await first.locator("button").nth(1).click(); // pause
+  await sleep(400);
+  check((await A.page.locator(".ws-note.is-paused").count()) === 1, "a note paused (aria-pressed)");
+  const n = await A.page.locator(".ws-note").count();
+  await A.page.locator(".ws-note").last().locator("button").nth(2).click();
+  await sleep(400);
+  check((await A.page.locator(".ws-note").count()) === n - 1, "a note deleted (with « Annuler » in the toast)");
+}
+
+async function wipeAndSignOut(A, B) {
+  console.log("\n[5] « Effacer mes conversations synchronisées » on A: B stops, keeps its copies");
+  await settings(A, "#ws-sync");
+  await A.page.click('[data-act="ws-wipe"]');
+  await A.page.click("#ws-wipe-go");
+  await A.page.waitForFunction(() => document.getElementById("ws-sync")?.innerText.includes("désactivée") || !document.getElementById("sync-on")?.checked);
+  check(!(await A.page.locator("#sync-on").isChecked()), "A: sync off");
+  const kept = (await index(B.page)).filter((e) => e.own).length;
+  await B.page.reload();
+  await B.page.waitForSelector("#composer-input");
+  await sleep(2500);
+  const idxB = await index(B.page);
+  check(idxB.length >= kept && idxB.every((e) => !e.own), "B: its copies stay, as this device's own");
+  await settings(B, "#ws-sync");
+  check(/désactivée/.test(await B.page.locator("#ws-sync").innerText()), "B: « La synchronisation est désactivée »");
+
+  console.log("\n[6] sign out with « Retirer… » ticked");
+  const C = await device(browser_, {}, null);
+  await signIn(C, "ana@example.org");
+  await sleep(1200);
+  await settings(C, "#ws-sync");
+  await C.page.click("#sync-on"); // on again
+  await sleep(500);
+  await C.page.click("#nav-chat").catch(() => {});
+  await newChat(C.page);
+  await say(C.page, "Une conversation sur un ordinateur partagé");
+  await settled(C.page);
+  check((await index(C.page)).some((e) => e.own), "C: synced again");
+  await openSide(C);
+  await C.page.click("#nav-account");
+  await C.page.waitForSelector("#account-panel[open]");
+  await C.page.click('[data-act="logout"]');
+  await C.page.waitForSelector("#ws-out[open]");
+  check(await C.page.locator("#ws-out-remove").isChecked(), "« Retirer mes conversations synchronisées » is ticked by default");
+  await shot(C.page, "workspace-signout-desk-light.png", "#ws-out");
+  await C.page.click('[data-act="ws-out-go"]');
+  await sleep(800);
+  const left = await C.page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("bird.conv.")).length);
+  check(left === 0 && !(await index(C.page)).some((e) => e.own), "C: the synced conversations left this device");
+  await C.context.close();
+}
+
+async function later(browser) {
+  console.log("\n[7] « Plus tard pour les deux »: nothing is sent");
+  const D = await device(browser, {}, null);
+  await signIn(D, "leo@example.org");
+  await D.page.waitForSelector("#ws-consent[open]", { timeout: 8000 });
+  await D.page.click('[data-act="ws-later-both"]');
+  await say(D.page, "Un message sans synchronisation");
+  await sleep(2600);
+  check(D.seen.puts === 0, "no PUT left the page");
+  check(!(await index(D.page)).some((e) => e.own), "nothing is tagged for the account");
+  await D.context.close();
+}
+
+const SHOTS = [
+  { name: "desk-light", viewport: { width: 1440, height: 900 }, colorScheme: "light", lang: "fr" },
+  { name: "desk-dark", viewport: { width: 1440, height: 900 }, colorScheme: "dark", lang: "en" },
+  { name: "m360-light", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", isMobile: true, hasTouch: true, lang: "fr" },
+  { name: "m360-dark", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "dark", isMobile: true, hasTouch: true, lang: "fr" },
+];
+
+async function screenshots(browser) {
+  for (const cfg of SHOTS) {
+    const { name, ...opts } = cfg;
+    console.log(`\n[shots] ${name}`);
+    const d = await device(browser, opts, null);
+    await signIn(d, `${name}@example.org`);
+    await d.page.waitForSelector("#ws-consent[open]", { timeout: 8000 });
+    await sleep(400);
+    check(await noScroll(d.page), `${name}: the sheet fits the width`);
+    await shot(d.page, `workspace-consent-${name}.png`);
+    await d.page.click('[data-act="ws-sync-yes"]');
+    await sleep(500);
+    await d.page.click('[data-act="ws-memory-yes"]');
+    await d.page.waitForFunction(() => !document.getElementById("ws-consent")?.open, null, { timeout: 6000 }).catch(() => {});
+    await say(d.page, "Fais-moi un tableau comparatif, et je te tutoie");
+    await settled(d.page);
+    await settings(d, "#settings-memory");
+    await d.page.click('[data-act="mem-now"]');
+    await d.page.waitForSelector(".ws-note", { timeout: 8000 });
+    await sleep(300);
+    check(await noScroll(d.page), `${name}: Personnalisation fits the width`);
+    await shot(d.page, `workspace-personnalisation-${name}.png`, "#settings-memory");
+    await d.page.locator("#ws-sync").scrollIntoViewIfNeeded();
+    await sleep(200);
+    await shot(d.page, `workspace-donnees-${name}.png`, "#ws-sync");
+    check(!d.seen.errors.length, `${name}: no script or CSP error (${d.seen.errors.slice(0, 2).join(" | ")})`);
+    check(!d.seen.third.length, `${name}: no third party`);
+    await d.context.close();
+  }
+}
+
+let browser_ = null;
+(async () => {
+  let server = null;
+  if (!(await up())) {
+    server = spawn(PY, [path.join(ROOT, "tests", "fixtures", "account_server.py"), "--port", String(PORT), "--workspace", "--messages", "100"], { cwd: ROOT, stdio: "inherit" });
+    for (let i = 0; i < 80 && !(await up()); i++) await sleep(150);
+  }
+  const browser = (browser_ = await chromium.launch({ executablePath: process.env.CHROME || undefined }));
+  try {
+    const { A, B } = await twoDevices(browser);
+    await memory(A);
+    await wipeAndSignOut(A, B);
+    check(!A.seen.errors.length && !B.seen.errors.length, `no script or CSP error (${[...A.seen.errors, ...B.seen.errors].slice(0, 3).join(" | ")})`);
+    check(!A.seen.third.length && !B.seen.third.length, "no third party");
+    await A.context.close();
+    await B.context.close();
+    await later(browser);
+    if (!process.env.NO_SHOTS) await screenshots(browser);
+  } catch (e) {
+    failures += 1;
+    console.error(e);
+  } finally {
+    await browser.close();
+    if (server) server.kill();
+  }
+  console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
+  process.exit(failures ? 1 : 0);
+})();

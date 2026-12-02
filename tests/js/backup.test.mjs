@@ -72,3 +72,17 @@ test("a foreign or broken file is refused, nothing is written", () => {
   // an id that is not one of ours is skipped
   assert.deepEqual(importData(dst, { format: FORMAT, version: 1, index: [{ id: "../x" }], conversations: { "../x": conv("x", 1) } }), { added: 0, updated: 0 });
 });
+
+test("an account's export (« Exporter toutes mes données ») imports through its conversations section", () => {
+  const one = conv("c1", 1);
+  const data = {
+    format: "bird.account-export",
+    version: 1,
+    account: { email: "a@example.org" },
+    conversations: { format: FORMAT, version: 1, index: [{ id: "c1", title: one.title, updated: 1 }], conversations: { c1: one } },
+    memory: [],
+  };
+  const dst = memStore();
+  assert.equal(importData(dst, data).added, 1);
+  assert.ok(dst.json("bird.conv.c1", null));
+});

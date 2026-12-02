@@ -32,7 +32,7 @@ export const ACCOUNT_STRINGS = {
     "account.kept": "Votre message reste dans la zone de saisie : il part dès que vous êtes connecté.",
     "account.later": "Ou revenez {when} : vos messages sans compte reviennent.",
     "account.fine":
-      "Bird garde votre adresse e-mail et le compte de vos messages du jour, rien d'autre : ni adresse IP, ni conversation. Supprimez votre compte quand vous voulez.",
+      "Bird garde votre adresse e-mail et le compte de vos messages du jour, rien d'autre : ni adresse IP, ni conversation sans votre accord. Supprimez votre compte quand vous voulez.",
     "account.legal": "En continuant, vous acceptez les {terms} et la {privacy} de Bird.",
     "account.legal.terms": "conditions d'utilisation",
     "account.legal.privacy": "politique de confidentialité",
@@ -59,7 +59,7 @@ export const ACCOUNT_STRINGS = {
     "account.delete": "Supprimer mon compte",
     "account.delete.title": "Supprimer votre compte ?",
     "account.delete.body":
-      "Votre adresse e-mail, votre profil et vos compteurs sont effacés définitivement. Vos conversations restent sur cet appareil.",
+      "Votre adresse e-mail, votre profil, vos compteurs et tout ce qui est rattaché au compte (copies de vos conversations, repères de Bird) sont effacés définitivement. Les conversations de cet appareil y restent.",
     "account.delete.confirm": "Supprimer définitivement",
     "account.delete.done": "Votre compte est supprimé.",
     "account.cancel": "Annuler",
@@ -130,7 +130,7 @@ export const ACCOUNT_STRINGS = {
     "account.kept": "Your message stays in the box: it goes as soon as you are signed in.",
     "account.later": "Or come back {when}: your messages without an account return.",
     "account.fine":
-      "Bird keeps your email address and the count of your messages for the day, nothing else: no IP address, no conversation. Delete your account whenever you like.",
+      "Bird keeps your email address and the count of your messages for the day, nothing else: no IP address, no conversation without your consent. Delete your account whenever you like.",
     "account.legal": "By continuing, you accept Bird's {terms} and {privacy}.",
     "account.legal.terms": "terms of use",
     "account.legal.privacy": "privacy policy",
@@ -157,7 +157,7 @@ export const ACCOUNT_STRINGS = {
     "account.delete": "Delete my account",
     "account.delete.title": "Delete your account?",
     "account.delete.body":
-      "Your email address, your profile and your counters are erased for good. Your conversations stay on this device.",
+      "Your email address, your profile, your counters and everything tied to the account (copies of your conversations, Bird's notes) are erased for good. The conversations on this device stay here.",
     "account.delete.confirm": "Delete for good",
     "account.delete.done": "Your account is deleted.",
     "account.cancel": "Cancel",

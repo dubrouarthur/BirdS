@@ -236,6 +236,8 @@ class ChatBody(BaseModel):
     home: HomeIn | None = None  # the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km (HomeIn)
     personal: PersonalIn | None = None  # « Instructions personnalisées », when the person turned them on
     studio: dict | None = None  # a Bird AI Studio agent for this turn (birds/web/studio/spec.clean_payload)
+    temp: bool = False  # a temporary chat: the memory is neither read nor fed (docs/SYNC.md)
+    mem_rev: int | None = Field(default=None, ge=0, le=10**9)  # the memory snapshot the conversation pinned
 
 
 class HomeIn(BaseModel):
@@ -1021,6 +1023,9 @@ def create_app(
             "quota": quota_public(request),
             # free accounts are offered (the soft sign-up wall, /api/auth/*): the page asks /api/auth/me
             "accounts": accounts.enabled,
+            # the synced workspace and the memory offered on this deployment (docs/SYNC.md); never on Bird local
+            "workspace": app.state.workspace.deploy() if hasattr(app.state, "workspace") and
+            getattr(app.state, "bird_local", None) is None else {"sync": False, "memory": False},
             "auth": sso.public(),  # how a person signs in: {"email": bool, "sso": ["google", "azure"]}
             "images": bool(getattr(shown, "images", False)),
             "site_url": "/a-propos/" if (SITE_DIR / "index.html").is_file() else None,
@@ -1360,6 +1365,15 @@ def create_app(
                                      getattr(server or demo, "tools", None), backend=server or demo,
                                      quota_gate=studio_quota)  # fmt: skip
 
+    # the synced workspace and the memory (birds/web/workspace, docs/SYNC.md): off unless BIRD_SYNC / BIRD_MEMORY
+    from .workspace import api as workspace_api
+
+    workspace_api.register(
+        app, workspace_api.config_from(s, store=getattr(app.state, "workspace_store", None),
+                                       backend=server, enabled=accounts.enabled),
+        same_origin=same_origin, api_error=ApiError,
+    )  # fmt: skip
+
     @app.post("/api/chat")
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         guard_request(request)
@@ -1561,6 +1575,16 @@ def create_app(
             reflexion_mod.level(body.reflexion).thinking)  # fmt: skip
         if body.reflexion == "auto" and reflexion_levels is not None:  # Bird local: « Auto » among what it holds
             thinking = any(reflexion_mod.level(k).thinking for k in reflexion_mod.auto_levels(reflexion_levels))
+        # « Ce que Bird retient » (birds/web/workspace): the notes of a signed-in person who chose the memory, on the
+        # hosted model only, never in a temporary chat; the conversation's pinned snapshot keeps the prompt stable
+        personal_in = body.personal.model_dump() if body.personal else None
+        remember_of = getattr(app.state, "workspace_remember", None)
+        if remember_of is not None and mode == "server" and not body.temp and accounts.enabled:
+            someone = app.state.account_of(request)
+            if someone is not None:
+                notes, _rev = await asyncio.to_thread(remember_of, someone, body.mem_rev)
+                if notes:
+                    personal_in = {**(personal_in or {"about": "", "style": ""}), "remember": notes}
         chat_request = ChatRequest(
             messages,
             thinking,
@@ -1583,7 +1607,7 @@ def create_app(
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
             home=body.home.plain() if body.home else None,
-            personal=personal_mod.normalize(body.personal.model_dump()) if body.personal else None,
+            personal=personal_mod.normalize(personal_in) if personal_in else None,
             studio=studio_in,
         )
 
@@ -1753,6 +1777,9 @@ def create_app(
 
     @app.exception_handler(404)
     async def not_found(request: Request, exc: Exception) -> JSONResponse:
+        detail = getattr(exc, "detail", None)
+        if request.url.path.startswith("/api/workspace") and isinstance(detail, dict):  # « sync_off », « memory_off »
+            return JSONResponse({"detail": detail}, status_code=404)
         return JSONResponse({"detail": {"code": "not_found", "message": "not found"}}, status_code=404)
 
     from . import mapimg, office_edit

@@ -31,6 +31,8 @@ export const exportName = (now = new Date()) =>
 
 /** Adds the file's conversations to `store`; returns { added, updated } or throws Error("format") on a foreign file. */
 export function importData(store, data) {
+  // « Exporter toutes mes données » (an account's export, docs/SYNC.md): its conversations section is this format
+  if (data?.format === "bird.account-export" && data.conversations) data = data.conversations;
   if (
     !data ||
     data.format !== FORMAT ||

@@ -87,6 +87,20 @@ def _flag(value: str | None, default: bool) -> bool:
     return value.strip().lower() in ("1", "true", "yes", "on", "oui")
 
 
+def _rollout(value: str | None) -> str:
+    """BIRD_SYNC / BIRD_MEMORY: "1" everyone, "owner" the BIRD_ADMIN_EMAILS accounts, anything else off."""
+    v = (value or "").strip().lower()
+    return "1" if v in ("1", "on", "true", "yes", "all") else "owner" if v == "owner" else "0"
+
+
+def _pair(value: str | None, default: tuple[int, int]) -> tuple[int, int]:
+    try:
+        a, b = (int(x) for x in (value or "").split(","))
+        return (a, b) if a > 0 and b > 0 else default
+    except ValueError:
+        return default
+
+
 def _num(value: str | None, default, cast=float, minimum=None):
     try:
         n = cast(value) if value is not None and value.strip() else default
@@ -174,6 +188,14 @@ class Settings:
     user_daily_agent: int = 10  # Mode Agent missions of a free account, per day (BIRD_USER_DAILY_AGENT)
     pro_daily_messages: int = 1000  # the « pro » tier, set per person in bird.profiles (BIRD_PRO_DAILY_MESSAGES)
     pro_daily_agent: int = 100  # BIRD_PRO_DAILY_AGENT
+    # the synced workspace and the memory (birds/web/workspace, docs/SYNC.md): "0" off, "owner" for BIRD_ADMIN_EMAILS
+    # only, "1" for every signed-in person who chose it. Both need accounts, Supabase and BIRD_DATA_KEY (read by
+    # birds/web/workspace/crypto.py from the environment, never kept here)
+    sync_mode: str = "0"  # BIRD_SYNC
+    memory_mode: str = "0"  # BIRD_MEMORY
+    sync_quota_free: tuple[int, int] = (500, 50_000_000)  # conversations, encrypted bytes (BIRD_SYNC_QUOTA_FREE)
+    sync_quota_pro: tuple[int, int] = (5000, 500_000_000)  # BIRD_SYNC_QUOTA_PRO "5000,500000000"
+    memory_runs_per_day: int = 2000  # all people together (BIRD_MEMORY_RUNS_PER_DAY)
     # the Bird API (birds/web/api_v1.py, docs/API.md): paid beta on invitation, off unless BIRD_API_ENABLED=1, and
     # only with a pepper for the key hashes, a stable signing key and the database (keys, wallet)
     api_enabled: bool = False
@@ -384,6 +406,11 @@ class Settings:
             user_daily_agent=_num(get("BIRD_USER_DAILY_AGENT"), 10, int, 0),
             pro_daily_messages=_num(get("BIRD_PRO_DAILY_MESSAGES"), 1000, int, 0),
             pro_daily_agent=_num(get("BIRD_PRO_DAILY_AGENT"), 100, int, 0),
+            sync_mode=_rollout(get("BIRD_SYNC")),
+            memory_mode=_rollout(get("BIRD_MEMORY")),
+            sync_quota_free=_pair(get("BIRD_SYNC_QUOTA_FREE"), (500, 50_000_000)),
+            sync_quota_pro=_pair(get("BIRD_SYNC_QUOTA_PRO"), (5000, 500_000_000)),
+            memory_runs_per_day=_num(get("BIRD_MEMORY_RUNS_PER_DAY"), 2000, int, 0),
             api_enabled=_flag(get("BIRD_API_ENABLED"), False),
             api_key_pepper=get("BIRD_API_KEY_PEPPER"),
             api_rate_per_min=_num(get("BIRD_API_RATE_PER_MIN"), 20, int, 1),

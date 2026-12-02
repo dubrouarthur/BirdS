@@ -38,6 +38,24 @@ viendront sur cette même base.
   service de l'API). Depuis le 02/12/2026, le serveur appelle `bird_forget` **avant** la suppression Auth : la ligne
   d'invitation API (par adresse) et le solde restant (ligne anonyme `wallet_closures`) sont donc bien traités.
 
+- `migrations/0008_workspace.sql` (appliquée le 02/12/2026, migrations `workspace` et `workspace_consents_pk`) :
+  l'espace synchronisé et la mémoire (`docs/SYNC.md`). Colonnes de consentement sur `bird.profiles` (`sync_on`,
+  `memory_on`, `memory_paused`, `ws_epoch`, `ws_floor`, `ws_asked`, `ws_later_at`, `footprint_sync`…), tables
+  `bird.consents` (journal des choix), `bird.ws_convs` (une ligne par conversation : `rev`, dates, compteurs et marques
+  en clair ; titre `meta` et corps `body` **scellés par le serveur** avec `BIRD_DATA_KEY`, AES-256-GCM), `bird.ws_prefs`,
+  `bird.memory_items`, `bird.memory_state`, `bird.memory_snapshots` (3 dernières), `bird.memory_runs_daily` ; séquence
+  `bird.ws_rev` ; une seule entrée `public.bird_workspace(op, uid, args)` (`security definer`, `search_path = ''`,
+  `service_role` seulement) ; `bird_forget` efface aussi tout cela (et garde les gardes `to_regclass` pour l'API).
+  Vérifiée en direct dans une transaction annulée (utilisateur de test : `put`, conflit 409, quota, drapeaux, pierre
+  tombale puis `changes`, purge à 90 jours puis `reset`, réglages et leur conflit, export, `wipe` qui fait avancer
+  l'époque, `mem_claim` 1 par jour + 1 manuel + plafond global, mémoire et instantanés, `rekey_page`, `bird_forget`,
+  cascade à la suppression de l'utilisateur). Conseillers : sécurité, seule l'information « RLS activée sans
+  politique » (voulue) ; performance, une clé primaire ajoutée à `bird.consents` (`workspace_consents_pk`), reste un
+  index neuf pas encore utilisé.
+  **La clé `BIRD_DATA_KEY` n'est pas dans la base** : elle vit dans les variables Vercel et dans une copie hors ligne
+  chez le propriétaire. La perdre rend illisibles les copies du serveur (les appareils gardent les leurs). Rotation :
+  `docs/SYNC.md` § Chiffrement (`scripts/rekey_workspace.py`).
+
 Administration : la console `/admin` remplace le SQL à la main (`docs/ADMIN.md`).
 
 ## Comptes : réglages du tableau de bord (à faire par le propriétaire)
