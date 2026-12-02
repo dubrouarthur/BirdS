@@ -206,16 +206,55 @@ def test_the_spend_is_shared_by_every_instance_through_the_store(monkeypatch):
         a.spend()
     for _ in range(55):
         b.spend()
-    assert a.sync() and b.sync()
-    assert b.used() == 85 and a.sync() and a.used() == 85  # each instance reads the deployment's total
+    assert a.flush() and b.flush()
+    assert b.used() == 85 and a.flush() and a.used() == 85  # each instance reads the deployment's total
     key = f"spend:brave:{a.month}"
     assert store.pipeline([["GET", key]]) == ["85"]
     assert a.snapshot()["alert"] and not a.snapshot()["exhausted"] and a.snapshot()["shared"]
     for _ in range(15):
         b.spend()
-    b.sync()
-    a.sync()
+    b.flush()
+    a.flush()
     assert not a.allow() and not b.allow()
+
+
+def test_each_billed_request_reaches_the_store_at_once_a_serverless_instance_may_not_live_longer(monkeypatch):
+    monkeypatch.setenv("BIRD_BRAVE_MONTHLY_CAP", "100")
+    store = MemoryStore()
+    a = P.MonthlySpend("brave", "BIRD_BRAVE_MONTHLY_CAP", store=store)
+    a.spend()
+    a.thread.join(2)
+    key = f"spend:brave:{a.month}"
+    assert store.pipeline([["GET", key]]) == ["1"]  # no batch kept back on a process that may be dropped now
+
+
+def test_a_cold_instance_reads_the_deployment_total_before_its_first_paid_request(monkeypatch):
+    monkeypatch.setenv("BIRD_BRAVE_MONTHLY_CAP", "5")
+    store = MemoryStore()
+    old = P.MonthlySpend("brave", "BIRD_BRAVE_MONTHLY_CAP", store=store)
+    old.spend(5)
+    old.flush()
+    cold = P.MonthlySpend("brave", "BIRD_BRAVE_MONTHLY_CAP", store=store)
+    assert not cold.allow() and cold.used() == 5  # the cap is known before a single request is sent
+
+
+def test_an_empty_answer_is_shared_with_the_identical_search_waiting_for_it():
+    class Empty(Engines):
+        def __call__(self, req):
+            super().__call__(req)
+            return _json({"web": {"results": []}} if "brave.com" in req.url.host else {"results": []})
+
+    e = Empty()
+    e.delay = 0.2
+    s = chain(e, search_default="none")
+    out = []
+    ts = [threading.Thread(target=lambda: out.append(s.search_with_info(Q, 3, lang="fr"))) for _ in range(3)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert len(out) == 3 and all(r[0] == [] for r in out)
+    assert e.calls.count("brave") == 1  # an empty answer is not cached: the waiters still pay nothing
 
 
 def test_a_store_that_fails_is_left_alone_and_the_count_is_kept():
@@ -227,9 +266,11 @@ def test_a_store_that_fails_is_left_alone_and_the_count_is_kept():
             raise RuntimeError("store down")
 
     s = P.MonthlySpend("brave", "BIRD_BRAVE_MONTHLY_CAP", store=Down())
-    s.spend(3)
+    s.unsent = 3
     assert s.sync() is False and s.used() == 3  # nothing lost
     assert s.sync() is False and Down.calls == 1  # paused: no second request for PAUSE_S
+    s.spend()
+    assert s.thread is None and Down.calls == 1 and s.used() == 4  # nor a thread per search while it is paused
     assert s.allow()  # fail open: the provider's own quota stays the hard limit
 
 

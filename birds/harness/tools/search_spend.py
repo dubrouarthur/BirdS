@@ -3,11 +3,14 @@ across every instance of the deployment in the shared store (Bird's Supabase or 
 
 - ``BIRD_BRAVE_MONTHLY_CAP`` (``BIRD_TAVILY_MONTHLY_CAP``): billed requests per month; unset or 0 = no cap (the
   provider's own quota and the breaker still apply: a 429 « monthly quota » or a 402 opens the breaker at once).
-- ``allow()`` never waits on the network: it reads the month's total last seen in the store plus what this process
-  spent since. ``spend()`` counts one billed request; the delta is sent with ``INCRBY`` (one pipeline, in a thread)
-  every ``SYNC_CALLS`` requests or ``SYNC_S`` seconds, and the answer is the new total of the whole deployment.
-  The overshoot is therefore bounded: at most ``SYNC_CALLS`` requests (or one minute of traffic) per live instance,
-  plus the requests of a cold instance before its first read (started in the background at install).
+- ``allow()`` reads the month's total last seen in the store plus what this process spent since; it waits on the
+  store once only, on a cold instance whose first read (started in the background at install) has not landed yet
+  (the store's own 0.8 s timeout), and asks for a fresh total in the background once it is ``SYNC_S`` old.
+  ``spend()`` counts one billed request and sends it at once with ``INCRBY`` (one pipeline, in a thread, while the
+  answer is being written): the app runs on short-lived serverless instances, which can be frozen or dropped after
+  a handful of searches, so a count kept back for a batch would be lost and the cap would never be reached. The
+  answer is the new total of the whole deployment. The overshoot is therefore bounded by the searches in flight at
+  the moment the cap is crossed (about one per live instance).
 - Beyond the cap the tier answers ``search_budget`` (never a breaker: the chain simply goes to the free tiers,
   SearXNG then Wikipedia); from 80 % (``ALERT_AT``) the owner's console « Services appelés » shows an alert, and
   one log line ``search_spend`` is written when 80 % and 100 % are crossed (no query, no person).
@@ -27,7 +30,7 @@ import time
 from datetime import UTC, datetime
 
 ALERT_AT = 0.8
-SYNC_CALLS = 10
+SYNC_CALLS = 1  # every billed request is sent: a serverless instance may never live to send a batch
 SYNC_S = 60.0
 PAUSE_S = 30.0
 KEEP_S = 40 * 86400
@@ -59,11 +62,13 @@ class MonthlySpend:
         self.provider, self.env = provider, env
         self.store, self.wall, self.monotonic = store, wall, monotonic
         self.lock = threading.Lock()
+        self.running, self.thread = False, None
         self._reset_month(month_of(wall()))
 
     def _reset_month(self, month: str) -> None:
+        # ``running`` is left as it is: a sync in flight for the old month ends on its own (its total is dropped)
         self.month, self.seen, self.unsent = month, 0, 0
-        self.synced_at, self.loaded, self.paused_until, self.running = -1e18, False, -1e18, False
+        self.synced_at, self.loaded, self.paused_until = -1e18, False, -1e18
         self.warned: set[str] = set()
 
     @property
@@ -89,8 +94,11 @@ class MonthlySpend:
         cap = self.cap
         if not cap:
             return True
-        if not self.loaded:
-            self.sync_soon()
+        if self.store is not None:
+            if not self.loaded:
+                self.sync()  # a cold instance: the deployment's total before its first paid request (once)
+            elif self.monotonic() - self.synced_at >= SYNC_S:
+                self.sync_soon()  # other instances spend too: a fresh total for the next request
         return self.used() < cap
 
     def spend(self, n: int = 1) -> None:
@@ -147,9 +155,23 @@ class MonthlySpend:
         return ok
 
     def sync_soon(self) -> None:
-        if self.store is None or self.running:
+        if self.store is None or self.running or self.monotonic() < self.paused_until:
             return
-        threading.Thread(target=self.sync, name=f"bird-spend-{self.provider}", daemon=True).start()
+        self.thread = threading.Thread(target=self._drain, name=f"bird-spend-{self.provider}", daemon=True)
+        self.thread.start()
+
+    def _drain(self) -> None:
+        """Sync until nothing is left to send (requests billed while a sync was running are not left behind)."""
+        for _ in range(5):
+            if not self.sync() or not self.unsent:
+                return
+
+    def flush(self, timeout: float = 2.0) -> bool:
+        """Wait for a background sync, then send what is left and read the total (the console, tests)."""
+        t = self.thread
+        if t is not None and t.is_alive():
+            t.join(timeout)
+        return self.sync()
 
     def snapshot(self) -> dict:
         cap, used = self.cap, self.used()
@@ -182,7 +204,7 @@ def refresh() -> None:
     """Read the shared totals now (the console's request; synchronous, the store's own short timeout)."""
     for s in SPEND.values():
         if s.store is not None and (s.cap or s.unsent):
-            s.sync()
+            s.flush()
 
 
 def reset() -> None:

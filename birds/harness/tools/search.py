@@ -1161,23 +1161,32 @@ class FallbackSearch:
         hit = CACHE.get(key)
         if hit is None:
             with _INFLIGHT_LOCK:
-                running = _INFLIGHT.get(key)
-                mine = running is None
+                flight = _INFLIGHT.get(key)
+                mine = flight is None
                 if mine:
-                    running = _INFLIGHT[key] = threading.Event()
-            if not mine:  # the same search is running (another turn, a parallel step): its answer, not a 2nd call
-                running.wait(real(max(0.0, deadline.left())))
-                hit = CACHE.get(key)
-                if hit is not None:
+                    flight = _INFLIGHT[key] = _Flight()
+            if not mine:  # the same search is running (another turn, a parallel step): its outcome, not a 2nd call
+                if flight.done.wait(real(max(0.0, deadline.left()))) and flight.outcome is not None:
                     STATS.count("inflight_shared")
+                    got, err = flight.outcome
+                    if err is not None:  # every engine failed a moment ago: the same answer, no second round
+                        raise SearchError(err.code, str(err), err.retry_after, tried=err.tried)
+                    return [dict(x) for x in got[0]], dict(got[1], cached=True)
+                hit = CACHE.get(key)  # the first one was late: what it stored, else a search of our own
             else:
                 STATS.count("cache_miss")
                 try:
-                    return self._search(query, n, lang, deadline, recency, key)
+                    got = self._search(query, n, lang, deadline, recency, key)
+                    shared = {k: v for k, v in got[1].items() if k != "tried"}
+                    flight.outcome = ([dict(x) for x in got[0]], shared), None
+                    return got
+                except SearchError as e:
+                    flight.outcome = None, e
+                    raise
                 finally:
                     with _INFLIGHT_LOCK:
                         _INFLIGHT.pop(key, None)
-                    running.set()
+                    flight.done.set()
         if hit is not None:
             STATS.count("cache_hit")
             return [dict(x) for x in hit[0]], dict(hit[1], cached=True)
@@ -1249,7 +1258,18 @@ class FallbackSearch:
         raise SearchError("search_unavailable", "every search engine failed", tried=tried)
 
 
-_INFLIGHT: dict[str, threading.Event] = {}  # cache key -> the search that will fill it (single flight per process)
+class _Flight:
+    """One search in progress: the identical ones that arrive meanwhile wait for its outcome (results, an empty
+    answer or the chain's failure) instead of paying a second request; an empty answer is not cached, so the cache
+    alone would send them to the paid tier again."""
+
+    __slots__ = ("done", "outcome")
+
+    def __init__(self):
+        self.done, self.outcome = threading.Event(), None
+
+
+_INFLIGHT: dict[str, _Flight] = {}  # cache key -> the search running for it (single flight per process)
 _INFLIGHT_LOCK = threading.Lock()
 
 

@@ -83,9 +83,10 @@ Lecture :
 - Le reste de junk@5 (21,2 %) du scénario poisoned vient de ces mêmes réponses Brave simulées trop courtes,
   fusionnées avec SearXNG empoisonné.
 
-Tests : `tests/test_search_spend.py` (20 : ordre, fixtures de chaque niveau, 402 / 429 mensuel / 401 → disjoncteur,
-plafond, partage par le magasin, magasin en panne, changement de mois, actualité gratuite d'abord, single flight,
-console et santé). Les tests propres à SearXNG (pool, haies, fusions) gardent l'ancien ordre par
+Tests : `tests/test_search_spend.py` (23 : ordre, fixtures de chaque niveau, 402 / 429 mensuel / 401 → disjoncteur,
+plafond, partage par le magasin, envoi à chaque requête (instances serverless), instance froide qui lit le total
+avant de payer, magasin en panne, changement de mois, actualité gratuite d'abord, single flight réponse vide
+comprise, console et santé). Les tests propres à SearXNG (pool, haies, fusions) gardent l'ancien ordre par
 `BIRD_SEARCH_PRIMARY=searxng`.
 
 ## Modèle de coût
