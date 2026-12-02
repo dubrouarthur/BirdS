@@ -41,6 +41,7 @@ from birds.canvas import progressive as pg  # noqa: E402
 from birds.harness import crew_checks as cc  # noqa: E402
 from birds.harness import grounding  # noqa: E402
 from birds.harness import office_media as om  # noqa: E402
+from birds.scoring import brand_violation  # noqa: E402
 
 # (request, kind, the subject expected or '' on a NO case)
 YES = [
@@ -114,6 +115,10 @@ OTHER_BIRDS = [  # what a search engine answers on « bird »: other Birds, neve
 FOREIGN = ("miami", "vanderzanden", "10 400", "10,400", "forest whitaker", "350 million")
 OFFICIAL = ("arthur dubrou", "paris", "4 milliards", "4 billion", "askbird.io", "conçu en france", "designed in france")
 BRAND = re.compile(r"bird models", re.I)
+# the brand rules (CLAUDE.md): never the hardware, the base model or where it runs, in a deck about Bird
+BRAND_RULES = re.compile(r"\b(?:gpus?|cartes? graphiques?|graphics cards?|nvidia|h100|a100|qwen|llama|mistral|gemma|"
+                         r"phi-\d|hugging\s?face|endpoint|mod[eè]le de base|base model|fine-?tun\w*|"
+                         r"pr[ée]-?entra[iî]n\w*|pre-?train\w*)\b", re.I)  # fmt: skip
 
 
 def _jpeg(color=(60, 120, 200)) -> bytes:
@@ -283,6 +288,9 @@ def measure(q: str, kind: str, *, router: str = "routed", live=None, writer=None
     doc = res.doc or {}
     body = json.dumps([b for b in doc.get("blocks") or [] if b.get("title") not in ("Sources",)], ensure_ascii=False)
     low = body.lower()
+    prose = cc.flat_text([b for b in doc.get("blocks") or [] if b.get("title") not in ("Sources",)])
+    if os.environ.get("BENCH_DUMP"):
+        print(prose, file=sys.stderr)
     plan_prompt = next((c for c in getattr(llm, "calls", []) if "[Plan]" in c), "")
     media = doc.get("media") or {}
     cover = media.get((doc.get("cover") or {}).get("media") or "") or {}
@@ -295,6 +303,12 @@ def measure(q: str, kind: str, *, router: str = "routed", live=None, writer=None
         "official_in_plan": sorted(x for x in OFFICIAL if x in plan_prompt.lower()),
         "official_in_deck": sorted(x for x in OFFICIAL if x in low),
         "foreign_in_deck": sorted(x for x in FOREIGN if x in low),
+        "brand_rules_in_deck": sorted({m.group(0).lower() for m in BRAND_RULES.finditer(body)} |
+                                      ({"/".join(v)} if (v := brand_violation(prose, q)) else set())),
+        # the press kit's figure is « environ 100 fois plus petit » / « about 100 times smaller », never a bare « 100 »
+        "bare_100": len(re.findall(r"(?<!environ )(?<!about )(?<!around )(?<!roughly )\b100\s*(?:x|fois|times)\b",
+                                   prose, re.I)),
+        "numbers_not_in_kit": _numbers_not_in_kit(prose, q, lang) if getattr(choice, "own", "") else [],
         "cover": cover.get("credit", ""), "cover_title": cover.get("title", ""),
         "pictures": [(m.get("title", ""), m.get("credit", "")) for k, m in media.items()],
         "brand_pictures": sum(1 for m in media.values() if BRAND.search(str(m.get("credit") or ""))),
@@ -305,6 +319,16 @@ def measure(q: str, kind: str, *, router: str = "routed", live=None, writer=None
     }  # fmt: skip
 
 
+def _numbers_not_in_kit(body: str, q: str, lang: str) -> list[str]:
+    """Figures in a deck about Bird that neither the press kit nor the request says (invented, e.g. « 12 M€ »)."""
+    from birds.harness.tools.opendata import about
+
+    kit = json.dumps([about.ABOUT, about.FACTS, about.SUBJECTS], ensure_ascii=False) + " " + q
+    have = set(re.findall(r"\d+", kit))
+    text = re.sub(r"https?://\S+|\[\^?\d+(?:[,\s]+\d+)*\]|\b(?:diapo|slide)\s?\d+\b|^[a-z]{1,2}\d+$", " ", body, flags=re.I | re.M)
+    return sorted({n for n in re.findall(r"\d+", text) if n not in have and not re.fullmatch(r"20[2-3]\d", n)})
+
+
 def score(rows_yes: list[dict], rows_no: list[dict]) -> dict:
     n = len(rows_yes)
     return {
@@ -313,6 +337,9 @@ def score(rows_yes: list[dict], rows_no: list[dict]) -> dict:
         "yes_foreign_facts": sum(bool(r["foreign_in_deck"]) for r in rows_yes),
         "yes_brand_cover": sum(BRAND.search(r["cover"] or "") is not None for r in rows_yes),
         "yes_stock_bird_pictures": sum(r["stock_bird_pictures"] for r in rows_yes),
+        "yes_brand_rule_breaks": sum(bool(r.get("brand_rules_in_deck")) for r in rows_yes),
+        "yes_numbers_not_in_kit": sum(bool(r.get("numbers_not_in_kit")) for r in rows_yes),
+        "yes_bare_100": sum(bool(r.get("bare_100")) for r in rows_yes),
         "no_bird_card": sum(r["card"] is True or "about_bird" in r["calls"] or r["press_cited"] for r in rows_no),
         "no_brand_pictures": sum(r["brand_pictures"] for r in rows_no),
     }  # fmt: skip
@@ -344,7 +371,8 @@ def main(argv=None) -> int:
     no = [measure(q, k, router=a.router, live=live, writer=writer) for q, k in NO if a.only in q]
     for r in yes + no:
         print(json.dumps({k: r[k] for k in ("q", "subject", "own", "calls", "status", "press_cited",
-                                             "official_in_plan", "foreign_in_deck", "cover", "brand_pictures",
+                                             "official_in_plan", "foreign_in_deck", "brand_rules_in_deck",
+                                             "numbers_not_in_kit", "cover", "brand_pictures",
                                              "stock_bird_pictures")}, ensure_ascii=False))  # fmt: skip
     s = score(yes, no)
     print(json.dumps(s))

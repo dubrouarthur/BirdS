@@ -157,6 +157,34 @@ def test_the_bench_scores_after_the_fix():
     assert s["yes_official_facts"] == len(BENCH.YES) and s["yes_foreign_facts"] == 0
     assert s["yes_brand_cover"] == sum(k == "deck" for _, k, _ in BENCH.YES) and s["yes_stock_bird_pictures"] == 0
     assert s["no_bird_card"] == 0 and s["no_brand_pictures"] == 0
+    # the brand rules (review 02/12/2026): no hardware, no base model, no figure the press kit does not give
+    assert s["yes_brand_rule_breaks"] == 0 and s["yes_numbers_not_in_kit"] == 0 and s["yes_bare_100"] == 0
+
+
+@pytest.mark.parametrize("words", ["j'ai besoin d'une présentation sur Bird", "j'ai adoré Bird, fais-en une présentation",
+                                   "présentation sur Bird pour mon cours, j'ai oral demain"])  # fmt: skip
+def test_the_french_j_ai_is_not_ai(words):
+    assert about_intents.research_subject("Bird", words) == ""
+    assert about_intents.research_hint(words) == ("", "")
+    assert about_intents.research_subject("Bird", "make slides about Bird, the AI assistant") == "company"
+
+
+@pytest.mark.parametrize("lang,before,after", [
+    ("fr", "100 fois plus petit qu'un grand modèle [1]", "Environ 100 fois plus petit qu'un grand modèle [1]"),
+    ("fr", "Bird S 4B est 100 fois plus petit", "Bird S 4B est environ 100 fois plus petit"),
+    ("fr", "Bird S 4B est environ 100 fois plus petit", "Bird S 4B est environ 100 fois plus petit"),
+    ("fr", "1 100 fois", "1 100 fois"),
+    ("en", "It is 100x smaller", "It is about 100x smaller"),
+    ("en", "About 100 times smaller", "About 100 times smaller"),
+])  # fmt: skip
+def test_the_size_figure_keeps_its_about_as_the_press_kit_says_it(lang, before, after):
+    b = {"title": "100 fois plus petit", "parts": [{"t": "list", "items": [before]}, {"t": "kpi", "items": [{"value": "100 fois", "label": "x"}]},
+                   {"t": "image", "query": "100 fois"}]}  # fmt: skip
+    brand.approx(b, lang)
+    assert b["parts"][0]["items"] == [after]
+    assert b["parts"][1]["items"][0]["value"] == ("Environ" if lang == "fr" else "About") + " 100 fois"
+    assert b["parts"][2]["query"] == "100 fois"  # a picture query is not prose
+    assert b["title"] == ("Environ" if lang == "fr" else "About") + " 100 fois plus petit"
 
 
 def test_a_slide_on_another_topic_in_a_deck_about_bird_is_searched_without_other_birds():

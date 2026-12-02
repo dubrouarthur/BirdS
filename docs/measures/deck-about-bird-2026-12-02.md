@@ -97,3 +97,24 @@ Fichiers : `deck-about-bird-2026-12-02-before.json`, `-after.json`.
 - Vu pendant les captures, hors de ce changement : une diapositive dont la liste déborde est coupée en deux diapositives
   au même titre ; en anglais, la date de couverture (« 2 décembre 2026 ») et une puce « Une autre image, diapo 1 »
   restent en français.
+
+## Revue indépendante (02/12/2026)
+
+- **Faux déclenchement corrigé** : `about_intents._BIRD_WORLD` lisait « ai » dans le « j'ai » français. « j'ai adoré
+  Bird, fais-en une présentation » (le film), « présentation sur Bird de Sylvia Plath, j'ai cours demain » recevaient la
+  fiche de Bird. « ai » ne compte plus après une apostrophe. `grounding_own` : 26/29 → **29/29** (3 « non » ajoutés,
+  0/17 faux) ; `trigger_bench` 11 171/11 171.
+- **Règles de marque mesurées** : le banc mesure désormais les mots interdits dans le deck (matériel, modèle de base,
+  où il tourne : regex + `birds.scoring.brand_violation`), les nombres absents du dossier de presse et de la demande,
+  et le « 100 fois » sans « environ ». Écriture par le modèle réel, 2 passages avant : 0/8 et 0/8 règles enfreintes,
+  0/8 et 1/8 nombres hors dossier (numéros d'étapes), mais **6/8 et 7/8 decks avec « 100 fois » sans « environ »**
+  (surtout en KPI et en titre) — `deck-about-bird-2026-12-02-review-before-{1,2}.json`.
+- **Correction** : `brand.approx` (deck ou document sur Bird seulement) remet « environ » / « about » devant « 100 fois »
+  dans les points, textes, KPI, titres et notes (jamais dans une requête d'image). Après : 1/8 et 2/8 (titres pas
+  encore couverts), puis titres couverts : **0/8** ; règles 0/8, nombres hors dossier 0/8, faits officiels 8/8,
+  couvertures 6/6, 0/7 sur les « non » — `deck-about-bird-2026-12-02-review-live.json`.
+- `pytest -n 8 --ignore=tests/test_core.py` : 5 842 réussis, 1 échec préexistant (`test_quota_api`) ; ruff propre ;
+  `bench_grounding` inchangé.
+- Restes notés : routeur coupé, « make slides about Bird the AI assistant » cherche « Bird the AI assistant » sur
+  Wikipédia (indice seul, gardé seulement sur une vraie fiche) au lieu de la fiche de Bird ; « Bird Model » (déjà un nom
+  de la fiche avant ce changement) prend la fiche même dans « le Bird Model de Lotka ».

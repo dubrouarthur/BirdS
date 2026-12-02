@@ -174,7 +174,8 @@ _OTHER_SUBJECT = re.compile(
 )
 # « Bird » alone is Bird only beside words of its world (an AI assistant, a model, a startup's investors)
 _BIRD_WORLD = re.compile(
-    r"\b(?:investisseurs?|investors?|lev[ée]e\s+de\s+fonds|fundrais\w*|business\s+angels?|ia|ai|intelligence\s+"
+    r"(?<!['’])\bai\b|"  # « AI », never the French « j'ai » / « n'ai » (review 02/12/2026)
+    r"\b(?:investisseurs?|investors?|lev[ée]e\s+de\s+fonds|fundrais\w*|business\s+angels?|ia|intelligence\s+"
     r"artificielle|artificial\s+intelligence|mod[èe]les?\s+(?:de\s+langage|d'ia|d'intelligence)|language\s+models?|"
     r"llm|slm|assistants?|chatbot|askbird|con[çc]u\s+en\s+france|designed\s+in\s+france|toi|yourself|"
     r"vous-m[êe]me|start-?up)\b",

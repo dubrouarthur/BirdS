@@ -187,6 +187,10 @@ OWN_NO = [
     ("fais une présentation sur Angry Birds", "Angry Birds"),
     ("fais un document sur Arthur Rimbaud et Paul Verlaine", "Arthur Rimbaud"),
     ("présentation sur l'entreprise Bird Global", "Bird Global"),
+    # « j'ai » is not « AI » (review 02/12/2026): « Bird » alone beside the French verb is not Bird's world
+    ("j'ai adoré Bird, fais-en une présentation", "Bird"),
+    ("fais une présentation sur Bird de Sylvia Plath, j'ai cours demain", "Bird"),
+    ("j'ai un exposé sur Bird à faire pour lundi", "Bird"),
 ]
 
 

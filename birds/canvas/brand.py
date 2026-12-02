@@ -114,6 +114,45 @@ def finder(inner, lang: str, cover_query: str = "", placed=()):
     return find
 
 
+# the press kit's one size figure is « environ 100 fois plus petit » / « about 100 times smaller »: a bare « 100 fois »
+# (seen live on 02/12/2026 in 13 of 16 decks about Bird, mostly as a KPI) states more than the kit does
+_BARE_100 = re.compile(r"(?<![\w.,])(?<!\d )(?<!\d\u00a0)(?<!\d\u202f)(?<!environ )(?<!about )(?<!around )(?<!roughly )(?<!≈ )(?<!~)"
+                       r"(100\s*(?:x|×|fois|times)(?![\w]))", re.I)  # fmt: skip
+_SKIP_KEYS = {"t", "media", "src", "url", "source", "id", "query", "chart"}
+
+
+def approx(block: dict, lang: str) -> int:
+    """In a deck or a document about Bird: « 100 fois » becomes « environ 100 fois » (« about 100 times »), as the
+    press kit says it. Every string of the block's parts (points, text, KPI values), its title and notes. Returns how many were fixed."""
+    word = "about" if lang == "en" else "environ"
+    n = 0
+
+    def fix(text: str) -> str:
+        nonlocal n
+
+        def sub(m: re.Match) -> str:
+            nonlocal n
+            n += 1
+            return f"{word.capitalize() if m.start() == 0 else word} {m.group(1)}"
+
+        return _BARE_100.sub(sub, text)
+
+    def walk(v):
+        if isinstance(v, str):
+            return fix(v)
+        if isinstance(v, list):
+            return [walk(x) for x in v]
+        if isinstance(v, dict):
+            return {k: (x if k in _SKIP_KEYS else walk(x)) for k, x in v.items()}
+        return v
+
+    block["parts"] = walk(block.get("parts") or [])
+    for key in ("title", "subtitle", "notes"):  # the slide's title says it too (« 100 fois plus petit »)
+        if isinstance(block.get(key), str):
+            block[key] = fix(block[key])
+    return n
+
+
 def is_press(url: str) -> bool:
     """A source that is Bird's own press page (the ``about_bird`` card's link)."""
     from birds.harness.tools.opendata import about

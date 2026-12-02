@@ -1332,6 +1332,10 @@ class Pipeline:
             if o.kind == "deck":
                 cuts += dedupe_visual(b)
             dropped += check_figures(b, allowed, o.kind)
+            if self.own():  # Bird itself: the press kit's figure is « environ 100 fois », never a bare « 100 fois »
+                from . import brand
+
+                brand.approx(b, self.env.lang)
             if audit is not None:
                 grounding.audit_block(b, corpus, self.env.words, audit)
             cuts += balance(b, o.kind)
