@@ -134,6 +134,8 @@ def items() -> list[dict]:
         tool, val = want[:2]  # a chart: ("chart", type[, title, unit, columns, rows])
         if tool == "chart":
             exp = {"tool": "make_chart", "args": {"type": val}}
+        elif tool == "chart_edit":  # « Trie par valeur » under a chart: make_chart, the harness edits its rows
+            exp = {"tool": "make_chart", "args": {}}
         elif tool == "clock":
             exp = {"tool": "clock", "args": {"cities": val}}
         else:

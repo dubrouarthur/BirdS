@@ -788,6 +788,8 @@ def test_static_payload_budget():
     # +2.6 kB raw)
     # and the errors-waits pass (words kept on a failure, « Continuer » after a cut, a calm check line, hosted error
     # lines, the file retry card: errors.js, turns.js, app.js, i18n.js: +7 kB raw, 02/12/2026)
+    # and the follow-up chips read in the element (no passe-partout, no twin of Bird's own chip, no route chip:
+    # followups.js +5.8 kB raw, 02/12/2026)
     assert total < 9_999_999, f"static payload is {total} bytes"  # RECOMPUTE
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)

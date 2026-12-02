@@ -324,7 +324,7 @@ def resolve(text: str, prev: dict | None, lang: str = "fr") -> intents.Intent | 
 
 _CHART_TYPE = re.compile(
     r"^(?:(?:et|and|ok|plut[ôo]t|maintenant|now|instead|alors)\s+)*(?:(?:refais|refaites|remets|mets|passe|"
-    r"transforme|redo|make|show|turn)(?:[- ](?:le|la|les|moi|it|that))?\s+)?(?:(?:le|la|ce|it|that|this)\s+)?"
+    r"transforme|redo|make|show|turn)(?:[- ](?:le|la|les|moi|it|that))?\s+)?(?:(?:le|la|ce|it|that|this)\s+)?(?:(?:chart|graph)\s+)?"
     r"(?:(?:en|in|as|into|sous\s+forme\s+(?:de|d')|version|format)\s+)?(?:(?:un|une|a|an)\s+)?"
     r"(?:graphique\s+|chart\s+|graph\s+|diagramme\s+)?(?:en\s+)?"
     r"(?P<kind>courbes?|lignes?|barres?|b[âa]tons|camemberts?|secteurs|histogrammes?|donuts?|anneau|lines?|bars?|"
@@ -338,3 +338,200 @@ def chart_retype(text: str) -> bool:
     """« en camembert plutôt », « et en courbe ? », « plutôt en barres », « as a pie chart »: only a chart type."""
     t = " ".join(intents._POLITE.sub(" ", (text or "").replace("’", "'")).split()).strip(" ?!.,;:")
     return bool(t) and len(t) <= 60 and bool(_CHART_TYPE.match(t))
+
+
+# ---------------------------------------------------------------- « trie par valeur », « ajoute une série » after a chart
+# The chips under a chart (followups.js) and the same words typed: edits of the chart's own rows, made by the harness
+# on the chart the server drew last turn (``previous_chart``: its structured data the app sends back, else the memo
+# line), never rows re-typed by the model from a memo capped at history.CHART_CAP characters.
+
+_LEAD_EDIT = r"^(?:(?:et|ok|okay|alors|maintenant|now|puis|then|and)[\s,]+)*"
+_SORT = re.compile(
+    _LEAD_EDIT + r"(?:trie|tri|classe|ordonne|range|sort|order|rank)(?:[- ](?:le|la|les|moi|it|them))?\b"
+    r"(?P<rest>.{0,80})$",
+    re.I,
+)
+_SORT_WHAT = re.compile(
+    r"\b(?:valeurs?|values?|d[ée]croissante?s?|croissante?s?|ascending|descending|highest|lowest|biggest|smallest|"
+    r"largest|plus (?:grand|petit|haut|bas|fort|faible)e?s?|ordre|order|taille|size|graphique|chart|barres?|bars?)\b",
+    re.I,
+)
+_ASC = re.compile(r"\b(?:croissante?s?|ascending|lowest first|smallest first|du plus (?:petit|bas|faible))\b", re.I)
+_DESC_WORD = re.compile(r"\bd[ée]croissante?s?\b", re.I)
+# « trie le tableau », « trie mes mails »: another element than the chart
+_OTHER_THING = re.compile(r"\b(?:tableau|table|tableur|feuille|sheet|liste|list|mails?|e-?mails?|fichiers?|files?|"
+                          r"documents?|diapos?|slides?|lignes? du tableau)\b", re.I)
+_TOP = re.compile(
+    _LEAD_EDIT + r"(?:(?:ne\s+)?garde|conserve|montre|affiche|keep|show|only|just)?\s*(?:seulement|only|que|juste)?\s*"
+    r"(?:les|the)?\s*(?:top\s*(?P<n1>\d{1,2})|(?P<n2>\d{1,2})\s+(?:premi[eè]r(?:e|s|es)?|plus\s+(?:grand|gros|fort|"
+    r"[ée]lev[ée])e?s?|meilleur(?:e|s|es)?|first|largest|biggest|highest|top))\b.{0,40}$",
+    re.I,
+)
+_TITLE = re.compile(
+    _LEAD_EDIT + r"(?:(?:renomme|rebaptise|intitule)(?:\s+(?:le|ce)\s+(?:graphique|diagramme)|[- ](?:le|la|moi))?"
+    r"\s+(?:en|par|:)?|(?:change|modifie|mets|remplace)\s+(?:le\s+)?titre(?:\s+du\s+(?:graphique|diagramme))?\s*"
+    r"(?:en|par|:|pour)?|titre\s*:|rename(?:\s+(?:it|the\s+chart|this\s+chart))?\s+(?:to|as)?|(?:change|set)\s+the\s+"
+    r"(?:chart\s+)?title\s+to|title\s*:|title\s+it)\s*(?P<title>.{2,80})$",
+    re.I,
+)
+_SERIES = re.compile(
+    _LEAD_EDIT + r"(?:ajoute|rajoute|add)\s+(?:une|la|a|the)?\s*(?:autre\s+|nouvelle\s+|seconde?\s+|another\s+|new\s+)?"
+    r"(?:s[ée]rie|series)\b(?P<rest>.{0,300})$",
+    re.I | re.S,
+)
+
+
+def chart_edit(text: str) -> dict | None:
+    """The chart edit asked, or None: {"op": "sort", "desc": bool} | {"op": "top", "n": int} |
+    {"op": "title", "title": str} | {"op": "series", "text": str}. A hint read in the user's words (the chips send
+    exactly these sentences); the router decides whether a chart is made this turn."""
+    t = " ".join(intents._POLITE.sub(" ", (text or "").replace("’", "'")).split()).strip()
+    if not t or len(t) > 340:
+        return None
+    if m := _SERIES.match(t):
+        rest = m.group("rest").strip(" .")
+        rest = re.sub(r"^(?:au|du|to|in)\s+(?:graphique|diagramme|the\s+chart|chart)\b", "", rest, flags=re.I)
+        rest = rest.strip(" :.")
+        return {"op": "series", "text": rest} if re.search(r"\d", rest) else None  # its figures, or the model asks
+    t = t.strip(" ?!.;")
+    if len(t) > 120:
+        return None
+    if m := _TITLE.match(t):
+        title = m.group("title").strip(" «»\"'“”:")
+        ok = 2 <= len(title) <= 80 and not re.search(r"[<>{}\[\]|\\]", title)
+        return {"op": "title", "title": title} if ok else None
+    if m := _TOP.match(t):
+        n = int(m.group("n1") or m.group("n2"))
+        return {"op": "top", "n": n} if n >= 1 else None
+    if (m := _SORT.match(t)) and (_SORT_WHAT.search(m.group("rest")) or not m.group("rest").strip()) \
+            and not _OTHER_THING.search(m.group("rest")):  # fmt: skip
+        asc = bool(_ASC.search(t)) and not _DESC_WORD.search(t)
+        return {"op": "sort", "desc": not asc}
+    return None
+
+
+_CHART_TYPES = ("bar", "line", "pie")
+
+
+def previous_chart(history: list[dict] | None) -> dict | None:
+    """The chart the LAST assistant message showed, as the app sends it back (``chart``: the structured data the
+    server drew, never the model's text), checked: a known type, 2 to 7 columns, 1 to 50 rows of a short label and
+    numbers. None when there is none or it is malformed (the memo line is then read instead)."""
+    last = next((m for m in reversed(history or []) if m.get("role") in ("assistant", "user")), None)
+    if not last or last.get("role") != "assistant" or not isinstance(last.get("chart"), dict):
+        return None
+    c = last["chart"]
+    cols, rows = c.get("columns"), c.get("rows")
+    if c.get("type") not in _CHART_TYPES or not isinstance(cols, list) or not isinstance(rows, list):
+        return None
+    if not 2 <= len(cols) <= 7 or not 1 <= len(rows) <= 50:
+        return None
+    if not all(isinstance(x, str) and len(x) <= 80 for x in cols):
+        return None
+    clean = []
+    for r in rows:
+        if not isinstance(r, list) or len(r) != len(cols) or isinstance(r[0], bool):
+            return None
+        if not isinstance(r[0], str | int | float) or len(str(r[0])) > 80:
+            return None
+        if not all(v is None or (isinstance(v, int | float) and not isinstance(v, bool)) for v in r[1:]):
+            return None
+        clean.append([str(r[0]), *r[1:]])
+    title = c.get("title") if isinstance(c.get("title"), str) else ""
+    unit = c.get("unit") if isinstance(c.get("unit"), str) and len(c.get("unit")) <= 12 else ""
+    out = {"title": title[:120], "type": c["type"], "columns": list(cols), "rows": clean}
+    if unit:
+        out["unit"] = unit
+    return out
+
+
+def chart_source(history: list[dict] | None) -> tuple[str, list[float]] | None:
+    """(source, its numbers) of the chart the last assistant message showed: an edit of its rows keeps where they
+    came from (« vos chiffres », a file, the web), instead of reading as figures of the model's own."""
+    chart = previous_chart(history)
+    if chart is None:
+        return None
+    last = next(m for m in reversed(history or []) if m.get("role") in ("assistant", "user"))
+    src = last["chart"].get("source")
+    if src not in ("request", "file", "web"):
+        return None
+    return src, [float(v) for r in chart["rows"] for v in r[1:] if v is not None]
+
+
+def _series_values(text: str, rows: list[list]) -> tuple[str, list] | None:
+    """(series name, one value per row) read in the user's words: « Objectif : 130, 140, 150 », « T1 130 ; T2 140 ;
+    T3 150 » (labels in any order), « 130 140 150 ». None unless there is exactly one number per row."""
+    from birds.harness.tools.chart import NotANumber, chart_number
+
+    text = text.strip()
+    name = ""
+    head = re.match(r"^\s*(?P<name>[^:;,]{2,40}?)\s*:\s*(?P<rest>.+)$", text, re.S)
+    if head and (re.search(r"[^\W\d_]", head.group("name")) or re.fullmatch(r"(?:19|20)\d\d", head.group("name"))):
+        name, text = head.group("name").strip(" «»\"'"), head.group("rest")
+    by_label = {}  # one number after each row label, in any order
+    for r in rows:
+        m = re.search(rf"(?<!\w){re.escape(str(r[0]))}\s*[:=]?\s*([-+]?\d[\d  .,]*)", text, re.I)
+        if m:
+            try:
+                by_label[str(r[0])] = chart_number(m.group(1).strip(" .,"))[0]
+            except NotANumber:
+                pass
+    if len(by_label) == len(rows) and all(v is not None for v in by_label.values()):
+        return name, [by_label[str(r[0])] for r in rows]
+    if not name:
+        lead = re.match(r"^\s*(?P<name>[^\d:;,]{2,40}?)\s+(?=[-+]?\d)", text)
+        if lead and not re.search(r"\b(?:avec|with|de|of|les|the|valeurs?|values?)$", lead.group("name"), re.I):
+            name, text = lead.group("name").strip(), text[lead.end() :]
+    if ";" in text:
+        parts = [p for p in re.split(r"\s*;\s*", text) if p.strip()]
+    else:
+        parts = re.findall(r"[-+]?\d+(?:[.,]\d+)?", text)
+    values = []
+    for p in parts:
+        try:
+            v = chart_number(p.strip(" ."))[0]
+        except NotANumber:
+            return None
+        if v is None:
+            return None
+        values.append(v)
+    return (name, values) if len(values) == len(rows) else None
+
+
+def apply_chart_edit(chart: dict, edit: dict, lang: str = "fr") -> dict | None:
+    """The make_chart arguments of ``chart`` with ``edit`` applied, or None when it cannot be (a sort of one row, a
+    series whose values do not match the rows, a 7th series). Pure; the tool validates the result again."""
+    out = {**chart, "columns": list(chart["columns"]), "rows": [list(r) for r in chart["rows"]]}
+    op = edit.get("op")
+    if op in ("sort", "top"):
+        if len(out["rows"]) < 2:
+            return None
+        known = [r for r in out["rows"] if r[1] is not None]
+        known.sort(key=lambda r: r[1], reverse=edit.get("desc", True))
+        out["rows"] = known + [r for r in out["rows"] if r[1] is None]
+        if op == "top":
+            n = int(edit.get("n") or 0)
+            if not 1 <= n < len(out["rows"]):
+                return None
+            out["rows"] = out["rows"][:n]
+        if out["type"] == "line":
+            out["type"] = "bar"  # a curve through sorted labels would read as a trend that is not there
+        return out
+    if op == "title":
+        out["title"] = edit["title"]
+        return out
+    if op == "series":
+        if len(out["columns"]) >= 7:
+            return None
+        got = _series_values(edit.get("text") or "", out["rows"])
+        if got is None:
+            return None
+        name, values = got
+        n = len(out["columns"])
+        out["columns"].append(name or (f"Series {n}" if lang == "en" else f"Série {n}"))
+        for r, v in zip(out["rows"], values, strict=True):
+            r.append(v)
+        if out["type"] == "pie":
+            out["type"] = "bar"  # a pie shows one series
+        return out
+    return None

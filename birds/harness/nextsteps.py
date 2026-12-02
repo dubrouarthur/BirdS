@@ -130,7 +130,9 @@ _GUIDE = {
         "Chaque suggestion est une demande que L'UTILISATEUR enverrait ensuite à Bird, écrite à sa place : à "
         "l'impératif et au tutoiement (« Ajoute… », « Compare… », « Rédige… », « Traduis… »), jamais avec la voix de "
         "Bird (pas de « je », pas de « vous », pas de « Souhaitez-vous »).\n"
-        "Concrète et propre à cette réponse : reprends ses sujets, ses noms, ses chiffres.\n"
+        "Concrète et propre à cette réponse : reprends ses sujets, ses noms, ses chiffres. « Élément affiché » : le "
+        "mail, le document, le graphique ou la carte que ce tour montre ; les suggestions le nomment et portent sur "
+        "lui. « Demande précédente » : le tour d'avant, pour suivre le fil.\n"
         "Faisable avec ce que la conversation contient déjà : n'invente ni lieu de départ, ni hypothèse, ni chiffre, "
         "ni fait sur l'utilisateur (ses réalisations, ses objectifs, ses prix, ses dates). Si Bird vient de demander "
         "une information ou un document à l'utilisateur, aucune suggestion ne s'en sert : seulement ce que Bird peut "
@@ -158,7 +160,9 @@ _GUIDE = {
         "Each suggestion is a request THE USER would send Bird next, written for them, as an imperative "
         '("Add…", "Compare…", "Draft…", "Translate…"), never in Bird\'s voice (no "I can", no "Would you '
         'like").\n'
-        "Concrete and specific to this answer: reuse its subjects, names and figures.\n"
+        'Concrete and specific to this answer: reuse its subjects, names and figures. "Element shown": the email, '
+        "document, chart or map this turn shows; the suggestions name it and are about it. \"Previous request\": the "
+        "turn before, to follow the thread.\n"
         "Doable with what the conversation already holds: never invent a starting point, an assumption, a figure "
         "or a fact about the user (their achievements, goals, prices, dates). If Bird just asked the user for "
         "information or a document, no suggestion uses it: only what Bird can do without it, or nothing.\n"
@@ -203,6 +207,18 @@ _SHOTS = {  # (request, answer, [(needs, label, prompt)])
                  "Ajoute au mail le rappel des pénalités de retard prévues au contrat."),
                 ("write", "Traduis-le en anglais", "Traduis ce mail de relance en anglais."),
             ],
+        ),
+        (
+            "écris un mail pour inviter l'équipe au pot de départ de Claire vendredi",
+            "Le mail est prêt, à relire avant envoi.",
+            [
+                ("office", "Rends l'invitation plus chaleureuse",
+                 "Rends le mail d'invitation au pot de départ de Claire plus chaleureux."),
+                ("office", "Demande une confirmation de présence",
+                 "Ajoute au mail d'invitation au pot de Claire une demande de confirmation de présence."),
+            ],
+            "mail « Pot de départ de Claire – vendredi » : Bonjour à tous, après six belles années parmi nous, Claire "
+            "part vers de nouvelles aventures. Nous fêterons son départ vendredi…",
         ),
         (
             "quel temps fera-t-il à Nantes samedi ?",
@@ -252,6 +268,16 @@ _SHOTS = {  # (request, answer, [(needs, label, prompt)])
             [("office", "Draft it with blanks for the details",
               "Draft the email to the supplier with the order number and delay left blank.")],
         ),
+        (
+            "write a thank-you email to Sam for his help with the launch",
+            "The email is ready for your review.",
+            [
+                ("office", "Make the note to Sam warmer", "Make the thank-you email to Sam warmer and more personal."),
+                ("office", "Cut the email to three sentences", "Cut the thank-you email to Sam to three sentences."),
+            ],
+            "email « Thank you for the launch » : Hi Sam, I wanted to thank you for all your help with the launch "
+            "last week. Your work on the demo made a real difference…",
+        ),
         ("thanks, that's all", "You're welcome! Have a great day.", []),
     ),
 }  # fmt: skip
@@ -271,19 +297,80 @@ def clip_answer(answer: str) -> str:
     return a[:head].rstrip() + " […] " + a[-(MAX_ANSWER_CHARS - head - 7) :].lstrip()
 
 
-def messages(request: str, answer: str, lang: str = "fr", caps=None) -> list[dict]:
+MAX_ELEMENT_CHARS = 480
+MAX_PREVIOUS_CHARS = 160
+_WORDS = {
+    "fr": {"previous": "Demande précédente", "element": "Élément affiché", "mail": "mail", "chart": "graphique",
+           "columns": "colonnes", "rows": "lignes", "weather": "météo", "places": "carte", "near": "près de",
+           "file": "fichier"},
+    "en": {"previous": "Previous request", "element": "Element shown", "mail": "email", "chart": "chart",
+           "columns": "columns", "rows": "rows", "weather": "weather", "places": "map", "near": "near",
+           "file": "file"},
+}  # fmt: skip
+
+
+def _flat(text, limit: int) -> str:
+    s = " ".join(str(text or "").replace("<", "‹").replace(">", "›").replace("[", "(").replace("]", ")").split())
+    return s if len(s) <= limit else s[: limit - 1].rstrip() + "…"
+
+
+def element_line(lang: str = "fr", *, draft: dict | None = None, canvas: str = "", charts=None, widgets=None,
+                 files=None) -> str:  # fmt: skip
+    """What the turn shows, in one short line built by the server from the element itself (never a tool's raw output,
+    never a fetched page): the mail's subject and first lines, the canvas document's kind, title and parts
+    (canvas.turn.describe), a chart's title and columns, a forecast's place and day, a map's search, a file made. The
+    chips call reads it so its next steps name the element (« Raccourcis le mail d'invitation au pot de départ »)
+    even when the answer is only « Le mail est prêt »."""
+    w = _WORDS["en" if lang == "en" else "fr"]
+    parts = []
+    if draft:
+        body = _flat(draft.get("body"), 220)
+        parts.append(f"{w['mail']} « {_flat(draft.get('subject'), 80)} » : {body}")
+    if canvas:
+        parts.append(_flat(canvas, 220))
+    for c in (charts or [])[:1]:
+        cols = " / ".join(_flat(x, 30) for x in (c.get("columns") or [])[:5])
+        n = len(c.get("rows") or c.get("labels") or [])
+        parts.append(f"{w['chart']} « {_flat(c.get('title'), 80)} » ({c.get('type')}) {w['columns']} {cols}, "
+                     f"{n} {w['rows']}")  # fmt: skip
+    for x in (widgets or [])[:2]:
+        if not isinstance(x, dict):
+            continue
+        if x.get("type") == "weather" and isinstance(x.get("place"), dict):
+            parts.append(f"{w['weather']} {_flat(x['place'].get('name'), 60)} {_flat(x.get('day'), 12)}")
+        elif x.get("type") == "places":
+            near = f" {w['near']} {_flat(x.get('near'), 60)}" if x.get("near") else ""
+            parts.append(f"{w['places']} « {_flat(x.get('query'), 60)} »{near}")
+    for f in (files or [])[:2]:
+        name = f.get("name") if isinstance(f, dict) else f
+        if name:
+            parts.append(f"{w['file']} {_flat(name, 60)}")
+    return _flat(" ; ".join(parts), MAX_ELEMENT_CHARS)
+
+
+def messages(request: str, answer: str, lang: str = "fr", caps=None, element: str = "",
+             previous: str = "") -> list[dict]:  # fmt: skip
     """[system, user]: the guide, the capabilities and fixed examples (static per deployment: the endpoint reuses
-    them from its prefix cache), then this turn: the user's own request and Bird's answer, nothing else."""
+    them from its prefix cache), then this turn: the previous request on a follow-up, the user's own request, the
+    element the turn shows (``element_line``: built by the server) and Bird's answer, nothing else."""
     lg = "en" if lang == "en" else "fr"
     sep = ": " if lg == "en" else " : "
     ans = "Bird's answer" if lg == "en" else "Réponse de Bird"
     req = "Request" if lg == "en" else "Demande"
-    shots = "\n".join(f"{req}{sep}{q}\n{ans}{sep}{a}\n→ {_answer_json(s)}" for q, a, s in _SHOTS[lg])
+    el = _WORDS[lg]["element"]
+    shots = "\n".join(f"{req}{sep}{q}\n" + (f"{el}{sep}{e}\n" if e else "") + f"{ans}{sep}{a}\n→ {_answer_json(s)}"
+                      for q, a, s, e in (x if len(x) == 4 else (*x, "") for x in _SHOTS[lg]))  # fmt: skip
     line = caps_line(caps or capabilities(lg, set(), set()))
     guide = _GUIDE[lg].replace("{caps}", line).replace("{cant}", _CANT[lg])
     guide = guide.replace("{{", "{").replace("}}", "}")
-    turn = f"{req}{sep}{' '.join(str(request or '').split())[:MAX_REQUEST_CHARS]}\n{ans}{sep}{clip_answer(answer)}"
-    return [{"role": "system", "content": guide + "\n" + shots}, {"role": "user", "content": turn}]
+    turn = []
+    if previous.strip():
+        turn.append(f"{_WORDS[lg]['previous']}{sep}{_flat(previous, MAX_PREVIOUS_CHARS)}")
+    turn.append(f"{req}{sep}{' '.join(str(request or '').split())[:MAX_REQUEST_CHARS]}")
+    if element.strip():
+        turn.append(f"{el}{sep}{_flat(element, MAX_ELEMENT_CHARS)}")
+    turn.append(f"{ans}{sep}{clip_answer(answer)}")
+    return [{"role": "system", "content": guide + "\n" + shots}, {"role": "user", "content": "\n".join(turn)}]
 
 
 # ---------------------------------------------------------------- validation of what the model wrote
@@ -419,6 +506,31 @@ _SHORTEN = re.compile(r"\b(?:version\s+(?:plus\s+)?courte|plus\s+court|raccourci
                       r"shorter|shorten\w*|short\s+version|condense\w*)", re.I)
 
 
+SMALL_TALK = 200  # characters: a longer answer, or one that shows an element, always gets the call
+_SMALL_ASK = re.compile(
+    r"^\s*(?:bonjour|bonsoir|salut|coucou|merci|hello|hi|hey|thanks?|thank you|ok|okay|d'accord|super|parfait|top|"
+    r"g[ée]nial|cool|bonne (?:journ[ée]e|soir[ée]e|nuit)|au revoir|bye|[çc]a va|how are you|good (?:morning|night))\b",
+    re.I,
+)
+
+
+def small_talk(request: str) -> bool:
+    """« Salut, ça va ? », « merci, c'est parfait », « ok super »: a greeting or thanks of a few words."""
+    t = " ".join(str(request or "").split())
+    return bool(_SMALL_ASK.match(t)) and len(t.split()) <= 8
+
+
+def wanted(answer: str, element: bool, request: str = "") -> bool:
+    """Is a next-steps call worth making (and its ghost row worth showing)? Not after small talk that shows nothing
+    (« merci, c'est parfait » → « Avec plaisir ! »): the guide asks for no suggestion there and the model returns
+    ``[]`` 1.5-2.5 s later, so the row would flash and collapse. Any element (card, mail, file, chart, sources), a
+    longer answer, or a short answer to a real request (a translation, a question back) keeps the call."""
+    a = " ".join(str(answer or "").split())
+    if not a:
+        return False
+    return element or len(a) >= SMALL_TALK or not small_talk(request)
+
+
 def _near_twin(a: str, b: str) -> bool:
     """Two next steps that differ by a figure or a word or two (« janvier 2027 » / « février 2027 », « en barres » /
     « en courbe »): the same suggestion twice. Word sets, figures ignored, Jaccard ≥ 0.7."""
@@ -501,8 +613,10 @@ def parse(raw: str, prefix: str = "") -> dict | None:
 
 def generate(llm, tok, request: str, answer: str, *, lang: str = "fr", names: set[str] | None = None,
              tools: set[str] | None = None, budget: float = BUDGET_S, cache_salt: str | None = None,
-             structured: str | None = None, made: bool = False) -> dict:  # fmt: skip
-    """One short call. Never raises: {"items": [...], "source": "model" | "none", "seconds", "dropped", "why"}."""
+             structured: str | None = None, made: bool = False, element: str = "",
+             previous: str = "") -> dict:  # fmt: skip
+    """One short call. Never raises: {"items": [...], "source": "model" | "none", "seconds", "dropped", "why"}.
+    ``element``: what the turn shows (``element_line``), ``previous``: the request before this one (a follow-up)."""
     from birds.harness import router
     from birds.harness.llm import EndpointError
     from birds.render import prompt as render_prompt
@@ -517,7 +631,7 @@ def generate(llm, tok, request: str, answer: str, *, lang: str = "fr", names: se
     try:
         kind = router.structured_kind(llm, deadline=t0 + budget) if structured is None else structured
         caps = capabilities(lang, names, tools)
-        p = render_prompt(tok, messages(request, answer, lang, caps), [], False) + ("" if kind else PREFIX)
+        p = render_prompt(tok, messages(request, answer, lang, caps, element, previous), [], False) + ("" if kind else PREFIX)
         extra = {"temperature": 0, **router.structured_extra(kind, schema([i for i, _ in caps]))}
         if cache_salt:
             extra["cache_salt"] = cache_salt

@@ -309,6 +309,14 @@ def chart_source(spec: dict, ctx) -> str:
 
     if found_in(ctx.request):
         return "request"
+    # « trie par valeur », « en camembert » under a chart: the rows of the chart just shown keep that chart's source
+    # (the harness set it from the structured chart the app sent back, followup.previous_chart)
+    carried = getattr(ctx, "carried_chart", None)
+    if carried and carried[0] in ("request", "file", "web"):
+        folded = {r.get("label") for r in spec.get("reshaped") or [] if r.get("code") == "folded"}  # « Autres »: a sum
+        own = [float(v) for r in spec["rows"] if r[0] not in folded for v in r[1:] if v is not None]
+        if all(v in set(carried[1]) | _numbers_in(ctx.request) for v in own):
+            return carried[0]
     fetched = getattr(ctx, "fetched", [])
     files = [t for k, t in fetched if k == "file"]
     if (ctx.message != ctx.request or files) and found_in(ctx.message, *files):

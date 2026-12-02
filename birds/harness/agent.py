@@ -644,6 +644,7 @@ _NEW_SUBJECT = re.compile(
 )
 _CHART_MEMO = re.compile(r"(?:graphique affiché|chart shown) : ")
 _MEMO_ROWS = re.compile(r"(?:graphique affiché|chart shown) : .*? — (?P<rows>[^\n]+)")
+_MEMO_HEAD = re.compile(r"(?:graphique affiché|chart shown) : « (?P<title>[^»\n]{0,80}) » \((?P<type>bar|line|pie)\b")
 
 
 def _followup(request: str) -> bool:
@@ -1321,7 +1322,9 @@ class Agent:
                 attached=attached,
             )
             ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
-            messages = list(history or [])
+            # the structured chart the app sends back with a message (followup.previous_chart) is data for the
+            # harness, never shown to the model as is
+            messages = [{k: v for k, v in m.items() if k != "chart"} if "chart" in m else m for m in history or []]
             if not messages or messages[0]["role"] != "system":
                 messages.insert(0, {"role": "system", "content": system or DEFAULT_SYSTEM[run.lang]})
             messages.append({"role": "user", "content": guard.defang(user)})
@@ -1465,21 +1468,48 @@ class Agent:
                 and followup.chart_retype(req)
                 and plan.allows("make_chart")
             )
-            if retype:
+            # « Trie par valeur », « Ajoute une série : … », « garde les 5 premiers », « renomme-le … » under a chart:
+            # an edit of the chart just shown, made on its structured rows (followup.chart_edit / apply_chart_edit)
+            edited = None
+            shown_chart = followup.previous_chart(history) if last.get("role") == "assistant" else None
+            if (shown_chart is not None or _CHART_MEMO.search(str(last.get("content") or "") + str(last.get("memo")
+                    or ""))) and plan.allows("make_chart") and (edit := followup.chart_edit(req)) is not None:  # fmt: skip
+                base = shown_chart
+                if base is None:  # an app that does not send the chart back: the memo line, as for a retype
+                    rows_memo = _MEMO_ROWS.search(str(last.get("content") or "") + str(last.get("memo") or ""))
+                    cut = rows_memo is not None and "…" in rows_memo.group("rows")  # capped: a partial chart, never
+                    data = None if cut else figures_in(_previous_answer(history))
+                    head = _MEMO_HEAD.search(str(last.get("content") or "") + str(last.get("memo") or ""))
+                    base = {**chart_call("", data, run.lang), **({"title": head.group("title"), "type": head.group(
+                        "type")} if head else {})} if data else None  # fmt: skip
+                edited = followup.apply_chart_edit(base, edit, run.lang) if base is not None else None
+            if retype or edited:
                 routed.discard("make_chart")
-            chartable = "make_chart" not in routed and plan.chart(chart_ask(req) or trend_ask(req) or retype)
-            if chartable and retype and not prefill and (same := retyped_chart(history, req)):
-                # the chart just shown, same title, unit and series: only its type changes
+                ctx.carried_chart = followup.chart_source(history)  # its rows keep their source (tools/chart.py)
+            chartable = "make_chart" not in routed and plan.chart(chart_ask(req) or trend_ask(req) or retype
+                                                                  or bool(edited))  # fmt: skip
+            mine = figures_in(req) if chartable and not prefill and not edited else None
+            if chartable and not prefill and edited:
+                prefill = intents.Intent("make_chart", edited, keep_web=True)
+            elif chartable and not prefill and retype and shown_chart is not None:
+                # « en camembert plutôt »: the whole chart just shown, never the memo line capped at CHART_CAP
+                kind = chart_call(req, (shown_chart["columns"], shown_chart["rows"], ""), run.lang)["type"]
+                prefill = intents.Intent("make_chart", {**shown_chart, "type": kind}, keep_web=True)
+            elif chartable and not prefill and retype and (same := retyped_chart(history, req)):
+                # an app that does not send the chart back: the memo's chart, same title, unit and series
                 prefill = intents.Intent("make_chart", same, keep_web=True)
-            mine = figures_in(req) if chartable and not prefill else None
-            if chartable and not prefill and mine is None and history and (_followup(req) or retype):
+            elif chartable and not prefill and mine is None and history and (_followup(req) or retype):
                 # « mets ça en graphique », « refais-le en courbe »: the figures are in the previous answer (its
                 # table, or the memo of the chart it showed); the harness draws them, with the type now asked
                 mine = figures_in(_previous_answer(history))
-            if mine:
+            if mine and not prefill:
                 # « graphique des ventes : janvier 120, février 135, mars 160 »: the figures are the user's own, so
                 # the harness draws the chart itself instead of hoping the small model calls make_chart
-                prefill = intents.Intent("make_chart", chart_call(req, mine, run.lang), keep_web=True)
+                args = chart_call(req, mine, run.lang)
+                head = _MEMO_HEAD.search(str(last.get("content") or "") + str(last.get("memo") or "")) if retype else None
+                if head and head.group("title").strip():
+                    args["title"] = head.group("title").strip()  # « en courbe plutôt »: the chart keeps its title
+                prefill = intents.Intent("make_chart", args, keep_web=True)
             # ---- task plan (plan.py): the deliverables of this request, from the user's own words only
             turn_at, checked, earlier, memory = len(messages) - 1, False, None, {}
             # a file attached in an earlier turn (the app sends it with every request) is not « to read first »

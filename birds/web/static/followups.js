@@ -18,14 +18,47 @@ export function hasNumericTable(text) {
   );
 }
 
-/** The 2-3 follow-up suggestions of an answer: [{label, prompt, kind}]. */
+const FR_WORDS = new Set(("le la les des du un une et en au aux pour avec sur dans ce cette ces vous nous votre vos " +
+  "notre nos est sont je bonjour merci cordialement bien à de que qui pas").split(" "));
+const EN_WORDS = new Set(("the a an and for with on in this that these you we your our is are i hello hi thanks " +
+  "regards best to of not will be").split(" "));
+
+/** The language a text is written in ("fr" | "en"), from its function words: a mail's own language, not the UI's. */
+export function textLang(text) {
+  const words = String(text || "").toLowerCase().match(/[a-zà-öø-ÿœæ']+/g) || [];
+  let fr = /[éèêàùçôîœ]/.test(String(text || "")) ? 2 : 0;
+  let en = 0;
+  for (const w of words) {
+    if (FR_WORDS.has(w)) fr++;
+    if (EN_WORDS.has(w)) en++;
+  }
+  return en > fr ? "en" : "fr";
+}
+
+const SHORT_TEXT = 600; // nextsteps.SHORT_ANSWER: a text this short is not offered « shorter »
+const dayAt = (s) => new Date(`${s}T12:00:00Z`);
+
+/** The first point of a numbered list in an answer (« 1. **Énergie solaire** : … » → « Énergie solaire »), or "". */
+export function firstPoint(text) {
+  const m = String(text || "").match(/^\s*1[.)]\s+(.+)$/m);
+  if (!m || !/^\s*2[.)]\s+\S/m.test(String(text))) return "";
+  const head = m[1].replace(/\[\d+\]/g, "").replace(/[*_`#]/g, "").split(/\s[:—–-]\s|:\s|\.\s/)[0].trim();
+  return head.length >= 3 && head.length <= 80 ? head.replace(/[.:;,]$/, "") : "";
+}
+
+/** The 2-3 follow-up suggestions of an answer: [{label, prompt, kind, covers?}]. Each one is built from the element
+ * shown (its day, its place, its language, its rows), never a passe-partout (« Plus formel », « Compare avec une
+ * autre source »): fewer chips rather than generic ones. ``covers``: the words of the same next step, so a chip
+ * Bird already wrote in its own words is not offered twice (chipItems). */
 export function suggestions(answer) {
   if (!answer) return [];
   const out = [];
-  const add = (label, prompt, kind = "follow") => {
+  // ``about``: Bird's chip must also be on that subject (« tenue pour demain » is not « la météo de demain »)
+  const add = (label, prompt, kind = "follow", covers = [], about = []) => {
     if (out.length < 3 && !out.some((x) => x.prompt === prompt))
-      out.push({ label, prompt, kind });
+      out.push({ label, prompt, kind, ...(covers.length ? { covers } : {}), ...(about.length ? { about } : {}) });
   };
+  const WX = ["meteo", "weather", "temps", "prevision", "forecast", "pluie", "rain", "temperature"];
   // a document that evolves in the canvas: the next steps the harness read in its structure (a missing section…)
   for (const c of answer.canvas?.next || []) add(c.label, c.prompt, "canvas");
   const code = answer.canvas?.kind === "code" ? answer.canvas.hints : null;
@@ -77,39 +110,50 @@ export function suggestions(answer) {
       const kind = w.day_kind || (/demain|tomorrow/i.test(String(w.day || "")) ? "tomorrow" : "today");
       const place = w.place?.name ? String(w.place.name) : "";
       const where = place ? L(` à ${place}`, ` in ${place}`) : "";
+      const dated = /^\d{4}-\d{2}-\d{2}$/.test(String(w.day || ""));
+      // the day after the card's, by its date: Bird's own chip naming that day (« la météo de dimanche ») covers it
+      const next = dated ? dayAt(w.day) : null;
+      if (next) next.setUTCDate(next.getUTCDate() + 1);
+      const names = (d) => ["fr-FR", "en-GB"].map((loc) =>
+        d.toLocaleDateString(loc, { weekday: "long", timeZone: "UTC" }).toLowerCase());
+      const nextWords = next ? names(next) : [];
       if (kind === "today")
-        add(L("Et demain ?", "What about tomorrow?"), L(`et demain${where} ?`, `what about tomorrow${where}?`));
+        add(L("Et demain ?", "What about tomorrow?"), L(`et demain${where} ?`, `what about tomorrow${where}?`),
+          "follow", ["(?<!apres )demain", "tomorrow", "lendemain", "next day", ...nextWords], WX);
       else if (kind === "tomorrow")
         add(
           L("Et après-demain ?", "And the day after?"),
           L(`et après-demain${where} ?`, `what about the day after tomorrow${where}?`),
+          "follow", ["apres demain", "day after", "lendemain", "next day", ...nextWords], WX,
         );
-      else if (/^\d{4}-\d{2}-\d{2}$/.test(String(w.day || ""))) {
-        const next = new Date(`${w.day}T12:00:00Z`);
-        next.setUTCDate(next.getUTCDate() + 1);
+      else if (next) {
         const day = next.toLocaleDateString(lang() === "en" ? "en-GB" : "fr-FR", {
           weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-        add(L("Et le lendemain ?", "And the next day?"), L(`et le ${day}${where} ?`, `what about ${day}${where}?`));
+        add(L("Et le lendemain ?", "And the next day?"), L(`et le ${day}${where} ?`, `what about ${day}${where}?`),
+          "follow", ["lendemain", "next day", ...nextWords], WX);
       }
-      // every forecast offers two next steps, a dated one too (the demo's recorded forecast is dated, TURN-15)
-      add(L("Ce week-end", "This weekend"), L(`et ce week-end${where} ?`, `what about this weekend${where}?`));
+      // « Ce week-end » only when it is another day than the card's and the next one: a card on a Saturday or a
+      // Sunday, or on a Friday (its next day is the Saturday « ce week-end » resolves to, weather.resolve_day)
+      // would only redraw itself
+      const wd = dated ? dayAt(w.day).getUTCDay() : -1;
+      if (wd >= 1 && wd <= 4)
+        add(L("Ce week-end", "This weekend"), L(`et ce week-end${where} ?`, `what about this weekend${where}?`),
+          "follow", ["week end", "weekend", "samedi", "dimanche", "saturday", "sunday"], WX);
       // no « Restaurants autour » under a forecast: Bird's own next steps fill the row
     } else if (w.type === "places" && (w.places || []).length) {
-      const p = w.places[0];
-      // a route needs a start: from the place the search was centred on (« cafés près de la gare »), A → B with
-      // the directions link; with no start, never an « Itinéraire » that would only show the same pin again
-      const from = w.mode === "near" && w.center?.name ? String(w.center.name) : "";
-      if (from && from !== p.name)
-        add(
-          L("Itinéraire", "Directions"),
-          L(`itinéraire de ${from} à ${p.name}`, `directions from ${from} to ${p.name}`),
-        );
-      else if (w.mode !== "route")
-        add(L("En savoir plus", "Tell me more"), L(`dis-m'en plus sur ${p.name}`, `tell me more about ${p.name}`));
-      if (p.address)
+      // no « Itinéraire » chip: Bird gives no directions (nextsteps._CANT_DO) and the card already links to a
+      // routing site. The weather of the place the card is about, named in the request (« là-bas » alone has no
+      // place to resolve after a route, a list or « autour de moi »)
+      const spot =
+        w.mode === "near" ? String(w.center?.name || w.near || "")
+        : w.mode === "where" && w.places.length === 1 ? String(w.places[0].name || "")
+        : w.mode === "route" ? String(w.places[w.places.length - 1].name || "")
+        : "";
+      if (spot)
         add(
           L("La météo là-bas", "Weather there"),
-          L("et la météo là-bas ?", "and the weather there?"),
+          L(`et la météo à ${spot} ?`, `what's the weather in ${spot}?`),
+          "follow", ["meteo", "weather"],
         );
     } else if (w.type === "fx" && w.from && w.to) {
       add(
@@ -188,36 +232,48 @@ export function suggestions(answer) {
   const chart = (answer.charts || [])[0];
   if (chart) {
     if (chart.type !== "pie")
-      add(L("En camembert", "As a pie chart"), L("Mets ce graphique en camembert.", "Show this chart as a pie chart."));
+      add(L("En camembert", "As a pie chart"), L("Mets ce graphique en camembert.", "Show this chart as a pie chart."),
+        "follow", ["camembert", "pie", "secteurs"]);
     else
-      add(L("En courbe", "As a line chart"), L("Mets ce graphique en courbe.", "Show this chart as a line chart."));
-    add(L("Ajoute une série", "Add a series"), L("Ajoute une série au graphique : ", "Add a series to the chart: "), "fill");
-    add(L("Trie par valeur", "Sort by value"), L("Trie le graphique par valeur décroissante.", "Sort the chart by value, highest first."));
+      add(L("En courbe", "As a line chart"), L("Mets ce graphique en courbe.", "Show this chart as a line chart."),
+        "follow", ["courbe", "line"]);
+    // both are edits of the chart's own rows by the harness (followup.chart_edit), never rows copied by the model
+    add(L("Ajoute une série", "Add a series"), L("Ajoute une série au graphique : ", "Add a series to the chart: "), "fill",
+      ["serie", "series"]);
+    if ((chart.rows || []).length > 2)
+      add(L("Trie par valeur", "Sort by value"),
+        L("Trie le graphique par valeur décroissante.", "Sort the chart by value, highest first."), "follow",
+        ["trie", "sort", "classe", "order"]);
   }
-  // an answer built on web sources (no card): dig, cross-check, keep
+  // an answer built on web sources (no card): its first numbered point, named, when it has one; no passe-partout
+  // (« Compare avec une autre source » names none, « Fais-en une note » fits any answer)
   const web = (answer.sources || []).filter((x) => x.kind === "web" || x.url);
   if (web.length && !widgets.length && !chart && !answer.canvas && !answer.draft_email) {
-    add(L("Approfondis le point 1", "Dig into point 1"), L("Approfondis le point 1 de ta réponse.", "Dig into point 1 of your answer."));
-    add(L("Compare avec une autre source", "Compare with another source"),
-      L("Compare avec une autre source.", "Compare with another source."));
-    add(L("Fais-en une note", "Turn it into a note"), L("Fais-en une note de synthèse.", "Turn it into a summary note."));
+    const first = firstPoint(answer.content);
+    if (first)
+      add(
+        first.length <= 28 ? L(`Approfondis « ${first} »`, `Dig into “${first}”`)
+          : L("Approfondis le point 1", "Dig into point 1"),
+        L(`Approfondis le point 1 de ta réponse : ${first}.`, `Dig into point 1 of your answer: ${first}.`),
+        "follow", ["approfondi", "detaille", "developpe", "dig", "expand"],
+      );
   }
+  // a mail: one step read in the mail itself, never « Plus formel » for any mail: shorter when it is long, else
+  // the other language than the one it is written in (an English mail is never offered « En anglais »)
   if (answer.draft_email) {
-    add(
-      L("Plus court", "Shorter"),
-      L("Rends ce mail plus court.", "Make this e-mail shorter."),
-      "mail",
-    );
-    add(
-      L("Plus formel", "More formal"),
-      L("Rends ce mail plus formel.", "Make this e-mail more formal."),
-      "mail",
-    );
-    add(
-      L("En anglais", "In French"),
-      L("Traduis ce mail en anglais.", "Translate this e-mail into French."),
-      "mail",
-    );
+    const body = String(answer.draft_email.body || "");
+    if (body.length >= SHORT_TEXT)
+      add(L("Plus court", "Shorter"), L("Rends ce mail plus court.", "Make this e-mail shorter."), "mail",
+        ["court", "raccourci", "abrege", "concis", "short", "condense"]);
+    else if (body.trim()) {
+      const en = textLang(`${answer.draft_email.subject || ""} ${body}`) === "en";
+      add(
+        en ? L("En français", "In French") : L("En anglais", "In English"),
+        en ? L("Traduis ce mail en français.", "Translate this e-mail into French.")
+          : L("Traduis ce mail en anglais.", "Translate this e-mail into English."),
+        "mail", ["tradui", "translat", en ? "francais" : "anglais", en ? "french" : "english"],
+      );
+    }
   }
   if (!(answer.charts || []).length && hasNumericTable(answer.content))
     add(
@@ -263,13 +319,36 @@ export function chipItems(answer, played = "") {
   const items = cleanSuggestions(answer.suggestions)
     .filter((x) => !done || fold(x.prompt) !== done)
     .map((x) => ({ ...x, kind: "next" }));
+  const bird = items.map((x) => ` ${fold(x.label)} ${fold(x.prompt)}`);
   for (const w of suggestions(answer)) {
     if (items.length >= 3) break;
     const k = fold(w.prompt);
     if (done && k === done) continue;
-    if (!items.some((x) => fold(x.prompt) === k || fold(x.label) === fold(w.label))) items.push(w);
+    if (items.some((x) => fold(x.prompt) === k || fold(x.label) === fold(w.label))) continue;
+    // the same next step in Bird's words (« Donne la météo de dimanche » / « Et demain ? » on a Saturday card,
+    // « Write the short version » / « Shorter »): one chip is enough
+    if (covered(w, bird) || items.some((x) => nearTwin(x.prompt, w.prompt) || nearTwin(x.label, w.label))) continue;
+    items.push(w);
   }
   return items;
+}
+
+/** Does one of Bird's chips (folded, with a leading space) already take this widget chip's step (its ``covers``)? */
+export function covered(chip, bird) {
+  const has = (b, keys) => keys.some((key) => new RegExp(` ${key}`).test(b));
+  // a comparison (« Compare avec Nice samedi ») is another step
+  return bird.some((b) => !/ compar/.test(b) && has(b, chip.covers || []) && (!chip.about || has(b, chip.about)));
+}
+
+/** nextsteps._near_twin: word sets (3 letters and more, figures ignored), Jaccard ≥ 0.7. */
+export function nearTwin(a, b) {
+  const words = (s) => new Set((fold(s).match(/[a-z]+/g) || []).filter((w) => w.length > 2));
+  const wa = words(a);
+  const wb = words(b);
+  if (!wa.size || !wb.size) return false;
+  let both = 0;
+  for (const w of wa) if (wb.has(w)) both++;
+  return both / (wa.size + wb.size - both) >= 0.7;
 }
 
 /** The request a Bird turn answers: the user message just before it in the conversation. */

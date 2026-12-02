@@ -155,7 +155,7 @@ def regex_decision(
     retype = (
         last.get("role") == "assistant"
         and bool(A._CHART_MEMO.search(str(last.get("content") or "") + str(last.get("memo") or "")))
-        and followup.chart_retype(text)
+        and (followup.chart_retype(text) or followup.chart_edit(text) is not None)  # « trie par valeur » too
     )
     plotted = pre is not None and pre.tool == "plot_function"  # a formula to draw: the grapher, not a data chart
     if not plotted and (retype or ("make_chart" not in A.route(text, attached)
