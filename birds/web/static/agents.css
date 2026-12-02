@@ -288,15 +288,7 @@
 }
 /* below 390 px the composer row cannot hold « Réflexion », the Agent pill and Send: the switch keeps its
    accessible name, its visible label steps aside (the pill never shrinks into an ellipsis) */
-@media (max-width: 389px) {
-  .composer-row .switch-label {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
+
 .crew-lane.is-queued,
 .crew-lane.is-cancelled,
 .crew-lane.is-skipped {
@@ -828,13 +820,9 @@
 
 .vc {
   margin-block: 14px 6px;
-  border: 1px solid color-mix(in srgb, var(--eco) 32%, var(--line));
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--eco-soft) 55%, var(--surface)) 0,
-    var(--surface) 64px
-  );
+  background: var(--surface);
   overflow: hidden;
 }
 .vc-head {

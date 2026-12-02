@@ -678,14 +678,7 @@ a.rs-link {
 }
 
 /* ---------------------------------------------------------------- team board: research plan and domains */
-.crew-items {
-  margin: 4px 0 0;
-  padding-inline-start: 1.2em;
-  display: grid;
-  gap: 2px;
-  font-size: 0.8rem;
-  color: var(--ink-2);
-}
+
 /* ---------------------------------------------------------------- pros and cons */
 .pc-grid {
   display: grid;

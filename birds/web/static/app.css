@@ -554,12 +554,7 @@ html[data-side="closed"] body:not(.side-open) .side {
   letter-spacing: -0.035em;
   color: var(--brand);
 }
-.wordmark-sub {
-  margin-inline-start: 2px;
-  font: 800 0.8rem/1 var(--sans);
-  letter-spacing: 0.01em;
-  color: var(--brand-sub);
-}
+
 .side-close {
   display: none;
 }
@@ -904,13 +899,7 @@ html[data-side="closed"] body:not(.side-open) .side {
   gap: 4px;
   max-inline-size: min(88%, 36rem);
 }
-.bubble-edit {
-  opacity: 0;
-}
-.turn-user:hover .bubble-edit,
-.bubble-edit:focus-visible {
-  opacity: 1;
-}
+
 .bubble {
   min-inline-size: 0;
   padding: 10px 16px;
@@ -1792,17 +1781,7 @@ details[open] > summary > .chev {
   border-radius: var(--radius-s);
   background: var(--bg);
 }
-.outline-n {
-  flex: none;
-  inline-size: 1.6em;
-  font-size: 0.8rem;
-  line-height: 1.75;
-  color: var(--muted);
-}
-.outline-title {
-  font-weight: 600;
-  font-size: 0.94rem;
-}
+
 .outline ul {
   padding-inline-start: 1.1em;
   list-style: disc;
@@ -2690,11 +2669,7 @@ details[open] > summary > .chev {
 .attachments {
   padding: 12px 14px 0;
 }
-.att-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
+
 .att {
   display: inline-flex;
   align-items: center;
@@ -2712,25 +2687,7 @@ details[open] > summary > .chev {
   white-space: nowrap;
   font-weight: 550;
 }
-.att-size {
-  font-size: 0.74rem;
-  color: var(--muted);
-}
-.att-remove {
-  display: grid;
-  place-items: center;
-  inline-size: 26px;
-  block-size: 26px;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-}
-.att-remove:hover {
-  background: var(--surface-2);
-  color: var(--ink);
-}
+
 .att-note {
   display: flex;
   align-items: center;
@@ -2739,57 +2696,7 @@ details[open] > summary > .chev {
   font-size: 0.76rem;
   color: var(--muted);
 }
-.switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-block-size: 40px;
-  padding: 0 8px 0 4px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  font-size: 0.88rem;
-  font-weight: 550;
-  color: var(--ink-2);
-  cursor: pointer;
-  flex: none;
-}
-.switch-track {
-  position: relative;
-  inline-size: 34px;
-  block-size: 20px;
-  border-radius: 999px;
-  background: var(--control-line);
-  transition: background-color 0.15s;
-}
-.switch-thumb {
-  position: absolute;
-  inset-block-start: 2px;
-  inset-inline-start: 2px;
-  inline-size: 16px;
-  block-size: 16px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-  transition: transform 0.15s;
-}
-.switch[aria-checked="true"] {
-  color: var(--ink);
-}
-.switch[aria-checked="true"] .switch-track {
-  background: var(--accent);
-}
-.switch[aria-checked="true"] .switch-thumb {
-  transform: translateX(14px);
-}
-[dir="rtl"] .switch[aria-checked="true"] .switch-thumb {
-  transform: translateX(-14px);
-}
-.thinking-hint {
-  flex: 1;
-  min-inline-size: 0;
-  font-size: 0.8rem;
-}
+
 .composer-count {
   font-size: 0.74rem;
   color: var(--muted);
@@ -2821,9 +2728,7 @@ details[open] > summary > .chev {
   text-align: center;
   color: var(--muted);
 }
-.dock-keys::before {
-  content: " · ";
-}
+
 /* the day's quota without an account (quota.js): a calm card above the message box at the limit; the line that
    counts the last messages stays in view while typing on a narrow screen */
 .quota-card {
@@ -2854,14 +2759,7 @@ details[open] > summary > .chev {
     display: none;
   }
   /* a long message shows its count: the switch keeps its accessible name, the visible label steps aside */
-  .composer-row:has(.composer-count:not([hidden])) .switch-label {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
+
   .composer-count {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -2889,7 +2787,6 @@ details[open] > summary > .chev {
     padding-block-end: calc(4px + var(--safe-b));
   }
   /* the hints give their room to the conversation (a landscape phone kept 130 px of it, 0 with the keyboard) */
-  .thinking-hint,
   .dock-note {
     display: none;
   }
@@ -3439,12 +3336,7 @@ dialog::backdrop {
   font: 600 var(--fs-l) / 1.3 var(--display);
   letter-spacing: var(--track);
 }
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-block-start: 4px;
-}
+
 /* the shortcuts dialog's list only: a bare .keys once also matched the dock hint and broke it over lines */
 #shortcuts-body .keys {
   display: grid;
@@ -3598,12 +3490,7 @@ kbd {
     border-color: transparent;
     background: none;
   }
-  .dock-note .dock-keys {
-    display: none;
-  }
-  .thinking-hint {
-    display: none;
-  }
+
   .composer-row {
     justify-content: flex-start;
   }
@@ -3618,9 +3505,7 @@ kbd {
   .composer-count:not([hidden]) ~ .btn-send {
     margin-inline-start: 0;
   }
-  .bubble-edit {
-    opacity: 1;
-  }
+
   .sheet-actions {
     flex-wrap: wrap;
   }
@@ -3665,14 +3550,7 @@ kbd {
     font-size: 0.78rem;
     color: var(--muted);
   }
-  .modal-actions .btn {
-    flex: 1;
-  }
-}
-@media (min-width: 641px) {
-  .thinking-hint + .composer-count:not([hidden]) {
-    margin-inline-start: auto;
-  }
+
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3689,7 +3567,6 @@ kbd {
   }
 }
 @media (forced-colors: active) {
-  .switch-track,
   .step-icon,
   .chip,
   .composer,
@@ -3720,7 +3597,6 @@ kbd {
   .dock,
   .toasts,
   .actions-row,
-  .bubble-edit,
   .skip,
   #empty,
   .receipt-detail,
@@ -4320,16 +4196,6 @@ button.att-card {
   font-size: 0.8rem;
   color: var(--muted);
   white-space: nowrap;
-}
-.btn-export {
-  min-inline-size: 0;
-  padding-inline: 8px;
-  font: 650 0.76rem var(--sans);
-  letter-spacing: 0.02em;
-  color: var(--ink-2);
-}
-.btn-export .icon {
-  color: #2b5cb8;
 }
 
 /* slides as a strip of rendered cards (same outline as the .pptx) */
@@ -5297,7 +5163,6 @@ ol.a4-list > li::before {
   .btn-nav,
   .btn-new,
   .btn-send,
-  .switch,
   .conv-open {
     min-block-size: 44px;
   }
@@ -5311,14 +5176,7 @@ ol.a4-list > li::before {
     position: absolute;
     inset: -6px;
   }
-  .att-remove {
-    position: relative;
-  }
-  .att-remove::before {
-    content: "";
-    position: absolute;
-    inset: -9px; /* 26 px button, 44 px hit area */
-  }
+
   #send-why,
   .side-clear,
   button.link {
@@ -6080,10 +5938,7 @@ ol.a4-list > li::before {
   padding-inline-start: var(--ln-gut);
   counter-increment: ln;
 }
-.md-copying .code-pre .ln {
-  display: inline;
-  padding: 0;
-}
+
 .code-block[data-long] .code-pre .ln::before {
   content: counter(ln);
   position: absolute;
@@ -7817,43 +7672,8 @@ ol.a4-list > li::before {
   color: var(--brand);
   text-wrap: balance;
 }
-.empty-lead {
-  max-inline-size: 35rem;
-  margin: 14px auto 0;
-  font-size: 1.08rem;
-  line-height: 1.55;
-  color: var(--ink-2);
-  text-wrap: pretty;
-}
-/* eco chip: opens « Empreinte » */
-.fi-eco {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-inline-size: 100%;
-  min-block-size: 36px;
-  margin-block-start: 16px;
-  padding: 6px 14px 6px 10px;
-  border: 1px solid color-mix(in srgb, var(--eco) 30%, transparent);
-  border-radius: var(--radius-s);
-  background: var(--eco-soft);
-  color: var(--eco);
-  font: 650 0.88rem/1.3 var(--sans);
-  text-align: start;
-  cursor: pointer;
-  transition:
-    border-color 0.15s,
-    transform 0.2s;
-}
-.fi-eco:hover {
-  border-color: var(--eco);
-  transform: translateY(-1px);
-}
-.fi-eco .icon {
-  flex: none;
-  inline-size: 18px;
-  block-size: 18px;
-}
+
+
 .starters {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -7923,18 +7743,7 @@ ol.a4-list > li::before {
 #examples-title {
   margin-block-start: 28px;
 }
-.fi-sign {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  margin-block-start: 22px;
-  font: 500 var(--fs-xs) / 1.4 var(--sans);
-  color: var(--muted);
-}
-.fi-sign .icon {
-  color: var(--eco);
-}
+
 @media (prefers-reduced-motion: no-preference) {
   .fi-mark {
     animation:
@@ -7951,27 +7760,17 @@ ol.a4-list > li::before {
     --ws: 0.6;
   }
   .empty-title,
-  .fi-eco,
-  .empty-lead,
-  .starters li,
-  .fi-sign {
+  .starters li {
     animation: fi-rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
   .empty-title {
     animation-delay: 0.06s;
   }
-  .fi-eco {
-    animation-delay: 0.09s;
-  }
-  .empty-lead {
-    animation-delay: 0.12s;
-  }
+
   .starters li {
     animation-delay: calc(0.18s + var(--i, 0) * 0.04s);
   }
-  .fi-sign {
-    animation-delay: 0.45s;
-  }
+
 }
 @keyframes fi-rise {
   from {
@@ -8010,24 +7809,14 @@ ol.a4-list > li::before {
     margin-block-start: 10px;
     font-size: clamp(1.55rem, 6.6vw, 2.2rem);
   }
-  /* the eco chip stays */
-  .empty-lead {
-    display: none;
-  }
-  .fi-eco {
-    margin-block-start: 12px;
-  }
+
   .fi-try {
     margin-block: 18px 8px;
   }
-  .fi-sign {
-    margin-block-start: 14px;
-  }
+
 }
 @media (max-width: 640px) {
-  .empty-lead {
-    font-size: 1rem;
-  }
+
   .starters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
@@ -8049,9 +7838,7 @@ ol.a4-list > li::before {
   .starter-title {
     font-size: 0.88rem;
   }
-  .fi-eco {
-    font-size: 0.82rem;
-  }
+
 }
 
 /* shell: safe areas, sidebar, header */
@@ -8077,70 +7864,7 @@ ol.a4-list > li::before {
   }
 }
 
-/* composer: two toggles that read as controls */
-.switch {
-  position: relative;
-  isolation: isolate;
-  padding-inline: 8px 12px;
-}
-.switch::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: calc(50% - 17px) 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  transition:
-    background-color 0.15s,
-    border-color 0.15s;
-}
-.switch:hover::before {
-  background: var(--surface-2);
-}
-.switch[aria-checked="true"]::before {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  background: var(--accent-soft);
-}
-.switch-track {
-  inline-size: 30px;
-  block-size: 18px;
-}
-.switch-thumb {
-  inline-size: 14px;
-  block-size: 14px;
-}
-.switch[aria-checked="true"] .switch-thumb {
-  transform: translateX(12px);
-}
-[dir="rtl"] .switch[aria-checked="true"] .switch-thumb {
-  transform: translateX(-12px);
-}
-@media (max-width: 389px) {
-  .switch {
-    padding-inline: 8px;
-  }
-}
-.switch:focus-visible {
-  outline-offset: 0;
-  border-radius: 999px;
-}
-@media (min-width: 641px) {
-  .agent-pill {
-    min-block-size: 34px;
-    transition:
-      background-color 0.15s,
-      border-color 0.15s;
-  }
-  .agent-pill:hover {
-    background: var(--surface-2);
-  }
-}
-.thinking-hint {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.78rem;
-}
+
 .btn-send:not(:disabled):active {
   transform: scale(0.94);
 }
@@ -8152,8 +7876,9 @@ ol.a4-list > li::before {
 .welcome {
   inline-size: min(36rem, calc(100vw - 20px));
   max-block-size: calc(100dvh - 20px);
-  border: 0;
-  border-radius: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  box-shadow: var(--elev);
 }
 .welcome[open] {
   animation: fi-rise 0.36s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -8161,12 +7886,7 @@ ol.a4-list > li::before {
 .w-step {
   display: grid;
   gap: 14px;
-  padding: 22px 26px 24px;
-  background: radial-gradient(
-    110% 55% at 100% 0%,
-    color-mix(in srgb, var(--accent) 12%, transparent),
-    transparent 65%
-  );
+  padding: var(--sp-5) var(--sp-5) var(--sp-5);
 }
 .w-head {
   display: flex;
@@ -8318,11 +8038,9 @@ ol.a4-list > li::before {
 }
 .welcome .btn-cta {
   flex: none;
-  min-block-size: 46px;
-  padding-inline: 26px;
+  min-block-size: 44px;
+  padding-inline: var(--sp-5);
   font-size: 1rem;
-  box-shadow: 0 6px 16px -6px
-    color-mix(in srgb, var(--primary) 60%, transparent);
 }
 @media (max-width: 520px) {
   .w-step {
@@ -8751,10 +8469,7 @@ ol.a4-list > li::before {
   font: 500 13px var(--sans); /* FP-02: at least 11 px once the drawing is scaled down to its column */
   fill: var(--muted);
 }
-.fp-art-value {
-  font: 600 13px var(--sans);
-  fill: var(--ink);
-}
+
 .fp-art-core {
   font: 700 13px var(--sans);
   fill: var(--surface);
@@ -10991,7 +10706,7 @@ ol.a4-list > li::before {
     max-inline-size: 100vw;
     max-block-size: 75vh;
     margin: auto 0 0;
-    border-radius: 22px 22px 0 0;
+    border-radius: var(--radius-l) var(--radius-l) 0 0;
   }
   /* the sheet holds without scrolling: a shorter title, the values on one line each, the actions in a row; on a
      phone the first value keeps its line, the two others their title (the brand type is wider than system-ui) */
