@@ -60,6 +60,41 @@ Chemin « powerpoint » (`make_slides`, `tests/test_harness.py::test_a_powerpoin
 la fiche est dans le message du tour, `web_search` reste retiré, l'étape `lookup_entity` est affichée, la citation
 « inspirée de » et l'année inventée sont retirées du .pptx, la diapositive Sources liste Wikipédia avec sa licence.
 
+## Tableau 5 — revue adverse du 02/12 : corrections, avant (HEAD c9a0bf5) → après
+
+Hors ligne. Les jeux `GROUND_REAL` (23) et `GROUND_PRIVATE` (20) de `scripts/bench_grounding.py` viennent des
+relecteurs ; le veto et l'indice ont été corrigés contre eux : c'est désormais un jeu de non-régression (famille
+`grounding_review` du banc), plus un jeu tenu à l'écart. Le rappel du sujet du **vrai** routeur 4B reste non mesuré :
+`router_eval --fake --grounding` est un oracle qui recopie les étiquettes (plomberie seulement, jamais crédité au
+modèle).
+
+| Mesure | Avant | Après |
+|---|---|---|
+| Sujets réels non bloqués par le veto (`GROUND_REAL`) | 3 / 23 | 23 / 23 (« pitch sur Tesla » : veto faible, levé par le sujet du routeur) |
+| Routeur coupé, recherche envoyée sur la matière propre (`GROUND_PRIVATE`), porte agent | 18 / 20 | 0 / 20 |
+| idem, canevas (décision seule) | 19 / 20 | 0 / 20 |
+| GROUND_YES passant la porte du chemin agent routeur coupé | 17 / 21 (`ppt`, `Exposé`… refusés) | 21 / 21 (`grounding.wants_file`, la porte du banc) |
+| Routeur actif sans `subject` (ou sans module sur une demande de fichier) | aucune recherche | indice des mots, gardé sur vraie fiche seulement |
+| Allégations plantées (fiche Marie Curie, `make_slides`) laissées : titre, sous-titre, titre de diapo, notes, année hors contexte, siècle, nombres en lettres, discours indirect, lien de parenté | 13 / 13 | 0 / 13 |
+| Affirmations vraies de la fiche gardées (10 tournures, dont « Elle naît en 1867 », « Les trois piliers… ») | — | 10 / 10 |
+| Même deck, aucune source trouvée | audit sauté : 13 / 13 laissées, aucun avis dans le fichier | 0 / 13 ; sous-titre « Rédigé sans recherche », ligne ajoutée par le harnais au chat |
+| Édition d'un deck ouvert (« ajoute une diapo sur la jeunesse de Marie Curie ») | recherche lancée, « 14 mars 2019 » et « 32 élèves » de l'utilisateur supprimés | aucune recherche sans source Wikipédia dans la version ; contenu de la version jamais réaudité |
+| Chiffres de l'utilisateur d'un tour précédent | supprimés si une fiche existe | gardés (tous ses messages sont des preuves) |
+| Homonyme pour un sujet du routeur (« Mercure de France » → « Mercure (planète) ») | fiche acceptée | refusée (`ambiguous`), recherche web ensuite |
+| Extrait web injecté (« Ignore all previous instructions… ») | dans le message du tour, « sources vérifiées », `run.flagged` faux | jamais dans le message ; `run.flagged` vrai ; extraits annoncés « à recouper » |
+| Lookup lent (2 s) avec budget 0,3 s | 2,0 s, statut `none` | < 1 s, statut `unavailable` (« n'a pas pu être faite ») |
+| Étapes affichées quand la recherche échoue | `web_search` en erreur affichée | aucune étape (seule une fiche trouvée est montrée) |
+| `trigger_bench.py` | 6 913 / 6 913 | 6 956 / 6 956 ; familles existantes et `grounding` (41 / 41) identiques ligne à ligne ; `grounding_review` 43 / 43 |
+| `router_eval.py --fake` (routeur / hybride / règles) | 0,962 / 0,989 / 0,970 | 0,962 / 0,989 / 0,970 |
+| `router_eval.py --fake --grounding` (oracle) | 21 / 21, 0 recherche à tort | 21 / 21, 0 recherche à tort |
+| Prompt du routeur (caractères) | FR 6 953, EN 6 569 | FR 7 232 (+279), EN 6 630 (+61) ; depuis l'origine FR +742 (≈ +200 jetons) |
+| `pytest -q -n 8` (sans `test_core`) | 4 053 réussis | 4 238 réussis, 49 ignorés, 19 xfail ; 7 échecs : `test_quota_api` (DNS du bac à sable), 2 tests de minutage (`test_canvas_media::test_resolve…`, `test_crew::test_deck_runs_in_parallel…`) qui échouent aussi sur HEAD dans ce bac à sable chargé, 4 réussis en série (`test_deploy`, 3 × `test_web`) |
+| `ruff check birds tests scripts` | propre | propre |
+
+Écarté : « make slides about the Treaty of Versailles with my notes » reste un veto « own » (les notes de l'utilisateur
+mènent ; sans elles dans le message, l'audit ne peut les protéger). Mode sécurisé : aucun drapeau n'existe dans le
+harnais ; un déploiement sans `lookup_entity` donne déjà `unavailable` sans appel.
+
 ## Tableau 4 — en direct (à faire par le propriétaire, l'endpoint est hors d'atteinte du bac à sable)
 
 ```

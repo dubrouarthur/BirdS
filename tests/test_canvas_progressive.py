@@ -416,3 +416,41 @@ def test_own_material_makes_no_lookup_in_the_pipeline():
     e.subject, e.research = c.subject, c.research
     pg.Pipeline(e).run()
     assert calls == []
+
+
+def test_without_research_the_plans_facts_stay_facts():
+    e, calls = _curie_env()
+    e.subject, e.research = "", "none"  # the user's own deck: nothing researched, the plan is not demoted
+    res = pg.Pipeline(e).run()
+    assert calls == [] and res.outline.items[0].ideas == []
+    assert "Marie Curie fonde l'Institut du radium en 1925" in res.outline.items[0].facts
+
+
+def test_no_source_found_still_removes_invented_dates_and_authors():
+    e, _calls = _curie_env(widget=None)
+    e.said = "Ma classe est allée au musée en 2019."
+    res = pg.Pipeline(e).run()
+    text = json.dumps([b for b in res.doc["blocks"] if b["title"] != "Sources"], ensure_ascii=False)
+    assert "1925" not in text and "auteur inconnu" not in text and "Rédigé sans recherche" in text
+
+
+def test_the_canvas_asks_the_router_with_the_conversation():
+    from birds.harness import router as R
+    from birds.web import canvas_web
+
+    seen: list = []
+    d = R.Decision([R.Call("office", {"kind": "slides", "subject": "Simone Veil", "research": "entity"})],
+                   source="model")  # fmt: skip
+
+    def plan_turn(agent, words, history, **kw):
+        seen.append(history)
+        return R.Plan(d)
+
+    hist = [{"role": "user", "content": "parle-moi de Simone Veil"}, {"role": "assistant", "content": "…"}]
+    old = R.plan_turn
+    R.plan_turn = plan_turn
+    try:
+        c = canvas_web._research_choice(SimpleNamespace(), "fais-en une présentation", "fr", "server", 200.0, hist)
+    finally:
+        R.plan_turn = old
+    assert seen == [hist] and c.subject == "Simone Veil"

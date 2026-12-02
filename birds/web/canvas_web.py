@@ -372,7 +372,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     if p.mode == "reopen":
         return run_reopen(p, ctx, agent, lang)
     if progressive_for(p, attached):
-        run = run_progressive(agent, p, request, ctx, words=words, lang=lang, mode=mode)
+        run = run_progressive(agent, p, request, ctx, words=words, lang=lang, mode=mode, history=history)
         if run is not None:
             return run
     captured: list[dict] = []
@@ -396,7 +396,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
         hide += ("draft_email",)
     a2 = turn.derive_agent(agent, hooks, turn.sink_for(captured), hide=hide, kind=kind,
                            max_tokens=turn.answer_tokens(p),
-                           keep_only=set(turn.CODE_TOOLS) if p.kit is not None else None)  # fmt: skip
+                           keep_only=set(turn.CODE_TOOLS) if p.kit is not None else None,
+                           mode=p.mode, base=p.base)  # fmt: skip
     from birds.harness.llm import EndpointError
 
     try:
@@ -506,6 +507,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                                 cut=run.stop_reason == "length" and settled is None,
                                 verb="create" if p.mode == "create" else "patch",
                                 version=version, changes=changes)  # fmt: skip
+    if p.mode == "create" and (run.grounding or {}).get("status") in ("none", "unavailable"):
+        run.answer += _research_line({"research": run.grounding}, lang)  # the harness says it, not the model
     if settled is not None and settled[1]:
         # really left undone after the second try: say which file and in what state, never « la fin peut manquer »
         lg = turn._lang2(lang)
@@ -630,20 +633,21 @@ def tool_runner(agent, lang: str, words: str):
     return tool
 
 
-def _research_choice(agent, words: str, lang: str, mode: str, left: float):
+def _research_choice(agent, words: str, lang: str, mode: str, left: float, history=None):
     """Research before writing (birds/harness/grounding.py): the subject of a new deck or document, as the router
-    decided it (one short call, cached for the turn: the same one the agent path would make), or the words' hint
-    when the router is off. A veto (own material, attachment, fiction…) wins."""
+    decided it (the same call ``plan_for`` made for this turn, with the same history: answered from the turn's
+    memo), or the words' hint when the router is off. A hard veto (own material, attachment, pasted notes, also in
+    the previous message) wins."""
     from birds.harness import grounding, router
 
     if mode == "demo":
         return grounding.Choice(source="demo")
     try:
-        plan = router.plan_turn(agent, words, None, attached=False, lang=lang,
+        plan = router.plan_turn(agent, words, history, attached=False, lang=lang,
                                 deadline=time.monotonic() + max(0.0, min(left - 60.0, 10.0)))  # fmt: skip
     except Exception:  # noqa: BLE001 - routing never breaks a turn: the hint then
         plan = None
-    return grounding.decide(words, False, plan)
+    return grounding.decide(words, False, plan, history)
 
 
 def _no_research(agent, mode: str) -> str:
@@ -678,7 +682,7 @@ def _research_line(counts: dict, lang: str) -> str:
     return "\n\n" + line + "."
 
 
-def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str, mode: str):
+def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str, mode: str, history=None):
     """A new deck or document in steps (docs/CANVAS.md § 11). None when the plan could not be read: the caller then
     makes it in one generation, as before."""
     from birds.canvas import progressive as pg
@@ -690,12 +694,14 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
     if level == "auto":
         level = "faucon"
     left = ctx.seconds_left() if hasattr(ctx, "seconds_left") else 240.0
-    choice = _research_choice(agent, words, lang, mode, left)
+    choice = _research_choice(agent, words, lang, mode, left, history)
     env = pg.Env(llm=agent.llm, tok=agent.tok, lang=lang, words=words, kind=p.kind, aid=p.aid, emit=ctx.emit,
                  finder=_finder(mode, agent, {}, lang), tool=tool_runner(agent, lang, words) if mode != "demo" else None,
                  deadline=time.monotonic() + max(30.0, min(left - 15.0, 170.0)), level=level,
                  subject=choice.subject, research=choice.research, research_source=choice.source,
-                 hint_only=choice.hint_only, unavailable=_no_research(agent, mode))  # fmt: skip
+                 hint_only=choice.hint_only, unavailable=_no_research(agent, mode),
+                 said="\n".join(str(m.get("content") or "") for m in history or [] if isinstance(m, dict) and
+                                m.get("role") == "user"))  # fmt: skip
     try:
         res = pg.Pipeline(env).run()
     except Exception:  # noqa: BLE001 - the single generation stays the fallback, never a broken turn

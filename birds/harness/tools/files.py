@@ -345,24 +345,38 @@ def _added_note(added: list[str], media: list, lang: str) -> str:
 
 def _ground(tool: str, args: dict, ctx) -> tuple[dict, str]:
     """Research before writing (birds/harness/grounding.py): a deck or a document about a researched subject keeps
-    only the dates, figures and quotations its sources carry, and a deck lists those sources on its last slide (tool
-    data, never the model's text). Returns (arguments, a note for the step)."""
+    only the dates, figures and quotations its sources or the user's own words carry, and a deck lists those
+    sources on its last slide (tool data, never the model's text). With no source found, the same audit runs on the
+    user's words alone and the cover says it was written without research. On a canvas edit, what the version being
+    edited already held is never re-audited. Returns (arguments, a note for the step)."""
     sheet = getattr(ctx, "grounding", None)
-    if sheet is None or not getattr(sheet, "found", False):
+    if sheet is None:
         return args, ""
+    from birds.harness import crew_checks as cc
     from birds.harness import grounding
 
-    corpus = grounding.corpus_of(sheet) + "\n" + "\n".join(t for k, t in getattr(ctx, "fetched", None) or []
-                                                          if k == "web")  # fmt: skip
-    out, audit = grounding.audit_args(tool, args, corpus, getattr(ctx, "request", "") or "")
-    if not out.get("sources"):  # the run's sources (as cited), the sheet's with their title and licence
+    cfg = getattr(ctx, "config", None)
+    fetched = getattr(ctx, "fetched", None) or []
+    words = "\n".join([getattr(ctx, "request", "") or "", getattr(ctx, "said", "") or "",
+                       *(t for k, t in fetched if k == "file")])  # fmt: skip
+    keep = getattr(cfg, "canvas_keep", "") or ""
+    extra = "\n".join(t for k, t in fetched if k == "web")
+    out, audit = grounding.audit_args(tool, args, grounding.evidence(sheet, words, keep, extra))
+    lang = getattr(ctx, "lang", "fr")
+    if sheet.found and not out.get("sources"):  # the run's sources (as cited), the sheet's with title and licence
         lic = {s["url"]: s for s in sheet.sources}
         out["sources"] = [{**r, "title": (f"{lic[r['url']]['title']} ({lic[r['url']]['licence']})" if
                                           lic[r["url"]].get("licence") else lic[r["url"]]["title"])}
                           if r["url"] in lic else r for r in read_sources(ctx)]  # fmt: skip
-    if audit.removed:
+    if not sheet.found and (getattr(cfg, "canvas_mode", "") or "create") == "create":
+        warn = ("Rédigé sans recherche — noms et dates à vérifier" if lang != "en" else
+                "Written without research — check names and dates")  # fmt: skip
+        sub = str(out.get("subtitle") or "")
+        if cc.fold(warn) not in cc.fold(sub):
+            out["subtitle"] = f"{sub} · {warn}" if sub else warn
+    if audit.removed or audit.trimmed:
         ctx.grounding_audit = audit.as_dict()
-        lang = getattr(ctx, "lang", "fr")
+    if audit.removed:
         return out, (f" {audit.removed} point(s) without a source (date, figure or quotation) removed." if lang == "en"
                      else f" {audit.removed} point(s) sans source (date, chiffre ou citation) retiré(s).")  # fmt: skip
     return out, ""

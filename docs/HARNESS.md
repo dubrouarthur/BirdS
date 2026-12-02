@@ -1489,3 +1489,41 @@ inchangé (0,962 / 0,989 / 0,970), `--grounding` sujet 0 → 21 / 21 ; scénario
 d'auteur inconnu sur chaque diapositive) : 12 années et 12 citations non sourcées laissées → 0 à Colibri, Hirondelle et
 Faucon. Prompt du routeur : +463 caractères FR. Mesure en direct (fiche trouvée, entité juste, temps du premier slide,
 vrai routeur 4B) : `scripts/grounding_eval.py`, à faire sur l'endpoint.
+
+**Revue du 02/12/2026** (corrections, mesures au tableau 5 du fichier de mesures) :
+- *Veto étroit.* Durs (gagnent toujours) : pièce jointe, notes collées (aussi « ci-dessus », « ci-joint », « que je t'ai
+  envoyé », ou un renvoi « ça » juste après des notes collées), possessif **sur** le sujet (« sur notre bilan », « de
+  mon projet », « X, ma boîte », « avec nos chiffres », « interne »), modèle. Faibles (le sujet nommé par le routeur
+  les emporte) : chiffres (un nombre de diapos, « Apollo 11 », « 14 juillet » ne comptent plus ; un montant ou un
+  pourcentage oui), genre écrit pour soi **quand il est le livrable** (« rédige le compte rendu », pas « sur la Charte
+  des Nations unies »), fiction **quand elle est écrite** ou inventée (« un conte », « une ville imaginée », pas « et le
+  poème L'Albatros »). « Pour mon exposé / for my class » n'est plus un possessif sur le sujet.
+- *Routeur muet.* Le routeur choisit un deck ou un document sans `subject` (ou aucun module sur une demande de fichier) :
+  l'indice des mots, gardé seulement sur une vraie fiche, comme routeur coupé. `research: "none"` explicite est
+  respecté. Exemples « télétravail », « réchauffement climatique », « cargo bikes », « CRM » : `research: "topic"`.
+  Un sujet nommé dans la demande précédente est accepté (« fais-en un powerpoint »).
+- *Indice routeur coupé.* N'envoie qu'un nom d'allure publique : au plus 5 mots, une majuscule écrite par
+  l'utilisateur, ni première ou deuxième personne, ni affaire privée (licenciement, maladie, salaire…), ni « un X
+  nommé Y », ni consigne (`guard.scan_injection`). La porte du chemin agent est `grounding.wants_file` (« ppt »,
+  « exposé », « dossier », « fiche », « biographie » compris), la même que le banc.
+- *Fiche.* Le titre de la fiche doit nommer le sujet aussi pour un sujet du routeur, et un descriptif de la demande
+  (« Paul Martin, directeur commercial chez Decathlon ») doit se retrouver dans la fiche : sinon homonyme refusé
+  (`ambiguous`), recherche web ensuite. Chaque appel tourne sous l'échéance réelle (fil + `result(timeout)`) : un
+  Wikipédia lent rend `unavailable` (« la recherche n'a pas pu être faite »), jamais 12 s × 4. Un résultat marqué
+  (injection) n'est jamais utilisé et marque le tour (`run.flagged`) ; chaque extrait passe `scan_injection`,
+  `defang`, `redact` ; des extraits web s'annoncent « extraits de recherche web, à recouper », jamais « sources
+  vérifiées ». Seule l'étape réussie (la fiche) est affichée.
+- *Audit.* Aussi sans source (sur les mots de l'utilisateur seuls) ; titre, sous-titre, titres de diapositive (date
+  retirée du titre, pas le titre), notes, intertitres ; une diapositive ou une section dont tout est retiré part ;
+  une année doit être portée **près du même événement** (naissance, mort, mariage dits de plusieurs façons ; jour et
+  mois aussi) ; siècles, nombres en lettres devant un objet compté (« trois prix », « trente-six ans », « mille neuf
+  cent neuf »), discours indirect (« a déclaré que »), lien de parenté vers un nom absent (« fille d'Albert Einstein »).
+  Preuve : la demande, **tous** les messages de l'utilisateur, les fichiers lus, et la version éditée ; ce qu'elle
+  contenait n'est jamais réaudité. Sans source, le sous-titre du fichier dit « Rédigé sans recherche » et le harnais
+  l'ajoute à la réponse (chemin entraîné et repli `a2.run` du canevas).
+- *Édition.* Une modification d'un deck ouvert ne lance jamais de nouvelle recherche : seul le sujet de la version
+  éditée (sa source Wikipédia, `grounding.subject_of`) est repris, et seul ce que le tour ajoute est audité.
+- *Canevas.* `_research_choice` passe l'historique au routeur (même clé de mémo que `plan_for`). Les faits du plan ne
+  sont rétrogradés en intentions que sur un sujet recherché.
+- Non fait : mode sécurisé non branché dans le harnais (`lookup_entity` non autorisé y donne déjà `unavailable`) ;
+  puces « Ce n'est pas le bon X » ; captures.

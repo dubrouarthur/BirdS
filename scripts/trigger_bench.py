@@ -1472,6 +1472,9 @@ if __name__ == "__main__":
         # researched first (the router-off fallback: veto, then hint); the user's own material never is
         ("grounding", bench_grounding.GROUND_YES, bench_grounding.GROUND_NO, bench_grounding.correct,
          bench_grounding.touched),
+        # the review's sets (02/12): real subjects never vetoed, the user's own matter never sent (router off)
+        ("grounding_review", bench_grounding.GROUND_REAL, bench_grounding.GROUND_PRIVATE, bench_grounding.not_vetoed,
+         bench_grounding.touched),
     ):
         ok, n = bench(*args)
         total[0] += ok

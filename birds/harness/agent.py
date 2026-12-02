@@ -888,25 +888,33 @@ class Agent:
         src = self._base + "\n" + "\n".join(t for _, t in ctx.fetched)
         return facts.missing_figures(facts.wanted(facts.key_figures(src), ctx.request), text)[:5]
 
-    def _ground(self, req: str, attached: bool, plan, run: Run, ctx: Context, deadline: float) -> str:
+    def _ground(self, req: str, attached: bool, plan, run: Run, ctx: Context, deadline: float, history=None) -> str:
         """The subject sheet of a deck or a document about something real (birds/harness/grounding.py), as a note
         for the turn message ('' when there is nothing to research). The model decides the subject (the router's
-        ``office.subject``); with the router off, the words' hint is kept only on a real Wikipedia card."""
+        ``office.subject``); with the router off or silent on it, the words' hint is kept only on a real Wikipedia
+        card. On a canvas edit, only the subject of the version being edited is researched (its Wikipedia source),
+        and only what this turn adds is audited (files._ground)."""
         import copy
 
         from birds.harness import grounding
         from birds.harness.tools.opendata import http as od_http
 
-        office = plan.decision.get("office") if plan.active else None
-        if plan.active and (office is None or office.args.get("kind") not in ("slides", "document")):
-            return ""
-        if not plan.active and not (grounding.FILE.search(req or "") and _FILE_ASK.search(req or "")):
-            return ""
-        choice = grounding.decide(req, attached, plan)
-        if not choice.subject:
-            return ""
         allowed = self._allowed()
         if not ({"make_slides", "make_document"} & allowed) and getattr(self.cfg, "canvas_sink", None) is None:
+            return ""
+        mode = getattr(self.cfg, "canvas_mode", "") or "create"
+        if mode != "create":  # an edit of an open deck: never a new subject, never the user's material re-audited
+            choice = getattr(self.cfg, "canvas_research", None)
+            if choice is None or not choice.subject:
+                return ""
+        else:
+            office = plan.decision.get("office") if plan.active else None
+            if office is not None and office.args.get("kind") not in ("slides", "document"):
+                return ""
+            if office is None and not grounding.wants_file(req):
+                return ""
+            choice = grounding.decide(req, attached, plan, history)
+        if not choice.subject:
             return ""
         sub = copy.copy(ctx)  # what the lookup adds to the run (sources, pages) is kept only if the sheet is
         sub.sources, sub.fetched, sub.used, sub.found, sub.images = [], [], [], [], []
@@ -922,20 +930,27 @@ class Agent:
         left = deadline - time.monotonic() - 30.0
         sheet = grounding.build(tool if left > 2 else None, choice, run.lang, full=False,
                                 budget_s=max(0.0, min(grounding.BUDGET_FAST_S, left)),
-                                unavailable="" if "lookup_entity" in allowed else "no_egress")  # fmt: skip
+                                unavailable="" if "lookup_entity" in allowed else "no_egress", words=req)  # fmt: skip
         run.grounding = sheet.as_dict()
-        if choice.hint_only and not sheet.found:  # router off, no real card for the guess: no research at all
+        steps = list(steps)  # a call still running past the budget adds nothing after this point
+        if sheet.flagged or any(s.flags for s in steps):  # an injection in a result taints the run (guard.gate)
+            run.flagged = True
+        if choice.hint_only and not sheet.found:  # a guess with no real card: no research at all, nothing shown
             return ""
-        for step in steps:  # the research is shown: the entity card as an automatic step
+        for step in steps:  # the research is shown: the entity card (a failed call is not a step to show)
+            if step.error or step.flags or not (step.info or {}).get("widget") and step.tool == "lookup_entity":
+                continue
+            if step.tool != "lookup_entity" and not sheet.found:
+                continue
             step.info = {**(step.info or {}), "auto": True}
             if self.hooks.on_step_start:
                 self.hooks.on_step_start(len(run.steps), step.tool, step.arguments)
             run.steps.append(step)
             if self.hooks.on_step_end:
                 self.hooks.on_step_end(len(run.steps) - 1, step)
+        ctx.grounding = sheet  # found or not: make_slides / make_document audit their claims against it
         if not sheet.found:
             return "\n\n" + grounding.note(sheet, run.lang)
-        ctx.grounding = sheet
         ctx.used += [s.tool for s in steps if not s.error]
         ctx.fetched += [x for x in sub.fetched]
         numbers = {i: od_http.cite(ctx, s["url"]) for i, s in enumerate(sheet.sources, 1)}
@@ -1282,7 +1297,7 @@ class Agent:
             # subject sheet first (Wikipedia / Wikidata, else one web search), numbered in the turn message; the web
             # tools stay withheld from the model (HARNESS.md: offered them, it searched and never made the file)
             if not prefill and getattr(cfg, "widgets", True):
-                messages[-1]["content"] += self._ground(req, attached, plan, run, ctx, deadline)
+                messages[-1]["content"] += self._ground(req, attached, plan, run, ctx, deadline, history)
             self._base = self._base_text(messages, turn_at)
             if prefill and prefill.tool in self._allowed():
                 # "prefill": the harness makes the call the parser is sure of, before the first generation, on the
@@ -1773,6 +1788,13 @@ class Agent:
         elif run.stop_reason == "answer":
             run.answer = content
             messages.append({"role": "assistant", "content": content})
+            sheet = getattr(ctx, "grounding", None)
+            if sheet is not None and not sheet.found and _made_file(run, ctx) and \
+                    getattr(cfg, "canvas_sink", None) is None:  # fmt: skip
+                # written without research: the harness says so, never left to the model (the canvas says it too)
+                from birds.harness import grounding
+
+                run.answer = (run.answer.rstrip() + "\n\n" + grounding.notice(sheet, run.lang)).strip()
         elif run.stop_reason == "timeout":
             run.answer = OUT_OF_TIME[run.lang]
         elif run.stop_reason == "repetition":

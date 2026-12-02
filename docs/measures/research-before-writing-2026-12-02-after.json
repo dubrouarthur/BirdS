@@ -328,5 +328,53 @@
    "en": 6569
   }
  },
- "live": "not run: the sandbox cannot reach the model endpoint (scripts/grounding_eval.py, owner)"
+ "live": "not run: the sandbox cannot reach the model endpoint (scripts/grounding_eval.py, owner)",
+ "review_2026_12_02": {
+  "ground_real_not_vetoed": {
+   "before": "3/23",
+   "after": "23/23"
+  },
+  "ground_private_lookups_agent_gate": {
+   "before": "18/20",
+   "after": "0/20"
+  },
+  "ground_private_lookups_canvas": {
+   "before": "19/20",
+   "after": "0/20"
+  },
+  "ground_yes_through_agent_gate_router_off": {
+   "before": "17/21",
+   "after": "21/21"
+  },
+  "planted_claims_left_make_slides": {
+   "before": "13/13",
+   "after": "0/13"
+  },
+  "planted_claims_left_no_source": {
+   "before": "13/13 (audit skipped)",
+   "after": "0/13"
+  },
+  "true_claims_kept": "10/10",
+  "trigger_bench_total": {
+   "before": "6913/6913",
+   "after": "6956/6956",
+   "grounding_review": "43/43"
+  },
+  "router_eval_fake": {
+   "router": 0.962,
+   "hybrid": 0.989,
+   "regex": 0.97
+  },
+  "router_prompt_chars": {
+   "before": {
+    "fr": 6953,
+    "en": 6569
+   },
+   "after": {
+    "fr": 7232,
+    "en": 6630
+   }
+  },
+  "pytest": "4238 passed, 49 skipped, 19 xfailed; 7 failed (1 DNS sandbox, 2 timing also failing on HEAD, 4 pass serially)"
+ }
 }

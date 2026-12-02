@@ -699,6 +699,7 @@ class Env:
     research_source: str = ""
     hint_only: bool = False
     unavailable: str = ""
+    said: str = ""  # the user's earlier messages: their dates and figures are evidence, never removed by the audit
 
 
 @dataclass
@@ -804,7 +805,8 @@ class Pipeline:
         unit = (_pl(n, "diapositive", "diapositives") if e.kind == "deck" else _pl(n, "section", "sections")) if \
             self.fr else (_pl(n, "slide", "slides") if e.kind == "deck" else _pl(n, "section", "sections"))  # fmt: skip
         self.progress.set("plan", (f"Plan : {unit}" if self.fr else f"Plan: {unit}"))
-        self.demote(o)
+        if self.sheet is not None:  # a researched subject: the plan's memory is an intention, never a fact
+            self.demote(o)
         return o
 
     def facts_fallback(self, o: Outline) -> None:
@@ -843,7 +845,7 @@ class Pipeline:
         budget = max(0.0, min(grounding.BUDGET_FULL_S if full else grounding.BUDGET_FAST_S, left))
         try:
             sh = grounding.build(e.tool if budget > 0 else None, choice, e.lang, full=full, budget_s=budget,
-                                 unavailable=e.unavailable)  # fmt: skip
+                                 unavailable=e.unavailable, words=e.words)  # fmt: skip
         except Exception:  # noqa: BLE001 - research that fails is said in the file, never a broken turn
             sh = grounding.Sheet(subject=e.subject, status="none", research=e.research)
         if e.hint_only and not sh.found:  # router off: a guessed subject with no real card is not a subject at all
@@ -1284,17 +1286,20 @@ class Pipeline:
             self.progress.set("check", "Vérification…" if self.fr else "Checking…", "running")
         from birds.harness import grounding
 
-        # the plan's facts are not evidence: only what a tool returned, the request, and the plan's facts that one of
-        # them carries (``demote``) may let a figure stay
-        facts_all = [f.text for g in gathered.values() for f in g.facts]
+        # on a researched subject the plan's facts are not evidence: only what a tool returned, the request, and the
+        # plan's facts that one of them carries (``demote``) may let a figure stay
+        facts_all = [f.text for g in gathered.values() for f in g.facts] + (
+            [] if self.sheet is not None else [f for it in o.items for f in it.facts])
         chart_vals = [str(v) for g in gathered.values() if g.chart for r in g.chart["rows"] for v in r[1:]]
-        allowed = cc.allowed_figures(self.env.words, *facts_all, *self.fetched, " ".join(chart_vals))
+        allowed = cc.allowed_figures(self.env.words, self.env.said, *facts_all, *self.fetched, " ".join(chart_vals))
         dropped = cuts = filled = 0
         # dates and quotations too, once there is something to check them against (a subject sheet or web facts)
         sh = self.sheet
         web_facts = any(f.n for g in gathered.values() for f in g.facts)
-        audit = grounding.Audit() if (sh is not None and sh.found) or web_facts else None
-        corpus = "\n".join([*self.fetched, *facts_all])
+        # researched (found or not: with no source, only the user's words count) or with web facts
+        audit = grounding.Audit() if sh is not None or web_facts else None
+        corpus = grounding.Evidence("\n".join([*self.fetched, *facts_all]), self.env.words + "\n" + self.env.said,
+                                    subject=sh.subject if sh is not None else "")  # fmt: skip
         for i, b in enumerate(doc["blocks"]):
             b.pop("pending", None)
             scrub(b)

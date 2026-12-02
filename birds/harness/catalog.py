@@ -291,7 +291,8 @@ MODULES: tuple[Module, ...] = (
          "subject": Arg("str", fr="sujet à rechercher", en="subject to research", soft=True),
          "research": Arg("enum", choices=("entity", "topic", "none"), fr="recherche", en="research", soft=True)},
         (("fais un powerpoint sur Marie Curie", {"kind": "slides", "subject": "Marie Curie", "research": "entity"}),
-         ("fais une présentation de 4 slides sur le télétravail", {"kind": "slides"}),
+         ("fais une présentation de 4 slides sur le télétravail", {"kind": "slides", "subject": "télétravail",
+                                                                   "research": "topic"}),
          ("rédige un mail de relance pour la facture 2024-118", {"kind": "email"})),
     ),
     Module(

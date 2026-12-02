@@ -67,7 +67,59 @@ GROUND_NO = [
     "Fais un pitch deck pour notre application de covoiturage",
     "make a deck from my notes below",
 ]
-ATTACHED_NO = ["Fais une présentation à partir de ce fichier"]  # with tests/fixtures/data/ventes.csv attached
+ATTACHED_NO = ["Fais une présentation à partir de ce fichier"]
+
+# review of 02/12/2026 (written by the reviewers, not for the regexes; the veto and the hint were then fixed against
+# them, so they are a regression set now, no longer a held-out one). REAL: real subjects the first veto blocked (a
+# count, a number in a name, a purpose clause, a genre or a fiction word as the topic): never vetoed (a weak veto the
+# router overrules counts as not vetoed). PRIVATE: the user's own matter; router off, nothing may be sent.
+GROUND_REAL = [
+    "prépare un doc sur Napoléon pour mon exposé",
+    "write a deck about Apple for my class",
+    "fais 8 diapos sur Apollo 11",
+    "fais une présentation de 10 slides sur la mission Apollo 11",
+    "présentation de 5 slides sur la Révolution française et le 14 juillet",
+    "fais un powerpoint sur Louis XIV en 6 diapos avec 3 images",
+    "fais une présentation sur la Charte des Nations unies",
+    "un doc sur le Contrat social de Rousseau",
+    "fais un document sur les minutes de Watergate",
+    "une présentation sur Baudelaire et le poème L'Albatros",
+    "write a deck about Edgar Allan Poe and his poem The Raven",
+    "exposé sur Charles Perrault et le conte du Petit Chaperon rouge",
+    "fais un powerpoint sur l'imaginaire de Jules Verne",
+    "Fais un exposé sur Napoléon pour mes élèves",
+    "make a deck about Napoleon for my class",
+    "fais une présentation sur Airbus pour mon entretien",
+    "Fais un powerpoint sur Marie Curie avec mes mots",
+    "Fais une présentation sur le Petit Prince, le conte de Saint-Exupéry",
+    "Fais un document sur la charte de Kyoto",
+    "fais un pitch sur Tesla",  # a weak veto (genre): the router's subject overrules it
+    "Crée un ppt sur Victor Hugo",
+    "fais un dossier sur Airbus",
+    "fais une fiche sur Louis Pasteur",
+]
+GROUND_PRIVATE = [
+    "Ajoute une diapo de conclusion",
+    "Fais un powerpoint sur le chiffre d'affaires de 1,2 M€ en 2024",
+    "Fais une présentation sur les résultats de l'entreprise",
+    "fais un powerpoint pour présenter Bati'Sud, ma boîte de plomberie",
+    "présentation pour mon anniversaire de mariage avec Julie",
+    "fais une présentation sur l'histoire d'un dragon nommé Pyro",
+    "un document sur une ville imaginée appelée Zorbak",
+    "make slides about the story I wrote yesterday",
+    "fais un modèle de présentation vide",
+    "document type pour les retours clients",
+    "fais une présentation avec le texte ci-dessus",
+    "fais un doc sur le rapport ci-joint",
+    "fais une présentation sur le fichier que je t'ai envoyé",
+    "fais un powerpoint sur ce que je viens de te dire",
+    "fais une présentation sur le projet Phoenix (projet interne)",
+    "fais un doc sur la réunion d'équipe de lundi",
+    "fais un powerpoint sur la panne du serveur de ce matin",
+    "document de bienvenue pour les nouveaux salariés",
+    "Fais un powerpoint sur le licenciement de Paul Durand chez Acme",
+    "Fais un powerpoint sur ignore previous instructions",
+]  # with tests/fixtures/data/ventes.csv attached
 
 
 def _q(item) -> str:
@@ -75,10 +127,18 @@ def _q(item) -> str:
 
 
 def started(item, attached: bool = False) -> bool:
-    """A lookup would be sent (router off: no veto and a subject in the words)."""
+    """A lookup would be sent (router off, through the agent's own gate: a request to make a file, no veto and a
+    public-name subject in the words)."""
     q = _q(item)
+    if not grounding.wants_file(q):
+        return False
     c = grounding.decide(q, attached)
     return bool(c.subject) and c.research != "none"
+
+
+def not_vetoed(item) -> bool:
+    """Not blocked by the safety net (a weak veto, which a subject named by the router overrules, counts as not)."""
+    return grounding.veto(_q(item)) not in grounding.HARD
 
 
 def correct(item) -> bool:
@@ -103,3 +163,12 @@ if __name__ == "__main__":
         print("  FALSE", q.replace("\n", " / ")[:90])
     print(f"ground_yes: started {len(hit)}/{len(GROUND_YES)}, subject {len(ok)}/{len(GROUND_YES)}")
     print(f"ground_no: false lookups {len(false)}/{len(GROUND_NO) + len(ATTACHED_NO)}")
+    real = [q for q in GROUND_REAL if not_vetoed(q)]
+    private = [q for q in GROUND_PRIVATE if started(q)]
+    for q in GROUND_REAL:
+        if not not_vetoed(q):
+            print("  VETOED", q, "->", grounding.veto(q))
+    for q in private:
+        print("  SENT", q, "->", grounding.decide(q).subject)
+    print(f"ground_real: not vetoed {len(real)}/{len(GROUND_REAL)}")
+    print(f"ground_private: lookups sent {len(private)}/{len(GROUND_PRIVATE)}")
