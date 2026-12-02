@@ -13,7 +13,8 @@ site/
 ├── empreinte.html      Sobriété (FR ; le nom de fichier reste empreinte.html)
 ├── recherche.html      Recherche : tâches précises, co-conception modèle et harnais, évaluation (FR)
 ├── securite.html       Sécurité, par conception (FR)
-├── en/                 Version anglaise (index, training, approach, research, safety, footprint = « Frugality »)
+├── documents.html      Bird Documents : l’API de lecture de documents, accès anticipé sur invitation (FR)
+├── en/                 Version anglaise (index, training, approach, research, safety, documents, footprint = « Frugality »)
 ├── config.js           URL du bouton « Essayer Bird » et adresse de contact
 ├── assets/             site.css, site.js, fonts/ (woff2 + licences OFL), images WebP (img/app/ : captures de l'application, claire et sombre), img/grain.svg, favicon, marque
 ├── vercel.json         URL propres + en-têtes de sécurité (CSP stricte)
@@ -24,10 +25,10 @@ site/
 ## Avant la mise en ligne
 
 1. **Bouton « Essayer Bird »** : dans `config.js`, remplacer `TRY_URL: "#essayer"` par l'URL de l'application.
-2. **Adresse de contact (facultatif)** : aucune adresse n'est publiée par défaut (`CONTACT_EMAIL: ""` dans `config.js`) ; la section Contact, le lien « Contact » des menus et les boutons « Nous écrire » / « Parler de votre projet » (`data-contact-only`, cachés par `hidden`) restent alors invisibles : aucun lien ne promet d'écrire sans le permettre. Renseigner `CONTACT_EMAIL` avec une adresse réelle : le script les affiche sur les 8 pages et les fait ouvrir un mail (liens `data-contact`, et `data-contact-href` pour les boutons avec objet). Ne jamais publier d'adresse inventée.
+2. **Adresse de contact (facultatif)** : aucune adresse n'est publiée par défaut (`CONTACT_EMAIL: ""` dans `config.js`) ; la section Contact, le lien « Contact » des menus et les boutons « Nous écrire » / « Parler de votre projet » (`data-contact-only`, cachés par `hidden`) restent alors invisibles : aucun lien ne promet d'écrire sans le permettre. Renseigner `CONTACT_EMAIL` avec une adresse réelle : le script les affiche sur toutes les pages et les fait ouvrir un mail (liens `data-contact`, et `data-contact-href` pour les boutons avec objet). Ne jamais publier d'adresse inventée.
 3. **Poids affiché en pied de page** : chaque page affiche son propre poids. Si une page change, remesurer et mettre à jour son pied de page.
    Méthode : charger la page dans Chromium (1440 px, cache désactivé), faire défiler jusqu'en bas pour charger toutes les images, additionner la taille des fichiers reçus, puis ajouter la favicon (`assets/favicon.svg`, que Chromium sans interface ne demande pas). 1 Ko = 1 000 octets. Le chiffre « compressé » est la même somme avec les fichiers texte (HTML, CSS, JS, SVG) compressés en gzip niveau 9 ; les images WebP sont comptées telles quelles.
-   Valeurs actuelles (thème clair, 1440 px, décembre 2026, polices comprises) : accueil FR **471 Ko** (16 requêtes, 394 Ko compressé) ; accueil EN 469 KB (16) ; Entraîner Bird 143 Ko (8) ; Train Bird 142 KB (8) ; Notre démarche 141 Ko (8) ; Our approach 140 KB (8) ; Sobriété 196 Ko (10, 131 Ko compressé) ; Frugality 195 KB (10) ; Recherche 139 Ko (7) ; Sécurité 139 Ko (7) ; Research 138 KB (7) ; Safety 138 KB (7).
+   Valeurs actuelles (thème clair, 1440 px, décembre 2026, polices comprises, remesurées à l’ajout de Bird Documents) : accueil FR **484 Ko** (16 requêtes, 397 Ko compressé) ; accueil EN 482 KB (16) ; Entraîner Bird 152 Ko (8) ; Train Bird 152 KB (8) ; Notre démarche 150 Ko (8) ; Our approach 150 KB (8) ; Sobriété 205 Ko (10, 134 Ko compressé) ; Frugality 204 KB (10) ; Recherche 148 Ko (7) ; Sécurité 148 Ko (7) ; Research 147 KB (7) ; Safety 148 KB (7) ; Bird Documents 153 Ko (8) ; Bird Documents EN 152 KB (8).
    Les polices woff2 sont déjà compressées : elles comptent telles quelles, comme les images.
 
 ## Système visuel
@@ -62,7 +63,7 @@ Minimalisme éditorial : peu d'éléments, beaucoup d'espace, des filets de 1 px
 2. **Root Directory** : cliquer **Edit** et choisir `site`.
 3. **Framework Preset** : `Other`. Laisser **Build Command** et **Install Command** vides (ou cocher « Override » avec une commande vide). **Output Directory** : laisser vide (`.` = le dossier `site`).
 4. Cliquer **Deploy**.
-5. Vérifier : `/`, `/entrainer`, `/en/training`, `/demarche`, `/empreinte`, `/en`, `/en/approach`, `/en/footprint`, et les en-têtes (`curl -I https://<domaine>/` doit montrer `content-security-policy`).
+5. Vérifier : `/`, `/entrainer`, `/en/training`, `/documents`, `/en/documents`, `/demarche`, `/empreinte`, `/en`, `/en/approach`, `/en/footprint`, et les en-têtes (`curl -I https://<domaine>/` doit montrer `content-security-policy`).
 6. Domaine personnalisé : **Settings → Domains**.
 
 En ligne de commande (équivalent) :
@@ -113,3 +114,13 @@ Jamais de nombre de GPU ni de matériel, jamais d'énergie d'entraînement, jama
 Notes de méthode : 0,006 Wh / 1 000 tokens lus et 0,10 Wh / 1 000 tokens écrits (`birds/web/settings.py`, service complet, × 1,72 compris),
 0,062 Wh arrondi à 0,07 Wh ; eau : 0,15 L/kWh d'eau de refroidissement (efficacité d'usage de l'eau publiée par l'hébergeur pour 2024, source dans COPY.md), sans nommer l'hébergeur ni de centre de données ; 0,07 × 0,15 = 0,0105 mL, affiché 0,011 mL.
 Ratios arrondis en défaveur de Bird : 0,34 / 0,07 ≈ 4,9 (« plus de 4× ») ; 0,32 / 0,011 ≈ 29 (« environ 30× ») ; Gemini, périmètre comparable : 0,24 / 0,07 ≈ 3,4 (« plus de 3× »), 0,26 / 0,011 ≈ 23 (« plus de 20× »). Si les constantes de `settings.py` changent, recalculer ces chiffres.
+
+### Bird Documents (`documents.html`, `en/documents.html`)
+
+API de lecture de documents, en **accès anticipé sur invitation** : ni prix public, ni limite chiffrée, ni performance ;
+« tarif bêta, communiqué à l’ouverture de votre accès, susceptible d’évoluer ». Lien dans le menu mobile (`nav-extra`, jamais
+un cinquième lien de la barre), dans la colonne « Bird » du pied de page de chaque page, et une courte section de l’accueil
+juste après « Bird en action ». « Demander l’accès » (`data-app="#reglages-api"`) mène au panneau « Clés API » des réglages
+de l’application : même URL que « Essayer Bird » (`TRY_URL`), plus l’ancre ; sans application configurée, le lien reste sur
+la page. L’exemple de code est statique (`<pre>`, pas de widget) : la requête suit le contrat de `docs/API.md` et la réponse
+est la fixture `tests/fixtures/documents_extract_facture.json`, mot pour mot (`tests/test_site_documents.py` le vérifie).

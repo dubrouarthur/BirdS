@@ -1,0 +1,15 @@
+{
+  "id": "ext_…",
+  "object": "document.extract",
+  "status": "completed",
+  "data": {"numero": "FAC-2026-014", "total_ttc": 1240.0},
+  "citations": {
+    "/numero": [{"file": "facture.pdf", "page": 1, "quote": "Facture n° FAC-2026-014", "verified": true}],
+    "/total_ttc": [{"file": "facture.pdf", "page": 2, "quote": "Total TTC 1 240,00 €", "verified": true}]
+  },
+  "unverified": [],
+  "missing": [],
+  "validation": {"valid": true, "repaired": false, "errors": []},
+  "documents": [{"name": "facture.pdf", "kind": "pdf", "pages_total": 2, "pages_read": [1, 2], "pages_ocr": [], "pages_unread": [], "coverage": "complete"}],
+  "warnings": []
+}

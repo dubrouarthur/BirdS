@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bird Documents — Bird Models</title>
+<meta name="description" content="Bird Documents, l’API de lecture de documents de Bird : extraire, interroger, résumer et lire vos PDF, Word, Excel, PowerPoint et scans, avec des citations vérifiées. Accès anticipé, sur invitation.">
+<meta name="theme-color" content="#FAFAFC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D0D10" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta property="og:title" content="Bird Documents — Bird Models">
+<meta property="og:description" content="Bird Documents, l’API de lecture de documents de Bird : extraire, interroger, résumer et lire vos PDF, Word, Excel, PowerPoint et scans, avec des citations vérifiées. Accès anticipé, sur invitation.">
+<meta property="og:type" content="website">
+<link rel="alternate" hreflang="fr" href="/documents">
+<link rel="alternate" hreflang="en" href="/en/documents">
+<link rel="alternate" hreflang="x-default" href="/documents">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/dm-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<script src="/config.js"></script>
+<script src="/assets/site.js"></script>
+</head>
+<body class="p-docs">
+<a class="skip" href="#main">Aller au contenu</a>
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="Bird, accueil"><svg class="mark" viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg><span class="brand-name">Bird</span></a>
+    <button class="icon-btn menu-btn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4 9h16M4 15h16"/></svg></button>
+    <nav class="nav" id="nav" aria-label="Navigation principale">
+      <ul><li class="nav-extra"><a href="/">Accueil</a></li><li><a href="/entrainer">Entraîner Bird</a></li><li><a href="/demarche">Notre démarche</a></li><li><a href="/recherche">Recherche</a></li><li><a href="/empreinte">Sobriété</a></li><li class="nav-extra"><a href="/securite">Sécurité</a></li><li class="nav-extra"><a href="/documents" aria-current="page">Bird Documents</a></li><li class="nav-extra" data-contact-only hidden><a href="#contact">Contact</a></li><li class="nav-extra"><a href="/en/documents" hreflang="en" lang="en">English</a></li></ul>
+    </nav>
+    <a class="btn btn-sm header-cta" href="#essayer" data-try>Essayer Bird</a>
+  </div>
+</header>
+<main id="main">
+<section class="page-hero" aria-labelledby="page-h">
+  <div class="wrap">
+    <p class="eyebrow">Accès anticipé · sur invitation</p>
+    <h1 class="display" id="page-h">Bird Documents</h1>
+    <p class="lede">Une API pour lire vos PDF, Word, Excel, PowerPoint et images scannées avec le raisonnement, le harnais et la vision de Bird. Conçu en France.</p>
+    <div class="cta-row hero-ctas"><a class="btn btn-lg" href="#acces" data-app="#reglages-api">Demander l’accès <span aria-hidden="true">→</span></a><a class="link-arrow" href="#exemple">Voir un exemple <span aria-hidden="true">→</span></a></div>
+    <ul class="toc"><li><a href="#api">Ce que fait l’API</a></li><li><a href="#honnete">Honnête par construction</a></li><li><a href="#harnais">Le harnais complet</a></li><li><a href="#exemple">Exemple</a></li><li><a href="#acces">Accès et tarif</a></li></ul>
+  </div>
+</section>
+<section class="section" id="api" aria-labelledby="api-h">
+  <div class="wrap">
+    <div class="section-head"><p class="eyebrow">Ce que fait l’API</p><h2 class="h2" id="api-h">Quatre tâches, <em>un</em> appel.</h2><p class="section-sub">Envoyez vos documents et choisissez la tâche. Bird les lit page par page et renvoie un résultat prêt à entrer dans vos outils.</p></div>
+    <div class="uses"><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4H6.5A1.5 1.5 0 0 0 5 5.5v4L3.5 12 5 14.5v4A1.5 1.5 0 0 0 6.5 20H8M16 4h1.5A1.5 1.5 0 0 1 19 5.5v4l1.5 2.5-1.5 2.5v4a1.5 1.5 0 0 1-1.5 1.5H16"/><path d="M9.5 12h5"/></g></svg></span><h3 class="h3">Extraire.</h3><p>Vous fournissez votre schéma JSON. Bird le remplit, le résultat est validé, et chaque valeur est citée avec sa page.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></g></svg></span><h3 class="h3">Interroger.</h3><p>Une question sur vos documents, une réponse qui cite ses pages. Si l’information n’y est pas, Bird le dit au lieu de deviner.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 7h14M5 12h10M5 17h6"/></g></svg></span><h3 class="h3">Résumer.</h3><p>Court, moyen ou long, en texte ou en points. Chaque point clé renvoie aux pages lues.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M8 10h8M8 14h5"/></g></svg></span><h3 class="h3">Lire et OCR.</h3><p>Le texte mot pour mot, page par page, pages scannées comprises.</p></article></div>
+  </div>
+</section>
+<section class="section on-dark" id="honnete" aria-labelledby="honest-h">
+  <div class="wrap chapter">
+    <p class="chapter-k"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></g></svg></span>Honnête par construction</p>
+    <div class="chapter-body reveal"><h2 class="h2" id="honest-h">Ce que Bird a lu, <em>et</em> ce qu’il n’a pas lu.</h2><p class="prose">Un résultat n’est utile que si l’on sait d’où il vient. Bird Documents le montre à chaque réponse.</p><ul class="list"><li><strong>Une couverture déclarée.</strong> Chaque réponse indique les pages lues et celles qui ne l’ont pas été. C’est le harnais qui la calcule, pas le modèle.</li><li><strong>Des citations vérifiées.</strong> Chaque citation est retrouvée dans le texte de sa page. Une valeur qui ne peut pas être vérifiée est signalée, jamais présentée comme sûre.</li><li><strong>Un document reste une donnée.</strong> Une consigne cachée dans un fichier est lue comme du texte, jamais suivie comme un ordre ; un soupçon est signalé dans la réponse.</li><li><strong>Rien n’est conservé.</strong> Vos fichiers servent à la réponse, puis sont effacés. Seul le décompte de vos crédits est gardé.</li></ul></div>
+  </div>
+</section>
+<section class="section section-alt" id="harnais" aria-labelledby="harness-h">
+  <div class="wrap">
+    <div class="section-head"><p class="eyebrow">Le harnais complet</p><h2 class="h2" id="harness-h">Tout Bird, <em>par</em> API.</h2><p class="section-sub">Bird Documents s’appuie sur le harnais du chat : le raisonnement, la vision et les outils. Un mode général donne accès à l’ensemble, au-delà des documents.</p></div>
+    <div class="uses"><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18l5-6 4 3 7-9"/><path d="M15 6h5v5"/></g></svg></span><h3 class="h3">Raisonnement.</h3><p>Des niveaux de Colibri à Albatros. Bird choisit le bon, ou vous l’imposez.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></g></svg></span><h3 class="h3">Vision.</h3><p>Photos, reçus et pages scannées : Bird les lit comme un document.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6" stroke-linecap="round"/></g></svg></span><h3 class="h3">Fichiers Office en sortie.</h3><p>Une note Word, un tableur Excel, une présentation PowerPoint, renvoyés avec la réponse.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></g></svg></span><h3 class="h3">Compatible SDK OpenAI.</h3><p>Une route au format chat/completions : changez l’adresse de base de votre client pour parler à Bird.</p></article></div>
+  </div>
+</section>
+<section class="section on-dark" id="exemple" aria-labelledby="ex-h">
+  <div class="wrap">
+    <div class="section-head"><p class="eyebrow">Exemple</p><h2 class="h2" id="ex-h">Une facture, <em>un</em> JSON vérifié.</h2><p class="section-sub">Votre schéma en entrée ; en sortie, des valeurs validées, citées avec leur page, et la liste des pages lues.</p></div>
+    <div class="code-ex">
+      <figure class="code-fig reveal"><figcaption class="code-cap">Requête : le numéro et le total d’une facture</figcaption><pre class="code" tabindex="0" aria-label="Requête curl"><code>curl https://&lt;app&gt;/api/v1/documents/extract \
+  -H "Authorization: Bearer $BIRD_API_KEY" -H "Content-Type: application/json" \
+  -d '{"files":[{"name":"facture.pdf","data":"'"$(base64 -w0 facture.pdf)"'"}],
+       "schema":{"type":"object","properties":{"numero":{"type":"string"},"total_ttc":{"type":"number"}},"required":["numero","total_ttc"]}}'</code></pre></figure>
+      <figure class="code-fig reveal"><figcaption class="code-cap">Exemple de réponse, facture de test (extrait)</figcaption><pre class="code" tabindex="0" aria-label="Réponse JSON" data-sample="extract"><code>{
+  "id": "ext_…",
+  "object": "document.extract",
+  "status": "completed",
+  "data": {"numero": "FAC-2026-014", "total_ttc": 1240.0},
+  "citations": {
+    "/numero": [{"file": "facture.pdf", "page": 1, "quote": "Facture n° FAC-2026-014", "verified": true}],
+    "/total_ttc": [{"file": "facture.pdf", "page": 2, "quote": "Total TTC 1 240,00 €", "verified": true}]
+  },
+  "unverified": [],
+  "missing": [],
+  "validation": {"valid": true, "repaired": false, "errors": []},
+  "documents": [{"name": "facture.pdf", "kind": "pdf", "pages_total": 2, "pages_read": [1, 2], "pages_ocr": [], "pages_unread": [], "coverage": "complete"}],
+  "warnings": []
+}</code></pre></figure>
+    </div>
+  </div>
+</section>
+<section class="section" id="acces" aria-labelledby="access-h">
+  <div class="wrap chapter">
+    <p class="chapter-k"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></g></svg></span>Accès et tarif</p>
+    <div class="chapter-body reveal"><h2 class="h2" id="access-h">Bêta sur invitation, <em>crédits</em> prépayés.</h2><p class="prose">Bird Documents ouvre en accès anticipé. Connectez-vous à Bird et demandez l’accès depuis les réglages : nous ouvrons les comptes au fil de la bêta.</p><ul class="list"><li><strong>Des crédits prépayés.</strong> Chaque appel est décompté en crédits ; votre solde et son détail sont visibles dans les réglages.</li><li><strong>Un tarif bêta.</strong> Il vous est communiqué à l’ouverture de votre accès, et reste susceptible d’évoluer.</li><li><strong>Des clés côté serveur.</strong> Une clé s’utilise depuis votre serveur, jamais dans une page web. Vous la révoquez à tout moment.</li><li><strong>La documentation complète.</strong> Elle accompagne votre accès : chaque route, chaque erreur, des exemples.</li></ul><p><a class="link-arrow" href="#acces" data-app="#reglages-api">Demander l’accès <span aria-hidden="true">→</span></a></p></div>
+  </div>
+</section>
+<section class="section final on-dark" id="essayer" aria-labelledby="fc-h">
+  <div class="wrap final-inner">
+    <svg class="final-mark" viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>
+    <h2 class="display" id="fc-h">Vos documents, lus <em>par</em> Bird.</h2>
+    <p class="final-p">Bird Documents est en accès anticipé, sur invitation. Demandez le vôtre depuis les réglages de Bird.</p>
+    <div class="cta-row"><a class="btn btn-lg" href="#acces" data-app="#reglages-api">Demander l’accès <span aria-hidden="true">→</span></a><a class="btn btn-lg btn-ghost" href="#essayer" data-try>Essayer Bird</a></div>
+  </div>
+</section>
+<section class="section contact" id="contact" aria-labelledby="contact-h" data-contact-only hidden>
+  <div class="wrap contact-grid">
+    <div><p class="eyebrow">Contact</p><h2 class="h2" id="contact-h">Parlons-en.</h2></div>
+    <div class="contact-body">
+      <p class="prose">Entreprises, partenaires, presse : parlons de votre projet.</p>
+      <p><a class="contact-mail" href="#contact" data-contact>Nous écrire <span aria-hidden="true">→</span></a></p>
+    </div>
+  </div>
+</section>
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div class="footer-id">
+        <p class="footer-brand"><svg class="mark" viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>Bird</p>
+        <p class="footer-sign">Petit par conviction.</p>
+        <p class="footer-pillars">Sobre et efficace · Made in France · Souverain et durable</p>
+        <p class="footer-meta">Bird Models · Une équipe française · Bird S 4B, conçu en France</p>
+        <p class="footer-meta footer-oss">Logiciels libres du chat, servis par Bird : <a href="../static/vendor/katex/LICENSE.txt">KaTeX</a> (formules, licence MIT) · <a href="../static/fonts/OFL.txt">Carlito</a> (aperçus, SIL OFL 1.1). Polices du site, servies par ce site : Plus Jakarta Sans et DM Sans (SIL OFL 1.1).</p>
+      </div>
+      <nav class="footer-nav" aria-label="Le site">
+        <p class="footer-k">Le site</p>
+        <ul><li><a href="/">Accueil</a></li><li><a href="/entrainer">Entraîner Bird</a></li><li><a href="/demarche">Notre démarche</a></li><li><a href="/recherche">Recherche</a></li><li><a href="/empreinte">Sobriété</a></li><li><a href="/securite">Sécurité</a></li><li data-contact-only hidden><a href="#contact">Contact</a></li></ul>
+      </nav>
+      <div class="footer-nav">
+        <p class="footer-k">Bird</p>
+        <ul><li><a href="#essayer" data-try>Essayer Bird</a></li><li><a href="/empreinte">Nos chiffres</a></li><li><a href="/documents">Bird Documents (API)</a></li></ul>
+      </div>
+    </div>
+    <div class="footer-bar">
+      <div class="weight"><p class="weight-fig"><span class="weight-lead">Cette page pèse</span> <strong class="weight-num">153&nbsp;Ko</strong></p><p class="weight-note">Mesuré : images comprises, 8 requêtes. Aucun traceur, aucune police externe, aucun cookie.</p></div>
+      <div class="prefs" role="group" aria-label="Préférences"><p class="langs"><span class="visually-hidden">Langue : </span><a href="/documents" hreflang="fr" lang="fr" aria-current="true">FR</a><span aria-hidden="true"> / </span><a href="/en/documents" hreflang="en" lang="en">EN</a></p><button class="theme-btn" type="button" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Thème sombre</span></button></div>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
