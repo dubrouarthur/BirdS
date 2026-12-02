@@ -75,6 +75,17 @@ def config_from(settings, backend_tools) -> StudioConfig:
     )
 
 
+def connects_per_minute() -> int:
+    """MCP connections per minute and address (BIRD_STUDIO_CONNECTS_PER_MIN, 12 by default): each one is an
+    outbound request made by the server on someone's behalf."""
+    import os
+
+    try:
+        return max(1, min(600, int(os.environ.get("BIRD_STUDIO_CONNECTS_PER_MIN") or 12)))
+    except ValueError:
+        return 12
+
+
 def lang_of(v: str | None) -> str:
     return "en" if v == "en" else "fr"
 

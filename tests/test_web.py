@@ -769,7 +769,9 @@ def test_static_payload_budget():
     # and the tap-water card (water.js/.css, its icon: +17.6 kB raw, loaded on first need)
     # and the morning brief card (brief.js/.css, brief-i18n.js, loaded on first need; brief-place.js with the app: +39.7 kB
     # raw, 02/12/2026)
-    assert total < 2_132_000, f"static payload is {total} bytes"  # measured with the brief (02/12/2026)
+    # and Bird AI Studio (studio*.js/.css, studio-i18n.js: the page and its editor loaded on first visit, the composer's
+    # agent chip with the app: +105 kB raw, 02/12/2026)
+    assert total < 2_245_000, f"static payload is {total} bytes"  # measured with Bird AI Studio (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -799,9 +801,12 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # the official opening too (launch-i18n.js, merged at load; parity in tests/js/launch.test.mjs)
     la = (STATIC_DIR / "launch-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(launch\.[\w.]+)":', la, re.M))
+    # Bird AI Studio too (studio-i18n.js, merged at load by studio-pick.js; parity in tests/js/studio.test.mjs)
+    sd = (STATIC_DIR / "studio-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"(studio\.[\w.]+)":', sd, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
-                 "conversation.js", "answers.js"]:
+                 "conversation.js", "answers.js", "studio.js", "studio-pick.js"]:
         used |= set(re.findall(r'\bt\(\s*"([\w.]+)"', (STATIC_DIR / name).read_text()))
     used |= set(re.findall(r'data-i18n(?:-aria|-placeholder)?="([\w.]+)"', (STATIC_DIR / "index.html").read_text()))
     assert not used - fr, sorted(used - fr)

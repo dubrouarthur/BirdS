@@ -112,6 +112,7 @@ import {
 } from "./local.js"; // Bird local (docs/LOCAL.md)
 import { foldersShown, loadFolders, renderFoldersChip } from "./folders.js"; // « Mon ordinateur · bêta »
 import { loadAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
+import { initStudioPick, setStudioHooks, studioEvent, studioPayload, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
 import "./delight.js"; // the bird lands when an answer is metered, the receipt's leaf sprouts, an Easter egg
 let planTimer = 0; // the plan card's countdown (Auto, high confidence)
 let teamDone = false; // a team finished while the tab was hidden: « ✓ » in the tab title
@@ -911,13 +912,14 @@ function showView(view, hash = VIEW_HASH[view]) {
   if (view !== "settings") state.userPanel = false; // an unfinished « Mon propre serveur » draft is dropped
   closeModelMenu(false);
   state.view = view;
-  for (const name of ["chat", "footprint", "settings", "about"])
+  for (const name of ["chat", "footprint", "settings", "about", "studio"])
     $(`view-${name}`).hidden = name !== view;
   $("dock").hidden = view !== "chat";
   $("btn-back").hidden = view === "chat";
   if (view === "footprint") renderFootprint();
   if (view === "settings") renderSettings();
   if (view === "about") renderAbout();
+  if (view === "studio") import("./studio.js").then((m) => m.renderStudio()); // Bird AI Studio, on first need
   updateTop();
   if (view !== "chat") {
     $("scroll").scrollTop = 0;
@@ -942,6 +944,7 @@ const VIEW_HASH = {
   settings: "#reglages",
   footprint: "#empreinte",
   about: "#a-propos",
+  studio: "#studio",
 };
 function setHash(hash) {
   try {
@@ -978,12 +981,14 @@ function openFromHash() {
 }
 
 function updateTop() {
+  syncPick(); // Bird AI Studio: the conversation's agent, in the composer and the empty chat
   syncReflexionLimits(); // health or the local Bird just answered: its levels, before anything is drawn
   updatePicker();
   const titles = {
     footprint: t("fp.title"),
     settings: t("set.title"),
     about: t("about.title"),
+    studio: t("studio.title"),
   };
   // an empty chat has no top title: the page's own heading says it all, « Nouvelle conversation » twice was noise
   const empty = !(state.conv?.turns || []).length;
@@ -2031,6 +2036,7 @@ function newAssistantTurn() {
     started: Date.now(),
     thinking: thinks(state.reflexion),
     reflexion: state.reflexion, // Mode Réflexion: « auto » or the bird chosen when the turn was sent
+    studio: turnByline(state.conv), // Bird AI Studio: the agent that answers (the byline), null for Bird
     mode: activeMode(),
     ts: Date.now(),
     feedback: null,
@@ -2242,10 +2248,14 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
         arguments: event.arguments,
         reason: event.reason,
         token: event.token,
+        ...(event.label ? { label: String(event.label).slice(0, 120) } : {}), // a Studio agent's MCP tool
       };
       turn.files.push(...(event.files || []));
       turn.status = "confirm";
       announce(t("live.confirm"));
+      break;
+    case "studio": // Bird AI Studio: the agent that answers, the skills it loaded, its tools' labels
+      turn.studio = studioEvent(event);
       break;
     case "reflexion": // the bird the server chose or was given, before the first word (birds/harness/reflexion.py)
       turn.flight = { level: String(event.level || ""), auto: !!event.auto };
@@ -2473,6 +2483,7 @@ async function runTurn(turn, extra = {}) {
       })),
       ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
+      ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion)), // Bird AI Studio: the agent
       ...extra,
     };
     const response = await fetch("/api/chat", {
@@ -3604,6 +3615,7 @@ function bind() {
   $("btn-model").addEventListener("click", openModelMenu);
   $("btn-footprint").addEventListener("click", () => showView("footprint"));
   for (const [id, view] of [
+    ["nav-studio", "studio"],
     ["nav-footprint", "footprint"],
     ["nav-settings", "settings"],
   ])
@@ -3816,6 +3828,14 @@ function refreshAll() {
 let canvasClosedSide = false; // the canvas closed the sidebar: it opens again when the canvas closes
 async function init() {
   cx.ensureStyles();
+  setStudioHooks({
+    headers: () => requestHeaders(),
+    onChange: (conv) => (saveConv(conv), updateTop()),
+    openStudio: () => showView("studio"),
+    fill: (text) => send(text),
+    newChat: () => openConv(null),
+  });
+  initStudioPick();
   cx.bindLayers(); // back closes the open layer (drawer, canvas, sheet, Settings, a dialog)
   cx.watchLayer(
     "canvas",

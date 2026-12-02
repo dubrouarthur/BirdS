@@ -632,3 +632,16 @@ def test_extra_tool_schema_shape():
     t = ExtraTool("x_y", {"type": "function", "function": {"name": "x_y", "description": "d", "parameters":
                                                             {"type": "object", "properties": {}}}}, lambda a: "ok")  # fmt: skip
     assert t.parameters == {"type": "object", "properties": {}}
+
+
+def test_page_logic_in_node():
+    """tests/js/studio.test.mjs: SKILL.md rules, agents, versions, export without tokens, import, payload, SSE."""
+    import shutil
+    import subprocess
+
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    root = Path(__file__).resolve().parents[1]
+    r = subprocess.run(["node", "--test", str(root / "tests" / "js" / "studio.test.mjs")], capture_output=True,
+                       text=True, timeout=120)  # fmt: skip
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-2000:]

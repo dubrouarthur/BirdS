@@ -378,10 +378,13 @@ export function fmtEnergy(wh, kind) {
 }
 export const fmtCo2 = (g) => `≈ ${fmtSig(g)} g CO₂e`;
 // a tool id never reaches the screen: an unknown one (a tool added without its label) reads « Outil »
+// the labels of tools that are not Bird's own (a Studio agent's MCP tools: « Créer une note · Carnet »), set by
+// studio-pick.js from the server's ``studio`` event; plain text, shown with textContent
+export const extraToolLabels = new Map();
 export const toolLabel = (tool) => {
   const key = `tool.${tool}`;
   const label = t(key);
-  return label === key ? t("tool.unknown") : label;
+  return label === key ? extraToolLabels.get(tool) || t("tool.unknown") : label;
 };
 export function fmtDate(ts) {
   try {

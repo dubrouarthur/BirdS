@@ -420,8 +420,9 @@ function renderConfirm(turn) {
         h(
           "ul",
           { class: "sheet-then" },
-          h("li", null, icon("check"), t("confirm.then.allow")),
-          h("li", null, icon("ban"), t("confirm.then.deny")),
+          // a Studio agent's MCP tool acts on that server, it does not prepare a draft here
+          h("li", null, icon("check"), t(c.label ? "studio.confirm.allow" : "confirm.then.allow")),
+          h("li", null, icon("ban"), t(c.label ? "studio.confirm.deny" : "confirm.then.deny")),
         ),
       ),
     ),
@@ -1954,14 +1955,19 @@ const MARK_PATHS = [
 ];
 // Kept across re-renders of the turn (one per streamed chunk): a new header would restart the wing animation.
 function byline(entry, turn, mode) {
-  if (!entry.byline || entry.bylineMode !== mode) {
-    entry.bylineMode = mode;
+  const agent = turn.studio?.name ? turn.studio : null; // Bird AI Studio: the agent that answered (studio-pick.js)
+  const key = `${mode}|${agent ? `${agent.name}|${agent.color}` : ""}`;
+  if (!entry.byline || entry.bylineMode !== key) {
+    entry.bylineMode = key;
     entry.byline = h(
       "header",
       { class: "byline" },
-      birdMark(),
+      agent
+        ? h("span", { class: `sd-tile sd-tile-s sd-byline-tile sd-c-${agent.color || "cobalt"}`, "aria-hidden": "true", text: agent.initial || "A" })
+        : birdMark(),
       // the demo is said once, by the pill and the welcome note (TURN-15), not by a badge on every answer
-      h("h2", { class: "byline-name", text: t("turn.bird") }),
+      h("h2", { class: "byline-name", text: agent ? agent.name : t("turn.bird") }),
+      agent && h("span", { class: "sd-byline-by", text: t("studio.byline.by") }),
     );
   }
   entry.byline.classList.toggle("is-flying", turn.status === "running");

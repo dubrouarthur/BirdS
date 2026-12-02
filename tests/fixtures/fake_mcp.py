@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import secrets
 
 TOOLS = [
@@ -101,7 +102,8 @@ class FakeMcp:
             self.calls.append({"name": name, "arguments": args})
             if name == "search_notes":
                 q = str(args.get("query") or "").lower()
-                hits = [n for n in self.notes if any(w in (n["title"] + " " + n["body"]).lower() for w in q.split())]
+                words = [w for w in re.findall(r"\w+", q) if len(w) > 3]
+                hits = [n for n in self.notes if any(w in (n["title"] + " " + n["body"]).lower() for w in words)]
                 text = "\n".join(f"- {n['title']} : {n['body']}" for n in hits) or "Aucune note ne correspond."
                 return self._reply(rid, {"content": [{"type": "text", "text": text}]})
             if name == "create_note":
