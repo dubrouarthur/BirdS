@@ -3723,8 +3723,10 @@ class HarnessBackend:
                                            charts=getattr(run, "charts", None), widgets=widgets, files=files)  # fmt: skip
                 users = [m for m in request.messages[:-1] if m.get("role") == "user"]
                 previous = own_words(str(users[-1].get("content") or "")) if users else ""
+                # every earlier request of this conversation: a step already done there is never offered again
+                earlier = [own_words(str(m.get("content") or "")) for m in users[-12:] if isinstance(m.get("content"), str)]
                 got = self._suggest(agent, cfg, request_words, content, rl, ctx, made=made, element=element,
-                                    previous=previous, first=first,
+                                    previous=previous, first=first, earlier=earlier,
                                     candidate=getattr(request, "pref_candidate", ""))  # fmt: skip
                 used = (got or {}).get("usage") or {}
                 if used.get("prompt_tokens") or used.get("completion_tokens"):
@@ -3760,7 +3762,7 @@ class HarnessBackend:
     @staticmethod
     def _suggest(agent, cfg, request_words: str, content: str, lang: str, ctx: RunContext,
                  made: bool = False, first: list[dict] | None = None, element: str = "",
-                 previous: str = "", candidate: str = "") -> dict | None:  # fmt: skip
+                 previous: str = "", candidate: str = "", earlier: list[str] | None = None) -> dict | None:  # fmt: skip
         """The ``suggestions`` event: 0-3 next steps written by the model, validated (nextsteps.validate). Sent
         only when the model answered; nothing on a failure (the client keeps its widget chips). Never raises."""
         import logging
@@ -3776,7 +3778,7 @@ class HarnessBackend:
             got = nextsteps.generate(agent.llm, agent.tok, request_words, content, lang=lang, names=names,
                                      tools=tools, budget=min(nextsteps.BUDGET_S, left),
                                      cache_salt=cfg.cache_salt, made=made, element=element,
-                                     previous=previous, candidate=candidate)  # fmt: skip
+                                     previous=previous, candidate=candidate, earlier=earlier)  # fmt: skip
         except Exception:  # noqa: BLE001 - next steps are optional: never lose the turn for them
             return None
         logging.getLogger("bird.nextsteps").info(json.dumps({

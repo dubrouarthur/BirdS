@@ -496,11 +496,13 @@ ASK_NOTE = {  # maps: « autour de moi » (intents mode "ask")
 }
 IMAGES_NOTE = {
     "fr": "\n\n(Note de Bird : la recherche d'images sur « {subject} » est faite. Les images qui correspondent, s'il y "
-    "en a, sont affichées sous ta réponse avec leur source. Décris brièvement {subject} d'après les résultats ; "
-    "n'écris aucun lien d'image et ne dis pas que tu ne peux pas montrer d'images.)",
+    "en a, sont affichées sous ta réponse avec leur source. Réponds en une ou deux phrases sur ces photos ; ne "
+    "réexplique pas {subject} si la conversation l'a déjà fait, et n'ajoute ni légende, ni anecdote, ni mise en garde "
+    "de mémoire ; n'écris aucun lien d'image et ne dis pas que tu ne peux pas montrer d'images.)",
     "en": "\n\n(Bird's note: the image search for '{subject}' is done. Matching images, if any, are shown under your "
-    "answer with their source. Briefly describe {subject} from the results; write no image link and do not say you "
-    "cannot show images.)",
+    "answer with their source. Answer in one or two sentences about these pictures; do not explain {subject} again if "
+    "the conversation already did, and add no legend, anecdote or warning from memory; write no image link and do "
+    "not say you cannot show images.)",
 }
 
 EVENT_NOTE = {
@@ -2598,6 +2600,10 @@ class Agent:
         if run.stop_reason == "answer" and content and getattr(ctx, "web_needless", False) and not any(
                 s.tool == "web_search" and not s.error for s in run.steps):  # fmt: skip
             content = turnchecks.drop_web_disclaimers(content)  # « Un haïku simple, sans recherche : » → the haïku
+        if run.stop_reason == "answer" and content:
+            # « cest quoi un maine coon » → « Attention au piège : … n'est pas un animal sauvage »: a premise nobody
+            # stated, corrected with invented filler (owner report 02/12/2026); only on a plain question or lookup
+            content = turnchecks.drop_invented_caveats(content, ctx.request)
         if run.stop_reason == "confirm":
             run.answer = ""
         elif run.stop_reason == "answer":

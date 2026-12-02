@@ -535,6 +535,60 @@ def already_asked(label: str, prompt: str, request: str, answer: str = "") -> bo
     return all(any(_same_word(w, h) for h in have) for w in words)
 
 
+# What a step does again when an earlier turn of this conversation already did it (owner report 02/12/2026: « Montre-moi
+# des photos de Maine Coon » under the card, right after « Trouve des photos de Maine Coon sur internet »): pictures,
+# news, the card of a subject. A safety net on the model's choice: the same act on the same subject.
+_ACTS = (
+    re.compile(r"\b(?:photos?|images?|pictures?|pics?)\b"),
+    re.compile(r"\b(?:actualites?|news|nouvelles)\b"),
+    re.compile(r"\b(?:fiche|c est quoi|cest quoi|qu est ce|what is|whats|tell me about)\b"),
+)
+# the act's own words and the request verbs around it: what is left is the subject
+_ACT_WORDS = set(
+    "photo image picture pic actualite new nouvelle recente recent fiche montre moi donne trouve cherche affiche voir "
+    "internet web sur show find search look get some more autre other est quoi cest what tell about wikipedia".split()
+)
+# a step that recalls an earlier exchange (« Retrouve l'échange sur les chats »)
+_RECALL_STEP = re.compile(
+    r"\b(?:retrouv\w*|rouvr\w*|reouvr\w*|find|reopen|recall)\b.{0,30}?\b(?:echanges?|conversations?|discussions?|"
+    r"exchanges?|chats?|livrables?|deliverables?)\b"
+)
+
+
+def done_before(label: str, prompt: str, earlier: list[str] | tuple[str, ...]) -> bool:
+    """Does this step ask again for what an earlier request of this conversation already got (the same act on the
+    same subject, or the same request in other words)?"""
+    step = fold(f"{label} {prompt}")
+    for e in earlier or ():
+        fe = fold(e)
+        if not fe:
+            continue
+        if fold(prompt) == fe:  # never a near twin: « … sur 15 ans » after « … sur 20 ans » is a new step
+            return True
+        for act in _ACTS:
+            if act.search(step) and act.search(fe):
+                subject = _content_words(act.sub(" ", step)) - _ACT_WORDS
+                have = _content_words(fe)
+                if subject and all(any(_same_word(w, h) for h in have) for w in subject):
+                    return True
+    return False
+
+
+def recall_here(label: str, prompt: str, needs: str | None, conversation: str) -> bool:
+    """A step that recalls « the exchange on X » while X is the conversation on screen: nothing to find elsewhere.
+    A recall step is kept only for a subject this conversation does not hold (an exchange of ANOTHER one)."""
+    from birds.harness.catalog import RECALL_MODULES
+
+    both = fold(f"{label} {prompt}")
+    if needs not in RECALL_MODULES and not _RECALL_STEP.search(both):
+        return False
+    subject = _content_words(_RECALL_STEP.sub(" ", both)) - _ACT_WORDS - {
+        "notre", "nos", "our", "previous", "precedent", "precedente", "ancien", "ancienne", "dernier", "derniere",
+        "last", "old"}  # fmt: skip
+    have = _content_words(conversation)
+    return not subject or any(any(_same_word(w, h) for h in have) for w in subject)
+
+
 def _same_word(a: str, b: str) -> bool:
     short, long = sorted((a, b), key=len)
     return short == long or (len(short) >= 3 and long.startswith(short) and len(long) - len(short) <= 2)
@@ -629,9 +683,11 @@ def _near_twin(a: str, b: str) -> bool:
 
 
 def validate(obj, *, lang: str = "fr", available: set[str] | None = None, request: str = "",
-             answer: str = "") -> tuple[list[dict], list[tuple[str, str]]]:  # fmt: skip
+             answer: str = "", earlier: list[str] | tuple[str, ...] = ()) -> tuple[list[dict], list[tuple[str, str]]]:  # fmt: skip
     """(kept suggestions, dropped [(label, reason)]). ``available``: the modules and tools on (None: all);
-    ``request`` / ``answer``: the turn the steps follow (a step that asks again for what the request had: « asked »).
+    ``request`` / ``answer``: the turn the steps follow (a step that asks again for what the request had: « asked »);
+    ``earlier``: the user's earlier requests in this conversation (a step already done there: « done »; a recall of
+    the exchange on screen: « on_screen »).
 
     The model's own ``needs`` label decides what is doable: « user » / « none » are dropped (``cannot``), a module
     that is off too (``off``); the patterns below only catch what a wrong or missing label lets through."""
@@ -673,6 +729,10 @@ def validate(obj, *, lang: str = "fr", available: set[str] | None = None, reques
             why = "language"
         elif already_asked(label, prompt, request, answer):
             why = "asked"
+        elif done_before(label, prompt, [*earlier, request]):
+            why = "done"  # « Montre-moi des photos de Maine Coon » right after the photos of Maine Coon
+        elif recall_here(label, prompt, needs, " ".join([*earlier, request, answer])):
+            why = "on_screen"  # « Retrouve l'échange sur les chats » inside the exchange on cats
         if not why:
             k = fold(prompt)
             if any(k == s or fold(label) == s for s in seen):
@@ -707,7 +767,7 @@ def parse(raw: str, prefix: str = "") -> dict | None:
 def generate(llm, tok, request: str, answer: str, *, lang: str = "fr", names: set[str] | None = None,
              tools: set[str] | None = None, budget: float = BUDGET_S, cache_salt: str | None = None,
              structured: str | None = None, made: bool = False, element: str = "",
-             previous: str = "", candidate: str = "") -> dict:  # fmt: skip
+             previous: str = "", candidate: str = "", earlier: list[str] | None = None) -> dict:  # fmt: skip
     """One short call. Never raises: {"items": [...], "source": "model" | "none", "seconds", "dropped", "why"}.
     ``element``: what the turn shows (``element_line``), ``previous``: the request before this one (a follow-up)."""
     from birds.harness import router
@@ -740,7 +800,8 @@ def generate(llm, tok, request: str, answer: str, *, lang: str = "fr", names: se
     obj = parse(out.get("text") or "", "" if kind else PREFIX)
     if obj is None:
         return {**out_meta, "seconds": seconds, "why": "invalid_json", "usage": usage}
-    items, dropped = validate(obj, lang=lang, available=available, request=request, answer=answer)
+    earlier = list(earlier) if earlier is not None else ([previous] if previous.strip() else [])
+    items, dropped = validate(obj, lang=lang, available=available, request=request, answer=answer, earlier=earlier)
     if not made and len(str(answer).strip()) < SHORT_ANSWER:
         # « Fais une version courte » under a five-line answer: the known passe-partout, never offered there
         dropped += [(x["label"], "already_short") for x in items if _SHORTEN.search(x["label"] + " " + x["prompt"])]

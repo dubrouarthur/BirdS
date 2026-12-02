@@ -51,8 +51,9 @@ def test_catalogue_is_small_static_and_lists_only_available_modules():
         # 4 366 characters), 4 398 with the working days between two dates (work_calendar « until »), 4 560 (FR) /
         # 4 434 (EN) with the tap water (water_quality, 02/12/2026), 4 724 (FR) with the morning brief too (get_brief, 02/12/2026),
         # 4 913 (FR) with the office subject to research (research before writing, 02/12/2026), 5 074 (FR) / 4 972
-        # (EN) with Bird's own card (about_bird, 02/12/2026: +171 characters FR, about +50 tokens ESTIMATED)
-        assert len(t) < 5090
+        # (EN) with Bird's own card (about_bird, 02/12/2026: +171 characters FR, about +50 tokens ESTIMATED), 5 117 (FR) /
+        # 5 014 (EN) with species and breeds on the entity card's line (« cest quoi un maine coon », 02/12/2026: +43)
+        assert len(t) < 5130
         for m in catalog.MODULES:
             assert (f"- {m.name}(" in t) == m.available
     assert "data_analysis(" in catalog.text("fr", R.available_names(Config(workspace=Path("."), allow_python=True)))

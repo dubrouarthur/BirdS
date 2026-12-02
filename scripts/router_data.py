@@ -251,6 +251,14 @@ def use_tools_items() -> list[dict]:
     out += [_item("person_exact", q, "yes", ["lookup_entity"], {"tool": "lookup_entity", "args": {"name": n}})
             for q, n in PERSON_EXACT_YES]  # fmt: skip
     out += [_item("person_no", q, "no", ["lookup_entity"]) for q in PERSON_NO]
+    # « cest quoi un maine coon » (scripts/bench_entity_define.py): the card for an encyclopedia entry typed loosely or
+    # after « un », none for a term to define or the conversation itself
+    import bench_entity_define as ED
+
+    ent = {"tool": "lookup_entity"}
+    out += [_item("entity_variants", q, "yes", ["lookup_entity"], {**ent, "args": {"name": n}}) for q, n in ED.PARSER_YES]
+    out += [_item("entity_define", q, "yes", ["lookup_entity"], {**ent, "args": {"name": n}}) for q, n in ED.ROUTER_YES]
+    out += [_item("entity_define", q, "no", ["lookup_entity"]) for q in ED.NO]
     out += [_item("picture_followup", m, "yes", ["images"], {"tool": "images", "args": {"subject": s}},
                   history=_turn(q, a)) for q, a, m, s in PICTURE_FOLLOWUP_YES]  # fmt: skip
     out += [_item("picture_followup", m, "no", ["images"], history=_turn(q, a)) for q, a, m in PICTURE_FOLLOWUP_NO]

@@ -477,11 +477,15 @@ def statistics(text: str, lang: str = "fr", today: date | None = None) -> Intent
 
 # ---------------------------------------------------------------- entity card (Wikipedia + Wikidata)
 
-_RX_WHAT = re.compile(
-    r"^(?:et\s+)?(?:c'est\s+quoi|qu'est-ce\s+que(?:\s+c'est\s+que)?|qu'est\s+ce\s+que|what\s+is|what's|who\s+are)\s+"
-    r"(?P<x>.{2,60}?)\s*\??$",
-    re.I,
-)
+# « c'est quoi X ? » as people type it (production 02/12/2026: « cest quoi un maine coon » got no card, « C'est quoi
+# Maine Coon ? » did): the apostrophe left out, « c koi », « ckoi », « qu'est ce que », « kesako », "whats", typed
+# lowercase. The words after it decide (``_proper``); a common noun after « un/une » is the model's to judge.
+WHAT_LEAD = (r"(?:c'?\s?est|s'?est|c)\s+(?:quoi|koi)|ckoi|qu'?\s?est[\s-]*ce\s+qu(?:e\s+|')(?:c'?est\s+qu(?:e\s+|'))?|"
+             r"kes?ke?\s+(?:c'?est\s+)?|kesako\s+|what\s+is|what's|whats|wat\s+is|what\s+are|who\s+are")
+_RX_WHAT = re.compile(rf"^(?:et\s+)?(?:{WHAT_LEAD})\s*(?P<x>.{{2,60}}?)\s*\??$", re.I)
+# « le Maine Coon, c'est quoi ? », « l'OCDE c koi », « axolotl kesako ? »: the same question, the name first
+_RX_WHAT_AFTER = re.compile(r"^(?:et\s+)?(?P<x>[^,?!]{2,60}?)\s*,?\s*(?:c'?\s?est\s+(?:quoi|koi)|c\s+koi|ckoi|"
+                            r"kesako|késako)\s*\??$", re.I)
 _RX_SHEET = re.compile(
     r"^(?:(?:donne|fais|montre|affiche|pr[ée]pare)(?:-moi|\s+moi)?\s+)?(?:une\s+|la\s+)?(?:fiche|carte\s+d'identit[ée]|"
     r"pr[ée]sentation\s+rapide)\s+(?:pays\s+(?:(?:sur|de|du|des|d'|pour)\s*)?|(?:sur|de|du|des|d'|pour)\s*)(?P<x>[^(?!,:]{2,60}?)\s*(?:\(.*\))?\s*\??$",
@@ -506,11 +510,39 @@ _RX_WAS = re.compile(
 _CAP = r"[A-ZÀ-ÖØ-Ý][\w\-]*\.?"
 _FIGURE = re.compile(rf"^{_CAP}(?:(?:\s+(?:de|du|des|la|le|von|van|der|den|da|di|del|della|y|el|al|bin|ibn)|\s+d'|\s*-)*"
                      rf"\s*{_CAP})*$")
-_GENERIC = re.compile(
-    r"^(?:un|une|des|les|mon|ma|mes|ton|ta|tes|notre|nos|votre|vos|ce|cet|cette|ces|ça|ca|a|an|the|my|our|your|"
-    r"le\s+meilleur|la\s+meilleure|le\s+mieux|la\s+diff[ée]rence|le\s+probl[èe]me|la\s+proc[ée]dure|le\s+plus)\b",
+# what is never a named thing: a possessive, a demonstrative, « le problème », « la suite » (« c'est quoi ton nom ? »,
+# « c'est quoi ce bruit ? », « c'est quoi la suite ? »: the conversation or the moment, never an encyclopedia entry)
+FALSE_FRIEND = re.compile(
+    r"^(?:des|les|mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|leur|leurs|ce|cet|cette|ces|ça|ca|cela|my|"
+    r"our|your|his|her|their|this|that|these|those|it|le\s+meilleur|la\s+meilleure|le\s+mieux|"
+    r"la\s+diff[ée]rence|le\s+probl[èe]me|la\s+proc[ée]dure|le\s+plus|la\s+suite|le\s+but|le\s+souci|"
+    r"le\s+programme|le\s+plan|le\s+truc|le\s+principe|l'id[ée]e|la\s+question|la\s+r[ée]ponse|le\s+d[ée]lire|"
+    r"the\s+(?:best|difference|problem|point|plan|next)|next)\b",
     re.I,
 )
+_INDEF = re.compile(r"^(?:un|une|a|an)\s+", re.I)
+# for the parsers alone: « un / a » and a lowercase "the …" (« the total population of France ») are the model's call
+_GENERIC = re.compile(rf"^(?:un|une|a|an)\b|^the(?!\s+(?-i:[A-Z]))|{FALSE_FRIEND.pattern}", re.I)
+
+
+def _titled(x: str) -> str:
+    """« un Maine Coon », « une Tesla »: after an indefinite article, words the user capitalised themselves name a
+    thing (a breed, a brand, a model); « un KPI », « un CDI » (an acronym alone) are terms to define. '' otherwise."""
+    rest = _INDEF.sub("", x.strip(" '\"«»?.!"), count=1)
+    words = rest.split()
+    if rest == x.strip(" '\"«»?.!") or not words or len(words) > 4:
+        return ""
+    if all(w[:1].isupper() for w in words if w.lower() not in ("de", "du", "des", "la", "le")) and not (
+            len(words) == 1 and words[0].isupper()):  # fmt: skip
+        return rest
+    return ""
+
+
+def asked_thing(text: str) -> str:
+    """The words a « c'est quoi … ? » / "what is …?" question asks about, as typed ('' for another question)."""
+    t = _clean(text)
+    m = _RX_WHAT.match(t) or _RX_WHAT_AFTER.match(t)
+    return m.group("x").strip(" '\"«»?.!") if m else ""
 
 
 def _proper(x: str, figure: bool = False) -> str:
@@ -543,11 +575,14 @@ def entity(text: str, lang: str = "fr") -> Intent | None:
     t = _clean(text)
     if not t or len(t) > 160 or _DELIVERABLE.search(t):
         return None
-    for rx in (_RX_SHEET, _RX_WHAT, _RX_WAS, _RX_FACT):
+    for rx in (_RX_SHEET, _RX_WHAT, _RX_WHAT_AFTER, _RX_WAS, _RX_FACT):
         m = rx.match(t) if rx is not _RX_FACT else rx.search(t)
         if not m:
             continue
-        x = _proper(m.group("x"), figure=rx is _RX_WAS)
+        raw = m.group("x")
+        if rx in (_RX_WHAT, _RX_WHAT_AFTER) and _titled(raw):
+            raw = _titled(raw)  # « c'est quoi un Maine Coon ? »: the user's own capitals name it
+        x = _proper(raw, figure=rx is _RX_WAS)
         if rx is _RX_FACT and not countries.find(x):
             continue  # « la capitale de notre réseau »: only a country's facts
         if rx is _RX_SHEET and re.search(r"\b(?:entreprise|soci[ée]t[ée]|poste|paie|produit|client|fournisseur)\b",

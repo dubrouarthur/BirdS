@@ -1540,6 +1540,47 @@ def multi(rng):
                 [_m("get_weather", place=t, day=de), _m("convert_currency", amount=amount, **{"from": code, "to": "EUR"})])
 
 
+# « cest quoi un maine coon » (owner report 02/12/2026): an encyclopedia entry (a breed, a species, a landmark) asked
+# lowercase, without apostrophe or after « un / une / a / an » gets its card; a term to define (« un ROI ») and the
+# conversation itself (« c'est quoi ton prénom ? ») get none. Entries and terms disjoint from
+# scripts/bench_entity_define.py (the eval set).
+ENTRY_FR = [("sacré de birmanie", "Sacré de Birmanie"), ("bengal", "Bengal"), ("golden retriever", "Golden retriever"),
+            ("border collie", "Border collie"), ("shiba inu", "Shiba inu"), ("panda roux", "Panda roux"),
+            ("fennec", "Fennec"), ("narval", "Narval"), ("pangolin", "Pangolin"), ("capybara", "Capybara"),
+            ("tardigrade", "Tardigrade"), ("baobab", "Baobab"), ("arc de triomphe", "Arc de Triomphe"),
+            ("pont du gard", "Pont du Gard"), ("viaduc de millau", "Viaduc de Millau")]
+ENTRY_EN = [("ragdoll", "Ragdoll"), ("bernese mountain dog", "Bernese Mountain Dog"), ("red panda", "Red panda"),
+            ("narwhal", "Narwhal"), ("quokka", "Quokka"), ("golden gate bridge", "Golden Gate Bridge")]
+TERM_FR = ["un ROI", "un tableau croisé dynamique", "une marge brute", "un bilan comptable", "un livrable",
+           "un webinaire", "une feuille de route", "un rétroplanning", "un onboarding", "une lettre de mission"]
+TERM_EN = ["a ROI", "a pivot table", "a gross margin", "a deliverable", "a roadmap"]
+CHAT_FR = ["cest quoi ton prénom", "c'est quoi la prochaine étape ?", "c'est quoi ce message d'erreur ?",
+           "c'est quoi le souci ?", "c koi le mieux entre les deux", "c'est quoi ta couleur préférée ?"]
+CHAT_EN = ["whats your favourite colour", "what's the next step?", "what is this error message?"]
+
+
+def entity_define(rng):
+    for x, name in ENTRY_FR:
+        m = _m("lookup_entity", name=name)
+        art = "une" if x in ("panda roux",) else "un"
+        for tid, t in (("ed1", f"cest quoi {art} {x}"), ("ed2", f"c'est quoi {art} {x} ?"), ("ed3", f"c koi {art} {x}"),
+                       ("ed4", f"qu'est-ce qu'{art} {x} ?"), ("ed5", f"{art} {x} c'est quoi ?")):  # fmt: skip
+            yield tid, "fr", t, None, _lab([m], native=m)
+    for x, name in ENTRY_EN:
+        m = _m("lookup_entity", name=name)
+        for tid, t in (("ede1", f"what is a {x}"), ("ede2", f"whats a {x}?")):
+            yield tid, "en", t, None, _lab([m], native=m)
+    for x in TERM_FR:
+        yield "edn1", "fr", f"c'est quoi {x} ?", None, _lab()
+        yield "edn2", "fr", f"cest quoi {x}", None, _lab()
+    for x in TERM_EN:
+        yield "edne1", "en", f"what is {x}?", None, _lab()
+    for t in CHAT_FR:
+        yield "edn3", "fr", t, None, _lab()
+    for t in CHAT_EN:
+        yield "edne2", "en", t, None, _lab()
+
+
 FAMILIES = (
     weather,
     places,
@@ -1563,6 +1604,7 @@ FAMILIES = (
     water,
     briefs,
     about,
+    entity_define,
     multi,
 )
 
@@ -1647,7 +1689,8 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "briefs": 0.03, "about": 0.01, "multi": 0.02}  # fmt: skip
+                "identifiers": 0.04, "water": 0.03, "briefs": 0.03, "about": 0.01, "entity_define": 0.01,
+                "multi": 0.02}  # fmt: skip
 
 
 def _negative(label: dict) -> bool:
