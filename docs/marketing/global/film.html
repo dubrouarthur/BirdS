@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bird, film global</title>
+<!-- The film's compositor: render.js opens this page at the output size (?fmt=16x9|4x5|9x16) and calls
+     window.seek(frame) for every frame. App shots show the real captures (capture.js) through a camera; the opening
+     (drawn motion design), the trust card and the end card are drawn here in Bird's design system. Nothing in the
+     app frames is redrawn. Adapted from docs/marketing/bird-film/film.html. -->
+<style>
+@font-face { font-family: "Jakarta"; src: url("../../../birds/web/static/type/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; }
+@font-face { font-family: "Jakarta"; src: url("../../../birds/web/static/type/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 200 800; unicode-range: U+0100-024F, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "DM Sans"; src: url("../../../birds/web/static/type/dm-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 100 1000; }
+@font-face { font-family: "DM Sans"; src: url("../../../birds/web/static/type/dm-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 100 1000; unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20CF; }
+:root {
+  --paper: #FAFAFC; --ink: #0D0D10; --cobalt: #1D4ED8; --obs: #0D0D10; --obs2: #141418; --azure: #93C5FD;
+  --muted: #5B5B66; --line: #E4E4EA; --u: 1px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--obs); }
+body { font-family: "DM Sans", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+#stage { position: absolute; inset: 0; overflow: hidden; }
+.layer { position: absolute; inset: 0; will-change: opacity, transform; }
+
+/* ------------------------------------------------------------------ app shots */
+.app { background: radial-gradient(120% 90% at 100% 0%, rgba(29,78,216,.075), rgba(29,78,216,0) 55%),
+                   radial-gradient(90% 70% at 0% 100%, rgba(147,197,253,.16), rgba(147,197,253,0) 60%), var(--paper); }
+.panel { position: absolute; overflow: hidden; background: #F9F9FB; border-radius: calc(22 * var(--u));
+  box-shadow: 0 calc(40 * var(--u)) calc(90 * var(--u)) calc(-30 * var(--u)) rgba(13,13,16,.30),
+              0 calc(6 * var(--u)) calc(18 * var(--u)) rgba(13,13,16,.06), 0 0 0 1px rgba(13,13,16,.07); }
+.panel img { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; transform-origin: 0 0; }
+.ptr { position: absolute; left: 0; top: 0; width: 26px; height: 26px; transform-origin: 3px 2px; z-index: 2; }
+.ptr svg { position: absolute; inset: 0; filter: drop-shadow(0 1.5px 2.5px rgba(0,0,0,.3)); }
+.ptr .ring { position: absolute; left: -15px; top: -16px; width: 36px; height: 36px; border-radius: 50%; background: rgba(29,78,216,.28); opacity: 0; }
+.cap { position: absolute; }
+.eyebrow { font: 650 calc(20 * var(--u)) / 1.2 "DM Sans"; color: var(--cobalt); letter-spacing: .01em;
+  display: flex; align-items: center; gap: calc(10 * var(--u)); }
+.eyebrow .bar { width: calc(26 * var(--u)); height: calc(3 * var(--u)); border-radius: 3px; background: var(--cobalt); }
+.title { font: 750 calc(56 * var(--u)) / 1.06 "Jakarta"; letter-spacing: -.025em; margin-top: calc(16 * var(--u)); text-wrap: balance; }
+.title em { font-style: normal; color: var(--cobalt); }
+.stop { margin-left: -.09em; }
+.w { display: inline-block; will-change: transform, opacity; white-space: nowrap; }
+.note { position: absolute; font: 500 calc(19 * var(--u)) / 1.35 "DM Sans"; color: var(--muted); display: flex; align-items: flex-start; gap: calc(9 * var(--u)); }
+.note::before { content: ""; flex: none; width: calc(9 * var(--u)); height: calc(9 * var(--u)); margin-top: calc(8 * var(--u)); border-radius: 50%; background: #9CA3AF; }
+
+/* ------------------------------------------------------------------ cards */
+.card { background: var(--obs); color: #fff; display: flex; align-items: center; justify-content: center; text-align: center; }
+.card .glow { position: absolute; inset: -20%; background:
+  radial-gradient(40% 35% at 70% 30%, rgba(29,78,216,.42), rgba(29,78,216,0) 70%),
+  radial-gradient(35% 30% at 25% 75%, rgba(147,197,253,.16), rgba(147,197,253,0) 70%); }
+.card .inner { position: relative; width: 86%; }
+.mark { display: inline-block; color: #fff; }
+.mark svg { display: block; width: 100%; height: auto; overflow: visible; }
+.k-eyebrow { font: 650 calc(22 * var(--u)) / 1.2 "DM Sans"; color: var(--azure); letter-spacing: .02em; }
+.k-big { font: 760 calc(92 * var(--u)) / 1.03 "Jakarta"; letter-spacing: -.035em; margin-top: calc(22 * var(--u)); text-wrap: balance; }
+.card em { font-style: normal; color: var(--azure); }
+.k-mid { font: 720 calc(64 * var(--u)) / 1.06 "Jakarta"; letter-spacing: -.03em; margin-top: calc(16 * var(--u)); text-wrap: balance; }
+.k-sub { font: 450 calc(28 * var(--u)) / 1.4 "DM Sans"; color: rgba(255,255,255,.80); margin: calc(20 * var(--u)) auto 0; max-width: calc(980 * var(--u)); text-wrap: balance; }
+.k-url { font: 700 calc(36 * var(--u)) / 1 "Jakarta"; letter-spacing: -.01em; color: #fff; margin-top: calc(44 * var(--u)); }
+.k-url span { color: var(--azure); }
+.k-made { display: inline-flex; align-items: center; gap: calc(10 * var(--u)); margin-top: calc(22 * var(--u)); font: 600 calc(21 * var(--u)) / 1 "DM Sans"; color: rgba(255,255,255,.78); }
+.k-made i { display: inline-block; width: calc(26 * var(--u)); height: calc(17 * var(--u)); border-radius: 3px; overflow: hidden;
+  background: linear-gradient(90deg, #2B50C8 0 33.3%, #fff 33.3% 66.6%, #E1373E 66.6%); box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+.k-word { font: 760 calc(64 * var(--u)) / 1 "Jakarta"; letter-spacing: -.035em; }
+
+/* the opening: drawn shapes + text blocks, all placed by renderIdea() */
+.idea { background: var(--obs); color: #fff; }
+.idea em { font-style: normal; color: var(--azure); }
+.idea svg.shapes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.idea .blk { position: absolute; left: 7%; right: 7%; text-align: center; }
+.idea .lbl { position: absolute; transform: translate(-50%, 0); font: 600 calc(22 * var(--u)) / 1.2 "DM Sans"; color: rgba(255,255,255,.82); white-space: nowrap; text-align: center; }
+.idea .lbl.big { color: rgba(255,255,255,.62); font-weight: 550; }
+.idea .lbl.bird { color: var(--azure); font-weight: 700; }
+.idea .node { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: calc(10 * var(--u)); }
+.idea .node .disc { width: calc(84 * var(--u)); height: calc(84 * var(--u)); border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1.5px rgba(147,197,253,.45); }
+.idea .node svg { width: calc(40 * var(--u)); height: calc(40 * var(--u)); color: var(--azure); }
+.idea .node span { font: 600 calc(21 * var(--u)) / 1 "DM Sans"; color: rgba(255,255,255,.86); white-space: nowrap; }
+.idea .wipe { position: absolute; left: 0; top: 0; border-radius: 50%; background: var(--paper); transform: translate(-50%, -50%); opacity: 0; }
+
+/* trust */
+.rows { display: flex; flex-direction: column; gap: calc(30 * var(--u)); align-items: stretch; margin: calc(34 * var(--u)) auto 0; width: fit-content; max-width: 100%; text-align: left; }
+.row { display: flex; align-items: center; gap: calc(26 * var(--u)); }
+.row .disc { flex: none; width: calc(76 * var(--u)); height: calc(76 * var(--u)); border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1.5px rgba(147,197,253,.4); }
+.row .disc svg { width: calc(38 * var(--u)); height: calc(38 * var(--u)); color: var(--azure); }
+.row p { font: 700 calc(44 * var(--u)) / 1.12 "Jakarta"; letter-spacing: -.02em; text-wrap: balance; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="edit.js"></script>
+<script>
+(() => {
+  const FORMATS = {
+    "16x9": { W: 1920, H: 1080, u: 1,
+      panel: { x: 640, y: 92, w: 1200, h: 896 }, cap: { x: 96, y: 0, w: 488, vcenter: true },
+      note: { x: 96, y: 1006, w: 1700 }, minW: 640 },
+    "4x5": { W: 1080, H: 1350, u: 1.12,
+      panel: { x: 48, y: 330, w: 984, h: 870 }, cap: { x: 60, y: 84, w: 960 },
+      note: { x: 60, y: 1232, w: 960 }, minW: 520 },
+    "9x16": { W: 1080, H: 1920, u: 1.3,
+      panel: { x: 40, y: 560, w: 1000, h: 900 }, cap: { x: 56, y: 210, w: 968 },
+      note: { x: 56, y: 1490, w: 968 }, minW: 500 },
+  };
+  const q = new URLSearchParams(location.search);
+  const FMT = q.get("fmt") || "16x9";
+  const F = FORMATS[FMT];
+  const FPS = 30;
+  const stage = document.getElementById("stage");
+  document.documentElement.style.setProperty("--u", F.u + "px");
+  stage.style.width = F.W + "px";
+  stage.style.height = F.H + "px";
+
+  // Bird's mark: the paths of site/assets/mark.svg (the body and the two wings), never another logo
+  const LOGO = '<svg viewBox="0 0 64 56" aria-hidden="true"><g fill="currentColor">' +
+    '<path class="lb" d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/>' +
+    '<path class="lw1" d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/>' +
+    '<path class="lw2" d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>';
+  const S = (d) => `<svg viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${d}</g></svg>`;
+  const ICON = {
+    sun: S('<circle cx="24" cy="24" r="7"/><path d="M24 7v4M24 37v4M7 24h4M37 24h4M12 12l2.8 2.8M33.2 33.2L36 36M12 36l2.8-2.8M33.2 14.8L36 12"/>'),
+    water: S('<path d="M24 6c5 6.2 8 10.4 8 14.2a8 8 0 0 1-16 0C16 16.4 19 12.2 24 6z"/><path d="M6 35c3.2-2.6 6.3-2.6 9.5 0s6.3 2.6 9.5 0 6.3-2.6 9.5 0 6.3 2.6 9.5 0"/>'),
+    wind: S('<circle cx="24" cy="18" r="2.4"/><path d="M24 15.6V4.5M26.1 19.2l9.6 5.6M21.9 19.2l-9.6 5.6"/><path d="M24 20.4V43M17 43h14"/>'),
+    laptop: S('<rect x="10" y="11" width="28" height="19" rx="2.5"/><path d="M5 37h38l-3-5H8z"/>'),
+    server: S('<rect x="10" y="7" width="28" height="34" rx="3.5"/><path d="M10 18.5h28M10 29.5h28"/><path d="M23 12.8h9M23 23.8h9M23 35h9"/>'),
+    source: S('<path d="M10 9h20l8 8v22H10z"/><path d="M30 9v8h8M16 24h16M16 30h16M16 36h9"/>'),
+    mail: S('<rect x="6" y="11" width="36" height="26" rx="3"/><path d="M7 13l17 13 17-13"/>'),
+    browser: S('<rect x="6" y="9" width="36" height="30" rx="3.5"/><path d="M6 17h36"/><circle cx="11.5" cy="13" r=".6"/><circle cx="15.5" cy="13" r=".6"/><path d="M19 26.5v-2.5a5 5 0 0 1 10 0v2.5M17.5 26.5h13v8h-13z"/>'),
+  };
+
+  // ---------------------------------------------------------------- helpers
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const easeOut = (x) => 1 - Math.pow(1 - clamp(x), 3);
+  const easeInOut = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+  const easeExpo = (x) => { x = clamp(x); return x === 1 ? 1 : 1 - Math.pow(2, -10 * x); };
+  const easeBack = (x) => { x = clamp(x); const c = 1.9; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+  const lerp = (a, b, p) => a + (b - a) * p;
+  // each word in its own span (for the rise-in), <em> kept, <br> kept as a line break
+  const words = (html) =>
+    html.split("<br>").map((line) => line.split(/(<em>.*?<\/em>)/).map((seg) => {
+      const em = seg.startsWith("<em>");
+      const txt = em ? seg.slice(4, -5) : seg;
+      const stop = (w) => w.replace(/([^.,\s])([.,])$/, '$1<span class="stop">$2</span>');
+      return txt.split(/( +)/).map((w) => (!w.trim() ? w : `<span class="w">${em ? `<em>${stop(w)}</em>` : stop(w)}</span>`)).join("");
+    }).join("")).join("<br>");
+  // per-format text: { all, "9x16": ... }
+  const pick = (v) => (typeof v === "string" ? v : v[FMT] || v.all);
+  function fit(r, aspect, minW, band) {
+    let [x, y, w, h] = r;
+    const cx = x + w / 2, cy = y + h / 2;
+    if (w / h > aspect) h = w / aspect; else w = h * aspect;
+    if (w < minW) { w = minW; h = w / aspect; }
+    if (band && h > band[1] - band[0]) { h = band[1] - band[0]; w = h * aspect; }
+    x = cx - w / 2; y = cy - h / 2;
+    x = w <= 1440 ? clamp(x, 0, 1440 - w) : (1440 - w) / 2;
+    if (band) y = clamp(y, band[0], band[1] - h);
+    else y = h <= 900 ? clamp(y, 0, 900 - h) : (900 - h) / 2;
+    return [x, y, w, h];
+  }
+  function camAt(keys, t, aspect, minW, band) {
+    const ks = keys.map((k) => ({ ...k, f: fit(k.r, aspect, Math.max(minW, k.minW || 0), k.band ? band : null) }));
+    let cur = ks[0].f;
+    for (let i = 1; i < ks.length; i++) {
+      const k = ks[i], d = k.d ?? 0.9;
+      if (t <= k.t - d) break;
+      const p = easeInOut((t - (k.t - d)) / d);
+      cur = cur.map((v, j) => lerp(v, k.f[j], p));
+    }
+    return cur;
+  }
+  function capTime(map, t) {
+    if (t <= map[0][0]) return map[0][1];
+    for (let i = 1; i < map.length; i++) {
+      if (t <= map[i][0]) {
+        const [t0, c0] = map[i - 1], [t1, c1] = map[i];
+        return lerp(c0, c1, (t - t0) / (t1 - t0));
+      }
+    }
+    return map[map.length - 1][1] + (t - map[map.length - 1][0]);
+  }
+  function animWords(ws, t, t0 = 0.12, step = 0.045, rise = 26) {
+    ws.forEach((w, i) => {
+      const p = easeExpo((t - t0 - i * step) / 0.55);
+      w.style.opacity = p;
+      w.style.transform = `translateY(${(1 - p) * rise * F.u}px)`;
+    });
+  }
+  // in at `a`, out at `b` (opacity + a small rise), for a block of the opening
+  function inOut(el, t, a, b, rise = 22, dIn = 0.6, dOut = 0.35, base = "") {
+    const pi = easeExpo((t - a) / dIn);
+    const po = b == null ? 0 : easeInOut((t - b) / dOut);
+    el.style.opacity = pi * (1 - po);
+    el.style.transform = `${base} translateY(${((1 - pi) * rise - po * rise * 0.6) * F.u}px)`;
+  }
+
+  // ---------------------------------------------------------------- app shots
+  function buildApp(shot) {
+    const el = document.createElement("div");
+    el.className = "layer app";
+    const p = F.panel;
+    const cap = document.createElement("div");
+    cap.className = "cap";
+    cap.style.left = F.cap.x + "px";
+    cap.style.width = F.cap.w + "px";
+    cap.innerHTML = `<p class="eyebrow"><span class="bar"></span><span>${shot.eyebrow}</span></p><h2 class="title">${words(pick(shot.title))}</h2>`;
+    el.appendChild(cap);
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    Object.assign(panel.style, { left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px" });
+    const img = document.createElement("img");
+    img.decoding = "sync";
+    panel.appendChild(img);
+    const ptr = document.createElement("div");
+    ptr.className = "ptr";
+    ptr.innerHTML = '<span class="ring"></span><svg viewBox="0 0 26 26"><path d="M3 2.5v19.2l5.1-4.9 3.3 7.4 3.4-1.5-3.3-7.3 7.1-.3z" ' +
+      'fill="#0D0D10" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+    panel.appendChild(ptr);
+    el.appendChild(panel);
+    const note = document.createElement("p");
+    note.className = "note";
+    note.style.left = F.note.x + "px";
+    note.style.top = F.note.y + "px";
+    note.style.maxWidth = F.note.w + "px";
+    note.innerHTML = "<span>Interface réelle · scénario de démonstration" + (shot.note ? " · " + shot.note : "") + "</span>";
+    el.appendChild(note);
+    stage.appendChild(el);
+    if (F.cap.vcenter) cap.style.top = p.y + p.h / 2 - cap.offsetHeight / 2 + "px";
+    else cap.style.top = F.cap.y + "px";
+    return { el, img, panel, cap, ptr, ring: ptr.querySelector(".ring"), ws: [...cap.querySelectorAll(".w")], eb: cap.querySelector(".eyebrow") };
+  }
+  async function renderApp(s, L, t) {
+    const meta = window.META[s.scene];
+    const ct = capTime(s.map, t);
+    const fi = clamp(Math.round(ct * FPS) + 1, 1, meta.frames);
+    const src = `${window.WORK}/cap/${s.scene}/${String(fi).padStart(5, "0")}.jpg`;
+    if (L.img.dataset.src !== src) {
+      L.img.dataset.src = src;
+      L.img.src = src;
+      await L.img.decode().catch(() => {});
+    }
+    const p = F.panel;
+    const keys = (s.cam && (s.cam[FMT] || s.cam.all)) || [{ t: 0, r: [0, 0, 1440, 900] }];
+    const band = (meta.marks.band && meta.marks.band.rect) || [57, 770];
+    const [cx, cy, cw] = camAt(keys, t, p.w / p.h, F.minW, band);
+    const sc = p.w / cw;
+    window.MAXZOOM = Math.max(window.MAXZOOM || 0, sc / 2); // output px per capture px (capture at 2x): must stay <= 1
+    L.img.style.transform = `scale(${sc}) translate(${-cx}px, ${-cy}px)`;
+    const c = meta.cursor && meta.cursor[fi - 1];
+    if (c && !s.noPointer) {
+      const k = Math.min(1.45, Math.max(1, sc));
+      L.ptr.style.display = "";
+      L.ptr.style.transform = `translate(${(c[0] - cx) * sc - 3 * k}px, ${(c[1] - cy) * sc - 2 * k}px) scale(${k})`;
+      const since = Math.min(...(meta.clicks || []).map((f) => (fi >= f ? fi - f : 1e9)));
+      const r = since < 14 ? since / 14 : 1;
+      L.ring.style.opacity = since < 14 ? (1 - r) * 0.9 : 0;
+      L.ring.style.transform = `scale(${0.3 + r * 1.1})`;
+    } else L.ptr.style.display = "none";
+    const e = easeExpo((t - 0.05) / 0.45);
+    L.eb.style.opacity = e;
+    L.eb.style.transform = `translateY(${(1 - e) * 14 * F.u}px)`;
+    animWords(L.ws, t, 0.08, 0.04);
+    if (s.enter) {
+      const k = easeExpo(t / 0.8);
+      L.panel.style.transform = `translateY(${(1 - k) * 70 * F.u}px) scale(${0.95 + 0.05 * k})`;
+      L.panel.style.opacity = clamp(t / 0.25);
+    }
+  }
+
+  // ---------------------------------------------------------------- the opening (motion design, 0 to 16 s)
+  // The idea, drawn: a ring larger than the frame (« gigantesque »), that shrinks to a large circle; beside it a dot
+  // with a tenth of its radius, so a hundredth of its area (« environ 100 fois plus petit qu'un grand modèle »);
+  // then the dot alone, linked to the places it can run; then it opens into the app.
+  const G = {
+    "16x9": { cy: 0.37, R: 205, txt: 0.69 },
+    "4x5": { cy: 0.36, R: 215, txt: 0.66 },
+    "9x16": { cy: 0.38, R: 235, txt: 0.63 },
+  }[FMT];
+  const NODES = [["laptop", "Chez vous"], ["server", "Votre serveur"], ["sun", "Solaire"], ["water", "Hydraulique"], ["wind", "Éolien"]];
+  function buildIdea(shot) {
+    const T = shot.text;
+    const el = document.createElement("div");
+    el.className = "layer idea";
+    el.innerHTML = `<div class="glow" style="position:absolute;inset:-20%;background:radial-gradient(40% 35% at 70% 30%, rgba(29,78,216,.36), rgba(29,78,216,0) 70%),radial-gradient(35% 30% at 25% 75%, rgba(147,197,253,.13), rgba(147,197,253,0) 70%)"></div>
+      <svg class="shapes" viewBox="0 0 ${F.W} ${F.H}">
+        <defs><radialGradient id="bigfill" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#1D4ED8" stop-opacity=".30"/><stop offset="1" stop-color="#1D4ED8" stop-opacity=".06"/></radialGradient>
+        <radialGradient id="dotfill" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#DBEAFE"/><stop offset="1" stop-color="#93C5FD"/></radialGradient></defs>
+        <g class="links"></g>
+        <circle class="big" fill="url(#bigfill)" stroke="#93C5FD" stroke-opacity=".55" stroke-width="2"/>
+        <circle class="halo" fill="none" stroke="#93C5FD" stroke-width="1.5"/>
+        <circle class="dot" fill="url(#dotfill)"/>
+      </svg>
+      <p class="lbl big" data-l="big">Un grand modèle</p>
+      <p class="lbl bird" data-l="bird">Bird S 4B</p>
+      ${NODES.map(([i, l]) => `<div class="node"><div class="disc">${ICON[i]}</div><span>${l}</span></div>`).join("")}
+      <div class="blk" data-b="hook"><p class="k-big">${words(pick(T.hook))}</p></div>
+      <div class="blk" data-b="scale"><p class="k-eyebrow">${T.scaleEyebrow}</p><p class="k-big" style="font-size:calc(84 * var(--u))">${words(pick(T.scale))}</p><p class="k-sub">${T.scaleSub}</p></div>
+      <div class="blk" data-b="free"><p class="k-eyebrow">${T.freeEyebrow}</p><p class="k-mid">${words(pick(T.free))}</p><p class="k-sub">${T.freeSub}</p><p class="k-made"><i></i>Conçu en France</p></div>
+      <div class="wipe"></div>`;
+    stage.appendChild(el);
+    const $ = (s) => el.querySelector(s);
+    const L = {
+      el, big: $(".big"), halo: $(".halo"), dot: $(".dot"), links: $(".links"), wipe: $(".wipe"),
+      lblBig: $('[data-l="big"]'), lblBird: $('[data-l="bird"]'),
+      nodes: [...el.querySelectorAll(".node")],
+      hook: $('[data-b="hook"]'), scale: $('[data-b="scale"]'), free: $('[data-b="free"]'),
+      made: $('[data-b="free"] .k-made'), scaleSub: $('[data-b="scale"] .k-sub'), freeSub: $('[data-b="free"] .k-sub'),
+      eb: [...el.querySelectorAll(".k-eyebrow")],
+    };
+    L.lines = NODES.map(() => {
+      const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      ln.setAttribute("stroke", "#93C5FD");
+      ln.setAttribute("stroke-width", "2");
+      ln.setAttribute("stroke-linecap", "round");
+      L.links.appendChild(ln);
+      return ln;
+    });
+    // the hook sits in the middle; the other blocks below the shapes
+    L.hook.style.top = F.H / 2 - L.hook.offsetHeight / 2 + "px";
+    for (const b of [L.scale, L.free]) b.style.top = F.H * G.txt - 40 * F.u + "px";
+    return L;
+  }
+  function renderIdea(s, L, t) {
+    const { W, H } = F;
+    const cy = H * G.cy;
+    const R = G.R;
+    const big0 = Math.max(W, H) * 0.47; // as large as the frame: only its arcs show, around the hook
+    // the large circle: left of centre, the dot to its right
+    const bx = W / 2 - R * 0.32, dx0 = W / 2 + R * 0.68 + 70 * F.u, r = R / 10; // a tenth of the radius: 1/100 of the area
+    // 0-4 s: the hook, whole from the first frame (the post's thumbnail); the ring breathes in, slowly
+    const shrink = easeInOut((t - 3.75) / 1.25);
+    const bigR = lerp(big0 * (1 + 0.035 * clamp(t / 3.75)), R, shrink);
+    const bigX = lerp(W / 2, bx, shrink), bigY = lerp(H / 2, cy, shrink);
+    const leave = easeInOut((t - 9.5) / 0.9); // the large circle leaves (fades, drifts left)
+    L.big.setAttribute("cx", bigX - leave * 120 * F.u);
+    L.big.setAttribute("cy", bigY);
+    L.big.setAttribute("r", Math.max(0, bigR * (1 - 0.15 * leave)));
+    L.big.style.opacity = 1 - leave;
+    // the hook
+    L.hook.style.opacity = 1 - easeInOut((t - 3.4) / 0.4);
+    L.hook.style.transform = `translateY(${-easeInOut((t - 3.4) / 0.4) * 18 * F.u}px)`;
+    animWords([...L.hook.querySelectorAll(".w")], t + 10);
+    // the labels
+    inOut(L.lblBig, t, 4.7, 9.3, 10, 0.6, 0.35, "translateX(-50%)");
+    L.lblBig.style.left = bx + "px";
+    L.lblBig.style.top = cy - 13 * F.u + "px";
+    // the dot: pops in on the beat (5.0 s), then moves to the centre for the freedom part, then opens into the app
+    const pop = easeBack((t - 5.0) / 0.45);
+    const toC = easeInOut((t - 9.8) / 0.9);
+    const toMid = easeInOut((t - 14.7) / 0.5);
+    let dx = lerp(dx0, W / 2, toC), dy = cy;
+    dy = lerp(dy, H / 2, toMid);
+    const rr = t < 5 ? 0 : r * pop * (1 + 0.6 * toC);
+    L.dot.setAttribute("cx", dx);
+    L.dot.setAttribute("cy", dy);
+    L.dot.setAttribute("r", Math.max(0, rr));
+    // a ring that pulses out of the dot on each pop
+    const pops = s.pops || [];
+    const last = pops.filter((p) => t >= p).pop();
+    const ph = last == null ? 1 : clamp((t - last) / 0.8);
+    L.halo.setAttribute("cx", dx);
+    L.halo.setAttribute("cy", dy);
+    L.halo.setAttribute("r", rr + ph * 60 * F.u);
+    L.halo.style.opacity = last == null ? 0 : (1 - ph) * 0.7;
+    inOut(L.lblBird, t, 5.3, 9.3, 10, 0.6, 0.35, "translateX(-50%)");
+    L.lblBird.style.left = dx0 + "px";
+    L.lblBird.style.top = cy + r + 18 * F.u + "px";
+    // the scale block
+    inOut(L.scale, t, 5.6, 9.4, 18);
+    animWords([...L.scale.querySelectorAll(".w")], t, 5.8, 0.07, 30);
+    inOut(L.scaleSub, t, 7.0, null, 14);
+    // freedom: five places around the dot, linked on the beats
+    const orbit = R * 1.32;
+    NODES.forEach((_, i) => {
+      const a = -Math.PI / 2 + (i - 2) * (Math.PI / 3.1);
+      const nx = W / 2 + Math.cos(a) * orbit * (FMT === "16x9" ? 1.55 : 1.18);
+      const ny = cy + Math.sin(a) * orbit * 0.62 + orbit * 0.12;
+      const at = pops[1 + i] ?? 11 + i * 0.5;
+      const p = easeBack((t - at) / 0.45);
+      const out = easeInOut((t - 14.5) / 0.4);
+      const n = L.nodes[i];
+      // the disc sits on (nx, ny); its label on the far side from the dot (above for the upper places), so the
+      // link never crosses a word
+      n.style.flexDirection = ny < dy - 20 ? "column-reverse" : "column";
+      const half = (n.offsetHeight - 84 * F.u) / 2; // shift so the disc, not the whole node, is centred
+      n.style.left = nx + "px";
+      n.style.top = ny + (ny < dy - 20 ? -half : half) + "px";
+      n.style.opacity = clamp((t - at) / 0.2) * (1 - out);
+      n.style.transform = `translate(-50%, -50%) scale(${t < at ? 0.6 : 0.6 + 0.4 * p})`;
+      const lp = easeOut((t - (at - 0.25)) / 0.35);
+      const ln = L.lines[i];
+      const dist = Math.hypot(nx - dx, ny - dy);
+      const reach = Math.max(0, (dist - 42 * F.u - 8) / dist); // stop at the disc's edge
+      ln.setAttribute("x1", dx);
+      ln.setAttribute("y1", dy);
+      ln.setAttribute("x2", lerp(dx, nx, lp * reach));
+      ln.setAttribute("y2", lerp(dy, ny, lp * reach));
+      ln.style.opacity = (t < at - 0.25 ? 0 : 0.55) * (1 - out);
+    });
+    inOut(L.free, t, 10.5, 14.4, 18);
+    animWords([...L.free.querySelectorAll(".w")], t, 10.6, 0.06, 30);
+    inOut(L.freeSub, t, 12.2, null, 14);
+    inOut(L.made, t, 13.2, null, 12);
+    // 15-16 s: the dot opens into the paper of the app (the cut lands on the downbeat at 16 s)
+    // (accelerating: the paper fills the frame on the last frames before the cut)
+    const w = Math.pow(clamp((t - 15.15) / 0.85), 2.6);
+    const cover = Math.hypot(W, H) * 0.52;
+    L.wipe.style.left = W / 2 + "px";
+    L.wipe.style.top = H / 2 + "px";
+    const wd = lerp(rr * 2, cover * 2, w);
+    L.wipe.style.width = L.wipe.style.height = wd + "px";
+    L.wipe.style.opacity = t < 15.15 ? 0 : clamp((t - 15.15) / 0.2);
+  }
+
+  // ---------------------------------------------------------------- cards (trust, end)
+  const markSize = { "16x9": 150, "4x5": 150, "9x16": 170 }[FMT];
+  const CARDS = {
+    trust: (s) => `<p class="k-eyebrow" data-in="0.05">${s.eyebrow}</p>
+      <div class="rows">${s.rows.map(([i, txt], k) => `<div class="row" data-in="${s.rowsAt[k]}"><span class="disc">${ICON[i]}</span><p>${pick(txt)}</p></div>`).join("")}</div>`,
+    end: (s) => `<span class="mark" data-in="0" style="width:${markSize}px">${LOGO}</span>
+      <p class="k-word" data-in="0.2" style="margin-top:calc(18 * var(--u))">Bird</p>
+      <p class="k-mid" data-words style="margin-top:calc(34 * var(--u))">${words(pick(s.line))}</p>
+      <p class="k-url" data-in="1.2">askbird<span>.io</span></p>
+      <p class="k-made" data-in="1.4"><i></i>Conçu en France</p>`,
+  };
+  function buildCard(shot) {
+    const el = document.createElement("div");
+    el.className = "layer card";
+    el.innerHTML = `<div class="glow"></div><div class="inner">${CARDS[shot.card](shot)}</div>`;
+    stage.appendChild(el);
+    return { el, parts: [...el.querySelectorAll("[data-in]")], ws: [...el.querySelectorAll(".w")] };
+  }
+  function renderCard(s, L, t) {
+    L.parts.forEach((el) => {
+      const d = parseFloat(el.dataset.in);
+      const p = easeExpo((t - d) / 0.7);
+      el.style.opacity = p;
+      el.style.transform = `translateY(${(1 - p) * 22 * F.u}px)`;
+    });
+    animWords(L.ws, t, s.wordsAt ?? 0.3, 0.06, 34);
+    const m = L.el.querySelector(".mark svg");
+    if (m) {
+      const k = easeExpo(t / 1.1);
+      m.style.transform = `translateY(${(1 - k) * 18 * F.u}px) rotate(${(1 - k) * -8}deg)`;
+      const beat = Math.sin(clamp(t / 1.0) * Math.PI * 2) * (1 - clamp(t / 1.0)) * 12;
+      for (const w of L.el.querySelectorAll(".lw1, .lw2")) { w.style.transformOrigin = "42px 31px"; w.style.transform = `rotate(${beat}deg)`; }
+    }
+  }
+
+  // ---------------------------------------------------------------- the timeline
+  const SHOTS = window.EDIT.shots;
+  const built = new Map();
+  const get = (s) => {
+    if (!built.has(s)) built.set(s, s.type === "app" ? buildApp(s) : s.type === "idea" ? buildIdea(s) : buildCard(s));
+    return built.get(s);
+  };
+  window.DURATION = window.EDIT.duration;
+  window.FRAMES = Math.round(window.EDIT.duration * FPS);
+  // every shot is a hard cut on its downbeat (the opening ends on a full-frame wipe into the app's paper)
+  window.seek = async (frame) => {
+    const t = frame / FPS;
+    const active = SHOTS.filter((s) => t >= s.start && t < s.end);
+    for (const [s, L] of built) if (!active.includes(s)) L.el.style.display = "none";
+    for (const s of active) {
+      const L = get(s);
+      L.el.style.display = "";
+      const lt = t - s.start;
+      if (s.type === "app") await renderApp(s, L, lt);
+      else if (s.type === "idea") renderIdea(s, L, lt);
+      else renderCard(s, L, lt);
+      L.el.style.opacity = s.end >= window.DURATION ? 1 - easeInOut((t - (window.DURATION - 0.7)) / 0.7) : 1;
+    }
+    return active.length;
+  };
+  window.ready = document.fonts.ready.then(() => {
+    // build everything once, so a seek never lays out a new shot mid-film
+    for (const s of SHOTS) get(s).el.style.display = "none";
+    return true;
+  });
+})();
+</script>
+</body>
+</html>
