@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 
 from birds.harness import guard
@@ -214,64 +216,113 @@ def _caller(client: mcp.McpClient, original: str):
 
     return run
 
+LIST_DEADLINE_S = 12.0  # one deadline for all of a turn's servers, listed side by side (not 12 s each)
+
+
+def _open_server(srv: dict, *, owner: str, key: bytes, policy: mcp.Policy, http_factory, secrets):
+    """A client for one linked server, or None when its token cannot be read (the server is then unavailable)."""
+    sealed = (secrets or {}).get(srv["id"]) if secrets is not None else srv["auth"].get("sealed")
+    try:
+        token = seal.open_sealed(key, sealed, owner=owner, url=srv["url"]) if sealed else None
+        if srv["auth"]["kind"] != "none" and not token:
+            raise mcp.McpError("token_lost")
+        headers = mcp.auth_headers(srv["auth"]["kind"], token, srv["auth"].get("header"))
+    except (seal.SealError, mcp.McpError):
+        return None, None
+    return mcp.McpClient(srv["url"], headers, policy=policy, http=http_factory() if http_factory else None), headers
+
+
+def _refresh(srv: dict, headers: dict, policy: mcp.Policy, http_factory) -> None:
+    """Stale-while-revalidate: a listing older than the cache's life is used for this turn and fetched again here,
+    on its own client, for the next one."""
+    client = mcp.McpClient(srv["url"], headers, policy=policy, http=http_factory() if http_factory else None)
+    try:
+        info = client.initialize()
+        mcp.remember_listing(mcp.cache_key(srv["url"], headers), info, client.list_tools())
+    except mcp.McpError:
+        pass
+    finally:
+        client.close()
+
+
+def _listing(client, srv: dict, headers: dict, policy: mcp.Policy, http_factory) -> list[dict]:
+    ck = mcp.cache_key(srv["url"], headers)
+    got = mcp.cached_listing(ck)
+    if got is not None:
+        return got[1]
+    old = mcp.stale_listing(ck)
+    if old is not None:
+        threading.Thread(target=_refresh, args=(srv, headers, policy, http_factory), daemon=True).start()
+        return old[1]
+    server_info = client.initialize()
+    listed = client.list_tools()
+    mcp.remember_listing(ck, server_info, listed)
+    return listed
+
 
 def attach(payload: dict, *, owner: str, key: bytes, policy: mcp.Policy, http_factory=None,
-           secrets: dict | None = None) -> StudioRun:  # fmt: skip
+           secrets: dict | None = None, deadline: float = LIST_DEADLINE_S) -> StudioRun:  # fmt: skip
     """A validated Studio payload (``spec.clean_payload``) made ready for one turn. ``secrets``: {server id: sealed}
-    from the store (signed-in person); otherwise the sealed values the browser sent (local mode)."""
+    from the store (signed-in person); otherwise the sealed values the browser sent (local mode). The linked
+    servers are listed side by side under one deadline (a cached listing answers at once); their tools join in the
+    agent's order, whatever the order the listings came back in."""
     agent, skills = payload["agent"], payload["skills"]
     run = StudioRun(agent=agent, skills=[s for s in skills if s["id"] in agent["skills"]])
     taken: set[str] = set()
     servers = {s["id"]: s for s in payload["servers"]}
-    for link in agent["mcp"]:
-        srv = servers.get(link["server"])
-        if srv is None or not link["tools"]:
-            continue
-        sealed = (secrets or {}).get(srv["id"]) if secrets is not None else srv["auth"].get("sealed")
-        try:
-            token = seal.open_sealed(key, sealed, owner=owner, url=srv["url"]) if sealed else None
-            if srv["auth"]["kind"] != "none" and not token:
-                raise mcp.McpError("token_lost")
-            headers = mcp.auth_headers(srv["auth"]["kind"], token, srv["auth"].get("header"))
-        except (seal.SealError, mcp.McpError):
-            run.unavailable.append(srv["label"])
-            continue
-        client = mcp.McpClient(srv["url"], headers, policy=policy, http=http_factory() if http_factory else None)
-        ck = mcp.cache_key(srv["url"], headers)
-        try:
-            got = mcp.cached_listing(ck)
-            if got is None:
-                server_info = client.initialize()
-                listed = client.list_tools()
-                mcp.remember_listing(ck, server_info, listed)
-            else:
-                listed = got[1]
-        except mcp.McpError:
-            run.unavailable.append(srv["label"])
-            client.close()
-            continue
-        run.clients.append(client)
-        slug = _slug(srv["label"])
-        by_name = {t["name"]: t for t in listed}
-        for name in link["tools"]:
-            t = by_name.get(name)
-            if t is None or not t["supported"] or len(run.extras) >= spec.MAX_ENABLED_TOOLS:
+    jobs = []  # (link, srv, client, future | None)
+    links = [(link, servers.get(link["server"])) for link in agent["mcp"]]
+    links = [(link, srv) for link, srv in links if srv is not None and link["tools"]]
+    pool = ThreadPoolExecutor(max_workers=max(1, min(4, len(links)))) if links else None
+    try:
+        for link, srv in links:
+            client, headers = _open_server(srv, owner=owner, key=key, policy=policy, http_factory=http_factory,
+                                           secrets=secrets)  # fmt: skip
+            if client is None:
+                run.unavailable.append(srv["label"])
                 continue
-            mname = model_name(slug, name, taken)
-            title = t["title"] or name
-            run.extras.append(
-                ExtraTool(
-                    name=mname,
-                    schema=mcp.model_schema(mname, t),
-                    run=_caller(client, name),
-                    read_only=t["read_only"],
-                    label=f"{title} · {srv['label']}",
-                    origin=f"mcp:{srv['label']}",
-                    info={"server": srv["label"], "tool": name, "title": title},
+            jobs.append((link, srv, client, pool.submit(_listing, client, srv, headers, policy, http_factory)))
+        if jobs:
+            wait([j[3] for j in jobs], timeout=deadline)
+        for link, srv, client, fut in jobs:
+            listed = None
+            if fut.done():
+                try:
+                    listed = fut.result()
+                except mcp.McpError:
+                    listed = None
+            else:  # past the turn's deadline: the listing finishes on its own and its client is closed then
+                fut.add_done_callback(lambda _f, c=client: c.close())
+                run.unavailable.append(srv["label"])
+                continue
+            if listed is None:
+                run.unavailable.append(srv["label"])
+                client.close()
+                continue
+            run.clients.append(client)
+            slug = _slug(srv["label"])
+            by_name = {t["name"]: t for t in listed}
+            for name in link["tools"]:
+                t = by_name.get(name)
+                if t is None or not t["supported"] or len(run.extras) >= spec.MAX_ENABLED_TOOLS:
+                    continue
+                mname = model_name(slug, name, taken)
+                title = t["title"] or name
+                run.extras.append(
+                    ExtraTool(
+                        name=mname,
+                        schema=mcp.model_schema(mname, t),
+                        run=_caller(client, name),
+                        read_only=t["read_only"],
+                        label=f"{title} · {srv['label']}",
+                        origin=f"mcp:{srv['label']}",
+                        info={"server": srv["label"], "tool": name, "title": title},
+                    )
                 )
-            )
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=False)
     return run
-
 
 def prompt_size(base_system: str, run: StudioRun, lang: str = "fr") -> dict:
     """Characters the agent adds to one turn's prompt (system text and tool block), for the docs and the bench."""

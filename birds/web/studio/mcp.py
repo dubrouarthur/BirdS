@@ -497,6 +497,7 @@ def render_result(result: dict) -> str:
 
 _CACHE: dict[str, tuple[float, dict, list[dict]]] = {}
 _CACHE_TTL = 600.0
+_STALE_TTL = 3600.0  # an older listing still answers a turn at once while it is fetched again (runner._listing)
 _CACHE_MAX = 64
 _cache_lock = threading.Lock()
 
@@ -510,6 +511,15 @@ def cached_listing(key: str) -> tuple[dict, list[dict]] | None:
     with _cache_lock:
         got = _CACHE.get(key)
         if got and time.monotonic() - got[0] < _CACHE_TTL:
+            return got[1], got[2]
+    return None
+
+
+def stale_listing(key: str) -> tuple[dict, list[dict]] | None:
+    """A listing past its 10 minutes but younger than an hour (stale-while-revalidate), else None."""
+    with _cache_lock:
+        got = _CACHE.get(key)
+        if got and time.monotonic() - got[0] < _STALE_TTL:
             return got[1], got[2]
     return None
 

@@ -1171,7 +1171,7 @@ def create_app(
     from .studio import api as studio_api
 
     studio_cfg = studio_api.register(app, s, guard_request, RateLimiter(studio_api.connects_per_minute()), client_ip,
-                                     getattr(server or demo, "tools", None))  # fmt: skip
+                                     getattr(server or demo, "tools", None), backend=server or demo)  # fmt: skip
 
     @app.post("/api/chat")
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:

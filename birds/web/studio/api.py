@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from . import draft as draft_mod
 from . import identity, mcp, seal, spec
 from . import store as store_mod
 
@@ -27,6 +28,12 @@ def fail(status: int, code: str, message: str = "") -> HTTPException:
 
 class SkillCheckBody(BaseModel):
     text: str = Field(max_length=40_000)
+    lang: str = "fr"
+
+
+class DraftBody(BaseModel):
+    description: str = Field(min_length=1, max_length=4000)
+    current: dict | None = None
     lang: str = "fr"
 
 
@@ -90,7 +97,7 @@ def lang_of(v: str | None) -> str:
     return "en" if v == "en" else "fr"
 
 
-def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_tools) -> StudioConfig:
+def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_tools, backend=None) -> StudioConfig:
     """Add the routes. ``guard_request``: same-origin + rate limit of the app; ``limiter``: a stricter limiter for
     the calls that reach an MCP server (they cost an outbound connection)."""
     cfg = config_from(settings, backend_tools)
@@ -120,12 +127,29 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
         except Exception:  # noqa: BLE001 - network or database: never the details to the browser
             raise fail(502, "store_unreachable") from None
 
+    async def library_of(me, st) -> dict:
+        got = await store_call(st, "library", me.user_id, {})
+        return {
+            "agents": got.get("agents") or [],
+            "skills": got.get("skills") or [],
+            "servers": [spec.public_server(s) for s in got.get("servers") or []],
+        }
+
     @app.get("/api/studio")
-    def studio_state(request: Request) -> dict:
+    async def studio_state(request: Request, library: int = 0) -> dict:
+        """Where things are kept. ``?library=1``: a signed-in person's library comes in the same answer (one round
+        trip to open the Studio); a visitor's library is in the browser, nothing is added."""
         guard_request(request)
         me = who(request)
         storage = "account" if me.signed_in and cfg.store is not None else "browser"
+        extra: dict = {}
+        if library and storage == "account":
+            try:
+                extra = {"library": await library_of(me, cfg.store)}
+            except HTTPException as e:  # the store is away: where things are kept is still said, the page retries
+                extra = {"library_error": (e.detail or {}).get("code", "store_unreachable")}
         return {
+            **extra,
             "storage": storage,
             "signed_in": me.signed_in,
             "email": me.email if storage == "account" else None,
@@ -151,6 +175,25 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
             return {"ok": False, "code": e.code, "message": skills.message(e.code, lang_of(body.lang))}
         return {"ok": True, "skill": {k: got[k] for k in ("name", "description", "size")},
                 "body_chars": len(got["body"])}  # fmt: skip
+
+    drafts = draft_mod.Limiter()
+
+    @app.post("/api/studio/draft")
+    async def studio_draft(body: DraftBody, request: Request) -> dict:
+        """« Décrivez votre agent »: a draft agent from a sentence (the model, or the demo's script), validated by
+        spec.clean_agent; never a server, a URL or a token (birds/web/studio/draft.py)."""
+        guard_request(request)
+        if not drafts.allow(client_ip(request)):
+            raise fail(429, "rate_limited", "too many drafts: wait a minute")
+        current = None
+        if body.current is not None:
+            try:
+                current = spec.clean_agent({**body.current, "name": body.current.get("name") or "draft"})
+            except (spec.SpecError, AttributeError):
+                current = None
+        got = await asyncio.to_thread(draft_mod.draft, backend, body.description, current=current,
+                                      lang=lang_of(body.lang), available=list(cfg.tools))  # fmt: skip
+        return got
 
     @app.post("/api/studio/mcp/connect")
     async def mcp_connect(body: ConnectBody, request: Request) -> dict:
@@ -208,12 +251,7 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
     async def library(request: Request) -> dict:
         guard_request(request)
         me, st = account(request)
-        got = await store_call(st, "library", me.user_id, {})
-        return {
-            "agents": got.get("agents") or [],
-            "skills": got.get("skills") or [],
-            "servers": [spec.public_server(s) for s in got.get("servers") or []],
-        }
+        return await library_of(me, st)
 
     @app.put("/api/studio/agents/{agent_id}")
     async def agent_save(agent_id: str, body: AgentSaveBody, request: Request) -> dict:

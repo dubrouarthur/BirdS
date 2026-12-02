@@ -40,6 +40,7 @@ def run(drun, request) -> None:
 
     lang = drun.lang
     st = runner.for_request(request.studio)
+    drun.lead = 0.1  # the demo's scripted waits stay short: the Studio's Tester feels live (first word < 350 ms)
     try:
         if request.resume is not None:
             return _resume(drun, request, st, lang)
@@ -48,7 +49,7 @@ def run(drun, request) -> None:
         st.chosen = runner._hint(words, st.skills)
         st.pick = {"source": "demo"}
         drun.ctx.emit(st.event())
-        drun.pause(0.4)
+        drun.pause(0.1)
         tool = None
         if st.extras:
             writes = [t for t in st.extras if not t.read_only]
