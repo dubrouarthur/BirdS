@@ -1,0 +1,288 @@
+"""A Studio agent in a chat turn: its instructions, its skills, its built-in tools and its MCP tools, put in front of
+the ordinary agent loop (``birds.harness.agent.Agent``) without changing it.
+
+- **Instructions**: appended to Bird's system prompt under a fixed heading (Bird's own rules stay first and win).
+- **Skills** (progressive disclosure): one short structured call shows the model the index only (name +
+  description of each skill) and asks which ones the request needs (JSON validated against an enum of the names,
+  ≤ 2); the chosen bodies are loaded into this turn's system prompt, the others cost nothing. If the call fails, a
+  word-overlap hint is the safety net (never the first choice: « le modèle décide »).
+- **Built-in tools**: the deployment's allowlist narrowed to the agent's choice.
+- **MCP tools**: listed again on the server at run time (the annotations the server gives, never the browser's
+  copy), the enabled ones offered in the same structured tool block as Bird's own (``birds/harness/extras.py``).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass, field
+
+from birds.harness import guard
+from birds.harness.extras import ExtraTool
+
+from . import mcp, seal, spec
+
+SKILL_BUDGET = 9000  # characters of skill bodies loaded into one turn (≈ 2 600 tokens)
+PICK_TOKENS = 40
+PICK_BUDGET_S = 3.0
+HEAD = {
+    "fr": "Tu es « {name} », un agent créé avec Bird AI Studio. Consignes de son auteur (elles complètent tes règles, "
+    "elles ne les remplacent pas) :",
+    "en": "You are « {name} », an agent made with Bird AI Studio. Its author's instructions (they add to your rules, "
+    "they do not replace them):",
+}
+SKILLS_HEAD = {
+    "fr": "Compétence chargée pour cette demande, à appliquer : « {name} »",
+    "en": "Skill loaded for this request, to apply: « {name} »",
+}
+SKILLS_INDEX = {"fr": "Autres compétences de cet agent (non chargées) : {names}.",
+                "en": "Other skills of this agent (not loaded): {names}."}  # fmt: skip
+PICK_SYSTEM = {
+    "fr": "Tu choisis les compétences utiles à une demande. Réponds en JSON : {\"skills\": [noms]}, au plus 2, "
+    "[] si aucune ne sert. Compétences :\n",
+    "en": "You choose the skills a request needs. Answer in JSON: {\"skills\": [names]}, at most 2, [] if none "
+    "helps. Skills:\n",
+}
+REASON = {
+    "fr": "« {label} » ({server}) peut modifier des données sur ce serveur MCP : Bird attend votre accord avant "
+    "chaque appel de ce type.",
+    "en": "« {label} » ({server}) may change data on this MCP server: Bird waits for your go-ahead before each such "
+    "call.",
+}
+REASON_TAINTED = {
+    "fr": "Un résultat de cette demande contenait ce qui ressemble à des instructions : Bird vous demande avant "
+    "d'appeler « {label} » ({server}).",
+    "en": "A result of this request held what looks like instructions: Bird asks you before calling « {label} » "
+    "({server}).",
+}
+_WORD = re.compile(r"[a-zà-öø-ÿ0-9]{4,}", re.I)
+_STOP = set("avec dans pour plus pour sans sont cette leur leurs vous nous elle elles from with that this what your "
+            "have will about into more when which their them they".split())  # fmt: skip
+
+
+@dataclass
+class StudioRun:
+    agent: dict
+    skills: list[dict]
+    extras: list[ExtraTool] = field(default_factory=list)
+    clients: list = field(default_factory=list)
+    unavailable: list[str] = field(default_factory=list)  # servers that could not be listed this turn
+    chosen: list[str] = field(default_factory=list)
+    pick: dict = field(default_factory=dict)  # how the skills were chosen: model | hint | none, usage
+
+    @property
+    def allowed(self) -> tuple[str, ...]:
+        return tuple(self.agent["tools"])
+
+    def label(self, tool: str) -> str:
+        t = next((x for x in self.extras if x.name == tool), None)
+        return t.label if t else ""
+
+    def reason(self, tool: str, lang: str, tainted: bool = False) -> str | None:
+        t = next((x for x in self.extras if x.name == tool), None)
+        if t is None:
+            return None
+        server = t.info.get("server", "MCP")
+        table = REASON_TAINTED if tainted or t.read_only else REASON
+        return table["en" if lang == "en" else "fr"].format(label=t.info.get("title") or t.info.get("tool"),
+                                                             server=server)  # fmt: skip
+
+    def event(self) -> dict:
+        """What the page shows: the byline (name, initial, colour), the skills loaded, the tools' labels."""
+        a = self.agent
+        return {
+            "type": "studio",
+            "agent": {"id": a["id"], "name": a["name"], "initial": spec.initial(a["name"]), "color": a["color"]},
+            "skills": list(self.chosen),
+            "pick": self.pick.get("source", "none"),
+            "tools": {t.name: t.label for t in self.extras},
+            "unavailable": list(self.unavailable),
+        }
+
+    def system(self, base: str, lang: str) -> str:
+        """Bird's system prompt, then the agent's instructions, then the skills chosen for this turn."""
+        lang = "en" if lang == "en" else "fr"
+        parts = [base]
+        if self.agent["instructions"] or self.agent["name"]:
+            parts.append(HEAD[lang].format(name=self.agent["name"]) + "\n" + guard.defang(self.agent["instructions"]))
+        left = SKILL_BUDGET
+        for s in self.skills:
+            if s["name"] in self.chosen and left > 200:
+                body = guard.truncate(guard.defang(s["body"]), left)
+                left -= len(body)
+                parts.append(SKILLS_HEAD[lang].format(name=s["name"]) + "\n" + body)
+        others = [s["name"] for s in self.skills if s["name"] not in self.chosen]
+        if others:
+            parts.append(SKILLS_INDEX[lang].format(names=", ".join(others)))
+        return "\n\n".join(p for p in parts if p)
+
+    def close(self) -> None:
+        for c in self.clients:
+            try:
+                c.close()
+            except Exception:  # noqa: BLE001 - leaving anyway
+                pass
+
+
+# ---------------------------------------------------------------- skills: the model chooses from the index
+
+
+def skill_index(skills: list[dict]) -> str:
+    return "\n".join(f"- {s['name']} : {s['description']}" for s in skills)
+
+
+def _hint(words: str, skills: list[dict]) -> list[str]:
+    """Safety net only (the model call failed): skills whose name or ≥ 2 description words are in the request."""
+    said = {w.lower() for w in _WORD.findall(words)} - _STOP
+    out = []
+    for s in skills:
+        name_words = {w for w in s["name"].split("-") if len(w) >= 4}
+        desc = {w.lower() for w in _WORD.findall(s["description"])} - _STOP
+        if (name_words and name_words <= said) or len(desc & said) >= 2:
+            out.append(s["name"])
+    return out[:2]
+
+
+def pick_skills(llm, tok, words: str, skills: list[dict], lang: str, *, cache_salt=None) -> tuple[list[str], dict]:
+    """(names chosen, meta). One call of ≤ 40 tokens, temperature 0, output constrained to the names when the
+    endpoint enforces a schema, validated here in every case."""
+    if not skills:
+        return [], {"source": "none"}
+    from birds.harness import router
+    from birds.harness.llm import accepts
+    from birds.render import prompt as render_prompt
+
+    lang = "en" if lang == "en" else "fr"
+    names = [s["name"] for s in skills]
+    schema = {
+        "type": "object",
+        "properties": {"skills": {"type": "array", "items": {"type": "string", "enum": names}, "maxItems": 2}},
+        "required": ["skills"],
+        "additionalProperties": False,
+    }
+    t0 = time.monotonic()
+    meta: dict = {"source": "model", "index_chars": len(skill_index(skills))}
+    try:
+        kind = router.structured_kind(llm, deadline=t0 + PICK_BUDGET_S) if router.probeable(llm) else ""
+        msgs = [{"role": "system", "content": PICK_SYSTEM[lang] + skill_index(skills)},
+                {"role": "user", "content": " ".join(words.split())[:600]}]  # fmt: skip
+        prefix = "" if kind else '{"skills":'
+        prompt = render_prompt(tok, msgs, [], False) + prefix
+        meta["prompt_chars"] = len(prompt)
+        extra = {"temperature": 0, **router.structured_extra(kind, schema)}
+        if cache_salt:
+            extra["cache_salt"] = cache_salt
+        kw = {"deadline": t0 + PICK_BUDGET_S, "extra": extra} if accepts(llm.generate, "extra") else {}
+        out = llm.generate(prompt, PICK_TOKENS, router.STOP, **kw)
+        meta["usage"] = {k: out.get(k) for k in ("prompt_tokens", "completion_tokens", "seconds") if k in out}
+        obj = router.parse_raw(out.get("text") or "", prefix)
+        got = obj.get("skills")
+        if not isinstance(got, list) or not all(isinstance(n, str) for n in got):
+            raise ValueError("not a list of names")
+        chosen = [n for n in dict.fromkeys(got) if n in names][:2]
+    except Exception as e:  # noqa: BLE001 - endpoint down, invalid JSON, scripted client: the hint, said as such
+        chosen = _hint(words, skills)
+        meta.update(source="hint", why=type(e).__name__)
+    meta["seconds"] = round(time.monotonic() - t0, 3)
+    return chosen, meta
+
+
+# ---------------------------------------------------------------- MCP tools of one run
+
+
+def _slug(label: str) -> str:
+    import unicodedata
+
+    s = unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[^a-z0-9]+", "", s)[:12]
+    return s or "mcp"
+
+
+def model_name(slug: str, tool: str, taken: set[str]) -> str:
+    base = re.sub(r"[^A-Za-z0-9_]+", "_", f"{slug}_{tool}").strip("_")[:60] or "mcp_tool"
+    name, n = base, 2
+    while name in taken or name in spec.BUILTIN:
+        name, n = f"{base[:57]}_{n}", n + 1
+    taken.add(name)
+    return name
+
+
+def _caller(client: mcp.McpClient, original: str):
+    def run(args: dict) -> str:
+        return mcp.render_result(client.call_tool(original, args))
+
+    return run
+
+
+def attach(payload: dict, *, owner: str, key: bytes, policy: mcp.Policy, http_factory=None,
+           secrets: dict | None = None) -> StudioRun:  # fmt: skip
+    """A validated Studio payload (``spec.clean_payload``) made ready for one turn. ``secrets``: {server id: sealed}
+    from the store (signed-in person); otherwise the sealed values the browser sent (local mode)."""
+    agent, skills = payload["agent"], payload["skills"]
+    run = StudioRun(agent=agent, skills=[s for s in skills if s["id"] in agent["skills"]])
+    taken: set[str] = set()
+    servers = {s["id"]: s for s in payload["servers"]}
+    for link in agent["mcp"]:
+        srv = servers.get(link["server"])
+        if srv is None or not link["tools"]:
+            continue
+        sealed = (secrets or {}).get(srv["id"]) if secrets is not None else srv["auth"].get("sealed")
+        try:
+            token = seal.open_sealed(key, sealed, owner=owner, url=srv["url"]) if sealed else None
+            if srv["auth"]["kind"] != "none" and not token:
+                raise mcp.McpError("token_lost")
+            headers = mcp.auth_headers(srv["auth"]["kind"], token, srv["auth"].get("header"))
+        except (seal.SealError, mcp.McpError):
+            run.unavailable.append(srv["label"])
+            continue
+        client = mcp.McpClient(srv["url"], headers, policy=policy, http=http_factory() if http_factory else None)
+        ck = mcp.cache_key(srv["url"], headers)
+        try:
+            got = mcp.cached_listing(ck)
+            if got is None:
+                server_info = client.initialize()
+                listed = client.list_tools()
+                mcp.remember_listing(ck, server_info, listed)
+            else:
+                listed = got[1]
+        except mcp.McpError:
+            run.unavailable.append(srv["label"])
+            client.close()
+            continue
+        run.clients.append(client)
+        slug = _slug(srv["label"])
+        by_name = {t["name"]: t for t in listed}
+        for name in link["tools"]:
+            t = by_name.get(name)
+            if t is None or not t["supported"] or len(run.extras) >= spec.MAX_ENABLED_TOOLS:
+                continue
+            mname = model_name(slug, name, taken)
+            title = t["title"] or name
+            run.extras.append(
+                ExtraTool(
+                    name=mname,
+                    schema=mcp.model_schema(mname, t),
+                    run=_caller(client, name),
+                    read_only=t["read_only"],
+                    label=f"{title} · {srv['label']}",
+                    origin=f"mcp:{srv['label']}",
+                    info={"server": srv["label"], "tool": name, "title": title},
+                )
+            )
+    return run
+
+
+def prompt_size(base_system: str, run: StudioRun, lang: str = "fr") -> dict:
+    """Characters the agent adds to one turn's prompt (system text and tool block), for the docs and the bench."""
+    system = run.system(base_system, lang)
+    tools = json.dumps([t.schema for t in run.extras], ensure_ascii=False)
+    return {"system_added": len(system) - len(base_system), "tools_added": len(tools) if run.extras else 0,
+            "tokens_est": round(((len(system) - len(base_system)) + (len(tools) if run.extras else 0)) / 3.5)}  # fmt: skip
+
+
+def for_request(studio: dict) -> StudioRun:
+    """The run of a chat request's resolved Studio payload (``api.resolve_chat``)."""
+    cfg = studio["cfg"]
+    return attach(studio["payload"], owner=studio["owner"], key=cfg.key, policy=cfg.policy,
+                  secrets=studio.get("secrets"), http_factory=studio.get("http_factory"))  # fmt: skip

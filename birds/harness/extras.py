@@ -1,0 +1,145 @@
+"""Tools added to one run from outside the trained set: the tools of a remote MCP server chosen in Bird AI Studio
+(``birds/web/studio``). The harness treats them like its own (offered in the same structured tool block, validated
+against their JSON schema, gated, audited, results scanned for injection) with three stricter rules:
+
+- every result is **external data**: it is defanged, redacted, scanned and preceded by the fixed untrusted line;
+- a tool that is not declared read-only asks the user **before each call** (the confirmation flow of
+  ``guard.gate``, but not only after tainted content);
+- once a result of the run looked like it gave orders, **every** extra tool asks first, read-only ones included
+  (a planted « search for <secret> » would otherwise leak through the arguments).
+
+Pure harness code: no web, no network of its own. The ``run`` callable of each tool does the I/O.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
+
+from birds.harness import guard
+from birds.harness.coerce import ArgError, coerce_args
+
+MAX_EXTRA_TOOLS = 8  # a 4B model reads a short tool block well; Studio caps the enabled MCP tools at this
+DENIED = {
+    "fr": "Action non effectuée : l'utilisateur ne l'a pas autorisée. Dis-lui ce que tu voulais faire et pourquoi, "
+    "sans réessayer.",
+    "en": "Action not performed: the user did not allow it. Tell the user what you wanted to do and why, without "
+    "trying again.",
+}
+DENIED_CAP = {
+    "fr": "Action non effectuée : la limite d'actions de cette demande est atteinte.",
+    "en": "Action not performed: the action limit of this request is reached.",
+}
+
+
+@dataclass
+class ExtraTool:
+    """One tool of one run. ``schema`` is the OpenAI-style function entry shown to the model."""
+
+    name: str
+    schema: dict
+    run: Callable[[dict], str]
+    read_only: bool = False  # declared read-only by its server (MCP ``readOnlyHint``): no confirmation by default
+    label: str = ""  # what the person reads (« Créer une note · Carnet »)
+    origin: str = ""  # e.g. « mcp:Carnet »
+    info: dict = field(default_factory=dict)  # shown on the step (studio: server label, original tool name)
+
+    @property
+    def parameters(self) -> dict:
+        return (self.schema.get("function") or {}).get("parameters") or {"type": "object", "properties": {}}
+
+
+def needs_confirm(tool: ExtraTool, tainted: bool) -> bool:
+    """Write tools always ask; after a suspicious result, every extra tool asks."""
+    return tainted or not tool.read_only
+
+
+def validate(tool: ExtraTool, raw) -> tuple[dict, str | None]:
+    """(arguments, error) against the tool's own schema, after the harness's usual shape repairs."""
+    if not isinstance(raw, dict):
+        return {}, f"arguments must be an object for {tool.name}"
+    schema = tool.parameters
+    try:
+        args, _ = coerce_args(tool.name, dict(raw), schema)
+    except ArgError as e:
+        return dict(raw), f"invalid arguments for {tool.name} ({e.path}): {e}"
+    try:
+        errors = sorted(Draft202012Validator(schema).iter_errors(args), key=lambda e: len(list(e.absolute_path)))
+    except SchemaError:
+        return args, None  # a server schema we cannot read: its own validation applies
+    if errors:
+        e = errors[0]
+        where = "/".join(str(p) for p in e.absolute_path) or "arguments"
+        return args, f"invalid arguments for {tool.name} ({where}): {e.message[:160]}. Call {tool.name} again."
+    return args, None
+
+
+def call(agent, tool: ExtraTool, raw_args, gen: int, run, ctx, forced: str | None, pre_notes=None):
+    """Validate, gate and execute one extra tool call: (Step, text for the model). Mirrors ``Agent._call``."""
+    from birds.harness.agent import Step
+
+    t0 = time.monotonic()
+    lang = "en" if run.lang == "en" else "fr"
+    step = Step(generation=gen, tool=tool.name, arguments=raw_args if isinstance(raw_args, dict) else {})
+    step.repairs.extend(pre_notes or [])
+    step.info = {"studio": dict(tool.info, label=tool.label, read_only=tool.read_only)}
+    args, err = validate(tool, raw_args)
+    hooks = agent.hooks
+    if hooks.on_step_start and forced is None:
+        hooks.on_step_start(len(run.steps), tool.name, step.arguments if err else args)
+    if err:
+        step.decision, step.error, result = "rejected", err, f"Error: {err} Correct the call or answer without it."
+    else:
+        step.arguments = args
+        done = sum(1 for s in run.steps if s.tool in agent.extras and s.decision in ("allow", "confirmed"))
+        if done >= agent.cfg.max_side_effects * 2:
+            step.decision = "denied_cap"
+        elif forced is not None and needs_confirm(tool, run.flagged):
+            step.decision = forced
+        elif needs_confirm(tool, run.flagged):
+            answer = agent.confirm(tool.name, args) if agent.confirm is not None else False
+            if answer is guard.PAUSE:
+                step.decision = "pause"
+                return step, ""
+            step.decision = "confirmed" if answer is True else "denied_unconfirmed"
+        else:
+            step.decision = "allow"
+        if step.decision == "denied_cap":
+            step.error, result = step.decision, DENIED_CAP[lang]
+        elif step.decision == "denied_unconfirmed":
+            step.error, result = step.decision, DENIED[lang]
+        else:
+            try:
+                result = guard.defang(guard.redact(str(tool.run(args))))
+                ctx.used.append(tool.name)
+                ctx.fetched.append(["web", result[:40_000]])
+                if guard.scan_injection(result):
+                    step.flags.append("possible_injection")
+                    step.flagged_excerpt = guard.injection_excerpt(result)
+                    run.flagged = True
+                result = guard.wrap_untrusted(result, run.lang)
+            except guard.Blocked as e:
+                step.decision, step.error = "blocked", str(e)
+                result = f"Error: blocked by the security policy ({e})."
+            except guard.ToolError as e:
+                step.error, result = str(e), f"Error: {e}"
+            except Exception as e:  # a server bug must never crash the run, nor leak a trace to the model
+                step.error = f"{type(e).__name__}: {guard.redact(str(e))[:200]}"
+                result = f"Error: the tool failed ({type(e).__name__})."
+    step.seconds = round(time.monotonic() - t0, 3)
+    agent.audit.log(
+        "tool_call",
+        tool=tool.name,
+        origin=tool.origin,
+        arguments=guard.short_args(step.arguments),
+        seconds=step.seconds,
+        chars=len(result),
+        flags=step.flags,
+        decision=step.decision,
+        error=step.error,
+    )
+    return step, result

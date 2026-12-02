@@ -777,7 +777,9 @@ def test_static_payload_budget():
     # and the canvas audit (CDN libraries and shadowed handlers named in the preview, inline Markdown drawn like the
     # exported files, whole-deck pictures chips: canvas-code.js, canvas-inline.js, canvas*.js/.css: +12 kB raw)
     # and the « source unavailable » and « other towns » cards (tooldown.js, places alternatives: +4.2 kB raw)
-    assert total < 2_210_149, f"static payload is {total} bytes"  # measured 2206649 (02/12/2026)
+    # and Bird AI Studio (studio*.js/.css, studio-i18n.js: the page and its editor loaded on first visit, the composer's
+    # agent chip with the app: +105 kB raw, 02/12/2026)
+    assert total < 2_331_607, f"static payload is {total} bytes"  # measured 2328107 (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -811,9 +813,12 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # tests/js/personal.test.mjs)
     pz = (STATIC_DIR / "personal-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(pz\.[\w.]+)":', pz, re.M))
+    # Bird AI Studio too (studio-i18n.js, merged at load by studio-pick.js; parity in tests/js/studio.test.mjs)
+    sd = (STATIC_DIR / "studio-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"(studio\.[\w.]+)":', sd, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
-                 "conversation.js", "answers.js", "personal.js"]:
+                 "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js"]:
         used |= set(re.findall(r'\bt\(\s*"([\w.]+)"', (STATIC_DIR / name).read_text()))
     used |= set(re.findall(r'data-i18n(?:-aria|-placeholder)?="([\w.]+)"', (STATIC_DIR / "index.html").read_text()))
     assert not used - fr, sorted(used - fr)
