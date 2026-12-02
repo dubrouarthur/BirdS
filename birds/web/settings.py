@@ -154,6 +154,13 @@ class Settings:
     user_daily_agent: int = 10  # Mode Agent missions of a free account, per day (BIRD_USER_DAILY_AGENT)
     pro_daily_messages: int = 1000  # the « pro » tier, set per person in bird.profiles (BIRD_PRO_DAILY_MESSAGES)
     pro_daily_agent: int = 100  # BIRD_PRO_DAILY_AGENT
+    # the Bird API (birds/web/api_v1.py, docs/API.md): paid beta on invitation, off unless BIRD_API_ENABLED=1, and
+    # only with a pepper for the key hashes, a stable signing key and the database (keys, wallet)
+    api_enabled: bool = False
+    api_key_pepper: str | None = field(default=None, repr=False)  # BIRD_API_KEY_PEPPER
+    api_rate_per_min: int = 20  # per key, per instance (+ the shared minute counter when a store is configured)
+    api_concurrency: int = 2  # calls running at once per account
+    api_test_key_hashes: tuple[str, ...] = ()  # BIRD_API_TEST_KEY_HASHES: test keys without a database (CI, staging)
     # the official opening (epoch seconds): until then, a hosted model that is down shows the launch card in the chat
     # instead of « Bird fait une pause » (BIRD_LAUNCH_AT, ISO 8601; « off »: none). A Settings built in code has none
     launch_at: float | None = None
@@ -351,6 +358,12 @@ class Settings:
             user_daily_agent=_num(get("BIRD_USER_DAILY_AGENT"), 10, int, 0),
             pro_daily_messages=_num(get("BIRD_PRO_DAILY_MESSAGES"), 1000, int, 0),
             pro_daily_agent=_num(get("BIRD_PRO_DAILY_AGENT"), 100, int, 0),
+            api_enabled=_flag(get("BIRD_API_ENABLED"), False),
+            api_key_pepper=get("BIRD_API_KEY_PEPPER"),
+            api_rate_per_min=_num(get("BIRD_API_RATE_PER_MIN"), 20, int, 1),
+            api_concurrency=_num(get("BIRD_API_CONCURRENCY"), 2, int, 1),
+            api_test_key_hashes=tuple(h.strip().lower() for h in (get("BIRD_API_TEST_KEY_HASHES") or "").split(",")
+                                      if h.strip()),  # fmt: skip
             launch_at=_launch(get("BIRD_LAUNCH_AT")),
             launch_hide_at=_launch(get("BIRD_LAUNCH_HIDE_AT") or DEFAULT_LAUNCH_HIDE),
             image_ttl=_num(get("BIRD_IMAGE_TTL"), 7 * 86400.0, float, 60.0),

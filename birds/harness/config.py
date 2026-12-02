@@ -22,6 +22,8 @@ class Config:
     max_calls_per_step: int = 3
     max_result_chars: int = 6000  # per tool result
     max_context_chars: int = 24000  # all tool results of a run together
+    # Bird Documents API: {file name: "3-5,9"}, the page window read_file returns for that file (None: whole files)
+    read_pages: dict | None = None
     max_tokens: int = 1024  # per generation
     think_chars: int = 12000  # reasoning longer than this with no answer yet is cut; the step is redone without it
     timeout_s: float = 180.0  # wall clock for the whole run
@@ -90,6 +92,12 @@ class Config:
     # markets (birds/harness/tools/opendata/finance.py): shares and indices need a licensed feed with display rights
     twelvedata_api_key: str | None = field(default=None, repr=False)  # BIRD_TWELVEDATA_API_KEY
     coingecko_api_key: str | None = field(default=None, repr=False)  # BIRD_COINGECKO_API_KEY (optional Demo key)
+
+
+# The Bird Documents API's profile (birds/web/api_docs.py): read_file only (plus the vision reading and the data hook
+# the web backend runs before the model), and more room per result and per run so a page window of a long document
+# fits whole. Measured offline with scripts/doc_bench.py (docs/measures/api-documents.md); to be confirmed live.
+DOCUMENTS_PROFILE = {"allowed_tools": ("read_file",), "max_result_chars": 12000, "max_context_chars": 32000}
 
 
 @dataclass

@@ -1,0 +1,108 @@
+{
+ "rows": [
+  {
+   "id": "facture-extract",
+   "task": "extract",
+   "status": 200,
+   "coverage": 1.0,
+   "usage": {
+    "input_tokens": 887,
+    "output_tokens": 124
+   },
+   "credits": 2,
+   "level": "colibri",
+   "exact": 1.0,
+   "verified": 1.0,
+   "valid": true,
+   "repaired": false,
+   "unverified": [],
+   "missing": [
+    "/date_echeance"
+   ]
+  },
+  {
+   "id": "facture-extract-invente",
+   "task": "extract",
+   "status": 200,
+   "coverage": 1.0,
+   "usage": {
+    "input_tokens": 887,
+    "output_tokens": 140
+   },
+   "credits": 2,
+   "level": "colibri",
+   "exact": 0.75,
+   "verified": 0.5,
+   "valid": true,
+   "repaired": false,
+   "unverified": [
+    "/iban",
+    "/date_echeance"
+   ],
+   "missing": [
+    "/iban",
+    "/date_echeance"
+   ]
+  },
+  {
+   "id": "facture-extract-repare",
+   "task": "extract",
+   "status": 200,
+   "coverage": 1.0,
+   "usage": {
+    "input_tokens": 1370,
+    "output_tokens": 98
+   },
+   "credits": 2,
+   "level": "colibri",
+   "exact": 0.75,
+   "verified": 1.0,
+   "valid": true,
+   "repaired": true,
+   "unverified": [],
+   "missing": [
+    "/iban",
+    "/date_echeance"
+   ]
+  },
+  {
+   "id": "contrat-ask-long",
+   "task": "ask",
+   "status": 200,
+   "coverage": 1.0,
+   "usage": {
+    "input_tokens": 2934,
+    "output_tokens": 55
+   },
+   "credits": 2,
+   "level": "colibri",
+   "found_ok": true,
+   "verified": 1.0
+  },
+  {
+   "id": "facture-summarize",
+   "task": "summarize",
+   "status": 200,
+   "coverage": 1.0,
+   "usage": {
+    "input_tokens": 760,
+    "output_tokens": 74
+   },
+   "credits": 2,
+   "level": "colibri",
+   "points_ok": true
+  }
+ ],
+ "totals": {
+  "profile": "after",
+  "cases": 5,
+  "answered": 5,
+  "exact_match": 0.833,
+  "valid_first": 2,
+  "repaired": 1,
+  "coverage": 1.0,
+  "ask_found_ok": 1,
+  "credits": 10,
+  "mode": "scripted"
+ }
+}

@@ -32,6 +32,7 @@ import { mountFootprintPage, recordFootprint } from "./footprint.js";
 import { footprintNote, localOffered, localPanel } from "./local.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
 import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: only when linked to Bird local
+import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
 import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
 
@@ -1318,6 +1319,7 @@ export function renderSettings() {
     archivedPanel(),
     // « Mon ordinateur · bêta »: the folders Bird local may read (never on the hosted chat alone)
     foldersPanel({ onChange: () => hooks.onFolders?.() }),
+    apiKeysPanel(),
     toolsPanel(),
     h(
       "section",

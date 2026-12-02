@@ -779,7 +779,8 @@ def test_static_payload_budget():
     # and the « source unavailable » and « other towns » cards (tooldown.js, places alternatives: +4.2 kB raw)
     # and Bird AI Studio (studio*.js/.css, studio-i18n.js: the page and its editor loaded on first visit, the composer's
     # agent chip with the app: +105 kB raw, 02/12/2026)
-    assert total < 2_331_607, f"static payload is {total} bytes"  # measured 2328107 (02/12/2026)
+    # and « Clés API » in Réglages (the Bird API beta: api-keys*.js/.css, +25 kB raw, the stylesheet loaded on first draw)
+    assert total < 2_358_608, f"static payload is {total} bytes"  # measured 2355108 (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

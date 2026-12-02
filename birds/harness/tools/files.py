@@ -31,18 +31,56 @@ def _need(module: str, package: str):
         raise ToolError(f"this file type needs the '{package}' package, which is not installed") from None
 
 
-SCANNED_CHARS = 40  # a PDF page with less extractable text than this is treated as a scanned image
+SCANNED_CHARS = 40  # a PDF page with less extractable text than this, and an image on it, is a scanned image
 
 
-def pdf_pages(p: Path) -> list[str]:
-    """The text layer of each page ('' for a scanned page)."""
+class PageText(str):
+    """The text layer of a PDF page, with whether the page draws an image (``has_image``)."""
+
+    has_image: bool = True
+
+
+def _has_image(page) -> bool:
+    """The page draws an image XObject (or a form, which may hold one): a short text layer may then be a scan."""
+    try:
+        xobjects = page.get("/Resources", {}).get_object().get("/XObject")
+        if xobjects is None:
+            return False
+        for ref in xobjects.get_object().values():
+            sub = ref.get_object().get("/Subtype")
+            if sub in ("/Image", "/Form"):
+                return True
+        return False
+    except Exception:  # noqa: BLE001 - when in doubt, the page may be a scan
+        return True
+
+
+def pdf_pages(p: Path, *, max_pages: int | None = None, deadline: float | None = None) -> list[str]:
+    """The text layer of each page ('' for a scanned page), as ``PageText`` (``has_image``). ``max_pages`` /
+    ``deadline`` (time.monotonic()): ValueError beyond them (a crafted PDF must not hold a worker for minutes)."""
     reader = _need("pypdf", "pypdf").PdfReader(str(p))
-    return [(page.extract_text() or "").strip() for page in reader.pages]
+    pages = reader.pages
+    if max_pages is not None and len(pages) > max_pages:
+        raise ValueError(f"more than {max_pages} pages")
+    out = []
+    for page in pages:
+        if deadline is not None and time.monotonic() > deadline:
+            raise ValueError("the PDF takes too long to read")
+        t = PageText((page.extract_text() or "").strip())
+        t.has_image = _has_image(page) if len(t) < SCANNED_CHARS else True
+        out.append(t)
+    return out
+
+
+def is_text_page(text: str) -> bool:
+    """A page read from its text layer: enough text, or a short text with no image on the page (a short invoice
+    page, a cover). Otherwise it is a scan, read as an image."""
+    return bool(text) and (len(text) >= SCANNED_CHARS or not getattr(text, "has_image", True))
 
 
 def pdf_scanned(pages: list[str]) -> list[int]:
     """1-based numbers of the pages that carry (almost) no text: scans or photos to be read as images."""
-    return [i for i, t in enumerate(pages, 1) if len(t) < SCANNED_CHARS]
+    return [i for i, t in enumerate(pages, 1) if not is_text_page(t)]
 
 
 def pdf_sidecar(p: Path) -> Path:
@@ -114,7 +152,7 @@ def _pdf(p: Path, cap: int | None = None) -> str:
     read = json.loads(side.read_text(encoding="utf-8")) if side.is_file() else {}
     parts, unknown = [], []
     for i, text in enumerate(pages, 1):
-        if len(text) >= SCANNED_CHARS:
+        if is_text_page(text):
             parts.append(f"[page {i}]\n{text}")
         elif read.get(str(i)):
             parts.append(f"[page {i}, scanned, read as an image]\n{read[str(i)].strip()}")
@@ -182,6 +220,70 @@ def _pptx(p: Path, cap: int | None = None) -> str:
 
 READERS = {".pdf": _pdf, ".docx": _docx, ".xlsx": _xlsx, ".pptx": _pptx}
 
+# Page windows (Bird Documents API, docs/API.md): ``pages="3-5,9"`` keeps those PDF pages, pptx slides or xlsx sheets
+# (by their order) and ends with a marker saying what was read and where to go on, so a long document is read in
+# windows and never silently cut. The labels are the readers' own ([page i], [slide i], [sheet X]).
+_LABEL = re.compile(r"^\[(?:(page|slide) (\d+)(?:[,:][^\]\n]*)?|sheet ([^\]\n]+))\]", re.M)
+PAGES_SPEC = re.compile(r"^\s*\d{1,4}(?:\s*-\s*\d{1,4})?(?:\s*,\s*\d{1,4}(?:\s*-\s*\d{1,4})?){0,49}\s*$")
+
+
+def parse_pages(spec: str, total: int | None = None) -> list[int]:
+    """``"3-5,9"`` -> [3, 4, 5, 9] (1-based, sorted, within ``total`` when given). Raises ValueError when invalid."""
+    if not isinstance(spec, str) or not PAGES_SPEC.match(spec):
+        raise ValueError("pages must look like 1-5,9")
+    out: set[int] = set()
+    for part in spec.split(","):
+        a, _, b = part.strip().partition("-")
+        lo, hi = int(a), int(b or a)
+        if lo < 1 or hi < lo:
+            raise ValueError("pages must look like 1-5,9")
+        out.update(range(lo, min(hi, total or hi, lo + 2000) + 1))
+    return sorted(n for n in out if total is None or n <= total)
+
+
+def page_spans(numbers) -> str:
+    """[3, 4, 5, 9] -> "3-5,9"."""
+    out, run = [], []
+    for n in sorted(set(numbers)):
+        if run and n == run[-1] + 1:
+            run.append(n)
+            continue
+        if run:
+            out.append(f"{run[0]}-{run[-1]}" if len(run) > 1 else str(run[0]))
+        run = [n]
+    if run:
+        out.append(f"{run[0]}-{run[-1]}" if len(run) > 1 else str(run[0]))
+    return ",".join(out)
+
+
+def segments(text: str) -> tuple[str, list[tuple[int, str, str]]]:
+    """(text before the first label, [(number, label line, segment text)]): pages, slides, or sheets by order."""
+    marks = list(_LABEL.finditer(text))
+    if not marks:
+        return text, []
+    out = []
+    for k, m in enumerate(marks):
+        end = marks[k + 1].start() if k + 1 < len(marks) else len(text)
+        number = int(m.group(2)) if m.group(2) else k + 1
+        out.append((number, m.group(0), text[m.start() : end].rstrip()))
+    return text[: marks[0].start()], out
+
+
+def window(text: str, spec: str) -> str:
+    """Only the asked pages (slides, sheets) of a reader's text, then the marker
+    ``[pages lues : 3-5 sur 14 ; suite : pages="6-8"]``."""
+    head, parts = segments(text)
+    if not parts:
+        return text
+    total = max(n for n, _, _ in parts)
+    want = parse_pages(spec, total)
+    kept = [seg for n, _, seg in parts if n in want]
+    note = head.strip() if head.strip().startswith("Note:") else ""
+    rest = [n for n, _, _ in parts if n > (want[-1] if want else 0)]
+    nxt = f' ; suite : pages="{page_spans(rest[: max(1, len(want))])}"' if rest else ""
+    marker = f"[pages lues : {page_spans(want) or '-'} sur {total}{nxt}]"
+    return "\n\n".join(([note] if note else []) + kept + [marker])
+
 
 def _attached(ctx, asked: str) -> Path | None:
     """The workspace file the model meant: same name, wherever it said it was. Live 28/11/2026, « Traduis ce mail en
@@ -242,6 +344,13 @@ def read_file(args: dict, ctx) -> str:
             raise
         except Exception as e:
             raise ToolError(f"could not read this {suffix} file ({type(e).__name__})") from e
+        # a page window, asked by the caller of the API for this file (Config.read_pages) or in the arguments
+        spec = args.get("pages") or (getattr(ctx.config, "read_pages", None) or {}).get(p.name)
+        if spec and suffix in (".pdf", ".pptx", ".xlsx"):
+            try:
+                text = window(text, str(spec))
+            except ValueError as e:
+                raise ToolError(str(e)) from None
     elif suffix in TEXT_SUFFIXES or not suffix:
         text = p.read_bytes().decode("utf-8", errors="replace")
     else:
