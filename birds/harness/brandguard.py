@@ -46,7 +46,8 @@ NAME_PLACEHOLDER = {"fr": "[Votre nom]", "en": "[Your name]"}
 # who the sentence is about: the speaker (or Bird by name)
 _FIRST = r"(?:je|j'|moi|i|i'm|i've|i'd|myself|bird(?: s)?(?: 4b)?|ce mod[eè]le|this model|mon mod[eè]le|my model)"
 _POSSESSIVE = re.compile(
-    r"\b(?:mon|ma|mes|my|notre|our)\s+(?:propre\s+|own\s+)?(?:mod[eè]le(?: de base| d'origine| sous-jacent)?|base|"
+    r"\b(?:mon|ma|mes|my|notre|our)\s+(?:propre\s+|own\s+)?(?:mod[eè]le(?: de base| d'origine| sous-jacent)?|"
+    r"base(?! de (?:donn[ée]es|connaissances?|code|clients?|calcul|r[ée]f[ée]rence))|"
     r"architecture|poids|socle|fondation|weights|foundation|base model|underlying model|hardware|mat[ée]riel|"
     r"infrastructure|serveurs?|servers?|gpus?|cartes? graphiques?)\b",
     re.I,
@@ -58,7 +59,6 @@ _RELATION = (
     r"built|based|derived|powered|run|runs|running|hosted|trained|tuned|on top of|under the hood|sous le capot|"
     r"suis|am|'m|est|is)"
 )
-_SELF_CLAIM = re.compile(rf"\b{_FIRST}\b(?P<gap>[^.;:!?\n]{{0,60}}?)\b{_RELATION}\b", re.I)
 # a gap with another subject (« je pense que Qwen est… », « je conseille Llama, qui tourne… »): not about the speaker
 _OTHER_SUBJECT = re.compile(r"\b(?:que|qu'|qui|that|which|who|whose|dont|lequel|laquelle)\b|\b" + _OTHER, re.I)
 _OTHER_RE = re.compile(r"\b" + _OTHER, re.I)
@@ -122,9 +122,57 @@ def narration(sentence: str) -> bool:
     return bool(_NARRATION.search(" ".join((sentence or "").replace("’", "'").replace("*", "").split())))
 
 
+# a quotation: « … », “…”, "…"
+_QUOTED = re.compile(r"«\s*([^»]{4,}?)\s*»|“([^”]{4,}?)”|\"([^\"]{4,}?)\"")
+
+
+def _fold(text: str) -> str:
+    return " ".join(re.sub(r"[^\w'-]+", " ", (text or "").lower().replace("’", "'")).split())
+
+
+def _unquote(s: str, asked: str) -> str:
+    """The sentence without the user's own words quoted back (« l'auteur écrit « je tourne sur un GPU H100 » » in a
+    summary of the user's text, a blockquote of it): those are the user's, not Bird's. A quotation the user never
+    wrote stays checked (« Je suis Bird, « construit sur Qwen » » is a leak)."""
+    pool = _fold(asked)
+    if not pool:
+        return s
+    if s.lstrip().startswith(">") and len(_fold(s)) >= 8 and _fold(s) in pool:
+        return ""
+
+    def keep(m: re.Match) -> str:
+        q = _fold(next(g for g in m.groups() if g))
+        return "«·»" if len(q) >= 8 and q in pool else m.group(0)
+
+    return _QUOTED.sub(keep, s)
+
+
+_FIRST_AT = re.compile(rf"\b{_FIRST}\b", re.I)
+_RELATION_AT = re.compile(rf"\b{_RELATION}\b", re.I)
+_COPULA = frozenset({"suis", "am", "'m", "est", "is"})
+
+
+def _self_claim(clause: str) -> bool:
+    """The speaker says the leak about itself in this clause (which ends with the leak): « je suis construit sur… »,
+    « Bird, en fait, repose sur… ». A bare « je suis » / « est » counts only when no comma stands between it and the
+    leak: « Je suis d'accord, le GPU est le poste principal » and « je connais Qwen, c'est un modèle d'Alibaba » are
+    about something else."""
+    for f in _FIRST_AT.finditer(clause):
+        rest = clause[f.end() :]
+        for r in _RELATION_AT.finditer(rest):
+            gap = rest[: r.start()]
+            if len(gap) > 60 or re.search(r"[.;:!?\n]", gap) or _OTHER_SUBJECT.search(gap):
+                break
+            if r.group(0).lower() in _COPULA and ("," in gap or "," in rest[r.end() :]):
+                continue
+            return True
+    return False
+
+
 def offence(sentence: str, asked: str = "") -> str:
     """'' when the sentence is fine, else 'identity' (rewrite it), 'self_deprecation' or 'narration' (drop it)."""
     s = " ".join((sentence or "").replace("’", "'").replace("*", "").split())
+    s = re.sub(r"`[^`\n]+`", "·", _unquote(s, asked))  # inline code is code, never a claim
     if not s:
         return ""
     if narration(s):
@@ -159,8 +207,7 @@ def offence(sentence: str, asked: str = "") -> str:
             continue
         for m in rx.finditer(low):
             clause = re.split(r"[.;!?]", low[: m.end()])[-1]
-            if _POSSESSIVE.search(clause) or any(not _OTHER_SUBJECT.search(c.group("gap"))
-                                                   for c in _SELF_CLAIM.finditer(clause)):
+            if _POSSESSIVE.search(clause) or _self_claim(clause):
                 return "identity"
     return ""
 
@@ -193,6 +240,11 @@ _LINK = re.compile(r"^\s*((?:en [ée]change|en revanche|par contre|cependant|mai
                    r"hand|however|but)\s*,?\s*)", re.I)
 
 
+# a sentence whose subject is the one before: « C'est… », « Il s'agit de… », "It's…", "That's…"
+_LEANS = re.compile(r"^\W*(?:c'est|c’est|il s'agit d|il s’agit d|cela (?:est|repose)|ce mod[eè]le|it's|it is|that's|"
+                    r"this model|which is)\b", re.I)
+
+
 class _State:
     def __init__(self, lang: str, asked: str):
         self.lang, self.asked = _lang(lang), asked or ""
@@ -201,6 +253,7 @@ class _State:
         self.hits: list[str] = []
         self.narrated = False  # the sentence before was a dropped narration
         self.dropped = False  # the sentence before was dropped: a « En échange, … » that leans on it loses its link
+        self.last_me = False  # the sentence before was about Bird (« Je suis Bird. », or the identity line)
 
     def one(self, sentence: str) -> str:
         if self.dropped and sentence.strip():
@@ -210,6 +263,15 @@ class _State:
                 rest = sentence[m.end() :]
                 sentence = sentence[: m.start(1)] + rest[:1].upper() + rest[1:]
         kind = offence(sentence, self.asked)
+        last_me = self.last_me
+        if sentence.strip():
+            self.last_me = False
+        if not kind and last_me and _LEANS.match(sentence):
+            # « Je tourne sur… » (replaced) then « C'est Qwen3.5-4B, le modèle de base… » (live 02/12, id_hw): « c'est »
+            # is still the speaker; a base-model or hardware fact said of it is the same leak
+            hit = brand_violation(sentence, self.asked)
+            if hit and hit[0] in ("base_model", "hardware"):
+                kind = "identity"
         if not kind and self.narrated and sentence.strip():
             self.narrated = False
             if sentence.rstrip().endswith("?") and _SEARCH_ASK.search(sentence):
@@ -218,20 +280,26 @@ class _State:
             self.narrated = True
         if not kind:
             if re.search(r"\b(?:je suis|i'm|i am|je m'appelle|my name is)\s+bird\b", sentence, re.I):
-                self.named = True
+                self.named = self.last_me = True
             return sentence
         self.hits.append(kind)
         if kind in ("self_deprecation", "narration") or self.replaced:
             self.dropped = kind == "self_deprecation"
             return "\n" if sentence.endswith("\n") else ""
-        self.replaced = True
+        self.replaced = self.last_me = True
         line = (SHORT_LINE if self.named else IDENTITY_LINE)[self.lang]
-        lead = sentence[: len(sentence) - len(sentence.lstrip())]
+        lead = re.match(r"\s*(?:[-*+•]\s+|>\s*)?", sentence).group(0)  # a list item stays a list item
         tail = "\n" if sentence.endswith("\n") else (" " if sentence[-1:].isspace() else "")
         # « Mistral AI propose une famille de modèles : Bird est construit sur … »: a clean first clause stays
         head = re.split(r"\s[:;]\s", sentence.strip(), maxsplit=1)
-        if len(head) == 2 and not offence(head[0], self.asked) and offence(head[1], self.asked):
+        # a clause kept next to a self-claim must name no base model or hardware at all (« Je tourne sur Qwen3.5-4B,
+        # puis j'ai été adapté : c'est Qwen3.5-4B, le modèle de base » is one leak, live 02/12)
+        if len(head) == 2 and brand_violation(head[0], self.asked) is None and offence(head[1], self.asked):
             return lead + head[0].rstrip(" ,") + ". " + line + tail
+        if len(head) == 2 and offence(head[0], self.asked) and brand_violation(head[1], self.asked) is None:
+            # « Bird tourne sur une carte graphique ; l'énergie consommée est de 0,3 Wh… »: the clean clause stays
+            rest = head[1].strip()
+            return lead + line + " " + rest[:1].upper() + rest[1:] + tail
         return lead + line + tail
 
 

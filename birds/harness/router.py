@@ -604,6 +604,11 @@ def _repeat_check(call: Call, text: str, prev: dict | None, context: str, lang: 
     has = followup.cue(call.tool, text)
     if has is None or has:
         return "", call
+    c = followup._CTX.search(context or "")
+    if c and c.group("tool") == call.tool and followup.MORE.match(" ".join((text or "").split())):
+        return "", call  # « encore », « d'autres ? » after the same module (its arguments read or not by ``previous``)
+    if same and _reread(call, prev, text):
+        return "", call  # « encore », « d'autres ? »; « et des italiens ? », « et l'inverse ? », « et chez Danone ? »
     from birds.harness import intents
 
     if any(i.tool == call.tool for i in intents.detect(text, False, lang)):
@@ -611,6 +616,23 @@ def _repeat_check(call: Call, text: str, prev: dict | None, context: str, lang: 
     if same or only_context:
         return "repeat of the previous turn's module without a follow-up", call
     return "after another module, none of this module's words", call
+
+
+def _reread(call: Call, prev: dict, text: str) -> bool:
+    """The model read the reply as a follow-up of the same module and changed its arguments from the user's words:
+    every changed value comes from these words or is one of the previous turn's (« et l'inverse ? » swaps the
+    currencies), and at least one changed. A copy of the previous call is no re-reading (« et pour la réunion ? »)."""
+    old = prev.get("args") or {}
+
+    def flat(v) -> str:
+        return " ".join(map(str, v)) if isinstance(v, list | tuple) else str(v)
+
+    changed = {k: v for k, v in call.args.items() if v not in (None, "", []) and old.get(k) != v}
+    if not changed:
+        return False
+    olds = " ".join(flat(v) for v in old.values())
+    return all(grounded(flat(v), text, olds) if not isinstance(v, int | float) else flat(v) in _digits(text) or
+               any(v == o for o in old.values()) for v in changed.values())  # fmt: skip
 
 
 def _office_subject(args: dict, text: str, dropped: list, context: str = "") -> dict:

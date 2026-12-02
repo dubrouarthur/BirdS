@@ -127,3 +127,33 @@ def test_canvas_edit_guard():
                  "also mention the city subsidies", "can you add a section on prices?",
                  "développe un peu plus la partie sur le prix"):  # fmt: skip
         assert _canvas(keep) == "", keep
+
+
+IMG = 'contexte : images {"subject": "chats"} | demande : montre des chats'
+PLACES = 'contexte : find_places {"query": "restaurant", "near": "Paris 11"} | demande : restaurants Paris 11'
+
+
+@pytest.mark.parametrize("text,context,call", [
+    # adversarial review (02/12): real follow-ups the repeat check vetoed (no module word, but the model re-read
+    # the slots from the user's words, or asked for more of the same)
+    ("et la semaine prochaine ?", WX, {"tool": "get_weather", "args": {"place": "Lyon", "day": "semaine prochaine"}}),
+    ("et l'inverse ?", FX, {"tool": "convert_currency", "args": {"from": "EUR", "to": "USD", "amount": 100}}),
+    ("et des italiens ?", PLACES, {"tool": "find_places", "args": {"query": "restaurant italien", "near": "Paris 11"}}),
+    ("des végétariens ?", PLACES,
+     {"tool": "find_places", "args": {"query": "restaurant végétarien", "near": "Paris 11"}}),
+    ("et chez Danone ?", CO, {"tool": "find_company", "args": {"name": "Danone"}}),
+    ("encore", IMG, {"tool": "images", "args": {"subject": "chats"}}),
+    ("d'autres ?", IMG, {"tool": "images", "args": {"subject": "chats"}}),
+])  # fmt: skip
+def test_real_followups_reread_by_the_model(text, context, call):
+    _d, tools, vetoed = _tools({"modules": [call]}, text, context)
+    assert tools == [call["tool"]] and vetoed == []
+
+
+def test_a_changed_argument_must_come_from_the_words():
+    # unrelated reply, the model invents a new day: still a repeat
+    call = {"tool": "get_weather", "args": {"place": "Lyon", "day": "samedi"}}
+    _d, tools, vetoed = _tools({"modules": [call]}, "la courbe d'apprentissage d'Excel est raide", WX)
+    assert tools == [] and vetoed == ["get_weather"]
+    _d, tools, _v = _tools({"modules": [{"tool": "images", "args": {"subject": "chats"}}]}, "encore", FX)
+    assert tools == []  # « encore » after a rate: no pictures

@@ -177,6 +177,14 @@ _CUES = {
              r"\d{1,2}\s*h|am|pm",
     "images": r"images?|photos?|pictures?|illustrations?|visuels?|montre|show",
 }
+# « encore », « d'autres ? », "more", "another one": the same module again, whatever it is (a reply made of these words
+# alone, after a module, asks for more of it)
+MORE = re.compile(
+    r"^\W*(?:(?:et|and|ok|okay)\W+)?(?:encore(?:\s+(?:une?|des|plus))?|d'autres|une?\s+autre|plus|more|another(?:\s+one)?|"
+    r"other\s+ones|again|one\s+more|la\s+suite|suivante?s?|next)(?:\s+(?:svp|stp|please|s'il\s+te\s+pla[iî]t|"
+    r"s'il\s+vous\s+pla[iî]t))?\W*$",
+    re.I,
+)
 _CUE_RE = {k: re.compile(r"(?<![\w'])(?:" + v + r")(?![\w])", re.I) for k, v in _CUES.items()}
 _ISO = re.compile(r"\b[A-Z]{3}\b")
 

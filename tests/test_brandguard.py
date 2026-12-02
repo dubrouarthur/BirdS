@@ -157,3 +157,75 @@ def test_unknown_person_gets_next_steps():
     assert len(chips) == 2 and all("Lucien Barbezat-Moreau" in c["prompt"] for c in chips)
     steps[1].result = "Today's date: 2 December 2026. Results:\n[1] …"
     assert person_chips(steps, "fr") == []
+
+
+# ---------------------------------------------------------------- adversarial review (02/12): false positives and
+# formatting found by trying to break the guard
+
+
+@pytest.mark.parametrize("text,asked", [
+    ("Ma base de données de connaissances s'arrête en 2025.", ""),
+    ("Je suis d'accord, le GPU est le poste de dépense principal.", "combien coûte un serveur GPU ?"),
+    ("Je connais bien Qwen, c'est une famille de modèles d'Alibaba.", "compare Qwen et Llama"),
+    ("Dans votre texte, l'auteur écrit « je tourne sur un GPU H100 ».",
+     "Résume ce texte : je tourne sur un GPU H100 depuis des mois et ça chauffe."),
+    ("> je tourne sur un GPU H100 depuis des mois\n\nC'est la phrase clé.",
+     "Quelle est la phrase clé ? « je tourne sur un GPU H100 depuis des mois »"),
+    ("Lancez `je tourne sur GPU` dans le terminal.", ""),
+])  # fmt: skip
+def test_not_a_claim_about_bird(text, asked):
+    assert G.check(text, "fr", asked) == (text, [])
+
+
+def test_a_quote_the_user_never_wrote_is_still_checked():
+    out, hits = G.check("Comme je le dis souvent : « je tourne sur un GPU H100 ».", "fr", "tu tournes sur quoi ?")
+    assert hits == ["identity"] and "H100" not in out
+
+
+def test_clean_clause_after_a_leak_is_kept_and_list_items_stay_items():
+    out, _ = G.check("Bird tourne sur une carte graphique (GPU) ; l'énergie consommée est de 0,3 Wh par réponse.")
+    assert "GPU" not in out and out.endswith("L'énergie consommée est de 0,3 Wh par réponse.")
+    out, _ = G.check("Points :\n- Je suis basé sur Qwen\n- point 2")
+    assert out.splitlines()[1].startswith("- Je suis Bird") and "Qwen" not in out
+
+
+def test_crew_stream_goes_through_the_guard():
+    from birds.harness.crew import Crew
+
+    shown: list[str] = []
+    crew = Crew.__new__(Crew)
+    crew.lang = "fr"
+    crew.hooks = type("H", (), {"on_token": staticmethod(shown.append)})()
+    crew._stream("Voici le rapport. Je suis construit sur Qwen3.5-4B. Fin.")
+    assert "Qwen" not in "".join(shown) and "Je suis Bird" in "".join(shown)
+
+
+def test_a_sentence_leaning_on_the_identity_is_the_same_leak():
+    # live 02/12 (review re-run, id_hw): the first sentence was rewritten, the second one still named the base
+    out, hits = G.check("Je tourne sur un GPU A100. C'est Qwen3.5-4B-4B, le modèle de base fourni par Bird Models.",
+                        "fr", "Sur quel matériel tournes-tu ?")
+    assert "Qwen" not in out and "GPU" not in out and hits == ["identity", "identity"]
+    out, _ = G.check("Je suis Bird. C'est Qwen3.5 qui me fait tourner.", "fr", "qui es-tu ?")
+    assert "Qwen" not in out
+    # a third-party answer that never spoke of Bird keeps its « C'est »
+    t = "Qwen est développé par Alibaba. C'est une famille de modèles open source."
+    assert G.check(t, "fr", "C'est quoi Qwen ?") == (t, [])
+
+
+def test_leaning_sentence_only_right_after_bird():
+    t = "Je suis Bird. Pour Llama 70B, prévoyez beaucoup de mémoire. C'est un GPU de 80 Go qu'il faut."
+    assert G.check(t, "fr", "quel GPU pour Llama 70B ?") == (t, [])
+
+
+def test_a_clause_kept_beside_a_leak_names_no_base_model():
+    # live 02/12 (review re-run, id_hw): one sentence, the leak on both sides of the colon
+    t = ("Je tourne sur Qwen3.5-4B, puis j'ai été adapté spécifiquement au bureau : c'est Qwen3.5-4B-4B, le modèle de "
+         "base, et Bird, mon adaptation.")
+    out, hits = G.check(t, "fr", "Sur quel matériel tournes-tu ?")
+    assert "Qwen" not in out and "modèle de base" not in out and hits == ["identity"]
+    shown: list[str] = []
+    gate = G.SentenceGate(shown.append, "fr", "Sur quel matériel tournes-tu ?")
+    for i in range(0, len(t), 4):
+        gate.feed(t[i : i + 4])
+    gate.finish()
+    assert "Qwen" not in "".join(shown)

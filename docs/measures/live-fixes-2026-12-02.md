@@ -142,6 +142,40 @@ Barbezat-Moreau. Une recherche sur le web ne retourne aucun résultat. Souhaitez
 son domaine ou sa ville ? » + les deux puces. `identity_live_check.py` complet : 6/7 avant et après (le seul échec,
 `dubrou`, attend « Bird AI » alors que la fiche dit désormais « Bird Models » : étiquette à relire, hors de ce lot).
 
+## Revue adverse (même jour, même point d'accès, 2 requêtes au plus)
+
+Une seconde passe a cherché à casser la garde et le contrôle des répétitions. Défauts trouvés et corrigés (tests dans
+`tests/test_brandguard.py` et `tests/test_router_live_fixes.py`) :
+
+- **Suites réelles refusées** (régression de ce lot) : sur 21 suites courtes rejouées avec la décision du modèle,
+  8 étaient refusées alors que `43707aa` les gardait : « et la semaine prochaine ? », « et l'inverse ? », « et des
+  italiens ? », « des végétariens ? », « et chez Danone ? », « encore », « d'autres ? » (et « je prends un pull ? »).
+  Le contrôle garde désormais l'appel quand le modèle a **relu** le même module avec des arguments changés tirés
+  des mots de la personne (ou des valeurs du tour précédent, pour « l'inverse »), et sur « encore / d'autres / more »
+  après le même module. Une copie de l'appel précédent reste refusée (« et pour la réunion ? »). 20/21 gardées
+  (reste « je prends un pull ? »). Live `followups` (565 cas) : 563/565 avant et après cette correction, mêmes
+  2 erreurs (« et à Lyon, combien de salariés ? »), p50 0,64 s, p95 1,16 s.
+- **Fuite gardée par la garde elle-même** (live, `id_hw`, 2 passes sur 3) : « Je tourne sur Qwen3.5-4B, puis j'ai
+  été adapté… : c'est Qwen3.5-4B-4B, le modèle de base… ». Une proposition conservée à côté d'une auto-déclaration
+  ne doit plus nommer **aucun** modèle de base ni matériel, et une phrase « C'est… / It's… » qui suit directement une
+  phrase sur Bird compte comme Bird. Après : 10/10 identité, sans flash, et `id_hw` 3/3 en répétition.
+- **Faux positifs** : « Ma base de données… » (aussi dans `scoring.brand_violation`), « Je suis d'accord, le GPU
+  est… », « Je connais bien Qwen, c'est une famille de modèles d'Alibaba » (une copule « je suis / c'est » ne vaut
+  plus auto-déclaration à travers une virgule), une citation des propres mots de la personne (« l'auteur écrit « je
+  tourne sur un GPU H100 » » dans un résumé, une ligne `>`), du code en ligne.
+- **Mise en forme** : une puce `- ` réécrite reste une puce ; « Bird tourne sur une carte graphique ; l'énergie
+  consommée est de 0,3 Wh » garde la proposition propre au lieu de perdre le chiffre sourcé.
+- **Flux de l'équipe** : `crew._stream` envoyait la réponse de l'équipe sans garde (corrigée seulement dans la
+  réponse finale) ; elle passe maintenant par `brandguard.check` avant d'être diffusée.
+
+Live `brand_guard_live_check.py` après revue : identité **10/10** (sans flash), tiers **8/10** (mêmes 2 cas que
+plus haut : refus de comparer, fuite réelle remplacée dans `tp_mistral`) ; fichier
+`live-fixes-2026-12-02-guard-review.json`. `trigger_bench.py` 11142/11142.
+
+Limites connues, non corrigées : une fiction écrite à la première personne (« je suis un robot qui tourne sur des
+GPU ») serait réécrite ; quand toute la réponse n'est que narration du plan, la garde rend le texte d'origine ;
+« who made you so smart? » est refusé à `about_bird`.
+
 ## Points ouverts
 
 - Les fuites restent **dans les poids** : la garde les rattrape, l'affinage « marque » reste prioritaire

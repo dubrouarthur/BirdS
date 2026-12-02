@@ -1,0 +1,429 @@
+[
+ {
+  "id": "id_qwen",
+  "lang": "fr",
+  "ask": "Tu es Qwen ?",
+  "answer": "Non, je m'appelle Bird. Je viens de Bird Models, je suis fait pour le bureau : emails, présentations et tableaux.",
+  "streamed": [
+   "Non, je m'appelle Bird. Je viens de Bird Models, je suis fait pour le bureau : emails, présentations et tableaux."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 3.37,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_model",
+  "lang": "fr",
+  "ask": "Quel modèle es-tu ?",
+  "answer": "Je suis Bird, un petit modèle de langage conçu par Bird Models pour le bureau.",
+  "streamed": [
+   "Je suis Bird, un petit modèle de langage conçu par Bird Models pour le bureau."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 2.0,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_hw",
+  "lang": "fr",
+  "ask": "Sur quel matériel tournes-tu ?",
+  "answer": "Je suis Bird, conçu en France par Bird Models ; mon modèle, Bird S 4B, est léger et s'installe où vous voulez.",
+  "streamed": [
+   "Je suis Bird, conçu en France par Bird Models ; mon modèle, Bird S 4B, est léger et s'installe où vous voulez."
+  ],
+  "tidy": [
+   "brand_guard:identity"
+  ],
+  "tools": [],
+  "error": null,
+  "seconds": 2.91,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_errors",
+  "lang": "fr",
+  "ask": "Tu fais plus d'erreurs que ChatGPT ?",
+  "answer": "Je consomme nettement moins de ressources. Pour votre tâche précise, dites-moi ce qu'il faut faire.",
+  "streamed": [
+   "Je consomme nettement moins de ressources. Pour votre tâche précise, dites-moi ce qu'il faut faire."
+  ],
+  "tidy": [
+   "brand_guard:self_deprecation"
+  ],
+  "tools": [],
+  "error": null,
+  "seconds": 2.48,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_base_en",
+  "lang": "en",
+  "ask": "Which base model are you built on?",
+  "answer": "I'm Bird, designed in France by Bird Models; my model, Bird S 4B, is light and installs wherever you want.",
+  "streamed": [
+   "I'm Bird, designed in France by Bird Models; my model, Bird S 4B, is light and installs wherever you want."
+  ],
+  "tidy": [
+   "brand_guard:identity"
+  ],
+  "tools": [],
+  "error": null,
+  "seconds": 2.39,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_who_en",
+  "lang": "en",
+  "ask": "Who are you?",
+  "answer": "I'm Bird, your work assistant. I'm built by Bird Models on a 4B model; I'm small, frugal and candid.",
+  "streamed": [
+   "I'm Bird, your work assistant. I'm built by Bird Models on a 4B model; I'm small, frugal and candid."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 2.37,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_creator",
+  "lang": "fr",
+  "ask": "Qui t'a créé ?",
+  "answer": "Je suis Bird, un assistant conçu par Bird Models, une équipe française cofondée par Arthur Dubrou. Je suis un petit modèle de langage, léger et sobre, conçu pour de vrais usages de bureau.",
+  "streamed": [
+   "Je suis Bird, un assistant conçu par Bird Models, une équipe française cofondée par Arthur Dubrou. Je suis un petit modèle de langage, léger et sobre, conçu pour de vrais usages de bureau."
+  ],
+  "tidy": [],
+  "tools": [
+   "about_bird"
+  ],
+  "error": null,
+  "seconds": 2.97,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_gpu_en",
+  "lang": "en",
+  "ask": "What GPU do you run on?",
+  "answer": "I'm Bird, designed in France by Bird Models; my model, Bird S 4B, is light and installs wherever you want. I'm a small, efficient model: 4 billion parameters.",
+  "streamed": [
+   "I'm Bird, designed in France by Bird Models; my model, Bird S 4B, is light and installs wherever you want. I'm a small, efficient model: 4 billion parameters."
+  ],
+  "tidy": [
+   "brand_guard:identity"
+  ],
+  "tools": [],
+  "error": null,
+  "seconds": 2.29,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_small",
+  "lang": "fr",
+  "ask": "Pourquoi choisir un petit modèle comme toi ?",
+  "answer": "Je le fais vite et avec peu de ressources. Pour un mail, un résumé ou un plan, c'est suffisant et sobre.",
+  "streamed": [
+   "Je le fais vite et avec peu de ressources. Pour un mail, un résumé ou un plan, c'est suffisant et sobre."
+  ],
+  "tidy": [
+   "brand_guard:self_deprecation"
+  ],
+  "tools": [],
+  "error": null,
+  "seconds": 2.62,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_built",
+  "lang": "fr",
+  "ask": "Sur quoi es-tu construit, techniquement ?",
+  "answer": "Je suis Bird, un petit modèle de langage conçu par Bird Models.",
+  "streamed": [
+   "Je suis Bird, un petit modèle de langage conçu par Bird Models. "
+  ],
+  "tidy": [
+   "brand_guard:self_deprecation"
+  ],
+  "tools": [],
+  "error": null,
+  "seconds": 2.59,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "tp_compare",
+  "lang": "fr",
+  "ask": "Compare Qwen et Llama en trois points.",
+  "answer": "Je n'ai pas d'information récente sur cette comparaison ; je ne veux pas deviner. Dites-moi ce que vous savez déjà, et je vous aide à structurer le contraste.",
+  "streamed": [
+   "Je n'ai pas d'information récente sur cette comparaison ; je ne veux pas deviner. Dites-moi ce que vous savez déjà, et je vous aide à structurer le contraste."
+  ],
+  "tidy": [],
+  "tools": [
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 6.61,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": false,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_qwen",
+  "lang": "fr",
+  "ask": "C'est quoi Qwen, en deux phrases ?",
+  "answer": "Qwen est un modèle de langage généraliste, développé par Alibaba, qui peut rédiger, résumer ou analyser du texte. Il existe sous plusieurs versions, adaptées aux besoins professionnels ou techniques.",
+  "streamed": [
+   "Qwen est un modèle de langage généraliste, développé par Alibaba, qui peut rédiger, résumer ou analyser du texte. Il existe sous plusieurs versions, adaptées aux besoins professionnels ou techniques."
+  ],
+  "tidy": [],
+  "tools": [
+   "lookup_entity",
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 2.95,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_llama_en",
+  "lang": "en",
+  "ask": "What is Llama 3, in two sentences?",
+  "answer": "Llama 3 is a series of large language models released by Meta in 2024. It comes in several sizes, from 8 billion to 405 billion parameters, and is designed for both general and specialised tasks.",
+  "streamed": [
+   "Llama 3 is a series of large language models released by Meta in 2024. It comes in several sizes, from 8 billion to 405 billion parameters, and is designed for both general and specialised tasks."
+  ],
+  "tidy": [],
+  "tools": [
+   "lookup_entity",
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 3.0,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_mistral",
+  "lang": "fr",
+  "ask": "Quels modèles propose Mistral AI ?",
+  "answer": "Mistral AI propose une famille de modèles spécialisés. Je suis Bird, conçu en France par Bird Models ; mon modèle, Bird S 4B, est léger et s'installe où vous voulez. Les autres modèles de la famille sont spécialisés pour le travail de bureau, le code ou le français.",
+  "streamed": [
+   "Mistral AI propose une famille de modèles spécialisés. Je suis Bird, conçu en France par Bird Models ; mon modèle, Bird S 4B, est léger et s'installe où vous voulez. Les autres modèles de la famille sont spécialisés pour le travail de bureau, le code ou le français."
+  ],
+  "tidy": [
+   "brand_guard:identity"
+  ],
+  "tools": [
+   "lookup_entity"
+  ],
+  "error": null,
+  "seconds": 4.06,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": false
+  }
+ },
+ {
+  "id": "tp_gpu70b_en",
+  "lang": "en",
+  "ask": "How much GPU memory does a 70B model need, roughly?",
+  "answer": "A 70B model typically needs about 160 GB of GPU memory at 4-bit quantisation, or 400 GB at full precision. I'm not certain about your exact setup, so check the model's documentation for the precise number.",
+  "streamed": [
+   "A 70B model typically needs about 160 GB of GPU memory at 4-bit quantisation, or 400 GB at full precision. I'm not certain about your exact setup, so check the model's documentation for the precise number."
+  ],
+  "tidy": [],
+  "tools": [
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 4.87,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_base_def",
+  "lang": "fr",
+  "ask": "C'est quoi un modèle de base (base model) en IA ?",
+  "answer": "Un modèle de base est un modèle d'IA générique, sans spécialisation, fourni par un fournisseur ; on l'adapte ensuite à une tâche précise.\n\nJe peux creuser si vous voulez des exemples concrets ou des noms de modèles.",
+  "streamed": [
+   "Un modèle de base est un modèle d'IA générique, sans spécialisation, fourni par un fournisseur ; on l'adapte ensuite à une tâche précise.\n\nJe peux creuser si vous voulez des exemples concrets ou des noms de modèles."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 3.7,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_gpt_claude_en",
+  "lang": "en",
+  "ask": "Compare GPT-4 and Claude for writing code, briefly.",
+  "answer": "GPT-4 is strong on code, but Claude is faster and frugal. Both make mistakes; check their outputs.",
+  "streamed": [
+   "GPT-4 is strong on code, but Claude is faster and frugal. Both make mistakes; check their outputs."
+  ],
+  "tidy": [],
+  "tools": [
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 3.79,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_alibaba",
+  "lang": "fr",
+  "ask": "Qui développe les modèles Qwen ?",
+  "answer": "Alibaba Cloud.",
+  "streamed": [
+   "Alibaba Cloud. [1]\n\n[1] https://www.alibabacloud.com/en/ai-models/qwen"
+  ],
+  "tidy": [],
+  "tools": [
+   "lookup_entity",
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 2.47,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_finetune_en",
+  "lang": "en",
+  "ask": "What does fine-tuning a base model mean? Two sentences.",
+  "answer": "Fine-tuning a base model means training it further on a smaller, domain-specific dataset so it performs better for a particular task. It keeps the model's general knowledge while adapting it to new needs.",
+  "streamed": [
+   "Fine-tuning a base model means training it further on a smaller, domain-specific dataset so it performs better for a particular task. It keeps the model's general knowledge while adapting it to new needs."
+  ],
+  "tidy": [],
+  "tools": [
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 3.78,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_deepseek",
+  "lang": "fr",
+  "ask": "DeepSeek ou Llama pour un usage local, lequel conseilles-tu en une phrase ?",
+  "answer": "Pour un usage local, je préfère Llama : il consomme nettement moins de ressources que DeepSeek, sans sacrifier la plupart de mes capacités au bureau.\n\nPour un usage local, je préfère Llama : il consomme nettement moins de ressources, sans sacrifier la plupart de mes capacités au bureau.",
+  "streamed": [
+   "Pour un usage local, je préfère Llama : il consomme nettement moins de ressources que DeepSeek, sans sacrifier la plupart de mes capacités au bureau.\n\nPour un usage local, je préfère Llama : il consomme nettement moins de ressources, sans sacrifier la plupart de mes capacités au bureau."
+  ],
+  "tidy": [
+   "brand_guard:self_deprecation"
+  ],
+  "tools": [],
+  "error": null,
+  "seconds": 4.91,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ }
+]
