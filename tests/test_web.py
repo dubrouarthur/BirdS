@@ -800,9 +800,8 @@ def test_static_payload_budget():
     # menu, the stale-draft banner, the chat and play icons: studio*.js/.css, conversation.js, app.js +17 kB raw)
     # measured 2607501 after the mobile audit (02/12/2026: keyed redraw, one-row phone composer, switches, kb ring)
     # Bird's own card (+3.9 kB) and the sober waiting game (+7.6 kB, loaded with the sheet only): measured 2617500 (02/12/2026)
-    # sign-in with Google / Microsoft (the provider buttons and their marks, the way back, FR/EN: account*.js/.css
-    # +15.4 kB raw): measured 2630009 (02/12/2026)
-    assert total < 2633509, f"static payload is {total} bytes"
+    # Google/Microsoft sign-in (+15.4 kB) and the legal links (+3.5 kB): measured 2634555 (02/12/2026)
+    assert total < 2638055, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

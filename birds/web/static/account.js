@@ -14,11 +14,13 @@ import {
   benefits,
   codeDigits,
   looksLikeEmail,
+  legalLinks,
   resendIn,
   signInError,
   signInReturn,
   signInWays,
   ssoHref,
+  slotParts,
   tierKey,
   usageRows,
   wallLine,
@@ -357,6 +359,23 @@ function focusField() {
   el?.focus({ preventScroll: where === "panel" });
 }
 
+/** « En continuant, vous acceptez les conditions d'utilisation et la politique de confidentialité de Bird », both
+ * links to the « À propos » site, in a new tab (the typed message and the code flow stay here). No site: nothing. */
+function legalLine() {
+  const links = legalLinks(state.health?.site_url, state.prefs.lang);
+  if (!links) return null;
+  const label = { terms: "account.legal.terms", privacy: "account.legal.privacy" };
+  return h(
+    "p",
+    { class: "acct-fine acct-legal" },
+    slotParts(t("account.legal")).map((part) =>
+      typeof part === "string"
+        ? part
+        : h("a", { href: links[part.slot], target: "_blank", rel: "noopener", text: t(label[part.slot]) }),
+    ),
+  );
+}
+
 function benefitList() {
   return h(
     "ul",
@@ -395,6 +414,7 @@ function wallCard(scope) {
     }),
     benefitList(),
     h("div", { class: "acct-slot", "data-where": "wall" }, signInBlock("wall")),
+    legalLine(),
     h("p", { class: "acct-kept", hidden: true, text: t("account.kept") }),
     h(
       "p",
@@ -610,6 +630,7 @@ function paintPanel() {
       h("p", { class: "acct-lead", text: t(sso ? "account.panel.lead.sso" : "account.panel.lead.anon") }),
       benefitList(),
       h("div", { class: "acct-slot", "data-where": "panel" }, signInBlock("panel")),
+      legalLine(),
       h("p", { class: "acct-fine", text: t(`account.fine${sso}`) }),
     ];
   } else if (panelView === "delete") {

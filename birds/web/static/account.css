@@ -224,6 +224,15 @@
   line-height: 1.45;
   color: var(--muted);
 }
+/* « En continuant, vous acceptez les conditions… » : the two links read as links, in the fine print's size */
+.acct-legal a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.acct-legal a:hover {
+  color: var(--ink);
+}
 
 /* the approach line under the message box */
 .acct-line {

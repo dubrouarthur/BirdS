@@ -33,6 +33,9 @@ export const ACCOUNT_STRINGS = {
     "account.later": "Ou revenez {when} : vos messages sans compte reviennent.",
     "account.fine":
       "Bird garde votre adresse e-mail et le compte de vos messages du jour, rien d'autre : ni adresse IP, ni conversation. Supprimez votre compte quand vous voulez.",
+    "account.legal": "En continuant, vous acceptez les {terms} et la {privacy} de Bird.",
+    "account.legal.terms": "conditions d'utilisation",
+    "account.legal.privacy": "politique de confidentialité",
     "account.welcome": "Bienvenue ! Votre compte est prêt.",
     "account.welcome.sent": "Bienvenue ! Votre message est parti.",
     "account.busy": "Un instant…",
@@ -128,6 +131,9 @@ export const ACCOUNT_STRINGS = {
     "account.later": "Or come back {when}: your messages without an account return.",
     "account.fine":
       "Bird keeps your email address and the count of your messages for the day, nothing else: no IP address, no conversation. Delete your account whenever you like.",
+    "account.legal": "By continuing, you accept Bird's {terms} and {privacy}.",
+    "account.legal.terms": "terms of use",
+    "account.legal.privacy": "privacy policy",
     "account.welcome": "Welcome! Your account is ready.",
     "account.welcome.sent": "Welcome! Your message is on its way.",
     "account.busy": "One moment…",

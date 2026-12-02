@@ -122,4 +122,26 @@ export function signInError(outcome) {
   if (outcome === "unverified") return "account.sso.err.unverified";
   if (outcome === "busy") return "account.err.busy";
   return "account.sso.err.down";
+
+// The legal pages of the « À propos » site (site/confidentialite.html, site/conditions.html and their English pages),
+// under the site's address that /api/health gives (`site_url`, "/a-propos/"). No site: no link.
+const LEGAL_PATHS = {
+  fr: { privacy: "confidentialite", terms: "conditions" },
+  en: { privacy: "en/privacy", terms: "en/terms" },
+};
+
+/** {privacy, terms}: the legal pages in the page's language, or null without the site (a same-origin path only). */
+export function legalLinks(siteUrl, lang) {
+  if (typeof siteUrl !== "string" || !siteUrl.startsWith("/") || siteUrl.startsWith("//")) return null;
+  const base = siteUrl.endsWith("/") ? siteUrl : `${siteUrl}/`;
+  const paths = LEGAL_PATHS[lang] || LEGAL_PATHS.fr;
+  return { privacy: base + paths.privacy, terms: base + paths.terms };
+}
+
+/** A sentence cut at its {slots}: plain strings, and {slot: name} where a link goes. */
+export function slotParts(text) {
+  return String(text)
+    .split(/(\{[a-z]+\})/)
+    .filter(Boolean)
+    .map((part) => (/^\{[a-z]+\}$/.test(part) ? { slot: part.slice(1, -1) } : part));
 }

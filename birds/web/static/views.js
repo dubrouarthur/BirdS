@@ -34,6 +34,7 @@ import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: 
 import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: only when linked to Bird local
 import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
 import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
+import { legalLinks } from "./account-data.js"; // the privacy policy and terms of use of the « À propos » site
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
 
 let hooks = {};
@@ -1383,6 +1384,24 @@ function importButton() {
 export function renderAbout() {
   const block = (title, ...children) =>
     h("section", { class: "panel" }, h("h3", { text: title }), ...children);
+  // the privacy policy and the terms of use, pages of the « À propos » site, in a new tab (no site: no block)
+  const legalBlock = () => {
+    const links = legalLinks(state.health?.site_url, state.prefs.lang);
+    if (!links) return null;
+    return block(
+      t("about.legal"),
+      h(
+        "ul",
+        { class: "data-list legal-list" },
+        [
+          ["about.legal.privacy", links.privacy],
+          ["about.legal.terms", links.terms],
+        ].map(([key, href]) =>
+          h("li", null, icon("file"), h("a", { href, target: "_blank", rel: "noopener", text: t(key) })),
+        ),
+      ),
+    );
+  };
   put(
     $("view-about-body"),
     h(
@@ -1477,6 +1496,7 @@ export function renderAbout() {
         ),
       ),
     ),
+    legalBlock(),
     block(
       t("ex.guard.title"),
       h("p", { text: t("ex.guard.p") }),

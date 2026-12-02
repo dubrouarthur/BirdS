@@ -546,8 +546,8 @@ point d'accès personnel n'ont toujours aucun plafond, et aucun mur.
   propriétaire), la demande d'accès (identifiant, date, message facultatif) et, par machine installée, le hash d'un
   jeton, une étiquette (système), la date et le dernier jour d'usage. Effacés avec le compte (sauf l'invitation par
   adresse, que le propriétaire retire par `bird_beta_revoke`).
-- À faire par le propriétaire : compléter la politique de confidentialité du site (`site/securite.html`,
-  `site/en/safety.html`) avec une phrase sur les comptes (non modifiées ici : d'autres chantiers éditent le site).
+- Politique de confidentialité publiée le 02/12/2026 (`site/confidentialite.html`, `site/en/privacy.html`, servies
+  sous `/a-propos/`) avec les conditions d'utilisation ; `tests/test_site_legal.py` y vérifie les durées de ce §.
 
 ### Réglages Supabase à faire par le propriétaire (tableau de bord)
 
