@@ -174,12 +174,10 @@ function storedConvs() {
 }
 
 // The hosted model's states the first screen also shows before any touch (so before all.css): /api/health of the
-// demo, rewritten. Before the opening, a paused model puts the launch card in the empty chat (launch.js, docs/LAUNCH.md);
-// paused without an opening, the status line says so; waking, its own line (the waking sheet brings waking.css).
+// demo, rewritten. Paused, the status line says so; waking, its own line (the waking sheet brings waking.css).
 const HEALTH = {
-  launch: (h, now) => ({ ...h, modes: { ...h.modes, demo: false, server: true }, default_mode: "server", model_state: "down", launch: { at: now + 7 * 86400, until: now + 6 * 86400, tz: "Europe/Paris" } }),
-  down: (h) => ({ ...h, modes: { ...h.modes, demo: false, server: true }, default_mode: "server", model_state: "down", launch: null }),
-  waking: (h, now) => ({ ...h, modes: { ...h.modes, demo: false, server: true }, default_mode: "server", model_state: "waking", waking_since: now - 20, launch: null }),
+  down: (h) => ({ ...h, modes: { ...h.modes, demo: false, server: true }, default_mode: "server", model_state: "down" }),
+  waking: (h, now) => ({ ...h, modes: { ...h.modes, demo: false, server: true }, default_mode: "server", model_state: "waking", waking_since: now - 20 }),
 };
 async function withHealth(ctx, name) {
   if (!name) return;
@@ -329,7 +327,7 @@ function snapshot() {
     let moving = false;
     for (let a = el; a && !moving; a = a.parentElement) moving = a.getAnimations().length > 0;
     if (moving) continue;
-    if (el.closest(".wk-secs, .wk-fill, .launch-count > *")) continue; // a clock that ticks: its text moves, not a rule
+    if (el.closest(".wk-secs, .wk-fill")) continue; // a clock that ticks: its text moves, not a rule
     const cs = getComputedStyle(el);
     const id = el.id || el.className?.baseVal || el.className || el.tagName;
     const r = el.getBoundingClientRect();
@@ -393,7 +391,7 @@ async function check(base) {
         });
         await ctx.close();
       }
-  // the hosted model's states, untouched (nothing asks for all.css before a touch): the launch card, a pause, waking
+  // the hosted model's states, untouched (nothing asks for all.css before a touch): a pause, waking
   for (const width of pick([WIDTHS[0], WIDTHS[4]], (w) => w.name))
     for (const scheme of pick(["light", "dark"], (x) => x))
       for (const health of pick(Object.keys(HEALTH), (x) => x)) {

@@ -802,8 +802,9 @@ def test_static_payload_budget():
     # all of 02/12/2026 (first screen, sign-in, legal, API console, passes, sync): measured 2935133
     # and personalization P0 (« Votre ton », « Pourquoi ? », the proposal row, the habits' counters in
     # personal-data.js, the recall cards recall.js, personal-ui.js loaded with Réglages, their strings and CSS:
-    # +72.6 kB raw, 02/12/2026), merged with Studio: measured 3056001
-    assert total < 3059501, f"static payload is {total} bytes"
+    # +72.6 kB raw, 02/12/2026), merged with Studio: measured 3056001;
+    # the opening card withdrawn (launch.js, launch-data.js, launch-i18n.js, launch.css, 02/12/2026): measured 3035529
+    assert total < 3039029, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -830,9 +831,6 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # Bird local too (local-i18n.js, merged at load; parity in tests/js/local.test.mjs)
     lc = (STATIC_DIR / "local-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(local\.[\w.]+)":', lc, re.M))
-    # the official opening too (launch-i18n.js, merged at load; parity in tests/js/launch.test.mjs)
-    la = (STATIC_DIR / "launch-i18n.js").read_text().split("\n  en: {", 1)[0]
-    fr |= set(re.findall(r'^\s+"(launch\.[\w.]+)":', la, re.M))
     # custom instructions, temporary chat, pin / archive, read aloud (personal-i18n.js, pz.* keys; parity in
     # tests/js/personal.test.mjs)
     pz = (STATIC_DIR / "personal-i18n.js").read_text().split("\n  en: {", 1)[0]

@@ -1058,15 +1058,6 @@ def create_app(
         cap.refresh()  # a restarted model server is read again at the next turn too (background, at most every 30 s)
         return cap.fit()
 
-    def launch_public() -> dict | None:
-        at = s.launch_at
-        if at is None or server is None:
-            return None
-        until = min(at, s.launch_hide_at or at)  # withdrawn before the opening when asked (14/12), never after it
-        if time.time() >= until:
-            return None
-        return {"at": int(at), "until": int(until), "tz": "Europe/Paris"}
-
     def public_health(request: Request) -> dict:
         shown = server if server is not None else demo
         local = getattr(app.state, "bird_local", None)  # this process IS a Bird local (scripts/bird_local.py)
@@ -1085,9 +1076,6 @@ def create_app(
             "model_state": (hosted := model_state()),
             # when the current start of the hosted model was first seen (Unix s): the waiting sheet's bar counts from it
             "waking_since": ep.waking_since() if hosted == "waking" else None,
-            # the official opening, while it is ahead and a hosted model is configured; the page shows its card only
-            # when that model is down (paused, in error, unreachable): a running endpoint never hides behind it
-            "launch": launch_public(),
             "tools": list(shown.tools),
             "tools_info": tools_info(s, shown),
             "energy": {

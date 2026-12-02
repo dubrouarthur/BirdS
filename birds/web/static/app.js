@@ -41,7 +41,6 @@ import {
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
 import { initAccount } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
-import { launchNow, launchWhenText, renderLaunch, setLaunchHooks } from "./launch.js"; // the official opening
 // the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
 import {
@@ -1341,7 +1340,6 @@ function renderEmpty() {
   const turns = state.conv?.turns || [];
   empty.hidden = turns.length > 0;
   $("dock").classList.toggle("has-turns", turns.length > 0); // a phone drops the dock's note once a chat started
-  renderLaunch(); // before the opening, a paused hosted model shows the launch card here (docs/LAUNCH.md)
   syncPlaceholder();
   if (turns.length) return;
   // with a document attached, the actions that apply to it (the same catalogue, filtered), sent as they are
@@ -2069,11 +2067,9 @@ function syncPlaceholder() {
 function syncStatusLine(ms = modelState()) {
   const line = $("model-status");
   if (!line) return;
-  // the launch card already says it all on an empty chat: no second line under it
-  const card = launchNow() && !(state.conv?.turns || []).length;
-  const show = state.view === "chat" && (ms === "waking" || ms === "down") && !card;
+  const show = state.view === "chat" && (ms === "waking" || ms === "down");
   line.hidden = !show;
-  const waking = show && ms === "waking" && !launchNow();
+  const waking = show && ms === "waking";
   watchWaking(waking && activeMode() === "server"); // the card asks the health every 5 s while it shows
   if (!show) return line.replaceChildren();
   line.className = `model-status is-${ms === "down" ? "asleep" : "waking"}${waking ? " is-card" : ""}`;
@@ -2087,7 +2083,7 @@ function syncStatusLine(ms = modelState()) {
     if (line.firstChild !== el || line.childNodes.length !== 1) line.replaceChildren(el);
     return;
   }
-  // the conversation's last answer is the pause's (or the opening's) card: it already offers Bird local, the line
+  // the conversation's last answer is the pause's card: it already offers Bird local, the line
   // under it does not repeat the button
   const turns = state.conv?.turns || [];
   const last = turns[turns.length - 1];
@@ -2098,15 +2094,6 @@ function syncStatusLine(ms = modelState()) {
       activeMode() !== "local" &&
       h("button", { class: "link", type: "button", text: t("error.uselocal"), onclick: () => useLocalNow() })) ||
     "";
-  if (launchNow()) {
-    // before the opening the pause is the launch: its date, and Bird local where offered
-    line.replaceChildren(
-      h("span", { class: "model-status-dot", "aria-hidden": "true" }),
-      h("span", { text: t("launch.status", { when: launchWhenText() }) }),
-      localLink(),
-    );
-    return;
-  }
   line.replaceChildren(
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
     h("span", { text: t(ms === "down" ? "status.down" : "status.waking") }),
@@ -4379,20 +4366,11 @@ async function init() {
     () => lazy.mods.canvas?.close(),
   );
   installRouting(); // Bird local: in its mode, the page's /api/ calls go to the user's machine
-  setLaunchHooks({
-    localOffered: () => localOffered() && activeMode() !== "local",
-    onUseLocal: () => useLocalNow(),
-    onHealth: (health) => {
-      state.health = health;
-      if (health.model_state === "ready") state.modelTrouble = null;
-      refreshAll();
-    },
-  });
   setWakingHooks({
     onHealth: (health) => {
       state.health = health;
       // ready, or down (paused, in error): the health says it now, not a turn's earlier « waking »; the sheet then
-      // closes and the paused or opening card takes over
+      // closes and the paused card takes over
       if (health.model_state === "ready" || health.model_state === "down") state.modelTrouble = null;
       refreshAll();
     },
