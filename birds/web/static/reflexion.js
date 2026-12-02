@@ -218,9 +218,9 @@ export function updatePicker() {
 const arrived = new Set(); // the arrival flight plays once per answer, never at each redraw
 
 /** The live line's bird while Bird reasons: the level the server announced (event « reflexion »), flapping. */
-export function flyingBird(turn) {
-  const key = turn.flight?.level;
-  return LEVELS.includes(key) ? birdIcon(key, "rf-flap") : null;
+export function flyingBird(_turn) {
+  // the live line keeps its spinner: Bird's own mark in the byline already flies while it reasons (one logo only)
+  return null;
 }
 
 export function flyingText(turn) {
@@ -269,7 +269,7 @@ export function renderFlight(turn, detailsFn, fullReasoning) {
     turn.ui.flight ?? false,
     (value) => (turn.ui.flight = value),
     [
-      h("span", { class: "rf-badge", "data-level": rf.level, title: t("rf.badge.tip", { label: t(`rf.level.${rf.level}.label`) }) }, birdIcon(rf.level)),
+      // no bird drawing here (owner, 02/12/2026): Bird's own mark above is the one logo; the words name the flight
       h(
         "span",
         { class: "rf-sumtext" },

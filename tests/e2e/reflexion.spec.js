@@ -134,16 +134,8 @@ async function newConv(page) {
       return !full || (full !== sum && !sum.includes(full));
     });
     if (!fullSaysMore) problems.push(`${name}: the full reasoning repeats the summary`);
-    // the arrival plays once per answer (redraws drop the class): read it on a copy that carries it
-    const anim = await flight.evaluate((el) => {
-      const copy = el.cloneNode(true);
-      copy.classList.add("rf-arrive");
-      el.after(copy);
-      const name = getComputedStyle(copy.querySelector(".rf-badge .rf-bird")).animationName;
-      copy.remove();
-      return name;
-    });
-    if (opts.reducedMotion === "reduce" ? anim !== "none" : anim !== "rf-glide") problems.push(`${name}: animation ${anim}`);
+    // one logo only (owner, 02/12/2026): no bird drawing in the flight line, Bird's own mark above is enough
+    if (await flight.locator(".rf-badge, .rf-bird").count()) problems.push(`${name}: a bird drawing in the flight line`);
     const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
     if (sw > cw + 1) problems.push(`${name}: horizontal scroll ${sw} > ${cw}`);
     await page.waitForTimeout(900);
