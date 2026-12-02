@@ -911,7 +911,7 @@ def test_preview_frame_is_sandboxed_and_offline(client):
 def test_turn_text_and_memo():
     d = dsl.parse(DECK, "deck")
     text = turn.chat_text("deck", d, "fr")
-    assert "Plan mobilité 2027" in text and "5 diapositives" in text
+    assert "Plan mobilité 2027" in text and "6 diapositives" in text  # the cover counted, as the canvas numbers them
     assert turn.chat_text("deck", d, "en").startswith("The deck")
     assert turn.memo_line({"doc": d, "version": 3}).startswith("[canvas deck v3")
 

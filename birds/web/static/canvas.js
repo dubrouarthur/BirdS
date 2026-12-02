@@ -779,7 +779,10 @@ function sizeText(doc) {
   if (doc.kind === "deck") {
     const n = (doc.blocks || []).length;
     const kinds = new Set((doc.blocks || []).map((b, i) => pickLayout(b, i, n)));
-    return t(sizeKey(n, kinds.size), { n, layouts: kinds.size }); // as the chat says it: the cover is not counted
+    kinds.add("cover");
+    // the slides as they are drawn and numbered (« 2 / 7 »), the cover included, as in the exported .pptx: the card
+    // said « 6 slides » over a 7-slide deck (mobile audit 2026-12-02)
+    return t(sizeKey(n + 1, kinds.size), { n: n + 1, layouts: kinds.size });
   }
   if (doc.kind === "doc")
     return t("cv.sections", { n: (doc.blocks || []).length });
@@ -849,7 +852,11 @@ export function open(aid, { focus = true, quiet = false } = {}) {
       toFirst: true,
     };
   const first = panel.hidden;
-  if (first) returnFocus = document.activeElement;
+  // what opened it: also a card's « Ouvrir » pressed while the panel was already open (a streamed deck opens it)
+  if (first || (focus && !panel.contains(document.activeElement))) {
+    returnFocus = document.activeElement;
+    returnAt = whereIs(returnFocus);
+  }
   // where the chat stood before the panel takes its room (app.js glides it there: no layout jump)
   const before = first ? handlers.beforeOpen?.() : null;
   panel.hidden = false;
@@ -882,8 +889,43 @@ export function close(refocus = true) {
   handlers.onClose?.();
   if (view.aid) handlers.changed?.(view.aid); // its cards say « Ouvrir » again
   closePops();
-  if (refocus && returnFocus?.isConnected)
-    returnFocus.focus({ preventScroll: true });
+  if (refocus) giveFocusBack();
+}
+
+let returnAt = null; // how to find the opener again once its turn is drawn again (its card says « Affiché »)
+
+/** A way back to `el` that survives a redraw of its turn: the turn's id and the control's data-act or id. */
+export function whereIs(el) {
+  if (!el || el === document.body) return null;
+  return {
+    turn: el.closest?.("[data-turn]")?.getAttribute("data-turn") || null,
+    act: el.getAttribute?.("data-act") || null,
+    id: el.id || null,
+  };
+}
+
+/** The control found again from whereIs(), or null. */
+export function findAgain(at, root = document) {
+  if (!at) return null;
+  const esc = (v) => (globalThis.CSS?.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, "\\$&"));
+  if (at.act) {
+    const scope = at.turn ? root.querySelector(`[data-turn="${esc(at.turn)}"]`) : root;
+    const el = scope?.querySelector(`[data-act="${esc(at.act)}"]`);
+    if (el) return el;
+  }
+  return at.id ? root.querySelector(`#${esc(at.id)}`) : null;
+}
+
+/** Closing gives the focus back to what opened the panel, found again if it was drawn anew; else the message box,
+ *  never <body> (a keyboard or screen-reader user would be sent to the top of the page). */
+function giveFocusBack() {
+  const back =
+    (returnFocus?.isConnected && returnFocus !== document.body ? returnFocus : null) ||
+    findAgain(returnAt) ||
+    document.getElementById("composer-input");
+  returnFocus = null;
+  returnAt = null;
+  back?.focus({ preventScroll: true });
 }
 
 export const isOpen = () => !!panel && !panel.hidden;

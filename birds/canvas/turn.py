@@ -563,6 +563,7 @@ def chat_text(kind: str, doc: dict, lang: str, before: str = "", after: str = ""
     n = len(doc.get("blocks") or [])
     title = doc.get("title") or ""
     if kind == "deck":
+        n += 1  # the cover is a slide too: the same count as the canvas card and the .pptx (« 2 / 7 »)
         what = f"{n} diapositive{'s' if n > 1 else ''}" if fr else f"{n} slide{'s' if n != 1 else ''}"
     elif kind == "doc":
         what = f"{n} section{'s' if n > 1 else ''}" if fr else f"{n} section{'s' if n != 1 else ''}"

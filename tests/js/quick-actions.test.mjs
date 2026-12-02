@@ -66,6 +66,26 @@ test("typing after « / » filters, accents and case aside; a document filters t
   assert.ok(!byKey("doc").featured);
 });
 
+test("the demo's starters offer a request its recording holds (qa.<key>.tpl.demo), in FR and in EN", () => {
+  for (const lang of ["fr", "en"]) {
+    const live = template("search", T[lang]);
+    const demo = template("search", T[lang], { demo: true });
+    assert.notEqual(demo.text, live.text, `${lang}: the demo's own research request`);
+    assert.ok(demo.to > demo.from, `${lang}: its subject is selected`);
+    assert.equal(demo.text.slice(demo.from, demo.to), STRINGS[lang]["qa.search.sel.demo"]);
+    // an action without a demo variant keeps its own request in the demo
+    assert.equal(template("deck", T[lang], { demo: true }).text, template("deck", T[lang]).text);
+  }
+});
+
+test("no two actions of « + Outils » share an icon (Code and Site, Compte rendu and Document looked alike)", () => {
+  const seen = new Map();
+  for (const a of ACTIONS) {
+    assert.ok(!seen.has(a.icon), `${a.key} and ${seen.get(a.icon)} share the icon ${a.icon}`);
+    seen.set(a.icon, a.key);
+  }
+});
+
 test("the placeholders exist in both languages, one of them a site", () => {
   for (const lang of ["fr", "en"]) for (const k of PLACEHOLDERS) assert.ok(has(lang, k), `${lang}: ${k}`);
   assert.ok(PLACEHOLDERS.includes("composer.ph.site"));

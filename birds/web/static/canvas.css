@@ -461,14 +461,19 @@
   flex-wrap: wrap;
   margin-block-end: 6px;
   min-block-size: 32px;
-  opacity: 0.55;
-  transition: opacity 0.15s;
+  /* at rest the row is quieter in colour, never in opacity: its labels keep 4.5:1 (they were 2.6-2.9:1 at 0.55) */
+  color: var(--muted);
+  transition: color 0.15s;
+}
+.cv-block-tools .btn,
+.cv-block-tools .cv-block-n {
+  color: inherit;
 }
 .cv-slide-wrap:hover .cv-block-tools,
 .cv-slide-wrap:focus-within .cv-block-tools,
 .cv-sec:hover .cv-block-tools,
 .cv-sec:focus-within .cv-block-tools {
-  opacity: 1;
+  color: var(--ink-2);
 }
 @media (pointer: coarse) {
   .cv-block-tools {
@@ -2056,11 +2061,16 @@ ol.cv-list > li::before {
   inline-size: fit-content;
   background: none;
   box-shadow: none;
-  opacity: 0.55;
+  opacity: 1;
+  color: var(--muted); /* quieter in colour, still 4.5:1 */
+}
+.cv-doc-hero.cv-hero-off .cv-hero-tools .btn {
+  color: inherit;
 }
 .cv-doc-hero:hover .cv-hero-tools,
 .cv-doc-hero:focus-within .cv-hero-tools {
   opacity: 1;
+  color: var(--ink-2);
 }
 @media (pointer: coarse) {
   .cv-hero-tools {
@@ -3393,6 +3403,11 @@ ol.cv-list > li::before {
 .cv-sub,
 .cv-btools-more {
   display: none;
+}
+@media (pointer: coarse) {
+  .cv-btools-more {
+    min-block-size: 44px; /* « Outils de ce bloc »: a 44 px target */
+  }
 }
 @media (max-width: 640px) {
   .cv-head {
