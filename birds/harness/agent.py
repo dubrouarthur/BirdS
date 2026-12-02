@@ -579,10 +579,25 @@ def _previous_answer(history: list[dict]) -> str:
         # the memo ends with « ] » and may go on with another part (« | … ») or the canvas line (« ] [canvas … »):
         # none belongs to the last row; the memo's other parts (« sources : [1] … ») are not the answer's figures
         rows = re.split(r"\]\s*(?:\[|$)", memo.group("rows").split(" | ", 1)[0].rstrip(), maxsplit=1)[0]
-        head = max(text.rfind("[Mémo de ce tour —", 0, memo.start()), text.rfind("[Memo of this turn —", 0, memo.start()))
+        at = memo.start()
+        head = max(text.rfind("[Mémo de ce tour —", 0, at), text.rfind("[Memo of this turn —", 0, at))
         answer = text[: head if head >= 0 else memo.start()]
         return answer + "\n" + "\n".join(r.strip() for r in rows.split(" ; ") if r.strip() not in ("", "…"))
     return text
+
+
+def _earlier_sources(history: list[dict] | None) -> list[dict]:
+    """The pages the last sourced answer of ``history`` read ([{'n', 'title', 'url'}]), from the memo the server
+    wrote after it (never from the model's text: the web app strips a memo the model imitates). [] when none."""
+    from birds.harness.history import memo_sources
+
+    for m in reversed(history or []):
+        if m.get("role") != "assistant":
+            continue
+        got = memo_sources(str(m.get("memo") or "") or str(m.get("content") or ""))
+        if got:
+            return got[:12]
+    return []
 
 
 def chart_ask(text: str) -> bool:
@@ -1853,8 +1868,17 @@ class Agent:
         if getattr(ctx, "want_sources", False):  # « donne-moi tes sources »: the pages read, as cards
             from birds.harness import modules as small
 
+            earlier = [] if run.sources else _earlier_sources(history)
+            if earlier:  # « tes sources ? » right after a sourced answer: that answer's pages, read back from its memo
+                run.sources = [s["url"] for s in earlier]
+                run.source_titles = {**(run.source_titles or {}), **{s["url"]: s["title"] for s in earlier}}
             got = small.source_cards(run.sources, run.lang)
             if got:
+                if earlier:
+                    got["title"] = (
+                        "Sources de la réponse précédente" if run.lang != "en" else "Sources of the previous answer"
+                    )
+                    got["previous"] = True
                 run.widgets.append(got)
         run.report = meter.report(
             run.usage,
