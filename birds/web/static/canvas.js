@@ -2654,12 +2654,13 @@ function slide(doc, b, index, layout, sections) {
         h(
           "div",
           { class: `cv-chart-slide${text.length ? " has-msg" : ""}` },
-          chartBox(main, doc.theme),
+          chartBox(main, doc.theme, true),
           text.length ? h("div", { class: "cv-takeaway" }, textParts(b, text)) : null,
         ),
       );
     case "table":
-      return shell(tableOf(b, main, k));
+      // a reading note beside the table (« Lecture : … [1] ») is shown above it, as in the .pptx and the .docx
+      return shell([text.length ? h("div", { class: "cv-table-msg" }, textParts(b, text)) : null, tableOf(b, main, k)]);
     case "code":
       return shell(h("pre", { class: "cv-code-slide" }, h("code", { text: main.text })));
   }
@@ -2696,7 +2697,7 @@ function textParts(b, parts) {
   });
 }
 
-function chartBox(p, theme) {
+function chartBox(p, theme, withSource = false) {
   const pal = PALETTES[theme] || PALETTES.corporate;
   const ch = {
     t: p.type,
@@ -2718,7 +2719,14 @@ function chartBox(p, theme) {
       300,
     ),
   );
-  return h("div", { class: "cv-chart" }, svg);
+  // on a slide the source is shown under the chart (CLAUDE.md), as on the .pptx; a document puts it in its caption
+  const src = !withSource ? "" : typeof p.source === "string" ? p.source : p.source?.label || "";
+  return h(
+    "div",
+    { class: "cv-chart" },
+    svg,
+    src ? h("p", { class: "cv-chart-src", text: t("cv.chart.source", { s: src }) }) : null,
+  );
 }
 
 function tableOf(b, p, k) {
@@ -2853,7 +2861,7 @@ function docPart(doc, b, p, k) {
     return h(
       "figure",
       { class: "cv-figure" },
-      chartBox(p, doc.theme),
+      chartBox(p, doc.theme, true),
       p.title ? h("figcaption", { text: p.title }) : null,
     );
   if (p.t === "image") return picture(doc, b, p, { cls: "cv-figure" });

@@ -317,3 +317,29 @@ def test_a_translation_sets_the_language_and_says_so():
     assert new["lang"] == "en" and "traduite en anglais" in said and label == "Traduction en anglais"
     assert intents.translate_to("translate it into French") == "fr"
     assert intents.translate_to("traduis en espagnol") is None
+
+
+# ------------------------------------------------------------------ demo chips fit the current version
+
+
+def _chips(evs: list[dict]) -> list[str]:
+    return [i["prompt"] for e in evs if e.get("type") == "suggestions" for i in e.get("items") or []]
+
+
+def test_demo_chips_never_point_at_a_slide_that_is_gone(client):
+    deck = _deck(client, "fr")
+    evs = _events(client, "supprime les diapositives 2 à 4", _canvas(deck), "fr")
+    chips = _chips(evs)
+    assert chips and not any("Contexte" in c for c in chips) and len(chips) >= 2
+
+
+def test_demo_chips_never_repeat_the_edit_just_made():
+    from birds.harness import nextsteps
+
+    doc = {"kind": "doc", "theme": "corporate", "blocks": [{"id": "b1", "title": "Intro", "parts": []}]}
+    chips = [c["prompt"] for c in nextsteps.demo("doc", "fr", doc, "raccourcis la partie 2")]
+    assert len(chips) >= 2 and not any("Raccourcis" in c for c in chips)
+    deck = {"kind": "deck", "theme": "night", "blocks": [{"id": "b2", "title": "Contexte",
+                                                          "parts": [{"t": "cards", "items": []}]}]}  # fmt: skip
+    chips = [c["prompt"] for c in nextsteps.demo("deck", "fr", deck, "Mets cette diapo en 3 blocs")]
+    assert not any("blocs" in c or "Nuit" in c for c in chips) and len(chips) >= 2

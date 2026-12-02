@@ -198,6 +198,8 @@ def doc_args(doc: dict, media_ids: set[str]) -> tuple[list[dict], list[om.Media]
                 cid = f"c{k}x{j}"[:12]
                 spec = {key: p[key] for key in ("type", "columns", "rows", "unit", "title", "source") if p.get(key)}
                 spec.setdefault("title", b.get("title") or "")
+                if isinstance(spec.get("source"), str):  # the caption credits it (« Figure 1 – … · Source : … »)
+                    spec["source"] = {"label": spec["source"]}
                 if om.chart_spec_ok(spec):
                     charts.append(om.chart_media(spec, cid))
                     figs.append(cid)
@@ -241,7 +243,9 @@ def export(doc: dict, fmt: str, media_data: dict[str, str] | None = None) -> tup
                 raise ExportError("the document has no section")
             office_doc.build(path, title, sections, doc.get("subtitle") or "", {}, media=media + charts,
                              theme="corporate" if doc.get("theme") == "night" else doc.get("theme"), sources=[], lang=lang, request="",
-                             options={"toc": len(sections) >= 6, "cover": "none"})  # fmt: skip
+                             options={"toc": len(sections) >= 6, "cover": "none",
+                                      # a chart is already a figure, its numbers a table under it: never drawn twice
+                                      "table_charts": False})  # fmt: skip
         elif fmt == "xlsx" and kind == "sheet":
             sh = doc.get("sheet") or {}
             cols = sh.get("columns") or []

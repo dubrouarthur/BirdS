@@ -742,6 +742,19 @@ ol.cv-list > li::before {
 }
 
 /* table */
+.cv-table-msg {
+  margin-block-end: 1cqi;
+  font-size: 1.7cqi;
+  color: var(--t-muted);
+}
+.cv-table-msg .cv-para {
+  margin: 0;
+}
+.cv-chart-src {
+  margin: 0.6cqi 0 0;
+  font-size: 1.3cqi;
+  color: var(--t-muted);
+}
 .cv-table-wrap {
   overflow: auto;
   max-block-size: 100%;

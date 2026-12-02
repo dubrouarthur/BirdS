@@ -45,6 +45,54 @@ PALETTES: dict[str, dict[str, str]] = {
 HEAD_FONT = {"warm": "Georgia"}  # the others: Calibri (Carlito in the canvas, its metric twin)
 FONT = "Calibri"
 MONO = "Consolas"
+TITLE_MAX = 200  # dsl.MAX_TITLE: a slide title is never cut where the preview shows it whole
+# what one slide holds; beyond, the rest goes to the speaker notes and the slide says so (« +4 lignes dans les notes »)
+TABLE_MAX, TIMELINE_MAX, CODE_MAX = 20, 8, 30
+CODE_BOX = {"night": "1C2440"}  # the code panel stays a distinct panel on the night background (canvas.css)
+# a delta pill: (fill, ink) when it goes up / down, darker on the night theme (as .cvt-night .cv-delta)
+PILLS = {"light": (("E6F5EC", "1A8A5A"), ("FBE9E6", "B23B2A")), "night": (("17382A", "7FD8A6"), ("3F1E1C", "F2A193"))}
+
+
+def _pill(c, down: bool) -> tuple[str, str]:
+    return PILLS["night" if c.theme == "night" else "light"][1 if down else 0]
+
+
+def source_of(part: dict) -> str:
+    """A chart's source as one line (a string, or {'label', 'url'})."""
+    src = part.get("source")
+    if isinstance(src, dict):
+        src = src.get("label") or src.get("url") or ""
+    return str(src or "").strip()[:200]
+
+
+def more(c, s, left: int, what: str) -> None:
+    """A visible line when content did not fit on the slide: nothing is dropped silently, the rest is in the notes."""
+    if left <= 0:
+        return
+    words = {"rows": ("ligne", "row"), "steps": ("étape", "step"), "lines": ("ligne", "line")}[what]
+    w = words[1 if c.lang == "en" else 0] + ("s" if left > 1 else "")
+    value = f"+{left} {w} in the speaker notes" if c.lang == "en" else f"+{left} {w} dans les notes de l'orateur"
+    t = text(s, M, _i(6.62), CW, _i(0.28), value, 11, c.p["muted"], italic=True)
+    t.name = "more"
+
+
+def _plain_table(tbl) -> None:
+    """No grid lines and no banding from python-pptx's default style: the cells' own fills draw the table (white
+    borders on the night theme otherwise)."""
+    from pptx.oxml.ns import qn
+
+    tblPr = tbl._tbl.tblPr
+    for k in ("bandRow", "firstRow"):
+        tblPr.set(k, "0")
+    for row in tbl.rows:
+        for cell in row.cells:
+            tcPr = cell._tc.get_or_add_tcPr()
+            for side in ("a:lnL", "a:lnR", "a:lnT", "a:lnB"):
+                for old in tcPr.findall(qn(side)):
+                    tcPr.remove(old)
+                ln = tcPr.makeelement(qn(side), {"w": "0"})
+                ln.append(ln.makeelement(qn("a:noFill"), {}))
+                tcPr.append(ln)
 
 
 def _i(x: float) -> int:
@@ -126,8 +174,8 @@ def title_box(c: _Ctx, slide, value: str, x, y, w, h, size, color, anchor="b", a
 
 def head(c: _Ctx, slide, title: str, x=M, w=CW, color=None):
     """Title (bottom-aligned at 1.55 in) and the short accent bar under it: the frame of an ordinary slide."""
-    value = o._cut(title or "", 160)
-    size = fit(value, w, _i(0.95), 30, 20, 0.95, 0.52)
+    value = o._cut(title or "", TITLE_MAX)  # the preview shows the whole title: fit() shrinks, never a cut
+    size = fit(value, w, _i(0.95), 30, 14, 0.95, 0.52)
     title_box(c, slide, value, x, _i(0.55), w, _i(0.98), size, color or c.p["head"])
     box(slide, x, _i(1.66), _i(0.7), _i(0.06), c.p["accent"])
 
@@ -256,8 +304,9 @@ def draw_statement(c, s, b, n):
     p = _text_parts(b)[0]
     value = p.get("text") if p.get("t") != "list" else (p.get("items") or [""])[0].strip()
     box(s, M, _i(1.45), _i(0.7), _i(0.06), c.p["accent"])
-    t = o._cut(b.get("title") or "", 80)
-    title_box(c, s, t, M, _i(0.9), CW, _i(0.45), 13, c.p["accent"], caps=True)
+    t = o._cut(b.get("title") or "", TITLE_MAX)
+    title_box(c, s, t, M, _i(0.9), CW, _i(0.45), fit(t.upper(), CW, _i(0.45), 13, 8, 1.0, 0.62), c.p["accent"],
+              caps=True)  # fmt: skip
     size = fit(value, _i(10.6), _i(4.2), 40, 22, 1.15, 0.5)
     text(s, M, _i(1.85), _i(10.6), _i(4.4), value, size, c.p["head"], bold=True, anchor=od._anchor("m"),
          spacing=1.12, font=c.head_font, align=PP_ALIGN.LEFT)  # fmt: skip
@@ -270,11 +319,17 @@ def draw_section(c, s, b, n):
     if not (img and picture(c, s, img.get("media"), _i(7.6), 0, W - _i(7.6), H, credit=True)):
         img = None
         od._alpha(oval(s, W - _i(4.6), -_i(1.9), _i(6.2), c.p["accent"]), 0.18)  # a soft disc of the accent colour
-    text(s, M, _i(2.2), _i(3), _i(1.1), f"{c.sections:02d}", 66, c.p["accent2"], bold=True, font=c.head_font)
-    box(s, M, _i(3.45), _i(0.7), _i(0.06), c.p["accent"])
-    t = o._cut(b.get("title") or "", 120)
-    title_box(c, s, t, M, _i(3.7), _i(6.6), _i(2.2), fit(t, _i(6.6), _i(2.2), 44, 26, 0.95), "FFFFFF", anchor="t")
+    t = o._cut(b.get("title") or "", TITLE_MAX)
     sub = " ".join(p.get("text") or " ".join(p.get("items") or []) for p in _text_parts(b))
+    # like the preview: the title sits low on the slide (its last line just above the subtitle), the number and
+    # the accent bar right above it
+    bottom = _i(5.75) if sub else _i(6.3)
+    size = fit(t, _i(6.6), _i(2.6), 44, 22, 0.95)
+    th = min(_i(2.6), o._height(o._lines(o.plain(t), size, _i(6.6), 0.5), size, 0.95) + _i(0.1))
+    top = bottom - th
+    text(s, M, top - _i(1.55), _i(3), _i(1.1), f"{c.sections:02d}", 66, c.p["accent2"], bold=True, font=c.head_font)
+    box(s, M, top - _i(0.3), _i(0.7), _i(0.06), c.p["accent"])
+    title_box(c, s, t, M, top, _i(6.6), th, size, "FFFFFF", anchor="b")
     if sub:
         text(s, M, _i(5.9), _i(6.6), _i(0.8), o._cut(sub, 160), 16, c.p["on-dark"])
     footer(c, s, n, dark=True, x1=_i(7.2) if img else W - M)
@@ -296,8 +351,8 @@ def draw_closing(c, s, b, n):
     else:
         od._alpha(oval(s, -_i(2.2), _i(3.4), _i(6.4), c.p["accent"]), 0.22)
     box(s, M, _i(2.25), _i(0.9), _i(0.08), c.p["accent2"])
-    t = o._cut(b.get("title") or "", 120)
-    title_box(c, s, t, M, _i(2.5), _i(10.5), _i(1.7), fit(t, _i(10.5), _i(1.7), 54, 30, 0.95), "FFFFFF", anchor="t")
+    t = o._cut(b.get("title") or "", TITLE_MAX)
+    title_box(c, s, t, M, _i(2.5), _i(10.5), _i(1.7), fit(t, _i(10.5), _i(1.7), 54, 24, 0.95), "FFFFFF", anchor="t")
     parts = _text_parts(b)
     if parts:
         items_list(c, s, parts, M, _i(4.35), _i(9.5), _i(2.2), 20, c.p["on-dark"])
@@ -340,9 +395,9 @@ def draw_figure(c, s, b, n):
     text(s, M, _i(4.55), w, _i(1.1), k.get("label") or "", 24, c.p["ink"], spacing=1.1)
     if k.get("delta"):
         down = bool(re.match(r"^[-−]", k["delta"]))
-        pill = box(s, M, _i(5.75), _i(1.6), _i(0.45), "FBE9E6" if down else "E6F5EC", 0.5)
+        pill = box(s, M, _i(5.75), _i(1.6), _i(0.45), _pill(c, down)[0], 0.5)
         pill.name = "delta"
-        text(s, M, _i(5.75), _i(1.6), _i(0.45), k["delta"], 14, "B23B2A" if down else "1A8A5A", bold=True,
+        text(s, M, _i(5.75), _i(1.6), _i(0.45), k["delta"], 14, _pill(c, down)[1], bold=True,
              align=PP_ALIGN.CENTER, anchor=od._anchor("m"))  # fmt: skip
     rest = [p for p in _text_parts(b)]
     if rest and m is None:
@@ -369,8 +424,8 @@ def draw_kpis(c, s, b, n):
         text(s, x + _i(0.3), y + _i(1.5), tw - _i(0.6), _i(0.9), it.get("label") or "", 16, c.p["muted"], spacing=1.1)
         if it.get("delta"):
             down = bool(re.match(r"^[-−]", it["delta"]))
-            box(s, x + _i(0.3), y + th - _i(0.6), _i(1.2), _i(0.36), "FBE9E6" if down else "E6F5EC", 0.5)
-            text(s, x + _i(0.3), y + th - _i(0.6), _i(1.2), _i(0.36), it["delta"], 12, "B23B2A" if down else "1A8A5A",
+            box(s, x + _i(0.3), y + th - _i(0.6), _i(1.2), _i(0.36), _pill(c, down)[0], 0.5)
+            text(s, x + _i(0.3), y + th - _i(0.6), _i(1.2), _i(0.36), it["delta"], 12, _pill(c, down)[1],
                  bold=True, align=PP_ALIGN.CENTER, anchor=od._anchor("m"))  # fmt: skip
     rest = _text_parts(b)
     if rest:
@@ -417,7 +472,9 @@ def draw_compare(c, s, b, n):
 
 def draw_timeline(c, s, b, n):
     head(c, s, b.get("title"))
-    items = ((layouts.main_part(b) or {}).get("items") or [])[:6]
+    every = (layouts.main_part(b) or {}).get("items") or []
+    items = every[:TIMELINE_MAX]
+    more(c, s, len(every) - len(items), "steps")
     k = max(1, len(items))
     gw = CW // k
     ly = _i(2.75)
@@ -429,7 +486,7 @@ def draw_timeline(c, s, b, n):
         text(s, x, ly + _i(0.35), gw - _i(0.25), _i(0.5), it.get("when") or "", 20, c.p["accent"], bold=True,
              font=c.head_font)  # fmt: skip
         what = it.get("what") or ""
-        text(s, x, ly + _i(0.9), gw - _i(0.25), _i(2.8), what, fit(what, gw - _i(0.25), _i(2.8), 17, 12), c.p["ink"],
+        text(s, x, ly + _i(0.9), gw - _i(0.25), _i(2.8), what, fit(what, gw - _i(0.25), _i(2.8), 17, 9, 1.15, 0.56), c.p["ink"],
              spacing=1.1)  # fmt: skip
 
 
@@ -492,8 +549,8 @@ def draw_quote(c, s, b, n):
     w = _i(6.6) if m else _i(10.8)
     if m is not None:
         picture(c, s, img.get("media"), _i(7.9), 0, W - _i(7.9), H)
-    t = o._cut(b.get("title") or "", 80)
-    title_box(c, s, t, M, _i(0.7), w, _i(0.4), 13, c.p["accent"], caps=True)
+    t = o._cut(b.get("title") or "", TITLE_MAX)
+    title_box(c, s, t, M, _i(0.7), w, _i(0.4), fit(t.upper(), w, _i(0.4), 13, 8, 1.0, 0.62), c.p["accent"], caps=True)
     text(s, M - _i(0.1), _i(1.1), _i(1.4), _i(1.4), "“", 120, c.p["accent"], bold=True, font="Georgia")
     q = main.get("text") or ""
     text(s, M + _i(0.2), _i(2.35), w - _i(0.2), _i(3.0), q, fit(q, w - _i(0.2), _i(3.0), 32, 18, 1.2), c.p["head"],
@@ -531,9 +588,9 @@ def draw_image_full(c, s, b, n):
 
         text(s, _i(5.5), _i(0.3), W - _i(5.5) - M, _i(0.25), o._cut(od._credit_line(m, c.lang), 140), 8, "FFFFFF",
              align=PP_ALIGN.RIGHT)  # fmt: skip
-    t = o._cut(b.get("title") or "", 120)
+    t = o._cut(b.get("title") or "", TITLE_MAX)
     box(s, M, _i(4.35), _i(0.7), _i(0.06), c.p["accent2"])
-    title_box(c, s, t, M, _i(4.55), _i(10.5), _i(1.2), fit(t, _i(10.5), _i(1.2), 40, 24, 0.95), "FFFFFF", anchor="t")
+    title_box(c, s, t, M, _i(4.55), _i(10.5), _i(1.2), fit(t, _i(10.5), _i(1.2), 40, 18, 0.95), "FFFFFF", anchor="t")
     parts = _text_parts(b)
     if parts:
         p = parts[0]
@@ -565,11 +622,14 @@ def draw_chart(c, s, b, n):
     rest = _text_parts(b)
     spec = {key: main[key] for key in ("type", "columns", "rows", "unit", "title", "source") if main.get(key)}
     cw = _i(7.7) if rest else CW
+    src = source_of(main)
     token = o._THEME.set(o.THEMES.get(c.theme) or o.THEMES["corporate"])
     try:
-        od.native_chart(s, spec, M, _i(2.0), cw, _i(4.6), {}, b.get("id") or "c", c.lang)
+        od.native_chart(s, spec, M, _i(2.0), cw, _i(4.6) - (_i(0.35) if src else 0), {}, b.get("id") or "c", c.lang)
     finally:
         o._THEME.reset(token)
+    if src:  # the source is always shown (CLAUDE.md), under the chart as in the preview
+        text(s, M, _i(6.3), cw, _i(0.3), ("Source: " if c.lang == "en" else "Source : ") + src, 11, c.p["muted"])
     if rest:
         x = M + cw + _i(0.4)
         w = W - M - x
@@ -582,14 +642,22 @@ def draw_table(c, s, b, n):
     from pptx.util import Pt
 
     head(c, s, b.get("title"))
-    rows = [r for r in ((layouts.main_part(b) or {}).get("rows") or []) if r][:12]
+    every = [r for r in ((layouts.main_part(b) or {}).get("rows") or []) if r]
+    rows = every[:TABLE_MAX]
     if not rows:
         return
+    rest = _text_parts(b)  # « Lecture : … [1] »: shown with the table (above it), as in the preview
+    room = _i(4.7) - (_i(0.55) if rest else 0)
+    top = _i(2.0) + (_i(0.55) if rest else 0)  # the reading note first, then the table (its height is the cells')
+    more(c, s, len(every) - len(rows), "rows")
     ncol = max(len(r) for r in rows)
-    h = min(_i(4.6), _i(0.62) * len(rows))
-    shape = s.shapes.add_table(len(rows), ncol, M, _i(2.05), CW, h)
+    h = min(room, _i(0.62) * len(rows))
+    shape = s.shapes.add_table(len(rows), ncol, M, top, CW, h)
     tbl = shape.table
-    size = 18 if len(rows) <= 6 else 15 if len(rows) <= 9 else 12
+    _plain_table(tbl)
+    size = 18 if len(rows) <= 6 else 15 if len(rows) <= 9 else 12 if len(rows) <= 12 else 10 if len(rows) <= 16 else 9
+    if rest:
+        items_list(c, s, rest, M, _i(1.95), CW, _i(0.5), 14)
     for r, row in enumerate(rows):
         for k in range(ncol):
             cell = tbl.cell(r, k)
@@ -600,6 +668,7 @@ def draw_table(c, s, b, n):
                                               (c.p["tint"] if r % 2 == 0 else c.p["bg"]))  # fmt: skip
             tf = cell.text_frame
             tf.margin_left = tf.margin_right = _i(0.12)
+            tf.margin_top = tf.margin_bottom = _i(0.02) if len(rows) > 12 else _i(0.05)
             num = r > 0 and bool(re.fullmatch(r"[+\-−]?[\d\s  .,]+\s?(?:%|€|k€|M€|\$|pts?)?", val.strip() or "x"))
             from pptx.enum.text import PP_ALIGN
 
@@ -613,11 +682,14 @@ def draw_table(c, s, b, n):
 def draw_code(c, s, b, n):
     head(c, s, b.get("title"))
     main = layouts.main_part(b) or {}
-    box(s, M, _i(2.0), CW, _i(4.6), "0F1424", 0.03)
-    code = "\n".join((main.get("text") or "").split("\n")[:18])
+    box(s, M, _i(2.0), CW, _i(4.6), CODE_BOX.get(c.theme, "0F1424"), 0.03)
+    every = (main.get("text") or "").split("\n")
+    lines = every[:CODE_MAX]
+    more(c, s, len(every) - len(lines), "lines")
+    size = max(8.0, min(13.0, 4.2 * 72 / (max(1, len(lines)) * 1.2)))
     tb = o._tb(s, M + _i(0.3), _i(2.2), CW - _i(0.6), _i(4.2))
-    for k, ln in enumerate(code.split("\n")):
-        par(tb.text_frame, ln or " ", 13, "E8ECF5", first=k == 0, font=MONO)
+    for k, ln in enumerate(lines):
+        par(tb.text_frame, ln or " ", size, "E8ECF5", first=k == 0, font=MONO)
 
 
 DRAW = {
@@ -651,9 +723,12 @@ def draw_cover(c: _Ctx, s) -> None:
         od._alpha(disc, 0.35)
         disc2 = oval(s, W - _i(2.6), _i(3.6), _i(4.2), c.p["accent2"])
         od._alpha(disc2, 0.16)
-    box(s, M, _i(3.0), _i(1.0), _i(0.08), c.p["accent2"] if m is None else c.p["accent"])
-    t = o._cut(doc.get("title") or "", 160)
-    title_box(c, s, t, M, _i(3.25), _i(10.8), _i(2.0), fit(t, _i(10.8), _i(2.0), 54, 30, 0.95), "FFFFFF", anchor="t")
+    t = o._cut(doc.get("title") or "", TITLE_MAX)
+    size = fit(t, _i(10.8), _i(2.6), 54, 26, 0.95)
+    bottom = _i(5.25) if doc.get("subtitle") else _i(6.2)  # the last line right above the subtitle (or the date)
+    th = min(_i(2.6), o._height(o._lines(o.plain(t), size, _i(10.8), 0.5), size, 0.95) + _i(0.1))
+    box(s, M, bottom - th - _i(0.3), _i(1.0), _i(0.08), c.p["accent2"] if m is None else c.p["accent"])
+    title_box(c, s, t, M, bottom - th, _i(10.8), th, size, "FFFFFF", anchor="b")
     if doc.get("subtitle"):
         text(s, M, _i(5.35), _i(10.5), _i(0.8), o._cut(doc["subtitle"], 160), 22, c.p["on-dark"], spacing=1.1)
     text(s, M, _i(6.6), _i(6), _i(0.35), _date(c.lang), 13, c.p["on-dark"])
@@ -674,6 +749,19 @@ def notes_for(c: _Ctx, b: dict) -> str:
         out.append(("Data: " if c.lang == "en" else "Données : ") + "; ".join(
             f"{r[0]} : {fmt_num(r[1], c.lang) if isinstance(r[1], int | float) else r[1]}{(' ' + unit) if unit else ''}"
             for r in main.get("rows") or [] if len(r) > 1))  # fmt: skip
+        if source_of(main):
+            out.append(("Source: " if c.lang == "en" else "Source : ") + source_of(main))
+    if main and main.get("t") == "table" and len([r for r in main.get("rows") or [] if r]) > TABLE_MAX:
+        rows = [r for r in main.get("rows") or [] if r]
+        out.append(("Rows not on the slide:\n" if c.lang == "en" else "Lignes hors de la diapositive :\n")
+                   + "\n".join(" | ".join(str(x) for x in r) for r in rows[TABLE_MAX:]))  # fmt: skip
+    if main and main.get("t") == "timeline" and len(main.get("items") or []) > TIMELINE_MAX:
+        out.append(("Steps not on the slide:\n" if c.lang == "en" else "Étapes hors de la diapositive :\n") + "\n".join(
+            f"{x.get('when')} : {x.get('what')}" if x.get("when") else str(x.get("what"))
+            for x in main["items"][TIMELINE_MAX:]))  # fmt: skip
+    if main and main.get("t") == "code" and len((main.get("text") or "").split("\n")) > CODE_MAX:
+        out.append(("Code not on the slide:\n" if c.lang == "en" else "Code hors de la diapositive :\n")
+                   + "\n".join((main.get("text") or "").split("\n")[CODE_MAX:]))  # fmt: skip
     for p in _images(b):
         m = c.media.get(p.get("media") or "")
         if m is not None and m.credit:

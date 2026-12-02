@@ -201,6 +201,7 @@ export const CANVAS_STRINGS = {
     "cv.empty": "Rien à afficher pour l'instant.",
     "cv.credit": "Crédit",
     "cv.source": "source",
+    "cv.chart.source": "Source : {s}",
     "cv.lost.note":
       "Les images ne sont gardées que pendant la session : relancez la recherche pour les retrouver.",
     "cv.print.title": "Impression",
@@ -453,6 +454,7 @@ export const CANVAS_STRINGS = {
     "cv.empty": "Nothing to show yet.",
     "cv.credit": "Credit",
     "cv.source": "source",
+    "cv.chart.source": "Source: {s}",
     "cv.lost.note":
       "Pictures are kept for the session only: search again to get them back.",
     "cv.print.title": "Print",

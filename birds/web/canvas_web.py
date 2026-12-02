@@ -1311,8 +1311,8 @@ def make_router(settings, guard_request, check_access, resolve_mode, fetch_clien
         mode = resolve_mode(request)
         mid = body.mid or "w1"
         if mode == "demo":
-            m = images.generated(body.query + "|" + "|".join(body.exclude), mid.replace("w", "g", 1), body.theme,
-                                 body.lang)  # fmt: skip
+            m = images.generated(body.query, mid.replace("w", "g", 1), body.theme, body.lang,
+                                 seed="|".join(body.exclude))  # the label stays the query (no stray « | »)
         else:
             from birds.harness import Config
             from birds.harness import office_media as om

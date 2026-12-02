@@ -724,6 +724,62 @@ DEMO = {
 }
 
 
-def demo(kind: str, lang: str = "fr") -> list[dict]:
+# more scripted steps for an open deck or document, each with what the current version must hold for it to make
+# sense (« Mets le contexte en 3 blocs » only while a « Contexte » slide without cards is there)
+DEMO_MORE = {
+    "fr": {
+        "deck": [("Passe au thème Nuit", "Passe la présentation au thème Nuit.", "theme!night"),
+                 ("Ajoute une diapo de conclusion", "Ajoute une diapositive de conclusion à la fin.", "")],
+        "doc": [("Ajoute une conclusion", "Ajoute une section de conclusion à la fin du document.", ""),
+                ("Passe au thème Forêt", "Passe le document au thème Forêt.", "theme!forest")],
+    },
+    "en": {
+        "deck": [("Switch to the Night theme", "Switch the deck to the Night theme.", "theme!night"),
+                 ("Add a closing slide", "Add a closing slide at the end.", "")],
+        "doc": [("Add a conclusion", "Add a conclusion section at the end of the document.", ""),
+                ("Switch to the Forest theme", "Switch the document to the Forest theme.", "theme!forest")],
+    },
+}
+# the block a scripted step is about (its title), and what it does
+_STEP_NEEDS = {"Mets la diapositive Contexte en trois blocs visuels.": "cards:contexte",
+               "Change the Context slide into three visual blocks.": "cards:context|contexte"}  # fmt: skip
+_STEP_DOES = re.compile(r"\b(?:raccourci\w*|plus (?:court|concis)\w*|shorten\w*|shorter|concise)\b", re.I)
+
+
+def _fold(text: str) -> str:
+    import unicodedata
+
+    return unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode("ascii").lower()
+
+
+def _step_fits(prompt: str, need: str, doc: dict | None, words: str) -> bool:
+    """A scripted step still makes sense on this version: the slide it names is there (and not already in cards),
+    the theme it offers is not the current one, and it does not repeat the edit just made (« raccourcis » right after
+    « raccourcis la partie 2 »)."""
+    if _fold(prompt).strip(" .") == _fold(words).strip(" ."):
+        return False
+    if _STEP_DOES.search(prompt) and _STEP_DOES.search(words or ""):
+        return False
+    if not isinstance(doc, dict):
+        return True
+    need = need or _STEP_NEEDS.get(prompt, "")
+    if need.startswith("theme!"):
+        return doc.get("theme") != need[6:]
+    if need.startswith("cards:"):
+        names = need[6:].split("|")
+        hit = [b for b in doc.get("blocks") or [] if any(re.search(rf"\b{n}\b", _fold(b.get("title"))) for n in names)]
+        return bool(hit) and not any(p.get("t") == "cards" for b in hit for p in b.get("parts") or [])
+    return True
+
+
+def demo(kind: str, lang: str = "fr", doc: dict | None = None, words: str = "") -> list[dict]:
+    """The scripted next steps of a demo answer. With the deck or document just shown (``doc``) and the words that
+    made it: a step about a slide that is gone, or the edit just applied again, is left out and another one that
+    fits the current version takes its place (two at least, three at most)."""
     lg = "en" if lang == "en" else "fr"
-    return [{"label": a, "prompt": b} for a, b in DEMO[lg].get(kind, [])]
+    base = [(a, b, "") for a, b in DEMO[lg].get(kind, [])]
+    if doc is None and not words:
+        return [{"label": a, "prompt": b} for a, b, _ in base]
+    pool = base + list(DEMO_MORE[lg].get(kind, []))
+    out = [{"label": a, "prompt": b} for a, b, need in pool if _step_fits(b, need, doc, words)]
+    return out[: max(len(base), 2)][:3]
