@@ -799,8 +799,8 @@ def test_static_payload_budget():
     # and the Studio's review fixes (Escape, Forward, drafts per owner, a version conflict, templates folded, a draft's
     # menu, the stale-draft banner, the chat and play icons: studio*.js/.css, conversation.js, app.js +17 kB raw)
     # measured 2607501 after the mobile audit (02/12/2026: keyed redraw, one-row phone composer, switches, kb ring)
-    # first-screen.css (generated copy of the first screen's rules) + lazy modules, sign-in, legal links (02/12/2026): measured 2704835
-    assert total < 2708335, f"static payload is {total} bytes"
+    # first-screen.css + lazy modules, sign-in, legal links, API console (02/12/2026): measured 2776038
+    assert total < 2779538, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -843,9 +843,15 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     for name in ("studio-i18n.js", "studio-chip-i18n.js"):
         sd = (STATIC_DIR / name).read_text().split("\n  en: {", 1)[0]
         fr |= set(re.findall(r'^\s+"(studio\.[\w.]+)":', sd, re.M))
+    # the Bird API: Réglages' block, the console's title and sidebar entry (api-keys-i18n.js, loaded with the app) and the
+    # console (api-console-i18n.js, merged when it opens); parity in tests/js/api-keys.test.mjs, api-console.test.mjs
+    for name, prefix in (("api-keys-i18n.js", "apikeys"), ("api-console-i18n.js", "apic")):
+        ak = (STATIC_DIR / name).read_text().split("\n  en: {", 1)[0]
+        fr |= set(re.findall(rf'^\s+"({prefix}\.[\w.]+)":', ak, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
-                 "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js"]:
+                 "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js",
+                 "api-keys.js", "api-console.js"]:
         used |= set(re.findall(r'\bt\(\s*"([\w.]+)"', (STATIC_DIR / name).read_text()))
     used |= set(re.findall(r'data-i18n(?:-aria|-placeholder)?="([\w.]+)"', (STATIC_DIR / "index.html").read_text()))
     assert not used - fr, sorted(used - fr)

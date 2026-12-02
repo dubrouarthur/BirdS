@@ -46,7 +46,7 @@ def test_page_exists_with_its_outline(lang):
     for anchor in (["api", "honnete", "harnais", "exemple", "acces"] if lang == "fr"
                    else ["api", "honest", "harness", "example", "access"]):  # fmt: skip
         assert f'id="{anchor}"' in page, anchor
-    assert page.count('data-app="#reglages-api"') == 3  # hero, access section, final call
+    assert page.count('data-app="#api"') == 3  # hero, access section, final call: the app's API console
     assert 'hreflang="fr" href="/documents"' in page and 'hreflang="en" href="/en/documents"' in page
 
 
@@ -151,13 +151,16 @@ def test_only_allowed_figures_no_price_no_forbidden_words(lang):
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(SITE)))
-def test_linked_from_every_footer_and_menu_without_a_fifth_bar_link(page):
+def test_linked_from_every_footer_and_menu_and_the_bar_has_api(page):
     s = text(page)
     en = page.parent.name == "en"
     href = "/en/documents" if en else "/documents"
     nav = re.search(r'<nav class="nav".*?</nav>', s, re.S).group(0)
-    assert re.search(rf'<li class="nav-extra"><a href="{href}"[^>]*>Bird Documents</a></li>', nav)
-    assert len(re.findall(r"<li><a href=", nav)) == 4  # the bar keeps its four links
+    # one entry per destination: « API » replaces the menu's « Bird Documents » (same page, never listed twice)
+    assert len(re.findall(rf'<a href="{href}"', nav)) == 1
+    # the bar: four pages and « API » (the owner's request, 02/12/2026: put the API forward)
+    assert len(re.findall(r"<li><a href=", nav)) == 5
+    assert re.search(rf'<li><a href="{href}"( aria-current="page")?>API</a></li>', nav)
     footer = s[s.index('<footer class="site-footer">') :]
     assert f'<a href="{href}">Bird Documents (API)</a>' in footer
     current = re.findall(r'<a href="([^"]+)" aria-current="page"', nav)
@@ -170,22 +173,15 @@ def test_home_has_a_short_section_right_after_the_features(page, href):
     sec = re.search(r'<section class="section docs-teaser" id="documents".*?</section>', s, re.S)
     assert sec and s.index('id="fonctions"') < sec.start() < s.index('id="rapide"')
     assert f'href="{href}"' in sec.group(0)
-    assert (
-        "Bird Documents · Accès anticipé" if page == "index.html" else "Bird Documents · Early access"
-    ) in sec.group(0)
-    # The card shows the recorded API output: same values and pages as the fixture, the unverified IBAN set aside.
-    fx = json.loads(text(FIXTURE))
-    rows = re.findall(r"<dt>([^<]+)</dt><dd>([^<]+)</dd><dd class=\"docs-src\"><span class=\"st-chip (\w+)\">([^<]+)<",
-                      sec.group(0))  # fmt: skip
-    assert [r[0] for r in rows] == ["numero", "total_ttc", "iban"]
-    for k, shown, chip, label in rows:
-        assert json.loads(shown) == fx["data"][k] if k != "numero" else shown == fx["data"][k]
-        cite = fx["citations"]["/" + k][0]
-        if cite["verified"]:
-            assert chip == "ok" and label == f"p. {cite['page']}"
-        else:
-            assert chip == "warn" and "/" + k in fx["unverified"]
-    assert f"1-{fx['documents'][0]['pages_total']} " in sec.group(0)
+    body = sec.group(0)
+    assert ("Bird API · Bird Documents · Accès anticipé" if page == "index.html"
+            else "Bird API · Bird Documents · Early access") in body  # fmt: skip
+    # the API put forward (02/12/2026): a drawing (never a screenshot), the promises, a call, the two ways in
+    assert '<svg class="api-ill"' in body and 'role="img"' in body and "<img" not in body
+    assert body.count("<li>") == 6 and '<pre class="code api-code"' in body and "$BIRD_API_KEY" in body
+    assert 'data-app="#api"' in body and f'href="{href}#acc' in body
+    assert ("Conçu en France" if page == "index.html" else "Designed in France") in body
+    # (the recorded-output card of the home gave way to the drawing and a real call; the page keeps its example)
 
 
 def test_site_script_deep_links_to_the_api_keys_panel_only_when_the_api_is_open():

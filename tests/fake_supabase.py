@@ -55,6 +55,10 @@ class FakeSupabase:
         self.identities: dict[str, dict[str, bool]] = {}
         self.otp_status = 200
         self.otp_error = "over_email_send_rate_limit"  # Supabase's stable error code with otp_status
+        # the API console's call log (0009_api_calls.sql): the same contract as the SQL functions
+        from birds.web.api_calls import MemoryCallLog
+
+        self.api_calls = MemoryCallLog(clock=clock)
 
     # --- helpers for the tests
     def grant(self, email: str) -> None:
@@ -220,7 +224,10 @@ class FakeSupabase:
             mail = self.users.get(row["owner"], {}).get("email")
             return httpx.Response(200, json={"known": True, "owner": row["owner"], "email": mail,
                                              "revoked": row["revoked"], "allowed": self.beta.get(mail or "", False)})  # fmt: skip
+        if name in ("bird_api_call_log", "bird_api_calls", "bird_api_usage"):
+            return self.calls_rpc(name, a)
         if name == "bird_forget":
+            self.api_calls.forget(a["uid"])
             self.requests.pop(a["uid"], None)
             self.api_requests.pop(a["uid"], None)
             for k in [k for k, r in self.api_keys.items() if r["owner"] == a["uid"]]:
@@ -232,6 +239,21 @@ class FakeSupabase:
                 del self.usage[k]
             return httpx.Response(200, json={"ok": True})
         return httpx.Response(404, json={"message": "no function"})
+
+    def calls_rpc(self, name: str, a: dict) -> httpx.Response:
+        from birds.web.api_calls import Call
+
+        log = self.api_calls
+        if name == "bird_api_call_log":
+            if a["uid"] not in self.users:
+                return httpx.Response(409, json={"message": "foreign key violation"})
+            fields = {k: a.get(k) for k in ("ref", "route", "status", "credits", "ms", "level", "key_id", "key_prefix",
+                                            "mode", "pages", "ocr_pages", "images")}  # fmt: skip
+            return httpx.Response(200, json=log.log(Call(owner=a["uid"], **fields)))
+        if name == "bird_api_calls":
+            return httpx.Response(200, json=log.page(a["uid"], a.get("lim") or 50, a.get("before"), a.get("key"),
+                                                     a.get("route")))  # fmt: skip
+        return httpx.Response(200, json=log.usage(a["uid"], a.get("days") or 30, a.get("key"), a.get("route")))
 
     # --- the owner's console (deploy/supabase/migrations/0007_admin.sql), same shapes as the SQL functions
     def _pending(self, kind: str) -> list[tuple[str, dict]]:
