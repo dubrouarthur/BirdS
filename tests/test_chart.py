@@ -445,8 +445,9 @@ def test_agent_text_only_chart_answer_gets_one_nudge(tmp_path):
 
 
 def test_follow_up_nudge_points_to_the_memo_and_an_empty_claim_is_replaced(tmp_path):
-    # live: « refais-le en courbe » after a bar chart, answered twice with "Voici la courbe :" and no call
-    memo_line = "[Mémo de ce tour — graphique affiché : « CA » (bar) colonnes T / CA — T1 120 ; T2 135]"
+    # live: « refais-le en courbe » after a bar chart, answered twice with "Voici la courbe :" and no call. A memo
+    # that reads back is redrawn by the harness (next test); one that does not (an old or damaged memo) is nudged
+    memo_line = "[Mémo de ce tour — graphique affiché : « CA » (bar) colonnes T / CA — T1 120 ; T2 n/d]"
     history = [
         {"role": "user", "content": "graphique du CA"},
         {"role": "assistant", "content": "Voilà.\n\n" + memo_line},
@@ -456,6 +457,15 @@ def test_follow_up_nudge_points_to_the_memo_and_an_empty_claim_is_replaced(tmp_p
     nudge = json.loads(llm.prompts[1])["messages"][-1]["content"]
     assert "memo of your previous answer" in nudge and '"type": "line"' in nudge
     assert run.answer.startswith("Je n'ai pas pu afficher le graphique")
+
+
+def test_a_retype_redraws_the_chart_of_the_memo_without_the_model(tmp_path):
+    memo_line = "[Mémo de ce tour — graphique affiché : « CA » (bar) colonnes T / CA — T1 120 ; T2 135]"
+    history = [{"role": "user", "content": "graphique du CA"}, {"role": "assistant", "content": "Voilà.\n\n" + memo_line}]
+    agent, llm = make(tmp_path, ["Voici la courbe du CA."])
+    run = agent.run("refais-le en courbe", history=history)
+    assert run.charts and run.charts[0]["type"] == "line" and run.charts[0]["title"] == "CA"
+    assert run.charts[0]["rows"] == [["T1", 120], ["T2", 135]] and run.steps[0].info.get("auto")
 
 
 def test_no_nudge_for_questions_about_charts(tmp_path):

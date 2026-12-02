@@ -82,6 +82,45 @@ def chart_line(chart: dict, lab: dict) -> str:
     return line if len(line) <= CHART_CAP else line[: CHART_CAP - 1].rstrip() + "…"
 
 
+# the inverse of chart_line, for « en courbe plutôt »: the chart shown is carried as data, never re-read from prose
+_CHART_LINE = re.compile(
+    r"(?:graphique affiché|chart shown) : « (?P<title>.*?) » \((?P<type>[a-z0-9]+)(?:, (?P<unit>[^()]{1,24}))?\) "
+    r"(?:colonnes|columns) (?P<cols>.*?) — (?P<rows>.*?)(?= \| |\]\s*(?:\n|$)|\n|$)"
+)
+
+
+def _value(v: str):
+    if v == "–":
+        return None
+    n = float(v)  # ValueError for anything chart_line did not write
+    return int(n) if n.is_integer() and "e" not in v and "." not in v else n
+
+
+def charts_in(text: str) -> list[dict]:
+    """The charts a turn memo records (``chart_line``), as {title, type, unit, columns, rows}: every series of every
+    row, in order. A row cut by the memo cap is dropped; a line that does not read back cleanly is skipped whole."""
+    out = []
+    for m in _CHART_LINE.finditer(text or ""):
+        cols = [c.strip() for c in m.group("cols").split(" / ")]
+        raw = [r.strip() for r in m.group("rows").split(" ; ") if r.strip()]
+        if raw and raw[-1].endswith("…"):
+            raw.pop()  # cut by CHART_CAP or MEMO_CAP: its numbers are not all there
+        rows = []
+        try:
+            for r in raw:
+                label, _, vals = r.rpartition(" ")
+                values = [_value(v) for v in vals.split("/")]
+                if not label or len(values) != len(cols) - 1:
+                    raise ValueError(r)
+                rows.append([label, *values])
+        except ValueError:
+            continue
+        if len(cols) >= 2 and rows:
+            out.append({"title": m.group("title"), "type": m.group("type"), "unit": (m.group("unit") or "").strip(),
+                        "columns": cols, "rows": rows})  # fmt: skip
+    return out
+
+
 SUMMARY_CAP = 2100
 
 

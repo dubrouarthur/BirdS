@@ -17,6 +17,7 @@ PW = {"tool": "find_places", "args": {"query": "tour Eiffel"}}
 F = {"tool": "convert_currency", "args": {"from": "EUR", "to": "USD", "amount": 100}}
 C = {"tool": "clock", "args": {"cities": ["Tokyo"], "mode": "time"}}
 CO = {"tool": "find_company", "args": {"name": "Michelin"}}
+PH = {"tool": "find_places", "args": {"query": "pharmacy", "near": "gare de Lyon"}}
 
 
 class Tok:
@@ -56,6 +57,21 @@ def nowhere() -> httpx.Client:
         (C, "et Sydney ?", "clock", {"text": "quelle heure est-il à Sydney"}),
         (C, "et à New York ?", "clock", {"text": "quelle heure est-il à New York"}),
         (CO, "et Danone ?", "find_company", {"name": "Danone"}),
+        # another station for the same search: « gare » belongs to the place, it is not a new kind of place
+        (PH, "et près de la gare du Nord ?", "find_places", {"query": "pharmacy", "near": "gare du Nord"}),
+        (PH, "plutôt autour de la gare du Nord", "find_places", {"query": "pharmacy", "near": "gare du Nord"}),
+        (PH, "et autour de la gare Montparnasse ?", "find_places", {"query": "pharmacy", "near": "gare Montparnasse"}),
+        (PH, "et des hôtels près de la gare du Nord ?", "find_places", {"query": "hotel", "near": "gare du Nord"}),
+        (W, "et des restaurants près de la gare du Nord ?", "find_places", {"query": "restaurant",
+                                                                            "near": "gare du Nord"}),  # fmt: skip
+        # a correction that starts with « non » / « pas … , » / « I meant »
+        (W, "non, plutôt à Paris", "get_weather", {"place": "Paris", "day": "demain"}),
+        (W, "non, Paris", "get_weather", {"place": "Paris", "day": "demain"}),
+        (W, "non je voulais dire Paris", "get_weather", {"place": "Paris", "day": "demain"}),
+        (W, "pas Lyon, Paris", "get_weather", {"place": "Paris", "day": "demain"}),
+        (W, "no, I meant London", "get_weather", {"place": "London", "day": "demain"}),
+        (F, "non, en livres plutôt", "convert_currency", {"from": "EUR", "to": "GBP", "amount": 100}),
+        (F, "non, 200", "convert_currency", {"from": "EUR", "to": "USD", "amount": 200.0}),
     ],
 )
 def test_a_short_follow_up_re_asks_the_previous_result(prev, text, tool, args):
@@ -82,6 +98,12 @@ def test_a_short_follow_up_re_asks_the_previous_result(prev, text, tool, args):
         (CO, "et Lyon ?"),
         (CO, "et le CA ?"),
         (W, "et si on faisait le point sur le budget de Lyon demain ?"),
+        (W, "non merci"),
+        (W, "non, c'est bon"),
+        (W, "pas maintenant, merci"),
+        (W, "non, rédige plutôt le mail"),
+        (W, "et près de la gare du Nord ?"),  # after the weather: which search? not a guess
+        (PW, "et près de la gare du Nord ?"),
     ],
 )
 def test_other_short_messages_are_not_follow_ups(prev, text):
@@ -172,6 +194,33 @@ def test_agent_retypes_the_previous_chart(tmp_path):
     a = Agent(FakeClient(["Voilà en camembert."]), Tok(), Config(workspace=tmp_path, audit_file=None), search=None)
     run = a.run("en camembert plutôt", history=history_with(charts=[chart]), lang="fr")
     assert run.charts and run.charts[0]["type"] == "pie" and len(run.charts[0]["rows"]) == 3
+
+
+SALES = {"title": "Ventes 2025", "type": "bar", "unit": "k€", "columns": ["Trimestre", "Ventes", "Objectif"],
+         "rows": [["T1", 120, 100], ["T2", 135, 130], ["T3", 150.5, 140], ["T4", 170, None]]}  # fmt: skip
+
+
+def test_agent_retype_keeps_title_unit_columns_and_every_series(tmp_path):
+    a = Agent(FakeClient(["La même chose en courbe."]), Tok(), Config(workspace=tmp_path, audit_file=None), search=None)
+    run = a.run("en courbe plutôt", history=history_with(charts=[SALES], answer="Voici le graphique des ventes 2025."),
+                lang="fr")  # fmt: skip
+    c = run.charts[0]
+    assert (c["title"], c["type"], c["unit"], c["columns"]) == ("Ventes 2025", "line", "k€", SALES["columns"])
+    # every series, the gap kept as a gap, and no « Voici le graphique des ventes » point made of the answer's 2025
+    assert c["rows"] == SALES["rows"]
+
+
+def test_charts_in_reads_back_the_chart_line_only():
+    from birds.harness.history import charts_in
+
+    m = memo("fr", [], [], [], None, charts=[SALES])
+    assert charts_in("Voici 3 chiffres : 12, 45.\n\n" + m) == [SALES]
+    en = memo("en", [], [], [], None, charts=[{**SALES, "unit": ""}])
+    assert charts_in(en)[0]["unit"] == "" and charts_in(en)[0]["rows"] == SALES["rows"]
+    # a row cut by the memo cap is dropped, a row that does not read back drops the chart
+    cut = m.replace("T4 170/–]", "T4 17…]")
+    assert [r[0] for r in charts_in(cut)[0]["rows"]] == ["T1", "T2", "T3"]
+    assert charts_in(m.replace("120/100", "120/abc")) == []
 
 
 # ---------------------------------------------------------------- pictures

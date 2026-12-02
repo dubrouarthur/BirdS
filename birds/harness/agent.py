@@ -582,6 +582,28 @@ def _previous_answer(history: list[dict]) -> str:
     return text
 
 
+def retyped_chart(history: list[dict] | None, request: str) -> dict | None:
+    """« en courbe plutôt » right after a chart: the make_chart arguments of that same chart (title, unit, columns,
+    every series, read back from the server's memo, history.charts_in) with only the type changed. None when the last
+    answer recorded no chart that reads back; the prose of the answer is never mined for numbers."""
+    from birds.harness.history import charts_in
+
+    last = next((m for m in reversed(history or []) if m.get("role") == "assistant" and m.get("content")), None)
+    if not last:
+        return None
+    charts = charts_in(str(last.get("content") or "") + "\n" + str(last.get("memo") or ""))
+    if not charts:
+        return None
+    c = charts[-1]
+    kind = next((k for k, rx in _KIND_ASKED if rx.search(_chart_words(request))), None)
+    if kind is None:
+        kind = "bar" if re.search(r"\b(?:colonnes?|columns?)\b", request or "", re.I) else c["type"]
+    args = {"title": c["title"], "type": kind, "columns": c["columns"], "rows": c["rows"]}
+    if c["unit"]:
+        args["unit"] = c["unit"]
+    return args
+
+
 def chart_ask(text: str) -> bool:
     """The user's words clearly ask for a chart: an action verb near a chart noun (not « charte graphique » or
     « courbe en J »), and not a question about charts. Only then is a text answer reminded or replaced."""
@@ -1233,6 +1255,9 @@ class Agent:
             if retype:
                 routed.discard("make_chart")
             chartable = "make_chart" not in routed and plan.chart(chart_ask(req) or trend_ask(req) or retype)
+            if chartable and retype and not prefill and (same := retyped_chart(history, req)):
+                # the chart just shown, same title, unit and series: only its type changes
+                prefill = intents.Intent("make_chart", same, keep_web=True)
             mine = figures_in(req) if chartable and not prefill else None
             if chartable and not prefill and mine is None and history and (_followup(req) or retype):
                 # « mets ça en graphique », « refais-le en courbe »: the figures are in the previous answer (its
