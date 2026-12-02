@@ -13,6 +13,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
+from fake_supabase import PUBLISHABLE, SECRET, URL, FakeSupabase
 from fastapi.testclient import TestClient
 
 from birds.harness.llm import EndpointError
@@ -20,7 +21,6 @@ from birds.web import accounts as A
 from birds.web import quota as Q
 from birds.web.server import create_app
 from birds.web.settings import Settings
-from fake_supabase import PUBLISHABLE, SECRET, URL, FakeSupabase
 
 KEY = b"k" * 32
 NOON = datetime(2026, 12, 2, 12, 0, tzinfo=ZoneInfo("Europe/Paris")).timestamp()
