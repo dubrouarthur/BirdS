@@ -9,6 +9,7 @@ serverless functions (app.py, Vercel).
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import json
 import re
@@ -1505,16 +1506,35 @@ def create_app(
         def about_site() -> RedirectResponse:
             return RedirectResponse("/a-propos/", status_code=308)
 
+        site_versioned = _re.compile(r'((?:href|src)="/a-propos/((?:assets/[\w./-]+\.(?:css|js))|config\.js))(")')
+        site_versions: dict = {}
+
+        def site_version(rel: str) -> str:
+            f = site_root / rel
+            try:
+                st = f.stat()
+            except OSError:
+                return "0"
+            key = (rel, st.st_size, st.st_mtime_ns)
+            if key not in site_versions:
+                site_versions[key] = hashlib.sha256(f.read_bytes()).hexdigest()[:10]
+            return site_versions[key]
+
         @app.get("/a-propos/{path:path}", include_in_schema=False)
-        def about_page(path: str = ""):
+        def about_page(request: Request, path: str = ""):
             f = site_file(path.strip("/"))
             if f is None:
                 raise HTTPException(status_code=404)
             if f.suffix == ".html":
                 html = root_link.sub(r"\1/a-propos/", f.read_text(encoding="utf-8"))
+                # the stylesheet and scripts carry a version of their content: a deployment is seen at once, never
+                # new HTML over a cached old site.css (seen on 02/12/2026: an unstyled theme button on the old palette)
+                html = site_versioned.sub(lambda m: f"{m.group(1)}?v={site_version(m.group(2))}{m.group(3)}", html)
                 return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
             kind = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
-            return FileResponse(f, media_type=kind, headers={"Cache-Control": "public, max-age=3600"})
+            # a versioned asset (?v=…) never changes under its URL; an unversioned one is revalidated
+            cache = "public, max-age=31536000, immutable" if request.query_params.get("v") else "no-cache"
+            return FileResponse(f, media_type=kind, headers={"Cache-Control": cache})
 
     return app
 

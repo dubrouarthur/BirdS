@@ -94,3 +94,17 @@ def test_launch_node_unit_tests():
         env={**os.environ, "CI": "1"},
     )
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-1000:]
+
+
+def test_the_about_site_versions_its_stylesheet_and_scripts():
+    """New HTML never meets a cached old site.css (02/12/2026): assets carry ?v=<content hash>, cached for a year."""
+    app = create_app(Settings(demo_delay=0.0, rate_limit=0))
+    with TestClient(app) as c:
+        html = c.get("/a-propos/").text
+        import re
+
+        links = re.findall(r'(?:href|src)="(/a-propos/assets/site\.(?:css|js)\?v=[0-9a-f]{10})"', html)
+        assert len(links) >= 2, links
+        r = c.get(links[0])
+        assert r.status_code == 200 and "immutable" in r.headers["cache-control"]
+        assert "immutable" not in c.get("/a-propos/assets/site.css").headers["cache-control"]
