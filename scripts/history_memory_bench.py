@@ -104,7 +104,52 @@ def bench() -> dict:
     out["D_two_numberings"] = any(n.endswith(".") for n in nums) and any(n.startswith("[") for n in nums)
     labels = re.findall(r"\[(\d+)\]", m)
     out["D_duplicate_numbers"] = len(labels) - len(set(labels))
+
+    # E. the standing-instruction hints (birds.harness.standing) on a fixed set: explicit directives found, one-off
+    # requests and look-alikes left alone (a false positive would pin a constraint for the whole conversation)
+    try:
+        from birds.harness import standing
+    except ImportError:  # before: no standing instructions at all
+        standing = None
+    found = sum(bool(standing and standing.from_text(t)) for t in STANDING_POS)
+    false = sum(bool(standing and standing.from_text(t)) for t in STANDING_NEG)
+    out["E_standing_found"] = f"{found}/{len(STANDING_POS)}"
+    out["E_standing_false"] = f"{false}/{len(STANDING_NEG)}"
+
+    # F. a new deck or document built on the conversation (history.builds_on), on a fixed set
+    fn = getattr(H, "builds_on", None)
+    ok = sum(bool(fn) and fn(w, f, answered=a) == want for w, f, a, want in BUILDS_ON)
+    out["F_builds_on_right"] = f"{ok}/{len(BUILDS_ON)}"
     return out
+
+
+STANDING_POS = [
+    "Tutoie-moi s'il te plaît", "On se tutoie ?", "Vouvoyez-moi, merci.", "Réponds toujours sans emoji",
+    "Pas d'émojis dans tes réponses", "Réponds en trois points maximum", "Au plus 5 puces par réponse",
+    "Réponds toujours en 100 mots maximum", "Sois bref.", "Je prépare un cours pour des CM2",
+    "C'est pour une classe de 6e, j'enseigne la SVT", "Appelle-moi Léa", "No emoji please",
+    "Keep it short", "Call me Sam", "I'm preparing a lesson for beginners",
+]  # fmt: skip
+STANDING_NEG = [
+    "Fais une liste en 5 points sur les volcans", "Un gâteau pour des enfants ?", "Appelle-moi demain",
+    "Écris un texte de 300 mots sur Lyon", "Que signifie cet emoji ?", "Tu peux m'expliquer le tutoiement ?",
+    "Une présentation pour des investisseurs", "Les points forts du projet", "Résume ce rapport",
+    "What does this emoji mean?", "Write 200 words about Paris", "Combien d'élèves en CM2 en France ?",
+]  # fmt: skip
+BUILDS_ON = [
+    ("fais-en une présentation de 6 diapos", ["rapport-annuel.pdf"], True, "file"),
+    ("une présentation à partir du rapport", ["rapport-annuel.pdf"], True, "file"),
+    ("un document de synthèse sur le rapport-annuel", ["rapport-annuel.pdf"], True, "file"),
+    ("make it into a deck", ["report.pdf"], True, "file"),
+    ("transforme ce qu'on vient de dire en document", [], True, "conversation"),
+    ("fais une présentation de ta réponse précédente", [], True, "conversation"),
+    ("turn what we discussed into slides", [], True, "conversation"),
+    ("Fais une présentation sur la mobilité douce à Lyon", ["rapport-annuel.pdf"], True, ""),
+    ("Fais une présentation sur Napoléon", [], True, ""),
+    ("Un document sur la CSRD", [], True, ""),
+    ("fais-en une présentation", [], False, ""),
+    ("Write a report about electric bikes in France", ["notes.txt"], True, ""),
+]  # fmt: skip
 
 
 if __name__ == "__main__":
