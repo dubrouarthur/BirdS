@@ -1,6 +1,6 @@
 # SearXNG tuned for Bird: a private, JSON-only meta-search behind Bird's server (not a public instance).
 # Engine set measured on 02/12/2026 (Railway logs of the production instance, docs/measures/search-2026-12-02.md):
-# from a cloud IP only Bing, Yahoo and the Wikimedia engines answer; DuckDuckGo (CAPTCHA with suspended_time=0, so
+# from a cloud IP only Bing, Yahoo and the Wikimedia engines answer (Bing News: empty pages, replaced by Yahoo News); DuckDuckGo (CAPTCHA with suspended_time=0, so
 # retried on every query), Mojeek and Startpage (proof-of-work CAPTCHA, ~4 s lost per query), Qwant (403, and its
 # terms forbid scraping) and the Brave scraper (429 then suspended, removed from keep_only: Bird's fallback engines
 # never name it again) are off. Re-measure with scripts/search_record.py at every image
@@ -16,7 +16,7 @@ use_default_settings:
       - braveapi
       - wikipedia
       - wikidata
-      - bing news
+      - yahoo news
       - wikinews
       - wikicommons.images
       - bing images
@@ -96,7 +96,9 @@ engines:
   - name: wikidata
     disabled: false
   # ---- news
-  - name: bing news
+  # Bing News answers an empty page from Railway's cloud IPs (« Document is empty » on every query, both instances,
+  # Railway logs 02/12/2026): out of keep_only. Yahoo News takes its place.
+  - name: yahoo news
     disabled: false
     timeout: 2.0
   - name: wikinews

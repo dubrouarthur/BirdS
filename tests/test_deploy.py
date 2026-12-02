@@ -186,10 +186,12 @@ def test_searxng_settings_json_only_contact_and_measured_engines():
     assert re.search(r"\n  autocomplete: \"\"", text) and "image_proxy: false" in text
     keep = re.search(r"keep_only:\n((?:      - .*\n)+)", text).group(1)
     kept = {x.strip("- \n") for x in keep.splitlines()}
-    for gone in ("mojeek", "duckduckgo", "qwant", "qwant news", "startpage", "google", "yahoo news"):
+    # Bing News: an empty page on every query from Railway (02/12/2026), replaced by Yahoo News
+    for gone in ("mojeek", "duckduckgo", "qwant", "qwant news", "startpage", "google", "bing news"):
         assert gone not in kept, gone
     engines = _engines_block(text)
     assert "brave" not in engines and "brave" not in kept  # the scraper: 429 from Railway, never named again
+    assert "yahoo news" in kept and "disabled: false" in engines["yahoo news"]
     assert "inactive: true" in engines["braveapi"] and "__BRAVE_API_KEY__" in engines["braveapi"]
     assert "pool_maxsize" not in text and re.search(r"\n  retries: 0", text)
     assert re.search(r"\n  request_timeout: 2\.5", text)
