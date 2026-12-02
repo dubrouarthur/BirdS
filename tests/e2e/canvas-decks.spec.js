@@ -6,7 +6,7 @@
 const { chromium, devices } = require("playwright");
 const fs = require("fs");
 const path = require("path");
-const { chooseDownload, openReady, pickTheme, pickVersion, shownVersionLabel, versionCount } = require("./canvas-ui.js");
+const { chooseDownload, closeMenus, openReady, pickTheme, pickVersion, shownVersionLabel, versionCount } = require("./canvas-ui.js");
 
 const URL = process.env.BIRD_URL || "http://127.0.0.1:9241/";
 const SHOTS = process.env.SHOTS || path.join(__dirname, "shots");
@@ -118,6 +118,7 @@ async function run(name, options, scheme) {
         await slides.nth(k).screenshot({ path: path.join(SHOTS, `deck-${tag}-theme-${cls}-${String(k).padStart(2, "0")}.png`) });
     }
   }
+  await closeMenus(page); // the themes list (the phone's sheet) stays open while themes are tried
   // four themes tried in a row are one step of the history (canvas-history.js): v1 and the theme kept
   const versions = await versionCount(page);
   check(versions === 2, `the themes tried are one version (got ${versions})`);

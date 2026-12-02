@@ -3785,8 +3785,14 @@ ol.cv-list > li::before {
   html.cv-open #btn-model {
     min-inline-size: 5.5rem;
   }
-  /* « Livrables » keeps its folder and its count (its name stays: aria-label) */
+  /* « Livrables » keeps its folder and its count (its name stays: aria-label), wide or on a laptop under 1280 px —
+     never a cut word « Livra… » */
   html.cv-open:has(.cv.is-large) #btn-deliverables > span:not(#deliverables-n) {
+    display: none;
+  }
+}
+@media (min-width: 1001px) and (max-width: 1279px) {
+  html.cv-open #btn-deliverables > span:not(#deliverables-n) {
     display: none;
   }
 }

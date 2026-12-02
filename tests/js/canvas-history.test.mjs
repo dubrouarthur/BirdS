@@ -60,6 +60,19 @@ test("a run stops merging after 30 s, on another gesture, on another block, and 
   assert.equal(c.versions.length, 4);
 });
 
+test("a version already sent to Bird is never merged into (« reviens à la v2 » finds what Bird saw)", () => {
+  const a = art();
+  bird(a, "Création", 0);
+  const { v } = addVersion(a, { order: [2, 1] }, "Déplacement", { kind: "move", manual: true, now: 10 });
+  a.fresh = false; // canvas.js payload: the next message carried v2
+  const next = addVersion(a, { order: [3, 2, 1] }, "Déplacement", { kind: "move", manual: true, now: 20 });
+  assert.equal(next.merged, false);
+  assert.equal(a.versions.length, 3);
+  assert.deepEqual(v.doc, { order: [2, 1] }, "v2 stays what Bird was given");
+  // a run after that merges again (the newest version is not sent yet)
+  assert.equal(addVersion(a, { order: [1, 2, 3] }, "Déplacement", { kind: "move", manual: true, now: 30 }).merged, true);
+});
+
 test("twenty manual steps never push Bird's versions out of the history", () => {
   const a = art();
   bird(a, "Création", 0);

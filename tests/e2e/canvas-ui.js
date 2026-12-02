@@ -19,6 +19,7 @@ async function pickVersion(page, index) {
   const n = await items.count();
   await items.nth(n - 1 - index).click();
   await page.waitForTimeout(400); // a code preview reloads its frame: let the new one take over
+  await closeMenus(page); // the phone's sheet stays open after a pick: close it to see (and use) the version
 }
 
 /** The label of the version shown. */
@@ -53,6 +54,18 @@ async function openReady(page) {
   return "card";
 }
 
+/** Closes the header's menus and the phone's ⋯ sheet, as Escape does (a theme tried keeps them open on purpose). */
+async function closeMenus(page) {
+  for (let i = 0; i < 3; i++) {
+    const open = await page
+      .locator("#canvas .cv-head.is-more, #canvas .cv-head .cv-pop:not([hidden]):not(.is-inline)")
+      .count();
+    if (!open) return;
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+  }
+}
+
 /** Clicks the « Télécharger » format ``fmt`` (« pptx », « zip »…): a menu on a laptop, rows in place in the phone sheet. */
 async function chooseDownload(page, fmt) {
   const item = page.locator(`#canvas [data-k="dl-${fmt}"]`);
@@ -63,4 +76,4 @@ async function chooseDownload(page, fmt) {
   await item.click();
 }
 
-module.exports = { chooseDownload, openReady, openSheet, pickTheme, pickVersion, shownVersionLabel, versionCount };
+module.exports = { chooseDownload, closeMenus, openReady, openSheet, pickTheme, pickVersion, shownVersionLabel, versionCount };

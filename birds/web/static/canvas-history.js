@@ -3,7 +3,8 @@
 // Every change is a version, but a run of small manual gestures is one step: three theme clicks, twenty ↑/↓, a
 // title typed in three goes within COALESCE_MS replace the newest manual version of the same kind instead of
 // piling up. Bird's own versions (bird: true) are never replaced and never evicted, so shuffling slides by hand
-// can never push Bird's work out of the history; v1 is always kept.
+// can never push Bird's work out of the history; v1 is always kept. A version already sent with a message (``fresh``
+// cleared by canvas.js payload) is never merged into: Bird saw « v5 », so « reviens à la v5 » must find that very v5.
 
 export const MAX_VERSIONS = 24;
 export const COALESCE_MS = 30_000;
@@ -23,6 +24,7 @@ export function addVersion(a, doc, label, { changes = null, kind = null, manual 
     last.kind === kind &&
     a.versions.length > 1 &&
     a.cur === a.versions.length - 1 &&
+    a.fresh === true && // not sent yet: a version Bird was given (canvas.js payload) never changes under it
     now - (last.at || 0) < COALESCE_MS;
   let v;
   if (merge) {
