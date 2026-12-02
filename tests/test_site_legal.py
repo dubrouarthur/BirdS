@@ -61,7 +61,9 @@ def test_the_four_pages_are_served_under_a_propos():
         assert 'href="/assets/' not in r.text and 'href="/confidentialite"' not in r.text, url
         other = {"confidentialite.html": "/en/privacy", "conditions.html": "/en/terms",
                  "en/privacy.html": "/confidentialite", "en/terms.html": "/conditions"}[name]  # fmt: skip
-        assert f'<link rel="alternate" hreflang="{"en" if "en/" not in name else "fr"}" href="/a-propos{other}">' in r.text
+        assert (
+            f'<link rel="alternate" hreflang="{"en" if "en/" not in name else "fr"}" href="/a-propos{other}">' in r.text
+        )
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(SITE)))
@@ -72,7 +74,10 @@ def test_every_page_links_both_legal_pages_in_its_language(page):
     lang = lang_of(page)
     for kind in ("privacy", "terms"):
         href = URLS[LEGAL[lang][kind]]
-        assert re.search(rf'<li><a href="{re.escape(href)}"( aria-current="page")?>[^<]+</a></li>', columns), (page, href)
+        assert re.search(rf'<li><a href="{re.escape(href)}"( aria-current="page")?>[^<]+</a></li>', columns), (
+            page,
+            href,
+        )
         assert columns.count(f'href="{href}"') == 1
     other = "en" if lang == "fr" else "fr"
     for kind in ("privacy", "terms"):  # never the other language's page in the columns
@@ -210,7 +215,8 @@ def test_what_is_stored_and_what_is_not_matches_the_code():
     # accounts.py: « What is stored: the email, a profile row and one counter row per day of use. No IP address,
     # no conversation. Deleting the account deletes all three. »
     assert "No IP address, no conversation" in doc
-    assert "Ni adresse IP, ni conversation dans notre base" in fr and "No IP address and no conversation" in en
+    assert "Ni adresse IP, ni conversation dans les données de votre compte" in fr
+    assert "No IP address and no conversation in your account data" in en
     # the deletion: bird_forget erases every per-person table, and the account's rows cascade
     forget = (ROOT / "deploy/supabase/migrations/0006_api_beta_keys_wallet.sql").read_text(encoding="utf-8")
     for table in ("api_keys", "wallets", "wallet_ledger", "api_beta_requests", "usage_daily", "local_installs",
@@ -218,6 +224,9 @@ def test_what_is_stored_and_what_is_not_matches_the_code():
         assert f"delete from bird.{table}" in forget, table
     assert "insert into bird.wallet_closures (balance_left)" in forget  # the anonymous remaining balance
     assert "ligne anonyme" in fr and "anonymous line" in en
+    # the Bird local invitation (bird.beta_access, by email) is not erased by bird_forget: the policy says so
+    assert "delete from bird.beta_access" not in forget
+    assert "liste d’invitation" in fr and "invitation list" in en
     studio = (ROOT / "deploy/supabase/migrations/0003_studio.sql").read_text(encoding="utf-8")
     assert studio.count("references auth.users (id) on delete cascade") >= 3  # the Studio goes with the account
     # API keys: only an HMAC is stored
@@ -271,7 +280,7 @@ def test_the_chat_links_the_legal_pages_from_the_sign_in_sheet_and_the_about_vie
     assert 'h("div", { class: "acct-slot", "data-where": "panel" }, form("panel")),\n      legalLine(),' in account
     i18n = (STATIC / "account-i18n.js").read_text(encoding="utf-8")
     assert '"account.legal": "En continuant, vous acceptez les {terms} et la {privacy} de Bird."' in i18n
-    assert "\"account.legal\": \"By continuing, you accept Bird's {terms} and {privacy}.\"" in i18n
+    assert '"account.legal": "By continuing, you accept Bird\'s {terms} and {privacy}."' in i18n
     views = (STATIC / "views.js").read_text(encoding="utf-8")
     assert "legalBlock()," in views and 'from "./account-data.js"' in views
 
