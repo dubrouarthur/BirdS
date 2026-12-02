@@ -164,6 +164,7 @@
   --col: 46rem;
   --gutter: 20px;
   --side-w: 17.5rem;
+  --safe-t: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
@@ -325,14 +326,19 @@
 html {
   -webkit-text-size-adjust: 100%;
   block-size: 100%;
+  overflow: hidden; /* its own value: the body's clip below is not handed to the window */
 }
+/* the window never scrolls (a stray scrollIntoView or an off-screen sr-only heading moved the header and the dock
+   off screen): the body is the frame and clips, and only #scroll and the panels scroll */
 body {
+  position: relative;
   margin: 0;
   block-size: 100%;
   background: var(--bg);
   color: var(--ink);
-  font: 16px/1.6 var(--sans);
+  font: 1rem/1.6 var(--sans); /* rem: a larger browser font (text-only zoom) grows the whole interface */
   overflow: hidden;
+  overflow: clip;
   overflow-wrap: break-word;
 }
 h1,
@@ -749,7 +755,9 @@ html[data-side="closed"] body:not(.side-open) .side {
   align-items: center;
   gap: 4px;
   min-block-size: 56px;
-  padding: 8px calc(12px + var(--safe-r)) 8px 12px;
+  /* a landscape phone: the menu button clears the notch side too */
+  padding-block: 8px;
+  padding-inline: calc(12px + var(--safe-l)) calc(12px + var(--safe-r));
   border-block-end: 1px solid var(--line);
 }
 .top-title {
@@ -926,8 +934,24 @@ html[data-side="closed"] body:not(.side-open) .side {
   padding-block-end: 44px; /* the last line can always scroll clear of « Aller à la fin » */
 }
 .turn-user {
+  position: relative; /* its sr-only « Vous » heading stays inside the turn */
   display: flex;
   justify-content: flex-end;
+}
+/* the controls that wait for the answer (edit a question) step aside while it is written (turns.js) */
+.conversation.is-busy [data-idle-only] {
+  display: none;
+}
+/* the turns read before stay out of layout and paint until they are near the view: a streamed token no longer lays
+   out the whole conversation (100-190 ms a frame in a 160-turn chat on a mid phone) */
+.conversation > .turn:not(:nth-last-child(-n + 2)) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+@media print {
+  .conversation > .turn {
+    content-visibility: visible;
+  }
 }
 .bubble-wrap {
   display: flex;
@@ -2733,14 +2757,16 @@ details[open] > summary > .chev {
   overflow-y: auto; /* same scrollbar gutter as the conversation above, so both columns line up */
   scrollbar-gutter: stable;
 }
-/* « Aller à la fin »: a small round arrow at the end edge of the column (its words in the title and for screen
-   readers), opaque, so it never sits on the middle of an answer; the conversation keeps room for it below (TURN-10) */
+/* « Aller à la fin »: a round arrow centred above the message box (as ChatGPT), its words in the title and for
+   screen readers. Centred, it never sits on the end edge where cards keep Copy and Open; 36 px drawn, 44 px to the
+   finger; the conversation keeps room for it below (TURN-10) */
 .btn-jump {
   position: absolute;
   inset-block-end: calc(100% + 10px);
-  inset-inline-end: max(12px, calc((100% - var(--col)) / 2 - 12px));
-  inline-size: 32px;
-  min-block-size: 32px;
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: 36px;
+  min-block-size: 36px;
   padding: 0;
   justify-content: center;
   border-color: var(--line-strong);
@@ -2749,13 +2775,11 @@ details[open] > summary > .chev {
   box-shadow: var(--shadow);
   z-index: 4;
 }
-/* a phone: the arrow sits at the end side, so it never covers a card's « Ouvrir » or its download */
-@media (max-width: 640px) {
-  .btn-jump {
-    inset-inline-start: auto;
-    inset-inline-end: calc(16px + var(--safe-r));
-    transform: none;
-  }
+.btn-jump::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
 }
 /* the message box (as ChatGPT): a calm hairline, a soft shadow, 24 px radius; focus darkens the line only (the
    keyboard ring stays on the buttons inside) */
@@ -2769,6 +2793,13 @@ details[open] > summary > .chev {
 .composer:hover,
 .composer:focus-within {
   border-color: var(--control-line);
+}
+/* reached with the keyboard: the same 2 px ring as every other control (a 1 px grey line was hard to spot) */
+.kb-nav .composer:has(textarea:focus-visible) {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    var(--shadow);
 }
 .composer.is-waiting {
   opacity: 0.55; /* a question is edited in place above: this box waits (inert) */
@@ -2850,14 +2881,22 @@ details[open] > summary > .chev {
   border-radius: 50%;
   font-size: 1.05rem;
 }
+/* Stop takes Send's place in the same circle (as ChatGPT and Claude): a filled square, neutral, its word for screen
+   readers and in the tooltip; the action row keeps its shape on every message */
 .btn-stop {
   flex: none;
-  border-color: var(--line-strong);
-  background: var(--surface);
+  inline-size: 36px;
+  min-block-size: 36px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--bg);
 }
 .btn-stop:hover {
-  border-color: var(--danger-ink);
-  color: var(--danger-ink);
+  background: var(--ink-2);
+  color: var(--bg);
 }
 .dock-note {
   padding: 6px 6px 0;
@@ -2911,6 +2950,56 @@ details[open] > summary > .chev {
     display: none;
   }
 }
+/* a phone, or a short landscape view: the idle, empty message box is one row (as ChatGPT), the field between the
+   paperclip and Tools and Send; it opens to its two rows once typed in or holding text, files or an edit. Keyed to
+   .dock.is-typing (app.js trackTyping), not :focus-within, so the dock never grows under a tap elsewhere. The note
+   below goes once a conversation started (it took two lines at 360 px). */
+@media (max-width: 640px), (max-height: 500px) {
+  .dock:not(.is-typing)
+    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-inline: 4px 6px;
+  }
+  .dock:not(.is-typing)
+    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
+    > textarea {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    block-size: 48px !important; /* autosize's inline height is for the open box */
+    min-block-size: 48px;
+    padding: 12px 4px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .dock:not(.is-typing)
+    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
+    > .composer-row {
+    display: contents;
+  }
+  .dock:not(.is-typing)
+    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
+    #btn-attach {
+    order: -1;
+  }
+  .dock:not(.is-typing)
+    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
+    :is(#btn-photo, #sd-slot, #rf-slot, #rf-button, #composer-count, .btn-tools-label) {
+    display: none;
+  }
+  .dock:not(.is-typing)
+    .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
+    :is(#btn-tools, #btn-send, #btn-stop) {
+    flex: none;
+  }
+}
+@media (max-width: 520px) {
+  .dock.has-turns .dock-note:not(.is-quota) {
+    display: none;
+  }
+}
 /* very short visible height (keyboard open in landscape, or a small phone): a slimmer header */
 @media (max-height: 480px) {
   .top {
@@ -2931,7 +3020,17 @@ details[open] > summary > .chev {
 /* keyboard up on a landscape phone (about 160 px left): no header, and the message box sits beside its buttons, so
    the running team (its chip and current lane) stays in view while typing */
 @media (max-height: 300px) {
+  /* only while the soft keyboard is open (app.js trackViewport: html.kb-open); a 300-400 % browser zoom keeps
+     a header, or Conversations and New chat were out of reach (WCAG 1.4.10) */
+  html.kb-open .top {
+    display: none;
+  }
   .top {
+    min-block-size: 44px;
+    padding-block: 0;
+  }
+  .top .btn-chip,
+  #btn-footprint {
     display: none;
   }
 }
@@ -3002,6 +3101,42 @@ details[open] > summary > .chev {
   white-space: nowrap;
   font-size: 0.8125rem;
   color: var(--muted);
+}
+
+/* a touch screen: every row of « + Outils » and every source link of a card is a 44 px target */
+@media (pointer: coarse) {
+  .slash li {
+    min-block-size: 44px;
+  }
+  .widget-head-links .widget-link,
+  .widget-source .widget-link {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+  }
+}
+/* a narrow screen: the description of a tool goes on its own line, whole (it was cut after a few words) */
+@media (max-width: 520px) {
+  .slash li {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 0;
+    align-items: center;
+    align-content: center;
+    padding-block: 6px;
+  }
+  .slash li .chip-icon {
+    grid-row: span 2;
+  }
+  .slash-name {
+    display: none;
+  }
+  .slash-hint {
+    overflow: visible;
+    white-space: normal;
+    line-height: 1.35;
+  }
 }
 
 /* ------------------------------------------------------------ pages (footprint, settings, about) */
@@ -3308,6 +3443,46 @@ details[open] > summary > .chev {
 .field input:focus-visible,
 .field select:focus-visible {
   border-color: var(--accent);
+}
+/* the app's own select: the chevron drawn in the muted ink (two gradients: no image request, no data: URL under the
+   CSP), 12 px from the edge, as the model menu */
+.field select {
+  appearance: none;
+  padding-inline-end: 36px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 20px) 55%,
+    calc(100% - 15px) 55%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+/* on/off settings are switches (as ChatGPT): a 36 x 22 track, its knob drawn with a gradient */
+.check input[type="checkbox"] {
+  appearance: none;
+  inline-size: 36px;
+  block-size: 22px;
+  margin: 1px 0 0;
+  border-radius: 11px;
+  background-color: var(--muted);
+  background-image: radial-gradient(circle at 11px 50%, var(--surface) 7.5px, transparent 8px);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.check input[type="checkbox"]:checked {
+  background-color: var(--accent);
+  background-image: radial-gradient(circle at 25px 50%, var(--surface) 7.5px, transparent 8px);
+}
+.check input[type="checkbox"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+  .check input[type="checkbox"] {
+    transition: none;
+  }
 }
 .input-row {
   display: flex;
@@ -5300,18 +5475,15 @@ ol.a4-list > li::before {
   .btn-nav,
   .btn-new,
   .btn-send,
+  .btn-stop,
   .conv-open {
     min-block-size: 44px;
   }
   .btn-icon,
   .btn-send,
+  .btn-stop,
   .btn-chip {
     min-inline-size: 44px;
-  }
-  .btn-jump::before {
-    content: ""; /* 32 px drawn, 44 px to the finger */
-    position: absolute;
-    inset: -6px;
   }
 
   #send-why,
@@ -7836,6 +8008,12 @@ ol.a4-list > li::before {
     border-color 0.15s,
     background-color 0.15s;
 }
+/* a large screen: every card's text starts at the same height in its row (a shorter description was centred) */
+@media (min-width: 641px) {
+  .starter:not(.is-featured) {
+    align-items: flex-start;
+  }
+}
 .starter:hover {
   border-color: var(--line-strong);
   background: color-mix(in srgb, var(--surface-2) 50%, var(--surface));
@@ -7991,8 +8169,18 @@ ol.a4-list > li::before {
 .btn-footprint[hidden] {
   display: none;
 }
-.top-title.is-empty {
-  visibility: hidden; /* keeps the row's layout; an empty chat has no title (HOME-06) */
+/* an empty chat and the pages show no top title (HOME-06): its words stay for screen readers (a sr-only span) */
+/* a page (Réglages, Empreinte, Studio): one way out, the back arrow on a phone; on a large screen the sidebar is
+   there, so the back arrow only shows while it is closed */
+@media (max-width: 900px) {
+  .top.is-page #btn-menu {
+    display: none;
+  }
+}
+@media (min-width: 901px) {
+  body.side-open .top.is-page #btn-back {
+    display: none;
+  }
 }
 /* the pencil only where the sidebar's « Nouvelle conversation » is out of sight (as ChatGPT) */
 @media (min-width: 901px) {
@@ -8178,6 +8366,10 @@ ol.a4-list > li::before {
   padding-inline: var(--sp-5);
   font-size: 1rem;
 }
+.welcome:focus,
+.welcome:focus-visible {
+  outline: none; /* the sheet takes the focus on open (views.js): its buttons keep their ring */
+}
 @media (max-width: 520px) {
   .w-step {
     gap: 11px;
@@ -8207,10 +8399,14 @@ ol.a4-list > li::before {
   .w-value:not(:first-child) span:last-child {
     display: none;
   }
+  .w-value:not(:first-child) .w-vicon {
+    grid-row: auto; /* its description is hidden: the icon and the title on one centred line */
+  }
   .w-value {
     padding-block: 6px;
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
   .welcome[open] {
     animation: none;
@@ -10602,14 +10798,15 @@ ol.a4-list > li::before {
     font-size: 0.88rem;
     line-height: 1.2;
   }
-  /* the description stays, on one line */
+  /* the description stays, on two lines at most (one line cut every one after two or three words at 360 px) */
   .starter-desc {
-    display: block;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     overflow: hidden;
-    font-size: 0.74rem;
-    line-height: 1.25;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    font-size: 0.72rem;
+    line-height: 1.2;
   }
   .starter-thumb {
     display: none;
@@ -10856,6 +11053,9 @@ ol.a4-list > li::before {
   }
   .w-value:not(:first-child) span:last-child {
     display: none;
+  }
+  .w-value:not(:first-child) .w-vicon {
+    grid-row: auto;
   }
   .welcome .w-step {
     gap: 9px;
@@ -11199,5 +11399,31 @@ body:has(#dock:not([hidden])) .toasts {
   .switch-track,
   .switch-thumb {
     transition: none;
+  }
+}
+
+/* ==================================================================== mobile audit (02/12/2026)
+   A small phone (360 x 640): the welcome sheet's three values fit above its actions, the sheet does not scroll
+   (the third one was half hidden behind the footer). Last in the file: it narrows the phone sheet rules above. */
+@media (max-width: 520px) and (max-height: 700px) {
+  .welcome {
+    max-block-size: 86vh;
+  }
+  .welcome .w-title {
+    font-size: 1.3rem;
+  }
+  .welcome .w-step {
+    gap: 7px;
+  }
+  .welcome .w-lead {
+    font-size: 0.88rem;
+    line-height: 1.4;
+  }
+}
+/* a phone shorter than 800 px: the starter cards keep their titles only (a description cut after two or three
+   words read as broken; on two lines the last card went under the message box at 360 x 740) */
+@media (max-width: 640px) and (max-height: 799px) {
+  .starter-desc {
+    display: none;
   }
 }

@@ -233,6 +233,12 @@ const ICONS = {
     '<path d="M3.500 16.500h13"/><path d="M5.500 16.500V10.500M10 16.500V5M14.500 16.500V8.500" stroke-width="2.400"/>',
   edit_chart:
     '<path d="M3.500 16.500h13"/><path d="M5.500 16.500V10.500M10 16.500V5M14.500 16.500V8.500" stroke-width="2.400"/>',
+  // « Code » in « + Outils »: a terminal prompt (« Site & mini-app » keeps the </> chevrons)
+  terminal:
+    '<rect x="3" y="4" width="14" height="12" rx="1.500"/><path d="M6.500 8.500l2.500 2-2.500 2M10.500 13h3"/>',
+  // « Compte rendu »: a notepad with a check (« Document » keeps the page with lines)
+  minutes:
+    '<rect x="4.500" y="4" width="11" height="13" rx="1.500"/><path d="M7.500 2.500v3M12.500 2.500v3M7.500 11.500l1.800 1.800 3.500-3.600"/>',
   run_python:
     '<rect x="4.500" y="3" width="11" height="14" rx="1.500"/><path d="M7.500 6.500h5M7.500 10.500h.01M10 10.500h.01M12.500 10.500h.01M7.500 13.500h.01M10 13.500h.01M12.500 13.500h.01"/>',
   tool: '<circle cx="10" cy="10" r="2.200"/><circle cx="10" cy="10" r="6.500"/>',

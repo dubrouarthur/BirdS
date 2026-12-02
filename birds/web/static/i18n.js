@@ -311,6 +311,7 @@ export const STRINGS = {
     "composer.count.long":
       "Message long : plus de tokens lus, donc plus d'énergie.",
     "composer.caution": "Bird montre ses sources et ses étapes : vérifiez les points importants.",
+    "composer.caution.short": "Bird cite ses sources : vérifiez l'essentiel.",
     "composer.editing": "Modification du dernier message",
     "composer.editing.cancel": "Annuler",
     "turn.you": "Vous",
@@ -1266,6 +1267,8 @@ export const STRINGS = {
     "qa.search.p": "Personnes et lieux, d'après Wikipédia",
     "qa.search.tpl": "Qui était Marie Curie ?",
     "qa.search.sel": "Marie Curie",
+    "qa.search.tpl.demo": "C'est quoi l'Unesco ?", // the demo recording holds this card (birds/web/demo_data)
+    "qa.search.sel.demo": "l'Unesco",
     "qa.mail": "Mail",
     "qa.mail.p": "Un mail clair, prêt à envoyer",
     "qa.mail.tpl": "Rédige un mail pour décaler la réunion de lundi à mardi",
@@ -1703,6 +1706,7 @@ export const STRINGS = {
     "composer.count": "{chars} characters, about {tokens} tokens",
     "composer.count.long": "Long message: more tokens read, so more energy.",
     "composer.caution": "Bird shows its sources and steps: double-check what matters.",
+    "composer.caution.short": "Bird cites its sources: check what matters.",
     "composer.editing": "Editing the last message",
     "composer.editing.cancel": "Cancel",
     "turn.you": "You",
@@ -2653,6 +2657,8 @@ export const STRINGS = {
     "qa.search.p": "People and places, from Wikipedia",
     "qa.search.tpl": "Who was Marie Curie?",
     "qa.search.sel": "Marie Curie",
+    "qa.search.tpl.demo": "Find recent papers on sodium-ion batteries", // recorded for the demo (OpenAlex)
+    "qa.search.sel.demo": "sodium-ion batteries",
     "qa.mail": "Email",
     "qa.mail.p": "A clear email, ready to send",
     "qa.mail.tpl": "Write an email moving Monday's meeting to Tuesday",

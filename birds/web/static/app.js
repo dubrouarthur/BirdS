@@ -145,6 +145,8 @@ function syncBusy() {
   const r = state.conv && running.get(state.conv.id);
   state.busy = !!r;
   state.abort = r ? r.controller : null;
+  // the controls that wait for the answer (edit a question) step aside without drawing the turns again
+  document.getElementById("conversation")?.classList.toggle("is-busy", state.busy);
 }
 
 const randomId = () =>
@@ -1037,13 +1039,17 @@ function updateTop() {
     about: t("about.title"),
     studio: t("studio.title"),
   };
-  // an empty chat has no top title: the page's own heading says it all, « Nouvelle conversation » twice was noise
+  // an empty chat shows no top title (the page's own heading says it all) and a page (Réglages, Empreinte, Studio)
+  // shows its title once, as its own heading below: the level-1 heading keeps the words for screen readers only
   const empty = !(state.conv?.turns || []).length;
-  const title =
-    titles[state.view] ||
-    (empty ? "" : state.conv?.title || t("side.untitled"));
-  $("top-title").textContent = title;
-  $("top-title").classList.toggle("is-empty", !title);
+  const page = titles[state.view];
+  const quiet = page || (empty ? t("nav.new") : "");
+  const title = quiet || state.conv?.title || t("side.untitled");
+  const top = $("top-title");
+  if (quiet) top.replaceChildren(h("span", { class: "sr-only", text: title }));
+  else top.textContent = title;
+  top.classList.toggle("is-empty", !!quiet);
+  document.querySelector(".top")?.classList.toggle("is-page", !!page);
   // the pencil: nothing to start on an empty chat (HOME-06)
   $("btn-new-top").disabled = empty && state.view === "chat";
   // Bird local is experimental: « bêta » wherever it appears, the header pill included (the owner's rule)
@@ -1106,10 +1112,15 @@ function syncFootprintChip(s) {
 }
 
 /** While the model wakes up and the tab is in the background, the tab title says so. */
+const VIEW_TITLE = { footprint: "fp.title", settings: "set.title", about: "about.title", studio: "studio.title" };
 function syncTitle() {
-  const base = state.conv?.title
-    ? `${state.conv.title} — Bird`
-    : t("app.title");
+  // the tab names the page shown (Réglages, Empreinte…), else the conversation
+  const page = VIEW_TITLE[state.view];
+  const base = page
+    ? `${t(page)} — Bird`
+    : state.conv?.title
+      ? `${state.conv.title} — Bird`
+      : t("app.title");
   const last = state.conv?.turns?.[state.conv.turns.length - 1];
   const waking = state.busy && last?.live?.state === "waking";
   // a team that finished while the tab was hidden: a mark in the tab title until the user comes back
@@ -1162,6 +1173,7 @@ function renderEmpty() {
   const empty = $("empty");
   const turns = state.conv?.turns || [];
   empty.hidden = turns.length > 0;
+  $("dock").classList.toggle("has-turns", turns.length > 0); // a phone drops the dock's note once a chat started
   renderLaunch(); // before the opening, a paused hosted model shows the launch card here (docs/LAUNCH.md)
   syncPlaceholder();
   if (turns.length) return;
@@ -1199,6 +1211,14 @@ function renderEmpty() {
 
 const canvasFollows = (m) => m.canvas.setConversation(state.conv);
 
+/** The conversation shows cards, charts or a deliverable: the lazy modules draw them (lazy.js). */
+const needsHeavy = (conv) =>
+  (conv?.turns || []).some(
+    (x) =>
+      x.role === "assistant" &&
+      (x.answer?.widgets?.length || x.widgets?.length || x.answer?.charts?.length || x.charts?.length || x.answer?.canvas || x.canvasLive),
+  );
+
 function renderChat() {
   lazy.whenReady(canvasFollows); // the canvas follows the conversation shown
   renderEmpty();
@@ -1232,6 +1252,7 @@ function anchorOf(turnId) {
     sc.scrollTop
   );
 }
+let anchorFor = { id: null, at: null };
 function scrollToEnd(force) {
   const sc = scroller();
   if (state.view === "chat" && !(state.conv?.turns || []).length) {
@@ -1252,7 +1273,9 @@ function scrollToEnd(force) {
   const slack = state.busy ? 0 : 120;
   if (pinned && !state.busy && bottom - sc.scrollTop <= slack) pinned = false;
   if (stick && !pinned) {
-    const anchor = anchorOf(followTurn);
+    // the question's place does not move while its answer streams below it: measured once per answer
+    if (anchorFor.id !== followTurn || anchorFor.at === null || force) anchorFor = { id: followTurn, at: anchorOf(followTurn) };
+    const anchor = anchorFor.at;
     if (anchor !== null && anchor - 8 < bottom - slack) {
       sc.scrollTop = Math.max(0, anchor - 8); // the answer is taller than the view: stop at its question
       pinned = true;
@@ -1291,17 +1314,32 @@ function trackViewport() {
   const vv = window.visualViewport;
   if (!vv) return;
   let frame = 0;
+  // the soft keyboard is open: a text field has the focus and the visible height lost more than 30 % of the tallest
+  // seen at this width (html.kb-open: a very short landscape view then gives the header's room to the dock; a
+  // browser zoomed to 400 % is short too, but keeps its header)
+  let tallest = 0;
+  let width = 0;
   const apply = () => {
     frame = 0;
     document.documentElement.style.setProperty(
       "--vvh",
       `${Math.round(vv.height)}px`,
     );
+    if (Math.round(vv.width) !== width) {
+      width = Math.round(vv.width);
+      tallest = 0;
+    }
+    tallest = Math.max(tallest, vv.height, window.innerHeight || 0);
+    const a = document.activeElement;
+    const typing = !!a && (a.tagName === "TEXTAREA" || a.tagName === "INPUT" || a.isContentEditable);
+    document.documentElement.classList.toggle("kb-open", typing && vv.height < tallest * 0.7);
     autosize();
   };
   const soon = () => frame || (frame = requestAnimationFrame(apply));
   vv.addEventListener("resize", soon);
   vv.addEventListener("scroll", soon);
+  document.addEventListener("focusin", soon);
+  document.addEventListener("focusout", soon);
   apply();
 }
 
@@ -1310,6 +1348,33 @@ function trackViewport() {
 // the conversation and the click would land on the dock instead (seen on an iPhone SE, 320 and 375 x 568: « Réessayer »,
 // « Revenir au mode simple », the team's fold lost). So the notes stay hidden while a pointer is down outside the
 // dock, and come back only once its click has fired.
+// html.kb-nav: the last move was a key (Tab, Escape, F6), not a pointer: the message box shows its focus ring then
+// only (a box focused on load or by a tap shows none, as in ChatGPT)
+function trackKeyboardNav() {
+  const root = document.documentElement;
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Tab" || e.key === "Escape" || e.key === "F6") root.classList.add("kb-nav");
+    },
+    true,
+  );
+  document.addEventListener("pointerdown", () => root.classList.remove("kb-nav"), true);
+}
+
+// The note under the message box: one short line on a narrow phone (two lines took the conversation's room)
+function trackNote() {
+  const note = document.querySelector(".dock-note");
+  const mq = window.matchMedia("(max-width: 520px)");
+  if (!note || !mq) return;
+  const apply = () => {
+    note.dataset.i18n = mq.matches ? "composer.caution.short" : "composer.caution";
+    if (!note.classList.contains("is-quota") && !note.children.length) note.textContent = t(note.dataset.i18n);
+  };
+  mq.addEventListener?.("change", apply);
+  apply();
+}
+
 function trackTyping() {
   const dock = $("dock");
   let held = false;
@@ -1422,6 +1487,7 @@ function updateComposer() {
       : "",
   );
   $("btn-stop").hidden = !state.busy;
+  $("btn-stop").title = t("composer.stop");
   const count = $("composer-count");
   if (text.length > 1200) {
     count.hidden = false;
@@ -1726,6 +1792,7 @@ function pickSlash(key) {
   const el = input();
   const tpl = qa.template(key, t, {
     withDoc: withDoc() && !!qa.byKey(key)?.doc,
+    demo: isDemo(),
   });
   if (tpl.send) {
     el.value = "";
@@ -2215,6 +2282,23 @@ function httpMessage(status, detail) {
 }
 
 const painting = new Set(); // one frame per streaming turn (two conversations can stream at once)
+// following the stream reads the scroller's geometry (a layout): about ten times a second is enough to keep up
+const FOLLOW_MS = 100;
+let followedAt = 0;
+let followLater = 0;
+function followSoon() {
+  const wait = followedAt + FOLLOW_MS - performance.now();
+  if (wait <= 0) {
+    followedAt = performance.now();
+    return scrollToEnd(false);
+  }
+  if (!followLater)
+    followLater = window.setTimeout(() => {
+      followLater = 0;
+      followedAt = performance.now();
+      scrollToEnd(false);
+    }, wait);
+}
 function paintSoon(turn) {
   if (painting.has(turn)) return;
   painting.add(turn);
@@ -2222,7 +2306,7 @@ function paintSoon(turn) {
     painting.delete(turn);
     if (!state.conv?.turns.includes(turn)) return; // written in the background: drawn when its conversation opens
     updateStream(turn);
-    scrollToEnd(false);
+    followSoon();
   });
 }
 
@@ -4178,10 +4262,16 @@ async function init() {
   bind();
   trackViewport();
   trackTyping();
+  trackKeyboardNav();
+  trackNote();
   applyTheme();
   applyStrings();
   setSidebar(!isNarrow() && store.get("bird.side") !== "0");
   renderSidebar();
+  // a conversation with cards, charts or a deliverable is drawn once its modules are here (the data is local, the
+  // wait short): drawn before, it was drawn again when they came and its cards pushed the view down (CLS 0.25)
+  if (needsHeavy(state.conv))
+    await Promise.race([lazy.load().catch(() => null), new Promise((done) => window.setTimeout(done, 1200))]);
   renderChat();
   await loadHealth();
   renderChat();
@@ -4218,7 +4308,9 @@ async function init() {
   const linked = quickFromLink();
   if (!state.prefs.welcomed) openWelcome();
   else {
-    if (!linked) input().focus();
+    // a touch screen opens on its one-line message box, unfocused (as ChatGPT): a focus there would expand it and
+    // hide the notes before anyone touched it
+    if (!linked && !window.matchMedia("(pointer: coarse)").matches) input().focus();
     // the chat opens while the hosted model's machine starts: the waiting sheet says so (once; the person may close it)
     if (activeMode() === "server" && modelState() === "waking" && state.view === "chat") openWaking({ key: "visit" });
     // the server's first look at the model has not answered yet (« probing »): nothing is shown on a guess, the

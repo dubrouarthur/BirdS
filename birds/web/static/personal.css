@@ -19,7 +19,9 @@
   font-size: 0.95rem;
   line-height: 1.5;
   color: var(--ink);
-  resize: vertical;
+  resize: none; /* no native grip: the box grows with its text (field-sizing), up to half the screen */
+  field-sizing: content;
+  max-block-size: 50vh;
 }
 .pz-field textarea::placeholder {
   color: var(--muted);

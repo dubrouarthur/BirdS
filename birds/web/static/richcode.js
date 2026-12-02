@@ -516,11 +516,26 @@ function overflowMark(el) {
 
 function watchOverflow(root) {
   let queued = false;
+  // the turns a change touched (null: all of them): measuring every code block of a long conversation on each
+  // streamed token forced the layout of turns kept out of it (content-visibility, app.css)
+  let touched = new Set();
   const all = () => {
     queued = false;
-    for (const el of root.querySelectorAll(SCROLLERS)) overflowMark(el);
+    const within = touched ? [...touched] : [root];
+    touched = new Set();
+    for (const part of within) {
+      if (!part.isConnected) continue;
+      if (part.matches?.(SCROLLERS)) overflowMark(part);
+      for (const el of part.querySelectorAll(SCROLLERS)) overflowMark(el);
+    }
   };
-  const soon = () => {
+  const soon = (records) => {
+    if (Array.isArray(records) && touched)
+      for (const r of records) {
+        const at = r.target?.nodeType === 1 ? r.target : r.target?.parentElement;
+        touched.add(at?.closest?.(".turn") || at || root);
+      }
+    else touched = null; // a resize: every scroller
     if (queued) return;
     queued = true;
     requestAnimationFrame(all);
@@ -532,8 +547,17 @@ function watchOverflow(root) {
   );
   // new or streamed blocks, and every change of the width available to them
   new MutationObserver(soon).observe(root, { childList: true, subtree: true });
-  globalThis.addEventListener?.("resize", soon, { passive: true });
-  if (globalThis.ResizeObserver) new ResizeObserver(soon).observe(root);
+  globalThis.addEventListener?.("resize", () => soon(), { passive: true });
+  // its width only: the height grows with every streamed token
+  let width = -1;
+  if (globalThis.ResizeObserver)
+    new ResizeObserver((entries) => {
+      const w = Math.round(entries[0]?.contentRect?.width ?? -1);
+      if (w !== width) {
+        width = w;
+        soon();
+      }
+    }).observe(root);
   soon();
 }
 

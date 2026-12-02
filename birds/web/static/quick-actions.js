@@ -70,10 +70,10 @@ export const ACTIONS = [
     aliases: ["graph", "graphique"],
     starter: true,
   },
-  { key: "code", icon: "code", cmd: "code", aliases: ["python", "script"] },
+  { key: "code", icon: "terminal", cmd: "code", aliases: ["python", "script"] },
   {
     key: "cr",
-    icon: "make_document",
+    icon: "minutes",
     cmd: "cr",
     aliases: ["minutes", "compte"],
   },
@@ -125,14 +125,17 @@ export function slashList(query, t, { withDoc = false } = {}) {
 }
 
 /** The request an action puts in the message box, with the range to select (the part to make one's own). */
-export function template(key, t, { withDoc = false } = {}) {
+export function template(key, t, { withDoc = false, demo = false } = {}) {
   if (withDoc) {
     const text = t(`qa.${key}.doc`);
     return { text, from: text.length, to: text.length, send: true };
   }
-  const text = t(`qa.${key}.tpl`);
-  const sel = t(`qa.${key}.sel`);
-  const at = sel && sel !== `qa.${key}.sel` ? text.lastIndexOf(sel) : -1;
+  // the scripted demo offers a request its recording holds (`qa.<key>.tpl.demo`), never a dead end
+  const has = (k) => t(k) !== k;
+  const demoed = demo && has(`qa.${key}.tpl.demo`);
+  const text = t(demoed ? `qa.${key}.tpl.demo` : `qa.${key}.tpl`);
+  const sel = t(demoed ? `qa.${key}.sel.demo` : `qa.${key}.sel`);
+  const at = sel && !sel.startsWith(`qa.${key}.sel`) ? text.lastIndexOf(sel) : -1;
   return at >= 0
     ? { text, from: at, to: at + sel.length }
     : { text, from: text.length, to: text.length };

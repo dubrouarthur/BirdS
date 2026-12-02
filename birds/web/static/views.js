@@ -133,9 +133,12 @@ function chart(all) {
   function draw() {
     const W = Math.max(160, Math.floor(scroller.clientWidth || 640) - 4);
     const n = Math.max(1, usages.length);
+    // the chart takes the card's width: each answer has an equal slot, its bar (40 px at most) centred in it, so two
+    // answers no longer sit in the left quarter of an empty card
     const gap = Math.min(8, Math.max(2, Math.round(W / n / 4)));
-    const barW = Math.min(24, Math.max(3, Math.floor((W - gap) / n - gap)));
-    const width = Math.min(W, Math.max(n * (barW + gap) + gap, 160));
+    const slot = (W - gap) / n;
+    const barW = Math.min(40, Math.max(3, Math.floor(slot - gap)));
+    const width = W;
     const hadFocus = scroller.contains(document.activeElement);
     const el = svg("svg", {
       class: "chart",
@@ -167,7 +170,7 @@ function chart(all) {
       }),
     );
     const bars = usages.map((u, i) => {
-      const x = gap + i * (barW + gap); // left-aligned
+      const x = Math.round(gap + i * slot + (slot - gap - barW) / 2);
       const hIn = Math.max(
         u.prompt_tokens > 0 ? 2 : 0,
         (u.prompt_tokens / max) * (plot - 2),
@@ -1637,7 +1640,13 @@ export function openWelcome({ focusLang } = {}) {
     dialog.scrollTop = 0;
   }
   const lang = focusLang && dialog.querySelector(`[data-lang="${focusLang}"]`);
-  (lang || start).focus({ preventScroll: true });
+  // the sheet itself takes the focus (its title is read, no ring drawn on « Commencer » before any key was pressed);
+  // Tab goes on to its buttons. A language switched with the keyboard keeps the focus on its button.
+  if (lang) lang.focus({ preventScroll: true });
+  else {
+    dialog.tabIndex = -1;
+    dialog.focus({ preventScroll: true });
+  }
 }
 
 // ------------------------------------------------------------------ first impression (fi-app): starter cards

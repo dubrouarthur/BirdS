@@ -37,11 +37,18 @@ import { renderPlan } from "./plan.js"; // task plan checklist (w1-harness)
 import { enhanceAnswer } from "./modules.js";
 import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
+import { versionInfo } from "./conversation-data.js";
 import { speakButton } from "./personal.js"; // « Lire à voix haute »
 import { birdIcon, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
 import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js"; // math, citations, rich copy, feedback (chat audit C2)
 
 const cache = new Map(); // turn id -> { md, blocks }
+// What the turn being drawn read besides its own data (renderConversation keeps its article while none changed)
+let deps = null;
+const busyNow = () => {
+  if (deps) deps.busy = true;
+  return !!state.busy;
+};
 let handlers = {};
 export const setHandlers = (value) => (handlers = value);
 
@@ -231,7 +238,7 @@ function renderFailedFiles(turn) {
       // generator stays one click away
       again &&
         handlers.onSuggest &&
-        !state.busy &&
+        !busyNow() &&
         button("btn-primary btn-small", "send", t("retry.ask"), () => handlers.onSuggest(t("retry.ask.prompt")), {
           "data-act": "retry-ask",
         }),
@@ -1264,7 +1271,7 @@ function renderActions(turn, isLast) {
   const turns = state.conv?.turns || [];
   const at = turns.indexOf(turn);
   // the answers to this question (regenerated): « ‹ 1/2 › »
-  const pager = at >= 0 && versionPager(turns, at, (j) => handlers.onVersion(at, j), state.busy);
+  const pager = at >= 0 && pagerFor(turns, at, (j) => handlers.onVersion(at, j));
   return h(
     "div",
     { class: "actions-row", role: "group", "aria-label": t("turn.bird") },
@@ -1279,7 +1286,7 @@ function renderActions(turn, isLast) {
     ),
     speakButton(turn), // « Lire à voix haute »: an on-device voice only, else no button (personal.js)
     isLast &&
-      !state.busy &&
+      !busyNow() &&
       button(
         "btn-quiet btn-icon btn-small",
         "retry",
@@ -1316,7 +1323,7 @@ function renderActions(turn, isLast) {
       ["download", t("act.export.md.item"), "export-md", () => handlers.onExport(turn, "md")],
       // one-click transforms of the last answer (followups.js): a new request, as if typed, grouped behind
       // « Réécrire » with a drawing each (shorter, longer, formal, translate, table, list)
-      ...(isLast && !state.busy && handlers.onSuggest
+      ...(isLast && !busyNow() && handlers.onSuggest
         ? [[
             "edit",
             t("act.rewrite"),
@@ -1333,7 +1340,7 @@ function renderActions(turn, isLast) {
 function pagerRow(turn) {
   const turns = state.conv?.turns || [];
   const at = turns.indexOf(turn);
-  const pager = at >= 0 && versionPager(turns, at, (j) => handlers.onVersion(at, j), state.busy);
+  const pager = at >= 0 && pagerFor(turns, at, (j) => handlers.onVersion(at, j));
   return pager ? h("div", { class: "actions-row" }, pager) : null;
 }
 
@@ -1448,13 +1455,13 @@ function renderError(turn, isLast) {
     // Bird local did not answer: the three steps to start it, never a raw network error
     return unreachableCard({
       compact: true,
-      onRetry: isLast && !state.busy ? () => handlers.onRetry() : null,
+      onRetry: isLast && !busyNow() ? () => handlers.onRetry() : null,
       onOff: isLast && handlers.onLocalOff ? () => handlers.onLocalOff() : null,
     });
   if (turn.mode === "local" && MODEL_DOWN.has(code))
     // Bird local answered, its model server (vLLM) did not: the command to start it, not a hosted-endpoint sentence
     return modelDownCard({
-      onRetry: isLast && !state.busy ? () => handlers.onRetry() : null,
+      onRetry: isLast && !busyNow() ? () => handlers.onRetry() : null,
       onOff: isLast && handlers.onLocalOff ? () => handlers.onLocalOff() : null,
     });
   // the model asleep or paused is not the user's doing: a calm card (moon, no red), honest words (no delay promised)
@@ -1493,7 +1500,7 @@ function renderError(turn, isLast) {
       ? h("p", { class: "notice-steps", text: t(done === 1 ? "error.steps.one" : "error.steps.many", { n: done }) })
       : null;
   const waiting = state.waitTurn === turn.id;
-  const resume = isLast && !state.busy && !calm && !config && state.online !== false && continuable(turn);
+  const resume = isLast && !busyNow() && !calm && !config && state.online !== false && continuable(turn);
   const until = turn.error.retryAt && turn.error.retryAt > Date.now() ? turn.error.retryAt : 0;
   // never « Essayer en mode démo » where a real model is deployed (the owner's rule): pauses offer retry and « Me prévenir »
   const demoWay =
@@ -1556,7 +1563,7 @@ function renderError(turn, isLast) {
       isLast &&
         calm &&
         hosted &&
-        !state.busy &&
+        !busyNow() &&
         (waiting
           ? button("btn-ghost btn-small", "cross", t("error.notify.cancel"), () => handlers.onStopWait?.(), {
               "data-act": "stop-wait",
@@ -1576,7 +1583,7 @@ function renderError(turn, isLast) {
         }),
       // any failed turn can be tried again, even after later messages (« ‹ 1/2 › »); never when the cause is the
       // configuration (it would fail the same way), and secondary when the model is paused
-      !state.busy &&
+      !busyNow() &&
         !config &&
         button(
           calm || resume ? "btn-ghost btn-small" : "btn-outline btn-small",
@@ -1934,7 +1941,7 @@ function fillAssistant(el, turn, isLast) {
         icon("pause"),
         h("span", { text: t("turn.looped") }),
         isLast &&
-          !state.busy &&
+          !busyNow() &&
           button("btn-outline btn-small", "retry", t("turn.restart"), () => handlers.onRetry(turn), { "data-act": "restart" }),
       ),
     // cut by the time budget or the length limit, the turn otherwise done: « Continuer » goes on from there
@@ -1946,7 +1953,7 @@ function fillAssistant(el, turn, isLast) {
         { class: "stopped", "data-notice": "cut" },
         icon("pause"),
         h("span", { text: t("turn.cut") }),
-        !state.busy &&
+        !busyNow() &&
           button("btn-outline btn-small", "send", t("cx.continue"), () => handlers.onContinue(turn), { "data-act": "continue" }),
       ),
     turn.status === "stopped" &&
@@ -1957,7 +1964,7 @@ function fillAssistant(el, turn, isLast) {
         h("span", { text: turn.stoppedAt ? t("turn.stopped.at", { step: toolLabel(turn.stoppedAt) }) : t("turn.stopped") }),
         // words already written: « Continuer » picks up from there (Régénérer stays in the actions row); none: Relancer
         isLast &&
-          !state.busy &&
+          !busyNow() &&
           (turn.answer?.content
             ? button("btn-outline btn-small", "send", t("cx.continue"), () => handlers.onContinue(turn), { "data-act": "continue" })
             : button("btn-outline btn-small", "retry", t("turn.restart"), () => handlers.onRetry(turn), { "data-act": "restart" })),
@@ -1985,7 +1992,7 @@ function fillAssistant(el, turn, isLast) {
     turn.ui?.fbThanks && turn.feedback === "down" && feedbackThanks(),
     // a failed or stopped turn without text still shows its versions (it was a retry)
     !turn.answer && turn.status !== "running" && pagerRow(turn),
-    isLast && handlers.onSuggest && renderChips(turn, handlers.onSuggest, state.busy),
+    isLast && handlers.onSuggest && renderChips(turn, handlers.onSuggest, busyNow()),
     renderReceipt(turn, isLast),
   ];
   const kids = children.filter(Boolean);
@@ -2057,7 +2064,7 @@ export function editUser(turn) {
 function renderUser(turn, i) {
   const turns = state.conv?.turns || [];
   const files = (turn.attachments || []).length > 0 || (turn.images || []).length > 0;
-  if (editingTurn === turn && !state.busy) {
+  if (editingTurn === turn && !busyNow()) {
     const done = () => {
       editingTurn = null;
       renderConversation();
@@ -2078,7 +2085,7 @@ function renderUser(turn, i) {
     );
   }
   if (editingTurn === turn) editingTurn = null;
-  const pager = versionPager(turns, i, (j) => handlers.onVersion(i, j), state.busy);
+  const pager = pagerFor(turns, i, (j) => handlers.onVersion(i, j));
   return h(
     "article",
     { class: "turn turn-user cx-has-acts" },
@@ -2126,17 +2133,103 @@ function renderUser(turn, i) {
       button("btn-quiet btn-icon btn-small", "copy", t("cx.copy.user"), () => copyText(turn.content, t("cx.copied.user")), {
         "data-act": "copy-user",
       }),
-      !state.busy &&
-        button("btn-quiet btn-icon btn-small", "edit", t("cx.edit"), () => editUser(turn), { "data-act": "edit" }),
+      button("btn-quiet btn-icon btn-small", "edit", t("cx.edit"), () => editUser(turn), {
+        "data-act": "edit",
+        "data-idle-only": "", // hidden while an answer is written (#conversation.is-busy, app.css)
+      }),
     ),
   );
 }
 
 /** The lazy modules, or null: the conversation is drawn again once they arrive (lazy.js). */
 function heavy() {
-  return lazy.ready() || (lazy.whenReady(redraw), false);
+  if (lazy.ready()) return true;
+  if (deps) deps.heavy = true; // drawn again (that turn alone) once they are here
+  lazy.whenReady(redraw);
+  return false;
 }
 const redraw = () => state.conv && renderConversation();
+
+/** « ‹ 1/2 › » for turns[i], or null: only a turn with versions reads the busy state. */
+function pagerFor(turns, i, onSwitch) {
+  return versionInfo(turns, i) ? versionPager(turns, i, onSwitch, busyNow()) : null;
+}
+
+// turn -> { el, sig, busy, heavy }: the article drawn for it and what it was drawn from. A send or the end of an
+// answer used to rebuild every turn (1.3 s in a 160-turn chat on a mid phone): now only the turns whose data, place
+// or read state changed are drawn again (docs/measures/chat-mobile-perf-a11y-2026-12-02.md).
+let rendered = new WeakMap();
+let renderedFor = "";
+
+/** Everything outside the turns a drawing reads: when it changes, every turn is drawn again. */
+function globalKey() {
+  let prefs = "";
+  try {
+    prefs = JSON.stringify(state.prefs || {});
+  } catch {
+    prefs = String(Date.now()); // unreadable: never reuse
+  }
+  // the conversation's language (code blocks, read aloud) and the health are read too (a receipt's grid intensity and
+  // energy sources): a turn drawn before /api/health answered is not kept once it has (error turns never are, turnKey)
+  return [
+    state.conv?.id,
+    state.conv?.lang || "",
+    activeMode(),
+    state.online,
+    (state.conv?.attachments || []).length,
+    prefs,
+    healthStamp(state.health),
+    state.waitTurn || "",
+  ].join("|");
+}
+
+const healthIds = new WeakMap();
+let healthSeq = 0;
+/** One number per health object received (and its model state, which a poll updates in place). */
+function healthStamp(health) {
+  if (!health || typeof health !== "object") return "-";
+  if (!healthIds.has(health)) healthIds.set(health, ++healthSeq);
+  return `${healthIds.get(health)}:${health.model_state || ""}`;
+}
+
+const altsKey = (key, value) =>
+  key === "alts" ? (value && Array.isArray(value.list) ? `${value.list.length}:${value.at}` : null) : value;
+
+/** The data a turn is drawn from, as a string; null when it cannot be reused (live, in the canvas, or unreadable). */
+export function turnKey(turn, i, isLast, editing = false) {
+  if (turn.role === "assistant" && (turn.status !== "done" || turn.canvasLive || turn.answer?.canvas)) return null;
+  try {
+    return `${i}|${isLast ? 1 : 0}|${editing ? 1 : 0}|${JSON.stringify(turn, altsKey)}`;
+  } catch {
+    return null;
+  }
+}
+
+function drawTurn(turn, i, isLast, prev) {
+  deps = { busy: false, heavy: false };
+  let el;
+  try {
+    if (turn.role === "user")
+      el = turn.hidden ? h("div", { class: "turn turn-hidden", hidden: true }) : renderUser(turn, i);
+    else {
+      turn.ui = turn.ui || {};
+      el = prev?.el?.classList.contains("turn-bird") ? prev.el : h("article", { class: "turn turn-bird", "data-turn": turn.id });
+      fillAssistant(el, turn, isLast);
+    }
+    return { el, ...deps };
+  } finally {
+    deps = null;
+  }
+}
+
+/** The children of `root` become `nodes`, moving only what changed (a focused control stays focused). */
+function reconcile(root, nodes) {
+  const keep = new Set(nodes);
+  for (const child of [...root.children]) if (!keep.has(child)) child.remove();
+  nodes.forEach((node, k) => {
+    if (root.children[k] !== node) root.insertBefore(node, root.children[k] || null);
+  });
+}
 
 export function renderConversation() {
   const root = $("conversation");
@@ -2145,26 +2238,35 @@ export function renderConversation() {
     turns.filter((x) => x.role === "assistant").map((x) => x.id),
   );
   for (const id of cache.keys()) if (!keep.has(id)) cache.delete(id);
-  root.replaceChildren(
-    ...turns.map((turn, i) => {
-      if (turn.role === "user")
-        return turn.hidden ? h("div", { class: "turn turn-hidden", hidden: true }) : renderUser(turn, i);
-      turn.ui = turn.ui || {};
-      const el = h("article", {
-        class: "turn turn-bird",
-        "data-turn": turn.id,
-      });
-      fillAssistant(el, turn, i === turns.length - 1);
-      return el;
-    }),
-  );
-  handlers.onEditing?.(!!editingTurn && !state.busy && turns.includes(editingTurn));
+  const g = globalKey();
+  if (g !== renderedFor) {
+    rendered = new WeakMap();
+    renderedFor = g;
+  }
+  const busy = !!state.busy;
+  const nodes = turns.map((turn, i) => {
+    if (turn.role === "assistant") turn.ui = turn.ui || {}; // before the key: drawing would add it
+    const isLast = i === turns.length - 1;
+    const sig = turnKey(turn, i, isLast, editingTurn === turn);
+    const prev = rendered.get(turn);
+    if (prev && sig !== null && prev.sig === sig && !prev.heavy && (!prev.busy || prev.busyWas === busy)) return prev.el;
+    const out = drawTurn(turn, i, isLast, prev);
+    rendered.set(turn, { ...out, sig, busyWas: busy });
+    return out.el;
+  });
+  reconcile(root, nodes);
+  root.classList.toggle("is-busy", busy);
+  handlers.onEditing?.(!!editingTurn && !busyNow() && turns.includes(editingTurn));
 }
 
 export function updateTurn(turn) {
   const el = document.querySelector(`[data-turn="${turn.id}"]`);
   const turns = state.conv?.turns || [];
-  if (el) fillAssistant(el, turn, turns[turns.length - 1] === turn);
+  if (!el) return;
+  const i = turns.indexOf(turn);
+  const isLast = turns[turns.length - 1] === turn;
+  const out = drawTurn(turn, i, isLast, { el });
+  if (i >= 0) rendered.set(turn, { ...out, sig: turnKey(turn, i, isLast), busyWas: !!state.busy });
 }
 
 /** Cheap path while tokens stream in: only the Markdown blocks that changed are touched. */
@@ -2176,6 +2278,7 @@ export function updateStream(turn) {
 
 export function forgetRendered() {
   cache.clear();
+  rendered = new WeakMap();
 }
 
 // ------------------------------------------------------------------ export as Markdown
