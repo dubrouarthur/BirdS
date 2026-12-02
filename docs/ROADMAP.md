@@ -122,6 +122,25 @@ Format : nom — pourquoi — source — effort.
 28. Dictionnaire et synonymes (Wiktionnaire) — plus mineur, le modèle couvre l'essentiel — fr.wiktionary.org REST (CC BY-SA, quotas) — S.
 29. Scores et calendriers sportifs — peu de valeur pour le bureau — OpenLigaDB ou TheSportsDB (licences restrictives) — M.
 
+## Affinage ciblé du modèle (recommandé le 02/12/2026, à lancer quand le propriétaire le demande)
+
+Décision du propriétaire : « on verra plus tard » ; dès qu'il le demande, dérouler ce plan sans le re-discuter.
+Un affinage court du modèle actuel, pas un nouvel entraînement complet.
+
+1. **Avant** : mesurer le modèle en ligne sur les bancs fixes (accès : « Endpoint URL » Hugging Face + jeton par le
+   formulaire sécurisé, jamais dans la conversation) : `scripts/trigger_bench.py`, `scripts/router_eval.py`,
+   `scripts/brand_eval.py`, `scripts/followups_eval.py`, citations (`docs/measures/exchanges-grounding-citations-*`).
+2. **Jeu d'affinage**, quatre familles, à partir de l'existant (`scripts/build_tools_mix.py`, `scripts/router_data.py`,
+   `chart_edit_records`) et d'exemples à compléter :
+   - choix des outils par le modèle (appels natifs), outils arrivés depuis le dernier entraînement (`edit_chart`,
+     brief du matin, Studio) ;
+   - marque : légèreté, liberté d'installer, « conçu en France », jamais d'auto-dénigrement ni de modèle de base ;
+   - format des réponses : citer [n] les pages lues, « en une phrase » respecté, jamais le mail recopié en
+     « À : / Objet : », pas d'anglicismes en français ;
+   - recherche : chercher quand la question porte sur le présent, dater ce qui est affirmé.
+3. **Un affinage léger**, puis **après** sur les mêmes bancs ; déployer seulement sans régression, chiffres notés dans
+   `docs/measures/`. Les filets écrits à la main restent comme garde-fous, allégés seulement après mesure.
+
 ## Plus tard
 
 - **Bird local « sur mon ordinateur »** (demande du propriétaire, 29/11 ; esprit agent de bureau local) : Bird
