@@ -200,7 +200,9 @@ def test_a_figure_not_on_the_page_gets_no_mark_and_cited_answers_are_left_alone(
     wrong = "Le module de service européen d'Orion pèse 27 tonnes et a été construit par Airbus à Brême."
     assert C.attribute(wrong, SOURCES, texts) == (wrong, 0)
     cited = "Artemis II a emmené quatre astronautes autour de la Lune [2]. Orion a amerri dans le Pacifique."
-    assert C.attribute(cited, SOURCES, texts) == (cited, 0)  # the model's own marks are its choice
+    assert C.attribute(cited, SOURCES, texts) == (cited, 0)  # attribute leaves the model's marks to reconcile
+    # reconcile checks them: page 2 does not say it, page 1 does (grounding audit 02/12/2026)
+    assert C.reconcile(cited, SOURCES, texts)[0].startswith("Artemis II a emmené quatre astronautes autour de la Lune [1].")
     code = "```python\n# quatre astronautes autour de la Lune pendant neuf jours à bord du vaisseau Orion\n```"
     table = "| Mission | Durée |\n|---|---|\n| quatre astronautes autour de la Lune pendant neuf jours | 9 |"
     for text in (code, table):
@@ -233,6 +235,6 @@ def test_the_answer_event_carries_the_citations():
     from birds.web import backends
 
     src = Path(backends.__file__).read_text()
-    i = src.index("content, _cited = citations.attribute(")
-    assert src.rindex("content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text)))", 0, i) > i - 300
+    i = src.index("content, sources, _cites = citations.reconcile(")
+    assert src.rindex("content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text)))", 0, i) > i - 700
     assert src.index('"content": content', i) > i

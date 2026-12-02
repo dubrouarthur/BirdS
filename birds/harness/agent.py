@@ -59,17 +59,29 @@ _CLAIM_VERB = re.compile(r"\b(?:int[ée]gr[ée]e?s?|ajout[ée]e?s?|modifi[ée]e?
                          r"remplac[ée]e?s?|r[ée][ée]crite?s?|integrated|updated|added|saved|modified|rewritten|"
                          r"replaced)\b", re.I)  # fmt: skip
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+# Only Bird's own claim of a change counts (« je l'ai intégré », « I've updated », « style.css est maintenant à jour »):
+# a how-to answer describes files in the passive (« package.json est mis à jour par npm install », « settings.py is
+# updated whenever you add an app ») and is never rewritten.
+_OWN_CLAIM = re.compile(
+    r"\b(?:j['’]ai|je\s+l['’]ai|je\s+les\s+ai|nous\s+avons)\s+(?:\w+\s+){0,3}?" + _CLAIM_VERB.pattern[2:-2] + r"\b|"
+    r"\b(?:i['’]ve|i\s+have)\s+(?:\w+\s+){0,3}?" + _CLAIM_VERB.pattern[2:-2] + r"\b|"
+    r"\bi\s+(?:just\s+|also\s+)?(?:integrated|updated|added|saved|modified|rewrote|replaced)\b|"
+    r"\b(?:est|sont|is|are)\s+(?:maintenant|d[ée]sormais|now)\s+(?:\w+\s+)?"
+    r"(?:[àa]\s+jour|up\s+to\s+date|" + _CLAIM_VERB.pattern[2:-2] + r")",
+    re.I,
+)
 NO_EDIT = {
     "fr": "Je n'ai pas modifié {name} : aucun fichier n'a changé dans ce tour.",
     "en": "I did not change {name}: no file changed in this turn.",
 }
 
 
-def unmade_claims(content: str, made: list[str]) -> str:
-    """The answer with each sentence that claims a named file was changed, while no tool wrote that file in this
-    turn, replaced by a plain statement (the harness checks, nothing is invented). ``made``: the files written."""
+def unmade_claims(content: str, made: list[str], lang: str = "fr") -> str:
+    """The answer with each sentence where Bird claims it changed a named file, while no tool wrote that file in
+    this turn, replaced by a plain statement in the turn's language (the harness checks, nothing is invented).
+    ``made``: the files written."""
     text = content or ""
-    if not _CLAIM_VERB.search(text) or not _NAMED_FILE.search(text):
+    if not _OWN_CLAIM.search(text) or not _NAMED_FILE.search(text):
         return text
     names = {str(m).replace("\\", "/").rsplit("/", 1)[-1].lower() for m in made or []}
     out, pos = [], 0
@@ -77,12 +89,30 @@ def unmade_claims(content: str, made: list[str]) -> str:
         end = sep.start() if sep else len(text)
         sent = text[pos:end]
         claimed = [f.group(0) for f in _NAMED_FILE.finditer(sent) if f.group(0).lower() not in names]
-        if claimed and _CLAIM_VERB.search(sent) and not sent.rstrip().endswith("?"):
-            en = bool(re.search(r"\b(?:i['’]ve|i have|has been|have been|the file)\b", sent, re.I))
-            sent = NO_EDIT["en" if en else "fr"].format(name=claimed[0])
+        if claimed and _OWN_CLAIM.search(sent) and not sent.rstrip().endswith("?"):
+            sent = NO_EDIT["en" if lang == "en" else "fr"].format(name=claimed[0])
         out.append(sent + (sep.group(0) if sep else ""))
         pos = sep.end() if sep else end
     return "".join(out)
+
+
+def file_turn(request: str, attached: bool, steps=()) -> bool:
+    """A turn about the user's files, where a claim that one was changed can be checked: a file-edit ask, a file
+    attached, a file named in a request that is not a question, or a file read in the run. A how-to question with no
+    file (« À quoi sert package.json ? ») is not one."""
+    req = request or ""
+    if attached or _file_edit_ask(req, attached) or any(getattr(s, "tool", "") == "read_file" for s in steps or ()):
+        return True
+    return bool(_NAMED_FILE.search(req) and _EDIT_ASK_ANY.search(req) and not _HOWTO.search(req)
+                and not req.rstrip().endswith("?"))  # fmt: skip
+
+
+# an edit verb, for a request that names its file (« corrige index.html », « intègre-le dans style.css »)
+_EDIT_ASK_ANY = re.compile(
+    r"\b(?:ajoute[rz]?|modifie[rz]?|met[sz]?\s+à\s+jour|mettre\s+à\s+jour|corrige[rz]?|r[ée]pare[rz]?|int[èée]gre[rz]?|"
+    r"change[rz]?|remplace[rz]?|r[ée][ée]cri[st]|add|update|fix|change|replace|rewrite|edit|integrate)\b",
+    re.I,
+)
 
 
 # A how-to question ("Comment ajouter une diapo dans PowerPoint ?") asks for steps, not for a file.
@@ -1329,6 +1359,21 @@ class Agent:
             tplan = taskplan.extract(req, run.lang, fresh, chart_ask(req)) if getattr(cfg, "task_plan", True) else []
             if getattr(cfg, "canvas_sink", None) is not None:  # the canvas is the file: never « présentation manque »
                 tplan = taskplan.for_canvas(tplan, getattr(cfg, "canvas_kind", "") or "deck")
+            elif (
+                getattr(cfg, "task_plan", True)
+                and not attached
+                and "web_search" in self._allowed()
+                and "web_search" not in routed
+                and ctx.search is not None
+                and (
+                    (plan.decision.needs_web and not plan.decision.get("office"))
+                    if plan.active
+                    else taskplan.asks_now(req)
+                )
+            ):
+                # the router says the answer needs the web (« qui est le Premier ministre en ce moment ? »): a
+                # search item, so the final check reminds the model once to search instead of answering from memory
+                tplan = taskplan.with_search(tplan, run.lang, len(req))
             if taskplan.active(tplan):
                 messages[-1]["content"] += taskplan.note(tplan, run.lang)
             # ---- research before writing (grounding.py): a deck or a document about something real gets its
@@ -1506,8 +1551,9 @@ class Agent:
                         elif file_nudged and claims:
                             content = NO_FILE[run.lang]  # reminded once, and still claims a file: say so, plainly
                         # reminded once and now answering inline without a claim: that answer is kept
-                    if run.stop_reason == "answer" and not canvas:
-                        content = unmade_claims(content, ctx.files)  # « intégré dans index.html », nothing written
+                    if run.stop_reason == "answer" and not canvas and file_turn(ctx.request, attached, run.steps):
+                        # « intégré dans index.html », nothing written; never a how-to answer about a config file
+                        content = unmade_claims(content, ctx.files, run.lang)
                     if (
                         run.stop_reason == "answer"
                         and not promise_nudged

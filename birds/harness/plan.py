@@ -248,6 +248,45 @@ def extract(request: str, lang: str = "fr", message: str = "", chart: bool = Fal
     return sorted(items.values(), key=lambda i: i.at)
 
 
+# ---------------------------------------------------------------- a question about now
+
+# Used only when the router is off or failed (its ``needs_web`` decides otherwise): a question about the present
+# (« qui est le Premier ministre en ce moment ? », « qui a gagné le match hier ? », « who is the current CEO of
+# Renault? ») is answered after a search, never from memory. A safety net, not the decision: a question form is
+# required, and a deliverable, a how-to or a question about the user's own things never counts.
+_NOW = re.compile(
+    r"\b(?:en\s+ce\s+moment|actuel(?:le)?s?|actuellement|aujourd['’]hui|hier|avant-hier|ce\s+soir|cette\s+semaine|"
+    r"ce\s+matin|derni(?:er|ers|[eè]re|[eè]res)\s+(?:nouvelles|actualit[ée]s|r[ée]sultats?|news)|score|scores|"
+    r"[ée]lections?|sondages?|current(?:ly)?|right\s+now|at\s+the\s+moment|nowadays|yesterday|tonight|"
+    r"this\s+(?:week|morning)|latest\s+(?:news|results?|score)|election|polls?)\b",
+    re.I,
+)
+_QUESTION = re.compile(
+    r"^\s*(?:qui|quel(?:le)?s?|quand|combien|o[uù]|est-ce\s+qu|y\s+a-t-il|c['’]est\s+qui|who|what|which|when|"
+    r"where|how\s+(?:much|many)|is|are|did|does|has)\b|\?\s*$",
+    re.I,
+)
+_MINE = re.compile(r"\b(?:mon|ma|mes|notre|nos|my|our|je|j['’]|i)\b", re.I)
+
+
+def asks_now(request: str) -> bool:
+    """The parsers' guess, when the router is off: a question about the present that only a search can answer."""
+    text = " ".join((request or "").split())
+    if not text or len(text) > 300 or not _NOW.search(text) or not _QUESTION.search(text):
+        return False
+    if _HOWTO.search(text) or _MINE.search(text) or _ANY_NOUN.search(text):
+        return False  # « comment … », « mon rendez-vous de ce soir », « un mail pour aujourd'hui »
+    return True
+
+
+def with_search(items: list[Item], lang: str, at: int) -> list[Item]:
+    """The checklist with the web search item (the router said the answer needs the web): the final check then
+    reminds the model once to search before it answers."""
+    if any(i.kind == "search" for i in items):
+        return items
+    return sorted([*items, Item("search", LABELS["search"][lang == "en"], at)], key=lambda i: i.at)
+
+
 # on a canvas turn the canvas itself is the deck, document or sheet, and it holds the tables, totals, chart and
 # summary the request asks for; only what lies outside it stays to check (a mail beside it, a search, a file to read)
 _BESIDE_CANVAS = {"mail", "search", "page", "read"}
