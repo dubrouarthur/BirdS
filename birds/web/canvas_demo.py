@@ -660,10 +660,19 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
         return
     if p.mode == "direct":
         doc, done, failed = patch.apply_all(p.base, p.ops or [])
-        _illustrate(ctx, p, doc, lang)
+        said = p.said
+        if any(o.get("op") == "illustrate" for o in p.ops or []):
+            from birds.web.canvas_web import illustrate_asked
+
+            said, added = illustrate_asked(ctx, p, doc, "demo", None, lang)  # drawn illustrations in the demo
+            if not added:
+                demo_run.finish(said)
+                return
+        else:
+            _illustrate(ctx, p, doc, lang)
         emit_doc(ctx, p, doc, "final", lang, label=p.said)
         _ref(demo_run, p, doc, p.version + 1)
-        demo_run.finish(p.said if done else limit_text(p, lg))
+        demo_run.finish(said if done else limit_text(p, lg))
         return
     text = scripted(p, words, lang)
     if not text:

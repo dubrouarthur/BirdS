@@ -183,7 +183,10 @@ _EDIT = re.compile(
     r"renomme[rz]?|duplique[rz]?|traduis|tradui[st]|illustre[rz]?|colore[rz]?|agrandi[st]|centre[rz]?|rends|"
     r"int[èée]gre[rz]?|incorpore[rz]?|reprends|reprendre|[ée]toffe[rz]?|transforme[rz]?|"
     r"add|insert|replace|change|remove|delete|shorten|expand|rewrite|improve|simplify|fix|move|swap|rename|"
-    r"translate|integrate|incorporate|include|update|put|make it|plus (?:court|long|concis|clair|simple|visuel|pro|formel|d[ée]taill[ée]|percutant)e?s?|"
+    r"translate|integrate|incorporate|include|update|put|illustrate|"
+    r"(?:sans|without|no) (?:images?|photos?|pictures?|illustrations?)|"
+    r"(?:il faudrait|il manque|j.aimerais|je voudrais|i.d like|we need) (?:des |une |un |plus d.|some |more )?"
+    r"(?:images?|photos?|illustrations?|visuels?|pictures?)|make it|plus (?:court|long|concis|clair|simple|visuel|pro|formel|d[ée]taill[ée]|percutant)e?s?|"
     r"moins (?:long|de texte|technique)|shorter|longer|more|less)\b",
     re.I,
 )

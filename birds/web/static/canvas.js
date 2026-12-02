@@ -689,6 +689,13 @@ export function canvasSuggestions(ref) {
   const waiting = (doc.blocks || []).find((b) => (b.parts || []).some((p) => p.need === "figures"));
   if (waiting) add("cv.chip.give", { title: waiting.title || "" }, "fill");
   if (!parts.some((p) => p.t === "image") && !miss.length) add("cv.chip.images");
+  // pictures just placed (« ajoute des images »): the next steps are about them — another one, or none
+  const shown = (doc.blocks || []).findIndex((b) => (b.parts || []).some((p) => p.t === "image" && p.media));
+  if (shown >= 0 && !miss.length) {
+    add("cv.chip.another", { n: shown + 1 });
+    if ((doc.blocks || []).filter((b) => (b.parts || []).some((p) => p.t === "image" && p.media)).length > 1)
+      add("cv.chip.bare");
+  }
   if (!waiting && !parts.some((p) => p.t === "kpi" || p.t === "chart")) add("cv.chip.chart", {}, "fill");
   const n = (doc.blocks || []).length;
   const last = doc.blocks?.[n - 1];

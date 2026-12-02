@@ -1,0 +1,174 @@
+{
+ "ok": 28,
+ "total": 28,
+ "rows": [
+  [
+   "ajoute des images",
+   "deck",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "Ajoute des images",
+   "deck",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "mets une image sur chaque diapo",
+   "deck",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "illustre la présentation",
+   "deck",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "ajoute des photos",
+   "deck",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "rajoute quelques illustrations",
+   "deck",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "il faudrait des images dans les slides",
+   "deck",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "add pictures",
+   "deck",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "add some images to the slides",
+   "deck",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "illustrate the deck",
+   "deck",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "ajoute des images au document",
+   "doc",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "illustre le rapport",
+   "doc",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "add photos to the document",
+   "doc",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "Ajoute une image sur deux diapositives qui s'y prêtent",
+   "deck",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "Add a picture to two slides that suit one",
+   "deck",
+   "illustrate",
+   "illustrate"
+  ],
+  [
+   "Remplace l'image de la diapositive 2",
+   "deck+",
+   "direct:image",
+   "direct:image"
+  ],
+  [
+   "enlève toutes les images",
+   "deck+",
+   "unillustrate",
+   "unillustrate"
+  ],
+  [
+   "sans images",
+   "deck+",
+   "unillustrate",
+   "unillustrate"
+  ],
+  [
+   "remove all the pictures",
+   "deck+",
+   "unillustrate",
+   "unillustrate"
+  ],
+  [
+   "change le thème",
+   "deck",
+   "theme",
+   "theme"
+  ],
+  [
+   "passe en thème nuit",
+   "deck",
+   "theme",
+   "theme"
+  ],
+  [
+   "traduis tout en anglais",
+   "deck",
+   "rewrite",
+   "rewrite"
+  ],
+  [
+   "translate the whole deck into French",
+   "deck",
+   "rewrite",
+   "rewrite"
+  ],
+  [
+   "rends-la plus courte",
+   "deck",
+   "rewrite",
+   "rewrite"
+  ],
+  [
+   "ajoute une conclusion",
+   "doc",
+   "rewrite",
+   "rewrite"
+  ],
+  [
+   "rends le document plus formel",
+   "doc",
+   "rewrite",
+   "rewrite"
+  ],
+  [
+   "où trouves-tu les images ?",
+   "deck",
+   "none",
+   "none"
+  ],
+  [
+   "les images sont-elles libres de droits ?",
+   "deck",
+   "none",
+   "none"
+  ]
+ ]
+}

@@ -5,7 +5,7 @@ is never the outcome of an ordinary edit; when something is really left undone, 
 
 from __future__ import annotations
 
-from birds.canvas import code, turn
+from birds.canvas import code, coderepair, turn
 from birds.harness import FakeClient
 from birds.web import canvas_web
 
@@ -82,9 +82,10 @@ def test_a_cut_edit_is_finished_by_the_harness(monkeypatch):
     final = [e for e in events if e["type"] == "canvas" and e["phase"] == "final"]
     assert len(final) == 1 and final[0]["base"] == 2
     files = _files(final[0]["doc"])
-    assert files["index.html"] == NEW_PAGE
+    # the rewritten page, made whole by the harness (lang, charset, viewport: coderepair)
+    assert files["index.html"] == coderepair.tidy_html(NEW_PAGE)[0]
     assert ".hero { padding: 4rem 1rem }" in files["style.css"] and len(files["style.css"].split("\n")) == 141
-    assert {c["name"]: (c["plus"], c["minus"]) for c in final[0]["changes"]} == {"index.html": (1, 1),
+    assert {c["name"]: (c["plus"], c["minus"]) for c in final[0]["changes"]} == {"index.html": (4, 2),
                                                                                 "style.css": (1, 0)}  # fmt: skip
     answer = next(e for e in events if e["type"] == "answer")["content"]
     assert answer.startswith("Nouvelle version du code") and "coupée" not in answer and "manquer" not in answer
@@ -101,7 +102,7 @@ def test_still_unfinished_the_answer_names_the_file_and_nothing_is_broken(monkey
     events, _ = _turn(monkeypatch, [CUT, again], cut={0, 1})
     final = [e for e in events if e["type"] == "canvas" and e["phase"] == "final"]
     files = _files(final[0]["doc"])
-    assert files["index.html"] == NEW_PAGE and files["style.css"] == CSS  # never the truncated copy
+    assert files["index.html"] == coderepair.tidy_html(NEW_PAGE)[0] and files["style.css"] == CSS  # never cut
     answer = next(e for e in events if e["type"] == "answer")["content"]
     assert "style.css" in answer and "continue" in answer.lower()
     assert "la fin peut manquer" not in answer
