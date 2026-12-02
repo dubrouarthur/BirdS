@@ -1,0 +1,198 @@
+/* The waiting sheet while the hosted model's machine starts (waking.js) and its little game (waking-game.js).
+   Loaded with the sheet. Colours are the design tokens: light and dark follow app.css. */
+
+.wk-sheet {
+  /* the game's colours, read by the canvas (waking-game.js palette) */
+  --wg-ink: var(--ink);
+  --wg-muted: var(--muted);
+  --wg-line: var(--control-line);
+  --wg-smoke: var(--line-strong);
+  --wg-leaf: var(--eco);
+  --wg-sun: var(--wx-sun);
+  inline-size: min(34rem, calc(100vw - 32px));
+  max-block-size: calc(100dvh - 32px);
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  overflow-y: auto;
+}
+.wk-sheet[open] {
+  animation: wk-rise 0.22s var(--ease-out);
+}
+.wk-sheet::backdrop {
+  background: var(--backdrop);
+}
+@keyframes wk-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.wk-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.wk-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 12px;
+  background: var(--eco-soft);
+  color: var(--ink);
+}
+.wk-mark {
+  inline-size: 24px;
+  block-size: 21px;
+  animation: wk-hover 2.4s ease-in-out infinite;
+}
+@keyframes wk-hover {
+  50% {
+    transform: translateY(-2px);
+  }
+}
+.wk-title {
+  margin: 0;
+  font: 700 1.15rem/1.3 var(--sans);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.wk-lead {
+  margin: 12px 0 0;
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+.wk-progress {
+  margin-block-start: 18px;
+}
+.wk-bar-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+.wk-secs {
+  color: var(--muted);
+  font-weight: 500;
+}
+.wk-bar {
+  position: relative;
+  block-size: 8px;
+  margin-block-start: 8px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.wk-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--eco);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.5s linear;
+}
+.wk-sheet.wk-is-ready .wk-fill {
+  transition-duration: 0.3s;
+}
+.wk-note {
+  margin: 6px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.wk-sheet.wk-is-ready .wk-note,
+.wk-sheet.wk-is-ready .wk-bar-label {
+  color: var(--eco);
+}
+.wk-game {
+  margin-block-start: 20px;
+  padding: 14px 14px 10px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg);
+}
+.wk-game-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wk-game-title {
+  margin: 0;
+  font: 600 var(--fs-s) / 1.3 var(--sans);
+}
+.wk-score {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.wk-canvas {
+  display: block;
+  inline-size: 100%;
+  block-size: 140px;
+  margin-block-start: 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.wk-canvas:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.wk-game-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-start: 6px;
+}
+.wk-hint {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.wk-queued {
+  margin: 16px 0 0;
+  font-size: var(--fs-s);
+  color: var(--ink-2);
+}
+.wk-acts {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: 16px;
+}
+@media (max-width: 480px) {
+  .wk-sheet {
+    padding: 18px 16px;
+  }
+  .wk-canvas {
+    block-size: 120px;
+  }
+  .wk-title {
+    font-size: 1.05rem;
+  }
+}
+@media (min-width: 900px) {
+  .wk-canvas {
+    block-size: 160px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wk-sheet[open],
+  .wk-mark {
+    animation: none;
+  }
+  .wk-fill {
+    transition: none;
+  }
+}
+.wk-hint.wk-is-over {
+  color: var(--ink);
+  font-weight: 600;
+}

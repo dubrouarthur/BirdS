@@ -780,7 +780,9 @@ def test_static_payload_budget():
     # and Bird AI Studio (studio*.js/.css, studio-i18n.js: the page and its editor loaded on first visit, the composer's
     # agent chip with the app: +105 kB raw, 02/12/2026)
     # and « Clés API » in Réglages (the Bird API beta: api-keys*.js/.css, +25 kB raw, the stylesheet loaded on first draw)
-    assert total < 2_358_608, f"static payload is {total} bytes"  # measured 2355108 (02/12/2026)
+    # and the waiting sheet while the model's machine starts, with its little game (waking*.js, waking.css: the game
+    # and the stylesheet loaded with the sheet only: +34.5 kB raw, 02/12/2026)
+    assert total < 2_393_200, f"static payload is {total} bytes"  # measured 2389662 (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -817,9 +819,13 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # Bird AI Studio too (studio-i18n.js, merged at load by studio-pick.js; parity in tests/js/studio.test.mjs)
     sd = (STATIC_DIR / "studio-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(studio\.[\w.]+)":', sd, re.M))
+    # the waiting sheet while the model's machine starts (waking-i18n.js, merged at load; parity in
+    # tests/js/waking.test.mjs)
+    wk = (STATIC_DIR / "waking-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"(wake\.[\w.]+)":', wk, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
-                 "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js"]:
+                 "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js"]:
         used |= set(re.findall(r'\bt\(\s*"([\w.]+)"', (STATIC_DIR / name).read_text()))
     used |= set(re.findall(r'data-i18n(?:-aria|-placeholder)?="([\w.]+)"', (STATIC_DIR / "index.html").read_text()))
     assert not used - fr, sorted(used - fr)
