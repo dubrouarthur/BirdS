@@ -160,6 +160,10 @@ def run_crew(
         run_id=run_id,
         slices=request.agent_flow in ("plan", "run") or request.agent_plan is not None,  # the app continues long tasks
     )
+    from birds.harness import standing
+
+    # the standing instructions of the whole conversation, the turns the history window dropped included
+    crew.standing = standing.lines(standing.merge(request.messages[:-1]), lang)
     try:
         return crew.run(user_sent, words, docs=docs, history=history)
     finally:

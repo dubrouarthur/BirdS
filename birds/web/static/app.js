@@ -27,7 +27,7 @@ import {
   localPair,
 } from "./core.js";
 import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
-import { errorText, retryAfter } from "./errors.js";
+import { CUT_REASONS, droppedTurn, errorText, keepPartial, retryAfter } from "./errors.js";
 import {
   clearQuotaStop,
   quotaEvent,
@@ -40,6 +40,8 @@ import {
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
 import { initAccount } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
 import { launchNow, launchWhenText, renderLaunch, setLaunchHooks } from "./launch.js"; // the official opening
+// the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
+import { closeWaking, openWaking, setWakingHooks, wakingFor, wakingReady, wakingShown } from "./waking.js";
 import { wire as wireRich } from "./richcode.js";
 import {
   editUser,
@@ -227,20 +229,12 @@ function slimTurns(list) {
 
 function slimTurn(turn) {
   // running, or between two slices of a long task: after a reload, the task resumes from its checkpoint
+  // (errors.js: its words kept as an interrupted answer, a team state only for a turn that had a team)
   if (
     turn.role === "assistant" &&
     (turn.status === "running" || turn.status === "slice")
   )
-    turn = {
-      ...turn,
-      status: "error",
-      error: { code: "dropped", message: t("error.dropped") },
-      crew: {
-        ...turn.crew,
-        next: "",
-        done: { ok: false, dropped: true, caveats: [] },
-      },
-    };
+    turn = droppedTurn(turn, t("error.dropped"));
   if (turn.role === "user")
     return {
       ...turn,
@@ -1806,7 +1800,10 @@ function useLocalNow(turn) {
 }
 
 let waitTimer = 0;
+let waitCheck = null; // the armed « Me prévenir » check, run at once when the waiting sheet sees the model ready
 let backMark = false; // the tab title says « Bird est de retour » until the tab is seen again
+// every 30 s, every 5 s while the waiting sheet is open
+const waitEvery = () => (wakingShown() ? 5000 : 30000);
 /** « Me prévenir »: the health is asked every 30 s; when the hosted model is ready, the message goes on its own. */
 function waitForModel(turn) {
   const conv = state.conv;
@@ -1830,9 +1827,10 @@ function waitForModel(turn) {
     } catch {
       /* the next check */
     }
-    waitTimer = setTimeout(check, 30000);
+    waitTimer = setTimeout(check, waitEvery());
   };
-  waitTimer = setTimeout(check, 30000);
+  waitCheck = check;
+  waitTimer = setTimeout(check, waitEvery());
   announce(t("error.notify.on"));
   renderConversation();
   syncTitle();
@@ -1840,6 +1838,7 @@ function waitForModel(turn) {
 function stopWaiting(redraw = true) {
   clearTimeout(waitTimer);
   waitTimer = 0;
+  waitCheck = null;
   state.waitTurn = null;
   if (redraw) {
     renderConversation();
@@ -1853,11 +1852,20 @@ let rateTick = 0;
 function afterTurn(turn) {
   if (turn.mode === "server" || turn.mode === "user") {
     if (turn.status === "done") state.modelTrouble = null;
-    else if (
-      turn.status === "error" &&
-      ["waking", "endpoint_down", "unreachable"].includes(turn.error?.code)
-    )
+    else if (turn.status === "error" && ["waking", "endpoint_down"].includes(turn.error?.code))
       state.modelTrouble = turn.error.code === "waking" ? "waking" : "down";
+    // one failed connection to the hosted model is not a paused model (the health's probe, which tries again, says
+    // it): never the opening card for a machine that is merely starting
+    else if (turn.status === "error" && turn.error?.code === "unreachable" && turn.mode === "user")
+      state.modelTrouble = "down";
+  }
+  // the waiting sheet of this message: ready when it answered; still starting, the message stays queued and goes on
+  // its own (« Me prévenir », armed for the person); any other end closes the sheet
+  if (wakingFor(turn.id)) {
+    if (turn.status === "done") wakingReady();
+    else if (turn.status === "error" && turn.error?.code === "waking") {
+      if (state.waitTurn !== turn.id) waitForModel(turn);
+    } else if (wakingShown()) closeWaking();
   }
   if (turn.status === "error" && turn.error?.retryAt) {
     const conv = state.conv;
@@ -2096,8 +2104,13 @@ function apiMessages(resend = false) {
     } else if (turn.answer?.content) {
       const m = { role: "assistant", content: turn.answer.content };
       if (turn.answer.memo) m.memo = turn.answer.memo;
-      if (["stopped", "length", "repetition"].includes(turn.answer.stop_reason))
-        m.interrupted = true;
+      // the chart it showed, as data: « Trie par valeur » edits these rows (birds/harness/followup.previous_chart)
+      const ch = (turn.answer.charts || [])[0];
+      if (ch && Array.isArray(ch.columns) && Array.isArray(ch.rows))
+        m.chart = { title: ch.title, type: ch.type, columns: ch.columns, rows: ch.rows, unit: ch.unit || null,
+          source: ch.source || null, colors: ch.colors || null, horizontal: ch.horizontal === true || null,
+          version: ch.version || null };
+      if (CUT_REASONS.has(turn.answer.stop_reason)) m.interrupted = true;
       messages.push(m);
     }
   });
@@ -2193,6 +2206,11 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
   if (turn.wakeStart && event.type !== "status") endWake(turn);
   switch (event.type) {
     case "delta":
+      if (wakingShown() && wakingFor(turn.id)) wakingReady(); // the model writes: its machine runs, « Prêt »
+      if (turn.redraft) {
+        turn.text = turn.cont || ""; // the checked answer replaces the draft
+        delete turn.redraft;
+      }
       if (turn.cont && turn.text === turn.cont)
         turn.text += joinCont(turn.cont, String(event.content ?? ""));
       turn.text += String(event.content ?? "");
@@ -2211,7 +2229,12 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       return;
     }
     case "delta_reset":
-      turn.text = turn.cont || "";
+      // the harness sends a full draft back once to check or complete it: the draft stays, dimmed, under a calm
+      // line (« Bird vérifie et complète sa réponse… ») until the new text arrives; text before a tool call goes
+      if (event.why === "check" && turn.text && turn.text !== (turn.cont || "")) {
+        turn.redraft = true;
+        turn.live = { state: "checking", since: Date.now() };
+      } else turn.text = turn.cont || "";
       break;
     case "attachment_text": {
       // what the server read on the scanned pages of a PDF: kept with the attachment and sent back, so the
@@ -2235,6 +2258,9 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       }
       if (event.state === "waking" && (event.attempt || 1) === 1)
         announce(t("live.waking"));
+      // the hosted model's machine is starting for this message: the waiting sheet (not reopened once closed)
+      if (event.state === "waking" && turn.mode === "server" && state.conv === conv)
+        openWaking({ key: turn.id, queued: true });
       syncTitle();
       break;
     case "step": {
@@ -2291,6 +2317,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
         (turn.reasoning ? "\n\n" : "") + String(event.content ?? "");
       break;
     case "answer":
+      delete turn.redraft;
       turn.answer = {
         content: turn.cont
           ? turn.cont +
@@ -2665,13 +2692,10 @@ async function runTurn(turn, extra = {}) {
           if (turn.status === "stopped") turn.stoppedAt = step.tool; // named in the notice
           step.status = turn.status === "stopped" ? "stopped" : "error";
         }
-    if (turn.status === "stopped" && turn.text && !turn.answer)
-      turn.answer = {
-        content: turn.text,
-        sources: [],
-        draft_email: null,
-        stop_reason: "stopped",
-      };
+    // Stop, a lost connection or a server failure mid-answer: the words already shown are kept (saved, sent back
+    // as interrupted history, « Continuer » picks them up), never thrown away for a « Réessayer » from scratch
+    delete turn.redraft; // a draft being checked when the turn failed: a whole answer, kept as interrupted
+    keepPartial(turn);
     if (turn.cont) {
       delete turn.cont; // « Continuer » is over: the answer is one text again
       delete turn.stepBase;
@@ -2800,6 +2824,8 @@ function send(text, opts = {}) {
   scrollToEnd(true);
   announce(t("live.sent"));
   afterSend();
+  // written while the hosted model's machine starts: the waiting sheet at once (the message is on its way and waits)
+  if (turn.mode === "server" && modelState() === "waking") openWaking({ key: turn.id, queued: true });
   runTurn(turn, payload.length ? { images: payload } : {}).then(() => {
     if (!edited) unsendForQuota(conv, turn, content, images, newDocs);
   });
@@ -2827,8 +2853,10 @@ function regenerate(at) {
   const i = Number.isInteger(at) ? at : turns.length - 1;
   if (turns[i]?.role !== "assistant" || turns[i - 1]?.role !== "user") return;
   const failed = turns[i].status === "error";
+  const dropped = turns[i];
   const turn = newAssistantTurn();
   fork(turns, i, [turn]);
+  lazy.mods.canvas?.followBranch(conv, dropped); // its deck or document edit starts again from the same version
   if ($("scroll").contains(document.activeElement)) keepFocus(); // the Regenerate button is about to be redrawn
   renderChat();
   scrollToEnd(true);
@@ -2874,6 +2902,7 @@ function showVersion(i, j) {
   if (state.busy) return;
   const turns = state.conv.turns;
   if (!switchVersion(turns, i, j)) return;
+  lazy.mods.canvas?.followBranch(state.conv); // the deliverable shows the version this branch ended on
   const g = turns[i].alts;
   renderChat();
   saveConv();
@@ -2889,8 +2918,19 @@ function showVersion(i, j) {
 
 /** Run a file step again on the server (same validation and generator, no model call). */
 async function retryStep(turn, step) {
+  // a second failure never shows the tool's raw error (often English, technical): one calm sentence and the next
+  // action, Bird writing the file again from the conversation; the raw text only for one's own server (details)
+  const failed = (raw) => {
+    step.retryFailed = turn.mode === "user" ? String(raw || "").slice(0, 400) : "";
+    step.retryFailedOnce = true;
+    updateTurn(turn);
+    toast(t("retry.failed"), "error", {
+      action: { label: t("retry.ask"), run: () => send(t("retry.ask.prompt")) },
+    });
+  };
+  let response;
   try {
-    const response = await fetch("/api/tool", {
+    response = await fetch("/api/tool", {
       method: "POST",
       headers: requestHeaders(),
       body: JSON.stringify({
@@ -2899,24 +2939,24 @@ async function retryStep(turn, step) {
         lang: state.conv?.lang || state.prefs.lang,
       }),
     });
-    const data = await response.json();
-    if (!response.ok)
-      throw new Error(httpMessage(response.status, data?.detail));
-    if (!data.ok)
-      return toast(
-        t("retry.failed", { error: String(data.error || "").slice(0, 220) }),
-        "error",
-      );
-    turn.files.push(...(data.files || []));
-    step.retried = true;
-    step.status = "done";
-    step.summary = t("retry.done");
-    updateTurn(turn);
-    saveConv();
-    toast(t("retry.done"), "ok");
-  } catch (error) {
-    toast(String(error?.message || error), "error");
+  } catch {
+    return toast(t(state.online ? "error.network" : "toast.offline"), "error");
   }
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) return toast(httpMessage(response.status, data?.detail), "error");
+  if (!data?.ok) return failed(data?.error);
+  turn.files.push(...(data.files || []));
+  step.retried = true;
+  step.status = "done";
+  step.summary = t("retry.done");
+  updateTurn(turn);
+  saveConv();
+  toast(t("retry.done"), "ok");
 }
 
 /** A chart's data as an .xlsx, made by the existing make_sheet generator on the server (no model call). */
@@ -2931,6 +2971,13 @@ async function chartXlsx(turn, spec) {
           title: String(spec.title || "Graphique").slice(0, 120),
           columns: spec.columns,
           rows: spec.rows,
+        },
+        // the chart itself, as a native Excel chart beside the table (type, horizontal, named colours)
+        chart: {
+          type: spec.type,
+          title: spec.title,
+          horizontal: spec.horizontal === true,
+          colors: spec.colors || {},
         },
         lang: state.conv?.lang || state.prefs.lang,
       }),
@@ -3030,6 +3077,7 @@ function editSend(i, text) {
   if (imgs) sentImages.set(user, imgs);
   const turn = newAssistantTurn();
   fork(turns, i, [user, turn]);
+  lazy.mods.canvas?.followBranch(conv);
   keepThumbs(conv, user);
   if (i === 0) conv.title = autoTitle(text);
   saveConv(conv);
@@ -3881,6 +3929,23 @@ async function init() {
       refreshAll();
     },
   });
+  setWakingHooks({
+    onHealth: (health) => {
+      state.health = health;
+      if (health.model_state === "ready") state.modelTrouble = null;
+      refreshAll();
+    },
+    onReady: () => {
+      state.modelTrouble = null;
+      if (state.health) state.health.model_state = "ready";
+      if (state.waitTurn && waitCheck) {
+        clearTimeout(waitTimer);
+        waitCheck(); // the queued message goes now, not at the next 30 s check
+      }
+      updateTop();
+    },
+    onClosed: () => state.view === "chat" && input().focus({ preventScroll: true }),
+  });
   setQuotaHandlers({
     localOffered: () => localOffered() && activeMode() !== "local",
     onUseLocal: () => useLocalNow(),
@@ -4112,8 +4177,31 @@ async function init() {
   scrollToEnd(true);
   document.body.classList.add("ready");
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
+  const linked = quickFromLink();
   if (!state.prefs.welcomed) openWelcome();
-  else input().focus();
+  else {
+    if (!linked) input().focus();
+    // the chat opens while the hosted model's machine starts: the waiting sheet says so (once; the person may close it)
+    if (activeMode() === "server" && modelState() === "waking" && state.view === "chat") openWaking({ key: "visit" });
+  }
+}
+
+/** A link from the site (« Essayer le brief du matin » → /?qa=brief) fills the message box with that quick action,
+ * the part to make one's own selected, exactly as its card would; nothing is sent. Only a key of the catalogue is
+ * read, never text from the address; the address is cleaned at once. */
+function quickFromLink() {
+  let key = "";
+  try {
+    key = new URLSearchParams(location.search).get("qa") || "";
+  } catch {
+    return false;
+  }
+  if (!key) return false;
+  history.replaceState(history.state, "", location.pathname + location.hash);
+  const a = qa.byKey(key);
+  if (!a || a.docOnly) return false;
+  pickSlash(a.key);
+  return true;
 }
 
 init();

@@ -93,7 +93,11 @@ def _clean(text, n: int = 60) -> str:
 
 
 def temporal(labels: list[str]) -> bool:
-    return len(labels) >= 3 and all(_TEMPORAL.match(plain(x)) for x in labels)
+    """A time series (years, dates, months that follow each other); quarters or days compared side by side are not
+    (birds.harness.tools.chart.label_shape: « T1, T2, T3, T4 » are bars)."""
+    from birds.harness.tools.chart import label_shape
+
+    return len(labels) >= 3 and all(_TEMPORAL.match(plain(x)) for x in labels) and label_shape(labels) == "time"
 
 
 def auto_type(labels: list[str], series: list[dict], request: str = "", kind: str = "") -> tuple[str, str]:

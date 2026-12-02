@@ -141,7 +141,7 @@ def test_vercel_bundle_keeps_referenced_assets():
         for path in re.findall(r'["(](/static/[^"\')?#]+)', page.read_text(encoding="utf-8")):
             refs.add("birds/web" + path)
     for page in (ROOT / "site").rglob("*.html"):
-        for path in re.findall(r'(?:href|src|srcset)="(/assets/[^"?#]+)"', page.read_text(encoding="utf-8")):
+        for path in re.findall(r'(?:href|src|srcset|poster)="(/assets/[^"?#]+)"', page.read_text(encoding="utf-8")):
             refs.add("site" + path)
     assert refs and any(r.endswith(".png") for r in refs)
     missing = sorted(r for r in refs if not (ROOT / r).is_file())
@@ -161,5 +161,113 @@ def test_internal_site_files_are_not_served():
     assert c.get("/a-propos/assets/site.css").status_code == 200
     assert c.get("/a-propos/demarche").status_code == 200
     home = c.get("/a-propos/").text
-    # root-relative links, <picture> sources included, point inside /a-propos/
-    assert 'srcset="/a-propos/assets/' in home and 'srcset="/assets/' not in home
+    # root-relative links (the brief loop's video and poster included) point inside /a-propos/
+    assert 'src="/a-propos/assets/' in home and 'src="/assets/' not in home and 'srcset="/assets/' not in home
+
+
+# ---------------------------------------------------------------- SearXNG and its gate (deploy/searxng*, docs/SEARCH.md)
+
+
+def _engines_block(text: str) -> dict[str, str]:
+    """name → its YAML block, in the ``engines:`` list of deploy/searxng/settings.yml (no YAML dependency)."""
+    body = text.split("\nengines:\n", 1)[1]
+    out = {}
+    for block in re.split(r"\n  - name: ", "\n" + body)[1:]:
+        name, _, rest = block.partition("\n")
+        out[name.strip()] = rest
+    return out
+
+
+def test_searxng_settings_json_only_contact_and_measured_engines():
+    text = (ROOT / "deploy/searxng/settings.yml").read_text(encoding="utf-8")
+    formats = re.search(r"\n  formats:\n((?:    - .*\n)+)", text).group(1)
+    assert [x.split("#")[0].strip("- ") for x in formats.splitlines()] == ["json"]
+    assert re.search(r"\n  contact_url: \"https://", text), "Wikipedia and Wikidata do not load without it"
+    assert re.search(r"\n  autocomplete: \"\"", text) and "image_proxy: false" in text
+    keep = re.search(r"keep_only:\n((?:      - .*\n)+)", text).group(1)
+    kept = {x.strip("- \n") for x in keep.splitlines()}
+    for gone in ("mojeek", "duckduckgo", "qwant", "qwant news", "startpage", "google", "yahoo news"):
+        assert gone not in kept, gone
+    engines = _engines_block(text)
+    assert "brave" not in engines and "brave" not in kept  # the scraper: 429 from Railway, never named again
+    assert "inactive: true" in engines["braveapi"] and "__BRAVE_API_KEY__" in engines["braveapi"]
+    assert "pool_maxsize" not in text and re.search(r"\n  retries: 0", text)
+    assert re.search(r"\n  request_timeout: 2\.5", text)
+
+
+def test_bird_fallback_engines_are_all_enabled_on_the_instance():
+    """Bird asks these by name when the default engines answer nothing: an engine the instance has off or removed
+    (the Brave scraper, 429 from Railway) would only get suspended again."""
+    from birds.harness.tools.search import FALLBACK_ENGINES
+
+    text = (ROOT / "deploy/searxng/settings.yml").read_text(encoding="utf-8")
+    kept = {x.strip("- \n") for x in re.search(r"keep_only:\n((?:      - .*\n)+)", text).group(1).splitlines()}
+    engines = _engines_block(text)
+    for name in FALLBACK_ENGINES:
+        assert name in kept and name in engines and "disabled: false" in engines[name], name
+
+
+def test_searxng_start_refuses_the_placeholder_secret(tmp_path):
+    if not shutil.which("sh"):
+        pytest.skip("no POSIX shell")
+    script = (ROOT / "deploy/searxng/start.sh").read_text(encoding="utf-8")
+    script = script.replace("exec /usr/local/searxng/entrypoint.sh", "echo started")
+    (tmp_path / "start.sh").write_text(script, encoding="utf-8")
+    for secret, ok in ((None, False), ("", False), ("set-SEARXNG_SECRET", False), ("ultrasecretkey", False),
+                       ("0123456789abcdef0123456789abcdef", True)):  # fmt: skip
+        env = {"PATH": "/usr/bin:/bin", **({"SEARXNG_SECRET": secret} if secret is not None else {})}
+        r = subprocess.run(["sh", str(tmp_path / "start.sh")], env=env, capture_output=True, text=True, timeout=10)
+        assert (r.returncode == 0 and "started" in r.stdout) is ok, (secret, r.stderr)
+
+
+def test_searxng_and_gate_files_hold_no_secret():
+    for f in ("deploy/searxng/settings.yml", "deploy/searxng/start.sh", "deploy/searxng-gate/Caddyfile",
+              "deploy/searxng-gate/start.sh"):  # fmt: skip
+        text = (ROOT / f).read_text(encoding="utf-8")
+        assert not re.search(r"(?i)key\"?\s*[:=]\s*\"?[A-Za-z0-9_-]{24,}", text), f
+        assert not re.search(r"BSA[A-Za-z0-9_-]{20,}", text), f  # a Brave key's shape
+
+
+def test_gate_needs_the_key_and_passes_three_routes_only():
+    caddy = (ROOT / "deploy/searxng-gate/Caddyfile").read_text(encoding="utf-8")
+    assert "header X-Bird-Search-Key {$BIRD_SEARCH_KEY}" in caddy
+    assert re.findall(r"\n\s+path (\S+)", caddy) == ["/healthz", "/search", "/stats/errors"]
+    assert "query format=json" in caddy and 'respond "Forbidden" 403' in caddy
+    assert "header_up -X-Bird-Search-Key" in caddy
+    assert not re.search(r"^\s*log\s*\{", caddy, re.M), "no access log: queries never reach a log"
+    start = (ROOT / "deploy/searxng-gate/start.sh").read_text(encoding="utf-8")
+    assert "-lt 24" in start and "exit 1" in start
+    rj = json.loads((ROOT / "deploy/searxng-gate/railway.json").read_text())
+    assert rj["build"]["builder"] == "DOCKERFILE" and rj["deploy"]["healthcheckPath"] == "/healthz"
+
+def test_the_brief_loop_plays_on_the_site_and_under_a_propos():
+    """The morning brief's muted loop (site/assets/video): small, lazy, poster first, MP4 + WebM, same origin only
+    (media-src 'self' in the app's CSP and in site/vercel.json), served under /a-propos/ with its video type."""
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from birds.web.server import create_app
+
+    video = ROOT / "site" / "assets" / "video"
+    sizes = {f: (video / f).stat().st_size for f in ("brief.mp4", "brief.webm", "brief-poster.webp")}
+    assert sizes["brief.mp4"] < 1_250_000 and sizes["brief.webm"] < 1_250_000, sizes  # < 2.5 MB together
+    assert sizes["brief-poster.webp"] < 80_000, sizes
+    for page in (ROOT / "site" / "index.html", ROOT / "site" / "en" / "index.html"):
+        html = page.read_text(encoding="utf-8")
+        tag = re.search(r"<video[^>]*>", html).group(0)
+        for attr in ("muted", "loop", "playsinline", 'preload="none"', 'poster="/assets/video/brief-poster.webp"'):
+            assert attr in tag, (page.name, attr)
+        assert 'src="/assets/video/brief.webm" type="video/webm"' in html and 'src="/assets/video/brief.mp4"' in html
+        assert "autoplay" not in tag  # site.js plays it on screen only, never with reduced motion
+        assert 'data-try-qa="brief"' in html
+    csp = json.loads((ROOT / "site" / "vercel.json").read_text())["headers"][0]["headers"][0]["value"]
+    assert "media-src 'self';" in csp and "default-src 'none'" in csp
+    c = TestClient(create_app())
+    home = c.get("/a-propos/")
+    assert "media-src 'self'" in home.headers["content-security-policy"]
+    assert 'poster="/a-propos/assets/video/brief-poster.webp"' in home.text
+    assert 'src="/a-propos/assets/video/brief.mp4"' in home.text
+    for name, kind in (("brief.mp4", "video/mp4"), ("brief.webm", "video/webm"), ("brief-poster.webp", "image/webp")):
+        r = c.get(f"/a-propos/assets/video/{name}")
+        assert r.status_code == 200 and r.headers["content-type"].startswith(kind), name

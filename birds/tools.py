@@ -20,18 +20,30 @@ BIRD_TOOLS: list[dict] = [
     _fn(
         "web_search",
         "Search the web for recent or external information (news, prices, rates, dates, facts to verify). "
-        "Returns a list of results with title, URL and snippet.",
+        "Returns a list of results with title, URL, date when known and snippet.",
         {
             "query": {
                 "type": "string",
                 "description": "Search query, in the user's language (English only when the user writes English "
-                "or the subject is international).",
+                "or the subject is international). Self-contained: the context resolved, no pronouns.",
             },
             "max_results": {
                 "type": "integer",
                 "description": "Number of results to return (default 5).",
                 "minimum": 1,
                 "maximum": 20,
+            },
+            "recency": {
+                "type": "string",
+                "enum": ["day", "week", "month", "year"],
+                "description": "Only recent pages: news, prices, rates, results, anything that changes. Omit for "
+                "stable facts.",
+            },
+            "alt_query": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "Optional second phrasing searched at the same time (synonyms, or English technical "
+                "terms).",
             },
         },
         ["query"],
@@ -160,6 +172,42 @@ EXTRA_TOOLS: list[dict] = [
             "unit": {"type": "string", "description": "Unit of the numbers, e.g. €, %, k€, h (optional)."},
         },
         ["title", "columns", "rows"],
+    ),
+    _fn(
+        "edit_chart",
+        "Change the chart shown in the previous answer: give only what changes. The harness keeps its data, makes "
+        "a new version and shows it. Never write the chart as text.",
+        {
+            "colors": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+                "description": "Colour per label (bar or slice) or per series name, e.g. {\"T1\": \"blue\", "
+                "\"T2\": \"green\"}; {\"all\": \"red\"} for every bar. Colour names in French or English.",
+            },
+            "type": {"type": "string", "enum": ["bar", "line", "pie"], "description": "New chart type."},
+            "horizontal": {"type": "boolean", "description": "Horizontal bars (true) or vertical (false)."},
+            "sort": {"type": "string", "enum": ["desc", "asc", "label"], "description": "Order of the bars."},
+            "title": {"type": "string", "description": "New title."},
+            "unit": {"type": "string", "description": "New unit of the numbers."},
+            "add": {
+                "type": "object",
+                "additionalProperties": {"type": ["number", "string"]},
+                "description": "New labels and their numbers from the user's message, e.g. {\"T5\": 230}.",
+            },
+            "set": {
+                "type": "object",
+                "additionalProperties": {"type": ["number", "string"]},
+                "description": "Labels whose number changes, e.g. {\"T2\": 160}.",
+            },
+            "remove": {"type": "array", "items": _STR, "description": "Labels to remove."},
+            "rename": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+                "description": "Labels to rename, e.g. {\"T1\": \"Trimestre 1\"}.",
+            },
+            "reset_colors": {"type": "boolean", "description": "Back to the default colours."},
+        },
+        [],
     ),
     _fn(
         "find_places",

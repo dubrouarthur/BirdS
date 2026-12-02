@@ -17,6 +17,7 @@ PW = {"tool": "find_places", "args": {"query": "tour Eiffel"}}
 F = {"tool": "convert_currency", "args": {"from": "EUR", "to": "USD", "amount": 100}}
 C = {"tool": "clock", "args": {"cities": ["Tokyo"], "mode": "time"}}
 CO = {"tool": "find_company", "args": {"name": "Michelin"}}
+PH = {"tool": "find_places", "args": {"query": "pharmacy", "near": "gare de Lyon"}}
 
 
 class Tok:
@@ -56,6 +57,21 @@ def nowhere() -> httpx.Client:
         (C, "et Sydney ?", "clock", {"text": "quelle heure est-il à Sydney"}),
         (C, "et à New York ?", "clock", {"text": "quelle heure est-il à New York"}),
         (CO, "et Danone ?", "find_company", {"name": "Danone"}),
+        # another station for the same search: « gare » belongs to the place, it is not a new kind of place
+        (PH, "et près de la gare du Nord ?", "find_places", {"query": "pharmacy", "near": "gare du Nord"}),
+        (PH, "plutôt autour de la gare du Nord", "find_places", {"query": "pharmacy", "near": "gare du Nord"}),
+        (PH, "et autour de la gare Montparnasse ?", "find_places", {"query": "pharmacy", "near": "gare Montparnasse"}),
+        (PH, "et des hôtels près de la gare du Nord ?", "find_places", {"query": "hotel", "near": "gare du Nord"}),
+        (W, "et des restaurants près de la gare du Nord ?", "find_places", {"query": "restaurant",
+                                                                            "near": "gare du Nord"}),  # fmt: skip
+        # a correction that starts with « non » / « pas … , » / « I meant »
+        (W, "non, plutôt à Paris", "get_weather", {"place": "Paris", "day": "demain"}),
+        (W, "non, Paris", "get_weather", {"place": "Paris", "day": "demain"}),
+        (W, "non je voulais dire Paris", "get_weather", {"place": "Paris", "day": "demain"}),
+        (W, "pas Lyon, Paris", "get_weather", {"place": "Paris", "day": "demain"}),
+        (W, "no, I meant London", "get_weather", {"place": "London", "day": "demain"}),
+        (F, "non, en livres plutôt", "convert_currency", {"from": "EUR", "to": "GBP", "amount": 100}),
+        (F, "non, 200", "convert_currency", {"from": "EUR", "to": "USD", "amount": 200.0}),
     ],
 )
 def test_a_short_follow_up_re_asks_the_previous_result(prev, text, tool, args):
@@ -82,6 +98,12 @@ def test_a_short_follow_up_re_asks_the_previous_result(prev, text, tool, args):
         (CO, "et Lyon ?"),
         (CO, "et le CA ?"),
         (W, "et si on faisait le point sur le budget de Lyon demain ?"),
+        (W, "non merci"),
+        (W, "non, c'est bon"),
+        (W, "pas maintenant, merci"),
+        (W, "non, rédige plutôt le mail"),
+        (W, "et près de la gare du Nord ?"),  # after the weather: which search? not a guess
+        (PW, "et près de la gare du Nord ?"),
     ],
 )
 def test_other_short_messages_are_not_follow_ups(prev, text):
@@ -134,6 +156,28 @@ def test_chart_retype(text, yes):
     assert followup.chart_retype(text) is yes
 
 
+@pytest.mark.parametrize(
+    "text,lang,place",
+    [
+        # the « La météo là-bas » chip of a map card (followups.js) names the place: it resolves after a route, a
+        # list or a search around a place, where « et la météo là-bas ? » alone had no place to read
+        ("et la météo à Place Bellecour ?", "fr", "Place Bellecour"),
+        ("et la météo à Tour Eiffel ?", "fr", "Tour Eiffel"),
+        ("et la météo à Louvre ?", "fr", "Louvre"),
+        ("what's the weather in Place Bellecour?", "en", "Place Bellecour"),
+    ],
+)
+def test_map_card_weather_chip_names_its_place(text, lang, place):
+    got = [i for i in intents.detect(text, False, lang) if i.args]
+    assert got and got[0].tool == "get_weather" and got[0].args == {"place": place}
+
+
+def test_route_chip_is_gone_because_a_route_without_origin_resolves_nowhere():
+    # why followups.js offers no « Itinéraire » chip any more: no starting point, and the article is lost
+    got = intents.detect("itinéraire pour aller à Le Moderne", False, "fr")
+    assert all(i.args.get("near") is None for i in got if i.tool == "find_places")
+
+
 # ---------------------------------------------------------------- in the agent
 
 
@@ -172,6 +216,165 @@ def test_agent_retypes_the_previous_chart(tmp_path):
     a = Agent(FakeClient(["Voilà en camembert."]), Tok(), Config(workspace=tmp_path, audit_file=None), search=None)
     run = a.run("en camembert plutôt", history=history_with(charts=[chart]), lang="fr")
     assert run.charts and run.charts[0]["type"] == "pie" and len(run.charts[0]["rows"]) == 3
+    assert run.charts[0]["title"] == "CA"  # the chart keeps its title (was « Vos chiffres »)
+
+
+# ---------------------------------------------------------------- chart edits: the chips under a chart
+
+
+@pytest.mark.parametrize(
+    "text,edit",
+    [
+        # the exact prompts of the chips (followups.js), then the same steps typed
+        ("Trie le graphique par valeur décroissante.", {"op": "sort", "desc": True}),
+        ("Sort the chart by value, highest first.", {"op": "sort", "desc": True}),
+        ("Ajoute une série au graphique : Objectif : 130, 140, 150",
+         {"op": "series", "text": "Objectif : 130, 140, 150"}),
+        ("Add a series to the chart: target 130 140 150", {"op": "series", "text": "target 130 140 150"}),
+        ("trie par ordre croissant", {"op": "sort", "desc": False}),
+        ("trie-les du plus petit au plus grand", {"op": "sort", "desc": False}),
+        ("garde les 5 premiers", {"op": "top", "n": 5}),
+        ("only the top 3", {"op": "top", "n": 3}),
+        ("renomme le graphique en « Ventes 2026 »", {"op": "title", "title": "Ventes 2026"}),
+        ("change le titre en Ventes T1", {"op": "title", "title": "Ventes T1"}),
+        ("rename the chart to Q1 sales", {"op": "title", "title": "Q1 sales"}),
+        # not a chart edit: another element, no figures, no sort at all
+        ("Trie le tableau par coût décroissant.", None),
+        ("écris une fonction Python qui trie une liste", None),
+        ("trie mes mails", None),
+        ("classe ces idées par priorité", None),
+        ("ajoute une série d'exemples", None),
+        ("ajoute une ligne Total", None),
+    ],
+)  # fmt: skip
+def test_chart_edit(text, edit):
+    assert followup.chart_edit(text) == edit
+
+
+CA24 = {"title": "CA mensuel", "type": "line", "columns": ["Mois", "CA"], "source": "request",
+        "rows": [[f"Mois numéro {i:02d} de l'exercice", 100 + (i * 37) % 90] for i in range(24)]}  # fmt: skip
+
+
+def with_chart(chart):
+    h = history_with(charts=[chart])
+    h[-1]["chart"] = chart
+    return h
+
+
+def test_previous_chart_is_checked():
+    assert followup.previous_chart(with_chart(CA24))["rows"][0] == ["Mois numéro 00 de l'exercice", 100]
+    bad = [{**CA24, "type": "donut"}, {**CA24, "rows": [["a", "12"]]}, {**CA24, "columns": ["x"]},
+           {**CA24, "rows": [["a", True]]}, {**CA24, "rows": [["a", 1]] * 51}]  # fmt: skip
+    assert all(followup.previous_chart(with_chart(c)) is None for c in bad)
+    # only the chart of the LAST answer: a new request in between is another subject
+    assert followup.previous_chart(with_chart(CA24) + [{"role": "user", "content": "x"}]) is None
+
+
+def test_apply_chart_edit():
+    small = {"title": "CA", "type": "pie", "columns": ["T", "CA"], "rows": [["T1", 120], ["T2", None], ["T3", 150]]}
+    assert followup.apply_chart_edit(small, {"op": "sort", "desc": True})["rows"] == [["T3", 150], ["T1", 120],
+                                                                                       ["T2", None]]  # fmt: skip
+    assert followup.apply_chart_edit(CA24, {"op": "sort", "desc": False})["type"] == "bar"  # never a sorted curve
+    assert followup.apply_chart_edit(small, {"op": "top", "n": 2})["rows"] == [["T3", 150], ["T1", 120]]
+    assert followup.apply_chart_edit(small, {"op": "top", "n": 3}) is None
+    got = followup.apply_chart_edit(small, {"op": "series", "text": "Objectif : 130 ; 140 ; 1 160"})
+    assert got["columns"] == ["T", "CA", "Objectif"] and got["rows"][2] == ["T3", 150, 1160] and got["type"] == "bar"
+    by_label = followup.apply_chart_edit(small, {"op": "series", "text": "T3 150 ; T1 100 ; T2 1,5"}, "en")
+    assert by_label["columns"][-1] == "Series 2" and [r[-1] for r in by_label["rows"]] == [100, 1.5, 150]
+    assert followup.apply_chart_edit(small, {"op": "series", "text": "130, 140"}) is None  # one value per row
+    assert followup.apply_chart_edit(small, {"op": "title", "title": "Ventes"})["title"] == "Ventes"
+    assert small["rows"][0] == ["T1", 120] and small["type"] == "pie"  # never changed in place
+
+
+def test_agent_edits_the_whole_chart_just_shown(tmp_path):
+    """« Trie par valeur » under a 24-row chart: the harness draws the sorted chart from the rows the app sent back,
+    all of them (the memo line is capped at 400 characters: « … » after 15 rows), with their source kept."""
+    assert "…" in history_with(charts=[CA24])[-1]["content"]  # what the model would otherwise copy rows from
+    cases = [
+        ("Trie le graphique par valeur décroissante.", lambda c: [r[1] for r in c["rows"]] == sorted(
+            [r[1] for r in CA24["rows"]], reverse=True) and c["type"] == "bar"),
+        ("garde les 5 premiers", lambda c: len(c["rows"]) == 5),
+        ("Ajoute une série au graphique : Objectif : " + " ; ".join(str(200 + i) for i in range(24)),
+         lambda c: c["columns"] == ["Mois", "CA", "Objectif"] and c["rows"][23][2] == 223),
+        ("renomme le graphique en « Ventes 2026 »", lambda c: c["title"] == "Ventes 2026" and len(c["rows"]) == 24),
+        ("en camembert plutôt", lambda c: c["type"] == "pie" and c["title"] == "CA mensuel"),
+    ]  # fmt: skip
+    for req, ok in cases:
+        llm = FakeClient(["Voilà."])
+        a = Agent(llm, Tok(), Config(workspace=tmp_path, audit_file=None), search=None)
+        run = a.run(req, history=with_chart(CA24), lang="fr")
+        assert run.charts and ok(run.charts[0]), req
+        assert run.charts[0]["source"] == "request", req  # the user's own figures, never « Bird's own, unverified »
+        assert run.steps[0].info.get("auto")
+        assert '"chart"' not in llm.prompts[0]  # data for the harness, never in the prompt
+
+
+def test_the_app_sends_the_chart_back_and_the_server_edits_it(monkeypatch):
+    """The whole path: the assistant message carries its chart (app.js), the history window keeps it as data (never
+    in the prompt, so the prefix cache and the budget are unchanged), the harness sorts all its rows. A chart of
+    another shape is dropped, never the request."""
+    from fastapi.testclient import TestClient
+
+    from birds.harness.history import window
+    from birds.web.backends import HarnessBackend
+    from birds.web.server import create_app
+    from birds.web.settings import Settings
+
+    kept, _, _ = window(with_chart(CA24), 6000)
+    assert kept[-1]["chart"]["rows"] == CA24["rows"]
+    plain, _, _ = window(history_with(charts=[CA24]), 6000)
+    assert [m["content"] for m in kept] == [m["content"] for m in plain]
+    monkeypatch.setenv("BIRD_ROUTER", "regex")
+    monkeypatch.setenv("BIRD_NEXTSTEPS", "off")
+    for shape, n in ((CA24, 24), ({"type": "donut", "labels": ["a"], "series": []}, 0)):
+        llm = FakeClient(["Voilà le graphique trié."])
+        app = create_app(Settings(rate_limit=0), server_backend=HarnessBackend(llm, Tok()))
+        msgs = [*history_with(charts=[CA24]), {"role": "user", "content": "Trie le graphique par valeur décroissante."}]
+        msgs[1] = {**msgs[1], "chart": shape}
+        with TestClient(app) as c:
+            r = c.post("/api/chat", json={"messages": msgs})
+        assert r.status_code == 200
+        ev = [json.loads(x[5:]) for x in r.text.splitlines() if x.startswith("data:")]
+        charts = next(e for e in ev if e["type"] == "answer")["charts"]
+        assert len(charts[0]["rows"]) == n if n else not charts  # a capped memo and no chart: nothing half drawn
+        assert '"chart"' not in "".join(llm.prompts)
+
+
+def test_agent_never_draws_a_partial_chart_from_a_capped_memo(tmp_path):
+    a = Agent(FakeClient(["Voilà."]), Tok(), Config(workspace=tmp_path, audit_file=None), search=None)
+    run = a.run("Trie le graphique par valeur décroissante.", history=history_with(charts=[CA24]), lang="fr")
+    assert not run.charts  # an old app (no chart sent back) and a cut memo: no half chart
+    small = {"title": "CA", "type": "bar", "columns": ["T", "CA"], "rows": [["T1", 120], ["T2", 135], ["T3", 150]]}
+    a = Agent(FakeClient(["Voilà."]), Tok(), Config(workspace=tmp_path, audit_file=None), search=None)
+    run = a.run("Trie le graphique par valeur décroissante.", history=history_with(charts=[small]), lang="fr")
+    assert [r[0] for r in run.charts[0]["rows"]] == ["T3", "T2", "T1"] and run.charts[0]["title"] == "CA"
+
+
+SALES = {"title": "Ventes 2025", "type": "bar", "unit": "k€", "columns": ["Trimestre", "Ventes", "Objectif"],
+         "rows": [["T1", 120, 100], ["T2", 135, 130], ["T3", 150.5, 140], ["T4", 170, None]]}  # fmt: skip
+
+
+def test_agent_retype_keeps_title_unit_columns_and_every_series(tmp_path):
+    a = Agent(FakeClient(["La même chose en courbe."]), Tok(), Config(workspace=tmp_path, audit_file=None), search=None)
+    run = a.run("en courbe plutôt", history=history_with(charts=[SALES], answer="Voici le graphique des ventes 2025."),
+                lang="fr")  # fmt: skip
+    c = run.charts[0]
+    assert (c["title"], c["type"], c["unit"], c["columns"]) == ("Ventes 2025", "line", "k€", SALES["columns"])
+    # every series, the gap kept as a gap, and no « Voici le graphique des ventes » point made of the answer's 2025
+    assert c["rows"] == SALES["rows"]
+
+
+def test_charts_in_reads_back_the_chart_line_only():
+    from birds.harness.history import charts_in
+
+    m = memo("fr", [], [], [], None, charts=[SALES])
+    assert charts_in("Voici 3 chiffres : 12, 45.\n\n" + m) == [SALES]
+    en = memo("en", [], [], [], None, charts=[{**SALES, "unit": ""}])
+    assert charts_in(en)[0]["unit"] == "" and charts_in(en)[0]["rows"] == SALES["rows"]
+    # a row cut by the memo cap is dropped, a row that does not read back drops the chart
+    cut = m.replace("T4 170/–]", "T4 17…]")
+    assert [r[0] for r in charts_in(cut)[0]["rows"]] == ["T1", "T2", "T3"]
+    assert charts_in(m.replace("120/100", "120/abc")) == []
 
 
 # ---------------------------------------------------------------- pictures

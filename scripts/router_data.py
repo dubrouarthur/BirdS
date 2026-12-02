@@ -63,10 +63,13 @@ def _history(prev) -> list[dict] | None:
         return None
     if prev == B._CHART:
         return list(B._CHART_HISTORY)
+    if prev == B._CHART2:
+        return list(B._CHART2_HISTORY)
     tool, args = prev["tool"], prev["args"]
     ask = {
         "get_weather": "météo à Lyon demain",
-        "find_places": "restaurants près de la gare de Lyon" if args.get("near") else "où est la tour Eiffel ?",
+        "find_places": (f"{'pharmacies' if args.get('query') == 'pharmacy' else 'restaurants'} près de la gare de Lyon"
+                        if args.get("near") else "où est la tour Eiffel ?"),
         "convert_currency": "100 euros en dollars",
         "clock": "quelle heure est-il à Tokyo",
         "find_company": "qui dirige Michelin ?",
@@ -99,6 +102,18 @@ def items() -> list[dict]:
         out += [_item(fam, q, "yes", ["make_chart"], {"tool": "make_chart", "args": {}}) for q in yes]
         out += [_item(fam, q, "no", ["make_chart"]) for q in no]
     out += [_item("chart_howto", q, "no", ["make_chart"]) for q in B.CHART_HOWTO_NO]
+    # a change to the chart just shown (scripts/bench_charts.py, live report of 02/12/2026): the router keeps the chart
+    from birds.harness.history import memo as _memo
+
+    ce = B.bench_charts._prev()
+    ce_hist = [{"role": "user", "content": B.bench_charts.ASK}, {"role": "assistant", "content": "Voici le graphique.\n\n"
+               + _memo("fr", [{"tool": "make_chart", "arguments": {}}], [], [], None, charts=[ce])}]  # fmt: skip
+    out += [_item("chart_edits", q, "yes", ["make_chart"], {"tool": "make_chart", "args": {}}, ce_hist)
+            for q, _lang, _check in B.bench_charts.EDITS]  # fmt: skip
+    out += [_item("chart_edits", q, "yes", ["make_chart"], {"tool": "make_chart", "args": {}}, ce_hist)
+            for q, base in B.bench_charts.EDITS_MODEL if base == B.bench_charts.ASK]  # fmt: skip
+    out += [_item("chart_edits", q, "no", ["make_chart"], None, ce_hist) for q in B.bench_charts.EDITS_NO
+            if not B.chart_ask(q)]  # fmt: skip
     mp = ["find_places", "route_travel"]  # the maps family: a place on the map, or a computed road route
     out += [_item("maps", q, "yes", mp, {"tool": "find_places", "args": {}}) for q in B.MAP_YES]
     out += [_item("maps", q, "no", mp) for q in B.MAP_NO]
@@ -128,9 +143,11 @@ def items() -> list[dict]:
     out += [_item("images", q, "yes", ["images"], {"tool": "images", "args": {"subject": s}}) for q, s in B.IMAGES_YES]
     out += [_item("images", q, "no", ["images"]) for q in B.IMAGES_NO]
     for prev, q, want in B.FOLLOWUP_YES:
-        tool, val = want
+        tool, val = want[:2]  # a chart: ("chart", type[, title, unit, columns, rows])
         if tool == "chart":
             exp = {"tool": "make_chart", "args": {"type": val}}
+        elif tool == "chart_edit":  # « Trie par valeur » under a chart: make_chart, the harness edits its rows
+            exp = {"tool": "make_chart", "args": {}}
         elif tool == "clock":
             exp = {"tool": "clock", "args": {"cities": val}}
         else:
@@ -669,6 +686,9 @@ CODEKIT_CASES = [
     ("home_site_en", "Build a small website for my bakery in Lyon", {"landing"}, set(), set()),
     ("site_shop", "Fais un site pour mon salon de coiffure", {"landing"}, set(), set()),
     ("site_subject", "Crée un mini-site sur les phares de Bretagne", {"minisite"}, set(), set()),
+    # the home screen's example since 02/12/2026: a public subject (pictures and facts from open sources)
+    ("home_subject", "Crée un mini-site sur les châteaux de la Loire", {"minisite"}, set(), set()),
+    ("home_subject_en", "Build a mini-site about the castles of the Loire Valley", {"minisite"}, set(), set()),
     # « un site pour mon… » names the owner, not what the page does: a game, a dashboard or a form stays one
     ("own_game", "Fais un site pour mon jeu de morpion", {"game"}, set(), set()),
     ("own_game_en", "Make a website for my snake game", {"game"}, set(), set()),

@@ -43,9 +43,9 @@ def test_no_result_with_unresponsive_engines_asks_the_keyless_engines():
     b = S.SearxngBackend("https://searx.example", client(seen))
     got = b.search("supermarchés Saint-Cloud", 5, lang="fr")
     assert [r["title"] for r in got] == ["Monoprix Saint-Cloud"]
-    assert seen == ["", "bing,brave,yahoo"] and b.last["engines"] == "fallback"
+    assert seen == ["", "bing,yahoo,wikipedia"] and b.last["engines"] == "fallback"
     b.search("boulangerie Rennes", 5)  # degraded for a few minutes: the fallback engines straight away
-    assert seen[2:] == ["bing,brave,yahoo"]
+    assert seen[2:] == ["bing,yahoo,wikipedia"]
 
 
 def test_every_engine_down_falls_back_to_wikipedia_with_a_calm_code():

@@ -179,7 +179,7 @@ def test_a_claimed_file_change_nothing_wrote_is_replaced():
     out = unmade_claims(said, [])
     assert "Je l'ai intégré" not in out and "Je n'ai pas modifié index.html" in out and out.startswith("Voici")
     assert unmade_claims("I've updated style.css.", ["out/style.css"]) == "I've updated style.css."
-    assert "I did not change style.css" in unmade_claims("I've updated style.css.", [])
+    assert "I did not change style.css" in unmade_claims("I've updated style.css.", [], "en")  # the turn's language
     assert unmade_claims("Ouvrez index.html dans votre navigateur.", []) == "Ouvrez index.html dans votre navigateur."
 
 

@@ -10,8 +10,9 @@
  * part to personalise), `qa.<key>.doc` (the request sent as is when a document is attached).
  * icon: a name of the icon set (core.js). cmd: the « / » command, aliases: other words typed after « / ».
  * starter: shown as a card on the empty chat (in this order); the others are one tap away (« Plus », « / »).
- * featured: the two large cards that lead the home screen — the presentation first, then the site & mini-app
- * (the owner's choice, kept by tests/js/quick-actions.test.mjs and tests/e2e/home_quick.spec.js).
+ * featured: the three large cards that lead the home screen — the presentation first, then the site & mini-app,
+ * then the morning brief (the owner's choices, 28/11 and 2/12/2026, kept by tests/js/quick-actions.test.mjs and
+ * tests/e2e/home_quick.spec.js).
  */
 export const ACTIONS = [
   {
@@ -32,6 +33,14 @@ export const ACTIONS = [
     featured: true,
   },
   {
+    key: "brief",
+    icon: "get_brief",
+    cmd: "brief",
+    aliases: ["matin", "morning", "jour"],
+    starter: true,
+    featured: true,
+  },
+  {
     key: "doc",
     icon: "make_document",
     cmd: "doc",
@@ -41,9 +50,9 @@ export const ACTIONS = [
   },
   {
     key: "search",
-    icon: "web_search",
+    icon: "lookup_entity", // the encyclopedia card (Wikipedia, Wikidata), since 02/12/2026: not a bare web search
     cmd: "search",
-    aliases: ["recherche", "web"],
+    aliases: ["recherche", "wiki", "wikipedia"],
     starter: true,
   },
   {
@@ -69,7 +78,6 @@ export const ACTIONS = [
     aliases: ["minutes", "compte"],
   },
   { key: "map", icon: "find_places", cmd: "map", aliases: ["carte"] },
-  { key: "brief", icon: "get_brief", cmd: "brief", aliases: ["matin", "morning", "jour"] },
   {
     key: "weather",
     icon: "get_weather",

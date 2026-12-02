@@ -1,0 +1,256 @@
+<!doctype html>
+<!--
+  « Brief du matin » — LinkedIn promo, composed frame by frame by render.js (Playwright screenshots → ffmpeg).
+  ?f=4x5 (1080 × 1350, feed) | 9x16 (1080 × 1920, stories/reels) | 16x9 (1920 × 1080).
+  The middle of the film is the REAL app, recorded by capture.js on the demo server (frames in ?clip=<dir>, the
+  moments of the flow in ?marks=<json>). Captions in French (LinkedIn autoplays muted), placed on those moments.
+  Honesty: « Interface réelle · scénario de démonstration » stays on screen during the recording; the demo's
+  headlines are fictional and the card itself says so (« Exemples fictifs »), the caption over them too. No figure
+  is added by the film: the only numbers on screen are the card's own (recorded weather, calendar, ECB rate).
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Brief du matin — promo</title>
+<style>
+@font-face { font-family: "Plus Jakarta Sans"; font-weight: 200 800; src: url("../../../site/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "Plus Jakarta Sans"; font-weight: 200 800; src: url("../../../site/assets/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-024F, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "DM Sans"; font-weight: 100 1000; src: url("../../../site/assets/fonts/dm-sans-latin-wght-normal.woff2") format("woff2"); }
+:root {
+  --canvas: #fafafc; --surface: #ffffff; --ink: #0d0d10; --ink-2: #52525b; --line: #e4e4e7; --cobalt: #1d4ed8;
+  --obsidian: #0d0d10; --obsidian-2: #141418; --on-dark: #ffffff; --muted-dark: #a1a1aa; --azure: #93c5fd;
+  --display: "Plus Jakarta Sans", system-ui, sans-serif; --sans: "DM Sans", system-ui, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { background: var(--canvas); }
+body { width: var(--w); height: var(--h); overflow: hidden; position: relative; font-family: var(--sans); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.layer { position: absolute; inset: 0; }
+.mark { display: block; }
+
+/* ---------- title and end cards: obsidian, diffuse light, the mark */
+.card-dark { background: var(--obsidian); color: var(--on-dark); display: grid; place-items: center; text-align: center; }
+.card-dark::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 70% 55% at 50% 38%, rgba(147, 197, 253, 0.10), transparent 70%); }
+.card-in { position: relative; display: grid; justify-items: center; gap: calc(var(--u) * 1.1); padding: 0 calc(var(--u) * 3); }
+.brandrow { display: flex; align-items: center; gap: calc(var(--u) * 0.6); font: 700 calc(var(--u) * 1.5) / 1 var(--display); letter-spacing: -0.02em; }
+.brandrow .mark { width: calc(var(--u) * 2.2); height: auto; }
+.eyebrow { font: 500 calc(var(--u) * 0.95) / 1.3 var(--sans); color: var(--muted-dark); letter-spacing: 0.01em; }
+.title { font: 700 calc(var(--u) * 5) / 1.02 var(--display); letter-spacing: -0.035em; text-wrap: balance; }
+.title em { font-style: normal; color: var(--azure); }
+.sub { font: 400 calc(var(--u) * 1.5) / 1.35 var(--sans); color: #d4d4d8; text-wrap: balance; max-width: 22em; }
+.end .mark { width: calc(var(--u) * 6); height: auto; margin-bottom: calc(var(--u) * 0.6); }
+.end .title { font-size: calc(var(--u) * 4.2); }
+.slogan { font: 600 calc(var(--u) * 1.6) / 1.25 var(--display); letter-spacing: -0.02em; text-wrap: balance; }
+.url { font: 600 calc(var(--u) * 1.35) / 1 var(--display); color: var(--azure); letter-spacing: -0.01em; margin-top: calc(var(--u) * 0.6); }
+.made { font: 500 calc(var(--u) * 0.9) / 1 var(--sans); color: var(--muted-dark); }
+
+/* ---------- the recording: the app in a device, a caption beside or above it */
+.stage { background: var(--canvas); }
+.stage::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 60% 45% at 70% 55%, rgba(29, 78, 216, 0.06), transparent 70%); }
+.device { position: absolute; overflow: hidden; background: #fff; }
+.device img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.phone { border-radius: calc(var(--u) * 2.4); box-shadow: 0 0 0 calc(var(--u) * 0.55) var(--obsidian), 0 calc(var(--u) * 1.4) calc(var(--u) * 4) rgba(13, 13, 16, 0.18); }
+.window { border-radius: calc(var(--u) * 0.7); box-shadow: 0 0 0 1px var(--line), 0 calc(var(--u) * 1.2) calc(var(--u) * 3.6) rgba(13, 13, 16, 0.14); }
+.window .bar { height: calc(var(--u) * 1.6); background: #f4f4f5; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: calc(var(--u) * 0.4); padding: 0 calc(var(--u) * 0.7); }
+.window .bar i { width: calc(var(--u) * 0.5); height: calc(var(--u) * 0.5); border-radius: 50%; background: #d4d4d8; }
+.window .shot { position: absolute; inset: calc(var(--u) * 1.6) 0 0 0; }
+.cap { position: absolute; display: grid; gap: calc(var(--u) * 0.6); align-content: start; }
+.cap .k { font: 600 calc(var(--u) * 0.95) / 1.2 var(--sans); color: var(--cobalt); display: flex; align-items: center; gap: calc(var(--u) * 0.45); }
+.cap .k .mark { width: calc(var(--u) * 1.3); height: auto; color: var(--ink); }
+.cap .line { font: 700 calc(var(--u) * 2.35) / 1.08 var(--display); letter-spacing: -0.03em; text-wrap: balance; }
+.cap .note { font: 400 calc(var(--u) * 1.1) / 1.35 var(--sans); color: var(--ink-2); text-wrap: balance; }
+.cap .note b { color: var(--ink); font-weight: 600; }
+.tag { position: absolute; font: 500 calc(var(--u) * 0.78) / 1 var(--sans); color: var(--ink-2); display: flex; align-items: center; gap: calc(var(--u) * 0.4); }
+.tag::before { content: ""; width: calc(var(--u) * 0.45); height: calc(var(--u) * 0.45); border-radius: 50%; border: 1.5px solid var(--ink-2); }
+.dots { position: absolute; display: flex; gap: calc(var(--u) * 0.4); }
+.dots i { width: calc(var(--u) * 0.45); height: calc(var(--u) * 0.45); border-radius: 50%; background: var(--line); }
+.dots i.on { background: var(--ink); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs><g id="bird"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></defs></svg>
+
+<section class="layer card-dark intro" id="intro">
+  <div class="card-in">
+    <p class="brandrow"><svg class="mark" viewBox="0 0 64 56" fill="currentColor" aria-hidden="true"><use href="#bird"/></svg>Bird</p>
+    <p class="eyebrow">Nouveau · dans le chat Bird</p>
+    <h1 class="title">Brief du <em>matin</em></h1>
+    <p class="sub">Votre journée en une fiche&nbsp;: météo, titres, jour et marchés, sources à l’appui.</p>
+  </div>
+</section>
+
+<section class="layer stage" id="stage">
+  <div class="device" id="device"><img id="clip" alt=""></div>
+  <div class="cap" id="cap"><p class="k"><svg class="mark" viewBox="0 0 64 56" fill="currentColor" aria-hidden="true"><use href="#bird"/></svg><span>Brief du matin</span></p><p class="line" id="cap-line"></p><p class="note" id="cap-note"></p></div>
+  <p class="tag" id="tag">Interface réelle · scénario de démonstration</p>
+  <div class="dots" id="dots"></div>
+</section>
+
+<section class="layer card-dark end" id="end">
+  <div class="card-in">
+    <svg class="mark" viewBox="0 0 64 56" fill="currentColor" aria-hidden="true"><use href="#bird"/></svg>
+    <h2 class="title">Brief du <em>matin</em></h2>
+    <p class="slogan">Rapprocher la puissance du besoin.</p>
+    <p class="url">askbird.io</p>
+    <p class="made">Bird S 4B · conçu en France</p>
+  </div>
+</section>
+
+<script>
+const Q = new URLSearchParams(location.search);
+const F = Q.get("f") || "9x16";
+const SIZES = { "4x5": [1080, 1350], "9x16": [1080, 1920], "16x9": [1920, 1080] };
+const [W, H] = SIZES[F];
+document.body.style.setProperty("--w", W + "px");
+document.body.style.setProperty("--h", H + "px");
+document.body.style.setProperty("--u", (Math.min(W, H) / 40) + "px"); // 27 px on 1080
+
+// the recording: its frames (30 fps) and its moments, from capture.js
+const CLIP = JSON.parse(Q.get("marks") || "{}");
+const M = CLIP.marks || {};
+const CLIP_FRAMES = Number(Q.get("frames") || 0);
+const CLIP_DIR = Q.get("clip") || "";
+const CLIP_W = CLIP.size ? CLIP.size.width : 780;
+const CLIP_H = CLIP.size ? CLIP.size.height : 1688;
+
+// the film: title card, the recording (from the empty chat, trimmed to its moments), the end card
+const INTRO = 2.6;                 // title card
+const XF = 0.5;                    // cross-fades
+const C0 = Math.max(0, (M.tap || 3) - 1.6); // the recording starts 1.6 s before the tap (the empty chat, settled)
+const C1 = (M.end || 27) - 0.4;    // and ends on the next asks
+const CLIP_LEN = C1 - C0;
+const END = 4.2;
+window.DURATION = INTRO + CLIP_LEN + END;
+
+// captions on the moments of the flow (seconds of the recording); the note is the small line under the caption
+const STEPS = [
+  { at: "tap", line: "Un geste, depuis l’accueil.", note: "Le grand bouton <b>Brief du matin</b>, avec les présentations et les sites." },
+  { at: "filled", line: "La demande est prête.", note: "Bird la remplit, la ville sélectionnée&nbsp;: changez-la, envoyez." },
+  { at: "card", line: "Votre journée, en une fiche.", note: "Bonjour, la date, la ville, et la journée résumée en une ligne." },
+  { at: "weather", line: "La météo du jour, heure par heure.", note: "Prévisions <b>MET Norway</b> (CC BY 4.0), lever et coucher du soleil." },
+  { at: "news", line: "Les titres, avec leur source.", note: "En démo, des <b>exemples fictifs</b>&nbsp;: la fiche le dit. En vrai, chaque titre renvoie à son éditeur." },
+  { at: "day", line: "Le jour&nbsp;: férié, ouvré, vacances.", note: "Calendriers publics (Licence Ouverte), votre zone scolaire." },
+  { at: "markets", line: "Les marchés, sans bruit.", note: "Taux de référence de la <b>BCE</b>, datés." },
+  { at: "next", line: "Votre ville reste chez vous.", note: "Aucune géolocalisation par adresse IP. Et 2-3 suites en un geste." },
+].filter((s) => M[s.at] !== undefined);
+// the desktop cut has no separate weather stop: its hero shows the weather
+if (M.weather === undefined) {
+  const card = STEPS.find((s) => s.at === "card");
+  if (card) card.note = "Bonjour, la ville, la journée en une ligne, et la météo heure par heure (MET Norway).";
+}
+// nor a separate markets stop: a laptop screen shows them with the day
+if (M.markets === undefined) {
+  const day = STEPS.find((s) => s.at === "day");
+  if (day) { day.line = "Le jour et les marchés."; day.note = "Férié, ouvré, vacances scolaires (calendriers publics), et le taux de référence de la <b>BCE</b>."; }
+}
+
+// layout per format
+const u = Math.min(W, H) / 40;
+const dev = document.getElementById("device");
+const cap = document.getElementById("cap");
+const tag = document.getElementById("tag");
+const dots = document.getElementById("dots");
+STEPS.forEach(() => dots.append(document.createElement("i")));
+function place(el, x, y, w, h) {
+  Object.assign(el.style, { left: x + "px", top: y + "px", width: w != null ? w + "px" : "", height: h != null ? h + "px" : "" });
+}
+if (F === "16x9") {
+  dev.classList.add("window");
+  const bar = document.createElement("div"); bar.className = "bar"; bar.innerHTML = "<i></i><i></i><i></i>";
+  const shot = document.createElement("div"); shot.className = "shot"; shot.append(document.getElementById("clip"));
+  dev.append(bar, shot);
+  const ww = 1240, wh = Math.round(ww * CLIP_H / CLIP_W + 1.6 * u);
+  place(dev, W - ww - 90, Math.round((H - wh) / 2), ww, wh);
+  place(cap, 96, 250, 470);
+  place(tag, 96, H - 92);
+  place(dots, 96, 200);
+} else if (F === "4x5") {
+  dev.classList.add("phone");
+  const ph = 1130, pw = Math.round(ph * CLIP_W / CLIP_H);
+  place(dev, W - pw - 74, 84, pw, ph);
+  place(cap, 64, 300, W - pw - 74 - 64 - 56);
+  place(tag, 64, H - 72);
+  place(dots, 64, 250);
+} else {
+  dev.classList.add("phone");
+  const ph = 1360, pw = Math.round(ph * CLIP_W / CLIP_H);
+  place(dev, Math.round((W - pw) / 2), H - ph - 150, pw, ph);
+  place(cap, 80, 120, W - 160);
+  place(tag, Math.round(W / 2 - 300), H - 92);
+  tag.style.width = "600px"; tag.style.justifyContent = "center";
+  place(dots, 80, 82);
+}
+
+// easing and helpers
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = (k) => 1 - Math.pow(1 - clamp(k), 3);
+const seg = (t, a, d) => ease((t - a) / d);
+const $ = (id) => document.getElementById(id);
+let shown = -1;
+
+/** Draws the film at time t (s); returns the recording's frame to show (or -1). */
+window.setTime = function (t) {
+  const intro = $("intro"), stage = $("stage"), end = $("end");
+  const tEnd = INTRO + CLIP_LEN;
+  // title card: rises in, holds, fades into the recording
+  intro.style.opacity = String(1 - seg(t, INTRO - XF, XF));
+  intro.style.display = t < INTRO ? "" : "none";
+  const items = intro.querySelectorAll(".card-in > *");
+  items.forEach((el, i) => {
+    const k = seg(t, 0.15 + i * 0.16, 0.7);
+    el.style.opacity = String(k);
+    el.style.transform = `translateY(${(1 - k) * u * 1.2}px)`;
+  });
+  // the recording
+  stage.style.display = t >= INTRO - XF && t < tEnd + XF ? "" : "none";
+  const ct = clamp(t - INTRO, 0, CLIP_LEN) + C0; // time in the recording
+  const k = seg(t, INTRO - XF, 0.9);
+  dev.style.transform = `translateY(${(1 - k) * u * 2.4}px) scale(${0.97 + 0.03 * k})`;
+  dev.style.opacity = String(k);
+  // caption: the last step reached, with a soft rise each time it changes
+  let idx = -1;
+  STEPS.forEach((s, i) => { if (ct >= M[s.at] - 0.15) idx = i; });
+  if (idx < 0) idx = 0;
+  const s = STEPS[idx];
+  if (idx !== shown) { $("cap-line").innerHTML = s.line; $("cap-note").innerHTML = s.note; shown = idx; }
+  const since = idx === 0 ? t - INTRO + XF : ct - (M[s.at] - 0.15);
+  const ck = seg(since, 0, 0.55);
+  $("cap-line").style.opacity = String(ck);
+  $("cap-line").style.transform = `translateY(${(1 - ck) * u * 0.9}px)`;
+  const nk = seg(since, 0.18, 0.55);
+  $("cap-note").style.opacity = String(nk);
+  $("cap-note").style.transform = `translateY(${(1 - nk) * u * 0.7}px)`;
+  cap.style.opacity = tag.style.opacity = dots.style.opacity = String(k);
+  [...dots.children].forEach((d, i) => d.classList.toggle("on", i === idx));
+  // end card: fades in over the recording
+  end.style.display = t >= tEnd - XF ? "" : "none";
+  end.style.opacity = String(seg(t, tEnd - XF, XF));
+  const eitems = end.querySelectorAll(".card-in > *");
+  eitems.forEach((el, i) => {
+    const kk = seg(t, tEnd - XF + 0.2 + i * 0.14, 0.7);
+    el.style.opacity = String(kk);
+    el.style.transform = `translateY(${(1 - kk) * u * 1}px)`;
+  });
+  if (!(t >= INTRO - XF && t < tEnd + XF)) return -1;
+  return Math.min(CLIP_FRAMES - 1, Math.max(0, Math.round(ct * 30)));
+};
+
+/** Shows frame n of the recording and resolves when it is decoded. */
+window.showFrame = async function (n) {
+  if (n < 0 || !CLIP_DIR) return;
+  const img = $("clip");
+  const src = `${CLIP_DIR}/${String(n + 1).padStart(5, "0")}.jpg`;
+  if (img.getAttribute("src") === src) return;
+  img.src = src;
+  await img.decode().catch(() => {});
+};
+
+// the soundtrack's cues (audio.py): a soft tick on each caption change, the two card transitions
+window.AUDIO = {
+  duration: window.DURATION,
+  ticks: STEPS.slice(1).map((s) => +(INTRO + M[s.at] - 0.15 - C0).toFixed(3)),
+  swells: [0, +(INTRO + CLIP_LEN - XF).toFixed(3)],
+};
+window.setTime(0);
+</script>
+</body>
+</html>

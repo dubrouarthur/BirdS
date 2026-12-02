@@ -430,8 +430,8 @@ def test_request_limits(client):
         return response.status_code, response.json()["detail"]["code"] if response.status_code != 422 else None
 
     msg = {"role": "user", "content": "x"}
-    many = [msg, {"role": "assistant", "content": "y"}] * 30 + [msg]
-    assert code({"messages": many}) == (413, "too_many_messages")
+    many = [msg, {"role": "assistant", "content": "y"}] * 35 + [msg]
+    assert client.post("/api/chat", json={"messages": many}).status_code == 200  # the oldest go, never a 413
     from birds.web.server import user_sent_extra
 
     extra = user_sent_extra(Settings())  # a user turn may come back with its image/attachment notes (exact text sent)
@@ -780,7 +780,18 @@ def test_static_payload_budget():
     # and Bird AI Studio (studio*.js/.css, studio-i18n.js: the page and its editor loaded on first visit, the composer's
     # agent chip with the app: +105 kB raw, 02/12/2026)
     # and « Clés API » in Réglages (the Bird API beta: api-keys*.js/.css, +25 kB raw, the stylesheet loaded on first draw)
-    assert total < 2_358_608, f"static payload is {total} bytes"  # measured 2355108 (02/12/2026)
+    # and the waiting sheet while the model's machine starts, with its little game (waking*.js, waking.css: the game
+    # and the stylesheet loaded with the sheet only: +34.5 kB raw, 02/12/2026)
+    # and the brief's hero (greeting, summary line, share), its section reveal and its large home card with its
+    # drawing (brief.js/.css, views.js, app.css: +7 kB raw, 02/12/2026)
+    # and the dead ends of an exchange (« Continuer » under a cut answer, « Répondre en mode simple », map route chip:
+    # +2.6 kB raw)
+    # and the errors-waits pass (words kept on a failure, « Continuer » after a cut, a calm check line, hosted error
+    # lines, the file retry card: errors.js, turns.js, app.js, i18n.js: +7 kB raw, 02/12/2026)
+    # and the follow-up chips read in the element (no passe-partout, no twin of Bird's own chip, no route chip:
+    # followups.js +5.8 kB raw, 02/12/2026)
+    # and the chart colours, versions and the native Excel chart (chart.js, app.css, i18n.js, app.js)
+    assert total < 2425332, f"static payload is {total} bytes"  # measured 2421832 after the charts merge (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -817,9 +828,13 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # Bird AI Studio too (studio-i18n.js, merged at load by studio-pick.js; parity in tests/js/studio.test.mjs)
     sd = (STATIC_DIR / "studio-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(studio\.[\w.]+)":', sd, re.M))
+    # the waiting sheet while the model's machine starts (waking-i18n.js, merged at load; parity in
+    # tests/js/waking.test.mjs)
+    wk = (STATIC_DIR / "waking-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"(wake\.[\w.]+)":', wk, re.M))
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
-                 "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js"]:
+                 "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js"]:
         used |= set(re.findall(r'\bt\(\s*"([\w.]+)"', (STATIC_DIR / name).read_text()))
     used |= set(re.findall(r'data-i18n(?:-aria|-placeholder)?="([\w.]+)"', (STATIC_DIR / "index.html").read_text()))
     assert not used - fr, sorted(used - fr)
@@ -1252,8 +1267,14 @@ def test_harness_time_budget_ends_with_a_clean_answer():
     with TestClient(create_app(settings(max_seconds=0.2), server_backend=backend)) as client:
         events = chat(client, "Prépare un mail")
     answer = one(events, "answer")
-    assert answer["stop_reason"] == "timeout" and "délai" in answer["content"]
+    assert answer["stop_reason"] == "timeout" and "plus de temps que prévu" in answer["content"]
+    assert "draft_email" not in answer["content"] and "limites" not in answer["content"]
     assert one(events, "usage")["tool_calls"] == 1
+    # never a dead end: next steps written without the model, before the turn's end
+    chips = one(events, "suggestions")
+    assert chips["source"] == "harness" and [c["label"] for c in chips["items"]][0] == "Relancer"
+    kinds = [e["type"] for e in events]
+    assert kinds.index("suggestions") < kinds.index("final")
 
 
 def test_harness_energy_estimate_is_labelled_and_co2_needs_grid():

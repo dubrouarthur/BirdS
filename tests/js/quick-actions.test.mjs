@@ -13,10 +13,14 @@ const has = (lang, key) => typeof STRINGS[lang][key] === "string" && STRINGS[lan
 test("every starter is in the « / » list, in FR and in EN; the site and the presentation lead", () => {
   // the two large cards are the site & mini-app (code first) and the presentation; the document follows
   // the owner's order: the presentation first, the site & mini-app beside it
-  assert.deepEqual(STARTERS.slice(0, 2).map((a) => a.key), ["deck", "site"]);
-  assert.deepEqual(ACTIONS.filter((a) => a.featured).map((a) => a.key), ["deck", "site"]);
+  // the morning brief joins them as the third large card (owner, 2/12/2026: « mets Morning brief dans les boutons »)
+  assert.deepEqual(STARTERS.slice(0, 3).map((a) => a.key), ["deck", "site", "brief"]);
+  assert.deepEqual(ACTIONS.filter((a) => a.featured).map((a) => a.key), ["deck", "site", "brief"]);
   assert.ok(STARTERS.some((a) => a.key === "doc"));
-  assert.ok(STARTERS.length >= 6);
+  // a balanced grid: three large cards on one band, the quick actions four by four
+  assert.equal(STARTERS.filter((a) => !a.featured).length % 4, 0);
+  assert.ok(STARTERS.length >= 7);
+  assert.equal(byKey("brief").icon, "get_brief");
   for (const lang of ["fr", "en"]) {
     const slash = slashList("", T[lang]).map((a) => a.key);
     for (const s of STARTERS) assert.ok(slash.includes(s.key), `${lang}: ${s.key} missing from « / »`);
@@ -49,6 +53,10 @@ test("typing after « / » filters, accents and case aside; a document filters t
   assert.ok(slashList("METEO", fr).some((a) => a.key === "weather"));
   assert.ok(slashList("graph", fr).some((a) => a.key === "chart"));
   assert.deepEqual(slashList("zzz", fr), []);
+  // « Recherche » opens the encyclopedia card (Wikipedia, Wikidata) since 02/12/2026: its icon and words say so
+  assert.equal(byKey("search").icon, "lookup_entity");
+  assert.ok(!byKey("search").aliases.includes("web"));
+  assert.ok(slashList("wiki", fr).some((a) => a.key === "search"));
   const doc = slashList("", fr, { withDoc: true });
   assert.ok(doc.length >= 3 && doc.every((a) => a.doc) && doc.some((a) => a.key === "summary"));
   assert.ok(!slashList("", fr).some((a) => a.key === "summary"), "summary needs a document");

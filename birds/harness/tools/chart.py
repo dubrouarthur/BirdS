@@ -144,19 +144,78 @@ def _numbers_in(text: str) -> set[float]:
     return out
 
 
-def _infer_type(rows: list[list], unit: str | None, request: str) -> tuple[str, str]:
-    series = len(rows[0]) - 1 if rows else 0
-    values = [r[1] for r in rows if r[1] is not None] if series == 1 else []
-    if series == 1 and values and all(v >= 0 for v in values) and len(rows) <= MAX_SLICES:
-        total = sum(values)
+# Periods compared side by side, not a time line: quarters, semesters, days of the week (« T1 », « 2e trimestre »,
+# « Q3 », « lundi »). Months are a time line when they follow each other (janvier, février, mars), categories
+# otherwise (« janvier, juillet »). Years, full dates, « T1 2025 », « semaine 12 »: a time series.
+_PERIOD = re.compile(
+    r"^(?:[tq]\s?[1-4]|s\s?[12]|h[12]|(?:trimestre|quarter|semestre|semester)\s*[1-4]|"
+    r"[1-4]\s*(?:er|e|eme|nd|rd|th|st)?\s*(?:trimestre|semestre|quarter|semester)s?|"
+    rf"(?:{_DAYS})\.?)$",
+    re.I,
+)
+_MONTH_NO = (
+    ("janv", 1), ("jan", 1), ("fev", 2), ("feb", 2), ("mars", 3), ("mar", 3), ("avr", 4), ("apr", 4), ("mai", 5),
+    ("may", 5), ("juin", 6), ("jun", 6), ("juil", 7), ("jul", 7), ("aou", 8), ("aug", 8), ("sep", 9), ("oct", 10),
+    ("nov", 11), ("dec", 12),
+)
+_MONTH_ONLY = re.compile(rf"^(?:{_MONTHS})\.?$", re.I)
+# the user asks for a line (« courbe », « évolution », « trend »): the type the words name wins over the shape
+LINE_ASK = re.compile(
+    r"\b(?:courbes?|en\s+lignes?|line\s*(?:charts?|graphs?)?|[ée]volution|tendances?|trends?|progression|"
+    r"au\s+fil\s+d|over\s+time)\b",
+    re.I,
+)
+
+
+def _month_no(label: str) -> int | None:
+    t = _plain(label).rstrip(".")
+    if not _MONTH_ONLY.match(t):
+        return None
+    return next((n for k, n in _MONTH_NO if t.startswith(k)), None)
+
+
+def label_shape(labels: list) -> str:
+    """« time » (a time series: years, dates, « T1 2025 », months that follow each other), « period » (periods
+    compared side by side: quarters, semesters, days, months that do not follow), or « category »."""
+    plain = [_plain(x) for x in labels]
+    if len(plain) < 2:
+        return "category"
+    if all(_PERIOD.match(x) for x in plain):
+        return "period"
+    months = [_month_no(x) for x in plain]
+    if all(months):
+        follow = all((b - a) % 12 == 1 for a, b in zip(months, months[1:], strict=False))
+        return "time" if follow and len(months) >= 3 else "period"
+    if all(_TEMPORAL.match(x) for x in plain):
+        return "time"
+    return "category"
+
+
+def suggest_type(labels: list, values: list, unit: str | None = None, request: str = "", series: int = 1) -> tuple[str, str]:
+    """(type, why) from the shape of the data: parts of a whole -> pie, a time series -> line, periods or
+    categories compared -> bars. The words of the request (« courbe », « évolution ») may ask for a line."""
+    vals = [v for v in values if v is not None]
+    if series == 1 and vals and all(v >= 0 for v in vals) and len(labels) <= MAX_SLICES:
+        total = sum(vals)
         if (unit == "%" and 95 <= total <= 105) or _SHARE_WORDS.search(request or ""):
             return "pie", "type 'pie' chosen (shares of a whole)"
-    if len(rows) >= 3 and all(_TEMPORAL.match(_plain(r[0])) for r in rows):
-        return "line", "type 'line' chosen (labels look like dates)"
-    return "bar", "type 'bar' chosen"
+    shape = label_shape(labels)
+    if len(labels) >= 2 and LINE_ASK.search(request or ""):
+        return "line", "type 'line' chosen (a trend is asked)"
+    if shape == "time" and len(labels) >= 3:
+        return "line", "type 'line' chosen (a time series)"
+    if shape == "period":
+        return "bar", "type 'bar' chosen (periods compared side by side)"
+    return "bar", "type 'bar' chosen (categories compared)"
 
 
-def normalize_chart(args: dict, lang: str = "fr", request: str = "") -> tuple[dict, list[str]]:
+def _infer_type(rows: list[list], unit: str | None, request: str) -> tuple[str, str]:
+    series = len(rows[0]) - 1 if rows else 0
+    values = [r[1] for r in rows] if series == 1 else []
+    return suggest_type([r[0] for r in rows], values, unit, request, series)
+
+
+def normalize_chart(args: dict, lang: str = "fr", request: str = "", explicit: bool = False) -> tuple[dict, list[str]]:
     """(chart spec, notes). The spec is JSON-safe: {title, type, unit, columns, rows, notes, reshaped}."""
     notes: list[str] = []
     reshaped: list[dict] = []  # codes the browser translates (FR/EN); reshaped_text() says them to the model
@@ -245,6 +304,17 @@ def normalize_chart(args: dict, lang: str = "fr", request: str = "") -> tuple[di
     if kind is None:
         kind, why = _infer_type(rows[:-1] if total_row else rows, unit, request)
         notes.append(why)
+    elif (
+        kind == "line"
+        and not explicit
+        and len(rows) >= 2
+        and label_shape([r[0] for r in rows]) != "time"
+        and not LINE_ASK.search(request or "")
+    ):
+        # a line drawn through categories or quarters compared side by side (« T1, T2, T3, T4 ») suggests a
+        # continuity that is not there: bars, unless the user asked for a line (live, 02/12/2026)
+        kind = "bar"
+        notes.append("type 'bar' used: these labels are categories or periods compared, not a time series")
     if total_row and kind in ("bar", "pie"):
         rows_total_label = rows.pop()[0]
         reshaped.append({"code": "total_dropped", "label": rows_total_label})
@@ -309,6 +379,14 @@ def chart_source(spec: dict, ctx) -> str:
 
     if found_in(ctx.request):
         return "request"
+    # « trie par valeur », « en camembert » under a chart: the rows of the chart just shown keep that chart's source
+    # (the harness set it from the structured chart the app sent back, followup.previous_chart)
+    carried = getattr(ctx, "carried_chart", None)
+    if carried and carried[0] in ("request", "file", "web"):
+        folded = {r.get("label") for r in spec.get("reshaped") or [] if r.get("code") == "folded"}  # « Autres »: a sum
+        own = [float(v) for r in spec["rows"] if r[0] not in folded for v in r[1:] if v is not None]
+        if all(v in set(carried[1]) | _numbers_in(ctx.request) for v in own):
+            return carried[0]
     fetched = getattr(ctx, "fetched", [])
     files = [t for k, t in fetched if k == "file"]
     if (ctx.message != ctx.request or files) and found_in(ctx.message, *files):
@@ -323,6 +401,23 @@ def _fmt(v) -> str:
     return f"{v:g}" if isinstance(v, float) else str(v)
 
 
+def _next_version(spec: dict, prev: dict) -> None:
+    """« Trie par valeur », « en camembert plutôt » under a chart (followup.apply_chart_edit): the chart redrawn is
+    the next version of the one shown, with the colours the user named on labels or series it still has, and its
+    horizontal bars while it stays a bar chart (birds/harness/chartedit.py keeps the same state)."""
+    labels, series = {str(r[0]) for r in spec["rows"]}, set(spec["columns"][1:])
+    colors = {}
+    for kind, names in (("points", labels), ("series", series)):
+        keep = {k: v for k, v in ((prev.get("colors") or {}).get(kind) or {}).items() if k in names}
+        if keep:
+            colors[kind] = keep
+    if colors:
+        spec["colors"] = colors
+    if prev.get("horizontal") and spec["type"] == "bar":
+        spec["horizontal"] = True
+    spec["version"] = int(prev.get("version") or 1) + 1
+
+
 def make_chart(args: dict, ctx) -> str:
     if len(ctx.charts) >= MAX_CHARTS:
         raise ToolError(f"at most {MAX_CHARTS} charts per request: answer the user now")
@@ -330,6 +425,8 @@ def make_chart(args: dict, ctx) -> str:
         return _make_chart_v2(args, ctx)  # data analysis extension: richer types, values checked at the source
     spec, notes = normalize_chart(args, ctx.lang, ctx.request)
     spec = {"id": f"c{len(ctx.charts) + 1}", **spec, "source": chart_source(spec, ctx)}
+    if (prev := getattr(ctx, "edit_of", None)) and not ctx.charts:
+        _next_version(spec, prev)
     ctx.charts.append(spec)
     series = spec["columns"][1:]
     values = [v for r in spec["rows"] for v in r[1:] if v is not None]
@@ -372,4 +469,5 @@ def _make_chart_v2(args: dict, ctx) -> str:
     )
 
 
-__all__ = ["CHART_SERIES", "chart_number", "chart_source", "make_chart", "normalize_chart", "reshaped_text"]
+__all__ = ["CHART_SERIES", "chart_number", "chart_source", "label_shape", "make_chart", "normalize_chart",
+           "reshaped_text", "suggest_type"]

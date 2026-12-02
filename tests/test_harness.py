@@ -1,6 +1,7 @@
 """Agent harness: offline tests (scripted model, stubbed HTTP, patched DNS). No network, no model."""
 
 import json
+import re
 
 import httpx
 import pytest
@@ -584,7 +585,9 @@ def test_searxng_backend(tmp_path):
     c = ctx(tmp_path)
     c.search = SearxngBackend("http://127.0.0.1:8888/", httpx.Client(transport=httpx.MockTransport(handler)))
     out = TOOLS["web_search"]({"query": "taux", "max_results": 2}, c)
-    assert out == "1. T0\n   https://news.test/0\n   a b\n2. T1\n   https://news.test/1\n   a b" and c.sources == []
+    head, rest = out.split("\n", 1)  # the date of the day first: the model judges the sources' age against it
+    assert re.fullmatch(r"Today's date: \d{4}-\d{2}-\d{2}\. Results:", head)
+    assert rest == "1. T0\n   https://news.test/0\n   a b\n2. T1\n   https://news.test/1\n   a b" and c.sources == []
     c.search = None
     with pytest.raises(guard.ToolError, match="not configured"):
         TOOLS["web_search"]({"query": "taux"}, c)
@@ -661,7 +664,7 @@ def test_false_file_claim_gets_one_reminder_then_an_honest_answer(tmp_path):
     run = agent.run("Ajoute une diapo sur les risques")
     assert len(llm.prompts) == 2  # regenerated once after the reminder
     assert "No file exists" in json.loads(llm.prompts[1])["messages"][-1]["content"]
-    assert "pas produit de fichier" in run.answer and run.stop_reason == "answer"
+    assert "pas encore créé" in run.answer and run.stop_reason == "answer"
 
 
 def test_false_file_claim_then_the_file_is_made(tmp_path):
@@ -739,7 +742,7 @@ def test_inline_answers_to_edit_or_howto_asks_are_kept(tmp_path, ask, answer):
 def test_english_false_claim_is_reminded_then_honest(tmp_path):
     agent, llm = make(tmp_path, ["Here is slide 6, added to your presentation.", "Done, the deck is updated."])
     run = agent.run("Add a slide on risks")
-    assert len(llm.prompts) == 2 and "did not produce a file" in run.answer
+    assert len(llm.prompts) == 2 and "not created yet" in run.answer
 
 
 def test_inline_answer_after_the_reminder_is_kept(tmp_path):

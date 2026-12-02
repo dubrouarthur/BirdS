@@ -61,6 +61,36 @@ def test_no_hardware_count_no_base_model(page):
     assert not re.search(r"mat[ée]riel modeste|modest hardware", words, re.I)
 
 
+# Owner decision, 2 December 2026: per-request energy and water estimates are not reliable enough for the site.
+REMOVED_FIGURES = re.compile(
+    r"0[,.]07\s*Wh|0[,.]062|0[,.]0105|0[,.]011\s*mL|0[,.]34\s*Wh|0[,.]32\s*mL|0[,.]24\s*Wh|0[,.]26\s*mL"
+    r"|\b\d+(?:[,.]\d+)?\s*(?:[mk]?Wh|mL|L/kWh)\b"  # any energy or water value at all
+    r"|plus de [234] fois|environ 30 fois|plus de 20 fois|(?:over|more than) [234] times|about 30 times|over 20 times"
+    r"|\b(?:4|30|20|3)\s*×"
+    r"|ChatGPT|Gemini|Altman"
+    r"|goutte, littéralement|a drop, literally",
+    re.I,
+)
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(SITE)))
+def test_no_per_request_energy_figures(page):
+    """No Wh / mL per request, no ChatGPT or Gemini comparison, no « N fois moins »: Bird says « moins d'énergie »."""
+    hits = sorted({m.group(0) for m in REMOVED_FIGURES.finditer(text(page))})
+    assert not hits, hits
+
+
+@pytest.mark.parametrize("page", ["empreinte.html", "en/footprint.html", "index.html", "en/index.html"])
+def test_frugality_is_said_without_figures(page):
+    html = text(SITE / page)
+    assert ("consomme moins d’énergie" if "en/" not in page else "uses less energy") in html
+    charts = re.findall(r'<ul class="bars rse-bars".*?</ul>', html, re.S)
+    assert len(charts) <= 1 and all("400" in c for c in charts)  # the only bar chart left is the size one
+    for img in re.findall(r'src="/assets/img/([^"]+)"', html):
+        assert (SITE / "assets" / "img" / img).exists(), img
+    assert "meter.webp" not in html and "report.webp" not in html  # the captures that showed a Wh value
+
+
 def test_contact_address_is_not_invented():
     cfg = text(SITE / "config.js")
     mail = re.search(r'CONTACT_EMAIL:\s*"([^"]*)"', cfg).group(1)
@@ -142,3 +172,12 @@ def test_gallery_is_a_tab_stop_only_when_it_scrolls():
         assert "tabindex" not in tag, tag  # set by site.js only when the carousel overflows
     js = text(SITE / "assets" / "site.js")
     assert "scrollWidth > el.clientWidth" in js and 'removeAttribute("tabindex")' in js
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(SITE)))
+def test_no_screenshot_anywhere(page):
+    """Owner decision, 2 December 2026: no screenshot on the site (the features are said in words, shown by the HTML
+    scenes). Only the brief loop (video and its poster) is allowed."""
+    for src in re.findall(r'<(?:img|source)\b[^>]*\b(?:src|srcset)="([^"]+)"', text(page)):
+        assert "/assets/video/brief" in src or src.endswith(".svg"), src
+    assert not (SITE / "assets" / "img" / "app").exists()

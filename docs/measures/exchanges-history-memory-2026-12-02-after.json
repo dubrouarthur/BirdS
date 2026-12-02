@@ -1,0 +1,37 @@
+{
+ "A_memo_len": 2385,
+ "A_chart_rows_retyped": 7,
+ "A_rows_all_years": true,
+ "A_spurious_rows": [],
+ "A_sources_kept": 9,
+ "B_turn5": {
+  "dropped": 0,
+  "tutoiement": true,
+  "no_emoji": true,
+  "three_points": true
+ },
+ "B_turn10": {
+  "dropped": 0,
+  "tutoiement": true,
+  "no_emoji": true,
+  "three_points": true
+ },
+ "B_turn15": {
+  "dropped": 7,
+  "tutoiement": true,
+  "no_emoji": true,
+  "three_points": true
+ },
+ "C_dropped": 21,
+ "C_note_len": 1834,
+ "C_newest_dropped_file_in_note": true,
+ "C_oldest_turn_mentioned": true,
+ "C_source_urls_in_note": 5,
+ "C_broken_source_chunks": 0,
+ "D_memo": "[Mémo de ce tour — sources : [1] B (https://b.fr) ; [2] D (https://d.fr) | résultats de recherche : [3] A (https://a.fr) ; [4] C (https://c.fr)]",
+ "D_two_numberings": false,
+ "D_duplicate_numbers": 0,
+ "E_standing_found": "16/16",
+ "E_standing_false": "0/12",
+ "F_builds_on_right": "12/12"
+}

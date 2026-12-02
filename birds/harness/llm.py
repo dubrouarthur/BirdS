@@ -290,6 +290,11 @@ class CompletionsClient:
 
     WAKE_STATUS = (503,)
     WAKE_BACKOFF = (3.0, 5.0, 8.0, 12.0, 15.0)
+    # Waiting for a sleeping endpoint stops once this share of the call's time budget is gone: a model woken at
+    # 200 s of 240 left the turn 40 s for routing, tools and the answer, and it ended out of time. Past this share
+    # the « waking » error goes to the page (calm card, « Me prévenir »), which sends the message again on its own
+    # once the model is up, with a whole new budget.
+    WAKE_SHARE = 0.6
 
     def __init__(
         self,
@@ -452,7 +457,7 @@ class CompletionsClient:
             body = {**body, "max_tokens": max(64, min(int(body.get("max_tokens") or max_tokens), room))}
         if self.stream:
             body.setdefault("stream_options", {"include_usage": True})
-        attempt, conservative = 0, False
+        attempt, conservative, waited = 0, False, 0.0
         while True:
             cutter = _StopCutter(stop, on_token)
             mark = {"start": time.monotonic(), "first": None}
@@ -502,6 +507,11 @@ class CompletionsClient:
                 attempt += 1
                 if deadline is not None and time.monotonic() + wait + 5 > deadline:
                     raise
+                # the wait so far (the real clock, or the waits themselves when ``sleep`` is not a real one)
+                spent = max(time.monotonic() - t0, waited)
+                if deadline is not None and spent + wait > self.WAKE_SHARE * (deadline - t0):
+                    raise
+                waited += wait
                 if deadline is None and attempt > 40:
                     raise
                 if on_status:
@@ -537,22 +547,35 @@ class CompletionsClient:
         tin, tout = self._post(body, min(self.timeout, 20.0), lambda piece: False)
         return {"seconds": round(time.monotonic() - t0, 3), "usage_reported": tin is not None or tout is not None}
 
-    def status(self, timeout: float = 6.0) -> str:
+    def status(self, timeout: float = 6.0, tries: int = 2) -> str:
         """« ready », « waking » or « down », from GET /v1/models: no token is generated, nothing is billed per
-        token. Never raises."""
+        token. Never raises.
+
+        Only an explicit refusal is « down » (in error or paused, a refused token, no such route, a server error)
+        or an endpoint still unreachable after ``tries`` attempts. A machine that is starting is never « down »:
+        503, a gateway that has no replica yet (502, 504) and a status call that times out (the proxy holds the
+        request while the replica boots) read « waking »; a rate limit (429) means it runs."""
         import httpx
 
-        try:
-            target, headers, ext = self._target(self.url.rsplit("/completions", 1)[0] + "/models")
-            r = self.http.get(target, headers=headers, extensions=ext, timeout=httpx.Timeout(timeout))
-        except EndpointError:
-            return "down"
-        except httpx.HTTPError:
-            return "down"
-        if r.status_code < 300:
-            return "ready"
-        kind = _http_error(r.status_code, r.text[:400]).kind
-        return "waking" if kind == "waking" else "down"
+        for attempt in range(max(1, tries)):
+            try:
+                target, headers, ext = self._target(self.url.rsplit("/completions", 1)[0] + "/models")
+                r = self.http.get(target, headers=headers, extensions=ext, timeout=httpx.Timeout(timeout))
+            except EndpointError:
+                return "down"  # refused by the egress policy: nothing to wait for
+            except httpx.TimeoutException:
+                return "waking"
+            except httpx.HTTPError:
+                if attempt + 1 < max(1, tries):
+                    self.sleep(0.5)
+                continue
+            if r.status_code < 300 or r.status_code == 429:
+                return "ready"
+            if r.status_code in (502, 504):
+                return "waking"
+            kind = _http_error(r.status_code, r.text[:400]).kind
+            return "waking" if kind == "waking" else "down"
+        return "down"  # unreachable after every attempt
 
 
 def _safe(text) -> str:

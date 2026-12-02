@@ -36,6 +36,8 @@ class Config:
     # network
     # web_search backend, first configured wins: SearXNG, Brave, Tavily, then the no-key default (tools/search.py)
     searxng_url: str | None = None  # operator-configured, so not subject to the egress policy
+    searxng_urls: tuple[str, ...] = ()  # more instances (BIRD_SEARXNG_URL_2, _3): a hedged pool (tools/search.py)
+    searxng_key: str | None = field(default=None, repr=False)  # the gate's key (deploy/searxng-gate), never logged
     brave_api_key: str | None = field(default=None, repr=False)
     tavily_api_key: str | None = field(default=None, repr=False)
     # Bird local with no engine of its own: the web search of Bird's hosted chat, through its search-only relay
@@ -123,6 +125,8 @@ class Context:
     # are credited to the web or a file only if they appear there (make_chart's source)
     fetched: list[list[str]] = field(default_factory=list)
     charts: list[dict] = field(default_factory=list)  # chart specs shown in the chat (make_chart)
+    prev_chart: dict | None = None  # the chart of the previous answer, that edit_chart changes (chartedit.py)
+    edit_of: dict | None = None  # the chart a retype or a row edit redraws (followup.py): its next version
     images: list[dict] = field(default_factory=list)  # web image candidates {src, page, title, alt, origin}
     attached: bool = False  # the request comes with a document or an image (find_places: the user's words only)
     geo_calls: int = 0  # upstream geocoder requests of this run (cap: geo.MAX_LOOKUPS_PER_RUN)
@@ -133,6 +137,7 @@ class Context:
     # the subject sheet of a deck or a document about something real (birds/harness/grounding.py): make_slides and
     # make_document check their claims against it and list its sources
     grounding: Any = None
+    last_query: str = ""  # the latest web_search query: read_page keeps the passages that match it (never logged)
 
     @property
     def workspace(self) -> Path:

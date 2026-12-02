@@ -52,6 +52,10 @@ DEMO_ASKS = [
     ("Jours fériés 2028", "fr"),
     ("public holidays in Germany in 2027", "en"),
     ("c'est quoi l'Unesco ?", "fr"),
+    # the home screen's research examples (quick-actions « search », 02/12/2026): not recorded yet (no network for
+    # Wikipedia in the session that set them); until then the demo says the card is not part of its recording
+    ("Qui était Marie Curie ?", "fr"),
+    ("Who was Marie Curie?", "en"),
     ("le chômage en France et en Allemagne depuis 2015", "fr"),
     ("PIB de la France et du Japon depuis 2010", "fr"),
     ("population de Roubaix depuis 1968", "fr"),

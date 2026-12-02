@@ -620,49 +620,6 @@ main > section:first-child {
 .hero-visual {
   position: relative;
 }
-.hero-visual.has-scene {
-  padding: 0 12% 6% 0;
-}
-.hero-phone {
-  position: absolute;
-  right: -2%;
-  bottom: -4%;
-  width: 27%;
-  min-width: 112px;
-  border: 5px solid #0d0d10;
-  border-radius: 24px;
-  overflow: hidden;
-  background: #0d0d10;
-  box-shadow: 0 24px 48px -28px rgba(13, 13, 16, 0.45);
-}
-.hero-phone img {
-  border-radius: 19px;
-  aspect-ratio: 520 / 820;
-  object-fit: cover;
-  object-position: center 88%;
-}
-:root[data-theme="dark"] .hero-phone {
-  border-color: var(--line-strong);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .hero-phone {
-    border-color: var(--line-strong);
-  }
-}
-@media (max-width: 999px) {
-  .hero-visual.has-scene {
-    padding: 0 18% 8% 0;
-  }
-}
-@media (max-width: 599px) {
-  .hero-visual .hero-phone {
-    display: none;
-  }
-  .hero-visual.has-scene {
-    padding: 0;
-  }
-}
-
 /* ---------- Pages intérieures ---------- */
 .page-hero {
   padding-block: clamp(3.5rem, 9vw, 7rem) clamp(3.5rem, 8vw, 5.5rem);
@@ -692,10 +649,24 @@ main > section:first-child {
   display: inline-flex;
   align-items: center;
 }
+/* Séparateur « / » devant chaque entrée ; celui qui ouvre une ligne (première entrée, ou ligne repliée) sort de la
+   zone visible : la liste est décalée d'un séparateur vers la gauche et ce décalage est rogné. */
 @media (min-width: 640px) {
-  .toc li + li::before {
+  .toc {
+    --toc-sep: 1.5rem;
+    margin-inline-start: calc(-1 * var(--toc-sep));
+    clip-path: inset(-0.5rem -0.5rem -0.5rem var(--toc-sep));
+  }
+  .toc li {
+    position: relative;
+    margin-inline-start: var(--toc-sep);
+  }
+  .toc li::before {
     content: "/";
-    margin-inline: 0.6rem;
+    position: absolute;
+    inset-inline-end: 100%;
+    width: var(--toc-sep);
+    text-align: center;
     color: var(--line-strong);
   }
 }
@@ -1166,6 +1137,13 @@ main > section:first-child {
   letter-spacing: -0.04em;
   color: var(--ink);
 }
+.rse-big-n .rse-word {
+  font-size: clamp(2.5rem, 4.6vw, 3.25rem);
+  letter-spacing: -0.035em;
+}
+.rse-intro + .rse-story {
+  margin-top: clamp(3rem, 7vw, 4.5rem);
+}
 .rse-pre {
   font-size: 0.8125rem;
   color: var(--ink-2);
@@ -1239,17 +1217,8 @@ main > section:first-child {
 .w100 {
   width: 100%;
 }
-.w81 {
-  width: 81%;
-}
-.w71 {
-  width: 71%;
-}
 .w21 {
   width: 21%;
-}
-.w3 {
-  width: 3%;
 }
 .w1 {
   width: 1%;
@@ -1358,6 +1327,9 @@ main > section:first-child {
   }
   .rse-big-n .num {
     font-size: 2.75rem;
+  }
+  .rse-big-n .rse-word {
+    font-size: 2.25rem;
   }
   .rse-card {
     grid-template-columns: 7rem minmax(0, 1fr);
@@ -1534,54 +1506,11 @@ main > section:first-child {
 }
 
 /* Sobriété : compteur */
-.meter-grid {
-  display: grid;
-  gap: 3rem 4rem;
-  align-items: center;
-}
-@media (min-width: 960px) {
-  .meter-grid {
-    grid-template-columns: 1.1fr 0.9fr;
-  }
+.meter-copy {
+  max-width: 48rem;
 }
 .meter-copy > * + * {
   margin-top: 1.25rem;
-}
-.meter-fig {
-  margin-top: 2rem !important;
-  max-width: 34rem;
-}
-.shot {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-.shot img {
-  width: 100%;
-}
-.shot-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-}
-.shot-bar i {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--line-strong);
-}
-.shot-report img {
-  aspect-ratio: 960 / 1040;
-  object-fit: cover;
-  object-position: top;
-}
-.report-fig {
-  max-width: 30rem;
-  justify-self: center;
 }
 
 /* Sobriété : entraînement */
@@ -1605,148 +1534,100 @@ main > section:first-child {
   margin-top: 0.75rem;
 }
 
-/* ---------- Bird en action (galerie) ---------- */
+/* ---------- Bird en action : ce que Bird sait faire, en mots (aucune capture d'écran) ---------- */
 .bento {
   display: grid;
   gap: 1rem;
 }
-@media (min-width: 900px) {
+@media (min-width: 640px) {
   .bento {
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(2, 1fr);
   }
-  .b-4 {
-    grid-column: span 4;
-  }
-  .b-3 {
-    grid-column: span 3;
-  }
-  .b-2 {
+  .bento > .b-4 {
     grid-column: span 2;
   }
 }
-@media (min-width: 900px) and (max-width: 1079px) {
-  .b-2 {
-    grid-column: span 3;
+@media (min-width: 1000px) {
+  .bento {
+    grid-template-columns: repeat(3, 1fr);
   }
-  .b-4 {
-    grid-column: span 6;
+  .bento > .bt:last-child {
+    grid-column: span 2; /* 2 + 1, 3, 1 + 2: the grid closes square */
   }
 }
 .bt {
+  margin: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
-.bt-img {
-  position: relative;
-  flex: 1;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 0.75rem;
-  overflow: hidden;
-  background: var(--surface-2);
-  border-bottom: 1px solid var(--line);
+/* Une illustration au trait par fonction (dessinée, jamais une capture d'écran) */
+.bt-ill {
+  display: block;
+  width: 7.5rem;
+  height: 4.5rem;
+  margin: clamp(1.5rem, 3vw, 2rem) clamp(1.5rem, 3vw, 2rem) 0;
+  overflow: visible;
 }
-/* Captures recadrées sur un bloc complet de la carte, affichées entières à leur taille réelle au plus
-   (jamais agrandies, jamais coupées ni fondues) : --cw = largeur de la capture / 2. */
-.bt-img img {
-  vertical-align: top;
-  width: 100%;
-  height: auto;
-  max-width: var(--cw, 358px);
-  border-radius: 8px;
+.bt-ill .l,
+.bt-ill .a,
+.bt-ill .al,
+.bt-ill .bgl {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.bt-img picture {
-  width: 100%;
-  max-width: var(--cw, 358px);
+.bt-ill .a,
+.bt-ill .al {
+  stroke: var(--accent);
 }
-.bt-img picture img {
-  max-width: none;
+.bt-ill .bgl {
+  fill: var(--surface-2);
 }
-.b-4 .bt-img {
-  --cw: 720px;
-  align-items: center;
+.bt-ill .f {
+  fill: var(--line-strong);
 }
-.bt-crop-excel {
-  --cw: 398px;
-  align-items: center;
+.bt-ill .af {
+  fill: var(--accent);
 }
-.bt-crop-agent {
-  --cw: 382px;
+.bt-ill .afl {
+  fill: color-mix(in srgb, var(--accent) 14%, transparent);
+  stroke: none;
 }
-.bt-crop-slides {
-  --cw: 553px;
+.bt-ill .bg {
+  fill: var(--surface);
+}
+.bt-ill .t {
+  fill: var(--accent);
+  font: 600 12px var(--display);
+}
+.bento > .b-4 .bt-ill,
+.bento > .bt:last-child .bt-ill {
+  width: 9.5rem;
+  height: 5.7rem;
 }
 .bt figcaption {
+  flex: 1;
   margin: 0;
-  padding: 1.25rem 1.5rem 1.5rem;
-  font-size: 0.875rem;
+  padding: clamp(1.5rem, 3vw, 2rem);
+  font-size: 0.9375rem;
+  line-height: 1.55;
   color: var(--ink-2);
 }
 .bt figcaption strong {
   display: block;
   font-family: var(--display);
-  font-size: 1.0625rem;
+  font-size: clamp(1.125rem, 2vw, 1.3125rem);
   font-weight: 600;
   letter-spacing: -0.015em;
+  line-height: 1.25;
   color: var(--ink);
-  margin-bottom: 0.25rem;
+  margin-bottom: 0.5rem;
 }
 .bt-tag {
   display: block;
-  margin-bottom: 0.5rem;
-}
-/* Téléphone et tablette : la galerie devient un carrousel horizontal à cran, compact. */
-@media (max-width: 899px) {
-  .bento {
-    display: flex;
-    gap: 0.75rem;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x mandatory;
-    scroll-padding-inline: var(--gutter);
-    margin-inline: calc(-1 * var(--gutter));
-    padding: 0.25rem var(--gutter) 0.75rem;
-    scrollbar-width: thin;
-  }
-  .bento > .bt {
-    flex: 0 0 min(86%, 21rem);
-    scroll-snap-align: start;
-  }
-  .bento > .bt.is-in {
-    animation: none;
-  }
-  .bento:focus-visible {
-    outline-offset: -2px;
-  }
-  .bento .bt-img {
-    flex: none;
-    height: var(--frame, 13.5rem);
-    align-items: center;
-    padding: 0.5rem;
-  }
-  .bento .bt-img img,
-  .bento .bt-img picture {
-    width: auto;
-    max-width: 100%;
-    max-height: 100%;
-  }
-  .bento .bt-img picture img {
-    max-width: 100%;
-    max-height: calc(var(--frame, 13.5rem) - 1rem);
-  }
-  .bento .bt-img img {
-    object-fit: contain;
-  }
-}
-@media (min-width: 760px) and (max-width: 899px) {
-  .bento {
-    --frame: 18rem;
-  }
-  .bento > .bt {
-    flex-basis: min(62%, 28rem);
-  }
+  margin-bottom: 1.25rem;
 }
 
 /* ---------- Vitesse ---------- */
@@ -3703,5 +3584,81 @@ main > section:first-child {
   }
   .press-files a {
     white-space: normal;
+  }
+}
+
+/* ---- Brief du matin (2/12/2026): the real flow of the chat, a muted loop beside the copy. The video loads only
+   when it nears the screen (preload none, poster first); with reduced motion the poster stays (site.js). */
+.brief-grid {
+  display: grid;
+  gap: clamp(2.5rem, 6vw, 4rem);
+  align-items: center;
+}
+@media (min-width: 960px) {
+  .brief-grid {
+    grid-template-columns: 1.1fr 0.9fr;
+  }
+}
+.brief-copy .section-head {
+  margin-bottom: 0;
+}
+.brief-points {
+  list-style: none;
+  padding: 0;
+  margin: 2rem 0 0;
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+.brief-points li {
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 0.97rem;
+  line-height: 1.55;
+}
+.brief-points strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+}
+.brief-copy .cta-row {
+  margin-top: 1.75rem;
+}
+.brief-fig {
+  margin: 0;
+  display: grid;
+  justify-items: center;
+  gap: 0.9rem;
+}
+.brief-device {
+  width: min(100%, 320px);
+  aspect-ratio: 480 / 1038;
+  border: 6px solid #0d0d10;
+  border-radius: 30px;
+  overflow: hidden;
+  background: #fafafc;
+  box-shadow: 0 30px 60px -34px rgba(13, 13, 16, 0.45);
+}
+.brief-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  background: #fafafc;
+}
+.brief-fig figcaption {
+  max-width: 320px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  text-align: center;
+}
+:root[data-theme="dark"] .brief-device {
+  border-color: var(--line-strong);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brief-device {
+    border-color: var(--line-strong);
   }
 }

@@ -22,6 +22,7 @@ from birds.harness.agent import (  # noqa: E402
     chart_call,
     detect_lang,
     figures_in,
+    retyped_chart,
     route,
 )
 from birds.web.widgets import event_widget  # noqa: E402
@@ -30,7 +31,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_brief  # noqa: E402  (the morning brief: the day's card, never a brief to write)
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
+import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
+import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
 import bench_grounding  # noqa: E402  (research before writing: a deck or a document about something real)
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
@@ -626,7 +629,9 @@ _PW = {"tool": "find_places", "args": {"query": "tour Eiffel"}}
 _F = {"tool": "convert_currency", "args": {"from": "EUR", "to": "USD", "amount": 100}}
 _C = {"tool": "clock", "args": {"cities": ["Tokyo"], "mode": "time"}}
 _CO = {"tool": "find_company", "args": {"name": "Michelin"}}
+_PH = {"tool": "find_places", "args": {"query": "pharmacy", "near": "gare de Lyon"}}
 _CHART = "chart"  # the previous answer showed a chart
+_CHART2 = "chart2"  # a titled two-series chart with a unit, after an answer that holds a number of its own
 FOLLOWUP_YES = [  # (previous context, follow-up, the call it must start)
     (_W, "et à Paris ?", ("get_weather", {"place": "Paris", "day": "demain"})),
     (_W, "et Tokyo ?", ("get_weather", {"place": "Tokyo", "day": "demain"})),
@@ -649,6 +654,35 @@ FOLLOWUP_YES = [  # (previous context, follow-up, the call it must start)
     (_CHART, "en camembert plutôt", ("chart", "pie")),
     (_CHART, "et en courbe ?", ("chart", "line")),
     (_CHART, "plutôt en barres", ("chart", "bar")),
+    # another station for the same search: « gare » is part of the place, not a new kind (exchanges 02/12/2026)
+    (_PH, "et près de la gare du Nord ?", ("find_places", {"query": "pharmacy", "near": "gare du Nord"})),
+    (_PH, "plutôt autour de la gare du Nord", ("find_places", {"query": "pharmacy", "near": "gare du Nord"})),
+    (_PH, "et autour de la gare Montparnasse ?", ("find_places", {"query": "pharmacy", "near": "gare Montparnasse"})),
+    # a correction that starts with « non » is a follow-up too
+    (_W, "non, plutôt à Paris", ("get_weather", {"place": "Paris", "day": "demain"})),
+    (_W, "non, Paris", ("get_weather", {"place": "Paris", "day": "demain"})),
+    (_W, "non je voulais dire Paris", ("get_weather", {"place": "Paris", "day": "demain"})),
+    (_W, "pas Lyon, Paris", ("get_weather", {"place": "Paris", "day": "demain"})),
+    (_W, "no, I meant Paris", ("get_weather", {"place": "Paris", "day": "demain"})),
+    (_F, "non, en livres plutôt", ("convert_currency", {"from": "EUR", "to": "GBP", "amount": 100})),
+    (_F, "non, 200", ("convert_currency", {"from": "EUR", "to": "USD", "amount": 200.0})),
+    # a retype keeps the title, the unit, the columns and every series; the answer's own numbers are not data
+    (_CHART2, "en courbe plutôt", ("chart", "line", "Ventes 2025", "k€", ("Trimestre", "Ventes", "Objectif"), 4)),
+    (_CHART2, "et en barres ?", ("chart", "bar", "Ventes 2025", "k€", ("Trimestre", "Ventes", "Objectif"), 4)),
+    # the chips under a chart (followups.js), word for word, and the same steps typed: edits the harness makes on
+    # the chart's own rows (followup.chart_edit / apply_chart_edit), never rows re-typed by the model
+    (_CHART, "Mets ce graphique en camembert.", ("chart", "pie")),
+    (_CHART, "Show this chart as a pie chart.", ("chart", "pie")),
+    (_CHART, "Mets ce graphique en courbe.", ("chart", "line")),
+    (_CHART, "Show this chart as a line chart.", ("chart", "line")),
+    (_CHART, "Trie le graphique par valeur décroissante.", ("chart_edit", ["T3", "T2", "T1"])),
+    (_CHART, "Sort the chart by value, highest first.", ("chart_edit", ["T3", "T2", "T1"])),
+    (_CHART, "trie par ordre croissant", ("chart_edit", ["T1", "T2", "T3"])),
+    (_CHART, "Ajoute une série au graphique : Objectif : 130, 140, 150", ("chart_edit", ["T", "CA", "Objectif"])),
+    (_CHART, "Add a series to the chart: target 130 140 150", ("chart_edit", ["T", "CA", "target"])),
+    (_CHART, "garde les 2 premiers", ("chart_edit", ["T3", "T2"])),
+    (_CHART, "renomme le graphique en « CA 2026 »", ("chart_edit", "CA 2026")),
+    (_CHART, "rename the chart to 2026 revenue", ("chart_edit", "2026 revenue")),
 ]
 OFFICE_NO = [  # ordinary office prompts: no rich content at all, alone or right after a rich result
     # a mail whose content names a deck, a report or a table (a clause of the mail, not a second deliverable)
@@ -701,6 +735,10 @@ OFFICE_NO = [  # ordinary office prompts: no rich content at all, alone or right
     "et pour la réunion ?",
     "et le projet ?",
     "ok",
+    "non merci",
+    "non, c'est bon",
+    "pas maintenant, merci",
+    "non, rédige plutôt le mail",
     "et à Lyon, combien de salariés ?",
     # « je cherche / je recherche » is « I am looking for / I want to understand », not a web search
     "Je cherche à comprendre la différence entre CDD et CDI.",
@@ -715,7 +753,7 @@ OFFICE_NO = [  # ordinary office prompts: no rich content at all, alone or right
     "Écris un script Python qui envoie un mail avec smtplib.",
     "Donne-moi un exemple de JSON pour un appel de fonction de recherche web.",
 ]
-FOLLOWUP_NO = [(prev, q) for prev in (_W, _P, _PW, _F, _C, _CO, _CHART) for q in OFFICE_NO]
+FOLLOWUP_NO = [(prev, q) for prev in (_W, _P, _PW, _PH, _F, _C, _CO, _CHART) for q in OFFICE_NO]
 IMAGES_YES = [  # (ask, the subject searched)
     ("montre-moi une photo de la tour Eiffel", "tour Eiffel"),
     ("à quoi ressemble le Mont-Saint-Michel ?", "Mont-Saint-Michel"),
@@ -1060,15 +1098,36 @@ _CHART_HISTORY = [
     {"role": "assistant", "content": "Voilà.\n\n[Mémo de ce tour — graphique affiché : « CA » (bar) colonnes T / CA — "
      "T1 120 ; T2 135 ; T3 150]"},
 ]  # fmt: skip
+_CHART2_HISTORY = [
+    {"role": "user", "content": "graphique des ventes 2025 par trimestre avec l'objectif"},
+    {"role": "assistant", "content": "Voici le graphique des ventes 2025.\n\n[Mémo de ce tour — outils : make_chart "
+     "« Ventes 2025 » | graphique affiché : « Ventes 2025 » (bar, k€) colonnes Trimestre / Ventes / Objectif — "
+     "T1 120/100 ; T2 135/130 ; T3 150/140 ; T4 170/160]"},
+]  # fmt: skip
 
 
 def _follow(prev, q):
     """What a follow-up starts: ("chart", type) | ("clock", [cities]) | (tool, args) | None."""
     if prev == _CHART:
+        rows = figures_in(_previous_answer(_CHART_HISTORY))
+        edit = followup.chart_edit(q)
+        if edit is not None and rows:
+            got = followup.apply_chart_edit({"title": "CA", "type": "bar", "columns": ["T", "CA"], "rows": rows[1]}, edit)
+            if got is None:
+                return None
+            if edit["op"] == "title":
+                return ("chart_edit", got["title"])
+            return ("chart_edit", got["columns"] if edit["op"] == "series" else [r[0] for r in got["rows"]])
         if not followup.chart_retype(q):
             return None
-        rows = figures_in(_previous_answer(_CHART_HISTORY))
         return ("chart", chart_call(q, rows, "fr")["type"]) if rows else None
+    if prev == _CHART2:
+        if not followup.chart_retype(q):
+            return None
+        c = retyped_chart(_CHART2_HISTORY, q)  # the agent's own path
+        if not c:
+            return None
+        return ("chart", c["type"], c["title"], c.get("unit", ""), tuple(c["columns"]), len(c["rows"]))
     if intents.detect(q, False, "fr") and any(i.args for i in intents.detect(q, False, "fr")):
         return None  # a complete ask of its own is read as itself
     got = followup.resolve(q, prev, "fr")
@@ -1078,6 +1137,38 @@ def _follow(prev, q):
         found = clock.detect(got.args["text"])
         return ("clock", [c["fr"] for c in found["cities"]]) if found else None
     return (got.tool, got.args)
+
+
+# an edit of the mail just drafted: the draft's body is in the history the model sees, draft_email stays offered,
+# and no widget or chart is started in its place (exchanges 02/12/2026: the memo kept only the subject)
+DRAFT_EDIT_YES = [
+    "Rends ce mail plus court.",
+    "Rends ce mail plus formel.",
+    "Traduis ce mail en anglais.",
+    "plus court",
+    "traduis-le en anglais",
+    "plus formel stp",
+    "ajoute que le pot est offert par l'équipe",
+    "enlève la dernière phrase",
+    "tutoie plutôt",
+    "Raccourcis ta réponse précédente.",
+    "Make this e-mail shorter.",
+    "Translate this e-mail into French.",
+]
+_DRAFT = {"to": ["equipe@exemple.fr"], "subject": "Pot de départ de Claire",
+          "body": "Bonjour à tous,\n\nJe vous invite au pot de départ de Claire vendredi à 18 h.\n\nMarc"}  # fmt: skip
+
+
+def draft_carried(q: str) -> bool:
+    from birds.harness.history import memo, window
+
+    m = memo("fr", [{"tool": "draft_email", "arguments": {"subject": _DRAFT["subject"]}}], [], [], _DRAFT)
+    history = [{"role": "user", "content": "Écris un mail à equipe@exemple.fr pour le pot de départ de Claire"},
+               {"role": "assistant", "content": "Le mail est prêt à relire.", "memo": m}]  # fmt: skip
+    msgs, _, _ = window(history, 4000)
+    seen = "Je vous invite au pot de départ de Claire vendredi à 18 h." in msgs[-1]["content"]
+    hijack = any(i.args for i in intents.detect(q, False, "fr")) or followup.resolve(q, followup.previous(msgs), "fr")
+    return seen and "draft_email" not in route(q) and not hijack and not followup.chart_retype(q)
 
 
 def followup_ok(item) -> bool:
@@ -1160,6 +1251,24 @@ QUICK_YES = _quick_templates() + [
     ("code", "Écris une fonction JavaScript qui formate un numéro de téléphone"),
     ("deck", "Prépare une présentation de 5 diapositives sur le bilan RSE"),
     ("doc", "Rédige une note de cadrage pour le déménagement des bureaux de Lille"),
+    # the home screen's examples before 02/12/2026 (the user's own subject, no public source): still their module
+    ("site", "Crée un mini-site vitrine pour ma boulangerie à Lyon"),
+    ("site", "Build a small website for my bakery in Lyon"),
+    ("deck", "Prépare une présentation de 5 diapositives sur le bilan du trimestre"),
+    ("doc", "Rédige une note de cadrage pour le projet CRM de l'équipe commerciale"),
+    ("chart", "Fais un graphique : ventes par trimestre, T1 120, T2 150, T3 170, T4 210"),
+    ("chart", "Make a chart of sales per quarter: Q1 120, Q2 150, Q3 170, Q4 210"),
+    ("web", "Cherche sur le web et cite tes sources : les aides à la rénovation énergétique en 2026"),
+    ("web", "Search the web and cite your sources: energy renovation grants in 2026"),
+    # the same public-source examples made one's own (02/12/2026): another figure, another subject, another series
+    ("search", "Qui était Victor Hugo ?"),
+    ("search", "Qui fut Jeanne d'Arc ?"),
+    ("search", "Who was Napoleon?"),
+    ("site", "Crée un mini-site sur les phares de Bretagne"),
+    ("deck", "Fais une présentation sur le château de Versailles"),
+    ("chart", "Graphique du chômage en Italie depuis 2012"),
+    ("chart", "Graphique du chômage en France et en Allemagne depuis 2015"),
+    ("chart", "Chart unemployment in France and Germany since 2015"),
 ]
 
 
@@ -1178,8 +1287,8 @@ def quick_ok(item) -> bool:
         return kind == key
     if key == "cr":
         return kind == "doc"
-    if key == "chart":
-        return _started(q, "chart")
+    if key == "chart":  # the user's figures (make_chart), or an official series (get_statistics: Eurostat, INSEE)
+        return _started(q, "chart") or _regex_calls(q).get("get_statistics") is not None
     if key == "map":
         return "find_places" in started
     if key == "brief":  # the morning brief (scripts/bench_brief.py)
@@ -1188,9 +1297,18 @@ def quick_ok(item) -> bool:
         return "get_weather" in started
     if key == "mail":
         return kind is None and not started and "draft_email" not in route(q)
-    if key == "search":
+    if key == "search":  # a figure of history, a place: the Wikipedia card (lookup_entity), never the open web
+        return kind is None and not started and _regex_calls(q).get("lookup_entity") is not None
+    if key == "web":
         return kind is None and not started and "web_search" not in route(q)
     return False
+
+
+def _regex_calls(q: str) -> dict:
+    """The parsers' prefilled calls (router.regex_decision), by tool."""
+    from birds.harness import router
+
+    return {c.tool: c.args for c in router.regex_decision(q).modules}
 
 
 def canvas_edited(item) -> bool:
@@ -1346,6 +1464,17 @@ def plot_cross_no() -> list[str]:
     return out
 
 
+def chart_edits_cross_no() -> list[str]:
+    """Every "no" of the other families and their own asks (weather, places, cards, open data, maps…), minus the
+    chart asks and the edits of an open document (scripts/bench_charts.cross_no)."""
+    own = [q if isinstance(q, str) else q[0] for lst in (
+        WEATHER_YES, CLOCK_YES, MAP_YES, MAP_YES2, COMPANY_FX_YES, EVENT_YES, IMAGES_YES, CARD_YES, STUDY_YES,
+        OFFICE_AGENT_YES, AGENT_YES, bench_route.ROUTE_YES, bench_identifier.IDENT_YES, bench_plot.PLOT_YES,
+        [q for q, _ in bench_finance.FINANCE_YES]) for q in lst]  # fmt: skip
+    canvas_edits = [q if isinstance(q, str) else q[0] for q in CANVAS_EDIT_YES + CANVAS_EDIT_NO]
+    return bench_charts.cross_no(brief_cross_no() + own, CHART_YES + CHART_YES2 + canvas_edits)
+
+
 def brief_cross_no() -> list[str]:
     """Every "no" of the other families, and their own asks (a forecast, a holiday, a quote, a route): no brief."""
     out = plot_cross_no()
@@ -1385,6 +1514,7 @@ if __name__ == "__main__":
         ("events", EVENT_YES, EVENT_NO, event_card),
         ("office_agent", OFFICE_AGENT_YES, OFFICE_AGENT_NO, agent_on),
         ("followups", FOLLOWUP_YES, FOLLOWUP_NO, followup_ok, followup_touched),
+        ("draft_edits", DRAFT_EDIT_YES, [], draft_carried),
         ("images", IMAGES_YES, IMAGES_NO, images_ok),
         ("realistic", REALISTIC_YES, OFFICE_NO, realistic_ok, anything),
         ("chart_howto", [], CHART_HOWTO_NO, chart_touched),
@@ -1402,11 +1532,21 @@ if __name__ == "__main__":
         ("canvas_edit", CANVAS_EDIT_YES, CANVAS_EDIT_NO, canvas_edited),
         # follow-ups on an open page, document or deck (owner's report 29/11/2026): edit it, never the team
         ("canvas_followups", bench_canvas_followups.FOLLOWUPS, [], bench_canvas_followups.followup_ok),
+        ("canvas_ranges", bench_canvas_followups.RANGES, [], bench_canvas_followups.range_ok),
         ("canvas_replay", [tuple(bench_canvas_followups.REPLAY)], [], bench_canvas_followups.replay_ok),
         ("doc_followups", bench_doc_followups.CASES, [], bench_doc_followups.case_ok),
         # a request about the whole deck or document (« ajoute des images »: owner's report 02/12/2026)
         ("canvas_whole", bench_canvas_whole.CASES, [], bench_canvas_whole.case_ok),
         ("quick_actions", QUICK_YES, [], quick_ok),
+        # charts (scripts/bench_charts.py, live report of 02/12/2026): the type from the shape of the data, a change to
+        # the chart just shown as a new version, a chart written as text read back and never shown
+        ("chart_shapes", bench_charts.SHAPES, [], bench_charts.shape_ok),
+        ("chart_edits", bench_charts.EDITS, bench_charts.EDITS_NO, bench_charts.edit_ok, bench_charts.edit_touched),
+        ("chart_leaks", bench_charts.LEAKS, bench_charts.LEAKS_NO, bench_charts.leak_ok, bench_charts.leak_touched),
+        ("chart_edits_more", bench_charts.EDITS_MORE, [], bench_charts.edit_more_ok),
+        ("chart_edits_model", bench_charts.EDITS_MODEL, [], bench_charts.edit_model_ok),
+        # every other family's ask said right after a chart: never an edit of it (review of 02/12/2026)
+        ("chart_edits_cross", [], chart_edits_cross_no(), bench_charts.edit_touched),
         ("cards", CARD_YES, CARD_NO, card_kind),
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
         ("data_analysis", DATA_YES, DATA_NO, data_planned),
@@ -1478,6 +1618,13 @@ if __name__ == "__main__":
         # the review's sets (02/12): real subjects never vetoed, the user's own matter never sent (router off)
         ("grounding_review", bench_grounding.GROUND_REAL, bench_grounding.GROUND_PRIVATE, bench_grounding.not_vetoed,
          bench_grounding.touched),
+        # grounding (scripts/bench_exchange_grounding.py, audit 02/12/2026): a check of the harness never eats a correct answer
+        ("grounding_canvas_claim", bench_exchange_grounding.CANVAS_CLAIM_YES, bench_exchange_grounding.CANVAS_CLAIM_NO,
+         bench_exchange_grounding.canvas_claim),
+        ("grounding_file_claim", bench_exchange_grounding.FILE_CLAIM_YES, bench_exchange_grounding.FILE_CLAIM_NO,
+         bench_exchange_grounding.file_claim),
+        ("grounding_now", bench_exchange_grounding.NOW_YES, bench_exchange_grounding.NOW_NO, bench_exchange_grounding.now),
+        ("grounding_footer", bench_exchange_grounding.FOOTER_YES, bench_exchange_grounding.FOOTER_NO, bench_exchange_grounding.footer),
     ):
         ok, n = bench(*args)
         total[0] += ok

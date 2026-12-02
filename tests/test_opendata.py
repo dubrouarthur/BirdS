@@ -450,3 +450,20 @@ def test_links_reach_the_browser_as_https_it_accepts():
     _, ctx = _run("lookup_entity", {"name": "Unesco"})
     w = ctx.step_info["widget"]
     assert w["url"].startswith("https://fr.wikipedia.org/") and "'" not in w["url"] and w["name"] == "Unesco"
+
+
+@pytest.mark.parametrize(("ask", "name"), [
+    ("Qui était Marie Curie ?", "Marie Curie"), ("qui fut Jeanne d'Arc ?", "Jeanne d'Arc"),
+    ("Qui était Léonard de Vinci ?", "Léonard de Vinci"), ("Who was Ludwig van Beethoven?", "Ludwig van Beethoven"),
+    ("Qui était Louis XIV ?", "Louis XIV"), ("Qui était Jean-Paul Sartre ?", "Jean-Paul Sartre"),
+    ("Who was Sarah talking to?", None), ("Qui était Thomas sur la photo ?", None),
+    ("Qui était Julie au téléphone ?", None), ("Qui était Pierre, mon grand-père ?", None),
+    ("Qui était Lyon en 1990 ?", None), ("Who was Apple's first CEO?", None), ("Who was Elon Musk's first wife?", None),
+])  # fmt: skip
+def test_who_was_names_only_a_figure_never_a_moment_of_the_users_life(ask, name):
+    """« qui était … » hints the Wikipedia card for a proper name alone (particles allowed); a first name with what
+    the user saw, a possessive, a comma or a year is a question about their life or a role (review 02/12/2026)."""
+    from birds.harness import opendata_intents
+
+    got = opendata_intents.entity(ask)
+    assert (got.args["name"] if got else None) == name

@@ -215,6 +215,8 @@ export function h(tag, attrs, ...children) {
 // Icons are constants defined here, never model output.
 const ICONS = {
   web_search: '<circle cx="9" cy="9" r="5.2"/><path d="M13 13l4 4"/>',
+  lookup_entity:
+    '<path d="M10 5.500C8.300 4.300 6 3.800 3.500 4v11c2.500-.200 4.800.300 6.500 1.500 1.700-1.200 4-1.700 6.500-1.500V4c-2.500-.200-4.800.300-6.500 1.500z"/><path d="M10 5.500v11"/>',
   read_page:
     '<circle cx="10" cy="10" r="6.5"/><path d="M3.5 10h13M10 3.5c2 2 2.8 4.2 2.8 6.5S12 14.500 10 16.500C8 14.500 7.200 12.300 7.200 10S8 5.500 10 3.500z"/>',
   read_file:
@@ -228,6 +230,8 @@ const ICONS = {
   make_sheet:
     '<rect x="3.500" y="4" width="13" height="12" rx="1.200"/><path d="M3.500 8h13M3.500 12h13M8 4v12"/>',
   make_chart:
+    '<path d="M3.500 16.500h13"/><path d="M5.500 16.500V10.500M10 16.500V5M14.500 16.500V8.500" stroke-width="2.400"/>',
+  edit_chart:
     '<path d="M3.500 16.500h13"/><path d="M5.500 16.500V10.500M10 16.500V5M14.500 16.500V8.500" stroke-width="2.400"/>',
   run_python:
     '<rect x="4.500" y="3" width="11" height="14" rx="1.500"/><path d="M7.500 6.500h5M7.500 10.500h.01M10 10.500h.01M12.500 10.500h.01M7.500 13.500h.01M10 13.500h.01M12.500 13.500h.01"/>',

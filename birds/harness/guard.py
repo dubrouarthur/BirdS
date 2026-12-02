@@ -39,6 +39,7 @@ EXAMPLES = {
     "run_python": '{"code": "print(1 + 1)"}',
     "make_chart": '{"title": "CA par trimestre", "type": "bar", "columns": ["Trimestre", "CA (k€)"], '
     '"rows": [["T1", 120], ["T2", 135]]}',
+    "edit_chart": '{"colors": {"T1": "blue", "T2": "green"}}',
     "find_places": '{"query": "restaurant", "near": "gare de Lyon, Paris"}',
     "find_company": '{"name": "Airbus"}',
     "convert_currency": '{"amount": 1200, "from": "USD", "to": "EUR"}',
@@ -224,31 +225,47 @@ def _ctype(r) -> str:
     return r.headers.get("content-type", "").split(";")[0].strip().lower()
 
 
-def fetch(ctx, url: str) -> tuple[str, str, bytes]:
-    """GET a text resource. Every hop (redirects included) is validated. Returns (final URL, content type, body)."""
+def fetch(ctx, url: str, *, extra_types: dict | None = None, full_type: bool = False) -> tuple[str, str, bytes]:
+    """GET a text resource. Every hop (redirects included) is validated. Returns (final URL, content type, body).
+
+    ``extra_types``: more content types this caller accepts, each with its own size cap (read_page: PDF up to 8 MB);
+    a body over its cap is refused, never cut. ``full_type``: the whole Content-Type header (with its charset)."""
     cfg = ctx.config
-    headers = {"User-Agent": USER_AGENT, "Accept": "text/html,text/plain;q=0.9,*/*;q=0.1"}
+    extra = dict(extra_types or {})
+    accept = "text/html,text/plain;q=0.9," + "".join(f"{t};q=0.8," for t in extra) + "*/*;q=0.1"
+    headers = {"User-Agent": USER_AGENT, "Accept": accept}
     deadline = _Deadline(2 * cfg.http_timeout)
     try:
         with _hops(ctx.http, cfg, url, headers, cfg.http_timeout, deadline) as (final, r):
             if r.status_code >= 400:
                 raise ToolError(f"HTTP {r.status_code}")
             ctype = _ctype(r)
-            if not ctype.startswith(_TEXT_TYPES):
+            if not ctype.startswith(_TEXT_TYPES) and ctype not in extra:
                 raise Blocked(f"content type not allowed: {ctype or 'missing'}")
-            if int(r.headers.get("content-length") or 0) > cfg.max_bytes:
+            cap = extra.get(ctype, cfg.max_bytes)
+            if int(r.headers.get("content-length") or 0) > cap:
                 raise Blocked("response too large")
-            body = b""
+            body, cut = b"", False
             try:
                 for chunk in r.iter_bytes():
                     body += chunk
-                    if len(body) >= cfg.max_bytes or deadline.left() <= 0:
+                    if len(body) > cap and ctype in extra:  # a PDF cut in the middle is unreadable: refused
+                        raise Blocked("response too large")
+                    if len(body) >= cap:
+                        break
+                    if deadline.left() <= 0:
+                        cut = True
                         break
             except httpx.HTTPError:
                 if not (deadline.over and body):
                     raise
+                cut = True
+            if ctype in extra and (cut or len(body) < int(r.headers.get("content-length") or 0)):
+                # never a partial PDF (it would read as « damaged »): the real reason, a slow download
+                raise ToolError("the file took too long to download (slow server): choose another result.")
             ctx.bytes_fetched += len(body)
-            return final, ctype, body[: cfg.max_bytes]
+            shown = (r.headers.get("content-type") or "").strip()[:200] if full_type else ctype
+            return final, shown, body[:cap]
     except httpx.HTTPError as e:  # a timeout or a reset before any byte: a calm failure, never a crash of the tool
         raise ToolError(f"the page could not be reached ({type(e).__name__})") from e
     finally:

@@ -1,0 +1,234 @@
+// The waiting sheet while the hosted model's machine starts (waking.js, docs/WAKING.md), end to end. A fake
+// OpenAI-compatible server (tests/fixtures/fake_vllm.py --wake-seconds) answers 503 like a scaled-to-zero endpoint,
+// then serves; serve.py --base-url points the hosted mode at it.
+//   node tests/e2e/waking.spec.js                 (starts and stops both servers; ports 8412 and 9612)
+//   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/waking.spec.js
+// Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
+// Checks, at 1440 and 360 px, light and dark: the chat opened on a starting model shows the sheet (title, honest
+// line, bar, game), never the opening card; « Fermer » gives the composer back; a message sent while it starts opens
+// the sheet again with « Votre message est gardé »; the bar moves (aria-valuenow); Space starts the game (the score
+// moves); the turn that ran out of time waits (queued) and goes on its own once the health says ready (« Prêt », the
+// sheet closes, the answer is drawn); a message in flight while the machine starts: « Prêt » on the first words. No
+// CSP or script error, no third party, no horizontal scroll. Screenshots: look at them.
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const path = require("path");
+const fs = require("fs");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const PY = process.env.PYTHON || path.join(ROOT, ".venv", "bin", "python");
+const OUT = process.env.SHOTS || path.join(__dirname, "shots");
+const ONLY = process.env.ONLY || "";
+const FAKE = 8412;
+const PORT = 9612;
+const URL = `http://127.0.0.1:${PORT}/`;
+fs.mkdirSync(OUT, { recursive: true });
+
+const procs = [];
+function start(args) {
+  const p = spawn(PY, args, { cwd: ROOT, env: { ...process.env, BIRD_RATE_LIMIT: "0" }, stdio: ["ignore", "pipe", "pipe"] });
+  p.log = "";
+  p.stdout.on("data", (d) => (p.log += d));
+  p.stderr.on("data", (d) => (p.log += d));
+  procs.push(p);
+  return p;
+}
+const stopAll = () => procs.forEach((p) => p.kill());
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function up(url) {
+  for (let i = 0; i < 80; i++) {
+    try {
+      await fetch(url);
+      return;
+    } catch {
+      await sleep(250);
+    }
+  }
+  throw new Error(`not up: ${url}`);
+}
+const asleep = (seconds) =>
+  fetch(`http://127.0.0.1:${FAKE}/__sleep`, { method: "POST", body: JSON.stringify({ seconds }) });
+
+const check = (cond, what) => {
+  if (!cond) throw new Error(`FAILED: ${what}`);
+  console.log(`  ok  ${what}`);
+};
+
+const CONFIGS = [
+  { name: "desk-light", width: 1440, height: 900, colorScheme: "light" },
+  { name: "desk-dark", width: 1440, height: 900, colorScheme: "dark" },
+  { name: "phone-light", width: 360, height: 780, colorScheme: "light" },
+  { name: "phone-dark", width: 360, height: 780, colorScheme: "dark" },
+];
+
+async function newPage(browser, cfg, problems, health) {
+  const ctx = await browser.newContext({
+    viewport: { width: cfg.width, height: cfg.height },
+    colorScheme: cfg.colorScheme,
+    deviceScaleFactor: 2,
+    locale: "fr-FR",
+    timezoneId: "Europe/Paris",
+  });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ lang: "fr", welcomed: true })));
+  // the health says what the test decides (« waking » until it lets go), the rest of it is the real server's
+  await page.route("**/api/health*", async (route) => {
+    const r = await route.fetch();
+    const j = await r.json();
+    if (health.waking) j.model_state = "waking";
+    await route.fulfill({ response: r, json: j });
+  });
+  page.on("request", (r) => {
+    const u = r.url();
+    if (!u.startsWith("http://127.0.0.1") && !u.startsWith("data:") && !u.startsWith("blob:"))
+      problems.push(`third-party request ${u}`);
+  });
+  page.on("console", (m) => {
+    if (m.type() === "error" && !/Failed to load resource/.test(m.text())) problems.push(`console: ${m.text()}`);
+  });
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  return { ctx, page };
+}
+
+const sheet = (page) => page.locator("dialog.wk-sheet");
+
+async function noHScroll(page, what) {
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check(over <= 0, `${what}: no horizontal scroll`);
+}
+
+/** The chat opens on a starting model; a message runs out of time; it goes on its own once the model is ready. */
+async function queued(browser, cfg) {
+  const problems = [];
+  const health = { waking: true };
+  const { ctx, page } = await newPage(browser, cfg, problems, health);
+  let chats = 0;
+  // the first message meets a machine still starting until the turn's time is over: the server's « waking » error
+  await page.route("**/api/chat", async (route) => {
+    chats += 1;
+    if (chats > 1) return route.continue();
+    await sleep(1500);
+    await route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body:
+        'data: {"type":"status","state":"waking","attempt":1,"retry_in":3}\n\n' +
+        'data: {"type":"error","code":"waking","message":"Le modèle se réveille."}\n\n' +
+        'data: {"type":"done"}\n\n',
+    });
+  });
+  await page.goto(URL);
+  await sheet(page).waitFor({ state: "visible", timeout: 15000 });
+  const s = sheet(page);
+  check(/Bird démarre une machine/.test(await s.innerText()), `${cfg.name}: the sheet on a starting model`);
+  check(/soucieux de son énergie/.test(await s.innerText()), `${cfg.name}: the honest line`);
+  check(!/trafic/i.test(await s.innerText()), `${cfg.name}: no traffic claimed`);
+  check((await page.locator(".launch-card, .launch").count()) === 0 || !(await page.locator(".launch-card").isVisible().catch(() => false)),
+    `${cfg.name}: never the opening card for a starting model`); // prettier-ignore
+  check(await s.locator('canvas.wk-canvas').isVisible(), `${cfg.name}: the game is drawn`);
+  await sleep(2200);
+  const now1 = Number(await s.locator('[role="progressbar"]').getAttribute("aria-valuenow"));
+  check(now1 > 0 && now1 < 100, `${cfg.name}: the bar moves (${now1} %)`);
+  await page.screenshot({ path: path.join(OUT, `waking-open-${cfg.name}.png`) });
+  // Space plays: the score moves
+  await page.keyboard.press("Space");
+  await sleep(1600);
+  const score = await s.locator(".wk-score").innerText();
+  check(/Score [1-9]/.test(score), `${cfg.name}: Space starts the game (${score})`);
+  await page.screenshot({ path: path.join(OUT, `waking-game-${cfg.name}.png`) });
+  await noHScroll(page, cfg.name);
+  // « Fermer »: the composer gets the focus back
+  await s.locator('[data-act="wake-close"]').click();
+  await s.waitFor({ state: "detached", timeout: 3000 });
+  check(await page.evaluate(() => document.activeElement?.id === "composer-input"), `${cfg.name}: closed, the composer has the focus`);
+  // a message while it starts: the sheet again, « gardé »
+  await page.fill("#composer-input", "Bonjour Bird");
+  await page.keyboard.press("Enter");
+  await sheet(page).waitFor({ state: "visible", timeout: 5000 });
+  check(/Votre message est gardé/.test(await sheet(page).innerText()), `${cfg.name}: the message is kept`);
+  // the turn runs out of time: the message stays queued (« Me prévenir » armed), the sheet stays
+  await page.waitForFunction(() => document.querySelector('[data-error="waking"]'), null, { timeout: 15000 });
+  check(await sheet(page).isVisible(), `${cfg.name}: the sheet stays while the message waits`);
+  await page.screenshot({ path: path.join(OUT, `waking-queued-${cfg.name}.png`) });
+  // the machine runs: « Prêt », the sheet closes and the message goes on its own
+  health.waking = false;
+  await page.waitForFunction(() => /Prêt/.test(document.querySelector("dialog.wk-sheet")?.innerText || ""), null, { timeout: 15000 });
+  await page.screenshot({ path: path.join(OUT, `waking-ready-${cfg.name}.png`) });
+  check(true, `${cfg.name}: « Prêt » once the health says ready`);
+  await sheet(page).waitFor({ state: "detached", timeout: 5000 });
+  await page.waitForFunction(() => /Ici Bird/.test(document.getElementById("conversation")?.innerText || ""), null, { timeout: 20000 });
+  check(chats === 2, `${cfg.name}: the queued message went on its own (${chats} requests)`);
+  await page.screenshot({ path: path.join(OUT, `waking-sent-${cfg.name}.png`) });
+  check(problems.length === 0, `${cfg.name}: no CSP or script error, no third party ${problems.join(" | ")}`);
+  await ctx.close();
+}
+
+/** A message in flight while the real (fake) machine starts: the server waits, « Prêt » on the first words. */
+async function inflight(browser, cfg) {
+  const problems = [];
+  const health = { waking: true };
+  const { ctx, page } = await newPage(browser, cfg, problems, health);
+  await page.goto(URL);
+  await sheet(page).waitFor({ state: "visible", timeout: 15000 });
+  await page.keyboard.press("Escape"); // Escape closes it too
+  await sheet(page).waitFor({ state: "detached", timeout: 3000 });
+  await asleep(14);
+  await page.fill("#composer-input", "Bonjour");
+  await page.keyboard.press("Enter");
+  await sheet(page).waitFor({ state: "visible", timeout: 5000 });
+  await page.waitForFunction(() => /Prêt/.test(document.querySelector("dialog.wk-sheet")?.innerText || ""), null, { timeout: 40000 });
+  check(true, `${cfg.name}: in flight, « Prêt » when the model writes`);
+  health.waking = false;
+  await sheet(page).waitFor({ state: "detached", timeout: 5000 });
+  await page.waitForFunction(() => /Ici Bird/.test(document.getElementById("conversation")?.innerText || ""), null, { timeout: 20000 });
+  await page.screenshot({ path: path.join(OUT, `waking-inflight-${cfg.name}.png`) });
+  check(problems.length === 0, `${cfg.name}: no CSP or script error ${problems.join(" | ")}`);
+  await ctx.close();
+}
+
+/** Reduced motion: a still scene, « Jouer » starts a slow run. */
+async function reducedMotion(browser) {
+  const problems = [];
+  const health = { waking: true };
+  const cfg = { name: "reduced", width: 1440, height: 900, colorScheme: "light" };
+  const { ctx, page } = await newPage(browser, cfg, problems, health);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(URL);
+  await sheet(page).waitFor({ state: "visible", timeout: 15000 });
+  check(/Animations réduites/.test(await sheet(page).innerText()), "reduced motion: said");
+  await sleep(1200);
+  check(/Score 0/.test(await sheet(page).locator(".wk-score").innerText()), "reduced motion: nothing moves on its own");
+  await sheet(page).locator('[data-act="wake-play"]').click();
+  await sleep(2500);
+  check(/Score [1-9]/.test(await sheet(page).locator(".wk-score").innerText()), "reduced motion: « Jouer » starts a slow run");
+  await page.screenshot({ path: path.join(OUT, "waking-reduced.png") });
+  check(problems.length === 0, `reduced: no error ${problems.join(" | ")}`);
+  await ctx.close();
+}
+
+(async () => {
+  start(["tests/fixtures/fake_vllm.py", "--port", String(FAKE), "--wake-seconds", "1"]);
+  start(["scripts/serve.py", "--base-url", `http://127.0.0.1:${FAKE}/v1`, "--model", "adubrou/Bird-S-4B", "--port", String(PORT)]);
+  await up(`http://127.0.0.1:${FAKE}/v1/models`);
+  await up(`${URL}api/health`);
+  const browser = await chromium.launch();
+  try {
+    for (const cfg of CONFIGS) {
+      if (ONLY && cfg.name !== ONLY) continue;
+      console.log(cfg.name);
+      await queued(browser, cfg);
+    }
+    if (!ONLY || ONLY === "desk-light") {
+      await inflight(browser, CONFIGS[0]);
+      await reducedMotion(browser);
+    }
+  } finally {
+    await browser.close();
+    stopAll();
+  }
+})().catch((e) => {
+  console.error(e);
+  for (const p of procs) console.error(p.log.slice(-2000));
+  stopAll();
+  process.exit(1);
+});

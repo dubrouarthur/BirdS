@@ -30,6 +30,7 @@ import * as cm from "./canvas-media.js";
 import * as kept from "./keep.js";
 import { highlight } from "./richcode.js";
 import { hasInline, inlineRuns } from "./canvas-inline.js";
+import { branchMoves } from "./canvas-branch.js";
 import * as pages from "./canvas-doc.js";
 import {
   CATALOGUE,
@@ -45,6 +46,7 @@ Object.assign(STRINGS.fr, CANVAS_STRINGS.fr);
 Object.assign(STRINGS.en, CANVAS_STRINGS.en);
 
 const MAX_VERSIONS = 24;
+const REF_TEXT_CHARS = 16000; // the text sent with a reference, panel closed (canvas_web.REF_TEXT_CHARS)
 const THEMES = ["corporate", "modern", "warm"]; // documents
 const DECK_THEMES = ["corporate", "forest", "warm", "night"]; // decks: the four of deck_pptx.py
 const PALETTES = {
@@ -282,6 +284,7 @@ export function onEvent(c, turn, ev) {
       phase: "final",
       version: a.versions.at(-1).n,
     };
+    madeBy(turn, a, Number.isInteger(ev.base) ? ev.base : null);
   }
   if (c !== conv) return true;
   if (ev.open !== false && ev.phase !== "abort") {
@@ -355,9 +358,44 @@ function offer(a) {
   );
 }
 
+/** The version this turn made: kept on the turn (a regenerate or another branch brings the canvas back, see
+ * canvas-branch.js) and marked as Bird's on the version (a version made by hand is never moved). */
+function madeBy(turn, a, base) {
+  const v = a.versions.at(-1);
+  v.bird = true;
+  turn.canvasMade = { aid: a.aid, n: v.n, base };
+}
+
+/** The canvas follows the branch shown (a regenerate, an edited question, another answer version): each
+ * deliverable goes back to the version this branch ended on, every version staying in its history; the next
+ * message carries that version. ``dropped``: the answer being regenerated (its edit starts again from its base). */
+export function followBranch(c, dropped = null) {
+  const s = store(c);
+  let moved = false;
+  for (const m of branchMoves(s.list, c?.turns, dropped)) {
+    const a = s.list[m.aid];
+    if (m.hide) {
+      if (s.active !== m.aid) continue;
+      s.active = null; // made in a branch now hidden: the next message is not an edit of it
+      if (c === conv && view.aid === m.aid && isOpen()) close(false);
+      continue;
+    }
+    a.cur = m.cur;
+    a.draft = null;
+    a.fresh = true;
+    moved = true;
+    if (c === conv && view.aid === m.aid && isOpen()) render();
+    handlers.changed?.(m.aid);
+  }
+  return moved;
+}
+
 /** The answer's ``canvas`` field: a document a trained file tool made arrives here (not streamed). */
 export function onAnswer(c, turn, ref) {
   if (!ref || typeof ref.aid !== "string") return;
+  // the card says the version the canvas numbered (after a regenerate the server's own count can lag behind)
+  if (turn.canvasMade?.aid === ref.aid && turn.answer?.canvas?.aid === ref.aid)
+    turn.answer.canvas.version = turn.canvasMade.n;
   const live = turn.canvasLive;
   turn.canvasLive = live?.phase === "variants" ? live : null;
   if (ref.doc) {
@@ -371,6 +409,7 @@ export function onAnswer(c, turn, ref) {
         draft: null,
       };
       pushVersion(s.list[ref.aid], ref.doc, t("cv.label.created"));
+      madeBy(turn, s.list[ref.aid], null);
     }
     // a Word-like document made by the trained tool: the canvas opens on it at once (one deliverable, one card)
     if (ref.open && c === conv) {
@@ -384,7 +423,8 @@ export function onAnswer(c, turn, ref) {
 /**
  * What the next message carries. The artifact shown in the panel, whole (and a target block); after the panel is
  * closed, the whole document only for the one turn after it was made or changed, then just a reference
- * ({aid, version, kind}): an ordinary message never carries a 400 kB deck, and never becomes an edit of it.
+ * ({aid, version, kind}, with the text of a deck or document, capped): an ordinary message never carries a 400 kB
+ * deck, and never becomes an edit of it, but a question about its content is answered from it.
  */
 export function payload(c) {
   const s = store(c);
@@ -406,10 +446,12 @@ export function payload(c) {
   );
   const fresh = !!a.fresh || waiting;
   a.fresh = false;
-  if (!shown && !fresh)
-    return {
-      canvas: { aid: a.aid, version: v.n, kind: a.kind, open: false },
-    };
+  if (!shown && !fresh) {
+    const ref = { aid: a.aid, version: v.n, kind: a.kind, open: false };
+    // its text (never the whole document, never an edit): « qu'as-tu mis sur la diapo 4 ? » is answered from it
+    if (a.kind === "deck" || a.kind === "doc") ref.text = docText(v.doc).slice(0, REF_TEXT_CHARS);
+    return { canvas: ref };
+  }
   const out = { aid: a.aid, version: v.n, doc: clone(v.doc), open: !!shown };
   if (fresh) out.fresh = true;
   // the charts the conversation showed: « insère cette courbe dans le document » places the last one as it is
@@ -3536,16 +3578,18 @@ function previewPane(a, doc, lang, files, open) {
   pane.append(
     h("div", { class: "cv-stage-slot" }),
     // a library the page loads from the web is not in the preview: said once, plainly, above the console
-    b.external?.length > 0 &&
-      h("p", {
-        class: "cv-offline",
-        role: "note",
-        "data-k": "offline-note",
-        text: t("cv.ext.note", {
-          libs: b.external.map((x) => x.name).join(", "),
-          n: b.external.length,
-        }),
-      }),
+    // (DOM append writes a bare `false` as text: the note or nothing)
+    b.external?.length > 0
+      ? h("p", {
+          class: "cv-offline",
+          role: "note",
+          "data-k": "offline-note",
+          text: t("cv.ext.note", {
+            libs: b.external.map((x) => x.name).join(", "),
+            n: b.external.length,
+          }),
+        })
+      : "",
     h("p", {
       class: "cv-muted cv-sandbox",
       // the building card already says which file Bird writes: the note keeps its one job

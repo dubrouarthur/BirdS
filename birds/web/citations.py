@@ -1,27 +1,47 @@
-"""Inline citations [n] the harness can stand behind (chat audit R27).
+"""Inline citations [n] the harness can stand behind (chat audit R27, grounding audit 02/12/2026).
 
-The model is told which number to cite (« Source à citer : [1] ») but a small model often writes a sourced answer
-with no mark at all, so a claim cannot be checked one by one. After the run, each sentence of a sourced answer
-that the model left unmarked gets ``[n]`` only when the text of source n really holds it: a figure of the
-sentence is on that page and a fair share of its long words too, or most of its long words are. Nothing is
-invented: a sentence that no page read supports keeps no mark, and an answer the model already cited is left as
-it is (its marks are the model's choice; a mark pointing to no source is ignored by the renderer).
+The model is told which number to cite (« Source à citer : [1] », on every page read and every data tool) but a
+small model often writes a sourced answer with no mark at all, cites the position of a search result instead of
+the page's number, or puts a mark on a sentence its page does not hold. After the run, in the ordinary chat path:
 
-The page texts are what the tools returned to the model in this run (``read_page`` results, the entity card's
-extract and facts), never fetched again.
+- ``strip_footer``: a reference list the model wrote itself (« [1] réponse de l'outil find_places »,
+  « Sources : [1] ») is removed; the sources panel is the list. A real source it named keeps its mark inline.
+- ``reconcile``: each mark the model wrote is checked against the page it points to. A mark that names a search
+  result's position becomes the number of that page when it was read, or a source of its own (the result's
+  snippet, ``"from": "search"``) when the answer was written from the snippets. A sentence its page does not hold
+  takes the number of the page that does, or loses the mark. A number that points to nothing is removed (it would
+  show as raw text).
+- ``attribute``: each sentence still unmarked gets ``[n]`` only when the text of source n really holds it: a figure
+  of the sentence is on that page and a fair share of its long words too, or most of its long words are.
+
+Nothing is invented: a sentence that no page read supports keeps no mark. The page texts are what the tools
+returned to the model in this run (``read_page`` results, the entity card's extract and facts, the search
+results' snippets), never fetched again.
 """
 
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 from birds.harness import crew_checks as cc
 
 _CITE = re.compile(r"\[(\d{1,2})\]")
+# a citation mark in prose: never an index (« liste[1] »), inline code or a Markdown link (« [1](https://…) »)
+_MARK = re.compile(r"(?<![\w`])\[(\d{1,2})\](?!\()")
 _FENCE = re.compile(r"^\s{0,3}(```|~~~)")
 _SKIP_LINE = re.compile(r"^\s{0,3}(?:#|\||>|\[!|[-*_]{3,}\s*$)")  # headings, tables, quotes, rules
 _SENTENCE = re.compile(r"(?<=[.!?…»”)\]])\s+(?=[A-ZÀ-ÖØ-Þ«\"0-9])")
 _TAIL = re.compile(r"([.!?…:;]+[»”)\]]*|\s*)$")
+
+
+def _page_url(content: str) -> str:
+    """The URL of a read_page result. The tool message starts with the untrusted-data note (guard.wrap_untrusted),
+    then « URL: … »: the line is looked for in the first lines, never only at the very start."""
+    for line in content.split("\n", 4)[:4]:
+        if line.startswith("URL: "):
+            return line[5:].strip()
+    return ""
 
 
 def source_texts(messages: list[dict], steps, sources: list[dict]) -> dict[int, str]:
@@ -30,9 +50,9 @@ def source_texts(messages: list[dict], steps, sources: list[dict]) -> dict[int, 
     out: dict[int, list[str]] = {}
     for m in messages or []:
         content = m.get("content")
-        if m.get("role") != "tool" or not isinstance(content, str) or not content.startswith("URL: "):
+        if m.get("role") != "tool" or not isinstance(content, str) or "URL: " not in content[:400]:
             continue
-        url = content.split("\n", 1)[0][5:].strip()
+        url = _page_url(content)
         if url in by_url:
             out.setdefault(by_url[url], []).append(content)
     for s in steps or []:
@@ -49,8 +69,22 @@ def source_texts(messages: list[dict], steps, sources: list[dict]) -> dict[int, 
     return {n: "\n".join(t) for n, t in out.items()}
 
 
+def search_results(steps) -> list[dict]:
+    """The results of the last web_search of the run, in the order the model saw them (position 1 first): what a
+    mark « [k] » names when the model cites a result's position."""
+    out: list[dict] = []
+    for s in steps or []:
+        if getattr(s, "tool", "") != "web_search" or getattr(s, "error", None):
+            continue
+        got = [r for r in (getattr(s, "info", None) or {}).get("results") or [] if r.get("url")]
+        if got:
+            out = got
+    return out
+
+
 def _backs(sentence: str, text: str, figures: set[float]) -> float:
     """How well one page backs one sentence (0: not at all). A figure of the sentence on the page counts most."""
+    sentence = _CITE.sub(" ", sentence)
     words = [w for w in re.findall(r"[a-z]{5,}", cc.fold(sentence)) if w not in cc._STOPWORDS]
     share = cc.support(sentence, text) if len(words) >= 3 else 0.0
     figs = [v for _raw, v in cc.figures(sentence)]
@@ -62,31 +96,280 @@ def _backs(sentence: str, text: str, figures: set[float]) -> float:
     return 0.0
 
 
-def attribute(content: str, sources: list[dict], texts: dict[int, str]) -> tuple[str, int]:
-    """(content with [n] after each sentence a page read backs, number of marks added)."""
-    texts = {n: t for n, t in (texts or {}).items() if t and t.strip()}
-    if not texts or not content or _CITE.search(content):
-        return content, 0
-    figures = {n: cc.allowed_figures(t) for n, t in texts.items()}
-    out, added, fenced = [], 0, False
-    for line in content.split("\n"):
+def _holds(sentence: str, text: str, figures: set[float]) -> bool:
+    """The page the model cited may hold the sentence: every figure of it is on the page and a third of its long
+    words are (the « weak » threshold of the team's citation check). Looser than ``_backs``: a mark the model chose
+    is kept unless the page clearly does not say it."""
+    sentence = _CITE.sub(" ", sentence)
+    figs = [v for _raw, v in cc.figures(sentence)]
+    if figs and not all(cc.on_page(v, figures) for v in figs):
+        return False
+    return cc.support(sentence, text) >= 0.34
+
+
+def _place(part: str, n: int) -> str:
+    """``part`` with « [n] » before its final punctuation."""
+    core = part.rstrip()
+    tail = _TAIL.search(core)
+    return f"{core[: tail.start()].rstrip()} [{n}]{tail.group(1)}{part[len(core):]}"
+
+
+class _Pool:
+    """The texts a mark may point to: the sources (pages, entity cards) and the search results' snippets. A snippet
+    becomes a source the first time the answer is credited to it."""
+
+    def __init__(self, sources: list[dict], texts: dict[int, str], results: list[dict]):
+        self.sources = [dict(s) for s in sources]
+        self.by_n = {int(s["n"]): s for s in self.sources if str(s.get("n", "")).isdigit()}
+        self.by_url = {str(s.get("url")): int(s["n"]) for s in self.sources if s.get("url") and str(s.get("n", "")).isdigit()}
+        self.texts = {n: t for n, t in (texts or {}).items() if t and t.strip() and n in self.by_n}
+        self.figures = {n: cc.allowed_figures(t) for n, t in self.texts.items()}
+        self.results = list(results or [])
+        self.snips: dict[int, str] = {}  # search position -> title and snippet
+        for k, r in enumerate(self.results, 1):
+            body = " ".join(str(r.get(x) or "") for x in ("title", "snippet", "date")).strip()
+            if body:
+                self.snips[k] = body
+        self.snip_figs = {k: cc.allowed_figures(t) for k, t in self.snips.items()}
+        self.added = 0
+
+    def candidates(self, k: int) -> list[tuple[str, int]]:
+        """What « [k] » may mean: source k, and the k-th search result (as the page read from it, or its snippet)."""
+        out: list[tuple[str, int]] = []
+        if k in self.by_n:
+            out.append(("src", k))
+        if 1 <= k <= len(self.results):
+            url = str(self.results[k - 1].get("url") or "")
+            if url in self.by_url:
+                if ("src", self.by_url[url]) not in out:
+                    out.append(("src", self.by_url[url]))
+            elif k in self.snips:
+                out.append(("snip", k))
+        return out
+
+    def text(self, c: tuple[str, int]) -> tuple[str, set[float]] | None:
+        kind, i = c
+        if kind == "src":
+            return (self.texts[i], self.figures[i]) if i in self.texts else None
+        return self.snips[i], self.snip_figs[i]
+
+    def number(self, c: tuple[str, int]) -> int:
+        """The source number of a candidate; a snippet is listed as a source the first time it is cited."""
+        kind, i = c
+        if kind == "src":
+            return i
+        r = self.results[i - 1]
+        url = str(r.get("url") or "")
+        if url in self.by_url:
+            return self.by_url[url]
+        n = max(self.by_n, default=0) + 1
+        host = urlsplit(url).hostname or url
+        src = {"n": n, "title": " ".join(str(r.get("title") or "").split())[:150] or host, "url": url,
+               "from": "search"}  # fmt: skip
+        self.sources.append(src)
+        self.by_n[n], self.by_url[url] = src, n
+        self.texts[n] = self.snips[i]
+        self.figures[n] = self.snip_figs[i]
+        self.added += 1
+        return n
+
+    def best(self, sentence: str, snippets: bool) -> tuple[str, int] | None:
+        """The text that strictly backs an unmarked sentence: a page first, a snippet only when allowed."""
+        scored = [(_backs(sentence, t, self.figures[n]), 1, -n, ("src", n)) for n, t in self.texts.items()]
+        if snippets:
+            scored += [(_backs(sentence, t, self.snip_figs[k]), 0, -k, ("snip", k)) for k, t in self.snips.items()
+                       if str(self.results[k - 1].get("url") or "") not in self.by_url]  # fmt: skip
+        scored = [s for s in scored if s[0] > 0]
+        return max(scored)[3] if scored else None
+
+
+def _sentences(content: str):
+    """(line index, parts of the line, whether each part is prose to check) for every line of the answer."""
+    fenced = False
+    for i, line in enumerate(content.split("\n")):
         if _FENCE.match(line):
             fenced = not fenced
-        if fenced or _FENCE.match(line) or _SKIP_LINE.match(line) or len(line.strip()) < 40:
-            out.append(line)
+            yield i, [line], [False]
+            continue
+        if fenced:
+            yield i, [line], [False]
+            continue
+        if _SKIP_LINE.match(line):  # a table row is checked as a whole when it carries marks
+            yield i, [line], [line.lstrip().startswith("|") and bool(_CITE.search(line))]
             continue
         parts = _SENTENCE.split(line)
-        cited = []
-        for part in parts:
-            if len(part.strip()) < 40 or re.search(r"https?://", part):
-                cited.append(part)
+        yield i, parts, [not re.search(r"https?://", p) for p in parts]
+
+
+def reconcile(
+    content: str, sources: list[dict], texts: dict[int, str], results: list[dict] | None = None
+) -> tuple[str, list[dict], dict]:
+    """(content with every model mark checked, the sources (with the snippets the answer was credited to), counts).
+
+    Counts: ``checked`` marks, ``moved`` to another number, ``dropped``, ``added`` by attribution, ``snippets``
+    listed as sources."""
+    pool = _Pool(sources, texts, results or [])
+    stats = {"checked": 0, "moved": 0, "dropped": 0, "added": 0, "snippets": 0}
+    if not content or not _MARK.search(content) and not pool.texts and not pool.snips:
+        return content, pool.sources, stats
+    snippets_ok = not pool.texts  # unmarked sentences go to snippets only when no page was read
+    lines = content.split("\n")
+    for i, parts, prose in _sentences(content):
+        new = []
+        for part, check in zip(parts, prose, strict=True):
+            if not check:
+                new.append(part)
                 continue
-            score, n = max(((_backs(part, texts[n], figures[n]), -n) for n in sorted(texts)), default=(0.0, 0))
-            if score <= 0:
-                cited.append(part)
+            marks = [int(x) for x in _MARK.findall(part)]
+            if not marks:
+                if len(part.strip()) >= 40 and not part.lstrip().startswith("|"):
+                    c = pool.best(part, snippets_ok)
+                    if c is not None:
+                        part = _place(part, pool.number(c))
+                        stats["added"] += 1
+                new.append(part)
                 continue
-            body, tail = part[: _TAIL.search(part).start()], _TAIL.search(part).group(1)
-            cited.append(f"{body} [{-n}]{tail}")
-            added += 1
-        out.append(" ".join(cited) if len(parts) > 1 else cited[0])
+            mapping: dict[int, int | None] = {}
+            for k in dict.fromkeys(marks):
+                stats["checked"] += 1
+                cands = pool.candidates(k)
+                held = [c for c in cands if (t := pool.text(c)) is not None and _holds(part, *t)]
+                unchecked = [c for c in cands if pool.text(c) is None]  # a data tool's source: no text to check
+                if held:
+                    target = held[0]
+                elif unchecked:
+                    target = unchecked[0]
+                else:
+                    target = pool.best(part, snippets=True) if len(part.strip()) >= 25 else None
+                mapping[k] = pool.number(target) if target is not None else None
+                if mapping[k] is None:
+                    stats["dropped"] += 1
+                elif mapping[k] != k:
+                    stats["moved"] += 1
+            part = _MARK.sub(lambda m, to=mapping: "\0" if to.get(int(m.group(1))) is None
+                             else f"[{to[int(m.group(1))]}]", part)  # fmt: skip
+            part = re.sub(r"[ \t]*\0", "", part)
+            part = re.sub(r"(\[\d{1,2}\])(?:\s*\1)+", r"\1", part)  # « [2] [2] » once
+            new.append(part)
+        lines[i] = " ".join(new) if len(parts) > 1 else new[0]
+    stats["snippets"] = pool.added
+    return "\n".join(lines), pool.sources, stats
+
+
+def attribute(content: str, sources: list[dict], texts: dict[int, str]) -> tuple[str, int]:
+    """(content with [n] after each unmarked sentence a page read backs, number of marks added). The marks the
+    model wrote are left to ``reconcile``; the other sentences are attributed even when some are marked."""
+    texts = {n: t for n, t in (texts or {}).items() if t and t.strip()}
+    if not texts or not content:
+        return content, 0
+    pool = _Pool(sources, texts, [])
+    out = content.split("\n")
+    added = 0
+    for i, parts, prose in _sentences(content):
+        new = []
+        for part, check in zip(parts, prose, strict=True):
+            if check and not _CITE.search(part) and len(part.strip()) >= 40 and not part.lstrip().startswith("|"):
+                c = pool.best(part, snippets=False)
+                if c is not None:
+                    part = _place(part, c[1])
+                    added += 1
+            new.append(part)
+        out[i] = " ".join(new) if len(parts) > 1 else new[0]
     return "\n".join(out), added
+
+
+# ------------------------------------------------------------------ a reference list the model wrote itself
+
+_REF_LINE = re.compile(r"^\s*(?:[-*•]\s*)?\[(\d{1,2})\]\s*[:.\-–—]?\s*(.{0,240})$")
+_SOURCES_HEAD = re.compile(
+    r"^\s*(?:\*\*|__|#{1,4}\s*)?(?:sources?|r[ée]f[ée]rences?)(?:\s+utilis[ée]es)?\s*(?:\*\*|__)?\s*"
+    r"(?::\s*(?:\*\*|__)?\s*(?P<rest>.{0,240}))?$",
+    re.I,
+)
+# « … donne l'accès. Source : [1]. », « (sources : [1], [2]) » at the end of the last line
+_SOURCES_TAIL = re.compile(
+    r"\s*\(?\s*(?:\*\*)?(?:sources?|r[ée]f[ée]rences?)(?:\*\*)?\s*:\s*((?:\[\d{1,2}\][\s,;]*(?:et\s+|and\s+)?)+)"
+    r"[^\n\[]{0,80}?\)?\s*\.?\s*$",
+    re.I,
+)
+_LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+.{0,240}$")
+_TOOL_TALK = re.compile(r"\b(?:l['’]outil|the\s+tool|tool\s+(?:result|response|output))\b", re.I)
+
+
+def _tool_names() -> set[str]:
+    try:
+        from birds.harness.tools import TOOLS
+
+        return set(TOOLS)
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def names_a_tool(line: str) -> bool:
+    """The line speaks of the harness's tools (« réponse de l'outil find_places »): never shown to the user."""
+    return bool(_TOOL_TALK.search(line)) or any(re.search(rf"\b{re.escape(t)}\b", line) for t in _tool_names())
+
+
+def _reference_rest(rest: str) -> bool:
+    """What follows « Sources : » is a reference (marks, links, a tool, a short name such as « OpenStreetMap »),
+    not a sentence of the answer (« Sources de financement : subventions, prêts »)."""
+    rest = rest.strip()
+    return (not rest or bool(_CITE.search(rest)) or bool(re.search(r"https?://", rest)) or names_a_tool(rest)
+            or (len(rest) <= 60 and not re.search(r"[.,;]\s", rest)))  # fmt: skip
+
+
+def strip_footer(content: str, sources: list[dict]) -> tuple[str, int]:
+    """(content without the reference list the model wrote at its end, lines removed). The sources panel lists
+    the sources; a number of a real source named there and cited nowhere else is kept inline, on the last
+    sentence before the list. A line that names a tool is always dropped."""
+    if not content or ("[" not in content and not re.search(r"(?i)sources?|r[ée]f[ée]rences?", content[-300:])):
+        return content, 0
+    known = {int(s["n"]) for s in sources or [] if str(s.get("n", "")).isdigit()}
+    lines = content.rstrip().split("\n")
+    marks: list[int] = []
+    cut = len(lines)
+    j = len(lines) - 1
+    while j >= 0:
+        line = lines[j]
+        if not line.strip():
+            j -= 1
+            continue
+        ref = _REF_LINE.match(line)
+        head = _SOURCES_HEAD.match(line)
+        if ref:
+            marks.append(int(ref.group(1)))
+        elif head and _reference_rest(head.group("rest") or ""):
+            marks += [int(x) for x in _CITE.findall(head.group("rest") or "")]
+        elif _LIST_ITEM.match(line) and re.search(r"https?://", line):
+            pass  # « - https://… » under a « Sources : » line
+        else:
+            break
+        cut = j
+        j -= 1
+    removed = len(lines) - cut
+    if removed and not any(x.strip() for x in lines[:cut]):
+        return content, 0  # the whole answer is the list: kept (nothing to say instead)
+    body = lines[:cut]
+    while body and not body[-1].strip():
+        body.pop()
+    if body:
+        m = _SOURCES_TAIL.search(body[-1])
+        if m and m.start() > 0:
+            marks += [int(x) for x in _CITE.findall(m.group(1))]
+            body[-1] = body[-1][: m.start()].rstrip()
+            if body[-1] and body[-1][-1] not in ".!?…:":
+                body[-1] += "."
+            removed += 1
+    if not removed:
+        return content, 0
+    text = "\n".join(body)
+    keep = [n for n in dict.fromkeys(marks) if n in known and f"[{n}]" not in text]
+    if keep and body:
+        last = len(body) - 1
+        while last > 0 and (not body[last].strip() or _FENCE.match(body[last])):
+            last -= 1
+        line = body[last].rstrip()
+        tail = _TAIL.search(line)
+        body[last] = line[: tail.start()].rstrip() + "".join(f" [{n}]" for n in keep) + tail.group(1)
+        text = "\n".join(body)
+    return text, removed

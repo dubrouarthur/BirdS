@@ -28,7 +28,12 @@
       typeof cfg.TRY_URL === "string" && cfg.TRY_URL ? cfg.TRY_URL : "#essayer";
     var tries = document.querySelectorAll("[data-try]");
     for (var i = 0; i < tries.length; i++) {
-      tries[i].setAttribute("href", url);
+      // data-try-qa="brief" : le chat s'ouvre avec cette action rapide prête (/?qa=brief), rien n'est envoyé
+      var qa = tries[i].getAttribute("data-try-qa");
+      var to = url;
+      if (qa && /^[a-z]+$/.test(qa) && url.charAt(0) !== "#")
+        to = url + (url.indexOf("?") < 0 ? "?" : "&") + "qa=" + qa;
+      tries[i].setAttribute("href", to);
       if (/^https?:/i.test(url)) tries[i].setAttribute("rel", "noopener");
     }
     // [data-app="#reglages-api"] : un panneau précis de l'application (même URL que « Essayer Bird », plus l'ancre).
@@ -154,6 +159,7 @@
     }
 
     scenes();
+    loops();
 
     // Apparitions discrètes : le contenu est visible par défaut (CSS). L'animation ne se joue que pour un
     // élément encore sous l'écran, quand il s'apprête à entrer ; déjà visible ou dépassé, il ne bouge pas.
@@ -177,6 +183,42 @@
       { rootMargin: "0px 0px 25% 0px", threshold: 0 },
     );
     for (var k = 0; k < items.length; k++) io.observe(items[k]);
+  }
+
+  // Boucles vidéo (le brief du matin) : muettes, sans son, rien ne se charge avant d'approcher de l'écran.
+  // Elles ne jouent qu'à l'écran ; en mouvement réduit (ou sans JavaScript), l'affiche reste et les commandes
+  // permettent de la lancer soi-même.
+  function loops() {
+    var list = document.querySelectorAll("video[data-loop]");
+    if (!list.length) return;
+    var still =
+      !("IntersectionObserver" in window) ||
+      !window.matchMedia ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches;
+    for (var i = 0; i < list.length; i++) {
+      var v = list[i];
+      v.muted = true;
+      if (still) {
+        v.setAttribute("controls", "");
+        continue;
+      }
+      v.removeAttribute("controls");
+    }
+    if (still) return;
+    var io = new IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (en) {
+          var v = en.target;
+          if (en.isIntersecting) {
+            if (v.preload === "none") v.preload = "auto";
+            var p = v.play();
+            if (p && p.catch) p.catch(function () { v.setAttribute("controls", ""); }); // prettier-ignore
+          } else v.pause();
+        });
+      },
+      { threshold: 0.35 },
+    );
+    for (var k = 0; k < list.length; k++) io.observe(list[k]);
   }
 
   // Scènes : un échange rejoué en HTML. Sans JavaScript ou en mouvement réduit, l'état final s'affiche.

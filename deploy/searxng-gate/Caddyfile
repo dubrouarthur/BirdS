@@ -1,0 +1,49 @@
+# The gate in front of one SearXNG instance: the only public domain. Bird's server sends X-Bird-Search-Key; everything
+# else gets 403. Only the JSON search, the health check and the per-engine error stats pass; no HTML page, no
+# /autocompleter, no /image proxy, nothing for a browser. SearXNG itself is reached on Railway's private network.
+# Variables (Railway): PORT (given), SEARXNG_UPSTREAM (e.g. http://searxng.railway.internal:8080), BIRD_SEARCH_KEY.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:{$PORT:8080} {
+	# no access log at all (Caddy logs requests only with a `log` directive): the queries never reach a log
+
+	@health {
+		method GET HEAD
+		path /healthz
+	}
+	handle @health {
+		reverse_proxy {$SEARXNG_UPSTREAM}
+	}
+
+	@search {
+		method GET
+		path /search
+		query format=json
+		header X-Bird-Search-Key {$BIRD_SEARCH_KEY}
+	}
+	handle @search {
+		reverse_proxy {$SEARXNG_UPSTREAM} {
+			header_up -X-Bird-Search-Key
+			header_up -Cookie
+		}
+	}
+
+	@stats {
+		method GET
+		path /stats/errors
+		header X-Bird-Search-Key {$BIRD_SEARCH_KEY}
+	}
+	handle @stats {
+		reverse_proxy {$SEARXNG_UPSTREAM} {
+			header_up -X-Bird-Search-Key
+		}
+	}
+
+	handle {
+		respond "Forbidden" 403
+	}
+}

@@ -90,6 +90,18 @@
   --series-6: #6250d6;
   --series-7: #8a8f9c;
   --series-8: #b9bcc4;
+  /* named colours asked for a chart (chartedit.py HEX: same values in the xlsx export), >= 3:1 */
+  --paint-blue: #1e5bd8;
+  --paint-orange: #d4561f;
+  --paint-green: #12855c;
+  --paint-yellow: #a87400;
+  --paint-pink: #c94a7e;
+  --paint-purple: #6250d6;
+  --paint-grey: #7a808c;
+  --paint-red: #d1342f;
+  --paint-teal: #0b7f91;
+  --paint-brown: #9a5b2e;
+  --paint-black: #2b2d33;
   /* weather glyphs and strip (widgets.js wxIcon, hourlyStrip) */
   --wx-sun: #e29a00;
   --wx-moon: #8d97ab;
@@ -201,6 +213,18 @@
     --series-6: #9085e9;
     --series-7: #7b8496;
     --series-8: #555e70;
+    /* named colours asked for a chart (chartedit.py HEX: same values in the xlsx export), >= 3:1 */
+    --paint-blue: #5b8def;
+    --paint-orange: #e0682f;
+    --paint-green: #1fa874;
+    --paint-yellow: #d19a12;
+    --paint-pink: #dd5f8f;
+    --paint-purple: #9085e9;
+    --paint-grey: #8a93a5;
+    --paint-red: #e5534b;
+    --paint-teal: #2aa9bd;
+    --paint-brown: #b97a4a;
+    --paint-black: #d9dbe0;
     --wx-sun: #f0b43c;
     --wx-moon: #cfd3dc;
     --wx-cloud: #7b8598;
@@ -262,6 +286,18 @@
   --series-6: #9085e9;
   --series-7: #7b8496;
   --series-8: #555e70;
+  /* named colours asked for a chart (chartedit.py HEX: same values in the xlsx export), >= 3:1 */
+  --paint-blue: #5b8def;
+  --paint-orange: #e0682f;
+  --paint-green: #1fa874;
+  --paint-yellow: #d19a12;
+  --paint-pink: #dd5f8f;
+  --paint-purple: #9085e9;
+  --paint-grey: #8a93a5;
+  --paint-red: #e5534b;
+  --paint-teal: #2aa9bd;
+  --paint-brown: #b97a4a;
+  --paint-black: #d9dbe0;
   --wx-sun: #f0b43c;
   --wx-moon: #cfd3dc;
   --wx-cloud: #7b8598;
@@ -1940,6 +1976,106 @@ details[open] > summary > .chev {
 }
 .series-bg-8 {
   background: var(--series-8);
+}
+/* a colour the user named for a bar, a slice or a series (edit_chart): fill, line and swatch */
+.paint-blue {
+  fill: var(--paint-blue);
+}
+.paint-orange {
+  fill: var(--paint-orange);
+}
+.paint-green {
+  fill: var(--paint-green);
+}
+.paint-yellow {
+  fill: var(--paint-yellow);
+}
+.paint-pink {
+  fill: var(--paint-pink);
+}
+.paint-purple {
+  fill: var(--paint-purple);
+}
+.paint-grey {
+  fill: var(--paint-grey);
+}
+.paint-red {
+  fill: var(--paint-red);
+}
+.paint-teal {
+  fill: var(--paint-teal);
+}
+.paint-brown {
+  fill: var(--paint-brown);
+}
+.paint-black {
+  fill: var(--paint-black);
+}
+.chart-line.paint-stroke-blue {
+  stroke: var(--paint-blue);
+}
+.chart-line.paint-stroke-orange {
+  stroke: var(--paint-orange);
+}
+.chart-line.paint-stroke-green {
+  stroke: var(--paint-green);
+}
+.chart-line.paint-stroke-yellow {
+  stroke: var(--paint-yellow);
+}
+.chart-line.paint-stroke-pink {
+  stroke: var(--paint-pink);
+}
+.chart-line.paint-stroke-purple {
+  stroke: var(--paint-purple);
+}
+.chart-line.paint-stroke-grey {
+  stroke: var(--paint-grey);
+}
+.chart-line.paint-stroke-red {
+  stroke: var(--paint-red);
+}
+.chart-line.paint-stroke-teal {
+  stroke: var(--paint-teal);
+}
+.chart-line.paint-stroke-brown {
+  stroke: var(--paint-brown);
+}
+.chart-line.paint-stroke-black {
+  stroke: var(--paint-black);
+}
+.paint-bg-blue {
+  background: var(--paint-blue);
+}
+.paint-bg-orange {
+  background: var(--paint-orange);
+}
+.paint-bg-green {
+  background: var(--paint-green);
+}
+.paint-bg-yellow {
+  background: var(--paint-yellow);
+}
+.paint-bg-pink {
+  background: var(--paint-pink);
+}
+.paint-bg-purple {
+  background: var(--paint-purple);
+}
+.paint-bg-grey {
+  background: var(--paint-grey);
+}
+.paint-bg-red {
+  background: var(--paint-red);
+}
+.paint-bg-teal {
+  background: var(--paint-teal);
+}
+.paint-bg-brown {
+  background: var(--paint-brown);
+}
+.paint-bg-black {
+  background: var(--paint-black);
 }
 .chart-card {
   margin: 0;
@@ -10287,12 +10423,15 @@ ol.a4-list > li::before {
   text-wrap: balance;
 }
 .starters {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
 }
-/* Présentation and Site & mini-app lead, side by side: two wide cards (two columns, two rows) with their drawing;
-   the quick actions follow on one row */
+/* Présentation, Site & mini-app and Brief du matin lead, side by side: three wide cards (a third of the row each,
+   two rows) with their drawing; the four quick actions follow on one row (a quarter each) */
+.starters > li {
+  grid-column: span 3;
+}
 .starters > li.is-featured {
-  grid-column: span 2;
+  grid-column: span 4;
   grid-row: span 2;
 }
 .starter.is-featured {
@@ -10429,9 +10568,14 @@ ol.a4-list > li::before {
   }
   /* the two leading cards side by side (site, then presentation): one row less, so the whole grid — « Plus
      d'outils » and Bird local included — stays above the message box at 360 × 740 */
+  .starters > li,
   .starters > li.is-featured {
     grid-column: auto;
     grid-row: auto;
+  }
+  /* an odd count (Bird local offered or not) never leaves one card alone in its row: the last one takes the row */
+  .starters > li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
   .starter,
   .starter.is-featured {

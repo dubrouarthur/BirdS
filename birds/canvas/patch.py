@@ -219,14 +219,42 @@ def refs(words: str, doc: dict) -> list[str]:
         idx = len(blocks) - 1 if n == -1 else n - 1
         if 0 <= idx < len(blocks):
             out.append(blocks[idx]["id"])
-    # « slides 2 et 3 », « les diapos 2, 3 et 4 »
-    m = re.search(rf"\b{_UNIT}\s+(\d{{1,2}})((?:\s*(?:,|et|and|&)\s*\d{{1,2}})+)", words or "", re.I)
-    if m:
-        for x in re.findall(r"\d{1,2}", m.group(2)):
-            idx = int(x) - 1
-            if 0 <= idx < len(blocks) and blocks[idx]["id"] not in out:
-                out.append(blocks[idx]["id"])
+    # « slides 2 et 3 », « les diapos 2, 3 et 4 », « la diapositive 2 et la 3 », « slides 1 à 4 », « 2-4 »
+    for n in _listed(words):
+        idx = n - 1
+        if 0 <= idx < len(blocks) and blocks[idx]["id"] not in out:
+            out.append(blocks[idx]["id"])
     return out
+
+
+# « slides 1 à 4 », « diapos 2-4 », « de la 2 à la 5 », « slides 2 through 4 »
+_RANGE = re.compile(rf"\b{_UNIT}\s+(?:(?:de|from)\s+)?(?:(?:la|le|l['’]|the)\s*)?(\d{{1,2}})\s*"
+                    rf"(?:à|a|au|-|–|—|to|through|thru|jusqu['’]?\s*(?:à|a)?)\s*(?:(?:la|le|l['’]|the)\s*)?"
+                    rf"(\d{{1,2}})\b", re.I)  # fmt: skip
+# « slides 2 et 3 », « la diapositive 2 et la 3 », « slides 2, 3 and 4 »
+_LIST = re.compile(rf"\b{_UNIT}\s+(\d{{1,2}})((?:\s*(?:,|et|and|&)\s*(?:(?:la|le|l['’]|the)\s+)?\d{{1,2}}\b)+)",
+                   re.I)  # fmt: skip
+
+
+def _listed(words: str) -> list[int]:
+    """Every number a range or a list of blocks names, in order (a range of at most 30 blocks)."""
+    out: list[int] = []
+    for m in _RANGE.finditer(words or ""):
+        a, b = int(m.group(1)), int(m.group(2))
+        if a <= b and b - a < 30:
+            out.extend(range(a, b + 1))
+    for m in _LIST.finditer(words or ""):
+        out.extend(int(x) for x in [m.group(1), *re.findall(r"\d{1,2}", m.group(2))])
+    return list(dict.fromkeys(out))
+
+
+def _numbers_said(words: str) -> int:
+    """How many blocks the words number (a range counted whole): more than ``refs`` resolved means a block the
+    words alone cannot place (out of the deck, an unusual phrasing): the model's turn, never a partial change."""
+    bare = re.sub(r"[«\"“][^»\"”]*[»\"”]", " ", words or "")
+    said = set(_listed(bare))
+    said.update(int(x) for x in re.findall(r"\b(\d{1,2})\b", bare))
+    return len(said)
 
 
 _DELETE = re.compile(r"\b(?:supprime[rz]?|enl[eè]ve[rz]?|retire[rz]?|efface[rz]?|vire[rz]?|delete|remove|drop)\b", re.I)
@@ -337,6 +365,8 @@ def direct_ops(words: str, doc: dict) -> tuple[list[dict], str] | None:
         return None
     if _SWAP.search(text) and len(ids) == 2:
         return [{"op": "swap", "id": ids[0], "other": ids[1]}], "swap"
+    if (_DELETE.search(text) or _DUP.search(text)) and _numbers_said(text) > len(dict.fromkeys(ids)):
+        return None  # « supprime les diapos 2 à 9 » on five: never a partial change said done
     if _DELETE.search(text) and not re.search(r"\b(?:mots?|phrases?|lignes?|points?|puces?|words?|sentences?|bullets?|"
                                               r"lines?|chiffres?|ce qui|tout ce)\b", text, re.I):  # fmt: skip
         return [{"op": "delete", "id": i} for i in ids], "delete"

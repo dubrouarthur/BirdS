@@ -11,6 +11,8 @@ import re
 
 from birds.canvas import convert, dsl, images, patch, pictures, turn
 
+from . import canvas_subjects
+
 DECK = {
     "fr": """---
 title: {subject}
@@ -149,6 +151,19 @@ DOC_BODIES = {
         ("Conclusion", "Un pilote court donne les chiffres qui manquent pour décider.", "", ""),
     ],
 }  # fmt: skip
+# the default English report (« Write a short report on … »): English words in an English chat (review 02/12/2026)
+DOC_BODIES_EN = {
+    "rapport": [
+        ("Summary", "This report presents the topic, the findings and recommendations[^1].", "cle",
+         "Start small, measure, then roll out."),
+        ("Findings", "- Usage is growing\n- The teams' expectations are clear\n- The budget remains tight", "image", ""),
+        ("Options", "| Option | Advantage | Limit |\n|---|---|---|\n| Short pilot | Fast | Little hindsight |\n"
+                    "| Wide rollout | Global effect | High risk |", "", ""),
+        ("Recommendations", "Start with a six-week pilot, then decide on measured figures.", "attention",
+         "The items of this example are fictional: replace them with yours."),
+        ("Conclusion", "A short pilot gives the figures needed to decide.", "", ""),
+    ],
+}  # fmt: skip
 LETTER = {
     "fr": "Madame, Monsieur,\n\nPar la présente, je vous fais part de ma demande. Ce courrier est un exemple scripté "
           "(mode démo) : remplacez-le par votre situation.\n\nJe vous remercie de bien vouloir m'en confirmer la "
@@ -167,13 +182,16 @@ def doc_text(subject: str, query: str, lg: str, words: str) -> str:
     if tid == "lettre":
         return head + f"# {'Lettre' if lg == 'fr' else 'Letter'}\n" + LETTER[lg] + "\n"
     out = [head]
-    for title, body, extra, extra_text in DOC_BODIES.get(tid, DOC_BODIES["rapport"]):
+    bodies = DOC_BODIES_EN.get(tid) or DOC_BODIES_EN["rapport"] if lg == "en" else DOC_BODIES.get(tid, DOC_BODIES["rapport"])
+    for title, body, extra, extra_text in bodies:
         out.append(f"# {title}\n{body}\n")
         if extra == "image":
-            out.append(f'::: image query="{query}" caption="Illustration de l\'exemple"\n:::\n')
+            cap = "Illustration de l'exemple" if lg == "fr" else "Illustration of the example"
+            out.append(f'::: image query="{query}" caption="{cap}"\n:::\n')
         elif extra:
             out.append(f"::: {extra}\n{extra_text}\n:::\n")
-    out.append("[^1]: Exemple de source (contenu scripté du mode démo).\n")
+    out.append("[^1]: Exemple de source (contenu scripté du mode démo).\n" if lg == "fr" else
+               "[^1]: Sample source (scripted demo content).\n")
     return "".join(out)
 
 
@@ -395,7 +413,7 @@ def _q(text: str) -> str:
     return re.sub(r"[\"\n]", " ", text)[:60].strip()
 
 
-def kit_page(p: turn.Plan, words: str, subject: str) -> str:
+def kit_page(p: turn.Plan, words: str, subject: str, lg: str = "fr") -> str:
     """A new page in demo mode: the code kit's template the rules choose (codekit.hint), its title and heading set to
     the subject, as the « model » would write it (kit.css is then added by the harness, as on a real turn). The
     historical demo page stays for « landing page » (tests/e2e/canvas_code.spec.js drives it)."""
@@ -411,7 +429,10 @@ def kit_page(p: turn.Plan, words: str, subject: str) -> str:
     out = []
     for f in codekit.template_files(t):
         text = f["text"]
-        if f["name"] == "index.html":
+        filled = canvas_subjects.site(subject, lg)
+        if f["name"] == "index.html" and t == "minisite" and filled:
+            text = filled  # a home-screen subject (« les châteaux de la Loire »): its scripted page, not the frame
+        elif f["name"] == "index.html":
             text = re.sub(r"<title>[^<]*</title>", lambda _m: f"<title>{_html(subject)}</title>", text, count=1)
             text = re.sub(r"(<h1\b[^>]*>)[^<]*(</h1>)", lambda m: m.group(1) + _html(subject) + m.group(2), text,
                           count=1)  # fmt: skip
@@ -440,12 +461,12 @@ def scripted(p: turn.Plan, words: str, lang: str) -> str:
         if p.kind == "deck" and re.search(r"\b(?:mises? en page|layouts?|galerie)\b", words, re.I):
             return GALLERY
         if p.kind == "deck":
-            return DECK[lg].format(subject=subject, query=_q(subject))
+            return canvas_subjects.deck(subject, lg) or DECK[lg].format(subject=subject, query=_q(subject))
         if p.kind == "doc":
-            return doc_text(subject, _q(subject), lg, words)
+            return canvas_subjects.doc(subject, lg) or doc_text(subject, _q(subject), lg, words)
         if p.kind == "diagram":
             return f"```mermaid\n{FLOW[lg]}\n```\n"
-        page = kit_page(p, words, subject)
+        page = kit_page(p, words, subject, lg)
         if page:
             return page
         t = PAGE_TEXT[lg]

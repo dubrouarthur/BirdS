@@ -415,6 +415,25 @@ def test_activated_team_gets_a_compact_digest_of_the_last_turn(tmp_path):
     assert crew._shared(crew_mod.Brief(tool="make_slides", instr=crew.instr)).startswith("Contexte de la conversation")
 
 
+def test_the_team_follows_the_standing_instructions_of_the_whole_conversation(tmp_path):
+    """« Je prépare un cours pour des CM2, tutoie-les » in turn 1, a question in turn 2, the dossier in turn 3: the
+    writers get the audience and the address, typed and from templates (never the person's raw text)."""
+    crew = Crew(make_agent(tmp_path, Script(lambda *a: "")), decide("fais un dossier complet sur les volcans", mode="on"))
+    history = [{"role": "user", "content": "Je prépare un cours pour des CM2. Tutoie-moi, et pas d'emoji."},
+               {"role": "assistant", "content": "Avec plaisir !"},
+               {"role": "user", "content": "C'est quoi un magma ?"},
+               {"role": "assistant", "content": "Une roche fondue."}]  # fmt: skip
+    crew.history, crew.kept, crew.instr = crew._digest(history), history, "fais un dossier complet sur les volcans"
+    from birds.harness import standing
+
+    crew.standing = standing.lines(standing.merge(history), "fr")
+    shared = crew._shared(crew_mod.Brief(tool="make_document", instr=crew.instr))
+    assert "Consignes de la conversation (à respecter) :\n- Tutoyer la personne.\n- Aucun emoji.\n" in shared
+    assert "- Public : élèves de CM2." in shared and "Je prépare un cours" not in shared.split("Demande :")[1]
+    state = crew._state(crew_mod.Brief(tool="make_document", instr=crew.instr))
+    assert state["standing"] == crew.standing  # a long task's next slice keeps them
+
+
 def test_activated_and_disabled_modes():
     assert decide("Bonjour", mode="on").no_deliverable and decide("Bonjour", mode="on").recipe is None
     assert decide("écris un mail court à Paul pour décaler notre point", mode="on").recipe == "generic"

@@ -67,6 +67,27 @@ export function briefAsks(w) {
   return [...new Set(out)].slice(0, 3);
 }
 
+/** One line under the greeting, from the card's own fields only: the sky and the range, then the day
+ * (« Partiellement nuageux, 5° à 9° · jour ouvré · Jour de Noël dans 32 j »). Empty when nothing answered. */
+export function daySummary(w) {
+  if (!w || w.type !== "brief") return "";
+  const parts = [];
+  const wx = w.weather || {};
+  if (ok(wx)) {
+    const sky = wx.icon !== "unknown" && wx.label ? wx.label : "";
+    const range = wx.min != null && wx.max != null ? bt("sum.range", { min: deg(wx.min), max: deg(wx.max) }) : "";
+    const head = [sky, range].filter(Boolean).join(", ");
+    if (head) parts.push(head);
+  }
+  const c = w.calendar || {};
+  if (ok(c)) {
+    parts.push(c.holiday ? bt("holiday", { name: c.holiday }) : bt(c.workday ? "sum.workday" : "sum.workday.no"));
+    if (c.next_holiday && Number.isFinite(c.next_holiday.in_days))
+      parts.push(bt("sum.next", { name: c.next_holiday.name, n: c.next_holiday.in_days }));
+  }
+  return parts.join(" · ");
+}
+
 function weatherBits(wx) {
   const out = [];
   if (wx.min != null && wx.max != null) out.push(bt("min.max", { min: deg(wx.min), max: deg(wx.max) }));
@@ -286,7 +307,12 @@ function weatherSection(w) {
 
 function newsSection(w) {
   const n = w.news || {};
-  const head = h("p", { class: "brief-label", text: bt("news") });
+  const head = h(
+    "p",
+    { class: "brief-label" },
+    bt("news"),
+    w.demo && [" ", h("span", { class: "brief-tag", text: bt("news.demo.tag") })],
+  );
   if (!ok(n))
     return h("div", { class: "brief-sec brief-news", "data-sec": "news" }, head, calm(bt(`news.${["none", "unavailable", "empty"].includes(n.why) ? n.why : "unavailable"}`)));
   const items = n.items || [];
@@ -410,12 +436,22 @@ function refreshAsk(w) {
   return bt(`refresh.ask${tomorrow ? ".tomorrow" : ""}${place ? ".place" : ""}`, { place });
 }
 
+/** Share the plain text where the system offers it (phones), else copy it: one button, never a dead end. */
+function shareBrief(w) {
+  const text = briefText(w);
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function")
+    return navigator.share({ title: bt(w.day === "tomorrow" ? "title.tomorrow" : "title"), text }).catch(() => {});
+  return copyText(text, bt("copied"));
+}
+
 export function renderBrief(w) {
   if (!w || w.type !== "brief") return null;
   const id = `w-brief-${Math.random().toString(36).slice(2, 8)}`;
   const hour = Number(String(w.at || "08").slice(0, 2));
   const hello = w.day === "tomorrow" ? bt("tomorrow") : bt(hour >= 18 ? "evening" : "hello");
   const where = placeName(w);
+  const summary = daySummary(w);
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   return h(
     "section",
     { class: "widget widget-brief", "aria-labelledby": id, "data-widget": "brief", "data-day": w.day || "today" },
@@ -428,6 +464,7 @@ export function renderBrief(w) {
         h(
           "p",
           { class: "brief-eyebrow" },
+          h("span", { class: "brief-eyebrow-mark" }, icon("get_brief")),
           bt(w.day === "tomorrow" ? "title.tomorrow" : "title"),
           w.demo && [" · ", h("span", { class: "brief-demo", text: bt("demo") })],
           w.at && [" · ", h("span", { class: "num", text: bt("updated", { time: w.at }) })],
@@ -435,15 +472,25 @@ export function renderBrief(w) {
         h(
           "h3",
           { class: "brief-hello", id },
-          [hello, dayName(w.date), where].filter(Boolean).map((part, i) => [i > 0 && h("span", { class: "brief-dot", "aria-hidden": "true", text: " · " }), i > 0 && h("span", { class: "sr-only", text: ", " }), part]),
+          h("span", { class: "brief-hello-word", text: hello }),
+          h("span", { class: "sr-only", text: ", " }),
+          h(
+            "span",
+            { class: "brief-hello-day" },
+            [dayName(w.date), where]
+              .filter(Boolean)
+              .map((part, i) => [i > 0 && h("span", { class: "brief-dot", "aria-hidden": "true", text: " · " }), i > 0 && h("span", { class: "sr-only", text: ", " }), part]),
+          ),
         ),
         w.place?.region && h("p", { class: "brief-region", text: w.place.region }),
+        summary && h("p", { class: "brief-summary", "data-part": "summary", text: summary }),
       ),
       h(
         "div",
         { class: "brief-tools" },
         button("btn-icon btn-ghost brief-tool", "retry", bt("refresh"), () => ask(refreshAsk(w)), { "data-act": "refresh" }),
         button("btn-icon btn-ghost brief-tool", "copy", bt("copy"), () => copyText(briefText(w), bt("copied")), { "data-act": "copy" }),
+        canShare && button("btn-icon btn-ghost brief-tool", "upload", bt("share"), () => shareBrief(w), { "data-act": "share" }),
       ),
     ),
     weatherSection(w),

@@ -1032,6 +1032,14 @@ function renderPlan(turn, handlers) {
 // ------------------------------------------------------------------ the team card
 
 /** The plan card, or the chip and the activity; once done, one folded line. */
+/** The team ended on its own abstention (no verifiable figure, out of time) with no answer written instead: the
+ * turn offers « Répondre en mode simple ». Never after a Stop, a lost connection, a refusal or a fallback. */
+export function offersSimple(turn) {
+  const d = turn?.crew?.done;
+  return !!d && !d.ok && !!d.reason && !d.fallback && !d.stopped && !d.dropped && !d.denied &&
+    turn.status !== "running";
+}
+
 export function renderAgents(turn, handlers) {
   if (
     turn.crewPlan &&
@@ -1222,12 +1230,23 @@ export function renderAgents(turn, handlers) {
           h("span", { class: "crew-hint", text: t("agent.resume.hint") }),
         )
       : null;
+  // the team gave up (no verifiable figure, out of time) with no answer of its own: one click resends the request
+  // in simple mode (the « Revenir au mode simple » of the live chip is gone once the team is done)
+  const simple =
+    offersSimple(turn) && handlers.onAgentOff
+      ? h(
+          "div",
+          { class: "crew-resume", "data-crew-simple": "" },
+          h("button", { class: "btn btn-primary btn-small", type: "button", "data-act": "agent-simple", onclick: () => handlers.onAgentOff(turn) }, svg(GLYPH.play), h("span", { text: t("agent.simple") })),
+        )
+      : null;
   return h(
     "section",
     { class: "crew is-done", "aria-label": t("agent.title") },
     chip_,
     box,
     resume,
+    simple,
   );
 }
 

@@ -67,6 +67,21 @@ def chart_summary(lang: str, values: int, series: int) -> str:
     )
 
 
+_EDIT_WORDS = {
+    "colors": ("couleurs", "colours"), "type": ("type", "type"), "horizontal": ("orientation", "orientation"),
+    "sort": ("ordre", "order"), "title": ("titre", "title"), "unit": ("unité", "unit"), "values": ("valeurs", "values"),
+    "labels": ("libellés", "labels"),
+}  # fmt: skip
+
+
+def chart_edit_summary(lang: str, version: int, edits: list) -> str:
+    """« Graphique mis à jour, version 2 (couleurs) »: the step line of an edit_chart call."""
+    en = lang == "en"
+    what = ", ".join(_EDIT_WORDS[e][1 if en else 0] for e in edits if e in _EDIT_WORDS)
+    tail = f" ({what})" if what else ""
+    return f"Chart updated, version {version}{tail}" if en else f"Graphique mis à jour, version {version}{tail}"
+
+
 def _stems(words: set[str]) -> set[str]:
     return {w[:-1] if len(w) > 4 and w[-1] in "sx" else w for w in words}
 
@@ -686,6 +701,7 @@ class DemoBackend:
             "make_document",
             "make_sheet",
             "make_chart",
+            "edit_chart",
             "find_places",
             "find_company",
             "convert_currency",
@@ -754,6 +770,11 @@ class DemoBackend:
             return canvas_demo.run(run, cplan, own_words(last))
         if crew_web.demo_match(last, request):
             return crew_web.demo_crew(run)  # Mode Agent, scripted
+        from birds.harness import chartedit
+
+        prev_chart = None if request.attachments else chartedit.previous_chart(request.messages[:-1])
+        if prev_chart is not None and chartedit.edit_ask(own_words(last), prev_chart):
+            return run.scenario_chart_edit(prev_chart)  # a change to the chart just shown: its next version
         from birds.web import demo_modules  # deep research, calculator, the user's modules: the real code
 
         if demo_modules.research_match(last, request):
@@ -955,7 +976,7 @@ class _DemoRun:
                 "web_images": web_images or [],
                 "code_checks": code_checks(content),
                 "widgets": widgets or [],
-                **({"memo": self._memo()} if self.context or getattr(self, "data_memo", "") else {}),
+                **({"memo": m} if (m := self._memo(charts)) else {}),
                 **({"plan": plan} if plan else {}),
                 **({"demo_next": [{"label": a, "prompt": b} for a, b in next_steps]} if next_steps else {}),
                 **({"canvas": self.adopted} if getattr(self, "adopted", None) else {}),  # the file, in the canvas too
@@ -980,11 +1001,14 @@ class _DemoRun:
             )
         )
 
-    def _memo(self) -> str:
+    def _memo(self, charts=None) -> str:
         from birds.harness.history import memo
 
         out = memo(self.lang, [], [], [], None, context=self.context) if self.context else ""
-        return (out + "\n" + getattr(self, "data_memo", "")).strip()
+        # the chart shown, as a live turn records it: « change la couleur des barres » reads it next turn
+        plain = [c for c in charts or [] if isinstance(c, dict) and c.get("v") != 2 and c.get("rows")]
+        shown = memo(self.lang, [], [], [], None, charts=plain) if plain else ""
+        return "\n".join(x for x in (out, shown, getattr(self, "data_memo", "")) if x).strip()
 
     def make_file(self, tool: str, arguments: dict, summary: str) -> dict:
         """Create a real office file with the harness tool, in a temporary folder, and return it inline."""
@@ -1493,8 +1517,10 @@ class _DemoRun:
         charts: list = []
         widgets, urls, info = self._widget_step(intent.tool, intent.args, words, charts=charts)
         text, titles = opendata_demo.answer(intent.tool, widgets, charts, info, self.lang)
-        self.finish(text, sources=self._sources(urls, titles), widgets=[w for w in widgets if w.get("type") != "event"],
-                    charts=charts)  # fmt: skip
+        shown = [w for w in widgets if w.get("type") != "event"]
+        missing = not shown and not charts  # not in the recording: what the demo does hold, one click away
+        self.finish(text, sources=self._sources(urls, titles), widgets=shown, charts=charts,
+                    next_steps=opendata_demo.recorded_asks(self.lang) if missing else None)  # fmt: skip
 
     def scenario_brief(self) -> None:
         from . import brief_demo  # the morning brief on recorded answers (birds/web/brief_demo.py)
@@ -2064,6 +2090,12 @@ class _DemoRun:
             "Les chiffres sont fournis : je les mets en graphique, sans chercher sur le web.",
             "The figures are given: I chart them, without searching the web.",
         )
+        from birds.harness.agent import chart_call, figures_in
+
+        mine = figures_in(own_words(last))
+        if mine:  # the user's own figures: drawn as the harness draws them live (type from the shape of the data)
+            words = own_words(next((m["content"] for m in reversed(self.req.messages) if m["role"] == "user"), ""))
+            return self._chart_out(chart_call(words, figures_in(words), self.lang), words, "request")
         if re.search(r"\b(?:courbe|line|évolution|evolution)\b", last):
             args = {
                 "title": t("Demandes traitées par mois (démo)", "Requests handled per month (demo)"),
@@ -2118,6 +2150,70 @@ class _DemoRun:
             step_event(index, "make_chart", shown, "done", summary, time.monotonic() - start, info={"chart": "c1"})
         )
         self.finish(comment, charts=[spec])
+
+    def _chart_out(self, args: dict, words: str, source: str) -> None:
+        """A chart of the user's own figures (the real chart_call + normalize_chart), its comment computed from the
+        numbers (highest, lowest)."""
+        from birds.harness.tools.chart import _fmt, normalize_chart
+
+        spec, _ = normalize_chart(args, self.lang, words)
+        spec = {"id": "c1", **spec, "source": source}
+        index = self.steps
+        self.steps += 1
+        shown = {"title": spec["title"], "type": spec["type"]}
+        start = time.monotonic()
+        self.ctx.emit(step_event(index, "make_chart", shown, "running"))
+        self.pause(0.8)
+        summary = chart_summary(self.lang, len(spec["rows"]), len(spec["columns"]) - 1)
+        self.ctx.emit(
+            step_event(index, "make_chart", shown, "done", summary, time.monotonic() - start, info={"chart": "c1"})
+        )
+        rows = [r for r in spec["rows"] if r[1] is not None]
+        hi, lo = max(rows, key=lambda r: r[1]), min(rows, key=lambda r: r[1])
+        unit = f" {spec['unit']}" if spec.get("unit") else ""
+        comment = self.t(
+            f"Voici le graphique de vos chiffres. Le plus haut : {hi[0]} ({_fmt(hi[1])}{unit}) ; le plus bas : "
+            f"{lo[0]} ({_fmt(lo[1])}{unit}).",
+            f"Here is the chart of your figures. Highest: {hi[0]} ({_fmt(hi[1])}{unit}); lowest: {lo[0]} "
+            f"({_fmt(lo[1])}{unit}).",
+        )
+        self.finish(comment, charts=[spec])  # its chips: the chart's own (followups.js), as live
+
+    def scenario_chart_edit(self, prev: dict) -> None:
+        """« Change la couleur des barres en bleu pour T1… » after a chart: the real chartedit code reads the change
+        and makes the next version, shown again; a change it cannot read is asked for."""
+        from birds.harness import chartedit
+
+        last = own_words(next((m["content"] for m in reversed(self.req.messages) if m["role"] == "user"), ""))
+        edit = chartedit.parse_edit(last, prev, self.lang)
+        spec = None
+        if edit is not None:
+            try:
+                spec, changes = chartedit.apply_edit(prev, edit, self.lang, last)
+            except Exception:  # noqa: BLE001 - scripted: the demo asks again rather than invent
+                spec = None
+        if spec is None:
+            self.pause(0.3)
+            examples = [("T1 en bleu", "Mets T1 en bleu."), ("Trie par valeur", "Trie le graphique par valeur décroissante.")]
+            if self.lang == "en":
+                examples = [("Q1 in blue", "Make Q1 blue."), ("Sort by value", "Sort the chart by value, highest first.")]
+            return self.finish(self.t(
+                "En mode démo, je lis les changements simples du graphique : une couleur par barre, le type, le tri, "
+                "le titre, une valeur à ajouter ou retirer. Dites-moi lequel.",
+                "In demo mode I read simple changes to the chart: a colour per bar, the type, the order, the title, a "
+                "value to add or remove. Tell me which one."), next_steps=examples)  # fmt: skip
+        spec = {"id": "c1", **spec}
+        index = self.steps
+        self.steps += 1
+        shown = {k: v for k, v in edit.items() if k in ("colors", "type", "sort", "title", "horizontal")}
+        start = time.monotonic()
+        self.ctx.emit(step_event(index, "edit_chart", shown, "running"))
+        self.pause(0.6)
+        summary = chart_edit_summary(self.lang, spec["version"], changes)
+        info = {"chart": "c1", "version": spec["version"], "edits": changes}
+        self.ctx.emit(step_event(index, "edit_chart", shown, "done", summary, time.monotonic() - start, info=info))
+        comment = chartedit.describe(spec, self.lang)  # what changed, from the new version itself
+        self.finish(comment, charts=[spec])  # its chips: the chart's own (followups.js), as live
 
     def scenario_xss(self) -> None:
         self.pause(0.2)
@@ -2220,6 +2316,26 @@ _EARLIER_NOTE = {
     "fr": "Document de la conversation, à lire seulement si la demande porte dessus",
     "en": "Document from this conversation, to read only if the request is about it",
 }
+# the deliverable of the conversation (deck, document), written as text into the run's workspace: a question about
+# its content (« qu'as-tu mis sur la diapo 4 ? ») is answered from it, never from memory (canvas_web.materialize)
+_CANVAS_NOTE = {
+    "fr": "Document ouvert dans le canevas, à lire avec read_file si la demande porte sur son contenu",
+    "en": "Document open in the canvas, to read with read_file if the request is about its content",
+}
+
+
+def with_canvas_note(user_sent: str, paths: list[str], request, lang: str) -> str:
+    """The user message with one note per file of the conversation's deliverable (« [Document ouvert dans le
+    canevas… : canvas/presentation.md] »), so the model knows it can read it. Not on an edit aimed at one block
+    (the canvas turn gives that block itself), never twice (a regenerated turn comes back with its notes)."""
+    canvas = getattr(request, "canvas", None)
+    if not paths or (isinstance(canvas, dict) and canvas.get("target")):
+        return user_sent
+    lines = [f"[{_CANVAS_NOTE['en' if lang == 'en' else 'fr']} : {p}]" for p in paths[:4]]
+    lines = [ln for ln in lines if ln not in user_sent]
+    return user_sent + "\n\n" + "\n".join(lines) if lines else user_sent
+
+
 ATTACH_DIR = "pieces-jointes"
 
 
@@ -2273,13 +2389,50 @@ _SEARCH_CODES = {
     "search_unauthorized": ("Clé de l'API de recherche refusée", "Search API key refused"),
     "search_bad_request": ("Requête refusée par le moteur de recherche", "Query refused by the search engine"),
     "search_failed": ("Le moteur de recherche n'a pas répondu", "The search engine did not answer"),
-    "search_unavailable": ("Recherche web indisponible pour le moment", "Web search unavailable for now"),
+    "search_unavailable": ("Recherche web indisponible : je réponds sans source vérifiée",
+                           "Web search unavailable: answering without a verified source"),
+    "search_exhausted": ("Recherche web indisponible : je réponds sans source vérifiée",
+                         "Web search unavailable: answering without a verified source"),
+    "circuit_open": ("Moteur de recherche mis de côté quelques minutes", "Search engine set aside for a few minutes"),
+    "low_quality": ("Résultats de recherche trop faibles", "Search results too weak"),
+    "timeout": ("La recherche a pris trop de temps", "The search took too long"),
+    "beta_closed": ("Bird local · bêta fermée : la recherche relayée demande l'accès",
+                    "Bird local · closed beta: the relayed search needs access"),
     "wikipedia_rate_limited": ("Wikipédia limite les requêtes, réessayez dans une minute",
                                "Wikipedia is limiting requests, try again in a minute"),
     "wikipedia_unavailable": ("Wikipédia est indisponible pour le moment", "Wikipedia is unavailable for now"),
     "wikipedia_forbidden": ("Wikipédia refuse l'accès pour le moment", "Wikipedia is refusing access for now"),
     "wikipedia_enterprise_auth": ("Identifiants Wikimedia Enterprise refusés", "Wikimedia Enterprise credentials refused"),
+    "wikipedia_failed": ("Wikipédia n'a pas répondu", "Wikipedia did not answer"),
 }
+_SEARCH_DEFAULT = ("La recherche web n'a pas abouti", "The web search did not succeed")
+# one or two words per step of the search trace (« SearXNG (blocage) → Brave Search (quota) → Wikipédia »)
+_TRAIL_WORDS = {
+    "empty": ("rien trouvé", "nothing found"), "low_quality": ("résultats faibles", "weak results"),
+    "timeout": ("trop lent", "too slow"), "circuit_open": ("mis de côté", "set aside"),
+    "skipped_budget": ("non interrogé, temps écoulé", "not asked, out of time"),
+    "pending": ("toujours en attente", "still waiting"),
+    "search_quota": ("quota", "quota"), "search_rate_limited": ("limite de débit", "rate limited"),
+    "search_unauthorized": ("clé refusée", "key refused"), "search_unavailable": ("blocage", "blocked"),
+    "search_failed": ("panne", "down"), "search_bad_request": ("requête refusée", "query refused"),
+    "wikipedia_rate_limited": ("limite de débit", "rate limited"), "wikipedia_unavailable": ("panne", "down"),
+    "wikipedia_forbidden": ("accès refusé", "access refused"), "wikipedia_failed": ("panne", "down"),
+    "wikipedia_enterprise_auth": ("identifiants refusés", "credentials refused"), "beta_closed": ("bêta fermée",
+                                                                                                  "closed beta"),
+}  # fmt: skip
+
+
+def search_trail(tried, lang: str) -> str:
+    """The steps of a web search as one line for the person: engine (why it was passed over) → … → engine."""
+    parts = []
+    rows = [t for t in tried or [] if isinstance(t, dict) and str(t.get("label") or "").strip()]
+    for i, t in enumerate(rows):
+        label = " ".join(str(t.get("label") or "").split())[:40]
+        code = str(t.get("code") or "")
+        final = i == len(rows) - 1 and code == "low_quality"  # the engine whose results were given: no remark
+        words = _TRAIL_WORDS.get(code, ("erreur", "error")) if code not in ("ok", "") and not final else None
+        parts.append(f"{label} ({_t(lang, *words)})" if words else label)
+    return " → ".join(parts)
 
 
 IMAGE_TEXT_CHARS = 6000  # hard cap of one image transcription (a dense A4 page), applied before any use
@@ -2420,9 +2573,12 @@ def strip_memo(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).rstrip()
 
 
-def claims_unmade_change(answer: str, open_canvas, run) -> bool:
+def claims_unmade_change(answer: str, open_canvas, run, *, words: str = "", edit_turn: bool = False) -> bool:
     """« Voici une version corrigée » with a deliverable open while this turn produced no new version and no file:
-    the harness checks, the model's claim is not passed on (rien n'est inventé)."""
+    the harness checks, the model's claim is not passed on (rien n'est inventé). Only on a turn that asked to change
+    the open deliverable (``edit_turn``: the canvas planned a patch, a direct or a reopen; or ``words`` are an edit of
+    it): an ordinary question asked while a deck is open is answered, never turned into « je n'ai pas modifié »."""
+    from birds.canvas import intents as canvas_intents
     from birds.canvas import turn as canvas_turn
 
     doc = (open_canvas or {}).get("doc") if isinstance(open_canvas, dict) else None
@@ -2430,7 +2586,12 @@ def claims_unmade_change(answer: str, open_canvas, run) -> bool:
         return False
     if any(str(s.tool).startswith("make_") and not s.error for s in getattr(run, "steps", []) or []):
         return False
-    return bool(canvas_turn.CHANGE_CLAIM.search(answer or ""))
+    if not edit_turn:
+        try:
+            edit_turn = bool(words) and canvas_intents.edit_ask(words, str(doc.get("kind") or "doc"))
+        except Exception:  # noqa: BLE001 - a guess on the words never breaks a turn
+            edit_turn = False
+    return edit_turn and bool(canvas_turn.CHANGE_CLAIM.search(answer or ""))
 
 
 def decided_lang(pinned: str | None, messages: list[dict], ui: str | None, src: str | None = None) -> str | None:
@@ -2882,6 +3043,7 @@ class HarnessBackend:
         workspace = Path(tempfile.mkdtemp(prefix="bird-run-")) if ephemeral else self.workspace
         t0 = time.monotonic()
         image_texts, image_usage, hist_stats = [], [], None
+        edit_turn = False  # the canvas planned a change of the open deliverable (claims_unmade_change)
         data_prep = None  # data analysis hook (birds/harness/analysis/hooks.py): a table the harness computes on
         try:
             attach_dir = workspace if ephemeral else workspace / ATTACH_DIR
@@ -2912,8 +3074,9 @@ class HarnessBackend:
 
                 studio = studio_runner.for_request(request.studio)
                 cfg.allowed_tools = tuple(t for t in cfg.allowed_tools if t in set(studio.allowed))
+            canvas_files: list[str] = []
             if ephemeral:  # the open deliverable's files, readable by read_file (never in a user's own folder)
-                canvas_web.materialize(getattr(request, "canvas", None), workspace)
+                canvas_files = canvas_web.materialize(getattr(request, "canvas", None), workspace)
 
             def on_step_start(index: int, tool: str, arguments: dict) -> None:
                 ctx.check()  # stop between two tool calls when the user pressed stop
@@ -2939,7 +3102,7 @@ class HarnessBackend:
 
             hooks = Hooks(
                 on_token=lambda text: ctx.emit({"type": "delta", "content": text}),
-                on_reset=lambda: ctx.emit({"type": "delta_reset"}),
+                on_reset=lambda why="tool": ctx.emit({"type": "delta_reset", "why": why}),
                 on_step_start=on_step_start,
                 on_step_end=on_step_end,
                 on_status=lambda state, info: ctx.emit({"type": "status", "state": state, **(info or {})}),
@@ -3032,6 +3195,7 @@ class HarnessBackend:
                     earlier_names=old_names,
                     personal=request.personal,
                 )
+                user_sent = with_canvas_note(user_sent, canvas_files, request, rl)
                 state_ui = len(kept) + 1  # index of this turn's user message in the agent's messages
                 if studio is not None:  # the model picks the skills from their index; their bodies join this turn
                     studio.chosen, studio.pick = studio_runner.pick_skills(
@@ -3068,10 +3232,19 @@ class HarnessBackend:
                         joined = bool(new_names or image_texts)  # this message brings a file or an image
                         cplan = None if (studio is not None or api) else canvas_web.plan_for(
                             request, words, rl, self.canvas, attached=joined, agent=agent, history=kept)
+                        edit_turn = cplan is not None and cplan.mode in ("patch", "direct", "reopen")
+                        # « fais-en une présentation » about a file of an earlier turn, or « transforme ce qu'on vient
+                        # de dire en document »: one generation that reads the history and the files, never the
+                        # step-by-step pipeline that only reads the request's words (birds.harness.history.builds_on)
+                        from birds.harness.history import builds_on
+
+                        back = builds_on(words, [Path(n).name for n in old_names], answered=bool(kept)) \
+                            if cplan is not None and cplan.mode == "create" and not joined else ""  # fmt: skip
                         canvas_kw = dict(user_sent=user_sent, words=words, system=system, history=kept, lang=rl,
-                                         mode="server", attached=joined)  # fmt: skip
+                                         mode="server", attached=joined or back == "file", single=bool(back))  # fmt: skip
                         if cplan is not None and (
                             cplan.mode != "create"
+                            or (bool(back) and request.agent != "on")
                             or (canvas_web.progressive_for(cplan, joined) and request.agent != "on")
                         ):
                             # an edit, or a new deck / document made in steps (plan, facts and pictures gathered
@@ -3231,12 +3404,13 @@ class HarnessBackend:
             if data_prep is not None and data_prep.plan:  # the analysis spec, for « en courbe plutôt » next turn
                 turn_memo = (turn_memo + "\n" + data_hooks.memo_line(data_prep)).strip()
             answer_text = hide_out_paths(strip_tool_echo(strip_memo(str(run.answer))))
-            if claims_unmade_change(answer_text, request.canvas, run):
+            if claims_unmade_change(answer_text, request.canvas, run, words=words, edit_turn=edit_turn):
                 from birds.canvas import turn as canvas_turn
 
                 kind = ((request.canvas or {}).get("doc") or {}).get("kind") or "doc"
                 name = canvas_turn.NAMES.get(kind, canvas_turn.NAMES["doc"])[canvas_turn._lang2(out)]
-                answer_text = run.answer = canvas_turn.UNCHANGED[canvas_turn._lang2(out)].format(name=name)
+                # only the claiming sentence goes: the rest of the answer (content written inline, a question) stays
+                answer_text = run.answer = canvas_turn.without_claim(answer_text, out, name)
             request_words = (
                 str((request.resume or {}).get("state", {}).get("request", ""))
                 if request.resume is not None
@@ -3244,10 +3418,17 @@ class HarnessBackend:
             )
             tidied = tidy(str(run.answer), run.stop_reason)
             content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text)))
-            # a sourced answer the model left unmarked: [n] after each sentence the page read really holds (R27)
-            content, _cited = citations.attribute(
-                content, sources, citations.source_texts(run.messages, run.steps, sources)
-            )
+            # the citations the harness stands behind (birds/web/citations.py): a reference list the model wrote
+            # itself goes (the sources panel is the list); each mark is checked against its page (a search result's
+            # position becomes the number of the page read from it, or its snippet becomes a source); an unmarked
+            # sentence gets [n] when a page read really holds it (R27)
+            # never on the API's structured output: « "pages": [2] » is data, not a citation mark
+            if not (api and content.lstrip()[:1] in ("{", "[")):
+                content, _footer = citations.strip_footer(content, sources)
+                content, sources, _cites = citations.reconcile(
+                    content, sources, citations.source_texts(run.messages, run.steps, sources),
+                    citations.search_results(run.steps),
+                )
             widgets = self._widgets(run, request, ctx, out, draft)
             subject = getattr(run, "picture_subject", "") or _picture_subject(request_words)
             web_pictures = pick_web_images(run, answer_text, request_words, sources, ctx.sign_image, subject=subject)
@@ -3255,7 +3436,7 @@ class HarnessBackend:
                 # pictures were asked (the router's « images »), the web gave none: the free-licence banks
                 web_pictures = free_pictures(agent, run.picture_subject, ctx.sign_image, run.lang or lang)
             stop_reason, fallback = tidied.stop_reason, None
-            if run.stop_reason in rescue.NO_ANSWER and widgets and not run.salvaged:
+            if run.stop_reason in rescue.NO_ANSWER and widgets and not run.salvaged and not getattr(run, "partial", 0):
                 # out of time, or no usable output, after a pre-called tool returned: the results answer
                 text = rescue.summary_text(widgets, run.lang)
                 if text:
@@ -3333,11 +3514,41 @@ class HarnessBackend:
             # back, the actions and the receipt show, a Stop is no longer an interruption); then Bird writes the
             # next steps the user may want (birds/harness/nextsteps.py), from the request and the answer only, as
             # a late event of the same stream
-            later = stop_reason == "answer" and bool(content.strip()) and not api and self._suggest_on(ctx)
+            # the next steps the harness knows (« Créer le fichier », « Chercher les chiffres »): shown at once, first
+            first = [c for c in (getattr(run, "chips", None) or []) if isinstance(c, dict)][:3]
+            if first and not api and stop_reason in ("answer", "length") and content.strip():
+                ctx.emit({"type": "suggestions", "items": first, "source": "harness"})
+            # an answer cut by the length limit gets its next steps too (the « Continuer » row comes first)
+            # small talk that shows nothing gets no next-steps call, so no ghost row that flashes and collapses
+            from birds.harness import nextsteps as _ns
+
+            shown = bool(widgets or draft is not None or files or sources or getattr(run, "charts", None)
+                         or canvas_web.ref(run) or web_pictures)  # fmt: skip
+            later = (stop_reason == "length" or (stop_reason == "answer" and _ns.wanted(content, shown, request_words))) \
+                and bool(content.strip()) and not api and self._suggest_on(ctx)
+            if stop_reason not in ("answer", "confirm", "length") and not api and content.strip() and not ctx.cancel.is_set():
+                # no full answer (cut by the time budget, the step budget, a loop): never a dead end, the next
+                # steps are written here, without the model (birds/harness/giveup.py)
+                from birds.harness import giveup
+
+                searched = any(s.tool in ("web_search", "read_page") for s in run.steps)
+                missing = list((getattr(run, "plan", None) or {}).get("missing") or [])
+                ctx.emit({"type": "suggestions", "items": giveup.chips(run.lang or lang, searched=searched,
+                                                                       missing=missing), "source": "harness"})  # fmt: skip
             ctx.emit(final_event(["suggestions"] if later else []))
             if later:
                 made = draft is not None or bool(files) or bool(canvas_web.ref(run))  # a mail, a file, a deck
-                got = self._suggest(agent, cfg, request_words, content, run.lang or lang, ctx, made=made)
+                # what the turn shows and the request before, so the chips name the element changed (« Le mail est
+                # prêt » alone tells the call nothing of the mail); built here, never from a tool's raw output
+                from birds.canvas import turn as canvas_turn
+
+                rl = run.lang or lang
+                element = _ns.element_line(rl, draft=draft, canvas=canvas_turn.describe(getattr(run, "canvas", None), rl),
+                                           charts=getattr(run, "charts", None), widgets=widgets, files=files)  # fmt: skip
+                users = [m for m in request.messages[:-1] if m.get("role") == "user"]
+                previous = own_words(str(users[-1].get("content") or "")) if users else ""
+                got = self._suggest(agent, cfg, request_words, content, rl, ctx, made=made, element=element,
+                                    previous=previous, first=first)  # fmt: skip
                 used = (got or {}).get("usage") or {}
                 if used.get("prompt_tokens") or used.get("completion_tokens"):
                     # the receipt again, with the next-steps call in it: the Consommation panel and the ledger
@@ -3371,7 +3582,8 @@ class HarnessBackend:
 
     @staticmethod
     def _suggest(agent, cfg, request_words: str, content: str, lang: str, ctx: RunContext,
-                 made: bool = False) -> dict | None:  # fmt: skip
+                 made: bool = False, first: list[dict] | None = None, element: str = "",
+                 previous: str = "") -> dict | None:  # fmt: skip
         """The ``suggestions`` event: 0-3 next steps written by the model, validated (nextsteps.validate). Sent
         only when the model answered; nothing on a failure (the client keeps its widget chips). Never raises."""
         import logging
@@ -3386,14 +3598,19 @@ class HarnessBackend:
             tools = set(agent._allowed())
             got = nextsteps.generate(agent.llm, agent.tok, request_words, content, lang=lang, names=names,
                                      tools=tools, budget=min(nextsteps.BUDGET_S, left),
-                                     cache_salt=cfg.cache_salt, made=made)  # fmt: skip
+                                     cache_salt=cfg.cache_salt, made=made, element=element,
+                                     previous=previous)  # fmt: skip
         except Exception:  # noqa: BLE001 - next steps are optional: never lose the turn for them
             return None
         logging.getLogger("bird.nextsteps").info(json.dumps({
             "event": "nextsteps", "source": got["source"], "n": len(got["items"]), "seconds": got["seconds"],
             "dropped": [why for _, why in got.get("dropped", [])], "why": got.get("why", "")}))  # fmt: skip
         if got["source"] == "model" and not ctx.cancel.is_set():
-            ctx.emit({"type": "suggestions", "items": got["items"], "source": "model"})
+            items = list(first or [])
+            for it in got["items"]:  # the harness's own next steps stay first, Bird's fill up to three
+                if len(items) < 3 and all(str(x.get("prompt")) != str(it.get("prompt")) for x in items):
+                    items.append(it)
+            ctx.emit({"type": "suggestions", "items": items, "source": "model"})
         return got
 
     # ---- rich results independent of the model (birds/web/rescue.py)
@@ -3498,14 +3715,19 @@ class HarnessBackend:
         elif step.error:
             status, summary = "error", str(step.error)[:300]
             code = info.get("code")
-            if code in _SEARCH_CODES:
-                summary = _t(lang, *_SEARCH_CODES[code]) + (f" ({info.get('label')})" if info.get("label") else "")
+            if step.tool == "web_search" or code in _SEARCH_CODES:  # never the model's directive or a raw error
+                summary = _t(lang, *_SEARCH_CODES.get(code, _SEARCH_DEFAULT)) + (
+                    f" ({info.get('label')})" if info.get("label") and not info.get("tried") else "")  # fmt: skip
             elif str(code or "").startswith("tool_") and info.get("summary"):
                 summary = str(info["summary"])[:300]  # a provider's failure in calm words (harness/toolerrors.py)
         elif step.tool == "make_chart":
             status = "done"
             summary = chart_summary(lang, info.get("values", 0), info.get("series", 0))
             preview = str(step.result or "").split("\n", 1)[0][:200]
+        elif step.tool == "edit_chart":
+            status = "done"
+            summary = chart_edit_summary(lang, int(info.get("version") or 2), info.get("edits") or [])
+            preview = ""
         else:
             status = "done"
             summary = _t(
@@ -3514,7 +3736,13 @@ class HarnessBackend:
             text = str(step.result or "")
             if text.startswith("["):  # drop the fixed "external data" line the harness puts in front
                 text = text.split("\n", 1)[-1]
+            if text.startswith("Today's date:"):  # web_search's line for the model, not for the person
+                text = text.split("\n", 1)[-1]
             preview = " ".join(text.split())[:200]
+        if step.tool == "web_search" and info.get("tried"):  # the engines asked, as one line (no URL, no query)
+            info["trail"] = search_trail(info.pop("tried"), lang)
+            if status == "error":
+                summary += f" · {info['trail']}"
         return step_event(
             index,
             step.tool,

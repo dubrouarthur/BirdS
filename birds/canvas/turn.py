@@ -280,6 +280,42 @@ DIRECT_SAID = {
 }
 
 
+def _span(nums: list[int], lang: str) -> str:
+    """« 2 à 4 » for a run, « 1, 3 et 5 » otherwise (« 2 to 4 », « 1, 3 and 5 »)."""
+    nums = sorted(nums)
+    if len(nums) > 2 and nums == list(range(nums[0], nums[-1] + 1)):
+        return f"{nums[0]} {'to' if lang == 'en' else 'à'} {nums[-1]}"
+    words = [str(n) for n in nums]
+    last = " and " if lang == "en" else " et "
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + last + words[-1]
+
+
+def deleted_said(ops: list[dict], doc: dict, lang: str) -> str:
+    """What a deletion did, named: « Diapositives 2 à 4 supprimées : la présentation compte maintenant 2
+    diapositives. », never a bare « C'est supprimé. » that leaves the person counting."""
+    blocks = doc.get("blocks") or []
+    ids = [b.get("id") for b in blocks]
+    nums = sorted({ids.index(o["id"]) + 1 for o in ops if o.get("id") in ids})
+    if not nums:
+        return DIRECT_SAID["delete"][1 if lang == "en" else 0]
+    left = len(blocks) - len(nums)
+    deck = doc.get("kind") == "deck"
+    one = len(nums) == 1
+    name = blocks[nums[0] - 1].get("title") if one else ""
+    if lang == "en":
+        unit = ("Slide" if one else "Slides") if deck else ("Section" if one else "Sections")
+        title = f" (“{name}”)" if name else ""
+        rest = (f"the deck now has {left} slide{'s' if left != 1 else ''}" if deck
+                else f"the document now has {left} section{'s' if left != 1 else ''}")  # fmt: skip
+        return f"{unit} {_span(nums, lang)}{title} removed: {rest}."
+    unit = ("Diapositive" if one else "Diapositives") if deck else ("Section" if one else "Sections")
+    title = f" (« {name} »)" if name else ""
+    done = ("supprimée" if one else "supprimées")
+    rest = (f"la présentation compte maintenant {left} diapositive{'s' if left > 1 else ''}" if deck
+            else f"le document compte maintenant {left} section{'s' if left > 1 else ''}")  # fmt: skip
+    return f"{unit} {_span(nums, lang)}{title} {done} : {rest}."
+
+
 _CHART_WORD = re.compile(r"\b(?:graphi\w*|chart|diagramme|courbe|camembert|histogramme|barres?|bar chart|pie)\b", re.I)
 
 
@@ -432,14 +468,52 @@ def chat_text(kind: str, doc: dict, lang: str, before: str = "", after: str = ""
 
 
 # the answer says the artifact was changed (« je l'ai intégré dans index.html », « j'ai ajouté la section »,
-# « I've updated the page »): on a turn that changed nothing, the harness never lets it stand (nothing is invented)
+# « I've updated the page »): on a turn that changed nothing, the harness never lets it stand (nothing is invented).
+# Only a claim made by Bird or about the deliverable counts: a factual answer given while a deck is open (« la loi
+# Climat a été modifiée en 2023 », « le sel est ajouté en fin de cuisson », « once that is done ») is not a claim.
+_DONE_FR = (r"(?:ajout[ée]|int[ée]gr[ée]|modifi[ée]|mise?\s+[àa]\s+jour|remplac[ée]|r[ée][ée]crite?|corrig[ée]|"
+            r"am[ée]lior[ée]|chang[ée]|raccourcie?|allong[ée]|traduite?|supprim[ée]|retir[ée]|refaite?|"
+            r"r[ée]organis[ée]|restructur[ée]|enrichie?|compl[ée]t[ée])(?:e?s)?")
+_DONE_EN = (r"(?:added|integrated|modified|updated|rewritten|rewrote|replaced|fixed|improved|changed|shortened|"
+            r"translated|removed|deleted|reorgani[sz]ed|restructured|completed|expanded|edited)")
+_DELIVERABLE = (r"(?:la\s+pr[ée]sentation|le\s+(?:document|code|site|fichier|tableau|deck)|la\s+(?:page|diapo(?:sitive)?|"
+                r"section|feuille)(?:\s+\d+)?|les\s+(?:diapos?|diapositives|sections)|the\s+(?:deck|presentation|"
+                r"document|page|site|file|code|slides?|sheet|section)(?:\s+\d+)?|[\w-]{1,60}\.(?:html?|css|js|py|md))")
 CHANGE_CLAIM = re.compile(
-    r"(?i)\b(?:j['’]ai|je l['’]ai|je les ai|c['’]est|i['’]ve|i have|has been|have been|a été|ont été|est)\s+"
-    r"(?:\w+\s+){0,2}(?:ajout|int[ée]gr|modifi|mis à jour|mise à jour|remplac|r[ée][ée]crit|corrig|am[ée]lior|"
-    r"chang|updat|add|integrat|modif|rewr|replac|fix|improv)\w*|\bc['’]est fait\b|\bdone\b|"
-    r"\bvoici (?:la|le|une|un) (?:nouvelle |nouveau )?(?:version|code|page|site)\b|"
-    r"\bhere is (?:the|a|an) (?:new|updated|corrected|fixed)\b"
+    # Bird says it did it: « j'ai ajouté », « je l'ai intégré », « I've updated », « I rewrote »
+    r"(?i)\b(?:j['’]ai|je\s+l['’]ai|je\s+les\s+ai|nous\s+avons)\s+(?:\w+\s+){0,2}?" + _DONE_FR + r"\b|"
+    r"\b(?:i['’]ve|i\s+have)\s+(?:\w+\s+){0,2}?" + _DONE_EN + r"\b|"
+    r"\bi\s+(?:just\s+|also\s+)?" + _DONE_EN + r"\b|"
+    # the deliverable is said changed: « la présentation a été mise à jour », « index.html is now updated »
+    r"\b" + _DELIVERABLE + r"\s+(?:a\s+été|ont\s+été|est|sont|has\s+been|have\s+been|is|are|was|were)\s+"
+    r"(?:(?:maintenant|d[ée]sormais|bien|now|then)\s+)?(?:" + _DONE_FR + r"|" + _DONE_EN + r")\b|"
+    # an answer that opens on « C'est fait », « Voilà, c'est corrigé », « Done! »
+    r"(?m:^)\W{0,3}(?:c['’]est\s+fait|done)\b|"
+    r"(?m:^)\W{0,3}(?:voil[àa],?\s+)?c['’]est\s+(?:\w+\s+)?" + _DONE_FR + r"\b|"
+    r"\bvoici\s+(?:la|une)\s+(?:nouvelle\s+)?version\b|"
+    r"\bvoici\s+(?:le|la)\s+(?:nouveau\s+|nouvelle\s+)?(?:code|page|site|pr[ée]sentation|document)\s+"
+    r"(?:corrig|modifi|mis|mise|am[ée]lior|r[ée][ée]crit)\w*|"
+    r"\bhere\s+(?:is|['’]s)\s+(?:the|a|an|your)\s+(?:new|updated|corrected|fixed|revised|improved)\b"
 )
+_CLAIM_SENT = re.compile(r"(?<=[.!?…])\s+|\n+")
+
+
+def without_claim(text: str, lang: str, name: str) -> str:
+    """``text`` with each sentence that claims a change replaced: the first by « Je n'ai pas modifié … », the next
+    ones removed. The rest of the answer (a fact, a suggestion, the content written inline) is kept."""
+    text = text or ""
+    out, pos, said = [], 0, False
+    for sep in [*_CLAIM_SENT.finditer(text), None]:
+        end = sep.start() if sep else len(text)
+        sent = text[pos:end]
+        if CHANGE_CLAIM.search(sent):
+            sent = "" if said else UNCHANGED[_lang2(lang)].format(name=name)
+            said = True
+        out.append(sent + (sep.group(0) if sep and sent else ""))
+        pos = sep.end() if sep else end
+    return re.sub(r"\n{3,}", "\n\n", "".join(out)).strip()
+
+
 UNCHANGED = {
     "fr": "Je n'ai pas modifié {name} cette fois : aucune nouvelle version n'a été produite. Précisez le changement "
           "(la section, le fichier ou l'élément à modifier) et je l'applique.",
@@ -623,6 +697,8 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                 if found:
                     ops, what = found
                     said = DIRECT_SAID.get(what, ("C'est fait.", "Done."))[0 if lang != "en" else 1]
+                    if what == "delete":
+                        said = deleted_said(ops, doc, lang)
                     if what == "theme":
                         from birds.harness.office import THEME_NAMES
 

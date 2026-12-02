@@ -26,10 +26,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from . import accounts as accounts_mod
-from . import assets, tokens
+from . import assets, search_stats, tokens
 from . import endpoint as ep
 from . import local_beta as local_beta_mod
 from . import quota as quota_mod
@@ -75,6 +75,7 @@ def csp_for(local_port: int | None) -> str:
     local = f" http://127.0.0.1:{local_port} http://localhost:{local_port}" if local_port else ""
     return (
         f"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:{local}; font-src 'self'; "
+        "media-src 'self'; "  # the morning brief's muted loop on /a-propos/ (site/assets/video), same origin only
         f"connect-src 'self'{local}; "
         "frame-src 'self'; "  # only the canvas preview frame (/canvas/frame, sandboxed, no network: see canvas_web)
         "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -97,11 +98,41 @@ MODES = ("demo", "server", "user")
 INTERNAL_ERROR = {"fr": "Une erreur interne est survenue.", "en": "Something went wrong on our side."}
 
 
+_ChartCell = Annotated[str, Field(max_length=80)] | float | int | None
+
+
+class ChartIn(BaseModel):
+    """The chart an answer showed (answer.charts[0]), sent back with that answer so a follow-up (« Trie par valeur »,
+    « Ajoute une série : … ») edits its rows; checked again by birds.harness.followup.previous_chart."""
+
+    title: str = Field(default="", max_length=200)
+    type: str = Field(max_length=16)
+    columns: list[Annotated[str, Field(max_length=80)]] = Field(max_length=7)
+    rows: list[Annotated[list[_ChartCell], Field(max_length=7)]] = Field(max_length=50)
+    unit: str | None = Field(default=None, max_length=12)
+    source: str | None = Field(default=None, max_length=12)
+    # what a later edit keeps (birds/harness/chartedit.py): the colours the user named, horizontal bars, the version
+    colors: dict[Literal["points", "series"], dict[Annotated[str, Field(max_length=80)], Annotated[str, Field(
+        max_length=12)]]] | None = None  # fmt: skip
+    horizontal: bool | None = None
+    version: int | None = Field(default=None, ge=1, le=999)
+
+
 class Message(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     memo: str | None = Field(default=None, max_length=4000)  # compact record of the tools of that turn
     interrupted: bool = False  # the answer was stopped or cut by max_tokens: marked as such in the history
+    chart: ChartIn | None = None  # the chart that answer showed (data for the harness, never for the model)
+
+    @field_validator("chart", mode="wrap")
+    @classmethod
+    def _chart_or_nothing(cls, value, handler):
+        """A chart of another shape (a richer analysis chart, an older app) is dropped, never the whole request."""
+        try:
+            return handler(value)
+        except ValidationError:
+            return None
 
 
 class ImageIn(BaseModel):
@@ -238,12 +269,36 @@ class RelayBody(BaseModel):
     q: str = Field(min_length=1, max_length=300)
     n: int = Field(default=6, ge=1, le=10)
     lang: Literal["fr", "en"] | None = None
+    recency: Literal["day", "week", "month", "year"] | None = None
+    budget: float | None = Field(default=None, ge=0.5, le=30)  # seconds the Bird local client waits for the answer
 
 
 class ToolBody(BaseModel):
     tool: Literal["make_slides", "make_document", "make_sheet"]
     arguments: dict
     lang: Literal["fr", "en"] = "fr"
+    # the chart card's .xlsx export: the chart drawn as a native Excel chart beside its table (type, horizontal bars,
+    # the colours the user named), checked in _sheet_chart
+    chart: dict | None = None
+
+
+def _sheet_chart(raw) -> dict | None:
+    """The chart part of a .xlsx export, kept only in its checked shape: a type, a title, horizontal, and palette keys
+    (birds.harness.chartedit.COLORS) per label or series name. Anything else is dropped."""
+    from birds.harness.chartedit import COLORS
+
+    if not isinstance(raw, dict):
+        return None
+    out: dict = {"type": raw.get("type") if raw.get("type") in ("bar", "line", "pie") else "bar",
+                 "title": " ".join(str(raw.get("title") or "").split())[:120], "horizontal": raw.get("horizontal") is True}
+    colors = raw.get("colors") if isinstance(raw.get("colors"), dict) else {}
+    for kind in ("points", "series"):
+        got = colors.get(kind)
+        if isinstance(got, dict):
+            keep = {str(k)[:60]: v for k, v in list(got.items())[:60] if v in COLORS}
+            if keep:
+                out.setdefault("colors", {})[kind] = keep
+    return out
 
 
 class ApiError(HTTPException):
@@ -300,6 +355,8 @@ class RateLimiter:
 def harness_config(s: Settings) -> dict:
     return {
         "searxng_url": s.searxng_url,
+        "searxng_urls": s.searxng_urls,
+        "searxng_key": s.searxng_key,
         "search_relay_url": s.search_relay_url,
         "search_relay_token": s.search_relay_token,
         "brave_api_key": s.brave_api_key,
@@ -495,6 +552,10 @@ TOOL_TEXT = {  # why a tool is on or off on this deployment, for the "available 
         "Affiche un graphique dans la conversation (barres, courbe, camembert)",
         "Shows a chart in the chat (bar, line, pie)",
     ),
+    "edit_chart": (
+        "Modifie le graphique affiché (couleurs, type, tri, titre, valeurs) : une nouvelle version",
+        "Changes the chart shown (colours, type, order, title, values): a new version",
+    ),
     "find_places": ("Cherche des lieux et adresses (OpenStreetMap)", "Finds places and addresses (OpenStreetMap)"),
     "find_company": ("Consulte l'annuaire officiel des entreprises", "Looks up the official French company register"),
     "convert_currency": ("Convertit une somme au taux BCE du jour", "Converts an amount at the ECB rate of the day"),
@@ -518,9 +579,10 @@ _PROBE_LOCK = threading.Lock()
 
 
 def _search_probe(s: Settings) -> dict | None:
-    """The cached health of the SearXNG instance (birds.harness.tools.search.probe): engines that answer, results on
-    a canary query, unresponsive engines. Probed in a thread at most every SEARCH_PROBE_TTL_S; never blocks health
-    for more than SEARCH_PROBE_WAIT_S."""
+    """The cached health of the SearXNG instances (birds.harness.tools.search.probe): engines that answer, results
+    on a canary query, unresponsive engines, per-engine errors (/stats/errors through the gate), one row per instance
+    under ``instances`` (an id, never the URL). Probed in a thread at most every SEARCH_PROBE_TTL_S; never blocks
+    health for more than SEARCH_PROBE_WAIT_S."""
     if not s.searxng_url:
         return None
     with _PROBE_LOCK:
@@ -534,11 +596,18 @@ def _search_probe(s: Settings) -> dict | None:
         def run() -> None:
             import httpx
 
-            from birds.harness.tools.search import probe
+            from birds.harness.tools.search import engine_errors, probe, searxng_urls
+            from birds.harness.tools.search_budget import public_id
 
+            rows = []
             try:
                 with httpx.Client(timeout=4.0, follow_redirects=False) as http:
-                    value = probe(s.searxng_url, http)
+                    for url in searxng_urls(s):  # every instance, with the parameters of a real search
+                        row = probe(url, http, key=s.searxng_key)
+                        row["id"] = public_id(f"searxng|{url.rstrip('/')}/search")  # never the URL itself
+                        row["engine_errors"] = engine_errors(url, http, key=s.searxng_key)
+                        rows.append(row)
+                value = dict(rows[0], instances=rows)
             except Exception as e:  # noqa: BLE001 - the probe reports, never breaks health
                 value = {"backend": "searxng", "ok": False, "error": type(e).__name__}
             with _PROBE_LOCK:
@@ -549,6 +618,14 @@ def _search_probe(s: Settings) -> dict | None:
         done.wait(SEARCH_PROBE_WAIT_S)
     value = _PROBE["value"]
     return dict(value) if value is not None else {"backend": "searxng", "status": "checking"}
+
+
+def search_chain_health() -> dict:
+    """The search chain as this process lived it (docs/SEARCH.md): circuit breakers (open or not, why, for how long)
+    and counters per backend and code, latencies, cache hits, fallbacks, recency hints. No URL, no query."""
+    from birds.harness.tools.search_budget import BREAKERS, STATS
+
+    return {"breakers": BREAKERS.snapshot(), "stats": STATS.snapshot()}
 
 
 def tools_info(s: Settings, backend) -> dict:
@@ -819,7 +896,15 @@ def create_app(
             "local_bird_port": s.local_bird_port,
             "search_backend": getattr(shown, "search_info", None),
             **({"search": probe} if (probe := _search_probe(s)) is not None else {}),
+            "search_chain": search_chain_health(),
+            "search_daily": search_daily(),
         }
+
+    def search_daily() -> dict:
+        """The last 7 days of search counters (birds/web/search_stats.py), after sending this process's own."""
+        now = time.time()
+        search_stats.flush(store, quota_mod.day_of(now, quota_zone), now, force=True)
+        return search_stats.summary(store, [quota_mod.day_of(now - k * 86400, quota_zone) for k in range(7)])
 
     def local_fit(mode: str):
         """Bird local's policy for this turn (birds.harness.capacity.Fit), or None: the hosted deployment, the demo."""
@@ -1048,20 +1133,28 @@ def create_app(
                 wait = str(quota_mod.reset_in(now, quota_zone))
                 raise ApiError(429, "quota_reached", "daily search limit reached", headers={"Retry-After": wait})
         if not relay_search:
-            import httpx
 
             from birds.harness import Config
-            from birds.harness.tools.search import make_search
+            from birds.harness.tools.search import make_search, shared_client
 
             cfg = Config(workspace=Path(tempfile.gettempdir()), audit_file=None, **harness_config(s))
-            relay_search.append(make_search(cfg, httpx.Client(timeout=15.0)))
+            relay_search.append(make_search(cfg, shared_client()))
         engine = relay_search[0]
         if engine is None:
             raise ApiError(404, "not_found", "web search is off on this server")
-        try:
-            found = engine.search(body.q, body.n, body.lang)
-        except Exception as e:  # noqa: BLE001 - the local side falls back to Wikipedia
-            return {"results": [], "error": getattr(e, "code", "search_unavailable")}
+        from birds.harness.tools import search as search_mod
+        from birds.harness.tools.search_budget import RELAY_BUDGET_S, RELAY_MARGIN_S, Deadline
+
+        # within what the client waits, minus a margin: an answer it would never read is no answer (Bird local's
+        # client then opened its relay breaker and gave its Wikipedia tier no time)
+        total = RELAY_BUDGET_S if body.budget is None else min(RELAY_BUDGET_S, max(1.0, body.budget - RELAY_MARGIN_S))
+        try:  # (results, info) per call: two relayed searches at once never mix their « last »
+            found, last = search_mod.search_with_info(engine, body.q, body.n, body.lang,
+                                                      deadline=Deadline(total), recency=body.recency)  # fmt: skip
+        except Exception as e:  # noqa: BLE001 - the local side falls back to Wikipedia, with the real reason
+            wait = getattr(e, "retry_after", None)
+            return {"results": [], "error": search_mod.code_of(e),
+                    **({"retry_after": round(float(wait))} if isinstance(wait, (int, float)) else {})}  # fmt: skip
         from urllib.parse import urlsplit
 
         # a link with no real host (an engine's « http:///go/v1/… » redirect) is no source: dropped
@@ -1069,9 +1162,10 @@ def create_app(
         from birds.harness import safety
 
         found = safety.clean_results(found)  # never an adult site, even relayed to a Bird local
+        search_stats.flush_soon(store, quota_mod.day_of(time.time(), quota_zone))
         keep = [{"title": str(x.get("title") or "")[:300], "url": str(x.get("url") or "")[:2000],
-                 "snippet": str(x.get("snippet") or "")[:1000]} for x in found[: body.n]]  # fmt: skip
-        last = getattr(engine, "last", {}) or {}
+                 "snippet": str(x.get("snippet") or "")[:1000],
+                 **({"date": str(x["date"])[:10]} if x.get("date") else {})} for x in found[: body.n]]  # fmt: skip
         return {"results": keep, "via": last.get("backend") or "bird", "label": str(last.get("label") or "")[:40]}
 
     @app.post("/api/tool")
@@ -1099,6 +1193,14 @@ def create_app(
                 TOOLS[body.tool](args, ctx)
             except (guard.ToolError, guard.Blocked) as e:
                 return {"ok": False, "error": str(e)}
+            spec = _sheet_chart(body.chart) if body.tool == "make_sheet" else None
+            if spec is not None and ctx.files:
+                from birds.harness.office import add_xlsx_chart
+
+                try:
+                    add_xlsx_chart(tmp / ctx.files[0], spec)
+                except Exception:  # noqa: BLE001 - the table alone is still the export the user asked for
+                    pass
             files = [
                 inline_file(tmp / rel, written_preview(body.tool, args, ctx.step_info), s.max_inline_file_bytes)
                 for rel in ctx.files
@@ -1182,11 +1284,14 @@ def create_app(
     @app.post("/api/chat")
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         guard_request(request)
+        search_stats.flush_soon(store, quota_mod.day_of(time.time(), quota_zone))  # the last turns' search counters
         mode = resolve_mode(request)
         if body.messages[-1].role != "user":
             raise ApiError(422, "invalid_request", "the last message must come from the user")
-        if len(body.messages) > s.max_messages:
-            raise ApiError(413, "too_many_messages", f"at most {s.max_messages} messages per conversation")
+        if len(body.messages) > s.max_messages or sum(len(m.content) for m in body.messages) > s.max_request_chars:
+            # a long conversation keeps working: the oldest turns go (history.window never showed them to the model
+            # anyway, its summary line stands in), never a « commencez-en une nouvelle » dead end
+            body.messages = keep_tail(body.messages, s.max_messages, s.max_request_chars)
         # earlier user turns come back as the exact text the model received (image transcriptions and attachment
         # notes included), so they may exceed the raw limit by USER_SENT_EXTRA, derived from the code's own caps
         extra = user_sent_extra(s)
@@ -1450,7 +1555,9 @@ def create_app(
             except Cancelled:
                 pass
             except EndpointError as exc:  # the model endpoint, not the user: say it calmly, with a stable code
-                if mode == "server" and exc.kind in ("waking", "endpoint_down", "unreachable"):
+                # an endpoint in error or paused is « down »; one failed connection is not (the status probe, which
+                # tries again, decides): a model that is merely starting never gets the opening card
+                if mode == "server" and exc.kind in ("waking", "endpoint_down"):
                     ep.note_model_state("waking" if exc.kind == "waking" else "down")
                 emit({"type": "error", "code": exc.kind, "message": ep.explain(exc.kind, reply_lang())})
             except Exception as exc:  # noqa: BLE001 - reported to the user as an error event
@@ -1591,9 +1698,9 @@ def create_app(
         site_root = SITE_DIR.resolve()
         # the site is written for its own domain (links like "/demarche", "/assets/site.css"): under /a-propos/
         # those root-relative links are rewritten on the fly, and clean URLs map to their .html file
-        root_link = _re.compile(r'((?:href|src|srcset|action|content)=")/(?!/)')
+        root_link = _re.compile(r'((?:href|src|srcset|action|content|poster)=")/(?!/)')
         # only what a page needs: README.md, COPY.md, vercel.json and other internal files stay private
-        site_types = {".html", ".css", ".js", ".webp", ".png", ".svg", ".ico", ".woff2"}
+        site_types = {".html", ".css", ".js", ".webp", ".png", ".svg", ".ico", ".woff2", ".mp4", ".webm"}
 
         def site_file(path: str) -> Path | None:
             target = (site_root / path).resolve()
@@ -1633,7 +1740,8 @@ def create_app(
                 # new HTML over a cached old site.css (seen on 02/12/2026: an unstyled theme button on the old palette)
                 html = site_versioned.sub(lambda m: f"{m.group(1)}?v={site_version(m.group(2))}{m.group(3)}", html)
                 return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
-            kind = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+            kind = {".webm": "video/webm", ".mp4": "video/mp4"}.get(f.suffix) or mimetypes.guess_type(f.name)[0]
+            kind = kind or "application/octet-stream"
             # a versioned asset (?v=…) never changes under its URL; an unversioned one is revalidated
             cache = "public, max-age=31536000, immutable" if request.query_params.get("v") else "no-cache"
             return FileResponse(f, media_type=kind, headers={"Cache-Control": cache})
@@ -1646,15 +1754,27 @@ IMAGE_MIN_SIDE = 300
 IMAGE_MAX_SIDE = 2048  # the browser downsizes to 1568 px; anything larger did not come from our UI
 
 
+def keep_tail(messages: list, most: int, chars: int) -> list:
+    """The latest messages of a conversation within ``most`` messages and ``chars`` characters, starting on a user
+    message (the oldest go first; the last message is always kept, its own size is checked apart)."""
+    out = list(messages[-max(1, most):])
+    while len(out) > 1 and sum(len(m.content) for m in out) > chars:
+        out.pop(0)
+    while len(out) > 1 and out[0].role != "user":
+        out.pop(0)
+    return out
+
+
 def user_sent_extra(s: Settings) -> int:
     """Largest growth of a user message between what the user typed and what the model received (3.3.1)."""
     from birds.harness import guard
 
-    from .backends import _ATTACH_NOTE, _IMAGE_NOTE, ATTACH_DIR, IMAGE_TEXT_CHARS
+    from .backends import _ATTACH_NOTE, _CANVAS_NOTE, _EARLIER_NOTE, _IMAGE_NOTE, ATTACH_DIR, IMAGE_TEXT_CHARS
 
     note = 2 + max(map(len, _IMAGE_NOTE.values())) + 4 + 160 + 1 + max(map(len, guard.UNTRUSTED_NOTE.values())) + 1
-    attach = 1 + max(map(len, _ATTACH_NOTE.values())) + 4 + len(ATTACH_DIR) + 1 + 160 + 1
-    return 3 * (IMAGE_TEXT_CHARS + note) + s.max_attachments * attach
+    attach = 1 + max(map(len, [*_ATTACH_NOTE.values(), *_EARLIER_NOTE.values()])) + 4 + len(ATTACH_DIR) + 1 + 160 + 1
+    canvas = 4 * (2 + max(map(len, _CANVAS_NOTE.values())) + 4 + 80)  # at most 4 files of the deliverable
+    return 3 * (IMAGE_TEXT_CHARS + note) + s.max_attachments * attach + canvas
 
 
 def check_image(url: str) -> str:
