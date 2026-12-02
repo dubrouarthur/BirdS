@@ -204,28 +204,41 @@ def test_searxng_settings_json_only_contact_and_measured_engines():
     assert re.search(r"\n  autocomplete: \"\"", text) and "image_proxy: false" in text
     keep = re.search(r"keep_only:\n((?:      - .*\n)+)", text).group(1)
     kept = {x.strip("- \n") for x in keep.splitlines()}
-    # Bing News: an empty page on every query from Railway (02/12/2026), replaced by Yahoo News
-    for gone in ("mojeek", "duckduckgo", "qwant", "qwant news", "startpage", "google", "bing news"):
+    # measured off from Railway's IPs (docs/measures/searxng-quality-2026-12-02.md): CAPTCHA, 403, 429, blocked under
+    # 80 queries (the Google scraper), timeouts then 429 on ~80 % of queries (wikidata); yandex: queries sent to Russia
+    for gone in ("mojeek", "duckduckgo", "qwant", "qwant news", "startpage", "google", "wikidata", "yandex"):
         assert gone not in kept, gone
     engines = _engines_block(text)
     assert "brave" not in engines and "brave" not in kept  # the scraper: 429 from Railway, never named again
     assert "yahoo news" in kept and "disabled: false" in engines["yahoo news"]
     assert "inactive: false" in engines["yahoo news"]  # inactive upstream (2026.11.26): not loaded without it
+    assert "bing news" in kept and "disabled: false" in engines["bing news"]  # 14-15/15 on 02/12/2026, 20:40 UTC
+
+    def weight(name):
+        return float(re.search(r"\n    weight: ([\d.]+)", "\n" + engines[name]).group(1))
+
+    # Google CSE leads (good@5 38/40); Bing and Yahoo answer off-topic from cloud IPs: a low-weight net only
+    assert "google cse" in kept and "disabled: false" in engines["google cse"]
+    assert weight("google cse") > 1.0 > weight("bing") >= weight("yahoo")
+    # Seznam: loaded for Bird's fallback, off by default (p50 1.6 s, past the pool's hedge; 429 after ~80 queries)
+    assert "seznam" in kept and "disabled: true" in engines["seznam"] and "inactive: false" in engines["seznam"]
     assert "inactive: true" in engines["braveapi"] and "__BRAVE_API_KEY__" in engines["braveapi"]
     assert "pool_maxsize" not in text and re.search(r"\n  retries: 0", text)
     assert re.search(r"\n  request_timeout: 2\.5", text)
 
 
-def test_bird_fallback_engines_are_all_enabled_on_the_instance():
-    """Bird asks these by name when the default engines answer nothing: an engine the instance has off or removed
-    (the Brave scraper, 429 from Railway) would only get suspended again."""
+def test_bird_fallback_engines_are_all_loaded_on_the_instance():
+    """Bird asks these by name when the default answer is empty, or weak while engines are down: an engine the
+    instance does not load (removed from keep_only, or inactive) answers nothing. Off by default is fine:
+    ``engines=`` reaches a loaded engine that is disabled (Seznam, checked on a Railway fork on 02/12/2026)."""
     from birds.harness.tools.search import FALLBACK_ENGINES
 
     text = (ROOT / "deploy/searxng/settings.yml").read_text(encoding="utf-8")
     kept = {x.strip("- \n") for x in re.search(r"keep_only:\n((?:      - .*\n)+)", text).group(1).splitlines()}
     engines = _engines_block(text)
+    assert FALLBACK_ENGINES[0] == "google cse" and "wikipedia" not in FALLBACK_ENGINES  # an infobox, never results
     for name in FALLBACK_ENGINES:
-        assert name in kept and name in engines and "disabled: false" in engines[name], name
+        assert name in kept and name in engines and "inactive: true" not in engines[name], name
 
 
 def test_searxng_start_refuses_the_placeholder_secret(tmp_path):

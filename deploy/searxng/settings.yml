@@ -2,7 +2,7 @@
 # Engine set measured on 02/12/2026 (40 bench queries per engine and per instance, both regions, Railway forks;
 # docs/measures/searxng-quality-2026-12-02.md). From Railway's cloud IPs Bing, and Yahoo which serves Bing's index,
 # answer HTTP 200 with results unrelated to the query (« taux du livret A » → Steam): they stay as a low-weight net
-# only. Google CSE (good@5 38/40) leads, Seznam (no block, slower) backs it up; Wikidata (timeouts then 429 on ~80 %
+# only. Google CSE (good@5 38/40) leads, Seznam (slower, off by default) is Bird's fallback; Wikidata (timeouts then 429 on ~80 %
 # of queries, +2.5 s on p90) is out. DuckDuckGo (CAPTCHA), the Google scraper (blocked under 80 queries), the Brave
 # scraper (429), Qwant (403, and its terms forbid scraping), Mojeek and Startpage (not in the image) are off.
 # Yandex answers everything but sends the queries to Russia: off by choice. Re-measure with scripts/searxng_bench.py
@@ -77,18 +77,21 @@ outgoing:
 
 engines:
   # ---- general web
-  # Google's Programmable Search (CSE) page: good@5 38-39/40, p50 0.4 s, in both regions. Limit seen: HTTP 429 after
-  # ~100-120 queries per IP within 10 min, so SearXNG suspends it (SearxEngineTooManyRequests, 300 s) and Seznam
-  # and Bing answer meanwhile. Not an official API: a product decision to review with Google's terms.
+  # Google's Programmable Search (CSE) page: good@5 38/40 with Bing and Yahoo beside it, p50 0.4 s, p90 0.7 s, in
+  # both regions. Limit seen: HTTP 429 after ~85-120 queries per IP within ~20 min, so SearXNG suspends it
+  # (SearxEngineTooManyRequests, 300 s) and Bird asks Seznam and Bing by name meanwhile (FALLBACK_ENGINES). Not an
+  # official API: a product decision to review with Google's terms.
   - name: google cse
     inactive: false
     disabled: false
     weight: 1.5
     timeout: 2.0
-  # Seznam (Czech index, French results fine): 40/40, never blocked, but p50 1-1.8 s
+  # Seznam (Czech index, French results fine): 40/40 answered, never blocked, but p50 1-1.8 s. Loaded and off by
+  # default (in the default set the p50 went 0.4 → 1.6 s, past the pool's 1.5 s hedge, so every query also hit the
+  # second instance): Bird asks it by name when the default answer is empty or off-topic with an engine down.
   - name: seznam
     inactive: false
-    disabled: false
+    disabled: true
     weight: 1.0
     timeout: 2.5
   # Bing and Yahoo: off-topic answers from cloud IPs (HTTP 200, so never suspended); low weight, a net only

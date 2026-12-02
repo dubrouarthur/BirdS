@@ -152,13 +152,14 @@ def code_of(exc: BaseException) -> str:
 
 
 # Engines a SearXNG instance can query without a key or a CAPTCHA, asked by name when its default engines answer
-# nothing (``engines=`` reaches an engine even when the instance has it off). Probe of the production instance,
-# 28/11/2026: duckduckgo (CAPTCHA) and google cse (suspended) answered 0 results; bing 10, yahoo 7; qwant « access
-# denied ». The Brave scraper is out (429 then suspended 300 s from Railway, logs 29/11-02/12; deploy/searxng/
-# settings.yml has it off): Bird asks the Brave API itself. Every name here must be enabled in settings.yml
-# (tests/test_deploy.py); wikipedia answers when the general engines are blocked. ``BIRD_SEARXNG_FALLBACK``
-# overrides the list.
-FALLBACK_ENGINES = ("bing", "yahoo", "wikipedia")
+# nothing, or answer off-topic while some of them are down (``engines=`` reaches an engine the instance loads even
+# when it is off by default). Bench of 02/12/2026 (40 queries per engine, both regions, docs/measures/
+# searxng-quality-2026-12-02.md): google cse good@5 38/40 (but 429 after ~100 queries per IP in 10 min), seznam
+# 40/40 answered and never blocked (good@5 17, p50 1-1.8 s), bing a net (HTTP 200 with off-topic results from cloud
+# IPs). Before: bing, yahoo (Bing's index again) and wikipedia (an infobox on an exact title only, never a web
+# result): the fallback asked the same poisoned index again. Every name here must be loaded by settings.yml
+# (tests/test_deploy.py). ``BIRD_SEARXNG_FALLBACK`` overrides the list.
+FALLBACK_ENGINES = ("google cse", "seznam", "bing")
 DEGRADED_S = 300.0  # once the default engines failed, the fallback engines are asked first for this long
 _DEGRADED: dict[str, float] = {}
 _TIME_RANGE = {"day": "day", "week": "week", "month": "month", "year": "year"}
@@ -178,6 +179,15 @@ def fallback_engines() -> tuple[str, ...]:
 
 def _down(data: dict) -> list[str]:
     return [str(e[0]) for e in data.get("unresponsive_engines") or [] if isinstance(e, (list, tuple)) and e]
+
+
+def _weak(query: str, data: dict, down) -> bool:
+    """The instance's raw answer judged as the chain will judge it (search_rank.quality, behind assess())."""
+    raw = [x for x in data.get("results") or [] if isinstance(x, dict)]
+    rows = [{"title": _clean(x.get("title")), "url": str(x.get("url") or ""), "snippet": _clean(x.get("content"))}
+            for x in raw if _link(x.get("url"))]  # fmt: skip
+    asked = {str(e) for x in raw for e in x.get("engines") or []} | set(down)
+    return not R.quality(query, rows, down, asked)[0]
 
 
 class SearxngBackend:
@@ -235,6 +245,14 @@ class SearxngBackend:
             _DEGRADED[self.url] = self.clock() + DEGRADED_S
             data, used = self._ask(query, lang, spare, deadline, recency), "fallback"
             down = _down(data)
+        elif data.get("results") and down and spare and not degraded and room and _weak(query, data, down):
+            # some engines down (Google CSE suspended after a 429) and the rest off-topic (Bing and Yahoo from cloud
+            # IPs): the spare engines still up, before the next instance or Brave
+            alt = tuple(e for e in spare if e not in down)
+            again = self._ask(query, lang, alt, deadline, recency) if alt else {}
+            if again.get("results"):
+                _DEGRADED[self.url] = self.clock() + DEGRADED_S
+                data, used, down = again, "fallback", sorted(set(down) | set(_down(again)))
         elif not data.get("results") and down and degraded and spare and room:
             # degraded, and the fallback engines fail now: the default engines may be back (symmetric to the step
             # above); without this, a healthy instance stays « blocked » for the rest of DEGRADED_S
@@ -261,23 +279,22 @@ class SearxngBackend:
         return out, info
 
     def news(self, query: str, n: int, lang: str | None = None) -> list[dict]:
-        """Headlines of the last 24 hours: SearXNG's « news » category (``time_range=day``). Title, link, date and
-        the engine's own source name only: the morning brief shows headlines and links, never article text."""
-        # From Railway's IPs only Yahoo News answers (Bing News: empty pages, 02/12/2026), and it has no time_range
-        # support: with « day » SearXNG skips it and nothing comes back. Yahoo News is English-language (US
-        # outlets whatever the locale): asked without time_range in English only, kept to the past 36 hours by its
-        # own dates. In French the request stays « day » (Wikinews, rarely fresh) and the chain goes on to Brave
-        # News, which has French outlets.
-        english = (lang or "").lower().startswith("en")
+        """Headlines of the last 36 hours: SearXNG's « news » category, kept by each result's own date. Title, link,
+        date and the engine's own source name only: the morning brief shows headlines and links, never article
+        text."""
+        # Never time_range (bench 02/12/2026, docs/measures/searxng-quality-2026-12-02.md): with « day » Bing News
+        # fails to parse and Yahoo News is skipped, so nothing came back in French. Without it, Bing News answers
+        # 14-15/15 but gives no date, and Yahoo News and Wikinews dates are mostly old: an undated headline is
+        # never presented as today's, so French queries still go on to Brave News unless a dated, fresh one is found.
         params = {"q": query, "format": "json", "safesearch": SAFESEARCH, "categories": "news",
-                  **({} if english else {"time_range": "day"}), **({"language": _locale(lang)} if lang else {})}  # fmt: skip
+                  **({"language": _locale(lang)} if lang else {})}  # fmt: skip
         data = _json(self.http.get(self.url, params=params, headers=self._headers(), timeout=self.timeout),
                      self.label)  # fmt: skip
         out = []
         for x in data.get("results") or []:
-            if english and not _fresh(x.get("publishedDate") or x.get("pubdate"), hours=36):
+            if not isinstance(x, dict) or not _fresh(x.get("publishedDate") or x.get("pubdate"), hours=36):
                 continue
-            if isinstance(x, dict) and _news_link(x.get("url")):
+            if _news_link(x.get("url")):
                 out.append({"title": _clean(x.get("title")), "url": str(x.get("url")), "date":
                             str(x.get("publishedDate") or x.get("pubdate") or "")[:32],
                             "outlet": _clean(x.get("source") or "")[:60]})  # fmt: skip

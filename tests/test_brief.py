@@ -271,14 +271,22 @@ class _Http:
         return _Resp(self.data)
 
 
-def test_searxng_news_asks_the_news_category_of_the_past_day():
-    http = _Http({"results": [{"title": "Titre", "url": "https://www.lemonde.fr/x", "publishedDate":
-                               "2026-11-23T06:00:00", "engine": "bing news"},
-                              {"title": "Moteur", "url": "https://www.bing.com/news/search?q=x"}]})  # fmt: skip
+def test_searxng_news_asks_the_news_category_without_time_range_and_keeps_dated_fresh_headlines():
+    """In French too, no time_range (bench 02/12/2026: with « day » Bing News fails to parse and Yahoo News is
+    skipped, nothing came back). Freshness comes from each result's date; an undated Bing News headline is never
+    shown as today's."""
+    from datetime import datetime, timedelta
+
+    fresh = (datetime.now(UTC) - timedelta(hours=2)).replace(tzinfo=None).isoformat(timespec="seconds")
+    http = _Http({"results": [{"title": "Titre", "url": "https://www.lemonde.fr/x", "publishedDate": fresh,
+                               "engine": "yahoo news"},
+                              {"title": "Sans date", "url": "https://www.lefigaro.fr/y", "engine": "bing news"},
+                              {"title": "Moteur", "url": "https://www.bing.com/news/search?q=x", "publishedDate": fresh}]})  # fmt: skip
     got = S.SearxngBackend("http://searx.local", http).news("actualité", 5, lang="fr")
     url, params, _ = http.calls[0]
-    assert url == "http://searx.local/search" and params["categories"] == "news" and params["time_range"] == "day"
-    assert got == [{"title": "Titre", "url": "https://www.lemonde.fr/x", "date": "2026-11-23T06:00:00", "outlet": ""}]
+    assert url == "http://searx.local/search" and params["categories"] == "news" and "time_range" not in params
+    assert params["language"] == "fr-FR"
+    assert got == [{"title": "Titre", "url": "https://www.lemonde.fr/x", "date": fresh, "outlet": ""}]
 
 
 def test_searxng_news_in_english_asks_yahoo_news_without_time_range_and_keeps_the_past_36_hours():

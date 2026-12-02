@@ -76,23 +76,39 @@ def ask(url: str, row: dict, engines: str, news: bool, timeout: float) -> tuple[
     return data, time.monotonic() - t0
 
 
-def run(label: str, url: str, rows: list[dict], engines: str, news: bool, pause: float, timeout: float) -> dict:
+def _simple(results: list[dict]) -> list[dict]:
+    return [{"title": x.get("title") or "", "url": x.get("url") or "", "snippet": x.get("content") or ""}
+            for x in results]  # fmt: skip
+
+
+def run(label: str, url: str, rows: list[dict], engines: str, news: bool, pause: float, timeout: float,
+        spare: tuple[str, ...] = ()) -> dict:  # fmt: skip
+    """``spare``: Bird's SearxngBackend step after the default answer (FALLBACK_ENGINES): an empty answer, or a weak
+    one while engines were down, asks the spare engines that are up; the row then counts both requests' time."""
     quality = _quality()
-    out = {"label": label, "engines": engines or "default", "news": news, "rows": []}
+    out = {"label": label, "engines": (engines or "default") + (" +bird" if spare else ""), "news": news, "rows": []}
     for row in rows:
         data, sec = ask(url, row, engines, news, timeout)
         results = [x for x in data.get("results") or [] if isinstance(x, dict)]
         down = [str(e[0]) for e in data.get("unresponsive_engines") or [] if isinstance(e, list) and e]
+        fell = False
+        if spare and down and (not results or (quality and not quality(row["query"], _simple(results), down,
+                                                                       down)[0])):  # fmt: skip
+            alt = ",".join(e for e in spare if e not in down)
+            again, more = ask(url, row, alt, news, timeout) if alt else ({}, 0.0)
+            sec += more
+            if again.get("results"):
+                data, fell = again, True
+                results = [x for x in data.get("results") or [] if isinstance(x, dict)]
+                down = sorted(set(down) | {str(e[0]) for e in data.get("unresponsive_engines") or [] if e})
         reasons = [str(e[1])[:40] for e in data.get("unresponsive_engines") or [] if isinstance(e, list) and len(e) > 1]
         good, kw = _good(row, results)
         rec = {"id": row["id"], "n": len(results), "sec": round(sec, 3), "good5": good, "kw5": kw, "down": down,
                "why": reasons, "dated": sum(1 for x in results if x.get("publishedDate")),
                "engines": sorted({e for x in results for e in x.get("engines") or []}),
-               "top": [_host(x.get("url") or "") for x in results[:5]]}  # fmt: skip
+               "top": [_host(x.get("url") or "") for x in results[:5]], "fallback": fell}  # fmt: skip
         if quality and results and not news:
-            simple = [{"title": x.get("title") or "", "url": x.get("url") or "", "snippet": x.get("content") or ""}
-                      for x in results]  # fmt: skip
-            ok, why = quality(row["query"], simple, down, rec["engines"])
+            ok, why = quality(row["query"], _simple(results), down, rec["engines"])
             rec["verdict"], rec["verdict_why"] = ("OK" if ok else "LOW"), why
         out["rows"].append(rec)
         time.sleep(pause)
@@ -114,7 +130,7 @@ def summary(run_: dict) -> str:
                       for r in rows if r["n"])  # fmt: skip
     return (f"{head} ok3 {sum(r['n'] >= 3 for r in rows)}/{len(rows)} | good@5 {sum(r['good5'] for r in rows)} | "
             f"kw@5 {sum(r['kw5'] for r in rows)} | p50 {statistics.median(secs):.2f} p90 {p90:.2f} | "
-            f"empty {sum(not r['n'] for r in rows)} | verdict {dict(sorted(verdict.items()))} | down {dict(down)}")
+            f"empty {sum(not r['n'] for r in rows)} | 2nd ask {sum(bool(r.get('fallback')) for r in rows)} | verdict {dict(sorted(verdict.items()))} | down {dict(down)}")
 
 
 def main(argv=None) -> int:
@@ -125,15 +141,17 @@ def main(argv=None) -> int:
     ap.add_argument("--limit", type=int, default=40)
     ap.add_argument("--pause", type=float, default=1.0, help="seconds between two queries (be polite)")
     ap.add_argument("--timeout", type=float, default=8.0)
+    ap.add_argument("--spare", default="", help="Bird's fallback engines, comma-separated: emulate its second request")
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
+    spare = tuple(e.strip() for e in a.spare.split(",") if e.strip())
     rows = [json.loads(x) for x in (ROOT / "bench/search_eval/queries.jsonl").read_text().splitlines() if x]
     rows = [r for r in rows if r.get("cat") in (("news",) if a.news else CATS)][: a.limit]
     runs = []
     for inst in a.instance:
         label, _, url = inst.partition("=")
         for engines in a.engines or [""]:
-            r = run(label, url, rows, engines, a.news, a.pause, a.timeout)
+            r = run(label, url, rows, engines, a.news, a.pause, a.timeout, spare)
             runs.append(r)
             print(summary(r), flush=True)
     if a.out:

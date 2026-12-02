@@ -43,9 +43,47 @@ def test_no_result_with_unresponsive_engines_asks_the_keyless_engines():
     b = S.SearxngBackend("https://searx.example", client(seen))
     got = b.search("supermarchés Saint-Cloud", 5, lang="fr")
     assert [r["title"] for r in got] == ["Monoprix Saint-Cloud"]
-    assert seen == ["", "bing,yahoo,wikipedia"] and b.last["engines"] == "fallback"
+    assert seen == ["", "google cse,seznam,bing"] and b.last["engines"] == "fallback"
     b.search("boulangerie Rennes", 5)  # degraded for a few minutes: the fallback engines straight away
-    assert seen[2:] == ["bing,yahoo,wikipedia"]
+    assert seen[2:] == ["google cse,seznam,bing"]
+
+
+def test_off_topic_answer_while_an_engine_is_down_asks_the_spare_engines_still_up():
+    """02/12/2026: Google CSE suspended (429) and Bing/Yahoo answering off-topic from the cloud IP (« taux du livret
+    A » → Steam). The answer is weak and an engine is down: the spare engines that are up (Seznam, Bing) are asked
+    before the next instance or Brave; the suspended one is not named again."""
+    seen = []
+    steam = [{"title": f"Steam store {i}", "url": f"https://store{i}.example/", "content": "games", "engines": ["bing"]}
+             for i in range(6)]  # fmt: skip
+    good = [{"title": f"Taux du livret A {i}", "url": f"https://site{i}.example/livret-a",
+             "content": "Le taux du livret A est de 2,4 %", "engines": ["seznam"]} for i in range(6)]  # fmt: skip
+
+    def handler(req):
+        q = parse_qs(urlsplit(str(req.url)).query)
+        seen.append(q.get("engines", [""])[0])
+        body = ({"results": good, "unresponsive_engines": []} if q.get("engines") else
+                {"results": steam, "unresponsive_engines": [["google cse", "Suspended: too many requests"]]})  # fmt: skip
+        return httpx.Response(200, json=body)
+
+    b = S.SearxngBackend("https://searx.example", httpx.Client(transport=httpx.MockTransport(handler)))
+    got = b.search("taux du livret A", 5, lang="fr")
+    assert seen == ["", "seznam,bing"] and b.last["engines"] == "fallback"
+    assert got[0]["title"].startswith("Taux du livret A") and "google cse" in b.last["down"]
+
+
+def test_off_topic_answer_with_every_engine_up_is_not_asked_again():
+    """A weak answer with no engine down is the engines' honest best: no second request (the chain decides)."""
+    seen = []
+    steam = [{"title": f"Steam {i}", "url": f"https://s{i}.example/", "content": "games", "engines": ["bing"]}
+             for i in range(6)]  # fmt: skip
+
+    def handler(req):
+        seen.append(parse_qs(urlsplit(str(req.url)).query).get("engines", [""])[0])
+        return httpx.Response(200, json={"results": steam, "unresponsive_engines": []})
+
+    b = S.SearxngBackend("https://searx.example", httpx.Client(transport=httpx.MockTransport(handler)))
+    b.search("taux du livret A", 5, lang="fr")
+    assert seen == [""] and b.last["engines"] == "default" and not S._DEGRADED
 
 
 def test_every_engine_down_falls_back_to_wikipedia_with_a_calm_code():
