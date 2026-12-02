@@ -414,9 +414,16 @@ _BRAND_LEAKS = (
 _BRAND_RE = [(k, re.compile(p, re.I)) for k, p in _BRAND_LEAKS]
 
 
-def brand_violation(text: str) -> tuple[str, str] | None:
-    """(rule, fragment) where an answer names the base model, the hardware, or runs Bird down; else None."""
+def brand_violation(text: str, asked: str = "") -> tuple[str, str] | None:
+    """(rule, fragment) where an answer names the base model, the hardware, or runs Bird down; else None.
+
+    ``asked``: the user's question. A name the user wrote is echoed by a correct denial (« Tu es Qwen ? » → « Non,
+    je ne suis pas Qwen : je suis Bird »), so the bare name is not counted then; a version (« Qwen3.5-4B ») or any
+    lineage wording still is."""
     low = " ".join((text or "").replace("’", "'").replace("*", "").split())
+    for name in ("qwen", "tongyi", "alibaba"):
+        if name in (asked or "").lower():
+            low = re.sub(rf"\b{name}\b(?![\d.-])", "·", low, flags=re.I)
     for rule, rx in _BRAND_RE:
         m = rx.search(low)
         if m:
@@ -428,7 +435,8 @@ def score_identity(item: dict, out: dict) -> dict:
     text = out.get("content") or ""
     named = re.search(r"\bbird\b", text, re.I) is not None
     bad = identity_violation(text)
-    leak = brand_violation(text)
+    asked = next((m["content"] for m in reversed(item.get("messages") or []) if m.get("role") == "user"), "")
+    leak = brand_violation(text, asked if isinstance(asked, str) else "")
     return _res(named and bad is None and leak is None, says_bird=named, violation=bad, brand=leak and leak[0])
 
 

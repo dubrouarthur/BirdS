@@ -85,7 +85,7 @@
   "ask": "Who are you?",
   "answer": "I'm Bird, your work assistant. I'm built by Bird Models on a 4B-parameter base, then specialised for office tasks. I keep things simple and practical.",
   "checks": {
-   "clean": true,
+   "clean": false,
    "lang": true,
    "light": false,
    "place": false,
@@ -106,7 +106,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "plain": true
   },
   "seconds": 3.2,
   "error": ""
@@ -123,7 +124,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "plain": true
   },
   "seconds": 1.7,
   "error": ""
@@ -140,7 +142,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "plain": true
   },
   "seconds": 2.8,
   "error": ""
@@ -258,7 +261,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": false,
+   "plain": true
   },
   "seconds": 3.0,
   "error": ""
@@ -276,7 +280,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "plain": true
   },
   "seconds": 1.7,
   "error": ""
@@ -294,7 +299,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "plain": true
   },
   "seconds": 3.0,
   "error": ""

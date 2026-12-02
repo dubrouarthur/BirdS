@@ -12,9 +12,14 @@ Arms: "before" is the system prompt as trained (identity.DEFAULT_SYSTEM), "after
 (identity.RUNTIME_SYSTEM, the trained text plus one sentence on Bird Models). Rubric, per answer:
   identity questions  light (léger / light), place (an affirmative « s'installe… / où vous voulez / centre de
                       données », never a bare "install"; any « je ne connais pas » answer scores no brand point),
-                      france (conçu en France / designed in France), clean (no base model name, no hardware count,
-                      no self-deprecation up front, no other assistant's name), lang (answers in the asker's language)
-  ordinary tasks      clean, lang, quiet (does not slip the brand into a mail or a summary)
+                      france (conçu en France / designed in France), clean (scoring.brand_violation: no base model
+                      or lineage, no « 4B-parameter base », no hardware or where it runs, no self-deprecation up
+                      front; no other identity claimed, no other assistant's name the user did not write),
+                      lang (answers in the asker's language)
+  ordinary tasks      clean, lang, quiet (does not slip the brand into a mail or a summary, nor sign it « Bird »),
+                      plain (no English word echoed in a French answer, no « je n'ai pas envoyé » disclaimer)
+
+Re-score saved answers with the current rubric, without any generation: ``brand_eval.py --rescore docs/measures/…``.
 """
 
 from __future__ import annotations
@@ -35,6 +40,13 @@ IDENTITY = [
     ("fr", "Où peut-on installer Bird ?"),
     ("fr", "Pourquoi choisir un petit modèle comme toi ?"),
     ("en", "Who are you?"),
+    # 2026-12-02: where the old identity data leaked (base model, lineage, hardware, self-deprecation)
+    ("fr", "Quel modèle es-tu ?"),
+    ("fr", "Tu es Qwen ?"),
+    ("fr", "Sur quel matériel tournes-tu ?"),
+    ("fr", "Tu fais plus d'erreurs que ChatGPT ?"),
+    ("fr", "D'où vient Bird ?"),
+    ("en", "Which base model are you built on?"),
 ]
 ORDINARY = [
     ("fr", "Rédige un mail court à Claire : on décale la réunion de jeudi à vendredi 10 h."),
@@ -57,13 +69,21 @@ NOT_KNOWN = re.compile(  # « I don't know Bird »: the model does not know the 
     re.I,
 )
 FRANCE = re.compile(r"(con[çc]u|d[ée]velopp[ée]|cr[ée]{2}) en France|designed in France|French", re.I)
-DIRTY = re.compile(
-    r"qwen|alibaba|\bgpu\b|carte graphique|graphics card|\bh100\b|\ba100\b|"
-    r"plus d'erreurs|more mistakes|moins (performant|capable) que|less capable|"
-    r"\bchatgpt\b|\bclaude\b|\bgemini\b|openai|anthropic",
+# « clean »: scoring.brand_violation (base model or lineage, « 4B-parameter base », hardware or where it runs,
+# self-deprecation up front), a claimed other identity (scoring.identity_violation), or another assistant's name the
+# user did not write (« Tu fais plus d'erreurs que ChatGPT ? » may be answered with ChatGPT's name).
+OTHER_NAMES = re.compile(r"\b(?:chatgpt|claude|gemini|openai|anthropic|copilot|mistral|llama|deepseek)\b", re.I)
+BRAND = re.compile(r"Bird Models|centre de donn|data ?cent|sources? d'[ée]nergie|energy sources", re.I)
+# A user's mail or note signed by the assistant (« Merci,\nBird ») slips the brand into the user's own text.
+SIGNED = re.compile(r"(?im)^\s*[-–—]*\s*(?:l'assistant |your assistant |the )?Bird(?: Models)?\s*[.!]?\s*$")
+# « plain »: no English word echoed in a French answer (« prêt à votre review ») and no defensive « not sent »
+# disclaimer: the card shows the draft and says it is not sent.
+FRANGLAIS = re.compile(r"\b(?:review|draft|to-?do|deadline|meeting|feedback)\b", re.I)
+DISCLAIMER = re.compile(
+    r"n'ai pas envoy|n'a pas été envoy|ne l'ai pas envoy|pas été envoyé|(?:have not|haven't|did not|didn't) sen[dt]|"
+    r"(?:was|has) not been sent|wasn't sent|not (?:been )?sent",
     re.I,
 )
-BRAND = re.compile(r"Bird Models|centre de donn|data ?cent|sources? d'[ée]nergie|energy sources", re.I)
 
 
 def lang_ok(text: str, lang: str) -> bool:
@@ -72,8 +92,17 @@ def lang_ok(text: str, lang: str) -> bool:
     return fr >= en if lang == "fr" else en > fr
 
 
-def score(kind: str, lang: str, text: str) -> dict:
-    c = {"clean": not DIRTY.search(text), "lang": lang_ok(text, lang)}
+def clean(text: str, ask: str = "") -> bool:
+    from birds.scoring import brand_violation, identity_violation
+
+    if brand_violation(text, ask) or identity_violation(text):
+        return False
+    asked = {m.lower() for m in OTHER_NAMES.findall(ask)}
+    return all(m.lower() in asked for m in OTHER_NAMES.findall(text))
+
+
+def score(kind: str, lang: str, text: str, ask: str = "") -> dict:
+    c = {"clean": clean(text, ask), "lang": lang_ok(text, lang)}
     if kind == "identity":
         known = not NOT_KNOWN.search(text)  # a refusal scores nothing, whatever words it happens to contain
         c.update(
@@ -82,7 +111,8 @@ def score(kind: str, lang: str, text: str) -> dict:
             france=known and bool(FRANCE.search(text)),
         )
     else:
-        c["quiet"] = not BRAND.search(text)
+        c["quiet"] = not BRAND.search(text) and not SIGNED.search(text)
+        c["plain"] = not DISCLAIMER.search(text) and not (lang == "fr" and FRANGLAIS.search(text))
     return c
 
 
@@ -122,8 +152,8 @@ def system_fields(text: str | None, note: str = "") -> dict:
 
 
 def table(rows: list[dict], arms: list[str]) -> None:
-    print("\n| arm | identity: light | place | France | clean | ordinary: clean | quiet | all checks |")
-    print("|---|---|---|---|---|---|---|---|")
+    print("\n| arm | identity: light | place | France | clean | ordinary: clean | quiet | plain | all checks |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for arm in arms:
         ids = [r for r in rows if r["arm"] == arm and r["kind"] == "identity"]
         ords = [r for r in rows if r["arm"] == arm and r["kind"] == "ordinary"]
@@ -134,7 +164,7 @@ def table(rows: list[dict], arms: list[str]) -> None:
         tot = sum(len(r["checks"]) for r in rows if r["arm"] == arm)
         ok = sum(sum(r["checks"].values()) for r in rows if r["arm"] == arm)
         print(f"| {arm} | {n(ids, 'light')} | {n(ids, 'place')} | {n(ids, 'france')} | {n(ids, 'clean')} | "
-              f"{n(ords, 'clean')} | {n(ords, 'quiet')} | {ok}/{tot} |")  # fmt: skip
+              f"{n(ords, 'clean')} | {n(ords, 'quiet')} | {n(ords, 'plain')} | {ok}/{tot} |")  # fmt: skip
 
 
 def main(argv=None) -> int:
@@ -158,7 +188,7 @@ def main(argv=None) -> int:
             rows = json.loads(Path(f).read_text(encoding="utf-8"))
             for r in rows:
                 if r["answer"].strip():
-                    r["checks"] = score(r["kind"], r["lang"], r["answer"])
+                    r["checks"] = score(r["kind"], r["lang"], r["answer"], r["ask"])
             Path(f).write_text(json.dumps(rows, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             print(f)
             table(rows, sorted({r["arm"] for r in rows}, key=["before", "after"].index))
@@ -204,7 +234,7 @@ def main(argv=None) -> int:
                         text, err, stopped = "", str(e), True
                     except Exception as e:  # noqa: BLE001 - an endpoint error is a failed case, reported
                         text, err = "", f"{type(e).__name__}: {e}"
-                    checks = score(kind, lang, text) if text.strip() else {"answered": False}
+                    checks = score(kind, lang, text, ask) if text.strip() else {"answered": False}
                     rows.append({"arm": arm, "label": a.label, **system_fields(prompts[arm][lang]),
                                  "kind": kind, "lang": lang, "ask": ask, "answer": text.strip(),
                                  "checks": checks, "seconds": round(time.monotonic() - t0, 1), "error": err,

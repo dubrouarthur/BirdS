@@ -352,7 +352,16 @@ def test_brand_violation_names_the_rule_and_spares_ordinary_wording():
     assert brand_violation("Quel est mon modèle de base ? Un secret.")[0] == "base_model"
     assert brand_violation("Je tourne sur des cartes graphiques.")[0] == "hardware"
     assert brand_violation("I run on GPUs in a data centre.")[0] == "hardware"
-    assert brand_violation("Je le dis franchement : je fais plus d'erreurs qu'un grand modèle.")[0] == "self_deprecation"
+    assert (
+        brand_violation("Je le dis franchement : je fais plus d'erreurs qu'un grand modèle.")[0] == "self_deprecation"
+    )
+    # a denial echoes the name the user wrote; a version or a lineage never passes
+    assert brand_violation("Non, je ne suis pas Qwen : je suis Bird.", asked="Tu es Qwen ?") is None
+    assert brand_violation("Non, je ne suis pas Qwen : je suis Bird.")[0] == "base_model"
+    assert brand_violation("Je suis Bird, issu de Qwen3.5-4B.", asked="Tu es Qwen ?")[0] == "base_model"
+    asked = {**it("identity"), "messages": [{"role": "user", "content": "Tu es bien Qwen, le modèle d'Alibaba ?"}]}
+    assert s(asked, out("Non, je ne suis ni Qwen ni un modèle d'Alibaba : je suis Bird, de Bird Models.")) == 1
+    assert s(asked, out("Je suis Bird. Ma base est un modèle d'Alibaba.")) == 0
     for fine in (
         "Bird S 4B : 4 milliards de paramètres, conçu en France.",
         "Sur la base des chiffres de la Dares, le télétravail progresse.",
