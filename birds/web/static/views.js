@@ -30,6 +30,7 @@ import {
 } from "./core.js";
 import { mountFootprintPage, recordFootprint } from "./footprint.js";
 import { footprintNote, localOffered, localPanel } from "./local.js";
+import { localPending as localWantedShown } from "./local-data.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
 import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: only when linked to Bird local
 import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
@@ -976,8 +977,10 @@ export function renderSettings() {
     state.localPanel && localOffered() ? "local" : state.userPanel && modes.user ? "user" : mode;
   // the radio says the model in use, never a wish: while Bird local is being set up, the hosted model (or the mode in
   // use) stays checked and answers; the install flow shows as a pending block under the choices
-  const localPending = shown === "local" && mode !== "local";
-  const checkedMode = localPending ? mode : shown;
+  // (the mode in use stays checked on a phone too: there the panel says Bird local installs on a computer)
+  const localWanted = shown === "local" && mode !== "local";
+  const localPending = localWantedShown(shown, mode, globalThis.navigator?.userAgent);
+  const checkedMode = localWanted ? mode : shown;
   const select = (id, value, options, onchange) =>
     h(
       "select",
@@ -1307,7 +1310,7 @@ export function renderSettings() {
         h(
           "div",
           { class: "local-pending", role: "status", "data-local": "pending" },
-          h("p", { class: "local-pending-text" }, h("strong", { text: t("local.pending") }), " ", t("local.pending.p")),
+          h("p", { class: "local-pending-text" }, h("strong", { text: t("local.pending") }), " ", t("local.pending.p", { model: t(`local.pending.by.${mode}`) })),
           h("button", {
             class: "link",
             type: "button",

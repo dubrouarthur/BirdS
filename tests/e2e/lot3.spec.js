@@ -304,12 +304,12 @@ async function ask(page, text) {
     });
     let probes = 0;
     page.on("request", (r) => /:8765\//.test(r.url()) && probes++);
-    await page.evaluate(() => (location.hash = ""));
+    await page.goto("about:blank"); // a hash change alone does not open Réglages (the address is read at start)
     await page.goto(`${URL}#reglages-modele`, { waitUntil: "networkidle" });
     await page.waitForTimeout(400);
     const local = page.locator('input[name="mode"][value="local"]');
     if (await local.count()) {
-      await local.check({ force: true });
+      await local.click({ force: true }); // the radio keeps the mode in use checked until Bird local runs (views.js)
       await page.waitForTimeout(5000);
       const text = await page.locator("#local-panel").innerText();
       ok(
@@ -317,6 +317,8 @@ async function ask(page, text) {
         "phone: one line, no command",
       );
       ok(probes === 0, `phone: no probe of the machine (${probes})`);
+      // a phone cannot run Bird local: no « pas encore connecté … basculera » promise under the choices
+      ok(!(await page.locator(".local-pending").count()), "phone: no « Bird local pas encore connecté » block");
       await page.screenshot({ path: path.join(OUT, "lot3-iphone-local.png") });
     } else console.log("  (Bird local is not offered on this server)");
     await ctx.close();
@@ -335,11 +337,18 @@ async function ask(page, text) {
     page.on("request", (r) => /:8765\//.test(r.url()) && probes++);
     const tile = page.locator("#starters .local-tile button");
     if (tag === "phone" && (await tile.isVisible())) {
+      // the phone's tile sends this page's link to a computer (share sheet, else copied): never the install flow
+      await page.evaluate(() => {
+        window.__shared = null;
+        navigator.share = async (d) => { window.__shared = d; };
+      });
+      ok(/lien pour PC/.test(await tile.innerText()), "phone: the tile says « Bird local · lien pour PC »");
       await tile.click();
       await page.waitForTimeout(1500);
       ok(probes === 0, `phone: a tap on the Bird local tile probes nothing (${probes})`);
-      const text = await page.locator("#local-panel").innerText().catch(() => "");
-      ok(/s'installe sur un ordinateur/.test(text), "phone: the tile opens the one line « open this page on a computer »");
+      const shared = await page.evaluate(() => window.__shared);
+      ok(/#reglages-modele$/.test(shared?.url || ""), `phone: the tile shares the page's link (${shared?.url})`);
+      ok(await page.evaluate(() => document.getElementById("view-settings").hidden), "phone: the tile stays on the chat");
     }
     await page.goto("about:blank");
     await page.goto(`${URL}#reglages-modele`, { waitUntil: "networkidle" });

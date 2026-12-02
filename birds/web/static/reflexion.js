@@ -3,7 +3,7 @@
 // (birds/harness/reflexion.py). Drawings and facts: reflexion-data.js; strings: reflexion-i18n.js (rf.* keys).
 import { h, icon, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
-import { BIRDS, CHOICES, LEVELS, clampLevel, flightFacts, flightMetaKeys, flightShown, isLimited, normalizeChoice, offReason } from "./reflexion-data.js";
+import { BIRDS, CHOICES, LEVELS, clampLevel, flightFacts, flightMetaKeys, flightShown, flightTagKeys, isLimited, normalizeChoice, offReason } from "./reflexion-data.js";
 import { REFLEXION_STRINGS } from "./reflexion-i18n.js";
 
 for (const [lang, strings] of Object.entries(REFLEXION_STRINGS)) Object.assign(STRINGS[lang], strings);
@@ -287,12 +287,10 @@ export function renderFlight(turn, detailsFn, fullReasoning) {
 /** The level in the receipt line when the flight header is not shown: « Rapide », and in the tooltip the bird with
  *  one line on what it means (« Hirondelle : le niveau rapide, choisi par Bird pour une demande simple »). */
 export function flightTag(turn) {
-  const rf = turn?.answer?.reflexion;
-  if (!rf || !LEVELS.includes(rf.level) || flightShown(rf)) return null;
-  return {
-    text: t(`rf.level.${rf.level}.label`),
-    title: t("rf.receipt.tip", { bird: t(`rf.level.${rf.level}`), hint: t(`rf.level.${rf.level}.hint`) }),
-  };
+  const k = flightTagKeys(turn?.answer?.reflexion);
+  if (!k) return null;
+  const vars = { bird: t(k.bird), who: k.who ? t(k.who) : "", hint: t(k.hint) };
+  return { text: t(k.label), title: t(k.who ? "rf.receipt.tip" : "rf.receipt.tip.plain", vars) };
 }
 
 export function flightText(rf) {

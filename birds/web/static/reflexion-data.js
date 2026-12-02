@@ -58,7 +58,6 @@ export function flightFacts(rf) {
   return out;
 }
 
-/** The muted line after the bird's name: its label, and who chose it. */
 /**
  * Whether the answer's flight header says something the person does not already see: they chose the level, the
  * turn reasoned above the quick tier, the agent team ran, or Bird checked something (a calculation, the points).
@@ -73,12 +72,29 @@ export function flightShown(rf) {
   return flightFacts(rf).some((f) => f.kind !== "info");
 }
 
+/** The muted line after the bird's name: its label, and who chose it. */
 export function flightMetaKeys(rf) {
   if (!rf || !LEVELS.includes(rf.level)) return [];
   // the demo is said once, by the pill and the welcome note (TURN-15): not again on every answer
   if (rf.source === "demo") return [`rf.level.${rf.level}.label`];
   const who = rf.source === "crew" ? "rf.by.crew" : rf.auto ? "rf.by.bird" : "rf.by.you";
   return [`rf.level.${rf.level}.label`, who];
+}
+
+/**
+ * The keys of the receipt's level tag when no flight header is shown (flightShown false): its label (« Rapide »), and
+ * for the tooltip the bird, who chose it (the same words as the header, flightMetaKeys: a Colibri the person picked
+ * never reads « choisi par Bird ») and the level's hint. null when a header is shown or the level is unknown.
+ */
+export function flightTagKeys(rf) {
+  if (!rf || !LEVELS.includes(rf.level) || flightShown(rf)) return null;
+  const meta = flightMetaKeys(rf);
+  return {
+    label: `rf.level.${rf.level}.label`,
+    bird: `rf.level.${rf.level}`,
+    who: meta[1] || null,
+    hint: `rf.level.${rf.level}.hint`,
+  };
 }
 
 // ------------------------------------------------------------------ Bird local: the levels its model server holds

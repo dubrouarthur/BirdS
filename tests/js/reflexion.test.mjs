@@ -84,3 +84,22 @@ test("the flight header only when it says something: a quick answer Bird chose k
   assert.equal(R.flightShown({ level: "hirondelle", auto: true, checks: { calcs: 1 } }), true);
   for (const lang of ["fr", "en"]) assert.match(REFLEXION_STRINGS[lang]["rf.receipt.tip"], /\{bird\}.*\{hint\}/);
 });
+
+test("the receipt's level tag says who chose it, like the header (review of the onboarding pass)", () => {
+  // a Colibri the person picked has no header: its tooltip must not say « choisi par Bird »
+  assert.deepEqual(R.flightTagKeys({ level: "colibri", auto: false, source: "user" }), {
+    label: "rf.level.colibri.label",
+    bird: "rf.level.colibri",
+    who: "rf.by.you",
+    hint: "rf.level.colibri.hint",
+  });
+  assert.equal(R.flightTagKeys({ level: "hirondelle", auto: true, source: "model", checks: {} }).who, "rf.by.bird");
+  assert.equal(R.flightTagKeys({ level: "hirondelle", auto: true, source: "demo", checks: {} }).who, null); // said once
+  assert.equal(R.flightTagKeys({ level: "faucon", auto: true, checks: {} }), null); // its header says it
+  assert.equal(R.flightTagKeys(null), null);
+  for (const lang of ["fr", "en"]) {
+    assert.match(REFLEXION_STRINGS[lang]["rf.receipt.tip"], /\{bird\}.*\{who\}.*\{hint\}/);
+    assert.match(REFLEXION_STRINGS[lang]["rf.receipt.tip.plain"], /\{bird\}.*\{hint\}/);
+    assert.doesNotMatch(REFLEXION_STRINGS[lang]["rf.receipt.tip.plain"], /Bird (chose|choisi)|choisi par/);
+  }
+});

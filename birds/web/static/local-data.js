@@ -231,6 +231,16 @@ export function osOf(ua) {
   return "linux";
 }
 
+/**
+ * The « Bird local pas encore connecté » block under the model choices: Bird local was chosen (`shown`), another mode
+ * still answers (`mode`). Never on a phone: it cannot run Bird local, and its panel already says so (« s'installe sur
+ * un ordinateur »); a line « cette page basculera dès que Bird tourne sur votre ordinateur » would promise a switch
+ * that never comes there.
+ */
+export function localPending(shown, mode, ua) {
+  return shown === "local" && mode !== "local" && osOf(ua) !== "mobile";
+}
+
 /** One command per system: it installs Bird and the model, starts them, and this page connects on its own. */
 export function installCommand(os, origin, ticket = null) {
   const site = /^https:\/\//.test(String(origin || "")) ? origin : "https://www.askbird.io";

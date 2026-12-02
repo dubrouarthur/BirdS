@@ -61,3 +61,15 @@ déclenchements 11142/11142 inchangé.
 - Hors de cette passe, rouges aussi sur la base (`HEAD` avant la passe) : `reflexion.spec.js` (menu des oiseaux),
   `tests/test_quota_api.py::test_never_on_the_endpoint_of_the_user` (400). `bird_local.spec.js` s'arrête dans le
   parcours des dossiers locaux (`#btn-back` invisible), après une connexion réussie ; non vérifié sur la base.
+
+## Relecture indépendante (même jour)
+
+- Bird local en attente : sur téléphone, le bloc promettait « Installation de Bird local en cours… cette page basculera
+  dès que Bird tourne sur votre ordinateur » (un téléphone ne peut pas le lancer) ; en mode démo il disait « Bird hébergé
+  répond en attendant ». Bloc retiré sur téléphone (`localPending`, local-data.js), libellé honnête « Bird local n'est
+  pas encore connecté. » et le mode qui répond vraiment (« La démo », « Bird hébergé », « Votre serveur »).
+- Reçu « Rapide · … » : l'infobulle disait toujours « choisi par Bird », y compris pour un Colibri choisi par la
+  personne ; elle reprend maintenant le « qui » de l'en-tête (`flightTagKeys`), rien pour la démo.
+- `lot3.spec.js` : la tuile Bird local du téléphone partage le lien (plus le panneau d'installation) et la radio ne se
+  coche plus avant la connexion (`check` échouait) ; le cas LOC-01 ne s'exécutait pas (changement de hash seul). Avant →
+  après : 2 échecs → 1 (« Back: the chat, no address left », qui échoue aussi sur ac0ab85).
