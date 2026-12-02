@@ -85,7 +85,7 @@ ABOUTS = tuple(SUBJECTS)
 
 # whole names, folded (case, accents and punctuation aside) → what they are. Never « Bird » alone (a bird, a film,
 # a scooter company) and never a first name alone: only the names that can only be Bird's own.
-_NAMES = {
+NAMES = {
     # the whole name only: another Dubrou asked by surname is not Bird's founder (« qui est Dubrou ? » about Bird is
     # the about_bird parser's, with Bird's own words around it)
     "arthur dubrou": "founder",
@@ -104,7 +104,7 @@ def fold(s: str) -> str:
 
 def match(name: str) -> str:
     """The subject (founder, company, bird) when ``name`` is one of Bird's own names, else ''."""
-    return _NAMES.get(fold(name), "")
+    return NAMES.get(fold(name), "")
 
 
 def near(name: str) -> str:
@@ -113,7 +113,7 @@ def near(name: str) -> str:
     from birds.harness.opendata_route import near_twin
 
     words = fold(name).split()
-    for whole, subject in _NAMES.items():
+    for whole, subject in NAMES.items():
         mine = whole.split()
         if subject == "founder" and len(mine) == len(words) and whole != fold(name) and \
                 all(near_twin(a, b) for a, b in zip(words, mine, strict=True)):  # fmt: skip

@@ -273,8 +273,17 @@ def _finder(mode: str, agent, doc: dict, lang: str, deadline: float | None = Non
 
     # the model looks at each candidate picture (when it reads images): a title's words are only a first sieve
     judge = images.vision_judge(getattr(agent, "llm", None), deadline)
-    return images.finder("server", fetch=om.Fetcher(agent.http, agent.cfg), judge=judge, deadline=deadline,
+    find = images.finder("server", fetch=om.Fetcher(agent.http, agent.cfg), judge=judge, deadline=deadline,
                          lang=lang)  # fmt: skip
+    from birds.harness import grounding
+
+    about = grounding.subject_of(doc)
+    if about is not None and about.own:  # a deck about Bird (it cites Bird's press page): Bird's own visuals
+        from birds.canvas import brand
+
+        return brand.finder(find, lang, cover_query=str((doc.get("cover") or {}).get("query") or ""),
+                            placed=[m.get("source") for m in (doc.get("media") or {}).values() if m.get("source")])
+    return find
 
 
 def illustrate(ctx, p: turn.Plan, doc: dict, mode: str, agent, lang: str, seconds: float = turn.IMAGE_SECONDS,
@@ -966,7 +975,7 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
                  finder=_finder(mode, agent, {}, lang), tool=tool_runner(agent, lang, words) if mode != "demo" else None,
                  deadline=time.monotonic() + max(30.0, min(left - 15.0, 170.0)), level=level,
                  subject=choice.subject, research=choice.research, research_source=choice.source,
-                 hint_only=choice.hint_only, unavailable=_no_research(agent, mode),
+                 hint_only=choice.hint_only, own=choice.own, unavailable=_no_research(agent, mode),
                  said="\n".join(str(m.get("content") or "") for m in history or [] if isinstance(m, dict) and
                                 m.get("role") == "user"))  # fmt: skip
     try:

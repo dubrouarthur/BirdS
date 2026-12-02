@@ -252,6 +252,8 @@ def _picture_words(query: str) -> list[str]:
     return [w for w in cc.fold(query).split() if len(w) >= 3 and w not in _ECHO and w not in images.FLUFF]
 
 
+# a web query or result about a « Bird » (in a deck about Bird itself, only Bird's official card speaks for it)
+_BIRD_WORD = re.compile(r"\bbirds?\b|\bdubrou\b|askbird", re.I)
 _COMMON = set("""avec dans pour plus moins entre comme leur leurs cette sont font fait faire tout tous toutes autres
 avenir histoire contexte enjeux introduction conclusion synthese présentation presentation rapport document note
 evolution what with from that this their about more""".split())
@@ -698,6 +700,7 @@ class Env:
     research: str = "none"
     research_source: str = ""
     hint_only: bool = False
+    own: str = ""  # Bird itself (about_intents.research_subject): Bird's official card, Bird's own visuals
     unavailable: str = ""
     said: str = ""  # the user's earlier messages: their dates and figures are evidence, never removed by the audit
 
@@ -839,7 +842,7 @@ class Pipeline:
             return
         self.step("research", "running", ("Recherche sur « " if self.fr else "Research on \"") + e.subject[:30] +
                   (" »" if self.fr else "\""))  # fmt: skip
-        choice = grounding.Choice(e.subject, e.research, e.research_source or "model", e.hint_only)
+        choice = grounding.Choice(e.subject, e.research, e.research_source or "model", e.hint_only, own=e.own)
         full = depth_of(e.level) == "full"
         left = (e.deadline - time.monotonic() - 30.0) if e.deadline else 99.0
         budget = max(0.0, min(grounding.BUDGET_FULL_S if full else grounding.BUDGET_FAST_S, left))
@@ -975,7 +978,21 @@ class Pipeline:
             pass
         return got
 
+    def own(self) -> bool:
+        """The deck is about Bird itself and its research is Bird's official card (tool data, never the words)."""
+        return self.sheet is not None and bool(self.sheet.own)
+
     def _find_image(self, query: str, mid: str, retry: bool = False) -> dict | None:
+        from . import brand
+
+        own = self.own()
+        if own and (mid == "w0" or brand.about_bird(query)):  # Bird itself: Bird's own visuals, never stock
+            with self.lock:  # chosen and reserved at once: the searches run in parallel
+                m = brand.pick(sorted(self.used_pictures), mid, self.env.lang, cover=mid == "w0")
+                if m is None:
+                    return None
+                self.used_pictures.add(m.source)
+            return images.to_entry(m, query)
         try:
             for _ in range(2):
                 with self.lock:
@@ -985,6 +1002,8 @@ class Pipeline:
                     short = images.short_query(query)
                     if short and short != query:
                         m = self.env.finder(short, used, mid)
+                if own and brand.a_bird(m):  # a stock bird never stands for Bird: a placeholder rather
+                    return None
                 if m is None:
                     return None
                 key = m.source or m.title or m.id
@@ -1033,9 +1052,16 @@ class Pipeline:
         from birds.harness import crew_checks as cc
 
         query = it.search or f"{it.title} {self.env.words[:80]}"
+        own = self.own()
+        if own and _BIRD_WORD.search(query):  # Bird itself: its official card is the source, the web's « Bird » is not
+            return []
         step, text, ctx = self.env.tool("web_search", {"query": query[:200], "max_results": 4})
         if step.error:
             return []
+        if own:  # another Bird (a scooter company, the animal, a film) never speaks for Bird
+            step.info = {**(step.info or {}), "results": [
+                r for r in (step.info or {}).get("results") or [] if not _BIRD_WORD.search(
+                    f"{r.get('title', '')} {r.get('snippet', '')} {r.get('url', '')}")]}  # fmt: skip
         head = [w for w in re.findall(r"[\wÀ-ÿ'-]{4,}", f"{it.title} {it.search}")][:8]
         # a result that shares no word with the slide is not its source (seen live: « Équipe de Jordanie de
         # football — Wikipédia » and the « L » article cited in a deck on night trains)

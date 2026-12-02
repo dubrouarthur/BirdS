@@ -156,3 +156,67 @@ def about(text: str, lang: str = "fr") -> Intent | None:
     if _SELF_FR.search(t2) or _SELF_EN.search(t2) or _NAMED.search(t2):
         return Intent("about_bird", {"about": _kind(t2)}, keep_web=False)
     return None
+
+
+# ---------------------------------------------------------------- research before writing (grounding.py)
+# A deck or a document ABOUT Bird (« Prépare une présentation sur Bird Models », live 02/12/2026: researched on the
+# web, it told the story of other Birds): the subject the router named is checked here against Bird's own names, and
+# Bird's official card (about_bird) becomes the research source. The model decides the subject; this only maps it to
+# its source and guards against the other Birds.
+
+# another « Bird » named in the request: the film, Charlie Parker, the animal, Twitter's bird, the scooter company
+_OTHER_SUBJECT = re.compile(
+    r"\bbirds?\s+(?:box|watching|rides?|global|scooters?|song|feeder|flu|of\s+prey|migration|species)\b|"
+    r"\bbirdwatch|trottinettes?|scooters?|\bfilms?\b|\bmovie\b|eastwood|charlie\s+parker|\bjazz\b|saxophon\w*|"
+    r"\boiseaux?\b|\bbirds\b|twitter|\bx\.com\b|larry|angry\s+birds|big\s+bird|early\s+bird|\bbirdie\b|"
+    r"\b(?:r[ée]alis\w*|direct\w*|tourn[ée]\w*)\s+(?:le\s+film\s+)?bird\b",
+    re.I,
+)
+# « Bird » alone is Bird only beside words of its world (an AI assistant, a model, a startup's investors)
+_BIRD_WORLD = re.compile(
+    r"\b(?:investisseurs?|investors?|lev[ée]e\s+de\s+fonds|fundrais\w*|business\s+angels?|ia|ai|intelligence\s+"
+    r"artificielle|artificial\s+intelligence|mod[èe]les?\s+(?:de\s+langage|d'ia|d'intelligence)|language\s+models?|"
+    r"llm|slm|assistants?|chatbot|askbird|con[çc]u\s+en\s+france|designed\s+in\s+france|toi|yourself|"
+    r"vous-m[êe]me|start-?up)\b",
+    re.I,
+)
+_PRODUCTS = {"bird": "", "bird ai studio": "bird", "bird local": "bird", "bird studio": "bird"}
+
+
+def research_subject(subject: str, words: str) -> str:
+    """The about_bird subject (company, founder, bird) when the deck or document's subject IS Bird: one of Bird's
+    whole names (« Bird Models », « Bird S 4B », « Arthur Dubrou »: ``about.match``), a product name, or « Bird »
+    alone beside words of its world (« présentation de Bird pour un investisseur »). '' for anything else, and
+    whenever the request names another Bird (« Bird, le film de Clint Eastwood », « l'oiseau bleu de Twitter »)."""
+    from birds.harness.tools.opendata import about as card
+
+    t = _clean(words)
+    if not subject or _OTHER_SUBJECT.search(t):
+        return ""
+    k = card.match(subject)
+    if k:
+        return "company" if k == "contact" else k
+    f = card.fold(subject)
+    if f in _PRODUCTS and (_PRODUCTS[f] or _BIRD_WORLD.search(t)):
+        return _PRODUCTS[f] or "company"
+    return ""
+
+
+def research_hint(words: str) -> tuple[str, str]:
+    """(subject, about) for the router-off fallback: the first of Bird's whole names in a request to make a deck or a
+    document (« fais un doc sur arthur dubrou », « slides about bird models »), as the card titles it; ('', '')."""
+    from birds.harness.tools.opendata import about as card
+
+    t = _clean(words)
+    if _OTHER_SUBJECT.search(t):
+        return "", ""
+    f = f" {card.fold(t)} "
+    for name in sorted(card.NAMES, key=len, reverse=True):
+        if len(name.split()) >= 2 and f" {name} " in f:
+            k = card.NAMES[name]
+            if k == "bird" and "4b" in name:
+                return "Bird S 4B", k
+            return card.SUBJECTS[k]["en"][0], k  # the card's titles are the same names in both languages
+    if re.search(r"\bbird\b", t, re.I) and _BIRD_WORLD.search(t):
+        return "Bird", "company"
+    return "", ""
