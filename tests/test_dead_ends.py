@@ -198,6 +198,63 @@ def test_an_answer_cut_by_length_is_marked_and_still_gets_next_steps(monkeypatch
     assert "suggestions" in (final.get("pending") or [])
 
 
+# ---- 3. « plus court » answered by refused operations ended with « précisez le bloc à changer »
+
+LIVE_SHORT = ("@replace b3   # Outils\n- Messagerie et visioconférence\n- Documents partagés\n- Accès sécurisé (VPN)\n"
+              "- Gestion des risques (cybersécurité, continuité d'activité)\n- Formation aux outils numériques\n"
+              "@after b4   ## [b4.5] Indicateurs clés\n- Taux de satisfaction : 78 %\n- Taux d'absentéisme : 4 %\n"
+              "@delete b2")  # fmt: skip (recorded live, 27/11/2026: tests/test_canvas.py)
+
+
+def _canvas_turn(outputs, words="plus court"):
+    from birds.harness import FakeClient
+
+    llm = FakeClient(outputs)
+    canvas = {"aid": "a0123456789ab", "version": 2, "doc": _deck()}
+    return _post_canvas(_server(llm), words, canvas), llm
+
+
+def _post_canvas(app, words, canvas):
+    from fastapi.testclient import TestClient
+
+    from tests.test_web import post_chat
+
+    with TestClient(app) as client:
+        return post_chat(client, {"messages": [{"role": "user", "content": words}], "lang": "fr", "canvas": canvas})
+
+
+def test_a_refused_edit_is_asked_again_once_and_applied(monkeypatch):
+    from birds.canvas import images
+
+    monkeypatch.setattr(images, "search_commons", lambda *a, **k: None)
+    monkeypatch.setenv("BIRD_NEXTSTEPS", "off")
+    short = "@replace b3\n# Outils\n- Visio et documents partagés"
+    events, llm = _canvas_turn([LIVE_SHORT, short])
+    assert len(llm.prompts) == 2 and "Your answer changed nothing" in llm.prompts[1]
+    assert "delete of b2 not asked" in llm.prompts[1]
+    final = [e for e in events if e["type"] == "canvas" and e["phase"] == "final"]
+    assert final and [b["id"] for b in final[-1]["doc"]["blocks"]] == ["b1", "b2", "b3", "b4", "b5"]
+    assert "Visio et documents partagés" in str(final[-1]["doc"]["blocks"][2])
+    usage = [e for e in events if e["type"] == "usage"][-1]
+    assert usage["completion_tokens"] >= (len(LIVE_SHORT) + len(short)) // 4  # both generations in the receipt
+
+
+def test_an_edit_refused_twice_asks_one_question_with_block_chips(monkeypatch):
+    from birds.canvas import images
+
+    monkeypatch.setattr(images, "search_commons", lambda *a, **k: None)
+    monkeypatch.setenv("BIRD_NEXTSTEPS", "off")
+    events, llm = _canvas_turn([LIVE_SHORT, LIVE_SHORT])
+    said = next(e for e in events if e["type"] == "answer")["content"]
+    assert said == "Je n'ai pas encore modifié la présentation : sur quelle diapositive appliquer « plus court » ?"
+    assert "précisez" not in said
+    chips = next(e for e in events if e["type"] == "suggestions")["items"]
+    assert [c["label"] for c in chips] == ["Organisation", "Outils", "Toutes"]
+    assert [c["prompt"] for c in chips] == ["plus court : diapositive 2", "plus court : diapositive 3",
+                                            "plus court : toutes les diapositives"]  # fmt: skip
+    assert patch.named_target(chips[1]["prompt"], _deck()) == "b3"  # the chip names one slide: the edit is aimed
+
+
 # ---- 6. the team's abstention told the person to « relancez en mode simple » with no button once done
 
 

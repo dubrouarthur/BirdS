@@ -1052,7 +1052,8 @@ def test_live_shortening_answer_that_lengthens_changes_nothing_and_says_so(monke
         events = _chat(client, "plus court", canvas=_canvas_body(base))
     assert not [e for e in events if e["type"] == "canvas" and e["phase"] == "final"]
     said = next(e for e in events if e["type"] == "answer")["content"]
-    assert "@replace" not in said and "Je n'ai pas modifié la présentation" in said
+    # asked again once (canvas_web.retry_rejected_patch), then one question with chips (tests/test_dead_ends.py)
+    assert "@replace" not in said and "Je n'ai pas encore modifié la présentation" in said
 
 
 def test_fit_keeps_asked_operations():
