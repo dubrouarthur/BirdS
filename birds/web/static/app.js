@@ -89,8 +89,9 @@ import {
   useLocal,
 } from "./local.js"; // Bird local (docs/LOCAL.md)
 import { foldersShown, loadFolders, renderFoldersChip } from "./folders.js"; // « Mon ordinateur · bêta »
-import { loadAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
+import { loadAgentMode, saveAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
 import * as pz from "./personal.js"; // custom instructions, temporary chat, pin / archive, read aloud
+import * as wsp from "./workspace.js"; // the synced workspace and the memory (signed in, with the person's yes)
 import { initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
 
 // ------------------------------------------------------------------ the conversation's modules, after the first screen
@@ -239,6 +240,17 @@ const newConv = () => ({
   attachments: [],
 });
 
+/** {temp} for a temporary chat, else the memory snapshot this conversation pinned at its first message (stable prompt). */
+function memoryPayload(conv) {
+  if (pz.isTemp(conv)) return { temp: true };
+  if (conv.mem_rev === undefined) {
+    const rev = wsp.memoryRev();
+    if (rev === null) return {};
+    conv.mem_rev = rev;
+  }
+  return { mem_rev: conv.mem_rev };
+}
+
 function browserTz() {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
@@ -349,6 +361,9 @@ function saveConv(conv = state.conv) {
     });
     state.convs = [entry, ...state.convs.filter((c) => c.id !== conv.id)];
     let saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
+    // storage full: first the bodies safely kept on the person's account (they come back when opened)
+    for (let i = 0; !saved && i < 20 && wsp.evictOne(conv.id); i++)
+      saved = store.set(`bird.conv.${conv.id}`, JSON.stringify(slim(conv)));
     for (let i = 0; !saved && i < 6 && state.convs.length > 1; i++) {
       const oldest = state.convs.pop(); // storage full: let the oldest conversation go
       store.set(`bird.conv.${oldest.id}`, null);
@@ -361,6 +376,7 @@ function saveConv(conv = state.conv) {
   // a conversation saved in the background (its answer ended after a switch) never takes the "current" slot
   if (conv === state.conv)
     store.set("bird.current", conv.turns.length ? conv.id : null);
+  if (conv.turns.length) wsp.touch(conv); // the synced workspace: sent in 2 s (never a temporary chat)
   renderSidebar();
 }
 
@@ -444,6 +460,21 @@ function openConv(id) {
     // the conversation already open (maybe still streaming): just come back to it
     showView("chat");
     closeDrawer();
+    return;
+  }
+  // a conversation kept on the person's account only (another device wrote it): fetched, then opened
+  const remote = id && !running.has(id) && state.convs.find((c) => c.id === id && c.remote);
+  if (remote && !store.get(`bird.conv.${id}`)) {
+    const area = $("conversation");
+    area?.setAttribute("aria-busy", "true");
+    area?.classList.add("ws-loading");
+    announce(t("ws.loading"));
+    wsp.fetchBody(id).then((got) => {
+      area?.removeAttribute("aria-busy");
+      area?.classList.remove("ws-loading");
+      if (got) openConv(id);
+      else toast(t("ws.load.failed"), "error");
+    });
     return;
   }
   // an answer being written keeps going in the background and lands in its own conversation (runTurn keeps a
@@ -618,7 +649,7 @@ function renderSidebar() {
   $("btn-new").hidden = first;
   // the title first, then the questions and answers (accents and case ignored); a match in the text shows its snippet
   const snippets = new Map();
-  const items = state.convs.filter((c) => !c.arch).filter((c) => {
+  const items = state.convs.filter((c) => !c.arch && !(c.own && state.wsOwner && c.own !== state.wsOwner)).filter((c) => {
     if (!q || findIn(c.title || "", q)) return true;
     const hit = findIn(searchText(c), q, 12);
     if (hit) snippets.set(c.id, hit);
@@ -662,6 +693,7 @@ function renderSidebar() {
             store.set(`bird.conv.${c.id}`, JSON.stringify(slim(conv)));
           }
           store.set("bird.convs", JSON.stringify(state.convs));
+          wsp.flagged(c.id); // the new title follows on the other devices
           updateTop();
         }
         renderSidebar();
@@ -710,6 +742,9 @@ function renderSidebar() {
               ),
             )
           : h("span", { class: "conv-title", text: title }),
+        c.device &&
+          state.wsOwner &&
+          h("span", { class: "ws-device-icon", role: "img", "aria-label": t("ws.device"), title: t("ws.device") }, icon("monitor")),
         running.has(c.id) &&
           h("span", {
             class: "cx-live",
@@ -876,10 +911,11 @@ function deleteConv(id, title) {
     document.activeElement === document.body
   )
     $("conv-search").focus({ preventScroll: true });
-  window.setTimeout(
-    () => !state.convs.some((c) => c.id === id) && kept.drop(id),
-    9000,
-  ); // after « Annuler »
+  window.setTimeout(() => {
+    if (state.convs.some((c) => c.id === id)) return;
+    kept.drop(id);
+    wsp.removed(id, entry); // the other devices delete it too
+  }, 9000); // after « Annuler »
   toast(t("cx.side.deleted", { title }), "ok", {
     ms: 8000,
     action: {
@@ -909,12 +945,13 @@ function deleteConv(id, title) {
 async function clearAll() {
   const ok = await cx.confirmDialog({
     title: t("cx.clear.title"),
-    text: t("cx.clear.text"),
+    text: wsp.syncing() ? `${t("cx.clear.text")} ${t("ws.clear.synced")}` : t("cx.clear.text"),
     ok: t("cx.clear.ok"),
     cancel: t("cx.clear.cancel"),
   });
   if (!ok) return;
   for (const r of running.values()) r.controller.abort();
+  for (const c of state.convs) wsp.removed(c.id, c); // synced ones: deleted on the other devices too
   for (const key of store.keys("bird.conv.")) store.set(key, null);
   for (const key of store.keys("bird.draft.")) store.set(key, null); // nor what was typed and not sent
   window.clearTimeout(draftTimer);
@@ -2856,6 +2893,7 @@ async function runTurn(turn, extra = {}) {
       ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
       ...pz.customPayload(state.prefs), // « Instructions personnalisées », when on (the person's preferences)
+      ...memoryPayload(conv), // « Ce que Bird retient »: never in a temporary chat; one snapshot per conversation
       ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion)), // Bird AI Studio: the agent
       ...extra,
     };
@@ -4343,6 +4381,9 @@ async function init() {
     onChange: () => updateComposer(), // Send held or free again (quotaHold) as soon as the state changes
   });
   initAccount({
+    onAccount: (account, workspace) => wsp.initWorkspace(account, workspace),
+    beforeSignOut: () => wsp.signingOut(),
+    afterSignOut: (remove) => wsp.signedOut(remove),
     typed: () => input().value.trim(),
     send: () => send(input().value),
     localOffered: () => localOffered() && activeMode() !== "local",
@@ -4462,9 +4503,50 @@ async function init() {
     headers: requestHeaders,
     onTableXlsx: chartXlsx, // a Markdown table's « Excel » button: the same make_sheet export, without a chart
   }));
+  wsp.setWorkspaceHooks({
+    slim,
+    loadConv,
+    saveIndex: () => {
+      store.set("bird.convs", JSON.stringify(state.convs));
+      renderSidebar();
+      pz.syncArchivedLink();
+    },
+    renderSidebar,
+    openConv,
+    reopen: (id) => {
+      if (state.conv?.id !== id || running.has(id)) return;
+      const conv = loadConv(id);
+      if (!conv) return;
+      state.conv = conv;
+      forgetRendered();
+      renderChat();
+      renderSidebar();
+    },
+    runningIds: () => [...running.keys()],
+    currentId: () => state.conv?.id || null,
+    settings: () => ({
+      reflexion: state.reflexion,
+      agent: state.agent,
+      brief_city: store.get("bird.brief.city") || "",
+      footprint: { totals: store.json("bird.footprint.totals", null), ledger: store.json("bird.ledger", null) },
+    }),
+    applySettings: (p) => {
+      if (p.reflexion) {
+        state.reflexion = normalizeChoice(p.reflexion);
+        store.set("bird.reflexion", state.reflexion);
+        rfPref = state.reflexion;
+        state.thinking = thinks(state.reflexion);
+      }
+      if (p.agent) state.agent = saveAgentMode(p.agent, globalThis.localStorage, globalThis.sessionStorage);
+      if (p.brief_city) store.set("bird.brief.city", p.brief_city);
+      prefsThinking = !!state.prefs.thinking;
+      refreshAll();
+    },
+  });
   pz.setPersonalHooks({
     openConv,
     deleteConv,
+    flagged: (id) => wsp.flagged(id),
     saveIndex: () => {
       store.set("bird.convs", JSON.stringify(state.convs));
       renderSidebar();

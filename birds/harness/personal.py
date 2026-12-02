@@ -36,8 +36,10 @@ HEAD = {
     ),
 }
 LABELS = {
-    "fr": {"about": "Ce que Bird doit savoir de la personne :", "style": "Comment elle souhaite que Bird réponde :"},
-    "en": {"about": "What Bird should know about the person:", "style": "How they would like Bird to answer:"},
+    "fr": {"about": "Ce que Bird doit savoir de la personne :", "style": "Comment elle souhaite que Bird réponde :",
+           "remember": "Ce que Bird retient de la personne (repères qu'elle peut modifier) :"},
+    "en": {"about": "What Bird should know about the person:", "style": "How they would like Bird to answer:",
+           "remember": "What Bird remembers about the person (notes they can edit):"},
 }
 END = {"fr": "[Fin des préférences de la personne.]", "en": "[End of the person's preferences.]"}
 
@@ -60,11 +62,25 @@ def clean(text: object, limit: int = MAX_CHARS) -> str:
     return s
 
 
-def normalize(raw: object) -> dict[str, str] | None:
-    """{"about", "style"} cleaned and capped, or None when both are empty (no block at all, the prompt unchanged)."""
+MAX_REMEMBER = 20  # the memory's notes (birds/harness/memory.py): 20 lines of 160 characters, 1 500 together
+
+
+def normalize(raw: object) -> dict | None:
+    """{"about", "style"} cleaned and capped (and "remember", the memory's notes, when there are some), or None when
+    all are empty (no block at all, the prompt unchanged)."""
     if not isinstance(raw, dict):
         return None
-    out = {k: clean(raw.get(k)) for k in ("about", "style")}
+    out: dict = {k: clean(raw.get(k)) for k in ("about", "style")}
+    lines = raw.get("remember") if isinstance(raw.get("remember"), list) else []
+    notes: list[str] = []
+    total = 0
+    for line in lines:
+        text = " ".join(clean(line, 160).split())
+        if text and total + len(text) <= MAX_CHARS and len(notes) < MAX_REMEMBER:
+            notes.append(text)
+            total += len(text)
+    if notes:
+        out["remember"] = notes
     return out if any(out.values()) else None
 
 
@@ -82,5 +98,7 @@ def block(personal: dict[str, str] | None, lang: str) -> str:
     for key in ("about", "style"):
         if p[key]:
             parts.append(LABELS[lang][key] + "\n" + _quote(p[key]))
+    if p.get("remember"):
+        parts.append(LABELS[lang]["remember"] + "\n" + "\n".join("> - " + line for line in p["remember"]))
     parts.append(END[lang])
     return "\n".join(parts)

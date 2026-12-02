@@ -630,11 +630,14 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
         if not acc.enabled:
             return {"enabled": False, "account": None, "offer": None}
         found = member(request)
+        ws = getattr(request.app.state, "workspace_me", None)  # the synced workspace (birds/web/workspace/api.py)
+        got = ws(request, found) if found and ws is not None else None
         return {
             "enabled": True,
             "account": found.public() if found else None,
             "quota": usage_of(request, found) if found else None,
             "offer": acc.offer(),
+            **({"workspace": got} if got is not None else {}),  # only where it is offered to this person
         }
 
     @app.post("/api/auth/logout")

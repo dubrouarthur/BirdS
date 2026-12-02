@@ -11,6 +11,7 @@ import { $, announce, fmtDate, h, savePrefs, state, t, toast } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { PERSONAL_STRINGS } from "./personal-i18n.js";
 import * as D from "./personal-data.js";
+import { deviceCustomNote } from "./workspace.js";
 
 for (const [lang, strings] of Object.entries(PERSONAL_STRINGS)) Object.assign(STRINGS[lang], strings);
 
@@ -142,6 +143,7 @@ export function personalPanel() {
       ),
     ),
     fields,
+    deviceCustomNote(), // the synced account's text won: this device's own, once, with « Utiliser celui-ci »
     h("p", { class: "pz-safe" }, picon("shield"), h("span", { text: t("pz.safe") })),
     clearBtn,
   );
@@ -209,6 +211,7 @@ function redrawArchived(focusAfter) {
 function restore(id, title) {
   state.convs = D.setFlag(state.convs, id, "arch", false);
   hooks.saveIndex?.();
+  hooks.flagged?.(id);
   redrawArchived(id);
   announce(t("pz.restored", { title }));
 }
@@ -249,6 +252,7 @@ export function menuItems(c, close) {
       close(c.id);
       state.convs = D.setFlag(state.convs, c.id, "pin", !c.pin);
       hooks.saveIndex?.();
+      hooks.flagged?.(c.id);
       announce(c.pin ? t("pz.unpin") : t("pz.pinned", { title }));
     }),
     item("archive", "archive", t("pz.archive"), () => {
@@ -261,6 +265,7 @@ export function menuItems(c, close) {
 function archive(id, title) {
   state.convs = D.setFlag(state.convs, id, "arch", true);
   hooks.saveIndex?.();
+  hooks.flagged?.(id);
   if (state.conv?.id === id) hooks.openConv?.(null); // the open one goes: a new chat, as ChatGPT
   syncArchivedLink();
   const search = $("conv-search");

@@ -37,6 +37,7 @@ import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API b
 import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
 import { legalLinks } from "./account-data.js"; // the privacy policy and terms of use of the « À propos » site
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
+import { memoryPanel, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
 
 let hooks = {};
 // replaceChildren would print null/false as text: drop them first
@@ -1272,6 +1273,7 @@ export function renderSettings() {
       ),
     ),
     personalPanel(),
+    memoryPanel(),
     h(
       "section",
       {
@@ -1353,6 +1355,7 @@ export function renderSettings() {
       { class: "panel", "aria-labelledby": "set-data-title" },
       h("h3", { id: "set-data-title", text: t("set.data") }),
       h("p", { class: "hint", text: t("set.data.lead") }),
+      syncPanel(),
       h(
         "div",
         { class: "data-row" },

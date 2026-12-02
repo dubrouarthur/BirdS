@@ -35,6 +35,38 @@ class Model:
         ctx.emit(usage_event(model=self.model, thinking=False, prompt_tokens=20, completion_tokens=6))
 
 
+def workspace(app) -> None:
+    """The synced workspace on: a fixed test key, the store in memory, and a scripted memory run (the model's
+    structured answer is played from the person's words: « tableau » → a format note, « tutoie » → a tone note)."""
+    import json as _json
+
+    from birds.harness import memory
+    from birds.web.workspace import crypto
+    from birds.web.workspace.store import MemoryWorkspace
+
+    cfg = app.state.workspace
+    cfg.enabled, cfg.sync_mode, cfg.memory_mode = True, "1", "1"
+    cfg.ring = crypto.Keyring.parse("k1:" + "QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI")
+    cfg.store = MemoryWorkspace()
+    cfg.backend = type("Scripted", (), {"llm": object(), "tok": object()})()
+
+    def scripted(llm, tok, lang, items, quoted):
+        ops = []
+        low = quoted.lower()
+        if "tableau" in low:
+            ops.append({"op": "add", "kind": "format", "text": "Aime les tableaux comparatifs.", "sensitive": "none",
+                        "instruction": False})  # fmt: skip
+        if "tutoie" in low:
+            ops.append({"op": "add", "kind": "tone", "text": "Tutoie Bird, ton direct.", "sensitive": "none",
+                        "instruction": False})  # fmt: skip
+        if "diabète" in low:
+            ops.append({"op": "add", "kind": "work", "text": "A du diabète.", "sensitive": "health",
+                        "instruction": False})  # fmt: skip
+        return memory.validate(_json.loads(_json.dumps({"ops": ops})), items), {"seconds": 0.01}
+
+    memory.extract = scripted
+
+
 def main() -> None:
     import uvicorn
 
@@ -45,6 +77,7 @@ def main() -> None:
     ap.add_argument("--beta", choices=("open", "closed"), default="open", help="Bird local's closed beta")
     ap.add_argument("--sso", default="", help="sign-in providers shown (docs/SSO.md), e.g. google,azure")
     ap.add_argument("--email", choices=("auto", "on", "off"), default="auto", help="the emailed code next to SSO")
+    ap.add_argument("--workspace", action="store_true", help="the synced workspace and the memory (docs/SYNC.md)")
     args = ap.parse_args()
     s = Settings(demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=b"e2e-account-key-" * 3,
                  anon_daily_messages=args.messages, anon_daily_agent=args.agent, supabase_url=URL,
@@ -53,6 +86,8 @@ def main() -> None:
                  sso_providers=tuple(p.strip() for p in args.sso.split(",") if p.strip()),
                  auth_email={"auto": None, "on": True, "off": False}[args.email])  # fmt: skip
     app = create_app(s, server_backend=Model())
+    if args.workspace:
+        workspace(app)
     fake = FakeSupabase(fixed_code="123456")
     app.state.accounts.auth._client = fake.client()
     for window in [*app.state.accounts.windows.values(), *app.state.sso.windows.values()]:  # all from 127.0.0.1

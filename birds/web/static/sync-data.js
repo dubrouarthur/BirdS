@@ -1,0 +1,275 @@
+// The synced workspace, pure logic (node tests: tests/js/sync.test.mjs); sync.js does the requests, workspace.js draws.
+// What may leave this device (docs/SYNC.md § 1.1), how two copies of one conversation are reconciled (never a lost
+// message: a « copy from this device » when both moved), how the index merges the server's changes, which bodies the
+// browser may drop when its storage is full (the ones safely on the server), and when to ask or to run the memory.
+
+export const SETTINGS_KEYS = ["lang", "theme", "thinking", "reflexion", "custom", "agent", "brief_city", "footprint"];
+export const LOCAL_MODES = ["local", "user"]; // Bird local's and one's own endpoint's turns never leave the device
+export const KEEP_FILE_B64 = 400_000; // app.js: larger generated files are not kept, here either
+export const MAX_CONV_BYTES = 3_000_000; // the server's cap on one conversation (JSON)
+export const MAX_EXCERPT = { messages: 30, chars: 6000 };
+export const MEMORY_MIN_NEW = 5; // new messages of the person before a memory run is worth it
+export const ASK_AGAIN_DAYS = 14;
+
+/** The owner tag of a signed-in person: 16 hex characters of SHA-256 of their address (never the address itself). */
+export async function ownerOf(email, subtle = globalThis.crypto?.subtle) {
+  const text = String(email || "").trim().toLowerCase();
+  if (!text || !subtle) return "";
+  const buf = await subtle.digest("SHA-256", new TextEncoder().encode(`bird-owner|${text}`));
+  return [...new Uint8Array(buf)]
+    .slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/** A conversation that stays on this device whatever happens: a turn answered by Bird local or by one's own server. */
+export function deviceOnly(conv) {
+  const walk = (list) =>
+    (list || []).some(
+      (t) =>
+        LOCAL_MODES.includes(t?.mode) ||
+        (t?.alts?.list || []).some((tail) => Array.isArray(tail) && walk(tail)),
+    );
+  return !!conv?.device || walk(conv?.turns);
+}
+
+/** May this conversation be sent to the person's account? ctx: {on, owner, localOrigin}. */
+export function eligible(conv, entry, ctx) {
+  if (!ctx?.on || !ctx.owner || ctx.localOrigin) return false;
+  if (!conv || conv.temp || !(conv.turns || []).length) return false;
+  if (entry?.device || deviceOnly(conv)) return false;
+  if (entry?.own && entry.own !== ctx.owner) return false;
+  return true;
+}
+
+/** The conversation as it is sent: the browser's own stored form (app.js slim), minus what cannot travel (files
+ * lost on reload, the large generated ones), minus what belongs to this device (thumbnails, temp flags). */
+export function slimForSync(slimmed) {
+  const conv = { ...slimmed };
+  delete conv.device;
+  delete conv.temp;
+  conv.attachments = (conv.attachments || []).filter((a) => !a.lost && a.content !== null);
+  const walk = (list) =>
+    (list || []).map((t) => {
+      if (!t || typeof t !== "object") return t;
+      const out = { ...t };
+      if (Array.isArray(out.files))
+        out.files = out.files.filter((f) => !(f && f.data === null)).map((f) =>
+          f && typeof f.data === "string" && f.data.length > KEEP_FILE_B64 ? { ...f, data: null } : f,
+        );
+      if (Array.isArray(out.images)) out.images = out.images.map(({ thumb, ...img }) => img);
+      if (out.alts?.list) out.alts = { ...out.alts, list: out.alts.list.map((tail) => (Array.isArray(tail) ? walk(tail) : tail)) };
+      return out;
+    });
+  conv.turns = walk(conv.turns);
+  return conv;
+}
+
+/** The index meta that travels (in clear: dates, counts, flags; sealed by the server: the title). */
+export function metaOf(entry, conv) {
+  return {
+    title: String(entry?.title || conv?.title || "").slice(0, 200),
+    created: entry?.created ?? conv?.created ?? null,
+    n: entry?.n ?? (conv?.turns || []).length,
+    att: ["", "doc", "image"].includes(entry?.att) ? entry.att : "",
+    pin: entry?.pin || null,
+    arch: entry?.arch || null,
+  };
+}
+
+const textLen = (t) =>
+  String(t?.role === "user" ? (t.content ?? "") : (t?.answer?.content ?? t?.content ?? "")).length;
+
+/** The shape of a conversation's turns: role, id and length of each (cheap to compare, no text kept). */
+export function fingerprint(turns) {
+  return (turns || []).map((t) => `${t?.role}|${t?.id ?? ""}|${textLen(t)}`);
+}
+
+/** How the device's copy and the server's relate: "same", "push" (the server's is a prefix of the device's),
+ * "take" (the other way round) or "fork" (both moved: keep both). */
+export function resolve(localTurns, serverTurns) {
+  const a = fingerprint(localTurns);
+  const b = fingerprint(serverTurns);
+  const prefix = (x, y) => x.length <= y.length && x.every((v, i) => v === y[i]);
+  if (a.length === b.length && prefix(a, b)) return "same";
+  if (prefix(b, a)) return "push";
+  if (prefix(a, b)) return "take";
+  return "fork";
+}
+
+/** The device's index after the server's changes. Returns {index, drop: [ids whose stored body goes], forks:
+ * [ids edited here after a deletion elsewhere: kept under a new id], open: [ids whose body changed]}.
+ * pending: {[id]: "put"|"del"|"flags"}. Entries of another owner and device-only ones are never touched. */
+export function mergeIndex(local, changes, owner, pending = {}) {
+  const index = (local || []).map((e) => ({ ...e }));
+  const at = new Map(index.map((e, i) => [e.id, i]));
+  const drop = [];
+  const forks = [];
+  const changed = [];
+  for (const item of changes || []) {
+    const i = at.get(item.id);
+    const cur = i === undefined ? null : index[i];
+    if (cur && ((cur.own && cur.own !== owner) || cur.device)) continue;
+    if (item.deleted) {
+      if (!cur) continue;
+      if (pending[item.id] === "put" && (cur.updated || 0) > (item.updated || 0)) {
+        forks.push(item.id); // a later edit here never resurrects it: it becomes a copy
+        continue;
+      }
+      index[i] = null;
+      drop.push(item.id);
+      continue;
+    }
+    const meta = item.meta || {};
+    const next = {
+      ...(cur || {}),
+      id: item.id,
+      title: meta.title ?? cur?.title ?? "",
+      created: meta.created ?? cur?.created ?? item.updated,
+      updated: item.updated ?? cur?.updated,
+      n: meta.n ?? cur?.n ?? 0,
+      att: meta.att ?? cur?.att ?? "",
+      own: owner,
+      rev: item.rev,
+    };
+    for (const f of ["pin", "arch"]) {
+      if (meta[f]) next[f] = meta[f];
+      else delete next[f];
+    }
+    if (pending[item.id] === "put" && cur) {
+      // our own edit is waiting: keep our words; the push will meet the server's revision (conflict → resolve)
+      index[i] = { ...cur, own: owner };
+      continue;
+    }
+    if (!cur) {
+      next.remote = true;
+      at.set(item.id, index.length);
+      index.push(next);
+    } else {
+      if (cur.rev !== item.rev && !cur.remote) {
+        changed.push(item.id);
+        next.remote = true; // the body is fetched again when it is opened
+      }
+      index[i] = next;
+    }
+  }
+  const out = index.filter(Boolean).sort((x, y) => (y.updated || 0) - (x.updated || 0));
+  return { index: out, drop, forks, changed };
+}
+
+/** Which stored bodies may go when the browser's storage is full: synced, unchanged since, not open, oldest first. */
+export function evictable(index, pending = {}, openId = null, owner = "") {
+  return (index || [])
+    .filter((e) => owner && e.own === owner && e.rev && !e.remote && !pending[e.id] && e.id !== openId)
+    .sort((a, b) => (a.updated || 0) - (b.updated || 0))
+    .map((e) => e.id);
+}
+
+/** The settings that follow the person (an allowlist): from the browser's prefs and keys to the server's shape. */
+export function settingsOut(prefs, extra = {}) {
+  const out = {};
+  if (prefs?.lang === "fr" || prefs?.lang === "en") out.lang = prefs.lang;
+  if (["system", "light", "dark"].includes(prefs?.theme)) out.theme = prefs.theme;
+  if (typeof prefs?.thinking === "boolean") out.thinking = prefs.thinking;
+  const c = prefs?.custom;
+  if (c && typeof c === "object")
+    out.custom = { on: c.on !== false, about: String(c.about || "").slice(0, 1500), style: String(c.style || "").slice(0, 1500) };
+  if (extra.reflexion) out.reflexion = extra.reflexion;
+  if (["auto", "on", "off"].includes(extra.agent)) out.agent = extra.agent;
+  if (typeof extra.brief_city === "string" && extra.brief_city) out.brief_city = extra.brief_city.slice(0, 200);
+  if (extra.footprint && typeof extra.footprint === "object") out.footprint = extra.footprint;
+  return out;
+}
+
+/** The first sign-in on a device: what the server's settings change here, and the device's own text of the custom
+ * instructions when both sides have a different one (shown once under the field: « Texte de cet appareil »). */
+export function mergeSettings(local, server) {
+  if (!server) return { apply: null, keepLocal: null, push: true };
+  const lc = local?.custom || {};
+  const sc = server.custom || {};
+  const differs = (lc.about || lc.style) && (sc.about || sc.style) && (lc.about !== sc.about || lc.style !== sc.style);
+  return { apply: server, keepLocal: differs ? { about: lc.about || "", style: lc.style || "" } : null, push: false };
+}
+
+/** The person's own words from the conversations that may feed the memory, newest first: 30 messages and 6 000
+ * characters at most, only from conversations changed since the last run. Never Bird's answers, pages or files. */
+export function excerptFrom(convs, sinceMs = 0, ctx = {}) {
+  const msgs = [];
+  for (const conv of convs || []) {
+    if (!conv || conv.temp || deviceOnly(conv) || (conv.updated || 0) <= sinceMs) continue;
+    if (ctx.owner && conv.own && conv.own !== ctx.owner) continue;
+    for (const t of conv.turns || [])
+      if (t?.role === "user" && !t.hidden && String(t.content || "").trim())
+        msgs.push({ t: String(t.content).trim(), ts: conv.updated || 0 });
+  }
+  msgs.sort((a, b) => b.ts - a.ts);
+  const out = [];
+  let chars = 0;
+  for (const m of msgs) {
+    if (out.length >= MAX_EXCERPT.messages || chars >= MAX_EXCERPT.chars) break;
+    const t = m.t.slice(0, MAX_EXCERPT.chars - chars);
+    chars += t.length;
+    out.push({ t, ts: m.ts });
+  }
+  return out;
+}
+
+/** A memory run is due: on, not paused, a day since the last one, and at least five new messages of the person. */
+export function memoryDue(mem, newMessages, now = Date.now()) {
+  if (!mem?.on || mem.paused) return false;
+  const last = mem.last_run ? Date.parse(mem.last_run) : 0;
+  return now - last >= 86_400_000 && newMessages >= MEMORY_MIN_NEW;
+}
+
+/** Should the consent sheet show now? Only when the server says so, never during an answer, once per page. */
+export function consentDue(ws, { busy = false, shown = false } = {}) {
+  return !!ws?.ask && !busy && !shown && !!(ws.sync?.available || ws.memory?.available);
+}
+
+/** The retry delay after the n-th failure: 2 s, doubling, at most 5 minutes. */
+export const backoff = (n) => Math.min(300_000, 2000 * 2 ** Math.max(0, n));
+
+/** « 12 Mo sur 50 Mo » (« 48 ko » under a megabyte) and the meter's ratio. */
+export function quotaLine(q, lang = "fr") {
+  const nf = (v, d) => new Intl.NumberFormat(lang === "en" ? "en-GB" : "fr-FR", { maximumFractionDigits: d }).format(v);
+  const unit = lang === "en" ? { k: "kB", m: "MB" } : { k: "ko", m: "Mo" };
+  const mb = (b) => {
+    const v = (b || 0) / 1_000_000;
+    if (v < 1) return `${nf(Math.ceil((b || 0) / 1000), 0)} ${unit.k}`;
+    return `${nf(v, v < 10 ? 1 : 0)} ${unit.m}`;
+  };
+  const ratio = q?.max_bytes ? Math.min(1, (q.bytes || 0) / q.max_bytes) : 0;
+  return { used: mb(q?.bytes), max: mb(q?.max_bytes), ratio, full: ratio >= 0.999 || (q?.max_convs && q.convs >= q.max_convs) };
+}
+
+// ------------------------------------------------------------------ memory, as the Settings show it
+
+export const MEMORY_KINDS = ["role", "work", "tone", "format", "language", "avoid"];
+export const MEMORY_MAX = { items: 20, text: 160, active: 1500 };
+
+/** The notes grouped by kind, in the order of the Settings (« Qui vous êtes », « Vos sujets »…). */
+export function memoryGroups(items) {
+  return MEMORY_KINDS.map((kind) => ({ kind, items: (items || []).filter((i) => i.kind === kind) })).filter(
+    (g) => g.items.length,
+  );
+}
+
+/** « 7 repères » and how many characters the active notes take. */
+export function memoryCounts(items) {
+  const on = (items || []).filter((i) => i.status !== "paused");
+  return { n: (items || []).length, active: on.length, chars: on.reduce((s, i) => s + String(i.text || "").length, 0) };
+}
+
+/** A new note's id (the server's pattern: m + 5-24 characters). */
+export function newNoteId(rand = Math.random) {
+  const abc = "abcdefghijklmnopqrstuvwxyz0123456789";
+  let s = "m";
+  for (let i = 0; i < 12; i++) s += abc[Math.floor(rand() * abc.length)];
+  return s;
+}
+
+/** « il y a 2 jours » style age, in days (rounded down), or null. */
+export function ageDays(iso, now = Date.now()) {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / 86_400_000)) : null;
+}

@@ -50,6 +50,13 @@ test("temporary chat: the switch on an empty chat and all along a temporary one,
   assert.equal(D.isTemp({}), false);
 });
 
+test("a save keeps the synced workspace's marks: owner, revision, this-device-only (never sent after a no)", () => {
+  const entry = { id: "a", n: 5, updated: 9 };
+  const prev = { id: "a", n: 4, own: "abc", rev: 42, device: true, flagsAt: 7, remote: true };
+  assert.deepEqual(D.keepFlags(prev, entry), { ...entry, own: "abc", rev: 42, device: true, flagsAt: 7 });
+  assert.deepEqual(D.keepFlags({ id: "a", n: 4, own: null }, entry), entry);
+});
+
 test("pin and archive: flags survive a save, a new message unarchives, archiving unpins", () => {
   const entry = { id: "a", n: 4, updated: 5 };
   assert.deepEqual(D.keepFlags(undefined, entry), entry);

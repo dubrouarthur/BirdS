@@ -44,6 +44,28 @@ viendront sur cette même base.
   `bird_admin_outbound(today, days)` (la console, « Services appelés »), `service_role` seulement. Aucune URL, aucun
   hôte, aucune requête, aucune personne. Essayée dans une transaction annulée avant l'application ; conseillers
   inchangés (« RLS activée sans politique », voulu).
+- `migrations/0008_workspace.sql` (appliquée le 02/12/2026, migrations `workspace` et `workspace_consents_pk`) :
+  l'espace synchronisé et la mémoire (`docs/SYNC.md`). Colonnes de consentement sur `bird.profiles` (`sync_on`,
+  `memory_on`, `memory_paused`, `ws_epoch`, `ws_floor`, `ws_asked`, `ws_later_at`, `footprint_sync`…), tables
+  `bird.consents` (journal des choix), `bird.ws_convs` (une ligne par conversation : `rev`, dates, compteurs et marques
+  en clair ; titre `meta` et corps `body` **scellés par le serveur** avec `BIRD_DATA_KEY`, AES-256-GCM), `bird.ws_prefs`,
+  `bird.memory_items`, `bird.memory_state`, `bird.memory_snapshots` (3 dernières), `bird.memory_runs_daily` ; séquence
+  `bird.ws_rev` ; une seule entrée `public.bird_workspace(op, uid, args)` (`security definer`, `search_path = ''`,
+  `service_role` seulement) ; `bird_forget` efface aussi tout cela (et garde les gardes `to_regclass` pour l'API).
+  Vérifiée en direct dans une transaction annulée (utilisateur de test : `put`, conflit 409, quota, drapeaux, pierre
+  tombale puis `changes`, purge à 90 jours puis `reset`, réglages et leur conflit, export, `wipe` qui fait avancer
+  l'époque, `mem_claim` 1 par jour + 1 manuel + plafond global, mémoire et instantanés, `rekey_page`, `bird_forget`,
+  cascade à la suppression de l'utilisateur). Conseillers : sécurité, seule l'information « RLS activée sans
+  politique » (voulue) ; performance, une clé primaire ajoutée à `bird.consents` (`workspace_consents_pk`), reste un
+  index neuf pas encore utilisé.
+  **La clé `BIRD_DATA_KEY` n'est pas dans la base** : elle vit dans les variables Vercel et dans une copie hors ligne
+  chez le propriétaire. La perdre rend illisibles les copies du serveur (les appareils gardent les leurs). Rotation :
+  `docs/SYNC.md` § Chiffrement (`scripts/rekey_workspace.py`).
+- `migrations/0009_workspace_memory_prune.sql` (appliquée le 02/12/2026, migration `workspace_memory_prune`) : dans
+  `bird_workspace`, `mem_item_put` / `mem_item_delete` (un repère modifié, mis en pause ou supprimé par la personne)
+  effacent tous les instantanés plus anciens ; `mem_set` (passage du modèle) garde les 3 derniers. Appliquée en
+  remplaçant cette seule clause dans la fonction en production (droits inchangés : `service_role` seulement),
+  vérifiée dans une transaction annulée ; conseillers inchangés.
 
 Administration : la console `/admin` remplace le SQL à la main (`docs/ADMIN.md`).
 

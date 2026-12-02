@@ -1,0 +1,376 @@
+/* The synced workspace and the memory (workspace.js): the consent sheet (a sheet at the bottom of a phone, a centred
+   card of 520 px on a computer), the sign-out sheet, Réglages › Données › Synchronisation and « Mémoire ». Tokens
+   only (light and dark come from app.css). */
+
+.ws-sheet {
+  inline-size: min(520px, calc(100vw - 24px));
+  max-block-size: calc(100dvh - 24px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--elev);
+  overflow: auto;
+}
+.ws-sheet::backdrop,
+.ws-dialog::backdrop {
+  background: rgba(13, 13, 16, 0.42);
+}
+.ws-sheet[open] {
+  animation: rise 0.22s ease-out;
+}
+.ws-card {
+  display: grid;
+  gap: 14px;
+  padding: 24px;
+}
+.ws-grip {
+  display: none;
+}
+.ws-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ws-title {
+  font: 600 var(--fs-l) / 1.3 var(--display);
+  letter-spacing: var(--track);
+  margin: 0;
+}
+.ws-lead,
+.ws-body {
+  margin: 0;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+.ws-lead {
+  color: var(--muted);
+}
+.ws-q {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m, 12px);
+  background: var(--surface-2);
+  transition: border-color 0.2s;
+}
+.ws-q.is-done {
+  border-color: var(--line-strong);
+}
+.ws-q-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.ws-q-text {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.ws-q-title {
+  margin: 0;
+  font: 600 var(--fs-m, 1rem) / 1.35 var(--display);
+}
+.ws-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: 4px;
+}
+.ws-actions-col {
+  flex-direction: column;
+  align-items: stretch;
+}
+.ws-chosen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--eco);
+  font-weight: 600;
+}
+.ws-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  color: var(--muted);
+  font-size: var(--fs-s, 0.875rem);
+}
+.ws-foot p {
+  margin: 0;
+}
+.ws-foot a {
+  color: var(--link);
+}
+
+/* a phone: a sheet from the bottom of the screen */
+@media (max-width: 560px) {
+  .ws-sheet {
+    inline-size: 100vw;
+    max-inline-size: 100vw;
+    margin: auto 0 0;
+    border-radius: var(--radius-l) var(--radius-l) 0 0;
+    border-block-end: 0;
+    max-block-size: 92dvh;
+  }
+  .ws-card {
+    padding: 12px 16px calc(20px + env(safe-area-inset-bottom));
+  }
+  .ws-grip {
+    display: block;
+    justify-self: center;
+    inline-size: 36px;
+    block-size: 4px;
+    border-radius: 2px;
+    background: var(--line-strong);
+  }
+  .ws-q {
+    grid-template-columns: 1fr;
+    padding: 14px;
+  }
+  .ws-q-icon {
+    display: none;
+  }
+  .ws-body {
+    font-size: var(--fs-s, 0.875rem);
+  }
+  .ws-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* the sign-out sheet */
+.ws-dialog {
+  inline-size: min(30rem, calc(100vw - 24px));
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--elev);
+}
+.ws-dialog[open] {
+  display: grid;
+  gap: 16px;
+}
+.ws-dialog .ws-actions {
+  justify-content: flex-end;
+}
+
+/* Réglages › Données › Synchronisation */
+.ws-panel {
+  display: grid;
+  gap: 10px;
+  padding-block: 4px 12px;
+  margin-block-end: 8px;
+  border-block-end: 1px solid var(--line);
+}
+.ws-sub {
+  margin: 0;
+  font: 600 var(--fs-m, 1rem) / 1.35 var(--display);
+}
+.ws-status {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-s, 0.875rem);
+}
+.ws-status-warn {
+  color: var(--warn-ink);
+}
+.ws-status.is-paused {
+  color: var(--muted);
+  font-style: italic;
+}
+.ws-off-line {
+  padding: 10px 12px;
+  border-radius: var(--radius-s, 8px);
+  background: var(--surface-2);
+}
+.ws-meter-row {
+  display: grid;
+  gap: 6px;
+}
+.ws-meter-label {
+  color: var(--muted);
+  font-size: var(--fs-s, 0.875rem);
+}
+.ws-meter {
+  block-size: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+.ws-meter-fill {
+  display: block;
+  block-size: 100%;
+  min-inline-size: 2px;
+  background: var(--accent);
+}
+.ws-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m, 12px);
+  background: var(--surface-2);
+}
+.ws-inline-q {
+  flex-basis: 100%;
+  margin: 0;
+  font-weight: 600;
+}
+.ws-inline-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+.ws-data-row {
+  margin-block-start: 4px;
+}
+
+/* « Mémoire » */
+.ws-mem .ws-status {
+  margin-block: 4px;
+}
+.ws-group {
+  display: grid;
+  gap: 6px;
+  margin-block-start: 8px;
+}
+.ws-group-title {
+  margin: 0;
+  color: var(--muted);
+  font: 600 var(--fs-xs, 0.75rem) / 1.3 var(--body, inherit);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.ws-notes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ws-note {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m, 12px);
+  background: var(--surface);
+}
+.ws-note.is-paused .ws-note-text > span:first-child {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--line-strong);
+}
+.ws-note-editing {
+  display: block;
+}
+.ws-note-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.ws-chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: var(--fs-xs, 0.75rem);
+  white-space: nowrap;
+}
+.ws-chip-bird {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.ws-chip-you {
+  background: var(--eco-soft);
+  color: var(--eco);
+}
+.ws-note-acts {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+.ws-note-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 8px;
+}
+.ws-note-input {
+  position: relative;
+  flex: 1 1 220px;
+  display: grid;
+  gap: 2px;
+}
+.ws-note-input input,
+.ws-note-form select {
+  min-block-size: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-s, 8px);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.ws-count {
+  justify-self: end;
+}
+.ws-mem-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: 10px;
+}
+.ws-error {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-s, 8px);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+}
+.ws-device-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-s, 0.875rem);
+}
+.ws-device-icon {
+  display: inline-grid;
+  place-items: center;
+  color: var(--muted);
+}
+.ws-device-icon .icon {
+  inline-size: 14px;
+  block-size: 14px;
+}
+#conversation.ws-loading {
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-sheet[open] {
+    animation: none;
+  }
+}

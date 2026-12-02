@@ -112,8 +112,13 @@ state.reflexion = normalizeChoice(
 state.thinking = thinks(state.reflexion);
 
 export const t = makeT(() => state.prefs.lang);
-export const savePrefs = () =>
-  store.set("bird.prefs", JSON.stringify(state.prefs));
+// who wants to know a setting changed (workspace.js: the synced settings follow the person)
+export const prefsListeners = new Set();
+export const savePrefs = () => {
+  const ok = store.set("bird.prefs", JSON.stringify(state.prefs));
+  for (const fn of prefsListeners) fn();
+  return ok;
+};
 if (storedPrefs && storedPrefs.thinkingV !== 2) savePrefs();
 export const resetPrefs = () =>
   (state.prefs = { ...DEFAULT_PREFS, lang: state.prefs.lang, welcomed: true });

@@ -799,8 +799,8 @@ def test_static_payload_budget():
     # and the Studio's review fixes (Escape, Forward, drafts per owner, a version conflict, templates folded, a draft's
     # menu, the stale-draft banner, the chat and play icons: studio*.js/.css, conversation.js, app.js +17 kB raw)
     # measured 2607501 after the mobile audit (02/12/2026: keyed redraw, one-row phone composer, switches, kb ring)
-    # all of 02/12/2026 (first screen, sign-in, legal, API console, tools pass…): measured 2845146
-    assert total < 2848646, f"static payload is {total} bytes"
+    # all of 02/12/2026 (first screen, sign-in, legal, API console, passes, sync): measured 2935133
+    assert total < 2938633, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -834,6 +834,9 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # tests/js/personal.test.mjs)
     pz = (STATIC_DIR / "personal-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(pz\.[\w.]+)":', pz, re.M))
+    # the synced workspace and the memory (workspace-i18n.js, ws.* keys; parity in tests/js/sync.test.mjs)
+    wsp = (STATIC_DIR / "workspace-i18n.js").read_text().split("\n  en: {", 1)[0]
+    fr |= set(re.findall(r'^\s+"(ws\.[\w.]+)":', wsp, re.M))
     # the waiting sheet while the model's machine starts (waking-i18n.js, merged at load; parity in
     # tests/js/waking.test.mjs)
     wk = (STATIC_DIR / "waking-i18n.js").read_text().split("\n  en: {", 1)[0]
