@@ -176,7 +176,10 @@ class Memo:
     def _keys(self, data: bytes) -> tuple[str, str, bytes]:
         h = hmac.new(self._k_key, data, hashlib.sha256).hexdigest()
         seal = hmac.new(self._k_enc, data, hashlib.sha256).digest()  # HKDF-extract-like: convergent, input-bound
-        return h, f"am:{VERSION}:{self.epoch}:{h[:40]}", seal
+        from birds.harness import cachepolicy
+
+        # the « answers » kind's purge epoch in the key: « Vider le cache » in the console makes every memo unreadable
+        return h, f"am:{VERSION}:{self.epoch}.{cachepolicy.EPOCHS.of('answers')}:{h[:40]}", seal
 
     def _digest(self, text: str) -> str:
         return hmac.new(self._k_dig, text.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
@@ -239,6 +242,10 @@ class Memo:
         return self._call("chat", payload, turn, on_token, cancel, run)
 
     def _call(self, route: str, payload: dict, turn: Turn, on_token, cancel, run) -> dict:
+        from birds.harness import cachepolicy
+
+        if turn.first:
+            cachepolicy.EPOCHS.refresh()  # a purge from the console (at most one store read every 30 s)
         data = canonical(route, getattr(self.inner, "model", ""), self.host, f"{self.revision}|{self.epoch}", payload)
         h, skey, seal = self._keys(data)
         rec = {"key": h, "skey": skey, "seal": seal, "out": None, "finish": None, "hit": False}
@@ -367,6 +374,8 @@ class Memo:
         return hmac.new(self._k_req, f"{turn.requester}|{first_key}".encode(), hashlib.sha256).hexdigest()[:16]
 
     def _write(self, turn: Turn, calls: list, now: float) -> None:
+        from birds.harness import cachepolicy
+
         first = turn.topic or calls[0]["key"]
         day, ttl = turn.day or day_of(now), ttl_to_midnight(now)
         expire = int(now + ttl)
@@ -395,6 +404,7 @@ class Memo:
             if i == 0:
                 body["next"] = others  # store keys only: what to delete after regenerations
             cmds.append(["SET", c["skey"], self.seal(c["seal"], body), "EX", ttl])
+            cmds.append(cachepolicy.note_write("answers"))
         for j in range(0, len(cmds), 32):
             if self.breaker.run(cmds[j : j + 32]) is not None:
                 count("write", len(cmds[j : j + 32]))
@@ -447,8 +457,13 @@ def wrap(llm, s, *, store=None):
         store = toolcache.store_from(s, timeout=READ_TIMEOUT_S)
     if store is None:
         return llm
-    return Memo(llm, store, s.signing_secret, mode=mode, k=getattr(s, "cache_k", 2),
+    memo = Memo(llm, store, s.signing_secret, mode=mode, k=getattr(s, "cache_k", 2),
                 epoch=getattr(s, "cache_epoch", "0"), revision=os.environ.get("BIRD_MODEL_REVISION", ""))  # fmt: skip
+    from birds.harness import cachepolicy
+
+    if cachepolicy.EPOCHS.runner is None:  # the purge epochs (« Vider le cache ») live in the same store
+        cachepolicy.EPOCHS.attach(memo.breaker.run)
+    return memo
 
 
 def saved_wh(turn: Turn | None, cfg) -> float | None:

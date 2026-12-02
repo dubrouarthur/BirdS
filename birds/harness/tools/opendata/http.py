@@ -6,7 +6,9 @@ addresses refused, DNS pinning, size and time caps), with a generic User-Agent n
 (Wikimedia, Crossref and OpenAlex etiquette) and nothing about the person: only the query itself leaves.
 
 Caching: answers are kept in the process-wide ``geo.POLICY`` cache (optionally mirrored on disk, file names are
-hashes) for the time each provider's terms make reasonable (``TTL``); an answer marked ``no-store`` is never kept.
+hashes) for the life of their kind (birds/harness/cachepolicy.py: encyclopedia 7 days, places 30 days…, within what
+each provider's terms make reasonable; the second column of ``HOSTS`` is the fallback of an unlisted kind); an
+answer marked ``no-store`` is never kept.
 At most ``MAX_CALLS`` upstream requests per answer. A 429 or 5xx is a calm "try again later", never a crash.
 """
 
@@ -17,7 +19,7 @@ import re
 import zlib
 from urllib.parse import urlencode, urlsplit
 
-from birds.harness import geo, guard
+from birds.harness import cachepolicy, geo, guard
 from birds.harness.guard import Blocked, ToolError
 
 USER_AGENT = "BirdS/1.0 (+https://www.askbird.io; open data client) httpx"
@@ -56,6 +58,13 @@ HOSTS: dict[str, tuple[float, float]] = {
 }
 for _host, (_gap, _) in HOSTS.items():
     geo.INTERVALS.setdefault(_host, _gap)
+
+
+def life_of(u: str) -> float | None:
+    """How long an answer from ``u`` is kept: the life of its kind (birds/harness/cachepolicy.py, overridable with
+    ``BIRD_CACHE_TTL_<KIND>``), else the host's own line of ``HOSTS``."""
+    host = host_of(u)
+    return cachepolicy.ttl(cachepolicy.kind_of_url(u), HOSTS.get(host, (0, DAY))[1])
 
 
 def url(base: str, params: dict | list | None = None) -> str:
@@ -152,7 +161,8 @@ def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: st
             raise ToolError("the service returned invalid JSON") from e
     if store and not _no_store(hdrs):
         empty = data in (None, "", [], {})
-        geo.POLICY.put(key, data, miss_ttl if empty else (ttl or HOSTS[host][1]), disk, shared=not empty)
+        life = ttl or life_of(u)
+        geo.POLICY.put(key, data, min(miss_ttl, life or 0) if empty else life, disk, shared=not empty)
     return data
 
 

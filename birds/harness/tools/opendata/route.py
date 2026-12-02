@@ -20,7 +20,7 @@ import math
 import re
 from urllib.parse import quote
 
-from birds.harness import geo
+from birds.harness import cachepolicy, geo
 from birds.harness.guard import Blocked, ToolError
 
 from . import http
@@ -30,7 +30,7 @@ RESOURCE = "bdtopo-osrm"
 LANE = "data.geopf.fr/navigation"  # its own rate lane: « x-ratelimit-limit-second: 1 » on the route service
 LANE_GAP = 1.05
 geo.INTERVALS.setdefault(LANE, LANE_GAP)
-TTL = 7 * 86400.0  # a road graph changes slowly; the answer says « Cache-Control: max-age=1814400 » (21 days)
+TTL = 86400.0  # the fallback life (cachepolicy « routes »: 1 day; the answer itself says « max-age=1814400 »)
 PAGE = "https://geoservices.ign.fr/documentation/services/services-geoplateforme/itineraire"
 LICENSE = {"label": "Licence Ouverte 2.0", "url": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"}
 SOURCE = {"label": "IGN Géoplateforme — itinéraire (BD TOPO®)", "url": PAGE}
@@ -258,7 +258,7 @@ def _route(ctx, a: geo.Place, b: geo.Place, profile: str) -> dict | None:
                          "profile": profile, "optimization": "fastest", "geometryFormat": "polyline",
                          "getSteps": "true", "getBbox": "true", "distanceUnit": "meter", "timeUnit": "second"})  # fmt: skip
     try:
-        data = http.get(ctx, u, ttl=TTL, lane=LANE)
+        data = http.get(ctx, u, ttl=cachepolicy.ttl("routes", TTL), lane=LANE)
     except ToolError as e:
         if str(e) == "HTTP 404":  # « No path found »: an island, a closed area
             return None

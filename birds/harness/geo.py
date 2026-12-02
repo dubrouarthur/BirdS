@@ -26,7 +26,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlencode
 
-from birds.harness import guard
+from birds.harness import cachepolicy, guard
 from birds.harness.guard import ToolError
 
 MAX_LOOKUPS_PER_RUN = 6
@@ -49,12 +49,18 @@ DEFAULT_INTERVAL = 1.1  # an operator's own instance gets the conservative defau
 
 
 class Policy:
-    """Process-wide request spacing per host and a small TTL cache (optionally mirrored on disk)."""
+    """Process-wide request spacing per host and a small TTL cache (optionally mirrored on disk).
+
+    Each entry knows its kind (birds/harness/cachepolicy.py, from what its key stands for) and when it was written:
+    a turn that asks for fresh data skips the entries its kind deems too old, and « Vider le cache » empties a kind
+    (here, on the disk mirror through the kind's epoch, and in the shared L2)."""
 
     def __init__(self, max_entries: int = 1000):
         self.lock = threading.Lock()
         self.next_at: dict[str, float] = {}
-        self.cache: OrderedDict[str, tuple[float, object]] = OrderedDict()
+        # key -> (expiry, value, born, kind): the kind rides with the entry, so « Vider le cache » finds every one
+        self.cache: OrderedDict[str, tuple[float, object, float, str]] = OrderedDict()
+        self.disks: set[str] = set()  # the disk mirrors this process wrote to (emptied by kind on a purge)
         self.max_entries = max_entries
         self.clock, self.sleep = time.monotonic, time.sleep
         self.wall = time.time
@@ -74,15 +80,23 @@ class Policy:
     @staticmethod
     def key(*parts) -> str:
         key = hashlib.sha256(json.dumps(parts, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+        _note_kind(key, cachepolicy.kind_of_parts(parts))
         if POLICY.l2 is not None:  # what the key stands for, so the shared level knows its host (toolcache.describe)
             POLICY.l2.note(key, parts)
         return key
 
+    @staticmethod
+    def kind_of(key: str) -> str:
+        with _KIND_LOCK:
+            return KEY_KIND.get(key, "other")
+
     def get(self, key: str, disk: str | None = None):
+        cachepolicy.EPOCHS.refresh()  # a purge from the console: this instance follows (at most every 30 s)
         now = self.wall()
+        kind = self.kind_of(key)
         with self.lock:
             hit = self.cache.get(key)
-            if hit and hit[0] > now:
+            if hit and hit[0] > now and not cachepolicy.too_old(kind, hit[2], now):
                 self.cache.move_to_end(key)
                 if self.l2 is not None and (host := self.l2.host_of(key)):
                     from birds.harness import toolcache
@@ -93,35 +107,80 @@ class Policy:
             f = Path(disk) / f"{key}.json"
             try:
                 rec = json.loads(f.read_text(encoding="utf-8"))
-                if rec["exp"] > now:
-                    self._keep(key, rec["v"], rec["exp"])
+                if (rec["exp"] > now and rec.get("e", "") == cachepolicy.EPOCHS.tag(kind)
+                        and not cachepolicy.too_old(kind, rec.get("t"), now)):  # fmt: skip
+                    self._keep(key, rec["v"], rec["exp"], rec.get("t"), kind)
                     return rec["v"]
             except (OSError, ValueError, KeyError, TypeError):
                 pass
         if self.l2 is not None and (shared := self.l2.get(key)) is not None:
-            self._keep(key, shared[0], shared[1])  # L1 until the same instant: never fresher than the source said
-            return shared[0]
+            value, exp, born = shared
+            if not cachepolicy.too_old(kind, born, now):
+                self._keep(key, value, exp, born, kind)  # L1 until the same instant: never fresher than the source said
+                return value
         return None
 
-    def _keep(self, key: str, value, exp: float) -> None:
+    def _keep(self, key: str, value, exp: float, born: float | None = None, kind: str | None = None) -> None:
+        kind = kind or self.kind_of(key)
         with self.lock:
-            self.cache[key] = (exp, value)
+            self.cache[key] = (exp, value, born if born is not None else 0.0, kind)
             self.cache.move_to_end(key)
             while len(self.cache) > self.max_entries:
                 self.cache.popitem(last=False)
 
-    def put(self, key: str, value, ttl: float, disk: str | None = None, *, shared: bool = True) -> None:
-        """``shared=False``: an answer that found nothing (or one only this instance may keep) stays out of L2."""
-        exp = self.wall() + ttl
-        self._keep(key, value, exp)
+    def put(self, key: str, value, ttl: float | None, disk: str | None = None, *, shared: bool = True) -> None:
+        """``shared=False``: an answer that found nothing (or one only this instance may keep) stays out of L2.
+        A life of 0 (``BIRD_CACHE_TTL_<KIND>=0``) or None keeps nothing."""
+        if not ttl or ttl <= 0:
+            return
+        born = self.wall()
+        exp = born + ttl
+        self._keep(key, value, exp, born)
         if self.l2 is not None:
-            self.l2.put(key, value, exp, shared)
+            self.l2.put(key, value, exp, shared, born=born)
         if disk:
+            self.disks.add(str(disk))
             try:
                 Path(disk).mkdir(parents=True, exist_ok=True)
-                (Path(disk) / f"{key}.json").write_text(json.dumps({"exp": exp, "v": value}), encoding="utf-8")
+                rec = {"exp": exp, "t": born, "e": cachepolicy.EPOCHS.tag(self.kind_of(key)), "v": value}
+                (Path(disk) / f"{key}.json").write_text(json.dumps(rec), encoding="utf-8")
             except OSError:
                 pass
+
+    def clear_kind(self, kind: str) -> int:
+        """Drop this instance's entries of ``kind`` (« Vider le cache »), in memory and in its disk mirrors; how
+        many were dropped from memory. The files go too: the epoch tag alone would let a restart without the shared
+        store (epochs back to 0) read a purged file again."""
+        with self.lock:
+            gone = [k for k, hit in self.cache.items() if hit[3] == kind]
+            for k in gone:
+                del self.cache[k]
+            disks = list(self.disks)
+        mark = f'"e": "{kind}.'.encode()
+        for d in disks:
+            try:
+                files = list(Path(d).glob("*.json"))
+            except OSError:
+                continue
+            for f in files:
+                try:
+                    with f.open("rb") as fh:
+                        head = fh.read(256)  # {"exp": …, "t": …, "e": "<kind>.<n>", "v": …}: the tag comes first
+                    if mark in head:
+                        f.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        return len(gone)
+
+    def count_kinds(self) -> dict[str, int]:
+        """Live entries of this instance's memory, per kind (the console)."""
+        now = self.wall()
+        out: dict[str, int] = {}
+        with self.lock:
+            for hit in self.cache.values():
+                if hit[0] > now:
+                    out[hit[3]] = out.get(hit[3], 0) + 1
+        return out
 
     def reset(self) -> None:
         with self.lock:
@@ -129,14 +188,29 @@ class Policy:
             self.cache.clear()
 
 
+KEY_KIND: OrderedDict[str, str] = OrderedDict()  # what each cache key stands for (bounded; never a URL)
+MAX_KEY_KINDS = 20_000
+_KIND_LOCK = threading.Lock()
+
+
+def _note_kind(key: str, kind: str) -> None:
+    with _KIND_LOCK:
+        KEY_KIND[key] = kind
+        KEY_KIND.move_to_end(key)
+        while len(KEY_KIND) > MAX_KEY_KINDS:
+            KEY_KIND.popitem(last=False)
+
+
 POLICY = Policy()
+for _kind in cachepolicy.PURGEABLE:  # « Vider le cache »: the process-wide memory of that kind (whichever POLICY is live)
+    cachepolicy.EPOCHS.on_purge(_kind, lambda k=_kind: POLICY.clear_kind(k))
 
 
 # worth a second try: a reset or refused connection, a 5xx. Not a timeout: it already spent the latency budget
 _TRANSIENT = re.compile(r"the service could not be reached \((?!\w*Timeout)|HTTP 5\d\d")
 
 
-def get_json(ctx, url: str, *, xml: bool = False, cache_ttl: float = TTL_HIT, miss=lambda v: not v, count=True):
+def get_json(ctx, url: str, *, xml: bool = False, cache_ttl: float | None = None, miss=lambda v: not v, count=True):
     """Cached, rate-limited GET of a fixed service URL. Upstream requests count against the per-run cap."""
     cfg = ctx.config
     recorded = getattr(ctx, "recorded", None)  # the scripted demo: recorded provider answers, no network at all
@@ -164,7 +238,9 @@ def get_json(ctx, url: str, *, xml: bool = False, cache_ttl: float = TTL_HIT, mi
         data, size = guard.fetch_json(ctx.http, cfg, url, user_agent=ua, xml=xml)
     ctx.bytes_fetched += size
     missed = miss(data)
-    POLICY.put(key, data, TTL_MISS if missed else cache_ttl, getattr(cfg, "geo_cache_dir", None), shared=not missed)
+    if cache_ttl is None:  # the life of the kind (cachepolicy: places 30 days, companies 7 days…)
+        cache_ttl = cachepolicy.ttl(cachepolicy.kind_of_url(url), TTL_HIT)
+    POLICY.put(key, data, min(TTL_MISS, cache_ttl or 0) if missed else cache_ttl, getattr(cfg, "geo_cache_dir", None), shared=not missed)
     return data
 
 

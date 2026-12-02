@@ -75,7 +75,10 @@ def audit(action: str, via: str | None, ok: bool, target: str | None = None, **e
     line = {"event": "admin", "action": action, "via": via, "ok": ok}
     if target:
         line["target"] = hmac.new(_AUDIT_KEY[0], target.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
-    line.update({k: v for k, v in extra.items() if isinstance(v, (int, bool)) or v in ("free", "pro", "beta", "api")})
+    from birds.harness import cachepolicy
+
+    named = ("free", "pro", "beta", "api", "all", *cachepolicy.KINDS)  # tiers, cache kinds: closed lists, no person
+    line.update({k: v for k, v in extra.items() if isinstance(v, (int, bool)) or v in named})
     print(json.dumps(line), flush=True)
 
 
@@ -200,6 +203,12 @@ class GrantBody(BaseModel):
     email: str = Field(max_length=EMAIL_MAX + 10)
     grant: bool = True
     note: str | None = Field(default=None, max_length=200)
+
+
+class PurgeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: str = Field(max_length=32)  # a kind of birds/harness/cachepolicy.py, or « all »
+    confirm: str = Field(max_length=32)  # the same word again: the console's confirmation step
 
 
 class DecisionBody(BaseModel):
@@ -537,4 +546,70 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
             api.checker.forget_owner(owner)
         return {"ok": True}
 
+    # --- the caches (docs/CACHES.md): what each kind keeps and for how long, and « Vider le cache »
+    @app.get("/api/admin/caches", include_in_schema=False)
+    def admin_caches(request: Request) -> dict:
+        gate(request)
+        return caches_view(lang="en" if request.query_params.get("lang") == "en" else "fr")
+
+    @app.post("/api/admin/caches/purge", include_in_schema=False)
+    def admin_cache_purge(body: PurgeBody, request: Request) -> dict:
+        from birds.harness import cachepolicy
+
+        p = gate(request, write=True)
+        kind = body.kind.strip().lower()
+        if kind != "all" and kind not in cachepolicy.PURGEABLE:
+            raise api_error(404, "not_found", "no such cache")
+        if body.confirm.strip().lower() != kind:
+            raise api_error(400, "confirm", "confirm with the same cache name")
+        try:
+            got = cachepolicy.EPOCHS.purge(list(cachepolicy.PURGEABLE) if kind == "all" else [kind])
+        except cachepolicy.StoreUnavailable:
+            # never « vidé » when the other instances and the shared store were not reached: the owner retries
+            audit("cache_purge", p["via"], False, kind=kind)
+            raise api_error(503, "cache_store", "the shared cache store did not answer, try again in a minute") from None
+        local = sum(v["local"] for v in got.values())
+        shared_vals = [v["shared"] for v in got.values() if v["shared"] is not None]
+        shared = sum(shared_vals) if shared_vals else None
+        audit("cache_purge", p["via"], True, kind=kind, local=local, **({"shared": shared} if shared is not None else {}))
+        return {"ok": True, "kind": kind, "local": local, "shared": shared,
+                "shared_store": cachepolicy.EPOCHS.runner is not None, "check_s": int(cachepolicy.EPOCHS.check_s),
+                "kinds": got}  # fmt: skip
+
     return adm
+
+
+def local_counts() -> dict[str, int]:
+    """Live entries in this instance's memory, per kind: geo.POLICY, the search results, the deck pictures."""
+    from birds.harness import geo, office_media
+    from birds.harness.tools import search_budget
+
+    out: dict[str, int] = {}
+    for part in (geo.POLICY.count_kinds(), search_budget.CACHE.count_kinds()):
+        for k, n in part.items():
+            out[k] = out.get(k, 0) + n
+    out["images"] = out.get("images", 0) + len(office_media._JSON._data) + len(office_media._IMAGES._data)
+    return out
+
+
+def caches_view(lang: str = "fr") -> dict:
+    """Every kind of cache: its life (and whether ``BIRD_CACHE_TTL_<KIND>`` overrides it), its freshness rule, the
+    provider terms that limit it, how many entries this instance holds and how many were written to the shared
+    store since the last purge. Counters only: never a key, a query or a value."""
+    from birds.harness import cachepolicy
+
+    here = local_counts()
+    shared = cachepolicy.EPOCHS.counts()
+    rows = []
+    for name, k in cachepolicy.KINDS.items():
+        rows.append({
+            "kind": name, "label": k.en if lang == "en" else k.fr,
+            "sources": cachepolicy.EN[name][0] if lang == "en" else k.sources,
+            "terms": cachepolicy.EN[name][1] if lang == "en" else k.terms,
+            "life": cachepolicy.describe(name, lang), "env": "BIRD_CACHE_TTL_" + name.upper(),
+            "override": cachepolicy.override(name) is not None,
+            "fresh": "bypass" if k.fresh_age == 0 else ("capped" if k.fresh_age else "none"),
+            "fresh_age": k.fresh_age, "purge": k.purge, "local": here.get(name, 0), "shared": shared.get(name),
+        })  # fmt: skip
+    return {"kinds": rows, "shared_store": cachepolicy.EPOCHS.runner is not None,
+            "check_s": int(cachepolicy.EPOCHS.check_s)}  # fmt: skip

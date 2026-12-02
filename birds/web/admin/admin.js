@@ -64,8 +64,27 @@ export function errorKey(status, code) {
   if (status === 0) return "err.offline";
   if (status === 401 && code === "admin_signed_out") return "err.expired";
   if (code === "no_database") return "err.db";
+  if (code === "cache_store") return "err.cache_store";
   if (status === 503) return "err.down";
   return "err.generic";
+}
+
+/** What a purge dropped, said in one sentence: here (this instance's memory) and in the shared store. */
+export function purgeMessage(lang, res, label) {
+  const nf = new Intl.NumberFormat(lang === "en" ? "en-GB" : "fr-FR");
+  const name = res?.kind === "all" ? translate(lang, "cache.all") : label;
+  const local = nf.format(res?.local || 0);
+  if (res?.shared === null || res?.shared === undefined) {
+    return translate(lang, res?.shared_store ? "cache.done.nocount" : "cache.done.local", { name, local });
+  }
+  return translate(lang, "cache.done", { name, local, shared: nf.format(res.shared) });
+}
+
+/** The freshness rule of a kind, for the table: bypass | capped (n minutes) | none. */
+export function freshLabel(lang, row) {
+  if (row?.fresh === "bypass") return translate(lang, "cache.fresh.bypass");
+  if (row?.fresh === "capped") return translate(lang, "cache.fresh.capped", { n: Math.round((row.fresh_age || 0) / 60) });
+  return translate(lang, "cache.fresh.none");
 }
 
 // ------------------------------------------------------------------ the page
@@ -77,6 +96,7 @@ const state = {
   tab: "users",
   lists: { users: { page: 1, q: "" }, keys: { page: 1, q: "" }, webinar: { page: 1, q: "" } },
   serviceDays: 7,
+  purged: null, // the last purge's sentence, shown above the table (role=status)
 };
 
 const t = (key, vars) => translate(state.lang, key, vars);
@@ -264,7 +284,7 @@ function statsView() {
   ]);
 }
 
-const TABS = ["users", "requests", "keys", "webinar", "services"];
+const TABS = ["users", "requests", "keys", "webinar", "services", "caches"];
 
 function tabsView() {
   const c = state.overview?.counts || {};
@@ -672,6 +692,87 @@ function servicesView(data) {
   ];
 }
 
+// --- caches (GET /api/admin/caches: lives, freshness rules, counts; POST /api/admin/caches/purge)
+
+function askPurge(kind, label) {
+  const dlg = document.getElementById("dlg-purge");
+  const name = kind === "all" ? t("cache.all") : label;
+  document.getElementById("dlg-purge-title").textContent = t(kind === "all" ? "cache.ask.all" : "cache.ask", { name });
+  document.getElementById("dlg-purge-body").textContent = t(state.sharedStore ? "cache.ask.body" : "cache.ask.body.local");
+  for (const el of dlg.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
+  document.getElementById("dlg-purge-error").hidden = true;
+  dlg.dataset.kind = kind;
+  dlg.dataset.label = label || "";
+  dlg.dataset.back = kind === "all" ? "cache-all" : `cache-purge-${kind}`;
+  dlg.showModal();
+  document.getElementById("dlg-purge-cancel").focus(); // the safe choice first
+}
+
+function wirePurgeDialog() {
+  const dlg = document.getElementById("dlg-purge");
+  const go = document.getElementById("dlg-purge-go");
+  const err = document.getElementById("dlg-purge-error");
+  document.getElementById("dlg-purge-cancel").addEventListener("click", () => dlg.close());
+  document.getElementById("form-purge").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const kind = dlg.dataset.kind;
+    go.disabled = true;
+    const r = await call("/api/admin/caches/purge", { method: "POST", body: { kind, confirm: kind } });
+    go.disabled = false;
+    if (!r.ok) {
+      if (r.status === 401) {
+        dlg.close();
+        return failed(r);
+      }
+      err.textContent = t(errorKey(r.status, r.code));
+      err.hidden = false;
+      return;
+    }
+    dlg.close();
+    state.purged = r.data; // said once, in the panel's status line (in the page's language, even after a switch)
+    loadPanel({ keepFocus: dlg.dataset.back });
+  });
+}
+
+function cachesView(data) {
+  state.sharedStore = !!data.shared_store;
+  const nf = new Intl.NumberFormat(state.lang === "en" ? "en-GB" : "fr-FR");
+  const head = h("div", { class: "row-tools svc-head" }, [
+    h("p", { class: "muted svc-intro", text: t("cache.intro", { s: data.check_s || 30 }) }),
+    h("button", { id: "cache-all", class: "btn btn-danger", type: "button", text: t("cache.purge.all"), onclick: () => askPurge("all", "") }),
+  ]);
+  const notes = [];
+  if (!data.shared_store) notes.push(h("p", { class: "note", text: t("cache.noshared") }));
+  if (state.purged) {
+    const label = (data.kinds || []).find((k) => k.kind === state.purged.kind)?.label || "";
+    notes.push(h("p", { class: "cache-done", role: "status", text: purgeMessage(state.lang, state.purged, label) }));
+  }
+  const rows = (data.kinds || []).map((k) => h("tr", {}, [
+    td("col.cache", h("span", { class: "cache-name" }, [
+      h("strong", { text: k.label }),
+      h("span", { class: "muted cache-src", text: k.sources }),
+      k.terms ? h("span", { class: "cache-terms", text: k.terms }) : null,
+    ]), "cell-email"),
+    td("col.life", h("span", { class: "cache-life" }, [
+      h("span", { text: k.life }),
+      k.override ? h("span", { class: "badge badge-soft", title: k.env, text: t("cache.override") }) : null,
+    ])),
+    td("col.fresh", freshLabel(state.lang, k)),
+    td("col.here", nf.format(k.local || 0), "num"),
+    td("col.shared", k.shared === null || k.shared === undefined ? "—" : nf.format(k.shared), "num"),
+    td("col.actions", k.purge
+      ? h("button", { id: `cache-purge-${k.kind}`, class: "btn btn-danger-quiet", type: "button", text: t("cache.purge"),
+          "aria-label": t("cache.purge.one", { name: k.label }), onclick: () => askPurge(k.kind, k.label) })
+      : h("span", { class: "muted", text: t("cache.nopurge") })),
+  ]));
+  return [
+    head,
+    ...notes,
+    table("tab.caches", ["col.cache", "col.life", "col.fresh", "col.here", "col.shared", "col.actions"], rows),
+    h("p", { class: "muted cache-foot", text: t("cache.foot") }),
+  ];
+}
+
 // ------------------------------------------------------------------ loading
 
 async function refreshOverview() {
@@ -702,6 +803,11 @@ async function loadPanel({ keepFocus } = {}) {
     if (seq !== loadSeq) return;
     if (!b.ok) return panelError(panel, b);
     parts = requestsView(b.data, a.ok ? a.data : { available: false });
+  } else if (tab === "caches") {
+    const r = await call(`/api/admin/caches?lang=${state.lang}`);
+    if (seq !== loadSeq) return;
+    if (!r.ok) return panelError(panel, r);
+    parts = cachesView(r.data);
   } else if (tab === "services") {
     const r = await call(`/api/admin/services?days=${state.serviceDays}`);
     if (seq !== loadSeq) return;
@@ -789,5 +895,6 @@ if (typeof document !== "undefined" && document.getElementById("main")) {
     render();
   });
   wireDeleteDialog();
+  wirePurgeDialog();
   boot();
 }

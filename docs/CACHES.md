@@ -34,7 +34,8 @@ Mesures : `docs/measures/caches-2026-12-02.md` (banc `scripts/cache_bench.py`).
   adresse postale (numéro ou code postal dans la requête d'un géocodeur), recherche autour d'un point (`lat`/`lon`,
   `viewbox`…), géocodage inverse, itinéraire (`/navigation/`). Seule la prévision MET (point d'une ville géocodée)
   est partagée par coordonnées.
-- **Clés** : `tc:v1:<epoch>:<HMAC(clé serveur, requête normalisée)>` ; la casse et les espaces des paramètres de nom
+- **Clés** : `tc:v1:<epoch>:<genre>.<époque du genre>:<HMAC(clé serveur, requête normalisée)>` (voir « Durées et
+  purge » ci-dessous) ; la casse et les espaces des paramètres de nom
   (`q`, `srsearch`, `search`, `name`, `nom`) sont repliés pour Wikipédia, Nominatim, Photon et geo.api seulement.
 - **Valeurs** : zlib + base64 + HMAC d'intégrité (une valeur altérée dans le store est refusée) ; au-delà de 256 Ko
   compressés, L1 seulement.
@@ -72,6 +73,57 @@ identiques.
   de suite écrites après la réponse ne sont pas mémorisés ; avec k = 2, quelqu'un qui devine exactement une
   question peut apprendre qu'une autre personne l'a posée aujourd'hui (d'où les tours publics seulement).
 
+## 2c. Durées, fraîcheur et purge par genre (`birds/harness/cachepolicy.py`)
+
+Un seul tableau pour tous les caches (L1 `geo.POLICY` et son miroir disque, L2, résultats de recherche web, titres
+du brief, images des decks, mémo) : chaque entrée a un **genre** (déduit de l'hôte de la requête).
+
+| Genre | Durée | Fraîcheur demandée | Remarques |
+|---|---|---|---|
+| weather | Expires de MET (30 min sans) | inchangé | MET : jamais redemandé avant son Expires (conditions d'usage) |
+| encyclopedia | 7 j | source redemandée | Wikipédia, Wikidata |
+| papers | 7 j | source redemandée | OpenAlex, Crossref |
+| companies | 7 j | source redemandée | Annuaire des entreprises ; VIES jamais gardé ; L1 seulement |
+| places | 30 j | inchangé | API Géo, Géoplateforme, BAN, Nominatim, Photon ; adresses et points jamais partagés |
+| pois | 7 j (inchangé) | source redemandée | Overpass (commerces, pharmacies, horaires) : ils ouvrent, ferment, changent d'horaires ; pas les 30 j d'une commune |
+| statistics | 7 j | source redemandée | Eurostat, Banque mondiale, INSEE |
+| images | 30 j | inchangé | licences Commons ; images des decks : 10 min en mémoire (inchangé) |
+| holidays | jusqu'au 1er janvier (1 j au moins) | inchangé | jours fériés, vacances scolaires |
+| water | 1 j | source redemandée | Hub'Eau |
+| fx | jusqu'aux taux BCE suivants | inchangé | inchangé |
+| routes | 1 j | inchangé | IGN (l'API dit max-age 21 j) |
+| tenders | 1 h | source redemandée | BOAMP, inchangé |
+| search | 6 h (3 min si `recency=day`) | 3 min au plus | en mémoire de l'instance seulement (Brave : droit de stockage selon l'offre) |
+| news | 15 min | inchangé | titres du brief, nouveau cache |
+| quotes | 1 min | source redemandée | Twelve Data jamais partagé (flux sous licence) |
+| about_bird | jusqu'au déploiement | — | livré avec le code, pas de cache |
+| answers | jusqu'à minuit (Paris) | — | mémo exact ; « Régénérer » ne le lit pas |
+
+- **Sans changer le code** : `BIRD_CACHE_TTL_<GENRE>` (`90`, `30m`, `6h`, `7d`, `7j` ; `0` ne garde rien), lu à
+  chaque écriture. Pour la météo, il ne change que la durée sans Expires. `Cache-Control: no-store` de l'amont gagne
+  toujours (jamais gardé).
+- **Fraîcheur** : un tour demande des données fraîches quand on clique « Régénérer », quand le modèle choisit
+  `recency=day` (web_search), ou, en filet seulement, quand le message contient « aujourd'hui », « en ce moment »,
+  « actuellement », « dernières », « today », « latest », « right now »… Alors une entrée plus vieille que la colonne
+  « Fraîcheur » n'est pas servie (0 : la source est redemandée) ; la réponse fraîche réécrit le cache. Les genres où
+  la donnée ne peut pas être plus fraîche (code de commune, licence, taux BCE du jour, prévision MET avant son
+  Expires) ne changent pas. Le mémo n'est pas concerné : il ne rejoue qu'à données identiques.
+- **Purge** (console `/admin`, onglet « Caches », propriétaire seulement) : « Vider » un genre ou tous, avec une
+  confirmation. Le serveur monte `tc:ep:<genre>` dans le store (`INCRBY`) : les clés L2 et le mémo portent cette
+  époque, les anciennes entrées ne sont plus jamais lues et expirent seules ; chaque instance relit les époques au
+  plus toutes les 30 s (à sa prochaine lecture de cache) et vide alors sa mémoire de ce genre ; le miroir disque
+  porte l'époque aussi. Le nombre affiché : entrées en mémoire de l'instance qui a reçu l'ordre, et entrées écrites
+  dans le store depuis la dernière purge (`tc:n:<genre>`, certaines déjà expirées). Une ligne de journal :
+  `{"event": "admin", "action": "cache_purge", "via", "ok", "kind", "local", "shared"}`. Sans store partagé, seule
+  la mémoire de l'instance est vidée (la console le dit).
+  Toutes les époques montent en **un seul appel** au store : s'il ne répond pas (délai, disjoncteur ouvert), rien
+  n'est vidé, ni ici ni ailleurs, la console le dit (503 `cache_store`, ligne d'audit `ok: false`) et l'on réessaie ;
+  jamais un « vidé » qui ne l'est qu'à moitié. Les fichiers du miroir disque de ce genre sont **supprimés** (pas
+  seulement ignorés) : un redémarrage sans store repart des époques 0 et ne doit pas relire un fichier purgé.
+- **Fils de travail** : la demande de fraîcheur et le mode privé suivent les recherches lancées en parallèle (relais
+  de SearXNG, requête alternative, voies du mode Recherche) via `cachepolicy.carry`.
+- **Mesures** : `scripts/cache_bench.py --ttl`, `docs/measures/cache-ttls-2026-12-02.md`.
+
 ## Drapeaux
 
 | Drapeau | Défaut | Rôle |
@@ -83,6 +135,7 @@ identiques.
 | `BIRD_CACHE_K` | 2 | personnes distinctes avant d'écrire le mémo |
 | `BIRD_REPEAT_STATS` | 1 | compteurs de répétition |
 | `BIRD_CACHE_EPOCH` | 0 | à monter pour tout purger |
+| `BIRD_CACHE_TTL_<GENRE>` | tableau 2c | durée d'un genre sans changer le code |
 
 Ordre de déploiement : compteurs + mémo en shadow, puis L2, lire 14 jours, puis le mémo à `on` si les hits
 potentiels dépassent 5 % des secondes GPU de premier tour avec un accord ≥ 95 % et aucune régression du banc.

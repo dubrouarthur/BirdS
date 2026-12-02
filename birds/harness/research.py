@@ -25,6 +25,7 @@ import threading
 import time
 from urllib.parse import unquote, urlsplit
 
+from birds.harness import cachepolicy
 from birds.harness import crew_checks as cc
 from birds.harness import research_relevance as rv
 from birds.harness import research_report as rr
@@ -640,7 +641,7 @@ class Research(Crew):
         futures = {}
         for q in queries:  # numbered and announced in the plan's order; the board follows whichever ends first
             args = {"query": q, "max_results": 6}
-            futures[self.pool.submit(self._tool, lane, "web_search", args, index=self._announce(lane, "web_search", args))] = q
+            futures[self.pool.submit(cachepolicy.carry(self._tool), lane, "web_search", args, index=self._announce(lane, "web_search", args))] = q
         found: dict[str, list[str]] = {}
         for f in as_completed(futures):
             q = futures[f]

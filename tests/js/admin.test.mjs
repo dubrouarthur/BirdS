@@ -69,3 +69,23 @@ test("services called: latencies and service names for people", () => {
   assert.equal(A.serviceLabel("fr", "unknown_service"), "unknown_service");
   for (const cost of ["gpu", "own", "paid", "free", "web"]) assert.notEqual(A.translate("fr", `svc.cost.${cost}`), `svc.cost.${cost}`);
 });
+
+test("caches: the purge sentence and the freshness rule", () => {
+  assert.equal(
+    A.purgeMessage("fr", { kind: "weather", local: 12, shared: 1340 }, "Météo"),
+    "« Météo » vidé : 12 entrées en mémoire ici, 1 340 dans le stockage partagé.",
+  );
+  assert.equal(
+    A.purgeMessage("en", { kind: "all", local: 3, shared: null }, ""),
+    "« every cache » emptied: 3 entries in this instance's memory (no shared store).",
+  );
+  assert.equal(
+    A.purgeMessage("fr", { kind: "all", local: 2, shared: null, shared_store: true }, ""),
+    "« tous les caches » vidé : 2 entrées en mémoire ici, et dans le stockage partagé (nombre indisponible).",
+  );
+  assert.equal(A.errorKey(503, "cache_store"), "err.cache_store");
+  assert.notEqual(A.translate("en", "err.cache_store"), "err.cache_store");
+  assert.equal(A.freshLabel("fr", { fresh: "bypass" }), "Source redemandée");
+  assert.equal(A.freshLabel("en", { fresh: "capped", fresh_age: 180 }), "3 min at most");
+  assert.equal(A.freshLabel("fr", { fresh: "none" }), "Inchangé");
+});

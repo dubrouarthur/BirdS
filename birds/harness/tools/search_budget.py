@@ -182,23 +182,50 @@ class ResultCache:
     def key(*parts) -> str:
         return hashlib.sha256("\x1f".join(str(p) for p in parts).encode()).hexdigest()
 
-    def get(self, key: str):
+    def get(self, key: str, *, kind: str = "search", recency: str | None = None):
+        """The entry, unless expired or older than a freshness ask allows (birds/harness/cachepolicy.py: a turn that
+        asks for fresh data, or the model's ``recency`` « day », reads search results 3 minutes old at most)."""
+        from birds.harness import cachepolicy
+
+        cachepolicy.EPOCHS.refresh()
         with self.lock:
             hit = self.rows.get(key)
             if not hit:
                 return None
-            if hit[0] <= now():
+            t = now()
+            if hit[0] <= t:
                 self.rows.pop(key, None)
+                return None
+            if cachepolicy.too_old(kind, hit[2], t, recency=recency):
                 return None
             self.rows.move_to_end(key)
             return hit[1]
 
-    def put(self, key: str, value, ttl: float) -> None:
+    def put(self, key: str, value, ttl: float | None, *, kind: str = "search") -> None:
+        if not ttl or ttl <= 0:
+            return
         with self.lock:
-            self.rows[key] = (now() + ttl, value)
+            t = now()
+            self.rows[key] = (t + ttl, value, t, kind)
             self.rows.move_to_end(key)
             while len(self.rows) > self.size:
                 self.rows.popitem(last=False)
+
+    def clear_kind(self, kind: str) -> int:
+        with self.lock:
+            gone = [k for k, row in self.rows.items() if row[3] == kind]
+            for k in gone:
+                del self.rows[k]
+        return len(gone)
+
+    def count_kinds(self) -> dict[str, int]:
+        t = now()
+        out: dict[str, int] = {}
+        with self.lock:
+            for row in self.rows.values():
+                if row[0] > t:
+                    out[row[3]] = out.get(row[3], 0) + 1
+        return out
 
     def reset(self) -> None:
         with self.lock:
@@ -206,7 +233,8 @@ class ResultCache:
 
 
 CACHE = ResultCache()
-CACHE_TTL_S = 20 * 60.0
+CACHE_TTL_S = 20 * 60.0  # the fallback life; the kind's own (cachepolicy « search ») is read at each write
+NEWS_TTL_S = 15 * 60.0  # the fallback life of the brief's headlines (cachepolicy « news »)
 CACHE_TTL_DAY_S = 3 * 60.0
 CACHE_TTL_WEAK_S = 60.0  # a fallback or merged weak answer: a recovered first engine gets its turn again soon
 
@@ -252,6 +280,16 @@ class Stats:
 
 
 STATS = Stats()
+
+
+def _purge_hooks() -> None:
+    from birds.harness import cachepolicy
+
+    for kind in ("search", "news"):
+        cachepolicy.EPOCHS.on_purge(kind, lambda k=kind: CACHE.clear_kind(k))
+
+
+_purge_hooks()
 
 
 def reset() -> None:

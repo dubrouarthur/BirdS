@@ -345,7 +345,7 @@ def test_the_cache_answers_a_repeated_query_and_keeps_results_only():
     assert sum(world.calls.values()) == n and info.get("cached") is True
     assert B.STATS.snapshot()["events"]["cache_hit"] == 1
     assert all(len(k) == 64 for k in B.CACHE.rows)  # a hash, never the query in clear
-    for _, (_results, cached) in B.CACHE.rows.values():
+    for _, (_results, cached), *_ in B.CACHE.rows.values():
         assert "tried" not in cached and set(cached) <= {"backend", "label", "engines", "down", "asked", "instances",
                                                         "merged", "fallback_from", "fallback_code"}  # fmt: skip
 
