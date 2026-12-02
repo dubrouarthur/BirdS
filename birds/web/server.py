@@ -236,6 +236,10 @@ class ChatBody(BaseModel):
     home: HomeIn | None = None  # the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km (HomeIn)
     personal: PersonalIn | None = None  # « Instructions personnalisées », when the person turned them on
     studio: dict | None = None  # a Bird AI Studio agent for this turn (birds/web/studio/spec.clean_payload)
+    # the memo of repeated questions (birds/harness/answer_cache.py): the page says whether the chat is temporary
+    # (absent: an older page, never written to the memo) and whether this is « Régénérer » (the memo is not read)
+    temporary: bool | None = None
+    fresh: bool = False
 
 
 class HomeIn(BaseModel):
@@ -421,7 +425,10 @@ def build_server_backend(s: Settings) -> Backend | None:
         from transformers import AutoTokenizer
 
         tok = AutoTokenizer.from_pretrained(s.tokenizer)
-    llm = CompletionsClient(s.base_url, s.model, s.api_key, timeout=s.max_seconds)
+    from birds.harness import answer_cache
+
+    # the memo of repeated questions wraps the hosted model's one client (BIRD_ANSWER_CACHE: shadow | on)
+    llm = answer_cache.wrap(CompletionsClient(s.base_url, s.model, s.api_key, timeout=s.max_seconds), s)
     backend = HarnessBackend(
         llm,
         tok,
@@ -783,6 +790,16 @@ def create_app(
     app.state.quota_clock = time.time  # tests set the day
     store = quota_mod.store_from(s) if s.signing != "ephemeral" else None
     app.state.quota_shared = quota_mod.Shared(store, quota_key) if store is not None else None  # stage 2, optional
+    # caches for repeated questions (docs/CACHES.md): the repeat counters (HMACs of the day only) in the quota store,
+    # the shared level of public API answers under geo.POLICY, for the hosted model only (never Bird local)
+    from birds.harness import answer_cache, toolcache
+
+    from . import repeat_stats
+
+    hosted_cache = server is not None and s.local_llm is None and getattr(server, "kind", "") == "completions"
+    repeat_stats.configure(s.signing_secret if s.repeat_stats and s.signing != "ephemeral" else None, quota_zone,
+                           enabled=hosted_cache)  # fmt: skip
+    app.state.tool_cache = toolcache.install(s) if hosted_cache else None
     quota_said_off: list = []
 
     def quota_applies(mode: str) -> bool:
@@ -952,6 +969,23 @@ def create_app(
             **({"search": probe} if (probe := _search_probe(s)) is not None else {}),
             "search_chain": search_chain_health(),
             "search_daily": search_daily(),
+            "caches": cache_health(),
+        }
+
+    def cache_health() -> dict:
+        """The cache flags and the last 7 days of repeat counters (birds/web/repeat_stats.py, docs/CACHES.md)."""
+        now = time.time()
+        repeat_stats.flush(store, now, force=True)
+        llm = getattr(server, "llm", None)
+        return {
+            "tool_cache": app.state.tool_cache is not None,
+            "tool_cache_store": s.tool_cache_store,
+            "tool_cache_search": s.tool_cache_search,
+            "answer_cache": llm.mode if isinstance(llm, answer_cache.Memo) else "off",
+            "cache_k": s.cache_k,
+            "cache_epoch": s.cache_epoch,
+            "repeat_stats": repeat_stats.enabled(),
+            "repeat_daily": repeat_stats.summary(store, [quota_mod.day_of(now - k * 86400, quota_zone) for k in range(7)]),
         }
 
     def search_daily() -> dict:
@@ -1374,11 +1408,42 @@ def create_app(
                                      getattr(server or demo, "tools", None), backend=server or demo,
                                      quota_gate=studio_quota)  # fmt: skip
 
+    def turn_memo(body: ChatBody, request: Request, member, resume, agent_plan, agent_slice, studio_in, canvas_in):
+        """The memo's view of a hosted turn (birds/harness/answer_cache.py), and the repeat counters of a first
+        question (birds/web/repeat_stats.py): the person only as the day's HMAC fingerprint, the text only as an
+        HMAC of the day. Returns the memo's Turn (None when the memo is off)."""
+        now = time.time()
+        day = quota_mod.day_of(now, quota_zone)
+        if member is not None:
+            ident = str(getattr(member, "id", "") or getattr(member, "user_id", "") or "")
+            requester = hmac.new(quota_key, f"acct|{day}|{ident}".encode(), hashlib.sha256).hexdigest()[:16]
+        else:
+            requester = quota_mod.fingerprint(quota_key, day, client_ip(request))
+        first = sum(1 for m in body.messages if m.role == "user") == 1 and resume is None
+        eligible, why = answer_cache.eligibility(
+            hosted=True, first=first, attachments=len(body.attachments), images=len(body.images),
+            canvas=canvas_in is not None or body.canvas is not None, personal=body.personal is not None,
+            home=body.home is not None, agent=body.agent, plan=agent_plan is not None or agent_slice is not None,
+            resume=resume is not None, studio=studio_in is not None, temporary=body.temporary, fresh=body.fresh,
+            confirm=bool(body.approved or body.denied),
+        )  # fmt: skip
+        # a temporary chat leaves nothing behind, not even a counter of the day
+        if first and not body.fresh and body.temporary is not True:
+            repeat_stats.observe_question(body.messages[-1].content, body.lang, requester, eligible, now)
+        if not isinstance(getattr(server, "llm", None), answer_cache.Memo):
+            return None
+        # with the day in it: the counters of one day cannot be linked to the next (like repeat_stats' salt)
+        topic = hmac.new(quota_key, f"memo|{day}|{body.lang}|{repeat_stats.normalize(body.messages[-1].content)}"
+                         .encode(), hashlib.sha256).hexdigest()[:32]  # fmt: skip
+        return answer_cache.Turn(eligible=eligible, why=why, requester=requester, writable=body.temporary is False,
+                                 fresh=body.fresh, first=first, day=day, topic=topic)  # fmt: skip
+
     @app.post("/api/chat")
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         guard_request(request)
         search_stats.flush_soon(store, quota_mod.day_of(time.time(), quota_zone))  # the last turns' search counters
         outbound_stats.flush_soon(stats_rpc(), quota_mod.day_of(time.time(), quota_zone))  # services called
+        repeat_stats.flush_soon(store)  # the repeat counters of the last turns (HMACs only)
         mode = resolve_mode(request)
         if body.messages[-1].role != "user":
             raise ApiError(422, "invalid_request", "the last message must come from the user")
@@ -1602,6 +1667,14 @@ def create_app(
             studio=studio_in,
         )
 
+        memo_turn, observed = None, False
+        hosted = mode == "server" and hosted_cache and quota_applies(mode)
+        # the hosted model (never Bird local, the demo or a visitor's endpoint)
+        if hosted and (repeat_stats.enabled() or isinstance(getattr(server, "llm", None), answer_cache.Memo)):
+            memo_turn = await asyncio.to_thread(turn_memo, body, request, member, resume, agent_plan, agent_slice,
+                                                studio_in, canvas_in)  # fmt: skip
+            observed = body.temporary is not True  # a temporary chat's tool calls are not counted either
+
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue[Event | None] = asyncio.Queue()
         cancel = threading.Event()
@@ -1641,6 +1714,8 @@ def create_app(
             from birds.harness.llm import EndpointError
 
             finished = False
+            memo_token = answer_cache.begin(memo_turn)  # this thread's turn, for the memo of the model's calls
+            repeat_stats.observe_turn(observed)
             try:
                 backend.run(chat_request, ctx)
                 finished = not cancel.is_set()
@@ -1665,6 +1740,7 @@ def create_app(
                     }
                 )
             finally:
+                answer_cache.end(memo_token)
                 release(finished)
                 loop.call_soon_threadsafe(queue.put_nowait, None)
 

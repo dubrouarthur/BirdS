@@ -1156,6 +1156,15 @@ function fullReceipt(turn) {
       (value) => (turn.ui.meter = value),
       [icon("chevron", "chev"), t("meter.detail")],
       meterTable(u),
+      // the memo of repeated questions (docs/CACHES.md): this answer reused a generation of today, 0 Wh of GPU
+      u.memo_reuse &&
+        h("p", {
+          class: "receipt-memo",
+          text:
+            typeof u.memo_reuse.saved_wh === "number"
+              ? t("meter.memo.saved", { wh: fmtEnergy(u.memo_reuse.saved_wh, "estimated") })
+              : t("meter.memo"),
+        }),
       h(
         "p",
         { class: "receipt-more" },

@@ -3176,6 +3176,7 @@ class HarnessBackend:
         image_texts, image_usage, hist_stats = [], [], None
         edit_turn = False  # the canvas planned a change of the open deliverable (claims_unmade_change)
         data_prep = None  # data analysis hook (birds/harness/analysis/hooks.py): a table the harness computes on
+        plain = False  # the single agent answered a fresh request (no team, canvas, confirmation): the memo may keep it
         try:
             attach_dir = workspace if ephemeral else workspace / ATTACH_DIR
             names, already_read = [], set()
@@ -3402,6 +3403,7 @@ class HarnessBackend:
                                 run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
                         if run is None:
                             agent._home = request.home  # the morning brief's place (tools/opendata/brief.py) only
+                            plain = studio is None and not api and data_prep is None
                             run = agent.run(
                                 user_sent,
                                 history=kept or None,
@@ -3656,7 +3658,21 @@ class HarnessBackend:
                     | more
                 )
 
-            ctx.emit(receipt(tin, tout, cached, busy, energy, energy_source, energy_basis))
+            # caches for repeated questions (docs/CACHES.md): the tool calls counted (HMACs of the day only), the
+            # memo of the model's calls decided now and written in the background, what its replays saved
+            from birds.harness import answer_cache
+            from birds.web import repeat_stats
+
+            repeat_stats.observe_steps(run.steps)
+            mturn = answer_cache.current()
+            if mturn is not None and isinstance(self.llm, answer_cache.Memo):
+                self.llm.finish(mturn, run, plain=plain, cancelled=ctx.cancel.is_set())
+            reuse = {}
+            if mturn is not None and mturn.hits:  # « Réponse déjà calculée aujourd'hui » in the consumption panel
+                reuse = {"memo_reuse": {"calls": mturn.hits, "saved_wh": answer_cache.saved_wh(mturn, cfg)}}
+                if energy is None and not (tin or tout) and energy_kind != "measured":  # every call replayed
+                    energy, energy_kind, energy_source, energy_basis = 0.0, "estimated", "memo", None
+            ctx.emit(receipt(tin, tout, cached, busy, energy, energy_source, energy_basis, **reuse))
             # after the answer and its receipt, never before: the turn is over for the user (``final``: Send is
             # back, the actions and the receipt show, a Stop is no longer an interruption); then Bird writes the
             # next steps the user may want (birds/harness/nextsteps.py), from the request and the answer only, as

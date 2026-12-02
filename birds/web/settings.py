@@ -197,6 +197,17 @@ class Settings:
     max_steps: int = 6
     max_calls_per_step: int = 3
     cache_isolation: bool = True  # cache_salt per conversation (privacy) vs a prefix shared by all (energy)
+    # caches for repeated questions (docs/CACHES.md): the shared L2 of public API answers (birds/harness/toolcache.py),
+    # its store (auto: Upstash, else Supabase with migration 0008; off), the memo of the model's calls
+    # (birds/harness/answer_cache.py: off | shadow | on), its k distinct people, the repeat counters
+    # (birds/web/repeat_stats.py) and an epoch raised to purge every shared entry at once
+    tool_cache: bool = False
+    tool_cache_store: str = "auto"
+    tool_cache_search: bool = False
+    answer_cache: str = "off"
+    cache_k: int = 2
+    repeat_stats: bool = False
+    cache_epoch: str = "0"
     history_msg_tokens: int = 3168  # cap of one history message (head 2/3 + tail 1/3)
     history_tokens: int = 6000  # estimated tokens of earlier turns sent with each request (history.window)
     max_tokens: int = 1536  # per generation: a full make_slides call needs room
@@ -342,6 +353,16 @@ class Settings:
             history_tokens=_num(get("BIRD_HISTORY_TOKENS"), 6000, int, 1056),
             cache_isolation=(get("BIRD_CACHE_SALT") or "conversation").lower() not in ("off", "0", "none"),
             history_msg_tokens=_num(get("BIRD_HISTORY_MSG_TOKENS"), 3168, int, 528),
+            tool_cache=_flag(get("BIRD_TOOL_CACHE"), default=True),
+            tool_cache_store=(get("BIRD_TOOL_CACHE_STORE") or "auto").strip().lower()
+            if (get("BIRD_TOOL_CACHE_STORE") or "auto").strip().lower() in ("auto", "upstash", "supabase", "off")
+            else "auto",
+            tool_cache_search=_flag(get("BIRD_TOOL_CACHE_SEARCH"), default=False),
+            answer_cache={"0": "off", "1": "on", "on": "on", "shadow": "shadow"}.get(
+                (get("BIRD_ANSWER_CACHE") or "off").strip().lower(), "off"),
+            cache_k=_num(get("BIRD_CACHE_K"), 2, int, 1),
+            repeat_stats=_flag(get("BIRD_REPEAT_STATS"), default=True),
+            cache_epoch=(get("BIRD_CACHE_EPOCH") or "0").strip()[:16] or "0",
             base_url=base_url,
             model=get("BIRD_MODEL") or "adubrou/Bird-S-4B",
             model_label=get("BIRD_MODEL_LABEL") or "Bird S 4B",
