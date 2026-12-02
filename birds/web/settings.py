@@ -234,6 +234,10 @@ class Settings:
     # time
     max_seconds: float = 240.0  # agent budget for one request; keep it below the function's maxDuration
     heartbeat_seconds: float = 10.0
+    # a stream whose worker is still busy this long past max_seconds ends with « timeout » (a third-party call that
+    # ignores the budget must not hold the connection until the platform cuts it)
+    chat_overrun_seconds: float = 15.0
+    chat_streams_per_client: int = 3  # /api/chat streams one network may hold at once (429 concurrency_limit)
     confirm_ttl: float = 900.0
     # stateless confirm
     signing_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32), repr=False)
@@ -438,6 +442,7 @@ class Settings:
                                       if h.strip()),  # fmt: skip
             image_ttl=_num(get("BIRD_IMAGE_TTL"), 7 * 86400.0, float, 60.0),
             max_seconds=_num(get("BIRD_MAX_SECONDS"), 240.0, float, 5.0),
+            chat_streams_per_client=_num(get("BIRD_CHAT_STREAMS"), 3, int, 1),
             signing_secret=key,
             signing=signing,
             demo_delay=_num(get("BIRD_DEMO_DELAY"), 1.0, float, 0.0),

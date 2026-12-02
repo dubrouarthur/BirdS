@@ -243,6 +243,9 @@ def _network(ip: str) -> str:
     return str(addr)
 
 
+network = _network  # the rate limiter counts the same client (birds/web/server.py RateLimiter)
+
+
 def fingerprint(key: bytes, day: str, ip: str) -> str:
     """HMAC of the address under a salt that changes every day: the address is never written anywhere, cannot be
     recovered without the server's key, and two days cannot be linked."""

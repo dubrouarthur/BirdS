@@ -255,7 +255,8 @@ def test_error_scenario(client):
     assert types(events) == ["step", "step", "error", "done"]
     error = one(events, "error")
     assert error["code"] == "internal" and error["message"] == "Une erreur interne est survenue."
-    assert "démo" in error["detail"]  # the raw text only as a technical detail
+    # the kind of error and a reference only: the exception's text stays in the server log (audit P3)
+    assert "démo" not in error["detail"] and error["ref"] in error["detail"]
 
 
 def test_hostile_markdown_is_passed_as_text_not_altered(client):
@@ -599,19 +600,20 @@ def test_backend_failures_become_calm_error_events():
         assert types(events) == ["error", "done"]
         return events[0]
 
-    assert error(ValueError("boom")) == {
+    boom = error(ValueError("boom"))
+    assert {k: boom[k] for k in ("type", "code", "message")} == {
         "type": "error",
         "code": "internal",
         "message": "Une erreur interne est survenue.",
-        "detail": "boom",
     }
+    assert boom["detail"] == f"ValueError · ref {boom['ref']}" and len(boom["ref"]) == 8  # never the text
     assert error(KeyError("choices"), "en")["message"] == "Something went wrong on our side."
     waking = error(EndpointError("waking", "the endpoint is starting (HTTP 503)", 503))
     assert waking["code"] == "waking" and "se réveille" in waking["message"]
     assert "waking up" in error(EndpointError("waking", "x", 503), "en")["message"]
     assert error(EndpointError("unauthorized", "x", 401))["code"] == "unauthorized"
     leaked = error(RuntimeError("upstream said: Authorization: Bearer hf_abcdefghijklmnopqrstuvwxyz0123456789"))
-    assert "hf_abcdefghijklmnopqrstuvwxyz0123456789" not in leaked["detail"] and "[REDACTED]" in leaked["detail"]
+    assert "hf_abcdefghijklmnopqrstuvwxyz0123456789" not in json.dumps(leaked) and "upstream" not in leaked["detail"]
 
 
 # ------------------------------------------------------------------ helpers
