@@ -53,10 +53,8 @@
 }
 .crew-phase-name {
   margin: 0;
-  font-size: 0.7rem;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--fs-xs);
+  font-weight: 600;
   color: var(--muted);
 }
 .crew-lanes {
@@ -139,7 +137,7 @@
 }
 .crew-kept {
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: var(--eco-soft);
   color: var(--eco);
   font-size: 0.7rem;
@@ -290,15 +288,7 @@
 }
 /* below 390 px the composer row cannot hold « Réflexion », the Agent pill and Send: the switch keeps its
    accessible name, its visible label steps aside (the pill never shrinks into an ellipsis) */
-@media (max-width: 389px) {
-  .composer-row .switch-label {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
+
 .crew-lane.is-queued,
 .crew-lane.is-cancelled,
 .crew-lane.is-skipped {
@@ -429,10 +419,8 @@
   background: var(--surface-2);
 }
 .plan-fact-k {
-  font-size: 0.7rem;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--fs-xs);
+  font-weight: 600;
   color: var(--muted);
 }
 .plan-fact-v {
@@ -502,10 +490,8 @@
 .plan-field legend,
 .plan-label {
   padding: 0;
-  font-size: 0.74rem;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--fs-xs);
+  font-weight: 600;
   color: var(--muted);
 }
 .plan-seg {
@@ -513,7 +499,7 @@
   flex-wrap: wrap;
   gap: 4px;
   padding: 3px;
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: var(--surface-2);
   justify-self: start;
 }
@@ -523,7 +509,7 @@
   align-items: center;
   min-block-size: 32px;
   padding-inline: 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   font-size: 0.84rem;
   font-weight: 550;
   color: var(--ink-2);
@@ -573,7 +559,7 @@
   gap: 2px;
   max-inline-size: 100%;
   padding: 3px 4px 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: var(--accent-soft);
   font-size: 0.82rem;
   color: var(--ink);
@@ -692,10 +678,8 @@
 }
 .crew-sub {
   margin: 0 0 6px;
-  font-size: 0.72rem;
-  font-weight: 650;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: var(--fs-xs);
+  font-weight: 600;
   color: var(--muted);
 }
 .crew-hint {
@@ -729,7 +713,7 @@
   max-inline-size: 100%;
   padding: 3px 10px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: var(--surface);
   font-size: 0.78rem;
   color: var(--ink-2);
@@ -836,13 +820,9 @@
 
 .vc {
   margin-block: 14px 6px;
-  border: 1px solid color-mix(in srgb, var(--eco) 32%, var(--line));
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--eco-soft) 55%, var(--surface)) 0,
-    var(--surface) 64px
-  );
+  background: var(--surface);
   overflow: hidden;
 }
 .vc-head {
@@ -924,10 +904,8 @@
 }
 .vc-group-title {
   margin: 12px 0 6px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: var(--fs-xs);
+  font-weight: 600;
   color: var(--muted);
 }
 .vc-list {
@@ -1040,17 +1018,8 @@
 
 /* ---------------------------------------------------------------- wave 2: « Livrables » */
 
-.btn-deliverables .icon {
-  color: var(--accent);
-}
 .deliv-n {
-  min-inline-size: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--ink);
+  color: var(--muted);
 }
 .modal.deliverables {
   inline-size: min(36rem, calc(100vw - 24px));

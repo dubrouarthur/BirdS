@@ -33,7 +33,7 @@
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: var(--surface-2);
 }
 .fin-range {
@@ -41,7 +41,7 @@
   min-block-size: 32px;
   padding: 4px 10px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: transparent;
   color: var(--ink-2);
   font: inherit;

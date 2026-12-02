@@ -100,7 +100,7 @@
   min-block-size: 36px;
   padding: 3px 12px 3px 5px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: var(--surface);
   color: var(--ink-2);
   font: inherit;
@@ -239,7 +239,7 @@ a.cite-bubble-title {
   min-block-size: 36px;
   padding: 4px 12px;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: transparent;
   color: var(--ink-2);
   font: inherit;
