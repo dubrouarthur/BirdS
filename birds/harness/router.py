@@ -980,8 +980,9 @@ class Plan:
         from birds.harness import intents
 
         d = self.decision
+        # up to two prefilled calls (« météo à Lyon demain et les jours fériés de mai »): the harness makes both
         out = [intents.Intent(c.tool, dict(c.args), keep_web=d.needs_web) for c in d.modules
-               if catalog.BY_NAME[c.tool].kind == catalog.PREFILL][:1]  # fmt: skip
+               if catalog.BY_NAME[c.tool].kind == catalog.PREFILL][: catalog.MAX_MODULES]  # fmt: skip
         # « une pharmacie autour de moi »: the catalogue has no form for « ask where the user is », so the parsers'
         # ask is kept unless the model grounded a place (a lookup without one was vetoed)
         asks = [i for i in found if i.mode == "ask" and not i.args]

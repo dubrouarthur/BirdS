@@ -1,0 +1,111 @@
+{
+ "args": {
+  "n": 20,
+  "ok": 20,
+  "misses": []
+ },
+ "multi": {
+  "n": 8,
+  "ok": 8,
+  "made_modules": 16,
+  "wanted_modules": 16,
+  "misses": []
+ },
+ "places": {
+  "n": 6,
+  "ok": 6,
+  "misses": [],
+  "rows": [
+   {
+    "case": "ranked",
+    "ok": true,
+    "town": "Boulogne-Billancourt",
+    "places": 4,
+    "alternatives": [
+     "Boulogne-sur-Mer"
+    ],
+    "error": ""
+   },
+   {
+    "case": "as-the-model-wrote-it",
+    "ok": true,
+    "town": "Boulogne-Billancourt",
+    "places": 4,
+    "alternatives": [
+     "Boulogne-sur-Mer"
+    ],
+    "error": ""
+   },
+   {
+    "case": "plain",
+    "ok": true,
+    "town": "Boulogne-Billancourt",
+    "places": 4,
+    "alternatives": [
+     "Boulogne-sur-Mer"
+    ],
+    "error": ""
+   },
+   {
+    "case": "english",
+    "ok": true,
+    "town": "Boulogne-Billancourt",
+    "places": 4,
+    "alternatives": [
+     "Boulogne-sur-Mer"
+    ],
+    "error": ""
+   },
+   {
+    "case": "tags-down",
+    "ok": true,
+    "town": "Boulogne-Billancourt",
+    "places": 0,
+    "alternatives": [
+     "Boulogne-sur-Mer"
+    ],
+    "error": ""
+   },
+   {
+    "case": "nothing-tagged",
+    "ok": true,
+    "town": "Boulogne-Billancourt",
+    "places": 0,
+    "alternatives": [
+     "Boulogne-sur-Mer"
+    ],
+    "error": ""
+   }
+  ]
+ },
+ "ranked": {
+  "ok": true,
+  "tools": [
+   "web_search",
+   "find_places"
+  ],
+  "cited": [
+   "Il Forno Exemple",
+   "Napoli Exemple"
+  ],
+  "places": 4
+ },
+ "faults_fr": {
+  "cases": 150,
+  "failures": 129,
+  "crash": 0,
+  "raw_shown": 0,
+  "grounded": 147,
+  "coded": 128,
+  "cards": 128
+ },
+ "faults_en": {
+  "cases": 150,
+  "failures": 129,
+  "crash": 0,
+  "raw_shown": 0,
+  "grounded": 147,
+  "coded": 128,
+  "cards": 128
+ }
+}

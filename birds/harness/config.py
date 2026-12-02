@@ -81,6 +81,9 @@ class Config:
     company_url: str = "https://recherche-entreprises.api.gouv.fr/search"
     fx_url: str = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
     met_url: str = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
+    # places of a kind around a town (« pizzerias à Boulogne »): OSM tags (cuisine=pizza, shop=bakery…) through the
+    # Overpass API, which Nominatim's name search cannot read; "" switches it off (Nominatim only, as before)
+    overpass_url: str = "https://overpass-api.de/api/interpreter"
     # MET Norway's terms: identify the application and a contact site (never a person's name or e-mail)
     met_user_agent: str = "BirdHarness/0.1 (+https://www.askbird.io)"
     geo_cache_dir: str | None = None  # optional disk cache (file names are hashes, never the query)

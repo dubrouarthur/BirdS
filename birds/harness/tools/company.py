@@ -193,11 +193,7 @@ def find_company(args: dict, ctx) -> str:
     q = digits if re.fullmatch(r"\d{9}|\d{14}", digits) else name
     base = ctx.config.company_url
     url = base + ("&" if "?" in base else "?") + urlencode({"q": q, "per_page": 3, "page": 1})
-    try:
-        data = geo.get_json(ctx, url, cache_ttl=86400, count=False)
-    except ToolError:
-        geo.POLICY.cache.pop(geo.Policy.key("get", url), None)
-        data = geo.get_json(ctx, url, cache_ttl=86400, count=False)  # one retry: the register's tunnel is flaky
+    data = geo.get_json(ctx, url, cache_ttl=86400, count=False)  # one retry inside: the register's tunnel is flaky
     results = [r for r in (data.get("results") or []) if isinstance(r, dict)] if isinstance(data, dict) else []
     if q.isdigit():
         results = [r for r in results if str(r.get("siren")) == q[:9]] or results[:1]

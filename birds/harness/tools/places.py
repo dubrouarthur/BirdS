@@ -32,7 +32,8 @@ _CATEGORY = re.compile(
 )
 _NEAREST_LEAD = re.compile(r"^(?P<art>(?:the|a)\s+)?(?:nearest|closest)\s+", re.I)
 _RANK_LEAD = re.compile(
-    r"^(?:(?:les|des|the)\s+)?(?:\d+\s+)?(?P<rank>(?:meilleur(?:e?s)?|mieux\s+not[ée]e?s|best|top(?:[- ]rated)?|"
+    r"^(?:(?:les|des|the|la|le|l'|une?|a)\s*)?(?:\d+\s+)?(?P<rank>(?:meilleur(?:es|e|s)?|mieux\s+not[ée]e?s?|"
+    r"plus\s+r[ée]put[ée]e?s?|best|top(?:[- ]rated)?|"
     r"most\s+popular)\s+)?(?:\d+\s+)?",
     re.I,
 )
@@ -48,7 +49,8 @@ _QUALIFIERS = (
     (re.compile(r"\bde garde\b|\bon duty\b|\bopen now\b|\bouverte?s? maintenant\b", re.I), "garde"),
     (re.compile(r"v[ée]g[ée]tarien|vegan|v[ée]g[ée]talien|vegetarian", re.I), "veg"),
     # « les 3 meilleures pizzerias de Paris »: OpenStreetMap holds no ratings, it cannot rank
-    (re.compile(r"\bmeilleur|\bmieux not|\bbest\b|\btop\b|\btop[- ]rated|\bmost popular|\bpopulaires?\b", re.I), "rank"),
+    (re.compile(r"\bmeilleur|\bmieux not|\bbest\b|\btop\b|\btop[- ]rated|\bmost popular|\bpopulaires?\b|"
+                r"\bplus r[ée]put|\br[ée]put[ée]|\brecommand|\bavis\b|\breviews?\b", re.I), "rank"),
 )
 # a town, a district or a station: places of a kind are looked for within this many metres of it, then twice as far
 TOWN_KINDS = {"city", "town", "village", "municipality", "administrative", "suburb", "borough", "quarter",
@@ -77,6 +79,38 @@ TYPES = {
     "school": {"school"},
     "kindergarten": {"kindergarten", "childcare"},
 }
+# the OSM tags of a kind, for the tag search around a town (Overpass): Nominatim matches NAMES, and most pizzerias
+# are not called « pizzeria » (« Il Forno », tagged cuisine=pizza;italian). A kind not listed keeps Nominatim only.
+_FOOD = '["amenity"~"^(restaurant|fast_food|food_court|cafe)$"]'
+OSM_TAGS: dict[str, list[str]] = {
+    "pizza": [_FOOD + '["cuisine"~"pizza",i]', _FOOD + '["name"~"pizz",i]'],
+    "restaurant": ['["amenity"~"^(restaurant|fast_food|food_court)$"]'],
+    "cafe": ['["amenity"="cafe"]'],
+    "bar": ['["amenity"~"^(bar|pub)$"]'],
+    "bakery": ['["shop"~"^(bakery|pastry)$"]'],
+    "pharmacy": ['["amenity"="pharmacy"]', '["shop"="chemist"]["healthcare"="pharmacy"]'],
+    "supermarket": ['["shop"~"^(supermarket|convenience)$"]'],
+    "hospital": ['["amenity"~"^(hospital|clinic)$"]'],
+    "parking": ['["amenity"="parking"]'],
+    "fuel": ['["amenity"="fuel"]'],
+    "bank": ['["amenity"="bank"]'],
+    "atm": ['["amenity"="atm"]'],
+    "post office": ['["amenity"="post_office"]'],
+    "school": ['["amenity"="school"]'],
+    "kindergarten": ['["amenity"~"^(kindergarten|childcare)$"]'],
+    "hotel": ['["tourism"~"^(hotel|guest_house|hostel)$"]'],
+    "cinema": ['["amenity"="cinema"]'],
+    "museum": ['["tourism"="museum"]'],
+    "bookshop": ['["shop"="books"]'],
+    "florist": ['["shop"="florist"]'],
+    "laundry": ['["shop"~"^(laundry|dry_cleaning)$"]'],
+    "fitness centre": ['["leisure"="fitness_centre"]'],
+    "doctors": ['["amenity"="doctors"]', '["healthcare"="doctor"]'],
+    "car_repair": ['["shop"="car_repair"]'],
+    "charging station": ['["amenity"="charging_station"]'],
+}  # fmt: skip
+# around a town the tag search widens until it holds a few places: 1.5 km, 5 km, then 12 km (never silently empty)
+TAG_RADII = (1500, 5000, 12000)
 FAR_M = 50_000  # a shop or a building farther than this from the anchor is another place with the same name
 
 
@@ -137,6 +171,33 @@ def _anchor(hits: list[geo.Place], lang: str, asked: str = "") -> geo.Place | No
         if home is not None and (home.importance or 0.0) >= 0.6 * (top.importance or 0.0):
             return home
     return top
+
+
+def town_anchor(hits: list[geo.Place], lang: str, asked: str) -> tuple[geo.Place | None, list[geo.Place]]:
+    """The town a kind is looked for in, and the other towns the name may mean. « Boulogne » alone: the Bois de
+    Boulogne (a wood, very « important ») is no place to look for pizzerias, and among the towns that bear the name
+    the most populous comes first (Boulogne-Billancourt, 120 000, before Boulogne-sur-Mer, 40 000); the others are
+    offered (« Vous pensiez à Boulogne-sur-Mer ? »), never dropped in silence."""
+    towns = [h for h in hits if (h.kind or "").lower() in TOWN_KINDS and (h.category or "") in ("place", "boundary", "")]
+    want = _fold(re.split(r"[,(]", asked)[0]).strip()
+    if not towns or not want:
+        return _anchor(hits, lang, asked), []
+    named = [t for t in towns if _fold(t.name) == want or _fold(t.name).startswith(want + " ")]
+    if not named:
+        return _anchor(hits, lang, asked), []
+    if lang == "fr" and any(t.country_code == "FR" for t in named):
+        named = [t for t in named if t.country_code in ("FR", "")]
+    exact = [t for t in named if _fold(t.name) == want]
+    pool = exact if exact and not any(t.population for t in named if t not in exact) else named
+    pool = sorted(pool, key=lambda t: (-(t.population or 0), -(t.importance or 0.0)))
+    top = pool[0]
+    others = [t for t in named if t is not top and _fold(t.name) != _fold(top.name)]
+    seen, alts = set(), []
+    for t in sorted(others, key=lambda t: (-(t.population or 0), -(t.importance or 0.0))):
+        if _fold(t.name) not in seen:
+            seen.add(_fold(t.name))
+            alts.append(t)
+    return top, alts[:2]
 
 
 def _distinct(places: list[geo.Place]) -> list[geo.Place]:
@@ -336,21 +397,30 @@ def _tail(lang: str, mode: str = "") -> str:
     )
 
 
-def _none(q: str, lang: str, near: str = "", radius_m: int | None = None) -> str:
+def _none(q: str, lang: str, near: str = "", radius_m: int | None = None, alternatives=(),
+          ranked: bool = False) -> str:  # fmt: skip
     where = ""
     if near:
         km = _fmt_dist(radius_m, lang) if radius_m else ""
         where = (f" dans un rayon de {km} autour de {near}" if km else f" autour de {near}") if lang == "fr" else (
             f" within {km} of {near}" if km else f" around {near}")  # fmt: skip
+    extra = ""
+    if alternatives:
+        names = ", ".join(a.name for a in alternatives)
+        extra = (f" Autre(s) commune(s) de ce nom : {names} ; propose-la(les)." if lang == "fr"
+                 else f" Other town(s) of that name: {names}; offer it (them).")  # fmt: skip
+    if ranked:
+        extra += (" Si les pages web lues nomment des adresses, présente-les avec leur source [n]." if lang == "fr"
+                  else " If the web pages read name places, give them with their source [n].")  # fmt: skip
     if lang == "fr":
-        return (
+        return extra.strip() + (" " if extra else "") + (
             f"Aucun lieu trouvé pour « {q} »{where} sur OpenStreetMap. Si une page lue donne son adresse ou le lieu "
             "qui l'abrite (un aéroport, un centre commercial…), appelle find_places avec cette adresse. Sinon, dis en "
             "une phrase ce que tu as cherché et où, puis propose une suite concrète (élargir la zone, partir d'une "
             "adresse précise, chercher un nom d'enseigne) ; ton positif, n'invente pas d'adresse et ne renvoie pas "
             "l'utilisateur vers quelqu'un d'autre."
         )
-    return (
+    return extra.strip() + (" " if extra else "") + (
         f"No place found for '{q}'{where} on OpenStreetMap. If a page you read gives its address or the place that "
         "hosts it (an airport, a mall…), call find_places with that address. Otherwise say in one sentence what you "
         "searched and where, then offer a concrete next step (a wider area, a precise address, a brand name); keep a "
@@ -370,6 +440,83 @@ def own_words(value: str, request: str) -> bool:
     if not v or value.strip().lower() in _KIND_KEYS:
         return True
     return f" {v} " in f" {_fold(request)} "
+
+
+def wants_sources(args: dict, needs_web: bool = False) -> bool:
+    """« la meilleure pizzeria de Boulogne », « boulangeries les plus réputées de Nantes »: a kind of place asked
+    with a rank (an opinion OpenStreetMap cannot give), or one the router said needs the web. The harness then reads
+    the web first (reviews, guides, sourced) and the map marks the places those pages name. Never for a named place
+    or a list (« où est la tour Eiffel »: the map answers)."""
+    from birds.harness.intents import split_near
+
+    q = " ".join(str((args or {}).get("query") or "").split())
+    if not q or ";" in q:
+        return False
+    cat = category(q)
+    if cat is None and (sp := split_near(q)) is not None:
+        cat = (sp[0], q)
+    if cat is None:
+        return False
+    return _ranked(cat[1]) or _ranked(q) or bool(needs_web)
+
+
+def _ranked(qualifier: str) -> bool:
+    return any(k == "rank" for rx, k in _QUALIFIERS if rx.search(qualifier or ""))
+
+
+def _by_tags(g: geo.Geocoder, kind: str, center: geo.Place, radii: tuple[int, ...]) -> tuple[list[geo.Place], int]:
+    """The places of ``kind`` by their OSM tags around ``center``, widened (1.5, 5, 12 km around a town; the spot
+    radii around a station or a monument) until three are found. A failed tag search keeps what it had: the name
+    search follows. Returns (places, last radius asked)."""
+    filters = OSM_TAGS.get(kind)
+    if not filters or not getattr(g.cfg, "overpass_url", ""):
+        return [], 0
+    steps = TAG_RADII if radii == TOWN_RADII else (radii[0], radii[-1] * 2)
+    out: list[geo.Place] = []
+    last = 0
+    for r in steps:
+        try:
+            got = g.overpass(filters, center, r)
+        except (ToolError, geo.guard.Blocked):
+            break
+        last = r
+        out = got if len(got) >= len(out) else out
+        if len(out) >= 3:
+            break
+    return out, last
+
+
+def _sourced_first(places: list[geo.Place], ctx) -> list[geo.Place]:
+    """Places whose name the web pages read this turn mention (« les meilleures pizzerias de Boulogne » : a guide, a
+    review site) first, marked ``cited``: the map shows what the sources rank, never a rank of Bird's own."""
+    texts = " ".join(t for k, t in (getattr(ctx, "fetched", None) or []) if k == "web")
+    if not texts:
+        return places
+    hay = f" {_fold(texts)} "
+    for p in places:
+        name = _fold(p.name)
+        p.cited = len(name) >= 4 and f" {name} " in hay
+    return sorted(places, key=lambda p: not getattr(p, "cited", False))
+
+
+def _alt(kind: str, town: geo.Place, lang: str) -> dict:
+    """Another town of the same name, as a ready ask in the run's language."""
+    words = {"fr": dict(KIND_WORDS_FR), "en": dict(KIND_WORDS_EN)}[lang]
+    what = words.get(kind, kind)
+    where = town.name if len(town.name) >= 14 or not town.region else f"{town.name} ({town.region})"
+    ask = f"{what} à {town.name}" if lang == "fr" else f"{what} in {town.name}"
+    return {"name": where, "ask": ask[:120]}
+
+
+ALT_LEAD = {"fr": "Vous pensiez à une autre commune ?", "en": "Did you mean another town?"}
+KIND_WORDS_FR = (("pizza", "Pizzerias"), ("restaurant", "Restaurants"), ("bakery", "Boulangeries"),
+                 ("pharmacy", "Pharmacies"), ("supermarket", "Supermarchés"), ("hotel", "Hôtels"),
+                 ("cafe", "Cafés"), ("bar", "Bars"), ("parking", "Parkings"), ("hospital", "Hôpitaux"),
+                 ("bank", "Banques"), ("atm", "Distributeurs"), ("post office", "Bureaux de poste"))  # fmt: skip
+KIND_WORDS_EN = (("pizza", "Pizzerias"), ("restaurant", "Restaurants"), ("bakery", "Bakeries"),
+                 ("pharmacy", "Pharmacies"), ("supermarket", "Supermarkets"), ("hotel", "Hotels"),
+                 ("cafe", "Cafés"), ("bar", "Bars"), ("parking", "Car parks"), ("hospital", "Hospitals"),
+                 ("bank", "Banks"), ("atm", "Cash machines"), ("post office", "Post offices"))  # fmt: skip
 
 
 def find_places(args: dict, ctx) -> str:
@@ -396,6 +543,8 @@ def find_places(args: dict, ctx) -> str:
     center = None
     plan = ""
     qualifier = ""
+    alternatives: list[geo.Place] = []
+    searched_m = 0
     if ";" in query:
         from birds.harness.mapwords import plan_of
 
@@ -423,19 +572,35 @@ def find_places(args: dict, ctx) -> str:
                 # « pharmacie de garde à Lyon 3e » called as query « pharmacy »: the user's « de garde » still holds
                 qualifier = "de garde"
         if near:
-            # « aix »: several towns match; the most important one (a city before villages) is the likely meaning
-            center = _anchor(g.search(near, limit=5, lang=lang), lang, near)
+            # « aix »: several towns match; the most important one (a city before villages) is the likely meaning;
+            # for a kind of place, a town before a wood or a river of the same name, the most populous first
+            hits = g.search(near, limit=5, lang=lang)
+            if cat is not None:
+                center, alternatives = town_anchor(hits, lang, near)
+            else:
+                center = _anchor(hits, lang, near)
             if center is None:
                 ctx.step_info = {"found": 0}
                 return _none(near, lang)
         if center is not None and cat is not None:
             mode = "near"
             radii = _radii(center)
-            want = TYPES.get(query)
-            places = g.search(PHRASES.get(query, query), near=center, limit=20, lang=lang, radii=radii,
-                              keep=(lambda p: (p.kind or "").lower() in want) if want else None)  # fmt: skip
-            # the box's corners reach farther than its radius: nothing past the last radius is « near »
-            places = _distinct([p for p in places if (p.distance_m or 0) <= radii[-1] * 1.2])[:MAX_CARDS]
+            places, tag_radius = _by_tags(g, query, center, radii)
+            if len(places) < 3:  # no tag search for this kind, or too few tagged: the names (Nominatim), as before
+                want = TYPES.get(query)
+                try:
+                    named = g.search(PHRASES.get(query, query), near=center, limit=20, lang=lang, radii=radii,
+                                     keep=(lambda p: (p.kind or "").lower() in want) if want else None)  # fmt: skip
+                except ToolError:
+                    if not places:
+                        raise
+                    named = []
+                # the box's corners reach farther than its radius: nothing past the last radius is « near »
+                named = [p for p in named if (p.distance_m or 0) <= radii[-1] * 1.2]
+                places = sorted(places + named, key=lambda p: p.distance_m or 0)
+            searched_m = max(tag_radius, radii[-1])
+            places = _distinct(places)
+            places = _sourced_first(places, ctx)[:MAX_CARDS]
         elif center is not None:
             mode = "route"
             hits = g.search(query, limit=1, lang=lang)
@@ -461,8 +626,15 @@ def find_places(args: dict, ctx) -> str:
     if not places:
         ctx.step_info = {"found": 0}
         if center is not None and mode == "near":
-            ctx.step_info["searched"] = {"query": query, "near": center.name, "radius_m": _radii(center)[-1]}
-            return _none(query, lang, center.name, _radii(center)[-1])
+            ctx.step_info["searched"] = {"query": query, "near": center.name, "radius_m": searched_m}
+            if alternatives:
+                ctx.step_info["alternatives"] = [_alt(query, a, lang) for a in alternatives]
+                ctx.step_info["alt_lead"] = ALT_LEAD[lang]
+                km = _fmt_dist(searched_m, lang)
+                ctx.step_info["none_text"] = (
+                    f"Aucun lieu de ce type sur OpenStreetMap à moins de {km} de {center.name}." if lang == "fr"
+                    else f"No place of this kind on OpenStreetMap within {km} of {center.name}.")  # fmt: skip
+            return _none(query, lang, center.name, searched_m, alternatives, ranked=_ranked(qualifier))
         return _none(near if near and center is None else query, lang)
     ctx.place_calls += 1
     if mode == "route":
@@ -490,6 +662,15 @@ def find_places(args: dict, ctx) -> str:
     if mode == "route":
         widget["distance_m"] = places[0].distance_m
         widget["directions"] = _directions(places[0], center)
+    if mode == "near":
+        cited = [i for i, p in enumerate(places[:MAX_CARDS]) if getattr(p, "cited", False)]
+        for i in cited:
+            cards[i]["cited"] = True  # named by the web pages read this turn (the answer cites them)
+        if alternatives:
+            # « Vous pensiez à Boulogne-sur-Mer ? »: the other towns of that name, each a ready ask in the run's
+            # language (never the interface's)
+            widget["alternatives"] = [_alt(query, a, lang) for a in alternatives]
+            widget["alt_lead"] = ALT_LEAD[lang]
     if mode == "list":
         widget.update(missing=missing, unchecked=unchecked, not_shown=not_shown, plan=plan)
         fit_list(widget, LIST_BYTES)
@@ -565,6 +746,15 @@ def find_places(args: dict, ctx) -> str:
         )
     if mode == "list" and plan:
         lines.append(_plan_text(widget, lang))
+    if mode == "near" and widget.get("alternatives"):
+        names = ", ".join(a["name"] for a in widget["alternatives"])
+        lines.append(f"Autre(s) commune(s) de ce nom : {names}. Dis en une phrase que tu as cherché à {center.name} "
+                     f"et propose l'autre." if lang == "fr" else f"Other town(s) of that name: {names}. Say in one "
+                     f"sentence that you searched in {center.name} and offer the other.")  # fmt: skip
+    cited_names = [p.name for p in places[:MAX_CARDS] if getattr(p, "cited", False)]
+    if cited_names:
+        lines.append(("Nommés par les pages web lues (cite leur source [n]) : " if lang == "fr"
+                      else "Named by the web pages read (cite their source [n]): ") + " ; ".join(cited_names))  # fmt: skip
     if qualifier and (note := _qualifier_note(qualifier, lang)):
         lines.append(note)
         ctx.step_info["caveat"] = note

@@ -489,6 +489,9 @@ _DEMO_OFFER_EN = (
 
 _DEMO_MARKERS = {
     # test scenarios answer only to an explicit phrase: "Corrige les erreurs de ce texte" is a real request
+    # a data source down (harness/toolerrors.py): the calm card and « Réessayer », on the words after the phrase
+    "tooldown": ("/demo source indisponible", "simule une source indisponible", "/demo source down",
+                 "simulate a source outage"),
     "xss": ("test xss", "/demo xss", "injection html", "html injection"),
     "error": (
         "simule une erreur", "simule une panne", "simuler une erreur", "simulate an error", "simulate a failure",
@@ -1384,8 +1387,11 @@ class _DemoRun:
 
         intent = self.followup or next(i for i in intents.detect(self._last()) if i.args)
         widgets, urls, _ = self._widget_step("find_places", intent.args)
-        w = widgets[0] if widgets else None
+        w = next((x for x in widgets if x.get("type") == "places"), None)  # not the « other towns » card
         osm = self.t("OpenStreetMap — carte", "OpenStreetMap — map")
+        if not w and any(x.get("type") == "place_alts" for x in widgets):
+            alts = [x for x in widgets if x.get("type") == "place_alts"]
+            return self.finish(alts[0].get("text") or "", widgets=alts)
         if not w and intent.args.get("near"):
             what, near = intent.args.get("query") or "", intent.args["near"]
             return self.finish(
@@ -2105,6 +2111,37 @@ class _DemoRun:
             '`<b>code</b>` · **gras"onmouseover="window.__pwned=4** [1]',
             sources=[{"n": 1, "title": "<b>titre</b>", "url": "javascript:alert(2)"}],
         )
+
+    def scenario_tooldown(self) -> None:
+        """« /demo source indisponible : météo à Lyon demain »: the weather service does not answer (a simulated
+        timeout, said so by the phrase); the step, the answer and the card are the live harness's own words
+        (toolerrors.describe, widgets.unavailable_card), and « Réessayer » sends « météo à Lyon demain » again."""
+        from types import SimpleNamespace
+
+        from birds.harness import toolerrors
+
+        from .widgets import unavailable_card
+
+        words = re.sub(r"(?i)^.*?(?:source indisponible|source down|source outage)\s*[:,-]?\s*", "", self._last()).strip()
+        words = words or self.t("météo à Lyon demain", "weather in Lyon tomorrow")
+        d = toolerrors.describe("get_weather", "error", "the service took too long to answer", self.lang)
+        index = self.steps
+        self.steps += 1
+        args = {"place": "Lyon", "day": self.t("demain", "tomorrow")}
+        self.ctx.emit(step_event(index, "get_weather", args, "running", info={"auto": True}))
+        self.pause(0.8)
+        info = {"auto": True, "code": "tool_" + d["code"], "summary": d["summary"], "retry": d["retry"]}
+        self.ctx.emit(step_event(index, "get_weather", args, "error", d["summary"], 0.8, info=info,
+                                 code=info["code"]))  # fmt: skip
+        step = SimpleNamespace(tool="get_weather", error="the service took too long to answer", info=info)
+        card = unavailable_card([step], words, set(), self.lang)
+        self.finish(
+            self.t("Je n'ai pas pu obtenir la prévision : le service météo n'a pas répondu à temps. Je préfère ne "
+                   "rien avancer de mémoire ; réessayez dans un instant.",
+                   "I could not get the forecast: the weather service did not answer in time. I would rather not "
+                   "guess from memory; try again in a moment."),
+            widgets=[card] if card else [],
+        )  # fmt: skip
 
     def scenario_error(self) -> None:
         from birds.harness import intents
@@ -3331,6 +3368,8 @@ class HarnessBackend:
             code = info.get("code")
             if code in _SEARCH_CODES:
                 summary = _t(lang, *_SEARCH_CODES[code]) + (f" ({info.get('label')})" if info.get("label") else "")
+            elif str(code or "").startswith("tool_") and info.get("summary"):
+                summary = str(info["summary"])[:300]  # a provider's failure in calm words (harness/toolerrors.py)
         elif step.tool == "make_chart":
             status = "done"
             summary = chart_summary(lang, info.get("values", 0), info.get("series", 0))

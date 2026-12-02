@@ -197,6 +197,7 @@ class Settings:
     company_url: str | None = None
     fx_url: str | None = None
     met_url: str | None = None
+    overpass_url: str | None = None
     holiday_url: str = "https://calendrier.api.gouv.fr/jours-feries/{zone}/{year}.json"
     holiday_zone: str = "metropole"
     tile_url: str | None = None  # default https://tile.openstreetmap.org/{z}/{x}/{y}.png
@@ -366,6 +367,7 @@ class Settings:
             company_url=get("BIRD_COMPANY_URL"),
             fx_url=get("BIRD_FX_URL"),
             met_url=get("BIRD_MET_URL"),
+            overpass_url=get("BIRD_OVERPASS_URL"),
             holiday_zone=(get("BIRD_HOLIDAY_ZONE") or "metropole").lower(),
             tile_url=get("BIRD_TILE_URL"),
             tile_layer="ign" if (get("BIRD_TILE_LAYER") or "").lower() == "ign" else "osm",

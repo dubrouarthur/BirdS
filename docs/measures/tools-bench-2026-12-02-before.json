@@ -1,0 +1,284 @@
+{
+ "args": {
+  "n": 20,
+  "ok": 13,
+  "misses": [
+   {
+    "tool": "convert_currency",
+    "text": "combien font 1 200 $ en euros ?",
+    "ok": false,
+    "got": null
+   },
+   {
+    "tool": "convert_currency",
+    "text": "convertis £50 en euros",
+    "ok": false,
+    "got": null
+   },
+   {
+    "tool": "convert_currency",
+    "text": "1,5k USD en euros",
+    "ok": false,
+    "got": null
+   },
+   {
+    "tool": "convert_currency",
+    "text": "1.200,50 dollars en euros",
+    "ok": false,
+    "got": null
+   },
+   {
+    "tool": "convert_currency",
+    "text": "500 yens ça fait combien en euros ?",
+    "ok": false,
+    "got": {
+     "amount": 500,
+     "from": "YEN",
+     "to": "EUR"
+    }
+   },
+   {
+    "tool": "convert_currency",
+    "text": "100 euros en yens japonais",
+    "ok": false,
+    "got": null
+   },
+   {
+    "tool": "convert_currency",
+    "text": "100 XYZ en euros",
+    "ok": false,
+    "got": {
+     "amount": 100,
+     "from": "XYZ",
+     "to": "EUR"
+    }
+   }
+  ]
+ },
+ "multi": {
+  "n": 8,
+  "ok": 0,
+  "made_modules": 8,
+  "wanted_modules": 16,
+  "misses": [
+   {
+    "text": "météo à Lyon demain et les jours fériés de mai 2027",
+    "want": [
+     "get_weather",
+     "work_calendar"
+    ],
+    "made": [
+     "get_weather"
+    ],
+    "ok": false
+   },
+   {
+    "text": "quel temps à Nantes jeudi, et convertis 200 dollars en euros",
+    "want": [
+     "get_weather",
+     "convert_currency"
+    ],
+    "made": [
+     "get_weather"
+    ],
+    "ok": false
+   },
+   {
+    "text": "météo à Paris demain et trajet Paris-Lyon en voiture",
+    "want": [
+     "get_weather",
+     "route_travel"
+    ],
+    "made": [
+     "get_weather"
+    ],
+    "ok": false
+   },
+   {
+    "text": "code postal de Roubaix et la météo à Roubaix demain",
+    "want": [
+     "find_commune",
+     "get_weather"
+    ],
+    "made": [
+     "find_commune"
+    ],
+    "ok": false
+   },
+   {
+    "text": "c'est quoi Airbus et qui dirige Michelin ?",
+    "want": [
+     "lookup_entity",
+     "find_company"
+    ],
+    "made": [
+     "lookup_entity"
+    ],
+    "ok": false
+   },
+   {
+    "text": "il fait beau à Brest ce week-end ? et l'eau du robinet de Brest est potable ?",
+    "want": [
+     "get_weather",
+     "water_quality"
+    ],
+    "made": [
+     "get_weather"
+    ],
+    "ok": false
+   },
+   {
+    "text": "what's the weather in Lyon tomorrow and convert 50 pounds to euros",
+    "want": [
+     "get_weather",
+     "convert_currency"
+    ],
+    "made": [
+     "get_weather"
+    ],
+    "ok": false
+   },
+   {
+    "text": "jours fériés de mai 2027 en Allemagne et 100 euros en francs suisses",
+    "want": [
+     "work_calendar",
+     "convert_currency"
+    ],
+    "made": [
+     "work_calendar"
+    ],
+    "ok": false
+   }
+  ]
+ },
+ "places": {
+  "n": 6,
+  "ok": 0,
+  "misses": [
+   {
+    "case": "ranked",
+    "ok": false,
+    "town": "Bois de Boulogne",
+    "places": 0,
+    "alternatives": [],
+    "error": ""
+   },
+   {
+    "case": "as-the-model-wrote-it",
+    "ok": false,
+    "town": "",
+    "places": 0,
+    "alternatives": [],
+    "error": ""
+   },
+   {
+    "case": "plain",
+    "ok": false,
+    "town": "Bois de Boulogne",
+    "places": 0,
+    "alternatives": [],
+    "error": ""
+   },
+   {
+    "case": "english",
+    "ok": false,
+    "town": "Bois de Boulogne",
+    "places": 0,
+    "alternatives": [],
+    "error": ""
+   },
+   {
+    "case": "tags-down",
+    "ok": false,
+    "town": "Bois de Boulogne",
+    "places": 0,
+    "alternatives": [],
+    "error": ""
+   },
+   {
+    "case": "nothing-tagged",
+    "ok": false,
+    "town": "Bois de Boulogne",
+    "places": 0,
+    "alternatives": [],
+    "error": ""
+   }
+  ],
+  "rows": [
+   {
+    "case": "ranked",
+    "ok": false,
+    "town": "Bois de Boulogne",
+    "places": 0,
+    "alternatives": [],
+    "error": ""
+   },
+   {
+    "case": "as-the-model-wrote-it",
+    "ok": false,
+    "town": "",
+    "places": 0,
+    "alternatives": [],
+    "error": ""
+   },
+   {
+    "case": "plain",
+    "ok": false,
+    "town": "Bois de Boulogne",
+    "places": 0,
+    "alternatives": [],
+    "error": ""
+   },
+   {
+    "case": "english",
+    "ok": false,
+    "town": "Bois de Boulogne",
+    "places": 0,
+    "alternatives": [],
+    "error": ""
+   },
+   {
+    "case": "tags-down",
+    "ok": false,
+    "town": "Bois de Boulogne",
+    "places": 0,
+    "alternatives": [],
+    "error": ""
+   },
+   {
+    "case": "nothing-tagged",
+    "ok": false,
+    "town": "Bois de Boulogne",
+    "places": 0,
+    "alternatives": [],
+    "error": ""
+   }
+  ]
+ },
+ "ranked": {
+  "ok": false,
+  "tools": [
+   "find_places"
+  ],
+  "cited": [],
+  "places": 0
+ },
+ "faults_fr": {
+  "cases": 150,
+  "failures": 129,
+  "crash": 2,
+  "raw_shown": 123,
+  "grounded": 19,
+  "coded": 0,
+  "cards": 0
+ },
+ "faults_en": {
+  "cases": 150,
+  "failures": 129,
+  "crash": 2,
+  "raw_shown": 123,
+  "grounded": 19,
+  "coded": 0,
+  "cards": 0
+ }
+}

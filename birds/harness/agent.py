@@ -604,6 +604,22 @@ def _made_file(run, ctx: Context) -> bool:
     )  # a chart is shown in the chat, it is not a file
 
 
+def _calm_failure(name: str, outcome: str, error, lang: str, step) -> str:
+    """A provider failure of a data tool (timeout, 429, 5xx, garbage), in calm words: the step carries its code and
+    sentence (the UI shows that, never the transport's text), the model reads what to say and that nothing may be made
+    up (birds/harness/toolerrors.py). '' when the failure is not a provider's (an argument to fix, a policy refusal):
+    the tool's own message stays."""
+    from birds.harness import toolerrors
+
+    d = toolerrors.describe(name, outcome, str(error), lang)
+    if d is None:
+        return ""
+    if step.decision == "blocked":
+        step.decision = "allow"  # a name that does not resolve or an HTML page is an outage, not a security refusal
+    step.info = {**(step.info or {}), "code": "tool_" + d["code"], "summary": d["summary"], "retry": d["retry"]}
+    return d["model"]
+
+
 def _check_untrusted_url(url: object, ctx: Context) -> None:
     """After a page or a file held an injection, read_page may only open a URL the user gave, a search result or a
     page already read. read_page itself applies the same rule as soon as the run holds any external content
@@ -1127,11 +1143,19 @@ class Agent:
             if not opendata_intents.usable(prefill, cfg):  # markets: shares need the licensed feed's key
                 routed.add(prefill.tool)
                 prefill = None
+            # a second module the ROUTER decided with its arguments (« météo à Lyon demain et les jours fériés de
+            # mai »): made too, after the first, on the same path; never from the parsers alone (the model decides)
+            second = next((i for i in found if i.args and prefill and i.tool != prefill.tool), None) if plan.active else None
+            if second is not None and (not opendata_intents.usable(second, cfg) or second.tool not in self._allowed()):
+                second = None
             # « météo aujourd'hui », « taux du jour »: words that usually call for the web, but the tool has the answer
             own_answer = prefill and prefill.tool in ("convert_currency", "get_weather")
             # --- open data: the card answers by itself; a statistics chart is drawn once (no second make_chart)
             own_answer = own_answer or opendata_intents.own(prefill)
             routed |= opendata_intents.withdraw(prefill)
+            if second is not None:
+                own_answer = own_answer and (second.tool in ("convert_currency", "get_weather") or opendata_intents.own(second))
+                routed |= opendata_intents.withdraw(second)
             # --- end open data
             if prefill and not prefill.keep_web and (own_answer or not _NEEDS_WEB.search(req)):
                 routed |= {"web_search", "read_page"}
@@ -1229,11 +1253,25 @@ class Agent:
                 # "prefill": the harness makes the call the parser is sure of, before the first generation, on the
                 # same path as a model call (validation, gate, injection scan); the step is tagged auto for the UI
                 call = {"name": prefill.tool, "arguments": dict(prefill.args)}
+                calls = [call]
+                if second is not None and prefill.tool != "web_search":
+                    calls.append({"name": second.tool, "arguments": dict(second.args)})
+                # « la meilleure pizzeria de Boulogne »: a rank is an opinion OpenStreetMap cannot give; the web is
+                # read first (reviews, guides: cited [n]) and the map marks the places those pages name. Decided by
+                # the router's needs_web on a kind of place, with the rank words as the guard (places.wants_sources)
+                if prefill.tool == "find_places" and "web_search" in self._allowed() and ctx.search is not None:
+                    from birds.harness.tools.places import wants_sources
+
+                    if wants_sources(prefill.args, bool(plan.active and plan.decision.needs_web)):
+                        calls.insert(0, {"name": "web_search", "arguments": {"query": " ".join(req.split())[:200]}})
+                        routed -= {"web_search", "read_page"}
                 messages.append(
-                    {"role": "assistant", "content": "", "tool_calls": [{"type": "function", "function": dict(call)}]}
-                )
-                seen.add(repair.canonical(call["name"], call["arguments"]))
-                queue, gen, auto_calls = [call], 1, 1
+                    {"role": "assistant", "content": "",
+                     "tool_calls": [{"type": "function", "function": dict(c)} for c in calls]}
+                )  # fmt: skip
+                for c in calls:
+                    seen.add(repair.canonical(c["name"], c["arguments"]))
+                queue, gen, auto_calls = calls, 1, len(calls)
         # every word the user wrote in this conversation: draft_email keeps an address only if it is in there
         ctx.said = "\n".join(str(m.get("content")) for m in messages if m.get("role") == "user" and m.get("content"))
         lvl = reflex.LEVELS.get(choice.level) if choice is not None else None
@@ -1594,7 +1632,7 @@ class Agent:
                                           pre_notes=fixes)  # fmt: skip
                 forced = None
                 if auto_calls:
-                    step.info["auto"], auto_calls = True, 0
+                    step.info["auto"], auto_calls = True, auto_calls - 1  # each prefilled call (up to two)
                 if step.decision == "pause":
                     paused = True
                     break
@@ -1815,6 +1853,7 @@ class Agent:
                         str(e),
                         f"Error: blocked by the security policy ({e}).",
                     )
+                    result = _calm_failure(name, "blocked", e, run.lang, step) or result
                 except guard.ToolError as e:
                     step.error, result = str(e), f"Error: {e}"
                     if name == "read_file" and "not found" in str(e):
@@ -1823,11 +1862,14 @@ class Agent:
                         names = repair.workspace_files(ctx.workspace)[:8]
                         if names:
                             result += " Files in the workspace: " + ", ".join(f'"{n}"' for n in names) + "."
+                    result = _calm_failure(name, "error", e, run.lang, step) or result
                 except Exception as e:  # a tool bug must never crash the run, nor leak a stack trace to the model
                     step.error = f"{type(e).__name__}: {guard.redact(str(e))[:200]}"
                     result = f"Error: the tool failed ({type(e).__name__})."
+                    result = _calm_failure(name, "crash", step.error, run.lang, step) or result
         if ctx.step_info:
-            step.info, ctx.step_info = dict(ctx.step_info), None
+            # a calm failure's code and sentence (_calm_failure) win over what the tool noted before it failed
+            step.info, ctx.step_info = {**dict(ctx.step_info), **(step.info or {})}, None
             if isinstance(step.info.get("chart"), str):
                 # the chart this step drew (public statistics...): kept on the step (not a field: never serialized)
                 # so a front end can show it even if the model then fails

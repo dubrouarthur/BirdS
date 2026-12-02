@@ -134,7 +134,9 @@ def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: st
             if msg.startswith("HTTP 404"):
                 raise ToolError("HTTP 404") from None
             # a reset connection or a 5xx: one more try, then a calm failure
-            if attempt == 0 and retry and ("could not be reached" in msg or re.match(r"HTTP 5\d\d", msg)):
+            # (not after a timeout: it already spent the latency budget of the answer)
+            if attempt == 0 and retry and (("could not be reached" in msg and "Timeout" not in msg)
+                                           or re.match(r"HTTP 5\d\d", msg)):
                 continue
             if m:
                 e.status, e.retry_after = int(m.group(1)), wait

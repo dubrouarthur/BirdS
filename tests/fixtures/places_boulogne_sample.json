@@ -1,0 +1,25 @@
+{
+  "_note": "HAND-BUILT SAMPLE, NOT A RECORDING. Shaped like Nominatim jsonv2 and Overpass JSON answers (published schemas) to reproduce the production failure « ou est la meilleure pizzeria de Boulogne » (02/12/2026): the sandbox cannot reach either service. Names, positions and tags are illustrative; never shown as real results.",
+  "nominatim_boulogne": [
+    {"lat": "48.8625", "lon": "2.2485", "name": "Bois de Boulogne", "type": "wood", "category": "natural", "importance": 0.64,
+     "osm_type": "relation", "osm_id": 1, "address": {"city": "Paris", "state": "Île-de-France", "country": "France", "country_code": "fr"}, "extratags": {}},
+    {"lat": "50.7259", "lon": "1.6136", "name": "Boulogne-sur-Mer", "type": "town", "category": "place", "importance": 0.61,
+     "osm_type": "relation", "osm_id": 2, "address": {"state": "Hauts-de-France", "country": "France", "country_code": "fr"}, "extratags": {"population": "40600"}},
+    {"lat": "48.8353", "lon": "2.2410", "name": "Boulogne-Billancourt", "type": "city", "category": "place", "importance": 0.58,
+     "osm_type": "relation", "osm_id": 3, "address": {"state": "Île-de-France", "country": "France", "country_code": "fr"}, "extratags": {"population": "121300"}}
+  ],
+  "nominatim_pizzeria_in_box": [],
+  "overpass_pizza_1500": {
+    "version": 0.6,
+    "elements": [
+      {"type": "node", "id": 101, "lat": 48.8361, "lon": 2.2402, "tags": {"amenity": "restaurant", "name": "Il Forno Exemple", "cuisine": "pizza;italian", "addr:housenumber": "12", "addr:street": "rue Exemple", "addr:postcode": "92100", "addr:city": "Boulogne-Billancourt", "opening_hours": "Tu-Su 12:00-14:30,19:00-22:30"}},
+      {"type": "node", "id": 102, "lat": 48.8340, "lon": 2.2431, "tags": {"amenity": "fast_food", "name": "Pizza Exemple", "cuisine": "pizza"}},
+      {"type": "way", "id": 103, "center": {"lat": 48.8372, "lon": 2.2380}, "tags": {"amenity": "restaurant", "name": "Trattoria Exemple", "cuisine": "italian;pizza"}},
+      {"type": "node", "id": 104, "lat": 48.8330, "lon": 2.2450, "tags": {"amenity": "restaurant", "name": "Napoli Exemple", "cuisine": "pizza"}}
+    ]
+  },
+  "search_results": [
+    {"title": "Les meilleures pizzerias de Boulogne-Billancourt (guide exemple)", "url": "https://guide.example/boulogne-pizza",
+     "snippet": "Notre sélection : Il Forno Exemple, une pâte au levain ; Napoli Exemple pour la napolitaine."}
+  ]
+}

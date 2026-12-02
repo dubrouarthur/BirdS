@@ -249,6 +249,8 @@ def fetch(ctx, url: str) -> tuple[str, str, bytes]:
                     raise
             ctx.bytes_fetched += len(body)
             return final, ctype, body[: cfg.max_bytes]
+    except httpx.HTTPError as e:  # a timeout or a reset before any byte: a calm failure, never a crash of the tool
+        raise ToolError(f"the page could not be reached ({type(e).__name__})") from e
     finally:
         deadline.cancel()
 

@@ -431,6 +431,17 @@ def decision_schema(names: set[str] | None = None, canvas: bool = False) -> dict
 # ---------------------------------------------------------------- validation of what the model wrote
 
 _CODE = re.compile(r"^[A-Za-z]{3}$")
+# the country or the colour a model adds to a currency's name: « yen japonais », « dollars américains »
+_CUR_EXTRA = re.compile(r"\s+(?:japonais|japanese|am[ée]ricains?|us|des [ée]tats-unis|britanniques?|british|"
+                        r"europ[ée]ens?|european|chinois|chinese)$", re.I)  # fmt: skip
+_MONEY_MARK = re.compile(r"[€$£¥]|\b(?:[A-Z]{3}|euros?|dollars?|livres?|pounds?|yens?|francs?)\b", re.I)
+
+
+def _amount(v: str) -> float | None:
+    """A written amount with its currency mark or a thousands / decimal separator, as a number (``None``: not one)."""
+    from birds.harness import intents
+
+    return intents.parse_amount(_MONEY_MARK.sub(" ", v).strip())
 _BAD_CHARS = re.compile(r"[\[\]{}<>|\\\n\r\t\"]")
 
 
@@ -467,9 +478,11 @@ def check_args(name: str, args) -> tuple[dict | None, str]:
         if a.type == "num":
             if isinstance(v, str):
                 try:
-                    v = float(v.replace(" ", "").replace(" ", "").replace(",", "."))
+                    v = float(v.replace(" ", "").replace(" ", "").replace(",", "."))
                 except ValueError:
-                    return None, f"{k} is not a number"
+                    v = _amount(v)  # « 1 200 $ », « £50 », « 1,5k », « 1.200,50 »: what a small model copies
+                    if v is None:
+                        return None, f"{k} is not a number"
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not (0 < v < 1e13):
                 return None, f"{k} is not a positive number"
             out[k] = int(v) if float(v).is_integer() else float(v)
@@ -496,15 +509,14 @@ def check_args(name: str, args) -> tuple[dict | None, str]:
                 return None, f"{k} is not a short string"
             out[k] = c
     if name == "convert_currency":
-        for k in ("from", "to"):
-            if not _CODE.match(out[k]):
-                from birds.harness import intents
+        from birds.harness import intents
 
-                code = intents.currency_code(out[k])
-                if not code:
-                    return None, f"{k} is not a currency"
-                out[k] = code
-            out[k] = out[k].upper()
+        for k in ("from", "to"):
+            # always through the table: « yen » is three letters but not an ISO code (JPY), « XYZ » is no currency
+            code = intents.currency_code(out[k]) or intents.currency_code(_CUR_EXTRA.sub("", out[k]))
+            if not code:
+                return None, f"{k} is not a currency"
+            out[k] = code
         if out["from"] == out["to"]:
             return None, "same currency"
     return out, ""

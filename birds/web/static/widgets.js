@@ -23,6 +23,7 @@ import { ROUTE_RENDER, routeText, useRouteMap } from "./route.js"; // road route
 import { IDENT_RENDER, identifierText } from "./identifier.js"; // identifiers: the verification card
 import { WATER_RENDER, waterText } from "./water.js"; // tap water: the sanitary-check card
 import { BRIEF_RENDER, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
+import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
 
 const OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright";
 const MAP_SRC =
@@ -826,6 +827,21 @@ function renderPlaces(w, turn) {
       ? `https://www.openstreetmap.org/?mlat=${center.lat}&mlon=${center.lon}#map=16/${center.lat}/${center.lon}`
       : first.osm || "",
   );
+  // « Vous pensiez à Boulogne-sur-Mer ? »: other towns of the name asked, each a ready ask in the conversation's
+  // language (written by the server, places.py)
+  const alts = (w.alternatives || []).filter((a) => a && a.ask);
+  const others =
+    alts.length > 0 &&
+    h(
+      "p",
+      { class: "place-route place-alts" },
+      w.alt_lead && h("span", { text: String(w.alt_lead) }),
+      alts.map((a) =>
+        button("btn-outline btn-small", "search", String(a.name || a.ask), () =>
+          document.dispatchEvent(new CustomEvent("bird:ask", { detail: String(a.ask) })),
+        ),
+      ),
+    );
   const route =
     w.mode === "route" &&
     h(
@@ -916,6 +932,7 @@ function renderPlaces(w, turn) {
     ),
     frame,
     route,
+    others,
     planBlock(w, prefix),
     missingLine(w),
     h("div", { class: "place-sheet" }, list, more),
@@ -928,7 +945,9 @@ function renderPlaces(w, turn) {
           ? "Base Adresse Nationale"
           : w.provider === "photon"
             ? "Photon"
-            : "Nominatim",
+            : w.provider === "overpass"
+              ? "Overpass API"
+              : "Nominatim",
       ),
       w.mode === "near" &&
         h("span", { class: "muted", text: ` — ${t("places.incomplete")}` }),
@@ -2322,6 +2341,7 @@ const RENDER = {
   ...IDENT_RENDER, // identifiers (identifier.js)
   ...WATER_RENDER, // tap water (water.js)
   ...BRIEF_RENDER, // the morning brief (brief.js)
+  ...TOOLDOWN_RENDER, // a data source down (tooldown.js)
 };
 useBriefIcons(wxIcon); // the morning brief draws the weather card's own glyphs
 useMapFrame(mapFrame); // open data: the commune card's map is the same frame as the others
@@ -2397,6 +2417,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(identifierText(w, markdown)); // identifiers (identifier.js)
     } else if (w.type === "water") {
       out.push(waterText(w, markdown)); // tap water (water.js)
+    } else if (w.type === "unavailable" || w.type === "place_alts") {
+      out.push(unavailableText(w)); // a data source down (tooldown.js)
     } else if (w.type === "route") {
       out.push(routeText(w, markdown)); // road routes (route.js)
     } else out.push(opendataText(w, markdown)); // open data ("" for other types)
