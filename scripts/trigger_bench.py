@@ -35,6 +35,7 @@ import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
 import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
 import bench_route  # noqa: E402  (road routes: travel time and distance, IGN Géoplateforme)
+import bench_water  # noqa: E402  (tap water of a French commune: the health agencies' checks)
 
 CHART_YES = [
     "fais un graphique des ventes : janvier 120, février 135, mars 160",
@@ -1433,6 +1434,18 @@ if __name__ == "__main__":
             [q for q in opendata_cross_no() + bench_opendata.OPENDATA_NO + bench_finance.FINANCE_NO
              if q not in bench_route.OTHER_FAMILIES_YES],
             bench_route.touched,
+        ),
+        # tap water (scripts/bench_water.py): a commune's latest sanitary check
+        ("water", bench_water.WATER_YES, bench_water.WATER_NO, bench_water.started, bench_water.touched),
+        # every "no" of the other families, and their open-data, route and identifier asks: no water card
+        (
+            "water_cross",
+            [],
+            [q for q in opendata_cross_no() + bench_opendata.OPENDATA_NO + bench_finance.FINANCE_NO
+             + bench_route.ROUTE_NO + bench_identifier.IDENT_NO + [x[0] for x in bench_opendata.OPENDATA_YES]
+             + [x[0] for x in bench_route.ROUTE_YES] + [x[0] for x in bench_identifier.IDENT_YES]
+             if q not in bench_water.OTHER_FAMILIES_YES],
+            bench_water.touched,
         ),
     ):
         ok, n = bench(*args)

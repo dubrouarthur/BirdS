@@ -1,0 +1,194 @@
+/* Tap-water card (water.js): the official verdict in words with an icon, colour only supports it. Theme tokens only
+   (--eco / --warn / --danger pairs hold 4.5:1 on their soft backgrounds in light and dark); 1px hairlines, tabular
+   figures, plain 12px micro-labels, no nested card and no shadow. */
+.widget-water .wq-head {
+  display: grid;
+  gap: 2px;
+}
+.wq-commune {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.wq-meta,
+.wq-more,
+.wq-year {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.wq-verdict {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.wq-verdict.is-ok {
+  background: var(--eco-soft);
+  color: var(--eco);
+}
+.wq-verdict.is-refs {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+  color: var(--warn-ink);
+}
+.wq-verdict.is-bad {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  color: var(--danger-ink);
+}
+.wq-verdict-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.wq-verdict-icon .icon {
+  inline-size: 18px;
+  block-size: 18px;
+}
+.wq-verdict-main {
+  margin: 0;
+  font-weight: 650;
+  font-size: 1.06rem;
+}
+.wq-verdict-sub {
+  margin: 2px 0 0;
+  font-size: 0.88rem;
+}
+.wq-label {
+  margin: 0;
+  font: inherit;
+  font-size: 0.75rem;
+  letter-spacing: 0.01em;
+}
+.wq-conclusion {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+.wq-conclusion blockquote {
+  margin: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--line-strong);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+.wq-block {
+  display: grid;
+  gap: 6px;
+}
+.wq-params {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-block-start: 1px solid var(--line);
+}
+.wq-param {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name value" "bound bound" "gauge gauge";
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 8px 0;
+  border-block-end: 1px solid var(--line);
+  font-size: 0.92rem;
+}
+.wq-param-name {
+  grid-area: name;
+  min-inline-size: 0;
+}
+.wq-param-value {
+  grid-area: value;
+  font-weight: 600;
+  text-align: end;
+  white-space: nowrap;
+}
+.wq-param-bound {
+  grid-area: bound;
+  font-size: 0.8rem;
+}
+.wq-gauge {
+  grid-area: gauge;
+  display: block;
+  block-size: 4px;
+  margin-block-start: 4px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.wq-gauge-fill {
+  display: block;
+  block-size: 100%;
+  inline-size: 0;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.wq-gauge.is-over .wq-gauge-fill {
+  background: var(--danger-ink);
+}
+.wq-ticks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 3px;
+}
+.wq-tick {
+  inline-size: 8px;
+  block-size: 16px;
+  border-radius: 2px;
+  background: var(--eco);
+  opacity: 0.75;
+}
+.wq-tick.is-refs {
+  background: var(--warn-ink);
+}
+.wq-tick.is-bad {
+  block-size: 22px; /* taller as well as red: the shape says it without colour */
+  background: var(--danger-ink);
+  opacity: 1;
+}
+.wq-tick.is-unknown {
+  background: var(--line-strong);
+}
+.wq-rest > summary {
+  padding: 8px 0 2px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.wq-rest > summary::before {
+  content: "+ ";
+}
+.wq-rest[open] > summary::before {
+  content: "− ";
+}
+.wq-rest > summary:hover {
+  color: var(--ink);
+}
+.wq-rest > .wq-params {
+  border-block-start: 0;
+}
+.wq-facts dd {
+  overflow-wrap: anywhere;
+}
+.wq-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+@media (max-width: 480px) {
+  .wq-param-value {
+    white-space: normal;
+  }
+}

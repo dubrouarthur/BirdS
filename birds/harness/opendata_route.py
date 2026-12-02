@@ -106,6 +106,12 @@ def ground(call, text: str, context: str) -> str:
         from birds.harness.identifier_intents import grounded
 
         return "" if grounded(str(a.get("value", "")), src) else "identifier not in the user's words"
+    if call.tool == "water_quality":
+        from birds.harness.water_intents import commune_in
+
+        c = str(a.get("commune", ""))
+        # « eau potable à st malo » → « Saint-Malo »: the name the user wrote, or the one the parser reads there
+        return "" if _grounded(c, src) or fold_eq(c, commune_in(src)) else "commune not in the user's words"
     if call.tool == "route_travel":
         for k in ("from", "to"):
             if not _grounded(str(a.get(k, "")), src):
@@ -116,6 +122,12 @@ def ground(call, text: str, context: str) -> str:
             return "mode not in the user's words"
         return ""
     return ""
+
+
+def fold_eq(a: str, b: str) -> bool:
+    from birds.harness.router import fold
+
+    return bool(a and b) and fold(a) == fold(b)
 
 
 def _curve_prints(expr: str) -> list[tuple] | None:
@@ -325,6 +337,10 @@ def veto_reason(call, text: str) -> str:
         from birds.harness.identifier_intents import veto
 
         return veto(t)
+    if call.tool == "water_quality":
+        from birds.harness.water_intents import veto as water_veto
+
+        return water_veto(t)
     if O.own_data(call.tool, t):
         return "open data false trigger (own data)"  # even when a parser fires: the card would stand in for it
     fires = any(i.tool == call.tool and i.args for i in O.detect(t))

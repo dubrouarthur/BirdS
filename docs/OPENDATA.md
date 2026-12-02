@@ -1,4 +1,4 @@
-# Données ouvertes : douze sources publiques, six fiches
+# Données ouvertes : treize sources publiques, sept fiches
 
 Bird répond avec la donnée officielle elle-même, sourcée et sous licence, dans une fiche conçue pour elle : jours
 fériés et jours ouvrés, fiche Wikipédia, séries statistiques officielles en graphique, appels d'offres publics,
@@ -17,6 +17,7 @@ réseau.
 | **Appels d'offres** | `find_tenders` | « appels d'offres nettoyage de locaux dans le Nord » | BOAMP (DILA, Opendatasoft v2.1) | Licence Ouverte 2.0 |
 | **Publications** | `find_papers` | « articles les plus cités sur le deep learning », « vérifie ce DOI 10.1038/nature14539 » | OpenAlex (recherche), Crossref (DOI) | CC0 ; métadonnées libres Crossref |
 | **Commune / adresse** | `find_commune` | « code postal de Roubaix », « normalise l'adresse 8 bd du port 95000 cergy » | geo.api.gouv.fr ; Base Adresse Nationale (Géoplateforme IGN) | Licence Ouverte 2.0 |
+| **Eau du robinet** : dernier contrôle sanitaire, verdict officiel, résultats clés et limites, 12 mois de prélèvements, réseau | `water_quality` (famille `water`) | « l'eau du robinet est-elle potable à Lille ? », « nitrates dans l'eau de Quimper », « tap water quality in Lyon » | Hub'Eau, qualité de l'eau potable (contrôle sanitaire des ARS, ministère de la Santé) ; geo.api.gouv.fr | Licence Ouverte 2.0 |
 
 Chaque fiche : clair et sombre, 360 px et bureau, structure accessible (titres, `dl`, tableaux avec en-têtes, listes
 ordonnées, textes alternatifs, contrastes du thème), ligne « Données : source · licence » avec les deux liens, et
@@ -71,7 +72,8 @@ attendu de la famille `charts`.
 | --- | --- |
 | Légifrance (API PISTE), Insee Sirene, France Travail, API Entreprise | clé ou compte obligatoire (PISTE / habilitation) |
 | recherche-entreprises.api.gouv.fr, taux BCE | déjà intégrées (fiche entreprise, conversion de devises) |
-| Hub'Eau, Open-Meteo qualité de l'air, data.gouv.fr (catalogue) | sans clé et ouvertes : prochain lot (fiche dédiée à concevoir d'abord) ; Open-Meteo interdit l'usage commercial sans abonnement |
+| Hub'Eau hydrométrie (hauteurs des rivières), data.gouv.fr (catalogue) | sans clé et ouvertes : prochain lot (Hub'Eau eau potable : fait, voir plus bas) |
+| Qualité de l'air : Open-Meteo, Atmo France, OpenAQ | Open-Meteo interdit l'usage commercial sans abonnement ; l'API Atmo France et OpenAQ v3 demandent un compte ou une clé ; les fichiers LCSQA de data.gouv.fr (Licence Ouverte) sont des CSV quotidiens en masse : demande un index local |
 | Google Scholar, Semantic Scholar sans clé | pas d'API ouverte (Scholar) ; quota anonyme partagé trop bas pour un service (Semantic Scholar) |
 | DILA Légi / JORF en open data | archives en masse (XML), pas d'API de requête : demande un index local |
 
@@ -148,6 +150,30 @@ Mesure avant / après sur le jeu fixe (`scripts/trigger_bench.py`, 22 nouveaux �
 Douze exemples négatifs d'entraînement ajoutés (`build_tools_mix.py`, `odn8`–`odn12`, `odne3`), formulés autrement
 que le banc. E2E `scripts/opendata_ui_smoke.js` : 5 demandes « non » ajoutées (aucune fiche, 360 / 1 280 px, clair / sombre),
 17 cas × 4 mises en page, toutes les vérifications passent. Mesure du routeur en réel non refaite : l'endpoint était en pause (« ask a maintainer to restart it »).
+
+## Eau du robinet (02/12/2026) : `water_quality`, Hub'Eau
+
+« L'eau du robinet est-elle potable à Lille ? » : la commune est trouvée sur geo.api.gouv.fr (code Insee), puis **une**
+requête Hub'Eau (`/api/v1/qualite_eau_potable/resultats_dis`, 12 derniers mois, plus récents d'abord, champs utiles
+seulement) donne les résultats de ses réseaux. La fiche : le **verdict officiel** du dernier prélèvement (drapeaux de
+conformité de l'ARS aux limites et aux références de qualité, dit en mots avec une icône : conforme, conforme aux limites
+avec une référence dépassée, non conforme), la **conclusion de l'ARS mot pour mot**, les 5 résultats les plus demandés
+(E. coli, entérocoques, nitrates, pesticides, dureté) avec leur limite et une jauge quand la limite est « ≤ N » dans la
+même unité, les autres derrière « + n autres résultats », les 12 mois (nombre de prélèvements conformes et non conformes,
+une barre par prélèvement, plus haute et rouge quand il est non conforme), le réseau, l'exploitant, le maître d'ouvrage,
+les autres réseaux de la commune, « Copier le résultat », 2 demandes suivantes (fiche commune, météo) et la ligne
+« Données : Hub'Eau · contrôle sanitaire (ministère de la Santé, ARS) · Licence Ouverte 2.0 ». Bird ne juge rien : aucun
+avis médical, aucun seuil recalculé ; la jauge n'est qu'une part de la limite publiée.
+
+Le modèle décide (entrée de catalogue `water_quality`, famille `water`, commune ancrée dans les mots de l'utilisateur) ;
+l'analyseur `birds/harness/water_intents.py` n'est qu'un indice et un repli, et son veto écarte les quasi-pièges connus :
+eau de mer, baignade, piscine, bouteille, facture ou prix, puits ou filtre de l'utilisateur, fontaine à trouver (la
+carte), qualité de l'air, fuite ou dégât des eaux, rédaction ou leçon sur l'eau, ville étrangère. Mesures avant / après :
+`docs/measures/water-2026-12-02.md` (banc 5 074/5 074 → 5 914/5 914, familles `water` 53/53 et `water_cross` 787/787).
+
+Non vérifié en direct : Hub'Eau était injoignable depuis l'environnement de développement (proxy de sortie). Tests sur un
+échantillon au schéma publié, marqué comme tel (`tests/fixtures/hubeau_qualite_eau_sample.json`) ; la démo n'affiche la
+fiche qu'après un enregistrement réel (`scripts/opendata_live.py --demo --record birds/web/demo_data/water.json`).
 
 ## Non vérifié
 

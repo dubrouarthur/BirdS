@@ -38,6 +38,9 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     i = next((x for x in widgets if x.get("type") == "identifier"), None)
     if tool == "check_identifier" and i is not None:  # identifiers (tools/opendata/identifier.py)
         return _identifier(i, lang), {s["url"]: s["label"] for s in i.get("sources") or [] if s.get("url")}
+    wq = next((x for x in widgets if x.get("type") == "water"), None)
+    if tool == "water_quality" and wq is not None:  # tap water (tools/opendata/water.py)
+        return _water(wq, lang), {wq["source"]["url"]: wq["source"]["label"]}
     r = next((x for x in widgets if x.get("type") == "route"), None)
     if tool == "route_travel" and r is not None:  # road routes (tools/opendata/route.py)
         return _route(r, lang), {r["source"]["url"]: r["source"]["label"]}
@@ -301,6 +304,28 @@ def _route(w: dict, lang: str) -> str:
         "Le tracé est sur la carte ci-dessous.",
         f"From **{a}** to **{b}** {by}, it takes **{t}**{extra}, for **{d}** by road (straight line: {crow}) [1]. "
         "The route is drawn on the map below.",
+    )
+
+
+def _water(w: dict, lang: str) -> str:
+    """The health agency's verdict as the card says it, the latest sample's date, the year's count."""
+    s, y, name = w["sample"], w["year"], w["commune"]["name"]
+    verdict = {
+        "ok": _t(lang, "**conforme** aux limites et aux références de qualité", "**compliant** with the quality limits "
+                 "and references"),
+        "refs": _t(lang, "**conforme aux limites** de qualité, avec une référence de qualité dépassée",
+                   "**within the quality limits**, with one quality reference exceeded"),
+        "bad": _t(lang, "**non conforme** : une limite de qualité est dépassée", "**not compliant**: a quality limit "
+                  "is exceeded"),
+        "unknown": _t(lang, "sans conformité précisée", "with no stated compliance"),
+    }[s["verdict"] if s["verdict"] in ("ok", "refs", "bad") else "unknown"]
+    good = y["ok"] + y["refs"]
+    return _t(
+        lang,
+        f"À **{name}**, le dernier contrôle sanitaire de l'eau du robinet ({_day(s['date'], lang)}) est {verdict} [1]. "
+        f"Sur douze mois, {good} prélèvement(s) sur {y['samples']} respectent les limites de qualité.",
+        f"In **{name}**, the latest sanitary check of the tap water ({_day(s['date'], lang)}) is {verdict} [1]. Over "
+        f"twelve months, {good} of {y['samples']} sample(s) met the quality limits.",
     )
 
 

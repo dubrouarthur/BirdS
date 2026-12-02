@@ -9316,6 +9316,9 @@ ol.a4-list > li::before {
   font-size: 0.78rem;
   overflow-wrap: anywhere;
 }
+.od-paper-facts {
+  display: block; /* « 294 citations · Accès ouvert · doi:… » reads as one line of plain micro-labels */
+}
 .od-oa {
   font-weight: 600;
 }

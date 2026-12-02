@@ -24,6 +24,7 @@ import bench_identifier as ID  # noqa: E402
 import bench_opendata as OD  # noqa: E402
 import bench_plot as PL  # noqa: E402
 import bench_route as RT  # noqa: E402
+import bench_water as WA  # noqa: E402
 import trigger_bench as B  # noqa: E402
 
 from birds.harness import catalog, clock, followup  # noqa: E402
@@ -162,6 +163,10 @@ def items() -> list[dict]:
     out += [_item("identifier", q, "no", idt) for q in ID.IDENT_NO]
     out += [_item("identifier_router", q, "yes", idt, {"tool": "check_identifier", "args": a})
             for q, a in ID.IDENT_ROUTER_YES]  # fmt: skip
+    wa = ["water_quality"]  # tap water (scripts/bench_water.py)
+    out += [_item("water", q, "yes", wa, {"tool": "water_quality", "args": a}) for q, a in WA.WATER_YES]
+    out += [_item("water", q, "no", wa) for q in WA.WATER_NO]
+    out += [_item("water_router", q, "yes", wa, {"tool": "water_quality", "args": a}) for q, a in WA.WATER_ROUTER_YES]
     # the route look-alikes last: some are a map's ask (« comment aller à la tour Eiffel »), never a route
     out += [_item("route", q, "no", rt) for q in RT.ROUTE_NO]
     for fam, yes, no in (("agent", B.AGENT_YES, B.AGENT_NO), ("office_agent", B.OFFICE_AGENT_YES, B.OFFICE_AGENT_NO),
@@ -264,6 +269,8 @@ def args_ok(call, expect: dict) -> bool:
         return RT.args_match(call.args, want)
     if call.tool == "check_identifier":  # the same identifier, spaces and case aside
         return ID.args_match(call.args, want)
+    if call.tool == "water_quality":  # the same commune, case and accents aside
+        return WA.args_match(call.args, want)
     return all(k in call.args and _same(call.args[k], v) for k, v in want.items())
 
 
@@ -388,7 +395,8 @@ class Imitator:
                     "find_papers": {"query": it["text"].split()[-1]},
                     "find_commune": {"name": it["text"].split()[-1]},
                     "get_quote": {"symbols": "CAC 40"}, "plot_function": {"expr": "x^2"},
-                    "check_identifier": {"value": it["text"]}}.get(tool, {})  # fmt: skip
+                    "check_identifier": {"value": it["text"]},
+                    "water_quality": {"commune": it["text"].split()[-1]}}.get(tool, {})  # fmt: skip
             return json.dumps({"modules": [{"tool": tool, "args": args}], "agent": "auto", "needs_web": False})
         return json.dumps({"modules": [], "agent": "auto", "needs_web": False})  # a missed module
 

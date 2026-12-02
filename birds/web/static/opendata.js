@@ -1299,19 +1299,19 @@ function renderPapers(w) {
               .filter(Boolean)
               .join(" · "),
           ),
+          // plain micro-labels with « · » separators: a count is data, not a badge (no pill on static metadata)
           h(
             "p",
-            { class: "od-item-meta" },
+            { class: "od-item-meta od-paper-facts muted" },
             h("span", {
-              class: "tag",
+              class: "num od-cites",
               text:
                 i.cites === 1
                   ? tt("pap.cites1")
                   : tt("pap.cites", { n: fmtInt(i.cites || 0) }),
             }),
-            i.oa_url && [" ", ext(i.oa_url, tt("pap.oa"), "widget-link od-oa")],
-            i.doi &&
-              h("span", { class: "muted num od-doi", text: ` doi:${i.doi}` }),
+            i.oa_url && [" · ", ext(i.oa_url, tt("pap.oa"), "widget-link od-oa")],
+            i.doi && [" · ", h("span", { class: "num od-doi", text: `doi:${i.doi}` })],
           ),
         ),
       ),

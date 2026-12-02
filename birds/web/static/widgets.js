@@ -21,6 +21,7 @@ import { FINANCE_RENDER, quoteText } from "./finance.js"; // markets: the quote 
 import { PLOT_RENDER, plotText } from "./plot.js"; // the scientific graph (plot_function)
 import { ROUTE_RENDER, routeText, useRouteMap } from "./route.js"; // road routes: the route card
 import { IDENT_RENDER, identifierText } from "./identifier.js"; // identifiers: the verification card
+import { WATER_RENDER, waterText } from "./water.js"; // tap water: the sanitary-check card
 
 const OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright";
 const MAP_SRC =
@@ -2318,6 +2319,7 @@ const RENDER = {
   ...PLOT_RENDER, // the scientific graph (plot.js)
   ...ROUTE_RENDER, // road routes (route.js)
   ...IDENT_RENDER, // identifiers (identifier.js)
+  ...WATER_RENDER, // tap water (water.js)
 };
 useMapFrame(mapFrame); // open data: the commune card's map is the same frame as the others
 useRouteMap(mapFrame); // road routes: the same frame, with the route's line drawn over it
@@ -2388,6 +2390,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(plotText(w)); // the scientific graph (plot.js)
     } else if (w.type === "identifier") {
       out.push(identifierText(w, markdown)); // identifiers (identifier.js)
+    } else if (w.type === "water") {
+      out.push(waterText(w, markdown)); // tap water (water.js)
     } else if (w.type === "route") {
       out.push(routeText(w, markdown)); // road routes (route.js)
     } else out.push(opendataText(w, markdown)); // open data ("" for other types)

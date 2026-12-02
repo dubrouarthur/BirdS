@@ -48,8 +48,9 @@ def test_catalogue_is_small_static_and_lists_only_available_modules():
         # 985 with the six open-data modules as well, 1 049 with the market module (get_quote, 28/11/2026), 1 143
         # with the scientific grapher (plot_function, 29/11/2026: 3 924 characters), 1 208 with the road routes
         # (route_travel, 30/11/2026: 4 140 characters), 1 296 with the identifier checks (check_identifier, 30/11/2026:
-        # 4 366 characters), 4 398 with the working days between two dates (work_calendar « until »)
-        assert len(t) < 4450
+        # 4 366 characters), 4 398 with the working days between two dates (work_calendar « until »), 4 560 (FR) /
+        # 4 434 (EN) with the tap water (water_quality, 02/12/2026)
+        assert len(t) < 4600
         for m in catalog.MODULES:
             assert (f"- {m.name}(" in t) == m.available
     assert "data_analysis(" in catalog.text("fr", R.available_names(Config(workspace=Path("."), allow_python=True)))
@@ -66,7 +67,9 @@ def test_catalogue_fits_its_token_budget_with_the_real_tokenizer():
     # and 1 143 / 1 091 with the scientific grapher (plot_function, 29/11/2026)
     # and 1 208 / 1 155 with the road routes (route_travel, 30/11/2026), 1 213 / 1 157 with the school holidays
     # (work_calendar « school », 30/11/2026), 1 296 / 1 237 with the identifier checks (check_identifier, 30/11/2026)
-    assert all(len(tok(catalog.text(lang))["input_ids"]) < 1310 for lang in ("fr", "en"))
+    # and the tap water (water_quality, 02/12/2026: +162 characters FR, about +50 tokens; ESTIMATED, the tokenizer was
+    # not cached where it was added: re-measure and tighten)
+    assert all(len(tok(catalog.text(lang))["input_ids"]) < 1380 for lang in ("fr", "en"))
 
 
 def test_every_example_is_valid_and_grounded_in_its_own_words():

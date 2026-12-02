@@ -152,6 +152,17 @@ OPENDATA_SCHEMAS.append(
         ["value"],
     )
 )  # fmt: skip
+# tap water (birds/harness/tools/opendata/water.py): the regional health agencies' sanitary checks, via Hub'Eau
+OPENDATA_SCHEMAS.append(
+    _fn(
+        "water_quality",
+        "The tap water of a French commune: the latest official sanitary check (regional health agency, via "
+        "Hub'Eau): compliance with the quality limits and references, the agency's conclusion, nitrates, "
+        "bacteria, pesticides, pH, hardness, and the samples of the last twelve months. Never judge it yourself.",
+        {"commune": {**_S, "description": "A French commune, e.g. Lille, Quimper."}},
+        ["commune"],
+    )
+)  # fmt: skip
 OPENDATA_NAMES = [t["function"]["name"] for t in OPENDATA_SCHEMAS]
 OPENDATA_EXAMPLES = {
     "work_calendar": '{"period": "2027-05", "zone": "metropole"}',
@@ -164,6 +175,7 @@ OPENDATA_EXAMPLES = {
     "plot_function": '{"expr": "sin(x) ; cos(x)", "range": "-2π:2π"}',
     "route_travel": '{"from": "Paris", "to": "Lyon", "mode": "car"}',
     "check_identifier": '{"value": "FR76 3000 6000 0112 3456 7890 189", "kind": "iban"}',
+    "water_quality": '{"commune": "Lille"}',
 }
 # what the settings panel says about each tool (birds.web.server.tools_info)
 OPENDATA_TEXT = {
@@ -183,6 +195,10 @@ OPENDATA_TEXT = {
         "Communes and addresses (geo.api.gouv.fr, national address base)",
     ),
 }
+OPENDATA_TEXT["water_quality"] = (
+    "Qualité de l'eau du robinet par commune : contrôle sanitaire des ARS (Hub'Eau)",
+    "Tap water quality by French commune: health agency checks (Hub'Eau)",
+)
 OPENDATA_TEXT["get_quote"] = (
     "Cours de bourse, cryptoactifs et devises en fiche et graphique (Twelve Data, CoinGecko, BCE)",
     "Share, crypto and currency prices as a card and a chart (Twelve Data, CoinGecko, ECB)",

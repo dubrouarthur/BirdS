@@ -45,6 +45,9 @@ Objectif : le niveau d'OpenAI dans les usages de bureau, porté par un petit mod
 4. Modules du catalogue (`docs/research/rich-catalogue-2026-11.json`), 3 lots : structure de réponse, données, documents métier.
    Données ouvertes : **fusionné le 28/11/2026** (`open-apis`, `docs/OPENDATA.md`, 12 sources sans clé, 6 fiches
    choisies par le routeur ; catalogue du routeur 985 jetons) ; reste : mesure du routeur en réel ; prochain lot : Hub'Eau, qualité de l'air, catalogue data.gouv.fr.
+   Eau du robinet (Hub'Eau, `water_quality`) : fait le 02/12/2026 (`docs/OPENDATA.md`), reste l'enregistrement réel
+   de la démo et la mesure du routeur en réel ; qualité de l'air : aucune source sans clé à licence compatible (voir
+   « Écartées ») ; reste : catalogue data.gouv.fr, hauteurs des rivières.
    Marchés (`finance-api`, `docs/FINANCE.md`) : fiche de cours et historique (cryptoactifs CoinGecko, devises BCE
    sans clé ; actions et indices via Twelve Data dès que `BIRD_TWELVEDATA_API_KEY` d'une offre avec droit d'affichage
    est fournie) ; reste : la clé, et revérifier en réel « dois-je acheter … ».
@@ -114,7 +117,7 @@ Format : nom — pourquoi — source — effort.
 23. Prix de l'immobilier (DVF) — question française fréquente — fichiers geo-dvf d'Etalab indexés en local (agrégés) — M.
 24. Rappels de produits (RappelConso) — utile et officiel — data.economie.gouv.fr, `rappelconso-v2-gtin-espaces` (Licence Ouverte) — S.
 25. Connecteurs mail et agenda (Microsoft 365, Gmail) — écart majeur face à Copilot et Gemini — Graph et Gmail API (OAuth), `docs/research/connectors-design-2026-11.md` ; sécurité d'abord (voir « Plus tard ») — L.
-26. Qualité de l'eau potable (Hub'Eau) — déjà prévue au prochain lot de données ouvertes — hubeau.eaufrance.fr (Licence Ouverte) — S.
+26. Qualité de l'eau potable (Hub'Eau) — fait le 02/12/2026 (`water_quality`, `docs/OPENDATA.md`) ; reste l'appel réel — hubeau.eaufrance.fr (Licence Ouverte) — S.
 27. Génération d'images — offerte par les concurrents — FLUX.1-schnell (Apache-2.0) sur l'hôte du modèle ; sécurité des contenus et transparence AI Act — L.
 28. Dictionnaire et synonymes (Wiktionnaire) — plus mineur, le modèle couvre l'essentiel — fr.wiktionary.org REST (CC BY-SA, quotas) — S.
 29. Scores et calendriers sportifs — peu de valeur pour le bureau — OpenLigaDB ou TheSportsDB (licences restrictives) — M.

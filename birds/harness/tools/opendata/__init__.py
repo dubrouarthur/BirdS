@@ -12,6 +12,7 @@ from .plot import plot_function
 from .route import route_travel
 from .stats import get_statistics
 from .tenders import find_tenders
+from .water import water_quality
 
 OPENDATA_TOOLS = {
     "work_calendar": work_calendar,
@@ -24,6 +25,7 @@ OPENDATA_TOOLS = {
     "plot_function": plot_function,  # the scientific grapher: computed here, no network
     "route_travel": route_travel,
     "check_identifier": check_identifier,  # IBAN, SIREN/SIRET, VAT: computed here, VIES for VAT
+    "water_quality": water_quality,  # tap water: the health agencies' checks (Hub'Eau)
 }
 
 __all__ = ["OPENDATA_TOOLS"]
