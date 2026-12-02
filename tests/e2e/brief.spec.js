@@ -140,6 +140,18 @@ async function starter(browser, width) {
   await page.waitForSelector("#btn-send:not([hidden])", { timeout: 30000 });
   const card = page.locator(".widget-brief").last();
   check((await card.locator(".brief-summary").innerText()).includes("jour ouvré"), `starter-${width}: the day in one line`);
+  // the site's « Essayer le brief du matin » link (/?qa=brief): the same request waits, the address is cleaned;
+  // a key outside the catalogue does nothing
+  await page.goto(`${URL}?qa=brief`);
+  await page.waitForTimeout(700);
+  const linked = await page.evaluate(() => {
+    const el = document.querySelector("#composer-input");
+    return { text: el.value, sel: el.value.slice(el.selectionStart, el.selectionEnd), search: location.search };
+  });
+  check(linked.text === "Fais-moi mon brief du matin à Lyon" && linked.sel === "Lyon" && linked.search === "", `starter-${width}: /?qa=brief fills the request (${JSON.stringify(linked)})`);
+  await page.goto(`${URL}?qa=%3Cscript%3E`);
+  await page.waitForTimeout(500);
+  check((await page.inputValue("#composer-input")) === "", `starter-${width}: an unknown ?qa= does nothing`);
   check(page.errors.length === 0 && page.csp.length === 0, `starter-${width}: no page or CSP error`);
   check(page.thirdParty.length === 0, `starter-${width}: no third-party request`);
   await ctx.close();
