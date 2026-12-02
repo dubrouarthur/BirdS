@@ -118,7 +118,7 @@ import {
 import { foldersShown, loadFolders, renderFoldersChip } from "./folders.js"; // « Mon ordinateur · bêta »
 import { loadAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
 import * as pz from "./personal.js"; // custom instructions, temporary chat, pin / archive, read aloud
-import { initStudioPick, setStudioHooks, studioEvent, studioPayload, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
+import { initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
 import "./delight.js"; // the bird lands when an answer is metered, the receipt's leaf sprouts, an Easter egg
 let planTimer = 0; // the plan card's countdown (Auto, high confidence)
 let teamDone = false; // a team finished while the tab was hidden: « ✓ » in the tab title
@@ -912,6 +912,7 @@ const closeDrawer = () => isNarrow() && setSidebar(false);
 function showView(view, hash = VIEW_HASH[view]) {
   if (view !== "settings") state.userPanel = false; // an unfinished « Mon propre serveur » draft is dropped
   closeModelMenu(false);
+  if (state.view === "studio" && view !== "studio") import("./studio.js").then((m) => m.leaveStudio()); // draft kept, test stopped
   state.view = view;
   for (const name of ["chat", "footprint", "settings", "about", "studio"])
     $(`view-${name}`).hidden = name !== view;
@@ -920,7 +921,11 @@ function showView(view, hash = VIEW_HASH[view]) {
   if (view === "footprint") renderFootprint();
   if (view === "settings") renderSettings();
   if (view === "about") renderAbout();
-  if (view === "studio") import("./studio.js").then((m) => m.renderStudio()); // Bird AI Studio, on first need
+  if (view === "studio") {
+    const route = studioRoute; // #studio/agent/<id> or #studio/new, read once at start (Back, reload)
+    studioRoute = "";
+    import("./studio.js").then((m) => m.renderStudio(route)); // Bird AI Studio, on first need
+  }
   updateTop();
   if (view !== "chat") {
     $("scroll").scrollTop = 0;
@@ -981,8 +986,13 @@ function showApiSettings(tries = 20) {
   };
   go(tries);
 }
+let studioRoute = ""; // Bird AI Studio: the workspace of one agent (#studio/agent/<id>), or a new one (#studio/new)
 function openFromHash() {
-  const hash = location.hash;
+  let hash = location.hash;
+  if (/^#studio\/(new|agent\/[A-Za-z0-9_-]{6,64})$/.test(hash)) {
+    studioRoute = hash.slice(8);
+    hash = "#studio";
+  }
   const view =
     hash === "#reglages-modele"
       ? "model"
@@ -996,6 +1006,26 @@ function openFromHash() {
   else showView(view);
   return true;
 }
+
+// Forward after Back (a page, the Studio's workspace): the entry is opened again where it was
+cx.onForward((st) => {
+  const hash = location.hash;
+  if (st.birdLayer === "view" && state.view === "chat") {
+    const route = /^#studio\/(new|agent\/[A-Za-z0-9_-]{6,64})$/.test(hash) ? hash.slice(8) : "";
+    const view = route ? "studio" : hash === "#reglages-modele" ? "settings" : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
+    if (!view) return false;
+    studioRoute = route;
+    cx.adoptLayer("view");
+    showView(view, route ? "#studio" : hash);
+    return true;
+  }
+  if (st.birdLayer === "studio-editor" && state.view === "studio" && /^#studio\/agent\/[A-Za-z0-9_-]{6,64}$/.test(hash)) {
+    cx.adoptLayer("studio-editor");
+    import("./studio.js").then((m) => m.renderStudio(hash.slice(8)));
+    return true;
+  }
+  return false;
+});
 
 function updateTop() {
   syncPick(); // Bird AI Studio: the conversation's agent, in the composer and the empty chat
@@ -2514,6 +2544,7 @@ async function runTurn(turn, extra = {}) {
     // conversation keeps it; never the interface's (owner's report, 02/12/2026: an English UI, a French request)
     // already there most often (asked for when the page was idle); without it the message still goes
     await lazy.load().catch(() => null);
+    await studioReady(conv); // Bird AI Studio: the conversation's agent is known before the turn leaves (account)
     const docs = conv.attachments.filter((a) => a.content && !a.lost);
     // the files this message brings: a table of an earlier message is analysed only when the turn asks for it
     const lastUser = conv.turns.filter((x) => x.role === "user").pop();

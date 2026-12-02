@@ -793,7 +793,12 @@ def test_static_payload_budget():
     # and the chart colours, versions and the native Excel chart (chart.js, app.css, i18n.js, app.js)
     # and the answer-format pass (blocks under list items, reply-first lines, <br> in cells, pending citation marks:
     # markdown.js +4.3 kB raw, 02/12/2026)
-    assert total < 2440193, f"static payload is {total} bytes"  # measured 2436693 after the answer-format merge (02/12/2026)
+    # and the Studio's fluidity pass (templates, the full-height workspace, the per-turn Tester, inline MCP servers,
+    # the skill form, the history's diff, « Décrivez votre agent », drafts kept: studio*.js/.css +126 kB raw, all
+    # with the page; the chat's own share went down: studio-chip.css and studio-chip-i18n.js, 20 kB gz instead of 25)
+    # and the Studio's review fixes (Escape, Forward, drafts per owner, a version conflict, templates folded, a draft's
+    # menu, the stale-draft banner, the chat and play icons: studio*.js/.css, conversation.js, app.js +17 kB raw)
+    assert total < 2583378, f"static payload is {total} bytes"  # measured 2579878 after the Studio merge (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -834,6 +839,12 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # tests/js/waking.test.mjs)
     wk = (STATIC_DIR / "waking-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(wake\.[\w.]+)":', wk, re.M))
+    # Bird AI Studio too: the chat's few strings (studio-chip-i18n.js, merged at load by studio-pick.js) and the page's
+    # (studio-i18n.js, merged by studio.js when the page opens); parity in tests/js/studio.test.mjs
+    for name in ("studio-i18n.js", "studio-chip-i18n.js"):
+        sd = (STATIC_DIR / name).read_text().split("\n  en: {", 1)[0]
+        fr |= set(re.findall(r'^\s+"(studio\.[\w.]+)":', sd, re.M))
+    assert total < 2583378, f"static payload is {total} bytes"  # measured 2579878 after the Studio merge (02/12/2026)
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
                  "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js"]:

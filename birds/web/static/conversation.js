@@ -239,11 +239,20 @@ function push(layer) {
   }
 }
 
+let adopt = ""; // Forward landed on this layer's own entry: it opens on it, nothing pushed (onForward below)
+let adoptAt = 0;
+let forward = null; // (state) => true when the page re-opened what that entry was (app.js)
+export const onForward = (fn) => (forward = fn);
+export const adoptLayer = (name) => ((adopt = name), (adoptAt = Date.now()));
+
 export function openLayer(name, close, url = "") {
   if (typeof history === "undefined" || layers.some((l) => l.name === name)) return;
   const layer = { name, close, pushed: false, url };
   layers.push(layer);
-  if (!skipPop) push(layer); // else pushed once the pending history.go has landed (popstate below)
+  if (adopt === name && Date.now() - adoptAt < 2000) {
+    adopt = "";
+    layer.pushed = true;
+  } else if (!skipPop) push(layer); // else pushed once the pending history.go has landed (popstate below)
 }
 
 /** The layer was closed by the page (its button, Escape, a choice): its history entry is taken back. */
@@ -264,6 +273,16 @@ export function bindLayers() {
     if (skipPop > 0) {
       skipPop -= 1;
       if (!skipPop) for (const l of layers) if (!l.pushed) push(l);
+      return;
+    }
+    // Forward onto an entry a layer left (Back closed it): the page opens it again on that entry, or steps back
+    // over it, so the address and the screen always agree
+    const st = history.state;
+    if (st?.birdLayer && Number(st.depth) >= layers.length) {
+      adopt = "";
+      if (forward?.(st)) return;
+      skipPop += 1;
+      history.go(-1);
       return;
     }
     const top = layers.pop();

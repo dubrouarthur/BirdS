@@ -6,11 +6,12 @@ import { $, extraToolLabels, h, icon, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import * as D from "./studio-data.js";
 import * as L from "./studio-lib.js";
-import { STUDIO_STRINGS } from "./studio-i18n.js";
+import { CHIP_STRINGS } from "./studio-chip-i18n.js";
 
-for (const [lang, strings] of Object.entries(STUDIO_STRINGS)) Object.assign(STRINGS[lang], strings);
+// the chat's few Studio strings at once; the page's own come with it (studio.js, studio-i18n.js)
+for (const [lang, strings] of Object.entries(CHIP_STRINGS)) Object.assign(STRINGS[lang], strings);
 
-const pick = { hooks: { onChange: () => {}, openStudio: () => {}, fill: () => {}, newChat: () => {} }, open: false };
+const pick = { hooks: { onChange: () => {}, openStudio: () => {}, fill: () => {}, newChat: () => {} }, open: false, btn: null, menu: null, abort: null, key: "", hello: "" };
 
 export function setStudioHooks(hooks) {
   Object.assign(pick.hooks, hooks);
@@ -47,10 +48,12 @@ export function useAgent(id) {
   syncPick();
 }
 
-/** « Utiliser dans le chat »: a new conversation with this agent. */
+/** « Utiliser dans le chat »: a new conversation with this agent, the composer ready to type (a computer: a phone
+ *  keeps its keyboard down until the person taps the box). */
 export function openChatWith(id) {
   pick.hooks.newChat();
   useAgent(id);
+  if (!window.matchMedia("(max-width: 720px)").matches) requestAnimationFrame(() => $("composer-input")?.focus({ preventScroll: true }));
 }
 
 export function tile(agent, cls = "") {
@@ -58,23 +61,58 @@ export function tile(agent, cls = "") {
 }
 
 function closeMenu(focus = true) {
-  const menu = $("sd-menu");
-  if (menu) menu.remove();
+  pick.abort?.abort();
+  pick.abort = null;
+  const menu = pick.menu;
+  pick.menu = null;
   pick.open = false;
-  const btn = $("sd-pick");
+  if (menu) {
+    try {
+      menu.hidePopover?.();
+    } catch {
+      /* already hidden */
+    }
+    menu.remove();
+  }
+  const btn = pick.btn;
   if (btn) {
     btn.setAttribute("aria-expanded", "false");
-    if (focus) btn.focus();
+    if (focus && btn.isConnected) btn.focus();
+  }
+}
+
+/** Where the menu goes: from the chip's box, clamped to the viewport (16 px), up by default, down when there is no
+ *  room above. A phone (≤ 560 px) gets a bottom sheet (CSS). The menu is in the top layer (popover): the dock's
+ *  scrolling box can no longer clip it. */
+function place(menu, btn) {
+  if (window.matchMedia("(max-width: 560px)").matches) {
+    menu.classList.add("sd-sheet");
+    for (const p of ["left", "top", "bottom"]) menu.style[p] = "";
+    return;
+  }
+  menu.classList.remove("sd-sheet");
+  const box = btn.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth;
+  const vh = window.innerHeight;
+  const width = menu.offsetWidth;
+  const height = menu.offsetHeight;
+  menu.style.left = `${Math.max(16, Math.min(box.left, vw - 16 - width))}px`;
+  if (box.top - 8 - height >= 16 || box.top > vh - box.bottom) {
+    menu.style.top = "";
+    menu.style.bottom = `${Math.max(16, vh - box.top + 8)}px`;
+  } else {
+    menu.style.bottom = "";
+    menu.style.top = `${Math.max(16, Math.min(vh - 16 - height, box.bottom + 8))}px`;
   }
 }
 
 function openMenu() {
-  const btn = $("sd-pick");
+  const btn = pick.btn;
   if (!btn) return;
   if (pick.open) return closeMenu();
   pick.open = true;
   btn.setAttribute("aria-expanded", "true");
-  const conv = state.conv;
+  const current = state.conv?.studio || null;
   const choose = (id) => {
     closeMenu();
     useAgent(id);
@@ -82,70 +120,103 @@ function openMenu() {
   const option = (id, label, hint, lead) =>
     h(
       "button",
-      { class: "sd-opt", type: "button", role: "menuitemradio", "aria-checked": String((conv?.studio || null) === id), onclick: () => choose(id) },
+      { class: "sd-opt", type: "button", role: "menuitemradio", tabindex: "-1", "aria-checked": String(current === id), "data-agent": id || "", onclick: () => choose(id) },
       lead,
       h("span", { class: "sd-opt-text" }, h("span", { class: "sd-opt-name", text: label }), hint && h("span", { class: "sd-opt-hint", text: hint })),
-      (conv?.studio || null) === id && icon("check", "sd-opt-check"),
+      current === id && icon("check", "sd-opt-check"),
     );
   const menu = h(
     "div",
-    { id: "sd-menu", class: "sd-menu", role: "menu", "aria-label": t("studio.pick.aria") },
+    { id: "sd-menu", class: "sd-menu", role: "menu", "aria-label": t("studio.pick.aria"), popover: "manual" },
     option(null, t("studio.pick.none"), t("studio.pick.none.hint"), h("span", { class: "sd-tile sd-tile-bird", "aria-hidden": "true" }, icon("spark"))),
-    ...L.lib.data.agents.map((a) => option(a.id, a.name || t("studio.untitled"), a.description, tile(a))),
-    h("button", { class: "sd-opt sd-opt-manage", type: "button", role: "menuitem", onclick: () => (closeMenu(false), pick.hooks.openStudio()) },
-      h("span", { class: "sd-tile sd-tile-ghost", "aria-hidden": "true" }, icon("gear")), h("span", { class: "sd-opt-name", text: t("studio.pick.manage") })),
+    ...L.shownAgents().map((a) => option(a.id, a.name || t("studio.untitled"), a.description, tile(a))),
+    h("div", { class: "sd-opt-sep", role: "separator" }),
+    h("button", { class: "sd-opt sd-opt-manage", type: "button", role: "menuitem", tabindex: "-1", onclick: () => (closeMenu(false), pick.hooks.openStudio()) },
+      h("span", { class: "sd-tile sd-tile-ghost", "aria-hidden": "true" }, icon("edit")), h("span", { class: "sd-opt-name", text: t("studio.pick.manage") })),
   );
-  menu.addEventListener("keydown", (e) => {
-    const items = [...menu.querySelectorAll(".sd-opt")];
-    const i = items.indexOf(document.activeElement);
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      closeMenu();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-    } else if (e.key === "Tab") closeMenu(false);
+  const items = () => [...menu.querySelectorAll(".sd-opt")];
+  menu.addEventListener("keydown", (ev) => {
+    const list = items();
+    const i = list.indexOf(document.activeElement);
+    const go = (n) => (ev.preventDefault(), list[(n + list.length) % list.length]?.focus());
+    if (ev.key === "ArrowDown") go(i + 1);
+    else if (ev.key === "ArrowUp") go(i - 1);
+    else if (ev.key === "Home") go(0);
+    else if (ev.key === "End") go(list.length - 1);
+    else if (ev.key === "Tab") closeMenu(false);
   });
-  btn.parentElement.append(menu);
-  (menu.querySelector('[aria-checked="true"]') || menu.querySelector(".sd-opt"))?.focus();
-  setTimeout(() => document.addEventListener("pointerdown", outside, { once: true }), 0);
-}
-
-function outside(e) {
-  if (!pick.open) return;
-  if (e.target.closest?.("#sd-menu, #sd-pick")) {
-    document.addEventListener("pointerdown", outside, { once: true });
-    return;
+  document.body.append(menu);
+  pick.menu = menu;
+  try {
+    menu.showPopover?.();
+  } catch {
+    /* no popover support: fixed positioning still keeps it out of the dock's scroll */
   }
-  closeMenu(false);
+  place(menu, btn);
+  // one controller for every listener of this opening: nothing piles up, whatever closes it
+  const ctl = new AbortController();
+  pick.abort = ctl;
+  const opts = { signal: ctl.signal, capture: true };
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    closeMenu();
+  }, opts);
+  document.addEventListener("pointerdown", (ev) => !menu.contains(ev.target) && !btn.contains(ev.target) && closeMenu(false), opts);
+  window.addEventListener("resize", () => closeMenu(false), { signal: ctl.signal });
+  (menu.querySelector('[aria-checked="true"]') || items()[0])?.focus({ preventScroll: true });
 }
 
-/** Draw the chip (only once there is an agent to choose) and the empty conversation's hello. */
+/** The chip, made once and kept: its label, tile and state change in place (an open menu is never pulled away). */
+function chip() {
+  if (!pick.btn) {
+    pick.lead = h("span", { class: "sd-pick-lead" });
+    pick.name = h("span", { class: "sd-pick-name" });
+    pick.btn = h("button", { id: "sd-pick", class: "btn btn-quiet sd-pick", type: "button", "aria-haspopup": "menu", "aria-expanded": "false", onclick: openMenu }, pick.lead, pick.name);
+  }
+  return pick.btn;
+}
+
+/** Draw the chip (only once there is an agent to choose) and the empty conversation's hello. Called on every
+ *  updateTop: it touches the DOM only when something it shows has changed. */
 export function syncPick() {
   const slot = $("sd-slot");
   if (!slot) return;
   const agent = currentAgent();
-  const any = L.lib.data.agents.length > 0 || !!agent;
+  const waiting = !agent && !!state.conv?.studio && !L.lib.loaded; // an account's agent, not known yet
+  const any = L.shownAgents().length > 0 || !!agent || waiting;
   if (!any) {
-    slot.replaceChildren();
+    if (pick.open) closeMenu(false);
+    if (slot.firstChild) slot.replaceChildren();
+    pick.key = "";
   } else {
-    const btn = h(
-      "button",
-      { id: "sd-pick", class: `btn btn-quiet sd-pick${agent ? " is-on" : ""}`, type: "button", "aria-haspopup": "menu", "aria-expanded": String(pick.open),
-        "aria-label": agent ? t("studio.pick.with", { name: agent.name }) : t("studio.pick.aria"), title: t("studio.pick.aria"), onclick: openMenu },
-      agent ? tile(agent, "sd-tile-s") : icon("spark"),
-      h("span", { class: "sd-pick-name", text: agent ? agent.name : t("studio.pick.label") }),
-    );
-    slot.replaceChildren(btn);
+    const btn = chip();
+    if (btn.parentElement !== slot) slot.replaceChildren(btn);
+    const key = `${agent?.id || ""}|${agent?.name || ""}|${agent?.color || ""}|${waiting}|${state.prefs.lang}`;
+    if (pick.key !== key) {
+      pick.key = key;
+      btn.classList.toggle("is-on", !!agent);
+      btn.classList.toggle("sd-waiting", waiting);
+      btn.setAttribute("aria-label", agent ? t("studio.pick.with", { name: agent.name }) : t("studio.pick.aria"));
+      btn.title = t("studio.pick.aria");
+      pick.lead.replaceChildren(agent ? tile(agent, "sd-tile-s") : waiting ? h("span", { class: "sd-tile sd-tile-s sd-tile-ghost", "aria-hidden": "true" }) : icon("spark"));
+      pick.name.textContent = agent ? agent.name : waiting ? "…" : t("studio.pick.label");
+    }
   }
   const input = $("composer-input");
-  if (input) input.placeholder = agent ? t("studio.pick.placeholder", { name: agent.name }) : t("composer.placeholder");
+  if (input) {
+    const ph = agent ? t("studio.pick.placeholder", { name: agent.name }) : t("composer.placeholder");
+    if (input.placeholder !== ph) input.placeholder = ph;
+  }
   const empty = $("empty");
   const hello = $("sd-hello");
   if (!empty || !hello) return;
   const fresh = !(state.conv?.turns || []).length;
-  if (!agent || !fresh) {
+  const hkey = agent && fresh ? JSON.stringify([agent.id, agent.name, agent.color, agent.description, agent.starters, state.prefs.lang]) : "";
+  if (pick.hello === hkey) return;
+  pick.hello = hkey;
+  if (!hkey) {
     empty.removeAttribute("data-agent");
     hello.hidden = true;
     hello.replaceChildren();
@@ -163,10 +234,19 @@ export function syncPick() {
   );
 }
 
+/** Before a turn leaves: a conversation's agent that is not known yet (an account's library still loading) is
+ *  waited for, so the turn never silently goes to plain Bird. At most one round trip, shared with the idle load. */
+export async function studioReady(conv) {
+  if (!conv?.studio || currentAgent(conv) || L.lib.loaded) return;
+  await L.load().catch(() => null);
+}
+
 export function initStudioPick() {
   L.loadQuick();
   L.onChange(() => syncPick());
   syncPick();
+  // a Studio page that failed to load its library tries again when the page comes back (focus, network)
+  for (const ev of ["focus", "online"]) window.addEventListener(ev, () => L.lib.error && L.load({ force: true }).catch(() => null));
   // the account's library (or the browser's, checked by the server's /api/studio), when the page is idle
   const later = window.requestIdleCallback || ((fn) => setTimeout(fn, 1200));
   later(() => L.load().catch(() => null));

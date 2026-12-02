@@ -962,7 +962,7 @@ class _DemoRun:
         cut = getattr(self, "cut", "")
         if cut and content.startswith(cut.rstrip()):  # « Continuer »: only what was not written yet
             content = content[len(cut.rstrip()) :]
-        self.pause(0.3)
+        self.pause(getattr(self, "lead", 0.3))  # a Studio turn's scripted wait is shorter (studio/demo.py)
         self.stream(content)
         self.ctx.emit(
             {
@@ -3298,6 +3298,7 @@ class HarnessBackend:
                 user_sent = with_canvas_note(user_sent, canvas_files, request, rl)
                 state_ui = len(kept) + 1  # index of this turn's user message in the agent's messages
                 if studio is not None:  # the model picks the skills from their index; their bodies join this turn
+                    ctx.emit(studio.event())  # the byline at once; the skills chosen follow in a second event
                     studio.chosen, studio.pick = studio_runner.pick_skills(
                         self.llm, self.tok, words, studio.skills, rl, cache_salt=cfg.cache_salt)
                     system = studio.system(system, rl)

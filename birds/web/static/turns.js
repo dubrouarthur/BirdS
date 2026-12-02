@@ -101,6 +101,8 @@ function liveLine(turn) {
   } else if (turn.text) text = t("live.writing");
   else if (turn.steps.some((s) => s.status === "done")) text = t("live.reading"); // a tool finished: Bird reads it, then writes
   else text = flyingText(turn) || t(turn.thinking ? "live.thinking" : "live.starting");
+  // a Bird AI Studio agent answers: its name, not Bird's (« Assistant réunions écrit… »)
+  if (turn.studio?.name) text = text.replace(/^Bird\b/, turn.studio.name);
   // while Bird reasons, the bird the server announced flaps in place of the spinner
   const bird = !running && !turn.text && !["waking", "checking"].includes(turn.live?.state) ? flyingBird(turn) : null;
   if (running?.tool === "web_search" && state.health?.tools_info?.web_label)

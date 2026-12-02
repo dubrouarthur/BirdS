@@ -1,0 +1,336 @@
+/* Bird AI Studio in the chat (studio-pick.js, turns.js): the agent's tile, the composer's agent chip and its menu,
+   the empty chat's hello and starters, the answer's byline. With the chat's first screen; the page's own styles
+   (studio.css) load when the Studio opens. Design-system tokens of app.css. Every class is sd-*. */
+
+:root {
+  --sd-cobalt: #1d4ed8;
+  --sd-teal: #0f766e;
+  --sd-amber: #a15c07;
+  --sd-rose: #be185d;
+  --sd-violet: #6d28d9;
+  --sd-slate: #475569;
+  --sd-tile-ink: #ffffff;
+  --sd-add: #e7f5ec;
+  --sd-add-ink: #12613d;
+  --sd-del: #fbe9e6;
+  --sd-del-ink: #962b1f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --sd-cobalt: #93c5fd;
+    --sd-teal: #5eead4;
+    --sd-amber: #fcd34d;
+    --sd-rose: #f9a8d4;
+    --sd-violet: #c4b5fd;
+    --sd-slate: #cbd5e1;
+    --sd-tile-ink: #0d0d10;
+  }
+}
+:root[data-theme="dark"] {
+  --sd-cobalt: #93c5fd;
+  --sd-teal: #5eead4;
+  --sd-amber: #fcd34d;
+  --sd-rose: #f9a8d4;
+  --sd-violet: #c4b5fd;
+  --sd-slate: #cbd5e1;
+  --sd-tile-ink: #0d0d10;
+  --sd-add: #11301f;
+  --sd-add-ink: #86efac;
+  --sd-del: #3a1714;
+  --sd-del-ink: #fca5a5;
+}
+
+/* ------------------------------------------------------------ the agent's tile (initial on a colour) */
+.sd-tile {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  flex: none;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--sd-cobalt);
+  color: var(--sd-tile-ink);
+  font: 650 1rem/1 var(--display);
+}
+.sd-tile .icon {
+  inline-size: 18px;
+  block-size: 18px;
+}
+.sd-tile-s {
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: var(--sp-1);
+  font-size: 0.72rem;
+}
+.sd-tile-s .icon {
+  inline-size: 14px;
+  block-size: 14px;
+}
+.sd-tile-m {
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: var(--radius-s);
+  font-size: 1.1rem;
+}
+.sd-tile-l {
+  inline-size: 56px;
+  block-size: 56px;
+  border-radius: var(--radius);
+  font-size: 1.5rem;
+}
+.sd-c-cobalt {
+  background: var(--sd-cobalt);
+}
+.sd-c-teal {
+  background: var(--sd-teal);
+}
+.sd-c-amber {
+  background: var(--sd-amber);
+}
+.sd-c-rose {
+  background: var(--sd-rose);
+}
+.sd-c-violet {
+  background: var(--sd-violet);
+}
+.sd-c-slate {
+  background: var(--sd-slate);
+}
+.sd-tile-bird,
+.sd-tile-ghost {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+/* the Studio page's column (index.html), wide from the first frame */
+.sd-column {
+  max-inline-size: calc(76rem + 2 * var(--gutter));
+}
+
+/* ------------------------------------------------------------ the composer's agent chip and the empty chat's hello */
+#sd-slot {
+  position: relative;
+  display: inline-flex;
+}
+#sd-slot:empty {
+  display: none;
+}
+.sd-pick {
+  min-block-size: 36px;
+  max-inline-size: 11rem;
+  padding-inline: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-s);
+}
+.sd-pick-lead {
+  display: inline-flex;
+}
+.sd-pick-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-pick.sd-waiting .sd-pick-lead {
+  animation: sd-chip-wait 1.2s var(--ease) infinite alternate;
+}
+/* the menu lives in the top layer (popover): the dock's scrolling box no longer clips it */
+.sd-menu {
+  position: fixed;
+  inset: auto;
+  z-index: 60;
+  display: grid;
+  inline-size: min(20rem, calc(100vw - 2 * var(--sp-4)));
+  max-block-size: min(24rem, 60dvh);
+  margin: 0;
+  padding: var(--sp-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--elev);
+  overflow-y: auto;
+  animation: sd-menu-in var(--dur-2) var(--ease);
+}
+.sd-menu.sd-sheet {
+  inset: auto 0 0;
+  inline-size: 100%;
+  max-inline-size: none;
+  max-block-size: 70dvh;
+  padding: var(--sp-2) var(--sp-2) calc(var(--sp-2) + var(--safe-b));
+  border-width: 1px 0 0;
+  border-radius: var(--radius-l) var(--radius-l) 0 0;
+  animation: sd-sheet-in var(--dur-3) var(--ease-out);
+}
+@keyframes sd-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+.sd-menu::backdrop {
+  background: transparent;
+}
+.sd-opt {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-block-size: 48px;
+  padding: var(--sp-1) var(--sp-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.sd-opt:hover,
+.sd-opt:focus-visible {
+  outline: none;
+  background: var(--hover);
+}
+.sd-opt:active {
+  background: var(--pressed);
+}
+.sd-opt[aria-checked="true"] {
+  background: var(--selected);
+}
+.sd-opt-text {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+}
+.sd-opt-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-opt-hint {
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-opt-check {
+  color: var(--link);
+}
+.sd-opt-sep {
+  block-size: 1px;
+  margin: var(--sp-1) var(--sp-2);
+  background: var(--line);
+}
+.sd-hello {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: var(--sp-2);
+  margin-block: var(--sp-2) var(--sp-1);
+  text-align: center;
+}
+.sd-hello-name {
+  font: 600 1.5rem/1.2 var(--display);
+}
+.sd-hello-desc {
+  max-inline-size: 32rem;
+  color: var(--ink-2);
+}
+.sd-hello-by {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.sd-hello-starters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: var(--sp-2);
+  inline-size: 100%;
+  max-inline-size: 40rem;
+  margin: 0;
+  margin-block-start: var(--sp-2);
+  padding: 0;
+  list-style: none;
+}
+.sd-starter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  inline-size: 100%;
+  min-block-size: 48px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-s);
+  text-align: start;
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease), background-color var(--dur-1) var(--ease);
+}
+.sd-starter:hover {
+  border-color: var(--line-strong);
+  background: linear-gradient(var(--hover), var(--hover)), var(--surface);
+}
+.sd-starter:active {
+  background: linear-gradient(var(--pressed), var(--pressed)), var(--surface);
+}
+.sd-starter .icon {
+  flex: none;
+  color: var(--muted);
+}
+.sd-test-starters {
+  grid-template-columns: minmax(0, 1fr);
+  max-inline-size: none;
+}
+#empty[data-agent] #starters,
+#empty[data-agent] #starters-more,
+#empty[data-agent] #examples,
+#empty[data-agent] #examples-title,
+#empty[data-agent] #empty-title,
+#empty[data-agent] [class~="fi-try"],
+#empty[data-agent] [class~="empty-promise"],
+#empty[data-agent] > svg {
+  display: none;
+}
+
+/* the answer's byline when an agent answers (turns.js) */
+.sd-byline-tile {
+  margin-inline-end: 2px;
+}
+.sd-byline-by {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.sd-test-starters {
+  grid-template-columns: minmax(0, 1fr);
+  max-inline-size: none;
+}
+@keyframes sd-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+@keyframes sd-chip-wait {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (max-width: 560px) {
+  .sd-pick-name {
+    display: none;
+  }
+  .sd-pick {
+    inline-size: 40px;
+    padding: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sd-menu,
+  .sd-pick.sd-waiting .sd-pick-lead {
+    animation: none;
+  }
+}

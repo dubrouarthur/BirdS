@@ -459,10 +459,14 @@ function usage() {
   ); // prettier-ignore
 }
 
+/** The account's Studio drafts and session copy leave this browser with the person (studio-lib.js). */
+const forgetStudio = () => import("./studio-lib.js").then((m) => m.forgetAccount()).catch(() => {});
+
 async function signOut() {
   await call("/api/auth/logout", {});
   acc = { ...acc, account: null };
   accQuota = null;
+  forgetStudio();
   closePanel();
   paintSide();
   await refreshQuota();
@@ -476,6 +480,7 @@ async function deleteAccount() {
   if (!ok) return toast(t(authError(status, data?.detail?.code)), "error");
   acc = { ...acc, account: null };
   accQuota = null;
+  forgetStudio();
   closePanel();
   paintSide();
   await refreshQuota();

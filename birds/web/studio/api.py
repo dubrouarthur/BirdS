@@ -13,8 +13,10 @@ import json
 from dataclasses import dataclass
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from . import draft as draft_mod
 from . import identity, mcp, seal, spec
 from . import store as store_mod
 
@@ -30,12 +32,19 @@ class SkillCheckBody(BaseModel):
     lang: str = "fr"
 
 
+class DraftBody(BaseModel):
+    description: str = Field(min_length=1, max_length=4000)
+    current: dict | None = None
+    lang: str = "fr"
+
+
 class SkillSaveBody(BaseModel):
     text: str = Field(max_length=40_000)
 
 
 class AgentSaveBody(BaseModel):
     agent: dict
+    expected_version: int | None = Field(default=None, ge=0)  # the version the draft started from (lost update)
 
 
 class RestoreBody(BaseModel):
@@ -86,13 +95,23 @@ def connects_per_minute() -> int:
         return 12
 
 
+DRAFT_MESSAGES = {
+    "draft_flagged": {"fr": "Cette demande ne décrit pas d'agent : dites ce qu'il doit faire, pour qui, avec quels outils.",
+                      "en": "This request does not describe an agent: say what it should do, for whom, with which tools."},
+    "draft_failed": {"fr": "Bird n'a pas pu modifier l'agent cette fois : il est resté tel quel. Réessayez.",
+                     "en": "Bird could not change the agent this time: it is unchanged. Try again."},
+}  # fmt: skip
+
+
 def lang_of(v: str | None) -> str:
     return "en" if v == "en" else "fr"
 
 
-def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_tools) -> StudioConfig:
+def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_tools, backend=None,
+             quota_gate=None) -> StudioConfig:
     """Add the routes. ``guard_request``: same-origin + rate limit of the app; ``limiter``: a stricter limiter for
-    the calls that reach an MCP server (they cost an outbound connection)."""
+    the calls that reach an MCP server (they cost an outbound connection); ``quota_gate(request)``: the daily quota
+    of the hosted model for a model draft (raises a 429, or returns the headers to send: the counter's cookie)."""
     cfg = config_from(settings, backend_tools)
     app.state.studio = cfg
 
@@ -120,12 +139,29 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
         except Exception:  # noqa: BLE001 - network or database: never the details to the browser
             raise fail(502, "store_unreachable") from None
 
+    async def library_of(me, st) -> dict:
+        got = await store_call(st, "library", me.user_id, {})
+        return {
+            "agents": got.get("agents") or [],
+            "skills": got.get("skills") or [],
+            "servers": [spec.public_server(s) for s in got.get("servers") or []],
+        }
+
     @app.get("/api/studio")
-    def studio_state(request: Request) -> dict:
+    async def studio_state(request: Request, library: int = 0) -> dict:
+        """Where things are kept. ``?library=1``: a signed-in person's library comes in the same answer (one round
+        trip to open the Studio); a visitor's library is in the browser, nothing is added."""
         guard_request(request)
         me = who(request)
         storage = "account" if me.signed_in and cfg.store is not None else "browser"
+        extra: dict = {}
+        if library and storage == "account":
+            try:
+                extra = {"library": await library_of(me, cfg.store)}
+            except HTTPException as e:  # the store is away: where things are kept is still said, the page retries
+                extra = {"library_error": (e.detail or {}).get("code", "store_unreachable")}
         return {
+            **extra,
             "storage": storage,
             "signed_in": me.signed_in,
             "email": me.email if storage == "account" else None,
@@ -151,6 +187,39 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
             return {"ok": False, "code": e.code, "message": skills.message(e.code, lang_of(body.lang))}
         return {"ok": True, "skill": {k: got[k] for k in ("name", "description", "size")},
                 "body_chars": len(got["body"])}  # fmt: skip
+
+    drafts = draft_mod.Limiter()
+
+    @app.post("/api/studio/draft")
+    async def studio_draft(body: DraftBody, request: Request) -> dict:
+        """« Décrivez votre agent »: a draft agent from a sentence (the model, or the demo's script), validated by
+        spec.clean_agent; never a server, a URL or a token (birds/web/studio/draft.py)."""
+        guard_request(request)
+        model = getattr(backend, "llm", None) is not None and getattr(backend, "tok", None) is not None
+        if model:  # a model call: the deployment's access code, like a chat message (server.py resolve_mode)
+            access(request)
+        if not drafts.allow(client_ip(request)):
+            raise fail(429, "rate_limited", "too many drafts: wait a minute")
+        lang = lang_of(body.lang)
+        current = None
+        if body.current is not None:
+            try:
+                current = spec.clean_agent({**body.current, "name": body.current.get("name") or "draft"})
+            except (spec.SpecError, AttributeError):
+                current = None
+        text, _ = draft_mod.clean_input(body.description)
+        if not text.strip():  # only orders to the assistant: nothing to draft, no model called, nothing counted
+            raise fail(422, "draft_flagged", DRAFT_MESSAGES["draft_flagged"][lang])
+        # the hosted model's daily quota counts a draft like a message (server.py studio_quota); the demo is free
+        headers = (await asyncio.to_thread(quota_gate, request)) if model and quota_gate is not None else {}
+        try:
+            got = await asyncio.to_thread(draft_mod.draft, backend, body.description, current=current, lang=lang,
+                                          available=list(cfg.tools))  # fmt: skip
+        except draft_mod.DraftFlagged:
+            raise fail(422, "draft_flagged", DRAFT_MESSAGES["draft_flagged"][lang]) from None
+        except draft_mod.DraftFailed:
+            raise fail(502, "draft_failed", DRAFT_MESSAGES["draft_failed"][lang]) from None
+        return JSONResponse(got, headers=headers or None)
 
     @app.post("/api/studio/mcp/connect")
     async def mcp_connect(body: ConnectBody, request: Request) -> dict:
@@ -208,12 +277,7 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
     async def library(request: Request) -> dict:
         guard_request(request)
         me, st = account(request)
-        got = await store_call(st, "library", me.user_id, {})
-        return {
-            "agents": got.get("agents") or [],
-            "skills": got.get("skills") or [],
-            "servers": [spec.public_server(s) for s in got.get("servers") or []],
-        }
+        return await library_of(me, st)
 
     @app.put("/api/studio/agents/{agent_id}")
     async def agent_save(agent_id: str, body: AgentSaveBody, request: Request) -> dict:
@@ -223,6 +287,17 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
             agent = spec.clean_agent({**body.agent, "id": agent_id})
         except spec.SpecError as e:
             raise fail(422, e.code, e.field) from None
+        if body.expected_version is not None:  # a draft made on v2 never silently overwrites a v3 published since
+            try:
+                listed = await store_call(st, "agent_versions", me.user_id, {"id": agent["id"]})
+            except HTTPException as e:
+                if e.status_code != 404:
+                    raise
+                listed = {"versions": []}
+            latest = max((v.get("version") or 0 for v in listed.get("versions") or []), default=0)
+            if latest > body.expected_version:
+                raise HTTPException(409, {"code": "version_conflict", "message": "a newer version was published",
+                                          "version": latest})  # fmt: skip
         got = await store_call(st, "agent_save", me.user_id, {"agent": agent})
         return {"agent": agent, "version": got.get("version"), "updated_at": got.get("updated_at")}
 

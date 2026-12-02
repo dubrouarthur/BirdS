@@ -393,3 +393,162 @@ export function ago(ts, now, lang = "fr") {
   const d = Math.round(h / 24);
   return fr ? `il y a ${d} j` : `${d} d ago`;
 }
+
+// ------------------------------------------------------------------ the end of a stream
+
+/** The SSE frames of a stream that ended: the decoder's last bytes and an unfinished last frame (no blank line). */
+export function sseFlush(rest) {
+  return sseFrames(`${rest || ""}\n\n`).events;
+}
+
+// ------------------------------------------------------------------ file names
+
+/** « Assistant réunions » → « assistant-reunions »: accents dropped (NFKD, then the combining marks), never « re-unions ». */
+export function slugify(name, max = 40) {
+  const s = String(name || "")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, max)
+    .replace(/-+$/, "");
+  return s;
+}
+
+// ------------------------------------------------------------------ what changed (the editor's status, the history)
+
+const sameList = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
+const mcpKey = (a) => (a?.mcp || []).map((m) => `${m.server}:${[...(m.tools || [])].sort().join(",")}`).sort().join("|");
+
+/** The fields that differ between two agents, compared field by field the way they are saved (no JSON of the whole
+ *  agent: this runs at most once per frame while the person types). */
+export function changedFields(a, b) {
+  if (!b) return ["new"];
+  const out = [];
+  if (oneLine(a?.name) !== oneLine(b.name)) out.push("name");
+  if (oneLine(a?.description) !== oneLine(b.description)) out.push("description");
+  if (String(a?.instructions ?? "").trim() !== String(b.instructions ?? "").trim()) out.push("instructions");
+  const st = (x) => (x?.starters || []).map(oneLine).filter(Boolean);
+  if (!sameList(st(a), st(b))) out.push("starters");
+  if ((a?.reflexion || "auto") !== (b.reflexion || "auto")) out.push("reflexion");
+  if ((a?.color || "cobalt") !== (b.color || "cobalt")) out.push("color");
+  if (!sameList([...(a?.tools || [])].sort(), [...(b.tools || [])].sort())) out.push("tools");
+  if (!sameList([...(a?.skills || [])].sort(), [...(b.skills || [])].sort())) out.push("skills");
+  if (mcpKey(a) !== mcpKey(b)) out.push("mcp");
+  return out;
+}
+
+const groupsOf = (tools) => TOOL_GROUPS.filter((g) => g.tools.some((t) => (tools || []).includes(t))).map((g) => g.key);
+
+/** What a version changed against the one before, as codes the page puts in words:
+ *  [{code: "instructions"}, {code: "starters", n: +1}, {code: "tools", on: ["charts"], off: []}, …]. */
+export function versionSummary(prev, cur) {
+  if (!prev) return [{ code: "created" }];
+  const out = [];
+  for (const f of changedFields(cur, prev)) {
+    if (f === "starters") out.push({ code: "starters", n: (cur.starters || []).filter(Boolean).length - (prev.starters || []).filter(Boolean).length });
+    else if (f === "tools") {
+      const was = groupsOf(prev.tools);
+      const now = groupsOf(cur.tools);
+      out.push({ code: "tools", on: now.filter((g) => !was.includes(g)), off: was.filter((g) => !now.includes(g)) });
+    } else if (f === "skills") out.push({ code: "skills", n: (cur.skills || []).length - (prev.skills || []).length });
+    else if (f === "mcp") out.push({ code: "mcp", n: enabledMcpTools(cur) - enabledMcpTools(prev) });
+    else out.push({ code: f });
+  }
+  return out.length ? out : [{ code: "same" }];
+}
+
+/** A line diff of two texts (the instructions before « Restaurer »): [{op: "=", "+", "-", text}]. LCS on lines,
+ *  400 lines at most each side (the instructions are 8 000 characters at most). */
+export function lineDiff(before, after) {
+  const a = String(before || "").split("\n").slice(0, 400);
+  const b = String(after || "").split("\n").slice(0, 400);
+  const n = a.length;
+  const m = b.length;
+  const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i -= 1)
+    for (let j = m - 1; j >= 0; j -= 1) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) (out.push({ op: "=", text: a[i] }), (i += 1), (j += 1));
+    else if (dp[i + 1][j] >= dp[i][j + 1]) (out.push({ op: "-", text: a[i] }), (i += 1));
+    else (out.push({ op: "+", text: b[j] }), (j += 1));
+  }
+  while (i < n) (out.push({ op: "-", text: a[i] }), (i += 1));
+  while (j < m) (out.push({ op: "+", text: b[j] }), (j += 1));
+  return out;
+}
+
+// ------------------------------------------------------------------ the skill form (Nom, Quand l'utiliser, Méthode)
+
+/** A SKILL.md from the simple form; the name (kebab-case) is derived from the title. */
+export function skillFromForm({ title, when, method }) {
+  const name = slugify(title, 64) || "competence";
+  const head = oneLine(title) || name;
+  return `---\nname: ${name}\ndescription: ${oneLine(when)}\n---\n\n# ${head}\n\n${String(method || "").trim()}\n`;
+}
+
+/** The form's fields from a skill (the title is the body's first heading when there is one). */
+export function skillToForm(skill) {
+  const body = String(skill?.body || "").trim();
+  const m = body.match(/^#\s+(.+)\n*/);
+  return { title: m ? m[1].trim() : String(skill?.name || ""), when: String(skill?.description || ""), method: m ? body.slice(m[0].length).trim() : body };
+}
+
+// ------------------------------------------------------------------ local drafts (never a version, never sent)
+
+export const DRAFT_DAYS = 30;
+export const DRAFT_MAX = 20;
+
+/** The drafts kept: younger than 30 days, the 20 most recent. ``map``: {agentId: {agent, base, at}}. */
+export function pruneDrafts(map, now = Date.now()) {
+  const keep = Object.entries(map && typeof map === "object" ? map : {})
+    .filter(([id, d]) => ID.test(id) && d && typeof d.agent === "object" && now - (Number(d.at) || 0) < DRAFT_DAYS * 86400_000)
+    .sort((x, y) => y[1].at - x[1].at)
+    .slice(0, DRAFT_MAX);
+  return Object.fromEntries(keep);
+}
+
+export function putDraft(map, agent, base, now = Date.now()) {
+  return pruneDrafts({ ...(map || {}), [agent.id]: { agent: cleanDraft(agent), base: Number(base) || 0, at: now } }, now);
+}
+
+/** A draft as typed (not trimmed: the caret stays where it was), cut to the limits. */
+function cleanDraft(a) {
+  return {
+    id: a.id,
+    name: String(a.name || "").slice(0, LIMITS.name),
+    description: String(a.description || "").slice(0, LIMITS.description),
+    instructions: String(a.instructions || "").slice(0, LIMITS.instructions),
+    starters: (a.starters || []).slice(0, LIMITS.starters).map((s) => String(s || "").slice(0, LIMITS.starter)),
+    reflexion: a.reflexion,
+    color: a.color,
+    tools: [...(a.tools || [])],
+    skills: [...(a.skills || [])],
+    mcp: (a.mcp || []).map((m) => ({ server: m.server, tools: [...(m.tools || [])] })),
+  };
+}
+
+export function readDraft(map, id, now = Date.now()) {
+  const d = pruneDrafts(map, now)[id];
+  if (!d) return null;
+  const agent = { ...cleanAgent({ ...d.agent, id }), name: String(d.agent.name || ""), instructions: String(d.agent.instructions || ""),
+    description: String(d.agent.description || ""), starters: (d.agent.starters || []).map(String) };
+  return { agent, base: d.base, at: d.at };
+}
+
+// ------------------------------------------------------------------ the browser's version history (its own key)
+
+/** History kept apart from the agents ({agentId: [{version, at, spec}]}): the chat and the list never read it. */
+export function addHistory(hist, agent, now = Date.now()) {
+  const list = [...((hist || {})[agent.id] || []), { version: agent.version, at: now, spec: cleanAgent(agent) }].slice(-LIMITS.versions);
+  return { ...(hist || {}), [agent.id]: list };
+}
+
+/** On a full storage: the oldest versions go first, the last ``keep`` of each agent stay. */
+export function trimHistory(hist, keep = 3) {
+  return Object.fromEntries(Object.entries(hist || {}).map(([id, list]) => [id, (list || []).slice(-keep)]));
+}
