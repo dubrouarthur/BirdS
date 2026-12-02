@@ -1076,7 +1076,7 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
           const names = [...picked].filter((n) => listed.some((x) => x.name === n && x.supported));
           if (names.length) agent.mcp.push({ server: got.id, tools: names });
         }
-        note(t("studio.server.added", { name: got.label }), "ok");
+        setText($("sd-test-status"), t("studio.server.added", { name: got.label })); // the card says it; no toast over the composer
         onDone(`[data-server="${got.id}"] [data-edit-server]`);
       } catch (e) {
         say("bad", errText(e));
@@ -1098,7 +1098,7 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
   });
   card.append(
     h("div", { class: "sd-field" }, h("label", { for: "sd-srv-url", class: "sd-label", text: t("studio.server.url") }), h("div", { class: "sd-inline" }, url, connectBtn)),
-    msg, tokenField, headerField,
+    msg, tokenField, ...(headerField ? [headerField] : []),
     h("div", { class: "sd-field" }, h("label", { for: "sd-srv-label", class: "sd-label", text: t("studio.server.label") }), label),
     tools,
     h("p", { class: "sd-safety is-small" }, icon("shield"), h("span", { text: t("studio.server.safety.short") })),
@@ -1418,7 +1418,7 @@ function skillDialog(skill, { attach = false, trigger = null, example = false } 
       try {
         const saved = await L.saveSkill({ id: skill?.id || D.newId("skill"), ...got.skill });
         if (attach && view.draft && !view.draft.skills.includes(saved.id) && view.draft.skills.length < D.LIMITS.skillsPerAgent) view.draft.skills.push(saved.id);
-        note(t("studio.skill.saved", { name: saved.name }), "ok");
+        setText($("sd-test-status"), t("studio.skill.saved", { name: saved.name })); // the list says it
         if (view.mode === "edit") {
           dlg.returnFocus = null;
           dlg.close();
