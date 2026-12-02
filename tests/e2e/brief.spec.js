@@ -75,7 +75,7 @@ async function open(browser, width, scheme, lang, geo = false) {
 
 async function ask(page, text) {
   await page.fill("#composer-input", text);
-  await page.press("#composer-input", "Enter");
+  await page.press("#composer-input", "Control+Enter");
   await page.waitForSelector("#btn-send:not([hidden])", { timeout: 30000 });
   await page.waitForTimeout(600);
 }
@@ -135,7 +135,7 @@ async function starter(browser, width) {
     return { text: el.value, sel: el.value.slice(el.selectionStart, el.selectionEnd) };
   });
   check(sel.text === "Fais-moi mon brief du matin à Lyon" && sel.sel === "Lyon", `starter-${width}: the request waits, the town selected (${JSON.stringify(sel)})`);
-  await page.press("#composer-input", "Enter");
+  await page.press("#composer-input", "Control+Enter");
   await page.waitForSelector(".widget-brief", { timeout: 30000 });
   await page.waitForSelector("#btn-send:not([hidden])", { timeout: 30000 });
   const card = page.locator(".widget-brief").last();

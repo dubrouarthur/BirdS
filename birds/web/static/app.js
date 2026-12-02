@@ -94,6 +94,7 @@ import { chipsWaiting, cleanSuggestions } from "./followups.js"; // Bird's next 
 import * as cx from "./conversation.js"; // versions, inline edit, documents in context, dialogs, back button
 import * as kept from "./keep.js"; // PDFs, office files and image thumbnails kept across a reload (IndexedDB)
 import {
+  autoTitle,
   cleanTitle,
   contextDocs,
   convLangToSend,
@@ -102,6 +103,7 @@ import {
   fork,
   keepConvLang,
   switchVersion,
+  userTitled,
   validGroup,
 } from "./conversation-data.js";
 
@@ -333,6 +335,37 @@ function loadTurns(list) {
     });
 }
 
+// ------------------------------------------------------------------ drafts, one per conversation
+// What is typed and not sent stays with its own conversation: a new chat starts empty, coming back gives the text
+// back. In memory for every conversation, in this browser for a saved one (bird.draft.<id>); a temporary chat never
+// writes it. Cleared on send.
+const drafts = new Map();
+let draftTimer = 0;
+
+function setDraft(conv, text) {
+  if (!conv?.id) return;
+  window.clearTimeout(draftTimer);
+  const value = String(text ?? "");
+  if (value.trim()) drafts.set(conv.id, value);
+  else drafts.delete(conv.id);
+  if (pz.isTemp(conv)) return;
+  const saved = state.convs.some((c) => c.id === conv.id);
+  store.set(`bird.draft.${conv.id}`, value.trim() && saved ? value.slice(0, 24000) : null);
+}
+
+/** Typing: kept after a short pause (a save per key would write the store on every letter). */
+function draftSoon() {
+  const conv = state.conv;
+  if (!conv || state.editing) return;
+  window.clearTimeout(draftTimer);
+  draftTimer = window.setTimeout(() => state.conv === conv && setDraft(conv, input().value), 400);
+}
+
+function getDraft(conv) {
+  if (!conv?.id) return "";
+  return drafts.get(conv.id) ?? (pz.isTemp(conv) ? "" : store.get(`bird.draft.${conv.id}`) || "");
+}
+
 function openConv(id) {
   if (menuFor !== null) {
     menuFor = null;
@@ -348,7 +381,10 @@ function openConv(id) {
   // reference to it); that conversation is opened from memory, never from its saved copy
   const conv =
     (id && running.get(id)?.conv) || (id && loadConv(id)) || newConv();
+  if (state.conv && !state.editing) setDraft(state.conv, input().value); // the text typed stays with its conversation
   state.conv = conv;
+  input().value = getDraft(conv);
+  autosize();
   syncBusy();
   restoreKept(conv);
   state.editing = false;
@@ -435,6 +471,7 @@ async function proposeTitle(conv, turn) {
     const title = cleanTitle((await response.json())?.title, "");
     if (!title || conv.title !== before || title === before) return;
     conv.title = title;
+    conv.proposed = title; // told apart from a title the user typed (editSend keeps that one)
     if (state.convs.some((c) => c.id === conv.id)) saveConv(conv);
     if (state.conv === conv) {
       updateTop();
@@ -443,13 +480,6 @@ async function proposeTitle(conv, turn) {
   } catch {
     /* the start of the question stays */
   }
-}
-
-function autoTitle(text) {
-  const clean = String(text).replace(/\s+/g, " ").trim();
-  if (clean.length <= 52) return clean;
-  const cut = clean.slice(0, 52);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 24))}…`;
 }
 
 // ------------------------------------------------------------------ sidebar
@@ -558,6 +588,7 @@ function renderSidebar() {
           if (conv) {
             conv.title = value;
             conv.titled = true; // the user's own title: never replaced by a proposed one
+            conv.userTitled = true; // nor by editing the first question
             store.set(`bird.conv.${c.id}`, JSON.stringify(slim(conv)));
           }
           store.set("bird.convs", JSON.stringify(state.convs));
@@ -758,6 +789,8 @@ function deleteConv(id, title) {
   const at = state.convs.findIndex((c) => c.id === id);
   const entry = state.convs[at];
   store.set(`bird.conv.${id}`, null);
+  store.set(`bird.draft.${id}`, null);
+  drafts.delete(id);
   state.convs = state.convs.filter((c) => c.id !== id);
   store.set("bird.convs", JSON.stringify(state.convs));
   if (menuFor !== null) {
@@ -1674,6 +1707,57 @@ function imagesAvailable() {
   if (mode === "user")
     return modes.user !== false && state.prefs.userImages !== false;
   return !!modes[mode];
+}
+
+/** Files dropped anywhere in the window, not only on the composer: a full-window layer says where they go, and a
+ * drop never makes the browser open the file (which would leave Bird and cut an answer). The canvas, the dialogs
+ * (Studio) and the composer keep their own handling; outside the chat view a drop is only stopped. */
+function bindPageDrop() {
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  const own = (e) => !!e.target?.closest?.("#canvas, dialog, #composer");
+  let layer = null;
+  let depth = 0;
+  const show = (on) => {
+    if (on && !layer) {
+      layer = document.createElement("div");
+      layer.className = "page-drop";
+      layer.setAttribute("aria-hidden", "true");
+      const box = document.createElement("div");
+      box.className = "page-drop-box";
+      box.innerHTML = '<svg class="icon" viewBox="0 0 20 20" focusable="false"><path d="M10 3.500v9M6 9l4 4 4-4M4 16.500h12" /></svg>';
+      const label = document.createElement("span");
+      box.append(label);
+      layer.append(box);
+      document.body.append(layer);
+    }
+    if (on) layer.querySelector("span").textContent = t("att.drop.page");
+    document.body.classList.toggle("is-page-drop", on);
+  };
+  document.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    depth += 1;
+    if (state.view === "chat" && !document.querySelector("dialog[open]")) show(true);
+  });
+  document.addEventListener("dragleave", (e) => {
+    if (!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (!depth) show(false);
+  });
+  document.addEventListener("dragover", (e) => {
+    if (!hasFiles(e) || e.defaultPrevented) return;
+    e.preventDefault(); // without it the drop below never fires and the browser opens the file
+    if (e.dataTransfer) e.dataTransfer.dropEffect = own(e) || state.view !== "chat" ? "none" : "copy";
+  });
+  document.addEventListener("drop", (e) => {
+    depth = 0;
+    show(false);
+    if (!hasFiles(e)) return;
+    const handled = e.defaultPrevented; // the composer (or a dialog) took it already
+    e.preventDefault();
+    if (handled || own(e) || state.view !== "chat" || document.querySelector("dialog[open]")) return;
+    onFiles([...(e.dataTransfer?.files || [])]);
+    $("composer-input").focus({ preventScroll: true });
+  });
 }
 
 async function onFiles(files) {
@@ -2940,6 +3024,7 @@ function send(text, opts = {}) {
   sentImages.set(conv.turns[conv.turns.length - 2], payload);
   pending.images = [];
   input().value = "";
+  setDraft(conv, "");
   autosize();
   renderChat();
   scrollToEnd(true);
@@ -3093,13 +3178,16 @@ async function chartXlsx(turn, spec) {
           columns: spec.columns,
           rows: spec.rows,
         },
-        // the chart itself, as a native Excel chart beside the table (type, horizontal, named colours)
-        chart: {
-          type: spec.type,
-          title: spec.title,
-          horizontal: spec.horizontal === true,
-          colors: spec.colors || {},
-        },
+        // the chart itself, as a native Excel chart beside the table (type, horizontal, named colours); a table
+        // taken from an answer (modules.js) has none
+        chart: spec.type
+          ? {
+              type: spec.type,
+              title: spec.title,
+              horizontal: spec.horizontal === true,
+              colors: spec.colors || {},
+            }
+          : null,
         lang: state.conv?.lang || state.prefs.lang,
       }),
     });
@@ -3170,9 +3258,8 @@ async function exportAnswer(turn, format) {
 /** « Modifier » on the last question (shortcut): it opens in place, like any other. */
 function editLast() {
   if (state.busy) return;
-  editUser(
-    [...state.conv.turns].reverse().find((x) => x.role === "user" && !x.hidden),
-  );
+  const last = [...(state.conv?.turns || [])].reverse().find((x) => x.role === "user" && !x.hidden);
+  if (last) editUser(last);
 }
 
 /** A question edited in place: a new version of the conversation from there, its files and images kept. */
@@ -3200,7 +3287,13 @@ function editSend(i, text) {
   fork(turns, i, [user, turn]);
   lazy.mods.canvas?.followBranch(conv);
   keepThumbs(conv, user);
-  if (i === 0) conv.title = autoTitle(text);
+  // the first question edited: a title the user typed stays; an automatic one follows the new question (the start
+  // of it now, a clean proposal once the new answer is there)
+  if (i === 0 && !userTitled(conv, old)) {
+    conv.title = autoTitle(text);
+    conv.titled = false;
+    delete conv.proposed;
+  }
   saveConv(conv);
   renderChat();
   scrollToEnd(true);
@@ -3636,12 +3729,15 @@ function bind() {
   });
   // a tap on Send keeps the focus (and the phone keyboard) in the message box, so the layout does not move under the finger
   $("btn-send").addEventListener("mousedown", (e) => e.preventDefault());
+  window.addEventListener("pagehide", () => state.conv && !state.editing && setDraft(state.conv, el.value));
   el.addEventListener("input", () => {
+    draftSoon();
     slashIndex = 0;
     slashBrowse = false; // typing closes « + Outils » (a « / » opens the filtered list again)
     autosize();
     updateComposer();
   });
+  el.enterKeyHint = cx.touchNewline() ? "enter" : "send"; // the phone keyboard's key says what it does
   el.addEventListener("keydown", (e) => {
     const matches = !$("slash-menu").hidden && slashMatches();
     if (matches && matches.length) {
@@ -3667,8 +3763,24 @@ function bind() {
       }
     }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      // a phone or a tablet: the keyboard's return key starts a new line (it has no Shift+Enter), the send button
+      // sends; Ctrl / ⌘ + Enter still sends from a keyboard plugged in
+      if (cx.touchNewline() && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       send(el.value);
+    } else if (
+      e.key === "ArrowUp" &&
+      !e.shiftKey &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.isComposing &&
+      !el.value &&
+      !state.busy
+    ) {
+      // ↑ in the empty box: the last question opens in place, to fix it (ChatGPT, Slack)
+      e.preventDefault();
+      editLast();
     }
   });
   el.addEventListener("paste", (e) => {
@@ -3769,6 +3881,7 @@ function bind() {
     zone.classList.remove("is-drop");
     onFiles([...(e.dataTransfer?.files || [])]);
   });
+  bindPageDrop();
   bindLightbox();
   $("btn-stop").addEventListener("click", stop);
   mountPicker($("rf-slot"), (choice) => {
@@ -3888,10 +4001,13 @@ function bind() {
     }
   });
   document.addEventListener("keydown", (e) => {
-    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(
-      document.activeElement?.tagName || "",
-    );
+    // An inline edit (a canvas title or slide text, contenteditable) counts as typing, like a field: « / », « ? »
+    // and Ctrl+B / Ctrl+K stay in it instead of jumping to the composer and saving a half-typed edit
+    const a = document.activeElement;
+    const inline = !!a?.isContentEditable;
+    const typing = inline || /^(INPUT|TEXTAREA|SELECT)$/.test(a?.tagName || "");
     const mod = e.ctrlKey || e.metaKey;
+    if (inline && mod && /^[bk]$/i.test(e.key)) return;
     if (mod && e.key.toLowerCase() === "k") {
       e.preventDefault();
       openConv(null);
@@ -3899,6 +4015,20 @@ function bind() {
     } else if (mod && e.key.toLowerCase() === "b") {
       e.preventDefault();
       setSidebar(!document.body.classList.contains("side-open"));
+    } else if (mod && e.shiftKey && !e.altKey && (e.code === "Semicolon" || e.key === ";")) {
+      // copy the last answer, as its Copy button does (text/html + text/plain)
+      e.preventDefault();
+      const copy = [...document.querySelectorAll('#conversation .turn-bird [data-act="copy"]')].pop();
+      if (copy) copy.click();
+      else toast(t("keys.copy.none"), "error");
+    } else if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      if (state.view !== "chat") showView("chat");
+      if (!document.body.classList.contains("side-open")) setSidebar(true);
+      const box = $("conv-search");
+      box.closest(".side-search").hidden = false;
+      box.focus();
+      box.select();
     } else if (e.key === "Escape") {
       if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
       const target = e.target;
@@ -4196,6 +4326,7 @@ async function init() {
     onChange: () => saveConv(),
     onSuggest: (text) => send(text),
     headers: requestHeaders,
+    onTableXlsx: chartXlsx, // a Markdown table's « Excel » button: the same make_sheet export, without a chart
   });
   pz.setPersonalHooks({
     openConv,
@@ -4260,6 +4391,7 @@ async function init() {
   const current = store.get("bird.current");
   state.conv = (current && loadConv(current)) || newConv();
   restoreKept(state.conv);
+  if (!input().value) input().value = getDraft(state.conv); // a reload gives back what was typed and not sent
   bind();
   trackViewport();
   trackTyping();

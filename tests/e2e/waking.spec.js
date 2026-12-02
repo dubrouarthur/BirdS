@@ -155,7 +155,7 @@ async function queued(browser, cfg) {
   check(await page.evaluate(() => document.activeElement?.id === "composer-input"), `${cfg.name}: closed, the composer has the focus`);
   // a message while it starts: the sheet again, « gardé »
   await page.fill("#composer-input", "Bonjour Bird");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Enter");
   await sheet(page).waitFor({ state: "visible", timeout: 5000 });
   check(/Votre message est gardé/.test(await sheet(page).innerText()), `${cfg.name}: the message is kept`);
   // the turn runs out of time: the message stays queued (« Me prévenir » armed), the sheet stays
@@ -186,7 +186,7 @@ async function inflight(browser, cfg) {
   await sheet(page).waitFor({ state: "detached", timeout: 3000 });
   await asleep(14);
   await page.fill("#composer-input", "Bonjour");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Enter");
   await sheet(page).waitFor({ state: "visible", timeout: 5000 });
   await page.waitForFunction(() => /Prêt/.test(document.querySelector("dialog.wk-sheet")?.innerText || ""), null, { timeout: 40000 });
   check(true, `${cfg.name}: in flight, « Prêt » when the model writes`);

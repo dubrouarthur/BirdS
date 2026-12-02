@@ -80,7 +80,7 @@ function fakeFetch(scripts) {
 async function ask(page, play, text) {
   await page.evaluate((p) => (window.__play = p), play);
   await page.fill("#composer-input", text);
-  await page.press("#composer-input", "Enter");
+  await page.press("#composer-input", "Control+Enter");
 }
 
 async function idle(page) {

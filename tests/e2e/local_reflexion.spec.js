@@ -267,7 +267,7 @@ const prefs = (lang, extra = {}) =>
       // still on Auto, a turn: « auto » goes to the machine
       await page.keyboard.press("Escape");
       await page.fill("#composer-input", lang === "en" ? "Hello" : "Bonjour");
-      await page.press("#composer-input", "Enter");
+      await page.press("#composer-input", "Control+Enter");
       await page.waitForSelector("#btn-send:not([hidden])", { timeout: 60000 });
       const sent = chats.at(-1);
       if (

@@ -444,11 +444,75 @@ _DANGLING = re.compile(
 )
 
 
+# a straight or curly quote that opens a word (« la clé 'date », « le mot "devis ») and one that closes it; an
+# apostrophe inside a word (« d'exemple », « l'équipe ») is neither
+_QUOTE_OPEN = re.compile(r"(?:^|[\s(])['‘\"“]\w")
+_QUOTE_CLOSE = re.compile(r"\w[.!?]?['’\"”](?=$|[\s,;:.!?)])")
+
+
 def cut_label(label: str) -> bool:
     """Was this label cut short (by the schema's bound or by the model)? Then the chip is dropped, not trimmed."""
     s = label.strip()
     return (len(s) >= LABEL_HARD or bool(_DANGLING.search(s)) or s.count("«") > s.count("»")
-            or s.count("(") > s.count(")") or s.endswith(("…", "...")))  # fmt: skip
+            or s.count("(") > s.count(")") or s.endswith(("…", "..."))
+            or len(_QUOTE_OPEN.findall(s)) > len(_QUOTE_CLOSE.findall(s)) or s.count('"') % 2 == 1)  # fmt: skip
+
+
+# a next step that adds what the request already asked for (« Ajoute un commentaire explicatif » under « … avec un
+# commentaire »): a safety net on the model's choice, not routing (measured: a 60 % word overlap dropped 12 good
+# chips of the recorded runs, « Ajoute une diapositive sur les outils numériques » among them; all words: none). Only the « add / give / write / make » steps: a
+# step that works on what is there (« Détaille le budget », « Traduis le tableau ») is never redundant by its words.
+_ADDS = re.compile(
+    r"^(?:ajout\w*|rajout\w*|inclu\w*|int[eé]gr\w*|ins[eè]r\w*|mets|mettre|donne\w*|[eé]cri\w*|r[eé]dig\w*|"
+    r"fais|faire|cr[eé]e\w*|g[eé]n[eè]r\w*|propose\w*|add|adds|include\w*|insert\w*|put|give|write|draft|make|"
+    r"create|generate)\b",
+    re.I,
+)
+# words that carry no subject of their own: articles, prepositions, the step's verbs, vague qualifiers
+_FILLER = set(
+    "les des une un du de la le au aux et ou en sur pour par avec dans plus encore aussi autre autres nouveau nouvelle "
+    "petit petite court courte simple explicatif explicative explicatifs detaille detaillee complet complete concret "
+    "concrete clair claire bref breve rapide supplementaire supplementaires quelques expliquant explique detaillant "
+    "decrivant this that the and for with into more another some new short brief simple clear quick extra additional "
+    "small detailed explanatory explaining describing".split()
+)
+
+
+def _stem(w: str) -> str:
+    return w[:-1] if len(w) > 3 and w[-1] in "sx" else w
+
+
+def _content_words(text: str) -> set[str]:
+    return {_stem(w) for w in re.findall(r"[a-z]+", fold(text)) if len(w) > 2 and w not in _FILLER}
+
+
+# where a step puts things, not what it adds (« une section sur le budget »: « budget » is the subject)
+_CONTAINERS = set(
+    "section sections partie parties paragraphe chapitre diapositive diapositives diapo diapos slide slides page pages "
+    "bloc blocs part paragraph chapter block".split()
+)
+
+
+def already_asked(label: str, prompt: str, request: str, answer: str = "") -> bool:
+    """Does this « add … » step only ask again for what the request (or a heading of the answer) already has?
+    The label's content words (its verb, articles, vague qualifiers and the place it puts things left out; the
+    prompt's when the label is not an « add »): all of them already in the request plus the answer's headings.
+    The label first: a prompt repeats the subject to stand alone (« … à la note sur la semaine de quatre jours »)."""
+    step = label if _ADDS.match(fold(label)) else prompt if _ADDS.match(fold(prompt)) else ""
+    if not step or not str(request or "").strip():
+        return False
+    words = _content_words(_ADDS.sub("", fold(step), count=1)) - _CONTAINERS
+    if not words:
+        return False
+    heads = " ".join(re.findall(r"(?m)^\s{0,3}#{1,6}\s+(.+)$", str(answer or "")))
+    have = _content_words(f"{request} {heads}")
+    # « tri » / « trie », « exemple » / « exemples »: the same word give or take an ending of two letters
+    return all(any(_same_word(w, h) for h in have) for w in words)
+
+
+def _same_word(a: str, b: str) -> bool:
+    short, long = sorted((a, b), key=len)
+    return short == long or (len(short) >= 3 and long.startswith(short) and len(long) - len(short) <= 2)
 
 
 # a capability that can be off on a deployment, when the model gave no ``needs`` label (an endpoint without
@@ -539,8 +603,10 @@ def _near_twin(a: str, b: str) -> bool:
     return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= 0.7
 
 
-def validate(obj, *, lang: str = "fr", available: set[str] | None = None) -> tuple[list[dict], list[tuple[str, str]]]:
-    """(kept suggestions, dropped [(label, reason)]). ``available``: the modules and tools on (None: all).
+def validate(obj, *, lang: str = "fr", available: set[str] | None = None, request: str = "",
+             answer: str = "") -> tuple[list[dict], list[tuple[str, str]]]:  # fmt: skip
+    """(kept suggestions, dropped [(label, reason)]). ``available``: the modules and tools on (None: all);
+    ``request`` / ``answer``: the turn the steps follow (a step that asks again for what the request had: « asked »).
 
     The model's own ``needs`` label decides what is doable: « user » / « none » are dropped (``cannot``), a module
     that is off too (``off``); the patterns below only catch what a wrong or missing label lets through."""
@@ -580,6 +646,8 @@ def validate(obj, *, lang: str = "fr", available: set[str] | None = None) -> tup
             why = "off"
         elif wrong_language(both, lang):
             why = "language"
+        elif already_asked(label, prompt, request, answer):
+            why = "asked"
         if not why:
             k = fold(prompt)
             if any(k == s or fold(label) == s for s in seen):
@@ -646,7 +714,7 @@ def generate(llm, tok, request: str, answer: str, *, lang: str = "fr", names: se
     obj = parse(out.get("text") or "", "" if kind else PREFIX)
     if obj is None:
         return {**out_meta, "seconds": seconds, "why": "invalid_json", "usage": usage}
-    items, dropped = validate(obj, lang=lang, available=available)
+    items, dropped = validate(obj, lang=lang, available=available, request=request, answer=answer)
     if not made and len(str(answer).strip()) < SHORT_ANSWER:
         # « Fais une version courte » under a five-line answer: the known passe-partout, never offered there
         dropped += [(x["label"], "already_short") for x in items if _SHORTEN.search(x["label"] + " " + x["prompt"])]

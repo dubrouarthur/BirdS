@@ -14,6 +14,7 @@ import {
 } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { safeUrl } from "./markdown.js";
+import { fileBase, tableMatrix, toCsv, toHtml, toTsv } from "./tablekit.js";
 
 // ------------------------------------------------------------------ strings (FR first, EN parity)
 
@@ -56,6 +57,12 @@ const FR = {
   "mod.timeline.sources": "Dates relevées dans les sources.",
   "mod.matrix.title": "Comparaison",
   "mod.matrix.sort": "Trier par {col}",
+  "mod.table.tools": "Tableau",
+  "mod.table.copy": "Copier",
+  "mod.table.copy.aria": "Copier le tableau (colle en colonnes dans un tableur)",
+  "mod.table.copied": "Tableau copié",
+  "mod.table.csv.aria": "Télécharger le tableau en CSV",
+  "mod.table.xlsx.aria": "Télécharger le tableau en Excel (.xlsx)",
   "mod.matrix.best": "meilleure valeur",
   "mod.matrix.verdict": "Recommandé",
   "mod.matrix.copy": "Copier le tableau",
@@ -134,6 +141,12 @@ const EN = {
   "mod.timeline.sources": "Dates found in the sources.",
   "mod.matrix.title": "Comparison",
   "mod.matrix.sort": "Sort by {col}",
+  "mod.table.tools": "Table",
+  "mod.table.copy": "Copy",
+  "mod.table.copy.aria": "Copy the table (pastes as columns in a spreadsheet)",
+  "mod.table.copied": "Table copied",
+  "mod.table.csv.aria": "Download the table as CSV",
+  "mod.table.xlsx.aria": "Download the table as Excel (.xlsx)",
   "mod.matrix.best": "best value",
   "mod.matrix.verdict": "Recommended",
   "mod.matrix.copy": "Copy the table",
@@ -1531,6 +1544,62 @@ const TASK = /^\s*\[( |x|X)\]\s+/;
 /** Task items (« - [ ] … ») become checkboxes, long tables get sortable headers, acronyms defined in the answer
  * (« Règlement général sur la protection des données (RGPD) ») get their definition on later uses. Idempotent:
  * already enhanced nodes are skipped. Pure presentation of the answer's own text: nothing is added to it. */
+/** The small bar over a table in an answer: « Copier » (HTML + tab-separated text), CSV, Excel (.xlsx made on the
+ * server by the same generator as the agent's spreadsheets, through hooks.onTableXlsx). */
+function tableBar(table, turn) {
+  const title = () => {
+    const prev = table.closest(".table-wrap")?.previousElementSibling;
+    const heading = prev && /^H[1-6]$/.test(prev.tagName) ? prev.textContent : "";
+    return (heading || state.conv?.title || t("mod.table.tools")).trim().slice(0, 120);
+  };
+  const copy = async () => {
+    const rows = tableMatrix(table);
+    const text = toTsv(rows);
+    try {
+      if (globalThis.ClipboardItem && navigator.clipboard?.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/html": new Blob([`<meta charset="utf-8">${toHtml(rows)}`], { type: "text/html" }),
+            "text/plain": new Blob([text], { type: "text/plain" }),
+          }),
+        ]);
+        return toast(t("mod.table.copied"), "ok");
+      }
+    } catch {
+      /* refused: the plain text way */
+    }
+    copyText(text, t("mod.table.copied"));
+  };
+  const csv = () => {
+    const sep = state.prefs?.lang === "en" ? "," : ";"; // a French Excel splits on « ; »
+    const body = toCsv(tableMatrix(table), sep);
+    download(`${fileBase(title(), "tableau")}.csv`, "text/csv", new Blob(["\ufeff", body], { type: "text/csv;charset=utf-8" }));
+  };
+  const xlsx = () => {
+    const [columns, ...rows] = tableMatrix(table);
+    hooks.onTableXlsx?.(turn, { title: title(), columns, rows });
+  };
+  const btn = (iconName, label, aria, onclick) =>
+    h(
+      "button",
+      { class: "code-copy tbl-btn", type: "button", "aria-label": aria, title: aria, onclick },
+      icon(iconName),
+      h("span", { class: "code-btn-t", text: label }),
+    );
+  return h(
+    "div",
+    { class: "code-head tbl-head", role: "group", "aria-label": t("mod.table.tools") },
+    h("span", { class: "code-lang", text: t("mod.table.tools") }),
+    h(
+      "span",
+      { class: "tbl-actions" },
+      btn("copy", t("mod.table.copy"), t("mod.table.copy.aria"), copy),
+      btn("download", "CSV", t("mod.table.csv.aria"), csv),
+      hooks.onTableXlsx && btn("download", "Excel", t("mod.table.xlsx.aria"), xlsx),
+    ),
+  );
+}
+
 export function enhanceAnswer(md, turn) {
   if (!md || !turn?.answer) return;
   turn.ui ||= {};
@@ -1597,6 +1666,15 @@ export function enhanceAnswer(md, turn) {
     });
     table.classList.add("md-sortable");
   });
+  // a table of two rows or more: copy (columns kept on paste) and download, read at click time (a sorted table is
+  // taken as shown). Not while the answer is still being written: the table may grow.
+  if (!md.classList.contains("streaming"))
+    md.querySelectorAll(".table-wrap > table:not([data-bar])").forEach((table) => {
+      table.dataset.bar = "1";
+      if ((table.tBodies[0]?.rows.length || 0) < 2) return;
+      // inside the wrap (one element per Markdown block: turns.js redraws by position), held at its left edge
+      table.before(tableBar(table, turn));
+    });
   if (!md.dataset.gloss) {
     md.dataset.gloss = "1";
     const text = md.textContent;

@@ -57,7 +57,12 @@ export function versionPager(turns, i, onSwitch, disabled = false) {
 
 // ------------------------------------------------------------------ editing a question in place
 
-/** The inline editor that replaces a bubble: Annuler / Envoyer, Enter sends, Escape cancels. */
+/** A touch screen: its keyboard has no Shift+Enter, so the return key writes a new line (the composer does the same). */
+export function touchNewline() {
+  return !!globalThis.matchMedia?.("(pointer: coarse)").matches;
+}
+
+/** The inline editor that replaces a bubble: Annuler / Envoyer, Enter sends (a new line on a phone), Escape cancels. */
 export function inlineEditor(text, { onSend, onCancel, keeps = false }) {
   const area = h("textarea", { class: "cx-edit-input", rows: "2", "aria-label": t("cx.edit.label"), maxlength: "24000" });
   area.value = text;
@@ -75,10 +80,12 @@ export function inlineEditor(text, { onSend, onCancel, keeps = false }) {
       e.stopPropagation();
       onCancel();
     } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      if (touchNewline() && !e.ctrlKey && !e.metaKey) return; // a phone: return is a new line, « Envoyer » sends
       e.preventDefault();
       if (area.value.trim()) onSend(area.value.trim());
     }
   });
+  area.enterKeyHint = touchNewline() ? "enter" : "send";
   const box = h(
     "div",
     { class: "cx-edit" },

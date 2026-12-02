@@ -344,7 +344,7 @@ async function model(browser, opts) {
   // a paused model: an honest card, « Me prévenir » and « Réessayer »; never the demo (the owner's rule)
   p.plan = ["down"];
   await p.fill("#composer-input", "Bonjour");
-  await p.keyboard.press("Enter");
+  await p.keyboard.press("Control+Enter");
   await p.waitForSelector(".notice[data-error='endpoint_down']");
   const card = await p.locator(".notice").last().innerText();
   check(
@@ -373,7 +373,7 @@ async function model(browser, opts) {
   // a 429 without a code: words, a countdown, then the message goes again on its own
   p.plan = ["429", "down"];
   await p.fill("#composer-input", "Encore");
-  await p.keyboard.press("Enter");
+  await p.keyboard.press("Control+Enter");
   await p.waitForSelector(".notice [data-until]");
   const r = await p.locator(".notice").last().innerText();
   check(
@@ -387,7 +387,7 @@ async function model(browser, opts) {
   // a friendly code with the server's English text: the French sentence, the raw text folded away
   p.plan = ["422"];
   await p.fill("#composer-input", "Une image");
-  await p.keyboard.press("Enter");
+  await p.keyboard.press("Control+Enter");
   await p.waitForTimeout(600);
   const t422 = await p
     .locator(".notice")
@@ -459,7 +459,7 @@ async function settings(browser, opts) {
   await p.locator("#btn-back").click();
   p.plan = ["ok"];
   await p.fill("#composer-input", "Bonjour");
-  await p.keyboard.press("Enter");
+  await p.keyboard.press("Control+Enter");
   await p.waitForFunction(
     () => !document.querySelector('.turn-bird[aria-busy="true"]'),
     null,

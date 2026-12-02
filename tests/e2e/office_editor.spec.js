@@ -50,7 +50,7 @@ async function run(name, options) {
     "#composer-input",
     "Prépare une présentation pptx sur la sobriété numérique",
   );
-  await page.press("#composer-input", "Enter");
+  await page.press("#composer-input", "Control+Enter");
   await idle(page);
   await page.waitForSelector(".deck-stage .slide-canvas", { timeout: 20000 });
   check(

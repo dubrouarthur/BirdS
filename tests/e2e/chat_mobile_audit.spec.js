@@ -52,7 +52,7 @@ async function open(browser, opts, { lang = "fr-FR", scheme = "light", seed = { 
 async function send(page, text) {
   const before = await page.locator(".turn-user").count();
   await page.fill("#composer-input", text);
-  await page.press("#composer-input", "Enter");
+  await page.press("#composer-input", "Control+Enter");
   await page.waitForFunction((n) => document.querySelectorAll(".turn-user").length > n, before, { timeout: 15000 });
   await page.waitForSelector("#btn-send:not([hidden])", { timeout: 60000 });
   await page.waitForFunction(() => !document.querySelector('.turn-bird[aria-busy="true"]'), null, { timeout: 60000 });
@@ -271,7 +271,7 @@ const CHECKS = {
       r.continue().catch(() => {});
     });
     await page.fill("#composer-input", "Bonjour");
-    await page.press("#composer-input", "Enter");
+    await page.press("#composer-input", "Control+Enter");
     await page.waitForSelector("#btn-stop:not([hidden])");
     const stop = await box(page, "#btn-stop");
     if (Math.abs(stop.w - send0.w) > 1 || Math.abs(stop.h - send0.h) > 1)

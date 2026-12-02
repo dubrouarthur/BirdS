@@ -42,7 +42,7 @@ async function run(name, options, scheme) {
     .click({ timeout: 8000 })
     .catch(() => {});
   await page.fill("#composer-input", "Rédige un rapport sur le vélo en ville");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Enter");
   await page.waitForFunction(
     () => !document.querySelector('.turn-bird[aria-busy="true"]'),
     null,

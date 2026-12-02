@@ -41,7 +41,7 @@ async function say(page, text) {
   if (await page.evaluate(() => !!document.querySelector(".main")?.inert))
     await page.locator('#canvas [data-k="close"]').click();
   await page.fill("#composer-input", text);
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Enter");
   await page.waitForTimeout(150);
   await idle(page);
 }

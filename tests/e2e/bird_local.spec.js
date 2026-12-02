@@ -173,7 +173,7 @@ async function shot(page, file, locator) {
 }
 async function send(page, text) {
   await page.fill("#composer-input", text);
-  await page.press("#composer-input", "Enter");
+  await page.press("#composer-input", "Control+Enter");
   await page.waitForSelector("#btn-send:not([hidden])", { timeout: 60000 });
   await page.waitForTimeout(400);
 }

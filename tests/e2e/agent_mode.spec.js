@@ -41,7 +41,7 @@ function check(cond, what) {
 
 async function send(page, text) {
   await page.fill("#composer-input", text);
-  await page.press("#composer-input", "Enter");
+  await page.press("#composer-input", "Control+Enter");
 }
 
 async function idle(page) {

@@ -39,7 +39,7 @@ async function ask(page, text) {
   const before = await page.locator(".turn-user").count();
   for (let i = 0; i < 3; i++) {
     await page.fill("#composer-input", text);
-    await page.press("#composer-input", "Enter");
+    await page.press("#composer-input", "Control+Enter");
     await page.waitForTimeout(1200);
     if ((await page.locator(".turn-user").count()) > before) break; // the first keystrokes can land before the app is ready
   }

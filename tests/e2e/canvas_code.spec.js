@@ -29,7 +29,7 @@ async function say(page, text) {
   if (await page.evaluate(() => !!document.querySelector(".main")?.inert))
     await page.locator('#canvas [data-k="close"]').click();
   await page.fill("#composer-input", text);
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Enter");
   await page.waitForTimeout(150);
   await idle(page);
   await reopen(page);
@@ -92,7 +92,7 @@ async function run(name, options, { scheme = "light", security = true } = {}) {
 
   // 1. create: three files stream in; the preview appears once the page is whole, then refreshes per file
   await page.fill("#composer-input", "Crée une landing page pour une boulangerie");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Enter");
   if (phone) {
     await idle(page);
     check((await page.locator("#canvas:not([hidden])").count()) === 0, "phone: the sheet stays closed over the answer");

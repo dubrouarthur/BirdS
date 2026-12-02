@@ -68,7 +68,7 @@ async function open(browser, cfg) {
 
 async function send(page, text) {
   await page.fill("#composer-input", text);
-  await page.press("#composer-input", "Enter");
+  await page.press("#composer-input", "Control+Enter");
   await page.waitForFunction(() => !document.querySelector('.turn-bird[aria-busy="true"]'), null, { timeout: 20000 });
   await page.waitForTimeout(400);
 }
