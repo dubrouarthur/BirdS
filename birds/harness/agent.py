@@ -604,6 +604,22 @@ def _made_file(run, ctx: Context) -> bool:
     )  # a chart is shown in the chat, it is not a file
 
 
+def _calm_failure(name: str, outcome: str, error, lang: str, step) -> str:
+    """A provider failure of a data tool (timeout, 429, 5xx, garbage), in calm words: the step carries its code and
+    sentence (the UI shows that, never the transport's text), the model reads what to say and that nothing may be made
+    up (birds/harness/toolerrors.py). '' when the failure is not a provider's (an argument to fix, a policy refusal):
+    the tool's own message stays."""
+    from birds.harness import toolerrors
+
+    d = toolerrors.describe(name, outcome, str(error), lang)
+    if d is None:
+        return ""
+    if step.decision == "blocked":
+        step.decision = "allow"  # a name that does not resolve or an HTML page is an outage, not a security refusal
+    step.info = {**(step.info or {}), "code": "tool_" + d["code"], "summary": d["summary"], "retry": d["retry"]}
+    return d["model"]
+
+
 def _check_untrusted_url(url: object, ctx: Context) -> None:
     """After a page or a file held an injection, read_page may only open a URL the user gave, a search result or a
     page already read. read_page itself applies the same rule as soon as the run holds any external content
@@ -1814,6 +1830,7 @@ class Agent:
                         str(e),
                         f"Error: blocked by the security policy ({e}).",
                     )
+                    result = _calm_failure(name, "blocked", e, run.lang, step) or result
                 except guard.ToolError as e:
                     step.error, result = str(e), f"Error: {e}"
                     if name == "read_file" and "not found" in str(e):
@@ -1822,11 +1839,14 @@ class Agent:
                         names = repair.workspace_files(ctx.workspace)[:8]
                         if names:
                             result += " Files in the workspace: " + ", ".join(f'"{n}"' for n in names) + "."
+                    result = _calm_failure(name, "error", e, run.lang, step) or result
                 except Exception as e:  # a tool bug must never crash the run, nor leak a stack trace to the model
                     step.error = f"{type(e).__name__}: {guard.redact(str(e))[:200]}"
                     result = f"Error: the tool failed ({type(e).__name__})."
+                    result = _calm_failure(name, "crash", step.error, run.lang, step) or result
         if ctx.step_info:
-            step.info, ctx.step_info = dict(ctx.step_info), None
+            # a calm failure's code and sentence (_calm_failure) win over what the tool noted before it failed
+            step.info, ctx.step_info = {**dict(ctx.step_info), **(step.info or {})}, None
             if isinstance(step.info.get("chart"), str):
                 # the chart this step drew (public statistics...): kept on the step (not a field: never serialized)
                 # so a front end can show it even if the model then fails

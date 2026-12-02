@@ -1,0 +1,156 @@
+"""Calm, coded failures of Bird's data tools: what the person reads, what the model is told, what the card offers.
+
+A provider can time out, refuse (429), break (5xx), move a page (404) or answer garbage. Until now the step showed the
+transport's own words (« HTTP 503 », « the service could not be reached (ReadTimeout) », English in a French chat) and
+the model read « Error: HTTP 503 » with nothing to stop it from writing a forecast or a price from memory.
+
+``describe(tool, outcome, message, lang)`` turns a failure into:
+
+- ``code``: one of ``CODES`` (``unreachable``, ``timeout``, ``busy``, ``down``, ``not_found``, ``bad_answer``,
+  ``empty``, ``limit``); ``""`` when the message is not a provider failure (an argument the tool asks the model to fix,
+  « commune is empty: ask the user… »): that message is kept as it is, it is an instruction;
+- ``summary``: one calm sentence for people, in their language, naming what is unavailable and what to do;
+- ``model``: what the model reads instead of the raw error: say it in one sentence, invent nothing (no figure, no
+  forecast, no address), the card offers « Réessayer ».
+
+Pure: no I/O. Used by ``Agent._execute`` (step info and model text), the server's step event and the « unavailable »
+card (``birds/web/widgets.py``). Measured by ``scripts/tools_audit.py`` (docs/measures/tools-audit-2026-12-02.md).
+"""
+
+from __future__ import annotations
+
+import re
+
+CODES = ("unreachable", "timeout", "busy", "down", "not_found", "refused", "bad_answer", "empty", "limit")
+RETRYABLE = {"unreachable", "timeout", "busy", "down", "bad_answer"}
+
+# what is unavailable, per tool (FR, EN): the subject of the sentence
+WHAT: dict[str, tuple[str, str]] = {
+    "get_weather": ("La météo", "The weather forecast"),
+    "find_places": ("La recherche de lieux", "The place search"),
+    "find_company": ("L'annuaire des entreprises", "The company register"),
+    "convert_currency": ("Le taux de change de la BCE", "The ECB exchange rate"),
+    "work_calendar": ("Le calendrier officiel", "The official calendar"),
+    "lookup_entity": ("Wikipédia", "Wikipedia"),
+    "get_statistics": ("La statistique officielle", "The official statistics"),
+    "find_tenders": ("Le BOAMP (appels d'offres)", "The BOAMP (public tenders)"),
+    "find_papers": ("La recherche de publications", "The scholarly search"),
+    "find_commune": ("La base des communes", "The commune register"),
+    "get_quote": ("Le cours demandé", "The requested price"),
+    "route_travel": ("Le calcul d'itinéraire", "The route planner"),
+    "check_identifier": ("Le registre de vérification", "The verification register"),
+    "water_quality": ("Les analyses d'eau (Hub'Eau)", "The water checks (Hub'Eau)"),
+    "read_page": ("La page demandée", "The requested page"),
+}
+NETWORK_TOOLS = frozenset(WHAT)
+
+# the cause, then what to do (FR, EN)
+_CAUSE = {
+    "unreachable": (("ne répond pas pour le moment", "réessayez dans un instant"),
+                    ("is not answering right now", "try again in a moment")),
+    "timeout": (("a mis trop de temps à répondre", "réessayez dans un instant"),
+                ("took too long to answer", "try again in a moment")),
+    "busy": (("est très sollicité en ce moment", "réessayez dans une minute"),
+             ("is very busy right now", "try again in a minute")),
+    "down": (("est en panne de son côté", "réessayez un peu plus tard"),
+             ("is failing on its side", "try again a little later")),
+    "not_found": (("est introuvable à cette adresse", "vérifiez le lien"),
+                  ("cannot be found at this address", "check the link")),
+    "refused": (("refuse l'accès", "essayez une autre source"),
+                ("refuses access", "try another source")),
+    "bad_answer": (("a renvoyé une réponse illisible", "réessayez dans un instant"),
+                   ("sent back an unreadable answer", "try again in a moment")),
+    "empty": (("n'a renvoyé aucune donnée pour cette demande", "essayez une autre période ou un autre nom"),
+              ("returned no data for this request", "try another period or name")),
+    "limit": (("a atteint la limite de recherches de cette réponse", "posez la suite dans un nouveau message"),
+              ("reached the lookup limit of this answer", "ask the rest in a new message")),
+}  # fmt: skip
+
+# provider and transport messages (guard.py, opendata/http.py, geo.py, the tools' own « returned no … »)
+_RULES: tuple[tuple[str, re.Pattern], ...] = (
+    ("limit", re.compile(r"lookup limit", re.I)),
+    ("busy", re.compile(r"HTTP 429|\bbusy\b|rate.?limit|too many requests|quota", re.I)),
+    ("timeout", re.compile(r"took too long|too slow|timed? ?out|Timeout", re.I)),
+    ("not_found", re.compile(r"HTTP 404|HTTP 410", re.I)),
+    ("down", re.compile(r"HTTP 5\d\d", re.I)),
+    ("refused", re.compile(r"HTTP (?:401|403|451)", re.I)),
+    (
+        "unreachable",
+        re.compile(
+            r"could not be reached|cannot resolve|unavailable|unreachable|ConnectError|"
+            r"RemoteProtocolError|ReadError|connection",
+            re.I,
+        ),
+    ),  # fmt: skip
+    (
+        "bad_answer",
+        re.compile(
+            r"invalid JSON|content type not allowed|damaged|too large|unreadable|HTTP 4\d\d|"
+            r"holds no|returned no (?:list|table)",
+            re.I,
+        ),
+    ),  # fmt: skip
+    ("empty", re.compile(r"returned no data|returned nothing", re.I)),
+)
+# a policy refusal is never dressed up as an outage: the egress guard said no
+_POLICY = re.compile(r"host (?:denied|not (?:in allowlist|allowed))|address not allowed|scheme not allowed|port not "
+                     r"allowed|redirect to another site|with credentials|invalid URL|too many redirects", re.I)  # fmt: skip
+
+
+def classify(outcome: str, message: str) -> str:
+    """The calm code of a failure, or ``""`` (not a provider failure: keep the tool's own words)."""
+    msg = str(message or "")
+    if outcome == "crash":
+        return "unreachable" if re.search(r"Timeout|ConnectError|HTTPError|ReadError", msg) else ""
+    if _POLICY.search(msg):
+        return ""
+    for code, rx in _RULES:
+        if rx.search(msg):
+            return code
+    return ""
+
+
+def what(tool: str, lang: str) -> str:
+    fr, en = WHAT.get(tool, ("Le service", "The service"))
+    return en if lang == "en" else fr
+
+
+def summary(tool: str, code: str, lang: str) -> str:
+    """One calm sentence for people: « La météo ne répond pas pour le moment : réessayez dans un instant. »"""
+    (cfr, afr), (cen, aen) = _CAUSE[code]
+    subject = what(tool, lang)
+    if lang == "en":
+        return f"{subject} {cen}: {aen}."
+    return f"{subject} {cfr} : {afr}."
+
+
+def model_text(tool: str, code: str, lang: str) -> str:
+    """What the model reads: the fact, the sentence to write, and that nothing may be made up."""
+    subject_fr, subject_en = WHAT.get(tool, ("Le service", "The service"))
+    (cfr, afr), (cen, aen) = _CAUSE[code]
+    retry = code in RETRYABLE
+    if lang == "en":
+        return (f"Error ({code}): {subject_en} {cen}. Tell the user so in one or two sentences ({aen}"
+                f"{'; the card under your answer offers « Try again »' if retry else ''}). Invent no data from memory: "
+                f"no figure, forecast, price, address, date or result of {subject_en.lower()}. You may still answer the "
+                f"rest of the request.")  # fmt: skip
+    return (f"Erreur ({code}) : {subject_fr} {cfr}. Dis-le en une ou deux phrases ({afr}"
+            f"{' ; la fiche sous ta réponse propose « Réessayer »' if retry else ''}). N'invente aucune donnée de "
+            f"mémoire : ni chiffre, ni prévision, ni prix, ni adresse, ni date, ni résultat à la place de "
+            f"{subject_fr[0].lower() + subject_fr[1:]}. Tu peux répondre au reste de la demande.")  # fmt: skip
+
+
+def describe(tool: str, outcome: str, message: str, lang: str = "fr") -> dict | None:
+    """``{"code", "summary", "model"}`` for a provider failure of a networked tool, else None."""
+    if tool not in NETWORK_TOOLS:
+        return None
+    code = classify(outcome, message)
+    if not code:
+        return None
+    if code == "not_found" and tool != "read_page":
+        code = "down"  # a data API answering 404 moved or broke its endpoint: for the person, an outage
+    if code == "refused" and tool != "read_page":
+        code = "down"
+    lg = "en" if lang == "en" else "fr"
+    return {"code": code, "summary": summary(tool, code, lg), "model": model_text(tool, code, lg),
+            "retry": code in RETRYABLE}  # fmt: skip

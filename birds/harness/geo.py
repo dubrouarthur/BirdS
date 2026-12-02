@@ -114,6 +114,10 @@ class Policy:
 POLICY = Policy()
 
 
+# worth a second try: a reset or refused connection, a 5xx. Not a timeout: it already spent the latency budget
+_TRANSIENT = re.compile(r"the service could not be reached \((?!\w*Timeout)|HTTP 5\d\d")
+
+
 def get_json(ctx, url: str, *, xml: bool = False, cache_ttl: float = TTL_HIT, miss=lambda v: not v, count=True):
     """Cached, rate-limited GET of a fixed service URL. Upstream requests count against the per-run cap."""
     cfg = ctx.config
@@ -131,7 +135,15 @@ def get_json(ctx, url: str, *, xml: bool = False, cache_ttl: float = TTL_HIT, mi
     host = (httpx_host(url) or "").lower()
     POLICY.wait_turn(host)
     ua = getattr(cfg, "geo_user_agent", None) or "BirdHarness/0.1 (+geo)"
-    data, size = guard.fetch_json(ctx.http, cfg, url, user_agent=ua, xml=xml)
+    try:
+        data, size = guard.fetch_json(ctx.http, cfg, url, user_agent=ua, xml=xml)
+    except ToolError as e:
+        # a reset connection or a 5xx: one more try after the host's spacing, then a calm failure
+        # (the same rule as the open-data client); a 4xx, a 429 or a bad answer is not retried
+        if not _TRANSIENT.match(str(e)):
+            raise
+        POLICY.wait_turn(host)
+        data, size = guard.fetch_json(ctx.http, cfg, url, user_agent=ua, xml=xml)
     ctx.bytes_fetched += size
     POLICY.put(key, data, TTL_MISS if miss(data) else cache_ttl, getattr(cfg, "geo_cache_dir", None))
     return data
