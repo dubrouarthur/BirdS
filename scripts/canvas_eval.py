@@ -57,6 +57,12 @@ CASES = [
     {"id": "deck_short", "after": "deck_add", "ask": "plus court"},
     {"id": "deck_target", "after": "deck_short", "ask": "rends ce bloc plus percutant", "target": 2},
     {"id": "deck_theme", "after": "deck_target", "ask": "passe en thème chaleureux"},
+    # ✦ « en 3 blocs » on one slide (review of 02/12/2026): that slide in cards, never the deck written again
+    {"id": "deck_blocks", "after": "deck", "ask": "Mets cette diapo en 3 blocs", "target": 2, "same_count": True,
+     "cards": True},
+    {"id": "deck_en", "ask": "Make a 5-slide presentation about remote work in a small company", "lang": "en"},
+    {"id": "deck_blocks_en", "after": "deck_en", "ask": "Structure in 3 blocks", "target": 2, "lang": "en",
+     "same_count": True, "cards": True},
     {"id": "doc", "ask": "Rédige une note de synthèse sur la sobriété numérique au bureau"},
     {"id": "page", "ask": "Crée une landing page pour une boulangerie de quartier"},
     {"id": "page_fix", "after": "page", "ask": "mets le bouton en vert et ajoute un pied de page"},
@@ -135,7 +141,7 @@ def main() -> int:
             if only and case["id"] not in only:
                 continue
             seen.clear()
-            body = {"messages": [{"role": "user", "content": case["ask"]}], "lang": "fr"}
+            body = {"messages": [{"role": "user", "content": case["ask"]}], "lang": case.get("lang", "fr")}
             if case.get("velo"):
                 velo_hist.append({"role": "user", "content": case["ask"]})
                 body.update(messages=list(velo_hist), agent="auto", reflexion="albatros")
@@ -182,6 +188,12 @@ def main() -> int:
                 version = (answer.get("canvas") or {}).get("version") or 1
                 docs[case["id"]] = {"aid": aid, "version": version, "doc": doc}
             row["ok"] = (not row["canvas"]) if case.get("expect_none") else row["canvas"] and not error
+            if case.get("same_count") and prev and doc:  # a ✦ ask keeps the number of slides
+                row["ok"] = row["ok"] and len(doc.get("blocks") or []) == len(prev["doc"].get("blocks") or [])
+            if case.get("cards") and doc and prev:
+                tid = prev["doc"]["blocks"][min(case["target"], len(prev["doc"]["blocks"]) - 1)]["id"]
+                hit = next((b for b in doc.get("blocks") or [] if b["id"] == tid), {})
+                row["ok"] = row["ok"] and any(p.get("t") == "cards" for p in hit.get("parts") or [])
             if case.get("big"):
                 full = str(answer.get("content") or "")
                 was = {f["name"]: f["text"] for f in prev["doc"]["code"]["files"]}

@@ -488,6 +488,8 @@
 .cv-ask-wrap .cv-pop {
   inset-inline-end: auto;
   inset-inline-start: 0;
+  /* never wider than the panel (canvas.js fitPop also shifts it inside) */
+  max-inline-size: calc(100vw - 32px);
 }
 
 /* ------------------------------------------------------------ slides */
@@ -3458,14 +3460,16 @@ ol.cv-list > li::before {
     display: block;
     background: var(--backdrop);
   }
-  /* one ⋯ per slide, over its top corner; the row of tools only once it is asked for */
+  /* one ⋯ per slide, in a slim row above it (never over its title); the row of tools only once it is asked for */
   .cv-slide-wrap {
     position: relative;
+    display: flex;
+    flex-direction: column;
   }
   .cv-slide-wrap > .cv-block-tools {
-    position: absolute;
-    inset-block-start: 6px;
-    inset-inline-end: 6px;
+    position: relative;
+    order: -1;
+    align-self: flex-end;
     z-index: 3;
     justify-content: flex-end;
     max-inline-size: calc(100% - 12px);

@@ -31,6 +31,7 @@ import * as kept from "./keep.js";
 import { highlight } from "./richcode.js";
 import { hasInline, inlineRuns } from "./canvas-inline.js";
 import { branchMoves } from "./canvas-branch.js";
+import { popShift, roveIndex } from "./canvas-keys.js";
 import * as pages from "./canvas-doc.js";
 import {
   CATALOGUE,
@@ -82,15 +83,19 @@ export function setup(h_) {
   cm.reset(kept, lighten);
   window.addEventListener("message", onFrameMessage);
   window.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || e.defaultPrevented || !panel || panel.hidden)
-      return;
+    if (!panel || panel.hidden || e.defaultPrevented) return;
+    if (e.key !== "Escape") return rove(e);
     const el = document.activeElement;
     const inside = panel.contains(el);
     if (!inside && !isModal()) return; // on a laptop, Escape in the composer is the chat's (stop an answer)
-    if (inside && (el?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName || "")))
+    // the « Demander à Bird » field is a popover: Escape closes it (and gives focus back to its button)
+    const inPop = inside && !!el?.closest?.(".cv-pop:not([hidden])");
+    if (inside && !inPop && (el?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el?.tagName || "")))
       return; // something is being edited: its own Escape (cancel, leave the field) comes first
-    if (panel.querySelector(".cv-pop:not([hidden]), .is-more"))
-      return closePops();
+    if (panel.querySelector(".cv-pop:not([hidden]), .is-more")) {
+      e.preventDefault();
+      return closePops(null, true);
+    }
     close();
   });
   narrowMq()?.addEventListener?.("change", () => setModal(isOpen() && isModal()));
@@ -883,7 +888,23 @@ export function close(refocus = true) {
 
 export const isOpen = () => !!panel && !panel.hidden;
 
-function closePops(keep = null) {
+function closePops(keep = null, refocus = false) {
+  // Escape: focus goes back to what opened the menu (never to <body>); a menu inside the phone sheet or a slide's
+  // ⋯ row closes alone, the sheet or the row on the next Escape
+  let back = null;
+  if (refocus && panel) {
+    const pop = panel.querySelector(".cv-pop:not([hidden])");
+    if (pop) {
+      back = pop.parentElement?.querySelector(":scope > [aria-expanded='true']") || null;
+      keep = keep || back;
+    } else {
+      back = panel.querySelector(".cv-head.is-more [data-k='more'], .cv-block-tools.is-more > .cv-btools-more");
+      panel.querySelectorAll(".cv-block-tools.is-more").forEach((x) => {
+        x.classList.remove("is-more");
+        x.querySelector(".cv-btools-more")?.setAttribute("aria-expanded", "false");
+      });
+    }
+  }
   panel?.querySelectorAll(".cv-pop").forEach((p) => (p.hidden = true));
   panel
     ?.querySelectorAll(".cv-head.is-more") // a slide's own ⋯ row stays open while one of its menus is used
@@ -891,6 +912,51 @@ function closePops(keep = null) {
   panel
     ?.querySelectorAll("[aria-expanded='true']:not(.cv-btools-more)")
     .forEach((b) => b.setAttribute("aria-expanded", "false"));
+  back?.focus({ preventScroll: true });
+}
+
+/** Arrow keys in a menu (Up, Down, Home, End) and in the theme radiogroup (the four arrows also select). */
+function rove(e) {
+  if (!/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(e.key)) return;
+  const el = document.activeElement;
+  if (!el || !panel.contains(el)) return;
+  const menu = el.matches("[role^='menuitem']") && el.closest("[role='menu']");
+  const group = el.matches("[role='radio']") && el.closest("[role='radiogroup']");
+  if (!menu && !group) return;
+  const items = [...(menu || group).querySelectorAll(menu ? "[role^='menuitem']" : "[role='radio']")].filter(
+    (x) => !x.disabled && x.offsetParent !== null,
+  );
+  const k = roveIndex(items.length, items.indexOf(el), e.key, menu ? "vertical" : "both");
+  if (k < 0) return;
+  e.preventDefault();
+  const next = items[k];
+  if (menu) return next.focus();
+  const key = next.dataset.k;
+  const inSheet = !!next.closest(".cv-head.is-more");
+  next.click(); // a radio is chosen as it gets focus; the panel may be drawn again
+  if (inSheet) reopenSheet();
+  (key && panel.querySelector(`[data-k="${CSS.escape(key)}"]`))?.focus({ preventScroll: true });
+}
+
+/** The phone's tools sheet open again after the panel was drawn again (a theme or a version chosen in it). */
+function reopenSheet() {
+  const hd = panel?.querySelector(".cv-head");
+  hd?.classList.add("is-more");
+  hd?.querySelector("[data-k='more']")?.setAttribute("aria-expanded", "true");
+}
+
+/** A popover just shown, kept inside the panel and the viewport (the phone sheet's menus, « Demander à Bird »). */
+function fitPop(pop) {
+  if (!pop || pop.hidden) return;
+  pop.style.translate = "";
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  const box = panel?.getBoundingClientRect();
+  const lo = Math.max(8, (box?.left ?? 0) + 8);
+  const hi = Math.min(vw - 8, (box?.right ?? vw) - 8);
+  pop.style.maxInlineSize = `${Math.max(160, Math.round(hi - lo))}px`;
+  const r = pop.getBoundingClientRect();
+  const dx = popShift(r.left, r.right, lo, hi);
+  if (dx) pop.style.translate = `${Math.round(dx)}px 0`;
 }
 
 function render() {
@@ -981,12 +1047,21 @@ function head(a, doc) {
       "data-k": "versions",
       disabled: !!a.draft || a.versions.length < 2,
       onchange: (e) => {
+        const inSheet = !!e.target.closest(".cv-head.is-more");
         a.cur = Number(e.target.value);
         a.draft = null;
         handlers.save(conv);
         render();
+        // the panel is drawn again: the list keeps the focus (and the phone sheet stays open), so arrows go on
+        if (inSheet) reopenSheet();
+        restorePath("versions");
+        announce(t("cv.version.shown", { n: a.versions[a.cur]?.n }));
       },
     },
+    // the first version is being written: one honest option, never an empty unlabelled list
+    !a.versions.length && a.draft
+      ? h("option", { value: "0", selected: true, text: t("cv.version.writing") })
+      : null,
     a.versions.map((v, i) =>
       h("option", {
         value: String(i),
@@ -1013,6 +1088,7 @@ function head(a, doc) {
               role: "radio",
               class: `cv-swatch cvt-${name}`,
               "aria-checked": String((doc.theme || "corporate") === name),
+              tabindex: (doc.theme || "corporate") === name ? "0" : "-1", // the group is one Tab stop
               "aria-label": t(`cv.theme.${name}`),
               title: t(`cv.theme.${name}`),
               "data-k": `theme-${name}`,
@@ -1216,6 +1292,7 @@ function downloadMenu(doc) {
       const openNow = pop.hidden;
       closePops(e.currentTarget); // the phone sheet it sits in stays open
       pop.hidden = !openNow;
+      if (openNow) fitPop(pop);
       e.currentTarget.setAttribute("aria-expanded", String(openNow));
       if (openNow) pop.querySelector("button")?.focus();
     },
@@ -1651,6 +1728,7 @@ function blockTools(a, doc, b, index, layout = null) {
     const openNow = pop.hidden;
     closePops();
     pop.hidden = !openNow;
+      if (openNow) fitPop(pop);
     e.currentTarget.setAttribute("aria-expanded", String(openNow));
     if (openNow)
       (pop.querySelector("input") || pop.querySelector("button"))?.focus();
@@ -2912,6 +2990,7 @@ function docTools(a, doc, b, index) {
     const openNow = pop.hidden;
     closePops();
     pop.hidden = !openNow;
+      if (openNow) fitPop(pop);
     e.currentTarget.setAttribute("aria-expanded", String(openNow));
     if (openNow)
       (pop.querySelector("input") || pop.querySelector("button"))?.focus();
