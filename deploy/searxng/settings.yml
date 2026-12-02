@@ -115,9 +115,11 @@ engines:
   - name: wikinews
     disabled: false
   - name: bing news
-    disabled: true
+    disabled: false
+    timeout: 2.0
   - name: mwmbl
-    disabled: true
+    disabled: false
+    weight: 0.6
     timeout: 2.0
   # ---- images (licences are checked by Bird; Openverse and Commons are openly licensed)
   - name: openverse
