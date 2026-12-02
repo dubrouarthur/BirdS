@@ -7,7 +7,8 @@ soft sign-up wall; the account calls go to tests/fake_supabase.py (no network, n
 Test-only routes: POST /__test/clock {"add": 86400} | {"reset": true} moves the quota's clock; POST /__test/grant
 {"email": …} puts an address on Bird local's beta list (with --beta closed); POST /__test/consent {"email",
 "challenge", "provider"} plays the provider's consent screen and returns Supabase's authorization code
-(tests/e2e/sso.spec.js, with ``--sso google,azure``).
+(tests/e2e/sso.spec.js, with ``--sso google,azure``). With ``--api``: « Clés API » in Réglages (memory key store and
+wallet); POST /__test/api-beta {"email", "balance"} lets a signed-up address into the API beta with that many credits.
 """
 
 from __future__ import annotations
@@ -78,13 +79,15 @@ def main() -> None:
     ap.add_argument("--sso", default="", help="sign-in providers shown (docs/SSO.md), e.g. google,azure")
     ap.add_argument("--email", choices=("auto", "on", "off"), default="auto", help="the emailed code next to SSO")
     ap.add_argument("--workspace", action="store_true", help="the synced workspace and the memory (docs/SYNC.md)")
+    ap.add_argument("--api", action="store_true", help="the Bird API beta: « Clés API » in Réglages")
     args = ap.parse_args()
     s = Settings(demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=b"e2e-account-key-" * 3,
                  anon_daily_messages=args.messages, anon_daily_agent=args.agent, supabase_url=URL,
                  supabase_secret_key=SECRET, supabase_publishable_key=PUBLISHABLE, user_daily_messages=100,
                  user_daily_agent=10, local_beta=args.beta,
                  sso_providers=tuple(p.strip() for p in args.sso.split(",") if p.strip()),
-                 auth_email={"auto": None, "on": True, "off": False}[args.email])  # fmt: skip
+                 auth_email={"auto": None, "on": True, "off": False}[args.email],
+                 api_enabled=args.api, api_key_pepper="e2e-pepper" if args.api else None)  # fmt: skip
     app = create_app(s, server_backend=Model())
     if args.workspace:
         workspace(app)
@@ -111,9 +114,26 @@ def main() -> None:
 
     async def consent(body: dict) -> dict:  # the provider's consent screen, accepted (tests/e2e/sso.spec.js)
         return {"code": fake.consent(str(body["email"]), str(body["challenge"]), str(body.get("provider") or "google"),
-                                     verified=body.get("verified", True) is not False)}  # fmt: skip
+                                     verified=body.get("verified", True) is not False,
+                                     name=body.get("name"))}  # fmt: skip
 
     app.add_api_route("/__test/consent", consent, methods=["POST"])
+
+    if args.api:
+        from birds.web.api_keys import MemoryKeyStore
+        from birds.web.wallet import MemoryWallet
+
+        app.state.api.key_store, app.state.api.wallet = MemoryKeyStore(), MemoryWallet()
+
+        async def api_beta(body: dict) -> dict:  # the owner's « bird_api_grant » and a first credit, for the spec
+            uid = fake.user_id(str(body.get("email") or "").lower())
+            if uid is None:
+                return {"ok": False}
+            app.state.api.key_store.beta.add(uid)
+            app.state.api.wallet.grant(uid, int(body.get("balance") or 0), "e2e")
+            return {"ok": True}
+
+        app.add_api_route("/__test/api-beta", api_beta, methods=["POST"])
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 

@@ -5,7 +5,8 @@ export const API_KEYS_STRINGS = {
   fr: {
     "apikeys.title": "Mode API · bêta sur invitation",
     "apikeys.pitch": "Bird Documents et le harnais complet de Bird, par API.",
-    "apikeys.signedout": "Mode API · bêta sur invitation — connectez-vous pour demander l'accès.",
+    "apikeys.signedout": "Connectez-vous pour demander l'accès : un compte gratuit suffit.",
+    "apikeys.signin": "Se connecter",
     "apikeys.loading": "Chargement…",
     "apikeys.down": "Le mode API est momentanément indisponible. Réessayez dans un instant.",
     "apikeys.retry": "Réessayer",
@@ -63,7 +64,7 @@ export const API_KEYS_STRINGS = {
     "apikeys.error.too_many_keys": "Cinq clés actives au plus : révoquez-en une d'abord.",
     "apikeys.error.rate_limited": "Trop de demandes : attendez une minute.",
     "apikeys.error": "La demande n'a pas abouti. Réessayez dans un instant.",
-    // the « Bird API » block of Réglages and the console's page (title, lead, sidebar entry): loaded with the app
+    // the « Bird API » block of Réglages (the console page's head and sidebar entry are in i18n.js, with the page)
     "apikeys.block": "Bird API",
     "apikeys.block.lead": "Clés, consommation, journal des appels et appels types prêts à copier : tout est dans la console API.",
     "apikeys.block.open": "Ouvrir la console API",
@@ -71,14 +72,12 @@ export const API_KEYS_STRINGS = {
     "apikeys.block.key": "{n} clé active",
     "apikeys.block.requested": "Demande d'accès reçue : nous revenons vers vous.",
     "apikeys.block.none": "Bêta sur invitation : demandez l'accès depuis la console.",
-    "apikeys.console.title": "Bird API",
-    "apikeys.console.lead": "Bird Documents et le harnais complet de Bird, par API : vos clés, votre consommation, le journal de vos appels et des appels types prêts à copier.",
-    "apikeys.console.nav": "API",
   },
   en: {
     "apikeys.title": "API mode · invitation-only beta",
     "apikeys.pitch": "Bird Documents and Bird's whole harness, through an API.",
-    "apikeys.signedout": "API mode · invitation-only beta — sign in to request access.",
+    "apikeys.signedout": "Sign in to request access: a free account is all it takes.",
+    "apikeys.signin": "Sign in",
     "apikeys.loading": "Loading…",
     "apikeys.down": "API mode is unavailable right now. Try again in a moment.",
     "apikeys.retry": "Try again",
@@ -143,8 +142,5 @@ export const API_KEYS_STRINGS = {
     "apikeys.block.key": "{n} active key",
     "apikeys.block.requested": "Access request received: we will get back to you.",
     "apikeys.block.none": "Invitation-only beta: request access from the console.",
-    "apikeys.console.title": "Bird API",
-    "apikeys.console.lead": "Bird Documents and Bird's whole harness, by API: your keys, your usage, your call log and ready-to-copy quick-start calls.",
-    "apikeys.console.nav": "API",
   },
 };

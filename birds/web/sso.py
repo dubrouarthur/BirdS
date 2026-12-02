@@ -213,7 +213,7 @@ def register(app, sso: SSO, *, client_ip, api_error) -> None:
                 acc.auth.logout(session["access_token"])  # the session Supabase opened dies here too
                 log("callback", "unverified", provider)
                 return back(request, next_path, "unverified")
-            _, sealed = acc.sign_in(session, now)
+            _, sealed = acc.sign_in(session, now, via=p["p"])
         except AuthError as e:
             outcome = {"expired": "expired", "busy": "busy"}.get(e.code, "down")
             log("callback", outcome, provider)

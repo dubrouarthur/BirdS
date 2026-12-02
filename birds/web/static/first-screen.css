@@ -933,10 +933,10 @@ html[data-restoring] #empty {
   .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) #btn-attach {
       order: -1;
     }
-  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) :is(#btn-photo, #sd-slot, #rf-slot, #rf-button, #composer-count, .btn-tools-label) {
+  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) :is(#btn-photo, #rf-slot, #rf-button, #composer-count, .btn-tools-label) {
       display: none;
     }
-  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) :is(#btn-tools, #btn-send, #btn-stop) {
+  .dock:not(.is-typing) .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden]))) :is(#btn-tools, #btn-send, #btn-stop, #sd-slot) {
       flex: none;
     }
 }

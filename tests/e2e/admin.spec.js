@@ -5,7 +5,10 @@
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 // Checks, at 360 px and 1440 px, light and dark, French and English:
 //   - the sign-in card; a wrong code (an inline error), the right one (the console);
-//   - the counts, the accounts table (or one card per person on a phone), search, the tier select, the beta chip;
+//   - the counts (a compact strip on a phone), the accounts table (or one card per person on a phone: the address,
+//     one muted line, the actions), search, the tier select (undone from its toast), Bird local: a badge and a quiet
+//     « Retirer » that asks first in a dialog, granted and removed with « Annuler » in the toast;
+//   - at 360 px the four tabs fit whole (« Clés » for « Clés API »);
 //   - the requests (approve one, refuse one), the « give access » form, the keys (revoke), the webinar + CSV link;
 //   - deleting an account: the dialog wants the address typed again;
 //   - keyboard: the tabs move with the arrow keys; sign out.
@@ -33,8 +36,8 @@ const CONFIGS = [
 ].filter((c) => !ONLY || c.name === ONLY);
 
 const TEXT = {
-  fr: { title: "Console du propriétaire", bad: "Ce n'est pas le code d'administration.", users: "Comptes", requests: "Demandes", keys: "Clés API", webinar: "Webinaire", pro: "passe en Pro", approved: "acceptée", refused: "refusée", revoked: "révoquée", deleted: "Compte supprimé.", mismatch: "L'adresse ne correspond pas.", off: "Les comptes sont désactivés", export: "Exporter en CSV", granted: "peut installer Bird local" },
-  en: { title: "Owner's console", bad: "This is not the admin code.", users: "Accounts", requests: "Requests", keys: "API keys", webinar: "Webinar", pro: "is now on Pro", approved: "accepted", refused: "refused", revoked: "revoked", deleted: "Account deleted.", mismatch: "The address does not match.", off: "Accounts are off", export: "Export as CSV", granted: "may install Bird local" },
+  fr: { title: "Console du propriétaire", bad: "Ce n'est pas le code d'administration.", users: "Comptes", requests: "Demandes", keys: "Clés API", webinar: "Webinaire", pro: "passe en Pro", approved: "acceptée", refused: "refusée", revoked: "révoquée", deleted: "Compte supprimé.", mismatch: "L'adresse ne correspond pas.", off: "Les comptes sont désactivés", export: "Exporter en CSV", granted: "peut installer Bird local", undo: "Annuler", undone: "Annulé", remove: "Retirer", removed: "Bird local retiré", allowed: "Autorisé", stays: "restent révoquées" },
+  en: { title: "Owner's console", bad: "This is not the admin code.", users: "Accounts", requests: "Requests", keys: "API keys", webinar: "Webinar", pro: "is now on Pro", approved: "accepted", refused: "refused", revoked: "revoked", deleted: "Account deleted.", mismatch: "The address does not match.", off: "Accounts are off", export: "Export as CSV", granted: "may install Bird local", undo: "Undo", undone: "Undone", remove: "Remove", removed: "Bird local removed", allowed: "Allowed", stays: "stay revoked" },
 };
 
 let failures = 0;
@@ -90,6 +93,17 @@ async function journey(browser, cfg) {
   check((await page.locator(".note").innerText()).startsWith(T.off), "accounts are off: said once, calmly");
   check((await page.locator("#panel tbody tr").count()) === 4, "four accounts listed");
   check(await noScroll(page), "no horizontal scroll (accounts)");
+  const cut = await page.evaluate(() => {
+    const list = document.querySelector(".tabs").getBoundingClientRect();
+    return [...document.querySelectorAll(".tab")].filter((b) => b.getBoundingClientRect().right > list.right + 0.5).map((b) => b.textContent);
+  });
+  check(cut.length === 0, `the four tabs fit whole (${cut.join(", ") || "none cut"})`);
+  if (cfg.isMobile) {
+    const stats = await page.evaluate(() => Math.round(document.querySelector(".stats").getBoundingClientRect().height));
+    check(stats <= 64, `the counts are one compact strip on a phone (${stats} px)`);
+    const card = await page.evaluate(() => Math.round(document.querySelector("#panel tbody tr").getBoundingClientRect().height));
+    check(card <= 260, `an account card is short: address, one line, the actions (${card} px)`);
+  }
   await shot(page, `admin-users-${name}.png`);
 
   // search
@@ -104,11 +118,33 @@ async function journey(browser, cfg) {
   await farid.locator("select").selectOption("pro");
   await page.waitForFunction((x) => document.getElementById("toast").textContent.includes(x), T.pro);
   check((await toast(page)).includes(T.pro), "tier changed, with a toast");
-  // beta chip
-  await farid.locator(".btn-chip").click();
+  await page.click(`#toast .toast-act`);
+  await page.waitForFunction((x) => document.getElementById("toast").textContent.includes(x), T.undone);
+  await page.waitForFunction(() => [...document.querySelectorAll("#panel tbody tr")].some((r) => r.textContent.includes("farid") && r.querySelector("select").value === "free"));
+  check(true, "« Annuler » in the toast puts the plan back");
+  // Bird local: a badge for the state, a quiet button for the action
+  await farid.locator(".beta-cell button").click();
   await page.waitForFunction((x) => document.getElementById("toast").textContent.includes(x), T.granted);
-  await page.waitForFunction(() => [...document.querySelectorAll("#panel tbody tr")].some((r) => r.textContent.includes("farid") && r.querySelector(".btn-chip.on")));
+  await page.waitForFunction(() => [...document.querySelectorAll("#panel tbody tr")].some((r) => r.textContent.includes("farid") && r.querySelector(".state-on")));
   check(true, "Bird local granted from the row");
+  check(await page.evaluate(() => document.querySelector("#panel tbody tr .state-on")?.tagName === "SPAN"), `« ${T.allowed} » is a badge, not a button`);
+  await page.waitForFunction(() => !document.querySelector("#panel[aria-busy]"));
+  await farid.getByRole("button", { name: new RegExp(T.remove) }).click();
+  await page.waitForSelector("dialog.dialog[open]");
+  check(await page.evaluate(() => document.activeElement?.closest("dialog") && !document.activeElement.classList.contains("btn-danger")), "removing asks first; the focus is on « Annuler », never on the action");
+  await shot(page, `admin-beta-confirm-${name}.png`);
+  await page.keyboard.press("Escape");
+  await sleep(200);
+  check(await page.evaluate(() => [...document.querySelectorAll("#panel tbody tr")].some((r) => r.textContent.includes("farid") && r.querySelector(".state-on"))), "Escape: nothing removed");
+  await farid.getByRole("button", { name: new RegExp(T.remove) }).click();
+  await page.click("dialog.dialog[open] .btn-danger");
+  await page.waitForFunction((x) => document.getElementById("toast").textContent.includes(x), T.removed);
+  await page.waitForFunction(() => ![...document.querySelectorAll("#panel tbody tr")].some((r) => r.textContent.includes("farid") && r.querySelector(".state-on")));
+  await page.click(`#toast .toast-act`);
+  await page.waitForFunction(() => [...document.querySelectorAll("#panel tbody tr")].some((r) => r.textContent.includes("farid") && r.querySelector(".state-on")));
+  check(true, "removed after the dialog, then « Annuler » gives it back");
+  await page.waitForFunction((x) => document.getElementById("toast").textContent.includes(x), T.stays);
+  check(true, "the undo toast says the removed installs stay revoked (never « as before »)");
 
   // tabs by keyboard
   await page.waitForFunction(() => !document.querySelector("#panel[aria-busy]"));
@@ -135,6 +171,9 @@ async function journey(browser, cfg) {
   await page.waitForSelector("#panel table");
   await shot(page, `admin-keys-${name}.png`);
   await page.locator("#panel tbody tr").first().locator(".btn-danger-quiet").click();
+  await page.waitForSelector("dialog.dialog[open]");
+  check(true, "revoking a key asks in a dialog (no window.confirm)");
+  await page.click("dialog.dialog[open] .btn-danger");
   await page.waitForFunction((x) => document.getElementById("toast").textContent.includes(x), T.revoked);
   await page.waitForSelector("#panel .state-revoked");
   check(true, "the key is revoked");

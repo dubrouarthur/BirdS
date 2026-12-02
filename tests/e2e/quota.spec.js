@@ -37,7 +37,7 @@ const CONFIGS = [
 
 const TEXT = {
   fr: {
-    caution: /Bird (montre|cite) ses sources/, // the short note on a phone: « Bird cite ses sources »
+    caution: /Bird (montre|cite) ses sources/, // the phone shows the short line (composer.caution.short)
     dock: /^Bird en ligne revient (à minuit|à \d\d:\d\d)\.$/,
     two: "Encore 2 messages aujourd'hui.",
     one: "Encore 1 message aujourd'hui.",

@@ -113,7 +113,7 @@ def test_sign_in_with_an_emailed_code_sets_a_strict_session_cookie():
         assert me == {"enabled": True, "account": None, "quota": None, "offer": {"messages": 3, "agent": 1}}
         r = sign_in(c)
         assert r.status_code == 200
-        assert r.json()["account"] == {"email": EMAIL, "tier": "free"}
+        assert r.json()["account"] == {"email": EMAIL, "tier": "free", "name": "", "provider": "email"}
         assert r.json()["quota"]["messages"] == {"limit": 3, "remaining": 3} and r.json()["quota"]["tier"] == "free"
         cookie = r.headers["set-cookie"]
         assert cookie.startswith("bird_s=")
@@ -121,7 +121,7 @@ def test_sign_in_with_an_emailed_code_sets_a_strict_session_cookie():
             assert attr in cookie
         assert fake.profiles[fake.user_id(EMAIL)]["tier"] == "free"  # the profile row is made at the first sign-in
         me = c.get("/api/auth/me").json()
-        assert me["account"] == {"email": EMAIL, "tier": "free"} and me["quota"]["messages"]["remaining"] == 3
+        assert me["account"] == {"email": EMAIL, "tier": "free", "name": "", "provider": "email"} and me["quota"]["messages"]["remaining"] == 3
         assert "token" not in json.dumps(me) and "uid" not in json.dumps(me)
         # Auth calls carry the publishable key; the SQL functions the secret one
         keys = {(path.split("?")[0], h["apikey"]) for _, path, h in fake.calls}

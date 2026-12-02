@@ -7,7 +7,7 @@
 //
 // Everything comes from the server (/api/account/api*): the page draws, it decides nothing. Pure logic in
 // api-console-data.js (tests/js/api-console.test.mjs); strings in api-console-i18n.js (FR first, EN parity).
-import { openPanel } from "./account.js";
+import { accountEmail, openPanel } from "./account.js";
 import { createDialog, requestCard, send } from "./api-keys.js";
 import * as K from "./api-keys-data.js";
 import { API_CONSOLE_STRINGS } from "./api-console-i18n.js";
@@ -41,6 +41,22 @@ const S = {
 };
 let root = null;
 let seq = 0; // the latest load wins
+let owner; // the address S was loaded for (null: signed out): another person never sees it, even for a moment
+
+/** Forget what was loaded (the data only: the tab and the filters stay). */
+function forget() {
+  S.v = S.usage = S.log = S.ledger = S.tryOut = null;
+  seq += 1; // an answer still on its way for the previous person is dropped
+}
+
+// a sign-in, a sign-out or a deletion: the console asks again, redrawn in place when it is on screen
+document.addEventListener("bird:account", (e) => {
+  const who = e.detail?.email || null;
+  if (owner === undefined || owner === who) return;
+  owner = undefined;
+  forget();
+  if (root?.isConnected) renderApiConsole();
+});
 
 function sheet() {
   for (const name of ["./api-keys.css", "./api-console.css"]) {
@@ -70,6 +86,9 @@ export async function renderApiConsole() {
   sheet();
   root = $("view-api-body");
   if (!root) return;
+  const who = accountEmail();
+  if (owner !== undefined && owner !== who) forget();
+  owner = who;
   const mine = ++seq;
   if (!S.v) root.replaceChildren(h("p", { class: "hint", role: "status", text: t("apic.loading") }));
   const r = await getJSON(BASE);
@@ -350,7 +369,8 @@ function chart(days) {
 
 const fmtDay = (iso) => {
   try {
-    return new Intl.DateTimeFormat(locale(), { dateStyle: "medium" }).format(new Date(iso));
+    const at = typeof iso === "number" && iso < 1e12 ? iso * 1000 : iso; // an instant in seconds (a local store)
+    return new Intl.DateTimeFormat(locale(), { dateStyle: "medium" }).format(new Date(at));
   } catch {
     return "";
   }
@@ -599,6 +619,7 @@ async function runTry(sample, n, opener) {
 
 /** Tests and the screenshot script: forget what was loaded. */
 export function _reset() {
-  S.v = S.usage = S.log = S.ledger = S.tryOut = null;
+  forget();
+  owner = undefined;
   S.tab = "overview";
 }

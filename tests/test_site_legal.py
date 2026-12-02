@@ -276,7 +276,8 @@ def test_the_chat_links_the_legal_pages_from_the_sign_in_sheet_and_the_about_vie
     account = (STATIC / "account.js").read_text(encoding="utf-8")
     # the line sits right under the email form, in the limit card and in the sign-up panel
     assert account.count("legalLine(),") == 2
-    assert 'h("div", { class: "acct-slot", "data-where": "wall" }, signInBlock("wall")),\n    legalLine(),' in account
+    # in the card: the slot, the « kept » sentence, then the small line that opens with the terms
+    assert re.search(r'signInBlock\("wall"\)\),\n    h\("p", \{ class: "acct-kept"[^\n]*\n    h\(\n      "div",\n      \{ class: "acct-small" \},\n      legalLine\(\),', account)  # fmt: skip
     assert 'h("div", { class: "acct-slot", "data-where": "panel" }, signInBlock("panel")),\n      legalLine(),' in account
     i18n = (STATIC / "account-i18n.js").read_text(encoding="utf-8")
     assert '"account.legal": "En continuant, vous acceptez les {terms} et la {privacy} de Bird."' in i18n

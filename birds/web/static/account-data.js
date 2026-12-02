@@ -9,7 +9,12 @@ export function accountState(me) {
   const a = me.account;
   const account =
     a && typeof a === "object" && typeof a.email === "string" && a.email
-      ? { email: a.email, tier: typeof a.tier === "string" && a.tier ? a.tier : "free" }
+      ? {
+          email: a.email,
+          tier: typeof a.tier === "string" && a.tier ? a.tier : "free",
+          name: typeof a.name === "string" ? a.name.replace(/\s+/g, " ").trim().slice(0, 80) : "",
+          provider: SSO_NAMES[a.provider] ? a.provider : "",
+        }
       : null;
   const o = me.offer && typeof me.offer === "object" ? me.offer : {};
   return {
@@ -17,6 +22,37 @@ export function accountState(me) {
     account,
     offer: { messages: count(o.messages), agent: count(o.agent) },
   };
+}
+
+// the providers a person may have signed in with (docs/SSO.md), by their own names: never translated
+const SSO_NAMES = { google: "Google", azure: "Microsoft", apple: "Apple" };
+
+/** « Google » for a person signed in through Google, "" for the emailed code. */
+export const providerName = (account) => SSO_NAMES[account?.provider] || "";
+
+/** Two letters for the disc that stands for the person: from the name the provider gave (« Camille Dupont » → CD),
+ *  else from the address's local part (« camille.dupont@… » → CD, « camille@… » → CA). */
+export function initials(account) {
+  const letters = (s) => [...s].filter((c) => /\p{L}|\p{N}/u.test(c));
+  const words = (s) => s.split(/[\s._+\-']+/).map(letters).filter((w) => w.length);
+  const name = words(account?.name || "");
+  const from = name.length ? name : words(String(account?.email || "").split("@")[0]);
+  if (!from.length) return "?";
+  const two = from.length > 1 ? [from[0][0], from[from.length - 1][0]] : from[0].slice(0, 2);
+  return two.join("").toLocaleUpperCase();
+}
+
+/** The address cut where a line may break: after the local part, before « @ » (never « example.or / g »). */
+export function emailParts(email) {
+  const s = String(email || "");
+  const at = s.lastIndexOf("@");
+  return at > 0 ? [s.slice(0, at), s.slice(at)] : [s];
+}
+
+/** The one short line of the sign-up card on a phone: what a free account gives, from the server's offer. */
+export function shortOffer(offer) {
+  if (!offer?.messages) return null;
+  return offer.agent ? { key: "account.wall.short", n: offer.messages, m: offer.agent } : { key: "account.wall.short.m", n: offer.messages };
 }
 
 /** The soft wall applies: accounts are offered and nobody is signed in. */

@@ -21,6 +21,18 @@ test("the panel's view follows the server", () => {
   assert.equal(D.panelView(200, { beta: "enabled", docs_url: "https://evil.test" }).docs, null);
 });
 
+test("a kept answer is drawn only for the person it was asked for, a signed-out one never", () => {
+  const enabled = { view: "enabled", balance: 12500, keys: [], ledger: [] };
+  assert.equal(D.keepView(null, null, null), false); // nothing asked yet
+  assert.equal(D.keepView(enabled, "a@x.fr", "a@x.fr"), true);
+  assert.equal(D.keepView(enabled, "a@x.fr", null), false); // signed out on a shared computer: never her balance
+  assert.equal(D.keepView(enabled, "a@x.fr", "b@x.fr"), false); // someone else signed in
+  assert.equal(D.keepView({ view: "signed_out" }, null, null), false); // asked again each time: a sign-in shows at once
+  assert.equal(D.keepView({ view: "signed_out" }, null, "a@x.fr"), false);
+  assert.equal(D.keepView({ view: "none" }, "a@x.fr", "a@x.fr"), true);
+  assert.equal(D.keepView({ view: "hidden" }, null, undefined), true);
+});
+
 test("key states and order", () => {
   const now = Date.parse("2026-12-02T10:00:00Z");
   assert.equal(D.keyState({}, now), "active");
