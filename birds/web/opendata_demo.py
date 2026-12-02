@@ -56,6 +56,9 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
     q = next((x for x in widgets if x.get("type") == "quote"), None)
     if tool == "get_quote" and q is not None:  # markets (tools/opendata/finance.py)
         return _quote(q, lang), {s["url"]: s["label"] for s in q.get("sources") or [] if s.get("url")}
+    d = next((x for x in widgets if x.get("type") == "draw"), None)
+    if tool == "draw_scene" and d is not None:  # Bird's drawings: drawn by the harness, so the same as live
+        return _draw(d, lang), {}
     g = next((x for x in widgets if x.get("type") == "plot"), None)
     if tool == "plot_function" and g is not None:  # the scientific grapher: computed, so the same as live
         return _plot(g, lang), {}
@@ -139,6 +142,19 @@ def recorded_asks(tool: str, lang: str) -> list[tuple[str, str]]:
         if item not in out and item[1] not in {p for _, p in out}:
             out.append(item)
     return out[:3]
+
+
+def _draw(w: dict, lang: str) -> str:
+    """Two sentences from the drawing's own scene (birds/harness/draw.py), never more than what it shows."""
+    from birds.harness import draw as D
+
+    what = D.describe(w["scene"], lang).split(": ", 1)[-1].split(" : ", 1)[-1].rstrip(".")
+    v = int(w.get("version") or 1)
+    if lang == "en":
+        head = f"Here is version {v} of your drawing" if v > 1 else "Here is your drawing"
+        return f"{head}: {what}. You can download it as SVG or PNG, or ask for a change."
+    head = f"Voici la version {v} de votre dessin" if v > 1 else "Voici votre dessin"
+    return f"{head} : {what}. Vous pouvez le télécharger en SVG ou en PNG, ou me demander un changement."
 
 
 def _plot(w: dict, lang: str) -> str:

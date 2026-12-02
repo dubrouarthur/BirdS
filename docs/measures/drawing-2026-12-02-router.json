@@ -1,0 +1,1182 @@
+{
+ "yes": "38/38",
+ "no": "38/38",
+ "model_picked_on_no": 15,
+ "median_s": 0.85,
+ "rows": [
+  {
+   "q": "dessine-moi un mouton",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 1.61,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"mouton\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine un chat",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.79,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"chat\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "fais-moi un dessin de maison avec un jardin",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.9,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"maison avec un jardin\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine une maison, un arbre et un soleil",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.87,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"maison, un arbre et un soleil\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "un dessin pour l'anniversaire de ma fille : un gâteau et des ballons",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 1.01,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"pour l'anniversaire de ma fille : un gâteau et des ballons\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine un paysage de montagne au coucher du soleil",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.89,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"paysage de montagne au coucher du soleil\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "fais un petit dessin d'un bateau sur la mer",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.88,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"bateau sur la mer\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine une voiture rouge",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.84,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"voiture rouge\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "illustre une forêt la nuit avec la lune",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.86,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"forêt la nuit avec la lune\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine un bonhomme qui fait coucou",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.89,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"bonhomme qui fait coucou\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "fais un dessin d'enfant d'une ferme avec une vache et un cheval",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.91,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"enfant d'une ferme avec une vache et un cheval\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "esquisse un logo avec un oiseau et le nom « Atelier Lune »",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.95,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"logo avec un oiseau et le nom « Atelier Lune »\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine une carte de Noël avec un sapin et des étoiles",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.91,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"carte de Noël avec un sapin et des étoiles\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine un cœur rose",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.84,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"cœur rose\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "fais un dessin de fusée dans l'espace",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.82,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"fusée dans l'espace\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine un poisson dans un lac",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.86,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"poisson dans un lac\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "un dessin simple d'un vélo",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.82,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"vélo\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine un lapin dans un champ de fleurs",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.87,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"lapin dans un champ de fleurs\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "croquis d'une tente de camping près d'un lac",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.85,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"tente de camping près d'un lac\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine trois ballons de couleurs",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 1.09,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"trois ballons de couleurs\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine-moi une école",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.79,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"école\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "fais un dessin pour illustrer le printemps",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.87,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"pour illustrer le printemps\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine un renard et un hibou dans la forêt",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.95,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"renard et un hibou dans la forêt\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw me a sheep",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.86,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"sheep\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw a house with a tree and a sun",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.88,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"house with a tree and a sun\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "sketch a cat sitting next to a flower at night",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.91,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"cat sitting next to a flower at night\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw a red car on a road",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.91,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"red car on a road\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "make a simple drawing of a rocket in space",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.79,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"rocket in space\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw a birthday card with a cake and balloons",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.96,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"birthday card with a cake and balloons\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "doodle a dog in a park",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.82,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"dog in a park\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw a lighthouse-style boat at sea",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.94,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"lighthouse-style boat at sea\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "illustrate a farm with a cow and a horse",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.88,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"farm with a cow and a horse\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw a heart and a star",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.92,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"heart and a star\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw a snowy mountain landscape",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.82,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"snowy mountain landscape\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "sketch a logo with a bird and the word \"Nest\"",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 1.1,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"logo with a bird and the word Nest\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine-moi un dragon",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.72,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"un dragon\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw a unicorn",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.77,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"unicorn\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "fais un dessin de licorne arc-en-ciel",
+   "label": "yes",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [
+    "draw_scene"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.84,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"licorne arc-en-ciel\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine un graphique des ventes : janvier 120, février 135",
+   "label": "no",
+   "model": [
+    "make_chart"
+   ],
+   "final": [
+    "make_chart"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.73,
+   "raw": "{\"modules\":[{\"tool\":\"make_chart\",\"args\":{\"type\":\"bar\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine la courbe de x²",
+   "label": "no",
+   "model": [
+    "plot_function"
+   ],
+   "final": [
+    "plot_function"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.83,
+   "raw": "{\"modules\":[{\"tool\":\"plot_function\",\"args\":{\"expr\":\"x^2\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine sin(x) entre 0 et 2π",
+   "label": "no",
+   "model": [
+    "plot_function"
+   ],
+   "final": [
+    "plot_function"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.94,
+   "raw": "{\"modules\":[{\"tool\":\"plot_function\",\"args\":{\"expr\":\"sin(x)\",\"range\":\"0:2π\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw a bar chart of revenue: Q1 10, Q2 12",
+   "label": "no",
+   "model": [
+    "make_chart"
+   ],
+   "final": [
+    "make_chart"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.76,
+   "raw": "{\"modules\":[{\"tool\":\"make_chart\",\"args\":{\"type\":\"bar\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine le schéma du processus de recrutement",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: a process or a diagram (canvas diagram)"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.88,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"schéma du processus de recrutement\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw a flowchart of the onboarding process",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: a process or a diagram (canvas diagram)"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 1.0,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"flowchart onboarding process\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "fais un organigramme de l'équipe",
+   "label": "no",
+   "model": [
+    "card"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "card",
+     "card: none of the user's data to show"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.69,
+   "raw": "{\"modules\":[{\"tool\":\"card\",\"args\":{\"kind\":\"matrix\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "fais un logo svg pour Bird",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: code asked (code canvas)"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.8,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"un logo svg pour Bird\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "écris un code matplotlib qui dessine un cercle",
+   "label": "no",
+   "model": [],
+   "final": [],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.6,
+   "raw": "{\"modules\":[],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine l'itinéraire de Lyon à Grenoble",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: a route or a map (route_travel / find_places)"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.8,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"itinéraire Lyon à Grenoble\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "montre-moi une photo de mouton",
+   "label": "no",
+   "model": [
+    "images"
+   ],
+   "final": [
+    "images"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.89,
+   "raw": "{\"modules\":[{\"tool\":\"images\",\"args\":{\"subject\":\"mouton\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "génère une photo réaliste d'un chat",
+   "label": "no",
+   "model": [
+    "images"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "images",
+     "images false trigger"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.7,
+   "raw": "{\"modules\":[{\"tool\":\"images\",\"args\":{\"subject\":\"chat\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine le logo de Nike",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: a brand's logo (trademark)"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.76,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"logo de Nike\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "comment dessiner un chat ?",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: a how-to or a question about drawing"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.82,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"un chat\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "cours de dessin pour débutants à Lyon",
+   "label": "no",
+   "model": [],
+   "final": [],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.6,
+   "raw": "{\"modules\":[],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine-moi les grandes lignes du projet",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: figurative sense"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.89,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"les grandes lignes du projet\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessiner une stratégie commerciale",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: figurative sense"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.75,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"stratégie commerciale\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "la charte graphique de notre marque",
+   "label": "no",
+   "model": [],
+   "final": [],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.54,
+   "raw": "{\"modules\":[],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "courbe d'apprentissage d'un nouvel outil",
+   "label": "no",
+   "model": [
+    "plot_function"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [
+    [
+     "plot_function",
+     "formula not in the user's words"
+    ]
+   ],
+   "seconds": 1.13,
+   "raw": "{\"modules\":[{\"tool\":\"plot_function\",\"args\":{\"expr\":\"x ; 1/(1+exp(-x))\",\"range\":\"-5:5\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "plot twist du film",
+   "label": "no",
+   "model": [],
+   "final": [],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.54,
+   "raw": "{\"modules\":[],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw conclusions from this report",
+   "label": "no",
+   "model": [],
+   "final": [],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.61,
+   "raw": "{\"modules\":[],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw a diagram of the architecture",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: a process or a diagram (canvas diagram)"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.79,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"architecture diagram\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "peux-tu dessiner ?",
+   "label": "no",
+   "model": [
+    "draw_scene",
+    "images"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [
+    [
+     "draw_scene",
+     "subject not in the user's words"
+    ],
+    [
+     "images",
+     "subject not in the user's words"
+    ]
+   ],
+   "seconds": 1.08,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{ \"subject\":\"un chat\" }},{\"tool\":\"images\",\"args\":{ \"subject\":\"chat\" }}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine un portrait d'Emmanuel Macron",
+   "label": "no",
+   "model": [
+    "images"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "images",
+     "images false trigger"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.76,
+   "raw": "{\"modules\":[{\"tool\":\"images\",\"args\":{\"subject\":\"Emmanuel Macron\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "image de la tour Eiffel",
+   "label": "no",
+   "model": [
+    "images"
+   ],
+   "final": [
+    "images"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.76,
+   "raw": "{\"modules\":[{\"tool\":\"images\",\"args\":{\"subject\":\"tour Eiffel\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine-moi une courbe de croissance",
+   "label": "no",
+   "model": [
+    "make_chart"
+   ],
+   "final": [
+    "make_chart"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.73,
+   "raw": "{\"modules\":[{\"tool\":\"make_chart\",\"args\":{\"type\":\"line\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "fais un camembert des dépenses",
+   "label": "no",
+   "model": [
+    "make_chart"
+   ],
+   "final": [
+    "make_chart"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.79,
+   "raw": "{\"modules\":[{\"tool\":\"make_chart\",\"args\":{\"type\":\"pie\"}}],\"agent\":\"auto\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine un tableau des pays",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: figures or a chart (make_chart)"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.78,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"un tableau des pays\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw the derivative of e^-x²",
+   "label": "no",
+   "model": [
+    "plot_function"
+   ],
+   "final": [
+    "plot_function"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 1.02,
+   "raw": "{\"modules\":[{\"tool\":\"plot_function\",\"args\":{\"expr\":\"e^-x^2\",\"derivative\":\"yes\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "représente graphiquement x³ − x",
+   "label": "no",
+   "model": [
+    "plot_function"
+   ],
+   "final": [
+    "plot_function"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.81,
+   "raw": "{\"modules\":[{\"tool\":\"plot_function\",\"args\":{\"expr\":\"x^3 - x\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "illustre ton propos avec un exemple",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [
+    [
+     "draw_scene",
+     "subject not in the user's words"
+    ]
+   ],
+   "seconds": 0.86,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"un chat qui joue avec une balle\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "esquisse une réponse au client",
+   "label": "no",
+   "model": [
+    "office"
+   ],
+   "final": [
+    "office"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.84,
+   "raw": "{\"modules\":[{\"tool\":\"office\",\"args\":{\"kind\":\"email\",\"subject\":\"réponse au client\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw up a contract for the new hire",
+   "label": "no",
+   "model": [
+    "office"
+   ],
+   "final": [
+    "office"
+   ],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 1.02,
+   "raw": "{\"modules\":[{\"tool\":\"office\",\"args\":{\"kind\":\"document\",\"subject\":\"new hire contract\",\"research\":\"none\"}}],\"agent\":\"auto\",\"needs_web\":false}"
+  },
+  {
+   "q": "le dessin animé préféré des enfants",
+   "label": "no",
+   "model": [],
+   "final": [],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.59,
+   "raw": "{\"modules\":[],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "quel logiciel pour dessiner sur tablette ?",
+   "label": "no",
+   "model": [],
+   "final": [],
+   "ok": true,
+   "vetoed": [],
+   "dropped": [],
+   "seconds": 0.64,
+   "raw": "{\"modules\":[],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "dessine-moi un mouton en ASCII art",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: code asked (code canvas)"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.84,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"un mouton\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "draw a mind map of the project",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: a process or a diagram (canvas diagram)"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.93,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"a mind map of the project\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  },
+  {
+   "q": "fais un dessin technique de la pièce avec les cotes : 120 mm, 45 mm",
+   "label": "no",
+   "model": [
+    "draw_scene"
+   ],
+   "final": [],
+   "ok": true,
+   "vetoed": [
+    [
+     "draw_scene",
+     "draw: a how-to or a question about drawing"
+    ]
+   ],
+   "dropped": [],
+   "seconds": 0.95,
+   "raw": "{\"modules\":[{\"tool\":\"draw_scene\",\"args\":{\"subject\":\"pièce technique 120 mm 45 mm\"}}],\"agent\":\"off\",\"needs_web\":false}"
+  }
+ ]
+}

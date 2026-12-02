@@ -2448,6 +2448,11 @@ function apiMessages(resend = false) {
         m.chart = { title: ch.title, type: ch.type, columns: ch.columns, rows: ch.rows, unit: ch.unit || null,
           source: ch.source || null, colors: ch.colors || null, horizontal: ch.horizontal === true || null,
           version: ch.version || null };
+      // the drawing it showed, as data: « Ajoute un soleil » makes its next version (birds/harness/draw.py)
+      const dr = (turn.answer.widgets || []).find((w) => w && w.type === "draw" && w.scene);
+      if (dr)
+        m.drawing = { scene: dr.scene, version: dr.version || 1,
+          history: Array.isArray(dr.history) ? dr.history.slice(-19) : [] };
       if (CUT_REASONS.has(turn.answer.stop_reason)) m.interrupted = true;
       messages.push(m);
     }

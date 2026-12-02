@@ -138,7 +138,7 @@ def localise_maps(widgets: list[dict]) -> list[dict]:
     return widgets
 
 
-def run_tool(tool: str, args: dict, lang: str, charts: list | None = None):
+def run_tool(tool: str, args: dict, lang: str, charts: list | None = None, **ctx_extra):
     """(result text, step info) of a widget tool on recorded data; ``charts`` receives the charts it drew
     (get_statistics)."""
     import tempfile
@@ -148,6 +148,8 @@ def run_tool(tool: str, args: dict, lang: str, charts: list | None = None):
 
     ctx = Context(config=Config(workspace=Path(tempfile.gettempdir()), audit_file=None), http=None, lang=lang)
     ctx.recorded = recorded
+    for k, v in ctx_extra.items():  # a drawing: the user's words and the drawing shown (birds/harness/tools/draw.py)
+        setattr(ctx, k, v)
     if tool == "get_weather":
         from datetime import datetime
 

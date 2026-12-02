@@ -290,6 +290,18 @@ MODULES: tuple[Module, ...] = (
          ("trace la cardioïde r = 1 + cos θ", {"expr": "r = 1 + cos θ"}),
          ("plot e^-x² with its derivative", {"expr": "e^-x^2", "derivative": "yes"})),
     ),
+    # ---- Bird's drawings (birds/harness/tools/draw.py): the router decides THAT a drawing is wanted; the scene of
+    # named shapes comes from its own composer call (like analysis/planner.py), so this line stays short
+    Module(
+        "draw_scene", PREFILL, "draw",
+        "dessin simple : scène, dessin d'enfant, esquisse de logo, carte (ni photo ni chiffres)",
+        "simple drawing: scene, child's drawing, logo sketch, card (no photo, no figures)",
+        {"subject": Arg("str", True, fr="ce qu'il faut dessiner", en="what to draw"),
+         "edit": Arg("enum", choices=("new", "change"), soft=True)},
+        (("dessine-moi un mouton", {"subject": "un mouton"}),
+         ("draw a house with a tree and a sun", {"subject": "a house with a tree and a sun"}),
+         ("ajoute un soleil", {"subject": "un soleil", "edit": "change"})),
+    ),
     Module(
         "office", HINT, "office",
         "un fichier ou un brouillon : présentation, document, tableur, mail ; subject : sujet réel à rechercher, "

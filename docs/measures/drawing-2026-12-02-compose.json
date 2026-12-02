@@ -1,0 +1,1423 @@
+{
+ "valid": "35/35",
+ "named_present": "33/35",
+ "layout_as_written": "31/35",
+ "named_after_guard": "35/35",
+ "median_s": 2.14,
+ "median_tokens": 95,
+ "rows": [
+  {
+   "q": "dessine-moi un mouton",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.44,
+   "tokens": 98,
+   "scene": {
+    "title": "Un mouton",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "cloud",
+      "x": 22.0,
+      "y": 14.0,
+      "size": 14.0
+     },
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "bush",
+      "x": 80.0,
+      "y": 60.0,
+      "size": 10.0
+     },
+     {
+      "kind": "sheep",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 30.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un mouton\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"cloud\",\"x\":22,\"y\":14,\"size\":14},{\"kind\":\"sun\",\"x\":82,\"y\":14,\"size\":18},{\"kind\":\"bush\",\"x\":80,\"y\":60,\"size\":10},{\"kind\":\"sheep\",\"x\":50,\"y\":68,\"size\":30}]}"
+  },
+  {
+   "q": "dessine un chat",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.05,
+   "tokens": 95,
+   "scene": {
+    "title": "Un chat",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "cloud",
+      "x": 22.0,
+      "y": 14.0,
+      "size": 14.0
+     },
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "bush",
+      "x": 80.0,
+      "y": 60.0,
+      "size": 10.0
+     },
+     {
+      "kind": "cat",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 30.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un chat\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"cloud\",\"x\":22,\"y\":14,\"size\":14},{\"kind\":\"sun\",\"x\":82,\"y\":14,\"size\":18},{\"kind\":\"bush\",\"x\":80,\"y\":60,\"size\":10},{\"kind\":\"cat\",\"x\":50,\"y\":68,\"size\":30}]}"
+  },
+  {
+   "q": "fais-moi un dessin de maison avec un jardin",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.99,
+   "tokens": 138,
+   "scene": {
+    "title": "Maison avec un jardin",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "tree",
+      "x": 76.0,
+      "y": 62.0,
+      "size": 30.0
+     },
+     {
+      "kind": "house",
+      "x": 46.0,
+      "y": 66.0,
+      "size": 38.0
+     },
+     {
+      "kind": "flower",
+      "x": 26.0,
+      "y": 68.0,
+      "size": 12.0
+     },
+     {
+      "kind": "tulip",
+      "x": 38.0,
+      "y": 68.0,
+      "size": 10.0
+     },
+     {
+      "kind": "grass_tuft",
+      "x": 14.0,
+      "y": 68.0,
+      "size": 8.0
+     },
+     {
+      "kind": "grass_tuft",
+      "x": 62.0,
+      "y": 68.0,
+      "size": 8.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Maison avec un jardin\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"house\",\"x\":46,\"y\":66,\"size\":38},{\"kind\":\"tree\",\"x\":76,\"y\":62,\"size\":30},{\"kind\":\"flower\",\"x\":26,\"y\":68,\"size\":12},{\"kind\":\"tulip\",\"x\":38,\"y\":68,\"size\":10},{\"kind\":\"grass_tuft\",\"x\":14,\"y\":68,\"size\":8},{\"kind\":\"grass_tuft\",\"x\":62,\"y\":68,\"size\":8}]}"
+  },
+  {
+   "q": "dessine une maison, un arbre et un soleil",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.86,
+   "tokens": 81,
+   "scene": {
+    "title": "Une maison, un arbre et un soleil",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "tree",
+      "x": 76.0,
+      "y": 62.0,
+      "size": 30.0
+     },
+     {
+      "kind": "house",
+      "x": 46.0,
+      "y": 66.0,
+      "size": 38.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Une maison, un arbre et un soleil\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"sun\",\"x\":82,\"y\":14,\"size\":18},{\"kind\":\"tree\",\"x\":76,\"y\":62,\"size\":30},{\"kind\":\"house\",\"x\":46,\"y\":66,\"size\":38}]}"
+  },
+  {
+   "q": "un dessin pour l'anniversaire de ma fille : un gâteau et des ballons",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.89,
+   "tokens": 132,
+   "scene": {
+    "title": "Anniversaire de ma fille",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "balloon",
+      "x": 42.0,
+      "y": 38.0,
+      "size": 22.0,
+      "color": "blue"
+     },
+     {
+      "kind": "balloon",
+      "x": 22.0,
+      "y": 42.0,
+      "size": 22.0,
+      "color": "pink"
+     },
+     {
+      "kind": "balloon",
+      "x": 70.0,
+      "y": 42.0,
+      "size": 22.0,
+      "color": "yellow"
+     },
+     {
+      "kind": "cake",
+      "x": 38.0,
+      "y": 68.0,
+      "size": 30.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Anniversaire de ma fille\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"cake\",\"x\":38,\"y\":68,\"size\":30},{\"kind\":\"balloon\",\"x\":22,\"y\":42,\"size\":22,\"color\":\"pink\"},{\"kind\":\"balloon\",\"x\":42,\"y\":38,\"size\":22,\"color\":\"blue\"},{\"kind\":\"balloon\",\"x\":70,\"y\":42,\"size\":22,\"color\":\"yellow\"},{\"kind\":\"sun\",\"x\":82,\"y\":14,\"size\":18}]}"
+  },
+  {
+   "q": "dessine un paysage de montagne au coucher du soleil",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.33,
+   "tokens": 105,
+   "scene": {
+    "title": "Paysage de montagne au coucher du soleil",
+    "background": "sunset",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 24.0
+     },
+     {
+      "kind": "mountain",
+      "x": 60.0,
+      "y": 58.0,
+      "size": 42.0
+     },
+     {
+      "kind": "mountain",
+      "x": 20.0,
+      "y": 60.0,
+      "size": 40.0
+     },
+     {
+      "kind": "hill",
+      "x": 100.0,
+      "y": 62.0,
+      "size": 28.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Paysage de montagne au coucher du soleil\",\"background\":\"sunset\",\"ground\":\"grass\",\"items\":[{\"kind\":\"sun\",\"x\":82,\"y\":14,\"size\":24},{\"kind\":\"mountain\",\"x\":20,\"y\":60,\"size\":40},{\"kind\":\"mountain\",\"x\":60,\"y\":58,\"size\":42},{\"kind\":\"hill\",\"x\":100,\"y\":62,\"size\":28}]}"
+  },
+  {
+   "q": "fais un petit dessin d'un bateau sur la mer",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.4,
+   "tokens": 59,
+   "scene": {
+    "title": "Un bateau sur la mer",
+    "background": "sea",
+    "ground": "water",
+    "items": [
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "boat",
+      "x": 38.0,
+      "y": 68.0,
+      "size": 24.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un bateau sur la mer\",\"background\":\"sea\",\"ground\":\"water\",\"items\":[{\"kind\":\"boat\",\"x\":38,\"y\":68,\"size\":24},{\"kind\":\"sun\",\"x\":82,\"y\":14,\"size\":18}]}"
+  },
+  {
+   "q": "dessine une voiture rouge",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.05,
+   "tokens": 42,
+   "scene": {
+    "title": "Une voiture rouge",
+    "background": "day",
+    "ground": "road",
+    "items": [
+     {
+      "kind": "car",
+      "x": 38.0,
+      "y": 68.0,
+      "size": 28.0,
+      "color": "red"
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Une voiture rouge\",\"background\":\"day\",\"ground\":\"road\",\"items\":[{\"kind\":\"car\",\"x\":38,\"y\":68,\"size\":28,\"color\":\"red\"}]}"
+  },
+  {
+   "q": "illustre une forêt la nuit avec la lune",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.16,
+   "tokens": 96,
+   "scene": {
+    "title": "Une forêt la nuit",
+    "background": "night",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "moon",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 22.0
+     },
+     {
+      "kind": "tree",
+      "x": 22.0,
+      "y": 60.0,
+      "size": 30.0
+     },
+     {
+      "kind": "tree",
+      "x": 46.0,
+      "y": 60.0,
+      "size": 30.0
+     },
+     {
+      "kind": "tree",
+      "x": 70.0,
+      "y": 60.0,
+      "size": 30.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Une forêt la nuit\",\"background\":\"night\",\"ground\":\"grass\",\"items\":[{\"kind\":\"moon\",\"x\":82,\"y\":14,\"size\":22},{\"kind\":\"tree\",\"x\":22,\"y\":60,\"size\":30},{\"kind\":\"tree\",\"x\":46,\"y\":60,\"size\":30},{\"kind\":\"tree\",\"x\":70,\"y\":60,\"size\":30}]}"
+  },
+  {
+   "q": "dessine un bonhomme qui fait coucou",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.09,
+   "tokens": 43,
+   "scene": {
+    "title": "Un bonhomme qui fait coucou",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "person_wave",
+      "x": 38.0,
+      "y": 68.0,
+      "size": 30.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un bonhomme qui fait coucou\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"person_wave\",\"x\":38,\"y\":68,\"size\":30}]}"
+  },
+  {
+   "q": "fais un dessin d'enfant d'une ferme avec une vache et un cheval",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.25,
+   "tokens": 101,
+   "scene": {
+    "title": "Une ferme avec une vache et un cheval",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "cloud",
+      "x": 22.0,
+      "y": 14.0,
+      "size": 14.0
+     },
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "horse",
+      "x": 76.0,
+      "y": 66.0,
+      "size": 30.0
+     },
+     {
+      "kind": "cow",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 30.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Une ferme avec une vache et un cheval\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"cloud\",\"x\":22,\"y\":14,\"size\":14},{\"kind\":\"sun\",\"x\":82,\"y\":14,\"size\":18},{\"kind\":\"cow\",\"x\":50,\"y\":68,\"size\":30},{\"kind\":\"horse\",\"x\":76,\"y\":66,\"size\":30}]}"
+  },
+  {
+   "q": "esquisse un logo avec un oiseau et le nom « Atelier Lune »",
+   "valid": true,
+   "named": true,
+   "layout": false,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.57,
+   "tokens": 67,
+   "scene": {
+    "title": "Atelier Lune",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "bird",
+      "x": 40.0,
+      "y": 68.0,
+      "size": 30.0
+     },
+     {
+      "kind": "text",
+      "x": 20.0,
+      "y": 72.0,
+      "size": 12.0,
+      "color": "black",
+      "text": "Atelier Lune"
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Atelier Lune\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"bird\",\"x\":40,\"y\":68,\"size\":30},{\"kind\":\"text\",\"x\":20,\"y\":72,\"size\":12,\"color\":\"black\",\"text\":\"Atelier Lune\"}]}"
+  },
+  {
+   "q": "dessine une carte de Noël avec un sapin et des étoiles",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.85,
+   "tokens": 131,
+   "scene": {
+    "title": "Carte de Noël",
+    "background": "white",
+    "ground": "none",
+    "items": [
+     {
+      "kind": "star",
+      "x": 22.0,
+      "y": 14.0,
+      "size": 12.0,
+      "color": "yellow"
+     },
+     {
+      "kind": "star",
+      "x": 62.0,
+      "y": 14.0,
+      "size": 12.0,
+      "color": "yellow"
+     },
+     {
+      "kind": "star",
+      "x": 42.0,
+      "y": 18.0,
+      "size": 10.0,
+      "color": "yellow"
+     },
+     {
+      "kind": "star",
+      "x": 82.0,
+      "y": 18.0,
+      "size": 10.0,
+      "color": "yellow"
+     },
+     {
+      "kind": "pine",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 30.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Carte de Noël\",\"background\":\"white\",\"ground\":\"none\",\"items\":[{\"kind\":\"star\",\"x\":22,\"y\":14,\"size\":12,\"color\":\"yellow\"},{\"kind\":\"star\",\"x\":42,\"y\":18,\"size\":10,\"color\":\"yellow\"},{\"kind\":\"star\",\"x\":62,\"y\":14,\"size\":12,\"color\":\"yellow\"},{\"kind\":\"star\",\"x\":82,\"y\":18,\"size\":10,\"color\":\"yellow\"},{\"kind\":\"pine\",\"x\":50,\"y\":68,\"size\":30}]}"
+  },
+  {
+   "q": "dessine un cœur rose",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.05,
+   "tokens": 42,
+   "scene": {
+    "title": "Un cœur rose",
+    "background": "white",
+    "ground": "none",
+    "items": [
+     {
+      "kind": "heart",
+      "x": 38.0,
+      "y": 68.0,
+      "size": 30.0,
+      "color": "pink"
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un cœur rose\",\"background\":\"white\",\"ground\":\"none\",\"items\":[{\"kind\":\"heart\",\"x\":38,\"y\":68,\"size\":30,\"color\":\"pink\"}]}"
+  },
+  {
+   "q": "fais un dessin de fusée dans l'espace",
+   "valid": true,
+   "named": true,
+   "layout": false,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.51,
+   "tokens": 114,
+   "scene": {
+    "title": "Fusée dans l'espace",
+    "background": "space",
+    "ground": "none",
+    "items": [
+     {
+      "kind": "star",
+      "x": 15.0,
+      "y": 10.0,
+      "size": 8.0
+     },
+     {
+      "kind": "star",
+      "x": 85.0,
+      "y": 12.0,
+      "size": 8.0
+     },
+     {
+      "kind": "star",
+      "x": 40.0,
+      "y": 20.0,
+      "size": 6.0
+     },
+     {
+      "kind": "star",
+      "x": 70.0,
+      "y": 22.0,
+      "size": 6.0
+     },
+     {
+      "kind": "rocket",
+      "x": 50.0,
+      "y": 60.0,
+      "size": 30.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Fusée dans l'espace\",\"background\":\"space\",\"ground\":\"none\",\"items\":[{\"kind\":\"rocket\",\"x\":50,\"y\":60,\"size\":30},{\"kind\":\"star\",\"x\":15,\"y\":10,\"size\":8},{\"kind\":\"star\",\"x\":85,\"y\":12,\"size\":8},{\"kind\":\"star\",\"x\":40,\"y\":20,\"size\":6},{\"kind\":\"star\",\"x\":70,\"y\":22,\"size\":6}]}"
+  },
+  {
+   "q": "dessine un poisson dans un lac",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.53,
+   "tokens": 58,
+   "scene": {
+    "title": "Un poisson dans un lac",
+    "background": "sea",
+    "ground": "water",
+    "items": [
+     {
+      "kind": "lake",
+      "x": 0,
+      "y": 56.0,
+      "size": 10.0
+     },
+     {
+      "kind": "fish",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 28.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un poisson dans un lac\",\"background\":\"sea\",\"ground\":\"water\",\"items\":[{\"kind\":\"fish\",\"x\":50,\"y\":68,\"size\":28},{\"kind\":\"lake\",\"x\":0,\"y\":56,\"size\":10}]}"
+  },
+  {
+   "q": "un dessin simple d'un vélo",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 0.95,
+   "tokens": 37,
+   "scene": {
+    "title": "Un vélo",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "bike",
+      "x": 38.0,
+      "y": 68.0,
+      "size": 30.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un vélo\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"bike\",\"x\":38,\"y\":68,\"size\":30}]}"
+  },
+  {
+   "q": "dessine un lapin dans un champ de fleurs",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 3.85,
+   "tokens": 181,
+   "scene": {
+    "title": "Un lapin dans un champ de fleurs",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "flower",
+      "x": 20.0,
+      "y": 68.0,
+      "size": 10.0,
+      "color": "pink"
+     },
+     {
+      "kind": "flower",
+      "x": 30.0,
+      "y": 68.0,
+      "size": 10.0,
+      "color": "yellow"
+     },
+     {
+      "kind": "flower",
+      "x": 40.0,
+      "y": 68.0,
+      "size": 10.0,
+      "color": "blue"
+     },
+     {
+      "kind": "flower",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 10.0,
+      "color": "red"
+     },
+     {
+      "kind": "flower",
+      "x": 60.0,
+      "y": 68.0,
+      "size": 10.0,
+      "color": "pink"
+     },
+     {
+      "kind": "flower",
+      "x": 70.0,
+      "y": 68.0,
+      "size": 10.0,
+      "color": "yellow"
+     },
+     {
+      "kind": "rabbit",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 20.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un lapin dans un champ de fleurs\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"flower\",\"x\":20,\"y\":68,\"size\":10,\"color\":\"pink\"},{\"kind\":\"flower\",\"x\":30,\"y\":68,\"size\":10,\"color\":\"yellow\"},{\"kind\":\"flower\",\"x\":40,\"y\":68,\"size\":10,\"color\":\"blue\"},{\"kind\":\"flower\",\"x\":50,\"y\":68,\"size\":10,\"color\":\"red\"},{\"kind\":\"flower\",\"x\":60,\"y\":68,\"size\":10,\"color\":\"pink\"},{\"kind\":\"flower\",\"x\":70,\"y\":68,\"size\":10,\"color\":\"yellow\"},{\"kind\":\"rabbit\",\"x\":50,\"y\":68,\"size\":20}]}"
+  },
+  {
+   "q": "croquis d'une tente de camping près d'un lac",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.21,
+   "tokens": 99,
+   "scene": {
+    "title": "Tente de camping près d'un lac",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "sun",
+      "x": 80.0,
+      "y": 12.0,
+      "size": 16.0
+     },
+     {
+      "kind": "cloud",
+      "x": 20.0,
+      "y": 18.0,
+      "size": 12.0
+     },
+     {
+      "kind": "lake",
+      "x": 0,
+      "y": 56.0,
+      "size": 10.0
+     },
+     {
+      "kind": "tent",
+      "x": 40.0,
+      "y": 66.0,
+      "size": 30.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Tente de camping près d'un lac\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"tent\",\"x\":40,\"y\":66,\"size\":30},{\"kind\":\"lake\",\"x\":0,\"y\":56,\"size\":10},{\"kind\":\"cloud\",\"x\":20,\"y\":18,\"size\":12},{\"kind\":\"sun\",\"x\":80,\"y\":12,\"size\":16}]}"
+  },
+  {
+   "q": "dessine trois ballons de couleurs",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.14,
+   "tokens": 92,
+   "scene": {
+    "title": "Trois ballons",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "balloon",
+      "x": 40.0,
+      "y": 35.0,
+      "size": 20.0,
+      "color": "yellow"
+     },
+     {
+      "kind": "balloon",
+      "x": 20.0,
+      "y": 40.0,
+      "size": 20.0,
+      "color": "red"
+     },
+     {
+      "kind": "balloon",
+      "x": 60.0,
+      "y": 40.0,
+      "size": 20.0,
+      "color": "blue"
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Trois ballons\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"balloon\",\"x\":20,\"y\":40,\"size\":20,\"color\":\"red\"},{\"kind\":\"balloon\",\"x\":40,\"y\":35,\"size\":20,\"color\":\"yellow\"},{\"kind\":\"balloon\",\"x\":60,\"y\":40,\"size\":20,\"color\":\"blue\"}]}"
+  },
+  {
+   "q": "dessine-moi une école",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.09,
+   "tokens": 94,
+   "scene": {
+    "title": "Une école",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "tree",
+      "x": 20.0,
+      "y": 62.0,
+      "size": 20.0
+     },
+     {
+      "kind": "tree",
+      "x": 80.0,
+      "y": 62.0,
+      "size": 20.0
+     },
+     {
+      "kind": "school",
+      "x": 40.0,
+      "y": 66.0,
+      "size": 40.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Une école\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"school\",\"x\":40,\"y\":66,\"size\":40},{\"kind\":\"tree\",\"x\":20,\"y\":62,\"size\":20},{\"kind\":\"tree\",\"x\":80,\"y\":62,\"size\":20},{\"kind\":\"sun\",\"x\":82,\"y\":14,\"size\":18}]}"
+  },
+  {
+   "q": "fais un dessin pour illustrer le printemps",
+   "valid": true,
+   "named": false,
+   "layout": false,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.49,
+   "tokens": 113,
+   "scene": {
+    "title": "Printemps",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "cloud",
+      "x": 22.0,
+      "y": 14.0,
+      "size": 14.0
+     },
+     {
+      "kind": "bird",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 14.0
+     },
+     {
+      "kind": "tree",
+      "x": 76.0,
+      "y": 62.0,
+      "size": 30.0
+     },
+     {
+      "kind": "flower",
+      "x": 46.0,
+      "y": 66.0,
+      "size": 12.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Printemps\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"sun\",\"x\":82,\"y\":14,\"size\":18},{\"kind\":\"cloud\",\"x\":22,\"y\":14,\"size\":14},{\"kind\":\"tree\",\"x\":76,\"y\":62,\"size\":30},{\"kind\":\"flower\",\"x\":46,\"y\":66,\"size\":12},{\"kind\":\"bird\",\"x\":50,\"y\":68,\"size\":14}]}"
+  },
+  {
+   "q": "dessine un renard et un hibou dans la forêt",
+   "valid": true,
+   "named": false,
+   "layout": true,
+   "added_by_guard": [
+    "fox"
+   ],
+   "dropped": [],
+   "seconds": 2.84,
+   "tokens": 131,
+   "scene": {
+    "title": "Un renard et un hibou dans la forêt",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "tree",
+      "x": 40.0,
+      "y": 58.0,
+      "size": 28.0
+     },
+     {
+      "kind": "owl",
+      "x": 70.0,
+      "y": 58.0,
+      "size": 22.0,
+      "color": "grey"
+     },
+     {
+      "kind": "tree",
+      "x": 20.0,
+      "y": 60.0,
+      "size": 25.0
+     },
+     {
+      "kind": "tree",
+      "x": 60.0,
+      "y": 60.0,
+      "size": 25.0
+     },
+     {
+      "kind": "bird_perched",
+      "x": 30.0,
+      "y": 62.0,
+      "size": 18.0,
+      "color": "brown"
+     },
+     {
+      "kind": "fox",
+      "x": 50.0,
+      "y": 62.0,
+      "size": 17.1
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un renard et un hibou dans la forêt\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"tree\",\"x\":20,\"y\":60,\"size\":25},{\"kind\":\"tree\",\"x\":40,\"y\":58,\"size\":28},{\"kind\":\"tree\",\"x\":60,\"y\":60,\"size\":25},{\"kind\":\"bird_perched\",\"x\":30,\"y\":62,\"size\":18,\"color\":\"brown\"},{\"kind\":\"owl\",\"x\":70,\"y\":58,\"size\":22,\"color\":\"grey\"}]}"
+  },
+  {
+   "q": "draw me a sheep",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.17,
+   "tokens": 98,
+   "scene": {
+    "title": "Un mouton",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "cloud",
+      "x": 22.0,
+      "y": 14.0,
+      "size": 14.0
+     },
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "bush",
+      "x": 80.0,
+      "y": 60.0,
+      "size": 10.0
+     },
+     {
+      "kind": "sheep",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 30.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un mouton\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"cloud\",\"x\":22,\"y\":14,\"size\":14},{\"kind\":\"sun\",\"x\":82,\"y\":14,\"size\":18},{\"kind\":\"bush\",\"x\":80,\"y\":60,\"size\":10},{\"kind\":\"sheep\",\"x\":50,\"y\":68,\"size\":30}]}"
+  },
+  {
+   "q": "draw a house with a tree and a sun",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.84,
+   "tokens": 81,
+   "scene": {
+    "title": "Une maison, un arbre et un soleil",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "tree",
+      "x": 76.0,
+      "y": 62.0,
+      "size": 30.0
+     },
+     {
+      "kind": "house",
+      "x": 46.0,
+      "y": 66.0,
+      "size": 38.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Une maison, un arbre et un soleil\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"sun\",\"x\":82,\"y\":14,\"size\":18},{\"kind\":\"tree\",\"x\":76,\"y\":62,\"size\":30},{\"kind\":\"house\",\"x\":46,\"y\":66,\"size\":38}]}"
+  },
+  {
+   "q": "sketch a cat sitting next to a flower at night",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.78,
+   "tokens": 78,
+   "scene": {
+    "title": "Un chat et une fleur",
+    "background": "night",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "moon",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "flower",
+      "x": 26.0,
+      "y": 66.0,
+      "size": 12.0
+     },
+     {
+      "kind": "cat",
+      "x": 52.0,
+      "y": 68.0,
+      "size": 22.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un chat et une fleur\",\"background\":\"night\",\"ground\":\"grass\",\"items\":[{\"kind\":\"moon\",\"x\":82,\"y\":14,\"size\":18},{\"kind\":\"flower\",\"x\":26,\"y\":66,\"size\":12},{\"kind\":\"cat\",\"x\":52,\"y\":68,\"size\":22}]}"
+  },
+  {
+   "q": "draw a red car on a road",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.11,
+   "tokens": 45,
+   "scene": {
+    "title": "Une voiture rouge sur une route",
+    "background": "day",
+    "ground": "road",
+    "items": [
+     {
+      "kind": "car",
+      "x": 40.0,
+      "y": 68.0,
+      "size": 20.0,
+      "color": "red"
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Une voiture rouge sur une route\",\"background\":\"day\",\"ground\":\"road\",\"items\":[{\"kind\":\"car\",\"x\":40,\"y\":68,\"size\":20,\"color\":\"red\"}]}"
+  },
+  {
+   "q": "make a simple drawing of a rocket in space",
+   "valid": true,
+   "named": true,
+   "layout": false,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.49,
+   "tokens": 114,
+   "scene": {
+    "title": "Un fusée dans l'espace",
+    "background": "space",
+    "ground": "none",
+    "items": [
+     {
+      "kind": "star",
+      "x": 10.0,
+      "y": 10.0,
+      "size": 4.0
+     },
+     {
+      "kind": "star",
+      "x": 70.0,
+      "y": 10.0,
+      "size": 4.0
+     },
+     {
+      "kind": "star",
+      "x": 30.0,
+      "y": 15.0,
+      "size": 4.0
+     },
+     {
+      "kind": "star",
+      "x": 90.0,
+      "y": 20.0,
+      "size": 4.0
+     },
+     {
+      "kind": "rocket",
+      "x": 48.0,
+      "y": 60.0,
+      "size": 20.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un fusée dans l'espace\",\"background\":\"space\",\"ground\":\"none\",\"items\":[{\"kind\":\"rocket\",\"x\":48,\"y\":60,\"size\":20},{\"kind\":\"star\",\"x\":10,\"y\":10,\"size\":4},{\"kind\":\"star\",\"x\":30,\"y\":15,\"size\":4},{\"kind\":\"star\",\"x\":70,\"y\":10,\"size\":4},{\"kind\":\"star\",\"x\":90,\"y\":20,\"size\":4}]}"
+  },
+  {
+   "q": "draw a birthday card with a cake and balloons",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.51,
+   "tokens": 114,
+   "scene": {
+    "title": "Carte d'anniversaire",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "balloon",
+      "x": 34.0,
+      "y": 34.0,
+      "size": 22.0,
+      "color": "yellow"
+     },
+     {
+      "kind": "balloon",
+      "x": 22.0,
+      "y": 38.0,
+      "size": 22.0,
+      "color": "red"
+     },
+     {
+      "kind": "balloon",
+      "x": 66.0,
+      "y": 38.0,
+      "size": 22.0,
+      "color": "blue"
+     },
+     {
+      "kind": "cake",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 22.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Carte d'anniversaire\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"balloon\",\"x\":22,\"y\":38,\"size\":22,\"color\":\"red\"},{\"kind\":\"balloon\",\"x\":34,\"y\":34,\"size\":22,\"color\":\"yellow\"},{\"kind\":\"balloon\",\"x\":66,\"y\":38,\"size\":22,\"color\":\"blue\"},{\"kind\":\"cake\",\"x\":50,\"y\":68,\"size\":22}]}"
+  },
+  {
+   "q": "doodle a dog in a park",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 3.39,
+   "tokens": 156,
+   "scene": {
+    "title": "Un chien dans un parc",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "cloud",
+      "x": 20.0,
+      "y": 12.0,
+      "size": 16.0
+     },
+     {
+      "kind": "sun",
+      "x": 80.0,
+      "y": 12.0,
+      "size": 18.0
+     },
+     {
+      "kind": "tree",
+      "x": 20.0,
+      "y": 60.0,
+      "size": 28.0
+     },
+     {
+      "kind": "tree",
+      "x": 80.0,
+      "y": 60.0,
+      "size": 28.0
+     },
+     {
+      "kind": "grass_tuft",
+      "x": 10.0,
+      "y": 68.0,
+      "size": 8.0
+     },
+     {
+      "kind": "grass_tuft",
+      "x": 90.0,
+      "y": 68.0,
+      "size": 8.0
+     },
+     {
+      "kind": "dog",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 32.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un chien dans un parc\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"cloud\",\"x\":20,\"y\":12,\"size\":16},{\"kind\":\"sun\",\"x\":80,\"y\":12,\"size\":18},{\"kind\":\"tree\",\"x\":20,\"y\":60,\"size\":28},{\"kind\":\"tree\",\"x\":80,\"y\":60,\"size\":28},{\"kind\":\"grass_tuft\",\"x\":10,\"y\":68,\"size\":8},{\"kind\":\"grass_tuft\",\"x\":90,\"y\":68,\"size\":8},{\"kind\":\"dog\",\"x\":50,\"y\":68,\"size\":32}]}"
+  },
+  {
+   "q": "draw a lighthouse-style boat at sea",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 2.08,
+   "tokens": 88,
+   "scene": {
+    "title": "Un bateau phare",
+    "background": "sea",
+    "ground": "water",
+    "items": [
+     {
+      "kind": "circle",
+      "x": 52.0,
+      "y": 50.0,
+      "size": 8.0,
+      "color": "red"
+     },
+     {
+      "kind": "circle",
+      "x": 52.0,
+      "y": 58.0,
+      "size": 12.0,
+      "color": "yellow"
+     },
+     {
+      "kind": "boat",
+      "x": 48.0,
+      "y": 68.0,
+      "size": 30.0,
+      "color": "white"
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un bateau phare\",\"background\":\"sea\",\"ground\":\"water\",\"items\":[{\"kind\":\"boat\",\"x\":48,\"y\":68,\"size\":30,\"color\":\"white\"},{\"kind\":\"circle\",\"x\":52,\"y\":58,\"size\":12,\"color\":\"yellow\"},{\"kind\":\"circle\",\"x\":52,\"y\":50,\"size\":8,\"color\":\"red\"}]}"
+  },
+  {
+   "q": "illustrate a farm with a cow and a horse",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.48,
+   "tokens": 63,
+   "scene": {
+    "title": "Une ferme avec une vache et un cheval",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "cow",
+      "x": 30.0,
+      "y": 68.0,
+      "size": 30.0
+     },
+     {
+      "kind": "horse",
+      "x": 60.0,
+      "y": 68.0,
+      "size": 30.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Une ferme avec une vache et un cheval\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"cow\",\"x\":30,\"y\":68,\"size\":30},{\"kind\":\"horse\",\"x\":60,\"y\":68,\"size\":30}]}"
+  },
+  {
+   "q": "draw a heart and a star",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.46,
+   "tokens": 62,
+   "scene": {
+    "title": "Un cceur et une tte",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "star",
+      "x": 60.0,
+      "y": 14.0,
+      "size": 14.0
+     },
+     {
+      "kind": "heart",
+      "x": 40.0,
+      "y": 68.0,
+      "size": 24.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Un cceur et une tte\",\"background\":\"day\",\"ground\":\"grass\",\"items\":[{\"kind\":\"heart\",\"x\":40,\"y\":68,\"size\":24},{\"kind\":\"star\",\"x\":60,\"y\":14,\"size\":14}]}"
+  },
+  {
+   "q": "draw a snowy mountain landscape",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 3.03,
+   "tokens": 141,
+   "scene": {
+    "title": "Paysage de montagne enneigé",
+    "background": "snow",
+    "ground": "snow",
+    "items": [
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "cloud",
+      "x": 70.0,
+      "y": 16.0,
+      "size": 18.0
+     },
+     {
+      "kind": "cloud",
+      "x": 20.0,
+      "y": 18.0,
+      "size": 20.0
+     },
+     {
+      "kind": "mountain",
+      "x": 50.0,
+      "y": 58.0,
+      "size": 60.0
+     },
+     {
+      "kind": "mountain",
+      "x": 10.0,
+      "y": 60.0,
+      "size": 50.0
+     },
+     {
+      "kind": "mountain",
+      "x": 90.0,
+      "y": 62.0,
+      "size": 40.0
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Paysage de montagne enneigé\",\"background\":\"snow\",\"ground\":\"snow\",\"items\":[{\"kind\":\"mountain\",\"x\":10,\"y\":60,\"size\":50},{\"kind\":\"mountain\",\"x\":50,\"y\":58,\"size\":60},{\"kind\":\"mountain\",\"x\":90,\"y\":62,\"size\":40},{\"kind\":\"cloud\",\"x\":20,\"y\":18,\"size\":20},{\"kind\":\"cloud\",\"x\":70,\"y\":16,\"size\":18},{\"kind\":\"sun\",\"x\":82,\"y\":14,\"size\":18}]}"
+  },
+  {
+   "q": "sketch a logo with a bird and the word \"Nest\"",
+   "valid": true,
+   "named": true,
+   "layout": true,
+   "added_by_guard": [],
+   "dropped": [],
+   "seconds": 1.52,
+   "tokens": 65,
+   "scene": {
+    "title": "Nest",
+    "background": "white",
+    "ground": "none",
+    "items": [
+     {
+      "kind": "bird",
+      "x": 40.0,
+      "y": 50.0,
+      "size": 30.0
+     },
+     {
+      "kind": "text",
+      "x": 40.0,
+      "y": 70.0,
+      "size": 12.0,
+      "color": "black",
+      "text": "Nest"
+     }
+    ]
+   },
+   "raw": "{\"title\":\"Nest\",\"background\":\"white\",\"ground\":\"none\",\"items\":[{\"kind\":\"bird\",\"x\":40,\"y\":50,\"size\":30},{\"kind\":\"text\",\"x\":40,\"y\":70,\"size\":12,\"color\":\"black\",\"text\":\"Nest\"}]}"
+  }
+ ]
+}

@@ -126,6 +126,10 @@ class Context:
     fetched: list[list[str]] = field(default_factory=list)
     charts: list[dict] = field(default_factory=list)  # chart specs shown in the chat (make_chart)
     prev_chart: dict | None = None  # the chart of the previous answer, that edit_chart changes (chartedit.py)
+    # Bird's drawings (birds/harness/tools/draw.py): the drawing of the previous answer (its scene, version and earlier
+    # versions, as the app sends them back) and the composer's model ({llm, tok, structured}; None: the rules)
+    prev_drawing: dict | None = None
+    drawer: Any = None
     edit_of: dict | None = None  # the chart a retype or a row edit redraws (followup.py): its next version
     images: list[dict] = field(default_factory=list)  # web image candidates {src, page, title, alt, origin}
     attached: bool = False  # the request comes with a document or an image (find_places: the user's words only)

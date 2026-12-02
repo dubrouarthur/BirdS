@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import bench_about as AB  # noqa: E402
 import bench_brief as BR  # noqa: E402
+import bench_draw as DR  # noqa: E402
 import bench_finance as FI  # noqa: E402
 import bench_identifier as ID  # noqa: E402
 import bench_opendata as OD  # noqa: E402
@@ -175,8 +176,21 @@ def items() -> list[dict]:
     out += [_item("finance_stocks", q, "no", fi) for q in FI.STOCKS_NO]
     pl = ["plot_function"]  # the scientific grapher (scripts/bench_plot.py)
     out += [_item("plot", q, "yes", pl, {"tool": "plot_function", "args": a}) for q, a in PL.PLOT_YES]
-    out += [_item("plot", q, "no", pl) for q in PL.PLOT_NO]
+    drawn = {q for q, _ in DR.DRAW_YES}  # « dessine-moi un mouton »: no graph, and now the drawing family's own ask
+    out += [_item("plot", q, "no", pl) for q in PL.PLOT_NO if q not in drawn]
     out += [_item("plot_router", q, "yes", pl, {"tool": "plot_function", "args": a}) for q, a in PL.PLOT_ROUTER_YES]
+    dr = ["draw_scene"]  # Bird's drawings (scripts/bench_draw.py): the subject in the user's words
+    from birds.harness.draw_intents import subject_of
+
+    out += [_item("draw", q, "yes", dr, {"tool": "draw_scene", "args": {"subject": subject_of(q)}})
+            for q, _ in DR.DRAW_YES]  # fmt: skip
+    out += [_item("draw", q, "no", dr) for q in DR.DRAW_NO]
+    out += [_item("draw_router", q, "yes", dr, {"tool": "draw_scene", "args": a}) for q, a in DR.DRAW_ROUTER_YES]
+    for q, before, _ in DR.DRAW_EDIT:  # a change to the drawing just shown (its scene in the previous turn's memo)
+        hist = [{"role": "user", "content": before}, {"role": "assistant", "content": "Voilà.\n\n[Mémo de ce tour — "
+                                                       f"outils : draw_scene « {subject_of(before)} »]"}]  # fmt: skip
+        out.append(_item("draw_edit", q, "yes", dr, {"tool": "draw_scene", "args": {"subject": q, "edit": "change"}},
+                         hist))
     idt = ["check_identifier"]  # identifiers to verify (scripts/bench_identifier.py)
     out += [_item("identifier", q, "yes", idt, {"tool": "check_identifier", "args": a}) for q, a in ID.IDENT_YES]
     out += [_item("identifier", q, "no", idt) for q in ID.IDENT_NO]
@@ -324,6 +338,13 @@ def args_ok(call, expect: dict) -> bool:
         return FI.args_match(call.args, want)
     if call.tool == "plot_function":  # the same curves (by their values), bounds and options
         return PL.args_match(call.args, want)
+    if call.tool == "draw_scene":  # the same things to draw (by their shapes), and an edit read as one
+        from birds.harness import draw as D
+
+        kinds = {w["kind"] for w in D.named(str(call.args.get("subject", "")))}
+        want_kinds = {w["kind"] for w in D.named(str(want.get("subject", "")))}
+        same_edit = (call.args.get("edit") == "change") == (want.get("edit") == "change")
+        return same_edit and (kinds >= want_kinds or _same(call.args.get("subject", ""), want.get("subject", "")))
     if call.tool == "clock" and "cities" in want:
         return _cities(call) == want["cities"]
     if call.tool == "find_places" and want:
@@ -470,7 +491,8 @@ class Imitator:
                     "get_quote": {"symbols": "CAC 40"}, "plot_function": {"expr": "x^2"},
                     "check_identifier": {"value": it["text"]},
                     "water_quality": {"commune": it["text"].split()[-1]},
-                    "get_brief": {"day": "today"}, "about_bird": {"about": "bird"}}.get(tool, {})  # fmt: skip
+                    "get_brief": {"day": "today"}, "about_bird": {"about": "bird"},
+                    "draw_scene": {"subject": it["text"]}}.get(tool, {})  # fmt: skip
             return json.dumps({"modules": [{"tool": tool, "args": args}], "agent": "auto", "needs_web": False})
         return json.dumps({"modules": [], "agent": "auto", "needs_web": False})  # a missed module
 
