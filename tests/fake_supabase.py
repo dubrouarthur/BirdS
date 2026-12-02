@@ -1,0 +1,141 @@
+"""A Supabase project in memory, for the account tests and tests/fixtures/account_server.py: the Auth endpoints Bird
+calls (OTP, verify, refresh, user, logout, admin delete) and the three SQL functions of
+deploy/supabase/migrations/0003_accounts.sql, with the same answers and status codes. No network, no email: the code
+sent to an address is kept in ``codes`` (or is ``fixed_code`` when one is given)."""
+
+from __future__ import annotations
+
+import base64
+import json
+import secrets
+import time
+import uuid
+
+import httpx
+
+URL = "https://fake-project.supabase.co"
+SECRET = "sb_secret_fake"
+PUBLISHABLE = "sb_publishable_fake"
+
+
+def _jwt(sub: str, exp: int) -> str:
+    def part(obj) -> str:
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).rstrip(b"=").decode()
+
+    return f"{part({'alg': 'HS256', 'typ': 'JWT'})}.{part({'sub': sub, 'exp': exp, 'role': 'authenticated'})}.sig"
+
+
+class FakeSupabase:
+    def __init__(self, *, fixed_code: str | None = None, ttl: int = 3600, clock=time.time):
+        self.fixed_code, self.ttl, self.clock = fixed_code, ttl, clock
+        self.users: dict[str, dict] = {}  # id -> {"id", "email"}
+        self.codes: dict[str, str] = {}  # email -> code
+        self.access: dict[str, str] = {}  # access token -> user id
+        self.refresh: dict[str, str] = {}  # refresh token -> user id
+        self.profiles: dict[str, dict] = {}
+        self.usage: dict[tuple[str, str], list[int]] = {}
+        self.calls: list[tuple[str, str, dict]] = []  # (method, path, headers)
+        self.down = False  # every call fails like an unreachable service
+        self.otp_status = 200
+
+    # --- helpers for the tests
+    def user_id(self, email: str) -> str | None:
+        return next((u for u, d in self.users.items() if d["email"] == email), None)
+
+    def session_for(self, uid: str) -> dict:
+        at = _jwt(uid, int(self.clock()) + self.ttl) + "." + secrets.token_hex(4)
+        rt = secrets.token_urlsafe(9)
+        self.access[at], self.refresh[rt] = uid, uid
+        return {"access_token": at, "token_type": "bearer", "expires_in": self.ttl, "refresh_token": rt,
+                "user": dict(self.users[uid])}  # fmt: skip
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self.handle)
+
+    def client(self) -> httpx.Client:
+        return httpx.Client(transport=self.transport())
+
+    # --- the API
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        self.calls.append((request.method, path + ("?" + request.url.query.decode() if request.url.query else ""),
+                           dict(request.headers)))  # fmt: skip
+        if self.down:
+            raise httpx.ConnectError("down", request=request)
+        key = request.headers.get("apikey")
+        if key not in (SECRET, PUBLISHABLE):
+            return httpx.Response(401, json={"message": "Invalid API key"})
+        body = json.loads(request.content or b"{}") if request.content else {}
+        bearer = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if path == "/auth/v1/otp":
+            if self.otp_status != 200:
+                return httpx.Response(self.otp_status, json={"msg": "email rate limit exceeded"})
+            email = body["email"]
+            if body.get("create_user") and self.user_id(email) is None:
+                uid = str(uuid.uuid4())
+                self.users[uid] = {"id": uid, "email": email}
+            self.codes[email] = self.fixed_code or f"{secrets.randbelow(10**6):06d}"
+            return httpx.Response(200, json={})
+        if path == "/auth/v1/verify":
+            email, code = body.get("email"), body.get("token")
+            if body.get("type") != "email" or self.codes.get(email) != code:
+                return httpx.Response(403, json={"code": 403, "error_code": "otp_expired",
+                                                 "msg": "Token has expired or is invalid"})  # fmt: skip
+            del self.codes[email]
+            return httpx.Response(200, json=self.session_for(self.user_id(email)))
+        if path == "/auth/v1/token" and request.url.params.get("grant_type") == "refresh_token":
+            uid = self.refresh.pop(body.get("refresh_token"), None)
+            if uid is None or uid not in self.users:
+                return httpx.Response(400, json={"error_code": "refresh_token_not_found"})
+            return httpx.Response(200, json=self.session_for(uid))
+        if path == "/auth/v1/user":
+            uid = self.access.get(bearer)
+            if uid is None or uid not in self.users:
+                return httpx.Response(401, json={"msg": "invalid JWT"})
+            return httpx.Response(200, json=dict(self.users[uid], aud="authenticated"))
+        if path == "/auth/v1/logout":
+            uid = self.access.pop(bearer, None)
+            for rt in [r for r, u in self.refresh.items() if u == uid]:
+                del self.refresh[rt]
+            return httpx.Response(204)
+        if path.startswith("/auth/v1/admin/users/") and request.method == "DELETE":
+            if key != SECRET or bearer != SECRET:
+                return httpx.Response(403, json={"msg": "not admin"})
+            uid = path.rsplit("/", 1)[1]
+            if uid not in self.users:
+                return httpx.Response(404, json={"msg": "User not found"})
+            del self.users[uid]
+            self.profiles.pop(uid, None)  # on delete cascade
+            for k in [k for k in self.usage if k[0] == uid]:
+                del self.usage[k]
+            return httpx.Response(200, json={})
+        if path.startswith("/rest/v1/rpc/"):
+            if key != SECRET:
+                return httpx.Response(401, json={"message": "permission denied"})
+            return self.rpc(path.rsplit("/", 1)[1], body)
+        return httpx.Response(404, json={"msg": "not found"})
+
+    def rpc(self, name: str, a: dict) -> httpx.Response:
+        if name == "bird_member":
+            if a["uid"] not in self.users:
+                return httpx.Response(409, json={"message": "foreign key violation"})
+            p = self.profiles.setdefault(a["uid"], {"tier": "free", "created_at": "2026-12-02T08:00:00+00:00",
+                                                    "display_name": None})  # fmt: skip
+            return httpx.Response(200, json=p)
+        if name == "bird_usage":
+            if a["uid"] not in self.users:
+                return httpx.Response(409, json={"message": "foreign key violation"})
+            row = self.usage.setdefault((a["uid"], a["d"]), [0, 0])
+            m, ag, dm, da = row[0], row[1], a["dm"], a["da"]
+            if dm > 0 and a["cap_m"] > 0 and m + dm > a["cap_m"]:
+                return httpx.Response(200, json={"m": m, "a": ag, "ok": False, "scope": "messages"})
+            if da > 0 and a["cap_a"] > 0 and ag + da > a["cap_a"]:
+                return httpx.Response(200, json={"m": m, "a": ag, "ok": False, "scope": "agent"})
+            row[0], row[1] = max(0, m + dm), max(0, ag + da)
+            return httpx.Response(200, json={"m": row[0], "a": row[1], "ok": True, "scope": None})
+        if name == "bird_forget":
+            self.profiles.pop(a["uid"], None)
+            for k in [k for k in self.usage if k[0] == a["uid"]]:
+                del self.usage[k]
+            return httpx.Response(200, json={"ok": True})
+        return httpx.Response(404, json={"message": "no function"})

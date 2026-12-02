@@ -76,7 +76,7 @@ def test_turns_are_counted_then_refused_with_a_stable_code_and_headers(capsys):
     app, model, _ = make(messages=3)
     with TestClient(app) as c:
         assert left(c) == {"messages": {"limit": 3, "remaining": 3}, "agent": {"limit": 1, "remaining": 1},
-                           "warn_at": 1, "reset_at": MIDNIGHT, "reset_in": 43200}  # fmt: skip
+                           "warn_at": 1, "reset_at": MIDNIGHT, "reset_in": 43200, "tier": "anon"}  # fmt: skip
         for i in range(3):
             r = chat(c)
             assert r.status_code == 200

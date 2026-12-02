@@ -27,6 +27,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import accounts as accounts_mod
 from . import assets, tokens
 from . import endpoint as ep
 from . import quota as quota_mod
@@ -623,9 +624,14 @@ def create_app(
     app.state.quota_shared = quota_mod.Shared(store, quota_key) if store is not None else None  # stage 2, optional
     quota_said_off: list = []
 
-    def quota_policy(mode: str) -> quota_mod.Policy | None:
-        if mode != "server" or server is None or getattr(app.state, "bird_local", None) is not None:
+    def quota_applies(mode: str) -> bool:
+        return mode == "server" and server is not None and getattr(app.state, "bird_local", None) is None
+
+    def quota_policy(mode: str, member=None) -> quota_mod.Policy | None:
+        if not quota_applies(mode):
             return None
+        if member is not None:  # a free account (birds/web/accounts.py): the caps of the member's tier
+            return accounts.policy(member)
         if quota_policy_all is None and s.signing == "ephemeral" and (s.anon_daily_messages or s.anon_daily_agent):
             if not quota_said_off:  # once per process: caps are asked for but cannot be kept without a stable key
                 quota_said_off.append(1)
@@ -651,17 +657,34 @@ def create_app(
         return ApiError(
             429,
             "quota_reached",
-            "daily limit reached for visitors without an account",
+            "daily limit reached for " + ("visitors without an account" if policy.tier == "anon" else "this account"),
             headers=headers,
             quota={"scope": scope, **quota_mod.public(policy, state, now)},
         )
 
-    def quota_public(request: Request) -> dict | None:
-        policy = quota_policy(default_mode())
+    def quota_public(request: Request, member=None) -> dict | None:
+        member = member or member_of(request)
+        policy = quota_policy(default_mode(), member)
         if policy is None:
             return None
         now = app.state.quota_clock()
+        if member is not None:  # counted per person in Bird's database
+            used = accounts.usage(member, policy, now)
+            return quota_mod.public(policy, used, now) if used is not None else None
         return quota_mod.public(policy, quota_state(request, policy, now), now)  # the cookie only: never the store
+
+    # ------------------------------------------------------------------ free accounts (birds/web/accounts.py)
+    # sign-in by an emailed code through this server (the page never talks to Supabase), the day's use per person
+    accounts = app.state.accounts = accounts_mod.from_settings(s)
+
+    def member_of(request: Request):
+        """The signed-in person, when accounts are on and the hosted model's quota applies; else None."""
+        if not accounts.enabled or not quota_applies(default_mode()):
+            return None
+        return app.state.account_of(request)
+
+    accounts_mod.register(app, accounts, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
+                          usage_of=lambda request, member: quota_public(request, member))  # fmt: skip
 
     def resolve_mode(request: Request) -> str:
         mode = (request.headers.get("x-bird-mode") or "").strip().lower() or default_mode()
@@ -810,6 +833,8 @@ def create_app(
             "access_required": bool(s.access_code),
             # the day's quota of a visitor without an account (caps, what is left, the reset), or None: no quota
             "quota": quota_public(request),
+            # free accounts are offered (the soft sign-up wall, /api/auth/*): the page asks /api/auth/me
+            "accounts": accounts.enabled,
             "images": bool(getattr(shown, "images", False)),
             "site_url": "/a-propos/" if (SITE_DIR / "index.html").is_file() else None,
             "images_modes": {
@@ -922,6 +947,8 @@ def create_app(
         """The day's quota as the page sees it; with a ``ticket`` issued in a /api/chat stream (the refund of a turn
         that failed on the server, the mission of a team decided in « auto »), the counter is adjusted first."""
         guard_request(request)
+        if member_of(request) is not None:  # a member's day is in the database: no ticket, no cookie
+            return JSONResponse({"quota": quota_public(request), "applied": False})
         policy = quota_policy(default_mode())
         if policy is None:
             return JSONResponse({"quota": None, "applied": False})
@@ -1190,9 +1217,24 @@ def create_app(
         # the daily quota (visitors without an account, hosted model): after every validation and after the claim of
         # an agent step (409), so a refused request costs nothing; debited at admission, because the stream's headers
         # leave before the model answers
-        qp = quota_policy(mode)
+        member = await asyncio.to_thread(member_of, request) if quota_applies(mode) else None
+        qp = quota_policy(mode, member)
         q_state, q_m, q_a, q_headers, agent_capped, q_next = None, 0, 0, {}, False, False
-        if qp is not None:
+        if qp is not None and member is not None:  # a free account: counted atomically per person, in the database
+            q_now = app.state.quota_clock()
+            q_next = agent_slice is not None or resume is not None
+            q_m, q_a = quota_mod.cost(agent=body.agent, plan=agent_plan is not None, continuation=q_next)
+            got = await asyncio.to_thread(accounts.charge, member, qp, q_m, q_a, q_now)
+            if got is None:
+                qp = None  # the database cannot count: the turn goes (every doubt lets the person work)
+            else:
+                q_state, scope = got
+                if scope is not None:
+                    release(False)
+                    raise quota_refuse(qp, q_state, scope, q_now)
+                agent_capped = bool(qp.agent and not q_next and not q_a and q_state.a >= qp.agent)
+                q_headers.update(quota_mod.headers(qp, q_state, q_now))
+        if qp is not None and member is None:
             q_now = app.state.quota_clock()
             q_state = quota_state(request, qp, q_now)
             q_next = agent_slice is not None or resume is not None  # the next part of a turn already counted
@@ -1339,6 +1381,10 @@ def create_app(
             """An adjustment once the headers are gone: applied to the counter (and to the store) here, and handed
             to the page as a signed ticket for the cookie (POST /api/quota)."""
             now = app.state.quota_clock()
+            if member is not None:  # a member's day is in the database: adjusted there, nothing for the page to post
+                accounts.adjust(member, m, a, now)
+                q_state.m, q_state.a = max(0, q_state.m + m), max(0, q_state.a + a)
+                return {"type": "quota", "quota": quota_mod.public(qp, q_state, now)}
             ticket_ = quota_mod.make_ticket(q_state, quota_key, m, a, now)
             if app.state.quota_shared is not None:
                 app.state.quota_shared.adjust(q_state, client_ip(request), m, a, now, qp.tz)

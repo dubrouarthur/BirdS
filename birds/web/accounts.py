@@ -1,0 +1,546 @@
+"""Free accounts (docs/QUOTAS.md § « Comptes gratuits »): sign-in by a one-time email code, a session cookie, the
+day's use counted per person in Bird's database, a tier per person.
+
+Strict CSP: the page never talks to Supabase. Every call goes from this server to Supabase Auth (``/auth/v1/otp``,
+``/auth/v1/verify``, ``/auth/v1/token``, ``/auth/v1/user``, ``/auth/v1/logout``, ``/auth/v1/admin/users/{id}``)
+and to three SQL functions only the secret key may call (``bird_member``, ``bird_usage``, ``bird_forget``:
+``deploy/supabase/migrations/0003_accounts.sql``).
+
+The session is a cookie this server signs (``bird_s``: HttpOnly, SameSite=Lax, Path=/api, Secure in HTTPS) that
+wraps the person's id, email and Supabase tokens. The access token is refreshed here when it expires; the person is
+checked again with Supabase at most every ``CHECK_S`` seconds (a signed-out or deleted account stops at once after
+that). When Supabase cannot be reached, the signed cookie still names the person: every doubt lets them work.
+
+What is stored: the email (in Supabase Auth), a profile row (tier, creation date) and one counter row per day of
+use (35 days at most). No IP address, no conversation. Deleting the account deletes all three.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import re
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import Request
+from pydantic import BaseModel, Field
+
+from . import quota as quota_mod
+from . import tokens
+
+COOKIE = "bird_s"
+VERSION = 1
+SESSION_TTL = 30 * 86400.0  # the cookie lives 30 days; Supabase's refresh token decides beyond that
+CHECK_S = 120.0  # a person is checked again with Supabase at most this often (per instance)
+REFRESH_MARGIN_S = 60  # the access token is refreshed this long before it expires
+AUTH_TIMEOUT_S = 8.0
+USAGE_TIMEOUT_S = 1.5
+PAUSE_S = 30.0  # after a failure of the database, counting is left alone this long (the turn goes)
+CACHE_MAX = 5000
+EMAIL_MAX = 254
+_EMAIL = re.compile(r"^[^@\s\x00-\x1f]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)+$")  # fmt: skip
+_CODE = re.compile(r"^\d{6,10}$")
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+TIERS = ("free", "pro")  # a tier this code does not know counts as « free »
+
+
+class AuthError(Exception):
+    """A refusal or a failure of Supabase Auth, as a stable code: ``invalid_code`` | ``busy`` | ``unavailable``."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Member:
+    id: str
+    email: str
+    tier: str = "free"
+
+    def public(self) -> dict:
+        return {"email": self.email, "tier": self.tier}
+
+
+def clean_email(value: str | None) -> str | None:
+    """The address as Supabase will see it (trimmed, lower case), or None when it cannot be one."""
+    email = (value or "").strip().lower()
+    return email if len(email) <= EMAIL_MAX and _EMAIL.fullmatch(email) else None
+
+
+def clean_code(value: str | None) -> str | None:
+    code = re.sub(r"[\s-]", "", value or "")
+    return code if _CODE.fullmatch(code) else None
+
+
+def jwt_claims(token: str) -> dict:
+    """The claims of a JWT, read WITHOUT checking its signature: only its expiry, to know when to refresh it.
+    Who the person is comes from Bird's own signed cookie and from Supabase (``/auth/v1/user``)."""
+    try:
+        part = token.split(".")[1]
+        data = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        return data if isinstance(data, dict) else {}
+    except (IndexError, ValueError, TypeError):
+        return {}
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+
+
+# ---------------------------------------------------------------- Supabase over HTTPS
+
+
+class SupabaseAuth:
+    """The few calls Bird makes to its Supabase project, from the server only. ``key`` (the publishable key, else the
+    secret one) goes with the person's own calls; ``secret`` with the admin API and the SQL functions."""
+
+    def __init__(self, url: str, secret: str, key: str | None = None, *, client=None):
+        if not url.lower().startswith("https://") or not secret:
+            raise ValueError("accounts need an https Supabase URL and a secret key")
+        self.url, self._secret, self._key = url.rstrip("/"), secret, key or secret
+        self._client = client
+
+    def _http(self):
+        if self._client is None:
+            import httpx
+
+            # no proxy variables, no redirects: the requests carry keys and the person's tokens
+            self._client = httpx.Client(timeout=AUTH_TIMEOUT_S, follow_redirects=False, trust_env=False)
+        return self._client
+
+    def _call(self, method: str, path: str, *, body=None, bearer: str | None = None, admin=False, timeout=None):
+        key = self._secret if admin else self._key
+        headers = {"apikey": key, "Authorization": f"Bearer {bearer or key}"}
+        try:
+            return self._http().request(
+                method, self.url + path, json=body, headers=headers, timeout=timeout or AUTH_TIMEOUT_S
+            )
+        except Exception as exc:  # noqa: BLE001 - network, timeout: the same to the caller
+            raise AuthError("unavailable") from exc
+
+    @staticmethod
+    def _json(r) -> Any:
+        try:
+            return r.json()
+        except ValueError:
+            return None
+
+    def send_code(self, email: str) -> None:
+        """Email a one-time code; the account is created at the first one (same answer either way)."""
+        r = self._call("POST", "/auth/v1/otp", body={"email": email, "create_user": True})
+        if r.status_code == 429:
+            raise AuthError("busy")
+        if r.status_code >= 300:
+            raise AuthError("unavailable")
+
+    def _session(self, r) -> dict:
+        data = self._json(r)
+        user = data.get("user") if isinstance(data, dict) else None
+        if not (isinstance(user, dict) and data.get("access_token") and data.get("refresh_token")):
+            raise AuthError("unavailable")
+        return data
+
+    def verify(self, email: str, code: str) -> dict:
+        r = self._call("POST", "/auth/v1/verify", body={"type": "email", "email": email, "token": code})
+        if r.status_code == 429:
+            raise AuthError("busy")
+        if 400 <= r.status_code < 500:
+            raise AuthError("invalid_code")
+        if r.status_code >= 300:
+            raise AuthError("unavailable")
+        return self._session(r)
+
+    def refresh(self, refresh_token: str) -> dict | None:
+        """A new session from the refresh token; None when Supabase refuses it (signed out, deleted, reused)."""
+        r = self._call("POST", "/auth/v1/token?grant_type=refresh_token", body={"refresh_token": refresh_token})
+        if 400 <= r.status_code < 500 and r.status_code != 429:
+            return None
+        if r.status_code >= 300:
+            raise AuthError("unavailable")
+        return self._session(r)
+
+    def user(self, access_token: str) -> dict | None:
+        """The person behind an access token ({"id", "email"}), or None when Supabase no longer knows it."""
+        r = self._call("GET", "/auth/v1/user", bearer=access_token)
+        if r.status_code in (401, 403, 404):
+            return None
+        if r.status_code >= 300:
+            raise AuthError("unavailable")
+        data = self._json(r)
+        if not isinstance(data, dict) or not isinstance(data.get("id"), str):
+            raise AuthError("unavailable")
+        return data
+
+    def logout(self, access_token: str) -> None:
+        try:
+            self._call("POST", "/auth/v1/logout?scope=local", bearer=access_token)
+        except AuthError:
+            pass  # the cookie is cleared all the same; the refresh token dies with its session
+
+    def delete_user(self, uid: str) -> bool:
+        r = self._call("DELETE", f"/auth/v1/admin/users/{uid}", admin=True)
+        return r.status_code in (200, 204, 404)
+
+    def rpc(self, name: str, args: dict, timeout: float = USAGE_TIMEOUT_S) -> Any:
+        r = self._call("POST", f"/rest/v1/rpc/{name}", body=args, admin=True, timeout=timeout)
+        if r.status_code != 200:
+            raise AuthError("unavailable")
+        return self._json(r)
+
+
+# ---------------------------------------------------------------- the service
+
+
+class Window:
+    """At most ``n`` events per ``seconds`` and per key, in this process (best effort on serverless, like
+    server.RateLimiter; Supabase Auth keeps its own limits behind)."""
+
+    def __init__(self, n: int, seconds: float, max_keys: int = 5000, clock=time.monotonic):
+        self.n, self.seconds, self.max_keys, self.clock = n, seconds, max_keys, clock
+        self._hits: dict[str, deque] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str) -> bool:
+        now = self.clock()
+        with self._lock:
+            if len(self._hits) > self.max_keys:
+                self._hits.clear()
+            hits = self._hits.setdefault(key, deque())
+            while hits and now - hits[0] > self.seconds:
+                hits.popleft()
+            if len(hits) >= self.n:
+                return False
+            hits.append(now)
+            return True
+
+
+class Accounts:
+    """Sessions, members and their day's use. ``enabled`` False: nothing here is ever called by the server."""
+
+    def __init__(self, s, auth: SupabaseAuth | None, *, monotonic=time.monotonic):
+        self.auth = auth
+        self.enabled = auth is not None and bool(getattr(s, "accounts", True)) and s.signing != "ephemeral"
+        self.key = hmac.new(s.signing_secret, b"bird-account-v1", hashlib.sha256).digest()
+        self.tz = quota_mod.valid_tz(s.quota_tz)
+        self.caps = {
+            "free": (max(0, int(s.user_daily_messages)), max(0, int(s.user_daily_agent))),
+            "pro": (max(0, int(s.pro_daily_messages)), max(0, int(s.pro_daily_agent))),
+        }
+        self._monotonic = monotonic
+        self._checked: dict[str, tuple[float, Member]] = {}  # digest of the access token -> (until, member)
+        self._lock = threading.Lock()
+        self._paused_until = -1e18
+
+    # --- tiers
+    def policy(self, member: Member) -> quota_mod.Policy | None:
+        """The caps of a member's tier, or None: no cap at all (both at 0)."""
+        messages, agent = self.caps.get(member.tier, self.caps["free"])
+        if not messages and not agent:
+            return None
+        return quota_mod.Policy(messages=messages, agent=agent, ip_factor=0, tz=self.tz, tier=member.tier)
+
+    def offer(self) -> dict:
+        """What a free account gives, for the page's sign-up card (true in the code: the caps of « free »)."""
+        messages, agent = self.caps["free"]
+        return {"messages": messages or None, "agent": agent or None}
+
+    # --- the cookie
+    def cookie(self, value: str, *, secure: bool, max_age: int | None = None) -> str:
+        age = int(SESSION_TTL) if max_age is None else max_age
+        parts = [f"{COOKIE}={value}", "HttpOnly", "SameSite=Lax", "Path=/api", f"Max-Age={age}"]
+        return "; ".join(parts + (["Secure"] if secure else []))
+
+    def seal(self, member: Member, session: dict, now: float) -> str:
+        payload = {"k": "session", "v": VERSION, "uid": member.id, "em": member.email, "tier": member.tier,
+                   "at": session["access_token"], "rt": session["refresh_token"]}  # fmt: skip
+        return tokens.sign(payload, self.key, SESSION_TTL, now)
+
+    def unseal(self, value: str | None, now: float) -> dict | None:
+        try:
+            p = tokens.verify(value or "", self.key, now)
+        except tokens.TokenError:
+            return None
+        if p.get("k") != "session" or p.get("v") != VERSION:
+            return None
+        if not all(isinstance(p.get(k), str) and p.get(k) for k in ("uid", "em", "at", "rt")):
+            return None
+        return p if _UUID.fullmatch(p["uid"]) else None
+
+    # --- members
+    def _tier(self, uid: str) -> str:
+        got = self.auth.rpc("bird_member", {"uid": uid})
+        tier = got.get("tier") if isinstance(got, dict) else None
+        return tier if tier in TIERS else "free"
+
+    def remember(self, access_token: str, member: Member) -> None:
+        with self._lock:
+            if len(self._checked) > CACHE_MAX:
+                self._checked.clear()
+            self._checked[_digest(access_token)] = (self._monotonic() + CHECK_S, member)
+
+    def forget_token(self, access_token: str) -> None:
+        with self._lock:
+            self._checked.pop(_digest(access_token), None)
+
+    def sign_in(self, session: dict, now: float) -> tuple[Member, str]:
+        """A verified session from Supabase: the member (profile created at the first sign-in) and the sealed cookie."""
+        user = session["user"]
+        uid, email = str(user.get("id") or ""), str(user.get("email") or "")
+        if not _UUID.fullmatch(uid):
+            raise AuthError("unavailable")
+        try:
+            tier = self._tier(uid)
+        except AuthError:
+            tier = "free"  # the profile is created at the next call; the person is signed in all the same
+        member = Member(uid, email, tier)
+        self.remember(session["access_token"], member)
+        return member, self.seal(member, session, now)
+
+    def resolve(self, value: str | None, now: float) -> tuple[Member | None, str | None]:
+        """(member, cookie value to set) for a ``bird_s`` cookie. The cookie value is "" to clear a dead session,
+        a new sealed value after a refresh, None to leave it as it is."""
+        if not value:
+            return None, None
+        p = self.unseal(value, now)
+        if p is None:
+            return None, ""
+        trusted = Member(p["uid"], p["em"], p["tier"] if p.get("tier") in TIERS else "free")
+        at, rt, new = p["at"], p["rt"], None
+        try:
+            if int(jwt_claims(at).get("exp") or 0) - REFRESH_MARGIN_S <= now:
+                session = self.auth.refresh(rt)
+                if session is None:
+                    return None, ""  # signed out elsewhere, deleted, or the refresh token was replayed
+                at, rt = session["access_token"], session["refresh_token"]
+                new = {"access_token": at, "refresh_token": rt}
+            with self._lock:
+                hit = self._checked.get(_digest(at))
+            if hit is not None and hit[0] > self._monotonic():
+                member = hit[1]
+            else:
+                user = self.auth.user(at)
+                if user is None or user.get("id") != trusted.id:
+                    self.forget_token(at)
+                    return None, ""
+                member = Member(trusted.id, str(user.get("email") or trusted.email), self._tier(trusted.id))
+                self.remember(at, member)
+        except AuthError:
+            # Supabase unreachable: the cookie Bird signed still names the person (every doubt lets them work); a
+            # refresh that went through is kept (the old refresh token is spent)
+            return trusted, (self.seal(trusted, new, now) if new is not None else None)
+        sealed = self.seal(member, new, now) if new is not None else None
+        if sealed is None and member.tier != trusted.tier:
+            sealed = self.seal(member, {"access_token": at, "refresh_token": rt}, now)
+        return member, sealed
+
+    # --- the day's use
+    def _run(self, member: Member, day: str, dm: int, da: int, caps: tuple[int, int]) -> dict | None:
+        if self._monotonic() < self._paused_until:
+            return None
+        try:
+            got = self.auth.rpc("bird_usage", {"uid": member.id, "d": day, "dm": dm, "da": da,
+                                               "cap_m": caps[0], "cap_a": caps[1]})  # fmt: skip
+            if not isinstance(got, dict) or not isinstance(got.get("m"), int) or not isinstance(got.get("a"), int):
+                raise AuthError("unavailable")
+            return got
+        except Exception:  # noqa: BLE001 - network, timeout, odd answer: the turn goes
+            self._paused_until = self._monotonic() + PAUSE_S
+            print(json.dumps({"event": "account_store", "ok": False}), flush=True)  # no id, no email
+            return None
+
+    def charge(self, member: Member, policy: quota_mod.Policy, m: int, a: int, now: float):
+        """Count one request within the member's caps, atomically: (state after it, refused scope or None), or None
+        when the database cannot count (the caller lets the turn through)."""
+        day = quota_mod.day_of(now, policy.tz)
+        got = self._run(member, day, m, a, (policy.messages, policy.agent))
+        if got is None:
+            return None
+        state = quota_mod.State(d=day, id="member", m=got["m"], a=got["a"])
+        scope = (
+            None if got.get("ok") else (got.get("scope") if got.get("scope") in ("messages", "agent") else "messages")
+        )
+        return state, scope
+
+    def usage(self, member: Member, policy: quota_mod.Policy, now: float) -> quota_mod.State | None:
+        got = self.charge(member, policy, 0, 0, now)
+        return got[0] if got is not None else None
+
+    def adjust(self, member: Member, m: int, a: int, now: float) -> None:
+        """A refund (-1) or an agent mission decided in « auto » (+1), applied when it happens."""
+        if m or a:
+            self._run(member, quota_mod.day_of(now, self.tz), m, a, (0, 0))
+
+    def delete(self, member: Member) -> bool:
+        """The account and everything Bird keeps about it. False: Supabase did not delete it (nothing promised)."""
+        if not self.auth.delete_user(member.id):
+            return False
+        try:
+            self.auth.rpc("bird_forget", {"uid": member.id})  # the cascade already did it; belt and braces
+        except AuthError:
+            pass
+        with self._lock:
+            for k in [k for k, (_, mb) in self._checked.items() if mb.id == member.id]:
+                del self._checked[k]
+        return True
+
+
+def from_settings(s, *, client=None) -> Accounts:
+    auth = None
+    if getattr(s, "supabase_url", None) and getattr(s, "supabase_secret_key", None):
+        try:
+            auth = SupabaseAuth(s.supabase_url, s.supabase_secret_key, s.supabase_publishable_key, client=client)
+        except ValueError:
+            auth = None
+    return Accounts(s, auth)
+
+
+# ---------------------------------------------------------------- the routes
+
+GENERIC = {
+    "invalid_email": "this does not look like an email address",
+    "invalid_code": "this code is not valid or has expired",
+    "busy": "too many attempts, try again in a few minutes",
+    "unavailable": "sign-in is unavailable for a moment, try again shortly",
+}
+
+
+class StartBody(BaseModel):
+    email: str = Field(max_length=EMAIL_MAX + 10)
+
+
+class VerifyBody(BaseModel):
+    email: str = Field(max_length=EMAIL_MAX + 10)
+    code: str = Field(max_length=20)
+
+
+class DeleteBody(BaseModel):
+    confirm: bool = False
+
+
+def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of) -> None:
+    """/api/auth/start, /verify, /me, /logout, /delete, and the middleware that sets a refreshed session cookie.
+    ``usage_of(request, member)``: the member's quota object for the page (or None), from the server."""
+    start_ip, start_mail = Window(5, 60), Window(4, 3600)
+    verify_ip, verify_mail = Window(10, 60), Window(8, 600)
+
+    def secure(request: Request) -> bool:
+        return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").startswith("https")
+
+    def pending(request: Request, value: str, max_age: int | None = None) -> None:
+        cookies = getattr(request.state, "bird_cookies", None) or []
+        cookies.append(acc.cookie(value, secure=secure(request), max_age=max_age))
+        request.state.bird_cookies = cookies
+
+    def clear(request: Request) -> None:
+        pending(request, "", 0)
+
+    def member(request: Request) -> Member | None:
+        """The signed-in person of this request (resolved once per request), or None."""
+        if not acc.enabled:
+            return None
+        if hasattr(request.state, "bird_member"):
+            return request.state.bird_member
+        found, sealed = acc.resolve(request.cookies.get(COOKIE), time.time())
+        if sealed == "":
+            clear(request)
+        elif sealed:
+            pending(request, sealed)
+        request.state.bird_member = found
+        return found
+
+    app.state.account_of = member
+
+    @app.middleware("http")
+    async def session_cookie(request: Request, call_next):
+        response = await call_next(request)
+        for value in getattr(request.state, "bird_cookies", None) or []:
+            response.headers.append("set-cookie", value)
+        return response
+
+    def refuse(status: int, code: str, headers: dict | None = None):
+        return api_error(status, code, GENERIC.get(code, code), headers=headers)
+
+    def guard(request: Request) -> None:
+        if not acc.enabled:
+            raise api_error(404, "accounts_off", "accounts are not enabled on this deployment")
+        same_origin(request)
+
+    @app.post("/api/auth/start")
+    def auth_start(body: StartBody, request: Request) -> dict:
+        guard(request)
+        if not start_ip.allow(client_ip(request)):
+            raise refuse(429, "busy", {"Retry-After": "60"})
+        email = clean_email(body.email)
+        if email is None:
+            raise refuse(422, "invalid_email")
+        if not start_mail.allow(_digest("mail|" + email)):
+            raise refuse(429, "busy", {"Retry-After": "600"})
+        try:
+            acc.auth.send_code(email)
+        except AuthError as e:
+            print(json.dumps({"event": "auth", "step": "start", "error": e.code}), flush=True)  # never the address
+            raise refuse(429 if e.code == "busy" else 503, e.code) from None
+        # the same answer for a new address and a known one: nothing tells whether an account exists
+        return {"ok": True}
+
+    @app.post("/api/auth/verify")
+    def auth_verify(body: VerifyBody, request: Request) -> dict:
+        guard(request)
+        email, code = clean_email(body.email), clean_code(body.code)
+        if not verify_ip.allow(client_ip(request)) or (email and not verify_mail.allow(_digest("code|" + email))):
+            raise refuse(429, "busy", {"Retry-After": "60"})
+        if email is None or code is None:
+            raise refuse(400, "invalid_code")
+        try:
+            session = acc.auth.verify(email, code)
+            found, sealed = acc.sign_in(session, time.time())
+        except AuthError as e:
+            print(json.dumps({"event": "auth", "step": "verify", "error": e.code}), flush=True)
+            status = {"invalid_code": 400, "busy": 429}.get(e.code, 503)
+            raise refuse(status, e.code) from None
+        pending(request, sealed)
+        request.state.bird_member = found
+        return {"account": found.public(), "quota": usage_of(request, found)}
+
+    @app.get("/api/auth/me")
+    def auth_me(request: Request) -> dict:
+        if not acc.enabled:
+            return {"enabled": False, "account": None, "offer": None}
+        found = member(request)
+        return {
+            "enabled": True,
+            "account": found.public() if found else None,
+            "quota": usage_of(request, found) if found else None,
+            "offer": acc.offer(),
+        }
+
+    @app.post("/api/auth/logout")
+    def auth_logout(request: Request) -> dict:
+        guard(request)
+        p = acc.unseal(request.cookies.get(COOKIE), time.time())
+        if p is not None:
+            acc.forget_token(p["at"])
+            acc.auth.logout(p["at"])
+        clear(request)
+        return {"ok": True}
+
+    @app.post("/api/auth/delete")
+    def auth_delete(body: DeleteBody, request: Request) -> dict:
+        guard(request)
+        if not body.confirm:
+            raise api_error(400, "confirm", "deleting an account must be confirmed")
+        found = member(request)
+        if found is None:
+            raise api_error(401, "signed_out", "no account is signed in")
+        if not acc.delete(found):
+            raise refuse(503, "unavailable")
+        print(json.dumps({"event": "auth", "step": "delete", "ok": True}), flush=True)
+        clear(request)
+        return {"ok": True}
