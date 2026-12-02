@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bird — visuel presse</title>
+<style>
+  /* 1600 × 900 press hero, rendered by render.js (?theme=light for the light variant).
+     Design system: Plus Jakarta Sans + DM Sans; obsidian #0D0D10 / #141418 / azure #93C5FD; light #FAFAFC / ink #0D0D10 / cobalt #1D4ED8.
+     The screenshots are real captures of the app (press/screenshots), nothing drawn by hand. */
+  @font-face { font-family: "Plus Jakarta Sans"; src: url("../../site/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; }
+  @font-face { font-family: "Plus Jakarta Sans"; src: url("../../site/assets/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 200 800; unicode-range: U+0100-02AF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "DM Sans"; src: url("../../site/assets/fonts/dm-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 100 1000; }
+  @font-face { font-family: "DM Sans"; src: url("../../site/assets/fonts/dm-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 100 1000; unicode-range: U+0100-02AF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  :root { --bg: #0D0D10; --bg2: #141418; --ink: #F4F4F6; --muted: #A1A1AA; --line: rgba(255,255,255,.12); --accent: #93C5FD; --glow: rgba(147,197,253,.20); }
+  :root[data-theme="light"] { --bg: #FAFAFC; --bg2: #FFFFFF; --ink: #0D0D10; --muted: #5B5B66; --line: #E4E4EA; --accent: #1D4ED8; --glow: rgba(29,78,216,.10); }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1600px; height: 900px; overflow: hidden; background: var(--bg); }
+  .hero { position: relative; width: 100%; height: 100%; color: var(--ink); font-family: "DM Sans", sans-serif;
+    background: radial-gradient(55% 70% at 82% 40%, var(--glow) 0%, transparent 70%), var(--bg); }
+  .left { position: absolute; left: 96px; top: 88px; bottom: 88px; width: 640px; display: flex; flex-direction: column; }
+  .brand { display: flex; align-items: center; gap: 20px; }
+  .brand img { height: 52px; }
+  .pill { font-size: 17px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 7px 16px; }
+  h1 { margin-top: auto; font-family: "Plus Jakarta Sans", sans-serif; font-weight: 700; font-size: 78px; line-height: 1.02; letter-spacing: -0.035em; }
+  h1 em { font-style: normal; color: var(--accent); }
+  .lead { margin-top: 28px; font-size: 25px; line-height: 1.45; color: var(--muted); max-width: 580px; }
+  .lead b { color: var(--ink); font-weight: 600; }
+  .foot { margin-top: auto; display: flex; gap: 28px; font-size: 18px; color: var(--muted); }
+  .foot b { color: var(--ink); font-weight: 600; }
+  .shots { position: absolute; right: 0; top: 0; bottom: 0; width: 820px; }
+  .shot { position: absolute; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: var(--bg2);
+    box-shadow: 0 30px 80px rgba(0,0,0,.35); }
+  :root[data-theme="light"] .shot { box-shadow: 0 24px 64px rgba(13,13,16,.12); }
+  .shot img { display: block; width: 100%; }
+  .s1 { left: 40px; top: 96px; width: 600px; }
+  .s2 { left: 300px; top: 430px; width: 480px; }
+</style>
+</head>
+<body>
+<div class="hero">
+  <div class="left">
+    <div class="brand"><img id="logo" src="../logos/svg/bird-logo-horizontal-light-on-dark.svg" alt="Bird"><span class="pill">Conçu en France</span></div>
+    <h1>Des petits modèles pour de <em>vrais</em> usages.</h1>
+    <p class="lead"><b>Bird S 4B</b> : 4 milliards de paramètres. Léger, installable où vous voulez, au plus près du besoin.</p>
+    <p class="foot"><b>askbird.io</b><span>Rapprocher la puissance du besoin.</span></p>
+  </div>
+  <div class="shots">
+    <div class="shot s1"><img id="a" src="../screenshots/png/bird-chart-dark.png" alt=""></div>
+    <div class="shot s2"><img id="b" src="../screenshots/png/bird-morning-brief-dark.png" alt=""></div>
+  </div>
+</div>
+<script>
+  if (new URLSearchParams(location.search).get("theme") === "light") {
+    document.documentElement.dataset.theme = "light";
+    document.getElementById("logo").src = "../logos/svg/bird-logo-horizontal-dark-on-light.svg";
+    document.getElementById("a").src = "../screenshots/png/bird-chart-light.png";
+    document.getElementById("b").src = "../screenshots/png/bird-morning-brief-light.png";
+  }
+</script>
+</body>
+</html>
