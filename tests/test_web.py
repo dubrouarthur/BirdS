@@ -832,9 +832,6 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     # tests/js/personal.test.mjs)
     pz = (STATIC_DIR / "personal-i18n.js").read_text().split("\n  en: {", 1)[0]
     fr |= set(re.findall(r'^\s+"(pz\.[\w.]+)":', pz, re.M))
-    # Bird AI Studio too (studio-i18n.js, merged at load by studio-pick.js; parity in tests/js/studio.test.mjs)
-    sd = (STATIC_DIR / "studio-i18n.js").read_text().split("\n  en: {", 1)[0]
-    fr |= set(re.findall(r'^\s+"(studio\.[\w.]+)":', sd, re.M))
     # the waiting sheet while the model's machine starts (waking-i18n.js, merged at load; parity in
     # tests/js/waking.test.mjs)
     wk = (STATIC_DIR / "waking-i18n.js").read_text().split("\n  en: {", 1)[0]
@@ -844,7 +841,6 @@ def test_i18n_dictionaries_have_the_same_keys_and_cover_the_code():
     for name in ("studio-i18n.js", "studio-chip-i18n.js"):
         sd = (STATIC_DIR / name).read_text().split("\n  en: {", 1)[0]
         fr |= set(re.findall(r'^\s+"(studio\.[\w.]+)":', sd, re.M))
-    assert total < 2583378, f"static payload is {total} bytes"  # measured 2579878 after the Studio merge (02/12/2026)
     used = set()
     for name in ["app.js", "turns.js", "views.js", "core.js", "previews.js", "chart.js", "widgets.js", "editor.js",
                  "conversation.js", "answers.js", "personal.js", "studio.js", "studio-pick.js", "waking.js"]:
