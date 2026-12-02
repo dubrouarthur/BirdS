@@ -769,7 +769,8 @@ def test_static_payload_budget():
     # and the tap-water card (water.js/.css, its icon: +17.6 kB raw, loaded on first need)
     # and the morning brief card (brief.js/.css, brief-i18n.js, loaded on first need; brief-place.js with the app: +39.7 kB
     # raw, 02/12/2026)
-    assert total < 2_132_000, f"static payload is {total} bytes"  # measured with the brief (02/12/2026)
+    # and « Clés API » in Réglages (the Bird API beta: api-keys*.js/.css, +25 kB raw, the stylesheet loaded on first draw)
+    assert total < 2_158_000, f"static payload is {total} bytes"  # measured with « Clés API » (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

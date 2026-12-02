@@ -964,15 +964,31 @@ function showModelSettings() {
   if (section && scroller)
     scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
 }
+/** Réglages, on « Clés API » once it is drawn (it asks the server first): the page's own scroller only. */
+function showApiSettings(tries = 20) {
+  showView("settings");
+  const go = (left) => {
+    const section = document.getElementById("reglages-api");
+    const scroller = $("scroll");
+    if (section && !section.hidden && scroller && section.querySelector("button, textarea, .apikeys-line")) {
+      scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      section.querySelector("textarea, button")?.focus({ preventScroll: true });
+    } else if (left > 0) setTimeout(() => go(left - 1), 150);
+  };
+  go(tries);
+}
 function openFromHash() {
   const hash = location.hash;
   const view =
     hash === "#reglages-modele"
       ? "model"
-      : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
+      : hash === "#reglages-api" // « Demander l'accès » of the Bird Documents page: the « Clés API » section
+        ? "api"
+        : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
   if (!view) return false;
   setHash(""); // the entry under the page is the chat: Back from the page lands there, not on the page again
   if (view === "model") showModelSettings();
+  else if (view === "api") showApiSettings();
   else showView(view);
   return true;
 }
