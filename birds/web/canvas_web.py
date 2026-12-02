@@ -29,6 +29,7 @@ from birds.canvas import convert, dsl, images, patch, pictures, turn
 _LOG = logging.getLogger("birds.canvas")
 
 MAX_DOC_CHARS = 400_000  # a document sent back by the browser, as JSON
+REF_TEXT_CHARS = 16_000  # the text of a deck or document sent with a reference (panel closed): canvas.js payload
 MAX_MEDIA = 10
 MAX_MEDIA_B64 = 700_000  # one picture (the canvas keeps them under 240 kB)
 MAX_BODY = 4_400_000  # Vercel's request limit is 4.5 MB
@@ -49,7 +50,12 @@ def canvas_in(raw) -> dict | None:
             return None
         kind = raw.get("kind") if raw.get("kind") in ("deck", "doc", "code", "sheet") else "deck"
         ver = raw.get("version") if isinstance(raw.get("version"), int) and 0 < raw["version"] < 10_000 else 1
-        return {"ref": True, "aid": aid, "kind": kind, "version": ver, "open": False}
+        out = {"ref": True, "aid": aid, "kind": kind, "version": ver, "open": False}
+        # its text (a deck or a document): read by read_file when the question is about its content, never an edit
+        text = raw.get("text")
+        if kind in ("deck", "doc") and isinstance(text, str) and text.strip():
+            out["text"] = text[:REF_TEXT_CHARS]
+        return out
     try:
         doc = dsl.validate(raw["doc"])
     except dsl.Invalid:
@@ -145,13 +151,17 @@ def materialize(canvas: dict | None, workspace) -> list[str]:
     from birds.canvas import code as codefiles
 
     doc = (canvas or {}).get("doc") if isinstance(canvas, dict) else None
-    if not isinstance(doc, dict):
+    ref_text = canvas.get("text") if isinstance(canvas, dict) and canvas.get("ref") else None
+    if not isinstance(doc, dict) and not isinstance(ref_text, str):
         return []
     out = []
     try:
         root = Path(workspace) / CANVAS_DIR
         root.mkdir(parents=True, exist_ok=True)
-        if doc.get("kind") == "code":
+        if not isinstance(doc, dict):  # the panel is closed: the text the browser sent with the reference
+            name = {"deck": "presentation.md"}.get(canvas.get("kind"), "document.md")
+            files = [(name, ref_text)]
+        elif doc.get("kind") == "code":
             files = [(f["name"], f["text"]) for f in codefiles.files_of(doc)]
         else:
             name = {"deck": "presentation.md", "sheet": "tableau.md"}.get(doc.get("kind"), "document.md")
@@ -471,13 +481,15 @@ def _t(lang: str, fr: str, en: str) -> str:
 
 
 def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str, system, history, lang: str,
-               mode: str, attached: bool = False):  # fmt: skip
-    """A create or patch turn (see birds.canvas.turn). Returns the harness Run; ``run.canvas`` holds the result."""
+               mode: str, attached: bool = False, single: bool = False):  # fmt: skip
+    """A create or patch turn (see birds.canvas.turn). Returns the harness Run; ``run.canvas`` holds the result.
+    ``single``: the request is built on the conversation (a file of an earlier turn, what was just said:
+    birds.harness.history.builds_on), so it is made in one generation that reads the history, not in steps."""
     if p.mode == "direct":
         return run_direct(p, ctx, agent, lang, mode)
     if p.mode == "reopen":
         return run_reopen(p, ctx, agent, lang)
-    if progressive_for(p, attached):
+    if not single and progressive_for(p, attached):
         run = run_progressive(agent, p, request, ctx, words=words, lang=lang, mode=mode, history=history)
         if run is not None:
             return run

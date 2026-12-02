@@ -5,8 +5,10 @@ turn dropped one more old message, the start of the prompt would change at every
 reused. So whole turns are dropped in blocks of ``block`` turns: the cut point moves rarely, and between two moves
 the rendered prompt of turn N+1 starts with exactly the bytes of turn N's prompt.
 
-Nothing here calls the model. Dropped turns are summarised extractively (first line of each request, files and
-sources they produced) in a fixed-format note appended to the system message.
+Nothing here calls the model. Dropped turns are summarised extractively in a fixed-format note appended to the
+system message: the person's standing instructions (birds.harness.standing, typed, from templates), then one line
+per dropped turn (the request's first sentences, the first sentence of Bird's answer, the files, sources and figures
+of its memo), the newest lines kept whole and the oldest ones folded into one aggregate line.
 """
 
 from __future__ import annotations
@@ -64,8 +66,26 @@ def _plain(text: str, limit: int) -> str:
     return s if len(s) <= limit else s[: limit - 1].rstrip() + "…"
 
 
+def _field(text: str, limit: int) -> str:
+    """A value inside the memo (a title, a file name, a label): one line, and none of the memo's own separators
+    (« | » between parts, « [ ] » around the memo and the source numbers), so the memo can be read back exactly."""
+    s = str(text or "").replace("|", "/").replace("[", "(").replace("]", ")")
+    return _plain(s, limit)
+
+
+def _url(url: str, limit: int, compact: bool = False) -> str:
+    """A URL for the memo; ``compact``: without its query string and fragment (tracking parameters, mostly)."""
+    u = _plain(url, 400).replace("|", "%7C").replace("[", "%5B").replace("]", "%5D").replace(" ", "%20")
+    if compact:
+        u = re.split(r"[?#]", u, maxsplit=1)[0]
+    return u if len(u) <= limit else u[: limit - 1] + "…"
+
+
 INTERRUPTED = {"fr": "[réponse interrompue]", "en": "[answer interrupted]"}
 MEMO_CAP = 2400
+# the memo as rendered in the history: the turn's memo plus the canvas line and the data-analysis line appended to it
+# (birds.web.canvas_web.memo_with_canvas, analysis.hooks.memo_line); whole lines only, never a line cut in two
+RENDER_CAP = MEMO_CAP + 1400
 CHART_CAP = 400
 BODY_CAP = 1500  # the mail draft's body, so « plus court » or « traduis-le » has the mail to work from
 
@@ -84,16 +104,24 @@ def _num(v) -> str:
 
 
 def chart_line(chart: dict, lab: dict) -> str:
-    """'graphique : « CA » (bar, k€) colonnes Trimestre / CA — T1 120 ; T2 135', at most CHART_CAP characters."""
+    """'graphique : « CA » (bar, k€) colonnes Trimestre / CA — T1 120 ; T2 135', at most CHART_CAP characters. Rows are
+    kept whole: a row that does not fit is left out (« ; … »), never cut in the middle of its number."""
     cols = [str(c) for c in chart.get("columns") or []]
-    unit = f", {chart['unit']}" if chart.get("unit") else ""
+    unit = f", {_field(chart['unit'], 16)}" if chart.get("unit") else ""
     head = (
-        f"{lab['chart']} : « {_plain(chart.get('title'), 80)} » ({chart.get('type')}{unit}) "
-        f"{lab['columns']} {' / '.join(_plain(c, 30) for c in cols)} — "
+        f"{lab['chart']} : « {_field(chart.get('title'), 80)} » ({_field(chart.get('type'), 12)}{unit}) "
+        f"{lab['columns']} {' / '.join(_field(c, 30) for c in cols)} — "
     )
-    rows = " ; ".join(_plain(r[0], 30) + " " + "/".join(_num(v) for v in r[1:]) for r in chart.get("rows") or [] if r)
-    line = head + rows
-    return line if len(line) <= CHART_CAP else line[: CHART_CAP - 1].rstrip() + "…"
+    rows = [_field(r[0], 30) + " " + "/".join(_field(_num(v), 16) for v in r[1:]) for r in chart.get("rows") or [] if r]
+    line = head + " ; ".join(rows)
+    if len(line) <= CHART_CAP:
+        return line
+    kept: list[str] = []
+    for r in rows:
+        if len(head) + len(" ; ".join([*kept, r])) + 4 > CHART_CAP:
+            break
+        kept.append(r)
+    return head + " ; ".join([*kept, "…"])
 
 
 # the inverse of chart_line, for « en courbe plutôt »: the chart shown is carried as data, never re-read from prose
@@ -136,6 +164,7 @@ def charts_in(text: str) -> list[dict]:
 
 
 SUMMARY_CAP = 2100
+SUMMARY_LINE = 300  # one dropped turn in the summary note, at most
 
 
 def memo(
@@ -150,61 +179,202 @@ def memo(
     figures: list | None = None,
     todo: list[str] | None = None,
 ) -> str:
-    """Deterministic, compact record of what the tools did in one turn: tool names and key arguments, search result
-    titles and URLs (so "the second source" can be answered later), pages read, files made, draft subject, the data
+    """Deterministic, compact record of what the tools did in one turn: tool names and key arguments, pages read and
+    search result titles and URLs (so "the second source" can be answered later), files made, draft subject, the data
     of the charts shown (so "refais-le en courbe" can chart it again), and the arguments of the rich result shown (so « et
     à Lyon ? » can ask it again, see followup.py). ``figures`` are the labelled totals the tools read
     (facts.key_figures: « Total TTC 300,00 € », label and amount only), so « envoie ces totaux par mail » has them
     next turn; ``todo`` is what the task plan could not complete, so « vas-y, fais le mail » knows what is left.
-    Never raw tool output, never excerpts, never an image transcription (it lives in the user turn)."""
+    Never raw tool output, never excerpts, never an image transcription (it lives in the user turn).
+
+    ONE numbering: the pages read keep their citation numbers ([1], [2] of the answer) and the search results not
+    read follow them ([3], [4]…), so « la deuxième source » means the same page in the answer and in the memo.
+
+    At most MEMO_CAP characters, and never a part cut in two: when it is too long, the parts a follow-up relies on
+    least are shortened first (search results, then sources: shorter titles, URLs without their query string), then
+    left out; the context and the charts (« et à Lyon ? », « en barres plutôt ») are the last ones touched."""
     lab = MEMO_LABELS["en" if lang == "en" else "fr"]
-    parts = []
-    used = []
-    for s in steps[:8]:
-        tool, a = str(s.get("tool") or ""), s.get("arguments") or {}
-        key = a.get("query") or a.get("url") or a.get("path") or a.get("title") or a.get("subject") or ""
-        used.append(f"{tool} « {_plain(key, 80)} »" if key else tool)
-    if used:
-        parts.append(f"{lab['tools']} : " + " ; ".join(used))
-    if results:
-        parts.append(
-            f"{lab['results']} : "
-            + " ; ".join(
-                f"{i}. {_plain(r.get('title'), 70)} ({_plain(r.get('url'), 120)})" for i, r in enumerate(results[:5], 1)
-            )
+
+    def tools_part(level: int) -> str:
+        used = []
+        for s in steps[:8]:
+            tool, a = _field(s.get("tool") or "", 40), s.get("arguments") or {}
+            key = a.get("query") or a.get("url") or a.get("path") or a.get("title") or a.get("subject") or ""
+            if key and a.get("url") == key:
+                key = _url(key, 80 if level == 0 else 50, compact=level > 0)
+            used.append(f"{tool} « {_field(key, 80 if level == 0 else 40)} »" if key else tool)
+        return f"{lab['tools']} : " + " ; ".join(used) if used else ""
+
+    read = [s for s in sources[:6]]
+    seen = {str(s.get("url") or "") for s in sources}
+    others = [r for r in (results or []) if str(r.get("url") or "") not in seen][:5]
+    first = max([int(s.get("n") or 0) for s in read if str(s.get("n") or "").isdigit()] + [len(sources)]) + 1
+
+    def sources_part(level: int) -> str:
+        if not read:
+            return ""
+        t, u = ((90, 160), (60, 110), (40, 90))[min(level, 2)]
+        rows = read if level < 2 else read[:4]
+        return f"{lab['sources']} : " + " ; ".join(
+            f"[{s.get('n')}] {_field(s.get('title'), t)} ({_url(s.get('url'), u, compact=level > 0)})" for s in rows
         )
-    if sources:
-        parts.append(
-            f"{lab['sources']} : "
-            + " ; ".join(
-                f"[{s.get('n')}] {_plain(s.get('title'), 90)} ({_plain(s.get('url'), 160)})" for s in sources[:6]
-            )
+
+    def results_part(level: int) -> str:
+        if not others:
+            return ""
+        t, u = ((70, 120), (50, 90))[min(level, 1)]
+        return f"{lab['results']} : " + " ; ".join(
+            f"[{first + i}] {_field(r.get('title'), t)} ({_url(r.get('url'), u, compact=level > 0)})"
+            for i, r in enumerate(others)
         )
-    if files:
-        parts.append(f"{lab['files']} : " + ", ".join(_plain(f, 80) for f in files[:6]))
-    if draft:
-        parts.append(f"{lab['draft']} : « {_quoted(draft.get('subject'), 120)} » ({lab['notsent']} ; {lab['redraft']})")
+
+    def figures_part(level: int) -> str:
+        if not figures:
+            return ""
+        return f"{lab['figures']} : " + " ; ".join(
+            f"{_field(f[0], 32)} {_field(f[1], 24)}" for f in figures[: 6 if level == 0 else 3]
+        )
+
+    ctx_part = ""
     if context:
         from birds.harness.followup import memo_part
 
-        part = memo_part(context, lang)
-        if part:
-            parts.append(part)
-    if figures:
-        parts.append(f"{lab['figures']} : " + " ; ".join(f"{_plain(f[0], 32)} {_plain(f[1], 24)}" for f in figures[:6]))
-    if todo:
-        parts.append(f"{lab['todo']} : " + ", ".join(_plain(t, 40) for t in todo[:4]))
-    for c in (charts or [])[:3]:
-        parts.append(chart_line(c, lab))
-    if draft and str(draft.get("body") or "").strip():
-        # last, so the memo cap only ever shortens the body: every other part stays whole
-        to = ", ".join(_quoted(a, 80) for a in list(draft.get("to") or [])[:4])
-        lead = (f"{lab['to']} : {to} ; " if to else "") + f"{lab['body']} : "
-        room = min(BODY_CAP, MEMO_CAP - len(f"[{lab['head']} — " + " | ".join(parts)) - len(lead) - 4)
-        if room >= 200:
-            parts.append(lead + _quoted(draft["body"], room))
-    out = f"[{lab['head']} — " + " | ".join(parts) + "]" if parts else ""
-    return out if len(out) <= MEMO_CAP else out[: MEMO_CAP - 2] + "…]"
+        ctx_part = memo_part(context, lang)
+    fixed = {
+        "files": f"{lab['files']} : " + ", ".join(_field(f, 80) for f in files[:6]) if files else "",
+        "draft": f"{lab['draft']} : « {_field(draft.get('subject'), 120)} » ({lab['notsent']} ; {lab['redraft']})" if draft else "",
+        "context": ctx_part,
+        "todo": f"{lab['todo']} : " + ", ".join(_field(t, 40) for t in todo[:4]) if todo else "",
+    }
+    chart_lines = [chart_line(c, lab) for c in (charts or [])[:3]]
+    # shortening steps, in order: (part, level); level -1 leaves the part out
+    level = {"tools": 0, "sources": 0, "results": 0, "figures": 0, "charts": len(chart_lines)}
+    steps_down = [("results", 1), ("sources", 1), ("tools", 1), ("results", -1), ("tools", -1), ("figures", 1),
+                  ("sources", 2), ("charts", 1), ("figures", -1), ("sources", -1)]  # fmt: skip
+
+    def render() -> str:
+        def at(name, fn):
+            return fn(level[name]) if level[name] >= 0 else ""
+
+        parts = [at("tools", tools_part), at("sources", sources_part), at("results", results_part), fixed["files"],
+                 fixed["draft"], fixed["context"], at("figures", figures_part), fixed["todo"],
+                 *chart_lines[: level["charts"]]]  # fmt: skip
+        parts = [p for p in parts if p]
+        if draft and str(draft.get("body") or "").strip():
+            # last, so the memo cap only ever shortens the body: every other part stays whole
+            to = ", ".join(_quoted(a, 80) for a in list(draft.get("to") or [])[:4])
+            lead = (f"{lab['to']} : {to} ; " if to else "") + f"{lab['body']} : "
+            room = min(BODY_CAP, MEMO_CAP - len(f"[{lab['head']} — " + " | ".join(parts)) - len(lead) - 4)
+            if room >= 200:
+                parts.append(lead + _quoted(draft["body"], room))
+        return f"[{lab['head']} — " + " | ".join(parts) + "]" if parts else ""
+
+    out = render()
+    for name, lv in steps_down:
+        if len(out) <= MEMO_CAP:
+            break
+        level[name] = lv
+        out = render()
+    for name in ("files", "draft", "todo", "context"):  # still too long (unreachable with today's part caps)
+        if len(out) <= MEMO_CAP:
+            break
+        fixed[name] = ""
+        out = render()
+    return out
+
+
+# ------------------------------------------------------------------ reading a memo back (structurally)
+
+_HEADS = ("[Mémo de ce tour — ", "[Memo of this turn — ")
+_SOURCE = re.compile(r"\[(\d{1,3})\] (.*?) \((\S+)\)(?= ; \[\d|$)")
+
+
+def memo_parts(text: str) -> dict[str, list[str]]:
+    """The parts of the memo found in ``text`` (a memo field, or an answer the memo was rendered after): label ->
+    values, e.g. {'sources': ['[1] Insee (https://…)'], 'graphique affiché': [...]}. The memo's own values never hold
+    « | » or « [ ] » (``_field``), so the parts are split exactly. {} without a memo."""
+    text = str(text or "")
+    start = max(text.rfind(_HEADS[0]), text.rfind(_HEADS[1]))
+    if start < 0:
+        return {}
+    body = text[start:].split(" — ", 1)[1]
+    end = body.find("]\n")  # the memo, before the canvas or data line that may follow it
+    body = body[:end] if end >= 0 else body
+    body = re.sub(r"\]\s*(?:\[(?:canvas|Analyse de|Analysis of) .*)?$", "", body.rstrip())
+    out: dict[str, list[str]] = {}
+    for part in body.split(" | "):
+        label, sep, value = part.partition(" : ")
+        if sep:
+            out.setdefault(label.strip(), []).append(value.strip())
+    return out
+
+
+def memo_sources(text: str) -> list[dict]:
+    """The pages read in the turn this memo describes: [{'n', 'title', 'url'}], in citation order. Read back so that
+    « tes sources ? » on the next turn shows them again (birds.harness.agent), and so that the summary of a dropped
+    turn keeps « titre (url) »."""
+    parts = memo_parts(text)
+    raw = (parts.get("sources") or [""])[0]
+    out = []
+    for m in _SOURCE.finditer(raw):
+        url = m.group(3)
+        if re.match(r"https?://", url) and not url.endswith("…"):
+            out.append({"n": int(m.group(1)), "title": m.group(2).strip(), "url": url})
+    return out
+
+
+# ------------------------------------------------------------------ a request built on the conversation
+
+_DOC_NOUN = (
+    r"(?:document|doc|fichier|rapport|pdf|texte|note|notes|pi[èe]ce jointe|compte[- ]rendu|[ée]tude|article|"
+    r"tableur|tableau|file|report|attachment|paper|study|text|spreadsheet)"
+)
+_FILE_BACK = re.compile(
+    r"\b(?:fais[- ]en|tire[- ]en|tires?[- ]en|transforme[- ](?:le|la|les)|résume[- ](?:le|la)|"
+    rf"(?:à|a) partir (?:du|de ce|de cette|de la|de l['’]|des|de mon|de ma|de mes)\s+{_DOC_NOUN}|"
+    rf"(?:d['’]apr[èe]s|selon|avec|sur|dans)\s+(?:ce|cet|cette|le|la|l['’]|mon|ma|du|les)\s*{_DOC_NOUN}|"
+    rf"(?:ce|cet|cette|le|la|l['’])\s*{_DOC_NOUN}\s+(?:joint|jointe|envoy[ée]e?|que je t['’]ai|d['’]avant|"
+    r"précédent|precedent)|"
+    rf"(?:from|of|on|using|based on)\s+(?:the|this|that|my)\s+{_DOC_NOUN}|make (?:it|this|that) into|turn (?:it|this|"
+    r"that) into)\b",
+    re.I,
+)
+_TALK_BACK = re.compile(
+    r"\b(?:ce qu['’](?:on|il|elle) (?:vient de|a) (?:dire|dit|voir|vu|écrire|écrit|trouver|trouvé)|ce que tu "
+    r"(?:viens de|as) (?:dire|dit|écrire|écrit|expliquer|expliqué|trouver|trouvé|proposer|proposé)|(?:ta|cette|la) "
+    r"(?:réponse|reponse|explication|liste)(?: précédente| d['’]avant)?|notre (?:échange|conversation|discussion)|"
+    r"(?:tout )?ça en (?:présentation|document|diapos?|deck|rapport)|ces (?:infos|informations|idées|points|"
+    r"éléments)|what (?:we|you) (?:just )?(?:said|discussed|wrote|found|explained)|your (?:last |previous )?"
+    r"(?:answer|explanation|list)|this (?:conversation|discussion|chat)|our (?:chat|conversation|discussion)|"
+    r"(?:all )?(?:this|that) (?:into|as) (?:a )?(?:deck|presentation|document|report|slides))",
+    re.I,
+)
+
+
+def builds_on(words: str, earlier_files: list[str] | None = None, answered: bool = False) -> str:
+    """What a request for a new deck or document is built from, when it is not its own words: « file » (a document
+    attached in an EARLIER turn: « fais-en une présentation », « à partir du rapport », or its name), « conversation »
+    (« transforme ce qu'on vient de dire en document », after an answer), or ''. A hint for the canvas turn, which
+    then makes the deliverable in one generation that reads the history and the files (the step-by-step pipeline only
+    reads the request's words). The router's research decision stays the model's (birds.harness.grounding)."""
+    w = " ".join(str(words or "").split())
+    if not w:
+        return ""
+    names = [str(n) for n in earlier_files or [] if n]
+    if names:
+        low = w.lower()
+        for n in names:
+            stem = n.rsplit(".", 1)[0].lower()
+            if n.lower() in low or (len(stem) >= 4 and re.search(rf"\b{re.escape(stem)}\b", low)):
+                return "file"
+        if _FILE_BACK.search(w):
+            return "file"
+    if answered and (_TALK_BACK.search(w) or re.search(r"\b(?:fais[- ]en|make it into|turn it into)\b", w, re.I)):
+        return "conversation"
+    return ""
+
+
+# ------------------------------------------------------------------ the window
 
 
 def _turns(history: list[dict]) -> list[list[dict]]:
@@ -227,28 +397,178 @@ def cap(text: str, cap_chars: int) -> str:
     return text[:head] + "\n[…]\n" + text[-tail:]
 
 
+def _memo_text(memo_text: str) -> str:
+    """The memo as rendered after its answer: each line flattened, whole lines only, at most RENDER_CAP characters."""
+    out: list[str] = []
+    size = 0
+    for line in str(memo_text or "").splitlines():
+        line = _plain(line, RENDER_CAP)
+        if not line:
+            continue
+        if size + len(line) + 1 > RENDER_CAP:
+            break
+        out.append(line)
+        size += len(line) + 1
+    return " ".join(out)
+
+
 def _render(m: dict, lang: str, cap_chars: int) -> dict:
     content = str(m.get("content") or "")
     if m.get("role") == "assistant":
         if m.get("memo"):
-            content = (content + "\n\n" + _plain(m["memo"], MEMO_CAP)).strip()
+            content = (content + "\n\n" + _memo_text(m["memo"])).strip()
         if m.get("interrupted"):
             content += "\n\n" + INTERRUPTED["en" if lang == "en" else "fr"]
     return {"role": m["role"], "content": cap(content, cap_chars)}
 
 
-def _summary(turns: list[list[dict]], lang: str) -> str:
+# ------------------------------------------------------------------ the summary of dropped turns
+
+_NOTES = re.compile(r"\n*\[(?:Fichier joint|Attached file|Document de la conversation[^:]*|Document from this "
+                    r"conversation[^:]*|Image[^:\]]*|Donnée externe[^\]]*|External data[^\]]*) : ([^\]\n]+)\][^\n]*",
+                    re.I)  # fmt: skip
+_MD = re.compile(r"(?m)^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)|[*_`|]+")
+
+
+def _sentences(text: str, limit: int) -> str:
+    """The first sentence(s) of ``text`` within ``limit`` characters: whole sentences when they fit, else the first
+    one cut at a word."""
+    s = " ".join(str(text or "").split())
+    if len(s) <= limit:
+        return s
+    out = ""
+    for sent in re.split(r"(?<=[.!?…])\s+", s):
+        if len(out) + len(sent) + 1 > limit:
+            break
+        out = (out + " " + sent).strip()
+    if out:
+        return out
+    cut = s[: limit - 1].rsplit(" ", 1)[0]
+    return cut.rstrip(" ,;:") + "…"
+
+
+def _ask(user: dict | None) -> tuple[str, list[str]]:
+    """The request's own words (first sentences) and the files that came with it."""
+    text = str((user or {}).get("content") or "")
+    names = [_field(n, 60) for n in _NOTES.findall(text)]
+    own = _NOTES.sub("", text).replace("<", "‹").replace(">", "›")
+    return _sentences(own, 160), names
+
+
+def _gist(answer: str) -> str:
+    """The first sentence of Bird's answer (the decision, the figure, the name kept), without markup or memo."""
+    text = str(answer or "")
+    start = max(text.rfind(_HEADS[0]), text.rfind(_HEADS[1]))
+    text = text[:start] if start >= 0 else text
+    text = re.sub(r"\[(?:réponse interrompue|answer interrupted)\]|\[\d{1,3}\]", "", text)
+    lines = [ln for ln in text.splitlines() if ln.strip() and not re.match(r"\s*(?:#{1,6}\s|\|)", ln)]  # no heading
+    text = _MD.sub("", " ".join(ln.strip() for ln in lines).replace("<", "‹").replace(">", "›"))
+    out = ""
+    for sent in re.split(r"(?<=[.!?…])\s+", " ".join(text.split())):
+        out = (out + " " + sent).strip()
+        if len(out) >= 40:  # « Bien sûr ! » alone says nothing: up to the first informative sentence
+            break
+    return _sentences(out, 110)
+
+
+def _turn_line(k: int, turn: list[dict], lang: str) -> tuple[str, dict]:
+    """« - Tour 3 : « demande » → Bird : « première phrase » (fichiers : … ; sources : titre (url)) », and what the
+    aggregate line of older turns needs (files, sites)."""
+    fr = lang != "en"
+    user = next((m for m in turn if m.get("role") == "user"), None)
+    ask, joined = _ask(user)
+    answers = [m for m in turn if m.get("role") == "assistant"]
+    gist = _gist(answers[-1].get("content") if answers else "")
+    files, srcs, figs = list(joined), [], []
+    for m in answers:
+        memo_text = str(m.get("memo") or "") or str(m.get("content") or "")
+        parts = memo_parts(memo_text)
+        for v in parts.get("fichiers créés", []) + parts.get("files created", []):
+            files += [f.strip() for f in v.split(", ") if f.strip()]
+        srcs += memo_sources(memo_text)
+        for v in parts.get("chiffres lus", []) + parts.get("figures read", []):
+            figs.append(v)
+    extra = []
+    if files:
+        extra.append(("fichiers : " if fr else "files: ") + ", ".join(dict.fromkeys(files[:4])))
+    if srcs:
+        extra.append(
+            ("sources : " if fr else "sources: ")
+            + " ; ".join(f"{_field(s['title'], 50)} ({_url(s['url'], 90, compact=True)})" for s in srcs[:2])
+        )
+    if figs:
+        extra.append(("chiffres : " if fr else "figures: ") + _field(figs[0], 80))
+    head = f"- {'Tour' if fr else 'Turn'} {k} : « {ask} »" if ask else f"- {'Tour' if fr else 'Turn'} {k}"
+    line = head + (f" → Bird : {gist}" if gist else "")
+    tail = f" ({' ; '.join(extra)})" if extra else ""
+    if len(line) + len(tail) > SUMMARY_LINE:  # the request and the answer give way before the files and the sources
+        room = max(60, SUMMARY_LINE - len(tail))
+        line = line if len(line) <= room else line[: room - 1].rstrip() + "…"
+        tail = tail if len(line) + len(tail) <= SUMMARY_LINE else tail[: SUMMARY_LINE - len(line) - 2].rstrip() + "…)"
+    sites = [re.sub(r"^https?://(?:www\.)?", "", s["url"]).split("/")[0] for s in srcs]
+    return line + tail, {"files": files, "sites": sites}
+
+
+def _aggregate(n_from: int, n_to: int, infos: list[dict], lang: str, limit: int) -> str:
+    """One line for the oldest dropped turns: their numbers, the files they made and the sites they read."""
+    fr = lang != "en"
+    files = list(dict.fromkeys(f for i in infos for f in i["files"]))
+    sites = list(dict.fromkeys(s for i in infos for s in i["sites"]))
+    head = (f"- Tours {n_from} à {n_to} (plus anciens, détail retiré)" if fr else
+            f"- Turns {n_from} to {n_to} (older, detail removed)") if n_to > n_from else (
+            f"- Tour {n_from} (plus ancien, détail retiré)" if fr else f"- Turn {n_from} (older, detail removed)")  # fmt: skip
+    tail = (("sites lus : " if fr else "sites read: ") + ", ".join(sites[:4])) if sites else ""
+    line = head + (" : " if files or tail else "")
+    shown = []
+    for i, f in enumerate(files):  # whole names only; the count of those left out
+        more = len(files) - i - 1
+        bit = ("fichiers : " if fr else "files: ") + ", ".join([*shown, f]) + (f" (+{more})" if more else "")
+        if len(line) + len(bit) + len(tail) + 3 > limit:
+            break
+        shown.append(f)
+    if shown:
+        left = len(files) - len(shown)
+        line += ("fichiers : " if fr else "files: ") + ", ".join(shown) + (f" (+{left})" if left else "")
+    elif files:
+        line += f"{len(files)} " + ("fichiers" if fr else "files")
+    if tail:
+        line += (" ; " if files else "") + tail
+    return line if len(line) <= limit else line[: limit - 1].rstrip(" ,;") + "…"
+
+
+def _summary(turns: list[list[dict]], lang: str, standing: dict | None = None) -> str:
+    """The note of the dropped turns: the person's standing instructions first (birds.harness.standing), then one
+    line per turn, numbered from the conversation's start. Within SUMMARY_CAP, the NEWEST lines stay whole and the
+    older ones are folded into one aggregate line (files made, sites read), never silently dropped."""
+    from birds.harness import standing as standing_mod
+
+    lng = "en" if lang == "en" else "fr"
+    head = NOTE[lng]
+    pinned = standing_mod.block(standing, lng)
+    built = [_turn_line(k, t, lng) for k, t in enumerate(turns, 1)]
+    room = SUMMARY_CAP - len(head) - 1 - (len(pinned) + 1 if pinned else 0)
+    reserve = SUMMARY_LINE  # for the aggregate line, when older turns do not fit
+    kept: list[str] = []
+    used = 0
+    first_kept = len(built)
+    for i in range(len(built) - 1, -1, -1):
+        line = built[i][0]
+        need = len(line) + 1
+        if used + need > room - (reserve if i > 0 else 0):
+            break
+        kept.insert(0, line)
+        used += need
+        first_kept = i
     lines = []
-    for t in turns:
-        user = next((m for m in t if m["role"] == "user"), None)
-        first = _plain((str(user.get("content") or "").strip().splitlines() or [""])[0], 120) if user else ""
-        extra = []
-        for m in t:
-            for chunk in re.findall(r"\b(?:fichiers créés|files created|sources|chiffres lus|figures read) : [^|\]]+", str(m.get("memo") or "")):
-                extra.append(_plain(chunk, 160))
-        lines.append("- " + first + (" → " + " ; ".join(extra)[:160] if extra else ""))
-    out = NOTE["en" if lang == "en" else "fr"] + "\n" + "\n".join(lines[-12:])
-    return out[:SUMMARY_CAP]
+    if first_kept > 0:
+        lines.append(
+            _aggregate(
+                1, first_kept, [b[1] for b in built[:first_kept]], lng, min(SUMMARY_LINE, max(80, room - used - 1))
+            )
+        )
+    lines += kept
+    out = head + "\n" + "\n".join(lines)
+    return (pinned + "\n" + out if pinned else out)[: SUMMARY_CAP + len(pinned) + 1]
 
 
 def window(
@@ -261,7 +581,12 @@ def window(
     function of the history (stateless server) and only moves about once per HIGH/2 tokens of new conversation:
     between two moves, turn N+1's prompt starts with exactly the bytes of turn N's prompt (vLLM prefix cache).
     Every message is capped at ``msg_cap_tokens`` (head 2/3 + tail 1/3). The newest turn is always kept.
+
+    The note carries the standing instructions of the DROPPED turns (the kept ones still show them in their own
+    words): it changes only when the cut moves, so the prefix cache is kept.
     """
+    from birds.harness import standing as standing_mod
+
     cap_chars = int(msg_cap_tokens * CHARS_PER_TOKEN)
     turns = _turns([m for m in history if m.get("role") in ("user", "assistant")])
     rendered = [[_render(m, lang, cap_chars) for m in t] for t in turns]
@@ -277,12 +602,15 @@ def window(
                 drop += 1
                 moved = True
     kept = [m for t in rendered[drop:] for m in t]
-    note = _summary(turns[:drop], lang) if drop else ""
+    gone = turns[:drop]
+    pinned = standing_mod.merge([m for t in gone for m in t]) if drop else {}
+    note = _summary(gone, lang, pinned) if drop else ""
     stats = {
         "turns": len(turns),
         "dropped_turns": drop,
         "cut_moved": moved,
         "history_tokens_est": sum(tokens(m["content"]) for m in kept),
         "budget": budget_tokens,
+        **({"standing": sorted(pinned)} if pinned else {}),
     }
     return kept, note, stats
