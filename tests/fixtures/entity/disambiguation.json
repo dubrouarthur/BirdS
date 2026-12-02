@@ -1,0 +1,11 @@
+{
+ "_note": "A name with several meanings: lookup_entity returned a card whose title is not the subject asked (the router-off hint check must reject it).",
+ "type": "entity", "v": 1, "title": "Mercure (planète)", "name": "Mercure de France",
+ "description": "planète du Système solaire",
+ "extract": "Mercure est la planète la plus proche du Soleil et la moins massive du Système solaire.",
+ "kind": "other", "facts": [], "image": null,
+ "url": "https://fr.wikipedia.org/wiki/Mercure_(plan%C3%A8te)", "qid": "Q308",
+ "wikidata": "https://www.wikidata.org/wiki/Q308",
+ "source": {"label": "Wikipédia", "url": "https://fr.wikipedia.org/wiki/Mercure_(plan%C3%A8te)"},
+ "license": "CC BY-SA 4.0", "data_license": "CC0"
+}

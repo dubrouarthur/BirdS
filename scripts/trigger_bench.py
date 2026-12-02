@@ -31,6 +31,7 @@ import bench_brief  # noqa: E402  (the morning brief: the day's card, never a br
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
+import bench_grounding  # noqa: E402  (research before writing: a deck or a document about something real)
 import bench_identifier  # noqa: E402  (IBAN, SIREN / SIRET, VAT numbers to verify)
 import bench_maps  # noqa: E402  (maps: 200 realistic asks + 60 office prompts, 30 + 15 held out)
 import bench_opendata  # noqa: E402  (open data: holidays, entity cards, statistics, tenders, papers, communes)
@@ -1467,6 +1468,10 @@ if __name__ == "__main__":
         ("brief", bench_brief.BRIEF_YES, bench_brief.BRIEF_NO, bench_brief.started, bench_brief.touched),
         # every "no" and every other family's ask (weather, open data, markets, routes): no brief
         ("brief_cross", [], brief_cross_no(), bench_brief.touched),
+        # research before writing (scripts/bench_grounding.py): a deck or a document about something real is
+        # researched first (the router-off fallback: veto, then hint); the user's own material never is
+        ("grounding", bench_grounding.GROUND_YES, bench_grounding.GROUND_NO, bench_grounding.correct,
+         bench_grounding.touched),
     ):
         ok, n = bench(*args)
         total[0] += ok

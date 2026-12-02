@@ -1308,3 +1308,84 @@ def near_duplicate(a: str, b: str, threshold: float = 0.7) -> bool:
     if len(x) < 8 or len(y) < 8:
         return False
     return len(x & y) / len(x | y) >= threshold
+
+
+# ------------------------------------------------------------------ dates, quotations and names (grounding.audit)
+
+# a year written as a claim: « en 1911 », « (1867-1934) », « 7 novembre 1867 »; never a figure with a unit
+# (« 1 200 € », « 1500 km ») nor a piece of a longer number
+_DATE_YEAR = re.compile(r"(?<![\w.,])(?<!\d[ \u00a0\u202f])(1\d{3}|20\d\d|2100)(?![\w.,]\d|[ \u00a0\u202f]\d{3}\b|\s?(?:%|€|\$|k€|m€|km|kg|m²|mw|gw|kwh|t\b))", re.I)
+
+
+def dates(text: str) -> list[int]:
+    """Years 1000-2100 written in ``text`` (unlike ``figures``, which skips 1900-2100): a biography's « 1903 » or
+    « 1911 » is a claim that a source must carry."""
+    out = []
+    for m in _DATE_YEAR.finditer(_CITE.sub(" ", text or "")):
+        y = int(m.group(1))
+        if 1000 <= y <= 2100:
+            out.append(y)
+    return out
+
+
+def unsupported_dates(text: str, *sources: str, keep: set[int] | None = None) -> list[int]:
+    """Years of ``text`` that appear in none of ``sources`` (``keep``: years always allowed, e.g. this year)."""
+    have = set(keep or ())
+    for s in sources:
+        have.update(int(y) for y in re.findall(r"(?<!\d)(1\d{3}|20\d\d|2100)(?!\d)", s or ""))
+    return [y for y in dates(text) if y not in have]
+
+
+# a generic or invented author is never a source (deck-eval 28/11: « citation inspirée de… », « Auteur inconnu »,
+# « Expert en sécurité informatique »)
+GENERIC_AUTHOR = re.compile(
+    r"auteur inconnu|anonyme|citation inspir[ée]e|inspir[ée]e? de|d'apr[èe]s un expert|un expert|expert en |"
+    r"expert(?:e)? (?:du|de la|des) |sp[ée]cialiste (?:du|de la|des|en) |proverbe|unknown author|anonymous|"
+    r"inspired by|an expert|expert in ",
+    re.I,
+)
+_QUOTE = re.compile(r"«\s*([^«»]{12,400}?)\s*»|“([^“”]{12,400}?)”|\"([^\"]{12,400}?)\"")
+
+
+def quotations(text: str) -> list[str]:
+    """The quoted passages of ``text`` (« … », “…”, "…") of three words or more."""
+    out = []
+    for m in _QUOTE.finditer(text or ""):
+        q = next(g for g in m.groups() if g)
+        if len(q.split()) >= 3:
+            out.append(q)
+    return out
+
+
+def quote_supported(quote: str, *sources: str, ratio: float = 0.8) -> bool:
+    """A quotation is kept only if a source carries it: at least ``ratio`` of its words (3 letters or more) are in
+    the sources' words."""
+    words = [w for w in re.findall(r"[a-z0-9]{3,}", fold(quote))]
+    if not words:
+        return True
+    pool = set(re.findall(r"[a-z0-9]{3,}", fold(" ".join(s or "" for s in sources))))
+    return sum(w in pool for w in words) >= ratio * len(words)
+
+
+_NAME = re.compile(r"(?<![\wÀ-ÿ])([A-ZÀ-Ý][\wÀ-ÿ'’-]+(?:[ \u00a0]+(?:de[ \u00a0]+|d'|von[ \u00a0]+|van[ \u00a0]+|la[ \u00a0]+|du[ \u00a0]+)?[A-ZÀ-Ý][\wÀ-ÿ'’-]+)+)")
+
+
+def names(text: str) -> list[str]:
+    """Proper names of two words or more not at the start of a sentence (« Pierre Curie », « Institut Pasteur »):
+    counted by the audit, never dropped on their own (a separate, measured change)."""
+    out = []
+    for m in _NAME.finditer(text or ""):
+        before = (text or "")[: m.start()].rstrip()
+        if not before or before[-1] in ".!?:•-–—\n«\"(":
+            words = m.group(1).split()
+            if len(words) < 3:  # « Marie Curie est… » at a sentence start: its first word may be a plain capital
+                continue
+            out.append(" ".join(words[1:]))
+            continue
+        out.append(m.group(1))
+    return out
+
+
+def unsupported_names(text: str, *sources: str) -> list[str]:
+    pool = fold(" ".join(s or "" for s in sources))
+    return [n for n in names(text) if not all(w in pool for w in fold(n).split() if len(w) >= 3)]

@@ -1,0 +1,17 @@
+{
+ "_note": "Shaped like lookup_entity's widget (birds/harness/tools/opendata/entity.py); text from the French Wikipedia summary and Wikidata (Q7186), trimmed for the tests.",
+ "type": "entity", "v": 1, "title": "Marie Curie", "name": "Marie Curie",
+ "description": "physicienne et chimiste polono-française",
+ "extract": "Marie Curie, née Maria Salomea Skłodowska le 7 novembre 1867 à Varsovie et morte le 4 juillet 1934 à Passy, est une physicienne et chimiste polonaise naturalisée française. Elle est la première femme à recevoir le prix Nobel et la seule à en avoir reçu deux dans des domaines scientifiques distincts : le prix Nobel de physique en 1903 et le prix Nobel de chimie en 1911. Avec Pierre Curie, elle découvre le polonium et le radium.",
+ "kind": "person",
+ "facts": [
+  {"label": "Naissance", "value": "Varsovie", "date": "7 novembre 1867"},
+  {"label": "Décès", "value": "Passy", "date": "4 juillet 1934"},
+  {"label": "Distinctions", "value": "prix Nobel de physique, prix Nobel de chimie", "date": ""}
+ ],
+ "image": null,
+ "url": "https://fr.wikipedia.org/wiki/Marie_Curie", "qid": "Q7186",
+ "wikidata": "https://www.wikidata.org/wiki/Q7186",
+ "source": {"label": "Wikipédia", "url": "https://fr.wikipedia.org/wiki/Marie_Curie"},
+ "license": "CC BY-SA 4.0", "data_license": "CC0"
+}
