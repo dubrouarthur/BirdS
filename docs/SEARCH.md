@@ -134,13 +134,15 @@ requêtes Brave d'avant, retire les 10 % de réponses hors sujet servies, enlèv
 « poisoned » 2,1 → 0,8 s) et divise le scraping par ~2,5. Pas de Google (CSE ni scraping), aucun moteur de scraping
 ajouté (décision du 02/12/2026 : « pense scalabilité »).
 
-**SearXNG, secours utile (02/12/2026, soir, `docs/measures/searxng-evolve-2026-12-02.md`).** La qualité de Bing et
+**SearXNG, premier niveau utile (02/12/2026, soir, `docs/measures/searxng-evolve-2026-12-02.md`).** La qualité de Bing et
 Yahoo dépend de la réputation de l'IP de sortie : avec l'**IPv6 en sortie** (`ipv6EgressEnabled` sur les deux
 services Railway ; Yahoo et Wikipédia sortent en IPv6), l'image `2026.12.1` et **Mwmbl** (index ouvert à but non
 lucratif, API publique, poids 0,6) dans le défaut, le banc de 40 requêtes donne **40 réponses jugées bonnes et
 pertinentes sur 40** (US : 11 avant, plus aucune hors sujet ; copie : 39 → 40), kw@5 40/40, p50 0,7 s, p90 1,0-1,2 s.
-**Bing News** répond de nouveau (ok3 actualité 7 → 15 sur 15), mais sans date : en français, aucun titre de moins de
-36 h (Wikinews ancien, Yahoo News en anglais seulement) ; Brave News garde la fraîcheur du brief. Conditions vérifiées
+**Bing News** répond de nouveau (ok3 actualité 7 → 15 sur 15), mais sans date : Bird écarte les titres non datés ;
+en français, aucun titre de moins de 36 h (Wikinews ancien, Yahoo News en anglais seulement) ; Brave News garde la
+fraîcheur du brief. Mwmbl n'a pas de filtre adulte (`safesearch` ignoré) : le filtre de Bird (`safety.clean_results`)
+vérifie chaque résultat. Conditions vérifiées
 avant d'ajouter un moteur : Startpage (CGU interdisant tout accès automatisé), Qwant (idem), Mojeek (CAPTCHA à preuve
 de travail, API payante) restent exclus ; Marginalia (API officielle) attend une clé dédiée, la clé `public` étant
 saturée.
@@ -331,11 +333,11 @@ Ordre à respecter : le code de Bird qui sait envoyer la clé de la porte est d�
 
 ## Ce qu'on ne fait pas
 
-- **Fait le 02/12/2026** : l'API sous licence (Brave) est le niveau principal ; SearXNG n'est plus qu'un secours (plafond
-  atteint, quota, panne, réponse faible), la source gratuite des titres et la cible de l'`alt_query`. Ce qui suit
-  reste vrai pour ce secours, à volume réduit.
-- **Risque accepté, provisoire** : le jeu de moteurs de production de SearXNG (Bing, Yahoo, Bing News, Yahoo News, Bing Images)
-  scrape des moteurs commerciaux, ce qui est contraire à leurs CGU. Bird lui-même n'appelle aucun de ces sites
+- **02/12/2026** : l'API sous licence (Brave) a d'abord été mise devant, puis, sur décision du propriétaire le même
+  soir (« Brave doit rester secondaire »), SearXNG est redevenu le premier niveau et Brave le secours payant
+  (`BIRD_SEARCH_PRIMARY=licensed` pour l'inverse). Ce qui suit vaut donc pour la majorité des recherches.
+- **Risque accepté, provisoire** : le jeu de moteurs de production de SearXNG (Bing, Yahoo, Bing News, Yahoo News,
+  Bing Images) scrape des moteurs commerciaux, ce qui est contraire à leurs CGU. Bird lui-même n'appelle aucun de ces sites
   directement, mais c'est bien notre instance qui les scrape. C'est un intérim, avec un responsable (l'exploitant de
   la recherche) et une échéance : la feuille de route (`docs/ROADMAP.md`, « Recherche sous licence ») fait d'une API
   sous licence le niveau principal — API Brave (attribution exigée) ou Staan (index Qwant/Ecosia, API en

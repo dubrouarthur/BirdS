@@ -78,10 +78,9 @@ engines:
   # Bing and Yahoo are kept in the default. Their quality depends on the egress IP's reputation: on the US instance's
   # IPv4, 11 relevant answers judged good of 40 and 5 off-topic ones; with IPv6 egress (ipv6EgressEnabled on the
   # Railway service: Yahoo and Wikipedia go out over IPv6) 40 of 40, none off-topic (docs/measures/
-  # searxng-evolve-2026-12-02.md). Since docs/measures/search-scalable-2026-12-02.md, Bird asks Brave's licensed API
-  # first and SearXNG only as the free fallback (cap reached, quota, outage, weak answer) and for headlines: their
-  # share of the traffic drops from every search to the few the licensed tier does not answer. No scraping engine is
-  # added here.
+  # searxng-evolve-2026-12-02.md). Since the owner's decision of 02/12/2026 (« Brave doit rester secondaire »,
+  # docs/SEARCH.md), Bird asks SearXNG first and Brave's licensed API only when SearXNG is weak, empty or down
+  # (BIRD_SEARCH_PRIMARY=licensed reverses the order). No new scraping engine is added here.
   - name: bing
     disabled: false
     weight: 1.2
@@ -92,7 +91,9 @@ engines:
     timeout: 2.0
   - name: mwmbl
     # open, non-profit index (AGPL) with a public API, no scraping: 28/40 answers alone in 0.16 s, neutral on the
-    # default's quality, an index of its own when Bing and Yahoo are blocked. Below them: its index is mostly English
+    # default's quality, an index of its own when Bing and Yahoo are blocked. Below them: its index is mostly English.
+    # It has no safe-search filter (safesearch=2 is ignored): Bird's own adult filter (safety.clean_results) checks
+    # every result, as for Wikipedia
     disabled: false
     weight: 0.6
     timeout: 2.0
@@ -121,7 +122,8 @@ engines:
     disabled: false
   - name: bing news
     # answers again from Railway with image 2026.12.1 (15/15 news queries with 3+ results, vs 7/15 without it), French
-    # outlets but no dates: Bird never shows an undated headline as today's
+    # outlets but no dates: Bird drops undated headlines (SearxngBackend.news), so the brief still falls to Brave
+    # News's dated ones
     disabled: false
     timeout: 2.0
   # ---- images (licences are checked by Bird; Openverse and Commons are openly licensed)

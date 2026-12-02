@@ -4,8 +4,9 @@ Branche `searxng-evolve-2026-12-02`. Fork Railway `searxng-evolve` de l'environn
 `SearXNG` et `SearXNG-copy`, tous deux en `iad`), banc `scripts/searxng_bench.py` (40 requêtes actualité, faits,
 personnes, entreprises de `bench/search_eval/queries.jsonl`, `format=json`, `safesearch=2`, une requête par seconde,
 au plus 40 requêtes web par IP et par passe), 22 h 36-22 h 47 UTC. Pas de Google (ni CSE ni scraper), décision
-« pense scalabilité ». Contexte : Bird interroge désormais l'API Brave (sous licence) d'abord ; SearXNG est le
-secours gratuit et la source d'actualité (`docs/SEARCH.md`).
+« pense scalabilité ». Contexte : mesures prises quand Bird interrogeait l'API Brave d'abord ; depuis la décision du
+propriétaire du même soir (« Brave doit rester secondaire »), SearXNG est de nouveau le **premier niveau** et Brave le
+secours payant (`docs/SEARCH.md`) : la qualité mesurée ici porte donc sur la majorité des recherches.
 
 ## Recherche web (40 requêtes)
 
@@ -44,7 +45,8 @@ secours gratuit et la source d'actualité (`docs/SEARCH.md`).
 
 - Bing News répond à toutes les requêtes depuis Railway avec l'image 2026.12.1 (au lieu d'une page vide le matin),
   avec des médias français, **mais sans date** (0 daté sur 112). Il est remis dans le défaut : ok3 de 7 à 15 sur 15
-  pour une recherche `news` ; Bird ne présente jamais un titre non daté comme « du jour ».
+  pour une recherche `news`. Bird écarte les titres sans date (`SearxngBackend.news`, `tests/test_brief.py`) : ils
+  ne passent jamais pour « du jour » et n'arrêtent pas la chaîne avant Brave News, qui est daté.
 - Par moteur (FR) : Wikinews 36 résultats, tous datés, aucun de moins de 36 h ; Yahoo News 24, tous datés, 10 de
   moins de 36 h (requêtes anglaises seulement) ; Bing News 112, aucun daté. **Pas de gain en français daté** : le
   brief garde Brave News en premier pour la fraîcheur.
