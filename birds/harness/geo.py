@@ -58,7 +58,9 @@ class Policy:
     def __init__(self, max_entries: int = 1000):
         self.lock = threading.Lock()
         self.next_at: dict[str, float] = {}
-        self.cache: OrderedDict[str, tuple[float, object, float]] = OrderedDict()  # key -> (expiry, value, born)
+        # key -> (expiry, value, born, kind): the kind rides with the entry, so « Vider le cache » finds every one
+        self.cache: OrderedDict[str, tuple[float, object, float, str]] = OrderedDict()
+        self.disks: set[str] = set()  # the disk mirrors this process wrote to (emptied by kind on a purge)
         self.max_entries = max_entries
         self.clock, self.sleep = time.monotonic, time.sleep
         self.wall = time.time
@@ -107,20 +109,21 @@ class Policy:
                 rec = json.loads(f.read_text(encoding="utf-8"))
                 if (rec["exp"] > now and rec.get("e", "") == cachepolicy.EPOCHS.tag(kind)
                         and not cachepolicy.too_old(kind, rec.get("t"), now)):  # fmt: skip
-                    self._keep(key, rec["v"], rec["exp"], rec.get("t"))
+                    self._keep(key, rec["v"], rec["exp"], rec.get("t"), kind)
                     return rec["v"]
             except (OSError, ValueError, KeyError, TypeError):
                 pass
         if self.l2 is not None and (shared := self.l2.get(key)) is not None:
             value, exp, born = shared
             if not cachepolicy.too_old(kind, born, now):
-                self._keep(key, value, exp, born)  # L1 until the same instant: never fresher than the source said
+                self._keep(key, value, exp, born, kind)  # L1 until the same instant: never fresher than the source said
                 return value
         return None
 
-    def _keep(self, key: str, value, exp: float, born: float | None = None) -> None:
+    def _keep(self, key: str, value, exp: float, born: float | None = None, kind: str | None = None) -> None:
+        kind = kind or self.kind_of(key)
         with self.lock:
-            self.cache[key] = (exp, value, born if born is not None else 0.0)
+            self.cache[key] = (exp, value, born if born is not None else 0.0, kind)
             self.cache.move_to_end(key)
             while len(self.cache) > self.max_entries:
                 self.cache.popitem(last=False)
@@ -136,6 +139,7 @@ class Policy:
         if self.l2 is not None:
             self.l2.put(key, value, exp, shared, born=born)
         if disk:
+            self.disks.add(str(disk))
             try:
                 Path(disk).mkdir(parents=True, exist_ok=True)
                 rec = {"exp": exp, "t": born, "e": cachepolicy.EPOCHS.tag(self.kind_of(key)), "v": value}
@@ -144,24 +148,38 @@ class Policy:
                 pass
 
     def clear_kind(self, kind: str) -> int:
-        """Drop this instance's entries of ``kind`` (« Vider le cache »); how many were dropped."""
-        with _KIND_LOCK:
-            keys = {k for k, v in KEY_KIND.items() if v == kind}
+        """Drop this instance's entries of ``kind`` (« Vider le cache »), in memory and in its disk mirrors; how
+        many were dropped from memory. The files go too: the epoch tag alone would let a restart without the shared
+        store (epochs back to 0) read a purged file again."""
         with self.lock:
-            gone = [k for k in self.cache if k in keys]
+            gone = [k for k, hit in self.cache.items() if hit[3] == kind]
             for k in gone:
                 del self.cache[k]
+            disks = list(self.disks)
+        mark = f'"e": "{kind}.'.encode()
+        for d in disks:
+            try:
+                files = list(Path(d).glob("*.json"))
+            except OSError:
+                continue
+            for f in files:
+                try:
+                    with f.open("rb") as fh:
+                        head = fh.read(256)  # {"exp": …, "t": …, "e": "<kind>.<n>", "v": …}: the tag comes first
+                    if mark in head:
+                        f.unlink(missing_ok=True)
+                except OSError:
+                    pass
         return len(gone)
 
     def count_kinds(self) -> dict[str, int]:
         """Live entries of this instance's memory, per kind (the console)."""
         now = self.wall()
-        with self.lock:
-            keys = [k for k, hit in self.cache.items() if hit[0] > now]
         out: dict[str, int] = {}
-        for k in keys:
-            kind = self.kind_of(k)
-            out[kind] = out.get(kind, 0) + 1
+        with self.lock:
+            for hit in self.cache.values():
+                if hit[0] > now:
+                    out[hit[3]] = out.get(hit[3], 0) + 1
         return out
 
     def reset(self) -> None:

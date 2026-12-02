@@ -273,6 +273,10 @@ def test_console_lists_and_purges_with_a_confirmation(clean, capsys):
                   headers=w).status_code == 400  # fmt: skip
     assert c.post("/api/admin/caches/purge", json={"kind": "about_bird", "confirm": "about_bird"},
                   headers=w).status_code == 404  # fmt: skip
+    evil = {**w, "Origin": "https://evil.example"}  # another site's page, even with the header: refused
+    assert c.post("/api/admin/caches/purge", json={"kind": "all", "confirm": "all"}, headers=evil).status_code == 403
+    assert c.post("/api/admin/caches/purge", json={"kind": "all", "confirm": "all", "x": 1},
+                  headers=w).status_code == 422  # fmt: skip
     capsys.readouterr()
     r = c.post("/api/admin/caches/purge", json={"kind": "encyclopedia", "confirm": "encyclopedia"}, headers=w)
     assert r.status_code == 200 and r.json()["local"] == 1 and r.json()["shared"] is None
@@ -282,3 +286,59 @@ def test_console_lists_and_purges_with_a_confirmation(clean, capsys):
                       "local": 1}]  # fmt: skip
     r = c.post("/api/admin/caches/purge", json={"kind": "all", "confirm": "all"}, headers=w)
     assert r.status_code == 200 and set(r.json()["kinds"]) == set(CP.PURGEABLE)
+    clean.attach(lambda cmds: None)  # a shared store that does not answer: 503, never « vidé »
+    capsys.readouterr()
+    r = c.post("/api/admin/caches/purge", json={"kind": "all", "confirm": "all"}, headers=w)
+    assert r.status_code == 503 and r.json()["detail"]["code"] == "cache_store"
+    lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith("{")]
+    assert [x["ok"] for x in lines if x.get("action") == "cache_purge"] == [False]
+
+
+def test_a_store_that_does_not_answer_purges_nothing_and_says_so(clean):
+    calls = []
+
+    def down(cmds):
+        calls.append(cmds)
+        return None
+
+    clean.attach(down)
+    key = geo.Policy.key("opendata", WIKI)
+    geo.POLICY.put(key, {"extract": "x"}, DAY)
+    with pytest.raises(CP.StoreUnavailable):
+        clean.purge(list(CP.PURGEABLE))
+    assert clean.of("encyclopedia") == 0  # never a local epoch the next refresh would read back
+    assert len(calls) == 1 and all(c[0] == "INCRBY" for c in calls[0])  # every epoch in one call: never half done
+
+
+def test_purge_empties_l1_by_the_entrys_own_kind(clean, monkeypatch):
+    key = geo.Policy.key("opendata", WIKI)
+    geo.POLICY.put(key, {"extract": "x"}, DAY)
+    monkeypatch.setattr(geo, "KEY_KIND", type(geo.KEY_KIND)())  # the bounded key map forgot it: still purged
+    assert clean.purge(["encyclopedia"])["encyclopedia"]["local"] == 1
+    assert geo.POLICY.get(key) is None
+
+
+def test_purge_deletes_the_disk_files_of_that_kind_only(clean, tmp_path):
+    wiki, commune = geo.Policy.key("opendata", WIKI), geo.Policy.key("opendata", COMMUNE)
+    geo.POLICY.put(wiki, {"extract": "x"}, DAY, str(tmp_path))
+    geo.POLICY.put(commune, [{"nom": "Roubaix"}], DAY, str(tmp_path))
+    clean.purge(["encyclopedia"])
+    # a restart without a shared store starts its epochs at 0 again: the purged file must be gone, not just tagged
+    assert not (tmp_path / f"{wiki}.json").exists() and (tmp_path / f"{commune}.json").exists()
+
+
+def test_points_of_interest_keep_seven_days_and_follow_a_fresh_ask():
+    assert CP.kind_of_url("https://overpass-api.de/api/interpreter?data=x") == "pois"
+    assert CP.ttl("pois") == 7 * DAY and CP.ttl("places") == 30 * DAY
+    with CP.fresh():
+        assert CP.max_age("pois") == 0
+
+
+def test_a_fresh_ask_follows_worker_threads():
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(1) as pool:
+        with CP.fresh(), toolcache.private():
+            seen = pool.submit(CP.carry(lambda: (CP.is_fresh(), toolcache.is_private()))).result()
+        assert seen == (True, True)
+        assert pool.submit(CP.carry(CP.is_fresh)).result() is False

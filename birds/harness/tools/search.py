@@ -1035,7 +1035,7 @@ class SearxngPool:
         weak_at = None  # when the first weak answer came in
 
         def launch(b):
-            futs.append((_executor().submit(attempt, b, query, n, lang, deadline, recency), b, deadline.clock()))
+            futs.append((_executor().submit(cachepolicy.carry(attempt), b, query, n, lang, deadline, recency), b, deadline.clock()))
 
         launch(live.pop(0))
         while True:
@@ -1267,7 +1267,7 @@ def search_many(search, queries: list[str], n: int, lang=None, *, recency=None, 
     # An alternative in another language (an English query in a French chat) always goes: it brings other sources.
     main = None
     if free and str(langs[1]) == str(langs[0]):
-        main = _executor("main").submit(search_with_info, search, queries[0], n, langs[0], deadline=deadline,
+        main = _executor("main").submit(cachepolicy.carry(search_with_info), search, queries[0], n, langs[0], deadline=deadline,
                                         recency=recency)  # fmt: skip
         try:
             results, info = main.result(timeout=real(min(ALT_HEDGE_S, max(0.0, deadline.left()))))
@@ -1281,7 +1281,7 @@ def search_many(search, queries: list[str], n: int, lang=None, *, recency=None, 
     if free:
         bonus = deadline.sub(deadline.left(), bonus=True)
         target = search if isinstance(search, FallbackSearch) else free[0]
-        alt = _executor("alt").submit(search_with_info, target, queries[1], n, langs[1], deadline=bonus,
+        alt = _executor("alt").submit(cachepolicy.carry(search_with_info), target, queries[1], n, langs[1], deadline=bonus,
                                       recency=recency)  # fmt: skip
     if main is not None:
         results, info = main.result()

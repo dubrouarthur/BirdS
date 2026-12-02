@@ -64,6 +64,7 @@ export function errorKey(status, code) {
   if (status === 0) return "err.offline";
   if (status === 401 && code === "admin_signed_out") return "err.expired";
   if (code === "no_database") return "err.db";
+  if (code === "cache_store") return "err.cache_store";
   if (status === 503) return "err.down";
   return "err.generic";
 }
@@ -73,7 +74,9 @@ export function purgeMessage(lang, res, label) {
   const nf = new Intl.NumberFormat(lang === "en" ? "en-GB" : "fr-FR");
   const name = res?.kind === "all" ? translate(lang, "cache.all") : label;
   const local = nf.format(res?.local || 0);
-  if (res?.shared === null || res?.shared === undefined) return translate(lang, "cache.done.local", { name, local });
+  if (res?.shared === null || res?.shared === undefined) {
+    return translate(lang, res?.shared_store ? "cache.done.nocount" : "cache.done.local", { name, local });
+  }
   return translate(lang, "cache.done", { name, local, shared: nf.format(res.shared) });
 }
 

@@ -307,7 +307,7 @@ def live(n: int) -> dict:
 # the lives before the change of 2 December 2026 (the constants then in code), set through BIRD_CACHE_TTL_<KIND>
 OLD_TTLS = {"encyclopedia": "1d", "papers": "1d", "companies": "1d", "places": "7d", "statistics": "1d",
             "images": "7d", "holidays": "30d", "water": "1d", "routes": "7d", "search": "20m", "weather": "30m",
-            "news": "0", "quotes": "5m", "tenders": "1h"}  # fmt: skip
+            "news": "0", "quotes": "5m", "tenders": "1h", "pois": "7d"}  # fmt: skip
 NONE_TTLS = dict.fromkeys(OLD_TTLS, "0")  # no cache at all: the reference answers (weather keeps MET's minimum)
 # the tool calls of the public questions of REPLAY (same daily proportions), run as the agent runs them: the
 # chat path is not used here, because the request's tool selection refuses the scripted model's lookup_entity and

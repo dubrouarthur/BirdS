@@ -85,6 +85,7 @@ du brief, images des decks, mémo) : chaque entrée a un **genre** (déduit de l
 | papers | 7 j | source redemandée | OpenAlex, Crossref |
 | companies | 7 j | source redemandée | Annuaire des entreprises ; VIES jamais gardé ; L1 seulement |
 | places | 30 j | inchangé | API Géo, Géoplateforme, BAN, Nominatim, Photon ; adresses et points jamais partagés |
+| pois | 7 j (inchangé) | source redemandée | Overpass (commerces, pharmacies, horaires) : ils ouvrent, ferment, changent d'horaires ; pas les 30 j d'une commune |
 | statistics | 7 j | source redemandée | Eurostat, Banque mondiale, INSEE |
 | images | 30 j | inchangé | licences Commons ; images des decks : 10 min en mémoire (inchangé) |
 | holidays | jusqu'au 1er janvier (1 j au moins) | inchangé | jours fériés, vacances scolaires |
@@ -115,6 +116,12 @@ du brief, images des decks, mémo) : chaque entrée a un **genre** (déduit de l
   dans le store depuis la dernière purge (`tc:n:<genre>`, certaines déjà expirées). Une ligne de journal :
   `{"event": "admin", "action": "cache_purge", "via", "ok", "kind", "local", "shared"}`. Sans store partagé, seule
   la mémoire de l'instance est vidée (la console le dit).
+  Toutes les époques montent en **un seul appel** au store : s'il ne répond pas (délai, disjoncteur ouvert), rien
+  n'est vidé, ni ici ni ailleurs, la console le dit (503 `cache_store`, ligne d'audit `ok: false`) et l'on réessaie ;
+  jamais un « vidé » qui ne l'est qu'à moitié. Les fichiers du miroir disque de ce genre sont **supprimés** (pas
+  seulement ignorés) : un redémarrage sans store repart des époques 0 et ne doit pas relire un fichier purgé.
+- **Fils de travail** : la demande de fraîcheur et le mode privé suivent les recherches lancées en parallèle (relais
+  de SearXNG, requête alternative, voies du mode Recherche) via `cachepolicy.carry`.
 - **Mesures** : `scripts/cache_bench.py --ttl`, `docs/measures/cache-ttls-2026-12-02.md`.
 
 ## Drapeaux

@@ -64,6 +64,9 @@ KINDS: dict[str, Kind] = {
                    "API Géo, Géoplateforme, BAN, Nominatim, Photon",
                    "Nominatim (OSMF) demande de garder les réponses ; une adresse ou un point ne sont jamais "
                    "partagés"),
+    # points of interest (Overpass: shops, pharmacies, opening hours): they open, close and change hours, so they
+    # keep the 7 days they had and a freshness ask (« ouvert en ce moment ») asks again; not the 30 days of a commune
+    "pois": Kind(7 * DAY, 0, "Lieux et commerces", "Points of interest", "OpenStreetMap (Overpass)"),
     "statistics": Kind(7 * DAY, 0, "Statistiques", "Statistics", "Eurostat, Banque mondiale, INSEE"),
     "images": Kind(30 * DAY, None, "Images libres et licences", "Free images and licences", "Wikimedia Commons"),
     "holidays": Kind("year_end", None, "Jours fériés et vacances", "Public and school holidays",
@@ -91,6 +94,7 @@ EN = {
     "companies": ("French company register (INSEE, INPI)", "VIES (VAT number): never kept"),
     "places": ("API Géo, Géoplateforme, BAN, Nominatim, Photon", "Nominatim (OSMF) asks for answers to be kept; an "
                "address or a point is never shared"),
+    "pois": ("OpenStreetMap (Overpass)", ""),
     "statistics": ("Eurostat, World Bank, INSEE", ""),
     "images": ("Wikimedia Commons", ""),
     "holidays": ("calendrier.api.gouv.fr, Nager.Date, French Ministry of Education", ""),
@@ -106,6 +110,7 @@ EN = {
     "answers": ("Bird model (exact memo)", ""),
 }  # fmt: skip
 PURGEABLE = tuple(k for k, v in KINDS.items() if v.purge)
+assert len(PURGEABLE) <= 32, "one store call reads or bumps every epoch (32 commands at most)"
 
 HOST_KIND = {
     "api.met.no": "weather",
@@ -113,7 +118,7 @@ HOST_KIND = {
     "api.openalex.org": "papers", "api.crossref.org": "papers",
     "recherche-entreprises.api.gouv.fr": "companies",
     "geo.api.gouv.fr": "places", "data.geopf.fr": "places", "api-adresse.data.gouv.fr": "places",
-    "nominatim.openstreetmap.org": "places", "photon.komoot.io": "places", "overpass-api.de": "places",
+    "nominatim.openstreetmap.org": "places", "photon.komoot.io": "places", "overpass-api.de": "pois",
     "ec.europa.eu": "statistics", "api.worldbank.org": "statistics", "api.insee.fr": "statistics",
     "commons.wikimedia.org": "images",
     "calendrier.api.gouv.fr": "holidays", "date.nager.at": "holidays", "data.education.gouv.fr": "holidays",
@@ -267,6 +272,23 @@ def is_fresh() -> bool:
     return _FRESH.get()
 
 
+def carry(fn: Callable) -> Callable:
+    """``fn`` with this thread's freshness ask and private mode (toolcache.private), for a worker thread: a
+    ContextVar does not follow ``ThreadPoolExecutor.submit``, so a search hedge or a research lane would otherwise
+    serve a cached answer to a « Régénérer » (or write a private call to the shared store)."""
+    from birds.harness import toolcache
+
+    fresh_on, private_on = is_fresh(), toolcache.is_private()
+    if not fresh_on and not private_on:
+        return fn
+
+    def run(*args, **kwargs):
+        with fresh(fresh_on), toolcache.private(private_on):
+            return fn(*args, **kwargs)
+
+    return run
+
+
 def max_age(kind: str, *, recency: str | None = None) -> float | None:
     """The oldest entry of ``kind`` that may be served now: None (any live entry), or seconds. ``recency``: the
     model's own freshness for this call (web_search « day »)."""
@@ -294,6 +316,10 @@ def epoch_key(kind: str) -> str:
 
 def count_key(kind: str) -> str:
     return f"tc:n:{kind}"
+
+
+class StoreUnavailable(RuntimeError):
+    """A purge whose shared store did not answer (timeout, breaker open): nothing was purged anywhere."""
 
 
 class Epochs:
@@ -362,37 +388,36 @@ class Epochs:
         """Empty ``kinds`` everywhere: their epochs bumped in the shared store (every instance follows within
         ``check_s``), this instance's memory now. Returns what was dropped, per kind: ``local`` (entries in this
         instance's memory), ``shared`` (entries written to the shared store since the last purge, some of which may
-        already have expired; None without a shared store)."""
+        already have expired; None without a shared store). Raises ``StoreUnavailable`` when there is a shared store
+        and it did not answer."""
         kinds = [k for k in dict.fromkeys(kinds) if k in PURGEABLE]
         out: dict[str, dict] = {}
         runner = self.runner
         shared: dict[str, int | None] = dict.fromkeys(kinds)
         if runner is not None and kinds:
-            cmds = []
-            for k in kinds:
-                cmds += [["INCRBY", epoch_key(k), 1], ["GET", count_key(k)], ["DEL", count_key(k)]]
-            rows = None
-            for j in range(0, len(cmds), 30):  # 32 commands per call at most (the Supabase function)
-                got = runner(cmds[j : j + 30])
-                if got is None:
-                    rows = None
-                    break
-                rows = (rows or []) + list(got)
-            if rows is not None:
-                with self.lock:
-                    for i, k in enumerate(kinds):
-                        try:
-                            self.values[k] = int(rows[3 * i])
-                        except (TypeError, ValueError):
-                            self.values[k] = self.values.get(k, 0) + 1
-                        try:
-                            shared[k] = int(rows[3 * i + 1] or 0)
-                        except (TypeError, ValueError):
-                            shared[k] = 0
-            else:
-                shared = dict.fromkeys(kinds, None)
-        if runner is None or shared and all(v is None for v in shared.values()):
-            with self.lock:  # no shared store (or it did not answer): this instance only
+            # one call bumps every epoch (32 commands at most per call: the Supabase function), so a store that
+            # fails mid-way never leaves half of « Vider tous les caches » done; the counts come after, best effort
+            bumped = runner([["INCRBY", epoch_key(k), 1] for k in kinds])
+            if bumped is None or len(bumped) != len(kinds):
+                # the shared store did not answer: nothing is bumped here either (the next refresh would read the
+                # old epoch back and serve the old shared entries again); the console says so and the owner retries
+                raise StoreUnavailable("the shared cache store did not answer")
+            with self.lock:
+                for k, raw in zip(kinds, bumped, strict=True):
+                    try:
+                        self.values[k] = int(raw)
+                    except (TypeError, ValueError):
+                        self.values[k] = self.values.get(k, 0) + 1
+            for j in range(0, len(kinds), 15):
+                part = kinds[j : j + 15]
+                got = runner([c for k in part for c in (["GET", count_key(k)], ["DEL", count_key(k)])])
+                for i, k in enumerate(part):
+                    try:
+                        shared[k] = int((got or [])[2 * i] or 0)
+                    except (IndexError, TypeError, ValueError):
+                        shared[k] = None  # purged, the count is unknown
+        if runner is None:
+            with self.lock:  # no shared store: this instance only
                 for k in kinds:
                     self.values[k] = self.values.get(k, 0) + 1
         for k in kinds:

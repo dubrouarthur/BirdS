@@ -562,7 +562,12 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
             raise api_error(404, "not_found", "no such cache")
         if body.confirm.strip().lower() != kind:
             raise api_error(400, "confirm", "confirm with the same cache name")
-        got = cachepolicy.EPOCHS.purge(list(cachepolicy.PURGEABLE) if kind == "all" else [kind])
+        try:
+            got = cachepolicy.EPOCHS.purge(list(cachepolicy.PURGEABLE) if kind == "all" else [kind])
+        except cachepolicy.StoreUnavailable:
+            # never « vidé » when the other instances and the shared store were not reached: the owner retries
+            audit("cache_purge", p["via"], False, kind=kind)
+            raise api_error(503, "cache_store", "the shared cache store did not answer, try again in a minute") from None
         local = sum(v["local"] for v in got.values())
         shared_vals = [v["shared"] for v in got.values() if v["shared"] is not None]
         shared = sum(shared_vals) if shared_vals else None
