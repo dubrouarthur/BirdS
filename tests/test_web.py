@@ -779,7 +779,9 @@ def test_static_payload_budget():
     # and the « source unavailable » and « other towns » cards (tooldown.js, places alternatives: +4.2 kB raw)
     # and Bird AI Studio (studio*.js/.css, studio-i18n.js: the page and its editor loaded on first visit, the composer's
     # agent chip with the app: +105 kB raw, 02/12/2026)
-    assert total < 2_331_607, f"static payload is {total} bytes"  # measured 2328107 (02/12/2026)
+    # and the errors-waits pass (words kept on a failure, « Continuer » after a cut, a calm check line, hosted error
+    # lines, the file retry card: errors.js, turns.js, app.js, i18n.js: +7 kB raw, 02/12/2026)
+    assert total < 2_338_573, f"static payload is {total} bytes"  # measured 2335073 (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1251,8 +1253,14 @@ def test_harness_time_budget_ends_with_a_clean_answer():
     with TestClient(create_app(settings(max_seconds=0.2), server_backend=backend)) as client:
         events = chat(client, "Prépare un mail")
     answer = one(events, "answer")
-    assert answer["stop_reason"] == "timeout" and "délai" in answer["content"]
+    assert answer["stop_reason"] == "timeout" and "plus de temps que prévu" in answer["content"]
+    assert "draft_email" not in answer["content"] and "limites" not in answer["content"]
     assert one(events, "usage")["tool_calls"] == 1
+    # never a dead end: next steps written without the model, before the turn's end
+    chips = one(events, "suggestions")
+    assert chips["source"] == "harness" and [c["label"] for c in chips["items"]][0] == "Relancer"
+    kinds = [e["type"] for e in events]
+    assert kinds.index("suggestions") < kinds.index("final")
 
 
 def test_harness_energy_estimate_is_labelled_and_co2_needs_grid():

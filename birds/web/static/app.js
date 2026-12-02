@@ -27,7 +27,7 @@ import {
   localPair,
 } from "./core.js";
 import * as qa from "./quick-actions.js"; // the one catalogue: starters, « / », « + Outils », welcome
-import { errorText, retryAfter } from "./errors.js";
+import { CUT_REASONS, droppedTurn, errorText, keepPartial, retryAfter } from "./errors.js";
 import {
   clearQuotaStop,
   quotaEvent,
@@ -227,20 +227,12 @@ function slimTurns(list) {
 
 function slimTurn(turn) {
   // running, or between two slices of a long task: after a reload, the task resumes from its checkpoint
+  // (errors.js: its words kept as an interrupted answer, a team state only for a turn that had a team)
   if (
     turn.role === "assistant" &&
     (turn.status === "running" || turn.status === "slice")
   )
-    turn = {
-      ...turn,
-      status: "error",
-      error: { code: "dropped", message: t("error.dropped") },
-      crew: {
-        ...turn.crew,
-        next: "",
-        done: { ok: false, dropped: true, caveats: [] },
-      },
-    };
+    turn = droppedTurn(turn, t("error.dropped"));
   if (turn.role === "user")
     return {
       ...turn,
@@ -2080,8 +2072,7 @@ function apiMessages(resend = false) {
     } else if (turn.answer?.content) {
       const m = { role: "assistant", content: turn.answer.content };
       if (turn.answer.memo) m.memo = turn.answer.memo;
-      if (["stopped", "length", "repetition"].includes(turn.answer.stop_reason))
-        m.interrupted = true;
+      if (CUT_REASONS.has(turn.answer.stop_reason)) m.interrupted = true;
       messages.push(m);
     }
   });
@@ -2177,6 +2168,10 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
   if (turn.wakeStart && event.type !== "status") endWake(turn);
   switch (event.type) {
     case "delta":
+      if (turn.redraft) {
+        turn.text = turn.cont || ""; // the checked answer replaces the draft
+        delete turn.redraft;
+      }
       if (turn.cont && turn.text === turn.cont)
         turn.text += joinCont(turn.cont, String(event.content ?? ""));
       turn.text += String(event.content ?? "");
@@ -2195,7 +2190,12 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       return;
     }
     case "delta_reset":
-      turn.text = turn.cont || "";
+      // the harness sends a full draft back once to check or complete it: the draft stays, dimmed, under a calm
+      // line (« Bird vérifie et complète sa réponse… ») until the new text arrives; text before a tool call goes
+      if (event.why === "check" && turn.text && turn.text !== (turn.cont || "")) {
+        turn.redraft = true;
+        turn.live = { state: "checking", since: Date.now() };
+      } else turn.text = turn.cont || "";
       break;
     case "attachment_text": {
       // what the server read on the scanned pages of a PDF: kept with the attachment and sent back, so the
@@ -2275,6 +2275,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
         (turn.reasoning ? "\n\n" : "") + String(event.content ?? "");
       break;
     case "answer":
+      delete turn.redraft;
       turn.answer = {
         content: turn.cont
           ? turn.cont +
@@ -2649,13 +2650,10 @@ async function runTurn(turn, extra = {}) {
           if (turn.status === "stopped") turn.stoppedAt = step.tool; // named in the notice
           step.status = turn.status === "stopped" ? "stopped" : "error";
         }
-    if (turn.status === "stopped" && turn.text && !turn.answer)
-      turn.answer = {
-        content: turn.text,
-        sources: [],
-        draft_email: null,
-        stop_reason: "stopped",
-      };
+    // Stop, a lost connection or a server failure mid-answer: the words already shown are kept (saved, sent back
+    // as interrupted history, « Continuer » picks them up), never thrown away for a « Réessayer » from scratch
+    delete turn.redraft; // a draft being checked when the turn failed: a whole answer, kept as interrupted
+    keepPartial(turn);
     if (turn.cont) {
       delete turn.cont; // « Continuer » is over: the answer is one text again
       delete turn.stepBase;
@@ -2873,8 +2871,19 @@ function showVersion(i, j) {
 
 /** Run a file step again on the server (same validation and generator, no model call). */
 async function retryStep(turn, step) {
+  // a second failure never shows the tool's raw error (often English, technical): one calm sentence and the next
+  // action, Bird writing the file again from the conversation; the raw text only for one's own server (details)
+  const failed = (raw) => {
+    step.retryFailed = turn.mode === "user" ? String(raw || "").slice(0, 400) : "";
+    step.retryFailedOnce = true;
+    updateTurn(turn);
+    toast(t("retry.failed"), "error", {
+      action: { label: t("retry.ask"), run: () => send(t("retry.ask.prompt")) },
+    });
+  };
+  let response;
   try {
-    const response = await fetch("/api/tool", {
+    response = await fetch("/api/tool", {
       method: "POST",
       headers: requestHeaders(),
       body: JSON.stringify({
@@ -2883,24 +2892,24 @@ async function retryStep(turn, step) {
         lang: state.conv?.lang || state.prefs.lang,
       }),
     });
-    const data = await response.json();
-    if (!response.ok)
-      throw new Error(httpMessage(response.status, data?.detail));
-    if (!data.ok)
-      return toast(
-        t("retry.failed", { error: String(data.error || "").slice(0, 220) }),
-        "error",
-      );
-    turn.files.push(...(data.files || []));
-    step.retried = true;
-    step.status = "done";
-    step.summary = t("retry.done");
-    updateTurn(turn);
-    saveConv();
-    toast(t("retry.done"), "ok");
-  } catch (error) {
-    toast(String(error?.message || error), "error");
+  } catch {
+    return toast(t(state.online ? "error.network" : "toast.offline"), "error");
   }
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) return toast(httpMessage(response.status, data?.detail), "error");
+  if (!data?.ok) return failed(data?.error);
+  turn.files.push(...(data.files || []));
+  step.retried = true;
+  step.status = "done";
+  step.summary = t("retry.done");
+  updateTurn(turn);
+  saveConv();
+  toast(t("retry.done"), "ok");
 }
 
 /** A chart's data as an .xlsx, made by the existing make_sheet generator on the server (no model call). */

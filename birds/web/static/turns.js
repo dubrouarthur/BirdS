@@ -28,7 +28,7 @@ import { docCard, imageCard, kindOf, middle } from "./attach.js";
 import { deckPreview, docPreview, sheetPreview } from "./previews.js";
 import { modelDownCard, unreachableCard } from "./local.js";
 import { MODEL_DOWN } from "./local-data.js";
-import { CONFIG_ERRORS, errorText } from "./errors.js";
+import { CONFIG_ERRORS, continuable, errorText } from "./errors.js";
 import { launchAt, launchWhen } from "./launch-data.js"; // the official opening (docs/LAUNCH.md)
 import * as lazy from "./lazy.js"; // canvas, widgets, charts, editor: loaded on first need (SYS-03)
 import { renderAgents, renderChecks } from "./agents.js";
@@ -91,6 +91,8 @@ function liveLine(turn) {
     text = t("live.waking");
     sub = t("live.waking.sub");
     calm = true;
+  } else if (turn.live?.state === "checking" && !running) {
+    text = t("live.checking"); // a full draft went back to the model once: never an erased answer, silently
   } else if (running) {
     const key = `live.${running.tool}`;
     const label = t(key) === key ? t("live.tool") : t(key);
@@ -100,14 +102,14 @@ function liveLine(turn) {
   else if (turn.steps.some((s) => s.status === "done")) text = t("live.reading"); // a tool finished: Bird reads it, then writes
   else text = flyingText(turn) || t(turn.thinking ? "live.thinking" : "live.starting");
   // while Bird reasons, the bird the server announced flaps in place of the spinner
-  const bird = !running && !turn.text && turn.live?.state !== "waking" ? flyingBird(turn) : null;
+  const bird = !running && !turn.text && !["waking", "checking"].includes(turn.live?.state) ? flyingBird(turn) : null;
   if (running?.tool === "web_search" && state.health?.tools_info?.web_label)
     sub = t("live.search.via", { label: state.health.tools_info.web_label });
   if (running?.tool === "read_image") sub = t("live.read_image.sub");
   const since = turn.live?.since || turn.started || Date.now();
   // no fixed promise: the "first word in 2 s" line only in the first 3 s of a plain request, then honest updates
   let auto = null;
-  if (!sub && !calm && !turn.text) {
+  if (!sub && !calm && !turn.text && turn.live?.state !== "checking") {
     const first = !turn.steps.length && !turn.thinking ? "1" : "";
     const started = String(turn.started || Date.now());
     const line = autoSub(Number(started), first);
@@ -200,6 +202,7 @@ function renderFailedFiles(turn) {
   );
   const made = (turn.files || []).length;
   if (!failed.length || made >= failed.length) return null;
+  const again = !!failed[0].retryFailedOnce;
   return h(
     "div",
     { class: "notice notice-warn", role: "status" },
@@ -208,14 +211,30 @@ function renderFailedFiles(turn) {
       "div",
       { class: "notice-text" },
       h("strong", { text: t("retry.title") }),
-      h("p", { text: t("retry.text", { tool: toolLabel(failed[0].tool) }) }),
+      h("p", { text: t(again ? "retry.again" : "retry.text", { tool: toolLabel(failed[0].tool) }) }),
+      // the tool's own words, for one's own server's administrator only, folded
+      again &&
+        failed[0].retryFailed &&
+        h(
+          "details",
+          { class: "notice-details" },
+          h("summary", { text: t("error.details") }),
+          h("pre", { text: failed[0].retryFailed }),
+        ),
     ),
     h(
       "div",
       { class: "notice-actions" },
-      button("btn-primary btn-small", "retry", t("retry.step"), () => handlers.onRetryStep(turn, failed[0]), {
-        "data-retry": "1",
-      }),
+      // tried once more and failed again: Bird writes the file again from the conversation (first), the same
+      // generator stays one click away
+      again &&
+        handlers.onSuggest &&
+        !state.busy &&
+        button("btn-primary btn-small", "send", t("retry.ask"), () => handlers.onSuggest(t("retry.ask.prompt")), {
+          "data-act": "retry-ask",
+        }),
+      button(again ? "btn-outline btn-small" : "btn-primary btn-small", "retry", t("retry.step"),
+        () => handlers.onRetryStep(turn, failed[0]), { "data-retry": "1" }),  // prettier-ignore
     ),
   );
 }
@@ -1173,6 +1192,10 @@ function paintMarkdown(turn, entry) {
     md.insertAdjacentHTML("beforeend", blocks.slice(first).join(""));
   entry.blocks = blocks;
   md.classList.toggle("streaming", streaming);
+  // a draft Bird is checking (delta_reset « check »): it stays readable, dimmed, until the new text replaces it
+  const redraft = streaming && !!turn.redraft;
+  md.toggleAttribute("data-redraft", redraft);
+  md.style.opacity = redraft ? "0.55" : "";
   if (md.querySelector(".md-math")) typeset(md); // self-hosted KaTeX, loaded the first time a formula shows
   if (turn.answer) enhanceAnswer(md, turn); // task boxes, sortable tables, glossary (modules.js)
 }
@@ -1445,7 +1468,7 @@ function renderError(turn, isLast) {
         : Number(http[1]) >= 500
           ? t("error.internal")
           : t("error.generic")
-      : errorText(code, t);
+      : errorText(code, t, turn.mode);
   // the server's own sentence (often English, for an administrator) is only a technical detail; for the hosted
   // model, where the visitor can do nothing about it, it is not shown at all
   const raw =
@@ -1458,6 +1481,7 @@ function renderError(turn, isLast) {
       ? h("p", { class: "notice-steps", text: t(done === 1 ? "error.steps.one" : "error.steps.many", { n: done }) })
       : null;
   const waiting = state.waitTurn === turn.id;
+  const resume = isLast && !state.busy && !calm && !config && state.online !== false && continuable(turn);
   const until = turn.error.retryAt && turn.error.retryAt > Date.now() ? turn.error.retryAt : 0;
   // never « Essayer en mode démo » where a real model is deployed (the owner's rule): pauses offer retry and « Me prévenir »
   const demoWay =
@@ -1532,12 +1556,18 @@ function renderError(turn, isLast) {
         button("btn-outline btn-small", "gear", t("error.settings"), () =>
           handlers.onOpenSettings(),
         ),
+      // the words already written are kept: « Continuer » picks them up (first, outlined: .notice-error .btn keeps
+      // the ink colour), « Réessayer » starts over (quiet)
+      resume &&
+        button("btn-outline btn-small", "send", t("cx.continue"), () => handlers.onContinue(turn), {
+          "data-act": "continue",
+        }),
       // any failed turn can be tried again, even after later messages (« ‹ 1/2 › »); never when the cause is the
       // configuration (it would fail the same way), and secondary when the model is paused
       !state.busy &&
         !config &&
         button(
-          calm ? "btn-ghost btn-small" : "btn-outline btn-small",
+          calm || resume ? "btn-ghost btn-small" : "btn-outline btn-small",
           "retry",
           t("turn.retry"),
           () => handlers.onRetry(turn),
@@ -1894,6 +1924,18 @@ function fillAssistant(el, turn, isLast) {
         isLast &&
           !state.busy &&
           button("btn-outline btn-small", "retry", t("turn.restart"), () => handlers.onRetry(turn), { "data-act": "restart" }),
+      ),
+    // cut by the time budget or the length limit, the turn otherwise done: « Continuer » goes on from there
+    turn.status === "done" &&
+      isLast &&
+      continuable(turn) &&
+      h(
+        "div",
+        { class: "stopped", "data-notice": "cut" },
+        icon("pause"),
+        h("span", { text: t("turn.cut") }),
+        !state.busy &&
+          button("btn-outline btn-small", "send", t("cx.continue"), () => handlers.onContinue(turn), { "data-act": "continue" }),
       ),
     turn.status === "stopped" &&
       h(
