@@ -3571,39 +3571,148 @@ main > section:first-child {
 }
 .brief-fig {
   margin: 0;
-  display: grid;
-  justify-items: center;
-  gap: 0.9rem;
+  display: flex;
+  justify-content: center;
 }
-.brief-device {
-  width: min(100%, 320px);
-  aspect-ratio: 480 / 1038;
-  border: 6px solid #0d0d10;
-  border-radius: 30px;
-  overflow: hidden;
-  background: #fafafc;
-  box-shadow: 0 30px 60px -34px rgba(13, 13, 16, 0.45);
+/* La fiche du brief, dessinée (jamais une capture) : compacte, au trait, aux couleurs du système */
+.bf-card {
+  width: min(100%, 22rem);
+  padding: 1.5rem 1.5rem 1.375rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 48px -32px rgba(13, 13, 16, 0.28);
 }
-.brief-video {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top center;
-  background: #fafafc;
+.bf-card p {
+  margin: 0;
 }
-.brief-fig figcaption {
-  max-width: 320px;
-  font-size: 12px;
-  line-height: 1.45;
+.bf-kick {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
   color: var(--ink-2);
-  text-align: center;
 }
-:root[data-theme="dark"] .brief-device {
-  border-color: var(--line-strong);
+.bf-pulse {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .brief-device {
-    border-color: var(--line-strong);
-  }
+.bf-hello {
+  margin-top: 0.75rem !important;
+  font-family: var(--display);
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--ink);
+}
+.bf-meta {
+  margin-top: 0.5rem !important;
+}
+.bf-bar {
+  display: block;
+  height: 0.5rem;
+  width: 100%;
+  border-radius: 99px;
+  background: var(--surface-2);
+}
+.bf-bar-m {
+  width: 62%;
+}
+.bf-bar-s {
+  width: 44%;
+}
+.bf-weather {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0 0.25rem;
+  padding: 0.75rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.bf-ico {
+  flex: none;
+  width: 2.5rem;
+  height: 2rem;
+}
+.bf-curve {
+  flex: 1;
+  height: 2.5rem;
+}
+.bf-sun {
+  fill: color-mix(in srgb, var(--accent) 22%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.bf-ray,
+.bf-stroke,
+.bf-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bf-cloud {
+  fill: var(--surface);
+  stroke: var(--line-strong);
+  stroke-width: 1.5;
+}
+.bf-area {
+  fill: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.bf-fill {
+  fill: var(--accent);
+}
+.bf-k {
+  margin-top: 1.125rem !important;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.bf-news {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.625rem;
+}
+.bf-news li {
+  display: grid;
+  grid-template-columns: 1rem 1fr;
+  gap: 0.25rem 0.625rem;
+  align-items: center;
+}
+.bf-news .bf-bar-s {
+  grid-column: 2;
+}
+.bf-src {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 4px;
+  border: 1.5px solid var(--line-strong);
+}
+.bf-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  margin-top: 0.25rem;
+  padding-top: 0.125rem;
+  border-top: 1px solid var(--line);
+}
+.bf-two .bf-ico {
+  margin-top: 0.5rem;
+  width: 2rem;
+}
+.bf-spark {
+  display: block;
+  margin-top: 0.5rem;
+  width: 100%;
+  max-width: 6rem;
+  height: 2rem;
 }

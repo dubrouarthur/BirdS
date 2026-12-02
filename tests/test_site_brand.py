@@ -177,7 +177,8 @@ def test_gallery_is_a_tab_stop_only_when_it_scrolls():
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(SITE)))
 def test_no_screenshot_anywhere(page):
     """Owner decision, 2 December 2026: no screenshot on the site (the features are said in words, shown by the HTML
-    scenes). Only the brief loop (video and its poster) is allowed."""
+    scenes). Only drawn SVG."""
+    assert "<video" not in text(page)
     for src in re.findall(r'<(?:img|source)\b[^>]*\b(?:src|srcset)="([^"]+)"', text(page)):
-        assert "/assets/video/brief" in src or src.endswith(".svg"), src
+        assert src.endswith(".svg"), src
     assert not (SITE / "assets" / "img" / "app").exists()

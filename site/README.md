@@ -93,7 +93,7 @@ Les captures de contrôle ne sont pas rangées dans `site/` : elles alourdiraien
 ## Visuels et scènes
 
 - **Aucune capture d'écran**, ni sur le site ni en communication (décision du 2 décembre 2026) : les fonctions se disent en mots (grille « Bird en action ») et se montrent par les scènes HTML ci-dessous. `tests/test_site_brand.py` le vérifie.
-- Vidéo : `assets/video/brief.{webm,mp4}` + `brief-poster.webp`, la boucle muette du brief du matin (interface réelle, scénario de démonstration, titres fictifs marqués), refaite par `docs/marketing/brief/render.js site`. `preload="none"`, affiche d'abord, lecture seulement à l'écran (`site.js`, `video[data-loop]`) ; en mouvement réduit, l'affiche reste avec les commandes. CSP : `media-src 'self'` (ici et dans `birds/web/server.py`, pour `/a-propos/`).
+- Brief du matin : une fiche dessinée en HTML et SVG (`.bf-card`), compacte, jamais une vidéo de l'interface. Les vidéos LinkedIn restent dans `docs/marketing/`.
 - Scènes (`[data-scene]` dans le HTML, lecteur dans `site.js`) : un échange rejoué en HTML et CSS, sans vidéo.
   `data-at` (apparition, en ms), `data-out` (disparition), `data-type` / `data-stream` (texte écrit lettre à lettre / mot à mot pendant `data-dur`).
   Sans JavaScript ou avec « réduire les animations », l'état final s'affiche ; la lecture ne tourne que quand la scène est visible.
