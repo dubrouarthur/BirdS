@@ -53,7 +53,8 @@ def test_strict_csp_nothing_inline_nothing_third_party(page):
     html = text(page)
     assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html), "inline script"
     assert " style=" not in html and " onclick=" not in html
-    assert not re.search(r'(src|srcset)="https?://|<link[^>]+href="https?://', html), "third-party resource"
+    # a canonical link names the page's own address (share previews), it loads nothing
+    assert not re.search(r'(src|srcset)="https?://|<link(?![^>]*rel="canonical")[^>]+href="https?://', html), "third-party resource"
     for a in re.findall(r'<a [^>]*href="https?://[^"]*"[^>]*>', html):  # source links in the notes: a visit, not a load
         assert 'rel="noopener' in a or "noreferrer" in a, a
 
@@ -104,10 +105,10 @@ def test_contact_address_is_not_invented():
 @pytest.mark.parametrize(
     ("page", "words"),
     [
-        ("index.html", ["Des petits modèles", "vrais", "usages", "légèreté", "où vous voulez", "Conçu en France",
+        ("index.html", ["Léger", "petits modèles", "vrais", "usages", "légèreté", "où vous voulez", "Conçu en France",
                         "sources d’énergie variées"]),
-        ("en/index.html", ["Small models", "real", "work", "lightness", "wherever you want", "Designed in France",
-                           "varied energy sources"]),
+        ("en/index.html", ["Light", "small models", "real", "work", "lightness", "wherever you want",
+                           "Designed in France", "varied energy sources"]),
     ],
 )  # fmt: skip
 def test_home_puts_lightness_freedom_and_france_first(page, words):
@@ -154,7 +155,7 @@ def test_reference_copy_holds_the_live_hero_and_where_section(page):
     live = text(SITE / page)
     for pattern in (
         r'<p class="lede">(.*?)</p>',
-        r'<p class="hero-text">(.*?)</p>',
+        r'<h1 class="display" id="hero-h">(.*?)</h1>',
         r'id="where-h">(.*?)</h2>',
         r'class="where-foot"><span>(.*?)</span>',
     ):

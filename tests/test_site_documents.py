@@ -63,7 +63,7 @@ def test_code_sample_is_the_api_contract(lang):
     pres = re.findall(r"<pre [^>]*><code>(.*?)</code></pre>", page, re.S)
     assert len(pres) == 2
     req, res = (h.unescape(p) for p in pres)
-    assert req.startswith("curl https://<app>/api/v1/documents/extract \\")
+    assert req.startswith("curl https://www.askbird.io/api/v1/documents/extract \\")  # the real address (02/12)
     assert '-H "Authorization: Bearer $BIRD_API_KEY"' in req and '"Content-Type: application/json"' in req
     body = re.search(r"-d '(.*)'$", req, re.S).group(1)
     body = body.replace("'\"$(base64 -w0 facture.pdf)\"'", "B64")
@@ -139,8 +139,9 @@ def test_sample_is_the_recorded_api_output_on_the_test_invoice():
 @pytest.mark.parametrize("lang", ["fr", "en"])
 def test_only_allowed_figures_no_price_no_forbidden_words(lang):
     w = words(text(DOCS[lang]))
-    allowed = {"4", "1.1", "2", "1", "0"}  # « Bird S 4B », footer licences (SIL OFL 1.1), page weight below
+    allowed = {"4", "2", "1", "0"}  # « Bird S 4B », the API's address (/api/v1), page weight below
     w = re.sub(r"Cette page pèse.*?cookie\.|This page weighs.*?cookies\.", " ", w, flags=re.S)
+    w = w.replace("$BIRD_API_KEY", " ")  # the reference block's header, not a price
     for n in re.findall(r"\d+(?:[.,]\d+)?", w):
         assert n in allowed, n
     assert not re.search(r"€|\$|\beuros?\b|\bEUR\b|\bprix\b|\bprices?\b|gratuit|\bfree\b|/ ?mois|per month", w, re.I)
@@ -171,7 +172,7 @@ def test_linked_from_every_footer_and_menu_and_the_bar_has_api(page):
 def test_home_has_a_short_section_right_after_the_features(page, href):
     s = text(SITE / page)
     sec = re.search(r'<section class="section docs-teaser" id="documents".*?</section>', s, re.S)
-    assert sec and s.index('id="fonctions"') < sec.start() < s.index('id="rapide"')
+    assert sec and s.index('id="fonctions"') < sec.start() < s.index('id="entreprises"')
     assert f'href="{href}"' in sec.group(0)
     body = sec.group(0)
     assert ("Bird API · Bird Documents · Accès anticipé" if page == "index.html"

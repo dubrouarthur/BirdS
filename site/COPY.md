@@ -645,18 +645,19 @@ France. Le credo ouvre l’accueil ; la section « Installez Bird où vous voule
 
 ### Accueil — héros (FR)
 
-Surtitre (micro-label, sans pastille) : Bird S 4B · Sobre et efficace · Made in France · Souverain et durable
+Surtitre (micro-label, sans pastille) : Conçu en France · Bird S 4B
 
-# Rapprocher la puissance du besoin.
+# Léger. Installé *où vous voulez*.
 
-Des petits modèles pour de *vrais* usages.
+Rapprocher la puissance du besoin.
 
-Bird, c’est d’abord la légèreté. Et la liberté d’installer nos modèles où vous voulez.
-
-Chez vous ou dans le centre de votre choix, sur des sources d’énergie variées, au plus près d’une énergie propre. Conçu
-en France, Bird rédige vos mails, prépare vos présentations, lit vos documents et cherche sur le web pour vous.
+Bird, c’est d’abord la légèreté : des petits modèles pour de *vrais* usages, chez vous ou dans le centre de votre choix, sur des sources d’énergie variées.
 
 [Essayer Bird →]  ·  Où installer Bird →
+
+(Décembre 2026, passe UX : le message de marque devient le héros lui-même ; le paragraphe « Chez vous ou dans le centre
+de votre choix… » et le lien vers le webinaire ont quitté le héros, la section « Installez Bird où vous voulez » suit
+juste dessous.)
 
 (Les trois « preuves » sous les boutons ont quitté le héros en décembre 2026 : leurs chiffres restent dans la section
 Sobriété juste après.)
@@ -681,18 +682,18 @@ Parler de votre installation → (affiché seulement si `CONTACT_EMAIL` est rens
 
 ### Home — hero (EN)
 
-Eyebrow (micro-label, no pill): Bird S 4B · Frugal and efficient · Made in France · Sovereign and sustainable
+Eyebrow (micro-label, no pill): Designed in France · Bird S 4B
 
-# Bringing power closer to need.
+# Light. Installed *wherever you want*.
 
-Small models for *real* work.
+Bringing power closer to need.
 
-Bird is lightness, first. And the freedom to install our models wherever you want.
-
-On your premises or in the data centre of your choice, on varied energy sources, as close as possible to clean energy.
-Designed in France, Bird drafts your emails, builds your decks, reads your documents and searches the web for you.
+Bird is lightness, first: small models for *real* work, on your premises or in the data centre of your choice, on varied energy sources.
 
 [Try Bird →]  ·  Where to install Bird →
+
+(December 2026 UX pass: the brand message is the hero itself; the “On your premises…” paragraph and the webinar link
+left the hero, the “Install Bird wherever you want” section follows right below.)
 
 (The three proof points left the hero in December 2026: their figures stay in the Frugality section right after.)
 
@@ -719,13 +720,18 @@ Talk about your setup → (shown only when `CONTACT_EMAIL` is set)
 Ton : une mission ambitieuse, des étapes humbles et concrètes. Phrases courtes et déclaratives, voix calme, peu
 d’adjectifs, pas de liste de fonctions sur l’accueil. Fil rouge : « On change le monde, une étape à la fois. »
 Les règles éditoriales du README s’appliquent sans changement (chiffres autorisés seulement, « conçu en France »).
-Note : les piliers « Made in France » et « Souverain et durable » sont la signature de marque fournie par la direction ;
-dans le texte courant, on continue d’écrire « conçu en France » et « vos données sous votre contrôle ».
+Note : les piliers « Sobre et efficace · Conçu en France · Souverain et durable » sont la signature de marque fournie
+par la direction ; ils ferment le pied de page de chaque page (décembre 2026 : « Made in France » devient « Conçu en
+France », « Designed in France » en anglais, la règle de marque du projet). Dans le texte courant, on continue d’écrire
+« conçu en France » et « vos données sous votre contrôle ».
 
 Tone: an ambitious mission, humble and concrete steps. Short declarative sentences, a calm voice, few adjectives, no
 feature list on the home page. Backbone: “Changing the world, one step at a time.”
 
 ### Accueil — « Notre vision » (FR), avant « Nos objectifs »
+
+(Retirée de l’accueil le 2 décembre 2026, avec « Nos objectifs », « Nos engagements » et « Rapide » : l’accueil
+passe de 13 à 9 sections ; ces textes vivent sur Démarche, Sobriété et Recherche. Gardée ici pour mémoire.)
 
 ## La bonne puissance, au bon endroit.
 
@@ -741,6 +747,9 @@ La grille des six atouts (mails, Word, fichiers, web, pièges, bilingue) a quitt
 la galerie, les engagements et la page Sécurité.
 
 ### Home — “Our vision” (EN), before “Our goals”
+
+(Removed from the home page on 2 December 2026, with “Our goals”, “Our commitments” and “Fast”: the home page goes
+from 13 to 9 sections; these texts live on Approach, Frugality and Research. Kept here for reference.)
 
 ## The right power, in the right place.
 

@@ -96,7 +96,8 @@ def test_legal_pages_mark_themselves_current_and_pair_their_languages(lang):
         assert f'<link rel="alternate" hreflang="x-default" href="{URLS[LEGAL["fr"][kind]]}">' in html
         assert f'<html lang="{lang}">' in html and '<body class="p-legal">' in html
         nav = re.search(r'<nav class="nav".*?</nav>', html, re.S).group(0)
-        assert f'<a href="{twin}" hreflang="{other}"' in nav  # the menu's language link goes to the twin page
+        header = re.search(r'<header class="site-header">.*?</header>', html, re.S).group(0)
+        assert f'<a class="lang-link" href="{twin}" hreflang="{other}"' in header  # « EN » / « FR » goes to the twin
         assert 'aria-current="page"' not in nav  # a legal page is not one of the menu's pages
         # the theme button and the measured weight, like every page of the site
         assert 'class="theme-btn"' in html
