@@ -2712,6 +2712,8 @@ async function runTurn(turn, extra = {}) {
       messages: apiMessages(!!resend),
       ...convLangToSend(conv),
       conversation_id: conv.cid,
+      // the memo of repeated questions (docs/CACHES.md): a temporary chat is never kept, even as a sealed memo
+      temporary: !!pz.isTemp(conv),
       tz: browserTz(),
       thinking: !!turn.thinking,
       reflexion: normalizeChoice(turn.reflexion || state.reflexion),
@@ -3074,7 +3076,7 @@ function regenerate(at) {
   renderChat();
   scrollToEnd(true);
   announce(t(failed ? "cx.retry.note" : "toast.regenerated"));
-  runTurn(turn, againFor(turns[i - 1]));
+  runTurn(turn, { ...againFor(turns[i - 1]), fresh: true }); // « Régénérer »: a new generation, never a replay
 }
 
 /** What goes between the words written before Stop and the ones « Continuer » adds. */

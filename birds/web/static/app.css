@@ -2717,6 +2717,11 @@ details[open] > summary > .chev {
   margin-block: 8px 4px;
   font-size: 0.84rem;
 }
+.receipt-memo {
+  margin-block: 8px 0;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
 .meter-table {
   inline-size: 100%;
   margin-block-start: 8px;

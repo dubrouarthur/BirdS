@@ -58,6 +58,7 @@ class Policy:
         self.max_entries = max_entries
         self.clock, self.sleep = time.monotonic, time.sleep
         self.wall = time.time
+        self.l2 = None  # birds.harness.toolcache.L2: the level shared by every instance (BIRD_TOOL_CACHE), or None
 
     def wait_turn(self, host: str) -> None:
         interval = INTERVALS.get(host, DEFAULT_INTERVAL)
@@ -72,7 +73,10 @@ class Policy:
 
     @staticmethod
     def key(*parts) -> str:
-        return hashlib.sha256(json.dumps(parts, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+        key = hashlib.sha256(json.dumps(parts, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+        if POLICY.l2 is not None:  # what the key stands for, so the shared level knows its host (toolcache.describe)
+            POLICY.l2.note(key, parts)
+        return key
 
     def get(self, key: str, disk: str | None = None):
         now = self.wall()
@@ -80,25 +84,38 @@ class Policy:
             hit = self.cache.get(key)
             if hit and hit[0] > now:
                 self.cache.move_to_end(key)
+                if self.l2 is not None and (host := self.l2.host_of(key)):
+                    from birds.harness import toolcache
+
+                    toolcache.count("l2", host, "hit_l1")
                 return hit[1]
         if disk:
             f = Path(disk) / f"{key}.json"
             try:
                 rec = json.loads(f.read_text(encoding="utf-8"))
                 if rec["exp"] > now:
-                    self.put(key, rec["v"], rec["exp"] - now)
+                    self._keep(key, rec["v"], rec["exp"])
                     return rec["v"]
             except (OSError, ValueError, KeyError, TypeError):
                 pass
+        if self.l2 is not None and (shared := self.l2.get(key)) is not None:
+            self._keep(key, shared[0], shared[1])  # L1 until the same instant: never fresher than the source said
+            return shared[0]
         return None
 
-    def put(self, key: str, value, ttl: float, disk: str | None = None) -> None:
-        exp = self.wall() + ttl
+    def _keep(self, key: str, value, exp: float) -> None:
         with self.lock:
             self.cache[key] = (exp, value)
             self.cache.move_to_end(key)
             while len(self.cache) > self.max_entries:
                 self.cache.popitem(last=False)
+
+    def put(self, key: str, value, ttl: float, disk: str | None = None, *, shared: bool = True) -> None:
+        """``shared=False``: an answer that found nothing (or one only this instance may keep) stays out of L2."""
+        exp = self.wall() + ttl
+        self._keep(key, value, exp)
+        if self.l2 is not None:
+            self.l2.put(key, value, exp, shared)
         if disk:
             try:
                 Path(disk).mkdir(parents=True, exist_ok=True)
@@ -146,7 +163,8 @@ def get_json(ctx, url: str, *, xml: bool = False, cache_ttl: float = TTL_HIT, mi
         POLICY.wait_turn(host)
         data, size = guard.fetch_json(ctx.http, cfg, url, user_agent=ua, xml=xml)
     ctx.bytes_fetched += size
-    POLICY.put(key, data, TTL_MISS if miss(data) else cache_ttl, getattr(cfg, "geo_cache_dir", None))
+    missed = miss(data)
+    POLICY.put(key, data, TTL_MISS if missed else cache_ttl, getattr(cfg, "geo_cache_dir", None), shared=not missed)
     return data
 
 

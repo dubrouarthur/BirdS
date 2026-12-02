@@ -30,6 +30,7 @@ from datetime import UTC, date, datetime, timedelta
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from birds.harness import toolcache
 from birds.harness.guard import ToolError
 
 from . import calendar as cal
@@ -380,6 +381,11 @@ def get_brief(args: dict, ctx) -> str:
         now = now.replace(tzinfo=UTC)
     tomorrow = args.get("day") == "tomorrow"
     query, via, why = resolve_place(args, ctx, lang)
+    with toolcache.private(via == "position"):  # a place found from the person's position: nothing of it is shared
+        return _brief(args, ctx, lang, now, tomorrow, query, via, why)
+
+
+def _brief(args: dict, ctx, lang: str, now: datetime, tomorrow: bool, query: str, via: str, why: str) -> str:
     place: dict = {"name": "", "region": "", "cc": "", "via": via}
     zone_name = "Europe/Paris"
     weather, sun = {"ok": False, "why": why or "no_place"}, {"ok": False, "why": why or "no_place"}

@@ -152,7 +152,7 @@ def get(ctx, u: str, *, ttl: float | None = None, text: bool = False, accept: st
             raise ToolError("the service returned invalid JSON") from e
     if store and not _no_store(hdrs):
         empty = data in (None, "", [], {})
-        geo.POLICY.put(key, data, miss_ttl if empty else (ttl or HOSTS[host][1]), disk)
+        geo.POLICY.put(key, data, miss_ttl if empty else (ttl or HOSTS[host][1]), disk, shared=not empty)
     return data
 
 

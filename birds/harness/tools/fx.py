@@ -8,11 +8,11 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 
-from birds.harness import geo, intents
+from birds.harness import geo, intents, toolcache
 from birds.harness.guard import Blocked, ToolError
 
 ECB_PAGE = "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"
-TTL = 6 * 3600
+TTL = 6 * 3600  # the former fixed life; the rates are now kept until the ECB's next publication (toolcache.fx_ttl)
 
 
 def parse_ecb(xml_text: str) -> tuple[str, dict[str, float]]:
@@ -50,7 +50,7 @@ def convert_currency(args: dict, ctx) -> str:
     amount = 1.0 if amount in (None, "") else float(amount)
     if not (0 < amount < 1e13):
         raise ToolError("amount must be a positive number")
-    xml_text = geo.get_json(ctx, ctx.config.fx_url, xml=True, cache_ttl=TTL, count=False)
+    xml_text = geo.get_json(ctx, ctx.config.fx_url, xml=True, cache_ttl=toolcache.fx_ttl(), count=False)
     date, rates = parse_ecb(xml_text)
     for code in (a, b):
         if code not in rates:
