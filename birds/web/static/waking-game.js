@@ -161,6 +161,12 @@ function palette(el) {
   };
 }
 
+/**
+ * The CO₂ label's size in world units: 8 px on screen at the scene's heights (92, 112 and 124 px: the world drawn at
+ * 0.61 to 0.83), never larger than its cloud (13.5 units).
+ */
+export const co2Px = (scale) => Math.min(13.5, Math.max(8.5, 8 / scale));
+
 /** A leaf in thin line, like the site's drawings: an outline, a faint fill, its midrib. */
 function leafAt(ctx, c, x, y, turn) {
   ctx.save();
@@ -252,7 +258,7 @@ function draw(ctx, g, c, scale, dpr, fx = { dx: 0, alpha: 1 }, label = "") {
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = c.muted;
-      ctx.font = `600 ${Math.max(7.5, 6.5 / scale).toFixed(2)}px ${c.font}`;
+      ctx.font = `600 ${co2Px(scale).toFixed(2)}px ${c.font}`;
       ctx.textAlign = "center";
       ctx.fillText("CO₂", thing.x + 23.5, y + 15);
     } else {

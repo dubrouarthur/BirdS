@@ -292,3 +292,11 @@ test("« Masquer le jeu »: shown by default, hidden for good once chosen, « Jo
   assert.equal(WAKING_STRINGS.en["wake.game.hide"], "Hide the game");
   assert.equal(WAKING_STRINGS.fr["wake.game.show"], "Jouer en attendant");
 });
+
+test("the CO₂ label stays readable (8 px on screen) at every scene height, and inside its cloud", () => {
+  for (const h of [92, 112, 124]) {
+    const scale = h / G.H;
+    assert.ok(G.co2Px(scale) * scale >= 7.99, `${h} px: ${(G.co2Px(scale) * scale).toFixed(2)} px on screen`);
+    assert.ok(G.co2Px(scale) <= 13.5, `${h} px: fits its cloud`);
+  }
+});
