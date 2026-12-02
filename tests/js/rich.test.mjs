@@ -533,3 +533,48 @@ test("a citation badge never ends a line alone: no-break space before it, word j
   const pending = md("Il pleut [1] ; demain aussi.", { final: false, citesPending: true });
   assert.match(pending, /pleut <sup class="cite cite-pending">1<\/sup>⁠/);
 });
+
+test("code languages: Rust, Go, Java, C, C++, C#, PHP, Ruby, Kotlin, Swift, R, Dockerfile get a name and an extension", () => {
+  const want = {
+    rust: ["Rust", "rs"], rs: ["Rust", "rs"], go: ["Go", "go"], golang: ["Go", "go"], java: ["Java", "java"],
+    c: ["C", "c"], h: ["C", "c"], cpp: ["C++", "cpp"], "c++": ["C++", "cpp"], cc: ["C++", "cpp"],
+    csharp: ["C#", "cs"], cs: ["C#", "cs"], "c#": ["C#", "cs"], php: ["PHP", "php"], ruby: ["Ruby", "rb"],
+    rb: ["Ruby", "rb"], kotlin: ["Kotlin", "kt"], kt: ["Kotlin", "kt"], swift: ["Swift", "swift"], r: ["R", "r"],
+    dockerfile: ["Dockerfile", "dockerfile"], docker: ["Dockerfile", "dockerfile"],
+  };
+  for (const [name, [label, ext]] of Object.entries(want)) {
+    const info = langInfo(name);
+    assert.equal(info.label, label, name);
+    assert.equal(info.ext, ext, name);
+    assert.ok(info.key, name);
+  }
+});
+
+test("code languages: the C family is highlighted (keywords, strings, comments, numbers), a Rust lifetime is not a string", () => {
+  const rust = highlight('fn main() {\n    let x: i32 = 42; // la réponse\n    println!("{}", x);\n}\nfn f<\'a>(s: &\'a str) -> char { \'c\' }', "rust");
+  assert.match(rust[0], /<span class="tk-kw">fn<\/span> <span class="tk-fn">main<\/span>/);
+  assert.match(rust[1], /<span class="tk-num">42<\/span>; <span class="tk-com">\/\/ la réponse<\/span>/);
+  assert.match(rust[2], /<span class="tk-fn">println!<\/span>\(<span class="tk-str">&quot;\{\}&quot;<\/span>/);
+  assert.match(rust[4], /<span class="tk-var">&#39;a<\/span>/);
+  assert.match(rust[4], /<span class="tk-str">&#39;c&#39;<\/span>/);
+  const go = highlight("package main\nfunc add(a int) int { return a + `raw` }", "go");
+  assert.match(go.join("\n"), /<span class="tk-kw">func<\/span> <span class="tk-fn">add<\/span>/);
+  assert.match(go.join("\n"), /<span class="tk-str">`raw`<\/span>/);
+  const c = highlight('#include <stdio.h>\nint main(void) { return 0; } /* fin */', "c");
+  assert.match(c[0], /<span class="tk-kw">#include<\/span>/);
+  assert.match(c[1], /<span class="tk-com">\/\* fin \*\/<\/span>/);
+  const php = highlight("$nom = 'Bird'; # note", "php").join("");
+  assert.match(php, /<span class="tk-var">\$nom<\/span>/);
+  assert.match(php, /<span class="tk-com"># note<\/span>/);
+  const docker = highlight("FROM python:3.12 AS base\nRUN pip install -r req.txt", "dockerfile");
+  assert.match(docker[0], /<span class="tk-kw">FROM<\/span>/);
+  assert.match(docker[1], /<span class="tk-kw">RUN<\/span>/);
+  for (const key of ["java", "cpp", "csharp", "ruby", "kotlin", "swift", "r"])
+    assert.ok(highlight("x = 1", key).join("").includes("tk-num"), key);
+});
+
+test("code languages: a « c# » fence is a code block, its download a .cs file", () => {
+  const html = renderMarkdown("```c#\nvar x = 1;\nConsole.WriteLine(x);\nreturn;\n```", { rich: true, final: true });
+  assert.match(html, /data-lang="csharp"/);
+  assert.match(html, /data-file="bird-csharp\.cs"/);
+});

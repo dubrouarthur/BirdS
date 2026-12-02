@@ -273,7 +273,7 @@ function inline(raw, ctx, mode = {}) {
 
 // ------------------------------------------------------------------ block grammar
 
-const RE_FENCE = /^\s{0,3}(```|~~~)\s*([\w+-]*)\s*$/;
+const RE_FENCE = /^\s{0,3}(```|~~~)\s*([\w+#-]*)\s*$/;
 const RE_HEADING = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
 const RE_HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const RE_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
@@ -808,7 +808,9 @@ function codeBlock(code, name, closed, ctx) {
       file ||
       (info.key === "excel"
         ? "formule.txt"
-        : `bird-${info.key || "code"}.${info.ext}`);
+        : info.key === "dockerfile"
+          ? "Dockerfile"
+          : `bird-${info.key || "code"}.${info.ext}`);
     const dl = escapeHtml(L.downloadLabel.replace("{file}", fname));
     tools.push(
       `<button type="button" class="code-btn" data-code-download data-file="${escapeHtml(fname)}" data-mime="${info.mime}" aria-label="${dl}" title="${dl}"${off}>${ICON.download}<span class="code-btn-t">${escapeHtml(L.download)}</span></button>`,

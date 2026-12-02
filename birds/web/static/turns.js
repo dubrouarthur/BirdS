@@ -1286,14 +1286,15 @@ function renderActions(turn, isLast) {
       { "data-act": "copy" },
     ),
     speakButton(turn), // « Lire à voix haute »: an on-device voice only, else no button (personal.js)
-    isLast &&
-      !busyNow() &&
+    // every answer can be drawn again (a new version from there, the pager keeps the others); an earlier answer does
+    // not read the busy state, so a send redraws only the last turn: the CSS hides its button while one is written
+    (!isLast || !busyNow()) &&
       button(
         "btn-quiet btn-icon btn-small",
         "retry",
         t("act.regenerate"),
         () => handlers.onRegenerate(turn),
-        { "data-act": "regenerate" },
+        { "data-act": "regenerate", ...(isLast ? {} : { "data-idle-only": "" }) },
       ),
     h("span", { class: "actions-sep", "aria-hidden": "true" }),
     button(

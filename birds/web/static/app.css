@@ -4270,6 +4270,48 @@ button.att-card {
 .drop-hint {
   display: none;
 }
+/* files dragged over the conversation (not the composer): the whole window takes them */
+.page-drop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: none;
+  padding: 16px;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+body.is-page-drop .page-drop {
+  display: flex;
+}
+.page-drop-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 2px dashed var(--accent);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--accent-soft) 85%, transparent);
+  color: var(--accent-strong);
+  font-size: 1.125rem;
+  font-weight: 600;
+  text-align: center;
+}
+.page-drop-box .icon {
+  inline-size: 32px;
+  block-size: 32px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body.is-page-drop .page-drop {
+    animation: page-drop-in 120ms ease-out;
+  }
+}
+@keyframes page-drop-in {
+  from {
+    opacity: 0;
+  }
+}
 .composer.is-drop {
   border-color: var(--accent);
   border-style: dashed;
@@ -11557,5 +11599,36 @@ body:has(#dock:not([hidden])) .toasts {
 @media (max-width: 640px) and (max-height: 799px) {
   .starter-desc {
     display: none;
+  }
+}
+
+/* the bar over a table in an answer (modules.js tableBar): copy, CSV, Excel, like a code block's head */
+.tbl-head {
+  position: sticky; /* inside the scrolling wrap: stays in view while a wide table scrolls sideways */
+  inset-inline-start: 0;
+  border: 0;
+  border-block-end: 1px solid var(--line);
+  border-radius: 0;
+}
+.tbl-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.tbl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tbl-btn .icon {
+  inline-size: 15px;
+  block-size: 15px;
+}
+@media (max-width: 560px) {
+  .tbl-btn .code-btn-t {
+    position: static; /* « CSV » and « Excel » tell the two downloads apart: kept on a phone */
+    inline-size: auto;
+    block-size: auto;
+    clip-path: none;
   }
 }

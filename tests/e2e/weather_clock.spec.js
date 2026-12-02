@@ -95,11 +95,11 @@ const CONFIGS = [
       await page.click(narrow ? "#btn-new-top" : "#btn-new").catch(() => {});
       await page.waitForTimeout(150);
       await page.fill("#composer-input", text);
-      await page.press("#composer-input", "Enter");
+      await page.press("#composer-input", "Control+Enter");
       await page.waitForTimeout(1200);
       if (!(await page.locator(".turn-user").count())) {
         await page.fill("#composer-input", text);
-        await page.press("#composer-input", "Enter");
+        await page.press("#composer-input", "Control+Enter");
         await page.waitForTimeout(1200);
       }
       await page.waitForSelector("#btn-send:not([hidden])", { timeout: 60000 });

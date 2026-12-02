@@ -119,7 +119,7 @@ async function send(page, text) {
   const before = await page.locator(".turn-user").count();
   for (let attempt = 0; attempt < 2; attempt++) {
     await page.fill("#composer-input", text);
-    await page.press("#composer-input", "Enter");
+    await page.press("#composer-input", "Control+Enter");
     await page.waitForTimeout(1000);
     if ((await page.locator(".turn-user").count()) > before) break;
   }

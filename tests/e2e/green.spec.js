@@ -24,7 +24,7 @@ async function send(p, text) {
   const before = await p.locator(".turn-user").count();
   for (let i = 0; i < 3; i++) {
     await p.fill("#composer-input", text);
-    await p.press("#composer-input", "Enter");
+    await p.press("#composer-input", "Control+Enter");
     await p.waitForTimeout(1200);
     if ((await p.locator(".turn-user").count()) > before) break;
   }

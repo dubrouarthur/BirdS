@@ -81,7 +81,7 @@ async function ask(page, play, text) {
   await page.evaluate((p) => (window.__play = p), play);
   const before = await page.locator(".turn-user").count();
   await page.fill("#composer-input", text);
-  await page.press("#composer-input", "Enter");
+  await page.press("#composer-input", "Control+Enter");
   // the question shows once the conversation's modules are here (app.js engine(): just after the first screen)
   await page.waitForFunction((n) => document.querySelectorAll(".turn-user").length > n, before, { timeout: 15000 });
 }

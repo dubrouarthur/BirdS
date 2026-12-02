@@ -1557,6 +1557,8 @@ function editable(
       } else if (e.key === "Enter" && (!multiline || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         finish(true);
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.stopPropagation(); // « / », « ? » are text here, never the page's shortcuts
       }
     };
     el.addEventListener("blur", onBlur);

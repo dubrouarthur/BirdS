@@ -48,7 +48,7 @@ async function run(name, options, scheme) {
   await page.locator("#welcome-start").click({ timeout: 8000 }).catch(() => {});
   const tag = `${name}-${scheme}`;
   await page.fill("#composer-input", "Fais une présentation : galerie des mises en page");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Enter");
   let midway = 0;
   if (name === "phone") {
     // a phone: the full-screen sheet never covers the answer by itself; a toast opens it (docs/UX.md, lot 2)
@@ -192,7 +192,7 @@ async function run(name, options, scheme) {
   const tableSlide = page.locator('#canvas .cv-slide[data-layout="table"]');
   check((await tableSlide.count()) === 1, "the table slide is there");
   await page.fill("#composer-input", "Voici les chiffres du graphique : Pilote 40 %, Déploiement 60 %");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Enter");
   await idle(page);
   await page.waitForTimeout(400);
   const pie = page.locator('#canvas .cv-slide[data-layout="chart"]').filter({ hasText: "Tableau" });

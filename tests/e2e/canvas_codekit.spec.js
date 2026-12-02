@@ -102,7 +102,7 @@ async function run(name, options, scheme) {
       .click({ timeout: 8000 })
       .catch(() => {});
     await page.fill("#composer-input", ask);
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Control+Enter");
     await idle(page);
     // a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it
     if (phone && !(await page.locator("#canvas:not([hidden])").count()))

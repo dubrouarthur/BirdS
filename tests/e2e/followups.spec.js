@@ -74,7 +74,7 @@ async function send(page, text) {
   for (let attempt = 0; attempt < 2; attempt++) {
     // the first keystrokes can land while the welcome screen is still settling: send again once if nothing started
     await page.fill("#composer-input", text);
-    await page.press("#composer-input", "Enter");
+    await page.press("#composer-input", "Control+Enter");
     await page.waitForTimeout(1200);
     if ((await page.locator(".turn-user").count()) > before) break;
   }

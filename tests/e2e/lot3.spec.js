@@ -74,7 +74,7 @@ async function fresh(browser, opts = {}) {
 
 async function ask(page, text) {
   await page.fill("#composer-input", text);
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Enter");
   await page.waitForFunction(
     () =>
       !document.querySelector(".turn-bird .live") &&

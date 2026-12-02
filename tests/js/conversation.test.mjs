@@ -142,3 +142,23 @@ test("conversation language: a provisional choice (« ok ») is kept and sent ba
   assert.deepEqual(C.convLangToSend(conv), { conv_lang: "fr", conv_lang_src: "text" });
   assert.equal(C.keepConvLang({}, "fr"), true); // an event from an older server: a decision read in the text
 });
+
+test("title: editing the first question keeps a title the user typed, an automatic one follows the question", () => {
+  const first = u("Cite trois fleuves de France.");
+  // a rename (userTitled), whatever the title
+  assert.equal(C.userTitled({ title: "Mes fleuves", titled: true, userTitled: true }, first), true);
+  // the title Bird proposed: replaced by the new question, then proposed again
+  assert.equal(C.userTitled({ title: "Fleuves de France", titled: true, proposed: "Fleuves de France" }, first), false);
+  // the start of the question (no proposal yet)
+  assert.equal(C.userTitled({ title: C.autoTitle(first.content) }, first), false);
+  // saved before the flag existed: in doubt the user's words are kept, the start of the question is not
+  assert.equal(C.userTitled({ title: "Mes fleuves", titled: true }, first), true);
+  assert.equal(C.userTitled({ title: C.autoTitle(first.content), titled: true }, first), false);
+  assert.equal(C.userTitled(null, first), false);
+});
+
+test("title: the start of a question, cut on a word", () => {
+  assert.equal(C.autoTitle("  Cite   trois fleuves "), "Cite trois fleuves");
+  const long = C.autoTitle("En trois phrases, qu'est-ce que la Bretagne a vécu au Moyen Âge et après ?");
+  assert.ok(long.endsWith("…") && long.length <= 53, long);
+});

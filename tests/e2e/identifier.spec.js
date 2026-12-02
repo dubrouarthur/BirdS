@@ -75,7 +75,7 @@ async function open(browser, width, scheme, lang) {
 
 async function ask(page, text) {
   await page.fill("#composer-input", text);
-  await page.press("#composer-input", "Enter");
+  await page.press("#composer-input", "Control+Enter");
   await page.waitForSelector("#btn-send:not([hidden])", { timeout: 30000 });
   await page.waitForTimeout(400);
 }

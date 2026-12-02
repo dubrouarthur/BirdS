@@ -1,0 +1,194 @@
+[
+ {
+  "id": "slide_ask",
+  "seconds": 2.411,
+  "why": "",
+  "after": [
+   "Intègre des images spécifiques",
+   "Structure la diapo visuellement"
+  ],
+  "before": [
+   "Intègre des images spécifiques",
+   "Structure la diapo visuellement"
+  ],
+  "new_drops": [],
+  "ok_after": true,
+  "ok_before": true
+ },
+ {
+  "id": "format_ask",
+  "seconds": 2.181,
+  "why": "",
+  "after": [
+   "Fais le mail de présentation",
+   "Fais la note de présentation",
+   "Fais le tableau de présentation"
+  ],
+  "before": [
+   "Fais le mail de présentation",
+   "Fais la note de présentation",
+   "Fais le tableau de présentation"
+  ],
+  "new_drops": [],
+  "ok_after": true,
+  "ok_before": true
+ },
+ {
+  "id": "length_ask",
+  "seconds": 1.831,
+  "why": "",
+  "after": [
+   "Fais la version détaillée"
+  ],
+  "before": [
+   "Fais la version détaillée"
+  ],
+  "new_drops": [],
+  "ok_after": true,
+  "ok_before": true
+ },
+ {
+  "id": "hello",
+  "seconds": 0.294,
+  "why": "",
+  "after": [],
+  "before": [],
+  "new_drops": [],
+  "ok_after": true,
+  "ok_before": true
+ },
+ {
+  "id": "thanks",
+  "seconds": 0.25,
+  "why": "",
+  "after": [],
+  "before": [],
+  "new_drops": [],
+  "ok_after": true,
+  "ok_before": true
+ },
+ {
+  "id": "info_needed",
+  "seconds": 0.895,
+  "why": "",
+  "after": [
+   "Draft the email with blanks"
+  ],
+  "before": [
+   "Draft the email with blanks"
+  ],
+  "new_drops": [],
+  "ok_after": true,
+  "ok_before": true
+ },
+ {
+  "id": "mail_done",
+  "seconds": 2.503,
+  "why": "",
+  "after": [
+   "Rends le ton plus ferme",
+   "Ajoute les pénalités de retard",
+   "Traduis-le en anglais"
+  ],
+  "before": [
+   "Rends le ton plus ferme",
+   "Ajoute les pénalités de retard",
+   "Traduis-le en anglais"
+  ],
+  "new_drops": [],
+  "ok_after": true,
+  "ok_before": true
+ },
+ {
+  "id": "offsite_en",
+  "seconds": 1.197,
+  "why": "",
+  "after": [
+   "Draft a sample invitation",
+   "Estimate a budget"
+  ],
+  "before": [
+   "Draft a sample invitation",
+   "Estimate a budget"
+  ],
+  "new_drops": [],
+  "ok_after": true,
+  "ok_before": true
+ },
+ {
+  "id": "facts_asked",
+  "seconds": 0.244,
+  "why": "",
+  "after": [],
+  "before": [],
+  "new_drops": [],
+  "ok_after": true,
+  "ok_before": true
+ },
+ {
+  "id": "map_museum",
+  "seconds": 1.694,
+  "why": "",
+  "after": [
+   "Trouve des cafés près du musée",
+   "Donne les horaires d'ouverture"
+  ],
+  "before": [
+   "Trouve des cafés près du musée",
+   "Donne les horaires d'ouverture"
+  ],
+  "new_drops": [],
+  "ok_after": true,
+  "ok_before": true
+ },
+ {
+  "id": "weather_city",
+  "seconds": 1.33,
+  "why": "",
+  "after": [
+   "Donne la météo de dimanche à Toulouse",
+   "Compare avec Bordeaux demain"
+  ],
+  "before": [
+   "Donne la météo de dimanche à Toulouse",
+   "Compare avec Bordeaux demain"
+  ],
+  "new_drops": [],
+  "ok_after": true,
+  "ok_before": true
+ },
+ {
+  "id": "sales_trend",
+  "seconds": 1.15,
+  "why": "",
+  "after": [
+   "Fais un graphique de ces ventes"
+  ],
+  "before": [
+   "Fais un graphique de ces ventes"
+  ],
+  "new_drops": [],
+  "ok_after": true,
+  "ok_before": true
+ },
+ {
+  "id": "code_asked",
+  "seconds": 1.736,
+  "why": "",
+  "after": [
+   "Change le tableau en 5 lignes"
+  ],
+  "before": [
+   "Change le tableau en 5 lignes",
+   "Ajoute un commentaire expliquant le tri"
+  ],
+  "new_drops": [
+   [
+    "Ajoute un commentaire expliquant le tri",
+    "asked"
+   ]
+  ],
+  "ok_after": true,
+  "ok_before": false
+ }
+]

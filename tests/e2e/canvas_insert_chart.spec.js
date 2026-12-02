@@ -16,7 +16,7 @@ function check(cond, what) {
 }
 async function say(page, text) {
   await page.fill("#composer-input", text);
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Enter");
   await page.waitForFunction(() => !document.querySelector('.turn-bird[aria-busy="true"]'), null, { timeout: 60000 });
   await page.waitForSelector("#btn-send:not([hidden])", { timeout: 60000 });
 }

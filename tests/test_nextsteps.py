@@ -254,6 +254,43 @@ def test_prompt_reads_only_the_request_and_the_answer_and_lists_what_is_on():
 # ---------------------------------------------------------------- the call
 
 
+def test_a_label_cut_on_a_straight_quote_is_dropped():
+    """Live, 02/12: « Change le type de la clé 'date » reached the screen. A quote that opens a word and never closes
+    is a cut label; an apostrophe inside a word, or a quote that closes, is not."""
+    for label in ("Change le type de la clé 'date", 'Renomme le champ "date', "Mets 'Total en gras"):
+        assert N.cut_label(label), label
+    for label in ("Explique l'algorithme", "Ajoute l'équipe", 'Mets le mot "devis" en gras', "Renomme 'date' en 'jour' partout",
+                  "Sort by the clients' names"):
+        assert not N.cut_label(label), label
+
+
+def test_a_step_that_asks_again_for_what_the_request_had_is_dropped():
+    """Live, 02/12: under « … avec un commentaire, et un tableau markdown de 3 lignes d'exemple » the chips were
+    « Ajoute un commentaire explicatif » and « Ajoute un tableau d'exemple », both already done. An « add » step whose
+    words (verb, articles, vague qualifiers and the place it goes left out) are all in the request or the answer's
+    headings is dropped (« asked »); a step that adds something new, or works on what is there, stays."""
+    req = ("Écris une fonction JavaScript qui trie des réservations par date, avec un commentaire, et un tableau "
+           "markdown de 3 lignes d'exemple")
+    items, dropped = N.validate(obj(
+        ("Ajoute un commentaire explicatif", "Ajoute un commentaire explicatif à la fonction."),
+        ("Ajoute un tableau d'exemple", "Ajoute un tableau d'exemple de réservations."),
+        ("Ajoute une gestion des erreurs", "Ajoute une gestion des erreurs à la fonction de tri."),
+    ), request=req)  # fmt: skip
+    assert [x["label"] for x in items] == ["Ajoute une gestion des erreurs"]
+    assert dropped == [("Ajoute un commentaire explicatif", "asked"), ("Ajoute un tableau d'exemple", "asked")]
+    # the place a step puts things is not its subject; the prompt repeats the subject to stand alone, the label rules
+    deck = "Fais une présentation de 4 diapositives sur le télétravail dans les PME"
+    keep = obj(("Ajoute une diapositive sur les outils numériques",
+                "Ajoute une diapositive sur les outils numériques à la présentation « Le télétravail dans les PME »."),
+               ("Détaille le télétravail", "Détaille le télétravail dans les PME."))  # fmt: skip
+    assert len(N.validate(keep, request=deck)[0]) == 2
+    # a heading of the answer counts as done
+    assert N.already_asked("Ajoute une section sur les risques", "", "Rédige une note", "## Contexte\n## Risques\n")
+    assert not N.already_asked("Ajoute une section sur les risques", "", "Rédige une note", "## Contexte\n")
+    # no request (an old caller): nothing dropped for this reason
+    assert not N.already_asked("Ajoute un commentaire", "Ajoute un commentaire.", "")
+
+
 def test_generate_one_structured_call_never_raises():
     llm = Probeable([], nexts=json.dumps(obj(("Ajoute des images", "Ajoute des images à la diapositive."))))
     got = N.generate(llm, Tok(), "fais une diapo", SLIDE_Q, lang="fr")

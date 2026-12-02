@@ -145,6 +145,24 @@ export function cleanTitle(raw, fallback = "") {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** The start of a question as a provisional title (52 characters at most, cut on a word). */
+export function autoTitle(text) {
+  const clean = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (clean.length <= 52) return clean;
+  const cut = clean.slice(0, 52);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 24))}…`;
+}
+
+/** Whether the conversation's title was typed by the user (a rename), so editing the first question keeps it.
+ * `first` is the first question as it was. A title saved before `userTitled` existed counts as typed unless it is
+ * the start of that question or the title Bird proposed: in doubt, the user's words are kept. */
+export function userTitled(conv, first) {
+  if (!conv || conv.userTitled) return !!conv;
+  if (!conv.titled || !conv.title) return false;
+  if (conv.proposed) return conv.title !== conv.proposed;
+  return conv.title !== autoTitle(first?.content || "");
+}
+
 // ------------------------------------------------------------------ documents in context
 
 /** The conversation's documents split as the composer shows them: to send with the next message, already in context

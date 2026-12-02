@@ -643,6 +643,13 @@ NEXTSTEPS_CASES = [
     ("sales_trend", "fr", "nos ventes : T1 80, T2 95, T3 90. Quelle tendance ?",
      "Les ventes montent de T1 à T2 (+18,8 %) puis reculent légèrement au T3 (-5,3 %).",
      {"not": r"(?i)en supposant|hypoth[èe]se|si les ventes (?:baissent|montent)|\d+ ?% de (?:baisse|hausse)"}),
+    # the conversation pass of 02/12: a step that asks again for what the request had, a label cut on a quote
+    ("code_asked", "fr", "écris une fonction JavaScript qui trie des réservations par date, avec un commentaire, et "
+     "un tableau markdown de 3 lignes d'exemple",
+     "```js\n// Trie les réservations par date croissante\nfunction trierParDate(liste) {\n  return [...liste].sort("
+     "(a, b) => new Date(a.date) - new Date(b.date));\n}\n```\n\n| id | nom | date |\n|---|---|---|\n"
+     "| 1 | Durand | 2026-03-02 |\n| 2 | Martin | 2026-01-15 |\n| 3 | Petit | 2026-02-20 |",
+     {"not": r"(?i)^ajoute (?:un |des )?(?:commentaires?|tableau d'exemples?)\b|(?:^|\s)['\"]\w+$"}),
 ]  # fmt: skip
 
 
