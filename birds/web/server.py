@@ -232,7 +232,16 @@ class HintsIn(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
     theme_deck: Literal["corporate", "forest", "warm", "night"] | None = None
-    candidate: str | None = Field(default=None, max_length=60, pattern=r"^[a-z_]+(?:\.[a-z_]+)*=[a-z0-9_-]+$")
+    candidate: str | None = Field(default=None, max_length=60)
+
+    @field_validator("candidate", mode="before")
+    @classmethod
+    def _known_candidate(cls, v):
+        """One of ``personal.CANDIDATES`` (a habit « voice.length=short » or a discovery « discover.voice »), else
+        dropped: a stale or unknown key from an older page never fails the turn (it used to answer 422)."""
+        from birds.harness.personal import candidate
+
+        return candidate(v) or None
 
 
 PersonalIn.model_rebuild()
@@ -1702,7 +1711,8 @@ def create_app(
         # tone, « Pas cette fois » (nopers) nothing, the notes and the recall only on the hosted model, signed in
         g = personal_mod.gate(body.personal.model_dump() if body.personal else None, perso_on=personalize_on(someone),
                               temporary=body.temp or body.temporary is True, nopers=body.nopers, mode=mode,
-                              signed_in=someone is not None and accounts.enabled)  # fmt: skip
+                              signed_in=someone is not None and accounts.enabled,
+                              studio=studio_in is not None)  # fmt: skip
         personal_in, pref_candidate = g["personal"], g["candidate"]
         remember_of = getattr(app.state, "workspace_remember", None)
         if remember_of is not None and g["notes"]:

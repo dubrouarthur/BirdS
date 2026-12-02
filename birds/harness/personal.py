@@ -306,12 +306,14 @@ def candidate(key: object) -> str:
 
 
 def gate(personal_in: dict | None, *, perso_on: bool, temporary: bool, nopers: bool, mode: str,
-         signed_in: bool) -> dict:  # fmt: skip
+         signed_in: bool, studio: bool = False) -> dict:  # fmt: skip
     """What one chat turn may use (the server's rule, replayed as is by scripts/personalization_eval.py):
     {"personal": the request's block input, "candidate": a proposal key or "", "notes": read the account's notes?,
     "recall": bind the person's recall?}. « Pas cette fois » (nopers): nothing at all. BIRD_PERSONALIZE off for this
     person: no tone, no default, no candidate, no recall (the free instructions stay, as before). A temporary chat:
-    the declared tone only. The notes and the recall: the hosted model and a signed-in person only."""
+    the declared tone only. The notes and the recall: the hosted model and a signed-in person only. Never the recall
+    in a Studio agent's turn: its instructions, skills and tools are its author's, who must not reach the person's
+    past through them."""
     if nopers:
         return {"personal": None, "candidate": "", "notes": False, "recall": False}
     p = dict(personal_in) if isinstance(personal_in, dict) else None
@@ -324,4 +326,4 @@ def gate(personal_in: dict | None, *, perso_on: bool, temporary: bool, nopers: b
             p["hints"] = {k: v for k, v in hints.items() if k != "candidate"}
             candidate_key = candidate(hints.get("candidate"))
     hosted = mode == "server" and signed_in and not temporary
-    return {"personal": p, "candidate": candidate_key, "notes": hosted, "recall": hosted and perso_on}
+    return {"personal": p, "candidate": candidate_key, "notes": hosted, "recall": hosted and perso_on and not studio}

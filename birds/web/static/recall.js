@@ -55,7 +55,7 @@ export function renderRecall(w) {
   const hits = w.hits.filter((x) => x && typeof x === "object").slice(0, 8);
   const q = String(w.query || "").slice(0, 120);
   const n = hits.length;
-  const lead = n ? (n === 1 ? t("pz.rc.found.one", { q }) : t("pz.rc.found", { n, q })) : t("pz.rc.none", { q });
+  const lead = n ? (n === 1 ? t("pz.rc.found.one", { q }) : t("pz.rc.found", { n, q })) : w.sync_off ? t("pz.rc.off") : t("pz.rc.none", { q });
   return h(
     "section",
     { class: "card rc-card", "data-widget": "recall", "aria-label": t(w.mode === "open" ? "pz.rc.title.open" : "pz.rc.title.search") },

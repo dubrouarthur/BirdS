@@ -44,7 +44,8 @@ erasable in one tap. English summary at the end.*
 ## Rappel personnel (« une partie de la personnalisation peut servir de cache »)
 
 Quatre entrées du catalogue, offertes au routeur **seulement** quand le tour porte le rappel de la personne
-(BIRD_PERSONALIZE actif pour elle, synchronisation choisie, modèle hébergé, jamais en temporaire ni « Pas cette fois ») :
+(BIRD_PERSONALIZE actif pour elle, synchronisation choisie, modèle hébergé, jamais en temporaire, ni « Pas cette
+fois », ni dans le tour d'un agent Studio, dont les consignes et les outils sont ceux de son auteur) :
 
 | Module | Pour | Carte |
 |---|---|---|
@@ -57,6 +58,10 @@ Quatre entrées du catalogue, offertes au routeur **seulement** quand le tour po
   en mémoire, puis les oublie. Pas d'index en clair, pas de cache entre requêtes.
 - **Limites P0** : les 60 conversations les plus récentes (plus 10 plus anciennes dont le titre correspond), 8 Mo de
   JSON, 4 s ; au-delà, la carte dit « n conversations parcourues sur N ». BM25 sur mots repliés (accents, casse).
+- **Synchronisation coupée** (mémoire seule) : la carte et la réponse disent que la synchronisation est désactivée et
+  où l'activer, jamais « rien trouvé dans 0 conversation ».
+- **Oubli** : les cartes du rappel lui-même (`recall`, `memory_notes`) ne sont jamais réindexées ; un repère oublié ne
+  revient pas par une vieille carte « Ce que Bird retient ». Les conversations restent (le texte de la réponse aussi).
 - **Injection** : ces résultats sont des données (`guard.EXTERNAL_TOOLS` : note de donnée non fiable, détection
   d'injection) ; une consigne écrite dans un vieil échange n'est jamais suivie.
 - **Le modèle décide** : routeur seul 0,931 sur les 58 cas FR/EN (`router_eval.py --recall`, précision 1,000, aucun

@@ -26,6 +26,12 @@ MONTHS = {"fr": "janv. févr. mars avr. mai juin juil. août sept. oct. nov. dé
           "en": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()}  # fmt: skip
 KIND_WORDS = {"fr": {"conversation": "échange", "deliverable": "livrable", "result": "carte", "note": "repère"},
               "en": {"conversation": "exchange", "deliverable": "deliverable", "result": "card", "note": "note"}}  # fmt: skip
+SYNC_OFF = {
+    "fr": "La synchronisation des conversations de la personne est désactivée : il n'y a rien à chercher. Dis-le en une "
+          "phrase et indique qu'elle peut l'activer dans Réglages › Synchronisation ; n'invente aucun échange passé.",
+    "en": "The user's conversation sync is off: there is nothing to search. Say so in one sentence and mention it can "
+          "be turned on in Settings › Sync; never invent a past exchange.",
+}  # fmt: skip
 OFF = {
     "fr": "La recherche dans vos échanges n'est pas disponible ici (compte connecté, synchronisation activée, hors "
           "chat temporaire).",
@@ -83,10 +89,14 @@ def recall(args: dict, ctx) -> str:
     kinds = ("conversation", "deliverable", "result") if kind not in ("conversation", "deliverable", "result") else (kind,)
     got = _recaller(ctx).search(query, kinds, limit=5)
     hits = [_hit_out(h) for h in got["hits"]]
+    off = got.get("sync_on") is False
     ctx.step_info = {"widget": {"type": "recall", "v": 1, "mode": "search", "query": query, "kind": kind,
                                 "hits": hits, "scanned": got.get("scanned", 0), "total": got.get("total", 0),
-                                "truncated": bool(got.get("truncated")), "source": {"label": SOURCE[lang]}},
+                                "truncated": bool(got.get("truncated")), "source": {"label": SOURCE[lang]},
+                                **({"sync_off": True} if off else {})},
                      "label": SOURCE[lang], "found": len(hits)}  # fmt: skip
+    if off:
+        return SYNC_OFF[lang]
     if not hits:
         return (f"Rien trouvé dans les {got.get('scanned', 0)} conversations synchronisées parcourues pour « {query} ». "
                 "Dis-le simplement et propose de reformuler ; n'invente aucun échange passé."
@@ -112,10 +122,14 @@ def open_deliverable(args: dict, ctx) -> str:
         raise ToolError("query is required")
     got = _recaller(ctx).search(query, ("deliverable",), limit=3)
     hits = [_hit_out(h) for h in got["hits"]]
+    off = got.get("sync_on") is False
     ctx.step_info = {"widget": {"type": "recall", "v": 1, "mode": "open", "query": query, "kind": "deliverable",
                                 "hits": hits, "scanned": got.get("scanned", 0), "total": got.get("total", 0),
-                                "truncated": bool(got.get("truncated")), "source": {"label": SOURCE[lang]}},
+                                "truncated": bool(got.get("truncated")), "source": {"label": SOURCE[lang]},
+                                **({"sync_off": True} if off else {})},
                      "label": SOURCE[lang], "found": len(hits)}  # fmt: skip
+    if off:
+        return SYNC_OFF[lang]
     if not hits:
         return (f"Aucun livrable trouvé pour « {query} ». Dis-le et propose de le refaire ou de reformuler."
                 if lang == "fr" else

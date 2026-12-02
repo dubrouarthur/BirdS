@@ -336,3 +336,60 @@ def test_the_offline_eval_passes_after_and_every_must_not_before_too(tmp_path):
     after, before = got["after"]["summary"], got["before"]["summary"]
     assert after["ok"] == after["n"] >= 30 and before["must_not"]["ok"] == before["must_not"]["n"]
     assert after["tokens"]["p95"] <= 250
+
+
+# ---------------------------------------------------------------- independent review (privacy, UX, correctness)
+
+
+def test_a_discovery_candidate_never_fails_the_turn_and_unknown_keys_are_dropped():
+    from birds.web.server import PersonalIn
+
+    # « discover.voice » has no « = »: it used to answer 422 and lose the person's message
+    for key in ("discover.voice", "discover.recall", "voice.length=short", "defaults.theme_deck=forest"):
+        assert PersonalIn.model_validate({"hints": {"candidate": key}}).hints.candidate == key
+    for bad in ("voice.length=huge", "admin.mode=1", "x" * 80, 3):
+        assert PersonalIn.model_validate({"hints": {"candidate": bad}}).hints.candidate is None
+
+
+def test_the_recall_never_runs_in_a_studio_agents_turn():
+    args = {"perso_on": True, "temporary": False, "nopers": False, "mode": "server", "signed_in": True}
+    assert P.gate(None, **args)["recall"] is True
+    assert P.gate(None, **args, studio=True)["recall"] is False
+    assert P.gate(None, **args, studio=True)["notes"] is True  # the memory is unchanged (it was before too)
+
+
+def test_a_forgotten_note_never_comes_back_through_an_old_card():
+    note = "Travaille chez Zorglub Industries."
+    conv = {"turns": [
+        {"role": "user", "id": "u1", "content": "que sais-tu de moi ?"},
+        {"role": "assistant", "id": "a1", "answer": {"content": "Voici ce que je retiens.", "widgets": [
+            {"type": "memory_notes", "mode": "lookup", "query": "", "items": [{"id": "m1abcd", "text": note}]},
+            {"type": "recall", "mode": "search", "query": "", "hits": [{"snippet": "Zorglub budget"}]}]}},
+    ]}  # fmt: skip
+    docs = R.docs_of("c9", conv, "Moi", 1764000000000)
+    assert R.search(docs, "Zorglub") == []
+    assert all(d.label not in R.OWN_CARDS for d in docs)
+
+
+class _SyncOffRecaller(FakeRecaller):
+    def search(self, query, kinds=("conversation", "deliverable", "result"), limit=5):
+        return {"hits": [], "scanned": 0, "total": 0, "truncated": False, "sync_on": False}
+
+
+@pytest.mark.parametrize("tool", ["recall", "open_deliverable"])
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_recall_with_sync_off_says_so_instead_of_nothing_found(tool, lang):
+    c = ctx(_SyncOffRecaller(), lang)
+    text = TOOLS[tool]({"query": "budget 2027"}, c)
+    assert c.step_info["widget"]["sync_off"] is True
+    assert ("Synchronisation" if lang == "fr" else "Sync") in text and "0 " not in text
+
+
+def test_recall_reports_sync_off_from_the_store():
+    app, cfg, who = _owner_app()
+    with TestClient(app) as c:
+        c.post("/api/workspace/consent", json={"memory": True})  # the memory, not the sync
+        got = app.state.workspace_recall(who).search("budget")
+        assert got["sync_on"] is False and got["hits"] == []
+        c.post("/api/workspace/consent", json={"sync": True})
+        assert app.state.workspace_recall(who).search("budget")["sync_on"] is True

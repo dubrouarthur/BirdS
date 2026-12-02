@@ -34,6 +34,7 @@ MAX_DOC_CHARS = 20_000  # one searchable piece (a long answer, a deck's text)
 SNIPPET = 220
 MAX_HITS = 8
 KINDS = ("conversation", "deliverable", "result", "note")
+OWN_CARDS = frozenset({"recall", "memory_notes"})  # the cards of birds/harness/tools/recall.py
 
 _STOP = frozenset("""
 le la les l un une des de du d et ou en au aux a à ce cet cette ces ma mon mes ta ton tes sa son ses notre nos votre
@@ -122,7 +123,9 @@ def docs_of(cid: str, conv: dict, title: str, updated: int = 0) -> list[Doc]:
                     docs.append(Doc("deliverable", _flat(prev, 6000) or f["name"], str(prev.get("title") or f["name"]),
                                     cid, "", tid, ts, "file"))
             for w in [*(answer.get("widgets") or []), *(t.get("widgets") or [])]:
-                if isinstance(w, dict) and w.get("type"):
+                # the recall's own cards are never searched again: they hold copies (past snippets, the memory's
+                # notes), and a note forgotten since must not come back through an old « Ce que Bird retient »
+                if isinstance(w, dict) and w.get("type") and w.get("type") not in OWN_CARDS:
                     bits = [str(w.get(k)) for k in _WIDGET_TEXT if isinstance(w.get(k), str | int | float)]
                     body = " · ".join(bits) or _flat(w, 1200)
                     docs.append(Doc("result", body[:2000], bits[0][:120] if bits else str(w["type"]), cid, "", tid, ts,
@@ -243,6 +246,7 @@ class Recaller:
             return self._docs
         docs: list[Doc] = []
         st = self.cfg.store.call("state", self.uid, {})
+        self.stats["sync_on"] = bool(self.sync_ok and st.get("sync_on"))
         if self.sync_ok and st.get("sync_on"):
             t0 = self.clock()
             rows = self._index()
