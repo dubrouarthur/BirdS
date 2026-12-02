@@ -8,7 +8,9 @@
   },
   "git": {
     "deploymentEnabled": {
-      "claude/loving-keller-wv69g2": false
+      "**": false,
+      "ccr-f7b26c02-9v78gg": true,
+      "main": true
     }
   }
 }
