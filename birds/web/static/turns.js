@@ -1948,7 +1948,9 @@ function fillAssistant(el, turn, isLast) {
 // being prepared (CSS .byline.is-flying). A constant drawn here, never model output.
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MARK_PATHS = [
-  ["body", "M2 4Q10 8 15 16Q18 9 25 4Q23 12 24 15L29 14L24 18Q21 27 8 28Q12 23 11 20Q5 16 2 4Z"], // the official mark (design system); the whole mark glides while an answer is prepared
+  ["body", "M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.1-3.4 5.7-6.9 7.4C38 45.2 22 49.5 5 49z"],
+  ["wing-back", "M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.9 1.3 4.3 3.3 8.2 6.8 11.3z"],
+  ["wing-front", "M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"],
 ];
 // Kept across re-renders of the turn (one per streamed chunk): a new header would restart the wing animation.
 function byline(entry, turn, mode) {
@@ -1969,7 +1971,7 @@ function byline(entry, turn, mode) {
 function birdMark() {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "byline-mark");
-  svg.setAttribute("viewBox", "0 0 32 32");
+  svg.setAttribute("viewBox", "0 0 64 56");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("focusable", "false");
   for (const [part, d] of MARK_PATHS) {

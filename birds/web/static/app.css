@@ -378,7 +378,7 @@ a {
   stroke: none;
 }
 .mark {
-  inline-size: 28px;
+  inline-size: 32px;
   block-size: 28px;
   flex: none;
 }
@@ -972,8 +972,8 @@ html[data-side="closed"] body:not(.side-open) .side {
 }
 /* the bird mark next to « Bird »; its wings beat gently while an answer is being prepared */
 .byline-mark {
-  inline-size: 20px;
-  block-size: 20px;
+  inline-size: 22px;
+  block-size: 19px;
   flex: none;
   fill: var(--ink);
   overflow: visible;
@@ -7839,8 +7839,8 @@ ol.a4-list > li::before {
 /* no halo behind the mark (design system: no glow); whitespace carries the screen */
 .fi-mark {
   display: block;
-  inline-size: 48px;
-  block-size: 48px;
+  inline-size: 64px;
+  block-size: 56px;
   margin-inline: auto;
   fill: var(--brand);
   overflow: visible;
@@ -8077,8 +8077,8 @@ ol.a4-list > li::before {
     padding-block-start: 0;
   }
   .fi-mark {
-    inline-size: 40px;
-    block-size: 40px;
+    inline-size: 42px;
+    block-size: 37px;
   }
   .empty-title {
     margin-block-start: 10px;
@@ -8310,8 +8310,8 @@ ol.a4-list > li::before {
   color: var(--brand-sub);
 }
 .w-mark {
-  inline-size: 32px;
-  block-size: 32px;
+  inline-size: 34px;
+  block-size: 30px;
   fill: var(--brand);
 }
 .w-tools {
