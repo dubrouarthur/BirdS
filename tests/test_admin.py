@@ -383,3 +383,62 @@ def test_wrong_codes_from_everywhere_rest_the_code_door_but_successes_never_coun
 def test_settings_read_admin_emails():
     s = Settings.from_env({"BIRD_ADMIN_EMAILS": " Owner@Example.org, nope ,second@example.org"})
     assert s.admin_emails == ("owner@example.org", "second@example.org")
+
+
+# ---------------------------------------------------------------- review hardening
+
+
+def test_health_full_is_no_unlimited_oracle_for_the_admin_code():
+    app, _ = make()
+    c = TestClient(app)
+    assert c.get("/api/health/full", headers={"x-bird-admin": CODE}).status_code == 200
+    for i in range(5):
+        assert c.get("/api/health/full", headers={"x-bird-admin": f"guess-{i}"}).status_code == 404
+    # this address is resting now: even the right code is refused, and the wrong guesses count for the console too
+    assert c.get("/api/health/full", headers={"x-bird-admin": CODE}).status_code == 404
+    assert len(app.state.admin.fails) == 5
+    # successes never count: a monitor polling with the right code keeps working
+    app2, _ = make()
+    c2 = TestClient(app2)
+    for _ in range(12):
+        assert c2.get("/api/health/full", headers={"x-bird-admin": CODE}).status_code == 200
+
+
+def test_health_full_rests_when_the_console_door_rests():
+    app, _ = make()
+    app.state.admin.fails_max = 2
+    c = TestClient(app)
+    for code in ("nope-1-xxxxxxxxxxxxx", "nope-2-xxxxxxxxxxxxx"):
+        assert c.post("/api/admin/session", json={"code": code}).status_code == 401
+    assert c.get("/api/health/full", headers={"x-bird-admin": CODE}).status_code == 404
+
+
+def test_the_cookie_never_carries_a_bare_hash_of_the_code():
+    import base64
+    import hashlib
+    import zlib
+
+    app, _ = make()
+    c = TestClient(app)
+    signed(c)
+    raw = c.cookies.get(A.COOKIE).split(".")[0]
+    payload = json.loads(zlib.decompress(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))))
+    assert payload["fp"] != hashlib.sha256(("code\x1f" + CODE).encode()).hexdigest()[:32]
+    assert CODE not in json.dumps(payload)
+    assert c.get("/api/admin/overview").status_code == 200
+
+
+def test_audit_target_is_keyed(capsys):
+    import hashlib
+
+    make()
+    A.audit("tier", "code", True, "camille@example.org")
+    line = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert line["target"] != hashlib.sha256(b"camille@example.org").hexdigest()[:12]
+    assert "camille" not in json.dumps(line)
+
+
+def test_csv_cell_sees_formulas_behind_blanks_and_full_width_signs():
+    assert A.csv_cell(" =1+1") == "' =1+1" and A.csv_cell("\n=1+1") == "'\n=1+1"
+    assert A.csv_cell("＝cmd") == "'＝cmd" and A.csv_cell(" @x") == "' @x"
+    assert A.csv_cell("Ville de Lyon") == "Ville de Lyon" and A.csv_cell("a=b") == "a=b"

@@ -237,6 +237,13 @@ class Window:
             hits.append(now)
             return True
 
+    def full(self, key: str) -> bool:
+        """Whether ``allow(key)`` would refuse now, without counting an event."""
+        now = self.clock()
+        with self._lock:
+            hits = self._hits.get(key)
+            return bool(hits) and sum(1 for t in hits if now - t <= self.seconds) >= self.n
+
 
 class Accounts:
     """Sessions, members and their day's use. ``enabled`` False: nothing here is ever called by the server."""

@@ -913,7 +913,15 @@ def create_app(
     @app.get("/api/health/full")
     def health_full(request: Request) -> dict:
         given = request.headers.get("x-bird-admin") or ""
-        if not s.admin_code or not hmac.compare_digest(given.encode("utf-8"), s.admin_code.encode("utf-8")):
+        if not s.admin_code or not given:
+            raise ApiError(404, "not_found", "not found")
+        # the same code opens the console: wrong guesses here count against the console's limits (5 per 15 minutes
+        # per address, 30 an hour in all), else this header would be an unlimited oracle for BIRD_ADMIN_CODE
+        adm, ip, now = app.state.admin, client_ip(request), time.time()
+        if adm.guess_blocked(ip, now):
+            raise ApiError(404, "not_found", "not found")
+        if not hmac.compare_digest(given.encode("utf-8"), s.admin_code.encode("utf-8")):
+            adm.guessed_wrong(ip, now)
             raise ApiError(404, "not_found", "not found")
         shown = server if server is not None else demo
         return {

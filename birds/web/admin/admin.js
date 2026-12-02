@@ -253,7 +253,10 @@ function tabsView() {
 function selectTab(id, focus = false) {
   state.tab = id;
   render();
-  if (focus) document.getElementById(`tab-${id}`)?.focus();
+  const tab = document.getElementById(`tab-${id}`);
+  // at 360 px the tab row scrolls sideways: keep the chosen tab whole on screen
+  tab?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  if (focus) tab?.focus();
 }
 
 function pager(kind, info, total) {

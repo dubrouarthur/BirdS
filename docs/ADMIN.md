@@ -34,7 +34,10 @@ Deux portes, chacune ouvre une **session d'administration courte** :
 1. **Le code d'administration** (`BIRD_ADMIN_CODE`, **16 caractères au moins** ; un code plus court ouvre toujours
    `/api/health/full`, jamais la console). Tapé dans la page, comparé en temps constant, limité à 5 essais par quart
    d'heure et par adresse IP, et à 30 mauvais codes par heure toutes adresses confondues (par instance) ; les
-   connexions réussies ne comptent pas dans cette dernière limite.
+   connexions réussies ne comptent pas dans cette dernière limite. `/api/health/full` (le même code dans l'en-tête
+   `X-Bird-Admin`) partage ces limites : 5 mauvais codes par quart d'heure et par adresse, et les mauvais codes
+   comptent dans les 30 de l'heure ; un appel avec le bon code ne compte jamais (une sonde de supervision peut
+   l'interroger à volonté).
 2. **Le compte du propriétaire** (`BIRD_ADMIN_EMAILS`, adresses séparées par des virgules) : un compte connecté dont
    l'adresse est dans la liste clique « Continuer avec … ». Le compte est revérifié à **chaque** requête de la console
    (déconnexion, suppression ou retrait de la liste ferment la porte aussitôt).
@@ -58,7 +61,7 @@ Garde-fous :
 - CSP stricte de l'app : le navigateur ne parle qu'à Bird ; toutes les lectures et écritures partent du serveur vers
   Supabase avec la clé secrète, uniquement par des fonctions SQL ;
 - journal : une ligne par action, sans adresse, code, clé ni identifiant en clair :
-  `{"event": "admin", "action": "tier", "via": "code", "ok": true, "target": "<12 caractères d'un SHA-256>", "tier": "pro"}`.
+  `{"event": "admin", "action": "tier", "via": "code", "ok": true, "target": "<12 caractères d'un HMAC-SHA-256 à clé dérivée de BIRD_SIGNING_SECRET>", "tier": "pro"}`.
 
 ## Base (`0007_admin.sql`, appliquée le 02/12/2026 sur le projet Bird)
 

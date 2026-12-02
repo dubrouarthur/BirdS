@@ -14,7 +14,7 @@ HTTPS): 30 minutes from the last action, 8 hours at most, bound to the door it c
 or removing an address from the list ends the sessions it opened). Every state-changing call wants the same origin
 and the ``X-Bird-Admin: 1`` header (a cross-site page cannot send it without a preflight, which this server never
 answers). Nothing is cached (``Cache-Control: no-store`` on every answer). One log line per action, without an
-address, a code or an id in clear: ``{"event": "admin", "action", "via", "ok", "target": <12 hex of a SHA-256>}``.
+address, a code or an id in clear: ``{"event": "admin", "action", "via", "ok", "target": <12 hex of a keyed HMAC-SHA-256>}``.
 
 Every read and write goes from this server to Supabase with the secret key, through SQL functions only
 (``deploy/supabase/migrations/0007_admin.sql`` for the reads, the tier and the dropped requests; the existing grant /
@@ -59,15 +59,22 @@ PAGE_HEADERS = {
 }
 
 
-def _fp(*parts: str) -> str:
-    return hashlib.sha256("\x1f".join(parts).encode("utf-8")).hexdigest()[:32]
+def _fp(key: bytes, *parts: str) -> str:
+    """The door a session came through, keyed: the cookie's payload is readable by its holder, so a bare SHA-256 of
+    the admin code there would let a stolen cookie be brute-forced offline."""
+    return hmac.new(key, "\x1f".join(parts).encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+
+
+_AUDIT_KEY: list[bytes] = [b"bird-admin-audit"]  # replaced by the deployment's own key in register()
 
 
 def audit(action: str, via: str | None, ok: bool, target: str | None = None, **extra) -> None:
-    """One line per admin action: never an address, a code, a key or an id in clear."""
+    """One line per admin action: never an address, a code, a key or an id in clear. The target is a KEYED hash
+    (HMAC with a key derived from BIRD_SIGNING_SECRET): a bare SHA-256 of an address can be reversed by hashing a
+    list of known addresses."""
     line = {"event": "admin", "action": action, "via": via, "ok": ok}
     if target:
-        line["target"] = hashlib.sha256(target.encode("utf-8")).hexdigest()[:12]
+        line["target"] = hmac.new(_AUDIT_KEY[0], target.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
     line.update({k: v for k, v in extra.items() if isinstance(v, (int, bool)) or v in ("free", "pro", "beta", "api")})
     print(json.dumps(line), flush=True)
 
@@ -75,7 +82,10 @@ def audit(action: str, via: str | None, ok: bool, target: str | None = None, **e
 def csv_cell(value) -> str:
     """A cell a spreadsheet will not run: a leading = + - @ (or a tab, a return) is quoted with an apostrophe."""
     text = "" if value is None else re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", str(value))
-    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+    # the first character that is not a blank (« =1+1 » with a leading space or line break is still a formula
+    # for some spreadsheets), and the full-width forms of the same signs
+    head = text.lstrip(" \t\r\n\u00a0\u3000")[:1]
+    return "'" + text if head in ("=", "+", "-", "@", "\uff1d", "\uff0b", "\uff0d", "\uff20") or text[:1] in ("\t", "\r") else text
 
 
 class Admin:
@@ -90,6 +100,15 @@ class Admin:
         self.windows = {"ip": Window(5, 900)}  # every try, per address
         self.fails: deque = deque()  # wrong codes from anywhere, last hour (the owner's own successes never count)
         self.fails_max = FAILS_PER_HOUR
+        self.wrong_by_ip = Window(5, 900)  # wrong codes per address on /api/health/full (successes never count)
+
+    def guess_blocked(self, ip: str, now: float) -> bool:
+        """/api/health/full takes the same code in a header: without this it was an unlimited oracle for it."""
+        return self.too_many_fails(now) or self.wrong_by_ip.full(ip)
+
+    def guessed_wrong(self, ip: str, now: float) -> None:
+        self.note_fail(now)
+        self.wrong_by_ip.allow(ip)
 
     def too_many_fails(self, now: float) -> bool:
         while self.fails and now - self.fails[0] > 3600:
@@ -144,10 +163,10 @@ class Admin:
         if now - p["t0"] > MAX_S:
             return None
         if p.get("via") == "code":
-            return p if self.code and hmac.compare_digest(str(p.get("fp")), _fp("code", self.code)) else None
+            return p if self.code and hmac.compare_digest(str(p.get("fp")), _fp(self.key, "code", self.code)) else None
         if p.get("via") == "account":
             member = self.admin_member(request)
-            if member is None or not hmac.compare_digest(str(p.get("fp")), _fp("account", member.id, member.email)):
+            if member is None or not hmac.compare_digest(str(p.get("fp")), _fp(self.key, "account", member.id, member.email)):
                 return None
             return p
         return None
@@ -193,6 +212,7 @@ class DecisionBody(BaseModel):
 
 def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: str) -> Admin:
     adm = app.state.admin = Admin(s, accounts)
+    _AUDIT_KEY[0] = hmac.new(s.signing_secret, b"bird-admin-audit-v1", hashlib.sha256).digest()
 
     def secure(request: Request) -> bool:
         return request.url.scheme == "https" or request.headers.get("x-forwarded-proto", "").startswith("https")
@@ -298,7 +318,7 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
             if member is None:
                 audit("sign_in", "account", False)
                 raise api_error(403, "not_admin", "this account cannot open the console")
-            fp, via = _fp("account", member.id, member.email), "account"
+            fp, via = _fp(adm.key, "account", member.id, member.email), "account"
         else:
             if not adm.by_code:
                 raise api_error(403, "no_code", "the admin code is not set on this deployment")
@@ -310,7 +330,7 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
                 adm.note_fail(now)
                 audit("sign_in", "code", False)
                 raise api_error(401, "bad_code", "this code is not the admin code")
-            fp, via = _fp("code", adm.code), "code"
+            fp, via = _fp(adm.key, "code", adm.code), "code"
         cookies = getattr(request.state, "bird_cookies", None) or []
         cookies.append(adm.cookie(adm.seal(via, fp, now, now), secure=secure(request), max_age=int(IDLE_S)))
         request.state.bird_cookies = cookies
