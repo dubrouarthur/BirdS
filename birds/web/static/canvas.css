@@ -190,16 +190,27 @@
   min-inline-size: 0;
   flex: 1 1 180px;
 }
+/* a wide panel keeps its header on one row: the title gives way (ellipsis), the tools and × stay */
+@media (min-width: 1001px) {
+  .cv-head {
+    flex-wrap: nowrap;
+  }
+  .cv-heading {
+    flex-basis: 0;
+  }
+  .cv-tools {
+    flex-wrap: nowrap;
+  }
+}
 .cv-kind {
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--accent);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--muted);
 }
 .cv-title {
   margin: 0;
-  font: 600 1.05rem/1.3 var(--serif);
+  font: 600 var(--fs-m) / 1.3 var(--display);
+  letter-spacing: var(--track);
   color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -216,21 +227,21 @@
   max-inline-size: 13rem;
   min-block-size: 36px;
   padding: 4px 8px;
-  border: 1px solid var(--control-line);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-s);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--fs-s);
 }
 .cv-themes {
   display: flex;
-  gap: 6px;
-  padding-inline: 6px;
+  gap: 4px;
+  padding-inline: 4px;
 }
 .cv-swatch {
-  inline-size: 26px;
-  block-size: 26px;
+  inline-size: 22px;
+  block-size: 22px;
   border-radius: 50%;
   border: 2px solid var(--surface);
   box-shadow: 0 0 0 1px var(--line-strong);
@@ -265,17 +276,6 @@
   margin-inline-end: 8px;
   border-radius: 50%;
   background: var(--accent);
-  animation: cv-pulse 1s ease-in-out infinite;
-}
-@keyframes cv-pulse {
-  50% {
-    opacity: 0.25;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cv-status.is-writing::before {
-    animation: none;
-  }
 }
 .cv-body {
   flex: 1;
@@ -302,9 +302,9 @@
   min-inline-size: 15rem;
   padding: 6px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--elev);
 }
 .cv-pop[hidden] {
   display: none;
@@ -317,17 +317,17 @@
   min-block-size: 40px;
   padding: 6px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: 0.9rem;
+  font-size: var(--fs-s);
   text-align: start;
   cursor: pointer;
 }
 .cv-menu-item:hover,
 .cv-menu-item:focus-visible {
-  background: var(--accent-soft);
+  background: var(--hover);
   outline: none;
 }
 .cv-ask {
@@ -3439,7 +3439,7 @@ ol.cv-list > li::before {
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background: var(--surface);
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--elev);
   }
   .cv-slide-wrap > .cv-block-tools.is-more > :not(.cv-btools-more) {
     display: inline-flex;
@@ -3447,9 +3447,15 @@ ol.cv-list > li::before {
   .cv-btools-more {
     display: inline-flex;
     order: 1;
+    inline-size: 40px;
+    block-size: 40px;
+    min-block-size: 40px;
+    padding: 0;
+    justify-content: center;
     border: 1px solid var(--line);
-    border-radius: 50%;
+    border-radius: var(--radius-s);
     background: var(--surface);
+    box-shadow: var(--shadow);
   }
 }
 /* touch screens: every target of the canvas is 44 px; a theme swatch keeps its 26 px disc, its hit area grows */

@@ -3,6 +3,58 @@
 Chaque lot d'améliorations de l'interface, avec ce qui a changé, pourquoi, et les chiffres mesurés avant / après sur
 les mêmes scripts (serveur de démo, Playwright, captures à deviceScaleFactor 1 regardées une à une).
 
+## Design system (02/12/2026)
+
+Référence : la sobriété éditoriale d'OpenAI (composer, barre latérale) et la netteté des panneaux d'AI Studio
+(réglages, contrôles segmentés), sans copier leurs éléments ; le logo de Bird (l'oiseau à deux ailes) reste le nôtre.
+Tout vit en jetons dans `:root` en tête de `birds/web/static/app.css` ; les feuilles de modules les utilisent.
+
+### Jetons
+
+| Famille | Jetons | Règle |
+| --- | --- | --- |
+| Couleur | `--bg` #FAFAFC / #0D0D10, `--surface` #FFF / #141418, `--surface-2`, `--raised`, `--ink` #0D0D10 / #F4F4F5, `--ink-2`, `--muted` #52525B / #A1A1AA, `--line` #E4E4E7 / #27272A, `--line-strong`, `--control-line` (3:1), `--accent` #1D4ED8 / #93C5FD, `--primary` | 60 / 30 / 10 : fond, surfaces et traits, puis l'accent cobalt pour les chiffres clés, l'emphase, les liens et le focus seulement. Le vert (`--eco`) est réservé à l'empreinte. |
+| États | `--hover` (encre à 5 %), `--pressed` (9 %), `--selected` (7 %) | Une teinte de l'encre posée sur n'importe quelle surface : le survol, l'appui et la sélection se lisent pareil en clair et en sombre. |
+| Rayons | `--radius-s` 8, `--radius` 12, `--radius-l` 16 ; 24 pour la zone de saisie seule | Boutons, lignes de menu, champs : 8. Cartes, menus, toasts : 12. Dialogues, feuilles : 16. Pastilles 999 px réservées aux interrupteurs, barres de progression, compteurs et suites proposées. |
+| Espacement | `--sp-1` 4 · `--sp-2` 8 · `--sp-3` 12 · `--sp-4` 16 · `--sp-5` 24 · `--sp-6` 32 · `--sp-7` 48 | Rien entre deux pas ; une carte respire à 16-24 px. |
+| Élévation | `--shadow` (cartes posées, zone de saisie), `--elev` (tout ce qui flotte : menus, dialogues, toasts, pop-overs du canevas) | Un trait de 1 px + une ombre très douce ; jamais de halo ni de lueur. |
+| Typo | `--display` Plus Jakarta Sans 600-700, `--track` -0.025em, `--track-tight` -0.03em, `text-wrap: balance` ; `--sans` DM Sans ; `--fs-xs` 12 · `--fs-s` 14 · `--fs-m` 16 · `--fs-l` 20 · `--fs-xl` 28 | Corps de réponse 16 px / 1.65, colonne ≤ 46rem ; chiffres en `tabular-nums` ; `--serif` ne sert plus qu'aux documents et diapositives (polices du fichier). |
+| Mouvement | `--dur-1` 120 ms (survol), `--dur-2` 200 ms (ouverture), `--dur-3` 320 ms (entrée de page), `--ease`, `--ease-out` | Couleurs et bordures seulement ; rien ne se soulève au survol ; tout s'arrête sous `prefers-reduced-motion`. |
+
+### Composants
+
+- **Boutons** (`.btn`) : 8 px, 500, 14 px. Primaire `.btn-primary` encre sur blanc (inversé en sombre) ; secondaire
+  `.btn-outline` surface + trait `--line` ; discret `.btn-quiet` / `.btn-chip` sans bord, état `--hover`. Envoi :
+  rond de 36 px, encre.
+- **Barre latérale** : lignes de 36 px, rayon 8 ; « Nouvelle conversation » est une ligne comme les autres ; la
+  conversation ouverte en `--selected` (gris neutre, jamais teinté de bleu) ; titres de section en micro-label.
+- **Zone de saisie** : trait `--line-strong`, ombre douce, rayon 24 ; au focus le trait fonce (`--control-line`),
+  pas de halo ; l'anneau clavier reste sur les boutons ; « + Outils » et le choix du niveau sont des boutons discrets.
+- **Barre du haut** : modèle, Livrables, Empreinte en boutons fantômes neutres ; le point du modèle dit son état
+  (vert prêt, ambre réveil, cercle vide en pause).
+- **Menus flottants** (« / », modèle, ⋯, pop-overs du canevas, photo) : trait + `--elev`, rayon 12, lignes de 40 px
+  en rayon 8, icônes monochromes, raccourci en mono 12 px à droite.
+- **Cartes** : trait 1 px, rayon 12, 16-24 px de marge, pas d'ombre lourde, jamais une carte dans une carte ;
+  survol = trait plus marqué et fond à peine grisé, rien ne bouge.
+- **Contrôle segmenté** (`.segs` / `.seg`) : rail `--surface-2`, segment choisi posé en `--raised` avec un trait.
+- **Réglages** : sections `.panel` (24 px, titre display 16 px), champs de 40 px rayon 8, choix `.mode` dont la
+  sélection est un trait d'encre de 2 px (pas de fond bleu).
+- **Micro-labels** (`.eyebrow`, `.tag`, `.badge`, titres de tableaux) : 12 px, casse de phrase, `--muted`, sans
+  boîte ; un avertissement garde sa couleur de texte, jamais une pastille ; séparateur `·`.
+- **Réponses** : titres en display avec l'interlettrage du système, citations avec un filet de 1 px, encadrés en
+  carte à trait (seuls l'icône et le libellé portent la couleur du sens), tableaux à filets, bulle de l'utilisateur
+  grise neutre (rayon 20).
+- **Suites proposées** (`.chips-row .mchip`) : arrondi doux, trait à 3:1 neutre, sans glyphe « ↳ ».
+- **Toasts et dialogues** : encre pleine, rayon 12 ; dialogues rayon 16, titre display 20 px.
+
+### À faire / à ne pas faire
+
+- À faire : un jeton plutôt qu'une valeur ; `--hover` / `--selected` pour tout état sur fond transparent ; une icône
+  monochrome `--ink-2` ; l'accent pour l'action ou le chiffre qui compte.
+- À ne pas faire : dégradés néon, halos, pastilles colorées sur des métadonnées, points décoratifs qui clignotent,
+  bordures gauches épaisses et colorées, préfixes `// 01`, scores inventés, capitales espacées, boîtes en pointillés
+  pour une simple note, sérif dans l'interface.
+
 ## 28/11/2026 — lot 1 : accueil orienté code, pannes honnêtes, confidentialité, casse visible
 
 Demande : « améliorer l'UI, l'UX et le système au global », « mettre plus en avant la partie code sur la page pour

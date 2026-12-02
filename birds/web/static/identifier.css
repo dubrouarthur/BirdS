@@ -69,9 +69,7 @@
 .id-block-title {
   margin: 0;
   font: inherit;
-  font-size: 0.74rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: var(--fs-xs);
 }
 .id-checks {
   display: grid;

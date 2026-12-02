@@ -93,9 +93,7 @@
   min-inline-size: 0;
 }
 .rt-end-label {
-  font-size: 0.74rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: var(--fs-xs);
 }
 .rt-end-name {
   font-weight: 600;
@@ -112,9 +110,7 @@
 .rt-legs-title {
   margin: 0;
   font: inherit;
-  font-size: 0.74rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: var(--fs-xs);
 }
 .rt-legs-list {
   display: grid;

@@ -227,14 +227,14 @@
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: var(--bg);
 }
 .local-os {
   min-block-size: 32px;
   padding: 4px 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: transparent;
   color: var(--ink-2);
   font: inherit;
@@ -377,7 +377,7 @@
   min-block-size: 44px;
   padding: 0 14px 0 11px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: var(--surface);
   color: var(--ink);
   font: 500 0.88rem/1 var(--sans);

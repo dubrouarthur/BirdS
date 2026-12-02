@@ -16,7 +16,7 @@
   max-inline-size: 100%;
   padding: 0 10px 0 9px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-s);
   background: var(--surface-2);
   color: var(--ink-2);
   font: 500 0.8rem/1.2 var(--sans);
