@@ -7,7 +7,7 @@ clearing cookies is bounded. Every doubt lets the turn through: an unreadable co
 fails or is slow is ignored, an unstable signing key switches the whole quota off.
 
 Pure and testable without a server: the clock is always passed in. The same mechanics will serve the account tiers
-(``Policy.tier``: "anon" today; "free" and "subscriber" with an account id in place of the random counter id).
+(``Policy.tier``: "anon" here; "free" and "pro" for members, counted per person by birds/web/accounts.py).
 """
 
 from __future__ import annotations
@@ -52,8 +52,11 @@ class Policy:
 
     @property
     def warn_at(self) -> int:
-        """The page says « Encore N messages » from this many left."""
-        return min(5, math.ceil(self.messages * 0.2)) if self.messages > 0 else 0
+        """The page says « Encore N messages » from this many left: a fifth of the cap, 3 at least from 10 (the soft
+        sign-up wall starts there), 5 at most."""
+        if self.messages <= 0:
+            return 0
+        return min(5, max(min(3, self.messages // 3), math.ceil(self.messages * 0.2)))
 
 
 def policy_from(s) -> Policy | None:
@@ -178,6 +181,7 @@ def public(policy: Policy, state: State, now: float) -> dict:
         "warn_at": policy.warn_at,
         "reset_at": reset_at(now, policy.tz),
         "reset_in": reset_in(now, policy.tz),
+        "tier": policy.tier,  # "anon" (no account), else the member's tier ("free", "pro")
     }
 
 

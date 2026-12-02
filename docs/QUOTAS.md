@@ -5,8 +5,9 @@
 `docs/ROADMAP.md` (« Comptes, quotas et abonnements ») : la même mécanique servira aux paliers « compte gratuit » et
 « abonné ». Mesures : `docs/measures/quota-2026-11-30.md`. Captures : `docs/screenshots/quota-*.png`.
 
-À décider par le propriétaire : les chiffres (50 messages et 5 missions par jour sont une proposition), le
-branchement du compteur partagé (Upstash), et la lecture RGPD du § 11.
+À décider par le propriétaire : les chiffres, le branchement du compteur partagé, et la lecture RGPD du § 11.
+**Mise à jour du 02/12/2026** : environ 10 messages sans compte puis une invitation douce à créer un compte gratuit
+(§ 15) ; défauts sur Vercel ramenés à 10 messages et 2 missions par jour.
 
 ## 1. Ce qui existait avant ce chantier (lu dans le code)
 
@@ -85,8 +86,8 @@ Réglages proposés (le propriétaire décide des chiffres) :
 
 | Variable                                                                                         | Défaut         | Rôle                                                                                            |
 | ------------------------------------------------------------------------------------------------ | -------------- | ----------------------------------------------------------------------------------------------- |
-| `BIRD_ANON_DAILY_MESSAGES`                                                                       | `50`           | messages par jour et par navigateur ; `0` = pas de plafond                                      |
-| `BIRD_ANON_DAILY_AGENT`                                                                          | `5`            | missions du Mode Agent par jour ; `0` = pas de sous-plafond                                     |
+| `BIRD_ANON_DAILY_MESSAGES`                                                                       | `10`           | messages par jour et par navigateur ; `0` = pas de plafond                                      |
+| `BIRD_ANON_DAILY_AGENT`                                                                          | `2`            | missions du Mode Agent par jour ; `0` = pas de sous-plafond                                     |
 | `BIRD_ANON_IP_FACTOR`                                                                            | `10`           | étage 2 : plafond par adresse = facteur × plafond navigateur ; `0` = pas de plafond par adresse |
 | `BIRD_QUOTA_TZ`                                                                                  | `Europe/Paris` | fuseau de la remise à zéro (minuit)                                                             |
 | `BIRD_RELAY_DAILY`                                                                               | `300`          | recherches relayées par jour et par adresse (Bird local) ; `0` = désactivé                      |
@@ -94,7 +95,7 @@ Réglages proposés (le propriétaire décide des chiffres) :
 
 Les deux plafonds à `0` : quota éteint, `/api/health` renvoie `quota: null`, aucun cookie posé.
 
-Les plafonds `50` et `5` s'appliquent par défaut au seul déploiement hébergé (`Settings.from_env()` avec la
+Les plafonds `10` et `2` (50 et 5 jusqu'au 02/12/2026) s'appliquent par défaut au seul déploiement hébergé (`Settings.from_env()` avec la
 variable `VERCEL` posée par la plateforme). Un serveur lancé ailleurs (son propre serveur, même avec une clé d'API)
 et un `Settings()` construit dans le code (tests, intégrations) n'ont aucun plafond tant qu'ils n'en demandent pas
 par `BIRD_ANON_DAILY_MESSAGES` / `BIRD_ANON_DAILY_AGENT`.
@@ -263,7 +264,7 @@ RateLimit-Reset: 21540
 ```
 
 `null` quand le quota ne s'applique pas (démo par défaut, Bird local, désactivé, clé éphémère). `agent` vaut
-`null` sans sous-plafond, `messages` vaut `null` sans plafond de messages. `warn_at = min(5, ceil(limite × 0,2))`.
+`null` sans sous-plafond, `messages` vaut `null` sans plafond de messages. `warn_at = min(5, max(min(3, limite // 3), ceil(limite × 0,2)))` : 3 pour 10 messages (« Encore 3 messages sans compte »), 5 pour 50 ou 100. Le champ `tier` vaut `anon` sans compte, sinon le palier du compte (`free`, `pro`).
 `POST /api/quota` renvoie `{"quota": <le même objet ou null>, "applied": <ticket appliqué ?>}`.
 
 ## 9. Interface
@@ -460,3 +461,94 @@ Le compteur partagé (étage 2) peut aussi vivre dans la base de Bird : `BIRD_SU
 `BIRD_SUPABASE_SECRET_KEY` (prioritaires sur `KV_REST_API_*`). Mêmes commandes, appliquées en une transaction par la
 fonction SQL `public.bird_quota` ; mêmes empreintes quotidiennes, aucune adresse en clair. Détails et migration :
 `deploy/supabase/README.md`.
+
+
+## 15. Comptes gratuits et mur d'inscription doux — ajout du 02/12/2026
+
+Demande du propriétaire : « environ 10 messages sans compte, puis une invitation sympathique à créer un compte »
+(comme TikTok ou Instagram laissent parcourir avant de proposer de s'inscrire). Code : `birds/web/accounts.py`,
+`birds/web/static/account.js`, `account-data.js`, `account-i18n.js`, `account.css` ; base :
+`deploy/supabase/migrations/0003_accounts.sql` ; tests : `tests/test_accounts.py` (Supabase simulé, aucun réseau),
+`tests/js/account.test.mjs`, `tests/e2e/account.spec.js` (vrai serveur, `tests/fixtures/account_server.py`).
+
+### Pourquoi 10 messages **par jour** plutôt qu'à vie
+
+Un compte « à vie » demanderait un identifiant durable dans le navigateur : il contredirait la promesse publiée
+(« un petit cookie technique […] s'efface chaque nuit », `site/securite.html`) et sortirait de l'exemption CNIL du
+§ 11. Le même cookie quotidien suffit à l'effet voulu : un nouveau venu découvre Bird sur 10 messages, puis le compte
+gratuit lui en donne dix fois plus. `BIRD_ANON_DAILY_MESSAGES` reste réglable.
+
+### Parcours
+
+| Moment                                  | Ce que voit la personne                                                                                                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loin de la limite                       | rien (la mention habituelle sous la zone de saisie)                                                                                                                              |
+| 3 messages restants ou moins            | « Encore 3 messages sans compte · Créer un compte gratuit » (le lien ouvre le panneau du compte)                                                                                |
+| Limite atteinte                         | une carte calme **dans la conversation** (pas de fenêtre modale) : « Continuez avec un compte gratuit », les avantages réels, l'adresse e-mail, « Recevoir mon code »          |
+| « Envoyer » à la limite                 | aucun envoi ; la carte revient à l'écran, le champ e-mail prend le focus ; le message reste dans la zone de saisie                                                             |
+| Code                                    | un champ à 6 chiffres (`autocomplete="one-time-code"`, clavier numérique, collage de « 123 456 » accepté, validation dès le 6ᵉ chiffre), « Changer d'adresse », renvoi après 30 s |
+| Connecté                                | toast « Bienvenue ! Votre message est parti. » : le message gardé part aussitôt ; la carte disparaît                                                                           |
+| Barre latérale                          | « Créer un compte », ou l'adresse connectée ; le panneau montre l'adresse, le palier, l'usage du jour (barres), la remise à zéro, « Se déconnecter », « Supprimer mon compte » |
+
+Avantages affichés : ceux que le serveur annonce (`/api/auth/me` → `offer`, tirés des plafonds du palier `free`) et
+« Vos conversations restent sur cet appareil » (elles sont dans le navigateur) ; aucune synchronisation n'est promise.
+La carte garde « Ou revenez à minuit » et « Passer sur Bird local · bêta ». Bird local, le mode sécurisé, la démo et le
+point d'accès personnel n'ont toujours aucun plafond, et aucun mur.
+
+### Serveur
+
+- Le navigateur ne parle qu'à Bird (CSP stricte) : `POST /api/auth/start` (`{email}` → `POST /auth/v1/otp`,
+  `create_user: true`), `POST /api/auth/verify` (`{email, code}` → `POST /auth/v1/verify`, `type: "email"`),
+  `GET /api/auth/me`, `POST /api/auth/logout` (`POST /auth/v1/logout?scope=local`), `POST /api/auth/delete`
+  (`{confirm: true}` → `DELETE /auth/v1/admin/users/{id}` puis `bird_forget`). Même origine exigée, réponses
+  génériques : `start` répond `{"ok": true}` que l'adresse ait un compte ou non ; codes stables `invalid_email`,
+  `invalid_code`, `busy` (429), `unavailable` (503).
+- Limites : 5 demandes de code par minute et par adresse IP, 4 par heure et par e-mail ; 10 vérifications par minute
+  et par adresse IP, 8 par 10 minutes et par e-mail (en mémoire de l'instance, au mieux sur serverless ; Supabase garde
+  les siennes derrière).
+- Session : cookie `bird_s` signé par Bird (HMAC dérivé de `BIRD_SIGNING_SECRET`), `HttpOnly; SameSite=Lax;
+  Path=/api; Max-Age=30 jours; Secure` en HTTPS, qui contient l'identifiant, l'adresse, le palier et les jetons
+  Supabase. Le jeton d'accès est rafraîchi par le serveur une minute avant son expiration (le cookie est réécrit sur
+  la réponse, y compris celle d'un flux `/api/chat`). La personne est revérifiée auprès de Supabase
+  (`GET /auth/v1/user`) au plus toutes les 2 minutes par instance : un compte supprimé ou déconnecté ailleurs perd sa
+  session ensuite. Supabase injoignable : le cookie signé par Bird nomme encore la personne (chaque doute laisse
+  travailler).
+- Quota d'un compte : même mécanique et mêmes réponses qu'au § 8, comptées **par personne** dans
+  `bird.usage_daily` par `public.bird_usage(uid, jour, dm, da, cap_m, cap_a)`, atomiquement (verrou de ligne, refus
+  sans débit au-delà du plafond). Pas de cookie `bird_q`, pas de ticket : remboursement et mission décidée en « auto »
+  sont appliqués en base par le serveur. Base en panne ou lente (1,5 s) : le tour passe (coupe-circuit de 30 s).
+  `quota.tier` vaut `free` ou `pro`.
+- Paliers (`bird.profiles.tier`) : `free` (`BIRD_USER_DAILY_MESSAGES` 100, `BIRD_USER_DAILY_AGENT` 10), `pro`
+  (`BIRD_PRO_DAILY_MESSAGES` 1000, `BIRD_PRO_DAILY_AGENT` 100). Un palier inconnu compte comme `free`. Passer quelqu'un
+  en `pro` : `update bird.profiles set tier = 'pro' where id = '<uuid>';` (effet sous 2 minutes).
+- `BIRD_ACCOUNTS=0` coupe les comptes ; ils sont aussi inactifs sans `BIRD_SUPABASE_URL` + `BIRD_SUPABASE_SECRET_KEY`
+  ou avec une clé de signature éphémère. `/api/health` → `accounts: true|false`.
+- Pour les autres modules (Bird AI Studio, livrables partagés) : `birds.web.accounts.current_user(request) -> User |
+  None` et `require_user(request) -> User` (401 `signed_out`) ; `User` a `id` (= `auth.users.id`), `email`, `tier`.
+  Modèle des tables par personne : `deploy/supabase/README.md`.
+
+### RGPD
+
+- Données : l'adresse e-mail (dans Supabase Auth, `auth.users`), une ligne de profil (palier, date de création, nom
+  d'affichage facultatif, vide aujourd'hui), une ligne par jour d'usage (nombre de messages et de missions), effacée
+  après 35 jours. **Aucune adresse IP stockée en clair** (les limites par adresse sont en mémoire, le compteur
+  anonyme ne garde que des empreintes quotidiennes), aucune conversation, aucun contenu de message. Supabase Auth
+  journalise de son côté les connexions (adresse IP comprise) dans ses journaux d'audit : à citer dans le registre.
+- Base légale : exécution du service demandé (le compte), hébergement Supabase `eu-west-3` (Paris).
+- Petite mention sur la carte et le panneau : « Bird garde votre adresse e-mail et le compte de vos messages du jour,
+  rien d'autre : ni adresse IP, ni conversation. Supprimez votre compte quand vous voulez. »
+- Suppression : « Supprimer mon compte » → `DELETE /auth/v1/admin/users/{id}` (clé secrète, côté serveur), qui
+  efface `bird.profiles` et `bird.usage_daily` en cascade, puis `bird_forget` par sûreté. Le cookie est effacé.
+- Journaux : jamais d'adresse, de code, de jeton ni d'identifiant (`{"event":"auth","step":…,"error":…}`).
+- Bêta fermée de Bird local (`docs/LOCAL.md`) : la liste des adresses invitées (`bird.beta_access`, gérée par le
+  propriétaire), la demande d'accès (identifiant, date, message facultatif) et, par machine installée, le hash d'un
+  jeton, une étiquette (système), la date et le dernier jour d'usage. Effacés avec le compte (sauf l'invitation par
+  adresse, que le propriétaire retire par `bird_beta_revoke`).
+- À faire par le propriétaire : compléter la politique de confidentialité du site (`site/securite.html`,
+  `site/en/safety.html`) avec une phrase sur les comptes (non modifiées ici : d'autres chantiers éditent le site).
+
+### Réglages Supabase à faire par le propriétaire (tableau de bord)
+
+Voir `deploy/supabase/README.md` § « Comptes » : modèle d'e-mail « Magic Link » avec `{{ .Token }}`, **SMTP
+personnalisé** (l'envoi intégré de Supabase est limité à quelques e-mails par heure, réservé aux essais), URL du site,
+limites de débit d'Auth (toutes les demandes viennent des adresses de Vercel).

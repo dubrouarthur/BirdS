@@ -20,13 +20,16 @@ import {
 import { STRINGS } from "./i18n.js";
 import { LOCAL_CMDS, LOCAL_STRINGS } from "./local-i18n.js";
 import * as L from "./local-data.js";
+import { betaAllowed, betaClosed, installTicket, leaveBetaStrip, renderBetaStrip } from "./beta.js"; // closed beta
 
 for (const [lang, strings] of Object.entries(LOCAL_STRINGS)) Object.assign(STRINGS[lang], strings);
 
 const hostOf = (base) => String(base || "").replace(/^https?:\/\//, "");
 export const localPort = () => state.health?.local_bird?.port || L.DEFAULT_PORT;
 /** The hosted page offers Bird local (its CSP lets it reach the loopback port). */
-export const localOffered = () => !onLocalOrigin() && !!state.health?.local_bird;
+// in the closed beta (beta.js), a browser that already used Bird local keeps it; others are offered nothing to install
+export const localOffered = () =>
+  !onLocalOrigin() && L.offeredBy(state.health?.local_bird, localKnown());
 
 // ------------------------------------------------------------------ routing of the page's requests
 
@@ -101,7 +104,7 @@ function commandRow(cmd) {
     "div",
     { class: "local-cmd" },
     // one unbreakable piece per word: at 360 px the command wraps between words, never inside « --port »
-    h("code", null, cmd.split(" ").flatMap((w, i) => [i ? " " : "", h("span", { class: "local-tok", text: w })])),
+    h("code", null, cmd.split(" ").flatMap((w, i) => [i ? " " : "", h("span", { class: w.length > 48 ? "local-tok local-tok-long" : "local-tok", text: w })])),
     button("btn-quiet btn-icon btn-small", "copy", t("local.copy"), async () => {
       if (await copyText(cmd)) toast(t("local.copied"), "ok");
     }),
@@ -142,7 +145,16 @@ function installBlock() {
   );
   const show = () => {
     for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.os === os));
-    cmd.replaceChildren(commandRow(L.installCommand(os, globalThis.location?.origin)));
+    if (!betaAllowed()) cmd.replaceChildren(commandRow(L.installCommand(os, globalThis.location?.origin)));
+    else {
+      // the closed beta: the command carries a short-lived install ticket of this person, asked for here
+      cmd.replaceChildren(h("p", { class: "local-where", text: t("beta.ticket.wait") }));
+      installTicket().then((tk) =>
+        cmd.replaceChildren(
+          tk ? commandRow(L.installCommand(os, globalThis.location?.origin, tk)) : h("p", { class: "local-where", role: "alert", text: t("beta.ticket.none") }),
+        ),
+      ); // prettier-ignore
+    }
     where.replaceChildren(
       ...[
         h("span", { text: t(`local.inst.where.${os}`) }),
@@ -304,9 +316,13 @@ export function renderLocalStrip({ onPrefs, onSettings } = {}) {
   // a first visit sees the offer too (one click, no code, never a probe until it is clicked): the owner's choice,
   // kept by tests/e2e/bird_local.spec.js
   if (!localOffered()) {
-    el.hidden = true;
+    // the closed beta: « Bird local · bêta fermée · Demander l'accès », never an install command
+    el.hidden = !betaClosed();
+    if (betaClosed()) renderBetaStrip(el);
+    $("starters")?.querySelector(".local-tile")?.remove(); // never a tile that offers what is not offered
     return;
   }
+  leaveBetaStrip(el);
   el.hidden = false;
   const on = activeMode() === "local";
   el.classList.toggle("is-on", on);

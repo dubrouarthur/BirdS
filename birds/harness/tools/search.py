@@ -691,13 +691,17 @@ class RelayBackend:
 
     name, label = "relay", "Bird"
 
-    def __init__(self, site: str, http, timeout: float = 15.0):
+    def __init__(self, site: str, http, timeout: float = 15.0, token: str | None = None):
         self.url, self.http, self.timeout = site.rstrip("/") + "/api/search/relay", http, timeout
+        self.token = token  # Bird local in closed beta: this installation's relay token (birds/web/local_beta.py)
         self.last: dict = {}
 
     def search(self, query: str, n: int, lang: str | None = None) -> list[dict]:
+        headers = {"X-Bird-Relay": self.token} if self.token else {}
         r = self.http.post(self.url, json={"q": query[:300], "n": max(1, min(int(n), 10)), "lang": lang},
-                           timeout=self.timeout)  # fmt: skip
+                           headers=headers, timeout=self.timeout)  # fmt: skip
+        if r.status_code == 403:  # the closed beta: no token, or a revoked installation; Wikipedia takes over
+            raise SearchError("beta_closed", "Bird local · bêta fermée : la recherche relayée par Bird demande l'accès")
         data = _json(r, self.label)
         if data.get("error"):
             raise SearchError("search_unavailable", f"{self.label}: {str(data['error'])[:120]}")
@@ -735,7 +739,7 @@ def make_search(cfg, http):
     if getattr(cfg, "tavily_api_key", None):
         chain.append(TavilyBackend(cfg.tavily_api_key, http))
     if getattr(cfg, "search_relay_url", None):
-        chain.append(RelayBackend(cfg.search_relay_url, http))
+        chain.append(RelayBackend(cfg.search_relay_url, http, token=getattr(cfg, "search_relay_token", None)))
     tail = wiki
     for backend in reversed(chain):
         tail = FallbackSearch(backend, tail) if tail else backend

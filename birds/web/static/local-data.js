@@ -232,7 +232,12 @@ export function osOf(ua) {
 }
 
 /** One command per system: it installs Bird and the model, starts them, and this page connects on its own. */
-export function installCommand(os, origin) {
+export function installCommand(os, origin, ticket = null) {
   const site = /^https:\/\//.test(String(origin || "")) ? origin : "https://www.askbird.io";
-  return os === "windows" ? `irm ${site}/install.ps1 | iex` : `curl -fsSL ${site}/install.sh | sh`;
+  // the closed beta: this person's short-lived install ticket (base64url and a dot only), never anything else
+  const q = ticket && /^[A-Za-z0-9_.-]{20,400}$/.test(ticket) ? `?t=${ticket}` : "";
+  return os === "windows" ? `irm ${site}/install.ps1${q} | iex` : `curl -fsSL ${site}/install.sh${q} | sh`;
 }
+
+/** /api/health « local_bird »: Bird local is offered (open beta, or allowed), or this browser already used it. */
+export const offeredBy = (lb, known = false) => !!lb && (lb.offered !== false || !!known);

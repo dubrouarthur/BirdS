@@ -1,0 +1,74 @@
+"""A hosted Bird with free accounts against a Supabase in memory, for tests/e2e/account.spec.js (loopback only).
+
+  .venv/bin/python tests/fixtures/account_server.py --port 9464 [--messages 10] [--agent 2]
+
+The real app (create_app) with a stable signing key: visitors without an account get ``--messages`` a day, then the
+soft sign-up wall; the account calls go to tests/fake_supabase.py (no network, no email: the code is always 123456).
+Test-only routes: POST /__test/clock {"add": 86400} | {"reset": true} moves the quota's clock; POST /__test/grant
+{"email": …} puts an address on Bird local's beta list (with --beta closed).
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from birds.web.backends import usage_event  # noqa: E402
+from birds.web.server import create_app  # noqa: E402
+from birds.web.settings import Settings  # noqa: E402
+from tests.fake_supabase import PUBLISHABLE, SECRET, URL, FakeSupabase  # noqa: E402
+
+
+class Model:
+    kind, model, tools = "completions", "scripted", []
+
+    def run(self, request, ctx) -> None:
+        n = sum(1 for m in request.messages if m["role"] == "user")
+        ctx.emit({"type": "answer", "content": f"Réponse {n} : bien reçu.", "sources": [], "files": [],
+                  "draft_email": None})  # fmt: skip
+        ctx.emit(usage_event(model=self.model, thinking=False, prompt_tokens=20, completion_tokens=6))
+
+
+def main() -> None:
+    import uvicorn
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=9464)
+    ap.add_argument("--messages", type=int, default=10)
+    ap.add_argument("--agent", type=int, default=2)
+    ap.add_argument("--beta", choices=("open", "closed"), default="open", help="Bird local's closed beta")
+    args = ap.parse_args()
+    s = Settings(demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=b"e2e-account-key-" * 3,
+                 anon_daily_messages=args.messages, anon_daily_agent=args.agent, supabase_url=URL,
+                 supabase_secret_key=SECRET, supabase_publishable_key=PUBLISHABLE, user_daily_messages=100,
+                 user_daily_agent=10, local_beta=args.beta)  # fmt: skip
+    app = create_app(s, server_backend=Model())
+    fake = FakeSupabase(fixed_code="123456")
+    app.state.accounts.auth._client = fake.client()
+    for window in app.state.accounts.windows.values():  # every browser of the spec comes from 127.0.0.1
+        window.n = 1000
+    app.state.quota_shared = None  # the anonymous shared counter is not part of the fake
+    offset = [0.0]
+    app.state.quota_clock = lambda: time.time() + offset[0]
+
+    async def clock(body: dict) -> dict:
+        offset[0] = 0.0 if body.get("reset") else offset[0] + float(body.get("add") or 0)
+        return {"offset": offset[0]}
+
+    app.add_api_route("/__test/clock", clock, methods=["POST"])
+
+    async def grant(body: dict) -> dict:  # the owner's « select bird_beta_grant(…) », for the spec
+        fake.grant(str(body.get("email") or ""))
+        app.state.local_beta.forget()
+        return {"ok": True}
+
+    app.add_api_route("/__test/grant", grant, methods=["POST"])
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

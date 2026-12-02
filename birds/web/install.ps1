@@ -21,6 +21,8 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Site = 'https://www.askbird.io'
+# la bêta fermée de Bird local : le ticket du lien d'installation (30 minutes, une seule fois), glissé ici par le site
+$BetaTicket = if ($env:BIRD_BETA_TICKET) { $env:BIRD_BETA_TICKET } else { '' }
 $Port = if ($env:BIRD_PORT) { [int]$env:BIRD_PORT } else { 8765 }
 $BirdHome = Join-Path $HOME '.bird'
 $Repo = if ($env:BIRD_REPO) { $env:BIRD_REPO } else { 'https://github.com/dubrouarthur/BirdS.git' }
@@ -339,9 +341,12 @@ function Install-Bird {
     # settings reach WSL through WSLENV (never on a command line, never written to a file: HF_TOKEN stays private)
     $env:BIRD_NO_BROWSER = '1'
     $env:BIRD_PORT = "$Port"
-    $share = @('BIRD_NO_BROWSER/u', 'BIRD_PORT/u', 'HF_TOKEN/u', 'BIRD_MODEL/u', 'BIRD_REPO/u', 'BIRD_REF/u', 'BIRD_SEARXNG_URL/u', 'BIRD_BRAVE_API_KEY/u')
+    $env:BIRD_BETA_TICKET = $BetaTicket
+    $env:BIRD_SITE = $Site
+    $share = @('BIRD_NO_BROWSER/u', 'BIRD_PORT/u', 'HF_TOKEN/u', 'BIRD_MODEL/u', 'BIRD_REPO/u', 'BIRD_REF/u', 'BIRD_SEARXNG_URL/u', 'BIRD_BRAVE_API_KEY/u', 'BIRD_BETA_TICKET/u', 'BIRD_SITE/u')
     $env:WSLENV = (@($env:WSLENV) + $share | Where-Object { $_ }) -join ':'
-    & wsl.exe -e sh -c "curl -fsSL $Site/install.sh | sh"
+    $ShUrl = if ($BetaTicket) { "$Site/install.sh?t=$BetaTicket" } else { "$Site/install.sh" }
+    & wsl.exe -e sh -c "curl -fsSL '$ShUrl' | sh"
     if ($LASTEXITCODE -ne 0) { Fail "L'installation dans WSL a échoué : voir ~/.bird/logs dans WSL." }
     if (-not (Wait-Bird)) { Fail "Bird ne répond pas sur $Url (WSL doit partager localhost : réglage par défaut de WSL 2)." }
     $WebLink = Get-BirdLink (& wsl.exe -e sh -c 'cd ~/.bird/app && ~/.bird/venv/bin/python scripts/bird_local.py --link --port $BIRD_PORT' 2>$null)
@@ -399,6 +404,8 @@ function Install-Bird {
   & $VPy -m pip install -q -r (Join-Path $App 'requirements.txt') 'uvicorn[standard]'
   Ok "Bird installé dans $App"
 
+  # la bêta fermée : le ticket du lien d'installation contre l'accès de cette machine (recherche web de Bird)
+  if ($BetaTicket) { & $VPy (Join-Path $App 'scripts\bird_local.py') --redeem $BetaTicket --site $Site }
   $out = Join-Path $Logs 'bird.log'
   $err = Join-Path $Logs 'bird.err.log'
   $proc = Start-Process -FilePath $VPy -WorkingDirectory $App -WindowStyle Hidden -PassThru `

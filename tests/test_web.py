@@ -769,7 +769,10 @@ def test_static_payload_budget():
     # and the tap-water card (water.js/.css, its icon: +17.6 kB raw, loaded on first need)
     # and the morning brief card (brief.js/.css, brief-i18n.js, loaded on first need; brief-place.js with the app: +39.7 kB
     # raw, 02/12/2026)
-    assert total < 2_132_000, f"static payload is {total} bytes"  # measured with the brief (02/12/2026)
+    # and free accounts: the soft sign-up wall, the code step, the account panel (account.js, account-data.js,
+    # account-i18n.js, account.css: +42 kB raw, 02/12/2026)
+    # and Bird local's closed beta (beta.js, its strings and rules: +8 kB raw, 02/12/2026)
+    assert total < 2_160_000, f"static payload is {total} bytes"  # measured 2 156 897 with accounts (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1762,7 +1765,7 @@ def test_windows_installer_offers_wsl_more_memory_with_the_users_yes():
         ps = client.get("/install.ps1").text
     assert "/MemTotal/" in ps and "TotalPhysicalMemory" in ps and "Read-Host" in ps
     assert "memory=${gb}GB" in ps and ".wslconfig.bak-bird" in ps and "& wsl.exe --shutdown" in ps
-    assert ps.index("Set-WslMemory $wantGb") < ps.index("curl -fsSL $Site/install.sh | sh")
+    assert ps.index("Set-WslMemory $wantGb") < ps.index("curl -fsSL '$ShUrl' | sh")
     assert "'^\\s*(n|non|no)\\s*$'" in ps  # « n » declines; Enter accepts
 
 

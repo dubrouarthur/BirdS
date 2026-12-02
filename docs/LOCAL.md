@@ -1,5 +1,9 @@
 # Bird local — le modèle sur votre machine
 
+> **Bêta fermée (depuis le 02/12/2026).** Sur le site hébergé, Bird local n'est proposé qu'aux personnes connectées
+> **et** invitées. Les commandes ci-dessous portent alors un ticket personnel (`install.sh?t=…`) que le site affiche
+> à la personne invitée (Réglages → Modèle → Bird local). Voir « Bêta fermée » en fin de page.
+
 **Le plus simple :**
 
 - Linux / macOS : `curl -fsSL https://www.askbird.io/install.sh | sh`
@@ -394,3 +398,59 @@ the same from the command line, and a chip « 2 folders » sits above the messag
 folders, secrets (`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gh`, keyrings, `AppData`, `~/.bird`), hidden folders of
 the home; links are resolved first. `GET/POST/DELETE /api/local/folders` sits behind the same guard (JSON only); the
 hosted deployment has no such route.
+
+
+## Bêta fermée
+
+Demande du propriétaire (02/12/2026) : « pour Bird local, bloque l'accès pour l'instant aux personnes autorisées à
+participer à la bêta et qui sont inscrites ». Code : `birds/web/local_beta.py`, `birds/web/static/beta.js` ; base :
+`deploy/supabase/migrations/0004_local_beta.sql` ; tests : `tests/test_local_beta.py`, `tests/js/beta.test.mjs`,
+`tests/e2e/beta.spec.js`.
+
+**Réglage.** `BIRD_LOCAL_BETA=closed` (défaut sur Vercel) ou `open` (comme avant : tout le monde). Un serveur lancé
+ailleurs, et `Settings()` dans le code, restent ouverts. `BIRD_LOCAL_BETA_EMAILS=a@b.fr,c@d.fr` autorise des adresses
+sans passer par la base (amorçage). Les comptes (`docs/QUOTAS.md` § 15) doivent être actifs : sans eux, personne.
+
+**Ce que le site fait, beta fermée :**
+
+| Point | Personne non connectée ou non invitée | Personne invitée |
+|---|---|---|
+| `/api/health` → `local_bird` | `{"offered": false, "beta": "closed", "signed_in": …, "requested": …}` | `{"offered": true, "beta": "allowed"}` |
+| Page | « Bird local · bêta fermée » + « Demander l'accès » (accueil, Réglages → Modèle) ; jamais une commande d'installation ; les autres invitations (cartes d'erreur, carte du lancement, carte du quota, menu du modèle) ne proposent plus Bird local | les commandes avec ticket, comme avant |
+| `GET /install.sh`, `/install.ps1` | 403, quelques mots vers la bêta | avec `?t=<ticket>` valide : le script, ticket et site glissés dedans (`Cache-Control: no-store`) |
+| `POST /api/search/relay` | 403 `beta_closed` sans jeton de relais valide | avec `X-Bird-Relay: <jeton>` de l'installation |
+
+« Demander l'accès » : sans compte, il ouvre d'abord la connexion ; avec un compte, il inscrit la personne sur la liste
+d'attente (`bird.beta_requests` : identifiant, date, message facultatif ; l'adresse reste dans `auth.users`).
+
+**Ticket et jeton.** Le ticket d'installation est signé par le serveur (clé dérivée de `BIRD_SIGNING_SECRET`), lié à
+la personne, valable **30 minutes**, à usage « install » seulement ; il n'ouvre rien d'autre et il est revérifié
+(personne toujours invitée) à chaque téléchargement. À la fin de l'installation, `bird_local.py --redeem` l'échange
+**une seule fois** (`POST /api/local/beta/redeem`) contre un **jeton de relais** propre à cette machine (`brl_…`,
+256 bits) : seul son SHA-256 est en base (`bird.local_installs`), le jeton est gardé en 0600 dans
+`~/.config/bird/relay.json` (ou `BIRD_RELAY_TOKEN`), envoyé avec chaque recherche relayée. Vérifié côté serveur au
+plus toutes les 5 minutes par instance : une révocation agit sous 5 minutes. Un échange refusé n'empêche pas
+l'installation : Bird local marche, sa recherche web passe par Wikipédia.
+
+**Ce qui n'est pas touché.** Bird local lui-même (sa page sur `http://127.0.0.1:8765`, son appairage
+`/api/local/pair`, qui tourne sur la machine de la personne et n'accorde rien sur le site), le mode sécurisé, et un
+navigateur déjà relié à son Bird local (il le garde, même déconnecté). Un Bird local déjà installé sans jeton (avant
+la bêta fermée) continue de marcher hors ligne ; seule sa recherche relayée reçoit « bêta fermée » et passe par
+Wikipédia (réinstaller avec le lien personnel donne le jeton).
+
+**Administrer** (SQL du tableau de bord Supabase) :
+
+```sql
+select public.bird_beta_grant('camille@example.org', 'bêta janvier');   -- inviter (avant ou après l'inscription)
+select public.bird_beta_revoke('camille@example.org');                   -- retirer, et révoquer ses installations
+select u.email, r.created_at, r.message                                   -- la liste d'attente
+  from bird.beta_requests r join auth.users u on u.id = r.user_id order by r.created_at;
+select email, granted_at, revoked_at, note from bird.beta_access order by granted_at desc;
+update bird.local_installs set revoked_at = now() where id = '<uuid>';    -- révoquer une seule machine
+```
+
+**Ce que la bêta fermée ne couvre pas.** Elle ferme ce que **le site** propose. Le dépôt Git
+(`github.com/dubrouarthur/BirdS`, **public** au 02/12/2026, vérifié) et les modèles sur Hugging Face
+(`adubrou/Bird-S-4B`, `-FP8`, `-GGUF` ; visibilité non vérifiée d'ici) restent accessibles à qui les connaît : une
+installation à la main reste possible. Pour une vraie fermeture, le propriétaire rend le dépôt privé et les modèles
+« gated » ou privés sur Hugging Face (les scripts savent déjà demander une connexion Hugging Face).

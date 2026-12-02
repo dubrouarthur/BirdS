@@ -30,6 +30,7 @@ import {
 } from "./core.js";
 import { mountFootprintPage, recordFootprint } from "./footprint.js";
 import { footprintNote, localOffered, localPanel } from "./local.js";
+import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
 import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: only when linked to Bird local
 import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
 
@@ -1289,7 +1290,7 @@ export function renderSettings() {
           !!modes.server || !state.health,
         ),
         // a choice the visitor cannot make is not shown (never a greyed « indisponible » card)
-        localOffered() && modeCard("local", t("local.mode"), t("local.mode.hint"), true),
+        localOffered() ? modeCard("local", t("local.mode"), t("local.mode.hint"), true) : betaClosed() && betaCard(),
       ),
       shown === "local" && localPanel({ onPrefs: () => hooks.onPrefs() }),
       hl.bird_local && h("p", { class: "tradeoff" }, icon("monitor"), h("span", { text: t("local.here") })),

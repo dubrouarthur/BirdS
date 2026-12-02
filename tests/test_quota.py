@@ -30,7 +30,7 @@ NOON = at("2026-11-30T12:00:00")
 
 def test_settings_defaults_from_env_and_off_switches():
     s = Settings.from_env({"VERCEL": "1"})  # the hosted deployment
-    assert (s.anon_daily_messages, s.anon_daily_agent, s.anon_ip_factor, s.quota_tz) == (50, 5, 10, TZ)
+    assert (s.anon_daily_messages, s.anon_daily_agent, s.anon_ip_factor, s.quota_tz) == (10, 2, 10, TZ)
     own = Settings.from_env({"BIRD_BASE_URL": "http://127.0.0.1:8080/v1", "BIRD_API_KEY": "k"})
     assert (own.anon_daily_messages, own.anon_daily_agent) == (0, 0)  # one's own server: no cap unless asked for
     own = Settings.from_env({"BIRD_ANON_DAILY_MESSAGES": "30"})
@@ -40,7 +40,7 @@ def test_settings_defaults_from_env_and_off_switches():
     assert (s.anon_daily_messages, s.anon_daily_agent, s.quota_tz) == (0, 0, TZ)  # an unknown zone keeps Paris
     assert Q.policy_from(s) is None  # both caps at 0: off
     s = Settings.from_env({"VERCEL": "1", "BIRD_ANON_DAILY_MESSAGES": "-3", "BIRD_ANON_DAILY_AGENT": "abc"})
-    assert (s.anon_daily_messages, s.anon_daily_agent) == (50, 5)  # unusable values keep the defaults
+    assert (s.anon_daily_messages, s.anon_daily_agent) == (10, 2)  # unusable values keep the defaults
     # a Settings built in code (tests, embedders) has no quota until it asks for one
     assert Settings().anon_daily_messages == 0 and Q.policy_from(Settings()) is None
 
@@ -67,7 +67,9 @@ def test_policy_is_off_with_an_ephemeral_key_and_on_with_a_stable_one():
 
 def test_warn_threshold():
     assert Q.Policy(messages=50).warn_at == 5
-    assert Q.Policy(messages=10).warn_at == 2
+    assert Q.Policy(messages=10).warn_at == 3  # the soft sign-up wall: « Encore 3 messages sans compte »
+    assert Q.Policy(messages=6).warn_at == 2
+    assert Q.Policy(messages=100).warn_at == 5
     assert Q.Policy(messages=3).warn_at == 1
     assert Q.Policy(messages=0).warn_at == 0
 
@@ -177,6 +179,7 @@ def test_public_state_and_headers():
         "warn_at": 5,
         "reset_at": int(at("2026-12-01T00:00:00")),
         "reset_in": 43200,
+        "tier": "anon",
     }
     assert Q.headers(p, st, NOON) == {"RateLimit-Limit": "50", "RateLimit-Remaining": "38", "RateLimit-Reset": "43200"}
     st.m = 70  # never negative

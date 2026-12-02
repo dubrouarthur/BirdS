@@ -32,6 +32,10 @@ BIRD_MODEL_FP8="adubrou/Bird-S-4B-FP8"
 BIRD_PORT="${BIRD_PORT:-8765}"
 BIRD_REPO="${BIRD_REPO:-https://github.com/dubrouarthur/BirdS.git}"
 BIRD_REF="${BIRD_REF:-ccr-f7b26c02-9v78gg}"
+# la bêta fermée de Bird local : le site glisse ici un ticket d'installation (30 minutes, une seule fois), échangé à la
+# fin contre l'accès de cette machine à la recherche web de Bird (~/.config/bird/relay.json, 0600)
+BIRD_SITE="${BIRD_SITE:-https://www.askbird.io}"
+BIRD_BETA_TICKET="${BIRD_BETA_TICKET:-}"
 VLLM_PORT="${VLLM_PORT:-8000}"
 APP="$BIRD_HOME/app"
 VENV="$BIRD_HOME/venv"
@@ -903,6 +907,10 @@ ok "Le modèle $MODEL_ID répond : « $REPLY »"
 # ---- 4. Bird, sur votre machine uniquement
 step 4/4 "Démarrage"
 cd "$APP"
+# la bêta fermée : le ticket du lien d'installation contre l'accès de cette machine (jamais écrit dans un journal)
+if [ -n "$BIRD_BETA_TICKET" ] && [ -f scripts/bird_local.py ]; then
+  "$VENV/bin/python" scripts/bird_local.py --redeem "$BIRD_BETA_TICKET" --site "$BIRD_SITE" || true
+fi
 if [ -f scripts/bird_local.py ]; then
   set -- "$VENV/bin/python" scripts/bird_local.py --vllm-url "$BASE_URL" --port "$BIRD_PORT" --no-browser
   # l'empreinte de chaque réponse mesurée sur votre carte (nvidia-smi), pas estimée
