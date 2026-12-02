@@ -48,6 +48,8 @@ class FakeSupabase:
         self.api_keys: dict[str, dict] = {}  # key id -> {"owner", "prefix", "label", "mode", "revoked_at", ...}
         self.request_at: dict[str, str] = {}  # user id -> when the Bird local request was made
         self.calls: list[tuple[str, str, dict]] = []  # (method, path, headers)
+        self.outbound: dict[tuple[str, str, str], list] = {}  # (day, kind, name) -> [calls, errors, ms buckets]
+        self.outbound_available = True
         self.down = False  # every call fails like an unreachable service
         # sign-in with Google / Microsoft (birds/web/sso.py): the codes Supabase hands back to redirect_to
         self.flows: dict[str, dict] = {}  # auth code -> {"uid", "challenge", "provider"}
@@ -205,6 +207,32 @@ class FakeSupabase:
             self.requests[a["uid"]] = a.get("msg")
             self.request_at.setdefault(a["uid"], "2026-12-02T10:00:00+00:00")
             return httpx.Response(200, json={"ok": True})
+        if name == "bird_outbound_add":  # 0008_outbound_daily.sql
+            n = 0
+            for r in a["rows"]:
+                if r.get("kind") not in ("service", "tool"):
+                    continue
+                row = self.outbound.setdefault((a["d"], r["kind"], r["name"]), [0, 0, [0] * 8])
+                row[0] += int(r.get("calls") or 0)
+                row[1] += int(r.get("errors") or 0)
+                row[2] = [x + int(y or 0) for x, y in zip(row[2], (list(r.get("ms") or []) + [0] * 8)[:8], strict=True)]
+                n += 1
+            return httpx.Response(200, json=n)
+        if name == "bird_admin_outbound":
+            if not self.outbound_available:
+                return httpx.Response(404, json={"message": "no function"})
+            agg: dict = {}
+            daily: dict = {}
+            for (day, kind, nm), (c, e, ms) in self.outbound.items():
+                cur = agg.setdefault((kind, nm), [0, 0, [0] * 8])
+                cur[0] += c
+                cur[1] += e
+                cur[2] = [x + y for x, y in zip(cur[2], ms, strict=True)]
+                if kind == "service":
+                    daily[day] = daily.get(day, 0) + c
+            rows = [{"kind": k, "name": nm, "calls": c, "errors": e, "ms": ms} for (k, nm), (c, e, ms) in agg.items()]
+            return httpx.Response(200, json={"available": True, "rows": rows,
+                                             "daily": [{"day": d, "calls": c} for d, c in sorted(daily.items())]})
         if name.startswith("bird_admin_") or name in ("bird_beta_grant", "bird_beta_revoke", "bird_api_beta_grant",
                                                       "bird_api_beta_revoke"):
             return self.admin_rpc(name, a)

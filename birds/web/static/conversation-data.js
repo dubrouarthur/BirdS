@@ -184,3 +184,14 @@ export function keepConvLang(conv, lang, src) {
   conv.langFrom = src === "ui" ? "ui" : "text";
   return true;
 }
+
+/** The title of the deck or document an answer made (its artifact in the conversation), or "": the conversation's
+ * title then needs no model call (POST /api/title takes it as « subject », like a mail's subject). */
+export function deliverableTitle(conv, turn) {
+  const ref = turn?.answer?.canvas;
+  if (!ref?.aid) return "";
+  const a = conv?.canvas?.list?.[ref.aid] || null;
+  const doc = ref.doc || (a ? a.draft || a.versions?.[a.cur]?.doc : null);
+  const kind = doc?.kind || a?.kind;
+  return doc && (kind === "deck" || kind === "doc") ? String(doc.title || "").trim() : "";
+}

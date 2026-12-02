@@ -1048,7 +1048,9 @@ class Pipeline:
             go = self.reads < MAX_READS and time.monotonic() < self.gather_until
             if go:
                 self.reads += 1
-        for r in results[:3]:
+        from birds.harness.tools.web import page_blocked  # a site that refused read_page lately: never asked again
+
+        for r in [r for r in results if not page_blocked(str(r.get("url") or ""))][:3]:
             url = str(r.get("url") or "")
             if not go or not url.startswith("https://"):
                 continue

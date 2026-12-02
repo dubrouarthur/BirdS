@@ -27,6 +27,7 @@ import json
 import logging
 import re
 import threading
+from concurrent.futures import TimeoutError as FuturesTimeout
 from datetime import UTC
 
 from birds.harness.tools import search_rank as R
@@ -1258,18 +1259,37 @@ def search_many(search, queries: list[str], n: int, lang=None, *, recency=None, 
         return results, _with_lang(info, langs[0], lang)
     free = [b for b in chain(search) if not getattr(b, "costly", False)]
     alt = None
+    # the alternative in the same language is held back ALT_HEDGE_S: a main query that has already answered a full
+    # page by then needs no second search (one SearXNG request instead of two); a slow, thin or failed one gets it.
+    # An alternative in another language (an English query in a French chat) always goes: it brings other sources.
+    main = None
+    if free and str(langs[1]) == str(langs[0]):
+        main = _executor("main").submit(search_with_info, search, queries[0], n, langs[0], deadline=deadline,
+                                        recency=recency)  # fmt: skip
+        try:
+            results, info = main.result(timeout=real(min(ALT_HEDGE_S, max(0.0, deadline.left()))))
+        except FuturesTimeout:
+            pass
+        else:
+            if len(results) >= n:
+                STATS.count("alt_skipped")
+                return results, _with_lang(info, langs[0], lang)
+    thin = main is not None and main.done()  # answered before the hedge with less than a page: alt asked now
     if free:
         bonus = deadline.sub(deadline.left(), bonus=True)
         target = search if isinstance(search, FallbackSearch) else free[0]
         alt = _executor("alt").submit(search_with_info, target, queries[1], n, langs[1], deadline=bonus,
                                       recency=recency)  # fmt: skip
-    results, info = search_with_info(search, queries[0], n, langs[0], deadline=deadline, recency=recency)
+    if main is not None:
+        results, info = main.result()
+    else:
+        results, info = search_with_info(search, queries[0], n, langs[0], deadline=deadline, recency=recency)
     info = _with_lang(info, langs[0], lang)
     if str(langs[1]) != str(lang or ""):
         info = dict(info, alt_lang=str(langs[1]))
     more = []
     if alt is not None:
-        grace = min(ALT_GRACE_S, deadline.left()) if results else deadline.left()
+        grace = min(ALT_LATE_S if thin else ALT_GRACE_S, deadline.left()) if results else deadline.left()
         try:
             more, _ = alt.result(timeout=real(grace))
         except Exception:  # noqa: BLE001 - the alternative is a bonus (late, failed or nothing found)
@@ -1282,6 +1302,8 @@ def search_many(search, queries: list[str], n: int, lang=None, *, recency=None, 
 
 
 ALT_GRACE_S = 1.0
+ALT_HEDGE_S = 0.8  # a main query answered with a full page within this time: no alternative search
+ALT_LATE_S = 2.5  # an alternative asked after a thin main answer: the time it gets (it started late)
 
 
 def query_lang(query: str, lang):

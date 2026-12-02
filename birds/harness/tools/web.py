@@ -789,13 +789,91 @@ _REFRESH = re.compile(r"<meta[^>]+http-equiv=[\"']?refresh[\"']?[^>]*content=[\"
 REFRESH_MAX_S = 5
 
 
+class SiteMemo:
+    """Sites that refused read_page lately, per process and across turns: a Cloudflare challenge or a ban (HTTP 401,
+    403, 429, 451, 503), a connection that failed or timed out. The same site is not asked again for ``ttl`` seconds
+    (the 55-minute production sample had 9 of 18 reads failing, half of them the same 403 sites asked again turn
+    after turn): read_page answers the same error at once, and the harness's own page choices skip it
+    (``page_blocked``). The key is the site (host without « www. »), never a URL nor a query; bounded in size."""
+
+    def __init__(self, ttl: float = 1800.0, max_sites: int = 512, clock=None):
+        import threading
+        import time
+
+        self.ttl, self.max_sites = ttl, max_sites
+        self.clock = clock or time.monotonic
+        self._data: dict[str, tuple[float, str]] = {}
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def site(url: str) -> str:
+        from urllib.parse import urlsplit
+
+        try:
+            host = (urlsplit(str(url or "")).hostname or "").lower()
+        except ValueError:
+            return ""
+        return host[4:] if host.startswith("www.") else host
+
+    def note(self, url: str, message: str, ttl: float | None = None) -> None:
+        site = self.site(url)
+        if not site:
+            return
+        with self._lock:
+            if len(self._data) >= self.max_sites:
+                now = self.clock()
+                self._data = {k: v for k, v in self._data.items() if v[0] > now}
+                if len(self._data) >= self.max_sites:
+                    self._data.clear()
+            self._data[site] = (self.clock() + (self.ttl if ttl is None else ttl), message[:120])
+
+    def get(self, url: str) -> str | None:
+        """The error a site gave lately, or None (never asked, or long enough ago)."""
+        site = self.site(url)
+        with self._lock:
+            hit = self._data.get(site)
+            if hit is None:
+                return None
+            if hit[0] <= self.clock():
+                del self._data[site]
+                return None
+            return hit[1]
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
+
+BLOCKED = SiteMemo()
+_SITE_STATUS = re.compile(r"^HTTP (401|403|429|451|503)\b")
+_SITE_DOWN = re.compile(r"could not be reached \((?:ConnectError|ConnectTimeout)\)|^too slow$")
+SLOW_SITE_S = 600.0  # a site that timed out may only have been slow once: asked again after 10 minutes
+
+
+def page_blocked(url: str) -> bool:
+    """Has this page's site refused read_page lately (birds.harness.tools.web.BLOCKED)? For the harness's choices of
+    pages to read (deck facts, subject sheet, Mode Agent): a search result on such a site is skipped."""
+    return BLOCKED.get(url) is not None
+
+
 def _fetch(ctx, target: str):
+    known = BLOCKED.get(target)
+    if known is not None:  # the same answer as last time, without asking the site again
+        _refused("site_refused_lately", target)
+        raise ToolError(known)
     try:
         if tainted(ctx):
             check_untrusted_url(target, ctx)
         return guard.fetch(ctx, target, extra_types=PDF_TYPES, sniff_types=PDF_SNIFF, full_type=True)
     except guard.Blocked as e:
         _refused(str(e).split(":")[0], target)
+        raise
+    except ToolError as e:
+        msg = str(e)
+        if _SITE_STATUS.match(msg):
+            BLOCKED.note(target, msg)
+        elif _SITE_DOWN.search(msg):
+            BLOCKED.note(target, msg, SLOW_SITE_S if "slow" in msg else None)
         raise
 
 

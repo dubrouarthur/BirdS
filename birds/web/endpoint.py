@@ -198,7 +198,7 @@ def probe(client: CompletionsClient, lang: str) -> dict:
 # waking) or succeeds says so at once (``note_model_state``), so the page shows the real state without a new probe.
 # ``waking_since`` is when the current start was first seen (wall clock): the page's bar counts from it, across
 # a reload or a second tab.
-MODEL_STATE_TTL_S = 30.0
+MODEL_STATE_TTL_S = 60.0  # per instance; a live turn says the state at once (note_model_state)
 MODEL_STATE_WAKING_TTL_S = 8.0  # while a machine starts, ask more often: the waiting sheet closes as soon as it runs
 MODEL_STATE_WAIT_S = 1.5
 _STATE: dict = {"at": -1e9, "value": None, "running": False, "since": None}  # None: never probed yet

@@ -38,6 +38,13 @@ viendront sur cette même base.
   service de l'API). Depuis le 02/12/2026, le serveur appelle `bird_forget` **avant** la suppression Auth : la ligne
   d'invitation API (par adresse) et le solde restant (ligne anonyme `wallet_closures`) sont donc bien traités.
 
+- `migrations/0008_outbound_daily.sql` (appliquée le 02/12/2026, nom `outbound_daily`) : `bird.outbound_daily` (jour,
+  `service` | `tool`, nom, appels, erreurs, histogramme de latence en 8 tranches ; 60 jours au plus), fonctions
+  `bird_outbound_add(d, rows)` (chaque instance y ajoute ses compteurs au plus une fois par minute) et
+  `bird_admin_outbound(today, days)` (la console, « Services appelés »), `service_role` seulement. Aucune URL, aucun
+  hôte, aucune requête, aucune personne. Essayée dans une transaction annulée avant l'application ; conseillers
+  inchangés (« RLS activée sans politique », voulu).
+
 Administration : la console `/admin` remplace le SQL à la main (`docs/ADMIN.md`).
 
 ## Comptes : réglages du tableau de bord (à faire par le propriétaire)

@@ -24,6 +24,7 @@ from birds.harness import (
     guard,
     intents,
     meter,
+    outbound,
     refusal,
     repair,
     router,
@@ -2617,4 +2618,5 @@ class Agent:
             decision=step.decision,
             error=step.error,
         )
+        outbound.count_tool(name, bool(step.error))  # calls and errors per tool, for the owner's console
         return step, result

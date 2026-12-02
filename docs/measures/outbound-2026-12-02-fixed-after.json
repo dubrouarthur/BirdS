@@ -1,0 +1,37 @@
+{
+ "supabase": {
+  "supabase_calls": 14,
+  "by_call": {
+   "bird_usage": 9,
+   "bird_outbound_add": 1,
+   "/auth/v1/user": 4
+  },
+  "page_opens": 3,
+  "messages": 6
+ },
+ "health": {
+  "health_calls": 30,
+  "model_probes": 5
+ },
+ "blocked_pages": {
+  "read_page_calls": 9,
+  "read_page_errors": 6,
+  "requests": {
+   "pages": 4
+  }
+ },
+ "deck_images": {
+  "find_image": 4,
+  "found": 4,
+  "requests": {
+   "pages": 2,
+   "openverse": 2
+  }
+ },
+ "alt_query": {
+  "searches": 3,
+  "requests": {
+   "searxng": 3
+  }
+ }
+}

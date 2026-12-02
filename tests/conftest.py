@@ -7,11 +7,16 @@ import pytest
 def _fresh_search_state():
     """A SearXNG marked degraded, an open breaker or a cached result of one test (module state) must not change what
     the next test sees."""
-    from birds.harness.tools import search
+    from birds.harness.office_media import Fetcher
+    from birds.harness.tools import search, web
 
     search.reset_state()
+    web.BLOCKED.clear()  # a site that refused read_page in one test is not refused in the next
+    Fetcher.reset()
     yield
     search.reset_state()
+    web.BLOCKED.clear()
+    Fetcher.reset()
 
 
 @pytest.fixture(autouse=True)
