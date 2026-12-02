@@ -174,6 +174,42 @@ EXTRA_TOOLS: list[dict] = [
         ["title", "columns", "rows"],
     ),
     _fn(
+        "edit_chart",
+        "Change the chart shown in the previous answer: give only what changes. The harness keeps its data, makes "
+        "a new version and shows it. Never write the chart as text.",
+        {
+            "colors": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+                "description": "Colour per label (bar or slice) or per series name, e.g. {\"T1\": \"blue\", "
+                "\"T2\": \"green\"}; {\"all\": \"red\"} for every bar. Colour names in French or English.",
+            },
+            "type": {"type": "string", "enum": ["bar", "line", "pie"], "description": "New chart type."},
+            "horizontal": {"type": "boolean", "description": "Horizontal bars (true) or vertical (false)."},
+            "sort": {"type": "string", "enum": ["desc", "asc", "label"], "description": "Order of the bars."},
+            "title": {"type": "string", "description": "New title."},
+            "unit": {"type": "string", "description": "New unit of the numbers."},
+            "add": {
+                "type": "object",
+                "additionalProperties": {"type": ["number", "string"]},
+                "description": "New labels and their numbers from the user's message, e.g. {\"T5\": 230}.",
+            },
+            "set": {
+                "type": "object",
+                "additionalProperties": {"type": ["number", "string"]},
+                "description": "Labels whose number changes, e.g. {\"T2\": 160}.",
+            },
+            "remove": {"type": "array", "items": _STR, "description": "Labels to remove."},
+            "rename": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+                "description": "Labels to rename, e.g. {\"T1\": \"Trimestre 1\"}.",
+            },
+            "reset_colors": {"type": "boolean", "description": "Back to the default colours."},
+        },
+        [],
+    ),
+    _fn(
         "find_places",
         "Find a place, an address, or places of a kind near somewhere, on OpenStreetMap. Use it when the user asks "
         "where something is, for an address, for places near a location, or to put a list of places or addresses "

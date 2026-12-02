@@ -103,6 +103,24 @@ def _num(v) -> str:
     return f"{v:g}" if isinstance(v, float) else str(v)
 
 
+def chart_state(chart: dict) -> str:
+    """What a follow-up edit must keep (birds/harness/chartedit.py): colours, horizontal bars, version, where the
+    numbers came from. ' {couleurs T1=blue, T2=green ; horizontal ; v2 ; src=request}', '' for a plain v1 chart."""
+    parts = []
+    colors = chart.get("colors") or {}
+    pairs = [(k, v) for kind in ("points", "series") for k, v in (colors.get(kind) or {}).items()]
+    if pairs:
+        tag = "couleurs" if (colors.get("points") or {}) else "séries"
+        parts.append(tag + " " + ", ".join(f"{_plain(k, 24).replace('=', '-')}={v}" for k, v in pairs[:12]))
+    if chart.get("horizontal"):
+        parts.append("horizontal")
+    if int(chart.get("version") or 1) > 1:
+        parts.append(f"v{int(chart['version'])}")
+    if chart.get("source") in ("request", "file", "web", "data") and (parts or chart.get("source") != "request"):
+        parts.append(f"src={chart['source']}")
+    return " {" + " ; ".join(parts) + "}" if parts else ""
+
+
 def chart_line(chart: dict, lab: dict) -> str:
     """'graphique : « CA » (bar, k€) colonnes Trimestre / CA — T1 120 ; T2 135', at most CHART_CAP characters. Rows are
     kept whole: a row that does not fit is left out (« ; … »), never cut in the middle of its number."""
@@ -110,7 +128,7 @@ def chart_line(chart: dict, lab: dict) -> str:
     unit = f", {_field(chart['unit'], 16)}" if chart.get("unit") else ""
     head = (
         f"{lab['chart']} : « {_field(chart.get('title'), 80)} » ({_field(chart.get('type'), 12)}{unit}) "
-        f"{lab['columns']} {' / '.join(_field(c, 30) for c in cols)} — "
+        f"{lab['columns']} {' / '.join(_field(c, 30) for c in cols)}{chart_state(chart)} — "
     )
     rows = [_field(r[0], 30) + " " + "/".join(_field(_num(v), 16) for v in r[1:]) for r in chart.get("rows") or [] if r]
     line = head + " ; ".join(rows)
@@ -127,7 +145,7 @@ def chart_line(chart: dict, lab: dict) -> str:
 # the inverse of chart_line, for « en courbe plutôt »: the chart shown is carried as data, never re-read from prose
 _CHART_LINE = re.compile(
     r"(?:graphique affiché|chart shown) : « (?P<title>.*?) » \((?P<type>[a-z0-9]+)(?:, (?P<unit>[^()]{1,24}))?\) "
-    r"(?:colonnes|columns) (?P<cols>.*?) — (?P<rows>.*?)(?= \| |\]\s*(?:\n|$)|\n|$)"
+    r"(?:colonnes|columns) (?P<cols>.*?)(?: \{(?P<state>[^}]*)\})? — (?P<rows>.*?)(?= \| |\]\s*(?:\n|$)|\n|$)"
 )
 
 

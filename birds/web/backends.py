@@ -67,6 +67,21 @@ def chart_summary(lang: str, values: int, series: int) -> str:
     )
 
 
+_EDIT_WORDS = {
+    "colors": ("couleurs", "colours"), "type": ("type", "type"), "horizontal": ("orientation", "orientation"),
+    "sort": ("ordre", "order"), "title": ("titre", "title"), "unit": ("unité", "unit"), "values": ("valeurs", "values"),
+    "labels": ("libellés", "labels"),
+}  # fmt: skip
+
+
+def chart_edit_summary(lang: str, version: int, edits: list) -> str:
+    """« Graphique mis à jour, version 2 (couleurs) »: the step line of an edit_chart call."""
+    en = lang == "en"
+    what = ", ".join(_EDIT_WORDS[e][1 if en else 0] for e in edits if e in _EDIT_WORDS)
+    tail = f" ({what})" if what else ""
+    return f"Chart updated, version {version}{tail}" if en else f"Graphique mis à jour, version {version}{tail}"
+
+
 def _stems(words: set[str]) -> set[str]:
     return {w[:-1] if len(w) > 4 and w[-1] in "sx" else w for w in words}
 
@@ -686,6 +701,7 @@ class DemoBackend:
             "make_document",
             "make_sheet",
             "make_chart",
+            "edit_chart",
             "find_places",
             "find_company",
             "convert_currency",
@@ -754,6 +770,11 @@ class DemoBackend:
             return canvas_demo.run(run, cplan, own_words(last))
         if crew_web.demo_match(last, request):
             return crew_web.demo_crew(run)  # Mode Agent, scripted
+        from birds.harness import chartedit
+
+        prev_chart = None if request.attachments else chartedit.previous_chart(request.messages[:-1])
+        if prev_chart is not None and chartedit.edit_ask(own_words(last), prev_chart):
+            return run.scenario_chart_edit(prev_chart)  # a change to the chart just shown: its next version
         from birds.web import demo_modules  # deep research, calculator, the user's modules: the real code
 
         if demo_modules.research_match(last, request):
@@ -955,7 +976,7 @@ class _DemoRun:
                 "web_images": web_images or [],
                 "code_checks": code_checks(content),
                 "widgets": widgets or [],
-                **({"memo": self._memo()} if self.context or getattr(self, "data_memo", "") else {}),
+                **({"memo": m} if (m := self._memo(charts)) else {}),
                 **({"plan": plan} if plan else {}),
                 **({"demo_next": [{"label": a, "prompt": b} for a, b in next_steps]} if next_steps else {}),
                 **({"canvas": self.adopted} if getattr(self, "adopted", None) else {}),  # the file, in the canvas too
@@ -980,11 +1001,14 @@ class _DemoRun:
             )
         )
 
-    def _memo(self) -> str:
+    def _memo(self, charts=None) -> str:
         from birds.harness.history import memo
 
         out = memo(self.lang, [], [], [], None, context=self.context) if self.context else ""
-        return (out + "\n" + getattr(self, "data_memo", "")).strip()
+        # the chart shown, as a live turn records it: « change la couleur des barres » reads it next turn
+        plain = [c for c in charts or [] if isinstance(c, dict) and c.get("v") != 2 and c.get("rows")]
+        shown = memo(self.lang, [], [], [], None, charts=plain) if plain else ""
+        return "\n".join(x for x in (out, shown, getattr(self, "data_memo", "")) if x).strip()
 
     def make_file(self, tool: str, arguments: dict, summary: str) -> dict:
         """Create a real office file with the harness tool, in a temporary folder, and return it inline."""
@@ -2064,6 +2088,12 @@ class _DemoRun:
             "Les chiffres sont fournis : je les mets en graphique, sans chercher sur le web.",
             "The figures are given: I chart them, without searching the web.",
         )
+        from birds.harness.agent import chart_call, figures_in
+
+        mine = figures_in(own_words(last))
+        if mine:  # the user's own figures: drawn as the harness draws them live (type from the shape of the data)
+            words = own_words(next((m["content"] for m in reversed(self.req.messages) if m["role"] == "user"), ""))
+            return self._chart_out(chart_call(words, figures_in(words), self.lang), words, "request")
         if re.search(r"\b(?:courbe|line|évolution|evolution)\b", last):
             args = {
                 "title": t("Demandes traitées par mois (démo)", "Requests handled per month (demo)"),
@@ -2118,6 +2148,70 @@ class _DemoRun:
             step_event(index, "make_chart", shown, "done", summary, time.monotonic() - start, info={"chart": "c1"})
         )
         self.finish(comment, charts=[spec])
+
+    def _chart_out(self, args: dict, words: str, source: str) -> None:
+        """A chart of the user's own figures (the real chart_call + normalize_chart), its comment computed from the
+        numbers (highest, lowest)."""
+        from birds.harness.tools.chart import _fmt, normalize_chart
+
+        spec, _ = normalize_chart(args, self.lang, words)
+        spec = {"id": "c1", **spec, "source": source}
+        index = self.steps
+        self.steps += 1
+        shown = {"title": spec["title"], "type": spec["type"]}
+        start = time.monotonic()
+        self.ctx.emit(step_event(index, "make_chart", shown, "running"))
+        self.pause(0.8)
+        summary = chart_summary(self.lang, len(spec["rows"]), len(spec["columns"]) - 1)
+        self.ctx.emit(
+            step_event(index, "make_chart", shown, "done", summary, time.monotonic() - start, info={"chart": "c1"})
+        )
+        rows = [r for r in spec["rows"] if r[1] is not None]
+        hi, lo = max(rows, key=lambda r: r[1]), min(rows, key=lambda r: r[1])
+        unit = f" {spec['unit']}" if spec.get("unit") else ""
+        comment = self.t(
+            f"Voici le graphique de vos chiffres. Le plus haut : {hi[0]} ({_fmt(hi[1])}{unit}) ; le plus bas : "
+            f"{lo[0]} ({_fmt(lo[1])}{unit}).",
+            f"Here is the chart of your figures. Highest: {hi[0]} ({_fmt(hi[1])}{unit}); lowest: {lo[0]} "
+            f"({_fmt(lo[1])}{unit}).",
+        )
+        self.finish(comment, charts=[spec])  # its chips: the chart's own (followups.js), as live
+
+    def scenario_chart_edit(self, prev: dict) -> None:
+        """« Change la couleur des barres en bleu pour T1… » after a chart: the real chartedit code reads the change
+        and makes the next version, shown again; a change it cannot read is asked for."""
+        from birds.harness import chartedit
+
+        last = own_words(next((m["content"] for m in reversed(self.req.messages) if m["role"] == "user"), ""))
+        edit = chartedit.parse_edit(last, prev, self.lang)
+        spec = None
+        if edit is not None:
+            try:
+                spec, changes = chartedit.apply_edit(prev, edit, self.lang, last)
+            except Exception:  # noqa: BLE001 - scripted: the demo asks again rather than invent
+                spec = None
+        if spec is None:
+            self.pause(0.3)
+            examples = [("T1 en bleu", "Mets T1 en bleu."), ("Trie par valeur", "Trie le graphique par valeur décroissante.")]
+            if self.lang == "en":
+                examples = [("Q1 in blue", "Make Q1 blue."), ("Sort by value", "Sort the chart by value, highest first.")]
+            return self.finish(self.t(
+                "En mode démo, je lis les changements simples du graphique : une couleur par barre, le type, le tri, "
+                "le titre, une valeur à ajouter ou retirer. Dites-moi lequel.",
+                "In demo mode I read simple changes to the chart: a colour per bar, the type, the order, the title, a "
+                "value to add or remove. Tell me which one."), next_steps=examples)  # fmt: skip
+        spec = {"id": "c1", **spec}
+        index = self.steps
+        self.steps += 1
+        shown = {k: v for k, v in edit.items() if k in ("colors", "type", "sort", "title", "horizontal")}
+        start = time.monotonic()
+        self.ctx.emit(step_event(index, "edit_chart", shown, "running"))
+        self.pause(0.6)
+        summary = chart_edit_summary(self.lang, spec["version"], changes)
+        info = {"chart": "c1", "version": spec["version"], "edits": changes}
+        self.ctx.emit(step_event(index, "edit_chart", shown, "done", summary, time.monotonic() - start, info=info))
+        comment = chartedit.describe(spec, self.lang)  # what changed, from the new version itself
+        self.finish(comment, charts=[spec])  # its chips: the chart's own (followups.js), as live
 
     def scenario_xss(self) -> None:
         self.pause(0.2)
@@ -3626,6 +3720,10 @@ class HarnessBackend:
             status = "done"
             summary = chart_summary(lang, info.get("values", 0), info.get("series", 0))
             preview = str(step.result or "").split("\n", 1)[0][:200]
+        elif step.tool == "edit_chart":
+            status = "done"
+            summary = chart_edit_summary(lang, int(info.get("version") or 2), info.get("edits") or [])
+            preview = ""
         else:
             status = "done"
             summary = _t(

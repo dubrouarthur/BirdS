@@ -111,6 +111,11 @@ class ChartIn(BaseModel):
     rows: list[Annotated[list[_ChartCell], Field(max_length=7)]] = Field(max_length=50)
     unit: str | None = Field(default=None, max_length=12)
     source: str | None = Field(default=None, max_length=12)
+    # what a later edit keeps (birds/harness/chartedit.py): the colours the user named, horizontal bars, the version
+    colors: dict[Literal["points", "series"], dict[Annotated[str, Field(max_length=80)], Annotated[str, Field(
+        max_length=12)]]] | None = None  # fmt: skip
+    horizontal: bool | None = None
+    version: int | None = Field(default=None, ge=1, le=999)
 
 
 class Message(BaseModel):
@@ -272,6 +277,28 @@ class ToolBody(BaseModel):
     tool: Literal["make_slides", "make_document", "make_sheet"]
     arguments: dict
     lang: Literal["fr", "en"] = "fr"
+    # the chart card's .xlsx export: the chart drawn as a native Excel chart beside its table (type, horizontal bars,
+    # the colours the user named), checked in _sheet_chart
+    chart: dict | None = None
+
+
+def _sheet_chart(raw) -> dict | None:
+    """The chart part of a .xlsx export, kept only in its checked shape: a type, a title, horizontal, and palette keys
+    (birds.harness.chartedit.COLORS) per label or series name. Anything else is dropped."""
+    from birds.harness.chartedit import COLORS
+
+    if not isinstance(raw, dict):
+        return None
+    out: dict = {"type": raw.get("type") if raw.get("type") in ("bar", "line", "pie") else "bar",
+                 "title": " ".join(str(raw.get("title") or "").split())[:120], "horizontal": raw.get("horizontal") is True}
+    colors = raw.get("colors") if isinstance(raw.get("colors"), dict) else {}
+    for kind in ("points", "series"):
+        got = colors.get(kind)
+        if isinstance(got, dict):
+            keep = {str(k)[:60]: v for k, v in list(got.items())[:60] if v in COLORS}
+            if keep:
+                out.setdefault("colors", {})[kind] = keep
+    return out
 
 
 class ApiError(HTTPException):
@@ -524,6 +551,10 @@ TOOL_TEXT = {  # why a tool is on or off on this deployment, for the "available 
     "make_chart": (
         "Affiche un graphique dans la conversation (barres, courbe, camembert)",
         "Shows a chart in the chat (bar, line, pie)",
+    ),
+    "edit_chart": (
+        "Modifie le graphique affiché (couleurs, type, tri, titre, valeurs) : une nouvelle version",
+        "Changes the chart shown (colours, type, order, title, values): a new version",
     ),
     "find_places": ("Cherche des lieux et adresses (OpenStreetMap)", "Finds places and addresses (OpenStreetMap)"),
     "find_company": ("Consulte l'annuaire officiel des entreprises", "Looks up the official French company register"),
@@ -1162,6 +1193,14 @@ def create_app(
                 TOOLS[body.tool](args, ctx)
             except (guard.ToolError, guard.Blocked) as e:
                 return {"ok": False, "error": str(e)}
+            spec = _sheet_chart(body.chart) if body.tool == "make_sheet" else None
+            if spec is not None and ctx.files:
+                from birds.harness.office import add_xlsx_chart
+
+                try:
+                    add_xlsx_chart(tmp / ctx.files[0], spec)
+                except Exception:  # noqa: BLE001 - the table alone is still the export the user asked for
+                    pass
             files = [
                 inline_file(tmp / rel, written_preview(body.tool, args, ctx.step_info), s.max_inline_file_bytes)
                 for rel in ctx.files

@@ -102,6 +102,18 @@ def items() -> list[dict]:
         out += [_item(fam, q, "yes", ["make_chart"], {"tool": "make_chart", "args": {}}) for q in yes]
         out += [_item(fam, q, "no", ["make_chart"]) for q in no]
     out += [_item("chart_howto", q, "no", ["make_chart"]) for q in B.CHART_HOWTO_NO]
+    # a change to the chart just shown (scripts/bench_charts.py, live report of 02/12/2026): the router keeps the chart
+    from birds.harness.history import memo as _memo
+
+    ce = B.bench_charts._prev()
+    ce_hist = [{"role": "user", "content": B.bench_charts.ASK}, {"role": "assistant", "content": "Voici le graphique.\n\n"
+               + _memo("fr", [{"tool": "make_chart", "arguments": {}}], [], [], None, charts=[ce])}]  # fmt: skip
+    out += [_item("chart_edits", q, "yes", ["make_chart"], {"tool": "make_chart", "args": {}}, ce_hist)
+            for q, _lang, _check in B.bench_charts.EDITS]  # fmt: skip
+    out += [_item("chart_edits", q, "yes", ["make_chart"], {"tool": "make_chart", "args": {}}, ce_hist)
+            for q, base in B.bench_charts.EDITS_MODEL if base == B.bench_charts.ASK]  # fmt: skip
+    out += [_item("chart_edits", q, "no", ["make_chart"], None, ce_hist) for q in B.bench_charts.EDITS_NO
+            if not B.chart_ask(q)]  # fmt: skip
     mp = ["find_places", "route_travel"]  # the maps family: a place on the map, or a computed road route
     out += [_item("maps", q, "yes", mp, {"tool": "find_places", "args": {}}) for q in B.MAP_YES]
     out += [_item("maps", q, "no", mp) for q in B.MAP_NO]

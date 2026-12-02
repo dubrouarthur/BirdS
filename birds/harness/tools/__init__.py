@@ -1,6 +1,7 @@
 """The product tools (8 trained ones + make_chart + the routed widget tools). Each takes arguments already validated
 against its schema (birds.tools) and a Context."""
 
+from birds.harness.chartedit import edit_chart
 from birds.harness.tools.actions import draft_email, run_python
 from birds.harness.tools.chart import make_chart
 from birds.harness.tools.company import find_company
@@ -29,6 +30,7 @@ TOOLS = {
     "make_sheet": make_sheet,
     "run_python": run_python,
     "make_chart": make_chart,
+    "edit_chart": edit_chart,
     "find_places": find_places,
     "find_company": find_company,
     "convert_currency": convert_currency,
