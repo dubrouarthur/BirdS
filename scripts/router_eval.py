@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -157,6 +158,66 @@ def report(rows: list[dict]) -> dict:
     return out
 
 
+class GroundingOracle:
+    """The labelled decision on the grounding sets (scripts/bench_grounding.py), as the router would write it: office
+    + the subject + research on a YES, office with no subject on a NO (it is still a deck or a document)."""
+
+    def __init__(self):
+        import bench_grounding as G
+
+        self.yes = {q: (s, r) for q, s, r in G.GROUND_YES}
+
+    def generate(self, prompt: str, max_tokens: int, stop, **kw) -> dict:
+        m = D._MSG.search(prompt.rsplit("<|im_start|>user", 1)[-1])
+        q = m.group("m").strip() if m else ""
+        got = next((v for k, v in self.yes.items() if " ".join(k.split()) == q), None)
+        kind = "slides" if re.search(r"pr[ée]sentation|ppt|powerpoint|deck|slides|expos", q, re.I) else "document"
+        args = {"kind": kind}
+        if got:
+            args.update(subject=got[0], research=got[1])
+        text = json.dumps({"modules": [{"tool": "office", "args": args}], "agent": "auto",
+                           "needs_web": bool(got)}, ensure_ascii=False)  # fmt: skip
+        if prompt.endswith(R.PREFIX) and text.startswith(R.PREFIX):
+            text = text[len(R.PREFIX) :]
+        return {"text": text, "prompt_tokens": len(prompt) // 4, "completion_tokens": len(text) // 4, "seconds": 0.0}
+
+
+def run_grounding(llm, tok, *, structured: str, budget: float, lang_of) -> dict:
+    """Research before writing (birds/harness/grounding.py): does the router name the subject of a deck or a document
+    about something real, and research nothing on the user's own material? Scored apart from module accuracy."""
+    import bench_grounding as G
+
+    from birds.harness import crew_checks as cc
+    from birds.harness import grounding
+
+    rows = []
+    for item in [(x, "yes") for x in G.GROUND_YES] + [((q, "", "none"), "no") for q in G.GROUND_NO]:
+        (q, want, research), label = item
+        d = R.decide(llm, tok, q, lang=lang_of(q), mode="model", structured=structured, budget=budget)
+        c = d.get("office")
+        subj = str((c.args if c else {}).get("subject") or "")
+        res = str((c.args if c else {}).get("research") or "none")
+        ch = grounding.decide(q, False, R.Plan(d))
+        rows.append({"text": q, "label": label, "office": c is not None, "subject": subj, "research": res,
+                     "needs_web": d.needs_web, "source": d.source, "looked_up": bool(ch.subject),
+                     "subject_ok": (cc.fold(want) in cc.fold(subj) or cc.fold(subj) in cc.fold(want)) and bool(subj)
+                     if label == "yes" else not subj,
+                     "research_ok": res == research if label == "yes" else res == "none"})  # fmt: skip
+    yes = [r for r in rows if r["label"] == "yes"]
+    no = [r for r in rows if r["label"] == "no"]
+    out = {"yes": len(yes), "no": len(no),
+           "office": round(sum(r["office"] for r in rows) / len(rows), 3),
+           "research_recall": round(sum(r["research"] != "none" for r in yes) / len(yes), 3),
+           "research_exact": round(sum(r["research_ok"] for r in yes) / len(yes), 3),
+           "subject_match": round(sum(r["subject_ok"] for r in yes) / len(yes), 3),
+           "needs_web_recall": round(sum(r["needs_web"] for r in yes) / len(yes), 3),
+           "looked_up_yes": sum(r["looked_up"] for r in yes),
+           "false_lookups_no": sum(r["looked_up"] for r in no),
+           "no_false_research": sum(r["research"] != "none" for r in no)}  # fmt: skip
+    print(json.dumps(out, ensure_ascii=False))
+    return {"summary": out, "rows": rows}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-url", default=os.environ.get("BIRD_BASE_URL", ""))
@@ -176,6 +237,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default="", help="JSON lines of every row")
     ap.add_argument("--without-family", default="", help="catalogue without this family's modules (a 'before' run)")
     ap.add_argument("--canvas", action="store_true", help="follow-ups on an open deliverable (the « canvas » field)")
+    ap.add_argument("--grounding", action="store_true", help="research before writing: subject / research labels")
     a = ap.parse_args(argv)
     from birds.harness.agent import detect_lang
 
@@ -184,7 +246,9 @@ def main(argv=None) -> int:
         data = sample(data, a.per_class, a.seed)
     data = data[: a.limit] if a.limit else data
     tok = TemplateTokenizer()
-    if a.fake:
+    if a.fake and a.grounding:
+        llm, structured = GroundingOracle(), ""
+    elif a.fake:
         llm, structured = D.Imitator(data), ""
     else:
         if not a.base_url:
@@ -197,6 +261,11 @@ def main(argv=None) -> int:
         else:
             structured = "" if a.structured == "none" else a.structured
         print(f"structured outputs: {structured or 'none (prompt + JSON repair)'}", file=sys.stderr)
+    if a.grounding:
+        got = run_grounding(llm, tok, structured=structured, budget=a.budget, lang_of=detect_lang)
+        if a.out:
+            Path(a.out).write_text(json.dumps(got, indent=1, ensure_ascii=False), encoding="utf-8")
+        return 0
     if a.canvas:
         if a.fake:
             ap.error("--canvas needs the real endpoint")
