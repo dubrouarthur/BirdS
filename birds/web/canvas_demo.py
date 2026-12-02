@@ -691,7 +691,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
                 return
         else:
             _illustrate(ctx, p, doc, lang)
-        emit_doc(ctx, p, doc, "final", lang, label=p.said)
+        emit_doc(ctx, p, doc, "final", lang, label=p.label or p.said)
         _ref(demo_run, p, doc, p.version + 1)
         demo_run.finish(said if done else limit_text(p, lg))
         return

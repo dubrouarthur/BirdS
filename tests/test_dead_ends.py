@@ -50,6 +50,15 @@ def test_direct_delete_answer_names_what_was_removed():
     assert p.said == "Slide 3 (“Outils”) removed: the deck now has 4 slides."
 
 
+def test_direct_theme_names_the_version_after_the_theme():
+    # « v2 · Thème Nuit » in the version list, as for a theme picked by hand; the answer stays a sentence
+    canvas = {"aid": "a0123456789ab", "version": 1, "doc": _deck(), "open": True}
+    p = turn.plan("Passe la présentation en thème Nuit", canvas, "fr")
+    assert p.mode == "direct" and p.said == "Thème appliqué : Nuit." and p.label == "Thème Nuit"
+    p = turn.plan("delete slide 3", canvas, "en")
+    assert p.label == ""
+
+
 # ---- 2. « Voici le graphique : » over a correct table: NO_CHART threw the table away, the harness could not draw it
 
 class Tok:

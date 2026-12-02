@@ -447,7 +447,7 @@ def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
             return run
     else:
         illustrate(ctx, p, doc, mode, agent, lang)
-    emit_doc(ctx, p, doc, "final", lang, label=p.said)
+    emit_doc(ctx, p, doc, "final", lang, label=p.label or p.said)
     run = Run(lang=lang, answer=said if done else _t(lang, "Je n'ai rien pu changer : ", "Nothing changed: ")
               + "; ".join(failed), stop_reason="answer")  # fmt: skip
     if done and failed:
