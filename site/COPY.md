@@ -824,3 +824,49 @@ Today’s step is called Bird S 4B. Try it on your emails, your files and your r
 - Navigation : quatre liens dans la barre (Entraîner Bird · Notre démarche · Recherche · Sobriété), le reste dans le menu
   mobile et le pied de page. Pied de page : « Petit par conviction. » puis les trois piliers.
 
+
+## Recherche — page scientifique sur les petits modèles (2 décembre 2026) / Research — scientific page on small models (2 December 2026)
+
+Pages : `recherche.html` et `en/research.html` (le HTML fait foi). Structure d'article : résumé, questions et hypothèses,
+littérature, co-conception, méthode, résultats (chacun avec un encadré « Méthode » : date, n, protocole, limite),
+questions ouvertes, notes de recherche datées, références numérotées.
+
+### FR
+
+Surtitre « Recherche · Petits modèles ». Titre : « Rendre les petits modèles *capables*. »
+
+Notre programme : montrer qu’un modèle de 4 milliards de paramètres, conçu avec son environnement d’exécution, fait le
+travail de bureau de façon fiable. Chaque résultat de cette page a son protocole, sa date, sa taille d’échantillon et ses limites.
+
+Chapitres : 01 Ce que nous étudions (Q1-Q3, H1-H3) · 02 Pourquoi petit (« La taille n’est qu’un levier parmi d’autres. ») ·
+03 Co-conception (boucle décider → réparer, valider → exécuter → vérifier → afficher ; définitions ; quatre principes) ·
+04 Méthode (« Mesurer avant de promettre. » ; trois protocoles : réel, modèle scripté, sans modèle) · 05 Résultats (5.1 à 5.5) ·
+06 Questions ouvertes · 07 Notes de recherche · Références.
+
+### EN
+
+Eyebrow “Research · Small models”. Title: “Making small models *capable*.”
+
+Our programme: to show that a 4-billion-parameter model, designed together with its runtime environment, does office work
+reliably. Every result on this page comes with its protocol, its date, its sample size and its limits.
+
+### Chiffres publiés et leur source / Published figures and their source
+
+- Banc des déclenchements : 6 872 / 6 872, 44 familles, 1 146 à servir, 5 726 à ne pas servir, le 2/12/2026
+  (`scripts/trigger_bench.py`) ; 3 613 le 29/11. Aucun modèle : garde-fou, pas mesure de capacité.
+- Routage, réel, 27/11 : 334 cas, hybride 0,976 / modèle 0,967 / règles 0,949 ; texte collé (11) 1,000 / 0,273 ;
+  décision Agent (25) 0,640 / 0,600 ; 18 / 19 erreurs complémentaires sur 323 cas ; JSON invalide 0,3 %
+  (`docs/HARNESS.md` §12, `docs/measures/router-eval-2026-11-27*.json`). Données ouvertes 3/3 (`docs/OPENDATA.md`).
+- Analyse de tableur, réel, 28/11 : 2/8 → 6/8 (`docs/HARNESS.md` §15). Choix du niveau de réflexion 7/8 ; justesse
+  7/8 = 7/8, aucun gain revendiqué (§16).
+- Compression, 28/11, 24 blocs × 512 jetons : Q8_0 accord top-1 97,6 ± 0,2 %, perplexité +0,08 ± 0,08 %, KL 0,0013 ;
+  Q5_K_M 93,5 ± 0,3 %, +0,82 ± 0,24 %, 0,0117 ; Q4_K_M 88,7 ± 0,4 %, +1,41 ± 0,36 %, 0,0293
+  (`docs/measures/gguf-kld-*.log`). Écrire « même mot suivant », jamais « qualité gardée ».
+- Modèle v0 → v1, 14 suites, 1 369 cas (`model_card/TECHNICAL.md`), régressions comprises ; jamais la colonne du
+  modèle de base, ni matériel, ni énergie d'entraînement.
+- Harnais avant / après : scénarios 20/52 → 52/52 (scripté) ; réel 5/12 → 7/12 ; mises en page 3,5 → 6,2 ;
+  suites irréprochables 0,62 → 0,86 ; pages hors sujet 7/9 → 0/9 ; suivis 43/62 → 62/62 (sans modèle) ; fichiers
+  tronqués 3 → 0 (`docs/HARNESS.md` §13, §18 ; `docs/CANVAS.md` ; `docs/measures/*`).
+- Littérature : 11 références vérifiées (Kaplan 2020, Hoffmann 2022, Sardana 2024, Hinton 2015, Ouyang 2022,
+  Gunasekar 2023, Hsieh 2023, Schick 2023, Izacard 2022, Belcak 2025 — prise de position —, Luccioni 2024).
+- Jamais sur cette page : latence, jetons par seconde, taille mémoire des cartes, nom du moteur ou du modèle de base.
