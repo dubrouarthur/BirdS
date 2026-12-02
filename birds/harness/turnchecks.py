@@ -280,3 +280,25 @@ _GREET_THANKS = re.compile(
     r"[àa]\s+plus\b",
     re.I,
 )
+
+
+# ---------------------------------------------------------------- a translation is never a mail draft
+
+_TRANSLATE_ASK = re.compile(r"\b(?:tradui[st]\w*|traduction|translat\w*)\b", re.I)
+_MAIL_WORD = re.compile(r"\b(?:brouillon|mail|e-?mails?|courriels?|draft|lettre|letter|message)\b", re.I)
+
+def no_draft_translation(target: str) -> str:
+    """The short result a draft_email call gets on a plain translation (``target``: 'en', 'fr' or '')."""
+    into = {"en": "into English", "fr": "into French"}.get(target, "into the language asked")
+    return (f"No email draft for this request: it asks for a translation, not an email. Your answer is the "
+            f"translation itself, {into}: never the original text again.")
+
+
+def translate_only(request: str, history: list[dict] | None = None) -> bool:
+    """« Traduis en anglais : « Je serai en retard » »: a translation with no mail in the request nor in the last
+    exchange. « Traduis ce mail en anglais », or « traduis-le » right after a draft, stay drafts."""
+    t = request or ""
+    if not _TRANSLATE_ASK.search(t) or _MAIL_WORD.search(t):
+        return False
+    recent = " ".join(str(m.get("content") or "") + " " + str(m.get("memo") or "") for m in (history or [])[-2:])
+    return not _MAIL_WORD.search(recent)

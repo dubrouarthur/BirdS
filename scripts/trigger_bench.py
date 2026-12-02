@@ -1589,6 +1589,23 @@ TASK_REFUSAL_NO = [  # a refusal of a tool (chart, web, file) on a request that 
 ]
 
 
+TRANSLATE_ONLY_YES = [  # a plain translation: a draft_email call gets « no draft », never a card of the original text
+    "Traduis en anglais : « Je serai en retard de dix minutes, désolé. »", "Translate into French: « See you tomorrow »",
+    "traduis « bonne année » en espagnol", "translate 'merci beaucoup' to English", "Traduction en anglais de « bonjour »",
+]
+TRANSLATE_ONLY_NO = [  # a mail to translate, or a draft just made: the draft card is the answer
+    "Traduis ce mail en anglais : « Bonjour Paul, je serai absent vendredi. »", "translate this email into French",
+    "Écris un mail à Paul pour dire que je serai en retard", "traduis ce message pour mon client anglais",
+    "Rédige une lettre et traduis-la en anglais",
+]
+
+
+def translate_only(q: str) -> bool:
+    from birds.harness import turnchecks
+
+    return turnchecks.translate_only(q)
+
+
 def task_refused(item) -> bool:
     from birds.harness import refusal
 
@@ -1740,6 +1757,7 @@ if __name__ == "__main__":
         ("check_web_needless", WEB_NEEDLESS_YES, WEB_NEEDLESS_NO, web_needless),
         ("check_small_talk", SMALL_TALK_YES, SMALL_TALK_NO, small_talk),
         ("check_task_refusal", TASK_REFUSAL_YES, TASK_REFUSAL_NO, task_refused),
+        ("check_translate_only", TRANSLATE_ONLY_YES, TRANSLATE_ONLY_NO, translate_only),
         ("check_sort_order", SORT_YES, [], sort_right),
         ("person_names", bench_person.SAME, bench_person.DIFFERENT, bench_person.same),
         ("person_privacy", bench_person.PRIVATE_YES, bench_person.PRIVATE_NO, bench_person.private),

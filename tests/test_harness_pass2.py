@@ -457,3 +457,25 @@ def test_a_streamed_plan_sentence_is_withdrawn_when_the_steps_fail(monkeypatch, 
     got = cw.run_progressive(agent, p, SimpleNamespace(reflexion="faucon"), ctx, words="3 slides about bees",
                              lang="fr", mode="demo")  # fmt: skip
     assert got is None and events[-1] == {"type": "delta_reset", "why": "check"}
+
+
+@pytest.mark.parametrize("ask, hist, only", [
+    ("Traduis en anglais : « Je serai en retard de dix minutes, désolé. »", None, True),
+    ("Translate into French: « See you tomorrow »", None, True),
+    ("Traduis ce mail en anglais : « Bonjour Paul »", None, False),
+    ("traduis-le en anglais", [{"role": "assistant", "content": "Le brouillon de mail est prêt."}], False),
+    ("Écris un mail à Paul", None, False),
+])  # fmt: skip
+def test_a_plain_translation_is_never_a_draft(ask, hist, only):
+    assert turnchecks.translate_only(ask, hist) is only
+
+
+def test_a_draft_called_on_a_translation_gets_no_card(tmp_path):
+    # live 02/12/2026: a draft card holding the untranslated French sentence, under « I'm sorry for the confusion »
+    outs = [call("draft_email", to=[], subject="Retard", body="Je serai en retard de dix minutes, désolé."),
+            "I will be ten minutes late, sorry."]  # fmt: skip
+    agent, llm = make(tmp_path, outs)
+    run = agent.run("Traduis en anglais : « Je serai en retard de dix minutes, désolé. »", lang="fr")
+    assert not run.drafts and not run.steps and run.answer == "I will be ten minutes late, sorry."
+    assert tools_said(llm, 1)[-1]["content"] == turnchecks.no_draft_translation("en")
+    assert "into English" in turnchecks.no_draft_translation("en")

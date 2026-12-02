@@ -1118,6 +1118,8 @@ class Agent:
         name = call.get("name")
         if name == "web_search" and getattr(ctx, "web_needless", False):
             return turnchecks.WEB_NOT_NEEDED
+        if name == "draft_email" and getattr(ctx, "translate_only", False):
+            return turnchecks.no_draft_translation(facts.translation_target(ctx.request))
         if name != "read_file" or ctx.attached or ctx.files or getattr(self.cfg, "canvas_sink", None) is not None:
             return ""
         from birds.harness.tools import files as _files
@@ -1762,6 +1764,10 @@ class Agent:
                                     and not getattr(run, "privacy", False) and turnchecks.self_contained(req, attached))
             office = plan.decision.get("office") if plan.active else None
             ctx.email_ask = bool(office is not None and office.args.get("kind") == "email")
+            # « Traduis en anglais : « Je serai en retard » » with no mail in sight: a draft_email call would show a card
+            # holding the untranslated sentence (live 02/12/2026); it gets a short result instead (the tool stays
+            # offered: withheld, the model refused the translation three times in a row)
+            ctx.translate_only = turnchecks.translate_only(req, history)
             if turnchecks.reword_inline(req):
                 # « Reformule plus poliment : « envoie-moi le rapport ce soir » »: reworded inline, never a draft card
                 routed.add("draft_email")

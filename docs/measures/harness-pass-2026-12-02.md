@@ -91,3 +91,22 @@ Familles ajoutées :
 | 9 | brouillons de mail | corrigé : mise à jour annoncée sans brouillon, demande de détails relancée, reformulation entre guillemets jamais en mail, phrase dans la langue de la conversation. Les exemples ajoutés au routeur sont remplacés par un veto (le prompt du routeur ne change pas) |
 | 10 | tri inversé | corrigé (`chartedit.ascending`) |
 | 11 | routeur payé sur « bonjour » | corrigé : routeur sauté sur les échanges de politesse, 1er jeton 0,71 → 0,39 s |
+
+## 5. Relecture indépendante (02/12/2026)
+
+Régressions trouvées dans la passe et corrigées (tests dans `tests/test_harness_pass2.py`, banc
+11110 → **11134/11134**) :
+
+| constat | correction |
+|---|---|
+| Sur une demande qui contient « écris », « résume » ou « rédige », un refus d'outil recevait le rappel « aucun outil n'est nécessaire », et les outils capables étaient retirés : « fais un graphique … et écris un commentaire » → « je ne peux pas générer de graphique » ne rappelait plus `make_chart`, « cherche et résume l'actualité » ne rappelait plus `web_search` | `refusal.refuses_task` : ce rappel ne part que si la réponse refuse la tâche sans outil elle-même (« je ne peux pas traduire », « I can't do that » sur une traduction). Famille de banc `check_task_refusal` 11/11 |
+| « ok », « d'accord », « parfait » juste après une offre de Bird (« Je les mets en graphique ? ») sautaient le routeur | `turnchecks.small_talk` : un accord après une question de Bird est routé ; bonjour et merci sautent toujours le routeur |
+| Une recherche demandée en toutes lettres (« cherche une recette », « sur internet », « avec sources ») pouvait recevoir « no web search needed » | `turnchecks.self_contained` exclut ces mots (3 cas ajoutés à `check_web_needless`, 22/22) |
+| « et à 4 % ? » après « non, plutôt sur 25 ans » : le message précédent n'est pas un prêt, rien n'était recalculé | `calc.refine_chain` remonte au dernier prêt et applique les corrections dans l'ordre. En direct (360 px, clair et sombre) : 200 000 / 25 / 4 → 1 055,67 €, fiche calc à chaque tour |
+| La phrase de plan diffusée restait collée à la réponse quand les étapes échouaient et que la génération unique prenait le relais | `delta_reset` envoyé avant la génération unique |
+| Traduction simple : carte brouillon contenant la phrase **non traduite** (« I'm sorry for the confusion » au-dessus) | `turnchecks.translate_only` : `draft_email` reçoit un résultat court nommant la langue cible, sans étape ni carte (l'outil reste proposé). Famille `check_translate_only` 10/10 |
+
+A/B en direct, « Traduis en anglais : « Je serai en retard de dix minutes, désolé. » » : avant, 2/2 avec une carte
+brouillon en français, 3 générations et un retrait du texte ; après, 3/3 « I will be ten minutes late, sorry. »,
+2 générations, aucun retrait, aucune carte. « Traduis ce mail en anglais : … » garde sa carte brouillon (2/2).
+Les 15 cas de `scripts/harness_checks_live.py` ont été rejoués une fois : aucune régression.
