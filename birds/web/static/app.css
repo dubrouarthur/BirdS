@@ -838,6 +838,11 @@ html[data-side="closed"] body:not(.side-open) .side {
 }
 
 /* ------------------------------------------------------------ empty state (hero: see « first impression ») */
+/* a stored conversation opens (theme.js marks it before the first paint): no hero shown first, then replaced by its
+   turns once they are drawn (app.js init) */
+html[data-restoring] #empty {
+  visibility: hidden;
+}
 /* « Mode démo »: a plain micro-label, no box */
 .demo-note {
   margin-block-start: var(--sp-3);

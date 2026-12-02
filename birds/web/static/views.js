@@ -1720,6 +1720,8 @@ const THUMBS = { doc: DOC_THUMB, deck: DECK_THUMB, site: SITE_THUMB, brief: BRIE
 function renderStarters() {
   const list = $("starters");
   if (!list) return;
+  // Bird local's tile (local.js) is there when views.js comes after the first screen (app.js engine()): it stays
+  const local = list.querySelector(".local-tile");
   put(
     list,
     STARTERS.map((a) =>
@@ -1765,6 +1767,7 @@ function renderStarters() {
       ),
     ),
   );
+  if (local) list.append(local);
   // the cards arrive one after the other (CSSOM, allowed by the CSP: no inline style attribute)
   [...list.children].forEach((li, i) => li.style.setProperty("--i", i));
 }

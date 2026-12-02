@@ -43,17 +43,6 @@ import { initAccount } from "./account.js"; // free accounts: the soft sign-up w
 import { launchNow, launchWhenText, renderLaunch, setLaunchHooks } from "./launch.js"; // the official opening
 // the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
 import { closeWaking, openWaking, setWakingHooks, wakingFor, wakingReady, wakingShown } from "./waking.js";
-import { wire as wireRich } from "./richcode.js";
-import {
-  editUser,
-  exportMarkdown,
-  forgetRendered,
-  renderConversation,
-  setHandlers,
-  tick,
-  updateStream,
-  updateTurn,
-} from "./turns.js";
 import {
   addImage,
   bindLightbox,
@@ -67,30 +56,9 @@ import {
   readyImages,
   removeImage,
 } from "./attach.js";
-import {
-  convUsages,
-  ledgerAdd,
-  openShortcuts,
-  openWelcome,
-  renderAbout,
-  renderFootprint,
-  renderSettings,
-  setViewHooks,
-  totals,
-} from "./views.js";
-import {
-  addNote,
-  applyAgentEvent,
-  countdownText,
-  deliverablesOf,
-} from "./agents.js";
-import { cleanPlan, planNews } from "./plan.js"; // task plan checklist (w1-harness)
 import * as lazy from "./lazy.js"; // the canvas (decks, documents, code, sheets), widgets, charts: on first need
-import { setModuleHooks } from "./modules.js";
-import { applyResearchEvent } from "./research.js";
 import { mountPicker, updatePicker } from "./reflexion.js"; // Mode Réflexion: the bird picker
 import { effectiveChoice, isLimited, localLimits, normalizeChoice, thinks } from "./reflexion-data.js";
-import { chipsWaiting, cleanSuggestions } from "./followups.js"; // Bird's next steps (the suggestions event)
 import * as cx from "./conversation.js"; // versions, inline edit, documents in context, dialogs, back button
 import * as kept from "./keep.js"; // PDFs, office files and image thumbnails kept across a reload (IndexedDB)
 import {
@@ -120,7 +88,105 @@ import { foldersShown, loadFolders, renderFoldersChip } from "./folders.js"; // 
 import { loadAgentMode } from "./agent-mode.js"; // Mode Agent: Auto by default; Activé for this session only
 import * as pz from "./personal.js"; // custom instructions, temporary chat, pin / archive, read aloud
 import { initStudioPick, setStudioHooks, studioEvent, studioPayload, studioReady, syncPick, turnByline } from "./studio-pick.js"; // Bird AI Studio
-import "./delight.js"; // the bird lands when an answer is metered, the receipt's leaf sprouts, an Easter egg
+
+// ------------------------------------------------------------------ the conversation's modules, after the first screen
+// The empty chat and its composer need none of these: the turns and their answers (turns.js, Markdown, previews,
+// footprint), the pages (views.js: Réglages, Empreinte, À propos, the welcome), agents, research, the task plan,
+// Bird's next steps, code blocks, the small delights. They come when the page is idle, at once when a stored
+// conversation, a page (#reglages) or a message needs them (with the whole style sheets, all.css: the first screen
+// blocks on its own rules only, birds/web/assets.py). Until then T, V… are null: there is nothing of theirs on screen,
+// and their arrival draws what is open (afterEngine).
+let T = null; // turns.js
+let V = null; // views.js
+let AG = null; // agents.js
+let PL = null; // plan.js: the task plan checklist (w1-harness)
+let RS = null; // research.js
+let FU = null; // followups.js: Bird's next steps (the suggestions event)
+let engineAsk = null;
+let engineToldFail = false;
+const engineSetup = []; // hooks and wiring given to the modules once they are here (init)
+
+/** The whole style sheets (all.css), right after the first screen's own rules: the cascade keeps its order, and the
+ * first-screen sheet, now a copy of what all.css holds, goes. Resolves when they apply; rejects when they failed to
+ * load (the conversation's modules then fail with them: never a conversation drawn without its styles). */
+let allCss = null;
+function loadAllCss() {
+  allCss ||= new Promise((done, failed) => {
+    const first = document.querySelector("link[data-all]");
+    if (!first) return done();
+    const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: first.dataset.all });
+    link.dataset.bundle = first.dataset.bundle || "";
+    link.onload = () => {
+      first.remove(); // the same rules again, in the same order: nothing on screen changes
+      done();
+    };
+    link.onerror = () => {
+      allCss = null; // asked again at the next need
+      link.remove();
+      failed(new Error("all.css"));
+    };
+    first.after(link); // before any sheet a module adds later (canvas.css…): the cascade's order stays
+  });
+  return allCss;
+}
+
+/** turns.js and the others (with all.css), fetched together; resolves once they are set up. */
+function engine() {
+  if (!engineAsk) {
+    const base = new URL("./", import.meta.url).href;
+    for (const name of (document.querySelector('meta[name="bird-engine"]')?.content || "").split(/\s+/).filter(Boolean))
+      if (!document.querySelector(`link[href="${base}${name}"]`))
+        document.head.append(Object.assign(document.createElement("link"), { rel: "modulepreload", href: base + name }));
+    engineAsk = Promise.all([
+      import("./turns.js"),
+      import("./views.js"),
+      import("./agents.js"),
+      import("./plan.js"),
+      import("./research.js"),
+      import("./followups.js"),
+      import("./modules.js"),
+      import("./richcode.js"),
+      import("./delight.js"), // the bird lands when an answer is metered, the receipt's leaf sprouts, an Easter egg
+      loadAllCss(),
+    ]).then(([turns, views, agents, plan, research, followups, modules, richcode]) => {
+      [T, V, AG, PL, RS, FU] = [turns, views, agents, plan, research, followups];
+      for (const set of engineSetup) set({ turns, views, modules, richcode });
+      afterEngine();
+    }, (err) => {
+      engineAsk = null; // asked again at the next need
+      throw err;
+    });
+  }
+  return engineAsk;
+}
+/** Asked by something to draw (a stored conversation, a page): its arrival draws it; a failure says how to recover. */
+function needEngine() {
+  engine().catch(() => {
+    if (engineToldFail) return;
+    engineToldFail = true;
+    toast(t("lazy.failed"), "error", { action: { label: t("lazy.reload"), run: () => location.reload() } });
+  });
+}
+const onEngine = (set) => engineSetup.push(set);
+let booted = false; // init drew the first screen: from then on the modules' arrival draws what is open
+function afterEngine() {
+  if (!booted) return; // init draws once it has them
+  renderChat();
+  if (PAGES.includes(state.view)) drawPage(state.view);
+}
+const PAGES = ["footprint", "settings", "about"];
+function drawPage(view) {
+  if (!V) return needEngine();
+  if (view === "footprint") V.renderFootprint();
+  if (view === "settings") V.renderSettings();
+  if (view === "about") V.renderAbout();
+}
+// what turns.js draws: nothing to do before it is here when the conversation is empty; else its arrival draws it all
+const renderConversation = () => (T ? T.renderConversation() : state.conv?.turns?.length && needEngine());
+const updateTurn = (turn) => (T ? T.updateTurn(turn) : needEngine());
+const updateStream = (turn) => (T ? T.updateStream(turn) : needEngine());
+const forgetRendered = () => T?.forgetRendered();
+const tick = () => T?.tick();
 let planTimer = 0; // the plan card's countdown (Auto, high confidence)
 let teamDone = false; // a team finished while the tab was hidden: « ✓ » in the tab title
 // Mode Réflexion and the Settings reasoning switch say the same thing: the bird picked is the more precise choice,
@@ -742,9 +808,11 @@ function exportConv(id) {
       .replace(/^-|-$/g, "")
       .slice(0, 40) || "bird"
   }.md`;
-  download(name, "text/markdown;charset=utf-8", exportMarkdown(conv));
   closeConvMenu(true);
-  toast(t("toast.exported"), "ok");
+  engine().then(() => {
+    download(name, "text/markdown;charset=utf-8", T.exportMarkdown(conv));
+    toast(t("toast.exported"), "ok");
+  }, needEngine);
 }
 
 /** Delete at once, with « Annuler » in the toast for a few seconds (no blocking confirm()). */
@@ -921,9 +989,7 @@ function showView(view, hash = VIEW_HASH[view]) {
     $(`view-${name}`).hidden = name !== view;
   $("dock").hidden = view !== "chat";
   $("btn-back").hidden = view === "chat";
-  if (view === "footprint") renderFootprint();
-  if (view === "settings") renderSettings();
-  if (view === "about") renderAbout();
+  if (PAGES.includes(view)) drawPage(view); // views.js: drawn now, or on its arrival
   if (view === "studio") {
     const route = studioRoute; // #studio/agent/<id> or #studio/new, read once at start (Back, reload)
     studioRoute = "";
@@ -971,10 +1037,15 @@ function showModelSettings() {
   showView("settings", "#reglages-modele");
   // the page's own scroller only: scrollIntoView also scrolled the window (body overflow: hidden), which pushed the
   // top bar off screen with no way back, on a phone and on a desktop (red-team review of lot 3)
-  const section = document.getElementById("settings-model");
-  const scroller = $("scroll");
-  if (section && scroller)
-    scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  const go = () => {
+    const section = document.getElementById("settings-model");
+    const scroller = $("scroll");
+    if (section && scroller && state.view === "settings")
+      scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  };
+  // views.js draws Réglages: on a cold #reglages-modele it is not here yet, and its arrival draws the page first
+  if (V) go();
+  else engine().then(go, needEngine);
 }
 /** Réglages, on « Clés API » once it is drawn (it asks the server first): the page's own scroller only. */
 function showApiSettings(tries = 20) {
@@ -987,7 +1058,8 @@ function showApiSettings(tries = 20) {
       section.querySelector("textarea, button")?.focus({ preventScroll: true });
     } else if (left > 0) setTimeout(() => go(left - 1), 150);
   };
-  go(tries);
+  if (V) go(tries);
+  else engine().then(() => go(tries), needEngine); // a cold #reglages-api: views.js draws the page first
 }
 let studioRoute = ""; // Bird AI Studio: the workspace of one agent (#studio/agent/<id>), or a new one (#studio/new)
 function openFromHash() {
@@ -1091,7 +1163,7 @@ function updateTop() {
   const deliv = allDeliverables(state.conv);
   $("btn-deliverables").hidden = !deliv.length || state.view !== "chat";
   $("deliverables-n").textContent = deliv.length ? String(deliv.length) : "";
-  syncFootprintChip(totals(convUsages(state.conv)));
+  if (V) syncFootprintChip(V.totals(V.convUsages(state.conv))); // no answer measured before views.js is here
   pz.syncTemp(); // « Conversation temporaire »: its switch on an empty chat, its banner
   syncTitle();
 }
@@ -1221,7 +1293,9 @@ const needsHeavy = (conv) =>
   );
 
 function renderChat() {
-  lazy.whenReady(canvasFollows); // the canvas follows the conversation shown
+  // the canvas follows the conversation shown: loaded now when it has something for it, else whenever it comes
+  if (needsHeavy(state.conv) || Object.keys(state.conv?.canvas?.list || {}).length) lazy.whenReady(canvasFollows);
+  else lazy.whenLoaded(canvasFollows);
   renderEmpty();
   renderConversation();
   renderAttachments();
@@ -2462,7 +2536,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
             ? event.reflexion
             : null, // checked when drawn
       };
-      if (event.plan !== undefined) turn.plan = cleanPlan(event.plan); // the final checklist, or none
+      if (event.plan !== undefined) turn.plan = PL.cleanPlan(event.plan); // the final checklist, or none
       lazy.mods.canvas?.onAnswer(conv, turn, event.canvas);
       turn.files.push(...(event.files || []));
       turn.text = "";
@@ -2470,8 +2544,8 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       break;
     case "plan": {
       // the task plan ticked from what really happened (birds/harness/plan.py); read out when an item is done
-      const next = cleanPlan(event);
-      const news = planNews(turn.plan, next);
+      const next = PL.cleanPlan(event);
+      const news = PL.planNews(turn.plan, next);
       turn.plan = next;
       if (news) announce(news);
       break;
@@ -2480,11 +2554,11 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       turn.usage = event;
       break;
     case "suggestions": // Bird's next steps (birds/harness/nextsteps.py): normally late, after « final »
-      if (turn.answer) turn.answer.suggestions = cleanSuggestions(event.items);
-      chipsWaiting.delete(turn);
+      if (turn.answer) turn.answer.suggestions = FU.cleanSuggestions(event.items);
+      FU.chipsWaiting.delete(turn);
       break;
     case "agent_plan": {
-      const said = applyAgentEvent(turn, event);
+      const said = AG.applyAgentEvent(turn, event);
       if (turn.crewPlan) {
         turn.ui.planArmed = turn.crewPlan.auto > 0; // the countdown runs in this page only, never after a reload
         armPlanTimer();
@@ -2499,7 +2573,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       break;
     case "agent_research": {
       // deep research's live board: replaced whole by each event; only its transitions are read out
-      const said = applyResearchEvent(turn, event);
+      const said = RS.applyResearchEvent(turn, event);
       if (said) announce(said);
       break;
     }
@@ -2511,7 +2585,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     case "agent_deliverable":
     case "agent_slice": {
       // the board itself is not a live region (it is redrawn on every event): only the transitions are read out
-      const said = applyAgentEvent(turn, event);
+      const said = AG.applyAgentEvent(turn, event);
       if (event.type === "agent_start" && !turn.crew?.slice)
         announce(t("agent.chip"));
       else if (said) announce(said);
@@ -2579,7 +2653,7 @@ async function readLate(turn, conv, events, controller, stopWatch) {
   } finally {
     stopWatch();
     if (state.late === controller) state.late = null;
-    const waited = chipsWaiting.delete(turn);
+    const waited = FU.chipsWaiting.delete(turn);
     countUsage(turn, conv);
     saveConv(conv);
     if (waited && state.conv === conv) updateTurn(turn); // no next steps after all: the widget chips show
@@ -2590,7 +2664,7 @@ async function readLate(turn, conv, events, controller, stopWatch) {
 function countUsage(turn, conv) {
   if (turn.usage && turn.status === "done" && !turn.counted) {
     turn.counted = true;
-    ledgerAdd(turn.usage, pz.isTemp(conv) ? null : conv.id); // a temporary chat: the footprint's numbers only
+    V.ledgerAdd(turn.usage, pz.isTemp(conv) ? null : conv.id); // a temporary chat: the footprint's numbers only
   }
 }
 
@@ -2721,7 +2795,7 @@ async function runTurn(turn, extra = {}) {
         finished = true;
         late = Array.isArray(event.pending) && event.pending.length > 0;
         if (late && event.pending.includes("suggestions") && turn.answer)
-          chipsWaiting.add(turn);
+          FU.chipsWaiting.add(turn);
         break;
       } else
         handleEvent(
@@ -2782,7 +2856,7 @@ async function runTurn(turn, extra = {}) {
     if (late) readLate(turn, conv, events, controller, stopWatch);
     else {
       stopWatch();
-      chipsWaiting.delete(turn);
+      FU.chipsWaiting.delete(turn);
     }
     // the team did not report its end: the user stopped it, the server failed, or the connection was lost
     if (turn.status === "stopped" && turn.crew) turn.crew.checkpoint = ""; // Stop frees everything: no resume
@@ -2791,7 +2865,7 @@ async function runTurn(turn, extra = {}) {
       !turn.crew.done &&
       !["confirm", "slice"].includes(turn.status)
     )
-      applyAgentEvent(turn, {
+      AG.applyAgentEvent(turn, {
         type: "agent_done",
         ok: false,
         stopped: turn.status === "stopped",
@@ -2876,7 +2950,25 @@ function unsendForQuota(conv, turn, content, images, docs) {
   saveConv(conv);
 }
 
+let sendWaits = null; // the message waiting for the conversation's modules: the last one asked
 function send(text, opts = {}) {
+  // the conversation's modules are not here yet (a message typed in the first seconds): it goes once they are. One
+  // message only, the last asked; one typed in the message box goes as the box then reads (the person may have
+  // changed it meanwhile: never sent stale, never their newer text wiped by the old one)
+  if (!T) {
+    const first = !sendWaits;
+    sendWaits = { text, opts, typed: text === input().value };
+    if (first)
+      engine().then(
+        () => {
+          const w = sendWaits;
+          sendWaits = null;
+          send(w.typed ? input().value : w.text, w.opts);
+        },
+        () => ((sendWaits = null), needEngine()),
+      );
+    return;
+  }
   const images = readyImages();
   let content = String(text ?? "").trim();
   if (!content && images.length) content = t("att.img.default");
@@ -3170,7 +3262,7 @@ async function exportAnswer(turn, format) {
 /** « Modifier » on the last question (shortcut): it opens in place, like any other. */
 function editLast() {
   if (state.busy) return;
-  editUser(
+  T?.editUser(
     [...state.conv.turns].reverse().find((x) => x.role === "user" && !x.hidden),
   );
 }
@@ -3301,7 +3393,7 @@ function armPlanTimer() {
     const left = document.querySelector(
       `[data-turn="${turn.id}"] [data-plan-count]`,
     );
-    if (left) left.textContent = countdownText(cp);
+    if (left) left.textContent = AG.countdownText(cp);
     if (Date.now() >= cp.deadline) {
       window.clearInterval(planTimer);
       planTimer = 0;
@@ -3377,7 +3469,7 @@ async function sendNote(turn, note) {
   } catch {
     /* offline or another instance: the note goes with the next slice */
   }
-  addNote(turn, { id, kind: note.kind, value }, delivered);
+  AG.addNote(turn, { id, kind: note.kind, value }, delivered);
   updateTurn(turn);
   document
     .querySelector(`[data-turn="${turn.id}"] [data-act="agent-note"]`)
@@ -3477,7 +3569,7 @@ function allDeliverables(conv) {
         at: turn.ts || i,
       });
   });
-  for (const d of deliverablesOf(conv))
+  for (const d of AG?.deliverablesOf(conv) || []) // agents.js is here whenever a conversation is drawn
     if (!inCanvas.has(d.name)) out.push({ type: "file", ...d, at: 0 });
   return out.sort((x, y) => (y.at || 0) - (x.at || 0));
 }
@@ -3863,10 +3955,12 @@ function bind() {
   });
 
   // Code blocks: wrap, download, expand; formula chips; folded lists (delegated once, see richcode.js).
-  wireRich($("conversation"), {
-    copy: (text, done) => copyText(text, done),
-    download,
-  });
+  onEngine(({ richcode }) =>
+    richcode.wire($("conversation"), {
+      copy: (text, done) => copyText(text, done),
+      download,
+    }),
+  );
   // Code blocks: copy only the code (read at click time, so a block redrawn while streaming copies its latest text).
   $("conversation").addEventListener("click", (e) => {
     const btn = e.target.closest?.("[data-copy-code]");
@@ -3920,7 +4014,7 @@ function bind() {
       el.focus();
     } else if (!typing && !mod && e.key === "?") {
       e.preventDefault();
-      openShortcuts();
+      engine().then(() => V.openShortcuts(), needEngine);
     }
   });
   window.addEventListener("online", () => {
@@ -4016,9 +4110,7 @@ function refreshAll() {
   renderSidebar();
   renderChat();
   localStrip();
-  if (state.view === "footprint") renderFootprint();
-  if (state.view === "settings") renderSettings();
-  if (state.view === "about") renderAbout();
+  if (PAGES.includes(state.view)) drawPage(state.view);
   updateTop();
 }
 
@@ -4085,7 +4177,7 @@ async function init() {
     closeSide: () => isNarrow() && setSidebar(false),
     refresh: () => loadHealth().then(() => state.health && refreshAll()),
   });
-  setHandlers({
+  onEngine(({ turns }) => turns.setHandlers({
     onConfirm: answerConfirm,
     onRegenerate: (turn) => regenerate(state.conv.turns.indexOf(turn)),
     onRetry: (turn) => regenerate(state.conv.turns.indexOf(turn)),
@@ -4135,7 +4227,7 @@ async function init() {
     onUseLocal: (turn) => useLocalNow(turn),
     onWaitModel: (turn) => waitForModel(turn),
     onStopWait: () => stopWaiting(),
-  });
+  }));
   // data card hook (datakit.js): « Modifier le graphique » sends its edit as the next message
   window.addEventListener("bird:send", (e) => {
     if (state.busy || !state.online || pendingConfirm()) return; // the composer gets the text instead
@@ -4191,12 +4283,11 @@ async function init() {
   lazy.onFail(() =>
     toast(t("lazy.failed"), "error", { action: { label: t("lazy.reload"), run: () => location.reload() } }),
   );
-  lazy.soon();
-  setModuleHooks({
+  onEngine(({ modules }) => modules.setModuleHooks({
     onChange: () => saveConv(),
     onSuggest: (text) => send(text),
     headers: requestHeaders,
-  });
+  }));
   pz.setPersonalHooks({
     openConv,
     deleteConv,
@@ -4210,7 +4301,7 @@ async function init() {
     },
   });
   pz.initSpeech(() => (forgetRendered(), renderConversation())); // an on-device voice appeared: « Lire à voix haute »
-  setViewHooks({
+  onEngine(({ views }) => views.setViewHooks({
     onFolders: () => foldersChip(),
     onPrefs: () => {
       // the Settings switch, only when it is the switch that changed (a theme or language change keeps the bird):
@@ -4249,7 +4340,7 @@ async function init() {
       send(text);
     },
     testEndpoint,
-  });
+  }));
   // a card's next ask (opendata.js « Pour continuer »): sent like a typed message, never while a turn runs
   document.addEventListener("bird:ask", (e) => {
     const text = typeof e.detail === "string" ? e.detail.trim() : "";
@@ -4269,11 +4360,20 @@ async function init() {
   applyStrings();
   setSidebar(!isNarrow() && store.get("bird.side") !== "0");
   renderSidebar();
-  // a conversation with cards, charts or a deliverable is drawn once its modules are here (the data is local, the
-  // wait short): drawn before, it was drawn again when they came and its cards pushed the view down (CLS 0.25)
-  if (needsHeavy(state.conv))
-    await Promise.race([lazy.load().catch(() => null), new Promise((done) => window.setTimeout(done, 1200))]);
+  // a stored conversation, a page (#reglages) or the welcome need the conversation's modules: asked for at once
+  const turnsShown = !!state.conv.turns.length;
+  if (turnsShown || !state.prefs.welcomed || location.hash.length > 1) needEngine();
+  // the conversation is drawn once they are here (with all.css), in one go; one with cards, charts or a deliverable
+  // also waits for those modules (the data is local, the wait short): drawn before, it was drawn again when they came
+  // and its cards pushed the view down (CLS 0.25)
+  await Promise.all([
+    turnsShown && engine().catch(() => null),
+    needsHeavy(state.conv) &&
+      Promise.race([lazy.load().catch(() => null), new Promise((done) => window.setTimeout(done, 1200))]),
+  ]);
   renderChat();
+  delete document.documentElement.dataset.restoring; // theme.js: the hero's place is the conversation's now
+  booted = true;
   await loadHealth();
   renderChat();
   localStrip();
@@ -4305,9 +4405,16 @@ async function init() {
   autosize();
   scrollToEnd(true);
   document.body.classList.add("ready");
+  // the empty chat is drawn: the conversation's modules then the canvas's come while the page is idle, or at the
+  // first touch, key or focus (a message is on its way)
+  const early = () => engine().catch(() => null);
+  for (const type of ["pointerdown", "keydown", "focusin"])
+    document.addEventListener(type, early, { capture: true, once: true, passive: true });
+  const idle = window.requestIdleCallback || ((fn) => window.setTimeout(fn, 300));
+  idle(() => early().then(() => lazy.soon()), { timeout: 1500 });
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
   const linked = quickFromLink();
-  if (!state.prefs.welcomed) openWelcome();
+  if (!state.prefs.welcomed) engine().then(() => V.openWelcome(), needEngine);
   else {
     // a touch screen opens on its one-line message box, unfocused (as ChatGPT): a focus there would expand it and
     // hide the notes before anyone touched it

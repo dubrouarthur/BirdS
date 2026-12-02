@@ -4,8 +4,12 @@ Every file of ``static/`` is also served under ``/static/v/<version>/…``, wher
 directory: a deployment that changes any file changes every URL, so those responses can be cached for a year
 (``immutable``). ``index.html`` (served at ``/``, never cached) is rewritten to point there, and lists the modules of
 the first screen as ``modulepreload`` so the browser fetches them in parallel instead of discovering them import
-after import. Relative imports (``./core.js``) and CSS ``url()`` inherit the versioned base on their own; nothing else
-in the frontend needs to know about versions. The hash is recomputed only when a file's size or date changes (a
+after import. The first screen blocks on ``first-screen.css`` only: the rules of the app's style sheets that the
+empty chat, its composer, the sidebar and their menus use (``scripts/first_screen_css.mjs`` writes it, copied rule
+for rule from the sheets); the whole sheets (``all.css``) follow once the page is drawn, and the conversation's
+modules (``ENGINE``) when it is idle or needs them (docs/measures/chat-mobile-perf-a11y-2026-12-02.md). Relative
+imports (``./core.js``) and CSS ``url()`` inherit the versioned base on their own; nothing else in the frontend needs
+to know about versions. The hash is recomputed only when a file's size or date changes (a
 local server picks up an edit at the next page load; a deployment computes it once).
 """
 
@@ -51,7 +55,12 @@ def static_graph(entry: str, root: Path = STATIC_DIR) -> list[str]:
     return seen
 
 
-BUNDLE = "first-screen.css"  # the style sheets index.html links, served as one file (never a file of static/)
+BUNDLE = "all.css"  # the style sheets index.html links, served as one file (never a file of static/)
+CRITICAL = "first-screen.css"  # their rules the first screen uses, in the same order (a file of static/, generated)
+# the conversation's modules (turns, answers, pages, agents, research, next steps): app.js imports them with import()
+# once the empty chat is drawn; the page gets their whole graph to fetch it in one go (no import-after-import wait)
+ENGINE = ("turns.js", "views.js", "agents.js", "plan.js", "modules.js", "research.js", "followups.js", "richcode.js",
+          "delight.js")
 _SHEET = re.compile(r'[ \t]*<link rel="stylesheet" href="/static/([\w.-]+\.css)" />\n?')
 
 
@@ -71,10 +80,19 @@ def _render(root: Path, ver: str) -> str:
     names = sheets(root)
     if names:  # one request for the style sheets instead of one each (SYS-03); data-bundle lists what it holds
         first = _SHEET.search(html)
-        one = f'    <link rel="stylesheet" href="/static/{BUNDLE}" data-bundle="{" ".join(names)}" />\n'
+        held = f'data-bundle="{" ".join(names)}"'
+        if (root / CRITICAL).is_file():  # the first screen's rules block the paint; the whole sheets follow (app.js)
+            one = f'    <link rel="stylesheet" href="/static/{CRITICAL}" data-all="{b}{BUNDLE}" {held} />\n'
+        else:
+            one = f'    <link rel="stylesheet" href="/static/{BUNDLE}" {held} />\n'
         html = html[: first.start()] + one + _SHEET.sub("", html[first.start() :])
     html = re.sub(r'((?:href|src)=")/static/', rf"\g<1>{b}", html)
-    preload = "".join(f'\n    <link rel="modulepreload" href="{b}{m}" />' for m in static_graph("app.js", root)[1:])
+    eager = static_graph("app.js", root)
+    preload = "".join(f'\n    <link rel="modulepreload" href="{b}{m}" />' for m in eager[1:])
+    later = [m for e in ENGINE for m in static_graph(e, root) if m not in eager]
+    later = list(dict.fromkeys(later))
+    if later:  # fetched together when app.js asks for the conversation's modules (never before)
+        preload += f'\n    <meta name="bird-engine" content="{" ".join(later)}" />'
     return html.replace("</head>", f"{preload}\n  </head>", 1)
 
 

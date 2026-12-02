@@ -11,7 +11,6 @@ import { $, announce, fmtDate, h, savePrefs, state, t, toast } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { PERSONAL_STRINGS } from "./personal-i18n.js";
 import * as D from "./personal-data.js";
-import { savedNear } from "./views.js";
 
 for (const [lang, strings] of Object.entries(PERSONAL_STRINGS)) Object.assign(STRINGS[lang], strings);
 
@@ -46,7 +45,8 @@ function saveCustom(patch, near) {
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     savePrefs();
-    if (near) savedNear(near);
+    // views.js draws Réglages, where this is typed: already here (not part of the first screen's modules)
+    if (near) import("./views.js").then((v) => v.savedNear(near));
   }, 450);
 }
 

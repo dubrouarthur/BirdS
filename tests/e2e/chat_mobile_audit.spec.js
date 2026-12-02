@@ -294,6 +294,102 @@ const CHECKS = {
     if (!kept[0] || !kept[1]) fail(`long chat: earlier turns drawn again on send (${kept})`);
     await ctx.close();
   },
+
+  // the empty chat blocks on first-screen.css and 40-odd modules; turns.js, views.js and all.css come after it
+  // (app.js engine()). A message sent before they are here goes once, when they come; a page opened meanwhile is
+  // drawn on their arrival; a stored conversation never shows the empty chat's hero first.
+  async lateModules(browser) {
+    const { ctx, page } = await open(browser, W360, { seed: { welcomed: true } });
+    const first = await page.evaluate(() => ({
+      sheets: [...document.querySelectorAll('link[rel="stylesheet"]')].map((l) => l.href.split("/").pop()),
+    }));
+    if (!first.sheets.includes("all.css") || first.sheets.includes("first-screen.css"))
+      fail(`late modules: all.css did not replace first-screen.css (${first.sheets})`);
+    // views.js draws the starters on its arrival: the Bird local tile init had added is drawn again with them
+    await page.waitForSelector("#starters [data-starter]");
+    if (!(await page.locator("#starters .local-tile").count()))
+      fail("late modules: the Bird local tile is gone from the starters once views.js came");
+    await ctx.close();
+    // turns.js held for 2.5 s: the message waits, then goes once
+    const c2 = await browser.newContext({ ...DESK, locale: "fr-FR" });
+    await c2.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true })));
+    const p2 = await c2.newPage();
+    p2.on("pageerror", (e) => fail(`late modules pageerror: ${e.message}`));
+    await p2.route(/\/turns\.js$/, async (r) => {
+      await new Promise((d) => setTimeout(d, 2500));
+      r.continue().catch(() => {});
+    });
+    await p2.goto(URL, { waitUntil: "domcontentloaded" });
+    await p2.waitForSelector("#starters li");
+    await p2.fill("#composer-input", "Bonjour");
+    await p2.press("#composer-input", "Enter");
+    await p2.press("#composer-input", "Enter");
+    await p2.waitForSelector(".turn-bird", { timeout: 20000 });
+    await p2.waitForFunction(() => !document.querySelector('.turn-bird[aria-busy="true"]'), null, { timeout: 30000 });
+    const users = await p2.locator(".turn-user").count();
+    if (users !== 1) fail(`late modules: ${users} questions sent for one Enter before turns.js`);
+    // reloaded on the stored conversation, turns.js held: no hero meanwhile, the turns once it comes
+    await p2.reload({ waitUntil: "domcontentloaded" });
+    await p2.waitForTimeout(800);
+    const hero = await p2.evaluate(() => getComputedStyle(document.getElementById("empty")).visibility);
+    if (hero !== "hidden") fail(`late modules: the empty chat's hero shows before the stored turns (${hero})`);
+    await p2.waitForSelector(".turn-bird", { timeout: 20000 });
+    // #reglages opened cold: the page is drawn
+    const p3 = await c2.newPage();
+    await p3.goto(URL + "#reglages", { waitUntil: "domcontentloaded" });
+    await p3.waitForFunction(() => document.getElementById("view-settings-body").children.length > 0, null, { timeout: 20000 });
+    await c2.close();
+    // views.js held: a phone's #reglages-modele opens on the model's section once it is drawn
+    const c3 = await browser.newContext({ ...W360, locale: "fr-FR" });
+    await c3.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true })));
+    await c3.route(/\/views\.js$/, async (r) => {
+      await new Promise((d) => setTimeout(d, 2500));
+      r.continue().catch(() => {});
+    });
+    const p4 = await c3.newPage();
+    await p4.goto(URL + "#reglages-modele", { waitUntil: "domcontentloaded" });
+    await p4.waitForSelector("#settings-model", { timeout: 20000 });
+    await p4.waitForTimeout(400);
+    const off = await p4.evaluate(() =>
+      Math.round(document.getElementById("settings-model").getBoundingClientRect().top - document.getElementById("scroll").getBoundingClientRect().top),
+    );
+    if (Math.abs(off) > 4) fail(`late modules: a cold #reglages-modele is not on the model's section (${off} px away)`);
+    await c3.close();
+    // turns.js held: Enter, then the text changed and Enter again: the box as it reads goes, once, and is emptied
+    const c4 = await browser.newContext({ ...DESK, locale: "fr-FR" });
+    await c4.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true })));
+    await c4.route(/\/turns\.js$/, async (r) => {
+      await new Promise((d) => setTimeout(d, 2500));
+      r.continue().catch(() => {});
+    });
+    const p6 = await c4.newPage();
+    await p6.goto(URL, { waitUntil: "domcontentloaded" });
+    await p6.waitForSelector("body.ready");
+    await p6.fill("#composer-input", "Bonjour");
+    await p6.press("#composer-input", "Enter");
+    await p6.fill("#composer-input", "Bonjour Bird");
+    await p6.press("#composer-input", "Enter");
+    await p6.waitForSelector(".turn-user", { timeout: 20000 });
+    await p6.waitForTimeout(300);
+    const asked = await p6.locator(".turn-user").allInnerTexts();
+    const box = await p6.inputValue("#composer-input");
+    if (asked.length !== 1 || !asked[0].includes("Bonjour Bird") || box)
+      fail(`late modules: a message changed before turns.js came: sent ${JSON.stringify(asked)}, box ${JSON.stringify(box)}`);
+    await c4.close();
+    // all.css cannot be loaded: no conversation drawn without its styles; the message stays, « Recharger » is offered
+    const c5 = await browser.newContext({ ...DESK, locale: "fr-FR" });
+    await c5.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ welcomed: true })));
+    await c5.route(/\/all\.css$/, (r) => r.abort());
+    const p7 = await c5.newPage();
+    await p7.goto(URL, { waitUntil: "domcontentloaded" });
+    await p7.waitForSelector("body.ready");
+    await p7.fill("#composer-input", "Bonjour");
+    await p7.press("#composer-input", "Enter");
+    await p7.waitForSelector(".toast", { timeout: 15000 }).catch(() => fail("late modules: all.css failed and nothing said so"));
+    if ((await p7.locator(".turn-user").count()) || (await p7.inputValue("#composer-input")) !== "Bonjour")
+      fail("late modules: all.css failed yet the message went (or left the box)");
+    await c5.close();
+  },
 };
 
 (async () => {

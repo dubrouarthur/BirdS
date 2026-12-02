@@ -28,7 +28,13 @@ def test_index_points_at_versioned_files_and_preloads_the_first_screen(client):
     assert f'src="/static/v/{ver}/app.js"' in html and f'href="/static/v/{ver}/first-screen.css"' in html
     assert not re.search(r'(?:href|src)="/static/(?!v/)', html)  # no unversioned asset left
     preloads = re.findall(r'rel="modulepreload" href="/static/v/[0-9a-f]{12}/([\w.-]+)"', html)
-    assert "core.js" in preloads and "turns.js" in preloads
+    assert "core.js" in preloads and "quick-actions.js" in preloads
+    # the conversation's modules (turns, pages, Markdown, agents…) follow the first screen: named for app.js, never
+    # preloaded with it (docs/measures/chat-mobile-perf-a11y-2026-12-02.md)
+    later = re.search(r'<meta name="bird-engine" content="([^"]+)"', html).group(1).split()
+    for name in ("turns.js", "views.js", "markdown.js", "footprint.js", "agents.js", "research.js", "delight.js"):
+        assert name in later and name not in preloads, name
+    assert not set(later) & set(preloads)
     # the canvas, the widgets, the charts and the editor wait for their first use (lazy.js)
     for lazy in ("canvas.js", "widgets.js", "chart.js", "editor.js", "datakit.js", "finance.js", "ics.js"):
         assert lazy not in preloads, lazy
@@ -129,12 +135,33 @@ def test_demo_weather_shows_its_recorded_date(client):
 
 def test_first_screen_style_sheets_travel_as_one(client):
     html = client.get("/").text
-    assert len(re.findall(r'rel="stylesheet"', html)) == 1
+    ver = assets.version()
+    # the paint waits for the first screen's own rules only (first-screen.css, a copy of their rules: checked in
+    # tests/js/first_screen_css.test.mjs); app.js adds the whole sheets right after it once the page is drawn
+    links = re.findall(r"<link rel=\"stylesheet\"[^>]*>", html)
+    assert len(links) == 1 and f'href="/static/v/{ver}/first-screen.css"' in links[0]
+    assert f'data-all="/static/v/{ver}/all.css"' in links[0]
     names = assets.sheets()
     assert names[0] == "app.css" and "conversation.css" in names
-    css = client.get(f"/static/v/{assets.version()}/first-screen.css")
+    assert f'data-bundle="{" ".join(names)}"' in links[0]
+    first = client.get(f"/static/v/{ver}/first-screen.css")
+    assert first.status_code == 200 and first.headers["content-type"].startswith("text/css")
+    css = client.get(f"/static/v/{ver}/all.css")
     assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
     assert css.headers["cache-control"] == "public, max-age=31536000, immutable"
     # in the cascade's order, each sheet whole
     at = [css.text.index((STATIC_DIR / n).read_text()[:200]) for n in names]
     assert at == sorted(at)
+    # the first screen blocks on a fraction of it
+    assert len(first.content) < len(css.content) / 4
+
+
+def test_the_conversation_modules_load_after_the_first_screen():
+    # measured 02/12/2026 (Pixel 7, 4G, CPU x4): the empty chat drew its composer at 4.0 s with 63 modules; the
+    # turns, pages, Markdown, footprint, agents, research and next steps now come with import() (app.js engine())
+    app = (STATIC_DIR / "app.js").read_text()
+    eager = assets.static_graph("app.js")
+    for name in assets.ENGINE:
+        assert f'import("./{name}")' in app, name
+        assert name not in eager, name
+    assert len(eager) <= 45, eager
