@@ -29,6 +29,17 @@ PROMPTS = [
     "Fais une présentation qui compare le télétravail et le travail au bureau pour le comité de direction",
     "Crée une présentation sur l'histoire et l'avenir du train de nuit en Europe",
 ]
+# research before writing: the same asks in the user's wording (« powerpoint », « ppt », « doc » go to the trained
+# make_slides / make_document path, « présentation » to the canvas). Run with --entity (never in the default set).
+ENTITY = [
+    "Fais un powerpoint sur Marie Curie",
+    "Fais une présentation sur Marie Curie",
+    "Crée un ppt sur Airbus",
+    "Fais un doc sur la Révolution française",
+    "Présentation sur Hubertine Auclert",
+    "Make a PowerPoint about Ada Lovelace",
+    "Fais un powerpoint sur Jean-Marc Dupuis, mon voisin",
+]
 _STOP = set("le la les un une des de du d l et en au aux pour par sur dans avec the a an of and in on for to".split())
 
 
@@ -91,6 +102,7 @@ def main() -> int:
     ap.add_argument("--out", default="out/deck_eval.json")
     ap.add_argument("--only", default="", help="comma-separated prompt numbers (1-6)")
     ap.add_argument("--replay", default="", help="re-parse the raw answers of a measure file (no generation)")
+    ap.add_argument("--entity", action="store_true", help="the research-before-writing set (ENTITY) instead")
     args = ap.parse_args()
     sys.path.insert(0, str(Path(args.root).resolve()))
     if args.replay:
@@ -120,7 +132,7 @@ def main() -> int:
     only = {int(x) for x in args.only.split(",") if x}
     rows = []
     with TestClient(app) as client:
-        for k, ask in enumerate(PROMPTS, 1):
+        for k, ask in enumerate(ENTITY if args.entity else PROMPTS, 1):
             if only and k not in only:
                 continue
             seen.clear()
