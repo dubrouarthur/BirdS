@@ -500,6 +500,12 @@ _RX_WAS = re.compile(
     r"^(?:et\s+)?(?:qui\s+(?:[ée]tait|fut)|who\s+was)\s+(?P<x>.{2,60}?)\s*\??$",
     re.I,
 )
+# a figure's name is proper nouns only, joined by particles (« Léonard de Vinci », « Jeanne d'Arc », « Louis XIV »):
+# « Thomas sur la photo », « Julie au téléphone », « Pierre, mon grand-père », « Apple's first CEO », « Lyon en 1990 »
+# ask about a moment of the user's life or a role, never an encyclopedia entry
+_CAP = r"[A-ZÀ-ÖØ-Ý][\w\-]*\.?"
+_FIGURE = re.compile(rf"^{_CAP}(?:(?:\s+(?:de|du|des|la|le|von|van|der|den|da|di|del|della|y|el|al|bin|ibn)|\s+d'|\s*-)*"
+                     rf"\s*{_CAP})*$")
 _GENERIC = re.compile(
     r"^(?:un|une|des|les|mon|ma|mes|ton|ta|tes|notre|nos|votre|vos|ce|cet|cette|ces|ça|ca|a|an|the|my|our|your|"
     r"le\s+meilleur|la\s+meilleure|le\s+mieux|la\s+diff[ée]rence|le\s+probl[èe]me|la\s+proc[ée]dure|le\s+plus)\b",
@@ -521,6 +527,8 @@ def _proper(x: str, figure: bool = False) -> str:
         return core
     if not core[:1].isupper() or core.lower() in FIRST_NAMES:
         return ""
+    if figure and not _FIGURE.match(core):
+        return ""  # « qui était Thomas sur la photo ? »: a first name and what the user saw, not a figure
     words = core.split()
     if len(words) == 2 and words[0].lower() in FIRST_NAMES and not figure:
         return ""  # « Marie Dupont »: a person, maybe a colleague; never looked up

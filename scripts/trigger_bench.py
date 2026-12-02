@@ -1175,6 +1175,8 @@ QUICK_YES = _quick_templates() + [
     ("site", "Crée un mini-site sur les phares de Bretagne"),
     ("deck", "Fais une présentation sur le château de Versailles"),
     ("chart", "Graphique du chômage en Italie depuis 2012"),
+    ("chart", "Graphique du chômage en France et en Allemagne depuis 2015"),
+    ("chart", "Chart unemployment in France and Germany since 2015"),
 ]
 
 

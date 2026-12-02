@@ -3536,16 +3536,18 @@ function previewPane(a, doc, lang, files, open) {
   pane.append(
     h("div", { class: "cv-stage-slot" }),
     // a library the page loads from the web is not in the preview: said once, plainly, above the console
-    b.external?.length > 0 &&
-      h("p", {
-        class: "cv-offline",
-        role: "note",
-        "data-k": "offline-note",
-        text: t("cv.ext.note", {
-          libs: b.external.map((x) => x.name).join(", "),
-          n: b.external.length,
-        }),
-      }),
+    // (DOM append writes a bare `false` as text: the note or nothing)
+    b.external?.length > 0
+      ? h("p", {
+          class: "cv-offline",
+          role: "note",
+          "data-k": "offline-note",
+          text: t("cv.ext.note", {
+            libs: b.external.map((x) => x.name).join(", "),
+            n: b.external.length,
+          }),
+        })
+      : "",
     h("p", {
       class: "cv-muted cv-sandbox",
       // the building card already says which file Bird writes: the note keeps its one job

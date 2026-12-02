@@ -102,11 +102,54 @@ def test_the_home_examples_lean_on_public_sources(client):
         tpl = dict(re.findall(r'"qa\.(\w+)\.tpl": "((?:[^"\\]|\\.)*)"', part))
         assert not re.search(r"(?i)\b(?:web|cherche|search)\b", tpl["search"]), tpl["search"]
         assert not re.search(r"\d+\s*,\s*[TQ]\d", tpl["chart"]), tpl["chart"]  # no figures to type in
-    events = turn(client, "Graphique du chômage en France et en Allemagne depuis 2015", "fr")
-    answer = next(e for e in events if e["type"] == "answer")
-    assert answer["charts"] and "Eurostat" in answer["content"]
+        assert tpl["chart"].lower().count("pib") + tpl["chart"].lower().count("gdp") == 1  # one series, both langs
+    for lang, ask, src in (("fr", "Graphique du PIB de la France et du Japon depuis 2010", "Banque mondiale"),
+                           ("en", "Chart the GDP of France and Japan since 2010", "World Bank")):  # fmt: skip
+        answer = next(e for e in turn(client, ask, lang) if e["type"] == "answer")
+        assert answer["charts"] and src in answer["content"], (lang, answer["content"])
     steps = [e for e in turn(client, "Qui était Marie Curie ?", "fr") if e["type"] == "step"]
     assert steps and steps[0]["tool"] == "lookup_entity" and steps[0]["arguments"] == {"name": "Marie Curie"}
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_an_entry_the_demo_did_not_record_is_never_a_dead_end(client, lang):
+    """Not in the recording (Wikipedia was out of reach when the examples were set): the demo says which source the
+    real model reads (Wikipedia, never « official ») and offers cards it does hold, one click away."""
+    ask = "Qui était Marie Curie ?" if lang == "fr" else "Who was Marie Curie?"
+    answer = next(e for e in turn(client, ask, lang) if e["type"] == "answer")
+    assert "Wikip" in answer["content"] and "official" not in answer["content"] and "officielle" not in answer["content"]
+    nxt = answer.get("demo_next") or []
+    assert 2 <= len(nxt) <= 3
+    for chip in nxt:  # every chip opens a recorded card or chart
+        a = next(e for e in turn(client, chip["prompt"], lang) if e["type"] == "answer")
+        assert a["widgets"] or a["charts"], chip
+
+
+@pytest.mark.parametrize(("lang", "ask", "words"), [
+    ("fr", "Fais une présentation sur la tour Eiffel", ("1889", "Gustave Eiffel", "330 m")),
+    ("en", "Make a presentation about the Eiffel Tower", ("1889", "Gustave Eiffel", "330 m")),
+    ("fr", "Rédige une note de synthèse sur la Révolution française", ("14 juillet 1789", "Bastille", "Directoire")),
+    ("en", "Write a short report on the French Revolution", ("14 July 1789", "Bastille", "Directory")),
+    ("fr", "Crée un mini-site sur les châteaux de la Loire", ("Chambord", "Chenonceau", "Unesco")),
+    ("en", "Build a mini-site about the castles of the Loire Valley", ("Chambord", "Chenonceau", "Unesco")),
+])  # fmt: skip
+def test_the_public_subject_examples_get_content_about_their_subject_in_the_demo(client, lang, ask, words):
+    """The home examples' demo content is about the subject, in the chat's language, and says it is scripted: never
+    the generic business pilot (review 02/12/2026)."""
+    canvas = [e for e in turn(client, ask, lang) if e["type"] == "canvas" and e.get("phase") == "final"][-1]
+    text = json.dumps(canvas["doc"], ensure_ascii=False)
+    for w in words:
+        assert w in text, (ask, w)
+    for business in ("pilote", "pilot", "équipes pilotes", "Les usages progressent"):
+        assert business not in text, (ask, business)
+    assert ("scripté" if lang == "fr" else "scripted") in text
+
+
+def test_the_english_demo_report_is_written_in_english(client):
+    canvas = [e for e in turn(client, "Write a report on the sales team's CRM project", "en")
+              if e["type"] == "canvas" and e.get("phase") == "final"][-1]  # fmt: skip
+    text = json.dumps(canvas["doc"], ensure_ascii=False)
+    assert "Summary" in text and "Synthèse" not in text and "Ce rapport" not in text
 
 
 def test_the_demo_writes_a_single_function_in_the_chat():

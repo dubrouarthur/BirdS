@@ -41,9 +41,9 @@ export const ACTIONS = [
   },
   {
     key: "search",
-    icon: "web_search",
+    icon: "lookup_entity", // the encyclopedia card (Wikipedia, Wikidata), since 02/12/2026: not a bare web search
     cmd: "search",
-    aliases: ["recherche", "web"],
+    aliases: ["recherche", "wiki", "wikipedia"],
     starter: true,
   },
   {
