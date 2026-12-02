@@ -753,9 +753,18 @@ class Agent:
         self.hooks = hooks or Hooks()
         # trust_env=False: the fetch client ignores proxy variables unless the operator passes its own client
         self.http = http or httpx.Client(trust_env=False, follow_redirects=False)
+        if http is None:  # the agent's own fetch client: closed with the agent (one per turn: no descriptor leak)
+            import weakref
+
+            weakref.finalize(self, self.http.close)
         # The search backend is called at a fixed, operator-chosen address: it gets its own client, which may use
-        # the host's proxy settings (unlike read_page, whose target the model chooses).
-        self.search = search if search is not None else make_search(config, http or httpx.Client(timeout=15.0))
+        # the host's proxy settings (unlike read_page, whose target the model chooses); shared by every turn of the
+        # process (keep-alive to the engines, tools/search.py shared_client).
+        if search is None:
+            from birds.harness.tools.search import shared_client
+
+            search = make_search(config, http or shared_client())
+        self.search = search
         self.audit = guard.Audit(config.workspace / config.audit_file if config.audit_file else None)
         # the 8 trained tools first, in their trained order; make_chart (EXTRA_TOOLS) last, when it is offered at all
         self.tools = [t for t in PRODUCT_TOOLS if t["function"]["name"] in self._allowed()]

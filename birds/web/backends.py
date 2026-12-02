@@ -2214,13 +2214,48 @@ _SEARCH_CODES = {
     "search_unauthorized": ("Clé de l'API de recherche refusée", "Search API key refused"),
     "search_bad_request": ("Requête refusée par le moteur de recherche", "Query refused by the search engine"),
     "search_failed": ("Le moteur de recherche n'a pas répondu", "The search engine did not answer"),
-    "search_unavailable": ("Recherche web indisponible pour le moment", "Web search unavailable for now"),
+    "search_unavailable": ("Recherche web indisponible : je réponds sans source vérifiée",
+                           "Web search unavailable: answering without a verified source"),
+    "search_exhausted": ("Recherche web indisponible : je réponds sans source vérifiée",
+                         "Web search unavailable: answering without a verified source"),
+    "circuit_open": ("Moteur de recherche mis de côté quelques minutes", "Search engine set aside for a few minutes"),
+    "low_quality": ("Résultats de recherche trop faibles", "Search results too weak"),
+    "timeout": ("La recherche a pris trop de temps", "The search took too long"),
+    "beta_closed": ("Bird local · bêta fermée : la recherche relayée demande l'accès",
+                    "Bird local · closed beta: the relayed search needs access"),
     "wikipedia_rate_limited": ("Wikipédia limite les requêtes, réessayez dans une minute",
                                "Wikipedia is limiting requests, try again in a minute"),
     "wikipedia_unavailable": ("Wikipédia est indisponible pour le moment", "Wikipedia is unavailable for now"),
     "wikipedia_forbidden": ("Wikipédia refuse l'accès pour le moment", "Wikipedia is refusing access for now"),
     "wikipedia_enterprise_auth": ("Identifiants Wikimedia Enterprise refusés", "Wikimedia Enterprise credentials refused"),
+    "wikipedia_failed": ("Wikipédia n'a pas répondu", "Wikipedia did not answer"),
 }
+_SEARCH_DEFAULT = ("La recherche web n'a pas abouti", "The web search did not succeed")
+# one or two words per step of the search trace (« SearXNG (blocage) → Brave Search (quota) → Wikipédia »)
+_TRAIL_WORDS = {
+    "empty": ("rien trouvé", "nothing found"), "low_quality": ("résultats faibles", "weak results"),
+    "timeout": ("trop lent", "too slow"), "circuit_open": ("mis de côté", "set aside"),
+    "search_quota": ("quota", "quota"), "search_rate_limited": ("limite de débit", "rate limited"),
+    "search_unauthorized": ("clé refusée", "key refused"), "search_unavailable": ("blocage", "blocked"),
+    "search_failed": ("panne", "down"), "search_bad_request": ("requête refusée", "query refused"),
+    "wikipedia_rate_limited": ("limite de débit", "rate limited"), "wikipedia_unavailable": ("panne", "down"),
+    "wikipedia_forbidden": ("accès refusé", "access refused"), "wikipedia_failed": ("panne", "down"),
+    "wikipedia_enterprise_auth": ("identifiants refusés", "credentials refused"), "beta_closed": ("bêta fermée",
+                                                                                                  "closed beta"),
+}  # fmt: skip
+
+
+def search_trail(tried, lang: str) -> str:
+    """The steps of a web search as one line for the person: engine (why it was passed over) → … → engine."""
+    parts = []
+    rows = [t for t in tried or [] if isinstance(t, dict) and str(t.get("label") or "").strip()]
+    for i, t in enumerate(rows):
+        label = " ".join(str(t.get("label") or "").split())[:40]
+        code = str(t.get("code") or "")
+        final = i == len(rows) - 1 and code == "low_quality"  # the engine whose results were given: no remark
+        words = _TRAIL_WORDS.get(code, ("erreur", "error")) if code not in ("ok", "") and not final else None
+        parts.append(f"{label} ({_t(lang, *words)})" if words else label)
+    return " → ".join(parts)
 
 
 IMAGE_TEXT_CHARS = 6000  # hard cap of one image transcription (a dense A4 page), applied before any use
@@ -3316,8 +3351,9 @@ class HarnessBackend:
         elif step.error:
             status, summary = "error", str(step.error)[:300]
             code = info.get("code")
-            if code in _SEARCH_CODES:
-                summary = _t(lang, *_SEARCH_CODES[code]) + (f" ({info.get('label')})" if info.get("label") else "")
+            if step.tool == "web_search" or code in _SEARCH_CODES:  # never the model's directive or a raw error
+                summary = _t(lang, *_SEARCH_CODES.get(code, _SEARCH_DEFAULT)) + (
+                    f" ({info.get('label')})" if info.get("label") and not info.get("tried") else "")  # fmt: skip
         elif step.tool == "make_chart":
             status = "done"
             summary = chart_summary(lang, info.get("values", 0), info.get("series", 0))
@@ -3330,7 +3366,13 @@ class HarnessBackend:
             text = str(step.result or "")
             if text.startswith("["):  # drop the fixed "external data" line the harness puts in front
                 text = text.split("\n", 1)[-1]
+            if text.startswith("Today's date:"):  # web_search's line for the model, not for the person
+                text = text.split("\n", 1)[-1]
             preview = " ".join(text.split())[:200]
+        if step.tool == "web_search" and info.get("tried"):  # the engines asked, as one line (no URL, no query)
+            info["trail"] = search_trail(info.pop("tried"), lang)
+            if status == "error":
+                summary += f" · {info['trail']}"
         return step_event(
             index,
             step.tool,

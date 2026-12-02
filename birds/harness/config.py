@@ -34,6 +34,8 @@ class Config:
     # network
     # web_search backend, first configured wins: SearXNG, Brave, Tavily, then the no-key default (tools/search.py)
     searxng_url: str | None = None  # operator-configured, so not subject to the egress policy
+    searxng_urls: tuple[str, ...] = ()  # more instances (BIRD_SEARXNG_URL_2, _3): a hedged pool (tools/search.py)
+    searxng_key: str | None = field(default=None, repr=False)  # the gate's key (deploy/searxng-gate), never logged
     brave_api_key: str | None = field(default=None, repr=False)
     tavily_api_key: str | None = field(default=None, repr=False)
     # Bird local with no engine of its own: the web search of Bird's hosted chat, through its search-only relay
@@ -119,6 +121,7 @@ class Context:
     place_calls: int = 0  # successful find_places calls of this run
     widgets: list[dict] = field(default_factory=list)  # cards the harness computed itself, no tool (world clock)
     places: list[dict] = field(default_factory=list)  # places find_places showed in this run (maps in office files)
+    last_query: str = ""  # the latest web_search query: read_page keeps the passages that match it (never logged)
 
     @property
     def workspace(self) -> Path:

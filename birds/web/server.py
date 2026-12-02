@@ -29,7 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import accounts as accounts_mod
-from . import assets, tokens
+from . import assets, search_stats, tokens
 from . import endpoint as ep
 from . import local_beta as local_beta_mod
 from . import quota as quota_mod
@@ -211,6 +211,7 @@ class RelayBody(BaseModel):
     q: str = Field(min_length=1, max_length=300)
     n: int = Field(default=6, ge=1, le=10)
     lang: Literal["fr", "en"] | None = None
+    recency: Literal["day", "week", "month", "year"] | None = None
 
 
 class ToolBody(BaseModel):
@@ -273,6 +274,8 @@ class RateLimiter:
 def harness_config(s: Settings) -> dict:
     return {
         "searxng_url": s.searxng_url,
+        "searxng_urls": s.searxng_urls,
+        "searxng_key": s.searxng_key,
         "search_relay_url": s.search_relay_url,
         "search_relay_token": s.search_relay_token,
         "brave_api_key": s.brave_api_key,
@@ -491,9 +494,10 @@ _PROBE_LOCK = threading.Lock()
 
 
 def _search_probe(s: Settings) -> dict | None:
-    """The cached health of the SearXNG instance (birds.harness.tools.search.probe): engines that answer, results on
-    a canary query, unresponsive engines. Probed in a thread at most every SEARCH_PROBE_TTL_S; never blocks health
-    for more than SEARCH_PROBE_WAIT_S."""
+    """The cached health of the SearXNG instances (birds.harness.tools.search.probe): engines that answer, results
+    on a canary query, unresponsive engines, per-engine errors (/stats/errors through the gate), one row per instance
+    under ``instances`` (an id, never the URL). Probed in a thread at most every SEARCH_PROBE_TTL_S; never blocks
+    health for more than SEARCH_PROBE_WAIT_S."""
     if not s.searxng_url:
         return None
     with _PROBE_LOCK:
@@ -507,11 +511,18 @@ def _search_probe(s: Settings) -> dict | None:
         def run() -> None:
             import httpx
 
-            from birds.harness.tools.search import probe
+            from birds.harness.tools.search import engine_errors, probe, searxng_urls
+            from birds.harness.tools.search_budget import public_id
 
+            rows = []
             try:
                 with httpx.Client(timeout=4.0, follow_redirects=False) as http:
-                    value = probe(s.searxng_url, http)
+                    for url in searxng_urls(s):  # every instance, with the parameters of a real search
+                        row = probe(url, http, key=s.searxng_key)
+                        row["id"] = public_id(f"searxng|{url.rstrip('/')}/search")  # never the URL itself
+                        row["engine_errors"] = engine_errors(url, http, key=s.searxng_key)
+                        rows.append(row)
+                value = dict(rows[0], instances=rows)
             except Exception as e:  # noqa: BLE001 - the probe reports, never breaks health
                 value = {"backend": "searxng", "ok": False, "error": type(e).__name__}
             with _PROBE_LOCK:
@@ -522,6 +533,14 @@ def _search_probe(s: Settings) -> dict | None:
         done.wait(SEARCH_PROBE_WAIT_S)
     value = _PROBE["value"]
     return dict(value) if value is not None else {"backend": "searxng", "status": "checking"}
+
+
+def search_chain_health() -> dict:
+    """The search chain as this process lived it (docs/SEARCH.md): circuit breakers (open or not, why, for how long)
+    and counters per backend and code, latencies, cache hits, fallbacks, recency hints. No URL, no query."""
+    from birds.harness.tools.search_budget import BREAKERS, STATS
+
+    return {"breakers": BREAKERS.snapshot(), "stats": STATS.snapshot()}
 
 
 def tools_info(s: Settings, backend) -> dict:
@@ -792,7 +811,15 @@ def create_app(
             "local_bird_port": s.local_bird_port,
             "search_backend": getattr(shown, "search_info", None),
             **({"search": probe} if (probe := _search_probe(s)) is not None else {}),
+            "search_chain": search_chain_health(),
+            "search_daily": search_daily(),
         }
+
+    def search_daily() -> dict:
+        """The last 7 days of search counters (birds/web/search_stats.py), after sending this process's own."""
+        now = time.time()
+        search_stats.flush(store, quota_mod.day_of(now, quota_zone), now, force=True)
+        return search_stats.summary(store, [quota_mod.day_of(now - k * 86400, quota_zone) for k in range(7)])
 
     def local_fit(mode: str):
         """Bird local's policy for this turn (birds.harness.capacity.Fit), or None: the hosted deployment, the demo."""
@@ -1015,20 +1042,25 @@ def create_app(
                 wait = str(quota_mod.reset_in(now, quota_zone))
                 raise ApiError(429, "quota_reached", "daily search limit reached", headers={"Retry-After": wait})
         if not relay_search:
-            import httpx
 
             from birds.harness import Config
-            from birds.harness.tools.search import make_search
+            from birds.harness.tools.search import make_search, shared_client
 
             cfg = Config(workspace=Path(tempfile.gettempdir()), audit_file=None, **harness_config(s))
-            relay_search.append(make_search(cfg, httpx.Client(timeout=15.0)))
+            relay_search.append(make_search(cfg, shared_client()))
         engine = relay_search[0]
         if engine is None:
             raise ApiError(404, "not_found", "web search is off on this server")
-        try:
-            found = engine.search(body.q, body.n, body.lang)
-        except Exception as e:  # noqa: BLE001 - the local side falls back to Wikipedia
-            return {"results": [], "error": getattr(e, "code", "search_unavailable")}
+        from birds.harness.tools import search as search_mod
+        from birds.harness.tools.search_budget import RELAY_BUDGET_S, Deadline
+
+        try:  # (results, info) per call: two relayed searches at once never mix their « last »
+            found, last = search_mod.search_with_info(engine, body.q, body.n, body.lang,
+                                                      deadline=Deadline(RELAY_BUDGET_S), recency=body.recency)  # fmt: skip
+        except Exception as e:  # noqa: BLE001 - the local side falls back to Wikipedia, with the real reason
+            wait = getattr(e, "retry_after", None)
+            return {"results": [], "error": search_mod.code_of(e),
+                    **({"retry_after": round(float(wait))} if isinstance(wait, (int, float)) else {})}  # fmt: skip
         from urllib.parse import urlsplit
 
         # a link with no real host (an engine's « http:///go/v1/… » redirect) is no source: dropped
@@ -1036,9 +1068,10 @@ def create_app(
         from birds.harness import safety
 
         found = safety.clean_results(found)  # never an adult site, even relayed to a Bird local
+        search_stats.flush_soon(store, quota_mod.day_of(time.time(), quota_zone))
         keep = [{"title": str(x.get("title") or "")[:300], "url": str(x.get("url") or "")[:2000],
-                 "snippet": str(x.get("snippet") or "")[:1000]} for x in found[: body.n]]  # fmt: skip
-        last = getattr(engine, "last", {}) or {}
+                 "snippet": str(x.get("snippet") or "")[:1000],
+                 **({"date": str(x["date"])[:10]} if x.get("date") else {})} for x in found[: body.n]]  # fmt: skip
         return {"results": keep, "via": last.get("backend") or "bird", "label": str(last.get("label") or "")[:40]}
 
     @app.post("/api/tool")
@@ -1143,6 +1176,7 @@ def create_app(
     @app.post("/api/chat")
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         guard_request(request)
+        search_stats.flush_soon(store, quota_mod.day_of(time.time(), quota_zone))  # the last turns' search counters
         mode = resolve_mode(request)
         if body.messages[-1].role != "user":
             raise ApiError(422, "invalid_request", "the last message must come from the user")

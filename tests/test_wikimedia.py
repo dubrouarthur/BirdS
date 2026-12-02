@@ -343,9 +343,10 @@ def test_enterprise_answers_after_action_and_rest_and_the_token_is_kept():
     assert out == [{"title": "Tour Eiffel", "url": "https://fr.wikipedia.org/wiki/Tour_Eiffel",
                     "snippet": "La tour Eiffel est une tour."}] and b.last["via"] == "enterprise"  # fmt: skip
     hosts = [h for _, h, _, _ in log]
-    assert hosts[:2] == ["fr.wikipedia.org", "fr.wikipedia.org"] and hosts[2:] == [
+    # Action, REST, then opensearch for the title Enterprise looks up (refused too here: the short query is the title)
+    assert hosts[:3] == ["fr.wikipedia.org"] * 3 and hosts[3:] == [
         "auth.enterprise.wikimedia.com", "api.enterprise.wikimedia.com"]  # fmt: skip
-    assert log[3][2] == "/v2/articles/Tour_Eiffel" and log[3][3] == "Bearer tok-1"
+    assert log[4][2] == "/v2/articles/Tour_Eiffel" and log[4][3] == "Bearer tok-1"
     assert b.last["label"] == "Wikipédia · via Wikimedia Enterprise"
     b.search("tour Eiffel", 3)  # the cached answer keeps saying where it came from
     assert b.last["cached"] and b.last["label"] == "Wikipédia · via Wikimedia Enterprise"
@@ -436,7 +437,8 @@ def test_kiwix_search_links_to_wikipedia_and_reads_the_xml():
         "https://fr.wikipedia.org/wiki/Airbus",
         "https://fr.wikipedia.org/wiki/Airbus_A380",
     ]
-    assert out[0]["snippet"] == "...Airbus SE est un groupe industriel..." and k.label_for("fr") == "Wikipédia"
+    assert out[0]["snippet"] == "...Airbus SE est un groupe industriel..."
+    assert k.label_for("fr") == "Wikipédia (copie Kiwix)"  # the step says it is the hosted copy
 
 
 def test_kiwix_without_a_book_searches_the_zim_of_the_language():

@@ -124,7 +124,15 @@ def main(argv=None) -> int:
     ap.add_argument("--only", default="")
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--recency", action="store_true", help="pass the expected recency as the model would")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a constant of birds.harness.tools.search_rank (threshold sweeps)")
     a = ap.parse_args(argv)
+    if a.set:
+        from birds.harness.tools import search_rank
+
+        for item in a.set:
+            name, _, value = item.partition("=")
+            setattr(search_rank, name, type(getattr(search_rank, name))(float(value)))
     time.sleep = sim.vsleep  # Brave's polite retry and Wikipedia's Retry-After wait, in simulated time
     try:
         from birds.harness.tools import search_budget
@@ -139,13 +147,13 @@ def main(argv=None) -> int:
         names.append("recorded")
     out = {"date": time.strftime("%Y-%m-%d"), "scale": sim.SCALE, "recency_from_model": a.recency, "scenarios": []}
     print(f"{'scenario':16} {'ans%':>6} {'use@5':>6} {'leak%':>6} {'dom':>5} {'dated':>6} {'p50':>6} {'p95':>6} "
-          f"{'max':>6} {'fb%':>5}  backends")  # fmt: skip
+          f"{'max':>6} {'fb%':>5}  calls")  # fmt: skip
     for name in names:
         s = scenario(name, rows, a.workers, {"recency": a.recency})
         out["scenarios"].append(s)
         print(f"{name:16} {s['answered_pct']:6} {s['useful5_pct']:6} {s['leak_pct']:6} {s['distinct_domains_avg']:5} "
               f"{s['dated_news_pct']:6} {s['p50_s']:6} {s['p95_s']:6} {s['max_s']:6} {s['fallback_pct']:5}  "
-              f"{s['backends']}")  # fmt: skip
+              f"{s['calls']}")  # fmt: skip
     if a.out:
         a.out.parent.mkdir(parents=True, exist_ok=True)
         a.out.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

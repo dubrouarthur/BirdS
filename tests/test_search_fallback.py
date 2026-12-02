@@ -37,9 +37,27 @@ def test_empty_primary_falls_back_and_says_why():
     assert s.last["fallback_from"] == "Searxng"
 
 
-def test_primary_with_results_is_kept():
-    s = FallbackSearch(Fixed("searxng", HIT), Fixed("wikipedia", [{"title": "w", "url": "u", "snippet": ""}]))
-    assert s.search("q", 5) == HIT and s.last == {"backend": "searxng", "label": "Searxng"}
+GOOD = [{"title": "Horaires TGV Paris-Lyon", "url": "https://www.sncf-connect.com/x", "snippet": "2 h"},
+        {"title": "TGV Paris Lyon : durée", "url": "https://www.ouigo.com/y", "snippet": "TGV direct"},
+        {"title": "Train Paris Lyon", "url": "https://www.trainline.fr/z", "snippet": "horaires"}]
+
+
+def test_a_good_primary_answer_is_kept():
+    wiki = Fixed("wikipedia", [{"title": "w", "url": "https://fr.wikipedia.org/wiki/W", "snippet": ""}])
+    s = FallbackSearch(Fixed("searxng", GOOD), wiki)
+    assert s.search("horaires TGV Paris Lyon", 5) == GOOD and wiki.calls == 0
+    assert s.last["backend"] == "searxng" and s.last["label"] == "Searxng" and "fallback_from" not in s.last
+
+
+def test_a_weak_primary_answer_is_merged_with_the_next_backend():
+    """One off-topic page (production, 02/12: a Wikidata item for « prix du gazole ») is not an answer: the next
+    backend is asked and both lists are merged (RRF), each result keeping its engine."""
+    weak = [{"title": "Page d'accueil", "url": "https://www.wikidata.org/wiki/Q90", "snippet": "Élément"}]
+    s = FallbackSearch(Fixed("searxng", weak), Fixed("brave", GOOD))
+    got = s.search("horaires TGV Paris Lyon", 5)
+    assert {r["url"] for r in got} == {r["url"] for r in weak + GOOD}
+    assert s.last["label"] == "Searxng + Brave" and s.last["merged"] == ["searxng", "brave"]
+    assert [t["code"] for t in s.last["tried"]] == ["low_quality", "ok"]
 
 
 def test_empty_then_failing_fallback_keeps_the_empty_answer():

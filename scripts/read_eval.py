@@ -35,6 +35,7 @@ def run_one(page: dict, tmp: Path) -> dict:
     guard.resolve = lambda host: ["93.184.216.34"]
     ctx = Context(config=Config(workspace=tmp), http=httpx.Client(transport=httpx.MockTransport(handler)))
     ctx.request = "lis cette page"
+    ctx.last_query = page.get("query", "")  # a long page read after a search: the passages about it
     try:
         out, error = web.read_page({"url": page["url"]}, ctx), None
     except Exception as e:  # noqa: BLE001 - an error is a result of the bench

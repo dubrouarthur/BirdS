@@ -141,6 +141,7 @@ def pages() -> list[dict]:
         "aux revenus très modestes, selon le barème publié en novembre." for k in range(30))  # fmt: skip
     add("long", "article", "https://www.guide-renovation.fr/prime", _article("Guide de la prime", long).encode(),
         "text/html; charset=utf-8", ["4 000 €"], title="Guide de la prime")
+    p[-1]["query"] = "montant prime rénovation revenus très modestes"  # the search before: its passages are kept
     add("plain", "article", "https://www.exemple.fr/notice.txt", ("Notice d'utilisation\n\nBranchez l'appareil, "
         "puis appuyez sur le bouton « Marche ». " + LOREM_FR * 3).encode("utf-8"), "text/plain; charset=utf-8",
         ["« Marche »"])  # fmt: skip
