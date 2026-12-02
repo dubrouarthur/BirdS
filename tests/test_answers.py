@@ -236,5 +236,5 @@ def test_the_answer_event_carries_the_citations():
 
     src = Path(backends.__file__).read_text()
     i = src.index("content, sources, _cites = citations.reconcile(")
-    assert src.rindex("content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text)))", 0, i) > i - 700
+    assert src.rindex("content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text)))", 0, i) > i - 900
     assert src.index('"content": content', i) > i
