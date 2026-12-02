@@ -699,9 +699,11 @@ France. Le credo ouvre l’accueil ; la section « Installez Bird où vous voule
 
 ### Accueil — héros (FR)
 
-Surtitre : Conçu en France · Bird S 4B
+Surtitre (micro-label, sans pastille) : Bird S 4B · Sobre et efficace · Made in France · Souverain et durable
 
-# Des petits modèles pour de *vrais* usages.
+# Rapprocher la puissance du besoin.
+
+Des petits modèles pour de *vrais* usages.
 
 Bird, c’est d’abord la légèreté. Et la liberté d’installer nos modèles où vous voulez.
 
@@ -710,8 +712,8 @@ en France, Bird rédige vos mails, prépare vos présentations, lit vos document
 
 [Essayer Bird →]  ·  Où installer Bird →
 
-Preuves : « Léger · plus de 4× moins d’électricité par requête courte » / « Où vous voulez · chez vous ou dans le
-centre de votre choix » / « Conçu en France · vos données sous contrôle ».
+(Les trois « preuves » sous les boutons ont quitté le héros en décembre 2026 : leurs chiffres restent dans la section
+Sobriété juste après.)
 
 ### Accueil — « Installez Bird où vous voulez » (FR)
 
@@ -733,9 +735,11 @@ Parler de votre installation → (affiché seulement si `CONTACT_EMAIL` est rens
 
 ### Home — hero (EN)
 
-Eyebrow: Designed in France · Bird S 4B
+Eyebrow (micro-label, no pill): Bird S 4B · Frugal and efficient · Made in France · Sovereign and sustainable
 
-# Small models for *real* work.
+# Bringing power closer to need.
+
+Small models for *real* work.
 
 Bird is lightness, first. And the freedom to install our models wherever you want.
 
@@ -744,8 +748,7 @@ Designed in France, Bird drafts your emails, builds your decks, reads your docum
 
 [Try Bird →]  ·  Where to install Bird →
 
-Proof points: “Light · over 4× less electricity per short request” / “Wherever you want · your premises or the data
-centre you choose” / “Designed in France · your data under your control”.
+(The three proof points left the hero in December 2026: their figures stay in the Frugality section right after.)
 
 ### Home — “Install Bird wherever you want” (EN)
 
@@ -764,3 +767,60 @@ to clean energy.
 
 Designed in France, light by nature: Bird goes where the energy suits you.
 Talk about your setup → (shown only when `CONTACT_EMAIL` is set)
+
+## Mission et ton — refonte éditoriale (décembre 2026) / Mission and tone — editorial redesign (December 2026)
+
+Ton : une mission ambitieuse, des étapes humbles et concrètes. Phrases courtes et déclaratives, voix calme, peu
+d’adjectifs, pas de liste de fonctions sur l’accueil. Fil rouge : « On change le monde, une étape à la fois. »
+Les règles éditoriales du README s’appliquent sans changement (chiffres autorisés seulement, « conçu en France »).
+Note : les piliers « Made in France » et « Souverain et durable » sont la signature de marque fournie par la direction ;
+dans le texte courant, on continue d’écrire « conçu en France » et « vos données sous votre contrôle ».
+
+Tone: an ambitious mission, humble and concrete steps. Short declarative sentences, a calm voice, few adjectives, no
+feature list on the home page. Backbone: “Changing the world, one step at a time.”
+
+### Accueil — « Notre vision » (FR), avant « Nos objectifs »
+
+## La bonne puissance, au bon endroit.
+
+Une IA utile n’a pas besoin d’être démesurée. Elle doit être à la taille de la tâche, installée là où on en a besoin, et
+digne de confiance.
+
+- **Petit, exprès.** Bird S 4B compte 4 milliards de paramètres, entraînés pour le travail réel. Moins de calcul à chaque mot. → Notre démarche
+- **Conçu en France.** Par une équipe française. Vos conversations restent dans votre navigateur, et Bird n’agit jamais à votre place. → Vos données
+- **Sûr par conception.** Le harnais vérifie ce que le modèle affirme. Une page lue reste une donnée, jamais un ordre. → Sécurité
+- **Mesuré avant d’être promis.** Chaque changement de prompt, de routage ou de modèle est mesuré avant et après, sur un jeu fixe. → Recherche
+
+La grille des six atouts (mails, Word, fichiers, web, pièges, bilingue) a quitté l’accueil : ces points vivent dans
+la galerie, les engagements et la page Sécurité.
+
+### Home — “Our vision” (EN), before “Our goals”
+
+## The right power, in the right place.
+
+Useful AI does not need to be oversized. It should fit the task, run where it is needed, and earn trust.
+
+- **Small, on purpose.** Bird S 4B has 4 billion parameters, trained for real work. Less compute for every word. → Our approach
+- **Designed in France.** By a team in France. Your conversations stay in your browser, and Bird never acts in your place. → Your data
+- **Safe by design.** The harness checks what the model claims. A page it reads stays data, never an order. → Safety
+- **Measured before promised.** Every change of prompt, routing or model is measured before and after, on a fixed set. → Research
+
+### Appel final (accueil, Notre démarche, Sobriété) / Final call (home, Our approach, Frugality)
+
+# On change le monde, une étape à la fois.
+
+L’étape d’aujourd’hui s’appelle Bird S 4B. Essayez-le sur vos mails, vos fichiers et vos recherches.
+
+# Changing the world, one step at a time.
+
+Today’s step is called Bird S 4B. Try it on your emails, your files and your research.
+
+### Autres retouches / Other edits
+
+- « Bird en action » : « Cartes, graphiques, fichiers Office, code. Bird répond par le résultat lui-même. Captures de
+  l’application. » / “Maps, charts, Office files, code. Bird answers with the result itself. Screenshots of the app.”
+- Surtitre de la section sobriété de l’accueil : « Pourquoi des petits modèles » / “Why small models”.
+- Titre de l’accueil : « Bird — Rapprocher la puissance du besoin » / “Bird — Bringing power closer to need”.
+- Navigation : quatre liens dans la barre (Entraîner Bird · Notre démarche · Recherche · Sobriété), le reste dans le menu
+  mobile et le pied de page. Pied de page : « Petit par conviction. » puis les trois piliers.
+

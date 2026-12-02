@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bird Models — Des petits modèles pour de vrais usages</title>
+<title>Bird — Rapprocher la puissance du besoin</title>
 <meta name="description" content="Bird S 4B, conçu en France : un modèle léger, à installer où vous voulez, sur des sources d’énergie variées. Plus de 4 fois moins d’électricité par requête courte qu’une requête ChatGPT moyenne.">
-<meta name="theme-color" content="#F6F5F0" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#070F26" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FAFAFC" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D0D10" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta property="og:title" content="Bird Models — Des petits modèles pour de vrais usages">
+<meta property="og:title" content="Bird — Rapprocher la puissance du besoin">
 <meta property="og:description" content="Bird S 4B, conçu en France : un modèle léger, à installer où vous voulez, sur des sources d’énergie variées. Plus de 4 fois moins d’électricité par requête courte qu’une requête ChatGPT moyenne.">
 <meta property="og:type" content="website">
 <link rel="alternate" hreflang="fr" href="/">
@@ -17,6 +17,8 @@
 <link rel="alternate" hreflang="x-default" href="/">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/dm-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/site.css">
 <script src="/config.js"></script>
 <script src="/assets/site.js"></script>
@@ -25,28 +27,24 @@
 <a class="skip" href="#main">Aller au contenu</a>
 <header class="site-header">
   <div class="wrap bar">
-    <a class="brand" href="/" aria-label="Bird Models, accueil"><svg viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg><span class="brand-name">Bird Models</span></a>
-    <div class="tools">
-      <a class="lang" href="/en/" hreflang="en" lang="en">EN<span class="visually-hidden"> — Read in English</span></a>
-      <button class="icon-btn theme-btn" type="button" aria-pressed="false" aria-label="Thème sombre"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
-      <a class="btn btn-sm header-cta" href="#essayer" data-try>Essayer Bird</a>
-      <button class="icon-btn menu-btn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 8h16M4 16h16"/></svg></button>
-    </div>
+    <a class="brand" href="/" aria-label="Bird, accueil"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2 4Q10 8 15 16Q18 9 25 4Q23 12 24 15L29 14L24 18Q21 27 8 28Q12 23 11 20Q5 16 2 4Z"/></svg><span class="brand-name">Bird</span></a>
+    <button class="icon-btn menu-btn" type="button" aria-expanded="false" aria-controls="nav" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4 9h16M4 15h16"/></svg></button>
     <nav class="nav" id="nav" aria-label="Navigation principale">
-      <ul><li><a href="/" aria-current="page">Accueil</a></li><li><a href="/entrainer">Entraîner Bird</a></li><li><a href="/demarche">Notre démarche</a></li><li><a href="/recherche">Recherche</a></li><li><a href="/securite">Sécurité</a></li><li><a href="/empreinte">RSE &amp; sobriété</a></li><li data-contact-only hidden><a href="#contact">Contact</a></li></ul>
+      <ul><li class="nav-extra"><a href="/" aria-current="page">Accueil</a></li><li><a href="/entrainer">Entraîner Bird</a></li><li><a href="/demarche">Notre démarche</a></li><li><a href="/recherche">Recherche</a></li><li><a href="/empreinte">Sobriété</a></li><li class="nav-extra"><a href="/securite">Sécurité</a></li><li class="nav-extra" data-contact-only hidden><a href="#contact">Contact</a></li><li class="nav-extra"><a href="/en/" hreflang="en" lang="en">English</a></li></ul>
     </nav>
+    <a class="btn btn-sm header-cta" href="#essayer" data-try>Essayer Bird</a>
   </div>
 </header>
 <main id="main">
 <section class="hero" aria-labelledby="hero-h">
   <div class="wrap hero-grid">
     <div class="hero-copy">
-      <p class="pill"><span class="pill-dot" aria-hidden="true"></span>Conçu en France · Bird S 4B</p>
-      <h1 class="display" id="hero-h"><span class="line">Des petits modèles</span> <span class="line">pour de <em>vrais</em> usages.</span></h1>
+      <p class="hero-pillars">Bird S 4B · Sobre et efficace · Made in France · Souverain et durable</p>
+      <h1 class="display" id="hero-h">Rapprocher la puissance du besoin.</h1>
+      <p class="hero-sub">Des petits modèles pour de <em>vrais</em> usages.</p>
       <p class="lede">Bird, c’est d’abord la légèreté. Et la liberté d’installer nos modèles où vous voulez.</p>
       <p class="hero-text">Chez vous ou dans le centre de votre choix, sur des sources d’énergie variées, au plus près d’une énergie propre. Conçu en France, Bird rédige vos mails, prépare vos présentations, lit vos documents et cherche sur le web pour vous.</p>
       <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Essayer Bird <span aria-hidden="true">→</span></a><a class="link-arrow" href="#installer">Où installer Bird <span aria-hidden="true">→</span></a></div>
-      <ul class="hero-proof" aria-label="Bird S 4B en bref"><li><span class="hp-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19c0-8 5-13 15-14-.5 9.5-5.5 14.5-13.5 14.5"/><path d="M5 19c3-4 6-6.5 10-8.5"/></g></svg></span><span><b>Léger</b><span class="hp-k">plus de 4× moins d’électricité par requête courte<sup class="fn"><a href="#note-2" aria-label="note 2">2</a>,<a href="#note-3" aria-label="note 3">3</a></sup></span></span></li><li><span class="hp-ico hp-blue" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M12 21.5s-6.8-5.8-6.8-11.3a6.8 6.8 0 0 1 13.6 0c0 5.5-6.8 11.3-6.8 11.3z"/><circle cx="12" cy="10.2" r="2.4"/></g></svg></span><span><b>Où vous voulez</b><span class="hp-k">chez vous ou dans le centre de votre choix</span></span></li><li><span class="hp-ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12.2l2.2 2.2 4.3-4.4" stroke-linecap="round"/></g></svg></span><span><b>Conçu en France</b><span class="hp-k">vos données sous contrôle</span></span></li></ul>
     </div>
     <figure class="hero-visual has-scene scene-fig">
       <div class="scene-wrap">
@@ -55,7 +53,7 @@
         <div class="sc-body">
           <p class="sc-user">Rédige un mail à Claire : on décale la réunion de jeudi à vendredi 10 h.</p>
           <div class="sc-bird">
-            <p class="sc-by" data-at="300"><svg viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>Bird</p>
+            <p class="sc-by" data-at="300"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2 4Q10 8 15 16Q18 9 25 4Q23 12 24 15L29 14L24 18Q21 27 8 28Q12 23 11 20Q5 16 2 4Z"/></svg>Bird</p>
             <span class="sc-dots" data-at="300" data-out="650"><i></i><i></i><i></i></span>
             <p class="sc-step" data-at="650"><span class="sc-check"><svg viewBox="0 0 12 12" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M2.5 6.2l2.3 2.3 4.7-4.9"/></svg></span><span><b>Brouillon de mail</b>&nbsp;· rien n’est envoyé</span></p>
             <p><span class="sc-w"><span class="sc-ghost">Voici le brouillon. Relisez-le, puis envoyez-le depuis votre messagerie.</span><span data-at="800" data-stream data-dur="500">Voici le brouillon. Relisez-le, puis envoyez-le depuis votre messagerie.</span></span></p>
@@ -81,11 +79,11 @@
   </div>
 </section>
 
-<section class="rse" id="rse" aria-labelledby="rse-h">
+<section class="rse on-dark" id="rse" aria-labelledby="rse-h">
   <div class="wrap">
     <div class="rse-intro">
       <div class="rse-copy">
-        <p class="eyebrow eyebrow-leaf rse-eyebrow"><span class="rse-leaf" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19c0-8 5-13 15-14-.5 9.5-5.5 14.5-13.5 14.5"/><path d="M5 19c3-4 6-6.5 10-8.5"/></g></svg></span>RSE · Sobriété</p>
+        <p class="eyebrow eyebrow-leaf rse-eyebrow"><span class="rse-leaf" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19c0-8 5-13 15-14-.5 9.5-5.5 14.5-13.5 14.5"/><path d="M5 19c3-4 6-6.5 10-8.5"/></g></svg></span>Pourquoi des petits modèles</p>
         <h2 class="h2 rse-h" id="rse-h">La sobriété, <em>par conception</em>.</h2>
         <p class="rse-lede">Moins de calcul, moins d’énergie, autant d’efficacité.</p>
         <p class="section-sub">Un petit modèle calcule moins à chaque mot. Moins d’électricité, beaucoup moins d’eau, des réponses rapides : et chacune affiche ce qu’elle a coûté.</p>
@@ -138,9 +136,8 @@
 
 <section class="section section-alt" id="fonctions" aria-labelledby="ft-h">
   <div class="wrap">
-    <div class="section-head"><p class="eyebrow">Bird en action</p><h2 class="h2" id="ft-h">Tout le travail, <em>dans</em> la conversation.</h2><p class="section-sub">Cartes, graphiques, fichiers Office, code : Bird ne se contente pas de répondre, il livre. Captures de l’application.</p></div>
+    <div class="section-head"><p class="eyebrow">Bird en action</p><h2 class="h2" id="ft-h">Tout le travail, <em>dans</em> la conversation.</h2><p class="section-sub">Cartes, graphiques, fichiers Office, code. Bird répond par le résultat lui-même. Captures de l’application.</p></div>
     <div class="bento" role="region" aria-label="Captures de l’application"><figure class="bt b-4 reveal"><div class="bt-img"><picture class="th-l"><img src="/assets/img/app/map-light.webp" alt="Bird répond à « Trouve des restaurants près de la gare de Lyon » : huit adresses sur une carte numérotée, avec distances, horaires et liens d’itinéraire." width="1136" height="668" loading="lazy" decoding="async"></picture><picture class="th-d"><img src="/assets/img/app/map-dark.webp" alt="Bird répond à « Trouve des restaurants près de la gare de Lyon » : huit adresses sur une carte numérotée, avec distances, horaires et liens d’itinéraire." width="1136" height="668" loading="lazy" decoding="async"></picture></div><figcaption><span class="bt-tag">Lieux</span><strong>Une carte, pas une liste.</strong>Adresses, distances, horaires et itinéraires, réunis sur une vraie carte.</figcaption></figure><figure class="bt b-2 reveal"><div class="bt-img bt-crop bt-crop-agent"><img class="th-l" src="/assets/img/app/agent-light.webp" alt="Mode Agent en action : recherche web terminée, deux pages lues, deux versions en cours de rédaction, puis vérification et création du fichier." width="764" height="992" loading="lazy" decoding="async"><img class="th-d" src="/assets/img/app/agent-dark.webp" alt="Mode Agent en action : recherche web terminée, deux pages lues, deux versions en cours de rédaction, puis vérification et création du fichier." width="764" height="992" loading="lazy" decoding="async"></div><figcaption><span class="bt-tag">Mode Agent</span><strong>Une équipe à votre service.</strong>Recherche, lecture, deux rédactions en parallèle, vérification : chaque étape s’affiche.</figcaption></figure><figure class="bt b-2 reveal"><div class="bt-img bt-crop bt-crop-chart"><img class="th-l" src="/assets/img/app/chart-light.webp" alt="Carte graphique de Bird : barres « Part des demandes par type », mails 34 %, synthèses 27,5 %, tableurs 18 %, présentations 12,5 %, recherche 8 %, avec boutons d’export PNG, CSV et Excel." width="716" height="918" loading="lazy" decoding="async"><img class="th-d" src="/assets/img/app/chart-dark.webp" alt="Carte graphique de Bird : barres « Part des demandes par type », mails 34 %, synthèses 27,5 %, tableurs 18 %, présentations 12,5 %, recherche 8 %, avec boutons d’export PNG, CSV et Excel." width="716" height="918" loading="lazy" decoding="async"></div><figcaption><span class="bt-tag">Graphiques</span><strong>Vos chiffres, en graphique.</strong>Barres, courbes, camemberts. Export PNG, CSV ou Excel.</figcaption></figure><figure class="bt b-2 reveal"><div class="bt-img bt-crop bt-crop-excel"><img class="th-l" src="/assets/img/app/excel-light.webp" alt="Carte tableur de Bird : « Budget séminaire », sept postes avec quantité, coût unitaire et total, et bouton de téléchargement." width="796" height="730" loading="lazy" decoding="async"><img class="th-d" src="/assets/img/app/excel-dark.webp" alt="Carte tableur de Bird : « Budget séminaire », sept postes avec quantité, coût unitaire et total, et bouton de téléchargement." width="796" height="730" loading="lazy" decoding="async"></div><figcaption><span class="bt-tag">Excel</span><strong>Des tableurs prêts à servir.</strong>Colonnes typées, aperçu immédiat, fichier .xlsx.</figcaption></figure><figure class="bt b-2 reveal"><div class="bt-img bt-crop bt-crop-code"><img class="th-l" src="/assets/img/app/code-light.webp" alt="Bird écrit une fonction Python qui dédoublonne une liste en gardant l’ordre, avec coloration syntaxique et boutons copier et télécharger." width="716" height="942" loading="lazy" decoding="async"><img class="th-d" src="/assets/img/app/code-dark.webp" alt="Bird écrit une fonction Python qui dédoublonne une liste en gardant l’ordre, avec coloration syntaxique et boutons copier et télécharger." width="716" height="942" loading="lazy" decoding="async"></div><figcaption><span class="bt-tag">Code</span><strong>Du code clair, expliqué.</strong>Coloration, copie et téléchargement en un clic.</figcaption></figure><figure class="bt b-3 reveal"><div class="bt-img bt-crop bt-crop-slides"><picture class="th-l"><source media="(max-width: 759px)" srcset="/assets/img/app/slides-m-light.webp" width="910" height="878"><img src="/assets/img/app/slides-light.webp" alt="Aperçu d’une présentation de six diapositives, « Sobriété numérique : plan d’action » : diapositive « Contexte » et bande de vignettes." width="1106" height="1078" loading="lazy" decoding="async"></picture><picture class="th-d"><source media="(max-width: 759px)" srcset="/assets/img/app/slides-m-dark.webp" width="910" height="878"><img src="/assets/img/app/slides-dark.webp" alt="Aperçu d’une présentation de six diapositives, « Sobriété numérique : plan d’action » : diapositive « Contexte » et bande de vignettes." width="1106" height="1078" loading="lazy" decoding="async"></picture></div><figcaption><span class="bt-tag">PowerPoint</span><strong>De vraies présentations.</strong>Un fichier .pptx, avec aperçu des diapositives avant de télécharger.</figcaption></figure><figure class="bt b-3 reveal"><div class="bt-img bt-crop bt-crop-word"><img class="th-l" src="/assets/img/app/word-light.webp" alt="Aperçu d’une note Word, « Note de synthèse : pilote Bird », en trois sections : objet, ce qu’on mesure, décision attendue." width="716" height="852" loading="lazy" decoding="async"><img class="th-d" src="/assets/img/app/word-dark.webp" alt="Aperçu d’une note Word, « Note de synthèse : pilote Bird », en trois sections : objet, ce qu’on mesure, décision attendue." width="716" height="852" loading="lazy" decoding="async"></div><figcaption><span class="bt-tag">Word</span><strong>Notes et comptes rendus.</strong>Un vrai document .docx, structuré, prêt à partager.</figcaption></figure></div>
-    <div class="cards"><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3.5 7l8.5 6 8.5-6"/></g></svg></span><h3 class="h3">Des mails prêts à partir.</h3><p>Bird rédige, vous relisez, vous envoyez. Rien n’est jamais envoyé à votre place.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6" stroke-linecap="round"/></g></svg></span><h3 class="h3">Comptes rendus et documents Word.</h3><p>Décisions, actions, points ouverts : un vrai fichier Word, prêt à partager.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M20 11.5l-7.8 7.8a4.6 4.6 0 0 1-6.5-6.5L13.5 5a3 3 0 0 1 4.3 4.3l-7.6 7.6a1.5 1.5 0 0 1-2.1-2.1l7-7"/></svg></span><h3 class="h3">Vos fichiers, interrogés.</h3><p>Joignez un document : Bird le résume et répond à vos questions dessus.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21" stroke-linecap="round"/></g></svg></span><h3 class="h3">Le web, sources à l’appui.</h3><p>Bird cherche en ligne et cite chacune de ses sources.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12.2l2.2 2.2 4.3-4.4" stroke-linecap="round"/></g></svg></span><h3 class="h3">À l’abri des pièges.</h3><p>Une page web cache des instructions ? Bird les repère et vous demande avant d’agir.</p></article><article class="card reveal"><span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></g></svg></span><h3 class="h3">Bilingue, et discret.</h3><p>Français et anglais. Vos conversations restent dans votre navigateur.</p></article></div>
   </div>
 </section>
 
@@ -155,7 +152,7 @@
         <div class="sc-body">
           <p class="sc-user">Quelle différence entre un devis et une facture ?</p>
           <div class="sc-bird">
-            <p class="sc-by" data-at="350"><svg viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>Bird</p>
+            <p class="sc-by" data-at="350"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2 4Q10 8 15 16Q18 9 25 4Q23 12 24 15L29 14L24 18Q21 27 8 28Q12 23 11 20Q5 16 2 4Z"/></svg>Bird</p>
             <span class="sc-dots" data-at="350" data-out="600"><i></i><i></i><i></i></span>
             <span class="sc-mark" data-at="600">Premier mot</span>
             <p><span class="sc-w"><span class="sc-ghost">Le devis vient avant : c’est une proposition de prix, qui engage une fois signée. La facture vient après : elle constate la vente et demande le paiement.</span><span data-at="600" data-stream data-dur="1700">Le devis vient avant : c’est une proposition de prix, qui engage une fois signée. La facture vient après : elle constate la vente et demande le paiement.</span></span></p>
@@ -171,7 +168,7 @@
   </div>
 </section>
 
-<section class="section biz" id="entreprises" aria-labelledby="biz-h">
+<section class="section biz on-dark" id="entreprises" aria-labelledby="biz-h">
   <div class="wrap biz-grid">
     <div class="biz-copy">
       <p class="eyebrow">Pour les entreprises</p>
@@ -181,6 +178,13 @@
       <div class="cta-row"><a class="btn" href="/entrainer">Entraîner Bird sur vos tâches <span aria-hidden="true">→</span></a><a class="link-arrow" href="#contact" data-contact-only hidden data-contact-href="?subject=Entra%C3%AEner%20Bird%20sur%20nos%20t%C3%A2ches">Nous écrire <span aria-hidden="true">→</span></a></div>
     </div>
     <ol class="steps4"><li class="st reveal"><p class="st-n">Collecter</p><p>Quelques exemples de la tâche&nbsp;: une demande, la bonne réponse.</p></li><li class="st reveal"><p class="st-n">Entraîner</p><p>Bird apprend vos formats et votre ton. Rapide, et sobre.</p></li><li class="st reveal"><p class="st-n">Évaluer</p><p>On compare sur vos cas réels, avant toute mise en service.</p></li><li class="st reveal"><p class="st-n">Déployer</p><p>Votre version de Bird, prête pour votre équipe.</p></li></ol>
+  </div>
+</section>
+
+<section class="section vision" id="vision" aria-labelledby="vision-h">
+  <div class="wrap">
+    <div class="section-head"><p class="eyebrow">Notre vision</p><h2 class="h2" id="vision-h">La bonne puissance, au bon endroit.</h2><p class="section-sub">Une IA utile n’a pas besoin d’être démesurée. Elle doit être à la taille de la tâche, installée là où on en a besoin, et digne de confiance.</p></div>
+    <ol class="vision-list"><li class="reveal"><h3 class="h3">Petit, exprès.</h3><p>Bird S 4B compte 4 milliards de paramètres, entraînés pour le travail réel. Moins de calcul à chaque mot.</p><a class="link-arrow" href="/demarche">Notre démarche <span aria-hidden="true">→</span></a></li><li class="reveal"><h3 class="h3">Conçu en France.</h3><p>Par une équipe française. Vos conversations restent dans votre navigateur, et Bird n’agit jamais à votre place.</p><a class="link-arrow" href="/securite#donnees">Vos données <span aria-hidden="true">→</span></a></li><li class="reveal"><h3 class="h3">Sûr par conception.</h3><p>Le harnais vérifie ce que le modèle affirme. Une page lue reste une donnée, jamais un ordre.</p><a class="link-arrow" href="/securite">Sécurité <span aria-hidden="true">→</span></a></li><li class="reveal"><h3 class="h3">Mesuré avant d’être promis.</h3><p>Chaque changement de prompt, de routage ou de modèle est mesuré avant et après, sur un jeu fixe.</p><a class="link-arrow" href="/recherche">Recherche <span aria-hidden="true">→</span></a></li></ol>
   </div>
 </section>
 
@@ -194,11 +198,11 @@
 <section class="notes" id="notes" aria-labelledby="notes-h">
   <div class="wrap"><h2 class="notes-h" id="notes-h">Sources et méthode</h2><ol class="notes-list"><li id="note-1">Taille : Bird S 4B compte 4 milliards de paramètres ; un grand modèle dense en compte environ 400 milliards. En théorie, le calcul par mot généré suit le nombre de paramètres.</li><li id="note-2">Requête courte : 2 000 tokens lus (consigne, outils et question compris) et 500 tokens écrits. Électricité estimée d’après les tokens, comme le compteur du produit : 2 × 0,006 Wh + 0,5 × 0,10 Wh = 0,062 Wh, arrondi à 0,07 Wh, service complet compris (valeurs par token tirées de mesures publiées : <a href="https://arxiv.org/abs/2505.06371" rel="noopener">ML.ENERGY Benchmark</a>, <a href="https://arxiv.org/abs/2505.09598" rel="noopener">How Hungry is AI?</a> ; périmètre : <a href="https://arxiv.org/abs/2508.15734" rel="noopener">Google, août 2025</a>). Eau : 0,07 Wh × 0,15 L d’eau de refroidissement par kWh (efficacité d’usage de l’eau publiée par notre hébergeur pour 2024) = 0,0105 mL, arrondi à 0,011 mL.</li><li id="note-3">Requête ChatGPT moyenne : environ 0,34 Wh et 0,32 mL (Sam Altman, « The Gentle Singularity », juin 2025 ; méthode non publiée). 0,34 / 0,07 ≈ 4,9 et 0,32 / 0,011 ≈ 29. Face à Gemini, au périmètre comparable (service complet, Google, août 2025 : 0,24 Wh et 0,26 mL) : plus de 3 fois moins d’électricité et plus de 20 fois moins d’eau. <a href="/empreinte#methode">Méthode complète</a></li></ol></div>
 </section>
-<section class="section final" id="essayer" aria-labelledby="fc-h">
+<section class="section final on-dark" id="essayer" aria-labelledby="fc-h">
   <div class="wrap final-inner">
-    <svg class="final-mark" viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>
-    <h2 class="display" id="fc-h">Rejoignez le mouvement.</h2>
-    <p class="final-p">L’IA à la bonne taille, c’est maintenant. Essayez Bird S 4B sur vos mails, vos fichiers et vos recherches.</p>
+    <svg class="final-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2 4Q10 8 15 16Q18 9 25 4Q23 12 24 15L29 14L24 18Q21 27 8 28Q12 23 11 20Q5 16 2 4Z"/></svg>
+    <h2 class="display" id="fc-h">On change le monde, une étape à la fois.</h2>
+    <p class="final-p">L’étape d’aujourd’hui s’appelle Bird S 4B. Essayez-le sur vos mails, vos fichiers et vos recherches.</p>
     <div class="cta-row"><a class="btn btn-lg" href="#essayer" data-try>Essayer Bird <span aria-hidden="true">→</span></a><a class="btn btn-lg btn-ghost" href="/entrainer">Entraîner Bird sur vos tâches</a></div>
   </div>
 </section>
@@ -215,22 +219,26 @@
 <footer class="site-footer">
   <div class="wrap">
     <div class="footer-grid">
-      <div>
-        <p class="footer-brand"><svg viewBox="0 0 64 56" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>Bird Models</p>
+      <div class="footer-id">
+        <p class="footer-brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2 4Q10 8 15 16Q18 9 25 4Q23 12 24 15L29 14L24 18Q21 27 8 28Q12 23 11 20Q5 16 2 4Z"/></svg>Bird</p>
         <p class="footer-sign">Petit par conviction.</p>
+        <p class="footer-pillars">Sobre et efficace · Made in France · Souverain et durable</p>
         <p class="footer-meta">Bird Models · Une équipe française · Bird S 4B, conçu en France</p>
-        <p class="footer-meta footer-oss">Logiciels libres du chat, servis par Bird : <a href="../static/vendor/katex/LICENSE.txt">KaTeX</a> (formules, licence MIT) · <a href="../static/fonts/OFL.txt">Carlito</a> (aperçus, SIL OFL 1.1)</p>
+        <p class="footer-meta footer-oss">Logiciels libres du chat, servis par Bird : <a href="../static/vendor/katex/LICENSE.txt">KaTeX</a> (formules, licence MIT) · <a href="../static/fonts/OFL.txt">Carlito</a> (aperçus, SIL OFL 1.1). Polices du site, servies par ce site : Plus Jakarta Sans et DM Sans (SIL OFL 1.1).</p>
       </div>
       <nav class="footer-nav" aria-label="Le site">
         <p class="footer-k">Le site</p>
-        <ul><li><a href="/">Accueil</a></li><li><a href="/entrainer">Entraîner Bird</a></li><li><a href="/demarche">Notre démarche</a></li><li><a href="/recherche">Recherche</a></li><li><a href="/securite">Sécurité</a></li><li><a href="/empreinte">RSE &amp; sobriété</a></li><li data-contact-only hidden><a href="#contact">Contact</a></li></ul>
+        <ul><li><a href="/">Accueil</a></li><li><a href="/entrainer">Entraîner Bird</a></li><li><a href="/demarche">Notre démarche</a></li><li><a href="/recherche">Recherche</a></li><li><a href="/empreinte">Sobriété</a></li><li><a href="/securite">Sécurité</a></li><li data-contact-only hidden><a href="#contact">Contact</a></li></ul>
       </nav>
       <div class="footer-nav">
         <p class="footer-k">Bird</p>
-        <ul><li><a href="#essayer" data-try>Essayer Bird</a></li><li><a href="/empreinte">Nos chiffres</a></li><li><a href="/en/">English</a></li></ul>
+        <ul><li><a href="#essayer" data-try>Essayer Bird</a></li><li><a href="/empreinte">Nos chiffres</a></li></ul>
       </div>
     </div>
-    <div class="weight"><p class="weight-fig"><span class="weight-lead">Cette page pèse</span> <strong class="weight-num">436&nbsp;Ko</strong></p><p class="weight-note">Mesuré : images comprises, 13 requêtes. Aucun traceur, aucune police externe, aucun cookie.</p></div>
+    <div class="footer-bar">
+      <div class="weight"><p class="weight-fig"><span class="weight-lead">Cette page pèse</span> <strong class="weight-num">471&nbsp;Ko</strong></p><p class="weight-note">Mesuré : images comprises, 16 requêtes. Aucun traceur, aucune police externe, aucun cookie.</p></div>
+      <div class="prefs" role="group" aria-label="Préférences"><p class="langs"><span class="visually-hidden">Langue : </span><a href="/" hreflang="fr" lang="fr" aria-current="true">FR</a><span aria-hidden="true"> / </span><a href="/en/" hreflang="en" lang="en">EN</a></p><button class="theme-btn" type="button" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Thème sombre</span></button></div>
+    </div>
   </div>
 </footer>
 </body>
