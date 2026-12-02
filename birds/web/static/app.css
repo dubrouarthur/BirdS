@@ -10287,12 +10287,15 @@ ol.a4-list > li::before {
   text-wrap: balance;
 }
 .starters {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
 }
-/* Présentation and Site & mini-app lead, side by side: two wide cards (two columns, two rows) with their drawing;
-   the quick actions follow on one row */
+/* Présentation, Site & mini-app and Brief du matin lead, side by side: three wide cards (a third of the row each,
+   two rows) with their drawing; the four quick actions follow on one row (a quarter each) */
+.starters > li {
+  grid-column: span 3;
+}
 .starters > li.is-featured {
-  grid-column: span 2;
+  grid-column: span 4;
   grid-row: span 2;
 }
 .starter.is-featured {
@@ -10429,9 +10432,14 @@ ol.a4-list > li::before {
   }
   /* the two leading cards side by side (site, then presentation): one row less, so the whole grid — « Plus
      d'outils » and Bird local included — stays above the message box at 360 × 740 */
+  .starters > li,
   .starters > li.is-featured {
     grid-column: auto;
     grid-row: auto;
+  }
+  /* an odd count (Bird local offered or not) never leaves one card alone in its row: the last one takes the row */
+  .starters > li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
   .starter,
   .starter.is-featured {

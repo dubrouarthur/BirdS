@@ -14,7 +14,7 @@ globalThis.localStorage = {
 
 const { state } = await import("../../birds/web/static/core.js");
 const { BRIEF_STRINGS } = await import("../../birds/web/static/brief-i18n.js");
-const { briefAsks, briefText, dayName, deg, newsTime } = await import("../../birds/web/static/brief.js");
+const { briefAsks, briefText, dayName, daySummary, deg, newsTime } = await import("../../birds/web/static/brief.js");
 const place = await import("../../birds/web/static/brief-place.js");
 
 state.prefs.lang = "fr";
@@ -95,4 +95,17 @@ test("a position leaves rounded to ≈ 1 km and with one message only; « Ma vil
   assert.deepEqual(place.placePayload(), { home: { name: "Saint-Étienne b" } });
   place.saveCity("");
   assert.deepEqual(place.placePayload(), {});
+});
+
+test("the hero's one-line summary is built from the card's own fields, nothing else", () => {
+  assert.equal(daySummary(W), "Partiellement nuageux, 5° à 9° · jour ouvré · Jour de Noël dans 32 j");
+  // a holiday says so; a failed weather leaves only the day
+  const holiday = { ...W, weather: { ok: false, why: "unavailable" }, calendar: { ...W.calendar, holiday: "Jour de Noël", workday: false, next_holiday: null } };
+  assert.equal(daySummary(holiday), "Jour férié : Jour de Noël");
+  // nothing answered: no line at all (never a made-up sentence)
+  assert.equal(daySummary({ type: "brief", weather: { ok: false }, calendar: { ok: false } }), "");
+  assert.equal(daySummary({ type: "weather" }), "");
+  state.prefs.lang = "en";
+  assert.equal(daySummary(W), "Partiellement nuageux, 5° to 9° · working day · Jour de Noël in 32 days");
+  state.prefs.lang = "fr";
 });

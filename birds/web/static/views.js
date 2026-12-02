@@ -1669,7 +1669,20 @@ const SITE_THUMB =
   '<rect class="st-phone" x="98" y="22" width="21" height="44" rx="4"/><rect class="st-hero" x="102" y="30" width="13" height="10" rx="2"/>' +
   '<rect class="st-line" x="102" y="45" width="13" height="3" rx="1.5"/><rect class="st-line" x="102" y="51" width="9" height="3" rx="1.5"/></svg>';
 
-const THUMBS = { doc: DOC_THUMB, deck: DECK_THUMB, site: SITE_THUMB };
+// the morning brief: a sun over a big temperature, the headlines as lines, a small chart of the markets
+const BRIEF_THUMB =
+  '<svg class="starter-thumb" viewBox="0 0 120 72" aria-hidden="true" focusable="false">' +
+  '<rect class="st-win" x="8" y="2" width="104" height="66" rx="6"/>' +
+  '<circle class="st-btn" cx="25" cy="19" r="5"/>' +
+  '<path class="st-bar" d="M25 9.500v2M25 26.500v2M15.500 19h2M32.500 19h2M18.300 12.300l1.400 1.400M30.300 24.300l1.400 1.400M18.300 25.700l1.400-1.400M30.300 13.700l1.400-1.400"/>' +
+  '<rect class="st-hero" x="41" y="12" width="22" height="13" rx="3"/>' +
+  '<rect class="st-line" x="68" y="13" width="34" height="3" rx="1.5"/><rect class="st-line" x="68" y="20" width="24" height="3" rx="1.5"/>' +
+  '<path class="st-bar" d="M16 35 H104"/>' +
+  '<rect class="st-line" x="16" y="41" width="58" height="3" rx="1.5"/><rect class="st-line" x="16" y="48" width="46" height="3" rx="1.5"/>' +
+  '<rect class="st-line" x="16" y="55" width="52" height="3" rx="1.5"/>' +
+  '<path class="st-bar" d="M80 58 L87 51 L93 54 L103 43"/></svg>';
+
+const THUMBS = { doc: DOC_THUMB, deck: DECK_THUMB, site: SITE_THUMB, brief: BRIEF_THUMB };
 
 function renderStarters() {
   const list = $("starters");
