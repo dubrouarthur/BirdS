@@ -389,7 +389,10 @@ def test_dates_are_kept_and_the_model_sees_the_day():
 def test_recency_from_the_model_wins_and_the_hint_only_fills_a_gap():
     ctx = SimpleNamespace(request="prix du gazole aujourd'hui")
     assert W.recency_of({"query": "x", "recency": "month"}, ctx) == "month"
-    assert W.recency_of({"query": "x", "recency": "bientôt"}, ctx) == "week"  # invalid: ignored, then the hint
+    # invalid: ignored, then the hint, read on the clause of the request about the query's subject (pass 2:
+    # « aujourd'hui » is a day, as in coerce.py)
+    assert W.recency_of({"query": "prix du gazole", "recency": "bientôt"}, ctx) == "day"
+    assert W.recency_of({"query": "x", "recency": "bientôt"}, ctx) is None  # nothing of the request is the subject
     assert W.recency_of({"query": "hauteur tour Eiffel"}, SimpleNamespace(request="hauteur tour Eiffel")) is None
     assert B.STATS.snapshot()["events"]["recency_hint"] == 1
 

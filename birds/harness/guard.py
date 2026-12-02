@@ -225,13 +225,19 @@ def _ctype(r) -> str:
     return r.headers.get("content-type", "").split(";")[0].strip().lower()
 
 
-def fetch(ctx, url: str, *, extra_types: dict | None = None, full_type: bool = False) -> tuple[str, str, bytes]:
+def fetch(ctx, url: str, *, extra_types: dict | None = None, full_type: bool = False,
+          sniff_types: dict | None = None) -> tuple[str, str, bytes]:  # fmt: skip
     """GET a text resource. Every hop (redirects included) is validated. Returns (final URL, content type, body).
 
     ``extra_types``: more content types this caller accepts, each with its own size cap (read_page: PDF up to 8 MB);
-    a body over its cap is refused, never cut. ``full_type``: the whole Content-Type header (with its charset)."""
+    a body over its cap is refused, never cut. ``sniff_types``: {content type: (cap, magic bytes)}, generic types
+    accepted only when the body starts with the magic bytes (``application/octet-stream`` holding a ``%PDF-``),
+    checked on the first bytes, before the rest is read; any other body is refused. ``full_type``: the whole
+    Content-Type header (with its charset)."""
     cfg = ctx.config
     extra = dict(extra_types or {})
+    magic = {t: m for t, (_, m) in (sniff_types or {}).items()}
+    extra.update({t: cap for t, (cap, _) in (sniff_types or {}).items()})
     accept = "text/html,text/plain;q=0.9," + "".join(f"{t};q=0.8," for t in extra) + "*/*;q=0.1"
     headers = {"User-Agent": USER_AGENT, "Accept": accept}
     deadline = _Deadline(2 * cfg.http_timeout)
@@ -249,6 +255,8 @@ def fetch(ctx, url: str, *, extra_types: dict | None = None, full_type: bool = F
             try:
                 for chunk in r.iter_bytes():
                     body += chunk
+                    if ctype in magic and len(body) >= len(magic[ctype]) and not body.startswith(magic[ctype]):
+                        raise Blocked(f"content type not allowed: {ctype}")
                     if len(body) > cap and ctype in extra:  # a PDF cut in the middle is unreadable: refused
                         raise Blocked("response too large")
                     if len(body) >= cap:
@@ -260,6 +268,8 @@ def fetch(ctx, url: str, *, extra_types: dict | None = None, full_type: bool = F
                 if not (deadline.over and body):
                     raise
                 cut = True
+            if ctype in magic and not body.startswith(magic[ctype]):
+                raise Blocked(f"content type not allowed: {ctype}")
             if ctype in extra and (cut or len(body) < int(r.headers.get("content-length") or 0)):
                 # never a partial PDF (it would read as « damaged »): the real reason, a slow download
                 raise ToolError("the file took too long to download (slow server): choose another result.")

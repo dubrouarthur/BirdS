@@ -69,21 +69,59 @@ def source_texts(messages: list[dict], steps, sources: list[dict]) -> dict[int, 
     return {n: "\n".join(t) for n, t in out.items()}
 
 
+def _seen(step) -> list[dict]:
+    """Every result one web_search showed the model (``seen``: all of them, snippets capped), else its first five."""
+    info = getattr(step, "info", None) or {}
+    return [r for r in info.get("seen") or info.get("results") or [] if r.get("url")]
+
+
 def search_results(steps) -> list[dict]:
-    """The results of the last web_search of the run, in the order the model saw them (position 1 first): what a
-    mark « [k] » names when the model cites a result's position."""
+    """The results of the last web_search of the run, in the order the model saw them (position 1 first, all of
+    them, not only the first five): what a mark « [k] » names when the model cites a result's position."""
     out: list[dict] = []
     for s in steps or []:
         if getattr(s, "tool", "") != "web_search" or getattr(s, "error", None):
             continue
-        got = [r for r in (getattr(s, "info", None) or {}).get("results") or [] if r.get("url")]
+        got = _seen(s)
         if got:
             out = got
     return out
 
 
+def earlier_results(steps) -> list[dict]:
+    """The results of the run's other web searches (a refinement, a first weak search): a sentence the model wrote
+    from one of their snippets is credited to it, never by position (positions are the last search's)."""
+    runs = [_seen(s) for s in steps or [] if getattr(s, "tool", "") == "web_search" and not getattr(s, "error", None)]
+    runs = [r for r in runs if r]
+    last = {str(r.get("url")) for r in (runs[-1] if runs else [])}
+    out, seen = [], set(last)
+    for got in runs[:-1]:
+        for r in got:
+            if str(r.get("url")) not in seen:
+                seen.add(str(r.get("url")))
+                out.append(r)
+    return out
+
+
+_YEAR = re.compile(r"(?<![\d,.])(?:19|20)\d\d(?![\d,.]\d)")
+
+
+def _years_ok(sentence: str, text: str) -> bool:
+    """Every year the sentence states is on the page (its text, its « Date: » line, the snippet's date): « En
+    novembre 2026, l'inflation est de 1,3 % [1] » is not backed by a page about November 2024."""
+    page = set(_YEAR.findall(text or ""))
+    missing = [y for y in _YEAR.findall(_CITE.sub(" ", sentence)) if y not in page]
+    if not missing:
+        return True
+    # « 2000 € » written « 2 000 € » on the page is an amount, not a year: its figure on the page backs it
+    amounts = cc.allowed_figures(text or "")
+    return all(cc.on_page(float(y), amounts) for y in missing)
+
+
 def _backs(sentence: str, text: str, figures: set[float]) -> float:
     """How well one page backs one sentence (0: not at all). A figure of the sentence on the page counts most."""
+    if not _years_ok(sentence, text):
+        return 0.0
     sentence = _CITE.sub(" ", sentence)
     words = [w for w in re.findall(r"[a-z]{5,}", cc.fold(sentence)) if w not in cc._STOPWORDS]
     share = cc.support(sentence, text) if len(words) >= 3 else 0.0
@@ -100,6 +138,8 @@ def _holds(sentence: str, text: str, figures: set[float]) -> bool:
     """The page the model cited may hold the sentence: every figure of it is on the page and a third of its long
     words are (the « weak » threshold of the team's citation check). Looser than ``_backs``: a mark the model chose
     is kept unless the page clearly does not say it."""
+    if not _years_ok(sentence, text):
+        return False
     sentence = _CITE.sub(" ", sentence)
     figs = [v for _raw, v in cc.figures(sentence)]
     if figs and not all(cc.on_page(v, figures) for v in figs):
@@ -118,13 +158,14 @@ class _Pool:
     """The texts a mark may point to: the sources (pages, entity cards) and the search results' snippets. A snippet
     becomes a source the first time the answer is credited to it."""
 
-    def __init__(self, sources: list[dict], texts: dict[int, str], results: list[dict]):
+    def __init__(self, sources: list[dict], texts: dict[int, str], results: list[dict], extra: list[dict] | None = None):
         self.sources = [dict(s) for s in sources]
+        self.positions = len(results or [])  # « [k] » names the k-th result of the last search only
         self.by_n = {int(s["n"]): s for s in self.sources if str(s.get("n", "")).isdigit()}
         self.by_url = {str(s.get("url")): int(s["n"]) for s in self.sources if s.get("url") and str(s.get("n", "")).isdigit()}
         self.texts = {n: t for n, t in (texts or {}).items() if t and t.strip() and n in self.by_n}
         self.figures = {n: cc.allowed_figures(t) for n, t in self.texts.items()}
-        self.results = list(results or [])
+        self.results = list(results or []) + list(extra or [])  # then the other searches' results (by content only)
         self.snips: dict[int, str] = {}  # search position -> title and snippet
         for k, r in enumerate(self.results, 1):
             body = " ".join(str(r.get(x) or "") for x in ("title", "snippet", "date")).strip()
@@ -138,7 +179,7 @@ class _Pool:
         out: list[tuple[str, int]] = []
         if k in self.by_n:
             out.append(("src", k))
-        if 1 <= k <= len(self.results):
+        if 1 <= k <= self.positions:
             url = str(self.results[k - 1].get("url") or "")
             if url in self.by_url:
                 if ("src", self.by_url[url]) not in out:
@@ -201,14 +242,76 @@ def _sentences(content: str):
         yield i, parts, [not re.search(r"https?://", p) for p in parts]
 
 
+_GROUP = re.compile(r"(?<![\w`])\[(\^?\d{1,2}(?:\s*[,;–—-]\s*\^?\d{1,2})*)\](?!\()")
+
+
+def split_groups(content: str) -> str:
+    """« [1, 2] », « [1-3] », « [^1] » (grouped or footnote marks, common with small models) as separate marks
+    « [1][2] », « [1][2][3] », « [1] »: each is then checked like any other. Never in code."""
+    def one(m: re.Match) -> str:
+        inner = m.group(1)
+        if not re.search(r"[,;–—-]|\^", inner):
+            return m.group(0)
+        out: list[int] = []
+        for a, sep, b in re.findall(r"\^?(\d{1,2})(?:\s*([–—-])\s*\^?(\d{1,2}))?", inner):
+            lo = int(a)
+            hi = int(b) if sep and b and 0 <= int(b) - lo <= 6 else lo
+            out += [x for x in range(lo, hi + 1) if x not in out]
+        return "".join(f"[{x}]" for x in out)
+
+    lines, fenced = content.split("\n"), False
+    for i, line in enumerate(lines):
+        if _FENCE.match(line):
+            fenced = not fenced
+            continue
+        if not fenced and "[" in line:
+            parts = re.split(r"(`[^`]*`)", line)
+            lines[i] = "".join(p if p.startswith("`") else _GROUP.sub(one, p) for p in parts)
+    return "\n".join(lines)
+
+
+def _clauses(part: str) -> list[tuple[list[int], str]]:
+    """[(marks, clause)] of a sentence with several marks: each group of adjacent marks with the text since the
+    previous group (the last one keeps what follows it). « … 1,4 % selon l'Insee [1], mais 1,7 % selon Eurostat
+    [2]. » → ([1], « … 1,4 % selon l'Insee »), ([2], « mais 1,7 % selon Eurostat. »)."""
+    groups = []
+    for m in re.finditer(r"(?:\s*(?<![\w`])\[\d{1,2}\](?!\())+", part):
+        groups.append((m.start(), m.end(), [int(x) for x in _MARK.findall(m.group(0))]))
+    out, prev = [], 0
+    for j, (a, b, ks) in enumerate(groups):
+        end = len(part) if j == len(groups) - 1 else a
+        out.append((ks, part[prev:a] + (part[b:end] if j == len(groups) - 1 else "")))
+        prev = b
+    return out
+
+
+def _group_holds(clause: str, texts: list[tuple[str, set[float]]]) -> list[bool]:
+    """Marks grouped on one clause (« [1][2] »): each page that holds part of it is kept when the group, together,
+    holds every figure and year of the clause and enough of its words."""
+    clause = _CITE.sub(" ", clause)
+    figs = [v for _raw, v in cc.figures(clause)]
+    joined = "\n".join(t for t, _ in texts)
+    if not _years_ok(clause, joined) or cc.support(clause, joined) < 0.34:
+        return [False] * len(texts)
+    if not all(any(cc.on_page(v, f) for _, f in texts) for v in figs):
+        return [False] * len(texts)
+    return [(not figs and cc.support(clause, t) > 0) or any(cc.on_page(v, f) for v in figs) for t, f in texts]
+
+
 def reconcile(
-    content: str, sources: list[dict], texts: dict[int, str], results: list[dict] | None = None
-) -> tuple[str, list[dict], dict]:
+    content: str, sources: list[dict], texts: dict[int, str], results: list[dict] | None = None,
+    extra: list[dict] | None = None,
+) -> tuple[str, list[dict], dict]:  # fmt: skip
     """(content with every model mark checked, the sources (with the snippets the answer was credited to), counts).
+
+    A sentence with several marks is checked clause by clause (each mark against the text it closes: two sources
+    that disagree, « 1,4 % selon l'Insee [1], mais 1,7 % selon Eurostat [2] »), grouped marks « [1][2] » together.
+    ``extra``: the run's other searches' results, credited by content, never by position.
 
     Counts: ``checked`` marks, ``moved`` to another number, ``dropped``, ``added`` by attribution, ``snippets``
     listed as sources."""
-    pool = _Pool(sources, texts, results or [])
+    content = split_groups(content) if content else content
+    pool = _Pool(sources, texts, results or [], extra)
     stats = {"checked": 0, "moved": 0, "dropped": 0, "added": 0, "snippets": 0}
     if not content or not _MARK.search(content) and not pool.texts and not pool.snips:
         return content, pool.sources, stats
@@ -230,17 +333,30 @@ def reconcile(
                 new.append(part)
                 continue
             mapping: dict[int, int | None] = {}
+            scope: dict[int, str] = {k: part for k in marks}  # the text each mark is checked against
+            grouped: dict[int, bool] = {}
+            if len(set(marks)) > 1:
+                for ks, clause in _clauses(part):
+                    for k in ks:
+                        scope[k] = clause if len(_CITE.sub("", clause).strip()) >= 8 else part
+                    if len(set(ks)) > 1:  # « [1][2] » on one clause: the group holds it together
+                        cands = [next(iter(pool.candidates(k)), None) for k in dict.fromkeys(ks)]
+                        texts_ = [pool.text(c) if c is not None else None for c in cands]
+                        if all(t is not None for t in texts_):
+                            for k, ok in zip(dict.fromkeys(ks), _group_holds(clause, texts_), strict=True):
+                                grouped[k] = ok
             for k in dict.fromkeys(marks):
                 stats["checked"] += 1
                 cands = pool.candidates(k)
-                held = [c for c in cands if (t := pool.text(c)) is not None and _holds(part, *t)]
+                held = [c for c in cands if (t := pool.text(c)) is not None and (
+                    _holds(scope[k], *t) or (grouped.get(k) and c == cands[0]))]  # fmt: skip
                 unchecked = [c for c in cands if pool.text(c) is None]  # a data tool's source: no text to check
                 if held:
                     target = held[0]
                 elif unchecked:
                     target = unchecked[0]
                 else:
-                    target = pool.best(part, snippets=True) if len(part.strip()) >= 25 else None
+                    target = pool.best(scope[k], snippets=True) if len(scope[k].strip()) >= 25 else None
                 mapping[k] = pool.number(target) if target is not None else None
                 if mapping[k] is None:
                     stats["dropped"] += 1
@@ -282,8 +398,10 @@ def attribute(content: str, sources: list[dict], texts: dict[int, str]) -> tuple
 
 _REF_LINE = re.compile(r"^\s*(?:[-*•]\s*)?\[(\d{1,2})\]\s*[:.\-–—]?\s*(.{0,240})$")
 _SOURCES_HEAD = re.compile(
-    r"^\s*(?:\*\*|__|#{1,4}\s*)?(?:sources?|r[ée]f[ée]rences?)(?:\s+utilis[ée]es)?\s*(?:\*\*|__)?\s*"
-    r"(?::\s*(?:\*\*|__)?\s*(?P<rest>.{0,240}))?$",
+    r"^\s*\(?\s*(?:\*\*|__|#{1,4}\s*)?(?:sources?|r[ée]f[ée]rences?|bibliograph(?:ie|y)|(?P<more>further reading|"
+    r"pour en savoir plus|lectures? compl[ée]mentaires?|to learn more))"
+    r"(?:\s+(?:utilis[ée]e?s|consult[ée]e?s|cit[ée]e?s|used|consulted|cited))?\s*(?:\*\*|__)?\s*"
+    r"(?:(?::|\s:)\s*(?:\*\*|__)?\s*(?P<rest>.{0,240}?))?\s*(?:\*\*|__)?\s*\)?\s*\.?$",
     re.I,
 )
 # « … donne l'accès. Source : [1]. », « (sources : [1], [2]) » at the end of the last line
@@ -338,7 +456,9 @@ def strip_footer(content: str, sources: list[dict]) -> tuple[str, int]:
         head = _SOURCES_HEAD.match(line)
         if ref:
             marks.append(int(ref.group(1)))
-        elif head and _reference_rest(head.group("rest") or ""):
+        elif head and _reference_rest(head.group("rest") or "") and not (
+                head.group("more") and _CITE.sub("", head.group("rest") or "").strip(" ,;.")):
+            # « Pour en savoir plus : [2] » is a list; « Pour en savoir plus : appelez le 3939 » is the answer
             marks += [int(x) for x in _CITE.findall(head.group("rest") or "")]
         elif _LIST_ITEM.match(line) and re.search(r"https?://", line):
             pass  # « - https://… » under a « Sources : » line
@@ -366,8 +486,8 @@ def strip_footer(content: str, sources: list[dict]) -> tuple[str, int]:
     keep = [n for n in dict.fromkeys(marks) if n in known and f"[{n}]" not in text]
     if keep and body:
         last = len(body) - 1
-        while last > 0 and (not body[last].strip() or _FENCE.match(body[last])):
-            last -= 1
+        while last > 0 and (not body[last].strip() or _FENCE.match(body[last]) or _SOURCES_HEAD.match(body[last])):
+            last -= 1  # never on a line that is itself a header
         line = body[last].rstrip()
         tail = _TAIL.search(line)
         body[last] = line[: tail.start()].rstrip() + "".join(f" [{n}]" for n in keep) + tail.group(1)

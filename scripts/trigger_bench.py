@@ -1625,6 +1625,11 @@ if __name__ == "__main__":
          bench_exchange_grounding.file_claim),
         ("grounding_now", bench_exchange_grounding.NOW_YES, bench_exchange_grounding.NOW_NO, bench_exchange_grounding.now),
         ("grounding_footer", bench_exchange_grounding.FOOTER_YES, bench_exchange_grounding.FOOTER_NO, bench_exchange_grounding.footer),
+        # web search pass 2 (02/12/2026): the recency hint reads the search's subject; marks checked clause by clause
+        ("search_recency", bench_exchange_grounding.RECENCY_YES, bench_exchange_grounding.RECENCY_NO,
+         bench_exchange_grounding.recency_ok, bench_exchange_grounding.recency_touched),
+        ("grounding_cites", bench_exchange_grounding.CITES_YES, bench_exchange_grounding.CITES_NO,
+         bench_exchange_grounding.cites_kept),
     ):
         ok, n = bench(*args)
         total[0] += ok

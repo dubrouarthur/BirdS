@@ -138,6 +138,10 @@ class Context:
     # make_document check their claims against it and list its sources
     grounding: Any = None
     last_query: str = ""  # the latest web_search query: read_page keeps the passages that match it (never logged)
+    # canonical URL of a search result -> the query that found it: read_page ranks that page's passages with it,
+    # not with a later, unrelated search of the same run (never logged)
+    query_of: dict[str, str] = field(default_factory=dict)
+    pages: list[dict] = field(default_factory=list)  # pages read_page read: {url, title, date, site} (source cards)
 
     @property
     def workspace(self) -> Path:

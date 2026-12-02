@@ -3,7 +3,8 @@
 Comment Bird cherche sur le web, lit les pages, tient quand un moteur tombe, et comment le diagnostiquer. Code :
 `birds/harness/tools/search.py` (moteurs et chaîne), `search_budget.py` (budget, disjoncteurs, cache, compteurs),
 `search_rank.py` (qualité, fusion, dates, passages), `web.py` (outils `web_search` et `read_page`). Mesures :
-`docs/measures/search-2026-12-02.md`.
+`docs/measures/search-2026-12-02.md`, puis la passe 2 (fraîcheur, classement, lecture, citations) :
+`docs/measures/web-search-pass2-2026-12-02.md`.
 
 ## La chaîne
 
@@ -25,12 +26,33 @@ web_search(query, recency?, alt_query?)
 ```
 
 On passe au niveau suivant sur une erreur, une liste vide **ou une réponse faible** : moins de 3 résultats, moins de
-2 domaines, ou moins de 40 % des résultats qui contiennent un mot de la requête (accents et mots vides retirés). Une
-réponse faible n'est pas jetée : elle est **fusionnée** avec la suivante par Reciprocal Rank Fusion (Σ w/(60+rang),
-poids SearXNG 1,0, Brave 1,1, Wikipédia 0,7), après dédoublonnage par URL canonique (`www.`, `m.`, `utm_*`, `fbclid`,
-fragment, slash final, `/amp`) et deux résultats par domaine au plus. Les liens propres aux moteurs (`bing.com/ck/…`)
-ne sont jamais des sources. Les seuils viennent du banc (voir les mesures) ; le reclassement BM25 après fusion n'a
-rien apporté sur le banc, son poids est à 0.
+2 sites, moins de 40 % des résultats qui contiennent un mot de la requête (accents et mots vides retirés), ou — quand
+la requête nomme une année (« aides rénovation 2026 ») — moins de 40 % des résultats qui portent cette année dans
+leur titre, extrait, URL ou date (`wrong_year` : les barèmes changent chaque janvier). Une réponse faible n'est pas
+jetée : elle est **fusionnée** avec la suivante par Reciprocal Rank Fusion (Σ w/(60+rang), poids SearXNG 1,0,
+Brave 1,1, Wikipédia 0,7).
+
+- **Dédoublonnage** par URL canonique : `www.`, `m.`, `mobile.`, `amp.` et un label mobile au milieu de l'hôte
+  (`fr.m.wikipedia.org`), copie du cache AMP de Google (`*.cdn.ampproject.org/c/s/…`) déballée, `/amp/`, `.amp.html`,
+  `?amp=1`, `outputType=amp`, paramètres de suivi (`utm_*`, `fbclid`, `gclid`, `srsltid`, `at_*` d'AT Internet,
+  `xtor`, `ns_*`, `_ga`…), paramètres triés, fragment, slash final. Les copies d'une page se complètent : titre,
+  date et image manquants repris, l'extrait le plus long, l'URL la plus propre (https, pas mobile, sans suivi).
+- **Deux résultats par site au plus**, le site étant le domaine enregistrable (`immobilier.lefigaro.fr` et
+  `www.lefigaro.fr` comptent pour un ; `impots.gouv.fr` et `service-public.fr` pour deux ; une édition de Wikipédia
+  reste un site) — petite liste de suffixes intégrée (`gouv.fr`, `co.uk`, `github.io`…), aucun téléchargement.
+- **Le cap passe avant la coupe** : chaque moteur rend jusqu'à 3 × n résultats (Brave `count` et Tavily
+  `max_results` aussi : un crédit par appel quel que soit le nombre), le cap par site et le filtre adulte passent,
+  puis la coupe à n.
+- **Pages d'accueil** : l'ordre des moteurs est gardé ; une page d'accueil nue n'est reculée que si elle n'est ni la
+  première réponse ni sur le sujet (ni son hôte ni son titre ne portent un mot de la requête) — « site officiel de la
+  CAF » garde `caf.fr/` en tête.
+- **A priori sur la source** (un indice, pas une règle) : une page officielle (`gouv.fr`, `service-public.fr`,
+  `insee.fr`, `caf.fr`, `europa.eu`…) avance de 2,5 rangs, un forum, réseau social ou site de questions (Quora,
+  Pinterest, Reddit, CommentÇaMarche…) recule d'autant ; jamais plus, la pertinence des moteurs reste maîtresse.
+  Les mêmes listes servent l'ordre de lecture de la recherche approfondie.
+
+Les liens propres aux moteurs (`bing.com/ck/…`) ne sont jamais des sources. Les seuils viennent du banc (voir les
+mesures) ; le reclassement BM25 après fusion n'a rien apporté sur le banc, son poids est à 0.
 
 ### Ce que le modèle décide
 
@@ -44,10 +66,25 @@ Le schéma de `web_search` (`birds/tools.py`) a deux champs facultatifs, validé
   elle n'a plus qu'1 s.
 
 Les exemples d'entraînement sont dans `scripts/build_tools_mix.py` (`search_recency_records` : 150 avec `recency`,
-48 avec `alt_query`, 90 sans, faits stables). Filet de secours seulement : si `recency` manque et que la demande
-contient « aujourd'hui, ce matin, dernières, cette semaine, today, latest… », Bird demande `week` et compte
-l'événement `recency_hint` (combien de fois le modèle l'oublie). Banc des arguments : `bench/search_args.py`,
-`scripts/search_args_eval.py`.
+48 avec `alt_query`, 90 sans, faits stables). Filet de secours seulement, compté `recency_hint` (combien de fois le
+modèle l'oublie) : si `recency` manque, les mots du temps sont lus **dans la requête et dans la proposition du
+message qui porte le sujet de la recherche** (celle qui partage un mot avec la requête), jamais dans tout le message
+— « Aujourd'hui j'ai un exposé, cherche les causes de la Révolution » n'est pas une recherche du jour. « aujourd'hui,
+hier, ce matin, today, yesterday » → `day` (comme `coerce.py`) ; « cette semaine, dernières nouvelles, dernier
+match, en ce moment, latest… » → `week` ; l'apostrophe typographique (’) est lue ; « actuellement » dans une phrase
+au passé (« qui était… ») et le temps de la personne elle-même (« Today I… », « Ce matin j'ai lu… ») ne comptent
+pas. Jamais après une recherche vide : c'est le filtre qui l'a vidée. Banc : familles `search_recency` de
+`scripts/trigger_bench.py` ; banc des arguments : `bench/search_args.py`, `scripts/search_args_eval.py`.
+
+**Une fenêtre vide est élargie** avant de dire « rien trouvé » : `day` → `week` → sans filtre, `week` ou `month` →
+sans filtre, dans le même budget ; l'étape porte `recency_relaxed` et le modèle lit « Nothing was found in the past
+week; older results (check each date…) ». Cette première réponse vide ne compte pas dans la limite de deux
+recherches vides.
+
+**Langue de chaque requête** : la requête et `alt_query` sont cherchées dans leur propre langue quand elle est
+claire (mots courants : « segmentation fault core dumped » est de l'anglais) — SearXNG `language=en`, Brave sans
+`search_lang` (un filtre dur) mais avec le pays de la conversation, Wikipédia anglaise. L'étape note `query_lang` /
+`alt_lang`. Sans indice clair, la langue de la conversation.
 
 ### Ce que le modèle reçoit
 
@@ -59,7 +96,10 @@ Today's date: 2026-12-02. Results:
 ```
 
 La date de chaque résultat vient du moteur (`publishedDate` de SearXNG, `page_age` / `age` de Brave), normalisée en
-AAAA-MM-JJ ; la date du jour permet au modèle de juger l'âge des sources. Quand **tout** échoue, une seule consigne,
+AAAA-MM-JJ ; la date du jour permet au modèle de juger l'âge des sources. Un résultat daté d'avant l'année demandée
+porte « (2024-03-01; older than 2026, the year asked) ». Une recherche `day` ou `week` à laquelle Wikipédia ou Kiwix
+ont répondu (ils n'ont pas de filtre de fraîcheur : `honours_recency = False`) marque leurs résultats « (encyclopedia,
+not current) » avec la consigne de n'en tirer aucun prix, taux ni chiffre actuel. Quand **tout** échoue, une seule consigne,
 courte : « Search unavailable (all engines failed). Answer without searching from what you know, say clearly that you
 could not check online, and give no precise figures. » Après deux recherches vides ou en échec dans un même tour,
 la consigne « pas de chiffre sans source » s'y ajoute et Bird ne cherche plus.
@@ -70,7 +110,12 @@ La puce de l'étape porte le moteur qui a répondu (« SearXNG », « SearXNG + 
 « Wikipédia (copie Kiwix) »…). Quand plusieurs moteurs ont été tentés, le détail de l'étape et le libellé lu par les
 lecteurs d'écran donnent la trace : « Moteurs interrogés : SearXNG (blocage) → Brave Search (quota) → Wikipédia ».
 Une recherche impossible s'affiche « Recherche web indisponible : je réponds sans source vérifiée », jamais le texte
-d'une erreur ni la consigne en anglais destinée au modèle.
+d'une erreur ni la consigne en anglais destinée au modèle ; sous la réponse, une fiche calme « La recherche web est
+momentanément indisponible : réessayez dans ~2 min » (le délai vient des disjoncteurs ouverts) avec « Réessayer ».
+Une recherche qui ne trouve rien est marquée d'un tiret neutre et « Aucun résultat pour cette recherche », jamais
+d'une coche ni de la consigne au modèle. Une recherche du jour servie par l'encyclopédie porte « · encyclopédie, non
+actualisé ». La carte d'une source prend la date lue sur la page elle-même (ses métadonnées), sinon celle du moteur,
+y compris après une redirection.
 
 ## Budgets et disjoncteurs
 
@@ -114,20 +159,50 @@ Kiwix) » ; avec `BIRD_KIWIX_BOOK`, les liens prennent la langue du livre.
    (dépendance de trafilatura), windows-1252.
 3. **Extraction** : trafilatura en mode précision ; texte de moins de 300 caractères → mode rappel, puis l'analyseur
    minimal, puis la description de la page (« page lue partiellement »). Titre, date et site viennent des
-   métadonnées (lignes `Date:` et `Site:` de l'en-tête). Une coquille JavaScript ou un mur de consentement est dit
-   au modèle (« page illisible sans navigateur : choisis un autre résultat ») au lieu de lui donner du bruit.
-4. **PDF** : accepté pour `read_page` seulement, 8 Mo au plus (refusé au-delà, jamais coupé : un téléchargement
+   métadonnées de la page seulement (`article:published_time`, JSON-LD, `<time>` : `extensive=False`) — jamais une
+   date devinée dans le texte (« décret du 12 mars 2019 », un ©) ; une page sans métadonnée n'a pas de ligne `Date:`.
+   Une coquille JavaScript ou un mur de consentement est dit au modèle (« page illisible sans navigateur : choisis un
+   autre résultat ») au lieu de lui donner du bruit. Le mur de consentement se reconnaît à son adresse
+   (`consent.*`, `/collectConsent`, `/privacy-gate`) ou à la densité **et** la variété de ses mots (cookies,
+   partenaires, accepter, refuser… en mots entiers : 4 sortes et 4 pour 1 000 caractères), quelle que soit sa
+   longueur ; un article sur les cookies reste lu, et la règle de densité ne joue jamais quand la recherche porte
+   elle-même sur le consentement (« que dit la loi sur les cookies ? » : la page de la CNIL est la réponse). Une page `<meta http-equiv=refresh>` (délai ≤ 5 s) est suivie une fois, par la garde.
+   Les refus propres à la page ont un code (`needs_browser`, `no_text`, `scanned_pdf`, `pdf_slow`, `pdf_broken`,
+   `adult`) et une phrase française dans l'étape (« PDF scanné, sans texte : Bird passe à une autre source ») ; le
+   modèle garde « choisis un autre résultat ». Une page en échec pendant une recherche qui continue n'est pas une
+   panne : pas de fiche « Réessayer », et le modèle est invité à ouvrir un autre résultat.
+4. **PDF** : accepté pour `read_page` seulement (`application/pdf`, `application/x-pdf`, et `application/octet-stream`,
+   `binary/octet-stream`, `application/force-download` seulement si le corps commence par `%PDF-`, vérifié par la
+   garde sur les premiers octets), 8 Mo au plus (refusé au-delà, jamais coupé : un téléchargement
    coupé par le délai est refusé comme « trop long à télécharger », pas « endommagé »), 30 pages, couche texte par
    pypdf ≥ 6.1 (limites de décompression contre les bombes Flate), analyse dans un fil à part limitée à 15 s, sans
    OCR ; un PDF scanné renvoie une erreur explicite. Le contenu reste non fiable (taint).
 5. **Passages** : une page plus longue que la limite d'un résultat d'outil (6 000 caractères) garde son introduction
-   puis les 4 à 6 paragraphes les plus proches de la dernière recherche (BM25), dans l'ordre, `[…]` aux coupures —
-   au lieu des 6 000 premiers caractères. La recherche approfondie lit déjà ses pages par lots de 3 (une analyse
+   (titre et premier texte, 800 caractères au plus), les passages les plus proches de la requête (BM25), puis leurs
+   voisins et la tête de la page jusqu'au budget, dans l'ordre, `[…]` aux coupures — au lieu des 6 000 premiers
+   caractères ; sans correspondance, la tête de la page (jamais le titre seul). Un paragraphe de plus de 1 200
+   caractères (un tableau, une page de PDF, une extraction sans ligne vide) est découpé en fenêtres de lignes ; une
+   ligne de tableau garde son en-tête. La requête est **celle qui a trouvé cette page** (pas la dernière recherche
+   du tour), sinon les mots de la personne (une URL collée) avec la dernière requête ; les passages sont toujours
+   choisis quand la page dépasse la limite, pour que l'agent ne coupe jamais la réponse. La recherche approfondie lit déjà ses pages par lots de 3 (une analyse
    lxml à la fois, un plantage en parallèle est connu) : elle n'est pas modifiée.
 
 Un lecteur auto-hébergé pour les pages JavaScript (crawl4ai sur Railway) n'est **pas** ajouté : sur le banc et dans
 les journaux observés, les pages illisibles sans navigateur sont rares, et ce serait une surface de plus à
 sécuriser. Critère pour le reconsidérer : plus de 15 % des pages utiles refusées pour JavaScript dans les compteurs.
+
+## Citations de la réponse
+
+`birds/web/citations.py` vérifie chaque `[n]` contre ce que les outils ont rendu (pages lues, extraits). Une phrase
+à plusieurs marques est vérifiée **proposition par proposition** (« 1,4 % selon l'Insee [1], mais 1,7 % selon
+Eurostat [2] » : deux sources qui divergent gardent leurs marques) ; des marques groupées « [1][2] » valent si le
+groupe tient ensemble tous les chiffres. « [1, 2] », « [1-2] », « [^1] » sont séparées puis vérifiées. Une année de
+la phrase absente de la page (texte, ligne `Date:`, date de l'extrait) fait tomber la marque. Les extraits de
+**toutes** les recherches du tour et tous les résultats vus (pas seulement les 5 premiers) peuvent porter une
+marque ; une position « [k] » désigne toujours la dernière recherche. Les listes de références écrites par le modèle
+sont retirées en français et en anglais (« Sources used », « Bibliographie », « Further reading », une ligne
+« (Source : [n]) »). Le mémo du tour est construit **après** cette vérification : « la source 1 » au tour suivant est
+la même page que le [1] de la réponse.
 
 ## Diagnostiquer
 

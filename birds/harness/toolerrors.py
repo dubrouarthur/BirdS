@@ -125,9 +125,18 @@ def summary(tool: str, code: str, lang: str) -> str:
 
 
 def model_text(tool: str, code: str, lang: str) -> str:
-    """What the model reads: the fact, the sentence to write, and that nothing may be made up."""
+    """What the model reads: the fact, the sentence to write, and that nothing may be made up. A page that failed is
+    part of a research, not an outage: the model opens another search result (no « Réessayer » card for it)."""
     subject_fr, subject_en = WHAT.get(tool, ("Le service", "The service"))
     (cfr, afr), (cen, aen) = _CAUSE[code]
+    if tool == "read_page":
+        if lang == "en":
+            return (f"Error ({code}): this page {cen}. Open another result of the search instead; if none is left, "
+                    f"answer from the results you have and say this page could not be read. Invent no data it may "
+                    f"have held.")  # fmt: skip
+        return (f"Erreur ({code}) : cette page {cfr}. Ouvre plutôt un autre résultat de la recherche ; s'il n'y en a "
+                f"plus, réponds avec les résultats que tu as et dis que cette page n'a pas pu être lue. N'invente "
+                f"aucune donnée qu'elle pourrait contenir.")  # fmt: skip
     retry = code in RETRYABLE
     if lang == "en":
         return (f"Error ({code}): {subject_en} {cen}. Tell the user so in one or two sentences ({aen}"
@@ -138,6 +147,31 @@ def model_text(tool: str, code: str, lang: str) -> str:
             f"{' ; la fiche sous ta réponse propose « Réessayer »' if retry else ''}). N'invente aucune donnée de "
             f"mémoire : ni chiffre, ni prévision, ni prix, ni adresse, ni date, ni résultat à la place de "
             f"{subject_fr[0].lower() + subject_fr[1:]}. Tu peux répondre au reste de la demande.")  # fmt: skip
+
+
+# read_page's refusals that come from the page itself (birds.harness.tools.web.PageError): a sentence for people,
+# never retryable (the same page fails the same way); the model keeps the tool's own « choose another result »
+PAGE_CODES: dict[str, tuple[str, str]] = {
+    "needs_browser": ("Page illisible sans navigateur (JavaScript ou cookies) : Bird passe à une autre source",
+                      "Page unreadable without a browser (JavaScript or cookies): Bird moves to another source"),
+    "no_text": ("Page sans texte lisible : Bird passe à une autre source",
+                "Page with no readable text: Bird moves to another source"),
+    "scanned_pdf": ("PDF scanné, sans texte : Bird passe à une autre source",
+                    "Scanned PDF with no text: Bird moves to another source"),
+    "pdf_slow": ("PDF trop long à lire : Bird passe à une autre source",
+                 "PDF too slow to read: Bird moves to another source"),
+    "pdf_broken": ("PDF illisible (chiffré ou abîmé) : Bird passe à une autre source",
+                   "Unreadable PDF (encrypted or damaged): Bird moves to another source"),
+    "adult": ("Site pour adultes : Bird ne le lit pas", "Adult site: Bird does not read it"),
+}  # fmt: skip
+
+
+def page_failure(code: str, lang: str = "fr") -> dict | None:
+    """``{"code", "summary", "retry"}`` for a read_page refusal of the page itself, else None."""
+    if code not in PAGE_CODES:
+        return None
+    fr, en = PAGE_CODES[code]
+    return {"code": code, "summary": (en if lang == "en" else fr) + ".", "retry": False}
 
 
 def describe(tool: str, outcome: str, message: str, lang: str = "fr") -> dict | None:
