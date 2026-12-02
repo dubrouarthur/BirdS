@@ -1,0 +1,121 @@
+// One chip row for every card (followups.js + widgets.widgetAsks): the card's own asks first, with a short
+// capitalised label apart from the prompt it sends, at most three chips; no pie or sort on a series over time, no
+// generic chart chips under a chart of a public source; chips for the company, places, pictures and a source down.
+// Under Node with the tiny DOM of tests/fixtures/fakedom.mjs. Run: node --test tests/js/
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { install } from "../fixtures/fakedom.mjs";
+
+install();
+const { state } = await import("../../birds/web/static/core.js");
+const { mods } = await import("../../birds/web/static/lazy.js");
+const widgets = await import("../../birds/web/static/widgets.js");
+const { breaksTimeline, cardItems, chartOfSource, chipItems, suggestions, timeLike } = await import("../../birds/web/static/followups.js");
+mods.widgets = widgets; // the cards' module, as lazy.js loads it before any card is drawn
+state.prefs.lang = "fr";
+
+const labels = (items) => items.map((c) => c.label);
+
+test("a series over time is never offered a pie nor a sort by value; categories keep them", () => {
+  assert.ok(timeLike(["2010", "2011", "2025"]));
+  assert.ok(timeLike(["2026-06-02", "2026-11-24"]));
+  assert.ok(timeLike(["janvier", "février", "mars"]));
+  assert.ok(!timeLike(["Paris", "Lyon"]));
+  assert.ok(timeLike(["janv. 2026", "Sept 2026", "Aug", "décembre"]));
+  // categories that only start like a month are categories (they keep their pie and their sort)
+  assert.ok(!timeLike(["Marseille", "Mayotte"]));
+  assert.ok(!timeLike(["Decathlon", "Octave", "Mardi"]));
+  const years = suggestions({ charts: [{ type: "line", rows: [["2010", 1], ["2011", 2], ["2012", 3]] }] });
+  assert.ok(!labels(years).includes("En camembert"));
+  assert.ok(!labels(years).includes("Trie par valeur"));
+  assert.deepEqual(labels(years), ["Ajoute une série"]);
+  const sales = suggestions({ charts: [{ type: "bar", rows: [["Nord", 120], ["Sud", 90], ["Est", 70]] }] });
+  assert.deepEqual(labels(sales), ["En camembert", "Ajoute une série", "Trie par valeur"]);
+});
+
+test("Bird's own pie or sort under a series over time is dropped (model or demo script); categories keep it", () => {
+  const pie = { label: "En camembert", prompt: "Mets ce graphique en camembert." };
+  const sort = { label: "Trie par valeur", prompt: "Trie le graphique par valeur décroissante." };
+  const other = { label: "Ajoute l'Allemagne", prompt: "Ajoute l'Allemagne au graphique." };
+  const gdp = { type: "line", source: "data", data_source: { label: "Banque mondiale" },
+    rows: [["2010", 1], ["2011", 2], ["2025", 3]] };
+  assert.ok(breaksTimeline(pie, { charts: [gdp] }) && breaksTimeline(sort, { charts: [gdp] }));
+  assert.ok(!breaksTimeline(other, { charts: [gdp] }));
+  assert.deepEqual(labels(chipItems({ charts: [gdp], suggestions: [pie, sort, other] })), ["Ajoute l'Allemagne"]);
+  const en = { label: "As a pie chart", prompt: "Show this chart as a pie chart." };
+  const enSort = { label: "Sort by value", prompt: "Sort the chart by value, highest first." };
+  assert.deepEqual(chipItems({ charts: [gdp], suggestions: [en, enSort] }), []);
+  const sales = { type: "bar", rows: [["Nord", 120], ["Sud", 90], ["Est", 70]] };
+  assert.deepEqual(labels(chipItems({ charts: [sales], suggestions: [pie, sort] })), ["En camembert", "Trie par valeur", "Ajoute une série"]);
+});
+
+test("a chart of a public source (open data, markets, statistics) gets no generic chart chips", () => {
+  const gdp = { type: "line", source: "data", data_source: { label: "Banque mondiale" }, rows: [["2010", 1], ["2025", 2]] };
+  assert.ok(chartOfSource(gdp));
+  assert.deepEqual(suggestions({ charts: [gdp] }), []);
+});
+
+test("the quote card's asks are the chips, labelled short and capitalised, and the chart chips go", () => {
+  const quote = { type: "quote", items: [{ name: "Bitcoin" }], asks: ["Bitcoin sur 1 an", "compare Bitcoin avec Ethereum"] };
+  const chart = { type: "line", rows: [["2026-06-02", 1], ["2026-11-24", 2]] };
+  const row = chipItems({ widgets: [quote], charts: [chart] });
+  assert.deepEqual(labels(row), ["Bitcoin sur 1 an", "Comparer avec Ethereum"]);
+  assert.equal(row[1].prompt, "compare Bitcoin avec Ethereum"); // the prompt sent is the tool's, unchanged
+  assert.ok(!labels(row).some((l) => /camembert|Trie|série/.test(l)));
+});
+
+test("the card's asks come first, at most two beside Bird's own next steps, three chips in all", () => {
+  const cal = { type: "calendar", mode: "month", year: 2027, month: 5, zone: { code: "metropole", label: "Métropole" },
+    holidays: [{ d: "2027-05-01", name: "1er mai" }] };
+  const own = cardItems({ widgets: [cal] });
+  assert.ok(own.length >= 2 && own.every((c) => c.kind === "card"));
+  const row = chipItems({ widgets: [cal], suggestions: [{ label: "Ponts de mai", prompt: "Quels ponts poser en mai 2027 ?" }] });
+  assert.equal(row.length, 3);
+  assert.deepEqual(labels(row).slice(0, 2), labels(own).slice(0, 2));
+  assert.equal(row[2].label, "Ponts de mai");
+  // the request just played is never offered again under its own result
+  assert.ok(!chipItems({ widgets: [cal] }, own[0].prompt).some((c) => c.prompt === own[0].prompt));
+});
+
+test("company, places, a source down and pictures get their own chips", () => {
+  const company = chipItems({ widgets: [{ type: "company", name: "AIRBUS", siren: "383474814", public: true }] });
+  assert.deepEqual(labels(company), ["Comparer avec…", "Actualités"]);
+  assert.equal(company[0].kind, "fill"); // the user names the other company
+  assert.equal(company[0].prompt, "Compare AIRBUS avec ");
+  const places = chipItems({ widgets: [{ type: "places", mode: "near", center: { name: "Gare de Lyon" },
+    places: [{ n: 1, name: "Le Train Bleu", address: "Place Louis-Armand", distance_m: 120 }] }] });
+  assert.equal(places[0].label, "Itinéraire vers le plus proche");
+  assert.equal(places[0].prompt, "Trajet à pied de Gare de Lyon au Train Bleu (Place Louis-Armand)");
+  assert.ok(labels(places).includes("La météo là-bas"));
+  // « du Havre », « des Halles », « aux Deux Magots »: never « de Le … », « à Les … »
+  const around = (from, name, d = 300) => chipItems({ widgets: [{ type: "places", mode: "near", center: { name: from },
+    places: [{ n: 1, name, distance_m: d }] }] })[0].prompt;
+  assert.equal(around("Le Havre", "Les Deux Magots"), "Trajet à pied du Havre aux Deux Magots");
+  assert.equal(around("Les Halles", "La Coupole", 4000), "Trajet en voiture des Halles à La Coupole");
+  const down = chipItems({ widgets: [{ type: "unavailable", tool: "get_weather", ask: "météo à Lyon demain", summary: "x" }] });
+  assert.deepEqual(down.map((c) => [c.label, c.prompt.replace(/\s/g, " ")]), [["Chercher sur le web", "Cherche sur le web : météo à Lyon demain"]]);
+  assert.deepEqual(chipItems({ widgets: [{ type: "unavailable", tool: "web_search", ask: "x", summary: "y" }] }), []);
+  const pics = chipItems({ picture_subject: "Mont-Saint-Michel", web_images: [{ src: "/static/demo/msm-1.webp" }] });
+  assert.deepEqual(labels(pics), ["Plus de photos", "Fiche : Mont-Saint-Michel"]);
+});
+
+test("a long search keeps its chips: a short label of its own, the whole request as the prompt", () => {
+  const tenders = cardItems({ widgets: [{ type: "tenders", query: "maintenance informatique", days: 30, where: "" }] });
+  assert.deepEqual(labels(tenders), ["Publiés cette semaine", "Publiés aujourd'hui"]);
+  assert.equal(tenders[0].prompt, "Appels d'offres maintenance informatique publiés cette semaine");
+  const papers = cardItems({ widgets: [{ type: "papers", query: "batteries sodium-ion", order: "relevance" }] });
+  assert.deepEqual(labels(papers), ["Les plus cités", "Les plus récents"]);
+});
+
+test("English parity", () => {
+  state.prefs.lang = "en";
+  try {
+    const company = chipItems({ widgets: [{ type: "company", name: "AIRBUS", siren: "383474814" }] });
+    assert.deepEqual(labels(company), ["Compare with…", "News"]);
+    const quote = chipItems({ widgets: [{ type: "quote", asks: ["compare Bitcoin with Ethereum"] }] });
+    assert.deepEqual(labels(quote), ["Compare with Ethereum"]);
+  } finally {
+    state.prefs.lang = "fr";
+  }
+});

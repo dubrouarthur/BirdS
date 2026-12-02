@@ -731,6 +731,7 @@ def find_places(args: dict, ctx) -> str:
         "single_kind": places[0].kind if len(places) == 1 else "",
         "places": cards,
         "attribution": "© OpenStreetMap contributors",
+        "license": {"label": "ODbL", "url": "https://opendatacommons.org/licenses/odbl/"},
         "provider": places[0].provider,
         "complete": False,
     }

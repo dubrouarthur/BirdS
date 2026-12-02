@@ -254,14 +254,17 @@ function inline(raw, ctx, mode = {}) {
     .replace(/(^|[^\w_])_([^_\s][^_\n]*?)_(?![\w_])/g, "$1<em>$2</em>");
 
   // Citations [n] -> link to the matching entry of the sources list.
-  text = text.replace(/\[(\d{1,2})\]/g, (whole, n) => {
+  // The badge stays with the word before it and the punctuation after it: the space before it becomes a no-break
+  // space and a word joiner (U+2060) follows it, so a narrow screen never starts a line with « ¹. » or « . ».
+  text = text.replace(/([  ]?)\[(\d{1,2})\]/g, (whole, sp, n) => {
+    const glue = (sup) => `${sp ? " " : "⁠"}${sup}⁠`;
     if (!ctx.cites.has(Number(n))) {
       // while the answer streams the sources are not known yet: the mark already looks like the superscript it
       // will become (no « [1] » that turns into a superscript at the end, shifting the line)
-      return ctx.citesPending ? `<sup class="cite cite-pending">${n}</sup>` : whole;
+      return ctx.citesPending ? glue(`<sup class="cite cite-pending">${n}</sup>`) : whole;
     }
     const label = escapeHtml(ctx.citeLabel.replace("{n}", n));
-    return `<sup class="cite"><a href="#${ctx.anchor}-${n}" aria-label="${label}">${n}</a></sup>`;
+    return glue(`<sup class="cite"><a href="#${ctx.anchor}-${n}" aria-label="${label}">${n}</a></sup>`);
   });
 
   text = text.replace(/\u0001/g, "<br>"); // hard line break inside a list item

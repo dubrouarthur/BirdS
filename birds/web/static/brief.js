@@ -420,16 +420,6 @@ function privacyLine(w) {
   );
 }
 
-function nextSteps(w) {
-  const list = briefAsks(w);
-  if (!list.length) return null;
-  return h(
-    "div",
-    { class: "od-next brief-next", role: "group", "aria-label": bt("next") },
-    list.map((q) => h("button", { type: "button", class: "od-next-chip brief-chip", onclick: () => ask(q) }, h("span", { text: q }))),
-  );
-}
-
 function refreshAsk(w) {
   const place = w.place?.via === "words" ? placeName(w) : "";
   const tomorrow = w.day === "tomorrow";
@@ -498,7 +488,7 @@ export function renderBrief(w) {
     calendarSection(w),
     marketsSection(w),
     w.demo && h("p", { class: "brief-src brief-demo-note", text: [bt("demo.note", { date: dayName(w.demo.recorded, { day: "numeric", month: "long", year: "numeric" }) }), w.demo.position ? bt("demo.position") : ""].filter(Boolean).join(" ") }),
-    h("div", { class: "brief-sec brief-foot" }, privacyLine(w), nextSteps(w)),
+    h("div", { class: "brief-sec brief-foot" }, privacyLine(w)),
   );
 }
 

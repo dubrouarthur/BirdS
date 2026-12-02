@@ -46,6 +46,49 @@ export function firstPoint(text) {
   return head.length >= 3 && head.length <= 80 ? head.replace(/[.:;,]$/, "") : "";
 }
 
+const TIME_X = /^(?:\d{4}-\d{2}(?:-\d{2})?|(?:1[89]|20|21)\d{2}|(?:t|q)[1-4]\s+\d{4}|\d{4}\s*(?:t|q)[1-4])$/i;
+// a month's name, whole or cut (« janv. », « Sept », "Aug"), with its year or not: never a word that only starts
+// like one (« Marseille », « Mayotte », « Decathlon » are categories)
+const MONTHS = new RegExp(
+  "^(?:janv(?:ier)?|f[ée]vr?(?:ier)?|mars|avr(?:il)?|mai|juin|juil(?:let)?|ao[uû]t|sept(?:embre)?|oct(?:obre)?|" +
+    "nov(?:embre)?|d[ée]c(?:embre)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|" +
+    "sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?(?:\\s+\\d{4})?$",
+  "i",
+);
+
+/** Is a chart's x column time (ISO dates, months, years, quarters, month names)? Such a series keeps its order. */
+export function timeLike(xs) {
+  const vals = (xs || []).map((x) => String(x ?? "").trim()).filter(Boolean);
+  return vals.length >= 2 && vals.every((x) => TIME_X.test(x) || MONTHS.test(x));
+}
+
+/** A chart of a public source the harness fetched (open data, markets, statistics), not the user's own rows. */
+export function chartOfSource(chart) {
+  return !!(chart && (chart.data_source || chart.source === "data"));
+}
+
+/** The next asks a card carries (widgets.widgetAsks, once the cards' module is loaded: the card is drawn by it). */
+function widgetAsksOf(w) {
+  try {
+    return mods.widgets?.widgetAsks?.(w) || [];
+  } catch {
+    return [];
+  }
+}
+
+/** The cards' own next asks, first in the chip row: [{label, prompt, kind}], built from the tool results. */
+export function cardItems(answer) {
+  const out = [];
+  for (const w of answer?.widgets || [])
+    for (const a of widgetAsksOf(w)) {
+      if (!a || typeof a.label !== "string" || typeof a.prompt !== "string") continue;
+      const label = a.label.replace(/\s+/g, " ").trim();
+      if (!label || label.length >= LABEL_MAX || out.some((x) => fold(x.prompt) === fold(a.prompt))) continue;
+      out.push({ label, prompt: a.prompt, kind: a.kind === "fill" ? "fill" : "card" });
+    }
+  return out;
+}
+
 /** The 2-3 follow-up suggestions of an answer: [{label, prompt, kind, covers?}]. Each one is built from the element
  * shown (its day, its place, its language, its rows), never a passe-partout (« Plus formel », « Compare avec une
  * autre source »): fewer chips rather than generic ones. ``covers``: the words of the same next step, so a chip
@@ -228,22 +271,33 @@ export function suggestions(answer) {
       );
     }
   }
-  // a chart the turn drew (answer.charts): another form, more data, another order
+  // a chart the turn drew (answer.charts): another form, more data, another order. Only for a chart of the user's
+  // own categories (« ventes : janvier 120… »): a series over time (dates, months, years) is never a pie nor sorted
+  // by value (the timeline would break), and a chart of a public source (open data, markets, statistics) gets the
+  // asks of its card instead (cardItems)
   const chart = (answer.charts || [])[0];
-  if (chart) {
-    if (chart.type !== "pie")
+  if (chart && !chartOfSource(chart) && !widgets.some((w) => widgetAsksOf(w).length)) {
+    const overTime = timeLike((chart.rows || []).map((r) => r?.[0]));
+    if (chart.type !== "pie" && !overTime)
       add(L("En camembert", "As a pie chart"), L("Mets ce graphique en camembert.", "Show this chart as a pie chart."),
         "follow", ["camembert", "pie", "secteurs"]);
-    else
+    else if (chart.type === "pie")
       add(L("En courbe", "As a line chart"), L("Mets ce graphique en courbe.", "Show this chart as a line chart."),
         "follow", ["courbe", "line"]);
     // both are edits of the chart's own rows by the harness (followup.chart_edit), never rows copied by the model
     add(L("Ajoute une série", "Add a series"), L("Ajoute une série au graphique : ", "Add a series to the chart: "), "fill",
       ["serie", "series"]);
-    if ((chart.rows || []).length > 2)
+    if ((chart.rows || []).length > 2 && !overTime)
       add(L("Trie par valeur", "Sort by value"),
         L("Trie le graphique par valeur décroissante.", "Sort the chart by value, highest first."), "follow",
         ["trie", "sort", "classe", "order"]);
+  }
+  // free-licence pictures of a subject (answer.web_images, the harness's picture_subject): more of them, its card
+  const subject = String(answer.picture_subject || "").trim();
+  if (subject && subject.length <= 40 && (answer.web_images || []).length && !widgets.length) {
+    add(L("Plus de photos", "More pictures"), L(`Montre-moi d'autres photos de ${subject}`,
+      `Show me more pictures of ${subject}`), "follow", ["photo", "picture", "image"]);
+    add(L(`Fiche : ${subject}`, `About ${subject}`), L(`C'est quoi ${subject} ?`, `What is ${subject}?`));
   }
   // an answer built on web sources (no card): its first numbered point, named, when it has one; no passe-partout
   // (« Compare avec une autre source » names none, « Fais-en une note » fits any answer)
@@ -310,15 +364,36 @@ export function cleanSuggestions(items) {
   return out;
 }
 
+const RESHAPE = /\b(?:camembert|secteurs?|donut|pie)\b|\b(?:trie|trier|tri|sort|classe)\b.*\b(?:valeur|value|decroissant|highest)\b/;
+
+/** A next step that would break a series over time (a pie, a sort by value) under a chart whose x column is time:
+ * the known false step (written by the model or the demo script), never offered: a guard, not a choice. */
+export function breaksTimeline(item, answer) {
+  const chart = (answer?.charts || [])[0];
+  if (!chart || !timeLike((chart.rows || []).map((r) => r?.[0]))) return false;
+  return RESHAPE.test(` ${fold(item?.label)} ${fold(item?.prompt)} `);
+}
+
 /** The chips of an answer: Bird's own next steps first, then the widget chips (weather, map, draft…) to fill up
  * to three, without repeating a request. No regex cuts Bird's question into pieces any more. ``played``: the
  * request this answer replies to (a chip just clicked is never offered again under its own result). */
 export function chipItems(answer, played = "") {
   if (!answer) return [];
   const done = fold(played);
-  const items = cleanSuggestions(answer.suggestions)
+  const own = cleanSuggestions(answer.suggestions)
     .filter((x) => !done || fold(x.prompt) !== done)
+    .filter((x) => !breaksTimeline(x, answer))
     .map((x) => ({ ...x, kind: "next" }));
+  // the card's own asks come first (2 when Bird wrote next steps too, so its voice keeps a place), then Bird's
+  const items = cardItems(answer)
+    .filter((x) => !done || fold(x.prompt) !== done)
+    .slice(0, own.length ? 2 : 3);
+  for (const x of own) {
+    if (items.length >= 3) break;
+    if (items.some((c) => fold(c.prompt) === fold(x.prompt) || fold(c.label) === fold(x.label) ||
+      nearTwin(c.prompt, x.prompt))) continue;
+    items.push(x);
+  }
   const bird = items.map((x) => ` ${fold(x.label)} ${fold(x.prompt)}`);
   for (const w of suggestions(answer)) {
     if (items.length >= 3) break;

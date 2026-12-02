@@ -524,3 +524,12 @@ test("while the answer streams, [n] is a plain superscript; once final, a link o
   assert.match(final, /<sup class="cite"><a href="#src-1"/);
   assert.match(md("Le tableau [3] reste."), /\[3\]/); // final, no such source: the text as written
 });
+
+test("a citation badge never ends a line alone: no-break space before it, word joiner after it", () => {
+  const out = md("De la pluie est prévue [1]. Prévoyez un parapluie.", { cites: [1] });
+  assert.match(out, /prévue <sup class="cite"><a [^>]+>1<\/a><\/sup>⁠\./);
+  const glued = md("En tête[2], puis le reste.", { cites: [2] });
+  assert.match(glued, /tête⁠<sup class="cite">.*<\/sup>⁠,/);
+  const pending = md("Il pleut [1] ; demain aussi.", { final: false, citesPending: true });
+  assert.match(pending, /pleut <sup class="cite cite-pending">1<\/sup>⁠/);
+});

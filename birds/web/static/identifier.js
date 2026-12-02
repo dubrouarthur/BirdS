@@ -268,26 +268,6 @@ const ext = (href, label) => {
     : h("span", { text: label });
 };
 
-function nextSteps(asks) {
-  const list = [...new Set(asks.filter(Boolean))].slice(0, 3);
-  if (!list.length) return null;
-  return h(
-    "div",
-    { class: "od-next", role: "group", "aria-label": it("next") },
-    list.map((q) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "od-next-chip",
-          onclick: () => document.dispatchEvent(new CustomEvent("bird:ask", { detail: q })),
-        },
-        h("span", { text: q }),
-      ),
-    ),
-  );
-}
-
 const STATE_ICON = { true: "check", false: "cross", null: "minus" };
 const STATUS_ICON = { valid: "check", invalid: "cross", format_only: "alert" };
 
@@ -367,7 +347,6 @@ export function renderIdentifier(w) {
       co?.found && co.url && ext(co.url, co.name),
       button("btn-outline btn-small", "copy", it("copy"), () => copyText(identifierText(w), it("copied"))),
     ),
-    nextSteps(identifierAsks(w)),
     h(
       "footer",
       { class: "widget-source od-source" },

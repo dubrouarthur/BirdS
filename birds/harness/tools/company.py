@@ -62,6 +62,53 @@ STAFF_EN = {
     "51": "2,000-4,999 employees", "52": "5,000-9,999 employees", "53": "10,000+ employees",
 }  # fmt: skip
 OFFICIAL = "https://annuaire-entreprises.data.gouv.fr/entreprise/{siren}"
+# the register's data are published under the Licence Ouverte / Open Licence 2.0 (Etalab)
+LICENSE = {"label": "Licence Ouverte 2.0", "url": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"}
+LICENSE_EN = {"label": "Open Licence 2.0 (Etalab)", "url": LICENSE["url"]}
+# NAF rév. 2 sections (the letter the register gives with every code, « section_activite_principale »), FR / EN
+NAF_SECTIONS = {
+    "A": ("Agriculture, sylviculture et pêche", "Agriculture, forestry and fishing"),
+    "B": ("Industries extractives", "Mining and quarrying"),
+    "C": ("Industrie manufacturière", "Manufacturing"),
+    "D": ("Production et distribution d'électricité, de gaz, de vapeur et d'air conditionné",
+          "Electricity, gas, steam and air conditioning supply"),
+    "E": ("Production et distribution d'eau ; assainissement, gestion des déchets et dépollution",
+          "Water supply; sewerage, waste management and remediation"),
+    "F": ("Construction", "Construction"),
+    "G": ("Commerce ; réparation d'automobiles et de motocycles",
+          "Wholesale and retail trade; repair of motor vehicles and motorcycles"),
+    "H": ("Transports et entreposage", "Transportation and storage"),
+    "I": ("Hébergement et restauration", "Accommodation and food service activities"),
+    "J": ("Information et communication", "Information and communication"),
+    "K": ("Activités financières et d'assurance", "Financial and insurance activities"),
+    "L": ("Activités immobilières", "Real estate activities"),
+    "M": ("Activités spécialisées, scientifiques et techniques", "Professional, scientific and technical activities"),
+    "N": ("Activités de services administratifs et de soutien", "Administrative and support service activities"),
+    "O": ("Administration publique", "Public administration and defence"),
+    "P": ("Enseignement", "Education"),
+    "Q": ("Santé humaine et action sociale", "Human health and social work activities"),
+    "R": ("Arts, spectacles et activités récréatives", "Arts, entertainment and recreation"),
+    "S": ("Autres activités de services", "Other service activities"),
+    "T": ("Activités des ménages en tant qu'employeurs", "Activities of households as employers"),
+    "U": ("Activités extra-territoriales", "Activities of extraterritorial organisations"),
+}  # fmt: skip
+# NAF rév. 2 subclasses named exactly (INSEE); any other code is named by its section
+NAF_CODES = {
+    "30.30Z": ("Construction aéronautique et spatiale", "Manufacture of air and spacecraft and related machinery"),
+    "62.01Z": ("Programmation informatique", "Computer programming activities"),
+    "70.10Z": ("Activités des sièges sociaux", "Activities of head offices"),
+    "56.10A": ("Restauration traditionnelle", "Traditional restaurants"),
+    "10.71C": ("Boulangerie et boulangerie-pâtisserie", "Bakery and bakery-pastry shops"),
+}  # fmt: skip
+
+
+def naf_label(code: str, section: str, lang: str) -> str:
+    """The NAF code's name (its exact subclass when known, else its section), in the conversation's language."""
+    k = 1 if lang == "en" else 0
+    if str(code) in NAF_CODES:
+        return NAF_CODES[str(code)][k]
+    sec = NAF_SECTIONS.get(str(section or "").strip().upper())
+    return sec[k] if sec else ""
 
 
 def legal_form(code: str) -> str:
@@ -97,6 +144,7 @@ def _payload(r: dict, lang: str) -> dict:
         "name": str(r.get("nom_complet") or "")[:160],
         "siren": siren,
         "source": src,
+        "license": LICENSE_EN if lang == "en" else LICENSE,
         "natural_person": natural,
         "public": public,
     }
@@ -109,6 +157,9 @@ def _payload(r: dict, lang: str) -> dict:
         "siret": "" if natural else str(siege.get("siret") or ""),
         "legal_form": legal_form(r.get("nature_juridique")),
         "naf": str(r.get("activite_principale") or ""),
+        "naf_label": naf_label(str(r.get("activite_principale") or ""), str(r.get("section_activite_principale") or ""),
+                               lang),
+        "sites": int(r.get("nombre_etablissements_ouverts") or 0) if not natural else 0,
         "staff": (STAFF_EN if lang == "en" else STAFF).get(staff_code, ""),
         "created": str(r.get("date_creation") or ""),
         "status": "closed" if str(r.get("etat_administratif")) == "C" else "active",
@@ -157,7 +208,8 @@ def _text(p: dict, lang: str, n_src: int) -> str:
         (("Nom", "Name"), p["name"] + (f" ({p['sigle']})" if p.get("sigle") else "")),
         (("SIREN", "SIREN"), _fmt_siren(p["siren"])),
         (("Forme juridique", "Legal form"), p.get("legal_form")),
-        (("Activité (code NAF)", "Activity (NAF code)"), p.get("naf")),
+        (("Activité (code NAF)", "Activity (NAF code)"),
+         f"{p['naf_label']} ({p['naf']})" if p.get("naf_label") and p.get("naf") else p.get("naf")),
         (("Effectif", "Staff"), p.get("staff")),
         (("Création", "Created"), p.get("created")),
         (

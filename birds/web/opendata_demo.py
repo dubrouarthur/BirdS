@@ -22,9 +22,33 @@ def _num(x, lang: str, digits: int = 1) -> str:
     return s.replace(",", " ").replace(".", ",") if lang == "fr" else s
 
 
-def _day(iso: str, lang: str) -> str:
+DAYS_FR = "lundi mardi mercredi jeudi vendredi samedi dimanche".split()
+DAYS_EN = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()
+
+
+def _day(iso: str, lang: str, year: bool = True, weekday: bool = False) -> str:
+    """« 1er mai 2027 », « samedi 1er mai » (weekday, no year) / "May 1, 2027", "Saturday, May 1"."""
+    import datetime as dt
+
     y, m, d = (int(x) for x in str(iso)[:10].split("-"))
-    return f"{d} {MONTHS_FR[m - 1]} {y}" if lang == "fr" else f"{MONTHS_EN[m - 1]} {d}, {y}"
+    wd = dt.date(y, m, d).weekday()
+    if lang == "fr":
+        out = f"{'1er' if d == 1 else d} {MONTHS_FR[m - 1]}" + (f" {y}" if year else "")
+        return f"{DAYS_FR[wd]} {out}" if weekday else out
+    out = f"{MONTHS_EN[m - 1]} {d}" + (f", {y}" if year else "")
+    return f"{DAYS_EN[wd]}, {out}" if weekday else out
+
+
+def day_text(iso: str, lang: str) -> str:
+    """A day as the cards write it (« 1er mai 2027 », "May 1, 2027"), for the demo's prose: never an ISO date."""
+    return _day(iso, lang)
+
+
+def _named_by_date(name: str, iso: str) -> bool:
+    """A holiday whose name is its date (« 1er mai », « 8 mai », « 14 juillet »): no « (1er mai 2027) » after it."""
+    import re
+
+    return bool(re.match(rf"^{int(str(iso)[8:10])}(?:er)?\s", str(name or "").strip(), re.I))
 
 
 def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang: str) -> tuple[str, dict]:
@@ -67,14 +91,54 @@ def answer(tool: str, widgets: list[dict], charts: list[dict], info: dict, lang:
             "commune": _commune}[w["type"]](w, lang), titles  # fmt: skip
 
 
-def recorded_asks(lang: str) -> list[tuple[str, str]]:
-    """(label, prompt) of cards the demo recording holds, offered when the one asked is not in it: never a dead end."""
-    if lang == "en":
-        return [("GDP of France and Japan", "Chart the GDP of France and Japan since 2010"),
-                ("Holidays in Germany", "Public holidays in Germany in 2027")]  # fmt: skip
-    return [("Fiche de l'Unesco", "C'est quoi l'Unesco ?"),
-            ("PIB France et Japon", "Graphique du PIB de la France et du Japon depuis 2010"),
-            ("Jours fériés 2027", "Jours fériés 2027")]  # fmt: skip
+# (label, prompt) per tool, FR then EN: cards of the SAME tool the recording holds (scripts/route_live.py,
+# scripts/opendata_live.py --demo), so the chip under « not in the demo » is the same kind of answer
+_SAME_TOOL = {
+    "route_travel": (
+        [("Paris → Lyon en voiture", "Combien de temps Paris-Lyon en voiture ?"),
+         ("Nantes → Saint-Nazaire à vélo", "Temps de trajet à vélo de Nantes à Saint-Nazaire")],
+        [("Paris → Lyon by car", "How long is Paris to Lyon by car?")],
+    ),
+    "find_commune": (
+        [("Code postal de Roubaix", "Code postal de Roubaix")],
+        [("Postcode of Roubaix", "What is the postcode of Roubaix?")],
+    ),
+    "get_statistics": (
+        [("PIB France et Japon", "Graphique du PIB de la France et du Japon depuis 2010")],
+        [("GDP of France and Japan", "Chart the GDP of France and Japan since 2010")],
+    ),
+    "work_calendar": ([("Jours fériés 2027", "Jours fériés 2027")], [("Holidays in Germany", "Public holidays in Germany in 2027")]),
+    "lookup_entity": ([("Fiche de l'Unesco", "C'est quoi l'Unesco ?")], []),  # no English entry recorded
+}  # fmt: skip
+_OTHER = (
+    [("Fiche de l'Unesco", "C'est quoi l'Unesco ?"),
+     ("PIB France et Japon", "Graphique du PIB de la France et du Japon depuis 2010"),
+     ("Jours fériés 2027", "Jours fériés 2027")],
+    [("GDP of France and Japan", "Chart the GDP of France and Japan since 2010"),
+     ("Holidays in Germany", "Public holidays in Germany in 2027")],
+)  # fmt: skip
+
+
+def recorded_asks(tool: str, lang: str) -> list[tuple[str, str]]:
+    """(label, prompt) of cards the demo recording holds, offered when the one asked is not in it: never a dead end.
+    The same tool first (a route for a route, the recorded tap water for a tap water), then one other card."""
+    k = 1 if lang == "en" else 0
+    same = list(_SAME_TOOL.get(tool, ([], []))[k])
+    if tool == "water_quality":
+        from .demo_widgets import DATA
+
+        # the recorded commune's own tap water once water.json is recorded live (never hand-made); until then the
+        # same town's card, which the recording holds
+        same = ([("Eau du robinet à Roubaix", "L'eau du robinet est-elle potable à Roubaix ?")] if not k else
+                [("Tap water in Roubaix", "Is the tap water safe to drink in Roubaix?")]) if (DATA / "water.json").is_file() \
+            else list(_SAME_TOOL["find_commune"][k])  # fmt: skip
+    out = same[:2]
+    for item in _OTHER[k]:
+        if len(out) >= 3 or (len(out) >= 2 and same):
+            break
+        if item not in out and item[1] not in {p for _, p in out}:
+            out.append(item)
+    return out[:3]
 
 
 def _plot(w: dict, lang: str) -> str:
@@ -145,7 +209,13 @@ def _calendar(w: dict, lang: str) -> str:
     if w.get("mode") == "month":
         m = int(w["month"])
         month = f"{MONTHS_FR[m - 1]} {w['year']}" if lang == "fr" else f"{MONTHS_EN[m - 1]} {w['year']}"
-        names = ", ".join(f"**{h['name']}** ({_day(h['d'], lang)})" for h in hol)
+        # « samedi 1er mai, Ascension (jeudi 6 mai) »: the weekday is the useful fact (a holiday on a Saturday
+        # costs no working day), the date is not repeated after a name that already is a date
+        names = ", ".join(
+            f"**{_day(h['d'], lang, year=False, weekday=True)}**" if lang == "fr" and _named_by_date(h["name"], h["d"])
+            else f"**{h['name']}** ({_day(h['d'], lang, year=False, weekday=True)})"
+            for h in hol
+        )
         return _t(
             lang,
             f"En {month} ({zone}), on compte **{c.get('workdays')} jours ouvrés** et {c.get('workable')} jours "

@@ -326,22 +326,6 @@ function sourceLine(w) {
   );
 }
 
-function nextAsks(w) {
-  const list = [...new Set((w.asks || []).filter(Boolean))].slice(0, 3);
-  if (!list.length) return null;
-  return h(
-    "div",
-    { class: "od-next", role: "group", "aria-label": ft("next") },
-    list.map((q) =>
-      h(
-        "button",
-        { type: "button", class: "od-next-chip", onclick: () => ask(q) },
-        h("span", { text: q }),
-      ),
-    ),
-  );
-}
-
 export function renderQuote(w) {
   const items = (w.items || []).filter((i) => i && i.name);
   if (!items.length) return null;
@@ -382,7 +366,6 @@ export function renderQuote(w) {
       }),
     w.advice && h("p", { class: "fin-note fin-advice", text: ft("advice") }),
     sourceLine(w),
-    nextAsks(w),
   );
 }
 
