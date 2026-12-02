@@ -64,7 +64,7 @@ def test_no_hardware_count_no_base_model(page):
 # Owner decision, 2 December 2026: per-request energy and water estimates are not reliable enough for the site.
 REMOVED_FIGURES = re.compile(
     r"0[,.]07\s*Wh|0[,.]062|0[,.]0105|0[,.]011\s*mL|0[,.]34\s*Wh|0[,.]32\s*mL|0[,.]24\s*Wh|0[,.]26\s*mL"
-    r"|\b\d+(?:[,.]\d+)?\s*(?:m?Wh|mL)\b"  # any energy or water value at all
+    r"|\b\d+(?:[,.]\d+)?\s*(?:[mk]?Wh|mL|L/kWh)\b"  # any energy or water value at all
     r"|plus de [234] fois|environ 30 fois|plus de 20 fois|(?:over|more than) [234] times|about 30 times|over 20 times"
     r"|\b(?:4|30|20|3)\s*×"
     r"|ChatGPT|Gemini|Altman"

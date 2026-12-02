@@ -691,10 +691,24 @@ main > section:first-child {
   display: inline-flex;
   align-items: center;
 }
+/* Séparateur « / » devant chaque entrée ; celui qui ouvre une ligne (première entrée, ou ligne repliée) sort de la
+   zone visible : la liste est décalée d'un séparateur vers la gauche et ce décalage est rogné. */
 @media (min-width: 640px) {
-  .toc li + li::before {
+  .toc {
+    --toc-sep: 1.5rem;
+    margin-inline-start: calc(-1 * var(--toc-sep));
+    clip-path: inset(-0.5rem -0.5rem -0.5rem var(--toc-sep));
+  }
+  .toc li {
+    position: relative;
+    margin-inline-start: var(--toc-sep);
+  }
+  .toc li::before {
     content: "/";
-    margin-inline: 0.6rem;
+    position: absolute;
+    inset-inline-end: 100%;
+    width: var(--toc-sep);
+    text-align: center;
     color: var(--line-strong);
   }
 }

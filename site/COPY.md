@@ -849,8 +849,8 @@ d'énergie visible dans les captures du compteur et de l'écran Empreinte (captu
 ### Accueil (FR / EN)
 
 - Sous-titre : « Un petit modèle calcule moins à chaque mot. Bird consomme moins d’énergie, se met en veille quand personne
-  ne l’utilise et répond vite : et chaque réponse affiche ce qu’elle a coûté. » / “A small model computes less for every
-  word. Bird uses less energy, sleeps when nobody is using it and answers fast: and every answer shows what it cost.”
+  ne l’utilise et répond vite. Chaque réponse affiche ce qu’elle a coûté. » / “A small model computes less for every
+  word. Bird uses less energy, sleeps when nobody is using it and answers fast. Every answer shows what it cost.”
 - Les trois cartes chiffrées sont retirées ; les trois idées illustrées restent, la première finit par « C’est pour cela
   que Bird consomme moins d’énergie. » / “That is why Bird uses less energy.” Notes : la note sur la taille seulement.
 
@@ -866,7 +866,9 @@ d'énergie visible dans les captures du compteur et de l'écran Empreinte (captu
 - Nos engagements : « Publier nos chiffres » devient « Mesurer avant de promettre. Un chiffre d’énergie n’arrive sur ce
   site qu’avec sa mesure et sa méthode. » / “Measure before we promise.”
 - À mesurer — « Mesuré avant d’être promis. » / “Measured before it is promised.” : le service complet, la veille,
-  chaque installation, une méthode ouverte.
+  chaque installation, une méthode ouverte. Placé juste après « Le compteur » (ce que le compteur estime déjà, puis ce que
+  nous mesurerons ensuite) ; sommaire en cinq entrées : Pourquoi petit / Le compteur / À mesurer / Énergie propre /
+  Engagements (EN : Why small / The meter / To measure / Clean energy / Commitments).
 - Note sur la taille / A note on size : seule note restante.
 
 ### Recherche / Research

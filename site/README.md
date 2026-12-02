@@ -104,7 +104,8 @@ Les captures de contrôle ne sont pas rangées dans `site/` : elles alourdiraien
 
 Ton promotionnel, mais chaque affirmation doit être vraie et vérifiable (publicité comparative : comparaisons objectives, sources en notes).
 Chiffres autorisés, et seulement ceux-là : 4 Md de paramètres, ≈ 400 Md pour un grand modèle dense (« environ 100 fois plus petit » ; « 100× moins de calcul par mot » seulement avec « en théorie »),
-les poids de page en pied de page, le banc d'essai interne de Notre démarche ; pour la page Recherche seulement, ses propres résultats mesurés (routage, compression, harnais, évaluations) et les chiffres listés avec leur source dans `COPY.md`, section « Recherche ».
+les poids de page en pied de page, le banc d'essai interne de Notre démarche, les objectifs énergie lus comme des objectifs (« Objectif 2030 », « 100 % renouvelable » dans « Nos objectifs » seulement),
+les compteurs visibles dans les vraies captures de l'application (tokens, durée de la réponse filmée : ils décrivent la capture, ce ne sont ni des promesses ni des chiffres de latence) ; pour la page Recherche seulement, ses propres résultats mesurés (routage, compression, harnais, évaluations) et les chiffres listés avec leur source dans `COPY.md`, section « Recherche ».
 **Chiffres interdits (décision du propriétaire, 2 décembre 2026)** : les estimations d'énergie et d'eau par requête ne sont pas assez fiables pour le site. Donc aucune valeur en Wh ou en mL par requête ou par réponse pour Bird,
 aucun chiffre d'énergie ou d'eau publié par OpenAI (ChatGPT) ou Google (Gemini), aucun ratio « N fois moins d'électricité / d'eau », ni les illustrations, barres, gouttes ou notes de méthode qui en découlent,
 y compris dans les captures de l'application (recadrer la capture plutôt que montrer une valeur). Le test `tests/test_site_brand.py::test_no_per_request_energy_figures` tient la liste exacte et échoue si l'un d'eux revient.
@@ -114,4 +115,4 @@ sur le service réel, avec sa méthode (section « À mesurer » de Sobriété).
 Écrire « conçu en France » uniquement : jamais hébergé / entraîné en France, ni renouvelable aujourd'hui,
 ni neutre en carbone, ni « le plus sobre du marché » ; ne pas nommer le modèle de base ni la région du serveur. Les objectifs énergie se lisent comme des objectifs.
 Jamais de nombre de GPU ni de matériel, jamais d'énergie d'entraînement, jamais où ni sur quoi Bird tourne. Vitesse et coût d'entraînement : en qualitatif
-(« répond vite », « pour un coût bien inférieur ») ; aucun chiffre de latence tant qu'il n'est pas mesuré sur le modèle réel.
+(« répond vite », « pour un coût bien inférieur ») ; aucun chiffre de latence dans le texte tant qu'il n'est pas mesuré sur le modèle réel (une capture réelle de l'application garde les siens, voir les chiffres autorisés).
