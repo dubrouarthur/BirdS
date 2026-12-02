@@ -281,6 +281,19 @@ def test_searxng_news_asks_the_news_category_of_the_past_day():
     assert got == [{"title": "Titre", "url": "https://www.lemonde.fr/x", "date": "2026-11-23T06:00:00", "outlet": ""}]
 
 
+def test_searxng_news_drops_undated_headlines_in_french_too():
+    """Bing News (back in SearXNG's default with image 2026.12.1) gives no date: its headlines are never kept, so they
+    never pass for today's and the chain still goes on to Brave News's dated ones (docs/measures/
+    searxng-evolve-2026-12-02.md)."""
+    http = _Http({"results": [{"title": "Sans date", "url": "https://www.lefigaro.fr/a", "engine": "bing news"},
+                              {"title": "Date illisible", "url": "https://www.20minutes.fr/b", "publishedDate": "hier"},
+                              {"title": "Daté", "url": "https://www.lemonde.fr/c",
+                               "publishedDate": "2026-12-02T06:00:00"}]})  # fmt: skip
+    got = S.SearxngBackend("http://searx.local", http).news("actualité", 5, lang="fr")
+    assert [g["title"] for g in got] == ["Daté"]
+    assert S._dated("2026-12-02T06:00:00Z") and not S._dated("") and not S._dated(None)
+
+
 def test_searxng_news_in_english_asks_yahoo_news_without_time_range_and_keeps_the_past_36_hours():
     """Yahoo News (the one news engine that answers from Railway, 02/12/2026) has no time_range support: SearXNG
     skips it when « day » is asked. In English the request goes without it and Bird keeps the fresh headlines."""

@@ -135,6 +135,19 @@ requêtes Brave d'avant, retire les 10 % de réponses hors sujet servies, enlèv
 « poisoned » 2,1 → 0,8 s) et divise le scraping par ~2,5. Pas de Google (CSE ni scraping), aucun moteur de scraping
 ajouté (décision du 02/12/2026 : « pense scalabilité »).
 
+**SearXNG, premier niveau utile (02/12/2026, soir, `docs/measures/searxng-evolve-2026-12-02.md`).** La qualité de Bing et
+Yahoo dépend de la réputation de l'IP de sortie : avec l'**IPv6 en sortie** (`ipv6EgressEnabled` sur les deux
+services Railway ; Yahoo et Wikipédia sortent en IPv6), l'image `2026.12.1` et **Mwmbl** (index ouvert à but non
+lucratif, API publique, poids 0,6) dans le défaut, le banc de 40 requêtes donne **40 réponses jugées bonnes et
+pertinentes sur 40** (US : 11 avant, plus aucune hors sujet ; copie : 39 → 40), kw@5 40/40, p50 0,7 s, p90 1,0-1,2 s.
+**Bing News** répond de nouveau (ok3 actualité 7 → 15 sur 15), mais sans date : Bird écarte les titres non datés ;
+en français, aucun titre de moins de 36 h (Wikinews ancien, Yahoo News en anglais seulement) ; Brave News garde la
+fraîcheur du brief. Mwmbl n'a pas de filtre adulte (`safesearch` ignoré) : le filtre de Bird (`safety.clean_results`)
+vérifie chaque résultat. Conditions vérifiées
+avant d'ajouter un moteur : Startpage (CGU interdisant tout accès automatisé), Qwant (idem), Mojeek (CAPTCHA à preuve
+de travail, API payante) restent exclus ; Marginalia (API officielle) attend une clé dédiée, la clé `public` étant
+saturée.
+
 **Ce qui borne la dépense**
 
 | Garde | Effet |
@@ -282,7 +295,9 @@ Ordre à respecter : le code de Bird qui sait envoyer la clé de la porte est d�
    le Root Directory ; aujourd'hui il est ignoré, le service est en RAILPACK sans healthcheck), région inchangée.
    Vérifier ensuite avec `get-service-config` : builder `DOCKERFILE`, healthcheck `/healthz`, politique de
    redémarrage. Variables : garder `SEARXNG_SECRET` (obligatoire : `start.sh` refuse de démarrer sans) ; **supprimer**
-   `SEARXNG_REDIS_URL`, `SEARXNG_VALKEY_URL` (l'authentification échoue et `settings.yml` n'utilise pas Valkey),
+   `SEARXNG_REDIS_URL`, `SEARXNG_VALKEY_URL` (l'authentification échoue et `settings.yml` n'utilise pas Valkey ;
+   le 02/12 elles sont **vidées** sur les deux services, ce qui suffit : plus d'erreur Valkey au démarrage, vérifié sur
+   un fork ; les supprimer dans le tableau de bord reste plus propre),
    `UWSGI_WORKERS`, `UWSGI_THREADS` et `INSTANCE_NAME` (restes de l'image uWSGI ; l'image Granian les ignore).
    `SEARXNG_BASE_URL` : la pointer vers l'URL de la **porte** de cette instance (étape 7), pas vers le domaine retiré à
    l'étape 9. `SEARXNG_CONTACT_URL` n'est plus nécessaire (`general.contact_url` est dans `settings.yml`).
@@ -296,7 +311,8 @@ Ordre à respecter : le code de Bird qui sait envoyer la clé de la porte est d�
    supprimées), un `SEARXNG_SECRET` neuf. **Région : la ramener aux États-Unis** (`iad`, celle de `SearXNG`) :
    mesurée le 02/12, la copie d'Amsterdam (`europe-west4`) est moins bonne sur tout (ok3 16/40 contre 32/40, Bing
    0 résultat en fr-FR) et, SearXNG n'étant plus qu'un secours, une seconde IP européenne n'apporte rien de mesuré.
-   Essayer `ipv6EgressEnabled=true` sur celle-ci et comparer avec `search_record`.
+   **`ipv6EgressEnabled=true` sur les deux services** (mesuré le 02/12 : 11 → 40 réponses bonnes sur l'instance US,
+   neutre à positif sur la copie ; appliqué en production le 02/12, effectif au déploiement suivant).
 6. **Vercel** : vérifier que `BIRD_SEARXNG_URL_2` pointe vers l'instance 2 (Bird la lit désormais).
 7. **Les portes** (`deploy/searxng-gate`, Caddy) : un service par instance, Root Directory `deploy/searxng-gate`,
    **Railway Config File `/deploy/searxng-gate/railway.json`** (builder Dockerfile, healthcheck `/healthz`,
@@ -318,11 +334,11 @@ Ordre à respecter : le code de Bird qui sait envoyer la clé de la porte est d�
 
 ## Ce qu'on ne fait pas
 
-- **Fait le 02/12/2026** : l'API sous licence (Brave) est le niveau principal ; SearXNG n'est plus qu'un secours (plafond
-  atteint, quota, panne, réponse faible), la source gratuite des titres et la cible de l'`alt_query`. Ce qui suit
-  reste vrai pour ce secours, à volume réduit.
-- **Risque accepté, provisoire** : le jeu de moteurs de production de SearXNG (Bing, Yahoo, Bing News, Bing Images)
-  scrape des moteurs commerciaux, ce qui est contraire à leurs CGU. Bird lui-même n'appelle aucun de ces sites
+- **02/12/2026** : l'API sous licence (Brave) a d'abord été mise devant, puis, sur décision du propriétaire le même
+  soir (« Brave doit rester secondaire »), SearXNG est redevenu le premier niveau et Brave le secours payant
+  (`BIRD_SEARCH_PRIMARY=licensed` pour l'inverse). Ce qui suit vaut donc pour la majorité des recherches.
+- **Risque accepté, provisoire** : le jeu de moteurs de production de SearXNG (Bing, Yahoo, Bing News, Yahoo News,
+  Bing Images) scrape des moteurs commerciaux, ce qui est contraire à leurs CGU. Bird lui-même n'appelle aucun de ces sites
   directement, mais c'est bien notre instance qui les scrape. C'est un intérim, avec un responsable (l'exploitant de
   la recherche) et une échéance : la feuille de route (`docs/ROADMAP.md`, « Recherche sous licence ») fait d'une API
   sous licence le niveau principal — API Brave (attribution exigée) ou Staan (index Qwant/Ecosia, API en

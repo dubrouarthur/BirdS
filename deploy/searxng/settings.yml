@@ -1,10 +1,10 @@
 # SearXNG tuned for Bird: a private, JSON-only meta-search behind Bird's server (not a public instance).
-# Engine set measured on 02/12/2026 (Railway logs of the production instance, docs/measures/search-2026-12-02.md):
-# from a cloud IP only Bing, Yahoo and the Wikimedia engines answer (Bing News: empty pages, replaced by Yahoo News); DuckDuckGo (CAPTCHA with suspended_time=0, so
-# retried on every query), Mojeek and Startpage (proof-of-work CAPTCHA, ~4 s lost per query), Qwant (403, and its
-# terms forbid scraping) and the Brave scraper (429 then suspended, removed from keep_only: Bird's fallback engines
-# never name it again) are off. Re-measure with scripts/search_record.py at every image
-# tag change and write the figures in docs/measures/.
+# Engine set measured on 02/12/2026 (docs/measures/searxng-evolve-2026-12-02.md, image 2026.12.1, IPv6 egress on the
+# Railway services): Bing, Yahoo and Mwmbl for the web (40/40 answers judged good on the 40-query bench), Bing News,
+# Yahoo News and Wikinews for news, Wikimedia and Openverse for reference and images. No Google (decision), no engine
+# whose terms forbid automated querying (Startpage, Qwant), none behind a proof-of-work CAPTCHA (Mojeek, Startpage);
+# DuckDuckGo (CAPTCHA) and the Brave scraper (429) are off. Re-measure with scripts/searxng_bench.py from a Railway
+# fork at every image tag change and write the figures in docs/measures/.
 # Secrets come from Railway variables (SEARXNG_SECRET, BRAVE_API_KEY): never commit one here.
 
 use_default_settings:
@@ -17,6 +17,8 @@ use_default_settings:
       - wikipedia
       - wikidata
       - yahoo news
+      - bing news
+      - mwmbl
       - wikinews
       - wikicommons.images
       - bing images
@@ -73,12 +75,12 @@ outgoing:
 
 engines:
   # ---- general web
-  # Bing and Yahoo are kept in the default (measured 02/12/2026 on the US instance, 40 queries, docs/measures/
-  # searxng-quality-2026-12-02.md): 12 relevant answers judged good vs 4 off-topic ones judged good; the other 24
-  # (weak or empty) are caught by Bird's quality check and passed on. Without them this instance has no web engine
-  # at all. Since docs/measures/search-scalable-2026-12-02.md, Bird asks Brave's licensed API first and SearXNG only
-  # as the free fallback (cap reached, quota, outage, weak answer) and for headlines: their share of the traffic
-  # drops from every search to the few the licensed tier does not answer. No scraping engine is added here.
+  # Bing and Yahoo are kept in the default. Their quality depends on the egress IP's reputation: on the US instance's
+  # IPv4, 11 relevant answers judged good of 40 and 5 off-topic ones; with IPv6 egress (ipv6EgressEnabled on the
+  # Railway service: Yahoo and Wikipedia go out over IPv6) 40 of 40, none off-topic (docs/measures/
+  # searxng-evolve-2026-12-02.md). Since the owner's decision of 02/12/2026 (« Brave doit rester secondaire »,
+  # docs/SEARCH.md), Bird asks SearXNG first and Brave's licensed API only when SearXNG is weak, empty or down
+  # (BIRD_SEARCH_PRIMARY=licensed reverses the order). No new scraping engine is added here.
   - name: bing
     disabled: false
     weight: 1.2
@@ -86,6 +88,14 @@ engines:
   - name: yahoo
     disabled: false
     weight: 0.9
+    timeout: 2.0
+  - name: mwmbl
+    # open, non-profit index (AGPL) with a public API, no scraping: 28/40 answers alone in 0.16 s, neutral on the
+    # default's quality, an index of its own when Bing and Yahoo are blocked. Below them: its index is mostly English.
+    # It has no safe-search filter (safesearch=2 is ignored): Bird's own adult filter (safety.clean_results) checks
+    # every result, as for Wikipedia
+    disabled: false
+    weight: 0.6
     timeout: 2.0
   - name: braveapi
     # Brave's official API (licensed, needs BRAVE_API_KEY). Off by default: Bird asks Brave's API itself, first,
@@ -104,14 +114,18 @@ engines:
     # 33 queries of 40 (02/12/2026), with no web result to give; Wikipedia stays in the default
     disabled: true
   # ---- news
-  # Bing News answers an empty page from Railway's cloud IPs (« Document is empty » on every query, both instances,
-  # Railway logs 02/12/2026): out of keep_only. Yahoo News takes its place.
   - name: yahoo news
     inactive: false  # inactive upstream: without this line the engine is not even loaded
     disabled: false
     timeout: 2.0
   - name: wikinews
     disabled: false
+  - name: bing news
+    # answers again from Railway with image 2026.12.1 (15/15 news queries with 3+ results, vs 7/15 without it), French
+    # outlets but no dates: Bird drops undated headlines (SearxngBackend.news), so the brief still falls to Brave
+    # News's dated ones
+    disabled: false
+    timeout: 2.0
   # ---- images (licences are checked by Bird; Openverse and Commons are openly licensed)
   - name: openverse
     disabled: false

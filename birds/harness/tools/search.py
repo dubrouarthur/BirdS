@@ -269,11 +269,12 @@ class SearxngBackend:
     def news(self, query: str, n: int, lang: str | None = None) -> list[dict]:
         """Headlines of the last 24 hours: SearXNG's « news » category (``time_range=day``). Title, link, date and
         the engine's own source name only: the morning brief shows headlines and links, never article text."""
-        # From Railway's IPs only Yahoo News answers (Bing News: empty pages, 02/12/2026), and it has no time_range
-        # support: with « day » SearXNG skips it and nothing comes back. Yahoo News is English-language (US
-        # outlets whatever the locale): asked without time_range in English only, kept to the past 36 hours by its
-        # own dates. In French the request stays « day » (Wikinews, rarely fresh) and the chain goes on to Brave
-        # News, which has French outlets.
+        # Yahoo News has no time_range support: with « day » SearXNG skips it and nothing comes back. Yahoo News is
+        # English-language (US outlets whatever the locale): asked without time_range in English only, kept to the
+        # past 36 hours by its own dates. In French the request stays « day » (Wikinews, rarely fresh) and the chain
+        # goes on to Brave News, which has French outlets. Bing News (back in the default with image 2026.12.1,
+        # docs/measures/searxng-evolve-2026-12-02.md) gives no date at all: an undated headline is never kept,
+        # whatever the language, so it cannot pass for today's nor stop the chain before Brave News's dated ones.
         english = (lang or "").lower().startswith("en")
         params = {"q": query, "format": "json", "safesearch": SAFESEARCH, "categories": "news",
                   **({} if english else {"time_range": "day"}), **({"language": _locale(lang)} if lang else {})}  # fmt: skip
@@ -281,7 +282,8 @@ class SearxngBackend:
                      self.label)  # fmt: skip
         out = []
         for x in data.get("results") or []:
-            if english and not _fresh(x.get("publishedDate") or x.get("pubdate"), hours=36):
+            date = (x.get("publishedDate") or x.get("pubdate")) if isinstance(x, dict) else None
+            if not _dated(date) or (english and not _fresh(date, hours=36)):
                 continue
             if isinstance(x, dict) and _news_link(x.get("url")):
                 out.append({"title": _clean(x.get("title")), "url": str(x.get("url")), "date":
@@ -306,6 +308,17 @@ def _link(url) -> bool:
     host = p.hostname or ""
     engine_page = _ENGINE_HOSTS.search(host) and (p.path.strip("/") == "" or p.path.startswith(_ENGINE_PATHS))
     return p.scheme in ("http", "https") and "." in host and not engine_page
+
+
+def _dated(date) -> bool:
+    """A headline with a readable ISO date (Bing News gives none: such a headline is never shown as the day's)."""
+    from datetime import datetime
+
+    try:
+        datetime.fromisoformat(str(date or "").replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
 
 
 def _fresh(date, hours: float, now=None) -> bool:
