@@ -6,6 +6,7 @@ sent to an address is kept in ``codes`` (or is ``fixed_code`` when one is given)
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import secrets
 import time
@@ -40,6 +41,9 @@ class FakeSupabase:
         self.installs: dict[str, dict] = {}  # token hash -> {"owner", "ticket", "revoked"}
         self.calls: list[tuple[str, str, dict]] = []  # (method, path, headers)
         self.down = False  # every call fails like an unreachable service
+        # sign-in with Google / Microsoft (birds/web/sso.py): the codes Supabase hands back to redirect_to
+        self.flows: dict[str, dict] = {}  # auth code -> {"uid", "challenge", "provider"}
+        self.identities: dict[str, set] = {}  # user id -> providers linked (« email » for the emailed code)
         self.otp_status = 200
 
     # --- helpers for the tests
@@ -55,6 +59,18 @@ class FakeSupabase:
 
     def user_id(self, email: str) -> str | None:
         return next((u for u, d in self.users.items() if d["email"] == email), None)
+
+    def consent(self, email: str, challenge: str, provider: str = "google") -> str:
+        """The person accepted on the provider's screen: the authorization code Supabase appends to redirect_to.
+        A verified address already known is the same user (Supabase's automatic identity linking)."""
+        uid = self.user_id(email.lower())
+        if uid is None:
+            uid = str(uuid.uuid4())
+            self.users[uid] = {"id": uid, "email": email.lower()}
+        self.identities.setdefault(uid, set()).add(provider)
+        code = str(uuid.uuid4())
+        self.flows[code] = {"uid": uid, "challenge": challenge, "provider": provider}
+        return code
 
     def session_for(self, uid: str) -> dict:
         at = _jwt(uid, int(self.clock()) + self.ttl) + "." + secrets.token_hex(4)
@@ -102,6 +118,13 @@ class FakeSupabase:
             if uid is None or uid not in self.users:
                 return httpx.Response(400, json={"error_code": "refresh_token_not_found"})
             return httpx.Response(200, json=self.session_for(uid))
+        if path == "/auth/v1/token" and request.url.params.get("grant_type") == "pkce":
+            flow = self.flows.pop(body.get("auth_code") or "", None)  # a code is good once
+            verifier = (body.get("code_verifier") or "").encode()
+            got = base64.urlsafe_b64encode(hashlib.sha256(verifier).digest()).rstrip(b"=").decode()
+            if flow is None or not verifier or got != flow["challenge"]:
+                return httpx.Response(400, json={"error_code": "flow_state_not_found", "msg": "invalid flow state"})
+            return httpx.Response(200, json=self.session_for(flow["uid"]))
         if path == "/auth/v1/user":
             uid = self.access.get(bearer)
             if uid is None or uid not in self.users:

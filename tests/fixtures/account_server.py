@@ -5,7 +5,9 @@
 The real app (create_app) with a stable signing key: visitors without an account get ``--messages`` a day, then the
 soft sign-up wall; the account calls go to tests/fake_supabase.py (no network, no email: the code is always 123456).
 Test-only routes: POST /__test/clock {"add": 86400} | {"reset": true} moves the quota's clock; POST /__test/grant
-{"email": …} puts an address on Bird local's beta list (with --beta closed).
+{"email": …} puts an address on Bird local's beta list (with --beta closed); POST /__test/consent {"email",
+"challenge", "provider"} plays the provider's consent screen and returns Supabase's authorization code
+(tests/e2e/sso.spec.js, with ``--sso google,azure``).
 """
 
 from __future__ import annotations
@@ -41,15 +43,19 @@ def main() -> None:
     ap.add_argument("--messages", type=int, default=10)
     ap.add_argument("--agent", type=int, default=2)
     ap.add_argument("--beta", choices=("open", "closed"), default="open", help="Bird local's closed beta")
+    ap.add_argument("--sso", default="", help="sign-in providers shown (docs/SSO.md), e.g. google,azure")
+    ap.add_argument("--email", choices=("auto", "on", "off"), default="auto", help="the emailed code next to SSO")
     args = ap.parse_args()
     s = Settings(demo_delay=0.0, rate_limit=0, signing="configured", signing_secret=b"e2e-account-key-" * 3,
                  anon_daily_messages=args.messages, anon_daily_agent=args.agent, supabase_url=URL,
                  supabase_secret_key=SECRET, supabase_publishable_key=PUBLISHABLE, user_daily_messages=100,
-                 user_daily_agent=10, local_beta=args.beta)  # fmt: skip
+                 user_daily_agent=10, local_beta=args.beta,
+                 sso_providers=tuple(p.strip() for p in args.sso.split(",") if p.strip()),
+                 auth_email={"auto": None, "on": True, "off": False}[args.email])  # fmt: skip
     app = create_app(s, server_backend=Model())
     fake = FakeSupabase(fixed_code="123456")
     app.state.accounts.auth._client = fake.client()
-    for window in app.state.accounts.windows.values():  # every browser of the spec comes from 127.0.0.1
+    for window in [*app.state.accounts.windows.values(), *app.state.sso.windows.values()]:  # all from 127.0.0.1
         window.n = 1000
     app.state.quota_shared = None  # the anonymous shared counter is not part of the fake
     offset = [0.0]
@@ -67,6 +73,11 @@ def main() -> None:
         return {"ok": True}
 
     app.add_api_route("/__test/grant", grant, methods=["POST"])
+
+    async def consent(body: dict) -> dict:  # the provider's consent screen, accepted (tests/e2e/sso.spec.js)
+        return {"code": fake.consent(str(body["email"]), str(body["challenge"]), str(body.get("provider") or "google"))}
+
+    app.add_api_route("/__test/consent", consent, methods=["POST"])
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 

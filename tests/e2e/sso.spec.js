@@ -1,0 +1,218 @@
+// Sign-in with Google / Microsoft, end to end (docs/SSO.md), against the real server path:
+// tests/fixtures/account_server.py --sso google,azure (1 message a day without an account, Supabase in memory).
+//   node tests/e2e/sso.spec.js                 (starts and stops the servers itself; ports 9466 and 9467)
+//   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/sso.spec.js
+// Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
+// Checks, at 360 px and 1440 px, light and dark, French and English:
+//   - SSO only (no email): the panel and the wall show « Continuer avec Google / Microsoft », no email field;
+//   - the buttons are links to Bird's own server (/api/auth/sso/…), real top-level navigations;
+//   - a full trip: Bird's server → « Supabase » (intercepted: the consent screen accepted) → the callback → signed in,
+//     the message kept in the box goes at once, « ?signin=ok » removed from the address;
+//   - a cancelled consent: back on the page, a calm sentence where the buttons are;
+//   - SSO and email together: the buttons, « ou avec votre adresse e-mail », the field.
+// No CSP or script error, no fetch to a third party, no horizontal scroll. Screenshots: look at them.
+const { chromium } = require("playwright");
+const { spawn } = require("child_process");
+const path = require("path");
+const fs = require("fs");
+const http = require("http");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const PY = process.env.PYTHON || path.join(ROOT, ".venv", "bin", "python");
+const PORT = Number(process.env.SSO_PORT || 9466);
+const PORT_BOTH = PORT + 1;
+const base = (port) => `http://127.0.0.1:${port}/`;
+const SUPABASE = "https://fake-project.supabase.co";
+const OUT = process.env.SHOTS || path.join(__dirname, "shots");
+const ONLY = process.env.ONLY || "";
+fs.mkdirSync(OUT, { recursive: true });
+
+const CONFIGS = [
+  { name: "desk-light", lang: "fr", viewport: { width: 1440, height: 900 }, colorScheme: "light" },
+  { name: "desk-dark", lang: "en", viewport: { width: 1440, height: 900 }, colorScheme: "dark" },
+  { name: "m360-light", lang: "fr", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "light", isMobile: true, hasTouch: true },
+  { name: "m360-dark", lang: "fr", viewport: { width: 360, height: 780 }, deviceScaleFactor: 2, colorScheme: "dark", isMobile: true, hasTouch: true },
+].filter((c) => !ONLY || c.name === ONLY);
+
+const TEXT = {
+  fr: { google: "Continuer avec Google", ms: "Continuer avec Microsoft", or: "ou avec votre adresse e-mail", welcome: "Bienvenue ! Votre message est parti.", cancelled: "Connexion annulée", fine: "ne voit jamais votre mot de passe" },
+  en: { google: "Continue with Google", ms: "Continue with Microsoft", or: "or with your email address", welcome: "Welcome! Your message is on its way.", cancelled: "Sign-in cancelled", fine: "never sees your password" },
+};
+
+let failures = 0;
+const check = (cond, what) => {
+  if (!cond) {
+    failures += 1;
+    console.error(`  FAILED  ${what}`);
+  } else console.log(`  ok  ${what}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const up = (port) =>
+  new Promise((resolve) => {
+    http.get(base(port) + "api/health", (res) => (res.resume(), resolve(res.statusCode === 200))).on("error", () => resolve(false));
+  });
+const post = (port, p, body) =>
+  new Promise((resolve, reject) => {
+    const data = JSON.stringify(body);
+    const req = http.request(base(port) + p.slice(1), { method: "POST", headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } }, (res) => {
+      let text = "";
+      res.on("data", (c) => (text += c));
+      res.on("end", () => resolve(JSON.parse(text)));
+    });
+    req.on("error", reject);
+    req.end(data);
+  });
+
+async function open(browser, cfg, port, consent = "accept") {
+  const { name, lang, ...options } = cfg;
+  const URL = base(port);
+  const context = await browser.newContext(options);
+  // « Supabase »: the authorize page plays the provider's consent screen, then goes back to redirect_to
+  await context.route(`${SUPABASE}/**`, async (route) => {
+    const u = new globalThis.URL(route.request().url());
+    const back = u.searchParams.get("redirect_to");
+    if (consent === "cancel") return route.fulfill({ status: 302, headers: { location: `${back}&error=access_denied&error_description=denied` } });
+    const { code } = await post(port, "/__test/consent", { email: `${name}@example.org`, challenge: u.searchParams.get("code_challenge"), provider: u.searchParams.get("provider") });
+    return route.fulfill({ status: 302, headers: { location: `${back}&code=${encodeURIComponent(code)}` } });
+  });
+  const page = await context.newPage();
+  const seen = { chats: 0, errors: [], third: [], nav: [] };
+  page.on("console", (m) => m.type() === "error" && !/status of (4\d\d)/.test(m.text()) && seen.errors.push(m.text()));
+  page.on("pageerror", (e) => seen.errors.push(String(e)));
+  page.on("request", (r) => {
+    if (r.url().includes("/api/chat")) seen.chats += 1;
+    if (r.isNavigationRequest()) seen.nav.push(r.url());
+    else if (!r.url().startsWith(URL) && !/^(data|blob):/.test(r.url()) && !r.url().startsWith("http://127.0.0.1:8765")) seen.third.push(r.url());
+  });
+  await page.addInitScript(([l, origin]) => location.origin === origin && localStorage.setItem("bird.prefs", JSON.stringify({ lang: l, welcomed: true })), [lang, URL.slice(0, -1)]);
+  await page.goto(URL);
+  await page.waitForSelector("#composer-input");
+  await page.waitForFunction(() => !!document.querySelector(".dock-note")?.textContent.trim());
+  return { context, page, seen, T: TEXT[lang], name, mobile: !!cfg.isMobile, URL };
+}
+
+async function say(page, text) {
+  await page.fill("#composer-input", text);
+  await page.click("#btn-send");
+  await page.waitForFunction(() => !document.getElementById("btn-send").hidden, null, { timeout: 15000 });
+  await sleep(120);
+}
+const shot = (page, file) => page.screenshot({ path: path.join(OUT, file) });
+const noScroll = (page) =>
+  page.evaluate(() =>
+    document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+    [...document.querySelectorAll("#account-wall:not([hidden]) *, #account-panel[open] *")].every((el) => el.getBoundingClientRect().right <= window.innerWidth + 0.5),
+  );
+const toastText = (page) => page.evaluate(() => [...document.querySelectorAll("#toasts .toast")].map((t) => t.textContent.replace(/[\u00a0\u202f]/g, " ")).join(" | "));
+
+async function openPanel(s) {
+  if (s.mobile) {
+    await s.page.click("#btn-menu");
+    await sleep(350);
+  }
+  await s.page.click("#nav-account");
+  await s.page.waitForSelector("#account-panel[open]");
+  await sleep(300);
+}
+
+async function ssoOnly(browser, cfg) {
+  const s = await open(browser, cfg, PORT);
+  const { page, T, name, seen } = s;
+  console.log(`\n[${name}] SSO only: the panel, the wall, a full trip`);
+  await openPanel(s);
+  const panel = page.locator("#account-panel");
+  const words = await panel.innerText();
+  check(words.includes(T.google) && words.includes(T.ms), "the panel: « Continuer avec Google / Microsoft »");
+  check(!(await page.locator("#acct-email-panel").count()), "no email field (BIRD_AUTH_EMAIL off)");
+  check(words.includes(T.fine), "the fine print: Bird never sees the password");
+  const href = await page.locator("#acct-sso-google-panel").getAttribute("href");
+  check(href === "/api/auth/sso/google?next=%2F", `the button is a link to Bird's own server (${href})`);
+  check(await page.evaluate(() => [...document.querySelectorAll("#account-panel .acct-sso-btn svg")].every((s) => s.getAttribute("aria-hidden") === "true")), "the logos are decorative (the label says it all)");
+  check(await page.evaluate(() => document.activeElement?.id === "acct-sso-google-panel"), "the first button is focused");
+  check(await noScroll(page), "no horizontal scroll with the panel");
+  await page.evaluate(() => document.activeElement.blur());
+  await shot(page, `sso-panel-${name}.png`);
+  await page.keyboard.press("Escape");
+  await sleep(250);
+  // the wall, then a full trip with a message kept in the box
+  await say(page, "Message 1");
+  await page.fill("#composer-input", "Mon message gardé");
+  await page.click("#btn-send");
+  await sleep(500);
+  check(await page.evaluate(() => !document.getElementById("account-wall")?.hidden), "at the limit: the sign-up card");
+  const wall = await page.locator("#account-wall").innerText();
+  check(wall.includes(T.google) && wall.includes(T.ms) && !wall.includes("@"), "the card: the two buttons, no email field");
+  check(await noScroll(page), "no horizontal scroll with the card");
+  await page.locator("#account-wall").scrollIntoViewIfNeeded();
+  await shot(page, `sso-wall-${name}.png`);
+  const before = seen.chats;
+  await Promise.all([page.waitForURL((u) => u.searchParams.get("signin") === null && u.pathname === "/", { timeout: 15000 }), page.click("#acct-sso-google-wall")]);
+  await page.waitForSelector("#composer-input");
+  await page.waitForFunction(() => document.getElementById("account-wall")?.hidden !== false, null, { timeout: 10000 });
+  let toasts = "";
+  for (let i = 0; i < 60 && (seen.chats === before || !toasts.includes(T.welcome)); i++) {
+    toasts += await toastText(page);
+    await sleep(100);
+  }
+  await page.waitForFunction(() => !document.getElementById("btn-send").hidden, null, { timeout: 15000 });
+  check(seen.nav.some((u) => u.startsWith(`${s.URL}api/auth/sso/google`)) && seen.nav.some((u) => u.startsWith(SUPABASE)), "top-level navigations: Bird's server, then Supabase");
+  check(seen.nav.some((u) => u.includes("/api/auth/sso/callback?state=") && u.includes("code=")), "back through the callback with the state and the code");
+  check(!page.url().includes("signin="), `« ?signin=ok » removed from the address (${page.url()})`);
+  const me = await page.evaluate(() => fetch("/api/auth/me").then((r) => r.json()));
+  check(me.account?.email === `${name}@example.org`, "signed in as the provider's address");
+  check(seen.chats === before + 1, "the kept message went at once");
+  check(toasts.includes(T.welcome), `« ${T.welcome} »`);
+  await shot(page, `sso-signed-in-${name}.png`);
+  check(seen.errors.length === 0, `no script or CSP error ${seen.errors.join(" | ")}`);
+  check(seen.third.length === 0, `no fetch to a third party ${seen.third.join(" ")}`);
+  await s.context.close();
+}
+
+async function cancelled(browser, cfg) {
+  const s = await open(browser, cfg, PORT, "cancel");
+  const { page, T, name } = s;
+  await openPanel(s);
+  await Promise.all([page.waitForURL((u) => u.pathname === "/" && !u.search.includes("signin"), { timeout: 15000 }), page.click("#acct-sso-azure-panel")]);
+  await page.waitForSelector("#account-panel[open]", { timeout: 10000 });
+  await sleep(300);
+  const words = await page.locator("#account-panel").innerText();
+  check(words.includes(T.cancelled), `[${name}] a cancelled consent: « ${T.cancelled} » in the panel`);
+  check(await page.evaluate(() => !!document.querySelector("#account-panel .acct-error[role=alert]")), "said as an alert, calmly");
+  await page.evaluate(() => document.activeElement.blur());
+  await shot(page, `sso-cancelled-${name}.png`);
+  await s.context.close();
+}
+
+async function both(browser, cfg) {
+  const s = await open(browser, cfg, PORT_BOTH);
+  const { page, T, name } = s;
+  await openPanel(s);
+  const words = await page.locator("#account-panel").innerText();
+  check(words.includes(T.google) && words.includes(T.or) && (await page.locator("#acct-email-panel").count()) === 1, `[${name}] SSO and the emailed code: buttons, « ${T.or} », the field`);
+  check(await noScroll(page), "no horizontal scroll");
+  await page.evaluate(() => document.activeElement.blur());
+  await shot(page, `sso-both-${name}.png`);
+  await s.context.close();
+}
+
+(async () => {
+  const servers = [];
+  for (const [port, extra] of [[PORT, []], [PORT_BOTH, ["--email", "on"]]]) {
+    if (await up(port)) continue;
+    servers.push(spawn(PY, [path.join(ROOT, "tests", "fixtures", "account_server.py"), "--port", String(port), "--messages", "1", "--sso", "google,azure", ...extra], { cwd: ROOT, stdio: "inherit" }));
+    for (let i = 0; i < 80 && !(await up(port)); i++) await sleep(150);
+  }
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+  try {
+    for (const cfg of CONFIGS) {
+      await ssoOnly(browser, cfg);
+      await cancelled(browser, cfg);
+      await both(browser, cfg);
+    }
+  } finally {
+    await browser.close();
+    for (const p of servers) p.kill();
+  }
+  console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
+  process.exit(failures ? 1 : 0);
+})();

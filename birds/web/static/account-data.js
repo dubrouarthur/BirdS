@@ -81,3 +81,44 @@ export const tierKey = (tier) => (tier === "pro" ? "account.tier.pro" : "account
 /** Seconds before « Renvoyer le code » is offered again. */
 export const resendIn = (sentAt, now = Date.now(), wait = 30) =>
   sentAt ? Math.max(0, Math.ceil(wait - (now - sentAt) / 1000)) : 0;
+
+// ------------------------------------------------------------------ sign-in with Google / Microsoft (docs/SSO.md)
+
+/** Supabase's provider names, in the order the buttons show; « azure » is Microsoft. */
+export const SSO_PROVIDERS = ["google", "azure", "apple"];
+
+/** How a person signs in here, from /api/health's « auth » (an older server without it: the emailed code only). */
+export function signInWays(health) {
+  const a = health?.auth;
+  if (!a || typeof a !== "object") return { email: true, sso: [] };
+  const sso = Array.isArray(a.sso) ? SSO_PROVIDERS.filter((p) => a.sso.includes(p)) : [];
+  return { email: a.email !== false || !sso.length, sso };
+}
+
+/** The button's link: a top-level navigation to Bird's own server (never to Supabase from the page), with the page
+ *  to come back to (the server keeps a same-origin path only). */
+export function ssoHref(provider, path = "/") {
+  const back = typeof path === "string" && path.startsWith("/") && !path.startsWith("//") ? path : "/";
+  return `/api/auth/sso/${encodeURIComponent(provider)}?next=${encodeURIComponent(back)}`;
+}
+
+const OUTCOMES = new Set(["ok", "cancelled", "expired", "busy", "down", "failed"]);
+
+/** What the server said on the way back (« ?signin=ok »), and the address without it (history.replaceState). */
+export function signInReturn(search, path = "/", hash = "") {
+  const params = new URLSearchParams(search || "");
+  const raw = params.get("signin");
+  if (raw === null) return null;
+  params.delete("signin");
+  const rest = params.toString();
+  const keep = hash && !/error/.test(hash) ? hash : ""; // a provider's error in the fragment goes too
+  return { outcome: OUTCOMES.has(raw) ? raw : "failed", url: `${path}${rest ? `?${rest}` : ""}${keep}` };
+}
+
+/** The calm sentence of an outcome that is not « ok ». */
+export function signInError(outcome) {
+  if (outcome === "cancelled") return "account.sso.err.cancelled";
+  if (outcome === "expired") return "account.sso.err.expired";
+  if (outcome === "busy") return "account.err.busy";
+  return "account.sso.err.down";
+}

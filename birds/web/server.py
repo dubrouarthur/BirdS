@@ -40,6 +40,7 @@ from . import assets, search_stats, tokens
 from . import endpoint as ep
 from . import local_beta as local_beta_mod
 from . import quota as quota_mod
+from . import sso as sso_mod
 from . import webinar as webinar_mod
 from . import widgets as widgets_mod
 from .backends import (
@@ -835,6 +836,10 @@ def create_app(
             return None
         return app.state.account_of(request)
 
+    # sign-in with Google / Microsoft through Supabase, PKCE held here (birds/web/sso.py, docs/SSO.md); registered
+    # first: with the emailed code off, its 404 for /api/auth/start and /verify takes precedence
+    sso = app.state.sso = sso_mod.from_settings(s, accounts)
+    sso_mod.register(app, sso, client_ip=client_ip, api_error=ApiError)
     accounts_mod.register(app, accounts, same_origin=same_origin, client_ip=client_ip, api_error=ApiError,
                           usage_of=lambda request, member: quota_public(request, member))  # fmt: skip
     # Bird local in closed beta (birds/web/local_beta.py): the install scripts, the tickets, the relay's tokens
@@ -1003,6 +1008,7 @@ def create_app(
             "quota": quota_public(request),
             # free accounts are offered (the soft sign-up wall, /api/auth/*): the page asks /api/auth/me
             "accounts": accounts.enabled,
+            "auth": sso.public(),  # how a person signs in: {"email": bool, "sso": ["google", "azure"]}
             "images": bool(getattr(shown, "images", False)),
             "site_url": "/a-propos/" if (SITE_DIR / "index.html").is_file() else None,
             "images_modes": {
