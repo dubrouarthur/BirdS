@@ -50,3 +50,4 @@ ignore = ["E501", "E402"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # « from tests.… » works under -I and with xdist, whatever the collection order
