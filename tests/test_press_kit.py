@@ -337,3 +337,7 @@ def test_press_contact_is_arthur_everywhere():
         sec = re.search(r'<section class="section contact" id="contact"[^>]*>.*?</section>', s, re.S).group(0)
         assert "hidden" not in sec.split(">")[0] and f'href="mailto:{mail}?subject=' in sec, lang
     assert f'href="mailto:{mail}"' in docs.inline(mail)
+    for lang, page in PAGES.items():  # not only at the bottom: the hero, under the release, under the downloads
+        s = page.read_text(encoding="utf-8")
+        assert s.count('class="press-reach"') == 3 and s.count(f'href="mailto:{mail}?subject=') == 4, lang
+        assert s.index('class="press-reach"') < s.index('class="section press-release"'), lang

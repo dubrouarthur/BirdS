@@ -3719,3 +3719,29 @@ main > section:first-child {
   max-width: 6rem;
   height: 2rem;
 }
+
+/* ---------- Presse : le contact presse, rappelé à chaque étape de la page ---------- */
+.press-reach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  margin-top: 1.25rem;
+  font-size: 0.95rem;
+  color: var(--ink-2);
+}
+.press-reach-k {
+  font-weight: 600;
+  color: var(--ink);
+}
+.press-reach a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  word-break: break-word;
+}
+.press-reach a:hover {
+  color: var(--accent);
+}

@@ -32,8 +32,9 @@ def test_no_placeholder_address_and_no_contact_link_that_cannot_write(page):
     else:
         assert "data-contact-only hidden" in m.group(0)[:200]
     rest = html[: m.start()] + html[m.end() :]  # outside the (hidden) Contact section
+    newsroom = page.name in ("presse.html", "press.html")  # its Contact section is visible: links to it are fine
     for a in re.findall(r"<(?:a|li)\b[^>]*>(?:<a [^>]*>)?", rest):
-        if "#contact" in a or "data-contact" in a:
+        if (not newsroom and "#contact" in a) or "data-contact" in a:
             assert "data-contact-only hidden" in a, a
     for a, label in re.findall(r"(<a [^>]*>)([^<]*)", rest):  # a « write to us » label is hidden without an address
         if re.search(r"Nous écrire|Write to us|Parler de votre|Tell us about|Talk about your", label):

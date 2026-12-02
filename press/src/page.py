@@ -172,6 +172,18 @@ def link(fn: str, hl: str | None, label: str, lang: str, cls: str = "") -> str:
     return f'<a{c} href="/assets/presse/{fn}"{h} download>{esc(label)} <span class="dl-size">{esc(meta)}</span></a>'
 
 
+PRESS_MAIL = "dubrou.arthur@gmail.com"  # owner decision (02/12/2026): the press contact, shown at every step of the page
+REACH = {"fr": ("Contact presse", "Arthur Dubrou, cofondateur", "Contact%20presse%20Bird"),
+         "en": ("Press contact", "Arthur Dubrou, co-founder", "Bird%20press%20contact")}
+
+
+def reach(lang: str) -> str:
+    """One line with the press contact: the hero, under the release and under the downloads (not only at the end)."""
+    k, who, subject = REACH[lang]
+    return (f'<p class="press-reach"><span class="press-reach-k">{k}</span> <span>{who}</span> '
+            f'<a href="mailto:{PRESS_MAIL}?subject={subject}">{PRESS_MAIL}</a></p>')
+
+
 def head(eb: str, h_id: str, h: str, p: str) -> str:
     return f'    <div class="press-head">\n      <p class="eyebrow">{esc(eb)}</p>\n      <h2 class="h2" id="{h_id}">{esc(h)}</h2>\n      <p class="prose">{esc(p)}</p>\n    </div>\n'
 
@@ -207,20 +219,21 @@ def block(lang: str) -> str:
     for label, files in t["rows"]:
         ls = " · ".join(link(fn, hl, lb, lang) for fn, hl, lb in files)
         rows.append(f"      <li><span>{esc(label)}</span><span>{ls}</span></li>\n")
-    o.append(f'<section class="section" id="{ids[3]}" aria-labelledby="dl-h">\n  <div class="wrap">\n' + head(t["dl_eb"], "dl-h", t["dl_h"], t["dl_p"]) + '    <ul class="press-files">\n' + "".join(rows) + "    </ul>\n  </div>\n</section>\n")
+    o.append(f'<section class="section" id="{ids[3]}" aria-labelledby="dl-h">\n  <div class="wrap">\n' + head(t["dl_eb"], "dl-h", t["dl_h"], t["dl_p"]) + '    <ul class="press-files">\n' + "".join(rows) + "    </ul>\n    " + reach(lang) + "\n  </div>\n</section>\n")
     return "".join(o)
 
 
 def release(lang: str) -> str:
     t = T[lang]
-    return f'<p class="press-dl">{link(t["release_self"], None, t["release_dl"], lang, "link-arrow")}{link(*t["release_other"], lang, "link-arrow")}</p>'
+    return (f'<p class="press-dl">{link(t["release_self"], None, t["release_dl"], lang, "link-arrow")}'
+            f'{link(*t["release_other"], lang, "link-arrow")}</p>{reach(lang)}')
 
 
 def hero(lang: str) -> str:
     t = T[lang]
     zp = ASSETS / "bird-press-kit.zip"
     return (f'<div class="cta-row hero-ctas"><a class="btn" href="/assets/presse/bird-press-kit.zip" download>{esc(t["hero"])} <span class="dl-size">ZIP, {esc(size(zp, lang))}</span></a>'
-            f'{link(t["fiche_pdf"], None, t["fiche_lbl"], lang, "link-arrow")}</div>')
+            f'{link(t["fiche_pdf"], None, t["fiche_lbl"], lang, "link-arrow")}</div>{reach(lang)}')
 
 
 def patch(page: Path, lang: str) -> None:
