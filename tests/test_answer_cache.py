@@ -495,9 +495,11 @@ def test_a_temporary_chat_leaves_no_repeat_counter(served):
 def test_the_k_counters_of_one_day_cannot_be_linked_to_the_next(served, monkeypatch):
     from birds.web import quota
 
-    days = iter(["2026-12-02", "2026-12-02", "2026-12-03", "2026-12-03"])
-    monkeypatch.setattr(quota, "day_of", lambda now, tz=None: next(days))
-    for who in ("alice", "bob"):
-        say(served, who, "bonjour")
+    # the day is switched between the two people (other counters read day_of too: never an iterator here)
+    today = {"d": "2026-12-02"}
+    monkeypatch.setattr(quota, "day_of", lambda now, tz=None: today["d"])
+    say(served, "alice", "bonjour")
+    today["d"] = "2026-12-03"
+    say(served, "bob", "bonjour")
     seen = {k.split(":")[2] for k in served.store.data if k.startswith("ak:")}
     assert len(seen) == 2  # one topic HMAC per day for the same question
