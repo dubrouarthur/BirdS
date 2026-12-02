@@ -80,7 +80,9 @@ def test_draft_email_drops_an_address_the_user_never_gave():
     c = _ctx(request="Écris un mail à mon propriétaire pour signaler une fuite d'eau")
     r = draft_email({"to": ["proprietaire@email.com"], "subject": "Fuite", "body": "Bonjour"}, c)
     assert c.drafts[0]["to"] == [] and "to_hint" not in c.drafts[0]
-    assert "proprietaire@email.com" in r and "never gave" in r and "To: (none)" in r
+    # the model is told the address was removed and to write none, never the address itself (it would copy it)
+    assert '"made_up_address_removed": true' in r and '"recipient_missing": true' in r and "write no email address" in r
+    assert "proprietaire@email.com" not in r and c.step_info["rejected"] == ["proprietaire@email.com"]
 
 
 def test_draft_email_keeps_addresses_from_the_conversation_or_an_attached_document():

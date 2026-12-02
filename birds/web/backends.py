@@ -26,7 +26,7 @@ from birds.harness import guard
 from birds.harness.llm import Cancelled, accepts  # Cancelled: the client went away or pressed stop
 from birds.web.tidy import code_checks, tidy
 
-from . import citations, rescue
+from . import answer_checks, citations, rescue
 from .widgets import enrich_sources
 
 Event = dict[str, Any]
@@ -2426,22 +2426,102 @@ _OCR_HEAD = {
 _MEMO_ECHO = re.compile(r"\s*\[(?:Mémo de ce tour|Memo of this turn) —[^\]]*\]?\s*$")
 
 
-# make_chart's tool result, copied into the answer by the live model (« Voici le graphique : [Chart shown to the user
-# in the chat: bar chart « … », 5 labels, …] Paris domine… »): internal English, never shown.
-_CHART_ECHO = re.compile(
-    r"[ \t]*\[(?:Chart shown to the user in the chat|Chart displayed to the user)\b[^\]]*\][ \t]*"
-    r"|^[ \t]*(?:Chart shown to the user in the chat|Chart displayed to the user|Adjusted: |"
-    r"These figures are not from the user)[^\n]*\n?",
-    re.M,
+# make_chart's and get_statistics' tool results, copied into the answer by the live model (« Voici le graphique :
+# [Chart shown to the user in the chat: bar chart « … », 5 labels, …] Paris domine… »), in English or French: internal
+# notes, never shown
+_CHART_HEADS = (
+    r"Chart shown to the user in the chat|Chart displayed to the user|Scientific graph shown to the user|"
+    r"Graphique (?:scientifique )?affich[ée] (?:à|a) l['’]utilisateur"
 )
+_CHART_ECHO = re.compile(
+    rf"[ \t]*\[(?:{_CHART_HEADS})\b[^\]]*\][ \t]*"
+    rf"|^[ \t]*(?:{_CHART_HEADS}|Adjusted: |These figures are not from the user|Ne redessine pas le graphique|"
+    r"Do not draw it again)[^\n]*\n?",
+    re.M | re.I,
+)
+_CHART_CHEAP = re.compile(r"Chart |Adjusted: |These figures|Scientific graph|Graphique |redessine|draw it again", re.I)
+
+# the internal tool names, and a fake source line citing one (« [1] réponse de l'outil find_places », « (source :
+# web_search) »), written by the live model (local-practical 28/11/2026): harness jargon, never shown
+_TOOL_LABELS = {  # what the user calls a tool, when the model names one in prose (« j'ai utilisé `web_search` »)
+    "web_search": ("la recherche web", "web search"),
+    "read_page": ("la lecture de la page", "the page I read"),
+    "find_places": ("la recherche de lieux", "the place search"),
+    "get_weather": ("la météo", "the weather forecast"),
+    "make_chart": ("le graphique", "the chart"),
+    "get_statistics": ("les statistiques publiques", "public statistics"),
+}
+
+
+def _tool_names() -> str:
+    from birds.harness import tools as _tools
+
+    return "|".join(sorted(map(re.escape, _tools.TOOLS), key=len, reverse=True))
+
+
+_TOOL_RE: dict[str, re.Pattern] = {}
+
+
+def _tool_res() -> dict[str, re.Pattern]:
+    if not _TOOL_RE:
+        names = _tool_names()
+        _TOOL_RE["line"] = re.compile(
+            r"^[ \t>*_-]*(?:\[\d{1,2}\][ \t]*)?[^\n]{0,40}?\b(?:r[ée]ponse|r[ée]sultat|donn[ée]es|sortie|response|"
+            rf"result|output)s? (?:de l['’]outil|du tool|of the tool|from the tool|from)[ \t]+`?(?:{names})`?"
+            r"[^\n]{0,40}$\n?|^[ \t]*\[\d{1,2}\][ \t]*`?(?:" + names + r")`?[ \t.]*$\n?",
+            re.M | re.I,
+        )
+        _TOOL_RE["paren"] = re.compile(
+            r"[ \t]*[(\[](?:sources?|via|d['’]apr[èe]s|selon|according to)?[ \t:]*(?:l['’]outil |the tool )?`?"
+            rf"(?:{names})`?[)\]]",
+            re.I,
+        )
+        _TOOL_RE["word"] = re.compile(rf"(?:\b(?:l['’]outil|the tool) )?`?\b({names})\b`?", re.I)
+    return _TOOL_RE
+
+
+def _tool_label(m: re.Match, fr: bool) -> str:
+    fr_label, en_label = _TOOL_LABELS.get(m.group(1).lower(), ("mes outils", "my tools"))
+    return fr_label if fr else en_label
 
 
 def strip_tool_echo(text: str) -> str:
-    """Remove a make_chart tool result the model quoted in its answer."""
-    if "Chart " not in text and "Adjusted: " not in text and "These figures" not in text:
-        return text
-    out = _CHART_ECHO.sub(lambda m: " " if m.group(0).startswith((" ", "\t")) else "", text)
-    return re.sub(r"[ \t]{2,}", " ", out).strip()
+    """Remove a chart tool result the model quoted in its answer, and every trace of the harness: a source line citing
+    an internal tool (« [1] réponse de l'outil find_places »), a « (source : web_search) », a `read_page` in prose."""
+    if _CHART_CHEAP.search(text):
+        out = _CHART_ECHO.sub(lambda m: " " if m.group(0).startswith((" ", "\t")) else "", text)
+        if out != text:
+            text = re.sub(r"(?<=\S)[ \t]{2,}", " ", out).strip()
+    if "_" in text:  # every internal tool name has one
+        res = _tool_res()
+        if res["word"].search(_without_code(text)):
+            fr = bool(re.search(r"\b(?:le|la|les|des|est|une|du|pour)\b", text, re.I))
+
+            def scrub(t: str) -> str:
+                t = res["paren"].sub("", res["line"].sub("", t))
+                t = res["word"].sub(lambda m: _tool_label(m, fr), t)
+                return re.sub(r"[ \t]+([.,])(?=\s|$)", r"\1", t)
+
+            text = re.sub(r"\n{3,}", "\n\n", _outside_code(text, scrub)).strip()
+    return text
+
+
+_FENCED = re.compile(r"^[ \t]{0,3}(```|~~~)[^\n]*\n.*?^[ \t]{0,3}\1[ \t]*$", re.M | re.S)
+
+
+def _without_code(text: str) -> str:
+    return _FENCED.sub("", text)
+
+
+def _outside_code(text: str, fn) -> str:
+    """``fn`` applied to the text outside fenced code blocks (code that names `read_file` is the user's code)."""
+    out, last = [], 0
+    for m in _FENCED.finditer(text):
+        out.append(fn(text[last : m.start()]))
+        out.append(m.group(0))
+        last = m.end()
+    out.append(fn(text[last:]))
+    return "".join(out)
 
 
 # the canvas line of a turn memo (« [canvas code v2 « Chronomètre »: index.html, kit.css] »), copied by the model into
@@ -3302,6 +3382,12 @@ class HarnessBackend:
                 # the answer gave up while the map found places (or sent the user to a neighbour): the answer is
                 # written from the tool's results (birds/web/rescue.py)
                 content = fixed
+            if draft is not None:  # the card shows the fields: never « To: … Subject: … Body: … », nor a made-up address
+                rejected = [a for s in run.steps for a in ((getattr(s, "info", None) or {}).get("rejected") or [])]
+                content = answer_checks.clean_draft_answer(content, draft, rejected)
+            content, script_hit = answer_checks.fix_foreign_script(content, run.lang, request_words, draft)
+            if script_hit:  # counted in the live evals (the answer event's « tidy » repairs)
+                tidied.repairs.append("foreign_script")
             if data_prep is not None:
                 widgets = [data_prep.card, *widgets]  # data analysis hook: the data card first
             ctx.emit(

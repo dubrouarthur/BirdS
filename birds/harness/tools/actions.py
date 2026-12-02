@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -42,16 +43,20 @@ def draft_email(args: dict, ctx) -> str:
     if hint:
         draft["to_hint"] = hint  # shown on the card as a recipient to complete
     ctx.drafts.append(draft)  # shown by the UI; the harness has no way to send mail
-    missing = f" Recipient to be completed by the user: {hint}." if hint else ""
     if made_up:
-        missing += (
-            f" Removed {', '.join(made_up)}: the user never gave this address. The card asks the user to add the "
-            "address; do not write any address yourself."
-        )
+        ctx.step_info = {**(getattr(ctx, "step_info", None) or {}), "rejected": made_up}  # never shown in the answer
+    state = {"draft": "saved", "shown_as_card": True, "sent": False, "can_send": False,
+             "recipient_missing": not to, "made_up_address_removed": bool(made_up)}  # fmt: skip
+    if hint:
+        state["recipient_to_complete"] = hint
+    # compact facts + one guidance line: the old « To: … Subject: … » template was copied as is into the answer
+    # (« The note is ready to review. To: colleague@example.com. Subject: … Body: … », 3/3 EN brand-eval runs)
     return (
-        "Draft saved and shown to the user as a card with copy buttons and an open-in-mail-app link (not sent). "
-        "You cannot send emails: never offer to send it. Do not repeat the body; say in one sentence that it is "
-        f"ready to review. To: {', '.join(to) or '(none)'}.{missing} Subject: {draft['subject']}"
+        json.dumps(state, ensure_ascii=False)
+        + "\nDraft saved and shown as a card (copy buttons, open-in-mail-app link). You cannot send emails: never "
+        "offer to send it. Answer with one natural sentence in the user's language saying the draft is ready to "
+        "review" + (" and that the recipient's address is to be added on the card" if not to else "")
+        + "; do not list To/Subject/Body, do not repeat the text and write no email address."
     )
 
 

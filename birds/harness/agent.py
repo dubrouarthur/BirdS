@@ -243,6 +243,12 @@ LANG_NUDGE = {
     "fr": "The user writes in French: write your whole answer in French.",
     "en": "The user writes in English: write your whole answer in English.",
 }
+SCRIPT_NUDGE = {
+    "fr": "Your answer contains Chinese, Japanese or Korean characters: write it again entirely in French, in the Latin "
+    "alphabet, with names and email addresses exactly as in the results.",
+    "en": "Your answer contains Chinese, Japanese or Korean characters: write it again entirely in English, in the "
+    "Latin alphabet, with names and email addresses exactly as in the results.",
+}
 TRANSLATE_NUDGE = {
     "en": "The user asked for a translation into English, and your answer is still in French: write the whole "
     "translation in English now.",
@@ -1018,6 +1024,10 @@ class Agent:
         if facts.wrong_language(content, run.lang) and not facts.other_language_asked(ctx.request, run.lang):
             parts.append(LANG_NUDGE["en" if run.lang == "en" else "fr"])
             reasons.add("lang")
+        if "lang" not in reasons and facts.foreign_script(content, run.lang, ctx.request):
+            # « Le mail est prêt : à马丁@exemple.com » (live, followups 28/11/2026): one regeneration in the script
+            parts.append(SCRIPT_NUDGE["en" if run.lang == "en" else "fr"])
+            reasons.add("script")
         target = facts.translation_target(ctx.request)
         if target and "lang" not in reasons and facts.wrong_language(content, target):
             # « Traduis ce mail en anglais »: live model, it read the mail and wrote it back in French

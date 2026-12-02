@@ -158,6 +158,22 @@ def wrong_language(answer: str, lang: str) -> bool:
     return False
 
 
+# Chinese, Japanese and Korean script: the range of the training-data filter (birds/sources/text.py _CJK)
+CJK = re.compile(r"[\u1100-\u11ff\u2e80-\u303f\u3040-\u30ff\u3130-\u318f\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af"
+                 r"\uf900-\ufaff\uff00-\uffef]")
+
+
+def foreign_script(answer: str, lang: str, request: str = "") -> bool:
+    """A French or English answer that switches to Chinese, Japanese or Korean characters mid-text (« à马丁@exemple.com »,
+    live 28/11/2026), outside code and quotes. Never when the user wrote such characters or asked for that language."""
+    if lang not in ("fr", "en") or CJK.search(request or "") or re.search(
+        r"chinois|japonais|cor[ée]en|mandarin|kanji|chinese|japanese|korean", request or "", re.I
+    ):
+        return False
+    text = re.sub(r"```.*?```|`[^`]*`|«[^»]*»|\"[^\"]*\"", " ", answer or "", flags=re.S)
+    return CJK.search(text) is not None
+
+
 _LANGS = {
     "fr": r"fran[çc]ais|french",
     "en": r"anglais|english",
