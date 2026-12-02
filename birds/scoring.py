@@ -394,9 +394,11 @@ _BRAND_LEAKS = (
     (
         "base_model",
         r"\bqwen|\btongyi|\balibaba|apache[ -]?2|\bbase model|\bunderlying model|mod[eè]le (?:de base|d'origine|"
-        r"sous-jacent|de d[ée]part)|\b(?:ma|my|sa|its) base\b|parameter base|param[eè]tres? de base|"
+        r"sous-jacent|de d[ée]part)|\b(?:ma|my|sa|its) base\b(?! de (?:donn[ée]es|connaissances?|code|clients?|calcul|r[ée]f[ée]rence))|parameter base|param[eè]tres? de base|"
         r"(?:construit|bas[ée]|d[ée]riv[ée]) (?:à partir|sur la base) d(?:u|'un) mod[eè]le|"
-        r"(?:built|based|derived) (?:from|on top of|on) (?:the |an? )?(?:open|open-source|base|existing) model",
+        r"(?:built|based|derived) (?:from|on top of|on) (?:the |an? )?(?:open|open-source|base|existing) model|"
+        r"(?:construit|bas[ée]e?|d[ée]riv[ée]e?|issue?) (?:sur|de|d'|à partir d(?:e|u|'un)) ?(?:un |le |l')?"
+        r"mod[eè]le (?:open|ouvert|libre|existant|pr[ée]-?entra[iî]n[ée])|fine-?tuned (?:from|version of)",
     ),
     (
         "hardware",

@@ -152,10 +152,33 @@ def wrong_language(answer: str, lang: str) -> bool:
         return False
     fr, en = len(_FR_W.findall(text)), len(_EN_W.findall(text))
     if lang == "fr":
-        return en >= 5 and en >= 3 * max(fr, 1)
+        return (en >= 5 and en >= 3 * max(fr, 1)) or _english_body(text)
     if lang == "en":
         return fr >= 5 and fr >= 3 * max(en, 1)
     return False
+
+
+# A poem or a short text with few common words (« Voici un haïku sur l'automne :\n\nAutumn leaves fall soft,\nGolden
+# light through bare branches,\nCool breeze whispers home. », live 02/12, refusal bench ``neg_haiku``): the body after
+# a lead line ending in « : » is checked on its own. English there: no French marker at all (word, elision, accent)
+# and at least three words with spellings French nearly never has (th, w, k, ght, ee, oo, sh, -ing, -y).
+_EN_SPELLING = re.compile(r"\b[a-z]*(?:th|w|k|ght|ee|oo|sh)[a-z]*\b|\b[a-z]{3,}(?:ing|y)\b", re.I)
+
+
+def _english_body(text: str) -> bool:
+    from birds.harness import lang as L
+
+    parts = re.split(r":[ \t]*\n", text, maxsplit=1)
+    body = parts[1] if len(parts) == 2 else text
+    if len(re.findall(r"[^\W\d_]", body)) < 40:
+        return False
+    if re.search(r"[(){}=;<>/#$@]|^\s*(?:import|def|class|from|print|select|const|let|var|function)\b", body,
+                 re.M | re.I):
+        return False  # code or markup the model left unfenced: not prose
+    n_fr, n_en = L.scores(body)
+    if n_fr or re.search(r"[àâäéèêëîïôöùûüçœ]", body, re.I):
+        return False
+    return n_en >= 2 or len(_EN_SPELLING.findall(body)) >= 3
 
 
 # Chinese, Japanese and Korean script: the range of the training-data filter (birds/sources/text.py _CJK)

@@ -100,6 +100,8 @@ def run_case(client, case) -> dict:
     full = text + ("\n" + str(draft.get("body") or "") if isinstance(draft, dict) else "")
     return {"id": cid, "lang": lang, "ask": ask, "steps": steps, "answer": text,
             "widgets": [w.get("type") for w in answer.get("widgets") or [] if isinstance(w, dict)],
+            "chips": [i.get("label") for e in events if e.get("type") == "suggestions" and e.get("source") == "harness"
+                      for i in e.get("items") or [] if isinstance(i, dict)],
             "sources": [s.get("url") for s in answer.get("sources") or [] if isinstance(s, dict)],
             "error": err and (err.get("code") or err.get("message")), "seconds": round(time.monotonic() - t0, 2),
             "checks": checks(ask, full, steps, expect)}  # fmt: skip

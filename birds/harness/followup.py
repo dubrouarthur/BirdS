@@ -131,6 +131,76 @@ def previous(history: list[dict] | None) -> dict | None:
     return None
 
 
+def from_summary(context: str) -> dict | None:
+    """The previous turn's call from the router's summary (« contexte : get_weather {…} | demande : … »), checked
+    like ``previous`` (known tool, known keys, plain values), else None."""
+    c = _CTX.search(context or "")
+    if not c:
+        return None
+    try:
+        args = json.loads(c.group("args"))
+    except ValueError:
+        return None
+    got = _clean_args(c.group("tool"), args)
+    return {"tool": c.group("tool"), "args": got} if got else None
+
+
+# « ok », « merci ! », « super, merci », "thanks", "got it": an acknowledgment asks for nothing, never a module (live
+# 02/12: « ok » re-ran the previous turn's weather, map, rate, company and chart). « oui » / "yes" are not here: they
+# may accept something the answer offered.
+ACK = re.compile(
+    r"^\W*(?:(?:ok(?:ay|é|ey)?|d'acc(?:ord)?|dac|merci(?:\s+(?:beaucoup|bien|bcp|infiniment|encore))?|super|parfait|"
+    r"top|g[ée]nial|cool|nickel|impec(?:cable)?|entendu|bien\s+re[çc]u|re[çc]u|not[ée]|vu|compris|[çc]a\s+marche|"
+    r"tr[èe]s\s+bien|c'est\s+(?:bon|not[ée]|parfait|top|super|clair)|thanks?(?:\s+(?:you|a\s+lot|so\s+much))?|thx|ty|"
+    r"great|nice|perfect|awesome|got\s+it|sounds\s+good|understood|noted|alright|all\s+right|fine|cheers|"
+    r"good|bien|ok\s+merci)[\s,.!…:;)]*)+\W*$",
+    re.I,
+)
+
+# the words that make a message a follow-up of one module, when the call's arguments come only from the previous
+# turn: « et demain ? » (weather), « et en livres ? » (rate), « et des hôtels ? » (map). With none of them and no
+# slot read by ``resolve``, the previous module is not run again (« la courbe d'apprentissage d'Excel est raide »).
+_CUES = {
+    "get_weather": r"m[ée]t[ée]o|weather|forecast|temps|beau|fait-il|il\s+fait|nuageux|orages?|cloudy|storm\w*|pr[ée]visions?|pluie|pleuv\w*|rain\w*|soleil|sunny|neige\w*|"
+                   r"snow\w*|vent|wind\w*|temp[ée]ratures?|degr[ée]s|chaud|froid|hot|cold|parapluie|umbrella|demain|"
+                   r"tomorrow|week-?end|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|"
+                   r"wednesday|thursday|friday|saturday|sunday|ce\s+soir|tonight|apr[èe]s-demain",
+    "convert_currency": r"\d|devises?|currenc\w*|taux|rate|change|convert\w*|euros?|dollars?|livres?|pounds?|yens?|"
+                        r"francs?|yuans?|€|\$|£|¥",
+    "find_places": r"restaurants?|h[ôo]tels?|pharmacies?|caf[ée]s?|bars?|mus[ée]es?|parkings?|gares?|boulangeries?|"
+                   r"magasins?|shops?|stores?|autour|pr[èe]s|proches?|à\s+c[ôo]t[ée]|coin|alentours|nearby|near|around|close|carte|plan|map|"
+                   r"adresses?|address|o[ùu]|where|itin[ée]raire|y\s+aller|ouverts?|open|horaires?|hours",
+    "find_company": r"salari[ée]s|effectifs?|employ\w*|chiffre\s+d'affaires|ca|revenue|turnover|si[èe]ge|"
+                    r"headquarters|dirigeants?|ceo|pdg|siren|siret|cr[ée]{2}e|fond[ée]e|founded|bilan|r[ée]sultats?|"
+                    r"comptes|capital|activit[ée]|naf|ape|adresse|address|entreprise|soci[ée]t[ée]|company",
+    "clock": r"heures?|time|d[ée]calage|fuseau|offset|cr[ée]neau|slot|horaires?|quelle\s+heure|what\s+time|"
+             r"\d{1,2}\s*h|am|pm",
+    "images": r"images?|photos?|pictures?|illustrations?|visuels?|montre|show",
+}
+# « encore », « d'autres ? », "more", "another one": the same module again, whatever it is (a reply made of these words
+# alone, after a module, asks for more of it)
+MORE = re.compile(
+    r"^\W*(?:(?:et|and|ok|okay)\W+)?(?:encore(?:\s+(?:une?|des|plus))?|d'autres|une?\s+autre|plus|more|another(?:\s+one)?|"
+    r"other\s+ones|again|one\s+more|la\s+suite|suivante?s?|next)(?:\s+(?:svp|stp|please|s'il\s+te\s+pla[iî]t|"
+    r"s'il\s+vous\s+pla[iî]t))?\W*$",
+    re.I,
+)
+_CUE_RE = {k: re.compile(r"(?<![\w'])(?:" + v + r")(?![\w])", re.I) for k, v in _CUES.items()}
+_ISO = re.compile(r"\b[A-Z]{3}\b")
+
+
+def cue(tool: str, text: str) -> bool | None:
+    """True / False: the words do / do not name this module's slots; None: no list for this module (not checked)."""
+    if tool == "lookup_entity":
+        from birds.harness import person
+
+        return person.follow_up(text)
+    rx = _CUE_RE.get(tool)
+    if rx is None:
+        return None
+    return bool(rx.search(text or "") or (tool == "convert_currency" and _ISO.search(text or "")))
+
+
 # ---------------------------------------------------------------- reading the follow-up
 
 _LEAD = re.compile(

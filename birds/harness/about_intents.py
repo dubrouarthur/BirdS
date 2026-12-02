@@ -92,6 +92,13 @@ _OTHER_BIRD = re.compile(r"\b(?:un|une|a|the|le|les|des|this)\s+birds?\b|\bbirds
                          r"big\s+bird|early\s+bird|\bbirdie\b|\b(?:r[ée]alis\w*|direct\w*|tourn[ée]\w*)\s+(?:le\s+film\s+)?bird\b",
                          re.I)  # fmt: skip
 _HOWTO = re.compile(r"^(?:comment|how\s+(?:do|to|can|should)|pourquoi|why)\b", re.I)
+# « who made you cry? », « who made you a sandwich? », « qui t'a fait mal ? »: « made you » / « t'a fait » followed by
+# what was done to the assistant, not by the end of the question (live 02/12: 5 such about_bird calls)
+_DONE_TO_YOU = re.compile(
+    rf"\b{_EN_MADE}\s+you\s+(?!(?:exactly|really|originally|first|then|again|in|at|by|and|or|bird|then)\b)[a-z]|"
+    r"\b(?:t'a|vous\s+a)\s+(?:fait|rendu|donn[ée]|mis)\s+(?!(?:exactement|vraiment|au\s+juste|bird)\b)[a-zà-ÿ]",
+    re.I,
+)
 # the family's own words: Bird's names, or the user asking the assistant who made it
 CUE = re.compile(rf"\b{_BIRD}\b|\bdubrou\b|\b(?:t'a|vous\s+a)\s+{_MADE}|\b{_EN_MADE}\s+you\b|"
                  r"\b(?:ton|ta|tes|votre|vos)\s+(?:cr[ée]at|concept|fondat|d[ée]velopp|[ée]dit)|\b(?:par|de)\s+qui\s+(?:as|es|avez|[êe]tes|tu|t'as)\b|\byour\s+(?:creator|maker|"
@@ -133,6 +140,9 @@ def veto(text: str) -> str:
         return "about false trigger (another « Bird »: a bird, a film, a scooter company)"
     if _HOWTO.search(t):
         return "about false trigger (a how-to: the answer is written, not a card)"
+    if _DONE_TO_YOU.search(t) and not (_NAMED.search(t) or re.search(r"\b(?:ton|ta|tes|votre|vos|your)\s+(?:cr[ée]at|"
+                                                                      r"concept|fondat|maker|creator|founder)", t, re.I)):
+        return "about false trigger (something done to the assistant: « who made you cry? », « qui t'a fait mal ? »)"
     return ""
 
 

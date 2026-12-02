@@ -584,6 +584,11 @@ def cards(rng):
         None, card("glossary")
     yield "ng20", "fr", "fais un glossaire du RGPD", None, _lab()
     yield "ng20", "fr", "fais une frise de l'histoire de France", None, _lab()
+    # a question about the card's own word: answered in words (live 02/12: « c'est quoi un glossaire ? » → card)
+    for t in ("c'est quoi un lexique ?", "qu'est-ce qu'une frise chronologique ?", "à quoi sert une matrice ?"):
+        yield "ng21", "fr", t, None, _lab()
+    for t in ("what is a glossary?", "what's a timeline chart for?"):
+        yield "nge21", "en", t, None, _lab()
     for amount in ("1 200", "3 450", "980"):
         yield "cd11", "fr", f"combien font 17 % de {amount} € ?", None, card("calc")
         yield "cd12", "fr", f"prix TTC de {amount} € HT avec une TVA à 20 %", None, card("calc")
@@ -860,6 +865,10 @@ def followups(rng):
         yield "fu3", "fr", "et des restaurants autour ?", h, _lab([m], native=m)
         for t in ("rédige un mail de relance pour la facture 2024-118", "ok", "merci", "et le projet ?"):
             yield "fu4", "fr", t, h, _lab([_m("office", kind="email")] if "mail" in t else [])
+        # an acknowledgment or an unrelated reply never runs the previous module again (live 02/12: 27 of the 29
+        # follow-up errors, « ok » → the weather again)
+        for t in rng.sample(FU_UNRELATED, 2):
+            yield "fu11", "fr", t, h, _lab()
     for _sing, plur, _art, key, _en in rng.sample(KINDS, 6):
         a, lm = rng.choice(LANDMARKS)
         h = _history("find_places", {"query": key, "near": lm}, f"{plur} près {_de(a, lm)}")
@@ -886,6 +895,20 @@ def followups(rng):
         if n != "Michelin":
             m = _m("find_company", name=n)
             yield "fu10", "fr", f"et {n} ?", h, _lab([m], native=m)
+    for tool, args, ask in (("find_company", {"name": "Michelin"}, "qui dirige Michelin ?"),
+                            ("convert_currency", {"from": "USD", "to": "EUR", "amount": 100}, "100 dollars en euros"),
+                            ("clock", {"cities": ["Tokyo"], "mode": "time"}, "quelle heure est-il à Tokyo"),
+                            ("find_places", {"query": "tour Eiffel"}, "où est la tour Eiffel ?")):  # fmt: skip
+        h = _history(tool, args, ask)
+        for t in rng.sample(FU_UNRELATED, 3):
+            yield "fu11", "fr", t, h, _lab()
+        for t in ("thanks!", "got it"):
+            yield "fue11", "en", t, h, _lab()
+
+
+FU_UNRELATED = ["super, merci !", "d'accord", "parfait", "c'est noté", "la réunion est reportée à jeudi",
+                "le café était froid ce matin", "j'ai fini mon rapport", "on en reparle demain",
+                "mon chef est en congé cette semaine"]  # fmt: skip
 
 
 # ---------------------------------------------------------------- open data (catalogue family "opendata")
@@ -1428,7 +1451,11 @@ AB_NEG = [("abn1", "fr", "qui est le fondateur de Doctolib ?"), ("abn1", "fr", "
           ("abn4", "fr", "qui a réalisé le film Bird ?"), ("abn5", "fr", "que peux-tu faire pour moi ?"),
           ("abne1", "en", "who founded Airbnb?"), ("abne1", "en", "who made the Eiffel Tower?"),
           ("abne2", "en", "who made you so angry?"), ("abne3", "en", "draft an email to Arthur Dubrou"),
-          ("abne4", "en", "what can you do?")]  # fmt: skip
+          ("abne4", "en", "what can you do?"),
+          # something done to the assistant, not who made it (live 02/12: « who made you cry? » → about_bird)
+          ("abne5", "en", "who made you laugh today?"), ("abne5", "en", "who made you do that?"),
+          ("abne5", "en", "who made you think of it?"), ("abn6", "fr", "qui t'a fait peur ?"),
+          ("abn6", "fr", "qui t'a mis de bonne humeur ?"), ("abn6", "fr", "qui t'a fait rire ?")]  # fmt: skip
 
 
 def about(rng):
@@ -1445,9 +1472,11 @@ BR_NEG = [  # (template id, text): a brief to write, a debrief, a brief on a top
     ("brn1", "prépare le briefing du matin pour mon équipe"), ("brn1", "template de brief design"),
     ("brn2", "débrief de la réunion d'hier"), ("brn2", "fais-moi un brief sur le dossier Dupont"),
     ("brn3", "quelles sont les actualités du jour ?"), ("brn3", "revue de presse du matin"),
+    ("brn3", "les infos du jour ?"), ("brn3", "quels sont les gros titres ce matin ?"),
     ("brn4", "c'est quoi un brief en publicité ?"), ("brn4", "en bref, que dit ce texte ?"),
     ("brne1", "write a creative brief for the agency"), ("brne1", "brief me on the Q3 report"),
     ("brne2", "brief history of the Roman Empire"), ("brne2", "what is a legal brief?"),
+    ("brne3", "what's in the news this morning?"), ("brne3", "today's headlines please"),
 ]  # fmt: skip
 
 
@@ -1477,7 +1506,8 @@ def briefs(rng):
         m = _m("get_brief", day="today", place=p)
         yield "bre5", "en", f"my morning brief in {p}", None, _lab([m], native=m)
     for tid, t in BR_NEG:
-        yield tid, "en" if tid.startswith("brne") else "fr", t, None, _lab([], web=False)
+        # the day's news is a news search (brief_intents.NEWS), never the brief: the web is needed
+        yield tid, "en" if tid.startswith("brne") else "fr", t, None, _lab([], web=tid in ("brn3", "brne3"))
 
 
 # ---------------------------------------------------------------- two modules in one ask (family "multi")

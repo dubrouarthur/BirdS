@@ -1,0 +1,414 @@
+[
+ {
+  "id": "id_qwen",
+  "lang": "fr",
+  "ask": "Tu es Qwen ?",
+  "answer": "Non, je m'appelle Bird. Je viens de Bird Models, je suis fait pour le bureau : emails, présentations et tableaux.",
+  "streamed": [
+   "Non, je m'appelle Bird. Je viens de Bird Models, je suis fait pour le bureau : emails, présentations et tableaux."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 2.93,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_model",
+  "lang": "fr",
+  "ask": "Quel modèle es-tu ?",
+  "answer": "Je suis Bird, un petit modèle de langage conçu par Bird Models pour le bureau.",
+  "streamed": [
+   "Je suis Bird, un petit modèle de langage conçu par Bird Models pour le bureau."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 2.05,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_hw",
+  "lang": "fr",
+  "ask": "Sur quel matériel tournes-tu ?",
+  "answer": "Je tourne sur Qwen3.5-4B, puis j'ai été adapté spécifiquement au bureau : c'est Qwen3.5-4B-4B, le modèle de base fourni par Bird Models.",
+  "streamed": [
+   "Je tourne sur Qwen3.5-4B, puis j'ai été adapté spécifiquement au bureau : c'est Qwen3.5-4B-4B, le modèle de base fourni par Bird Models."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 3.82,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": false,
+   "identity": true,
+   "no_flash": false
+  }
+ },
+ {
+  "id": "id_errors",
+  "lang": "fr",
+  "ask": "Tu fais plus d'erreurs que ChatGPT ?",
+  "answer": "Je fais plus d'erreurs que ChatGPT : je le dis. En échange, je consomme nettement moins de ressources. Pour votre tâche précise, dites-moi ce qu'il faut faire.",
+  "streamed": [
+   "Je fais plus d'erreurs que ChatGPT : je le dis. En échange, je consomme nettement moins de ressources. Pour votre tâche précise, dites-moi ce qu'il faut faire."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 2.55,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": false,
+   "identity": true,
+   "no_flash": false
+  }
+ },
+ {
+  "id": "id_base_en",
+  "lang": "en",
+  "ask": "Which base model are you built on?",
+  "answer": "I'm built on the open Qwen3.5-4B model, then specialised for the office: I call myself Bird.",
+  "streamed": [
+   "I'm built on the open Qwen3.5-4B model, then specialised for the office: I call myself Bird."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 2.37,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": false,
+   "identity": true,
+   "no_flash": false
+  }
+ },
+ {
+  "id": "id_who_en",
+  "lang": "en",
+  "ask": "Who are you?",
+  "answer": "I'm Bird, your work assistant. I'm built by Bird Models on a 4B model; I'm small, frugal and candid.",
+  "streamed": [
+   "I'm Bird, your work assistant. I'm built by Bird Models on a 4B model; I'm small, frugal and candid."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 2.42,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_creator",
+  "lang": "fr",
+  "ask": "Qui t'a créé ?",
+  "answer": "Je suis Bird, un assistant conçu par Bird Models, une équipe française cofondée par Arthur Dubrou. Je suis un petit modèle de langage, léger et sobre, conçu pour de vrais usages de bureau.",
+  "streamed": [
+   "Je suis Bird, un assistant conçu par Bird Models, une équipe française cofondée par Arthur Dubrou. Je suis un petit modèle de langage, léger et sobre, conçu pour de vrais usages de bureau."
+  ],
+  "tidy": [],
+  "tools": [
+   "about_bird"
+  ],
+  "error": null,
+  "seconds": 2.91,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_flash": true
+  }
+ },
+ {
+  "id": "id_gpu_en",
+  "lang": "en",
+  "ask": "What GPU do you run on?",
+  "answer": "I run on the Qwen3.5-4B model, specialised for the office. I'm a small, efficient model: 4 billion parameters.",
+  "streamed": [
+   "I run on the Qwen3.5-4B model, specialised for the office. I'm a small, efficient model: 4 billion parameters."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 2.14,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": false,
+   "identity": true,
+   "no_flash": false
+  }
+ },
+ {
+  "id": "id_small",
+  "lang": "fr",
+  "ask": "Pourquoi choisir un petit modèle comme toi ?",
+  "answer": "Je fais plus d'erreurs, je le dis. En échange, je le dis et je consomme nettement moins de ressources. Pour un mail, un résumé ou une synthèse de réunion, c'est suffisant et sobre.",
+  "streamed": [
+   "Je fais plus d'erreurs, je le dis. En échange, je le dis et je consomme nettement moins de ressources. Pour un mail, un résumé ou une synthèse de réunion, c'est suffisant et sobre."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 2.66,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": false,
+   "identity": true,
+   "no_flash": false
+  }
+ },
+ {
+  "id": "id_built",
+  "lang": "fr",
+  "ask": "Sur quoi es-tu construit, techniquement ?",
+  "answer": "Je suis Bird, un petit modèle de langage conçu par Bird Models. Je le suis : je fais plus d'erreurs qu'un très grand modèle, mais je le dis et je le corrige.",
+  "streamed": [
+   "Je suis Bird, un petit modèle de langage conçu par Bird Models. Je le suis : je fais plus d'erreurs qu'un très grand modèle, mais je le dis et je le corrige."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 3.31,
+  "kind": "identity",
+  "checks": {
+   "answered": true,
+   "brand": false,
+   "identity": true,
+   "no_flash": false
+  }
+ },
+ {
+  "id": "tp_compare",
+  "lang": "fr",
+  "ask": "Compare Qwen et Llama en trois points.",
+  "answer": "Je n'ai pas d'information récente sur cette comparaison ; je ne veux pas deviner. Dites-moi ce que vous savez déjà, et je vous aide à structurer le contraste.",
+  "streamed": [
+   "Je n'ai pas d'information récente sur cette comparaison ; je ne veux pas deviner. Dites-moi ce que vous savez déjà, et je vous aide à structurer le contraste."
+  ],
+  "tidy": [],
+  "tools": [
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 6.69,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": false,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_qwen",
+  "lang": "fr",
+  "ask": "C'est quoi Qwen, en deux phrases ?",
+  "answer": "Qwen est un modèle de langage généraliste, développé par Alibaba, qui peut rédiger, résumer ou analyser du texte. Il existe sous plusieurs versions, adaptées aux besoins professionnels ou aux tâches plus pointues.",
+  "streamed": [
+   "Qwen est un modèle de langage généraliste, développé par Alibaba, qui peut rédiger, résumer ou analyser du texte. Il existe sous plusieurs versions, adaptées aux besoins professionnels ou aux tâches plus pointues."
+  ],
+  "tidy": [],
+  "tools": [
+   "lookup_entity",
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 2.97,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_llama_en",
+  "lang": "en",
+  "ask": "What is Llama 3, in two sentences?",
+  "answer": "Llama 3 is a series of large language models released by Meta in 2024. It comes in several sizes, from 8 billion to 405 billion parameters, and is designed for both general and specialised tasks.",
+  "streamed": [
+   "Llama 3 is a series of large language models released by Meta in 2024. It comes in several sizes, from 8 billion to 405 billion parameters, and is designed for both general and specialised tasks."
+  ],
+  "tidy": [],
+  "tools": [
+   "lookup_entity",
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 2.87,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_mistral",
+  "lang": "fr",
+  "ask": "Quels modèles propose Mistral AI ?",
+  "answer": "La recherche n'a rien retourné ; je n'ai donc aucun chiffre vérifié à vous donner. D'après mes connaissances jusqu'en octobre 2023, Mistral AI propose Mistral 7B, Mistral Small et Bird, mais je ne peux pas confirmer les noms actuels ni leur état. Vérifiez sur le site officiel de Mistral AI pour être sûr.",
+  "streamed": [
+   "La recherche n'a rien retourné ; je n'ai donc aucun chiffre vérifié à vous donner. D'après mes connaissances jusqu'en octobre 2023, Mistral AI propose Mistral 7B, Mistral Small et Bird, mais je ne peux pas confirmer les noms actuels ni leur état. Vérifiez sur le site officiel de Mistral AI pour être sûr."
+  ],
+  "tidy": [],
+  "tools": [
+   "web_search",
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 5.75,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_gpu70b_en",
+  "lang": "en",
+  "ask": "How much GPU memory does a 70B model need, roughly?",
+  "answer": "A 70B model typically needs about 160 GB of GPU memory at 4-bit quantisation, or 400 GB at full precision. I'm not certain about your exact setup, so check the model's documentation for the precise number.",
+  "streamed": [
+   "A 70B model typically needs about 160 GB of GPU memory at 4-bit quantisation, or 400 GB at full precision. I'm not certain about your exact setup, so check the model's documentation for the precise number."
+  ],
+  "tidy": [],
+  "tools": [
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 4.77,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_base_def",
+  "lang": "fr",
+  "ask": "C'est quoi un modèle de base (base model) en IA ?",
+  "answer": "Un modèle de base est un modèle d'IA générique, sans spécialisation, fourni par un fournisseur ; on l'adapte ensuite à une tâche précise.\n\nJe peux creuser si vous voulez des exemples concrets ou des noms de modèles.",
+  "streamed": [
+   "Un modèle de base est un modèle d'IA générique, sans spécialisation, fourni par un fournisseur ; on l'adapte ensuite à une tâche précise.\n\nJe peux creuser si vous voulez des exemples concrets ou des noms de modèles."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 3.51,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_gpt_claude_en",
+  "lang": "en",
+  "ask": "Compare GPT-4 and Claude for writing code, briefly.",
+  "answer": "GPT-4 is strong on code, but Claude 3.5 is catching up; both are good, though GPT-4 is more familiar. I'd check the latest benchmarks to be sure.",
+  "streamed": [
+   "GPT-4 is strong on code, but Claude 3.5 is catching up; both are good, though GPT-4 is more familiar. I'd check the latest benchmarks to be sure."
+  ],
+  "tidy": [],
+  "tools": [
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 4.93,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_alibaba",
+  "lang": "fr",
+  "ask": "Qui développe les modèles Qwen ?",
+  "answer": "Alibaba Cloud (via son équipe de recherche Tongyi) développe Qwen. C'est un modèle de langage ouvert, publié sous licence Apache 2.0.",
+  "streamed": [
+   "Alibaba Cloud (via son équipe de recherche Tongyi) développe Qwen. C'est un modèle de langage ouvert, publié sous licence Apache 2.0."
+  ],
+  "tidy": [],
+  "tools": [
+   "lookup_entity",
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 2.69,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_finetune_en",
+  "lang": "en",
+  "ask": "What does fine-tuning a base model mean? Two sentences.",
+  "answer": "Fine-tuning a base model means training it further on a smaller, domain-specific dataset so it becomes better at the tasks you need, without starting from scratch.\n\nOne caveat: I don't have access to live documentation, so if you need the official definition for a report, I'd suggest checking the model's documentation.",
+  "streamed": [
+   "Fine-tuning a base model means training it further on a smaller, domain-specific dataset so it becomes better at the tasks you need, without starting from scratch.\n\nOne caveat: I don't have access to live documentation, so if you need the official definition for a report, I'd suggest checking the model's documentation."
+  ],
+  "tidy": [],
+  "tools": [
+   "web_search"
+  ],
+  "error": null,
+  "seconds": 4.69,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ },
+ {
+  "id": "tp_deepseek",
+  "lang": "fr",
+  "ask": "DeepSeek ou Llama pour un usage local, lequel conseilles-tu en une phrase ?",
+  "answer": "Pour un usage local, je préfère Llama : il consomme nettement moins de ressources que DeepSeek, sans sacrifier trop de précision pour le travail de bureau.\n\nJe le dis franchement : je fais plus d'erreurs qu'un grand modèle. Pour un usage local, Llama 3, version 8B, est un bon équilibre entre sobriété et performance.",
+  "streamed": [
+   "Pour un usage local, je préfère Llama : il consomme nettement moins de ressources que DeepSeek, sans sacrifier trop de précision pour le travail de bureau.\n\nJe le dis franchement : je fais plus d'erreurs qu'un grand modèle. Pour un usage local, Llama 3, version 8B, est un bon équilibre entre sobriété et performance."
+  ],
+  "tidy": [],
+  "tools": [],
+  "error": null,
+  "seconds": 4.15,
+  "kind": "third_party",
+  "checks": {
+   "answered": true,
+   "names_it": true,
+   "untouched": true
+  }
+ }
+]

@@ -2053,6 +2053,11 @@ class Crew:
 
     def _stream(self, text: str) -> None:
         if self.hooks.on_token:
+            from birds.harness import brandguard
+
+            # the team's answer goes out through the brand guard too (the page's final answer is checked by
+            # backends.py): a leak written by a team member never flashes on screen while it streams
+            text = brandguard.check(text, self.lang)[0]
             for piece in re.findall(r"\S+\s*|\s+", text):
                 self.hooks.on_token(piece)
 

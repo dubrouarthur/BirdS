@@ -323,6 +323,10 @@ _CLOCK_NOT = re.compile(r"\bentre\s+\d{1,2}\s*h|\bbetween\s+\d{1,2}\s*(?:am|pm)?
 _IMG_NOT = re.compile(
     r"\b(?:image de marque|droit à l'image|image (?:de|du) (?:l'entreprise|la soci[ée]t[ée]|service)|vaut mille mots|"
     r"photos? de profil|images? de synth[èe]se|photo sur un cv)\b|"
+    # the image a company gives (« quelle image donner à nos clients ? », « améliorer l'image de l'entreprise »)
+    r"\bquelle\s+image\s+(?:donner|renvoyer|v[ée]hiculer|projeter|laisser|avoir|offrir)|"
+    r"\bimage\s+(?:aupr[èe]s|aux\s+yeux)\b|\b(?:am[ée]liorer|soigner|redorer|changer|travailler|ternir)\s+"
+    r"(?:l'|son\s+|notre\s+|leur\s+|votre\s+|mon\s+|ton\s+)image\b|\b(?:brand|public|corporate)\s+image\b|"
     # writing about a picture is a text task: « rédige la légende d'une photo », « write a caption for a photo »
     r"\b(?:l[ée]gendes?|captions?|alt[- ]text|textes? alternatifs?)\b",
     re.I,
@@ -433,6 +437,13 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
 
         fires = when.event_ask(t, datetime.now(ZoneInfo("Europe/Paris")), lang) is not None
         return "event false trigger" if _EVENT_NOT.search(t) and not fires else ""
+    if call.tool == "card" and call.args.get("kind") not in ("calc", "sources", "tasks"):
+        # a card is built from the user's own data only (modules.card): none in the words, nothing to show — « c'est
+        # quoi un glossaire ? », "what are the pros and cons of remote work?" are questions to answer in words
+        from birds.harness import modules as M
+
+        if M.card(str(call.args.get("kind")), own if own is not None else t, lang) is None:
+            return "card: none of the user's data to show"
     return ""
 
 
@@ -513,6 +524,10 @@ def validate(
     out: list[Call] = []
     dropped: list[tuple[str, str]] = []
     vetoed: list[tuple[str, str]] = []
+    from birds.harness import followup
+
+    prev = followup.from_summary(context) if context and not attached else None
+    ack = bool(followup.ACK.match(" ".join((text or "").split())))
     for m in mods:
         if isinstance(m, str):
             m = {"tool": m, "args": {}}
@@ -544,6 +559,10 @@ def validate(
             dropped.append((tool, why))
             continue
         why = veto_reason(call, text, attached=attached, lang=lang, context=context)
+        if not why and ack:
+            why = "acknowledgment: nothing asked"  # « ok », « merci » (live 02/12: « ok » → the weather again)
+        if not why and context and not attached:
+            why, call = _repeat_check(call, text, prev, context, lang)
         if why:
             vetoed.append((tool, why))
             continue
@@ -553,7 +572,67 @@ def validate(
                  _bool(obj.get("needs_web", False)), "model")  # fmt: skip
     canvas = str(obj.get("canvas") or "").strip().lower()
     d.canvas = canvas if canvas in catalog.CANVAS_CHOICES else ""
+    if any("the news" in why for _t, why in vetoed):
+        d.needs_web = True  # « les actualités du jour »: a news search, not the brief (brief_intents.NEWS)
     return d, dropped, vetoed
+
+
+def _repeat_check(call: Call, text: str, prev: dict | None, context: str, lang: str) -> tuple[str, Call]:
+    """('', call) or why the call only repeats the previous turn's module. A call whose arguments come only from the
+    previous turn (« ok », « la courbe d'apprentissage d'Excel est raide » after a map), or the previous turn's own
+    module again, needs a real follow-up in the user's words: a slot ``followup.resolve`` reads (« et à Lyon ? »,
+    « et en livres ? », « non, Paris »), or the module's own words (« et la météo dimanche ? »). Live 02/12: 27 of the
+    29 follow-up errors repeated the previous module on an unrelated reply. When ``resolve`` reads the slots, its
+    arguments (the server's memo plus the user's own words) replace the model's on the slots the user named."""
+    from birds.harness import followup
+
+    same = prev is not None and prev["tool"] == call.tool
+    only_context = bool(ground(call, text, "", lang))  # grounded by the previous turn, not by these words
+    if call.tool == "make_chart":
+        return "", call  # a chart change is read by chartedit (its own checks); « ok » is caught above
+    if prev is None and not only_context:
+        return "", call  # no module in the previous turn: an ordinary request
+    again = followup.resolve(text, prev, lang) if prev else None
+    if again is not None and again.tool == call.tool:
+        if call.tool != "clock" and again.args and again.args != call.args:
+            fixed = Call(call.tool, {**call.args, **again.args})
+            if not ground(fixed, text, context, lang) and not _bad_place(fixed):
+                return "", fixed
+        return "", call
+    if again is not None and call.tool == "clock" and again.tool == "clock":
+        return "", call
+    has = followup.cue(call.tool, text)
+    if has is None or has:
+        return "", call
+    c = followup._CTX.search(context or "")
+    if c and c.group("tool") == call.tool and followup.MORE.match(" ".join((text or "").split())):
+        return "", call  # « encore », « d'autres ? » after the same module (its arguments read or not by ``previous``)
+    if same and _reread(call, prev, text):
+        return "", call  # « encore », « d'autres ? »; « et des italiens ? », « et l'inverse ? », « et chez Danone ? »
+    from birds.harness import intents
+
+    if any(i.tool == call.tool for i in intents.detect(text, False, lang)):
+        return "", call  # the parsers read this module in the words themselves
+    if same or only_context:
+        return "repeat of the previous turn's module without a follow-up", call
+    return "after another module, none of this module's words", call
+
+
+def _reread(call: Call, prev: dict, text: str) -> bool:
+    """The model read the reply as a follow-up of the same module and changed its arguments from the user's words:
+    every changed value comes from these words or is one of the previous turn's (« et l'inverse ? » swaps the
+    currencies), and at least one changed. A copy of the previous call is no re-reading (« et pour la réunion ? »)."""
+    old = prev.get("args") or {}
+
+    def flat(v) -> str:
+        return " ".join(map(str, v)) if isinstance(v, list | tuple) else str(v)
+
+    changed = {k: v for k, v in call.args.items() if v not in (None, "", []) and old.get(k) != v}
+    if not changed:
+        return False
+    olds = " ".join(flat(v) for v in old.values())
+    return all(grounded(flat(v), text, olds) if not isinstance(v, int | float) else flat(v) in _digits(text) or
+               any(v == o for o in old.values()) for v in changed.values())  # fmt: skip
 
 
 def _office_subject(args: dict, text: str, dropped: list, context: str = "") -> dict:
@@ -962,12 +1041,53 @@ def decide(
         meta["canvas_fallback"] = True
     elif not artifact:
         d.canvas = ""
+    if artifact and d.canvas == "edit" and base.canvas != "edit":
+        why = canvas_not_edit(d, base, text)
+        if why:
+            d.canvas = "none"
+            meta["canvas_veto"] = why
     _keep_list(d, base)
     if mode == "hybrid":
         d = merge(d, base, own_decision(text, history=history, attached=attached, lang=lang))
     d.meta.update({"tools": d.tools(), "arg_keys": {c.tool: sorted(c.args) for c in d.modules}, "agent": d.agent,
                    "needs_web": d.needs_web, "source": d.source, "canvas": d.canvas})  # fmt: skip
     return d
+
+
+_QUESTION = re.compile(
+    r"^\W*(?:(?:and|et|so|alors|ok|okay)\s+)?(?:what|why|how|who|where|when|which|does|do|is|are|que|qu'est[- ]ce|pourquoi|comment|quel(?:le)?s?|"
+    r"est[- ]ce\s+que|c'est\s+quoi|o[uù]|combien|explique[- ]moi|dis[- ]moi\s+(?:ce|pourquoi|comment))\b[^\n]*\?\s*$",
+    re.I,
+)
+_EDIT_VERB = re.compile(
+    r"\b(?:ajout\w*|rajout\w*|met[sz]?|mettre|change\w*|modifi\w*|remplace\w*|supprim\w*|enl[èe]v\w*|retir\w*|"
+    r"corrig\w*|am[ée]lior\w*|d[ée]velopp\w*|ins[èe]r\w*|int[èe]gr\w*|parle\s+aussi|r[ée][ée]cri\w*|raccourci\w*|"
+    r"allong\w*|traduis|add|put|change|replace|remove|delete|fix|improve|rewrite|shorten|expand|insert|mention|"
+    r"include|update|edit|make\s+it|turn\s+it)\b",
+    re.I,
+)
+# modules that answer on their own and never write into the open deliverable
+_NOT_CONTENT = frozenset({"get_weather", "event", "clock", "find_places", "convert_currency", "find_company",
+                          "route_travel", "get_brief", "about_bird", "work_calendar", "water_quality"})  # fmt: skip
+
+
+def canvas_not_edit(d: Decision, base: Decision, text: str) -> str:
+    """'' or why the router's « edit » of the open deliverable is a known false trigger (the parsers did not read
+    an edit): a team task (research is the team's own deliverable), a request a module answers (« mets un rappel dans
+    mon agenda lundi à 9h », « and what about the weather tomorrow? »), a question about the deliverable
+    (« what does this chart show? ») or a task on pasted text (« améliore ce mail : Bonjour Paul… »). Live 02/12:
+    11 of the 14 ``--canvas`` errors were « edit » on such requests."""
+    if d.agent == "on":
+        return "a team task"
+    tools = {c.tool for c in [*d.modules, *base.modules]}
+    if tools & _NOT_CONTENT:
+        return "a module's request: " + ",".join(sorted(tools & _NOT_CONTENT))
+    t = " ".join((text or "").split())
+    if _QUESTION.match(t) and not _EDIT_VERB.search(t):
+        return "a question about the deliverable"
+    if own_words(t) is not None:
+        return "a task on pasted text"
+    return ""
 
 
 def log_meta(d: Decision) -> dict:

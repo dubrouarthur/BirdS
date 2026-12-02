@@ -92,6 +92,8 @@ ABOUT_NO = [
     "qui t'a fait mal ?",
     "who made you a sandwich?",
     "who made you aware of this?",
+    "who made you smile?",
+    "qui t'a fait peur ?",
     # « qui a réalisé Bird ? »: the film's director (Clint Eastwood)
     "qui a réalisé Bird ?",
     # creative writing about Bird or its maker: the user's text, never the card

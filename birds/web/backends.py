@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urlsplit
 
-from birds.harness import guard
+from birds.harness import brandguard, guard
 from birds.harness.llm import Cancelled, accepts  # Cancelled: the client went away or pressed stop
 from birds.web.tidy import code_checks, tidy
 
@@ -3524,6 +3524,7 @@ class HarnessBackend:
                 answer_text = run.answer = canvas_turn.without_claim(answer_text, out, name)
             tidied = tidy(str(run.answer), run.stop_reason)
             content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text), run.lang or out, request_words))
+            content, brand_hits = brandguard.check(content, run.lang or out, request_words)  # crew, canvas too
             # the citations the harness stands behind (birds/web/citations.py): a reference list the model wrote
             # itself goes (the sources panel is the list); each mark is checked against its page (a search result's
             # position becomes the number of the page read from it, or its snippet becomes a source); an unmarked
@@ -3575,6 +3576,9 @@ class HarnessBackend:
             content, script_hit = answer_checks.fix_foreign_script(content, run.lang, request_words, draft)
             if script_hit:  # counted in the live evals (the answer event's « tidy » repairs)
                 tidied.repairs.append("foreign_script")
+            # the brand guard (birds/harness/brandguard.py), here and in the Agent's own answers and streams
+            brand_hits = sorted(set(brand_hits) | set(getattr(run, "brand", None) or []))
+            tidied.repairs.extend(f"brand_guard:{k}" for k in brand_hits)
             if data_prep is not None:
                 widgets = [data_prep.card, *widgets]  # data analysis hook: the data card first
             ctx.emit(

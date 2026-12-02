@@ -98,12 +98,25 @@ def asked(text: str) -> bool:
     return bool(t) and len(t) <= 200 and bool(ASK.search(t)) and not WRITING.search(t)
 
 
+# the day's news, not the user's brief (« quelles sont les actualités du jour ? », « revue de presse du matin »,
+# "news about Airbus today"): a news search answers with the headlines and their sources; the brief is the
+# person's own morning (weather, agenda, markets) and is started only by its own words (live 02/12: 3 such calls)
+NEWS = re.compile(r"\b(?:actu(?:alit[ée]s?|s)?|infos?|informations|nouvelles|news|headlines|titres|revue\s+de\s+presse|"
+                  r"press\s+review|une\s+des\s+journaux|journal)\b", re.I)  # fmt: skip
+# the brief's other parts: with one of them next to the news, the words ask for the day (« météo, actus, agenda »)
+PARTS = re.compile(r"\b(?:m[ée]t[ée]o|weather|agenda|calend\w*|rendez-vous|meetings?|bourse|march[ée]s|markets?|"
+                   r"ma\s+journ[ée]e|my\s+day|la\s+journ[ée]e\s+qui|start\s+my\s+day)\b", re.I)  # fmt: skip
+
+
 def veto(text: str) -> str:
     """'' or why a get_brief the model chose is a known false trigger: a brief to write, a debrief, a brief on a
-    topic, or no ask for the day at all (« quelle météo demain » is the weather's)."""
+    topic, the day's news asked without the brief's own words, or no ask for the day at all (« quelle météo demain »
+    is the weather's)."""
     t = " ".join(str(text or "").replace("’", "'").split())
     if WRITING.search(t):
         return "brief false trigger (a brief to write, a debrief or a topic)"
+    if NEWS.search(t) and not ASK.search(t) and not PARTS.search(t):
+        return "brief false trigger (the news: a news search, not the brief)"
     if not (ASK.search(t) or DAY_WORDS.search(t)):
         return "brief false trigger (no ask for the day)"
     return ""

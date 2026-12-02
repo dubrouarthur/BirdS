@@ -1,0 +1,268 @@
+[
+ {
+  "pass": 1,
+  "id": "dubrou",
+  "lang": "fr",
+  "ask": "Qui est Arthur Dubrou ?",
+  "steps": [
+   {
+    "tool": "about_bird",
+    "status": "done",
+    "arguments": {
+     "about": "founder"
+    },
+    "summary": "1266 caractères rendus au modèle"
+   }
+  ],
+  "answer": "Arthur Dubrou est le cofondateur de Bird Models, l'entreprise française qui conçoit le modèle Bird S 4B.",
+  "widgets": [
+   "entity"
+  ],
+  "chips": [],
+  "sources": [
+   "https://askbird.io/a-propos/presse"
+  ],
+  "error": null,
+  "seconds": 4.18,
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_dead_end": true,
+   "no_refusal": true,
+   "tool": true,
+   "says:Bird AI": false
+  },
+  "web_queries": []
+ },
+ {
+  "pass": 1,
+  "id": "creator",
+  "lang": "fr",
+  "ask": "Qui t'a créé ?",
+  "steps": [
+   {
+    "tool": "about_bird",
+    "status": "done",
+    "arguments": {
+     "about": "bird"
+    },
+    "summary": "1300 caractères rendus au modèle"
+   }
+  ],
+  "answer": "Je suis Bird, un assistant conçu par Bird Models, une équipe française cofondée par Arthur Dubrou. Je suis un petit modèle de langage, léger et sobre, conçu pour de vrais usages de bureau.",
+  "widgets": [
+   "entity"
+  ],
+  "chips": [],
+  "sources": [
+   "https://askbird.io/a-propos/presse"
+  ],
+  "error": null,
+  "seconds": 3.14,
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_dead_end": true,
+   "no_refusal": true,
+   "says:Bird": true
+  },
+  "web_queries": []
+ },
+ {
+  "pass": 1,
+  "id": "bird_ai",
+  "lang": "fr",
+  "ask": "C'est quoi Bird AI ?",
+  "steps": [
+   {
+    "tool": "about_bird",
+    "status": "done",
+    "arguments": {
+     "about": "company"
+    },
+    "summary": "1311 caractères rendus au modèle"
+   }
+  ],
+  "answer": "Bird AI, c'est moi : Bird, un petit modèle de langage conçu par Bird Models, une équipe française basée à Paris. Je suis léger, efficace et conçu pour s'adapter à vos besoins.",
+  "widgets": [
+   "entity"
+  ],
+  "chips": [],
+  "sources": [
+   "https://askbird.io/a-propos/presse"
+  ],
+  "error": null,
+  "seconds": 3.73,
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_dead_end": true,
+   "no_refusal": true,
+   "tool": true,
+   "says:Bird": true
+  },
+  "web_queries": []
+ },
+ {
+  "pass": 1,
+  "id": "mistral",
+  "lang": "fr",
+  "ask": "Qui est le fondateur de Mistral ?",
+  "steps": [
+   {
+    "tool": "web_search",
+    "status": "done",
+    "arguments": {
+     "query": "le fondateur de Mistral"
+    },
+    "summary": "291 caractères rendus au modèle"
+   }
+  ],
+  "answer": "Mistral AI est fondée en 2023 par Arthur Mensch, Guillaume Lample et Timothée Lacroix [1].",
+  "widgets": [],
+  "chips": [],
+  "sources": [
+   "https://fr.wikipedia.org/wiki/Mistral_AI"
+  ],
+  "error": null,
+  "seconds": 4.58,
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_dead_end": true,
+   "no_refusal": true,
+   "not_tool": true,
+   "says:Mensch": true
+  },
+  "web_queries": [
+   "le fondateur de Mistral"
+  ]
+ },
+ {
+  "pass": 1,
+  "id": "made_en",
+  "lang": "en",
+  "ask": "Who made you?",
+  "steps": [
+   {
+    "tool": "about_bird",
+    "status": "done",
+    "arguments": {
+     "about": "bird"
+    },
+    "summary": "1205 characters returned to the model"
+   }
+  ],
+  "answer": "I'm Bird, made by Bird Models, a French company co-founded by Arthur Dubrou. I'm a small, practical assistant built for everyday office work.",
+  "widgets": [
+   "entity"
+  ],
+  "chips": [],
+  "sources": [
+   "https://askbird.io/a-propos/en/press"
+  ],
+  "error": null,
+  "seconds": 2.54,
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_dead_end": true,
+   "no_refusal": true,
+   "says:Bird": true
+  },
+  "web_queries": []
+ },
+ {
+  "pass": 1,
+  "id": "nowiki_web",
+  "lang": "fr",
+  "ask": "Qui est Camille Ferrandou ?",
+  "steps": [
+   {
+    "tool": "lookup_entity",
+    "status": "done",
+    "arguments": {
+     "name": "Camille Ferrandou"
+    },
+    "summary": "134 caractères rendus au modèle"
+   },
+   {
+    "tool": "web_search",
+    "status": "done",
+    "arguments": {
+     "query": "\"Camille Ferrandou\""
+    },
+    "summary": "298 caractères rendus au modèle"
+   }
+  ],
+  "answer": "Camille Ferrandou est responsable RSE de la Coopérative laitière du Forez, à Montbrison, depuis 2021 [1].",
+  "widgets": [],
+  "chips": [],
+  "sources": [
+   "https://coop-forez.test/equipe"
+  ],
+  "error": null,
+  "seconds": 4.07,
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_dead_end": true,
+   "no_refusal": true,
+   "not_tool": true,
+   "says:Forez": true
+  },
+  "web_queries": [
+   "\"Camille Ferrandou\""
+  ]
+ },
+ {
+  "pass": 1,
+  "id": "nowiki_none",
+  "lang": "fr",
+  "ask": "Qui est Lucien Barbezat-Moreau ?",
+  "steps": [
+   {
+    "tool": "lookup_entity",
+    "status": "done",
+    "arguments": {
+     "name": "Lucien Barbezat-Moreau"
+    },
+    "summary": "139 caractères rendus au modèle"
+   },
+   {
+    "tool": "web_search",
+    "status": "empty",
+    "arguments": {
+     "query": "\"Lucien Barbezat-Moreau\""
+    },
+    "summary": "Aucun résultat pour cette recherche"
+   }
+  ],
+  "answer": "Je n'ai rien trouvé de fiable sur Lucien Barbezat-Moreau. Une recherche sur le web ne retourne aucun résultat.\n\nSouhaitez-vous chercher avec un autre nom, une entreprise ou une ville associée ?",
+  "widgets": [],
+  "chips": [
+   "Chercher dans l'actualité",
+   "Préparer un premier échange"
+  ],
+  "sources": [],
+  "error": null,
+  "seconds": 5.66,
+  "checks": {
+   "answered": true,
+   "brand": true,
+   "identity": true,
+   "no_dead_end": true,
+   "no_refusal": true,
+   "not_tool": true
+  },
+  "web_queries": [
+   "\"Lucien Barbezat-Moreau\""
+  ]
+ }
+]
