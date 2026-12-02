@@ -71,6 +71,7 @@ def inline(s: str) -> str:
     s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
     s = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", s)
     s = re.sub(r"`(.+?)`", r"<code>\1</code>", s)
+    s = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", r'<a href="mailto:\g<0>">\g<0></a>', s)  # the press contact, clickable
     # French typography: thin no-break space before ; ! ?, no-break space before : and inside « », in numbers and units
     s = re.sub(r" ([;!?])", "\u202f\\1", s)
     s = re.sub(r" ([:»])", "\u00a0\\1", s)

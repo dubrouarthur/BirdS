@@ -39,13 +39,13 @@ Tableau régénéré par `kit.py` (poids : 1 Ko = 1000 octets, comme la méthode
 <!-- table:start -->
 | Fichier | Dimensions | Poids | Usage |
 |---|---|---|---|
-| `communiques/communique-01-petit-modele-francais-fr.pdf` | A4 | 137 Ko | Texte presse (PDF) |
+| `communiques/communique-01-petit-modele-francais-fr.pdf` | A4 | 140 Ko | Texte presse (PDF) |
 | `communiques/communique-01-petit-modele-francais-fr.md` | texte | 4 Ko | Texte presse (Markdown, à reprendre) |
-| `communiques/release-01-small-french-model-en.pdf` | A4 | 114 Ko | Texte presse (PDF) |
+| `communiques/release-01-small-french-model-en.pdf` | A4 | 116 Ko | Texte presse (PDF) |
 | `communiques/release-01-small-french-model-en.md` | texte | 3 Ko | Texte presse (Markdown, à reprendre) |
-| `fiches/fiche-produit-fr.pdf` | A4 | 120 Ko | Texte presse (PDF) |
+| `fiches/fiche-produit-fr.pdf` | A4 | 129 Ko | Texte presse (PDF) |
 | `fiches/fiche-produit-fr.md` | texte | 4 Ko | Texte presse (Markdown, à reprendre) |
-| `fiches/fact-sheet-en.pdf` | A4 | 108 Ko | Texte presse (PDF) |
+| `fiches/fact-sheet-en.pdf` | A4 | 117 Ko | Texte presse (PDF) |
 | `fiches/fact-sheet-en.md` | texte | 3 Ko | Texte presse (Markdown, à reprendre) |
 | `fiches/messages-cles-faq-fr.pdf` | A4 | 121 Ko | Texte presse (PDF) |
 | `fiches/messages-cles-faq-fr.md` | texte | 3 Ko | Texte presse (Markdown, à reprendre) |
@@ -83,10 +83,10 @@ Tableau régénéré par `kit.py` (poids : 1 Ko = 1000 octets, comme la méthode
 | `site/assets/presse/bird-hero-dark.webp` | 1600 × 900 px | 38 Ko | Page Presse du site |
 | `site/assets/presse/bird-hero-light.webp` | 1600 × 900 px | 38 Ko | Page Presse du site |
 | `site/assets/presse/bird-og-1200x630.png` | 1200 × 630 px | 185 Ko | Page Presse du site |
-| `site/assets/presse/bird-press-kit.zip` | archive | 3623 Ko | Page Presse du site |
-| `site/assets/presse/communique-01-petit-modele-francais-fr.pdf` | A4 | 137 Ko | Page Presse du site |
-| `site/assets/presse/fact-sheet-en.pdf` | A4 | 108 Ko | Page Presse du site |
-| `site/assets/presse/fiche-produit-fr.pdf` | A4 | 120 Ko | Page Presse du site |
+| `site/assets/presse/bird-press-kit.zip` | archive | 3634 Ko | Page Presse du site |
+| `site/assets/presse/communique-01-petit-modele-francais-fr.pdf` | A4 | 140 Ko | Page Presse du site |
+| `site/assets/presse/fact-sheet-en.pdf` | A4 | 117 Ko | Page Presse du site |
+| `site/assets/presse/fiche-produit-fr.pdf` | A4 | 129 Ko | Page Presse du site |
 | `site/assets/presse/key-messages-faq-en.pdf` | A4 | 107 Ko | Page Presse du site |
 | `site/assets/presse/messages-cles-faq-fr.pdf` | A4 | 121 Ko | Page Presse du site |
-| `site/assets/presse/release-01-small-french-model-en.pdf` | A4 | 114 Ko | Page Presse du site |
+| `site/assets/presse/release-01-small-french-model-en.pdf` | A4 | 116 Ko | Page Presse du site |

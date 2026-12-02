@@ -38,4 +38,4 @@ Cofondée par Arthur Dubrou, Bird AI est une équipe française qui conçoit des
 
 ## Contact presse
 
-[À compléter : contact presse (nom, e-mail, téléphone)]
+Arthur Dubrou, cofondateur de Bird AI · dubrou.arthur@gmail.com

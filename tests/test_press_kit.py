@@ -321,3 +321,19 @@ def test_release_one_stays_as_published():
     assert s.index('id="communique-01"') < s.index("<!-- kit:start -->")
     release = re.search(r'<section class="section press-release".*?</section>', s, re.S).group(0)
     assert "Bird, l’IA française qui a choisi de rester petite : un assistant 100&nbsp;fois plus léger" in release
+
+
+def test_press_contact_is_arthur_everywhere():
+    """Owner decision (December 2026): the press contact is Arthur Dubrou, dubrou.arthur@gmail.com, in every release,
+    fact sheet, PDF and on both newsroom pages, visible without config.js."""
+    mail = "dubrou.arthur@gmail.com"
+    docs = _docs()
+    for name in ("communique-01-petit-modele-francais-fr", "release-01-small-french-model-en", "fiche-produit-fr",
+                 "fact-sheet-en"):
+        text = docs.public((PRESS / f"{name}.md").read_text(encoding="utf-8"))
+        assert mail in text and "Arthur Dubrou" in text.split("## ")[-1], name
+    for lang, page in PAGES.items():
+        s = page.read_text(encoding="utf-8")
+        sec = re.search(r'<section class="section contact" id="contact"[^>]*>.*?</section>', s, re.S).group(0)
+        assert "hidden" not in sec.split(">")[0] and f'href="mailto:{mail}?subject=' in sec, lang
+    assert f'href="mailto:{mail}"' in docs.inline(mail)

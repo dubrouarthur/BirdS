@@ -38,4 +38,4 @@ Co-founded by Arthur Dubrou, Bird AI is a French team building small language mo
 
 ## Press contact
 
-[To be completed: press contact (name, email, phone)]
+Arthur Dubrou, co-founder of Bird AI · dubrou.arthur@gmail.com

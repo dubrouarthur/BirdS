@@ -1977,6 +1977,9 @@ main > section:first-child {
 .contact-mail:hover {
   color: var(--accent);
 }
+.contact-who {
+  color: var(--ink-2);
+}
 
 /* ---------- Captures : version claire / sombre ---------- */
 .th-d {

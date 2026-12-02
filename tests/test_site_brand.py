@@ -27,7 +27,10 @@ def test_no_placeholder_address_and_no_contact_link_that_cannot_write(page):
     html = text(page)
     assert "birdmodels.example" not in html and "TODO" not in html
     m = re.search(r'<section class="section contact" id="contact"[^>]*>.*?</section>', html, re.S)
-    assert "data-contact-only hidden" in m.group(0)[:200]
+    if page.name in ("presse.html", "press.html"):  # the newsroom shows the owner's press contact (December 2026)
+        assert 'href="mailto:dubrou.arthur@gmail.com?subject=' in m.group(0) and "hidden" not in m.group(0)[:200]
+    else:
+        assert "data-contact-only hidden" in m.group(0)[:200]
     rest = html[: m.start()] + html[m.end() :]  # outside the (hidden) Contact section
     for a in re.findall(r"<(?:a|li)\b[^>]*>(?:<a [^>]*>)?", rest):
         if "#contact" in a or "data-contact" in a:

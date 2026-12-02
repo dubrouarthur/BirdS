@@ -59,4 +59,4 @@ Bird AI, co-founded by Arthur Dubrou, headquartered in Paris. [To be completed: 
 
 ## Press contact
 
-[To be completed: press contact (name, email, phone)]
+Arthur Dubrou, co-founder of Bird AI · dubrou.arthur@gmail.com

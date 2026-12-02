@@ -59,4 +59,4 @@ Bird AI, cofondée par Arthur Dubrou, siège à Paris. [À compléter : raison s
 
 ## Contact presse
 
-[À compléter : contact presse (nom, e-mail, téléphone)]
+Arthur Dubrou, cofondateur de Bird AI · dubrou.arthur@gmail.com
