@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 from birds.harness import Config, FakeClient
 from birds.harness.llm import EndpointError
-from birds.web import tokens
+from birds.web import assets, tokens
 from birds.web.backends import (
     ChatRequest,
     HarnessBackend,
@@ -764,7 +764,9 @@ def test_static_payload_budget():
     # and the working days between two dates (the calendar card's range, its two month grids: +4.3 kB raw)
     # and the meeting slot as an .ics file with the asked day on the clock card (widgets.js, i18n.js: +3 kB raw)
     # and the official opening card (launch.js, launch-data.js, launch-i18n.js, launch.css: +17 kB raw, 02/12/2026)
-    assert total < 2_027_500, f"static payload is {total} bytes"  # measured 2 024 068 (02/12/2026)
+    # and « Votre empreinte avec Bird » (drop, battery, carte sobriété, empty page) with the small delights (the bird
+    # lands, the receipt's leaf sprouts, the five birds' Easter egg): green*.js/.css, delight.js/.css, +43 kB raw
+    assert total < 2_073_500, f"static payload is {total} bytes"  # measured 2 070 573 with the launch card (02/12/2026)
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
@@ -1020,6 +1022,38 @@ def test_footprint_node_unit_tests():
         env={**os.environ, "CI": "1"},
     )
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-1000:]
+
+
+def test_green_node_unit_tests():
+    """tests/js/green.test.mjs: « Votre empreinte avec Bird », the carte sobriété's SVG, the Easter egg's keys, strings."""
+    if shutil.which("node") is None:
+        pytest.skip("Node not installed")
+    result = subprocess.run(
+        ["node", "--test", str(Path(__file__).parent / "js" / "green.test.mjs")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, "CI": "1"},
+    )
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-1000:]
+
+
+def test_green_modules_load_on_first_need_and_delights_with_the_first_screen(client):
+    html = client.get("/").text
+    preloads = re.findall(r'rel="modulepreload" href="/static/v/[0-9a-f]{12}/([\w.-]+)"', html)
+    # the small delights come with the page; the Empreinte drawing and the card only when the page opens
+    assert "delight.js" in preloads and "green.js" not in preloads
+    assert "delight.css" in assets.sheets() and "green.css" not in assets.sheets()
+    footprint = (STATIC_DIR / "footprint.js").read_text()
+    assert 'import("./green.js")' in footprint and "bird:answer-metered" in footprint
+    ver = assets.version()
+    for name in ("green.js", "green-data.js", "green-i18n.js", "green.css", "delight.js", "delight.css"):
+        r = client.get(f"/static/v/{ver}/{name}")
+        assert r.status_code == 200, name
+    # the card is drawn in the browser: no request, no third-party font or image in its code
+    for name in ("green.js", "green-data.js", "delight.js"):
+        text = (STATIC_DIR / name).read_text()
+        assert not re.search(r"fetch\(|XMLHttpRequest|https?://(?!www\.w3\.org/2000/svg)", text), name
 
 
 # ------------------------------------------------------------------ HarnessBackend (scripted model, no network)

@@ -45,6 +45,7 @@ export const REFERENCES = [
   {
     key: "published",
     wh: 0.24,
+    ml: 0.26, // water per text prompt, same publication (median Gemini Apps prompt)
     method: "published",
     date: "2025-08",
     url: "https://cloud.google.com/blog/products/infrastructure/measuring-the-environmental-impact-of-ai-inference",
@@ -52,6 +53,7 @@ export const REFERENCES = [
   {
     key: "stated",
     wh: 0.34,
+    ml: 0.32, // « about 0.000085 gallons of water », same post (0.32 mL)
     method: "stated",
     date: "2025-06",
     url: "https://blog.samaltman.com/the-gentle-singularity",

@@ -1,0 +1,118 @@
+/* Small delights (delight.js), on classes of their own that delight.js sets on the parts it moves: the bird lands
+   when an answer is metered, the receipt's leaf sprouts, and the five birds' Easter-egg flight. Decorative, one-shot, never under prefers-reduced-motion. */
+
+.dl-leaf {
+  transform-origin: 20% 85%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* the landing: a last glide down, one beat of the wings, then still */
+  .dl-landing .dl-mark {
+    animation: dl-land 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .dl-landing .dl-wing-b {
+    animation: dl-fold-back 0.9s ease-out;
+  }
+  .dl-landing .dl-wing-f {
+    animation: dl-fold-front 0.9s ease-out;
+  }
+  /* the receipt's leaf sprouts, its figures settle in */
+  .dl-fresh .dl-leaf {
+    animation: dl-sprout 0.75s cubic-bezier(0.3, 1.5, 0.5, 1);
+  }
+  .dl-fresh .dl-figs {
+    animation: dl-settle 0.5s 0.1s ease-out both;
+  }
+}
+@keyframes dl-land {
+  0% {
+    transform: translate(-5px, -6px) rotate(-10deg);
+  }
+  55% {
+    transform: translate(0, 1px) rotate(3deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes dl-fold-back {
+  0%,
+  100% {
+    transform: none;
+  }
+  35% {
+    transform: rotate(22deg) scaleY(0.5);
+  }
+}
+@keyframes dl-fold-front {
+  0%,
+  100% {
+    transform: none;
+  }
+  35% {
+    transform: rotate(-20deg) scaleY(0.55);
+  }
+}
+@keyframes dl-sprout {
+  0% {
+    transform: scale(0.35) rotate(-28deg);
+    opacity: 0.2;
+  }
+  60% {
+    transform: scale(1.18) rotate(6deg);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes dl-settle {
+  from {
+    opacity: 0.35;
+    transform: translateX(-3px);
+  }
+}
+
+/* the Easter egg: the five birds cross the page in a V, in their own tints */
+.dl-flock {
+  position: fixed;
+  inset-block-start: 22vh;
+  inset-inline-start: 0;
+  z-index: 60;
+  pointer-events: none;
+  animation: dl-cross 3.2s cubic-bezier(0.45, 0.05, 0.4, 1) both;
+}
+.dl-bird {
+  position: absolute;
+  inset-inline-start: calc(var(--x) * 30px);
+  inset-block-start: calc(var(--y) * 22px);
+  color: var(--rf-tint, var(--accent));
+}
+.dl-bird > svg {
+  inline-size: 28px;
+  block-size: 28px;
+  rotate: 90deg; /* the drawings are seen from below, heading up: they fly to the right */
+}
+.dl-bird .dl-eye {
+  fill: var(--bg);
+}
+.dl-wing {
+  transform-box: fill-box;
+  transform-origin: 50% 45%;
+  animation: rf-beat 0.32s ease-in-out infinite alternate;
+}
+.dl-bird[data-level="colibri"] > svg {
+  rotate: none;
+  scale: -1 1; /* side view, beak to the left: turned to face the way it flies */
+}
+.dl-bird[data-level="chouette"] > svg {
+  rotate: none;
+}
+@keyframes dl-cross {
+  from {
+    transform: translate(-80px, 30px);
+  }
+  to {
+    transform: translate(calc(100vw + 120px), -50px);
+  }
+}
