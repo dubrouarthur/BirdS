@@ -2905,6 +2905,33 @@ details[open] > summary > .chev {
   color: var(--muted);
 }
 
+/* the legal links (privacy, terms) under the message box of the home screen: present in the page's own HTML
+   (Google's OAuth review reads the home page for a privacy link), gone once a conversation has started */
+.dock-legal {
+  margin: 0;
+  padding: 2px 6px 0;
+  font-size: 0.7rem;
+  text-align: center;
+  color: var(--muted);
+}
+.dock-legal a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.15em;
+}
+.dock-legal a:hover {
+  color: var(--ink);
+}
+.dock.has-turns .dock-legal {
+  display: none;
+}
+@media (max-width: 640px) {
+  .dock.is-typing .dock-legal {
+    display: none;
+  }
+}
+
 /* the day's quota without an account (quota.js): a calm card above the message box at the limit; the line that
    counts the last messages stays in view while typing on a narrow screen */
 .quota-card {

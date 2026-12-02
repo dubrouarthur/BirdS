@@ -311,6 +311,8 @@ export const STRINGS = {
     "composer.count.long":
       "Message long : plus de tokens lus, donc plus d'énergie.",
     "composer.caution": "Bird montre ses sources et ses étapes : vérifiez les points importants.",
+    "legal.privacy": "Confidentialité",
+    "legal.terms": "Conditions d’utilisation",
     "composer.caution.short": "Bird cite ses sources : vérifiez l'essentiel.",
     "composer.editing": "Modification du dernier message",
     "composer.editing.cancel": "Annuler",
@@ -1706,6 +1708,8 @@ export const STRINGS = {
     "composer.count": "{chars} characters, about {tokens} tokens",
     "composer.count.long": "Long message: more tokens read, so more energy.",
     "composer.caution": "Bird shows its sources and steps: double-check what matters.",
+    "legal.privacy": "Privacy",
+    "legal.terms": "Terms of use",
     "composer.caution.short": "Bird cites its sources: check what matters.",
     "composer.editing": "Editing the last message",
     "composer.editing.cancel": "Cancel",
