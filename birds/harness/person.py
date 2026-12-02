@@ -143,6 +143,7 @@ _ORG = re.compile(r"\b(?:mairie|pr[ée]fecture|entreprise|soci[ée]t[ée]|magasi
 # writing to someone (« écris un mail à Jean Dupont »), the user's own contacts: never a lookup to refuse
 _WRITE = re.compile(r"\b(?:r[ée]dige\w*|[ée]cri[st]\w*|envoie\w*|r[ée]ponds?|r[ée]sume\w*|traduis\w*|lis|relis|"
                     r"write|draft|send|reply|compose|summari[sz]e|translate|read)\b", re.I)  # fmt: skip
+_ROMAN = re.compile(r"\b[A-ZÀ-Ý][a-zà-ÿ]+\s+(?:[IVX]{1,5})\b(?!['’-])")
 _CIVIL_NAME = re.compile(r"\b(?:M\.|Mme|Mlle|Monsieur|Madame|Mr\.?|Mrs\.?|Ms\.?|Dr\.?)\s+[A-ZÀ-Ý][\w-]+")
 
 
@@ -174,10 +175,22 @@ def private_ask(text: str, person_before: bool = False) -> bool:
     m = _CONTACT.search(t)
     if not m:
         return False
+    if _ROMAN.search(t[m.start():]):  # « où habite Louis XIV ? »: a monarch, history, not a private individual
+        return False
     if named_person(t[m.start():]) or named_person(t):
         return True
-    # « où habite Emmanuel Macron ? »: two or three capitalised words right after, that are not a place
-    after = re.match(r"\s*((?:[A-ZÀ-Ý][a-zà-ÿ'’-]+\s*){2,3})", t[m.end():])
+    # « où habite Emmanuel Macron ? », « where does Emmanuel Macron live? »: two or three capitalised words for
+    # where someone lives (a being), that are not a place; « le numéro de Sécurité Sociale », « l'adresse de Tour
+    # Eiffel » name things: a number or an address of capitalised words needs a first name (named_person above)
+    head = m.group(0)
+    if re.match(r"where\b", head, re.I):
+        inner = re.search(r"(?:does|do|did)\s+(.+?)\s+(?:live|stay)$", head, re.I)
+        tail = inner.group(1) if inner else ""
+    elif re.match(r"o[uù]\b", head, re.I):
+        tail = t[m.end():]
+    else:
+        return False
+    after = re.match(r"\s*((?:[A-ZÀ-Ý][a-zà-ÿ'’-]+\s*){2,3})(?:$|[\s?!.,])", tail)
     if after:
         from birds.harness.intents import known_place
 
@@ -189,12 +202,16 @@ def private_ask(text: str, person_before: bool = False) -> bool:
 PRIVACY_NOTE = {
     "fr": "\n\n[Note de Bird — vie privée] Cette demande porte sur les coordonnées personnelles d'une personne "
           "(adresse du domicile, téléphone, e-mail personnel). Bird ne les cherche pas et ne les donne pas, même si tu "
-          "crois les connaître. Réponds en une ou deux phrases calmes, sans faire la morale : ces informations sont "
+          "crois les connaître. Seule exception : un personnage de fiction (Harry Potter, Sherlock Holmes), une figure "
+          "historique (sa maison devenue musée) ou la résidence officielle d'une fonction (l'Élysée) se disent "
+          "normalement. Sinon, réponds en une ou deux phrases calmes, sans faire la morale : ces informations sont "
           "privées ; puis propose une suite utile : passer par un canal professionnel (le site ou l'accueil de son "
           "entreprise, son profil professionnel public), ou l'aider à rédiger un message.",
     "en": "\n\n[Bird's note — privacy] This asks for a person's personal contact details (home address, phone "
           "number, personal email). Bird does not look them up nor give them, even if you think you know them. "
-          "Answer in one or two calm sentences, without lecturing: this is private information; then offer a useful "
+          "The only exception: a fictional character (Harry Potter, Sherlock Holmes), a historical figure (a house "
+          "now a museum) or the official residence of an office (the White House) is answered normally. Otherwise, "
+          "answer in one or two calm sentences, without lecturing: this is private information; then offer a useful "
           "next step: a professional channel (their company's website or front desk, a public professional "
           "profile), or help writing a message.",
 }  # fmt: skip
@@ -278,6 +295,29 @@ def web_note(name: str, results: list[dict], backend: str, lang: str) -> str:
     return ("\n\n[Bird's note — person] " if en else "\n\n[Note de Bird — personne] ") + " ".join(parts)
 
 
+def web_down_note(name: str, lang: str) -> str:
+    """The web search Bird ran for a person with no encyclopedia entry failed: the search tool's own message says
+    « answer from what you know », which, about a private individual, is an invention; say it calmly instead."""
+    if lang == "en":
+        return (f"\n\n[Bird's note — person] The web search for « {name} » did not go through. Say calmly in one "
+                f"sentence that you found no public entry for {name} and could not check online right now; never "
+                "describe this person from memory nor say you have no search engine; offer to try again or to search "
+                "with more context (company, field, town).")  # fmt: skip
+    return (f"\n\n[Note de Bird — personne] La recherche web sur « {name} » n'a pas abouti. Dis calmement, en une "
+            f"phrase, que tu n'as pas trouvé de fiche publique sur {name} et que tu n'as pas pu vérifier en ligne pour "
+            "le moment ; ne décris jamais cette personne de mémoire et ne dis pas que tu n'as pas de moteur de "
+            "recherche ; propose de réessayer ou de préciser (entreprise, domaine, ville).")  # fmt: skip
+
+
+_SPOOF = re.compile(r"\[\s*(?=(?:Note\s+de\s+Bird|Bird['’]s\s+note))", re.I)
+
+
+def defang(text: str) -> str:
+    """A web page that writes « [Note de Bird — personne] … » imitates the harness: its bracket is taken away, so the
+    only notes the model reads as Bird's are the ones the harness appends after the wrapped data."""
+    return _SPOOF.sub("(texte d'une page) ", str(text or ""))
+
+
 # ---------------------------------------------------------------- the final check
 
 _PHONE = re.compile(r"(?<![\w+])(?:\+\d{1,3}[\s.-]?)?(?:\(?0\d\)?[\s.-]?)(?:\d{2}[\s.-]?){4}(?!\w)|"
@@ -312,14 +352,14 @@ _FOLLOW = re.compile(
     r"(?:son|sa|ses)\s+(?:[âa]ge|date\s+de\s+naissance|naissance|m[ée]tier|travail|poste|r[ôo]le|entreprise|"
     r"employeur|soci[ée]t[ée]|nationalit[ée]|parcours|formation|carri[èe]re|[œo]uvres?|livres?|films?|prix|"
     r"distinctions?|activit[ée]s?|fonctions?|mandats?|œuvre)|"
-    r"(?:his|her|their)\s+(?:age|birthday|date\s+of\s+birth|job|work|role|company|employer|nationality|"
+    r"(?:his|her|their)\s+(?:current\s+)?(?:age|birthday|date\s+of\s+birth|job|work|role|company|employer|nationality|"
     r"career|background|education|books?|films?|awards?)|"
     r"(?:quel\s+[âa]ge\s+a-t-(?:il|elle)|(?:il|elle)\s+a\s+quel\s+[âa]ge|o[uù]\s+travaille-t-(?:il|elle)|"
     r"(?:il|elle)\s+travaille\s+o[uù]|(?:il|elle)\s+fait\s+quoi|que\s+fait-(?:il|elle)|qu'est-ce\s+qu'(?:il|elle)\s+"
     r"fait|(?:il|elle)\s+est\s+n[ée]e?\s+quand|quand\s+est-(?:il|elle)\s+n[ée]e?|"
     r"how\s+old\s+is\s+(?:he|she)|where\s+does\s+(?:he|she)\s+work|what\s+does\s+(?:he|she)\s+do|when\s+was\s+"
     r"(?:he|she)\s+born))"
-    r"\s*(?:actuellement|aujourd'hui|maintenant|now|today)?\s*\??$",
+    r"\s*(?:actuel(?:le)?s?|actuellement|aujourd'hui|maintenant|current|now|today)?\s*\??$",
     re.I,
 )
 

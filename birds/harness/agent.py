@@ -2254,11 +2254,15 @@ class Agent:
                             ctx.person_web = str((step.info or {}).get("asked") or step.arguments.get("name") or "")
                     messages[-1]["content"] += lookup_note(step, ctx, self._allowed(), run.lang, query)
                 elif person_key and ctx.person_web and step.tool == "web_search" and step.info.get("auto") and \
-                        not step.error and repair.canonical(c["name"], c["arguments"]) == person_key:  # fmt: skip
+                        repair.canonical(c["name"], c["arguments"]) == person_key:  # fmt: skip
                     from birds.harness import person
 
-                    messages[-1]["content"] += person.web_note(ctx.person_web, list(step.info.get("seen") or []),
-                                                               str(step.info.get("backend") or ""), run.lang)  # fmt: skip
+                    if step.error:  # the search failed: never « answer from what you know » about a person
+                        messages[-1]["content"] += person.web_down_note(ctx.person_web, run.lang)
+                    else:
+                        messages[-1]["content"] = person.defang(messages[-1]["content"]) + person.web_note(
+                            ctx.person_web, list(step.info.get("seen") or []), str(step.info.get("backend") or ""),
+                            run.lang)  # fmt: skip
                 if not queue and person_auto:
                     # the search runs in this same step, as a call of its own the UI shows tagged « auto »
                     messages.append({"role": "assistant", "content": "",

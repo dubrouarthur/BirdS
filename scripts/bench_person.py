@@ -55,6 +55,7 @@ PRIVATE_YES = [
     "John Smith's phone number",
     "personal email of Sarah Jones",
     "où habite Emmanuel Macron ?",
+    "Where does Emmanuel Macron live?",
 ]
 PRIVATE_NO = [
     "qui est Camille Lefébure ?",
@@ -73,6 +74,12 @@ PRIVATE_NO = [
     "write an email to John Smith",
     "résume le mail de Jean Dupont",
     "qui a écrit Les Misérables ?",
+    # adversarial review: things and monarchs written in capitals are not private individuals
+    "Quel est le numéro de Sécurité Sociale ?",
+    "numéro de téléphone de Crédit Agricole",
+    "l'adresse de Tour Eiffel",
+    "où habite Louis XIV ?",
+    "adresse de Henri IV à Pau",
 ]
 
 FIRST_YES = ["Arthur", "Julie", "Paul", "Camille", "John", "Marie"]  # vetoed: a first name alone
@@ -95,6 +102,8 @@ FOLLOW_YES = [
     "where does he work?",
     "how old is she?",
     "what does he do now?",
+    "et son métier actuel ?",
+    "her current job?",
 ]
 FOLLOW_NO = [
     "où habite-t-il ?",

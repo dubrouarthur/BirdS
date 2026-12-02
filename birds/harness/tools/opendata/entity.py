@@ -476,7 +476,7 @@ def _lookup(args: dict, ctx) -> str:
         disamb = bool(summary) and summary.get("type") == "disambiguation"
         if disamb and person.first_name_only(name):  # « Arthur » alone: whose? never the legendary king's card
             return _miss(ctx, lang, name, asked, person_like=True)
-        hits =[h for h in _search(ctx, name, lang) if not _NOT_AN_ENTRY.search(str(h.get("description", "")))]
+        hits = [h for h in _search(ctx, name, lang) if not _NOT_AN_ENTRY.search(str(h.get("description", "")))]
         said = [str((h.get("match") or {}).get("text") or h.get("label") or "") for h in hits]
         exact = [h for h, s in zip(hits, said, strict=True)
                  if _fold(s) == _fold(name) or _fold(str(h.get("label") or "")) == _fold(name)]  # fmt: skip
@@ -499,13 +499,15 @@ def _lookup(args: dict, ctx) -> str:
             # no hit, or a hit that is not the name asked (« victor hugot » matched a surname item): Wikipedia's
             # spelling suggestion
             fixed = _spelled(ctx, name, lang)
-            if shaped and (fixed or near):
-                t = fixed or str(near.get("label") or "")
-                if not person.same_name(asked, t):
-                    return _miss(ctx, lang, name, asked, person_like=True,
-                                 suggest={"title": t, "description": "" if fixed else _desc(near)})  # fmt: skip
-            if fixed:  # a typo of a thing (« airbuss »): the card of the name Wikipedia suggests (its real title)
+            if shaped and near and not fixed and not person.same_name(asked, str(near.get("label") or "")):
+                return _miss(ctx, lang, name, asked, person_like=True,
+                             suggest={"title": str(near.get("label") or ""), "description": _desc(near)})  # fmt: skip
+            if fixed:
+                # a typo (« airbuss », « Louis Vuiton »): the page Wikipedia suggests; whether it is a person is read
+                # on Wikidata below (a person's card under another name is a suggestion; a company keeps its card)
                 summary, corrected = _summary(ctx, fixed, lang), True
+                if shaped and not _usable(summary):  # no page behind the suggestion: no dead-end chip either
+                    return _miss(ctx, lang, name, asked, person_like=True)
     if not _usable(summary):
         if not hits:
             return _miss(ctx, lang, name, asked)

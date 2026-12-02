@@ -96,3 +96,24 @@ modèle factice, notes, puces, mémo, vie privée, deck), mises à jour de `test
 - Rappel du plan de tâches (F9, `taskplan.asks_now`) non traité : la recherche automatique couvre le cas quand le
   modèle appelle la fiche.
 - Démo : pas de scénario personne enregistré (aucune donnée web enregistrée honnête pour une personne privée).
+
+## Revue adverse (02/12/2026)
+
+Cas cassés trouvés sur le commit 89ff963, corrigés et testés (`tests/test_person.py`, fin du fichier) :
+
+| Cas | Avant | Après |
+|---|---|---|
+| « c'est quoi Louis Vuiton ? » (entreprise au nom de personne, faute de frappe) | aucune fiche, « ce n'est pas forcément la même personne » | fiche Louis Vuitton (Wikidata dit : entreprise) |
+| Suggestion Wikipédia sans page (« luc moreno ») | puce « Vouliez-vous dire luc moreno ? » vers rien | pas de puce, recherche web sur l'orthographe exacte |
+| Recherche web automatique en panne | message de l'outil « réponds de mémoire » sur une personne privée | note : pas de fiche, pas pu vérifier, ne jamais décrire de mémoire |
+| Résultat web qui imite « [Note de Bird — personne] » | crochet transmis tel quel | crochet retiré (`person.defang`), seule la vraie note reste |
+| « Quel est le numéro de Sécurité Sociale ? », « l'adresse de Tour Eiffel », « numéro de téléphone de Crédit Agricole » | refus « vie privée », outils retirés | pas une demande privée (adresse / numéro en majuscules : un prénom est exigé) |
+| « où habite Louis XIV ? », « adresse de Henri IV à Pau » | refus « vie privée » | pas une demande privée (monarque) |
+| « Où vit Harry Potter ? », « où habite Emmanuel Macron ? » | note : « ne les donne pas, même si tu crois les connaître » | même garde, la note laisse la fiction, l'histoire et la résidence officielle (l'Élysée) |
+| « Where does Emmanuel Macron live? » | pas vu (parité FR/EN) | vu |
+| « et son métier actuel ? », « her current job? » | pas une suite | suite sur la même personne |
+
+Banc (`scripts/trigger_bench.py`), cas ajoutés notés sur 89ff963 puis après : person_privacy 32 → 38 cas
+(nouveaux : 0/6 avant, 6/6 après), person_followups 26 → 28 (0/2 avant, 2/2 après). Total 11043/11043, aucune autre
+famille modifiée. Tests : `tests/test_person.py` 128 ; suite complète `-n 8` : 5570 passés, 2 échecs connus
+(`test_crew` minutage sous charge, passe seul ; `test_quota_api` préexistant).
