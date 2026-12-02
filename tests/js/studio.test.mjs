@@ -277,3 +277,42 @@ test("drafts are kept per storage and owner: never shown to another account, gon
   L.hideAgent("agent-gone01", false);
   assert.equal(L.shownAgents().length, 2);
 });
+
+test("Tester failures: a code for people, never « Failed to fetch » or « HTTP 429 »", () => {
+  assert.equal(D.testErrorCode({ offline: true, status: 0 }), "offline");
+  assert.equal(D.testErrorCode({ status: 0 }), "network"); // fetch threw while online
+  assert.equal(D.testErrorCode({ status: 429 }), "rate_limited");
+  assert.equal(D.testErrorCode({ status: 429, code: "quota_reached" }), "quota_reached");
+  assert.equal(D.testErrorCode({ status: 429, code: "daily_cap" }), "quota_reached");
+  assert.equal(D.testErrorCode({ status: 504 }), "timeout");
+  assert.equal(D.testErrorCode({ status: 502 }), "generic");
+  assert.equal(D.testErrorCode({ status: 400, code: "message_too_long" }), "message_too_long");
+});
+
+test("MCP servers: one address, one server (no duplicate card); one-click add picks read-only tools", () => {
+  assert.equal(D.serverKey("https://Notes.Example.com:443/mcp/"), D.serverKey("https://notes.example.com/mcp"));
+  assert.notEqual(D.serverKey("https://notes.example.com/mcp"), D.serverKey("https://notes.example.com/other"));
+  const servers = [{ id: "srv_a", url: "https://notes.example.com/mcp", tools: [] }];
+  assert.equal(D.findServerByUrl(servers, "https://NOTES.example.com/mcp/")?.id, "srv_a");
+  assert.equal(D.findServerByUrl(servers, "https://notes.example.com/mcp", "srv_a"), null);
+  assert.equal(D.findServerByUrl(servers, "https://other.example.com/mcp"), null);
+  const srv = { id: "srv_a", tools: [
+    { name: "search", supported: true, read_only: true },
+    { name: "create", supported: true, read_only: false },
+    { name: "odd", supported: false, read_only: true },
+    { name: "read", supported: true, read_only: true },
+  ] };
+  assert.deepEqual(D.defaultPicks(srv, { mcp: [] }), ["search", "read"]);
+  const full = { mcp: [{ server: "srv_b", tools: ["a", "b", "c", "d", "e", "f", "g"] }] };
+  assert.deepEqual(D.defaultPicks(srv, full), ["search"]); // room for one more under the 8-tool cap
+});
+
+test("wording: no « (s) » plurals, no « à droite » (a phone has tabs), each counted sentence has its singular", () => {
+  for (const lang of ["fr", "en"])
+    for (const [k, v] of Object.entries(STUDIO_STRINGS[lang])) {
+      assert.ok(!/\w\(s\)/.test(v), `${lang} ${k}: ${v}`);
+      assert.ok(!/à droite|on the right/.test(v), `${lang} ${k}: ${v}`);
+    }
+  for (const key of ["studio.skill.used", "studio.ch.starters", "studio.ch.skills", "studio.ch.mcp"])
+    for (const lang of ["fr", "en"]) assert.ok(STUDIO_STRINGS[lang][`${key}.one`]?.includes("{n}"), `${lang} ${key}.one`);
+});

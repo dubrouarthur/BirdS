@@ -141,7 +141,8 @@ def test_mcp_answer_size_cap():
         ("https://internal.example.com/mcp", "blocked"),
         ("https://rebind.example.com/mcp", "blocked"),
         ("https://metadata.google.internal/x", "blocked"),
-        ("https://mcp.example.com:8443/mcp", "blocked"),
+        ("https://mcp.example.com:8443/mcp", "port"),
+        ("https://exemple.invalid/mcp", "unknown_host"),
         ("http://mcp.example.com/mcp", "https_only"),
         ("file:///etc/passwd", "bad_url"),
         ("ftp://mcp.example.com/mcp", "https_only"),
@@ -838,6 +839,35 @@ def test_refine_never_replaces_the_agent_when_the_model_fails():
 
     assert draft.schema(["web_search"])["properties"]["instructions"]["maxLength"] == spec.MAX_INSTRUCTIONS
     assert draft.tokens_for(current) > draft.DRAFT_TOKENS and draft.tokens_for(None) == draft.DRAFT_TOKENS
+
+
+def test_draft_of_a_new_agent_has_a_role_and_four_to_eight_rules():
+    from birds.web.studio import draft
+
+    s = draft.schema(["web_search"], new=True)
+    assert s["properties"]["rules"]["minItems"] == 4 and s["properties"]["rules"]["maxItems"] == 8
+    assert "rules" in s["required"] and "instructions" not in s["properties"]
+    assert "instructions" in draft.schema(["web_search"])["required"]  # « Améliorer » keeps one text
+    out = json.dumps({"name": "Préparation d'entretiens", "description": "Vous prépare à vos entretiens.",
+                      "role": "Tu aides la personne à préparer ses entretiens d'embauche.",
+                      "rules": ["- Ton bienveillant et direct.", "Réponds en puces courtes.", "N'invente rien sur l'entreprise.",
+                                "Évite les conseils génériques.", "Cherche sur le web les infos de l'entreprise."],
+                      "starters": ["Simule un entretien"], "reflexion": "auto", "tools": ["web_search"]})  # fmt: skip
+    llm = FakeClient([out])
+    backend = HarnessBackend(llm, _Tok(), kind="completions", model="bird-test", config={})
+    with TestClient(create_app(settings(), server_backend=backend)) as c:
+        got = c.post("/api/studio/draft", json={"description": "un agent qui m'aide à préparer mes entretiens", "lang": "fr"}).json()
+    a = got["agent"]
+    assert got["source"] == "model" and a["instructions"].startswith("Tu aides la personne")
+    assert a["instructions"].count("\n- ") == 5 and "- - " not in a["instructions"]
+    assert any("4 à 8 règles" in p and "en français" in p for p in llm.prompts)  # the new-agent prompt, with its example
+    # too few rules (a model that ignores the schema): the script's richer draft, said as such
+    thin = json.dumps({"name": "X", "description": "x", "role": "Tu aides.", "rules": ["Sois bref."], "starters": [],
+                       "reflexion": "auto", "tools": []})  # fmt: skip
+    backend = HarnessBackend(FakeClient([thin]), _Tok(), kind="completions", model="bird-test", config={})
+    with TestClient(create_app(settings(), server_backend=backend)) as c:
+        got = c.post("/api/studio/draft", json={"description": "un agent qui m'aide à préparer mes entretiens", "lang": "fr"}).json()
+    assert got["source"] == "script" and got["agent"]["instructions"].count("\n- ") >= 3
 
 
 def test_draft_scrub_keeps_prose_and_known_addresses():

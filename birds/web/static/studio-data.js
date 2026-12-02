@@ -260,6 +260,30 @@ export const deleteServer = (lib, id) => ({
   agents: lib.agents.map((a) => ({ ...a, mcp: a.mcp.filter((m) => m.server !== id) })),
 });
 
+/** One address, one server: the same URL typed again (host case, a trailing slash, an explicit :443) is the same
+ *  server, never a second card. */
+export function serverKey(url) {
+  const raw = String(url || "").trim();
+  try {
+    const u = new URL(raw);
+    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, "")}${u.search}`;
+  } catch {
+    return raw.toLowerCase();
+  }
+}
+
+export const findServerByUrl = (servers, url, exceptId = "") =>
+  (servers || []).find((s) => s.id !== exceptId && serverKey(s.url) === serverKey(url)) || null;
+
+/** The tools an agent gets when it adds a library server in one click: the read-only ones, up to its room (write
+ *  tools are left to the person: they ask before each use). */
+export function defaultPicks(server, agent) {
+  let room = LIMITS.mcpTools - enabledMcpTools({ mcp: (agent?.mcp || []).filter((m) => m.server !== server.id) });
+  const out = [];
+  for (const x of server.tools || []) if (x.supported && x.read_only && room > 0) (out.push(x.name), (room -= 1));
+  return out;
+}
+
 /** What a server card shows of its secret: never the value (the browser only ever holds it sealed). */
 export const tokenSaved = (server) => !!(server?.auth?.sealed || server?.auth?.saved);
 
@@ -551,4 +575,19 @@ export function addHistory(hist, agent, now = Date.now()) {
 /** On a full storage: the oldest versions go first, the last ``keep`` of each agent stay. */
 export function trimHistory(hist, keep = 3) {
   return Object.fromEntries(Object.entries(hist || {}).map(([id, list]) => [id, (list || []).slice(-keep)]));
+}
+
+// ------------------------------------------------------------------ the Tester's failures, in words for people
+
+/** The code of a failed test turn, read as the chat reads its own (errors.js « error.<code> »): never the browser's
+ *  raw text (« Failed to fetch ») nor a bare status (« HTTP 429 »). ``status`` 0: the request never got an answer. */
+export function testErrorCode({ status = 0, code = "", offline = false } = {}) {
+  if (offline) return "offline";
+  const c = String(code || "");
+  if (/quota|daily_cap/.test(c)) return "quota_reached";
+  if (c) return c;
+  if (status === 429) return "rate_limited";
+  if (status === 504 || status === 408) return "timeout";
+  if (!status) return "network";
+  return "generic";
 }

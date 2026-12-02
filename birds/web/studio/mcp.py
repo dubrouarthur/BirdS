@@ -68,6 +68,11 @@ MESSAGES = {
         "Adresse refusée : elle mène à un réseau privé ou local.",
         "Address refused: it leads to a private or local network.",
     ),
+    "unknown_host": (
+        "Serveur introuvable : vérifiez l'adresse.",
+        "Server not found: check the address.",
+    ),
+    "port": ("Seul le port 443 (https standard) est accepté.", "Only port 443 (standard https) is accepted."),
     "redirect": (
         "Le serveur redirige ailleurs : Bird ne suit pas les redirections.",
         "The server redirects elsewhere: Bird does not follow redirects.",
@@ -120,6 +125,17 @@ def dev_origin(raw: str | None) -> str | None:
     except Exception:
         return None
     return _origin(u) if u.scheme in ("http", "https") and u.host else None
+
+
+def blocked_code(reason: str) -> str:
+    """The code of an egress refusal, so the message points to the real cause: a name that resolves nowhere (a typo)
+    or a port other than 443 is not a private network. Only private, loopback, reserved or denied hosts read
+    « blocked »."""
+    if reason.startswith("cannot resolve host"):
+        return "unknown_host"
+    if reason.startswith("port not allowed"):
+        return "port"
+    return "blocked"
 
 
 def normalize_url(raw: object, policy: Policy) -> str:
@@ -239,7 +255,7 @@ class McpClient:
         try:
             return guard.check_url(url, self.policy)
         except guard.Blocked as e:
-            raise McpError("blocked", str(e)[:80]) from None
+            raise McpError(blocked_code(str(e)), str(e)[:80]) from None
 
     def _send(self, payload: dict, want_id, method: str = "POST"):
         """One HTTP request; the matching JSON-RPC response (want_id) or None (a notification)."""
@@ -365,7 +381,7 @@ class McpClient:
         try:
             self._send({"jsonrpc": "2.0", "method": "notifications/initialized"}, None)
         except McpError as e:
-            if e.code in ("unauthorized", "blocked", "redirect"):
+            if e.code in ("unauthorized", "blocked", "port", "unknown_host", "redirect"):
                 raise
         return self.server
 

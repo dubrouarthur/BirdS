@@ -12,6 +12,7 @@ import { renderMarkdown } from "./markdown.js";
 import { birdIcon } from "./reflexion.js";
 import * as D from "./studio-data.js";
 import { STRINGS } from "./i18n.js";
+import { errorText } from "./errors.js";
 import { STUDIO_STRINGS } from "./studio-i18n.js";
 import * as TPL from "./studio-templates.js";
 import * as L from "./studio-lib.js";
@@ -178,7 +179,10 @@ function popover(trigger, build, { cls = "", role = "menu", label = "" } = {}) {
 
 const menuItem = (iconName, label, fn, close, extra = {}) =>
   h("button", { class: `sd-pop-item${extra.danger ? " is-danger" : ""}`, type: "button", role: "menuitem", tabindex: "-1", disabled: extra.disabled || null, "data-act": extra.act || null,
-    onclick: () => (close(false), fn()) }, icon(iconName), h("span", { text: label }));
+    onclick: () => (close(false), fn()) }, typeof iconName === "string" ? icon(iconName) : iconName, h("span", { text: label }));
+
+/** « Utilisée par 1 agent », « 2 agents »: the ``.one`` sentence where the language says so (French: 0 and 1). */
+const tn = (key, n, vars = {}) => t(new Intl.PluralRules(locale()).select(Math.abs(Number(n) || 0)) === "one" ? `${key}.one` : key, { n, ...vars });
 
 function moreButton(label, items, id) {
   const btn = h("button", { class: "btn btn-quiet btn-icon sd-more", type: "button", id: id || null, "aria-label": label, title: label, "aria-haspopup": "menu", "aria-expanded": "false" }, icon("more"));
@@ -291,7 +295,8 @@ function describeForm(where) {
   const list = where === "list";
   const id = list ? "sd-describe" : "sd-refine";
   const input = h("input", { id, class: "sd-describe-input", type: "text", maxlength: "4000", autocomplete: "off", enterkeyhint: "send",
-    placeholder: t(list ? "studio.describe.ph" : "studio.refine.ph"), "aria-label": t(list ? "studio.describe.label" : "studio.refine.label") });
+    // a phone: the short hint (the long one was cut at « plus fo… »)
+    placeholder: t(list ? "studio.describe.ph" : matchMedia("(max-width: 560px)").matches ? "studio.refine.ph.short" : "studio.refine.ph"), "aria-label": t(list ? "studio.describe.label" : "studio.refine.label") });
   const go = button(`${list ? "btn-primary" : "btn-outline"} btn-small sd-describe-go`, "spark", t(list ? "studio.describe.go" : "studio.refine.go"), null, { type: "submit", id: `${id}-go` });
   return h("form", { class: `sd-describe${list ? "" : " sd-refine"}`, onsubmit: async (e) => {
     e.preventDefault();
@@ -498,26 +503,33 @@ function skillsPanel() {
         h("button", { class: "sd-row-main", type: "button", onclick: (e) => skillDialog(s, { trigger: e.currentTarget }) },
           h("span", { class: "sd-row-icon", "aria-hidden": "true" }, icon("markdown")),
           h("span", { class: "sd-row-text" }, h("span", { class: "sd-row-name", text: D.skillToForm(s).title || s.name }), h("span", { class: "sd-row-desc", text: s.description })),
-          h("span", { class: "sd-row-meta num", text: t("studio.skill.used", { n: used }) })));
+          h("span", { class: "sd-row-meta num", text: used ? tn("studio.skill.used", used) : t("studio.skill.unused") })));
     })),
   ];
 }
 
+/** The Servers tab, as the Skills tab: an empty library is one hero with its call to action inside; the open form
+ *  takes the place of the button (one way forward at a time) and carries its own safety line. */
 function serversPanel() {
   const list = h("div", { class: "sd-servers", id: "sd-lib-servers" });
+  const servers = L.lib.data.servers;
+  let lead = null; // the bar (or the hero) with « Ajouter un serveur MCP »: away while the form is open
   const add = button("btn-primary sd-btn", "plus", t("studio.server.new"), () => {
     if (list.querySelector(".sd-server.is-new")) return list.querySelector(".sd-server.is-new input")?.focus();
     const card = serverEditor(null, { onDone: () => drawList() });
+    lead.hidden = true;
     list.prepend(card);
     card.querySelector("input")?.focus();
   }, { id: "sd-server-new" });
-  const servers = L.lib.data.servers;
   for (const s of servers)
     list.append(h("div", { class: "sd-server", "data-server": s.id },
       serverHead(s, () => list.querySelector(`[data-server="${s.id}"]`)?.replaceWith(serverEditor(s, { onDone: () => drawList() })))));
-  const out = [h("div", { class: "sd-bar" }, add), h("p", { class: "sd-safety" }, icon("shield"), h("span", { text: t("studio.server.safety") })), list];
-  if (!servers.length) list.append(h("div", { class: "sd-hero is-small" }, h("span", { class: "sd-hero-mark", "aria-hidden": "true" }, icon("tool")), h("h3", { class: "sd-hero-title", text: t("studio.server.empty.title") }), h("p", { class: "sd-hero-text", text: t("studio.server.empty") })));
-  return out;
+  lead = servers.length
+    ? h("div", { class: "sd-bar sd-servers-bar" }, add)
+    : h("div", { class: "sd-hero is-small" }, h("span", { class: "sd-hero-mark", "aria-hidden": "true" }, icon("tool")),
+      h("h3", { class: "sd-hero-title", text: t("studio.server.empty.title") }), h("p", { class: "sd-hero-text", text: t("studio.server.empty") }),
+      h("div", { class: "sd-bar is-center" }, add));
+  return [lead, list];
 }
 
 const hostOf = (url) => {
@@ -554,6 +566,7 @@ function edit(id, seed = null) {
   if (view.test && view.test.agentKey !== id) view.test.controller?.abort(); // a test answer of another agent stops
   const draft = seed || (local ? local.agent : saved ? D.cleanAgent(saved) : D.emptyAgent(L.lib.info?.default_tools || D.DEFAULT_TOOLS));
   view.mode = "edit";
+  view.srvOpen = new Set(); // the library servers unfolded in this agent's « Avancé » (its own ones always are)
   view.draft = draft;
   view.base = saved;
   view.key = draft.id;
@@ -644,10 +657,14 @@ function drawEditor() {
     icon("check"), h("span", { class: "btn-label sd-publish-long" }), h("span", { class: "btn-label sd-publish-short", text: t("studio.publish.short") }));
   ui.use = button("btn-outline sd-btn sd-use", "chat", t("studio.use"), useFromEditor, { id: "sd-use", title: t("studio.use") });
   const more = moreButton(t("studio.more"), (close) => [
-    menuItem("spark", t("studio.f.color"), () => colorPopover(ui.tile.getClientRects().length ? ui.tile : more), close, { act: "color" }),
-    menuItem("copy", t("studio.duplicate"), () => view.base && duplicate(view.base), close, { disabled: !view.base, act: "duplicate" }),
-    menuItem("download", t("studio.export"), () => view.base && exportIt(view.base), close, { disabled: !view.base, act: "export" }),
-    menuItem("retry", t("studio.versions"), () => versionsDialog(ui.history.getClientRects().length ? ui.history : more), close, { disabled: !view.base, act: "versions" }),
+    // the agent's own colour as the icon (the sparkle is Studio's and « Améliorer avec Bird »'s)
+    menuItem(h("span", { class: `sd-swatch sd-c-${view.draft.color || "cobalt"}`, "aria-hidden": "true" }), t("studio.f.color"), () => colorPopover(ui.tile.getClientRects().length ? ui.tile : more), close, { act: "color" }),
+    // a draft never published has no copy, export nor history yet: one line says why, rather than three greyed items
+    ...(view.base ? [
+      menuItem("copy", t("studio.duplicate"), () => duplicate(view.base), close, { act: "duplicate" }),
+      menuItem("download", t("studio.export"), () => exportIt(view.base), close, { act: "export" }),
+      menuItem("retry", t("studio.versions"), () => versionsDialog(ui.history.getClientRects().length ? ui.history : more), close, { act: "versions" }),
+    ] : [h("p", { class: "sd-pop-hint", role: "none", text: t("studio.more.draft") })]),
     menuItem("keyboard", t("studio.keys"), () => keysDialog(more), close, { act: "keys" }),
     menuItem("trash", t("studio.delete"), () => (view.base ? removeWithUndo(view.base) : discardNew()), close, { danger: true, act: "delete" }),
   ], "sd-more");
@@ -661,7 +678,7 @@ function drawEditor() {
   ui.edit = h("section", { id: "sd-pane-edit", class: "sd-pane sd-pane-edit", role: "tabpanel", "aria-labelledby": "sd-ptab-edit", tabindex: "-1" }, ...form());
   ui.testPane = h("section", { id: "sd-pane-test", class: "sd-pane sd-pane-test", role: "tabpanel", "aria-labelledby": "sd-ptab-test", tabindex: "-1" }, ...tester());
   ui.panes = h("div", { class: `sd-panes is-${view.pane}` }, ui.edit, ui.testPane);
-  ui.ws = h("div", { class: "sd-ws" }, top, ui.paneTabs, ui.panes);
+  ui.ws = h("div", { class: "sd-ws", "data-sd-ws": "" }, top, ui.paneTabs, ui.panes); // app.css: one header on a phone
   body.replaceChildren(ui.ws);
   backBtn(false);
   sizeWorkspace();
@@ -788,7 +805,9 @@ function section(id, title, hint, ...children) {
 
 const fieldSizing = typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content");
 
-function textField(id, label, value, max, onInput, { multiline = false, placeholder = "", rows = 8, hint = "", labelHidden = false } = {}) {
+/** A labelled field. ``oneLine``: a text that grows on two lines or more while it stays one paragraph (Enter and
+ *  pasted line breaks become spaces), so a 200-character description is read whole while edited. */
+function textField(id, label, value, max, onInput, { multiline = false, oneLine = false, placeholder = "", rows = 8, hint = "", labelHidden = false } = {}) {
   const counter = h("span", { class: "sd-count num", id: `${id}-count`, hidden: true });
   const msg = h("p", { class: "sd-field-msg", id: `${id}-msg` });
   const control = h(multiline ? "textarea" : "input", { id, class: `sd-input${multiline ? " sd-auto" : ""}`, ...(multiline ? { rows } : { type: "text" }), maxlength: String(max), placeholder,
@@ -811,6 +830,16 @@ function textField(id, label, value, max, onInput, { multiline = false, placehol
     control.style.blockSize = "auto";
     control.style.blockSize = `${Math.min(control.scrollHeight + 2, 640)}px`;
   };
+  if (oneLine) {
+    control.classList.add("sd-oneline");
+    control.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && e.preventDefault());
+    control.addEventListener("input", () => {
+      if (!/[\r\n]/.test(control.value)) return;
+      const at = control.selectionStart;
+      control.value = control.value.replace(/\s*[\r\n]+\s*/g, " ");
+      control.setSelectionRange(at, at);
+    });
+  }
   control.addEventListener("input", () => (onInput(control.value), count(), grow(), touch()));
   control.addEventListener("blur", () => view.tried && showProblems(false));
   count();
@@ -840,7 +869,7 @@ function form() {
       section("sd-s-servers", t("studio.f.servers"), t("studio.f.servers.hint"), ui.servers)));
   return [
     describeForm("edit"),
-    textField("sd-description", t("studio.f.description"), a.description, D.LIMITS.description, (v) => (a.description = v), { placeholder: t("studio.f.description.ph") }),
+    textField("sd-description", t("studio.f.description"), a.description, D.LIMITS.description, (v) => (a.description = v), { multiline: true, oneLine: true, rows: 2, placeholder: t("studio.f.description.ph") }),
     textField("sd-instructions", t("studio.f.instructions"), a.instructions, D.LIMITS.instructions, (v) => (a.instructions = v),
       { multiline: true, rows: 8, placeholder: t("studio.f.instructions.ph"), hint: t("studio.f.instructions.hint") }),
     section("sd-s-starters", t("studio.f.starters"), t("studio.f.starters.hint"), ui.starters),
@@ -987,7 +1016,15 @@ function serversBlock() {
     setText(count, t("studio.f.mcp.count", { n, max: D.LIMITS.mcpTools }));
     count.classList.toggle("is-near", n >= D.LIMITS.mcpTools);
   };
+  // the servers this agent uses (or just added) unfold with their tools; the rest of the library is one line each,
+  // « Ajouter » (as GPT builder shows only the Actions of the GPT at hand)
+  const open = view.srvOpen || (view.srvOpen = new Set());
+  const others = [];
   for (const s of L.lib.data.servers) {
+    if (!a.mcp.some((m) => m.server === s.id) && !open.has(s.id)) {
+      others.push(s);
+      continue;
+    }
     const card = h("div", { class: "sd-server", "data-server": s.id });
     const edit = () => {
       const ed = serverEditor(s, { agent: a, onDone: (focus) => redrawBlock("servers", focus) });
@@ -1000,7 +1037,14 @@ function serversBlock() {
     out.push(card);
   }
   setCount();
-  if (L.lib.data.servers.length) out.push(count);
+  if (out.length) out.push(count);
+  if (others.length)
+    out.push(h("ul", { class: "sd-srv-others", "aria-label": t("studio.server.library") }, others.map((s) =>
+      h("li", { class: "sd-srv-row", "data-server": s.id },
+        h("span", { class: "sd-row-icon", "aria-hidden": "true" }, icon("tool")),
+        h("span", { class: "sd-row-text" }, h("span", { class: "sd-row-name", text: s.label }),
+          h("span", { class: "sd-row-desc" }, h("span", { class: "sd-mono", text: hostOf(s.url) }), ` · ${(s.tools || []).length === 1 ? t("studio.server.ntools1") : t("studio.server.ntools", { n: (s.tools || []).length })}`)),
+        button("btn-outline btn-small", "plus", t("studio.server.link"), () => linkServer(s), { "data-link-server": s.id, "aria-label": t("studio.server.link.aria", { name: s.label }) })))));
   const add = button("btn-quiet btn-small sd-add", "plus", t("studio.f.servers.add"), () => {
     if (view.ui.servers.querySelector(".sd-server.is-new")) return view.ui.servers.querySelector(".sd-server.is-new input")?.focus();
     const ed = serverEditor(null, { agent: a, onDone: (focus) => redrawBlock("servers", focus) });
@@ -1009,6 +1053,18 @@ function serversBlock() {
   }, { id: "sd-server-add" });
   out.push(add);
   return out;
+}
+
+/** A library server added to the agent in one click: its read-only tools checked (up to the agent's room), its card
+ *  unfolded so the person sees and adjusts them. */
+function linkServer(s) {
+  const a = view.draft;
+  if (!a.mcp.some((m) => m.server === s.id)) {
+    const names = D.defaultPicks(s, a);
+    if (names.length) a.mcp.push({ server: s.id, tools: names });
+  }
+  (view.srvOpen || (view.srvOpen = new Set())).add(s.id);
+  redrawBlock("servers", `[data-server="${s.id}"] .sd-tools input, [data-server="${s.id}"] [data-edit-server]`);
 }
 
 /** An agent's checkboxes for a server's tools (badge « lecture » or « demande votre accord »). */
@@ -1053,6 +1109,7 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
   let sealed = null;
   let lastUrl = server ? s.url : "";
   let needToken = s.auth.kind !== "none";
+  let dup = null; // a new server whose address is already in the library: that one is used, never a second card
   const picked = new Set(agent ? (agent.mcp.find((m) => m.server === s.id)?.tools || []) : []);
   const card = h("div", { class: `sd-server sd-srv-open${server ? "" : " is-new"}`, "data-server": s.id, "data-esc-own": "" });
   const url = h("input", { id: "sd-srv-url", class: "sd-input sd-mono", type: "url", inputmode: "url", placeholder: t("studio.server.url.ph"), maxlength: "500", autocomplete: "off", spellcheck: "false", "aria-describedby": "sd-srv-msg" });
@@ -1072,6 +1129,11 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
   const connectBtn = button("btn-outline btn-small", "retry", t("studio.server.connect"), () => connect(true), { id: "sd-srv-connect" });
   const saveBtn = button("btn-primary btn-small", "check", "", () => saveIt(), { id: "sd-srv-save" });
   const saveLabel = () => {
+    if (dup) {
+      setText(saveBtn.querySelector(".btn-label"), agent ? t("studio.server.use_existing") : t("studio.server.show_existing"));
+      saveBtn.disabled = false;
+      return;
+    }
     const n = picked.size;
     setText(saveBtn.querySelector(".btn-label"), agent ? t("studio.server.add_to_agent", { n }) : t("studio.server.save"));
     saveBtn.disabled = !listed || (agent && D.enabledMcpTools({ mcp: agent.mcp.filter((m) => m.server !== s.id) }) + n > D.LIMITS.mcpTools);
@@ -1106,6 +1168,14 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
     if (!valid(v)) return manual ? say("bad", t("studio.err.bad_url")) : undefined;
     if (!manual && v === lastUrl) return undefined; // the same address again: only « Connecter » (or Enter) retries
     lastUrl = v;
+    dup = server ? null : D.findServerByUrl(L.lib.data.servers, v);
+    if (dup) {
+      listed = null;
+      drawTools();
+      say("info", t("studio.server.exists", { name: dup.label }));
+      saveLabel(); // « Utiliser ce serveur »
+      return undefined;
+    }
     say("", t("studio.server.connecting"));
     return busy(connectBtn, async () => {
       try {
@@ -1136,7 +1206,21 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
   url.addEventListener("blur", () => (clearTimeout(timer), connect(false)));
   url.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && (e.preventDefault(), connect(true)));
   token.addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && (e.preventDefault(), connect(true)));
+  function reuse(found) {
+    token.value = "";
+    if (agent) {
+      if (!agent.mcp.some((m) => m.server === found.id)) {
+        const names = D.defaultPicks(found, agent);
+        if (names.length) agent.mcp.push({ server: found.id, tools: names });
+      }
+      (view.srvOpen || (view.srvOpen = new Set())).add(found.id);
+    }
+    setText($("sd-test-status"), t("studio.server.exists", { name: found.label }));
+    onDone(`[data-server="${found.id}"] [data-edit-server]`);
+  }
   async function saveIt() {
+    if (!server) dup = D.findServerByUrl(L.lib.data.servers, url.value.trim()) || dup;
+    if (dup) return reuse(dup);
     await busy(saveBtn, async () => {
       try {
         if (!listed) await connect(true);
@@ -1174,7 +1258,7 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
     msg, tokenField, ...(headerField ? [headerField] : []),
     h("div", { class: "sd-field" }, h("label", { for: "sd-srv-label", class: "sd-label", text: t("studio.server.label") }), label),
     tools,
-    h("p", { class: "sd-safety is-small" }, icon("shield"), h("span", { text: t("studio.server.safety.short") })),
+    h("p", { class: "sd-safety is-small" }, icon("shield"), h("span", { text: t(agent ? "studio.server.safety.short" : "studio.server.safety") })),
     h("div", { class: "sd-server-actions" }, del, h("span", { class: "sd-grow" }), cancel, saveBtn));
   card.addEventListener("keydown", (e) => e.key === "Escape" && (e.stopPropagation(), cancel.click()));
   drawTools();
@@ -1409,7 +1493,7 @@ function versionLine(parts) {
       const off = p.off.map((g) => `−${t(`studio.group.${g}`)}`);
       return t("studio.ch.tools", { list: [...on, ...off].join(", ") || "±" });
     }
-    if (p.n !== undefined) return t(`studio.ch.${p.code}`, { n: p.n > 0 ? `+${p.n}` : String(p.n) });
+    if (p.n !== undefined) return tn(`studio.ch.${p.code}`, p.n, { n: p.n > 0 ? `+${p.n}` : String(p.n) });
     return t(`studio.ch.${p.code}`);
   }).join(" · ");
 }
@@ -1839,7 +1923,9 @@ function paintAssistant(turn) {
     k.tail = tailKey;
     el.root.classList.toggle("sd-msg-done", !!(turn.done || turn.error || turn.stopped));
     el.tail.replaceChildren(
-      turn.error ? h("p", { class: "sd-msg-note is-bad", role: "alert" }, icon("alert"), h("span", { text: t("studio.test.error", { message: turn.error }) })) : "",
+      turn.error ? h("div", { class: "sd-msg-fail" },
+        h("p", { class: "sd-msg-note is-bad", role: "alert" }, icon("alert"), h("span", { text: t("studio.test.error", { message: turn.error }) })),
+        button("btn-outline btn-small", "retry", t("studio.test.retry"), () => regenerate(turn), { "data-sd-retry": "1" })) : "",
       turn.stopped ? h("p", { class: "sd-msg-note", text: t("studio.test.stopped") }) : "",
       turn.done && turn.text ? h("div", { class: "sd-msg-actions" },
         button("btn-quiet btn-icon btn-small", "copy", t("studio.test.copy"), () => copyAnswer(turn)),
@@ -1945,7 +2031,7 @@ async function run(messages, extra = {}, resumeTurn = null) {
       } catch {
         /* not JSON */
       }
-      throw Object.assign(new Error(detail?.message || `HTTP ${res.status}`), { code: detail?.code });
+      throw Object.assign(new Error("test failed"), { status: res.status, code: detail?.code });
     }
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
@@ -1961,7 +2047,8 @@ async function run(messages, extra = {}, resumeTurn = null) {
     for (const ev of D.sseFlush(buf + decoder.decode())) apply(turn, ev); // a last frame without its blank line
   } catch (e) {
     if (controller.signal.aborted) turn.stopped = !turn.confirm;
-    else turn.error = e?.message || String(e);
+    // the chat's own sentences (errors.js), never the browser's « Failed to fetch » nor a bare « HTTP 429 »
+    else turn.error = errorText(D.testErrorCode({ status: e?.status || 0, code: e?.code, offline: navigator.onLine === false }), t, activeMode());
   } finally {
     if (tt.controller === controller) tt.controller = null;
     tt.busy = false;
@@ -2009,7 +2096,7 @@ function apply(turn, ev) {
       turn.text = String(ev.content ?? "");
       break;
     case "error":
-      turn.error = String(ev.message || ev.code || "");
+      turn.error = errorText(D.testErrorCode({ status: 200, code: ev.code || "internal" }), t, activeMode()); // the server's own sentence is for logs
       break;
     default:
   }

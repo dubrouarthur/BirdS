@@ -47,9 +47,9 @@ const CONFIGS = [
 
 const T = {
   fr: { where: /dans ce navigateur uniquement/, valid: /Valide · compte-rendu/, read: "lecture", write: "demande votre accord", ask: "Que dit le carnet sur le budget ?", note: "Crée une note Courses du samedi", by: "agent Bird",
-    name: "Assistant réunions", slug: "assistant-reunions", needs: /demande un jeton/, title: "Compte rendu", when: "Rédiger un compte rendu de réunion structuré avec décisions et actions.", method: "1. Décisions\n2. Actions\n3. Points ouverts" },
+    name: "Assistant réunions", slug: "assistant-reunions", needs: /demande un jeton/, exists: /Déjà dans votre bibliothèque · Carnet/, hello: "Bonjour", limited: /Trop de demandes/, agentPh: /Comptes rendus/, title: "Compte rendu", when: "Rédiger un compte rendu de réunion structuré avec décisions et actions.", method: "1. Décisions\n2. Actions\n3. Points ouverts" },
   en: { where: /in this browser only/, valid: /Valid · compte-rendu/, read: "read", write: "asks for your go-ahead", ask: "What does the notebook say about the budget?", note: "Create a note Saturday shopping", by: "Bird agent",
-    name: "Meeting assistant", slug: "meeting-assistant", needs: /asks for a token/, title: "Compte rendu", when: "Write structured meeting minutes with decisions and actions.", method: "1. Decisions\n2. Actions\n3. Open points" },
+    name: "Meeting assistant", slug: "meeting-assistant", needs: /asks for a token/, exists: /Already in your library · Carnet/, hello: "Hello", limited: /Too many requests/, agentPh: /Meeting minutes/, title: "Compte rendu", when: "Write structured meeting minutes with decisions and actions.", method: "1. Decisions\n2. Actions\n3. Open points" },
 };
 
 let failures = 0;
@@ -123,7 +123,7 @@ async function run(browser, cfg) {
   cfg.page = page; // a failure leaves a screenshot of where it stopped
   const errors = [];
   const third = [];
-  page.on("console", (m) => m.type() === "error" && !/status of (401|422|502)/.test(m.text()) && errors.push(m.text())); // refusals the spec asks for
+  page.on("console", (m) => m.type() === "error" && !/status of (401|422|429|502)/.test(m.text()) && errors.push(m.text())); // refusals the spec asks for
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("request", (r) => {
     if (!r.url().startsWith(URL) && !/^(data|blob):/.test(r.url())) third.push(r.url());
@@ -146,13 +146,25 @@ async function run(browser, cfg) {
   await page.waitForSelector("#sd-pane-edit");
   check(/#studio\/agent\/agent-/.test(await page.evaluate(() => location.hash)), "the workspace has its address (#studio/agent/<id>)");
   const top = await page.evaluate(() => ({ first: document.querySelector("#sd-pane-edit :is(input, textarea)").getBoundingClientRect().top, input: document.getElementById("sd-test-input").getBoundingClientRect().bottom }));
-  check(top.first < (mobile ? 230 : 160) && top.input <= (mobile ? 9999 : 960), `the first field (${Math.round(top.first)}) and, on a desktop, the test input (${Math.round(top.input)}) are in view`);
+  check(top.first < (mobile ? 140 : 160) && top.input <= (mobile ? 9999 : 960), `the first field (${Math.round(top.first)}) and, on a desktop, the test input (${Math.round(top.input)}) are in view`);
   await shot(page, cfg, "editor");
   if (mobile) await click("#sd-ptab-test");
   await click(".sd-test-empty .sd-starter");
   await page.waitForSelector(".sd-msg-bot .sd-msg-actions", { timeout: 15000 });
   check((await page.evaluate(() => document.activeElement?.id)) === "sd-test-input", "a Tester starter leaves the focus in the test box");
   await shot(page, cfg, "tester");
+  // a failed test says it in words (never « HTTP 429 » or « Failed to fetch »), with « Réessayer » under the turn
+  await page.route("**/api/chat", (r) => r.fulfill({ status: 429, contentType: "application/json", body: "{}" }));
+  await page.fill("#sd-test-input", tx.hello);
+  await page.press("#sd-test-input", lang === "fr" ? "Enter" : "Control+Enter");
+  await page.waitForSelector("[data-sd-retry]");
+  const failText = await page.locator(".sd-msg-fail").textContent();
+  check(!/HTTP|Failed|fetch/.test(failText) && tx.limited.test(failText), `a failed test says it in words (${failText.replace(/\s+/g, " ")})`);
+  await shot(page, cfg, "tester-error");
+  await page.unroute("**/api/chat");
+  await page.click("[data-sd-retry]");
+  await page.waitForFunction(() => !document.querySelector("[data-sd-retry]") && document.querySelectorAll(".sd-msg-bot .sd-msg-actions").length >= 2, null, { timeout: 15000 });
+  check(true, "« Réessayer » runs the turn again");
   await click("#sd-use");
   await page.waitForSelector("#sd-hello:not([hidden]) .sd-hello-name");
   await sleep(100);
@@ -160,6 +172,13 @@ async function run(browser, cfg) {
   check(mobile ? chatFocus !== "composer-input" : chatFocus === "composer-input", `« Utiliser » lands on the chat ${mobile ? "with the keyboard down" : "ready to type"} (${chatFocus})`);
   check(clicks <= (mobile ? 6 : 5), `template → test → use in ${clicks} clicks`);
   check((await page.locator("#sd-pick").count()) === 1, "the composer shows the agent chip");
+  // the agent stays in sight (a phone's one-row composer too) and its placeholder does not rotate to Bird's examples
+  check(await page.locator("#sd-pick").isVisible(), "the agent chip is visible in the composer");
+  const ph0 = await page.getAttribute("#composer-input", "placeholder");
+  await page.locator("#composer-input").evaluate((el) => el.blur());
+  await sleep(5000);
+  const ph1 = await page.getAttribute("#composer-input", "placeholder");
+  check(ph0 === ph1 && tx.agentPh.test(ph1), `the placeholder names the agent and stays (${ph1})`);
 
   // ---- back to the Studio: the agent, renamed, with a skill and an MCP server
   await openStudio(page, mobile);
@@ -228,19 +247,23 @@ async function run(browser, cfg) {
   check((await page.locator("#sd-s-tools").innerText()).match(/2/), "the tools title counts the families on");
   await page.click("#sd-adv summary");
   await page.check(".sd-checks input[type=checkbox]");
+  // the library's server the agent does not use yet: one line, « Ajouter », no tool list
+  check((await page.locator("#sd-adv [data-link-server]").count()) === 1 && !(await page.locator("#sd-adv .sd-tools input").count()),
+    "a library server not used by the agent is one line (« Ajouter »), its tools folded");
+  // the same address typed again from the agent: that server, never a second card
   await page.click("#sd-server-add");
   await page.fill(".sd-server.is-new #sd-srv-url", MCP_URL);
   await page.press(".sd-server.is-new #sd-srv-url", "Enter");
-  await page.waitForSelector(".sd-server.is-new #sd-srv-token", { state: "visible" });
-  await page.fill(".sd-server.is-new #sd-srv-token", TOKEN);
-  await page.press(".sd-server.is-new #sd-srv-token", "Enter");
-  await page.waitForSelector(".sd-server.is-new .sd-tools input");
-  const pre = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".sd-server.is-new .sd-tools input")].map((i) => [i.dataset.tool, i.checked])));
-  check(pre.search_notes === true && pre.create_note === false, `read-only tools pre-checked, the write tool not (${JSON.stringify(pre)})`);
-  await page.check('.sd-server.is-new .sd-tools input[data-tool="create_note"]');
+  await page.waitForFunction((re) => new RegExp(re).test(document.querySelector(".sd-server.is-new #sd-srv-msg")?.textContent || ""), tx.exists.source);
+  check(true, "the same address again says « Déjà dans votre bibliothèque »");
   await shot(page, cfg, "mcp-inline");
   await page.click(".sd-server.is-new #sd-srv-save");
   await page.waitForFunction(() => !document.querySelector(".sd-server.is-new"));
+  const servers = await page.evaluate(() => JSON.parse(localStorage.getItem("bird.studio.v1") || "{}").servers.length);
+  check(servers === 1 && (await page.locator("#sd-adv .sd-server[data-server]").count()) === 1, `one server in the library and one card (${servers})`);
+  const pre = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#sd-adv .sd-server .sd-tools input")].map((i) => [i.dataset.tool, i.checked])));
+  check(pre.search_notes === true && pre.create_note === false, `read-only tools pre-checked, the write tool not (${JSON.stringify(pre)})`);
+  await page.check('#sd-adv .sd-server .sd-tools input[data-tool="create_note"]');
   check(/^3 \/ 8/.test(await page.locator("#sd-mcp-count").innerText()), "MCP tools counted (3 / 8)");
   await shot(page, cfg, "advanced");
   await publish(page, 2); // version 1 was published by « Utiliser dans le chat »
@@ -310,7 +333,9 @@ async function run(browser, cfg) {
   await page.goBack();
   await page.waitForSelector(".sd-card [data-use]");
   check(true, "browser Back: from the workspace to the list");
-  check(await page.locator("#btn-back").isVisible(), "the list has the app's back arrow; the workspace only its own");
+  // a way back to the chat is always in sight: the back arrow on a phone (or with the sidebar closed), « Nouvelle
+  // conversation » in the open sidebar on a large screen, even on a first visit with no conversation yet
+  check(await page.locator(cfg.isMobile ? "#btn-back" : "#btn-new").isVisible(), "the list has a visible way back to the chat; the workspace only its own back arrow");
   await page.goForward();
   await page.waitForSelector("#sd-pane-edit");
   check(/#studio\/agent\//.test(await page.evaluate(() => location.hash)), "browser Forward: the workspace again, on its address");
@@ -392,7 +417,7 @@ async function run(browser, cfg) {
         await run(browser, cfg);
       } catch (e) {
         failures += 1;
-        console.error(`  FAILED  ${cfg.name}: ${e.message.split("\n")[0]}`);
+        console.error(`  FAILED  ${cfg.name}: ${e.message.split("\n").slice(0, 3).join(" / ")}`);
         await cfg.page?.screenshot({ path: path.join(OUT, `studio-FAILED-${cfg.name}.png`) }).catch(() => null);
       }
     }

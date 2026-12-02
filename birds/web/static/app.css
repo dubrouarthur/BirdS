@@ -3013,12 +3013,12 @@ details[open] > summary > .chev {
   }
   .dock:not(.is-typing)
     .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
-    :is(#btn-photo, #sd-slot, #rf-slot, #rf-button, #composer-count, .btn-tools-label) {
+    :is(#btn-photo, #rf-slot, #rf-button, #composer-count, .btn-tools-label) {
     display: none;
   }
   .dock:not(.is-typing)
     .composer:has(> textarea:placeholder-shown):not(:has(> .attachments:not([hidden]))):not(:has(> .editing:not([hidden])))
-    :is(#btn-tools, #btn-send, #btn-stop) {
+    :is(#btn-tools, #btn-send, #btn-stop, #sd-slot) {
     flex: none;
   }
 }
@@ -8206,6 +8206,13 @@ ol.a4-list > li::before {
 }
 @media (min-width: 901px) {
   body.side-open .top.is-page #btn-back {
+    display: none;
+  }
+}
+/* a phone or a tablet in the Studio's workspace: its own bar is the only header (as Claude's and ChatGPT's editors);
+   this one would only hold the « new chat » pencil there, its back arrow giving way to the Studio's own */
+@media (max-width: 900px) {
+  .app:has(#view-studio:not([hidden]) [data-sd-ws]) .top {
     display: none;
   }
 }
