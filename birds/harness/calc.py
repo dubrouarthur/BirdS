@@ -560,6 +560,23 @@ def refine(text: str, previous: str, lang: str = "fr") -> str | None:
     return new if again and again.get("kind") == "loan" and again != got else None
 
 
+def refine_chain(text: str, asks: list[str], lang: str = "fr", depth: int = 4) -> str | None:
+    """``refine`` against the loan as the last few user messages left it: « non, plutôt sur 25 ans » then « et à 4 % ? »
+    keeps the 25 years (the previous message alone is no loan, so ``refine`` would find nothing to change)."""
+    recent = [a for a in asks[-depth:] if a]
+    for i in range(len(recent) - 1, -1, -1):
+        got = detect(" ".join(recent[i].split()), lang)
+        if got is None:
+            continue
+        if got.get("kind") != "loan":
+            return None  # a newer calculation of another kind: nothing to merge into
+        base = recent[i]
+        for later in recent[i + 1:]:
+            base = refine(later, base, lang) or base
+        return refine(text, base, lang)
+    return None
+
+
 def facts_for(text: str, lang: str = "fr") -> tuple[dict | None, str]:
     """(card, facts) for the user's words, or (None, "")."""
     try:

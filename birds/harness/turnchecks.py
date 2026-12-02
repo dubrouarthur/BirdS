@@ -104,7 +104,10 @@ _FRESH = re.compile(
     r"actuel\w*|en\s+ce\s+moment|maintenant|r[ée]cent\w*|derni\w*|nouveau\w*|nouvelle\w*|prix|tarif\w*|cours|taux|"
     r"m[ée]t[ée]o|score|r[ée]sultats?|news|actualit\w*|today|yesterday|tomorrow|now|current\w*|latest|recent\w*|"
     r"price\w*|rates?|weather|who\s+is|qui\s+est|qui\s+a|combien\s+(?:co[ûu]te|vaut)|o[ùu]\s+(?:se\s+trouve|est))\b|"
-    r"https?://|www\.",
+    r"https?://|www\.|"
+    # a search asked in words (« cherche une recette de crêpes », « sur internet », « avec sources »): never stopped
+    r"\b(?:cherche\w*|recherche\w*|search\w*|google\w*|look\s+up|browse|v[ée]rifie\w*|verify|check|sources?|"
+    r"internet|en\s+ligne|online|web)\b",
     re.I,
 )
 _STARTS = re.compile(r"(?:^|[.!?:;\n«\"“(]\s*)$")
@@ -260,6 +263,20 @@ def small_talk(request: str, history: list[dict] | None = None) -> bool:
     """« Bonjour, ça va ? », « merci ! », « ok »: a conversational turn with nothing to route. The router is skipped
     (its call costs about 0.9 s before the first token); the parsers stay on, as when the router is off."""
     t = (request or "").strip()
-    if not t or len(t) > 60 or _NUMBER.search(t):
+    if not t or len(t) > 60 or _NUMBER.search(t) or not _SMALL_TALK.match(t):
         return False
-    return bool(_SMALL_TALK.match(t))
+    # « ok », « d'accord », « parfait » right after Bird asked or offered something (« Je le mets en graphique ? »)
+    # is a yes to that offer: the router plans it. A greeting or a thanks stays small talk.
+    if not _GREET_THANKS.search(t):
+        last = next((str(m.get("content") or "") for m in reversed(history or []) if m.get("role") == "assistant"), "")
+        if "?" in last[-400:]:
+            return False
+    return True
+
+
+_GREET_THANKS = re.compile(
+    r"\b(?:bonjour|bonsoir|salut|coucou|hello|hi|hey|yo|merci|thanks?|thx|bonne\s+(?:journ[ée]e|soir[ée]e|nuit)|"
+    r"good\s+(?:morning|evening|night)|au\s+revoir|bye|[çc]a\s+va|vas\s+bien|how\s+are\s+you|quoi\s+de\s+neuf)\b|"
+    r"[àa]\s+plus\b",
+    re.I,
+)

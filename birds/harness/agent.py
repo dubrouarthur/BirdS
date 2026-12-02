@@ -1418,7 +1418,9 @@ class Agent:
             parts.append(SCRIPT_NUDGE["en" if run.lang == "en" else "fr"])
             reasons.add("script")
         target = facts.translation_target(ctx.request)
-        if refusal.refuses(content, ctx.request) and (target or refusal.tool_free(ctx.request)) and not ctx.attached:
+        refused_task = refusal.refuses_task(content, ctx.request) or (
+            target and refusal.refuses(content, ctx.request) and not refusal.about_web(content))
+        if refused_task and not ctx.attached:
             # a refused translation is never translated itself (live 02/12/2026: « I'm sorry, I can't do that » in a
             # French conversation): the model is told the task is its own, in the language asked
             parts = [p for p in parts if p not in LANG_NUDGE.values()]
@@ -1718,9 +1720,8 @@ class Agent:
             if not sums and cards_on and not facts and history:
                 # « non, plutôt sur 25 ans » right after a loan calculation: the previous request's inputs with the
                 # one value changed, computed again exactly (calc.refine); never figures the model works out itself
-                prev_ask = next((str(m.get("content") or "") for m in reversed(history)
-                                 if m.get("role") == "user"), "")  # fmt: skip
-                merged = calc.refine(req, prev_ask, run.lang)
+                merged = calc.refine_chain(req, [str(m.get("content") or "") for m in history
+                                                 if m.get("role") == "user"], run.lang)  # fmt: skip
                 if merged:
                     sums = self._calc(merged, run.lang, ctx)
             if cards_on:
@@ -2121,7 +2122,7 @@ class Agent:
                                 s.tool == "lookup_entity" and ((s.info or {}).get("found") == 0 or _lookup_down(s))
                                 for s in run.steps):  # fmt: skip
                             hint = None
-                        if refusal.tool_free(ctx.request) and not ctx.attached and not (searched_down and hint is None):
+                        if refusal.refuses_task(content, ctx.request) and not ctx.attached:
                             # « Traduis en anglais : « … » » refused (« pas d'outil de traduction »): no tool does this,
                             # the ability is the model's own (live 02/12/2026, 2/2 runs)
                             hint, capable = refusal.TOOL_FREE_NUDGE, set()

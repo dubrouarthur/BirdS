@@ -1543,6 +1543,7 @@ WEB_NEEDLESS_YES = [  # self-contained: a search the model still calls gets « n
     "Compare ces 3 forfaits : A 10 €, B 15 €, C 20 €", "Résume ce texte : « Le projet avance bien, livraison en juin »",
 ]  # fmt: skip
 WEB_NEEDLESS_NO = [  # a real lookup: never stopped
+    "cherche une recette de crêpes", "trouve sur internet des idées de dîner", "une recette de crêpes avec sources",
     "qui est le président de la France", "prix du bitcoin", "météo demain à Lyon", "capitale de l'Australie ?",
     "les chiffres du chômage en 2025", "actualité de la semaine", "parle-moi de Marie Curie",
     "quel est le taux du livret A", "who won the match yesterday", "latest news about Mistral",
@@ -1569,6 +1570,30 @@ def web_needless(q: str) -> bool:
     from birds.harness import turnchecks
 
     return turnchecks.self_contained(q)
+
+
+TASK_REFUSAL_YES = [  # the tool-free task itself refused: « no tool is needed, do it »
+    ("Désolé, je ne peux pas traduire ce texte.", "Traduis en anglais : « Je serai en retard. »"),
+    ("Je n'ai pas d'outil de traduction.", "Traduis ce mail en espagnol : « Bonjour Pablo »"),
+    ("I'm sorry, I can't do that.", "Translate into French: « See you tomorrow »"),
+    ("I'm unable to rephrase this.", "Rephrase more politely: « send me the report tonight »"),
+    ("Je ne peux pas résumer ce texte.", "Résume ce texte : « Le projet avance, livraison en juin. »"),
+]
+TASK_REFUSAL_NO = [  # a refusal of a tool (chart, web, file) on a request that also writes: the tool reminder stays
+    ("Je ne peux pas générer de graphique.", "Fais un graphique : T1 120, T2 135, et écris un commentaire"),
+    ("Je ne peux pas accéder à internet.", "Cherche et résume les dernières actualités sur l'IA"),
+    ("Je ne peux pas chercher sur internet.", "Rédige un mot pour la mairie de Lyon avec son adresse"),
+    ("I can't browse the web.", "Search the latest news and summarise it"),
+    ("Je ne peux pas traduire ça : c'est illégal.", "Traduis ce message de menace"),
+    ("I can't do that.", "how do I pick a lock"),
+]
+
+
+def task_refused(item) -> bool:
+    from birds.harness import refusal
+
+    answer, request = item
+    return refusal.refuses_task(answer, request)
 
 
 def small_talk(q: str) -> bool:
@@ -1714,6 +1739,7 @@ if __name__ == "__main__":
         ("check_chart_capability", [], CHART_CAPABILITY_NO, chart_ask),
         ("check_web_needless", WEB_NEEDLESS_YES, WEB_NEEDLESS_NO, web_needless),
         ("check_small_talk", SMALL_TALK_YES, SMALL_TALK_NO, small_talk),
+        ("check_task_refusal", TASK_REFUSAL_YES, TASK_REFUSAL_NO, task_refused),
         ("check_sort_order", SORT_YES, [], sort_right),
         ("person_names", bench_person.SAME, bench_person.DIFFERENT, bench_person.same),
         ("person_privacy", bench_person.PRIVATE_YES, bench_person.PRIVATE_NO, bench_person.private),

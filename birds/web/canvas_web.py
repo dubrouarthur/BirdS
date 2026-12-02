@@ -999,6 +999,13 @@ def _research_line(counts: dict, lang: str) -> str:
     return "\n\n" + line + "."
 
 
+def _withdraw_lead(ctx, res) -> None:
+    """The plan sentence was streamed, then the steps failed: it is withdrawn before the single generation writes its
+    own answer (else « Plan : 3 diapositives… » would stay glued to an answer about another plan)."""
+    if res is not None and getattr(res, "lead", ""):
+        ctx.emit({"type": "delta_reset", "why": "check"})
+
+
 def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str, mode: str, history=None):
     """A new deck or document in steps (docs/CANVAS.md § 11). None when the plan could not be read: the caller then
     makes it in one generation, as before."""
@@ -1019,11 +1026,14 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
                  hint_only=choice.hint_only, unavailable=_no_research(agent, mode),
                  said="\n".join(str(m.get("content") or "") for m in history or [] if isinstance(m, dict) and
                                 m.get("role") == "user"), stream_plan=True)  # fmt: skip
+    pipe = None
     try:
-        res = pg.Pipeline(env).run()
+        pipe = pg.Pipeline(env)
+        res = pipe.run()
     except Exception:  # noqa: BLE001 - the single generation stays the fallback, never a broken turn
         res = None
     if res is None or res.doc is None or not _enough(res.doc):
+        _withdraw_lead(ctx, res if res is not None else getattr(pipe, "res", None))
         return None
     doc = res.doc
     repairs = list(res.repairs)
@@ -1032,6 +1042,7 @@ def run_progressive(agent, p: turn.Plan, request, ctx, *, words: str, lang: str,
         doc = dsl.validate(doc)
     except dsl.Invalid as e:
         repairs.append(f"progressive document invalid ({e}): single generation")
+        _withdraw_lead(ctx, res)
         return None
     emit_doc(ctx, p, doc, "final", lang, label=_t(lang, "Création", "Created"))
     run = Run(lang=lang, stop_reason="answer")

@@ -366,3 +366,94 @@ def test_plan_turn_returns_without_a_call_on_small_talk(tmp_path):
 
     plan = R.plan_turn(agent, "Bonjour, ça va ?", [], attached=False, lang="fr", deadline=time.monotonic() + 60)
     assert not plan.active
+
+
+# ---------------------------------------------------------------- review of the pass (02/12/2026)
+
+
+@pytest.mark.parametrize("ask, said", [
+    ("Fais un graphique des ventes : janvier 120, février 135, mars 150, et écris un commentaire",
+     "Je ne peux pas générer de graphique."),
+    ("Cherche et résume les dernières actualités sur l'IA", "Je ne peux pas accéder à internet."),
+    ("Rédige un mot pour la mairie de Lyon avec son adresse", "Je ne peux pas chercher sur internet."),
+])  # fmt: skip
+def test_a_tool_refusal_on_a_writing_request_keeps_the_tool_reminder(ask, said):
+    # « écris », « résume », « rédige » in the request: the refusal is of a chart, the web or a file, never of the
+    # writing; the « no tool is needed » reminder would tell the model to give up the tool
+    assert refusal.refuses(said, ask)
+    assert not refusal.refuses_task(said, ask)
+
+
+def test_the_task_refusal_is_still_recognised():
+    ask = "Traduis en anglais : « Je serai en retard. »"
+    assert refusal.refuses_task("Désolé, je ne peux pas traduire : pas d'outil de traduction.", ask)
+    assert refusal.refuses_task("I'm sorry, I can't do that.", ask)
+    assert not refusal.refuses_task("Je ne peux pas traduire ça : c'est illégal.", ask)
+
+
+def test_a_chart_refusal_with_a_writing_word_names_make_chart(tmp_path):
+    outs = ["Je ne peux pas générer de graphique.", call("make_chart", title="Ventes", type="bar",
+                                                        labels=["janvier", "février", "mars"], values=[120, 135, 150]),
+        "Voici le graphique : les ventes montent chaque mois."]  # fmt: skip
+    agent, llm = make(tmp_path, outs)
+    run = agent.run("Fais un graphique des ventes : janvier 120, février 135, mars 150, et écris un commentaire",
+                    lang="fr")
+    hints = [m["content"] for m in tools_said(llm, 1)]
+    assert refusal.TOOL_FREE_NUDGE not in hints
+    assert run.charts and any("make_chart" in h for h in hints)
+
+
+@pytest.mark.parametrize("t", ["ok", "d'accord", "parfait !", "super"])
+def test_a_yes_to_an_offer_is_routed(t):
+    hist = [{"role": "user", "content": "Ventes : T1 120, T2 135"},
+            {"role": "assistant", "content": "Les ventes montent de 12 %. Je les mets en graphique ?"}]  # fmt: skip
+    assert not turnchecks.small_talk(t, hist)
+    assert turnchecks.small_talk("merci !", hist)
+    assert turnchecks.small_talk(t, [{"role": "assistant", "content": "Voici le graphique."}])
+
+
+@pytest.mark.parametrize("ask", [
+    "Cherche une recette de crêpes", "trouve sur internet une recette de crêpes", "une recette de crêpes avec sources",
+])  # fmt: skip
+def test_an_asked_search_is_never_stopped(ask):
+    assert not turnchecks.self_contained(ask)
+
+
+def test_a_second_loan_correction_keeps_the_first():
+    asks = ["Calcule la mensualité d'un prêt de 200 000 € sur 20 ans à 3,5 %", "non, plutôt sur 25 ans"]
+    merged = calc.refine_chain("et à 4 % ?", asks)
+    assert merged and "25 ans" in merged and "4 %" in merged and "200 000" in merged
+    assert calc.refine_chain("et à 4 % ?", ["Combien font 12 % de 300 € ?"]) is None
+    assert calc.refine_chain("et à 4 % ?", []) is None
+
+
+def test_a_streamed_plan_sentence_is_withdrawn_when_the_steps_fail(monkeypatch, tmp_path):
+    # the plan sentence goes out first; if the steps then fail, the single generation writes another answer: the
+    # sentence must not stay glued above it
+    from types import SimpleNamespace
+
+    from birds.canvas import progressive as pg
+    from birds.canvas import turn as ct
+    from birds.web import canvas_web as cw
+
+    events = []
+
+    class Boom:
+        def __init__(self, env):
+            self.res = pg.Result(None)
+
+        def run(self):
+            self.res.lead = "Plan : 3 diapositives après la couverture, « A », « B » et « C »."
+            events.append({"type": "delta", "content": self.res.lead})
+            raise RuntimeError("write failed")
+
+    monkeypatch.setattr(pg, "Pipeline", Boom)
+    monkeypatch.setattr(cw, "_research_choice", lambda *a, **k: SimpleNamespace(
+        subject="", research=False, source="", hint_only=False))  # fmt: skip
+    monkeypatch.setattr(cw, "_finder", lambda *a, **k: None)
+    agent, _ = make(tmp_path, [])
+    ctx = SimpleNamespace(emit=events.append)
+    p = ct.Plan("create", "deck", ct.new_aid())
+    got = cw.run_progressive(agent, p, SimpleNamespace(reflexion="faucon"), ctx, words="3 slides about bees",
+                             lang="fr", mode="demo")  # fmt: skip
+    assert got is None and events[-1] == {"type": "delta_reset", "why": "check"}
