@@ -32,6 +32,7 @@ import { CUT_REASONS, droppedTurn, errorText, keepPartial, retryAfter } from "./
 import {
   clearQuotaStop,
   quotaEvent,
+  quotaHold,
   quotaNudge,
   quotaRefused,
   quotaStop,
@@ -42,7 +43,7 @@ import {
 import { initAccount } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
 import { launchNow, launchWhenText, renderLaunch, setLaunchHooks } from "./launch.js"; // the official opening
 // the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
-import { closeWaking, openWaking, setWakingHooks, wakingFor, wakingReady, wakingShown } from "./waking.js";
+import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
 import {
   addImage,
   bindLightbox,
@@ -1553,6 +1554,14 @@ function updateComposer() {
     : t("composer.send");
   send.title = reason ? t(reason, { name: lostDoc?.name || "" }) : label;
   send.setAttribute("aria-label", label);
+  // the day's quota used up: Send is held (it still answers a press: the card in the conversation is shown again)
+  const held = activeMode() === "server" && state.online && !state.busy ? quotaHold() : "";
+  if (held) {
+    send.title = held;
+    send.setAttribute("aria-label", `${label} · ${held}`);
+  }
+  if (held && !send.disabled) send.setAttribute("aria-disabled", "true");
+  else send.removeAttribute("aria-disabled");
   const photo = $("btn-photo");
   const canImages = imagesAvailable();
   photo.setAttribute("aria-disabled", String(!canImages));
@@ -1996,17 +2005,37 @@ function syncStatusLine(ms = modelState()) {
   const card = launchNow() && !(state.conv?.turns || []).length;
   const show = state.view === "chat" && (ms === "waking" || ms === "down") && !card;
   line.hidden = !show;
+  const waking = show && ms === "waking" && !launchNow();
+  watchWaking(waking && activeMode() === "server"); // the card asks the health every 5 s while it shows
   if (!show) return line.replaceChildren();
-  line.className = `model-status is-${ms === "down" ? "asleep" : "waking"}`;
+  line.className = `model-status is-${ms === "down" ? "asleep" : "waking"}${waking ? " is-card" : ""}`;
+  if (waking) {
+    // the machine starts: a card (title, bar, « Votre message partira dès que Bird est prêt », « Jouer en
+    // attendant »), never a modal over the message box; the same element from one refresh to the next
+    const queued = !!state.waitTurn || (state.busy && activeMode() === "server");
+    const turns = state.conv?.turns || [];
+    const live = state.busy && turns[turns.length - 1]?.live?.state === "waking"; // its own line and bar, in the thread
+    const el = wakeCard({ queued, compact: live });
+    if (line.firstChild !== el || line.childNodes.length !== 1) line.replaceChildren(el);
+    return;
+  }
+  // the conversation's last answer is the pause's (or the opening's) card: it already offers Bird local, the line
+  // under it does not repeat the button
+  const turns = state.conv?.turns || [];
+  const last = turns[turns.length - 1];
+  const cardOffers = last?.role === "assistant" && last.status === "error" && last.mode === "server";
+  const localLink = () =>
+    (!cardOffers &&
+      localOffered() &&
+      activeMode() !== "local" &&
+      h("button", { class: "link", type: "button", text: t("error.uselocal"), onclick: () => useLocalNow() })) ||
+    "";
   if (launchNow()) {
     // before the opening the pause is the launch: its date, and Bird local where offered
     line.replaceChildren(
       h("span", { class: "model-status-dot", "aria-hidden": "true" }),
       h("span", { text: t("launch.status", { when: launchWhenText() }) }),
-      (localOffered() &&
-        activeMode() !== "local" &&
-        h("button", { class: "link", type: "button", text: t("error.uselocal"), onclick: () => useLocalNow() })) ||
-        "",
+      localLink(),
     );
     return;
   }
@@ -2021,11 +2050,7 @@ function syncStatusLine(ms = modelState()) {
       h("button", { class: "link", type: "button", text: t("status.demo"), onclick: () => useDemoNow() })) ||
       "",
     // a paused hosted model: Bird on the person's computer can take over (where Bird local is offered)
-    (ms === "down" &&
-      localOffered() &&
-      activeMode() !== "local" &&
-      h("button", { class: "link", type: "button", text: t("error.uselocal"), onclick: () => useLocalNow() })) ||
-      "",
+    (ms === "down" && localLink()) || "",
   );
 }
 
@@ -2054,16 +2079,16 @@ function useLocalNow(turn) {
 let waitTimer = 0;
 let waitCheck = null; // the armed « Me prévenir » check, run at once when the waiting sheet sees the model ready
 let backMark = false; // the tab title says « Bird est de retour » until the tab is seen again
-// every 30 s, every 5 s while the waiting sheet is open
-const waitEvery = () => (wakingShown() ? 5000 : 30000);
+// every 30 s, every 5 s while the waiting card or sheet asks the health
+const waitEvery = () => (wakingWatched() ? 5000 : 30000);
 /** « Me prévenir »: the health is asked every 30 s; when the hosted model is ready, the message goes on its own. */
 function waitForModel(turn) {
   const conv = state.conv;
   state.waitTurn = turn.id;
   clearTimeout(waitTimer);
   const check = async () => {
-    // the open waiting sheet already asks the health every 5 s and runs this check at once on « Prêt »: one poller
-    if (wakingShown()) {
+    // the waiting card or sheet already asks the health every 5 s and runs this check at once on « Prêt »: one poller
+    if (wakingWatched()) {
       waitTimer = setTimeout(check, waitEvery());
       return;
     }
@@ -2116,9 +2141,10 @@ function afterTurn(turn) {
     else if (turn.status === "error" && turn.error?.code === "unreachable" && turn.mode === "user")
       state.modelTrouble = "down";
   }
-  // the waiting sheet of this message: ready when it answered; still starting, the message stays queued and goes on
-  // its own (« Me prévenir », armed for the person); any other end closes the sheet
-  if (wakingFor(turn.id)) {
+  // a message to the hosted model while its machine starts: ready when it answered; still starting, it stays queued
+  // and goes on its own (« Me prévenir », armed for the person: the card above the message box says so); any other
+  // end closes an open waiting sheet
+  if (turn.mode === "server") {
     if (turn.status === "done") wakingReady();
     else if (turn.status === "error" && turn.error?.code === "waking") {
       if (state.waitTurn !== turn.id) waitForModel(turn);
@@ -2480,7 +2506,7 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
   if (turn.wakeStart && event.type !== "status") endWake(turn);
   switch (event.type) {
     case "delta":
-      if (wakingShown() && wakingFor(turn.id)) wakingReady(); // the model writes: its machine runs, « Prêt »
+      if (turn.mode === "server" && wakingShown()) wakingReady(); // the model writes: its machine runs, « Prêt »
       if (turn.redraft) {
         turn.text = turn.cont || ""; // the checked answer replaces the draft
         delete turn.redraft;
@@ -2532,9 +2558,13 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
       }
       if (event.state === "waking" && (event.attempt || 1) === 1)
         announce(t("live.waking"));
-      // the hosted model's machine is starting for this message: the waiting sheet (not reopened once closed)
-      if (event.state === "waking" && turn.mode === "server" && state.conv === conv)
-        openWaking({ key: turn.id, queued: true });
+      // the hosted model's machine is starting for this message: the card above the message box says it waits (never
+      // a modal over the page); an open waiting sheet says « Votre message est gardé »
+      if (event.state === "waking" && turn.mode === "server" && state.conv === conv) {
+        if (modelState() !== "waking") state.modelTrouble = "waking";
+        updateTop(); // the card turns compact: the answer shows its own waking line
+        if (wakingShown()) openWaking({ queued: true });
+      }
       syncTitle();
       break;
     case "step": {
@@ -2728,6 +2758,7 @@ async function readLate(turn, conv, events, controller, stopWatch) {
       if (done || event.type === "done") break;
       if (event.type === "suggestions" || event.type === "usage")
         handleEvent(turn, event, conv);
+      if (event.type === "usage") syncConvFootprint(conv); // the top bar follows the turn's late receipt
     }
   } catch {
     /* aborted (a new turn) or dropped: nothing to undo */
@@ -2738,7 +2769,14 @@ async function readLate(turn, conv, events, controller, stopWatch) {
     countUsage(turn, conv);
     saveConv(conv);
     if (waited && state.conv === conv) updateTurn(turn); // no next steps after all: the widget chips show
+    syncConvFootprint(conv);
   }
+}
+
+/** The top bar's footprint from the conversation on screen: after a late « usage » (the receipt that counts Bird's
+ *  next steps comes after « final »), it says the same total as the turns' own lines. */
+function syncConvFootprint(conv) {
+  if (state.conv === conv) syncFootprintChip(totals(convUsages(conv)));
 }
 
 /** The turn's receipt in the local ledger (« Consommation »), once, when its last usage event is in. */
@@ -3119,8 +3157,9 @@ function send(text, opts = {}) {
   scrollToEnd(true);
   announce(t("live.sent"));
   afterSend();
-  // written while the hosted model's machine starts: the waiting sheet at once (the message is on its way and waits)
-  if (turn.mode === "server" && modelState() === "waking") openWaking({ key: turn.id, queued: true });
+  // written while the hosted model's machine starts: the card above the message box says it waits (redrawn by
+  // renderChat above); an open waiting sheet says « Votre message est gardé »
+  if (turn.mode === "server" && modelState() === "waking" && wakingShown()) openWaking({ queued: true });
   runTurn(turn, payload.length ? { images: payload } : {}).then(() => {
     if (!edited) unsendForQuota(conv, turn, content, images, newDocs);
   });
@@ -4297,6 +4336,7 @@ async function init() {
       clearQuotaStop();
       send(input().value, { agent: "off" });
     },
+    onChange: () => updateComposer(), // Send held or free again (quotaHold) as soon as the state changes
   });
   initAccount({
     typed: () => input().value.trim(),
@@ -4550,11 +4590,10 @@ async function init() {
     // a touch screen opens on its one-line message box, unfocused (as ChatGPT): a focus there would expand it and
     // hide the notes before anyone touched it
     if (!linked && !window.matchMedia("(pointer: coarse)").matches) input().focus();
-    // the chat opens while the hosted model's machine starts: the waiting sheet says so (once; the person may close it)
-    if (activeMode() === "server" && modelState() === "waking" && state.view === "chat") openWaking({ key: "visit" });
-    // the server's first look at the model has not answered yet (« probing »): nothing is shown on a guess, the
-    // health is asked again shortly, and only a confirmed start opens the sheet
-    else if (state.health?.model_state === "probing") settleProbe();
+    // the chat opens while the hosted model's machine starts: the card above the message box says so (refreshAll),
+    // never a modal over the page. The server's first look at the model has not answered yet (« probing »): nothing
+    // is shown on a guess, the health is asked again shortly
+    if (state.health?.model_state === "probing") settleProbe();
   }
 }
 
@@ -4572,10 +4611,7 @@ function settleProbe(tries = 13) {
     if (!state.health) return;
     state.health = health;
     if (health.model_state === "ready") state.modelTrouble = null;
-    refreshAll();
-    const quiet = !document.querySelector("dialog[open]"); // never over another dialog (welcome, settings…)
-    if (quiet && activeMode() === "server" && modelState() === "waking" && state.view === "chat")
-      openWaking({ key: "visit" });
+    refreshAll(); // a confirmed start: the card above the message box
   }, 1500);
 }
 

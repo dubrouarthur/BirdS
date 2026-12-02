@@ -37,7 +37,8 @@ const CONFIGS = [
 
 const TEXT = {
   fr: {
-    caution: /Bird montre ses sources/,
+    caution: /Bird (montre|cite) ses sources/, // the short note on a phone: « Bird cite ses sources »
+    dock: /^Bird en ligne revient (à minuit|à \d\d:\d\d)\.$/,
     two: "Encore 2 messages aujourd'hui.",
     one: "Encore 1 message aujourd'hui.",
     title: "C'est tout pour aujourd'hui en ligne",
@@ -49,7 +50,8 @@ const TEXT = {
     simple: "Envoyer en mode simple",
   },
   en: {
-    caution: /Bird shows its sources/,
+    caution: /Bird (shows|cites) its sources/,
+    dock: /^Bird online comes back (at midnight|at \d\d:\d\d)\.$/,
     two: "2 messages left today.",
     one: "1 message left today.",
     title: "That's all for today online",
@@ -155,17 +157,32 @@ async function journey(browser, cfg) {
   check(!/\d+ s\b|Réessayer|Retry/.test(words), "no countdown, no retry button");
   check((await card.locator('[data-act="use-local"]').innerText()).trim() === T.local, `« ${T.local} » is offered`);
   check(!/comptes arrivent|accounts arrive|prévenir|notify/i.test(words), "no « Me prévenir » while nothing real stands behind it");
-  check(T.caution.test(await note(page)), "the line gives way to the card");
-  check(await card.evaluate((el) => el.compareDocumentPosition(document.getElementById("composer")) & Node.DOCUMENT_POSITION_FOLLOWING), "the card sits above the message box");
+  check(T.dock.test(await note(page)), `the dock keeps one short line: « ${await note(page)} »`);
+  check(await card.evaluate((el) => el.previousElementSibling?.id === "conversation" && !document.getElementById("dock").contains(el)), "the card sits in the conversation, after the last answer, never in the dock");
+  check(T.dock.test(await page.getAttribute("#btn-send", "title")), "Send says when Bird online returns (its tooltip)");
+  await page.fill("#composer-input", "x");
+  check((await page.getAttribute("#btn-send", "aria-disabled")) === "true" && /revient|comes back/.test(await page.getAttribute("#btn-send", "aria-label")), "with a message typed, Send is held (aria-disabled), its label says when");
+  await page.fill("#composer-input", "");
+  // the last answer stays readable above the dock: its bottom is not covered by the dock (360 px: it was, by ~30 %)
+  await page.evaluate(() => document.getElementById("scroll").scrollTo(0, 1e9));
+  await sleep(300);
+  const covered = await page.evaluate(() => {
+    const turns = [...document.querySelectorAll("#conversation > *")];
+    const last = turns[turns.length - 1].getBoundingClientRect();
+    return last.bottom - document.getElementById("dock").getBoundingClientRect().top;
+  });
+  check(covered <= 0, `the last answer is clear of the dock (${Math.round(covered)} px)`);
+  const dockH = await page.evaluate(() => document.getElementById("dock").getBoundingClientRect().height);
+  check(dockH < 0.3 * cfg.viewport.height, `the dock stays small at the limit (${Math.round(dockH)} px)`);
   await shot(page, `quota-limit-${name}.png`);
   // a typed message is not sent and stays in the box
   const before = seen.chats;
   await page.fill("#composer-input", "Mon message important");
-  await page.click("#btn-send");
+  await page.click("#btn-send", { force: true }); // aria-disabled: still pressable, it shows the card again
   await sleep(1500);
   check(seen.chats === before, "at the limit, Send makes no request (and nothing is retried on its own)");
   check((await page.inputValue("#composer-input")) === "Mon message important", "the message stays in the box");
-  check((await card.innerText()).includes(T.kept), `« ${T.kept} »`);
+  check((await note(page)).includes(T.kept.replace(/\.$/, "")) && /revient|comes back/.test(await note(page)), `« ${T.kept} » in the dock line`);
   check((await live(page)).includes(T.title), "pressing Send reads the card out again");
   check(await noScroll(page), "no horizontal scroll");
   await shot(page, `quota-limit-kept-${name}.png`);
@@ -210,7 +227,7 @@ async function surprises(browser, cfg) {
   // --- the page believes the limit is reached, the server does not (a state of another day, a wrong clock):
   // pressing Send asks the server again, the card leaves and the message, still in the box, can go
   await s.context.clearCookies();
-  await s.page.click("#btn-send");
+  await s.page.click("#btn-send", { force: true }); // held (aria-disabled) but pressable: it asks the server again
   await s.page.waitForFunction(() => document.getElementById("quota-card")?.hidden !== false, null, { timeout: 5000 }).catch(() => {});
   check(!(await cardShown(s.page)), "Send at a limit the server no longer sees: the card leaves");
   check((await s.page.inputValue("#composer-input")) === "Le message de trop", "and the message is still in the box");

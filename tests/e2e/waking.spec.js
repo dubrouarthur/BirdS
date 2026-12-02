@@ -4,15 +4,16 @@
 //   node tests/e2e/waking.spec.js                 (starts and stops both servers; ports 8412 and 9612)
 //   SHOTS=/tmp/shots ONLY=desk-light node tests/e2e/waking.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
-// Checks, at 1440 and 360 px, light and dark: the chat opened on a starting model shows the sheet (title, honest
-// line, bar, game), never the opening card; « Fermer » gives the composer back; a message sent while it starts opens
-// the sheet again with « Votre message est gardé »; the bar moves (aria-valuenow); Space starts the game (the score
-// moves); the turn that ran out of time waits (queued) and goes on its own once the health says ready (« Prêt », the
-// sheet closes, the answer is drawn); a message in flight while the machine starts: « Prêt » on the first words. No
-// CSP or script error, no third party, no horizontal scroll. Also: the record survives « Fermer » mid-run; at
-// 360 × 640 (touch) the whole sheet fits, « Fermer » included, the hint says « Touchez » and the « visit » sheet asks
-// to close it to write; a model gone « down » while it is open closes it for the paused card; « Masquer le jeu »
-// hides the game (keyboard, focus kept, remembered across a reload) and « Jouer en attendant » brings it back.
+// Checks, at 1440 and 360 px, light and dark: the chat opened on a starting model shows a card above the message box
+// (title, bar, « Votre message partira dès que Bird est prêt », « Jouer en attendant »), never a modal on arrival and
+// never the opening card; the message box stays usable; « Jouer en attendant » opens the sheet (title, honest line,
+// bar, game); Space starts the game; « Fermer » mid-run keeps the record; closed once, the sheet does not come back
+// when a message is sent during the same start; the card says « Votre message est gardé »; the turn that ran out of
+// time goes on its own once the health says ready (the card leaves, the answer is drawn); a message in flight while
+// the machine starts: « Prêt » on the first words. No CSP or script error, no third party, no horizontal scroll.
+// Also: at 360 × 640 (touch) the whole sheet fits, « Fermer » included, the hint says « Touchez »; a model gone
+// « down » while it is open closes it for the paused card; « Masquer le jeu » hides the game (keyboard, focus kept,
+// remembered across a reload) and « Jouer en attendant » brings it back.
 // Screenshots: look at them.
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
@@ -101,6 +102,14 @@ async function newPage(browser, cfg, problems, health) {
 }
 
 const sheet = (page) => page.locator("dialog.wk-sheet");
+const card = (page) => page.locator("#model-status .wake-card");
+
+/** The page opened on a starting model: the card, never a modal; « Jouer en attendant » opens the sheet. */
+async function openSheet(page) {
+  await card(page).waitFor({ state: "visible", timeout: 15000 });
+  await page.locator('[data-act="wake-play-open"]').click();
+  await sheet(page).waitFor({ state: "visible", timeout: 5000 });
+}
 
 async function noHScroll(page, what) {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -128,9 +137,24 @@ async function queued(browser, cfg) {
     });
   });
   await page.goto(URL);
-  await sheet(page).waitFor({ state: "visible", timeout: 15000 });
+  await card(page).waitFor({ state: "visible", timeout: 15000 });
+  await sleep(2600);
+  check((await page.locator("dialog[open]").count()) === 0, `${cfg.name}: no modal on arrival`);
+  const words = await card(page).innerText();
+  check(/Bird démarre une machine/.test(words) && /Votre message partira dès que Bird est prêt/.test(words) && /Jouer en attendant/.test(words),
+    `${cfg.name}: the card above the message box says it (title, « partira dès que Bird est prêt », « Jouer en attendant »)`); // prettier-ignore
+  check(!/déjà écrire|Fermez/.test(await page.locator("#model-status").innerText()), `${cfg.name}: one wording, no contradiction`);
+  await page.waitForFunction(() => Number(document.querySelector("#model-status [role=progressbar]")?.getAttribute("aria-valuenow")) > 0, null, { timeout: 8000 }).catch(() => {});
+  const barNow = Number(await card(page).locator('[role="progressbar"]').getAttribute("aria-valuenow"));
+  check(barNow > 0 && barNow < 100, `${cfg.name}: the card's bar moves (${barNow} %)`);
+  await page.fill("#composer-input", "test");
+  check(!(await page.locator("#btn-send").isDisabled()), `${cfg.name}: the message box is usable while the machine starts`);
+  await page.fill("#composer-input", "");
+  await page.screenshot({ path: path.join(OUT, `waking-card-${cfg.name}.png`) });
+  await page.locator('[data-act="wake-play-open"]').click();
+  await sheet(page).waitFor({ state: "visible", timeout: 5000 });
   const s = sheet(page);
-  check(/Bird démarre une machine/.test(await s.innerText()), `${cfg.name}: the sheet on a starting model`);
+  check(/Bird démarre une machine/.test(await s.innerText()), `${cfg.name}: « Jouer en attendant » opens the sheet`);
   check(/soucieux de son énergie/.test(await s.innerText()), `${cfg.name}: the honest line`);
   check(!/trafic/i.test(await s.innerText()), `${cfg.name}: no traffic claimed`);
   check((await page.locator(".launch-card, .launch").count()) === 0 || !(await page.locator(".launch-card").isVisible().catch(() => false)),
@@ -152,22 +176,23 @@ async function queued(browser, cfg) {
   const best = await page.evaluate(() => Number(localStorage.getItem("bird.wake.best")) || 0);
   check(best > 0, `${cfg.name}: closed mid-run, the record is kept (${best})`);
   await s.waitFor({ state: "detached", timeout: 3000 });
-  check(await page.evaluate(() => document.activeElement?.id === "composer-input"), `${cfg.name}: closed, the composer has the focus`);
-  // a message while it starts: the sheet again, « gardé »
+  check(await page.evaluate(() => document.activeElement?.dataset.act === "wake-play-open"),
+    `${cfg.name}: closed, the focus is back on « Jouer en attendant »`); // prettier-ignore
+  // a message while it starts: closed once, the sheet stays closed for this start; the card says the message waits
   await page.fill("#composer-input", "Bonjour Bird");
   await page.keyboard.press("Control+Enter");
   await sheet(page).waitFor({ state: "visible", timeout: 5000 });
   check(/Votre message est gardé/.test(await sheet(page).innerText()), `${cfg.name}: the message is kept`);
   // the turn runs out of time: the message stays queued (« Me prévenir » armed), the sheet stays
   await page.waitForFunction(() => document.querySelector('[data-error="waking"]'), null, { timeout: 15000 });
-  check(await sheet(page).isVisible(), `${cfg.name}: the sheet stays while the message waits`);
+  check((await page.locator("dialog.wk-sheet").count()) === 0, `${cfg.name}: closed once, the sheet does not come back on send`);
+  await page.waitForFunction(() => /Votre message est gardé/.test(document.querySelector("#model-status")?.innerText || ""), null, { timeout: 5000 });
+  check(true, `${cfg.name}: the card says the message is kept`);
   await page.screenshot({ path: path.join(OUT, `waking-queued-${cfg.name}.png`) });
-  // the machine runs: « Prêt », the sheet closes and the message goes on its own
+  // the machine runs: the card leaves and the message goes on its own
   health.waking = false;
-  await page.waitForFunction(() => /Prêt/.test(document.querySelector("dialog.wk-sheet")?.innerText || ""), null, { timeout: 15000 });
-  await page.screenshot({ path: path.join(OUT, `waking-ready-${cfg.name}.png`) });
-  check(true, `${cfg.name}: « Prêt » once the health says ready`);
-  await sheet(page).waitFor({ state: "detached", timeout: 5000 });
+  await card(page).waitFor({ state: "detached", timeout: 15000 });
+  check(true, `${cfg.name}: the card leaves once the health says ready`);
   await page.waitForFunction(() => /Ici Bird/.test(document.getElementById("conversation")?.innerText || ""), null, { timeout: 20000 });
   check(chats === 2, `${cfg.name}: the queued message went on its own (${chats} requests)`);
   await page.screenshot({ path: path.join(OUT, `waking-sent-${cfg.name}.png`) });
@@ -181,12 +206,14 @@ async function inflight(browser, cfg) {
   const health = { waking: true };
   const { ctx, page } = await newPage(browser, cfg, problems, health);
   await page.goto(URL);
-  await sheet(page).waitFor({ state: "visible", timeout: 15000 });
-  await page.keyboard.press("Escape"); // Escape closes it too
-  await sheet(page).waitFor({ state: "detached", timeout: 3000 });
+  await card(page).waitFor({ state: "visible", timeout: 15000 });
   await asleep(14);
   await page.fill("#composer-input", "Bonjour");
   await page.keyboard.press("Control+Enter");
+  // the answer shows its own waking line: the card keeps one line (« Jouer en attendant »), never a second bar
+  await page.waitForFunction(() => document.querySelector("#model-status .wake-card.is-compact"), null, { timeout: 10000 });
+  check(true, `${cfg.name}: in flight, the card turns to one line`);
+  await page.locator('[data-act="wake-play-open"]').click();
   await sheet(page).waitFor({ state: "visible", timeout: 5000 });
   await page.waitForFunction(() => /Prêt/.test(document.querySelector("dialog.wk-sheet")?.innerText || ""), null, { timeout: 40000 });
   check(true, `${cfg.name}: in flight, « Prêt » when the model writes`);
@@ -205,8 +232,13 @@ async function smallPhone(browser, colorScheme) {
   const cfg = { name: `phone640-${colorScheme}`, width: 360, height: 640, colorScheme, touch: true };
   const { ctx, page } = await newPage(browser, cfg, problems, health);
   await page.goto(URL);
+  await card(page).waitFor({ state: "visible", timeout: 15000 });
+  const composer = await page.locator("#composer").boundingBox();
+  check(composer && composer.y + composer.height <= 640, `${cfg.name}: the card leaves the message box on screen`);
+  await page.screenshot({ path: path.join(OUT, `waking-card-${cfg.name}.png`) });
+  await page.locator('[data-act="wake-play-open"]').tap();
   const s = sheet(page);
-  await s.waitFor({ state: "visible", timeout: 15000 });
+  await s.waitFor({ state: "visible", timeout: 5000 });
   await sleep(600);
   const box = await s.locator('[data-act="wake-close"]').boundingBox();
   check(box && box.y >= 0 && box.y + box.height <= 640 && box.x + box.width <= 360, `${cfg.name}: « Fermer » is on screen (${JSON.stringify(box)})`);
@@ -214,7 +246,7 @@ async function smallPhone(browser, colorScheme) {
   check(scrolls <= 0, `${cfg.name}: the sheet fits without scrolling (${scrolls} px over)`);
   const text = await s.innerText();
   check(/Touchez pour battre des ailes/.test(text), `${cfg.name}: the touch hint`);
-  check(/Fermez cette fenêtre pour écrire votre message/.test(text) && !/déjà écrire/.test(text), `${cfg.name}: close it to write`);
+  check(/Votre message partira dès que Bird est prêt/.test(text) && !/déjà écrire|Fermez/.test(text), `${cfg.name}: one wording`);
   await page.screenshot({ path: path.join(OUT, `waking-open-${cfg.name}.png`) });
   // a tap plays; a first flap lives well past the first seconds
   await s.locator("canvas.wk-canvas").tap();
@@ -244,7 +276,7 @@ async function wentDown(browser) {
   const cfg = { name: "down", width: 1440, height: 900, colorScheme: "light" };
   const { ctx, page } = await newPage(browser, cfg, problems, health);
   await page.goto(URL);
-  await sheet(page).waitFor({ state: "visible", timeout: 15000 });
+  await openSheet(page);
   health.waking = false;
   health.state = "down";
   await sheet(page).waitFor({ state: "detached", timeout: 9000 });
@@ -265,7 +297,7 @@ async function hideGame(browser, cfg) {
   const { ctx, page } = await newPage(browser, cfg, problems, health);
   await page.goto(URL);
   const s = sheet(page);
-  await s.waitFor({ state: "visible", timeout: 15000 });
+  await openSheet(page);
   const hide = s.locator('[data-act="wake-game-hide"]');
   check(/Masquer le jeu/.test(await hide.innerText()), `${cfg.name}: « Masquer le jeu » is there, labelled`);
   await hide.focus();
@@ -278,15 +310,18 @@ async function hideGame(browser, cfg) {
   check(kept === "off", `${cfg.name}: the choice is kept in Bird's prefs`);
   await sleep(400);
   await page.screenshot({ path: path.join(OUT, `waking-hidden-${cfg.name}.png`) });
-  // the next visit: still hidden, « Fermer » has the focus, Space plays nothing
+  // the next visit: still hidden (remembered), no modal; the card offers « Jouer en attendant »
+  await page.keyboard.press("Escape");
   await page.reload();
-  await s.waitFor({ state: "visible", timeout: 15000 });
+  await card(page).waitFor({ state: "visible", timeout: 15000 });
   await sleep(500);
-  check((await s.locator("canvas.wk-canvas").count()) === 0, `${cfg.name}: still hidden after a reload`);
-  check(await page.evaluate(() => document.activeElement?.dataset.act === "wake-close"), `${cfg.name}: « Fermer » has the focus`);
-  // « Jouer en attendant »: the game comes back, the scene has the focus, Space plays
-  await s.locator('[data-act="wake-game-show"]').click();
+  check((await page.locator("dialog[open]").count()) === 0, `${cfg.name}: after a reload, no modal`);
+  check((await page.evaluate(() => JSON.parse(localStorage.getItem("bird.prefs")).wakeGame)) === "off", `${cfg.name}: still hidden after a reload`);
+  // « Jouer en attendant » (the card's, then the sheet's): the game comes back, the scene has the focus, Space plays
+  await page.locator('[data-act="wake-play-open"]').click();
+  await s.waitFor({ state: "visible", timeout: 5000 });
   await s.locator("canvas.wk-canvas").waitFor({ state: "visible", timeout: 3000 });
+  await sleep(300);
   check(await page.evaluate(() => document.activeElement?.classList.contains("wk-canvas")), `${cfg.name}: shown again, the scene has the focus`);
   await sleep(300);
   await page.keyboard.press("Space");
@@ -307,7 +342,7 @@ async function reducedMotion(browser) {
   const { ctx, page } = await newPage(browser, cfg, problems, health);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(URL);
-  await sheet(page).waitFor({ state: "visible", timeout: 15000 });
+  await openSheet(page);
   check(/Animations réduites/.test(await sheet(page).innerText()), "reduced motion: said");
   await sleep(1200);
   check(/Score 0/.test(await sheet(page).locator(".wk-score").innerText()), "reduced motion: nothing moves on its own");

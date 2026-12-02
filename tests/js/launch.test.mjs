@@ -45,8 +45,10 @@ test("countdown", () => {
 });
 
 test("the official hour in Paris, whatever the visitor's zone", () => {
-  assert.equal(L.launchWhen(AT, "fr"), "mardi 15 décembre à 19 h");
-  assert.equal(L.launchWhen(AT, "en"), "Tuesday 15 December, 7 pm");
+  assert.equal(L.launchWhen(AT, "fr"), "mardi 15 décembre à 19\u00a0h");
+  assert.ok(!/\d h/.test(L.launchWhen(AT, "fr")), "the hour and « h » never split over two lines");
+  assert.match(L.launchWhen(AT, "en"), /7\u00a0pm$/);
+  assert.equal(L.launchWhen(AT, "en"), "Tuesday 15 December, 7\u00a0pm");
 });
 
 test("calendar file: one VEVENT at the instant, CRLF, escaped text", () => {

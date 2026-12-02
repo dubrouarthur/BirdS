@@ -1,5 +1,7 @@
-// The waiting sheet: when someone writes to Bird while the hosted model's machine is starting (/api/health
-// « model_state: waking »), a calm modal sheet says why, honestly (the machines switch off when idle to save energy,
+// The wait while the hosted model's machine starts (/api/health « model_state: waking »). Never a modal on arrival:
+// a calm card above the message box (wakeCard: title, bar, « Votre message partira dès que Bird est prêt », « Jouer
+// en attendant ») keeps the message box free, and asks the health every 5 s (watchWaking). « Jouer en attendant »
+// opens the waiting sheet: a calm modal sheet that says why, honestly (the machines switch off when idle to save energy,
 // one is starting for them), shows a loading bar (elapsed time against a typical start, never full before the model
 // answers) and, under it, offers a small, quiet game in thin line (waking-game.js, loaded when the sheet opens). Not to
 // everyone's taste: « Masquer le jeu » hides it for good in this browser (Bird's prefs), « Jouer en attendant » brings
@@ -21,6 +23,7 @@ import {
   wakeBar,
   wakeHealth,
   wakeReduce,
+  wakeEpisode,
   wakeSince,
   withGame,
 } from "./waking-data.js";
@@ -50,8 +53,8 @@ export function setWakingHooks(next) {
 
 /** The sheet is on screen (open or saying « Prêt »). */
 export const wakingShown = () => S.phase !== "closed";
-/** This wait (a turn's id) is the sheet's: shown, or closed by the person while its message stays queued. */
-export const wakingFor = (key) => key != null && (S.key === key || S.dismissed === key);
+/** The health is being asked for this start: the sheet is open or the card above the message box is shown. */
+export const wakingWatched = () => S.phase !== "closed" || watching;
 
 const reduced = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const coarse = () => !!window.matchMedia?.("(pointer: coarse)").matches; // a phone or a tablet: « Touchez »
@@ -287,42 +290,146 @@ function play() {
   }
 }
 
+const asking = () => S.phase === "open" || (watching && S.phase === "closed");
+
 async function askHealth() {
   clearTimeout(poll);
-  if (S.phase !== "open") return;
+  if (!asking()) return;
   try {
     const r = await fetch("/api/health", { cache: "no-store" });
     const health = await r.json();
-    if (S.phase !== "open") return;
+    if (!asking()) return;
     const act = wakeHealth(health);
     if (act === "ready") {
+      watching = false;
       hooks.onHealth?.(health);
-      return wakingReady();
+      if (S.phase === "open") return wakingReady();
+      firstSeen = 0;
+      S = { ...S, dismissed: null }; // this start is over: a next one may show the sheet again
+      announce(t("wake.ready.long"));
+      return hooks.onReady?.();
     }
     if (act === "close") {
       // paused or in error, not starting: the page's paused or opening card says it, the sheet goes
+      watching = false;
       hooks.onHealth?.(health);
-      return closeWaking();
+      return S.phase === "open" ? closeWaking() : undefined;
     }
     const since = wakeSince(health);
-    if (since && since < S.since) {
+    if (since && since < (S.since || firstSeen || Date.now())) {
       firstSeen = since; // the server saw this start earlier (a reload, another tab): the bar counts from there
-      S = { ...S, since };
+      if (S.phase !== "closed") S = { ...S, since };
       paint();
+      paintCard();
     }
   } catch {
     /* the next check */
   }
-  if (S.phase === "open") poll = setTimeout(askHealth, WAKE_POLL_MS);
+  if (asking()) poll = setTimeout(askHealth, WAKE_POLL_MS);
+}
+
+// ------------------------------------------------------------------ the card above the message box
+
+let watching = false; // the card is shown: the health is asked every 5 s (the sheet, when open, does it instead)
+let card = null; // { root, fill, bar, secs, note, play }
+let cardTick = 0;
+
+/** When this start began for the page (ms): the server's sighting when it says it, else the page's first one. */
+function startedAt() {
+  const server = wakeSince(state.health);
+  firstSeen = Math.min(firstSeen || Date.now(), server || Date.now());
+  return firstSeen;
+}
+
+function paintCard() {
+  if (!card) return;
+  if (!card.root.isConnected) {
+    clearInterval(cardTick);
+    return;
+  }
+  const b = wakeBar((Date.now() - startedAt()) / 1000, WAKE_TYPICAL_S, false);
+  card.fill.style.transform = `scaleX(${b.pct / 100})`;
+  card.bar.setAttribute("aria-valuenow", String(b.pct));
+  card.bar.setAttribute("aria-valuetext", `${b.pct} %`);
+  card.secs.textContent = t("wake.bar.s", { s: b.seconds });
+  const note = t(card.queued ? "wake.queued" : "wake.write");
+  const over = b.over ? ` ${t("wake.over")}` : "";
+  if (card.note.textContent !== note + over) card.note.textContent = note + over;
 }
 
 /**
- * Open the sheet (or update it): `key` names the wait (a turn's id; « visit » when the chat opens on a starting
- * model), `queued` says a message waits. A sheet the person closed stays closed for that same wait.
+ * The card above the message box while the machine starts (app.js puts it in #model-status): the same element from
+ * one refresh to the next (its bar keeps moving, a screen reader hears it once). `queued`: a message waits.
+ * `compact`: the answer being written already shows its own waking line and bar in the conversation, so the card
+ * keeps one line (title and « Jouer en attendant »), never a second bar with another clock.
  */
-export async function openWaking({ key = "visit", queued = false } = {}) {
-  const server = wakeSince(state.health); // the server's first sighting of this start, when it says it
-  firstSeen = Math.min(firstSeen || Date.now(), server || Date.now());
+export function wakeCard({ queued = false, compact = false } = {}) {
+  if (!card || card.lang !== state.prefs.lang) {
+    const fill = h("span", { class: "wake-card-fill" });
+    const bar = h("div", {
+      class: "wake-card-bar",
+      role: "progressbar",
+      "aria-valuemin": "0",
+      "aria-valuemax": "100",
+      "aria-valuenow": "0",
+      "aria-labelledby": "wake-card-title",
+    }, fill); // prettier-ignore
+    const secs = h("span", { class: "wake-card-secs num", "aria-hidden": "true" });
+    const note = h("p", { class: "wake-card-note" });
+    const play = h("button", {
+      class: "link wake-card-play",
+      type: "button",
+      "data-act": "wake-play-open",
+      onclick: () => {
+        // « Jouer en attendant » is asked for: the game is shown in the sheet, even if it was hidden before
+        if (!gameShown(state.prefs)) {
+          state.prefs = withGame(state.prefs, true);
+          savePrefs();
+        }
+        openWaking({ key: wakeEpisode(state.health), queued: card?.queued, asked: true });
+      },
+    }, icon("play"), h("span", { text: t("wake.game.show") })); // prettier-ignore
+    const root = h("div", { class: "wake-card" },
+      h("div", { class: "wake-card-top" },
+        h("span", { class: "model-status-dot", "aria-hidden": "true" }),
+        h("strong", { id: "wake-card-title", class: "wake-card-title", text: t("wake.title") }),
+        secs),
+      bar,
+      h("div", { class: "wake-card-foot" }, note, play)); // prettier-ignore
+    card = { root, fill, bar, secs, note, play, lang: state.prefs.lang, queued };
+  }
+  card.queued = !!queued;
+  card.root.classList.toggle("is-compact", !!compact);
+  paintCard();
+  clearInterval(cardTick);
+  cardTick = setInterval(paintCard, 1000);
+  return card.root;
+}
+
+/** The card is shown (on) or gone (off): the health is asked every 5 s while it shows and the sheet is closed. */
+export function watchWaking(on) {
+  if (!on) {
+    watching = false;
+    clearInterval(cardTick);
+    if (S.phase === "closed") clearTimeout(poll);
+    return;
+  }
+  if (watching) return;
+  watching = true;
+  if (S.phase === "closed") {
+    clearTimeout(poll);
+    poll = setTimeout(askHealth, WAKE_POLL_MS);
+  }
+}
+
+/**
+ * Open the sheet (or update it): `key` names the wait (one start of the machine, wakeEpisode), `queued` says a
+ * message waits. A sheet the person closed stays closed for that same start, unless they ask for it again
+ * (`asked`: « Jouer en attendant »).
+ */
+export async function openWaking({ key = wakeEpisode(state.health), queued = false, asked = false } = {}) {
+  startedAt(); // the server's first sighting of this start, when it says it
+  if (asked && S.phase === "closed") S = { ...S, dismissed: null };
   const before = S;
   S = wakeReduce(S, { type: "open", key, queued, since: firstSeen, at: Date.now() });
   if (S === before && S.phase === "closed") return; // closed by the person for this wait
@@ -402,6 +509,7 @@ function onClose(d) {
   finalScore = null;
   ui = null;
   dialog = null;
+  if (watching && S.phase === "closed") poll = setTimeout(askHealth, WAKE_POLL_MS); // the card asks again
   const back = d?.returnTo;
   d?.remove();
   if (back?.isConnected && back !== document.body) back.focus({ preventScroll: true });

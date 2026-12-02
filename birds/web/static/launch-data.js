@@ -47,11 +47,12 @@ export function launchWhen(at, lang, tz = "Europe/Paris") {
   );
   const hour = Number(hm.hour);
   const min = hm.minute === "00" ? "" : hm.minute;
+  // a no-break space inside the time: « 19 h » never splits over two lines (the status line at 360 px did)
   if (lang === "en") {
     const h12 = hour % 12 || 12;
-    return `${day}, ${h12}${min ? `:${min}` : ""} ${hour < 12 ? "am" : "pm"}`;
+    return `${day}, ${h12}${min ? `:${min}` : ""}\u00a0${hour < 12 ? "am" : "pm"}`;
   }
-  return `${day} à ${hour} h${min ? ` ${min}` : ""}`;
+  return `${day} à ${hour}\u00a0h${min ? `\u00a0${min}` : ""}`;
 }
 
 /** The calendar file of the opening (RFC 5545), one hour long, nothing sent anywhere. */

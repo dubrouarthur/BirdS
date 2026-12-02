@@ -30,6 +30,7 @@ import {
 } from "./core.js";
 import { mountFootprintPage, recordFootprint } from "./footprint.js";
 import { footprintNote, localOffered, localPanel } from "./local.js";
+import { localPending as localWantedShown } from "./local-data.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
 import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: only when linked to Bird local
 import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
@@ -974,6 +975,12 @@ export function renderSettings() {
   // the click that only opens the form (a click there used to break the chat: SET-01)
   const shown =
     state.localPanel && localOffered() ? "local" : state.userPanel && modes.user ? "user" : mode;
+  // the radio says the model in use, never a wish: while Bird local is being set up, the hosted model (or the mode in
+  // use) stays checked and answers; the install flow shows as a pending block under the choices
+  // (the mode in use stays checked on a phone too: there the panel says Bird local installs on a computer)
+  const localWanted = shown === "local" && mode !== "local";
+  const localPending = localWantedShown(shown, mode, globalThis.navigator?.userAgent);
+  const checkedMode = localWanted ? mode : shown;
   const select = (id, value, options, onchange) =>
     h(
       "select",
@@ -987,13 +994,13 @@ export function renderSettings() {
     h(
       "label",
       {
-        class: `mode${shown === value ? " is-on" : ""}${enabled ? "" : " is-off"}${value === "local" ? " mode-local" : ""}`,
+        class: `mode${checkedMode === value ? " is-on" : ""}${enabled ? "" : " is-off"}${value === "local" ? " mode-local" : ""}${value === "local" && localPending ? " is-pending" : ""}`,
       },
       h("input", {
         type: "radio",
         name: "mode",
         value,
-        checked: shown === value,
+        checked: checkedMode === value,
         disabled: !enabled,
         onchange: () => {
           if (value === "local") {
@@ -1299,6 +1306,22 @@ export function renderSettings() {
         // a choice the visitor cannot make is not shown (never a greyed « indisponible » card)
         localOffered() ? modeCard("local", t("local.mode"), t("local.mode.hint"), true) : betaClosed() && betaCard(),
       ),
+      localPending &&
+        h(
+          "div",
+          { class: "local-pending", role: "status", "data-local": "pending" },
+          h("p", { class: "local-pending-text" }, h("strong", { text: t("local.pending") }), " ", t("local.pending.p", { model: t(`local.pending.by.${mode}`) })),
+          h("button", {
+            class: "link",
+            type: "button",
+            "data-act": "local-pending-close",
+            text: t("local.pending.close"),
+            onclick: () => {
+              state.localPanel = false;
+              renderSettings();
+            },
+          }),
+        ),
       shown === "local" && localPanel({ onPrefs: () => hooks.onPrefs() }),
       hl.bird_local && h("p", { class: "tradeoff" }, icon("monitor"), h("span", { text: t("local.here") })),
       // SET-06: one's own server is for the few who run one: folded under « Avancé », its words stay out of sight
@@ -1742,6 +1765,10 @@ function renderStarters() {
             "span",
             { class: "starter-text" },
             h("span", { class: "starter-title", "data-i18n": `qa.${a.key}`, text: t(`qa.${a.key}`) }),
+            // a phone's half-width card: the short form where the title would touch the border (app.css)
+            t(`qa.${a.key}.short`) !== `qa.${a.key}.short`
+              ? h("span", { class: "starter-title-short", "data-i18n": `qa.${a.key}.short`, text: t(`qa.${a.key}.short`) })
+              : "",
             h("span", { class: "starter-desc", "data-i18n": `qa.${a.key}.p`, text: t(`qa.${a.key}.p`) }),
           ),
           a.featured && THUMBS[a.key] && svgFrom(THUMBS[a.key]),

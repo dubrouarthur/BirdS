@@ -514,10 +514,18 @@ a {
 .btn-primary:hover:not(:disabled) {
   background: var(--primary-hover);
 }
-.btn-primary:disabled {
+.btn-primary:disabled,
+.btn-send[aria-disabled="true"] {
   background: var(--surface-2);
   color: var(--muted);
   opacity: 1;
+}
+/* the day's quota used up (quota.js quotaHold): Send looks held, a press shows the card in the conversation again */
+.btn-send[aria-disabled="true"],
+.btn-send[aria-disabled="true"]:hover {
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: not-allowed;
 }
 .btn-outline {
   border-color: var(--line);
@@ -2946,8 +2954,9 @@ details[open] > summary > .chev {
 
 /* the day's quota without an account (quota.js): a calm card above the message box at the limit; the line that
    counts the last messages stays in view while typing on a narrow screen */
+/* in the conversation, after the last answer (never in the dock, where it covered that answer on a phone) */
 .quota-card {
-  margin-block-end: 8px;
+  margin-block: 8px 24px;
 }
 .quota-card .quota-kept {
   margin-block-start: 2px;
@@ -3586,6 +3595,28 @@ details[open] > summary > .chev {
 }
 .endpoint:disabled {
   color: var(--muted);
+}
+/* Bird local chosen but not running yet (views.js): the radio keeps the model in use, this says what happens */
+.local-pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-block: 10px 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-s);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.local-pending-text {
+  flex: 1 1 16em;
+  margin: 0;
+}
+.local-pending strong {
+  color: var(--ink);
 }
 .tradeoff {
   display: flex;
@@ -8182,8 +8213,9 @@ span.wx-tile {
     border-color 0.15s,
     background-color 0.15s;
 }
-/* a large screen: every card's text starts at the same height in its row (a shorter description was centred) */
-@media (min-width: 641px) {
+/* a large screen: every card's text starts at the same height in its row (a shorter description was centred); a
+   phone centres every card's single line (below) */
+@media (min-width: 521px) {
   .starter:not(.is-featured) {
     align-items: flex-start;
   }
@@ -8213,10 +8245,14 @@ span.wx-tile {
   overflow-wrap: anywhere;
   hyphens: auto;
 }
-.starter-title {
+.starter-title,
+.starter-title-short {
   font-weight: 600;
   font-size: 0.9375rem;
   line-height: 1.3;
+}
+.starter-title-short {
+  display: none;
 }
 .starter-desc {
   font-size: 0.8125rem;
@@ -8567,8 +8603,8 @@ span.wx-tile {
     margin: 0;
   }
 }
-@media (max-height: 700px) {
-  /* « Léger » keeps its line */
+@media (max-height: 700px) and (min-width: 521px) {
+  /* « Léger » keeps its line (a phone keeps all three: the sheet scrolls under its sticky actions) */
   .w-caps,
   .w-value:not(:first-child) span:last-child {
     display: none;
@@ -8901,33 +8937,28 @@ span.wx-tile {
 /* FP-03: the app's one display style (.page-title), not a lone serif heading; a fold under the figures */
 .fp-story-title {
   display: inline;
-  font: 800 1.3rem/1.2 var(--sans);
-  letter-spacing: -0.03em;
-  color: var(--brand);
+  margin: 0;
+  font: inherit;
+  color: inherit;
 }
-.fp-story > summary {
+/* the page's three folds (« Tous les chiffres », « Pourquoi les petits modèles », « Méthode et sources »): one
+   disclosure style, a hairline above, the chevron on the left, the same weight */
+.fp-fold {
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--line);
+}
+.fp-fold > summary {
   display: flex;
   align-items: center;
   gap: 8px;
   min-block-size: 44px;
+  font: 600 1rem/1.3 var(--sans);
+  color: var(--ink);
   cursor: pointer;
   list-style: none;
 }
-.fp-story > summary::-webkit-details-marker {
+.fp-fold > summary::-webkit-details-marker {
   display: none;
-}
-.fp-story > summary::after {
-  content: "";
-  inline-size: 8px;
-  block-size: 8px;
-  margin-inline-start: auto;
-  border-inline-end: 2px solid var(--muted);
-  border-block-end: 2px solid var(--muted);
-  transform: rotate(45deg);
-  transition: transform 0.15s;
-}
-.fp-story[open] > summary::after {
-  transform: rotate(-135deg);
 }
 .fp-story:not([open]) {
   gap: 0;
@@ -9028,15 +9059,7 @@ span.wx-tile {
 .fp-fr-red {
   fill: var(--fp-fr-red);
 }
-.fp-all > summary,
-.fp-method > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-  color: var(--ink-2);
-  cursor: pointer;
-}
+
 .fp-all-body {
   margin-block-start: 12px;
 }
@@ -10948,20 +10971,26 @@ span.wx-tile {
   .starters > li:last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
+  /* every card the same row layout, centred: the featured ones too (they kept their column, title at the top, and
+     « Brief du matin » sat 7 px above « Document » in the same row) */
   .starter,
   .starter.is-featured {
     display: flex;
+    align-items: center;
     gap: 8px;
-    min-block-size: 44px;
+    min-block-size: 46px; /* 44 px and a margin: a rounded 43.99 px is not a 44 px target */
     padding: 6px 8px;
   }
   .starter-icon {
     inline-size: 24px;
     block-size: 24px;
   }
-  /* « Site & mini-app » on one line, like the other titles */
-  .starter-title {
-    white-space: nowrap;
+  /* a title too long for half a phone has its short form (« Site web »): one line, clear of the card's border */
+  .starter:has(.starter-title-short) .starter-title {
+    display: none;
+  }
+  .starter-title-short {
+    display: block;
   }
   .starter-icon .icon {
     inline-size: 18px;
@@ -10972,7 +11001,7 @@ span.wx-tile {
     font-size: 0.88rem;
     line-height: 1.2;
   }
-  /* the description stays, on two lines at most (one line cut every one after two or three words at 360 px) */
+  /* a tall phone (800 px and more) keeps the description, on two lines at most; a shorter one has titles only */
   .starter-desc {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -11142,6 +11171,93 @@ span.wx-tile {
   margin-inline-start: 8px;
   font-weight: 600;
 }
+/* the machine starts (waking.js wakeCard): a calm card above the message box, never a modal over it */
+.wake-card {
+  padding: 10px 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+}
+.wake-card-top {
+  display: flex;
+  align-items: baseline;
+  gap: 0;
+}
+.wake-card-title {
+  flex: 1;
+  min-inline-size: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+.wake-card-secs {
+  margin-inline-start: 8px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.wake-card-bar {
+  position: relative;
+  block-size: 6px;
+  margin-block: 8px 4px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.wake-card-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--eco);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.9s linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wake-card-fill {
+    transition: none;
+  }
+}
+.wake-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 12px;
+}
+.wake-card-note {
+  flex: 1 1 14em;
+  margin: 0;
+}
+.wake-card.is-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+  padding-block: 4px;
+}
+.wake-card.is-compact .wake-card-top {
+  flex: 1 1 12em;
+  align-items: center;
+}
+.wake-card.is-compact .wake-card-secs,
+.wake-card.is-compact .wake-card-bar,
+.wake-card.is-compact .wake-card-note {
+  display: none;
+}
+.wake-card.is-compact .wake-card-foot {
+  display: contents;
+}
+.model-status .wake-card-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 36px;
+  margin-inline-start: 0;
+}
+@media (pointer: coarse) {
+  .model-status .wake-card-play {
+    min-block-size: 44px;
+  }
+}
 
 /* ---- « + Outils » in the message box (HOME-11) */
 .btn-tools {
@@ -11220,16 +11336,11 @@ span.wx-tile {
     margin: auto 0 0;
     border-radius: var(--radius-l) var(--radius-l) 0 0;
   }
-  /* the sheet holds without scrolling: a shorter title, the values on one line each, the actions in a row; on a
-     phone the first value keeps its line, the two others their title (the brand type is wider than system-ui) */
+  /* the sheet holds without scrolling: a shorter title, the values on one line each, the actions in a row. The three
+     values keep their descriptions (« installer où vous voulez, sur des sources d'énergie variées » is the brand's
+     lead message); the starter buttons go, since the same starters stand as tiles on the home right behind */
   .welcome .w-title {
     font-size: 1.5rem;
-  }
-  .w-value:not(:first-child) span:last-child {
-    display: none;
-  }
-  .w-value:not(:first-child) .w-vicon {
-    grid-row: auto;
   }
   .welcome .w-step {
     gap: 9px;
@@ -11240,15 +11351,9 @@ span.wx-tile {
   .w-value span:last-child {
     font-size: 0.8rem;
   }
-  .w-caps {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    scrollbar-width: none;
-  }
-  .w-caps li {
-    flex: none;
-    scroll-snap-align: start;
+  .welcome .w-caps,
+  .welcome .w-try {
+    display: none;
   }
   /* « Commencer » never below the fold: the actions hold the bottom of the sheet while the rest scrolls (it was
      28 px under the screen at 360 × 740, « En savoir plus » cut in half) */
@@ -11261,25 +11366,8 @@ span.wx-tile {
     padding: 10px 16px calc(12px + var(--safe-b));
     background: var(--surface);
   }
-  /* the buttons say it: « Commencer par » stays for screen readers */
-  .w-try {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
   .w-lead {
     font-size: 0.9rem;
-  }
-}
-@media (max-height: 700px) {
-  .w-caps,
-  .w-try {
-    display: flex;
-  }
-  .w-try {
-    display: block;
   }
 }
 /* ==================================================================== end of lot 1 */

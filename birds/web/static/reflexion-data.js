@@ -58,6 +58,20 @@ export function flightFacts(rf) {
   return out;
 }
 
+/**
+ * Whether the answer's flight header says something the person does not already see: they chose the level, the
+ * turn reasoned above the quick tier, the agent team ran, or Bird checked something (a calculation, the points).
+ * Otherwise (a quick answer Bird chose, a haiku) the level goes in the receipt line (« Rapide · 2,1 s »), the bird's
+ * name in its tooltip: never a header nearly as tall as the answer.
+ */
+export function flightShown(rf) {
+  if (!rf || !LEVELS.includes(rf.level) || rf.level === "colibri") return false;
+  if (rf.source === "crew") return true;
+  if (rf.source !== "demo" && !rf.auto) return true; // the person's choice
+  if (LEVELS.indexOf(rf.level) > LEVELS.indexOf("hirondelle")) return true; // it reasoned
+  return flightFacts(rf).some((f) => f.kind !== "info");
+}
+
 /** The muted line after the bird's name: its label, and who chose it. */
 export function flightMetaKeys(rf) {
   if (!rf || !LEVELS.includes(rf.level)) return [];
@@ -65,6 +79,22 @@ export function flightMetaKeys(rf) {
   if (rf.source === "demo") return [`rf.level.${rf.level}.label`];
   const who = rf.source === "crew" ? "rf.by.crew" : rf.auto ? "rf.by.bird" : "rf.by.you";
   return [`rf.level.${rf.level}.label`, who];
+}
+
+/**
+ * The keys of the receipt's level tag when no flight header is shown (flightShown false): its label (« Rapide »), and
+ * for the tooltip the bird, who chose it (the same words as the header, flightMetaKeys: a Colibri the person picked
+ * never reads « choisi par Bird ») and the level's hint. null when a header is shown or the level is unknown.
+ */
+export function flightTagKeys(rf) {
+  if (!rf || !LEVELS.includes(rf.level) || flightShown(rf)) return null;
+  const meta = flightMetaKeys(rf);
+  return {
+    label: `rf.level.${rf.level}.label`,
+    bird: `rf.level.${rf.level}`,
+    who: meta[1] || null,
+    hint: `rf.level.${rf.level}.hint`,
+  };
 }
 
 // ------------------------------------------------------------------ Bird local: the levels its model server holds

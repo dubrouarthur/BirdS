@@ -260,3 +260,18 @@ test("the installer's link carries the secret; connect sends the kept secret, or
   assert.equal((await connect(answer(429, { detail: { code: "pair_locked" } }), "http://127.0.0.1:8765")).status, "code");
   assert.equal((await connect(async () => { throw new TypeError("Failed to fetch"); }, "http://127.0.0.1:8765")).status, "unreachable");
 });
+
+test("« Bird local pas encore connecté » under the choices: never on a phone, never once Bird local runs", () => {
+  const desk = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131";
+  const phone = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 Safari/604.1";
+  assert.equal(L.localPending("local", "server", desk), true);
+  assert.equal(L.localPending("local", "demo", desk), true);
+  assert.equal(L.localPending("local", "server", phone), false); // a phone cannot run it: no promise of a switch
+  assert.equal(L.localPending("local", "local", desk), false);
+  assert.equal(L.localPending("server", "server", desk), false);
+  // the block names the mode that answers meanwhile, in both languages (never « Bird hébergé » in the demo)
+  for (const lang of ["fr", "en"]) {
+    assert.match(LOCAL_STRINGS[lang]["local.pending.p"], /\{model\}/);
+    for (const m of ["demo", "server", "user"]) assert.ok(LOCAL_STRINGS[lang][`local.pending.by.${m}`], `${lang} ${m}`);
+  }
+});

@@ -789,7 +789,7 @@ function artFrance() {
   );
 }
 
-function story(avgWh) {
+function story(avgWh, open = false) {
   const L = lang();
   const cmp = state.health?.compare || {};
   const b = Number(cmp.active_params_b) || 4;
@@ -819,15 +819,19 @@ function story(avgWh) {
     cls: k === "fr" ? "fp-bar-eco" : "fp-bar-muted",
   }));
   const [fr, eu, world] = gridRows.map((r) => grams(r.value));
+  // one fold style for the page's three folds (.fp-fold): chevron on the left, the same weight; open by default on
+  // an empty panel, where it carries the sourced explanation (GPU, energy) the panel owes its reader
   return h(
     "details",
     {
-      class: "fp-story",
+      class: "fp-story fp-fold",
       "data-fp": "story",
+      open,
     },
     h(
       "summary",
       null,
+      icon("chevron", "chev"),
       h("h3", {
         id: "fp-story-title",
         class: "fp-story-title",
@@ -986,7 +990,7 @@ function methodTable() {
   ];
   return h(
     "details",
-    { class: "panel fp-method", "data-fp": "method" },
+    { class: "fp-method fp-fold", "data-fp": "method" },
     h("summary", null, icon("chevron", "chev"), h("span", { text: t("footprint.method.title") })), // a fold says it opens
     h("p", { class: "hint", text: t("footprint.method.p") }),
     h(
@@ -1057,7 +1061,7 @@ export function mountFootprintPage(body, { scope, usages, rerender }) {
   const avg = sum.energyN ? sum.wh / sum.energyN : null;
   const all = h(
     "details",
-    { class: "fp-all", "data-fp": "all" },
+    { class: "fp-all fp-fold", "data-fp": "all" },
     h("summary", null, icon("chevron", "chev"), h("span", { text: t("footprint.all.title") })), // a fold says it opens
     h("div", { class: "page-body fp-all-body" }, rest),
   );
@@ -1073,9 +1077,11 @@ export function mountFootprintPage(body, { scope, usages, rerender }) {
       greenSlot(heroEl, sum, { scope, since, demo: isDemo, refs, grid: grid() }),
       perAnswer,
       isDemo && h("p", { class: "demo-note", text: t("footprint.demo") }),
-      rest.length > 1 && all,
+      // « Tous les chiffres de la période » only once there is a figure: empty, it opened onto the same « no answer
+      // yet » as the card above it
+      sum.n > 0 && rest.length > 1 && all,
       versusPanel(sum, refs),
-      story(avg),
+      story(avg, !sum.n),
       methodTable(),
       scope === "all" &&
         since &&

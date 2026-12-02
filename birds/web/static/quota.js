@@ -1,5 +1,7 @@
 // The daily quota of a visitor without an account, on the page (docs/QUOTAS.md): nothing far from the limit, a
-// discreet line near the message box when close, a calm card at the limit. The server decides; quota-data.js holds
+// discreet line near the message box when close, a calm card at the limit. The card stands in the conversation,
+// after the last answer (never in the dock, where it covered that answer on a phone); the dock keeps the message box
+// and one short line (« Bird en ligne revient à 23:00 »), and Send says the same (aria-disabled, quotaHold). The server decides; quota-data.js holds
 // the pure logic (tests/js/quota.test.mjs), quota-i18n.js the strings. Only the hosted model has a quota: never the
 // demo, Bird local or one's own endpoint.
 
@@ -19,7 +21,7 @@ import { QUOTA_STRINGS } from "./quota-i18n.js";
 for (const [lang, strings] of Object.entries(QUOTA_STRINGS))
   Object.assign(STRINGS[lang], strings);
 
-let handlers = {}; // { onUseLocal(), onSimple(), localOffered() }
+let handlers = {}; // { onUseLocal(), onSimple(), localOffered(), onChange() }
 let said = ""; // the last line read out: once per step, never at each keystroke
 let asking = false;
 
@@ -46,7 +48,8 @@ export function setQuota(raw, scope = null) {
   state.quota = quotaState(raw, Date.now(), scope);
   if (before && applies() && !quotaBlocks(state.quota))
     announce(t("quota.back"));
-  renderQuota();
+  if (handlers.onChange) handlers.onChange(); // the message box (Send held or not), which renders the quota too
+  else renderQuota();
 }
 
 /** Why a new message cannot go now ("messages" | "address"), or null: checked before sending, so the message stays
@@ -61,8 +64,10 @@ export function quotaNudge() {
   renderQuota();
   if (extras.nudge?.()) return refreshQuota(); // the sign-up card is shown and focused instead
   const card = $("quota-card");
-  if (card && !card.hidden)
+  if (card && !card.hidden) {
     announce(card.querySelector(".notice-text")?.textContent || "");
+    card.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }
   refreshQuota();
 }
 
@@ -71,7 +76,8 @@ export function quotaRefused(detail, headers) {
   const scope = detail?.quota?.scope || "messages";
   if (detail?.quota) return setQuota(detail.quota, scope);
   state.quota = quotaFromHeaders((name) => headers?.get(name)) || state.quota;
-  renderQuota();
+  if (handlers.onChange) handlers.onChange();
+  else renderQuota();
 }
 
 /** An event of the /api/chat stream: what is left now; with a ticket (a refund, an agent mission decided in
@@ -134,9 +140,14 @@ const when = (q) => {
   return t(w.key, { time: w.time || "" });
 };
 
+/** Why Send is held at the limit, said as its tooltip and label (« Bird en ligne revient à 23:00 »), or "". */
+export function quotaHold() {
+  const scope = quotaStop();
+  return scope ? t("quota.dock", { when: when(state.quota) }) : "";
+}
+
 function card(q, scope) {
   const local = !!handlers.localOffered?.();
-  const typed = !!$("composer-input")?.value.trim();
   const agent = scope === "agent";
   const n = (agent ? q.agent?.limit : q.messages?.limit) ?? "";
   const one = n === 1 ? ".one" : "";
@@ -152,7 +163,6 @@ function card(q, scope) {
       { class: "notice-text" },
       h("strong", { text: t(agent ? "quota.agent.title" : "quota.title") }),
       h("p", { text: body }),
-      (typed && h("p", { class: "quota-kept", text: t("quota.kept") })) || "",
       (local &&
         !agent &&
         h("p", { class: "quota-kept quota-local", text: t("quota.local") })) ||
@@ -187,7 +197,7 @@ export function renderQuota() {
   const q = applies() ? state.quota : null;
   if (q && quotaDue(q)) refreshQuota(); // the day changed while the tab slept
   watch();
-  // --- the card, above the message box
+  // --- the card, in the conversation after the last answer
   const scope = q
     ? quotaBlocks(q) || (q.stop === "agent" ? "agent" : null)
     : null;
@@ -200,11 +210,12 @@ export function renderQuota() {
       role: "status",
       hidden: true,
     });
-    dock.before(box);
+    $("conversation")?.after(box);
   }
   if (box) {
     const show = !!scope && !walled && state.view === "chat";
-    const sig = show ? [scope, state.prefs.lang, q.resetAt, !!$("composer-input")?.value.trim(), !!handlers.localOffered?.()].join("|") : ""; // prettier-ignore
+    const sig = show ? [scope, state.prefs.lang, q.resetAt, !!handlers.localOffered?.()].join("|") : ""; // prettier-ignore
+    const appear = show && box.hidden;
     if (box.dataset.sig !== sig) {
       box.dataset.sig = sig;
       box.dataset.error = show ? "quota_reached" : "";
@@ -212,10 +223,22 @@ export function renderQuota() {
       box.replaceChildren(...(show ? card(q, scope) : []));
     }
     box.hidden = !show;
+    if (appear) requestAnimationFrame(() => box.scrollIntoView?.({ block: "nearest" }));
   }
   // --- the line under the message box: the usual note far from the limit
   const note = document.querySelector(".dock-note");
   if (!note) return;
+  // at the limit (the card is in the conversation): one short line, the message kept in the box when there is one
+  const held = q && scope && scope !== "agent" && state.view === "chat" ? when(q) : "";
+  if (held) {
+    delete note.dataset.custom;
+    const typed = !!$("composer-input")?.value.trim();
+    const line = t(typed ? "quota.dock.kept" : "quota.dock", { when: held });
+    note.classList.add("is-quota");
+    if (note.textContent !== line || note.children.length) note.textContent = line;
+    said = line;
+    return;
+  }
   const left = q && !scope ? leftLine(q) : null;
   const custom = left && extras.line?.(left); // « Encore 3 messages sans compte · Créer un compte gratuit »
   if (custom) {

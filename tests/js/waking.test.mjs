@@ -261,11 +261,7 @@ test("health while the sheet is open: ready says « Prêt », down closes it for
   assert.equal(D.wakeSince({}, now), 0);
 });
 
-test("the « visit » sheet never claims the composer can be reached behind it; touch has its own hint", () => {
-  assert.equal(
-    WAKING_STRINGS.fr["wake.write"],
-    "Fermez cette fenêtre pour écrire votre message : il partira dès que Bird est prêt.",
-  );
+test("the sheet never claims the composer can be reached behind it; touch has its own hint", () => {
   assert.doesNotMatch(WAKING_STRINGS.fr["wake.write"], /déjà écrire/);
   assert.doesNotMatch(WAKING_STRINGS.en["wake.write"], /already write/);
   assert.match(WAKING_STRINGS.fr["wake.game.hint.touch"], /^Touchez pour battre des ailes/);
@@ -299,4 +295,25 @@ test("the CO₂ label stays readable (8 px on screen) at every scene height, and
     assert.ok(G.co2Px(scale) * scale >= 7.99, `${h} px: ${(G.co2Px(scale) * scale).toFixed(2)} px on screen`);
     assert.ok(G.co2Px(scale) <= 13.5, `${h} px: fits its cloud`);
   }
+});
+
+test("one close lasts the whole start: the key is the machine's start, never a turn", () => {
+  const health = { model_state: "waking", waking_since: 1764680000.7 };
+  const key = D.wakeEpisode(health);
+  assert.equal(key, "start:1764680000");
+  assert.equal(D.wakeEpisode({ model_state: "waking" }), "start:page");
+  assert.equal(D.wakeEpisode(null), "start:page");
+  // the person closes the sheet; a message sent later in the same start does not bring it back
+  let s = D.wakeReduce(D.CLOSED, { type: "open", key, since: 1 });
+  s = D.wakeReduce(s, { type: "close", user: true });
+  const after = D.wakeReduce(s, { type: "open", key: D.wakeEpisode(health), queued: true });
+  assert.equal(after.phase, "closed");
+  // a new start (another waking_since) may show it again
+  assert.equal(D.wakeReduce(s, { type: "open", key: D.wakeEpisode({ waking_since: 1764690000 }) }).phase, "open");
+});
+
+test("one wording for « you can write now »: the card and the sheet say the message goes once Bird is ready", () => {
+  assert.equal(WAKING_STRINGS.fr["wake.write"], "Votre message partira dès que Bird est prêt.");
+  assert.equal(WAKING_STRINGS.en["wake.write"], "Your message will go as soon as Bird is ready.");
+  for (const lang of ["fr", "en"]) assert.ok(!/ferm|close/i.test(WAKING_STRINGS[lang]["wake.write"]), lang);
 });

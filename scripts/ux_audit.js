@@ -1,7 +1,8 @@
 // UX audit (docs/UX.md, lot 3): for each view (home, welcome, settings, footprint, about, a picture ask, weather,
 // chart, code canvas, deck canvas, phone menu) at 360 px and 1280 px, light and dark, on the demo server:
 // interactive elements and elements on screen, elements without an accessible name, targets under 44 px, horizontal
-// overflow, text under 4.5:1 (3:1 large), starter tiles under the message box, the welcome's « Commencer » off screen,
+// overflow, text under 4.5:1 (3:1 large), starter tiles under the message box, starter titles of one row at different
+// heights (tilesMisaligned) or touching their card's border (titlesTight), the welcome's « Commencer » off screen,
 // ordinary spaces before « : ; ? ! » in French text, pictures shown, third-party requests, page errors. Screenshots
 // in SHOTS (look at them).
 //   BIRD_RATE_LIMIT=0 .venv/bin/python scripts/serve.py --demo --port 9471 &
@@ -213,6 +214,20 @@ const MEASURE = () => {
   const tiles = [...document.querySelectorAll("#starters > li")].filter(vis);
   const tilesHidden = comp && document.getElementById("empty") && vis(document.getElementById("empty"))
     ? tiles.filter((li) => li.getBoundingClientRect().bottom > comp.top + 1).length : 0;
+  // the starter grid: titles in one row start at the same height (± 2 px), and no title runs to its card's border
+  let tilesMisaligned = 0;
+  let titlesTight = 0;
+  const rows = new Map();
+  for (const li of tiles) {
+    const title = [...li.querySelectorAll(".starter-title, .starter-title-short")].find(vis);
+    if (!title) continue;
+    const card = li.querySelector(".starter")?.getBoundingClientRect();
+    const tr = title.getBoundingClientRect();
+    if (card && tr.right > card.right - 8) titlesTight += 1; // under 8 px of padding left: it touches the border
+    const key = Math.round(li.getBoundingClientRect().top);
+    rows.set(key, [...(rows.get(key) || []), tr.top + tr.height / 2]);
+  }
+  for (const mids of rows.values()) if (Math.max(...mids) - Math.min(...mids) > 2) tilesMisaligned += 1;
   const cta = document.querySelector("#welcome[open] .btn-cta");
   const ctaOff = cta ? +(cta.getBoundingClientRect().bottom > innerHeight + 1) : 0;
   // French typography: an ordinary space before : ; ? ! in the text shown (a line may start with it)
@@ -227,6 +242,8 @@ const MEASURE = () => {
   const pics = [...document.querySelectorAll(".web-image img")].filter((i) => i.complete && i.naturalWidth > 0).length;
   return {
     tilesHidden,
+    tilesMisaligned,
+    titlesTight,
     ctaOff,
     badPunct,
     pics,
@@ -404,7 +421,7 @@ async function ask(p, q, wait = 9000) {
           JSON.stringify({
             i: m.interactive,
             on: m.onScreen,
-            noName: m.noName.length, tilesHidden: m.tilesHidden, ctaOff: m.ctaOff, badPunct: m.badPunct, pics: m.pics,
+            noName: m.noName.length, tilesHidden: m.tilesHidden, tilesMisaligned: m.tilesMisaligned, titlesTight: m.titlesTight, ctaOff: m.ctaOff, badPunct: m.badPunct, pics: m.pics,
             small: m.small.length,
             over: m.overCount,
             h: m.hscroll,
