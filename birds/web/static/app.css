@@ -8344,29 +8344,20 @@ ol.a4-list > li::before {
   inline-size: 44px;
   block-size: 44px;
 }
+/* a plain 12px micro-label (design system: no pill, no dot on static metadata) */
 .w-kicker {
   justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-block-start: 4px;
-  padding: 4px 12px 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--bg);
-  font: 600 0.8rem/1.4 var(--sans);
-  color: var(--ink-2);
+  margin: 4px 0 0;
+  font: 500 0.75rem/1.4 var(--sans);
+  letter-spacing: 0.01em;
+  color: var(--muted);
 }
 .w-kicker i {
-  inline-size: 8px;
-  block-size: 8px;
-  border-radius: 50%;
-  background: var(--eco);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--eco) 22%, transparent);
+  display: none;
 }
 .welcome .w-title {
-  font: 850 clamp(1.85rem, 6.4vw, 2.6rem) / 1.04 var(--sans);
-  letter-spacing: -0.045em;
+  font: 700 clamp(1.85rem, 6.4vw, 2.6rem) / 1.06 var(--display);
+  letter-spacing: -0.03em;
   color: var(--brand);
   text-wrap: balance;
 }
@@ -11196,9 +11187,13 @@ ol.a4-list > li::before {
     margin: auto 0 0;
     border-radius: 22px 22px 0 0;
   }
-  /* the sheet holds without scrolling: a shorter title, the values on one line each, the actions in a row */
+  /* the sheet holds without scrolling: a shorter title, the values on one line each, the actions in a row; on a
+     phone the first value keeps its line, the two others their title (the brand type is wider than system-ui) */
   .welcome .w-title {
-    font-size: 1.6rem;
+    font-size: 1.5rem;
+  }
+  .w-value:not(:first-child) span:last-child {
+    display: none;
   }
   .welcome .w-step {
     gap: 9px;
