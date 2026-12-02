@@ -53,9 +53,12 @@ def test_the_canvas_memo_line_is_never_shown():
 
 def test_a_change_claimed_but_not_made_is_not_passed_on():
     open_code = {"doc": {"kind": "code"}}
-    assert claims_unmade_change("Voici une version corrigée et complète.", open_code, _run(""))
-    assert claims_unmade_change("Here is a corrected version.", open_code, _run(""))
-    assert not claims_unmade_change("Le chronomètre compte les secondes.", open_code, _run(""))
-    assert not claims_unmade_change("Voici une version corrigée.", None, _run(""))  # nothing open: no claim to check
+    edit = {"edit_turn": True}  # « il marche pas »: the canvas planned a patch of the open code
+    assert claims_unmade_change("Voici une version corrigée et complète.", open_code, _run(""), **edit)
+    assert claims_unmade_change("Here is a corrected version.", open_code, _run(""), **edit)
+    assert not claims_unmade_change("Le chronomètre compte les secondes.", open_code, _run(""), **edit)
+    assert not claims_unmade_change("Voici une version corrigée.", None, _run(""), **edit)  # nothing open: no claim
     made = N(canvas={"aid": "x"}, steps=[], answer="")
-    assert not claims_unmade_change("Voici une version corrigée.", open_code, made)  # a version did come out
+    assert not claims_unmade_change("Voici une version corrigée.", open_code, made, **edit)  # a version did come out
+    # an ordinary question asked while the code is open: never a claim to check (audit 02/12/2026)
+    assert not claims_unmade_change("Voici une version corrigée.", open_code, _run(""), words="c'est quoi un DOM ?")

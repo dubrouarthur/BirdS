@@ -2401,9 +2401,12 @@ def strip_memo(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).rstrip()
 
 
-def claims_unmade_change(answer: str, open_canvas, run) -> bool:
+def claims_unmade_change(answer: str, open_canvas, run, *, words: str = "", edit_turn: bool = False) -> bool:
     """« Voici une version corrigée » with a deliverable open while this turn produced no new version and no file:
-    the harness checks, the model's claim is not passed on (rien n'est inventé)."""
+    the harness checks, the model's claim is not passed on (rien n'est inventé). Only on a turn that asked to change
+    the open deliverable (``edit_turn``: the canvas planned a patch, a direct or a reopen; or ``words`` are an edit of
+    it): an ordinary question asked while a deck is open is answered, never turned into « je n'ai pas modifié »."""
+    from birds.canvas import intents as canvas_intents
     from birds.canvas import turn as canvas_turn
 
     doc = (open_canvas or {}).get("doc") if isinstance(open_canvas, dict) else None
@@ -2411,7 +2414,12 @@ def claims_unmade_change(answer: str, open_canvas, run) -> bool:
         return False
     if any(str(s.tool).startswith("make_") and not s.error for s in getattr(run, "steps", []) or []):
         return False
-    return bool(canvas_turn.CHANGE_CLAIM.search(answer or ""))
+    if not edit_turn:
+        try:
+            edit_turn = bool(words) and canvas_intents.edit_ask(words, str(doc.get("kind") or "doc"))
+        except Exception:  # noqa: BLE001 - a guess on the words never breaks a turn
+            edit_turn = False
+    return edit_turn and bool(canvas_turn.CHANGE_CLAIM.search(answer or ""))
 
 
 def decided_lang(pinned: str | None, messages: list[dict], ui: str | None, src: str | None = None) -> str | None:
@@ -2854,6 +2862,7 @@ class HarnessBackend:
         workspace = Path(tempfile.mkdtemp(prefix="bird-run-")) if ephemeral else self.workspace
         t0 = time.monotonic()
         image_texts, image_usage, hist_stats = [], [], None
+        edit_turn = False  # the canvas planned a change of the open deliverable (claims_unmade_change)
         data_prep = None  # data analysis hook (birds/harness/analysis/hooks.py): a table the harness computes on
         try:
             attach_dir = workspace if ephemeral else workspace / ATTACH_DIR
@@ -3022,6 +3031,7 @@ class HarnessBackend:
                         joined = bool(new_names or image_texts)  # this message brings a file or an image
                         cplan = canvas_web.plan_for(request, words, rl, self.canvas, attached=joined, agent=agent,
                                                     history=kept)  # fmt: skip
+                        edit_turn = cplan is not None and cplan.mode in ("patch", "direct", "reopen")
                         canvas_kw = dict(user_sent=user_sent, words=words, system=system, history=kept, lang=rl,
                                          mode="server", attached=joined)  # fmt: skip
                         if cplan is not None and (
@@ -3180,12 +3190,13 @@ class HarnessBackend:
             if data_prep is not None and data_prep.plan:  # the analysis spec, for « en courbe plutôt » next turn
                 turn_memo = (turn_memo + "\n" + data_hooks.memo_line(data_prep)).strip()
             answer_text = hide_out_paths(strip_tool_echo(strip_memo(str(run.answer))))
-            if claims_unmade_change(answer_text, request.canvas, run):
+            if claims_unmade_change(answer_text, request.canvas, run, words=words, edit_turn=edit_turn):
                 from birds.canvas import turn as canvas_turn
 
                 kind = ((request.canvas or {}).get("doc") or {}).get("kind") or "doc"
                 name = canvas_turn.NAMES.get(kind, canvas_turn.NAMES["doc"])[canvas_turn._lang2(out)]
-                answer_text = run.answer = canvas_turn.UNCHANGED[canvas_turn._lang2(out)].format(name=name)
+                # only the claiming sentence goes: the rest of the answer (content written inline, a question) stays
+                answer_text = run.answer = canvas_turn.without_claim(answer_text, out, name)
             request_words = (
                 str((request.resume or {}).get("state", {}).get("request", ""))
                 if request.resume is not None
@@ -3193,9 +3204,14 @@ class HarnessBackend:
             )
             tidied = tidy(str(run.answer), run.stop_reason)
             content = hide_out_paths(strip_tool_echo(strip_memo(tidied.text)))
-            # a sourced answer the model left unmarked: [n] after each sentence the page read really holds (R27)
-            content, _cited = citations.attribute(
-                content, sources, citations.source_texts(run.messages, run.steps, sources)
+            # the citations the harness stands behind (birds/web/citations.py): a reference list the model wrote
+            # itself goes (the sources panel is the list); each mark is checked against its page (a search result's
+            # position becomes the number of the page read from it, or its snippet becomes a source); an unmarked
+            # sentence gets [n] when a page read really holds it (R27)
+            content, _footer = citations.strip_footer(content, sources)
+            content, sources, _cites = citations.reconcile(
+                content, sources, citations.source_texts(run.messages, run.steps, sources),
+                citations.search_results(run.steps),
             )
             widgets = self._widgets(run, request, ctx, out, draft)
             subject = getattr(run, "picture_subject", "") or _picture_subject(request_words)

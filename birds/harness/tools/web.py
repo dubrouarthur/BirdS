@@ -383,4 +383,8 @@ def read_page(args: dict, ctx) -> str:
         found = extract_image(page, url)  # for the UI only: the model gets the text, never the image URL
         if found:
             add_image(ctx, found["src"], url, title, found["alt"], "page")
-    return f"URL: {url}\n" + (f"Title: {title}\n" if title else "") + "\n" + text
+    # the page's number in the sources panel, as every data tool gives it (fx, weather, entity): the model cites
+    # this number, never the position of the search result it came from
+    n_src = ctx.sources.index(url) + 1
+    cite = f"Source à citer : [{n_src}]" if getattr(ctx, "lang", "fr") != "en" else f"Source to cite: [{n_src}]"
+    return f"URL: {url}\n" + (f"Title: {title}\n" if title else "") + cite + "\n\n" + text
