@@ -78,9 +78,10 @@ engines:
   # Bing and Yahoo are kept in the default. Their quality depends on the egress IP's reputation: on the US instance's
   # IPv4, 11 relevant answers judged good of 40 and 5 off-topic ones; with IPv6 egress (ipv6EgressEnabled on the
   # Railway service: Yahoo and Wikipedia go out over IPv6) 40 of 40, none off-topic (docs/measures/
-  # searxng-evolve-2026-12-02.md). Since docs/measures/search-scalable-2026-12-02.md, Bird asks Brave's licensed API first and SearXNG only
-  # as the free fallback (cap reached, quota, outage, weak answer) and for headlines: their share of the traffic
-  # drops from every search to the few the licensed tier does not answer. No scraping engine is added here.
+  # searxng-evolve-2026-12-02.md). Since docs/measures/search-scalable-2026-12-02.md, Bird asks Brave's licensed API
+  # first and SearXNG only as the free fallback (cap reached, quota, outage, weak answer) and for headlines: their
+  # share of the traffic drops from every search to the few the licensed tier does not answer. No scraping engine is
+  # added here.
   - name: bing
     disabled: false
     weight: 1.2
