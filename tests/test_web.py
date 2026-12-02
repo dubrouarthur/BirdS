@@ -799,7 +799,9 @@ def test_static_payload_budget():
     # and the Studio's review fixes (Escape, Forward, drafts per owner, a version conflict, templates folded, a draft's
     # menu, the stale-draft banner, the chat and play icons: studio*.js/.css, conversation.js, app.js +17 kB raw)
     # measured 2607501 after the mobile audit (02/12/2026: keyed redraw, one-row phone composer, switches, kb ring)
-    assert total < 2611001, f"static payload is {total} bytes"  # measured 2587362 after the canvas edit pass (02/12/2026)
+    # and the sober waiting game (thin-line drawing, « Masquer le jeu » / « Jouer en attendant » kept in Bird's prefs:
+    # waking*.js/.css, +7.6 kB raw, loaded with the sheet only): measured 2615119 (02/12/2026)
+    assert total < 2618619, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

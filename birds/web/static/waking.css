@@ -5,10 +5,9 @@
   /* the game's colours, read by the canvas (waking-game.js palette) */
   --wg-ink: var(--ink);
   --wg-muted: var(--muted);
-  --wg-line: var(--control-line);
-  --wg-smoke: var(--line-strong);
+  --wg-line: var(--line-strong);
+  --wg-faint: var(--line);
   --wg-leaf: var(--eco);
-  --wg-sun: var(--wx-sun);
   --wg-card: var(--surface);
   inline-size: min(34rem, calc(100vw - 32px));
   max-block-size: calc(100dvh - 32px);
@@ -111,34 +110,61 @@
 .wk-sheet.wk-is-ready .wk-bar-label {
   color: var(--eco);
 }
+/* the game: secondary, under a hairline, no box of its own; a quiet label and « Masquer le jeu » above the scene */
 .wk-game {
-  margin-block-start: 20px;
-  padding: 14px 14px 10px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--bg);
+  margin-block-start: 18px;
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--line);
 }
 .wk-game-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
 }
 .wk-game-title {
   margin: 0;
-  font: 600 var(--fs-s) / 1.3 var(--sans);
-}
-.wk-score {
-  font-size: var(--fs-xs);
+  font: 500 var(--fs-xs) / 1.3 var(--sans);
   color: var(--muted);
+}
+/* a text button, the size of the words around it, with a target large enough to touch */
+.wk-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 32px;
+  margin: -6px -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: 500 var(--fs-xs) / 1.3 var(--sans);
+  cursor: pointer;
+}
+.wk-link:hover {
+  color: var(--ink);
+  background: var(--line);
+}
+.wk-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.wk-link svg {
+  inline-size: 14px;
+  block-size: 14px;
+}
+/* the game hidden: « Jouer en attendant », a quiet line at the start of the actions row */
+.wk-game-off {
+  margin-inline-end: auto;
+  padding-inline: 8px; /* the button's negative margin stays inside the sheet */
 }
 .wk-canvas {
   display: block;
   inline-size: 100%;
-  block-size: 140px;
-  margin-block-start: 10px;
-  border-radius: 10px;
+  block-size: 112px;
+  margin-block-start: 8px;
+  border-radius: 8px;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -153,14 +179,20 @@
 .wk-game-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 8px 12px;
   margin-block-start: 6px;
 }
 .wk-hint {
+  flex: 1;
   margin: 0;
   font-size: var(--fs-xs);
   color: var(--muted);
+}
+.wk-score {
+  flex: none;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .wk-queued {
   margin: 16px 0 0;
@@ -169,7 +201,9 @@
 }
 .wk-acts {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 12px;
   margin-block-start: 16px;
 }
 /* a phone (360 × 640 included): the whole sheet, « Fermer » too, fits the screen without scrolling */
@@ -200,12 +234,11 @@
   }
   .wk-game {
     margin-block-start: 12px;
-    padding: 10px 10px 8px;
-    border-radius: 14px;
+    padding-block-start: 10px;
   }
   .wk-canvas {
-    block-size: 104px;
-    margin-block-start: 6px;
+    block-size: 92px;
+    margin-block-start: 4px;
   }
   .wk-queued {
     margin-block-start: 10px;
@@ -217,7 +250,7 @@
 }
 @media (min-width: 900px) {
   .wk-canvas {
-    block-size: 160px;
+    block-size: 124px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -231,5 +264,5 @@
 }
 .wk-hint.wk-is-over {
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 500;
 }

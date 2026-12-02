@@ -11,7 +11,8 @@
 // sheet closes, the answer is drawn); a message in flight while the machine starts: « Prêt » on the first words. No
 // CSP or script error, no third party, no horizontal scroll. Also: the record survives « Fermer » mid-run; at
 // 360 × 640 (touch) the whole sheet fits, « Fermer » included, the hint says « Touchez » and the « visit » sheet asks
-// to close it to write; a model gone « down » while it is open closes it for the paused card.
+// to close it to write; a model gone « down » while it is open closes it for the paused card; « Masquer le jeu »
+// hides the game (keyboard, focus kept, remembered across a reload) and « Jouer en attendant » brings it back.
 // Screenshots: look at them.
 const { chromium } = require("playwright");
 const { spawn } = require("child_process");
@@ -74,7 +75,11 @@ async function newPage(browser, cfg, problems, health) {
     ...(cfg.touch ? { hasTouch: true, isMobile: true } : {}),
   });
   const page = await ctx.newPage();
-  await page.addInitScript(() => localStorage.setItem("bird.prefs", JSON.stringify({ lang: "fr", welcomed: true })));
+  // French, welcomed; a choice made on the page (« Masquer le jeu ») survives a reload
+  await page.addInitScript(() => {
+    const kept = JSON.parse(localStorage.getItem("bird.prefs") || "{}");
+    localStorage.setItem("bird.prefs", JSON.stringify({ ...kept, lang: "fr", welcomed: true }));
+  });
   // the health says what the test decides (« waking » until it lets go), the rest of it is the real server's
   await page.route("**/api/health*", async (route) => {
     const r = await route.fetch();
@@ -252,6 +257,48 @@ async function wentDown(browser) {
   await ctx.close();
 }
 
+/** « Masquer le jeu »: the game goes (keyboard), the focus stays in the sheet, the choice survives a reload, and
+ *  « Jouer en attendant » brings it back; Space is the page's again while it is hidden. */
+async function hideGame(browser, cfg) {
+  const problems = [];
+  const health = { waking: true };
+  const { ctx, page } = await newPage(browser, cfg, problems, health);
+  await page.goto(URL);
+  const s = sheet(page);
+  await s.waitFor({ state: "visible", timeout: 15000 });
+  const hide = s.locator('[data-act="wake-game-hide"]');
+  check(/Masquer le jeu/.test(await hide.innerText()), `${cfg.name}: « Masquer le jeu » is there, labelled`);
+  await hide.focus();
+  await page.keyboard.press("Enter"); // the keyboard hides it too
+  await s.locator("canvas.wk-canvas").waitFor({ state: "detached", timeout: 3000 });
+  check(await page.evaluate(() => document.activeElement?.dataset.act === "wake-game-show"),
+    `${cfg.name}: hidden, the focus is on « Jouer en attendant »`); // prettier-ignore
+  check(await s.isVisible(), `${cfg.name}: the sheet stays, only the game went`);
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("bird.prefs")).wakeGame);
+  check(kept === "off", `${cfg.name}: the choice is kept in Bird's prefs`);
+  await sleep(400);
+  await page.screenshot({ path: path.join(OUT, `waking-hidden-${cfg.name}.png`) });
+  // the next visit: still hidden, « Fermer » has the focus, Space plays nothing
+  await page.reload();
+  await s.waitFor({ state: "visible", timeout: 15000 });
+  await sleep(500);
+  check((await s.locator("canvas.wk-canvas").count()) === 0, `${cfg.name}: still hidden after a reload`);
+  check(await page.evaluate(() => document.activeElement?.dataset.act === "wake-close"), `${cfg.name}: « Fermer » has the focus`);
+  // « Jouer en attendant »: the game comes back, the scene has the focus, Space plays
+  await s.locator('[data-act="wake-game-show"]').click();
+  await s.locator("canvas.wk-canvas").waitFor({ state: "visible", timeout: 3000 });
+  check(await page.evaluate(() => document.activeElement?.classList.contains("wk-canvas")), `${cfg.name}: shown again, the scene has the focus`);
+  await sleep(300);
+  await page.keyboard.press("Space");
+  await sleep(1600);
+  check(/Score [1-9]/.test(await s.locator(".wk-score").innerText()), `${cfg.name}: shown again, Space plays`);
+  const back = await page.evaluate(() => JSON.parse(localStorage.getItem("bird.prefs")).wakeGame);
+  check(back === undefined, `${cfg.name}: shown again, remembered too`);
+  await noHScroll(page, cfg.name);
+  check(problems.length === 0, `${cfg.name}: no error ${problems.join(" | ")}`);
+  await ctx.close();
+}
+
 /** Reduced motion: a still scene, « Jouer » starts a slow run. */
 async function reducedMotion(browser) {
   const problems = [];
@@ -283,6 +330,7 @@ async function reducedMotion(browser) {
       if (ONLY && cfg.name !== ONLY) continue;
       console.log(cfg.name);
       await queued(browser, cfg);
+      await hideGame(browser, cfg);
     }
     if (!ONLY || ONLY === "desk-light") {
       await inflight(browser, CONFIGS[0]);

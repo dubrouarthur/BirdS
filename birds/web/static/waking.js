@@ -1,13 +1,15 @@
 // The waiting sheet: when someone writes to Bird while the hosted model's machine is starting (/api/health
 // « model_state: waking »), a calm modal sheet says why, honestly (the machines switch off when idle to save energy,
 // one is starting for them), shows a loading bar (elapsed time against a typical start, never full before the model
-// answers) and offers a little game in Bird's colours (waking-game.js, loaded when the sheet first opens). The
+// answers) and, under it, offers a small, quiet game in thin line (waking-game.js, loaded when the sheet opens). Not to
+// everyone's taste: « Masquer le jeu » hides it for good in this browser (Bird's prefs), « Jouer en attendant » brings
+// it back (waking-data.js gameShown / withGame). The
 // person can close it at any time: the message stays kept and goes on its own once the model answers (app.js).
 // While it is open the health is asked after 1 s, then every 5 s (the only poller then: app.js's « Me prévenir »
 // waits on it); « Prêt » then closes it, a model gone « down » closes it for the page's paused or opening card. Logic: waking-data.js; strings:
 // waking-i18n.js; styles: waking.css (loaded with the sheet). Never shown in the demo, Bird local or « Mon endpoint ».
 
-import { announce, button, h, state, t } from "./core.js";
+import { announce, button, h, icon, savePrefs, state, t } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import {
   READY_CLOSE_MS,
@@ -15,10 +17,12 @@ import {
   WAKE_POLL_MS,
   WAKE_TYPICAL_S,
   bestKeeper,
+  gameShown,
   wakeBar,
   wakeHealth,
   wakeReduce,
   wakeSince,
+  withGame,
 } from "./waking-data.js";
 import { WAKING_STRINGS } from "./waking-i18n.js";
 
@@ -106,6 +110,51 @@ function scoreText(score = 0) {
   return `${t("wake.game.score", { n: score })} · ${t("wake.game.best", { n: keeper ? keeper.best : readBest() })}`;
 }
 
+/** The game's part of the sheet: a quiet label and « Masquer le jeu » above the scene, the hint and score under it. */
+function gamePart() {
+  const canvas = h("canvas", {
+    class: "wk-canvas",
+    tabindex: "0",
+    role: "application",
+    "aria-label": t("wake.game.aria"),
+    "aria-describedby": "wk-hint",
+  });
+  const score = h("span", { class: "wk-score num", text: scoreText(0) });
+  const hint = h("p", { id: "wk-hint", class: "wk-hint", text: t(hintKey()) });
+  const start = reduced()
+    ? button("btn-outline btn-small", "play", t("wake.game.start"), () => play(), { "data-act": "wake-play" })
+    : null;
+  const hide = h("button", {
+    class: "wk-link",
+    type: "button",
+    text: t("wake.game.hide"),
+    "aria-label": t("wake.game.hide.aria"),
+    "data-act": "wake-game-hide",
+    onclick: () => setGame(false),
+  });
+  const section = h("section", { class: "wk-game", "aria-labelledby": "wk-game-title" },
+    h("div", { class: "wk-game-top" }, h("h3", { id: "wk-game-title", class: "wk-game-title", text: t("wake.game") }), hide),
+    canvas,
+    h("div", { class: "wk-game-foot" }, hint, start, score)); // prettier-ignore
+  canvas.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    canvas.focus({ preventScroll: true });
+    play();
+  });
+  return { section, canvas, score, hint, hide };
+}
+
+/** The game hidden: one discreet line to bring it back. */
+function offPart() {
+  const show = h("button", {
+    class: "wk-link wk-show",
+    type: "button",
+    "data-act": "wake-game-show",
+    onclick: () => setGame(true),
+  }, icon("play"), h("span", { text: t("wake.game.show") })); // prettier-ignore
+  return { section: h("div", { class: "wk-game-off" }, show), show };
+}
+
 function build() {
   const fill = h("span", { class: "wk-fill" });
   const bar = h("div", {
@@ -119,19 +168,7 @@ function build() {
   const secs = h("span", { class: "wk-secs num", "aria-hidden": "true" });
   const note = h("p", { class: "wk-note", text: t("wake.usual") });
   const label = h("span", { id: "wk-bar-label", class: "wk-bar-label", text: t("wake.bar") });
-  const canvas = h("canvas", {
-    class: "wk-canvas",
-    tabindex: "0",
-    role: "application",
-    "aria-label": t("wake.game.aria"),
-    "aria-describedby": "wk-hint",
-  });
-  const score = h("span", { class: "wk-score num", text: scoreText(0) });
-  const hint = h("p", { id: "wk-hint", class: "wk-hint", text: t(hintKey()) });
   const live = h("p", { class: "sr-only", "aria-live": "polite" });
-  const start = reduced()
-    ? button("btn-outline btn-small", "spark", t("wake.game.start"), () => play(), { "data-act": "wake-play" })
-    : null;
   const queued = h("p", { class: "wk-queued" });
   const close = h("button", {
     class: "btn btn-outline",
@@ -141,33 +178,52 @@ function build() {
     "data-act": "wake-close",
   });
   const title = h("h2", { id: "wk-title", class: "wk-title", text: t("wake.title") });
+  const shown = gameShown(state.prefs);
+  const part = shown ? gamePart() : offPart();
+  const acts = h("div", { class: "wk-acts" }, !shown && part.section, close); // hidden: « Jouer en attendant » beside « Fermer »
   const d = h("dialog", { class: "wk-sheet", "aria-labelledby": "wk-title", "aria-describedby": "wk-lead" },
     h("div", { class: "wk-head" }, h("span", { class: "wk-badge" }, mark()), title),
     h("p", { id: "wk-lead", class: "wk-lead", text: t("wake.lead") }),
     h("div", { class: "wk-progress" },
       h("div", { class: "wk-bar-top" }, label, secs), bar, note),
-    h("section", { class: "wk-game", "aria-labelledby": "wk-game-title" },
-      h("div", { class: "wk-game-top" }, h("h3", { id: "wk-game-title", class: "wk-game-title", text: t("wake.game") }), score),
-      canvas, h("div", { class: "wk-game-foot" }, hint, start), live),
     queued,
-    h("div", { class: "wk-acts" }, close));  // prettier-ignore
+    shown && part.section,
+    live,
+    acts);  // prettier-ignore
   close.addEventListener("click", () => d.close()); // its own sheet, never a newer one
   d.addEventListener("keydown", (e) => {
+    if (!game || !ui?.canvas) return; // the game hidden: every key is the page's
     const k = e.key;
-    if (k !== " " && k !== "ArrowUp" && !(k === "Enter" && e.target === canvas)) return;
+    if (k !== " " && k !== "ArrowUp" && !(k === "Enter" && e.target === ui.canvas)) return;
     if (e.target.closest?.("button, a, input, textarea, select")) return; // a focused button keeps its keys
-    if (reduced() && game?.game.state === "idle" && e.target !== canvas) return;
+    if (reduced() && game.game.state === "idle" && e.target !== ui.canvas) return;
     e.preventDefault();
-    play();
-  });
-  canvas.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    canvas.focus({ preventScroll: true });
     play();
   });
   d.addEventListener("close", () => onClose(d));
-  ui = { fill, bar, secs, note, label, canvas, score, hint, live, queued, title, close };
+  ui = { fill, bar, secs, note, label, live, queued, title, close, acts, part, ...part };
   return d;
+}
+
+/** « Masquer le jeu » / « Jouer en attendant »: remembered in this browser (Bird's prefs), the focus kept in place. */
+function setGame(on) {
+  if (!ui) return;
+  state.prefs = withGame(state.prefs, on);
+  savePrefs();
+  game?.destroy(); // the record is already kept (bestKeeper)
+  game = null;
+  const next = on ? gamePart() : offPart();
+  const prev = ui.part;
+  ui.canvas = ui.score = ui.hint = ui.hide = ui.show = null;
+  Object.assign(ui, { part: next }, next);
+  prev.section.remove();
+  if (on) ui.live.before(next.section);
+  else ui.acts.prepend(next.section);
+  ui.live.textContent = t(on ? "wake.game.shown" : "wake.game.hidden");
+  if (on) {
+    ui.canvas.focus({ preventScroll: true });
+    loadGame();
+  } else next.show.focus({ preventScroll: true });
 }
 
 function paint() {
@@ -190,22 +246,22 @@ function paint() {
 }
 
 async function loadGame() {
-  if (game || !ui) return;
-  const mine = ui;
+  if (game || !ui?.canvas) return;
+  const mine = ui.canvas;
   try {
     const { mountGame } = await import("./waking-game.js");
-    if (ui !== mine || game) return; // closed (or another sheet) meanwhile
+    if (ui?.canvas !== mine || game) return; // closed, hidden (or another sheet) meanwhile
     keeper = keeper || bestKeeper(readBest, writeBest);
-    game = mountGame(ui.canvas, {
+    game = mountGame(mine, {
       reduced: reduced(),
       label: t("wake.game.hit"),
       onScore: (n) => {
         keeper.score(n); // the record is kept at once: closing mid-run never loses it
-        if (ui) ui.score.textContent = scoreText(n);
+        if (ui?.score) ui.score.textContent = scoreText(n);
       },
       onOver: (n) => {
         const record = keeper.over(n);
-        if (!ui) return;
+        if (!ui?.hint) return;
         ui.score.textContent = scoreText(n);
         const said = record ? t("wake.game.record", { n }) : t(coarse() ? "wake.game.over.touch" : "wake.game.over", { n });
         ui.live.textContent = said;
@@ -214,13 +270,13 @@ async function loadGame() {
       },
     });
   } catch {
-    ui?.canvas.closest(".wk-game")?.setAttribute("hidden", ""); // the bar and the words still say it all
+    mine.closest(".wk-game")?.setAttribute("hidden", ""); // the bar and the words still say it all
   }
 }
 
 /** Space, ↑, a click, a tap or « Jouer »: flap (start, or start again after a fall). */
 function play() {
-  if (!game || !ui || S.phase !== "open") return;
+  if (!game || !ui?.hint || S.phase !== "open") return;
   const before = game.game.state;
   if (!game.flap()) return; // a press just after a fall: the same press, not « play again »
   if (before === "run") return;
@@ -283,10 +339,14 @@ export async function openWaking({ key = "visit", queued = false } = {}) {
     document.body.append(dialog);
     paint();
     dialog.showModal();
-    // the scene takes the focus (Space plays at once) without a ring: the ring is for a keyboard that comes back to it
-    ui.canvas.classList.add("wk-quiet");
-    ui.canvas.addEventListener("blur", () => ui?.canvas.classList.remove("wk-quiet"), { once: true });
-    ui.canvas.focus({ preventScroll: true });
+    // the scene takes the focus (Space plays at once) without a ring: the ring is for a keyboard that comes back to it;
+    // the game hidden, « Fermer » has it (never the « Jouer en attendant » line)
+    const scene = ui.canvas;
+    if (scene) {
+      scene.classList.add("wk-quiet");
+      scene.addEventListener("blur", () => scene.classList.remove("wk-quiet"), { once: true });
+      scene.focus({ preventScroll: true });
+    } else ui.close.focus({ preventScroll: true });
     clearInterval(tick);
     tick = setInterval(paint, 500);
     clearTimeout(poll);
