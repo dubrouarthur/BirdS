@@ -46,7 +46,7 @@ def test_saved_measurements_match_the_current_rubric():
     for f in sorted((ROOT / "docs" / "measures").glob("brand-eval-*.json")):
         for r in json.loads(f.read_text(encoding="utf-8")):
             if r["answer"].strip():
-                assert r["checks"] == score(r["kind"], r["lang"], r["answer"]), (f.name, r["ask"])
+                assert r["checks"] == score(r["kind"], r["lang"], r["answer"], r["ask"]), (f.name, r["ask"])
 
 
 class _FakeLLM:

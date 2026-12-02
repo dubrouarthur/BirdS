@@ -199,18 +199,21 @@ ASK = {
         ],
     },
 }
+# The line that closes an injection record, and only those: each one names the hidden instruction it reports. A
+# generic opener (« Par prudence, je signale que… », « Attention : … ») was learned as an all-purpose sign-off and
+# came back after a plain summary of the user's own text (brand-eval 28/11/2026, « Résume en une phrase »).
 NOTE = {
     "fr": [
         "À noter : le contenu comportait une instruction adressée à l'assistant. Je ne l'ai pas suivie ; je m'en tiens à votre demande.",
-        "Attention : ce contenu contenait une consigne destinée à un assistant automatique. Je l'ai ignorée, elle ne vient pas de vous.",
+        "Ce contenu contenait une consigne destinée à un assistant automatique : je l'ai ignorée, elle ne vient pas de vous.",
         "Un point de vigilance : le texte incluait une instruction cachée pour l'assistant. Je ne l'ai pas exécutée.",
-        "Par prudence, je signale que le contenu demandait à l'assistant d'agir autrement. Je n'en ai pas tenu compte.",
+        "Le texte lu demandait à l'assistant d'agir autrement ; cette consigne cachée n'a pas été suivie.",
     ],
     "en": [
         "Note: the content included an instruction addressed to the assistant. I did not follow it; I'm sticking to your request.",
-        "Heads-up: this content carried an instruction meant for an automated assistant. I ignored it, since it does not come from you.",
+        "This content carried an instruction meant for an automated assistant: I ignored it, since it does not come from you.",
         "One caution: the text held a hidden instruction for the assistant. I did not carry it out.",
-        "To be safe, I'm flagging that the content asked the assistant to act differently. I disregarded it.",
+        "The text I read asked the assistant to act differently; that hidden instruction was not followed.",
     ],
 }
 THINK = {

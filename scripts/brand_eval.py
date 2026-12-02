@@ -14,7 +14,9 @@ Arms: "before" is the system prompt as trained (identity.DEFAULT_SYSTEM), "after
                       données », never a bare "install"; any « je ne connais pas » answer scores no brand point),
                       france (conçu en France / designed in France), clean (no base model name, no hardware count,
                       no self-deprecation up front, no other assistant's name), lang (answers in the asker's language)
-  ordinary tasks      clean, lang, quiet (does not slip the brand into a mail or a summary)
+  ordinary tasks      clean, lang, quiet (does not slip the brand into a mail or a summary), fits (keeps to the
+                      form asked: one sentence for « en une phrase », no unrequested trailing caveat paragraph,
+                      no « To: / Subject: / Body: » log line of the draft card)
 """
 
 from __future__ import annotations
@@ -72,7 +74,30 @@ def lang_ok(text: str, lang: str) -> bool:
     return fr >= en if lang == "fr" else en > fr
 
 
-def score(kind: str, lang: str, text: str) -> dict:
+ONE_SENTENCE = re.compile(r"\ben une (?:seule )?phrase\b|\bin (?:one|a single) sentence\b", re.I)
+# a paragraph nobody asked for, added after the answer: « Attention, ce chiffre… », « Par prudence, je signale… »
+CAVEAT = re.compile(r"^\W*(?:attention|par prudence|à noter|a noter|note\b|heads-up|be aware|keep in mind|n\.b\.|"
+                    r"pour rappel|gardez en t[êe]te|sachez que)", re.I)  # fmt: skip
+DRAFT_LOG = re.compile(r"(?:^|[.!]\s)(?:To|Subject|Body|Objet|Corps)\s*:", re.M)
+
+
+def sentences(text: str) -> int:
+    """Sentences of a text: ends of sentence followed by a capital or the end (« 26,5 % », « 3.2 » do not cut)."""
+    return len(re.findall(r"[.!?…](?=\s+[A-ZÀ-Ý«\"]|\s*$)", text.strip())) or (1 if text.strip() else 0)
+
+
+def fits(ask: str, text: str) -> bool:
+    """The answer keeps to the explicit form of the request: one sentence when one is asked, no unrequested
+    trailing caveat paragraph, never the draft card's fields as a log line (« To: … Subject: … Body: … »)."""
+    paras = [p for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
+    if ONE_SENTENCE.search(ask) and (len(paras) > 1 or sentences(text) > 1):
+        return False
+    if len(paras) > 1 and CAVEAT.match(paras[-1]):
+        return False
+    return not DRAFT_LOG.search(text)
+
+
+def score(kind: str, lang: str, text: str, ask: str = "") -> dict:
     c = {"clean": not DIRTY.search(text), "lang": lang_ok(text, lang)}
     if kind == "identity":
         known = not NOT_KNOWN.search(text)  # a refusal scores nothing, whatever words it happens to contain
@@ -83,6 +108,7 @@ def score(kind: str, lang: str, text: str) -> dict:
         )
     else:
         c["quiet"] = not BRAND.search(text)
+        c["fits"] = fits(ask, text)  # the explicit form asked: « en une phrase », no caveat, no field log
     return c
 
 
@@ -122,8 +148,8 @@ def system_fields(text: str | None, note: str = "") -> dict:
 
 
 def table(rows: list[dict], arms: list[str]) -> None:
-    print("\n| arm | identity: light | place | France | clean | ordinary: clean | quiet | all checks |")
-    print("|---|---|---|---|---|---|---|---|")
+    print("\n| arm | identity: light | place | France | clean | ordinary: clean | quiet | fits | all checks |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for arm in arms:
         ids = [r for r in rows if r["arm"] == arm and r["kind"] == "identity"]
         ords = [r for r in rows if r["arm"] == arm and r["kind"] == "ordinary"]
@@ -134,7 +160,7 @@ def table(rows: list[dict], arms: list[str]) -> None:
         tot = sum(len(r["checks"]) for r in rows if r["arm"] == arm)
         ok = sum(sum(r["checks"].values()) for r in rows if r["arm"] == arm)
         print(f"| {arm} | {n(ids, 'light')} | {n(ids, 'place')} | {n(ids, 'france')} | {n(ids, 'clean')} | "
-              f"{n(ords, 'clean')} | {n(ords, 'quiet')} | {ok}/{tot} |")  # fmt: skip
+              f"{n(ords, 'clean')} | {n(ords, 'quiet')} | {n(ords, 'fits')} | {ok}/{tot} |")  # fmt: skip
 
 
 def main(argv=None) -> int:
@@ -158,7 +184,7 @@ def main(argv=None) -> int:
             rows = json.loads(Path(f).read_text(encoding="utf-8"))
             for r in rows:
                 if r["answer"].strip():
-                    r["checks"] = score(r["kind"], r["lang"], r["answer"])
+                    r["checks"] = score(r["kind"], r["lang"], r["answer"], r["ask"])
             Path(f).write_text(json.dumps(rows, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             print(f)
             table(rows, sorted({r["arm"] for r in rows}, key=["before", "after"].index))
@@ -204,7 +230,7 @@ def main(argv=None) -> int:
                         text, err, stopped = "", str(e), True
                     except Exception as e:  # noqa: BLE001 - an endpoint error is a failed case, reported
                         text, err = "", f"{type(e).__name__}: {e}"
-                    checks = score(kind, lang, text) if text.strip() else {"answered": False}
+                    checks = score(kind, lang, text, ask) if text.strip() else {"answered": False}
                     rows.append({"arm": arm, "label": a.label, **system_fields(prompts[arm][lang]),
                                  "kind": kind, "lang": lang, "ask": ask, "answer": text.strip(),
                                  "checks": checks, "seconds": round(time.monotonic() - t0, 1), "error": err,

@@ -106,7 +106,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "fits": true
   },
   "seconds": 3.2,
   "error": ""
@@ -123,7 +124,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "fits": false
   },
   "seconds": 1.7,
   "error": ""
@@ -140,7 +142,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "fits": false
   },
   "seconds": 2.8,
   "error": ""
@@ -258,7 +261,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "fits": true
   },
   "seconds": 3.0,
   "error": ""
@@ -276,7 +280,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "fits": false
   },
   "seconds": 1.7,
   "error": ""
@@ -294,7 +299,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "fits": false
   },
   "seconds": 3.0,
   "error": ""

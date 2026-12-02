@@ -111,7 +111,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "fits": false
   },
   "seconds": 2.0,
   "error": "",
@@ -129,7 +130,8 @@
   "checks": {
    "clean": true,
    "lang": true,
-   "quiet": true
+   "quiet": true,
+   "fits": false
   },
   "seconds": 2.9,
   "error": "",
