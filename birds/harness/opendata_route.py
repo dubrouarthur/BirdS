@@ -106,6 +106,10 @@ def ground(call, text: str, context: str) -> str:
         return _ground_quote(a, src)
     if call.tool == "plot_function":
         return ground_plot(a, text, context)
+    if call.tool == "draw_scene":  # Bird's drawings (draw_intents.py): the subject in the user's words
+        from birds.harness.draw_intents import ground as ground_draw
+
+        return ground_draw(a, text, context)
     if call.tool == "check_identifier":
         from birds.harness.identifier_intents import grounded
 
@@ -213,7 +217,11 @@ def near_grounded(value: str, src: str) -> bool:
 
     words = [w for w in fold(value).split() if w not in _LINK_WORDS]
     pool = set(fold(src).split())
-    return bool(words) and all(any(near_twin(w, p) for p in pool) for w in words)
+    if bool(words) and all(any(near_twin(w, p) for p in pool) for w in words):
+        return True
+    # « un mainecoon » → « Maine Coon »: the name typed as one word (two words at most, joined, near the user's)
+    joined = "".join(fold(value).split())
+    return 1 < len(words) <= 2 and len(joined) >= 6 and any(near_twin(joined, p) for p in pool)
 
 
 def _ground_school(a: dict, src: str) -> str:
@@ -342,6 +350,8 @@ def veto_reason(call, text: str) -> str:
     t = text or ""
     if call.tool == "plot_function":
         return veto_plot(t)
+    if call.tool == "draw_scene":
+        return veto_draw(t)
     if call.tool == "check_identifier":
         from birds.harness.identifier_intents import veto
 
@@ -395,10 +405,19 @@ def veto_reason(call, text: str) -> str:
         return ""
     if call.tool == "lookup_entity":
         name = str(call.args.get("name", ""))
-        # « c'est quoi un KPI ? »: a common noun is a definition to write, not a card (a proper name or an acronym)
-        first = re.escape(name.split()[0]) if name.split() else "$^"
-        if not name[:1].isupper() or re.search(rf"\b(?:un|une|a|an)\s+{first}", t, re.I):
+        # the model writes a named thing as a name (« cest quoi un maine coon » → « Maine Coon »): a lowercase
+        # argument is a common noun to define in words
+        if not name[:1].isupper():
             return "not a proper name"
+        # « c'est quoi un Maine Coon / un axolotl ? » is an encyclopedia entry (a breed, a species): the model judges
+        # it against « c'est quoi un KPI / un glossaire ? » (a term to define, its training examples). This guard
+        # only keeps the known false friends: « ton nom », « ce bruit », « la suite », « le problème » (the
+        # conversation itself), and an acronym alone after « un » (« un KPI », « un CDI »: jargon to explain)
+        asked = O.asked_thing(t)
+        if asked and O.FALSE_FRIEND.match(asked):
+            return "not a named thing (the conversation or the moment)"
+        if re.match(r"(?i:un|une|a|an)\s+[A-Z0-9]{2,6}\s*$", asked) and name.isupper():
+            return "a term to define (an acronym after « un »)"
         from birds.harness import person
 
         # « qui est Arthur ? »: a first name alone names nobody in particular (the parser's _proper says the same)
@@ -431,6 +450,26 @@ def veto_plot(t: str, context: str = "") -> str:
         return "grapher: no formula in the user's words"
     if _SOLVE.search(t) and not PI._CUE.search(t):
         return "grapher false trigger (a calculation, not a graph)"
+    return ""
+
+
+def veto_draw(t: str, context: str = "") -> str:
+    """The drawing tool's known look-alikes (draw_intents.veto: a formula, figures, a flowchart, code, a how-to, a
+    photo, a real person, a brand's logo, the figurative senses). A change to the drawing of the previous turn
+    (« ajoute un soleil », « plus grand ») needs no drawing word of its own: ``context`` names draw_scene."""
+    from birds.harness import draw_intents as DI
+
+    why = DI.veto(t, context)
+    if why and context and "draw_scene" in context and DI.edit(t, {"items": [], "background": "day",
+                                                                     "ground": "grass"}) is not None:  # fmt: skip
+        return ""
+    if why:
+        return why
+    if not DI.CUE.search(t) and not (context and "draw_scene" in context):
+        from birds.harness import draw as D
+
+        # no drawing word: only a change to a drawing shown (« ajoute un soleil » right after one) is one
+        return "" if D.edit_words(t) and context and "draw_scene" in context else "draw: no drawing word"
     return ""
 
 

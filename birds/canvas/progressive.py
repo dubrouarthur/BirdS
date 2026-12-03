@@ -119,6 +119,7 @@ def schema(kind: str, words: str = "") -> dict:
             "image_query": {"type": "string", "maxLength": 60},
             "data": {"type": "string", "enum": list(DATA)},
             "indicator": {"type": "string", "enum": ["", *INDICATORS]},
+            "chart_type": {"type": "string", "enum": ["", *dsl.CHART_TYPES]},
             "places": {"type": "string", "maxLength": 80},
             "since": {"type": "string", "maxLength": 10},
             "search": {"type": "string", "maxLength": 120},
@@ -151,7 +152,8 @@ PLAN = {
             '"layout": "<{layouts}>", "visual": "<image|chart|kpi|table|diagram|timeline|steps|compare|cards|quote|none>", '
             '"image_query": "<ce qu\'on voit sur la photo, 2 à 5 mots en anglais, si visual=image>", "data": "<none|request|web|statistics>", '
             '"indicator": "<{indicators}, si data=statistics>", "places": "<pays ou villes, si data=statistics>", '
-            '"since": "<année de début>", "search": "<requête web, si data=web>", '
+            '"since": "<année de début>", "chart_type": "<si visual=chart : line pour une évolution dans le temps, bar '
+            'pour comparer, pie pour les parts d\'un tout (5 au plus)>","search": "<requête web, si data=web>", '
             '"facts": ["<un fait de la demande à reprendre>"]}}]}}\n'
             "Règles : {lo} à {hi} diapositives, une idée chacune, dans un ordre qui raconte une histoire ; un "
             "visuel sur la plupart des diapositives, varié (image sur 2 à 4 diapositives, chiffres clés, frise, "
@@ -170,7 +172,8 @@ PLAN = {
             '"layout": "<{layouts}>", "visual": "<image|chart|kpi|table|diagram|timeline|steps|compare|cards|quote|none>", '
             '"image_query": "<what the photo shows, 2 to 5 words, if visual=image>", "data": "<none|request|web|statistics>", '
             '"indicator": "<{indicators}, if data=statistics>", "places": "<countries or towns, if '
-            'data=statistics>", "since": "<start year>", "search": "<web query, if data=web>", '
+            'data=statistics>", "since": "<start year>", "chart_type": "<if visual=chart: line for a trend over time, bar to '
+            'compare, pie for the parts of a whole (5 at most)>","search": "<web query, if data=web>", '
             '"facts": ["<a fact of the request to use>"]}}]}}\n'
             "Rules: {lo} to {hi} slides, one idea each, in an order that tells a story; a visual on most slides, "
             "varied (a picture on 2 to 4 slides, key figures, timeline, steps, comparison…); a chart only from real "
@@ -190,7 +193,8 @@ PLAN = {
             '"layout": "bullets", "visual": "<image|chart|kpi|table|diagram|timeline|steps|compare|none>", '
             '"image_query": "<ce qu\'on voit sur la photo, 2 à 5 mots en anglais, si visual=image>", "data": "<none|request|web|statistics>", '
             '"indicator": "<{indicators}, si data=statistics>", "places": "<pays ou villes>", '
-            '"since": "<année de début>", "search": "<requête web, si data=web>", '
+            '"since": "<année de début>", "chart_type": "<si visual=chart : line pour une évolution dans le temps, bar '
+            'pour comparer, pie pour les parts d\'un tout (5 au plus)>","search": "<requête web, si data=web>", '
             '"facts": ["<un fait de la demande à reprendre>"]}}]}}\n'
             "Règles : {lo} à {hi} sections, d'abord celles que la demande nomme ; un tableau, un graphique ou une "
             "figure là où ils aident ; un graphique seulement à partir de vraies données (data=statistics : "
@@ -207,7 +211,8 @@ PLAN = {
             '"layout": "bullets", "visual": "<image|chart|kpi|table|diagram|timeline|steps|compare|none>", '
             '"image_query": "<what the photo shows, 2 to 5 words, if visual=image>", "data": "<none|request|web|statistics>", '
             '"indicator": "<{indicators}, if data=statistics>", "places": "<countries or towns>", '
-            '"since": "<start year>", "search": "<web query, if data=web>", '
+            '"since": "<start year>", "chart_type": "<if visual=chart: line for a trend over time, bar to '
+            'compare, pie for the parts of a whole (5 at most)>","search": "<web query, if data=web>", '
             '"facts": ["<a fact of the request to use>"]}}]}}\n'
             "Rules: {lo} to {hi} sections, the ones the request names first; a table, a chart or a figure where it "
             "helps; a chart only from real data (data=statistics: unemployment, inflation, GDP, growth, population, "
@@ -240,6 +245,7 @@ class Item:
     places: str = ""
     since: str = ""
     search: str = ""
+    chart_type: str = ""  # the planner's choice for a chart of data (line, bar, pie); chartsense guards it
     facts: list[str] = field(default_factory=list)  # from the request only (checked)
     ideas: list[str] = field(default_factory=list)  # planned facts no source carries: an intention, never a fact
 
@@ -386,7 +392,8 @@ def parse_outline(
             query = ""
         items.append(Item(title, _s(r.get("intent"), 200), layout, visual, query, data, indicator,
                           _s(r.get("places"), 80), _s(r.get("since"), 10), _s(r.get("search"), 120),
-                          facts[:4]))  # fmt: skip
+                          chart_type=str(r.get("chart_type") or "") if r.get("chart_type") in dsl.CHART_TYPES else "",
+                          facts=facts[:4]))  # fmt: skip
     if len(items) < min(3, lo):
         return None
     if len(items) > hi:
@@ -510,6 +517,8 @@ def write_message(o: Outline, i: int, words: str, lang: str, got: Gathered, lead
         if o.kind == "deck" or visual in ("table", "chart_request", "chart_data", "timeline", "steps", "compare")
         else ""
     )
+    if visual == "chart_request" and it.chart_type in dsl.CHART_TYPES:
+        hint = hint.replace("type=bar", f"type={it.chart_type}")  # the planner's choice (checked by chartsense)
     cite = (
         (
             "; cite la source d'un fait par son numéro entre crochets, par exemple [2]"
@@ -604,7 +613,9 @@ def check_figures(block: dict, allowed: set[float], kind: str) -> int:
             if len(kept) < 2:
                 continue
             p["rows"] = kept
-        elif t == "chart" and not p.get("source"):  # a chart the model wrote: every value must be given
+        elif t == "chart" and p.get("origin") not in dsl.CHART_ORIGINS:
+            # a chart the model wrote, whatever source it typed: every value must be given (only the harness sets
+            # ``origin``, for the series it fetched itself)
             vals = [v for r in p.get("rows") or [] for v in r[1:] if isinstance(v, int | float)]
             if any(not cc.supported(float(v), allowed) for v in vals if abs(v) >= 13 or not float(v).is_integer()):
                 dropped += 1
@@ -1069,14 +1080,20 @@ class Pipeline:
             if url.startswith("https://")
             else 0
         )
-        label = " ".join(x for x in [str(src.get("label") or ""), str(src.get("dataset") or "")] if x)
-        part = {"t": "chart", "type": spec.get("type") if spec.get("type") in dsl.CHART_TYPES else "line",
+        from birds.harness import chartsense
+
+        structured = chartsense.src_of(spec)
+        line = chartsense.source_line(structured, self.env.lang).split(":", 1)[-1].strip()  # « Eurostat (…) · CC BY »
+        kind = it.chart_type if it.chart_type in dsl.CHART_TYPES else spec.get("type")  # the planner's choice first
+        part = {"t": "chart", "type": kind if kind in dsl.CHART_TYPES else "line",
                 "unit": str(spec.get("unit") or "")[:8], "title": str(spec.get("title") or "")[:120],
                 "columns": [str(c)[:80] for c in spec.get("columns") or []][:7],
                 "rows": [[str(r[0])[:80]] + list(r[1:7]) for r in spec.get("rows") or []][: dsl.MAX_ROWS],
-                "source": (label + (f" [{n}]" if n else ""))[:200]}  # fmt: skip
+                "source": (line + (f" [{n}]" if n else ""))[:200], "origin": "statistics",
+                "src": structured}  # fmt: skip
         try:
-            part = dsl._part_ok(part)
+            shaped, _ = chartsense.finish(part, self.env.lang)  # the guard: a type that fits, a takeaway, alt text
+            part = dsl._part_ok(shaped or part)
         except Exception:  # noqa: BLE001 - a series that does not fit the chart shape is not drawn
             return None, []
         facts_txt = re.search(r"données réelles[^.]*\.\s*(.+?)\. Ne redessine|real data[^.]*\.\s*(.+?)\. Do not", text)

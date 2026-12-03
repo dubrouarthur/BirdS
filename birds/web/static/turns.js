@@ -30,7 +30,6 @@ import { deckPreview, docPreview, sheetPreview } from "./previews.js";
 import { modelDownCard, unreachableCard } from "./local.js";
 import { MODEL_DOWN } from "./local-data.js";
 import { CONFIG_ERRORS, continuable, errorText } from "./errors.js";
-import { launchAt, launchWhen } from "./launch-data.js"; // the official opening (docs/LAUNCH.md)
 import * as lazy from "./lazy.js"; // canvas, widgets, charts, editor: loaded on first need (SYS-03)
 import { renderAgents, renderChecks } from "./agents.js";
 import { footprintAnswer } from "./footprint.js";
@@ -39,7 +38,7 @@ import { enhanceAnswer } from "./modules.js";
 import { renderChips, transforms } from "./followups.js";
 import { inlineEditor, versionPager } from "./conversation.js"; // « ‹ 1/2 › », editing a question in place
 import { versionInfo } from "./conversation-data.js";
-import { speakButton } from "./personal.js"; // « Lire à voix haute »
+import { noteHabit, personalBadge, prefChip, speakButton } from "./personal.js"; // read aloud, « Pourquoi ? », proposals
 import { birdIcon, flightTag, flyingBird, flyingText, renderFlight } from "./reflexion.js"; // Mode Réflexion
 import { REWRITE_GLYPHS, copyAnswer, feedbackPanel, feedbackThanks, glyph, serialize, setSourcesOpen, treeOf, typeset } from "./answers.js"; // math, citations, rich copy, feedback (chat audit C2)
 
@@ -1297,6 +1296,7 @@ function renderActions(turn, isLast) {
       { "data-act": "copy" },
     ),
     speakButton(turn), // « Lire à voix haute »: an on-device voice only, else no button (personal.js)
+    (isLast || turn.ui?.whyOpen) && personalBadge(turn), // « Personnalisé · Pourquoi ? »: the last answer only (calm)
     // every answer can be drawn again (a new version from there, the pager keeps the others); an earlier answer does
     // not read the busy state, so a send redraws only the last turn: the CSS hides its button while one is written
     (!isLast || !busyNow()) &&
@@ -1342,7 +1342,10 @@ function renderActions(turn, isLast) {
             t("act.rewrite"),
             "rewrite",
             null,
-            transforms().map(([label, prompt], i) => [glyph(REWRITE_GLYPHS[i] || "edit"), label, `tf-${i}`, () => handlers.onSuggest(prompt)]),
+            transforms().map(([label, prompt], i) => [glyph(REWRITE_GLYPHS[i] || "edit"), label, `tf-${i}`, () => {
+              noteHabit(`transform.${REWRITE_GLYPHS[i]}`); // a click counted (never a word): « Vos habitudes »
+              handlers.onSuggest(prompt);
+            }]),
           ]]
         : []),
     ]),
@@ -1481,18 +1484,10 @@ function renderError(turn, isLast) {
   // and a way out: the demo, or « Me prévenir » (a quiet check every 30 s, then the message goes on its own)
   const down = code === "endpoint_down";
   const hosted = turn.mode === "server";
-  // before the official opening, the hosted model paused or out of reach IS the launch: its date, not « une pause »
-  // (one failed connection is the launch only when the health's probe, which tries again, says the model is down)
-  const launch =
-    hosted && (down || (code === "unreachable" && state.health?.model_state === "down")) && launchAt(state.health) > 0
-      ? launchWhen(launchAt(state.health), state.prefs.lang === "en" ? "en" : "fr")
-      : "";
-  const calm = code === "waking" || down || !!launch;
+  const calm = code === "waking" || down;
   const config = CONFIG_ERRORS.has(code);
   const http = /^http_(\d+)$/.exec(code);
-  const text = launch
-    ? t("launch.error")
-    : down
+  const text = down
     ? t("error.pause")
     : http
       ? Number(http[1]) >= 502 && Number(http[1]) <= 504
@@ -1504,7 +1499,7 @@ function renderError(turn, isLast) {
   // the server's own sentence (often English, for an administrator) is only a technical detail; for the hosted
   // model, where the visitor can do nothing about it, it is not shown at all
   const raw =
-    (down || launch) && turn.mode !== "user" // only one's own server's administrator can act on its sentence
+    down && turn.mode !== "user" // only one's own server's administrator can act on its sentence
       ? ""
       : [turn.error.detail, turn.error.message !== text ? turn.error.message : ""].filter(Boolean).join("\n");
   const done = turn.steps.filter((s) => s.status === "done").length;
@@ -1538,9 +1533,7 @@ function renderError(turn, isLast) {
       "div",
       { class: "notice-text" },
       h("strong", {
-        text: launch
-          ? t("launch.error.title", { when: launch })
-          : down
+        text: down
             ? t("error.pause.title")
             : calm
               ? t("error.waking.title")
@@ -1796,11 +1789,13 @@ function widgetsFor(turn, entry) {
   // writes, and kept when it fails
   const list = turn.answer?.widgets?.length ? turn.answer.widgets : turn.widgets || [];
   if (!list.length || !heavy()) return null;
-  if (entry.widgetsOf !== list) {
+  // a page found older than its server (state.stale) draws them again: a card it cannot draw says so
+  if (entry.widgetsOf !== list || entry.widgetsStale !== state.stale) {
     entry.widgetsOf = list;
+    entry.widgetsStale = state.stale;
     // the answer's cards are most often the early ones again: the same cards keep their DOM (and its state: an
     // open full screen, an expanded list); others are drawn again and take over a full screen left open
-    const key = JSON.stringify(list);
+    const key = JSON.stringify(list) + state.stale;
     if (key !== entry.widgetsKey) {
       entry.widgetsKey = key;
       const old = entry.widgets;
@@ -2028,6 +2023,7 @@ function fillAssistant(el, turn, isLast) {
     // a failed or stopped turn without text still shows its versions (it was a retry)
     !turn.answer && turn.status !== "running" && pagerRow(turn),
     isLast && handlers.onSuggest && renderChips(turn, handlers.onSuggest, busyNow()),
+    isLast && !busyNow() && prefChip(turn, handlers.onSuggest), // a proposal the model kept (one row, rare)
     renderReceipt(turn, isLast),
   ];
   const kids = children.filter(Boolean);
@@ -2215,6 +2211,7 @@ function globalKey() {
     prefs,
     healthStamp(state.health),
     state.waitTurn || "",
+    state.stale, // a newer deployment seen: a new tool's step and card say so (update.js)
   ].join("|");
 }
 

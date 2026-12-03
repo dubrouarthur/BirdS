@@ -1,0 +1,148 @@
+{
+ "rows": [
+  {
+   "first": "dessine une maison avec un jardin, un arbre et un soleil",
+   "words": "ajoute un arbre à gauche et mets le soleil en jaune",
+   "ops": "{\"ops\":[{\"op\":\"add\",\"target\":\"items\",\"x\":10.0,\"y\":59.0,\"size\":28.5,\"color\":\"green\",\"flip\":false,\"value\":\"tree\"},{\"op\":\"set\",\"target\":\"items\",\"x\":82.0,\"y\":14.0,\"size\":18.0,\"color\":\"yellow\",\"value\":\"sun\"}]}",
+   "ops_ok": false,
+   "ops_s": 1.95,
+   "whole_ok": true,
+   "whole_s": 2.48,
+   "ops_scene": null,
+   "whole_scene": {
+    "title": "Une maison avec un jardin, un arbre et un soleil",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0,
+      "color": "yellow"
+     },
+     {
+      "kind": "tree",
+      "x": 76.0,
+      "y": 62.0,
+      "size": 30.0
+     },
+     {
+      "kind": "tree",
+      "x": 18.0,
+      "y": 62.0,
+      "size": 30.0
+     },
+     {
+      "kind": "house",
+      "x": 46.0,
+      "y": 66.0,
+      "size": 38.0
+     }
+    ]
+   }
+  },
+  {
+   "first": "dessine-moi un mouton",
+   "words": "donne-lui un ami : un chien à droite",
+   "ops": "{\"ops\":[{\"op\":\"add\",\"target\":\"items\",\"x\":80.0,\"y\":68.0,\"size\":27.5,\"color\":\"black\",\"flip\":false,\"value\":\"dog\"}]}",
+   "ops_ok": false,
+   "ops_s": 1.16,
+   "whole_ok": true,
+   "whole_s": 2.65,
+   "ops_scene": null,
+   "whole_scene": {
+    "title": "Un mouton et son chien",
+    "background": "day",
+    "ground": "grass",
+    "items": [
+     {
+      "kind": "cloud",
+      "x": 22.0,
+      "y": 14.0,
+      "size": 14.0
+     },
+     {
+      "kind": "sun",
+      "x": 82.0,
+      "y": 14.0,
+      "size": 18.0
+     },
+     {
+      "kind": "bush",
+      "x": 80.0,
+      "y": 60.0,
+      "size": 10.0
+     },
+     {
+      "kind": "sheep",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 30.0
+     },
+     {
+      "kind": "dog",
+      "x": 80.0,
+      "y": 68.0,
+      "size": 30.0
+     }
+    ]
+   }
+  },
+  {
+   "first": "draw a red car on a road",
+   "words": "make the car blue and add a tree",
+   "ops": "{\"ops\":[{\"op\":\"set\",\"target\":\"car\",\"color\":\"blue\"},{\"op\":\"add\",\"kind\":\"tree\",\"x\":80.0,\"y\":60.0,\"size\":30.0}]}",
+   "ops_ok": true,
+   "ops_s": 1.37,
+   "whole_ok": true,
+   "whole_s": 1.5,
+   "ops_scene": {
+    "title": "Red car on a road",
+    "background": "day",
+    "ground": "road",
+    "items": [
+     {
+      "kind": "cloud",
+      "x": 22.0,
+      "y": 14.0,
+      "size": 12.0
+     },
+     {
+      "kind": "tree",
+      "x": 80.0,
+      "y": 60.0,
+      "size": 30.0
+     },
+     {
+      "kind": "car",
+      "x": 50.0,
+      "y": 68.0,
+      "size": 24.0,
+      "color": "blue"
+     }
+    ]
+   },
+   "whole_scene": {
+    "title": "Une voiture et un arbre",
+    "background": "day",
+    "ground": "road",
+    "items": [
+     {
+      "kind": "tree",
+      "x": 70.0,
+      "y": 60.0,
+      "size": 25.0
+     },
+     {
+      "kind": "car",
+      "x": 40.0,
+      "y": 68.0,
+      "size": 20.0,
+      "color": "blue"
+     }
+    ]
+   }
+  }
+ ]
+}

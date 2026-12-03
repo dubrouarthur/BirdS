@@ -209,10 +209,13 @@ MODULES: tuple[Module, ...] = (
     ),
     Module(
         "lookup_entity", PREFILL, "opendata",
-        "fiche Wikipédia d'une personne, organisation, ville ou lieu (nom mal écrit : corrigé)",
-        "Wikipedia card of a named person, organisation, town or landmark (misspelt: corrected)",
+        "fiche Wikipédia d'une personne, organisation, ville, lieu, espèce ou race (nom mal écrit : corrigé ; pas un "
+        "terme à définir)",
+        "Wikipedia card of a named person, organisation, town, landmark, species or breed (misspelt: corrected; not a "
+        "term to define)",
         {"name": Arg("str", True, fr="nom propre", en="proper name")},
         (("c'est quoi Airbus ?", {"name": "Airbus"}), ("c'est qui marie curi ?", {"name": "Marie Curie"}),
+         ("cest quoi un shiba inu", {"name": "Shiba Inu"}), ("what's a quokka?", {"name": "Quokka"}),
          ("tell me about the OECD", {"name": "OECD"}), ("who is albert einstien", {"name": "Albert Einstein"})),
     ),
     Module(
@@ -290,6 +293,18 @@ MODULES: tuple[Module, ...] = (
          ("trace la cardioïde r = 1 + cos θ", {"expr": "r = 1 + cos θ"}),
          ("plot e^-x² with its derivative", {"expr": "e^-x^2", "derivative": "yes"})),
     ),
+    # ---- Bird's drawings (birds/harness/tools/draw.py): the router decides THAT a drawing is wanted; the scene of
+    # named shapes comes from its own composer call (like analysis/planner.py), so this line stays short
+    Module(
+        "draw_scene", PREFILL, "draw",
+        "dessin simple : scène, dessin d'enfant, esquisse de logo, carte (ni photo ni chiffres)",
+        "simple drawing: scene, child's drawing, logo sketch, card (no photo, no figures)",
+        {"subject": Arg("str", True, fr="ce qu'il faut dessiner", en="what to draw"),
+         "edit": Arg("enum", choices=("new", "change"), soft=True)},
+        (("dessine-moi un mouton", {"subject": "un mouton"}),
+         ("draw a house with a tree and a sun", {"subject": "a house with a tree and a sun"}),
+         ("ajoute un soleil", {"subject": "un soleil", "edit": "change"})),
+    ),
     Module(
         "office", HINT, "office",
         "un fichier ou un brouillon : présentation, document, tableur, mail ; subject : sujet réel à rechercher, "
@@ -341,6 +356,51 @@ MODULES: tuple[Module, ...] = (
          ("corrélation entre prix et quantité", {"op": "corr", "chart": "scatter"})),
         # decided by its own planner call, with the table's columns as a schema (birds/harness/analysis/planner.py),
         # only when a table is attached: never in the router's catalogue
+        available=False,
+    ),
+)  # fmt: skip
+
+# ---- personal recall (birds/harness/tools/recall.py, docs/PERSONALIZATION.md § Rappel): the person's OWN synced
+# exchanges, deliverables, past cards and memory notes. Described here, offered only when the turn carries that
+# person's recall (router.available_names): an ordinary turn's catalogue is unchanged.
+RECALL_MODULES = ("recall", "open_deliverable", "memory_lookup", "memory_forget")
+MODULES += (
+    Module(
+        "recall", PREFILL, "recall",
+        "retrouver dans SES échanges passés avec Bird (ce qu'on a dit, un livrable, une carte)",
+        "find in THEIR past exchanges with Bird (what was said, a deliverable, a card)",
+        {"query": Arg("str", True, fr="sujet à retrouver", en="subject to find"),
+         "kind": Arg("enum", choices=("all", "conversation", "deliverable", "result"), fr="quoi", en="what",
+                     soft=True)},
+        (("qu'est-ce qu'on avait dit sur le budget 2027 ?", {"query": "budget 2027"}),
+         ("find our conversation about the onboarding plan", {"query": "onboarding plan"}),
+         ("retrouve la météo que tu m'avais donnée pour Lyon", {"query": "météo Lyon", "kind": "result"})),
+        available=False,
+    ),
+    Module(
+        "open_deliverable", PREFILL, "recall",
+        "rouvrir un livrable fait avant (présentation, document, mail)",
+        "reopen a deliverable made before (deck, document, mail)",
+        {"query": Arg("str", True, fr="sujet ou titre", en="subject or title")},
+        (("rouvre ma présentation sur le Q3", {"query": "Q3"}),
+         ("open my deck about remote work again", {"query": "remote work"})),
+        available=False,
+    ),
+    Module(
+        "memory_lookup", PREFILL, "recall",
+        "ce que Bird retient de la personne (ses repères)",
+        "what Bird remembers about the user (their notes)",
+        {"query": Arg("str", fr="sujet, vide pour tout", en="subject, empty for all", soft=True)},
+        (("qu'est-ce que tu sais de moi ?", {}), ("what do you remember about my job?", {"query": "job"})),
+        available=False,
+    ),
+    Module(
+        "memory_forget", PREFILL, "recall",
+        "oublier un repère sur la personne (confirmation affichée)",
+        "forget a note about the user (confirmation shown)",
+        {"query": Arg("str", True, fr="ce qu'il faut oublier", en="what to forget")},
+        (("oublie que je travaille chez SFR", {"query": "je travaille chez SFR"}),
+         ("forget that I work at Acme", {"query": "I work at Acme"})),
         available=False,
     ),
 )  # fmt: skip

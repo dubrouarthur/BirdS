@@ -7,11 +7,11 @@
 //     recognition streams the audio to a third party).
 // app.js gives the hooks (open, delete, save the index, show a settings section) with setPersonalHooks.
 
-import { $, announce, fmtDate, h, savePrefs, state, t, toast } from "./core.js";
+import { $, announce, fmtDate, h, savePrefs, state, store, t, toast } from "./core.js";
 import { STRINGS } from "./i18n.js";
 import { PERSONAL_STRINGS } from "./personal-i18n.js";
 import * as D from "./personal-data.js";
-import { deviceCustomNote } from "./workspace.js";
+import { deviceCustomNote, syncing } from "./workspace.js";
 
 for (const [lang, strings] of Object.entries(PERSONAL_STRINGS)) Object.assign(STRINGS[lang], strings);
 
@@ -120,7 +120,7 @@ export function personalPanel() {
     "section",
     { class: "panel pz-panel", id: "settings-personal", "aria-labelledby": "pz-title" },
     h("h3", { id: "pz-title", text: t("pz.set.title") }),
-    h("p", { class: "hint", text: t("pz.set.lead") }),
+    h("p", { class: "hint", text: t(syncing() ? "pz.set.lead.sync" : "pz.set.lead") }),
     h(
       "label",
       { class: "check" },
@@ -424,4 +424,194 @@ export function speakButton(turn) {
     },
     picon(on ? "stop" : "speak"),
   );
+}
+
+// ------------------------------------------------------------------ « Personnalisé · Pourquoi ? » (docs/PERSONALIZATION.md)
+
+ICONS.feather = '<path d="M15.500 4.500c-4.500 0-8 3.500-8.500 8l-2 3"/><path d="M15.500 4.500c0 4.500-3 8-7.500 8.500M9 9.500h4"/>';
+
+/** The fields of « Votre ton » a turn applied, as the popover's words (from the server's ``applied``, never guessed). */
+export function whyLines(applied, voice) {
+  if (!applied || typeof applied !== "object") return [];
+  const v = D.readVoice({ voice });
+  const out = [];
+  for (const f of applied.voice || []) {
+    const k = String(f).replace(/^voice\./, "");
+    if (k === "name" || k === "audience") out.push(t(`pz.why.f.${k}`));
+    else if (D.VOICE[k] && v[k] !== D.VOICE[k][0]) out.push(t(`pz.why.f.${k}.${v[k]}`));
+  }
+  if ((applied.hints || []).length) out.push(t("pz.why.theme"));
+  const n = Number(applied.n_notes) || 0;
+  if (n) out.push(n === 1 ? t("pz.why.notes.one") : t("pz.why.notes", { n }));
+  if (applied.custom) out.push(t("pz.why.custom"));
+  return out.filter((x) => x && !x.startsWith("pz."));
+}
+
+/** The badge under an answer the person's settings shaped, and its « Pourquoi ? » panel: what applied, « Ajuster »
+ * (Réglages › Personnalisation), « Pas cette fois » (the same question again, without any personalization). */
+export function personalBadge(turn) {
+  const lines = whyLines(turn?.personal?.applied, state.prefs.voice);
+  if (!lines.length || turn.status === "running") return null;
+  const open = !!turn.ui?.whyOpen;
+  const id = `why-${turn.id}`;
+  const toggle = () => {
+    turn.ui = { ...(turn.ui || {}), whyOpen: !open };
+    hooks.redraw?.(turn);
+    requestAnimationFrame(() => document.querySelector(`[data-why="${CSS.escape(turn.id)}"]`)?.focus());
+  };
+  return h(
+    "span",
+    { class: "pz-why-wrap" },
+    h(
+      "button",
+      { class: `btn btn-quiet btn-small pz-why${open ? " is-on" : ""}`, type: "button", "data-act": "why", "data-why": turn.id, "aria-expanded": String(open), "aria-controls": id, "aria-label": t("pz.why.aria"), title: t("pz.why.aria"), onclick: toggle },
+      picon("feather"),
+      h("span", { class: "btn-label", text: t("pz.why.badge") }),
+    ),
+    open
+      ? h(
+          "div",
+          { class: "pz-why-pop", id, role: "region", "aria-label": t("pz.why.title") },
+          h("p", { class: "pz-why-title", text: t("pz.why.title") }),
+          h("ul", { class: "pz-why-list" }, lines.map((l) => h("li", { text: l }))),
+          h(
+            "div",
+            { class: "pz-why-acts" },
+            h("button", { class: "btn btn-outline btn-small", type: "button", "data-act": "why-adjust", text: t("pz.why.adjust"), onclick: () => hooks.showPersonal?.("settings-voice") }),
+            h("button", { class: "btn btn-quiet btn-small", type: "button", "data-act": "why-notnow", title: t("pz.why.notnow.tip"), text: t("pz.why.notnow"), onclick: () => hooks.regenerateWithout?.(turn) }),
+          ),
+        )
+      : null,
+  );
+}
+
+// ------------------------------------------------------------------ habits, proposals and discoveries
+
+const readH = () => D.readHabits(store.get(D.HABITS_KEY));
+const readL = () => D.readLog(store.get(D.SUGGEST_KEY));
+const saveL = (l) => store.set(D.SUGGEST_KEY, JSON.stringify(l));
+
+/** One click counted (« Plus court », a deck theme, a reasoning level chosen by hand): never in a temporary chat. */
+export function noteHabit(key, conv = state.conv) {
+  if (!conv?.id || isTemp(conv) || conv.nopers) return;
+  store.set(D.HABITS_KEY, JSON.stringify(D.record(readH(), key, conv.id)));
+}
+
+/** A conversation deleted or kept out of personalization: its clicks go. */
+export function forgetHabits(convId) {
+  if (store.get(D.HABITS_KEY)) store.set(D.HABITS_KEY, JSON.stringify(D.forgetConv(readH(), convId)));
+}
+
+/** The one proposal (or discovery) the next request may carry, or "": the model then decides to offer it. */
+export function prefCandidate(conv, ctx = {}) {
+  if (!ctx.perso || !conv) return "";
+  const turns = conv.turns || [];
+  const last = [...turns].reverse().find((x) => x.role === "assistant" && x.status !== "running");
+  return D.candidate(readH(), readL(), {
+    ...ctx,
+    conv: conv.id,
+    lang: state.prefs.lang,
+    temp: isTemp(conv),
+    nopers: !!conv.nopers,
+    userMessages: turns.filter((x) => x.role === "user").length,
+    error: last?.status === "error",
+    voice: D.readVoice(state.prefs),
+    defaults: D.readDefaults(state.prefs),
+    voiceNeutral: !D.voicePayload(state.prefs),
+    convCount: (state.convs || []).length,
+    usedRecall: readH().ev.some((e) => e.k === "recall.used"),
+  });
+}
+
+function prefQuestion(key) {
+  const fx = D.effect(key);
+  if (fx?.field === "theme_deck") return t("pz.pref.theme", { name: t(`pz.theme.${fx.value}`) });
+  if (fx?.field === "reflexion") return t("pz.pref.reflexion", { name: t(`pz.rf.${fx.value}`) });
+  const k = `pz.pref.${key.replace("=", ".")}`;
+  return t(k);
+}
+
+/** The person said yes: the typed setting changes (provenance « confirmed »), undoable for ten seconds. */
+function acceptPref(key, conv) {
+  const fx = D.effect(key);
+  const before = { voice: state.prefs.voice && { ...state.prefs.voice }, defaults: state.prefs.defaults && { ...state.prefs.defaults } };
+  if (fx?.layer === "voice") Object.assign(state.prefs, D.setVoice(state.prefs, fx.field, fx.value, "confirmed", Date.now(), conv?.id || null));
+  else if (fx?.layer === "defaults") {
+    Object.assign(state.prefs, D.setDefault(state.prefs, fx.field, fx.value, "confirmed"));
+    if (fx.field === "reflexion") hooks.setReflexion?.(fx.value);
+  }
+  savePrefs();
+  toast(t("pz.pref.done"), "ok", {
+    ms: 10000,
+    action: {
+      label: t("act.undo"),
+      run: () => {
+        if (before.voice) state.prefs.voice = before.voice;
+        else delete state.prefs.voice;
+        if (before.defaults) state.prefs.defaults = before.defaults;
+        else delete state.prefs.defaults;
+        savePrefs();
+        announce(t("pz.pref.undone"));
+      },
+    },
+  });
+}
+
+const SHORTER = { fr: "Raccourcis ta réponse précédente.", en: "Make your previous answer shorter." };
+
+/** The proposal the model kept after this answer (``answer.pref``): one discreet row after the next steps, with the
+ * page's own words (never the model's). Oui · Non merci · Pas cette fois; a discovery has its own action. */
+export function prefChip(turn, onSuggest) {
+  const key = turn?.answer?.pref;
+  if (!key || turn.status === "running") return null;
+  const conv = state.conv;
+  const said = turn.ui?.pref; // "yes" | "no" | "later": answered, the row goes (or leaves its one follow-up)
+  if (!turn.ui?.prefShown) {
+    turn.ui = { ...(turn.ui || {}), prefShown: true };
+    saveL(D.shown(readL(), key, conv?.id || ""));
+  }
+  const answer = (a) => {
+    saveL(D.answered(readL(), key, a));
+    turn.ui = { ...(turn.ui || {}), pref: a };
+    if (a === "yes") {
+      if (key === "discover.voice" || key === "discover.memory") hooks.showPersonal?.(key === "discover.memory" ? "settings-memory" : "settings-voice");
+      else if (key === "discover.recall") hooks.fillComposer?.(t("pz.pref.try.text"));
+      else acceptPref(key, conv);
+    }
+    hooks.redraw?.(turn);
+  };
+  if (said === "yes" && key === "voice.length=short" && onSuggest)
+    return h(
+      "div",
+      { class: "chips-row pz-pref-after" },
+      h(
+        "button",
+        { class: "mchip", type: "button", "data-act": "pref-shorter", onclick: () => onSuggest(SHORTER[state.prefs.lang === "en" ? "en" : "fr"]) },
+        h("span", { class: "mchip-arrow", "aria-hidden": "true" }, "↳"),
+        h("span", { class: "mchip-text", text: t("pz.pref.shorter") }),
+      ),
+    );
+  if (said) return null;
+  const q = key.startsWith("discover.") ? t(`pz.pref.${key}`) : prefQuestion(key);
+  if (!q || q.startsWith("pz.")) return null;
+  const yes = key === "discover.recall" ? t("pz.pref.try") : key.startsWith("discover.") ? t("pz.pref.see") : t("pz.pref.yes");
+  return h(
+    "div",
+    { class: "pz-pref", role: "group", "aria-label": t("pz.pref.aria"), "data-pref": key },
+    h("span", { class: "pz-pref-tag" }, picon("feather"), h("span", { text: t("pz.pref.label") })),
+    h("span", { class: "pz-pref-q", text: q }),
+    h(
+      "span",
+      { class: "pz-pref-acts" },
+      h("button", { class: "btn btn-outline btn-small", type: "button", "data-act": "pref-yes", text: yes, onclick: () => answer("yes") }),
+      h("button", { class: "btn btn-quiet btn-small", type: "button", "data-act": "pref-no", text: t("pz.pref.no"), onclick: () => answer("no") }),
+      key.startsWith("discover.") ? null : h("button", { class: "btn btn-quiet btn-small", type: "button", "data-act": "pref-later", text: t("pz.pref.later"), onclick: () => answer("later") }),
+    ),
+  );
+}
+
+/** After the consent sheet (or a sign-in), once: « Faisons connaissance » (two taps), never again after a choice. */
+export function maybeFirstDay({ on, name } = {}) {
+  if (!on || store.get("bird.j0") || D.voicePayload(state.prefs)) return;
+  import("./personal-ui.js").then((m) => m.openFirstDay({ name }));
 }

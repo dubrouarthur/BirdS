@@ -30,7 +30,8 @@ Mesures : `docs/measures/caches-2026-12-02.md` (banc `scripts/cache_bench.py`).
   météo MET, recherche Wikipédia, taux BCE, brief).
 - **Quoi** : liste fermée `SHARED_HOSTS` ; jamais une réponse vide ou en échec (pas d'oracle « quelqu'un a cherché
   X »), jamais `no-store`, jamais VIES (`/taxation_customs/`), jamais recherche-entreprises, jamais un appel fait
-  dans `toolcache.private()` (le brief localisé par « Utiliser ma position »), jamais un lieu de la personne :
+  dans `toolcache.private()` (le brief localisé par « Utiliser ma position », les lieux d'un type cherchés autour
+  de la position partagée, `places.home_centre`), jamais un lieu de la personne :
   adresse postale (numéro ou code postal dans la requête d'un géocodeur), recherche autour d'un point (`lat`/`lon`,
   `viewbox`…), géocodage inverse, itinéraire (`/navigation/`). Seule la prévision MET (point d'une ville géocodée)
   est partagée par coordonnées.

@@ -85,7 +85,6 @@ Ce que le dépôt contient pour cela :
 | `BIRD_IMG_RATE_LIMIT`                                                   | non                                         | `60`                                                     | Requêtes `/api/img` par minute et par adresse IP, fenêtre séparée (0 : désactivé).                                                  |
 | `BIRD_IMAGE_TTL`                                                        | non                                         | `604800`                                                 | Durée de validité (secondes) d'une URL d'image du web signée (7 jours).                                                             |
 | `BIRD_MODEL_LABEL`                                                      | non                                         | `Bird S 4B`                                              | Nom affiché dans l'interface.                                                                                                       |
-| `BIRD_LAUNCH_AT` | non | `2026-12-15T19:00:00+01:00` | Ouverture officielle (ISO 8601 avec décalage ; `off` : aucune). Avant cet instant, si le modèle hébergé est hors service, le chat affiche la carte d'ouverture au lieu de « Bird fait une pause ». Jamais sur le site. Voir `docs/LAUNCH.md`. |
 
 ## 2 bis. La recherche web, sans serveur à exploiter
 

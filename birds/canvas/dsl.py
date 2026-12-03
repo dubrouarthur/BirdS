@@ -298,6 +298,7 @@ def chart_part(lines: list[str], attrs: dict, words: str = "", title: str = "") 
     unit = str(attrs.get("unit") or attrs.get("unite") or attrs.get("unité") or "")[:8]
     header: list[str] | None = None
     rows: list[list] = []
+    units: set[str] = set()  # « 31 % », « 1,2 M€ », « 450 » in one chart: not one scale (kept as a table)
     for raw in lines:
         s = _strip_marker(raw)
         if not s or _SEP_ROW.match(s):
@@ -311,14 +312,24 @@ def chart_part(lines: list[str], attrs: dict, words: str = "", title: str = "") 
                 continue
             cells = [m.group("label")] + [c.strip() for c in re.split(r"[,/](?!\d)|\s{2,}", m.group("vals"))]
         values = [value_unit(c) for c in cells[1:]]
-        if header is None and not rows and len(cells) >= 2 and all(v is None for v, _ in values):
+        if header is None and not rows and len(cells) >= 3 and (
+            all(v is None for v, _ in values) or not cells[0].strip()  # « | 2019 | 2020 »: a header of years
+        ):
             header = [_cut(c, 80) for c in cells]
             continue
         if not values or all(v is None for v, _ in values):
             continue
+        units.update(u.strip() for v, u in values if v is not None)
         if not unit:
             unit = next((u for _, u in values if u), "")
         rows.append([_cut(_clean_inline(cells[0]), 80)] + [v for v, _ in values])
+    if header and rows and len(rows) <= 4 and len(header) - 1 > len(rows):
+        from birds.harness.tools.chart import label_shape
+
+        if label_shape(header[1:]) == "time":  # years across, a few series down: time goes along the axis
+            names, old = [str(r[0]) for r in rows], rows
+            rows = [[header[j]] + [r[j] if j < len(r) else None for r in old] for j in range(1, len(header))]
+            header = [header[0]] + names
     if len(rows) < 2 and not (rows and kind == "pie"):
         return None
     width = max(len(r) for r in rows)
@@ -330,14 +341,18 @@ def chart_part(lines: list[str], attrs: dict, words: str = "", title: str = "") 
             [unit or (attrs.get("series") or "Valeur")] if width == 2 else [f"S{i}" for i in range(1, width)]
         )
     cols = [_cut(c, 80) for c in (cols + [""] * width)[:width]]
-    if not kind:
-        first = [str(r[0]) for r in rows]
-        timeish = all(re.match(r"^(?:(?:19|20)\d{2}|[TQS][1-4]|janv|f[ée]v|mars|avr|mai|juin|juil|ao|sep|oct|nov|"
-                               r"d[ée]c|jan|feb|mar|apr|may|jun|jul|aug|dec|s\d|semaine|week|mois)", f, re.I)
-                      for f in first)  # fmt: skip
-        kind = "line" if timeish and len(rows) >= 4 else "bar"
-    return {"t": "chart", "type": kind, "unit": unit, "title": _cut(attrs.get("title") or title, 120),
-            "columns": cols, "rows": rows, "source": _cut(attrs.get("source") or "", 200)}  # fmt: skip
+    if not kind:  # the shape of the data decides (the chat's rule, birds/harness/tools/chart.suggest_type)
+        from birds.harness.tools.chart import suggest_type
+
+        vals = [r[1] for r in rows] if width == 2 else []
+        kind, _ = suggest_type([str(r[0]) for r in rows], vals, unit or None, f"{words} {title}", width - 1)
+    part = {"t": "chart", "type": kind, "unit": unit, "title": _cut(attrs.get("title") or title, 120),
+            "columns": cols, "rows": rows, "source": ""}  # fmt: skip
+    # the writer never names a chart's source: one it types (« source="INSEE" ») would vouch for figures it made up.
+    # The harness sets the source of what it fetched (progressive.statistics, inserts.chart_part).
+    if len(units - {""}) > 1:
+        part["mixed"] = True  # birds.harness.chartsense.finish keeps it as a table
+    return part
 
 
 def table_rows(lines: list[str]) -> list[list[str]]:
@@ -413,7 +428,7 @@ def directive_part(word: str, rest: str, body: list[str], title: str, repairs: l
             query = _clean_inline(" ".join(text_lines))
         src = attrs.get("src") or attrs.get("url") or ""
         if not query and src:
-            query = re.sub(r"[_\-./]+", " ", re.sub(r"^https?://[^/]+/?", "", src)).strip()
+            query = _picture_words(src)
             repairs.append("image URL ignored: its words became the search query")
         query = _cut(query, 120)
         if not query:
@@ -562,6 +577,51 @@ _LINK_LINE = re.compile(r"^\s*(?:[-*•+]\s+|\d+[.)]\s+)?!?\[([^\]]*)\]\(\s*<?([
 _BARE_URL = re.compile(r"^\s*(?:[-*•+]\s+|\d+[.)]\s+)?<?(https?://\S+?)>?\s*$")
 
 
+# a picture written inside a sentence (« Le château ![Chambord](https://images.unsplash.com/…) est… », an HTML
+# <img> in a paragraph): never kept as text nor loaded (live 02/12/2026: an invented Unsplash address); it becomes a
+# picture of its own, searched by the harness from its words, licence checked and credit shown
+_INLINE_PICTURE = re.compile(r"!\[([^\]\n]{0,160})\]\(\s*<?([^)\s>]*)>?[^)]*\)|<img\b[^>]*>", re.I)
+
+
+def _picture_words(target: str) -> str:
+    """What a picture's address says it shows (« …/Chateau_de_Chambord.jpg » → « Chateau de Chambord »), or '' when
+    it names nothing (« photo-1548625361-987767906794 »: an id, never a search)."""
+    from .codemedia import _url_words
+
+    return _url_words(target) if re.match(r"(?i)^(?:https?:)?//", target or "") else \
+        re.sub(r"[_\-./]+", " ", target or "").strip()  # fmt: skip
+
+
+def _lift_pictures(lines: list[str], repairs: list[str]) -> list[str]:
+    """Each picture written inside a line (Markdown or HTML) moved to a line of its own, after it, as
+    ``![alt](address)``: the picture rule below then searches it from its words (never its address)."""
+    out, fence = [], False
+    for ln in lines:
+        if _FENCE.match(ln):
+            fence = not fence
+        if fence or _MD_IMAGE.match(ln) or not _INLINE_PICTURE.search(ln):
+            out.append(ln)
+            continue
+        pics: list[str] = []
+
+        def take(m: re.Match, pics: list[str] = pics) -> str:
+            if m.group(0).startswith("!"):
+                alt, url = m.group(1), m.group(2)
+            else:
+                a = re.search(r"""\balt\s*=\s*["']([^"']*)["']""", m.group(0), re.I)
+                u = re.search(r"""\bsrc\s*=\s*["']([^"']*)["']""", m.group(0), re.I)
+                alt, url = (a.group(1) if a else ""), (u.group(1) if u else "")
+            pics.append(f"![{alt.strip()}]({url.strip()})")
+            return " "
+
+        rest = re.sub(r"[ \t]{2,}", " ", _INLINE_PICTURE.sub(take, ln)).rstrip()
+        repairs.append(f"{len(pics)} picture(s) inside a line moved to their own line")
+        if rest.strip():
+            out += [rest, ""]
+        out += [x for p in pics for x in (p, "")]
+    return out
+
+
 def _words_of_url(url: str) -> str:
     name = re.sub(r"[?#].*$", "", url).rstrip("/").rsplit("/", 1)[-1]
     name = re.sub(r"^(?:File|Fichier|Image):", "", name, flags=re.I)
@@ -673,9 +733,10 @@ def _content_parts(lines: list[str], repairs: list[str]) -> list[dict]:
         if img:
             flush()
             alt, target = img.group(1).strip(), img.group(2).strip()
-            query = alt or re.sub(r"[_\-./]+", " ", re.sub(r"^https?://[^/]+/?", "", target)).strip()
+            query = alt or _picture_words(target)
             if target.startswith(("http://", "https://", "data:", "//")):
-                repairs.append("image URL ignored: its words became the search query")
+                repairs.append("image URL ignored: its words became the search query" if query
+                               else "image URL without words dropped")  # fmt: skip
             if query:
                 parts.append({"t": "image", "query": _cut(query, 120), "alt": _cut(alt or query, 160), "caption": ""})
             i += 1
@@ -851,6 +912,7 @@ def parse(text: object, kind: str = "deck", lang: str = "fr", repairs: list[str]
     if notes:
         lines = kept
         doc["footnotes"] = notes
+    lines = _lift_pictures(lines, repairs)
     if meta.get("theme"):
         doc["theme"] = theme_of(meta["theme"])
         if doc["theme"] is None:
@@ -1284,6 +1346,44 @@ def _str(v, n: int) -> str:
     return _cut(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", str(v)), n)
 
 
+CHART_ORIGINS = ("statistics", "market", "insert", "user", "file")  # set by the harness, never read from the writer
+_LOOK_NUM = ("ymin", "ymax", "step")
+
+
+def _chart_extras(p: dict) -> dict:
+    """The harness's fields of a chart part (birds/harness/chartsense.py), validated: where its figures come from
+    (``origin``, ``src``), the takeaway computed from them, the layout every renderer reads, the text alternative."""
+    out: dict = {}
+    if p.get("origin") in CHART_ORIGINS:
+        out["origin"] = p["origin"]
+    src = p.get("src")
+    if isinstance(src, dict) and isinstance(src.get("label"), str) and src["label"].strip():
+        out["src"] = {k: _str(src.get(k), n) for k, n in (("label", 120), ("dataset", 120), ("url", 300),
+                                                          ("licence", 60)) if isinstance(src.get(k), str)}  # fmt: skip
+        if not out["src"].get("url", "").startswith("https://"):
+            out["src"].pop("url", None)
+    for key, n in (("headline", 160), ("alt", 1200)):
+        if isinstance(p.get(key), str) and p[key].strip():
+            out[key] = _str(p[key], n)
+    lk = p.get("look")
+    if isinstance(lk, dict):
+        look: dict = {}
+        if lk.get("orient") in ("v", "h"):
+            look["orient"] = lk["orient"]
+        if lk.get("labels") in ("values", "axis"):
+            look["labels"] = lk["labels"]
+        if isinstance(lk.get("break"), bool):
+            look["break"] = lk["break"]
+        for k in _LOOK_NUM:
+            v = lk.get(k)
+            if isinstance(v, int | float) and not isinstance(v, bool) and abs(v) < 1e15 and v == v:
+                look[k] = v
+        out["look"] = look
+    if p.get("mixed") is True:
+        out["mixed"] = True
+    return out
+
+
 def _part_ok(p) -> dict:
     if not isinstance(p, dict) or p.get("t") not in PART_TYPES:
         raise Invalid("unknown part")
@@ -1344,7 +1444,7 @@ def _part_ok(p) -> dict:
                 else:
                     raise Invalid("chart value")
             clean_rows.append([_str(r[0], 80)] + vals)
-        return {
+        out = {
             "t": t,
             "type": p.get("type") if p.get("type") in CHART_TYPES else "bar",
             "unit": _str(p.get("unit"), 8),
@@ -1353,6 +1453,7 @@ def _part_ok(p) -> dict:
             "rows": clean_rows,
             "source": _str(p.get("source"), 200),
         }
+        return {**out, **_chart_extras(p)}
     if t == "table":
         rows = p.get("rows")
         if not isinstance(rows, list) or len(rows) > MAX_ROWS:
@@ -1454,6 +1555,9 @@ def validate(doc) -> dict:
                     "w": m.get("w") if isinstance(m.get("w"), int) and 0 < m["w"] < 20000 else 0,
                     "h": m.get("h") if isinstance(m.get("h"), int) and 0 < m["h"] < 20000 else 0,
                 }
+                # a picture of a code page is one of its files (codemedia: « images/chambord.jpg »)
+                if kind == "code" and re.fullmatch(r"images/[a-z0-9][a-z0-9-]{0,47}\.(?:jpg|png)", str(m.get("file") or "")):
+                    out["media"][mid]["file"] = m["file"]
     nxt = doc.get("_next")
     out["_next"] = nxt if isinstance(nxt, int) and 0 < nxt < 100_000 else len(out["blocks"]) + 1
     if out["blocks"]:

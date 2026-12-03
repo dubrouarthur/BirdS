@@ -44,6 +44,8 @@ class Model:
         if "équipe" in text and request.agent != "off":
             ctx.emit({"type": "agent_start", "run": "r1", "plan": []})
         ctx.emit({"type": "answer", "content": "ok", "sources": [], "files": [], "draft_email": None})
+        if "seul" in text:  # the real backends end with « final » (the page stops its main read there)
+            ctx.emit({"type": "final", "pending": []})
 
 
 def make(messages=3, agent=1, **kw):
@@ -229,6 +231,22 @@ def test_a_team_decided_in_auto_is_charged_by_a_supplement_ticket():
         assert left(c)["agent"]["remaining"] == 2
         assert c.post("/api/quota", json={"ticket": ev[2]["ticket"]}).json()["quota"]["agent"]["remaining"] == 1
         assert left(c)["agent"]["remaining"] == 1 and left(c)["messages"]["remaining"] == 9
+
+
+def test_a_mission_refunded_after_a_solo_answer_reaches_the_page_before_final():
+    # audit of the chat systems (P1): Mode Agent « Activé », no team needed, the agent answers alone and the
+    # mission is given back; the ticket used to come after « final », when the page no longer reads the stream
+    app, _, _ = make(messages=10, agent=1)
+    with TestClient(app) as c:
+        ev = events(chat(c, "seul", agent="on"))
+        kinds = [e["type"] for e in ev]
+        assert kinds == ["quota", "answer", "quota", "final", "done"], kinds
+        refund = ev[2]
+        assert refund["quota"]["agent"]["remaining"] == 1 and refund["ticket"]
+        assert c.post("/api/quota", json={"ticket": refund["ticket"]}).json()["quota"]["agent"]["remaining"] == 1
+        # a turn that ends without « final » (an error) still gets its refund at the end, once
+        ev = events(chat(c, "panne"))
+        assert [e["type"] for e in ev] == ["quota", "error", "quota", "done"]
 
 
 def test_no_agent_cap_means_no_agent_accounting():

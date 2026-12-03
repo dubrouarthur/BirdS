@@ -102,7 +102,7 @@ Format : nom — pourquoi — source — effort.
 8. Prix des carburants autour d'un lieu — question française courante — data.economie.gouv.fr, `prix-des-carburants-en-france-flux-instantane-v2` (Licence Ouverte) — S.
 9. Traduction de documents avec mise en page conservée (.docx, .pptx, .xlsx, PDF texte) — DeepL, Copilot, Le Chat le font — calcul local (python-docx, python-pptx, openpyxl) + modèle Bird par segment, banc de qualité fixe — M.
 10. Vigilance et alertes météo dans `get_weather` — attente de sécurité pour les déplacements — MeteoAlarm Atom CAP France (sans clé, conditions à valider ; Météo-France demande une clé) — S.
-11. `diagram` : module Mermaid (organigramme, séquence, Gantt, carte mentale) — rendu en ligne chez les concurrents — mermaid (MIT) déjà servi par Bird, code validé par le harnais comme résultat d'outil, SVG + PNG — S.
+11. (Livré à côté, 02/12/2026 : les dessins simples `draw_scene`, docs/DRAW.md.) `diagram` : module Mermaid (organigramme, séquence, Gantt, carte mentale) — rendu en ligne chez les concurrents — mermaid (MIT) déjà servi par Bird, code validé par le harnais comme résultat d'outil, SVG + PNG — S.
 12. Extraction de tableaux PDF et OCR des scans — point faible pour factures et relevés — pdfplumber (MIT), pypdfium2, tesseract fra (Apache-2.0) sur l'hôte du modèle, sortie vers `analyze_table` — M.
 13. Annuaire de l'administration (mairies, préfectures, CAF) — « horaires de la mairie de Cergy » — api-lannuaire.service-public.fr (DILA, Licence Ouverte, cache et réessai) — S.
 14. Trains SNCF : horaires, départs, retards — besoin quotidien des déplacements — transport.data.gouv.fr GTFS + GTFS-RT (ODbL), gares data.sncf.com ; index local à construire — L.

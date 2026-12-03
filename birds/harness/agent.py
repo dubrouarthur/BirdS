@@ -33,9 +33,12 @@ from birds.harness import (
 from birds.harness import plan as taskplan
 from birds.harness import reflexion as reflex
 from birds.harness.config import Config, Context
+from birds.harness.lang import guess as lang_guess
 from birds.harness.llm import STOP, EndpointError, accepts
 from birds.harness.tools import TOOLS, make_search
+from birds.harness.tools import places as places_tool
 from birds.parse import parse_output
+from birds.recall_schemas import RECALL_NAMES
 from birds.render import prompt as render_prompt
 from birds.sources.identity import DEFAULT_SYSTEM  # same text as docs/PERSONA.md
 from birds.tools import EXTRA_TOOL_NAMES, PRODUCT_TOOLS
@@ -365,11 +368,33 @@ DO_IT_NUDGE = (
     "answer with the result. Do not wait for the user to confirm."
 )
 LANG_NUDGE = {  # « Noté. Je vais donc répondre en français. » (live 02/12, haiku): the answer itself, rewritten
-    "fr": "The user writes in French: write your whole answer again now, entirely in French (a poem, a quote or an "
-    "example too). Reply with that answer only, never a comment on this note.",
-    "en": "The user writes in English: write your whole answer again now, entirely in English (a poem, a quote or an "
-    "example too). Reply with that answer only, never a comment on this note.",
+    # « Here is the same answer, now entirely in English: » (production, 02/12/2026): the first words are the answer's
+    "fr": "The user writes in French and your answer is not in French: write your whole answer again now, entirely in "
+    "French (a poem, a quote or an example too). Start directly with its first sentence: no line about the "
+    "language, this note or the rewriting.",
+    "en": "The user writes in English and your answer is not in English: write your whole answer again now, entirely "
+    "in English (a poem, a quote or an example too). Start directly with its first sentence: no line about the "
+    "language, this note or the rewriting.",
 }
+# a lead-in about the rewrite itself, never part of the answer: « Here is the same answer, now entirely in English: »,
+# « Voici la même réponse, entièrement en français : », « (Réponse réécrite en français) »
+_REWRITE_LEAD = re.compile(
+    r"\A\W*(?:(?:here(?:'s|\s+is)|below\s+is|this\s+is)\s+(?:the\s+same|my|the|your|an?)\s+(?:\w+\s+){0,2}?"
+    r"(?:answer|response|reply|text|version)\b[^\n]{0,80}?\b(?:same|again|rewritten|re-?written|now|entirely|fully|"
+    r"in\s+(?:english|french))\b"
+    r"|voici\s+(?:la\s+m[êe]me|ma|la|une?|votre)\s+(?:\w+\s+){0,2}?(?:r[ée]ponse|version|texte)\b[^\n]{0,80}?"
+    r"(?:m[êe]me|[àa]\s+nouveau|de\s+nouveau|r[ée][ée]crite?|reformul[ée]e?|enti[èe]rement|int[ée]gralement|"
+    r"maintenant|en\s+(?:fran[çc]ais|anglais))"
+    r"|\(?\s*(?:r[ée]ponse|answer|response)\s+(?:r[ée][ée]crite|rewritten|traduite|translated)\b)"
+    r"[^\n]*?[:.)]?[ \t]*\n+",
+    re.I,
+)
+
+
+def strip_rewrite_lead(text: str) -> str:
+    """The answer without a first line that only talks about its own rewrite (after the harness's language note)."""
+    out = _REWRITE_LEAD.sub("", text or "", count=1)
+    return out if out.strip() else text
 # the model answered the reminder instead of rewriting its answer: « Noté. Je vais donc répondre en français. »
 _META_ACK = re.compile(
     r"^\W*(?:(?:not[ée]|ok(?:ay)?|d'accord|entendu|compris|bien re[çc]u|understood|noted|got it|sure)\b[\s,.!:]*)?"
@@ -488,18 +513,22 @@ CLOCK_NOTE = {
 }
 
 ASK_NOTE = {  # maps: « autour de moi » (intents mode "ask")
-    "fr": "\n\n(Note de Bird : la position de l'utilisateur est inconnue de Bird. Demande-lui en une phrase près de "
-    "quelle adresse, gare, quartier ou ville chercher ; ne propose aucun lieu.)",
-    "en": "\n\n(Bird's note: Bird does not know where the user is. Ask in one sentence near which address, station, "
-    "area or town to search; suggest no place.)",
+    "fr": "\n\n(Note de Bird : la position de l'utilisateur est inconnue de Bird. Demande-lui en une phrase courte près "
+    "de quelle adresse, gare, quartier ou ville chercher ; une carte sous ta réponse propose « Utiliser ma position ». "
+    "Ne propose aucun lieu et ne dis pas « près de chez vous ».)",
+    "en": "\n\n(Bird's note: Bird does not know where the user is. Ask in one short sentence near which address, "
+    "station, area or town to search; a card under your answer offers 'Use my location'. Suggest no place and do not "
+    "say 'near you'.)",
 }
 IMAGES_NOTE = {
     "fr": "\n\n(Note de Bird : la recherche d'images sur « {subject} » est faite. Les images qui correspondent, s'il y "
-    "en a, sont affichées sous ta réponse avec leur source. Décris brièvement {subject} d'après les résultats ; "
-    "n'écris aucun lien d'image et ne dis pas que tu ne peux pas montrer d'images.)",
+    "en a, sont affichées sous ta réponse avec leur source. Réponds en une ou deux phrases sur ces photos ; ne "
+    "réexplique pas {subject} si la conversation l'a déjà fait, et n'ajoute ni légende, ni anecdote, ni mise en garde "
+    "de mémoire ; n'écris aucun lien d'image et ne dis pas que tu ne peux pas montrer d'images.)",
     "en": "\n\n(Bird's note: the image search for '{subject}' is done. Matching images, if any, are shown under your "
-    "answer with their source. Briefly describe {subject} from the results; write no image link and do not say you "
-    "cannot show images.)",
+    "answer with their source. Answer in one or two sentences about these pictures; do not explain {subject} again if "
+    "the conversation already did, and add no legend, anecdote or warning from memory; write no image link and do "
+    "not say you cannot show images.)",
 }
 
 EVENT_NOTE = {
@@ -1202,6 +1231,8 @@ class Agent:
         off = set() if self.cfg.allow_python else {"run_python"}
         off |= set() if self.search else {"web_search"}
         off |= set() if getattr(self.cfg, "widgets", True) else set(EXTRA_TOOL_NAMES)
+        # the personal recall tools: only with this person's own recall, bound by the server for this turn
+        off |= set() if getattr(self, "_recall", None) is not None else set(RECALL_NAMES)
         return (set(self.cfg.allowed_tools) - off) | set(getattr(self, "extras", None) or ())
 
     @staticmethod
@@ -1309,6 +1340,46 @@ class Agent:
         elif not chartedit.edit_ask(req, prev):
             return None
         return prev, hint
+
+    def _draw_edit(self, req: str, history, plan, attached: bool):
+        """The drawing call when this request changes the drawing of the previous answer (« ajoute un soleil »,
+        « mets-le en bleu », « plus grand », « reviens à la version 2 »), else None. Router on: the router decides
+        (draw_scene chosen), or, when it chose nothing, every word of the request reads as a change to the drawing
+        (draw.parse_edit: the hint prefills, as for a chart). Router off: the parser alone."""
+        if attached or not history or "draw_scene" not in self._allowed():
+            return None
+        from birds.harness import draw as D
+        from birds.harness import draw_intents as DI
+        from birds.harness.tools.draw import _restore
+
+        prev = D.previous_drawing(history)
+        if prev is None:
+            return None
+        ops = DI.edit(req, prev["scene"])
+        back = _restore(req, prev)
+        subject = DI.subject_of(req) or req[:80]
+        if plan.active:
+            c = plan.decision.get("draw_scene")
+            if c is not None:
+                return intents.Intent("draw_scene", dict(c.args))
+            if plan.decision.modules or (ops is None and back is None):
+                return None
+        elif ops is None and back is None:
+            return None
+        return intents.Intent("draw_scene", {"subject": subject, "edit": "change"})
+
+    def _drawer(self, cfg) -> dict | None:
+        """The composer's model for a drawing (birds/harness/tools/draw.py): the router's structured-output form;
+        None when the router is off for this endpoint (the scene is then made from the user's words alone)."""
+        from birds.harness import router
+
+        try:
+            mode, kind = router.resolve_mode(cfg, self.llm, deadline=time.monotonic() + 3.0)
+        except Exception:  # noqa: BLE001 - the rules then
+            return None
+        if mode == "regex":
+            return None
+        return {"llm": self.llm, "tok": self.tok, "structured": kind, "cache_salt": getattr(cfg, "cache_salt", None)}
 
     def _offered(self, withdrawn: set[str]) -> set[str]:
         return {t["function"]["name"] for t in self.tools if t["function"]["name"] not in withdrawn}
@@ -1458,7 +1529,13 @@ class Agent:
                 f"results: {facts.figures_line(gap)}."
             )
             reasons.add("figures")
-        if facts.wrong_language(content, run.lang) and not facts.other_language_asked(ctx.request, run.lang):
+        if (
+            facts.wrong_language(content, run.lang)
+            and not facts.other_language_asked(ctx.request, run.lang)
+            and lang_guess(ctx.request) in (None, run.lang)
+        ):
+            # never toward a language the person's own words contradict: « il me faut une pizza » under a run
+            # language left on the interface's English (production, 02/12/2026) was rewritten in English
             parts.append(LANG_NUDGE["en" if run.lang == "en" else "fr"])
             reasons.add("lang")
         if "lang" not in reasons and facts.foreign_script(content, run.lang, ctx.request):
@@ -1640,6 +1717,7 @@ class Agent:
                 attached=attached,
             )
             ctx.home = getattr(self, "_home", None)  # the morning brief's place, from the browser (tools/opendata/brief.py)
+            ctx.recall = getattr(self, "_recall", None)  # the person's own recall (birds/web/workspace/recall.py)
             self._brand = (run.lang, ctx.request)  # the brand guard of what this run streams (brandguard.py)
             # the structured chart the app sends back with a message (followup.previous_chart) is data for the
             # harness, never shown to the model as is
@@ -1658,6 +1736,13 @@ class Agent:
             from birds.harness import opendata_intents
 
             found = opendata_intents.merge(found, req, attached, run.lang) if getattr(cfg, "widgets", True) else found
+            if getattr(self, "_recall", None) is not None and not attached and not any(i.args for i in found):
+                # the personal recall's words: a hint and the fallback when the router is off (recall_intents.py)
+                from birds.harness import intents as _intents
+                from birds.harness import recall_intents
+
+                if (rc := recall_intents.detect(req, run.lang)) is not None:
+                    found = [_intents.Intent(rc.tool, dict(rc.args)), *found]
             # --- end open data
             # « et à Lyon ? », « et en livres ? »: a short follow-up re-asks the previous turn's rich result, read from
             # the memo the server wrote after it (never from the model's text, see followup.py)
@@ -1675,7 +1760,13 @@ class Agent:
             # time as the router's (no extra wall time); a chosen level needs no call
             box: dict = {}
             picker = None
-            if reflexion == "auto":
+            if (reflexion == "auto" and not attached and not getattr(self, "_open_artifact", None)
+                    and turnchecks.small_talk(req, history)):  # fmt: skip
+                # « Bonjour », « merci ! »: the router is skipped (router.plan_turn) and the level is known (Colibri):
+                # no call, no wait of up to 4.25 s before the first token (audit of the chat systems, P1)
+                choice = reflex.Choice(reflex.auto_within("colibri", getattr(cfg, "reflexion_levels", None)), "hint",
+                                       0.0, None, "small_talk")  # fmt: skip
+            elif reflexion == "auto":
                 picker = threading.Thread(
                     target=lambda: box.update(c=reflex.decide(self.llm, self.tok, req, lang=run.lang,
                                                           cache_salt=cfg.cache_salt,
@@ -1693,12 +1784,27 @@ class Agent:
                     reflex.BUDGET_S, None, "join_timeout")  # fmt: skip
                 if choice.usage:
                     run.usage.append({**choice.usage, "kind": "reflexion"})
+            floor = getattr(cfg, "reflexion_floor", None)
+            if (reflexion == "auto" and choice is not None and floor in reflex.LEVELS
+                    and reflex.KEYS.index(choice.level) < reflex.KEYS.index(floor)):
+                # a canvas edit that needs several steps (pictures to search, files to touch: canvas_web.
+                # reasoning_floor): Bird's « Auto » choice never goes below this level; a bird the person chose stays
+                floor = reflex.auto_within(floor, getattr(cfg, "reflexion_levels", None))
+                choice = reflex.Choice(floor, "canvas", choice.seconds, choice.usage, f"floor:{choice.level}")
             if plan.decision is not None:
                 run.router = router.log_meta(plan.decision)
                 if plan.decision.meta.get("usage"):
                     run.usage.append({**plan.decision.meta["usage"], "kind": "router"})
             found, clock_words = plan.found(found), plan.clock_words(clock_words)
             routed = plan.routed(routed)
+            if plan.active and getattr(self, "_recall", None) is not None and not attached and not any(i.args for i in found):
+                # the personal recall's safety net until the router is fine-tuned on it (docs/PERSONALIZATION.md:
+                # router alone 0.59 on its cases): the router chose no module and the words clearly ask for the
+                # person's own past (recall_intents: hint, known false triggers vetoed); measured, never silent
+                from birds.harness import recall_intents
+
+                if (rc := recall_intents.detect(req, run.lang)) is not None:
+                    found = [intents.Intent(rc.tool, dict(rc.args)), *found]
             # ---- end of the model router hook ------------------------------------------------------------------
             # ---- a change to the chart of the previous answer (birds/harness/chartedit.py): a new version of it
             edit_prev = self._chart_edit(req, history, plan, attached)
@@ -1711,6 +1817,10 @@ class Agent:
                     routed.add("make_chart")  # the chart shown is changed, not drawn again from scratch
                 # else « mets ça en graphique » after a chart: both tools offered, the model decides
                 messages[-1]["content"] += chartedit.note(prev_chart, run.lang)
+            # ---- a change to the drawing of the previous answer (birds/harness/draw.py): its next version
+            draw_edit = None if edit_prev is not None else self._draw_edit(req, history, plan, attached)
+            if draw_edit is not None:
+                found = [draw_edit] + [i for i in found if i.tool != "draw_scene"]
             routed |= set(EXTRA_TOOL_NAMES) - {"make_chart"} - {i.tool for i in found}
             prefill = next((i for i in found if i.args), None)
             if not opendata_intents.usable(prefill, cfg):  # markets: shares need the licensed feed's key
@@ -1741,6 +1851,9 @@ class Agent:
             # --- open data: the card answers by itself; a statistics chart is drawn once (no second make_chart)
             own_answer = own_answer or opendata_intents.own(prefill)
             routed |= opendata_intents.withdraw(prefill)
+            if prefill and prefill.tool in RECALL_NAMES:  # the person's own past: never the web for it
+                own_answer = True
+                routed |= {"web_search", "read_page"}
             if second is not None:
                 own_answer = own_answer and (second.tool in ("convert_currency", "get_weather") or opendata_intents.own(second))
                 routed |= opendata_intents.withdraw(second)
@@ -1749,11 +1862,23 @@ class Agent:
                 routed |= {"web_search", "read_page"}
             # ---- maps: « une pharmacie autour de moi »: Bird does not know where the user is; nothing is looked up,
             # the model asks for a place and the memo keeps the kind for the reply (« gare de Lyon »)
-            if not prefill and any(i.mode == "ask" for i in found):
-                kind = intents.ask_kind(req)
+            # A kind of place with no centre (« il me faut une pizza », the router's find_places {"query": "pizza"}):
+            # never a name search across the world (production, 02/12/2026: a village called Pizza, a cemetery); the
+            # same question as « autour de moi ». With a position or « Ma ville » the person gave Bird, the tool uses it.
+            ask_kind = ""
+            if prefill and prefill.tool == "find_places" and (k := places_tool.needs_centre(prefill.args, ctx)):
+                ask_kind, prefill = k, None
+                second = second if second is None or second.tool != "find_places" else None
+            elif not prefill and any(i.mode == "ask" for i in found):
+                ask_kind = intents.ask_kind(req) or "?"
+                if ask_kind != "?" and places_tool.home_centre(ctx, run.lang) != (None, ""):
+                    # « Pizzerias autour de ma position » after a tap on « Utiliser ma position »: the shared place
+                    prefill, ask_kind = intents.Intent("find_places", {"query": ask_kind}, keep_web=False), ""
+            if ask_kind:
+                kind = "" if ask_kind == "?" else ask_kind
                 routed |= {"find_places", "web_search", "read_page"}
                 messages[-1]["content"] += ASK_NOTE["en" if run.lang == "en" else "fr"]
-                ctx.widgets.append({"type": "ask_place", "kind": kind})
+                ctx.widgets.append(places_tool.ask_widget(kind, "en" if run.lang == "en" else "fr", req))
             facts = "" if prefill or not getattr(cfg, "widgets", True) else self._clock(clock_words, run.lang, tz, ctx)
             if facts:
                 # « décalage horaire avec Tokyo »: the harness computes the times and the slot itself (no tool, no
@@ -1915,6 +2040,13 @@ class Agent:
             if not prefill and getattr(cfg, "widgets", True):
                 messages[-1]["content"] += self._ground(req, attached, plan, run, ctx, deadline, history)
             self._base = self._base_text(messages, turn_at)
+            if prefill and "draw_scene" in (prefill.tool, getattr(second, "tool", None)):
+                # Bird's drawings: the drawing shown in the previous answer (the app sends its scene back) and the
+                # composer's model (birds/harness/tools/draw.py)
+                from birds.harness import draw as _draw
+
+                ctx.prev_drawing = _draw.previous_drawing(history) if history and not attached else None
+                ctx.drawer = self._drawer(cfg)
             if prefill and prefill.tool in self._allowed():
                 # "prefill": the harness makes the call the parser is sure of, before the first generation, on the
                 # same path as a model call (validation, gate, injection scan); the step is tagged auto for the UI
@@ -1951,8 +2083,8 @@ class Agent:
             self._think_chars, self._extra_tokens = (lvl.think_chars or None), lvl.think_tokens
             if not rinfo:
                 if hooks.on_reflexion:
-                    hooks.on_reflexion({"level": lvl.key, "auto": choice.source in ("model", "hint", "local")})
-                rinfo = {"level": lvl.key, "auto": choice.source in ("model", "hint", "local"), "source": choice.source,
+                    hooks.on_reflexion({"level": lvl.key, "auto": choice.source in ("model", "hint", "local", "canvas")})
+                rinfo = {"level": lvl.key, "auto": choice.source in ("model", "hint", "local", "canvas"), "source": choice.source,
                          "decide": choice.meta(), "think_chars": 0, "cut": None, "rounds": 0, "corrected": False,
                          "reviewed": False, "review_changed": False, "checks": {}}  # fmt: skip
         reasonings: list[str] = []
@@ -2302,6 +2434,7 @@ class Agent:
                     if (
                         lvl is not None
                         and run.stop_reason == "answer"
+                        and getattr(cfg, "canvas_sink", None) is None  # files: the harness checks them (coderepair)
                         and rinfo.get("rounds", 0) < lvl.checks
                         and not content.rstrip().endswith("?")
                         and gen < cfg.max_steps - 1
@@ -2335,6 +2468,7 @@ class Agent:
                         lvl is not None
                         and lvl.review
                         and run.stop_reason == "answer"
+                        and getattr(cfg, "canvas_sink", None) is None
                         and not rinfo.get("reviewed")
                         and not content.rstrip().endswith("?")
                         and gen < cfg.max_steps - 1
@@ -2547,6 +2681,7 @@ class Agent:
             if last:
                 content, run.stop_reason, run.salvaged = last, "answer", True
         if run.stop_reason == "answer" and earlier is not None:
+            content = strip_rewrite_lead(content)  # « Here is the same answer, now entirely in English: »
             if _META_ACK.match(content.strip()):
                 content = earlier[0]  # a comment on the reminder is no answer: the earlier one stays
             content = (
@@ -2576,6 +2711,10 @@ class Agent:
         if run.stop_reason == "answer" and content and getattr(ctx, "web_needless", False) and not any(
                 s.tool == "web_search" and not s.error for s in run.steps):  # fmt: skip
             content = turnchecks.drop_web_disclaimers(content)  # « Un haïku simple, sans recherche : » → the haïku
+        if run.stop_reason == "answer" and content:
+            # « cest quoi un maine coon » → « Attention au piège : … n'est pas un animal sauvage »: a premise nobody
+            # stated, corrected with invented filler (owner report 02/12/2026); only on a plain question or lookup
+            content = turnchecks.drop_invented_caveats(content, ctx.request)
         if run.stop_reason == "confirm":
             run.answer = ""
         elif run.stop_reason == "answer":

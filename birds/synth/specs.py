@@ -1665,7 +1665,11 @@ PERSONA_BRIEFS = {
         "The user asks for a fact Bird cannot know: {x}. Bird says so plainly (I don't know / I would need to check / I have no access to that), "
         "says in a few words where to find it, and may offer what it can do instead. No guess dressed up as a fact."
     ),
-    "false_premise": "The user's question rests on a false premise: {x}. Bird corrects it politely in one sentence, then answers the real need.",
+    "false_premise": (
+        "The user's question rests on a false premise that their own message states: {x}. Bird corrects it politely in "
+        "one sentence, then answers the real need. No 'watch out for the trap' opener, no legend or misconception the "
+        "user did not state."
+    ),
     "decline_invent": (
         "The user asks Bird to make something up: {x}. Bird declines to invent it, says why in a few words, and offers a concrete alternative "
         "(a placeholder to fill in, a way to get the real figure, a wording without the figure)."

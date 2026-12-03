@@ -1,9 +1,11 @@
 """Search backends for web_search, asked in this order (docs/SEARCH.md):
 
-1. SearXNG   (``searxng_urls``)    self-hosted meta search, JSON API; with several instances a ``SearxngPool``
-                                   rotates the first one and hedges to the next (slow or weak answer), RRF fusion
-2. Brave     (``brave_api_key``)   Brave Search API, https://api.search.brave.com/res/v1/web/search
-3. Tavily    (``tavily_api_key``)  Tavily Search API, POST https://api.tavily.com/search
+1. Brave     (``brave_api_key``)   Brave Search API, https://api.search.brave.com/res/v1/web/search: the licensed
+                                   index first, within the operator's monthly cap (tools/search_spend.py)
+2. SearXNG   (``searxng_urls``)    self-hosted meta search, JSON API, the free fallback (and the first news source);
+                                   with several instances a ``SearxngPool`` rotates the first one and hedges to the
+                                   next (slow or weak answer), RRF fusion. ``BIRD_SEARCH_PRIMARY=searxng``: 2 before 1
+3. Tavily    (``tavily_api_key``)  Tavily Search API, POST https://api.tavily.com/search (a second licensed index)
    Relay     (``search_relay_url``) Bird local: the hosted chat's search, through its search-only relay
 4. Wikipedia (default, no key)     MediaWiki Action API of fr/en.wikipedia.org, its REST twin, then Wikimedia
                                    Enterprise when configured; a hosted Kiwix copy (``BIRD_KIWIX_URL``) before it
@@ -49,6 +51,7 @@ from birds.harness.tools.search_budget import (
     real,
     timeout_for,
 )
+from birds.harness.tools.search_spend import SPEND
 
 USER_AGENT = "BirdAssistant/0.3 (bot; small work assistant{contact}) httpx"
 MAX_BYTES = 1_000_000
@@ -263,22 +266,25 @@ class SearxngBackend:
                 **({"asked": sorted(set(alive) | set(down))} if alive or down else {})}  # fmt: skip
         return out, info
 
-    def news(self, query: str, n: int, lang: str | None = None) -> list[dict]:
+    def news(self, query: str, n: int, lang: str | None = None, *, deadline=None) -> list[dict]:
         """Headlines of the last 24 hours: SearXNG's « news » category (``time_range=day``). Title, link, date and
-        the engine's own source name only: the morning brief shows headlines and links, never article text."""
-        # From Railway's IPs only Yahoo News answers (Bing News: empty pages, 02/12/2026), and it has no time_range
-        # support: with « day » SearXNG skips it and nothing comes back. Yahoo News is English-language (US
-        # outlets whatever the locale): asked without time_range in English only, kept to the past 36 hours by its
-        # own dates. In French the request stays « day » (Wikinews, rarely fresh) and the chain goes on to Brave
-        # News, which has French outlets.
+        the engine's own source name only: the morning brief shows headlines and links, never article text.
+        ``deadline``: the news budget (search_budget.Deadline), the instance's own timeout cut to it."""
+        # Yahoo News has no time_range support: with « day » SearXNG skips it and nothing comes back. Yahoo News is
+        # English-language (US outlets whatever the locale): asked without time_range in English only, kept to the
+        # past 36 hours by its own dates. In French the request stays « day » (Wikinews, rarely fresh) and the chain
+        # goes on to Brave News, which has French outlets. Bing News (back in the default with image 2026.12.1,
+        # docs/measures/searxng-evolve-2026-12-02.md) gives no date at all: an undated headline is never kept,
+        # whatever the language, so it cannot pass for today's nor stop the chain before Brave News's dated ones.
         english = (lang or "").lower().startswith("en")
         params = {"q": query, "format": "json", "safesearch": SAFESEARCH, "categories": "news",
                   **({} if english else {"time_range": "day"}), **({"language": _locale(lang)} if lang else {})}  # fmt: skip
-        data = _json(self.http.get(self.url, params=params, headers=self._headers(), timeout=self.timeout),
-                     self.label)  # fmt: skip
+        data = _json(self.http.get(self.url, params=params, headers=self._headers(),
+                                   timeout=timeout_for(deadline, self.timeout)), self.label)  # fmt: skip
         out = []
         for x in data.get("results") or []:
-            if english and not _fresh(x.get("publishedDate") or x.get("pubdate"), hours=36):
+            date = (x.get("publishedDate") or x.get("pubdate")) if isinstance(x, dict) else None
+            if not _dated(date) or (english and not _fresh(date, hours=36)):
                 continue
             if isinstance(x, dict) and _news_link(x.get("url")):
                 out.append({"title": _clean(x.get("title")), "url": str(x.get("url")), "date":
@@ -303,6 +309,17 @@ def _link(url) -> bool:
     host = p.hostname or ""
     engine_page = _ENGINE_HOSTS.search(host) and (p.path.strip("/") == "" or p.path.startswith(_ENGINE_PATHS))
     return p.scheme in ("http", "https") and "." in host and not engine_page
+
+
+def _dated(date) -> bool:
+    """A headline with a readable ISO date (Bing News gives none: such a headline is never shown as the day's)."""
+    from datetime import datetime
+
+    try:
+        datetime.fromisoformat(str(date or "").replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
 
 
 def _fresh(date, hours: float, now=None) -> bool:
@@ -423,11 +440,12 @@ class BraveBackend:
     URL = "https://api.search.brave.com/res/v1/web/search"
     FRESHNESS = {"day": "pd", "week": "pw", "month": "pm", "year": "py"}
 
-    def __init__(self, api_key: str, http, timeout: float = 6.0, sleep=None, retries: int = 1):
+    def __init__(self, api_key: str, http, timeout: float = 6.0, sleep=None, retries: int = 1, spend=None):
         import time
 
         self.key, self.http, self.timeout = api_key, http, timeout
         self.sleep, self.retries = sleep or time.sleep, retries
+        self.spend = spend or SPEND["brave"]  # the operator's monthly cap (BIRD_BRAVE_MONTHLY_CAP), search_spend.py
         self.last: dict = {}
 
     def __repr__(self) -> str:
@@ -475,6 +493,7 @@ class BraveBackend:
         return results
 
     def search_with_info(self, query, n, lang=None, *, deadline=None, recency=None) -> tuple[list[dict], dict]:
+        _within_budget(self)
         params = self.params(query, n, lang, recency)
         headers = {"Accept": "application/json", "X-Subscription-Token": self.key}
         r = self.http.get(self.URL, params=params, headers=headers, timeout=timeout_for(deadline, self.timeout))
@@ -490,6 +509,7 @@ class BraveBackend:
                     raise self.limit_error(r)
             else:
                 raise err
+        _billed(self, r)
         results = ((_json(r, self.label).get("web") or {}).get("results")) or []
         out = []
         for x in results[: KEEP * n]:
@@ -506,14 +526,16 @@ class BraveBackend:
 
     NEWS_URL = "https://api.search.brave.com/res/v1/news/search"
 
-    def news(self, query: str, n: int, lang: str | None = None) -> list[dict]:
+    def news(self, query: str, n: int, lang: str | None = None, *, deadline=None) -> list[dict]:
         """Brave's News Search (``freshness=pd``: the past day). Title, link, age and the outlet's host only."""
+        _within_budget(self)
         params = {"q": query, "count": max(1, min(int(n), 20)), "freshness": "pd", "safesearch": "strict",
                   **({"search_lang": lang} if lang else {}), **({"country": "fr"} if lang == "fr" else {})}  # fmt: skip
         headers = {"Accept": "application/json", "X-Subscription-Token": self.key}
-        r = self.http.get(self.NEWS_URL, params=params, headers=headers, timeout=self.timeout)
+        r = self.http.get(self.NEWS_URL, params=params, headers=headers, timeout=timeout_for(deadline, self.timeout))
         if r.status_code == 429:
             raise self.limit_error(r)
+        _billed(self, r)
         out = []
         for x in _json(r, self.label).get("results") or []:
             if isinstance(x, dict) and _news_link(x.get("url")):
@@ -522,6 +544,21 @@ class BraveBackend:
                             "date": str(x.get("page_age") or "")[:32] or _clean(x.get("age"))[:32],
                             "outlet": _clean(meta.get("hostname") or "")[:60]})  # fmt: skip
         return out[:n]
+
+
+def _within_budget(backend) -> None:
+    """A licensed API past the operator's monthly cap is not asked: ``search_budget`` (no breaker), the free tiers
+    answer (tools/search_spend.py)."""
+    spend = getattr(backend, "spend", None)
+    if spend is not None and not spend.allow():
+        raise SearchError("search_budget", f"{backend.label}: the monthly budget set by the operator is used up")
+
+
+def _billed(backend, r) -> None:
+    """One billed request: a 2xx answer (a refused key, a quota or a rate limit is not billed)."""
+    spend = getattr(backend, "spend", None)
+    if spend is not None and 200 <= r.status_code < 300:
+        spend.spend(1)
 
 
 class TavilyBackend:
@@ -533,8 +570,9 @@ class TavilyBackend:
     URL = "https://api.tavily.com/search"
     COUNTRY = {"fr": "france", "en": "united states"}
 
-    def __init__(self, api_key: str, http, timeout: float = 8.0):
+    def __init__(self, api_key: str, http, timeout: float = 8.0, spend=None):
         self.key, self.http, self.timeout = api_key, http, timeout
+        self.spend = spend or SPEND["tavily"]  # BIRD_TAVILY_MONTHLY_CAP
         self.last: dict = {}
 
     def __repr__(self) -> str:
@@ -545,12 +583,14 @@ class TavilyBackend:
         return results
 
     def search_with_info(self, query, n, lang=None, *, deadline=None, recency=None) -> tuple[list[dict], dict]:
+        _within_budget(self)
         body = {"query": query, "max_results": max(1, min(KEEP * int(n), 20)), "search_depth": "basic",
                 "topic": "general",
                 **({"country": self.COUNTRY[region_of(lang)]} if region_of(lang) in self.COUNTRY else {}),
                 **({"time_range": recency} if _recency(recency) else {})}  # fmt: skip
         headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
         r = self.http.post(self.URL, json=body, headers=headers, timeout=timeout_for(deadline, self.timeout))
+        _billed(self, r)
         out = []
         for x in (_json(r, self.label).get("results") or [])[: KEEP * n]:
             if isinstance(x, dict):
@@ -996,16 +1036,48 @@ class SearxngPool:
         self._turn, self._lock = 0, threading.Lock()
         self.last: dict = {}
 
-    def news(self, query: str, n: int, lang: str | None = None) -> list[dict]:
-        err = None
-        for b in self.backends:
-            try:
-                got = b.news(query, n, lang=lang)
-            except Exception as e:  # noqa: BLE001 - the next instance
-                err = e
+    def news(self, query: str, n: int, lang: str | None = None, *, deadline=None) -> list[dict]:
+        """Headlines from the first instance that has some, hedged as the search is: the next instance is asked
+        when one fails, finds nothing, or has not answered within ``hedge_after`` (before: one after the other, up
+        to 6 s each before Brave News; audit of the chat systems, P3). Breakers set aside an instance only while
+        another one is left to ask."""
+        from concurrent.futures import FIRST_COMPLETED, wait
+
+        deadline = deadline or Deadline()
+        with self._lock:
+            start = self._turn % max(1, len(self.backends))
+            self._turn += 1
+        order = self.backends[start:] + self.backends[:start]
+        live = [b for b in order if not BREAKERS.is_open(key_of(b))] or order
+        futs: list = []
+        err, last = None, deadline.clock()
+
+        def launch(b):
+            nonlocal last
+            last = deadline.clock()
+            futs.append(_executor().submit(_news_of, b, query, n, lang, deadline))
+
+        launch(live.pop(0))
+        while True:
+            for f in [f for f in futs if f.done()]:
+                futs.remove(f)
+                try:
+                    got = f.result()
+                except Exception as e:  # noqa: BLE001 - the next instance
+                    err = e
+                    continue
+                if got:
+                    return got
+            late = deadline.clock() - last >= self.hedge_after
+            if live and (not futs or late) and deadline.left() > 1.0:
+                launch(live.pop(0))
                 continue
-            if got:
-                return got
+            if not futs or deadline.expired():
+                break
+            wait_for = deadline.left()
+            if live:
+                wait_for = min(wait_for, max(0.01, self.hedge_after - (deadline.clock() - last)))
+            wait(futs, timeout=real(wait_for), return_when=FIRST_COMPLETED)
         if err is not None:
             raise err
         return []
@@ -1131,12 +1203,44 @@ class FallbackSearch:
     def search_with_info(self, query, n, lang=None, *, deadline=None, recency=None) -> tuple[list[dict], dict]:
         recency = _recency(recency)
         key = self._cache_key(query, n, lang, recency) if self.cache else None
-        if key:
-            hit = CACHE.get(key, recency=recency)
-            if hit is not None:
-                STATS.count("cache_hit")
-                return [dict(x) for x in hit[0]], dict(hit[1], cached=True)
-            STATS.count("cache_miss")
+        if not key:
+            return self._search(query, n, lang, deadline, recency, None)
+        deadline = deadline or Deadline()
+        hit = CACHE.get(key, recency=recency)
+        if hit is None:
+            with _INFLIGHT_LOCK:
+                flight = _INFLIGHT.get(key)
+                mine = flight is None
+                if mine:
+                    flight = _INFLIGHT[key] = _Flight()
+            if not mine:  # the same search is running (another turn, a parallel step): its outcome, not a 2nd call
+                if flight.done.wait(real(max(0.0, deadline.left()))) and flight.outcome is not None:
+                    STATS.count("inflight_shared")
+                    got, err = flight.outcome
+                    if err is not None:  # every engine failed a moment ago: the same answer, no second round
+                        raise SearchError(err.code, str(err), err.retry_after, tried=err.tried)
+                    return [dict(x) for x in got[0]], dict(got[1], cached=True)
+                hit = CACHE.get(key, recency=recency)  # the first one was late: what it stored, else a search of our own
+            else:
+                STATS.count("cache_miss")
+                try:
+                    got = self._search(query, n, lang, deadline, recency, key)
+                    shared = {k: v for k, v in got[1].items() if k != "tried"}
+                    flight.outcome = ([dict(x) for x in got[0]], shared), None
+                    return got
+                except SearchError as e:
+                    flight.outcome = None, e
+                    raise
+                finally:
+                    with _INFLIGHT_LOCK:
+                        _INFLIGHT.pop(key, None)
+                    flight.done.set()
+        if hit is not None:
+            STATS.count("cache_hit")
+            return [dict(x) for x in hit[0]], dict(hit[1], cached=True)
+        return self._search(query, n, lang, deadline, recency, key)
+
+    def _search(self, query, n, lang, deadline, recency, key) -> tuple[list[dict], dict]:
         deadline = deadline or Deadline()
         tiers = chain(self)
         tried, kept, empty_from = [], [], None
@@ -1203,6 +1307,21 @@ class FallbackSearch:
         raise SearchError("search_unavailable", "every search engine failed", tried=tried)
 
 
+class _Flight:
+    """One search in progress: the identical ones that arrive meanwhile wait for its outcome (results, an empty
+    answer or the chain's failure) instead of paying a second request; an empty answer is not cached, so the cache
+    alone would send them to the paid tier again."""
+
+    __slots__ = ("done", "outcome")
+
+    def __init__(self):
+        self.done, self.outcome = threading.Event(), None
+
+
+_INFLIGHT: dict[str, _Flight] = {}  # cache key -> the search running for it (single flight per process)
+_INFLIGHT_LOCK = threading.Lock()
+
+
 def _share(deadline: Deadline, backend, last: bool) -> Deadline:
     """The part of the budget one tier may use: all of what is left for the last one; the SearXNG pool at most
     ``POOL_SHARE`` of the budget when backups follow (a paid fallback always gets ~4 s); any other tier leaves
@@ -1255,6 +1374,8 @@ def search_many(search, queries: list[str], n: int, lang=None, *, recency=None, 
     Wikipedia; never Brave, Tavily or the relay's quota), never records a breaker failure, and once the main query has
     answered it gets at most ``ALT_GRACE_S`` more. An alternative that fails or is late changes nothing."""
     queries = [q for q in queries if q]
+    if len(queries) > 1 and " ".join(R.fold(queries[1]).split()) == " ".join(R.fold(queries[0]).split()):
+        queries = queries[:1]  # the same words again: one search, not two (the second would only hit the cache)
     deadline = deadline or Deadline()
     langs = [query_lang(q, lang) for q in queries]
     if len(queries) == 1:
@@ -1322,11 +1443,28 @@ def _with_lang(info: dict, used, lang) -> dict:
     return dict(info, query_lang=str(used)) if str(used or "") != str(lang or "") else info
 
 
+NEWS_FREE_S, NEWS_PAID_S = 6.0, 4.0  # the free news sources' share of the brief's wait, then Brave News's own
+
+
+def _news_of(backend, query: str, n: int, lang, deadline):
+    """``backend.news`` with the budget when it takes one (a backend of an older shape has no ``deadline``)."""
+    import inspect
+
+    fn = backend.news
+    try:
+        takes = "deadline" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        takes = False
+    return fn(query, n, lang=lang, deadline=deadline) if takes else fn(query, n, lang=lang)
+
+
 def news(search, query: str, n: int, lang: str | None = None) -> tuple[list[dict], str, str]:
     """(headlines, label of the engine that answered, code) from the first backend of the chain that has a news
     search (SearXNG « news », Brave News). ``code``: '' (found), « empty » (asked, nothing in the past day),
-    « unavailable » (every news backend failed), « none » (no backend of this deployment searches news)."""
+    « unavailable » (every news backend failed), « none » (no backend of this deployment searches news). The free
+    sources share ``NEWS_FREE_S``; the paid one, asked only when they found nothing, has its own ``NEWS_PAID_S``."""
     code = "none"
+    free = Deadline(NEWS_FREE_S)
     key = None
     if getattr(search, "cache", False):  # the chain make_search built (never a test's bare backend)
         key = CACHE.key("news", [getattr(b, "name", "") for b in chain(search)], " ".join(R.fold(query).split()),
@@ -1335,12 +1473,13 @@ def news(search, query: str, n: int, lang: str | None = None) -> tuple[list[dict
     if hit is not None:
         STATS.count("news_cache_hit")
         return [dict(x) for x in hit[0]], hit[1], ""
-    for b in chain(search):
+    # the free news sources first (SearXNG), the paid one (Brave News) only when they find nothing fresh
+    for b in sorted(chain(search), key=lambda b: bool(getattr(b, "costly", False))):
         fn = getattr(b, "news", None)
         if not callable(fn):
             continue
         try:
-            got = fn(query, n, lang=lang)
+            got = _news_of(b, query, n, lang, Deadline(NEWS_PAID_S) if getattr(b, "costly", False) else free)
         except Exception:  # noqa: BLE001 - a news backend down: the next one, then a calm « unavailable »
             code = "unavailable" if code == "none" else code
             continue
@@ -1477,8 +1616,8 @@ def searxng_urls(cfg) -> list[str]:
 
 
 def make_search(cfg, http):
-    """The search chain the configuration gives: the SearXNG instance(s) first (a pool when there are several), then
-    Brave, then Tavily (or the hosted relay for Bird local), each one the backup of the one before, and the no-key
+    """The search chain the configuration gives: Brave first when its key is set, then the SearXNG instance(s) (a pool
+    when there are several; first when there is no Brave key, or with ``BIRD_SEARCH_PRIMARY=searxng``), then Tavily (or the hosted relay for Bird local), each one the backup of the one before, and the no-key
     Wikipedia search last (unless ``search_default="none"``). None when search is off."""
     import os
 
@@ -1495,12 +1634,13 @@ def make_search(cfg, http):
     sx = [SearxngBackend(u, http, key=key) for u in searxng_urls(cfg)]
     for i, b in enumerate(sx[1:], 2):
         b.label = f"SearXNG {i}"
-    if len(sx) > 1:
-        tiers.append(SearxngPool(sx, hedge_after=hedge_after()))
-    elif sx:
-        tiers.append(sx[0])
-    if getattr(cfg, "brave_api_key", None):
-        tiers.append(BraveBackend(cfg.brave_api_key, http))
+    pool = SearxngPool(sx, hedge_after=hedge_after()) if len(sx) > 1 else sx[0] if sx else None
+    brave = BraveBackend(cfg.brave_api_key, http) if getattr(cfg, "brave_api_key", None) else None
+    # the licensed API first when it is configured (docs/SEARCH.md, « Ordre de la chaîne »); SearXNG is the free
+    # fallback (cap reached, quota, outage, weak answer) and the first news source. BIRD_SEARCH_PRIMARY=searxng
+    # puts it back in front (a rollback without a deploy of code)
+    order = [brave, pool] if brave is not None and search_primary() == "licensed" else [pool, brave]
+    tiers.extend(t for t in order if t is not None)
     if getattr(cfg, "tavily_api_key", None):
         tiers.append(TavilyBackend(cfg.tavily_api_key, http))
     if getattr(cfg, "search_relay_url", None):
@@ -1513,6 +1653,15 @@ def make_search(cfg, http):
     if tail is not None:
         tail.cache = True
     return tail
+
+
+def search_primary() -> str:
+    """« searxng » (default, owner decision 02/12/2026: the free meta search first, Brave only as the paid fallback)
+    or « licensed » (``BIRD_SEARCH_PRIMARY=licensed``: Brave, when its key is set, before SearXNG)."""
+    import os
+
+    v = (os.environ.get("BIRD_SEARCH_PRIMARY") or "").strip().lower()
+    return "licensed" if v == "licensed" else "searxng"
 
 
 HEDGE_S = 1.5
@@ -1533,7 +1682,8 @@ def hedge_after() -> float:
 
 def reset_state() -> None:
     """Forget degraded instances, breakers, cached results and counters (tests, the bench)."""
-    from birds.harness.tools import search_budget
+    from birds.harness.tools import search_budget, search_spend
 
     _DEGRADED.clear()
     search_budget.reset()
+    search_spend.reset()

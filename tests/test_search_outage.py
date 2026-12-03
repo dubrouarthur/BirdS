@@ -105,11 +105,13 @@ def test_searxng_then_brave_then_wikipedia_when_a_brave_key_is_set(tmp_path):
     import os
 
     os.environ["BIRD_SEARXNG_FALLBACK"] = ""  # no spare engine: straight to Brave
+    os.environ["BIRD_SEARCH_PRIMARY"] = "searxng"  # the rollback order (the default asks Brave first)
     try:
         s = S.make_search(Config(workspace=tmp_path, searxng_url="https://searx.example", brave_api_key="k"), http)
         got = s.search("supermarché Saint-Cloud", 5, lang="fr")
     finally:
         del os.environ["BIRD_SEARXNG_FALLBACK"]
+        del os.environ["BIRD_SEARCH_PRIMARY"]
     assert got[0]["title"] == "Carrefour Saint-Cloud"
     assert s.last["label"] == "Brave Search" and s.last["fallback_from"] == "SearXNG"
 

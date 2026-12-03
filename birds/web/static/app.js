@@ -41,7 +41,6 @@ import {
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
 import { initAccount } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
-import { launchNow, launchWhenText, renderLaunch, setLaunchHooks } from "./launch.js"; // the official opening
 // the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
 import {
@@ -239,6 +238,24 @@ const newConv = () => ({
   turns: [],
   attachments: [],
 });
+
+/** What the person set (docs/PERSONALIZATION.md): the free instructions, « Votre ton » (a temporary chat too), the
+ * accepted defaults and at most one proposal candidate (never in a temporary chat). « Pas cette fois » under an
+ * answer sends that question once without any of it ({nopers}: the server reads no note either). */
+let noPersonalOnce = false;
+const pzHooksShow = (id) => {
+  showView("settings");
+  requestAnimationFrame(() => $(id)?.scrollIntoView({ block: "start", behavior: "smooth" }));
+};
+function personalPayload(conv) {
+  if (noPersonalOnce) {
+    noPersonalOnce = false;
+    return { nopers: true };
+  }
+  const p = wsp.perso();
+  const candidate = p.on ? pz.prefCandidate(conv, { perso: true, recall: p.recall, memoryOffered: p.memory && !wsp.memoryRev() }) : "";
+  return pz.customPayload(state.prefs, { temp: pz.isTemp(conv), candidate });
+}
 
 /** {temp} for a temporary chat, else the memory snapshot this conversation pinned at its first message (stable prompt). */
 function memoryPayload(conv) {
@@ -894,6 +911,7 @@ function exportConv(id) {
 /** Delete at once, with « Annuler » in the toast for a few seconds (no blocking confirm()). */
 function deleteConv(id, title) {
   running.get(id)?.controller.abort(); // an answer still being written there stops with it
+  pz.forgetHabits(id); // its clicks leave « Vos habitudes » too
   const wasOpen = state.conv?.id === id;
   const raw =
     wasOpen && state.conv.turns.length
@@ -1324,7 +1342,6 @@ function renderEmpty() {
   const turns = state.conv?.turns || [];
   empty.hidden = turns.length > 0;
   $("dock").classList.toggle("has-turns", turns.length > 0); // a phone drops the dock's note once a chat started
-  renderLaunch(); // before the opening, a paused hosted model shows the launch card here (docs/LAUNCH.md)
   syncPlaceholder();
   if (turns.length) return;
   // with a document attached, the actions that apply to it (the same catalogue, filtered), sent as they are
@@ -2052,11 +2069,9 @@ function syncPlaceholder() {
 function syncStatusLine(ms = modelState()) {
   const line = $("model-status");
   if (!line) return;
-  // the launch card already says it all on an empty chat: no second line under it
-  const card = launchNow() && !(state.conv?.turns || []).length;
-  const show = state.view === "chat" && (ms === "waking" || ms === "down") && !card;
+  const show = state.view === "chat" && (ms === "waking" || ms === "down");
   line.hidden = !show;
-  const waking = show && ms === "waking" && !launchNow();
+  const waking = show && ms === "waking";
   watchWaking(waking && activeMode() === "server"); // the card asks the health every 5 s while it shows
   if (!show) return line.replaceChildren();
   line.className = `model-status is-${ms === "down" ? "asleep" : "waking"}${waking ? " is-card" : ""}`;
@@ -2070,7 +2085,7 @@ function syncStatusLine(ms = modelState()) {
     if (line.firstChild !== el || line.childNodes.length !== 1) line.replaceChildren(el);
     return;
   }
-  // the conversation's last answer is the pause's (or the opening's) card: it already offers Bird local, the line
+  // the conversation's last answer is the pause's card: it already offers Bird local, the line
   // under it does not repeat the button
   const turns = state.conv?.turns || [];
   const last = turns[turns.length - 1];
@@ -2081,15 +2096,6 @@ function syncStatusLine(ms = modelState()) {
       activeMode() !== "local" &&
       h("button", { class: "link", type: "button", text: t("error.uselocal"), onclick: () => useLocalNow() })) ||
     "";
-  if (launchNow()) {
-    // before the opening the pause is the launch: its date, and Bird local where offered
-    line.replaceChildren(
-      h("span", { class: "model-status-dot", "aria-hidden": "true" }),
-      h("span", { text: t("launch.status", { when: launchWhenText() }) }),
-      localLink(),
-    );
-    return;
-  }
   line.replaceChildren(
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
     h("span", { text: t(ms === "down" ? "status.down" : "status.waking") }),
@@ -2444,6 +2450,11 @@ function apiMessages(resend = false) {
         m.chart = { title: ch.title, type: ch.type, columns: ch.columns, rows: ch.rows, unit: ch.unit || null,
           source: ch.source || null, colors: ch.colors || null, horizontal: ch.horizontal === true || null,
           version: ch.version || null };
+      // the drawing it showed, as data: « Ajoute un soleil » makes its next version (birds/harness/draw.py)
+      const dr = (turn.answer.widgets || []).find((w) => w && w.type === "draw" && w.scene);
+      if (dr)
+        m.drawing = { scene: dr.scene, version: dr.version || 1,
+          history: Array.isArray(dr.history) ? dr.history.slice(-19) : [] };
       if (CUT_REASONS.has(turn.answer.stop_reason)) m.interrupted = true;
       messages.push(m);
     }
@@ -2715,8 +2726,13 @@ function handleEvent(turn, event, conv = state.conv, docs = []) {
     case "usage":
       turn.usage = event;
       break;
+    case "personal": // what shaped this answer (« Personnalisé · Pourquoi ? »): fields and counts, never a text
+      turn.personal = { applied: event.applied && typeof event.applied === "object" ? event.applied : null, tokens: Number(event.tokens) || 0 };
+      break;
     case "suggestions": // Bird's next steps (birds/harness/nextsteps.py): normally late, after « final »
       if (turn.answer) turn.answer.suggestions = FU.cleanSuggestions(event.items);
+      if (turn.answer && typeof event.pref === "string" && /^[a-z_.]+=[a-z0-9_-]+$|^discover\.[a-z]+$/.test(event.pref))
+        turn.answer.pref = event.pref; // a proposal the model kept among the next steps (personal-data.js « Vos habitudes »)
       FU.chipsWaiting.delete(turn);
       break;
     case "agent_plan": {
@@ -2809,6 +2825,7 @@ async function readLate(turn, conv, events, controller, stopWatch) {
       if (done || event.type === "done") break;
       if (event.type === "suggestions" || event.type === "usage")
         handleEvent(turn, event, conv);
+      else if (event.type === "quota" && turn.mode === "server") quotaEvent(event); // a late refund ticket
       if (event.type === "usage") syncConvFootprint(conv); // the top bar follows the turn's late receipt
     }
   } catch {
@@ -2827,7 +2844,8 @@ async function readLate(turn, conv, events, controller, stopWatch) {
 /** The top bar's footprint from the conversation on screen: after a late « usage » (the receipt that counts Bird's
  *  next steps comes after « final »), it says the same total as the turns' own lines. */
 function syncConvFootprint(conv) {
-  if (V && state.conv === conv) syncFootprintChip(V.totals(V.convUsages(conv))); // views.js: a late module
+  // views.js holds totals/convUsages (lazy): never a bare reference (ReferenceError on every turn, 02/12/2026)
+  if (state.conv === conv && V) syncFootprintChip(V.totals(V.convUsages(conv)));
 }
 
 /** The turn's receipt in the local ledger (« Consommation »), once, when its last usage event is in. */
@@ -2904,7 +2922,7 @@ async function runTurn(turn, extra = {}) {
       })),
       ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
-      ...pz.customPayload(state.prefs), // « Instructions personnalisées », when on (the person's preferences)
+      ...personalPayload(conv), // « Instructions personnalisées », « Votre ton », accepted defaults, one candidate
       ...memoryPayload(conv), // « Ce que Bird retient »: never in a temporary chat; one snapshot per conversation
       ...studioPayload(conv, normalizeChoice(turn.reflexion || state.reflexion)), // Bird AI Studio: the agent
       ...extra,
@@ -2947,6 +2965,7 @@ async function runTurn(turn, extra = {}) {
       turn.status = "error";
       return;
     }
+    responseVersion(response); // a deployment since this page was loaded: its new cards need the new code
     const reader = response.body.getReader();
     lastByte = Date.now();
     document.addEventListener("visibilitychange", onVisible);
@@ -3156,6 +3175,10 @@ function send(text, opts = {}) {
     return;
   // the day's quota is used up: nothing is sent, the message and its files stay in the box (quota.js)
   if (activeMode() === "server" && quotaStop()) return quotaNudge();
+  // a newer deployment is known: a typed message goes right after a reload, with the code that knows its tools
+  if (state.stale && upd && !opts.resumed && text === input().value && !images.length &&
+      upd.beforeSend(content, state.conv.turns.length ? state.conv.id : ""))
+    return;
   const conv = state.conv;
   const edited = !!state.editing;
   const prev = conv.turns[conv.turns.length - 1];
@@ -4067,6 +4090,7 @@ function bind() {
   bindLightbox();
   $("btn-stop").addEventListener("click", stop);
   mountPicker($("rf-slot"), (choice) => {
+    pz.noteHabit(`reflexion.${choice}`); // a level chosen by hand, counted (« Vos habitudes »)
     state.reflexion = choice;
     state.thinking = thinks(choice);
     store.set("bird.reflexion", choice);
@@ -4285,6 +4309,8 @@ async function loadHealth() {
     return;
   }
   state.health = health;
+  versionAt = Date.now();
+  sawVersion(health.version); // a page older than its server reloads, or says so (update.js)
   setQuota(health.quota); // the day's quota of a visitor without an account, or none
   showBanner("");
   if (state.prefs.mode === "demo" && state.health?.modes?.server) {
@@ -4325,6 +4351,41 @@ function showComputerSettings() {
   document.getElementById("set-computer-title")?.focus({ preventScroll: true });
 }
 
+const REOPEN = "bird.reopen"; // the conversation open when the page reloaded for a newer version (sessionStorage)
+/** The conversation this tab had open before reloading for a newer version ("" a new chat), once; null: none. */
+function reloadedOn() {
+  try {
+    const item = JSON.parse(sessionStorage.getItem(REOPEN) || "null");
+    sessionStorage.removeItem(REOPEN);
+    if (item && typeof item.id === "string" && Date.now() - Number(item.at || 0) < 120000) return item.id;
+  } catch {
+    /* none */
+  }
+  return null;
+}
+
+/** A message the page reloaded for (update.js beforeSend): sent now, in the same conversation, once. */
+function resendAfterReload() {
+  let waiting = false;
+  try {
+    waiting = !!sessionStorage.getItem("bird.resend");
+  } catch {
+    return;
+  }
+  if (!waiting) return;
+  import("./update.js").then((m) => {
+    const item = m.takeResend(state.conv.turns.length ? state.conv.id : "");
+    if (!item) return;
+    const there = input().value; // the saved draft came back (it may be this very message)
+    if (item.send) input().value = item.text;
+    // too late, or another conversation opened: the message waits in the box, never lost, next to a draft
+    else if (there.trim() !== item.text.trim()) input().value = there.trim() ? `${there}\n\n${item.text}` : item.text;
+    autosize();
+    if (item.send) send(item.text, { resumed: true });
+    else input().focus();
+  }, () => {});
+}
+
 function refreshAll() {
   applyTheme();
   applyStrings();
@@ -4360,20 +4421,11 @@ async function init() {
     () => lazy.mods.canvas?.close(),
   );
   installRouting(); // Bird local: in its mode, the page's /api/ calls go to the user's machine
-  setLaunchHooks({
-    localOffered: () => localOffered() && activeMode() !== "local",
-    onUseLocal: () => useLocalNow(),
-    onHealth: (health) => {
-      state.health = health;
-      if (health.model_state === "ready") state.modelTrouble = null;
-      refreshAll();
-    },
-  });
   setWakingHooks({
     onHealth: (health) => {
       state.health = health;
       // ready, or down (paused, in error): the health says it now, not a turn's earlier « waking »; the sheet then
-      // closes and the paused or opening card takes over
+      // closes and the paused card takes over
       if (health.model_state === "ready" || health.model_state === "down") state.modelTrouble = null;
       refreshAll();
     },
@@ -4563,6 +4615,33 @@ async function init() {
   pz.setPersonalHooks({
     openConv,
     deleteConv,
+    redraw: (turn) => (updateTurn(turn), saveConv()),
+    showPersonal: (id) => {
+      showView("settings");
+      requestAnimationFrame(() => {
+        const el = $(id || "settings-voice") || $("settings-personal");
+        el?.scrollIntoView({ block: "start", behavior: "smooth" });
+        el?.querySelector("button, input, [tabindex='0']")?.focus({ preventScroll: true });
+      });
+    },
+    regenerateWithout: (turn) => {
+      noPersonalOnce = true;
+      regenerate(state.conv.turns.indexOf(turn));
+    },
+    fillComposer: (text) => {
+      const box = input();
+      box.value = text;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      box.focus();
+      box.setSelectionRange(text.length, text.length);
+    },
+    setReflexion: (level) => {
+      state.reflexion = normalizeChoice(level);
+      state.thinking = thinks(state.reflexion);
+      store.set("bird.reflexion", state.reflexion);
+      rfPref = state.reflexion;
+      updatePicker();
+    },
     flagged: (id) => wsp.flagged(id),
     saveIndex: () => {
       store.set("bird.convs", JSON.stringify(state.convs));
@@ -4615,13 +4694,27 @@ async function init() {
     testEndpoint,
   }));
   // a card's next ask (opendata.js « Pour continuer »): sent like a typed message, never while a turn runs
+  // the personal recall's « Ouvrir » (recall.js): the conversation, then its deliverable in the canvas
+  document.addEventListener("bird:open", (e) => {
+    const { conv, aid } = e.detail || {};
+    if (!conv || !/^[\w-]{1,80}$/.test(conv)) return;
+    if (!state.convs.some((c) => c.id === conv)) return toast(t("pz.rc.missing"), "info");
+    pz.noteHabit("recall.used");
+    openConv(conv);
+    if (aid) setTimeout(() => lazy.load().then((m) => m.canvas.open(aid)), 60);
+  });
+  document.addEventListener("bird:settings", (e) => pzHooksShow(String(e.detail || "")));
+  document.addEventListener("bird:redraw", (e) => e.detail && (updateTurn(e.detail), saveConv()));
   document.addEventListener("bird:ask", (e) => {
     const text = typeof e.detail === "string" ? e.detail.trim() : "";
     if (text && text.length <= 300 && !state.busy && !pendingConfirm())
       send(text);
   });
   state.convs = store.json("bird.convs", []).filter((c) => c && c.id);
-  const current = store.get("bird.current");
+  // a reload for a newer version (update.js) reopens this tab's own conversation, even a new chat: « bird.current » is
+  // shared by every tab and only follows conversations with turns
+  const reopen = reloadedOn();
+  const current = reopen === null ? store.get("bird.current") : reopen;
   state.conv = (current && loadConv(current)) || newConv();
   restoreKept(state.conv);
   if (!input().value) input().value = getDraft(state.conv); // a reload gives back what was typed and not sent
@@ -4687,6 +4780,7 @@ async function init() {
     document.addEventListener(type, early, { capture: true, once: true, passive: true });
   const idle = window.requestIdleCallback || ((fn) => window.setTimeout(fn, 300));
   idle(() => early().then(() => lazy.soon()), { timeout: 1500 });
+  resendAfterReload();
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
   const linked = quickFromLink();
   if (!state.prefs.welcomed) engine().then(() => V.openWelcome(), needEngine);
@@ -4700,6 +4794,73 @@ async function init() {
     if (state.health?.model_state === "probing") settleProbe();
   }
 }
+
+// ------------------------------------------------------------------ a newer deployment (update.js)
+// The page's version is the one its URLs carry (birds/web/assets.py); the server says its own (/api/health
+// « version », X-Bird-Version on a chat response). Only when they differ is update.js loaded: it reloads the page at a
+// safe moment (once per version) or offers « Nouvelle version de Bird disponible · Recharger » above the message box.
+const BAKED = /\/static\/v\/([0-9a-f]{12})\//.exec(import.meta.url)?.[1] || "";
+let upd = null; // update.js, once a newer version was seen
+let versionAt = 0; // when the server's version was last asked (the tab seen again: at most once a minute)
+function sawVersion(ver, now = false) {
+  if (!BAKED || typeof ver !== "string" || !/^[0-9a-f]{12}$/.test(ver) || ver === BAKED) return;
+  import("./update.js").then((m) => {
+    if (!upd) {
+      upd = m;
+      m.setUpdateHooks({
+        // what a reload would lose: a streaming answer, a question being edited, a dialog, an unsaved text or file
+        snapshot: () => ({
+          busy: !!state.busy,
+          editing: !!state.editing,
+          dialog: !!document.querySelector("dialog[open]"),
+          view: state.view,
+          temp: !!pz.isTemp(state.conv),
+          turns: state.conv?.turns.length || 0,
+          text: input().value,
+          draftKept: !pz.isTemp(state.conv) && state.convs.some((c) => c.id === state.conv?.id),
+          files: (state.conv?.attachments || []).filter((a) => !a.sent).length + readyImages().length,
+        }),
+        beforeReload: () => {
+          if (state.conv && !state.editing) setDraft(state.conv, input().value);
+          try {
+            const id = state.conv?.turns.length ? state.conv.id : "";
+            sessionStorage.setItem(REOPEN, JSON.stringify({ id, at: Date.now() }));
+          } catch {
+            /* the shared « current » conversation opens */
+          }
+        },
+        redraw: () => booted && T && renderConversation(),
+        grew: () => booted && scrollToEnd(false), // the line made the dock taller: the end stays in view if it was
+      });
+    }
+    m.seen(ver, now);
+  }, () => {});
+}
+/** The version of a chat response, from this page's own server only (a Bird local's is another server's). */
+function responseVersion(response) {
+  try {
+    if (new URL(response.url, location.href).origin === location.origin)
+      sawVersion(response.headers.get("x-bird-version"));
+  } catch {
+    /* no version: nothing to do */
+  }
+}
+async function checkVersion(now = true) {
+  if (!BAKED || Date.now() - versionAt < 60000) return;
+  versionAt = Date.now();
+  try {
+    sawVersion((await (await fetch("/api/health", { cache: "no-store" })).json()).version, now);
+  } catch {
+    /* the next time the tab is seen */
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !booted) return;
+  if (state.stale && upd) upd.moment() || upd.offer();
+  else checkVersion();
+});
+// the window focused again (a click back from another window): asked, but never a reload under that click (the line)
+window.addEventListener("focus", () => booted && !state.stale && checkVersion(false));
 
 /** « probing »: ask the health again every 1.5 s (20 s at most) until the server knows; then show the real state. */
 function settleProbe(tries = 13) {

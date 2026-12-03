@@ -213,7 +213,8 @@ function part(doc, b, p, k, { api, num, marks, lk }) {
       "figure",
       { class: "cv-figure cv-figure-chart" },
       api.chartBox(p, doc.theme),
-      caption(n, p.title || b.title || "", p.source ? { credit: p.source } : null),
+      // the source line already names the licence (« Banque mondiale (…) · CC BY 4.0 »); its page when there is one
+      caption(n, p.title || b.title || "", p.source ? { credit: p.source, source: p.src?.url || "" } : null),
     );
   }
   return api.docPart(doc, b, p, k);

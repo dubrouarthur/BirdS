@@ -204,14 +204,22 @@ def test_searxng_settings_json_only_contact_and_measured_engines():
     assert re.search(r"\n  autocomplete: \"\"", text) and "image_proxy: false" in text
     keep = re.search(r"keep_only:\n((?:      - .*\n)+)", text).group(1)
     kept = {x.strip("- \n") for x in keep.splitlines()}
-    # Bing News: an empty page on every query from Railway (02/12/2026), replaced by Yahoo News
-    for gone in ("mojeek", "duckduckgo", "qwant", "qwant news", "startpage", "google", "bing news"):
+    # scraping forbidden by their terms (Startpage, Qwant) or proof-of-work CAPTCHA (Mojeek, Startpage), Google by
+    # decision (docs/measures/searxng-evolve-2026-12-02.md)
+    for gone in ("mojeek", "mojeek news", "duckduckgo", "qwant", "qwant news", "startpage", "startpage news",
+                 "google", "google cse", "google news", "seznam"):  # fmt: skip
         assert gone not in kept, gone
     engines = _engines_block(text)
     assert "brave" not in engines and "brave" not in kept  # the scraper: 429 from Railway, never named again
     assert "yahoo news" in kept and "disabled: false" in engines["yahoo news"]
     assert "inactive: false" in engines["yahoo news"]  # inactive upstream (2026.11.26): not loaded without it
     assert "inactive: true" in engines["braveapi"] and "__BRAVE_API_KEY__" in engines["braveapi"]
+    # Mwmbl: open, non-profit index with a public API (no scraping), measured 28/40 answers alone; below Bing and
+    # Yahoo so its mostly English index never leads. Bing News answers again since image 2026.12.1 (15/15 vs 7/15)
+    assert "mwmbl" in kept and "disabled: false" in engines["mwmbl"]
+    weight = lambda name: float(re.search(r"weight: ([\d.]+)", engines[name]).group(1))  # noqa: E731
+    assert weight("mwmbl") < min(weight("bing"), weight("yahoo"))
+    assert "bing news" in kept and "disabled: false" in engines["bing news"]
     assert "pool_maxsize" not in text and re.search(r"\n  retries: 0", text)
     assert re.search(r"\n  request_timeout: 2\.5", text)
 

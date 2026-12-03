@@ -47,6 +47,14 @@ const syncOn = () => !!(ws.info?.sync?.on && ws.owner && !onLocalOrigin() && !ws
 /** Is this device syncing now? (« Tout effacer » then says the synced conversations go everywhere.) */
 export const syncing = () => syncOn();
 export const owner = () => (ws.account ? ws.owner : "");
+/** BIRD_PERSONALIZE for this person: {on} « Votre ton », « Pourquoi ? », the proposals; {recall} the recall tools
+ * (their synced copy is searched). Everyone when the deployment says so (health), else the server's word (/api/auth/me). */
+export const perso = () => ({
+  on: state.health?.personalize === true || !!ws.info?.perso?.on,
+  recall: !!ws.info?.perso?.recall && syncOn(),
+  memory: !!ws.info?.memory?.available,
+  account: !!ws.account,
+});
 export const memoryRev = () => (ws.info?.memory?.on && !ws.info.memory.paused ? ws.info.memory.rev || 0 : null);
 
 function readState() {
@@ -57,12 +65,13 @@ function saveState() {
   if (ws.st) store.set(KEY, JSON.stringify(ws.st));
 }
 
-async function api(path, { method = "GET", body } = {}) {
+async function api(path, { method = "GET", body, keepalive = false } = {}) {
   let r;
   try {
     r = await fetch(path, {
       method,
       cache: "no-store",
+      keepalive,
       headers: body === undefined ? {} : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -465,6 +474,8 @@ function applySettings(p) {
     if (p.theme) state.prefs.theme = p.theme;
     if (typeof p.thinking === "boolean") state.prefs.thinking = p.thinking;
     if (p.custom) state.prefs.custom = { ...p.custom };
+    if (p.voice) state.prefs.voice = { ...p.voice }; // « Votre ton »: the account's (docs/PERSONALIZATION.md)
+    if (p.defaults) state.prefs.defaults = { ...p.defaults };
     savePrefs();
     hooks.applySettings?.(p);
   } finally {
@@ -609,9 +620,18 @@ function paintConsent(step) {
     return;
   }
   const info = ws.info || {};
+  // what each question shows under its two lines: memory, three example notes and the trust line (people see what
+  // Bird keeps before saying yes); sync, what never leaves the computer, folded so the sheet stays short at 360 px
+  const extra = (kind) =>
+    kind === "memory"
+      ? [
+          h("ul", { class: "ws-examples", "aria-label": t("ws.mem.examples") }, ["ws.mem.ex1", "ws.mem.ex2", "ws.mem.ex3"].map((k) => h("li", { text: t(k) }))),
+          h("p", { class: "ws-trust" }, icon("shield"), h("span", { text: t("ws.mem.trust") })),
+        ]
+      : [h("details", { class: "ws-more" }, h("summary", { text: t("ws.sync.never") }), h("p", { class: "ws-body", text: t("ws.sync.never.body") }))]; // prettier-ignore
   const row = (kind, q, body, available) => {
     if (!available) return null;
-    const chosen = ws.answers[kind];
+    const chosen = ws.changing === kind ? null : ws.answers[kind];
     return h(
       "section",
       { class: `ws-q${chosen ? " is-done" : ""}`, "aria-labelledby": `ws-q-${kind}` },
@@ -621,19 +641,26 @@ function paintConsent(step) {
         { class: "ws-q-text" },
         h("h3", { id: `ws-q-${kind}`, class: "ws-q-title", text: t(q) }),
         h("p", { class: "ws-body", text: t(body) }),
+        ...extra(kind),
         chosen
-          ? h("p", { class: "ws-chosen", role: "status" }, icon(chosen === "yes" ? "check" : "minus"), h("span", { text: t(`ws.chosen.${chosen}`) }))
+          ? h(
+              "div",
+              { class: "ws-chosen-row" },
+              // green for a yes only: « Non » and « Plus tard » are not a success
+              h("p", { class: `ws-chosen ws-chosen-${chosen}`, role: "status" }, icon(chosen === "yes" ? "check" : "minus"), h("span", { text: t(`ws.chosen.${chosen}`) })),
+              h("button", { class: "link ws-change", type: "button", text: t("ws.change"), "aria-label": t("ws.change.aria", { q: t(q) }), "data-act": `ws-${kind}-change`, onclick: () => ((ws.changing = kind), paintConsent(1), $("ws-consent")?.querySelector(`[data-act="ws-${kind}-yes"]`)?.focus()) }),
+            )
           : h(
               "div",
               { class: "ws-actions" },
               button("btn-primary", "", t("ws.yes"), () => answer(kind, true), { "data-act": `ws-${kind}-yes`, "data-ws-focus": kind === firstOpen() ? "" : null }),
               button("btn-outline", "", t("ws.no"), () => answer(kind, false), { "data-act": `ws-${kind}-no` }),
-              button("btn-quiet", "", t("ws.later"), () => answer(kind, "later"), { "data-act": `ws-${kind}-later` }),
             ),
       ),
     ); // prettier-ignore
   };
   const legal = legalLinks(state.health?.site_url, state.prefs.lang);
+  const left = questionsLeft();
   dlg.replaceChildren(
     h(
       "div",
@@ -647,7 +674,14 @@ function paintConsent(step) {
         "div",
         { class: "ws-foot" },
         h("p", null, h("span", { text: `${t("ws.foot")} ` }), legal && h("a", { href: `${legal.privacy}#d-sync`, target: "_blank", rel: "noopener", text: t("ws.privacy") })),
-        button("btn-quiet btn-small", "", t("ws.later.both"), () => (laterBoth(), dlg.close()), { "data-act": "ws-later-both" }),
+        left
+          ? h(
+              "div",
+              { class: "ws-later" },
+              button("btn-outline", "", t("ws.later.both"), () => (laterBoth(), dlg.close()), { "data-act": "ws-later-both", "aria-describedby": "ws-again" }),
+              h("p", { id: "ws-again", class: "ws-again", text: t("ws.again") }),
+            )
+          : button("btn-primary", "", t("ws.done"), () => dlg.close(), { "data-act": "ws-done" }),
       ),
     ),
   ); // prettier-ignore
@@ -659,12 +693,20 @@ function firstOpen() {
   return "memory";
 }
 
+/** A question of the sheet still waits for an answer (or is being changed). */
+function questionsLeft() {
+  const info = ws.info || {};
+  const answers = ws.answers || {};
+  return !!ws.changing || !!((info.sync?.available && !answers.sync && !info.sync?.on) || (info.memory?.available && !answers.memory && !info.memory?.on));
+}
+
 async function answer(kind, value) {
   ws.answers[kind] = value === true ? "yes" : value === false ? "no" : "later";
+  ws.changing = null;
   const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { [kind]: value, v: 1 } });
   if (ok && data) ws.info = { ...ws.info, ...data, sync: { ...data.sync, decided: true }, memory: { ...data.memory } };
   const info = ws.info || {};
-  const left = (info.sync?.available && !ws.answers.sync && !info.sync?.on) || (info.memory?.available && !ws.answers.memory && !info.memory?.on);
+  const left = questionsLeft();
   if (value === true && kind === "sync") {
     announce(t("ws.announce.on"));
     toast(t("ws.announce.on"), "ok");
@@ -680,9 +722,17 @@ async function answer(kind, value) {
       }
     });
   }
-  if (value === true && kind === "memory") announce(t("ws.announce.mem"));
+  if (value === true && kind === "memory") {
+    // a visible confirmation, as for sync, with a way to see the (empty) list right away
+    const view = () => ($("ws-consent")?.open && $("ws-consent").close(), document.dispatchEvent(new CustomEvent("bird:settings", { detail: "settings-memory" })));
+    toast(t("ws.announce.mem"), "ok", { ms: 8000, action: { label: t("ws.view"), run: view } });
+  }
   if (!left && !ws.adopt?.length) {
-    setTimeout(() => $("ws-consent")?.open && $("ws-consent").close(), value === true && kind === "sync" ? 900 : 300);
+    setTimeout(() => {
+      if ($("ws-consent")?.open) $("ws-consent").close();
+      // the first day (docs/PERSONALIZATION.md § J0): « Faisons connaissance », two taps, once
+      import("./personal.js").then((m) => m.maybeFirstDay({ on: perso().on }));
+    }, value === true && kind === "sync" ? 900 : 300);
   }
   paintConsent(left ? 1 : 2);
   $("ws-consent")?.querySelector("[data-ws-focus]")?.focus();
@@ -774,7 +824,12 @@ function paintSync(el = $("ws-sync")) {
           const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { footprint: e.target.checked, v: 1 } });
           if (ok) (ws.info = { ...ws.info, ...data }), prefsChanged();
         } }),
-        h("span", { class: "check-title", text: t("ws.sync.footprint") }),
+        h(
+          "span",
+          { class: "ws-check-text" },
+          h("span", { class: "check-title", text: t("ws.sync.footprint") }),
+          h("span", { class: "ws-check-desc", text: t("ws.sync.footprint.desc") }),
+        ),
       ),
     ); // prettier-ignore
     if (offStep === "ask")
@@ -881,41 +936,74 @@ function paintMemory(el = $("settings-memory")) {
   const info = ws.info?.memory || {};
   const mem = ws.memory || { items: [], ...info };
   const on = !!info.on;
+  const items = on ? mem.items || [] : [];
   const sw = h("input", {
     type: "checkbox",
     id: "mem-on",
     role: "switch",
     checked: on,
+    "aria-describedby": "ws-mem-switch-hint",
     onchange: async (e) => {
       const yes = e.target.checked;
-      const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { memory: yes, v: 1 } });
+      if (!yes && items.length) {
+        // never a silent erase (audit 02/12): ask inline, with « pause » as the gentler way out
+        e.target.checked = true;
+        memEditing = "off";
+        paintMemory();
+        $("ws-mem-off-go")?.focus();
+        return;
+      }
+      if (!yes) return turnMemoryOff();
+      // switched back on while the erase is still waiting: that is an « Annuler », not a new consent (else the
+      // waiting erase would land 8 s later and turn memory off behind the person's back)
+      if (offUndo) return offUndo();
+      const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { memory: true, v: 1 } });
       if (!ok) return toast(t("ws.err"), "error");
       ws.info = { ...ws.info, ...data };
-      ws.memory = yes ? null : { items: [] };
-      if (yes) loadMemory();
+      ws.memory = null;
+      loadMemory();
       paintMemory();
       $("mem-on")?.focus();
     },
   });
   const parts = [
     h("h3", { id: "ws-mem-title", text: t("ws.mem.title") }),
-    h("label", { class: "check ws-switch" }, sw, h("span", null, h("span", { class: "check-title", text: t("ws.mem.switch") }), h("span", { class: "hint", text: t("ws.mem.switch.hint") }))),
+    h("label", { class: "check ws-switch" }, sw, h("span", null, h("span", { class: "check-title", text: t("ws.mem.switch") }), h("span", { class: "hint", id: "ws-mem-switch-hint", text: t(on ? "ws.mem.switch.hint" : "ws.mem.switch.off") }))),
   ]; // prettier-ignore
+  if (memEditing === "off" && on)
+    parts.push(
+      h(
+        "div",
+        { class: "ws-inline", role: "group", "aria-labelledby": "ws-mem-off-q" },
+        h("p", { id: "ws-mem-off-q", class: "ws-inline-q", text: t(items.length === 1 ? "ws.mem.off.ask.one" : "ws.mem.off.ask", { n: items.length }) }),
+        button("btn-danger-solid", "", t("ws.mem.off.go"), () => turnMemoryOff(), { id: "ws-mem-off-go", "data-act": "mem-off-go" }),
+        mem.paused ? null : button("btn-outline", "pause", t("ws.mem.off.pause"), () => ((memEditing = null), pauseAll(true)), { "data-act": "mem-off-pause" }),
+        button("btn-quiet", "", t("ws.cancel"), () => ((memEditing = null), paintMemory(), $("mem-on")?.focus()), { "data-act": "mem-off-cancel" }),
+      ),
+    ); // prettier-ignore
   if (on) {
-    const items = mem.items || [];
     const c = D.memoryCounts(items);
     const days = D.ageDays(mem.last_run);
     const when = days === null ? "" : days === 0 ? t("ws.now.min") : days === 1 ? t("ws.now.day") : t("ws.now.days", { n: days });
     const status = mem.paused
-      ? t("ws.mem.paused")
+      ? t("ws.mem.paused.banner")
       : !items.length
         ? t("ws.mem.empty")
         : t(c.n === 1 ? "ws.mem.status.one" : "ws.mem.status", { when: when || t("ws.now.min"), n: c.n });
     parts.push(h("p", { class: `ws-status${mem.paused ? " is-paused" : ""}`, role: "status", text: status }));
-    if (items.length) parts.push(h("h4", { class: "ws-sub", text: t("ws.mem.list") }), ...D.memoryGroups(items).map(groupBlock));
+    if (items.length)
+      parts.push(
+        h(
+          "div",
+          { class: `ws-list${mem.paused ? " is-paused" : ""}` },
+          h("h4", { class: "ws-sub", text: t("ws.mem.list") }),
+          h("p", { class: "hint ws-list-hint", text: t("ws.mem.list.hint") }),
+          ...D.memoryGroups(items).map(groupBlock),
+        ),
+      ); // prettier-ignore
     if (memEditing === "new") parts.push(noteForm(null));
-    if (memError) parts.push(h("p", { class: "ws-error", role: "alert", text: t(memError) }));
     const manualOk = info.manual_ok !== false && !mem.paused;
+    const why = mem.paused ? "ws.mem.now.paused" : !manualOk ? "ws.mem.now.wait" : "ws.mem.now.once";
     parts.push(
       h(
         "div",
@@ -923,11 +1011,13 @@ function paintMemory(el = $("settings-memory")) {
         memEditing !== "new" && items.length < D.MEMORY_MAX.items
           ? button("btn-outline btn-small", "plus", t("ws.mem.add"), () => ((memEditing = "new"), (memError = ""), paintMemory(), $("ws-note-text")?.focus()), { "data-act": "mem-add" })
           : null,
-        button("btn-outline btn-small", "retry", t(memBusy ? "ws.mem.now.running" : "ws.mem.now"), () => refreshMemory(true), { disabled: !manualOk || memBusy, "aria-describedby": manualOk ? null : "ws-mem-wait", "data-act": "mem-now" }),
-        button("btn-quiet btn-small", "pause", t(mem.paused ? "ws.mem.resume.all" : "ws.mem.pause.all"), pauseAll, { "aria-pressed": String(!!mem.paused), "data-act": "mem-pause" }),
-        button("btn-quiet btn-small btn-danger", "trash", t("ws.mem.clear"), () => ((memEditing = "clear"), paintMemory(), $("ws-mem-clear-go")?.focus()), { "data-act": "mem-clear" }),
+        button(`${items.length ? "btn-outline" : "btn-primary"} btn-small`, "retry", t(memBusy ? "ws.mem.now.running" : "ws.mem.now"), () => refreshMemory(true), { disabled: !manualOk || memBusy, "aria-describedby": "ws-mem-wait", "data-act": "mem-now" }),
+        items.length || mem.paused
+          ? button("btn-quiet btn-small", mem.paused ? "play" : "pause", t(mem.paused ? "ws.mem.resume.all" : "ws.mem.pause.all"), () => pauseAll(), { "aria-pressed": String(!!mem.paused), "data-act": "mem-pause" })
+          : null,
+        items.length ? button("btn-quiet btn-small btn-danger", "trash", t("ws.mem.clear"), () => ((memEditing = "clear"), paintMemory(), $("ws-mem-clear-go")?.focus()), { "data-act": "mem-clear" }) : null,
       ),
-      !manualOk && !mem.paused ? h("p", { class: "hint", id: "ws-mem-wait", text: t("ws.mem.now.wait") }) : null,
+      h("p", { class: "hint", id: "ws-mem-wait", text: t(why) }),
     ); // prettier-ignore
     if (memEditing === "clear")
       parts.push(
@@ -944,6 +1034,47 @@ function paintMemory(el = $("settings-memory")) {
   el.replaceChildren(...parts.filter(Boolean));
 }
 
+/** Off, notes erased: the screen says so at once, the server hears it 8 s later unless « Annuler » (or right away when
+ * the page goes away), so a slip of the finger costs nothing. */
+let offPending = null;
+let offUndo = null;
+function turnMemoryOff() {
+  const before = { info: ws.info?.memory, memory: ws.memory };
+  memEditing = null;
+  ws.info = { ...ws.info, memory: { ...(ws.info?.memory || {}), on: false } };
+  ws.memory = { items: [] };
+  paintMemory();
+  $("mem-on")?.focus();
+  const send = async () => {
+    if (offPending !== send) return;
+    offPending = offUndo = null;
+    window.removeEventListener("pagehide", send);
+    const { ok, data } = await api("/api/workspace/consent", { method: "POST", body: { memory: false, v: 1 }, keepalive: true });
+    if (ok && data) ws.info = { ...ws.info, ...data };
+    else {
+      ws.info = { ...ws.info, memory: before.info };
+      ws.memory = before.memory;
+      toast(t("ws.err"), "error");
+    }
+    paintMemory();
+  };
+  offPending = send;
+  window.addEventListener("pagehide", send);
+  const timer = setTimeout(send, 8000);
+  const undo = () => {
+    if (offPending !== send) return;
+    offPending = offUndo = null;
+    clearTimeout(timer);
+    window.removeEventListener("pagehide", send);
+    ws.info = { ...ws.info, memory: before.info };
+    ws.memory = before.memory;
+    paintMemory();
+    $("mem-on")?.focus();
+  };
+  offUndo = undo;
+  toast(t("ws.mem.off.done"), "ok", { ms: 8000, action: { label: t("act.undo"), run: undo } });
+}
+
 function groupBlock(g) {
   return h(
     "div",
@@ -955,15 +1086,23 @@ function groupBlock(g) {
 
 function noteRow(it) {
   const paused = it.status === "paused";
+  // Bird's notes carry no chip (the list's hint says where they come from); the person's own and the paused ones do
   return h(
     "li",
     { class: `ws-note${paused ? " is-paused" : ""}`, "data-note": it.id },
-    h("div", { class: "ws-note-text" }, h("span", { text: it.text }), h("span", { class: `ws-chip ws-chip-${it.source}`, text: t(it.source === "you" ? "ws.mem.by.you" : "ws.mem.by.bird") })),
+    h(
+      "div",
+      { class: "ws-note-text" },
+      h("span", { class: "ws-note-body", text: it.text }),
+      paused ? h("span", { class: "ws-chip ws-chip-paused", text: t("ws.mem.chip.paused") }) : null,
+      it.source === "you" ? h("span", { class: "ws-chip ws-chip-you", text: t("ws.mem.by.you") }) : null,
+      provenanceText(it) ? h("span", { class: "ws-note-prov", text: provenanceText(it) }) : null,
+    ),
     h(
       "div",
       { class: "ws-note-acts" },
       button("btn-quiet btn-icon btn-small", "edit", t("ws.mem.edit.aria", { text: it.text }), () => ((memEditing = it.id), (memError = ""), paintMemory(), $("ws-note-text")?.focus())),
-      button("btn-quiet btn-icon btn-small", paused ? "play" : "pause", t(paused ? "ws.mem.resume" : "ws.mem.pause.aria", { text: it.text }), () => saveNote({ ...it, status: paused ? "on" : "paused" }), { "aria-pressed": String(paused) }),
+      button("btn-quiet btn-icon btn-small", paused ? "play" : "pause", t(paused ? "ws.mem.resume.aria" : "ws.mem.pause.aria", { text: it.text }), () => saveNote({ ...it, status: paused ? "on" : "paused" }), { "aria-pressed": String(paused) }),
       button("btn-quiet btn-icon btn-small btn-danger", "trash", t("ws.mem.delete.aria", { text: it.text }), () => deleteNote(it)),
     ),
   ); // prettier-ignore
@@ -972,11 +1111,19 @@ function noteRow(it) {
 function noteForm(it) {
   const kind = h(
     "select",
-    { id: "ws-note-kind", "aria-label": t("ws.mem.add.kind") },
-    D.MEMORY_KINDS.map((k) => h("option", { value: k, selected: (it?.kind || "work") === k }, t(`ws.mem.kind.${k}`))),
+    { id: "ws-note-kind" },
+    D.MEMORY_KINDS.map((k) => h("option", { value: k, selected: (it?.kind || "role") === k }, t(`ws.mem.kind.${k}`))),
   );
   const count = h("span", { class: "ws-count num", "aria-hidden": "true" });
-  const text = h("input", { id: "ws-note-text", type: "text", maxlength: String(D.MEMORY_MAX.text), placeholder: t("ws.mem.add.ph"), "aria-label": t("ws.mem.add.text"), value: it?.text || "" });
+  const text = h("input", {
+    id: "ws-note-text",
+    type: "text",
+    maxlength: String(D.MEMORY_MAX.text),
+    placeholder: t("ws.mem.add.ph"),
+    value: it?.text || "",
+    "aria-invalid": memError ? "true" : null,
+    "aria-describedby": memError ? "ws-note-error" : null,
+  });
   const sync = () => (count.textContent = `${text.value.length} / ${D.MEMORY_MAX.text}`);
   text.addEventListener("input", sync);
   sync();
@@ -988,24 +1135,35 @@ function noteForm(it) {
   return h(
     "div",
     { class: "ws-note-form" },
-    kind,
-    h("div", { class: "ws-note-input" }, text, count),
-    button("btn-primary btn-small", "", t("ws.mem.save"), save, { "data-act": "mem-save" }),
-    button("btn-quiet btn-small", "", t("ws.cancel"), () => ((memEditing = null), (memError = ""), paintMemory())),
+    h("label", { class: "ws-field ws-field-kind" }, h("span", { class: "ws-field-label", text: t("ws.mem.add.kind") }), kind),
+    h(
+      "div",
+      { class: "ws-field ws-field-text" },
+      h("label", { class: "ws-field-label", for: "ws-note-text", text: t("ws.mem.add.text") }),
+      h("div", { class: "ws-note-input" }, text, count),
+      memError ? h("p", { class: "ws-error", id: "ws-note-error", role: "alert", text: t(memError) }) : null,
+    ),
+    h(
+      "div",
+      { class: "ws-note-form-acts" },
+      button("btn-primary btn-small", "", t("ws.mem.save"), save, { "data-act": "mem-save" }),
+      button("btn-quiet btn-small", "", t("ws.cancel"), () => ((memEditing = null), (memError = ""), paintMemory())),
+    ),
   );
 }
 
 async function saveNote(it) {
   const { ok, status, data } = await api(`/api/workspace/memory/items/${encodeURIComponent(it.id)}`, {
     method: "PUT",
-    body: { kind: it.kind, text: it.text, status: it.status },
+    body: { kind: it.kind, text: it.text, status: it.status, lang: state.prefs.lang === "en" ? "en" : "fr" },
   });
   if (!ok) {
     const code = data?.detail?.code;
     memError = status === 422 && ["sensitive", "instruction", "too_long"].includes(code) ? `ws.mem.${code}` : status === 409 ? "ws.mem.limit" : "ws.err";
+    if (memEditing === null) memEditing = it.id; // a row action that failed shows its form with the reason
     paintMemory();
     $("ws-note-text")?.focus();
-    return;
+    return false;
   }
   memEditing = null;
   memError = "";
@@ -1013,24 +1171,31 @@ async function saveNote(it) {
   ws.memory = { ...(ws.memory || {}), items: [...items, data.item] };
   paintMemory();
   document.querySelector(`[data-note="${CSS.escape(it.id)}"] button`)?.focus();
+  return true;
 }
 
 async function deleteNote(it) {
+  // where the focus goes once the row is gone: the next note's first button, else the previous one's, else the switch
+  const rows = [...document.querySelectorAll("#settings-memory [data-note]")].map((x) => x.dataset.note);
+  const at = rows.indexOf(it.id);
+  const next = rows[at + 1] || rows[at - 1] || null;
   const { ok } = await api(`/api/workspace/memory/items/${encodeURIComponent(it.id)}`, { method: "DELETE" });
   if (!ok) return toast(t("ws.err"), "error");
   ws.memory = { ...ws.memory, items: (ws.memory?.items || []).filter((x) => x.id !== it.id) };
   paintMemory();
-  $("mem-on")?.focus();
+  const target = next && document.querySelector(`[data-note="${CSS.escape(next)}"] button`);
+  (target || $("mem-on"))?.focus();
   toast(t("ws.mem.deleted"), "ok", { ms: 8000, action: { label: t("act.undo"), run: () => saveNote(it) } });
 }
 
-async function pauseAll() {
-  const paused = !ws.memory?.paused;
+async function pauseAll(force) {
+  const paused = force === undefined ? !ws.memory?.paused : force;
   const { ok, data } = await api("/api/workspace/memory/pause", { method: "POST", body: { paused } });
   if (!ok) return toast(t("ws.err"), "error");
   ws.memory = { ...ws.memory, paused: data.paused };
   ws.info = { ...ws.info, memory: { ...ws.info.memory, paused: data.paused } };
   paintMemory();
+  if (force) toast(t("ws.mem.paused.done"), "ok");
   document.querySelector('[data-act="mem-pause"]')?.focus();
 }
 
@@ -1073,7 +1238,7 @@ async function refreshMemory(manual) {
     .map((e) => ({ ...(hooks.loadConv?.(e.id) || {}), updated: e.updated }));
   const excerpt = D.excerptFrom(convs, since, { owner: ws.owner });
   if (!excerpt.length) {
-    if (manual) toast(t("ws.mem.now.none"), "info");
+    if (manual) toast(t("ws.mem.now.few"), "info");
     return;
   }
   memBusy = manual;
@@ -1089,6 +1254,47 @@ async function refreshMemory(manual) {
     toast(t("ws.mem.now.wait"), "info");
   }
   paintMemory();
+}
+
+/** « Tout oublier » (Réglages › Personnalisation › Vos données): the account's tone, defaults and notes go, in one
+ * request; true when the server said yes, "local" without an account (this browser only), false on a failure. */
+export async function forgetPersonal() {
+  if (!ws.account || (!ws.info?.sync?.available && !ws.info?.memory?.available)) return "local";
+  const { ok } = await api("/api/workspace/personal", { method: "DELETE" });
+  if (!ok) return false;
+  ws.memory = { ...(ws.memory || {}), items: [] };
+  paintMemory();
+  return true;
+}
+
+/** Forget one note from a chat card (memory_forget's confirmation): the same DELETE as Réglages. */
+export async function forgetNote(id) {
+  const { ok } = await api(`/api/workspace/memory/items/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (ok && ws.memory?.items) ws.memory = { ...ws.memory, items: ws.memory.items.filter((x) => x.id !== id) };
+  return ok;
+}
+
+/** « Appris le 12 nov. dans « CR CSE » · utilisé 9 fois »: where and when a note was learned, from the server's
+ * sealed provenance and this device's own titles (a conversation gone says so). */
+export function provenanceText(it) {
+  const when = it.created ? shortDay(it.created) : "";
+  const parts = [];
+  if (it.source !== "you" && when) {
+    const conv = it.origin ? state.convs.find((c) => c.id === it.origin) : null;
+    parts.push(conv ? t("pz.mn.learned.in", { date: when, title: conv.title || t("pz.rc.untitled") }) :
+      it.origin ? t("pz.mn.deleted", { date: when }) : t("pz.mn.learned", { date: when })); // prettier-ignore
+  }
+  const n = Number(it.uses) || 0;
+  if (n) parts.push(n === 1 ? t("pz.mn.uses.one") : t("pz.mn.uses", { n }));
+  return parts.join(" · ");
+}
+
+function shortDay(iso) {
+  try {
+    return new Intl.DateTimeFormat(state.prefs.lang === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "short" }).format(new Date(iso));
+  } catch {
+    return "";
+  }
 }
 
 /** Under the custom instructions: the device's own text, once, when the account's won (« Utiliser celui-ci »). */

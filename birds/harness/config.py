@@ -29,6 +29,8 @@ class Config:
     timeout_s: float = 180.0  # wall clock for the whole run
     # Bird local (capacity.py): the Mode Réflexion levels the model server can hold; None: all of them
     reflexion_levels: tuple[str, ...] | None = None
+    # a canvas edit that needs several steps: « Auto » reasons at least at this level (canvas_web.reasoning_floor)
+    reflexion_floor: str | None = None
     max_side_effects: int = 5  # draft_email / make_* / run_python calls per run
     # after a page that looked like it gave orders: False asks only for a draft addressed to someone the user never
     # named (guard.needs_approval); True asks before every deck, document, sheet and draft (the stricter old rule)
@@ -126,6 +128,10 @@ class Context:
     fetched: list[list[str]] = field(default_factory=list)
     charts: list[dict] = field(default_factory=list)  # chart specs shown in the chat (make_chart)
     prev_chart: dict | None = None  # the chart of the previous answer, that edit_chart changes (chartedit.py)
+    # Bird's drawings (birds/harness/tools/draw.py): the drawing of the previous answer (its scene, version and earlier
+    # versions, as the app sends them back) and the composer's model ({llm, tok, structured}; None: the rules)
+    prev_drawing: dict | None = None
+    drawer: Any = None
     edit_of: dict | None = None  # the chart a retype or a row edit redraws (followup.py): its next version
     images: list[dict] = field(default_factory=list)  # web image candidates {src, page, title, alt, origin}
     attached: bool = False  # the request comes with a document or an image (find_places: the user's words only)

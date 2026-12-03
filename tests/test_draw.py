@@ -1,0 +1,455 @@
+"""Bird's drawings (draw_scene): the primitives, the scene checks, the whitelisted SVG (fuzzed with hostile text), the
+alt text, the edits and versions, the tool with a scripted composer, the router's veto and grounding."""
+
+from __future__ import annotations
+
+import json
+import re
+import xml.etree.ElementTree as ET  # noqa: N817
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from birds.harness import Config, Context
+from birds.harness import draw as D
+from birds.harness import draw_intents as DI
+from birds.harness import draw_lib as L
+from birds.harness import router as R
+from birds.harness.guard import ToolError
+from birds.harness.tools import TOOLS
+
+HOSTILE = ['</text><script>alert(1)</script>', '"><svg onload=alert(1)>', "&amp; &lt; &#x3C;", "javascript:alert(1)",
+           "url(https://evil.example/x.png)", "<image href='http://x'/>", "a\x00b\nc\td", "é" * 100]  # fmt: skip
+
+
+def scene(*items, bg="day", ground="grass", **kw):
+    s, _ = D.normalize({"title": "Test", "background": bg, "ground": ground, "items": list(items), **kw})
+    return s
+
+
+def all_text(node) -> list[str]:
+    if isinstance(node, str):
+        return [node]
+    return [t for c in node[2:] for t in all_text(c)]
+
+
+# ---------------------------------------------------------------- primitives and rendering
+
+
+def test_every_primitive_renders_inside_the_whitelist():
+    for k, p in L.PRIMS.items():
+        it = {"kind": k, "x": 50, "y": 60, "size": 30, **({"text": "Bird"} if k == "text" else {})}
+        s = scene(it, bg="white", ground="none")
+        assert s is not None, k
+        nodes = D.render(s, title=k, alt="x")
+        assert D.check_nodes(nodes), k
+        svg = D.to_svg(nodes)
+        assert "http" not in svg and "href" not in svg and "script" not in svg and "style=" not in svg, k
+        assert p.fr and p.en, k
+
+
+def test_the_standalone_file_carries_its_light_colours_and_no_outside_reference():
+    s = D.compose_rules("dessine une maison, un arbre et un soleil")
+    svg = D.to_svg(D.render(s, title=s["title"], alt=D.describe(s)), standalone=True)
+    assert svg.startswith("<svg xmlns=\"http://www.w3.org/2000/svg\"") and "<style>" in svg
+    assert svg.count("http") == 1  # the SVG namespace only
+    assert "url(" not in svg and "href" not in svg and "<script" not in svg and "<image" not in svg
+    assert ".dr-c-yellow .dr-f-m{fill:#f2c230}" in svg
+
+
+@pytest.mark.parametrize("bad", HOSTILE)
+def test_hostile_labels_titles_and_texts_are_escaped_or_dropped(bad):
+    s = scene({"kind": "sign", "x": 50, "y": 66, "size": 30, "text": bad, "label": bad},
+              {"kind": "text", "x": 50, "y": 20, "size": 8, "text": bad}, title=bad)
+    nodes = D.render(s, title=s["title"], alt=D.describe(s))
+    assert D.check_nodes(nodes)
+    svg = D.to_svg(nodes, standalone=True)
+    # the words stay text: parsed back, the file holds only whitelisted elements and attributes, no link
+    root = ET.fromstring(svg)
+    for el in root.iter():
+        tag = el.tag.split("}")[-1]
+        assert tag in D.TAGS or tag == "style", tag
+        for k, v in el.attrib.items():
+            assert k in D.ATTRS or k in ("width", "height"), k
+            assert "http" not in v and "url(" not in v and not k.startswith("on")
+    for t in all_text(nodes):
+        assert "<" not in t and ">" not in t and "\x00" not in t
+        assert len(t) <= 400
+
+
+def test_the_node_check_refuses_links_scripts_handlers_and_urls():
+    ok = ["svg", {"viewBox": "0 0 800 600"}, ["circle", {"cx": "1", "cy": "1", "r": "2", "class": "dr-f-m"}]]
+    assert D.check_nodes(ok)
+    for bad in (["svg", {}, ["script", {}, "alert(1)"]], ["svg", {}, ["image", {"href": "http://x"}]],
+                ["svg", {}, ["circle", {"onclick": "x()"}]], ["svg", {}, ["rect", {"class": "url(#x)"}]],
+                ["svg", {}, ["g", {"style": "fill:red"}]], ["svg", {}, ["foreignObject", {}]],
+                ["svg", {}, ["path", {"d": "M0 0\"/><script>"}]]):  # fmt: skip
+        assert not D.check_nodes(bad), bad
+
+
+def test_the_size_limits_hold_with_24_of_the_largest_primitive():
+    items = [{"kind": "cow", "x": 4 * i, "y": 60 + (i % 10), "size": 20} for i in range(30)]
+    s = scene(*items)
+    assert len(s["items"]) == D.MAX_ITEMS
+    w = D.widget(s, history=[s] * 19)
+    assert len(D.to_svg(w["nodes"], standalone=True).encode()) <= D.MAX_SVG_BYTES
+    assert len(json.dumps(w, ensure_ascii=False, separators=(",", ":"))) <= D.MAX_DRAW_BYTES
+    assert 12 <= len(w["scene"]["items"]) <= D.MAX_ITEMS and len(w["history"]) < 19  # trimmed to fit, oldest first
+
+
+# ---------------------------------------------------------------- the scene: aliases, clamps, layout rules
+
+
+def test_normalize_aliases_clamps_snaps_and_reports_unknown_kinds():
+    s, dropped = D.normalize({"title": "x" * 200, "background": "nope", "ground": "??", "items": [
+        {"kind": "Mouton", "x": 500, "y": -4, "size": 900, "color": "Bleu"},
+        {"kind": "dragon", "x": 10, "y": 10, "size": 10},
+        {"kind": "sun", "x": 80, "y": 70, "size": 18},
+        {"kind": "sun", "x": 80, "y": 70, "size": 18},
+        {"kind": "road", "x": 0, "y": 0, "size": 5},
+        "not an item"]})  # fmt: skip
+    assert dropped == ["dragon"]
+    kinds = [i["kind"] for i in s["items"]]
+    assert kinds.count("sun") == 1 and "sheep" in kinds
+    sheep = next(i for i in s["items"] if i["kind"] == "sheep")
+    sun = next(i for i in s["items"] if i["kind"] == "sun")
+    assert 50 < sheep["x"] < 100 and sheep["y"] >= D.HORIZON and sheep["size"] == 80 and sheep["color"] == "blue"
+    assert sun["y"] < D.HORIZON  # the sun never sets under the grass
+    assert s["ground"] == "road" and s["background"] in D.BACKGROUNDS and len(s["title"]) <= D.MAX_TITLE
+    assert s["items"][0]["kind"] == "sun"  # back to front: the sky first
+
+
+def test_nothing_drawable_is_no_scene():
+    assert D.normalize({"items": [{"kind": "dragon"}]})[0] is None
+    assert D.normalize("x")[0] is None and D.normalize({"items": "x"})[0] is None
+    assert D.compose_rules("dessine-moi un dragon") is None
+
+
+@pytest.mark.parametrize("ask,kinds", [
+    ("dessine-moi un mouton", {"sheep"}), ("dessine trois ballons rouges", {"balloon"}),
+    ("draw a red car on a road", {"car"}), ("un dessin pour l'anniversaire de ma fille : un gâteau et des ballons",
+                                            {"cake", "balloon", "gift"}),
+])  # fmt: skip
+def test_the_rules_composer_draws_what_the_words_name(ask, kinds):
+    s = D.compose_rules(ask, lang="en" if ask.startswith("draw") else "fr")
+    have = {i["kind"] for i in s["items"]}
+    assert kinds <= have
+    if "trois" in ask:
+        balloons = [i for i in s["items"] if i["kind"] == "balloon"]
+        assert len(balloons) == 3 and all(b.get("color") == "red" for b in balloons)
+    if "road" in ask:
+        assert s["ground"] == "road" and next(i for i in s["items"] if i["kind"] == "car")["color"] == "red"
+    assert "child" not in have  # « ma fille » is who it is for, not a thing to draw
+
+
+def test_words_that_are_not_things_are_not_drawn():
+    assert D.named("un chat en train de dormir") == [{"kind": "cat", "count": 1, "color": None, "word": "chat"}]
+    assert [w["kind"] for w in D.named("une voiture rouge")] == ["car"]  # « rouge » is a colour, not a goldfish
+    assert D.named("esquisse un logo avec le nom « Atelier Lune »") == []  # the name's words are its text
+    assert D.text_in("esquisse un logo avec le nom « Atelier Lune »") == "Atelier Lune"
+
+
+def test_the_anchoring_guard_adds_what_the_request_names_and_nothing_else():
+    s = scene({"kind": "house", "x": 50, "y": 66, "size": 30})
+    got, added = D.anchor(s, "dessine une maison, un arbre et un soleil")
+    assert set(added) == {"tree", "sun"} and {"house", "tree", "sun"} <= {i["kind"] for i in got["items"]}
+    same, none = D.anchor(got, "dessine une maison, un arbre et un soleil")
+    assert none == [] and same == got
+
+
+def test_the_alt_text_comes_from_the_scene_in_both_languages():
+    s = scene({"kind": "sheep", "x": 50, "y": 68, "size": 30}, {"kind": "sun", "x": 82, "y": 14, "size": 18},
+              {"kind": "cloud", "x": 20, "y": 12, "size": 12}, {"kind": "cloud", "x": 40, "y": 10, "size": 12})
+    fr = D.describe(s, "fr")
+    assert fr.startswith("Dessin : un mouton blanc au centre sur l'herbe") and "deux nuages blancs" in fr
+    assert "un soleil jaune en haut à droite" in fr and fr.endswith("un ciel de jour.")
+    en = D.describe(s, "en")
+    assert en.startswith("Drawing: a white sheep in the centre on the grass") and "two white clouds" in en
+    assert len(D.items_list(s)) == 4
+
+
+# ---------------------------------------------------------------- edits, versions, asks
+
+
+@pytest.mark.parametrize("words,check", [
+    ("ajoute un soleil", lambda o, n: any(i["kind"] == "sun" for i in n["items"])),
+    ("plus grand", lambda o, n: n["items"][D.main_index(n)]["size"] > o["items"][D.main_index(o)]["size"]),
+    ("mets-le en bleu", lambda o, n: n["items"][D.main_index(n)].get("color") == "blue"),
+    ("enlève les nuages", lambda o, n: not any(i["kind"] == "cloud" for i in n["items"])),
+    ("fais-en une scène de nuit", lambda o, n: n["background"] == "night" and any(i["kind"] == "moon" for i in n["items"])),
+    ("retourne le mouton", lambda o, n: next(i for i in n["items"] if i["kind"] == "sheep").get("flip") is True),
+    ("ajoute un arbre à gauche", lambda o, n: next(i for i in n["items"] if i["kind"] == "tree")["x"] < 34),
+    ("make it bigger", lambda o, n: n["items"][D.main_index(n)]["size"] > o["items"][D.main_index(o)]["size"]),
+    ("add a rainbow", lambda o, n: any(i["kind"] == "rainbow" for i in n["items"])),
+    ("mets-le en rouge et ajoute deux nuages", lambda o, n: n["items"][D.main_index(n)].get("color") == "red"
+     and sum(i["kind"] == "cloud" for i in n["items"]) == 3),
+])  # fmt: skip
+def test_edits_are_read_and_applied(words, check):
+    old = D.compose_rules("dessine-moi un mouton")
+    ops = D.parse_edit(words, old)
+    assert ops, words
+    new, _ = D.apply_ops(old, ops)
+    assert new is not None and check(old, new), (words, ops)
+
+
+@pytest.mark.parametrize("words", ["Pourquoi le ciel est bleu ?", "merci !", "ok", "c'est joli", "trace sin(x)",
+                                   "écris un poème sur ce mouton", "météo à Lyon demain", "what is the capital of Peru?"])
+def test_an_ordinary_reply_after_a_drawing_is_no_edit(words):
+    assert D.parse_edit(words, D.compose_rules("dessine-moi un mouton")) is None
+
+
+def test_ops_written_by_a_model_are_checked():
+    old = D.compose_rules("dessine-moi un mouton")
+    new, notes = D.apply_ops(old, [{"op": "add", "kind": "dragon"}, {"op": "set", "target": "sheep", "color": "pink",
+                                    "scale": 99}, {"op": "background", "value": "space"}, "junk", {"op": "nope"}])  # fmt: skip
+    assert notes == ["dragon"] and new["background"] == "space" and new["ground"] == "none"
+    sheep = next(i for i in new["items"] if i["kind"] == "sheep")
+    assert sheep["color"] == "pink" and sheep["size"] <= 80
+    assert D.apply_ops(old, [{"op": "remove", "kind": "castle"}]) == (None, [])
+
+
+def test_asks_are_whole_requests_the_edit_parser_reads_again():
+    s = D.compose_rules("dessine-moi un mouton")
+    asks = D.asks(s)
+    assert 2 <= len(asks) <= 3 and "Ajoute un soleil" in asks
+    for a in asks:
+        assert D.parse_edit(a, s) is not None, a
+    assert all(D.parse_edit(a, s) for a in D.asks(D.compose_rules("draw me a sheep", lang="en"), "en"))
+
+
+def test_previous_drawing_reads_the_app_echo_and_checks_it_again():
+    s = D.compose_rules("dessine-moi un mouton")
+    hist = [{"role": "user", "content": "dessine-moi un mouton"},
+            {"role": "assistant", "content": "Voici.", "drawing": {"scene": s, "version": 3, "history": [s, {"x": 1}]}}]
+    got = D.previous_drawing(hist)
+    assert got["version"] == 3 and got["scene"] == s and got["history"] == [s]
+    hist[1]["drawing"] = {"scene": {"items": [{"kind": "<script>"}]}}
+    assert D.previous_drawing(hist) is None
+    assert D.previous_drawing([{"role": "assistant", "content": "x"}]) is None
+
+
+# ---------------------------------------------------------------- the tool
+
+
+def ctx(request: str, lang: str = "fr", **kw) -> Context:
+    c = Context(config=Config(workspace=Path(".")), http=None, lang=lang, request=request)
+    for k, v in kw.items():
+        setattr(c, k, v)
+    return c
+
+
+class FakeLLM:
+    def __init__(self, *answers):
+        self.answers, self.prompts, self.extras = list(answers), [], []
+
+    def generate(self, prompt, max_tokens, stop, deadline=None, extra=None):
+        self.prompts.append(prompt)
+        self.extras.append(extra)
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return {"text": a, "completion_tokens": 50}
+
+
+class Tok:
+    def apply_chat_template(self, messages, **kw):
+        return "\n".join(m["content"] for m in messages) + "\n"
+
+
+def test_the_tool_draws_a_new_drawing_from_the_words_without_a_model():
+    c = ctx("dessine-moi un mouton")
+    out = TOOLS["draw_scene"]({"subject": "un mouton"}, c)
+    w = c.step_info["widget"]
+    assert w["type"] == "draw" and w["version"] == 1 and w["origin"] == "rules"
+    assert any(i["kind"] == "sheep" for i in w["scene"]["items"]) and D.check_nodes(w["nodes"])
+    assert "Dessin affiché" in out and "ASCII" in out and w["source"]["license"].startswith("Libre")
+
+
+def test_the_composer_scene_is_checked_and_anchored():
+    scene_json = json.dumps({"title": "Un mouton", "background": "day", "ground": "grass", "items": [
+        {"kind": "cloud", "x": 20, "y": 12, "size": 14}, {"kind": "licorne", "x": 30, "y": 60, "size": 20}]})
+    llm = FakeLLM(scene_json)
+    c = ctx("dessine-moi un mouton et une licorne", drawer={"llm": llm, "tok": Tok(), "structured": "structured_outputs"})
+    out = TOOLS["draw_scene"]({"subject": "un mouton et une licorne"}, c)
+    w = c.step_info["widget"]
+    assert w["origin"] == "model" and w["dropped"] == ["licorne"] and "licorne" in out
+    assert any(i["kind"] == "sheep" for i in w["scene"]["items"])  # the guard added the sheep the model forgot
+    assert c.step_info["composer"]["anchored"] == ["sheep"]
+    extra = llm.extras[0]
+    assert extra["temperature"] == 0 and extra["structured_outputs"]["json"] == D.SCHEMA
+
+
+@pytest.mark.parametrize("answer", ["not json at all", '{"items": [{"kind": "dragon"}]}', TimeoutError("slow")])
+def test_an_unusable_composer_answer_falls_back_to_the_rules(answer):
+    c = ctx("dessine un chat", drawer={"llm": FakeLLM(answer), "tok": Tok(), "structured": ""})
+    TOOLS["draw_scene"]({"subject": "un chat"}, c)
+    w = c.step_info["widget"]
+    assert w["origin"] == "rules" and any(i["kind"] == "cat" for i in w["scene"]["items"])
+
+
+def test_an_edit_makes_the_next_version_and_keeps_the_history():
+    first = D.compose_rules("dessine-moi un mouton")
+    prev = {"scene": first, "version": 1, "history": []}
+    c = ctx("ajoute un soleil", prev_drawing=prev)
+    out = TOOLS["draw_scene"]({"subject": "un soleil", "edit": "change"}, c)
+    w = c.step_info["widget"]
+    assert w["version"] == 2 and w["history"] == [first] and "version 2" in out
+    assert any(i["kind"] == "sun" for i in w["scene"]["items"])
+    c2 = ctx("reviens à la version 1", prev_drawing={"scene": w["scene"], "version": 2, "history": [first]})
+    TOOLS["draw_scene"]({"subject": "version 1", "edit": "change"}, c2)
+    w2 = c2.step_info["widget"]
+    assert w2["version"] == 3 and w2["scene"] == first and w2["origin"] == "restore"
+
+
+def test_an_edit_the_parser_cannot_read_goes_to_the_composer_as_operations():
+    first = D.compose_rules("dessine-moi un mouton")
+    llm = FakeLLM(json.dumps({"ops": [{"op": "set", "target": "main", "color": "purple"}]}))
+    c = ctx("donne-lui une jolie teinte violine", prev_drawing={"scene": first, "version": 1, "history": []},
+            drawer={"llm": llm, "tok": Tok(), "structured": "structured_outputs"})
+    TOOLS["draw_scene"]({"subject": "teinte violine", "edit": "change"}, c)
+    w = c.step_info["widget"]
+    assert w["version"] == 2 and w["origin"] == "model" and llm.extras[0]["structured_outputs"]["json"] == D.OP_SCHEMA
+    assert w["scene"]["items"][D.main_index(w["scene"])]["color"] == "purple"
+
+
+@pytest.mark.parametrize("ask", ["dessine le logo de Nike", "dessine un portrait d'Emmanuel Macron",
+                                 "dessine une femme nue"])
+def test_brands_real_people_and_unsafe_content_are_never_drawn(ask):
+    with pytest.raises(ToolError):
+        TOOLS["draw_scene"]({"subject": ask}, ctx(ask))
+
+
+def test_no_shape_for_the_subject_is_said_with_a_way_out():
+    with pytest.raises(ToolError, match="image search"):
+        TOOLS["draw_scene"]({"subject": "un dragon"}, ctx("dessine-moi un dragon"))
+
+
+# ---------------------------------------------------------------- the router: catalogue, grounding, veto
+
+
+def test_the_catalogue_entry_is_valid_and_grounded():
+    args, why = R.catalog.check_args("draw_scene", {"subject": "un mouton", "edit": "bogus", "style": "x"})
+    assert args == {"subject": "un mouton"} and not why
+    assert R.ground(R.Call("draw_scene", {"subject": "un mouton"}), "dessine-moi un mouton", "") == ""
+    assert R.ground(R.Call("draw_scene", {"subject": "une girafe"}), "dessine-moi un mouton", "")
+
+
+@pytest.mark.parametrize("ask", ["dessine la courbe de x²", "dessine un graphique des ventes : janvier 120, février 135",
+                                 "draw a flowchart of the onboarding process", "fais un logo svg pour Bird",
+                                 "comment dessiner un chat ?", "dessine-moi les grandes lignes du projet",
+                                 "génère une photo réaliste d'un chat", "draw conclusions from this report"])
+def test_the_look_alikes_are_vetoed_even_when_the_model_picks_the_drawing(ask):
+    assert R.veto_reason(R.Call("draw_scene", {"subject": ask[:80]}), ask)
+    assert DI.draw(ask) is None
+
+
+def test_a_change_after_a_drawing_is_not_vetoed_and_the_hint_reads_it():
+    s = D.compose_rules("dessine-moi un mouton")
+    hist = [{"role": "user", "content": "dessine-moi un mouton"},
+            {"role": "assistant", "content": "Voici.", "drawing": {"scene": s, "version": 1}}]
+    ctx_line = R.previous_summary(hist)
+    assert "draw_scene" in ctx_line
+    assert R.veto_reason(R.Call("draw_scene", {"subject": "un soleil", "edit": "change"}), "ajoute un soleil",
+                         context=ctx_line) == ""
+    d = R.regex_decision("ajoute un soleil", history=hist)
+    assert d.tools() == ["draw_scene"] and d.get("draw_scene").args["edit"] == "change"
+    assert R.regex_decision("Pourquoi le ciel est bleu ?", history=hist).tools() == []
+
+
+def test_the_agent_prefills_the_drawing_and_shows_the_card(tmp_path, monkeypatch):
+    from birds.harness import Agent
+
+    monkeypatch.setenv("BIRD_ROUTER", "regex")
+    class Scripted:
+        def __init__(self):
+            self.prompts = []
+
+        def generate(self, prompt, max_tokens, stop, **kw):
+            self.prompts.append(prompt)
+            return {"text": "Voici ton mouton !", "completion_tokens": 5}
+
+    tok = SimpleNamespace(apply_chat_template=lambda m, **k: json.dumps(m, ensure_ascii=False))
+    a = Agent(Scripted(), tok, Config(workspace=tmp_path))
+    run = a.run("dessine-moi un mouton")
+    steps = [s for s in run.steps if s.tool == "draw_scene"]
+    assert steps and steps[0].info.get("widget", {}).get("type") == "draw"
+    assert re.search(r"Dessin affiché", " ".join(str(m) for m in a.llm.prompts))
+
+
+def test_ops_naming_the_shape_in_value_are_read_as_the_live_model_writes_them():
+    old = D.compose_rules("dessine-moi un mouton")
+    ops = [{"op": "add", "target": "items", "x": 10.0, "y": 59.0, "size": 28.5, "color": "green", "value": "tree"},
+           {"op": "set", "target": "items", "color": "red", "value": "sheep"}]  # live 02/12/2026, verbatim shape
+    new, _ = D.apply_ops(old, ops)
+    assert any(i["kind"] == "tree" and i["x"] < 34 for i in new["items"])
+    assert next(i for i in new["items"] if i["kind"] == "sheep")["color"] == "red"
+
+
+# ---------------------------------------------------------------- review 02/12/2026: costs, honest subjects, look-alikes
+
+
+@pytest.mark.parametrize("words", ["A" * 24_000, "ab " + "1" * 24_000 + "x", "é1," * 8_000,
+                                   "dessine un mouton rouge et " * 900, "ajoute " * 3_400])
+def test_the_word_readers_stay_linear_on_the_longest_message(words):
+    """24 000 characters (settings.max_message_chars) read in well under a second: the veto and the edit reader run
+    on every turn after a drawing (agent._draw_edit), the noun reader on every request (anchoring guard)."""
+    import time
+
+    scene = D.compose_rules("dessine-moi un mouton")
+    t0 = time.monotonic()
+    DI.veto(words)
+    DI.edit(words, scene)
+    D.named(words)
+    D.anchor(scene, words)
+    assert time.monotonic() - t0 < 3.0  # was about 12 s for the veto alone
+
+
+@pytest.mark.parametrize("ask,word", [("dessine-moi un dragon", "dragon"), ("draw a unicorn", "unicorn"),
+                                      ("dessine une pizza", "pizza"), ("dessine un dinosaure pour ma fille", "dinosaure")])
+def test_a_subject_without_a_shape_is_never_drawn_with_other_shapes(ask, word):
+    """Live 02/12/2026: asked for a dragon, the composer (kinds are an enum) answered a cloud, a sun and a bird
+    titled « Un dragon »; a pizza came back as a cake. The tool says it has no shape, before any model call."""
+    assert D.unknown_subject(ask) == word
+    llm = FakeLLM(json.dumps({"title": "Un dragon", "background": "day", "ground": "grass",
+                              "items": [{"kind": "bird", "x": 50, "y": 20, "size": 20}]}))
+    c = ctx(ask, drawer={"llm": llm, "tok": Tok(), "structured": "structured_outputs"})
+    with pytest.raises(ToolError, match=word):
+        TOOLS["draw_scene"]({"subject": ask}, c)
+    assert llm.prompts == []
+
+
+@pytest.mark.parametrize("ask", ["dessine-moi un mouton", "dessine quelque chose de joli", "dessine un paysage",
+                                 "fais une carte pour la fête des mères", "draw something for my mum",
+                                 "dessine un logo « Nest »", "dessine-moi une licorne et un chat", "draw a cute cat"])
+def test_generic_or_known_subjects_are_drawn(ask):
+    assert D.unknown_subject(ask) == ""
+
+
+@pytest.mark.parametrize("ask,why", [
+    ("dessine le logo d'Apple", "brand"), ("dessine le logo d’Apple", "brand"),
+    ("dessine un arbre généalogique", "diagram"), ("draw a family tree", "diagram"),
+    ("draw a sine wave", "formula"), ("dessine une parabole", "formula"),
+    ("dessine un triangle rectangle de côtés 3, 4 et 5", "measures"), ("draw a circle of radius 3", "measures"),
+])
+def test_more_look_alikes_are_vetoed(ask, why):
+    assert why in DI.veto(ask) and DI.draw(ask) is None
+
+
+@pytest.mark.parametrize("ask", ["dessine un logo d'abeille", "dessine une maison de 3 étages", "dessine 3 moutons",
+                                 "dessine un arbre"])
+def test_their_neighbours_are_still_drawn(ask):
+    assert DI.veto(ask) == "" and DI.draw(ask) is not None
+
+
+def test_restoring_counts_versions_from_the_first_one_the_card_kept():
+    """Past 20 versions the card drops the oldest: at version 25 its history holds versions 6 to 24, so « reviens à la
+    version 8 » is history[2], never history[7] (version 13); a version no longer kept is not restored."""
+    from birds.harness.tools.draw import _restore
+
+    hist = [{"title": f"v{k}", "background": "day", "ground": "grass", "items": []} for k in range(6, 25)]
+    prev = {"scene": hist[-1], "version": 25, "history": hist}
+    assert _restore("reviens à la version 8", prev)["title"] == "v8"
+    assert _restore("go back to version 24", prev)["title"] == "v24"
+    assert _restore("reviens à la version 3", prev) is None
+    assert _restore("reviens à la version 1", {"scene": {}, "version": 3, "history": hist[:2]})["title"] == "v6"

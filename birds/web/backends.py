@@ -252,6 +252,10 @@ class ChatRequest:
     personal: dict | None = None
     # Bird AI Studio (birds/web/studio): {"payload", "owner", "secrets", "cfg"} resolved by the server; None: Bird
     studio: dict | None = None
+    # the person's own recall (birds/web/workspace/recall.Recaller), bound by the server for this turn; None: off
+    recall: object = None
+    # one proposal the page's habit counters made possible (personal.CANDIDATES): the next-steps call may keep it
+    pref_candidate: str = ""
     # the Bird API (birds/web/api_v1.py): {"task": "run"|"extract"|"ask"|"summarize"|"ocr", "config": {allowed
     # harness overrides}, "ocr_verbatim": bool}. None: the chat, unchanged
     api: dict | None = None
@@ -550,6 +554,27 @@ _DEMO_MARKERS = {
 _DEMO_CALC = ("14,90 € par mois", "14,90 par mois", "14.90 a month", "$14.90 a month", "14.90 per month")
 
 
+# the demo's own reading of « a kind of place, no place said » (scripted: the live app has the router decide)
+_DEMO_WANT = re.compile(
+    r"^\s*(?:il\s+me\s+faut|j'ai\s+besoin\s+d'|je\s+(?:veux|voudrais)(?:\s+manger)?|j'ai\s+(?:trop\s+)?envie\s+d'|"
+    r"i\s+(?:need|want)(?:\s+to\s+eat)?)\s*(?:une?|a|an|some|des)?\s+(?P<kind>[\w'’ -]{3,30}?)\s*[?!.]*\s*$",
+    re.I,
+)
+
+
+def demo_ask_kind(text: str) -> str:
+    """The OSM kind of a demo ask that names a kind of place and no place (« il me faut une pizza »), or ""."""
+    from birds.harness import intents
+    from birds.harness.tools.places import category
+
+    t = " ".join(str(text or "").split())
+    if any(i.mode == "ask" and not i.args for i in intents.detect(t)):
+        return intents.ask_kind(t) or "?"
+    m = _DEMO_WANT.match(t)
+    cat = category(m.group("kind")) if m else None
+    return cat[0] if cat and not cat[1] else ""
+
+
 def widget_scenario(text: str) -> str:
     """The widget demo for a request the harness would prefill (places, company, fx, weather), a world clock ask or
     an event ask."""
@@ -563,6 +588,8 @@ def widget_scenario(text: str) -> str:
     if found:
         return {"find_places": "places", "find_company": "company", "convert_currency": "fx",
                 "get_weather": "weather", "get_brief": "brief"}.get(found[0].tool, "opendata")  # fmt: skip
+    if demo_ask_kind(text):
+        return "ask_place"  # « il me faut une pizza », « une pharmacie près de moi »: where? (places.needs_centre)
     ck = clock.detect(text)
     if ck and ck["cities"]:
         return "clock"
@@ -795,6 +822,15 @@ class DemoBackend:
         prev_chart = None if request.attachments else chartedit.previous_chart(request.messages[:-1])
         if prev_chart is not None and chartedit.edit_ask(own_words(last), prev_chart):
             return run.scenario_chart_edit(prev_chart)  # a change to the chart just shown: its next version
+        from birds.harness import draw as _draw
+        from birds.harness.tools.draw import _restore
+
+        prev_draw = None if request.attachments else _draw.previous_drawing(request.messages[:-1])
+        if prev_draw is not None:  # a change to the drawing just shown: its next version (birds/harness/draw.py)
+            from birds.harness import draw_intents
+
+            if draw_intents.edit(own_words(last), prev_draw["scene"]) is not None or _restore(last, prev_draw):
+                return run.scenario_draw_edit(prev_draw)
         from birds.web import demo_modules  # deep research, calculator, the user's modules: the real code
 
         if demo_modules.research_match(last, request):
@@ -1404,7 +1440,8 @@ class _DemoRun:
     def _last(self) -> str:
         return next((m["content"] for m in reversed(self.req.messages) if m["role"] == "user"), "")
 
-    def _widget_step(self, tool: str, args: dict, words: str = "", now=None, charts: list | None = None):
+    def _widget_step(self, tool: str, args: dict, words: str = "", now=None, charts: list | None = None,
+                     ctx_extra: dict | None = None):
         from types import SimpleNamespace
 
         from birds.harness import guard
@@ -1418,7 +1455,7 @@ class _DemoRun:
         self.ctx.emit(step_event(index, tool, args, "running", info={"auto": True}))
         self.pause(0.8)
         try:
-            text, info, sources = run_tool(tool, args, self.lang, charts)
+            text, info, sources = run_tool(tool, args, self.lang, charts, **(ctx_extra or {}))
             error = None
         except (guard.ToolError, guard.Blocked) as e:
             text, info, sources, error = f"Error: {e}", {}, [], str(e)
@@ -1543,12 +1580,25 @@ class _DemoRun:
         words = self._last()
         intent = self.followup or next(i for i in opendata_intents.merge(intents.detect(words), words) if i.args)
         charts: list = []
-        widgets, urls, info = self._widget_step(intent.tool, intent.args, words, charts=charts)
+        extra = {"request": words} if intent.tool == "draw_scene" else None  # a drawing: the user's own words
+        widgets, urls, info = self._widget_step(intent.tool, intent.args, words, charts=charts, ctx_extra=extra)
         text, titles = opendata_demo.answer(intent.tool, widgets, charts, info, self.lang)
         shown = [w for w in widgets if w.get("type") != "event"]
         missing = not shown and not charts  # not in the recording: what the demo does hold, one click away
         self.finish(text, sources=self._sources(urls, titles), widgets=shown, charts=charts,
                     next_steps=opendata_demo.recorded_asks(intent.tool, self.lang) if missing else None)  # fmt: skip
+
+    def scenario_draw_edit(self, prev: dict) -> None:
+        """A change to the drawing just shown (« ajoute un soleil », « mets-le en bleu »): the real drawing tool on the
+        scene the app sent back, so its next version is the same as live (birds/harness/tools/draw.py)."""
+        from . import opendata_demo
+
+        words = self._last()
+        args = {"subject": words[:80], "edit": "change"}
+        widgets, urls, info = self._widget_step("draw_scene", args, words,
+                                                ctx_extra={"request": words, "prev_drawing": prev})  # fmt: skip
+        text, _ = opendata_demo.answer("draw_scene", widgets, [], info, self.lang)
+        self.finish(text, widgets=[w for w in widgets if w.get("type") != "event"])
 
     def scenario_brief(self) -> None:
         from . import brief_demo  # the morning brief on recorded answers (birds/web/brief_demo.py)
@@ -1710,6 +1760,24 @@ class _DemoRun:
                 "It is " + ", ".join(f"**{r['local'][11:]}** in {r['name']}" for r in others or rows) + ".",
             )
         self.finish(text, widgets=[w])
+
+    def scenario_ask_place(self) -> None:
+        """« il me faut une pizza »: no place said, no position shared: one short question and the « Où chercher ? »
+        card (a town field, « Utiliser ma position »); nothing is looked up (places.needs_centre)."""
+        from birds.harness.tools.places import ask_widget
+
+        from .widgets import ask_place_card
+
+        words = self._last()
+        kind = demo_ask_kind(words)
+        card = ask_place_card(ask_widget("" if kind == "?" else kind, self.lang, words), self.lang)
+        self.think("Un type de lieu, sans lieu ni position : je demande où chercher plutôt que de chercher partout.",
+                   "A kind of place, with no place or location: I ask where to look rather than search everywhere.")
+        text = self.t(
+            "Avec plaisir ! Où dois-je chercher : une ville, un quartier, une adresse ?",
+            "Happy to help! Where should I look: a town, an area, an address?",
+        )
+        self.finish(text, widgets=[card] if card else [])
 
     def scenario_event(self) -> None:
         from .demo_widgets import recorded
@@ -2413,6 +2481,7 @@ MAX_SCAN_PAGES = 6  # scanned PDF pages read as images in one request (about 10 
 _IMAGE_NOTE = {"fr": "Image jointe", "en": "Attached image"}
 _SEARCH_CODES = {
     "search_quota": ("Quota de recherche atteint", "Search quota reached"),
+    "search_budget": ("Budget mensuel de recherche atteint", "Monthly search budget reached"),
     "search_rate_limited": (
         "Trop de recherches à la suite, réessayez dans un instant",
         "Too many searches, try again shortly",
@@ -2443,7 +2512,8 @@ _TRAIL_WORDS = {
     "timeout": ("trop lent", "too slow"), "circuit_open": ("mis de côté", "set aside"),
     "skipped_budget": ("non interrogé, temps écoulé", "not asked, out of time"),
     "pending": ("toujours en attente", "still waiting"),
-    "search_quota": ("quota", "quota"), "search_rate_limited": ("limite de débit", "rate limited"),
+    "search_quota": ("quota", "quota"), "search_budget": ("budget du mois atteint", "monthly budget reached"),
+    "search_rate_limited": ("limite de débit", "rate limited"),
     "search_unauthorized": ("clé refusée", "key refused"), "search_unavailable": ("blocage", "blocked"),
     "search_failed": ("panne", "down"), "search_bad_request": ("requête refusée", "query refused"),
     "wikipedia_rate_limited": ("limite de débit", "rate limited"), "wikipedia_unavailable": ("panne", "down"),
@@ -2924,6 +2994,7 @@ def prepare_turn(
     budget = max(history_tokens // 2, history_tokens - prefs_tokens)  # never more than half the history for them
     kept, summary, stats = window(history, budget, lang=conv, msg_cap_tokens=msg_cap_tokens)
     stats["personal_tokens_est"] = prefs_tokens
+    stats["personal_applied"] = personal_mod.applied(personal, conv) if prefs else None
     told = "\n".join(str(m.get("content") or "") for m in kept if m.get("role") == "user")
     gone = [n for n in earlier_names if f"[{_ATTACH_NOTE[rl]} : {n}]" not in told and n not in user]
     if gone:
@@ -3253,6 +3324,7 @@ class HarnessBackend:
                 hooks=hooks,
                 extras=studio.extras if studio is not None else None,
             )
+            agent._recall = request.recall  # the person's own recall tools (birds/harness/tools/recall.py), or None
             if studio is not None and request.resume is not None:
                 ctx.emit(studio.event())  # the byline stays the agent's after a confirmation
             carry = {"seconds": 0.0, "energy_wh": None}
@@ -3328,6 +3400,9 @@ class HarnessBackend:
                     personal=request.personal,
                 )
                 user_sent = with_canvas_note(user_sent, canvas_files, request, rl)
+                if hist_stats.get("personal_applied"):  # « Personnalisé · Pourquoi ? »: what shaped this answer
+                    ctx.emit({"type": "personal", "applied": hist_stats["personal_applied"],
+                              "tokens": hist_stats.get("personal_tokens_est", 0)})  # fmt: skip
                 state_ui = len(kept) + 1  # index of this turn's user message in the agent's messages
                 if studio is not None:  # the model picks the skills from their index; their bodies join this turn
                     ctx.emit(studio.event())  # the byline at once; the skills chosen follow in a second event
@@ -3402,7 +3477,7 @@ class HarnessBackend:
                             if run is None and cplan is not None:
                                 run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
                         if run is None:
-                            agent._home = request.home  # the morning brief's place (tools/opendata/brief.py) only
+                            agent._home = request.home  # the brief's place, the centre of a kind of place (places.home_centre)
                             plain = studio is None and not api and data_prep is None
                             run = agent.run(
                                 user_sent,
@@ -3712,8 +3787,11 @@ class HarnessBackend:
                                            charts=getattr(run, "charts", None), widgets=widgets, files=files)  # fmt: skip
                 users = [m for m in request.messages[:-1] if m.get("role") == "user"]
                 previous = own_words(str(users[-1].get("content") or "")) if users else ""
+                # every earlier request of this conversation: a step already done there is never offered again
+                earlier = [own_words(str(m.get("content") or "")) for m in users[-12:] if isinstance(m.get("content"), str)]
                 got = self._suggest(agent, cfg, request_words, content, rl, ctx, made=made, element=element,
-                                    previous=previous, first=first)  # fmt: skip
+                                    previous=previous, first=first, earlier=earlier,
+                                    candidate=getattr(request, "pref_candidate", ""))  # fmt: skip
                 used = (got or {}).get("usage") or {}
                 if used.get("prompt_tokens") or used.get("completion_tokens"):
                     # the receipt again, with the next-steps call in it: the Consommation panel and the ledger
@@ -3748,7 +3826,7 @@ class HarnessBackend:
     @staticmethod
     def _suggest(agent, cfg, request_words: str, content: str, lang: str, ctx: RunContext,
                  made: bool = False, first: list[dict] | None = None, element: str = "",
-                 previous: str = "") -> dict | None:  # fmt: skip
+                 previous: str = "", candidate: str = "", earlier: list[str] | None = None) -> dict | None:  # fmt: skip
         """The ``suggestions`` event: 0-3 next steps written by the model, validated (nextsteps.validate). Sent
         only when the model answered; nothing on a failure (the client keeps its widget chips). Never raises."""
         import logging
@@ -3764,7 +3842,7 @@ class HarnessBackend:
             got = nextsteps.generate(agent.llm, agent.tok, request_words, content, lang=lang, names=names,
                                      tools=tools, budget=min(nextsteps.BUDGET_S, left),
                                      cache_salt=cfg.cache_salt, made=made, element=element,
-                                     previous=previous)  # fmt: skip
+                                     previous=previous, candidate=candidate, earlier=earlier)  # fmt: skip
         except Exception:  # noqa: BLE001 - next steps are optional: never lose the turn for them
             return None
         logging.getLogger("bird.nextsteps").info(json.dumps({
@@ -3775,7 +3853,8 @@ class HarnessBackend:
             for it in got["items"]:  # the harness's own next steps stay first, Bird's fill up to three
                 if len(items) < 3 and all(str(x.get("prompt")) != str(it.get("prompt")) for x in items):
                     items.append(it)
-            ctx.emit({"type": "suggestions", "items": items, "source": "model"})
+            ctx.emit({"type": "suggestions", "items": items, "source": "model",
+                      **({"pref": got["pref"]} if got.get("pref") else {})})  # a proposal the model kept
         return got
 
     # ---- rich results independent of the model (birds/web/rescue.py)

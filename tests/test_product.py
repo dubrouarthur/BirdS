@@ -266,7 +266,9 @@ def test_backend_priority_and_fallback():
     assert isinstance(alone, FallbackSearch) and isinstance(alone.primary, WikipediaBackend) and alone.fallback is None
     assert make_search(cfg(search_default="none"), http) is None
     s = make_search(cfg(searxng_url="http://s", brave_api_key="b", tavily_api_key="t"), http)
-    assert isinstance(s, FallbackSearch) and isinstance(s.primary, SearxngBackend)
+    assert isinstance(s, FallbackSearch) and isinstance(s.primary, SearxngBackend)  # the free meta search first
+    assert isinstance(s.fallback.primary, BraveBackend)  # Brave only as the paid fallback, then Tavily, Wikipedia
+    assert isinstance(make_search(cfg(searxng_url="http://s", tavily_api_key="t"), http).primary, SearxngBackend)
     assert isinstance(make_search(cfg(brave_api_key="b", tavily_api_key="t"), http).primary, BraveBackend)
     assert isinstance(make_search(cfg(tavily_api_key="t"), http).primary, TavilyBackend)
     assert isinstance(make_search(cfg(brave_api_key="b", search_default="none"), http).primary, BraveBackend)
@@ -858,9 +860,11 @@ def test_an_image_from_an_earlier_message_can_be_read_again(tmp_path):
     assert done["status"] == "done" and "1 250,00" in done["preview"]
 
 
-def test_searxng_first_brave_as_its_backup_when_its_engines_refuse():
-    """SearXNG is the default; an answer with no results because its engines refused (CAPTCHA, suspended) is an
-    outage: Brave answers, and Wikipedia stays the last resort."""
+def test_searxng_first_brave_as_its_backup_when_its_engines_refuse(monkeypatch):
+    """With BIRD_SEARCH_PRIMARY=searxng (the rollback order; Brave first by default: tests/test_search_spend.py), an
+    answer with no results because its engines refused (CAPTCHA, suspended) is an outage: Brave answers, and
+    Wikipedia stays the last resort."""
+    monkeypatch.setenv("BIRD_SEARCH_PRIMARY", "searxng")
     calls = []
 
     def handler(req):
@@ -885,7 +889,8 @@ def test_searxng_first_brave_as_its_backup_when_its_engines_refuse():
     assert calls[0] == "s" and any("brave" in h for h in calls)
 
 
-def test_searxng_with_real_results_is_used_and_brave_never_called():
+def test_searxng_with_real_results_is_used_and_brave_never_called(monkeypatch):
+    monkeypatch.setenv("BIRD_SEARCH_PRIMARY", "searxng")  # the rollback order (Brave first by default)
     calls = []
 
     def handler(req):

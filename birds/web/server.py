@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import tempfile
 import threading
 import time
@@ -106,6 +107,8 @@ SECURITY_HEADERS = {
 }
 MODES = ("demo", "server", "user")
 INTERNAL_ERROR = {"fr": "Une erreur interne est survenue.", "en": "Something went wrong on our side."}
+CHAT_TIMEOUT = {"fr": "Ce tour a dépassé le temps prévu : Bird l'a arrêté. Relancez-le pour une réponse complète.",
+                "en": "This turn ran past its time: Bird stopped it. Send it again for a full answer."}
 
 
 _ChartCell = Annotated[str, Field(max_length=80)] | float | int | None
@@ -134,6 +137,22 @@ class Message(BaseModel):
     memo: str | None = Field(default=None, max_length=4000)  # compact record of the tools of that turn
     interrupted: bool = False  # the answer was stopped or cut by max_tokens: marked as such in the history
     chart: ChartIn | None = None  # the chart that answer showed (data for the harness, never for the model)
+    # the drawing that answer showed ({scene, version, history}: birds/harness/draw.previous_drawing checks it again),
+    # sent back so « ajoute un soleil » makes its next version; data for the harness, never for the model
+    drawing: dict | None = None
+
+    @field_validator("drawing", mode="before")
+    @classmethod
+    def _drawing_or_nothing(cls, value):
+        """A drawing of another shape, or too large (20 versions of 24 shapes stay far below 64 KB), is dropped."""
+        import json as _json
+
+        if not isinstance(value, dict):
+            return None
+        try:
+            return value if len(_json.dumps(value)) <= 64_000 else None
+        except (TypeError, ValueError):
+            return None
 
     @field_validator("chart", mode="wrap")
     @classmethod
@@ -210,6 +229,43 @@ class PersonalIn(BaseModel):
 
     about: str = Field(default="", max_length=1500)  # « Ce que Bird doit savoir de vous »
     style: str = Field(default="", max_length=1500)  # « Comment Bird doit répondre »
+    voice: VoiceIn | None = None  # « Votre ton » (typed, docs/PERSONALIZATION.md): applied in a temporary chat too
+    hints: HintsIn | None = None  # accepted defaults and one proposal candidate: never in a temporary chat
+
+
+class VoiceIn(BaseModel):
+    """« Votre ton »: enumerated fields only, rendered by birds.harness.personal's templates (never free text but
+    the first name and the audience, 40 characters, cleaned there)."""
+
+    model_config = ConfigDict(extra="ignore")
+    address: Literal["auto", "tu", "vous"] = "auto"
+    length: Literal["balanced", "short", "detailed"] = "balanced"
+    layout: Literal["auto", "bullets", "prose"] = "auto"
+    emoji: Literal["auto", "none", "some"] = "auto"
+    warmth: Literal["neutral", "warm", "direct", "formal"] = "neutral"
+    name: str = Field(default="", max_length=40)
+    audience: str = Field(default="", max_length=40)
+
+
+class HintsIn(BaseModel):
+    """What the person's habits made of this turn (birds/web/static/habits.js): an accepted default, and at most one
+    proposal the model may offer among its next steps (nextsteps.candidate_line); the key is one of a fixed list."""
+
+    model_config = ConfigDict(extra="ignore")
+    theme_deck: Literal["corporate", "forest", "warm", "night"] | None = None
+    candidate: str | None = Field(default=None, max_length=60)
+
+    @field_validator("candidate", mode="before")
+    @classmethod
+    def _known_candidate(cls, v):
+        """One of ``personal.CANDIDATES`` (a habit « voice.length=short » or a discovery « discover.voice »), else
+        dropped: a stale or unknown key from an older page never fails the turn (it used to answer 422)."""
+        from birds.harness.personal import candidate
+
+        return candidate(v) or None
+
+
+PersonalIn.model_rebuild()
 
 
 class ChatBody(BaseModel):
@@ -243,13 +299,15 @@ class ChatBody(BaseModel):
     temporary: bool | None = None
     fresh: bool = False
     temp: bool = False  # a temporary chat: the memory is neither read nor fed (docs/SYNC.md)
+    nopers: bool = False  # « Pas cette fois »: this question once without any personalization (no tone, no note)
     mem_rev: int | None = Field(default=None, ge=0, le=10**9)  # the memory snapshot the conversation pinned
 
 
 class HomeIn(BaseModel):
     """The morning brief's place (birds/harness/tools/opendata/brief.py): « Ma ville » as the person saved it in
     this browser, or, after a tap on « Utiliser ma position », coordinates the page rounded to 2 decimals (≈ 1 km).
-    Used by that tool only, rounded again here, never logged nor stored."""
+    Used by that tool and, as the centre of a kind of place asked with no place (« il me faut une pizza »,
+    birds/harness/tools/places.py home_centre), by find_places; rounded again here, never logged nor stored."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -356,9 +414,10 @@ class RateLimiter:
         if self.per_minute <= 0:
             return True
         now = time.monotonic() if now is None else now
+        client = quota_mod.network(client)  # an IPv6 /64 is one client: rotating its addresses gives nothing more
         with self._lock:
-            if len(self._hits) > self.max_clients:
-                self._hits.clear()
+            if client not in self._hits and len(self._hits) >= self.max_clients:
+                self._evict(now)
             window = self._hits.setdefault(client, deque())
             while window and now - window[0] > 60:
                 window.popleft()
@@ -366,6 +425,57 @@ class RateLimiter:
                 return False
             window.append(now)
             return True
+
+    def _evict(self, now: float) -> None:
+        """Room for a new client: the windows already over first, then the clients with the fewest hits, seen
+        longest ago (a client at its limit stays refused). Never a reset of everyone's window (5001 addresses used to
+        clear the limit of every client, audit P2)."""
+        for key in [k for k, w in self._hits.items() if not w or now - w[-1] > 60]:
+            del self._hits[key]
+        if len(self._hits) >= self.max_clients:
+            keep = self.max_clients * 9 // 10
+            by_age = sorted(self._hits, key=lambda k: (len(self._hits[k]), self._hits[k][-1]))
+            for key in by_age[: len(by_age) - keep]:
+                del self._hits[key]
+
+
+class StreamSlots:
+    """The /api/chat streams each client network holds at once (a client at 20 requests a minute could otherwise run
+    about 80 turns side by side, each calling the model: audit P2). A slot is freed when its worker ends; one that
+    was never freed (a stream that never started) expires after ``ttl`` seconds."""
+
+    def __init__(self, per_client: int, ttl: float):
+        self.per_client, self.ttl = per_client, ttl
+        self._held: dict[str, dict[int, float]] = {}
+        self._lock = threading.Lock()
+        self._seq = 0
+
+    def acquire(self, client: str, now: float | None = None) -> int | None:
+        """A slot id, or None when the client holds all of its slots."""
+        now = time.monotonic() if now is None else now
+        client = quota_mod.network(client)
+        with self._lock:
+            mine = {k: t for k, t in self._held.get(client, {}).items() if now - t < self.ttl}
+            if len(mine) >= self.per_client:
+                self._held[client] = mine
+                return None
+            self._seq += 1
+            mine[self._seq] = now
+            self._held[client] = mine
+            return self._seq
+
+    def release(self, client: str, slot: int | None) -> None:
+        client = quota_mod.network(client)
+        with self._lock:
+            mine = self._held.get(client)
+            if mine is not None and slot is not None:
+                mine.pop(slot, None)
+                if not mine:
+                    del self._held[client]
+
+    def held(self) -> int:
+        with self._lock:
+            return sum(len(v) for v in self._held.values())
 
 
 def harness_config(s: Settings) -> dict:
@@ -588,6 +698,9 @@ TOOL_TEXT = {  # why a tool is on or off on this deployment, for the "available 
 from birds.opendata_schemas import OPENDATA_TEXT  # noqa: E402
 
 TOOL_TEXT.update(OPENDATA_TEXT)
+from birds.recall_schemas import RECALL_TEXT  # noqa: E402  (the personal recall: the person's own exchanges)
+
+TOOL_TEXT.update(RECALL_TEXT)
 # --- end open data
 
 
@@ -641,10 +754,12 @@ def _search_probe(s: Settings) -> dict | None:
 
 def search_chain_health() -> dict:
     """The search chain as this process lived it (docs/SEARCH.md): circuit breakers (open or not, why, for how long)
-    and counters per backend and code, latencies, cache hits, fallbacks, recency hints. No URL, no query."""
+    and counters per backend and code, latencies, cache hits, fallbacks, recency hints; the licensed APIs' monthly
+    spend against the operator's cap (tools/search_spend.py). No URL, no query."""
+    from birds.harness.tools import search_spend
     from birds.harness.tools.search_budget import BREAKERS, STATS
 
-    return {"breakers": BREAKERS.snapshot(), "stats": STATS.snapshot()}
+    return {"breakers": BREAKERS.snapshot(), "stats": STATS.snapshot(), "spend": search_spend.snapshot()}
 
 
 def tools_info(s: Settings, backend) -> dict:
@@ -701,10 +816,12 @@ def create_app(
     demo = demo or DemoBackend(delay=s.demo_delay, energy=s.energy_config if s.demo_energy else None)
     server = server_backend if server_backend is not None else build_server_backend(s)
     limiter = RateLimiter(s.rate_limit)
+    chat_streams = StreamSlots(s.chat_streams_per_client, s.max_seconds + s.chat_overrun_seconds + 60)
     img_limiter = RateLimiter(s.img_rate_limit)
     img_cache = ImageCache()
 
     app = FastAPI(title="Bird", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.chat_streams = chat_streams
     # the first screen's files travel compressed; never /api/ (the SSE stream of /api/chat must not be buffered,
     # whatever the installed Starlette excludes on its own)
     app.add_middleware(_PageGZip)
@@ -793,6 +910,9 @@ def create_app(
     quota_zone = quota_mod.valid_tz(s.quota_tz)
     app.state.quota_clock = time.time  # tests set the day
     store = quota_mod.store_from(s) if s.signing != "ephemeral" else None
+    from birds.harness.tools import search_spend
+
+    search_spend.install(store)  # the licensed search APIs' monthly cap, counted across instances (docs/SEARCH.md)
     app.state.quota_shared = quota_mod.Shared(store, quota_key) if store is not None else None  # stage 2, optional
     # caches for repeated questions (docs/CACHES.md): the repeat counters (HMACs of the day only) in the quota store,
     # the shared level of public API answers under geo.POLICY, for the hosted model only (never Bird local)
@@ -863,6 +983,12 @@ def create_app(
         """Where the outside-service counters go (bird.outbound_daily, the server's secret key), or None."""
         auth = getattr(accounts, "auth", None)
         return (lambda name, args: auth.rpc(name, args, timeout=3.0)) if auth is not None else None
+
+    def personalize_on(member) -> bool:
+        """BIRD_PERSONALIZE: "1" everyone (a visitor's declared tone too), "owner" the admin accounts, "0" off."""
+        m = s.personalize_mode
+        return m == "1" or (m == "owner" and member is not None and
+                            str(getattr(member, "email", "")).lower() in {e.lower() for e in s.admin_emails})
 
     def member_of(request: Request):
         """The signed-in person, when accounts are on and the hosted model's quota applies; else None."""
@@ -1006,15 +1132,6 @@ def create_app(
         cap.refresh()  # a restarted model server is read again at the next turn too (background, at most every 30 s)
         return cap.fit()
 
-    def launch_public() -> dict | None:
-        at = s.launch_at
-        if at is None or server is None:
-            return None
-        until = min(at, s.launch_hide_at or at)  # withdrawn before the opening when asked (14/12), never after it
-        if time.time() >= until:
-            return None
-        return {"at": int(at), "until": int(until), "tz": "Europe/Paris"}
-
     def public_health(request: Request) -> dict:
         shown = server if server is not None else demo
         local = getattr(app.state, "bird_local", None)  # this process IS a Bird local (scripts/bird_local.py)
@@ -1029,13 +1146,12 @@ def create_app(
             # the hosted page may look for a Bird local on this machine (its default port); None: not offered
             # Bird local, offered to all, or in closed beta to the allowed only (birds/web/local_beta.py)
             "local_bird": beta.public(request) if s.local_bird_port and not local else None,
+            # the deployed front-end version (birds/web/assets.py): an open page older than it reloads (update.js)
+            "version": assets.version(),
             "model_label": s.model_label,
             "model_state": (hosted := model_state()),
             # when the current start of the hosted model was first seen (Unix s): the waiting sheet's bar counts from it
             "waking_since": ep.waking_since() if hosted == "waking" else None,
-            # the official opening, while it is ahead and a hosted model is configured; the page shows its card only
-            # when that model is down (paused, in error, unreachable): a running endpoint never hides behind it
-            "launch": launch_public(),
             "tools": list(shown.tools),
             "tools_info": tools_info(s, shown),
             "energy": {
@@ -1072,6 +1188,8 @@ def create_app(
             "quota": quota_public(request),
             # free accounts are offered (the soft sign-up wall, /api/auth/*): the page asks /api/auth/me
             "accounts": accounts.enabled,
+            # « Votre ton » and « Pourquoi ? » for everyone (True); "owner": only for the accounts /api/auth/me names
+            "personalize": s.personalize_mode == "1",
             # the synced workspace and the memory offered on this deployment (docs/SYNC.md); never on Bird local
             "workspace": app.state.workspace.deploy() if hasattr(app.state, "workspace") and
             getattr(app.state, "bird_local", None) is None else {"sync": False, "memory": False},
@@ -1456,6 +1574,19 @@ def create_app(
     @app.post("/api/chat")
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         guard_request(request)
+        # a few streams per client network at once, before anything is counted (audit P2): the page shows the
+        # 429 with its Retry-After countdown and sends the message again by itself
+        slot = chat_streams.acquire(client_ip(request))
+        if slot is None:
+            raise ApiError(429, "concurrency_limit", "too many answers running at once, wait a moment",
+                           headers={"Retry-After": "5"})  # fmt: skip
+        try:
+            return await chat_turn(body, request, slot)
+        except BaseException:
+            chat_streams.release(client_ip(request), slot)  # refused before its stream: the slot is free at once
+            raise
+
+    async def chat_turn(body: ChatBody, request: Request, slot: int) -> StreamingResponse:
         search_stats.flush_soon(store, quota_mod.day_of(time.time(), quota_zone))  # the last turns' search counters
         outbound_stats.flush_soon(stats_rpc(), quota_mod.day_of(time.time(), quota_zone))  # services called
         repeat_stats.flush_soon(store)  # the repeat counters of the last turns (HMACs only)
@@ -1658,14 +1789,25 @@ def create_app(
             thinking = any(reflexion_mod.level(k).thinking for k in reflexion_mod.auto_levels(reflexion_levels))
         # « Ce que Bird retient » (birds/web/workspace): the notes of a signed-in person who chose the memory, on the
         # hosted model only, never in a temporary chat; the conversation's pinned snapshot keeps the prompt stable
-        personal_in = body.personal.model_dump() if body.personal else None
+        someone = app.state.account_of(request) if accounts.enabled else None
+        # BIRD_PERSONALIZE (docs/PERSONALIZATION.md): what this turn may use, decided by one pure function
+        # (personal.gate, also replayed by scripts/personalization_eval.py): a temporary chat keeps only the declared
+        # tone, « Pas cette fois » (nopers) nothing, the notes and the recall only on the hosted model, signed in
+        g = personal_mod.gate(body.personal.model_dump() if body.personal else None, perso_on=personalize_on(someone),
+                              temporary=body.temp or body.temporary is True, nopers=body.nopers, mode=mode,
+                              signed_in=someone is not None and accounts.enabled,
+                              studio=studio_in is not None)  # fmt: skip
+        personal_in, pref_candidate = g["personal"], g["candidate"]
         remember_of = getattr(app.state, "workspace_remember", None)
-        if remember_of is not None and mode == "server" and not body.temp and accounts.enabled:
-            someone = app.state.account_of(request)
-            if someone is not None:
-                notes, _rev = await asyncio.to_thread(remember_of, someone, body.mem_rev)
-                if notes:
-                    personal_in = {**(personal_in or {"about": "", "style": ""}), "remember": notes}
+        if remember_of is not None and g["notes"]:
+            notes, _rev = await asyncio.to_thread(remember_of, someone, body.mem_rev)
+            if notes:
+                personal_in = {**(personal_in or {"about": "", "style": ""}), "notes": notes}
+        # the personal recall tools (birds/web/workspace/recall.py): the person's own synced exchanges
+        recall_of = getattr(app.state, "workspace_recall", None)
+        recaller = recall_of(someone) if recall_of is not None and g["recall"] else None
+        personal_norm = personal_mod.normalize(personal_in) if personal_in else None
+        used_notes = [n["id"] for n in (personal_norm or {}).get("notes") or [] if n.get("id")]
         chat_request = ChatRequest(
             messages,
             thinking,
@@ -1688,8 +1830,10 @@ def create_app(
             reflexion_levels=reflexion_levels,
             history_cap=history_cap,
             home=body.home.plain() if body.home else None,
-            personal=personal_mod.normalize(personal_in) if personal_in else None,
+            personal=personal_norm,
             studio=studio_in,
+            recall=recaller,
+            pref_candidate=pref_candidate,
         )
 
         memo_turn, observed = None, False
@@ -1750,29 +1894,31 @@ def create_app(
                 with cachepolicy.fresh(wants_fresh):
                     backend.run(chat_request, ctx)
                 finished = not cancel.is_set()
+                touch = getattr(app.state, "workspace_touch", None)
+                if finished and used_notes and touch is not None and someone is not None:
+                    threading.Thread(target=touch, args=(someone, used_notes), daemon=True).start()  # off the path
                 if mode == "server":
                     ep.note_model_state("ready")  # the hosted model answered: the page's status dot is green again
             except Cancelled:
                 pass
             except EndpointError as exc:  # the model endpoint, not the user: say it calmly, with a stable code
                 # an endpoint in error or paused is « down »; one failed connection is not (the status probe, which
-                # tries again, decides): a model that is merely starting never gets the opening card
+                # tries again, decides): a model that is merely starting is never shown as « Bird fait une pause »
                 if mode == "server" and exc.kind in ("waking", "endpoint_down"):
                     ep.note_model_state("waking" if exc.kind == "waking" else "down")
                 emit({"type": "error", "code": exc.kind, "message": ep.explain(exc.kind, reply_lang())})
             except Exception as exc:  # noqa: BLE001 - reported to the user as an error event
-                # a plain sentence for the user; the redacted exception text only as a technical detail
-                emit(
-                    {
-                        "type": "error",
-                        "code": "internal",
-                        "message": INTERNAL_ERROR[reply_lang()],
-                        "detail": guard.redact(str(exc))[:400] or exc.__class__.__name__,
-                    }
-                )
+                # a plain sentence for the user; as a technical detail only the kind of error and a reference: the
+                # exception's text (internal paths, an operator's hosts) stays in the server log (audit P3)
+                ref = secrets.token_hex(4)
+                print(json.dumps({"event": "chat_internal_error", "ref": ref, "kind": exc.__class__.__name__,
+                                  "detail": guard.redact(str(exc))[:400]}), flush=True)  # fmt: skip
+                emit({"type": "error", "code": "internal", "message": INTERNAL_ERROR[reply_lang()],
+                      "detail": f"{exc.__class__.__name__} · ref {ref}", "ref": ref})  # fmt: skip
             finally:
                 answer_cache.end(memo_token)
                 release(finished)
+                chat_streams.release(client_ip(request), slot)
                 loop.call_soon_threadsafe(queue.put_nowait, None)
 
         def quota_event(m: int, a: int) -> Event:
@@ -1792,12 +1938,28 @@ def create_app(
         async def stream():
             thread = threading.Thread(target=worker, name="bird-chat", daemon=True)
             thread.start()
-            charged_a, failed, answered, started = q_a, False, False, False
+            charged_a, failed, answered, started, refunded = q_a, False, False, False, False
+
+            def refund() -> tuple[int, int] | None:
+                """What this turn gives back: a turn that failed on the server costs nothing; a mission is counted
+                only when a team started (« on » with nothing to deliver, or a plan card to approve first)."""
+                lost = failed and not answered
+                m_back, a_back = (q_m if lost else 0), (charged_a if lost or not started else 0)
+                return (m_back, a_back) if m_back or a_back else None
+
             try:
                 yield ": bird\n\n"  # first bytes at once, so proxies open the stream
                 if qp is not None:  # what is left today, for the page's discreet line
                     yield _sse({"type": "quota", "quota": quota_mod.public(qp, q_state, app.state.quota_clock())})
                 while True:
+                    if time.monotonic() > ctx.deadline + s.chat_overrun_seconds:
+                        # the worker is stuck past its budget (a call that ignores it): end the stream now, the
+                        # refund below applies as for any failed turn (audit P2)
+                        failed = True
+                        cancel.set()
+                        print(json.dumps({"event": "chat_overrun", "seconds": s.max_seconds}), flush=True)
+                        yield _sse({"type": "error", "code": "timeout", "message": CHAT_TIMEOUT[reply_lang()]})
+                        break
                     try:
                         event = await asyncio.wait_for(queue.get(), timeout=s.heartbeat_seconds)
                     except TimeoutError:
@@ -1805,20 +1967,24 @@ def create_app(
                         continue
                     if event is None:
                         break
-                    yield _sse(apply_carbon(event, s.grid_intensity))
                     kind = event.get("type")
+                    if kind == "final" and qp is not None and not refunded:
+                        # the page stops its main read at « final » (late events only after it): the refund
+                        # goes before it, or a visitor's cookie keeps a mission given back (audit, P1)
+                        refunded = True
+                        back = refund()
+                        if back:
+                            yield _sse(await asyncio.to_thread(quota_event, -back[0], -back[1]))
+                    yield _sse(apply_carbon(event, s.grid_intensity))
                     failed, answered = failed or kind == "error", answered or kind == "answer"
                     started = started or kind == "agent_start"
                     if kind == "agent_start" and qp is not None and qp.agent and not charged_a and not q_next:
                         charged_a = 1  # a team decided in « auto »: its mission is counted when it starts
                         yield _sse(await asyncio.to_thread(quota_event, 0, 1))
-                if qp is not None:
-                    # a turn that failed on the server costs nothing; a mission is counted only when a team
-                    # started (« on » with nothing to deliver, or a plan card to approve first: a message)
-                    lost = failed and not answered
-                    m_back, a_back = (q_m if lost else 0), (charged_a if lost or not started else 0)
-                    if m_back or a_back:
-                        yield _sse(await asyncio.to_thread(quota_event, -m_back, -a_back))
+                if qp is not None and not refunded:
+                    back = refund()
+                    if back:
+                        yield _sse(await asyncio.to_thread(quota_event, -back[0], -back[1]))
                 yield _sse({"type": "done"})
             finally:
                 if not cancel.is_set():  # the client left first: its state is free at once for « Reprendre »
@@ -1828,7 +1994,9 @@ def create_app(
         return StreamingResponse(
             stream(),
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", **q_headers},
+            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", **q_headers,
+                     # the deployed front-end version: a page loaded before a deployment reloads (update.js)
+                     "X-Bird-Version": assets.version()},
         )
 
     # ------------------------------------------------------------------ frontend

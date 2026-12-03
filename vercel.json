@@ -5,5 +5,12 @@
       "maxDuration": 300,
       "excludeFiles": "{tests/**,docs/**,scripts/**,jobs/**,out/**,bench/**,dist/**,birds/synth/**,site/screenshots/**,site/COPY.md,**/__pycache__/**}"
     }
+  },
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "ccr-f7b26c02-9v78gg": true,
+      "main": true
+    }
   }
 }

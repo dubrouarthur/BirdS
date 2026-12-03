@@ -237,11 +237,13 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default="", help="JSON lines of every row")
     ap.add_argument("--without-family", default="", help="catalogue without this family's modules (a 'before' run)")
     ap.add_argument("--canvas", action="store_true", help="follow-ups on an open deliverable (the « canvas » field)")
+    ap.add_argument("--recall", action="store_true", help="the personal recall's cases, its modules offered")
     ap.add_argument("--grounding", action="store_true", help="research before writing: subject / research labels")
     a = ap.parse_args(argv)
     from birds.harness.agent import detect_lang
 
-    data = [it for it in D.items() if not a.families or it["family"] in a.families]
+    pool = D.recall_items() if a.recall else D.items()  # --recall: the personal recall's cases (catalogue + recall)
+    data = [it for it in pool if not a.families or it["family"] in a.families]
     if a.per_class:
         data = sample(data, a.per_class, a.seed)
     data = data[: a.limit] if a.limit else data
@@ -276,6 +278,8 @@ def main(argv=None) -> int:
     from birds.harness import catalog
 
     names = None
+    if a.recall:  # offered as the server does for a person with their own recall (router.available_names)
+        names = {m.name for m in catalog.MODULES if m.available} | set(catalog.RECALL_MODULES)
     if a.without_family:
         names = {m.name for m in catalog.MODULES if m.available and m.family != a.without_family}
     rows = run(llm, tok, data, mode=a.mode, structured=structured, budget=a.budget, lang_of=detect_lang, names=names)

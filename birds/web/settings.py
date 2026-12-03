@@ -193,6 +193,9 @@ class Settings:
     # birds/web/workspace/crypto.py from the environment, never kept here)
     sync_mode: str = "0"  # BIRD_SYNC
     memory_mode: str = "0"  # BIRD_MEMORY
+    # BIRD_PERSONALIZE (docs/PERSONALIZATION.md): « Votre ton », the « Pourquoi ? » badge, the habit proposals and
+    # the personal recall tools; "owner" (default) the BIRD_ADMIN_EMAILS accounts, "1" everyone, "0" off (kill switch)
+    personalize_mode: str = "owner"
     sync_quota_free: tuple[int, int] = (500, 50_000_000)  # conversations, encrypted bytes (BIRD_SYNC_QUOTA_FREE)
     sync_quota_pro: tuple[int, int] = (5000, 500_000_000)  # BIRD_SYNC_QUOTA_PRO "5000,500000000"
     memory_runs_per_day: int = 2000  # all people together (BIRD_MEMORY_RUNS_PER_DAY)
@@ -203,12 +206,6 @@ class Settings:
     api_rate_per_min: int = 20  # per key, per instance (+ the shared minute counter when a store is configured)
     api_concurrency: int = 2  # calls running at once per account
     api_test_key_hashes: tuple[str, ...] = ()  # BIRD_API_TEST_KEY_HASHES: test keys without a database (CI, staging)
-    # the official opening (epoch seconds): until then, a hosted model that is down shows the launch card in the chat
-    # instead of « Bird fait une pause » (BIRD_LAUNCH_AT, ISO 8601; « off »: none). A Settings built in code has none
-    launch_at: float | None = None
-    # the card stops being shown from this instant (BIRD_LAUNCH_HIDE_AT; default: 14 December 2026, midnight in
-    # Paris, the owner's choice), whatever the model's state; never later than the opening itself
-    launch_hide_at: float | None = None
     image_ttl: float = 7 * 86400.0  # how long a signed web image URL stays valid (conversations reloaded later)
     max_messages: int = 60
     max_message_chars: int = 24_000
@@ -237,6 +234,10 @@ class Settings:
     # time
     max_seconds: float = 240.0  # agent budget for one request; keep it below the function's maxDuration
     heartbeat_seconds: float = 10.0
+    # a stream whose worker is still busy this long past max_seconds ends with « timeout » (a third-party call that
+    # ignores the budget must not hold the connection until the platform cuts it)
+    chat_overrun_seconds: float = 15.0
+    chat_streams_per_client: int = 3  # /api/chat streams one network may hold at once (429 concurrency_limit)
     confirm_ttl: float = 900.0
     # stateless confirm
     signing_secret: bytes = field(default_factory=lambda: secrets.token_bytes(32), repr=False)
@@ -429,6 +430,7 @@ class Settings:
             pro_daily_agent=_num(get("BIRD_PRO_DAILY_AGENT"), 100, int, 0),
             sync_mode=_rollout(get("BIRD_SYNC")),
             memory_mode=_rollout(get("BIRD_MEMORY")),
+            personalize_mode=_rollout(get("BIRD_PERSONALIZE") or "owner"),
             sync_quota_free=_pair(get("BIRD_SYNC_QUOTA_FREE"), (500, 50_000_000)),
             sync_quota_pro=_pair(get("BIRD_SYNC_QUOTA_PRO"), (5000, 500_000_000)),
             memory_runs_per_day=_num(get("BIRD_MEMORY_RUNS_PER_DAY"), 2000, int, 0),
@@ -438,10 +440,9 @@ class Settings:
             api_concurrency=_num(get("BIRD_API_CONCURRENCY"), 2, int, 1),
             api_test_key_hashes=tuple(h.strip().lower() for h in (get("BIRD_API_TEST_KEY_HASHES") or "").split(",")
                                       if h.strip()),  # fmt: skip
-            launch_at=_launch(get("BIRD_LAUNCH_AT")),
-            launch_hide_at=_launch(get("BIRD_LAUNCH_HIDE_AT") or DEFAULT_LAUNCH_HIDE),
             image_ttl=_num(get("BIRD_IMAGE_TTL"), 7 * 86400.0, float, 60.0),
             max_seconds=_num(get("BIRD_MAX_SECONDS"), 240.0, float, 5.0),
+            chat_streams_per_client=_num(get("BIRD_CHAT_STREAMS"), 3, int, 1),
             signing_secret=key,
             signing=signing,
             demo_delay=_num(get("BIRD_DEMO_DELAY"), 1.0, float, 0.0),
@@ -463,24 +464,6 @@ class Settings:
             trusted_proxies=_proxies(get("BIRD_TRUSTED_PROXIES"), bool(get("VERCEL"))),
             local_bird_port=_local_port(get("BIRD_LOCAL_BIRD_PORT")),
         )
-
-
-DEFAULT_LAUNCH = "2026-12-15T19:00:00+01:00"  # Bird's official opening: Tuesday 15 December 2026, 7 pm in Paris
-DEFAULT_LAUNCH_HIDE = "2026-12-14T00:00:00+01:00"  # the card is withdrawn from 14 December, midnight in Paris
-
-
-def _launch(value: str | None) -> float | None:
-    """BIRD_LAUNCH_AT: an ISO 8601 instant with its offset (default: the official opening); « off » or garbage: none."""
-    from datetime import datetime
-
-    raw = (value or DEFAULT_LAUNCH).strip()
-    if raw.lower() in ("off", "0", "none", "no"):
-        return None
-    try:
-        when = datetime.fromisoformat(raw)
-    except ValueError:
-        return None
-    return when.timestamp() if when.tzinfo is not None else None
 
 
 def _zone(value: str | None) -> str:

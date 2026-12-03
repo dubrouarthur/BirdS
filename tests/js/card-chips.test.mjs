@@ -11,7 +11,8 @@ install();
 const { state } = await import("../../birds/web/static/core.js");
 const { mods } = await import("../../birds/web/static/lazy.js");
 const widgets = await import("../../birds/web/static/widgets.js");
-const { breaksTimeline, cardItems, chartOfSource, chipItems, suggestions, timeLike } = await import("../../birds/web/static/followups.js");
+const { breaksTimeline, cardItems, chartOfSource, chipItems, doneBefore, earlierAsks, suggestions, timeLike } =
+  await import("../../birds/web/static/followups.js");
 mods.widgets = widgets; // the cards' module, as lazy.js loads it before any card is drawn
 state.prefs.lang = "fr";
 
@@ -146,4 +147,29 @@ test("the full-screen map's focus trap counts a place's « ⋯ » menu (a <summa
   assert.deepEqual(widgets.focusables(root), [link, summary]);
   menu.open = true;
   assert.deepEqual(widgets.focusables(root), [link, summary, copy]);
+});
+
+// owner report 02/12/2026: « cest quoi un maine coon », « Trouve des photos de Maine Coon sur internet. », then
+// « C'est quoi Maine Coon ? »: the card's chips offered the photos again
+test("a chip already done earlier in the conversation is not offered again (photos, card, news)", () => {
+  const card = { type: "entity", name: "Maine Coon", kind: "other" };
+  const turns = [
+    { ask: "cest quoi un maine coon", answer: { content: "Un chat." } },
+    { ask: "Trouve des photos de Maine Coon sur internet.", answer: { picture_subject: "Maine Coon", web_images: [{}] } },
+  ];
+  const earlier = earlierAsks(turns);
+  const row = labels(chipItems({ widgets: [card] }, "C'est quoi Maine Coon ?", earlier));
+  assert.ok(!row.some((l) => /photos/i.test(l)), row.join(" | "));
+  assert.ok(row.some((l) => /Actualités/.test(l)));
+  // without the photos turn, the card keeps its photos chip
+  assert.ok(labels(chipItems({ widgets: [card] }, "C'est quoi Maine Coon ?", earlierAsks(turns.slice(0, 1))))
+    .some((l) => /photos/i.test(l)));
+  // pictures shown earlier by the harness itself (no photo word typed: « une image » after a topic)
+  const shown = earlierAsks([{ ask: "une image", answer: { picture_subject: "Maine Coon", web_images: [{}] } }]);
+  assert.ok(doneBefore({ label: "Photos", prompt: "Montre-moi des photos de Maine Coon" }, shown));
+  // another subject's photos stay
+  assert.ok(!doneBefore({ label: "Photos", prompt: "Montre-moi des photos de Sacré de Birmanie" }, earlier));
+  // the card shown earlier: « Fiche : X » under later photos of X is not offered
+  const cardShown = earlierAsks([{ ask: "C'est quoi Maine Coon ?", answer: { widgets: [card] } }]);
+  assert.ok(doneBefore({ label: "Fiche : Maine Coon", prompt: "C'est quoi Maine Coon ?" }, cardShown));
 });

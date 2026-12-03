@@ -19,11 +19,14 @@ import { dataCardText, renderDataCard } from "./datakit.js"; // data analysis ho
 import { OPENDATA_RENDER, opendataAsks, opendataText, useMapFrame } from "./opendata.js"; // open data
 import { FINANCE_RENDER, quoteText } from "./finance.js"; // markets: the quote card
 import { PLOT_RENDER, plotText } from "./plot.js"; // the scientific graph (plot_function)
+import { DRAW_RENDER, drawText } from "./draw.js"; // Bird's drawings (draw_scene)
 import { ROUTE_RENDER, routeAsks, routeText, useRouteMap } from "./route.js"; // road routes: the route card
 import { IDENT_RENDER, identifierAsks, identifierText } from "./identifier.js"; // identifiers: the verification card
 import { WATER_RENDER, waterAsks, waterText } from "./water.js"; // tap water: the sanitary-check card
 import { BRIEF_RENDER, briefAsks, briefText, useBriefIcons } from "./brief.js"; // the morning brief card
 import { TOOLDOWN_RENDER, unavailableText } from "./tooldown.js"; // a data source down: the calm card
+import { RECALL_RENDER, recallText } from "./recall.js"; // the person's own past exchanges and notes (personal recall)
+import { unknownTypes } from "./update-data.js"; // a card this page is too old to draw (a deployment since)
 
 const OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright";
 const ODBL = "https://opendatacommons.org/licenses/odbl/";
@@ -2501,6 +2504,7 @@ export function widgetAsks(w) {
       return plain(briefAsks(w));
     case "identifier":
       return plain(identifierAsks(w));
+    case "draw": // the drawing's next steps (birds/harness/draw.py asks): each re-draws the next version
     case "plot": // the grapher's asks (tools/opendata/plot.py), as the quote's
     case "quote":
       return plain(w.asks); // written by the tool (tools/opendata/finance.py _asks)
@@ -2556,11 +2560,13 @@ const RENDER = {
   ...OPENDATA_RENDER, // open data (opendata.js)
   ...FINANCE_RENDER, // markets (finance.js)
   ...PLOT_RENDER, // the scientific graph (plot.js)
+  ...DRAW_RENDER, // Bird's drawings (draw.js)
   ...ROUTE_RENDER, // road routes (route.js)
   ...IDENT_RENDER, // identifiers (identifier.js)
   ...WATER_RENDER, // tap water (water.js)
   ...BRIEF_RENDER, // the morning brief (brief.js)
   ...TOOLDOWN_RENDER, // a data source down (tooldown.js)
+  ...RECALL_RENDER, // the personal recall: past exchanges, deliverables, notes (recall.js)
 };
 useBriefIcons(wxIcon); // the morning brief draws the weather card's own glyphs
 useMapFrame(mapFrame); // open data: the commune card's map is the same frame as the others
@@ -2568,7 +2574,10 @@ useRouteMap(mapFrame); // road routes: the same frame, with the route's line dra
 
 export function renderWidgets(turn, widgets = turn.answer?.widgets || []) {
   const list = (widgets || []).filter((w) => w && RENDER[w.type]);
-  if (!list.length) return null;
+  // a card of a type this page does not know, from a server deployed since it loaded (state.stale): never dropped in
+  // silence, one line under the answer says a reload shows it (the card is kept with the turn, drawn after it)
+  const newer = state.stale && unknownTypes(widgets, KNOWN).length ? newerNote() : null;
+  if (!list.length) return newer && h("div", { class: "widgets" }, newer);
   const els = [];
   for (const w of list) {
     try {
@@ -2578,7 +2587,16 @@ export function renderWidgets(turn, widgets = turn.answer?.widgets || []) {
       console.warn("widget", w.type, err);
     }
   }
+  if (newer) els.push(newer);
   return els.length ? h("div", { class: "widgets" }, els) : null;
+}
+const KNOWN = new Set(Object.keys(RENDER));
+
+/** « Cet élément demande la nouvelle version de Bird · Recharger » (update.js draws it, on first need). */
+function newerNote() {
+  const slot = h("div", { class: "update-need-slot" });
+  import("./update.js").then((m) => slot.replaceWith(m.needNote()), () => {});
+  return slot;
 }
 
 /** The widgets as plain text (copy) or Markdown (export). */
@@ -2630,6 +2648,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(quoteText(w)); // markets (finance.js)
     } else if (w.type === "plot") {
       out.push(plotText(w)); // the scientific graph (plot.js)
+    } else if (w.type === "draw") {
+      out.push(drawText(w)); // Bird's drawings (draw.js)
     } else if (w.type === "brief") {
       out.push(briefText(w, markdown)); // the morning brief (brief.js)
     } else if (w.type === "identifier") {
@@ -2640,6 +2660,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(unavailableText(w)); // a data source down (tooldown.js)
     } else if (w.type === "route") {
       out.push(routeText(w, markdown)); // road routes (route.js)
+    } else if (w.type === "recall" || w.type === "memory_notes") {
+      out.push(recallText(w)); // the personal recall (recall.js)
     } else out.push(opendataText(w, markdown)); // open data ("" for other types)
   }
   return out.filter(Boolean).join("\n");

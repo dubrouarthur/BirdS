@@ -4,14 +4,17 @@ Comment Bird cherche sur le web, lit les pages, tient quand un moteur tombe, et 
 `birds/harness/tools/search.py` (moteurs et chaîne), `search_budget.py` (budget, disjoncteurs, cache, compteurs),
 `search_rank.py` (qualité, fusion, dates, passages), `web.py` (outils `web_search` et `read_page`). Mesures :
 `docs/measures/search-2026-12-02.md`, puis la passe 2 (fraîcheur, classement, lecture, citations) :
-`docs/measures/web-search-pass2-2026-12-02.md`.
+`docs/measures/web-search-pass2-2026-12-02.md`, puis la chaîne « sous licence d'abord » (ordre, coût, plafond
+mensuel) : `docs/measures/search-scalable-2026-12-02.md`.
 
 ## La chaîne
 
 ```
 web_search(query, recency?, alt_query?)
   └─ un budget de 9 s pour toute la recherche (BIRD_SEARCH_BUDGET_S)
-     1. SearXNG : une instance ou un pool (BIRD_SEARXNG_URL, _2, _3)
+     1. Brave Search API (BIRD_BRAVE_API_KEY), l'index sous licence — pays, langue d'interface et fraîcheur
+        transmis ; dans le plafond mensuel de l'exploitant (BIRD_BRAVE_MONTHLY_CAP, voir « Ordre de la chaîne et coût »)
+     2. SearXNG, le secours gratuit : une instance ou un pool (BIRD_SEARXNG_URL, _2, _3)
           · l'instance de tête tourne à chaque recherche ;
           · si elle n'a pas répondu en 1,5 s (BIRD_SEARXNG_HEDGE_S), ou répond mal, la suivante est lancée
             (requête « hedged ») ;
@@ -19,11 +22,15 @@ web_search(query, recency?, alt_query?)
           · avec une réponse faible en main, une instance qui tourne depuis 3 × le délai de hedge (4,5 s) est
             laissée pour ce tour : le niveau suivant passe ; elle apparaît « toujours en attente » dans la trace ;
           · le pool prend au plus 65 % du budget (5,85 s) quand des secours suivent.
-     2. Brave Search API (BIRD_BRAVE_API_KEY)  — pays, langue d'interface et fraîcheur transmis
-     3. Tavily (BIRD_TAVILY_API_KEY)            — pays et période transmis
+     3. Tavily (BIRD_TAVILY_API_KEY), second index sous licence — pays et période transmis
         ou le relais de Bird (Bird local)       — le code d'erreur du serveur est gardé (quota ≠ panne)
      4. Wikipédia : copie Kiwix (BIRD_KIWIX_URL) → API Action → API REST → Wikimedia Enterprise
 ```
+
+**Ordre par défaut (décision du propriétaire, 02/12/2026 : « Brave doit rester secondaire ») : SearXNG d'abord, Brave
+seulement en secours payant** (réponse faible, vide ou panne de SearXNG), plafonné par `BIRD_BRAVE_MONTHLY_CAP`.
+`BIRD_SEARCH_PRIMARY=licensed` met Brave devant (sans redéploiement de code). Les titres de l'actualité (`news`, brief du matin) gardent leur ordre : les sources gratuites d'abord
+(SearXNG), Brave News seulement quand elles ne trouvent rien de frais.
 
 On passe au niveau suivant sur une erreur, une liste vide **ou une réponse faible** : moins de 3 résultats, moins de
 2 sites, moins de 40 % des résultats qui contiennent un mot de la requête (accents et mots vides retirés), ou — quand
@@ -117,6 +124,58 @@ d'une coche ni de la consigne au modèle. Une recherche du jour servie par l'enc
 actualisé ». La carte d'une source prend la date lue sur la page elle-même (ses métadonnées), sinon celle du moteur,
 y compris après une redirection.
 
+## Ordre de la chaîne et coût
+
+**Pourquoi l'API sous licence passe devant.** Le 02/12/2026, depuis les IP de Railway, Bing et Yahoo répondent
+HTTP 200 avec des pages hors sujet, wikidata expire (p90 3 s), et l'instance d'Amsterdam est pire (Bing : 0 résultat
+en fr-FR). Sur 40 requêtes de l'instance US, SearXNG donne 12 réponses utiles, 4 hors sujet jugées bonnes, 16 faibles
+et 8 vides (`docs/measures/searxng-quality-2026-12-02.md`) : Brave répondait déjà à 75 % des recherches réelles (18
+sur 24 le 02/12, compteurs `search_daily`), après avoir attendu SearXNG. Le passer devant coûte donc ~1,3 × les
+requêtes Brave d'avant, retire les 10 % de réponses hors sujet servies, enlève l'attente de SearXNG (p50 du banc
+« poisoned » 2,1 → 0,8 s) et divise le scraping par ~2,5. Pas de Google (CSE ni scraping), aucun moteur de scraping
+ajouté (décision du 02/12/2026 : « pense scalabilité »).
+
+**SearXNG, premier niveau utile (02/12/2026, soir, `docs/measures/searxng-evolve-2026-12-02.md`).** La qualité de Bing et
+Yahoo dépend de la réputation de l'IP de sortie : avec l'**IPv6 en sortie** (`ipv6EgressEnabled` sur les deux
+services Railway ; Yahoo et Wikipédia sortent en IPv6), l'image `2026.12.1` et **Mwmbl** (index ouvert à but non
+lucratif, API publique, poids 0,6) dans le défaut, le banc de 40 requêtes donne **40 réponses jugées bonnes et
+pertinentes sur 40** (US : 11 avant, plus aucune hors sujet ; copie : 39 → 40), kw@5 40/40, p50 0,7 s, p90 1,0-1,2 s.
+**Bing News** répond de nouveau (ok3 actualité 7 → 15 sur 15), mais sans date : Bird écarte les titres non datés ;
+en français, aucun titre de moins de 36 h (Wikinews ancien, Yahoo News en anglais seulement) ; Brave News garde la
+fraîcheur du brief. Mwmbl n'a pas de filtre adulte (`safesearch` ignoré) : le filtre de Bird (`safety.clean_results`)
+vérifie chaque résultat. Conditions vérifiées
+avant d'ajouter un moteur : Startpage (CGU interdisant tout accès automatisé), Qwant (idem), Mojeek (CAPTCHA à preuve
+de travail, API payante) restent exclus ; Marginalia (API officielle) attend une clé dédiée, la clé `public` étant
+saturée.
+
+**Ce qui borne la dépense**
+
+| Garde | Effet |
+| --- | --- |
+| Plafond mensuel `BIRD_BRAVE_MONTHLY_CAP` (`BIRD_TAVILY_MONTHLY_CAP`) | requêtes facturées par mois civil (UTC), comptées par toutes les instances dans le magasin partagé (Supabase de Bird ou Upstash : `spend:<fournisseur>:<AAAA-MM>`, `INCRBY` à **chaque** requête facturée, en tâche de fond pendant la rédaction de la réponse : une instance serverless peut être gelée ou supprimée après quelques recherches, un lot gardé pour plus tard serait perdu ; une instance froide lit le total avant sa première requête payante, une instance chaude le relit toutes les 60 s). Au-delà : code `search_budget` (« budget du mois atteint »), pas de disjoncteur, SearXNG puis Wikipédia répondent. Dépassement borné aux recherches en vol au moment où le plafond est franchi (~1 par instance vivante). Sans plafond : compté, jamais bloqué |
+| Alerte | dès 80 % : encart dans `/admin` « Services appelés » (puis « plafond atteint » à 100 %), une ligne de log `search_spend` (niveau, compte, plafond ; jamais une requête), et `spend` dans `/api/health/full` |
+| Quota du fournisseur | 429 « mensuel » (`X-RateLimit-Remaining` …, 0) et 402 → `search_quota`, disjoncteur ouvert tout de suite jusqu'au `X-RateLimit-Reset` (6 h au plus) ; 429 par seconde → une relance polie s'il reste du temps ; 401/403 → `search_unauthorized`, ouvert tout de suite |
+| Seules les réponses 2xx sont comptées | une clé refusée, un quota ou une limite de débit ne sont pas facturés |
+| Cache | une requête identique (normalisée) dans la fenêtre du cache n'est pas renvoyée ; une recherche **identique en cours** (autre tour, étape parallèle) est attendue et son issue partagée, réponse vide ou panne comprise, au lieu d'être relancée (`inflight_shared` dans les compteurs) ; un `alt_query` qui reprend les mêmes mots n'est pas cherché |
+| `alt_query` | jamais envoyée à Brave ni à Tavily (niveaux gratuits seulement) |
+| Brave News | après SearXNG (actualité), compté dans le même plafond |
+| Magasin indisponible | pause de 30 s, la garde continue sur le compte de l'instance : jamais une recherche bloquée par le magasin |
+
+**Modèle de coût** (prix publics au 02/12/2026, à revérifier sur le tableau de bord du fournisseur) : Brave Search
+API, 5 $ les 1 000 requêtes, 5 $ de crédit offert par mois (~1 000 requêtes), 50 requêtes/s ; Tavily, 0,008 $ le
+crédit à l'usage (1 crédit par recherche `basic`), 1 000 crédits offerts par mois. Requêtes Brave par mois ≈
+recherches par jour × 30 × (1 − taux de cache) ; l'`alt_query` n'en ajoute aucune.
+
+| Trafic | Requêtes Brave / mois | Coût Brave / mois | Plafond conseillé |
+| --- | --- | --- | --- |
+| aujourd'hui (~25 recherches réelles par jour) | ~750 | 0 $ (dans le crédit) | 2 000 |
+| 1 000 personnes actives × 2 recherches / jour, 15 % de cache | ~51 000 | ~250 $ | selon le budget |
+| 10 000 personnes actives × 2 recherches / jour, 15 % de cache | ~510 000 | ~2 550 $ | selon le budget |
+
+Plafond = budget mensuel ÷ 0,005 $ (+ ~1 000 pour le crédit offert) : 50 $ → ~11 000 requêtes. Tavily, second
+fournisseur sous licence (même interface, déjà intégré) : à ajouter avec sa clé quand le volume justifie un second
+index (contrat, redondance) ; il passe après SearXNG (plus cher : 8 $ les 1 000) et a son propre plafond.
+
 ## Budgets et disjoncteurs
 
 | Réglage | Valeur |
@@ -128,7 +187,7 @@ y compris après une redirection.
 | Relances et attentes polies | sautées s'il reste moins de 3 s (Brave 429 par seconde, `Retry-After` de Wikipédia) |
 | Hedge entre instances SearXNG | 1,5 s (`BIRD_SEARXNG_HEDGE_S`, 0,3 à 5 s) : **valeur d'attente**, à régler au-dessus du p75 réel mesuré par `search_record.py` après le redéploiement ; suivre le taux de hedge dans les compteurs (`sx2` appelé ≈ hedge) |
 | Disjoncteur | ouvert après 2 échecs durs de suite (délai, connexion, 5xx, 403/429) pendant 120 s, ou le `Retry-After` s'il est plus long ; quota et clé refusée l'ouvrent tout de suite. Un délai ne compte que si le moteur a eu min(son délai, 4 s) pour répondre : un moteur interrogé tard et coupé par le budget n'est pas en panne (`budget_cut`, neutre) |
-| Cache des résultats | 256 entrées par processus, 20 min (3 min avec `recency=day`, **60 s** pour une réponse de secours ou une fusion de réponses faibles, sans ses marques de secours) ; clé = hachage (chaîne, requête normalisée, langue, fraîcheur, n) ; résultats seulement |
+| Cache des résultats | 256 entrées par processus, 20 min (3 min avec `recency=day`, **60 s** pour une réponse de secours ou une fusion de réponses faibles, sans ses marques de secours) ; clé = hachage (chaîne, requête normalisée, langue, fraîcheur, n) ; résultats seulement ; une même recherche déjà en cours est attendue, jamais envoyée deux fois |
 | Un seul moteur configuré | toujours enveloppé dans la chaîne : disjoncteur, cache, compteurs et ligne `search_call` s'appliquent aussi |
 
 Avant : les délais s'additionnaient (45 s si tout expirait, 59,8 s dans le pire cas mesuré). Après : 9,3 s au plus,
@@ -221,7 +280,7 @@ la même page que le [1] de la réponse.
   rejoue les vraies réponses et donne le taux de succès, les CAPTCHA et la latence de chaque moteur.
 
 Codes de la trace : `ok`, `empty`, `low_quality`, `timeout`, `skipped_budget`, `pending`, `circuit_open`,
-`search_quota`, `search_rate_limited`,
+`search_quota`, `search_budget` (plafond mensuel de l'exploitant), `search_rate_limited`,
 `search_unauthorized`, `search_unavailable` (moteurs bloqués), `search_failed` (panne), `wikipedia_*`,
 `wikipedia_enterprise_auth`, `beta_closed`.
 
@@ -236,7 +295,9 @@ Ordre à respecter : le code de Bird qui sait envoyer la clé de la porte est d�
    le Root Directory ; aujourd'hui il est ignoré, le service est en RAILPACK sans healthcheck), région inchangée.
    Vérifier ensuite avec `get-service-config` : builder `DOCKERFILE`, healthcheck `/healthz`, politique de
    redémarrage. Variables : garder `SEARXNG_SECRET` (obligatoire : `start.sh` refuse de démarrer sans) ; **supprimer**
-   `SEARXNG_REDIS_URL`, `SEARXNG_VALKEY_URL` (l'authentification échoue et `settings.yml` n'utilise pas Valkey),
+   `SEARXNG_REDIS_URL`, `SEARXNG_VALKEY_URL` (l'authentification échoue et `settings.yml` n'utilise pas Valkey ;
+   le 02/12 elles sont **vidées** sur les deux services, ce qui suffit : plus d'erreur Valkey au démarrage, vérifié sur
+   un fork ; les supprimer dans le tableau de bord reste plus propre),
    `UWSGI_WORKERS`, `UWSGI_THREADS` et `INSTANCE_NAME` (restes de l'image uWSGI ; l'image Granian les ignore).
    `SEARXNG_BASE_URL` : la pointer vers l'URL de la **porte** de cette instance (étape 7), pas vers le domaine retiré à
    l'étape 9. `SEARXNG_CONTACT_URL` n'est plus nécessaire (`general.contact_url` est dans `settings.yml`).
@@ -247,8 +308,11 @@ Ordre à respecter : le code de Bird qui sait envoyer la clé de la porte est d�
    (1,5 s par défaut : sinon presque chaque recherche interroge les deux instances et double le scraping). Le 0,9 s
    du scénario « healthy » du banc reste une attente tant que cette mesure n'est pas faite.
 5. **Service `SearXNG-copy`** (85d880d9…) : même chose (Config File `/deploy/searxng/railway.json`, mêmes variables
-   supprimées), **région `europe-west4`**, un `SEARXNG_SECRET` neuf.
-   Essayer `ipv6EgressEnabled=true` sur celle-ci et comparer avec `search_record`.
+   supprimées), un `SEARXNG_SECRET` neuf. **Région : la ramener aux États-Unis** (`iad`, celle de `SearXNG`) :
+   mesurée le 02/12, la copie d'Amsterdam (`europe-west4`) est moins bonne sur tout (ok3 16/40 contre 32/40, Bing
+   0 résultat en fr-FR) et, SearXNG n'étant plus qu'un secours, une seconde IP européenne n'apporte rien de mesuré.
+   **`ipv6EgressEnabled=true` sur les deux services** (mesuré le 02/12 : 11 → 40 réponses bonnes sur l'instance US,
+   neutre à positif sur la copie ; appliqué en production le 02/12, effectif au déploiement suivant).
 6. **Vercel** : vérifier que `BIRD_SEARXNG_URL_2` pointe vers l'instance 2 (Bird la lit désormais).
 7. **Les portes** (`deploy/searxng-gate`, Caddy) : un service par instance, Root Directory `deploy/searxng-gate`,
    **Railway Config File `/deploy/searxng-gate/railway.json`** (builder Dockerfile, healthcheck `/healthz`,
@@ -264,13 +328,17 @@ Ordre à respecter : le code de Bird qui sait envoyer la clé de la porte est d�
 9. **Fermer** : retirer le domaine public des deux services SearXNG (ils ne sont plus joignables que par les portes).
 10. **Supprimer le service `Redis`** (34812d31…) après avoir vérifié qu'aucun autre service ne référence ses
     variables : il n'est pas joignable depuis Vercel (réseau privé) et plus rien ne l'utilise.
-11. Facultatif : `SEARXNG_BRAVEAPI=1` et `BRAVE_API_KEY` sur un service SearXNG activent le moteur officiel `braveapi`
-    dans SearXNG. À ne faire qu'avec un crédit Brave suffisant : sinon Brave reste le secours côté Bird.
+11. **Ne pas** activer `braveapi` dans SearXNG (`SEARXNG_BRAVEAPI=1`) : Bird interroge déjà Brave en premier ; ce
+    serait facturer deux fois la même recherche. Pour mémoire : `SEARXNG_BRAVEAPI=1` et `BRAVE_API_KEY` sur un
+    service SearXNG activent le moteur officiel `braveapi` dans SearXNG.
 
 ## Ce qu'on ne fait pas
 
-- **Risque accepté, provisoire** : le jeu de moteurs de production de SearXNG (Bing, Yahoo, Bing News, Bing Images)
-  scrape des moteurs commerciaux, ce qui est contraire à leurs CGU. Bird lui-même n'appelle aucun de ces sites
+- **02/12/2026** : l'API sous licence (Brave) a d'abord été mise devant, puis, sur décision du propriétaire le même
+  soir (« Brave doit rester secondaire »), SearXNG est redevenu le premier niveau et Brave le secours payant
+  (`BIRD_SEARCH_PRIMARY=licensed` pour l'inverse). Ce qui suit vaut donc pour la majorité des recherches.
+- **Risque accepté, provisoire** : le jeu de moteurs de production de SearXNG (Bing, Yahoo, Bing News, Yahoo News,
+  Bing Images) scrape des moteurs commerciaux, ce qui est contraire à leurs CGU. Bird lui-même n'appelle aucun de ces sites
   directement, mais c'est bien notre instance qui les scrape. C'est un intérim, avec un responsable (l'exploitant de
   la recherche) et une échéance : la feuille de route (`docs/ROADMAP.md`, « Recherche sous licence ») fait d'une API
   sous licence le niveau principal — API Brave (attribution exigée) ou Staan (index Qwant/Ecosia, API en
@@ -281,6 +349,9 @@ Ordre à respecter : le code de Bird qui sait envoyer la clé de la porte est d�
 - Pas de lecteur tiers (r.jina.ai, Firecrawl cloud…) : aucune page ni requête ne sort vers un tiers.
 - Aucun appel depuis le navigateur (CSP) ; aucun stockage de requête ni de conversation dans les logs, le cache ou les
   compteurs.
-- Brave n'est pas interrogé en parallèle de SearXNG à chaque recherche : seulement quand SearXNG est faible ou en
-  panne (le coût apparaît dans les compteurs).
+- Pas de Google : ni Custom Search (CSE) ni scraping, même en secours (décision du 02/12/2026) ; pas de moteur qui
+  bloque ou empoisonne les IP de centre de données ajouté au défaut (wikidata est retiré du défaut : délais).
+- Brave et SearXNG ne sont pas interrogés en parallèle à chaque recherche : SearXNG d'abord, Brave seulement quand
+  SearXNG est faible ou en panne (`BIRD_SEARCH_PRIMARY=licensed` inverse l'ordre).
+  Le coût apparaît dans les compteurs et dans « Services appelés ».
 - Pas d'embeddings ni de reranker neuronal dans la fonction Vercel (taille) ; BM25 pur Python, mesuré.

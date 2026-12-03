@@ -444,3 +444,27 @@ def test_a_tool_name_outside_the_catalogue_is_never_kept():
     tools = outbound.snapshot()["tools"]
     assert set(tools) == {"unknown", "web_search"}
     outbound.reset()
+
+
+def test_a_degraded_searxng_counts_each_of_its_requests():
+    # audit of the chat systems (P3): one instance may ask twice per search (default engines, then the fallback
+    # ones); each request is a call of « searxng » in the counters, not only the codes in the logs
+    from birds.harness.tools import search as S
+
+    outbound.install()
+    outbound.register("https://searx-count.test/", "searxng")
+    S._DEGRADED.pop("https://searx-count.test/search", None)
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.params.get("engines"))
+        if not request.url.params.get("engines"):
+            return httpx.Response(200, json={"results": [], "unresponsive_engines": [["google", "CAPTCHA"]]})
+        return httpx.Response(200, json={"results": [{"title": "T", "url": "https://site.test/a", "content": "x",
+                                                      "engines": ["mojeek"]}]})  # fmt: skip
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        got = S.SearxngBackend("https://searx-count.test", http).search("bird", 3, "fr")
+    S._DEGRADED.pop("https://searx-count.test/search", None)
+    assert got and len(seen) == 2
+    assert outbound.snapshot()["services"]["searxng"]["calls"] == 2

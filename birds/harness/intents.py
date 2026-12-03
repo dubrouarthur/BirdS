@@ -82,7 +82,7 @@ KINDS: list[tuple[str, str]] = [
     (r"cr[èe]ches?|nurseries", "kindergarten"),
     (r"[ée]coles?|schools?", "school"),
     (r"brasseries?", "restaurant"),
-    (r"pizzerias?", "pizza"),
+    (r"pizzerias?|pizza (?:places?|shops?|joints?|restaurants?)", "pizza"),  # EN parity: « a pizza place »
     (r"fleuristes?|florists?", "florist"),
     (r"laveries?|laundrettes?", "laundry"),
 ]
@@ -509,6 +509,15 @@ _EDIT_ASK = re.compile(
     r"insert|replace|edit|rewrite|translate)\b"
     r"|\b(?:CV|curriculum|signature|lettre\s+de\s+motivation|en-t[êe]te|pied\s+de\s+page|r[ée]sum[ée]|resume|"
     r"courrier|facture|devis|contrat|mail|e-mail|email|document|fichier|tableau|slide|diapo)\b",
+    re.I,
+)
+# the food or the trade itself, not a place to go (« recette de pizza », « histoire de la pizza », « calories dans
+# une pizza », « pizza recipe »): a known false trigger of find_places on a kind word (router veto, 02/12/2026)
+FOOD_TOPIC = re.compile(
+    r"\b(?:recettes?|recipes?|histoire|history|origines?|origins?|calories?|kcal|ingr[ée]dients?|ingredients?|"
+    r"p[âa]te\s+[àa]|dough|cuisson|cuire|bake|baking|fai(?:re|s)\s+(?:une|des|la|ma)\s+(?:pizza|p[âa]te)|"
+    r"(?:make|making)\s+(?:a\s+)?pizza|po[èe]mes?|poems?|sondages?|polls?|quiz|blagues?|jokes?|"
+    r"(?:est|is)(?:-elle|-il)?\s+(?:it\s+)?(?:italienne?|italian|bonne?|healthy|saine?)|nutrition\w*|r[ée]gime|diet)\b",
     re.I,
 )
 _WHERE_CUE = re.compile(

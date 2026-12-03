@@ -51,8 +51,10 @@ def test_catalogue_is_small_static_and_lists_only_available_modules():
         # 4 366 characters), 4 398 with the working days between two dates (work_calendar « until »), 4 560 (FR) /
         # 4 434 (EN) with the tap water (water_quality, 02/12/2026), 4 724 (FR) with the morning brief too (get_brief, 02/12/2026),
         # 4 913 (FR) with the office subject to research (research before writing, 02/12/2026), 5 074 (FR) / 4 972
-        # (EN) with Bird's own card (about_bird, 02/12/2026: +171 characters FR, about +50 tokens ESTIMATED)
-        assert len(t) < 5090
+        # (EN) with Bird's own card (about_bird, 02/12/2026: +171 characters FR, about +50 tokens ESTIMATED), 5 260 (FR) /
+        # 5 152 (EN) with Bird's drawings (draw_scene, 02/12/2026: +186 characters FR, about +50 tokens ESTIMATED)
+        # 5 303 (FR) with species and breeds on the entity card's line too (« cest quoi un maine coon », +43)
+        assert len(t) < 5320
         for m in catalog.MODULES:
             assert (f"- {m.name}(" in t) == m.available
     assert "data_analysis(" in catalog.text("fr", R.available_names(Config(workspace=Path("."), allow_python=True)))
@@ -70,8 +72,9 @@ def test_catalogue_fits_its_token_budget_with_the_real_tokenizer():
     # and 1 208 / 1 155 with the road routes (route_travel, 30/11/2026), 1 213 / 1 157 with the school holidays
     # (work_calendar « school », 30/11/2026), 1 296 / 1 237 with the identifier checks (check_identifier, 30/11/2026)
     # and the tap water (water_quality, 02/12/2026: +162 characters FR, about +50 tokens; ESTIMATED, the tokenizer was
-    # not cached where it was added: re-measure and tighten)
-    assert all(len(tok(catalog.text(lang))["input_ids"]) < 1380 for lang in ("fr", "en"))
+    # not cached where it was added: re-measure and tighten), and Bird's drawings (draw_scene, 02/12/2026: +186
+    # characters FR, about +50 tokens; ESTIMATED as well, the tokenizer is not installed in this environment)
+    assert all(len(tok(catalog.text(lang))["input_ids"]) < 1430 for lang in ("fr", "en"))
 
 
 def test_every_example_is_valid_and_grounded_in_its_own_words():

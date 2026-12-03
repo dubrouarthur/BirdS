@@ -1,0 +1,56 @@
+{
+  "_doc": "A kind of place asked with or without a centre (owner's report, 02/12/2026: « il me faut une pizza » gave « Pizza — village — Uvu Uda » and « PIZZA — cemetery — San Juan de Pastocalle »). Fake Nominatim answers (no network) and the cases scored by scripts/bench_places_centre.py; tests/test_places_centre.py replays them.",
+  "towns": {
+    "lyon": {"name": "Lyon", "lat": "45.7640", "lon": "4.8357", "type": "city", "category": "place", "importance": 0.75, "address": {"city": "Lyon", "country_code": "fr"}, "extratags": {"population": "522250"}},
+    "tour eiffel": {"name": "Tour Eiffel", "lat": "48.8584", "lon": "2.2945", "type": "attraction", "category": "tourism", "importance": 0.8, "address": {"road": "Avenue Anatole France", "city": "Paris", "country_code": "fr"}}
+  },
+  "world": {
+    "pizza": [
+      {"name": "Pizza", "lat": "6.7333", "lon": "7.5667", "type": "village", "category": "place", "importance": 0.25, "address": {"village": "Pizza", "county": "Uvu Uda", "country_code": "ng"}},
+      {"name": "PIZZA", "lat": "-0.7700", "lon": "-78.6300", "type": "cemetery", "category": "landuse", "importance": 0.1, "address": {"village": "San Juan de Pastocalle", "country_code": "ec"}}
+    ],
+    "pharmacy": [
+      {"name": "Pharmacy", "lat": "40.7000", "lon": "-74.0000", "type": "hamlet", "category": "place", "importance": 0.2, "address": {"state": "New York", "country_code": "us"}}
+    ],
+    "bakery": [
+      {"name": "Bakery", "lat": "51.5000", "lon": "-0.1000", "type": "street", "category": "highway", "importance": 0.1, "address": {"city": "London", "country_code": "gb"}}
+    ]
+  },
+  "around_lyon": {
+    "pizzeria": [
+      {"name": "Pizzeria Napoli", "lat": "45.7652", "lon": "4.8368", "type": "fast_food", "category": "amenity", "importance": 0.01, "address": {"road": "Rue Mercière", "city": "Lyon"}},
+      {"name": "Pizza Pino", "lat": "45.7628", "lon": "4.8341", "type": "restaurant", "category": "amenity", "importance": 0.01, "address": {"road": "Rue de la République", "city": "Lyon"}},
+      {"name": "Il Forno", "lat": "45.7690", "lon": "4.8395", "type": "restaurant", "category": "amenity", "importance": 0.01, "address": {"road": "Quai Saint-Antoine", "city": "Lyon"}},
+      {"name": "Pizza", "lat": "45.7661", "lon": "4.8302", "type": "cemetery", "category": "landuse", "importance": 0.01, "address": {"city": "Lyon"}},
+      {"name": "Pizzeria", "lat": "45.7700", "lon": "4.8420", "type": "hamlet", "category": "place", "importance": 0.01, "address": {"city": "Lyon"}}
+    ],
+    "pharmacy": [
+      {"name": "Pharmacie Bellecour", "lat": "45.7578", "lon": "4.8320", "type": "pharmacy", "category": "amenity", "importance": 0.01, "address": {"road": "Place Bellecour", "city": "Lyon"}},
+      {"name": "Pharmacie des Terreaux", "lat": "45.7675", "lon": "4.8340", "type": "pharmacy", "category": "amenity", "importance": 0.01, "address": {"road": "Place des Terreaux", "city": "Lyon"}},
+      {"name": "Pharmacie", "lat": "45.7660", "lon": "4.8350", "type": "bus_stop", "category": "highway", "importance": 0.01, "address": {"city": "Lyon"}}
+    ],
+    "bakery": [
+      {"name": "Boulangerie du Palais", "lat": "45.7630", "lon": "4.8290", "type": "bakery", "category": "shop", "importance": 0.01, "address": {"road": "Rue du Palais", "city": "Lyon"}},
+      {"name": "Le Fournil", "lat": "45.7660", "lon": "4.8380", "type": "bakery", "category": "shop", "importance": 0.01, "address": {"road": "Rue Grenette", "city": "Lyon"}}
+    ]
+  },
+  "cases": [
+    {"id": "pizza_no_centre_fr", "args": {"query": "pizza"}, "request": "il me faut une pizza", "lang": "fr", "expect": "ask"},
+    {"id": "pizzeria_no_centre_fr", "args": {"query": "pizzeria"}, "request": "je veux manger une pizza", "lang": "fr", "expect": "ask"},
+    {"id": "pizza_near_me_no_position", "args": {"query": "pizza", "near": "ma position"}, "request": "une pizzeria près de moi", "lang": "fr", "expect": "ask"},
+    {"id": "pharmacy_no_centre_fr", "args": {"query": "pharmacie"}, "request": "il me faut une pharmacie", "lang": "fr", "expect": "ask"},
+    {"id": "bakery_no_centre_fr", "args": {"query": "boulangerie"}, "request": "je cherche une boulangerie", "lang": "fr", "expect": "ask"},
+    {"id": "pizza_no_centre_en", "args": {"query": "pizza"}, "request": "I need a pizza", "lang": "en", "expect": "ask"},
+    {"id": "pharmacy_no_centre_en", "args": {"query": "pharmacy"}, "request": "I need a pharmacy", "lang": "en", "expect": "ask"},
+    {"id": "pizza_lyon", "args": {"query": "pizza", "near": "Lyon"}, "request": "pizza à Lyon", "lang": "fr", "expect": ["Pizzeria Napoli", "Pizza Pino", "Il Forno"], "centre": "Lyon"},
+    {"id": "pizza_lyon_en", "args": {"query": "pizza", "near": "Lyon"}, "request": "pizza in Lyon", "lang": "en", "expect": ["Pizzeria Napoli", "Pizza Pino", "Il Forno"], "centre": "Lyon"},
+    {"id": "pizza_position", "args": {"query": "pizza"}, "request": "Pizzerias autour de ma position", "lang": "fr", "home": {"lat": 45.76, "lon": 4.84}, "expect": ["Pizzeria Napoli", "Pizza Pino", "Il Forno"], "centre": "position"},
+    {"id": "pizza_near_me_position", "args": {"query": "pizza", "near": "ma position"}, "request": "une pizzeria près de moi", "lang": "fr", "home": {"lat": 45.76, "lon": 4.84}, "expect": ["Pizzeria Napoli", "Pizza Pino", "Il Forno"], "centre": "position"},
+    {"id": "pizza_saved_city", "args": {"query": "pizza"}, "request": "il me faut une pizza", "lang": "fr", "home": {"name": "Lyon"}, "expect": ["Pizzeria Napoli", "Pizza Pino", "Il Forno"], "centre": "Lyon"},
+    {"id": "pharmacy_lyon", "args": {"query": "pharmacie", "near": "Lyon"}, "request": "une pharmacie à Lyon", "lang": "fr", "expect": ["Pharmacie Bellecour", "Pharmacie des Terreaux"], "centre": "Lyon"},
+    {"id": "bakery_position_en", "args": {"query": "bakery"}, "request": "Bakeries near my location", "lang": "en", "home": {"lat": 45.76, "lon": 4.84}, "expect": ["Boulangerie du Palais", "Le Fournil"], "centre": "position"},
+    {"id": "pizzas_plural_no_centre_fr", "args": {"query": "une pizza"}, "request": "il me faut une pizza", "lang": "fr", "expect": "ask"},
+    {"id": "pizza_places_no_centre_en", "args": {"query": "pizza places"}, "request": "any pizza places?", "lang": "en", "expect": "ask"},
+    {"id": "tour_eiffel", "args": {"query": "tour Eiffel"}, "request": "où est la tour Eiffel ?", "lang": "fr", "expect": ["Tour Eiffel"]}
+  ]
+}

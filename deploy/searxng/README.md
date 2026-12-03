@@ -2,16 +2,18 @@
 
 Une instance SearXNG privée, réglée pour Bird et mesurée le 02/12/2026 (`docs/measures/search-2026-12-02.md`) :
 
-- **moteurs qui répondent depuis une IP de cloud** : Bing, Yahoo, Wikipédia, Wikidata, plus l'actualité (Bing News,
-  Wikinews) et les images libres (Openverse, Wikimedia Commons). DuckDuckGo (CAPTCHA jamais mis de côté), Mojeek et
-  Startpage (CAPTCHA à preuve de travail, 4 s perdues à chaque recherche), Qwant (403, et ses CGU interdisent le
-  scraping) et le scraper Brave (429) sont retirés ;
+- **moteurs qui répondent depuis une IP de cloud** : Bing, Yahoo, **Mwmbl** (index ouvert, API publique),
+  Wikipédia, plus l'actualité (Bing News, Yahoo News, Wikinews) et les images libres (Openverse, Wikimedia Commons).
+  Mesuré le 02/12/2026 au soir (`docs/measures/searxng-evolve-2026-12-02.md`) : avec l'**IPv6 en sortie**
+  (`ipv6EgressEnabled` sur le service Railway), 40 réponses bonnes sur 40 au banc. DuckDuckGo
+  (CAPTCHA jamais mis de côté), Mojeek et Startpage (CAPTCHA à preuve de travail ; les CGU de Startpage interdisent
+  tout accès automatisé), Qwant (403, et ses CGU interdisent le scraping) et le scraper Brave (429) sont retirés ;
 - le moteur officiel **`braveapi`** (API Brave sous licence) est présent mais **inactif** : Bird interroge déjà l'API
   Brave lui-même quand SearXNG est faible ; l'activer ici consommerait le crédit mensuel (environ 1 000 requêtes) en
   une semaine. Pour l'activer : `SEARXNG_BRAVEAPI=1` et `BRAVE_API_KEY` sur le service (`start.sh`) ;
 - **JSON seulement** : pas de page HTML, pas d'autocomplétion, pas de proxy d'images ;
 - `general.contact_url` est défini : sans lui, Wikipédia et Wikidata **ne se chargent pas** ;
-- délais courts : 2,5 s par requête, 2 s pour Bing, Yahoo et Bing News, aucune nouvelle tentative (le moteur
+- délais courts : 2,5 s par requête, 2 s pour Bing, Yahoo, Mwmbl, Bing News et Yahoo News, aucune nouvelle tentative (le moteur
   suivant vaut mieux que le même) ; Bird a son propre budget de 9 s pour toute la chaîne ;
 - **pas de limiteur ni de Valkey** : l'instance est fermée par la **porte** (`deploy/searxng-gate`, Caddy), seul
   domaine public, qui exige l'en-tête `X-Bird-Search-Key` et ne laisse passer que `GET /search?format=json`,
@@ -62,6 +64,8 @@ Détails : `docs/SEARCH.md`.
    | `SEARXNG_BASE_URL`  | l'URL publique de la porte                                                 |
    | `SEARXNG_BRAVEAPI`  | facultatif : `1` pour activer le moteur `braveapi` (avec `BRAVE_API_KEY`)  |
 
+   Dans les réglages réseau du service, activez **l'IPv6 en sortie** (`ipv6EgressEnabled`) : mesurée, elle sépare
+   un Yahoo « empoisonné » (11 réponses bonnes sur 40) d'un Yahoo utile (40 sur 40).
    Supprimez `SEARXNG_REDIS_URL` et `SEARXNG_VALKEY_URL` s'ils existent (`settings.yml` n'utilise pas Valkey), ainsi
    que `UWSGI_WORKERS`, `UWSGI_THREADS` et `INSTANCE_NAME` (restes de l'image uWSGI, ignorés par Granian).
 3. Service **searxng-gate** : même dépôt, Root Directory `deploy/searxng-gate`, Railway Config File
