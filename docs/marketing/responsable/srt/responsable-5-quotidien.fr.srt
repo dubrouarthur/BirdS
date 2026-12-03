@@ -1,0 +1,31 @@
+1
+00:00:00,200 --> 00:00:04,000
+Le travail du quotidien n’a pas besoin d’un géant.
+
+2
+00:00:04,000 --> 00:00:10,000
+Une demande, deux livrables. Rien de plus.
+
+3
+00:00:10,000 --> 00:00:14,000
+Votre journée, en une fiche.
+
+4
+00:00:14,000 --> 00:00:18,000
+Votre fichier, mis en graphique.
+
+5
+00:00:18,000 --> 00:00:22,000
+Le trajet, sur données ouvertes.
+
+6
+00:00:22,000 --> 00:00:26,000
+Une présentation, construite sous vos yeux.
+
+7
+00:00:26,100 --> 00:00:28,000
+Utile, sobrement.
+
+8
+00:00:28,500 --> 00:00:32,000
+Bird. L’IA responsable. Aligner le besoin avec les ressources.

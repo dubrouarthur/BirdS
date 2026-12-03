@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bird responsable</title>
+<!-- The campaign's compositor: render.js opens this page at the output size (?film=manifeste&fmt=16x9|4x5|9x16&lang=fr|en)
+     and calls window.seek(frame) for every frame. App shots show the real captures (capture.js) through a camera; the
+     motif (the two lines), the places, the scale, the horizon and the end card are drawn here in Bird's design system.
+     Nothing in the app frames is redrawn. Adapted from docs/marketing/global/film.html. -->
+<style>
+@font-face { font-family: "Jakarta"; src: url("../../../birds/web/static/type/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; }
+@font-face { font-family: "Jakarta"; src: url("../../../birds/web/static/type/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 200 800; unicode-range: U+0100-024F, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "DM Sans"; src: url("../../../birds/web/static/type/dm-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 100 1000; }
+@font-face { font-family: "DM Sans"; src: url("../../../birds/web/static/type/dm-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 100 1000; unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20CF; }
+:root {
+  --paper: #FAFAFC; --ink: #0D0D10; --cobalt: #1D4ED8; --obs: #0D0D10; --azure: #93C5FD; --band: #3B6FF5;
+  --muted: #5B5B66; --u: 1px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--obs); }
+body { font-family: "DM Sans", system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+#stage { position: absolute; inset: 0; overflow: hidden; }
+.layer { position: absolute; inset: 0; will-change: opacity, transform; }
+
+/* ------------------------------------------------------------------ app shots */
+.app { background: radial-gradient(120% 90% at 100% 0%, rgba(29,78,216,.075), rgba(29,78,216,0) 55%),
+                   radial-gradient(90% 70% at 0% 100%, rgba(147,197,253,.16), rgba(147,197,253,0) 60%), var(--paper); }
+.panel { position: absolute; overflow: hidden; background: #F9F9FB; border-radius: calc(22 * var(--u));
+  box-shadow: 0 calc(40 * var(--u)) calc(90 * var(--u)) calc(-30 * var(--u)) rgba(13,13,16,.30),
+              0 calc(6 * var(--u)) calc(18 * var(--u)) rgba(13,13,16,.06), 0 0 0 1px rgba(13,13,16,.07); }
+.panel img { position: absolute; left: 0; top: 0; width: 1440px; height: 900px; transform-origin: 0 0; }
+.ptr { position: absolute; left: 0; top: 0; width: 26px; height: 26px; transform-origin: 3px 2px; z-index: 2; }
+.ptr svg { position: absolute; inset: 0; filter: drop-shadow(0 1.5px 2.5px rgba(0,0,0,.3)); }
+.ptr .ring { position: absolute; left: -15px; top: -16px; width: 36px; height: 36px; border-radius: 50%; background: rgba(29,78,216,.28); opacity: 0; }
+.cap { position: absolute; }
+.eyebrow { font: 650 calc(20 * var(--u)) / 1.2 "DM Sans"; color: var(--cobalt); letter-spacing: .01em;
+  display: flex; align-items: center; gap: calc(10 * var(--u)); }
+.eyebrow .bar { width: calc(26 * var(--u)); height: calc(3 * var(--u)); border-radius: 3px; background: var(--cobalt); }
+.flag { display: inline-block; flex: none; width: calc(26 * var(--u)); height: calc(17 * var(--u)); border-radius: 3px; overflow: hidden;
+  background: linear-gradient(90deg, #2B50C8 0 33.3%, #fff 33.3% 66.6%, #E1373E 66.6%); box-shadow: 0 0 0 1px rgba(13,13,16,.18); }
+.title { font: 750 calc(56 * var(--u)) / 1.06 "Jakarta"; letter-spacing: -.025em; margin-top: calc(16 * var(--u)); text-wrap: balance; }
+.title em { font-style: normal; color: var(--cobalt); }
+.stop { margin-left: -.09em; }
+.w { display: inline-block; will-change: transform, opacity; white-space: nowrap; }
+.note { position: absolute; font: 500 calc(19 * var(--u)) / 1.35 "DM Sans"; color: var(--muted); display: flex; align-items: flex-start; gap: calc(9 * var(--u)); }
+.note::before { content: ""; flex: none; width: calc(9 * var(--u)); height: calc(9 * var(--u)); margin-top: calc(8 * var(--u)); border-radius: 50%; background: #9CA3AF; }
+/* the level gauge of film 2: five segments, no figure, the level the interface showed */
+.gauge { display: flex; align-items: center; gap: calc(7 * var(--u)); margin-top: calc(22 * var(--u)); }
+.gauge i { display: block; width: calc(34 * var(--u)); height: calc(10 * var(--u)); border-radius: 6px; background: #DADBE3; }
+.gauge i.on { background: var(--cobalt); }
+.gauge span { margin-left: calc(10 * var(--u)); font: 650 calc(21 * var(--u)) / 1 "DM Sans"; color: #2A2A33; white-space: nowrap; }
+
+/* ------------------------------------------------------------------ drawn shots */
+.dark { background: var(--obs); color: #fff; }
+.dark em { font-style: normal; color: var(--azure); }
+.glow { position: absolute; inset: -20%; background:
+  radial-gradient(40% 35% at 70% 30%, rgba(29,78,216,.40), rgba(29,78,216,0) 70%),
+  radial-gradient(35% 30% at 25% 75%, rgba(147,197,253,.14), rgba(147,197,253,0) 70%); }
+svg.shapes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.blk { position: absolute; left: 7%; right: 7%; text-align: center; }
+.k-line { font: 740 calc(68 * var(--u)) / 1.08 "Jakarta"; letter-spacing: -.03em; text-wrap: balance; }
+.k-line + .k-line { margin-top: calc(14 * var(--u)); }
+.k-sub { font: 450 calc(28 * var(--u)) / 1.4 "DM Sans"; color: rgba(255,255,255,.80); margin: calc(20 * var(--u)) auto 0; max-width: calc(980 * var(--u)); text-wrap: balance; }
+.k-eyebrow { font: 650 calc(22 * var(--u)) / 1.2 "DM Sans"; color: var(--azure); letter-spacing: .02em; }
+.pill { display: inline-flex; align-items: center; gap: calc(10 * var(--u)); padding: calc(9 * var(--u)) calc(18 * var(--u));
+  border-radius: 999px; border: 1.5px solid rgba(147,197,253,.55); background: rgba(147,197,253,.08);
+  font: 650 calc(22 * var(--u)) / 1 "DM Sans"; color: var(--azure); letter-spacing: .02em; margin-bottom: calc(22 * var(--u)); }
+.pill::before { content: ""; width: calc(9 * var(--u)); height: calc(9 * var(--u)); border-radius: 50%; background: var(--azure); box-shadow: 0 0 calc(10 * var(--u)) var(--azure); }
+.lbl { position: absolute; font: 600 calc(21 * var(--u)) / 1.2 "DM Sans"; white-space: nowrap; }
+.lbl.demand { color: var(--azure); }
+.lbl.res { color: #A9BFFF; }
+.lbl.big { color: rgba(255,255,255,.62); transform: translate(-50%, 0); }
+.lbl.bird { color: var(--azure); font-weight: 700; transform: translate(-50%, 0); }
+.node { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: calc(10 * var(--u)); }
+.node .disc { width: calc(84 * var(--u)); height: calc(84 * var(--u)); border-radius: 50%; display: grid; place-items: center;
+  background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1.5px rgba(147,197,253,.45); }
+.node svg { width: calc(40 * var(--u)); height: calc(40 * var(--u)); color: var(--azure); }
+.node span { font: 600 calc(21 * var(--u)) / 1 "DM Sans"; color: rgba(255,255,255,.86); white-space: nowrap; }
+.k-made { display: inline-flex; align-items: center; gap: calc(10 * var(--u)); margin-top: calc(22 * var(--u)); font: 600 calc(21 * var(--u)) / 1 "DM Sans"; color: rgba(255,255,255,.78); }
+.k-made i { display: inline-block; width: calc(26 * var(--u)); height: calc(17 * var(--u)); border-radius: 3px; overflow: hidden;
+  background: linear-gradient(90deg, #2B50C8 0 33.3%, #fff 33.3% 66.6%, #E1373E 66.6%); box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+
+/* end card */
+.card { display: flex; align-items: center; justify-content: center; text-align: center; }
+.card .inner { position: relative; width: 86%; }
+.mark { display: inline-block; color: #fff; }
+.mark svg { display: block; width: 100%; height: auto; overflow: visible; }
+.k-end { font: 760 calc(84 * var(--u)) / 1.04 "Jakarta"; letter-spacing: -.035em; margin-top: calc(30 * var(--u)); text-wrap: balance; }
+.k-url { font: 700 calc(36 * var(--u)) / 1 "Jakarta"; letter-spacing: -.01em; color: #fff; margin-top: calc(40 * var(--u)); }
+.k-url span { color: var(--azure); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="edit.js"></script>
+<script>
+(() => {
+  const FORMATS = {
+    "16x9": { W: 1920, H: 1080, u: 1,
+      panel: { x: 640, y: 92, w: 1200, h: 896 }, cap: { x: 96, y: 0, w: 488, vcenter: true },
+      note: { x: 96, y: 1006, w: 1700 }, minW: 640,
+      g: { x0: 0.07, x1: 0.93, y0: 0.10, y1: 0.55, ty: 0.765 } },
+    "4x5": { W: 1080, H: 1350, u: 1.12,
+      panel: { x: 48, y: 330, w: 984, h: 870 }, cap: { x: 60, y: 84, w: 960 },
+      note: { x: 60, y: 1232, w: 960 }, minW: 520,
+      g: { x0: 0.07, x1: 0.93, y0: 0.12, y1: 0.50, ty: 0.70 } },
+    "9x16": { W: 1080, H: 1920, u: 1.3,
+      panel: { x: 40, y: 520, w: 1000, h: 1020 }, cap: { x: 56, y: 190, w: 968 },
+      note: { x: 56, y: 1560, w: 968 }, minW: 520,
+      g: { x0: 0.06, x1: 0.94, y0: 0.14, y1: 0.47, ty: 0.65 } },
+  };
+  const q = new URLSearchParams(location.search);
+  const FMT = q.get("fmt") || "16x9";
+  const LANG = q.get("lang") === "en" ? "en" : "fr";
+  const FILM = window.EDIT.FILMS[q.get("film") || "manifeste"];
+  const F = FORMATS[FMT];
+  const G = F.g;
+  const FPS = 30;
+  const stage = document.getElementById("stage");
+  document.documentElement.lang = LANG;
+  document.documentElement.style.setProperty("--u", F.u + "px");
+  stage.style.width = F.W + "px";
+  stage.style.height = F.H + "px";
+  const NOTE0 = LANG === "en" ? "Real interface · demo scenario" : "Interface réelle · scénario de démonstration";
+  const MADE = LANG === "en" ? "Designed in France" : "Conçu en France";
+
+  // Bird's mark: the paths of site/assets/mark.svg (the body and the two wings), never another logo
+  const LOGO = '<svg viewBox="0 0 64 56" aria-hidden="true"><g fill="currentColor">' +
+    '<path class="lb" d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/>' +
+    '<path class="lw1" d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/>' +
+    '<path class="lw2" d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>';
+  const S = (d) => `<svg viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${d}</g></svg>`;
+  const ICON = {
+    sun: S('<circle cx="24" cy="24" r="7"/><path d="M24 7v4M24 37v4M7 24h4M37 24h4M12 12l2.8 2.8M33.2 33.2L36 36M12 36l2.8-2.8M33.2 14.8L36 12"/>'),
+    hydro: S('<path d="M8 10h32"/><path d="M12 10l-4 30h32l-4-30"/><path d="M19 10v30M29 10v30"/><path d="M15 22h18M14 32h20"/>'),
+    wind: S('<circle cx="24" cy="18" r="2.4"/><path d="M24 15.6V4.5M26.1 19.2l9.6 5.6M21.9 19.2l-9.6 5.6"/><path d="M24 20.4V43M17 43h14"/>'),
+    laptop: S('<rect x="10" y="11" width="28" height="19" rx="2.5"/><path d="M5 37h38l-3-5H8z"/>'),
+    server: S('<rect x="10" y="7" width="28" height="34" rx="3.5"/><path d="M10 18.5h28M10 29.5h28"/><path d="M23 12.8h9M23 23.8h9M23 35h9"/>'),
+  };
+
+  // ---------------------------------------------------------------- helpers
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const easeOut = (x) => 1 - Math.pow(1 - clamp(x), 3);
+  const easeInOut = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+  const easeExpo = (x) => { x = clamp(x); return x === 1 ? 1 : 1 - Math.pow(2, -10 * x); };
+  const easeBack = (x) => { x = clamp(x); const c = 1.9; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+  const lerp = (a, b, p) => a + (b - a) * p;
+  // the words: a string, {fr, en}, or per format {all, "9x16"}
+  const tx = (v) => (v == null ? "" : typeof v === "string" ? v : v[LANG] !== undefined ? tx(v[LANG]) : tx(v[FMT] ?? v.all));
+  // each word in its own span (for the rise-in), <em> kept, <br> kept as a line break
+  const words = (html) =>
+    tx(html).split("<br>").map((line) => line.split(/(<em>.*?<\/em>)/).map((seg) => {
+      const em = seg.startsWith("<em>");
+      const txt = em ? seg.slice(4, -5) : seg;
+      const stop = (w) => w.replace(/([^.,\s])([.,])$/, '$1<span class="stop">$2</span>');
+      return txt.split(/( +)/).map((w) => (!w.trim() ? w : `<span class="w">${em ? `<em>${stop(w)}</em>` : stop(w)}</span>`)).join("");
+    }).join("")).join("<br>");
+  function fit(r, aspect, minW, band) {
+    let [x, y, w, h] = r;
+    const cx = x + w / 2, cy = y + h / 2;
+    if (w / h > aspect) h = w / aspect; else w = h * aspect;
+    if (w < minW) { w = minW; h = w / aspect; }
+    if (band && h > band[1] - band[0]) { h = band[1] - band[0]; w = h * aspect; }
+    x = cx - w / 2; y = cy - h / 2;
+    x = w <= 1440 ? clamp(x, 0, 1440 - w) : (1440 - w) / 2;
+    if (band) y = clamp(y, band[0], band[1] - h);
+    else y = h <= 900 ? clamp(y, 0, 900 - h) : (900 - h) / 2;
+    return [x, y, w, h];
+  }
+  function camAt(keys, t, aspect, minW, band) {
+    const ks = keys.map((k) => ({ ...k, f: fit(k.r, aspect, Math.max(minW, k.minW || 0), k.band ? band : null) }));
+    let cur = ks[0].f;
+    for (let i = 1; i < ks.length; i++) {
+      const k = ks[i], d = k.d ?? 0.9;
+      if (t <= k.t - d) break;
+      const p = easeInOut((t - (k.t - d)) / d);
+      cur = cur.map((v, j) => lerp(v, k.f[j], p));
+    }
+    return cur;
+  }
+  function capTime(map, t) {
+    if (t <= map[0][0]) return map[0][1];
+    for (let i = 1; i < map.length; i++) {
+      if (t <= map[i][0]) {
+        const [t0, c0] = map[i - 1], [t1, c1] = map[i];
+        return lerp(c0, c1, (t - t0) / (t1 - t0));
+      }
+    }
+    return map[map.length - 1][1] + (t - map[map.length - 1][0]);
+  }
+  function animWords(ws, t, t0 = 0.12, step = 0.045, rise = 26) {
+    ws.forEach((w, i) => {
+      const p = easeExpo((t - t0 - i * step) / 0.55);
+      w.style.opacity = p;
+      w.style.transform = `translateY(${(1 - p) * rise * F.u}px)`;
+    });
+  }
+  // in at `a`, out at `b` (opacity + a small rise)
+  function inOut(el, t, a, b, rise = 22, dIn = 0.6, dOut = 0.35, base = "") {
+    const pi = a <= 0 ? 1 : easeExpo((t - a) / dIn);
+    const po = b == null ? 0 : easeInOut((t - b) / dOut);
+    el.style.opacity = pi * (1 - po);
+    el.style.transform = `${base} translateY(${((1 - pi) * rise - po * rise * 0.6) * F.u}px)`;
+  }
+  const svgEl = (tag, attrs) => {
+    const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+    return e;
+  };
+  const drift = (L, t) => { L.glow.style.transform = `translate(${Math.sin(t * 0.6) * 80 * F.u}px, ${Math.cos(t * 0.5) * 50 * F.u}px) scale(${1 + 0.08 * Math.sin(t * 0.9)})`; };
+  const darkLayer = (inner) => {
+    const el = document.createElement("div");
+    el.className = "layer dark";
+    el.innerHTML = `<div class="glow"></div>${inner}`;
+    stage.appendChild(el);
+    return el;
+  };
+  const centerBlock = (el, cy) => { el.style.top = cy - el.offsetHeight / 2 + "px"; };
+
+  // ---------------------------------------------------------------- app shots
+  function buildApp(shot) {
+    const el = document.createElement("div");
+    el.className = "layer app";
+    const p = F.panel;
+    const cap = document.createElement("div");
+    cap.className = "cap";
+    cap.style.left = F.cap.x + "px";
+    cap.style.width = F.cap.w + "px";
+    const mark = shot.flag ? '<i class="flag"></i>' : '<span class="bar"></span>';
+    const g = shot.gauge ? `<div class="gauge">${[1, 2, 3, 4, 5].map(() => "<i></i>").join("")}<span>${tx(shot.gauge.label)}</span></div>` : "";
+    cap.innerHTML = `<p class="eyebrow">${mark}<span>${tx(shot.eyebrow)}</span></p><h2 class="title">${words(shot.title)}</h2>${g}`;
+    el.appendChild(cap);
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    Object.assign(panel.style, { left: p.x + "px", top: p.y + "px", width: p.w + "px", height: p.h + "px" });
+    const img = document.createElement("img");
+    img.decoding = "sync";
+    panel.appendChild(img);
+    const ptr = document.createElement("div");
+    ptr.className = "ptr";
+    ptr.innerHTML = '<span class="ring"></span><svg viewBox="0 0 26 26"><path d="M3 2.5v19.2l5.1-4.9 3.3 7.4 3.4-1.5-3.3-7.3 7.1-.3z" ' +
+      'fill="#0D0D10" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+    panel.appendChild(ptr);
+    el.appendChild(panel);
+    const note = document.createElement("p");
+    note.className = "note";
+    note.style.left = F.note.x + "px";
+    note.style.top = F.note.y + "px";
+    note.style.maxWidth = F.note.w + "px";
+    note.innerHTML = `<span>${NOTE0}${shot.note ? " · " + tx(shot.note) : ""}</span>`;
+    el.appendChild(note);
+    stage.appendChild(el);
+    if (F.cap.vcenter) cap.style.top = p.y + p.h / 2 - cap.offsetHeight / 2 + "px";
+    else cap.style.top = F.cap.y + "px";
+    return { el, img, panel, cap, ptr, ring: ptr.querySelector(".ring"), ws: [...cap.querySelectorAll(".w")], eb: cap.querySelector(".eyebrow"),
+      segs: [...cap.querySelectorAll(".gauge i")], glabel: cap.querySelector(".gauge span") };
+  }
+  async function renderApp(s, L, t) {
+    const meta = window.META[s.scene];
+    if (!meta) return;
+    const ct = capTime(s.map, t);
+    const fi = clamp(Math.round(ct * FPS) + 1, 1, meta.frames);
+    const src = `${window.WORK}/cap-${LANG}/${s.scene}/${String(fi).padStart(5, "0")}.jpg`;
+    if (L.img.dataset.src !== src) {
+      L.img.dataset.src = src;
+      L.img.src = src;
+      await L.img.decode().catch(() => {});
+    }
+    const p = F.panel;
+    const keys = (s.cam && (s.cam[FMT] || s.cam.all)) || [{ t: 0, r: [0, 0, 1440, 900] }];
+    const band = (meta.marks.band && meta.marks.band.rect) || [57, 770];
+    let [cx, cy, cw, ch] = camAt(keys, t, p.w / p.h, F.minW, band);
+    // a slow continuous push (3.5 % over the shot): the shot never freezes, even when the app holds still
+    const z = 1 - 0.035 * clamp(t / (s.end - s.start));
+    cx += (cw * (1 - z)) / 2; cy += (ch * (1 - z)) / 2.4; cw *= z; ch *= z;
+    const sc = p.w / cw;
+    window.MAXZOOM = Math.max(window.MAXZOOM || 0, sc / 2); // output px per capture px (capture at 2x): must stay <= 1
+    L.img.style.transform = `scale(${sc}) translate(${-cx}px, ${-cy}px)`;
+    const c = meta.cursor && meta.cursor[fi - 1];
+    if (c && !s.noPointer) {
+      const k = Math.min(1.45, Math.max(1, sc));
+      L.ptr.style.display = "";
+      L.ptr.style.transform = `translate(${(c[0] - cx) * sc - 3 * k}px, ${(c[1] - cy) * sc - 2 * k}px) scale(${k})`;
+      const since = Math.min(...(meta.clicks || []).map((f) => (fi >= f ? fi - f : 1e9)));
+      const r = since < 14 ? since / 14 : 1;
+      L.ring.style.opacity = since < 14 ? (1 - r) * 0.9 : 0;
+      L.ring.style.transform = `scale(${0.3 + r * 1.1})`;
+    } else L.ptr.style.display = "none";
+    // the caption: in on the cut, or already there when the shot keeps the previous one (capStatic)
+    const tc = s.capStatic ? t + 10 : t;
+    const e = easeExpo((tc - 0.05) / 0.45);
+    L.eb.style.opacity = e;
+    L.eb.style.transform = `translateY(${(1 - e) * 14 * F.u}px)`;
+    animWords(L.ws, tc, 0.08, 0.04);
+    if (s.gauge) {
+      L.segs.forEach((g, i) => g.classList.toggle("on", i < s.gauge.n && t > 0.45 + i * 0.12));
+      const gp = easeExpo((t - 0.4) / 0.5);
+      L.glabel.style.opacity = gp;
+    }
+    if (s.enter) {
+      // with revealFrom, the window rises while the drawn shot's dot opens onto this one (before its cut)
+      const te = t + (s.revealFrom != null ? s.start - s.revealFrom : 0);
+      const k = easeExpo(te / 0.9);
+      L.panel.style.transform = `translateY(${(1 - k) * 70 * F.u}px) scale(${0.95 + 0.05 * k})`;
+      L.panel.style.opacity = clamp(te / 0.25);
+    }
+  }
+
+  // ---------------------------------------------------------------- the motif: the demand and the resources
+  // y of the demand line at x (0..1), in the graph box (0 top, 1 bottom); the resources band sits at BAND
+  const BAND = 0.40;
+  const SHAPES = {
+    rise: (x) => 0.93 - 0.5 * Math.pow(x, 1.7),
+    over: (x) => 0.97 - 1.1 * Math.pow(x, 2.1),
+    settle: (x) => 0.52 + 0.43 * Math.exp(-3.4 * x),
+    align: (x) => 0.475 + 0.06 * Math.exp(-7 * x),
+  };
+  const GX = (x) => F.W * lerp(G.x0, G.x1, x);
+  const GY = (y) => F.H * lerp(G.y0, G.y1, y);
+  function shapeAt(keys, t) {
+    return (x) => {
+      let y = SHAPES[keys[0].shape](x);
+      for (let i = 1; i < keys.length; i++) {
+        const k = keys[i], d = k.d ?? 1;
+        if (t <= k.t - d) break;
+        y = lerp(y, SHAPES[k.shape](x), easeInOut((t - (k.t - d)) / d));
+      }
+      return y;
+    };
+  }
+  function buildMotif(shot) {
+    const lines = (b) => b.lines.map((l) => `<p class="k-line">${words(l.html)}</p>`).join("");
+    const el = darkLayer(`<svg class="shapes" viewBox="0 0 ${F.W} ${F.H}">
+        <path class="band-glow" fill="none" stroke="#1D4ED8" stroke-linecap="round" opacity=".55"/>
+        <path class="band" fill="none" stroke="#2F5FE8" stroke-linecap="round"/>
+        <path class="band-hi" fill="none" stroke="#7FA2FF" stroke-linecap="round" opacity=".7"/>
+        <path class="dem-glow" fill="none" stroke="#93C5FD" stroke-linecap="round" stroke-linejoin="round" opacity=".35"/>
+        <path class="dem" fill="none" stroke="#BFDBFE" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle class="ring" fill="none" stroke="#93C5FD" stroke-width="2"/>
+        <circle class="head" fill="#EFF6FF"/>
+      </svg>
+      ${shot.labels ? `<p class="lbl demand">${LANG === "en" ? "the demand" : "la demande"}</p><p class="lbl res">${LANG === "en" ? "the resources" : "les ressources"}</p>` : ""}
+      ${shot.beats.map((b) => `<div class="blk">${lines(b)}</div>`).join("")}`);
+    const $ = (s) => el.querySelector(s);
+    const L = { el, glow: $(".glow"), band: $(".band"), bandGlow: $(".band-glow"), bandHi: $(".band-hi"), dem: $(".dem"), demGlow: $(".dem-glow"),
+      ring: $(".ring"), head: $(".head"), lblD: $(".lbl.demand"), lblR: $(".lbl.res"), blocks: [...el.querySelectorAll(".blk")] };
+    L.bandGlow.style.filter = `blur(${14 * F.u}px)`;
+    L.demGlow.style.filter = `blur(${9 * F.u}px)`;
+    L.blocks.forEach((b) => centerBlock(b, F.H * G.ty));
+    return L;
+  }
+  function renderMotif(s, L, t) {
+    drift(L, t);
+    const coll = s.collapse != null ? easeInOut((t - s.collapse) / 0.55) : 0;
+    const place = (x, y) => [lerp(GX(x), F.W / 2, coll), lerp(GY(y), F.H / 2, coll)];
+    // the demand: revealed from the left, then whole; its shape eased from key to key
+    const y = shapeAt(s.keys, t);
+    const [r0, r1] = s.reveal || [1, 1];
+    const rev = s.reveal ? lerp(r0, 1, easeInOut(t / (s.reveal[1] > 1 ? s.reveal[1] : 0.001))) : 1;
+    const N = 96;
+    let d = "";
+    let hx = 0, hy = 0;
+    for (let i = 0; i <= N; i++) {
+      const x = (i / N) * rev;
+      const [px, py] = place(x, y(x));
+      d += (i ? "L" : "M") + px.toFixed(1) + " " + py.toFixed(1);
+      hx = px; hy = py;
+    }
+    // the alignment: a flash along both lines and a ring off the head, on the click
+    const ck = s.click != null ? clamp((t - s.click) / 0.9) : 1;
+    const flash = s.click != null && t >= s.click ? (1 - ck) : 0;
+    const wD = (4.6 + 3 * flash) * F.u;
+    for (const [p, w] of [[L.dem, wD], [L.demGlow, wD * 3.2]]) { p.setAttribute("d", d); p.setAttribute("stroke-width", w); }
+    L.head.setAttribute("cx", hx); L.head.setAttribute("cy", hy);
+    L.head.setAttribute("r", (8 + 4 * flash) * F.u * (1 - 0.3 * coll));
+    L.head.style.filter = `drop-shadow(0 0 ${12 * F.u}px #93C5FD)`;
+    L.ring.setAttribute("cx", hx); L.ring.setAttribute("cy", hy);
+    L.ring.setAttribute("r", (10 + ck * 70) * F.u);
+    L.ring.style.opacity = flash * 0.8;
+    // the resources: a calm band, drawn in from the left
+    const bp = s.band == null || s.band < 0 ? 1 : easeInOut((t - s.band) / 1.3);
+    const [bx0, by] = place(0, BAND), [bx1] = place(Math.max(0.0001, bp), BAND);
+    const bd = `M${bx0.toFixed(1)} ${by.toFixed(1)}L${bx1.toFixed(1)} ${by.toFixed(1)}`;
+    const bw = (14 + 4 * flash) * F.u * (1 - 0.5 * coll);
+    L.band.setAttribute("d", bd); L.band.setAttribute("stroke-width", bw);
+    L.bandGlow.setAttribute("d", bd); L.bandGlow.setAttribute("stroke-width", bw * 2.6);
+    L.bandHi.setAttribute("d", bd); L.bandHi.setAttribute("stroke-width", bw * 0.22);
+    L.bandHi.setAttribute("transform", `translate(0 ${-bw * 0.22})`);
+    const bandOn = bp > 0.001 && (s.band == null || s.band < 0 || t >= s.band);
+    for (const p of [L.band, L.bandGlow, L.bandHi]) p.style.opacity = bandOn ? (p === L.bandGlow ? 0.55 + 0.4 * flash : p === L.bandHi ? 0.7 : 1) : 0;
+    // the two labels: the demand at its head, the resources at the band's right end
+    if (L.lblD) {
+      const lo = 1 - coll;
+      L.lblD.style.opacity = clamp(rev > 0.3 ? 1 : 0) * lo;
+      // the demand's label on the far side from the band (under its head when it runs under the resources), the
+      // resources' label above the band: they never cross
+      const below = hy > GY(BAND) - 10 * F.u;
+      const dx = Math.min(hx - L.lblD.offsetWidth * 0.5, F.W - L.lblD.offsetWidth - 30 * F.u);
+      // never above the frame: near the top edge, the label goes left of the head instead
+      const ly = hy + (below ? 22 : -52) * F.u;
+      const top = ly < 24 * F.u;
+      L.lblD.style.transform = top
+        ? `translate(${hx - L.lblD.offsetWidth - 26 * F.u}px, ${Math.max(14 * F.u, hy - 12 * F.u)}px)`
+        : `translate(${dx}px, ${ly}px)`;
+      L.lblR.style.opacity = (bandOn ? clamp((bp - 0.6) / 0.4) : 0) * lo;
+      L.lblR.style.transform = `translate(${bx1 - L.lblR.offsetWidth}px, ${by - 50 * F.u}px)`;
+    }
+    // the words: one block a bar
+    s.beats.forEach((b, i) => {
+      const blk = L.blocks[i];
+      inOut(blk, t, b.instant ? 0 : b.at, b.out ?? null, 20);
+      const ps = [...blk.querySelectorAll(".k-line")];
+      ps.forEach((p, j) => {
+        const la = b.lines[j].at ?? b.at;
+        animWords([...p.querySelectorAll(".w")], b.instant && j === 0 ? t + 10 : t, la, 0.06, 30);
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- the places: a dot linked to five places
+  function buildPlaces(shot) {
+    const el = darkLayer(`<svg class="shapes" viewBox="0 0 ${F.W} ${F.H}"><g class="links"></g>
+        <circle class="halo" fill="none" stroke="#93C5FD" stroke-width="1.5"/><circle class="dot" fill="#BFDBFE"/></svg>
+      ${window.EDIT.PLACES.map(([i, l]) => `<div class="node"><div class="disc">${ICON[i]}</div><span>${tx(l)}</span></div>`).join("")}
+      <div class="blk"><p class="k-line">${words(shot.text)}</p>${shot.sub ? `<p class="k-sub">${tx(shot.sub)}</p>` : ""}<p class="k-made"><i></i>${MADE}</p></div>`);
+    const $ = (s) => el.querySelector(s);
+    const L = { el, glow: $(".glow"), dot: $(".dot"), halo: $(".halo"), links: $(".links"), nodes: [...el.querySelectorAll(".node")], blk: $(".blk"),
+      sub: $(".k-sub"), made: $(".k-made") };
+    L.dot.style.filter = `drop-shadow(0 0 ${14 * F.u}px #93C5FD)`;
+    L.lines = L.nodes.map(() => {
+      const ln = svgEl("line", { stroke: "#93C5FD", "stroke-width": 2, "stroke-linecap": "round", "stroke-dasharray": `${7 * F.u} ${9 * F.u}` });
+      L.links.appendChild(ln);
+      return ln;
+    });
+    centerBlock(L.blk, F.H * G.ty);
+    return L;
+  }
+  function renderPlaces(s, L, t) {
+    drift(L, t);
+    const dur = s.end - s.start;
+    const cy0 = F.H * lerp(G.y0, G.y1, 0.5);
+    const out = s.toApp ? easeInOut((t - (dur - 1.0)) / 0.4) : 0;
+    const toMid = s.toApp ? easeInOut((t - (dur - 0.9)) / 0.5) : 0;
+    const dx = F.W / 2, dy = lerp(cy0, F.H / 2, toMid);
+    const beat = (t % 0.5) / 0.5;
+    const r = 15 * F.u * (1 + 0.12 * Math.sin(t * Math.PI * 2)) * easeBack(t / 0.5);
+    L.dot.setAttribute("cx", dx); L.dot.setAttribute("cy", dy); L.dot.setAttribute("r", Math.max(0, r));
+    L.halo.setAttribute("cx", dx); L.halo.setAttribute("cy", dy);
+    L.halo.setAttribute("r", r + beat * 50 * F.u);
+    L.halo.style.opacity = (1 - beat) * 0.45;
+    const orbitX = (G.x1 - G.x0) * F.W * (FMT === "16x9" ? 0.36 : 0.40);
+    const orbitY = (G.y1 - G.y0) * F.H * 0.42;
+    window.EDIT.PLACES.forEach((_, i) => {
+      const a = -Math.PI / 2 + (i - 2) * (Math.PI / 3.1);
+      const nx = dx + Math.cos(a) * orbitX;
+      const ny = cy0 + Math.sin(a) * orbitY + orbitY * 0.35 + Math.sin(t * 2.2 + i * 1.3) * 5 * F.u;
+      const at = s.pops[i];
+      const p = easeBack((t - at) / 0.45);
+      const n = L.nodes[i];
+      n.style.flexDirection = ny < cy0 - 20 ? "column-reverse" : "column";
+      const half = (n.offsetHeight - 84 * F.u) / 2;
+      n.style.left = nx + "px";
+      n.style.top = ny + (ny < cy0 - 20 ? -half : half) + "px";
+      n.style.opacity = clamp((t - at) / 0.2) * (1 - out);
+      n.style.transform = `translate(-50%, -50%) scale(${t < at ? 0.6 : 0.6 + 0.4 * p})`;
+      const lp = easeOut((t - (at - 0.25)) / 0.35);
+      const ln = L.lines[i];
+      const dist = Math.hypot(nx - dx, ny - dy);
+      const reach = Math.max(0, (dist - 42 * F.u - 8) / dist);
+      ln.setAttribute("x1", dx); ln.setAttribute("y1", dy);
+      ln.setAttribute("x2", lerp(dx, nx, lp * reach)); ln.setAttribute("y2", lerp(dy, ny, lp * reach));
+      ln.style.opacity = (t < at - 0.25 ? 0 : 0.6) * (1 - out);
+      ln.style.strokeDashoffset = -t * 34 * F.u;
+    });
+    inOut(L.blk, t, 0.15, s.toApp ? dur - 0.95 : null, 18);
+    animWords([...L.blk.querySelectorAll(".w")], t, 0.25, 0.06, 30);
+    if (L.sub) inOut(L.sub, t, 1.4, null, 14);
+    inOut(L.made, t, s.sub ? 2.2 : 1.6, null, 12);
+  }
+
+  // ---------------------------------------------------------------- the scale: a very large circle and a small dot
+  function buildScale(shot) {
+    const el = darkLayer(`<svg class="shapes" viewBox="0 0 ${F.W} ${F.H}">
+        <defs><radialGradient id="bigfill" cx="60%" cy="45%" r="60%"><stop offset="0" stop-color="#1D4ED8" stop-opacity=".30"/><stop offset="1" stop-color="#1D4ED8" stop-opacity=".05"/></radialGradient></defs>
+        <circle class="echo" fill="none" stroke="#93C5FD" stroke-width="1.5"/>
+        <circle class="big" fill="url(#bigfill)" stroke="#93C5FD" stroke-opacity=".5" stroke-width="2"/>
+        <circle class="halo" fill="none" stroke="#93C5FD" stroke-width="1.5"/><circle class="dot" fill="#BFDBFE"/></svg>
+      <p class="lbl big">${LANG === "en" ? "a very large model" : "un très grand modèle"}</p><p class="lbl bird">Bird</p>
+      <div class="blk"><p class="k-line">${words(shot.text)}</p></div>`);
+    const $ = (s) => el.querySelector(s);
+    const L = { el, glow: $(".glow"), big: $(".big"), echo: $(".echo"), dot: $(".dot"), halo: $(".halo"), lblBig: $(".lbl.big"), lblBird: $(".lbl.bird"), blk: $(".blk") };
+    L.dot.style.filter = `drop-shadow(0 0 ${14 * F.u}px #93C5FD)`;
+    centerBlock(L.blk, F.H * G.ty);
+    return L;
+  }
+  function renderScale(s, L, t) {
+    drift(L, t);
+    const dur = s.end - s.start;
+    const gh = (G.y1 - G.y0) * F.H;
+    const cy = F.H * lerp(G.y0, G.y1, 0.5);
+    // the giant: wider than the frame, its centre off to the left; only its arc shows
+    const R = Math.max(F.W, gh) * 0.62 * (1 + 0.015 * Math.sin((t / 2) * Math.PI * 2));
+    const bx = F.W * 0.5 - R * 0.62 - 0.04 * F.W;
+    L.big.setAttribute("cx", bx); L.big.setAttribute("cy", cy); L.big.setAttribute("r", R);
+    const eph = (t % 2) / 2;
+    L.echo.setAttribute("cx", bx); L.echo.setAttribute("cy", cy); L.echo.setAttribute("r", R * (1 + 0.06 * easeOut(eph)));
+    L.echo.style.opacity = (1 - eph) * 0.4;
+    const out = s.toApp ? easeInOut((t - (dur - 1.0)) / 0.4) : 0;
+    L.big.style.opacity = L.echo.style.opacity * 0 + (1 - out);
+    const toMid = s.toApp ? easeInOut((t - (dur - 0.9)) / 0.5) : 0;
+    const dx0 = F.W * 0.78, dx = lerp(dx0, F.W / 2, toMid), dy = lerp(cy, F.H / 2, toMid);
+    const r = 13 * F.u * (1 + 0.12 * Math.sin(t * Math.PI * 2));
+    L.dot.setAttribute("cx", dx); L.dot.setAttribute("cy", dy); L.dot.setAttribute("r", r);
+    const beat = (t % 0.5) / 0.5;
+    L.halo.setAttribute("cx", dx); L.halo.setAttribute("cy", dy); L.halo.setAttribute("r", r + beat * 46 * F.u);
+    L.halo.style.opacity = (1 - beat) * 0.45;
+    L.lblBig.style.left = Math.max(bx + R * 0.55, F.W * 0.28) + "px";
+    L.lblBig.style.top = cy - 13 * F.u + "px";
+    L.lblBig.style.opacity = 1 - out;
+    L.lblBird.style.left = dx0 + "px";
+    L.lblBird.style.top = cy + r + 22 * F.u + "px";
+    L.lblBird.style.opacity = 1 - out;
+    // the line, whole from the first frame (the post's thumbnail)
+    inOut(L.blk, t, 0, s.toApp ? dur - 0.95 : null, 18);
+    animWords([...L.blk.querySelectorAll(".w")], t + 10);
+  }
+
+  // ---------------------------------------------------------------- the horizon: our ambition, in time
+  function buildHorizon(shot) {
+    const tb = (x) => `<g class="tb" data-x="${x}"><path class="mast" fill="none" stroke="#93C5FD" stroke-width="${3 * F.u}" stroke-linecap="round"/>
+      <g class="blades"><path fill="none" stroke="#93C5FD" stroke-width="${3 * F.u}" stroke-linecap="round"/></g><circle class="hub" fill="#93C5FD"/></g>`;
+    const el = darkLayer(`<svg class="shapes" viewBox="0 0 ${F.W} ${F.H}">
+        <defs><radialGradient id="sky" cx="50%" cy="100%" r="80%"><stop offset="0" stop-color="#93C5FD" stop-opacity=".55"/><stop offset=".45" stop-color="#1D4ED8" stop-opacity=".25"/><stop offset="1" stop-color="#1D4ED8" stop-opacity="0"/></radialGradient>
+        <clipPath id="above"><rect class="above" x="0" y="0" width="${F.W}"/></clipPath></defs>
+        <ellipse class="sky" fill="url(#sky)"/>
+        <g clip-path="url(#above)"><g class="sun"><circle class="disc" fill="none" stroke="#BFDBFE" stroke-width="${3 * F.u}"/><g class="rays" stroke="#93C5FD" stroke-width="${3 * F.u}" stroke-linecap="round"></g></g></g>
+        ${tb(0.72)}${tb(0.86)}
+        <path class="hz-glow" fill="none" stroke="#93C5FD" opacity=".45"/><path class="hz" fill="none" stroke="#BFDBFE"/>
+        <circle class="halo" fill="none" stroke="#93C5FD" stroke-width="1.5"/><circle class="dot" fill="#EFF6FF"/></svg>
+      <div class="blk"><p class="pill">${LANG === "en" ? "Our ambition" : "Notre ambition"}</p><p class="k-line">${words(shot.text)}</p></div>`);
+    const $ = (s) => el.querySelector(s);
+    const L = { el, glow: $(".glow"), sky: $(".sky"), above: $(".above"), sun: $(".sun"), disc: $(".sun .disc"), rays: $(".rays"),
+      hz: $(".hz"), hzGlow: $(".hz-glow"), dot: $(".dot"), halo: $(".halo"), tbs: [...el.querySelectorAll(".tb")], blk: $(".blk"), pill: $(".pill") };
+    for (let i = 0; i < 12; i++) L.rays.appendChild(svgEl("line", {}));
+    L.hzGlow.style.filter = `blur(${8 * F.u}px)`;
+    L.dot.style.filter = `drop-shadow(0 0 ${12 * F.u}px #93C5FD)`;
+    centerBlock(L.blk, F.H * G.ty);
+    return L;
+  }
+  function renderHorizon(s, L, t) {
+    drift(L, t);
+    const hy = F.H * lerp(G.y0, G.y1, 0.82);
+    const x0 = F.W * G.x0, x1 = F.W * G.x1;
+    const draw = easeInOut(t / 0.9);
+    const d = `M${x0} ${hy}L${lerp(x0, x1, draw)} ${hy}`;
+    L.hz.setAttribute("d", d); L.hz.setAttribute("stroke-width", 3.5 * F.u);
+    L.hzGlow.setAttribute("d", d); L.hzGlow.setAttribute("stroke-width", 14 * F.u);
+    L.above.setAttribute("height", hy);
+    // the sun rises behind the horizon, its rays turning slowly; the sky brightens with it
+    const R = (G.y1 - G.y0) * F.H * 0.30;
+    const sx = F.W * 0.44;
+    const rise = easeOut((t - 0.2) / 2.6);
+    const sy = hy + R * 1.05 - rise * R * 1.55;
+    L.disc.setAttribute("cx", sx); L.disc.setAttribute("cy", sy); L.disc.setAttribute("r", R);
+    [...L.rays.children].forEach((ln, i) => {
+      const a = (i / 12) * Math.PI * 2 + t * 0.25;
+      ln.setAttribute("x1", sx + Math.cos(a) * R * 1.22); ln.setAttribute("y1", sy + Math.sin(a) * R * 1.22);
+      ln.setAttribute("x2", sx + Math.cos(a) * R * 1.48); ln.setAttribute("y2", sy + Math.sin(a) * R * 1.48);
+    });
+    L.sky.setAttribute("cx", sx); L.sky.setAttribute("cy", hy); L.sky.setAttribute("rx", F.W * 0.7); L.sky.setAttribute("ry", (hy - F.H * G.y0) * 1.4);
+    L.sky.style.opacity = 0.25 + 0.75 * rise;
+    // two wind turbines on the horizon, drawn up, their blades turning
+    L.tbs.forEach((g, i) => {
+      const x = F.W * parseFloat(g.dataset.x);
+      const hgt = (G.y1 - G.y0) * F.H * (i ? 0.42 : 0.58);
+      const up = easeOut((t - 0.5 - i * 0.25) / 0.8);
+      const top = hy - hgt * up;
+      g.querySelector(".mast").setAttribute("d", `M${x} ${hy}L${x} ${top}`);
+      const hub = g.querySelector(".hub");
+      hub.setAttribute("cx", x); hub.setAttribute("cy", top); hub.setAttribute("r", 4.5 * F.u * up);
+      const bl = hgt * 0.42 * up;
+      let bd = "";
+      for (let k = 0; k < 3; k++) {
+        const a = t * (1.6 - i * 0.3) + (k * Math.PI * 2) / 3 + i;
+        bd += `M${x} ${top}L${x + Math.cos(a) * bl} ${top + Math.sin(a) * bl}`;
+      }
+      g.querySelector(".blades path").setAttribute("d", bd);
+      g.style.opacity = clamp((t - 0.5 - i * 0.25) / 0.3);
+    });
+    // Bird's dot, on the horizon
+    const dx = F.W * 0.20;
+    const r = 11 * F.u * (1 + 0.12 * Math.sin(t * Math.PI * 2)) * easeBack((t - 0.3) / 0.5);
+    L.dot.setAttribute("cx", dx); L.dot.setAttribute("cy", hy - r - 2); L.dot.setAttribute("r", Math.max(0, r));
+    const beat = (t % 1) / 1;
+    L.halo.setAttribute("cx", dx); L.halo.setAttribute("cy", hy - r - 2); L.halo.setAttribute("r", Math.max(0, r) + beat * 40 * F.u);
+    L.halo.style.opacity = t > 0.3 ? (1 - beat) * 0.45 : 0;
+    // « Notre ambition » first, then the line
+    inOut(L.pill, t, 0.1, null, 12);
+    animWords([...L.blk.querySelectorAll(".k-line .w")], t, 0.45, 0.06, 30);
+  }
+
+  // ---------------------------------------------------------------- the end card, identical on the whole series
+  const markSize = { "16x9": 150, "4x5": 150, "9x16": 170 }[FMT];
+  function buildEnd(shot) {
+    const el = darkLayer(`<svg class="shapes" viewBox="0 0 ${F.W} ${F.H}"><path class="e-band" fill="none" stroke="#2F5FE8" stroke-linecap="round"/>
+        <path class="e-dem" fill="none" stroke="#BFDBFE" stroke-linecap="round"/></svg>
+      <div class="card layer"><div class="inner">
+        <span class="mark" data-in="0.45" style="width:${markSize}px">${LOGO}</span>
+        <p class="k-end" data-words>${words(shot.line)}</p>
+        <p class="k-sub" data-in="1.35">${tx(shot.sub)}</p>
+        <p class="k-url" data-in="1.7">askbird<span>.io</span></p>
+        <p class="k-made" data-in="1.9"><i></i>${MADE}</p>
+      </div></div>`);
+    const $ = (s) => el.querySelector(s);
+    const L = { el, glow: $(".glow"), band: $(".e-band"), dem: $(".e-dem"), inner: $(".inner"), mark: $(".mark"), parts: [...el.querySelectorAll("[data-in]")], ws: [...el.querySelectorAll(".k-end .w")] };
+    L.dem.style.filter = `drop-shadow(0 0 ${8 * F.u}px #93C5FD)`;
+    L.band.style.filter = `drop-shadow(0 0 ${10 * F.u}px #1D4ED8)`;
+    return L;
+  }
+  function renderEnd(s, L, t) {
+    drift(L, t);
+    // the two lines, parallel, fold into the mark's place (its wing), then the mark beats its wings
+    const mr = L.mark.getBoundingClientRect();
+    const mx = mr.left + mr.width / 2, my = mr.top + mr.height / 2;
+    const p = easeInOut(t / 0.75);
+    const half = lerp(F.W * 0.40, 0, p);
+    for (const [path, dy, w] of [[L.band, 10, 12], [L.dem, -12, 4.6]]) {
+      const y = lerp(F.H * 0.36 + dy * F.u * 2, my + dy * F.u * (1 - p), p);
+      path.setAttribute("d", `M${mx - half} ${y}L${mx + half} ${y}`);
+      path.setAttribute("stroke-width", w * F.u * (1 - 0.6 * p));
+      path.style.opacity = 1 - easeInOut((t - 0.45) / 0.35);
+    }
+    L.parts.forEach((el) => {
+      const d = parseFloat(el.dataset.in);
+      const k = easeExpo((t - d) / 0.7);
+      el.style.opacity = k;
+      el.style.transform = `translateY(${(1 - k) * 22 * F.u}px)`;
+    });
+    const dur = s.end - s.start;
+    L.inner.style.transform = `scale(${1 + 0.035 * clamp(t / dur)})`;
+    animWords(L.ws, t, 0.8, 0.07, 34);
+    const m = L.mark.querySelector("svg");
+    const k = easeExpo((t - 0.45) / 1.1);
+    m.style.transform = `translateY(${(1 - k) * 18 * F.u}px) scale(${0.6 + 0.4 * k})`;
+    const tb = t - 0.45;
+    const beat = Math.sin(clamp(tb / 1.0) * Math.PI * 2) * (1 - clamp(tb / 1.0)) * 12;
+    for (const w of L.el.querySelectorAll(".lw1, .lw2")) { w.style.transformOrigin = "42px 31px"; w.style.transform = `rotate(${beat}deg)`; }
+  }
+
+  // ---------------------------------------------------------------- the timeline
+  const SHOTS = FILM.shots();
+  const BUILD = { app: buildApp, motif: buildMotif, places: buildPlaces, scale: buildScale, horizon: buildHorizon, end: buildEnd };
+  const RENDER = { motif: renderMotif, places: renderPlaces, scale: renderScale, horizon: renderHorizon, end: renderEnd };
+  const built = new Map();
+  const get = (s) => {
+    if (!built.has(s)) built.set(s, BUILD[s.type](s));
+    return built.get(s);
+  };
+  window.DURATION = FILM.duration;
+  window.FRAMES = Math.round(FILM.duration * FPS);
+  // every shot is a hard cut on its downbeat; a drawn shot's dot can open onto the next app shot (revealFrom)
+  window.seek = async (frame) => {
+    const t = frame / FPS;
+    const active = SHOTS.filter((s) => t >= (s.revealFrom ?? s.start) && t < s.end);
+    for (const [s, L] of built) if (!active.includes(s)) L.el.style.display = "none";
+    for (const s of active) {
+      const L = get(s);
+      L.el.style.display = "";
+      const lt = t - s.start;
+      if (s.revealFrom != null && t < s.start) {
+        const w = Math.pow(clamp((t - s.revealFrom) / (s.start - s.revealFrom)), 2.4);
+        const rad = lerp(30 * F.u, Math.hypot(F.W, F.H) * 0.52, w);
+        L.el.style.clipPath = `circle(${rad}px at ${F.W / 2}px ${F.H / 2}px)`;
+      } else L.el.style.clipPath = "";
+      if (s.type === "app") await renderApp(s, L, lt);
+      else RENDER[s.type](s, L, lt);
+      L.el.style.opacity = s.end >= window.DURATION ? 1 - easeInOut((t - (window.DURATION - 0.7)) / 0.7) : 1;
+    }
+    return active.length;
+  };
+  window.ready = document.fonts.ready.then(() => {
+    for (const s of SHOTS) get(s).el.style.display = "none";
+    return true;
+  });
+})();
+</script>
+</body>
+</html>

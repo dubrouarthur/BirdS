@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bird responsable — carrousel</title>
+<!-- The campaign's LinkedIn carousel: 7 cards of 1080 x 1350, the same motif as the films (the demand, an azure line;
+     the resources, a cobalt band), in Bird's design system. render.js opens it (?lang=fr|en), calls show(k) for each
+     card's JPEG, then printAll() for the PDF (one card a page). Card 3 shows the real interface (the reasoning menu,
+     a frame of the menu capture, untouched); everything else is drawn here. No figure, no hardware, no water. -->
+<style>
+@font-face { font-family: "Jakarta"; src: url("../../../birds/web/static/type/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; }
+@font-face { font-family: "Jakarta"; src: url("../../../birds/web/static/type/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 200 800; unicode-range: U+0100-024F, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "DM Sans"; src: url("../../../birds/web/static/type/dm-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 100 1000; }
+@font-face { font-family: "DM Sans"; src: url("../../../birds/web/static/type/dm-sans-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 100 1000; unicode-range: U+0100-024F, U+1E00-1EFF, U+20A0-20AB, U+20AD-20CF; }
+:root { --paper: #FAFAFC; --ink: #0D0D10; --cobalt: #1D4ED8; --obs: #0D0D10; --azure: #93C5FD; --band: #3B6FF5; --muted: #5B5B66; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--obs); }
+body { font-family: "DM Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+.card { position: relative; width: 1080px; height: 1350px; overflow: hidden; display: none; break-after: page; }
+.card.on, body.print .card { display: block; }
+.dark { background: var(--obs); color: #fff; }
+.dark em { font-style: normal; color: var(--azure); }
+.light { color: var(--ink); background: radial-gradient(120% 90% at 100% 0%, rgba(29,78,216,.075), rgba(29,78,216,0) 55%),
+  radial-gradient(90% 70% at 0% 100%, rgba(147,197,253,.16), rgba(147,197,253,0) 60%), var(--paper); }
+.light em { font-style: normal; color: var(--cobalt); }
+.glow { position: absolute; inset: -20%; background:
+  radial-gradient(40% 35% at 70% 30%, rgba(29,78,216,.40), rgba(29,78,216,0) 70%),
+  radial-gradient(35% 30% at 25% 75%, rgba(147,197,253,.14), rgba(147,197,253,0) 70%); }
+svg.art { position: absolute; left: 0; top: 0; width: 1080px; height: 1350px; overflow: visible; }
+.txt { position: absolute; left: 96px; right: 96px; }
+.eyebrow { font: 650 30px/1.2 "DM Sans"; letter-spacing: .01em; display: flex; align-items: center; gap: 14px; color: var(--azure); }
+.light .eyebrow { color: var(--cobalt); }
+.eyebrow .bar { width: 36px; height: 4px; border-radius: 3px; background: currentColor; }
+h1 { font: 750 84px/1.05 "Jakarta"; letter-spacing: -.028em; margin-top: 26px; text-wrap: balance; }
+h1.xl { font-size: 104px; }
+p.sub { font: 500 38px/1.35 "DM Sans"; margin-top: 30px; color: rgba(255,255,255,.78); text-wrap: pretty; }
+.light p.sub { color: #3A3A44; }
+.foot { position: absolute; left: 96px; right: 96px; bottom: 70px; display: flex; align-items: center; justify-content: space-between;
+  font: 600 26px/1 "DM Sans"; color: rgba(255,255,255,.62); }
+.light .foot { color: #6B6B76; }
+.made { display: flex; align-items: center; gap: 12px; }
+.flag { display: inline-block; width: 36px; height: 24px; border-radius: 4px; overflow: hidden;
+  background: linear-gradient(90deg, #2B50C8 0 33.3%, #fff 33.3% 66.6%, #E1373E 66.6%); box-shadow: 0 0 0 1px rgba(255,255,255,.25); }
+.light .flag { box-shadow: 0 0 0 1px rgba(13,13,16,.18); }
+.lbl { font: 600 28px "DM Sans"; fill: var(--azure); }
+.lbl.b { fill: #8FB0FF; }
+.node text { font: 600 30px "DM Sans"; fill: #fff; text-anchor: middle; }
+.panel { position: absolute; left: 150px; top: 560px; width: 780px; height: 560px; border-radius: 28px; overflow: hidden; background: #F9F9FB;
+  box-shadow: 0 50px 110px -36px rgba(13,13,16,.32), 0 8px 22px rgba(13,13,16,.06), 0 0 0 1px rgba(13,13,16,.07); }
+.panel img { position: absolute; transform-origin: 0 0; }
+.note { position: absolute; left: 96px; bottom: 140px; font: 500 26px/1.3 "DM Sans"; color: var(--muted); display: flex; align-items: center; gap: 12px; }
+.note::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: #9CA3AF; }
+.src { margin-top: 44px; display: grid; gap: 18px; }
+.src div { display: flex; justify-content: space-between; gap: 24px; padding: 26px 30px; border-radius: 22px; background: #fff;
+  box-shadow: 0 0 0 1px rgba(13,13,16,.07), 0 10px 28px -14px rgba(13,13,16,.18); font: 600 34px/1.2 "DM Sans"; }
+.src span { font-weight: 500; color: var(--muted); font-size: 28px; text-align: right; }
+.pill { display: inline-flex; align-items: center; gap: 12px; padding: 12px 24px; border-radius: 999px; font: 650 30px/1 "DM Sans";
+  color: #CFE0FF; background: rgba(59,111,245,.22); box-shadow: inset 0 0 0 1.5px rgba(147,197,253,.45); }
+.pill::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--azure); }
+.logo { width: 150px; color: #fff; }
+.center { text-align: center; }
+.center .eyebrow { justify-content: center; }
+.swipe { display: flex; align-items: center; gap: 14px; }
+</style>
+</head>
+<body>
+<div id="cards"></div>
+<script>
+(function () {
+  const LANG = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "fr";
+  document.documentElement.lang = LANG;
+  const T = (fr, en) => (LANG === "en" ? en : fr);
+  const MADE = T("Conçu en France", "Designed in France");
+  const LOGO = '<svg viewBox="0 0 64 56" aria-hidden="true"><g fill="currentColor">' +
+    '<path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/>' +
+    '<path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.900 1.3 4.3 3.3 8.2 6.8 11.3z"/>' +
+    '<path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.900-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></g></svg>';
+  const S = (d) => `<g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${d}</g>`;
+  const ICON = {
+    sun: S('<circle cx="24" cy="24" r="7"/><path d="M24 7v4M24 37v4M7 24h4M37 24h4M12 12l2.8 2.8M33.2 33.2L36 36M12 36l2.8-2.8M33.2 14.8L36 12"/>'),
+    hydro: S('<path d="M8 10h32"/><path d="M12 10l-4 30h32l-4-30"/><path d="M19 10v30M29 10v30"/><path d="M15 22h18M14 32h20"/>'),
+    wind: S('<circle cx="24" cy="18" r="2.4"/><path d="M24 15.6V4.5M26.1 19.2l9.6 5.6M21.9 19.2l-9.6 5.6"/><path d="M24 20.4V43M17 43h14"/>'),
+    laptop: S('<rect x="10" y="11" width="28" height="19" rx="2.5"/><path d="M5 37h38l-3-5H8z"/>'),
+    server: S('<rect x="10" y="7" width="28" height="34" rx="3.5"/><path d="M10 18.5h28M10 29.5h28"/><path d="M23 12.8h9M23 23.8h9M23 35h9"/>'),
+  };
+  const DEFS = `<defs><filter id="gl" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="7" result="b"/>
+    <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+  // the motif: x from 96 to 984; the band at y = band; the demand line given by f(u), u in [0, 1]
+  function motif(f, band, y0, y1, labels) {
+    const pts = [];
+    for (let i = 0; i <= 80; i++) { const u = i / 80; pts.push(`${(96 + 888 * u).toFixed(1)},${(y0 + (y1 - y0) * f(u)).toFixed(1)}`); }
+    const by = y0 + (y1 - y0) * band;
+    const hy = y0 + (y1 - y0) * f(1);
+    return `<svg class="art" viewBox="0 0 1080 1350">${DEFS}
+      <line x1="96" x2="984" y1="${by}" y2="${by}" stroke="#3B6FF5" stroke-width="12" stroke-linecap="round" filter="url(#gl)" opacity=".95"/>
+      <polyline points="${pts.join(" ")}" fill="none" stroke="#DCEBFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" filter="url(#gl)"/>
+      <circle cx="984" cy="${hy}" r="11" fill="#fff" filter="url(#gl)"/>
+      ${labels ? `<text class="lbl b" x="984" y="${by - 26}" text-anchor="end">${T("les ressources", "resources")}</text>
+      <text class="lbl" x="984" y="${hy + (hy > by ? 54 : -30)}" text-anchor="end">${T("la demande", "demand")}</text>` : ""}</svg>`;
+  }
+  const rise = (u) => 0.97 - 1.1 * Math.pow(u, 2.1);
+  const align = (u) => 0.475 + 0.5 * Math.exp(-4.2 * u) - 0.02 * Math.exp(-14 * (1 - u)) * 0;
+  const foot = (k) => `<div class="foot"><span class="made"><span class="flag"></span>${MADE}</span><span>${k} / 7</span></div>`;
+
+  function places() {
+    const C = [540, 420], R = 86;
+    const N = [["server", 250, 330, T("Votre serveur", "Your server")], ["sun", 540, 190, T("Solaire", "Solar")],
+      ["hydro", 830, 330, T("Hydraulique", "Hydro")], ["laptop", 300, 600, T("Chez vous", "At home")], ["wind", 780, 600, T("Éolien", "Wind")]];
+    let s = `<svg class="art" viewBox="0 0 1080 1350">${DEFS}`;
+    for (const [, x, y] of N) s += `<line x1="${C[0]}" y1="${C[1]}" x2="${x}" y2="${y}" stroke="#93C5FD" stroke-opacity=".55" stroke-width="3" stroke-dasharray="8 12"/>`;
+    s += `<circle cx="${C[0]}" cy="${C[1]}" r="20" fill="#DCEBFF" filter="url(#gl)"/>`;
+    for (const [k, x, y, l] of N) {
+      s += `<g class="node"><circle cx="${x}" cy="${y}" r="${R / 2 + 4}" fill="#16213F" stroke="#3B6FF5" stroke-opacity=".7" stroke-width="2.5"/>
+        <svg x="${x - 26}" y="${y - 26}" width="52" height="52" viewBox="0 0 48 48" color="#CFE0FF">${ICON[k]}</svg>
+        <text x="${x}" y="${y + (y < 400 ? -68 : 92)}">${l}</text></g>`;
+    }
+    return s + "</svg>";
+  }
+  function horizon() {
+    const hy = 640;
+    let rays = "";
+    for (let i = 0; i < 9; i++) {
+      const a = Math.PI * (0.08 + 0.84 * i / 8), r0 = 210, r1 = 262;
+      rays += `<line x1="${430 - r0 * Math.cos(a)}" y1="${hy - r0 * Math.sin(a)}" x2="${430 - r1 * Math.cos(a)}" y2="${hy - r1 * Math.sin(a)}"/>`;
+    }
+    const turbine = (x, h, rot) => `<g><line x1="${x}" y1="${hy}" x2="${x}" y2="${hy - h}"/>
+      <g transform="rotate(${rot} ${x} ${hy - h})">${[0, 120, 240].map((d) => `<line x1="${x}" y1="${hy - h}" x2="${x}" y2="${hy - h - 120}" transform="rotate(${d} ${x} ${hy - h})"/>`).join("")}</g></g>`;
+    return `<svg class="art" viewBox="0 0 1080 1350">${DEFS}
+      <g stroke="#DCEBFF" stroke-width="5" stroke-linecap="round" fill="none" filter="url(#gl)">
+        <path d="M260 ${hy} A170 170 0 0 1 600 ${hy}"/>${rays}${turbine(760, 300, 12)}${turbine(900, 230, 48)}
+        <line x1="70" x2="1010" y1="${hy}" y2="${hy}" stroke="#3B6FF5" stroke-width="8"/></g>
+      <circle cx="150" cy="${hy}" r="13" fill="#fff" filter="url(#gl)"/></svg>`;
+  }
+
+  const meta = window.MENU;
+  const work = window.WORK;
+  let menuImg = "";
+  if (meta && work) {
+    // the reasoning menu, as the interface showed it (frame of the « auto » mark), cropped around the menu, never upscaled
+    const f = String(meta.marks.auto.f).padStart(5, "0");
+    const [x, y, w, h] = meta.marks.open.rect;
+    const k = Math.min(1, 780 / ((w + 120) * 2));
+    const ox = (x - 60) * 2 * k, oy = (y - 70) * 2 * k;
+    menuImg = `<img src="${work}/cap-${LANG}/menu/${f}.jpg" style="width:${2880 * k}px;height:${1800 * k}px;left:${-ox}px;top:${-oy}px">`;
+  }
+
+  const CARDS = [
+    `<section class="card dark"><div class="glow"></div>${motif(align, 0.40, 140, 520, true)}
+      <div class="txt" style="top:640px"><div class="eyebrow"><span class="bar"></span>${T("Bird responsable", "Responsible Bird")}</div>
+      <h1 class="xl">${T("Le juste <em>calcul.</em>", "Just enough <em>compute.</em>")}</h1>
+      <p class="sub">${T("Aligner le besoin avec les ressources disponibles.", "Matching the need with the resources available.")}</p></div>
+      <div class="foot"><span class="made"><span class="flag"></span>${MADE}</span><span class="swipe">${T("Faites défiler", "Swipe")} →</span></div></section>`,
+    `<section class="card dark"><div class="glow"></div>${motif(rise, 0.40, 140, 560, true)}
+      <div class="txt" style="top:680px"><div class="eyebrow"><span class="bar"></span>${T("Le constat", "The fact")}</div>
+      <h1>${T("Une nouvelle consommation est née. <em>Il faut la maîtriser.</em>", "A new kind of demand is here. <em>It must be mastered.</em>")}</h1>
+      <p class="sub">${T("Et la maîtriser ne suffit pas : il faut être responsable.", "And mastering it is not enough: we have to be responsible.")}</p></div>${foot(2)}</section>`,
+    `<section class="card light"><div class="txt" style="top:120px"><div class="eyebrow"><span class="bar"></span>${T("Mode Réflexion", "Reasoning")}</div>
+      <h1>${T("Cinq niveaux de réflexion. <em>Bird choisit</em> le juste.", "Five levels of reasoning. <em>Bird picks</em> the right one.")}</h1>
+      <p class="sub">${T("Une réponse instantanée pour un merci, l’endurance seulement quand il le faut.", "An instant answer for a thank-you, endurance only when it is needed.")}</p></div>
+      <div class="panel">${menuImg}</div>
+      <div class="note">${T("Interface réelle · scénario de démonstration", "Real interface · demo scenario")}</div>${foot(3)}</section>`,
+    `<section class="card light"><div class="txt" style="top:120px"><div class="eyebrow"><span class="bar"></span>${T("Empreinte", "Footprint")}</div>
+      <h1>${T("Chaque réponse, <em>son empreinte affichée.</em>", "Every answer, <em>its footprint shown.</em>")}</h1>
+      <p class="sub">${T("Ce que vos réponses ont coûté, sans chiffre inventé : sources publiques, licences citées.", "What your answers cost, with no invented figure: public sources, licences cited.")}</p>
+      <div class="src"><div>RTE<span>${T("Réseau France", "French grid")}</span></div><div>Ember<span>CC BY 4.0</span></div><div>ADEME<span>Impact CO2</span></div></div></div>${foot(4)}</section>`,
+    `<section class="card dark"><div class="glow"></div>${places()}
+      <div class="txt" style="top:820px"><div class="eyebrow"><span class="bar"></span>${T("Légèreté", "Lightness")}</div>
+      <h1>${T("Des modèles à la taille des ressources d’aujourd’hui. <em>Installés où l’énergie vous convient.</em>", "Models sized to today’s resources. <em>Installed wherever the energy suits you.</em>")}</h1></div>${foot(5)}</section>`,
+    `<section class="card dark"><div class="glow"></div>${horizon()}
+      <div class="txt" style="top:780px"><span class="pill">${T("Notre ambition", "Our ambition")}</span>
+      <h1>${T("À terme : <em>investir dans une énergie renouvelable.</em>", "In time: <em>investing in renewable energy.</em>")}</h1>
+      <p class="sub">${T("Une stratégie qui va dans le bon sens.", "A strategy heading the right way.")}</p></div>${foot(6)}</section>`,
+    `<section class="card dark"><div class="glow"></div>${motif(align, 0.40, 140, 420, false)}
+      <div class="txt center" style="top:540px"><div class="logo" style="margin:0 auto">${LOGO}</div>
+      <h1 class="xl" style="margin-top:40px">Bird. <em>${T("L’IA responsable.", "Responsible AI.")}</em></h1>
+      <p class="sub">${T("Aligner le besoin avec les ressources.", "Matching the need with the resources.")}</p>
+      <p class="sub" style="font-weight:700;color:#fff;font-size:46px;margin-top:46px">askbird.io</p></div>${foot(7)}</section>`,
+  ];
+  document.getElementById("cards").innerHTML = CARDS.join("");
+  const all = [...document.querySelectorAll(".card")];
+  window.CARDS = all.length;
+  window.show = (k) => all.forEach((c, i) => c.classList.toggle("on", i === k));
+  window.printAll = () => document.body.classList.add("print");
+  window.show(0);
+  const imgs = [...document.images].map((i) => (i.complete ? null : new Promise((r) => { i.onload = i.onerror = r; })));
+  window.ready = Promise.all([document.fonts.ready, ...imgs]);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+1
+00:00:00,000 --> 00:00:02,950
+Une IA ne devrait pas réfléchir plus qu’il ne faut.
+
+2
+00:00:04,000 --> 00:00:08,000
+Cinq niveaux de réflexion. Bird choisit.
+
+3
+00:00:08,000 --> 00:00:12,000
+Un merci ? Une réponse instantanée.
+
+4
+00:00:12,000 --> 00:00:16,000
+Un mail ? Une réflexion courte.
+
+5
+00:00:16,000 --> 00:00:20,000
+Un calcul ? Vérifié avant de répondre.
+
+6
+00:00:20,000 --> 00:00:24,000
+Une grande recherche ? L’endurance, là où elle sert.
+
+7
+00:00:24,100 --> 00:00:26,000
+Le juste calcul, pour chaque demande.
+
+8
+00:00:26,500 --> 00:00:30,000
+Bird. L’IA responsable. Aligner le besoin avec les ressources.

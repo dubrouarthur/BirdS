@@ -1,0 +1,43 @@
+1
+00:00:00,000 --> 00:00:03,650
+A new kind of demand is here.
+
+2
+00:00:04,000 --> 00:00:07,650
+AI consumes. It must be mastered.
+
+3
+00:00:08,000 --> 00:00:11,650
+Mastering it is good. Being responsible is better.
+
+4
+00:00:12,000 --> 00:00:14,500
+Matching the need with the resources.
+
+5
+00:00:16,000 --> 00:00:20,000
+The right thinking, for every request.
+
+6
+00:00:20,000 --> 00:00:26,000
+Just the compute it takes. No more, no less.
+
+7
+00:00:26,000 --> 00:00:30,000
+Endurance, only when it’s needed.
+
+8
+00:00:30,000 --> 00:00:34,000
+Every answer, its footprint shown.
+
+9
+00:00:34,200 --> 00:00:40,000
+Models built for today’s resources. Installed wherever the energy suits you.
+
+10
+00:00:40,200 --> 00:00:44,000
+In time: investing in renewable energy.
+
+11
+00:00:44,500 --> 00:00:48,000
+Bird. Responsible AI. Matching the need with the resources.

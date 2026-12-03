@@ -1,0 +1,31 @@
+1
+00:00:00,000 --> 00:00:02,950
+An AI shouldn’t think harder than it needs to.
+
+2
+00:00:04,000 --> 00:00:08,000
+Five levels of thinking. Bird chooses.
+
+3
+00:00:08,000 --> 00:00:12,000
+A thank-you? An instant answer.
+
+4
+00:00:12,000 --> 00:00:16,000
+An email? Quick thinking.
+
+5
+00:00:16,000 --> 00:00:20,000
+A calculation? Checked before answering.
+
+6
+00:00:20,000 --> 00:00:24,000
+Deep research? Endurance, where it counts.
+
+7
+00:00:24,100 --> 00:00:26,000
+Just the compute it takes, for every request.
+
+8
+00:00:26,500 --> 00:00:30,000
+Bird. Responsible AI. Matching the need with the resources.
