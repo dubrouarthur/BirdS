@@ -40,3 +40,19 @@ Banc des déclenchements (`scripts/trigger_bench.py`) : 14467/14467 avant, 14467
 - Anneau de survol des champs éditables limité aux pointeurs fins (plus d'anneau collant au doigt).
 - Registre « vous » partout dans le canevas (« Indiquez vos couleurs / vos tarifs / les chiffres »).
 - Le gabarit portfolio garde ses teintes par projet (choix de design) ; le restyle les aligne sur l'accent.
+
+## Revue indépendante (03/12/2026)
+
+Vérifié dans l'app (démo, 1280 et 360 px, clair et sombre) : tous les correctifs ci-dessus tiennent. Défauts trouvés et
+corrigés, chacun avec son test :
+
+| Constat de la revue | Avant | Après |
+|---|---|---|
+| Notes en minuscules (« budget pilote lancé en mars, projet suit son cours ») | lues comme actions : « Piloter lancé en mars · Budget », « Suivre son cours · Projet » | décision « Budget pilote lancé en mars », point « Projet suit son cours » ; responsable = un nom écrit avec sa majuscule par la personne |
+| « Décision : on garde le prestataire » | rangée dans « Points abordés » | dans « Décisions » |
+| Tableur à 360 px (`is-fit`) | 4 en-têtes coupés (« Quant… », « Coût u… », « Total (… ») | la grille défile de côté, aucun en-tête coupé (0/4), colonne n° à 2,6 rem |
+| Ligne changée du tableur | un anneau par cellule (barres verticales bleues) | une bande (filets haut et bas) |
+| Barre d'ancienne version à 360 px | « Version 1… » coupé | « Version 1 sur 2 » entier, boutons dessous (81 px) ; bureau inchangé (45 px) |
+| 2e « Ajoute une section tarifs » | « Nouvelle version du code », deux `id="tarifs"` | « Section « Tarifs » ajoutée », `id="tarifs-2"` |
+| « une jauge du taux de remplissage de 80 % » | bloc « Taux de remplissage de 80 % » | bloc « Taux de remplissage » |
+| « compte rendu de la réunion d'équipe : … » | « La réunion d'équipe » | « Compte rendu de la réunion d'équipe » |

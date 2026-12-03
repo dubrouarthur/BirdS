@@ -203,14 +203,19 @@ def minutes_from_notes(words: str, lg: str) -> str:
     taken (« budget validé »), an action with its owner (« X gère Y ») or else a point discussed.
     Only the user's words: an empty string when there are no notes (the scripted example is used then)."""
     _, colon, tail = str(words or "").partition(":")
-    items = [re.sub(r"\s+", " ", x).strip(" .;-") for x in re.split(r"[,;\n]|\s+(?:et|and)\s+(?=[A-ZÀ-Ý])", tail)]
-    items = [x[:1].upper() + x[1:] for x in items if len(x) > 2]
+    raw = [re.sub(r"\s+", " ", x).strip(" .;-") for x in re.split(r"[,;\n]|\s+(?:et|and)\s+(?=[A-ZÀ-Ý])", tail)]
+    raw = [x for x in raw if len(x) > 2]
+    items = [x[:1].upper() + x[1:] for x in raw]
     if not colon or len(items) < 2:
         return ""
     fr = lg == "fr"
-    rows = [m for m in (_OWNER.match(x) for x in items) if m]
-    owned = {m.string for m in rows}
-    decided = [x for x in items if _DECIDED.search(x) and x not in owned]
+    # an owner is a name the user capitalised (« Paul gère le planning »), never a note's first word made upper case
+    # by us (« budget pilote lancé » is a decision, not « Budget » piloting « lancé »), nor a decision itself
+    rows = [m for m in (_OWNER.match(x) for x in raw)
+            if m and not _DECIDED.match(m["what"]) and not re.match(r"(?i)d[ée]cisions?\b|decisions?\b", m["who"])]
+    owned = {m.string[:1].upper() + m.string[1:] for m in rows}
+    decided = [x for x in items if (_DECIDED.search(x) or re.match(r"(?i)d[ée]cisions?\s*:|decisions?\s*:", x))
+               and x not in owned]
     points = [x for x in items if x not in owned and x not in decided]  # each note once, in one section
     out = []
     if points:
@@ -669,6 +674,8 @@ def pattern_step(files: dict, words: str, lg: str) -> str:
     line = next(ln for ln in page["text"].split("\n") if end in ln)
     body = "\n".join("  " + ln for ln in code.strip().split("\n"))
     sid = _slug(title)  # an anchor, so the menu can link to it (« Lien « Tarifs » au menu »)
+    taken = set(re.findall(r"\bid=\"([^\"]+)\"", page["text"]))
+    sid = next(f"{sid}-{n}" if n > 1 else sid for n in range(1, 99) if (f"{sid}-{n}" if n > 1 else sid) not in taken)  # a second « Tarifs »: its own id
     return (f"```html {page['name']}\n<<<<<<< SEARCH\n{line}\n=======\n<section class=\"wrap section\" "
             f"id=\"{sid}\" data-section=\"{c.name}\">\n  <h2>{title}</h2>\n{body}\n</section>\n{line}\n>>>>>>> REPLACE\n```\n")  # fmt: skip
 

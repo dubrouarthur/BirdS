@@ -242,7 +242,8 @@ def subject(words: str) -> str:
                               if of and s else " " if s else "") + s).strip()
         s = re.sub(rf"^(?:{_ADJ}\s+)+", "", s, flags=re.I)
         s = re.sub(r"\s+(?:simple|word|docx|pdf|web)$", "", s, flags=re.I)
-    elif kind and of and not topic and re.fullmatch(r"(?:la|le|l['’]|the)\s*[a-zàâçéèêëîïôûù]+", s, re.I):
+    elif kind and of and not topic and re.fullmatch(r"(?:la|le|l['’]|the)\s*[a-zàâçéèêëîïôûù]+"
+                                                         r"(?:\s+(?:d['’]\s*|de\s+|du\s+)[a-zàâçéèêëîïôûù]+)?", s, re.I):
         # « le compte rendu de la réunion »: a bare « la réunion » is not a subject, the deliverable names it
         s = re.sub(rf"^(?:{_ADJ}\s+)+", "", kind.group(0), flags=re.I) + " " + of.group(0).strip() + " " + s
     if not re.search(r"[A-Za-zÀ-ÿ]{2}", s):

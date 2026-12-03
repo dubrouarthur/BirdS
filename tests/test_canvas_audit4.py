@@ -17,6 +17,8 @@ NOTES = ("Fais le compte rendu de la réunion à partir de ces notes : budget va
 
 def test_the_minutes_title_drops_the_notes_and_names_the_deliverable():
     assert convert.subject(NOTES) == "Compte rendu de la réunion"
+    assert convert.subject("Fais le compte rendu de la réunion d'équipe : budget validé") == \
+        "Compte rendu de la réunion d'équipe"
     assert convert.subject("Write the minutes from these notes: budget approved") != "These notes"
 
 
@@ -166,3 +168,32 @@ console.log("ok", scripts.length);
     f.write_text(harness, encoding="utf-8")
     run = subprocess.run(["node", str(f)], capture_output=True, text=True, timeout=30)
     assert run.returncode == 0 and run.stdout.startswith("ok"), run.stderr[-800:]
+
+
+def test_a_note_starting_with_a_common_word_is_no_owner():
+    """Review of 03/12/2026: « budget pilote lancé en mars » was read « Piloter lancé en mars · Budget »."""
+    md = canvas_demo.minutes_from_notes("Compte rendu : budget pilote lancé en mars, projet suit son cours, "
+                                        "Paul gère le planning, Décision : on garde le prestataire", "fr")  # fmt: skip
+    assert "- Budget pilote lancé en mars" in md and "| Budget |" not in md
+    assert "| Projet |" not in md and "- Projet suit son cours" in md
+    assert "| Gérer le planning | Paul | À fixer |" in md
+    assert md.index("Décision : on garde") > md.index("# Décisions")
+    md = canvas_demo.minutes_from_notes("Compte rendu : Budget pilote lancé, Marie Dupont envoie le devis", "fr")
+    assert "| Envoyer le devis | Marie Dupont |" in md and "| Budget |" not in md
+
+
+def test_a_second_section_of_the_same_name_is_named_and_has_its_own_id():
+    one = PAGE.replace("</main>", '<section id="tarifs"><h2>Tarifs</h2></section>\n</main>')
+    base, doc = _code(one), _code(one.replace("</main>", "<section><h2>Tarifs</h2></section></main>"))
+    assert codefiles.added_sections(base, doc) == ["Tarifs"]  # counted, not looked up
+    assert turn.code_change(base, doc, "fr") == "Section « Tarifs » ajoutée à la page"
+    files = {"index.html": {"name": "index.html", "lang": "html", "text": one}}
+    out = canvas_demo.pattern_step(files, "Ajoute une section tarifs", "fr")
+    assert 'id="tarifs-2"' in out and out.count('id="tarifs"') == 0
+
+
+def test_a_figure_given_with_the_subject_is_not_in_the_title():
+    gauge = components.mentioned("ajoute une jauge du taux de remplissage de 80 %", "deck")
+    assert components.subject_of("ajoute une jauge du taux de remplissage de 80 %", gauge) == "taux de remplissage"
+    assert components.subject_of("add a gauge of the fill rate at 80%", gauge) == "fill rate"
+    assert components.subject_of("ajoute une jauge du chiffre d'affaires 2025", gauge) == "chiffre d'affaires 2025"

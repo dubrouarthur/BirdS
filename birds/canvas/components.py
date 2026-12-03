@@ -144,6 +144,8 @@ def subject_of(words: str, c: Component) -> str:
                       rf"(?P<s>[^.,;:!?\n]{{2,60}})", str(words or ""), re.I)  # fmt: skip
         if m:
             s = _PLACE.sub("", m.group("s").strip()).strip(" '’\"«»")
+            # « du taux de remplissage de 80 % »: the figure is the block's value, not its title
+            s = re.sub(r"\s+(?:de|à|a|at|of|:)?\s*[-+]?\d[\d\s.,]*\s*%\s*$", "", s).strip()
             if re.match(r"(?i)(?:diapo\w*|slides?|sections?|pages?)\s+\d+\b", s):
                 return ""  # « sur la diapo 3 »: where, not what
             return s if re.search(r"[A-Za-zÀ-ÿ]{3}", s) else ""

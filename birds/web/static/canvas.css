@@ -1919,8 +1919,36 @@ ol.cv-list > li::before {
 .cv-grid.is-fit .cv-corner {
   inline-size: 2.6rem;
 }
+/* a phone: four columns in 300 px would cut every header (« Quant… », « Coût u… »): the grid scrolls sideways as
+   before, each column readable (review 03/12/2026) */
+@media (max-width: 640px) {
+  .cv-grid.is-fit {
+    inline-size: auto;
+    table-layout: auto;
+  }
+  .cv-grid.is-fit th:not(.cv-corner, .cv-rownum),
+  .cv-grid.is-fit td {
+    min-inline-size: 6.5rem;
+    max-inline-size: 10rem;
+  }
+}
+/* the row a new version changed: one band (top and bottom rules), not a ring around each cell */
 .cv-grid tr.is-changed > td {
-  animation: cv-changed 1.5s ease-out;
+  animation: cv-row-changed 1.5s ease-out;
+}
+@keyframes cv-row-changed {
+  0%,
+  35% {
+    box-shadow:
+      inset 0 2px 0 var(--accent),
+      inset 0 -2px 0 var(--accent);
+    background: var(--accent-soft);
+  }
+  100% {
+    box-shadow:
+      inset 0 2px 0 transparent,
+      inset 0 -2px 0 transparent;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .cv-grid tr.is-changed > td {
@@ -2697,9 +2725,20 @@ ol.cv-list > li::before {
 .cv-status.is-old .btn {
   flex: none;
 }
-@media (max-width: 359px) {
+.cv-status.is-old .cv-old-n {
+  white-space: nowrap;
+}
+/* a phone: the version line on its own row, never cut (« Version 1… »), the two buttons under it */
+@media (max-width: 640px) {
   .cv-status.is-old {
     flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .cv-status.is-old > span {
+    flex-basis: 100%;
+  }
+  .cv-status.is-old .cv-old-what {
+    display: none;
   }
 }
 

@@ -454,8 +454,13 @@ def added_sections(base: dict | None, doc: dict | None) -> list[str]:
         files = files_of(d) if isinstance(d, dict) else []
         return files[entry_index(files)]["text"] if files and files[entry_index(files)]["lang"] == "html" else ""
 
-    old = _heads(entry(base))
-    return [x for x in _heads(entry(doc)) if x and x not in old][:3]
+    old, out = _heads(entry(base)), []
+    for x in _heads(entry(doc)):  # a second « Tarifs » is a section added too: counted, not just looked up
+        if x in old:
+            old.remove(x)
+        elif x:
+            out.append(x)
+    return out[:3]
 
 
 def _nav_links(html: str) -> list[str]:

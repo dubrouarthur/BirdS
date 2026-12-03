@@ -8,7 +8,7 @@
 const { chromium, devices } = require("playwright");
 const fs = require("fs");
 const path = require("path");
-const { chooseDownload, openReady, versionCount } = require("./canvas-ui.js");
+const { chooseDownload, openReady, pickVersion, versionCount } = require("./canvas-ui.js");
 
 const URL = process.env.BIRD_URL || "http://127.0.0.1:9601/";
 const SHOTS = process.env.SHOTS || path.join(__dirname, "shots");
@@ -89,7 +89,15 @@ async function run(name, options) {
     const fit = await page.evaluate(() => { const g = document.querySelector("#canvas .cv-grid-wrap"); return g.scrollWidth <= g.clientWidth + 1; });
     check(fit, "the four columns fit the panel (Total visible)");
   }
+  // every column header readable (a phone scrolls sideways rather than cut « Quant… »: review 03/12/2026)
+  const cut = await page.evaluate(() => [...document.querySelectorAll("#canvas .cv-grid thead th")].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.innerText.replace(/\s+/g, " ")));
+  check(cut.length === 0, `no column header cut: ${cut.join(" | ")}`);
   await page.screenshot({ path: path.join(SHOTS, `a4-sheet-${tag}.png`) });
+  // its v1 shown: « Version 1 sur 2 » whole, never « Version 1… »
+  await pickVersion(page, 0);
+  const vline = await page.evaluate(() => { const x = document.querySelector("#canvas .cv-old-n"); return x ? { text: x.innerText, whole: x.getBoundingClientRect().right <= x.parentElement.getBoundingClientRect().right + 1 } : null; });
+  check(vline && vline.text === "Version 1 sur 2" && vline.whole, `the old-version line is whole: ${JSON.stringify(vline)}`);
+  await page.screenshot({ path: path.join(SHOTS, `a4-sheet-old-${tag}.png`) });
   check(page.errors.length === 0, `no page error: ${page.errors.join(" / ")}`);
   await page.context().close();
 

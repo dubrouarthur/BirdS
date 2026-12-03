@@ -1497,17 +1497,22 @@ function status(a, doc) {
   return h(
     "div",
     { class: `cv-status${a.draft ? " is-writing" : ""}${old ? " is-old" : ""}` },
-    h("span", {
-      role: "status",
-      "aria-live": "polite",
-      text: a.draft
-        ? t("cv.writing", { what })
-        : old
-          ? [t("cv.doc.viewing", { n: old.n, of: a.versions.at(-1).n }), what]
-              .filter(Boolean)
-              .join(" · ")
-          : t("cv.ready", { what }),
-    }),
+    h(
+      "span",
+      {
+        role: "status",
+        "aria-live": "polite",
+        // an older version: « Version 1 sur 2 » is never cut (on a phone its size, already in the header, is left out)
+        text: a.draft ? t("cv.writing", { what }) : old ? "" : t("cv.ready", { what }),
+      },
+      old && [
+        h("span", {
+          class: "cv-old-n",
+          text: t("cv.doc.viewing", { n: old.n, of: a.versions.at(-1).n }),
+        }),
+        what ? h("span", { class: "cv-old-what", text: ` · ${what}` }) : null,
+      ],
+    ),
     // a deck: « Présenter » shows it one slide at a time over the whole screen
     doc.kind === "deck" &&
       !a.draft &&
