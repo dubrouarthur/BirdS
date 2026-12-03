@@ -30,7 +30,9 @@ l'améliore et le rend en nouvelle version téléchargeable — son propre class
 - **Portail de formule.** Toute formule écrite par Bird ou tapée dans la grille : analysée, feuilles et noms connus,
   évaluée sans erreur sur chaque cellule cible (sauf si elle gère l'erreur, SIERREUR…), pas de fonction matricielle
   dynamique. Refus explicite : « Formule refusée : #DIV/0! en I4 ». Les valeurs ne peuvent jamais commencer par
-  `= + - @` (injection).
+  `= + - @` (injection). Les données qui ressemblent à une formule (une cellule CSV « =HYPERLINK(…) », un texte « =… »
+  d'Excel) restent du texte partout (`values.Text`, `values.put`) : jamais calculées, jamais réécrites en formule ; à
+  l'export CSV elles sont préfixées « ' ».
 - **Moteur de formules maison** (`formula.py`, `functions.py`) : `formulas` (EUPL) et `pycel` (GPL-3) refusés pour
   leur licence. Analyseur Pratt sur le tokenizer MIT d'openpyxl, ~95 fonctions (agrégats, conditionnels, logique,
   recherches, texte, dates, rangs), références multi-feuilles, noms définis, références structurées `TPrix[Tarif]`,

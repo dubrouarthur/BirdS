@@ -485,7 +485,7 @@ def write_result(state, res: dict, sheet: str, r0: int, c0: int, *, as_formulas:
     if len(rows) > 5000 or len(cols) > 60:
         raise QueryError("result too large to write", "résultat trop grand pour être écrit")
     for j, c in enumerate(cols):
-        cell = ws.cell(r0, c0 + j, str(c))
+        cell = V.put(ws.cell(r0, c0 + j), str(c))
         cell.font = Font(bold=True)
         cell.fill = PatternFill("solid", fgColor="DCE6F2")
         touched.add((sheet, r0, c0 + j))
@@ -505,15 +505,13 @@ def write_result(state, res: dict, sheet: str, r0: int, c0: int, *, as_formulas:
                 n_formulas += 1
                 fn_used = plan["fn"]
             else:
-                if isinstance(v, str) and v[:1] in ("=", "+", "-", "@"):
-                    v = "'" + v
                 if isinstance(v, str) and len(v) == 10 and v[4] == "-" and v[7] == "-":
                     try:
                         v = dt.datetime.fromisoformat(v)
                         cell.number_format = "dd/mm/yyyy"
                     except ValueError:
                         pass
-                cell.value = v
+                V.put(cell, v)  # a text « =… » of the data stays text
             fmt = (res.get("fmts") or [""] * len(cols))[j]
             if fmt and fmt != "General" and not isinstance(cell.value, dt.datetime):
                 cell.number_format = fmt
@@ -535,7 +533,7 @@ def write_result(state, res: dict, sheet: str, r0: int, c0: int, *, as_formulas:
                     for ii, rr in enumerate(rows):  # the formulas do not reproduce the result: the values instead
                         for jj, vv in enumerate(rr):
                             if plan.get(jj) is not None and jj >= len(info.get("by") or []):
-                                ws.cell(r0 + 1 + ii, c0 + jj).value = vv
+                                V.put(ws.cell(r0 + 1 + ii, c0 + jj), vv)
                     n_formulas, fn_used = 0, None
                     break
             if not n_formulas:

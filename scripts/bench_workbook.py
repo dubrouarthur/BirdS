@@ -36,6 +36,15 @@ WORKBOOK_NO = [
     ("Quelle est la population de Canberra ?", True), ("bonjour", True), ("quel est le CA par région ?", True),
     ("compte les mots de ce paragraphe", True), ("traduis « tableau croisé » en anglais", True),
     ("quelle heure est-il à Tokyo ?", True), ("combien font 17 x 23 ?", True),
+    # false friends found in review (the file attached): a chemistry formula, a physics one, a currency conversion,
+    # a list typed in the message, a poem, a text; and the « tableau » / « table » that are not a workbook
+    ("corrige la formule chimique de l'eau", True), ("explique la formule E=mc2", True),
+    ("convertis 3 euros en dollars", True), ("supprime les doublons de cette liste : pomme, poire, pomme", True),
+    ("fige ce moment dans un poème", True), ("corrige les erreurs de mon texte", True),
+    ("fix the errors in my email", True), ("donne-moi la table de multiplication de 7", True),
+    ("parle-moi du tableau de Monet Impression soleil levant", True), ("explique la formule de Bayes", True),
+    ("fais-moi un tableau de bord de ma semaine", False), ("donne-moi la table de multiplication de 7", False),
+    ("parle-moi du tableau de Monet Impression soleil levant", False),
 ]  # fmt: skip
 
 

@@ -990,7 +990,11 @@ def _text(e, args, ctx):
     if err := _err([v, f]):
         return err
     x = V.num(v) if not isinstance(v, str) else (V.num(v) if not isinstance(V.num(v), V.XLError) else v)
-    return render(x if not isinstance(x, V.XLError) else v, f, "en")
+    lang = "en"
+    if "." not in f and '"' not in f and (re.search(r"[#0] [#0]", f) or re.search(r"0,0+(?![#0,])", f)):
+        # a format typed in French Excel (« # ##0,00 »): the file keeps it as typed, French Excel reads it so
+        f, lang = re.sub(r"(?<=[#0]) (?=[#0])", ",", f.replace(",", ".")), "fr"
+    return render(x if not isinstance(x, V.XLError) else v, f, lang)
 
 
 @fn("EXACT")

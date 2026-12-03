@@ -56,3 +56,32 @@ tenue côté navigateur mais pas de bout en bout : la lecture du classeur par le
 3 035 529 → 3 112 367 octets avant fusion ; après fusion de fec4228 : 3 109 809 → **3 187 220** (+77,4 ko bruts :
 workbook.js, workbook-core.js, workbook.css, chargés à la première carte, plus la colonne des numéros de ligne qui
 s'élargit au-delà de 9 999 lignes ; le premier écran ne charge aucun nouveau module). Plafond : mesuré + 3 500.
+
+## Revue adverse (fichiers réels désordonnés, injection, valeurs Excel, faux déclenchements)
+
+Reproduit puis corrigé, chaque point avec un test (`tests/test_workbook_review.py`, 26 cas : 18 échouaient avant) :
+
+| Constat | Avant | Après |
+|---|---|---|
+| En-tête de groupe fusionné (« Période / Montants ») au-dessus du vrai en-tête | région A2:C5, « Date, Région… » pris pour des valeurs, colonnes D-F perdues | région A3:F9, 6 colonnes typées, total ligne 9 |
+| Une ligne vide dans les données | le tableau coupé en deux, total non vu | une seule région (deux tableaux séparés par une ligne vide restent deux) |
+| Cellule CSV `=HYPERLINK("http://…")`, `=1+1` | devenue **formule active** dans le .xlsx exporté | gardée en texte (`Text`, `data_type="s"`), jamais calculée |
+| Texte « =… » saisi en texte dans Excel | calculé par Bird, réécrit en formule au tri | texte, conservé au tri, au remplissage, à l'éclatement |
+| Résultat de requête écrit (`-x`, `+33 6 12`) | apostrophe visible ajoutée (« '-x ») | valeur exacte, en texte |
+| Export CSV d'une cellule « =… » | injection CSV à l'ouverture dans un tableur | préfixée « ' » (OWASP), les nombres négatifs intacts |
+| CSV : colonne de dates avec « Total » en bas | dates laissées en texte (4/5 < 90 %) | dates typées sur les lignes de données, total en nombre |
+| `=0.1+0.2=0.3` | FAUX | VRAI (comparaison sur 15 chiffres, comme Excel) |
+| `=1E+300*1E+300` | `inf` | `#NOMBRE!` |
+| `=TEXTE(1234,5;"# ##0,00")` (format saisi en français) | « 1234 , » | « 1 234,50 » |
+| Tri `by: [{col, order: "desc"}]` (clé inconnue) | ignorée : tri croissant silencieux | refusé (`PatchError`) |
+| Règles, fichier joint : « corrige la formule chimique de l'eau », « explique la formule E=mc2 », « convertis 3 euros en dollars », « supprime les doublons de cette liste : … », « fige ce moment dans un poème », « corrige les erreurs de mon texte », « fix the errors in my email » | 5 déclenchaient le classeur | 0 (garde-fou des règles ; le modèle décide toujours) |
+
+Banc des déclenchements : 14215/14215 → **14228/14228** (famille `workbook` 44 → 57 cas, 30 OUI / 27 NON, 0 manqué,
+0 faux ; « tableau de bord », « table de multiplication », « tableau de Monet » ajoutés en garde, avec et sans
+fichier). `workbook_eval --rules --ops` inchangé (42/42 dans le périmètre des règles, 29/29 patchs exacts, audit
+12/12 précision 1,0). pytest (`-n 6`, sans `test_core.py`) : 7005 réussis, 1 échec connu du bac à sable
+(`test_quota_api::test_never_on_the_endpoint_of_the_user`). ruff propre. node --test 477/477.
+e2e `workbook.spec.js` 4/4 fonctionnel ; 50 000 lignes : ouverture 12,1-12,6 s, 1 022 nœuds ; desk-light a vu 1 à 5
+tâches longues pendant le défilement sur deux passages (0 en desk-dark) — la lecture openpyxl du serveur tourne sur
+la même machine pendant ce temps : à surveiller, non corrigé. Captures regardées : carte 360 sombre, grille 360 clair.
+Accessibilité : la flèche avant → après du diff est annoncée (`role="img"` + libellé).

@@ -127,7 +127,7 @@ def to_openpyxl(book: Book):
         ws.title = s.name
         first = False
         for (r, c), v in s.cells.items():
-            cell = ws.cell(r, c, v)
+            cell = V.put(ws.cell(r, c), v)
             fmt = s.fmts.get((r, c))
             if fmt:
                 cell.number_format = fmt
@@ -488,7 +488,7 @@ def op_set_values(state, op, touched):
                 x = v.strip()
                 if re.fullmatch(r"[-+]?\d+(?:[.,]\d+)?", x):
                     v = float(x.replace(",", "."))
-            ws.cell(r, c).value = v
+            V.put(ws.cell(r, c), v)
             touched.add((a.sheet, r, c))
             n += 1
     return {"n": n, "range": a.text()}
@@ -722,7 +722,7 @@ def op_to_table(state, op, touched):
         name = _table_name(state, a.sheet)
     for c in range(a.c0, a.c1 + 1):
         if not isinstance(ws.cell(a.r0, c).value, str):
-            ws.cell(a.r0, c).value = str(ws.cell(a.r0, c).value)
+            V.put(ws.cell(a.r0, c), str(ws.cell(a.r0, c).value))
     style = {"medium2": "TableStyleMedium2", "light1": "TableStyleLight1", "none": None}.get(op.get("style") or "medium2",
                                                                                            "TableStyleMedium2")  # fmt: skip
     t = Table(displayName=name, ref=f"{cell_name(a.r0, a.c0)}:{cell_name(a.r1, a.c1)}")
@@ -890,7 +890,7 @@ def _shift_everything(state: State, sheet: str, axis: str, at: int, count: int) 
     for ws in state.wb.worksheets:
         for cell in list(ws._cells.values()):
             v = cell.value
-            if isinstance(v, str) and v.startswith("=") and len(v) > 1:
+            if cell.data_type == "f" and isinstance(v, str) and v.startswith("=") and len(v) > 1:
                 new = shift_formula(v, ws.title, sheet, axis, at, count)
                 if new != v:
                     cell.value = new
@@ -978,15 +978,17 @@ def _rows_rewrite(state: State, g: Region, order: list[int]) -> None:
     for r in order:
         for c in range(g.c0, g.c1 + 1):
             cell = ws._cells.get((r, c))
-            snap[(r, c)] = (cell.value if cell else None, copy.copy(cell._style) if cell is not None else None)
+            snap[(r, c)] = (cell.value if cell else None, copy.copy(cell._style) if cell is not None else None,
+                            cell is not None and cell.data_type == "f")  # fmt: skip
     for i, src in enumerate(order):
         dst = g.r0 + i
         for c in range(g.c0, g.c1 + 1):
-            v, style = snap[(src, c)]
-            if isinstance(v, str) and v.startswith("=") and src != dst:
-                v = F.translate(v, cell_name(src, c), cell_name(dst, c))
+            v, style, is_f = snap[(src, c)]
             cell = ws.cell(dst, c)
-            cell.value = v
+            if is_f and isinstance(v, str):
+                cell.value = F.translate(v, cell_name(src, c), cell_name(dst, c)) if src != dst else v
+            else:
+                V.put(cell, v)
             if style is not None:
                 cell._style = style
 
@@ -1027,8 +1029,8 @@ def op_sort_range(state, op, touched):
         raise PatchError("sort by 1 to 3 columns", "trier sur 1 à 3 colonnes")
     keys = []
     for b in by:
-        if not isinstance(b, dict):
-            raise PatchError("by: [{col, dir}]", "by : [{col, dir}]")
+        if not isinstance(b, dict) or set(b) - {"col", "dir"} or b.get("dir", "asc") not in ("asc", "desc"):
+            raise PatchError("by: [{col, dir: asc|desc}]", "by : [{col, dir : asc|desc}]")
         keys.append((_col_of(state, g, b.get("col")), b.get("dir") == "desc"))
     rows = list(range(g.r0, g.r1 + 1))
     book = state.book
@@ -1076,7 +1078,7 @@ def op_add_column(state, op, touched):
     if any(ws._cells.get((r, c)) is not None and ws._cells[(r, c)].value is not None
            for r in range(g.header, (g.total_row or g.r1) + 1)):  # fmt: skip
         raise PatchError(f"column {col_letter(c)} is not empty", f"la colonne {col_letter(c)} n'est pas vide")
-    hcell = ws.cell(g.header, c, header)
+    hcell = V.put(ws.cell(g.header, c), header)
     left = ws.cell(g.header, g.c1)
     hcell._style = copy.copy(left._style)
     touched.add((g.sheet, g.header, c))
@@ -1090,7 +1092,7 @@ def op_add_column(state, op, touched):
         for i, v in enumerate(vals[: g.n]):
             if isinstance(v, str) and _INJECTION.match(v):
                 raise PatchError("a value cannot start a formula", "une valeur ne peut pas commencer une formule")
-            ws.cell(g.r0 + i, c, v)
+            V.put(ws.cell(g.r0 + i, c), v)
             touched.add((g.sheet, g.r0 + i, c))
         out["n"] = min(len(vals), g.n)
     if g.table:
@@ -1129,7 +1131,7 @@ def op_clean(state, op, touched):
     n = 0
     for r, c in a.cells():
         cell = ws._cells.get((r, c))
-        if cell is None or not isinstance(cell.value, str) or cell.value.startswith("="):
+        if cell is None or not isinstance(cell.value, str) or cell.data_type == "f":
             continue
         v0 = v = cell.value
         if "trim" in todo:
@@ -1154,7 +1156,7 @@ def op_clean(state, op, touched):
                 if cell.number_format == "@":
                     cell.number_format = "General"
         if new != v0:
-            cell.value = new
+            V.put(cell, new)
             touched.add((a.sheet, r, c))
             n += 1
     return {"kind": "clean", "code": op.get("fix"), "do": todo, "n": n, "range": a.text()}
@@ -1166,21 +1168,25 @@ def op_fill_blanks(state, op, touched):
     how = op.get("with") or "above"
     n = 0
     for c in range(a.c0, a.c1 + 1):
-        last = None
+        last, last_f = None, False
         for r in range(a.r0, a.r1 + 1):
             cell = ws._cells.get((r, c))
             v = cell.value if cell is not None else None
             if v is not None and v != "":
-                last = v
+                last, last_f = v, cell.data_type == "f"
                 continue
             new = last if how == "above" else 0 if how == "zero" else op.get("value")
-            if isinstance(new, str) and new.startswith("=") and how == "above":
-                new = F.translate(new, cell_name(r - 1, c), cell_name(r, c))
-            elif isinstance(new, str) and _INJECTION.match(new):
+            if how == "above" and last_f and isinstance(new, str):
+                ws.cell(r, c).value = new = F.translate(new, cell_name(r - 1, c), cell_name(r, c))
+                last = new
+                touched.add((a.sheet, r, c))
+                n += 1
+                continue
+            if how != "above" and isinstance(new, str) and _INJECTION.match(new):
                 raise PatchError("a value cannot start a formula", "une valeur ne peut pas commencer une formule")
             if new is None:
                 continue
-            ws.cell(r, c).value = new
+            V.put(ws.cell(r, c), new)
             touched.add((a.sheet, r, c))
             n += 1
     return {"kind": "fill_blanks", "with": how, "n": n, "range": a.text()}
@@ -1203,16 +1209,13 @@ def op_split_column(state, op, touched):
                for r in range(g.header, g.r1 + 1)):  # fmt: skip
             raise PatchError(f"column {col_letter(c)} is not empty", f"la colonne {col_letter(c)} n'est pas vide")
     for k, h in enumerate(into):
-        ws.cell(g.header, c_new + k, h)._style = copy.copy(ws.cell(g.header, g.c1)._style)
+        V.put(ws.cell(g.header, c_new + k), h)._style = copy.copy(ws.cell(g.header, g.c1)._style)
     for r in range(g.r0, g.r1 + 1):
         v = ws.cell(r, a.c0).value
         parts = str(v).split(sep, len(into) - 1) if v is not None else []
         for k in range(len(into)):
             if k < len(parts):
-                val = parts[k].strip()
-                if _INJECTION.match(val):
-                    val = "'" + val
-                ws.cell(r, c_new + k, val)
+                V.put(ws.cell(r, c_new + k), parts[k].strip())  # « =… » stays text
                 touched.add((g.sheet, r, c_new + k))
     return {"kind": "split", "col": col_letter(a.c0), "into": into, "n": g.n, "sheet": g.sheet}
 
@@ -1264,7 +1267,7 @@ def op_rename_sheet(state, op, touched):
     for ws in state.wb.worksheets:
         for cell in ws._cells.values():
             v = cell.value
-            if isinstance(v, str) and v.startswith("=") and old.lower() in v.lower():
+            if cell.data_type == "f" and isinstance(v, str) and v.startswith("=") and old.lower() in v.lower():
                 try:
                     items = Tokenizer(v).items
                 except Exception:  # noqa: BLE001
@@ -1296,7 +1299,7 @@ def op_delete_sheet(state, op, touched):
             continue
         for cell in ws._cells.values():
             v = cell.value
-            if isinstance(v, str) and v.startswith("=") and any(
+            if cell.data_type == "f" and isinstance(v, str) and v.startswith("=") and any(
                     (sh or "").lower() == name.lower() for sh, *_ in F.references(v, ws.title)):  # fmt: skip
                 refs += 1
     del state.wb[name]

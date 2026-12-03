@@ -151,7 +151,7 @@ function diffTable(diff, lang) {
     h("li", { class: `wb-diff-row is-${r.kind}${r.error ? " is-error" : ""}` },
       h("span", { class: "wb-ref", text: r.ref }),
       side(r.before, true),
-      h("span", { class: "wb-arrow", "aria-label": w.after, text: "→" }),
+      h("span", { class: "wb-arrow", role: "img", "aria-label": w.after, text: "→" }),
       side(r.after, false),
       r.kind === "value" && r.before.k === "s" && ["n", "d"].includes(r.after.k)
         ? chip(`${w.kind[r.before.k] || r.before.k} → ${w.kind[r.after.k] || r.after.k}`, "wb-kind") : null)); // prettier-ignore

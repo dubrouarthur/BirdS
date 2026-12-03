@@ -20,6 +20,10 @@ MIME = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.she
         "xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12", "csv": "text/csv; charset=utf-8"}  # fmt: skip
 
 
+_CSV_INJECTION = re.compile(r"^[=+\-@\t\r]")
+_NUMBER = re.compile(r"[-+]?[\d\s\u202f\u00a0.,]+\s*(%|€)?")
+
+
 def file_name(name: str, version: int, ext: str, sheet: str | None = None) -> str:
     """« classeur.xlsx », v3 → « classeur-bird-v3.xlsx »."""
     stem = re.sub(r"[^\w.\- ]+", "", Path(name).stem).strip()[:60] or "classeur"
@@ -151,7 +155,10 @@ def _csv(state, sheet: str | None, lang: str) -> tuple[bytes, str, str, dict]:
                 text = repr(v) if not v.is_integer() else str(int(v))
                 row.append(text.replace(".", ",") if lang != "en" else text)
             else:
-                row.append(render(v, book.fmt(s.name, r, c), lang))
+                text = render(v, book.fmt(s.name, r, c), lang)
+                if isinstance(v, str) and _CSV_INJECTION.match(text) and not _NUMBER.fullmatch(text):
+                    text = "'" + text  # a text read as a formula by a spreadsheet opening the CSV (OWASP)
+                row.append(text)
         w.writerow(row)
     data = ("﻿" + buf.getvalue()).encode("utf-8")
     return data, MIME["csv"], file_name(state.name, state.version, "csv", s.name if len(book.sheets) > 1 else None), {}

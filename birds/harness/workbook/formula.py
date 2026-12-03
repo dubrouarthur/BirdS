@@ -614,13 +614,13 @@ def _arith(op: str, a, b):
     if isinstance(y, V.XLError):
         return y
     if op == "+":
-        return x + y
+        return V.clean_number(x + y)
     if op == "-":
-        return x - y
+        return V.clean_number(x - y)
     if op == "*":
-        return x * y
+        return V.clean_number(x * y)
     if op == "/":
-        return V.DIV0 if y == 0 else x / y
+        return V.DIV0 if y == 0 else V.clean_number(x / y)
     if op == "^":
         try:
             r = x**y

@@ -15,6 +15,27 @@ ERROR_CODES = tuple(FR_ERRORS)
 _FROM_FR = {v: k for k, v in FR_ERRORS.items()}
 
 
+class Text(str):
+    """A text cell that starts like a formula (« =1+1 » typed as text in Excel, a CSV cell « =HYPERLINK(…) »): it is
+    shown and kept as text, never computed nor written back as a formula (no injection from the data)."""
+
+    __slots__ = ()
+
+    def startswith(self, prefix, *args) -> bool:
+        if prefix == "=" or (isinstance(prefix, tuple) and "=" in prefix):
+            return False if not args else str.startswith(self, prefix, *args)
+        return str.startswith(self, prefix, *args)
+
+
+def put(cell, v):
+    """Write a value into an openpyxl cell as data: a text starting with « = » stays text (openpyxl would otherwise
+    store it as a formula). Formulas are written by the ops that check them, never through this."""
+    cell.value = str(v) if isinstance(v, Text) else v
+    if isinstance(v, str) and str.startswith(v, "="):
+        cell.data_type = "s"
+    return cell
+
+
 class XLError:
     """An Excel error value (« #DIV/0! »). Errors are values: they flow through formulas, never raise."""
 
@@ -227,6 +248,8 @@ def compare(a, b) -> int:
         return -1 if ra < rb else 1
     if ra == 1:
         a, b = a.lower(), b.lower()
+    elif ra == 0 and a != b:  # Excel compares numbers on 15 significant digits: 0.1 + 0.2 = 0.3 is TRUE
+        a, b = float(f"{a:.15g}"), float(f"{b:.15g}")
     return (a > b) - (a < b)
 
 

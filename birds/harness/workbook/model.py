@@ -250,6 +250,8 @@ def book_from_openpyxl(wb, name: str, kind: str = "xlsx") -> Book:
                 v = str(getattr(v, "text", v))
             if isinstance(v, dt.time):
                 v = (v.hour * 3600 + v.minute * 60 + v.second) / 86400
+            if isinstance(v, str) and cell.data_type != "f" and str.startswith(v, "="):
+                v = V.Text(v)  # a text cell « =… »: shown as typed, never computed
             if v is None or v == "":
                 if cell.has_style and cell.number_format not in ("General",):
                     s.fmts[(r, c)] = cell.number_format
@@ -325,10 +327,16 @@ def book_from_csv(path: Path, name: str) -> Book:
     title = re.sub(r"[\\/*?:\[\]]", " ", Path(name).stem)[:31] or "Feuille1"
     s = SheetData(title)
     for j, h in enumerate(t.columns):
-        s.cells[(1, j + 1)] = h
+        s.cells[(1, j + 1)] = V.Text(h) if isinstance(h, str) and h.startswith("=") else h
         s.bold.add((1, j + 1))
+    n_data = len(t.rows)
     for j, h in enumerate(t.columns):
-        col = type_column(h, [r[j] if j < len(r) else None for r in rows])
+        # typed on the data rows: « Total » under a date column must not turn the dates back into text
+        col = type_column(h, [r[j] if j < len(r) else None for r in rows[:n_data]])
+        if len(rows) > n_data:
+            tail = rows[n_data][j] if j < len(rows[n_data]) else None
+            got = type_column(h, [tail]) if col.type == "number" and tail not in (None, "") else None
+            col.values.append(got.values[0] if got is not None and got.type == "number" else None)
         fmt = None
         if col.type == "number":
             fmt = '#,##0.00 "€"' if col.unit == "€" else ("#,##0.##" if any(
@@ -343,8 +351,10 @@ def book_from_csv(path: Path, name: str) -> Book:
                 val = None if raw is None or raw == "" else (raw.strip() if isinstance(raw, str) else raw)
             if val is None:
                 continue
+            if isinstance(val, str) and val.startswith("="):
+                val = V.Text(val)  # a CSV holds data, never formulas (« =HYPERLINK(…) » stays text)
             s.cells[(i + 2, j + 1)] = val
-            if fmt and col.type in ("number", "date"):
+            if fmt and col.type in ("number", "date") and not isinstance(val, str):
                 s.fmts[(i + 2, j + 1)] = fmt
     s.max_row = len(rows) + 1
     s.max_col = len(t.columns)
@@ -474,6 +484,10 @@ def _is_text(v) -> bool:
         r"[-+]?[\d\s.,]+\s*(%|€)?", v.strip())  # fmt: skip
 
 
+def _text_share(s: SheetData, r: int, cols: list[int]) -> float:
+    return sum(_is_text(s.cells.get((r, c))) for c in cols) / max(len(cols), 1)
+
+
 def _row_cells(s: SheetData) -> dict[int, list[int]]:
     rows: dict[int, list[int]] = {}
     for (r, c), v in s.cells.items():
@@ -525,12 +539,25 @@ def regions(book: Book, sheet: str) -> list[Region]:
         nxt = r + 1
         if nxt not in rows or len([c for c in rows[nxt] if cols[0] <= c <= cols[-1] + 1]) < 1:
             continue
+        if nxt not in used and len(rows[nxt]) > len(cols) and _text_share(s, nxt, rows[nxt]) >= 0.6:
+            continue  # a group header above the real one (« Période | Montants » over « Date | Région | … »)
         c0, c1 = cols[0], cols[-1]
         last = r
         k = r + 1
-        while k in rows and any(c0 <= c <= c1 for c in rows[k]):
-            last = k
-            k += 1
+        while True:
+            if k in rows and any(c0 <= c <= c1 for c in rows[k]):
+                last = k
+                k += 1
+                continue
+            # one empty row inside the data (a forgotten line, a gap before « Total »): the table goes on when the
+            # row after it fills the same columns and is not the header of another table
+            after = [c for c in rows.get(k + 1, []) if c0 <= c <= c1]
+            if k not in rows and k + 1 not in used and after and (
+                    len(after) >= max(1, (c1 - c0 + 1) // 2) and _text_share(s, k + 1, after) < 0.6
+                    or _TOTAL.match(str(s.cells.get((k + 1, after[0]))))):  # fmt: skip
+                k += 1
+                continue
+            break
         if last == r:
             continue
         reg = Region(s.name, r, r + 1, last, c0, c1)

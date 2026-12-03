@@ -263,7 +263,8 @@ _LOOKUP = re.compile(r"\b(remplace[rz]?|convertis|convertir|transforme[rz]?|repl
                      r"\b(recherchev|vlookup)s?\b.{0,40}\b(recherchex|xlookup|index)")  # fmt: skip
 _TABLE = re.compile(r"\b(convertis|convertir|transforme[rz]?|mets?|mettre|met|convert|format|turn)\b.{0,50}"
                     r"\b(tableau excel|sous forme de tableau|en tableau|excel table|as a table|into a table)\b")  # fmt: skip
-_FREEZE = re.compile(r"\b(fige[rz]?|figes|bloque[rz]? la (premiere )?ligne|freeze)\b")
+_FREEZE = re.compile(r"\b(fige[rz]?|figes|bloque[rz]?|freeze)\b.{0,25}\b(lignes?|rows?|en-?tetes?|entetes?|headers?|volets?|"
+                     r"panes?|colonnes?|columns?|titres?|premiere|first|top)\b")  # fmt: skip
 _MONEY = re.compile(r"\b(format monetaire|monetaire|en euros?|en €|euros?\b|currency|as money)")
 _PCT = re.compile(r"\b(en pourcentage|format pourcentage|en %|percent(age)? format|as percent)")
 _DATEF = re.compile(r"\b(format date|en date|as dates?|date format)\b")
@@ -278,6 +279,17 @@ _EXPLAIN = re.compile(r"\b(explique[rz]?|explain|que fait|what does|comment marc
                       r"where does)\b.{0,40}?\b([a-z]{1,3}\d{1,7}(?::[a-z]{1,3}\d{1,7})?)\b")  # fmt: skip
 _ADD_COL = re.compile(r"\b(ajoute[rz]?|add|cree[rz]?)\b\s+(?:une\s+|a\s+)?(?:nouvelle\s+|new\s+)?(?:colonne|column)\s+"
                       r"[«\"']?\s*([\w'À-ÿ ]{1,40}?)\s*[»\"']?\s*(?:=|:|qui vaut|egale a|equal to)\s*(.+)$")  # fmt: skip
+# known false friends of the rules, a file attached or not (the model decides; these only stop the safety net):
+# « corrige la formule chimique », « explique la formule E=mc2 », « convertis 3 euros en dollars », a list typed in
+# the message (« supprime les doublons de cette liste : a, b, a »), a text, a mail or code to fix
+_NOT_WORKBOOK = re.compile(r"\bformules? (chimique|mathematique|de politesse|magique|1\b|un\b)|\b\d+([.,]\d+)? ?(euros?|€|dollars?)"
+                           r"\b.{0,20}\b(en|in|to)\b|\b(ce|cette|mon|ma|this|my) (texte|mail|e-mail|courriel|lettre|phrase|"
+                           r"paragraphe|code|liste|poeme|cv|text|email|letter|sentence|list|poem)\b|\bfautes?\b|"
+                           r"\borthographe\b|\bspelling\b")  # fmt: skip
+_WORKBOOK_WORDS = re.compile(r"\b(classeur|fichier|excel|feuilles?|cellules?|colonnes?|lignes?|tableau|workbook|"
+                             r"spreadsheet|sheets?|cells?|columns?|rows?|xlsx|csv)\b")  # fmt: skip
+_INLINE_LIST = re.compile(r":\s*[^,:]{1,40}(?:,[^,:]{1,40}){2,}\s*$")
+_FORMAT_VERB = re.compile(r"\b(mets?|mettre|met|format\w*|affiche[rz]?|passe[rz]?|colonnes?|columns?|cellules?|cells?)\b")
 _COLUMN = re.compile(r"\b(?:colonne|column|col\.?)\s+([a-z]{1,3})\b")
 
 
@@ -326,6 +338,8 @@ def rule_plan(state, words: str, findings: list[dict], lang: str = "fr") -> dict
     t = _words(words)
     if not t:
         return None
+    if _INLINE_LIST.search(words or "") or _NOT_WORKBOOK.search(t) and not _WORKBOOK_WORDS.search(t):
+        return None  # the model may still decide it is about the workbook; the rules never do
     g = state.map.main_region()
     sheet = g.sheet if g else state.book.sheets[0].name
     ops: list[dict] = []
@@ -335,7 +349,12 @@ def rule_plan(state, words: str, findings: list[dict], lang: str = "fr") -> dict
         from birds.harness.workbook.refs import quote_sheet
 
         ref = ex.group(2).upper()
-        return _plan("explain", explain={"range": f"{quote_sheet(sheet)}!{ref}"}, chart="none")
+        from birds.harness.workbook.refs import parse_area
+
+        a = parse_area(ref)
+        s_ = state.book.sheet(sheet)
+        if a.r0 <= max(s_.max_row, 1) and a.c0 <= max(s_.max_col, 1) and "=" not in t[max(0, ex.start(2) - 2):ex.start(2)]:
+            return _plan("explain", explain={"range": f"{quote_sheet(sheet)}!{ref}"}, chart="none")
     m = _FIX_REF.search(words or "")
     if m and findings:
         from birds.harness.workbook.refs import parse_area
@@ -372,7 +391,7 @@ def rule_plan(state, words: str, findings: list[dict], lang: str = "fr") -> dict
     if _FREEZE.search(t) and g is not None:
         ops.append({"op": "freeze", "sheet": g.sheet, "cell": f"A{g.header + 1}"})
     for rx, fmt in ((_MONEY, "currency_eur"), (_PCT, "percent_1"), (_DATEF, "date_fr")):
-        if rx.search(t):
+        if rx.search(t) and _FORMAT_VERB.search(t):
             reg, ci = _named_column(state, t, words)
             if ci is not None:
                 ops.append({"op": "number_format", "range": _col_range(reg, ci), "format": fmt})
