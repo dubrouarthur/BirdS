@@ -66,6 +66,13 @@ async function page(browser, { phone, scheme, lang, hosted }) {
           headers: { "retry-after": "3", "content-type": "text/plain" },
           body: "Too Many Requests",
         });
+      if (what === "429c")
+        // answers already running from this network (server.py « concurrency_limit », Retry-After 5 there)
+        return route.fulfill({
+          status: 429,
+          headers: { "retry-after": "2" },
+          json: { detail: { code: "concurrency_limit", message: "too many answers running at once, wait a moment" } },
+        });
       if (what === "422")
         return route.fulfill({
           status: 422,
@@ -409,6 +416,36 @@ async function model(browser, opts) {
   const n = p.chats.length;
   await p.waitForTimeout(3800);
   check(p.chats.length > n, `${tag}: sent again after the countdown`);
+  // answers already running from this network: its own words (not « too many requests »), then the same countdown
+  p.plan = ["429c", "down"];
+  const before = p.chats.length;
+  await p.fill("#composer-input", "Encore une fois");
+  await p.keyboard.press("Control+Enter");
+  await p.waitForFunction(() => /déjà en cours|already running/.test([...document.querySelectorAll(".notice")].pop()?.innerText || ""));
+  const rc = await p.locator(".notice").last().innerText();
+  await p.screenshot({ path: path.join(SHOTS, `model-busy-${tag}.png`) });
+  // the card's primary button (« Passer sur Bird local ») reads: its words against its own background, WCAG AA
+  const ratio = await p.evaluate(() => {
+    const b = [...document.querySelectorAll(".notice-error .btn-primary")].pop();
+    if (!b) return null;
+    const lum = (c) => {
+      const [r, g, bl] = c.match(/[\d.]+/g).slice(0, 3).map((v) => {
+        const x = Number(v) / 255;
+        return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    };
+    const st = getComputedStyle(b);
+    const [l1, l2] = [lum(st.color), lum(st.backgroundColor)].sort((x, y) => y - x);
+    return (l1 + 0.05) / (l2 + 0.05);
+  });
+  check(ratio === null || ratio >= 4.5, `${tag}: the error card's primary button is readable (contrast ${ratio?.toFixed(1)})`);
+  check(
+    !/demandes en peu|requests in a short/.test(rc) && !/HTTP 429/.test(rc.split(fr ? "Détails" : "Technical")[0]) && !!(await p.$(".notice [data-until]")),
+    `${tag}: concurrency_limit in its own words, with the countdown`,
+  );
+  for (let i = 0; i < 60 && p.chats.length < before + 2; i++) await p.waitForTimeout(100); // the resend, node side
+  check(p.chats.length >= before + 2, `${tag}: sent again after the concurrency countdown`);
   // a friendly code with the server's English text: the French sentence, the raw text folded away
   p.plan = ["422"];
   await p.fill("#composer-input", "Une image");

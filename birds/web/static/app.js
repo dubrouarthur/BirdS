@@ -2510,6 +2510,8 @@ function httpMessage(status, detail) {
   if (code === "pair_required" || code === "pair_invalid" || code === "pair_locked")
     return t("local.err.pair");
   if (code === "quota_reached") return t("error.quota_reached"); // the day's quota, not the minute's
+  // answers already running from this network (another tab, a shared office line): said as such, the countdown follows
+  if (code === "concurrency_limit") return t("error.concurrency_limit");
   // a 429 from our server, the Vercel gateway or a proxy: the same words, whatever its body (SYS-06)
   if (status === 429) return t("error.rate_limited");
   if (code === "access_code") return t("error.access");
@@ -2952,6 +2954,8 @@ async function runTurn(turn, extra = {}) {
             ? "rate_limited"
             : detail?.code || `http_${response.status}`,
         message: httpMessage(response.status, detail),
+        // a 429 keeps « rate_limited » (countdown, resend); its cause picks the card's words
+        cause: detail?.code === "concurrency_limit" ? "concurrency_limit" : undefined,
         // the raw status and the server's own words, folded under « Détails techniques »
         detail: [`HTTP ${response.status}`, detail?.message]
           .filter(Boolean)

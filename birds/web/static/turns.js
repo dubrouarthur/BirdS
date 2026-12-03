@@ -1495,7 +1495,9 @@ function renderError(turn, isLast) {
         : Number(http[1]) >= 500
           ? t("error.internal")
           : t("error.generic")
-      : errorText(code, t, turn.mode);
+      : code === "rate_limited" && turn.error.cause === "concurrency_limit"
+        ? t("error.concurrency_limit") // answers already running from this network: not « too many requests »
+        : errorText(code, t, turn.mode);
   // the server's own sentence (often English, for an administrator) is only a technical detail; for the hosted
   // model, where the visitor can do nothing about it, it is not shown at all
   const raw =

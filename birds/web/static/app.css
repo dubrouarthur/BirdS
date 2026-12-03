@@ -2462,7 +2462,9 @@ details[open] > summary > .chev {
   background: var(--danger-bg);
   color: var(--danger-ink);
 }
-.notice-error .btn {
+/* the card's red ink stays off its buttons; a primary keeps its own ink (« Passer sur Bird local » after a 429 read
+   black on black in light, white on white in dark: e2e pass of 03/12/2026) */
+.notice-error .btn:not(.btn-primary) {
   color: var(--ink);
 }
 .notice-calm > .icon {
