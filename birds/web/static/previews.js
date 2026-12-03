@@ -51,7 +51,7 @@ export function chartSvg(ch, w, h) {
   const pal = (Array.isArray(ch?.pal) ? ch.pal : []).filter((c) => HEX.test(String(c)));
   const col = (j) => `#${pal[j % Math.max(1, pal.length)] || "1e5bd8"}`;
   const unit = String(ch?.u || "");
-  const fs = 17;
+  const fs = Number(ch?.fs) > 0 ? Number(ch.fs) : 17; // a slide or a phone column asks for larger text
   if (!cats.length || !ser.length) return svg;
   const legend = ser.length > 1 || ch.t === "pie";
   const legendItems = ch.t === "pie" ? cats : ser.map((x) => String(x.n || ""));
@@ -94,47 +94,81 @@ export function chartSvg(ch, w, h) {
     svg.append(s("circle", { cx, cy, r: r * 0.58, fill: "#fff" }));
     return svg;
   }
-  const flat = ser.flatMap((x) => x.v.map(num));
-  const max = Math.max(...flat, 0) || 1;
-  const min = Math.min(...flat, 0);
-  const span = max - min || 1;
+  // a missing value stays missing (a gap in the line, an empty slot), never drawn as zero
+  const has = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  const flat = ser.flatMap((x) => x.v.filter(has).map(Number));
+  // the layout the server decided once for every renderer (birds/harness/chartsense.look): the range, values or
+  // an axis; without it, bars from zero and values when there are 16 of them or fewer, as before
+  const lk = ch.lk && typeof ch.lk === "object" ? ch.lk : {};
+  const lkNum = (k) => (Number.isFinite(Number(lk[k])) && lk[k] !== null && lk[k] !== "" ? Number(lk[k]) : null);
+  const lo = lkNum("ymin") ?? Math.min(...flat, 0);
+  const hi = lkNum("ymax") ?? (Math.max(...flat, 0) || 1);
+  const span = hi - lo || 1;
+  const axis = lk.labels ? lk.labels === "axis" : cats.length * ser.length > 16;
+  const ticks = axis || lk.break === true; // an axis that does not start at zero is always drawn, with its values
   if (ch.t === "barh") {
-    const left = Math.min(W * 0.35, 12 + Math.max(...cats.map((c) => c.length)) * fs * 0.5);
+    const left = Math.min(W * 0.42, 12 + Math.max(...cats.map((c) => c.length)) * fs * 0.5);
+    const maxc = Math.max(4, Math.floor((left - 12) / (fs * 0.5))); // a label wider than its column ends in « … »
     const slot = plotH / cats.length;
     const bh = (slot * 0.62) / ser.length;
+    const x0 = left + ((W - left - 70) * (Math.min(Math.max(0, lo), hi) - Math.min(lo, 0))) / span;
     cats.forEach((c, i) => {
       svg.append(s("text", { x: left - 10, y: slot * (i + 0.5) + 6, "text-anchor": "end", "font-size": fs,
-                             fill: "#121a2e" }, c.slice(0, 32)));
+                             fill: "#121a2e" }, c.length > maxc ? `${c.slice(0, maxc - 1)}…` : c));
       ser.forEach((x, j) => {
-        const v = num(x.v[i]);
-        const bw = ((W - left - 70) * Math.max(0, v - Math.min(min, 0))) / span;
+        if (!has(x.v[i])) return;
+        const v = Number(x.v[i]);
+        const bw = ((W - left - 70) * Math.max(0, v - Math.min(lo, 0))) / span;
         const y = slot * i + slot * 0.19 + j * bh;
         svg.append(s("rect", { x: left, y, width: Math.max(0, bw), height: bh - 3, fill: col(j) }));
         svg.append(s("text", { x: left + bw + 8, y: y + bh / 2 + 5, "font-size": fs, "font-weight": 700,
                                fill: "#121a2e" }, fmtValue(x.v[i], unit)));
       });
     });
+    svg.append(s("line", { x1: x0, x2: x0, y1: 0, y2: plotH, stroke: "#d9dee8", "stroke-width": 1.5 }));
     return svg;
   }
-  const top = 34;
+  const top = ticks || unit ? 40 : 34;
   const bottom = plotH - 30;
-  const slot = W / cats.length;
-  const y = (v) => bottom - ((num(v) - Math.min(min, 0)) / span) * (bottom - top);
-  svg.append(s("line", { x1: 0, x2: W, y1: y(0), y2: y(0), stroke: "#d9dee8", "stroke-width": 1.5 }));
-  cats.forEach((c, i) =>
-    svg.append(s("text", { x: slot * (i + 0.5), y: plotH - 6, "text-anchor": "middle", "font-size": fs,
-                           fill: "#121a2e" }, c.slice(0, 18))),
-  );
+  const left = ticks ? 64 : 0; // the value axis, when values are not written on the marks
+  const slot = (W - left) / cats.length;
+  const y = (v) => bottom - ((Number(v) - lo) / span) * (bottom - top);
+  const base = y(Math.min(Math.max(0, lo), hi));
+  if (ticks) {
+    const step = lkNum("step") || span / 4;
+    for (let g = lo, n = 0; g <= hi + step / 1e6 && n < 12; g += step, n += 1) {
+      svg.append(s("line", { x1: left, x2: W, y1: y(g), y2: y(g), stroke: "#d9dee8", "stroke-width": 1,
+                             class: "sh-grid" }));
+      svg.append(s("text", { x: left - 8, y: y(g) + 6, "text-anchor": "end", "font-size": fs - 2,
+                             fill: "#586078" }, fmtValue(Math.round(g * 1e6) / 1e6, "")));
+    }
+  }
+  if (unit && (ticks || ch.t === "line"))
+    svg.append(s("text", { x: 0, y: 16, "font-size": fs - 2, fill: "#586078", class: "sh-unit" }, unit));
+  svg.append(s("line", { x1: left, x2: W, y1: base, y2: base, stroke: "#d9dee8", "stroke-width": 1.5 }));
+  const every = Math.max(1, Math.ceil((cats.length * 7 * fs * 0.5) / Math.max(1, W - left)));
+  cats.forEach((c, i) => {
+    if (i % every) return; // labels that would overlap: one in N, never cut mid-word on top of each other
+    svg.append(s("text", { x: left + slot * (i + 0.5), y: plotH - 6, "text-anchor": "middle", "font-size": fs,
+                           fill: "#121a2e" }, c.slice(0, Math.max(4, Math.floor((slot * every) / (fs * 0.55))))));
+  });
   if (ch.t === "line") {
     ser.forEach((x, j) => {
-      const pts = x.v.map((v, i) => [slot * (i + 0.5), y(v)]);
-      svg.append(s("polyline", { points: pts.map((p) => p.join(",")).join(" "), fill: "none", stroke: col(j),
-                                 "stroke-width": 4, "stroke-linejoin": "round" }));
-      pts.forEach(([px2, py], i) => {
-        svg.append(s("circle", { cx: px2, cy: py, r: 6, fill: "#fff", stroke: col(j), "stroke-width": 3 }));
-        if (cats.length * ser.length <= 16)
-          svg.append(s("text", { x: px2, y: py - 14, "text-anchor": "middle", "font-size": fs, "font-weight": 700,
-                                 fill: "#121a2e" }, fmtValue(x.v[i], unit)));
+      const runs = [[]];
+      x.v.forEach((v, i) => {
+        if (has(v)) runs[runs.length - 1].push([left + slot * (i + 0.5), y(v), i]);
+        else if (runs[runs.length - 1].length) runs.push([]);
+      });
+      runs.forEach((run) => {
+        if (run.length > 1)
+          svg.append(s("polyline", { points: run.map((p) => `${p[0]},${p[1]}`).join(" "), fill: "none",
+                                     stroke: col(j), "stroke-width": 4, "stroke-linejoin": "round" }));
+        run.forEach(([px2, py, i]) => {
+          svg.append(s("circle", { cx: px2, cy: py, r: 6, fill: "#fff", stroke: col(j), "stroke-width": 3 }));
+          if (!axis)
+            svg.append(s("text", { x: px2, y: py - 14, "text-anchor": "middle", "font-size": fs, "font-weight": 700,
+                                   fill: "#121a2e" }, fmtValue(x.v[i], unit)));
+        });
       });
     });
     return svg;
@@ -142,10 +176,11 @@ export function chartSvg(ch, w, h) {
   const bw = (slot * 0.64) / ser.length;
   ser.forEach((x, j) =>
     x.v.forEach((v, i) => {
-      const bx = slot * i + slot * 0.18 + j * bw;
-      const y0 = Math.min(y(v), y(0));
-      svg.append(s("rect", { x: bx, y: y0, width: bw - 4, height: Math.abs(y(0) - y(v)), fill: col(j) }));
-      if (cats.length * ser.length <= 16)
+      if (!has(v)) return;
+      const bx = left + slot * i + slot * 0.18 + j * bw;
+      const y0 = Math.min(y(v), base);
+      svg.append(s("rect", { x: bx, y: y0, width: bw - 4, height: Math.abs(base - y(v)), fill: col(j) }));
+      if (!axis)
         svg.append(s("text", { x: bx + (bw - 4) / 2, y: y0 - 8, "text-anchor": "middle", "font-size": fs,
                                "font-weight": 700, fill: "#121a2e" }, fmtValue(v, unit)));
     }),

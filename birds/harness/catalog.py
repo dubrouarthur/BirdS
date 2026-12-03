@@ -209,10 +209,13 @@ MODULES: tuple[Module, ...] = (
     ),
     Module(
         "lookup_entity", PREFILL, "opendata",
-        "fiche Wikipédia d'une personne, organisation, ville ou lieu (nom mal écrit : corrigé)",
-        "Wikipedia card of a named person, organisation, town or landmark (misspelt: corrected)",
+        "fiche Wikipédia d'une personne, organisation, ville, lieu, espèce ou race (nom mal écrit : corrigé ; pas un "
+        "terme à définir)",
+        "Wikipedia card of a named person, organisation, town, landmark, species or breed (misspelt: corrected; not a "
+        "term to define)",
         {"name": Arg("str", True, fr="nom propre", en="proper name")},
         (("c'est quoi Airbus ?", {"name": "Airbus"}), ("c'est qui marie curi ?", {"name": "Marie Curie"}),
+         ("cest quoi un shiba inu", {"name": "Shiba Inu"}), ("what's a quokka?", {"name": "Quokka"}),
          ("tell me about the OECD", {"name": "OECD"}), ("who is albert einstien", {"name": "Albert Einstein"})),
     ),
     Module(
@@ -289,6 +292,18 @@ MODULES: tuple[Module, ...] = (
          ("courbe de x² - 4x + 3, où s'annule-t-elle ?", {"expr": "x^2 - 4x + 3"}),
          ("trace la cardioïde r = 1 + cos θ", {"expr": "r = 1 + cos θ"}),
          ("plot e^-x² with its derivative", {"expr": "e^-x^2", "derivative": "yes"})),
+    ),
+    # ---- Bird's drawings (birds/harness/tools/draw.py): the router decides THAT a drawing is wanted; the scene of
+    # named shapes comes from its own composer call (like analysis/planner.py), so this line stays short
+    Module(
+        "draw_scene", PREFILL, "draw",
+        "dessin simple : scène, dessin d'enfant, esquisse de logo, carte (ni photo ni chiffres)",
+        "simple drawing: scene, child's drawing, logo sketch, card (no photo, no figures)",
+        {"subject": Arg("str", True, fr="ce qu'il faut dessiner", en="what to draw"),
+         "edit": Arg("enum", choices=("new", "change"), soft=True)},
+        (("dessine-moi un mouton", {"subject": "un mouton"}),
+         ("draw a house with a tree and a sun", {"subject": "a house with a tree and a sun"}),
+         ("ajoute un soleil", {"subject": "un soleil", "edit": "change"})),
     ),
     Module(
         "office", HINT, "office",

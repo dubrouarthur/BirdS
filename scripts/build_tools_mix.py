@@ -56,7 +56,7 @@ SOURCE, LICENSE = "bird_tools", "apache-2.0"
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
 NATIVE = {"get_weather", "find_places", "find_company", "convert_currency", "work_calendar", "lookup_entity",
           "get_statistics", "find_tenders", "find_papers", "find_commune", "get_quote", "plot_function",
-          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird"}
+          "route_travel", "check_identifier", "water_quality", "get_brief", "about_bird", "draw_scene"}
 
 # ---------------------------------------------------------------- slot lists
 TOWNS_FR = [
@@ -386,6 +386,32 @@ def places(rng):
     for lm in LANDMARKS_EN:
         m = _m("find_places", query=lm.removeprefix("the "))
         yield "ple2", "en", f"where is {lm}?", None, _lab([m], native=m)
+
+
+# a kind of place wanted with no place said (owner's report, 02/12/2026: « il me faut une pizza »): find_places with
+# the kind and NO « near » (the harness uses the shared position or « Ma ville », else asks where); the food itself
+# (a recipe, its history, calories) is no place. Worded apart from bench_maps.PLACES_NOCENTRE_ROUTER (evaluation).
+NOCENTRE_FOOD = [("la pizza", "une pizza", "pizza"), ("les sushis", "des sushis", "sushi"),
+                 ("le kebab", "un kebab", "kebab"), ("la crêpe", "une crêpe", "crêpe")]  # fmt: skip
+
+
+def places_nocentre(rng):
+    for sing, _plur, art, key, en in KINDS:
+        if key in ("museum", "coworking", "charging station", "parking"):
+            continue
+        for tid, t in rng.sample([("nc1", f"j'ai besoin d'{art} {sing}"), ("nc2", f"faut que je trouve {art} {sing}"),
+                                  ("nc3", f"tu connais {art} {sing} ?"), ("nc4", f"vite, {art} {sing}")], 2):  # fmt: skip
+            yield tid, "fr", t, None, _lab([_m("find_places", query=key)])
+        word = en.rstrip("s") if not en.endswith("ies") else en[:-3] + "y"
+        a = "an" if word[:1].lower() in "aeiou" else "a"
+        yield "nce1", "en", f"where can I find {a} {word}?", None, _lab([_m("find_places", query=key)])
+    for tid, t in (("nc5", "envie d'une pizza, une idée ?"), ("nce2", "craving a pizza right now"),
+                   ("nce3", "any decent pizza place you know?")):  # « pizza place »: the kind, as « pizzeria »
+        yield tid, "fr" if tid == "nc5" else "en", t, None, _lab([_m("find_places", query="pizza")])
+    for the, one, word in NOCENTRE_FOOD:
+        for tid, t in (("nn1", f"donne-moi une recette de {word}"), ("nn2", f"{the} : d'où ça vient ?"),
+                       ("nn3", f"combien de calories dans {one} ?"), ("nne1", f"how do I make {word} at home?")):
+            yield tid, "en" if tid.startswith("nne") else "fr", t, None, _lab([])
 
 
 def company(rng):
@@ -1466,6 +1492,58 @@ def about(rng):
         yield tid, lang, t, None, _lab([], web=tid in ("abn1", "abne1"))
 
 
+# ---------------------------------------------------------------- Bird's drawings (family "draw": draw_scene)
+# the router decides THAT a drawing is wanted (subject in the user's words); the scene itself is the composer's
+# (draw_records below). Negatives share the words with the nearby modules: a formula, figures, a flowchart, code, a
+# photo, a brand or a real person, a how-to, the figurative senses (scripts/bench_draw.py holds the bench's own).
+DR_SUBJECTS_FR = ["un mouton", "un chat", "un chien", "une maison", "un arbre", "une vache", "un cheval", "un lapin",
+                  "un renard", "un hibou", "un ours", "une voiture", "un bateau", "une fusée", "un vélo", "un château",
+                  "une école", "un gâteau", "un cœur", "un papillon", "une tente", "un poisson", "un canard",
+                  "une montagne", "une fleur", "un sapin", "un bonhomme", "un train", "un bus", "un avion"]  # fmt: skip
+DR_EXTRAS_FR = ["avec un soleil", "sous la pluie de nuages", "dans un pré", "au bord d'un lac", "la nuit avec la lune",
+                "dans la neige", "près d'un arbre", "avec trois ballons", "au coucher du soleil", "dans un jardin"]  # fmt: skip
+DR_SUBJECTS_EN = ["a sheep", "a cat", "a dog", "a house", "a tree", "a cow", "a horse", "a rabbit", "a fox", "an owl",
+                  "a bear", "a car", "a boat", "a rocket", "a bike", "a castle", "a cake", "a heart", "a butterfly",
+                  "a tent", "a fish", "a duck", "a mountain", "a flower", "a pine tree", "a train", "a bus"]  # fmt: skip
+DR_EXTRAS_EN = ["with a sun", "in a meadow", "by a lake", "at night with the moon", "in the snow", "next to a tree",
+                "with three balloons", "at sunset", "in a garden"]  # fmt: skip
+DR_NEG = [  # (template id, text): the drawing words in other modules' asks or other senses
+    ("drn1", "dessine la courbe de x^2 - 1"), ("drn1", "dessine sin(x) entre 0 et π"),
+    ("drn2", "dessine un graphique des ventes : janvier 120, février 140, mars 160"),
+    ("drn2", "dessine un camembert de la répartition des dépenses"),
+    ("drn3", "dessine le schéma du processus de commande"), ("drn3", "fais un organigramme du service"),
+    ("drn4", "écris un code Python matplotlib qui dessine un carré"), ("drn4", "fais un logo svg pour la boulangerie"),
+    ("drn5", "comment dessiner un cheval facilement ?"), ("drn5", "quel logiciel pour dessiner sur tablette ?"),
+    ("drn6", "dessine-moi les grandes lignes du projet"), ("drn6", "esquisse une réponse au client"),
+    ("drn6", "illustre ton propos avec un exemple"), ("drn6", "le dessin animé préféré des enfants"),
+    ("drn7", "génère une photo réaliste d'un chien"), ("drn7", "dessine le logo de Nike"),
+    ("drn7", "dessine un portrait d'Emmanuel Macron"), ("drn8", "dessine l'itinéraire de Paris à Lyon"),
+    ("drne1", "draw conclusions from the survey"), ("drne1", "draw up a contract for the supplier"),
+    ("drne2", "draw a flowchart of the hiring process"), ("drne2", "draw the derivative of x^3"),
+    ("drne3", "how to draw a cat step by step?"), ("drne3", "draw a bar chart of revenue: Q1 10, Q2 12, Q3 15"),
+]  # fmt: skip
+
+
+def draw(rng):
+    for s in DR_SUBJECTS_FR:
+        for tid, t in (("dr1", f"dessine-moi {s}"), ("dr2", f"fais un dessin de {s.split(' ', 1)[1]}"),
+                       ("dr3", f"dessine {s} {rng.choice(DR_EXTRAS_FR)}"), ("dr4", f"un petit dessin d'{s}"),
+                       ("dr5", f"illustre {s} pour une carte d'anniversaire")):  # fmt: skip
+            from birds.harness.draw_intents import subject_of
+
+            m = _m("draw_scene", subject=subject_of(t))
+            yield tid, "fr", t, None, _lab([m], native=m)
+    for s in DR_SUBJECTS_EN:
+        for tid, t in (("dre1", f"draw me {s}"), ("dre2", f"sketch {s} {rng.choice(DR_EXTRAS_EN)}"),
+                       ("dre3", f"doodle {s}"), ("dre4", f"make a simple drawing of {s}")):  # fmt: skip
+            from birds.harness.draw_intents import subject_of
+
+            m = _m("draw_scene", subject=subject_of(t))
+            yield tid, "en", t, None, _lab([m], native=m)
+    for tid, t in DR_NEG:
+        yield tid, "en" if tid.startswith("drne") else "fr", t, None, _lab([], web=False)
+
+
 # ---------------------------------------------------------------- the morning brief (family "brief")
 BR_NEG = [  # (template id, text): a brief to write, a debrief, a brief on a topic, the weather or the news alone
     ("brn1", "rédige le brief créatif pour l'agence"), ("brn1", "écris un brief client pour la refonte du site"),
@@ -1540,9 +1618,51 @@ def multi(rng):
                 [_m("get_weather", place=t, day=de), _m("convert_currency", amount=amount, **{"from": code, "to": "EUR"})])
 
 
+# « cest quoi un maine coon » (owner report 02/12/2026): an encyclopedia entry (a breed, a species, a landmark) asked
+# lowercase, without apostrophe or after « un / une / a / an » gets its card; a term to define (« un ROI ») and the
+# conversation itself (« c'est quoi ton prénom ? ») get none. Entries and terms disjoint from
+# scripts/bench_entity_define.py (the eval set).
+ENTRY_FR = [("sacré de birmanie", "Sacré de Birmanie"), ("bengal", "Bengal"), ("golden retriever", "Golden retriever"),
+            ("border collie", "Border collie"), ("shiba inu", "Shiba inu"), ("panda roux", "Panda roux"),
+            ("fennec", "Fennec"), ("narval", "Narval"), ("pangolin", "Pangolin"), ("capybara", "Capybara"),
+            ("tardigrade", "Tardigrade"), ("baobab", "Baobab"), ("arc de triomphe", "Arc de Triomphe"),
+            ("pont du gard", "Pont du Gard"), ("viaduc de millau", "Viaduc de Millau")]
+ENTRY_EN = [("ragdoll", "Ragdoll"), ("bernese mountain dog", "Bernese Mountain Dog"), ("red panda", "Red panda"),
+            ("narwhal", "Narwhal"), ("quokka", "Quokka"), ("golden gate bridge", "Golden Gate Bridge")]
+TERM_FR = ["un ROI", "un tableau croisé dynamique", "une marge brute", "un bilan comptable", "un livrable",
+           "un webinaire", "une feuille de route", "un rétroplanning", "un onboarding", "une lettre de mission"]
+TERM_EN = ["a ROI", "a pivot table", "a gross margin", "a deliverable", "a roadmap"]
+CHAT_FR = ["cest quoi ton prénom", "c'est quoi la prochaine étape ?", "c'est quoi ce message d'erreur ?",
+           "c'est quoi le souci ?", "c koi le mieux entre les deux", "c'est quoi ta couleur préférée ?"]
+CHAT_EN = ["whats your favourite colour", "what's the next step?", "what is this error message?"]
+
+
+def entity_define(rng):
+    for x, name in ENTRY_FR:
+        m = _m("lookup_entity", name=name)
+        art = "une" if x in ("panda roux",) else "un"
+        for tid, t in (("ed1", f"cest quoi {art} {x}"), ("ed2", f"c'est quoi {art} {x} ?"), ("ed3", f"c koi {art} {x}"),
+                       ("ed4", f"qu'est-ce qu'{art} {x} ?"), ("ed5", f"{art} {x} c'est quoi ?")):  # fmt: skip
+            yield tid, "fr", t, None, _lab([m], native=m)
+    for x, name in ENTRY_EN:
+        m = _m("lookup_entity", name=name)
+        for tid, t in (("ede1", f"what is a {x}"), ("ede2", f"whats a {x}?")):
+            yield tid, "en", t, None, _lab([m], native=m)
+    for x in TERM_FR:
+        yield "edn1", "fr", f"c'est quoi {x} ?", None, _lab()
+        yield "edn2", "fr", f"cest quoi {x}", None, _lab()
+    for x in TERM_EN:
+        yield "edne1", "en", f"what is {x}?", None, _lab()
+    for t in CHAT_FR:
+        yield "edn3", "fr", t, None, _lab()
+    for t in CHAT_EN:
+        yield "edne2", "en", t, None, _lab()
+
+
 FAMILIES = (
     weather,
     places,
+    places_nocentre,
     company,
     fx,
     clock_items,
@@ -1563,6 +1683,8 @@ FAMILIES = (
     water,
     briefs,
     about,
+    draw,
+    entity_define,
     multi,
 )
 
@@ -1609,7 +1731,7 @@ def check(text: str, history, label: dict) -> bool:
             return False
         if m["tool"] == "event" and when.event_ask(text, NOW, detect_lang(text)) is None:
             return False
-        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about") and R.veto_reason(R.Call(m["tool"], args),
+        if catalog.BY_NAME[m["tool"]].family in ("opendata", "finance", "plot", "identifier", "water", "brief", "about", "draw") and R.veto_reason(R.Call(m["tool"], args),
                                                                                         text):  # fmt: skip
             return False  # a label the harness would refuse is never taught
     return True
@@ -1644,10 +1766,11 @@ def native_record(text, lang, history, label, rid: str) -> dict | None:
 
 
 # share of the positive router records per family (the rest of the budget goes to negatives)
-FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
+FAMILY_SHARE = {"weather": 0.09, "places": 0.10, "places_nocentre": 0.01, "company": 0.05, "fx": 0.08, "clock_items": 0.07, "events": 0.05,
                 "charts": 0.04, "images": 0.04, "office": 0.06, "followups": 0.06, "cards": 0.05,
                 "opendata": 0.09, "finance": 0.05, "plot": 0.04, "routes": 0.05,
-                "identifiers": 0.04, "water": 0.03, "briefs": 0.03, "about": 0.01, "multi": 0.02}  # fmt: skip
+                "identifiers": 0.04, "water": 0.03, "briefs": 0.03, "about": 0.01, "draw": 0.03, "entity_define": 0.01,
+                "multi": 0.02}  # fmt: skip
 
 
 def _negative(label: dict) -> bool:
@@ -1954,7 +2077,69 @@ def build(n: int = 6000, seed: int = 0, heldout_share: float = 0.12) -> dict:
         st[split]["tool_call_extra"] += sum(r["task"] == "tool_call_extra" for r in ce[split])
         st[split]["fr"] += sum(r["lang"] == "fr" for r in ce[split])
     st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(ce["held"]))
+    dr = draw_records(seed)  # Bird's drawings: the composer's scenes and the edits as operations (02/12/2026)
+    for split in ("train", "eval"):
+        out[split] += dr[split]
+        st[split]["draw"] = len(dr[split])
+        st[split]["records"] += len(dr[split])
+        st[split]["fr"] += sum(r["lang"] == "fr" for r in dr[split])
+    st["held_out_templates"] = sorted(set(st["held_out_templates"]) | set(dr["held"]))
     out["stats"] = st
+    return out
+
+
+# ---------------------------------------------------------------- Bird's drawings: the composer and the edits
+# Each scene taught is a vetted one: made by the rules composer from the words (birds/harness/draw.compose_rules),
+# checked by draw.normalize, every named thing present; each edit is the parser's operations on such a scene
+# (draw.parse_edit), checked by apply_ops. The model learns to write what the harness already draws well.
+DRAW_COMPOSE_FR = [
+    "dessine-moi {s}", "fais un dessin de {s} {x}", "un dessin d'enfant : {s} {x}", "illustre {s} {x}",
+]
+DRAW_EDITS = [
+    ("fr", "ajoute un soleil"), ("fr", "ajoute un arbre à gauche"), ("fr", "plus grand"), ("fr", "mets-le en bleu"),
+    ("fr", "enlève les nuages"), ("fr", "fais-en une scène de nuit"), ("fr", "ajoute deux nuages"),
+    ("fr", "mets-le en rouge et plus petit"), ("en", "add a rainbow"), ("en", "make it bigger"),
+    ("en", "make it green"), ("en", "add a tree on the left"), ("en", "remove the clouds"),
+]  # fmt: skip
+
+
+def draw_records(seed: int = 0, heldout_share: float = 0.12) -> dict:
+    from birds.harness import draw as D
+    from birds.harness.tools import draw as T
+
+    rng = random.Random(f"{seed}-draw")
+    out: dict = {"train": [], "eval": [], "held": ["draw_compose_heldout"]}
+    asks = []
+    for s in DR_SUBJECTS_FR:
+        for tpl in DRAW_COMPOSE_FR:
+            asks.append(("fr", tpl.format(s=s, x=rng.choice(DR_EXTRAS_FR)).strip()))
+    for s in DR_SUBJECTS_EN:
+        asks.append(("en", f"draw {s} {rng.choice(DR_EXTRAS_EN)}"))
+    for i, (lang, ask) in enumerate(asks):
+        scene = D.compose_rules(ask, lang=lang)
+        if scene is None or D.anchor(scene, ask, lang)[1]:
+            continue
+        slim = {"title": scene["title"], "background": scene["background"], "ground": scene["ground"],
+                "items": [{k: v for k, v in it.items() if k in ("kind", "x", "y", "size", "color", "flip", "text")}
+                          for it in scene["items"]]}  # fmt: skip
+        msgs = T.messages(ask, lang) + [{"role": "assistant", "content": T._dump(slim)}]
+        # held out: one ask in eight (its own template name, never in train)
+        split = "eval" if i % int(1 / heldout_share) == 0 else "train"
+        tpl = "draw_compose_heldout" if split == "eval" else "draw_compose"
+        out[split].append({"id": f"{SOURCE}-draw-{split}-{i}-{lang}", "source": SOURCE, "license": LICENSE,
+                           "lang": lang, "task": "draw_compose", "thinking": False, "messages": msgs,
+                           "template": tpl})  # fmt: skip
+        if i % 3 == 0:
+            for j, (el, words) in enumerate(DRAW_EDITS):
+                if el != lang:
+                    continue
+                ops = D.parse_edit(words, scene)
+                if not ops or D.apply_ops(scene, ops, lang=lang)[0] is None:
+                    continue
+                msgs = T.op_messages(words, scene, lang) + [{"role": "assistant", "content": T._dump({"ops": ops})}]
+                out["train"].append({"id": f"{SOURCE}-draw-edit-{i}-{j}-{lang}", "source": SOURCE, "license": LICENSE,
+                                     "lang": lang, "task": "draw_edit", "thinking": False, "messages": msgs,
+                                     "template": "draw_edit"})  # fmt: skip
     return out
 
 

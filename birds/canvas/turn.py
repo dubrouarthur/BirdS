@@ -560,6 +560,8 @@ def chat_text(kind: str, doc: dict, lang: str, before: str = "", after: str = ""
     """What the chat says about the artifact (the content itself is in the canvas, never pasted twice). ``change``:
     what a patch did, named (``describe_change``), in place of a bare « Nouvelle version »."""
     fr = lang != "en"
+    if kind == "code":  # the files are in the canvas: no fence around them in the chat, not even an empty one
+        before, after = codefiles.prose(before), codefiles.prose(after)
     n = len(doc.get("blocks") or [])
     title = doc.get("title") or ""
     if kind == "deck":
@@ -734,6 +736,14 @@ def describe(canvas: dict | None, lang: str = "fr") -> str:
     unit = ("diapositives" if fr else "slides") if kind == "deck" else "sections"
     titles = "; ".join(str(b.get("title") or "")[:30] for b in blocks[:6] if b.get("title"))
     out = f"{head} ({len(blocks)} {unit}{' : ' + titles if titles and fr else ': ' + titles if titles else ''})"
+    # its own charts, so that the next steps name the one shown (« Passe « Chômage » en barres »)
+    own = [p for b in blocks for p in b.get("parts") or [] if p.get("t") == "chart"]
+    if own:
+        c = own[-1]
+        what = {"bar": ("barres", "bars"), "line": ("courbe", "line"), "pie": ("anneau", "doughnut")}.get(
+            c.get("type") or "bar", ("", ""))[0 if fr else 1]  # fmt: skip
+        out += (f" ; graphique « {str(c.get('title') or '')[:50]} » ({what}, {len(c.get('rows') or [])} points)" if fr
+                else f"; chart \"{str(c.get('title') or '')[:50]}\" ({what}, {len(c.get('rows') or [])} points)")  # fmt: skip
     # what the conversation holds that could go into it (« insère cette courbe dans le document »)
     charts, table = canvas.get("charts") or [], canvas.get("table")
     if charts:
@@ -881,7 +891,9 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
             return Plan("restore", kind, canvas["aid"], doc, int(canvas.get("version") or 1),
                         ops=[{"op": "restore", "to": to, "next": max(n for n, _ in versions) + 1}], said=said,
                         label=(f"Version {to} restored" if en else f"Version {to} restaurée"))  # fmt: skip
-        if intents.edit_ask(words, kind or "deck", targeted=bool(target), shown=shown):
+        if intents.edit_ask(words, kind or "deck", targeted=bool(target), shown=shown) or (
+                kind == "code" and shown and not target and _picture_ask(words)):  # fmt: skip
+            # (« ajoute une vignette à chaque château » on an open page: its pictures, searched by the harness)
             aid = canvas.get("aid") or new_aid()
             ver = int(canvas.get("version") or 1)
             # the words alone say the change (on the block pointed at too: « supprime cette diapo », « passe au
@@ -901,6 +913,12 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
     if kind is None:
         return None
     return Plan("create", kind, new_aid())
+
+
+def _picture_ask(words: str) -> bool:
+    from . import codemedia
+
+    return codemedia.wants(words)
 
 
 def direct_plan(kind: str, aid: str, doc: dict, ver: int, ops: list[dict], what: str, lang: str) -> Plan:

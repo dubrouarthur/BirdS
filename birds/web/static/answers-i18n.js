@@ -18,6 +18,7 @@ export const ANSWER_STRINGS = {
     "tool.clock": "Heure et fuseaux",
     "tool.get_quote": "Cours de bourse",
     "tool.plot_function": "Graphique scientifique",
+    "tool.draw_scene": "Dessin",
     "tool.route_travel": "Itinéraire",
     "tool.check_identifier": "Vérification d'identifiant",
     "tool.water_quality": "Qualité de l'eau du robinet",
@@ -70,6 +71,7 @@ export const ANSWER_STRINGS = {
     "live.get_weather": "Bird consulte la météo",
     "live.get_quote": "Bird consulte le cours",
     "live.plot_function": "Bird trace la courbe",
+    "live.draw_scene": "Bird dessine",
   },
   en: {
     "tool.lookup_entity": "Encyclopedia card",
@@ -86,6 +88,7 @@ export const ANSWER_STRINGS = {
     "tool.clock": "Time and time zones",
     "tool.get_quote": "Market quote",
     "tool.plot_function": "Scientific graph",
+    "tool.draw_scene": "Drawing",
     "tool.route_travel": "Route",
     "tool.check_identifier": "Identifier check",
     "tool.water_quality": "Tap water quality",
@@ -138,5 +141,6 @@ export const ANSWER_STRINGS = {
     "live.get_weather": "Bird is checking the weather",
     "live.get_quote": "Bird is checking the quote",
     "live.plot_function": "Bird is plotting the curve",
+    "live.draw_scene": "Bird is drawing",
   },
 };

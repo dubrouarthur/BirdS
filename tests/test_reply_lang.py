@@ -94,7 +94,7 @@ def test_a_text_handed_over_in_the_other_language_keeps_the_conversation_languag
 def test_bench_fixed_set():
     """scripts/bench_reply_lang.py: the numbers of docs/measures/reply-language-2026-12-02.md, never lower."""
     after = B.measure("after")
-    assert after["ok"] >= 314 and after["total"] >= 316
+    assert after["ok"] >= 328 and after["total"] >= 330
     assert all(v["persona_changes"] == 0 for v in after["by_ui"].values())
     assert after["ok"] > B.measure("before")["ok"]
 
@@ -272,8 +272,10 @@ def test_notes_appended_to_past_turns_do_not_decide():
 
 def test_bench_counts_every_persona_change_and_an_old_app():
     after, old = B.measure("after"), B.measure("oldapp")
-    assert all(v["persona_changes_all"] <= 2 for v in after["by_ui"].values())  # only undecided openings switch
-    assert old["ok"] >= 314 and all(v["persona_changes"] == 0 for v in old["by_ui"].values())
+    # only undecided openings switch: « ok », « Paris vs Lyon »… and the owner's « super » / « top » then French
+    # (set owner_pizza, 02/12/2026) under an English interface
+    assert all(v["persona_changes_all"] <= 3 for v in after["by_ui"].values())
+    assert old["ok"] >= 328 and all(v["persona_changes"] == 0 for v in old["by_ui"].values())
 
 
 def test_api_provisional_choice_in_the_user_event():

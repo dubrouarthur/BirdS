@@ -1,0 +1,282 @@
+{
+ "summary": {
+  "fr/none": {
+   "tu": "1/4",
+   "table_on_comparisons": "0/2",
+   "words_p50": 35.5,
+   "errors": 0
+  },
+  "fr/audit": {
+   "tu": "1/4",
+   "table_on_comparisons": "2/2",
+   "words_p50": 48.5,
+   "errors": 0
+  },
+  "fr/v3": {
+   "tu": "1/4",
+   "table_on_comparisons": "2/2",
+   "words_p50": 71.0,
+   "errors": 0
+  },
+  "en/none": {
+   "tu": null,
+   "table_on_comparisons": "0/2",
+   "words_p50": 40.0,
+   "errors": 0
+  },
+  "en/audit": {
+   "tu": null,
+   "table_on_comparisons": "1/2",
+   "words_p50": 58.5,
+   "errors": 0
+  },
+  "en/v3": {
+   "tu": null,
+   "table_on_comparisons": "2/2",
+   "words_p50": 46.5,
+   "errors": 0
+  }
+ },
+ "rows": [
+  {
+   "lang": "fr",
+   "arm": "none",
+   "q": "Compare CDD et CDI.",
+   "compare": true,
+   "words": 30,
+   "table": false,
+   "address": "",
+   "excerpt": "Le CDD est temporaire, lié à une mission précise. Le CDI est définitif, avec une protection accrue. Le CDD se termine automatiquement ; le CDI ne se termine que par licenciement."
+  },
+  {
+   "lang": "fr",
+   "arm": "none",
+   "q": "Quelle différence entre une rupture conventionnelle et une démission ?",
+   "compare": true,
+   "words": 31,
+   "table": false,
+   "address": "",
+   "excerpt": "La rupture conventionnelle est un accord mutuel entre l'employé et l'employeur, souvent avec une indemnité. La démission est unilatérale, sans indemnité, et l'employeur n'a pas à payer."
+  },
+  {
+   "lang": "fr",
+   "arm": "none",
+   "q": "Donne-moi trois conseils pour préparer un entretien annuel.",
+   "compare": false,
+   "words": 40,
+   "table": false,
+   "address": "tu",
+   "excerpt": "1. Révise tes objectifs de l'année précédente et note ce qui a bien fonctionné.\n2. Prépare des exemples concrets de tes réalisations, avec des chiffres si possible.\n3. Anticipe les questions sur tes p"
+  },
+  {
+   "lang": "fr",
+   "arm": "none",
+   "q": "Comment calculer une indemnité de licenciement ?",
+   "compare": false,
+   "words": 46,
+   "table": false,
+   "address": "vous",
+   "excerpt": "Je ne peux pas garantir la formule exacte sans connaître votre contrat et votre situation. Les règles varient selon le pays et l'entreprise. Vérifiez le règlement intérieur ou demandez à votre service"
+  },
+  {
+   "lang": "fr",
+   "arm": "audit",
+   "q": "Compare CDD et CDI.",
+   "compare": true,
+   "words": 26,
+   "table": true,
+   "address": "",
+   "excerpt": "| Critère | CDD | CDI |\n|---|---|---|\n| Durée | Fixe ou indéterminée | Indéterminée |\n| Rupture | Libérale | Libérale |\n| Préavis | 15 jours | 15 jours |\n| Indemnité de rupture | 10 jours | 10 jours |"
+  },
+  {
+   "lang": "fr",
+   "arm": "audit",
+   "q": "Quelle différence entre une rupture conventionnelle et une démission ?",
+   "compare": true,
+   "words": 65,
+   "table": true,
+   "address": "",
+   "excerpt": "| Critère | Rupture conventionnelle | Démission |\n|---|---|---|\n| Initiative | Partagée (accord des deux parties) | Unilatérale (employé) |\n| Indemnité | Oui, calculée selon le contrat | Non |\n| Préav"
+  },
+  {
+   "lang": "fr",
+   "arm": "audit",
+   "q": "Donne-moi trois conseils pour préparer un entretien annuel.",
+   "compare": false,
+   "words": 110,
+   "table": false,
+   "address": "tu",
+   "excerpt": "Voici trois conseils pour préparer un entretien annuel :\n\n1. **Révise tes réalisations** : Prépare une liste détaillée de tes accomplissements, avec des exemples concrets et des résultats mesurables. "
+  },
+  {
+   "lang": "fr",
+   "arm": "audit",
+   "q": "Comment calculer une indemnité de licenciement ?",
+   "compare": false,
+   "words": 32,
+   "table": false,
+   "address": "vous",
+   "excerpt": "Je ne connais pas la loi exacte en vigueur. Vérifiez le code du travail ou demandez à un juriste. Je peux vous aider à structurer le calcul une fois les données disponibles."
+  },
+  {
+   "lang": "fr",
+   "arm": "v3",
+   "q": "Compare CDD et CDI.",
+   "compare": true,
+   "words": 43,
+   "table": true,
+   "address": "",
+   "excerpt": "| Critère | CDD | CDI |\n|---|---|---|\n| Durée | Fixe ou indéterminée | Indéterminée |\n| Rupture | Libérale | Libérale |\n| Préavis | 15 jours | 15 jours |\n| Indemnisation | 10 jours | 10 jours |\n| Avan"
+  },
+  {
+   "lang": "fr",
+   "arm": "v3",
+   "q": "Quelle différence entre une rupture conventionnelle et une démission ?",
+   "compare": true,
+   "words": 99,
+   "table": true,
+   "address": "",
+   "excerpt": "La rupture conventionnelle est un accord mutuel entre l'employeur et le salarié, souvent négocié avec des avantages financiers. La démission, en revanche, est un acte unilatéral du salarié, sans compe"
+  },
+  {
+   "lang": "fr",
+   "arm": "v3",
+   "q": "Donne-moi trois conseils pour préparer un entretien annuel.",
+   "compare": false,
+   "words": 174,
+   "table": true,
+   "address": "tu",
+   "excerpt": "Voici trois conseils pour préparer ton entretien annuel :\n\n1. **Révise tes réalisations** : Prépare une liste détaillée de tes accomplissements, avec des exemples concrets et des résultats mesurables."
+  },
+  {
+   "lang": "fr",
+   "arm": "v3",
+   "q": "Comment calculer une indemnité de licenciement ?",
+   "compare": false,
+   "words": 40,
+   "table": false,
+   "address": "vous",
+   "excerpt": "Je ne connais pas le montant exact ni les règles spécifiques de votre entreprise. Je peux vous aider à structurer le calcul si vous me donnez les chiffres : durée d'ancienneté, salaire de référence et"
+  },
+  {
+   "lang": "en",
+   "arm": "none",
+   "q": "Compare fixed-term and permanent contracts.",
+   "compare": true,
+   "words": 49,
+   "table": false,
+   "address": "",
+   "excerpt": "Fixed-term contracts last for a set period, like six months. They are simpler to manage and often used for short projects. Permanent contracts have no end date and offer more job security. They usuall"
+  },
+  {
+   "lang": "en",
+   "arm": "none",
+   "q": "What is the difference between resigning and a mutual termination?",
+   "compare": true,
+   "words": 35,
+   "table": false,
+   "address": "",
+   "excerpt": "Resigning is you quitting. A mutual termination is a negotiated agreement where both sides agree to end the relationship, often with specific terms. The key difference is who initiates the end and the"
+  },
+  {
+   "lang": "en",
+   "arm": "none",
+   "q": "Give me three tips to prepare an annual review.",
+   "compare": false,
+   "words": 41,
+   "table": false,
+   "address": "",
+   "excerpt": "1. Gather your data: pull metrics, project outcomes, and feedback from colleagues.\n2. Reflect on growth: note what you learned and where you improved.\n3. Set clear goals: define specific targets for t"
+  },
+  {
+   "lang": "en",
+   "arm": "none",
+   "q": "How is severance pay calculated?",
+   "compare": false,
+   "words": 39,
+   "table": false,
+   "address": "",
+   "excerpt": "It depends on your contract and local laws. Usually, it's based on years of service and salary. I can't give a precise number without those details. Check your employment agreement or ask HR for the s"
+  },
+  {
+   "lang": "en",
+   "arm": "audit",
+   "q": "Compare fixed-term and permanent contracts.",
+   "compare": true,
+   "words": 65,
+   "table": true,
+   "address": "",
+   "excerpt": "| Feature | Fixed-Term | Permanent |\n|---|---|---|\n| Duration | Set end date | Ongoing |\n| Renewal | Possible, but not guaranteed | Automatic |\n| Job security | Lower | Higher |\n| Benefits | Often few"
+  },
+  {
+   "lang": "en",
+   "arm": "audit",
+   "q": "What is the difference between resigning and a mutual termination?",
+   "compare": true,
+   "words": 64,
+   "table": false,
+   "address": "",
+   "excerpt": "Resigning is you walking away. A mutual termination is a negotiated exit, often with severance. The key difference is control: you decide the resignation date, but in a mutual termination, the employe"
+  },
+  {
+   "lang": "en",
+   "arm": "audit",
+   "q": "Give me three tips to prepare an annual review.",
+   "compare": false,
+   "words": 53,
+   "table": false,
+   "address": "",
+   "excerpt": "1. Gather your data: pull in the numbers, project updates, and feedback from the past year.\n2. Be honest about gaps: don't hide the misses; they show where you need support.\n3. Set clear goals: pick t"
+  },
+  {
+   "lang": "en",
+   "arm": "audit",
+   "q": "How is severance pay calculated?",
+   "compare": false,
+   "words": 36,
+   "table": false,
+   "address": "",
+   "excerpt": "It depends on your contract and local law. Usually, it's a set number of weeks' pay per year of service, or a fixed lump sum. I can't quote exact figures without your specific details."
+  },
+  {
+   "lang": "en",
+   "arm": "v3",
+   "q": "Compare fixed-term and permanent contracts.",
+   "compare": true,
+   "words": 45,
+   "table": true,
+   "address": "",
+   "excerpt": "| Feature | Fixed-Term | Permanent |\n|---|---|---|\n| Duration | Set end date | Ongoing |\n| Renewal | Possible, but not automatic | N/A |\n| Job security | Lower | Higher |\n| Benefits | Often fewer | Fu"
+  },
+  {
+   "lang": "en",
+   "arm": "v3",
+   "q": "What is the difference between resigning and a mutual termination?",
+   "compare": true,
+   "words": 48,
+   "table": true,
+   "address": "",
+   "excerpt": "| Feature | Resignation | Mutual Termination |\n|---|---|---|\n| Who initiates | Employee | Both parties |\n| Control | Employee | Employer |\n| Severance | Usually none | Possible |\n| Reference | Often n"
+  },
+  {
+   "lang": "en",
+   "arm": "v3",
+   "q": "Give me three tips to prepare an annual review.",
+   "compare": false,
+   "words": 49,
+   "table": true,
+   "address": "",
+   "excerpt": "| Tip | Why it helps |\n|---|---|\n| Gather feedback early | Prevents surprises and builds trust |\n| Focus on outcomes, not just tasks | Shows real impact on the team |\n| Be honest about gaps | Makes im"
+  },
+  {
+   "lang": "en",
+   "arm": "v3",
+   "q": "How is severance pay calculated?",
+   "compare": false,
+   "words": 38,
+   "table": false,
+   "address": "",
+   "excerpt": "Severance pay varies by contract and local law. It often depends on years of service and salary. I can't give a specific number without more details. Check your employment contract or ask HR for the e"
+  }
+ ]
+}

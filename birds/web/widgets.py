@@ -26,6 +26,7 @@ MAX_WIDGET_BYTES = 8_000
 MAX_LIST_BYTES = 16_000  # a map of up to 25 places (« montre sur une carte : a ; b ; c … »)
 MAX_REPORT_BYTES = 16_000  # the full deep research report (birds.harness.research_report.REPORT_BYTES)
 MAX_PLOT_BYTES = 16_000  # the scientific graph: its sampled curves (birds/harness/plotmath.py, at most ~11 kB)
+MAX_DRAW_BYTES = 40_000  # a drawing: its SVG nodes, its scene and its earlier versions (birds/harness/draw.py)
 MAX_TOTAL_BYTES = 48_000  # a deep research: its card, graph, timeline, matrix and report
 DEFAULT_TZ = "Europe/Paris"
 
@@ -246,6 +247,20 @@ def place_alternatives_card(steps, shown: set) -> dict | None:
     return None
 
 
+def ask_place_card(w: dict, lang: str) -> dict | None:
+    """« Où chercher ? » (a kind of place with no centre, birds/harness/tools/places.py ask_widget): the kind as an
+    OSM key the harness knows, its plural in the run's language, nothing else (no free text from the model)."""
+    from birds.harness.tools.places import _KIND_KEYS, KIND_WORDS_EN, KIND_WORDS_FR
+
+    kind = str(w.get("kind") or "")
+    if kind and kind not in _KIND_KEYS:
+        return None
+    lang = "en" if (w.get("lang") or lang) == "en" else "fr"
+    kinds = dict(KIND_WORDS_EN if lang == "en" else KIND_WORDS_FR).get(kind, "")
+    ask = " ".join(str(w.get("ask") or "").split())[:160]  # the person's own words of this turn
+    return {"type": "ask_place", "v": 1, "kind": kind, "kinds": kinds, "lang": lang, "ask": ask}
+
+
 def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: bytes, *, draft: dict | None = None,
                   holidays=None, layer: str = "osm", geo_on: bool = True, extra=None) -> list[dict]:  # fmt: skip
     """``extra``: cards the harness computed itself without a tool (the world clock), kept as they are."""
@@ -287,6 +302,9 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
     for w in extra or []:
         if isinstance(w, dict) and (w.get("type") == "clock" or w.get("type") in HARNESS_CARDS):
             out.append(json.loads(json.dumps(w)))
+        elif isinstance(w, dict) and w.get("type") == "ask_place" and "find_places" not in done:
+            if card := ask_place_card(w, lang):
+                out.append(card)
     place = next((p for w in out if w["type"] == "places" for p in w.get("places", [])[:1]), None)
     ev = event_widget(request_text, now, lang, draft=draft, place=place, holidays=holidays)
     if ev:
@@ -301,6 +319,7 @@ def build_widgets(steps, request_text: str, lang: str, now: datetime, secret: by
         cap = MAX_LIST_BYTES if w.get("type") == "places" and w.get("mode") == "list" else MAX_WIDGET_BYTES
         cap = MAX_REPORT_BYTES if w.get("type") == "report" else MAX_PLOT_BYTES if w.get("type") == "plot" else cap
         cap = MAX_PLOT_BYTES if w.get("type") == "brief" else cap  # the morning brief: five sections (≈ 4 kB)
+        cap = MAX_DRAW_BYTES if w.get("type") == "draw" else cap  # a drawing (draw.py: trimmed to fit already)
         n = _size(w)
         if n > cap and cap == MAX_LIST_BYTES:
             from birds.harness.tools.places import fit_list

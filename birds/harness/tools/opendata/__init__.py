@@ -32,5 +32,8 @@ OPENDATA_TOOLS = {
 from .brief import get_brief  # noqa: E402  (the morning brief: the tools above, cut to one card)
 
 OPENDATA_TOOLS["get_brief"] = get_brief
+from birds.harness.tools.draw import draw_scene  # noqa: E402  (Bird's drawings: named shapes, no network)
+
+OPENDATA_TOOLS["draw_scene"] = draw_scene
 
 __all__ = ["OPENDATA_TOOLS"]

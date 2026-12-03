@@ -112,6 +112,19 @@ def _deliverable(text: str, mods: list[Call], attached: bool) -> bool:
         return False
 
 
+def _draw_edit_call(text: str, history, attached: bool) -> Call | None:
+    """draw_scene (edit) when the words change the drawing of the previous answer (draw.parse_edit reads them all)."""
+    if attached or not history:
+        return None
+    from birds.harness import draw as D
+    from birds.harness import draw_intents as DI
+
+    prev = D.previous_drawing(history)
+    if prev is None or DI.edit(text, prev["scene"]) is None:
+        return None
+    return Call("draw_scene", {"subject": DI.subject_of(text) or text[:80], "edit": "change"})
+
+
 def regex_decision(
     text: str, *, history: list[dict] | None = None, attached: bool = False, lang: str = "fr", now=None
 ) -> Decision:
@@ -142,6 +155,8 @@ def regex_decision(
     pre = next((i for i in found if i.args), None)
     if pre is not None:
         mods.append(Call(pre.tool, dict(pre.args)))
+    elif (drawn := _draw_edit_call(text, history, attached)) is not None:
+        mods.append(drawn)  # « ajoute un soleil » right after a drawing: its next version (draw.py)
     else:
         got = clock.detect(clock_text)
         now = now or datetime.now(ZoneInfo("Europe/Paris"))
@@ -180,6 +195,8 @@ def regex_decision(
     office = A._FILE_ASK.search(text)
     if office and turnchecks.reword_inline(text):
         office = None  # « reformule plus poliment : « envoie-moi le rapport ce soir » »: reworded inline, no file
+    if office and any(c.tool == "draw_scene" for c in mods) and office.group(0).lower().startswith("word"):
+        office = None  # « a logo with a bird and the word "Nest" »: a word to draw, not a Word file
     if office and len(mods) < catalog.MAX_MODULES:
         word = office.group(0).lower()
         kind = (
@@ -400,6 +417,8 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
             return "only in the pasted text"
         if call.tool == "plot_function":  # « et avec la dérivée ? » after a graph: the formula is in the context
             return opendata_route.veto_plot(t, context)
+        if call.tool == "draw_scene":  # « ajoute un soleil » after a drawing: a change to it (draw_intents.py)
+            return opendata_route.veto_draw(t, context)
         return "" if follow else opendata_route.veto_reason(call, t)
     from birds.harness import recall_intents
 
@@ -413,6 +432,10 @@ def veto_reason(call: Call, text: str, *, attached: bool = False, lang: str = "f
         q = call.args.get("query", "")
         if not call.args.get("near") and _near_me_ask(t, attached, lang):
             return "near-me ask: the place is asked first"  # « une pharmacie autour de moi »: no global lookup
+        # « pizza ou burger » : « ou » (or) is no « où » (where) here
+        where = intents._WHERE_CUE.search(re.sub(r"\bou\b", " ", t, flags=re.I))
+        if not call.args.get("near") and intents.FOOD_TOPIC.search(t) and not where:
+            return "the food itself, not a place"  # « recette de pizza », « history of pizza » (02/12/2026)
         bad = intents._NEVER.search(t) or intents._APPS.fullmatch(q) or intents._DOC_TARGET.search(t)
         return "map false trigger" if bad and not intents.places(t) else ""
     if call.tool == "find_company":
@@ -606,8 +629,8 @@ def _repeat_check(call: Call, text: str, prev: dict | None, context: str, lang: 
 
     same = prev is not None and prev["tool"] == call.tool
     only_context = bool(ground(call, text, "", lang))  # grounded by the previous turn, not by these words
-    if call.tool == "make_chart":
-        return "", call  # a chart change is read by chartedit (its own checks); « ok » is caught above
+    if call.tool in ("make_chart", "draw_scene"):
+        return "", call  # a chart or a drawing change is read by its own module (chartedit, draw); « ok » is caught above
     if prev is None and not only_context:
         return "", call  # no module in the previous turn: an ordinary request
     again = followup.resolve(text, prev, lang) if prev else None
@@ -692,6 +715,10 @@ _FEW_SHOT = {
          '{"modules":[{"tool":"images","args":{"subject":"okapi"}}],"agent":"off","needs_web":false}'),
         ("Message : c'est qui marie curi ?", '{"modules":[{"tool":"lookup_entity","args":{"name":"Marie Curie"}}],'
          '"agent":"off","needs_web":false}'),
+        # an encyclopedia entry asked lowercase with « un » (production 02/12/2026), against a term to define
+        ("Message : cest quoi un shiba inu", '{"modules":[{"tool":"lookup_entity","args":{"name":"Shiba Inu"}}],'
+         '"agent":"off","needs_web":false}'),
+        ("Message : c'est quoi un ETP ?", '{"modules":[],"agent":"off","needs_web":false}'),
         ("Message : rédige un mail à Paul pour décaler la réunion",
          '{"modules":[{"tool":"office","args":{"kind":"email"}}],"agent":"off","needs_web":false}'),
         ("Message : fais un powerpoint sur Marie Curie", '{"modules":[{"tool":"office","args":{"kind":"slides",'
@@ -725,6 +752,9 @@ _FEW_SHOT = {
          '{"modules":[{"tool":"images","args":{"subject":"okapi"}}],"agent":"off","needs_web":false}'),
         ("Message: who is albert einstien", '{"modules":[{"tool":"lookup_entity","args":{"name":"Albert Einstein"}}],'
          '"agent":"off","needs_web":false}'),
+        ("Message: whats a quokka", '{"modules":[{"tool":"lookup_entity","args":{"name":"Quokka"}}],'
+         '"agent":"off","needs_web":false}'),
+        ("Message: what is an SLA?", '{"modules":[],"agent":"off","needs_web":false}'),
         ("Message: draft an email to John to move the meeting",
          '{"modules":[{"tool":"office","args":{"kind":"email"}}],"agent":"off","needs_web":false}'),
         ("Message: make a deck about Ada Lovelace", '{"modules":[{"tool":"office","args":{"kind":"slides",'
@@ -769,6 +799,10 @@ def previous_summary(history: list[dict] | None, lang: str = "fr") -> str:
     last = next((m for m in reversed(history) if m.get("role") == "assistant"), None) or {}
     if _CHART_MEMO.search(str(last.get("content") or "") + str(last.get("memo") or "")):
         parts.append("graphique affiché" if lang != "en" else "a chart was shown")
+    if isinstance(last.get("drawing"), dict) or re.search(r"\bdraw_scene\b", str(last.get("memo") or "") +
+                                                           str(last.get("content") or "")[-600:]):  # fmt: skip
+        # a drawing shown (birds/harness/draw.py): « ajoute un soleil » is a change to it (draw_scene, edit)
+        parts.append("dessin affiché (draw_scene)" if lang != "en" else "a drawing was shown (draw_scene)")
     ask = next((m for m in reversed(history) if m.get("role") == "user"), None)
     if ask and isinstance(ask.get("content"), str):
         parts.append(("demande : " if lang != "en" else "request: ") + " ".join(ask["content"].split())[:160])

@@ -644,7 +644,8 @@ def draw_chart(c, s, b, n):
     head(c, s, b.get("title"))
     main = layouts.main_part(b) or {}
     rest = _text_parts(b)
-    spec = {key: main[key] for key in ("type", "columns", "rows", "unit", "title", "source") if main.get(key)}
+    spec = {key: main[key] for key in ("type", "columns", "rows", "unit", "title", "source", "look", "alt", "src")
+            if main.get(key)}  # fmt: skip
     cw = _i(7.7) if rest else CW
     src = source_of(main)
     token = o._THEME.set(o.THEMES.get(c.theme) or o.THEMES["corporate"])

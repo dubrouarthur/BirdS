@@ -266,9 +266,10 @@ class SearxngBackend:
                 **({"asked": sorted(set(alive) | set(down))} if alive or down else {})}  # fmt: skip
         return out, info
 
-    def news(self, query: str, n: int, lang: str | None = None) -> list[dict]:
+    def news(self, query: str, n: int, lang: str | None = None, *, deadline=None) -> list[dict]:
         """Headlines of the last 24 hours: SearXNG's « news » category (``time_range=day``). Title, link, date and
-        the engine's own source name only: the morning brief shows headlines and links, never article text."""
+        the engine's own source name only: the morning brief shows headlines and links, never article text.
+        ``deadline``: the news budget (search_budget.Deadline), the instance's own timeout cut to it."""
         # Yahoo News has no time_range support: with « day » SearXNG skips it and nothing comes back. Yahoo News is
         # English-language (US outlets whatever the locale): asked without time_range in English only, kept to the
         # past 36 hours by its own dates. In French the request stays « day » (Wikinews, rarely fresh) and the chain
@@ -278,8 +279,8 @@ class SearxngBackend:
         english = (lang or "").lower().startswith("en")
         params = {"q": query, "format": "json", "safesearch": SAFESEARCH, "categories": "news",
                   **({} if english else {"time_range": "day"}), **({"language": _locale(lang)} if lang else {})}  # fmt: skip
-        data = _json(self.http.get(self.url, params=params, headers=self._headers(), timeout=self.timeout),
-                     self.label)  # fmt: skip
+        data = _json(self.http.get(self.url, params=params, headers=self._headers(),
+                                   timeout=timeout_for(deadline, self.timeout)), self.label)  # fmt: skip
         out = []
         for x in data.get("results") or []:
             date = (x.get("publishedDate") or x.get("pubdate")) if isinstance(x, dict) else None
@@ -525,13 +526,13 @@ class BraveBackend:
 
     NEWS_URL = "https://api.search.brave.com/res/v1/news/search"
 
-    def news(self, query: str, n: int, lang: str | None = None) -> list[dict]:
+    def news(self, query: str, n: int, lang: str | None = None, *, deadline=None) -> list[dict]:
         """Brave's News Search (``freshness=pd``: the past day). Title, link, age and the outlet's host only."""
         _within_budget(self)
         params = {"q": query, "count": max(1, min(int(n), 20)), "freshness": "pd", "safesearch": "strict",
                   **({"search_lang": lang} if lang else {}), **({"country": "fr"} if lang == "fr" else {})}  # fmt: skip
         headers = {"Accept": "application/json", "X-Subscription-Token": self.key}
-        r = self.http.get(self.NEWS_URL, params=params, headers=headers, timeout=self.timeout)
+        r = self.http.get(self.NEWS_URL, params=params, headers=headers, timeout=timeout_for(deadline, self.timeout))
         if r.status_code == 429:
             raise self.limit_error(r)
         _billed(self, r)
@@ -1035,16 +1036,48 @@ class SearxngPool:
         self._turn, self._lock = 0, threading.Lock()
         self.last: dict = {}
 
-    def news(self, query: str, n: int, lang: str | None = None) -> list[dict]:
-        err = None
-        for b in self.backends:
-            try:
-                got = b.news(query, n, lang=lang)
-            except Exception as e:  # noqa: BLE001 - the next instance
-                err = e
+    def news(self, query: str, n: int, lang: str | None = None, *, deadline=None) -> list[dict]:
+        """Headlines from the first instance that has some, hedged as the search is: the next instance is asked
+        when one fails, finds nothing, or has not answered within ``hedge_after`` (before: one after the other, up
+        to 6 s each before Brave News; audit of the chat systems, P3). Breakers set aside an instance only while
+        another one is left to ask."""
+        from concurrent.futures import FIRST_COMPLETED, wait
+
+        deadline = deadline or Deadline()
+        with self._lock:
+            start = self._turn % max(1, len(self.backends))
+            self._turn += 1
+        order = self.backends[start:] + self.backends[:start]
+        live = [b for b in order if not BREAKERS.is_open(key_of(b))] or order
+        futs: list = []
+        err, last = None, deadline.clock()
+
+        def launch(b):
+            nonlocal last
+            last = deadline.clock()
+            futs.append(_executor().submit(_news_of, b, query, n, lang, deadline))
+
+        launch(live.pop(0))
+        while True:
+            for f in [f for f in futs if f.done()]:
+                futs.remove(f)
+                try:
+                    got = f.result()
+                except Exception as e:  # noqa: BLE001 - the next instance
+                    err = e
+                    continue
+                if got:
+                    return got
+            late = deadline.clock() - last >= self.hedge_after
+            if live and (not futs or late) and deadline.left() > 1.0:
+                launch(live.pop(0))
                 continue
-            if got:
-                return got
+            if not futs or deadline.expired():
+                break
+            wait_for = deadline.left()
+            if live:
+                wait_for = min(wait_for, max(0.01, self.hedge_after - (deadline.clock() - last)))
+            wait(futs, timeout=real(wait_for), return_when=FIRST_COMPLETED)
         if err is not None:
             raise err
         return []
@@ -1410,11 +1443,28 @@ def _with_lang(info: dict, used, lang) -> dict:
     return dict(info, query_lang=str(used)) if str(used or "") != str(lang or "") else info
 
 
+NEWS_FREE_S, NEWS_PAID_S = 6.0, 4.0  # the free news sources' share of the brief's wait, then Brave News's own
+
+
+def _news_of(backend, query: str, n: int, lang, deadline):
+    """``backend.news`` with the budget when it takes one (a backend of an older shape has no ``deadline``)."""
+    import inspect
+
+    fn = backend.news
+    try:
+        takes = "deadline" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        takes = False
+    return fn(query, n, lang=lang, deadline=deadline) if takes else fn(query, n, lang=lang)
+
+
 def news(search, query: str, n: int, lang: str | None = None) -> tuple[list[dict], str, str]:
     """(headlines, label of the engine that answered, code) from the first backend of the chain that has a news
     search (SearXNG « news », Brave News). ``code``: '' (found), « empty » (asked, nothing in the past day),
-    « unavailable » (every news backend failed), « none » (no backend of this deployment searches news)."""
+    « unavailable » (every news backend failed), « none » (no backend of this deployment searches news). The free
+    sources share ``NEWS_FREE_S``; the paid one, asked only when they found nothing, has its own ``NEWS_PAID_S``."""
     code = "none"
+    free = Deadline(NEWS_FREE_S)
     key = None
     if getattr(search, "cache", False):  # the chain make_search built (never a test's bare backend)
         key = CACHE.key("news", [getattr(b, "name", "") for b in chain(search)], " ".join(R.fold(query).split()),
@@ -1429,7 +1479,7 @@ def news(search, query: str, n: int, lang: str | None = None) -> tuple[list[dict
         if not callable(fn):
             continue
         try:
-            got = fn(query, n, lang=lang)
+            got = _news_of(b, query, n, lang, Deadline(NEWS_PAID_S) if getattr(b, "costly", False) else free)
         except Exception:  # noqa: BLE001 - a news backend down: the next one, then a calm « unavailable »
             code = "unavailable" if code == "none" else code
             continue

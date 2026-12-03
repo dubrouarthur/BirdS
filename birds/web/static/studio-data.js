@@ -24,7 +24,7 @@ export const TOOL_GROUPS = [
   { key: "web", tools: ["web_search", "read_page"] },
   { key: "files", tools: ["read_file", "make_document", "make_slides", "make_sheet"] },
   { key: "mail", tools: ["draft_email"] },
-  { key: "charts", tools: ["make_chart", "plot_function"] },
+  { key: "charts", tools: ["make_chart", "plot_function", "draw_scene"] },
   { key: "places", tools: ["find_places", "get_weather", "route_travel", "find_commune", "water_quality", "get_brief"] },
   {
     key: "data",

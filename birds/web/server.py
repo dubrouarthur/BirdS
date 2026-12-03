@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import json
 import re
+import secrets
 import tempfile
 import threading
 import time
@@ -106,6 +107,8 @@ SECURITY_HEADERS = {
 }
 MODES = ("demo", "server", "user")
 INTERNAL_ERROR = {"fr": "Une erreur interne est survenue.", "en": "Something went wrong on our side."}
+CHAT_TIMEOUT = {"fr": "Ce tour a dépassé le temps prévu : Bird l'a arrêté. Relancez-le pour une réponse complète.",
+                "en": "This turn ran past its time: Bird stopped it. Send it again for a full answer."}
 
 
 _ChartCell = Annotated[str, Field(max_length=80)] | float | int | None
@@ -134,6 +137,22 @@ class Message(BaseModel):
     memo: str | None = Field(default=None, max_length=4000)  # compact record of the tools of that turn
     interrupted: bool = False  # the answer was stopped or cut by max_tokens: marked as such in the history
     chart: ChartIn | None = None  # the chart that answer showed (data for the harness, never for the model)
+    # the drawing that answer showed ({scene, version, history}: birds/harness/draw.previous_drawing checks it again),
+    # sent back so « ajoute un soleil » makes its next version; data for the harness, never for the model
+    drawing: dict | None = None
+
+    @field_validator("drawing", mode="before")
+    @classmethod
+    def _drawing_or_nothing(cls, value):
+        """A drawing of another shape, or too large (20 versions of 24 shapes stay far below 64 KB), is dropped."""
+        import json as _json
+
+        if not isinstance(value, dict):
+            return None
+        try:
+            return value if len(_json.dumps(value)) <= 64_000 else None
+        except (TypeError, ValueError):
+            return None
 
     @field_validator("chart", mode="wrap")
     @classmethod
@@ -290,7 +309,8 @@ class ChatBody(BaseModel):
 class HomeIn(BaseModel):
     """The morning brief's place (birds/harness/tools/opendata/brief.py): « Ma ville » as the person saved it in
     this browser, or, after a tap on « Utiliser ma position », coordinates the page rounded to 2 decimals (≈ 1 km).
-    Used by that tool only, rounded again here, never logged nor stored."""
+    Used by that tool and, as the centre of a kind of place asked with no place (« il me faut une pizza »,
+    birds/harness/tools/places.py home_centre), by find_places; rounded again here, never logged nor stored."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -397,9 +417,10 @@ class RateLimiter:
         if self.per_minute <= 0:
             return True
         now = time.monotonic() if now is None else now
+        client = quota_mod.network(client)  # an IPv6 /64 is one client: rotating its addresses gives nothing more
         with self._lock:
-            if len(self._hits) > self.max_clients:
-                self._hits.clear()
+            if client not in self._hits and len(self._hits) >= self.max_clients:
+                self._evict(now)
             window = self._hits.setdefault(client, deque())
             while window and now - window[0] > 60:
                 window.popleft()
@@ -407,6 +428,57 @@ class RateLimiter:
                 return False
             window.append(now)
             return True
+
+    def _evict(self, now: float) -> None:
+        """Room for a new client: the windows already over first, then the clients with the fewest hits, seen
+        longest ago (a client at its limit stays refused). Never a reset of everyone's window (5001 addresses used to
+        clear the limit of every client, audit P2)."""
+        for key in [k for k, w in self._hits.items() if not w or now - w[-1] > 60]:
+            del self._hits[key]
+        if len(self._hits) >= self.max_clients:
+            keep = self.max_clients * 9 // 10
+            by_age = sorted(self._hits, key=lambda k: (len(self._hits[k]), self._hits[k][-1]))
+            for key in by_age[: len(by_age) - keep]:
+                del self._hits[key]
+
+
+class StreamSlots:
+    """The /api/chat streams each client network holds at once (a client at 20 requests a minute could otherwise run
+    about 80 turns side by side, each calling the model: audit P2). A slot is freed when its worker ends; one that
+    was never freed (a stream that never started) expires after ``ttl`` seconds."""
+
+    def __init__(self, per_client: int, ttl: float):
+        self.per_client, self.ttl = per_client, ttl
+        self._held: dict[str, dict[int, float]] = {}
+        self._lock = threading.Lock()
+        self._seq = 0
+
+    def acquire(self, client: str, now: float | None = None) -> int | None:
+        """A slot id, or None when the client holds all of its slots."""
+        now = time.monotonic() if now is None else now
+        client = quota_mod.network(client)
+        with self._lock:
+            mine = {k: t for k, t in self._held.get(client, {}).items() if now - t < self.ttl}
+            if len(mine) >= self.per_client:
+                self._held[client] = mine
+                return None
+            self._seq += 1
+            mine[self._seq] = now
+            self._held[client] = mine
+            return self._seq
+
+    def release(self, client: str, slot: int | None) -> None:
+        client = quota_mod.network(client)
+        with self._lock:
+            mine = self._held.get(client)
+            if mine is not None and slot is not None:
+                mine.pop(slot, None)
+                if not mine:
+                    del self._held[client]
+
+    def held(self) -> int:
+        with self._lock:
+            return sum(len(v) for v in self._held.values())
 
 
 def harness_config(s: Settings) -> dict:
@@ -747,10 +819,12 @@ def create_app(
     demo = demo or DemoBackend(delay=s.demo_delay, energy=s.energy_config if s.demo_energy else None)
     server = server_backend if server_backend is not None else build_server_backend(s)
     limiter = RateLimiter(s.rate_limit)
+    chat_streams = StreamSlots(s.chat_streams_per_client, s.max_seconds + s.chat_overrun_seconds + 60)
     img_limiter = RateLimiter(s.img_rate_limit)
     img_cache = ImageCache()
 
     app = FastAPI(title="Bird", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.chat_streams = chat_streams
     # the first screen's files travel compressed; never /api/ (the SSE stream of /api/chat must not be buffered,
     # whatever the installed Starlette excludes on its own)
     app.add_middleware(_PageGZip)
@@ -1075,6 +1149,8 @@ def create_app(
             # the hosted page may look for a Bird local on this machine (its default port); None: not offered
             # Bird local, offered to all, or in closed beta to the allowed only (birds/web/local_beta.py)
             "local_bird": beta.public(request) if s.local_bird_port and not local else None,
+            # the deployed front-end version (birds/web/assets.py): an open page older than it reloads (update.js)
+            "version": assets.version(),
             "model_label": s.model_label,
             "model_state": (hosted := model_state()),
             # when the current start of the hosted model was first seen (Unix s): the waiting sheet's bar counts from it
@@ -1506,6 +1582,19 @@ def create_app(
     @app.post("/api/chat")
     async def chat(body: ChatBody, request: Request) -> StreamingResponse:
         guard_request(request)
+        # a few streams per client network at once, before anything is counted (audit P2): the page shows the
+        # 429 with its Retry-After countdown and sends the message again by itself
+        slot = chat_streams.acquire(client_ip(request))
+        if slot is None:
+            raise ApiError(429, "concurrency_limit", "too many answers running at once, wait a moment",
+                           headers={"Retry-After": "5"})  # fmt: skip
+        try:
+            return await chat_turn(body, request, slot)
+        except BaseException:
+            chat_streams.release(client_ip(request), slot)  # refused before its stream: the slot is free at once
+            raise
+
+    async def chat_turn(body: ChatBody, request: Request, slot: int) -> StreamingResponse:
         search_stats.flush_soon(store, quota_mod.day_of(time.time(), quota_zone))  # the last turns' search counters
         outbound_stats.flush_soon(stats_rpc(), quota_mod.day_of(time.time(), quota_zone))  # services called
         repeat_stats.flush_soon(store)  # the repeat counters of the last turns (HMACs only)
@@ -1823,23 +1912,22 @@ def create_app(
                 pass
             except EndpointError as exc:  # the model endpoint, not the user: say it calmly, with a stable code
                 # an endpoint in error or paused is « down »; one failed connection is not (the status probe, which
-                # tries again, decides): a model that is merely starting never gets the opening card
+                # tries again, decides): a model that is merely starting is never shown as « Bird fait une pause »
                 if mode == "server" and exc.kind in ("waking", "endpoint_down"):
                     ep.note_model_state("waking" if exc.kind == "waking" else "down")
                 emit({"type": "error", "code": exc.kind, "message": ep.explain(exc.kind, reply_lang())})
             except Exception as exc:  # noqa: BLE001 - reported to the user as an error event
-                # a plain sentence for the user; the redacted exception text only as a technical detail
-                emit(
-                    {
-                        "type": "error",
-                        "code": "internal",
-                        "message": INTERNAL_ERROR[reply_lang()],
-                        "detail": guard.redact(str(exc))[:400] or exc.__class__.__name__,
-                    }
-                )
+                # a plain sentence for the user; as a technical detail only the kind of error and a reference: the
+                # exception's text (internal paths, an operator's hosts) stays in the server log (audit P3)
+                ref = secrets.token_hex(4)
+                print(json.dumps({"event": "chat_internal_error", "ref": ref, "kind": exc.__class__.__name__,
+                                  "detail": guard.redact(str(exc))[:400]}), flush=True)  # fmt: skip
+                emit({"type": "error", "code": "internal", "message": INTERNAL_ERROR[reply_lang()],
+                      "detail": f"{exc.__class__.__name__} · ref {ref}", "ref": ref})  # fmt: skip
             finally:
                 answer_cache.end(memo_token)
                 release(finished)
+                chat_streams.release(client_ip(request), slot)
                 loop.call_soon_threadsafe(queue.put_nowait, None)
 
         def quota_event(m: int, a: int) -> Event:
@@ -1859,12 +1947,28 @@ def create_app(
         async def stream():
             thread = threading.Thread(target=worker, name="bird-chat", daemon=True)
             thread.start()
-            charged_a, failed, answered, started = q_a, False, False, False
+            charged_a, failed, answered, started, refunded = q_a, False, False, False, False
+
+            def refund() -> tuple[int, int] | None:
+                """What this turn gives back: a turn that failed on the server costs nothing; a mission is counted
+                only when a team started (« on » with nothing to deliver, or a plan card to approve first)."""
+                lost = failed and not answered
+                m_back, a_back = (q_m if lost else 0), (charged_a if lost or not started else 0)
+                return (m_back, a_back) if m_back or a_back else None
+
             try:
                 yield ": bird\n\n"  # first bytes at once, so proxies open the stream
                 if qp is not None:  # what is left today, for the page's discreet line
                     yield _sse({"type": "quota", "quota": quota_mod.public(qp, q_state, app.state.quota_clock())})
                 while True:
+                    if time.monotonic() > ctx.deadline + s.chat_overrun_seconds:
+                        # the worker is stuck past its budget (a call that ignores it): end the stream now, the
+                        # refund below applies as for any failed turn (audit P2)
+                        failed = True
+                        cancel.set()
+                        print(json.dumps({"event": "chat_overrun", "seconds": s.max_seconds}), flush=True)
+                        yield _sse({"type": "error", "code": "timeout", "message": CHAT_TIMEOUT[reply_lang()]})
+                        break
                     try:
                         event = await asyncio.wait_for(queue.get(), timeout=s.heartbeat_seconds)
                     except TimeoutError:
@@ -1872,20 +1976,24 @@ def create_app(
                         continue
                     if event is None:
                         break
-                    yield _sse(apply_carbon(event, s.grid_intensity))
                     kind = event.get("type")
+                    if kind == "final" and qp is not None and not refunded:
+                        # the page stops its main read at « final » (late events only after it): the refund
+                        # goes before it, or a visitor's cookie keeps a mission given back (audit, P1)
+                        refunded = True
+                        back = refund()
+                        if back:
+                            yield _sse(await asyncio.to_thread(quota_event, -back[0], -back[1]))
+                    yield _sse(apply_carbon(event, s.grid_intensity))
                     failed, answered = failed or kind == "error", answered or kind == "answer"
                     started = started or kind == "agent_start"
                     if kind == "agent_start" and qp is not None and qp.agent and not charged_a and not q_next:
                         charged_a = 1  # a team decided in « auto »: its mission is counted when it starts
                         yield _sse(await asyncio.to_thread(quota_event, 0, 1))
-                if qp is not None:
-                    # a turn that failed on the server costs nothing; a mission is counted only when a team
-                    # started (« on » with nothing to deliver, or a plan card to approve first: a message)
-                    lost = failed and not answered
-                    m_back, a_back = (q_m if lost else 0), (charged_a if lost or not started else 0)
-                    if m_back or a_back:
-                        yield _sse(await asyncio.to_thread(quota_event, -m_back, -a_back))
+                if qp is not None and not refunded:
+                    back = refund()
+                    if back:
+                        yield _sse(await asyncio.to_thread(quota_event, -back[0], -back[1]))
                 yield _sse({"type": "done"})
             finally:
                 if not cancel.is_set():  # the client left first: its state is free at once for « Reprendre »
@@ -1895,7 +2003,9 @@ def create_app(
         return StreamingResponse(
             stream(),
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", **q_headers},
+            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", **q_headers,
+                     # the deployed front-end version: a page loaded before a deployment reloads (update.js)
+                     "X-Bird-Version": assets.version()},
         )
 
     # ------------------------------------------------------------------ frontend

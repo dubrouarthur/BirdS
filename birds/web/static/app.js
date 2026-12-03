@@ -2033,7 +2033,6 @@ function pickSlash(key) {
   updateSlash();
   el.focus();
   el.setSelectionRange(tpl.from, tpl.to);
-  if (qa.byKey(key)?.pick) $("file-input")?.click(); // « Tableur »: the request waits, the file picker opens
 }
 
 // the placeholder of an empty chat shows three concrete requests in turn (one of them a site); fixed when the
@@ -2449,6 +2448,11 @@ function apiMessages(resend = false) {
         m.chart = { title: ch.title, type: ch.type, columns: ch.columns, rows: ch.rows, unit: ch.unit || null,
           source: ch.source || null, colors: ch.colors || null, horizontal: ch.horizontal === true || null,
           version: ch.version || null };
+      // the drawing it showed, as data: « Ajoute un soleil » makes its next version (birds/harness/draw.py)
+      const dr = (turn.answer.widgets || []).find((w) => w && w.type === "draw" && w.scene);
+      if (dr)
+        m.drawing = { scene: dr.scene, version: dr.version || 1,
+          history: Array.isArray(dr.history) ? dr.history.slice(-19) : [] };
       if (CUT_REASONS.has(turn.answer.stop_reason)) m.interrupted = true;
       messages.push(m);
     }
@@ -2819,6 +2823,7 @@ async function readLate(turn, conv, events, controller, stopWatch) {
       if (done || event.type === "done") break;
       if (event.type === "suggestions" || event.type === "usage")
         handleEvent(turn, event, conv);
+      else if (event.type === "quota" && turn.mode === "server") quotaEvent(event); // a late refund ticket
       if (event.type === "usage") syncConvFootprint(conv); // the top bar follows the turn's late receipt
     }
   } catch {
@@ -2837,7 +2842,8 @@ async function readLate(turn, conv, events, controller, stopWatch) {
 /** The top bar's footprint from the conversation on screen: after a late « usage » (the receipt that counts Bird's
  *  next steps comes after « final »), it says the same total as the turns' own lines. */
 function syncConvFootprint(conv) {
-  if (state.conv === conv && V) syncFootprintChip(V.totals(V.convUsages(conv))); // views.js loaded (was an undefined name)
+  // views.js holds totals/convUsages (lazy): never a bare reference (ReferenceError on every turn, 02/12/2026)
+  if (state.conv === conv && V) syncFootprintChip(V.totals(V.convUsages(conv)));
 }
 
 /** The turn's receipt in the local ledger (« Consommation »), once, when its last usage event is in. */
@@ -2905,14 +2911,12 @@ async function runTurn(turn, extra = {}) {
         ? { agent_flow: store.get("bird.agentPlan") === "1" ? "plan" : "run" }
         : {}),
       lang: state.prefs.lang,
-      attachments: docs.map(({ name, content, encoding, ocr, wb }) => ({
+      attachments: docs.map(({ name, content, encoding, ocr }) => ({
         name,
         content,
         encoding: encoding || "text",
         fresh: brought.has(name),
         ...(ocr && encoding === "base64" ? { ocr } : {}),
-        // the workbook's patch log (workbook.js): the server replays it, the file stays the original
-        ...(wb?.patches?.length ? { patches: wb.patches } : {}),
       })),
       ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
@@ -2959,6 +2963,7 @@ async function runTurn(turn, extra = {}) {
       turn.status = "error";
       return;
     }
+    responseVersion(response); // a deployment since this page was loaded: its new cards need the new code
     const reader = response.body.getReader();
     lastByte = Date.now();
     document.addEventListener("visibilitychange", onVisible);
@@ -3168,6 +3173,10 @@ function send(text, opts = {}) {
     return;
   // the day's quota is used up: nothing is sent, the message and its files stay in the box (quota.js)
   if (activeMode() === "server" && quotaStop()) return quotaNudge();
+  // a newer deployment is known: a typed message goes right after a reload, with the code that knows its tools
+  if (state.stale && upd && !opts.resumed && text === input().value && !images.length &&
+      upd.beforeSend(content, state.conv.turns.length ? state.conv.id : ""))
+    return;
   const conv = state.conv;
   const edited = !!state.editing;
   const prev = conv.turns[conv.turns.length - 1];
@@ -4298,6 +4307,8 @@ async function loadHealth() {
     return;
   }
   state.health = health;
+  versionAt = Date.now();
+  sawVersion(health.version); // a page older than its server reloads, or says so (update.js)
   setQuota(health.quota); // the day's quota of a visitor without an account, or none
   showBanner("");
   if (state.prefs.mode === "demo" && state.health?.modes?.server) {
@@ -4336,6 +4347,41 @@ function showComputerSettings() {
   const panel = document.getElementById("settings-computer");
   panel?.scrollIntoView({ block: "start" });
   document.getElementById("set-computer-title")?.focus({ preventScroll: true });
+}
+
+const REOPEN = "bird.reopen"; // the conversation open when the page reloaded for a newer version (sessionStorage)
+/** The conversation this tab had open before reloading for a newer version ("" a new chat), once; null: none. */
+function reloadedOn() {
+  try {
+    const item = JSON.parse(sessionStorage.getItem(REOPEN) || "null");
+    sessionStorage.removeItem(REOPEN);
+    if (item && typeof item.id === "string" && Date.now() - Number(item.at || 0) < 120000) return item.id;
+  } catch {
+    /* none */
+  }
+  return null;
+}
+
+/** A message the page reloaded for (update.js beforeSend): sent now, in the same conversation, once. */
+function resendAfterReload() {
+  let waiting = false;
+  try {
+    waiting = !!sessionStorage.getItem("bird.resend");
+  } catch {
+    return;
+  }
+  if (!waiting) return;
+  import("./update.js").then((m) => {
+    const item = m.takeResend(state.conv.turns.length ? state.conv.id : "");
+    if (!item) return;
+    const there = input().value; // the saved draft came back (it may be this very message)
+    if (item.send) input().value = item.text;
+    // too late, or another conversation opened: the message waits in the box, never lost, next to a draft
+    else if (there.trim() !== item.text.trim()) input().value = there.trim() ? `${there}\n\n${item.text}` : item.text;
+    autosize();
+    if (item.send) send(item.text, { resumed: true });
+    else input().focus();
+  }, () => {});
 }
 
 function refreshAll() {
@@ -4653,14 +4699,16 @@ async function init() {
   });
   document.addEventListener("bird:settings", (e) => pzHooksShow(String(e.detail || "")));
   document.addEventListener("bird:redraw", (e) => e.detail && (updateTurn(e.detail), saveConv()));
-  document.addEventListener("bird:saveconv", () => saveConv()); // a workbook's patch log changed (workbook.js)
   document.addEventListener("bird:ask", (e) => {
     const text = typeof e.detail === "string" ? e.detail.trim() : "";
     if (text && text.length <= 300 && !state.busy && !pendingConfirm())
       send(text);
   });
   state.convs = store.json("bird.convs", []).filter((c) => c && c.id);
-  const current = store.get("bird.current");
+  // a reload for a newer version (update.js) reopens this tab's own conversation, even a new chat: « bird.current » is
+  // shared by every tab and only follows conversations with turns
+  const reopen = reloadedOn();
+  const current = reopen === null ? store.get("bird.current") : reopen;
   state.conv = (current && loadConv(current)) || newConv();
   restoreKept(state.conv);
   if (!input().value) input().value = getDraft(state.conv); // a reload gives back what was typed and not sent
@@ -4725,6 +4773,7 @@ async function init() {
     document.addEventListener(type, early, { capture: true, once: true, passive: true });
   const idle = window.requestIdleCallback || ((fn) => window.setTimeout(fn, 300));
   idle(() => early().then(() => lazy.soon()), { timeout: 1500 });
+  resendAfterReload();
   if (openFromHash()) return; // a reloaded or shared #reglages / #empreinte opens that page
   const linked = quickFromLink();
   if (!state.prefs.welcomed) engine().then(() => V.openWelcome(), needEngine);
@@ -4738,6 +4787,73 @@ async function init() {
     if (state.health?.model_state === "probing") settleProbe();
   }
 }
+
+// ------------------------------------------------------------------ a newer deployment (update.js)
+// The page's version is the one its URLs carry (birds/web/assets.py); the server says its own (/api/health
+// « version », X-Bird-Version on a chat response). Only when they differ is update.js loaded: it reloads the page at a
+// safe moment (once per version) or offers « Nouvelle version de Bird disponible · Recharger » above the message box.
+const BAKED = /\/static\/v\/([0-9a-f]{12})\//.exec(import.meta.url)?.[1] || "";
+let upd = null; // update.js, once a newer version was seen
+let versionAt = 0; // when the server's version was last asked (the tab seen again: at most once a minute)
+function sawVersion(ver, now = false) {
+  if (!BAKED || typeof ver !== "string" || !/^[0-9a-f]{12}$/.test(ver) || ver === BAKED) return;
+  import("./update.js").then((m) => {
+    if (!upd) {
+      upd = m;
+      m.setUpdateHooks({
+        // what a reload would lose: a streaming answer, a question being edited, a dialog, an unsaved text or file
+        snapshot: () => ({
+          busy: !!state.busy,
+          editing: !!state.editing,
+          dialog: !!document.querySelector("dialog[open]"),
+          view: state.view,
+          temp: !!pz.isTemp(state.conv),
+          turns: state.conv?.turns.length || 0,
+          text: input().value,
+          draftKept: !pz.isTemp(state.conv) && state.convs.some((c) => c.id === state.conv?.id),
+          files: (state.conv?.attachments || []).filter((a) => !a.sent).length + readyImages().length,
+        }),
+        beforeReload: () => {
+          if (state.conv && !state.editing) setDraft(state.conv, input().value);
+          try {
+            const id = state.conv?.turns.length ? state.conv.id : "";
+            sessionStorage.setItem(REOPEN, JSON.stringify({ id, at: Date.now() }));
+          } catch {
+            /* the shared « current » conversation opens */
+          }
+        },
+        redraw: () => booted && T && renderConversation(),
+        grew: () => booted && scrollToEnd(false), // the line made the dock taller: the end stays in view if it was
+      });
+    }
+    m.seen(ver, now);
+  }, () => {});
+}
+/** The version of a chat response, from this page's own server only (a Bird local's is another server's). */
+function responseVersion(response) {
+  try {
+    if (new URL(response.url, location.href).origin === location.origin)
+      sawVersion(response.headers.get("x-bird-version"));
+  } catch {
+    /* no version: nothing to do */
+  }
+}
+async function checkVersion(now = true) {
+  if (!BAKED || Date.now() - versionAt < 60000) return;
+  versionAt = Date.now();
+  try {
+    sawVersion((await (await fetch("/api/health", { cache: "no-store" })).json()).version, now);
+  } catch {
+    /* the next time the tab is seen */
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !booted) return;
+  if (state.stale && upd) upd.moment() || upd.offer();
+  else checkVersion();
+});
+// the window focused again (a click back from another window): asked, but never a reload under that click (the line)
+window.addEventListener("focus", () => booted && !state.stale && checkVersion(false));
 
 /** « probing »: ask the health again every 1.5 s (20 s at most) until the server knows; then show the real state. */
 function settleProbe(tries = 13) {

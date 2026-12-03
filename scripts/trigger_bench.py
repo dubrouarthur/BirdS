@@ -34,7 +34,11 @@ import bench_canvas_edit_pass  # noqa: E402  (✦ on a block, moves, typed undo,
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
+import bench_code_pictures  # noqa: E402  (pictures of an open code page: searched, never invented)
+import bench_deck_charts  # noqa: E402  (charts in decks and documents: true, sensible, sourced, in every format)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
+import bench_draw  # noqa: E402  (Bird's drawings: illustrations, scenes, logo sketches; edits of the drawing shown)
+import bench_entity_define  # noqa: E402  (« c'est quoi un Maine Coon ? »: the encyclopedia card, first turn)
 import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
 import bench_grounding  # noqa: E402  (research before writing: a deck or a document about something real)
@@ -1517,6 +1521,32 @@ def about_cross_no() -> list[str]:
     return out
 
 
+DRAW_ASKS = {q for q, _ in bench_draw.DRAW_YES}  # a drawing asked in another family's "no" (« dessine-moi un mouton »)
+
+
+def draw_alone(item) -> bool:
+    """A drawing asked goes to the drawing tool alone: the parsers' decision holds draw_scene and no other module
+    (no pictures from the web, no chart, no map)."""
+    from birds.harness import router
+
+    q = item[0]
+    return router.regex_decision(q, lang=bench_draw._lang(q)).tools() == ["draw_scene"]
+
+
+def draw_cross_no() -> list[str]:
+    """Every "no" and every ask of the other families (a formula, a chart, a canvas page or diagram, a map): no
+    drawing card."""
+    out = about_cross_no()
+    seen = set(out)
+    extra = [q if isinstance(q, str) else q[0] for q in bench_plot.PLOT_YES + CHART_YES + CHART_YES2 + CANVAS_YES
+             + bench_about.ABOUT_YES + bench_person.PRIVATE_YES]  # fmt: skip
+    for q in extra:
+        if isinstance(q, str) and q not in seen:
+            seen.add(q)
+            out.append(q)
+    return out
+
+
 def bench(name: str, yes: list[str], no: list[str], fn, touched=None) -> tuple[int, int]:
     miss = [q for q in yes if not fn(q)]
     false = [q for q in no if (touched or fn)(q)]
@@ -1665,6 +1695,9 @@ if __name__ == "__main__":
             bench_maps.category_ok,
             bench_maps.category_touched,
         ),
+        # « il me faut une pizza » (owner's report 02/12/2026): « près de moi » asks for a place; the food itself never
+        # reaches the map, neither from the parsers nor from a router lookup (its veto)
+        ("maps_food", bench_maps.FOOD_ASK, bench_maps.PLACES_FOOD_NO, bench_maps.correct, bench_maps.food_touched),
         ("canvas", CANVAS_YES + CANVAS_CODE_FROM_OFFICE, CANVAS_NO + CANVAS_OFFICE_NO, canvas_opened, canvas_touched),
         ("canvas_edit", CANVAS_EDIT_YES, CANVAS_EDIT_NO, canvas_edited),
         # follow-ups on an open page, document or deck (owner's report 29/11/2026): edit it, never the team
@@ -1680,6 +1713,7 @@ if __name__ == "__main__":
         ("canvas_layout_words", [], bench_canvas_edit_pass.LAYOUT_WORDS_NO, bench_canvas_edit_pass.layout_touched),
         # a request about the whole deck or document (« ajoute des images »: owner's report 02/12/2026)
         ("canvas_whole", bench_canvas_whole.CASES, [], bench_canvas_whole.case_ok),
+        ("code_pictures", bench_code_pictures.YES, bench_code_pictures.NO, bench_code_pictures.planned),
         ("quick_actions", QUICK_YES, [], quick_ok),
         # charts (scripts/bench_charts.py, live report of 02/12/2026): the type from the shape of the data, a change to
         # the chart just shown as a new version, a chart written as text read back and never shown
@@ -1690,6 +1724,13 @@ if __name__ == "__main__":
         ("chart_edits_model", bench_charts.EDITS_MODEL, [], bench_charts.edit_model_ok),
         # every other family's ask said right after a chart: never an edit of it (review of 02/12/2026)
         ("chart_edits_cross", [], chart_edits_cross_no(), bench_charts.edit_touched),
+        # charts in decks and documents (scripts/bench_deck_charts.py): true (no figure no one gave, even under a
+        # typed source), sensible (chartsense guard), source and licence in the preview, the .pptx and the .docx
+        ("deck_chart_sense", bench_deck_charts.WRITER, [], bench_deck_charts.writer_ok),
+        ("deck_chart_stats", bench_deck_charts.STATS, [], bench_deck_charts.stats_ok),
+        ("deck_chart_office", bench_deck_charts.OFFICE, [], bench_deck_charts.office_ok),
+        ("deck_chart_plan", bench_deck_charts.PLAN, [], bench_deck_charts.plan_ok),
+        ("deck_chart_continuity", bench_deck_charts.CONTINUITY, [], bench_deck_charts.continuity_ok),
         ("cards", CARD_YES, CARD_NO, card_kind),
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
         ("data_analysis", DATA_YES, DATA_NO, data_planned),
@@ -1707,6 +1748,10 @@ if __name__ == "__main__":
         ),
         # every "no" of the other families, office prompts first: none may start an open-data card
         ("opendata_cross", [], opendata_cross_no(), bench_opendata.touched),
+        # « c'est quoi … ? » typed loosely (scripts/bench_entity_define.py, owner report 02/12/2026): the card for a
+        # name the user capitalised, never for « ton nom », « la suite », « un KPI »; lowercase breeds are the router's
+        ("entity_variants", [(q, "lookup_entity", {"name": n}) for q, n in bench_entity_define.PARSER_YES],
+         bench_entity_define.NO, bench_opendata.started, bench_opendata.touched),
         ("finance", bench_finance.FINANCE_YES, bench_finance.FINANCE_NO, bench_finance.started, bench_finance.touched),
         # shares, indices and ETF (scripts/bench_stocks_live.py measures the card end to end on the same set)
         ("finance_stocks", bench_finance.STOCKS_YES, bench_finance.STOCKS_NO, bench_finance.started,
@@ -1722,6 +1767,20 @@ if __name__ == "__main__":
         ("plot", bench_plot.PLOT_YES, bench_plot.PLOT_NO, bench_plot.started, bench_plot.touched),
         ("plot_vs_chart", bench_plot.PLOT_YES, [], plot_not_chart),
         ("plot_cross", [], plot_cross_no(), bench_plot.touched),
+        # Bird's drawings (scripts/bench_draw.py): an illustration, a scene, a card, a logo sketch; never a formula
+        # (plot_function), figures (make_chart), a process (canvas diagram), code, a photo, a brand or a real person
+        ("draw", bench_draw.DRAW_YES, bench_draw.DRAW_NO, bench_draw.started, bench_draw.touched),
+        ("draw_alone", bench_draw.DRAW_YES, [], draw_alone),
+        ("draw_vs_plot", [], [q for q in [q for q, _ in bench_plot.PLOT_YES] + bench_plot.PLOT_NO
+                              if q not in DRAW_ASKS], bench_draw.touched),
+        ("draw_vs_chart", [], [q if isinstance(q, str) else q[0] for q in CHART_YES + CHART_YES2], bench_draw.touched),
+        ("draw_vs_diagram", [], [q for q, _ in CANVAS_YES], bench_draw.touched),
+        # the router's veto keeps the look-alikes away even when the model picks the drawing tool
+        ("draw_veto", bench_draw.DRAW_YES + bench_draw.DRAW_ROUTER_YES, bench_draw.DRAW_NO, bench_draw.not_vetoed,
+         lambda q: not bench_draw.vetoed(q)),
+        # a change to the drawing shown, read and applied (continuity); an ordinary reply after it is no change
+        ("draw_edit", bench_draw.DRAW_EDIT, bench_draw.EDIT_NO, bench_draw.edited, bench_draw.edit_false),
+        ("draw_cross", [], [q for q in draw_cross_no() if q not in DRAW_ASKS], bench_draw.touched),
         # identifiers to verify (scripts/bench_identifier.py): an IBAN, a VAT number, a SIREN or SIRET
         ("identifier", bench_identifier.IDENT_YES, bench_identifier.IDENT_NO, bench_identifier.started,
          bench_identifier.touched),

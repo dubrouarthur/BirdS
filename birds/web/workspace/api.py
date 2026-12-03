@@ -152,6 +152,7 @@ class ItemBody(BaseModel):
     kind: Literal["role", "work", "tone", "format", "language", "avoid"]
     text: str = Field(min_length=1, max_length=400)
     status: Literal["on", "paused"] = "on"
+    lang: Literal["fr", "en"] = "fr"
 
 
 class PauseBody(BaseModel):
@@ -668,6 +669,13 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             raise fail(422, why)
         items, _ = await items_of(member.id)
         old = next((i for i in items if i["id"] == mid), None)
+        if old is None or old["text"] != memory_mod.clean_text(body.text):
+            # a new or reworded note: the model reads it too, through the extraction's schema (an order or a claim
+            # of rights is refused like an extracted one); a pause or a resume keeps the text, so no call
+            llm, tok = getattr(cfg.backend, "llm", None), getattr(cfg.backend, "tok", None)
+            why = await asyncio.to_thread(memory_mod.check_typed, llm, tok, body.lang, body.text)
+            if why:
+                raise fail(422, why)
         item = {"id": mid, "kind": body.kind, "text": memory_mod.clean_text(body.text), "status": body.status,
                 "source": "you" if old is None or old["text"] != memory_mod.clean_text(body.text) or
                 old["kind"] != body.kind else old["source"],

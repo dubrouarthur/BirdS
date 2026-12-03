@@ -42,6 +42,7 @@ export function load(quiet = false) {
     sheet("canvas.css"),
     sheet("finance.css"),
     sheet("plot.css"),
+    sheet("draw.css"),
     sheet("route.css"),
     sheet("identifier.css"),
     sheet("water.css"),

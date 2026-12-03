@@ -57,6 +57,16 @@ def table_series(rows: list[list[str]], title: str = "") -> dict | None:
     }
 
 
+def _grounded(spec: dict | None, options: dict, lang: str) -> dict | None:
+    """A table of figures charted only when they are figures the run holds (birds/harness/chartsense.grounded)."""
+    if spec is None:
+        return None
+    from birds.harness import chartsense
+
+    return chartsense.grounded(spec, options.get("known"), options.get("user") or "", lang,
+                               options.get("series"))  # fmt: skip
+
+
 def _picture(doc, m: Media, width_cm: float, data: bytes | None = None):
     """An inline picture, centred, named bird-media:<id> with its alt text (the editor finds it in the file)."""
     from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -72,7 +82,7 @@ def _picture(doc, m: Media, width_cm: float, data: bytes | None = None):
     pr = shape._inline.find(qn("wp:docPr"))
     if pr is not None:
         pr.set("name", f"bird-media:{m.id}")
-        pr.set("descr", (m.alt or m.title or "")[:250])
+        pr.set("descr", (m.alt or m.title or "")[:1000])
     return par
 
 
@@ -320,16 +330,20 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
             for b in blocks:
                 chunk.append(b)
                 if (b.kind == "table" and charts < MAX_TABLE_CHARTS and options.get("table_charts", True)
-                        and (spec := table_series(b.rows, heading))):  # fmt: skip
+                        and (spec := _grounded(table_series(b.rows, heading), options, lang))):  # fmt: skip
                     o._blocks_to_docx(doc, chunk, base_level=2, context=heading)
                     chunk = []
                     png = chart_png(spec, colors, C.INK, C.MUTED, C.HAIR, lang)
                     m = Media(id=f"t{charts + 1}", kind="chart", data=png, fmt="png", w=1600, h=820,
-                              alt=heading, title=heading)  # fmt: skip
+                              alt=str(spec.get("alt") or heading)[:250], title=heading)  # fmt: skip
                     fig += 1
                     charts += 1
                     _picture(doc, m, 15.0)
-                    _caption(doc, fig, heading, lang=lang)
+                    from birds.harness import chartsense
+
+                    credit = chartsense.source_line(spec.get("src"), lang).split(":", 1)[-1].strip()
+                    head = f"{heading} — {spec['headline']}" if spec.get("headline") else heading
+                    _caption(doc, fig, head, credit if spec.get("src") else "", lang=lang)
             if chunk:
                 o._blocks_to_docx(doc, chunk, base_level=2, context=heading)
         for m in s.get("figures") or []:
@@ -341,10 +355,18 @@ def _build(path, title, sections, subtitle, preview, media, theme, sources, lang
                 width = _TEXT_CM if m.ratio >= 1.25 else min(_TEXT_CM, 9.5 * m.ratio)
             fig += 1
             _picture(doc, m, width, data)
-            src = m.spec.get("source") if m.kind == "chart" else None
-            credit = m.credit or (src.get("label", "") if isinstance(src, dict) else "")
-            caption = m.alt if m.kind != "user" or len(m.alt.split()) >= 2 else ""
-            _caption(doc, fig, caption, credit, m.source if m.kind in ("web", "map") else "", lang)
+            credit = m.credit
+            if m.kind == "chart" and not credit:  # « Banque mondiale (…) · CC BY 4.0 », « vos chiffres »
+                from birds.harness import chartsense
+
+                credit = chartsense.source_line(m.spec.get("src") or chartsense.src_of(m.spec), lang)
+                credit = credit.split(":", 1)[-1].strip()
+            caption = m.title if m.kind == "chart" else m.alt if m.kind != "user" or len(m.alt.split()) >= 2 else ""
+            if m.kind == "chart" and m.spec.get("headline"):
+                caption = f"{caption} — {m.spec['headline']}" if caption else m.spec["headline"]
+            url = m.source if m.kind in ("web", "map") else (m.spec.get("src") or {}).get("url", "") if m.kind == "chart" \
+                else ""  # fmt: skip
+            _caption(doc, fig, caption, credit, url, lang)
             placed.setdefault(i, []).append(m.id)
     stats["figures"] = fig
     o._finish(doc)
