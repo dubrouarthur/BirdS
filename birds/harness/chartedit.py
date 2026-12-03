@@ -774,7 +774,7 @@ def edit_ask(request: str, prev: dict | None) -> bool:
         return True
     if len(re.findall(r"\d+(?:[.,]\d+)?", request)) >= 2 or _NEW_CHART.search(request) or _OTHER_THING.search(request):
         return False  # figures of its own, « une courbe de l'inflation », « le titre de la présentation »: not this chart
-    if _VERB.search(request) and _IT.search(request) and len(request.split()) <= 12:
+    if _VERB.search(request) and _IT.search(request) and len(request.split()) <= 12 and not _ELSEWHERE.search(request):
         # « Mets-le en violet fluo à paillettes », « make it sparkly »: the chart just shown, named by a pronoun. An
         # edit, even one the code cannot read: then said and the chart kept (audit 03/12/2026: it went to Bird's
         # generic introduction)
@@ -784,6 +784,15 @@ def edit_ask(request: str, prev: dict | None) -> bool:
 
 # the chart just shown named by a pronoun bound to the verb (« mets-le », « passe-la », « make it », « turn it »)
 _IT = re.compile(r"\w-(?:le|la|les)\b|\b(?:make|turn|set|paint|colou?r|switch|put|change)\s+it\b", re.I)
+# ... unless the pronoun is taken elsewhere: a file, a format, code, a language or figures of its own (« fais-le en
+# Excel », « make it a PDF », « mets-le en anglais », « change-le pour 2023 »: an export, a translation, new data,
+# never a refusal of the chart's style; revue 03/12/2026)
+_ELSEWHERE = re.compile(
+    r"\d|\b(?:pdf|png|jpe?g|svg|gif|excel|xlsx?|csv|json|word|docx|powerpoint|pptx|python|javascript|js|html|code|"
+    r"images?|picture|photo|dessin|drawing|fichier|file|anglais|english|fran[çc]ais|french|espagnol|spanish|allemand|"
+    r"german|italien|italian|chinois|chinese|japonais|japanese|arabe|arabic|portugais|portuguese|langue|language)\b",
+    re.I,
+)
 
 
 # a new chart of its own subject (« fais un diagramme de la part de marché », « show me a chart of revenue »)

@@ -110,6 +110,16 @@ async function deckFlow(browser, options, scheme, tag) {
   check(foot === `${at + 1} / ${titles.length}`, `${tag}: its footer says ${foot}`);
   await shot(page, `slides-${tag}-3-added.png`);
 
+  // « l'avant-dernière » (review of 03/12/2026): the one before the last the panel shows, named with its number
+  // (right after a turn that drew the card, as above)
+  const now = await slideTitles(page);
+  const penult = now[now.length - 2];
+  await say(page, "Supprime l'avant-dernière diapo");
+  const gone = await lastAnswer(page);
+  check(!(await slideTitles(page)).includes(penult) && gone.startsWith(`Diapositive ${now.length - 1} (« ${penult} »)`),
+    `${tag}: « l'avant-dernière » is slide ${now.length - 1} (« ${penult} »: ${gone.slice(0, 80)})`); // prettier-ignore
+  await shot(page, `slides-${tag}-6-penultimate.png`);
+
   const kept = (await slideTitles(page)).length;
   await say(page, "Supprime la diapo 1");
   const cover = await lastAnswer(page);
@@ -141,6 +151,8 @@ async function smallFlows(browser, options, scheme, tag) {
   check(/je lis les changements simples du graphique/.test(refused) && !/Je suis \*?\*?Bird/.test(refused), `${tag}: the chart's own refusal (${refused.slice(0, 70)})`);
   check((await c2.page.locator(".turn-bird").last().locator("canvas, svg, .chart").count()) > 0, `${tag}: the chart stays shown`);
   await shot(c2.page, `slides-${tag}-5-chart-refusal.png`);
+  await say(c2.page, "Fais-le en Excel", false); // the pronoun taken elsewhere: a file, never the chart's refusal
+  check(!/je lis les changements simples du graphique/.test(await lastAnswer(c2.page)), `${tag}: « Fais-le en Excel » is not the chart's refusal`);
   check(!c2.page.errors.length, `${tag}: no page error (${c2.page.errors.join(" | ")})`);
   await c2.ctx.close();
 }

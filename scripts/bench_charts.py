@@ -112,6 +112,9 @@ EDITS_MODEL = [
     ("Colour Q4 red and label the axes", ASK),
     ("Mets T1 en bleu et ajoute une légende", ASK),
     ("Mets Paris en rouge et ajoute une légende", CITY),
+    # the chart named by a pronoun, a style the parser cannot read (audit 03/12/2026): said, the chart kept
+    ("Mets-le en violet fluo à paillettes", ASK),
+    ("Make it sparkly neon purple", CITY),
 ]
 
 EDITS_NO = [
@@ -132,6 +135,15 @@ EDITS_NO = [
     "Why is Q4 red?",
     "Écris un poème sur une rose rouge",
     "Ajoute Bordeaux 260000 à ma liste de villes à visiter",
+    # the pronoun taken elsewhere: a file, a format, code, a language, figures of its own (review of 03/12/2026)
+    "Fais-le en Excel",
+    "Make it a PDF",
+    "Fais-le en Python",
+    "Mets-le en anglais",
+    "Change-le pour 2023",
+    "Mets-le en PNG",
+    "Fais-le en PowerPoint",
+    "Make it into an image",
 ]
 
 LEAKS = [

@@ -59,6 +59,7 @@ CASES: list[tuple[str, str, str, str, list[str] | str | None, str]] = [
     ("Supprime la diapo 2", "deck", "fr", "delete", ["b1"], "Diapositive 2 (« Contexte »)"),
     ("Supprime la dernière diapo", "deck", "fr", "delete", ["b6"], "Diapositive 7 (« Prochaines étapes »)"),
     ("Supprime la deuxième diapo", "deck", "fr", "delete", ["b1"], "Diapositive 2"),
+    ("Supprime l'avant-dernière diapo", "deck", "fr", "delete", ["b5"], "Diapositive 6 (« Calendrier »)"),
     ("Supprime les diapos 3 à 5", "deck", "fr", "delete", ["b2", "b3", "b4"],
      "Diapositives 3 à 5 supprimées : la présentation compte maintenant 4 diapositives."),
     ("Supprime les slides 2 et 4", "deck", "fr", "delete", ["b1", "b3"], "Diapositives 2 et 4 supprimées"),
@@ -77,11 +78,18 @@ CASES: list[tuple[str, str, str, str, list[str] | str | None, str]] = [
     ("Renomme la diapo 4 en Bilan", "deck", "fr", "retitle", ["b3"], "Titre de la diapositive 4"),
     ("Retire l'image de la diapo 2", "deck", "fr", "unimage", ["b1"], ""),
     ("Retire l'image de la diapo 1", "deck", "fr", "uncover", [], ""),
+    # the cover's title (the chip of « Supprime la diapo 1 »): the deliverable's own title, a wish left to the model
+    ("Change le titre de la présentation en Bilan", "deck", "fr", "meta", "Bilan",
+     "Titre : « Le vélo en ville » → « Bilan »."),
+    ("Renomme la diapo 1 en Bilan", "deck", "fr", "meta", "Bilan", "« Bilan »"),
+    ("Change the deck's title to Summary", "deck", "en", "meta", "Summary", "Title: “Le vélo en ville” → “Summary”."),
+    ("Change le titre de la présentation en quelque chose de plus percutant", "deck", "fr", "model", None, ""),
     ("Raccourcis la diapo 3", "deck", "fr", "model", "b2", ""),
     ("Développe la dernière diapo", "deck", "fr", "model", "b6", ""),
     ("Mets la diapo 3 en deux colonnes", "deck", "fr", "layout", ["b2"], "Diapositive 3 « Enjeux »"),
     ("Delete slide 3", "deck", "en", "delete", ["b2"], "Slide 3 (“Enjeux”) removed: the deck now has 6 slides."),
     ("Delete the last slide", "deck", "en", "delete", ["b6"], "Slide 7"),
+    ("Delete the penultimate slide", "deck", "en", "delete", ["b5"], "Slide 6 (“Calendrier”)"),
     ("Swap slides 3 and 4", "deck", "en", "swap", ["b2", "b3"], "Slides 3 and 4 swapped"),
     ("Move slide 3 to the end", "deck", "en", "move", ["b2", "end"], "7th position"),
     ("Delete slide 1", "deck", "en", ASK, None, "cover"),
@@ -89,6 +97,7 @@ CASES: list[tuple[str, str, str, str, list[str] | str | None, str]] = [
      "Section 2 (« Constats ») supprimée : le document compte maintenant 3 sections."),
     ("Supprime la première section", "doc", "fr", "delete", ["b1"], "Section 1 (« Introduction »)"),
     ("Supprime la dernière section", "doc", "fr", "delete", ["b4"], "Section 4 (« Recommandations »)"),
+    ("Supprime l'avant-dernière section", "doc", "fr", "delete", ["b3"], "Section 3 (« Analyse »)"),
     ("Inverse les sections 1 et 2", "doc", "fr", "swap", ["b1", "b2"], "Sections 1 et 2 inversées"),
     ("Déplace la section 3 au début", "doc", "fr", "move", ["b3", "start"], "en 1re position"),
     ("Développe la section 2", "doc", "fr", "model", "b2", ""),
@@ -128,6 +137,8 @@ def run_case(case) -> tuple[bool, bool, str]:
         hit = [ops[0].get("id"), ops[0].get("other")] == ids
     elif op == "uncover":
         hit = True
+    elif op == "meta":
+        hit = ops[0].get("title") == ids
     else:
         hit = [o.get("id") for o in ops] == ids
     return hit, hit and said in (p.said or ""), got

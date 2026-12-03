@@ -251,11 +251,13 @@ _ORD = {
     "première": 1, "premiere": 1, "premier": 1, "first": 1, "deuxième": 2, "deuxieme": 2, "seconde": 2, "second": 2,
     "troisième": 3, "troisieme": 3, "third": 3, "quatrième": 4, "quatrieme": 4, "fourth": 4, "cinquième": 5,
     "cinquieme": 5, "fifth": 5, "sixième": 6, "sixieme": 6, "sixth": 6, "dernière": -1, "derniere": -1, "dernier": -1,
-    "last": -1,
+    "last": -1, "avant-dernière": -2, "avant-derniere": -2, "avant dernière": -2, "avant derniere": -2,
+    "penultimate": -2, "second to last": -2, "second-to-last": -2, "next to last": -2, "next-to-last": -2,
 }  # fmt: skip
 _REF = re.compile(
     rf"\b(?:(?:la|le|les|the|du|de la|of)\s+)?(?:{_UNIT})\s*(?:n°\s*|no\.?\s*|numéro\s*|number\s*)?(\d{{1,2}})\b|"
-    rf"\b(?:la|le|the)\s+(première|premiere|premier|first|deuxième|deuxieme|seconde|second|troisième|troisieme|third|"
+    rf"(?:\b(?:la|le|the)\s+|\bl['’]\s*)(avant[- ]derni[èe]re|avant[- ]dernier|penultimate|(?:second|next)[- ]to[- ]last|"
+    rf"première|premiere|premier|first|deuxième|deuxieme|seconde|second|troisième|troisieme|third|"
     rf"quatrième|quatrieme|fourth|cinquième|cinquieme|fifth|sixième|sixieme|sixth|dernière|derniere|dernier|last)\s+"
     rf"{_UNIT}|\b{_UNIT}\s+(\d{{1,2}})\b|\b(b\d{{1,3}})\b",
     re.I,
@@ -268,6 +270,11 @@ _REF = re.compile(
 # slide 2; a document has no numbered cover, its first section is section 1. « Supprime la diapo 3 » removes the
 # third slide the person sees, and the answer says « Diapositive 3 » of that same slide (audit 03/12/2026: it removed
 # the panel's slide 4 and said « Diapositive 3 … 6 diapositives » under a card that said 7).
+
+
+def _ord(word: str) -> int | None:
+    """« troisième » -> 3, « dernière » -> -1, « avant-dernière », "second to last" -> -2."""
+    return _ORD.get(re.sub(r"\s+", " ", word.lower().replace("’", "'")).strip())
 
 
 def first_no(doc: dict | None) -> int:
@@ -286,10 +293,10 @@ def shown_count(doc: dict | None) -> int:
 
 
 def index_of_no(doc: dict | None, n: int) -> int:
-    """The block index of the number ``n`` the person said (``-1`` = the last one); -1 for a deck's cover (slide 1)
-    or a number out of the deliverable."""
+    """The block index of the number ``n`` the person said (``-1`` = the last one, ``-2`` the one before); -1 for a
+    deck's cover (slide 1) or a number out of the deliverable."""
     blocks = (doc or {}).get("blocks") or []
-    i = len(blocks) - 1 if n == -1 else n - first_no(doc)
+    i = len(blocks) + n if n < 0 else n - first_no(doc)  # -1 the last, -2 « l'avant-dernière »
     return i if 0 <= i < len(blocks) else -1
 
 
@@ -302,7 +309,7 @@ def _numbers(words: str) -> list[int]:
         if num or num2:
             out.append(int(num or num2))
         elif ordw:
-            out.append(_ORD.get(ordw.lower()))
+            out.append(_ord(ordw))
     return [n for n in out + _listed(words) if n is not None]
 
 
@@ -330,7 +337,7 @@ def refs(words: str, doc: dict) -> list[str]:
         if num or num2:
             n = int(num or num2)
         elif ordw:
-            n = _ORD.get(ordw.lower())
+            n = _ord(ordw)
         if bid:
             if _index(doc, bid.lower()) >= 0:
                 out.append(bid.lower())
@@ -396,6 +403,20 @@ _ILLUSTRATE = re.compile(r"\b(?:illustre[rz]?|illustrate|(?:il faudrait|il manqu
                          r"we need) (?:des |une |un |plus d.|some |more )?(?:images?|photos?|illustrations?|visuels?|"
                          r"pictures?))\b", re.I)  # fmt: skip
 _BARE = re.compile(r"\b(?:sans|without|no) (?:images?|photos?|pictures?|illustrations?)\b", re.I)
+# the title of the deliverable itself (its cover in a deck): « change le titre de la présentation », « renomme le
+# document », "change the deck's title"; ``own`` names the deliverable, else ``cover_said`` must point at the cover
+_OWN_TITLE = re.compile(
+    r"\b(?:(?:change[rz]?|modifie[rz]?|remplace[rz]?|mets?)\s+(?:le\s+)?titre|renomme[rz]?|rename|retitle|"
+    r"change\s+the\s+title|set\s+the\s+title)\b\s*(?:(?:de|du|of)\s+)?(?:(?P<own>(?:la\s+|le\s+|cette\s+|ce\s+|"
+    r"ma\s+|mon\s+|the\s+|this\s+|my\s+)?(?:pr[ée]sentation|deck|document|doc)\b(?:['’]s\s+title)?)|(?:la\s+|the\s+)?(?:couverture|"
+    r"cover|diapo(?:sitive)?\s+1|slide\s+1|premi[èe]re\s+diapo(?:sitive)?|first\s+slide)\b)|"
+    r"\bchange\s+the\s+(?P<own2>deck|presentation|document)['’]s\s+title\b",
+    re.I,
+)
+_TITLE_TO = re.compile(r"^\s*(?:en|:|par|to|as|pour)\s+[«\"“']?\s*(?P<t>[^«»\"”]{2,120}?)\s*[»\"”']?\s*[.!]?\s*$",
+                       re.I)  # fmt: skip
+_TITLE_WISH = re.compile(r"\b(?:quelque chose|un truc|plus|moins|mieux|meilleur|something|more|less|better|catchier|"
+                         r"punchier|shorter|longer)\b", re.I)  # fmt: skip
 _RENAME = re.compile(r"\b(?:renomme[rz]?|rename|retitle|change[rz]? le titre|titre)\b", re.I)
 # layout vocabulary (« en trois blocs visuels », « en deux colonnes », « in visual blocks »): never a picture ask,
 # though « visuels » / « visual » is also a picture word
@@ -521,6 +542,15 @@ def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[d
     if _THEME_WORD.search(text) and theme and not (colour_word and not re.search(
             r"\b(?:th[eè]me|theme|style|look|habillage)\b", text, re.I)):  # fmt: skip
         return [{"op": "theme", "theme": dsl.theme_of(theme.group(1))}], "theme"
+    if not ids and not pictures and (m := _OWN_TITLE.search(text)) and (cover_said(text, doc) or m.group("own") or m.group("own2")):
+        # « Change le titre de la présentation en Bilan », « renomme la diapo 1 en Bilan » (the chip of the cover's
+        # answer, turn.cover_plan): the deliverable's own title, the cover's (revue 03/12/2026: it went to the model,
+        # the demo answered that it could not)
+        t = _TITLE_TO.search(text[m.end() :])
+        title = t.group("t").strip() if t else ""
+        if not re.search(r"[«\"“]", text[m.end() :]) and _TITLE_WISH.search(title):
+            return None  # « … en quelque chose de plus percutant »: a wish, the model writes the title
+        return ([{"op": "meta", "title": title}], "retitle") if title else None
     if not ids and pictures and cover_said(text, doc) and _DELETE.search(text) and not _REPLACE.search(text):
         # « retire l'image de la diapo 1 », « enlève la photo de couverture »: the cover's picture only
         cover = doc.get("cover") or {}

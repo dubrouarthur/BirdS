@@ -183,5 +183,51 @@ def test_a_chart_named_by_a_pronoun_is_an_edit_said_when_it_cannot_be_made(clien
         got = _answer(_post(client, hist + [{"role": "user", "content": words}]))
         assert "je lis les changements simples" in got["content"] and len(got["charts"]) == 1, got["content"][:120]
         assert "Je suis **Bird**" not in got["content"]
-    for words in ("Envoie-le à Paul", "Mets-le dans la présentation", "Fais-moi un résumé"):
+    # the pronoun taken elsewhere (a file, a format, code, a language, new figures): never the chart's refusal
+    for words in ("Envoie-le à Paul", "Mets-le dans la présentation", "Fais-moi un résumé", "Fais-le en Excel",
+                  "Make it a PDF", "Fais-le en Python", "Mets-le en anglais", "Change-le pour 2023", "Mets-le en PNG"):
         assert not chartedit.edit_ask(words, prev), words
+
+
+def test_the_one_before_the_last_is_read_as_shown():
+    from birds.canvas import patch
+
+    deck = {"kind": "deck", "blocks": [{"id": f"b{i}", "title": str(i)} for i in range(1, 5)]}
+    doc = {**deck, "kind": "doc"}
+    for words in ("Supprime l'avant-dernière diapo", "Supprime l’avant-dernière slide", "Delete the penultimate slide",
+                  "Delete the second to last slide", "Delete the second-to-last slide"):
+        assert patch.refs(words, deck) == ["b3"], words
+    assert patch.refs("Supprime l'avant-dernière section", doc) == ["b3"]
+    assert patch.refs("Supprime la dernière diapo", deck) == ["b4"]
+    one = {"kind": "deck", "blocks": [{"id": "b1", "title": "x"}]}
+    assert patch.refs("Supprime l'avant-dernière diapo", one) == []  # the cover: never another slide
+
+
+def test_the_deck_text_the_model_reads_speaks_its_language(tmp_path):
+    from birds.web import canvas_web
+
+    for lang, cover, unit in (("fr", "Diapositive 1 : couverture", "Diapositive 2"), ("en", "Slide 1: cover", "Slide 2")):
+        doc = {"kind": "deck", "lang": lang, "title": "T", "subtitle": "S",
+               "blocks": [{"id": "b1", "title": "A", "parts": []}]}  # fmt: skip
+        ws = tmp_path / lang
+        (path,) = canvas_web.materialize({"doc": doc}, ws)
+        text = (ws / path).read_text(encoding="utf-8")
+        assert cover in text and f"<!-- {unit} -->" in text, text
+
+
+def test_the_cover_chip_changes_the_title_it_promises():
+    deck = B._deck()
+    p = turn.plan("Supprime la diapo 1", _canvas(deck), "fr")
+    fill = next(c for c in p.chips if c.get("kind") == "fill")
+    q = turn.plan(fill["prompt"] + "Bilan 2026", _canvas(deck), "fr")
+    assert q.mode == "direct" and q.ops == [{"op": "meta", "title": "Bilan 2026"}]
+    assert q.said == "Titre : « Le vélo en ville » → « Bilan 2026 »."
+    en = turn.plan("Delete slide 1", _canvas(deck), "en")
+    fill = next(c for c in en.chips if c.get("kind") == "fill")
+    assert turn.plan(fill["prompt"] + "Summary", _canvas(deck), "en").ops == [{"op": "meta", "title": "Summary"}]
+    assert patch.direct_ops("Renomme le document en Rapport final", B._doc()) == (
+        [{"op": "meta", "title": "Rapport final"}], "retitle")
+    assert patch.direct_ops("Renomme la diapo 3 en Bilan", deck)[0] == [{"op": "retitle", "id": "b2", "title": "Bilan"}]
+    for wish in ("Change le titre de la présentation en quelque chose de plus percutant",
+                 "Change the deck's title to something catchier", "Change le titre de la présentation"):
+        assert patch.direct_ops(wish, deck) is None, wish  # a wish: the model writes the title

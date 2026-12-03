@@ -63,3 +63,30 @@ cible `b{n-1}`.
 `pytest` (7182 réussis ; seul échec connu : `test_quota_api::test_never_on_the_endpoint_of_the_user`), `ruff`,
 `node --test tests/js/*.mjs` (497 / 497), e2e `tests/e2e/slide_numbers.spec.js` et `tests/e2e/quota.spec.js` à
 1280 px et 360 px, clair et sombre : toutes les vérifications passent, captures regardées.
+
+## Revue indépendante (même jour)
+
+Trois trous trouvés en cherchant à casser la numérotation et les petits correctifs, corrigés avec tests :
+
+- « l'avant-dernière diapo », « l'avant-dernière section », "the penultimate / second-to-last slide" partaient au
+  modèle sans cible : lus comme la diapo d'avant la dernière, telle qu'affichée (`patch._ord`, `index_of_no(-2)`).
+- La réponse à « Supprime la diapo 1 » promet « Je peux changer son titre » et sa puce écrit « Change le titre de la
+  présentation en … » : la consigne allait au modèle (la démo répondait qu'elle ne savait pas). Le titre du livrable
+  (« Change le titre de la présentation en Bilan », « Renomme la diapo 1 en Bilan », "Change the deck's title to …",
+  « Renomme le document en … ») est maintenant une opération directe (`meta`), et un souhait (« en quelque chose de
+  plus percutant ») reste au modèle.
+- La règle du pronom pour un graphique (« Mets-le en violet fluo à paillettes ») attrapait aussi « Fais-le en Excel »,
+  "Make it a PDF", « Fais-le en Python », « Mets-le en anglais », « Change-le pour 2023 », « Mets-le en PNG »,
+  « Fais-le en PowerPoint », "Make it into an image" (0 / 8 avant le correctif d'origine, 8 / 8 faux déclenchements
+  après lui) : un fichier, un format, du code, une langue ou des chiffres ne sont plus ce refus (0 / 8).
+- Le texte du deck lu par le modèle (`materialize`) dit « Slide n » pour une présentation en anglais.
+
+| Mesure | Avant la revue (7347bc3) | Après |
+|---|---|---|
+| `bench_slide_numbers` cible (43 cas : +3 avant-dernière, +4 titre de la couverture) | 37 / 43 | **43 / 43** |
+| `bench_slide_numbers` phrase | 37 / 43 | **43 / 43** |
+| Faux déclenchements « pronom » après un graphique (8 cas, `bench_charts.EDITS_NO`) | 8 / 8 | **0 / 8** |
+| `trigger_bench.py` | 14326 / 14326 | **14343 / 14343** |
+
+Détail : `slide-numbers-2026-12-03-review-before.json`, `slide-numbers-2026-12-03-review-after.json`.
+e2e `slide_numbers.spec.js` (+ avant-dernière, + « Fais-le en Excel ») à 1280 et 360 px, clair et sombre : passe.

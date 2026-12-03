@@ -256,13 +256,14 @@ def materialize(canvas: dict | None, workspace) -> list[str]:
         else:
             name = {"deck": "presentation.md", "sheet": "tableau.md"}.get(doc.get("kind"), "document.md")
             # each block under the number the person sees (« qu'as-tu mis sur la diapo 4 ? »: the cover is slide 1)
-            deck = doc.get("kind") == "deck"
-            unit = "Diapositive" if deck else "Section"
+            deck, en = doc.get("kind") == "deck", lang_of(doc) == "en"
+            unit = ("Slide" if en else "Diapositive") if deck else "Section"
             body = "\n\n".join(f"<!-- {unit} {patch.shown_no(doc, i)} -->\n" + dsl.block_dsl(b, ids=True)
                                  for i, b in enumerate(doc.get("blocks") or []))  # fmt: skip
             head = f"# {doc.get('title') or ''}\n\n"
             if deck:
-                head += f"<!-- Diapositive 1 : couverture -->\n{doc.get('subtitle') or ''}\n\n"
+                said = "Slide 1: cover" if en else "Diapositive 1 : couverture"
+                head += f"<!-- {said} -->\n{doc.get('subtitle') or ''}\n\n"
             files = [(name, head + body)]
         for name, text in files:
             safe = codefiles.safe_name(name)
