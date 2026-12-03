@@ -450,6 +450,55 @@ def test_fetch_deadline_counts_every_redirect_hop(monkeypatch):
     assert str(err.value) == "too slow" and time.monotonic() - t < 1.5
 
 
+def test_fetch_bytes_deadline_covers_trickled_headers(monkeypatch):
+    # audit 4: fetch_bytes (/api/icon, tiles, open data) had only per-read timeouts: 89 s held with timeout=3
+    from birds.harness import Config
+
+    srv, port = _trickler(_trickle_headers)
+    monkeypatch.setattr(guard, "resolve", lambda host: ["127.0.0.1"])
+    monkeypatch.setattr(guard, "ip_is_public", lambda ip: True)
+    cfg = Config(workspace=Path("."), audit_file=None, allowed_ports=(port,))
+    t = time.monotonic()
+    with httpx.Client(trust_env=False) as http, pytest.raises(guard.ToolError) as err:
+        guard.fetch_bytes(http, cfg, f"http://slow.test:{port}/favicon.ico", accept="image/*", types=("image/",),
+                          max_bytes=100_000, timeout=0.4)  # fmt: skip
+    srv.close()
+    assert str(err.value) == "the service took too long to answer"
+    assert time.monotonic() - t < 2.0  # 2 x timeout, not 400 x 0.05 s
+
+
+def test_pinned_fetch_tries_ipv4_first_then_every_checked_address(monkeypatch):
+    # audit 4: the addresses were sorted as strings (« 2001:… » < « 51.… ») and only the first was tried: a host
+    # without IPv6 egress could not reach most French sites hosted with both records
+    import socket
+
+    from birds.harness import Config
+
+    v6, v4 = "2001:41d0:301::21", "51.91.236.193"
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [
+        (socket.AF_INET6, 1, 6, "", (v6, 0, 0, 0)), (socket.AF_INET, 1, 6, "", (v4, 0))])  # fmt: skip
+    monkeypatch.delenv("BIRD_PREFER_IPV6", raising=False)
+    assert guard.resolve("www.example-ovh.fr") == [v4, v6]
+    monkeypatch.setenv("BIRD_PREFER_IPV6", "1")
+    assert guard.resolve("www.example-ovh.fr") == [v6, v4]
+    monkeypatch.delenv("BIRD_PREFER_IPV6")
+    monkeypatch.setattr(guard, "resolve", lambda host: [v6, v4])  # whatever the order: the next address is tried
+    seen = []
+
+    def handler(req):
+        seen.append(req.url.host)
+        if req.url.host == v6:
+            raise httpx.ConnectError("Network is unreachable")
+        assert req.headers["host"] == "www.example-ovh.fr" and req.extensions["sni_hostname"] == "www.example-ovh.fr"
+        return httpx.Response(200, headers={"content-type": "image/png"}, content=b"\x89PNG")
+
+    cfg = Config(workspace=Path("."), audit_file=None)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        status, ctype, body, _ = guard.fetch_bytes(http, cfg, "https://www.example-ovh.fr/favicon.ico",
+                                                   accept="image/*", types=("image/",), max_bytes=1000)  # fmt: skip
+    assert (status, body) == (200, b"\x89PNG") and seen == [v6, v4]
+
+
 # --------------------------------------------------------------------------- 19 CSP unchanged
 
 

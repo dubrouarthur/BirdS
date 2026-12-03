@@ -88,8 +88,17 @@ _TEXT_TYPES = (
 
 
 def resolve(host: str) -> list[str]:
-    """All addresses a hostname resolves to (tests monkeypatch this)."""
-    return sorted({info[4][0] for info in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)})
+    """All addresses a hostname resolves to, in the order they are tried (tests monkeypatch this): IPv4 first (most
+    servers, serverless platforms included, have no IPv6 egress), unless BIRD_PREFER_IPV6=1; within a family, the
+    resolver's own order. Never a string sort: « 2001:… » < « 51.… » put the IPv6 address first for most sites."""
+    import os
+
+    seen: list[str] = []
+    for info in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM):
+        if info[4][0] not in seen:
+            seen.append(info[4][0])
+    v6_first = os.environ.get("BIRD_PREFER_IPV6", "").strip() in ("1", "true", "yes")
+    return sorted(seen, key=lambda a: (":" in a) != v6_first)  # stable: the resolver's order within a family
 
 
 def ip_is_public(addr: str) -> bool:
@@ -194,6 +203,45 @@ class TooSlow(ToolError):
     """The whole fetch (connect, redirects, headers and body) went past its wall-clock limit."""
 
 
+_CONNECT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
+MAX_ADDRESSES = 4  # addresses tried per hop: a dead A record, or an IPv6 address on a host without IPv6, is skipped
+
+
+@contextmanager
+def pinned_stream(http, method: str, u: httpx.URL, ips: list[str], *, pin: bool, headers: dict, extensions: dict,
+                  timeout: float, deadline: _Deadline | None = None, **kw):  # fmt: skip
+    """``http.stream`` to the addresses ``check_url`` validated (every one public), one after the other: the next one
+    when a connection cannot be opened (refused, unreachable, connect timeout), within ``deadline``. With ``pin``
+    off (or no address: a local development origin), one plain request. Yields the open streamed response."""
+    targets = ips[:MAX_ADDRESSES] if pin and ips else [None]
+    last: Exception | None = None
+    for ip in targets:
+        target, hdrs, ext = u, dict(headers), dict(extensions)
+        if ip is not None:  # connect to the address we validated, so a second DNS answer cannot differ (rebinding)
+            target, ext["sni_hostname"] = u.copy_with(host=ip), u.host
+            hdrs["Host"] = u.netloc.decode("ascii")
+        left = timeout if deadline is None else min(timeout, deadline.left())
+        if left <= 0:
+            break
+        cm = http.stream(method, target, headers=hdrs, extensions=ext, follow_redirects=False, timeout=left, **kw)
+        try:
+            r = cm.__enter__()
+        except _CONNECT_ERRORS as e:
+            last = e
+            continue
+        try:
+            yield r
+        except BaseException as e:
+            if not cm.__exit__(type(e), e, e.__traceback__):
+                raise
+        else:
+            cm.__exit__(None, None, None)
+        return
+    if last is None:
+        raise httpx.ConnectTimeout("no time left to connect")
+    raise last
+
+
 @contextmanager
 def _hops(http, cfg, url: str, headers: dict, timeout: float, deadline: _Deadline):
     """Open a GET, following redirects by hand: every hop goes through check_url and, with pin_dns, connects to the
@@ -204,16 +252,14 @@ def _hops(http, cfg, url: str, headers: dict, timeout: float, deadline: _Deadlin
             raise TooSlow("too slow")
         ips = check_url(url, cfg)
         u = httpx.URL(url)
-        target, ext, hdrs = u, {"trace": deadline.trace}, dict(headers)
+        hdrs = dict(headers)
         if wikimedia.is_wikimedia(u.host):  # never a generic User-Agent to Wikimedia
             hdrs["User-Agent"] = wikimedia.ua_for(u.host, hdrs.get("User-Agent"))
-        if cfg.pin_dns:  # connect to the address we validated, so a second DNS answer cannot differ (rebinding)
-            target, ext["sni_hostname"] = u.copy_with(host=ips[0]), u.host
-            hdrs["Host"] = u.netloc.decode("ascii")
         try:
-            with wikimedia.slot(u.host, error=lambda: TooSlow("too slow")), http.stream(
-                "GET", target, headers=hdrs, extensions=ext, follow_redirects=False, timeout=min(timeout, left)
-            ) as r:
+            with wikimedia.slot(u.host, error=lambda: TooSlow("too slow")), pinned_stream(
+                http, "GET", u, ips, pin=cfg.pin_dns, headers=hdrs, extensions={"trace": deadline.trace},
+                timeout=min(timeout, left), deadline=deadline,
+            ) as r:  # fmt: skip
                 if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
                     url = str(u.join(r.headers["location"]))
                     continue
@@ -374,21 +420,31 @@ def fetch_bytes(
     ``check_url`` (deny/allow lists, private addresses), DNS pinning as ``fetch``, no cookie, no Referer, only the
     headers given here. Returns (status, content type, body, response headers); 304 is returned as is (ETag
     revalidation). Errors: Blocked (policy, type, size) or ToolError (HTTP status, connection)."""
-    start = time.monotonic()
     timeout = timeout or cfg.http_timeout
+    # a wall-clock limit for the whole fetch, connect and headers included: httpx's timeouts apply to each read, so a
+    # server that trickles its status line held the request (and its worker thread) for minutes (audit 4: 89 s)
+    deadline = _Deadline(2 * timeout)
+    try:
+        return _fetch_bytes(http, cfg, url, accept, types, max_bytes, user_agent, headers, timeout, max_redirects,
+                            redirect_ok, deadline)  # fmt: skip
+    finally:
+        deadline.cancel()
+
+
+def _fetch_bytes(http, cfg, url, accept, types, max_bytes, user_agent, headers, timeout, max_redirects, redirect_ok,
+                 deadline):  # fmt: skip
     for _ in range(max_redirects + 1):
+        if deadline.over:
+            raise ToolError("the service took too long to answer")
         ips = check_url(url, cfg)
         u = httpx.URL(url)
-        target, ext = u, {}
         hdrs = {"User-Agent": user_agent, "Accept": accept, **(headers or {})}
         hdrs["User-Agent"] = wikimedia.ua_for(u.host, hdrs["User-Agent"])  # never a generic UA to Wikimedia
-        if cfg.pin_dns:
-            target, ext = u.copy_with(host=ips[0]), {"sni_hostname": u.host}
-            hdrs["Host"] = u.netloc.decode("ascii")
         try:
-            with wikimedia.slot(u.host), http.stream(
-                "GET", target, headers=hdrs, extensions=ext, follow_redirects=False, timeout=timeout
-            ) as r:
+            with wikimedia.slot(u.host), pinned_stream(
+                http, "GET", u, ips, pin=cfg.pin_dns, headers=hdrs, extensions={"trace": deadline.trace},
+                timeout=timeout, deadline=deadline,
+            ) as r:  # fmt: skip
                 if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
                     nxt = str(u.join(r.headers["location"]))
                     if redirect_ok is not None and not redirect_ok(nxt):
@@ -414,10 +470,12 @@ def fetch_bytes(
                     body += chunk
                     if len(body) > max_bytes:
                         raise Blocked("response too large")
-                    if time.monotonic() - start > 2 * timeout:
+                    if deadline.over:
                         raise ToolError("the service took too long to answer")
                 return r.status_code, ctype, body, dict(r.headers)
         except httpx.HTTPError as e:
+            if deadline.over:
+                raise ToolError("the service took too long to answer") from e
             raise ToolError(f"the service could not be reached ({type(e).__name__})") from e
     raise Blocked("too many redirects")
 

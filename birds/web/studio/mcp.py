@@ -272,15 +272,13 @@ class McpClient:
             headers["MCP-Protocol-Version"] = self.protocol
         if self.session:
             headers["Mcp-Session-Id"] = self.session
-        target, ext = u, {"trace": deadline.trace}
-        if ips and self.policy.pin_dns:  # connect to the address that was checked (no DNS rebinding)
-            target, ext["sni_hostname"] = u.copy_with(host=ips[0]), u.host
-            headers["Host"] = u.netloc.decode("ascii")
         body = None if method == "DELETE" else json.dumps(payload, ensure_ascii=False).encode("utf-8")
         try:
-            with self.http.stream(
-                method, target, content=body, headers=headers, extensions=ext, follow_redirects=False,
-                timeout=min(self.timeout, max(0.5, deadline.left())),
+            # every checked address in turn (no DNS rebinding), the next one when a connection cannot be opened
+            with guard.pinned_stream(
+                self.http, method, u, ips, pin=bool(ips) and self.policy.pin_dns, headers=headers,
+                extensions={"trace": deadline.trace}, timeout=min(self.timeout, max(0.5, deadline.left())),
+                deadline=deadline, content=body,
             ) as r:  # fmt: skip
                 return self._read(r, want_id, deadline)
         except httpx.TimeoutException:
