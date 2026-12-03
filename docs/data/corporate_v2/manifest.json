@@ -1,0 +1,78 @@
+{
+  "family": "corporate_v2",
+  "version": 1,
+  "seed": 0,
+  "requested": 6000,
+  "records": 6000,
+  "source": "bird_corporate_v2",
+  "license": "apache-2.0",
+  "by_task": {
+    "corporate_bird": 149,
+    "corporate_chart": 888,
+    "corporate_clarify": 353,
+    "corporate_deck": 792,
+    "corporate_mail": 1801,
+    "corporate_minutes": 882,
+    "corporate_sheet": 584,
+    "corporate_translate": 551
+  },
+  "by_kind": {
+    "corporate_bird:bird": 40,
+    "corporate_bird:company": 65,
+    "corporate_bird:contact": 21,
+    "corporate_bird:founder": 23,
+    "corporate_chart:bar": 309,
+    "corporate_chart:line": 418,
+    "corporate_chart:pie": 161,
+    "corporate_clarify:deck": 71,
+    "corporate_clarify:minutes": 64,
+    "corporate_clarify:reminder": 218,
+    "corporate_deck:status": 792,
+    "corporate_mail:annonce": 272,
+    "corporate_mail:nego": 430,
+    "corporate_mail:refus": 394,
+    "corporate_mail:relance": 530,
+    "corporate_mail:reponse": 175,
+    "corporate_minutes:doc": 348,
+    "corporate_minutes:inline": 534,
+    "corporate_sheet:budget": 253,
+    "corporate_sheet:plan": 331,
+    "corporate_translate:en>fr": 210,
+    "corporate_translate:fr>en": 341
+  },
+  "by_lang": {
+    "en": 2402,
+    "fr": 3598
+  },
+  "thinking_share": 0.329,
+  "with_tool_call": 3462,
+  "tool_calls": {
+    "make_chart": 888,
+    "draft_email": 795,
+    "make_slides": 792,
+    "make_sheet": 584,
+    "make_document": 348,
+    "about_bird": 149
+  },
+  "multi_turn": 240,
+  "dropped": {
+    "duplicate": 756,
+    "tries": 6756
+  },
+  "sha256_train": "bd771fc074d48cfd827f64010346b3bdababf9539dc839c3f5d53af946fde069",
+  "seconds": 31.8,
+  "checks": [
+    "birds.schema.errors",
+    "tool args vs catalogue JSON schema (jsonschema)",
+    "tools served = catalogue",
+    "numbers grounded (user, tool result or computed)",
+    "draft_email addresses given by the user",
+    "scoring.brand_violation",
+    "French typography",
+    "answer language",
+    "no CJK",
+    "8-gram contamination vs evals/, bench/, scripts/bench_*.py",
+    "dedup (user turns + answer)",
+    "real harness make_chart and about_bird"
+  ]
+}
