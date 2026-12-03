@@ -1108,10 +1108,10 @@ const VIEW_HASH = {
   studio: "#studio",
   api: "#api", // « Bird API »: the API console
 };
-function setHash(hash) {
+function setHash(hash, st = history.state) {
   try {
     history.replaceState(
-      history.state,
+      st,
       "",
       `${location.pathname}${location.search}${hash || ""}`,
     );
@@ -1148,7 +1148,9 @@ function openFromHash() {
         ? "api"
         : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
   if (!view) return false;
-  setHash(""); // the entry under the page is the chat: Back from the page lands there, not on the page again
+  // the entry under the page is the chat: Back from the page lands there, not on the page again. Its state goes
+  // too: a reload keeps the page's old {birdLayer, depth}, which Back then read as a Forward (the page stayed open)
+  setHash("", null);
   if (view === "model") showModelSettings();
   else showView(view);
   return true;
@@ -2825,7 +2827,7 @@ async function readLate(turn, conv, events, controller, stopWatch) {
 /** The top bar's footprint from the conversation on screen: after a late « usage » (the receipt that counts Bird's
  *  next steps comes after « final »), it says the same total as the turns' own lines. */
 function syncConvFootprint(conv) {
-  if (state.conv === conv) syncFootprintChip(totals(convUsages(conv)));
+  if (V && state.conv === conv) syncFootprintChip(V.totals(V.convUsages(conv))); // views.js: a late module
 }
 
 /** The turn's receipt in the local ledger (« Consommation »), once, when its last usage event is in. */
@@ -4335,9 +4337,13 @@ function refreshAll() {
 }
 
 let canvasClosedSide = false; // the canvas closed the sidebar: it opens again when the canvas closes
+let healthSeenDone = () => {};
+/** Resolves once the first health answer is in (or failed): the page then knows whether Bird local serves it. */
+const healthSeen = new Promise((done) => (healthSeenDone = done));
 async function init() {
   cx.ensureStyles();
   setStudioHooks({
+    ready: () => healthSeen, // the library's idle load waits for the first health (Bird local's pairing header)
     headers: () => requestHeaders(),
     onChange: (conv) => (saveConv(conv), updateTop()),
     openStudio: () => showView("studio"),
@@ -4643,6 +4649,7 @@ async function init() {
   delete document.documentElement.dataset.restoring; // theme.js: the hero's place is the conversation's now
   booted = true;
   await loadHealth();
+  healthSeenDone();
   renderChat();
   localStrip();
   // the page served by Bird local, opened without its code: ask for it once; the hosted page in Bird local mode:

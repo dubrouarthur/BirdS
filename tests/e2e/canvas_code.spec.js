@@ -48,11 +48,15 @@ async function reopen(page) {
   await openReady(page);
 }
 
-/** The preview frame shown (not one still loading behind it). */
+/** The preview frame shown, once it is the only one: a new page loads behind the one shown (.cv-loading), which
+ *  keeps no such class until the new one is ready and goes 220 ms later (canvas.js shown); reading before that read
+ *  the old page (the « v1 restored » flake). */
 async function shownFrame(page) {
-  await page.waitForSelector("#canvas .cv-frame:not(.cv-loading)", { timeout: 10000 });
-  const handles = await page.$$("#canvas .cv-frame:not(.cv-loading)");
-  return handles.at(-1).contentFrame(); // the newest (the one before stays a moment while the new one fades in)
+  await page.waitForFunction(() => {
+    const frames = document.querySelectorAll("#canvas .cv-frame");
+    return frames.length === 1 && !frames[0].classList.contains("cv-loading");
+  }, null, { timeout: 10000 });
+  return (await page.$("#canvas .cv-frame")).contentFrame();
 }
 
 async function run(name, options, { scheme = "light", security = true } = {}) {

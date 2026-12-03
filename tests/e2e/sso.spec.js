@@ -87,6 +87,7 @@ async function open(browser, cfg, port, consent = "accept") {
   await page.goto(URL);
   await page.waitForSelector("#composer-input");
   await page.waitForFunction(() => !!document.querySelector(".dock-note")?.textContent.trim());
+  await page.waitForSelector("#nav-account", { state: "attached" }); // the late modules are in: the app is ready
   return { context, page, seen, T: TEXT[lang], name, mobile: !!cfg.isMobile, URL, port, consent };
 }
 
@@ -117,8 +118,10 @@ async function trip(s, href, name) {
 }
 
 async function say(page, text) {
+  const before = await page.locator(".turn-user").count();
   await page.fill("#composer-input", text);
   await page.click("#btn-send");
+  await page.waitForFunction((n) => document.querySelectorAll(".turn-user").length > n, before, { timeout: 15000 });
   await page.waitForFunction(() => !document.getElementById("btn-send").hidden, null, { timeout: 15000 });
   await sleep(120);
 }
@@ -160,11 +163,14 @@ async function ssoOnly(browser, cfg) {
   await page.keyboard.press("Escape");
   await sleep(250);
   // the wall, then a full trip with a message kept in the box
+  // the day's one message: its answer brings the card into the conversation and holds « Envoyer » (aria-disabled);
+  // the message typed then stays in the box for the way back
   await say(page, "Message 1");
-  await page.fill("#composer-input", "Mon message gardé");
-  await page.click("#btn-send");
-  await sleep(500);
+  await page.waitForFunction(() => document.getElementById("account-wall")?.hidden === false, null, { timeout: 10000 });
   check(await page.evaluate(() => !document.getElementById("account-wall")?.hidden), "at the limit: the sign-up card");
+  await page.fill("#composer-input", "Mon message gardé");
+  // with words in the box, « Envoyer » is held (aria-disabled, its title says when Bird is back), not sent
+  check(await page.evaluate(() => document.getElementById("btn-send").getAttribute("aria-disabled") === "true"), "at the limit: « Envoyer » is held");
   const wall = await page.locator("#account-wall").innerText();
   check(wall.includes(T.google) && wall.includes(T.ms) && !wall.includes("@"), "the card: the two buttons, no email field");
   check(await noScroll(page), "no horizontal scroll with the card");

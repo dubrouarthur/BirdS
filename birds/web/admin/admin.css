@@ -962,8 +962,11 @@ code {
   .stat-sub {
     display: none;
   }
+  /* every tab whole at 360 px (six since the caches): the strip wraps to a second row rather than cut one */
   .tabs {
     gap: 0;
+    flex-wrap: wrap;
+    overflow-x: visible;
   }
   .tab {
     padding: 0 7px;

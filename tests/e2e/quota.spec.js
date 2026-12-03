@@ -114,8 +114,15 @@ async function open(browser, cfg, { agent = "auto" } = {}) {
 
 /** Type and send; resolves once the turn is over (the send button is back). */
 async function say(page, text) {
+  const before = await page.locator(".turn-user").count();
   await page.fill("#composer-input", text);
   await page.click("#btn-send");
+  // the message became a turn, or was refused (the limit card, the message back in the box): never two in flight
+  await page.waitForFunction(
+    (n) => document.querySelectorAll(".turn-user").length > n || document.getElementById("quota-card")?.hidden === false,
+    before,
+    { timeout: 15000 },
+  );
   await page.waitForFunction(() => !document.getElementById("btn-send").hidden, null, { timeout: 15000 });
   await sleep(150);
 }

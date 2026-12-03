@@ -284,6 +284,7 @@ function statsView() {
   ]);
 }
 
+const SHORT_TABS = new Set(["keys", "services"]);
 const TABS = ["users", "requests", "keys", "webinar", "services", "caches"];
 
 function tabsView() {
@@ -310,7 +311,8 @@ function tabsView() {
         }
       },
     }, [
-      ...(id === "keys" ? [h("span", { class: "tab-long", text: t("tab.keys") }), h("span", { class: "tab-short", text: t("tab.keys.short") })] : [h("span", { text: t(`tab.${id}`) })]),
+      // a phone gets the short label where there is one (« Clés », « Services »): six tabs fit 360 px
+      ...(SHORT_TABS.has(id) ? [h("span", { class: "tab-long", text: t(`tab.${id}`) }), h("span", { class: "tab-short", text: t(`tab.${id}.short`) })] : [h("span", { text: t(`tab.${id}`) })]),
       id === "requests" && pending ? h("span", { class: "badge", text: String(pending) }) : null,
     ]);
     list.append(b);

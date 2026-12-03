@@ -24,6 +24,14 @@ const CONFIGS = [
   { name: "desk-dark", viewport: { width: 1440, height: 900 }, colorScheme: "dark", reducedMotion: "reduce" },
 ];
 
+// a phone's empty one-row composer shows the reasoning pill with the first words only (first-screen.css, 3f96df9):
+// type a draft first, as a person picks the bird for the message they are writing
+async function showPill(page) {
+  if (await page.locator("#rf-button").isVisible()) return;
+  await page.fill("#composer-input", "Combien font 17 × 23 ?");
+  await page.locator("#rf-button").waitFor({ state: "visible", timeout: 5000 });
+}
+
 async function send(page, text) {
   const before = await page.locator(".turn-user").count();
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -50,6 +58,14 @@ async function newConv(page) {
     const { name, ...opts } = cfg;
     const ctx = await browser.newContext({ ...opts, locale: "fr-FR", timezoneId: "Europe/Paris" });
     const page = await ctx.newPage();
+    // a returning visitor: the first-visit welcome (a modal) opens once the late modules are in, possibly after the
+    // dialog[open] sweep below; this spec is not about the welcome
+    await page.addInitScript(() => {
+      try {
+        const prefs = JSON.parse(localStorage.getItem("bird.prefs") || "{}");
+        if (!prefs.welcomed) localStorage.setItem("bird.prefs", JSON.stringify({ ...prefs, welcomed: true }));
+      } catch {}
+    });
     const bodies = [];
     page.on("request", (r) => {
       const u = r.url();
@@ -68,6 +84,7 @@ async function newConv(page) {
     const pill = page.locator("#rf-button");
     if ((await pill.getAttribute("aria-label")) !== "Réflexion\u00a0: Auto") problems.push(`${name}: pill label ${await pill.getAttribute("aria-label")}`);
     // ---- the menu (as ChatGPT's model picker), with the keyboard: « Auto » then five birds, one row each
+    await showPill(page);
     await pill.focus();
     await page.keyboard.press("Enter");
     await page.waitForTimeout(250);
@@ -89,6 +106,7 @@ async function newConv(page) {
     if ((await page.evaluate(() => document.activeElement?.id)) !== "rf-button") problems.push(`${name}: focus not returned`);
     if ((await pill.getAttribute("data-level")) !== "faucon") problems.push(`${name}: Faucon not picked`);
     // ---- opened by a click or a tap: focus on the sheet itself, no focus ring drawn on a row
+    await showPill(page);
     await pill.click();
     await page.waitForTimeout(250);
     const tapFocus = await page.evaluate(() => document.activeElement?.id);
@@ -148,6 +166,7 @@ async function newConv(page) {
     await page.setViewportSize(vp);
     await page.waitForTimeout(300);
     // ---- Auto: Bird chooses (in the demo, the fallback cues: no model)
+    await showPill(page);
     await pill.click();
     await page.waitForTimeout(200);
     await page.locator('#rf-menu .rf-opt[data-level="auto"]').click({ timeout: 5000 });

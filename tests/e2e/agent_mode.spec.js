@@ -152,7 +152,12 @@ async function run(cfg) {
   );
   await page.screenshot({ path: path.join(SHOTS, `${name}-2-checked.png`) });
   await idle(page);
-  check(await page.isVisible(".turn-bird .cards"), "file card shown");
+  // one deliverable, one card: a deck is the canvas card (« Ouvrir » and its .pptx), not a second file card
+  check(
+    (await page.isVisible(".turn-bird .cv-card")) &&
+      (await page.isVisible('.turn-bird .cv-card [data-act^="cv-pptx-"]')),
+    "deck card shown with its .pptx",
+  );
   const line = await page.textContent(".crew-fold > summary .crew-sum-text");
   check(
     /^Équipe\s: \d+ agents/.test(line),

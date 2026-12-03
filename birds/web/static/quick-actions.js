@@ -109,19 +109,21 @@ const fold = (s) =>
  */
 export function slashList(query, t, { withDoc = false } = {}) {
   const q = fold(query).trim();
-  return ACTIONS.filter((a) => (withDoc ? a.doc : !a.docOnly)).filter((a) => {
-    if (!q) return true;
-    const words = [
-      a.cmd,
-      ...a.aliases,
-      t(`qa.${a.key}`),
-      t(`qa.${a.key}.p`),
-    ].map(fold);
-    return words.some(
-      (w) =>
-        w.startsWith(q) || w.split(/[\s,·&/-]+/).some((p) => p.startsWith(q)),
-    );
-  });
+  const shown = ACTIONS.filter((a) => (withDoc ? a.doc : !a.docOnly));
+  if (!q) return shown;
+  // the command typed comes first (« /co » then Enter is /code, not a card whose hint has a word in « co »), then a
+  // title that starts so, then any word; the catalogue's order within each
+  const rank = (a) => {
+    if ([a.cmd, ...a.aliases].map(fold).some((w) => w.startsWith(q))) return 0;
+    const words = [t(`qa.${a.key}`), t(`qa.${a.key}.p`)].map(fold);
+    if (words[0].startsWith(q)) return 1;
+    return words.some((w) => w.startsWith(q) || w.split(/[\s,·&/-]+/).some((p) => p.startsWith(q))) ? 2 : 3;
+  };
+  return shown
+    .map((a, i) => [rank(a), i, a])
+    .filter(([r]) => r < 3)
+    .sort((x, y) => x[0] - y[0] || x[1] - y[1])
+    .map(([, , a]) => a);
 }
 
 /** The request an action puts in the message box, with the range to select (the part to make one's own). */

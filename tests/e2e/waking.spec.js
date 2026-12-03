@@ -181,9 +181,8 @@ async function queued(browser, cfg) {
   // a message while it starts: closed once, the sheet stays closed for this start; the card says the message waits
   await page.fill("#composer-input", "Bonjour Bird");
   await page.keyboard.press("Control+Enter");
-  await sheet(page).waitFor({ state: "visible", timeout: 5000 });
-  check(/Votre message est gardé/.test(await sheet(page).innerText()), `${cfg.name}: the message is kept`);
-  // the turn runs out of time: the message stays queued (« Me prévenir » armed), the sheet stays
+  // (no sheet on send since the modal left the arrival and the send: the card under the message box says it)
+  // the turn runs out of time: the message stays queued (« Me prévenir » armed)
   await page.waitForFunction(() => document.querySelector('[data-error="waking"]'), null, { timeout: 15000 });
   check((await page.locator("dialog.wk-sheet").count()) === 0, `${cfg.name}: closed once, the sheet does not come back on send`);
   await page.waitForFunction(() => /Votre message est gardé/.test(document.querySelector("#model-status")?.innerText || ""), null, { timeout: 5000 });

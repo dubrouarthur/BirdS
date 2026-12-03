@@ -86,6 +86,14 @@ async function send(page, text) {
       timezoneId: "Europe/Paris",
     });
     const page = await ctx.newPage();
+    // a returning visitor: the first-visit welcome is a modal sheet (showModal, the composer inert behind it); this
+    // spec is about the answers, not the welcome (home_quick.spec covers it)
+    await page.addInitScript(() => {
+      try {
+        const prefs = JSON.parse(localStorage.getItem("bird.prefs") || "{}");
+        if (!prefs.welcomed) localStorage.setItem("bird.prefs", JSON.stringify({ ...prefs, welcomed: true }));
+      } catch {}
+    });
     page.on("request", (r) => {
       const u = r.url();
       if (

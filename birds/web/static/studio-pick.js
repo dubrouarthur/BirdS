@@ -11,7 +11,7 @@ import { CHIP_STRINGS } from "./studio-chip-i18n.js";
 // the chat's few Studio strings at once; the page's own come with it (studio.js, studio-i18n.js)
 for (const [lang, strings] of Object.entries(CHIP_STRINGS)) Object.assign(STRINGS[lang], strings);
 
-const pick = { hooks: { onChange: () => {}, openStudio: () => {}, fill: () => {}, newChat: () => {}, placeholder: () => {} }, open: false, btn: null, menu: null, abort: null, key: "", hello: "", ph: null };
+const pick = { hooks: { ready: () => Promise.resolve(), onChange: () => {}, openStudio: () => {}, fill: () => {}, newChat: () => {}, placeholder: () => {} }, open: false, btn: null, menu: null, abort: null, key: "", hello: "", ph: null };
 
 export function setStudioHooks(hooks) {
   Object.assign(pick.hooks, hooks);
@@ -257,5 +257,7 @@ export function initStudioPick() {
   for (const ev of ["focus", "online"]) window.addEventListener(ev, () => L.lib.error && L.load({ force: true }).catch(() => null));
   // the account's library (or the browser's, checked by the server's /api/studio), when the page is idle
   const later = window.requestIdleCallback || ((fn) => setTimeout(fn, 1200));
-  later(() => L.load().catch(() => null));
+  // once the page knows where it runs (its health): on the page Bird local serves, the request then carries the
+  // pairing code (local.js routing reads the health); sent before, Bird local answered 401 « pair_required »
+  later(() => pick.hooks.ready().then(() => L.load()).catch(() => null));
 }

@@ -53,6 +53,11 @@ test("typing after « / » filters, accents and case aside; a document filters t
   assert.ok(slashList("METEO", fr).some((a) => a.key === "weather"));
   assert.ok(slashList("graph", fr).some((a) => a.key === "chart"));
   assert.deepEqual(slashList("zzz", fr), []);
+  // the command typed comes first: « /co » then Enter fills /code (home_quick.spec), whatever a hint's words hold
+  for (const lang of ["fr", "en"]) {
+    assert.equal(slashList("co", T[lang])[0].key, "code", lang);
+    assert.equal(slashList("map", T[lang])[0].cmd.startsWith("map") || slashList("map", T[lang])[0].aliases.some((w) => w.startsWith("map")), true, lang);
+  }
   // « Recherche » opens the encyclopedia card (Wikipedia, Wikidata) since 02/12/2026: its icon and words say so
   assert.equal(byKey("search").icon, "lookup_entity");
   assert.ok(!byKey("search").aliases.includes("web"));

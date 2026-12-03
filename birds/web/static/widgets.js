@@ -1051,13 +1051,24 @@ function renderPlaces(w, turn) {
   return sec;
 }
 
-const FOCUSABLE =
-  'a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])';
+// a <details>'s own <summary> is a tab stop too (the places' « ⋯ » menus): without it Tab left the full-screen map
+export const FOCUSABLE =
+  'a[href],button:not([disabled]),input:not([disabled]),select,textarea,details > summary:first-of-type,[tabindex]:not([tabindex="-1"])';
 
-function focusables(root) {
+/** Tab stops inside ``root``, in order. What a closed <details> holds is no stop (Chromium still gives it boxes):
+ *  only its summary is. */
+export function focusables(root) {
   return [...root.querySelectorAll(FOCUSABLE)].filter(
-    (el) => !el.closest("[hidden],[inert]") && el.getClientRects().length,
+    (el) =>
+      !el.closest("[hidden],[inert]") &&
+      !inClosedDetails(el) &&
+      el.getClientRects().length,
   );
+}
+function inClosedDetails(el) {
+  for (let d = el.parentElement?.closest("details"); d; d = d.parentElement?.closest("details"))
+    if (!d.open && !(el.matches("summary") && el.parentElement === d)) return true;
+  return false;
 }
 
 /** Make everything but ``el`` and its ancestors inert; returns what was changed (to undo it). */

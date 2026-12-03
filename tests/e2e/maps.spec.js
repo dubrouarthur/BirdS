@@ -102,6 +102,14 @@ async function send(page, text) {
       timezoneId: "Europe/Paris",
     });
     const page = await ctx.newPage();
+    // a returning visitor: the first-visit welcome is a modal sheet (showModal, the composer inert behind it); this
+    // spec is about the answers, not the welcome (home_quick.spec covers it)
+    await page.addInitScript(() => {
+      try {
+        const prefs = JSON.parse(localStorage.getItem("bird.prefs") || "{}");
+        if (!prefs.welcomed) localStorage.setItem("bird.prefs", JSON.stringify({ ...prefs, welcomed: true }));
+      } catch {}
+    });
     page.on("request", (r) => {
       const u = r.url();
       if (
@@ -228,7 +236,6 @@ async function send(page, text) {
       const narrow = await page.evaluate(() => innerWidth < 900);
       await page.click(narrow ? "#btn-new-top" : "#btn-new").catch(() => {});
       await page.waitForTimeout(150);
-      const inertBefore = await page.locator("[inert]").count();
       const users = await page.locator(".turn-user").count();
       for (let attempt = 0; attempt < 3; attempt++) {
         await page.fill("#composer-input", CASES[2][1]);
@@ -269,16 +276,13 @@ async function send(page, text) {
       });
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
+      // unlocked: no has-map-full, nothing the map made inert (the closed drawer of a phone is inert on its own, and
+      // may become so after the new chat; <html> is overflow:hidden by design, first-screen.css: not a lock)
       const after = await page.evaluate(() => ({
         locked: document.documentElement.classList.contains("has-map-full"),
-        overflow: getComputedStyle(document.documentElement).overflow,
-        inert: document.querySelectorAll("[inert]").length,
+        inert: [...document.querySelectorAll("[inert]")].filter((e) => e.id !== "sidebar").map((e) => e.id || e.className),
       }));
-      if (
-        after.locked ||
-        after.overflow === "hidden" ||
-        after.inert !== inertBefore
-      )
+      if (after.locked || after.inert.length)
         problems.push(
           `${name}/streaming: page still locked after Escape ${JSON.stringify(after)}`,
         );

@@ -10,6 +10,7 @@
 const { chromium } = require("playwright");
 const path = require("path");
 const fs = require("fs");
+const { openReady } = require("./canvas-ui.js");
 
 const URL = process.env.BIRD_URL || "http://127.0.0.1:9311/";
 const OUT = process.env.SHOTS || path.join(__dirname, "shots");
@@ -351,6 +352,9 @@ part("back", async (page, name, fail, shot) => {
   if (!(await page.locator("#view-settings").isHidden())) fail("R4: back did not return from Settings");
   await send(page, "Fais une présentation de 3 diapositives sur le vélo en ville");
   await page.waitForTimeout(400);
+  // a phone never opens the sheet over the answer by itself (af5fd6b): the person opens it (its card or the toast)
+  if (narrow) await openReady(page);
+  await page.waitForFunction(() => document.documentElement.classList.contains("cv-open"), null, { timeout: 5000 }).catch(() => {});
   if (await page.evaluate(() => document.documentElement.classList.contains("cv-open"))) {
     await page.goBack({ waitUntil: "commit" }).catch(() => {});
     await page.waitForTimeout(350);

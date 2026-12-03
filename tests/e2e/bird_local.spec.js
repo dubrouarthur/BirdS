@@ -13,6 +13,7 @@
 // local itself (http://127.0.0.1:8765/#pair=SECRET, or the paste dialog without it). No CSP or script error, no third
 // party, no horizontal scroll. Screenshots at 360 px and 1280 px, light and dark (look at them).
 const { chromium } = require("playwright");
+const { backToChat } = require("./nav-ui"); // the arrow, or the browser's Back on a desk with the sidebar open
 const { spawn } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -259,7 +260,7 @@ async function foldersFlow(page, cfg, apiCalls) {
   await sug.click();
   await panel.locator(".lf-item", { hasText: "Documents" }).waitFor({ timeout: 8000 }).catch(() => problems.push(`${cfg.name}: shortcut not granted`));
   // the chip above the message box: « 2 dossiers », a click comes back here
-  await page.click("#btn-back");
+  await backToChat(page);
   const chip = page.locator("#local-folders .lf-chip");
   try {
     await chip.waitFor({ timeout: 5000 });
@@ -288,7 +289,7 @@ async function foldersFlow(page, cfg, apiCalls) {
   const calls = apiCalls.filter((u) => u.includes("/api/local/folders"));
   if (!calls.some((u) => /\/pick$/.test(u))) problems.push(`${cfg.name}: the system's chooser was never asked`);
   if (!calls.length || calls.some((u) => !u.startsWith(LOCAL))) problems.push(`${cfg.name}: folders calls ${calls.join(", ")}`);
-  await page.click("#btn-back");
+  await backToChat(page);
   if (await page.locator("#local-folders .lf-chip").isVisible().catch(() => false)) problems.push(`${cfg.name}: chip stays with no folder`);
   await openModelSettings(page);
 }
@@ -381,7 +382,7 @@ async function foldersFlow(page, cfg, apiCalls) {
       await foldersFlow(page, cfg, apiCalls);
 
       // a full turn, answered by the machine; the home screen says where the answers come from
-      await page.click("#btn-back");
+      await backToChat(page);
       const saysLocal = (await page.locator("#local-strip.is-on").isVisible().catch(() => false)) ||
         (await page.locator(".starter-local.is-on").isVisible().catch(() => false));  // phone: the tile
       if (!saysLocal)

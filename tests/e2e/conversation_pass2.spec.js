@@ -50,6 +50,14 @@ async function run(cfg) {
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ ...cfg, locale: "fr-FR", permissions: ["clipboard-read", "clipboard-write"] });
   const page = await ctx.newPage();
+  // a returning visitor: the first-visit welcome (a modal) opens once the late modules are in, after the
+  // dialog[open] sweep below could close it; this spec is about the conversation, not the welcome
+  await page.addInitScript(() => {
+    try {
+      const prefs = JSON.parse(localStorage.getItem("bird.prefs") || "{}");
+      if (!prefs.welcomed) localStorage.setItem("bird.prefs", JSON.stringify({ ...prefs, welcomed: true }));
+    } catch {}
+  });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => m.type() === "error" && /Content Security Policy|Refused/.test(m.text()) && errors.push(m.text()));
@@ -203,7 +211,8 @@ async function run(cfg) {
     const t = page.locator('#canvas [data-path="title"]').first();
     if (!(await t.count())) fail("no document title in the canvas");
     else {
-      const versions = () => page.evaluate(() => document.querySelector('#canvas [data-k="versions"]')?.options.length || 0);
+      // the history is a button and its list since the canvas UX pass (canvas-ui.js), no longer a <select>
+      const versions = () => page.locator("#canvas .cv-versions .cv-ver").count();
       const v0 = await versions();
       await t.click();
       await page.keyboard.press("End");
