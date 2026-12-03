@@ -261,21 +261,46 @@ def collate(group, pad_id, dev):
     return ids.to(dev), lab.to(dev), att.to(dev)
 
 
+_ENC = None  # (tokenizer, max_len), set by encode_file and inherited by the forked workers
+
+
+def _encode_one(r: dict) -> tuple[list[dict], int]:
+    from birds.render import encode, expand
+
+    tok, max_len = _ENC
+    encs, dropped = [], 0
+    for ex in expand(r):
+        e = encode(tok, ex, max_len)
+        if e is None:
+            dropped += 1
+            continue
+        e["source"] = r["source"]
+        encs.append(e)
+    return encs, dropped
+
+
 def encode_file(tok, path, max_len: int, limit: int, seed: int) -> tuple[list[dict], dict]:
-    from birds.render import IGNORE, encode, expand
+    from birds.render import IGNORE
 
     recs = read_jsonl(path)
     if limit:
         recs = random.Random(seed).sample(recs, min(limit, len(recs)))
     out, dropped = [], 0
-    for r in recs:
-        for ex in expand(r):
-            e = encode(tok, ex, max_len)
-            if e is None:
-                dropped += 1
-                continue
-            e["source"] = r["source"]
-            out.append(e)
+    global _ENC
+    _ENC = (tok, max_len)
+    workers = min(os.cpu_count() or 1, 32)
+    if len(recs) > 2000 and workers > 1:
+        # tokenizing ~100k conversations through the chat template takes ~10 min on one core while the GPU waits
+        import multiprocessing as mp
+
+        os.environ["TOKENIZERS_PARALLELISM"] = "false"
+        with mp.get_context("fork").Pool(workers) as pool:
+            parts = pool.map(_encode_one, recs, chunksize=256)
+    else:
+        parts = [_encode_one(r) for r in recs]
+    for encs, d in parts:
+        out.extend(encs)
+        dropped += d
     stats = {
         "records": len(recs),
         "examples": len(out),
