@@ -119,29 +119,36 @@ def test_the_site_serves_the_energy_pages_under_a_propos():
     ("page", "href", "anchor", "lang"),
     [("index.html", "/energie", "energie", "fr"), ("en/index.html", "/en/energy", "energy", "en")],
 )
-def test_home_puts_the_energy_philosophy_right_after_the_hero(page, href, anchor, lang):
-    """« Rapprocher les besoins de l’énergie disponible », with the drawing of the energy page, high on the home page."""
+def test_home_leads_with_the_energy_philosophy(page, href, anchor, lang):
+    """« Rapprocher les besoins de l’énergie disponible. C'est ça Bird » (owner, 03/12/2026): the home's hero says it,
+    with the drawing of the energy page; the replayed exchange follows as its own section, nothing is lost."""
     s = text(SITE / page)
     main = re.search(r"<main\b.*?</main>", s, re.S).group(0)
     sections = re.findall(r"<section\b[^>]*>", main)
-    assert 'class="hero"' in sections[0]
-    assert sections[1] == f'<section class="section energy-home" id="{anchor}" aria-labelledby="energy-h">'
-    block = re.search(rf'<section class="section energy-home" id="{anchor}".*?</section>', main, re.S).group(0)
+    assert sections[0] == f'<section class="hero" id="{anchor}" aria-labelledby="hero-h">'  # the old anchor still works
+    hero = re.search(r'<section class="hero".*?</section>', main, re.S).group(0)
     title = ("Rapprocher les besoins de l’énergie disponible" if lang == "fr"
              else "Bringing needs closer to available energy")  # fmt: skip
-    assert title in words(re.search(r'<h2 class="h2" id="energy-h">.*?</h2>', block, re.S).group(0))
-    # the same drawing as the energy page, with its own accessible name (ids stay unique on the home page)
-    svg = re.search(r'<svg class="en-ill"[^>]*>', block).group(0)
+    assert title in words(re.search(r'<h1 class="display" id="hero-h">.*?</h1>', hero, re.S).group(0))
+    assert s.count("<h1") == 1 and "energy-home" not in s and 'id="energy-h"' not in s
+    assert ("Conçu en France" if lang == "fr" else "Designed in France") in hero
+    # the same drawing as the energy page, in the hero, with its own accessible name (ids stay unique on the page)
+    svg = re.search(r'<svg class="en-ill"[^>]*>', hero).group(0)
     assert 'role="img"' in svg and 'aria-labelledby="home-en-ill-t"' in svg
-    assert '<title id="home-en-ill-t">' in block and s.count('id="home-en-ill-t"') == 1
+    assert '<title id="home-en-ill-t">' in hero and s.count('id="home-en-ill-t"') == 1 and s.count('class="en-ill"') == 1
     page_svg = re.search(r'<svg class="en-ill".*?</svg>', text(ENERGY[lang]), re.S).group(0)
-    home_svg = re.search(r'<svg class="en-ill".*?</svg>', block, re.S).group(0)
+    home_svg = re.search(r'<svg class="en-ill".*?</svg>', hero, re.S).group(0)
     assert home_svg.replace("home-en-ill-t", "en-ill-t") == page_svg
-    assert "<figcaption>" in block
-    assert f'<a class="btn btn-lg" href="{href}">' in block  # a clear way to the whole page
-    # the energy page's own words, nothing invented: no figure on the home section
-    assert not re.search(r"\d", words(block.replace(home_svg, "")))
-    # said once: the frugality section no longer repeats it
+    assert "<figcaption>" in hero
+    cta = re.search(r'<div class="cta-row">.*?</div>', hero, re.S).group(0)
+    assert "data-try" in cta and f'<a class="link-arrow" href="{href}">' in cta  # try it, or read the whole page
+    # nothing invented: no figure in the hero's words
+    assert not re.search(r"\d", words(hero.replace(home_svg, "")).replace("Bird S 4B", ""))
+    # the replayed exchange that the hero used to hold, right after it
+    demo = re.search(r"<section class=\"section demo-home\".*?</section>", main, re.S).group(0)
+    assert sections[1].startswith('<section class="section demo-home"') and "data-scene" in demo
+    assert 'class="scene hero-scene"' in demo and "data-scene" not in hero
+    # said once: the frugality section does not repeat it
     rse = re.search(r'<section class="rse on-dark" id="rse".*?</section>', s, re.S).group(0)
     assert "rse-energy" not in rse and f'href="{href}"' not in rse
 
@@ -160,3 +167,24 @@ def test_the_chat_about_view_has_an_energy_section_in_both_languages():
     views = text(STATIC / "views.js")
     about = views[views.index("export function renderAbout") : views.index("// The bird mark")]
     assert "energyBlock()," in about and 'id: "about-energy"' in about
+
+
+def test_the_chat_welcome_opens_on_the_energy_philosophy():
+    """The opening dialog's title is the site's headline, in both languages; the compact drawing goes with it."""
+    i18n = text(STATIC / "i18n.js")
+    titles = re.findall(r'"welcome\.title": "([^"]*)"', i18n)
+    assert titles == ["Rapprocher les besoins de l’énergie disponible.", "Bringing needs closer to available energy."]
+    # the lead keeps lightness and the freedom to install (the brand), without repeating the title
+    for credo in re.findall(r'"welcome\.credo": "([^"]*)"', i18n):
+        assert "énergie" not in credo and "energy" not in credo
+    views = text(STATIC / "views.js")
+    welcome = views[views.index("export function openWelcome") :]
+    welcome = welcome[: welcome.index("\n}\n")]
+    assert welcome.index("svgFrom(ENERGY_ILL)") < welcome.index('t("welcome.title")')
+    ill = re.search(r"const ENERGY_ILL =\s*'(<svg.*?</svg>)';", views, re.S).group(1)
+    assert 'aria-hidden="true"' in ill and "style=" not in ill  # decorative (the title says it); CSP: no inline style
+    css = text(STATIC / "app.css")
+    for sel in (".w-energy {", ".w-en-src {", ".w-en-link {", ".w-en-dot {"):
+        assert sel in css, sel
+    phone = css[css.index("@media (max-width: 520px) {\n  .w-energy") :]
+    assert "display: none" in phone[: phone.index("}")]  # the phone's bottom sheet stays short

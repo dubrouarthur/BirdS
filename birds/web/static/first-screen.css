@@ -1762,6 +1762,32 @@ dialog::backdrop {
 .w-kicker i {
   display: none;
 }
+.w-energy {
+  inline-size: 100%;
+  block-size: auto;
+  margin-block: 4px 6px;
+  overflow: visible;
+}
+.w-en-src {
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.w-en-link {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.w-en-dot {
+  fill: var(--accent);
+}
+.w-en-t {
+  font: 600 15px var(--display);
+  fill: var(--accent);
+}
 .welcome .w-title {
   font: 700 clamp(1.85rem, 6.4vw, 2.6rem) / 1.06 var(--display);
   letter-spacing: -0.03em;
@@ -1835,6 +1861,9 @@ dialog::backdrop {
   outline: none; /* the sheet takes the focus on open (views.js): its buttons keep their ring */
 }
 @media (max-width: 520px) {
+  .w-energy {
+      display: none;
+    }
   .w-step {
       gap: 11px;
       padding: 14px 16px 16px;

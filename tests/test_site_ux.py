@@ -121,14 +121,19 @@ def test_home_is_short_and_led_by_the_brand(page, install):
     eyebrow = re.search(r'<p class="hero-pillars">([^<]*)<', hero).group(1)
     assert eyebrow == ("Conçu en France · Bird S 4B" if fr else "Designed in France · Bird S 4B")
     h1 = re.sub(r"<[^>]+>", "", re.search(r'<h1 class="display" id="hero-h">(.*?)</h1>', hero).group(1))
-    assert h1 == ("Léger. Installé où vous voulez." if fr else "Light. Installed wherever you want.")
-    assert ("Rapprocher la puissance du besoin." if fr else "Bringing power closer to need.") in hero
-    assert len(re.findall(r'<div class="cta-row">.*?</div>', hero, re.S)[0].split("</a>")) - 1 == 2
+    # « Rapprocher les besoins de l'énergie disponible : c'est ça Bird » (owner, 03/12/2026): the home's headline
+    assert h1 == ("Rapprocher les besoins de l’énergie disponible." if fr else "Bringing needs closer to available energy.")
+    assert s.count("<h1") == 1
+    assert ("Léger. Installé où vous voulez." if fr else "Light. Installed wherever you want.") in hero
+    cta = re.findall(r'<div class="cta-row">.*?</div>', hero, re.S)[0]
+    assert len(cta.split("</a>")) - 1 == 2 and "data-try" in cta
+    assert ('href="/energie"' if fr else 'href="/en/energy"') in cta
     assert "#webinaire" not in hero and 'class="hero-text"' not in hero
     sections = re.findall(r'<section class="[^"]*"(?: id="([a-z]+)")?', s)
     content = [x for x in sections if x not in ("notes", "contact")]  # the footnote and the hidden contact block
-    energy = "energie" if fr else "energy"  # the energy philosophy right after the hero (owner's request, 03/12/2026)
-    assert len(content) <= 10 and content[:4] == ["", energy, install, "rse"], content  # then « où vous voulez »
+    energy = "energie" if fr else "energy"  # the hero is the energy philosophy (its anchor stays valid)
+    demo = "apercu" if fr else "preview"  # the replayed exchange, right after the hero
+    assert len(content) <= 10 and content[:4] == [energy, demo, install, "rse"], content  # then « où vous voulez »
     for gone in ("engagements", "vision", "objectifs", "rapide"):  # carried by Sobriété, Démarche, Recherche
         assert f'id="{gone}"' not in s
     assert ('href="/empreinte#engagements"' if fr else 'href="/en/footprint#engagements"') in s

@@ -16,9 +16,10 @@
   l'énergie d'entraînement, jamais le modèle de base, jamais où le modèle tourne.
   Exception voulue : dans le panneau Consommation / Empreinte du chat, on explique que Bird tourne sur une carte
   graphique (GPU) et on détaille énergie et émissions, sourcées ; sans en faire un argument de nombre de cartes.
-- Message de marque : Bird, c'est avant tout la **légèreté** et la **liberté d'installer nos modèles** où l'on veut, sur
-  des sources d'énergie variées ; toujours mettre en avant le **modèle français** (« conçu en France »). C'est l'introduction
-  du site corporate comme de l'accueil du chat.
+- Message de marque : **« Rapprocher les besoins de l'énergie disponible »** (EN « Bringing needs closer to available
+  energy »), « c'est ça Bird » : le titre qui ouvre le site corporate comme la fenêtre d'accueil du chat. Il est porté par
+  la **légèreté** et la **liberté d'installer nos modèles** où l'on veut, là où l'énergie est disponible, sur des sources
+  d'énergie variées ; toujours mettre en avant le **modèle français** (« conçu en France »).
 - **Trois façons d'utiliser Bird.** En ligne ; Bird local (le modèle sur le PC de la personne) garde **toutes** les
   fonctions du mode en ligne, relais de Bird compris pour ce qui demande une clé serveur ; le **mode sécurisé**
   (page en localhost, isolé) est le seul à accéder à l'ordinateur : un mode à part, hors ligne garanti par l'OS, dont

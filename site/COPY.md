@@ -640,20 +640,35 @@ Textes en ligne (accueil FR/EN, juste après le héros ; repris sur Sobriété /
 
 ## Marque — blocs publiés (novembre 2026) / Brand — published blocks (November 2026)
 
-La marque d’abord : la légèreté, la liberté d’installer nos modèles où l’on veut (sources d’énergie variées), conçu en
-France. Le credo ouvre l’accueil ; la section « Installez Bird où vous voulez » vient juste après le héros.
+Le message de Bird : « Rapprocher les besoins de l’énergie disponible. » Il ouvre l’accueil (et l’accueil du chat),
+porté par la légèreté, la liberté d’installer nos modèles où l’on veut (sources d’énergie variées), conçu en France.
+L’échange rejoué (« Bird au travail ») suit le héros, puis la section « Vous choisissez où installer Bird » (titre varié le 3 décembre 2026 pour ne pas répéter le sous-titre du héros).
 
 ### Accueil — héros (FR)
 
 Surtitre (micro-label, sans pastille) : Conçu en France · Bird S 4B
 
-# Léger. Installé *où vous voulez*.
+# Rapprocher les besoins de l’*énergie disponible*.
 
-Rapprocher la puissance du besoin.
+Léger. Installé où vous voulez.
 
-Bird, c’est d’abord la légèreté : des petits modèles pour de *vrais* usages, chez vous ou dans le centre de votre choix, sur des sources d’énergie variées.
+Bird, c’est d’abord la légèreté : des petits modèles pour de *vrais* usages, qui s’installent là où l’énergie est disponible, chez vous ou dans le centre de votre choix, sur des sources d’énergie variées.
 
-[Essayer Bird →]  ·  Où installer Bird →
+[Essayer Bird →]  ·  Notre philosophie de l’énergie → (/energie)
+
+Dessin : le soleil, le vent et l’eau reliés à Bird, le point bleu (celui de la page Énergie). Légende : « Léger, Bird va
+vers l’énergie, plutôt que l’inverse. »
+
+(3 décembre 2026, demande du fondateur : « Rapprocher les besoins de l’énergie disponible, c’est ça Bird » devient le
+titre de l’accueil, avec son dessin ; « Léger. Installé où vous voulez. » passe en sous-titre. L’échange rejoué quitte le
+héros pour la section suivante.)
+
+### Accueil — « Bird au travail » (FR)
+
+## Petit modèle, *vrais* usages.
+
+Un mail à écrire, une réunion à décaler : Bird prépare le brouillon, vous relisez, vous envoyez. Et chaque réponse
+affiche ce qu’elle a coûté.  ·  Où installer Bird →
 
 (Décembre 2026, passe UX : le message de marque devient le héros lui-même ; le paragraphe « Chez vous ou dans le centre
 de votre choix… » et le lien vers le webinaire ont quitté le héros, la section « Installez Bird où vous voulez » suit
@@ -666,7 +681,7 @@ Sobriété juste après.)
 
 Surtitre : Liberté d’installation
 
-## Installez Bird *où vous voulez*.
+## Vous choisissez *où installer* Bird.
 
 Un modèle léger se déplace facilement. Installez Bird chez vous ou dans le centre de votre choix, au plus près d’une
 énergie propre.
@@ -684,13 +699,27 @@ Parler de votre installation → (affiché seulement si `CONTACT_EMAIL` est rens
 
 Eyebrow (micro-label, no pill): Designed in France · Bird S 4B
 
-# Light. Installed *wherever you want*.
+# Bringing needs closer to *available energy*.
 
-Bringing power closer to need.
+Light. Installed wherever you want.
 
-Bird is lightness, first: small models for *real* work, on your premises or in the data centre of your choice, on varied energy sources.
+Bird is lightness, first: small models for *real* work, that install where energy is available, on your premises or in the data centre of your choice, on varied energy sources.
 
-[Try Bird →]  ·  Where to install Bird →
+[Try Bird →]  ·  Our energy philosophy → (/en/energy)
+
+Drawing: the sun, the wind and water linked to Bird, the blue dot (the one of the Energy page). Caption: “Light, Bird
+goes to the energy, rather than the other way round.”
+
+(3 December 2026, the founder’s request: “Bringing needs closer to available energy, that is Bird” becomes the home
+headline, with its drawing; “Light. Installed wherever you want.” becomes the subtitle. The replayed exchange leaves the
+hero for the next section.)
+
+### Home — “Bird at work” (EN)
+
+## Small model, *real* work.
+
+An email to write, a meeting to move: Bird drafts it, you read it over, you send it. And every answer shows what it
+cost.  ·  Where to install Bird →
 
 (December 2026 UX pass: the brand message is the hero itself; the “On your premises…” paragraph and the webinar link
 left the hero, the “Install Bird wherever you want” section follows right below.)
@@ -701,7 +730,7 @@ left the hero, the “Install Bird wherever you want” section follows right be
 
 Eyebrow: Freedom to install
 
-## Install Bird *wherever you want*.
+## You choose *where to install* Bird.
 
 A light model travels easily. Install Bird on your premises or in the data centre of your choice, as close as possible
 to clean energy.
@@ -775,7 +804,8 @@ Today’s step is called Bird S 4B. Try it on your emails, your files and your r
 - « Bird en action » : « Cartes, graphiques, fichiers Office, code. Bird répond par le résultat lui-même. Captures de
   l’application. » / “Maps, charts, Office files, code. Bird answers with the result itself. Screenshots of the app.”
 - Surtitre de la section sobriété de l’accueil : « Pourquoi des petits modèles » / “Why small models”.
-- Titre de l’accueil : « Bird — Rapprocher la puissance du besoin » / “Bird — Bringing power closer to need”.
+- Titre de l’accueil : « Bird — Rapprocher les besoins de l’énergie disponible » / “Bird — Bringing needs closer to
+  available energy” (décembre 2026 ; avant : « Rapprocher la puissance du besoin »).
 - Navigation : quatre liens dans la barre (Entraîner Bird · Notre démarche · Recherche · Sobriété), le reste dans le menu
   mobile et le pied de page. Pied de page : « Petit par conviction. » puis les trois piliers.
 

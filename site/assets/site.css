@@ -635,7 +635,8 @@ main > section:first-child {
 }
 .hero .display {
   margin-top: 1.25rem;
-  max-width: 13ch;
+  max-width: 14ch;
+  font-size: clamp(2.5rem, 5.2vw, 4.25rem);
 }
 .hero-sub {
   font-family: var(--display);
@@ -1087,9 +1088,31 @@ main > section:first-child {
   width: 100%;
   overflow: visible;
 }
-/* Accueil : la philosophie de l'énergie, juste après le héros (même dessin que la page Énergie) */
-.energy-home .cta-row {
-  margin-top: 0.5rem;
+/* Accueil : le héros porte la philosophie de l'énergie et son dessin (le même que la page Énergie) */
+.hero-energy {
+  width: 100%;
+  max-width: 30rem;
+  justify-self: center;
+}
+.hero-energy figcaption {
+  margin-top: 0.85rem;
+  text-align: center;
+}
+/* Accueil : l'échange rejoué, juste après le héros */
+.demo-home .cta-row {
+  margin-top: 0.25rem;
+}
+.demo-visual {
+  min-width: 0;
+}
+@media (min-width: 960px) {
+  /* Le titre se cale sur le haut de la scène, au lieu de flotter au milieu d'une colonne haute */
+  .demo-home .rse-intro {
+    align-items: start;
+  }
+  .demo-home .rse-copy {
+    padding-top: 2.5rem;
+  }
 }
 .en-src {
   fill: none;

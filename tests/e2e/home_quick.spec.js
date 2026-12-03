@@ -132,7 +132,7 @@ async function home(browser, opts) {
   console.log(`home ${tag}`);
   const p = await page(browser, opts);
   const fr = opts.lang === "fr";
-  // the welcome: its own title (freedom), real buttons, « Site & mini-app » first
+  // the welcome: its own title (the energy philosophy), real buttons, « Site & mini-app » first
   const w = await p.evaluate(() => {
     const d = document.querySelector("#welcome");
     const r = d.getBoundingClientRect();
@@ -153,9 +153,9 @@ async function home(browser, opts) {
   check(w.cta, `${tag}: « Commencer » is on screen without scrolling the welcome`);
   check(
     fr
-      ? /installé où vous voulez/.test(w.title)
-      : /wherever you want/.test(w.title),
-    `${tag}: welcome title on freedom`,
+      ? /Rapprocher les besoins de l’énergie disponible/.test(w.title)
+      : /Bringing needs closer to available energy/.test(w.title),
+    `${tag}: welcome title on the energy philosophy`,
   );
   if (opts.phone)
     check(

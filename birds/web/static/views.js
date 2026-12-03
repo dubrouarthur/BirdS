@@ -1572,6 +1572,10 @@ export function renderAbout() {
 // The bird mark: a constant drawn here, never model output.
 const MARK =
   '<svg class="w-mark" viewBox="0 0 64 56" aria-hidden="true" focusable="false"><path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.1-3.4 5.7-6.9 7.4C38 45.2 22 49.5 5 49z"/><path d="M40.5 31.5C38.5 21 30 10.5 14.5 5.5c4.2 6.8 6.2 14.2 8.2 20.9 1.3 4.3 3.3 8.2 6.8 11.3z"/><path d="M43.5 28.5c.5-7.8 3.8-15.8 10.8-22.3-1 5.9-.3 10.7-.8 15.3-.3 3.2-1.7 5.8-4.6 7.6z"/></svg>';
+// The energy drawing of the « À propos » site, compact: the sun, the wind and water drawn to Bird, the blue dot (the
+// welcome's title says it in words, so the drawing is decorative). A constant drawn here, never model output.
+const ENERGY_ILL =
+  '<svg class="w-energy" viewBox="0 0 520 84" aria-hidden="true" focusable="false"><g class="w-en-src"><circle cx="22" cy="14" r="6"/><path d="M22 2v3M22 23v3M10 14h3M31 14h3M13.5 5.5l2 2M28.5 20.5l2 2M13.5 22.5l2-2M28.5 7.5l2-2"/><circle cx="22" cy="44" r="1.6"/><path d="M22 42.4V32M23.4 44.8l8 4.6M20.6 44.8l-8 4.6M22 45.6V58M16 58h12"/><path d="M10 68c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0 4 1.6 6 0M10 76c2-1.6 4-1.6 6 0s4 1.6 6 0 4-1.6 6 0 4 1.6 6 0"/></g><path class="w-en-link" d="M44 14C 220 16, 380 36, 470 41M44 44C 200 43, 380 42, 470 42M44 72C 220 70, 380 48, 470 43"/><circle class="w-en-dot" cx="484" cy="42" r="9"/><text class="w-en-t" x="484" y="20" text-anchor="middle">Bird</text></svg>';
 const svgFrom = (markup) => {
   const wrap = document.createElement("span");
   wrap.innerHTML = markup;
@@ -1656,6 +1660,7 @@ export function openWelcome({ focusLang } = {}) {
         h("i", { "aria-hidden": "true" }),
         t("welcome.france"),
       ),
+      svgFrom(ENERGY_ILL),
       h("h2", { id: "welcome-title", class: "w-title", text: t("welcome.title") }),
       h("p", { id: "welcome-lead", class: "w-lead", text: t("welcome.credo") }),
       h(

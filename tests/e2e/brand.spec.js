@@ -6,7 +6,7 @@
 //   site   no third-party request, no CSP or script error, no horizontal scroll, nothing left invisible after a
 //          scroll through the page (reveal), the hero mail draft is filled on load and again when scrolled back to,
 //          the gallery stays short on phones and tablets and is a tab stop only when it scrolls, no placeholder address, no contact link without an address (and with
-//          one, the Contact section and buttons open a mail), the freedom-to-install section comes right after the hero
+//          one, the Contact section and buttons open a mail), the hero is the energy philosophy (« Rapprocher les besoins de l’énergie disponible »), then the replayed exchange and the freedom-to-install section
 //   chat   the welcome says lightness and freedom to install, fits the screen, and closes on an uncluttered chat
 // Screenshots of every section (look at them). ONLY=<tag part> narrows.
 const { chromium } = require("playwright");
@@ -94,7 +94,9 @@ async function site(browser, lang, w, theme) {
   check(w >= 900 || info.gallery < 1900, `${tag} gallery stays short (${info.gallery} px)`);
   check(!/birdmodels\.example|TODO/.test(info.body), `${tag} no placeholder address`);
   check(info.contacts.length === 0, `${tag} no contact link shown without an address (${info.contacts.slice(0, 2)})`);
-  check(info.ids[1] === (lang === "fr" ? "installer" : "install"), `${tag} freedom to install right after the hero`);
+  check(info.ids[0] === (lang === "fr" ? "energie" : "energy"), `${tag} the hero is the energy philosophy`);
+  check(info.ids[1] === (lang === "fr" ? "apercu" : "preview"), `${tag} the replayed exchange right after the hero`);
+  check(info.ids[2] === (lang === "fr" ? "installer" : "install"), `${tag} then the freedom to install`);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(500);
   const back = await draft();
