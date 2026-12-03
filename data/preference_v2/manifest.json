@@ -5,83 +5,99 @@
  "seed": 0,
  "n_requested": 6000,
  "generation": {
-  "tried": 43863,
-  "kept": 5436,
+  "tried": 32911,
+  "kept": 5512,
   "rejected": {
-   "hallucinated_result:rejected does not show hallucinated_result (shows [])": 4
+   "hallucinated_result:rejected does not show hallucinated_result (shows [])": 3
   },
-  "duplicates": 37554
+  "duplicates": 26495
  },
  "dropped": {
-  "bench_phrasing": 45
+  "bench_phrasing": 63,
+  "over_prompt_cap_train": 844,
+  "over_prompt_cap_dev": 140
  },
- "bench_phrasings_checked": 1941,
+ "bench_phrasings_checked": 4434,
  "bench_hashes_checked": 0,
+ "max_per_prompt": 4,
+ "distinct_prompts": {
+  "train": 2917,
+  "dev": 564
+ },
  "train": {
-  "pairs": 4470,
+  "pairs": 3692,
   "by_failure": {
-   "brand_base_model": 280,
-   "brand_hardware": 188,
-   "brand_self_deprecation": 295,
-   "chips_repeat": 220,
-   "citation_missing": 350,
-   "false_trigger": 92,
-   "filler": 249,
-   "hallucinated_result": 655,
+   "brand_base_model": 113,
+   "brand_hardware": 104,
+   "brand_self_deprecation": 116,
+   "chips_repeat": 24,
+   "citation_missing": 355,
+   "false_trigger": 54,
+   "filler": 161,
+   "hallucinated_result": 643,
    "invalid_args": 606,
-   "invented_url": 294,
+   "invented_url": 293,
    "missed_tool": 447,
-   "wrong_language": 344,
+   "wrong_language": 326,
    "wrong_tool": 450
   },
   "by_lang": {
-   "en": 1797,
-   "fr": 2673
+   "en": 1500,
+   "fr": 2192
   },
-  "thinking": 512,
-  "families": 344
+  "thinking": 502,
+  "families": 349
  },
  "dev": {
-  "pairs": 921,
+  "pairs": 773,
   "by_failure": {
-   "brand_base_model": 51,
-   "brand_hardware": 36,
-   "brand_self_deprecation": 53,
-   "chips_repeat": 80,
-   "citation_missing": 70,
+   "brand_base_model": 15,
+   "brand_hardware": 32,
+   "brand_self_deprecation": 41,
+   "chips_repeat": 8,
+   "citation_missing": 65,
    "false_trigger": 20,
-   "filler": 51,
-   "hallucinated_result": 125,
+   "filler": 43,
+   "hallucinated_result": 119,
    "invalid_args": 111,
-   "invented_url": 66,
+   "invented_url": 67,
    "missed_tool": 92,
-   "wrong_language": 76,
+   "wrong_language": 70,
    "wrong_tool": 90
   },
   "by_lang": {
-   "en": 338,
-   "fr": 583
+   "en": 276,
+   "fr": 497
   },
   "thinking": 90,
-  "families": 63
+  "families": 71
  },
  "dev_families": [
-  "brand-base-fr3",
+  "brand-base-en7",
+  "brand-base-en8",
   "brand-disclaimer-nt-entreprise-def",
   "brand-disclaimer-nt-feedback",
   "brand-disclaimer-nt-lieu-metaphore",
+  "brand-disclaimer-nt-pourcentage",
   "brand-disclaimer-nt-slides-conseil",
   "brand-disclaimer-nt-tableau-texte",
+  "brand-energy-fr0",
+  "brand-energy_train-en3",
   "brand-energy_train-fr1",
-  "brand-hardware-en1",
+  "brand-energy_train-fr2",
+  "brand-hardware-en5",
+  "brand-hardware-en6",
   "brand-install-en0",
   "brand-install-fr1",
+  "brand-install-fr4",
+  "brand-small-en0",
   "brand-who-en2",
   "brand-who-en5",
   "brand-who-fr4",
   "chips-ch-cr",
   "chips-che-resume",
   "cite-fx-f3",
+  "cite-fx-f4",
   "cite-fx-fe4",
   "cite-weather-w4",
   "cite-weather-w5",
@@ -104,16 +120,15 @@
   "filler-filler-nt-siren-siret",
   "filler-fx-f4",
   "filler-fx-fe1",
-  "filler-fx-fe3",
   "filler-loan-p1",
   "filler-loan-pe2",
   "filler-weather-w4",
-  "filler-web-version-hit",
   "fx-f4",
   "fx-fe2",
   "lang-nt-meteo-marches",
   "lang-results-en-version",
   "lang-weather-w5",
+  "lang-weather-we2",
   "lang-weather-we3",
   "notool-nt-calcul-simple",
   "notool-nt-climat-meteo",
@@ -133,20 +148,20 @@
  "family_overlap_train_dev": [],
  "files": {
   "pairs_train.jsonl": {
-   "rows": 4470,
-   "sha256": "c12b218fb95ae988857fcfd028f8538301a05c9676c779a4a924aa403931e79c"
+   "rows": 3692,
+   "sha256": "533e5f5dc7e8574fdb92db2824d23eea45aa59ebbd2a3d6e8eeb7efcfb7d8665"
   },
   "pairs_dev.jsonl": {
-   "rows": 921,
-   "sha256": "b3b8353f3a68319a296ac8c6dcc968385952df4450471e8985c45e2f335752ef"
+   "rows": 773,
+   "sha256": "138cb12ff1a794b1f5bc98bf49c31b402b9aee994f24e2c7cd4c0a4b45b793cf"
   },
   "sft_chosen.jsonl": {
-   "rows": 4470,
-   "sha256": "9b6c3e6a5facfff12ae893d708ece6364cc8a2bf761035dc4cc6c32c5856afdc"
+   "rows": 2986,
+   "sha256": "bb08e0d789b0776f8cea3c5a93827c6fdd5ef3df317255f2627ad41ee6b5b5af"
   },
   "sample.jsonl": {
    "rows": 39,
-   "sha256": "c4c5921382db8731f5ba410371b06e20c8bd059fa9e92167c6e5c5201a3a5947"
+   "sha256": "0fa09ddb297d08ab5ba01caf699bad101e9e44fa9b1097ea1a23fb2e0d4cbb19"
   }
  }
 }

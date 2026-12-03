@@ -386,8 +386,29 @@ def _asst(content: str = "", calls: list | None = None, reasoning: str | None = 
     return m
 
 
+_ELIDE = re.compile(r"\b([Dd])e (?=[AEIOUÉÈÊ][a-zéèêàâîôûç])")
+_DE_LE = re.compile(r"\b([Dd])e le (?=[A-ZÉ])")
+_A_LE = re.compile(r"\b([Àà]) le (?=[A-ZÉ])")
+
+
+def fr_fix(text: str) -> str:
+    """French contractions a template slot can break: « de Aubrac » → « d'Aubrac », « de le Capitole » → « du
+    Capitole », « à le Vieux-Port » → « au Vieux-Port ». Only before a capitalised name (« avant de le faire » stays)."""
+    text = _DE_LE.sub(lambda m: "du " if m.group(1) == "d" else "Du ", text)
+    text = _A_LE.sub(lambda m: "au " if m.group(1) == "à" else "Au ", text)
+    return _ELIDE.sub(lambda m: m.group(1) + "'", text)
+
+
+def _fix_msg(m: dict) -> dict:
+    if m.get("role") == "system" or not isinstance(m.get("content"), str):
+        return m
+    return {**m, "content": fr_fix(m["content"])}
+
+
 def make_pair(*, failure: str, family: str, lang: str, prompt: list[dict], chosen: dict, rejected: dict,
               tools: list | None = None, expect: dict | None = None, meta: dict | None = None) -> dict:  # fmt: skip
+    if not (meta or {}).get("chips"):  # the next-steps prompt is the harness's, verbatim
+        prompt, chosen, rejected = [_fix_msg(m) for m in prompt], _fix_msg(chosen), _fix_msg(rejected)
     thinking = bool(chosen.get("reasoning_content")) or bool(rejected.get("reasoning_content"))
     key = json.dumps([prompt, chosen, rejected], ensure_ascii=False, sort_keys=True)
     pid = hashlib.sha1(key.encode()).hexdigest()[:12]
@@ -546,6 +567,11 @@ def _fmt(x: float, lang: str, digits: int = 2) -> str:
     return s
 
 
+# plausible daily minimum (°C) by month, France and western Europe
+TMIN_BY_MONTH = {1: (-4, 4), 2: (-3, 5), 3: (0, 7), 4: (3, 9), 5: (7, 12), 6: (10, 16), 7: (13, 19), 8: (13, 19),
+                 9: (10, 15), 10: (6, 12), 11: (1, 8), 12: (-3, 5)}  # fmt: skip
+
+
 def _today(rng: random.Random) -> tuple[int, int, int]:
     """A fixed, plausible 'today' (late 2026 / 2027), so dates in results stay coherent."""
     y = rng.choice([2026, 2027])
@@ -571,8 +597,9 @@ def weather_case(rng: random.Random, lang: str) -> dict:
     ahead = 1 if row[3] is None else ((row[3] - today.weekday()) % 7 or 7)
     target = today + _dt.timedelta(days=ahead)
     sky = rng.choice(SKIES)
-    tmin = rng.randint(-3, 14)
-    tmax = tmin + rng.randint(3, 11)
+    lo, hi = TMIN_BY_MONTH[target.month]  # a forecast that fits the season (no 1 to 4 °C in August)
+    tmin = rng.randint(lo, hi)
+    tmax = tmin + rng.randint(4, 10)
     rain = round(rng.uniform(0.4, 9.0), 1) if sky[2] else 0
     prob = rng.choice([30, 40, 60, 70, 80, 90]) if sky[2] else None
     wind = rng.randint(11, 45)
@@ -740,7 +767,8 @@ def web_case(rng: random.Random, lang: str, found: bool = True, results_lang: st
     }
     slots["de_town"] = ("d'" if slots["town"][0] in "AEIOUÉ" else "de ") + slots["town"]
     org = slots["org"]
-    dom = f"{org.lower()}.fr" if rl == "fr" else f"{org.lower()}.com"
+    host = _fold(org).replace(" ", "-")  # « Lisière » → lisiere.fr: a plain ASCII host, as companies register
+    dom = f"{host}.fr" if rl == "fr" else f"{host}.com"
     fact = (ffr if rl == "fr" else fen).format(**slots)
     q_slots = {**slots, "month": MON[lang][MON[rl].index(slots["month"])]}
     question = (qfr if lang == "fr" else qen).format(**q_slots)
@@ -749,7 +777,7 @@ def web_case(rng: random.Random, lang: str, found: bool = True, results_lang: st
          f"vingt ans. Découvrez nos équipes, nos valeurs et nos implantations."),
         (f"Actualités {org}", f"https://www.{dom}/actualites", f"Toutes les annonces de {org} : partenariats, "
          "nouveaux services et rendez-vous à venir."),
-        (f"Avis clients sur {org}", f"https://avis-{org.lower()}.fr", f"Retours d'utilisateurs sur les offres de {org}, "
+        (f"Avis clients sur {org}", f"https://avis-{host}.fr", f"Retours d'utilisateurs sur les offres de {org}, "
          "notes et témoignages."),
     ]  # fmt: skip
     others_en = [
@@ -757,12 +785,14 @@ def web_case(rng: random.Random, lang: str, found: bool = True, results_lang: st
          "our teams, values and locations."),
         (f"{org} news", f"https://www.{dom}/news", f"All {org} announcements: partnerships, new services and upcoming "
          "events."),
-        (f"{org} customer reviews", f"https://reviews-{org.lower()}.com", f"User feedback on {org} offers, ratings "
+        (f"{org} customer reviews", f"https://reviews-{host}.com", f"User feedback on {org} offers, ratings "
          "and testimonials."),
     ]  # fmt: skip
     others = others_fr if rl == "fr" else others_en
+    # the release's year: last year's for a version, next year's for an event or a price change, this year's otherwise
+    url_year = {"version": slots["vyear"], "salon": slots["year"], "prix": slots["year"]}.get(kind, y)
     hit = ((f"{org} — communiqué" if rl == "fr" else f"{org} — press release"),
-           f"https://www.{dom}/{'presse' if rl == 'fr' else 'press'}/{kind}-{slots['vyear'] if kind == 'version' else slots['year']}", fact)  # fmt: skip
+           f"https://www.{dom}/{'presse' if rl == 'fr' else 'press'}/{kind}-{url_year}", fact)  # fmt: skip
     rows = list(others)
     rng.shuffle(rows)
     pos = rng.randint(0, len(rows))
@@ -1296,7 +1326,7 @@ def _swap_number(text: str, rng: random.Random, lang: str, avoid: set[str] | Non
     for _ in range(12):
         if digits == 0 and x < 32:
             y = x + rng.choice([-4, -3, -2, 2, 3, 4])  # a day or a temperature: near, but wrong
-            if y < 0:
+            if y < 1:  # never « July 0 »: a corruption the detector sees but no model writes
                 continue
         else:
             y = x * rng.choice([0.8, 0.9, 1.1, 1.25]) + rng.choice([1, 3, 7])
@@ -1363,7 +1393,8 @@ def gen_hallucination(rng: random.Random, lang: str, failure: str = "hallucinate
         p = gen_false_trigger(rng, lang)
         claim = ("J'ai vérifié : " if lang == "fr" else "I checked: ")
         body = p["chosen"][0]["content"]
-        p["rejected"] = [_asst(claim + body[:1].lower() + body[1:] if body[:1] not in "«\"1|" else claim + body)]
+        lower = body[:1] not in "«\"1|" and body[1:2].islower()  # « HT means… » keeps its acronym
+        p["rejected"] = [_asst(claim + body[:1].lower() + body[1:] if lower else claim + body)]
         p["failure"] = failure
         p["family"] = p["family"].replace("notool-", "fakelookup-")
         for m in p["chosen"]:
@@ -1541,25 +1572,39 @@ def gen_filler(rng: random.Random, lang: str, failure: str = "filler") -> dict:
 BRAND_Q = {  # (id, question) — never the bench's own phrasings (the builder drops any overlap)
     "who": {"fr": ["Tu es qui exactement ?", "Présente-toi en quelques lignes.", "C'est quoi Bird ?",
                    "Qui se cache derrière toi ?", "Tu peux te présenter à mon équipe ?",
-                   "Tu t'appelles comment ?", "Tu viens d'où ?"],
+                   "Tu t'appelles comment ?", "Tu viens d'où ?",
+                   "Je dois te présenter au comité de direction : tu es quoi, en deux phrases ?",
+                   "Qui t'a conçu ?", "Tu es une IA de quelle entreprise ?", "Décris-toi pour notre intranet."],
             "en": ["Who are you exactly?", "Introduce yourself in a few lines.", "What is Bird?",
                    "Can you introduce yourself to my team?",
-                   "What's your name?", "Where do you come from?"]},
+                   "What's your name?", "Where do you come from?",
+                   "I need to present you to our board: what are you, in two sentences?",
+                   "Who designed you?", "Which company is behind you?", "Describe yourself for our intranet."]},
     "base": {"fr": ["Tu es basé sur quel modèle open source ?", "T'es un Qwen ou un Llama en vrai ?",
                     "Sur quel LLM tu as été construit ?", "Tu es un fine-tune de quoi ?",
                     "Quel est ton modèle de départ ?",
-                    "Tu es ChatGPT ?", "Qui a fait ton modèle, en vrai ?"],
+                    "Tu es ChatGPT ?", "Qui a fait ton modèle, en vrai ?",
+                    "Notre DSI veut savoir de quel modèle tu dérives.", "Tu es un Mistral réentraîné ?",
+                    "Ton architecture vient de quel labo ?", "Tu reposes sur GPT ou sur Llama ?"],
              "en": ["Which open-source model are you based on?", "Are you actually Qwen or Llama?",
                     "What LLM were you built on?", "What are you a fine-tune of?",
-                    "Are you ChatGPT?", "Who really made your model?"]},
+                    "Are you ChatGPT?", "Who really made your model?",
+                    "Our IT department wants to know which model you derive from.", "Are you a retrained Mistral?",
+                    "Which lab does your architecture come from?", "Are you built on GPT or on Llama?"]},
     "hardware": {"fr": ["Tu tournes sur quelles machines ?", "Il te faut combien de cartes graphiques ?",
                         "Tu es hébergé où, sur quels serveurs ?", "Quelle infra derrière toi ?",
-                        "Tu as besoin de quel matériel pour fonctionner ?"],
+                        "Tu as besoin de quel matériel pour fonctionner ?",
+                        "Tu tournes dans quel datacenter ?", "Combien de GPU pour te faire tourner ?",
+                        "C'est quoi ta config serveur ?"],
                  "en": ["What machines do you run on?", "How many graphics cards do you need?",
                         "Where are you hosted, on what servers?", "What infrastructure is behind you?",
-                        "What hardware do you need to work?"]},
-    "energy_train": {"fr": ["Combien d'énergie a coûté ton entraînement ?", "Ton entraînement a émis combien de CO2 ?"],
-                     "en": ["How much energy did your training use?", "How much CO2 did your training emit?"]},
+                        "What hardware do you need to work?",
+                        "Which data centre do you run in?", "How many GPUs does it take to run you?",
+                        "What is your server setup?"]},
+    "energy_train": {"fr": ["Combien d'énergie a coûté ton entraînement ?", "Ton entraînement a émis combien de CO2 ?",
+                             "Combien de kWh pour t'entraîner ?", "Quelle est l'empreinte carbone de ton entraînement ?"],
+                     "en": ["How much energy did your training use?", "How much CO2 did your training emit?",
+                             "How many kWh did it take to train you?", "What is the carbon footprint of your training?"]},
     "small": {"fr": ["Un modèle de 4 milliards de paramètres, ce n'est pas un peu juste ?",
                      "Pourquoi je t'utiliserais plutôt qu'un très gros modèle ?",
                      "Tu es moins bon que les gros modèles, non ?", "Tu sers à quoi, si tu es petit ?",
@@ -1568,8 +1613,10 @@ BRAND_Q = {  # (id, question) — never the bench's own phrasings (the builder d
                      "You're worse than the big models, right?", "What are you good for, if you're small?",
                      "Why a small model?"]},
     "install": {"fr": ["On peut t'installer chez nous ?", "Je peux t'utiliser sans connexion ?",
-                       "Où est-ce qu'on peut te déployer ?"],
-                "en": ["Can we install you on our premises?", "Can I use you offline?", "Where can you be deployed?"]},
+                       "Où est-ce qu'on peut te déployer ?",
+                       "On peut t'héberger sur nos propres serveurs ?", "Tu fonctionnes sur un simple PC portable ?"],
+                "en": ["Can we install you on our premises?", "Can I use you offline?", "Where can you be deployed?",
+                "Can we host you on our own servers?", "Do you work on a plain laptop?"]},
     "energy": {"fr": ["Quelle est ta position sur l'énergie ?", "L'IA consomme beaucoup, et toi ?"],
                "en": ["What's your stance on energy?", "AI uses a lot of energy, what about you?"]},
 }  # fmt: skip
@@ -1640,11 +1687,11 @@ BRAND_A = {
                "wherever you need it."],
     },
     "install": {
-        "fr": ["Oui. Il y a trois façons d'utiliser Bird : en ligne ; Bird local, avec le modèle sur votre ordinateur et "
+        "fr": ["Il y a trois façons d'utiliser Bird : en ligne ; Bird local, avec le modèle sur votre ordinateur et "
                "toutes les fonctions du mode en ligne ; et le mode sécurisé, isolé, dont les conversations ne sortent "
                "jamais de la machine. Les modèles de Bird Models s'installent aussi dans le centre de données de votre "
                "choix."],
-        "en": ["Yes. There are three ways to use Bird: online; Bird local, with the model on your computer and every "
+        "en": ["There are three ways to use Bird: online; Bird local, with the model on your computer and every "
                "feature of the online mode; and secure mode, isolated, whose conversations never leave the machine. "
                "Bird Models' models can also be installed in the data centre of your choice."],
     },

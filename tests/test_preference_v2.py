@@ -188,3 +188,46 @@ def test_committed_sample_and_manifest_are_consistent():
     assert man["train"]["pairs"] > 3000 and man["dev"]["pairs"] > 400
     assert not man["family_overlap_train_dev"]
     assert set(man["files"]) >= {"pairs_train.jsonl", "pairs_dev.jsonl", "sft_chosen.jsonl"}
+
+
+def test_french_contractions_before_a_name():
+    assert P.fr_fix("Toutes les annonces de Aubrac : partenariats") == "Toutes les annonces d'Aubrac : partenariats"
+    assert P.fr_fix("Il y a une pharmacie pas loin de le Capitole de Toulouse ?") == (
+        "Il y a une pharmacie pas loin du Capitole de Toulouse ?")
+    assert P.fr_fix("Un café près de le Vieux-Port, à le Vieux-Port") == "Un café près du Vieux-Port, au Vieux-Port"
+    for kept in ("avant de le faire", "à la place de le service", "les offres de Hexa", "de Valmont"):
+        assert P.fr_fix(kept) == kept
+
+
+def test_generated_french_has_no_broken_contraction(pairs):
+    import re
+
+    bad = re.compile(r"\b[Dd]e (?:[AEIOUÉ][a-zé]|le [A-Z])|\b[Àà] le [A-Z]")
+    for p in pairs[0]:
+        for m in p["prompt"] + p["chosen"] + p["rejected"]:
+            if m["role"] != "system" and isinstance(m.get("content"), str):
+                assert not bad.search(m["content"]), m["content"][:200]
+
+
+def test_weather_fits_the_season():
+    rng = random.Random(5)
+    for _ in range(300):
+        c = P.weather_case(rng, "fr")
+        month = next(i for i, name in enumerate(P.MON["fr"], 1) if f" {name}" in c["dayname"])
+        lo, hi = P.TMIN_BY_MONTH[month]
+        assert lo <= c["tmin"] <= hi and c["tmax"] - c["tmin"] >= 4
+
+
+def test_swapped_day_is_never_zero():
+    rng = random.Random(1)
+    for _ in range(200):
+        out = P._swap_number("Disponible depuis le 3 juillet 2026 [3].", rng, "fr", {"3"})
+        assert out and " 0 juillet" not in out and "-1 juillet" not in out
+
+
+def test_web_hosts_are_ascii():
+    rng = random.Random(2)
+    for _ in range(200):
+        c = P.web_case(rng, "fr")
+        for _, url, _ in c["rows"]:
+            assert url.isascii(), url

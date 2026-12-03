@@ -64,18 +64,27 @@ marque), énergie d'entraînement, `detect_lang`, formules de remplissage, `next
 stratifiées par défaut (environ 15 % de chaque défaut, jamais toutes les familles d'un défaut) : on choisit le point de
 contrôle sur des formulations jamais vues. Le constructeur retire toute paire dont un message utilisateur est une
 formulation d'un banc (banc des déclenchements `scripts/router_data.py`, banc « à propos », `bench/handwritten.py`,
-et avec `--bench-stats` les empreintes du banc construit, même recette que `scripts/build_mix.py`).
+toutes les chaînes des `scripts/bench_*.py` et des cas de `evals/`, et avec `--bench-stats` les empreintes du banc
+construit, même recette que `scripts/build_mix.py`).
 
-**Chiffres (graine 0, `--n 6000`, `data/preference_v2/manifest.json`).** 4 470 paires d'entraînement et 921 de
-développement ; 60 % en français ; 11 % avec trace de raisonnement (décisions d'appel et refus d'outil : le reste
-d'une paire n'a pas besoin de réflexion) ; 344 familles en entraînement. Répartition d'entraînement :
-`hallucinated_result` 655, `invalid_args` 606, `wrong_tool` 450, `missed_tool` 447, `citation_missing` 350,
-`wrong_language` 344, `brand_self_deprecation` 295, `invented_url` 294, `brand_base_model` 280, `filler` 249,
-`chips_repeat` 220, `brand_hardware` 188, `false_trigger` 92. 45 paires retirées pour recouvrement avec un banc.
+**Pas de sur-pondération d'un gabarit.** Au plus 4 paires par conversation (`--max-per-prompt`) : plusieurs rejets
+d'une même invite aident, des dizaines ne font qu'apprendre le gabarit (avant ce plafond, une invite de suites
+revenait 39 fois). `sft_chosen.jsonl` ne garde qu'un exemple par couple (conversation, réponse choisie) : la même
+réponse n'est pas répétée au SFT pour chacun de ses rejets.
+
+**Chiffres (graine 0, `--n 6000`, `data/preference_v2/manifest.json`).** 3 692 paires d'entraînement (2 917
+conversations distinctes) et 773 de développement ; 59 % en français ; 14 % avec trace de raisonnement (décisions
+d'appel et refus d'outil : le reste d'une paire n'a pas besoin de réflexion) ; 349 familles en entraînement ;
+2 986 exemples dans `sft_chosen.jsonl`. Répartition d'entraînement : `hallucinated_result` 643, `invalid_args` 606,
+`wrong_tool` 450, `missed_tool` 447, `citation_missing` 355, `wrong_language` 326, `invented_url` 293, `filler` 161,
+`brand_self_deprecation` 116, `brand_base_model` 113, `brand_hardware` 104, `false_trigger` 54, `chips_repeat` 24.
+63 paires retirées pour recouvrement avec un banc, 844 (entraînement) et 140 (développement) au-delà du plafond par
+invite.
 Les fichiers complets ne sont pas versionnés (40 Mo) : seuls un échantillon (3 paires par défaut) et le manifeste
 (effectifs, sha256) le sont ; le jeu se reconstruit à l'identique avec la même graine.
 
-**Limites connues.** `false_trigger` est le défaut le moins fourni (réponses écrites à la main : 28 demandes FR/EN) ;
+**Limites connues.** `false_trigger` (28 demandes FR/EN écrites à la main) et `chips_repeat` (8 scénarios) sont les
+défauts les moins fournis : le SFT v2 les couvre par ailleurs ;
 l'élargir passe par de nouvelles réponses relues, pas par du gabarit. Les paires sont _hors politique_ (le côté
 rejeté n'est pas une sortie du modèle) : la v2.1 ajoutera des paires _sur politique_ (§ 6).
 
@@ -161,7 +170,7 @@ PCIe ; 362 L40S) : ≈ 8 000 jetons/s sur H100 PCIe, ≈ 4 000 sur L40S. À remp
 | Essai de 1 000 exemples (mesure du débit) | ≈ 2 M jetons | 0,1 h → 0,3 € | 0,2 h → 0,3 € |
 | Banc de référence | ≈ 1 h | 3 € | ≈ 1,5 h → 2 € |
 | SFT, 1 époque | ≈ 150 k exemples × 1,5 k jetons ≈ 225 M jetons | ≈ 8 h → 25 € | ≈ 16 h → 22 € |
-| DPO, 1 époque | 4 470 paires × ≈ 5 k jetons (deux côtés) ≈ 22 M jetons, + la référence | ≈ 1 h → 3 € | ≈ 2 h → 3 € |
+| DPO, 1 époque | 3 692 paires × ≈ 5 k jetons (deux côtés) ≈ 18 M jetons, + la référence | ≈ 1 h → 3 € | ≈ 2 h → 3 € |
 | Bancs SFT et DPO | 2 × 1 h | 6 € | ≈ 4 € |
 | Marge (relance, essais de β ou de taux) | — | ≈ 30 € | ≈ 30 € |
 | **Total** | | **≈ 67 €** | **≈ 61 €** |

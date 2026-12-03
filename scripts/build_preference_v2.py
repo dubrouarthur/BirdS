@@ -2,6 +2,7 @@
 
   .venv/bin/python -I scripts/build_preference_v2.py --out out/pref_v2 [--n 6000 --seed 0]
       [--bench-stats out/bench/bench_stats.json] [--tokenizer Qwen/Qwen3.5-4B --max-len 4096] [--sample 40]
+      [--max-per-prompt 4]
 
 Writes, in --out:
 
@@ -76,7 +77,51 @@ def bench_phrasings() -> set[str]:
     for name in dir(handwritten):
         if name.isupper() and not name.startswith("SYS"):
             _strings(getattr(handwritten, name), out)
+    # every other bench and eval (scripts/bench_*.py, evals/): their string constants, matched exactly once folded
+    import ast
+
+    for f in sorted((ROOT / "scripts").glob("bench_*.py")):
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                out.add(P._fold(node.value))
+    for f in sorted((ROOT / "evals").rglob("*.json*")) if (ROOT / "evals").is_dir() else []:
+        for line in f.read_text(encoding="utf-8").splitlines():
+            try:
+                _strings(json.loads(line), out)
+            except ValueError:
+                continue
+    out = {s.rstrip(" ?.!") for s in out}
     return {s for s in out if len(s) >= 8}
+
+
+def prompt_key(p: dict) -> str:
+    """The conversation a pair is asked on, system prompt aside."""
+    conv = [P._strip(m) for m in p["prompt"] if m["role"] != "system"]
+    return hashlib.sha1(json.dumps(conv, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def cap_per_prompt(pairs: list[dict], k: int) -> tuple[list[dict], int]:
+    """At most ``k`` pairs per conversation: a prompt asked 39 times would weigh 39 times in DPO (and its chosen
+    answer 39 times in SFT); several rejections per prompt help, dozens only teach the template."""
+    seen: collections.Counter = collections.Counter()
+    kept = []
+    for p in pairs:
+        key = prompt_key(p)
+        if seen[key] < k:
+            kept.append(p)
+        seen[key] += 1
+    return kept, len(pairs) - len(kept)
+
+
+def unique_chosen(pairs: list[dict]) -> list[dict]:
+    """The chosen side once per (conversation, chosen answer): the SFT mix must not repeat an answer per rejection."""
+    seen, out = set(), []
+    for p in pairs:
+        key = (prompt_key(p), json.dumps([P._strip(m) for m in p["chosen"]], ensure_ascii=False, sort_keys=True))
+        if key not in seen:
+            seen.add(key)
+            out.append(P.as_record(p, "chosen"))
+    return out
 
 
 def sha256(path: Path) -> str:
@@ -97,6 +142,7 @@ def main() -> None:
     ap.add_argument("--bench-stats", default="", help="bench_stats.json of the built benchmark (prompt_hashes)")
     ap.add_argument("--tokenizer", default="", help="check that both sides render under --max-len (needs transformers)")
     ap.add_argument("--max-len", type=int, default=4096)
+    ap.add_argument("--max-per-prompt", type=int, default=4, help="pairs kept per conversation (rejections of it)")
     ap.add_argument("--sample", type=int, default=3, help="pairs per failure written to sample.jsonl")
     a = ap.parse_args()
 
@@ -116,7 +162,7 @@ def main() -> None:
         tok = AutoTokenizer.from_pretrained(a.tokenizer)
     for p in pairs:
         users = [m["content"] for m in p["prompt"] if m["role"] == "user"]
-        if any(P._fold(u) in bench for u in users):
+        if any(P._fold(u).rstrip(" ?.!") in bench for u in users):
             dropped["bench_phrasing"] += 1
             continue
         if hashes and fingerprint_users(p["prompt"]) in hashes:
@@ -134,12 +180,14 @@ def main() -> None:
         kept.append(p)
 
     held = P.dev_families(kept, a.dev_share)
-    train = [p for p in kept if p["family"] not in held]
-    dev = [p for p in kept if p["family"] in held]
+    train, capped_train = cap_per_prompt([p for p in kept if p["family"] not in held], a.max_per_prompt)
+    dev, capped_dev = cap_per_prompt([p for p in kept if p["family"] in held], a.max_per_prompt)
+    dropped["over_prompt_cap_train"] = capped_train
+    dropped["over_prompt_cap_dev"] = capped_dev
     files = {
         "pairs_train.jsonl": train,
         "pairs_dev.jsonl": dev,
-        "sft_chosen.jsonl": [P.as_record(p, "chosen") for p in train],
+        "sft_chosen.jsonl": unique_chosen(train),
     }
     rng = random.Random(a.seed)
     by_failure = collections.defaultdict(list)
@@ -166,6 +214,8 @@ def main() -> None:
         "dropped": dict(dropped),
         "bench_phrasings_checked": len(bench),
         "bench_hashes_checked": len(hashes),
+        "max_per_prompt": a.max_per_prompt,
+        "distinct_prompts": {"train": len({prompt_key(p) for p in train}), "dev": len({prompt_key(p) for p in dev})},
         "train": P.summary(train),
         "dev": P.summary(dev),
         "dev_families": sorted({p["family"] for p in dev}),
