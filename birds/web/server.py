@@ -1146,6 +1146,8 @@ def create_app(
             # the hosted page may look for a Bird local on this machine (its default port); None: not offered
             # Bird local, offered to all, or in closed beta to the allowed only (birds/web/local_beta.py)
             "local_bird": beta.public(request) if s.local_bird_port and not local else None,
+            # the deployed front-end version (birds/web/assets.py): an open page older than it reloads (update.js)
+            "version": assets.version(),
             "model_label": s.model_label,
             "model_state": (hosted := model_state()),
             # when the current start of the hosted model was first seen (Unix s): the waiting sheet's bar counts from it
@@ -1992,7 +1994,9 @@ def create_app(
         return StreamingResponse(
             stream(),
             media_type="text/event-stream",
-            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", **q_headers},
+            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no", **q_headers,
+                     # the deployed front-end version: a page loaded before a deployment reloads (update.js)
+                     "X-Bird-Version": assets.version()},
         )
 
     # ------------------------------------------------------------------ frontend
