@@ -2,8 +2,9 @@
 before it joins the v2 mix (scripts/build_mix_v2.py).
 
   .venv/bin/python -I scripts/clean_existing_v2.py --train raw/birds-sft/train.jsonl --eval raw/birds-sft/eval.jsonl \
-      --bench raw/bench/bench.jsonl raw/bench/persona.jsonl --bench-stats raw/bench/bench_stats.json \
-      --finance raw/bird-m-sft/finance/pilot.jsonl --finance-bench raw/bench/bird-bench/finance/bench.jsonl \
+      --bench raw/bench/bench.jsonl raw/bench/persona.jsonl raw/bench/bird-bench/finance/bench.jsonl \
+      raw/bench/bird-bench/skills/bench_unseen.jsonl --bench-stats raw/bench/bench_stats.json \
+      --finance raw/bird-m-sft/finance/pilot.jsonl \
       --out data-v2/existing --report docs/measures/existing-datasets-audit-2026-12-03.md
 
 Every record goes through the same detectors (``detect``); each issue is either FIXED (the record is migrated and
@@ -38,6 +39,8 @@ Issues (code: action):
 - ``url_ungrounded_bare``: a bare deep URL invented the same way: drop.
 - ``stale_knowledge_hedge``: « as of my last update », « knowledge cutoff »: Bird searches instead: drop.
 - ``ai_boilerplate``: « as an AI language model » / « en tant qu'IA »: drop.
+- ``credential_request``: the assistant asks the user to paste an API key or a token in the conversation (a dead
+  end, and Bird never asks for a secret: the harness holds the server keys, Bird local uses the relay): drop.
 - ``truncated``: an answer cut in the middle (open code fence, last word a dangling article or preposition,
   trailing comma): drop.
 - ``degenerate_repetition``: a line or an 8-word sequence repeated many times: drop.
@@ -45,7 +48,8 @@ Issues (code: action):
 - ``finance_mixed_lang``: the English answers of the bird-m finance generator write their formulas in French:
   migrated to the English terms of the prompt's own conventions.
 - ``instruction_mismatch``: smol-summarize asks for no third-person pronouns and its answers use them: the clause
-  is removed from the request (the model must never learn to ignore an instruction).
+  is removed from the request, in the system turn as well as the user turn (the model must never learn to ignore
+  an instruction).
 - ``edit_meaning_loss``: a coedit simplification / paraphrase that keeps less than half of the sentence: drop.
 - ``duplicate_exact``, ``duplicate_prompt``, ``near_duplicate`` (MinHash-style bottom-k sketch on the user turns,
   Jaccard >= 0.8), ``bench_leak`` (fingerprint of birds-bench / bird-bench, or near duplicate of a bench prompt),
@@ -53,7 +57,9 @@ Issues (code: action):
   (ids ``source-row-j``) share their prompt on purpose and are not duplicates of each other.
 
 Each kept record gains ``family`` (``tools`` | ``identity_format`` | ``work``, the three families of the v2 mix),
-``skill`` (scripts/audit_mix.py) and ``clean_v2`` (the fixes applied). No model, no network: pure functions.
+``skill`` (scripts/audit_mix.py), ``clean_v2`` (the fixes applied) and, when it reasons, ``trace_lang`` (the
+language of the trace: upstream French sets kept English traces, which the mix builder must cap).
+No model, no network: pure functions.
 """
 
 from __future__ import annotations
@@ -137,6 +143,7 @@ ISSUES = {  # code -> (action, French label for the report)
     "url_ungrounded_bare": ("drop", "URL profonde inventée, en clair"),
     "stale_knowledge_hedge": ("drop", "« As of my last update » / date de coupure"),
     "ai_boilerplate": ("drop", "« En tant qu'IA… »"),
+    "credential_request": ("drop", "L'assistant demande à l'utilisateur sa clé d'API / son jeton"),
     "truncated": ("drop", "Réponse coupée"),
     "degenerate_repetition": ("drop", "Répétition dégénérée"),
     "answer_marker": ("drop", "Artefact de jeu de données (#### 42, « The answer is: »)"),
@@ -176,6 +183,16 @@ def sibling_group(rec: dict) -> str:
 def final_answer(rec: dict) -> str:
     last = rec["messages"][-1]
     return "" if last.get("tool_calls") else (last.get("content") or "")
+
+
+def trace_lang(rec: dict) -> str | None:
+    """The language the reasoning trace is written in, or None without a trace. Upstream French sets kept their
+    English traces: the mix builder needs this to cap « French request, English reasoning »."""
+    t = " ".join(m.get("reasoning_content") or "" for m in rec["messages"])
+    if not t.strip():
+        return None
+    lang, _, _ = detect_lang(_CODE.sub(" ", t)[:3000])
+    return lang
 
 
 def is_bird_persona(rec: dict) -> bool:
@@ -514,9 +531,31 @@ PRONOUN_CLAUSE = " without using second or third person pronouns"
 _PRONOUNS = re.compile(r"\b(?:he|she|his|her|him|they|their|them|you|your)\b", re.I)
 
 
+INSTRUCTED_ROLES = ("system", "user")  # smol-summarize puts its instruction in either role
+
+
 def instruction_mismatch(rec: dict) -> bool:
-    users = [m.get("content") or "" for m in rec["messages"] if m.get("role") == "user"]
-    return any(PRONOUN_CLAUSE in u for u in users) and bool(_PRONOUNS.search(final_answer(rec)))
+    asks = [m.get("content") or "" for m in rec["messages"] if m.get("role") in INSTRUCTED_ROLES]
+    return any(PRONOUN_CLAUSE in a for a in asks) and bool(_PRONOUNS.search(final_answer(rec)))
+
+
+# The assistant asking the user to paste an API key / a token into the conversation: a dead end (the request is
+# never served) and a bad habit to teach — our harness holds the server keys and Bird local goes through the relay,
+# so Bird never asks a user for a secret. A shell snippet that merely sets a variable is not such a request.
+_SECRET = (r"(?:api[ _\-]?(?:key|token)|access[ _\-]?token|private key|secret key|auth token|bearer token"
+           r"|cl[ée]s?\s*(?:d'|d\s|de\s)?api|jeton(?:\s+d'(?:acc[èe]s|api))?)")
+_CRED_ASK = re.compile(
+    r"(?:please\s+(?:provide|share|send|supply|enter)|(?:can|could|would)\s+you\s+(?:please\s+)?(?:provide|share|send|supply)"
+    r"|i\s+(?:need|require|'ll need|will need)|once\s+you\s+(?:provide|share|send)"
+    r"|veuillez\s+(?:fournir|indiquer|communiquer)|pourriez-vous\s+(?:me\s+)?(?:fournir|indiquer|communiquer)"
+    r"|j'ai besoin d(?:e|')|il me faut)"
+    r"[^.?!\n]{0,60}?\b(?:your|me with|a valid|an?|the|votre|une?|la|le)\s+(?:[\w\-]+\s+){0,2}" + _SECRET,
+    re.I,
+)
+
+
+def credential_request(text: str) -> bool:
+    return bool(_CRED_ASK.search(_CODE.sub(" ", text)))
 
 
 _CONTENT = re.compile(r"[a-zà-ÿ]{4,}", re.I)
@@ -565,6 +604,8 @@ def text_issues(rec: dict) -> list[str]:
             out.append("stale_knowledge_hedge")
         if _AI.search(t):
             out.append("ai_boilerplate")
+        if credential_request(t):
+            out.append("credential_request")
     ans = final_answer(rec)
     if ans:
         if truncated(ans):
@@ -655,8 +696,8 @@ def fix(rec: dict, issues: list[str]) -> tuple[dict | None, list[str], list[str]
             done.append("json_invalid")
     if "instruction_mismatch" in issues:
         for m in rec["messages"]:
-            if m.get("role") == "user":
-                m["content"] = m["content"].replace(PRONOUN_CLAUSE, "")
+            if m.get("role") in INSTRUCTED_ROLES:
+                m["content"] = (m.get("content") or "").replace(PRONOUN_CLAUSE, "")
         done.append("instruction_mismatch")
     if "finance_mixed_lang" in issues:
         last = rec["messages"][-1]
@@ -769,7 +810,7 @@ class Metrics:
     memory as Python objects)."""
 
     def __init__(self):
-        self.n = self.fr = self.think = self.tools = 0
+        self.n = self.fr = self.think = self.tools = self.trace_mismatch = 0
         self.fam: collections.Counter = collections.Counter()
         self.fam_think: collections.Counter = collections.Counter()
         self.fam_fr: collections.Counter = collections.Counter()
@@ -780,6 +821,8 @@ class Metrics:
         self.n += 1
         self.fr += r["lang"] == "fr"
         self.think += bool(r.get("thinking"))
+        tl = r.get("trace_lang") or (trace_lang(r) if r.get("thinking") else None)
+        self.trace_mismatch += r["lang"] == "fr" and tl == "en"
         self.tools += bool(r.get("tools"))
         self.fam[fam] += 1
         self.fam_think[fam] += bool(r.get("thinking"))
@@ -788,7 +831,7 @@ class Metrics:
 
     def __add__(self, other: Metrics) -> Metrics:
         out = Metrics()
-        for k in ("n", "fr", "think", "tools", "fam", "fam_think", "fam_fr", "src"):
+        for k in ("n", "fr", "think", "tools", "trace_mismatch", "fam", "fam_think", "fam_fr", "src"):
             setattr(out, k, getattr(self, k) + getattr(other, k))
         return out
 
@@ -800,6 +843,7 @@ class Metrics:
             "share_fr": round(self.fr / n, 4),
             "share_thinking": round(self.think / n, 4),
             "share_tools": round(self.tools / n, 4),
+            "fr_prompt_en_trace": self.trace_mismatch,
             "family": dict(fams),
             "family_share": {k: round(v / n, 4) for k, v in fams},
             "thinking_by_family": {k: round(self.fam_think[k] / v, 4) for k, v in fams},
@@ -879,6 +923,9 @@ def clean_split(recs, split: str, bench_hashes: set[str], bench_near: NearIndex,
             fixed[d] += 1
         fam, skill = family_of(new)
         new["family"], new["skill"], new["clean_v2"] = fam, skill, done
+        tl = trace_lang(new)
+        if tl:
+            new["trace_lang"] = tl
         keep(new)
         seen_full.add(fh)
         seen_prompt.setdefault(fp, group)
@@ -929,7 +976,7 @@ def report_md(rep: dict) -> str:
         lines.append(f"| `{code}` | {label} | {action} | {rep['issues_before'].get(code, 0)} | "
                      f"{rep['fixed'].get(code, 0)} | {rep['issues_after'].get(code, 0)} |")  # fmt: skip
     lines += ["", "### Volumes et équilibre", "", "| Mesure | Avant | Après |", "|---|---:|---:|"]
-    for k in ("examples", "share_fr", "share_thinking", "share_tools"):
+    for k in ("examples", "share_fr", "share_thinking", "share_tools", "fr_prompt_en_trace"):
         lines.append(f"| {k} | {b[k]} | {a[k]} |")
     for fam in sorted(set(b["family"]) | set(a["family"])):
         lines.append(f"| famille {fam} : exemples | {b['family'].get(fam, 0)} | {a['family'].get(fam, 0)} |")
@@ -1008,7 +1055,7 @@ def main(argv: list[str] | None = None) -> int:
     if not a.no_verify:
         for name in ("eval.jsonl", "train.jsonl"):
             for r in iter_jsonl(a.out / name):
-                for i in detect({k: v for k, v in r.items() if k not in ("family", "skill", "clean_v2")}):
+                for i in detect({k: v for k, v in r.items() if k not in ("family", "skill", "clean_v2", "trace_lang")}):
                     after[i] += 1
                 fp = fingerprint(r)
                 after["bench_leak"] += fp in bench_hashes

@@ -43,13 +43,18 @@ empreintes SHA-256) sont dans `docs/measures/existing-datasets-v2/`.
 6. **Quasi-doublons.** Les demandes reformulées (gabarits glaive, conversations toucan qui se recouvrent) sont
    retirées ; deux questions différentes sur un même document (frenchqa) restent, car la fin de la demande diffère.
 7. **Consigne contradictoire.** 3 174 demandes smol-summarize exigent « sans pronoms de deuxième ou troisième
-   personne » ; dans 1 101 cas la réponse en utilise : la clause est alors retirée de la demande (sinon le modèle apprend à
-   ignorer une consigne).
-8. **Coupures, boucles, artefacts.** Résumés coupés au milieu d'une phrase (smol-summarize), marqueurs
+   personne » ; dans 2 165 cas la réponse en utilise : la clause est alors retirée de la demande (sinon le modèle
+   apprend à ignorer une consigne). La consigne vit dans le tour système pour les trois quarts de ces exemples :
+   la première version du détecteur ne lisait que le tour utilisateur et en laissait passer 1 018 (relecture
+   indépendante). Le détecteur lit désormais les deux rôles, et la correction nettoie les deux.
+8. **Demandes de clé d'API.** 98 réponses demandent à l'utilisateur de coller sa clé d'API ou son jeton dans la
+   conversation (« Please provide your API key »). Écartées : la demande reste sans réponse (impasse) et Bird ne
+   demande jamais un secret — le harnais détient les clés serveur et Bird local passe par le relais.
+9. **Coupures, boucles, artefacts.** Résumés coupés au milieu d'une phrase (smol-summarize), marqueurs
    `#### 45` / « The answer is: » des jeux de maths, réponses françaises passées à l'anglais, simplifications qui
    perdent le sens : écartés. Les formules en français des réponses anglaises de la finance bird-m sont traduites
    avec les termes anglais des conventions de l'énoncé.
-9. **Fuites d’évaluation.** 1 fuite du banc et 33 recouvrements train/eval retirés ; zéro après nettoyage.
+10. **Fuites d’évaluation.** 1 fuite du banc et 33 recouvrements train/eval retirés ; zéro après nettoyage.
 
 Méthode de vérification : chaque détecteur tourne une seconde fois sur le fichier écrit (colonne « Après ») et le
 script sort en erreur si un seul problème subsiste.
@@ -61,8 +66,27 @@ script sort en erreur si un seul problème subsiste.
   rééquilibrer par famille, pas seulement globalement.
 - Le français est très faible côté outils (≈ 1 %) : c'est le trou que la famille outils v2 (appels FR sur notre
   catalogue) doit combler en priorité.
-- Les traces de raisonnement des exemples `toolcall_fr` sont en anglais pour des demandes françaises : laissées
-  telles quelles (format natif), à remplacer progressivement par des traces françaises générées.
+- **Langue des traces.** Chaque exemple raisonné porte désormais `trace_lang` (langue de la trace) : 13 179
+  demandes **françaises** sont raisonnées **en anglais** (toute la source `nemotron_fr`, `toolcall_fr`, et
+  3 900 exemples `bird_medium`), contre 6 587 traces françaises. Les traces sont laissées telles quelles (format
+  natif, contenu correct), mais le mélange v2 doit les plafonner avec `trace_lang` et donner la priorité aux
+  traces françaises des familles v2 : entraîné tel quel, un modèle français raisonnerait en anglais.
+- Licences : apache-2.0 (88 832), cc-by-4.0 (32 253), openmdw-1.1 (11 000), mit (4 000) — toutes permissives,
+  conservées par exemple dans le champ `license` (exigence du cadrage sur les enseignants ouverts).
+
+## Relecture indépendante (60 exemples de plus, tirés au hasard)
+
+Deuxième lecture, par une autre session, de 60 exemples du lot nettoyé (toutes familles) plus les détecteurs
+rejoués à part. Trois corrections en sont sorties : la consigne « sans pronoms » laissée dans le tour système
+(1 018 exemples, constat 7), les demandes de clé d'API (constat 8) et l'étiquette `trace_lang`. Vérifié aussi :
+aucun chevauchement entre le lot et les invites littérales des bancs du dépôt (`scripts/bench_*.py`,
+`scripts/trigger_bench.py`) ; les 445 exemples `toolcall_fr` déclarent exactement le `web_search` du catalogue
+courant et aucun autre exemple ne porte le nom d'un de nos outils ; zéro doublon exact, zéro recouvrement
+train/eval, zéro mention de marque interdite dans une réponse de Bird. Restent acceptables mais à surveiller :
+les refus `when2call` / `xlam_irrelevance` sont formulés « I don't have the capability » (2 400 exemples) — c'est
+le bon comportement (ne pas appeler un outil absent) avec une formulation que l'identité v2 doit corriger ;
+`rag_glaive` autorise explicitement la réponse de connaissance propre quand les documents ne couvrent pas la
+question (1 exemple sur 6 environ), à plafonner si l'on veut un modèle strictement sourcé.
 
 ## Lecture humaine (30 exemples tirés au hasard du lot nettoyé)
 
@@ -77,8 +101,9 @@ majoritairement anglaises hors travail.
 ## Brancher dans `scripts/build_mix_v2.py`
 
 Chaque ligne de `train.jsonl` / `eval.jsonl` suit `birds/schema.py` et porte en plus `family`
-(`tools` | `identity_format` | `work`), `skill` (même table que `scripts/audit_mix.py`) et `clean_v2` (corrections
-appliquées). Lire le fichier comme une source de plus, filtrer ou plafonner par `family` / `source`, garder l'`eval`
+(`tools` | `identity_format` | `work`), `skill` (même table que `scripts/audit_mix.py`), `clean_v2` (corrections
+appliquées) et, si elle raisonne, `trace_lang` (`fr` | `en` : plafonner les traces anglaises sur demande
+française). Lire le fichier comme une source de plus, filtrer ou plafonner par `family` / `source`, garder l'`eval`
 séparé, et ne PAS reprendre `bird_identity` (déjà retiré ici ; l'identité vient de la famille v2).
 
 ## Reproduire
@@ -94,7 +119,7 @@ séparé, et ne PAS reprendre `bird_identity` (déjà retiré ici ; l'identité 
 ```
 
 Environ 25 minutes sur un cœur, lecture en flux (le mélange complet ne tient pas en mémoire en objets Python).
-Sortie : 134 407 exemples d'entraînement, 1 009 d'évaluation, 2 923 écartés (raisons dans `dropped.jsonl`).
+Sortie : 134 313 exemples d'entraînement, 1 007 d'évaluation, 3 019 écartés (raisons dans `dropped.jsonl`).
 
 ## Chiffres détaillés (générés)
 
@@ -106,7 +131,7 @@ Sortie : 134 407 exemples d'entraînement, 1 009 d'évaluation, 2 923 écartés 
 |---|---|---:|---:|---:|---:|
 | `schema_invalid` | Enregistrement hors schéma (rôles, tours vides, appel non déclaré) | drop | 0 | 0 | 0 |
 | `tool_schema_broken` | Schéma d'outil amont invalide (enum [null], type inconnu) | fix/drop | 0 | 0 | 0 |
-| `tool_name_collision` | Outil amont portant le nom d'un de nos outils avec un autre schéma | fix | 1712 | 1670 | 0 |
+| `tool_name_collision` | Outil amont portant le nom d'un de nos outils avec un autre schéma | fix | 1712 | 1669 | 0 |
 | `tool_spec_outdated` | Un de nos outils déclaré avec un schéma périmé | fix/drop | 445 | 445 | 0 |
 | `tool_args_invalid` | Arguments d'appel refusés par le schéma déclaré | drop | 383 | 0 | 0 |
 | `tool_result_mismatch` | Appel sans résultat d'outil (ou résultat sans appel) | drop | 0 | 0 | 0 |
@@ -119,15 +144,16 @@ Sortie : 134 407 exemples d'entraînement, 1 009 d'évaluation, 2 923 écartés 
 | `identity_legacy` | Identité v0 (ancien générateur), remplacée par la famille identité v2 | drop | 1400 | 0 | 0 |
 | `english_switch` | Demande en français, réponse en anglais | drop | 38 | 0 | 0 |
 | `lang_label_wrong` | Étiquette de langue fausse | fix | 19 | 18 | 0 |
-| `url_ungrounded_link` | Lien Markdown vers une URL inventée (lien retiré, texte gardé) | fix | 318 | 256 | 0 |
+| `url_ungrounded_link` | Lien Markdown vers une URL inventée (lien retiré, texte gardé) | fix | 318 | 253 | 0 |
 | `url_ungrounded_bare` | URL profonde inventée, en clair | drop | 341 | 0 | 0 |
 | `stale_knowledge_hedge` | « As of my last update » / date de coupure | drop | 5 | 0 | 0 |
 | `ai_boilerplate` | « En tant qu'IA… » | drop | 3 | 0 | 0 |
+| `credential_request` | L'assistant demande à l'utilisateur sa clé d'API / son jeton | drop | 98 | 0 | 0 |
 | `truncated` | Réponse coupée | drop | 168 | 0 | 0 |
 | `degenerate_repetition` | Répétition dégénérée | drop | 8 | 0 | 0 |
 | `answer_marker` | Artefact de jeu de données (#### 42, « The answer is: ») | drop | 43 | 0 | 0 |
 | `finance_mixed_lang` | Formules en français dans une réponse anglaise (finance bird-m) | fix | 238 | 238 | 0 |
-| `instruction_mismatch` | Consigne que la réponse ne suit pas (« sans pronoms » de smol-summarize) : retirée | fix | 1101 | 1058 | 0 |
+| `instruction_mismatch` | Consigne que la réponse ne suit pas (« sans pronoms » de smol-summarize) : retirée | fix | 2165 | 2076 | 0 |
 | `edit_meaning_loss` | Simplification / paraphrase qui perd l'essentiel de la phrase (coedit) | drop | 14 | 0 | 0 |
 | `duplicate_exact` | Doublon exact | drop | 0 | 0 | 0 |
 | `duplicate_prompt` | Même demande déjà présente | drop | 0 | 0 | 0 |
@@ -139,20 +165,21 @@ Sortie : 134 407 exemples d'entraînement, 1 009 d'évaluation, 2 923 écartés 
 
 | Mesure | Avant | Après |
 |---|---:|---:|
-| examples | 138339 | 135416 |
-| share_fr | 0.3212 | 0.3202 |
-| share_thinking | 0.3827 | 0.3843 |
-| share_tools | 0.3128 | 0.3124 |
+| examples | 138339 | 135320 |
+| share_fr | 0.3212 | 0.3204 |
+| share_thinking | 0.3827 | 0.3839 |
+| share_tools | 0.3128 | 0.3119 |
+| fr_prompt_en_trace | 13220 | 13179 |
 | famille identity_format : exemples | 7033 | 5491 |
-| famille identity_format : part | 0.0508 | 0.0405 |
+| famille identity_format : part | 0.0508 | 0.0406 |
 | famille identity_format : part raisonnée | 0.0498 | 0.0 |
 | famille identity_format : part FR | 0.1575 | 0.0337 |
-| famille tools : exemples | 44086 | 43115 |
-| famille tools : part | 0.3187 | 0.3184 |
-| famille tools : part raisonnée | 0.5542 | 0.5552 |
+| famille tools : exemples | 44086 | 43019 |
+| famille tools : part | 0.3187 | 0.3179 |
+| famille tools : part raisonnée | 0.5542 | 0.5543 |
 | famille tools : part FR | 0.0101 | 0.0105 |
 | famille work : exemples | 87220 | 86810 |
-| famille work : part | 0.6305 | 0.6411 |
+| famille work : part | 0.6305 | 0.6415 |
 | famille work : part raisonnée | 0.3229 | 0.3238 |
 | famille work : part FR | 0.4917 | 0.4921 |
 
@@ -176,7 +203,7 @@ Sortie : 134 407 exemples d'entraînement, 1 009 d'évaluation, 2 923 écartés 
 | hermes_json_agentic | 1290 | 1180 | 91% | json_invalid 69, near_duplicate 36, url_ungrounded_bare 7 |
 | hermes_json_single | 1236 | 1227 | 99% | json_invalid 9 |
 | multilingual_thinking | 371 | 368 | 99% | url_ungrounded_bare 1, identity_other 1, stale_knowledge_hedge 1 |
-| nemotron_agentic | 8098 | 8067 | 100% | tool_args_invalid 18, url_ungrounded_bare 12, truncated 1 |
+| nemotron_agentic | 8098 | 7973 | 98% | credential_request 96, tool_args_invalid 18, url_ungrounded_bare 12 |
 | nemotron_agentic_knowledge | 3034 | 3034 | 100% |  |
 | nemotron_fr | 7952 | 7923 | 100% | near_duplicate 17, english_switch 9, truncated 3 |
 | openthoughts | 1211 | 1204 | 99% | url_ungrounded_bare 4, near_duplicate 3 |
@@ -192,10 +219,10 @@ Sortie : 134 407 exemples d'entraînement, 1 009 d'évaluation, 2 923 écartés 
 | table_gpt | 4035 | 4031 | 100% | degenerate_repetition 4 |
 | text_to_sql | 2524 | 2523 | 100% | truncated 1 |
 | toolcall_fr | 445 | 445 | 100% |  |
-| toucan_kimi | 6075 | 5920 | 97% | url_ungrounded_bare 121, tool_args_invalid 26, truncated 7 |
+| toucan_kimi | 6075 | 5919 | 97% | url_ungrounded_bare 121, tool_args_invalid 26, truncated 7 |
 | toucan_oss | 6077 | 5716 | 94% | url_ungrounded_bare 182, tool_args_invalid 148, near_duplicate 20 |
 | toucan_qwen3 | 4048 | 3950 | 98% | tool_args_invalid 50, url_ungrounded_bare 45, truncated 1 |
-| when2call | 5044 | 5040 | 100% | near_duplicate 4 |
+| when2call | 5044 | 5039 | 100% | near_duplicate 4, credential_request 1 |
 | xlam_irrelevance | 1493 | 1492 | 100% | near_duplicate 1 |
 
 <!-- auto:end -->

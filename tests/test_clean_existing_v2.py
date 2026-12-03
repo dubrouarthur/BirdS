@@ -224,3 +224,45 @@ def test_instruction_the_answer_ignores_is_removed_and_meaning_loss_dropped():
                "(Scotia Sea) with the southeastern part of the Pacific Ocean and extends into the Southern Ocean.",
                "It is part of the Southern Ocean.", source="coedit", task="edit_simplification")  # fmt: skip
     assert "edit_meaning_loss" in C.detect(loss)
+
+
+def test_instruction_in_the_system_turn_is_fixed_too():
+    """The clause lives in the system turn of three quarters of the smol-summarize records: the detector reads the
+    system turn as well as the user turn, and the fix cleans both."""
+    r = rec("Jane, thanks for the photos.", "John thanks Jane for the photos and he plans to review them this week.",
+            task="summarize")  # fmt: skip
+    r["messages"].insert(0, {"role": "system", "content": "Provide a concise, objective summary of the input text in "
+                             "up to three sentences without using second or third person pronouns."})  # fmt: skip
+    assert "instruction_mismatch" in C.detect(r)
+    new, done, why = C.fix(r, C.detect(r))
+    assert why == [] and done == ["instruction_mismatch"] and "pronouns" not in new["messages"][0]["content"]
+    assert C.detect(new) == []
+
+
+def test_asking_the_user_for_a_key_is_dropped_but_a_snippet_is_not():
+    for ask in ("Could you please provide your Travelpayouts API token? It is required for the search.",
+                "I need an API key for the paper rank service to run this analysis.",
+                "Pourriez-vous me fournir votre clé API pour lancer la recherche ?",
+                "Veuillez fournir le jeton d'accès du service."):  # fmt: skip
+        r = rec("Find me a hotel in San Antonio.", ask)
+        assert "credential_request" in C.detect(r), ask
+        assert C.fix(r, C.detect(r))[0] is None
+    for fine in ("The key is injected server side: nothing for you to do.",
+                 "If you have an API key, OpenWeatherMap also publishes hourly data.",
+                 "Set it in the launch script:\n```bash\nexport API_KEY=\"your-key-here\"\n```"):  # fmt: skip
+        assert "credential_request" not in C.detect(rec("How do I get the forecast?", fine)), fine
+
+
+def test_trace_language_is_tagged_so_the_mix_can_cap_it():
+    fr = rec("Combien de communes compte la Galice ?", "Le document indique : 315 communes.", lang="fr")
+    fr["thinking"] = True
+    fr["messages"][-1]["reasoning_content"] = "The user asks for the number of municipalities. The document says 315."
+    kept, _, _, _ = C.clean_split([fr], "train", set(), C.NearIndex())
+    assert kept[0]["trace_lang"] == "en"
+    assert C.metrics(kept)["fr_prompt_en_trace"] == 1
+    fr2 = json.loads(json.dumps(fr))
+    fr2["id"] = "src-0000009-0"
+    fr2["messages"][-1]["reasoning_content"] = ("L'utilisateur demande le nombre de communes. Le document donne "
+                                                "le chiffre de 315 communes : je réponds avec ce chiffre.")  # fmt: skip
+    kept2, _, _, _ = C.clean_split([fr2], "train", set(), C.NearIndex())
+    assert kept2[0]["trace_lang"] == "fr" and C.metrics(kept2)["fr_prompt_en_trace"] == 0
