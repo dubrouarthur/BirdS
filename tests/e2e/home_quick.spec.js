@@ -313,14 +313,14 @@ async function model(browser, opts) {
     .click({ timeout: 2000 })
     .catch(() => {});
   const fr = opts.lang === "fr";
-  // the dot says the model is paused; a calm line above the message box offers the demo
+  // the dot says the model is under maintenance; a calm line above the message box says to come back later
   if (!opts.phone) {
     check(
       await p.locator("#btn-model.is-asleep").count(),
-      `${tag}: the pill says « en pause »`,
+      `${tag}: the pill says « en maintenance »`,
     );
     check(
-      /pause|paused/.test(await p.getAttribute("#btn-model", "aria-label")),
+      /maintenance/.test(await p.getAttribute("#btn-model", "aria-label")),
       `${tag}: the pill's name says it`,
     );
   } else
@@ -361,6 +361,10 @@ async function model(browser, opts) {
     !/quelques minutes|few minutes|Hugging Face/.test(card),
     `${tag}: no delay promised, no infrastructure named`,
   );
+  check(
+    (fr ? /Bird est en maintenance[\s\S]*Revenez un peu plus tard/ : /Bird is under maintenance[\s\S]*Come back a little later/).test(card),
+    `${tag}: the card says maintenance, back soon, come back later`,
+  );
   const acts = await p
     .locator(".notice")
     .last()
@@ -368,6 +372,7 @@ async function model(browser, opts) {
     .evaluateAll((b) => b.map((x) => x.dataset.act));
   check(
     !acts.includes("try-demo") &&
+      acts[0] === "notify" && // « Me prévenir » leads under maintenance
       acts.includes("notify") &&
       acts.includes("retry") &&
       acts.includes("use-local"),

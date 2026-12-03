@@ -107,6 +107,12 @@ MESSAGES = {
         "Le serveur du modèle est en erreur et ne peut pas démarrer pour le moment. Son administrateur doit le relancer depuis la console Hugging Face (Inference Endpoints).",
         "The model server is in error and cannot start right now. Its administrator must restart it from the Hugging Face console (Inference Endpoints).",
     ),
+    # the hosted model paused or in error, said to the people using the chat (the code stays « endpoint_down »):
+    # under maintenance, back soon, come back later; never where it runs nor a delay promised
+    "maintenance": (
+        "Bird est en maintenance et revient très bientôt. Revenez un peu plus tard : votre message est conservé.",
+        "Bird is under maintenance and will be back very soon. Come back a little later: your message is saved.",
+    ),
     "unknown_model": (
         "Le serveur du modèle répond, mais ne connaît pas ce nom de modèle. Mettez dans « Nom du modèle » (ou BIRD_MODEL) le nom indiqué par le serveur du modèle après « Valid aliases ».",
         'The model server answers but does not know this model name. Set the model name (or BIRD_MODEL) to the name the model server lists after "Valid aliases".',

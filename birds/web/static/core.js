@@ -187,6 +187,21 @@ export function modelState() {
   const s = state.health?.model_state;
   return s === "waking" || s === "down" ? s : "ready";
 }
+/**
+ * The words for a model that does not answer (« down »): the hosted model is under maintenance and back soon
+ * (03/12/2026, the owner's ask); one's own server (mode « user ») is the person's to restart, so it gets a neutral
+ * « ne répond pas », never « maintenance » nor « revenez plus tard ». kind: « status » (the line above the message
+ * box), « pill » (the dot's label), « menu » (the model menu), « title » (the tab title while « Me prévenir » waits).
+ */
+export function downKey(kind) {
+  const own = activeMode() === "user";
+  return {
+    status: own ? "status.own_down" : "status.down",
+    pill: own ? "model.state.own_down" : "model.state.asleep",
+    menu: own ? "mm.own_down" : "mm.down",
+    title: own ? "title.waking" : "title.maintenance",
+  }[kind];
+}
 /** The product name shown to people (the technical name served by the endpoint stays in the details). */
 export const modelLabel = () =>
   activeMode() === "local"

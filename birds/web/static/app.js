@@ -17,6 +17,7 @@ import {
   icon,
   isDemo,
   localPair,
+  downKey,
   modelLabel,
   modelState,
   savePrefs,
@@ -1339,7 +1340,7 @@ function updateTop() {
     pill.classList.toggle(c, c === cls);
     $("btn-menu").classList.toggle(c, c === cls); // on a phone the pill is hidden: the dot sits on the menu button
   }
-  const said = t(`model.state.${ms === "down" ? "asleep" : ms}`, {
+  const said = t(ms === "down" ? downKey("pill") : `model.state.${ms}`, {
     model: isDemo() ? model : modelLabel(),
   });
   pill.setAttribute("aria-label", `${said}. ${t("mm.open")}`);
@@ -1393,7 +1394,8 @@ function syncTitle() {
   const mark = teamDone && document.hidden ? "✓ " : "";
   if (!document.hidden) backMark = false;
   // « Me prévenir »: the tab says Bird is waking up, then that it is back (the message went on its own)
-  if (state.waitTurn) document.title = `${t("title.waking")} · ${base}`;
+  // under maintenance (the model paused, not starting), the tab says Bird will be back soon instead (the hosted model only: downKey)
+  if (state.waitTurn) document.title = `${t(modelState() === "down" ? downKey("title") : "title.waking")} · ${base}`;
   else if (backMark) document.title = `${t("title.back")} · ${base}`;
   else
     document.title =
@@ -2255,7 +2257,7 @@ function syncStatusLine(ms = modelState()) {
     "";
   line.replaceChildren(
     h("span", { class: "model-status-dot", "aria-hidden": "true" }),
-    h("span", { text: t(ms === "down" ? "status.down" : "status.waking") }),
+    h("span", { text: t(ms === "down" ? downKey("status") : "status.waking") }),
     // the demo never stands beside a real model (the owner's rule): only on a deployment that has none
     // (« || "" »: replaceChildren writes a bare false as the text « false », seen in production on 29/11)
     (ms === "down" &&
@@ -2450,7 +2452,8 @@ function openModelMenu() {
   const now = activeMode();
   const hostedState =
     { ready: "mm.ready", waking: "mm.waking", down: "mm.down" }[
-      state.modelTrouble || state.health?.model_state || "ready"
+      // a trouble seen on one's own server never paints the hosted model as under maintenance
+      (now === "server" && state.modelTrouble) || state.health?.model_state || "ready"
     ] || "mm.ready";
   const rows = [
     modes.demo &&
@@ -2460,7 +2463,7 @@ function openModelMenu() {
       "user",
       "gear",
       t("mm.user"),
-      t(state.prefs.endpoint ? "mm.ready" : "mm.setup"),
+      t(!state.prefs.endpoint ? "mm.setup" : now === "user" && state.modelTrouble === "down" ? downKey("menu") : "mm.ready"),
     ],
     localOffered() && [
       "local",

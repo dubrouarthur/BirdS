@@ -1486,14 +1486,17 @@ function renderError(turn, isLast) {
       onOff: isLast && handlers.onLocalOff ? () => handlers.onLocalOff() : null,
     });
   // the model asleep or paused is not the user's doing: a calm card (moon, no red), honest words (no delay promised)
-  // and a way out: the demo, or « Me prévenir » (a quiet check every 30 s, then the message goes on its own)
+  // and a way out. Paused (not merely starting): « Bird est en maintenance », back soon, come back a little later,
+  // with « Me prévenir » first (a quiet check every 30 s, then the message goes on its own); one's own server
+  // paused says so plainly (its owner restarts it)
   const down = code === "endpoint_down";
   const hosted = turn.mode === "server";
+  const ownDown = down && turn.mode === "user";
   const calm = code === "waking" || down;
   const config = CONFIG_ERRORS.has(code);
   const http = /^http_(\d+)$/.exec(code);
   const text = down
-    ? t("error.pause")
+    ? t(ownDown ? "error.pause.own" : "error.pause")
     : http
       ? Number(http[1]) >= 502 && Number(http[1]) <= 504
         ? t("error.unavailable")
@@ -1528,6 +1531,19 @@ function renderError(turn, isLast) {
     !!state.health?.local_bird &&
     activeMode() !== "local" &&
     (calm || ["rate_limited", "quota_reached", "unreachable", "timeout", "server"].includes(code));
+  // « Me prévenir »: a quiet check every 30 s, then the message goes on its own (first and primary under maintenance)
+  const notifyWay =
+    isLast &&
+    calm &&
+    hosted &&
+    !busyNow() &&
+    (waiting
+      ? button("btn-ghost btn-small", "cross", t("error.notify.cancel"), () => handlers.onStopWait?.(), {
+          "data-act": "stop-wait",
+        })
+      : button(down ? "btn-primary btn-small" : "btn-outline btn-small", "moon", t("error.notify"), () => handlers.onWaitModel?.(turn), {
+          "data-act": "notify",
+        }));
   return h(
     "div",
     {
@@ -1541,7 +1557,7 @@ function renderError(turn, isLast) {
       { class: "notice-text" },
       h("strong", {
         text: down
-            ? t("error.pause.title")
+            ? t(ownDown ? "error.pause.own.title" : "error.pause.title")
             : calm
               ? t("error.waking.title")
               : t("turn.error"),
@@ -1566,24 +1582,16 @@ function renderError(turn, isLast) {
     h(
       "div",
       { class: "notice-actions" },
+      // under maintenance, « Me prévenir » leads: the message goes on its own once Bird is back
+      down && notifyWay,
       demoWay &&
-        button("btn-primary btn-small", "spark", t("error.trydemo"), () => handlers.onTryDemo?.(turn), {
+        button(down ? "btn-outline btn-small" : "btn-primary btn-small", "spark", t("error.trydemo"), () => handlers.onTryDemo?.(turn), {
           "data-act": "try-demo",
         }),
       localWay &&
-        button(down || code === "rate_limited" || code === "quota_reached" ? "btn-primary btn-small" : "btn-outline btn-small", "monitor",
+        button(code === "rate_limited" || code === "quota_reached" ? "btn-primary btn-small" : "btn-outline btn-small", "monitor",
           t("error.uselocal"), () => handlers.onUseLocal?.(turn), { "data-act": "use-local" }),  // prettier-ignore
-      isLast &&
-        calm &&
-        hosted &&
-        !busyNow() &&
-        (waiting
-          ? button("btn-ghost btn-small", "cross", t("error.notify.cancel"), () => handlers.onStopWait?.(), {
-              "data-act": "stop-wait",
-            })
-          : button("btn-outline btn-small", "moon", t("error.notify"), () => handlers.onWaitModel?.(turn), {
-              "data-act": "notify",
-            })),
+      !down && notifyWay,
       config &&
         button("btn-outline btn-small", "gear", t("error.settings"), () =>
           handlers.onOpenSettings(),

@@ -2033,10 +2033,13 @@ def create_app(
                 pass
             except EndpointError as exc:  # the model endpoint, not the user: say it calmly, with a stable code
                 # an endpoint in error or paused is « down »; one failed connection is not (the status probe, which
-                # tries again, decides): a model that is merely starting is never shown as « Bird fait une pause »
+                # tries again, decides): a model that is merely starting is never shown as « Bird est en maintenance »
                 if mode == "server" and exc.kind in ("waking", "endpoint_down"):
                     ep.note_model_state("waking" if exc.kind == "waking" else "down")
-                emit({"type": "error", "code": exc.kind, "message": ep.explain(exc.kind, reply_lang())})
+                # the hosted model paused: words for the people chatting (maintenance, back soon); one's own server
+                # keeps the administrator's sentence
+                said = "maintenance" if mode == "server" and exc.kind == "endpoint_down" else exc.kind
+                emit({"type": "error", "code": exc.kind, "message": ep.explain(said, reply_lang())})
             except Exception as exc:  # noqa: BLE001 - reported to the user as an error event
                 # a plain sentence for the user; as a technical detail only the kind of error and a reference: the
                 # exception's text (internal paths, an operator's hosts) stays in the server log (audit P3)

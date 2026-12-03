@@ -123,7 +123,9 @@ async function scripted(page, events, ask) {
     if (await page.locator(".notice-error").count()) problems.push(`${c.name}: paused endpoint shown as a red error`);
     const down = await page.locator(".notice-calm").innerText().catch(() => "");
     // honest, no delay promised (lot 1, TURN-01)
-    if (!down.includes(fr ? "Bird fait une pause, nous le relançons" : "Bird is taking a break, we are restarting it") ||
+    // under maintenance, back soon, come back later (the owner's ask, 03/12/2026)
+    if (!down.includes(fr ? "Bird est en maintenance" : "Bird is under maintenance") ||
+        !down.includes(fr ? "Revenez un peu plus tard" : "Come back a little later") ||
         /quelques minutes|few minutes/.test(down))
       problems.push(`${c.name}: paused endpoint text «${down}»`);
     if (/Hugging Face|Inference Endpoints/.test(await page.locator("#conversation").innerText()))
