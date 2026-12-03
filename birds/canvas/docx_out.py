@@ -18,7 +18,7 @@ from birds.harness import office_doc as od
 from birds.harness.office import C
 from birds.harness.office_media import Media, chart_png, chart_spec_ok
 
-from . import dsl, templates
+from . import dsl, templates, tokens
 
 _TEXT_CM = 16.2
 LABELS = {
@@ -275,14 +275,66 @@ def _letter_head(d, doc: dict, lang: str) -> None:
 def build(path, doc: dict, media: list[Media]) -> dict:
     """Write ``doc`` (validated, kind « doc ») to ``path``. Returns what was placed (for the tests)."""
     name = o.pick_theme("", doc.get("theme"))
-    token = o._THEME.set(o.THEMES[name])
+    pal = tokens.of_doc({**doc, "theme": name})[0]  # the document's design tokens on its theme (none: the preset)
+    token = o._THEME.set(tokens.office_c(pal) if pal.custom else o.THEMES[name])
     try:
-        return _build(path, doc, {m.id: m for m in media})
+        return _build(path, doc, {m.id: m for m in media}, pal)
     finally:
         o._THEME.reset(token)
 
 
-def _build(path, doc: dict, media: dict[str, Media]) -> dict:
+def _fonts(d, pal) -> None:
+    """The brand's fonts (tokens) on the styles: headings in the heading font, the rest in the body font."""
+    from docx.oxml.ns import qn
+
+    head, body = tokens.office_font(pal.head_font), tokens.office_font(pal.body_font)
+    if head == o.FONT and body == o.FONT:
+        return
+    for st in d.styles:
+        font = getattr(st, "font", None)
+        if font is None:
+            continue
+        want = head if st.name.startswith(("Heading", "Title")) else body
+        if font.name in (o.FONT, None) and want != o.FONT:
+            font.name = want
+            rpr = st.element.get_or_add_rPr()
+            fonts = rpr.find(qn("w:rFonts"))
+            if fonts is not None:
+                for k in ("w:ascii", "w:hAnsi", "w:cs"):
+                    fonts.set(qn(k), want)
+    defaults = d.styles.element.find(qn("w:docDefaults"))
+    if defaults is not None and body != o.FONT:
+        for f in defaults.iter(qn("w:rFonts")):
+            for k in ("w:ascii", "w:hAnsi", "w:cs"):
+                f.set(qn(k), body)
+
+
+def _cols(section, n: int) -> None:
+    """``n`` text columns on a section (w:cols w:num, 0.5 in apart), as the preview's ``.cv-cols``."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    sect = section._sectPr
+    cols = sect.find(qn("w:cols"))
+    if cols is None:
+        cols = OxmlElement("w:cols")
+        grid = sect.find(qn("w:docGrid"))
+        if grid is not None:
+            grid.addprevious(cols)
+        else:
+            sect.append(cols)
+    cols.set(qn("w:num"), str(n))
+    cols.set(qn("w:space"), "720")
+
+
+def _columns_break(d, n: int) -> None:
+    """A continuous section break: what follows is laid out in ``n`` columns (the section it closes keeps its own)."""
+    from docx.enum.section import WD_SECTION
+
+    _cols(d.add_section(WD_SECTION.CONTINUOUS), n)
+
+
+def _build(path, doc: dict, media: dict[str, Media], pal=None) -> dict:
     from docx import Document
     from docx.shared import Cm, Pt
 
@@ -313,15 +365,26 @@ def _build(path, doc: dict, media: dict[str, Media]) -> dict:
                 od._page_break(d)
             else:
                 d.add_paragraph().paragraph_format.space_after = Pt(6)
+    if pal is not None:
+        _fonts(d, pal)
     stats = {"headings": [], "tables": 0, "figures": 0, "callouts": 0, "notes": 0, "look": lk,
-             "header_picture": pictured}  # fmt: skip
+             "header_picture": pictured, "columns": []}  # fmt: skip
+    in_columns = False
+    two = {b["id"] for b in doc.get("blocks") or [] if b.get("layout") == "columns"} if not lk["letter"] else set()
     for j, x in enumerate(plan):
         k = x["k"]
+        if in_columns and (k == "notes" or (k == "h1" and x.get("id"))):
+            _columns_break(d, 1)  # the two-column section ends with its section (canvas-doc.js .cv-cols)
+            in_columns = False
         if k in ("h1", "h2", "h3"):
             level = int(k[1])
             h = d.add_heading(x["text"], level=level)
             if level <= 2:
                 od._bookmark(h, f"_bird_h{j}", 200 + j)
+            if k == "h1" and x.get("id") in two:
+                _columns_break(d, 2)  # the heading spans the page, the section's content runs in two columns
+                in_columns = True
+                stats["columns"].append(x["id"])
             stats["headings"].append((level, x["text"]))
         elif k == "figure":
             stats["figures"] += _figure(d, x, media, lang)

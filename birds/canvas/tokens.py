@@ -1,0 +1,488 @@
+"""Design tokens: ONE source for the colours and type of a deck, a document or a site, whatever renders it.
+
+Before (89a9d9d) the five themes lived in four hand-kept copies: the office engine's ``THEMES`` (17 keys), the deck
+exporter's ``PALETTES`` (11 keys), the demo illustrations' ``_PALETTES`` (4 RGB tuples) and canvas.css (``.cvt-*``,
+the ``--d-*`` variables). ``PRESETS`` holds those exact values once; ``office.THEMES``, ``deck_pptx.PALETTES`` and
+``images._PALETTES`` are now built from it (byte-identical: tests/test_tokens.py), canvas.css is checked against it.
+
+A document may carry its own tokens (``doc["tokens"]``: the user's brand colours and fonts, set by an edit such as
+« mets les couleurs : violet #6D28D9 et police Poppins »). ``resolve`` turns preset + overrides into one ``Palette``:
+pure and deterministic, every colour derived in OKLCH (soft tints, the dark heading colour of the accent's hue, chart
+series by hue steps) and clamped for legibility (text ≥ 4.5:1, large text and UI ≥ 3:1, WCAG 2.x), each clamp named
+in ``repairs`` (FR and EN) so the version can say « orange #FF5500 assombri à #D94800 pour la lisibilité du texte ».
+The emitters then give every renderer the same values: ``office_c`` (Word, the office engine), ``pptx_palette``,
+``image_palette``, ``css_vars`` (the canvas preview, applied with CSSOM ``setProperty``: the app's CSP forbids inline
+style attributes, not CSSOM) and ``kit_css`` (a site's ``tokens.css``, with its dark-mode block).
+
+The base theme of a document stays ``doc["theme"]`` (the theme menu, the exports, every test); the tokens hold only
+what the person changed on top of it. No tokens: the preset, byte for byte.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+
+BASES = ("corporate", "modern", "warm", "forest", "night")
+_HEX6 = "^#[0-9A-Fa-f]{6}$"
+# the fonts a document may name: bundled (static/fonts, SIL OFL 1.1) so the preview never contacts a third party; the
+# office files name the font and its fallback (Calibri / Georgia) for a computer that lacks it
+FONTS: dict[str, dict[str, str]] = {
+    "Carlito": {"file": "carlito", "licence": "OFL-1.1", "category": "sans", "office": "Calibri",
+                "licence_file": "OFL.txt"},
+    "Georgia": {"file": "", "licence": "system", "category": "serif", "office": "Georgia", "licence_file": ""},
+    "Inter": {"file": "inter", "licence": "OFL-1.1", "category": "sans", "office": "Calibri",
+              "licence_file": "OFL-inter.txt"},
+    "Poppins": {"file": "poppins", "licence": "OFL-1.1", "category": "geometric", "office": "Calibri",
+                "licence_file": "OFL-poppins.txt"},
+    "Source Serif 4": {"file": "sourceserif4", "licence": "OFL-1.1", "category": "serif", "office": "Georgia",
+                       "licence_file": "OFL-sourceserif4.txt"},
+}  # fmt: skip
+SAFE_FONTS = tuple(FONTS)
+DENSITIES = ("airy", "normal", "compact")
+RADII = ("none", "soft", "round")
+_COLOR_KEYS = ("accent", "accent2", "ink", "paper")
+
+TOKENS_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "base": {"enum": list(BASES)},
+        **{k: {"type": "string", "pattern": _HEX6} for k in _COLOR_KEYS},
+        "font_head": {"enum": list(SAFE_FONTS)},
+        "font_body": {"enum": list(SAFE_FONTS)},
+        "density": {"enum": list(DENSITIES)},
+        "radius": {"enum": list(RADII)},
+    },
+    "required": ["base"],
+}
+
+# ------------------------------------------------------------------ the presets: the four former copies, verbatim
+# deck: deck_pptx.PALETTES = canvas.css --d-*; office: office.THEMES; image: images._PALETTES (dark, accent, light,
+# soft); pos / neg: canvas.css --t-pos / --t-neg; head_font: deck_pptx.HEAD_FONT (Carlito is Calibri's metric twin)
+PRESETS: dict[str, dict] = {
+    "corporate": {
+        "deck": {"bg": "FFFFFF", "ink": "121A2E", "head": "0B1B3F", "accent": "1E5BD8", "muted": "586078",
+                 "soft": "E2E9F8", "tint": "F4F6FB", "hair": "D9DEE8", "dark": "0B1B3F", "on-dark": "C9D3EA",
+                 "accent2": "5BD69B"},
+        "office": {"NAVY": "0B1B3F", "BLUE": "1E5BD8", "INK": "121A2E", "MUTED": "586078", "SOFT": "E2E9F8",
+                   "TINT": "F4F6FB", "POS": "5BD69B", "POS_T": "EEFAF3", "ON_DARK": "C9D3EA", "ON_DARK2": "8FA0C8",
+                   "HAIR": "D9DEE8", "SUB": "39435C", "DARK_LINE": "24366B", "BG": "FFFFFF", "ACCENT2": "5BD69B",
+                   "CHART": "1E5BD8,0B1B3F,0F9E7A,C27A2C,7C83F2,586078"},
+        "image": ((11, 27, 63), (30, 91, 216), (127, 164, 238), (226, 233, 248)),
+        "pos": "1A8A5A", "neg": "B23B2A", "head_font": "Carlito",
+    },
+    "modern": {
+        "deck": {"bg": "FFFFFF", "ink": "0F172A", "head": "111827", "accent": "0D9488", "muted": "64748B",
+                 "soft": "CCFBF1", "tint": "F1F5F9", "hair": "E2E8F0", "dark": "111827", "on-dark": "CBD5E1",
+                 "accent2": "6366F1"},
+        "office": {"NAVY": "111827", "BLUE": "0D9488", "INK": "0F172A", "MUTED": "64748B", "SOFT": "CCFBF1",
+                   "TINT": "F1F5F9", "POS": "5EEAD4", "POS_T": "ECFDF5", "ON_DARK": "CBD5E1", "ON_DARK2": "94A3B8",
+                   "HAIR": "E2E8F0", "SUB": "334155", "DARK_LINE": "1F2937", "BG": "FFFFFF", "ACCENT2": "6366F1",
+                   "CHART": "0D9488,6366F1,111827,B3611F,A58418,64748B"},
+        "image": ((17, 24, 39), (13, 148, 136), (99, 102, 241), (204, 251, 241)),
+        "pos": "0F8A6A", "neg": "B23B2A", "head_font": "Carlito",
+    },
+    "warm": {
+        "deck": {"bg": "FFFCF8", "ink": "2B1D16", "head": "3B1F14", "accent": "C2410C", "muted": "7C6A5E",
+                 "soft": "FDE7D7", "tint": "F8EEE4", "hair": "EADFD3", "dark": "3B1F14", "on-dark": "F3E5D8",
+                 "accent2": "E8A26B"},
+        "office": {"NAVY": "3B1F14", "BLUE": "C2410C", "INK": "2B1D16", "MUTED": "7C6A5E", "SOFT": "FDE7D7",
+                   "TINT": "F8EEE4", "POS": "F2B25C", "POS_T": "FEF3E2", "ON_DARK": "F3E5D8", "ON_DARK2": "C9AE98",
+                   "HAIR": "EADFD3", "SUB": "5A4336", "DARK_LINE": "5A3A2A", "BG": "FFFCF8", "ACCENT2": "E8A26B",
+                   "CHART": "C2410C,3B1F14,A58418,9A6B4F,4E8F57,7C6A5E"},
+        "image": ((59, 31, 20), (194, 65, 12), (232, 162, 107), (253, 231, 215)),
+        "pos": "2F7D4F", "neg": "B23B2A", "head_font": "Georgia",
+    },
+    "forest": {
+        "deck": {"bg": "FBFCF8", "ink": "14231B", "head": "12301F", "accent": "2E7D52", "muted": "5C6B61",
+                 "soft": "DDEED6", "tint": "F2F7EF", "hair": "DCE5DA", "dark": "12301F", "on-dark": "D3E6D5",
+                 "accent2": "C9A227"},
+        "office": {"NAVY": "12301F", "BLUE": "2E7D52", "INK": "14231B", "MUTED": "5C6B61", "SOFT": "DDEED6",
+                   "TINT": "F2F7EF", "POS": "8FC484", "POS_T": "EEF7EA", "ON_DARK": "D3E6D5", "ON_DARK2": "93B39C",
+                   "HAIR": "DCE5DA", "SUB": "34473B", "DARK_LINE": "24503A", "BG": "FBFCF8", "ACCENT2": "C9A227",
+                   "CHART": "2E7D52,12301F,5B7BB8,A58418,B3611F,5C6B61"},
+        "image": ((16, 42, 30), (46, 125, 82), (143, 196, 132), (221, 238, 214)),
+        "pos": "1F7A4A", "neg": "B23B2A", "head_font": "Carlito",
+    },
+    "night": {
+        "deck": {"bg": "0F1424", "ink": "E8ECF5", "head": "FFFFFF", "accent": "7FA4FF", "muted": "9AA4BC",
+                 "soft": "232B42", "tint": "161C2E", "hair": "2A3350", "dark": "070A14", "on-dark": "C9D3EA",
+                 "accent2": "A78BFA"},
+        "office": {"NAVY": "0A0E1A", "BLUE": "5B8DEF", "INK": "E8ECF5", "MUTED": "9AA4BC", "SOFT": "232B42",
+                   "TINT": "161C2E", "POS": "5BD69B", "POS_T": "15302A", "ON_DARK": "C9D3EA", "ON_DARK2": "8FA0C8",
+                   "HAIR": "2A3350", "SUB": "C9D3EA", "DARK_LINE": "24366B", "BG": "0F1424", "ACCENT2": "A78BFA",
+                   "CHART": "5B8DEF,A78BFA,5BD69B,F2B25C,7FA4EE,9AA4BC"},
+        "image": ((10, 14, 26), (91, 141, 239), (167, 139, 250), (40, 48, 72)),
+        "pos": "5BD69B", "neg": "FF8A7A", "head_font": "Carlito",
+    },
+}  # fmt: skip
+
+# ------------------------------------------------------------------ colour maths (sRGB <-> OKLCH, WCAG contrast)
+
+
+def hex_rgb(h: str) -> tuple[int, int, int]:
+    h = h.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def rgb_hex(rgb) -> str:
+    return "".join(f"{max(0, min(255, round(c))):02X}" for c in rgb)
+
+
+def _lin(c: float) -> float:
+    c /= 255
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def _gam(c: float) -> float:
+    c = c * 12.92 if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+    return c * 255
+
+
+def luminance(h: str) -> float:
+    r, g, b = (_lin(c) for c in hex_rgb(h))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a: str, b: str) -> float:
+    la, lb = sorted((luminance(a), luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def to_oklch(h: str) -> tuple[float, float, float]:
+    r, g, b = (_lin(c) for c in hex_rgb(h))
+    l_ = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m_ = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s_ = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_
+    A = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+    B = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+    return L, math.hypot(A, B), math.degrees(math.atan2(B, A)) % 360
+
+
+def _oklch_rgb(L: float, C: float, H: float) -> tuple[float, float, float]:
+    A, B = C * math.cos(math.radians(H)), C * math.sin(math.radians(H))
+    l_ = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3
+    m_ = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3
+    s_ = (L - 0.0894841775 * A - 1.2914855480 * B) ** 3
+    r = 4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_
+    g = -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_
+    b = -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_
+    return r, g, b
+
+
+def from_oklch(L: float, C: float, H: float) -> str:
+    """The sRGB colour of (L, C, H), its chroma reduced until it fits the gamut (hue and lightness kept)."""
+    L = max(0.0, min(1.0, L))
+    for _ in range(40):
+        r, g, b = _oklch_rgb(L, C, H)
+        if all(-1e-4 <= c <= 1.0001 for c in (r, g, b)):
+            break
+        C *= 0.9
+    r, g, b = _oklch_rgb(L, C, H)
+    return rgb_hex(_gam(max(0.0, min(1.0, c))) for c in (r, g, b))
+
+
+def mix(a: str, b: str, t: float) -> str:
+    """``a`` moved ``t`` of the way to ``b`` (sRGB, enough for tints and hairlines)."""
+    ra, rb = hex_rgb(a), hex_rgb(b)
+    return rgb_hex(ra[i] + (rb[i] - ra[i]) * t for i in range(3))
+
+
+def clamp(fg: str, bg: str, ratio: float) -> str:
+    """``fg`` with its OKLCH lightness moved (darker on a light background, lighter on a dark one) until it reaches
+    ``ratio`` against ``bg``; hue kept, chroma only as the gamut requires. Unchanged when it already does."""
+    if contrast(fg, bg) >= ratio:
+        return fg
+    L, C, H = to_oklch(fg)
+    step = -0.01 if luminance(bg) > 0.18 else 0.01
+    out = fg
+    for _ in range(100):
+        L += step
+        out = from_oklch(L, C, H)
+        if contrast(out, bg) >= ratio or L <= 0 or L >= 1:
+            break
+    if contrast(out, bg) < ratio:  # the extreme of that direction always passes (black or white)
+        out = "000000" if step < 0 else "FFFFFF"
+    return out
+
+
+def on(color: str) -> str:
+    """Black or white text on ``color``, whichever reads better."""
+    return "FFFFFF" if contrast("FFFFFF", color) >= contrast("111111", color) else "111111"
+
+
+# ------------------------------------------------------------------ the resolved palette
+
+
+@dataclass
+class Palette:
+    base: str
+    deck: dict[str, str]
+    office: dict[str, str]
+    image: tuple
+    pos: str
+    neg: str
+    head_font: str
+    body_font: str = "Carlito"
+    density: str = "normal"
+    radius: str = "soft"
+    on_accent: str = "FFFFFF"
+    custom: bool = False  # anything set on top of the preset
+    tokens: dict = field(default_factory=dict)
+
+
+def clean(raw, base: str | None = None) -> tuple[dict, list[dict]]:
+    """A tokens object made valid against ``TOKENS_SCHEMA``: unknown keys and invalid values dropped, each drop named
+    (never a silent null). ``base``: the document's theme when the tokens name none."""
+    notes: list[dict] = []
+    out: dict = {}
+    raw = raw if isinstance(raw, dict) else {}
+    b = raw.get("base") if raw.get("base") in BASES else base if base in BASES else "corporate"
+    out["base"] = b
+    for k, v in raw.items():
+        if k == "base":
+            continue
+        if k in _COLOR_KEYS and isinstance(v, str) and re.fullmatch(r"#?[0-9A-Fa-f]{6}", v.strip()):
+            out[k] = "#" + v.strip().lstrip("#").upper()
+        elif k in ("font_head", "font_body") and v in FONTS:
+            out[k] = v
+        elif k == "density" and v in DENSITIES:
+            out[k] = v
+        elif k == "radius" and v in RADII:
+            out[k] = v
+        else:
+            notes.append({"fr": f"réglage de style « {str(k)[:20]} » ignoré (valeur non valide)",
+                          "en": f"style setting “{str(k)[:20]}” ignored (invalid value)"})  # fmt: skip
+    return out, notes
+
+
+def resolve(t: dict | None, theme: str | None = None) -> tuple[Palette, list[dict]]:
+    """(palette, repairs) of the preset ``t['base']`` (else ``theme``) with ``t``'s overrides. Pure, deterministic."""
+    tok, repairs = clean(t or {}, theme)
+    base = tok["base"]
+    pre = PRESETS[base]
+    deck, office = dict(pre["deck"]), dict(pre["office"])
+    image = tuple(pre["image"])
+    pal = Palette(base, deck, office, image, pre["pos"], pre["neg"], pre["head_font"], tokens=tok)
+    pal.on_accent = on(deck["accent"])
+    dark_base = luminance(deck["bg"]) < 0.18
+    if "paper" in tok:
+        paper = tok["paper"][1:]
+        deck["bg"] = office["BG"] = paper
+        dark_base = luminance(paper) < 0.18
+        deck["tint"] = office["TINT"] = mix(paper, deck["ink"], 0.04)
+        deck["hair"] = office["HAIR"] = mix(paper, deck["ink"], 0.13)
+    bg = deck["bg"]
+    if "ink" in tok or "paper" in tok:
+        ink = tok.get("ink", "#" + deck["ink"])[1:]
+        fixed = clamp(ink, bg, 7.0 if "ink" not in tok else 4.5)
+        if fixed != ink and "ink" in tok:
+            repairs.append(_said(ink, fixed, "text"))
+        deck["ink"] = office["INK"] = fixed
+        deck["muted"] = office["MUTED"] = clamp(mix(fixed, bg, 0.4), bg, 4.5)
+        office["SUB"] = mix(fixed, bg, 0.2)
+        if dark_base:
+            deck["head"] = clamp(mix(fixed, "FFFFFF", 0.5), bg, 7.0)
+    if "accent" in tok:
+        asked = tok["accent"][1:]
+        acc = clamp(asked, bg, 4.5)  # the accent writes text (kickers, KPI values, links): normal-text contrast
+        if acc != asked:
+            repairs.append(_said(asked, acc, "text"))
+        deck["accent"] = office["BLUE"] = acc
+        L, C, H = to_oklch(acc)
+        soft = from_oklch(0.30 if dark_base else 0.94, min(C, 0.05), H)
+        deck["soft"] = office["SOFT"] = soft
+        if not dark_base:  # the heading colour, the cover and dark bands: a deep shade of the brand's own hue
+            head = clamp(from_oklch(0.27, min(C * 0.55, 0.09), H), bg, 7.0)
+            deck["head"] = deck["dark"] = office["NAVY"] = head
+            deck["on-dark"] = office["ON_DARK"] = clamp(from_oklch(0.88, min(C, 0.04), H), head, 4.5)
+            office["ON_DARK2"] = clamp(from_oklch(0.72, min(C, 0.06), H), head, 3.0)
+            office["DARK_LINE"] = from_oklch(0.36, min(C * 0.6, 0.1), H)
+        office["CHART"] = ",".join(series(acc, bg, tok.get("accent2", "")[1:], deck["muted"]))
+        image = (hex_rgb(deck["dark"] if not dark_base else office["NAVY"]), hex_rgb(acc),
+                 hex_rgb(from_oklch(0.75, min(C, 0.12), H)), hex_rgb(soft))  # fmt: skip
+        pal.on_accent = on(acc)
+    if "accent2" in tok:
+        asked = tok["accent2"][1:]
+        a2 = clamp(asked, bg, 3.0)  # a second colour for marks and bars (UI contrast)
+        if a2 != asked:
+            repairs.append(_said(asked, a2, "ui"))
+        deck["accent2"] = office["ACCENT2"] = office["POS"] = a2
+        office["POS_T"] = mix(bg, a2, 0.1)
+        image = (image[0], image[1], hex_rgb(a2), image[3])
+        if "accent" not in tok:
+            office["CHART"] = ",".join([office["CHART"].split(",")[0], a2, *office["CHART"].split(",")[2:]])
+    if any(k in tok for k in _COLOR_KEYS):  # a brand kit: every colour of it legible, the preset's second one too
+        for key, okey, ratio in (("accent2", "ACCENT2", 3.0), ("muted", "MUTED", 4.5), ("accent", "BLUE", 4.5)):
+            fixed = clamp(deck[key], bg, ratio)
+            if fixed != deck[key]:
+                deck[key] = office[okey] = fixed
+    pal.image = image
+    if tok.get("font_head"):
+        pal.head_font = tok["font_head"]
+    if tok.get("font_body"):
+        pal.body_font = tok["font_body"]
+    pal.density = tok.get("density", "normal")
+    pal.radius = tok.get("radius", "soft")
+    pal.custom = len(tok) > 1
+    return pal, repairs
+
+
+def series(accent: str, bg: str, accent2: str = "", muted: str = "") -> list[str]:
+    """Six chart colours from the accent: the accent, then hue steps of 72° at the same lightness band (each ≥ 3:1
+    on the background, as bars and lines are graphics), the second brand colour second when there is one."""
+    L, C, H = to_oklch(accent)
+    out = [accent]
+    if accent2:
+        out.append(clamp(accent2, bg, 3.0))
+    for k in range(1, 6):
+        if len(out) >= 5:
+            break
+        c = from_oklch(L, max(C, 0.08), (H + 72 * k) % 360)
+        out.append(clamp(c, bg, 3.0))
+    out.append(muted or clamp("808080", bg, 3.0))
+    return out[:6]
+
+
+def _said(asked: str, got: str, use: str) -> dict:
+    darker = luminance(got) < luminance(asked)
+    fr_verb = "assombri" if darker else "éclairci"
+    en_verb = "darkened" if darker else "lightened"
+    fr_use = "la lisibilité du texte" if use == "text" else "rester visible sur le fond"
+    en_use = "text legibility" if use == "text" else "visibility on the background"
+    return {"fr": f"#{asked} {fr_verb} à #{got} pour {fr_use}", "en": f"#{asked} {en_verb} to #{got} for {en_use}"}
+
+
+# ------------------------------------------------------------------ emitters
+
+
+def office_c(p: Palette) -> dict[str, str]:
+    """The office engine's colour table (office.THEMES shape, 17 keys)."""
+    return dict(p.office)
+
+
+def pptx_palette(p: Palette) -> dict[str, str]:
+    """The deck exporter's palette (deck_pptx.PALETTES shape, 11 keys)."""
+    return dict(p.deck)
+
+
+def image_palette(p: Palette) -> tuple:
+    """The demo illustrations' four RGB tuples (images._PALETTES shape)."""
+    return tuple(p.image)
+
+
+def office_font(name: str) -> str:
+    """The font an office file names for ``name``: the font itself (Carlito is written as Calibri, its twin)."""
+    return "Calibri" if name == "Carlito" else name
+
+
+_SPACE = {"airy": "1.25", "normal": "1", "compact": "0.85"}
+_RADIUS = {"none": "0px", "soft": "10px", "round": "18px"}
+
+
+def css_vars(p: Palette) -> dict[str, str]:
+    """The canvas preview's variables (the ``--d-*`` names of canvas.css ``.cvt-*``, plus fonts and spacing when
+    set). For a preset: exactly the values canvas.css carries."""
+    out = {f"--d-{k}": "#" + v.lower() for k, v in p.deck.items()}
+    if p.head_font != PRESETS[p.base]["head_font"]:
+        out["--t-head"] = _stack(p.head_font)
+    if p.body_font != "Carlito":
+        out["--deck-sans"] = _stack(p.body_font)
+    if p.density != "normal":
+        out["--t-space"] = _SPACE[p.density]
+    if p.radius != "soft":
+        out["--t-radius"] = _RADIUS[p.radius]
+    return out
+
+
+def _stack(name: str) -> str:
+    serif = FONTS[name]["category"] == "serif"
+    return f'"{name}", ' + ("Georgia, serif" if serif else "Carlito, Calibri, sans-serif")
+
+
+def fonts_used(p: Palette) -> list[str]:
+    """The bundled fonts the palette names (beyond Carlito), for the lazy ``canvas-fonts.css`` and the zip."""
+    return [f for f in dict.fromkeys((p.head_font, p.body_font)) if FONTS[f]["file"] and f != "Carlito"]
+
+
+def kit_css(p: Palette) -> str:
+    """A site's ``tokens.css``: the kit's variables (codekit/kit.css names) set from the palette, linked after
+    kit.css. A dark-mode block keeps every colour legible on the kit's dark surface."""
+    d = p.deck
+    light_bg = d["bg"] if luminance(d["bg"]) > 0.18 else "FFFFFF"
+    acc_l = clamp(d["accent"], light_bg, 4.5)
+    dark_bg = "0F1424"
+    acc_d = clamp(d["accent"], dark_bg, 4.5)
+    lines = ["/* tokens.css: the brand's colours and fonts (birds/canvas/tokens.py), linked after kit.css */", ":root {",
+             f"  --accent: #{acc_l.lower()};", f"  --accent-ink: #{on(acc_l).lower()};",
+             f"  --accent-soft: #{mix(light_bg, acc_l, 0.12).lower()};"]  # fmt: skip
+    if p.head_font != "Carlito" or p.body_font != "Carlito":
+        lines.append(f"  --font-head: {_stack(p.head_font)};")
+        lines.append(f"  --font: {_stack(p.body_font)};")
+    if p.radius != "soft":
+        lines.append(f"  --radius: {_RADIUS[p.radius]};")
+    lines += ["}", "@media (prefers-color-scheme: dark) {", "  :root {", f"    --accent: #{acc_d.lower()};",
+              f"    --accent-ink: #{on(acc_d).lower()};", f"    --accent-soft: #{mix(dark_bg, acc_d, 0.2).lower()};",
+              "  }", "}", ""]  # fmt: skip
+    return "\n".join(lines)
+
+
+def font_face_css(prefix: str = "fonts/") -> str:
+    """``@font-face`` rules of the bundled fonts (canvas-fonts.css, the exported site's fonts.css)."""
+    out = []
+    for name, f in FONTS.items():
+        if not f["file"] or name == "Carlito":
+            continue
+        for weight, cut in ((400, "regular"), (700, "bold")):
+            out.append(f'@font-face {{\n  font-family: "{name}";\n  font-weight: {weight};\n  font-display: swap;\n'
+                       f'  src: url("{prefix}{f["file"]}-{cut}.woff2") format("woff2");\n}}')  # fmt: skip
+    return "\n".join(out) + "\n"
+
+
+def of_doc(doc: dict | None) -> tuple[Palette, list[dict]]:
+    """The palette of a document: its tokens on its theme (no tokens: the theme's preset)."""
+    doc = doc or {}
+    theme = doc.get("theme") if doc.get("theme") in BASES else "corporate"
+    raw = dict(doc.get("tokens") or {}) if isinstance(doc.get("tokens"), dict) else {}
+    raw["base"] = theme  # the theme menu decides the base; the tokens hold what was changed on top of it
+    return resolve(raw)
+
+
+def merge(doc: dict, style: dict) -> dict:
+    """The document's tokens after a restyle (``style``: the keys to set; '' or None leaves a key as it was)."""
+    cur = dict(doc.get("tokens") or {}) if isinstance(doc.get("tokens"), dict) else {}
+    cur.pop("base", None)
+    for k, v in (style or {}).items():
+        if k == "base" or v in ("", None):
+            continue
+        cur[k] = v
+    tok, _ = clean(cur, doc.get("theme"))
+    tok.pop("base", None)
+    return tok
+
+
+def label(style: dict, names: dict[str, str] | None = None, lang: str = "fr") -> str:
+    """« Couleurs : violet #6D28D9 · police Poppins » / "Colours: violet #6D28D9 · Poppins font"."""
+    en = lang == "en"
+    names = names or {}
+    bits = []
+    for k in ("accent", "accent2", "ink", "paper"):
+        v = style.get(k)
+        if v:
+            n = names.get(v.upper(), "")
+            bits.append(f"{n} {v.upper()}".strip())
+    head = ("Colours: " if en else "Couleurs : ") + " · ".join(bits) if bits else ""
+    more = []
+    f = style.get("font_head") or style.get("font")
+    if f:
+        more.append(f"{f} font" if en else f"police {f}")
+    d = style.get("density")
+    if d and d != "normal":
+        more.append({"airy": ("mise en page aérée", "airy layout"), "compact": ("mise en page compacte",
+                     "compact layout")}[d][1 if en else 0])  # fmt: skip
+    if not head:
+        return (("Style: " if en else "Style : ") + " · ".join(more)) if more else ""
+    return " · ".join([head, *more])
