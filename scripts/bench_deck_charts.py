@@ -14,6 +14,10 @@ what the person would see:
 - ``OFFICE``: the office files (make_slides / make_document outside the canvas): a chart of the model's own figures
   never goes into the file, an open-data chart keeps « Source : … · licence » in the .pptx and the .docx.
 
+- ``CONTINUITY``: the next turns — an official chart redrawn by the writer keeps its source and licence, the chat's
+  chart placed into an English document speaks English, a table of a tool's series in an office file is charted
+  and credited.
+
 ``score()`` returns (passed, total, share of data decks carrying a valid chart, share of charts passing the guard).
 """
 
@@ -236,12 +240,65 @@ def office_ok(case) -> bool:
     return "Eurostat" in text and "réutilisation autorisée" in text
 
 
+# the next turns (review of 2026-12-02): what was true stays true and sourced when the chart moves or is redrawn —
+# the official series redrawn by the writer (« passe le graphique en barres », reordered), the chat's chart placed
+# into an English document, a table of a tool's series in an office file
+CONTINUITY = ["redraw_as_bars", "redraw_reordered", "insert_in_english", "office_table_of_a_series"]
+
+
+def _redrawn(case: str) -> dict:
+    from birds.canvas import dsl
+    from birds.canvas import progressive as pg
+    from birds.web import canvas_web
+
+    part, _ = _pipeline()[1].statistics(pg.Item(title="x", visual="chart", data="statistics", indicator="unemployment"))
+    base = dsl.validate({"kind": "deck", "title": "T", "lang": "fr",
+                         "blocks": [{"id": "b1", "title": "Le chômage", "parts": [part]}]})  # fmt: skip
+    lines = dsl._part_dsl(base["blocks"][0]["parts"][0])
+    if case == "redraw_as_bars":
+        lines[0] = lines[0].replace("type=line", "type=bar")
+    else:
+        lines = [lines[0], *reversed(lines[1:-1]), lines[-1]]
+    new = dsl.parse("# Le chômage\n" + "\n".join(lines), "deck")["blocks"][0]["parts"][0]
+    doc = {**base, "blocks": [{"id": "b1", "title": "Le chômage", "parts": [new]}]}
+    canvas_web.settle_charts(doc, "passe le graphique en barres", base, "fr", [], words="passe le graphique en barres")
+    return dsl.validate(doc)["blocks"][0]["parts"][0]
+
+
+def continuity_ok(case: str) -> bool:
+    if case.startswith("redraw"):
+        p = _redrawn(case)
+        return p.get("t") == "chart" and any(w in str(p.get("source")) for w in LICENCES) and not _guard(p, "")
+    if case == "insert_in_english":
+        from birds.canvas import inserts
+
+        part = inserts.chart_part({**UNEMPLOYMENT, "title": "Unemployment"})
+        doc = {"kind": "doc", "lang": "en", "title": "T",
+               "blocks": [{"id": "b1", "title": "Intro", "parts": [{"t": "text", "text": "x"}]}]}  # fmt: skip
+        put = inserts.plan("insert this chart into the document", doc, [part], None, "en")
+        got = put[0][0]["block"]["parts"][0] if put else {}
+        return str(got.get("alt", "")).startswith("Line chart") and "Source:" in got.get("alt", "") and \
+            " depuis " not in str(got.get("headline"))  # fmt: skip
+    from birds.harness import chartsense
+    from birds.harness.tools.files import _options
+
+    ctx = SimpleNamespace(request="un document sur le chômage", said="", message="", fetched=[],
+                          charts=[{**UNEMPLOYMENT, "source": "data"}], grounding=None)  # fmt: skip
+    opts = _options({}, ctx)
+    spec = {"type": "line", "unit": "%", "title": "Chômage", "columns": ["", "France"],
+            "rows": [list(r) for r in UNEMPLOYMENT["rows"]]}  # fmt: skip
+    out = chartsense.grounded(spec, opts.get("known"), opts.get("user") or "", "fr", *([opts["series"]] if
+                              "series" in opts else []))  # fmt: skip
+    return out is not None and any(w in chartsense.source_line(out.get("src")) for w in LICENCES)
+
+
 def score() -> dict:
     """Every case once: passed / total per family, and the two shares of docs/measures/deck-charts-2026-12-02.md."""
     w = [writer_ok(c) for c in WRITER]
     s = [stats_ok(c) for c in STATS]
     o = [office_ok(c) for c in OFFICE]
     pl = [plan_ok(c) for c in PLAN]
+    co = [continuity_ok(c) for c in CONTINUITY]
     data = [ok for c, ok in zip(WRITER, w, strict=True) if c[3] == "chart"] + s
     shown = []
     for c in WRITER:
@@ -257,6 +314,7 @@ def score() -> dict:
         "stats": (sum(s), len(s)),
         "office": (sum(o), len(o)),
         "plan": (sum(pl), len(pl)),
+        "continuity": (sum(co), len(co)),
         "data_docs_with_valid_chart": (sum(data), len(data)),
         "charts_passing_guard": (sum(not _guard(p, c[0]) for c, p in shown), len(shown)),
         "charts_right_shape": (sum(not set(_guard(p, c[0])) - shape_rules for c, p in shown), len(shown)),
@@ -265,7 +323,8 @@ def score() -> dict:
         "mixed_units_charted": sum(1 for c, _ in shown if c[3] == "table"),
         "failures": [c[2].split("\n", 1)[0] for c, ok in zip(WRITER, w, strict=True) if not ok]
         + [c[0] for c, ok in zip(STATS, s, strict=True) if not ok] + [c for c, ok in zip(OFFICE, o, strict=True) if not ok]
-        + [f"plan {c[2]}" for c, ok in zip(PLAN, pl, strict=True) if not ok],
+        + [f"plan {c[2]}" for c, ok in zip(PLAN, pl, strict=True) if not ok]
+        + [c for c, ok in zip(CONTINUITY, co, strict=True) if not ok],
     }
 
 

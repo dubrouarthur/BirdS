@@ -237,3 +237,92 @@ def test_a_deck_with_a_chart_offers_steps_about_it():
     plain = {**doc, "blocks": [{"id": "b1", "title": "X", "parts": [{"t": "text", "text": "x"}]}]}
     assert all("graphique" not in s["label"] for s in nextsteps.demo("deck", "fr", plain, "x"))
     assert "graphique « Chômage » (courbe, 2 points)" in turn.describe({"doc": doc, "version": 2}, "fr")
+
+
+# ------------------------------------------------------------------ review: provenance and language kept on every path
+
+
+def _official():
+    part, _ = bench._pipeline()[1].statistics(pg.Item(title="x", visual="chart", data="statistics",
+                                                      indicator="unemployment"))  # fmt: skip
+    return part
+
+
+def test_an_official_chart_redrawn_by_the_writer_keeps_its_source_and_licence():
+    from birds.web import canvas_web
+
+    base = dsl.validate({"kind": "deck", "title": "T", "lang": "fr",
+                         "blocks": [{"id": "b1", "title": "Le chômage", "parts": [_official()]}]})  # fmt: skip
+    # « Passe le graphique en barres »: the writer rewrites the block in the DSL, which never carries a source
+    text = "\n".join(dsl._part_dsl(base["blocks"][0]["parts"][0])).replace("type=line", "type=bar")
+    new = dsl.parse("# Le chômage\n" + text, "deck")["blocks"][0]["parts"][0]
+    assert new["type"] == "bar" and not new["source"] and "origin" not in new
+    doc = {**base, "blocks": [{"id": "b1", "title": "Le chômage", "parts": [new]}]}
+    words = "passe le graphique en barres"
+    assert canvas_web.settle_charts(doc, words, base, "fr", [], words=words) == 0
+    p = dsl.validate(doc)["blocks"][0]["parts"][0]
+    assert p["type"] == "bar" and p["origin"] == "statistics" and p["src"]["label"] == "Eurostat"
+    assert "réutilisation autorisée" in p["source"] and p["columns"][1] == "France"
+    assert p["headline"].startswith("France") and not cs.guard(p)
+    # a figure that is not the official series: no Eurostat credit for it
+    other = dsl.parse("# X\n::: chart type=bar unit=\"%\"\n2015: 10,4\n2019: 9\n:::", "deck")["blocks"][0]["parts"][0]
+    doc = {**base, "blocks": [{"id": "b1", "title": "X", "parts": [other]}]}
+    canvas_web.settle_charts(doc, "2019 9", base, "fr", [], words="")
+    assert all(p.get("origin") != "statistics" for b in doc["blocks"] for p in b["parts"])
+
+
+def test_a_chart_of_the_chat_placed_in_an_english_document_speaks_english():
+    from birds.canvas import inserts
+
+    spec = {**{k: v for k, v in bench.UNEMPLOYMENT.items()}, "title": "Unemployment"}
+    part = inserts.chart_part(spec)
+    assert part["alt"].startswith("Courbe")  # the browser sends no language: French until it is placed
+    doc = {"kind": "doc", "lang": "en", "title": "T", "blocks": [{"id": "b1", "title": "Intro",
+                                                                    "parts": [{"t": "text", "text": "x"}]}]}  # fmt: skip
+    ops, _, _ = inserts.plan("insert this chart into the document", doc, [part], None, "en")
+    got = ops[0]["block"]["parts"][0]
+    assert got["headline"] == "France falls by 3.1 pt since 2015"
+    assert got["alt"].startswith("Line chart") and "Source: Eurostat" in got["alt"]
+    assert got["rows"] == part["rows"]  # placed as it is
+    mine = inserts.chart_part({"type": "bar", "title": "Sales", "columns": ["", "Sales"], "source": "request",
+                               "rows": [["Boston", 40], ["Denver", 25]]})  # fmt: skip
+    ops, _, _ = inserts.plan("insert this chart into the document", doc, [mine], None, "en")
+    assert ops[0]["block"]["parts"][0]["source"] == "your figures"
+
+
+def test_office_tables_of_a_tools_series_are_charted_with_its_source():
+    from types import SimpleNamespace
+
+    from birds.harness.tools.files import _options
+
+    ctx = SimpleNamespace(request="un document sur le chômage", said="", message="", fetched=[],
+                          charts=[{**bench.UNEMPLOYMENT, "source": "data"}], grounding=None)  # fmt: skip
+    opts = _options({}, ctx)
+    spec = {"type": "line", "unit": "%", "title": "Chômage", "columns": ["", "France"],
+            "rows": [["2015", 10.4], ["2019", 8.4], ["2024", 7.3]]}  # fmt: skip
+    out = cs.grounded(spec, opts["known"], opts["user"], "fr", opts["series"])
+    assert out is not None and out["src"]["label"] == "Eurostat"  # real figures of the run: drawn, credited
+    assert "réutilisation autorisée" in cs.source_line(out["src"])
+    model = SimpleNamespace(**{**vars(ctx), "charts": [{**spec, "source": "model"}]})
+    assert cs.grounded(spec, _options({}, model)["known"], "", "fr") is None  # the model's own chart is no source
+
+
+def test_germany_is_offered_once_in_both_languages():
+    from birds.harness import nextsteps
+
+    part = {**chart("line", [["2015", 10.4], ["2024", 7.3]], "%", ["", "France"], "Chômage"), "origin": "statistics"}
+    doc = {"kind": "deck", "theme": "corporate", "blocks": [{"id": "b1", "title": "X", "parts": [part]}]}
+    for lang in ("fr", "en"):
+        prompt = nextsteps.DEMO_CHART[lang][2][1]
+        assert nextsteps._step_fits(prompt, "chart!statistics", doc, "a deck on jobs")
+        for words in ("a deck comparing France and Germany", "la France et l'Allemagne"):
+            assert not nextsteps._step_fits(prompt, "chart!statistics", doc, words)
+        both = {**part, "columns": ["", "France", "Allemagne"], "rows": [["2015", 10.4, 4.6], ["2024", 7.3, 3.4]]}
+        doc2 = {**doc, "blocks": [{"id": "b1", "title": "X", "parts": [both]}]}
+        assert not nextsteps._step_fits(prompt, "chart!statistics", doc2, "a deck")
+
+
+def test_the_data_disclosure_is_not_printed():
+    css = (Path(__file__).resolve().parents[1] / "birds/web/static/canvas.css").read_text()
+    block = css[css.index("@media print {") : css.index("@media print {") + 1400]
+    assert ".cv-print .cv-chart-data" in block

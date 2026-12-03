@@ -1950,8 +1950,9 @@ ol.cv-list > li::before {
   .cv-print .cv-ed {
     box-shadow: none !important;
   }
-  .cv-print .cv-img-empty {
-    display: none;
+  .cv-print .cv-img-empty,
+  .cv-print .cv-chart-data {
+    display: none; /* « Voir les données » is a control: on paper the chart, its takeaway and its source */
   }
 }
 

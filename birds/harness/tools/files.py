@@ -441,8 +441,15 @@ def _options(args: dict, ctx=None) -> dict:
     if ctx is not None:
         user = "\n".join([getattr(ctx, "request", "") or "", getattr(ctx, "said", "") or ""])
         fetched = [str(t) for _, t in getattr(ctx, "fetched", None) or []]
-        out["known"] = "\n".join([user, getattr(ctx, "message", "") or "", *fetched])
+        # the series the run's tools returned (get_statistics, quotes, a chart of the person's figures): real figures
+        # too; a chart of the model's own figures is not a source
+        series = [" ".join(" ".join(str(x) for x in r) for r in c.get("rows") or [] if isinstance(r, list))
+                  for c in getattr(ctx, "charts", None) or [] if isinstance(c, dict) and c.get("source") != "model"]
+        sheet = getattr(ctx, "grounding", None)
+        out["known"] = "\n".join([user, getattr(ctx, "message", "") or "", *fetched, *series,
+                                  str(getattr(sheet, "corpus", "") or "")])  # fmt: skip
         out["user"] = user
+        out["series"] = [c for c in getattr(ctx, "charts", None) or [] if isinstance(c, dict) and c.get("data_source")]
     return out
 
 

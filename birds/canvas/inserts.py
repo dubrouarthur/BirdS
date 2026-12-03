@@ -158,7 +158,10 @@ def plan(words: str, doc: dict, charts: list[dict] | None, table: dict | None, l
     if what == "chart":
         if not charts:
             return None
-        part = dict(charts[-1])
+        from birds.harness import chartsense
+
+        # its takeaway, text alternative and source line in the document's language (« Source: your figures »)
+        part = chartsense.localize(dict(charts[-1]), "fr" if fr else "en")
         title = part.get("title") or ("Graphique" if fr else "Chart")
     else:
         if not table:

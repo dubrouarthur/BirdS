@@ -873,7 +873,10 @@ def _step_fits(prompt: str, need: str, doc: dict | None, words: str) -> bool:
         if need == "chart!line":
             return any(c.get("type") == "line" for c in charts)
         if need == "chart!statistics":
-            return any(c.get("origin") == "statistics" for c in charts) and "allemagne" not in _fold(words)
+            # never offered once Germany is asked or drawn (« Allemagne » / « Germany » / « Deutschland »)
+            seen = _fold(" ".join([words, *(str(x) for c in charts for x in c.get("columns") or [])]))
+            return any(c.get("origin") == "statistics" for c in charts) and not re.search(
+                r"allemagne|germany|deutschland", seen)  # fmt: skip
         return bool(charts)
     if need.startswith("theme!"):
         return doc.get("theme") != need[6:]

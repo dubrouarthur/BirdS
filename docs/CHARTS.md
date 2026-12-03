@@ -34,7 +34,9 @@ licence**, une **alternative texte** et le **même rendu** dans l'aperçu, le .p
 - Fichiers Office (make_slides / make_document hors canevas) : un graphique du chat aux chiffres du modèle
   (`source == "model"`, « non vérifié » dans le chat) **n'entre jamais dans le fichier** (`files.file_media`) ; une
   série lue dans les puces ou un tableau Markdown n'est tracée que si chaque valeur est un chiffre du run (demande,
-  fichiers, pages et outils : `options["known"]`), sinon elle reste du texte.
+  fichiers, pages, séries renvoyées par les outils du run — get_statistics, cours — et fiche de sujet :
+  `options["known"]`), sinon elle reste du texte ; quand toutes ses valeurs sont celles d'une série d'un outil, elle
+  porte la source et la licence de cette série (`chartsense.grounded`, `options["series"]`).
 - Ligne de source : « Source : Eurostat (une_rt_a) · réutilisation autorisée avec mention de la source »,
   « Source : Banque mondiale (…) · CC BY 4.0 », « Source : Insee (…) · Licence Ouverte 2.0 », « Source : vos
   chiffres », « Source : ventes.xlsx ». Les mots de provenance internes (request, model…) ne sont jamais imprimés. Même ligne sous la diapositive du canevas, sur la
@@ -91,10 +93,15 @@ montrée contient un graphique, les suites proposées parlent d'abord de lui (`n
 `turn.describe` nomme le graphique, son type et son nombre de points pour les puces du modèle) : « Commente le
 graphique », « Passe le graphique en barres » (une courbe), « Compare avec l'Allemagne » (une série officielle).
 Un graphique repris tel quel de la version précédente garde sa provenance, sa source et l'ordre choisi par la
-personne (`chartsense.settle_doc` ne le retouche pas).
+personne (`chartsense.settle_doc` ne le retouche pas). Un graphique **redessiné** à partir des mêmes chiffres
+(« passe le graphique en barres », autre ordre, moins de points) garde la provenance, la source, la licence et le
+nom des séries du graphique de la version précédente dont il reprend chaque point (`chartsense._provenance`) : le
+DSL du rédacteur ne transporte jamais de source, le harnais la rend. Un seul chiffre nouveau, et rien n'est repris.
+Un graphique du chat inséré dans un document anglais y est réécrit en anglais (phrase à retenir, alternative texte,
+« Source: your figures » : `chartsense.localize`). « Voir les données » ne s'imprime pas (PDF, impression).
 
 ### Mesures
 
 - Banc hors ligne `scripts/bench_deck_charts.py` (familles `deck_chart_sense`, `deck_chart_stats`,
-  `deck_chart_office` de `scripts/trigger_bench.py`).
+  `deck_chart_office`, `deck_chart_plan`, `deck_chart_continuity` de `scripts/trigger_bench.py`).
 - Avant / après : [measures/deck-charts-2026-12-02.md](measures/deck-charts-2026-12-02.md).

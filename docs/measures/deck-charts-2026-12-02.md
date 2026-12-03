@@ -89,3 +89,30 @@ des tests e2e, ignorée nommément par le nouveau spec.
 Le point de terminaison du modèle peut être en pause : aucune sonde en ligne n'a été lancée. Les mesures ci-dessus
 rejouent des sorties de rédacteur et de planificateur fixes à travers le code réel ; la mesure en ligne de bout en
 bout reste `scripts/progressive_eval.py` (graphiques tirés de vraies données par deck).
+
+## Relecture indépendante (02/12/2026, après 5cb80be)
+
+Défauts trouvés et corrigés, chacun avec un test (`tests/test_deck_charts.py`) et un cas de la nouvelle famille
+`deck_chart_continuity` du banc :
+
+- **Source et licence perdues au tour suivant** : « Passe le graphique en barres » (suite proposée par le chantier)
+  sur une série Eurostat faisait réécrire le bloc dans le DSL, qui ne porte aucune source : le graphique redessiné
+  sortait sans source, sans licence, avec la série renommée « % » (« La valeur recule… »). Le harnais rend
+  maintenant la provenance d'un graphique dont chaque point est un point d'un graphique sourcé de la version
+  précédente (`chartsense._provenance`) ; un seul chiffre nouveau et rien n'est repris.
+- **Parité FR/EN** : un graphique du chat inséré dans un document anglais gardait « Courbe… », « recule de… »,
+  « Source : vos chiffres » (`inserts.chart_part` calcule en français, le navigateur n'envoie pas la langue) :
+  réécrit dans la langue du document à l'insertion (`chartsense.localize`). La suite « Compare with Germany » était
+  reproposée en anglais même quand l'Allemagne était déjà demandée ou tracée (seul « allemagne » était regardé).
+- **Fichiers Office** : les chiffres d'une série renvoyée par un outil du run (get_statistics, cours) n'étaient pas
+  dans `options["known"]` (seuls web_search / read_page / read_file l'étaient) : un tableau de vrais chiffres officiels
+  n'était plus tracé. Ils y sont, et le graphique porte la source et la licence de la série.
+- **Impression / PDF** : « Voir les données » s'imprimait sous chaque graphique : masqué à l'impression.
+
+| Mesure (`deck_chart_continuity`, hors ligne) | 5cb80be | Après relecture |
+| --- | --- | --- |
+| Série officielle redessinée en barres : source + licence | 0 / 1 | **1 / 1** |
+| Série officielle remise dans un autre ordre : source + licence | 0 / 1 | **1 / 1** |
+| Graphique du chat inséré dans un document anglais, en anglais | 0 / 1 | **1 / 1** |
+| Tableau d'une série d'outil dans un fichier Office : tracé et sourcé | 0 / 1 | **1 / 1** |
+| `scripts/trigger_bench.py` | 12493 / 12493 | **12497 / 12497**, aucune famille en recul |

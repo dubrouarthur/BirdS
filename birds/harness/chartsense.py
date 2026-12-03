@@ -372,7 +372,8 @@ def finish(part: dict, lang: str = "fr", request: str = "", explicit: bool = Fal
     return out, notes
 
 
-def grounded(spec: dict, known: str | None, user: str = "", lang: str = "fr") -> dict | None:
+def grounded(spec: dict, known: str | None, user: str = "", lang: str = "fr",
+             series: list[dict] | None = None) -> dict | None:  # fmt: skip
     """A chart the office engine read from the model's bullets or tables (office_plan.series_of,
     office_doc.table_series): drawn only when every value is a figure of ``known`` (the person's words, their files,
     the pages and tools of the run), made sensible, credited « vos chiffres » when they are all the person's. None:
@@ -390,11 +391,55 @@ def grounded(spec: dict, known: str | None, user: str = "", lang: str = "fr") ->
     if known is not None and figures.user_chart(out, user):
         out["src"] = {"label": "user"}
         out["alt"] = describe(out, lang)[:1200]
+    elif known is not None:
+        # every figure from one series a tool of the run returned (get_statistics…): its source and licence
+        for c in series or []:
+            have = {round(float(v), 9) for r in c.get("rows") or [] for v in list(r)[1:] if _num(v) is not None}
+            src = src_of(c)
+            if src and src.get("label") not in ("user", "file") and all(round(v, 9) in have for v in vals):
+                out["src"] = src
+                out["alt"] = describe(out, lang)[:1200]
+                break
     return out
 
 
 def _sig(p: dict) -> str:
     return repr((p.get("type"), p.get("unit"), p.get("rows")))
+
+
+def _points(p: dict) -> set[tuple[str, int, float]]:
+    """The (label, series, value) points of a chart, whatever its type or order."""
+    return {(str(r[0]), j, round(float(v), 9)) for r in p.get("rows") or [] if r
+            for j, v in enumerate(list(r)[1:]) if _num(v) is not None}  # fmt: skip
+
+
+def _provenance(p: dict, base: list[dict]) -> dict | None:
+    """The chart of the version before whose figures this one redraws (« passe le graphique en barres », reordered,
+    fewer points): every point of ``p`` is a point of that chart, in the same unit. Its provenance (where the
+    figures come from, their source and licence) goes on with them; None when a figure is new."""
+    mine = _points(p)
+    if not mine:
+        return None
+    for old in base:
+        if (old.get("origin") or old.get("src")) and (old.get("unit") or "") == (p.get("unit") or "") \
+                and mine <= _points(old):  # fmt: skip
+            return old
+    return None
+
+
+def localize(part: dict, lang: str = "fr") -> dict:
+    """The takeaway, the text alternative and the source line of a chart written again in ``lang`` (a chart of the
+    chat placed into an English document says « Source: your figures », never « vos chiffres »)."""
+    out = dict(part)
+    lines = headlines(out, lang)
+    if lines:
+        out["headline"] = lines[0]
+    else:
+        out.pop("headline", None)
+    if out.get("src"):
+        out["source"] = source_line(out["src"], lang).split(":", 1)[-1].strip()[:200]
+    out["alt"] = describe(out, lang)[:1200]
+    return out
 
 
 def settle_doc(doc: dict, request: str = "", lang: str = "fr", repairs: list[str] | None = None,
@@ -417,6 +462,15 @@ def settle_doc(doc: dict, request: str = "", lang: str = "fr", repairs: list[str
                     if old.get(key) and not p.get(key):
                         p[key] = old[key]
                 continue
+            if not p.get("origin") and (was := _provenance(p, list(before.values()))) is not None:
+                # the same figures redrawn (another type, another order): their source and licence stay with them
+                for key in ("origin", "src", "source"):
+                    if was.get(key) and not p.get(key):
+                        p[key] = was[key]
+                cols, wcols = list(p.get("columns") or []), list(was.get("columns") or [])
+                if len(cols) == len(wcols) and all(str(c) in ("", str(p.get("unit") or ""), "Valeur", "Value", f"S{j}")
+                                                   for j, c in enumerate(cols)):  # fmt: skip
+                    p["columns"] = wcols  # the series' names the rewrite dropped (« France », not « % »)
             name = p.get("title") or b.get("title") or ""
             out, notes = finish(p, lang, request)
             if out is None:
@@ -433,5 +487,5 @@ def settle_doc(doc: dict, request: str = "", lang: str = "fr", repairs: list[str
     return changed
 
 
-__all__ = ["MAX_SERIES", "MAX_SLICES", "as_table", "describe", "finish", "fmt", "guard", "headlines", "look", "sense",
-           "settle_doc", "source_line", "src_of"]
+__all__ = ["MAX_SERIES", "MAX_SLICES", "as_table", "describe", "finish", "fmt", "guard", "headlines", "localize", "look",
+           "sense", "settle_doc", "source_line", "src_of"]

@@ -1694,6 +1694,7 @@ if __name__ == "__main__":
         ("deck_chart_stats", bench_deck_charts.STATS, [], bench_deck_charts.stats_ok),
         ("deck_chart_office", bench_deck_charts.OFFICE, [], bench_deck_charts.office_ok),
         ("deck_chart_plan", bench_deck_charts.PLAN, [], bench_deck_charts.plan_ok),
+        ("deck_chart_continuity", bench_deck_charts.CONTINUITY, [], bench_deck_charts.continuity_ok),
         ("cards", CARD_YES, CARD_NO, card_kind),
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
         ("data_analysis", DATA_YES, DATA_NO, data_planned),

@@ -63,7 +63,8 @@ def _grounded(spec: dict | None, options: dict, lang: str) -> dict | None:
         return None
     from birds.harness import chartsense
 
-    return chartsense.grounded(spec, options.get("known"), options.get("user") or "", lang)
+    return chartsense.grounded(spec, options.get("known"), options.get("user") or "", lang,
+                               options.get("series"))  # fmt: skip
 
 
 def _picture(doc, m: Media, width_cm: float, data: bytes | None = None):

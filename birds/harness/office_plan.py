@@ -134,7 +134,8 @@ def _grounded(spec: dict | None, options: dict, lang: str) -> dict | None:
         return None
     from birds.harness import chartsense
 
-    out = chartsense.grounded(spec, options.get("known"), options.get("user") or "", lang)
+    out = chartsense.grounded(spec, options.get("known"), options.get("user") or "", lang,
+                               options.get("series"))  # fmt: skip
     if out is not None and spec.get("takeaway"):
         out["takeaway"] = spec["takeaway"]  # the bullets left beside the chart (office_deck panel)
     return out
