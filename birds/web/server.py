@@ -160,9 +160,12 @@ class Attachment(BaseModel):
     # brought by THIS message (the app re-sends every attachment of the conversation each turn): a table of an
     # earlier message is computed on only when the turn asks for it (birds/harness/analysis/hooks.brought)
     fresh: bool | None = None
+    # the workbook module's patch log for this file (birds/harness/workbook/ops.py): kept by the browser with the
+    # file, replayed by the server each turn, never stored. Each patch is validated again before it is replayed.
+    patches: list[dict] | None = Field(default=None, max_length=200)
 
 
-BINARY_ATTACHMENTS = (".pdf", ".docx", ".xlsx", ".pptx")
+BINARY_ATTACHMENTS = (".pdf", ".docx", ".xlsx", ".xlsm", ".pptx")
 
 
 _Short = Annotated[str, Field(max_length=300)]
@@ -1355,6 +1358,11 @@ def create_app(
 
     _data_routes(app, guard_request, check_access, ApiError)
 
+    # ---- the workbook module (birds/web/workbook_api.py): open, read, patch and export the user's own workbook
+    from .workbook_api import register as _workbook_routes
+
+    _workbook_routes(app, guard_request, check_access, ApiError)
+
     @app.get("/api/img")
     def web_image(request: Request):
         """A web image Bird credited in an answer, fetched by the server and re-encoded, so the browser never
@@ -1525,7 +1533,7 @@ def create_app(
             )
         for a in binaries:
             if not a.name.lower().endswith(BINARY_ATTACHMENTS):
-                raise ApiError(415, "attachment_type", "only PDF, DOCX, XLSX and PPTX files are sent as binary")
+                raise ApiError(415, "attachment_type", "only PDF, DOCX, XLSX, XLSM and PPTX files are sent as binary")
             if not re.fullmatch(r"[A-Za-z0-9+/=]*", a.content):
                 raise ApiError(422, "attachment_invalid", "an attached file is not valid base64")
         if sum(len(a.content) for a in binaries) + sum(len(i.url) for i in body.images) > s.max_binary_chars:
@@ -1558,6 +1566,7 @@ def create_app(
                 "encoding": a.encoding,
                 **({"ocr": a.ocr} if a.ocr and a.encoding == "base64" else {}),
                 **({"fresh": a.fresh} if a.fresh is not None else {}),
+                **({"patches": a.patches} if a.patches else {}),
             }
             for a in body.attachments
         ]

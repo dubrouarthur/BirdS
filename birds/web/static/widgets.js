@@ -2543,6 +2543,7 @@ const RENDER = {
   ...MODULES, // research, graph, timeline, matrix, calc, checklist (modules.js)
   ...REPORT_MODULES, // the deep research report card and its full-screen view (research.js)
   datacard: renderDataCard, // data analysis hook (datakit.js)
+  workbook: renderWorkbookLazy, // the user's workbook (workbook.js, loaded on first need)
   ...OPENDATA_RENDER, // open data (opendata.js)
   ...FINANCE_RENDER, // markets (finance.js)
   ...PLOT_RENDER, // the scientific graph (plot.js)
@@ -2556,6 +2557,20 @@ const RENDER = {
 useBriefIcons(wxIcon); // the morning brief draws the weather card's own glyphs
 useMapFrame(mapFrame); // open data: the commune card's map is the same frame as the others
 useRouteMap(mapFrame); // road routes: the same frame, with the route's line drawn over it
+
+/** The workbook card (« Classeur »): workbook.js and its stylesheet load on first need; a quiet frame holds the
+ * place meanwhile (never the first screen's weight). */
+function renderWorkbookLazy(w, turn) {
+  const slot = h("article", { class: "card widget wb-card is-wbloading", "data-card": w.id, "aria-busy": "true" },
+    h("p", { class: "card-name", text: w.name || "" })); // prettier-ignore
+  import("./workbook.js")
+    .then((m) => slot.replaceWith(m.renderWorkbookCard(w, turn)))
+    .catch((err) => {
+      console.error("workbook card", err);
+      slot.removeAttribute("aria-busy");
+    });
+  return slot;
+}
 
 export function renderWidgets(turn, widgets = turn.answer?.widgets || []) {
   const list = (widgets || []).filter((w) => w && RENDER[w.type]);
@@ -2613,6 +2628,8 @@ export function widgetsText(turn, markdown = false) {
       out.push(moduleText(w, turn, markdown));
     } else if (w.type === "datacard") {
       out.push(dataCardText(w)); // data analysis hook (datakit.js)
+    } else if (w.type === "workbook") {
+      out.push([w.name, ...(w.patch?.lines || []), w.audit?.line || ""].filter(Boolean).join("\n")); // workbook.js
     } else if (w.type === "event") {
       out.push(
         `${w.title} — ${String(w.start).slice(0, 16).replace("T", " ")}${w.all_day ? "" : `–${String(w.end).slice(11, 16)}`}${w.location ? ` — ${w.location}` : ""}`,

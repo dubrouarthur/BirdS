@@ -1,0 +1,119 @@
+// The workbook module's pure code (birds/web/static/workbook-core.js): references up to XFD, the virtual window,
+// Ctrl+arrow edges, the patch log (append once, undo, restore), the diff view, TSV, the status line, FR/EN parity.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import * as K from "../../birds/web/static/workbook-core.js";
+
+test("columns and references up to XFD1048576", () => {
+  assert.equal(K.colLetter(1), "A");
+  assert.equal(K.colLetter(26), "Z");
+  assert.equal(K.colLetter(27), "AA");
+  assert.equal(K.colLetter(16384), "XFD");
+  assert.equal(K.colLetter(16385), "");
+  assert.equal(K.colIndex("XFD"), 16384);
+  assert.equal(K.colIndex("$AB"), 28);
+  assert.equal(K.colIndex("XFE"), 0);
+  assert.deepEqual(K.parseRef("$B$12"), { r: 12, c: 2 });
+  assert.deepEqual(K.parseRef("XFD1048576"), { r: 1048576, c: 16384 });
+  assert.equal(K.parseRef("A1048577"), null);
+  assert.equal(K.rangeName("Ventes", { r0: 15, c0: 5, r1: 4, c1: 5 }), "Ventes!E4:E15");
+  assert.equal(K.rangeName("Mes ventes", { r0: 1, c0: 1, r1: 1, c1: 1 }), "'Mes ventes'!A1");
+  assert.equal(K.rangeName("A1", { r0: 2, c0: 2, r1: 2, c1: 2 }), "'A1'!B2");
+});
+
+test("the virtual window renders a few dozen rows of 50 000", () => {
+  const v = K.virtualRows(28 * 40000, 840, 28, 50000, 10);
+  assert.equal(v.first, 39991);
+  assert.ok(v.last - v.first < 60 && v.last <= 50000);
+  assert.equal(v.offset, (v.first - 1) * 28);
+  const end = K.virtualRows(28 * 60000, 840, 28, 50000);
+  assert.equal(end.last, 50000);
+  const widths = [96, 96, 200, 96, 96, 96, 96, 96];
+  const c = K.virtualCols(300, 300, widths, 1);
+  assert.ok(c.first <= 3 && c.last >= 4 && c.last <= 6);
+  assert.deepEqual(K.lefts([10, 20, 30]), [0, 0, 10, 30, 60]);
+  const loaded = new Set([1, 2, 3]);
+  assert.deepEqual(K.missingWindow((r) => loaded.has(r), 1, 30, 50000, 200), { r0: 1, r1: 400 });
+  assert.equal(K.missingWindow(() => true, 1, 30, 50000), null);
+  assert.equal(K.widthPx(10), 94);
+  assert.equal(K.widthPx(undefined), 96);
+});
+
+test("keyboard moves: arrows, Home/End, Ctrl+Home, pages, Tab; Ctrl+arrow stops at the data's edge", () => {
+  const dims = { rows: 100, cols: 8, page: 20 };
+  assert.deepEqual(K.moveCell({ r: 1, c: 1 }, "ArrowUp", dims), { r: 1, c: 1 });
+  assert.deepEqual(K.moveCell({ r: 5, c: 2 }, "PageDown", dims), { r: 25, c: 2 });
+  assert.deepEqual(K.moveCell({ r: 5, c: 2 }, "End", dims), { r: 5, c: 8 });
+  assert.deepEqual(K.moveCell({ r: 50, c: 5 }, "Home", { ...dims, ctrl: true }), { r: 1, c: 1 });
+  assert.deepEqual(K.moveCell({ r: 3, c: 8 }, "Tab", dims), { r: 3, c: 8 });
+  assert.deepEqual(K.moveCell({ r: 3, c: 3 }, "ShiftTab", dims), { r: 3, c: 2 });
+  const filled = (r, c) => c === 1 && r >= 3 && r <= 15;
+  assert.deepEqual(K.dataEdge(filled, { r: 3, c: 1 }, 1, 0, 100, 8), { r: 15, c: 1 });
+  assert.deepEqual(K.dataEdge(filled, { r: 1, c: 1 }, 1, 0, 100, 8), { r: 3, c: 1 });
+  assert.deepEqual(K.dataEdge(filled, { r: 15, c: 1 }, 1, 0, 100, 8), { r: 100, c: 1 });
+});
+
+test("the patch log: appended once and in order, undone from its end, cut to restore a version", () => {
+  const att = { name: "classeur.xlsx" };
+  assert.ok(K.appendPatch(att, { id: "p1", ops: [] }, 2));
+  assert.equal(K.appendPatch(att, { id: "p1", ops: [] }, 2), false); // the same card drawn again
+  assert.equal(K.appendPatch(att, { id: "old", ops: [] }, 2), false); // an older card
+  assert.ok(K.appendPatch(att, { id: "p2", ops: [] }, 3));
+  assert.ok(K.appendPatch(att, { id: "p3", ops: [] }));
+  assert.equal(K.logOf(att).length, 3);
+  assert.equal(K.undoPatch(att, "p1"), null); // not the last one
+  assert.equal(K.undoPatch(att).id, "p3");
+  assert.equal(K.restoreVersion(att, 2), 1);
+  assert.deepEqual(K.logOf(att).map((p) => p.id), ["p1"]);
+  assert.equal(K.restoreVersion(att, 1), 0);
+  assert.deepEqual(K.logOf(att), []);
+});
+
+test("cell edits become patch ops, never a formula injection in a value", () => {
+  assert.deepEqual(K.editOp("Ventes", 9, 6, "=D9*E9"), { op: "set_formula", range: "Ventes!F9", formula: "=D9*E9", fill: "none" });
+  assert.deepEqual(K.editOp("Ventes", 9, 6, ""), { op: "clear", range: "Ventes!F9" });
+  assert.deepEqual(K.editOp("Ventes", 9, 6, "12,5"), { op: "set_values", range: "Ventes!F9", values: [["12,5"]] });
+  assert.equal(K.editOp("Ventes", 1, 1, "=").op, "set_values"); // a lone « = » is text (the server refuses it)
+});
+
+test("diff view, TSV copy, numbers read back, status line", () => {
+  const diff = { cells: Array.from({ length: 20 }, (_, i) => ({ ref: `F${i + 4}` })), total: 52 };
+  const v = K.diffView(diff, 12);
+  assert.equal(v.rows.length, 12);
+  assert.equal(v.more, 40);
+  assert.equal(K.toTsv([["a", "b\tc"], ["1", 'x"y']]), 'a\t"b\tc"\n1\tx"y');
+  assert.equal(K.toTsv([["say \"hi\"\n"]]), '"say ""hi""\n"');
+  assert.equal(K.cellNumber("1 204,50 €", "fr"), 1204.5);
+  assert.equal(K.cellNumber("1,204.50 €", "en"), 1204.5);
+  assert.equal(K.cellNumber("#DIV/0!", "fr"), null);
+  assert.equal(K.cellNumber("25,6%", "fr"), 25.6);
+  assert.equal(K.fmtNumber(4812.3, "fr"), "4 812,3");
+  assert.equal(K.fmtNumber(4812.3, "en"), "4,812.3");
+  assert.equal(K.fmtNumber(-1234567.891, "en"), "-1,234,567.89");
+  assert.deepEqual(K.selectionStats([1, 2, "x", null, 3]), { count: 4, sum: 6, mean: 2 });
+  assert.deepEqual(K.selectionStats(["a", ""]), { count: 1, sum: null, mean: null });
+});
+
+test("stats line and preservation notice, FR and EN", () => {
+  assert.equal(K.statsLine({ sheets: 2, tables: 1, formulas: 36 }, "fr"), "2 feuilles · 1 tableau Excel · 36 formules");
+  assert.equal(K.statsLine({ sheets: 1, tables: 0, formulas: 1 }, "en"), "1 sheet · 1 formula");
+  assert.deepEqual(K.preservationLines({ lost: {} }, "fr"), []);
+  const fr = K.preservationLines({ lost: { shapes: 2, slicers: 1 }, macros: true, signed: true }, "fr");
+  assert.match(fr[0], /Non conservé à l'enregistrement : 2 forme\(s\), 1 segment\(s\)/);
+  assert.match(fr[1], /macros \(VBA\) sont conservées.*signature numérique sera retirée/);
+  const en = K.preservationLines({ lost: { sparklines: 1 }, pivots: 1 }, "en");
+  assert.match(en[0], /Not kept when saving: 1 sparkline group\(s\)/);
+  assert.match(en[1], /Pivot tables are kept/);
+});
+
+test("every French string has its English twin", () => {
+  const keys = (o, p = "") =>
+    Object.entries(o).flatMap(([k, v]) => (v && typeof v === "object" ? keys(v, `${p}${k}.`) : [`${p}${k}`]));
+  assert.deepEqual(keys(K.WORDS.fr).sort(), keys(K.WORDS.en).sort());
+  for (const k of keys(K.WORDS.fr)) {
+    const get = (o) => k.split(".").reduce((a, b) => a[b], o);
+    const vars = (s) => (String(s).match(/\{\w+\}/g) || []).sort().join();
+    assert.equal(vars(get(K.WORDS.fr)), vars(get(K.WORDS.en)), k);
+  }
+});

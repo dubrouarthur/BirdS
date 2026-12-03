@@ -34,7 +34,7 @@ import { localPending as localWantedShown } from "./local-data.js";
 import { betaCard, betaClosed } from "./beta.js"; // Bird local in closed beta: « Demander l'accès »
 import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: only when linked to Bird local
 import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
-import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
+import { STARTERS, WELCOME } from "./quick-actions.js"; // the one catalogue of quick actions
 import { legalLinks } from "./account-data.js"; // the privacy policy and terms of use of the « À propos » site
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
 import { forgetPersonal, memoryPanel, perso, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
@@ -1649,7 +1649,7 @@ export function openWelcome({ focusLang } = {}) {
       h(
         "ul",
         { class: "w-caps", "aria-labelledby": "welcome-try" },
-        STARTERS.map((a) =>
+        WELCOME.map((a) =>
           h(
             "li",
             null,

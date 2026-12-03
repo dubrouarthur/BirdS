@@ -214,6 +214,28 @@ def _do(st, plan: dict, findings: list[dict], words: str, lang: str, meta: dict)
         card["intent"] = intent
         card["patch"] = {"id": _pid(stored), "title": stored["title"], "lines": lines, "applied": True,
                          "ops": stored, "diff": _slim_diff(res["diff"]), "unchecked": res["unchecked"][:20]}  # fmt: skip
+        # a summary written to a new sheet: the card shows it as a grid (its cells are all new, a diff would only
+        # list them one by one), with its provenance; the diff keeps the cells of the sheets that already existed
+        created = {f["sheet"] for f in res["facts"] if f.get("kind") == "write_query" and f.get("created")}
+        if created:
+            d = card["patch"]["diff"]
+            kept = [c for c in d["cells"] if c["sheet"] not in created]
+            d.update({"cells": kept, "total": d["total"] - (len(d["cells"]) - len(kept))})
+        for op in patch["ops"]:
+            if op["op"] == "write_query":
+                from birds.harness.workbook.query import QueryError, chart_of, run_query
+
+                try:
+                    qres = run_query(st, op["query"], lang)
+                except QueryError:
+                    break
+                card["query"] = {**{k: qres[k] for k in ("title", "columns", "source", "n_in", "n_out", "n_used", "kind",
+                                                         "unit", "notes", "fmts")},
+                                 "rows": qres["rows"][:MAX_CARD_ROWS], "cite": qres["cite"][:MAX_CARD_ROWS],
+                                 "chart": chart_of(qres, lang, name), "query": op["query"], "added": True}  # fmt: skip
+                for row in qres["rows"][:MAX_CARD_ROWS]:
+                    allowed += [float(x) for x in row if isinstance(x, int | float) and not isinstance(x, bool)]
+                break
         card["next"] = S.next_steps(st, res["facts"], left, lang, asked=words)
         allowed += _nums(" ".join(lines)) + _diff_numbers(res["diff"])
         return _prep(st, card, "edit", lang, {"lines": "\n".join(f"- {x}" for x in lines),

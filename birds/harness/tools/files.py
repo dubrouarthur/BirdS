@@ -218,7 +218,7 @@ def _pptx(p: Path, cap: int | None = None) -> str:
     return _capped(lines(), cap or TEXT_CAP)
 
 
-READERS = {".pdf": _pdf, ".docx": _docx, ".xlsx": _xlsx, ".pptx": _pptx}
+READERS = {".pdf": _pdf, ".docx": _docx, ".xlsx": _xlsx, ".xlsm": _xlsx, ".pptx": _pptx}  # .xlsm: macros never run
 
 # Page windows (Bird Documents API, docs/API.md): ``pages="3-5,9"`` keeps those PDF pages, pptx slides or xlsx sheets
 # (by their order) and ends with a marker saying what was read and where to go on, so a long document is read in
@@ -346,7 +346,7 @@ def read_file(args: dict, ctx) -> str:
             raise ToolError(f"could not read this {suffix} file ({type(e).__name__})") from e
         # a page window, asked by the caller of the API for this file (Config.read_pages) or in the arguments
         spec = args.get("pages") or (getattr(ctx.config, "read_pages", None) or {}).get(p.name)
-        if spec and suffix in (".pdf", ".pptx", ".xlsx"):
+        if spec and suffix in (".pdf", ".pptx", ".xlsx", ".xlsm"):
             try:
                 text = window(text, str(spec))
             except ValueError as e:

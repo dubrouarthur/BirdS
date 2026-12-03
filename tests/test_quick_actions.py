@@ -75,7 +75,10 @@ def module_of(events: list[dict]) -> str:
 
 
 EXPECTED = {"site": "site", "deck": "deck", "doc": "doc", "cr": "doc", "chart": "chart", "map": "map",
-            "weather": "weather", "mail": "mail", "search": "entity", "code": "code", "brief": "brief"}  # fmt: skip
+            "weather": "weather", "mail": "mail", "search": "entity", "code": "code", "brief": "brief",
+            # « Tableur »: its request waits while the file picker opens; sent without a file, an ordinary answer
+            # (with the file, the workbook module's audit: tests/test_workbook_api.py)
+            "sheet": "plain"}  # fmt: skip
 
 
 @pytest.mark.parametrize(("lang", "key", "text"), templates())

@@ -25,6 +25,7 @@ const WORDS = {
     asked: "Votre question", outliers: "{n} valeur(s) extrême(s)", source: "Source : {name} — analyse calculée par Bird, sans modèle",
     edit: "Modifier le graphique", version: "Version {n}", tableOf: "Tableau complet ({n} lignes)",
     sourceAsked: "Source : {name} — analyse recalculée par Bird sur le fichier",
+    openWb: "Ouvrir comme classeur",
   },
   en: {
     rows: "rows", cols: "columns", complete: "complete", read: "Read by Bird", suggestions: "One-click analyses",
@@ -40,6 +41,7 @@ const WORDS = {
     asked: "Your question", outliers: "{n} outlier(s)", source: "Source: {name} — analysis computed by Bird, no model",
     edit: "Edit the chart", version: "Version {n}", tableOf: "Full table ({n} rows)",
     sourceAsked: "Source: {name} — analysis recomputed by Bird on the file",
+    openWb: "Open as workbook",
   },
 }; // prettier-ignore
 const L = (lang) => WORDS[lang === "en" ? "en" : "fr"];
@@ -643,7 +645,12 @@ export function renderDataCard(card) {
         h("strong", { text: `${fmtValue(card.rows, "", lang)} ${w.rows} × ${card.cols} ${w.cols}` }),
         complete !== null && h("span", { class: `dk-complete${complete < 95 ? " is-low" : ""}`, text: `${fmtValue(complete, "%", lang)} ${w.complete}` }),
         notes.length ? h("span", { class: "dk-notes", text: notes.join(" · ") }) : null)),
-    h("span", { class: "tag c2-tag-ok", text: w.read })); // prettier-ignore
+    h("span", { class: "tag c2-tag-ok", text: w.read }),
+    // « Ouvrir comme classeur »: the same file in the workbook module's grid (workbook.js, loaded on first need)
+    card.origin === "attachment" && /\.(xlsx|xlsm|csv|tsv)$/i.test(card.name || "")
+      ? h("button", { type: "button", class: "btn btn-quiet dk-open-wb", onclick: () =>
+          import("./workbook.js").then((m) => m.openViewer(card.name, { lang })) },
+        icon("make_sheet"), h("span", { text: w.openWb })) : null); // prettier-ignore
 
   const chips = h("ul", { class: "dk-cols", "aria-label": w.cols },
     card.columns.map((c) => h("li", null, h("button", { type: "button", class: `dk-col is-${c.type}`, title: columnTitle(c, lang),

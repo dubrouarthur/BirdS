@@ -1,0 +1,934 @@
+// The workbook module's views (« Classeur », birds/harness/workbook), loaded on first need (widgets.js, datakit.js
+// import it when a workbook card or « Ouvrir comme classeur » appears; never a static import of the first screen).
+//
+// The card (in the chat): built from the harness's results only — the version and its change summary, the diff of
+// the cells (formulas highlighted, old values struck through), « Annuler », the audit's points with « Tout
+// corriger », a query's grid with its provenance, a formula explained, the preservation notice, 2-3 next steps.
+// The viewer (full screen): the user's own workbook as a virtualised grid (role="grid", 50 000 rows in under 2 000
+// nodes), sheet tabs, a formula bar in French or English names, the selection's sum / mean / count, cell editing
+// as patches (the formula gate refuses an error), undo, versions, download. Every change is a patch: the browser
+// keeps the file and its patch log (with the attachment, this device only); the server replays it and keeps nothing.
+import { activeMode, announce, h, icon, state, toast } from "./core.js";
+import { composerInsert, renderChart2 } from "./charts2.js";
+import * as K from "./workbook-core.js";
+
+const { L, fill } = K;
+const ROW_H = 28;
+const ROW_H_PHONE = 36;
+const HEAD_W = 46; // the row numbers' column
+const DIFF_MAX = 12;
+const QUERY_ROWS = 50;
+
+let cssReady = null;
+function ensureCss() {
+  if (cssReady || typeof document === "undefined") return cssReady;
+  const href = new URL("./workbook.css", import.meta.url).href;
+  if (document.querySelector(`link[href="${href}"]`)) return (cssReady = Promise.resolve());
+  cssReady = new Promise((done) => {
+    const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
+    link.onload = link.onerror = () => done();
+    document.head.append(link);
+  });
+  return cssReady;
+}
+
+const langOf = (card) => (card?.lang === "en" ? "en" : state.prefs?.lang === "en" ? "en" : "fr");
+const record = (name) => (state.conv?.attachments || []).find((a) => a.name === name) || null;
+const usable = (att) => att && att.content && !att.lost;
+const save = () => document.dispatchEvent(new CustomEvent("bird:saveconv"));
+const ask = (text) => document.dispatchEvent(new CustomEvent("bird:ask", { detail: text }));
+
+function headers() {
+  const out = { "Content-Type": "application/json" };
+  if (activeMode() !== "demo" && state.prefs?.access) out["X-Bird-Access"] = state.prefs.access;
+  return out;
+}
+
+function body(att, lang, extra = {}) {
+  return {
+    name: att.name,
+    content: att.content,
+    encoding: att.encoding || "text",
+    lang,
+    patches: K.logOf(att),
+    ...extra,
+  };
+}
+
+async function call(path, att, lang, extra) {
+  const res = await fetch(`/api/workbook/${path}`, {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify(body(att, lang, extra)),
+  });
+  if (!res.ok) {
+    let msg = String(res.status);
+    try {
+      msg = (await res.json())?.error?.message || msg;
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(msg);
+  }
+  return res;
+}
+
+async function download(att, lang, fmt = "xlsx", sheet = null) {
+  const w = L(lang);
+  try {
+    const res = await call("export", att, lang, { fmt, ...(sheet ? { sheet } : {}) });
+    const blob = await res.blob();
+    const name = decodeURIComponent(res.headers.get("X-Bird-Name") || `classeur.${fmt}`);
+    const url = URL.createObjectURL(blob);
+    const a = h("a", { href: url, download: name, hidden: true });
+    (document.querySelector("dialog.wb-viewer[open]") || document.body).append(a); // never inert under the modal grid
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    let report = {};
+    try {
+      report = JSON.parse(atob(res.headers.get("X-Bird-Report") || "") || "{}");
+    } catch {
+      report = {};
+    }
+    const lost = K.preservationLines({ lost: report.lost }, lang);
+    toast(fill(w.download_ok, { name }) + (lost.length ? ` — ${lost[0]}` : ""), lost.length ? "info" : "ok");
+  } catch (err) {
+    toast(String(err.message || err), "error");
+  }
+}
+
+// ------------------------------------------------------------------ the card
+
+function chip(text, cls = "") {
+  return h("span", { class: `wb-chip ${cls}`.trim(), text });
+}
+
+function downloadMenu(att, lang, sheet) {
+  const w = L(lang);
+  const menu = h("details", { class: "wb-dl" },
+    h("summary", { class: "btn btn-quiet wb-btn", "aria-label": w.download }, icon("download"), h("span", { text: w.download })),
+    h("div", { class: "wb-dl-menu", role: "menu" },
+      h("button", { type: "button", role: "menuitem", class: "wb-dl-item", text: w.xlsx,
+        onclick: () => { menu.open = false; download(att, lang, "xlsx"); } }),
+      h("button", { type: "button", role: "menuitem", class: "wb-dl-item", text: w.csv,
+        onclick: () => { menu.open = false; download(att, lang, "csv", sheet); } }))); // prettier-ignore
+  return menu;
+}
+
+function header(card, lang, att) {
+  const w = L(lang);
+  const can = usable(att);
+  return h("div", { class: "wb-head" },
+    h("span", { class: "wb-badge", "aria-hidden": "true" }, icon("make_sheet")),
+    h("div", { class: "wb-title" },
+      h("p", { class: "card-name wb-name", text: card.name }),
+      h("p", { class: "card-meta wb-meta", text: K.statsLine(card.stats, lang) })),
+    card.version > 1 ? chip(fill(w.version, { n: card.version }), "wb-ver") : null,
+    h("div", { class: "wb-actions" },
+      can ? h("button", { type: "button", class: "btn btn-quiet wb-btn", onclick: () => openViewer(card.name, { lang }) },
+        icon("expand"), h("span", { text: w.open })) : null,
+      can ? downloadMenu(att, lang, card.sheets?.[0]?.name) : null)); // prettier-ignore
+}
+
+function formulaText(f) {
+  return h("code", { class: "wb-f", text: f });
+}
+
+function diffTable(diff, lang) {
+  const w = L(lang);
+  const phone = typeof matchMedia === "function" && matchMedia("(max-width: 640px)").matches;
+  const view = K.diffView(diff, phone ? 5 : DIFF_MAX);
+  if (!view.rows.length) return h("p", { class: "wb-muted", text: w.noChange });
+  const side = (s, old) => {
+    const kids = [];
+    if (s.f) kids.push(formulaText(s.f));
+    if (s.t !== undefined && s.t !== "") kids.push(h(old ? "s" : "span", { class: "wb-val", text: s.t }));
+    else if (!s.f) kids.push(h("span", { class: "wb-muted", text: "—" }));
+    return h("span", { class: `wb-side${old ? " is-wbold" : ""}` }, kids);
+  };
+  const rows = view.rows.map((r) =>
+    h("li", { class: `wb-diff-row is-${r.kind}${r.error ? " is-error" : ""}` },
+      h("span", { class: "wb-ref", text: r.ref }),
+      side(r.before, true),
+      h("span", { class: "wb-arrow", "aria-label": w.after, text: "→" }),
+      side(r.after, false),
+      r.kind === "value" && r.before.k === "s" && ["n", "d"].includes(r.after.k)
+        ? chip(`${w.kind[r.before.k] || r.before.k} → ${w.kind[r.after.k] || r.after.k}`, "wb-kind") : null)); // prettier-ignore
+  return h("div", { class: "wb-diff" },
+    h("ul", { class: "wb-diff-list", "aria-label": w.changed }, rows),
+    view.more ? h("p", { class: "wb-muted wb-more", text: fill(w.more, { n: view.more }) }) : null); // prettier-ignore
+}
+
+function lines(list) {
+  return h("ul", { class: "wb-lines" }, (list || []).map((x) => h("li", null, icon("check"), h("span", { text: x }))));
+}
+
+function nextChips(card, lang) {
+  const w = L(lang);
+  const items = (card.next || []).slice(0, 3);
+  if (!items.length) return null;
+  return h("div", { class: "wb-next", role: "group", "aria-label": w.next },
+    items.map((n) => h("button", { type: "button", class: "wb-next-chip", text: n.label, onclick: () => ask(n.ask || n.label) }))); // prettier-ignore
+}
+
+function editSection(card, lang, att, live, root) {
+  const w = L(lang);
+  const p = card.patch;
+  const sec = h("section", { class: "wb-sec" });
+  const showApplied = (data) => {
+    const undo = h("button", { type: "button", class: "btn btn-quiet wb-btn", onclick: () => doUndo() }, icon("back"), h("span", { text: w.undo }));
+    const show = h("button", { type: "button", class: "btn btn-quiet wb-btn",
+      onclick: () => openViewer(card.name, { lang, at: firstChanged(data.diff), changed: data.diff?.changed }) }, icon("eye"), h("span", { text: w.showIn })); // prettier-ignore
+    sec.replaceChildren(...[
+      h("h4", { class: "wb-h" }, h("span", { text: fill(w.versionLong, { n: data.version }) })),
+      lines(data.lines),
+      data.diff?.cells?.length || !data.query ? diffTable(data.diff, lang) : null,
+      data.unchecked?.length ? h("p", { class: "wb-note" }, icon("info"), h("span", { text: w.unchecked })) : null,
+      usable(att) ? h("div", { class: "wb-row" }, undo, show) : null,
+    ].filter(Boolean));
+    const doUndo = () => {
+      if (!att || !K.undoPatch(att, data.patchId)) return;
+      save();
+      const msg = fill(w.undone, { n: data.version, m: data.version - 1 });
+      sec.replaceChildren(
+        h("h4", { class: "wb-h" }, h("span", { text: fill(w.versionLong, { n: data.version }) }), chip(w.undo, "wb-off")),
+        h("p", { class: "wb-muted", text: msg }),
+        h("div", { class: "wb-row" }, h("button", { type: "button", class: "btn btn-quiet wb-btn",
+          onclick: () => { if (K.appendPatch(att, data.stored, data.version)) { save(); showApplied(data); announce(fill(w.saved, { n: data.version, title: data.lines[0] || "" })); } } },
+          icon("retry"), h("span", { text: w.redo })))); // prettier-ignore
+      root.querySelector(".wb-ver")?.classList.add("is-wboff");
+      live.textContent = msg;
+    };
+  };
+  if (p.applied) {
+    showApplied({ version: card.version, lines: p.lines, diff: p.diff, unchecked: p.unchecked, patchId: p.id, query: !!card.query,
+      stored: { ...p.ops, id: p.id } }); // prettier-ignore
+  } else if (p.confirm) {
+    const apply = h("button", { type: "button", class: "btn btn-primary wb-btn", text: w.apply });
+    const cancel = h("button", { type: "button", class: "btn btn-quiet wb-btn", text: w.cancel });
+    apply.addEventListener("click", async () => {
+      if (!usable(att)) return toast(w.fileGone, "info");
+      apply.disabled = cancel.disabled = true;
+      try {
+        const res = await (await call("apply", att, lang, { patch: p.ops, confirmed: true })).json();
+        if (!res.ok) throw new Error(res.error || "");
+        K.appendPatch(att, res.patch, res.version);
+        save();
+        showApplied({ version: res.version, lines: res.lines, diff: res.diff, unchecked: res.unchecked,
+          patchId: res.patch.id, stored: res.patch }); // prettier-ignore
+        root.querySelector(".wb-head .wb-ver")?.remove();
+        root.querySelector(".wb-head .wb-title")?.after(chip(fill(w.version, { n: res.version }), "wb-ver"));
+        const nx = nextChips({ next: res.next }, lang);
+        if (nx) root.querySelector(".wb-next")?.replaceWith(nx);
+        else root.querySelector(".wb-next")?.remove();
+        live.textContent = fill(w.saved, { n: res.version, title: res.lines[0] || "" });
+      } catch (err) {
+        apply.disabled = cancel.disabled = false;
+        toast(fill(w.refused, { why: err.message }), "error");
+      }
+    });
+    cancel.addEventListener("click", () => {
+      sec.replaceChildren(h("p", { class: "wb-muted", text: w.cancel }));
+    });
+    sec.append(
+      h("h4", { class: "wb-h", text: w.confirmQ }),
+      lines(p.lines),
+      h("div", { class: "wb-row" }, apply, cancel),
+    );
+  }
+  return sec;
+}
+
+function firstChanged(diff) {
+  const c = diff?.cells?.[0];
+  return c ? { sheet: c.sheet, ref: c.ref } : null;
+}
+
+function auditSection(card, lang, full) {
+  const w = L(lang);
+  const a = card.audit || {};
+  if (!a.line) return null;
+  const fix = a.fixable
+    ? h("button", { type: "button", class: "btn btn-quiet wb-btn wb-fixall", onclick: () => ask(w.fixAllAsk) }, icon("check"), h("span", { text: w.fixAll }))
+    : null; // prettier-ignore
+  if (!full)
+    return h("p", { class: "wb-audit" }, icon("alert"), h("span", { text: a.line }), fix);
+  const items = (a.items || []).slice(0, 8);
+  return h("section", { class: "wb-sec" },
+    h("h4", { class: "wb-h", text: w.auditTitle }),
+    h("p", { class: "wb-audit-line", text: a.line }),
+    h("ul", { class: "wb-findings" }, items.map((f) =>
+      h("li", { class: `wb-finding is-${f.code.toLowerCase()}` }, chip(f.id, "wb-fid"), h("span", { text: f.text })))),
+    (a.items || []).length > 8 ? h("p", { class: "wb-muted", text: fill(w.more, { n: a.items.length - 8 }) }) : null,
+    fix ? h("div", { class: "wb-row" }, fix) : null); // prettier-ignore
+}
+
+function explainSection(card, lang) {
+  const w = L(lang);
+  const ex = card.explain;
+  if (!ex) return null;
+  return h("section", { class: "wb-sec" }, (ex.cells || []).map((c) =>
+    h("div", { class: "wb-explain" },
+      h("h4", { class: "wb-h", text: fill(w.explain, { ref: c.ref }) }),
+      c.formula ? h("p", { class: "wb-fline" }, formulaText(c.formula)) : null,
+      h("p", { class: `wb-value${c.error ? " is-error" : ""}` }, h("span", { class: "wb-muted", text: `${w.value} : ` }), h("strong", { text: c.text })),
+      c.unchecked ? h("p", { class: "wb-note" }, icon("info"), h("span", { text: w.unchecked })) : null,
+      c.precedents?.length ? h("div", { class: "wb-prec" },
+        h("p", { class: "wb-muted", text: w.precedents }),
+        h("ul", { class: "wb-prec-list" }, c.precedents.slice(0, 12).map((p) =>
+          h("li", null, h("span", { class: "wb-ref", text: p.ref }), h("span", { text: p.text }))))) : null))); // prettier-ignore
+}
+
+function queryGrid(q, lang, limit) {
+  const cols = q.columns || [];
+  const rows = (q.rows || []).slice(0, limit);
+  const num = (v) => typeof v === "number";
+  const fmt = (v) => (num(v) ? K.fmtNumber(v, lang) : v == null ? "" : String(v));
+  return h("div", { class: "wb-qwrap", tabindex: "0", role: "region", "aria-label": q.title },
+    h("table", { class: "wb-qtable" },
+      h("thead", null, h("tr", null, cols.map((c) => h("th", { scope: "col", text: c })))),
+      h("tbody", null, rows.map((r, i) => h("tr", { title: q.cite?.[i] || "" },
+        r.map((v) => h("td", { class: num(v) ? "is-wbnum" : "", text: fmt(v) }))))))); // prettier-ignore
+}
+
+function querySection(card, lang, att, live) {
+  const w = L(lang);
+  const q = card.query;
+  if (!q) return null;
+  const wrap = h("div", { class: "wb-qgrid" }, queryGrid(q, lang, QUERY_ROWS));
+  const more = (q.rows || []).length > QUERY_ROWS
+    ? h("button", { type: "button", class: "btn btn-quiet wb-btn", text: fill(w.moreRows, { n: K.fmtNumber(q.n_out, lang, 0) }),
+      onclick: (e) => { wrap.replaceChildren(queryGrid(q, lang, 5000)); e.currentTarget.remove(); } })
+    : null; // prettier-ignore
+  let chart = null;
+  if (q.chart) {
+    try {
+      chart = renderChart2(q.chart, { lang });
+    } catch {
+      chart = null;
+    }
+  }
+  const add = usable(att) && !q.added
+    ? h("button", { type: "button", class: "btn btn-quiet wb-btn", onclick: async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        try {
+          const sheetName = lang === "en" ? "Summary" : "Synthèse";
+          const res = await (await call("apply", att, lang, { patch: { ops: [{ op: "write_query", query: q.query, to: `${sheetName}!A1`, as: "formulas" }] } })).json();
+          if (!res.ok) throw new Error(res.error || "");
+          K.appendPatch(att, res.patch, res.version);
+          save();
+          const msg = fill(w.added, { n: res.version });
+          btn.replaceWith(h("p", { class: "wb-ok" }, icon("check"), h("span", { text: `${msg} — ${res.lines[0] || ""}` })));
+          live.textContent = msg;
+        } catch (err) {
+          btn.disabled = false;
+          toast(fill(w.refused, { why: err.message }), "error");
+        }
+      } }, icon("plus"), h("span", { text: w.addToWb }))
+    : null; // prettier-ignore
+  return h("section", { class: "wb-sec" },
+    h("h4", { class: "wb-h", text: q.title }),
+    chart ? h("div", { class: "wb-chart" }, chart) : null,
+    wrap, more,
+    h("p", { class: "wb-cite" }, icon("shield"), h("span", { text: fill(w.cite, { range: q.source, n: K.fmtNumber(q.n_used ?? q.n_in, lang, 0), name: card.name }) })),
+    add ? h("div", { class: "wb-row" }, add) : null); // prettier-ignore
+}
+
+/** The workbook card (widgets.js « workbook »). */
+export function renderWorkbookCard(card, turn) {
+  ensureCss();
+  const lang = langOf(card);
+  const w = L(lang);
+  const att = record(card.name);
+  if (card.patch?.applied && card.patch.ops && att && K.appendPatch(att, { ...card.patch.ops, id: card.patch.id }, card.version))
+    save(); // the version this turn made joins the file's log (the next turn, the grid and the download see it)
+  const live = h("p", { class: "wb-live", "aria-live": "polite" });
+  const root = h("article", { class: "card widget wb-card", "data-card": card.id, lang });
+  const parts = [header(card, lang, att)];
+  if (card.error) parts.push(h("p", { class: "wb-error" }, icon("alert"), h("span", { text: fill(w.refused, { why: card.error }) })));
+  if (card.patch) parts.push(editSection(card, lang, att, live, root));
+  if (card.intent === "audit") parts.push(auditSection(card, lang, true));
+  if (card.explain) parts.push(explainSection(card, lang));
+  if (card.query) parts.push(querySection(card, lang, att, live));
+  if (card.intent !== "audit" && card.audit?.line && !card.patch?.confirm) parts.push(auditSection(card, lang, false));
+  const keep = K.preservationLines(card.preservation, lang);
+  if (keep.length) parts.push(h("div", { class: "wb-keep" }, keep.map((x) => h("p", null, icon("info"), h("span", { text: x })))));
+  parts.push(nextChips(card, lang));
+  parts.push(h("p", { class: "wb-foot" }, icon("shield"), h("span", { text: w.privacy })));
+  parts.push(live);
+  root.append(...parts.filter(Boolean));
+  void turn;
+  return root;
+}
+
+/** Plain text of the card (copy of the turn). */
+export function workbookText(card) {
+  const lang = langOf(card);
+  const out = [`${card.name} — ${K.statsLine(card.stats, lang)}`];
+  for (const x of card.patch?.lines || []) out.push(`- ${x}`);
+  if (card.audit?.line) out.push(card.audit.line);
+  return out.join("\n");
+}
+
+// ------------------------------------------------------------------ the viewer (full screen)
+
+let viewer = null;
+
+/** Open the user's workbook full screen. `at`: {sheet, ref} to select. */
+export async function openViewer(name, { lang = langOf({}), at = null, changed = null } = {}) {
+  await ensureCss();
+  const w = L(lang);
+  const att = record(name);
+  if (!usable(att)) return toast(w.fileGone, "info");
+  viewer?.close();
+  viewer = new Viewer(att, lang, at);
+  viewer.changedFrom = changed;
+  return viewer.open();
+}
+
+class Viewer {
+  constructor(att, lang, at) {
+    this.att = att;
+    this.lang = lang;
+    this.w = L(lang);
+    this.at = at;
+    this.rows = new Map(); // r -> Map(c -> cell)
+    this.sel = { r0: 1, c0: 1, r1: 1, c1: 1 };
+    this.cur = { r: 1, c: 1 };
+    this.english = false;
+    this.fetching = null;
+    this.phone = typeof matchMedia === "function" && matchMedia("(max-width: 640px)").matches;
+    this.rowH = this.phone ? ROW_H_PHONE : ROW_H;
+  }
+
+  async open() {
+    const w = this.w;
+    this.dialog = h("dialog", { class: "wb-viewer", "aria-label": this.att.name, lang: this.lang });
+    this.dialog.addEventListener("close", () => {
+      this.dialog.remove();
+      if (viewer === this) viewer = null;
+    });
+    this.dialog.append(h("p", { class: "wb-loading", text: w.loading }));
+    document.body.append(this.dialog);
+    this.dialog.showModal();
+    try {
+      const data = await (await call("open", this.att, this.lang, { r0: 1, r1: 160 })).json();
+      this.load(data);
+      this.marks();
+      this.build();
+      if (this.at?.sheet && this.at.sheet !== this.sheet.name) await this.switchSheet(this.at.sheet);
+      const ref = this.at?.ref && K.parseRef(this.at.ref);
+      this.select(ref || this.firstData(), false);
+      this.grid.focus({ preventScroll: true });
+    } catch (err) {
+      this.dialog.replaceChildren(h("p", { class: "wb-error" }, icon("alert"), h("span", { text: String(err.message || err) })),
+        h("button", { type: "button", class: "btn btn-quiet", text: w.close, onclick: () => this.close() })); // prettier-ignore
+    }
+  }
+
+  close() {
+    this.dialog?.close();
+  }
+
+  marks() {
+    const list = this.changedFrom || [];
+    this.changed = new Set(list.filter((x) => x[0] === this.sheet?.name).map((x) => `${x[1]}:${x[2]}`));
+  }
+
+  load(data) {
+    this.data = data;
+    this.sheets = data.sheets;
+    this.version = data.version;
+    this.versions = data.versions || [];
+    this.sheet = this.sheets.find((s) => s.name === (data.window?.sheet || data.active)) || this.sheets[0];
+    this.rows.clear();
+    this.take(data.window);
+  }
+
+  take(win) {
+    if (!win || win.sheet !== this.sheet?.name) return;
+    for (let r = win.r0; r <= win.r1; r++) if (!this.rows.has(r)) this.rows.set(r, new Map());
+    for (const row of win.rows || []) {
+      const m = new Map();
+      for (const cell of row.cells) m.set(cell[0], cell);
+      this.rows.set(row.r, m);
+    }
+  }
+
+  cell(r, c) {
+    return this.rows.get(r)?.get(c) || null;
+  }
+
+  firstData() {
+    const fr = this.sheet.freeze;
+    return { r: fr && fr.r ? fr.r + 1 : 1, c: 1 };
+  }
+
+  widths() {
+    const out = [];
+    for (let c = 1; c <= this.sheet.cols; c++) out.push(K.widthPx(this.sheet.widths?.[K.colLetter(c)]));
+    return out;
+  }
+
+  // -- layout
+  build() {
+    const w = this.w;
+    const versionSel = h("select", { class: "wb-vsel", "aria-label": w.versions, onchange: (e) => this.restore(Number(e.target.value)) },
+      this.versions.map((v) => h("option", { value: String(v.n), selected: v.n === this.version, text: `v${v.n} — ${v.title}` }))); // prettier-ignore
+    this.undoBtn = h("button", { type: "button", class: "btn btn-quiet wb-btn", disabled: this.version <= 1, onclick: () => this.undo() },
+      icon("back"), h("span", { text: w.undo })); // prettier-ignore
+    const top = h("header", { class: "wb-vtop" },
+      h("span", { class: "wb-badge", "aria-hidden": "true" }, icon("make_sheet")),
+      h("h2", { class: "wb-vtitle", text: this.att.name }),
+      chip(fill(w.version, { n: this.version }), "wb-ver"),
+      h("div", { class: "wb-vtools" }, versionSel, this.undoBtn,
+        h("button", { type: "button", class: "btn btn-quiet wb-btn", onclick: () => this.askBird() }, icon("spark"), h("span", { text: w.askBird })),
+        downloadMenu(this.att, this.lang, this.sheet.name)),
+      h("button", { type: "button", class: "btn btn-quiet btn-icon wb-close", "aria-label": w.close, title: w.close, onclick: () => this.close() },
+        icon("cross"))); // prettier-ignore
+    this.nameBox = h("output", { class: "wb-namebox", "aria-label": w.nameBox });
+    this.fbar = h("input", { class: "wb-fbar", type: "text", "aria-label": w.formulaBar, spellcheck: "false", autocomplete: "off",
+      onkeydown: (e) => this.fbarKey(e) }); // prettier-ignore
+    const names = h("label", { class: "wb-en" },
+      h("input", { type: "checkbox", "aria-label": w.englishNames, onchange: (e) => this.setEnglish(e.target.checked) }), h("span", { text: w.englishNames })); // prettier-ignore
+    const fbar = h("div", { class: "wb-formula" }, this.nameBox, h("span", { class: "wb-fx", "aria-hidden": "true", text: "fx" }), this.fbar, names);
+    this.grid = h("div", { class: "wb-grid", role: "grid", tabindex: "0", "aria-multiselectable": "true",
+      onkeydown: (e) => this.key(e), onscroll: () => this.paint() }); // prettier-ignore
+    this.canvas = h("div", { class: "wb-canvas", role: "presentation" });
+    this.colHead = h("div", { class: "wb-colhead", role: "row", "aria-rowindex": "1" });
+    this.grid.append(this.colHead, this.canvas);
+    this.grid.addEventListener("pointerdown", (e) => this.pointer(e));
+    this.grid.addEventListener("dblclick", (e) => this.pointer(e, true));
+    this.tabs = h("div", { class: "wb-tabs", role: "tablist", "aria-label": w.sheetsTabs, onkeydown: (e) => this.tabKey(e) });
+    this.tabSel = h("select", { class: "wb-tabsel", "aria-label": w.sheetsTabs, onchange: (e) => this.switchSheet(e.target.value) });
+    this.status = h("p", { class: "wb-status", "aria-live": "polite" });
+    this.live = h("p", { class: "wb-live", "aria-live": "polite" });
+    const foot = h("footer", { class: "wb-vfoot" }, this.tabs, this.tabSel, this.status);
+    this.dialog.replaceChildren(top, fbar, this.grid, foot, this.live);
+    this.dialog.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && document.activeElement !== this.fbar) {
+        e.preventDefault();
+        this.undo();
+      }
+    });
+    this.layout();
+  }
+
+  layout() {
+    const s = this.sheet;
+    this.ws = this.widths();
+    this.left = K.lefts(this.ws);
+    const width = HEAD_W + this.left[this.ws.length + 1];
+    this.grid.setAttribute("aria-rowcount", String(s.rows + 1));
+    this.grid.setAttribute("aria-colcount", String(s.cols + 1));
+    this.grid.setAttribute("aria-label", fill(this.w.grid, { sheet: s.name }));
+    this.canvas.style.height = `${s.rows * this.rowH}px`;
+    this.canvas.style.width = `${width}px`;
+    this.colHead.style.width = `${width}px`;
+    this.tabs.replaceChildren(...this.sheets.map((sh) =>
+      h("button", { type: "button", role: "tab", class: "wb-tab", "aria-selected": String(sh.name === s.name),
+        tabindex: sh.name === s.name ? "0" : "-1", text: sh.name, onclick: () => this.switchSheet(sh.name) }))); // prettier-ignore
+    this.tabSel.replaceChildren(...this.sheets.map((sh) => h("option", { value: sh.name, selected: sh.name === s.name, text: sh.name })));
+    this.grid.scrollTop = 0;
+    this.grid.scrollLeft = 0;
+    this.paint();
+  }
+
+  // -- painting (virtual rows and columns)
+  paint() {
+    const s = this.sheet;
+    if (!s) return;
+    const headH = this.rowH;
+    const vr = K.virtualRows(Math.max(0, this.grid.scrollTop), this.grid.clientHeight - headH, this.rowH, s.rows, 10);
+    const vc = K.virtualCols(this.grid.scrollLeft, this.grid.clientWidth - HEAD_W, this.ws, 2);
+    const freezeR = s.freeze?.r || 0;
+    const headers = s.headers || {};
+    // column heads: letter, header name, type glyph
+    const heads = [h("div", { class: "wb-corner", role: "columnheader", "aria-colindex": "1" })];
+    for (let c = vc.first; c <= vc.last; c++) {
+      const L_ = K.colLetter(c);
+      const info = headers[L_];
+      heads.push(h("div", { class: "wb-ch", role: "columnheader", "aria-colindex": String(c + 1),
+        title: info ? info[0] : L_ },
+        h("span", { class: "wb-letter", text: L_ }), info ? h("span", { class: "wb-hname", text: info[0] }) : null,
+        h("button", { type: "button", class: "wb-cmenu", "aria-label": fill(this.w.colMenu, { col: L_ }), tabindex: "-1",
+          onclick: (e) => { e.stopPropagation(); this.colMenu(c, e.currentTarget); } }, icon("chevron")))); // prettier-ignore
+    }
+    for (const el of heads.slice(1)) this.place(el, Number(el.getAttribute("aria-colindex")) - 1);
+    this.colHead.replaceChildren(...heads);
+    // rows: the frozen ones first (sticky), then the window
+    const rowsToDraw = [];
+    for (let r = 1; r <= Math.min(freezeR, s.rows); r++) rowsToDraw.push([r, true]);
+    for (let r = Math.max(vr.first, freezeR + 1); r <= vr.last; r++) rowsToDraw.push([r, false]);
+    const frag = [];
+    for (const [r, frozen] of rowsToDraw) {
+      const cells = [h("div", { class: "wb-rh", role: "rowheader", "aria-colindex": "1", text: String(r) })];
+      const row = this.rows.get(r);
+      for (let c = vc.first; c <= vc.last; c++) {
+        const cell = row?.get(c);
+        const flags = cell ? cell[2] : "";
+        const id = `wbc-${r}-${c}`;
+        const selected = this.inSel(r, c);
+        cells.push(h("div", { id, class: `wb-c${flags.includes("n") ? " is-wbnum" : ""}${flags.includes("e") ? " is-wberr" : ""}${flags.includes("b") ? " is-bold" : ""}${flags.includes("f") ? " is-f" : ""}${this.changed?.has(`${r}:${c}`) ? " is-wbchanged" : ""}${selected ? " is-wbsel" : ""}${this.cur.r === r && this.cur.c === c ? " is-wbcur" : ""}`,
+          role: "gridcell", "aria-colindex": String(c + 1), "aria-selected": String(selected),
+          "data-r": String(r), "data-c": String(c) },
+          flags.includes("e") ? icon("alert", "wb-erricon") : null,
+          h("span", { class: "wb-t", text: cell ? cell[1] : "" }))); // prettier-ignore
+      }
+      frag.push(h("div", { class: `wb-r${frozen ? " is-frozen" : ""}${row ? "" : " is-wbloading"}`, role: "row", "aria-rowindex": String(r + 1),
+      }, cells)); // prettier-ignore
+    }
+    for (const row of frag) {
+      const r = Number(row.getAttribute("aria-rowindex")) - 1;
+      if (row.classList.contains("is-frozen")) row.style.top = `${headH + (r - 1) * this.rowH}px`;
+      else row.style.transform = `translateY(${(r - 1) * this.rowH}px)`;
+      for (const el of row.children) if (el.classList.contains("wb-c")) this.place(el, Number(el.dataset.c), r);
+    }
+    this.canvas.replaceChildren(...frag);
+    if (this.cur) this.grid.setAttribute("aria-activedescendant", `wbc-${this.cur.r}-${this.cur.c}`);
+    const need = K.missingWindow((r) => this.rows.has(r), vr.first, vr.last, s.rows, 200);
+    if (need) this.fetch(need.r0, need.r1);
+  }
+
+  place(el, c, r = 0) {
+    el.style.left = `${HEAD_W + this.left[c]}px`;
+    let width = this.ws[c - 1];
+    const m = r && (this.sheet.merged || []).find((x) => x[0] === r && x[2] === r && x[1] === c && x[3] > c);
+    if (m) {
+      width = this.left[Math.min(m[3], this.ws.length) + 1] - this.left[c];
+      el.classList.add("is-merged");
+    }
+    el.style.width = `${width}px`;
+  }
+
+  inSel(r, c) {
+    const s = this.sel;
+    return r >= Math.min(s.r0, s.r1) && r <= Math.max(s.r0, s.r1) && c >= Math.min(s.c0, s.c1) && c <= Math.max(s.c0, s.c1);
+  }
+
+  async fetch(r0, r1) {
+    if (this.fetching) return;
+    const sheet = this.sheet.name;
+    for (let r = r0; r <= r1; r++) if (!this.rows.has(r)) this.rows.set(r, null); // placeholder: asked once
+    this.fetching = call("rows", this.att, this.lang, { sheet, r0, r1 })
+      .then((res) => res.json())
+      .then((d) => {
+        if (sheet !== this.sheet.name) return;
+        for (let r = r0; r <= r1; r++) if (this.rows.get(r) === null) this.rows.delete(r);
+        this.take(d.window);
+        this.failures = 0;
+      })
+      .catch(() => {
+        for (let r = r0; r <= r1; r++) if (this.rows.get(r) === null) this.rows.delete(r);
+        this.failures = (this.failures || 0) + 1;
+      })
+      .finally(() => {
+        this.fetching = null; // then the next window the view needs (never more than one request in flight)
+        if ((this.failures || 0) < 3 && this.dialog?.open) this.paint();
+      });
+  }
+
+  // -- selection and the formula bar
+  select(at, extend = false, scroll = true) {
+    const s = this.sheet;
+    const r = Math.min(Math.max(1, at.r), s.rows);
+    const c = Math.min(Math.max(1, at.c), s.cols);
+    this.cur = { r, c };
+    if (extend) {
+      this.sel.r1 = r;
+      this.sel.c1 = c;
+    } else this.sel = { r0: r, c0: c, r1: r, c1: c };
+    const cell = this.cell(r, c);
+    this.nameBox.textContent = this.sel.r0 === this.sel.r1 && this.sel.c0 === this.sel.c1 ? K.refName(r, c)
+      : K.rangeName(null, this.sel); // prettier-ignore
+    this.fbar.value = this.editText(cell);
+    this.fbar.classList.toggle("is-f", !!cell && cell[2].includes("f"));
+    if (scroll) this.reveal(r, c);
+    this.paint();
+    this.stats();
+  }
+
+  editText(cell) {
+    if (!cell) return "";
+    const edit = cell[3] ?? cell[1];
+    return this.english && cell[2].includes("f") && cell[4] ? cell[4] : edit;
+  }
+
+  reveal(r, c) {
+    const g = this.grid;
+    const freezeH = (this.sheet.freeze?.r || 0) * this.rowH;
+    const top = (r - 1) * this.rowH;
+    const viewTop = g.scrollTop + freezeH;
+    const viewH = g.clientHeight - this.rowH - freezeH;
+    if (r > (this.sheet.freeze?.r || 0)) {
+      if (top < viewTop) g.scrollTop = Math.max(0, top - freezeH);
+      else if (top + this.rowH > viewTop + viewH) g.scrollTop = top + this.rowH - viewH - freezeH;
+    }
+    const x = this.left[c];
+    const wd = this.ws[c - 1];
+    const viewW = g.clientWidth - HEAD_W;
+    if (x < g.scrollLeft) g.scrollLeft = x;
+    else if (x + wd > g.scrollLeft + viewW) g.scrollLeft = x + wd - viewW;
+  }
+
+  stats() {
+    const w = this.w;
+    const vals = [];
+    const s = this.sel;
+    let n = 0;
+    for (let r = Math.min(s.r0, s.r1); r <= Math.max(s.r0, s.r1) && n < 50000; r++)
+      for (let c = Math.min(s.c0, s.c1); c <= Math.max(s.c0, s.c1); c++, n++) {
+        const cell = this.cell(r, c);
+        if (!cell) continue;
+        const x = cell[2].includes("n") ? K.cellNumber(cell[1], this.lang) : null;
+        vals.push(x ?? cell[1]);
+      }
+    const st = K.selectionStats(vals);
+    const parts = [];
+    if (st.sum !== null && st.count > 1) {
+      parts.push(`${w.sum} ${K.fmtNumber(st.sum, this.lang)}`, `${w.mean} ${K.fmtNumber(st.mean, this.lang)}`);
+    }
+    if (st.count > 1) parts.push(`${w.count} ${st.count}`);
+    this.status.textContent = parts.join(" · ");
+  }
+
+  filled(r, c) {
+    const cell = this.cell(r, c);
+    return !!cell && cell[1] !== "";
+  }
+
+  key(e) {
+    if (e.target !== this.grid) return;
+    const s = this.sheet;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const keyName = e.key === "Tab" && e.shiftKey ? "ShiftTab" : e.key;
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", "Tab", "ShiftTab"].includes(keyName)) {
+      e.preventDefault();
+      const page = Math.max(1, Math.floor(this.grid.clientHeight / this.rowH) - 2);
+      const next = K.moveCell(this.cur, keyName, { rows: s.rows, cols: s.cols, page, ctrl,
+        edge: (r, c, dr, dc) => K.dataEdge((rr, cc) => this.filled(rr, cc), { r, c }, dr, dc, s.rows, s.cols) }); // prettier-ignore
+      this.select(next, e.shiftKey && keyName.startsWith("Arrow"));
+      return;
+    }
+    if (e.key === "F2" || e.key === "Enter") {
+      e.preventDefault();
+      this.fbar.focus();
+      this.fbar.setSelectionRange(this.fbar.value.length, this.fbar.value.length);
+      return;
+    }
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      this.commit({ op: "clear", range: K.rangeName(this.sheet.name, this.sel) });
+      return;
+    }
+    if (ctrl && e.key.toLowerCase() === "c") {
+      e.preventDefault();
+      this.copy();
+      return;
+    }
+    if (e.key === "Escape") return; // the dialog closes
+    if (e.key.length === 1 && !ctrl && !e.altKey) {
+      e.preventDefault();
+      this.fbar.value = e.key;
+      this.fbar.focus();
+    }
+  }
+
+  fbarKey(e) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const op = K.editOp(this.sheet.name, this.cur.r, this.cur.c, this.fbar.value);
+      this.commit(op).then(() => this.grid.focus({ preventScroll: true }));
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      this.fbar.value = this.editText(this.cell(this.cur.r, this.cur.c));
+      this.grid.focus({ preventScroll: true });
+    }
+  }
+
+  copy() {
+    const s = this.sel;
+    const rows = [];
+    for (let r = Math.min(s.r0, s.r1); r <= Math.max(s.r0, s.r1) && rows.length < 5000; r++) {
+      const row = [];
+      for (let c = Math.min(s.c0, s.c1); c <= Math.max(s.c0, s.c1); c++) row.push(this.cell(r, c)?.[1] ?? "");
+      rows.push(row);
+    }
+    navigator.clipboard?.writeText(K.toTsv(rows)).catch(() => {});
+  }
+
+  pointer(e, edit = false) {
+    const el = e.target.closest?.(".wb-c");
+    if (!el) return;
+    const at = { r: Number(el.dataset.r), c: Number(el.dataset.c) };
+    this.select(at, e.shiftKey && !edit, false);
+    if (edit) {
+      this.fbar.focus();
+    } else {
+      setTimeout(() => this.grid.focus({ preventScroll: true }), 0);
+    }
+  }
+
+  tabKey(e) {
+    const i = this.sheets.findIndex((s) => s.name === this.sheet.name);
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!d) return;
+    e.preventDefault();
+    const next = this.sheets[(i + d + this.sheets.length) % this.sheets.length];
+    this.switchSheet(next.name).then(() => this.tabs.querySelector('[aria-selected="true"]')?.focus());
+  }
+
+  async switchSheet(name) {
+    const sh = this.sheets.find((s) => s.name === name);
+    if (!sh || sh === this.sheet) return;
+    this.sheet = sh;
+    this.rows.clear();
+    this.changed = null;
+    this.layout();
+    const d = await (await call("rows", this.att, this.lang, { sheet: name, r0: 1, r1: 160 })).json();
+    this.take(d.window);
+    this.select(this.firstData(), false);
+  }
+
+  setEnglish(on) {
+    this.english = on;
+    if (on && !this.enCache) {
+      call("rows", this.att, "en", { sheet: this.sheet.name, r0: 1, r1: Math.min(this.sheet.rows, 500) })
+        .then((r) => r.json())
+        .then((d) => {
+          this.enCache = true;
+          for (const row of d.window.rows)
+            for (const cell of row.cells) {
+              const mine = this.cell(row.r, cell[0]);
+              if (mine && cell[2].includes("f")) mine[4] = cell[3];
+            }
+          this.select(this.cur, false, false);
+        })
+        .catch(() => {});
+    } else this.select(this.cur, false, false);
+  }
+
+  // -- changes: every one is a patch (the formula gate refuses an error), then a new version
+  async commit(op, title = "", confirmed = false) {
+    const w = this.w;
+    try {
+      const res = await (await call("apply", this.att, this.lang, { patch: { ops: [op], origin: "user", ...(title ? { title } : {}) },
+        sheet: this.sheet.name, r0: 1, r1: 160, confirmed })).json(); // prettier-ignore
+      if (!res.ok) {
+        if (res.confirm && !confirmed) {
+          // a deletion or a large overwrite: the person says yes first (never applied silently)
+          if (!window.confirm(`${(res.lines || []).join("\n")}\n${w.confirmQ}`)) return;
+          return this.commit(op, title, true);
+        }
+        toast(res.error ? `${w.rejected} : ${res.error.replace(/^formule refusée : |^formula rejected: /i, "")}` : w.rejected, "error");
+        return;
+      }
+      K.appendPatch(this.att, res.patch, res.version);
+      save();
+      this.after(res);
+    } catch (err) {
+      toast(String(err.message || err), "error");
+    }
+  }
+
+  after(res) {
+    const w = this.w;
+    const keep = { ...this.cur };
+    const sel = { ...this.sel };
+    this.data.sheets = res.sheets;
+    this.sheets = res.sheets;
+    this.sheet = this.sheets.find((s) => s.name === this.sheet.name) || this.sheets[0];
+    this.version = res.version;
+    this.versions = res.versions || this.versions;
+    this.rows.clear();
+    this.take(res.window);
+    this.changed = new Set((res.diff?.changed || []).filter((x) => x[0] === this.sheet.name).map((x) => `${x[1]}:${x[2]}`));
+    this.build();
+    this.sel = sel;
+    this.select(keep, false, true);
+    this.sel = sel;
+    this.paint();
+    const msg = fill(w.saved, { n: res.version, title: res.lines?.[0] || res.patch?.title || "" });
+    this.live.textContent = msg;
+    announce(msg);
+    this.grid.focus({ preventScroll: true });
+  }
+
+  async reload() {
+    const keep = { ...this.cur };
+    const d = await (await call("open", this.att, this.lang, { sheet: this.sheet.name, r0: 1, r1: 160 })).json();
+    this.load(d);
+    this.changed = null;
+    this.build();
+    this.select(keep, false, true);
+    this.grid.focus({ preventScroll: true });
+  }
+
+  async undo() {
+    if (!K.undoPatch(this.att)) return;
+    save();
+    await this.reload();
+    const msg = fill(this.w.undone, { n: this.version + 1, m: this.version });
+    this.live.textContent = msg;
+    announce(msg);
+  }
+
+  async restore(n) {
+    if (!n || n === this.version) return;
+    if (n > this.version) return;
+    K.restoreVersion(this.att, n);
+    save();
+    await this.reload();
+  }
+
+  askBird() {
+    const range = K.rangeName(this.sheet.name, this.sel);
+    composerInsert(fill(this.w.askPrefix, { range }), { replace: false });
+    this.close();
+    document.getElementById("composer-input")?.focus();
+  }
+
+  colMenu(c, anchor) {
+    const w = this.w;
+    const L_ = K.colLetter(c);
+    const s = this.sheet;
+    const heads = s.headers || {};
+    const col = `${K.rangeName(s.name, { r0: 1, c0: c, r1: 1, c1: c }).split("!")[0]}!${L_}:${L_}`;
+    const items = [];
+    if (s.region && heads[L_]) {
+      items.push([w.sortAsc, () => this.commit({ op: "sort_range", region: s.region, by: [{ col: heads[L_][0], dir: "asc" }] })]);
+      items.push([w.sortDesc, () => this.commit({ op: "sort_range", region: s.region, by: [{ col: heads[L_][0], dir: "desc" }] })]);
+    }
+    items.push([w.autoWidth, () => this.commit({ op: "col_width", sheet: s.name, cols: `${L_}:${L_}`, width: "auto" })]);
+    for (const [label, fmt] of [[w.fmtMoney, "currency_eur"], [w.fmtPercent, "percent_1"], [w.fmtDate, "date_fr"], [w.fmtInt, "integer"]])
+      items.push([`${w.format} : ${label}`, () => this.commit({ op: "number_format", range: col, format: fmt })]);
+    const menu = h("div", { class: "wb-menu", role: "menu" },
+      items.map(([label, fn]) => h("button", { type: "button", role: "menuitem", class: "wb-menu-item", text: label,
+        onclick: () => { menu.remove(); fn(); } }))); // prettier-ignore
+    const r = anchor.getBoundingClientRect();
+    const box = this.dialog.getBoundingClientRect();
+    menu.style.top = `${r.bottom - box.top + 4}px`;
+    menu.style.left = `${Math.max(8, Math.min(r.left - box.left - 160, box.width - 236))}px`;
+    const away = (e) => {
+      if (!menu.contains(e.target)) {
+        menu.remove();
+        document.removeEventListener("pointerdown", away, true);
+      }
+    };
+    document.addEventListener("pointerdown", away, true);
+    menu.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        menu.remove();
+        this.grid.focus();
+      }
+    });
+    this.dialog.append(menu);
+    menu.querySelector("button")?.focus();
+  }
+}
+
+export const __test = { Viewer };

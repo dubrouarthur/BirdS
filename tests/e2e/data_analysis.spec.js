@@ -107,6 +107,8 @@ async function send(page, text) {
     );
     await page.goto(URL, { waitUntil: "networkidle" });
     await page.waitForTimeout(1000);
+    // the welcome dialog blocks sending until it is dismissed (« Commencer »)
+    await page.locator("#welcome-start").click({ timeout: 6000 }).catch(() => {});
     await page.setInputFiles("#file-input", CSV);
     await page.waitForTimeout(500);
     await send(page, "quel est le CA moyen par mois ?");

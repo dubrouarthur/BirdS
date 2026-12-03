@@ -323,7 +323,7 @@ def to_store(text: str) -> str:
             name = en_name(v[:-1])
             v = ("_xlfn." if name in XLFN else "") + name + "("
         elif t.type == Token.WSPACE:
-            v = " " if out and out[-1] not in ("(", ",", "=") else ""
+            v = ""  # spaces between tokens dropped (the intersection operator is not written by Bird)
         out.append(v)
     return "".join(out)
 

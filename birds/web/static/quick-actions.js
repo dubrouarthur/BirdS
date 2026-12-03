@@ -85,6 +85,17 @@ export const ACTIONS = [
     aliases: ["meteo", "météo"],
   },
   {
+    // « Tableur »: the user's own workbook (birds/harness/workbook). In the welcome dialog and « / »; the request
+    // waits in the message box while the file picker opens (pick); with a file attached it is sent as is
+    key: "sheet",
+    icon: "make_sheet",
+    cmd: "tableur",
+    aliases: ["excel", "classeur", "xlsx", "sheet", "spreadsheet", "csv"],
+    doc: true,
+    welcome: true,
+    pick: true,
+  },
+  {
     key: "summary",
     icon: "read_file",
     cmd: "resume",
@@ -95,6 +106,8 @@ export const ACTIONS = [
 ];
 
 export const STARTERS = ACTIONS.filter((a) => a.starter);
+/** The welcome dialog's « Commencer par »: the starters, then the actions made for it (« Tableur »). */
+export const WELCOME = [...STARTERS, ...ACTIONS.filter((a) => a.welcome && !a.starter)];
 export const byKey = (key) => ACTIONS.find((a) => a.key === key) || null;
 
 const fold = (s) =>

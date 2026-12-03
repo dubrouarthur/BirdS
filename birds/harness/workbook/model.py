@@ -159,9 +159,13 @@ class Book:
 
 
 def _check(path: Path) -> None:
+    from birds.harness.guard import ToolError
     from birds.harness.tools.files import _check_zip
 
-    _check_zip(path)
+    try:
+        _check_zip(path)
+    except ToolError as e:
+        raise WorkbookError(str(e)) from None
 
 
 def open_book(path: Path | str, name: str | None = None) -> Book:

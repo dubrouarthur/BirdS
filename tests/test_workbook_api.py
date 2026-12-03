@@ -1,0 +1,191 @@
+"""The workbook routes (birds/web/workbook_api.py) and the chat turn of the workbook module (demo backend, the same
+harness code as the real one): open / rows / apply / export, sizes, 413 / 415, nothing written outside a temporary
+directory that is deleted, the patch log replayed each turn, the card built from harness results only."""
+
+import base64
+import io
+import json
+import tempfile
+from pathlib import Path
+
+import openpyxl
+import pytest
+
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from birds.web.server import create_app  # noqa: E402
+from birds.web.settings import Settings  # noqa: E402
+
+DATA = Path(__file__).parent / "fixtures" / "data"
+B64 = base64.b64encode((DATA / "classeur_ventes.xlsx").read_bytes()).decode()
+
+
+@pytest.fixture
+def client():
+    s = Settings(demo_delay=0.0, signing_secret=b"x" * 32, signing="configured", rate_limit=0)
+    with TestClient(create_app(s)) as c:
+        yield c
+
+
+def body(**kw):
+    return {"name": "classeur_ventes.xlsx", "content": B64, "encoding": "base64", "lang": "fr", **kw}
+
+
+def events(r):
+    return [json.loads(f[6:]) for f in r.text.split("\n\n") if f.startswith("data: ")]
+
+
+def test_open_gives_the_map_the_window_and_the_audit(client):
+    r = client.post("/api/workbook/open", json=body())
+    assert r.status_code == 200
+    d = r.json()
+    assert d["ok"] and d["version"] == 1 and d["active"] == "Ventes" and [s["name"] for s in d["sheets"]] == ["Ventes",
+                                                                                                          "Prix"]
+    ventes = d["sheets"][0]
+    assert ventes["freeze"] == {"r": 3, "c": 0} and ventes["headers"]["F"] == ["CA", "number"]
+    rows = {row["r"]: {c[0]: c for c in row["cells"]} for row in d["window"]["rows"]}
+    assert rows[4][6][1] == "174,00 €" and "f" in rows[4][6][2] and rows[4][6][3] == "=D4*E4"
+    assert rows[10][6][1] == "#DIV/0!" and "e" in rows[10][6][2]
+    assert rows[5][7][3] == "=RECHERCHEV(C5;Prix!$A$2:$B$4;3;FAUX)"  # French names for a French reader
+    assert d["audit"]["line"].startswith("12 points à revoir") and d["stats"]["formulas"] == 36
+    en = client.post("/api/workbook/open", json=body(lang="en")).json()
+    rows = {row["r"]: {c[0]: c for c in row["cells"]} for row in en["window"]["rows"]}
+    assert rows[4][6][1] == "174.00 €" and rows[5][7][3] == "=VLOOKUP(C5,Prix!$A$2:$B$4,3,FALSE)"
+
+
+def test_apply_returns_the_stored_patch_and_replay_gives_the_same_state(client):
+    r = client.post("/api/workbook/apply", json=body(patch={"ops": [{"op": "fix", "finding": "F1"}]}))
+    d = r.json()
+    assert d["ok"] and d["version"] == 2 and d["patch"]["ops"][0]["op"] == "set_formula"
+    assert d["lines"] == ["1 formule corrigée dans Ventes!F9"] and d["diff"]["cells"][0]["after"]["f"] == "=D9*E9"
+    log = [d["patch"]]
+    again = client.post("/api/workbook/open", json=body(patches=log)).json()
+    assert again["version"] == 2 and again["versions"][1]["title"] == "1 formule corrigée dans Ventes!F9"
+    rows = {row["r"]: {c[0]: c for c in row["cells"]} for row in again["window"]["rows"]}
+    assert rows[9][6][3] == "=D9*E9" and rows[9][6][1] == "330,00 €"
+    undo = client.post("/api/workbook/open", json=body(patches=[])).json()  # undo = the log without its last patch
+    rows = {row["r"]: {c[0]: c for c in row["cells"]} for row in undo["window"]["rows"]}
+    assert rows[9][6][3] == "=D9*E8"
+
+
+def test_apply_asks_a_confirmation_before_deleting(client):
+    p = {"ops": [{"op": "dedupe", "region": "Ventes!A3:H15"}]}
+    d = client.post("/api/workbook/apply", json=body(patch=p)).json()
+    assert d["ok"] is False and d["confirm"] == "delete" and "supprime 1 ligne en double" in d["lines"][0]
+    d = client.post("/api/workbook/apply", json=body(patch=p, confirmed=True)).json()
+    assert d["ok"] and d["patch"]["confirmed"] is True and d["lines"][0].startswith("1 doublon supprimé")
+    replay = client.post("/api/workbook/open", json=body(patches=[d["patch"]])).json()
+    assert replay["version"] == 2  # a confirmed patch replays without asking again
+
+
+def test_apply_refuses_bad_patches_with_a_reason(client):
+    d = client.post("/api/workbook/apply", json=body(patch={"ops": [{"op": "set_values", "range": "Ventes!J1",
+                                                                     "values": [["=HYPERLINK(1)"]]}]})).json()  # fmt: skip
+    assert d["ok"] is False and "formule" in d["error"]
+    d = client.post("/api/workbook/apply", json=body(patch={"ops": [{"op": "set_formula", "range": "Ventes!J4",
+                                                                     "formula": "=D4/0"}]})).json()  # fmt: skip
+    assert d["error"] == "formule refusée : #DIV/0! en J4"
+
+
+def test_rows_window_for_the_virtual_scroll(client):
+    lines = ["Date;Région;CA"] + [f"0{1 + i % 9}/01/2025;R{i % 4};{i},5" for i in range(3000)]
+    b = {"name": "grand.csv", "content": "\n".join(lines), "encoding": "text", "lang": "fr"}
+    d = client.post("/api/workbook/open", json=b).json()
+    assert d["sheets"][0]["used"] == 3001 and d["window"]["r1"] == 120
+    w = client.post("/api/workbook/rows", json={**b, "sheet": d["active"], "r0": 2900, "r1": 3001}).json()["window"]
+    assert w["rows"][0]["r"] == 2900 and w["rows"][-1]["r"] == 3001 and w["rows"][-1]["cells"][2][1] == "2\u00a0999,5"
+    big = client.post("/api/workbook/rows", json={**b, "sheet": d["active"], "r0": 1, "r1": 5000}).json()["window"]
+    assert big["r1"] == 500  # a window is 500 rows at most
+
+
+def test_export_names_the_version_and_reports_what_was_kept(client):
+    patch = client.post("/api/workbook/apply", json=body(patch={"ops": [{"op": "fix", "finding": "F1"}]})).json()
+    r = client.post("/api/workbook/export", json=body(patches=[patch["patch"]]))
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    assert "classeur_ventes-bird-v2.xlsx" in r.headers["content-disposition"]
+    report = json.loads(base64.b64decode(r.headers["x-bird-report"]))
+    assert report["lost"] == {} and report["cached"] > 30
+    ws = openpyxl.load_workbook(io.BytesIO(r.content), data_only=True)["Ventes"]
+    assert ws["F9"].value == 330
+    csv = client.post("/api/workbook/export", json=body(fmt="csv", sheet="Prix"))
+    assert csv.content.startswith(b"\xef\xbb\xbfProduit;Tarif") and "Prix-bird-v1.csv" in csv.headers["content-disposition"]
+
+
+def test_sizes_types_and_origin(client):
+    assert client.post("/api/workbook/open", json=body(name="x.pdf")).status_code == 415
+    assert client.post("/api/workbook/open", json={"name": "x.exe", "content": "a", "lang": "fr"}).status_code == 415
+    from birds.web import workbook_api
+
+    big = "A" * (workbook_api.MAX_B64 + 4)
+    assert client.post("/api/workbook/open", json=body(content=big)).status_code in (413, 422)
+    bad = base64.b64encode(b"not a zip").decode()
+    assert client.post("/api/workbook/open", json=body(content=bad)).status_code == 422
+    r = client.post("/api/workbook/open", json=body(), headers={"origin": "https://evil.test"})
+    assert r.status_code == 403
+
+
+def test_nothing_is_left_on_disk(client, monkeypatch):
+    seen = []
+    real = tempfile.mkdtemp
+
+    def spy(*a, **k):
+        p = real(*a, **k)
+        seen.append(Path(p))
+        return p
+
+    monkeypatch.setattr(tempfile, "mkdtemp", spy)
+    client.post("/api/workbook/open", json=body())
+    client.post("/api/workbook/apply", json=body(patch={"ops": [{"op": "freeze", "cell": "A2"}]}))
+    client.post("/api/workbook/export", json=body())
+    assert seen and all(not p.exists() for p in seen)
+
+
+def test_macro_workbook_is_accepted_everywhere(client):
+    b64 = base64.b64encode((DATA / "classeur_macros.xlsm").read_bytes()).decode()
+    d = client.post("/api/workbook/open", json=body(name="budget.xlsm", content=b64)).json()
+    assert d["ok"] and d["preservation"]["macros"] is True and d["kind"] == "xlsm"
+    r = client.post("/api/workbook/export", json=body(name="budget.xlsm", content=b64))
+    assert "budget-bird-v1.xlsm" in r.headers["content-disposition"]
+    chat = {"messages": [{"role": "user", "content": "vérifie mon fichier"}], "lang": "fr",
+            "attachments": [{"name": "budget.xlsm", "content": b64, "encoding": "base64", "fresh": True}]}  # fmt: skip
+    assert client.post("/api/chat", json=chat).status_code == 200
+
+
+def test_chat_turn_fixes_formulas_and_shows_the_new_version(client):
+    chat = {"messages": [{"role": "user", "content": "corrige les formules"}], "lang": "fr",
+            "attachments": [{"name": "classeur_ventes.xlsx", "content": B64, "encoding": "base64", "fresh": True}]}  # fmt: skip
+    answer = next(e for e in events(client.post("/api/chat", json=chat)) if e["type"] == "answer")
+    card = answer["widgets"][0]
+    assert card["type"] == "workbook" and card["version"] == 2 and card["patch"]["applied"]
+    assert card["patch"]["lines"][0].startswith("8 formules corrigées dans Ventes!F9")
+    assert any(c["ref"] == "F9" for c in card["patch"]["diff"]["cells"]) and 2 <= len(card["next"]) <= 3
+    assert "version 2" in answer["content"] and "8 formules corrigées" in answer["content"]
+    # next turn: the browser sends the patch log; the chip « Supprimer les doublons » asks a confirmation
+    chat["attachments"][0].update({"fresh": False, "patches": [card["patch"]["ops"]]})
+    chat["messages"] += [{"role": "assistant", "content": answer["content"]},
+                         {"role": "user", "content": "Supprimer les doublons"}]  # fmt: skip
+    answer2 = next(e for e in events(client.post("/api/chat", json=chat)) if e["type"] == "answer")
+    card2 = answer2["widgets"][0]
+    assert card2["patch"]["confirm"] == "delete" and card2["patch"]["applied"] is False and card2["version"] == 2
+
+
+def test_chat_turn_on_a_workbook_hands_plain_computations_to_the_data_card(client):
+    chat = {"messages": [{"role": "user", "content": "quel est le CA par région ?"}], "lang": "fr",
+            "attachments": [{"name": "classeur_ventes.xlsx", "content": B64, "encoding": "base64", "fresh": True}]}  # fmt: skip
+    answer = next(e for e in events(client.post("/api/chat", json=chat)) if e["type"] == "answer")
+    card = answer["widgets"][0]
+    assert card["type"] == "datacard" and card["answer"]["query"]["measure"] == "CA"  # G2: CA has values now
+    assert "Total" not in [c["name"] for c in card["columns"]] and card["columns"][0]["name"] == "Date"  # G3
+
+
+def test_explain_and_audit_turns(client):
+    chat = {"messages": [{"role": "user", "content": "explique la formule de G5"}], "lang": "fr",
+            "attachments": [{"name": "classeur_ventes.xlsx", "content": B64, "encoding": "base64", "fresh": True}]}  # fmt: skip
+    answer = next(e for e in events(client.post("/api/chat", json=chat)) if e["type"] == "answer")
+    ex = answer["widgets"][0]["explain"]["cells"][0]
+    assert ex["formula"] == "=RECHERCHEV(C5;Prix!$A$2:$B$4;3;FAUX)" and ex["error"] and ex["precedents"][0]["ref"] == "C5"
+    chat["messages"][0]["content"] = "Analyse ou améliore mon fichier Excel"
+    answer = next(e for e in events(client.post("/api/chat", json=chat)) if e["type"] == "answer")
+    card = answer["widgets"][0]
+    assert card["intent"] == "audit" and len(card["audit"]["items"]) == 12 and card["audit"]["fixable"] == 11

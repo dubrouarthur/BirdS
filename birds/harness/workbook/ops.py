@@ -270,7 +270,8 @@ def validate(patch, state: State) -> dict:
     if unknown:
         raise PatchError(f"unknown keys: {sorted(unknown)}", f"clés inconnues : {sorted(unknown)}")
     ops = patch.get("ops")
-    if not isinstance(ops, list) or not 1 <= len(ops) <= MAX_OPS:
+    expanded = isinstance(ops, list) and any(isinstance(o, dict) and o.get("fix") for o in ops)  # a stored fix patch
+    if not isinstance(ops, list) or not 1 <= len(ops) <= (400 if expanded else MAX_OPS):
         raise PatchError(f"1 to {MAX_OPS} ops", f"de 1 à {MAX_OPS} opérations")
     title = str(patch.get("title") or "").strip()[:80]
     out: list[dict] = []

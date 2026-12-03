@@ -2033,6 +2033,7 @@ function pickSlash(key) {
   updateSlash();
   el.focus();
   el.setSelectionRange(tpl.from, tpl.to);
+  if (qa.byKey(key)?.pick) $("file-input")?.click(); // « Tableur »: the request waits, the file picker opens
 }
 
 // the placeholder of an empty chat shows three concrete requests in turn (one of them a site); fixed when the
@@ -2836,7 +2837,7 @@ async function readLate(turn, conv, events, controller, stopWatch) {
 /** The top bar's footprint from the conversation on screen: after a late « usage » (the receipt that counts Bird's
  *  next steps comes after « final »), it says the same total as the turns' own lines. */
 function syncConvFootprint(conv) {
-  if (state.conv === conv) syncFootprintChip(totals(convUsages(conv)));
+  if (state.conv === conv && V) syncFootprintChip(V.totals(V.convUsages(conv))); // views.js loaded (was an undefined name)
 }
 
 /** The turn's receipt in the local ledger (« Consommation »), once, when its last usage event is in. */
@@ -2904,12 +2905,14 @@ async function runTurn(turn, extra = {}) {
         ? { agent_flow: store.get("bird.agentPlan") === "1" ? "plan" : "run" }
         : {}),
       lang: state.prefs.lang,
-      attachments: docs.map(({ name, content, encoding, ocr }) => ({
+      attachments: docs.map(({ name, content, encoding, ocr, wb }) => ({
         name,
         content,
         encoding: encoding || "text",
         fresh: brought.has(name),
         ...(ocr && encoding === "base64" ? { ocr } : {}),
+        // the workbook's patch log (workbook.js): the server replays it, the file stays the original
+        ...(wb?.patches?.length ? { patches: wb.patches } : {}),
       })),
       ...(lazy.mods.canvas?.payload(conv) || {}), // the artifact open in the canvas, so « ajoute une slide » changes it
       ...placePayload(), // the morning brief's place: « Ma ville », or a position rounded to ≈ 1 km, once
@@ -4650,6 +4653,7 @@ async function init() {
   });
   document.addEventListener("bird:settings", (e) => pzHooksShow(String(e.detail || "")));
   document.addEventListener("bird:redraw", (e) => e.detail && (updateTurn(e.detail), saveConv()));
+  document.addEventListener("bird:saveconv", () => saveConv()); // a workbook's patch log changed (workbook.js)
   document.addEventListener("bird:ask", (e) => {
     const text = typeof e.detail === "string" ? e.detail.trim() : "";
     if (text && text.length <= 300 && !state.busy && !pendingConfirm())

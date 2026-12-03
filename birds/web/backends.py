@@ -221,6 +221,12 @@ def sanitize_filename(name: str) -> str:
     return base if base and SAFE_NAME.match(base) else "fichier"
 
 
+def workbook_patches(attachments) -> dict:
+    """{file name: patch log} of the workbooks the browser sent (birds/harness/workbook): replayed, never stored."""
+    return {sanitize_filename(a["name"]): a["patches"] for a in attachments or []
+            if isinstance(a, dict) and isinstance(a.get("patches"), list)}  # fmt: skip
+
+
 @dataclass
 class ChatRequest:
     messages: list[dict[str, str]]
@@ -787,6 +793,9 @@ class DemoBackend:
             return
         from birds.web import canvas_web, crew_web
 
+        # the user's workbook edited, audited or explained (birds/harness/workbook): its own turn, never a new sheet
+        if request.attachments and getattr(run.data_prep(), "workbook", False):
+            return run.scenario_workbook(run.data_prep())
         cplan = canvas_web.plan_for(request, own_words(last), lang, attached=bool(request.attachments))  # scripted
         if cplan is not None and (cplan.mode != "create" or not crew_web.demo_match(last, request)):
             from birds.web import canvas_demo
@@ -1088,6 +1097,7 @@ class _DemoRun:
                 self.lang,
                 history=self.req.messages[:-1],
                 fresh=data_hooks.brought(self.req.attachments, self.req.messages[:-1]),
+                patches=workbook_patches(self.req.attachments),
             )
             # rules only: no model in the demo
         finally:
@@ -1104,6 +1114,8 @@ class _DemoRun:
         from birds.harness.analysis.card import explain
 
         prep = self.data_prep()
+        if getattr(prep, "workbook", False):  # the workbook module's turn (birds/harness/workbook/hooks.py)
+            return self.scenario_workbook(prep)
         t = self.t
         if prep.card["origin"] == "attachment":
             self.step("read_file", {"path": prep.name},
@@ -1134,6 +1146,22 @@ class _DemoRun:
 
         self.data_memo = data_hooks.memo_line(prep)  # « en courbe plutôt » next turn edits this analysis
         self.finish(text, charts=charts, widgets=[prep.card])
+
+    def scenario_workbook(self, prep) -> None:
+        """The user's workbook, edited, audited, explained or queried by the harness (no model in the demo): the
+        harness's own sentence and the workbook card."""
+        card = prep.card
+        if card.get("intent") == "edit" and card.get("patch", {}).get("applied"):
+            self.step("read_file", {"path": prep.name},
+                      self.t(f"Version {card['version']} : {card['patch']['title']}",
+                             f"Version {card['version']}: {card['patch']['title']}"), 0.6)  # fmt: skip
+        else:
+            self.step("read_file", {"path": prep.name},
+                      self.t(f"{card['stats']['sheets']} feuille(s), {card['stats']['formulas']} formules lues",
+                             f"{card['stats']['sheets']} sheet(s), {card['stats']['formulas']} formulas read"), 0.6)  # fmt: skip
+        self.think("Le harnais a lu le classeur et fait le travail : je résume ce qu'il a fait.",
+                   "The harness read the workbook and did the work: I sum up what it did.")  # fmt: skip
+        self.finish(prep.text, charts=[], widgets=[card])
 
     # -- scenarios
     def scenario_image(self) -> None:
@@ -3030,7 +3058,8 @@ class HarnessBackend:
         except Exception:  # noqa: BLE001 - the rules then
             mode, kind = "rules", ""
         return {"llm": agent.llm, "tok": agent.tok, "history": request.messages[:-1], "mode": mode,
-                "structured": kind, "cache_salt": cfg.cache_salt}  # fmt: skip
+                "structured": kind, "cache_salt": cfg.cache_salt,
+                "patches": workbook_patches(request.attachments)}  # fmt: skip
 
     @staticmethod
     def _ocr_answer(image_texts, image_usage, lang: str, cfg, wall: float):
@@ -3374,7 +3403,9 @@ class HarnessBackend:
                         # the canvas (birds.canvas): a change to the open artifact comes first; a new deck, document or
                         # page is made after the Mode Agent declined it (its research decks stay the team's)
                         joined = bool(new_names or image_texts)  # this message brings a file or an image
-                        cplan = None if (studio is not None or api) else canvas_web.plan_for(
+                        # (the user's workbook turn is never a new canvas sheet: birds/harness/workbook)
+                        cplan = None if (studio is not None or api or getattr(data_prep, "workbook", False)) \
+                            else canvas_web.plan_for(
                             request, words, rl, self.canvas, attached=joined, agent=agent, history=kept)
                         edit_turn = cplan is not None and cplan.mode in ("patch", "direct", "reopen")
                         # « fais-en une présentation » about a file of an earlier turn, or « transforme ce qu'on vient
@@ -3396,7 +3427,9 @@ class HarnessBackend:
                             run = canvas_web.run_canvas(agent, cplan, request, ctx, **canvas_kw)
                         else:
                             decision = crew_web.decide_for(request, words, len(new_names), len(image_texts), rl)
-                            if studio is not None:  # a Studio agent answers by itself (its own tools, no team)
+                            if studio is not None or getattr(data_prep, "workbook", False):
+                                # a Studio agent answers by itself (its own tools, no team); the workbook module's
+                                # turn too: the harness did the work, the model sums it up
                                 decision = crew_web.no_team(decision)
                             elif crew_web.edit_followup(request, words, rl, cplan):
                                 # a follow-up on the open deliverable: never the team, unless the user asks for a

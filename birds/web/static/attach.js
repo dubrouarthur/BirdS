@@ -17,7 +17,7 @@ import {
 
 export const TEXT_EXT =
   /\.(txt|md|markdown|csv|tsv|json|log|rst|yaml|yml|xml|html?)$/i;
-export const BINARY_EXT = /\.(pdf|docx|xlsx|pptx)$/i;
+export const BINARY_EXT = /\.(pdf|docx|xlsx|xlsm|pptx)$/i;
 export const IMAGE_TYPES = /^image\/(png|jpeg|webp|heic|heif|gif|bmp|avif)$/i;
 const IMAGE_EXT = /\.(png|jpe?g|webp|heic|heif|gif|bmp|avif)$/i;
 const MAX_SIDE = 1568; // long side sent to the model: 1568 px = 49 patches of 32 px (Qwen3.5 vision: 16 px x merge 2)
@@ -28,6 +28,7 @@ export const KINDS = {
   pdf: { label: "PDF", cls: "k-pdf" },
   docx: { label: "Word", cls: "k-word" },
   xlsx: { label: "Excel", cls: "k-excel" },
+  xlsm: { label: "Excel", cls: "k-excel" }, // macros kept as they are, never run
   pptx: { label: "PowerPoint", cls: "k-ppt" },
   csv: { label: "CSV", cls: "k-sheet" },
   tsv: { label: "TSV", cls: "k-sheet" },
@@ -247,7 +248,11 @@ export async function readDocument(file) {
   const name = safeName(file.name, "document.txt");
   if (BINARY_EXT.test(name)) {
     if (file.size > MAX_BINARY)
-      return { error: "att.doc.toolarge", name, size: file.size };
+      return {
+        error: /\.(xlsx|xlsm)$/i.test(name) ? "att.sheet.toolarge" : "att.doc.toolarge",
+        name,
+        size: file.size,
+      };
     const buf = new Uint8Array(await file.arrayBuffer());
     let bin = "";
     for (let i = 0; i < buf.length; i += 0x8000)
