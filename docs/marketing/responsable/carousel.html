@@ -69,7 +69,8 @@ p.sub { font: 500 38px/1.35 "DM Sans"; margin-top: 30px; color: rgba(255,255,255
 (function () {
   const LANG = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "fr";
   document.documentElement.lang = LANG;
-  const T = (fr, en) => (LANG === "en" ? en : fr);
+  // French typography: a no-break space before « : », a narrow one before « ? ! ; »
+  const T = (fr, en) => (LANG === "en" ? en : fr.replace(/ :/g, "\u00a0:").replace(/ ([?!;»])/g, "\u202f$1"));
   const MADE = T("Conçu en France", "Designed in France");
   const LOGO = '<svg viewBox="0 0 64 56" aria-hidden="true"><g fill="currentColor">' +
     '<path d="M5 49C15 45.5 26 40.5 36 34.5c3-1.8 5.2-5.1 8.4-7.1 3.9-2.4 8.6-1.5 10.8 1.9L61.5 30.4l-5.6 2.3c-1 3.100-3.400 5.7-6.900 7.400C38 45.2 22 49.5 5 49z"/>' +
@@ -134,13 +135,16 @@ p.sub { font: 500 38px/1.35 "DM Sans"; margin-top: 30px; color: rgba(255,255,255
 
   const meta = window.MENU;
   const work = window.WORK;
-  let menuImg = "";
+  let menuImg = "", menuStyle = "";
   if (meta && work) {
     // the reasoning menu, as the interface showed it (frame of the « auto » mark), cropped around the menu, never upscaled
     const f = String(meta.marks.auto.f).padStart(5, "0");
     const [x, y, w, h] = meta.marks.open.rect;
-    const k = Math.min(1, 780 / ((w + 120) * 2));
-    const ox = (x - 60) * 2 * k, oy = (y - 70) * 2 * k;
+    // the whole menu, its five birds included, with a thin margin: no cut line of the menu or of the page behind it
+    const mg = 3, k = Math.min(1, 880 / ((w + 2 * mg) * 2), 520 / ((h + 2 * mg) * 2));
+    const pw = (w + 2 * mg) * 2 * k, ph = (h + 2 * mg) * 2 * k;
+    const ox = (x - mg) * 2 * k, oy = (y - mg) * 2 * k;
+    menuStyle = `left:${(1080 - pw) / 2}px;top:630px;width:${pw}px;height:${ph}px`;
     menuImg = `<img src="${work}/cap-${LANG}/menu/${f}.jpg" style="width:${2880 * k}px;height:${1800 * k}px;left:${-ox}px;top:${-oy}px">`;
   }
 
@@ -157,7 +161,7 @@ p.sub { font: 500 38px/1.35 "DM Sans"; margin-top: 30px; color: rgba(255,255,255
     `<section class="card light"><div class="txt" style="top:120px"><div class="eyebrow"><span class="bar"></span>${T("Mode Réflexion", "Reasoning")}</div>
       <h1>${T("Cinq niveaux de réflexion. <em>Bird choisit</em> le juste.", "Five levels of reasoning. <em>Bird picks</em> the right one.")}</h1>
       <p class="sub">${T("Une réponse instantanée pour un merci, l’endurance seulement quand il le faut.", "An instant answer for a thank-you, endurance only when it is needed.")}</p></div>
-      <div class="panel">${menuImg}</div>
+      <div class="panel" style="${menuStyle}">${menuImg}</div>
       <div class="note">${T("Interface réelle · scénario de démonstration", "Real interface · demo scenario")}</div>${foot(3)}</section>`,
     `<section class="card light"><div class="txt" style="top:120px"><div class="eyebrow"><span class="bar"></span>${T("Empreinte", "Footprint")}</div>
       <h1>${T("Chaque réponse, <em>son empreinte affichée.</em>", "Every answer, <em>its footprint shown.</em>")}</h1>
@@ -169,7 +173,7 @@ p.sub { font: 500 38px/1.35 "DM Sans"; margin-top: 30px; color: rgba(255,255,255
     `<section class="card dark"><div class="glow"></div>${horizon()}
       <div class="txt" style="top:780px"><span class="pill">${T("Notre ambition", "Our ambition")}</span>
       <h1>${T("À terme : <em>investir dans une énergie renouvelable.</em>", "In time: <em>investing in renewable energy.</em>")}</h1>
-      <p class="sub">${T("Une stratégie qui va dans le bon sens.", "A strategy heading the right way.")}</p></div>${foot(6)}</section>`,
+      <p class="sub">${T("Une stratégie qui va dans le bon sens écologique.", "A strategy heading the right way for the planet.")}</p></div>${foot(6)}</section>`,
     `<section class="card dark"><div class="glow"></div>${motif(align, 0.40, 140, 420, false)}
       <div class="txt center" style="top:540px"><div class="logo" style="margin:0 auto">${LOGO}</div>
       <h1 class="xl" style="margin-top:40px">Bird. <em>${T("L’IA responsable.", "Responsible AI.")}</em></h1>

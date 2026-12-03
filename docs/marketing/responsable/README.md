@@ -96,6 +96,12 @@ jamais dans le dépôt ; `review` y dépose `review/<film>-<langue>-<format>/` (
   l'empreinte floutées ; titres du brief floutés ; commande d'installation de Bird local floutée ; pointeur dessiné aux positions réelles de la souris ; barres de
   défilement masquées. Le résumé replié du Mode Agent (il donne une durée) n'est jamais à l'image. Les styles passent
   par une feuille construite (`adoptedStyleSheets`) : la CSP stricte de l'app reste active.
+- **Ce qui n'est jamais à l'image** : le badge du modèle dans l'en-tête de l'app (il donne une taille) ; toutes les
+  caméras restent sous l'en-tête. La réponse du démo au « Merci pour l'envoi ! » (le texte d'accueil du démo) n'est pas
+  montrée : le plan Colibri s'arrête sur « Bird prend son vol en Colibri… » et sa légende parle du niveau choisi
+  (« Le plus léger des oiseaux »), pas d'une réponse.
+- **Typographie** : en français, espace insécable avant « : » et fine insécable avant « ? ! ; » (films, `.srt`,
+  carrousel, textes des publications).
 - **Le temps** : le montage raccourcit les attentes et accélère le Mode Agent ; aucun texte ne parle de vitesse.
 - **Le cadrage** : captures en 2× ; la caméra ne grossit jamais un pixel au-delà de 1:1 (vérifié à chaque rendu).
 - **Le logo** : les tracés de `site/assets/mark.svg`. Polices Plus Jakarta Sans et DM Sans de

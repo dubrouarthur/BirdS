@@ -42,7 +42,7 @@ Signature : « Bird. *L'IA responsable.* » · « Aligner le besoin avec les res
 |---|---|---|
 | 0 – 4 s | Les deux lignes, la demande au-dessus des ressources ; phrase entière dès l'image 0 | « Une IA ne devrait pas réfléchir *plus qu'il ne faut.* » |
 | 4 – 8 s | App : le menu, cinq oiseaux et leurs libellés, Auto | Mode Réflexion / « Cinq niveaux de réflexion. *Bird choisit.* » |
-| 8 – 12 s | App : Colibri (« Bird prend son vol en Colibri… ») ; jauge de 5 segments sans chiffre, 1 allumé | « Un merci ? *Une réponse instantanée.* » · Colibri · Instantané |
+| 8 – 12 s | App : Colibri (« Bird prend son vol en Colibri… ») ; jauge de 5 segments sans chiffre, 1 allumé | « Un merci ? *Le plus léger des oiseaux.* » · Colibri · Instantané (la réponse du démo n'est pas montrée : c'est le texte d'accueil du démo, pas un merci) |
 | 12 – 16 s | App : Hirondelle, le brouillon, « Rien n'a été envoyé » ; jauge 2 | « Un mail ? *Une réflexion courte.* » · « contenu d'exemple scripté » |
 | 16 – 20 s | App : Faucon, « Vérifications avant réponse » ; jauge 3 | « Un calcul ? *Vérifié avant de répondre.* » |
 | 20 – 24 s | App : Mode Agent, le tableau de l'équipe ; jauge 5 (« Endurance · Mode Agent ») | « Une grande recherche ? *L'endurance, là où elle sert.* » · « pages et acteurs fictifs » |
@@ -88,7 +88,7 @@ un grand assistant (une autre IA, par sa source) est floutée.
 | 10 – 14 s | App : brief du matin à Lyon, titres floutés | Brief du matin / « Votre journée, *en une fiche.* » · « titres d'exemple floutés » |
 | 14 – 18 s | App : graphique de `ventes-2025.csv`, de T1 à T4 | Graphiques / « Votre fichier, *mis en graphique.* » |
 | 18 – 22 s | App : itinéraire Nantes → Saint-Nazaire | Itinéraires / « Le trajet, *sur données ouvertes.* » · « données OpenStreetMap enregistrées » |
-| 22 – 26 s | App : présentation construite dans le canevas | Présentations / « Une présentation, *construite sous vos yeux.* » · « contenu d'exemple scripté » |
+| 22 – 26 s | App : présentation construite dans le canevas ; la caméra s'ouvre sous l'en-tête (le badge du modèle n'est jamais à l'image) | Présentations / « Une présentation, *construite sous vos yeux.* » · « contenu d'exemple scripté » |
 | 26 – 28 s | Les lignes s'alignent | « Utile, *sobrement.* » |
 | 28 – 32 s | Carton final | signature |
 
@@ -99,7 +99,7 @@ un grand assistant (une autre IA, par sa source) est floutée.
 3. Capture réelle du menu Réflexion : « Cinq niveaux de réflexion. *Bird choisit* le juste. »
 4. « Chaque réponse, *son empreinte affichée.* » · sources publiques et licences (RTE, Ember CC BY 4.0, ADEME Impact CO2).
 5. Les cinq lieux : « Des modèles à la taille des ressources d'aujourd'hui. *Installés où l'énergie vous convient.* »
-6. « Notre ambition » : « À terme : *investir dans une énergie renouvelable.* » · Une stratégie qui va dans le bon sens.
+6. « Notre ambition » : « À terme : *investir dans une énergie renouvelable.* » · Une stratégie qui va dans le bon sens écologique.
 7. Signature : logo, « Bird. *L'IA responsable.* », askbird.io.
 
 ## Recadrage par format

@@ -212,7 +212,12 @@
         noPointer: true,
         map: [[0, m("slides", "sent", 0.35)], [0.35, m("slides", "canvas")], [2.35, m("slides", "done")], [2.6, m("slides", "built")],
           [3.5, m("slides", "mid")], [dur, m("slides", "mid", 0.6)]],
-        cam: { all: [{ t: 0, r: [0, 0, 1440, 900] }, { t: 0.9, r: [779, 62, 661, 500], d: 0.6 }] },
+        // opens wide on the chat and the canvas beside it, below the header (its model badge is never in the frame)
+        cam: {
+          "4x5": [{ t: 0, r: [473, 48, 967, 852] }, { t: 0.9, r: [779, 62, 661, 500], d: 0.6 }],
+          "9x16": [{ t: 0, r: [462, 48, 838, 852] }, { t: 0.9, r: [779, 62, 661, 500], d: 0.6 }],
+          "16x9": [{ t: 0, r: [298, 48, 1142, 852] }, { t: 0.9, r: [779, 62, 661, 500], d: 0.6 }],
+        },
       };
     },
   };
@@ -297,7 +302,7 @@
         app(S, "menu", 2, 4, { enter: true, revealFrom: 3.4,
           eyebrow: T("Mode Réflexion", "Reasoning"), title: T("Cinq niveaux de réflexion. <em>Bird choisit.</em>", "Five levels of thinking. <em>Bird chooses.</em>") });
         app(S, "colibri", 4, 6, { eyebrow: T("Auto", "Auto"), gauge: { n: 1, label: T("Colibri · Instantané", "Hummingbird · Instant") },
-          title: T("Un merci ? <em>Une réponse instantanée.</em>", "A thank-you? <em>An instant answer.</em>") });
+          title: T("Un merci ? <em>Le plus léger des oiseaux.</em>", "A thank-you? <em>The lightest bird.</em>") });
         app(S, "hirondelle", 6, 8, { eyebrow: T("Auto", "Auto"), gauge: { n: 2, label: T("Hirondelle · Rapide", "Swallow · Quick") },
           title: T("Un mail ? <em>Une réflexion courte.</em>", "An email? <em>Quick thinking.</em>") });
         app(S, "faucon", 8, 10, { eyebrow: T("Auto", "Auto"), gauge: { n: 3, label: T("Faucon · Précis", "Falcon · Precise") },
@@ -371,7 +376,7 @@
         app(S, "chart", 7, 9, { eyebrow: T("Graphiques", "Charts"), title: T("Votre fichier, <em>mis en graphique.</em>", "Your file, <em>charted.</em>") });
         app(S, "route", 9, 11, { eyebrow: T("Itinéraires", "Routes"), title: T("Le trajet, <em>sur données ouvertes.</em>", "The route, <em>on open data.</em>") });
         app(S, "slides", 11, 13, { eyebrow: T("Présentations", "Decks"), title: T("Une présentation, <em>construite sous vos yeux.</em>", "A deck, <em>built before your eyes.</em>") });
-        ALIGN(S, 13, T("Utile, <em>sobrement.</em>", "Useful, <em>soberly.</em>"));
+        ALIGN(S, 13, T("Utile, <em>sobrement.</em>", "Useful, <em>frugally.</em>"));
         END(S, 14);
         return S;
       },
@@ -412,7 +417,9 @@
   function subtitles(film, lang) {
     const S = film.shots();
     const out = [];
-    const add = (a, b, html) => { if (html) out.push([a, b, plain(typeof html === "string" ? html : html[lang])]); };
+    // French typography in the French file: a no-break space before « : », a narrow one before « ? ! ; »
+    const typo = (t) => (lang === "fr" ? t.replace(/ :/g, "\u00a0:").replace(/ ([?!;»])/g, "\u202f$1") : t);
+    const add = (a, b, html) => { if (html) out.push([a, b, typo(plain(typeof html === "string" ? html : html[lang]))]); };
     for (const s of S) {
       if (s.type === "motif") for (const b of s.beats) {
         const txt = b.lines.map((l) => (typeof l.html === "string" ? l.html : l.html[lang])).join(" ");

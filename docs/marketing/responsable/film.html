@@ -146,7 +146,9 @@ svg.shapes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: 
   const easeBack = (x) => { x = clamp(x); const c = 1.9; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
   const lerp = (a, b, p) => a + (b - a) * p;
   // the words: a string, {fr, en}, or per format {all, "9x16"}
-  const tx = (v) => (v == null ? "" : typeof v === "string" ? v : v[LANG] !== undefined ? tx(v[LANG]) : tx(v[FMT] ?? v.all));
+  // French typography: a no-break space before « : » and a narrow one before « ? ! ; », inside the guillemets
+  const fr = (s) => (LANG === "fr" ? s.replace(/ :/g, "\u00a0:").replace(/ ([?!;»])/g, "\u202f$1").replace(/« /g, "«\u202f") : s);
+  const tx = (v) => (v == null ? "" : typeof v === "string" ? fr(v) : v[LANG] !== undefined ? tx(v[LANG]) : tx(v[FMT] ?? v.all));
   // each word in its own span (for the rise-in), <em> kept, <br> kept as a line break
   const words = (html) =>
     tx(html).split("<br>").map((line) => line.split(/(<em>.*?<\/em>)/).map((seg) => {

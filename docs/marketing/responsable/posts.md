@@ -34,15 +34,15 @@ Calendrier : 8 h 40, mardi et jeudi ; version anglaise à J+2 sur la page entrep
 
 **FR**
 
-> Une nouvelle consommation est née. La maîtriser ne suffit pas : il faut être responsable.
+> Une nouvelle consommation est née. La maîtriser ne suffit pas : il faut être responsable.
 >
-> Chez Bird, notre ambition est simple : aligner le besoin avec les ressources disponibles. Le juste niveau de réflexion pour chaque demande, une estimation de l'empreinte sous chaque réponse, et des modèles légers, conçus en France, construits pour les ressources d'aujourd'hui, que l'on installe où l'énergie convient.
+> Chez Bird, notre ambition est simple : aligner le besoin avec les ressources disponibles. Le juste niveau de réflexion pour chaque demande, une estimation de l'empreinte sous chaque réponse, et des modèles légers, conçus en France, construits pour les ressources d'aujourd'hui, que l'on installe où l'énergie convient.
 >
-> Notre ambition, à terme : investir dans une énergie renouvelable.
+> Notre ambition, à terme : investir dans une énergie renouvelable.
 >
-> Votre IA réfléchit-elle autant pour un merci que pour une analyse ?
+> Votre IA réfléchit-elle autant pour un merci que pour une analyse ?
 >
-> Essayez Bird : askbird.io
+> Essayez Bird : askbird.io
 > Interface réelle, scénarios de démonstration.
 >
 > #IAResponsable #NumériqueResponsable #SobriétéNumérique #ConçuEnFrance #FrenchTech
@@ -68,11 +68,11 @@ Calendrier : 8 h 40, mardi et jeudi ; version anglaise à J+2 sur la page entrep
 
 > Une IA ne devrait pas réfléchir plus qu'il ne faut.
 >
-> Colibri, Hirondelle, Faucon, Chouette, Albatros : cinq niveaux de réflexion, et en Auto, Bird choisit le juste niveau pour chaque demande. Instantané pour un merci, vérifié pour un calcul, l'endurance seulement pour une grande recherche.
+> Colibri, Hirondelle, Faucon, Chouette, Albatros : cinq niveaux de réflexion, et en Auto, Bird choisit le juste niveau pour chaque demande. Instantané pour un merci, vérifié pour un calcul, l'endurance seulement pour une grande recherche.
 >
-> Quelle tâche de votre journée mérite un Colibri plutôt qu'un Albatros ?
+> Quelle tâche de votre journée mérite un Colibri plutôt qu'un Albatros ?
 >
-> Testez le Mode Réflexion : askbird.io
+> Testez le Mode Réflexion : askbird.io
 > Interface réelle, scénarios de démonstration.
 >
 > #IAResponsable #IAFrugale #SobriétéNumérique #FrenchTech
@@ -96,9 +96,9 @@ Calendrier : 8 h 40, mardi et jeudi ; version anglaise à J+2 sur la page entrep
 
 > Maîtriser, c'est d'abord mesurer.
 >
-> Sous chaque réponse, Bird affiche une estimation de son empreinte, avec ses sources et leurs licences. Pas de boîte noire : la méthode est ouverte, et un petit modèle calcule moins à chaque mot.
+> Sous chaque réponse, Bird affiche une estimation de son empreinte, avec ses sources et leurs licences. Pas de boîte noire : la méthode est ouverte, et un petit modèle calcule moins à chaque mot.
 >
-> Mesurez-vous ce que coûtent vos usages d'IA ?
+> Mesurez-vous ce que coûtent vos usages d'IA ?
 >
 > askbird.io
 > Interface réelle, scénarios de démonstration (valeurs masquées).
@@ -124,11 +124,11 @@ Calendrier : 8 h 40, mardi et jeudi ; version anglaise à J+2 sur la page entrep
 
 > Léger par conviction.
 >
-> Des modèles construits pour les ressources d'aujourd'hui : sur votre serveur, sur votre ordinateur avec Bird local, sur des sources d'énergie variées. Conçu en France.
+> Des modèles construits pour les ressources d'aujourd'hui : sur votre serveur, sur votre ordinateur avec Bird local, sur des sources d'énergie variées. Conçu en France.
 >
-> Notre ambition, à terme : investir dans une énergie renouvelable. Une stratégie qui va dans le bon sens.
+> Notre ambition, à terme : investir dans une énergie renouvelable. Bird, c'est la responsabilité, et une stratégie qui va dans le bon sens écologique.
 >
-> Où installeriez-vous votre IA si vous aviez le choix ?
+> Où installeriez-vous votre IA si vous aviez le choix ?
 >
 > askbird.io
 > Interface réelle, scénarios de démonstration.
@@ -141,7 +141,7 @@ Calendrier : 8 h 40, mardi et jeudi ; version anglaise à J+2 sur la page entrep
 >
 > Models built for today's resources: on your server, on your computer with Bird local, on a variety of energy sources. Designed in France.
 >
-> Our ambition, in time: investing in renewable energy. A strategy heading the right way.
+> Our ambition, in time: investing in renewable energy. Bird stands for responsibility, and a strategy heading the right way for the planet.
 >
 > Where would you run your AI if you had the choice?
 >
@@ -156,9 +156,9 @@ Calendrier : 8 h 40, mardi et jeudi ; version anglaise à J+2 sur la page entrep
 
 > Le travail du quotidien n'a pas besoin d'un géant.
 >
-> Une présentation et un mail en une seule demande, un brief, un graphique, un itinéraire, une présentation : Bird fait juste ce qu'il faut, au bon niveau d'effort. Utile, sobrement.
+> Une présentation et un mail en une seule demande, le brief du matin, un graphique, un itinéraire, des diapositives construites sous vos yeux : Bird fait juste ce qu'il faut, au bon niveau d'effort. Utile, sobrement.
 >
-> Quelle part de vos tâches IA mérite vraiment un très grand modèle ?
+> Quelle part de vos tâches IA mérite vraiment un très grand modèle ?
 >
 > askbird.io
 > Interface réelle, scénarios de démonstration.
@@ -169,7 +169,7 @@ Calendrier : 8 h 40, mardi et jeudi ; version anglaise à J+2 sur la page entrep
 
 > Everyday work doesn't need a giant.
 >
-> A deck and an email from one request, a brief, a chart, a route, a presentation: Bird does just what it takes, with the right effort. Useful, soberly.
+> A deck and an email from one request, the morning brief, a chart, a route, slides built before your eyes: Bird does just what it takes, with the right effort. Useful, frugally.
 >
 > How much of your AI work truly needs a very large model?
 >
@@ -182,9 +182,9 @@ Calendrier : 8 h 40, mardi et jeudi ; version anglaise à J+2 sur la page entrep
 
 **FR**
 
-> Bird responsable, en 7 cartes : de la nouvelle consommation à notre ambition, à terme, d'investir dans une énergie renouvelable.
+> Bird responsable, en 7 cartes : de la nouvelle consommation à notre ambition, à terme, d'investir dans une énergie renouvelable.
 >
-> Aligner le besoin avec les ressources : c'est notre stratégie, et elle va dans le bon sens.
+> Aligner le besoin avec les ressources : c'est notre stratégie, et elle va dans le bon sens écologique.
 >
 > askbird.io · Interface réelle, scénario de démonstration (carte 3).
 >
@@ -194,7 +194,7 @@ Calendrier : 8 h 40, mardi et jeudi ; version anglaise à J+2 sur la page entrep
 
 > Responsible Bird, in 7 cards: from a new kind of demand to our ambition, in time, of investing in renewable energy.
 >
-> Matching the need with the resources: that is our strategy, and it heads the right way.
+> Matching the need with the resources: that is our strategy, and it heads the right way for the planet.
 >
 > askbird.io · Real interface, demo scenario (card 3).
 >
