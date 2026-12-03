@@ -2097,10 +2097,19 @@ function syncPlaceholder() {
     el.placeholder = t("composer.ph.doc");
     return;
   }
-  // an example longer than the box (a phone's one-line composer) gives way to « Écrivez à Bird… »: never cut mid-word
+  // an example longer than the box (a phone's one-line composer) is skipped for the next one that fits; none fits:
+  // « Écrivez à Bird… » (never cut mid-word)
   const show = () => {
-    const text = t(qa.PLACEHOLDERS[phI % qa.PLACEHOLDERS.length]);
-    el.placeholder = placeholderFits(el, text) ? text : t("composer.placeholder");
+    const n = qa.PLACEHOLDERS.length;
+    for (let k = 0; k < n; k++) {
+      const text = t(qa.PLACEHOLDERS[(phI + k) % n]);
+      if (placeholderFits(el, text)) {
+        phI += k;
+        el.placeholder = text;
+        return;
+      }
+    }
+    el.placeholder = t("composer.placeholder");
   };
   show();
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;

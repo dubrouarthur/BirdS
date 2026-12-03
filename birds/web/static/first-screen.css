@@ -466,11 +466,6 @@ a {
   color: var(--muted);
   opacity: 1;
 }
-.btn-outline {
-  border-color: var(--line);
-  background: var(--surface);
-  color: var(--ink);
-}
 .btn-outline:hover:not(:disabled) {
   border-color: var(--line-strong);
   background: var(--surface-2);
@@ -630,11 +625,6 @@ a {
   padding-block-start: 8px;
   border-block-start: 1px solid var(--line);
 }
-.side-clear {
-  margin-inline-start: 8px;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
 .backdrop {
   position: fixed;
   inset: 0;
@@ -706,6 +696,7 @@ a {
   flex: 1;
   min-block-size: 0;
   overflow-y: auto;
+  overflow-anchor: none; /* the app anchors the conversation itself (scrollToEnd, anchorOf) */
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   outline: none;
@@ -752,7 +743,7 @@ html[data-restoring] #empty {
 .conversation {
   display: grid;
   gap: 30px;
-  padding-block-end: 44px; /* the last line can always scroll clear of « Aller à la fin » */
+  padding-block-end: 56px; /* the last line and its actions can always scroll clear of « Aller à la fin » */
 }
 @keyframes rise {
   from {
@@ -822,6 +813,13 @@ html[data-restoring] #empty {
   color: var(--muted);
   opacity: 1;
 }
+@media (max-width: 640px) {
+  .composer textarea::placeholder {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+}
 .composer-row {
   display: flex;
   align-items: center;
@@ -875,12 +873,18 @@ html[data-restoring] #empty {
 }
 .dock-legal {
   margin: 0;
-  padding: 2px 6px 0;
-  font-size: 0.7rem;
+  padding: 0 6px;
+  font-size: 0.75rem;
   text-align: center;
   color: var(--muted);
 }
 .dock-legal a {
+  /* 12 px and a 24 px target (WCAG 2.5.8), the « · » with room around it */
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 24px;
+  padding-inline: 2px;
+  font-size: 0.75rem;
   color: inherit;
   text-decoration: underline;
   text-decoration-thickness: 1px;
@@ -1386,10 +1390,10 @@ dialog::backdrop {
   .btn-icon, .btn-send, .btn-stop, .btn-chip {
       min-inline-size: 44px;
     }
-  #send-why, .side-clear, button.link {
+  #send-why, button.link {
       padding-block: 12px;
     }
-  .side-search input, .rename {
+  .side-search input, .rename, .field input, .field select, .field textarea {
       font-size: max(16px, 1rem);
     }
 }
@@ -1445,6 +1449,14 @@ dialog::backdrop {
   --pro-ink: #8fd0a9;
   --con-ink: #f3a497;
   --best-bg: #1a2c52;
+}
+.map-attr:not(:focus-visible) {
+  clip-path: inset(50%);
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  padding: 0;
 }
 .page-title {
   font: 700 clamp(1.75rem, 4.6vw, 2.35rem) / 1.08 var(--display);
@@ -1553,7 +1565,7 @@ dialog::backdrop {
   line-height: 1.4;
   color: var(--muted);
 }
-.empty:has(#examples [data-example^="doc."]) :is(.fi-try, .starters), .empty:not(:has(#examples [data-example^="doc."])) :is(#examples, #examples-title) {
+.empty:has(#examples [data-example^="doc."]) :is(.fi-try, .starters, .local-strip), .empty:not(:has(#examples [data-example^="doc."])) :is(#examples, #examples-title) {
   display: none;
 }
 #examples-title {
@@ -1792,7 +1804,6 @@ dialog::backdrop {
   line-height: 1.4;
   color: var(--muted);
 }
-
 .w-actions {
   display: flex;
   align-items: center;
@@ -1994,15 +2005,6 @@ dialog::backdrop {
       inline-size: min(100%, 150px);
     }
 }
-.starters > li.more-tile {
-  display: none;
-}
-.starters > li.local-tile {
-  display: none;
-}
-.starter-local.is-on {
-  border-color: var(--line-strong);
-}
 @media (max-width: 520px) {
   .empty {
       display: flex;
@@ -2075,14 +2077,8 @@ dialog::backdrop {
   .starter-thumb {
       display: none;
     }
-  .starters > li.more-tile {
-      display: block;
-    }
   .starters-more {
       display: none;
-    }
-  .starters > li.local-tile {
-      display: block;
     }
 }
 .btn-chip.is-demo .chip-dot {
@@ -2113,7 +2109,7 @@ dialog::backdrop {
   #btn-menu {
       position: relative;
     }
-  #btn-menu::after {
+  #btn-menu:is(.is-waking, .is-asleep, .is-setup)::after {
       content: "";
       position: absolute;
       inset-block-start: 9px;
@@ -2251,7 +2247,6 @@ dialog::backdrop {
       min-inline-size: 44px;
     }
 }
-
 @media (max-width: 520px) {
   .welcome {
       inline-size: 100vw;
@@ -2325,16 +2320,20 @@ dialog::backdrop {
       min-block-size: 44px;
     }
 }
-@media (max-width: 520px) {
-  .local-strip {
-      display: none;
-    }
-}
 .toasts {
   inset-block: auto calc(20px + var(--safe-b));
 }
 body:has(#dock:not([hidden])) .toasts {
   inset-block-end: calc(150px + var(--safe-b));
+}
+@media (max-width: 640px) {
+  .toasts, body:has(#dock:not([hidden])) .toasts {
+      inset-block: calc(64px + var(--safe-t, 0px)) auto;
+    }
+  .btn-jump {
+      inset-inline: auto 12px;
+      margin: 0;
+    }
 }
 .starters-more {
   display: none;
@@ -2604,6 +2603,16 @@ body.rp-open {
   background: var(--surface-2);
   color: var(--ink);
 }
+@media (hover: none) {
+  .cx-has-acts:has(~ .cx-has-acts):not(.cx-show, :focus-within) .cx-user-acts:not(:has(.cx-pager)) {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+}
 .btn-danger-solid:hover:not(:disabled) {
   filter: brightness(1.08);
 }
@@ -2621,6 +2630,11 @@ body.rp-open {
 .cx-menu > .btn:focus-visible {
   background: var(--surface-2);
 }
+@media (pointer: coarse) {
+  .cx-menu > .btn {
+      min-block-size: 44px;
+    }
+}
 .pz-arch-link {
   display: block;
   margin: 0 0 2px 8px;
@@ -2629,16 +2643,20 @@ body.rp-open {
 }
 .pz-temp {
   display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin-block: 18px 26px;
-  padding: 12px 14px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 12px;
-  background: var(--surface);
-  font-size: 0.9rem;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  margin-block: 12px 18px;
+  font-size: 0.86rem;
   line-height: 1.45;
-  color: var(--ink-2);
+  color: var(--muted);
+}
+.pz-temp-hero, #empty[data-temp] > :is(#empty-title, [data-i18n="empty.promise"], [data-i18n="empty.p1"]) {
+  display: none;
+}
+.pz-temp-lead {
+  margin: 10px auto 24px;
+  color: var(--muted);
 }
 .pz-temp[hidden] {
   display: none;

@@ -136,6 +136,13 @@
   color: var(--muted);
   font-size: 0.8rem;
 }
+/* a phone: under an answer (.actions-row wraps there), the « 2/2 » pager on its own line, so « Plus d'actions »
+   never leaves the screen */
+@media (max-width: 480px) {
+  :not(.cx-user-acts) > .cx-pager {
+    flex-basis: 100%;
+  }
+}
 .cx-pager > .btn {
   inline-size: 30px;
   min-block-size: 30px;
@@ -173,7 +180,7 @@
   .cx-user-acts {
     opacity: 1;
   }
-  .turn-user:has(~ .turn-user):not(.cx-show, :focus-within) .cx-user-acts:not(:has(.cx-pager)) {
+  .cx-has-acts:has(~ .cx-has-acts):not(.cx-show, :focus-within) .cx-user-acts:not(:has(.cx-pager)) {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;

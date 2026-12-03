@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { addVersion, canUndo, COALESCE_MS, evict, MAX_VERSIONS } from "../../birds/web/static/canvas-history.js";
-import { cardInView, slideFoot, slideNo, wideWidth } from "../../birds/web/static/canvas.js";
+import { cardInView, changedBlock, slideFoot, slideNo, wideWidth } from "../../birds/web/static/canvas.js";
 import { CANVAS_STRINGS } from "../../birds/web/static/canvas-i18n.js";
 
 const art = () => ({ versions: [], cur: 0, draft: null });
@@ -187,4 +187,14 @@ test("canvas.css: the turned presenter slide is centred, the swatches are 24 px,
   assert.match(hover, /\.cv-slide-wrap > \.cv-block-tools > :not\(\.cv-grip\):not\(\.cv-block-n\) \{\s*opacity: 0;/);
   assert.match(hover, /\.cv-slide-wrap:focus-within > \.cv-block-tools > :not\(\.cv-grip\):not\(\.cv-block-n\)/);
   assert.match(css, /\.cv\.is-large \{\s*inline-size: var\(--cv-large/);
+});
+
+test("an added slide is the one shown and flashed, not the first slide renumbered after it (UX audit 03/12/2026)", () => {
+  const prev = { blocks: [{ id: "a", n: 1 }, { id: "b", n: 2 }, { id: "c", n: 3 }] };
+  const added = { blocks: [{ id: "a", n: 1 }, { id: "b", n: 2 }, { id: "x", n: 3 }, { id: "c", n: 4 }] };
+  assert.equal(changedBlock(prev, added), "x");
+  const edited = { blocks: [{ id: "a", n: 1 }, { id: "b", n: 9 }, { id: "c", n: 3 }] };
+  assert.equal(changedBlock(prev, edited), "b");
+  assert.equal(changedBlock(prev, prev), null);
+  assert.equal(changedBlock(null, added), null);
 });

@@ -94,6 +94,64 @@ def chart_edit_examples(prev: dict, lang: str = "fr") -> list[tuple[str, str]]:
     return out[:3]
 
 
+# the demo spreadsheet (scenario_sheet) and the changes its own chips ask for (UX audit 03/12/2026): every chip is an
+# edit the demo makes, never a dead end on the generic introduction
+SHEET_MADE = ("Le tableur est prêt.", "The spreadsheet is ready.")
+SHEET_EDITED = ("Le tableur est à jour", "The spreadsheet is updated")
+_SHEET_TOTAL = re.compile(r"\btotal\b", re.I)
+_SHEET_SORT = re.compile(r"\b(?:trie[rz]?|tri|classe|sort)\b", re.I)
+_SHEET_ASC = re.compile(r"\b(?:croissant|ascending|lowest first|du moins|smallest first)\b", re.I)
+_SHEET_CHART = re.compile(r"\b(?:graphique|chart|graph|diagramme)\b", re.I)
+
+
+def sheet_edit_ask(text: str) -> str:
+    """'total', 'sort' or 'chart' when an ask is one of the changes the demo makes to its spreadsheet, else ''."""
+    if _SHEET_CHART.search(text):
+        return "chart"
+    if _SHEET_SORT.search(text):
+        return "sort"
+    return "total" if _SHEET_TOTAL.search(text) else ""
+
+
+def sheet_state(messages: list[dict]) -> dict | None:
+    """The demo spreadsheet as the conversation left it — {"total": bool, "order": "", "desc" or "asc"} — when the
+    last answer is that spreadsheet (made or changed); None otherwise. Read from the asks after it was made."""
+    state = None
+    for m in messages:
+        text = str(m.get("content") or "")
+        if m.get("role") == "assistant":
+            if text.startswith(SHEET_MADE):
+                state = {"total": False, "order": ""}
+            elif not text.startswith(SHEET_EDITED):
+                state = None
+        elif m.get("role") == "user" and state is not None:
+            kind = sheet_edit_ask(text)
+            if kind == "total":
+                state = {**state, "total": True}
+            elif kind == "sort":
+                state = {**state, "order": "asc" if _SHEET_ASC.search(text) else "desc"}
+    return state
+
+
+def sheet_next(state: dict, lang: str = "fr") -> list[tuple[str, str]]:
+    """The spreadsheet's next steps, each one a change the demo makes: the Total row (until it is there), the chart,
+    and the sort the other way once sorted."""
+    en = lang == "en"
+    out = []
+    if not state.get("total"):
+        out.append(("Add a Total row", "Add a Total row to the table.") if en
+                   else ("Ajoute une ligne Total", "Ajoute une ligne Total au tableau."))  # fmt: skip
+    out.append(("Make it a chart", "Make a chart of this table.") if en
+               else ("Fais-en un graphique", "Fais un graphique de ce tableau."))  # fmt: skip
+    if state.get("order") == "desc":
+        out.append(("Sort by cost, lowest first", "Sort the table by cost, lowest first.") if en
+                   else ("Trie par coût croissant", "Trie le tableau par coût croissant."))  # fmt: skip
+    else:
+        out.append(("Sort by cost", "Sort the table by cost, highest first.") if en
+                   else ("Trie par coût", "Trie le tableau par coût décroissant."))  # fmt: skip
+    return out
+
+
 def chart_edit_summary(lang: str, version: int, edits: list) -> str:
     """« Graphique mis à jour, version 2 (couleurs) »: the step line of an edit_chart call."""
     en = lang == "en"
@@ -839,6 +897,11 @@ class DemoBackend:
         # the user's workbook edited, audited or explained (birds/harness/workbook): its own turn, never a new sheet
         if request.attachments and getattr(run.data_prep(), "workbook", False):
             return run.scenario_workbook(run.data_prep())
+        # a chip of the demo spreadsheet (open in the canvas too): its next version, before the canvas edits that
+        # only script decks and documents
+        sheet = None if request.attachments else sheet_state(request.messages[:-1])
+        if sheet is not None and sheet_edit_ask(own_words(last)):
+            return run.scenario_sheet_edit(sheet, sheet_edit_ask(own_words(last)))
         cplan = canvas_web.plan_for(request, own_words(last), lang, attached=bool(request.attachments))  # scripted
         if cplan is not None and (cplan.mode != "create" or not crew_web.demo_match(last, request)):
             from birds.web import canvas_demo
@@ -2201,9 +2264,21 @@ class _DemoRun:
             files=[entry],
         )
 
-    def scenario_sheet(self) -> None:
+    def _sheet_args(self, total: bool = False, order: str = "") -> dict:
+        """The demo spreadsheet: its rows (sorted by line total when asked), each total a formula (quantity × unit
+        cost, never a typed number: change a cost, the total follows), and a Total row (a SUM) when asked."""
         t = self.t
-        arguments = {
+        items = [
+            (t("Hébergement du modèle (mois)", "Model hosting (month)"), 1, 180),
+            (t("Atelier de prise en main", "Onboarding workshop"), 2, 250),
+            (t("Suivi et bilan", "Follow-up and review"), 1, 400),
+        ]
+        if order:
+            items.sort(key=lambda r: r[1] * r[2], reverse=order == "desc")
+        rows = [[name, qty, cost, f"=B{i}*C{i}"] for i, (name, qty, cost) in enumerate(items, start=2)]
+        if total:
+            rows.append([t("Total", "Total"), "", "", f"=SUM(D2:D{len(items) + 1})"])
+        return {
             "title": t("Budget pilote", "Pilot budget"),
             "columns": [
                 t("Poste", "Item"),
@@ -2211,13 +2286,12 @@ class _DemoRun:
                 t("Coût unitaire (€)", "Unit cost (€)"),
                 t("Total (€)", "Total (€)"),
             ],
-            "rows": [
-                # the total is a formula (quantity × unit cost), never a typed number: change a cost, the total follows
-                [t("Hébergement du modèle (mois)", "Model hosting (month)"), 1, 180, "=B2*C2"],
-                [t("Atelier de prise en main", "Onboarding workshop"), 2, 250, "=B3*C3"],
-                [t("Suivi et bilan", "Follow-up and review"), 1, 400, "=B4*C4"],
-            ],
+            "rows": rows,
         }
+
+    def scenario_sheet(self) -> None:
+        t = self.t
+        arguments = self._sheet_args()
         entry = self.make_file("make_sheet", arguments, t("3 lignes", "3 rows"))
         self.finish(
             t(
@@ -2226,6 +2300,35 @@ class _DemoRun:
             ),
             files=[entry],
         )
+
+    def scenario_sheet_edit(self, state: dict, kind: str) -> None:
+        """A chip of the demo spreadsheet: the Total row, the sort by cost (a new version of the file, shown again)
+        or the chart of its line totals (the real chart code; its own chips follow, as live)."""
+        t = self.t
+        if kind == "chart":
+            args = self._sheet_args(order=state.get("order", ""))
+            data = [[r[0], r[1] * r[2]] for r in args["rows"]]  # the line totals, as the formulas compute them
+            spec = {"title": t("Budget pilote par poste (démo)", "Pilot budget per item (demo)"), "type": "bar",
+                    "columns": [args["columns"][0], args["columns"][3]], "rows": data, "unit": "€"}  # fmt: skip
+            return self._chart_out(spec, own_words(self.req.messages[-1].get("content") or ""), "model",
+                                   lead=t("Voici le graphique du tableau.", "Here is the chart of the table."))
+        last = own_words(self.req.messages[-1].get("content") or "")
+        if kind == "total":
+            state = {**state, "total": True}
+        else:
+            state = {**state, "order": "asc" if _SHEET_ASC.search(last) else "desc"}
+        arguments = self._sheet_args(state["total"], state["order"])
+        n = len(arguments["rows"])
+        entry = self.make_file("make_sheet", arguments, t(f"{n} lignes", f"{n} rows"))
+        said = {
+            "total": t("Le tableur est à jour : une ligne **Total** en bas (une somme, elle suit vos montants).",
+                       "The spreadsheet is updated: a **Total** row at the bottom (a sum, it follows your amounts)."),
+            "sort": t("Le tableur est à jour : postes triés par coût "
+                      + ("croissant." if state["order"] == "asc" else "décroissant."),
+                      "The spreadsheet is updated: items sorted by cost, "
+                      + ("lowest first." if state["order"] == "asc" else "highest first.")),
+        }[kind]
+        self.finish(said, files=[entry], next_steps=sheet_next(state, self.lang))
 
     def scenario_chart(self) -> None:
         """A chart through the real normalize_chart, from string cells ("27,5", "12,5 %"), so the demo exercises the
@@ -2299,7 +2402,7 @@ class _DemoRun:
         )
         self.finish(comment, charts=[spec])
 
-    def _chart_out(self, args: dict, words: str, source: str) -> None:
+    def _chart_out(self, args: dict, words: str, source: str, lead: str = "") -> None:
         """A chart of the user's own figures (the real chart_call + normalize_chart), its comment computed from the
         numbers (highest, lowest)."""
         from birds.harness.tools.chart import _fmt, normalize_chart
@@ -2320,9 +2423,9 @@ class _DemoRun:
         hi, lo = max(rows, key=lambda r: r[1]), min(rows, key=lambda r: r[1])
         unit = f" {spec['unit']}" if spec.get("unit") else ""
         comment = self.t(
-            f"Voici le graphique de vos chiffres. Le plus haut : {hi[0]} ({_fmt(hi[1])}{unit}) ; le plus bas : "
-            f"{lo[0]} ({_fmt(lo[1])}{unit}).",
-            f"Here is the chart of your figures. Highest: {hi[0]} ({_fmt(hi[1])}{unit}); lowest: {lo[0]} "
+            f"{lead or 'Voici le graphique de vos chiffres.'} Le plus haut : {hi[0]} ({_fmt(hi[1])}{unit}) ; le plus "
+            f"bas : {lo[0]} ({_fmt(lo[1])}{unit}).",
+            f"{lead or 'Here is the chart of your figures.'} Highest: {hi[0]} ({_fmt(hi[1])}{unit}); lowest: {lo[0]} "
             f"({_fmt(lo[1])}{unit}).",
         )
         self.finish(comment, charts=[spec])  # its chips: the chart's own (followups.js), as live

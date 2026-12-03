@@ -370,6 +370,9 @@ export function restoreVersion(a, n) {
 export function changedBlock(prev, doc) {
   if (!Array.isArray(prev?.blocks) || !Array.isArray(doc?.blocks)) return null;
   const before = new Map(prev.blocks.map((b) => [b.id, JSON.stringify(b)]));
+  // an added block first (« ajoute une diapo » also renumbers the ones after it), then the first edited one
+  const added = doc.blocks.find((b) => !before.has(b.id));
+  if (added) return added.id || null;
   return (
     doc.blocks.find((b) => before.get(b.id) !== JSON.stringify(b))?.id || null
   );

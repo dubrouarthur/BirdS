@@ -141,6 +141,13 @@ part("versions", async (page, name, fail, shot) => {
     fail("R3: the versions did not survive a reload");
 });
 
+// a touch screen shows Copier / Modifier under the last question only; an earlier one shows them once tapped
+// (.cx-show, UX audit 03/12/2026)
+async function reveal(turn) {
+  const hidden = await turn.evaluate((el) => matchMedia("(hover: none)").matches && !el.classList.contains("cx-show"));
+  if (hidden) await turn.locator(".bubble-wrap").click();
+}
+
 // ---------------------------------------------------------------- R6: edit any question in place, copy it
 part("edit", async (page, name, fail, shot, ctx) => {
   await newChat(page);
@@ -150,6 +157,7 @@ part("edit", async (page, name, fail, shot, ctx) => {
   await send(page, "Quelle heure est-il à Tokyo ?");
   const firstUser = page.locator(".turn-user").first();
   await firstUser.hover().catch(() => {});
+  await reveal(firstUser);
   await firstUser.locator('[data-act="copy-user"]').click();
   await page.waitForSelector('.toast:has-text("Message copié")', { timeout: 3000 }).catch(() => fail("R6: no copy toast"));
   await firstUser.locator('[data-act="edit"]').click();
@@ -159,6 +167,7 @@ part("edit", async (page, name, fail, shot, ctx) => {
   await shot("r6-editing");
   await page.keyboard.press("Escape");
   if (await page.locator(".cx-edit").count()) fail("R6: Escape did not cancel");
+  await reveal(page.locator(".turn-user").first());
   await page.locator(".turn-user").first().locator('[data-act="edit"]').click();
   await page.fill(".cx-edit textarea", "Fais la liste des présents.");
   await page.click('[data-act="edit-send"]');

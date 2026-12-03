@@ -150,7 +150,7 @@
 }
 /* an empty temporary chat: its own title and one line in place of the home's promise and question */
 .pz-temp-hero,
-#empty[data-temp] :is(.empty-title:not(.pz-temp-title), .empty-promise, .fi-try) {
+#empty[data-temp] > :is(#empty-title, [data-i18n="empty.promise"], [data-i18n="empty.p1"]) {
   display: none;
 }
 #empty[data-temp] .pz-temp-hero {

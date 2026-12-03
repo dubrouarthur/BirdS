@@ -2545,9 +2545,6 @@ details[open] > summary > .chev {
     flex-wrap: wrap;
     row-gap: 2px;
   }
-  .actions-row .cx-pager {
-    flex-basis: 100%;
-  }
 }
 .menu-wrap {
   position: relative;
