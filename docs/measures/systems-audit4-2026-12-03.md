@@ -25,6 +25,19 @@ jamais ouvrir : la méthode Pomodoro expliquée, « mets un minuteur de 10 minut
 
 Captures : `scratchpad/audit4/systems/{intro,miniapp,decklimit}-{1280,360}-{light,dark}.png`.
 
+### Revue adverse (même jour)
+
+| Constat | Avant | Après |
+| --- | --- | --- |
+| « Crée un minuteur dans Excel », « … Pomodoro dans Google Sheets », « … dans Notion », « chronomètre en PDF » | canevas de code ouvert (les noms de minuteur étaient dans `_WEB`, sans veto) | aucun canevas : ces noms passent dans `_PAGE_FAMILY`, qui se tait quand un outil ou un fichier est nommé |
+| Banc `canvas` (cas de la revue ajoutés, code du constructeur) | 167/171 (4 faux) | **176/176** (+5 cas : 3 à ne jamais ouvrir en anglais, 2 à ouvrir) |
+| Total du banc | 14 608/14 612 | **14 657/14 657** |
+| Puce d'intro « Une mini-app » (« minuteur Pomodoro ») | page d'exemple « Essayer / Clics : 0 » titrée Pomodoro | « Crée une mini-app calculatrice » : la calculatrice du kit, qui calcule (test) |
+| Puce d'intro « Un site web » (« landing page pour une boulangerie ») | même page d'exemple « Clics : 0 » | « Crée un site vitrine pour une boulangerie » : la vitrine du kit (test) |
+| Anglais : « Create a calculator mini-app », « Make a stopwatch » | pas de canevas | canevas de code (parité) |
+
+Captures : `scratchpad/audit4/systems-review/`.
+
 ## Systèmes
 
 | Constat | Avant | Après |

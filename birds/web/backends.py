@@ -1041,14 +1041,15 @@ def canvas_ref(tool: str, arguments: dict, lang: str, open_canvas: dict | None =
 
 
 # the demo's intro (« Je suis Bird… Essayez un exemple »): its examples as clickable next steps, each one a prompt the
-# demo scripts (a site, a deck, a mini-app in the canvas), so the intro is never a dead end
+# demo scripts (a site, a deck, a mini-app in the canvas: the code kit's own showcase site and working calculator,
+# never the demo's sample click page under another name), so the intro is never a dead end
 DEMO_EXAMPLES = {
-    "fr": [("Un site web", "Crée une landing page pour une boulangerie", ""),
+    "fr": [("Un site web", "Crée un site vitrine pour une boulangerie", ""),
            ("Une présentation", "Fais une présentation de 6 slides sur le télétravail", ""),
-           ("Une mini-app", "Crée une mini-app minuteur Pomodoro", "")],
-    "en": [("A website", "Create a landing page for a bakery", ""),
+           ("Une mini-app", "Crée une mini-app calculatrice", "")],
+    "en": [("A website", "Create a website for a bakery", ""),
            ("Slides", "Make a presentation on remote work, 6 slides", ""),
-           ("A mini-app", "Create a Pomodoro timer mini-app", "")],
+           ("A mini-app", "Create a calculator mini-app", "")],
 }  # fmt: skip
 
 

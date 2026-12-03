@@ -941,6 +941,8 @@ CANVAS_YES = [  # (ask, the canvas it must open): a creation ask, the content wr
     ("Fais une mini app de liste de courses", "code"),
     ("Crée un minuteur Pomodoro avec pause de 5 minutes", "code"),
     ("Code un chronomètre avec tours", "code"),
+    ("Create a calculator mini-app", "code"),  # the demo intro's English chip (systems review, audit 4)
+    ("Make a stopwatch with lap times", "code"),
     ("Make a pomodoro timer mini-app", "code"),
     ("dessine le schéma du processus de recrutement", "diagram"),
     ("draw a flowchart of the onboarding process", "diagram"),
@@ -1009,6 +1011,14 @@ CANVAS_NO = [  # ordinary office prompts and questions about a document: never a
     "Combien de pomodoros par jour pour rester concentré ?",
     "J'ai chronométré la réunion : 47 minutes",
     "Quel chronomètre acheter pour courir ?",
+    # a timer named with another tool or file: that tool's, not the code canvas (systems review, audit 4)
+    "Crée un minuteur dans Excel",
+    "Crée un minuteur Pomodoro dans Google Sheets",
+    "Fais un chronomètre en PDF imprimable",
+    "Crée un minuteur pomodoro dans Notion",
+    "Create a calculator in Excel",
+    "Which calculator should I buy for school?",
+    "Create a mortgage calculator in Google Sheets",
     "Fais un tableau de bord Power BI",
     "Crée un tableau de bord dans Google Sheets",
     "Fais un kanban dans Notion",

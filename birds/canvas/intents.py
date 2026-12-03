@@ -43,9 +43,7 @@ _WEB = (r"(?:page (?:web|html|d['’]accueil)|landing(?: page)?|site (?:web|vitr
         r"svg|logo svg|ic[ôo]ne svg|animation css|mini[- ]jeu|jeu (?:en|html|javascript|js)|calculatrice|"
         r"compte [àa] rebours|countdown|horloge (?:en|html|js)|widget (?:html|web)|"
         r"visualisation interactive|tableau de bord html|dashboard html|javascript|\bjs\b|"
-        r"(?:petite |mini[- ])?(?:application|appli|app) (?:web|html|javascript|js)|web ?app|"
-        # a small app named by what it does (audit 4): « une mini-app minuteur Pomodoro », « un chronomètre »
-        r"mini[- ]?(?:apps?|applis?|applications?)|minuteurs?|chronom[èe]tres?|pomodoros?|timers?)")  # fmt: skip
+        r"(?:petite |mini[- ])?(?:application|appli|app) (?:web|html|javascript|js)|web ?app)")  # fmt: skip
 # the page families of the code kit (birds/canvas/codekit), named as such (live 28/11/2026: « Fais une page produit… »,
 # « Crée une page météo… », « Code un formulaire d'inscription… » were answered in the chat). Unlike _WEB, these
 # names also fit another tool or file (« un tableau de bord en Excel », « un quiz en PDF », « un kanban dans
@@ -54,7 +52,11 @@ _PAGE_FAMILY = (r"(?:page (?:produit|de produit|de tarifs?|tarifs|de prix|m[ée]
         r"d['’][ée]v[ée]nement|de (?:vente|connexion|contact|r[ée]servation|inscription))|"
         r"formulaire (?:d['’]inscription|de contact|de connexion|de r[ée]servation|interactif|web|en ligne)|"
         r"(?:application |appli |app |tableau |outil )?kanban|quiz|"
-        r"tableau de bord)")  # fmt: skip
+        r"tableau de bord|"
+        # a small app named by what it does (audit 4): « une mini-app minuteur Pomodoro », « un chronomètre »; like
+        # every family here, never when a tool or file is named (« un minuteur dans Excel », « … Google Sheets »)
+        r"mini[- ]?(?:apps?|applis?|applications?)|minuteurs?|chronom[èe]tres?|pomodoros?|timers?|stopwatch(?:es)?|"
+        r"calculators?)")  # fmt: skip
 _ELSEWHERE = re.compile(r"\b(?:pdf|word|docx|power ?bi|looker|tableau software|google (?:sheets?|docs?|slides|forms?)|"
                         r"notion|trello|jira|canva|figma|shopify|wordpress|wix|odoo|sharepoint)\b", re.I)  # fmt: skip
 # « une todo list en HTML », « un convertisseur d'unités en JavaScript »: a thing, then the web language it is made in

@@ -94,6 +94,13 @@ def test_the_demo_intro_offers_its_examples_and_each_one_opens_the_canvas(client
     for chip in chips:
         made = _final(_turn(client, [{"role": "user", "content": chip["prompt"]}], lang))
         assert made and made["doc"], chip
+        if made["kind"] == "code":
+            # the site or mini-app named: a code kit page (a showcase, a working calculator), never the demo's
+            # sample click page under another name (systems review: « minuteur Pomodoro », « landing page pour une
+            # boulangerie » both gave « Essayer / Clics : 0 »)
+            files = {f["name"]: f["text"] for f in made["doc"]["code"]["files"]}
+            assert "kit.css" in files, chip
+            assert "Clics" not in files["index.html"] and "Clicks" not in files["index.html"], chip
 
 
 @pytest.mark.parametrize(("kind", "lang", "ask"), [("deck", "fr", "Ajoute un graphique des trajets par mode"),
