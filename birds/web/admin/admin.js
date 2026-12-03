@@ -271,6 +271,8 @@ function stat(label, value, sub, extra) {
 }
 
 function statsView() {
+  // the overview failed (no database, 503): one short line, never an empty band announced as loading forever
+  if (state.overview?.failed) return h("p", { class: "stats stats-failed", role: "status", text: t("stat.failed") });
   const c = state.overview?.counts;
   if (!c) return h("ul", { class: "stats", "aria-busy": "true" });
   const nf = new Intl.NumberFormat(state.lang === "en" ? "en-GB" : "fr-FR");
@@ -317,6 +319,18 @@ function tabsView() {
     ]);
     list.append(b);
   }
+  // a narrow screen scrolls the row: the chosen tab centred once drawn, the fade gone at the end of the row
+  const end = () => list.classList.toggle("is-end", list.scrollLeft + list.clientWidth >= list.scrollWidth - 2);
+  list.addEventListener("scroll", end, { passive: true });
+  requestAnimationFrame(() => {
+    const on = list.querySelector('[aria-selected="true"]');
+    if (list.isConnected && on && list.scrollWidth > list.clientWidth) {
+      const b = list.getBoundingClientRect();
+      const o = on.getBoundingClientRect();
+      list.scrollLeft += o.left - b.left - (b.width - o.width) / 2;
+    }
+    end();
+  });
   return list;
 }
 
@@ -804,6 +818,10 @@ function cachesView(data) {
 
 async function refreshOverview() {
   const r = await call("/api/admin/overview");
+  if (!r.ok && !state.overview?.counts) {
+    state.overview = { failed: true };
+    document.querySelector(".stats")?.replaceWith(statsView());
+  }
   if (r.ok) {
     state.overview = r.data;
     const stats = document.querySelector(".stats");

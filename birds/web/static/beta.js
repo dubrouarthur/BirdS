@@ -5,6 +5,7 @@
 
 import { $, button, h, icon, state, t, toast } from "./core.js";
 import { openPanel } from "./account.js";
+import { betaView } from "./local-data.js";
 
 const lb = () => state.health?.local_bird || null;
 
@@ -54,20 +55,25 @@ function fill(el) {
   const cur = lb() || {};
   const card = el.dataset.beta === "card";
   // accounts switched off on this deployment (no sign-in possible yet): the closed beta is said, no request button
-  const canAsk = !!state.health?.accounts || cur.signed_in;
+  const view = betaView(state.health, cur);
+  const canAsk = view.canAsk;
   const action = cur.requested
     ? h("span", { class: "beta-done", role: "status", text: t("beta.requested") })
     : !canAsk
       ? null
       : button(card ? "btn-primary btn-small" : "btn-quiet btn-small ls-act", null, t(cur.signed_in ? "beta.ask" : "beta.ask.signin"), (e) => ask(e.currentTarget), { "data-act": "beta-ask" }); // prettier-ignore
-  if (!card) return el.replaceChildren(icon("monitor"), h("span", { class: "ls-text", text: t("beta.line") }), action || "");
+  // the home line: with no way to ask (accounts off), nothing rather than an inert « bêta fermée » (audit 4)
+  if (!card) {
+    el.hidden = !view.line;
+    return el.replaceChildren(...(el.hidden ? [] : [icon("monitor"), h("span", { class: "ls-text", text: t("beta.line") }), action || ""]));
+  }
   el.replaceChildren(
     icon("monitor"),
     h(
       "div",
       { class: "notice-text" },
       h("strong", { text: t("beta.title") }),
-      h("p", { text: t("beta.body") }),
+      h("p", { text: t(view.body) }), // never « demandez votre place » with no way to ask
       canAsk && !cur.signed_in && h("p", { class: "beta-note", text: t("beta.signin") }),
       cur.requested && h("p", { class: "beta-note", text: t("beta.requested.p") }),
     ),
@@ -95,7 +101,10 @@ export function renderBetaStrip(el) {
 
 /** The strip is given back to Bird local's own line. */
 export function leaveBetaStrip(el) {
-  if (el?.dataset.beta) delete el.dataset.beta;
+  if (el?.dataset.beta) {
+    delete el.dataset.beta;
+    el.hidden = false;
+  }
 }
 
 export const betaShown = () => !!$("beta-card") || !!document.querySelector("#local-strip[data-beta]");

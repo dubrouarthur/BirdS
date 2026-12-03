@@ -437,6 +437,13 @@ main:focus {
   gap: var(--sp-3);
   min-block-size: 96px;
 }
+.stats.stats-failed {
+  display: block;
+  min-block-size: 0;
+  color: var(--muted);
+  font-size: var(--fs-s);
+  mask-image: none;
+}
 .stat {
   display: grid;
   align-content: start;
@@ -1003,11 +1010,23 @@ code {
   .stat-sub {
     display: none;
   }
-  /* every tab whole at 360 px (six since the caches): the strip wraps to a second row rather than cut one */
+  /* one row at 360 px, as the app's tab bars (API console, Studio): it scrolls sideways, its end fades while more
+     tabs follow, and the chosen tab is brought into view (admin.js) — never a second row (audit 4) */
   .tabs {
     gap: 0;
-    flex-wrap: wrap;
-    overflow-x: visible;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .tabs.is-end {
+    mask-image: none;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tab {
+    flex: none;
   }
   .tab {
     padding: 0 7px;

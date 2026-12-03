@@ -251,3 +251,11 @@ export function installCommand(os, origin, ticket = null) {
 
 /** /api/health « local_bird »: Bird local is offered (open beta, or allowed), or this browser already used it. */
 export const offeredBy = (lb, known = false) => !!lb && (lb.offered !== false || !!known);
+
+/** The closed beta as one person sees it (beta.js): whether they can ask (accounts on, or signed in), the card's
+ *  sentence (never « demandez votre place » with no way to ask) and whether the home line shows (audit 4). */
+export function betaView(health, cur = {}) {
+  const canAsk = !!health?.accounts || !!cur?.signed_in;
+  const requested = !!cur?.requested;
+  return { canAsk, body: canAsk || requested ? "beta.body" : "beta.body.invite", line: canAsk || requested };
+}

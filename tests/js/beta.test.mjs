@@ -31,3 +31,11 @@ test("closed-beta strings: French first, English parity, never an install comman
   for (const lang of ["fr", "en"])
     for (const k of keys(lang)) assert.ok(!/install\.(sh|ps1)|curl|irm /.test(ACCOUNT_STRINGS[lang][k]), k);
 });
+
+test("closed beta without accounts: no « demandez votre place », no inert line on the home (audit 4)", () => {
+  assert.deepEqual(L.betaView({ accounts: false }, {}), { canAsk: false, body: "beta.body.invite", line: false });
+  assert.deepEqual(L.betaView({ accounts: true }, {}), { canAsk: true, body: "beta.body", line: true });
+  assert.deepEqual(L.betaView({ accounts: false }, { signed_in: true }), { canAsk: true, body: "beta.body", line: true });
+  assert.equal(L.betaView({ accounts: false }, { requested: true }).line, true);
+  for (const l of ["fr", "en"]) assert.ok(!/demandez|ask for/i.test(ACCOUNT_STRINGS[l]["beta.body.invite"]));
+});

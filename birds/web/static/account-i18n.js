@@ -90,6 +90,7 @@ export const ACCOUNT_STRINGS = {
     "beta.title": "Bird local · bêta fermée",
     "beta.body":
       "Bird local fait tourner Bird sur votre ordinateur, vos messages restent chez vous. La bêta s'ouvre sur invitation : demandez votre place.",
+    "beta.body.invite": "Bird local fait tourner Bird sur votre ordinateur, vos messages restent chez vous. Il s'ouvre sur invitation, au fil de la bêta.",
     "beta.signin": "Un compte gratuit suffit : la demande est liée à votre adresse.",
     "beta.ask": "Demander l'accès",
     "beta.ask.signin": "Demander l'accès",
@@ -193,6 +194,7 @@ export const ACCOUNT_STRINGS = {
     "beta.title": "Bird local · closed beta",
     "beta.body":
       "Bird local runs Bird on your computer, your messages stay with you. The beta opens by invitation: ask for your place.",
+    "beta.body.invite": "Bird local runs Bird on your computer, your messages stay with you. It opens by invitation during the beta.",
     "beta.signin": "A free account is all it takes: the request is tied to your address.",
     "beta.ask": "Ask for access",
     "beta.ask.signin": "Ask for access",
