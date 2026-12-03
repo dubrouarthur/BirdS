@@ -38,7 +38,9 @@ _DOC = (r"(?:documents?(?:\s+word)?|rapports?|report|note de synth[èe]se|note d
         r"d['’]utilisation|de bonnes pratiques|d['’]accueil)|cahier des charges|proposition commerciale|"
         r"business plan|plan d['’]action|dossier de presse|fiche (?:projet|produit|de poste|technique|pratique)|"
         r"charte|r[èe]glement int[ée]rieur|one[- ]pager|word|docx)")  # fmt: skip
-_WEB = (r"(?:page (?:web|html|d['’]accueil)|landing(?: page)?|site (?:web|vitrine|internet)|(?:mini|petit)[- ]?sites?|one[- ]page|website|web ?page|html|css|"
+# « Crée un site pour mon café » (the composer's own placeholder, audit 4): a site FOR or ABOUT something, right after
+# a creation verb (_near), is a page to build; « site » alone stays out (« le site de la mairie », « un site classé »)
+_WEB = (r"(?:page (?:web|html|d['’]accueil)|landing(?: page)?|site (?:web|vitrine|internet)|site(?=\s+(?:pour|sur)\s)|(?:mini|petit)[- ]?sites?|one[- ]page|website|web ?page|html|css|"
         r"formulaire html|maquette (?:html|web)|prototype (?:html|web)|composant (?:html|web|react)|"
         r"svg|logo svg|ic[ôo]ne svg|animation css|mini[- ]jeu|jeu (?:en|html|javascript|js)|calculatrice|"
         r"compte [àa] rebours|countdown|horloge (?:en|html|js)|widget (?:html|web)|"

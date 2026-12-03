@@ -289,6 +289,13 @@ def _place_of(prev: dict) -> str:
     return ""
 
 
+_WEEKDAY_DATE = re.compile(
+    r"\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|wednesday|thursday|friday|saturday|"
+    r"sunday),?\s+(?:the\s+)?(?P<date>\d{1,2}(?:er|st|nd|rd|th)?\s+(?:janvier|f[ée]vrier|mars|avril|mai|juin|juillet|"
+    r"ao[uû]t|septembre|octobre|novembre|d[ée]cembre|january|february|march|april|may|june|july|august|september|"
+    r"october|november|december))\b", re.I)
+
+
 def resolve(text: str, prev: dict | None, lang: str = "fr") -> intents.Intent | None:
     """The call a short follow-up asks for, given the previous turn's context, or None. For the world clock the
     Intent is ``clock`` with ``args = {"text": <a complete clock ask>}`` that the harness reads like the user's."""
@@ -338,6 +345,9 @@ def resolve(text: str, prev: dict | None, lang: str = "fr") -> intents.Intent | 
     wx = bool(_WX_WORD.search(t))
     t = _WX_WORD.sub(" ", t)
     day = ""
+    # « et le mardi 24 novembre à Lyon ? » (the weather card's « Et le lendemain ? », followups.js): the date says the
+    # day, the weekday before it is read with it, never left over as an unknown place (audit 4)
+    t = _WEEKDAY_DATE.sub(r"\g<date>", t)
     d = intents._WX_DAY.search(t)
     if d:
         day = " ".join(d.group(0).split())

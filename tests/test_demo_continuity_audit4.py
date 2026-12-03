@@ -184,3 +184,45 @@ def test_a_source_the_page_names_is_kept_only_for_a_known_provider():
     assert chartedit.data_source({**ok, "url": "https://evil.example.org/"}) is None
     assert chartedit.data_source({**ok, "url": "http://data.worldbank.org/x"}) is None
     assert chartedit.data_source({"url": ok["url"]}) is None
+
+
+@pytest.mark.parametrize("text,day", [
+    ("et le mardi 24 novembre à Lyon ?", "le 24 novembre"),
+    ("what about Tuesday 24 November in Lyon?", "24 November"),
+    ("et demain à Lyon ?", "demain"),
+    ("et après-demain à Lyon ?", "après-demain"),
+    ("et ce week-end à Lyon ?", "ce week-end"),
+])
+def test_every_weather_card_chip_is_read_as_the_same_place_another_day(text, day):
+    """The weather card's chips (followups.js: « Et demain ? », « Et le lendemain ? », « Ce week-end »…)."""
+    from birds.harness import followup
+
+    got = followup.resolve(text, {"tool": "get_weather", "args": {"place": "Lyon"}}, "fr")
+    assert got is not None and got.tool == "get_weather" and got.args["place"] == "Lyon"
+    assert got.args["day"].lower() == day.lower()
+
+
+def test_the_next_day_chip_gets_the_recorded_forecast_in_the_demo(client):
+    from tests.test_web import parse_sse
+
+    msgs = [{"role": "user", "content": "Météo heure par heure à Lyon aujourd'hui"}]
+    ev = parse_sse(client.post("/api/chat", json={"messages": msgs, "lang": "fr"}, headers={"x-bird-mode": "demo"}).text)
+    a = next(e for e in ev if e["type"] == "answer")
+    msgs += [{"role": "assistant", "content": a["content"], **({"memo": a["memo"]} if a.get("memo") else {})},
+             {"role": "user", "content": "et le mardi 24 novembre à Lyon ?"}]
+    ev = parse_sse(client.post("/api/chat", json={"messages": msgs, "lang": "fr"}, headers={"x-bird-mode": "demo"}).text)
+    b = next(e for e in ev if e["type"] == "answer")
+    assert "Je suis **Bird**" not in b["content"] and b["widgets"][0]["type"] == "weather"
+    assert "mardi 24" in b["content"]
+
+
+@pytest.mark.parametrize("words,lang", [("Crée un site pour mon café", "fr"), ("Fais un site sur le jardinage", "fr")])
+def test_the_site_placeholder_of_the_composer_opens_a_page(words, lang):
+    """The composer's placeholder « Crée un site pour… » (audit 4) gives a page in the canvas, not a plain answer."""
+    p = turn.plan(words, None, lang)
+    assert p is not None and p.mode == "create" and p.kind == "code"
+
+
+@pytest.mark.parametrize("words", ["Trouve un site pour réserver un hôtel", "Quel est le meilleur site pour apprendre ?"])
+def test_asking_for_a_website_is_not_making_one(words):
+    assert turn.plan(words, None, "fr") is None
