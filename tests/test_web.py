@@ -144,9 +144,9 @@ def test_health(client):
 @pytest.mark.parametrize("lang", ["fr", "en"])
 def test_plain_answer_streams_then_gives_the_full_answer(client, lang):
     events = chat(client, "Bonjour" if lang == "fr" else "Hello", lang=lang)
-    assert types(events) == ["answer", "usage", "final", "done"]
+    assert types(events) == ["answer", "usage", "final", "suggestions", "done"]  # the intro's examples, clickable
     answer, usage = one(events, "answer"), one(events, "usage")
-    assert set(answer) == {"type", "content", "sources", "files", "draft_email", "stop_reason", "charts", "web_images", "code_checks", "widgets"}
+    assert set(answer) == {"type", "content", "sources", "files", "draft_email", "stop_reason", "charts", "web_images", "code_checks", "widgets", "demo_next"}
     assert answer["charts"] == [] and answer["web_images"] == []
     assert "Bird" in answer["content"] and ("démo" in answer["content"] or "demo" in answer["content"])
     assert len([e for e in events if e["type"] == "delta"]) > 5
@@ -185,7 +185,7 @@ def test_demo_is_deterministic(client):
 
 def test_thinking_emits_reasoning_only_when_on(client):
     on = chat(client, "Bonjour", thinking=True)
-    assert types(on) == ["reasoning", "answer", "usage", "final", "done"]
+    assert types(on) == ["reasoning", "answer", "usage", "final", "suggestions", "done"]
     assert one(on, "usage")["thinking"] is True
     assert "reasoning" not in types(chat(client, "Bonjour", thinking=False))
 

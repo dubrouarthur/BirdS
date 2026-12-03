@@ -43,7 +43,9 @@ _WEB = (r"(?:page (?:web|html|d['’]accueil)|landing(?: page)?|site (?:web|vitr
         r"svg|logo svg|ic[ôo]ne svg|animation css|mini[- ]jeu|jeu (?:en|html|javascript|js)|calculatrice|"
         r"compte [àa] rebours|countdown|horloge (?:en|html|js)|widget (?:html|web)|"
         r"visualisation interactive|tableau de bord html|dashboard html|javascript|\bjs\b|"
-        r"(?:petite |mini[- ])?(?:application|appli|app) (?:web|html|javascript|js)|web ?app)")  # fmt: skip
+        r"(?:petite |mini[- ])?(?:application|appli|app) (?:web|html|javascript|js)|web ?app|"
+        # a small app named by what it does (audit 4): « une mini-app minuteur Pomodoro », « un chronomètre »
+        r"mini[- ]?(?:apps?|applis?|applications?)|minuteurs?|chronom[èe]tres?|pomodoros?|timers?)")  # fmt: skip
 # the page families of the code kit (birds/canvas/codekit), named as such (live 28/11/2026: « Fais une page produit… »,
 # « Crée une page météo… », « Code un formulaire d'inscription… » were answered in the chat). Unlike _WEB, these
 # names also fit another tool or file (« un tableau de bord en Excel », « un quiz en PDF », « un kanban dans

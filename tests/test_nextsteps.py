@@ -477,8 +477,11 @@ def test_demo_scripts_its_next_steps_from_what_the_answer_is():
                 "/api/chat", json={"messages": [{"role": "user", "content": "rédige un mail pour décaler la réunion"}]}
             )
         )
-    assert "suggestions" not in [e["type"] for e in hello]
-    assert [e for e in hello if e["type"] == "final"] == [{"type": "final", "pending": []}]
+    # the intro is never a dead end (audit 4): its examples come as the demo's own next steps, after « final »
+    assert [e for e in hello if e["type"] == "final"] == [{"type": "final", "pending": ["suggestions"]}]
+    intro = next(e for e in hello if e["type"] == "suggestions")
+    assert intro["source"] == "demo"
+    assert [x["label"] for x in intro["items"]] == ["Un site web", "Une présentation", "Une mini-app"]
     if any(e["type"] == "answer" and e.get("draft_email") for e in mail):
         kinds = [e["type"] for e in mail]
         assert kinds.index("final") < kinds.index("suggestions") and kinds[-1] == "done"

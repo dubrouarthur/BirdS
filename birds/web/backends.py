@@ -1040,6 +1040,18 @@ def canvas_ref(tool: str, arguments: dict, lang: str, open_canvas: dict | None =
         return None
 
 
+# the demo's intro (« Je suis Bird… Essayez un exemple »): its examples as clickable next steps, each one a prompt the
+# demo scripts (a site, a deck, a mini-app in the canvas), so the intro is never a dead end
+DEMO_EXAMPLES = {
+    "fr": [("Un site web", "Crée une landing page pour une boulangerie", ""),
+           ("Une présentation", "Fais une présentation de 6 slides sur le télétravail", ""),
+           ("Une mini-app", "Crée une mini-app minuteur Pomodoro", "")],
+    "en": [("A website", "Create a landing page for a bakery", ""),
+           ("Slides", "Make a presentation on remote work, 6 slides", ""),
+           ("A mini-app", "Create a Pomodoro timer mini-app", "")],
+}  # fmt: skip
+
+
 class _DemoRun:
     def __init__(self, backend: DemoBackend, request: ChatRequest, ctx: RunContext, lang: str) -> None:
         self.b, self.req, self.ctx, self.lang = backend, request, ctx, lang
@@ -1369,7 +1381,8 @@ class _DemoRun:
                 "This is **demo mode**: this answer is written in advance, no model is running. "
                 "Try an example (a site or a mini-app, slides, a web search, pictures of Mont-Saint-Michel) to see "
                 "Bird's steps and what each answer uses.",
-            )
+            ),
+            next_steps=DEMO_EXAMPLES["en" if self.lang == "en" else "fr"],  # never a dead end: the examples, clickable
         )
 
     def scenario_pictures(self) -> None:

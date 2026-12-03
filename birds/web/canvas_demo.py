@@ -470,6 +470,31 @@ def limit_text(p: turn.Plan, lg: str) -> str:
     return (DEMO_LIMIT_CODE if (p.base or {}).get("kind") == "code" else DEMO_LIMIT)[lg]
 
 
+# what the demo scripts on a page (DEMO_LIMIT_CODE), offered as clickable next steps
+LIMIT_CODE_STEPS = {
+    "fr": [("Ajoute le mode sombre", "Ajoute le mode sombre à la page."),
+           ("Adapte au mobile", "Adapte la page au mobile."),
+           ("Change la couleur d'accent", "Mets la couleur d'accent en vert.")],
+    "en": [("Add dark mode", "Add dark mode to the page."),
+           ("Fit it to mobile", "Fit the page to mobile."),
+           ("Change the accent colour", "Make the accent colour green.")],
+}  # fmt: skip
+
+
+def limit_steps(p: turn.Plan, lg: str, words: str = "") -> list[tuple[str, str, str]] | None:
+    """2-3 concrete next steps that the demo CAN do on the element shown, so a limit answer is never a dead end
+    (CLAUDE.md: continuity of exchanges). The deck or document: nextsteps.demo, fitted to its current version."""
+    kind = (p.base or {}).get("kind") or p.kind
+    if kind == "code":
+        return [(a, b, "") for a, b in LIMIT_CODE_STEPS[lg]]
+    if kind in ("deck", "doc"):
+        from birds.harness import nextsteps
+
+        steps = nextsteps.demo(kind, lg, doc=p.base if isinstance(p.base, dict) else None, words=words)
+        return [(x["label"], x["prompt"], "") for x in steps][:3] or None
+    return None
+
+
 def _q(text: str) -> str:
     return re.sub(r"[\"\n]", " ", text)[:60].strip()
 
@@ -877,7 +902,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
         if not any(o.get("op") == "illustrate" for o in p.ops or []) and turn.same_doc(p.base, doc):
             name = turn.NAMES.get(p.kind, turn.NAMES["doc"])[lg]
             demo_run.finish(turn.NOTHING_TO_DO[lg].format(name=name[:1].upper() + name[1:]) if done
-                            else limit_text(p, lg))  # fmt: skip
+                            else limit_text(p, lg), next_steps=limit_steps(p, lg, words))  # fmt: skip
             return
         if any(o.get("op") == "illustrate" for o in p.ops or []):
             from birds.web.canvas_web import illustrate_asked
@@ -892,7 +917,8 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
         _ref(demo_run, p, doc, p.version + 1)
         # a design edit's own next steps first (canvas_web.run_direct: run.chips)
         demo_run.finish(said if done else limit_text(p, lg),
-                        next_steps=[(c["label"], c["prompt"], c.get("kind", "")) for c in p.chips or []][:3] or None)
+                        next_steps=[(c["label"], c["prompt"], c.get("kind", "")) for c in p.chips or []][:3]
+                        or (None if done else limit_steps(p, lg, words)))  # fmt: skip
         return
     if p.mode == "patch" and p.hint == turn.TREAT_HINT[lg]:
         # « l'image de la diapo 1 en noir et blanc »: the demo's « model » writes no operation (no picture filter)
@@ -901,7 +927,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
         return
     text = scripted(p, words, lang)
     if not text:
-        demo_run.finish(limit_text(p, lg))
+        demo_run.finish(limit_text(p, lg), next_steps=limit_steps(p, lg, words))
         return
     demo_run.think("Je rédige le contenu bloc par bloc ; le canevas l'affiche au fur et à mesure.",
                    "I write the content block by block; the canvas shows it as it comes.")  # fmt: skip
@@ -924,7 +950,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
     stream.flush()
     doc = turn.compute_for(p, words, lang)(text)
     if doc is None:
-        demo_run.finish(limit_text(p, lg))
+        demo_run.finish(limit_text(p, lg), next_steps=limit_steps(p, lg, words))
         return
     kind = doc.get("kind")
     asked = 0
@@ -954,7 +980,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
             p.chips = codefiles.section_steps(doc, added[0], lang) + list(p.chips or [])
     if changes == []:
         emit_doc(ctx, p, None, "abort", lang)
-        demo_run.finish(limit_text(p, lg))
+        demo_run.finish(limit_text(p, lg), next_steps=limit_steps(p, lg, words))
         return
     emit_doc(ctx, p, doc, "final", lang, label="Création" if p.mode == "create" else (label or words[:80]),
              changes=changes)  # fmt: skip

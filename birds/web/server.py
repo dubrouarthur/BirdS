@@ -1306,7 +1306,8 @@ def create_app(
         subject = titles.from_result({"subject": body.subject})
         if subject:
             return {"title": subject, "source": "result"}
-        if quota_applies(mode) and not title_ticket_ok(body.ticket):
+        member = member_of(request) if quota_applies(mode) else None
+        if quota_policy(mode, member) is not None and not title_ticket_ok(body.ticket):
             # the hosted model under the daily quota: a title only for a turn that was admitted (its ticket, once);
             # without one, no model call: the app keeps the start of the question (audit 4: unlimited calls after
             # the cap, 8,000 characters each)

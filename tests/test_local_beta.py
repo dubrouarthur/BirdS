@@ -308,7 +308,7 @@ def test_bird_local_quotes_shares_through_the_relay():
     cfg = Config(workspace=Path("."), audit_file=None, search_relay_url="https://www.askbird.io/",
                  search_relay_token="brl_tok")  # fmt: skip
     assert finance.usable({"symbols": "LVMH"}, cfg)  # the share is offered, as online
-    rows = [["2026-11-%02d" % d, 600 + d] for d in range(2, 28)] + [["bad", 1], ["2026-11-28", "NaN"]]
+    rows = [[f"2026-11-{d:02d}", 600 + d] for d in range(2, 28)] + [["bad", 1], ["2026-11-28", "NaN"]]
     ctx = Context(config=cfg, http=Http(body={"rows": rows, "currency": "EUR"}), lang="fr", request="cours de LVMH")
     ctx.now = datetime(2026, 11, 28, 9, 0, tzinfo=UTC)
     text = finance.get_quote({"symbols": "LVMH", "range": "1m"}, ctx)
