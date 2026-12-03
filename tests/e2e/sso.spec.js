@@ -171,6 +171,14 @@ async function ssoOnly(browser, cfg) {
   await page.fill("#composer-input", "Mon message gardé");
   // with words in the box, « Envoyer » is held (aria-disabled, its title says when Bird is back), not sent
   check(await page.evaluate(() => document.getElementById("btn-send").getAttribute("aria-disabled") === "true"), "at the limit: « Envoyer » is held");
+  // a person may still press it, or Ctrl+Enter: nothing is sent and the message stays in the box (Playwright waits for
+  // an enabled button: aria-disabled needs force to be pressed as a person would)
+  const chatsHeld = seen.chats;
+  await page.click("#btn-send", { force: true });
+  await page.focus("#composer-input");
+  await page.keyboard.press("Control+Enter");
+  await sleep(300);
+  check(seen.chats === chatsHeld && (await page.inputValue("#composer-input")) === "Mon message gardé", "a press on the held « Envoyer » sends nothing and keeps the message");
   const wall = await page.locator("#account-wall").innerText();
   check(wall.includes(T.google) && wall.includes(T.ms) && !wall.includes("@"), "the card: the two buttons, no email field");
   check(await noScroll(page), "no horizontal scroll with the card");
