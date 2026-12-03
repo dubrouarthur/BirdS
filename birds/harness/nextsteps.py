@@ -580,7 +580,9 @@ def recall_here(label: str, prompt: str, needs: str | None, conversation: str) -
     from birds.harness.catalog import RECALL_MODULES
 
     both = fold(f"{label} {prompt}")
-    if needs not in RECALL_MODULES and not _RECALL_STEP.search(both):
+    # the model's own label decides: « Retrouve des photos de chats » labelled ``images`` is no recall (« chats »,
+    # « retrouve »: the words alone would say so); the words only count for a step left without a module label
+    if needs not in RECALL_MODULES and (needs not in (None, "", "none") or not _RECALL_STEP.search(both)):
         return False
     subject = _content_words(_RECALL_STEP.sub(" ", both)) - _ACT_WORDS - {
         "notre", "nos", "our", "previous", "precedent", "precedente", "ancien", "ancienne", "dernier", "derniere",

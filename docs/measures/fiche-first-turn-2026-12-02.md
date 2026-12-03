@@ -120,3 +120,40 @@ Les 41 familles existantes : chiffres identiques ligne pour ligne (2 076 items).
 - Le rappel « Retrouve l'échange sur X » n'est gardé que si X n'est pas la conversation affichée ; vérifier qu'un
   échange correspondant existe vraiment dans une **autre** conversation demanderait une recherche dans le rappel
   personnel au moment des suites (non fait).
+
+## Revue indépendante (02/12/2026)
+
+Reproduction : sur f221175, « cest quoi un maine coon » n'a aucune fiche par les parseurs et le veto retire celle du
+modèle ; sur la branche, la fiche passe (modèle) et le remplissage du rapport est retiré. Trois défauts trouvés et
+corrigés :
+
+1. **Les parseurs décidaient sur une majuscule d'habitude.** `_titled` (« un » + mots en majuscules) et le nom en tête
+   (`_RX_WHAT_AFTER`) prenaient la majuscule du premier mot du message ou d'un Title Case pour un nom propre : « Bon,
+   c'est quoi ? » → fiche « Bon », « Merci, c'est quoi ? » → « Merci », « C'est Quoi Un Chat ? » → « Chat », « c'est
+   quoi un Kpi / une Hypothèque ? », "what is a Business Plan?" → fiche. En mode hybride, une fiche des parseurs est
+   ajoutée même quand le modèle n'en veut pas (`router.merge`) : c'était la regex qui décidait. `_titled` est retiré
+   (après « un / a », c'est toujours le modèle) ; le nom en tête n'est pris que si sa forme le dit (article devant,
+   acronyme, majuscule après le premier mot) ; "what is the Matter / the deal / the catch" rejoint les faux amis.
+   « c'est quoi un Maine Coon ? » et "what is a Maine Coon?" passent dans les cas du routeur.
+2. **Exemples du prompt = cas d'évaluation.** L'exemple du catalogue et l'exemple guidé « cest quoi un maine coon »,
+   "whats an axolotl", « c'est quoi un KPI ? », "what is a KPI?" et l'exemple « c'est quoi Airbus ? » (contre « c'est
+   quoi airbus ») étaient mot pour mot dans le jeu d'évaluation : une mesure live aurait mesuré le prompt. Exemples
+   remplacés (« cest quoi un shiba inu », "whats a quokka", « un ETP », "an SLA"), cas « airbus » remplacé par
+   « michelin », et un test garde les exemples hors du jeu.
+3. **Rappel « on_screen » lu dans les mots seuls.** « Retrouve des photos de chats » étiqueté `images` dans une
+   conversation sur les chiens était écarté comme rappel de l'échange affiché (« retrouve » + « chats »). L'étiquette
+   du modèle décide désormais ; les mots ne comptent que pour une suite sans module.
+
+Jeu fixe élargi à 60 questions (30 oui, 30 non : + 11 faux amis de majuscules) :
+
+| Chemin | f221175 | c500696 (constructeur) | revue |
+| --- | --- | --- | --- |
+| Parseurs seuls : fiche sur les « oui » | 3/30 | 15/30 | 12/30 (les 2 « un Maine Coon » majuscules laissés au modèle) |
+| Parseurs seuls : rien sur les « non » | 30/30 | **20/30** | 30/30 |
+| Routeur qui décide juste, à travers le harnais : fiche sur les « oui » | 16/30 | 30/30 | 30/30 |
+| Idem : rien sur les « non » | 30/30 | **20/30** | 30/30 |
+| Garde-fou face à un modèle faux sur chaque « non » | 17/30 | 16/30 | 20/30 |
+
+Banc des déclenchements : 12 496/12 496 → **12 505/12 505** (`entity_variants` 42/42 : 12 oui, 30 non ; aucune autre
+famille ne bouge). `router_eval --fake` (doublure scriptée, sans valeur de modèle) : `entity_define` 48 items 0,938,
+`entity_variants` 12 items hybride 1,000.

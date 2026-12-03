@@ -4,7 +4,7 @@ people type it, never for a term to define or the conversation itself (owner rep
 got the card).
 
 - ``PARSER_YES``: the question words typed loosely (no apostrophe, « c koi », « kesako », "whats", the name first)
-  with a name the user capitalised: the parsers prefill the card themselves (trigger bench family
+  with a name whose form says it is one (capitalised, no « un / a » before it): the parsers prefill the card themselves (trigger bench family
   ``entity_variants``, router family ``entity_variants``).
 - ``ROUTER_YES``: a breed, a species, a landmark typed lowercase or after « un / une / a / an »: only the model knows
   it is an encyclopedia entry (router family ``entity_define``, training examples through ``router_data.items``).
@@ -32,18 +32,18 @@ PARSER_YES = [  # (ask, name): the parsers prefill these
     ("ckoi Airbus ?", "Airbus"),
     ("qu'est ce que l'Unesco ?", "Unesco"),
     ("Qu est ce que l'Unesco ?", "Unesco"),
-    ("c'est quoi un Maine Coon ?", "Maine Coon"),
     ("Le Maine Coon, c'est quoi ?", "Maine Coon"),
     ("l'OCDE c koi ?", "OCDE"),
     ("kesako l'Unesco ?", "Unesco"),
     ("whats NATO?", "NATO"),
     ("what is the Eiffel Tower?", "Eiffel Tower"),
-    ("what is a Maine Coon?", "Maine Coon"),
     ("et c'est quoi la Banque de France ?", "Banque de France"),
 ]  # fmt: skip
 
 ROUTER_YES = [  # (ask, name): only the model knows these are encyclopedia entries
     ("cest quoi un maine coon", "Maine Coon"),
+    ("c'est quoi un Maine Coon ?", "Maine Coon"),  # the user's capitals after « un »: still the model's call
+    ("what is a Maine Coon?", "Maine Coon"),
     ("c'est quoi un maine coon ?", "Maine Coon"),
     ("c koi un maine coon", "Maine Coon"),
     ("C'EST QUOI UN MAINE COON", "Maine Coon"),
@@ -54,7 +54,7 @@ ROUTER_YES = [  # (ask, name): only the model knows these are encyclopedia entri
     ("c'est quoi un berger australien ?", "Berger australien"),
     ("c'est quoi le mont saint michel ?", "Mont-Saint-Michel"),
     ("cest quoi la tour eiffel", "Tour Eiffel"),
-    ("c'est quoi airbus", "Airbus"),
+    ("c'est quoi michelin", "Michelin"),
     ("what is a maine coon", "Maine Coon"),
     ("whats an axolotl", "Axolotl"),
     ("what's a platypus?", "Platypus"),
@@ -81,6 +81,19 @@ NO = [
     "what's next?",
     "what is a KPI?",
     "what is 15% of 1,200?",
+    # the review of 02/12/2026: a capital typed by habit (first word of the message, Title Case) or after « un » is
+    # no sign of a named thing; the parsers leave these to the model, which keeps them out
+    "Bon, c'est quoi ?",
+    "Alors, c'est quoi ?",
+    "Merci, c'est quoi ?",
+    "Ok c'est quoi",
+    "Et toi, c'est quoi ?",
+    "C'est Quoi Un Chat ?",
+    "What Is A Cat?",
+    "C'est quoi un Kpi ?",
+    "c'est quoi une Hypothèque ?",
+    "what is a Business Plan?",
+    "What is the Matter?",
 ]
 
 # the fixed measure: ~40 definition questions with variants (yes: the card; no: none)

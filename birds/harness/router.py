@@ -693,9 +693,9 @@ _FEW_SHOT = {
         ("Message : c'est qui marie curi ?", '{"modules":[{"tool":"lookup_entity","args":{"name":"Marie Curie"}}],'
          '"agent":"off","needs_web":false}'),
         # an encyclopedia entry asked lowercase with « un » (production 02/12/2026), against a term to define
-        ("Message : cest quoi un maine coon", '{"modules":[{"tool":"lookup_entity","args":{"name":"Maine Coon"}}],'
+        ("Message : cest quoi un shiba inu", '{"modules":[{"tool":"lookup_entity","args":{"name":"Shiba Inu"}}],'
          '"agent":"off","needs_web":false}'),
-        ("Message : c'est quoi un KPI ?", '{"modules":[],"agent":"off","needs_web":false}'),
+        ("Message : c'est quoi un ETP ?", '{"modules":[],"agent":"off","needs_web":false}'),
         ("Message : rédige un mail à Paul pour décaler la réunion",
          '{"modules":[{"tool":"office","args":{"kind":"email"}}],"agent":"off","needs_web":false}'),
         ("Message : fais un powerpoint sur Marie Curie", '{"modules":[{"tool":"office","args":{"kind":"slides",'
@@ -729,9 +729,9 @@ _FEW_SHOT = {
          '{"modules":[{"tool":"images","args":{"subject":"okapi"}}],"agent":"off","needs_web":false}'),
         ("Message: who is albert einstien", '{"modules":[{"tool":"lookup_entity","args":{"name":"Albert Einstein"}}],'
          '"agent":"off","needs_web":false}'),
-        ("Message: whats an axolotl", '{"modules":[{"tool":"lookup_entity","args":{"name":"Axolotl"}}],'
+        ("Message: whats a quokka", '{"modules":[{"tool":"lookup_entity","args":{"name":"Quokka"}}],'
          '"agent":"off","needs_web":false}'),
-        ("Message: what is a KPI?", '{"modules":[],"agent":"off","needs_web":false}'),
+        ("Message: what is an SLA?", '{"modules":[],"agent":"off","needs_web":false}'),
         ("Message: draft an email to John to move the meeting",
          '{"modules":[{"tool":"office","args":{"kind":"email"}}],"agent":"off","needs_web":false}'),
         ("Message: make a deck about Ada Lovelace", '{"modules":[{"tool":"office","args":{"kind":"slides",'

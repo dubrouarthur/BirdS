@@ -58,17 +58,37 @@ def test_a_name_typed_as_one_word_is_grounded():
 
 def test_fixed_set_measure_every_yes_gets_the_card_through_the_harness():
     m = ED.measure()
-    assert m["router"]["card_on_yes"] == "30/30" and m["router"]["none_on_no"] == "19/19"
-    assert m["regex"]["none_on_no"] == "19/19"
-    assert int(m["regex"]["card_on_yes"].split("/")[0]) >= 14
+    assert m["router"]["card_on_yes"] == "30/30" and m["router"]["none_on_no"] == "30/30"
+    assert m["regex"]["none_on_no"] == "30/30"
+    assert int(m["regex"]["card_on_yes"].split("/")[0]) >= 12
+
+
+def test_a_habit_capital_is_no_name():
+    # review 02/12/2026: the first word of a message, Title Case, or the user's capitals after « un / a » prefilled
+    # the card from the parsers (merged over the model's choice): « Bon, c'est quoi ? » → « Bon », « un Kpi »
+    for q in ("Bon, c'est quoi ?", "Merci, c'est quoi ?", "C'est Quoi Un Chat ?", "What Is A Cat?",
+              "c'est quoi un Kpi ?", "c'est quoi une Hypothèque ?", "c'est quoi un Maine Coon ?"):  # fmt: skip
+        assert O.entity(q) is None, q
+    # the form of a name still says it: an article before it, an acronym, a capital past the first word
+    assert O.entity("Le Maine Coon, c'est quoi ?").args == {"name": "Maine Coon"}
+    assert O.entity("NATO, c'est quoi ?").args == {"name": "NATO"}
+    assert O.entity("Banque de France, c'est quoi ?").args == {"name": "Banque de France"}
 
 
 def test_catalogue_and_examples_teach_species_and_breeds():
     line = next(x for x in catalog.text("fr").splitlines() if "lookup_entity(" in x)
     assert "espèce" in line and "race" in line
-    assert any(ex == "cest quoi un maine coon" for ex, _ in catalog.BY_NAME["lookup_entity"].examples)
+    assert any(ex == "cest quoi un shiba inu" for ex, _ in catalog.BY_NAME["lookup_entity"].examples)
     shots = " ".join(q for q, _ in R._FEW_SHOT["fr"])
-    assert "maine coon" in shots and "KPI" in shots
+    assert "shiba inu" in shots and "un ETP" in shots
+
+
+def test_prompt_examples_stay_off_the_eval_set():
+    # a few-shot or a catalogue example equal to an eval item measures the prompt, not the router
+    bench = {" ".join(R.fold(q).split()) for q, _l, _n in ED.FIXED_SET}
+    shots = [q.split(":", 1)[1] for lang in ("fr", "en") for q, _ in R._FEW_SHOT[lang]]
+    examples = [ex for m in catalog.MODULES for ex, _ in m.examples]
+    assert not [q for q in shots + examples if " ".join(R.fold(q).split()) in bench]
 
 
 def test_training_examples_are_valid_labels_and_stay_off_the_eval_set():
@@ -152,6 +172,14 @@ def test_next_steps_keep_a_new_subject_and_a_recall_of_another_conversation():
     # no earlier turn: the photos step stays
     kept, _ = nextsteps.validate(STEPS, request="C'est quoi Maine Coon ?", answer="Une race de chat.")
     assert "Montre-moi des photos de Maine Coon" in [k["label"] for k in kept]
+
+
+def test_a_step_labelled_with_another_module_is_no_recall():
+    # « Retrouve des photos de chats » (images) in a talk about dogs: « retrouve » and « chats » are not a recall
+    assert not nextsteps.recall_here("Retrouve des photos de chats", "Retrouve des photos de chats", "images",
+                                     "Parle-moi des chiens")
+    assert nextsteps.recall_here("Retrouve l'échange sur les chats", "Retrouve l'échange sur les chats", None,
+                                 "Parle-moi des chats")
 
 
 def test_done_before_in_english():

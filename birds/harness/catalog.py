@@ -215,7 +215,7 @@ MODULES: tuple[Module, ...] = (
         "term to define)",
         {"name": Arg("str", True, fr="nom propre", en="proper name")},
         (("c'est quoi Airbus ?", {"name": "Airbus"}), ("c'est qui marie curi ?", {"name": "Marie Curie"}),
-         ("cest quoi un maine coon", {"name": "Maine Coon"}), ("what's an axolotl?", {"name": "Axolotl"}),
+         ("cest quoi un shiba inu", {"name": "Shiba Inu"}), ("what's a quokka?", {"name": "Quokka"}),
          ("tell me about the OECD", {"name": "OECD"}), ("who is albert einstien", {"name": "Albert Einstein"})),
     ),
     Module(

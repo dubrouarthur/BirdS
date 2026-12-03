@@ -517,7 +517,7 @@ FALSE_FRIEND = re.compile(
     r"our|your|his|her|their|this|that|these|those|it|le\s+meilleur|la\s+meilleure|le\s+mieux|"
     r"la\s+diff[ée]rence|le\s+probl[èe]me|la\s+proc[ée]dure|le\s+plus|la\s+suite|le\s+but|le\s+souci|"
     r"le\s+programme|le\s+plan|le\s+truc|le\s+principe|l'id[ée]e|la\s+question|la\s+r[ée]ponse|le\s+d[ée]lire|"
-    r"the\s+(?:best|difference|problem|point|plan|next)|next)\b",
+    r"the\s+(?:best|difference|problem|point|plan|next|matter|deal|catch)|next)\b",
     re.I,
 )
 _INDEF = re.compile(r"^(?:un|une|a|an)\s+", re.I)
@@ -525,16 +525,17 @@ _INDEF = re.compile(r"^(?:un|une|a|an)\s+", re.I)
 _GENERIC = re.compile(rf"^(?:un|une|a|an)\b|^the(?!\s+(?-i:[A-Z]))|{FALSE_FRIEND.pattern}", re.I)
 
 
-def _titled(x: str) -> str:
-    """« un Maine Coon », « une Tesla »: after an indefinite article, words the user capitalised themselves name a
-    thing (a breed, a brand, a model); « un KPI », « un CDI » (an acronym alone) are terms to define. '' otherwise."""
-    rest = _INDEF.sub("", x.strip(" '\"«»?.!"), count=1)
-    words = rest.split()
-    if rest == x.strip(" '\"«»?.!") or not words or len(words) > 4:
-        return ""
-    if all(w[:1].isupper() for w in words if w.lower() not in ("de", "du", "des", "la", "le")) and not (
-            len(words) == 1 and words[0].isupper()):  # fmt: skip
-        return rest
+def _after_name(x: str) -> str:
+    """« Le Maine Coon, c'est quoi ? », « l'OCDE c koi », « NATO, c'est quoi ? »: the name typed first, when its form
+    says it is one (an article before it, an acronym, a capital past the first word). The capital of the message's
+    first word says nothing (« Bon, c'est quoi ? », « Merci, c'est quoi ? », « Paris, c'est quoi ? »): the model's
+    call. '' otherwise."""
+    x = x.strip(" '\"«»?.!")
+    if re.match(r"(?i:le|la|les|l'|the)\s*\S", x):
+        return x
+    words = x.split()
+    if (len(words) == 1 and len(x) >= 2 and x.isupper()) or any(w[:1].isupper() for w in words[1:]):
+        return x
     return ""
 
 
@@ -580,8 +581,11 @@ def entity(text: str, lang: str = "fr") -> Intent | None:
         if not m:
             continue
         raw = m.group("x")
-        if rx in (_RX_WHAT, _RX_WHAT_AFTER) and _titled(raw):
-            raw = _titled(raw)  # « c'est quoi un Maine Coon ? »: the user's own capitals name it
+        if rx is _RX_WHAT_AFTER:
+            raw = _after_name(raw)
+        # « c'est quoi un Maine Coon / un Kpi / une Hypothèque ? »: after « un / a » the parsers never decide, even on
+        # the user's capitals (a breed or a term to define: the model's judgement, its training examples); _proper
+        # leaves them out, and the hybrid merge never adds a parser card the model did not choose there
         x = _proper(raw, figure=rx is _RX_WAS)
         if rx is _RX_FACT and not countries.find(x):
             continue  # « la capitale de notre réseau »: only a country's facts
