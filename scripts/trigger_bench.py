@@ -46,6 +46,7 @@ import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric 
 import bench_recall  # noqa: E402  (the personal recall: past exchanges, deliverables, notes)
 import bench_route  # noqa: E402  (road routes: travel time and distance, IGN Géoplateforme)
 import bench_water  # noqa: E402  (tap water of a French commune: the health agencies' checks)
+import bench_workbook  # noqa: E402  (the user's own workbook: edits, audits, formulas explained; docs/SPREADSHEET.md)
 
 CHART_YES = [
     "fais un graphique des ventes : janvier 120, février 135, mars 160",
@@ -1312,6 +1313,8 @@ def quick_ok(item) -> bool:
         return kind is None and not started and _regex_calls(q).get("lookup_entity") is not None
     if key == "web":
         return kind is None and not started and "web_search" not in route(q)
+    if key == "sheet":  # « Tableur », the file attached: the workbook module's audit (its turn comes before the canvas)
+        return not started and bench_workbook.started((q, "audit"))
     return False
 
 
@@ -1691,6 +1694,10 @@ if __name__ == "__main__":
         ("calc_values", CALC_VALUES_YES, CALC_VALUES_NO, calc_value),
         ("data_analysis", DATA_YES, DATA_NO, data_planned),
         ("data_earlier", DATA_EARLIER_YES, DATA_EARLIER_NO, data_earlier, data_earlier_touched),
+        # the user's own workbook (scripts/bench_workbook.py): an edit, an audit, a formula explained is the workbook
+        # module's turn; the false friends without a file, an unrelated turn and a plain computation never are
+        ("workbook", bench_workbook.WORKBOOK_YES, bench_workbook.WORKBOOK_NO, bench_workbook.started,
+         bench_workbook.touched),
         (
             "opendata",
             bench_opendata.OPENDATA_YES,

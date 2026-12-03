@@ -2,7 +2,7 @@
 // user's own Excel is attached and « corrige les formules » gives the card with version 2, its diff (F9), « Annuler »
 // and 2-3 next steps; the grid opens (tabs, frozen header, keyboard), a cell is edited then undone, the new version is
 // downloaded and re-read; a 50 000-row CSV scrolls to its end in a virtual grid.
-//   .venv/bin/python scripts/serve.py --demo --port 9241 &
+//   BIRD_RATE_LIMIT=0 .venv/bin/python scripts/serve.py --demo --port 9241 &   (a dozen turns and grid calls per config: no 429)
 //   BIRD_URL=http://127.0.0.1:9241/ SHOTS=/tmp/shots node tests/e2e/workbook.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`. ONLY=<config part>.
 // Checks too: no third-party request, no CSP or script error, no horizontal page scroll.

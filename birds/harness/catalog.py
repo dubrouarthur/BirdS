@@ -345,6 +345,26 @@ MODULES: tuple[Module, ...] = (
     ),
 )  # fmt: skip
 
+# ---- the user's workbook (birds/harness/workbook, docs/SPREADSHEET.md): decided by its own planner call, with the
+# workbook's sheets, regions, headers and audit findings as the schema's enums, only when a tabular file is in the
+# conversation; never in the router's catalogue (like analyze_table, which stays its plain-computation subset)
+MODULES += (
+    Module(
+        "workbook", CARD, "data",
+        "travail sur le classeur joint : requêtes, formules (expliquer, corriger, écrire), mise en forme, nettoyage, "
+        "nouvelle version téléchargeable",
+        "work on the attached workbook: queries, formulas (explain, fix, write), formatting, cleaning, a new "
+        "downloadable version",
+        {"intent": Arg("enum", True, choices=("query", "edit", "audit", "explain", "formula_help", "none"),
+                       fr="intention", en="intent")},
+        (("corrige les formules", {"intent": "edit"}),
+         ("explique la formule de E9", {"intent": "explain"}),
+         ("vérifie mon fichier", {"intent": "audit"}),
+         ("which customers bought in both 2024 and 2025?", {"intent": "query"})),
+        available=False,
+    ),
+)  # fmt: skip
+
 # ---- personal recall (birds/harness/tools/recall.py, docs/PERSONALIZATION.md § Rappel): the person's OWN synced
 # exchanges, deliverables, past cards and memory notes. Described here, offered only when the turn carries that
 # person's recall (router.available_names): an ordinary turn's catalogue is unchanged.

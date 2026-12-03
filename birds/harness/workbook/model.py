@@ -187,6 +187,16 @@ def open_book(path: Path | str, name: str | None = None) -> Book:
             wb = openpyxl.load_workbook(str(p), data_only=False, keep_vba=keep_vba, keep_links=True)
     except Exception as e:  # noqa: BLE001 - a damaged or encrypted file
         raise WorkbookError(f"this workbook cannot be read ({type(e).__name__})") from None
+    if getattr(wb, "vba_archive", None) is not None:
+        # openpyxl keeps the macros in a ZipFile opened in « a » mode on a BytesIO: collected in a cycle, its __del__
+        # seeks a closed buffer (« I/O operation on closed file »). A read-only copy is all the writer needs.
+        import io
+        import zipfile
+
+        arc = wb.vba_archive
+        buf = arc.fp
+        arc.close()  # writes the central directory into ``buf`` (left open: the ZipFile did not open it)
+        wb.vba_archive = zipfile.ZipFile(io.BytesIO(buf.getvalue()), "r")
     book = book_from_openpyxl(wb, name, "xlsm" if keep_vba else "xlsx")
     book.cache = _cached_values(p, book)
     book.meta["inventory"] = inventory(p)

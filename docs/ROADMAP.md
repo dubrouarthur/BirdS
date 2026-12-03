@@ -121,6 +121,10 @@ Format : nom — pourquoi — source — effort.
 27. Génération d'images — offerte par les concurrents — FLUX.1-schnell (Apache-2.0) sur l'hôte du modèle ; sécurité des contenus et transparence AI Act — L.
 28. Dictionnaire et synonymes (Wiktionnaire) — plus mineur, le modèle couvre l'essentiel — fr.wiktionary.org REST (CC BY-SA, quotas) — S.
 29. Scores et calendriers sportifs — peu de valeur pour le bureau — OpenLigaDB ou TheSportsDB (licences restrictives) — M.
+30. **Classeur (tableur)** — fait le 03/12/2026 (`birds/harness/workbook`, `docs/SPREADSHEET.md`) : le fichier Excel
+    de la personne interrogé, audité, corrigé et amélioré par patchs validés, rendu en .xlsx versionné. Reste : la
+    mesure en ligne du planificateur (`scripts/workbook_eval.py --cases live8`), l'écriture OOXML chirurgicale pour
+    garder formes et segments, 20 Mo avec Bird local, filtres en vue seule dans la grille — M.
 
 ## Affinage ciblé du modèle (recommandé le 02/12/2026, à lancer quand le propriétaire le demande)
 

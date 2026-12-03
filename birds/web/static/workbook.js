@@ -15,7 +15,7 @@ import * as K from "./workbook-core.js";
 const { L, fill } = K;
 const ROW_H = 28;
 const ROW_H_PHONE = 36;
-const HEAD_W = 46; // the row numbers' column
+const HEAD_W = 46; // the row numbers' column (wider past 9 999 rows: see headW)
 const DIFF_MAX = 12;
 const QUERY_ROWS = 50;
 
@@ -520,7 +520,11 @@ class Viewer {
     const s = this.sheet;
     this.ws = this.widths();
     this.left = K.lefts(this.ws);
-    const width = HEAD_W + this.left[this.ws.length + 1];
+    // the row numbers' column fits the last row number (« 50001 » would overflow 46 px)
+    const digits = String(s.rows).length;
+    this.headW = digits > 4 ? 12 + 9 * digits : HEAD_W;
+    this.grid.style.setProperty("--wb-rhw", `${this.headW}px`);
+    const width = this.headW + this.left[this.ws.length + 1];
     this.grid.setAttribute("aria-rowcount", String(s.rows + 1));
     this.grid.setAttribute("aria-colcount", String(s.cols + 1));
     this.grid.setAttribute("aria-label", fill(this.w.grid, { sheet: s.name }));
@@ -542,7 +546,7 @@ class Viewer {
     if (!s) return;
     const headH = this.rowH;
     const vr = K.virtualRows(Math.max(0, this.grid.scrollTop), this.grid.clientHeight - headH, this.rowH, s.rows, 10);
-    const vc = K.virtualCols(this.grid.scrollLeft, this.grid.clientWidth - HEAD_W, this.ws, 2);
+    const vc = K.virtualCols(this.grid.scrollLeft, this.grid.clientWidth - this.headW, this.ws, 2);
     const freezeR = s.freeze?.r || 0;
     const headers = s.headers || {};
     // column heads: letter, header name, type glyph
@@ -593,7 +597,7 @@ class Viewer {
   }
 
   place(el, c, r = 0) {
-    el.style.left = `${HEAD_W + this.left[c]}px`;
+    el.style.left = `${this.headW + this.left[c]}px`;
     let width = this.ws[c - 1];
     const m = r && (this.sheet.merged || []).find((x) => x[0] === r && x[2] === r && x[1] === c && x[3] > c);
     if (m) {
@@ -668,7 +672,7 @@ class Viewer {
     }
     const x = this.left[c];
     const wd = this.ws[c - 1];
-    const viewW = g.clientWidth - HEAD_W;
+    const viewW = g.clientWidth - this.headW;
     if (x < g.scrollLeft) g.scrollLeft = x;
     else if (x + wd > g.scrollLeft + viewW) g.scrollLeft = x + wd - viewW;
   }

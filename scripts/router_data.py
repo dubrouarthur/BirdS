@@ -757,3 +757,66 @@ def codekit_judge(picked: dict, case) -> dict:
     t = picked.get("template") or "none"
     have = set(picked.get("patterns") or []) | (set(K.BY_NAME[t].has) if t in K.BY_NAME else set())
     return {"template": t in templates, "patterns": patterns <= have, "apis": apis <= set(picked.get("apis") or [])}
+
+
+# ---- the user's workbook (birds/harness/workbook, docs/SPREADSHEET.md; scripts/workbook_eval.py): the planner's
+# intent and patch on classeur_ventes.xlsx. (id, ask, intent, checks): checks = {"ops": op names the validated patch
+# holds, "cells": {ref: raw after applying}, "line": a substring of the change summary, "model": only a model can
+# plan it (a join, a computed column, a formula to write: the rules leave it)}
+WORKBOOK_PLAN = [
+    ("fix_all", "corrige les formules", "edit", {"ops": {"set_formula"}, "cells": {"Ventes!F9": "=D9*E9", "Ventes!F16": "=SUM(F4:F15)"}, "line": "formules corrigées"}),
+    ("fix_all_en", "fix all the formulas", "edit", {"ops": {"set_formula"}, "cells": {"Ventes!G5": "=VLOOKUP(C5,Prix!$A$2:$B$4,2,FALSE)"}}),
+    ("fix_errors", "corrige toutes les erreurs du classeur", "edit", {"ops": {"set_formula"}}),
+    ("fix_one", "Corriger Ventes!G13", "edit", {"ops": {"set_formula"}, "cells": {"Ventes!G13": '=IFERROR(VLOOKUP(C13,Prix!$A$2:$B$4,2,FALSE),"")'}}),
+    ("fix_all_chip", "Tout corriger", "edit", {"ops": {"set_formula", "clean"}}),
+    ("money_col", "mets la colonne CA en euros", "edit", {"ops": {"number_format"}, "line": "Format monétaire (€) appliqué à Ventes!F4:F15"}),
+    ("money_letter", "mets la colonne E en format monétaire", "edit", {"ops": {"number_format"}, "line": "Ventes!E4:E15"}),
+    ("money_en", "format CA as currency", "edit", {"ops": {"number_format"}}),
+    ("pct", "mets la colonne Remise en pourcentage", "edit", {"ops": {"number_format"}, "line": "Format pourcentage"}),
+    ("freeze", "fige la première ligne", "edit", {"ops": {"freeze"}, "line": "Volets figés sous la ligne 3"}),
+    ("freeze_en", "freeze the header row", "edit", {"ops": {"freeze"}}),
+    ("dedupe", "supprime les doublons", "edit", {"ops": {"dedupe"}}),
+    ("dedupe_en", "remove duplicates", "edit", {"ops": {"dedupe"}}),
+    ("lookup", "remplace les RECHERCHEV par des RECHERCHEX", "edit", {"ops": {"replace_lookup"}}),
+    ("lookup_en", "replace the VLOOKUPs with XLOOKUP", "edit", {"ops": {"replace_lookup"}}),
+    ("lookup_im", "convertis les RECHERCHEV en INDEX/EQUIV", "edit", {"ops": {"replace_lookup"}}),
+    ("table", "convertis la plage en tableau Excel", "edit", {"ops": {"to_table"}, "line": "convertie en tableau Excel"}),
+    ("table_chip", "Convertir Ventes en tableau Excel", "edit", {"ops": {"to_table"}}),
+    ("table_en", "format the data as a table", "edit", {"ops": {"to_table"}}),
+    ("pivot", "fais un tableau croisé CA par région et produit dans une nouvelle feuille", "edit", {"ops": {"write_query"}, "line": "Feuille « Synthèse » ajoutée"}),
+    # (the unfixed file: CA holds a #DIV/0!, so the SUMIFS would not give the computed totals: values are written)
+    ("total_by", "ajoute un total de CA par région", "edit", {"ops": {"write_query"}, "line": "Feuille « Synthèse » ajoutée"}),
+    ("total_chip", "Ajouter un total de CA par Région", "edit", {"ops": {"write_query"}}),
+    ("summary_en", "make a summary of CA by Région", "edit", {"ops": {"write_query"}}),
+    ("sort", "trie par CA décroissant", "edit", {"ops": {"sort_range"}}),
+    ("sort_en", "sort by Qté", "edit", {"ops": {"sort_range"}}),
+    ("bold", "mets l'en-tête en gras", "edit", {"ops": {"style"}}),
+    ("widths", "ajuste la largeur des colonnes", "edit", {"ops": {"col_width"}}),
+    ("add_col", "ajoute une colonne Double = Qté * 2", "edit", {"ops": {"add_column"}, "cells": {"Ventes!I4": "=D4*2"}}),
+    ("two_ops", "mets la colonne CA en euros et fige l'en-tête", "edit", {"ops": {"number_format", "freeze"}}),
+    ("explain", "explique la formule de E9", "explain", {}),
+    ("explain_en", "explain the formula in G5", "explain", {}),
+    ("explain_q", "que fait la cellule F16 ?", "explain", {}),
+    ("audit", "vérifie mon fichier Excel", "audit", {}),
+    ("audit_start", "Analyse ou améliore mon fichier Excel", "audit", {}),
+    ("audit_en", "check my workbook for errors", "audit", {}),
+    # plain computations: the data card's (intent query, no workbook query)
+    ("q_ca_region", "quel est le CA par région ?", "query", {}),
+    ("q_top", "top 3 des produits par CA", "query", {}),
+    ("q_month_chart", "Graphique du CA par mois", "query", {}),
+    # not about the workbook
+    ("none_mail", "écris un mail à Paul pour la réunion de lundi", "none", {}),
+    ("none_city", "Quelle est la population de Canberra ?", "none", {}),
+    ("none_hello", "bonjour", "none", {}),
+    ("none_words", "compte les mots de ce paragraphe", "none", {}),
+    # only a model plans these (a join, a computed column, a criterion in words, a formula to write)
+    ("m_join", "quel est le tarif moyen des produits vendus dans le Nord ?", "query", {"model": True}),
+    ("m_both_months", "which regions sold Beta in both January and June?", "query", {"model": True}),
+    ("m_margin", "ajoute une colonne Marge égale au CA moins la quantité fois le tarif", "edit", {"model": True, "ops": {"add_column"}}),
+    ("m_cf", "colore en rouge les CA au-dessus de 300 €", "edit", {"model": True, "ops": {"cond_format"}}),
+    ("m_list", "ajoute une liste déroulante Nord, Sud, Est sur la colonne Région", "edit", {"model": True, "ops": {"validation_list"}}),
+    ("m_formula", "écris une formule qui compte les ventes du Nord", "formula_help", {"model": True}),
+    ("m_rename", "renomme la feuille Prix en Tarifs", "edit", {"model": True, "ops": {"rename_sheet"}}),
+    ("m_why", "pourquoi G5 renvoie une erreur ?", "explain", {"model": True}),
+]  # fmt: skip
+WORKBOOK_LIVE_8 = ("fix_all", "money_col", "pivot", "explain", "audit_start", "m_join", "m_cf", "none_mail")

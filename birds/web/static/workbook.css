@@ -536,7 +536,7 @@
   position: sticky;
   inset-inline-start: 0;
   z-index: 2;
-  inline-size: 46px;
+  inline-size: var(--wb-rhw, 46px);
   block-size: 100%;
   background: var(--surface-2);
   border-inline-end: 1px solid var(--line-strong);
@@ -612,7 +612,7 @@
   z-index: 2;
   display: grid;
   place-items: center end;
-  inline-size: 46px;
+  inline-size: var(--wb-rhw, 46px);
   block-size: 100%;
   padding-inline-end: 8px;
   border-inline-end: 1px solid var(--line-strong);
@@ -620,6 +620,7 @@
   background: var(--surface-2);
   color: var(--muted);
   font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
 }
 .wb-c {
   position: absolute;
