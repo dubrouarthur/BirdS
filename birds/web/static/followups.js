@@ -380,9 +380,6 @@ export function breaksTimeline(item, answer) {
   return RESHAPE.test(` ${fold(item?.label)} ${fold(item?.prompt)} `);
 }
 
-/** The chips of an answer: Bird's own next steps first, then the widget chips (weather, map, draft…) to fill up
- * to three, without repeating a request. No regex cuts Bird's question into pieces any more. ``played``: the
- * request this answer replies to (a chip just clicked is never offered again under its own result). */
 /** A next step that asks for pictures (« Ajoute des images aux châteaux »). */
 const PICTURE_ASK = /\b(?:ajout\w*|met[st]?|ins[eè]r\w*|illustr\w*|add|put|insert)\b[^.?!]{0,40}\b(?:images?|photos?|illustrations?|pictures?|visuels?)\b/i;
 
@@ -393,6 +390,9 @@ export function justDone(answer, x) {
   return !!(code?.images && PICTURE_ASK.test(`${x?.label || ""} ${x?.prompt || ""}`));
 }
 
+/** The chips of an answer: Bird's own next steps first, then the widget chips (weather, map, draft…) to fill up
+ * to three, without repeating a request. No regex cuts Bird's question into pieces any more. ``played``: the
+ * request this answer replies to (a chip just clicked is never offered again under its own result). */
 export function chipItems(answer, played = "") {
   if (!answer) return [];
   const done = fold(played);

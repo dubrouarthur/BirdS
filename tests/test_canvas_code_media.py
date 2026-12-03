@@ -44,13 +44,19 @@ def _media(query: str, mid: str):
 
 
 @pytest.mark.parametrize("words", ["ajoute des images", "Ajoute des photos des châteaux", "mets quelques images",
-                                   "illustre la page", "add some pictures", "insère une photo de Chambord"])
+                                   "illustre la page", "add some pictures", "insère une photo de Chambord",
+                                   "des photos des châteaux", "avec une image de fond", "ajoute une image de la ville"])
 def test_picture_asks(words):
     assert codemedia.wants(words)
 
 
 @pytest.mark.parametrize("words", ["ajoute une page contact", "change le thème en bleu", "retire les images",
-                                   "remove the pictures", "corrige l'erreur du script", "sans images"])
+                                   "remove the pictures", "corrige l'erreur du script", "sans images",
+                                   # review 03/12/2026: a bare « des » / « une » before the word was enough
+                                   "travaille notre image de marque", "imagine une page d'accueil", "ajoute une icône",
+                                   "change la taille des images", "une image vaut mille mots : raccourcis",
+                                   "donne une meilleure image de l'entreprise", "improve the brand image",
+                                   "compresse les images", "les images sont trop grandes"])
 def test_not_picture_asks(words):
     assert not codemedia.wants(words)
 
@@ -277,3 +283,54 @@ def test_auto_never_reasons_below_the_floor(monkeypatch, tmp_path):
     seen.clear()
     Agent(FakeClient(["Bonjour."]), _Tok(), cfg, hooks=Hooks(on_reflexion=seen.append)).run("x", reflexion="colibri")
     assert seen[0]["level"] == "colibri"  # a bird the person chose stays
+
+
+# ------------------------------------------------------------------ review 03/12/2026: the other ways in
+
+
+@pytest.mark.parametrize("name,lang,text,url", [
+    ("index.html", "html", '<svg><image href="https://x.org/d.jpg" width="10"/></svg>', "https://x.org/d.jpg"),
+    ("index.html", "html", '<svg><image xlink:href="https://x.org/e"/></svg>', "https://x.org/e"),
+    ("index.html", "html", '<video poster="https://x.org/h"></video>', "https://x.org/h"),
+    ("index.html", "html", '<input type="image" src="https://x.org/i">', "https://x.org/i"),
+    ("index.html", "html", '<link rel="icon" href="https://x.org/j.png">', "https://x.org/j.png"),
+    ("index.html", "html", '<meta property="og:image" content="https://x.org/k.jpg">', "https://x.org/k.jpg"),
+    ("index.html", "html", '<object data="https://x.org/m.svg"></object>', "https://x.org/m.svg"),
+    ("index.html", "html", '<div style="background:url(https://images.example.com/abc123)"></div>',
+     "https://images.example.com/abc123"),
+    ("style.css", "css", '.h{background-image:image-set("https://x.org/g.jpg" 1x);color:red}', "https://x.org/g.jpg"),
+    ("script.js", "js", 'const i = new Image(); i.src = "https://cdn.example.com/castle?w=600";',
+     "https://cdn.example.com/castle?w=600"),
+    ("script.js", "js", "const d = [{ nom: 'Chambord', photo: 'https://cdn.example.com/c1' }];",
+     "https://cdn.example.com/c1"),
+    ("script.js", "js", 'el.style.backgroundImage = "url(https://x.org/q)";', "https://x.org/q"),
+])
+def test_every_way_a_page_shows_a_picture_is_guarded(name, lang, text, url):
+    files = [{"name": name, "lang": lang, "text": text}]
+    bad = codemedia.scan(files, set(), {name})
+    assert [x["url"] for x in bad] == [url]
+    assert url not in codemedia.apply(files, bad, {})[0]["text"]
+    put = codemedia.apply(files, bad, {url: "images/chambord.jpg"})[0]["text"]
+    assert url not in put and "images/chambord.jpg" in put
+
+
+@pytest.mark.parametrize("name,lang,text", [
+    ("index.html", "html", '<a href="https://fr.wikipedia.org/wiki/Chambord">Wikipédia</a><abbr title="x">x</abbr>'),
+    ("index.html", "html", '<link rel="stylesheet" href="kit.css"><link rel="preconnect" href="https://fonts.gstatic.com">'),
+    ("style.css", "css", "@import url(https://fonts.googleapis.com/css2?family=Inter);"),
+    ("style.css", "css", "@font-face{font-family:X;src:url(https://x.org/font)}"),
+    ("script.js", "js", 'fetch("https://api.open-meteo.com/v1/forecast?latitude=47")'),
+])
+def test_links_fonts_and_apis_are_not_pictures(name, lang, text):
+    files = [{"name": name, "lang": lang, "text": text}]
+    assert codemedia.scan(files, set(), {name, "kit.css"}) == []
+
+
+def test_two_files_of_the_same_name_in_two_folders_are_two_reads():
+    from birds.harness import repair
+
+    c = repair.canonical
+    assert c("read_file", {"path": "canvas/kit.css"}) == c("read_file", {"path": "./kit.css"})
+    assert c("read_file", {"path": "pieces-jointes/mail.txt"}) == c("read_file", {"path": "mail.txt"})
+    assert c("read_file", {"path": "data/a.csv"}) != c("read_file", {"path": "b/a.csv"})
+    assert c("read_file", {"path": "src/index.html"}) != c("read_file", {"path": "index.html"})

@@ -41,14 +41,27 @@ _FILE = re.compile(r"images/[a-z0-9][a-z0-9-]{0,47}\.(?:jpg|png)")
 
 # ---------------------------------------------------------------- what asks for pictures (a hint, never the decider)
 
+_PICS = (r"(?:images?|photos?|photographies?|illustrations?|visuels?|pictures?|pics?|vignettes?|thumbnails?|"
+         r"galerie\s+(?:de\s+)?photos?|photo\s+gallery)")
+# an adding word before the pictures (« ajoute des images », « avec une image de fond »), or the pictures alone as the
+# whole ask (« des photos des châteaux ? »); a bare determiner is not one (« change la taille des images »: review
+# 03/12/2026)
 _WANT = re.compile(
-    r"(?i)\b(?:ajout\w*|met[st]?|mettre|ins[eè]r\w*|illustr\w*|int[eè]gr\w*|rajout\w*|place\w*|add|put|insert|"
-    r"include|with|avec|des|une?|quelques|plus\s+d['e]|more)\b[^.?!\n]{0,40}?\b(?:images?|photos?|photographies?|"
-    r"illustrations?|visuels?|pictures?|pics?|vignettes?|thumbnails?)\b|"
+    r"(?i)\b(?:ajout\w*|met[st]?|mettre|ins[eè]r\w*|illustr\w*|int[eè]gr\w*|rajout\w*|place\w*|add\w*|put|insert|"
+    r"include|with|avec|plus\s+d['e]|more)\b[^.?!:;\n]{0,40}?\b" + _PICS + r"\b|"
+    r"^\W*(?:(?:et\s+|and\s+|puis\s+)?(?:des|une?|quelques|some|a)\s+)?" + _PICS + r"\b[^.?!:;\n]{0,60}[.?!]?\s*$|"
     r"\b(?:illustre|illustrate)\b"
 )
 _NO = re.compile(r"(?i)\b(?:sans|retire\w*|enl[eè]ve\w*|supprim\w*|remove|without|delete|no)\s+(?:les\s+|des\s+|the\s+)?"
-                 r"(?:images?|photos?|illustrations?|pictures?)\b")
+                 r"(?:images?|photos?|illustrations?|pictures?)\b|"
+                 # the image a brand or a company gives, never a picture
+                 r"\bimages?\s+(?:de\s+marque|d['e]\s*(?:l['a]\s*|la\s+|le\s+|notre\s+|votre\s+|son\s+|leur\s+)?"
+                 r"(?:entreprise|soci[ée]t[ée]|marque|bo[iî]te|agence))\b|"
+                 r"\bbrand\s+image\b|\bimage\s+of\s+(?:the\s+|our\s+|your\s+)?(?:brand|company|firm)\b|"
+                 r"\bune\s+image\s+vaut\b|\ba\s+picture\s+is\s+worth\b|"
+                 # what is done to the pictures already there (their size, their place), not new ones
+                 r"\b(?:taille|dimensions?|alignement|r[ée]solution|poids|size|alignment|resolution|weight)\s+"
+                 r"(?:des|de\s+l['a]\s*|of\s+the)\s*(?:images?|photos?|pictures?)\b")
 
 
 def wants(words: str) -> bool:
@@ -280,6 +293,21 @@ _REMOTE = re.compile(r"(?i)^\s*(?:https?:)?//")
 _IMG_LIKE = re.compile(rf"(?i)^\s*(?:https?:)?//(?:{_IMG_HOSTS}(?:[/:?#]|$)|[^\s\"'`)]+{_IMG_EXT}$)")
 _LOCAL_IMG = re.compile(rf"(?i)^(?!data:|blob:|#|[a-z][\w+.-]*:|//)[^\s\"'`)]+{_IMG_EXT}$")
 _TAG = re.compile(r"<(img|source)\b[^>]*>", re.I)
+# the other places a page shows a picture (review 03/12/2026: they went through): an SVG <image href>, a video's
+# poster, an <input type=image>, and an image address in any other tag (<link rel=icon>, <meta og:image>, <object>,
+# <embed>, <iframe>); a link (<a href>) is never a picture
+_OTHER_TAG = re.compile(r"<(?!(?:img|source|a|script|style)\b)([a-z][\w:-]*)\b[^>]*>", re.I)
+_OTHER_ATTR = re.compile(r"""(\s(?:xlink:href|href|src|poster|data|content))\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))""",
+                         re.I)  # fmt: skip
+_ALWAYS = {("image", "href"), ("image", "xlink:href"), ("video", "poster"), ("input", "src"), ("feimage", "href"),
+           ("feimage", "xlink:href")}  # fmt: skip
+_IMAGE_SET = re.compile(r"""(?:-webkit-)?image-set\(([^;{}]*?)\)\s*(?=[;}"'\n]|!)""", re.I)
+_QUOTED = re.compile(r"""(["'])((?:https?:)?//[^"'\s]{4,600})\1""")
+_FONT_FACE = re.compile(r"@font-face\s*\{[^}]*\}", re.I)
+# a script string that is a picture by where it goes (« img.src = "https://cdn…/castle?w=600" », « photo: "…" »)
+_JS_PIC_CTX = re.compile(r"""(?:\.(?:src|poster|srcset)|backgroundImage|setAttribute\(\s*["'](?:src|srcset|poster|href)["']\s*,|"""
+                         r"""\b(?:img|image|images|photo|photos|picture|thumb\w*|src|poster|cover|avatar|background|"""
+                         r"""illustration|visuel)\s*:|\bnew\s+Image\b[^;]{0,40}?\.src)\s*=?\s*$""", re.I)  # fmt: skip
 _ATTR = r"""\b{name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))"""
 _CSS_URL = re.compile(r"""url\(\s*(["']?)([^"')\s]+)\1\s*\)""", re.I)
 _JS_STR = re.compile(r"""(["'`])((?:https?:)?//[^"'`\s]{4,600})\1""")
@@ -358,18 +386,39 @@ def scan(files: list[dict], allowed: set[str], have: set[str] | None = None) -> 
                     u = part.strip().split(" ")[0]
                     if invented(u):
                         out.append({"url": u, "query": alt or _url_words(u), "file": f["name"], "how": "srcset"})
-        if lang in ("html", "css"):
+            for m in _OTHER_TAG.finditer(text):
+                name, tag = m.group(1).lower(), m.group(0)
+                if name == "input" and (_attr(tag, "type") or "").lower() != "image":
+                    continue
+                for a in _OTHER_ATTR.finditer(tag):
+                    attr = a.group(1).strip().lower()
+                    u = html.unescape(next(g for g in a.groups()[1:] if g is not None))
+                    if not invented(u) or ((name, attr) not in _ALWAYS and not _IMG_LIKE.match(u)):
+                        continue
+                    out.append({"url": u, "query": _attr(tag, "alt") or _attr(tag, "aria-label") or _url_words(u),
+                                "file": f["name"], "how": name})  # fmt: skip
+        if lang in ("html", "css", "js"):
+            fonts = [(m.start(), m.end()) for m in _FONT_FACE.finditer(text)]
             for m in _CSS_URL.finditer(text):
                 u = m.group(2)
-                if invented(u) and (_IMG_LIKE.match(u) or _LOCAL_IMG.match(u) or not _REMOTE.match(u)):
-                    if not re.search(r"(?i)\.(?:woff2?|ttf|otf|eot|css)(?:[?#]|$)", u):
-                        out.append({"url": u, "query": _url_words(u), "file": f["name"], "how": "css"})
+                if not invented(u) or any(a <= m.start() < b for a, b in fonts):
+                    continue
+                if lang == "js" and not _REMOTE.match(u):
+                    continue
+                if re.search(r"@import\s*$", text[max(0, m.start() - 12) : m.start()], re.I):
+                    continue  # a style sheet, not a picture
+                if not re.search(r"(?i)\.(?:woff2?|ttf|otf|eot|css)(?:[?#]|$)", u):
+                    out.append({"url": u, "query": _url_words(u), "file": f["name"], "how": "css"})
+            for m in _IMAGE_SET.finditer(text):
+                for q in _QUOTED.finditer(m.group(1)):
+                    if invented(q.group(2)):
+                        out.append({"url": q.group(2), "query": _url_words(q.group(2)), "file": f["name"], "how": "css"})
         scripts = [text] if lang == "js" else re.findall(r"<script\b[^>]*>([\s\S]*?)</script\s*>", text, re.I) \
             if lang == "html" else []  # fmt: skip
         for js in scripts:
             for m in _JS_STR.finditer(js):
                 u = m.group(2)
-                if _IMG_LIKE.match(u) and invented(u):
+                if invented(u) and (_IMG_LIKE.match(u) or _JS_PIC_CTX.search(js[max(0, m.start() - 80) : m.start()])):
                     out.append({"url": u, "query": _context_name(js, m.start()) or _url_words(u), "file": f["name"],
                                 "how": "js"})  # fmt: skip
     seen, uniq = set(), []
@@ -404,7 +453,23 @@ def apply(files: list[dict], found: list[dict], put: dict[str, str]) -> list[dic
                 return tag
 
             text = _TAG.sub(tag_fix, text)
-        if lang in ("html", "css"):
+
+            def other_fix(m: re.Match) -> str:
+                tag = m.group(0)
+
+                def attr_fix(a: re.Match) -> str:
+                    u = html.unescape(next(g for g in a.groups()[1:] if g is not None))
+                    if u not in bad:
+                        return a.group(0)
+                    return f'{a.group(1)}="{put[u]}"' if put.get(u) else ""
+
+                return _OTHER_ATTR.sub(attr_fix, tag)
+
+            text = _OTHER_TAG.sub(other_fix, text)
+        if lang in ("html", "css", "js"):
+            text = _IMAGE_SET.sub(lambda m: (m.group(0) if not any(q.group(2) in bad for q in _QUOTED.finditer(m.group(1)))
+                                             else next((f'url("{put[q.group(2)]}")' for q in _QUOTED.finditer(m.group(1))
+                                                        if put.get(q.group(2))), "none")), text)  # fmt: skip
             text = _CSS_URL.sub(lambda m: (f'url("{put[m.group(2)]}")' if put.get(m.group(2)) else "none")
                                 if m.group(2) in bad else m.group(0), text)  # fmt: skip
         if lang in ("html", "js"):

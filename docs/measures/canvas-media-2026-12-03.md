@@ -102,3 +102,40 @@ sombre, 360 sombre, crédits 360 clair ; document avec figures créditées 1440 
 - « refais le design » sur une page ouverte n'est pas reconnu comme une édition par `intents.edit_ask` (hors de ce
   chantier : routeur / autre workflow).
 - La garde générique des puces (`nextsteps`) est traitée par l'autre chantier.
+
+## Revue adverse (03/12/2026)
+
+Mêmes scripts (`scripts/canvas_media_eval.py --before <copie>`, `scripts/trigger_bench.py`), jeu fixe agrandi :
+3 réponses de code de plus (`review_svg_poster_meta` : `<svg><image href>`, `<video poster>`, `<meta og:image>`,
+`<link rel=icon>` ; `review_image_set` : `image-set("…")` et `url()` sans extension ; `review_js_noext` : `img.src`,
+`photo:` sans extension) et 11 non-demandes (« image de marque », « imagine… », « ajoute une icône », « change la
+taille des images », « une image vaut mille mots », « meilleure image de l'entreprise », « compresse les images »…).
+
+| Mesure (jeu agrandi)                              | Base f221175 | Bâtisseur fa83e40 | Après revue |
+| ------------------------------------------------- | ------------ | ----------------- | ----------- |
+| Demandes d'images qui planifient la recherche     | 0/15         | 15/15             | **15/15**   |
+| Faux plans sur d'autres demandes                  | 0/24         | 3/24              | **0/24**    |
+| Réponses de code avec une adresse inventée        | 10/13 (23)   | 3/13 (9 adresses) | **0/13 (0)**|
+| Adresse donnée par la personne gardée             | 1/1          | 1/1               | 1/1         |
+| Documents avec une adresse inventée               | 3/5          | 0/5               | 0/5         |
+| Réponses de chat avec un bloc de code             | 1/13         | 0/13              | 0/13        |
+| Banc des déclenchements                           | —            | 12491/12491       | **12502/12502** (`code_pictures` 39/39) |
+
+Corrections :
+- garde : `<image href|xlink:href>`, `poster`, `<input type=image>`, toute adresse d'image dans une autre balise
+  (`<link>`, `<meta>`, `<object>`, `<embed>`, `<iframe>` ; jamais `<a href>`), tout `url()` distant hors `@import` et
+  `@font-face`, `image-set("…")`, et une chaîne de script qui est une image par sa place (`.src =`, `photo:`,
+  `backgroundImage`…) même sans extension ; un appel d'API (`fetch` vers open-meteo) reste ;
+- indice `wants` : un déterminant seul (« des », « une ») ne suffit plus, un mot d'ajout ou la demande réduite aux
+  images ; « image de marque / de l'entreprise », « brand image », « une image vaut », taille / alignement / poids des
+  images exclus ;
+- garde de répétition : seuls `canvas/`, `pieces-jointes/` et `./` sont retirés du chemin (« data/a.csv » et
+  « b/a.csv » étaient pris pour le même appel et `read_file` retiré du tour).
+
+Latence (bornes, débit mesuré de l'endpoint ≈ 51 jetons/s) : plancher Hirondelle ≤ 689 jetons ≈ 13,5 s au plus sur
+un tour de canevas écrit par le modèle, Faucon ≤ 1 731 jetons ≈ 34 s au plus sur un tour d'images, plus ≤ 18 s de
+recherche ; ce sont des plafonds (le raisonnement est coupé au budget), pas des durées mesurées.
+
+Reste ouvert : une image en définition de référence Markdown (`![a][1]` + `[1]: https://…`) ou dans un SVG écrit dans
+un paragraphe de document reste du texte affiché (jamais chargé : le rendu échappe) ; adresse coupée en morceaux
+dans un script (`"https://images.unsplash" + ".com/…"`) non vue ; réponses de code hors canevas (chat) non gardées.
