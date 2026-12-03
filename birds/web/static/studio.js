@@ -48,12 +48,14 @@ function note(text, kind = "info", opts = {}) {
   return el;
 }
 
-/** An async action on a button: disabled while it runs (a double click does it once), aria-busy, a spinner. */
+/** An async action on a button: inert while it runs (a double click does it once: dataset.busy), aria-busy and
+ *  aria-disabled, a spinner. Never `disabled`: a browser blurs a focused button it disables, the focus fell on the
+ *  page and Escape then left the Studio with the form typed in (audit 4). The focus stays where the person is. */
 async function busy(btn, work) {
   if (btn?.dataset.busy) return undefined;
   if (btn) {
     btn.dataset.busy = "1";
-    btn.disabled = true;
+    btn.setAttribute("aria-disabled", "true");
     btn.setAttribute("aria-busy", "true");
     btn.classList.add("is-busy");
   }
@@ -62,12 +64,17 @@ async function busy(btn, work) {
   } finally {
     if (btn) {
       delete btn.dataset.busy;
-      btn.disabled = false;
+      btn.removeAttribute("aria-disabled");
       btn.removeAttribute("aria-busy");
       btn.classList.remove("is-busy");
     }
   }
 }
+// a click on a busy button does nothing (its action is already running): caught before any handler of the button
+document.addEventListener("click", (e) => {
+  const b = e.target instanceof Element ? e.target.closest("button[data-busy]") : null;
+  if (b) (e.preventDefault(), e.stopImmediatePropagation());
+}, true);
 
 /** The page's own style sheet, versioned like this module (birds/web/assets.py): with the page, never with the chat. */
 const styled = new Promise((done) => {
@@ -252,6 +259,18 @@ function drawList({ keepFocus = false } = {}) {
   else panel.append(...serversPanel());
   $("view-studio")?.classList.toggle("sd-has-agents", L.shownAgents().length > 0);
   body.replaceChildren(h("div", { class: "sd-list" }, errorBanner(), h("div", { class: "sd-listhead" }, tabs(), infoLine()), panel));
+  // at 360 px the tab bar scrolls: the selected tab is centred in view (« Serveurs MCP » was cut off), as in the API console
+  const bar = body.querySelector(".sd-tabs");
+  const on = bar?.querySelector('[aria-selected="true"]');
+  if (bar && on && bar.scrollWidth > bar.clientWidth) {
+    const b = bar.getBoundingClientRect();
+    const o = on.getBoundingClientRect();
+    bar.scrollLeft += o.left - b.left - (b.width - o.width) / 2;
+    // the fade at the right edge says « more »: gone once the last tab is in view
+    const end = () => bar.classList.toggle("is-end", bar.scrollLeft + bar.clientWidth >= bar.scrollWidth - 2);
+    bar.addEventListener("scroll", end, { passive: true });
+    end();
+  }
   if (active) $(active)?.focus({ preventScroll: true });
 }
 
@@ -1120,10 +1139,27 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
   const token = h("input", { id: "sd-srv-token", class: "sd-input sd-mono", type: "password", autocomplete: "off", maxlength: "4096", placeholder: saved ? t("studio.server.token.saved") : "" });
   const header = h("input", { id: "sd-srv-header", class: "sd-input sd-mono", type: "text", maxlength: "40", autocomplete: "off" });
   header.value = s.auth.header || "";
+  const tokenHint = h("p", { class: "sd-hint", text: t("studio.server.token.hint") });
   const tokenField = h("div", { class: "sd-field", hidden: !needToken },
     h("label", { for: "sd-srv-token", class: "sd-label", text: saved ? t("studio.server.token.replace") : t("studio.server.token") }), token,
-    h("p", { class: "sd-hint", text: t("studio.server.token.hint") }));
-  const headerField = s.auth.kind === "header" ? h("div", { class: "sd-field" }, h("label", { for: "sd-srv-header", class: "sd-label", text: t("studio.server.header") }), header) : null;
+    tokenHint);
+  // where the token goes: « Authorization: Bearer » (most servers) or a header of the server's choosing (X-Api-Key…)
+  const headerField = h("div", { class: "sd-field", hidden: s.auth.kind !== "header" },
+    h("label", { for: "sd-srv-header", class: "sd-label", text: t("studio.server.header") }), header,
+    h("p", { class: "sd-hint", text: t("studio.server.header.hint") }));
+  header.placeholder = "X-Api-Key";
+  const authKind = (kind) => h("label", { class: "sd-auth-opt" },
+    h("input", { type: "radio", name: "sd-srv-auth", value: kind, checked: (s.auth.kind === "header") === (kind === "header") || null }),
+    h("span", { text: t(`studio.server.auth.${kind}`) }));
+  const authChoice = h("div", { class: "sd-auth", role: "radiogroup", "aria-label": t("studio.server.auth") }, authKind("bearer"), authKind("header"));
+  authChoice.addEventListener("change", (e) => {
+    const kind = e.target?.value === "header" ? "header" : "bearer";
+    s.auth = { ...s.auth, kind };
+    headerField.hidden = kind !== "header";
+    if (kind === "header") header.focus();
+  });
+  tokenField.insertBefore(authChoice, tokenHint);
+  header.addEventListener("input", () => header.setAttribute("aria-invalid", header.value.trim() && !D.headerNameOk(header.value) ? "true" : "false"));
   const msg = h("p", { class: "sd-check-line", id: "sd-srv-msg", role: "status" });
   const tools = h("div", { class: "sd-listing" });
   const connectBtn = button("btn-outline btn-small", "retry", t("studio.server.connect"), () => connect(true), { id: "sd-srv-connect" });
@@ -1166,6 +1202,10 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
     const v = url.value.trim();
     clearTimeout(timer);
     if (!valid(v)) return manual ? say("bad", t("studio.err.bad_url")) : undefined;
+    if (s.auth.kind === "header" && !D.headerNameOk(header.value)) {
+      if (manual) (say("bad", t("studio.err.bad_header")), header.focus());
+      return undefined;
+    }
     if (!manual && v === lastUrl) return undefined; // the same address again: only « Connecter » (or Enter) retries
     lastUrl = v;
     dup = server ? null : D.findServerByUrl(L.lib.data.servers, v);
@@ -1262,7 +1302,7 @@ function serverEditor(server, { agent = null, onDone = () => {} } = {}) {
   });
   card.append(
     h("div", { class: "sd-field" }, h("label", { for: "sd-srv-url", class: "sd-label", text: t("studio.server.url") }), h("div", { class: "sd-inline" }, url, connectBtn)),
-    msg, tokenField, ...(headerField ? [headerField] : []),
+    msg, tokenField, headerField,
     h("div", { class: "sd-field" }, h("label", { for: "sd-srv-label", class: "sd-label", text: t("studio.server.label") }), label),
     tools,
     h("p", { class: "sd-safety is-small" }, icon("shield"), h("span", { text: t(agent ? "studio.server.safety.short" : "studio.server.safety") })),
@@ -2121,6 +2161,20 @@ function apply(turn, ev) {
  *  server card close themselves first. */
 function onEscape(e) {
   if (e.key !== "Escape" || e.isComposing || e.defaultPrevented || $("view-studio")?.hidden) return;
+  // an open server card is work in progress: Escape inside it cancels it (its own handler); with the focus lost
+  // on the page, Escape brings it back to the card rather than leaving the Studio and its typed address
+  const srv = document.querySelector("#view-studio .sd-srv-open");
+  if (srv && !document.querySelector("dialog[open], .sd-pop")) {
+    const at = e.target instanceof Element ? e.target : null;
+    if (!at || at === document.body || !at.closest("#view-studio") || at.closest(".sd-srv-open") === srv) {
+      if (!at?.closest(".sd-srv-open")) {
+        e.preventDefault();
+        e.stopPropagation();
+        (srv.querySelector("input:not([type=hidden]), button") || srv).focus({ preventScroll: true });
+      }
+      return;
+    }
+  }
   if (view.mode !== "edit" || !view.ui || document.querySelector("dialog[open], .sd-pop")) return;
   const target = e.target instanceof Element ? e.target : null;
   if (target?.closest("[data-esc-own]")) return;

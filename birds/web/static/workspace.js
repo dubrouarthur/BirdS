@@ -772,9 +772,14 @@ function paintSync(el = $("ws-sync")) {
   if (!el) return;
   const info = ws.info;
   const title = h("h4", { class: "ws-sub", id: "ws-sync-title", text: t("ws.sync.title") });
-  if (onLocalOrigin() || state.health?.bird_local) return el.replaceChildren(title, h("p", { class: "hint", text: t("ws.sync.local") }));
-  if (!ws.account) return el.replaceChildren(title, h("p", { class: "hint", text: t("ws.sync.signin") }));
-  if (!info?.sync?.available) return el.replaceChildren(title, h("p", { class: "hint ws-off-line", text: t("ws.sync.unavailable") }));
+  const shown = D.syncSection(state.health, { local: onLocalOrigin(), account: !!ws.account, available: !!info?.sync?.available });
+  el.hidden = shown === "none"; // no accounts or no sync here: nothing to promise, nothing to click
+  if (shown === "none") return el.replaceChildren();
+  if (shown === "local") return el.replaceChildren(title, h("p", { class: "hint", text: t("ws.sync.local") }));
+  if (shown === "signin")
+    return el.replaceChildren(title, h("p", { class: "hint", text: t("ws.sync.signin") }),
+      button("btn-outline btn-small", "", t("ws.sync.signin.cta"), () => hooks.signIn?.(), { id: "ws-sync-signin" }));
+  if (shown === "unavailable") return el.replaceChildren(title, h("p", { class: "hint ws-off-line", text: t("ws.sync.unavailable") }));
   const on = !!info.sync.on && !ws.stopped;
   const sw = h("input", {
     type: "checkbox",

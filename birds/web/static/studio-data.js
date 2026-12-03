@@ -285,6 +285,17 @@ export function defaultPicks(server, agent) {
 }
 
 /** What a server card shows of its secret: never the value (the browser only ever holds it sealed). */
+// a custom header for the token (X-Api-Key…): the same rule as the server (birds/web/studio/mcp.py check_header_name)
+const HEADER_NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,39}$/;
+const FORBIDDEN_HEADERS = new Set(["host", "content-length", "content-type", "accept", "connection", "cookie",
+  "transfer-encoding", "te", "upgrade", "mcp-session-id", "mcp-protocol-version", "proxy-authorization",
+  "x-forwarded-for", "x-forwarded-host", "x-real-ip", "forwarded", "origin", "referer", "user-agent", "keep-alive",
+  "expect"]);
+export const headerNameOk = (name) => {
+  const n = String(name ?? "").trim();
+  return HEADER_NAME.test(n) && !FORBIDDEN_HEADERS.has(n.toLowerCase());
+};
+
 export const tokenSaved = (server) => !!(server?.auth?.sealed || server?.auth?.saved);
 
 // ------------------------------------------------------------------ export / import

@@ -68,12 +68,13 @@ export function wallLine(left) {
   return left.n === 1 ? { key: "account.line.one", n: 1 } : { key: "account.line.many", n: left.n };
 }
 
-/** The benefits a free account really has, from the server's offer (never promised beyond it). */
-export function benefits(offer) {
+/** The benefits a free account really has, from the server's offer (never promised beyond it). Where the deployment
+ *  offers sync, « on all your devices, if you want » (never « they stay on this device » next to Réglages' offer). */
+export function benefits(offer, { sync = false } = {}) {
   const out = [];
   if (offer?.messages) out.push({ key: "account.benefit.messages", n: offer.messages });
   if (offer?.agent) out.push({ key: "account.benefit.agent", n: offer.agent });
-  out.push({ key: "account.benefit.device" });
+  out.push({ key: sync ? "account.benefit.sync" : "account.benefit.device" });
   return out;
 }
 

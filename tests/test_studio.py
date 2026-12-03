@@ -930,3 +930,22 @@ def test_templates_pass_the_server_rules():
     assert len(agents) == 12
     for a in agents:
         assert sorted(spec.clean_agent(a)["tools"]) == sorted(a["tools"]) and a["tools"], a["name"]
+
+
+def test_studio_connects_a_server_that_wants_its_key_in_a_custom_header():
+    """Studio : un serveur MCP qui lit sa clé dans X-Api-Key (choix « En-tête personnalisé » de la fiche)."""
+    fake = FakeMcp(token=TOKEN, header="X-Api-Key")
+    mcp.HTTP_FACTORY = lambda: httpx.Client(transport=fake.transport())
+    try:
+        with TestClient(create_app(settings())) as c:
+            bearer = c.post("/api/studio/mcp/connect", json={"server": server_rec(), "token": TOKEN})
+            assert bearer.status_code != 200  # Authorization: Bearer est refusé par ce serveur
+            srv = server_rec(auth={"kind": "header", "header": "X-Api-Key"})
+            r = c.post("/api/studio/mcp/connect", json={"server": srv, "token": TOKEN})
+            assert r.status_code == 200, r.text
+            assert TOKEN not in r.text and len(r.json()["tools"]) == 3
+            assert any(h.get("x-api-key") == TOKEN for h in fake.seen_headers)
+            bad = server_rec(auth={"kind": "header", "header": "Cookie"})
+            assert c.post("/api/studio/mcp/connect", json={"server": bad, "token": TOKEN}).status_code >= 400
+    finally:
+        mcp.HTTP_FACTORY = None

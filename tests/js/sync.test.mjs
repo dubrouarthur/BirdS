@@ -172,3 +172,17 @@ test("the memory reads the person's own words: no pasted document, no quote, lon
   const got = D.excerptFrom([{ id: "c", updated: 5, turns: [{ role: "user", content: pasted }, { role: "user", content: "```\nseul un bloc\n```" }] }]);
   assert.deepEqual(got.map((m) => m.t), ["Voici le document à résumer :\nRésume-le."], "a message left empty is not sent");
 });
+
+test("Réglages › Synchronisation: nothing without accounts or sync, a sign-in button when signed out (audit 4)", () => {
+  const on = { accounts: true, workspace: { sync: true } };
+  assert.equal(D.syncSection({ accounts: false, workspace: { sync: false } }), "none");
+  assert.equal(D.syncSection({ accounts: true, workspace: { sync: false } }), "none");
+  assert.equal(D.syncSection({ accounts: false, workspace: { sync: true } }), "none");
+  assert.equal(D.syncSection(null), "none");
+  assert.equal(D.syncSection(on), "signin");
+  assert.equal(D.syncSection(on, { account: true }), "unavailable");
+  assert.equal(D.syncSection(on, { account: true, available: true }), "panel");
+  assert.equal(D.syncSection({ ...on, bird_local: true }, { account: true }), "local");
+  assert.equal(D.syncSection(on, { local: true }), "local");
+  for (const l of ["fr", "en"]) assert.ok(WORKSPACE_STRINGS[l]["ws.sync.signin.cta"]);
+});

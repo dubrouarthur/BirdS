@@ -1078,7 +1078,7 @@ def create_app(
     def model_state() -> str:
         return ep.model_state(getattr(server, "llm", None)) if server is not None else "ready"
 
-    @app.get("/api/health")
+    @app.api_route("/api/health", methods=["GET", "HEAD"])
     def health(request: Request) -> dict:
         return public_health(request)
 
@@ -1663,7 +1663,9 @@ def create_app(
             }
             for a in body.attachments
         ]
-        backend, binding = backend_for(mode, request)
+        # off the event loop: a visitor's endpoint is resolved (DNS, guard.check_url) before it is bound, and one
+        # slow resolution must never freeze /api/health or another visitor's turn (audit 4)
+        backend, binding = await asyncio.to_thread(backend_for, mode, request)
         conv = tokens.digest(
             {
                 "m": [{k: m.get(k) for k in ("role", "content", "memo", "interrupted")} for m in messages],
@@ -1802,7 +1804,7 @@ def create_app(
             thinking = any(reflexion_mod.level(k).thinking for k in reflexion_mod.auto_levels(reflexion_levels))
         # « Ce que Bird retient » (birds/web/workspace): the notes of a signed-in person who chose the memory, on the
         # hosted model only, never in a temporary chat; the conversation's pinned snapshot keeps the prompt stable
-        someone = app.state.account_of(request) if accounts.enabled else None
+        someone = await asyncio.to_thread(app.state.account_of, request) if accounts.enabled else None  # HTTP refresh
         # BIRD_PERSONALIZE (docs/PERSONALIZATION.md): what this turn may use, decided by one pure function
         # (personal.gate, also replayed by scripts/personalization_eval.py): a temporary chat keeps only the declared
         # tone, « Pas cette fois » (nopers) nothing, the notes and the recall only on the hosted model, signed in
@@ -1861,9 +1863,19 @@ def create_app(
         queue: asyncio.Queue[Event | None] = asyncio.Queue()
         cancel = threading.Event()
 
+        def hand(item: Event | None) -> None:
+            """To the page's queue, from the worker thread: a loop closed meanwhile (shutdown, reload, a test's
+            client gone) drops the item instead of raising in the thread."""
+            if loop.is_closed():
+                return
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, item)
+            except RuntimeError:  # closed between the check and the call
+                pass
+
         def emit(event: Event) -> None:
             if not cancel.is_set():
-                loop.call_soon_threadsafe(queue.put_nowait, event)
+                hand(event)
 
         def sign(payload: dict) -> str:
             return tokens.sign({**payload, "conv": conv, "bind": binding}, s.signing_secret, s.confirm_ttl)
@@ -1932,7 +1944,7 @@ def create_app(
                 answer_cache.end(memo_token)
                 release(finished)
                 chat_streams.release(client_ip(request), slot)
-                loop.call_soon_threadsafe(queue.put_nowait, None)
+                hand(None)
 
         def quota_event(m: int, a: int) -> Event:
             """An adjustment once the headers are gone: applied to the counter (and to the store) here, and handed
@@ -2014,14 +2026,15 @@ def create_app(
 
     # ------------------------------------------------------------------ frontend
 
-    @app.get("/")
+    # GET and HEAD: uptime monitors, CDNs and link checkers ask with HEAD (audit 4)
+    @app.api_route("/", methods=["GET", "HEAD"])
     def index(request: Request) -> HTMLResponse:
         # versioned URLs + modulepreload (birds.web.assets); the first frame already in the page's language (an
         # English visitor never sees the French shell switch over: chat audit 4, CLS)
         lang = assets.page_lang(request.headers.get("accept-language"))
         return HTMLResponse(assets.index_html(lang=lang), headers={"Vary": "Accept-Language"})
 
-    @app.get("/static/v/{ver}/{path:path}", include_in_schema=False)
+    @app.api_route("/static/v/{ver}/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def static_versioned(ver: str, path: str):
         if path == assets.BUNDLE:  # the first screen's style sheets, as one file
             cache = assets.IMMUTABLE if assets.served(ver) else "no-cache"
@@ -2123,7 +2136,7 @@ def create_app(
                 site_versions[key] = hashlib.sha256(f.read_bytes()).hexdigest()[:10]
             return site_versions[key]
 
-        @app.get("/a-propos/{path:path}", include_in_schema=False)
+        @app.api_route("/a-propos/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
         def about_page(request: Request, path: str = ""):
             f = site_file(path.strip("/"))
             if f is None:

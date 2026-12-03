@@ -408,7 +408,7 @@ function benefitList(extra = "") {
   return h(
     "ul",
     { class: `acct-benefits ${extra}`.trim() },
-    benefits(acc.offer).map((b) => h("li", {}, icon("check"), h("span", { text: t(b.key, { n: b.n }) }))),
+    benefits(acc.offer, { sync: !!state.health?.workspace?.sync }).map((b) => h("li", {}, icon("check"), h("span", { text: t(b.key, { n: b.n }) }))),
   );
 }
 

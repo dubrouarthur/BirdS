@@ -292,3 +292,13 @@ export function ageDays(iso, now = Date.now()) {
   const t = iso ? Date.parse(iso) : NaN;
   return Number.isFinite(t) ? Math.max(0, Math.floor((now - t) / 86_400_000)) : null;
 }
+
+/** What Réglages › Données › Synchronisation shows (audit 4): nothing on a deployment without accounts or sync (no
+ *  « Connectez-vous… » where nobody can sign in), a calm line on Bird local, a sign-in button when signed out, the
+ *  switch once the account has it. */
+export function syncSection(health, { local = false, account = false, available = false } = {}) {
+  if (local || health?.bird_local) return "local";
+  if (!health?.accounts || !health?.workspace?.sync) return "none";
+  if (!account) return "signin";
+  return available ? "panel" : "unavailable";
+}

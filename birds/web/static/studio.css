@@ -116,6 +116,9 @@
   /* a tab that does not fit fades out at the edge: « Serveurs MCP » is never cut without a hint */
   mask-image: linear-gradient(to right, #000 calc(100% - var(--sp-5)), transparent);
 }
+.sd-tabs.is-end {
+  mask-image: none;
+}
 .sd-tabs::-webkit-scrollbar,
 .sd-panes-tabs::-webkit-scrollbar {
   display: none;
@@ -2041,4 +2044,36 @@ textarea.sd-input {
   #sd-import {
     min-block-size: 44px;
   }
+}
+
+/* an MCP server's token: « Authorization: Bearer » or a header of the server's choosing (X-Api-Key…) */
+.sd-auth {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin-block-start: var(--sp-1);
+}
+.sd-auth-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 36px;
+  padding-inline: var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.sd-auth-opt:has(input:checked) {
+  border-color: var(--ink-2);
+  color: var(--ink);
+  font-weight: 600;
+}
+.sd-auth-opt input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+#sd-srv-header[aria-invalid="true"] {
+  border-color: var(--danger-line);
 }

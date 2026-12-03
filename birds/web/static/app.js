@@ -42,7 +42,7 @@ import {
   setQuotaHandlers,
 } from "./quota.js"; // the daily quota without an account (docs/QUOTAS.md)
 import { legalLinks, sitePage } from "./account-data.js"; // the site's pages in the page's language
-import { initAccount } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
+import { initAccount, openPanel as openAccountPanel } from "./account.js"; // free accounts: the soft sign-up wall, the account panel
 // the waiting sheet while the hosted model's machine starts: bar, honest words, a little game (docs/WAKING.md)
 import { closeWaking, openWaking, setWakingHooks, wakeCard, wakingReady, wakingShown, wakingWatched, watchWaking } from "./waking.js";
 import {
@@ -4784,6 +4784,7 @@ async function init() {
   wsp.setWorkspaceHooks({
     slim,
     loadConv,
+    signIn: () => openAccountPanel(), // Réglages › Données › Synchronisation : « Se connecter »
     saveIndex: () => {
       store.set("bird.convs", JSON.stringify(state.convs));
       renderSidebar();

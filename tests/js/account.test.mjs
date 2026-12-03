@@ -53,6 +53,12 @@ test("the benefits are the server's offer, never more", () => {
   ]);
   assert.deepEqual(A.benefits({ messages: null, agent: null }), [{ key: "account.benefit.device" }]);
   assert.deepEqual(A.benefits(null), [{ key: "account.benefit.device" }]);
+  // sync offered here: never « they stay on this device » next to Réglages' « on all your devices » (audit 4)
+  assert.deepEqual(A.benefits({ messages: 100 }, { sync: true }), [
+    { key: "account.benefit.messages", n: 100 },
+    { key: "account.benefit.sync" },
+  ]);
+  assert.deepEqual(A.benefits(null, { sync: false }), [{ key: "account.benefit.device" }]);
 });
 
 test("email and code fields", () => {

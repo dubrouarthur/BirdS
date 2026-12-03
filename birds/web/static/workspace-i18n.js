@@ -65,6 +65,7 @@ export const WORKSPACE_STRINGS = {
     "ws.sync.unavailable":
       "La synchronisation n'est pas disponible pour le moment : vos conversations restent sur cet appareil et rien n'est envoyé.",
     "ws.sync.signin": "Connectez-vous pour retrouver vos conversations sur tous vos appareils.",
+    "ws.sync.signin.cta": "Se connecter",
     "ws.sync.local": "Bird local et le mode sécurisé gardent tout sur cet ordinateur : rien n'est synchronisé ici.",
     "ws.sync.uptodate": "À jour · {when}",
     "ws.sync.never": "Ce qui n'est jamais envoyé",
@@ -216,6 +217,7 @@ export const WORKSPACE_STRINGS = {
     "ws.sync.unavailable":
       "Sync is not available for the moment: your conversations stay on this device and nothing is sent.",
     "ws.sync.signin": "Sign in to find your conversations on all your devices.",
+    "ws.sync.signin.cta": "Sign in",
     "ws.sync.local": "Bird local and secure mode keep everything on this computer: nothing is synced here.",
     "ws.sync.uptodate": "Up to date · {when}",
     "ws.sync.never": "What is never sent",

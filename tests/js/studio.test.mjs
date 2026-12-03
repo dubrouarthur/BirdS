@@ -316,3 +316,9 @@ test("wording: no « (s) » plurals, no « à droite » (a phone has tabs), each
   for (const key of ["studio.skill.used", "studio.ch.starters", "studio.ch.skills", "studio.ch.mcp"])
     for (const lang of ["fr", "en"]) assert.ok(STUDIO_STRINGS[lang][`${key}.one`]?.includes("{n}"), `${lang} ${key}.one`);
 });
+
+test("MCP server: a custom header for the token follows the server's rule (X-Api-Key yes, Host or Cookie no)", () => {
+  for (const ok of ["X-Api-Key", "Api-Key", "x-token", "A1"]) assert.equal(D.headerNameOk(ok), true, ok);
+  for (const bad of ["", " ", "-X", "X_Api", "Host", "cookie", "Content-Type", "Mcp-Session-Id", "a".repeat(41), "X Api"]) assert.equal(D.headerNameOk(bad), false, bad);
+  assert.ok(STUDIO_STRINGS.fr["studio.server.header.hint"] && STUDIO_STRINGS.en["studio.server.header.hint"]);
+});
