@@ -18,7 +18,11 @@ modification, sans partenariat ni approbation. Les textes publics sont construit
   du site : un grand modèle en grand cercle, Bird S 4B en petit point (aires dans le rapport d'environ 100 à 1).
 - **Chiffres** : 4 milliards de paramètres, environ 100 fois plus petit qu'un grand modèle ; rien d'autre (ni Wh ni mL
   par requête, ni comparaison avec un autre assistant, ni « N fois moins »). Jamais le modèle de base, le matériel,
-  l'endroit où tourne le service, ni de date de lancement.
+  l'endroit où tourne le service, ni de date de lancement. Seul contexte chiffré, sourcé : selon l'Agence
+  internationale de l'énergie (rapport Energy and AI, avril 2025), la consommation d'électricité des centres de
+  données devrait doubler d'ici 2030, portée d'abord par l'IA. L'investissement dans l'infrastructure énergétique
+  (énergie renouvelable pour les centres de données) est une **ambition** : jamais « Bird investit » ni montant, site,
+  puissance ou partenaire.
 - **Planche « zone de protection »** (`press/logos/bird-logo-zone-de-protection.*` ; zone = la moitié de la hauteur de
   l'oiseau ; tailles minimales 24 px et 96 px) : proposition, [À compléter : validation par le propriétaire de la marque].
   Elle reste hors du ZIP et de la page tant qu'elle n'est pas validée.
@@ -39,18 +43,18 @@ Tableau régénéré par `kit.py` (poids : 1 Ko = 1000 octets, comme la méthode
 <!-- table:start -->
 | Fichier | Dimensions | Poids | Usage |
 |---|---|---|---|
-| `communiques/communique-01-petit-modele-francais-fr.pdf` | A4 | 140 Ko | Texte presse (PDF) |
-| `communiques/communique-01-petit-modele-francais-fr.md` | texte | 4 Ko | Texte presse (Markdown, à reprendre) |
-| `communiques/release-01-small-french-model-en.pdf` | A4 | 117 Ko | Texte presse (PDF) |
-| `communiques/release-01-small-french-model-en.md` | texte | 3 Ko | Texte presse (Markdown, à reprendre) |
-| `fiches/fiche-produit-fr.pdf` | A4 | 129 Ko | Texte presse (PDF) |
+| `communiques/communique-01-petit-modele-francais-fr.pdf` | A4 | 144 Ko | Texte presse (PDF) |
+| `communiques/communique-01-petit-modele-francais-fr.md` | texte | 5 Ko | Texte presse (Markdown, à reprendre) |
+| `communiques/release-01-small-french-model-en.pdf` | A4 | 121 Ko | Texte presse (PDF) |
+| `communiques/release-01-small-french-model-en.md` | texte | 4 Ko | Texte presse (Markdown, à reprendre) |
+| `fiches/fiche-produit-fr.pdf` | A4 | 130 Ko | Texte presse (PDF) |
 | `fiches/fiche-produit-fr.md` | texte | 4 Ko | Texte presse (Markdown, à reprendre) |
 | `fiches/fact-sheet-en.pdf` | A4 | 117 Ko | Texte presse (PDF) |
-| `fiches/fact-sheet-en.md` | texte | 3 Ko | Texte presse (Markdown, à reprendre) |
-| `fiches/messages-cles-faq-fr.pdf` | A4 | 121 Ko | Texte presse (PDF) |
-| `fiches/messages-cles-faq-fr.md` | texte | 3 Ko | Texte presse (Markdown, à reprendre) |
-| `fiches/key-messages-faq-en.pdf` | A4 | 107 Ko | Texte presse (PDF) |
-| `fiches/key-messages-faq-en.md` | texte | 3 Ko | Texte presse (Markdown, à reprendre) |
+| `fiches/fact-sheet-en.md` | texte | 4 Ko | Texte presse (Markdown, à reprendre) |
+| `fiches/messages-cles-faq-fr.pdf` | A4 | 128 Ko | Texte presse (PDF) |
+| `fiches/messages-cles-faq-fr.md` | texte | 5 Ko | Texte presse (Markdown, à reprendre) |
+| `fiches/key-messages-faq-en.pdf` | A4 | 113 Ko | Texte presse (PDF) |
+| `fiches/key-messages-faq-en.md` | texte | 4 Ko | Texte presse (Markdown, à reprendre) |
 | `logos/svg/bird-logo-horizontal-dark-on-light.svg` | vectoriel (188.5 × 60) | < 1 Ko | Logo, fond clair / light background |
 | `logos/svg/bird-logo-horizontal-light-on-dark.svg` | vectoriel (188.5 × 60) | < 1 Ko | Logo, fond sombre / dark background |
 | `logos/svg/bird-logo-stacked-dark-on-light.svg` | vectoriel (150 × 194) | 1 Ko | Logo, fond clair / light background |
@@ -83,10 +87,10 @@ Tableau régénéré par `kit.py` (poids : 1 Ko = 1000 octets, comme la méthode
 | `site/assets/presse/bird-hero-dark.webp` | 1600 × 900 px | 38 Ko | Page Presse du site |
 | `site/assets/presse/bird-hero-light.webp` | 1600 × 900 px | 38 Ko | Page Presse du site |
 | `site/assets/presse/bird-og-1200x630.png` | 1200 × 630 px | 185 Ko | Page Presse du site |
-| `site/assets/presse/bird-press-kit.zip` | archive | 3635 Ko | Page Presse du site |
-| `site/assets/presse/communique-01-petit-modele-francais-fr.pdf` | A4 | 140 Ko | Page Presse du site |
+| `site/assets/presse/bird-press-kit.zip` | archive | 3658 Ko | Page Presse du site |
+| `site/assets/presse/communique-01-petit-modele-francais-fr.pdf` | A4 | 144 Ko | Page Presse du site |
 | `site/assets/presse/fact-sheet-en.pdf` | A4 | 117 Ko | Page Presse du site |
-| `site/assets/presse/fiche-produit-fr.pdf` | A4 | 129 Ko | Page Presse du site |
-| `site/assets/presse/key-messages-faq-en.pdf` | A4 | 107 Ko | Page Presse du site |
-| `site/assets/presse/messages-cles-faq-fr.pdf` | A4 | 121 Ko | Page Presse du site |
-| `site/assets/presse/release-01-small-french-model-en.pdf` | A4 | 117 Ko | Page Presse du site |
+| `site/assets/presse/fiche-produit-fr.pdf` | A4 | 130 Ko | Page Presse du site |
+| `site/assets/presse/key-messages-faq-en.pdf` | A4 | 113 Ko | Page Presse du site |
+| `site/assets/presse/messages-cles-faq-fr.pdf` | A4 | 128 Ko | Page Presse du site |
+| `site/assets/presse/release-01-small-french-model-en.pdf` | A4 | 121 Ko | Page Presse du site |

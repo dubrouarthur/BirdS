@@ -4145,6 +4145,13 @@ kbd {
 .about-brand .lockup {
   block-size: 112px;
 }
+/* « Énergie » : la philosophie en trois phrases, puis la page du site */
+.about-energy > p + p {
+  margin-block-start: 10px;
+}
+.about-energy-lead {
+  font-weight: 600;
+}
 
 /* ============================================================ attachments: composer tray, cards, drop zone */
 .composer {

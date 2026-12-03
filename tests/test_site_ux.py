@@ -29,7 +29,7 @@ def ids(p: Path) -> str:
 
 # Hooks: a page or section name, a grid modifier or a script target, never meant to carry a rule of its own.
 HOOKS = {
-    "p-approach", "p-docs", "p-footprint", "p-home", "p-safety", "p-train", "biz", "brief-home", "contact",
+    "p-approach", "p-docs", "p-energy", "p-footprint", "p-home", "p-safety", "p-train", "biz", "brief-home", "contact",
     "docs-teaser", "where", "webinar", "section-alt", "eyebrow-leaf", "has-scene", "b-2", "b-3", "bt-text",
     "brand-name", "header-cta", "rse-h", "rse-more", "rse-receipt", "rse-small", "weight-lead",
     "weight-note",

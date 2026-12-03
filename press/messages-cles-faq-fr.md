@@ -1,13 +1,14 @@
 **Messages clés et questions fréquentes · Bird · décembre 2026**
 
-# Bird en trois messages
+# Bird en quatre messages
 
 *Des petits modèles pour de vrais usages. Rapprocher la puissance du besoin. Faire de l’IA un vrai outil d’avenir.*
 
-## Les trois messages
+## Les quatre messages
 
 - **Un petit modèle français pour de vrais usages.** Bird S 4B compte 4 milliards de paramètres, en français et en anglais, conçu en France. L’essentiel du travail de bureau (un mail, un compte rendu, une synthèse, un tableau, une recherche) n’a pas besoin d’un géant : une IA utile est à la taille de la tâche.
 - **Léger, donc libre.** Environ 100 fois plus petit qu’un grand modèle, Bird consomme moins d’énergie et s’installe où l’on veut : chez soi ou dans le centre de son choix, sur des sources d’énergie variées, au plus près d’une énergie propre. Bird est pensé pour les énergies renouvelables.
+- **Une philosophie tournée autour de l’énergie.** Rapprocher les besoins de l’énergie disponible : une technologie qui se voit changer le monde se doit d’être adaptée aux ressources. Passer l’IA à l’échelle dans les entreprises avec une technologie qui ne suit pas les évolutions de la consommation d’énergie est un non-sens au regard de nos objectifs carbone. Bird porte l’ambition d’investir, avant tout, dans l’infrastructure énergétique, pour produire une énergie renouvelable destinée aux centres de données.
 - **Mesuré avant d’être promis.** Réponses sourcées, chiffres tirés de données publiques avec leur licence, étapes visibles, et chaque changement mesuré avant et après sur un jeu fixe.
 
 ## Questions fréquentes
@@ -20,6 +21,12 @@ Parce que l’essentiel du travail de bureau n’a pas besoin d’un géant. Bir
 
 **Bird fonctionne-t-il à l’énergie renouvelable ?**
 Bird est pensé pour : parce qu’il est léger, il consomme moins d’énergie et peut être installé au plus près d’une énergie propre (solaire, hydraulique, éolienne), chez vous ou dans le centre de votre choix.
+
+**Pourquoi parler d’énergie quand on parle d’IA ?**
+Parce que l’IA est une nouvelle source de consommation d’énergie dans notre monde. Selon l’Agence internationale de l’énergie, la consommation d’électricité des centres de données devrait doubler d’ici 2030, portée d’abord par l’IA (rapport Energy and AI, avril 2025). Si l’on veut une IA utile à tous et de vraies évolutions positives pour tout le monde, il faut rester pragmatique : rapprocher les besoins de l’énergie disponible, avec des modèles à la taille de la tâche.
+
+**Bird investit-il dans l’énergie ?**
+C’est son ambition : investir parallèlement dans l’infrastructure, et avant tout dans l’infrastructure énergétique, pour produire une énergie décarbonée, et surtout renouvelable, destinée aux centres de données. Les projets seront présentés avec leurs chiffres quand ils seront engagés (askbird.io/energie).
 
 **Combien consomme une réponse ?**
 Moins qu’avec un grand modèle : un petit modèle calcule moins à chaque mot, Bird se met en veille quand personne ne l’utilise, et le réglage économe est le réglage d’origine.

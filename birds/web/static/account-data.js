@@ -175,6 +175,13 @@ export function legalLinks(siteUrl, lang) {
   return { privacy: base + paths.privacy, terms: base + paths.terms };
 }
 
+/** The site's energy page (site/energie.html, site/en/energy.html) in the page's language, or null without the site. */
+export function energyLink(siteUrl, lang) {
+  if (typeof siteUrl !== "string" || !siteUrl.startsWith("/") || siteUrl.startsWith("//")) return null;
+  const base = siteUrl.endsWith("/") ? siteUrl : `${siteUrl}/`;
+  return base + (lang === "en" ? "en/energy" : "energie");
+}
+
 /** A sentence cut at its {slots}: plain strings, and {slot: name} where a link goes. */
 export function slotParts(text) {
   return String(text)

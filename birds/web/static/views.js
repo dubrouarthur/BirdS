@@ -36,7 +36,7 @@ import { foldersPanel } from "./folders.js"; // « Mon ordinateur · bêta »: o
 import { apiKeysPanel } from "./api-keys.js"; // « Clés API »: the Bird API beta, only when the deployment opens it
 import { STARTERS } from "./quick-actions.js"; // the one catalogue of quick actions
 import { CHOICES } from "./reflexion-data.js"; // the composer's reasoning levels, the default chosen in Settings
-import { legalLinks } from "./account-data.js"; // the privacy policy and terms of use of the « À propos » site
+import { energyLink, legalLinks } from "./account-data.js"; // the « À propos » site: legal pages, energy page
 import { archivedPanel, personalPanel } from "./personal.js"; // « Personnalisation », « Conversations archivées »
 import { forgetPersonal, memoryPanel, perso, syncPanel } from "./workspace.js"; // « Mémoire », « Synchronisation » (signed in)
 import { dataPanel, habitsPanel, voicePanel } from "./personal-ui.js"; // « Votre ton », « Vos habitudes », « Vos données »
@@ -1438,6 +1438,20 @@ export function renderAbout() {
       ),
     );
   };
+  // « Énergie »: Bird's philosophy (needs brought close to available energy), the ambition to invest in renewable
+  // energy for data centres, and the site's energy page in a new tab (no site: the words alone)
+  const energyBlock = () => {
+    const href = energyLink(state.health?.site_url, state.prefs.lang);
+    return h(
+      "section",
+      { class: "panel about-energy", id: "about-energy", "aria-labelledby": "about-energy-title" },
+      h("h3", { id: "about-energy-title", text: t("about.energy") }),
+      h("p", { class: "about-energy-lead", text: t("about.energy.lead") }),
+      h("p", { text: t("about.energy.scale") }),
+      h("p", { text: t("about.energy.ambition") }),
+      href && h("p", null, h("a", { class: "link", href, target: "_blank", rel: "noopener", text: t("about.energy.more") })),
+    );
+  };
   put(
     $("view-about-body"),
     h(
@@ -1480,6 +1494,7 @@ export function renderAbout() {
     block(t("about.what"), h("p", { text: t("about.what.p") })),
     block(t("about.deal"), h("p", { text: t("about.deal.p") })),
     block(t("about.where"), h("p", { text: t("about.where.p") })),
+    energyBlock(),
     block(t("about.built"), h("p", { text: t("about.built.p") })),
     block(
       t("about.data"),

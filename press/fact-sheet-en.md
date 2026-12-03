@@ -8,6 +8,8 @@
 
 Bird is an AI assistant built on **Bird S 4B**, a small language model with **4 billion parameters**, working in French and English, **designed in France** by Bird Models. Bird is lightness, first, and the freedom to install our models wherever you want: on your premises or in the data centre of your choice, on varied energy sources, as close as possible to clean energy. It is designed for renewable energy.
 
+Bird is also a philosophy built around energy: bringing needs closer to the energy available. A technology that sees itself changing the world must fit its resources.
+
 ## Key facts
 
 | | |
@@ -15,6 +17,7 @@ Bird is an AI assistant built on **Bird S 4B**, a small language model with **4 
 | Model | Bird S 4B, 4 billion parameters, French and English |
 | Size | about 100 times smaller than a large model |
 | Energy | uses less energy than a large model; idle when nobody uses it, the frugal setting is the default |
+| Energy ambition | to invest above all in energy infrastructure, to produce renewable, not only low-carbon, energy for data centres |
 | Installation | on your premises, in the data centre of your choice or on a computer (Bird local, in beta), on varied energy sources |
 | Made by | Bird Models, co-founded by Arthur Dubrou, headquartered in Paris |
 | Access | askbird.io |

@@ -2,7 +2,7 @@
 
 # Bird, the French AI that chose to stay small: an assistant 100 times lighter, designed to run as close as possible to renewable energy
 
-*Electricity, water, hardware: the resources artificial intelligence depends on are not infinite, while its use keeps growing everywhere. Bird Models draws a simple conclusion: we must act now, by building AI sized to the task. Its first model, Bird S 4B, is designed in France, light, and built to run as close as possible to clean energy.*
+*Electricity, water, hardware: the resources artificial intelligence depends on are not infinite, while its use keeps growing everywhere. Bird Models draws a simple conclusion: we must act now, by building AI sized to the task. Its first model, Bird S 4B, is designed in France, light, and built to run as close as possible to clean energy. And Bird Models carries the ambition to invest, first of all, in renewable energy for data centres.*
 
 ## The observation
 
@@ -12,9 +12,17 @@ AI is becoming part of everyday work, and every answer has a very real cost: ele
 
 Most office work (an email, meeting notes, a summary, a spreadsheet, a search) doesn’t need a giant. Bird S 4B is about 100 times smaller than a large model. Bringing power closer to need means using exactly what is needed, no more.
 
-## Designed for renewable energy
+## A philosophy built around energy
 
-Because it is light, Bird uses less energy and doesn’t need a giant data centre: it can be installed on your premises or in the data centre of your choice, as close as possible to clean energy (solar, hydro, wind). By design, it sleeps when nobody uses it.
+Bird is a philosophy built around energy: bringing needs closer to the energy available. A technology that sees itself changing the world is also a technology that must fit its resources.
+
+Ramping up and scaling artificial intelligence across companies with a technology that does not keep pace with progress in energy consumption makes no sense today, given our carbon targets. According to the International Energy Agency, electricity consumption from data centres is set to double by 2030, driven first of all by AI (Energy and AI report, April 2025). And if we want real positive progress for everyone, AI that is useful to all, we must stay pragmatic: AI is a new source of energy demand in our world.
+
+## The ambition: investing in renewable energy
+
+This is why Bird carries the ambition to invest alongside in infrastructure, and above all in energy infrastructure, to produce low-carbon energy for data centres. And not only low-carbon: renewable, drawn from the sun, the wind or water.
+
+Bird already lays the groundwork. Because it is light, it uses less energy and doesn’t need a giant data centre: it can be installed on your premises or in the data centre of your choice, as close as possible to clean energy (solar, hydro, wind). By design, it sleeps when nobody uses it. Its energy philosophy is set out at askbird.io/en/energy.
 
 ## Useful for companies, today
 

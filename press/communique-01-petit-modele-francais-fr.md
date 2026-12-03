@@ -2,7 +2,7 @@
 
 # Bird, l’IA française qui a choisi de rester petite : un assistant 100 fois plus léger, pensé pour tourner au plus près des énergies renouvelables
 
-*Électricité, eau, matériel : les ressources dont l’intelligence artificielle a besoin ne sont pas infinies, alors que son usage progresse partout. Bird Models en tire une conclusion simple : il faut réagir maintenant, en construisant une IA à la taille de la tâche. Son premier modèle, Bird S 4B, est conçu en France, léger, et pensé pour tourner au plus près d’une énergie propre.*
+*Électricité, eau, matériel : les ressources dont l’intelligence artificielle a besoin ne sont pas infinies, alors que son usage progresse partout. Bird Models en tire une conclusion simple : il faut réagir maintenant, en construisant une IA à la taille de la tâche. Son premier modèle, Bird S 4B, est conçu en France, léger, et pensé pour tourner au plus près d’une énergie propre. Et Bird Models porte l’ambition d’investir, avant tout, dans une énergie renouvelable pour les centres de données.*
 
 ## Le constat
 
@@ -12,9 +12,17 @@ L’IA s’installe dans le travail de tous les jours, et chaque réponse a un c
 
 L’essentiel du travail de bureau (un mail, un compte rendu, une synthèse, un tableau, une recherche) n’a pas besoin d’un géant. Bird S 4B est environ 100 fois plus petit qu’un grand modèle. Rapprocher la puissance du besoin, c’est utiliser exactement ce qu’il faut, pas davantage.
 
-## Pensé pour les énergies renouvelables
+## Une philosophie tournée autour de l’énergie
 
-Parce qu’il est léger, Bird consomme moins d’énergie et n’a pas besoin d’un centre de calcul géant : on peut l’installer chez soi ou dans le centre de son choix, au plus près d’une énergie propre (solaire, hydraulique, éolienne). Par conception, il se met en veille quand personne ne l’utilise.
+Bird, c’est une philosophie tournée autour de l’énergie : rapprocher les besoins de l’énergie disponible. Une technologie qui se voit changer le monde, c’est aussi une technologie qui se doit d’être adaptée aux ressources.
+
+Monter en charge et passer l’intelligence artificielle à l’échelle dans les entreprises avec une technologie qui ne suit pas les évolutions de la consommation d’énergie est aujourd’hui un non-sens au regard de nos objectifs carbone. Selon l’Agence internationale de l’énergie, la consommation d’électricité des centres de données devrait doubler d’ici 2030, portée d’abord par l’IA (rapport Energy and AI, avril 2025). Et si l’on souhaite de vraies évolutions positives pour tout le monde, une IA utile à tous, il faut rester pragmatique : l’IA est une nouvelle source de consommation d’énergie dans notre monde.
+
+## L’ambition : investir dans l’énergie renouvelable
+
+C’est pourquoi Bird porte l’ambition d’investir parallèlement dans l’infrastructure, et avant tout dans l’infrastructure énergétique, pour produire une énergie décarbonée destinée aux centres de données. Et pas seulement décarbonée : renouvelable, tirée du soleil, du vent ou de l’eau.
+
+Bird en pose déjà les bases. Parce qu’il est léger, il consomme moins d’énergie et n’a pas besoin d’un centre de calcul géant : on peut l’installer chez soi ou dans le centre de son choix, au plus près d’une énergie propre (solaire, hydraulique, éolienne). Par conception, il se met en veille quand personne ne l’utilise. Sa philosophie de l’énergie est détaillée sur askbird.io/energie.
 
 ## Utile pour les entreprises, dès aujourd’hui
 
