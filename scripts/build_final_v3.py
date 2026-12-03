@@ -5,6 +5,7 @@ Usage: .venv/bin/python scripts/build_final_v3.py <dir holding final_v2/, gen5/o
 import collections
 import hashlib
 import json
+import os
 import re
 import sys
 
@@ -73,7 +74,9 @@ def pkey(p):
     ).hexdigest()
 
 
-dev = [json.loads(ln) for f in (f"{V2}/dpo/pairs_dev.jsonl", f"{G}/dpo/pairs_dev.jsonl") for ln in open(f)]
+# every gen5 preference run (dpo = first teacher, dpo_q / dpo_d = later runs with other teachers), in a fixed order
+GEN_DPO = [d for d in (f"{G}/dpo", f"{G}/dpo_q", f"{G}/dpo_d") if os.path.exists(f"{d}/pairs_train.jsonl")]
+dev = [json.loads(ln) for f in [f"{V2}/dpo/pairs_dev.jsonl"] + [f"{d}/pairs_dev.jsonl" for d in GEN_DPO] for ln in open(f)]
 devk = {pkey(p) for p in dev}
 evalfu = {fv.contam_gate.fold(fv.first_user(json.loads(ln))) for ln in open(f"{V2}/sft/eval.jsonl")}
 per = collections.Counter()
@@ -81,7 +84,7 @@ dpo_rej = collections.Counter()
 ntrain = 0
 seen = set()
 with open(f"{OUT}/dpo/pairs_train.jsonl", "w") as out:
-    for f in (f"{V2}/dpo/pairs_train.jsonl", f"{G}/dpo/pairs_train.jsonl"):
+    for f in [f"{V2}/dpo/pairs_train.jsonl"] + [f"{d}/pairs_train.jsonl" for d in GEN_DPO]:
         for ln in open(f):
             p = json.loads(ln)
             k = pkey(p)
@@ -112,6 +115,7 @@ man = {
     "sft_train": kept,
     "sft_rejected": dict(rej),
     "sft_rejected_top_sources": {f"{a}|{b}": n for (a, b), n in by_src.most_common(25)},
+    "dpo_sources": [os.path.relpath(d, S) for d in GEN_DPO],
     "dpo_train": ntrain,
     "dpo_dev": len(dev),
     "dpo_rejected": dict(dpo_rej),
