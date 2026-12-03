@@ -513,6 +513,21 @@ def unknown_nouns(text: str) -> list[str]:
 # ---------------------------------------------------------------- the templates: a spec → items with places
 
 
+def guard_subject(spec: dict, hint: dict, request: str) -> dict:
+    """The subject guard: when the request names its subject (« dessine un lion ») and the composer's subject is a
+    thing the words neither name nor bring (a cat), the named one is the subject and the stray one goes: never a big
+    cat under the title « Lion » with a small lion beside it (review 03/12/2026). A subject the words bring (« une
+    forêt » → trees) is the composer's choice and stays."""
+    k = spec["subject"]["kind"]
+    named = {n["kind"] for n in D.named(request)}
+    brought = {hint["subject"]["kind"]} | {o["kind"] for o in hint["others"]}
+    want = hint["subject"]["kind"]
+    if not named or want not in named or k in named | brought or D._covered(k, named):
+        return spec
+    others = [o for o in spec["others"] if o["kind"] != want]
+    return {**spec, "subject": dict(hint["subject"]), "others": others}
+
+
 def _pick(options: tuple, v: int, salt: int = 0):
     return options[(v + salt) % len(options)]
 
@@ -528,6 +543,7 @@ def resolve(spec: dict, variant: int) -> dict:
         s["composition"] = "logo" if s["composition"] in ("auto", "logo") else s["composition"]
     if s["composition"] == "card" and s["setting"] == "auto":
         s["setting"] = "plain"
+    outdoors = s["weather"] not in ("clear", "cloudy") or s["season"] != "none"
     if s["setting"] == "auto":
         if subj.get("on") in FURNITURE or kinds & (FURNITURE - {"rug"}):
             s["setting"] = "room"
@@ -546,7 +562,9 @@ def resolve(spec: dict, variant: int) -> dict:
         elif s["weather"] == "snow" or s["season"] == "winter" and k not in PEOPLE:
             s["setting"] = "snow"
         else:
-            s["setting"] = _pick(HABITAT.get(k, ("countryside", "meadow", "garden")), variant)
+            # « sous la pluie », « en automne »: outside, where the rain and the leaves are drawn, never a room
+            homes = tuple(h for h in HABITAT.get(k, ()) if not (outdoors and h == "room"))
+            s["setting"] = _pick(homes or ("countryside", "meadow", "garden"), variant)
     if s["time"] == "day" and s["setting"] in ("space",):
         s["time"] = "night"
     # the creatures of the night are drawn at night when the request names no time (one version in two for the owl)
@@ -774,8 +792,20 @@ def build(spec: dict, variant: int = 0, *, lang: str = "fr", request: str = "") 
     if hz != D.HORIZON:
         scene["horizon"] = hz
     scene["title"] = s["title"] or D._subject_title(request, lang) if request else (s["title"] or "")
+    return _finish(scene, s, lang, request)
+
+
+def _finish(scene: dict, s: dict, lang: str, request: str) -> dict | None:
+    """The scene checked (draw.normalize), its title honest, its unmet words kept for the card."""
     out, _ = D.normalize(scene, subject=request, lang=lang)
-    if out is not None and s.get("unmet"):
+    if out is None:
+        return None
+    if request and s["title"]:
+        # the composer's title names only what is drawn (« A dog » over a cat: the request's own words instead)
+        have = {i["kind"] for i in out["items"]}
+        if any(n["kind"] not in have and not D._covered(n["kind"], have) for n in D.named(s["title"])):
+            out["title"] = D._subject_title(request, lang)
+    if s.get("unmet"):
         out["unmet"] = s["unmet"][:4]
     return out
 
@@ -1091,10 +1121,7 @@ def _flat_scene(s: dict, bg: str, sub_kw: dict, others: list[dict], v: int, *, l
         if s[key] != default:
             scene[key] = s[key]
     scene["title"] = s["title"] or (D._subject_title(request, lang) if request else "")
-    out, _ = D.normalize(scene, subject=request, lang=lang)
-    if out is not None and s.get("unmet"):
-        out["unmet"] = s["unmet"][:4]
-    return out
+    return _finish(scene, s, lang, request)
 
 
 def spec_of_scene(scene: dict) -> dict:
@@ -1113,12 +1140,17 @@ def spec_of_scene(scene: dict) -> dict:
     sup = next((i for i in items if i.get("role") == "support"), None)
     if sup:
         subj["on" if sup.get("layer") != 2 else "inside"] = sup["kind"]
-    dressing = {"grass_tuft", "star", "cloud", "sun", "moon", "seaweed", "coral", "starfish", "shell", "rug", "bird",
-                "lightning", "window", "frame", "clock"}  # fmt: skip
+    # a v2 drawing tags what Bird added as « dress » (dropped above): every other thing was asked, by the request or
+    # by an edit (« ajoute des étoiles »), and stays; an older drawing has no tags, its usual dressing goes
+    tagged = "variant" in scene
+    dressing = set() if tagged else {"grass_tuft", "star", "cloud", "sun", "moon", "seaweed", "coral", "starfish",
+                                     "shell", "rug", "bird", "lightning", "window", "frame", "clock"}  # fmt: skip
     others: list[dict] = []
     for i in items:
-        if i is main or i.get("role") in ("subject", "support") or i["kind"] in dressing:
+        if i is main or i.get("role") == "support" or i["kind"] in dressing:
             continue
+        if i.get("role") == "subject" and i["kind"] == main["kind"]:
+            continue  # the subject's group (its count); a duo's mate is another kind and stays
         if any(o["kind"] == i["kind"] for o in others):
             next(o for o in others if o["kind"] == i["kind"])["count"] += 1
             continue
@@ -1154,32 +1186,45 @@ def reroll(scene: dict, *, lang: str = "fr") -> dict | None:
                                                                             "room", "sky")  # fmt: skip
     if spec.get("composition") == "room" and not free_setting:
         free_comp = False
+    # a sun, a moon or stars the request or an edit asked for keep their time of day (no sun at night)
+    free_time = "time" not in asked and not any(o["kind"] in ("sun", "moon", "star") for o in spec["others"])
+    night_things = not any(o["kind"] == "sun" for o in spec["others"]) and \
+        any(o["kind"] in ("moon", "star") for o in spec["others"])  # fmt: skip
     poses = L.POSES.get(k) if k in ANIMALS and "pose" not in asked and not held and sub.get("count", 1) == 1 else None
     old = (scene.get("composition"), scene.get("setting"), scene.get("time") or "day",
            next((i.get("pose") or "" for i in scene.get("items") or [] if i.get("role") == "subject"), ""))
-    best = None
+    best, best_changed = None, -1
     for step in range(1, 9):
         v = base + step
         sp = {**spec, "subject": dict(sub), "others": [dict(o) for o in spec["others"]]}
         if free_comp:
-            sp["composition"] = "auto"
+            # a place drawn for itself (« une forêt la nuit »): a wide landscape one version in two
+            sp["composition"] = "landscape" if k in SCENERY and spec.get("composition") != "landscape" and \
+                step % 2 else "auto"  # fmt: skip
+        if night_things and "time" not in asked:
+            sp["time"] = "night"  # stars or a moon asked for, taken outside: at night, never in a day sky
         if free_setting:
             sp["setting"] = "auto"
+            if "season" not in asked:
+                sp["season"] = "none"  # the winter a snowy place brought goes with it
         if poses:
             pose = poses[(v // 2) % len(poses)]
             sp["subject"]["pose"] = pose if pose != poses[0] else "default"
         out = build(sp, v, lang=lang)
         if out is None:
             continue
-        if "time" not in asked and out.get("setting") not in ("room", "space", "underwater", "plain") and \
+        if free_time and out.get("setting") not in ("room", "space", "underwater", "plain") and \
                 out.get("weather") in (None, "clear") and v % 3 == 2:  # fmt: skip
             sp["time"] = ("sunset", "dawn", "night")[(v // 3) % 3]
             out = build(sp, v, lang=lang) or out
         new = (out.get("composition"), out.get("setting"), out.get("time") or "day",
                next((i.get("pose") or "" for i in out["items"] if i.get("role") == "subject"), ""))
-        best = best or out
-        if new != old:
-            best = out
+        changed = sum(a != b for a, b in zip(new, old, strict=True))
+        # the first version that changes two things (a place and a time, a pose and a framing) reads as another
+        # drawing; one change only (a meadow for a field) is kept when nothing better comes
+        if changed > best_changed:
+            best, best_changed = out, changed
+        if changed >= 2:
             break
     if best is not None:
         best["asked"] = asked

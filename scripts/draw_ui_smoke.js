@@ -27,6 +27,8 @@ const CASES = {
   "cat-crayon": { ask: "un chat qui dort sur un canapé, style crayon", title: /chat/i, next: true, style: "crayon" },
   "fox-autumn": { ask: "un renard dans la forêt en automne, à l'aquarelle", title: /renard/i, style: "watercolor" },
   "city-rain": { ask: "dessine une ville sous la pluie", title: /ville/i },
+  // review 03/12/2026: « Une autre version » of a duo keeps both animals (the dog was lost); the style is no title
+  "cat-dog": { ask: "dessine un chat et un chien", title: /chat/i, next: true, keep: /chat[\s\S]*chien|chien[\s\S]*chat/i },
   // near misses: a formula (the grapher), figures (a chart): no drawing card
   "no-formula": { ask: "dessine la courbe de x² - 4x + 3", none: true },
   "no-chart": { ask: "dessine un graphique des ventes : janvier 120, février 135, mars 160", none: true },
@@ -95,6 +97,8 @@ async function run(browser, name, c, width, scheme) {
     if (shown) {
       const text = await card.innerText();
       check(c.title.test(text), `${label}: title`);
+      check(!/style crayon|aquarelle/i.test(await card.locator(".draw-name").first().innerText()),
+        `${label}: the style is not in the title`); // prettier-ignore
       check((await card.locator("svg.draw-svg[role=img] .dr-it").count()) >= 1, `${label}: shapes drawn`);
       check((await card.locator("svg.draw-svg title").count()) === 1, `${label}: svg title`);
       const alt = await card.locator("p.sr-only").first().innerText();
@@ -137,6 +141,10 @@ async function run(browser, name, c, width, scheme) {
         const again = await page.locator(".chips-row").last().innerText();
         check(/Une autre version|Another version/.test(again), `${label}: « Une autre version » offered again`);
         check((await last.locator('[data-act="draw-versions"]').count()) === 1, `${label}: earlier versions listed`);
+        if (c.keep) {
+          const items = await last.locator(".sr-only li").allInnerTexts();
+          check(c.keep.test(items.join(" ")), `${label}: the new version keeps what was asked (${items.join(", ")})`);
+        }
         await last.scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(SHOTS, `${label}-next.png`), fullPage: false });
       }

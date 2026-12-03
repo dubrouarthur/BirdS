@@ -568,3 +568,87 @@ def test_the_composer_reads_a_spec_and_bird_places_everything():
     assert w["origin"] == "model" and s["style"] == "crayon" and s["background"] == "room"
     assert {"cat", "sofa", "lamp"} <= {i["kind"] for i in s["items"]} and "coussin" in w["dropped"]
     assert "coussin" in out and D.check_nodes(w["nodes"])
+
+
+# ---- adversarial review (03/12/2026): wrong subject, honest title, « Une autre version » keeps what was asked
+
+
+@pytest.mark.parametrize("ask, wrong, want", [("dessine un lion", "cat", "lion"), ("dessine un chat", "dog", "cat"),
+                                              ("draw a hedgehog in the forest", "fox", "hedgehog")])  # fmt: skip
+def test_a_composer_subject_the_words_do_not_name_is_replaced_by_the_named_one(ask, wrong, want):
+    spec = json.dumps({"title": "x", "subject": {"kind": wrong}})
+    c = ctx(ask, drawer={"llm": FakeLLM(spec), "tok": Tok(), "structured": "structured_outputs"})
+    TOOLS["draw_scene"]({"subject": ask}, c)
+    s = c.step_info["widget"]["scene"]
+    subj = [i["kind"] for i in s["items"] if i.get("role") == "subject"]
+    assert subj == [want] and wrong not in {i["kind"] for i in s["items"]}
+
+
+def test_a_subject_the_words_bring_stays_the_composers_choice():
+    spec = {"subject": {"kind": "tree", "count": 3}, "others": [{"kind": "moon"}], "time": "night", "setting": "forest"}
+    norm, _ = B.normalize_spec(spec)
+    req = "dessine une forêt la nuit avec la lune"
+    assert B.guard_subject(norm, B.spec_from_words(req), req)["subject"]["kind"] == "tree"
+
+
+def test_the_composer_title_never_names_what_is_not_drawn():
+    spec = json.dumps({"title": "A dog", "subject": {"kind": "cat"}})
+    c = ctx("draw a cat", drawer={"llm": FakeLLM(spec), "tok": Tok(), "structured": "structured_outputs"})
+    TOOLS["draw_scene"]({"subject": "a cat"}, c)
+    assert c.step_info["widget"]["title"] == "Cat"
+    spec = json.dumps({"title": "Le chat qui rêve", "subject": {"kind": "cat"}})
+    c = ctx("dessine un chat", drawer={"llm": FakeLLM(spec), "tok": Tok(), "structured": "structured_outputs"})
+    TOOLS["draw_scene"]({"subject": "un chat"}, c)
+    assert c.step_info["widget"]["title"] == "Le chat qui rêve"  # a title naming only what is drawn is kept
+
+
+def _turns(first, *replies, lang="fr"):
+    c = ctx(first)
+    TOOLS["draw_scene"]({"subject": first}, c)
+    ws = [c.step_info["widget"]]
+    for r in replies:
+        w = ws[-1]
+        prev = D.previous_drawing([{"role": "assistant", "drawing": {"scene": w["scene"], "version": w["version"],
+                                                                    "history": w["history"]}}])  # fmt: skip
+        c = ctx(r)
+        c.prev_drawing = prev
+        TOOLS["draw_scene"]({"subject": r}, c)
+        ws.append(c.step_info["widget"])
+    return ws
+
+
+def _kinds(w):
+    return {i["kind"] for i in w["scene"]["items"]}
+
+
+def test_another_version_keeps_a_duo_and_what_the_request_or_an_edit_added():
+    for w in _turns("dessine un chat et un chien", *["une autre version"] * 3)[1:]:
+        assert {"cat", "dog"} <= _kinds(w)
+    for w in _turns("draw a house with a tree and a sun", *["another version"] * 3)[1:]:
+        assert {"house", "tree", "sun"} <= _kinds(w) and w["scene"].get("time", "day") != "night"
+    ws = _turns("dessine un chat", "ajoute des étoiles", *["une autre version"] * 2)
+    for w in ws[2:]:
+        assert "star" in _kinds(w)
+        assert w["scene"]["background"] == "room" or w["scene"].get("time") == "night"  # never stars in a day sky
+
+
+def test_another_version_is_deterministic_and_changes_the_place_a_snowy_winter_included():
+    a = _turns("draw a house with a tree and a sun", "another version")
+    b = _turns("draw a house with a tree and a sun", "another version")
+    assert json.dumps(a[1]["scene"], sort_keys=True) == json.dumps(b[1]["scene"], sort_keys=True)
+    ws = _turns("draw a house with a tree and a sun", *["another version"] * 3)
+    assert len({w["scene"].get("setting") for w in ws}) >= 2
+
+
+@pytest.mark.parametrize("ask", ["dessine un chat sous la pluie", "dessine un chat en automne", "un chat sous la neige"])
+def test_weather_or_a_season_is_drawn_outside_never_in_a_room(ask):
+    for w in _turns(ask, *["une autre version"] * 3):
+        assert w["scene"]["background"] != "room"
+
+
+@pytest.mark.parametrize("ask, title", [("un chat qui dort sur un canapé, style crayon", "Chat qui dort sur un canapé"),
+                                        ("un renard dans la forêt en automne, à l'aquarelle", "Renard dans la forêt en automne"),
+                                        ("a fox in the forest in watercolour", "Fox in the forest"),
+                                        ("dessine un crayon", "Crayon")])  # fmt: skip
+def test_the_style_named_at_the_end_is_the_look_not_the_title(ask, title):
+    assert D._subject_title(ask, "fr") == title

@@ -97,12 +97,21 @@ Les modifications v2 se lisent de la même façon :
 **« Une autre version »** (`draw_build.reroll`) garde tout ce que la demande a fixé : le lieu, le moment, la météo, le
 style, la pose, le support. Elle change ce que Bird a choisi : le lieu (« dessine un chat » : à la maison, puis au
 jardin, puis dans un pré), la composition (portrait ou scène), le moment, la pose du sujet, les variantes. Elle garde
-la première variante dont l'apparence diffère. Sans aucun mot de variété, une même demande donne toujours le même
+de préférence une variante qui change deux choses (lieu et moment, pose et cadrage), sinon la première qui en change
+une. Ce que la demande ou une modification a ajouté (un soleil, « ajoute des étoiles », le chien d'un duo) reste : seuls
+les éléments marqués `dress` (le décor posé par Bird) sont redessinés. Un soleil demandé garde le jour ; des étoiles ou
+une lune demandées passent la nuit dehors. L'hiver qu'apportait un lieu enneigé part avec lui. Sans aucun mot de variété, une même demande donne toujours le même
 dessin : la variante dépend du texte, elle est déterministe.
 
 Chaque tour réaffiche la version n + 1, garde les 20 dernières versions (numérotées comme la fiche : au-delà, la
 plus ancienne gardée n'est plus la version 1, et « reviens à la version 8 » ramène bien la version 8) et propose 2 à 3 suites (`draw.asks`). Ces suites
 sont des demandes complètes que l'analyseur relit.
+
+**Gardes du composeur** (`draw_build.guard_subject`, `_finish`) : si la demande nomme son sujet (« un lion ») et que le
+composeur en choisit un autre que les mots ne nomment ni n'apportent (un chat), le sujet nommé le remplace et l'autre
+part. Le titre du composeur ne nomme que ce qui est dessiné, sinon le titre vient des mots de la demande, sans le style
+final (« …, style crayon », « à l'aquarelle »). Météo ou saison sans lieu demandé : jamais une pièce (la pluie se dessine
+dehors).
 
 ## Formes (CC0)
 

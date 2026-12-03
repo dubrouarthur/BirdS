@@ -896,8 +896,17 @@ _ASK_HEAD = re.compile(
 )  # fmt: skip
 
 
+# a style named at the end of the request is the drawing's look, not its title (« …, style crayon », « à l'aquarelle »)
+_STYLE_TAIL = re.compile(
+    r"[\s,;]+(?:(?:dans\s+le\s+|en\s+|au\s+)?style\s+(?:crayon|coloriage|croquis|aquarelle|dessin\s+d'enfant)|"
+    r"(?:[àa]\s+l'|en\s+)aquarelle|au\s+crayon(?:\s+(?:gris|de\s+couleur))?|fa[cç]on\s+(?:crayon|croquis|aquarelle)|"
+    r"in\s+(?:watercolou?rs?|crayon|pencil)|(?:in\s+(?:a\s+)?)?(?:crayon|pencil|watercolou?r|colou?ring)\s+style)$",
+    re.I)  # fmt: skip
+
+
 def _subject_title(text: str, lang: str) -> str:
     s = _ASK_HEAD.sub("", " ".join((text or "").split()), count=1).strip(" .!?:;")
+    s = _STYLE_TAIL.sub("", s).strip(" .!?:;,") or s
     s = s[:1].upper() + s[1:] if s else ("Dessin" if lang != "en" else "Drawing")
     return clean_text(s, MAX_TITLE)
 

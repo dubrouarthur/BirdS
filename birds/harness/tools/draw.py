@@ -183,6 +183,7 @@ def compose(drawer: dict | None, request: str, lang: str = "fr") -> tuple[dict |
             # the words' own hints fill what the model left out (a style, a pose the request names)
             hint = B.spec_from_words(request, lang=lang)
             if hint:
+                spec = B.guard_subject(spec, hint, request)
                 for key, default in (("style", "flat"), ("weather", "clear"), ("season", "none"), ("palette", "vivid")):
                     if spec[key] == default and hint[key] != default:
                         spec[key] = hint[key]
