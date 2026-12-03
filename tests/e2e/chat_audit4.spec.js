@@ -272,6 +272,25 @@ async function ask(p, words) {
       check(atEnd, "long conversation: the view stays on its last exchange");
       await close(p);
     }
+
+    // 10. a long French conversation read in the English interface: the exchanges drawn later (idle slices) carry
+    // lang="fr" too, not only the last ones drawn at once (review of audit 4)
+    {
+      const now = Date.now();
+      const turns = [];
+      for (let i = 0; i < 24; i++)
+        turns.push({ role: "user", id: `u${i}`, content: `Question ${i}` }, { role: "assistant", id: `a${i}`, answer: { content: `Réponse ${i}.` }, steps: [], files: [] });
+      const conv = { id: "clongfr1", title: "Longue", created: now, updated: now, lang: "fr", turns };
+      const p = await open(browser, v, {
+        locale: "en-US",
+        prefs: { welcomed: true, lang: "en" },
+        ls: { "bird.convs": JSON.stringify([{ id: conv.id, title: conv.title, created: now, updated: now, n: 48 }]), [`bird.conv.${conv.id}`]: JSON.stringify(conv), "bird.current": conv.id },
+      });
+      await p.waitForTimeout(1500);
+      const langs = await p.$$eval("#conversation .md, #conversation .bubble-text", (els) => els.map((e) => e.lang));
+      check(langs.length === 48 && langs.every((l) => l === "fr"), `long conversation: every message marked lang=fr (${langs.filter((l) => l === "fr").length}/${langs.length})`);
+      await close(p);
+    }
   }
   await browser.close();
   console.log(failed ? `${failed} FAILED` : "all ok");

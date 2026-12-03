@@ -91,3 +91,11 @@ def test_the_first_frame_is_in_the_browsers_language(client):
     assert "<title>Bird — small model, real work</title>" in en.text
     assert 'data-i18n-placeholder="composer.placeholder"' in en.text  # the keys stay for app.js
     assert "Par quoi commençons" not in en.text
+
+
+def test_a_holiday_named_by_its_date_is_not_followed_by_the_same_date(client):
+    # review of audit 4: « Les premiers : 1er janvier (1er janvier 2026) » read twice the same day
+    fr = _answer(client, "Combien de jours fériés en 2026 ?")
+    assert "1er janvier (jeudi)" in fr["content"], fr["content"]
+    assert "1er janvier (1er janvier" not in fr["content"] and "1er mai (1er mai" not in fr["content"]
+    assert "Lundi de Pâques (6 avril 2026)" in fr["content"] or "lundi de Pâques (6 avril 2026)" in fr["content"]

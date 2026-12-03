@@ -188,10 +188,11 @@ function drawPage(view) {
   if (view === "about") V.renderAbout();
 }
 // what turns.js draws: nothing to do before it is here when the conversation is empty; else its arrival draws it all
-const renderConversation = () => (T ? (T.renderConversation(), markConvLang()) : state.conv?.turns?.length && needEngine());
-const updateTurn = (turn) => (T ? (T.updateTurn(turn), markConvLang(turn)) : needEngine());
+const renderConversation = () => (T ? T.renderConversation() : state.conv?.turns?.length && needEngine());
+const updateTurn = (turn) => (T ? T.updateTurn(turn) : needEngine());
 /** The messages carry their own language when it is not the interface's (WCAG 3.1.2): a French conversation read
- * in the English interface is spoken with a French voice; the controls around them keep the page's language. */
+ * in the English interface is spoken with a French voice; the controls around them keep the page's language. Run by
+ * turns.js after each drawing (onDrawn), the older exchanges of a long conversation drawn later included. */
 function markConvLang(turn = null) {
   const lang = state.conv?.lang === "fr" || state.conv?.lang === "en" ? state.conv.lang : "";
   const other = lang && lang !== state.prefs.lang ? lang : "";
@@ -4675,6 +4676,7 @@ async function init() {
     onEdit: editLast,
     onEditSend: editSend,
     onEditing: composerWaits,
+    onDrawn: markConvLang,
     onContinue: continueAnswer,
     onChange: (turn) => (updateTurn(turn), saveConv()),
     onOpenFootprint: () => showView("footprint"),

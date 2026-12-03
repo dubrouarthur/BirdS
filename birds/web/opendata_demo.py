@@ -44,6 +44,13 @@ def day_text(iso: str, lang: str) -> str:
     return _day(iso, lang)
 
 
+def date_of(iso: str):
+    """The date of an ISO day (« 2026-01-01 »)."""
+    import datetime as dt
+
+    return dt.date.fromisoformat(str(iso)[:10])
+
+
 def _named_by_date(name: str, iso: str) -> bool:
     """A holiday whose name is its date (« 1er mai », « 8 mai », « 14 juillet »): no « (1er mai 2027) » after it."""
     import re

@@ -2300,18 +2300,24 @@ function reconcile(root, nodes) {
 // idle, a few at a time, the view kept where it is (audit 4: 36 exchanges were one 476 ms task at 4x CPU).
 const FIRST = 12; // entries drawn at once (6 exchanges)
 const STEP = 6; // entries added per idle slice (3 exchanges: a slice stays under ~100 ms at 4x CPU)
-let drawn = { conv: null, from: 0 };
+let drawn = { conv: null, id: null, from: 0 };
 let growing = 0;
 
 /** The first entry drawn for this conversation: 0 once everything is, or when it is short or already on screen. */
 function windowStart(turns) {
   const conv = state.conv;
   if (drawn.conv === conv) return Math.min(drawn.from, turns.length);
+  // a fresh copy of the conversation already on screen in full (synced from another device: workspace reopen):
+  // drawn in full again, never cut back to its end under the eyes of someone reading an older exchange
+  if (conv?.id && drawn.id === conv.id && !drawn.from) {
+    drawn = { conv, id: conv.id, from: 0 };
+    return 0;
+  }
   let fresh = 0;
   for (const turn of turns) if (!rendered.get(turn)) fresh += 1;
   let from = turns.length > FIRST * 2 && fresh > FIRST * 2 ? turns.length - FIRST : 0;
   if (from && turns[from]?.role === "assistant") from -= 1; // an exchange is never cut from its question
-  drawn = { conv, from };
+  drawn = { conv, id: conv?.id || null, from };
   if (from) growSoon();
   return from;
 }
@@ -2372,6 +2378,7 @@ export function renderConversation() {
   reconcile(root, nodes);
   root.classList.toggle("is-busy", busy);
   handlers.onEditing?.(!!editingTurn && !busyNow() && turns.includes(editingTurn));
+  handlers.onDrawn?.(); // every path that draws (an idle slice of a long conversation too): the messages' language
 }
 
 export function updateTurn(turn) {
@@ -2382,6 +2389,7 @@ export function updateTurn(turn) {
   const isLast = turns[turns.length - 1] === turn;
   const out = drawTurn(turn, i, isLast, { el });
   if (i >= 0) rendered.set(turn, { ...out, sig: turnKey(turn, i, isLast), busyWas: !!state.busy });
+  handlers.onDrawn?.(turn);
 }
 
 /** Cheap path while tokens stream in: only the Markdown blocks that changed are touched. */
