@@ -13,7 +13,7 @@
    }
   },
   {
-   "words": "Mets la diapo 3 en deux colonnes",
+   "words": "Mets la diapo 4 en deux colonnes",
    "kind": "deck",
    "gold": {
     "action": "relayout",
@@ -30,7 +30,7 @@
    }
   },
   {
-   "words": "Transforme la diapo 3 en frise",
+   "words": "Transforme la diapo 4 en frise",
    "kind": "deck",
    "gold": {
     "action": "component",
@@ -109,7 +109,7 @@
    }
   },
   {
-   "words": "Mets l'image à gauche sur la diapo 2",
+   "words": "Mets l'image à gauche sur la diapo 3",
    "kind": "deck",
    "gold": {
     "action": "relayout",
@@ -118,7 +118,7 @@
    }
   },
   {
-   "words": "Mets l'image à droite sur la diapo 2",
+   "words": "Mets l'image à droite sur la diapo 3",
    "kind": "deck",
    "gold": {
     "action": "relayout",
@@ -127,7 +127,7 @@
    }
   },
   {
-   "words": "Transforme la diapo 1 en cartes",
+   "words": "Transforme la diapo 2 en cartes",
    "kind": "deck",
    "gold": {
     "action": "component",
@@ -136,7 +136,7 @@
    }
   },
   {
-   "words": "Transforme la diapo 3 en tableau",
+   "words": "Transforme la diapo 4 en tableau",
    "kind": "deck",
    "gold": {
     "action": "component",
@@ -145,7 +145,7 @@
    }
   },
   {
-   "words": "Transforme la diapo 3 en étapes",
+   "words": "Transforme la diapo 4 en étapes",
    "kind": "deck",
    "gold": {
     "action": "component",
@@ -208,7 +208,7 @@
    }
   },
   {
-   "words": "Mets la diapo 1 en deux colonnes",
+   "words": "Mets la diapo 2 en deux colonnes",
    "kind": "deck",
    "gold": {
     "action": "relayout",
@@ -217,7 +217,7 @@
    }
   },
   {
-   "words": "Mets la diapo 5 en intercalaire",
+   "words": "Mets la diapo 6 en intercalaire",
    "kind": "deck",
    "gold": {
     "action": "relayout",
@@ -226,7 +226,7 @@
    }
   },
   {
-   "words": "Raccourcis la diapo 2",
+   "words": "Raccourcis la diapo 3",
    "kind": "deck",
    "gold": {
     "action": "other",
@@ -384,7 +384,7 @@
    }
   },
   {
-   "words": "Put slide 3 in two columns",
+   "words": "Put slide 4 in two columns",
    "kind": "deck",
    "gold": {
     "action": "relayout",
@@ -401,7 +401,7 @@
    }
   },
   {
-   "words": "Turn slide 3 into a timeline",
+   "words": "Turn slide 4 into a timeline",
    "kind": "deck",
    "gold": {
     "action": "component",
@@ -480,7 +480,7 @@
    }
   },
   {
-   "words": "Put the picture on the left on slide 2",
+   "words": "Put the picture on the left on slide 3",
    "kind": "deck",
    "gold": {
     "action": "relayout",
@@ -489,7 +489,7 @@
    }
   },
   {
-   "words": "Turn slide 1 into cards",
+   "words": "Turn slide 2 into cards",
    "kind": "deck",
    "gold": {
     "action": "component",
@@ -498,7 +498,7 @@
    }
   },
   {
-   "words": "Turn slide 3 into a table",
+   "words": "Turn slide 4 into a table",
    "kind": "deck",
    "gold": {
     "action": "component",
@@ -551,7 +551,7 @@
    }
   },
   {
-   "words": "Put slide 1 in two columns",
+   "words": "Put slide 2 in two columns",
    "kind": "deck",
    "gold": {
     "action": "relayout",
@@ -560,7 +560,7 @@
    }
   },
   {
-   "words": "Shorten slide 2",
+   "words": "Shorten slide 3",
    "kind": "deck",
    "gold": {
     "action": "other",
@@ -715,7 +715,7 @@
    }
   },
   {
-   "words": "Delete slide 4",
+   "words": "Delete slide 5",
    "kind": "deck",
    "gold": {
     "action": "delete",

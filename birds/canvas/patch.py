@@ -262,9 +262,66 @@ _REF = re.compile(
 )
 
 
+# ------------------------------------------------------------------ the numbering a person sees
+# ONE numbering everywhere a number is read or said: the one on screen. A deck's cover is slide 1 (the slide footer
+# « 2 / 8 », the panel, the card's count, the presenter and the exported .pptx all count it), so its first block is
+# slide 2; a document has no numbered cover, its first section is section 1. « Supprime la diapo 3 » removes the
+# third slide the person sees, and the answer says « Diapositive 3 » of that same slide (audit 03/12/2026: it removed
+# the panel's slide 4 and said « Diapositive 3 … 6 diapositives » under a card that said 7).
+
+
+def first_no(doc: dict | None) -> int:
+    """The number shown on the first block: 2 in a deck (the cover is slide 1), 1 in a document."""
+    return 2 if (doc or {}).get("kind") == "deck" else 1
+
+
+def shown_no(doc: dict | None, index: int) -> int:
+    """The number the person sees on the block at ``index`` (0-based) of ``doc``."""
+    return index + first_no(doc)
+
+
+def shown_count(doc: dict | None) -> int:
+    """How many slides (cover included) or sections the person sees."""
+    return len((doc or {}).get("blocks") or []) + first_no(doc) - 1
+
+
+def index_of_no(doc: dict | None, n: int) -> int:
+    """The block index of the number ``n`` the person said (``-1`` = the last one); -1 for a deck's cover (slide 1)
+    or a number out of the deliverable."""
+    blocks = (doc or {}).get("blocks") or []
+    i = len(blocks) - 1 if n == -1 else n - first_no(doc)
+    return i if 0 <= i < len(blocks) else -1
+
+
+def _numbers(words: str) -> list[int]:
+    """Every block number the words say (« la diapo 3 », « la première », « slides 2 à 4 »), ``-1`` for « la
+    dernière »."""
+    out = []
+    for m in _REF.finditer(words or ""):
+        num, ordw, num2 = m.group(1), m.group(2), m.group(3)
+        if num or num2:
+            out.append(int(num or num2))
+        elif ordw:
+            out.append(_ORD.get(ordw.lower()))
+    return [n for n in out + _listed(words) if n is not None]
+
+
+_COVER_WORD = re.compile(r"\b(?:la\s+|the\s+)?(?:couverture|page de (?:garde|titre)|diapo(?:sitive)? de titre|"
+                         r"cover(?:\s+slide)?|title slide)\b", re.I)  # fmt: skip
+
+
+def cover_said(words: str, doc: dict | None) -> bool:
+    """The words point at a deck's cover: its number (« la diapo 1 », « la première slide ») or its name."""
+    if (doc or {}).get("kind") != "deck":
+        return False
+    bare = re.sub(r"[«\"“][^»\"”]*[»\"”]", " ", words or "")
+    return 1 in _numbers(bare) or bool(_COVER_WORD.search(bare))
+
+
 def refs(words: str, doc: dict) -> list[str]:
     """Block ids the user's words point at, in order: « la diapo 3 », « slide n°2 », « la dernière section »,
-    « b4 »; a slide number counts the cover as slide 1 when the deck shows one (it always does)."""
+    « b4 ». Numbered as shown (``first_no``): in a deck the cover is slide 1 and names no block here
+    (``cover_said``), « la diapo 3 » is the second block."""
     blocks = doc.get("blocks") or []
     out = []
     for m in _REF.finditer(words or ""):
@@ -280,13 +337,13 @@ def refs(words: str, doc: dict) -> list[str]:
             continue
         if n is None:
             continue
-        idx = len(blocks) - 1 if n == -1 else n - 1
-        if 0 <= idx < len(blocks):
+        idx = index_of_no(doc, n)
+        if idx >= 0:
             out.append(blocks[idx]["id"])
     # « slides 2 et 3 », « les diapos 2, 3 et 4 », « la diapositive 2 et la 3 », « slides 1 à 4 », « 2-4 »
     for n in _listed(words):
-        idx = n - 1
-        if 0 <= idx < len(blocks) and blocks[idx]["id"] not in out:
+        idx = index_of_no(doc, n)
+        if idx >= 0 and blocks[idx]["id"] not in out:
             out.append(blocks[idx]["id"])
     return out
 
@@ -375,16 +432,19 @@ def move_refs(words: str, doc: dict) -> list[str]:
         for m in _BARE_NUM.finditer(words or ""):
             if _POSITION.search((words or "")[max(0, m.start() - 12) : m.end()]):
                 continue
-            n = int(m.group(1))
-            if 1 <= n <= len(blocks) and not any(abs(pos - m.start(1)) < 3 for pos, _ in found):
-                found.append((m.start(1), blocks[n - 1]["id"]))
+            idx = index_of_no(doc, int(m.group(1)))
+            if idx >= 0 and not any(abs(pos - m.start(1)) < 3 for pos, _ in found):
+                found.append((m.start(1), blocks[idx]["id"]))
     found.sort()
     return list(dict.fromkeys(i for _, i in found))
 
 
 def position_after(doc: dict, bid: str, n: int) -> str | None:
-    """The ``after`` of a move that puts ``bid`` at position ``n`` (1 = first), or None out of range."""
+    """The ``after`` of a move that puts ``bid`` at the position ``n`` the person sees (``first_no``: in a deck
+    position 2 is the first after the cover, which stays first: « en position 1 » lands right after it), or None
+    out of range."""
     rest = [b["id"] for b in doc.get("blocks") or [] if b["id"] != bid]
+    n = max(n - first_no(doc) + 1, 1) if doc.get("kind") == "deck" else n
     if not 1 <= n <= len(rest) + 1:
         return None
     return "start" if n == 1 else rest[n - 2]
@@ -461,6 +521,10 @@ def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[d
     if _THEME_WORD.search(text) and theme and not (colour_word and not re.search(
             r"\b(?:th[eè]me|theme|style|look|habillage)\b", text, re.I)):  # fmt: skip
         return [{"op": "theme", "theme": dsl.theme_of(theme.group(1))}], "theme"
+    if not ids and pictures and cover_said(text, doc) and _DELETE.search(text) and not _REPLACE.search(text):
+        # « retire l'image de la diapo 1 », « enlève la photo de couverture »: the cover's picture only
+        cover = doc.get("cover") or {}
+        return ([{"op": "uncover"}], "unimage") if cover.get("media") and not cover.get("off") else None
     if not ids and (pictures or _ILLUSTRATE.search(text)):
         # « ajoute des images », « illustre la présentation », « enlève toutes les images »: the whole deliverable.
         # The patch format has no picture operation: left to the model, nothing could be applied (live 02/12/2026,
@@ -643,6 +707,8 @@ def _default_after(doc: dict, words: str) -> str:
     ids = refs(words, doc)
     if re.search(r"\b(?:au d[ée]but|en premier|at the start|at the beginning)\b", words or "", re.I):
         return "start"
+    if not ids and cover_said(words, doc) and re.search(r"\b(?:apr[èe]s|after|suite [àa])\b", words or "", re.I):
+        return "start"  # « après la couverture », « après la diapo 1 »: the first slide after the cover
     if ids and re.search(r"\b(?:apr[èe]s|after|suite [àa])\b", words or "", re.I):
         return ids[0]
     if ids and re.search(r"\b(?:avant|before)\b", words or "", re.I):

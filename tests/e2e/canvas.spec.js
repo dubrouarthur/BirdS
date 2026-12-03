@@ -204,7 +204,8 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
   check(versions === 2, `two versions (got ${versions})`);
 
   // 3. the words alone change the picture: no model needed
-  await say(page, "remplace l'image de la slide 1 par une photo de vélo cargo");
+  // « slide 2 »: the first slide after the cover (slide 1), as its footer says
+  await say(page, "remplace l'image de la slide 2 par une photo de vélo cargo");
   check(
     (await versionCount(page)) === 3,
     "a third version",

@@ -2216,6 +2216,13 @@ class _DemoRun:
                 },
             ],
         }
+        from birds.canvas import progressive
+
+        text = self._last()
+        lo, hi = progressive.bounds("deck", text)
+        if progressive._COUNT.search(text or "") and lo == hi and len(arguments["slides"]) > hi:
+            # « 3 diapos sur … »: the count asked, the closing slide kept last (audit 03/12/2026: always 5)
+            arguments["slides"] = arguments["slides"][: hi - 1] + arguments["slides"][-1:]
         n = len(arguments["slides"])
         entry = self.make_file("make_slides", arguments, t(f"{n} diapositives", f"{n} slides"))
         self.finish(

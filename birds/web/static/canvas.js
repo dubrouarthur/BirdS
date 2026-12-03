@@ -840,7 +840,7 @@ export function canvasSuggestions(ref) {
   // pictures just placed (« ajoute des images »): the next steps are about them — another one, or none
   const shown = (doc.blocks || []).findIndex((b) => (b.parts || []).some((p) => p.t === "image" && p.media));
   if (shown >= 0 && !miss.length) {
-    add("cv.chip.another", { n: shown + 1 });
+    add("cv.chip.another", { n: slideNo(shown) }); // the number on the slide footer (the cover is 1)
     if ((doc.blocks || []).filter((b) => (b.parts || []).some((p) => p.t === "image" && p.media)).length > 1)
       add("cv.chip.bare");
   }

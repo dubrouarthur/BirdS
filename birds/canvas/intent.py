@@ -80,21 +80,24 @@ _HEAD = {
         "action : restyle (couleurs, police, thème, aéré/compact), relayout (mise en page d'un bloc : colonnes, image "
         "à gauche…), component (transformer un bloc en frise, tableau, jauge…), add (ajouter un bloc d'un composant), "
         "delete, move, rename, other (réécrire, raccourcir, développer, traduire : tout le reste). target : l'id du "
-        "bloc visé (\"all\" : tout le livrable). Une couleur ou une police seulement si la demande la cite ; sinon "
-        "laisse vide."
+        "bloc visé (\"all\" : tout le livrable). « La diapo 3 » est la troisième que la personne voit : la "
+        "couverture est la diapo 1, le plan donne le numéro de chaque bloc. Une couleur ou une police seulement si la "
+        "demande la cite ; sinon laisse vide."
     ),
     "en": (
         "You read a request to change an open deliverable and say WHAT to do, as ONE JSON line. action: restyle "
         "(colours, font, theme, airy/compact), relayout (a block's layout: columns, picture on the left…), component "
         "(turn a block into a timeline, table, gauge…), add (add a block of a component), delete, move, rename, other "
         "(rewrite, shorten, expand, translate: everything else). target: the id of the block meant (\"all\": the whole "
-        "deliverable). A colour or a font only when the request names it; otherwise leave it empty."
+        "deliverable). \"Slide 3\" is the third one the person sees: the cover is slide 1, the outline gives each "
+        "block's number. A colour or a font only when the request names it; otherwise leave it empty."
     ),
 }
 EXAMPLES = [
     ("Change les couleurs : violet #6D28D9 et police Poppins",
      {"action": "restyle", "target": "all", "style": {"accent": "#6D28D9", "font": "Poppins"}}),
-    ("Mets la diapo 3 en deux colonnes", {"action": "relayout", "target": "b3", "layout": "columns"}),
+    # « diapo 3 » of a deck is its second block (the cover is slide 1): the outline says « b2 · diapo 3 »
+    ("Mets la diapo 3 en deux colonnes", {"action": "relayout", "target": "b2", "layout": "columns"}),
     ("Ajoute une section tarifs à la fin", {"action": "add", "after": "end", "component": "pricing"}),
     ("Transforme la partie planning en frise", {"action": "component", "target": "b2", "component": "timeline"}),
     ("Rends le tout plus épuré", {"action": "restyle", "target": "all", "style": {"density": "airy"}}),
@@ -106,14 +109,18 @@ def _dump(obj) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 
 
-def outline(doc: dict, limit: int = 18) -> str:
-    """One line per block: « b3 · bullets · Marché (4 points) », the model's map of the real ids."""
-    lines = []
+def outline(doc: dict, limit: int = 18, lang: str = "fr") -> str:
+    """One line per block: « b3 · diapo 4 · bullets · Marché (4 points) », the model's map of the real ids and of the
+    numbers the person sees (``patch.shown_no``: a deck's cover is slide 1)."""
+    deck, en = doc.get("kind") == "deck", lang == "en"
+    lines = [("(cover · slide 1: title and subtitle)" if en else "(couverture · diapo 1 : titre et sous-titre)")] if deck \
+        else []  # fmt: skip
     blocks = doc.get("blocks") or []
     for k, b in enumerate(blocks[:limit]):
-        lay = layouts.pick(b, k, len(blocks)) if doc.get("kind") == "deck" else (b.get("layout") or "flow")
+        lay = layouts.pick(b, k, len(blocks)) if deck else (b.get("layout") or "flow")
         kinds = ",".join(dict.fromkeys(p.get("t") for p in b.get("parts") or []))
-        lines.append(f"{b['id']} · {lay} · {(b.get('title') or '')[:60]} ({kinds})")
+        no = f"{('slide' if en else 'diapo') if deck else 'section'} {patch.shown_no(doc, k)}"
+        lines.append(f"{b['id']} · {no} · {lay} · {(b.get('title') or '')[:60]} ({kinds})")
     return "\n".join(lines)
 
 
@@ -136,7 +143,7 @@ def messages(words: str, doc: dict, lang: str = "fr") -> list[dict]:
     system = f"{_HEAD[lg]}\n{'Examples' if lg == 'en' else 'Exemples'}{sep.rstrip()}\n{ex}"
     found = brand.extract(words)
     turn = [f"{'Deliverable' if lg == 'en' else 'Livrable'}{sep}{doc.get('kind')} « {doc.get('title') or ''} »",
-            outline(doc)]  # fmt: skip
+            outline(doc, lang=lg)]  # fmt: skip
     h = hints_line(found, lg)
     if h:
         turn.append(("Hints" if lg == "en" else "Indices") + sep + h)
@@ -443,7 +450,8 @@ def _unit(doc: dict, en: bool) -> str:
 
 
 def _num(doc: dict, bid: str) -> int:
-    return patch._index(doc, bid) + 1
+    """The number the person sees on the block (``patch.shown_no``): what « la diapo 3 » says and reads back."""
+    return patch.shown_no(doc, patch._index(doc, bid))
 
 
 def apply(it: dict, doc: dict, words: str, lang: str = "fr") -> Result:
@@ -564,7 +572,7 @@ def _restyle(it: dict, doc: dict, words: str, en: bool, r: Result) -> Result:
 
 def _relayout(doc: dict, bid: str, name: str, en: bool, r: Result) -> Result:
     b = doc["blocks"][patch._index(doc, bid)]
-    n = _num(doc, bid)  # « la diapo 3 » is the third block (patch.refs)
+    n = _num(doc, bid)  # « la diapo 3 » is the third slide shown, the cover being slide 1 (patch.refs)
     unit = _unit(doc, en)
     if doc.get("kind") == "doc":
         if name == "sidebar":

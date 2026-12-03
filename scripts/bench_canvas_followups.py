@@ -188,16 +188,18 @@ def followup_ok(case) -> bool:
 
 
 # several slides named at once (audit 02/12/2026: « supprime les diapositives 1 à 4 » deleted slide 1 only and said
-# « C'est supprimé. »): every slide named is deleted, or none and the model writes the change (None)
+# « C'est supprimé. »): every slide named is deleted, or none and the model writes the change (None). Numbered as
+# shown (audit 03/12/2026): the cover is slide 1 and is never deleted (turn.cover_plan says so, the rest a chip)
 RANGES: list[tuple[str, list[int] | None]] = [
-    ("supprime les diapositives 1 à 4", [1, 2, 3, 4]),
+    ("supprime les diapositives 1 à 4", None),
     ("supprime les diapos 2 à 4", [2, 3, 4]),
     ("delete slides 2-4", [2, 3, 4]),
     ("delete slides 2 through 4", [2, 3, 4]),
     ("supprime les slides 2 à 5", [2, 3, 4, 5]),
     ("supprime les diapos de 2 à 4", [2, 3, 4]),
     ("supprime la diapositive 2 et la 3", [2, 3]),
-    ("supprime les diapositives 1, 2, 3 et 4", [1, 2, 3, 4]),
+    ("supprime les diapositives 1, 2, 3 et 4", None),
+    ("supprime les diapositives 3, 4, 5 et 6", [3, 4, 5, 6]),
     ("remove slides 3 and 5", [3, 5]),
     ("supprime la diapo 3", [3]),
     ("supprime les diapos 2 à 9", None),
@@ -218,7 +220,7 @@ def range_ok(case) -> bool:
     if want is None:
         return got is None
     ids = [b["id"] for b in doc["blocks"]]
-    return got is not None and got[1] == "delete" and [ids.index(o["id"]) + 1 for o in got[0]] == want
+    return got is not None and got[1] == "delete" and [patch.shown_no(doc, ids.index(o["id"])) for o in got[0]] == want
 
 
 def replay_ok(_=None) -> bool:

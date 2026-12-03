@@ -307,11 +307,16 @@ def edit_ask(words: str, kind: str, targeted: bool = False, shown: bool = True) 
         return False  # « traduis 'bonjour' en japonais »: its own object; « change rien, c'est bien »
     if re.search(rf"\b(?:en|in)\s+{_LANGS}\b", w, re.I):
         return len(w.split()) <= 6  # « et en anglais ? », « traduis-la en anglais »
+    if _MOVE_VERB.search(w) and len(_BARE_NUMS.findall(w)) >= 2:
+        return True  # « inverse la 3 et la 4 », « déplace la 3 après la 5 »: the slides shown, by their numbers
     if not _EDIT.search(_WEAK_EDIT.sub(" ", w)) and not _IT.search(w):
         return False  # « put the kettle on », « intègre une équipe »: these verbs need the artifact or « ça »
     return len(w.split()) <= 4  # « raccourcis », « mets-le en bleu », « simplifie » while it is shown
 
 
+_MOVE_VERB = re.compile(r"\b(?:d[ée]place[rz]?|inverse[rz]?|[ée]change[rz]?|permute[rz]?|move|swap)\b", re.I)
+_BARE_NUMS = re.compile(r"\b(?:la|le|l['’]|the|et|and|apr[èe]s|avant|after|before)\s+\d{1,2}\b(?!\s*(?:%|h\b|heures?|"
+                        r"€|euros?|ans?|jours?|minutes?))", re.I)  # fmt: skip
 # verbs that change an artifact only when it (or « ça ») is named: alone they are everyday words
 _WEAK_EDIT = re.compile(r"\b(?:int[èée]gre[rz]?|incorpore[rz]?|reprends|reprendre|integrate|incorporate|include|"
                         r"update|put)\b", re.I)  # fmt: skip

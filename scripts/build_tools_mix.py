@@ -2607,6 +2607,10 @@ def design_intent_records(seed: int = 0, heldout_share: float = 0.12, per_templa
                 continue
             doc = docs[kind]
             target = make(vals)
+            if kind == "deck" and "n" in vals and str(target.get("target") or "").startswith("b"):
+                # « la diapo 3 » is the third slide the person sees: the cover is slide 1, so the second block
+                # (birds/canvas/patch.first_no; the outline the model reads says « b2 · diapo 3 »)
+                target = {**target, "target": f"b{int(vals['n']) - 1}"}
             got, _ = I.check(target, doc, text)
             if got is None or _di_compact(got) != _di_compact({**got, **target}):
                 continue  # the live guard would drop part of it (« Mets tout en Georgia »: no font word): never a label

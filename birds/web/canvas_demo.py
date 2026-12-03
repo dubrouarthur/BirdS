@@ -702,6 +702,24 @@ def _ref(demo_run, p: turn.Plan, doc: dict | None, version: int, variants: bool 
     demo_run.adopted = ref(SimpleNamespace(canvas=info))
 
 
+def asked_count(doc: dict, words: str) -> int:
+    """« 3 diapos », « en 4 sections »: the scripted deck or document keeps the count asked, as the real pipeline
+    plans it (``progressive.bounds``: the cover excluded, « une couverture et 3 diapositives »), its closing block
+    kept last. Audit 03/12/2026: « 3 diapos » gave an 8-slide deck in the demo. A count above what the script holds
+    is left as it is (never padded with made-up slides). Returns the count kept (0: none asked or none cut)."""
+    from birds.canvas import progressive
+
+    kind = doc.get("kind") or "deck"
+    if not progressive._COUNT.search(words or ""):
+        return 0
+    lo, hi = progressive.bounds(kind, words)
+    blocks = doc.get("blocks") or []
+    if lo != hi or len(blocks) < hi:
+        return 0
+    doc["blocks"] = blocks[: hi - 1] + blocks[-1:] if hi >= 2 else blocks[:hi]
+    return hi
+
+
 def run(demo_run, p: turn.Plan, words: str) -> None:
     """One demo canvas turn, start to end (events, answer, usage)."""
     from birds.web.canvas_web import emit_doc
@@ -777,7 +795,9 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
         demo_run.finish(limit_text(p, lg))
         return
     kind = doc.get("kind")
+    asked = 0
     if p.mode == "create" and kind in ("deck", "doc"):
+        asked = asked_count(doc, words)
         turn.finish_doc(doc, kind, words, lang)
     _illustrate(ctx, p, doc, lang)
     from birds.web.canvas_web import code_changes
@@ -804,6 +824,9 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
     said = turn.chat_text("code" if p.kind == "diagram" else kind, doc, lang,
                           verb="create" if p.mode == "create" else "patch", version=version,
                           changes=changes, change=change)  # fmt: skip
+    if asked and kind == "deck":  # the count asked is the content; the card counts the cover too (as the real plan says)
+        said += (f"\n\nComme demandé : une couverture et {asked} diapositive{'s' if asked > 1 else ''} de contenu."
+                 if lg == "fr" else f"\n\nAs asked: a cover and {asked} content slide{'s' if asked > 1 else ''}.")
     if p.kit is not None and p.mode == "create":
         from birds.canvas import codekit
 

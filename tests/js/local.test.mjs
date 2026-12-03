@@ -23,6 +23,9 @@ test("strings: French and English have the same keys, no empty text", () => {
     for (const [k, v] of Object.entries(LOCAL_STRINGS[lang])) assert.ok(v.trim() && k.startsWith("local."), k);
   assert.equal(LOCAL_STRINGS.fr["local.mode"], "Bird local · bêta");
   assert.equal(LOCAL_STRINGS.fr["local.connect"], "Se connecter au Bird local");
+  // the same words in both languages (audit 03/12/2026: « vers un PC » / "to a computer")
+  assert.equal(LOCAL_STRINGS.fr["local.home.send"], "Envoyer le lien vers un ordinateur");
+  assert.equal(LOCAL_STRINGS.en["local.home.send"], "Send the link to a computer");
   assert.match(LOCAL_CMDS.vllm, /^vllm serve adubrou\/Bird-S-4B --host 127\.0\.0\.1 --port 8000$/);
 });
 

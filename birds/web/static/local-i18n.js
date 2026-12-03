@@ -33,7 +33,7 @@ export const LOCAL_STRINGS = {
     "local.offer.use": "L'utiliser",
     "local.home": "Bêta : Bird peut aussi tourner sur votre ordinateur.",
     "local.home.use": "Utiliser Bird local",
-    "local.home.send": "Envoyer le lien vers un PC",
+    "local.home.send": "Envoyer le lien vers un ordinateur",
     "local.home.on": "Bird local · bêta · sur votre ordinateur",
     "local.home.off": "Revenir au modèle hébergé",
     "local.menu.ready": "Sur votre ordinateur · en un clic",

@@ -156,7 +156,8 @@ def test_delete_from_a_section_rework_deletes_it_never_two_variants(client, lang
 def test_direct_ops_resolve_this_slide_to_the_target_only():
     deck = dsl.parse("# [b1] A\n- a\n# [b2] B\n- b\n# [b3] C\n- c\n", "deck")
     assert patch.direct_ops("Supprime cette diapo", deck, "b2") == ([{"op": "delete", "id": "b2"}], "delete")
-    assert patch.direct_ops("Supprime la diapo 3", deck, "b2") == ([{"op": "delete", "id": "b3"}], "delete")
+    # a number said is another block, as shown (the cover is slide 1: « la diapo 4 » is the third block)
+    assert patch.direct_ops("Supprime la diapo 4", deck, "b2") == ([{"op": "delete", "id": "b3"}], "delete")
     assert patch.direct_ops("Supprime cette diapo", deck) is None  # no target: the model's turn
     assert patch.direct_ops("Raccourcis", deck, "b2") is None
     assert patch.direct_ops("Mets le titre en gras", deck, "b2") is None  # never a retitle to « gras »
@@ -217,12 +218,12 @@ def test_a_patch_names_the_slide_added(client):
 
 
 @pytest.mark.parametrize("lang,words,expect", [
-    ("fr", "mets la diapo 5 au début", "déplacée en 1re position"),
+    ("fr", "mets la diapo 5 au début", "déplacée en 2e position"),  # the cover stays slide 1
     ("fr", "duplique la diapo 2", "dupliquée (nouvelle diapositive 3)"),
     ("fr", "inverse les diapos 2 et 3", "Diapositives 2 et 3 inversées"),
     ("fr", "renomme la diapo 2 en Enjeux", "→ « Enjeux »"),
     ("en", "swap slides 2 and 3", "Slides 2 and 3 swapped"),
-    ("en", "move slide 5 to the start", "moved to 1st position"),
+    ("en", "move slide 5 to the start", "moved to 2nd position"),
 ])  # fmt: skip
 def test_direct_edits_name_what_they_did(lang, words, expect):
     deck = dsl.parse("# A\n- a\n# B\n- b\n# C\n- c\n# D\n- d\n# E\n- e\n", "deck", lang)
@@ -294,11 +295,12 @@ def test_undo_from_an_older_version_numbers_the_copy_after_the_newest():
 
 
 @pytest.mark.parametrize("words,ops", [
-    ("déplace la 3 après la 5", [{"op": "move", "id": "b3", "after": "b5"}]),
-    ("déplace la diapo 3 après la 5", [{"op": "move", "id": "b3", "after": "b5"}]),
-    ("inverse la 2 et la 3", [{"op": "swap", "id": "b2", "other": "b3"}]),
-    ("déplace la diapo 3 en position 5", [{"op": "move", "id": "b3", "after": "b5"}]),
-    ("move slide 2 to position 1", [{"op": "move", "id": "b2", "after": "start"}]),
+    # numbered as shown: the cover is slide 1, so slide 3 is the second block (b2)
+    ("déplace la 3 après la 5", [{"op": "move", "id": "b2", "after": "b4"}]),
+    ("déplace la diapo 3 après la 5", [{"op": "move", "id": "b2", "after": "b4"}]),
+    ("inverse la 2 et la 3", [{"op": "swap", "id": "b1", "other": "b2"}]),
+    ("déplace la diapo 3 en position 5", [{"op": "move", "id": "b2", "after": "b4"}]),
+    ("move slide 2 to position 1", [{"op": "move", "id": "b1", "after": "start"}]),  # the cover stays first
 ])  # fmt: skip
 def test_move_phrasings(words, ops):
     deck = dsl.parse("".join(f"# T{i}\n- x{i}\n" for i in range(1, 8)), "deck")
@@ -338,7 +340,7 @@ def test_a_partial_translation_keeps_the_language_and_claims_no_translation(targ
     new["blocks"][1]["title"], new["blocks"][1]["parts"][0]["items"] = "Conclusion (EN)", ["b in English"]
     p = turn.Plan("patch", "deck", "a" + "1" * 12, base, 1, target)
     said, _ = turn.settle_patch(p, new, "réécris la conclusion en anglais", "fr")
-    assert (new.get("lang") or "fr") == "fr" and "traduite" not in said and "Diapositive 2" in said
+    assert (new.get("lang") or "fr") == "fr" and "traduite" not in said and "Diapositive 3" in said
 
 
 def test_a_translation_asked_from_a_slide_in_the_demo_never_flips_the_deck(client):

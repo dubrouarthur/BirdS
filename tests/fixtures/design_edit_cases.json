@@ -16,14 +16,14 @@
    "group": "audit"
   },
   {
-   "words": "Mets la diapo 3 en deux colonnes",
+   "words": "Mets la diapo 4 en deux colonnes",
    "lang": "fr",
    "kind": "deck",
    "expect": "applied",
    "group": "audit"
   },
   {
-   "words": "Mets la diapo 2 en deux colonnes",
+   "words": "Mets la diapo 3 en deux colonnes",
    "lang": "fr",
    "kind": "deck",
    "expect": "applied",
@@ -51,7 +51,7 @@
    "group": "audit"
   },
   {
-   "words": "Transforme la diapo 3 en frise",
+   "words": "Transforme la diapo 4 en frise",
    "lang": "fr",
    "kind": "deck",
    "expect": "applied",
@@ -79,7 +79,7 @@
    "group": "audit"
   },
   {
-   "words": "violet #6D28D9, mets la diapo 3 en deux colonnes et ajoute une jauge",
+   "words": "violet #6D28D9, mets la diapo 4 en deux colonnes et ajoute une jauge",
    "lang": "fr",
    "kind": "deck",
    "expect": "applied",
@@ -121,14 +121,14 @@
    "group": "deck"
   },
   {
-   "words": "Mets l'image à gauche sur la diapo 2",
+   "words": "Mets l'image à gauche sur la diapo 3",
    "lang": "fr",
    "kind": "deck",
    "expect": "applied",
    "group": "deck"
   },
   {
-   "words": "Transforme la diapo 1 en cartes",
+   "words": "Transforme la diapo 2 en cartes",
    "lang": "fr",
    "kind": "deck",
    "expect": "applied",
@@ -184,7 +184,7 @@
    "group": "deck"
   },
   {
-   "words": "Transforme la diapo 3 en tableau",
+   "words": "Transforme la diapo 4 en tableau",
    "lang": "fr",
    "kind": "deck",
    "expect": "applied",
@@ -303,14 +303,14 @@
    "group": "audit"
   },
   {
-   "words": "Put slide 3 in two columns",
+   "words": "Put slide 4 in two columns",
    "lang": "en",
    "kind": "deck",
    "expect": "applied",
    "group": "audit"
   },
   {
-   "words": "Put slide 2 in two columns",
+   "words": "Put slide 3 in two columns",
    "lang": "en",
    "kind": "deck",
    "expect": "applied",
@@ -338,7 +338,7 @@
    "group": "audit"
   },
   {
-   "words": "Turn slide 3 into a timeline",
+   "words": "Turn slide 4 into a timeline",
    "lang": "en",
    "kind": "deck",
    "expect": "applied",
@@ -366,7 +366,7 @@
    "group": "audit"
   },
   {
-   "words": "purple #6D28D9, put slide 3 in two columns and add a gauge",
+   "words": "purple #6D28D9, put slide 4 in two columns and add a gauge",
    "lang": "en",
    "kind": "deck",
    "expect": "applied",
@@ -408,14 +408,14 @@
    "group": "deck"
   },
   {
-   "words": "Put the picture on the left on slide 2",
+   "words": "Put the picture on the left on slide 3",
    "lang": "en",
    "kind": "deck",
    "expect": "applied",
    "group": "deck"
   },
   {
-   "words": "Turn slide 1 into cards",
+   "words": "Turn slide 2 into cards",
    "lang": "en",
    "kind": "deck",
    "expect": "applied",
@@ -457,7 +457,7 @@
    "group": "deck"
   },
   {
-   "words": "Turn slide 3 into a table",
+   "words": "Turn slide 4 into a table",
    "lang": "en",
    "kind": "deck",
    "expect": "applied",
@@ -611,7 +611,7 @@
    "group": "negative"
   },
   {
-   "words": "raccourcis la diapo 2",
+   "words": "raccourcis la diapo 3",
    "lang": "fr",
    "kind": "deck",
    "expect": "none",
@@ -681,7 +681,7 @@
    "group": "negative"
   },
   {
-   "words": "shorten slide 2",
+   "words": "shorten slide 3",
    "lang": "en",
    "kind": "deck",
    "expect": "none",

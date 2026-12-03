@@ -74,21 +74,23 @@ TARGET: list[tuple[str, str, str, str, str]] = [
 ]
 
 MOVES: list[tuple[str, list[dict]]] = [
-    ("déplace la 3 après la 5", [{"op": "move", "id": "b3", "after": "b5"}]),
-    ("déplace la diapo 3 après la 5", [{"op": "move", "id": "b3", "after": "b5"}]),
-    ("déplace la diapo 3 après la diapo 5", [{"op": "move", "id": "b3", "after": "b5"}]),
-    ("mets la diapo 3 après la diapo 5", [{"op": "move", "id": "b3", "after": "b5"}]),
-    ("déplace la diapo 3 en position 5", [{"op": "move", "id": "b3", "after": "b5"}]),
-    ("mets la diapo 6 en position 2", [{"op": "move", "id": "b6", "after": "b1"}]),
-    ("déplace la diapo 5 avant la 2", [{"op": "move", "id": "b5", "after": "b1"}]),
-    ("inverse la 2 et la 3", [{"op": "swap", "id": "b2", "other": "b3"}]),
-    ("inverse les diapos 2 et 3", [{"op": "swap", "id": "b2", "other": "b3"}]),
-    ("échange la diapo 4 et la 6", [{"op": "swap", "id": "b4", "other": "b6"}]),
-    ("mets la diapo 5 au début", [{"op": "move", "id": "b5", "after": "start"}]),
-    ("move slide 3 after 5", [{"op": "move", "id": "b3", "after": "b5"}]),
-    ("move slide 2 to position 1", [{"op": "move", "id": "b2", "after": "start"}]),
-    ("move slide 5 to the start", [{"op": "move", "id": "b5", "after": "start"}]),
-    ("swap slides 2 and 3", [{"op": "swap", "id": "b2", "other": "b3"}]),
+    # numbered as shown (patch.first_no): the cover is slide 1, so « la diapo 3 » is the second block (b2)
+    ("déplace la 3 après la 5", [{"op": "move", "id": "b2", "after": "b4"}]),
+    ("déplace la diapo 3 après la 5", [{"op": "move", "id": "b2", "after": "b4"}]),
+    ("déplace la diapo 3 après la diapo 5", [{"op": "move", "id": "b2", "after": "b4"}]),
+    ("mets la diapo 3 après la diapo 5", [{"op": "move", "id": "b2", "after": "b4"}]),
+    ("déplace la diapo 3 en position 5", [{"op": "move", "id": "b2", "after": "b4"}]),
+    ("mets la diapo 6 en position 2", [{"op": "move", "id": "b5", "after": "start"}]),
+    ("déplace la diapo 5 avant la 2", [{"op": "move", "id": "b4", "after": "start"}]),
+    ("déplace la diapo 6 avant la 3", [{"op": "move", "id": "b5", "after": "b1"}]),
+    ("inverse la 2 et la 3", [{"op": "swap", "id": "b1", "other": "b2"}]),
+    ("inverse les diapos 2 et 3", [{"op": "swap", "id": "b1", "other": "b2"}]),
+    ("échange la diapo 4 et la 6", [{"op": "swap", "id": "b3", "other": "b5"}]),
+    ("mets la diapo 5 au début", [{"op": "move", "id": "b4", "after": "start"}]),
+    ("move slide 3 after 5", [{"op": "move", "id": "b2", "after": "b4"}]),
+    ("move slide 2 to position 1", [{"op": "move", "id": "b1", "after": "start"}]),  # the cover stays first
+    ("move slide 5 to the start", [{"op": "move", "id": "b4", "after": "start"}]),
+    ("swap slides 2 and 3", [{"op": "swap", "id": "b1", "other": "b2"}]),
 ]
 
 VERSIONS = [(1, "Création"), (2, "Thème Nuit"), (3, "Diapositive 4 supprimée")]

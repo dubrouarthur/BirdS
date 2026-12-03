@@ -141,7 +141,7 @@ SPEC = {
 }
 PATCH = {
     "fr": (
-        "[Canevas] Le document ouvert (les repères [b1], [b2]… identifient ses blocs) :\n{outline}\n"
+        "[Canevas] Le document ouvert (les repères [b1], [b2]… identifient ses blocs) :\n{outline}\n{numbers}"
         "Écris seulement le changement demandé, une ligne d'opération avant chaque bloc (remplace <repère> par "
         "celui du bloc visé) :\n"
         "@after <repère>    puis le nouveau bloc (# Titre, puis son contenu) : pour ajouter\n"
@@ -152,7 +152,7 @@ PATCH = {
         "Même format que le document. N'écris aucun bloc qui ne change pas."
     ),
     "en": (
-        "[Canvas] The open document (the tags [b1], [b2]… identify its blocks):\n{outline}\n"
+        "[Canvas] The open document (the tags [b1], [b2]… identify its blocks):\n{outline}\n{numbers}"
         "Write only the requested change, one operation line before each block (put the tag of the block in "
         "place of <tag>):\n"
         "@after <tag>    then the new block (# Title, then its content): to add\n"
@@ -296,16 +296,18 @@ def _span(nums: list[int], lang: str) -> str:
 
 def deleted_said(ops: list[dict], doc: dict, lang: str) -> str:
     """What a deletion did, named: « Diapositives 2 à 4 supprimées : la présentation compte maintenant 2
-    diapositives. », never a bare « C'est supprimé. » that leaves the person counting."""
+    diapositives. », never a bare « C'est supprimé. » that leaves the person counting. Numbered and counted as
+    shown (``patch.first_no``: a deck's cover is slide 1 and counts)."""
     blocks = doc.get("blocks") or []
     ids = [b.get("id") for b in blocks]
-    nums = sorted({ids.index(o["id"]) + 1 for o in ops if o.get("id") in ids})
+    idx = sorted({ids.index(o["id"]) for o in ops if o.get("id") in ids})
+    nums = [patch.shown_no(doc, i) for i in idx]
     if not nums:
         return DIRECT_SAID["delete"][1 if lang == "en" else 0]
-    left = len(blocks) - len(nums)
+    left = patch.shown_count(doc) - len(nums)
     deck = doc.get("kind") == "deck"
     one = len(nums) == 1
-    name = blocks[nums[0] - 1].get("title") if one else ""
+    name = blocks[idx[0]].get("title") if one else ""
     if lang == "en":
         unit = ("Slide" if one else "Slides") if deck else ("Section" if one else "Sections")
         title = f" (“{name}”)" if name else ""
@@ -364,7 +366,7 @@ def describe_change(base: dict | None, new: dict | None, lang: str) -> tuple[str
     """(sentence, short label) naming what changed between two versions of a deck or a document: « Diapositive 8
     « Le financement » ajoutée après « Ce qu'on attend » », « Section 2 « Objectifs » raccourcie (3 → 2 points) »,
     « Diapositives 2 et 3 inversées : … ». Built from the documents, never from the model's text; ('', '') when
-    nothing changed."""
+    nothing changed. Numbered as shown (``patch.shown_no``: a deck's cover is slide 1)."""
     if not isinstance(base, dict) or not isinstance(new, dict):
         return "", ""
     en = lang == "en"
@@ -398,7 +400,7 @@ def describe_change(base: dict | None, new: dict | None, lang: str) -> tuple[str
                         if en else f"{fr_word} : {q(base.get(key) or '…')} → {q(new.get(key) or '…')}")  # fmt: skip
     deleted = [i for i in old_ids if i not in new_by]
     if deleted:
-        nums = [old_ids.index(i) + 1 for i in deleted]
+        nums = [patch.shown_no(base, old_ids.index(i)) for i in deleted]
         if len(nums) == 1:
             t = old_by[deleted[0]].get("title") or ""
             bits.append(f"{one} {nums[0]}{' ' + q(t) if t else ''} " + ("removed" if en else f"supprimé{fem}"))
@@ -409,16 +411,17 @@ def describe_change(base: dict | None, new: dict | None, lang: str) -> tuple[str
         nb = new_by[i]
         src = next((o for o in old_ids if o in new_by and _content(old_by[o]) == _content(nb)), None)
         if src is not None:
-            n0 = old_ids.index(src) + 1
+            n0 = patch.shown_no(base, old_ids.index(src))
             t = old_by[src].get("title") or ""
-            bits.append(f"{one} {n0}{' ' + q(t) if t else ''} duplicated (new {lower} {k + 1})" if en else
-                        f"{one} {n0}{' ' + q(t) if t else ''} dupliqué{fem} (nouvelle {lower} {k + 1})")  # fmt: skip
+            bits.append(f"{one} {n0}{' ' + q(t) if t else ''} duplicated (new {lower} {patch.shown_no(new, k)})" if en else
+                        f"{one} {n0}{' ' + q(t) if t else ''} dupliqué{fem} (nouvelle {lower} {patch.shown_no(new, k)})")  # fmt: skip
             continue
         t = nb.get("title") or ""
         prev = new_by[new_ids[k - 1]].get("title") if k else ""
         where = (f" after {q(prev)}" if prev else " at the start" if not k else "") if en else (
             f" après {q(prev)}" if prev else " en tête" if not k else "")  # fmt: skip
-        bits.append(f"{one} {k + 1}{' ' + q(t) if t else ''} " + ("added" if en else f"ajouté{fem}") + where)
+        bits.append(f"{one} {patch.shown_no(new, k)}{' ' + q(t) if t else ''} " + ("added" if en else f"ajouté{fem}")
+                    + where)
     oc = [i for i in old_ids if i in new_by]
     nc = [i for i in new_ids if i in old_by]
     if oc != nc:
@@ -426,12 +429,12 @@ def describe_change(base: dict | None, new: dict | None, lang: str) -> tuple[str
         moved = next((x for x in oc if [y for y in oc if y != x] == [y for y in nc if y != x]), None)
         if len(diff) == 2 and oc[diff[0]] == nc[diff[1]] and oc[diff[1]] == nc[diff[0]]:
             a, b = new_by[nc[diff[0]]].get("title") or "", new_by[nc[diff[1]]].get("title") or ""
-            n1, n2 = new_ids.index(nc[diff[0]]) + 1, new_ids.index(nc[diff[1]]) + 1
+            n1, n2 = patch.shown_no(new, new_ids.index(nc[diff[0]])), patch.shown_no(new, new_ids.index(nc[diff[1]]))
             bits.append(f"{many} {n1} and {n2} swapped: {q(a)} now comes before {q(b)}" if en else
                         f"{many} {n1} et {n2} inversées : {q(a)} passe avant {q(b)}")  # fmt: skip
         elif moved is not None:
             t = new_by[moved].get("title") or ""
-            pos = new_ids.index(moved) + 1
+            pos = patch.shown_no(new, new_ids.index(moved))
             bits.append(f"{one} {q(t)} moved to {_ordinal(pos, lang)} position" if en else
                         f"{one} {q(t)} déplacé{fem} en {_ordinal(pos, lang)} position")  # fmt: skip
         else:
@@ -443,7 +446,7 @@ def describe_change(base: dict | None, new: dict | None, lang: str) -> tuple[str
         ob, nb = old_by[i], new_by[i]
         if _content(ob) == _content(nb):
             continue
-        n = new_ids.index(i) + 1
+        n = patch.shown_no(new, new_ids.index(i))
         t = nb.get("title") or ob.get("title") or ""
         if (ob.get("title") or "") != (nb.get("title") or "") and \
                 _content({**ob, "title": ""}) == _content({**nb, "title": ""}):  # fmt: skip
@@ -738,7 +741,10 @@ def describe(canvas: dict | None, lang: str = "fr") -> str:
     blocks = doc.get("blocks") or []
     unit = ("diapositives" if fr else "slides") if kind == "deck" else "sections"
     titles = "; ".join(str(b.get("title") or "")[:30] for b in blocks[:6] if b.get("title"))
-    out = f"{head} ({len(blocks)} {unit}{' : ' + titles if titles and fr else ': ' + titles if titles else ''})"
+    # counted as shown (the card, the slide footer: a deck's cover is slide 1), so an answer says the same count
+    n = patch.shown_count(doc)
+    cov = (", couverture comprise" if fr else ", cover included") if kind == "deck" else ""
+    out = f"{head} ({n} {unit}{cov}{' : ' + titles if titles and fr else ': ' + titles if titles else ''})"
     # its own charts, so that the next steps name the one shown (« Passe « Chômage » en barres »)
     own = [p for b in blocks for p in b.get("parts") or [] if p.get("t") == "chart"]
     if own:
@@ -933,6 +939,10 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
             ver = int(canvas.get("version") or 1)
             # the words alone say the change (on the block pointed at too: « supprime cette diapo », « passe au
             # thème Nuit », « ajoute une image » from ✦ are applied, never sent as a rewrite of that block)
+            if not target and kind == "deck":
+                cover = cover_plan(words, doc, aid, ver, lang)
+                if cover is not None:
+                    return cover
             found = patch.direct_ops(words, doc, target)
             if found and design:
                 from . import intent
@@ -965,6 +975,72 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
     if kind is None:
         return None
     return Plan("create", kind, new_aid())
+
+
+def numbering(doc: dict, lang: str) -> str:
+    """The numbers the person sees, mapped to the tags, for the patch prompt: « Numéros vus par la personne : diapo 1 =
+    la couverture (@title, @subtitle), diapo 2 = [b1], diapo 3 = [b2]… » (``patch.first_no``). A person says « la
+    diapo 3 » of what is on screen; the tags alone would read as « the third block »."""
+    en = lang == "en"
+    deck = doc.get("kind") == "deck"
+    unit = ("slide" if en else "diapo") if deck else "section"
+    bits = [f"{unit} 1 = " + ("the cover (@title, @subtitle)" if en else "la couverture (@title, @subtitle)")] if deck \
+        else []  # fmt: skip
+    blocks = doc.get("blocks") or []
+    bits += [f"{unit} {patch.shown_no(doc, i)} = [{b.get('id')}]" for i, b in enumerate(blocks[:30])]
+    if not bits:
+        return ""
+    return ("Numbers the person sees: " if en else "Numéros vus par la personne : ") + ", ".join(bits) + "\n"
+
+
+# a structural ask about the cover (« supprime la diapo 1 », « déplace la couverture à la fin »): the cover is no
+# block, it stays first; said, with the next steps, never an edit of the second slide
+_COVER_STRUCT = re.compile(r"\b(?:supprime[rz]?|enl[eè]ve[rz]?|retire[rz]?|efface[rz]?|vire[rz]?|delete|remove|drop|"
+                           r"d[ée]place[rz]?|move|inverse[rz]?|[ée]change[rz]?|permute[rz]?|swap|duplique[rz]?|"
+                           r"duplicate)\b", re.I)  # fmt: skip
+# « mets la diapo 1 à la fin », « passe la couverture en position 3 »: a move said with an everyday verb
+_COVER_PLACE = re.compile(r"\b(?:mets?|mettre|passe[rz]?|put)\b.*\b(?:[àa] la fin|au d[ée]but|en (?:dernier|premier|"
+                          r"t[êe]te|position)|apr[èe]s|avant|(?:at|to) the (?:end|start)|after|before)\b", re.I)  # fmt: skip
+
+
+def cover_plan(words: str, doc: dict, aid: str, ver: int, lang: str) -> Plan | None:
+    """« Supprime la diapo 1 » on a deck: slide 1 is the cover (``patch.first_no``), never deleted, moved or
+    duplicated. A short answer that says so and offers what can be done: the other slides named (« supprime les
+    diapositives 1 à 4 »: « Supprimer les diapos 2 à 4 », never a partial change said done), its title, its picture.
+    None when the words are not such an ask (a picture of the cover, its title: the operations or the model)."""
+    if not patch.cover_said(words, doc) or not (
+            _COVER_STRUCT.search(words or "") or _COVER_PLACE.search(words or "")) or \
+            patch._IMAGE_WORD.search(words or ""):  # fmt: skip
+        return None
+    en = _lang2(lang) == "en"
+    said = ("Slide 1 is the cover: it stays first and cannot be deleted, moved or duplicated. I can change its "
+            "title or its picture." if en else "La diapositive 1 est la couverture : elle reste en tête et ne se "
+            "supprime, ne se déplace ni ne se duplique. Je peux changer son titre ou sa photo.")  # fmt: skip
+    chips = []
+    blocks = doc.get("blocks") or []
+    ids = [b.get("id") for b in blocks]
+    others = sorted(patch.shown_no(doc, ids.index(i)) for i in dict.fromkeys(patch.refs(words, doc)))
+    if blocks and patch._DELETE.search(words or ""):
+        if others:  # « supprime les diapositives 1 à 4 »: the ones that can go, one click away
+            span = _span(others, lang)
+            many = len(others) > 1
+            chips.append({"label": (f"Delete slide{'s' if many else ''} {span}" if en else
+                                    f"Supprimer {'les diapos' if many else 'la diapo'} {span}"),
+                          "prompt": (f"Delete slide{'s' if many else ''} {span}" if en else
+                                     f"Supprime {'les diapos' if many else 'la diapo'} {span}")})  # fmt: skip
+        else:  # « supprime la diapo 1 »: maybe the first slide after the cover was meant
+            t = str(blocks[0].get("title") or "").strip()[:28]
+            chips.append({"label": (f"Delete slide 2 “{t}”" if en else f"Supprimer la diapo 2 « {t} »") if t else
+                          ("Delete slide 2" if en else "Supprimer la diapo 2"),
+                          "prompt": "Delete slide 2" if en else "Supprime la diapo 2"})  # fmt: skip
+    chips.append({"label": "Change the title" if en else "Changer le titre",
+                  "prompt": "Change the deck's title to " if en else "Change le titre de la présentation en ",
+                  "kind": "fill"})  # fmt: skip
+    cover = doc.get("cover") or {}
+    if cover.get("media") and not cover.get("off"):
+        chips.append({"label": "Remove the cover picture" if en else "Retirer la photo de couverture",
+                      "prompt": "Remove the cover picture" if en else "Retire la photo de couverture"})  # fmt: skip
+    return Plan("ask", "deck", aid, doc, ver, said=said, chips=chips[:3])
 
 
 def _picture_ask(words: str) -> bool:
@@ -1037,7 +1113,7 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
         if p.variants:
             return user_sent + "\n\n" + VARIANTS[lg].format(block=dsl.block_dsl(b, ids=False))
         return user_sent + "\n\n" + TARGET[lg].format(block=dsl.block_dsl(b, ids=True)) + more
-    return user_sent + "\n\n" + PATCH[lg].format(outline=dsl.outline(doc)) + more
+    return user_sent + "\n\n" + PATCH[lg].format(outline=dsl.outline(doc), numbers=numbering(doc, lg)) + more
 
 
 def compute_for(p: Plan, words: str, lang: str, settle: bool = False) -> Callable[[str], dict | None]:

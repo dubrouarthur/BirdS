@@ -132,6 +132,8 @@ test("pictures: a placeholder shows clean words, the missing ones are counted pe
     ],
   };
   assert.deepEqual(missingPictures(doc), [2, 4]);
+  // a deck: numbered as its slide footer, the cover being slide 1
+  assert.deepEqual(missingPictures({ ...doc, kind: "deck" }), [3, 5]);
   for (const k of ["cv.chip.missing", "cv.chip.missing.p", "cv.image.missing", "cv.and", "cv.unit.slides"])
     assert.ok(CANVAS_STRINGS.fr[k] && CANVAS_STRINGS.en[k], k);
 });

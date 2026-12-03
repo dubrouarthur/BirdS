@@ -228,13 +228,14 @@ export function renderQuota() {
   // --- the line under the message box: the usual note far from the limit
   const note = document.querySelector(".dock-note");
   if (!note) return;
-  // at the limit (the card is in the conversation): one short line, the message kept in the box when there is one
-  // the sign-up card says it already (its one « … ou revenez à 23 h » line): the dock keeps its usual note then
-  const held = q && scope && scope !== "agent" && !walled && state.view === "chat" ? when(q) : "";
-  if (held) {
+  // at the limit the card in the conversation says when Bird online returns; the line under the box never says it a
+  // second time (audit 03/12/2026: « Ils reviennent à minuit » right above « Bird en ligne revient à minuit »). It
+  // keeps its usual note, or says the typed message is kept. The sign-up card says it already too (its one « … ou
+  // revenez à 23 h » line): the dock keeps its usual note then
+  const held = !!(q && scope && scope !== "agent" && !walled && state.view === "chat");
+  if (held && $("composer-input")?.value.trim()) {
     delete note.dataset.custom;
-    const typed = !!$("composer-input")?.value.trim();
-    const line = t(typed ? "quota.dock.kept" : "quota.dock", { when: held });
+    const line = t("quota.dock.kept");
     note.classList.add("is-quota");
     if (note.textContent !== line || note.children.length) note.textContent = line;
     said = line;

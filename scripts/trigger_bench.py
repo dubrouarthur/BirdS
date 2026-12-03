@@ -49,6 +49,7 @@ import bench_person  # noqa: E402  (person lookups: never another name's card, p
 import bench_plot  # noqa: E402  (the scientific grapher: functions, parametric and polar curves)
 import bench_recall  # noqa: E402  (the personal recall: past exchanges, deliverables, notes)
 import bench_route  # noqa: E402  (road routes: travel time and distance, IGN Géoplateforme)
+import bench_slide_numbers  # noqa: E402  (numbered edits: the cover is slide 1, as shown)
 import bench_water  # noqa: E402  (tap water of a French commune: the health agencies' checks)
 import bench_workbook  # noqa: E402  (the user's own workbook: edits, audits, formulas explained; docs/SPREADSHEET.md)
 
@@ -1788,6 +1789,8 @@ if __name__ == "__main__":
         ("canvas_restore", bench_canvas_edit_pass.RESTORE_YES, bench_canvas_edit_pass.RESTORE_NO,
          bench_canvas_edit_pass.restore_ok, bench_canvas_edit_pass.restore_touched),
         ("canvas_layout_words", [], bench_canvas_edit_pass.LAYOUT_WORDS_NO, bench_canvas_edit_pass.layout_touched),
+        # numbered edits read and said as shown: the cover is slide 1 (audit 03/12/2026)
+        ("canvas_slide_numbers", bench_slide_numbers.CASES, [], bench_slide_numbers.case_ok),
         # a request about the whole deck or document (« ajoute des images »: owner's report 02/12/2026)
         ("canvas_whole", bench_canvas_whole.CASES, [], bench_canvas_whole.case_ok),
         ("code_pictures", bench_code_pictures.YES, bench_code_pictures.NO, bench_code_pictures.planned),

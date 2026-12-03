@@ -19,15 +19,15 @@ def _deck():
 @pytest.mark.parametrize(
     "words,ids",
     [
-        ("supprime les diapositives 1 à 4", ["b1", "b2", "b3", "b4"]),
-        ("supprime les diapos 2 à 4", ["b2", "b3", "b4"]),
-        ("delete slides 2-4", ["b2", "b3", "b4"]),
-        ("delete slides 2 through 4", ["b2", "b3", "b4"]),
-        ("supprime les slides 2 à 5", ["b2", "b3", "b4", "b5"]),
-        ("supprime les diapos de 2 à 4", ["b2", "b3", "b4"]),
-        ("supprime la diapositive 2 et la 3", ["b2", "b3"]),
-        ("supprime les diapositives 1, 2, 3 et 4", ["b1", "b2", "b3", "b4"]),
-        ("supprime la diapo 3", ["b3"]),
+        # numbered as shown: the cover is slide 1, so slides 2 to 4 are the first three blocks
+        ("supprime les diapos 2 à 4", ["b1", "b2", "b3"]),
+        ("delete slides 2-4", ["b1", "b2", "b3"]),
+        ("delete slides 2 through 4", ["b1", "b2", "b3"]),
+        ("supprime les slides 2 à 5", ["b1", "b2", "b3", "b4"]),
+        ("supprime les diapos de 2 à 4", ["b1", "b2", "b3"]),
+        ("supprime la diapositive 2 et la 3", ["b1", "b2"]),
+        ("supprime les diapositives 3, 4, 5 et 6", ["b2", "b3", "b4", "b5"]),
+        ("supprime la diapo 3", ["b2"]),
     ],
 )
 def test_direct_delete_covers_ranges_and_lists(words, ids):
@@ -40,14 +40,25 @@ def test_direct_delete_never_partial_when_a_number_is_out_of_reach(words):
     assert patch.direct_ops(words, _deck()) is None
 
 
+@pytest.mark.parametrize("words", ["supprime les diapositives 1 à 4", "supprime les diapositives 1, 2, 3 et 4"])
+def test_a_delete_that_names_the_cover_is_said_with_the_rest_one_click_away(words):
+    # the cover (slide 1) is never deleted: said, and the slides that can go are a chip, never a partial change
+    canvas = {"aid": "a0123456789ab", "version": 2, "doc": _deck(), "open": True}
+    p = turn.plan(words, canvas, "fr")
+    assert p.mode == "ask" and not p.ops and "couverture" in p.said
+    assert p.chips[0] == {"label": "Supprimer les diapos 2 à 4", "prompt": "Supprime les diapos 2 à 4"}
+    assert patch.direct_ops(p.chips[0]["prompt"], _deck())[0] == [{"op": "delete", "id": i} for i in ("b1", "b2", "b3")]
+
+
 def test_direct_delete_answer_names_what_was_removed():
     d = _deck()
     canvas = {"aid": "a0123456789ab", "version": 2, "doc": d, "open": True}
     p = turn.plan("supprime les diapos 2 à 4", canvas, "fr")
     assert p.mode == "direct"
-    assert p.said == "Diapositives 2 à 4 supprimées : la présentation compte maintenant 2 diapositives."
-    p = turn.plan("delete slide 3", canvas, "en")
-    assert p.said == "Slide 3 (“Outils”) removed: the deck now has 4 slides."
+    # counted as the card counts (the cover included): six slides shown, three removed
+    assert p.said == "Diapositives 2 à 4 supprimées : la présentation compte maintenant 3 diapositives."
+    p = turn.plan("delete slide 4", canvas, "en")
+    assert p.said == "Slide 4 (“Outils”) removed: the deck now has 5 slides."
 
 
 def test_direct_theme_names_the_version_after_the_theme():
@@ -55,8 +66,8 @@ def test_direct_theme_names_the_version_after_the_theme():
     canvas = {"aid": "a0123456789ab", "version": 1, "doc": _deck(), "open": True}
     p = turn.plan("Passe la présentation en thème Nuit", canvas, "fr")
     assert p.mode == "direct" and p.said == "Thème appliqué : Nuit." and p.label == "Thème Nuit"
-    p = turn.plan("delete slide 3", canvas, "en")
-    assert p.label == "Slide 3 “Outils” removed"  # named, short (the answer keeps the full sentence: review 02/12/2026)
+    p = turn.plan("delete slide 4", canvas, "en")
+    assert p.label == "Slide 4 “Outils” removed"  # named, short (the answer keeps the full sentence: review 02/12/2026)
 
 
 # ---- 2. « Voici le graphique : » over a correct table: NO_CHART threw the table away, the harness could not draw it
@@ -259,7 +270,8 @@ def test_an_edit_refused_twice_asks_one_question_with_block_chips(monkeypatch):
     assert "précisez" not in said
     chips = next(e for e in events if e["type"] == "suggestions")["items"]
     assert [c["label"] for c in chips] == ["Organisation", "Outils", "Toutes"]
-    assert [c["prompt"] for c in chips] == ["plus court : diapositive 2", "plus court : diapositive 3",
+    # numbered as shown (the cover is slide 1): « Organisation » is slide 3
+    assert [c["prompt"] for c in chips] == ["plus court : diapositive 3", "plus court : diapositive 4",
                                             "plus court : toutes les diapositives"]  # fmt: skip
     assert patch.named_target(chips[1]["prompt"], _deck()) == "b3"  # the chip names one slide: the edit is aimed
 

@@ -89,11 +89,11 @@ def test_an_unknown_font_becomes_the_nearest_said(doc):
 
 
 def test_a_relayout_refused_applies_the_nearest_and_offers_the_way(deck):
-    p = _plan("Mets la diapo 2 en deux colonnes", deck)  # slide 2 holds a picture
+    p = _plan("Mets la diapo 3 en deux colonnes", deck)  # slide 3 (the cover is 1) holds a picture
     assert p.ops == [{"op": "layout", "id": "b2", "layout": "image-left"}]
     assert p.chips[0]["label"] == "Retirer l'image pour passer en deux colonnes"
     assert "ne peut pas passer en deux colonnes" in p.said and "Ajustements automatiques" in p.said
-    p = _plan("Mets la diapo 1 en deux colonnes", deck)
+    p = _plan("Mets la diapo 2 en deux colonnes", deck)
     assert p.ops == [{"op": "layout", "id": "b1", "layout": "columns"}]
 
 
@@ -108,7 +108,7 @@ def test_doc_columns_and_back(doc):
 
 
 def test_a_component_conversion_and_a_pricing_block_without_invented_prices(deck):
-    p = _plan("Transforme la diapo 3 en frise", deck)
+    p = _plan("Transforme la diapo 4 en frise", deck)
     new = patch.apply_all(deck, p.ops)[0]
     assert new["blocks"][2]["parts"][0] == {"t": "timeline", "items": [
         {"when": "T1", "what": "étude"}, {"when": "T2", "what": "pilote"}, {"when": "T3", "what": "déploiement"}]}
@@ -123,9 +123,9 @@ def test_a_component_conversion_and_a_pricing_block_without_invented_prices(deck
 
 
 def test_a_compound_ask_is_one_version_with_each_step(deck):
-    p = _plan("violet #6D28D9, mets la diapo 1 en deux colonnes et ajoute une jauge", deck)
+    p = _plan("violet #6D28D9, mets la diapo 2 en deux colonnes et ajoute une jauge", deck)
     assert [o["op"] for o in p.ops] == ["style", "layout", "insert"]
-    assert p.label.count("·") >= 2 and "Mise en page : diapo 1 en deux colonnes" in p.label
+    assert p.label.count("·") >= 2 and "Mise en page : diapo 2 en deux colonnes" in p.label
     assert intent.steps("mets du violet et de l'or") == ["mets du violet et de l'or"]  # a colour list, one step
 
 
@@ -332,12 +332,12 @@ def test_content_asks_with_design_words_are_left_to_the_rewrite(words, lang):
 
 
 def test_a_compound_ask_keeps_every_step_and_reads_numbers_as_shown(deck):
-    p = _plan("Supprime la diapo 2 et mets la diapo 4 en deux colonnes", deck)  # « diapo 4 » as the person sees it
+    p = _plan("Supprime la diapo 3 et mets la diapo 5 en deux colonnes", deck)  # « diapo 5 » as the person sees it
     assert p.ops == [{"op": "delete", "id": "b2"}, {"op": "layout", "id": "b4", "layout": "columns"}]
-    assert p.label.startswith("Diapositive 2 « Marché » supprimée")
-    p = _plan("Use purple #6D28D9 and swap slides 1 and 3", deck, "en")
+    assert p.label.startswith("Diapositive 3 « Marché » supprimée")
+    p = _plan("Use purple #6D28D9 and swap slides 2 and 4", deck, "en")
     assert [o["op"] for o in p.ops] == ["style", "swap"] and p.label.startswith("Colours: purple #6D28D9")
-    p = _plan("Mets les couleurs violet #6D28D9 puis retire l'image de la diapo 2", deck)  # crashed (said shadowed)
+    p = _plan("Mets les couleurs violet #6D28D9 puis retire l'image de la diapo 3", deck)  # crashed (said shadowed)
     assert [o["op"] for o in p.ops][0] == "style" and len(p.ops) == 2
 
 

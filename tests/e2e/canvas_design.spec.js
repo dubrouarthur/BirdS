@@ -163,11 +163,11 @@ async function deckFlow(browser, options, scheme, tag) {
   // a slide with a picture cannot run in two columns: the nearest layout is applied, and the chip that would allow it
   const pic = await page.evaluate(() => {
     const s = [...document.querySelectorAll("#canvas .cv-slide")];
-    // (the cover, slide 1, is not a block: « la diapo 2 » is the first content slide, patch.refs)
+    // (the cover is slide 1, as on the slide footer: the slide at index i is « la diapo i + 1 », patch.first_no)
     return s.findIndex((x, i) => i > 0 && x.querySelector("img, .cv-figure, .cv-img"));
   });
-  check(pic > 0, `${tag} deck: content slide ${pic} has a picture`);
-  await say(page, `Mets la diapo ${pic} en deux colonnes`);
+  check(pic > 0, `${tag} deck: content slide ${pic + 1} has a picture`);
+  await say(page, `Mets la diapo ${pic + 1} en deux colonnes`);
   const said = await page.locator(".turn-bird .md").last().innerText();
   check((await versionCount(page)) === v0 + 1, `${tag} relayout: a new version, never a silent « pas modifié »`);
   const c1 = (await chips(page)).join(" | ");

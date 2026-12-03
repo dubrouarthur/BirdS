@@ -197,20 +197,20 @@ def test_ids_are_never_reused():
 @pytest.mark.parametrize(
     "words,expected",
     [
-        ("supprime la diapo 3", [{"op": "delete", "id": "b3"}]),
-        ("enlève la slide n°2", [{"op": "delete", "id": "b2"}]),
-        ("duplique la slide 1", [{"op": "duplicate", "id": "b1"}]),
-        ("inverse les slides 2 et 3", [{"op": "swap", "id": "b2", "other": "b3"}]),
-        ("mets la diapo 4 au début", [{"op": "move", "id": "b4", "after": "start"}]),
-        ("déplace la slide 5 avant la slide 2", [{"op": "move", "id": "b5", "after": "b1"}]),
+        ("supprime la diapo 4", [{"op": "delete", "id": "b3"}]),  # the cover is slide 1 (patch.first_no)
+        ("enlève la slide n°3", [{"op": "delete", "id": "b2"}]),
+        ("duplique la slide 2", [{"op": "duplicate", "id": "b1"}]),
+        ("inverse les slides 3 et 4", [{"op": "swap", "id": "b2", "other": "b3"}]),
+        ("mets la diapo 5 au début", [{"op": "move", "id": "b4", "after": "start"}]),
+        ("déplace la slide 6 avant la slide 3", [{"op": "move", "id": "b5", "after": "b1"}]),
         ("passe en thème chaleureux", [{"op": "theme", "theme": "warm"}]),
         (
-            "remplace l'image de la slide 1 par une photo de tramway à Lyon",
+            "remplace l'image de la slide 2 par une photo de tramway à Lyon",
             [{"op": "image", "id": "b1", "query": "tramway à Lyon", "again": False}],
         ),
-        ("une autre image pour la diapo 1", [{"op": "image", "id": "b1", "query": "", "again": True}]),
-        ("retire l'image de la slide 1", [{"op": "unimage", "id": "b1"}]),
-        ("delete slide 2", [{"op": "delete", "id": "b2"}]),
+        ("une autre image pour la diapo 2", [{"op": "image", "id": "b1", "query": "", "again": True}]),
+        ("retire l'image de la slide 2", [{"op": "unimage", "id": "b1"}]),
+        ("delete slide 3", [{"op": "delete", "id": "b2"}]),
     ],
 )
 def test_direct_ops_from_the_users_words(words, expected):
@@ -249,7 +249,7 @@ def test_parse_patch_directives_tags_and_inserts():
     ops, mode = patch.parse_patch("# Risques\n- coût\n- délais", d, "ajoute une slide sur les risques")
     out = patch.apply_all(d, ops)[0]
     assert mode == "insert" and out["blocks"][-1]["title"] == "Risques"
-    ops, _ = patch.parse_patch("# Risques\n- coût", d, "ajoute une slide sur les risques après la slide 2")
+    ops, _ = patch.parse_patch("# Risques\n- coût", d, "ajoute une slide sur les risques après la slide 3")
     assert [b["title"] for b in patch.apply_all(d, ops)[0]["blocks"]][2] == "Risques"
     # French verbs, no '@' but all caps
     ops, _ = patch.parse_patch("REMPLACE b1\n# Contexte court\n- vélo", d)
@@ -700,11 +700,14 @@ def test_direct_edit_needs_no_model(monkeypatch):
     app, llm = _app([])
     doc = dsl.parse(DECK, "deck")
     with TestClient(app) as client:
-        events = _chat(client, "supprime la diapo 3", canvas=_canvas_body(doc))
+        events = _chat(client, "supprime la diapo 4", canvas=_canvas_body(doc))
     assert llm.prompts == []
     final = [e for e in events if e["type"] == "canvas"][-1]
     assert final["aid"] == "a0123456789ab" and final["base"] == 2
+    # « la diapo 4 » is the fourth slide shown (the cover is slide 1): the third block, named and counted as shown
     assert [b["id"] for b in final["doc"]["blocks"]] == ["b1", "b2", "b4", "b5"]
+    said = next(e for e in events if e["type"] == "answer")["content"]
+    assert "Diapositive 4 (« Évolution ») supprimée : la présentation compte maintenant 5 diapositives." in said
     assert next(e for e in events if e["type"] == "answer")["canvas"] == {"aid": "a0123456789ab", "version": 3}
 
 

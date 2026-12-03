@@ -164,7 +164,8 @@ async function journey(browser, cfg) {
   check(!/\d+ s\b|Réessayer|Retry/.test(words), "no countdown, no retry button");
   check((await card.locator('[data-act="use-local"]').innerText()).trim() === T.local, `« ${T.local} » is offered`);
   check(!/comptes arrivent|accounts arrive|prévenir|notify/i.test(words), "no « Me prévenir » while nothing real stands behind it");
-  check(T.dock.test(await note(page)), `the dock keeps one short line: « ${await note(page)} »`);
+  // the card says when Bird online returns: the line under the box never says it twice (audit 03/12/2026)
+  check(T.caution.test(await note(page)) && !/revient|comes back/.test(await note(page)), `the dock keeps its usual note, the time said once: « ${await note(page)} »`);
   check(await card.evaluate((el) => el.previousElementSibling?.id === "conversation" && !document.getElementById("dock").contains(el)), "the card sits in the conversation, after the last answer, never in the dock");
   check(T.dock.test(await page.getAttribute("#btn-send", "title")), "Send says when Bird online returns (its tooltip)");
   await page.fill("#composer-input", "x");
@@ -189,7 +190,7 @@ async function journey(browser, cfg) {
   await sleep(1500);
   check(seen.chats === before, "at the limit, Send makes no request (and nothing is retried on its own)");
   check((await page.inputValue("#composer-input")) === "Mon message important", "the message stays in the box");
-  check((await note(page)).includes(T.kept.replace(/\.$/, "")) && /revient|comes back/.test(await note(page)), `« ${T.kept} » in the dock line`);
+  check((await note(page)) === T.kept && !/revient|comes back/.test(await note(page)), `« ${T.kept} » in the dock line, the time said once (in the card)`);
   check((await live(page)).includes(T.title), "pressing Send reads the card out again");
   check(await noScroll(page), "no horizontal scroll");
   await shot(page, `quota-limit-kept-${name}.png`);

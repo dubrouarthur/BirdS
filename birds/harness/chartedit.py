@@ -774,7 +774,16 @@ def edit_ask(request: str, prev: dict | None) -> bool:
         return True
     if len(re.findall(r"\d+(?:[.,]\d+)?", request)) >= 2 or _NEW_CHART.search(request) or _OTHER_THING.search(request):
         return False  # figures of its own, « une courbe de l'inflation », « le titre de la présentation »: not this chart
+    if _VERB.search(request) and _IT.search(request) and len(request.split()) <= 12:
+        # « Mets-le en violet fluo à paillettes », « make it sparkly »: the chart just shown, named by a pronoun. An
+        # edit, even one the code cannot read: then said and the chart kept (audit 03/12/2026: it went to Bird's
+        # generic introduction)
+        return True
     return bool(_VERB.search(request) and _CHART_WORD.search(request))
+
+
+# the chart just shown named by a pronoun bound to the verb (« mets-le », « passe-la », « make it », « turn it »)
+_IT = re.compile(r"\w-(?:le|la|les)\b|\b(?:make|turn|set|paint|colou?r|switch|put|change)\s+it\b", re.I)
 
 
 # a new chart of its own subject (« fais un diagramme de la part de marché », « show me a chart of revenue »)

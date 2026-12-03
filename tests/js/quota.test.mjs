@@ -114,3 +114,17 @@ test("French first, English parity, calm words", () => {
   assert.ok(FRIENDLY_ERRORS.has("quota_reached"));
   assert.equal(errorText("quota_reached", (k) => STRINGS.fr[k] || k), "Limite du jour atteinte.");
 });
+
+test("at the limit the return time is said once, in the card: the line under the box never repeats it", async () => {
+  // audit 03/12/2026: « Ils reviennent à minuit » in the card right above « Bird en ligne revient à minuit »
+  for (const lang of ["fr", "en"]) {
+    assert.ok(QUOTA_STRINGS[lang]["quota.body"].includes("{when}"), `${lang}: the card says when`);
+    assert.ok(!QUOTA_STRINGS[lang]["quota.dock.kept"].includes("{when}"), `${lang}: the kept line does not`);
+    assert.equal(QUOTA_STRINGS[lang]["quota.dock.kept"], QUOTA_STRINGS[lang]["quota.kept"]);
+  }
+  const { readFile } = await import("node:fs/promises");
+  const src = await readFile(new URL("../../birds/web/static/quota.js", import.meta.url), "utf8");
+  const dock = src.slice(src.indexOf("// --- the line under the message box"));
+  assert.ok(!/t\("quota\.dock"/.test(dock), "the dock line never uses the timed « quota.dock »");
+});
+

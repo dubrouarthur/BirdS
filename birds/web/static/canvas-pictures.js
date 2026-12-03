@@ -16,11 +16,14 @@ export function cleanQuery(q) {
     .slice(0, 80);
 }
 
-/** Image parts of a deck or document still without a picture (searched or not): the slides to complete. */
+/** Image parts of a deck or document still without a picture (searched or not): the slides to complete, numbered
+ * as shown (a deck's cover is slide 1, so its first block is slide 2: the chip's « diapositives 3 et 5 » is read back
+ * the same way by patch.refs). */
 export function missingPictures(doc) {
   const out = [];
+  const first = doc?.kind === "deck" ? 2 : 1;
   (doc?.blocks || []).forEach((b, i) => {
-    if ((b.parts || []).some((p) => p.t === "image" && !p.media)) out.push(i + 1);
+    if ((b.parts || []).some((p) => p.t === "image" && !p.media)) out.push(i + first);
   });
   return out;
 }

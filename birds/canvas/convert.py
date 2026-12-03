@@ -210,7 +210,7 @@ def subject(words: str) -> str:
                "", s, flags=re.I)  # fmt: skip
     # « pour présenter notre startup », « pour parler des Lychaons »: the purpose's verb is not the subject
     s = re.sub(r"^(?:[a-zàâçéèêëîïôûù]{3,}(?:er|ir|re|oir))\s+(?:(?:des|du|de)\s+|d['’])?(?=\S)", "", s, flags=re.I)
-    s = re.split(rf"(?:^|\s+)(?:avec|with|en \d+ (?:slides?|diapos?)|de \d+ (?:slides?|diapos?)|pour (?:lundi|demain)\b|"
+    s = re.split(rf"(?:^|\s+)(?:avec|with|(?:en|in|de|of) \d+ {_UNIT}\b|pour (?:lundi|demain)\b|"
                  rf"pour (?:[a-zàâçéèêëîïôûù]{{2,}}(?:er|ir|re|oir))\b|to (?:sell|show|help|present|explain)\b|"
                  rf"(?:pour|for) (?:(?:un|une|des|le|la|les|l'|mon|ma|nos|notre|the|our|a)\s*)?{_AUDIENCE}\b|"
                  rf"en (?:html|css|javascript|js)\b|in (?:html|javascript)\b|qui |that |étape par étape|step by step|"

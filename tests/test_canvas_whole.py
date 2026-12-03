@@ -67,7 +67,7 @@ def test_add_pictures_on_the_live_deck_the_model_chooses_the_slides_and_the_answ
     answer = next(e for e in events if e["type"] == "answer")
     text = answer["content"]
     assert "3 images libres de droits ajoutées" in text
-    assert "Diapositive 2 « Maire de Rambouillet » : Photo : Rambouillet Town Hall — CC BY-SA 4.0" in text
+    assert "Diapositive 3 « Maire de Rambouillet » : Photo : Rambouillet Town Hall — CC BY-SA 4.0" in text
     assert "laissé" not in text and "left the deck" not in text
     assert answer["canvas"]["version"] == 3
 

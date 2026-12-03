@@ -255,8 +255,15 @@ def materialize(canvas: dict | None, workspace) -> list[str]:
             files = [(f["name"], kit_summary(lang_of(doc)) if is_kit(f) else f["text"]) for f in codefiles.files_of(doc)]
         else:
             name = {"deck": "presentation.md", "sheet": "tableau.md"}.get(doc.get("kind"), "document.md")
-            body = "\n\n".join(dsl.block_dsl(b, ids=True) for b in doc.get("blocks") or [])
-            files = [(name, f"# {doc.get('title') or ''}\n\n{body}")]
+            # each block under the number the person sees (« qu'as-tu mis sur la diapo 4 ? »: the cover is slide 1)
+            deck = doc.get("kind") == "deck"
+            unit = "Diapositive" if deck else "Section"
+            body = "\n\n".join(f"<!-- {unit} {patch.shown_no(doc, i)} -->\n" + dsl.block_dsl(b, ids=True)
+                                 for i, b in enumerate(doc.get("blocks") or []))  # fmt: skip
+            head = f"# {doc.get('title') or ''}\n\n"
+            if deck:
+                head += f"<!-- Diapositive 1 : couverture -->\n{doc.get('subtitle') or ''}\n\n"
+            files = [(name, head + body)]
         for name, text in files:
             safe = codefiles.safe_name(name)
             if not safe:
@@ -501,7 +508,7 @@ def _picture_spots(doc: dict, found: list[dict], lang: str) -> list[str]:
                 continue
             title = str(doc["blocks"][n - 1].get("title") or "").strip()[:60]
             unit = _t(lang, "Diapositive" if deck else "Section", "Slide" if deck else "Section")
-            at = f"{unit} {n}" + ((f" « {title} »" if fr else f' "{title}"') if title else "")
+            at = f"{unit} {patch.shown_no(doc, n - 1)}" + ((f" « {title} »" if fr else f' "{title}"') if title else "")
         credit, licence = str(m.get("credit") or "").strip(), str(m.get("licence") or "").strip()
         if licence and licence not in credit:  # the credit line usually names the licence already
             credit = ", ".join(x for x in (credit, licence) if x)
@@ -1217,7 +1224,7 @@ def which_block(p: turn.Plan, words: str, text: str, lang: str) -> tuple[str, li
     chips = []
     for i in order[:2]:
         title = str(blocks[i].get("title") or "").strip()
-        unit = (_t(lang, "diapositive", "slide") if deck else "section") + f" {i + 1}"
+        unit = (_t(lang, "diapositive", "slide") if deck else "section") + f" {patch.shown_no(p.base, i)}"
         chips.append({"label": title if 0 < len(title) <= 28 else unit[:1].upper() + unit[1:],
                       "prompt": f"{ask}{sep}{unit}"})  # fmt: skip
     every = (_t(lang, "toutes les diapositives", "every slide") if deck
