@@ -38,7 +38,13 @@ def test_every_page_links_the_energy_page_in_its_menu_and_footer(page):
     nav = re.search(r'<nav class="nav".*?</nav>', s, re.S).group(0)
     current = page in ENERGY.values()
     mark = ' aria-current="page"' if current else ""
-    assert f'<li class="nav-extra"><a href="{href}"{mark}>{label}</a></li>' in nav  # the menu, not the bar
+    # a primary page of the bar (owner's request: « la page /energie devrait être plus en avant »), right after
+    # « Entraîner Bird » / « Train Bird », never hidden among the menu's extra pages
+    assert f'<li><a href="{href}"{mark}>{label}</a></li>' in nav
+    assert f'<li class="nav-extra"><a href="{href}"' not in nav
+    train = "/en/training" if en else "/entrainer"
+    items = re.findall(r'<li(?: class="[^"]*")?(?: data-contact-only hidden)?><a href="([^"]+)"', nav)
+    assert items.index(href) == items.index(train) + 1
     footer = s[s.index('<footer class="site-footer">') :]
     assert f'<li><a href="{href}">{label}</a></li>' in footer
 
@@ -109,15 +115,42 @@ def test_the_site_serves_the_energy_pages_under_a_propos():
         assert 'href="/a-propos/energie"' in r.text or 'href="/a-propos/en/energy"' in r.text
 
 
-@pytest.mark.parametrize(("page", "href"), [("index.html", "/energie"), ("en/index.html", "/en/energy")])
-def test_home_carries_one_sober_energy_line_in_the_frugality_section(page, href):
+@pytest.mark.parametrize(
+    ("page", "href", "anchor", "lang"),
+    [("index.html", "/energie", "energie", "fr"), ("en/index.html", "/en/energy", "energy", "en")],
+)
+def test_home_puts_the_energy_philosophy_right_after_the_hero(page, href, anchor, lang):
+    """« Rapprocher les besoins de l’énergie disponible », with the drawing of the energy page, high on the home page."""
     s = text(SITE / page)
+    main = re.search(r"<main\b.*?</main>", s, re.S).group(0)
+    sections = re.findall(r"<section\b[^>]*>", main)
+    assert 'class="hero"' in sections[0]
+    assert sections[1] == f'<section class="section energy-home" id="{anchor}" aria-labelledby="energy-h">'
+    block = re.search(rf'<section class="section energy-home" id="{anchor}".*?</section>', main, re.S).group(0)
+    title = ("Rapprocher les besoins de l’énergie disponible" if lang == "fr"
+             else "Bringing needs closer to available energy")  # fmt: skip
+    assert title in words(re.search(r'<h2 class="h2" id="energy-h">.*?</h2>', block, re.S).group(0))
+    # the same drawing as the energy page, with its own accessible name (ids stay unique on the home page)
+    svg = re.search(r'<svg class="en-ill"[^>]*>', block).group(0)
+    assert 'role="img"' in svg and 'aria-labelledby="home-en-ill-t"' in svg
+    assert '<title id="home-en-ill-t">' in block and s.count('id="home-en-ill-t"') == 1
+    page_svg = re.search(r'<svg class="en-ill".*?</svg>', text(ENERGY[lang]), re.S).group(0)
+    home_svg = re.search(r'<svg class="en-ill".*?</svg>', block, re.S).group(0)
+    assert home_svg.replace("home-en-ill-t", "en-ill-t") == page_svg
+    assert "<figcaption>" in block
+    assert f'<a class="btn btn-lg" href="{href}">' in block  # a clear way to the whole page
+    # the energy page's own words, nothing invented: no figure on the home section
+    assert not re.search(r"\d", words(block.replace(home_svg, "")))
+    # said once: the frugality section no longer repeats it
     rse = re.search(r'<section class="rse on-dark" id="rse".*?</section>', s, re.S).group(0)
-    block = re.search(r'<div class="rse-energy reveal" id="\w+">.*?</div>', rse, re.S).group(0)
-    assert f'<a class="link-arrow" href="{href}">' in block
-    assert block.count('<p class="rse-energy-p">') == 1 and "<img" not in block
-    assert ("non-sens" if page == "index.html" else "makes no sense") in block
-    assert ("énergie renouvelable" if page == "index.html" else "renewable energy") in block
+    assert "rse-energy" not in rse and f'href="{href}"' not in rse
+
+
+def test_the_energy_drawing_styles_are_shared_by_the_home_page():
+    css = text(SITE / "assets" / "site.css")
+    for sel in (".en-ill {", ".en-src {", ".rse-link {", ".rse-dot {", ".rse-t {", ".rse-t-k {", ".rse-t-bird {"):
+        assert sel in css, sel
+    assert ".rse-energy" not in css  # the former one-line block is gone
 
 
 def test_the_chat_about_view_has_an_energy_section_in_both_languages():

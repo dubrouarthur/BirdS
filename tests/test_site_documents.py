@@ -159,8 +159,8 @@ def test_linked_from_every_footer_and_menu_and_the_bar_has_api(page):
     nav = re.search(r'<nav class="nav".*?</nav>', s, re.S).group(0)
     # one entry per destination: « API » replaces the menu's « Bird Documents » (same page, never listed twice)
     assert len(re.findall(rf'<a href="{href}"', nav)) == 1
-    # the bar: four pages and « API » (the owner's request, 02/12/2026: put the API forward)
-    assert len(re.findall(r"<li><a href=", nav)) == 5
+    # the bar: five pages and « API » (the owner's requests: put the API forward, 02/12/2026; then Énergie, 03/12/2026)
+    assert len(re.findall(r"<li><a href=", nav)) == 6
     assert re.search(rf'<li><a href="{href}"( aria-current="page")?>API</a></li>', nav)
     footer = s[s.index('<footer class="site-footer">') :]
     assert f'<a href="{href}">Bird Documents (API)</a>' in footer

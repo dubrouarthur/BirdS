@@ -96,7 +96,7 @@ def test_header_language_link_is_always_visible_and_the_press_room_is_in_the_men
     mark = ' aria-current="page"' if current else ""
     item = f'<li class="nav-extra"><a href="{press}"{mark}>'
     assert item + ("Press" if en else "Presse") + "</a></li>" in nav
-    assert len(re.findall(r"<li><a href=", nav)) <= 5  # the bar keeps five pages at most
+    assert len(re.findall(r"<li><a href=", nav)) <= 6  # the bar keeps six pages at most (Énergie, put forward)
     assert nav.count('aria-current="page"') <= 1
 
 
@@ -127,7 +127,8 @@ def test_home_is_short_and_led_by_the_brand(page, install):
     assert "#webinaire" not in hero and 'class="hero-text"' not in hero
     sections = re.findall(r'<section class="[^"]*"(?: id="([a-z]+)")?', s)
     content = [x for x in sections if x not in ("notes", "contact")]  # the footnote and the hidden contact block
-    assert len(content) <= 10 and content[:3] == ["", install, "rse"], content  # hero, then « où vous voulez »
+    energy = "energie" if fr else "energy"  # the energy philosophy right after the hero (owner's request, 03/12/2026)
+    assert len(content) <= 10 and content[:4] == ["", energy, install, "rse"], content  # then « où vous voulez »
     for gone in ("engagements", "vision", "objectifs", "rapide"):  # carried by Sobriété, Démarche, Recherche
         assert f'id="{gone}"' not in s
     assert ('href="/empreinte#engagements"' if fr else 'href="/en/footprint#engagements"') in s
