@@ -255,13 +255,18 @@ def test_chart_source(tmp_path):
     assert src("T1 120 k€ et T2 135 k€") == "request"
     assert src("fais un graphique", used=["read_file"], fetched=[["file", "T1 : 120 k€\nT2 : 135 k€"]]) == "file"
     assert src("fais un graphique", used=["web_search"], fetched=[["web", "CA T1 120, T2 135 (rapport)"]]) == "web"
-    assert src("fais un graphique") == "model"
-    # a tool that ran but returned none of the figures does not vouch for them
-    assert src("fais un graphique", used=["read_file"], fetched=[["file", "Facture n° 7"]]) == "model"
-    assert src("fais un graphique", used=["web_search"], fetched=[["web", "No results."]]) == "model"
+    # figures no one gave are refused, never drawn under a « not verified » tag (audit 4, CLAUDE.md: nothing made
+    # up); a tool that ran but returned none of the figures does not vouch for them either
+    for kw in ({}, {"used": ["read_file"], "fetched": [["file", "Facture n° 7"]]},
+               {"used": ["web_search"], "fetched": [["web", "No results."]]}):  # fmt: skip
+        with pytest.raises(guard.ToolError, match="not in the request, a file or a tool result"):
+            src("fais un graphique", **kw)
+    # made-up figures the user asked for in so many words: drawn, tagged « Exemple fictif »
+    assert src("fais un graphique avec un exemple fictif") == "example"
+    assert src("make a chart with dummy data") == "example"
 
 
-def test_made_up_figures_after_a_search_without_them_are_the_models(tmp_path):
+def test_made_up_figures_after_a_search_without_them_are_refused(tmp_path):
     search = StaticBackend(
         [
             {
@@ -281,12 +286,30 @@ def test_made_up_figures_after_a_search_without_them_are_the_models(tmp_path):
     agent, llm = make(tmp_path, [call("web_search", query="population villes France"), chart, "Voici le graphique."])
     agent.search = search
     run = agent.run("Cherche la population des 3 plus grandes villes de France et fais-en un graphique")
-    assert run.charts[0]["source"] == "model" and "unverified" in llm.prompts[-1]
+    # audit 4: no chart of figures the search did not return (it used to be drawn under « non vérifiés »)
+    assert not run.charts and "not in the request, a file or a tool result" in llm.prompts[-1]
 
 
-def test_model_figures_are_flagged_in_the_result(tmp_path):
-    out = TOOLS["make_chart"](validated(Q), tctx(tmp_path, request="un graphique"))
-    assert "unverified" in out
+def test_the_figures_of_the_previous_answer_are_credited_to_it(tmp_path):
+    """« mets ça en graphique » under an answer with figures: charted as they are, tagged « Chiffres de la réponse
+    précédente », never as data Bird checked; figures that are not in it are still refused."""
+    c = tctx(tmp_path, request="mets ça en graphique", prior="Le CA : T1 120 k€, T2 135 k€.")
+    TOOLS["make_chart"](validated(Q), c)
+    assert c.charts[0]["source"] == "answer"
+    with pytest.raises(guard.ToolError):
+        TOOLS["make_chart"](validated(Q), tctx(tmp_path, request="mets ça en graphique", prior="Le CA : T1 120 k€."))
+
+
+def test_figures_no_one_gave_are_refused_with_the_way_out(tmp_path):
+    """« fais un graphique des ventes par trimestre » with no figures (audit 4): nothing drawn, and the error tells the
+    model what to do instead (ask the user, or fetch a source and draw what it returned)."""
+    c = tctx(tmp_path, request="fais un graphique des ventes par trimestre")
+    with pytest.raises(guard.ToolError) as e:
+        TOOLS["make_chart"](validated(Q), c)
+    assert not c.charts and "Ask the user for their figures" in str(e.value) and "get_statistics" in str(e.value)
+    ex = tctx(tmp_path, request="fais un graphique des ventes par trimestre, un exemple fictif")
+    out = TOOLS["make_chart"](validated(Q), ex)
+    assert ex.charts[0]["source"] == "example" and "made-up example" in out
 
 
 # --------------------------------------------------------------------------- 9 validation end to end
@@ -466,7 +489,9 @@ def test_follow_up_nudge_points_to_the_memo_and_an_empty_claim_is_replaced(tmp_p
 
 def test_a_retype_redraws_the_chart_of_the_memo_without_the_model(tmp_path):
     memo_line = "[Mémo de ce tour — graphique affiché : « CA » (bar) colonnes T / CA — T1 120 ; T2 135]"
-    history = [{"role": "user", "content": "graphique du CA"}, {"role": "assistant", "content": "Voilà.\n\n" + memo_line}]
+    # the user's own figures (a chart of figures no one gave is never drawn: audit 4)
+    history = [{"role": "user", "content": "graphique du CA : T1 120, T2 135"},
+               {"role": "assistant", "content": "Voilà.\n\n" + memo_line}]
     agent, llm = make(tmp_path, ["Voici la courbe du CA."])
     run = agent.run("refais-le en courbe", history=history)
     assert run.charts and run.charts[0]["type"] == "line" and run.charts[0]["title"] == "CA"
@@ -511,7 +536,7 @@ def test_resume_state_carries_charts_and_images(tmp_path):
     TOOLS["read_page"], saved = flag, TOOLS["read_page"]
     try:
         agent.llm = FakeClient([call("read_page", url="https://p.test")] + outs)
-        run = agent.run("Fais un graphique du CA puis un mail, lis https://p.test")
+        run = agent.run("Fais un graphique du CA (T1 1, T2 2) puis un mail, lis https://p.test")
     finally:
         TOOLS["read_page"] = saved
     assert run.stop_reason == "confirm"

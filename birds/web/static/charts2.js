@@ -161,6 +161,13 @@ function yAxis(g, ticks, y, x0, x1, fmt, right = false) {
   }
 } // prettier-ignore
 
+/** Every how many slots a rotated x label is written: two labels k slots apart stand k·slot·sin(rot) apart across
+ * their lines, which must hold a 12 px line plus 6 px of air (audit 4: every 2nd of 24 months at 360 px left 12 px,
+ * and the labels touched). */
+export function labelEvery(slot, rotate) {
+  return Math.max(1, Math.ceil((12 + 6) / (Math.max(slot, 1) * Math.sin((rotate * Math.PI) / 180))));
+}
+
 /** x labels under a band of ``n`` slots: rotated when crowded, every k-th when still too tight. */
 function xLabels(g, labels, cx, slot, baseY, maxRot = 40) {
   const widths = labels.map((l) => textW(l));
@@ -169,7 +176,7 @@ function xLabels(g, labels, cx, slot, baseY, maxRot = 40) {
   let every = 1;
   if (widest > slot - 4) {
     rotate = maxRot; // every k-th label when even rotated ones would touch
-    every = Math.max(1, Math.ceil(16 / Math.max(slot, 1)));
+    every = labelEvery(slot, rotate);
   }
   const maxLen = rotate ? 92 : slot - 2;
   labels.forEach((l, i) => {

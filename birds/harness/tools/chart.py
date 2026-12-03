@@ -382,7 +382,13 @@ def chart_source(spec: dict, ctx) -> str:
     # « trie par valeur », « en camembert » under a chart: the rows of the chart just shown keep that chart's source
     # (the harness set it from the structured chart the app sent back, followup.previous_chart)
     carried = getattr(ctx, "carried_chart", None)
-    if carried and carried[0] in ("request", "file", "web"):
+    prev = getattr(ctx, "edit_of", None)
+    if not carried and isinstance(prev, dict) and prev.get("source") in ("request", "file", "web", "data", "example",
+                                                                          "answer"):
+        # an app that sent the memo line only (no structured chart): the chart it describes, with its own source
+        carried = (prev["source"], [float(v) for r in prev.get("rows") or [] for v in r[1:]
+                                    if isinstance(v, int | float) and not isinstance(v, bool)])  # fmt: skip
+    if carried and carried[0] in ("request", "file", "web", "data", "example", "answer"):
         folded = {r.get("label") for r in spec.get("reshaped") or [] if r.get("code") == "folded"}  # « Autres »: a sum
         own = [float(v) for r in spec["rows"] if r[0] not in folded for v in r[1:] if v is not None]
         if all(v in set(carried[1]) | _numbers_in(ctx.request) for v in own):
@@ -394,7 +400,27 @@ def chart_source(spec: dict, ctx) -> str:
     web = [t for k, t in fetched if k == "web"]
     if web and found_in(ctx.request, *web):
         return "web"
+    if getattr(ctx, "prior", "") and found_in(ctx.request, ctx.prior):
+        # « mets ça en graphique » under an answer with figures: the figures the user just read, charted as they are
+        # and tagged as such (« Chiffres de la réponse précédente »), never as data Bird checked
+        return "answer"
+    if EXAMPLE_ASK.search(ctx.request or ""):
+        return "example"  # the user asked for made-up figures: drawn, labelled « Exemple fictif »
     return "model"
+
+
+# the user asks in so many words for figures that are not real (« un exemple fictif », « avec des données inventées »,
+# « dummy data »): the one case where make_chart draws numbers no one gave, under an « Exemple fictif » tag
+EXAMPLE_ASK = re.compile(
+    r"\b(?:fictifs?|fictives?|invent[ée]e?s?|imaginaires?|bidons?|factices?|fausses\s+donn[ée]es|"
+    r"fictional|fictitious|made[-\s]up|dummy|fake|mock|placeholder|sample\s+data|example\s+data)\b",
+    re.I,
+)
+MADE_UP = (
+    "these figures are not in the request, a file or a tool result: nothing was drawn. Do not call make_chart with "
+    "figures of your own. Ask the user for their figures, or fetch a source first (get_statistics for public "
+    "statistics, web_search for the rest), then draw what it returned"
+)
 
 
 def _fmt(v) -> str:
@@ -425,8 +451,12 @@ def make_chart(args: dict, ctx) -> str:
         return _make_chart_v2(args, ctx)  # data analysis extension: richer types, values checked at the source
     spec, notes = normalize_chart(args, ctx.lang, ctx.request)
     spec = {"id": f"c{len(ctx.charts) + 1}", **spec, "source": chart_source(spec, ctx)}
+    if spec["source"] == "model":  # CLAUDE.md: a widget comes from the user or a tool, never from the model's text
+        raise ToolError(MADE_UP)
     if (prev := getattr(ctx, "edit_of", None)) and not ctx.charts:
         _next_version(spec, prev)
+        if spec["source"] == "data" and isinstance(prev.get("data_source"), dict):
+            spec["data_source"] = prev["data_source"]  # « en camembert » under a public series: still its source
     ctx.charts.append(spec)
     series = spec["columns"][1:]
     values = [v for r in spec["rows"] for v in r[1:] if v is not None]
@@ -440,8 +470,10 @@ def make_chart(args: dict, ctx) -> str:
     )
     if spec["reshaped"]:
         out += "\nAdjusted: " + "; ".join(reshaped_text(r) for r in spec["reshaped"])
-    if spec["source"] == "model":
-        out += "\nThese figures are not from the user, a file or the web: say they are your own, unverified."
+    if spec["source"] == "example":
+        out += "\nThese figures are a made-up example, as the user asked: say so in one short sentence."
+    elif spec["source"] == "answer":
+        out += "\nThese figures are those of your previous answer, charted as they are."
     return out
 
 

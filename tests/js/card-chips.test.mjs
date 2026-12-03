@@ -11,7 +11,7 @@ install();
 const { state } = await import("../../birds/web/static/core.js");
 const { mods } = await import("../../birds/web/static/lazy.js");
 const widgets = await import("../../birds/web/static/widgets.js");
-const { breaksTimeline, cardItems, chartOfSource, chipItems, doneBefore, earlierAsks, suggestions, timeLike } =
+const { breaksTimeline, cardItems, chartOfSource, chipItems, doneBefore, earlierAsks, statsAsks, suggestions, timeLike } =
   await import("../../birds/web/static/followups.js");
 mods.widgets = widgets; // the cards' module, as lazy.js loads it before any card is drawn
 state.prefs.lang = "fr";
@@ -58,6 +58,28 @@ test("a chart of a public source (open data, markets, statistics) gets no generi
   const gdp = { type: "line", source: "data", data_source: { label: "Banque mondiale" }, rows: [["2010", 1], ["2025", 2]] };
   assert.ok(chartOfSource(gdp));
   assert.deepEqual(suggestions({ charts: [gdp] }), []);
+});
+
+test("a public statistics chart with no card ends with its own next steps (audit 4: it had none)", () => {
+  const years = Array.from({ length: 16 }, (_, i) => [String(2010 + i), 2600 + i, 5800 - i]);
+  const gdp = { type: "line", title: "PIB, France, Japon (2010 – 2025)", columns: ["Année", "France", "Japon"],
+    rows: years, source: "data", data_source: { label: "Banque mondiale" } };
+  const row = suggestions({ charts: [gdp] });
+  assert.deepEqual(labels(row), ["Ajoute l'Allemagne", "Depuis 2000", "En barres"]);
+  assert.equal(row[0].prompt, "PIB : France, Japon, Allemagne depuis 2010"); // a request get_statistics reads
+  assert.equal(row[1].prompt, "PIB : France, Japon depuis 2000");
+  // under the cards' chip row too (chipItems), and never a pie nor a sort of the timeline
+  assert.ok(!labels(chipItems({ charts: [gdp] })).some((l) => /camembert|Trie/.test(l)));
+  assert.equal(labels(chipItems({ charts: [gdp] })).length, 3);
+  // a town's population (INSEE): no country to add, no earlier start before 2000; the other form only
+  const pop = { type: "line", title: "Population, Roubaix (1968 – 2021)", columns: ["Année", "Roubaix"],
+    rows: [["1968", 114547], ["1990", 97746], ["2021", 98089]], source: "data" };
+  assert.deepEqual(labels(statsAsks(pop)), ["En barres"]);
+  state.prefs.lang = "en";
+  const en = statsAsks({ ...gdp, title: "GDP, France, Japan (2010 – 2025)", columns: ["Year", "France", "Japan"] });
+  state.prefs.lang = "fr";
+  assert.deepEqual(en.map((a) => a.prompt), ["GDP: France, Japan, Germany since 2010", "GDP: France, Japan since 2000",
+    "Show this chart as bars."]);
 });
 
 test("the quote card's asks are the chips, labelled short and capitalised, and the chart chips go", () => {

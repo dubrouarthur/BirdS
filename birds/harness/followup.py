@@ -547,7 +547,7 @@ def chart_source(history: list[dict] | None) -> tuple[str, list[float]] | None:
         return None
     last = next(m for m in reversed(history or []) if m.get("role") in ("assistant", "user"))
     src = last["chart"].get("source")
-    if src not in ("request", "file", "web"):
+    if src not in ("request", "file", "web", "data", "example", "answer"):  # « model »: never vouched for again
         return None
     return src, [float(v) for r in chart["rows"] for v in r[1:] if v is not None]
 

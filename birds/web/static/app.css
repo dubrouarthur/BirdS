@@ -2184,6 +2184,12 @@ details[open] > summary > .chev {
 .chart-point-hidden {
   opacity: 0;
 }
+.chart-point-hidden.is-active {
+  opacity: 1;
+}
+.chart-plot.has-active .chart-mark.chart-point-hidden:not(.is-active) {
+  opacity: 0; /* the dimmed state of the others never brings the hidden dots back */
+}
 .chart-hit {
   fill: transparent;
 }
@@ -3235,11 +3241,20 @@ details[open] > summary > .chev {
   .slash li {
     min-block-size: 44px;
   }
-  .widget-head-links .widget-link,
-  .widget-source .widget-link {
+  .widget-head-links .widget-link {
     display: inline-flex;
     align-items: center;
     min-block-size: 44px;
+  }
+  /* a source footer stays a line of text (no 44 px band between its lines, no « · » left at a line's end: audit 4):
+     only the tap area of each link grows, around the words */
+  .widget-source a {
+    position: relative;
+  }
+  .widget-source a::after {
+    content: "";
+    position: absolute;
+    inset: -12px -4px;
   }
 }
 /* a narrow screen: the description of a tool goes on its own line, whole (it was cut after a few words) */
@@ -6694,6 +6709,9 @@ ol.a4-list > li::before {
   padding-block-start: 8px;
   border-block-start: 1px solid var(--line);
 }
+.widget-source .nowrap {
+  white-space: nowrap;
+}
 .widget-note {
   margin: 0;
   font-size: 0.88rem;
@@ -6727,16 +6745,29 @@ ol.a4-list > li::before {
 .map-unavailable {
   display: none;
   position: absolute;
-  inset: 0;
-  place-items: center;
+  inset-inline: 0;
+  inset-block-end: 8px;
+  z-index: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   margin: 0;
   color: #3a3f4a;
   font-size: 0.9rem;
 }
-.map-frame.is-broken .map-unavailable {
-  display: grid;
+.map-retry {
+  background: #ffffff;
+  color: #1f2430;
 }
-.map-frame.is-broken .map-pins {
+.map-frame.is-broken .map-unavailable {
+  display: flex;
+}
+/* no tiles: the pins keep their places on the plain background (their positions come from the tool), « Carte
+   indisponible » sits at the bottom with « Réessayer », and zooming an image that is not there is not offered */
+.map-frame.is-broken .map-zoom-in,
+.map-frame.is-broken .map-zoom-out,
+.map-frame.is-broken .map-attr {
   display: none;
 }
 /* a route's line over the static map (route.js, drawn by mapFrame): percent space of the frame, constant stroke
@@ -7240,7 +7271,6 @@ ol.a4-list > li::before {
     min-block-size: 40px;
   }
   .widget-head-links a,
-  .widget-source a,
   .company-candidates a,
   .company-pick,
   .place-hours-all summary {
@@ -10987,6 +11017,18 @@ span.wx-tile {
 }
 .dk-fold-body {
   padding-block-start: 10px;
+}
+/* the column tiles: open in one scroll row on a wide screen (no summary), folded under « 9 colonnes » on a phone */
+.dk-colfold {
+  min-inline-size: 0;
+}
+.dk-colfold[open] > .dk-fold-sum {
+  margin-block-end: 8px;
+}
+@media (min-width: 561px) {
+  .dk-colfold > .dk-fold-sum {
+    display: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .dk-fold-sum .icon {

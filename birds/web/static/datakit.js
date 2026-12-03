@@ -18,11 +18,11 @@ const WORDS = {
     total: "Total", mean: "Moyenne", count: "Valeurs", column: "colonne", row: "ligne", missing: "vides",
     distinct: "valeurs", sum: "Σ", noRow: "Aucune ligne ne correspond", sortAsc: "Tri croissant", sortDesc: "Tri décroissant",
     refCol: "Ajouter « colonne {name} » au message", refCell: "Ajouter cette cellule au message", sep: "séparateur",
-    sheet: "feuille", header2: "en-tête sur 2 lignes", totalRow: "ligne « Total » mise à part", skipped: "{n} ligne(s) de titre ignorée(s)",
+    sheet: "feuille", header2: "en-tête sur 2 lignes", totalRow: "ligne « Total » mise à part", skipped: "{n} lignes de titre ignorées", skipped1: "1 ligne de titre ignorée",
     truncated: "fichier tronqué à 50 000 lignes", lost: "Joignez à nouveau le fichier pour voir toutes ses lignes",
     types: { number: "Nombre", date: "Date", category: "Catégorie", text: "Texte", bool: "Oui / non", id: "Identifiant" },
     op: { contains: "contient", eq: "=", gt: ">", lt: "<" }, value: "valeur", result: "Résultat", more: "+ {n} lignes",
-    asked: "Votre question", outliers: "{n} valeur(s) extrême(s)", source: "Source : {name} — analyse calculée par Bird, sans modèle",
+    asked: "Votre question", outliers: "{n} valeurs extrêmes", outliers1: "1 valeur extrême", source: "Source : {name} — analyse calculée par Bird, sans modèle",
     edit: "Modifier le graphique", version: "Version {n}", tableOf: "Tableau complet ({n} lignes)",
     sourceAsked: "Source : {name} — analyse recalculée par Bird sur le fichier",
     openWb: "Ouvrir comme classeur",
@@ -34,11 +34,11 @@ const WORDS = {
     mean: "Mean", count: "Values", column: "column", row: "row", missing: "empty", distinct: "values", sum: "Σ",
     noRow: "No row matches", sortAsc: "Sorted ascending", sortDesc: "Sorted descending",
     refCol: "Add “column {name}” to the message", refCell: "Add this cell to the message", sep: "separator",
-    sheet: "sheet", header2: "2-row header", totalRow: "“Total” row set aside", skipped: "{n} title line(s) skipped",
+    sheet: "sheet", header2: "2-row header", totalRow: "“Total” row set aside", skipped: "{n} title lines skipped", skipped1: "1 title line skipped",
     truncated: "file cut at 50,000 rows", lost: "Attach the file again to see all its rows",
     types: { number: "Number", date: "Date", category: "Category", text: "Text", bool: "Yes / no", id: "Identifier" },
     op: { contains: "contains", eq: "=", gt: ">", lt: "<" }, value: "value", result: "Result", more: "+ {n} rows",
-    asked: "Your question", outliers: "{n} outlier(s)", source: "Source: {name} — analysis computed by Bird, no model",
+    asked: "Your question", outliers: "{n} outliers", outliers1: "1 outlier", source: "Source: {name} — analysis computed by Bird, no model",
     edit: "Edit the chart", version: "Version {n}", tableOf: "Full table ({n} rows)",
     sourceAsked: "Source: {name} — analysis recomputed by Bird on the file",
     openWb: "Open as workbook",
@@ -48,6 +48,8 @@ const L = (lang) => WORDS[lang === "en" ? "en" : "fr"];
 const fill = (text, vars) =>
   String(text).replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
 const num = (v) => typeof v === "number" && Number.isFinite(v);
+/** « 1 ligne de titre ignorée » / « 3 lignes de titre ignorées »: the one form for 1, never « ligne(s) » (audit 4) */
+export const plural = (w, key, n) => fill(n === 1 && w[`${key}1`] ? w[`${key}1`] : w[key], { n });
 
 function sv(tag, attrs, ...children) {
   const el = document.createElementNS(NS, tag);
@@ -186,7 +188,7 @@ function columnTitle(c, lang) {
     const st = c.stats;
     lines.push(`min ${fmtValue(st.min, c.unit, lang)} · max ${fmtValue(st.max, c.unit, lang)}`,
       `${w.mean.toLowerCase()} ${fmtValue(st.mean, c.unit, lang)} · médiane ${fmtValue(st.median, c.unit, lang)}`); // prettier-ignore
-    if (st.outliers?.n) lines.push(fill(w.outliers, { n: st.outliers.n }));
+    if (st.outliers?.n) lines.push(plural(w, "outliers", st.outliers.n));
   }
   if (c.top)
     lines.push(
@@ -612,7 +614,10 @@ function analysisView(item, card, lang) {
     { class: "dk-analysis" },
     chart,
     item.id === "answer" ? nextSteps(item, lang) : null,
-    item.result &&
+    // the figures once: a chart carries them in its « Données du graphique » (copy, export); the small table is for
+    // a result with no chart (audit 4: the same 24 values twice, one open table under the chart)
+    !chart &&
+      item.result &&
       item.result.kind !== "scalar" &&
       resultTable(item.result, lang),
   );
@@ -631,7 +636,7 @@ export function renderDataCard(card) {
     meta.sheet && `${w.sheet} « ${meta.sheet} »`,
     meta.header_rows === 2 && w.header2,
     meta.total_row && w.totalRow,
-    meta.skipped > 0 && fill(w.skipped, { n: meta.skipped }),
+    meta.skipped > 0 && plural(w, "skipped", meta.skipped),
     meta.truncated && w.truncated,
   ].filter(Boolean);
   const complete = num(card.complete)
@@ -700,8 +705,15 @@ export function renderDataCard(card) {
       h("h4", { class: "dk-h", text: title }),
       ...kids,
     );
+  // a phone: the column tiles folded under « 9 colonnes », so the result sits right under the file's name (audit 4:
+  // nine tiles in two columns pushed it about 1 000 px down); a wide screen keeps them open in one scroll row
+  const narrow = typeof window !== "undefined" && typeof window.matchMedia === "function" &&
+    window.matchMedia("(max-width: 560px)").matches;
+  const colFold = h("details", { class: "dk-fold dk-colfold", open: narrow ? null : "" },
+    h("summary", { class: "dk-fold-sum" }, icon("chevron"), h("span", { text: `${card.cols} ${w.cols}` })),
+    chips); // prettier-ignore
   const el = h("article", { class: "card widget dk-card", "data-card": card.id, lang },
-    h("div", { class: "dk-top" }, head, chips),
+    h("div", { class: "dk-top" }, head, colFold),
     items.length ? section(w.suggestions, bar, stage) : null,
     section(w.table, interactiveTable(card, lang)),
     h("p", { class: "dk-source" }, icon("shield"), fill(w.source, { name: card.name }))); // prettier-ignore

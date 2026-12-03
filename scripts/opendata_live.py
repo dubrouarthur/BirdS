@@ -65,6 +65,8 @@ DEMO_ASKS = [
     ("articles scientifiques sur les batteries sodium-ion", "fr"),
     ("Articles les plus cités sur batteries sodium-ion", "fr"),
     ("Publications récentes sur batteries sodium-ion", "fr"),
+    # the English research starter (i18n qa.search.tpl.demo): replayed from the French answer until recorded itself
+    ("Find recent papers on sodium-ion batteries", "en"),
     ("vérifie ce DOI 10.1038/nature14539", "fr"),
     ("code postal de Roubaix", "fr"),
     ("normalise cette adresse : 20 av de segur paris", "fr"),

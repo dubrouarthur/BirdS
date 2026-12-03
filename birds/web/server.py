@@ -129,6 +129,10 @@ class ChartIn(BaseModel):
         max_length=12)]]] | None = None  # fmt: skip
     horizontal: bool | None = None
     version: int | None = Field(default=None, ge=1, le=999)
+    # a public series' source line (get_statistics): « en barres » under it keeps its source and licence; the keys
+    # are filtered again by birds.harness.chartedit (DATA_SOURCE_KEYS)
+    data_source: dict[Annotated[str, Field(max_length=16)], Annotated[str, Field(max_length=300)]] | None = Field(
+        default=None, max_length=8)  # fmt: skip
 
 
 class Message(BaseModel):

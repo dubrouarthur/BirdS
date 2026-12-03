@@ -829,7 +829,9 @@ def test_static_payload_budget():
     # regenerated): measured 3249840
     # canvas audit4 (03/12/2026: a page's added section shown and its Code lines, a sheet's changed row, the chart's
     # data under the slide, the PDF laid out as the preview, the compact old-version bar): measured 3258837 with chat audit 4
-    assert total < 3262337, f"static payload is {total} bytes"
+    # data cards, audit 4 (03/12/2026: next steps of a statistics chart, map labels inside the frame, the map's
+    # retry, column tiles folded on a phone, « Exemple fictif » / « réponse précédente » tags): measured 3270554 with the audits above
+    assert total < 3274054, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

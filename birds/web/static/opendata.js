@@ -222,7 +222,7 @@ export const OPENDATA_STRINGS = {
     "com.cp": "Postcode",
     "com.cps": "Postcodes",
     "com.pop": "Population",
-    "com.dept": "Département",
+    "com.dept": "Department",
     "com.region": "Region",
     "com.surface": "Area",
     "com.score": "{s}% match",
@@ -425,14 +425,18 @@ export function calendarAsks(w) {
 
 const iso = (s) =>
   /^\d{4}-\d{2}-\d{2}/.test(String(s || "")) ? String(s).slice(0, 10) : "";
-function fmtDay(d, opts = { day: "numeric", month: "long", year: "numeric" }) {
+/** A day in the reader's language; in French the first of a month is « 1er » (« ven. 1er janv. », « 1er mai »), as
+ * the answer writes it (audit 4: the list said « ven. 1 janv. » beside « 1er janvier » in the text). */
+export function fmtDay(d, opts = { day: "numeric", month: "long", year: "numeric" }) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ""));
-  return m
-    ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(locale(), {
-        timeZone: "UTC",
-        ...opts,
-      })
-    : "";
+  if (!m) return "";
+  const f = new Intl.DateTimeFormat(locale(), { timeZone: "UTC", ...opts });
+  const at = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (!/^fr/i.test(locale()) || +m[3] !== 1 || !opts.day) return f.format(at);
+  return f
+    .formatToParts(at)
+    .map((x) => (x.type === "day" ? `${x.value}er` : x.value))
+    .join("");
 }
 const fmtInt = (n) => nf({ maximumFractionDigits: 0 }).format(n);
 

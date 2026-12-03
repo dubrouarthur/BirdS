@@ -67,6 +67,55 @@ export function chartOfSource(chart) {
   return !!(chart && (chart.data_source || chart.source === "data"));
 }
 
+// countries a statistics chart compares (the names get_statistics writes as its columns, FR and EN), and the one to
+// add next with its label: « Ajoute l'Allemagne » (articles written out, never « Ajoute Allemagne »)
+const COUNTRIES = [
+  ["Allemagne", "Germany", "Ajoute l'Allemagne"],
+  ["France", "France", "Ajoute la France"],
+  ["Royaume-Uni", "United Kingdom", "Ajoute le Royaume-Uni"],
+  ["Italie", "Italy", "Ajoute l'Italie"],
+  ["Espagne", "Spain", "Ajoute l'Espagne"],
+  ["États-Unis", "United States", "Ajoute les États-Unis"],
+  ["Japon", "Japan", "Ajoute le Japon"],
+  ["Chine", "China", "Ajoute la Chine"],
+];
+const KNOWN_PLACES = new Set(
+  ["Belgique", "Belgium", "Pays-Bas", "Netherlands", "Suisse", "Switzerland", "Canada", "Inde", "India", "Brésil",
+    "Brazil", "Union européenne", "European Union", "Zone euro", "Euro area", "Monde", "World"].concat(
+    COUNTRIES.flatMap((c) => [c[0], c[1]]),
+  ),
+);
+
+/** The next steps of a public series with no card (get_statistics): add a country (when it compares countries),
+ * start earlier (yearly series that start after 2000), the other form of a timeline (bars ⇄ line, an edit of its own
+ * rows). Each prompt is a request get_statistics reads (« PIB : France, Japon, Allemagne depuis 2010 »);
+ * nothing generic, nothing when the title or the columns do not say what the series is. */
+export function statsAsks(chart) {
+  const out = [];
+  const indicator = String(chart?.title || "").split(/[,(]/)[0].trim();
+  const places = (chart?.columns || []).slice(1).map((c) => String(c || "").trim()).filter(Boolean);
+  if (!indicator || indicator.length > 40 || !places.length) return out;
+  const xs = (chart.rows || []).map((r) => String(r?.[0] ?? "").trim());
+  const y0 = /^(?:19|20)\d\d$/.test(xs[0] || "") ? Number(xs[0]) : null;
+  const since = y0 ? L(` depuis ${y0}`, ` since ${y0}`) : "";
+  const ask = (list, tail) => L(`${indicator} : ${list.join(", ")}${tail}`, `${indicator}: ${list.join(", ")}${tail}`);
+  if (places.length < 5 && places.every((p) => KNOWN_PLACES.has(p))) {
+    const add = COUNTRIES.find((c) => !places.includes(c[0]) && !places.includes(c[1]));
+    if (add)
+      out.push({ label: L(add[2], `Add ${add[1]}`), prompt: ask([...places, L(add[0], add[1])], since), kind: "follow",
+        covers: [add[0], add[1]] });
+  }
+  if (y0 && y0 > 2000 && xs.every((x) => /^(?:19|20)\d\d$/.test(x))) {
+    const from = y0 - 10 - (y0 % 5);
+    out.push({ label: L(`Depuis ${from}`, `Since ${from}`), prompt: ask(places, L(` depuis ${from}`, ` since ${from}`)),
+      kind: "follow", covers: [String(from)] });
+  }
+  if (chart.type === "line" && (chart.rows || []).length <= 30)
+    out.push({ label: L("En barres", "As bars"), prompt: L("Mets ce graphique en barres.", "Show this chart as bars."),
+      kind: "follow", covers: ["barres", "bars", "histogramme"] });
+  return out.slice(0, 3);
+}
+
 /** The next asks a card carries (widgets.widgetAsks, once the cards' module is loaded: the card is drawn by it). */
 function widgetAsksOf(w) {
   try {
@@ -305,6 +354,10 @@ export function suggestions(answer) {
         L("Trie le graphique par valeur décroissante.", "Sort the chart by value, highest first."), "follow",
         ["trie", "sort", "classe", "order"]);
   }
+  // a public series with no card of its own (get_statistics: « PIB de la France et du Japon depuis 2010 »): the next
+  // steps of that series, built from its own title, columns and years (audit 4: it ended with no chip)
+  else if (chart && chartOfSource(chart) && !widgets.some((w) => widgetAsksOf(w).length))
+    for (const a of statsAsks(chart)) add(a.label, a.prompt, a.kind, a.covers);
   // free-licence pictures of a subject (answer.web_images, the harness's picture_subject): more of them, its card
   const subject = String(answer.picture_subject || "").trim();
   if (subject && subject.length <= 40 && (answer.web_images || []).length && !widgets.length) {
@@ -468,15 +521,18 @@ export function chipItems(answer, played = "", earlier = []) {
     items.push(x);
   }
   const bird = items.map((x) => ` ${fold(x.label)} ${fold(x.prompt)}`);
-  for (const w of suggestions(answer)) {
+  const mine = suggestions(answer);
+  for (const w of mine) {
     if (items.length >= 3) break;
     const k = fold(w.prompt);
     if (done && k === done) continue;
     if (doneBefore(w, before)) continue;
     if (items.some((x) => fold(x.prompt) === k || fold(x.label) === fold(w.label))) continue;
     // the same next step in Bird's words (« Donne la météo de dimanche » / « Et demain ? » on a Saturday card,
-    // « Write the short version » / « Shorter »): one chip is enough
-    if (covered(w, bird) || items.some((x) => nearTwin(x.prompt, w.prompt) || nearTwin(x.label, w.label))) continue;
+    // « Write the short version » / « Shorter »): one chip is enough. Two of these chips are never twins of each
+    // other: each was built for its own step (« Ajoute l'Allemagne » / « Depuis 2000 » share most of their words)
+    const twin = (x) => !mine.includes(x) && (nearTwin(x.prompt, w.prompt) || nearTwin(x.label, w.label));
+    if (covered(w, bird) || items.some(twin)) continue;
     items.push(w);
   }
   return items;

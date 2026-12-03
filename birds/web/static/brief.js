@@ -91,7 +91,8 @@ export function daySummary(w) {
 function weatherBits(wx) {
   const out = [];
   if (wx.min != null && wx.max != null) out.push(bt("min.max", { min: deg(wx.min), max: deg(wx.max) }));
-  if (wx.rain_mm) out.push(bt("rain", { mm: `${num(wx.rain_mm)} mm` }));
+  // a figure never leaves its unit at a line's end (« pluie 1,2 / mm » on a phone, audit 4): narrow no-break spaces
+  if (wx.rain_mm) out.push(bt("rain", { mm: `${num(wx.rain_mm)}\u202fmm` }));
   else if (wx.rain_mm === 0) out.push(bt("rain.none"));
   if (wx.wind_kmh != null) out.push(bt("wind", { kmh: wx.wind_kmh }));
   return out;

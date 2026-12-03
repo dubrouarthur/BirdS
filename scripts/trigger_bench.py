@@ -1812,6 +1812,9 @@ if __name__ == "__main__":
         ("chart_leaks", bench_charts.LEAKS, bench_charts.LEAKS_NO, bench_charts.leak_ok, bench_charts.leak_touched),
         ("chart_edits_more", bench_charts.EDITS_MORE, [], bench_charts.edit_more_ok),
         ("chart_edits_model", bench_charts.EDITS_MODEL, [], bench_charts.edit_model_ok),
+        # where the figures come from (audit 4): the user, a file, a tool, or a made-up example asked for by name;
+        # figures no one gave are refused, never drawn under a « non vérifiés » tag
+        ("chart_truth", bench_charts.TRUTH, bench_charts.TRUTH_NO, bench_charts.truth_ok, bench_charts.truth_drawn),
         # every other family's ask said right after a chart: never an edit of it (review of 02/12/2026)
         ("chart_edits_cross", [], chart_edits_cross_no(), bench_charts.edit_touched),
         # charts in decks and documents (scripts/bench_deck_charts.py): true (no figure no one gave, even under a

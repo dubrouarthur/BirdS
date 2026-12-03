@@ -120,21 +120,23 @@ export function kindCount(kind, n) {
   return `${nf({ maximumFractionDigits: 0 }).format(n)} ${plural === key ? one : plural}`;
 }
 
-function detailLabel(detail) {
+// the cuisines said as an adjective (« chinoise »): in French they need their noun, « cuisine chinoise », never
+// « Restaurant · chinoise » (audit 4); « pizza », « brasserie » are nouns of their own
+const CUISINE_ADJ = new Set(("french italian chinese japanese indian thai vietnamese korean lebanese regional asian " +
+  "mediterranean vegetarian vegan mexican greek spanish").split(" "));
+
+export function detailLabel(detail) {
   // OSM "cuisine" values are lists like "chinese;asian": only the values with a translation are shown (free text
   // such as "cave a manger, epicerie de terroirs" or a description is in no known language: dropped)
   const [cuisine] = String(detail || "").split(" · ");
-  return cuisine
-    .split(/[;,]/)
-    .map((c) => c.trim().toLowerCase())
-    .filter(Boolean)
-    .map((c) => {
-      const key = `cuisine.${c}`;
-      const v = t(key);
-      return v === key ? "" : v;
-    })
-    .filter(Boolean)
-    .join(", ");
+  const adj = [];
+  const nouns = [];
+  for (const c of cuisine.split(/[;,]/).map((x) => x.trim().toLowerCase()).filter(Boolean)) {
+    const key = `cuisine.${c}`;
+    const v = t(key);
+    if (v !== key) (CUISINE_ADJ.has(c) ? adj : nouns).push(v);
+  }
+  return [adj.length ? t("cuisine.label", { list: adj.join(", ") }) : "", ...nouns].filter(Boolean).join(", ");
 }
 
 // ------------------------------------------------------------------ opening hours (a small subset of OSM syntax)
@@ -281,34 +283,49 @@ const PIN = 26; // label size in CSS px (.map-pin, border-box)
 const TAIL = 7; // .map-pin --tail: from the point to the label's bottom
 
 /** Offsets [dx, dy] in px for pins whose labels would overlap: the first pin stays, the next ones try nearby
- * slots (right, left, up, diagonals, then farther). Rings ({ring: true}) never move but are avoided.
- * ``pts``: [{x, y, ring?}] in px (the point each pin marks). */
-export function declutter(pts, size = PIN, gap = 3) {
+ * slots (right, left, up, diagonals, below the point, then farther). Rings ({ring: true}) never move but are
+ * avoided. ``pts``: [{x, y, ring?}] in px (the point each pin marks). ``frame`` ({w, h} in px): a label never leaves
+ * it (audit 4: at 360 px a pin of the top band was cut by the map's top edge); a point near the top tries the slots
+ * below it first. */
+export function declutter(pts, size = PIN, gap = 3, frame = null) {
   const step = size + gap;
-  const slots = [[0, 0]];
+  const below = size + TAIL + gap; // the label under its point instead of above
+  const near = [[0, 0]];
   for (const k of [1, 2, 3])
-    slots.push(
+    near.push(
       [k * step, 0], [-k * step, 0], [0, -k * step], [k * step, -k * step], [-k * step, -k * step],
-      [k * step, k * step * 0.5], [-k * step, k * step * 0.5],
+      [k * step, k * step * 0.5], [-k * step, k * step * 0.5], [0, below + (k - 1) * step],
+      [k * step, below], [-k * step, below],
     ); // prettier-ignore
+  const downFirst = [...near].sort((a, b) => (b[1] > 0) - (a[1] > 0));
   const boxes = [];
   const hit = (cx, cy) =>
     boxes.some(([bx, by, r]) => Math.abs(bx - cx) < r && Math.abs(by - cy) < r);
+  // the frame's own controls (zoom, full screen: ``frame.keep``, [x0, y0, x1, y1] boxes) are never under a label
+  const clear = (cx, cy) =>
+    !(frame?.keep || []).some(([x0, y0, x1, y1]) =>
+      cx + size / 2 > x0 && cx - size / 2 < x1 && cy + size / 2 > y0 && cy - size / 2 < y1);
+  const inside = (cx, cy) =>
+    !frame ||
+    (cx - size / 2 >= 0 && cx + size / 2 <= frame.w && cy - size / 2 >= 0 && cy + size / 2 <= frame.h && clear(cx, cy));
   for (const q of pts)
     if (q.ring) boxes.push([q.x, q.y, (size + 16) / 2 + gap]);
   return pts.map((q) => {
     if (q.ring) return [0, 0];
     const cy0 = q.y - TAIL - size / 2;
+    const slots = frame && cy0 - size / 2 < 0 ? downFirst : near;
     for (const [dx, dy] of slots) {
       const cx = q.x + dx;
       const cy = cy0 + dy;
-      if (!hit(cx, cy)) {
+      if (inside(cx, cy) && !hit(cx, cy)) {
         boxes.push([cx, cy, size + gap]);
         return [dx, dy];
       }
     }
-    boxes.push([q.x, cy0, size + gap]);
-    return [0, 0];
+    // nowhere free: inside the frame all the same (an overlap reads better than a label cut by the edge)
+    const [dx, dy] = slots.find(([x, y]) => inside(q.x + x, cy0 + y)) || [0, 0];
+    boxes.push([q.x + dx, cy0 + dy, size + gap]);
+    return [dx, dy];
   });
 }
 
@@ -469,7 +486,13 @@ function mapFrame(w, places, center, opts = {}) {
     }
     pts.splice(0, pts.length, ...(W ? group(pts) : pts));
     // overlapping pins are fanned out (in CSS px, once the frame has a size), each with a leader to its point
-    const moves = W ? declutter(pts) : pts.map(() => [0, 0]);
+    const box = (el) => (typeof el?.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null);
+    const fr = box(frame);
+    const keep = fr
+      ? [...frame.querySelectorAll(".map-zoom")].map(box).filter((r) => r?.width)
+          .map((r) => [r.left - fr.left, r.top - fr.top, r.right - fr.left, r.bottom - fr.top])
+      : [];
+    const moves = W ? declutter(pts, PIN, 3, { w: W, h: H, keep }) : pts.map(() => [0, 0]);
     pts.forEach((q, i) => {
       if (q.ring) return;
       const [dx, dy] = moves[i];
@@ -544,7 +567,18 @@ function mapFrame(w, places, center, opts = {}) {
     img,
     lineSvg,
     layer,
-    h("p", { class: "map-unavailable", text: t("map.unavailable") }),
+    // the tiles did not load: the pins stay where they are (their places come from the tool, not the image), with
+    // « Carte indisponible » and one way out, « Réessayer » (audit 4: an empty box with live zoom buttons)
+    h("div", { class: "map-unavailable" },
+      h("span", { text: t("map.unavailable") }),
+      button("btn-outline btn-small map-retry", "retry", t("turn.retry"), () => {
+        frame.classList.remove("is-broken");
+        img.hidden = false;
+        const src = img.src;
+        img.removeAttribute("src");
+        img.src = src;
+      }),
+    ), // prettier-ignore
     h(
       "a",
       {
@@ -1039,9 +1073,8 @@ function renderPlaces(w, turn) {
       "footer",
       { class: "widget-source od-source" },
       ext(safeUrl(OSM_COPYRIGHT), t("places.attr.osm")),
-      " (",
-      ext(safeUrl(w.license?.url || ODBL), w.license?.label || "ODbL"),
-      ")",
+      // « (ODbL) » never cut after its « ( » on a phone (audit 4)
+      h("span", { class: "nowrap" }, " (", ext(safeUrl(w.license?.url || ODBL), w.license?.label || "ODbL"), ")"),
       " · ",
       ext(
         safeUrl(first.source?.url || ""),
@@ -1053,6 +1086,9 @@ function renderPlaces(w, turn) {
               ? "Overpass API"
               : "Nominatim",
       ),
+      // the address register's own licence (Licence Ouverte 2.0), named like every source of a card
+      w.provider_license?.label &&
+        h("span", { class: "nowrap" }, " (", ext(safeUrl(w.provider_license.url || ""), w.provider_license.label), ")"),
       w.mode === "near" &&
         h("span", { class: "muted", text: ` — ${t("places.incomplete")}` }),
     ),
@@ -1746,7 +1782,7 @@ const deg = (v) =>
   v === null || v === undefined
     ? "–"
     : `${nf({ maximumFractionDigits: 0 }).format(Math.round(v) || 0).replace(/^-/, "−")}°`;
-const mm = (v) => `${nf({ maximumFractionDigits: 1 }).format(v)} mm`;
+const mm = (v) => `${nf({ maximumFractionDigits: 1 }).format(v)}\u202fmm`; // never « 1,2 / mm » on two lines
 
 function wxDate(iso, opts) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
@@ -1991,7 +2027,7 @@ function renderWeather(w) {
           ? ` · ${nf({ maximumFractionDigits: 0 }).format(s.rain_prob)} %`
           : ""),
     ],
-    s.wind_kmh != null && [t("weather.wind"), `${s.wind_kmh} km/h`],
+    s.wind_kmh != null && [t("weather.wind"), `${s.wind_kmh}\u202fkm/h`],
   ].filter(Boolean);
   const kv = h(
     "dl",

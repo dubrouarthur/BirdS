@@ -2076,6 +2076,8 @@ class Agent:
         person_key = ""  # its canonical call: its result gets the person note
         # every word the user wrote in this conversation: draft_email keeps an address only if it is in there
         ctx.said = "\n".join(str(m.get("content")) for m in messages if m.get("role") == "user" and m.get("content"))
+        # the answer the user just read: « mets ça en graphique » charts its figures, credited to it (tools/chart.py)
+        ctx.prior = _previous_answer(history or [])
         lvl = reflex.LEVELS.get(choice.level) if choice is not None else None
         rinfo: dict = dict((resume or {}).get("rx") or {}) if resume is not None else {}
         if lvl is not None:

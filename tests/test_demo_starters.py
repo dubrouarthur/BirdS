@@ -76,6 +76,22 @@ def test_every_starter_shows_a_module_in_the_demo(client, lang):
         module = any(e.get("type") in ("widget", "canvas", "chart") for e in evs) or any(
             answer.get(k) for k in ("widgets", "charts", "canvas", "draft_email", "web_images")
         )
-        if not module or "not part of the demo recording" in text or "ne fait pas partie de l'enregistrement" in text:
+        # a card with nothing in it is a dead end too (audit 4: the English research card said « No work found »)
+        hollow = any(isinstance(w.get("items"), list) and not w["items"] for w in answer.get("widgets") or [])
+        if (not module or hollow or "not part of the demo recording" in text
+                or "ne fait pas partie de l'enregistrement" in text):  # fmt: skip
             empty.append((key, words))
     assert not empty, f"starters with no module in the demo ({lang}): {empty}"
+
+
+def test_an_openalex_search_replays_whatever_the_word_order():
+    """OpenAlex matches the words of ``search`` in any order: the English starter (« sodium-ion batteries ») replays
+    the answer recorded for the French one (« batteries sodium-ion »); other providers are never folded."""
+    from birds.web.demo_widgets import _opendata, _words_folded
+
+    base = ("https://api.openalex.org/works?search={}&per_page=6&select=id%2Cdoi%2Cdisplay_name%2Cpublication_year"
+            "%2Ccited_by_count%2Cauthorships%2Cprimary_location%2Copen_access%2Ctype")  # fmt: skip
+    fr, en = _opendata(base.format("batteries+sodium-ion")), _opendata(base.format("sodium-ion+batteries"))
+    assert fr and en == fr and en["results"]
+    assert _opendata(base.format("sodium+batteries")) is None  # other words: not recorded, never invented
+    assert _words_folded("https://fr.wikipedia.org/w/index.php?search=b+a") is None

@@ -240,7 +240,13 @@ def _calendar(w: dict, lang: str) -> str:
             f"{names or 'none'}.",
         )
     if w.get("mode") == "year":
-        firsts = ", ".join(f"{(lang == 'en' and h.get('alt')) or h['name']} ({_day(h['d'], lang)})" for h in hol[:3])
+        # as in month mode: « vendredi 1er janvier », never « 1er janvier (1er janvier 2027) » (audit 4); the year is
+        # said once, in the sentence
+        firsts = ", ".join(
+            _day(h["d"], lang, year=False, weekday=True) if lang == "fr" and _named_by_date(h["name"], h["d"])
+            else f"{(lang == 'en' and h.get('alt')) or h['name']} ({_day(h['d'], lang, year=False, weekday=True)})"
+            for h in hol[:3]
+        )
         return _t(
             lang,
             f"**{len(hol)} jours fériés** en {w['year']} ({zone}), pour {c.get('workdays')} jours ouvrés dans l'année "

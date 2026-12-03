@@ -38,7 +38,22 @@ def opendata_key(url: str) -> str:
     return re.sub(r"(?:19|20)\d\d-\d\d-\d\d", "DATE", url)
 
 
+def _words_folded(key: str) -> str | None:
+    """An OpenAlex search with its words in a fixed order: OpenAlex matches every word of ``search`` wherever it
+    stands, so « sodium-ion batteries » (the English starter) and « batteries sodium-ion » (the French one) ask the
+    same thing and replay the same recorded answer. Other providers are never folded (None)."""
+    u = urlsplit(key)
+    if u.hostname != "api.openalex.org" or "search=" not in u.query:
+        return None
+    parts = [
+        "search=" + "+".join(sorted(p[7:].lower().split("+"))) if p.startswith("search=") else p
+        for p in u.query.split("&")
+    ]
+    return u._replace(query="&".join(parts)).geturl()
+
+
 _OPENDATA: dict | None = None
+_FOLDED: dict = {}
 
 
 def _opendata(url: str):
@@ -51,7 +66,12 @@ def _opendata(url: str):
         for name in ("opendata.json", "finance.json", "route.json", "identifier.json", "water.json"):
             p = DATA / name
             _OPENDATA.update(json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {})
-    return _OPENDATA.get(opendata_key(url))
+        _FOLDED.update({f: v for k, v in _OPENDATA.items() if (f := _words_folded(k))})
+    key = opendata_key(url)
+    got = _OPENDATA.get(key)
+    if got is None and (f := _words_folded(key)):
+        got = _FOLDED.get(f)
+    return got
 
 
 def recorded(url: str):

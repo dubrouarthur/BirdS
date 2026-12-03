@@ -116,7 +116,7 @@ def chart_state(chart: dict) -> str:
         parts.append("horizontal")
     if int(chart.get("version") or 1) > 1:
         parts.append(f"v{int(chart['version'])}")
-    if chart.get("source") in ("request", "file", "web", "data") and (parts or chart.get("source") != "request"):
+    if chart.get("source") in ("request", "file", "web", "data", "example", "answer") and (parts or chart.get("source") != "request"):
         parts.append(f"src={chart['source']}")
     return " {" + " ; ".join(parts) + "}" if parts else ""
 

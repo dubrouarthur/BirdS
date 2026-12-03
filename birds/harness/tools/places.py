@@ -837,6 +837,10 @@ def find_places(args: dict, ctx) -> str:
         "provider": places[0].provider,
         "complete": False,
     }
+    if any(p.provider == "ban" for p in places):
+        # the Base Adresse Nationale's own licence, shown beside its name like every source of a card (audit 4)
+        widget["provider_license"] = {"label": "Licence Ouverte 2.0",
+                                      "url": "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"}  # fmt: skip
     if mode == "route":
         widget["distance_m"] = places[0].distance_m
         widget["directions"] = _directions(places[0], center)

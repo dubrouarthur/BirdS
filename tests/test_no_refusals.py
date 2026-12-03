@@ -26,7 +26,7 @@ from test_chart import Tok, call  # noqa: E402
 
 
 def make(tmp_path, outputs, **cfg):
-    search = StaticBackend([{"title": "Natalité en France", "url": "https://news.test/n", "snippet": "1,62 en 2024"}])
+    search = StaticBackend([{"title": "Natalité en France", "url": "https://news.test/n", "snippet": "1,68 en 2023, 1,62 en 2024"}])
     llm = FakeClient(outputs)
     return Agent(llm, Tok(), Config(workspace=tmp_path, **cfg), search=search, http=httpx.Client()), llm
 

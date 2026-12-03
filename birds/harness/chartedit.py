@@ -31,6 +31,8 @@ from birds.harness.guard import ToolError
 # ---------------------------------------------------------------- colours
 
 COLORS = ("blue", "orange", "green", "yellow", "pink", "purple", "grey", "red", "teal", "brown", "black")
+# the source line of a public series (get_statistics: tools/opendata/stats.py), as the app sends it back
+DATA_SOURCE_KEYS = ("label", "dataset", "url", "license", "license_url", "updated", "subtitle", "note")
 # the hex of each key, light and dark themes (static/app.css --paint-*): the xlsx export uses the light one
 HEX = {
     # the series hues of the design system, deepened where needed so that each one is at least 3:1 on the card
@@ -188,8 +190,14 @@ def previous_chart(history: list[dict] | None) -> dict | None:
     if sent is not None:
         spec = {"version": 1, **sent, "unit": sent.get("unit") or ""}
         raw = last["chart"]
-        if raw.get("source") in ("request", "file", "web", "data", "model"):
+        if raw.get("source") in ("request", "file", "web", "data", "example", "answer", "model"):
             spec["source"] = raw["source"]
+        ds = raw.get("data_source")
+        if spec.get("source") == "data" and isinstance(ds, dict):
+            # the public series' own source line (get_statistics), sent back by the app: kept on the next version
+            keep = {k: str(ds[k])[:300] for k in DATA_SOURCE_KEYS if isinstance(ds.get(k), str) and ds[k].strip()}
+            if keep.get("label"):
+                spec["data_source"] = keep
         # the state the app sends with it (app.js m.chart), checked: palette keys on labels and series it has
         colors = raw.get("colors") if isinstance(raw.get("colors"), dict) else {}
         for kind, names in (("points", {str(r[0]) for r in spec["rows"]}), ("series", set(spec["columns"][1:]))):

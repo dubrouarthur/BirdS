@@ -2571,6 +2571,15 @@ function newAssistantTurn() {
   };
 }
 
+// a public series' source line, sent back with its chart (server.py ChartIn.data_source: strings of known keys)
+const SOURCE_KEYS = ["label", "dataset", "url", "license", "license_url", "updated", "subtitle", "note"];
+function sentSource(ds) {
+  if (!ds || typeof ds !== "object") return null;
+  const out = {};
+  for (const k of SOURCE_KEYS) if (typeof ds[k] === "string" && ds[k]) out[k] = ds[k].slice(0, 300);
+  return out.label ? out : null;
+}
+
 function apiMessages(resend = false) {
   const messages = [];
   const turns = state.conv.turns;
@@ -2604,7 +2613,7 @@ function apiMessages(resend = false) {
       if (ch && Array.isArray(ch.columns) && Array.isArray(ch.rows))
         m.chart = { title: ch.title, type: ch.type, columns: ch.columns, rows: ch.rows, unit: ch.unit || null,
           source: ch.source || null, colors: ch.colors || null, horizontal: ch.horizontal === true || null,
-          version: ch.version || null };
+          version: ch.version || null, data_source: ch.source === "data" ? sentSource(ch.data_source) : null };
       // the drawing it showed, as data: « Ajoute un soleil » makes its next version (birds/harness/draw.py)
       const dr = (turn.answer.widgets || []).find((w) => w && w.type === "draw" && w.scene);
       if (dr)

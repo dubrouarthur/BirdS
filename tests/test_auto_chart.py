@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import httpx
+from test_chart import call  # noqa: E402
+
 from birds.harness import Agent, Config, FakeClient
 from birds.harness.agent import figures_in
+from birds.harness.tools import StaticBackend
 
 
 class Tok:
@@ -32,12 +36,28 @@ def test_the_users_figures_are_charted_by_the_harness(tmp_path):
     assert len(llm.prompts) == 1  # no nudge, no second generation
 
 
+TABLE = "Voici l'évolution :\n\n| Année | Taux |\n|---|---|\n| 2019 | 8,4 % |\n| 2021 | 7,9 % |\n| 2023 | 7,3 % |"
+
+
 def test_a_table_answer_to_a_trend_question_becomes_a_chart(tmp_path):
-    table = "Voici l'évolution :\n\n| Année | Taux |\n|---|---|\n| 2019 | 8,4 % |\n| 2021 | 7,9 % |\n| 2023 | 7,3 % |"
-    run = Agent(FakeClient([table]), Tok(), Config(workspace=tmp_path)).run(
+    # the figures of the table are those the web search returned: the chart is credited to the web
+    search = StaticBackend([{"title": "Chômage en France", "url": "https://insee.test/chomage",
+                             "snippet": "Taux de chômage : 8,4 % en 2019, 7,9 % en 2021, 7,3 % en 2023."}])  # fmt: skip
+    llm = FakeClient([call("web_search", query="chômage France depuis 2019"), TABLE])
+    run = Agent(llm, Tok(), Config(workspace=tmp_path), search=search, http=httpx.Client()).run(
         "Comment évolue le chômage en France depuis 2019 ?", lang="fr"
     )
     assert run.charts and run.charts[0]["type"] == "line" and run.answer.startswith("Voici")
+    assert run.charts[0]["source"] == "web"
+
+
+def test_a_table_of_figures_no_tool_returned_stays_text(tmp_path):
+    """Audit 4 (CLAUDE.md: a widget never comes from the model's text): the model's own table, with no source, is no
+    chart (it used to be drawn under « Chiffres fournis par Bird, non vérifiés »); the answer keeps its text."""
+    run = Agent(FakeClient([TABLE]), Tok(), Config(workspace=tmp_path)).run(
+        "Comment évolue le chômage en France depuis 2019 ?", lang="fr"
+    )
+    assert not run.charts and run.answer.startswith("Voici")
 
 
 def test_no_chart_without_a_chart_or_trend_ask(tmp_path):

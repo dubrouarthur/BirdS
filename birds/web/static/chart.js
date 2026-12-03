@@ -568,7 +568,9 @@ function drawLine(spec, fmt) {
     );
   const marks = labels.map(() => []);
   const ends = [];
-  const markers = labels.length <= 24;
+  // a dot on every point only where they stand apart (22 px or more): 16 yearly points on a phone read as a dotted
+  // line (audit 4). Otherwise the ends keep theirs, and the point hovered or focused shows its own
+  const markers = pw / Math.max(1, labels.length) >= 22;
   for (let j = 0; j < nS; j++) {
     let d = "";
     let pen = false;
@@ -592,7 +594,7 @@ function drawLine(spec, fmt) {
       const v = r[j + 1];
       if (typeof v !== "number") return;
       const dot = s("circle", {
-        class: `chart-mark chart-point ${paint ? `paint-${paint}` : `series-${j + 1}`}${markers ? "" : " chart-point-hidden"}`,
+        class: `chart-mark chart-point ${paint ? `paint-${paint}` : `series-${j + 1}`}${markers || i === 0 || i === labels.length - 1 ? "" : " chart-point-hidden"}`,
         cx: x(i),
         cy: y(v),
         r: 4,
@@ -1192,16 +1194,18 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
   );
   // open data: a series fetched by the harness (get_statistics) carries its own source line
   const dataSrc = spec.source === "data" && spec.data_source ? spec.data_source : null;
-  const source = ["request", "file", "web", "model"].includes(spec.source)
+  // « example »: made-up figures the user asked for (« un exemple fictif »), tagged as such; « model » is only met in
+  // conversations saved before make_chart refused figures no one gave (audit 4)
+  const source = ["request", "file", "web", "model", "example", "answer"].includes(spec.source)
     ? spec.source
-    : dataSrc ? "data" : "model";
+    : dataSrc || spec.source === "data" ? "data" : "model";
   // a new version of the chart of the previous answer (edit_chart): its number, the earlier one stays above
   const version = Number(spec.version) > 1 ? t("chart.version", { n: Number(spec.version) }) : "";
   const meta = [
     t(`chart.type.${type}`),
     version,
     spec.unit || "",
-    source !== "model" && source !== "data" ? t(`chart.source.${source}`) : "",
+    !["model", "data", "example", "answer"].includes(source) ? t(`chart.source.${source}`) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -1240,10 +1244,10 @@ export function renderChart(spec, { lang = "fr", onXlsx } = {}) {
         "p",
         { class: "card-meta" },
         meta,
-        source === "model" &&
+        ["model", "example", "answer"].includes(source) &&
           h("span", {
             class: "tag tag-estimated",
-            text: t("chart.source.model"),
+            text: t(`chart.source.${source}`),
           }),
       ),
     ),

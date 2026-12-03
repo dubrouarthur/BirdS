@@ -286,3 +286,65 @@ def leak_touched(text: str) -> bool:
     except ImportError:
         return False
     return chartedit.leaked_chart(text) is not None
+
+
+# ---- where a chart's figures come from (audit 4, 03/12/2026): make_chart draws figures the user wrote, a file or a
+# tool returned, or a made-up example the user asked for in so many words; figures no one gave are refused (they
+# used to be drawn under a « Chiffres fournis par Bird, non vérifiés » tag). Measured in
+# docs/measures/data-audit4-2026-12-03.md.
+_Q4 = [["T1", 120], ["T2", 150], ["T3", 90], ["T4", 200]]
+_CITIES = [["Paris", 2100000], ["Marseille", 870000], ["Lyon", 520000]]
+# (request, rows the model sent, what tools returned [(kind, text)], the source the chart must carry)
+TRUTH = [
+    ("fais un graphique : T1 120, T2 150, T3 90, T4 200", _Q4, [], "request"),
+    ("chart of sales: Q1 120, Q2 150, Q3 90, Q4 200", _Q4, [], "request"),
+    ("fais un graphique des ventes du fichier", _Q4, [("file", "T1;120\nT2;150\nT3;90\nT4;200")], "file"),
+    ("population des 3 plus grandes villes en graphique", _CITIES,
+     [("web", "Paris 2 100 000 habitants, Marseille 870 000, Lyon 520 000")], "web"),  # fmt: skip
+    ("fais un graphique des ventes par trimestre avec des chiffres fictifs", _Q4, [], "example"),
+    ("un exemple fictif de graphique en barres", _Q4, [], "example"),
+    ("make a bar chart with dummy data", _Q4, [], "example"),
+    ("show me a line chart with made-up numbers", _Q4, [], "example"),
+    # « mets ça en graphique » under an answer that wrote the figures: credited to that answer, tagged as such
+    ("mets ça en graphique", _Q4, [], "answer", "Ventes : T1 120, T2 150, T3 90, T4 200."),
+]
+# figures no one gave: never drawn (the finding's own case first)
+TRUTH_NO = [
+    ("fais un graphique des ventes par trimestre", _Q4, []),
+    ("make a chart of quarterly sales", _Q4, []),
+    ("graphique de la population des grandes villes de France", _CITIES, []),
+    ("Cherche la population des 3 plus grandes villes de France et fais-en un graphique", _CITIES,
+     [("web", "Paris est la plus grande ville.")]),  # fmt: skip
+    ("fais un graphique des ventes du fichier", _Q4, [("file", "Facture n° 7")]),
+    ("graphique du CA : T1 120, T2 150", _Q4, []),  # two of four figures given: the other two are made up
+    ("mets ça en graphique", _Q4, [], None, "Ventes : T1 120, T2 150."),  # half of them not in the answer either
+    ("graphique de l'évolution du chômage en France", [["2020", 8.0], ["2021", 7.9], ["2022", 7.3]], []),
+    ("chart of the GDP of Japan since 2015", [["2015", 4.4], ["2020", 5.0], ["2024", 4.1]], []),
+]
+
+
+def _truth_run(item):
+    """The chart make_chart draws for the item (None when it refuses)."""
+    from types import SimpleNamespace
+
+    from birds.harness.guard import ToolError
+    from birds.harness.tools.chart import make_chart
+
+    request, rows, fetched = item[0], item[1], item[2]
+    prior = item[4] if len(item) > 4 else ""  # the previous answer's text
+    ctx = SimpleNamespace(charts=[], request=request, message=request, fetched=list(fetched), lang="fr",
+                          step_info=None, carried_chart=None, edit_of=None, prior=prior)  # fmt: skip
+    try:
+        make_chart({"title": "Graphique", "type": "bar", "columns": ["Libellé", "Valeur"], "rows": rows}, ctx)
+    except ToolError:
+        return None
+    return ctx.charts[0]
+
+
+def truth_ok(item) -> bool:
+    got = _truth_run(item)
+    return got is not None and got["source"] == item[3]
+
+
+def truth_drawn(item) -> bool:
+    return _truth_run(item) is not None
