@@ -1,0 +1,431 @@
+"""The two hooks around a model turn when the user's workbook is in the conversation (called by
+``analysis.hooks.prepare`` / ``finish``, which hand plain computations to the data card as before).
+
+``prepare``: opens the workbook (.xlsx, .xlsm, .csv), replays the patch log the browser sent, audits it, asks the
+planner what the turn wants (edit, query, audit, explain) and does it: a patch is validated and applied (version
+N+1), or held for a confirmation when it deletes; a query is computed with its provenance; a formula is read with
+its precedents. It returns the workbook card (built from these results only) and the note the model gets.
+
+``finish``: every number of the model's answer is checked against the harness's facts; an answer with a number
+found nowhere is replaced by the harness's own sentence (the change summary).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from birds.harness.workbook import audit as A
+from birds.harness.workbook import formula as F
+from birds.harness.workbook import summary as S
+from birds.harness.workbook import values as V
+from birds.harness.workbook.model import TABULAR_EXT, WorkbookError, open_book, predicted_losses
+from birds.harness.workbook.refs import cell_name, quote_sheet
+
+log = logging.getLogger("bird.workbook")
+
+MAX_CARD_ROWS = 200
+MAX_DIFF_ROWS = 40
+MARKERS = ("\n\n[Bird a modifié « ", "\n\n[Bird modified '", "\n\n[Bird propose ", "\n\n[Bird proposes ",
+           "\n\n[Bird a vérifié « ", "\n\n[Bird checked '", "\n\n[Bird a lu la formule", "\n\n[Bird read the formula",
+           "\n\n[Bird a calculé sur « ", "\n\n[Bird computed on '", "\n\n[La modification demandée",
+           "\n\n[The change asked")  # fmt: skip
+
+NOTES = {
+    "edit": {"fr": "\n\n[Bird a modifié « {name} » : version {version}. Changements appliqués par Bird :\n{lines}\n"
+                   "Écris 1 à 3 phrases qui résument ces changements (la carte montre le détail avec « Annuler ») ; "
+                   "n'invente aucun autre changement ni aucun chiffre.]",
+             "en": "\n\n[Bird modified '{name}': version {version}. Changes applied by Bird:\n{lines}\nWrite 1 to 3 "
+                   "sentences summing up these changes (the card shows the detail with 'Undo'); do not invent any "
+                   "other change or figure.]"},
+    "confirm": {"fr": "\n\n[Bird propose une modification de « {name} » qui demande l'accord de l'utilisateur :\n"
+                      "{lines}\nDis en une phrase que la carte permet de l'appliquer ou de l'annuler.]",
+                "en": "\n\n[Bird proposes a change to '{name}' that needs the user's approval:\n{lines}\nSay in one "
+                      "sentence that the card lets them apply or cancel it.]"},
+    "audit": {"fr": "\n\n[Bird a vérifié « {name} » : {line}.\n{lines}\nPrésente ces points en 2 à 4 phrases, sans en "
+                    "inventer ; la carte propose « Tout corriger ».]",
+              "en": "\n\n[Bird checked '{name}': {line}.\n{lines}\nPresent these points in 2 to 4 sentences, "
+                    "inventing none; the card offers 'Fix all'.]"},
+    "clean": {"fr": "\n\n[Bird a vérifié « {name} » : aucune erreur de formule ni incohérence trouvée. Dis-le en une "
+                    "phrase.]",
+              "en": "\n\n[Bird checked '{name}': no formula error or inconsistency found. Say so in one sentence.]"},
+    "explain": {"fr": "\n\n[Bird a lu la formule de {lines}\nExplique en 2 à 4 phrases ce que calcule cette formule, "
+                      "pas à pas, avec ces valeurs uniquement.]",
+                "en": "\n\n[Bird read the formula of {lines}\nExplain in 2 to 4 sentences what this formula "
+                      "computes, step by step, with these values only.]"},
+    "query": {"fr": "\n\n[Bird a calculé sur « {name} » ({source}, {n} lignes) :\n{title}\n{table}\nCommente ce "
+                    "résultat en 2 à 4 phrases, avec ces chiffres uniquement ; le tableau est affiché.]",
+              "en": "\n\n[Bird computed on '{name}' ({source}, {n} rows):\n{title}\n{table}\nComment on this result "
+                    "in 2 to 4 sentences, with these figures only; the table is shown.]"},
+    "refused": {"fr": "\n\n[La modification demandée n'a pas pu être appliquée à « {name} » : {why}. Explique-le en "
+                      "une phrase et propose une autre façon de faire.]",
+                "en": "\n\n[The change asked could not be applied to '{name}': {why}. Explain it in one sentence "
+                      "and suggest another way.]"},
+}  # fmt: skip
+TEXT = {
+    "edit": {"fr": "Voici la version {version} de **{name}** :", "en": "Here is version {version} of **{name}**:"},
+    "confirm": {"fr": "Cette modification de **{name}** demande votre accord : {line} Appliquez-la depuis la carte, "
+                      "ou annulez-la.",
+                "en": "This change to **{name}** needs your approval: {line} Apply it from the card, or cancel it."},
+    "audit": {"fr": "J'ai vérifié **{name}** : {line}. La carte détaille chaque point ; « Tout corriger » applique les "
+                    "corrections calculées par Bird, dans une nouvelle version.",
+              "en": "I checked **{name}**: {line}. The card lists each point; 'Fix all' applies the fixes Bird "
+                    "computed, as a new version."},
+    "clean": {"fr": "J'ai vérifié **{name}** : aucune erreur de formule ni incohérence trouvée.",
+              "en": "I checked **{name}**: no formula error or inconsistency found."},
+    "explain": {"fr": "Voici ce que contient {ref} :", "en": "Here is what {ref} holds:"},
+    "query": {"fr": "Calculé par Bird sur **{name}** ({source}) : {title}.",
+              "en": "Computed by Bird on **{name}** ({source}): {title}."},
+    "refused": {"fr": "Je n'ai pas pu appliquer cette modification à **{name}** : {why}.",
+                "en": "I could not apply this change to **{name}**: {why}."},
+}  # fmt: skip
+
+
+@dataclass
+class WbPrep:
+    name: str
+    card: dict
+    note: str
+    text: str  # the harness's own answer (the demo, and the fallback of finish)
+    allowed: list[float] = field(default_factory=list)
+    lang: str = "fr"
+    plan: dict | None = None
+    planned: dict = field(default_factory=dict)
+    about: bool = True
+    result: dict | None = None
+    workbook: bool = True
+
+
+@dataclass
+class Handoff:
+    """A plain computation, handed back to the data card: the analysis spec the planner's call chose (``obj``:
+    {"analysis": …, "chart": …}), or None when no model decided (rules, or a failed call: ``source``)."""
+
+    obj: dict | None
+    source: str
+    meta: dict = field(default_factory=dict)
+
+
+def handles(name: str) -> bool:
+    return str(name).lower().endswith(TABULAR_EXT)
+
+
+def _patches_for(patches: dict | None, name: str) -> list:
+    if not patches:
+        return []
+    got = patches.get(name) or patches.get(Path(name).name) or []
+    return got if isinstance(got, list) else []
+
+
+def load(path: Path, name: str, patches: list, lang: str = "fr"):
+    """(state, replay error or ''): the workbook with the browser's patch log replayed."""
+    from birds.harness.workbook.ops import PatchError, State, apply, validate
+
+    st = State(open_book(path, name))
+    err = ""
+    for p in patches[:200]:
+        try:
+            apply(st, validate(p, st), lang=lang)
+        except (PatchError, WorkbookError, ValueError, KeyError) as e:
+            err = str(e)
+            st = State(open_book(path, name)) if not st.history else st  # a broken state: keep what applied
+            break
+    return st, err
+
+
+def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, llm=None, tok=None, history=None,
+            mode: str = "rules", structured: str = "", budget: float | None = None, cache_salt: str | None = None,
+            fresh: list[str] | None = None, patches: dict | None = None,
+            frame=None) -> WbPrep | Handoff | None:  # fmt: skip
+    """The workbook turn; a ``Handoff`` when the turn is a plain computation (or none) for the data card; None when
+    there is no workbook. ``frame``: the main table as the data card reads it (the analysis part of the schema)."""
+    from birds.harness.workbook import planner
+
+    lang = "en" if lang == "en" else "fr"
+    path = next((workspace / n for n in names if str(n).lower().endswith(TABULAR_EXT) and (workspace / n).is_file()),
+                None)  # fmt: skip
+    if path is None:
+        return None
+    name = path.name
+    new = fresh is None or name in {Path(n).name for n in fresh}
+    try:
+        st, replay_err = load(path, name, _patches_for(patches, name), lang)
+        findings = A.run(st.book, st.map, lang)
+        planned = planner.decide(llm if mode != "rules" else None, tok, st, words or "", findings, lang=lang, mode=mode,
+                                 structured=structured, budget=budget or planner.BUDGET_S,
+                                 cache_salt=cache_salt, frame=frame, history=history)  # fmt: skip
+    except WorkbookError:
+        return None
+    except Exception:  # noqa: BLE001 - the workbook must never lose the turn
+        log.warning("workbook prepare failed", exc_info=True)
+        return None
+    plan = planned.plan
+    meta = {"source": planned.source, **planned.meta, **({"replay_error": replay_err} if replay_err else {})}
+    if plan is None or plan["intent"] in ("none", "formula_help") or (plan["intent"] == "query" and not plan["query"]):
+        # the data card (analysis.hooks) or the model alone: the analysis this same call chose, when a model chose
+        if planned.source != "model":
+            return Handoff(None, planned.source, {"workbook": planned.source, **planned.meta})
+        obj = plan.get("analysis") if plan and plan["intent"] == "query" else {"analysis": None, "chart": "auto"}
+        return Handoff(obj, "model", {"workbook": "model", **planned.meta})
+    if not new and plan["intent"] == "audit" and not re.search(r"fichier|classeur|tableau|excel|feuille|formule|workbook|"
+                                                               r"file|sheet|spreadsheet", (words or "").lower()):  # fmt: skip
+        return None
+    try:
+        return _do(st, plan, findings, words or "", lang, meta)
+    except Exception:  # noqa: BLE001
+        log.warning("workbook turn failed", exc_info=True)
+        return None
+
+
+def _do(st, plan: dict, findings: list[dict], words: str, lang: str, meta: dict) -> WbPrep:
+    from birds.harness.workbook.ops import PatchError, apply, needs_confirm
+
+    intent = plan["intent"]
+    name = st.name
+    card = base_card(st, findings, lang)
+    card["intent"] = intent
+    allowed: list[float] = [float(st.version), float(len(findings))]
+    if intent == "edit":
+        patch = plan["patch"]
+        why = needs_confirm(patch, st)
+        if why:
+            lines = _preview_lines(st, patch, lang)
+            card["patch"] = {"id": _pid(patch), "title": patch.get("title") or "", "lines": lines, "confirm": why,
+                             "applied": False, "ops": patch}  # fmt: skip
+            card["next"] = []
+            allowed += _nums(" ".join(lines))
+            return _prep(st, card, "confirm", lang, {"lines": "\n".join(f"- {x}" for x in lines),
+                                                     "line": " ; ".join(lines)}, allowed, plan, meta)  # fmt: skip
+        try:
+            res = apply(st, patch, lang=lang)
+        except PatchError as e:
+            reason = e.fr if lang != "en" else str(e)
+            card["error"] = reason
+            card["next"] = S.next_steps(st, [], findings, lang, asked=words)
+            return _prep(st, card, "refused", lang, {"why": reason}, allowed, plan, meta)
+        left = A.run(st.book, st.map, lang)
+        lines = S.lines(res["facts"], lang) or [S.title_of(res["facts"], lang)]
+        stored = {**patch, "title": S.title_of(res["facts"], lang)}
+        card.update(base_card(st, left, lang))
+        card["intent"] = intent
+        card["patch"] = {"id": _pid(stored), "title": stored["title"], "lines": lines, "applied": True,
+                         "ops": stored, "diff": _slim_diff(res["diff"]), "unchecked": res["unchecked"][:20]}  # fmt: skip
+        card["next"] = S.next_steps(st, res["facts"], left, lang, asked=words)
+        allowed += _nums(" ".join(lines)) + _diff_numbers(res["diff"])
+        return _prep(st, card, "edit", lang, {"lines": "\n".join(f"- {x}" for x in lines),
+                                              "version": st.version}, allowed, plan, meta)  # fmt: skip
+    if intent == "audit":
+        card["next"] = S.next_steps(st, [], findings, lang, asked=words)
+        if not findings:
+            return _prep(st, card, "clean", lang, {}, allowed, plan, meta)
+        line = A.summary_line(findings, lang)
+        lines = "\n".join(f"- {f['id']} : {f['text']}" for f in findings[:20])
+        allowed += _nums(line + " " + lines)
+        return _prep(st, card, "audit", lang, {"line": line, "lines": lines}, allowed, plan, meta)
+    if intent == "explain":
+        ex = explain(st, plan["explain"]["range"], lang)
+        card["explain"] = ex
+        card["next"] = S.next_steps(st, [], findings, lang, asked=words)
+        lines = []
+        for c in ex["cells"]:
+            prec = " ; ".join(f"{p['ref']} = {p['text']}" for p in c["precedents"][:8])
+            lines.append(f"{c['ref']} : {c.get('formula') or c['text']} = {c['text']}" + (
+                f". {'Antécédents' if lang != 'en' else 'Precedents'} : {prec}" if prec else ""))  # fmt: skip
+            allowed += [v for v in [c.get("value")] + [p.get("value") for p in c["precedents"]] if isinstance(v, int | float)]
+        allowed += _nums(" ".join(lines))
+        return _prep(st, card, "explain", lang, {"lines": "\n".join(lines), "ref": ex["range"]}, allowed, plan, meta)
+    # intent == "query"
+    from birds.harness.workbook.query import QueryError, chart_of, run_query
+
+    try:
+        res = run_query(st, plan["query"], lang)
+    except QueryError as e:
+        card["error"] = e.fr if lang != "en" else str(e)
+        return _prep(st, card, "refused", lang, {"why": card["error"]}, allowed, plan, meta)
+    if plan.get("chart") and plan["chart"] != "auto":
+        res["chart"] = plan["chart"]
+    card["query"] = {**{k: res[k] for k in ("title", "columns", "source", "n_in", "n_out", "n_used", "kind", "unit",
+                                            "notes", "fmts")},
+                     "rows": res["rows"][:MAX_CARD_ROWS], "cite": res["cite"][:MAX_CARD_ROWS],
+                     "chart": chart_of(res, lang, name), "query": plan["query"]}  # fmt: skip
+    card["next"] = S.next_steps(st, [], findings, lang, asked=words)
+    for row in res["rows"][:MAX_CARD_ROWS]:
+        allowed += [float(x) for x in row if isinstance(x, int | float) and not isinstance(x, bool)]
+    allowed.append(float(res["n_in"]))
+    table = "\n".join(" | ".join(str(x) for x in row) for row in [res["columns"]] + res["rows"][:24])
+    return _prep(st, card, "query", lang, {"source": res["source"], "n": res["n_used"], "title": res["title"],
+                                           "table": table}, allowed, plan, meta, result=res)  # fmt: skip
+
+
+def _prep(st, card, kind, lang, fields, allowed, plan, meta, result=None) -> WbPrep:
+    lg = "en" if lang == "en" else "fr"
+    fields = {"name": st.name, "version": st.version, **fields}
+    note = NOTES[kind][lg].format(**fields)
+    line = fields.get("line") or ""
+    if kind == "edit":
+        text = TEXT["edit"][lg].format(**fields) + "\n\n" + "\n".join(f"- {x}" for x in card["patch"]["lines"])
+    elif kind == "explain":
+        text = TEXT["explain"][lg].format(ref=fields["ref"]) + "\n\n" + "\n".join(
+            f"- {x}" for x in fields["lines"].split("\n"))  # fmt: skip
+    else:
+        text = TEXT[kind][lg].format(**{**fields, "line": line})
+    card["text_note"] = kind
+    return WbPrep(st.name, card, note, text, allowed, lg, plan, meta, True, result)
+
+
+def _pid(patch: dict) -> str:
+    return "p" + hashlib.sha256(json.dumps(patch, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:12]
+
+
+def _nums(text: str) -> list[float]:
+    from birds.harness.analysis.verify import numbers_in
+
+    return [float(v) for v, _ in numbers_in(text)]
+
+
+def _diff_numbers(diff: dict) -> list[float]:
+    out = []
+    for row in diff.get("cells", [])[:200]:
+        for side in ("before", "after"):
+            out += _nums(row[side].get("t") or "")
+    return out
+
+
+def _slim_diff(diff: dict) -> dict:
+    return {"cells": diff["cells"][:MAX_DIFF_ROWS], "total": diff["total"], "counts": diff.get("counts") or {},
+            "changed": diff.get("changed", [])[:2000]}  # fmt: skip
+
+
+def _preview_lines(st, patch: dict, lang: str) -> list[str]:
+    """What a patch held for confirmation would do (« Cette modification supprime 1 ligne en double »)."""
+    fr = lang != "en"
+    out = []
+    for op in patch["ops"]:
+        if op["op"] == "dedupe":
+            from birds.harness.workbook.ops import region_of
+
+            g = region_of(st, op["region"])
+            keys = op.get("keys")
+            cols = [g.col(k).c for k in keys] if keys else [ci.c for ci in g.columns if not ci.formulas]
+            s = st.book.sheet(g.sheet)
+            seen, n = set(), 0
+            for r in range(g.r0, g.r1 + 1):
+                k = tuple(A._norm(s.cells.get((r, c))) for c in cols)
+                n += k in seen
+                seen.add(k)
+            out.append(f"Cette modification supprime {n} ligne{'s' if n > 1 else ''} en double dans {g.id}." if fr else
+                       f"This change removes {n} duplicate row{'s' if n > 1 else ''} in {g.id}.")  # fmt: skip
+        elif op["op"] in ("delete_rows", "delete_cols"):
+            what = ("ligne" if op["op"] == "delete_rows" else "colonne") if fr else (
+                "row" if op["op"] == "delete_rows" else "column")  # fmt: skip
+            n = int(op.get("count") or 1)
+            out.append(f"Cette modification supprime {n} {what}{'s' if n > 1 else ''} ({op.get('at')})." if fr else
+                       f"This change deletes {n} {what}{'s' if n > 1 else ''} ({op.get('at')}).")  # fmt: skip
+        elif op["op"] == "delete_sheet":
+            out.append(f"Cette modification supprime la feuille « {op.get('name')} »." if fr else
+                       f"This change deletes the sheet '{op.get('name')}'.")  # fmt: skip
+        elif op["op"] in ("set_values", "clear"):
+            out.append(f"Cette modification remplace des cellules remplies de {op.get('range')}." if fr else
+                       f"This change overwrites filled cells of {op.get('range')}.")  # fmt: skip
+    return out or ([("Appliquer cette modification ?" if fr else "Apply this change?")])
+
+
+# ---------------------------------------------------------------- the card
+
+
+def base_card(st, findings: list[dict], lang: str) -> dict:
+    """The workbook card's common part: name, stats, sheets, audit line and items, preservation, versions."""
+    book = st.book
+    inv = st.inventory or {}
+    lost = predicted_losses(inv)
+    regions = st.map.all_regions()
+    main = st.map.main_region()
+    return {
+        "type": "workbook",
+        "id": "wb-" + hashlib.sha256(f"{st.name}|{st.version}|{len(st.history)}".encode()).hexdigest()[:10],
+        "name": st.name, "lang": lang, "kind": st.kind, "version": st.version,
+        "stats": {"sheets": len(book.sheets), "tables": len(book.tables), "formulas": book.formula_count(),
+                  "rows": main.n if main else 0},
+        "sheets": [{"name": s.name, "rows": s.max_row, "cols": s.max_col, "hidden": s.hidden} for s in book.sheets],
+        "regions": [{"id": g.id, "sheet": g.sheet, "table": g.table, "n": g.n} for g in regions[:12]],
+        "audit": {"line": A.summary_line(findings, lang), "fixable": sum(1 for f in findings if f["fixable"] and
+                                                                            f["code"] != "DUP"),
+                  "items": [{"id": f["id"], "code": f["code"], "range": f["range"], "text": f["text"],
+                             "fixable": f["fixable"]} for f in findings[:30]]},
+        "preservation": {"lost": lost, "macros": bool(inv.get("macros")), "signed": bool(inv.get("macro_signature")),
+                         "pivots": inv.get("pivots", 0), "links": inv.get("external_links", 0)},
+        "versions": [{"n": 1, "title": "Fichier d'origine" if lang != "en" else "Original file"}] + [
+            {"n": h["version"], "title": S.title_of(h["facts"], lang)} for h in st.history],
+        "unchecked": len(book.engine.unchecked),
+    }  # fmt: skip
+
+
+def explain(st, rng: str, lang: str = "fr") -> dict:
+    """The formulas of a range (at most 6 cells) in the reader's language, their values and their precedents."""
+    from birds.harness.workbook.ops import resolve
+    from birds.harness.workbook.refs import Area
+
+    a = resolve(st, rng)
+    book = st.book
+    cells = []
+    for r, c in list(a.cells())[:6]:
+        raw = book.raw(a.sheet, r, c)
+        v = book.value(a.sheet, r, c)
+        item = {"ref": f"{quote_sheet(a.sheet)}!{cell_name(r, c)}", "text": book.display(a.sheet, r, c, lang),
+                "value": v if isinstance(v, int | float) and not isinstance(v, bool) else None, "precedents": [],
+                "functions": []}  # fmt: skip
+        if isinstance(raw, str) and raw.startswith("="):
+            item["formula"] = F.to_display(raw, lang)
+            item["formula_en"] = F.to_display(raw, "en")
+            try:
+                item["functions"] = sorted(F.functions_in(F.parse(raw)))
+            except F.FormulaError:
+                pass
+            item["unchecked"] = (a.sheet, r, c) in book.engine.unchecked
+            item["error"] = isinstance(v, V.XLError)
+            for sh, r0, c0, r1, c1 in F.references(raw, a.sheet)[:6]:
+                if not book.has_sheet(sh):
+                    item["precedents"].append({"ref": f"{sh}!?", "text": "#REF!", "value": None})
+                    continue
+                mr, mc = book.bounds(sh)
+                area = Area(sh, r0, c0, min(r1, mr), min(c1, mc))
+                if area.size > 8:
+                    item["precedents"].append({"ref": area.text(), "text": f"{area.size} cellules" if lang != "en"
+                                               else f"{area.size} cells", "value": None})  # fmt: skip
+                    continue
+                for rr, cc in area.cells():
+                    pv = book.value(book.sheet_name(sh), rr, cc)
+                    item["precedents"].append({
+                        "ref": (f"{quote_sheet(sh)}!" if sh.lower() != a.sheet.lower() else "") + cell_name(rr, cc),
+                        "text": book.display(book.sheet_name(sh), rr, cc, lang),
+                        "value": pv if isinstance(pv, int | float) and not isinstance(pv, bool) else None})  # fmt: skip
+        cells.append(item)
+    return {"range": a.text(), "cells": cells}
+
+
+# ---------------------------------------------------------------- finish
+
+
+def finish(run, prep: WbPrep, request: str = "") -> None:
+    from birds.harness.analysis.verify import check_numbers
+
+    answer = str(getattr(run, "answer", "") or "")
+    bad = check_numbers(answer, prep.allowed, request) if answer else []
+    if bad or not answer.strip():
+        run.answer = prep.text
+        run.report = {**(getattr(run, "report", None) or {}), "workbook_check": {"replaced": True,
+                                                                                "unverified": bad[:10]}}  # fmt: skip
+    else:
+        run.report = {**(getattr(run, "report", None) or {}), "workbook_check": {"ok": True}}
+
+
+def strip_note(text: str) -> str:
+    cut = min((i for i in (text.find(m) for m in MARKERS) if i >= 0), default=-1)
+    return text if cut < 0 else text[:cut]
+
+
+__all__ = ["MARKERS", "Handoff", "WbPrep", "handles", "base_card", "explain", "finish", "load", "prepare", "strip_note"]

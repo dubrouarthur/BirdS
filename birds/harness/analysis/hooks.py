@@ -25,6 +25,7 @@ from birds.harness.analysis.suggest import slim_result, suggestions
 from birds.harness.analysis.table import TableError, is_tabular, looks_like_table, read_table, read_text_table
 from birds.harness.analysis.verify import check_numbers
 from birds.harness.guard import ToolError
+from birds.harness.workbook.hooks import MARKERS as WORKBOOK_MARKERS
 
 log = logging.getLogger(__name__)
 
@@ -74,7 +75,8 @@ def _quotes_file(text: str, allowed: list[float]) -> bool:
     return any(not check_numbers(f"{v}", allowed) for v in figures)
 
 
-MARKERS = ("\n\n[Bird a analysé « ", "\n\n[Bird analysed '", "\n\n[Bird a lu « ", "\n\n[Bird read '")
+MARKERS = ("\n\n[Bird a analysé « ", "\n\n[Bird analysed '", "\n\n[Bird a lu « ", "\n\n[Bird read '",
+           *WORKBOOK_MARKERS)  # the workbook module's notes (birds/harness/workbook/hooks.py)
 
 
 def strip_note(text: str) -> str:
@@ -144,17 +146,24 @@ def brought(attachments: list[dict], history: list[dict] | None) -> list[str] | 
 
 def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, llm=None, tok=None, history=None,
             mode: str = "rules", structured: str = "", budget: float = planner.BUDGET_S,
-            cache_salt: str | None = None, fresh: list[str] | None = None) -> Prep | None:  # fmt: skip
+            cache_salt: str | None = None, fresh: list[str] | None = None,
+            patches: dict | None = None) -> Prep | None:  # fmt: skip
     """``llm`` / ``tok`` given and ``mode`` model or hybrid: Bird chooses the analysis (``planner.decide``, one short
     structured call); otherwise, or when that call fails, the fixed rules do. ``history``: the conversation before
     this message (a follow-up edits the previous turn's analysis). ``fresh``: the attachments this message brings
     (``brought``), None for all of them; a table brought by an earlier message is only used when the planner asks
     for an analysis of it (« Quelle est la population de Canberra ? » next is answered by the model alone)."""
     lang = "en" if lang == "en" else "fr"
+    from birds.harness.workbook import hooks as workbook_hooks
+
     try:
         loaded = _load(workspace, names, words)
         if loaded is None:
-            return None
+            # a workbook the table reader cannot shape (no header row…) is still the workbook module's
+            wb = workbook_hooks.prepare(workspace, names, words, lang, llm=llm, tok=tok, history=history, mode=mode,
+                                        structured=structured, budget=budget, cache_salt=cache_salt, fresh=fresh,
+                                        patches=patches)  # fmt: skip
+            return wb if isinstance(wb, workbook_hooks.WbPrep) else None
         name, table, origin = loaded
         new = origin == "pasted" or fresh is None or name in {Path(n).name for n in fresh}
         if origin == "pasted" and lang == "en":
@@ -163,9 +172,21 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
         prof = profile_table(f)
         sugg = suggestions(f, lang, source_label=name)
         question = words if origin == "attachment" else _question_part(words)
-        planned = planner.decide(llm if mode != "rules" else None, tok, f, question or "", history=history,
-                                 lang=lang, mode=mode, structured=structured, budget=budget,
-                                 cache_salt=cache_salt)  # fmt: skip
+        planned = None
+        if origin == "attachment" and workbook_hooks.handles(name):
+            # the user's workbook (birds/harness/workbook): ONE planner call decides the turn — an edit, an audit,
+            # a formula explained or a query across sheets is the workbook module's; a plain computation comes
+            # back here (``handoff``) with the analysis spec the same call chose
+            wb = workbook_hooks.prepare(workspace, names, words, lang, llm=llm, tok=tok, history=history, mode=mode,
+                                        structured=structured, budget=budget, cache_salt=cache_salt, fresh=fresh,
+                                        patches=patches, frame=f)  # fmt: skip
+            if isinstance(wb, workbook_hooks.WbPrep):
+                return wb
+            planned = _from_handoff(wb, f, question or "", history, lang)
+        if planned is None:
+            planned = planner.decide(llm if mode != "rules" else None, tok, f, question or "", history=history,
+                                     lang=lang, mode=mode, structured=structured, budget=budget,
+                                     cache_salt=cache_salt)  # fmt: skip
         plan = planned.plan
         result = chart = None
         if plan:
@@ -199,6 +220,28 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
     except Exception:  # noqa: BLE001 - the analysis must never lose the turn
         log.warning("data analysis failed", exc_info=True)
         return None
+
+
+def _from_handoff(handoff, f: Frame, question: str, history, lang: str):
+    """The analysis plan the workbook planner's call chose (the same call: never a second one), or None when that
+    call did not decide (no model: the rules below; a failed call: the rules, as « fallback »)."""
+    if handoff is None:
+        return None
+    if handoff.obj is None:
+        if handoff.source == "fallback":
+            got = planner.decide(None, None, f, question, history=history, lang=lang, mode="rules")
+            return planner.Planned(got.plan, "fallback", {**handoff.meta, **got.meta})
+        return None
+    plan, why = planner.check(f, handoff.obj)
+    if why:
+        got = planner.decide(None, None, f, question, history=history, lang=lang, mode="rules")
+        return planner.Planned(got.plan, "fallback", {**handoff.meta, "fallback": why, "invalid": True})
+    base = planner.rule_plan(f, question, planner.previous_spec(history))
+    if plan is not None and not plan.get("chart") and base and base.get("query") == plan["query"]:
+        plan["chart"] = base.get("chart")
+    meta = {**handoff.meta, "model": {"analysis": plan["query"] if plan else None,
+                                      "chart": plan.get("chart") if plan else None}}  # fmt: skip
+    return planner.Planned(plan, "model", meta)
 
 
 def _edits(plan: dict, previous: dict | None) -> bool:
@@ -300,7 +343,7 @@ def next_steps(f: Frame, result: dict, lang: str = "fr") -> list[dict]:
 
 def memo_line(prep: Prep | None) -> str:
     """The analysis spec of this turn, for the memo (a follow-up edits it), or ''."""
-    if prep is None or not prep.plan:
+    if prep is None or not prep.plan or getattr(prep, "workbook", False):
         return ""
     line = planner.memo_line(prep.name, prep.plan, prep.lang)
     spec = {"analysis": prep.plan["query"], "chart": prep.plan.get("chart") or "auto", "version": prep.plan["version"]}
@@ -328,6 +371,11 @@ def _profile_numbers(prof: dict) -> list[float]:
 def finish(run, prep: Prep | None, request: str = "") -> None:
     """Chart, card and the number check, on the finished ``run`` (an agent Run)."""
     if prep is None:
+        return
+    if getattr(prep, "workbook", False):  # the workbook module's turn: its own number check
+        from birds.harness.workbook import hooks as workbook_hooks
+
+        workbook_hooks.finish(run, prep, request)
         return
     lang = prep.lang
     # the chart of the result is drawn in the data card (with « Modifier le graphique »), not a second time below

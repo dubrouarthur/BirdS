@@ -1,0 +1,676 @@
+"""Bird's formula engine: Excel formulas parsed (openpyxl's MIT tokenizer, then a Pratt parser to a small AST) and
+evaluated without ``eval``, over the cells of a workbook.
+
+The ``formulas`` (EUPL) and ``pycel`` (GPL-3) libraries were refused for their licences: this engine is our own and
+bounded (cycle detection, ``MAX_CELLS`` evaluated cells, ``MAX_SECONDS`` per request). About ninety functions are
+evaluated (``functions.py``); any other one raises ``Unsupported`` and the cell is labelled « non vérifiable par
+Bird »: the formula is kept and written as is, Excel computes it on opening, its value is never guessed.
+
+Also here: the formula as a French reader sees it (``to_display``: SOMME.SI.ENS, « ; ») and as the file stores it
+(``to_store``: SUMIFS, « , », ``_xlfn.`` prefixes), the R1C1 pattern of a formula (« =RC[-2]*RC[-1] », to compare
+the formulas down a column), translation for fill-down, and the precedents of a formula.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+import time
+from functools import lru_cache
+
+from openpyxl.formula.tokenizer import Token, Tokenizer, TokenizerError
+
+from birds.harness.workbook import values as V
+from birds.harness.workbook.funcs_fr import DYNAMIC, XLFN, en_name, fr_name
+from birds.harness.workbook.refs import MAX_COL, MAX_ROW, RefError, col_index, col_letter, parse_area, split_sheet
+
+MAX_CELLS = 200_000
+MAX_SECONDS = 2.0
+MAX_FORMULA = 8192
+_NAME_RE = re.compile(r"^[A-Za-z_\\À-ÿ][\w.À-ÿ]*$")
+
+
+class FormulaError(ValueError):
+    """A formula that cannot be parsed."""
+
+
+# ---------------------------------------------------------------- parsing
+
+
+def _tokens(formula: str) -> list[Token]:
+    if not formula.startswith("="):
+        formula = "=" + formula
+    if len(formula) > MAX_FORMULA:
+        raise FormulaError("formula too long")
+    try:
+        items = Tokenizer(formula).items
+    except (TokenizerError, ValueError, IndexError) as e:
+        raise FormulaError(str(e)) from None
+    return [t for t in items if t.type != Token.WSPACE]
+
+
+class _Parser:
+    BP = {"=": 10, "<>": 10, "<": 10, ">": 10, "<=": 10, ">=": 10, "&": 20, "+": 30, "-": 30, "*": 40, "/": 40,
+          "^": 50, ":": 80}  # fmt: skip
+
+    def __init__(self, toks: list[Token]):
+        self.t = toks
+        self.i = 0
+
+    def peek(self) -> Token | None:
+        return self.t[self.i] if self.i < len(self.t) else None
+
+    def next(self) -> Token:
+        tok = self.peek()
+        if tok is None:
+            raise FormulaError("unexpected end of formula")
+        self.i += 1
+        return tok
+
+    def expr(self, rbp: int = 0):
+        left = self.prefix()
+        while True:
+            tok = self.peek()
+            if tok is None:
+                break
+            if tok.type == Token.OP_POST:
+                self.next()
+                left = ("pct", left)
+                continue
+            if tok.type != Token.OP_IN:
+                break
+            bp = self.BP.get(tok.value, 0)
+            if bp <= rbp:
+                break
+            self.next()
+            right = self.expr(bp if tok.value != "^" else bp)  # left-associative, like Excel (2^3^2 = 64)
+            left = ("bin", tok.value, left, right)
+        return left
+
+    def prefix(self):
+        tok = self.next()
+        if tok.type == Token.OP_PRE:
+            operand = self.expr(60)
+            return ("un", tok.value, operand)
+        if tok.type == Token.OPERAND:
+            return _operand(tok)
+        if tok.type == Token.FUNC and tok.subtype == Token.OPEN:
+            name = en_name(tok.value[:-1])
+            args = []
+            if self.peek() is not None and self.peek().type == Token.FUNC and self.peek().subtype == Token.CLOSE:
+                self.next()
+                return ("f", name, args)
+            while True:
+                nxt = self.peek()
+                if nxt is not None and nxt.type == Token.SEP and nxt.subtype == Token.ARG:
+                    args.append(("missing",))
+                else:
+                    if nxt is not None and nxt.type == Token.FUNC and nxt.subtype == Token.CLOSE:
+                        args.append(("missing",))
+                    else:
+                        args.append(self.expr(0))
+                sep = self.next()
+                if sep.type == Token.FUNC and sep.subtype == Token.CLOSE:
+                    break
+                if not (sep.type == Token.SEP and sep.subtype == Token.ARG):
+                    raise FormulaError(f"unexpected {sep.value!r} in {name}")
+            return ("f", name, args)
+        if tok.type == Token.PAREN and tok.subtype == Token.OPEN:
+            inner = self.expr(0)
+            close = self.next()
+            if not (close.type == Token.PAREN and close.subtype == Token.CLOSE):
+                raise FormulaError("missing )")
+            return inner
+        if tok.type == Token.ARRAY and tok.subtype == Token.OPEN:
+            rows, row = [], []
+            while True:
+                row.append(self.expr(0))
+                sep = self.next()
+                if sep.type == Token.ARRAY and sep.subtype == Token.CLOSE:
+                    rows.append(row)
+                    break
+                if sep.type == Token.SEP and sep.subtype == Token.ROW:
+                    rows.append(row)
+                    row = []
+                elif not (sep.type == Token.SEP and sep.subtype == Token.ARG):
+                    raise FormulaError("bad array")
+            return ("arr", rows)
+        raise FormulaError(f"unexpected {tok.value!r}")
+
+
+def _operand(tok: Token):
+    v = tok.value
+    if tok.subtype == Token.NUMBER:
+        return ("n", float(v))
+    if tok.subtype == Token.TEXT:
+        return ("s", v[1:-1].replace('""', '"'))
+    if tok.subtype == Token.LOGICAL:
+        return ("b", v.upper() in ("TRUE", "VRAI"))
+    if tok.subtype == Token.ERROR:
+        return ("e", v.upper())
+    # a reference, a defined name or a structured reference
+    if "[" in v:
+        m = re.match(r"^([^\[]*)\[(.*)\]$", v)
+        if not m:
+            return ("e", "#REF!")
+        return ("sref", m.group(1), m.group(2))
+    sheet, ref = split_sheet(v)
+    if ref.upper().endswith("#REF!"):
+        return ("e", "#REF!")
+    if ":" in ref and "!" in ref.split(":")[1]:  # « A1:Sheet2!B2 »
+        return ("e", "#REF!")
+    if sheet is not None and ":" in sheet and not sheet.startswith("'"):
+        return ("unsupported", "3D")
+    try:
+        a = parse_area(ref)
+        return ("ref", sheet, a.r0, a.c0, a.r1, a.c1)
+    except RefError:
+        pass
+    if _NAME_RE.match(ref):
+        return ("name", ref, sheet)
+    return ("e", "#NAME?")
+
+
+@lru_cache(maxsize=20_000)
+def parse(formula: str):
+    """The AST of a formula (« =C4*D4 » or « C4*D4 »). Raises FormulaError."""
+    p = _Parser(_tokens(formula))
+    if not p.t:
+        raise FormulaError("empty formula")
+    tree = p.expr(0)
+    if p.peek() is not None:
+        raise FormulaError(f"unexpected {p.peek().value!r}")
+    return tree
+
+
+def functions_in(tree) -> set[str]:
+    out: set[str] = set()
+
+    def walk(n):
+        if not isinstance(n, tuple):
+            return
+        if n[0] == "f":
+            out.add(n[1])
+            for a in n[2]:
+                walk(a)
+        elif n[0] in ("bin",):
+            walk(n[2])
+            walk(n[3])
+        elif n[0] in ("un", "pct"):
+            walk(n[-1])
+        elif n[0] == "arr":
+            for row in n[1]:
+                for x in row:
+                    walk(x)
+
+    walk(tree)
+    return out
+
+
+def references(formula: str, sheet: str) -> list[tuple[str, int, int, int, int]]:
+    """The cell areas a formula reads directly: (sheet, r0, c0, r1, c1) (names and tables not resolved)."""
+    try:
+        tree = parse(formula)
+    except FormulaError:
+        return []
+    out = []
+
+    def walk(n):
+        if not isinstance(n, tuple):
+            return
+        if n[0] == "ref":
+            out.append((n[1] or sheet, n[2], n[3], n[4], n[5]))
+        elif n[0] == "f":
+            for a in n[2]:
+                walk(a)
+        elif n[0] == "bin":
+            walk(n[2])
+            walk(n[3])
+        elif n[0] in ("un", "pct"):
+            walk(n[-1])
+
+    walk(tree)
+    return out
+
+
+# ---------------------------------------------------------------- text forms: display (FR), store (EN), R1C1
+
+
+def to_display(formula: str, lang: str = "fr") -> str:
+    """The formula as a reader of ``lang`` sees it in Excel: French names and « ; » in French; English otherwise.
+    Stored ``_xlfn.`` prefixes are never shown."""
+    if not isinstance(formula, str) or not formula.startswith("="):
+        return formula
+    try:
+        items = Tokenizer(formula).items
+    except (TokenizerError, ValueError, IndexError):
+        return formula
+    fr = lang != "en"
+    out = ["="]
+    for t in items:
+        v = t.value
+        if t.type == Token.FUNC and t.subtype == Token.OPEN:
+            name = en_name(v[:-1])
+            v = (fr_name(name) if fr else name) + "("
+        elif fr and t.type == Token.SEP and t.subtype == Token.ARG:
+            v = ";"
+        elif fr and t.type == Token.OPERAND and t.subtype == Token.NUMBER:
+            v = v.replace(".", ",")
+        elif fr and t.type == Token.OPERAND and t.subtype == Token.LOGICAL:
+            v = "VRAI" if v.upper() == "TRUE" else "FAUX"
+        elif fr and t.type == Token.OPERAND and t.subtype == Token.ERROR:
+            v = V.XLError(v).display("fr")
+        out.append(v)
+    return "".join(out)
+
+
+def _fr_to_en_text(text: str) -> str:
+    """« =SOMME.SI(A:A;"x";B:B)*1,5 » → « =SUMIF(A:A,"x",B:B)*1.5 » (strings and quoted sheet names untouched)."""
+    out, i = [], 0
+    while i < len(text):
+        ch = text[i]
+        if ch in "\"'":
+            j = i + 1
+            while j < len(text):
+                if text[j] == ch:
+                    if j + 1 < len(text) and text[j + 1] == ch:
+                        j += 2
+                        continue
+                    break
+                j += 1
+            out.append(text[i : j + 1])
+            i = j + 1
+            continue
+        m = re.match(r"[A-Za-zÀ-ÿ_][\w.À-ÿ]*(?=\()", text[i:])
+        if m:
+            out.append(en_name(m.group(0)))
+            i += len(m.group(0))
+            continue
+        m = re.match(r"\d+,\d+", text[i:])
+        if m and (i == 0 or not re.match(r"[A-Za-z$]", text[i - 1])):
+            out.append(m.group(0).replace(",", "."))
+            i += len(m.group(0))
+            continue
+        m = re.match(r"(?i)(VRAI|FAUX)(?![\w(])", text[i:])
+        if m and (i == 0 or not re.match(r"[\w!]", text[i - 1])):
+            out.append("TRUE" if m.group(1).upper() == "VRAI" else "FALSE")
+            i += len(m.group(0))
+            continue
+        out.append("," if ch == ";" else ch)
+        i += 1
+    return "".join(out)
+
+
+def to_store(text: str) -> str:
+    """A formula typed by the user or written by the model (French or English names, « ; » or « , ») in the form
+    Excel stores it: English names, « , » separators, ``_xlfn.`` prefixes for the newer functions."""
+    s = (text or "").strip()
+    if not s.startswith("="):
+        s = "=" + s
+    french = ";" in _outside_strings(s) or any(
+        en_name(n) != n.upper() for n in re.findall(r"([A-Za-zÀ-ÿ_][\w.À-ÿ]*)\(", _outside_strings(s))
+    )
+    if french:
+        s = _fr_to_en_text(s)
+    try:
+        items = Tokenizer(s).items
+    except (TokenizerError, ValueError, IndexError) as e:
+        raise FormulaError(str(e)) from None
+    out = ["="]
+    for t in items:
+        v = t.value
+        if t.type == Token.FUNC and t.subtype == Token.OPEN:
+            name = en_name(v[:-1])
+            v = ("_xlfn." if name in XLFN else "") + name + "("
+        elif t.type == Token.WSPACE:
+            v = " " if out and out[-1] not in ("(", ",", "=") else ""
+        out.append(v)
+    return "".join(out)
+
+
+def _outside_strings(s: str) -> str:
+    return re.sub(r'"(?:[^"]|"")*"|\'(?:[^\']|\'\')*\'', "", s)
+
+
+_REF_PART = re.compile(r"(\$?)([A-Za-z]{1,3})(\$?)(\d{1,7})")
+
+
+def r1c1(formula: str, row: int, col: int) -> str:
+    """The pattern of a formula, relative to its cell: « =C9*D9 » in E9 → « =RC[-2]*RC[-1] ». Two cells of a column
+    hold « the same formula » when their patterns are equal."""
+    try:
+        items = Tokenizer(formula).items
+    except (TokenizerError, ValueError, IndexError):
+        return formula
+    out = ["="]
+    for t in items:
+        if t.type == Token.WSPACE:
+            continue
+        v = t.value
+        if t.type == Token.OPERAND and t.subtype == Token.RANGE and "[" not in v:
+            sheet, ref = split_sheet(v)
+
+            def sub(m):
+                ar, letters, ab, digits = m.group(1), m.group(2), m.group(3), m.group(4)
+                try:
+                    c = col_index(letters)
+                except RefError:
+                    return m.group(0)
+                r = int(digits)
+                rs = f"R{r}" if ab else ("R" if r == row else f"R[{r - row}]")
+                cs = f"C{c}" if ar else ("C" if c == col else f"C[{c - col}]")
+                return rs + cs
+
+            ref = _REF_PART.sub(sub, ref) if re.fullmatch(r"[$A-Za-z0-9:]+", ref) and re.search(r"\d", ref) else ref
+            v = (f"{sheet}!" if sheet is not None else "") + ref
+        out.append(v.upper() if t.type == Token.FUNC else v)
+    return "".join(out)
+
+
+def translate(formula: str, origin: str, dest: str) -> str:
+    """The formula of ``origin`` (« E4 ») copied to ``dest`` (« E9 »): relative references move (fill-down)."""
+    from openpyxl.formula.translate import Translator
+
+    try:
+        return Translator(formula, origin=origin).translate_formula(dest)
+    except Exception:  # noqa: BLE001 - a formula openpyxl cannot translate: kept as is
+        return formula
+
+
+def absolute(formula: str, which=lambda sheet, ref: True) -> str:
+    """The formula with the references chosen by ``which(sheet, ref)`` made absolute (« A2:B4 » → « $A$2:$B$4 »)."""
+    try:
+        items = Tokenizer(formula).items
+    except (TokenizerError, ValueError, IndexError):
+        return formula
+    out = ["="]
+    for t in items:
+        v = t.value
+        if t.type == Token.OPERAND and t.subtype == Token.RANGE and "[" not in v:
+            sheet, ref = split_sheet(v)
+            if re.fullmatch(r"[$A-Za-z0-9:]+", ref) and re.search(r"\d", ref) and which(sheet, ref):
+                ref = _REF_PART.sub(lambda m: f"${m.group(2).upper()}${m.group(4)}", ref)
+                v = (v[: len(v) - len(split_sheet(v)[1])] if sheet is not None else "") + ref
+        out.append(v)
+    return "".join(out)
+
+
+# ---------------------------------------------------------------- evaluation
+
+
+class Engine:
+    """Evaluates the formulas of ``book`` (a ``model.Book``) on demand, each cell once (cached)."""
+
+    def __init__(self, book, *, max_cells: int = MAX_CELLS, max_seconds: float = MAX_SECONDS, today=None):
+        self.book = book
+        self.cache: dict[tuple[str, int, int], object] = {}
+        self.unchecked: dict[tuple[str, int, int], str] = {}  # cell → the function Bird does not evaluate
+        self.evaluating: set[tuple[str, int, int]] = set()
+        self.max_cells = max_cells
+        self.deadline = time.monotonic() + max_seconds
+        self.count = 0
+        self.today = today
+        self.exhausted = False
+
+    # the value of a cell: its constant, or its formula evaluated (datetimes as Excel serial numbers)
+    def value(self, sheet: str, r: int, c: int):
+        key = (sheet, r, c)
+        if key in self.cache:
+            return self.cache[key]
+        raw = self.book.raw(sheet, r, c)
+        if not (isinstance(raw, str) and raw.startswith("=") and len(raw) > 1):
+            v = V.num(raw) if hasattr(raw, "year") else raw
+            if isinstance(v, int) and not isinstance(v, bool):
+                v = float(v)
+            return v
+        if key in self.evaluating:
+            return V.CYCLE
+        if self.exhausted:
+            return self._fallback(key, "budget")
+        self.count += 1
+        if self.count > self.max_cells or (self.count % 500 == 0 and time.monotonic() > self.deadline):
+            self.exhausted = True
+            return self._fallback(key, "budget")
+        self.evaluating.add(key)
+        try:
+            v = self.formula(raw, sheet, r, c)
+        except V.Unsupported as e:
+            v = self._fallback(key, e.name)
+        except RecursionError:
+            v = self._fallback(key, "depth")
+        finally:
+            self.evaluating.discard(key)
+        self.cache[key] = v
+        return v
+
+    def _fallback(self, key, why: str):
+        self.unchecked[key] = why
+        cached = self.book.cached(*key)
+        self.cache[key] = cached
+        return cached
+
+    def formula(self, formula: str, sheet: str, r: int, c: int):
+        """The value of ``formula`` written in ``sheet``!r,c (the cell need not hold it: the formula gate)."""
+        try:
+            tree = parse(formula)
+        except FormulaError:
+            return V.NAME
+        out = self.eval(tree, (sheet, r, c))
+        out = V.scalar(out)
+        if out is None:
+            return 0.0
+        if isinstance(out, int) and not isinstance(out, bool):
+            return float(out)
+        return out
+
+    def eval(self, n, ctx):
+        kind = n[0]
+        if kind == "n":
+            return n[1]
+        if kind == "s":
+            return n[1]
+        if kind == "b":
+            return n[1]
+        if kind == "e":
+            return V.XLError(n[1])
+        if kind == "missing":
+            return None
+        if kind == "ref":
+            sheet = n[1] or ctx[0]
+            if not self.book.has_sheet(sheet):
+                return V.REF
+            r0, c0, r1, c1 = n[2], n[3], n[4], n[5]
+            if r1 == MAX_ROW or c1 == MAX_COL:  # whole columns / rows: limited to the used range
+                mr, mc = self.book.bounds(sheet)
+                r1 = min(r1, max(mr, r0))
+                c1 = min(c1, max(mc, c0))
+            return V.Range(self, self.book.sheet_name(sheet), r0, c0, r1, c1)
+        if kind == "name":
+            return self._name(n[1], n[2], ctx)
+        if kind == "sref":
+            return self._structured(n[1], n[2], ctx)
+        if kind == "unsupported":
+            raise V.Unsupported(n[1])
+        if kind == "arr":
+            return [[V.scalar(self.eval(x, ctx)) for x in row] for row in n[1]]
+        if kind == "un":
+            x = self.eval(n[2], ctx)
+            return _map1(x, (lambda a: _neg(a)) if n[1] == "-" else (lambda a: V.num(a)))
+        if kind == "pct":
+            return _map1(self.eval(n[1], ctx), lambda a: _arith("/", a, 100.0))
+        if kind == "bin":
+            op = n[1]
+            if op == ":":
+                return self._union(n, ctx)
+            a = self.eval(n[2], ctx)
+            b = self.eval(n[3], ctx)
+            return _map2(a, b, lambda x, y: _binary(op, x, y))
+        if kind == "f":
+            from birds.harness.workbook.functions import call
+
+            return call(self, n[1], n[2], ctx)
+        raise FormulaError(f"unknown node {kind}")
+
+    def _union(self, n, ctx):
+        a, b = self.eval(n[2], ctx), self.eval(n[3], ctx)
+        if isinstance(a, V.Range) and isinstance(b, V.Range) and a.sheet == b.sheet:
+            return V.Range(self, a.sheet, min(a.r0, b.r0), min(a.c0, b.c0), max(a.r1, b.r1), max(a.c1, b.c1))
+        return V.REF
+
+    def _name(self, name: str, sheet: str | None, ctx):
+        ref = self.book.name_ref(name)
+        if ref is None:
+            table = self.book.table(name)
+            if table is not None:
+                return self._structured(name, "#Data", ctx)
+            return V.NAME
+        if isinstance(ref, (int, float)):
+            return float(ref)
+        try:
+            tree = parse("=" + ref)
+        except FormulaError:
+            return V.REF
+        return self.eval(tree, ctx)
+
+    def _structured(self, table: str, spec: str, ctx):
+        """``TPrix[Tarif]``, ``TPrix[[#Data],[Tarif]]``, ``[@Tarif]`` (this row), ``TPrix[#All]``."""
+        t = self.book.table(table) if table else self.book.table_at(ctx[0], ctx[1], ctx[2])
+        if t is None:
+            return V.REF
+        sheet, (r0, c0, r1, c1), cols, header, totals = t["sheet"], t["area"], t["columns"], t["header"], t["totals"]
+        parts = re.findall(r"\[([^\[\]]*)\]", spec) or [spec]
+        dr0 = r0 + (1 if header else 0)
+        dr1 = r1 - (1 if totals else 0)
+        rr0, rr1 = dr0, dr1
+        cc0, cc1 = c0, c1
+        this_row = False
+        col_parts = []
+        for p in parts:
+            p = p.strip()
+            low = p.lower()
+            if low == "#all":
+                rr0, rr1 = r0, r1
+            elif low == "#data":
+                rr0, rr1 = dr0, dr1
+            elif low == "#headers":
+                rr0 = rr1 = r0
+            elif low == "#totals":
+                rr0 = rr1 = r1
+            elif low in ("#this row", "@") or p.startswith("@"):
+                this_row = True
+                if p.startswith("@") and len(p) > 1:
+                    col_parts.append(p[1:].strip().strip("[]"))
+            elif p:
+                col_parts.append(p.replace("'", ""))
+        if col_parts:
+            idx = []
+            for name in col_parts:
+                names = [c.lower() for c in cols]
+                if name.lower() not in names:
+                    return V.REF
+                idx.append(names.index(name.lower()))
+            cc0, cc1 = c0 + min(idx), c0 + max(idx)
+        if this_row:
+            rr0 = rr1 = ctx[1]
+        return V.Range(self, sheet, rr0, cc0, rr1, cc1)
+
+
+def _map1(x, fn):
+    if isinstance(x, V.Range) and x.height * x.width > 1:
+        x = x.rows()
+    if isinstance(x, list):
+        return [[fn(v) for v in row] for row in V.grid(x)]
+    return fn(V.scalar(x))
+
+
+def _map2(a, b, fn):
+    multi = lambda v: (isinstance(v, V.Range) and v.height * v.width > 1) or isinstance(v, list)  # noqa: E731
+    if not multi(a) and not multi(b):
+        return fn(V.scalar(a), V.scalar(b))
+    ga, gb = V.grid(a), V.grid(b)
+    h = max(len(ga), len(gb))
+    w = max(len(ga[0]) if ga else 0, len(gb[0]) if gb else 0)
+
+    def at(g, i, j):
+        gh, gw = len(g), len(g[0]) if g else 0
+        ii = 0 if gh == 1 else i
+        jj = 0 if gw == 1 else j
+        if ii >= gh or jj >= gw:
+            return V.NA
+        return g[ii][jj]
+
+    return [[fn(at(ga, i, j), at(gb, i, j)) for j in range(w)] for i in range(h)]
+
+
+def _neg(a):
+    x = V.num(a)
+    return x if isinstance(x, V.XLError) else -x
+
+
+def _arith(op: str, a, b):
+    x, y = V.num(a), V.num(b)
+    if isinstance(x, V.XLError):
+        return x
+    if isinstance(y, V.XLError):
+        return y
+    if op == "+":
+        return x + y
+    if op == "-":
+        return x - y
+    if op == "*":
+        return x * y
+    if op == "/":
+        return V.DIV0 if y == 0 else x / y
+    if op == "^":
+        try:
+            r = x**y
+        except (OverflowError, ZeroDivisionError):
+            return V.NUM if x != 0 else V.DIV0
+        return V.NUM if isinstance(r, complex) else V.clean_number(float(r))
+    return V.VALUE
+
+
+def _binary(op: str, a, b):
+    if isinstance(a, V.XLError):
+        return a
+    if isinstance(b, V.XLError):
+        return b
+    if op in ("+", "-", "*", "/", "^"):
+        return _arith(op, a, b)
+    if op == "&":
+        ta, tb = V.text(a), V.text(b)
+        return ta + tb
+    k = V.compare(a, b)
+    return {"=": k == 0, "<>": k != 0, "<": k < 0, ">": k > 0, "<=": k <= 0, ">=": k >= 0}.get(op, V.VALUE)
+
+
+def evaluate_text(book, formula: str, sheet: str, r: int, c: int, engine: Engine | None = None):
+    """One formula evaluated as if written in ``sheet``!r,c: (value, unsupported function or '')."""
+    eng = engine or Engine(book)
+    try:
+        return eng.formula(formula, sheet, r, c), ""
+    except V.Unsupported as e:
+        return None, e.name
+
+
+def unsupported_in(formula: str) -> set[str]:
+    """The functions of ``formula`` Bird does not evaluate (empty: every one is checked)."""
+    from birds.harness.workbook.functions import FUNCS
+
+    try:
+        return {f for f in functions_in(parse(formula)) if f not in FUNCS}
+    except FormulaError:
+        return set()
+
+
+def dynamic_in(formula: str) -> set[str]:
+    try:
+        return functions_in(parse(formula)) & DYNAMIC
+    except FormulaError:
+        return set()
+
+
+sys.setrecursionlimit(max(sys.getrecursionlimit(), 6000))
+
+__all__ = ["Engine", "FormulaError", "absolute", "col_letter", "dynamic_in", "evaluate_text", "functions_in",
+           "parse", "r1c1", "references", "to_display", "to_store", "translate", "unsupported_in"]  # fmt: skip

@@ -74,6 +74,251 @@ def xlsx_merged() -> None:
     wb.save(HERE / "budget_fusion.xlsx")
 
 
+def classeur_ventes(path: Path | None = None) -> None:
+    """The spreadsheet module's test workbook (docs/SPREADSHEET.md): a merged title, the header in row 3, formulas,
+    € formats, conditional formatting, a list validation, frozen panes, a native chart, an Excel table, a defined
+    name — and 12 seeded faults the audit must find (tests/test_workbook_audit.py):
+
+    1 F9 inconsistent formula (=D9*E8)       5 G7 VLOOKUP without FALSE, unsorted key   9 row 15 duplicates row 14
+    2 F10 division by zero (=D10/0)          6 A8 a date typed as text                  10 H: the rate's reference drifts
+    3 F12 a number typed in a formula column 7 D6 a number stored as text               11 G13 #N/A (not in Prix)
+    4 G5 VLOOKUP column index out of range   8 F16 the total stops before the last row  12 H11 #REF!
+    """
+    import openpyxl
+    from openpyxl.chart import BarChart, Reference
+    from openpyxl.formatting.rule import CellIsRule
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.workbook.defined_name import DefinedName
+    from openpyxl.worksheet.datavalidation import DataValidation
+    from openpyxl.worksheet.table import Table, TableStyleInfo
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Ventes"
+    ws["A1"] = "Rapport ventes 2025"
+    ws.merge_cells("A1:H1")
+    ws["A1"].font = Font(bold=True, size=14)
+    ws.append([])
+    ws.append(["Date", "Région", "Produit", "Qté", "Prix", "CA", "Tarif", "Remise"])
+    for c in range(1, 9):
+        ws.cell(3, c).font = Font(bold=True)
+    rows = [
+        (dt.date(2025, 1, 6), "Nord", "Alpha", 12, 14.5), (dt.date(2025, 1, 20), "Sud", "Beta", 5, 31.0),
+        (dt.date(2025, 2, 3), "Est", "Gamma", 8, 44.0), (dt.date(2025, 2, 17), "Nord", "Beta", 15, 29.5),
+        ("15/03/2025", "Sud", "Alpha", 9, 13.0), (dt.date(2025, 3, 31), "Est", "Beta", 11, 30.0),
+        (dt.date(2025, 4, 14), "Nord", "Gamma", 6, 43.0), (dt.date(2025, 4, 28), "Sud", "Alpha", 20, 12.5),
+        (dt.date(2025, 5, 12), "Est", "Gamma", 7, 41.0), (dt.date(2025, 5, 26), "Nord", "Delta", 4, 55.0),
+        (dt.date(2025, 6, 9), "Sud", "Beta", 13, 28.0), (dt.date(2025, 6, 9), "Sud", "Beta", 13, 28.0),
+    ]  # fmt: skip
+    for i, (d, reg, prod, q, price) in enumerate(rows):
+        r = 4 + i
+        ws.cell(r, 1, d).number_format = "dd/mm/yyyy"
+        ws.cell(r, 2, reg)
+        ws.cell(r, 3, prod)
+        ws.cell(r, 4, q)
+        ws.cell(r, 5, price).number_format = '#,##0.00 "€"'
+        ws.cell(r, 6, f"=D{r}*E{r}").number_format = '#,##0.00 "€"'
+        ws.cell(r, 7, f"=VLOOKUP(C{r},Prix!$A$2:$B$4,2,FALSE)").number_format = '#,##0.00 "€"'
+        ws.cell(r, 8, f"=F{r}*Prix!E{r - 2}").number_format = '#,##0.00 "€"'
+    ws["D6"] = "8"  # 7: a number stored as text
+    ws["F9"] = "=D9*E8"  # 1: inconsistent
+    ws["F10"] = "=D10/0"  # 2: division by zero
+    ws["F12"] = 245.5  # 3: a number typed in a formula column
+    ws["G5"] = "=VLOOKUP(C5,Prix!$A$2:$B$4,3,FALSE)"  # 4: column index out of range
+    ws["G7"] = "=VLOOKUP(C7,Prix!$A$2:$B$4,2)"  # 5: approximate match on an unsorted key
+    ws["H11"] = "=F11*#REF!"  # 12
+    ws["A16"] = "Total"
+    ws["A16"].font = Font(bold=True)
+    ws["F16"] = "=SUM(F4:F14)"  # 8: stops before row 15
+    ws["F16"].number_format = '#,##0.00 "€"'
+    ws.conditional_formatting.add(
+        "F4:F15", CellIsRule(operator="greaterThan", formula=["300"], fill=PatternFill("solid", fgColor="FFC7CE"))
+    )
+    dv = DataValidation(type="list", formula1='"Nord,Sud,Est"')
+    ws.add_data_validation(dv)
+    dv.add("B4:B15")
+    ws.freeze_panes = "A4"
+    ws.column_dimensions["A"].width = 12
+    ws.column_dimensions["C"].width = 12
+    chart = BarChart()
+    chart.title = "CA par vente"
+    chart.add_data(Reference(ws, min_col=6, min_row=3, max_row=15), titles_from_data=True)
+    ws.add_chart(chart, "J3")
+    p = wb.create_sheet("Prix")
+    p.append(["Produit", "Tarif"])
+    for name, price in (("Gamma", 42), ("Alpha", 12), ("Beta", 30)):  # unsorted on purpose (fault 5)
+        p.append([name, price])
+    t = Table(displayName="TPrix", ref="A1:B4")
+    t.tableStyleInfo = TableStyleInfo(name="TableStyleMedium2", showRowStripes=True)
+    p.add_table(t)
+    p["D1"] = "Taux de remise"
+    p["E2"] = 0.05
+    p["E2"].number_format = "0%"
+    wb.defined_names["Taux"] = DefinedName("Taux", attr_text="Prix!$E$2")
+    wb.save(path or HERE / "classeur_ventes.xlsx")
+
+
+def _rezip(src: Path, dst: Path, edit) -> None:
+    import zipfile
+
+    with zipfile.ZipFile(src) as zin:
+        parts = {n: zin.read(n) for n in zin.namelist()}
+    edit(parts)
+    with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+        for n in sorted(parts, key=lambda x: (x != "[Content_Types].xml", x)):
+            info = zipfile.ZipInfo(n, date_time=(2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zout.writestr(info, parts[n])
+
+
+def classeur_macros() -> None:
+    """A macro-enabled workbook with a stub VBA project (never run): Bird keeps it as is."""
+    import openpyxl
+
+    tmp = HERE / "_tmp_macros.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Budget"
+    ws.append(["Poste", "Montant"])
+    for name, v in (("Loyer", 1200), ("Énergie", 180.5), ("Télécom", 59.9)):
+        ws.append([name, v])
+    ws["A5"] = "Total"
+    ws["B5"] = "=SUM(B2:B4)"
+    wb.save(tmp)
+
+    def edit(parts):
+        ct = parts["[Content_Types].xml"].decode()
+        ct = ct.replace(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+            "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+        )
+        ct = ct.replace(
+            "</Types>", '<Default Extension="bin" ContentType="application/vnd.ms-office.vbaProject"/></Types>'
+        )
+        parts["[Content_Types].xml"] = ct.encode()
+        rels = parts["xl/_rels/workbook.xml.rels"].decode()
+        rels = rels.replace(
+            "</Relationships>",
+            '<Relationship Id="rIdVba" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" '
+            'Target="vbaProject.bin"/></Relationships>',
+        )
+        parts["xl/_rels/workbook.xml.rels"] = rels.encode()
+        parts["xl/vbaProject.bin"] = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"BIRD-STUB-VBA" * 32
+
+    _rezip(tmp, HERE / "classeur_macros.xlsm", edit)
+    tmp.unlink()
+
+
+def classeur_pertes() -> None:
+    """A workbook holding parts openpyxl drops on save (a shape, a sparkline group, a slicer): the preservation
+    report must name every one of them."""
+    import openpyxl
+    from openpyxl.chart import LineChart, Reference
+
+    tmp = HERE / "_tmp_pertes.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Suivi"
+    ws.append(["Mois", "Visites"])
+    for m, v in (("janv.", 120), ("févr.", 135), ("mars", 160), ("avr.", 151)):
+        ws.append([m, v])
+    ch = LineChart()
+    ch.add_data(Reference(ws, min_col=2, min_row=1, max_row=5), titles_from_data=True)
+    ws.add_chart(ch, "D2")
+    wb.save(tmp)
+
+    def edit(parts):
+        d = parts["xl/drawings/drawing1.xml"].decode()  # openpyxl writes the drawing in the default namespace
+        shape = (
+            "<twoCellAnchor><from><col>4</col><colOff>0</colOff><row>18</row><rowOff>0</rowOff></from><to><col>7"
+            "</col><colOff>0</colOff><row>21</row><rowOff>0</rowOff></to><sp macro=\"\" textlink=\"\"><nvSpPr>"
+            "<cNvPr id=\"9\" name=\"Note\"/><cNvSpPr/></nvSpPr><spPr><a:prstGeom xmlns:a=\"http://schemas."
+            "openxmlformats.org/drawingml/2006/main\" prst=\"rect\"><a:avLst/></a:prstGeom></spPr></sp><clientData/>"
+            "</twoCellAnchor>"
+        )
+        parts["xl/drawings/drawing1.xml"] = d.replace("</wsDr>", shape + "</wsDr>").encode()
+        s = parts["xl/worksheets/sheet1.xml"].decode()
+        ext = (
+            '<extLst><ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="http://schemas.microsoft.com/'
+            'office/spreadsheetml/2009/9/main"><x14:sparklineGroups xmlns:xm="http://schemas.microsoft.com/office/'
+            'excel/2006/main"><x14:sparklineGroup><x14:colorSeries rgb="FF376092"/><x14:sparklines><x14:sparkline>'
+            "<xm:f>Suivi!B2:B5</xm:f><xm:sqref>C6</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup>"
+            "</x14:sparklineGroups></ext></extLst>"
+        )
+        parts["xl/worksheets/sheet1.xml"] = s.replace("</worksheet>", ext + "</worksheet>").encode()
+        parts["xl/slicers/slicer1.xml"] = (
+            b'<?xml version="1.0" encoding="UTF-8"?><slicers xmlns="http://schemas.microsoft.com/office/'
+            b'spreadsheetml/2009/9/main"><slicer name="Mois" cache="Slicer_Mois" caption="Mois" '
+            b'rowHeight="241300"/></slicers>'
+        )
+
+    _rezip(tmp, HERE / "classeur_pertes.xlsx", edit)
+    tmp.unlink()
+
+
+def ventes_50k(path: Path) -> None:
+    """A 50 000-row CSV (generated when needed, not committed): the grid's virtual scroll and the size limits."""
+    random.seed(11)
+    regions = ["Nord", "Sud", "Est", "Ouest"]
+    lines = ["Date;Région;Produit;Quantité;CA (€)"]
+    d0 = dt.date(2023, 1, 1)
+    for i in range(50_000):
+        d = d0 + dt.timedelta(days=i % 1000)
+        q = random.randint(1, 40)
+        lines.append(
+            f"{d.strftime('%d/%m/%Y')};{random.choice(regions)};P{random.randint(1, 30):02d};{q};"
+            f"{fr(q * random.uniform(5, 90))}"
+        )
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def formules_lo() -> None:
+    """Formulas computed by another engine: the conformance cases of tests/test_workbook_formula.py written in a
+    workbook, recalculated by LibreOffice (headless) so the file holds cached values Bird's engine is compared with.
+    Needs ``soffice``; the committed file is used as is by the tests."""
+    import shutil
+    import subprocess
+    import sys
+    import tempfile
+
+    import openpyxl
+    from openpyxl.workbook.defined_name import DefinedName
+
+    sys.path.insert(0, str(HERE.parents[1]))
+    from test_workbook_formula import CASES, DATA, OTHER  # noqa: E402
+
+    from birds.harness.workbook.formula import to_store
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "S"
+    for ref, v in DATA.items():
+        ws[ref] = v
+    other = wb.create_sheet("Mes ventes")
+    for ref, v in OTHER.items():
+        other[ref] = v
+    wb.defined_names["Taux"] = DefinedName("Taux", attr_text="'Mes ventes'!$B$1")
+    wb.defined_names["Seuil"] = DefinedName("Seuil", attr_text="15")
+    # the formulas below the data of the same sheet (column Z from row 10: never inside a range they read)
+    skip = ("TODAY", "TPrix", "Inconnu", "Nope!", "{", "WEEKNUM", "TEXT(")
+    row = 10
+    for formula, _want in CASES:
+        if any(k in formula for k in skip):
+            continue
+        ws.cell(row, 25, formula[1:])  # column Y: the formula as text, for the reader of the file
+        ws.cell(row, 26, to_store(formula))  # « _xlfn. » prefixes, as Excel stores them
+        row += 1
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "formules_lo.xlsx"
+        wb.save(src)
+        subprocess.run(["soffice", "--headless", "--calc", "--convert-to", "xlsx:Calc MS Excel 2007 XML", "--outdir",
+                        str(Path(tmp) / "out"), str(src)], check=True, capture_output=True, timeout=180)
+        shutil.copy(Path(tmp) / "out" / "formules_lo.xlsx", HERE / "formules_lo.xlsx")
+
+
 if __name__ == "__main__":
     ventes()
     xlsx_merged()
+    classeur_ventes()
+    classeur_macros()
+    classeur_pertes()

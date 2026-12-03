@@ -117,37 +117,71 @@ def read_text_table(text: str, name: str = "table.csv") -> Table:
 
 def _xlsx_rows(path: Path) -> tuple[list[list], dict]:
     from birds.harness.tools.files import _check_zip, _need
+    from birds.harness.workbook.model import WorkbookError, open_book
+    from birds.harness.workbook.values import XLError
 
     _check_zip(path)
-    openpyxl = _need("openpyxl", "openpyxl")
-    # not read_only: merged header cells are only known in the full mode (the zip is size-checked above)
-    wb = openpyxl.load_workbook(str(path), data_only=True)
+    _need("openpyxl", "openpyxl")
+    # the workbook module reads formulas AND Excel's cached values: a formula cell without a cached value (a file
+    # written by openpyxl, pandas or LibreOffice without recalculation) gets the value Bird's engine computes,
+    # never an empty cell (an answer about another column)
     try:
-        best, best_n = None, -1
-        for ws in wb.worksheets:
-            n = sum(1 for row in ws.iter_rows(min_row=1, max_row=min(ws.max_row, 400), values_only=True)
-                    if sum(c is not None for c in row) >= 2)  # fmt: skip
-            if n > best_n:
-                best, best_n = ws, n
-        if best is None:
-            raise TableError("this workbook has no sheet")
-        ws = best
-        grid: list[list] = []
-        for row in ws.iter_rows(values_only=True, max_row=min(ws.max_row, MAX_ROWS + 50)):
-            grid.append(list(row[:MAX_COLS]))
-        for rng in ws.merged_cells.ranges:  # a merged cell's value fills the whole range (headers spanning)
-            r0, c0, r1, c1 = rng.min_row - 1, rng.min_col - 1, rng.max_row - 1, rng.max_col - 1
-            if r0 >= len(grid) or c0 >= MAX_COLS:
-                continue
-            v = grid[r0][c0] if c0 < len(grid[r0]) else None
-            for r in range(r0, min(r1, len(grid) - 1) + 1):
-                for c in range(c0, min(c1, MAX_COLS - 1) + 1):
-                    while len(grid[r]) <= c:
-                        grid[r].append(None)
-                    grid[r][c] = v
-        return grid, {"source": "xlsx", "sheet": ws.title, "sheets": [w.title for w in wb.worksheets]}
-    finally:
-        wb.close()
+        book = open_book(path)
+    except WorkbookError as e:
+        raise TableError(str(e)) from None
+    best, best_n = None, -1
+    for s in book.sheets:
+        rows: dict[int, int] = {}
+        for (r, _c) in s.cells:
+            if r <= 400:
+                rows[r] = rows.get(r, 0) + 1
+        n = sum(1 for k in rows.values() if k >= 2)
+        if n > best_n:
+            best, best_n = s, n
+    if best is None:
+        raise TableError("this workbook has no sheet")
+    s = best
+    width = min(s.max_col, MAX_COLS)
+    height = min(s.max_row, MAX_ROWS + 50)
+    computed = 0
+    grid: list[list] = [[None] * width for _ in range(height)]
+    for (r, c), raw in s.cells.items():
+        if r > height or c > width:
+            continue
+        v = raw
+        if isinstance(raw, str) and raw.startswith("=") and len(raw) > 1:
+            v = book.cache.get((s.name, r, c))
+            if v is None:
+                v = book.value(s.name, r, c)
+                computed += 1
+                if isinstance(v, XLError):
+                    v = None
+                elif isinstance(v, float) and _date_fmt(s.fmts.get((r, c))):
+                    from birds.harness.workbook.numfmt import from_serial
+
+                    v = from_serial(v)
+        grid[r - 1][c - 1] = v
+    used = max((m.cols for m in s.merged), default=0)
+    for m in s.merged:  # a merged cell's value fills the whole range (headers spanning)...
+        if m.rows == 1 and m.cols >= max(2, 0.8 * width) and used:
+            continue  # ...but a title merged across the table is a title, not a header band (« Rapport 2025 »)
+        r0, c0, r1, c1 = m.r0 - 1, m.c0 - 1, m.r1 - 1, m.c1 - 1
+        if r0 >= len(grid) or c0 >= width:
+            continue
+        v = grid[r0][c0]
+        for r in range(r0, min(r1, len(grid) - 1) + 1):
+            for c in range(c0, min(c1, width - 1) + 1):
+                grid[r][c] = v
+    meta = {"source": "xlsx", "sheet": s.name, "sheets": [w.name for w in book.sheets]}
+    if computed:
+        meta["computed"] = computed  # formula values computed by Bird (the file had no cached value)
+    return grid, meta
+
+
+def _date_fmt(fmt) -> bool:
+    from birds.harness.workbook.numfmt import is_date_format
+
+    return is_date_format(fmt)
 
 
 # ---------------------------------------------------------------- shaping
