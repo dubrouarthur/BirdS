@@ -9,6 +9,7 @@ sollicité (évaluations hors ligne ; la mesure en ligne du planificateur reste 
 |---|---|---|
 | `scripts/trigger_bench.py` total | 12463/12463 | **12509/12509** (+44 famille `workbook`, +2 `quick_actions` « Tableur ») ; toutes les autres familles inchangées |
 | famille `workbook` (YES 30 / NO 14) | — | 44/44 (0 manqué, 0 faux) |
+| total après fusion de la branche principale (fec4228) | 14169/14169 sur fec4228 | **14215/14215** (les mêmes +46) |
 | `scripts/data_eval.py --rules` | analysis_ok 16/22, chart_ok 20/22 | 16/22, 20/22 (inchangé) |
 
 ## Opérations (`scripts/workbook_eval.py --ops`)
@@ -42,11 +43,16 @@ clavier jusqu'à F4 et formule `=D4*E4`, somme de sélection) ; édition J4 → 
 téléchargement `classeur_ventes-bird-v2.xlsx` relu par openpyxl (F9 = 330) ; audit, feuille de synthèse v3,
 graphique du CA par mois ; aucun appel tiers, aucune erreur CSP ou script, pas de défilement horizontal.
 
-50 000 lignes (.xlsx généré, 1,4 Mo) : ouverture 8,0 à 9,5 s (lecture serveur comprise, openpyxl), ~1 020 nœuds dans
+Serveur lancé avec `BIRD_RATE_LIMIT=0` (une douzaine de tours et d'appels de grille par configuration : sinon 429).
+Rejoué après la fusion : 4/4 OK — c'est l'e2e qui a montré que la résolution d'un conflit dans `app.js` avait retiré
+l'envoi du journal des patchs (garde ajoutée : `tests/js/workbook-app.test.mjs`).
+
+50 000 lignes (.xlsx généré, 1,4 Mo) : ouverture 8,0 à 14,6 s selon la charge de la machine (lecture serveur comprise, openpyxl), ~1 020 nœuds dans
 la grille, **0 tâche longue > 50 ms** pendant le défilement jusqu'à la fin. La cible « rendu initial < 300 ms » est
 tenue côté navigateur mais pas de bout en bout : la lecture du classeur par le serveur domine (voir ROADMAP item 30).
 
 ## Budget de la charge statique
 
-3 035 529 → 3 112 367 octets (+76,8 ko bruts : workbook.js, workbook-core.js, workbook.css, chargés à la première
-carte ; le premier écran ne charge aucun nouveau module). Plafond : mesuré + 3 500.
+3 035 529 → 3 112 367 octets avant fusion ; après fusion de fec4228 : 3 109 809 → **3 187 220** (+77,4 ko bruts :
+workbook.js, workbook-core.js, workbook.css, chargés à la première carte, plus la colonne des numéros de ligne qui
+s'élargit au-delà de 9 999 lignes ; le premier écran ne charge aucun nouveau module). Plafond : mesuré + 3 500.
