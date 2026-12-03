@@ -59,6 +59,7 @@ def test_vercel_entrypoint_and_config():
     from birds.web.settings import Settings
 
     assert 60 <= fn["maxDuration"] <= 300  # 300 s is the Hobby maximum
+    assert vercel.get("fluid") is True  # without Fluid compute, Hobby caps maxDuration at 60 s (deploy refused)
     assert Settings().max_seconds < fn["maxDuration"]  # the agent's budget ends before the function is killed
     for folder in ("tests", "docs", "scripts", "jobs", "out"):
         assert f"{folder}/**" in fn["excludeFiles"]
