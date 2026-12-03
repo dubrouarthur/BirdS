@@ -201,5 +201,6 @@ def test_the_chat_welcome_opens_on_the_energy_philosophy():
     assert "inline-size: 264px" in rule and "margin: 2px auto 4px" in rule  # ≈ 260 px wide, centred
     flow = css[css.index("@media (prefers-reduced-motion: no-preference) {\n  .w-en-link") :]
     assert "animation: w-en-flow" in flow[: flow.index("}")]  # the flow moves only when motion is welcome
+    assert "infinite" not in flow[: flow.index("}")]  # WCAG 2.2.2 : le flux s'arrête de lui-même (< 5 s)
     phone = css[css.index("@media (max-width: 520px) {\n  .w-energy") :]
     assert "display: none" in phone[: phone.index("}")]  # the phone's bottom sheet stays short

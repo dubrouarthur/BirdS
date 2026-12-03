@@ -1801,7 +1801,7 @@ dialog::backdrop {
 }
 @media (prefers-reduced-motion: no-preference) {
   .w-en-link {
-      animation: w-en-flow 1.2s linear infinite;
+      animation: w-en-flow 1.2s linear 4;
     }
 }
 @keyframes w-en-flow {
