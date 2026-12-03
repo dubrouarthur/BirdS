@@ -529,3 +529,73 @@ def test_an_agent_step_already_running_costs_nothing():
             crew_plan.ONCE.release("plan:" + tokens.digest(token), claim, False)
         assert r.status_code == 409 and r.json()["detail"]["code"] == "agent_state_used"
         assert store.data == before and c.cookies.get("bird_q") == cookie
+
+
+def test_title_calls_the_hosted_model_once_per_admitted_turn_never_past_the_cap(monkeypatch):
+    """Audit 4: /api/title reached the hosted model with no quota, 8,000 characters a call, after the daily cap.
+    A first turn's « final » carries a title ticket, good for one call; without one, no model call."""
+    from birds.harness import titles
+
+    app, model, _ = make(messages=1)
+    calls = []
+
+    def propose(llm, tok, q, a, lang="fr"):
+        calls.append((len(q), len(a)))
+        return {"title": "t", "source": "model"}
+
+    monkeypatch.setattr(titles, "propose", propose)
+    answer = model.run
+
+    def run(request, ctx):  # as HarnessBackend: the answer, then « final »
+        answer(request, ctx)
+        ctx.emit({"type": "final", "pending": []})
+
+    model.run = run
+    with TestClient(app) as c:
+        r = c.post("/api/chat", json=MSG)
+        events = [json.loads(x[6:]) for x in r.text.splitlines() if x.startswith("data: ")]
+        ticket = next(e["title_ticket"] for e in events if e.get("type") == "final")
+        assert c.post("/api/chat", json=MSG).status_code == 429  # the day's cap is reached
+        body = {"question": "x" * 4000, "answer": "y" * 4000}
+        for _ in range(5):
+            assert c.post("/api/title", json=body).json() == {"title": "", "source": "none"}
+        assert calls == []
+        assert c.post("/api/title", json={**body, "ticket": ticket}).json()["title"] == "t"
+        assert c.post("/api/title", json={**body, "ticket": ticket}).json()["source"] == "none"  # once
+        assert calls == [(600, 600)]  # what a title needs, never 8,000 characters of prefill
+
+
+def test_the_hosted_models_probe_has_its_own_small_rate(monkeypatch):
+    model = Model()
+    model.llm = type("L", (), {"probe": lambda self: None})()
+    probes = []
+    monkeypatch.setattr("birds.web.server.ep.probe", lambda llm, lang: probes.append(1) or {"ok": True, "status": "ok"})
+    app = create_app(Settings(demo_delay=0.0, rate_limit=50, signing_secret=SECRET, signing="configured"),
+                     server_backend=model)  # fmt: skip
+    with TestClient(app) as c:
+        codes = [c.post("/api/endpoint/test", json={"lang": "fr"}).status_code for _ in range(5)]
+    assert codes == [200, 200, 200, 429, 429] and len(probes) == 3
+
+
+def test_a_studio_draft_that_fails_on_the_server_costs_nothing(monkeypatch):
+    """Audit 4: « Décrivez votre agent » was charged before the model; a failed draft kept the charge in the store
+    while the visitor's cookie (never sent on a 502) stayed behind. Refunded, as a failed chat turn."""
+    from birds.web.studio import draft as D
+
+    app, model, clock = make(messages=3, agent=0)
+    model.llm, model.tok = object(), object()  # the hosted model: the draft is counted
+    store = Q.MemoryStore(now=lambda: clock[0])
+    app.state.quota_shared = Q.Shared(store, Q.quota_key(SECRET))
+
+    def failed(*a, **k):
+        raise D.DraftFailed("invalid JSON")
+
+    monkeypatch.setattr(D, "draft", failed)
+    with TestClient(app) as c:
+        r = c.post("/api/studio/draft", json={"description": "Un agent de veille", "lang": "fr"})
+        assert r.status_code == 502 and r.json()["detail"]["code"] == "draft_failed"
+        assert "set-cookie" not in r.headers and left(c)["messages"]["remaining"] == 3
+        assert store.data and all(value == 0 for value, _ in store.data.values())  # charged, then given back
+        monkeypatch.setattr(D, "draft", lambda *a, **k: {"name": "Veille", "source": "model"})
+        assert c.post("/api/studio/draft", json={"description": "Un agent de veille"}).status_code == 200
+        assert max(value for value, _ in store.data.values()) == 1  # a draft that worked still counts

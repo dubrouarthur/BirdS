@@ -643,7 +643,7 @@ async function proposeTitle(conv, turn) {
         question: users[0].content.slice(0, 4000),
         answer: String(turn.answer.content).slice(0, 1500),
         lang: (conv.lang || state.prefs.lang) === "en" ? "en" : "fr",
-        // a mail's subject, else the title of the deck or document this answer made: the title needs no model call
+        ticket: turn.titleTicket || "", // the hosted model: one title call for an admitted turn (its « final » event)
         subject: String(turn.answer.draft_email?.subject || deliverableTitle(conv, turn)).slice(0, 300),
       }),
     });
@@ -3177,6 +3177,7 @@ async function runTurn(turn, extra = {}) {
       } else if (event.type === "final") {
         // the answer and its receipt are in: the turn ends here for the user, late events follow (readLate)
         finished = true;
+        if (typeof event.title_ticket === "string") turn.titleTicket = event.title_ticket;
         late = Array.isArray(event.pending) && event.pending.length > 0;
         if (late && event.pending.includes("suggestions") && turn.answer)
           FU.chipsWaiting.add(turn);

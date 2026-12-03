@@ -356,6 +356,11 @@ class TitleBody(BaseModel):
     answer: str = Field(default="", max_length=4000)
     lang: Literal["fr", "en"] = "fr"
     subject: str = Field(default="", max_length=300)  # a mail drafted in the answer: its subject is the title
+    ticket: str = Field(default="", max_length=600)  # the hosted model's title ticket, from the turn's « final »
+
+
+TITLE_TTL = 600.0  # a title ticket is valid 10 minutes after its turn, once (birds/harness/crew_plan.ONCE)
+TITLE_CHARS = 600  # what the title call reads of the question and of the answer: enough for a title
 
 
 class RelayBody(BaseModel):
@@ -1238,6 +1243,8 @@ def create_app(
             },
         }
 
+    probe_limiter = RateLimiter(3 if s.rate_limit > 0 else 0)  # the hosted model's probe: 3 a minute per network
+
     @app.post("/api/endpoint/test")
     def endpoint_test(body: TestBody, request: Request) -> dict:
         guard_request(request)
@@ -1254,6 +1261,8 @@ def create_app(
             llm = getattr(server, "llm", None)
             if not hasattr(llm, "probe"):
                 return {"ok": True, "status": "ok", "message": ep.explain("ok", body.lang)}
+            if not probe_limiter.allow(client_ip(request)):  # a model call outside every daily quota (audit 4)
+                raise ApiError(429, "rate_limited", "too many requests, wait a minute")
             return ep.probe(llm, body.lang)
         try:
             llm, _, _ = user_client(request, 20.0)
@@ -1292,10 +1301,36 @@ def create_app(
         subject = titles.from_result({"subject": body.subject})
         if subject:
             return {"title": subject, "source": "result"}
+        if quota_applies(mode) and not title_ticket_ok(body.ticket):
+            # the hosted model under the daily quota: a title only for a turn that was admitted (its ticket, once);
+            # without one, no model call: the app keeps the start of the question (audit 4: unlimited calls after
+            # the cap, 8,000 characters each)
+            return {"title": "", "source": "none"}
         backend, _ = backend_for(mode, request)
         llm, tok = getattr(backend, "llm", None), getattr(backend, "tok", None)
-        got = titles.propose(llm, tok, body.question, body.answer, lang=body.lang)
+        got = titles.propose(llm, tok, body.question[:TITLE_CHARS], body.answer[:TITLE_CHARS], lang=body.lang)
         return {"title": got["title"], "source": got["source"]}
+
+    def title_ticket() -> str:
+        return tokens.sign({"k": "title", "n": secrets.token_urlsafe(9)}, s.signing_secret, TITLE_TTL)
+
+    def title_ticket_ok(ticket: str) -> bool:
+        if not ticket:
+            return False
+        try:
+            payload = tokens.verify(ticket, s.signing_secret)
+        except tokens.TokenError:
+            return False
+        if payload.get("k") != "title":
+            return False
+        from birds.harness import crew_plan
+
+        key = "title:" + tokens.digest(ticket)
+        claim = crew_plan.ONCE.claim(key)
+        if claim is None:
+            return False
+        crew_plan.ONCE.release(key, claim, True)  # used: never twice in this process
+        return True
 
     @app.post("/api/export")
     def export(body: ExportBody, request: Request):
@@ -1522,7 +1557,8 @@ def create_app(
     def studio_quota(request: Request) -> dict:
         """« Décrivez votre agent » with the hosted model: counted as one message of the daily quota (an account:
         in the database; a visitor: the signed cookie and the shared store), refused past the cap like a chat
-        message. Returns the headers to send (the counter's cookie). Called in a thread (the store may be slow)."""
+        message. Returns the headers to send (the counter's cookie), with ``_undo``: the refund when the draft then
+        fails on the server (like a chat turn, it costs nothing). Called in a thread (the store may be slow)."""
         mode = default_mode()
         member = member_of(request) if quota_applies(mode) else None
         qp = quota_policy(mode, member)
@@ -1536,7 +1572,7 @@ def create_app(
             state, scope = got
             if scope is not None:
                 raise quota_refuse(qp, state, scope, now)
-            return quota_mod.headers(qp, state, now)
+            return {**quota_mod.headers(qp, state, now), "_undo": lambda: accounts.adjust(member, -1, 0, now)}
         state = quota_state(request, qp, now)
         scope = quota_mod.refusal(qp, state, 1, 0)
         if scope is not None:
@@ -1551,7 +1587,12 @@ def create_app(
         state.m += 1
         if counts is not None:
             quota_mod.realign(state, counts)
-        return {"Set-Cookie": quota_cookie(request, qp, state, now), **quota_mod.headers(qp, state, now)}
+
+        def undo() -> None:  # the cookie is not sent on a failure: the store comes back to it
+            if counts is not None:
+                shared.adjust(state, ip, -1, 0, now, qp.tz)
+
+        return {"Set-Cookie": quota_cookie(request, qp, state, now), **quota_mod.headers(qp, state, now), "_undo": undo}
 
     studio_cfg = studio_api.register(app, s, guard_request, RateLimiter(studio_api.connects_per_minute()), client_ip,
                                      getattr(server or demo, "tools", None), backend=server or demo,
@@ -2012,6 +2053,9 @@ def create_app(
                         back = refund()
                         if back:
                             yield _sse(await asyncio.to_thread(quota_event, -back[0], -back[1]))
+                        elif sum(1 for m in body.messages if m.role == "user") == 1:
+                            # an admitted first turn: one title call with the hosted model (POST /api/title)
+                            event = {**event, "title_ticket": title_ticket()}
                     yield _sse(apply_carbon(event, s.grid_intensity))
                     failed, answered = failed or kind == "error", answered or kind == "answer"
                     started = started or kind == "agent_start"

@@ -211,13 +211,16 @@ def register(app: FastAPI, settings, guard_request, limiter, client_ip, backend_
         if not text.strip():  # only orders to the assistant: nothing to draft, no model called, nothing counted
             raise fail(422, "draft_flagged", DRAFT_MESSAGES["draft_flagged"][lang])
         # the hosted model's daily quota counts a draft like a message (server.py studio_quota); the demo is free
-        headers = (await asyncio.to_thread(quota_gate, request)) if model and quota_gate is not None else {}
+        headers = dict((await asyncio.to_thread(quota_gate, request)) if model and quota_gate is not None else {})
+        undo = headers.pop("_undo", None)
         try:
             got = await asyncio.to_thread(draft_mod.draft, backend, body.description, current=current, lang=lang,
                                           available=list(cfg.tools))  # fmt: skip
         except draft_mod.DraftFlagged:
             raise fail(422, "draft_flagged", DRAFT_MESSAGES["draft_flagged"][lang]) from None
         except draft_mod.DraftFailed:
+            if undo is not None:  # the model failed (down, invalid JSON): the draft costs nothing, as a chat turn
+                await asyncio.to_thread(undo)
             raise fail(502, "draft_failed", DRAFT_MESSAGES["draft_failed"][lang]) from None
         return JSONResponse(got, headers=headers or None)
 
