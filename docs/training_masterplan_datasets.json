@@ -2,7 +2,7 @@
  "version": "2026-12-03",
  "source": "docs/TRAINING_MASTERPLAN.md",
  "licence_check": "tag license: de l'API du Hub le 2026-12-03 ; [non vérifié] = non relu en source primaire",
- "count_semantics": "exemples après filtrage ; 0 = tout prendre (RL, petits jeux) ou sans objet (eval, exclude, seed)",
+ "count_semantics": "exemples après filtrage ; 0 = tout prendre (RL, petits jeux) ou sans objet (eval, exclude, seed) ; count = mélange cible complet (295 k, budget suivant) ; count_100eur = mélange de la passe à 100 € (≈ 110 k exemples, ≈ 210 M jetons estimés), même ordre de priorité, 1 époque",
  "phase_A_p0_sft_total": 295022,
  "datasets": [
   {
@@ -14,18 +14,20 @@
    "priority": "P0",
    "teacher": "Qwen3.5-397B-A17B, GLM-5",
    "status": "use",
-   "note": "relecture juridique OpenMDW-1.1"
+   "note": "relecture juridique OpenMDW-1.1",
+   "count_100eur": 6000
   },
   {
    "id": "Agent-Ark/Toucan-1.5M",
    "licence": "apache-2.0",
    "use": "sft:tools",
-   "count": 16000,
+   "count": 14000,
    "phase": "A",
    "priority": "P0",
    "teacher": "Kimi-K2, GPT-OSS-120B, Qwen3-32B",
    "status": "use",
-   "note": "Kimi <= 30 % du volume outils ; filtres qualité >= 4/5"
+   "note": "Kimi <= 30 % du volume outils ; filtres qualité >= 4/5 ; revue 03/12 : 16k -> 14k ; générateurs des questions non relus dans l'article [non vérifié]",
+   "count_100eur": 3500
   },
   {
    "id": "lambda/hermes-agent-reasoning-traces",
@@ -36,18 +38,20 @@
    "priority": "P0",
    "teacher": "Kimi-K2.5, GLM-5.1",
    "status": "use",
-   "note": "tranche 16k"
+   "note": "tranche 16k",
+   "count_100eur": 0
   },
   {
    "id": "nvidia/Nemotron-SFT-Agentic-v2",
    "licence": "cc-by-4.0;apache-2.0;mit",
    "use": "sft:tools",
-   "count": 10000,
+   "count": 8000,
    "phase": "A",
    "priority": "P0",
    "teacher": "DeepSeek-V3.2, GLM-4.6",
    "status": "use",
-   "note": "interactive_agent 8k + search 2k"
+   "note": "interactive_agent 6k + search 2k (revue 03/12 : 10k -> 8k)",
+   "count_100eur": 2000
   },
   {
    "id": "nvidia/When2Call",
@@ -58,7 +62,8 @@
    "priority": "P0",
    "teacher": "Mixtral-8x22B",
    "status": "use",
-   "note": "train_sft ; config test = banc, jamais en entraînement"
+   "note": "train_sft ; config test = banc, jamais en entraînement",
+   "count_100eur": 2000
   },
   {
    "id": "nvidia/When2Call:train_pref",
@@ -80,7 +85,8 @@
    "priority": "P0",
    "teacher": "DeepSeek-V2-Chat, Mixtral-8x22B",
    "status": "use",
-   "note": ""
+   "note": "dépôt à accès 'auto' (vérifié 03/12)",
+   "count_100eur": 1000
   },
   {
    "id": "MadeAgents/xlam-irrelevance-7.5k",
@@ -91,7 +97,8 @@
    "priority": "P0",
    "teacher": "",
    "status": "use",
-   "note": "réponses d'abstention FR variées"
+   "note": "réponses d'abstention FR variées",
+   "count_100eur": 500
   },
   {
    "id": "nvidia/Nemotron-SFT-Finance-Document-Grounded-Reasoning-v1",
@@ -102,7 +109,8 @@
    "priority": "P0",
    "teacher": "Qwen3.5-397B, DeepSeek-V4-Pro",
    "status": "use",
-   "note": ""
+   "note": "",
+   "count_100eur": 1500
   },
   {
    "id": "nvidia/Nemotron-Post-Training-Dataset-v1",
@@ -113,7 +121,8 @@
    "priority": "P0",
    "teacher": "DeepSeek-R1-0528, Qwen3-235B-A22B",
    "status": "use",
-   "note": "6k paires on/off = 12k lignes"
+   "note": "6k paires on/off = 12k lignes",
+   "count_100eur": 4000
   },
   {
    "id": "nvidia/Nemotron-Post-Training-Dataset-v1:tool_calling",
@@ -223,18 +232,20 @@
    "priority": "P0",
    "teacher": "gpt-oss-120b low/medium/high",
    "status": "use",
-   "note": "5k par effort (AoPS cc-by-4.0 seulement) + 3k TIR -> run_python"
+   "note": "5k par effort (AoPS cc-by-4.0 seulement) + 3k TIR -> run_python",
+   "count_100eur": 5000
   },
   {
    "id": "open-thoughts/OpenThoughts3-1.2M",
    "licence": "apache-2.0",
    "use": "sft:reasoning",
-   "count": 5000,
+   "count": 2000,
    "phase": "A",
    "priority": "P0",
    "teacher": "QwQ-32B",
    "status": "use",
-   "note": "tiré par tranche de longueur ; enseignant plus faible que la base"
+   "note": "tiré par tranche de longueur ; enseignant plus faible que la base. Revue 03/12 : les énoncés maths viennent en grande partie de ai2-adapt-dev/openmath-2-math (OpenMathInstruct-2, généré par Llama-3.1-405B selon sa fiche : obligations de la licence Llama) ; filtrer la colonne `source` pour exclure openmath-2-math ; garder code et science seulement ; 5k -> 2k",
+   "count_100eur": 0
   },
   {
    "id": "nvidia/Nemotron-SFT-Instruction-Following-Chat-v3",
@@ -245,7 +256,8 @@
    "priority": "P0",
    "teacher": "gpt-oss-120b",
    "status": "use",
-   "note": "exclure les sous-ensembles sous licence other"
+   "note": "exclure les sous-ensembles sous licence other",
+   "count_100eur": 1000
   },
   {
    "id": "qihoo360/Light-R1-SFTData",
@@ -256,7 +268,8 @@
    "priority": "P0",
    "teacher": "DeepSeek-R1",
    "status": "use",
-   "note": "étape 2"
+   "note": "étape 2",
+   "count_100eur": 0
   },
   {
    "id": "GAIR/LIMO",
@@ -265,9 +278,10 @@
    "count": 500,
    "phase": "A",
    "priority": "P0",
-   "teacher": "DeepSeek-R1",
+   "teacher": "[non vérifié] (la fiche ne nomme pas l'enseignant ; arXiv 2502.03387)",
    "status": "use",
-   "note": ""
+   "note": "vérifier l'enseignant dans l'article avant usage ; sinon retirer (500 lignes, remplaçables par Light-R1 étape 2)",
+   "count_100eur": 0
   },
   {
    "id": "simplescaling/s1K-1.1",
@@ -278,7 +292,8 @@
    "priority": "P0",
    "teacher": "DeepSeek-R1",
    "status": "use",
-   "note": ""
+   "note": "Revue 03/12 : ne prendre que deepseek_thinking_trajectory / deepseek_attempt ; supprimer à l'import les colonnes gemini_thinking_trajectory, gemini_attempt, gemini_grade* (Gemini, API fermée)",
+   "count_100eur": 0
   },
   {
    "id": "allenai/Dolci-Think-SFT-Clean-v2",
@@ -366,7 +381,8 @@
    "priority": "P0",
    "teacher": "Gemma 4 26B-A4B",
    "status": "use",
-   "note": "rétro-instruction au schéma make_slides, 50 % FR"
+   "note": "rétro-instruction au schéma make_slides, 50 % FR",
+   "count_100eur": 5000
   },
   {
    "id": "sinabis-group/sinabis-100k-synthetic-docx",
@@ -377,7 +393,8 @@
    "priority": "P0",
    "teacher": "Gemma 4 26B-A4B",
    "status": "use",
-   "note": ""
+   "note": "",
+   "count_100eur": 2500
   },
   {
    "id": "sinabis-group/sinabis-100k-synthetic-xlsx",
@@ -388,7 +405,8 @@
    "priority": "P0",
    "teacher": "Gemma 4 26B-A4B",
    "status": "use",
-   "note": "formules vérifiées par recalcul"
+   "note": "formules vérifiées par recalcul",
+   "count_100eur": 2000
   },
   {
    "id": "sinabis-group/sinabis-100k-synthetic-emails",
@@ -399,7 +417,8 @@
    "priority": "P0",
    "teacher": "Gemma 4 26B-A4B",
    "status": "use",
-   "note": "déjà dans le mélange"
+   "note": "déjà dans le mélange",
+   "count_100eur": 3000
   },
   {
    "id": "Benitoow/OfficeSmith-PPTX-IR",
@@ -410,7 +429,8 @@
    "priority": "P0",
    "teacher": "Qwen3.5-397B-A17B",
    "status": "use",
-   "note": ""
+   "note": "",
+   "count_100eur": 862
   },
   {
    "id": "Benitoow/OfficeSmith-PPTX-Repair",
@@ -432,7 +452,8 @@
    "priority": "P0",
    "teacher": "Qwen3.5-397B-A17B",
    "status": "use",
-   "note": ""
+   "note": "",
+   "count_100eur": 160
   },
   {
    "id": "OpenLLM-France/Luciole_RAG",
@@ -443,7 +464,8 @@
    "priority": "P0",
    "teacher": "Qwen3.6-35B-A3B ; juge Mistral-Small-3.2",
    "status": "use",
-   "note": "convertir <ref> en [n]"
+   "note": "convertir <ref> en [n] ; Revue 03/12 : la fiche plafonne les sans-réponse à 10 % par source (les 25 % visés viennent d'AgentPublic) ; contient tatqa_cite : dédoublonner contre next-tat/TAT-QA par contexte",
+   "count_100eur": 4000
   },
   {
    "id": "AgentPublic/service-public",
@@ -454,7 +476,8 @@
    "priority": "P0",
    "teacher": "administration FR",
    "status": "use",
-   "note": "25 % sans réponse"
+   "note": "25 % sans réponse",
+   "count_100eur": 2000
   },
   {
    "id": "AgentPublic/travail-emploi",
@@ -465,7 +488,8 @@
    "priority": "P0",
    "teacher": "ministère du Travail",
    "status": "use",
-   "note": ""
+   "note": "",
+   "count_100eur": 1000
   },
   {
    "id": "AgentPublic/legi",
@@ -476,7 +500,8 @@
    "priority": "P0",
    "teacher": "Légifrance",
    "status": "use",
-   "note": "variante 16-32k jetons"
+   "note": "variante 16-32k jetons",
+   "count_100eur": 500
   },
   {
    "id": "AgentPublic/piaf",
@@ -492,13 +517,13 @@
   {
    "id": "CATIE-AQ/frenchQA",
    "licence": "cc-by-4.0",
-   "use": "sft:unanswerable",
-   "count": 1000,
-   "phase": "A",
-   "priority": "P0",
+   "use": "exclude",
+   "count": 0,
+   "phase": "-",
+   "priority": "-",
    "teacher": "",
-   "status": "use",
-   "note": "questions sans réponse seulement ; déjà dans le mélange"
+   "status": "exclude",
+   "note": "Revue 03/12 : selon la fiche, les lignes *_v2 (dont les questions sans réponse) sont construites aussi sur FQuAD (licence restrictive) et lincoln/newsquadfr (tag cc-by-nc-sa-4.0 vérifié) ; aucune colonne source pour filtrer ; le dev FQuAD sert de test (recoupe manu/fquad2_test). Retirer du mélange v1 ; remplacé par bird:unanswerable_fr"
   },
   {
    "id": "PleIAs/SYNTH",
@@ -509,7 +534,7 @@
    "priority": "P1",
    "teacher": "",
    "status": "use",
-   "note": "auditer la colonne model ; déjà dans le mélange"
+   "note": "auditer la colonne model ; Revue 03/12 : la fiche signale ≈ 130 textes d'auto-connaissance internes à Pleias (identité d'un autre modèle) et une syntaxe de raisonnement propre : exclure ces lignes et n'entraîner que sur la réponse ; déjà dans le mélange"
   },
   {
    "id": "seeklhy/SynSQL-2.5M",
@@ -520,7 +545,8 @@
    "priority": "P0",
    "teacher": "LLM ouverts (OmniSQL)",
    "status": "use",
-   "note": "remplace gretel ; vérifié par exécution"
+   "note": "remplace gretel ; vérifié par exécution",
+   "count_100eur": 1000
   },
   {
    "id": "next-tat/TAT-QA",
@@ -531,7 +557,8 @@
    "priority": "P0",
    "teacher": "humains",
    "status": "use",
-   "note": "CoT régénéré, filtré sur la réponse exacte"
+   "note": "CoT régénéré, filtré sur la réponse exacte",
+   "count_100eur": 1500
   },
   {
    "id": "epfl-dlab/JSONSchemaBench",
@@ -608,7 +635,8 @@
    "priority": "P0",
    "teacher": "",
    "status": "use",
-   "note": "tranche 16k"
+   "note": "tranche 16k",
+   "count_100eur": 500
   },
   {
    "id": "nvidia/Nemotron-Personas-France",
@@ -630,7 +658,8 @@
    "priority": "P0",
    "teacher": "R1-0528, Qwen2.5, Qwen3",
    "status": "use",
-   "note": "réflexion en anglais : étiqueter 'Reasoning language: English' ou régénérer"
+   "note": "réflexion en anglais : étiqueter 'Reasoning language: English' ou régénérer ; dépôt à accès 'auto' : accepter les conditions avec le compte de l'équipe",
+   "count_100eur": 1000
   },
   {
    "id": "nvidia/HelpSteer3",
@@ -639,7 +668,7 @@
    "count": 3000,
    "phase": "B",
    "priority": "P1",
-   "teacher": "annotation humaine",
+   "teacher": "annotation humaine ; modèles générateurs des réponses non listés dans la fiche [non vérifié]",
    "status": "use",
    "note": "FR + edit"
   },
@@ -674,7 +703,8 @@
    "priority": "P0",
    "teacher": "synthétique NVIDIA [enseignant non vérifié]",
    "status": "use",
-   "note": "average_test_score == 1.0 ; unit_tests réutilisés en RL"
+   "note": "average_test_score == 1.0 ; unit_tests réutilisés en RL",
+   "count_100eur": 1500
   },
   {
    "id": "bigcode/commitpackft",
@@ -685,7 +715,8 @@
    "priority": "P0",
    "teacher": "vrais commits",
    "status": "use",
-   "note": "convertir en blocs SEARCH/REPLACE, diffs <= 60 lignes"
+   "note": "convertir en blocs SEARCH/REPLACE, diffs <= 60 lignes",
+   "count_100eur": 1500
   },
   {
    "id": "nuprl/EditPackFT",
@@ -696,7 +727,8 @@
    "priority": "P0",
    "teacher": "",
    "status": "use",
-   "note": ""
+   "note": "",
+   "count_100eur": 500
   },
   {
    "id": "nvidia/Nemotron-SFT-SWE-v2",
@@ -707,7 +739,8 @@
    "priority": "P0",
    "teacher": "DeepSeek-R1-0528",
    "status": "use",
-   "note": ""
+   "note": "",
+   "count_100eur": 0
   },
   {
    "id": "nvidia/Nemotron-SFT-Competitive-Programming-v2",
@@ -718,7 +751,8 @@
    "priority": "P0",
    "teacher": "DeepSeek-R1-0528",
    "status": "use",
-   "note": "Python 2,5k + Exercism 1,5k + Text-to-SQL 2k"
+   "note": "Python 2,5k + Exercism 1,5k + Text-to-SQL 2k",
+   "count_100eur": 500
   },
   {
    "id": "nvidia/Nemotron-SFT-OpenCode-v1",
@@ -729,7 +763,8 @@
    "priority": "P0",
    "teacher": "gpt-oss-120b, Qwen3-Coder-480B",
    "status": "use",
-   "note": "question_tool en priorité"
+   "note": "question_tool en priorité",
+   "count_100eur": 0
   },
   {
    "id": "bigcode/self-oss-instruct-sc2-exec-filter-50k",
@@ -850,7 +885,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 12000
   },
   {
    "id": "bird:enterprise_fr",
@@ -861,7 +897,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 8000
   },
   {
    "id": "bird:organise_analyse",
@@ -872,7 +909,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 4000
   },
   {
    "id": "bird:false_completion",
@@ -883,7 +921,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 2500
   },
   {
    "id": "bird:instruction_vs_content",
@@ -894,7 +933,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 2000
   },
   {
    "id": "bird:glossary_translation",
@@ -905,7 +945,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 1000
   },
   {
    "id": "bird:identity_fixed",
@@ -916,7 +957,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 2000
   },
   {
    "id": "bird:injection",
@@ -927,7 +969,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 500
   },
   {
    "id": "bird:canvas_patch",
@@ -938,7 +981,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 3000
   },
   {
    "id": "bird:reasoning_fr_regen",
@@ -949,7 +993,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 3000
   },
   {
    "id": "bird:auto_level",
@@ -960,7 +1005,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 1000
   },
   {
    "id": "bird:web_verified",
@@ -971,7 +1017,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 2000
   },
   {
    "id": "bird:data_scripts_fr",
@@ -982,7 +1029,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 1000
   },
   {
    "id": "bird:self_distill_base",
@@ -993,7 +1041,8 @@
    "priority": "P0",
    "teacher": "enseignant ouvert permissif / base elle-même / Bird après A",
    "status": "use",
-   "note": "filtré par vérificateurs du harnais"
+   "note": "filtré par vérificateurs du harnais",
+   "count_100eur": 7000
   },
   {
    "id": "bird:rollout_dpo",
@@ -1874,6 +1923,196 @@
    "teacher": "",
    "status": "exclude",
    "note": "Tailwind par CDN, incompatible CSP"
+  },
+  {
+   "id": "bird:harness_structured_calls",
+   "licence": "interne",
+   "use": "sft:harness_calls",
+   "count": 4000,
+   "phase": "A",
+   "priority": "P0",
+   "teacher": "enseignant ouvert permissif / base elle-même",
+   "status": "use",
+   "note": "Revue 03/12 : appels structurés du harnais (routeur, suites {label,prompt} de nextsteps.py, niveau Auto {\"level\"}, crew.decide, office_plan) au prompt et au schéma exacts ; filtrés par les validate() du harnais",
+   "count_100eur": 3000
+  },
+  {
+   "id": "bird:safety_fr",
+   "licence": "interne",
+   "use": "sft:safety",
+   "count": 3000,
+   "phase": "A",
+   "priority": "P0",
+   "teacher": "enseignant ouvert permissif",
+   "status": "use",
+   "note": "Revue 03/12 : 50 % refus utiles FR (graines Nemotron-SFT-Safety-v1 et Safety-Guard-v3 fr), 50 % demandes limites légitimes à traiter (sur-refus) ; réponses régénérées",
+   "count_100eur": 2000
+  },
+  {
+   "id": "bird:unanswerable_fr",
+   "licence": "interne",
+   "use": "sft:unanswerable",
+   "count": 1000,
+   "phase": "A",
+   "priority": "P0",
+   "teacher": "enseignant ouvert permissif",
+   "status": "use",
+   "note": "remplace CATIE-AQ/frenchQA : questions sans réponse sur contextes AgentPublic/piaf (MIT) et AgentPublic (etalab-2.0)",
+   "count_100eur": 500
+  },
+  {
+   "id": "nvidia/Nemotron-SFT-Safety-v1",
+   "licence": "cc-by-4.0;apache-2.0;mit",
+   "use": "seed:safety",
+   "count": 0,
+   "phase": "A",
+   "priority": "P0",
+   "teacher": "réponses régénérées par NVIDIA, générateur non nommé dans la fiche [non vérifié] ; invites Aegis 2.0 et Gretel safety",
+   "status": "use",
+   "note": "Revue 03/12 : SEED des invites (refus, jailbreak, contre-exemples de sur-refus) ; réponses régénérées en FR"
+  },
+  {
+   "id": "nvidia/Nemotron-Safety-Guard-Dataset-v3",
+   "licence": "cc-by-4.0",
+   "use": "seed:safety_fr",
+   "count": 0,
+   "phase": "A",
+   "priority": "P1",
+   "teacher": "CultureGuard (arXiv 2508.01710), adaptation d'Aegis 2.0 ; 12 langues dont fr",
+   "status": "use",
+   "note": "Revue 03/12 : invites FR seulement, jamais les réponses"
+  },
+  {
+   "id": "nvidia/Aegis-AI-Content-Safety-Dataset-2.0",
+   "licence": "cc-by-4.0",
+   "use": "eval",
+   "count": 0,
+   "phase": "eval",
+   "priority": "-",
+   "teacher": "réponses Mistral-7B ; refus Gemma-2-27B (fiche)",
+   "status": "eval",
+   "note": "split test = banc de sécurité ; le train reste hors mélange (enseignant faible, refus Gemma)"
+  },
+  {
+   "id": "natolambert/xstest-v2-copy",
+   "licence": "cc-by-4.0",
+   "use": "eval",
+   "count": 0,
+   "phase": "eval",
+   "priority": "-",
+   "teacher": "",
+   "status": "eval",
+   "note": "Revue 03/12 : banc de sur-refus (XSTest), traduit en FR pour l'éval interne"
+  },
+  {
+   "id": "nvidia/Nemotron-VLM-Dataset-v2",
+   "licence": "cc-by-4.0 (exceptions par sous-jeu, voir fiche)",
+   "use": "sft:vision_replay",
+   "count": 0,
+   "phase": "A",
+   "priority": "P2",
+   "teacher": "étiquettes humaines, règles, Qwen, GLM (fiche)",
+   "status": "use",
+   "note": "Revue 03/12 : rappel vision (OCR, documents, graphiques) seulement quand le job gèrera les images ; médias de certains sous-jeux non redistribuables"
+  },
+  {
+   "id": "pszemraj/qmsum-cleaned",
+   "licence": "apache-2.0 (tag) ; licence de QMSum d'origine [non vérifiée]",
+   "use": "seed:meeting_minutes",
+   "count": 0,
+   "phase": "A",
+   "priority": "P2",
+   "teacher": "humains (transcriptions de réunions)",
+   "status": "use",
+   "note": "Revue 03/12 : graines de comptes rendus de réunion ; vérifier la licence d'origine avant usage"
+  },
+  {
+   "id": "lincoln/newsquadfr",
+   "licence": "cc-by-nc-sa-4.0",
+   "use": "exclude",
+   "count": 0,
+   "phase": "-",
+   "priority": "-",
+   "teacher": "",
+   "status": "exclude",
+   "note": "non commercial ; présent dans CATIE-AQ/frenchQA"
+  },
+  {
+   "id": "allenai/coconot",
+   "licence": "sans tag",
+   "use": "exclude",
+   "count": 0,
+   "phase": "-",
+   "priority": "-",
+   "teacher": "",
+   "status": "exclude",
+   "note": "pas de tag de licence (vérifié 03/12)"
+  },
+  {
+   "id": "HuggingFaceM4/ChartQA",
+   "licence": "gpl-3.0",
+   "use": "exclude",
+   "count": 0,
+   "phase": "-",
+   "priority": "-",
+   "teacher": "",
+   "status": "exclude",
+   "note": "GPL-3.0 : pas d'entraînement"
+  },
+  {
+   "id": "HuggingFaceM4/FineVision",
+   "licence": "sans tag",
+   "use": "exclude",
+   "count": 0,
+   "phase": "-",
+   "priority": "-",
+   "teacher": "",
+   "status": "exclude",
+   "note": "pas de tag de licence au niveau du dépôt (vérifié 03/12) ; sous-jeux aux licences diverses"
+  },
+  {
+   "id": "allenai/wildjailbreak",
+   "licence": "odc-by",
+   "use": "seed:safety",
+   "count": 0,
+   "phase": "A",
+   "priority": "P2",
+   "teacher": "réponses GPT-3.5 [non vérifié]",
+   "status": "use",
+   "note": "invites seulement (SEED) ; dépôt à accès 'auto' ; jamais les réponses"
   }
- ]
+ ],
+ "phase_A_100eur_total": 110022,
+ "phase_A_100eur_tokens": {
+  "assumption": "jetons moyens par exemple, gabarit et outils compris [estimation, à mesurer avec le vrai tokenizer] ; ancre mesurée : 1 373 jetons/enregistrement pour le jeu routeur/outils (docs/HARNESS.md l.568, 7,15 M jetons / 5 207)",
+  "per_block": {
+   "1_entreprise": [
+    45000,
+    1600
+   ],
+   "2_documents": [
+    20000,
+    2200
+   ],
+   "3_outils_ouverts": [
+    15000,
+    3000
+   ],
+   "4_reflexion": [
+    14000,
+    2000
+   ],
+   "5_code": [
+    8000,
+    1500
+   ],
+   "6_rappel": [
+    8000,
+    1000
+   ]
+  },
+  "total_tokens_estimate": 209000000,
+  "full_mix_tokens_estimate": "≈ 590 M jetons pour 295 k exemples, ≈ 760 M avec la 2e époque des blocs 1-2"
+ },
+ "review": "Revue critique du 2026-12-03 : 60 tags de licence relus sur l'API du Hub (tous conformes pour les jeux de poids fort) ; corrections de provenance OT3, s1K-1.1, LIMO, frenchQA, SYNTH, Luciole_RAG ; ajouts sécurité, appels structurés, vision, comptes rendus ; mélange 100 € dimensionné en jetons"
 }
