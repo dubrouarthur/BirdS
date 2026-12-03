@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -231,6 +232,42 @@ def test_export_streams_and_its_conversations_section_has_the_backup_format():
         for _ in range(2):
             c.get("/api/workspace/export")
         assert c.get("/api/workspace/export").status_code == 429  # 3 an hour
+
+
+def test_export_never_downloads_broken_json_when_the_store_fails():
+    """Audit 4: a store timeout mid-stream gave a 200 with truncated JSON, saved silently as the GDPR export."""
+    app, cfg, _ = make()
+    with TestClient(app, raise_server_exceptions=False) as c:
+        c.post("/api/workspace/consent", json={"sync": True})
+        for i in range(3):
+            put(c, f"c{i}", title=f"T{i}")
+        real = cfg.store.call
+        calls = []
+
+        def down(op, uid, args):
+            if op == "export_page":
+                raise RuntimeError("store timeout")
+            return real(op, uid, args)
+
+        cfg.store.call = down
+        r = c.get("/api/workspace/export")  # unreachable from the start: a clean error, no file
+        assert r.status_code == 502 and r.json()["detail"]["code"] == "store_unreachable"
+
+        def mid(op, uid, args):  # the first page comes, the second one never does
+            if op == "export_page":
+                calls.append(1)
+                if len(calls) > 1:
+                    raise RuntimeError("store timeout")
+                return real(op, uid, {**args, "limit": 2})
+            return real(op, uid, args)
+
+        cfg.store.call = mid
+        r = c.get("/api/workspace/export")
+        data = json.loads(r.text)  # always valid JSON
+        assert r.status_code == 200 and data["incomplete"] is True and data["error"] == "store_unreachable"
+        assert sorted(data["conversations"]["conversations"]) == ["c0", "c1"]
+    js = (Path(__file__).parent.parent / "birds/web/static/workspace.js").read_text()
+    assert '"incomplete":true' in js and 't("ws.export.partial")' in js
 
 
 def test_reads_are_rate_limited():

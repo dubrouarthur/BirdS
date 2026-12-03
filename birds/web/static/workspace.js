@@ -909,10 +909,16 @@ async function exportAll() {
   }
   if (!r?.ok) return toast(t("ws.err"), "error");
   const blob = await r.blob();
+  // the store went away mid-stream: the file is valid JSON, flagged « incomplete » (never a broken file kept silently)
+  let partial = false;
+  try {
+    partial = (await blob.slice(-400).text()).includes('"incomplete":true');
+  } catch {}
   const a = h("a", { href: URL.createObjectURL(blob), download: `bird-export-${new Date().toISOString().slice(0, 10)}.json` });
   document.body.append(a);
   a.click();
   setTimeout(() => (URL.revokeObjectURL(a.href), a.remove()), 1000);
+  if (partial) return toast(t("ws.export.partial"), "error");
   announce(t("ws.export.done"));
 }
 

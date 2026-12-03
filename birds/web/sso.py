@@ -31,6 +31,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from fastapi import Request
 from fastapi.responses import RedirectResponse
 
+from . import quota as quota_mod
 from . import tokens
 from .accounts import AuthError, Window
 
@@ -190,7 +191,7 @@ def register(app, sso: SSO, *, client_ip, api_error) -> None:
         next_path = p["nx"] if p is not None else "/"
         provider = p["p"] if p is not None else None
         q = request.query_params
-        if not sso.windows["callback"].allow(client_ip(request)):
+        if not sso.windows["callback"].allow(quota_mod.network(client_ip(request))):  # a /64 is one network
             log("callback", "busy", provider)
             return back(request, next_path, "busy")
         if q.get("error") or q.get("error_code"):
@@ -226,7 +227,7 @@ def register(app, sso: SSO, *, client_ip, api_error) -> None:
         if provider not in sso.providers:
             raise api_error(404, "sso_off", "this sign-in provider is not enabled on this deployment")
         next_path = safe_next(request.query_params.get("next"))
-        if not sso.windows["start"].allow(client_ip(request)):
+        if not sso.windows["start"].allow(quota_mod.network(client_ip(request))):
             return back(request, next_path, "busy")
         state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
         host = request.headers.get("host") or request.url.netloc

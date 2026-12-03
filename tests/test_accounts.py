@@ -375,3 +375,21 @@ def test_current_user_and_require_user_for_other_modules():
     app.add_api_route("/api/__test/mine", mine)
     with TestClient(app) as c:
         assert c.get("/api/__test/mine").status_code == 401
+
+
+def test_a_flood_of_keys_never_resets_a_full_window():
+    """Audit 4: Window cleared every key past 5,000; one /64 of throwaway addresses (or emails) then reopened the
+    8 tries that guard one address's 6-digit code. Eviction as server.RateLimiter: a full key stays full."""
+    from birds.web import quota as Q
+
+    clock = [0.0]
+    w = A.Window(8, 600, max_keys=5000, clock=lambda: clock[0])
+    for _ in range(9):
+        w.allow("code|victim")
+    assert w.full("code|victim")
+    for i in range(5001):
+        clock[0] += 0.01
+        w.allow(Q.network(f"2001:db8::{i:x}"))  # one /64: a single key
+        w.allow(f"code|throwaway{i}")
+    assert w.allow("code|victim") is False and len(w._hits) <= 5000
+    assert Q.network("2001:db8::1") == Q.network("2001:db8::ffff")  # two addresses of one /64 share a window

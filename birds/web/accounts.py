@@ -257,8 +257,8 @@ class Window:
     def allow(self, key: str) -> bool:
         now = self.clock()
         with self._lock:
-            if len(self._hits) > self.max_keys:
-                self._hits.clear()
+            if key not in self._hits and len(self._hits) >= self.max_keys:
+                self._evict(now)
             hits = self._hits.setdefault(key, deque())
             while hits and now - hits[0] > self.seconds:
                 hits.popleft()
@@ -266,6 +266,18 @@ class Window:
                 return False
             hits.append(now)
             return True
+
+    def _evict(self, now: float) -> None:
+        """Room for a new key, as server.RateLimiter: the windows already over first, then the keys with the fewest
+        events, seen longest ago (a key at its limit stays refused). Never a reset of everyone's window: 5,001
+        throwaway keys used to clear the 8 tries that guard one address's 6-digit code (audit 4)."""
+        for k in [k for k, w in self._hits.items() if not w or now - w[-1] > self.seconds]:
+            del self._hits[k]
+        if len(self._hits) >= self.max_keys:
+            keep = self.max_keys * 9 // 10
+            by_age = sorted(self._hits, key=lambda k: (len(self._hits[k]), self._hits[k][-1]))
+            for k in by_age[: len(by_age) - keep]:
+                del self._hits[k]
 
     def full(self, key: str) -> bool:
         """Whether ``allow(key)`` would refuse now, without counting an event."""
@@ -622,7 +634,7 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
     @app.post("/api/auth/start")
     def auth_start(body: StartBody, request: Request) -> dict:
         guard(request)
-        if not w["start_ip"].allow(client_ip(request)):
+        if not w["start_ip"].allow(quota_mod.network(client_ip(request))):  # an IPv6 /64 is one network
             raise refuse(429, "busy", {"Retry-After": "60"})
         email = clean_email(body.email)
         if email is None:
@@ -643,7 +655,7 @@ def register(app, acc: Accounts, *, same_origin, client_ip, api_error, usage_of)
     def auth_verify(body: VerifyBody, request: Request) -> dict:
         guard(request)
         email, code = clean_email(body.email), clean_code(body.code)
-        if not w["verify_ip"].allow(client_ip(request)) or (
+        if not w["verify_ip"].allow(quota_mod.network(client_ip(request))) or (
             email and not w["verify_mail"].allow(_digest("code|" + email))
         ):
             raise refuse(429, "busy", {"Retry-After": "60"})

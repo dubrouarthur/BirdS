@@ -86,6 +86,7 @@ export const WORKSPACE_STRINGS = {
     "ws.cancel": "Annuler",
     "ws.export": "Exporter toutes mes données (JSON)",
     "ws.export.done": "Export prêt : le fichier est enregistré.",
+    "ws.export.partial": "Export incomplet : le service n'a pas répondu jusqu'au bout. Réessayez dans un instant.",
     "ws.wipe": "Effacer mes conversations synchronisées",
     "ws.wipe.ask":
       "Les copies sur nos serveurs sont effacées et la synchronisation s'arrête. Les conversations déjà sur cet appareil y restent.",
@@ -237,6 +238,7 @@ export const WORKSPACE_STRINGS = {
     "ws.cancel": "Cancel",
     "ws.export": "Export all my data (JSON)",
     "ws.export.done": "Export ready: the file is saved.",
+    "ws.export.partial": "Incomplete export: the service stopped answering midway. Try again in a moment.",
     "ws.wipe": "Erase my synced conversations",
     "ws.wipe.ask":
       "The copies on our servers are erased and sync stops. The conversations already on this device stay here.",

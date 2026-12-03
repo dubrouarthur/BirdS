@@ -514,6 +514,8 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         member = gate(request, "export", "any")
         st = await call("state", member.id, {})
         uid = member.id
+        # the first page before the 200: a store that cannot be reached is a clean 502, never a broken file
+        first_page = await call("export_page", uid, {"after": "", "limit": 50})
 
         def pages():
             yield '{"format":"bird.account-export","version":1,"exported":' + json.dumps(
@@ -529,10 +531,10 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             except Exception:  # noqa: BLE001
                 prefs = None
             yield ',"prefs":' + json.dumps(prefs, ensure_ascii=False)
-            index, after, consents, first = [], "", [], True
+            index, after, consents, first, incomplete = [], "", [], True, False
             yield ',"conversations":{"format":"bird.conversations","version":1,"conversations":{'
+            page = first_page
             while True:
-                page = cfg.store.call("export_page", uid, {"after": after, "limit": 50})
                 consents = page.get("consents") or consents
                 for row in page.get("items") or []:
                     try:
@@ -550,6 +552,11 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
                 after = page.get("next")
                 if not after:
                     break
+                try:
+                    page = cfg.store.call("export_page", uid, {"after": after, "limit": 50})
+                except Exception:  # noqa: BLE001 - the store went away mid-stream: the file stays valid JSON, flagged
+                    incomplete = True
+                    break
             yield '},"index":' + json.dumps(index, ensure_ascii=False) + "}"
             memory = []
             try:
@@ -558,6 +565,8 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             except Exception:  # noqa: BLE001
                 memory = []
             yield ',"memory":' + json.dumps([m for m in memory if m], ensure_ascii=False)
+            if incomplete:  # the page says « Export incomplet, réessayez » (workspace.js exportAll)
+                yield ',"incomplete":true,"error":"store_unreachable"'
             yield ',"consents":' + json.dumps(consents, ensure_ascii=False, default=str) + "}"
 
         name = f"bird-export-{dt.date.today().isoformat()}.json"

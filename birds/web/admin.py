@@ -107,11 +107,11 @@ class Admin:
 
     def guess_blocked(self, ip: str, now: float) -> bool:
         """/api/health/full takes the same code in a header: without this it was an unlimited oracle for it."""
-        return self.too_many_fails(now) or self.wrong_by_ip.full(ip)
+        return self.too_many_fails(now) or self.wrong_by_ip.full(quota_mod.network(ip))
 
     def guessed_wrong(self, ip: str, now: float) -> None:
         self.note_fail(now)
-        self.wrong_by_ip.allow(ip)
+        self.wrong_by_ip.allow(quota_mod.network(ip))  # an IPv6 /64 is one network
 
     def too_many_fails(self, now: float) -> bool:
         while self.fails and now - self.fails[0] > 3600:
@@ -331,7 +331,7 @@ def register(app, s, accounts, *, same_origin, client_ip, api_error, quota_tz: s
         else:
             if not adm.by_code:
                 raise api_error(403, "no_code", "the admin code is not set on this deployment")
-            if adm.too_many_fails(now) or not adm.windows["ip"].allow(client_ip(request)):
+            if adm.too_many_fails(now) or not adm.windows["ip"].allow(quota_mod.network(client_ip(request))):
                 audit("sign_in", "code", False, limited=True)
                 raise api_error(429, "busy", "too many tries, wait a quarter of an hour",
                                 headers={"Retry-After": "900"})  # fmt: skip

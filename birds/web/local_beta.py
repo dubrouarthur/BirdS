@@ -29,6 +29,7 @@ from fastapi import Request
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
+from . import quota as quota_mod
 from . import tokens
 from .accounts import AuthError, User, Window, current_user, require_user
 
@@ -254,7 +255,7 @@ def register(app, beta: LocalBeta, *, same_origin, client_ip, api_error, script_
     @app.post("/api/local/beta/ticket")
     def beta_ticket(request: Request) -> dict:
         same_origin(request)
-        if not beta.windows["ticket"].allow(client_ip(request)):
+        if not beta.windows["ticket"].allow(quota_mod.network(client_ip(request))):
             raise api_error(429, "rate_limited", "too many requests, wait a minute")
         if not beta.closed:
             return {"ticket": None, "expires_in": None}
@@ -266,7 +267,7 @@ def register(app, beta: LocalBeta, *, same_origin, client_ip, api_error, script_
     @app.post("/api/local/beta/redeem")
     def beta_redeem(body: RedeemBody, request: Request) -> dict:
         # called by bird_local.py --redeem at the end of an install (no browser, no cookie): the ticket is the proof
-        if not beta.windows["redeem"].allow(client_ip(request)):
+        if not beta.windows["redeem"].allow(quota_mod.network(client_ip(request))):
             raise api_error(429, "rate_limited", "too many requests, wait a minute")
         if not beta.closed:
             return {"relay_token": None}
@@ -279,7 +280,7 @@ def register(app, beta: LocalBeta, *, same_origin, client_ip, api_error, script_
     @app.post("/api/local/beta/request")
     def beta_request(body: RequestBody, request: Request) -> dict:
         same_origin(request)
-        if not beta.windows["request"].allow(client_ip(request)):
+        if not beta.windows["request"].allow(quota_mod.network(client_ip(request))):
             raise api_error(429, "rate_limited", "too many requests, wait a minute")
         user = require_user(request)
         if beta.db is None:
