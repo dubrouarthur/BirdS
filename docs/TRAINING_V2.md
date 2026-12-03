@@ -198,36 +198,53 @@ PYTHONPATH=.:<tokenizers+zstandard> python scripts/build_final_v2.py --scratch $
 
 | Mesure | Cible | Obtenu |
 |---|---|---|
-| Enregistrements SFT (train) | ≈ 110 000 | 122 031 (141 414 exemples) |
-| Tokens SFT | ≈ 210 M | 194,2 M (60,3 M appris) |
-| Entreprise + documents | majorité (0,59) | 0,612 |
-| Part française | ≥ 0,45 | 0,524 |
-| Avec trace de raisonnement | ≈ 1/3 | 0,332 (0,418 des tokens) |
-| Longs (> 4 096 tokens, ≤ 12 288) | tranche longue | 4 294 (0,035 ; 24,4 M tokens) |
-| Évaluation tenue à l'écart | — | 2 668 enregistrements (4,9 M tokens) |
-| DPO | — | 3 653 paires train (18,6 M tokens), 763 paires dev |
+| Enregistrements SFT (train) | ≈ 110 000 | 110 819 (127 550 exemples) |
+| Tokens SFT | ≈ 210 M | 189,5 M (61,8 M appris) |
+| Entreprise + documents | majorité (0,59) | 0,583 (0,417 en français, 0,374 Bird natif) |
+| Part française | ≥ 0,45 | 0,542 |
+| Avec trace de raisonnement | ≈ 1/3 | 0,363 (0,446 des tokens) |
+| Longs (> 4 096 tokens, ≤ 12 288) | tranche longue | 4 323 (0,039 ; 24,6 M tokens), dont 1 639 longs par leur seul catalogue d'outils |
+| Évaluation tenue à l'écart | — | 2 277 enregistrements (4,0 M tokens), 2 % de chaque famille |
+| Diagnostic gabarits mix_v2 | — | 1 426 enregistrements (`sft/eval_templates.jsonl`, hors sélection d'adaptateur) |
+| DPO | — | 2 719 paires train (13,8 M tokens), 763 paires dev |
 
-Blocs (enregistrements / tokens) : entreprise 51 166 / 77,9 M ; documents 23 542 / 19,4 M ; outils ouverts
-15 800 / 41,7 M ; réflexion 12 712 / 24,5 M ; code 8 893 / 22,7 M ; rappel 9 918 / 8,0 M. Les documents restent
-sous leur cible en tokens (les sources locales sont courtes) ; le code la dépasse (trajectoires d'agent longues).
-Contamination : zéro recouvrement avec les évaluations (index de 82 fichiers, 12 660 chaînes, plus 13-grammes des
-références ouvertes) ; 5 347 enregistrements écartés pour cela, ainsi que toute invite présente dans le dev DPO.
+Blocs (enregistrements / tokens / appris) : entreprise 50 602 / 77,2 M / 15,7 M ; documents 13 968 / 11,5 M / 1,4 M ;
+outils ouverts 15 400 / 45,6 M / 12,6 M ; réflexion 13 027 / 25,8 M / 20,9 M ; code 8 884 / 23,0 M / 7,5 M ; rappel
+8 938 / 6,4 M / 3,7 M.
+
+Revue du 3 décembre (corrigé dans le constructeur, `CODE_VERSION final_v2-7`) :
+
+- **Exclus du § 3.6 appliqués** : frenchQA (licences NC/SA mêlées), glaive_reasoning et smol-smoltalk (licence Llama),
+  hermes-function-calling, RAG-v1, gretel text-to-SQL, Table-GPT, smol-rewrite/summarize, et toute la part
+  `bird-medium-sft` (provenance non écrite) ; remplacés par des sources documentées déjà locales (EuroMultiSynth,
+  Toucan, OpenThoughts3, Nemotron-Math-v2, smoltalk2 FR, oasst2, coedit, SynSQL, Cour de cassation).
+- **Provenance** : chaque source a son dépôt, sa licence, son générateur et son attribution dans `manifest.json`
+  (`provenance`) et dans la section « Sources et licences » du README ; 5 sources dont la fiche ne nomme pas le
+  générateur sont marquées « à vérifier ».
+- **Filtres** : appels avec clés en trop refusés comme au garde du harnais (`filter_year` de toolcall_fr) ; autre
+  identité (« As ChatGPT », politiques d'OpenAI, Open Assistant, date de coupure) ; transfert vers un humain ; réponses
+  d'un mot de FineWeb2-QA ; sommes et produits faux des professeurs ; article L441-6 abrogé ; e-mails personnels
+  remplacés ; 25 réponses rédigées identiques au plus par famille ; trace anglaise détectée dès son ouverture.
+- **Fuites** : l'éval exclut aussi le même premier tour et le même document ; le DPO train exclut toute invite du dev DPO
+  et de l'éval SFT (762 paires) et plafonne à 6 paires par invite (176).
 
 Commandes (le répertoire `final_v2/` est monté tel quel ; `sft/` contient `train.jsonl` et `eval.jsonl`, `dpo/`
 contient `pairs_train.jsonl` et `pairs_dev.jsonl`) :
 
 ```bash
-# 1. SFT LoRA (1 époque ; --batch-tokens doit couvrir --max-len)
+# 1. SFT LoRA (1 époque) ; le banc tourne à la fin et écrit out/bird-s-v2-sft/bench_sft.json
 python jobs/bird_job.py train --data final_v2/sft --out out/bird-s-v2-sft --max-len 12288 --batch-tokens 16384 \
-  --grad-accum 4 --lora-r 64 --lora-alpha 64 --lr 1e-4 --warmup 0.03 --epochs 1
-# 2. Préférences, sur l'adaptateur SFT retenu
+  --grad-accum 4 --lora-r 64 --lora-alpha 64 --lr 1e-4 --warmup 0.03 --epochs 1 --bench /bench/bench.jsonl --tag sft
+# 2. Préférences, sur l'adaptateur SFT retenu ; la porte de birds/gate.py compare au banc SFT (code 3 si refus)
 python jobs/bird_dpo.py --sft-adapter out/bird-s-v2-sft/adapter-best --data final_v2/dpo --out out/bird-s-v2-dpo \
-  --max-len 4096 --beta 0.1 --rpo-alpha 0.2 --lr 5e-6 --lora-r 16 --lora-alpha 32
+  --max-len 4096 --beta 0.1 --rpo-alpha 0.2 --lr 5e-6 --lora-r 16 --lora-alpha 32 --bench /bench/bench.jsonl \
+  --baseline out/bird-s-v2-sft/bench_sft.json
 ```
 
-Le jeu, plus gros que le mélange v2, prend un rang 64 et un taux de 1e-4 (au lieu de 32 et 2e-4 au § 3) ; à
-confirmer par l'essai de 1 000 exemples (`--max-examples 1000`). Mémoire : `jobs/bird_job.py` charge tout
-`train.jsonl` (673 Mo) en mémoire avant l'encodage : prévoir plusieurs Go de RAM sur la machine d'entraînement.
+Le rang 64 et le taux de 1e-4 (au lieu de 32 et 2e-4 au § 3) sont à confirmer par l'essai de 1 000 exemples
+(`--max-examples 1000`). Mémoire : `jobs/bird_job.py` garde chaque exemple encodé en listes Python ; prévoir **10 à
+12 Go de RAM** hôte. Lacunes connues (long contexte, auto-distillation, citations FR, gabarits Bird natifs) : voir le
+README du jeu.
 
 ## 7. Suite (v2.1)
 

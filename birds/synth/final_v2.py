@@ -29,8 +29,11 @@ from birds.synth import contam_gate
 
 SHORT_LEN = 4096  # default slice (masterplan § 5.1)
 MAX_LEN = 12288  # long slice: long reasoning and agent trajectories (masterplan: 12 288)
-EVAL_SHARE = 0.01
+EVAL_SHARE = 0.02  # per family (by hash of its user turns): the eval follows the train mix
 MAX_PER_PHRASING = 3
+MAX_SAME_ANSWER = 25  # identical prose answers per family (review: 9 distinct answers for 785 decks)
+SAME_ANSWER_CAP = {"ex:grounded_qa": 300}  # « not in the documents » kept at about 20 % of the family (masterplan 25 %)
+MAX_PAIRS_PER_PROMPT = 6  # DPO pairs per last user turn
 
 # licence of each open-weight teacher of qa/clean.jsonl (model cards)
 TEACHER_LICENSE = {
@@ -92,56 +95,38 @@ PLAN: dict[str, tuple[str, int]] = {
     "teacher_corp": ("entreprise", 9000),
     "teacher_think": ("reflexion", 5100),
     # --- data-v2/existing: the cleaned replacement of the v1 recall (birds-sft + bird-m finance)
-    "ex:bird_medium:emails": ("entreprise", 1500),
-    "ex:bird_medium:finance": ("entreprise", 2400),
-    "ex:bird_medium:tables": ("entreprise", 500),
-    "ex:bird_medium:slides": ("documents", 450),
-    "ex:bird_medium:reasoning": ("reflexion", 1200),
-    "ex:bird_medium:chat": ("rappel", 1000),
     "ex:bird_world_finance": ("entreprise", 1200),
     "ex:emails_fr_en": ("entreprise", 1200),
     "ex:toolcall_fr": ("entreprise", 450),
     "ex:slides_officesmith": ("documents", 850),
     "ex:grounded_qa": ("documents", 1500),
-    "ex:rag_glaive": ("documents", 2000),
-    "ex:frenchqa": ("documents", 2000),
-    "ex:smol_summarize": ("documents", 1200),
-    "ex:smol_rewrite": ("documents", 800),
-    "ex:coedit": ("documents", 400),
+    "ex:coedit": ("documents", 1000),
     "ex:structured_extraction": ("documents", 1500),
-    "ex:table_gpt": ("documents", 1000),
     "ex:toucan_oss": ("outils_ouverts", 1100),
-    "ex:toucan_kimi": ("outils_ouverts", 1000),
-    "ex:toucan_qwen3": ("outils_ouverts", 800),
+    "ex:toucan_kimi": ("outils_ouverts", 1400),
+    "ex:toucan_qwen3": ("outils_ouverts", 1200),
     "ex:when2call": ("outils_ouverts", 2000),
     "ex:xlam_irrelevance": ("outils_ouverts", 500),
-    "ex:hermes_fc_glaive": ("outils_ouverts", 800),
-    "ex:hermes_fc": ("outils_ouverts", 400),
-    "ex:hermes_json_single": ("outils_ouverts", 500),
-    "ex:hermes_json_agentic": ("outils_ouverts", 500),
     "ex:hermes_agent_traces_kimi": ("outils_ouverts", 600),
     "ex:hermes_agent_traces_glm": ("outils_ouverts", 300),
     "ex:s1_deepresearch": ("outils_ouverts", 800),
-    "ex:glaive_reasoning": ("reflexion", 800),
-    "ex:openthoughts": ("reflexion", 600),
+    "ex:openthoughts": ("reflexion", 1150),
     "ex:multilingual_thinking": ("reflexion", 370),
     "ex:nemotron_fr": ("reflexion", 800),
     "ex:synth_fr": ("rappel", 300),
-    "ex:text_to_sql": ("code", 300),
-    "ex:smoltalk2_fr": ("rappel", 1200),
-    "ex:smol_smoltalk": ("rappel", 600),
+    "ex:smoltalk2_fr": ("rappel", 2000),
     "ex:aya_fr": ("rappel", 500),
     # --- data-v2/open_more: permissive open sources, capped per source
-    "om:euromultisynth_fr:work_office": ("entreprise", 2000),
-    "om:euromultisynth_fr:work_translation": ("entreprise", 1000),
+    "om:euromultisynth_fr:work_office": ("entreprise", 6000),
+    "om:euromultisynth_fr:work_translation": ("entreprise", 2000),
     "om:euromultisynth_fr:work_general": ("rappel", 900),
     "om:nemotron_safety": ("entreprise", 2000),
-    "om:ccass_sommaires": ("documents", 3500),
-    "om:fineweb2_hq_qa_fr": ("documents", 6500),
-    "om:nemotron_agentic_v1": ("outils_ouverts", 3000),
+    "om:ccass_sommaires": ("documents", 4000),
+    "om:fineweb2_hq_qa_fr": ("documents", 4000),
+    "om:nemotron_agentic_v1": ("outils_ouverts", 4000),
     "om:nemotron_pt_v1_tool": ("outils_ouverts", 2500),
     "om:xlam_60k": ("outils_ouverts", 1000),
-    "om:nemotron_math_v2": ("reflexion", 3300),
+    "om:nemotron_math_v2": ("reflexion", 4000),
     "om:nemotron_multilingual_fr:stem_fr:think": ("reflexion", 600),
     "om:nemotron_multilingual_fr:math_fr:think": ("reflexion", 800),
     "om:nemotron_multilingual_fr:stem_fr:plain": ("rappel", 600),
@@ -149,15 +134,15 @@ PLAN: dict[str, tuple[str, int]] = {
     "om:nemotron_multilingual_fr:code_fr:think": ("code", 600),
     "om:nemotron_multilingual_fr:code_fr:plain": ("code", 1400),
     "om:smoltalk2_table_think": ("reflexion", 1000),
-    "om:nemotron_if_chat:think": ("reflexion", 1200),
+    "om:nemotron_if_chat:think": ("reflexion", 1600),
     "om:nemotron_if_chat:plain": ("rappel", 1000),
     "om:sqale2_text_to_sql": ("code", 1000),
-    "om:synsql": ("code", 1000),
+    "om:synsql": ("code", 1300),
     "om:jupyter_agent": ("code", 1100),
     "om:openthoughts_agent": ("code", 1600),
     "om:swe_hero": ("code", 700),
     "om:swe_rebench": ("code", 700),
-    "om:oasst2": ("rappel", 1000),
+    "om:oasst2": ("rappel", 1500),
     "om:smoltalk2_aya_fr": ("rappel", 600),
 }
 
@@ -175,6 +160,110 @@ EXCLUDED = {
     "om:rl_conversational_pivot": "jeu RL (réponse attendue, pas de conversation complète) : phase C",
     "om:rl_function_calling_pivot": "jeu RL (réponse attendue, pas de conversation complète) : phase C",
     "om:helpsteer3_pref": "paires de préférences générales : hors SFT (les paires DPO de Bird ciblent ses défauts)",
+    # TRAINING_MASTERPLAN.md § 3.6 « Exclus, avec la raison » (revue du jeu final v2)
+    "ex:frenchqa": "§ 3.6 : CATIE-AQ/frenchQA mêle FQuAD (CC BY-NC-SA), newsquadfr et SQuAD traduit (CC BY-SA) ; "
+    "l'origine des lignes n'est pas conservée, on ne peut pas les trier : retiré",
+    "ex:glaive_reasoning": "§ 3.6 : généré par DeepSeek-R1-Distill-Llama-70B (obligations de la licence Llama, mention "
+    "« Llama » contraire à la marque), traces non vérifiées selon la fiche : retiré",
+    "ex:hermes_fc": "§ 3.6 : NousResearch/hermes-function-calling-v1, générateur non documenté : retiré",
+    "ex:hermes_fc_glaive": "§ 3.6 : NousResearch/hermes-function-calling-v1, générateur non documenté : retiré",
+    "ex:hermes_json_single": "§ 3.6 : NousResearch/hermes-function-calling-v1, générateur non documenté : retiré",
+    "ex:hermes_json_agentic": "§ 3.6 : NousResearch/hermes-function-calling-v1, générateur non documenté : retiré",
+    "ex:rag_glaive": "§ 3.6 : glaiveai/RAG-v1, générateur non documenté : retiré",
+    "ex:text_to_sql": "§ 3.6 : gretelai/synthetic_text_to_sql, modèles « Navigator » non documentés : remplacé par SynSQL",
+    "ex:table_gpt": "§ 3.6 : LipengCS/Table-GPT, une partie augmentée par GPT (part non vérifiée) : retiré",
+    "ex:smol_rewrite": "§ 3.6 : HuggingFaceTB/smoltalk sans tag de licence au niveau du dépôt, enseignants Qwen2.5-72B "
+    "et Llama-3.1-405B ; aucun audit fait : ramené à 0",
+    "ex:smol_summarize": "§ 3.6 : HuggingFaceTB/smoltalk sans tag de licence au niveau du dépôt, enseignants "
+    "Qwen2.5-72B et Llama-3.1-405B ; aucun audit fait : ramené à 0",
+    "ex:smol_smoltalk": "§ 3.6 : HuggingFaceTB/smol-smoltalk, Magpie-Ultra généré par Llama-3.1-405B (licence Llama) : "
+    "ramené à 0",
+    "ex:bird_medium:emails": "§ 3.6 : adubrou/bird-medium-sft, provenance non écrite (pas de fiche) : bloqué",
+    "ex:bird_medium:finance": "§ 3.6 : adubrou/bird-medium-sft, provenance non écrite (pas de fiche) : bloqué",
+    "ex:bird_medium:tables": "§ 3.6 : adubrou/bird-medium-sft, provenance non écrite (pas de fiche) : bloqué",
+    "ex:bird_medium:slides": "§ 3.6 : adubrou/bird-medium-sft, provenance non écrite (pas de fiche) : bloqué ; la part "
+    "OfficeSmith documentée reste (ex:slides_officesmith)",
+    "ex:bird_medium:reasoning": "§ 3.6 : adubrou/bird-medium-sft, provenance non écrite (pas de fiche) : bloqué",
+    "ex:bird_medium:chat": "§ 3.6 : adubrou/bird-medium-sft, provenance non écrite (pas de fiche) : bloqué",
+    "ex:bird_medium:identity": "§ 3.6 : adubrou/bird-medium-sft, provenance non écrite (pas de fiche) : bloqué",
+}
+
+# Provenance of every source that can reach the final set: upstream repository, licence, generator of the answers and
+# the attribution to show (CC-BY / ODC-By require it). The open_more sources carry theirs in data-v2/open_more/
+# manifest.json (read by the builder); these are the others, from the dataset cards (cached cards read 2026-12-03).
+# « verified » False = the card does not name the generator of the answers (rule: no closed-API distillation).
+PROVENANCE: dict[str, dict] = {
+    "bird_tools": {"repo": "adubrou/birds-sft-v2 (mix/)", "license": "apache-2.0", "verified": True,
+                   "generator": "procédural (birds/synth, scripts/build_mix_v2.py), sans modèle"},
+    "bird_tools_v2": {"repo": "adubrou/birds-sft-v2 (tools_v2/)", "license": "apache-2.0", "verified": True,
+                      "generator": "procédural (birds/synth/tools_v2.py), sans modèle"},
+    "bird_work_v2": {"repo": "adubrou/birds-sft-v2 (work_v2/)", "license": "apache-2.0", "verified": True,
+                     "generator": "procédural (birds/synth/work_v2*.py), sans modèle"},
+    "bird_identity": {"repo": "adubrou/birds-sft-v2 (identity/)", "license": "apache-2.0", "verified": True,
+                      "generator": "procédural (birds/synth/identity_facts.py), sans modèle"},
+    "bird_guardrails": {"repo": "adubrou/birds-sft-v2 (mix/)", "license": "apache-2.0", "verified": True,
+                        "generator": "procédural (scripts/build_mix_v2.py), sans modèle"},
+    "bird_corporate_v2": {"repo": "adubrou/birds-sft-v2 (corporate_v2/)", "license": "apache-2.0", "verified": True,
+                          "generator": "procédural (birds/synth/corporate_v2*.py), sans modèle"},
+    "bird_pref_v2": {"repo": "adubrou/birds-sft-v2 (preference_v2/)", "license": "apache-2.0", "verified": True,
+                     "generator": "procédural (birds/synth/preference_v2.py), sans modèle"},
+    "teacher_corp": {"repo": "adubrou/birds-sft-v2 (teacher/)", "license": "apache-2.0 / mit (par professeur)",
+                     "verified": True, "generator": "gpt-oss-120b, Qwen3.5-397B-A17B, Qwen3.8-27B (Apache-2.0), "
+                     "DeepSeek-V4.1-Flash (MIT) : poids ouverts"},
+    "teacher_think": {"repo": "adubrou/birds-sft-v2 (teacher/)", "license": "apache-2.0 / mit (par professeur)",
+                      "verified": True, "generator": "gpt-oss-120b, Qwen3.5-397B-A17B, Qwen3.8-27B (Apache-2.0), "
+                      "DeepSeek-V4.1-Flash (MIT) : poids ouverts"},
+    "bird_world_finance": {"repo": "adubrou/bird-m-sft (finance, kind exact)", "license": "apache-2.0", "verified": True,
+                           "generator": "réponses calculées par code (fiche)"},
+    "slides_officesmith": {"repo": "adubrou/bird-m-sft (open/slides_officesmith.jsonl)", "license": "apache-2.0",
+                           "verified": True, "generator": "Benitoow/OfficeSmith-PPTX-IR (Qwen3.5-397B, § 3.6)"},
+    "emails_fr_en": {"repo": "sinabis-group/sinabis-100k-synthetic-emails", "license": "cc-by-4.0", "verified": True,
+                     "generator": "Qwen3.6-35B-A3B et DeepSeek V4 (poids ouverts, fiche)",
+                     "attribution": "sinabis-group, sinabis-100k-synthetic-emails (CC BY 4.0)"},
+    "toolcall_fr": {"repo": "CATIE-AQ/smoltalk2_smolagents_toolcalling_french", "license": "apache-2.0",
+                    "verified": True, "generator": "smoltalk2 smolagents (Qwen3-32B), question et réponse traduites "
+                    "en français par CATIE-AQ"},
+    "grounded_qa": {"repo": "LiquidAI/grounded-qa", "license": "apache-2.0", "verified": False,
+                    "generator": "non nommé dans la fiche"},
+    "structured_extraction": {"repo": "LiquidAI/structured-extraction", "license": "apache-2.0", "verified": False,
+                              "generator": "non nommé dans la fiche"},
+    "coedit": {"repo": "grammarly/coedit", "license": "apache-2.0", "verified": True,
+               "generator": "annotations humaines (jeux d'édition existants, fiche : expert-generated)"},
+    "toucan_oss": {"repo": "Agent-Ark/Toucan-1.5M (OSS)", "license": "apache-2.0", "verified": True,
+                   "generator": "gpt-oss-120b (fiche)"},
+    "toucan_kimi": {"repo": "Agent-Ark/Toucan-1.5M (Kimi-K2)", "license": "apache-2.0", "verified": True,
+                    "generator": "Kimi-K2 (poids ouverts, fiche)"},
+    "toucan_qwen3": {"repo": "Agent-Ark/Toucan-1.5M (Qwen3)", "license": "apache-2.0", "verified": True,
+                     "generator": "Qwen3-32B (fiche)"},
+    "when2call": {"repo": "nvidia/When2Call (train_sft)", "license": "cc-by-4.0", "verified": True,
+                  "generator": "pipeline synthétique NVIDIA publié (github.com/NVIDIA/When2Call)",
+                  "attribution": "NVIDIA, When2Call (CC BY 4.0)"},
+    "xlam_irrelevance": {"repo": "MadeAgents/xlam-irrelevance-7.5k", "license": "cc-by-4.0", "verified": True,
+                         "generator": "tiré de Salesforce/xlam-function-calling-60k (DeepSeek-V2-Chat, "
+                         "Mixtral-8x22B) ; réponse d'abstention écrite par gabarit",
+                         "attribution": "MadeAgents, xlam-irrelevance-7.5k (CC BY 4.0), d'après Salesforce "
+                         "xlam-function-calling-60k"},
+    "hermes_agent_traces_kimi": {"repo": "lambda/hermes-agent-reasoning-traces (kimi)", "license": "apache-2.0",
+                                 "verified": True, "generator": "Moonshot AI Kimi-K2.5 (fiche)"},
+    "hermes_agent_traces_glm": {"repo": "lambda/hermes-agent-reasoning-traces (glm-5.1)", "license": "apache-2.0",
+                                "verified": True, "generator": "ZhipuAI GLM-5.1 (fiche)"},
+    "s1_deepresearch": {"repo": "ScienceOne-AI/S1-DeepResearch-15k", "license": "apache-2.0", "verified": False,
+                        "generator": "non nommé dans la fiche"},
+    "openthoughts": {"repo": "open-thoughts/OpenThoughts3-1.2M", "license": "apache-2.0", "verified": True,
+                     "generator": "QwQ-32B (fiche : « Annotations are done with QwQ-32B »)"},
+    "multilingual_thinking": {"repo": "HuggingFaceH4/Multilingual-Thinking", "license": "apache-2.0",
+                              "verified": False, "generator": "SmolTalk2 systemchats (Qwen3-32B), traces traduites "
+                              "par un modèle non nommé dans la fiche"},
+    "nemotron_fr": {"repo": "nvidia/Nemotron-Post-Training-Dataset-v2 (multilingual_fr)", "license": "cc-by-4.0",
+                    "verified": True, "generator": "DeepSeek-R1-0528, Qwen2.5-14B-Instruct, Qwen3-30B-A3B (fiche)",
+                    "attribution": "NVIDIA, Nemotron-Post-Training-Dataset-v2 (CC BY 4.0)"},
+    "synth_fr": {"repo": "PleIAs/SYNTH", "license": "cc-by-4.0", "verified": True,
+                 "generator": "modèles ouverts permettant la réutilisation (fiche) ; graines Wikipédia CC BY-SA",
+                 "attribution": "PleIAs, SYNTH (CC BY 4.0)"},
+    "smoltalk2_fr": {"repo": "HuggingFaceTB/smoltalk2 (smoltalk_multilingual_8languages)", "license": "apache-2.0",
+                     "verified": True, "generator": "Qwen3-32B (fiche)"},
+    "aya_fr": {"repo": "CohereLabs/aya_dataset", "license": "apache-2.0", "verified": True,
+               "generator": "humain (annotateurs Aya)"},
 }
 
 _STRIP_KEYS = {"family", "skill", "clean_v2", "trace_lang", "meta"}
@@ -365,8 +454,9 @@ def in_eval(phrasing_key: str, share: float = EVAL_SHARE) -> bool:
 
 
 def bad_call(rec: dict) -> str | None:
-    """The first tool call naming a tool the record does not offer, or whose arguments fail that tool's JSON schema
-    (same rule as ``scripts/build_mix_v2.py``: a model must never learn a call its tool would reject)."""
+    """The first tool call naming a tool the record does not offer, or whose arguments fail that tool's JSON schema,
+    extra keys included (``birds.harness.guard.validate_args`` adds ``additionalProperties: false`` at run time): a model
+    must never learn a call its tool would reject."""
     import jsonschema
 
     offered = {(t.get("function") or {}).get("name"): (t.get("function") or {}).get("parameters")
@@ -379,8 +469,11 @@ def bad_call(rec: dict) -> str | None:
                 return f"{name}: not offered"
             if not offered[name]:
                 continue
+            schema = offered[name]
+            if isinstance(schema, dict) and schema.get("type") == "object" and "additionalProperties" not in schema:
+                schema = {**schema, "additionalProperties": False}  # birds/harness/guard.validate_args refuses them
             try:
-                jsonschema.validate(args, offered[name])
+                jsonschema.validate(args, schema)
             except jsonschema.ValidationError as e:
                 return f"{name}: {e.message[:80]}"
             except jsonschema.SchemaError:
@@ -390,6 +483,15 @@ def bad_call(rec: dict) -> str | None:
 
 # ------------------------------------------------------------------ identity and brand
 _BASE = re.compile(r"\b(?:qwen|tongyi|alibaba)", re.I)
+# another assistant speaking as itself (review of final v2: nemotron_safety, toucan_oss, oasst2, multilingual_thinking,
+# nemotron_if_chat): « As ChatGPT », « [ChatGPT]: », OpenAI's policies taken as its own, « I am Open Assistant »,
+# a training cutoff stated about itself, « je suis un modèle de langage »
+_OTHER_SELF = re.compile(
+    r"\bas (?:a |an )?ChatGPT\b|\[ChatGPT\]|\bOpenAI'?s (?:use|usage|content) polic|\bI(?: am|'m) Open Assistant\b"
+    r"|\balternative to OpenAI\b|\b(?:knowledge|training)[- ](?:data )?cut-?off\b|\btraining data (?:only )?goes up to"
+    r"|\bje suis un modèle de langage\b|\bentraîné (?:sur des données )?jusqu'(?:en|à)\b",
+    re.I,
+)
 _BIRD_SYS = re.compile(r"^(?:Tu es Bird|You are Bird)\b")
 
 
@@ -422,6 +524,8 @@ def brand_problem(rec: dict) -> str | None:
             for hit in _BASE.finditer(text):
                 if hit.group(0).lower() not in asked.lower():
                     return "nom_modele_base"
+            if _OTHER_SELF.search(text):  # even when the user asked for it (« answer as [ChatGPT]: … »)
+                return "autre_identite"
             if field == "content":
                 if identity_violation(text):
                     return "autre_identite"
@@ -433,6 +537,10 @@ def brand_problem(rec: dict) -> str | None:
 # French sets whose traces are English by construction (SYNTH: « Query Parsing… Translation: … »)
 TRACE_EN_SOURCES = {"synth_fr"}
 _QUOTED = re.compile(r"«[^»]*»|\"[^\"\n]*\"|“[^”]*”")
+# the usual English openings of a trace: a French record whose trace starts so reasons in English even when the rest is
+# formulas or a pasted French text (review: « We need to answer which statement… » then only symbols)
+_EN_OPENING = re.compile(r"\s*(?:We need|We have|We must|We should|We are|We can|Let's|Let me|Okay|OK[,.]|The user|"
+                         r"The question|The problem|I need|I should|First,|So,? we|Alright)\b")
 
 
 def trace_lang_problem(rec: dict) -> str | None:
@@ -448,7 +556,9 @@ def trace_lang_problem(rec: dict) -> str | None:
     text = " ".join(m.get("reasoning_content") or "" for m in rec["messages"]).strip()
     _, fr, en = detect_lang(_QUOTED.sub(" ", text))
     head = detect_lang(_QUOTED.sub(" ", text[:300]))[0]  # « We need answer in French… » then the pasted mail
-    return "reflexion_en_anglais" if en > fr or head == "en" else None
+    if en > fr or head == "en" or _EN_OPENING.match(text):
+        return "reflexion_en_anglais"
+    return None
 
 
 def strip_english_trace(rec: dict) -> dict:
@@ -475,7 +585,109 @@ def quality_problem(rec: dict, group: str) -> str | None:
     if group == "om:openthoughts_agent" and "Hints from prior attempts" in first_user(rec):
         # hints of earlier failed runs prepended to the task: the trace then often answers another task
         return "indices_de_tentatives"
+    answers = [m for m in rec["messages"] if m["role"] == "assistant"]
+    if any(_HANDOFF.search(m.get("content") or "") for m in answers):
+        return "transfert_humain"  # « YOU ARE BEING TRANSFERRED TO A HUMAN AGENT »: Bird cannot do it
+    if group == "om:fineweb2_hq_qa_fr" and len((answers[-1].get("content") or "").split()) < 4:
+        return "reponse_courte"  # bare « Oui. » / « Non » answers (review: 31 % of the source)
+    text = " ".join((m.get("content") or "") + " " + (m.get("reasoning_content") or "") for m in answers)
+    if _OLD_L441_6.search(text) and _LATE.search(text):
+        return "article_abroge"  # late-payment rules cited under their pre-2019 number (now L441-10)
+    if group in ARITH_CHECKED and arithmetic_error(text):
+        return "calcul_faux"
     return None
+
+
+# the teacher examples only: elsewhere (code, modular arithmetic, puzzles, chained products) a « wrong » sum is often
+# not one, and the review measured the defect on the teachers' « Vérifier » steps
+ARITH_CHECKED = {"teacher_think", "teacher_corp"}
+_HANDOFF = re.compile(r"transferred to a human agent", re.I)
+_OLD_L441_6 = re.compile(r"\bL\.?\s?441-6\b")
+_LATE = re.compile(r"retard|pénalit|late payment", re.I)
+
+# arithmetic recompute (review: teacher traces whose « Vérifier » step confirms a wrong total): integer sums
+# « a + b + … = n » and products « a × b = n », thousands grouped by spaces allowed; decimals, chains and expressions
+# with letters are left out (no guess)
+_SEP = "[ \u00a0\u202f]"
+_NUM = rf"\d{{1,3}}(?:{_SEP}\d{{3}})+(?!\d)|\d+"
+_PRE = rf"(?<![\w.,/÷×*·^+\-−–—=(%])(?<!\d{_SEP})(?<![+\-−–—×*·/÷=]{_SEP})"  # not inside a number or a longer chain
+_POST = rf"(?![.,]\d|\d|{_SEP}\d|{_SEP}?[×*·/÷^+\-−–—%])"
+_SUM = re.compile(rf"{_PRE}((?:{_NUM})(?:{_SEP}?\+{_SEP}?(?:{_NUM}))+){_SEP}?={_SEP}?({_NUM}){_POST}")
+_PROD = re.compile(rf"{_PRE}({_NUM}){_SEP}?[×*]{_SEP}?({_NUM}){_SEP}?={_SEP}?({_NUM}){_POST}")
+
+
+def _int(x: str) -> int:
+    return int(re.sub(_SEP, "", x))
+
+
+def arithmetic_error(text: str) -> str | None:
+    """The first integer sum or product whose stated result is wrong, else None."""
+    for m in _SUM.finditer(text):
+        terms = re.split(rf"{_SEP}?\+{_SEP}?", m.group(1))
+        if sum(map(_int, terms)) != _int(m.group(2)):
+            return m.group(0)
+    for m in _PROD.finditer(text):
+        if _int(m.group(1)) * _int(m.group(2)) != _int(m.group(3)):
+            return m.group(0)
+    return None
+
+
+# open sources taken from real repositories and web pages: personal addresses replaced (swe_rebench drops them upstream)
+EMAIL_SCRUB = {"om:swe_hero", "om:openthoughts_agent", "ex:toucan_oss", "ex:toucan_kimi", "ex:toucan_qwen3",
+               "ex:s1_deepresearch", "ex:hermes_agent_traces_kimi", "ex:hermes_agent_traces_glm"}  # fmt: skip
+_EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}\b")
+_SAFE = re.compile(r"@(?:example\.(?:com|org|net)|test\.com|localhost)\b|noreply|no-reply", re.I)
+
+
+def scrub_emails(rec: dict) -> tuple[dict, int]:
+    """(record, addresses replaced): every personal address becomes ``personneN@example.com``, the same N for the same
+    address everywhere in the record (texts and tool arguments stay consistent)."""
+    seen: dict[str, str] = {}
+
+    def sub(text: str) -> str:
+        def one(m):
+            a = m.group(0)
+            if _SAFE.search(a):
+                return a
+            return seen.setdefault(a.lower(), f"personne{len(seen) + 1}@example.com")
+
+        return _EMAIL.sub(one, text)
+
+    def walk(x):
+        if isinstance(x, str):
+            return sub(x)
+        if isinstance(x, dict):
+            return {k: walk(v) for k, v in x.items()}
+        if isinstance(x, list):
+            return [walk(v) for v in x]
+        return x
+
+    out = {**rec, "messages": walk(rec["messages"])}
+    return out, len(seen)
+
+
+def final_answer_key(rec: dict) -> str | None:
+    """Hash of the last answer when it is prose (no tool call, not JSON or code): used to cap identical answers."""
+    last = next((m for m in reversed(rec["messages"]) if m["role"] == "assistant"), {})
+    text = (last.get("content") or "").strip()
+    if last.get("tool_calls") or not text or text[0] in "{[`<":
+        return None
+    return _h(contam_gate.fold(text))
+
+
+def eval_keys(rec: dict) -> list[str]:
+    """Keys that tie a train record to an eval record beyond the phrasing key: the first user turn alone (6 words or
+    more; a follow-up with another second turn) and its longest paragraph (300 characters or more; the same court
+    decision with another task)."""
+    fu = first_user(rec)
+    out = []
+    folded = contam_gate.fold(fu)
+    if len(folded.split()) >= 6:
+        out.append("u:" + _h(folded))
+    para = max(re.split(r"\n\s*\n|\n", fu), key=len, default="")
+    if len(para) >= 300:
+        out.append("d:" + _h(contam_gate.fold(para)))
+    return out
 
 
 def shuffled(items: list, seed: int, salt: str) -> list:
