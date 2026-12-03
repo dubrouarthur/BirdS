@@ -2836,7 +2836,7 @@ async function readLate(turn, conv, events, controller, stopWatch) {
 /** The top bar's footprint from the conversation on screen: after a late « usage » (the receipt that counts Bird's
  *  next steps comes after « final »), it says the same total as the turns' own lines. */
 function syncConvFootprint(conv) {
-  if (state.conv === conv) syncFootprintChip(totals(convUsages(conv)));
+  if (V && state.conv === conv) syncFootprintChip(V.totals(V.convUsages(conv))); // views.js: no measure before it
 }
 
 /** The turn's receipt in the local ledger (« Consommation »), once, when its last usage event is in. */

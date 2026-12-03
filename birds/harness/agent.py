@@ -1704,6 +1704,13 @@ class Agent:
                     reflex.BUDGET_S, None, "join_timeout")  # fmt: skip
                 if choice.usage:
                     run.usage.append({**choice.usage, "kind": "reflexion"})
+            floor = getattr(cfg, "reflexion_floor", None)
+            if (reflexion == "auto" and choice is not None and floor in reflex.LEVELS
+                    and reflex.KEYS.index(choice.level) < reflex.KEYS.index(floor)):
+                # a canvas edit that needs several steps (pictures to search, files to touch: canvas_web.
+                # reasoning_floor): Bird's « Auto » choice never goes below this level; a bird the person chose stays
+                floor = reflex.auto_within(floor, getattr(cfg, "reflexion_levels", None))
+                choice = reflex.Choice(floor, "canvas", choice.seconds, choice.usage, f"floor:{choice.level}")
             if plan.decision is not None:
                 run.router = router.log_meta(plan.decision)
                 if plan.decision.meta.get("usage"):
@@ -1973,8 +1980,8 @@ class Agent:
             self._think_chars, self._extra_tokens = (lvl.think_chars or None), lvl.think_tokens
             if not rinfo:
                 if hooks.on_reflexion:
-                    hooks.on_reflexion({"level": lvl.key, "auto": choice.source in ("model", "hint", "local")})
-                rinfo = {"level": lvl.key, "auto": choice.source in ("model", "hint", "local"), "source": choice.source,
+                    hooks.on_reflexion({"level": lvl.key, "auto": choice.source in ("model", "hint", "local", "canvas")})
+                rinfo = {"level": lvl.key, "auto": choice.source in ("model", "hint", "local", "canvas"), "source": choice.source,
                          "decide": choice.meta(), "think_chars": 0, "cut": None, "rounds": 0, "corrected": False,
                          "reviewed": False, "review_changed": False, "checks": {}}  # fmt: skip
         reasonings: list[str] = []
@@ -2324,6 +2331,7 @@ class Agent:
                     if (
                         lvl is not None
                         and run.stop_reason == "answer"
+                        and getattr(cfg, "canvas_sink", None) is None  # files: the harness checks them (coderepair)
                         and rinfo.get("rounds", 0) < lvl.checks
                         and not content.rstrip().endswith("?")
                         and gen < cfg.max_steps - 1
@@ -2357,6 +2365,7 @@ class Agent:
                         lvl is not None
                         and lvl.review
                         and run.stop_reason == "answer"
+                        and getattr(cfg, "canvas_sink", None) is None
                         and not rinfo.get("reviewed")
                         and not content.rstrip().endswith("?")
                         and gen < cfg.max_steps - 1

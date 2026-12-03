@@ -40,5 +40,6 @@ test("readLate redraws the top bar's footprint after a late usage event and when
   assert.match(body, /event\.type === "usage"\) syncConvFootprint\(conv\)/);
   assert.match(body, /finally \{[\s\S]*syncConvFootprint\(conv\);/);
   const sync = APP.slice(APP.indexOf("function syncConvFootprint("));
-  assert.match(sync, /^function syncConvFootprint\(conv\) \{\n {2}if \(state\.conv === conv\) syncFootprintChip\(totals\(convUsages\(conv\)\)\);/);
+  // views.js's totals (V, loaded lazily): a bare totals() was a ReferenceError at the end of every turn (03/12/2026)
+  assert.match(sync, /^function syncConvFootprint\(conv\) \{\n {2}if \(V && state\.conv === conv\) syncFootprintChip\(V\.totals\(V\.convUsages\(conv\)\)\);/);
 });

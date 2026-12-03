@@ -395,4 +395,8 @@ def canonical(tool: str, args) -> str:
             return [norm(x) for x in v]
         return v
 
+    if tool == "read_file" and isinstance(args, dict) and isinstance(args.get("path"), str):
+        # « canvas/kit.css », « ./kit.css » and « kit.css » read the same file (files._attached finds it by name):
+        # one call, never the same failing read twice in a row (live 02/12/2026)
+        args = {**args, "path": re.split(r"[\\/]", args["path"].strip())[-1]}
     return tool + " " + json.dumps(norm(args), sort_keys=True, ensure_ascii=False, default=str)

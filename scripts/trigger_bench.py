@@ -34,6 +34,7 @@ import bench_canvas_edit_pass  # noqa: E402  (✦ on a block, moves, typed undo,
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
+import bench_code_pictures  # noqa: E402  (pictures of an open code page: searched, never invented)
 import bench_doc_followups  # noqa: E402  (a chart, a table or a named section on an open document or deck)
 import bench_exchange_grounding  # noqa: E402  (checks that never eat a correct answer; citations footer)
 import bench_finance  # noqa: E402  (markets: shares, indices, crypto, currency pairs)
@@ -1677,6 +1678,7 @@ if __name__ == "__main__":
         ("canvas_layout_words", [], bench_canvas_edit_pass.LAYOUT_WORDS_NO, bench_canvas_edit_pass.layout_touched),
         # a request about the whole deck or document (« ajoute des images »: owner's report 02/12/2026)
         ("canvas_whole", bench_canvas_whole.CASES, [], bench_canvas_whole.case_ok),
+        ("code_pictures", bench_code_pictures.YES, bench_code_pictures.NO, bench_code_pictures.planned),
         ("quick_actions", QUICK_YES, [], quick_ok),
         # charts (scripts/bench_charts.py, live report of 02/12/2026): the type from the shape of the data, a change to
         # the chart just shown as a new version, a chart written as text read back and never shown

@@ -223,6 +223,24 @@ def parse_files(text: object, want: str | None = None) -> dict | None:
     return {"files": files, "open": open_name, "before": src[:first].strip(), "after": src[last:].strip()}
 
 
+def prose(text: object) -> str:
+    """The words around the files of an answer, without any fence: the code is in the canvas, never pasted twice
+    in the chat. Live 02/12/2026, « ajoute des images »: a fence holding only « index.html » before the real one was
+    left in the answer and shown as an empty « HTML · Copier » block. A file name announced alone on its line just
+    before a fence (« **index.html** ») goes with it."""
+    src = str(text or "").replace("\r\n", "\n")
+    out, pos = [], 0
+    for f in scan(src):
+        head = src[pos : f["start"]]
+        lines = head.rstrip("\n").split("\n")
+        if lines and _FILE_WORD.fullmatch(lines[-1].strip().strip("*`#:_ ").strip()):
+            head = "\n".join(lines[:-1])
+        out.append(head)
+        pos = f["end"]
+    out.append(src[pos:])
+    return re.sub(r"\n{3,}", "\n\n", "".join(out)).strip()
+
+
 # ------------------------------------------------------------------ the document's files
 
 
@@ -434,5 +452,7 @@ def hints(files: list[dict]) -> dict:
         "js": any(f["lang"] == "js" for f in files) or "<script" in css,
         "a11y": ":focus-visible" in css,
         "motion": bool(re.search(r"\btransition\s*:|@keyframes", css)),
+        # pictures shown (an <img>, a picture file of the page): no « Ajouter des images » chip then
+        "images": bool(re.search(r"<img\b|\bimages/[\w-]+\.(?:jpg|png)", "\n".join(f["text"] for f in web))),
         "files": len(files),
     }
