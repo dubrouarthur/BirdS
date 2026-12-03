@@ -105,9 +105,10 @@ _SHEET_CHART = re.compile(r"\b(?:graphique|chart|graph|diagramme)\b", re.I)
 
 
 def sheet_edit_ask(text: str) -> str:
-    """'total', 'sort' or 'chart' when an ask is one of the changes the demo makes to its spreadsheet, else ''."""
+    """'total', 'sort' or 'chart' when an ask is one of the changes the demo makes to its spreadsheet, else ''. A
+    chart asked with figures of its own (« un graphique des ventes : janvier 10… ») is a new chart, not the table's."""
     if _SHEET_CHART.search(text):
-        return "chart"
+        return "" if re.search(r"\d", text) else "chart"
     if _SHEET_SORT.search(text):
         return "sort"
     return "total" if _SHEET_TOTAL.search(text) else ""

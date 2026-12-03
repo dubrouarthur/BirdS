@@ -83,3 +83,6 @@ def test_the_state_is_read_from_the_asks_after_the_last_sheet():
     assert sheet_state([made, total, edited, made]) == {"total": False, "order": ""}  # a new sheet starts over
     assert len(sheet_next({"total": True, "order": "desc"}, "en")) == 2
     assert sheet_edit_ask("Quelle heure est-il ?") == ""
+    # figures of its own: a new chart of them, never the spreadsheet's (a false trigger of the demo)
+    assert sheet_edit_ask("Fais un graphique en barres des ventes : janvier 10, février 20, mars 15") == ""
+    assert sheet_edit_ask("Fais un graphique de ce tableau.") == "chart"

@@ -2061,7 +2061,9 @@ function pickSlash(key) {
   updateSlash();
   el.focus();
   el.setSelectionRange(tpl.from, tpl.to);
-  if (qa.byKey(key)?.pick) $("file-input")?.click(); // « Tableur »: the request waits, the file picker opens
+  // « Tableur »: the request waits, the file picker opens (not when the file is already attached: the request is
+  // about it, Enter sends)
+  if (qa.byKey(key)?.pick && !withDoc()) $("file-input")?.click();
 }
 
 // the placeholder of an empty chat shows three concrete requests in turn (one of them a site); fixed when the

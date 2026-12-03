@@ -142,6 +142,10 @@
   :not(.cx-user-acts) > .cx-pager {
     flex-basis: 100%;
   }
+  /* its separator would open the next line with a lone bar */
+  :not(.cx-user-acts) > .cx-pager + span[aria-hidden="true"] {
+    display: none;
+  }
 }
 .cx-pager > .btn {
   inline-size: 30px;

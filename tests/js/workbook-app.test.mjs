@@ -14,5 +14,6 @@ test("runTurn sends each workbook attachment's patch log", () => {
 
 test("a changed patch log is saved with the conversation, « Tableur » opens the file picker", () => {
   assert.match(APP, /addEventListener\("bird:saveconv", \(\) => saveConv\(\)\)/);
-  assert.match(APP, /if \(qa\.byKey\(key\)\?\.pick\) \$\("file-input"\)\?\.click\(\);/);
+  // …unless the file is already attached: the request is about it (no second picker)
+  assert.match(APP, /if \(qa\.byKey\(key\)\?\.pick && !withDoc\(\)\) \$\("file-input"\)\?\.click\(\);/);
 });
