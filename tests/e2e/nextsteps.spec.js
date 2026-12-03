@@ -60,6 +60,14 @@ async function shot(page, file) {
     const { name, ...opts } = cfg;
     const ctx = await browser.newContext({ ...opts, locale: "fr-FR", timezoneId: "Europe/Paris" });
     const page = await ctx.newPage();
+    // a returning visitor: the first-visit welcome is a modal sheet (showModal, the composer inert behind it); this
+    // spec is about the answers, not the welcome (home_quick.spec covers it)
+    await page.addInitScript(() => {
+      try {
+        const prefs = JSON.parse(localStorage.getItem("bird.prefs") || "{}");
+        if (!prefs.welcomed) localStorage.setItem("bird.prefs", JSON.stringify({ ...prefs, welcomed: true }));
+      } catch {}
+    });
     page.on("request", (r) => {
       const u = r.url();
       if (!u.startsWith("http://127.0.0.1") && !u.startsWith("data:") && !u.startsWith("blob:"))
@@ -78,7 +86,8 @@ async function shot(page, file) {
     await send(page, "fais une présentation sur le télétravail");
     const early = await page.evaluate(() => {
       const t = [...document.querySelectorAll(".turn-bird")].at(-1);
-      return { chips: t.querySelectorAll(".chips-row").length, stop: !document.querySelector("#btn-stop")?.hidden,
+      // the ghost row (followups.js, aria-hidden) holds the place while the chips come: only real chips count
+      return { chips: t.querySelectorAll(".chips-row:not(.chips-ghost)").length, stop: !document.querySelector("#btn-stop")?.hidden,
                actions: t.querySelectorAll("[data-act]").length };
     });
     if (early.chips || early.stop || !early.actions)

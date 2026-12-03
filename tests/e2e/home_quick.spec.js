@@ -5,8 +5,10 @@
 //   BIRD_URL=http://127.0.0.1:9471/ SHOTS=/tmp/shots node tests/e2e/home_quick.spec.js
 // Uses the preinstalled Playwright (require('playwright')); never run `playwright install`.
 const { chromium } = require("playwright");
+const { backToChat } = require("./nav-ui"); // the arrow, or the browser's Back on a desk with the sidebar open
 const fs = require("fs");
 const path = require("path");
+const { openReady } = require("./canvas-ui");
 
 const URL = process.env.BIRD_URL || "http://127.0.0.1:9471/";
 const SHOTS = process.env.SHOTS || path.join(__dirname, "shots");
@@ -64,6 +66,13 @@ async function page(browser, { phone, scheme, lang, hosted }) {
           headers: { "retry-after": "3", "content-type": "text/plain" },
           body: "Too Many Requests",
         });
+      if (what === "429c")
+        // answers already running from this network (server.py « concurrency_limit », Retry-After 5 there)
+        return route.fulfill({
+          status: 429,
+          headers: { "retry-after": "2" },
+          json: { detail: { code: "concurrency_limit", message: "too many answers running at once, wait a moment" } },
+        });
       if (what === "422")
         return route.fulfill({
           status: 422,
@@ -113,6 +122,8 @@ async function page(browser, { phone, scheme, lang, hosted }) {
   }, lang);
   await p.goto(URL);
   await p.waitForTimeout(700);
+  // the whole style sheets are in (app.js loadAllCss swaps the first-screen sheet): the layout measured is the final one
+  await p.waitForFunction(() => !document.querySelector("link[data-all]"), null, { timeout: 15000 }).catch(() => {});
   return p;
 }
 
@@ -154,21 +165,40 @@ async function home(browser, opts) {
       `${tag}: welcome is a bottom sheet (${Math.round(w.h)} px)`,
     );
   await p.screenshot({ path: path.join(SHOTS, `home-welcome-${tag}.png`) });
-  await p.locator('#welcome .w-cap[data-starter="site"]').click();
-  await p.waitForTimeout(200);
-  const filled = await p.evaluate(() => {
-    const el = document.querySelector("#composer-input");
-    return {
-      closed: !document.querySelector("#welcome").open,
-      value: el.value,
-      sel: el.value.slice(el.selectionStart, el.selectionEnd),
-    };
-  });
-  check(
-    filled.closed && filled.sel && filled.value.includes(filled.sel),
-    `${tag}: a welcome button fills the box, part selected (« ${filled.sel} »)`,
-  );
+  if (opts.phone) {
+    // 360 px: the welcome keeps its promise and « Commencer » only (aa0451c removed the cut band of starters there;
+    // the home's own tiles, below, are the starters on a phone)
+    const caps = await p.evaluate(() => getComputedStyle(document.querySelector("#welcome .w-caps")).display);
+    check(caps === "none", `${tag}: no band of starters in the phone welcome (${caps})`);
+    await p.locator("#welcome-start").click();
+    await p.waitForFunction(() => !document.querySelector("#welcome").open);
+    check(true, `${tag}: « Commencer » closes the welcome`);
+  } else {
+    await p.locator('#welcome .w-cap[data-starter="site"]').click();
+    await p.waitForFunction(() => !document.querySelector("#welcome").open);
+    const filled = await p.evaluate(() => {
+      const el = document.querySelector("#composer-input");
+      return {
+        closed: !document.querySelector("#welcome").open,
+        value: el.value,
+        sel: el.value.slice(el.selectionStart, el.selectionEnd),
+      };
+    });
+    check(
+      filled.closed && filled.sel && filled.value.includes(filled.sel),
+      `${tag}: a welcome button fills the box, part selected (« ${filled.sel} »)`,
+    );
+  }
   await p.fill("#composer-input", "");
+  // the tiles come in with a short staggered entrance: measure them once it has run (their tops move meanwhile)
+  await p.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.target?.closest?.("#starters") && a.effect.getTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => null)),
+    ),
+  );
   // the home: one promise, the code first, at least 4 starters above the message box
   const m = await p.evaluate(() => {
     const top = document.querySelector("#composer").getBoundingClientRect().top;
@@ -222,6 +252,7 @@ async function home(browser, opts) {
       (opts.phone || new Set(m.feat.map((f) => f.top)).size === 1),
     `${tag}: « Brief du matin » is the third large card (${m.feat.map((f) => f.k).join(", ")})`,
   );
+  if (m.ragged) await p.screenshot({ path: path.join(SHOTS, `home-ragged-${tag}.png`) });
   check(m.ragged === 0, `${tag}: a balanced grid, every row full (${m.ragged} ragged)`);
   check(
     m.visible === m.cards && m.tilesHidden === 0,
@@ -258,7 +289,7 @@ async function home(browser, opts) {
   const code = await p.inputValue("#composer-input");
   check(
     fr ? /fonction Python/.test(code) : /Python function/.test(code),
-    `${tag}: /code fills its request`,
+    `${tag}: /code fills its request (« ${code.slice(0, 80)} »)`,
   );
   await p.fill("#composer-input", "");
   await p.locator("#btn-tools").click();
@@ -278,15 +309,16 @@ async function home(browser, opts) {
   );
   // the code starter, sent: the code canvas opens (demo)
   await p.locator('#starters [data-starter="site"]').click();
-  await p.keyboard.press("Enter");
+  // Ctrl+Enter sends everywhere; a plain Enter is a new line on a touch screen since 3869db0
+  await p.keyboard.press("Control+Enter");
   await p.waitForFunction(
     () => !document.querySelector('.turn-bird[aria-busy="true"]') && document.querySelector(".turn-bird"),
     null,
     { timeout: 60000 },
   );
-  // a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it
-  if (opts.phone && !(await p.locator("#canvas:not([hidden])").count()))
-    await p.locator("#toasts .toast-action").last().click({ timeout: 10000 });
+  // a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it, or the card's
+  // « Ouvrir » when the card is on screen (no toast then)
+  if (opts.phone) await openReady(p);
   await p.waitForSelector("#canvas:not([hidden])", { timeout: 30000 });
   check(true, `${tag}: « Site & mini-app » opens the code canvas`);
   check(p.errors.length === 0, `${tag}: no page error ${p.errors.slice(0, 1)}`);
@@ -384,6 +416,36 @@ async function model(browser, opts) {
   const n = p.chats.length;
   await p.waitForTimeout(3800);
   check(p.chats.length > n, `${tag}: sent again after the countdown`);
+  // answers already running from this network: its own words (not « too many requests »), then the same countdown
+  p.plan = ["429c", "down"];
+  const before = p.chats.length;
+  await p.fill("#composer-input", "Encore une fois");
+  await p.keyboard.press("Control+Enter");
+  await p.waitForFunction(() => /déjà en cours|already running/.test([...document.querySelectorAll(".notice")].pop()?.innerText || ""));
+  const rc = await p.locator(".notice").last().innerText();
+  await p.screenshot({ path: path.join(SHOTS, `model-busy-${tag}.png`) });
+  // the card's primary button (« Passer sur Bird local ») reads: its words against its own background, WCAG AA
+  const ratio = await p.evaluate(() => {
+    const b = [...document.querySelectorAll(".notice-error .btn-primary")].pop();
+    if (!b) return null;
+    const lum = (c) => {
+      const [r, g, bl] = c.match(/[\d.]+/g).slice(0, 3).map((v) => {
+        const x = Number(v) / 255;
+        return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    };
+    const st = getComputedStyle(b);
+    const [l1, l2] = [lum(st.color), lum(st.backgroundColor)].sort((x, y) => y - x);
+    return (l1 + 0.05) / (l2 + 0.05);
+  });
+  check(ratio === null || ratio >= 4.5, `${tag}: the error card's primary button is readable (contrast ${ratio?.toFixed(1)})`);
+  check(
+    !/demandes en peu|requests in a short/.test(rc) && !/HTTP 429/.test(rc.split(fr ? "Détails" : "Technical")[0]) && !!(await p.$(".notice [data-until]")),
+    `${tag}: concurrency_limit in its own words, with the countdown`,
+  );
+  for (let i = 0; i < 60 && p.chats.length < before + 2; i++) await p.waitForTimeout(100); // the resend, node side
+  check(p.chats.length >= before + 2, `${tag}: sent again after the concurrency countdown`);
   // a friendly code with the server's English text: the French sentence, the raw text folded away
   p.plan = ["422"];
   await p.fill("#composer-input", "Une image");
@@ -456,7 +518,7 @@ async function settings(browser, opts) {
     `${tag}: no address, the mode is kept`,
   );
   await p.screenshot({ path: path.join(SHOTS, `settings-draft-${tag}.png`) });
-  await p.locator("#btn-back").click();
+  await backToChat(p);
   p.plan = ["ok"];
   await p.fill("#composer-input", "Bonjour");
   await p.keyboard.press("Control+Enter");

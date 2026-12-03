@@ -162,6 +162,14 @@ const prefs = (lang, extra = {}) =>
     ...extra,
   });
 
+// a phone's empty one-row composer shows the reasoning pill with the first words only (first-screen.css, 3f96df9):
+// type a draft first, as a person picks the bird for the message they are writing
+async function showPill(page) {
+  if (await page.locator("#rf-button").isVisible()) return;
+  await page.fill("#composer-input", "Bonjour");
+  await page.locator("#rf-button").waitFor({ state: "visible", timeout: 5000 });
+}
+
 (async () => {
   start(
     [
@@ -234,6 +242,7 @@ const prefs = (lang, extra = {}) =>
       await page.screenshot({ path: path.join(OUT, `lref-home-${name}.png`) });
 
       // the slider: three birds out of reach, their reason on hover and in the hint
+      await showPill(page);
       await page.click("#rf-button");
       await page.waitForSelector("#rf-menu:not([hidden])");
       const off = await page
@@ -288,6 +297,7 @@ const prefs = (lang, extra = {}) =>
       await page.locator('#model-menu [data-mode="demo"]').click();
       await page.waitForFunction(() => document.getElementById("rf-button")?.dataset.level === "chouette", null, { timeout: 8000 })
         .catch(async () => problems.push(`${name}: hosted model shows ${await page.locator("#rf-button").getAttribute("data-level")}, not the person's Chouette`)); // prettier-ignore
+      await showPill(page);
       await page.click("#rf-button");
       await page.waitForSelector("#rf-menu:not([hidden])");
       if (await page.locator("#rf-menu .rf-tick.rf-off").count())

@@ -92,7 +92,9 @@ async function noScroll(page, label) {
     await send(page, "Explique-moi le compostage en détail");
     const row = page.locator('[data-notice="cut"]');
     check(await row.count() === 1, "cut answer: one calm row");
-    check(/continue au-delà/.test(await row.innerText()), "cut answer: plain words, no « limite de longueur »");
+    // the calm row's words since b9a16e6 (i18n turn.cut « La réponse s'arrête ici : Bird peut la poursuivre. »)
+    const cutWords = await row.innerText();
+    check(/s'arrête ici[\s\S]*poursuivre/.test(cutWords) && !/limite|longueur|token/i.test(cutWords), "cut answer: plain words, no « limite de longueur »");
     check(await page.locator('[data-act="continue"]').count() === 1, "cut answer: « Continuer »");
     check(await page.locator(".chips-row .mchip").count() >= 1, "cut answer: next-step chips");
     await noScroll(page, "cut");

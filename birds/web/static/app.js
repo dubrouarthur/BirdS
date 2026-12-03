@@ -1126,10 +1126,10 @@ const VIEW_HASH = {
   studio: "#studio",
   api: "#api", // « Bird API »: the API console
 };
-function setHash(hash) {
+function setHash(hash, st = history.state) {
   try {
     history.replaceState(
-      history.state,
+      st,
       "",
       `${location.pathname}${location.search}${hash || ""}`,
     );
@@ -1166,7 +1166,9 @@ function openFromHash() {
         ? "api"
         : Object.keys(VIEW_HASH).find((v) => VIEW_HASH[v] === hash);
   if (!view) return false;
-  setHash(""); // the entry under the page is the chat: Back from the page lands there, not on the page again
+  // the entry under the page is the chat: Back from the page lands there, not on the page again. Its state goes
+  // too: a reload keeps the page's old {birdLayer, depth}, which Back then read as a Forward (the page stayed open)
+  setHash("", null);
   if (view === "model") showModelSettings();
   else showView(view);
   return true;
@@ -2509,6 +2511,8 @@ function httpMessage(status, detail) {
   if (code === "pair_required" || code === "pair_invalid" || code === "pair_locked")
     return t("local.err.pair");
   if (code === "quota_reached") return t("error.quota_reached"); // the day's quota, not the minute's
+  // answers already running from this network (another tab, a shared office line): said as such, the countdown follows
+  if (code === "concurrency_limit") return t("error.concurrency_limit");
   // a 429 from our server, the Vercel gateway or a proxy: the same words, whatever its body (SYS-06)
   if (status === 429) return t("error.rate_limited");
   if (code === "access_code") return t("error.access");
@@ -2953,6 +2957,8 @@ async function runTurn(turn, extra = {}) {
             ? "rate_limited"
             : detail?.code || `http_${response.status}`,
         message: httpMessage(response.status, detail),
+        // a 429 keeps « rate_limited » (countdown, resend); its cause picks the card's words
+        cause: detail?.code === "concurrency_limit" ? "concurrency_limit" : undefined,
         // the raw status and the server's own words, folded under « Détails techniques »
         detail: [`HTTP ${response.status}`, detail?.message]
           .filter(Boolean)
@@ -4399,9 +4405,13 @@ function refreshAll() {
 }
 
 let canvasClosedSide = false; // the canvas closed the sidebar: it opens again when the canvas closes
+let healthSeenDone = () => {};
+/** Resolves once the first health answer is in (or failed): the page then knows whether Bird local serves it. */
+const healthSeen = new Promise((done) => (healthSeenDone = done));
 async function init() {
   cx.ensureStyles();
   setStudioHooks({
+    ready: () => healthSeen, // the library's idle load waits for the first health (Bird local's pairing header)
     headers: () => requestHeaders(),
     onChange: (conv) => (saveConv(conv), updateTop()),
     openStudio: () => showView("studio"),
@@ -4740,6 +4750,7 @@ async function init() {
   delete document.documentElement.dataset.restoring; // theme.js: the hero's place is the conversation's now
   booted = true;
   await loadHealth();
+  healthSeenDone();
   renderChat();
   localStrip();
   // the page served by Bird local, opened without its code: ask for it once; the hosted page in Bird local mode:

@@ -11,6 +11,7 @@
 // in the page; no CSP or script error, no third party, no horizontal scroll. Screenshots FR/EN, light/dark, 360 px
 // and 1280 px (deviceScaleFactor 1) of: empty, error, after a choice, two folders. Look at them.
 const { chromium } = require("playwright");
+const { backToChat } = require("./nav-ui"); // the arrow, or the browser's Back on a desk with the sidebar open
 const { spawn, execFileSync } = require("child_process");
 const path = require("path");
 const fs = require("fs");
@@ -416,7 +417,7 @@ const L = (cfg, fr, en) => (cfg.lang === "en" ? en : fr);
 
       if (name === "fr-light-1280" || name === "en-dark-360") {
         // 5. « 2 dossiers » above the message box
-        await page.click("#btn-back");
+        await backToChat(page);
         const chip = page.locator("#local-folders .lf-chip");
         try {
           await chip.waitFor({ timeout: 5000 });

@@ -90,6 +90,8 @@ async function journey(browser, cfg) {
   check((await page.locator("#nav-account").innerText()).trim() === T.signin, `the sidebar says « ${T.signin} »`);
   await page.click("#nav-settings");
   await page.waitForSelector("#reglages-api .apikeys-line");
+  // the line reads « Chargement… » while /api/keys answers (api-keys.js block(true)): wait for the answer, not a delay
+  await page.waitForSelector('#reglages-api [data-act="apikeys-signin"]', { timeout: 10000 }).catch(() => {});
   const out = await sectionText(page);
   check(out.includes(T.out), `signed out: « ${T.out} »`);
   check(await page.evaluate(() => !!document.getElementById(document.getElementById("reglages-api").getAttribute("aria-labelledby"))), "the section's label points to a title that exists");

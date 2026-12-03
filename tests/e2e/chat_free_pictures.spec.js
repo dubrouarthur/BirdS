@@ -177,7 +177,9 @@ function seed(fixture) {
     for (let i = 0; i < n; i++) {
       const want = FIXTURE.turns[1].answer.web_images[i];
       const tile = tiles.nth(i);
-      const cred = tile.locator(".web-image-credit");
+      // since 4a24b78 the credit sits under the picture's link, not in it (its licence is a link to the terms: no
+      // link inside a link), so the tile's name is its title and source; the credit is read beside it
+      const cred = tile.locator("xpath=..").locator(".web-image-credit");
       check(
         (await cred.innerText()) === want.credit,
         `${name}: tile ${i} credit « ${await cred.innerText()} »`,
@@ -191,9 +193,13 @@ function seed(fixture) {
       check(!cut, `${name}: tile ${i} credit cut`);
       const label = (await tile.getAttribute("aria-label")) || "";
       check(
-        label.includes(want.licence) &&
-          label.includes(want.credit.split(" — ")[0]),
-        `${name}: tile ${i} aria-label without the credit: ${label}`,
+        label.includes(want.title || "") && label.length > 0,
+        `${name}: tile ${i} aria-label without its title: ${label}`,
+      );
+      const terms = await cred.locator("a").evaluateAll((as) => as.map((a) => [a.textContent, a.getAttribute("rel")]));
+      check(
+        terms.length === 0 || (terms[0][0] === want.licence && /license/.test(terms[0][1] || "")),
+        `${name}: tile ${i} licence link ${JSON.stringify(terms)}`,
       );
       check(
         (await tile.getAttribute("href")) === want.page,

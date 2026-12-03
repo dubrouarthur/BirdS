@@ -29,9 +29,11 @@ async function say(page, text) {
   // on a phone the sheet covers the chat (a modal): the person closes it to type, as here
   if (await page.evaluate(() => !!document.querySelector(".main")?.inert))
     await page.locator('#canvas [data-k="close"]').click();
+  // the message is a turn before its answer is waited for (the conversation's modules may still be on their way)
+  const before = await page.locator(".turn-user").count();
   await page.fill("#composer-input", text);
   await page.keyboard.press("Control+Enter");
-  await page.waitForTimeout(150);
+  await page.waitForFunction((n) => document.querySelectorAll(".turn-user").length > n, before, { timeout: 15000 });
   await idle(page);
   await reopen(page);
 }
@@ -105,7 +107,9 @@ async function run(name, options, { full = true, scheme = "light" } = {}) {
     "#composer-input",
     "Fais une présentation sur le plan vélo de l'entreprise",
   );
-  await page.keyboard.press("Enter");
+  // Ctrl+Enter sends everywhere (a plain Enter is a new line on a touch screen since 3869db0)
+  await page.keyboard.press("Control+Enter");
+  await page.waitForSelector(".turn-user", { timeout: 15000 });
   let during = 0;
   if (name.startsWith("phone")) {
     await idle(page);

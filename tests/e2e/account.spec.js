@@ -108,12 +108,18 @@ async function open(browser, cfg) {
   await page.goto(URL);
   await page.waitForSelector("#composer-input");
   await page.waitForFunction(() => !!document.querySelector(".dock-note")?.textContent.trim());
+  // the account's sidebar entry comes with the late modules: the app is ready to send and to open the panel then
+  await page.waitForSelector("#nav-account", { state: "attached" });
   return { context, page, seen, T: TEXT[lang], name, mobile: !!cfg.isMobile };
 }
 
 async function say(page, text) {
+  // each message becomes its own turn before the next one is typed (a send before the conversation's modules are
+  // in keeps only the last message asked: the box's text when they arrive)
+  const before = await page.locator(".turn-user").count();
   await page.fill("#composer-input", text);
   await page.click("#btn-send");
+  await page.waitForFunction((n) => document.querySelectorAll(".turn-user").length > n, before, { timeout: 15000 });
   await page.waitForFunction(() => !document.getElementById("btn-send").hidden, null, { timeout: 15000 });
   await sleep(120);
 }

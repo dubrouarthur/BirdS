@@ -121,6 +121,34 @@ test("English parity", () => {
   }
 });
 
+test("the full-screen map's focus trap counts a place's « ⋯ » menu (a <summary>) as a tab stop", () => {
+  // without it, Tab from the last place's menu left the modal map for <body> on a phone (maps.spec)
+  assert.match(widgets.FOCUSABLE, /details > summary/);
+  // a tiny tree: a link, then a place's menu (closed: its summary is the last stop, never the links it hides)
+  const node = (tag, parent, extra = {}) => {
+    const el = {
+      tag, parentElement: parent, open: false, rects: 1, ...extra,
+      matches: (sel) => sel === tag,
+      getClientRects: () => ({ length: el.rects }),
+      closest(sel) {
+        if (sel === "[hidden],[inert]") return null;
+        for (let n = el; n; n = n.parentElement) if (n.tag === sel) return n;
+        return null;
+      },
+    };
+    return el;
+  };
+  const root = node("section", null);
+  const link = node("a", root);
+  const menu = node("details", root);
+  const summary = node("summary", menu);
+  const copy = node("button", menu); // Chromium gives it boxes even while the menu is closed
+  root.querySelectorAll = () => [link, summary, copy];
+  assert.deepEqual(widgets.focusables(root), [link, summary]);
+  menu.open = true;
+  assert.deepEqual(widgets.focusables(root), [link, summary, copy]);
+});
+
 // owner report 02/12/2026: « cest quoi un maine coon », « Trouve des photos de Maine Coon sur internet. », then
 // « C'est quoi Maine Coon ? »: the card's chips offered the photos again
 test("a chip already done earlier in the conversation is not offered again (photos, card, news)", () => {

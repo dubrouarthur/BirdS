@@ -151,9 +151,12 @@ async function starter(browser, width) {
     return { text: el.value, sel: el.value.slice(el.selectionStart, el.selectionEnd), search: location.search };
   });
   check(linked.text === "Fais-moi mon brief du matin à Lyon" && linked.sel === "Lyon" && linked.search === "", `starter-${width}: /?qa=brief fills the request (${JSON.stringify(linked)})`);
+  // the box keeps the conversation's draft across a reload (bird.draft.<id>, 3869db0): an unknown key changes nothing
+  const draft = await page.inputValue("#composer-input");
   await page.goto(`${URL}?qa=%3Cscript%3E`);
   await page.waitForTimeout(500);
-  check((await page.inputValue("#composer-input")) === "", `starter-${width}: an unknown ?qa= does nothing`);
+  const after = await page.inputValue("#composer-input");
+  check(after === draft && !/script/i.test(after), `starter-${width}: an unknown ?qa= does nothing (${JSON.stringify(after)})`);
   check(page.errors.length === 0 && page.csp.length === 0, `starter-${width}: no page or CSP error`);
   check(page.thirdParty.length === 0, `starter-${width}: no third-party request`);
   await ctx.close();

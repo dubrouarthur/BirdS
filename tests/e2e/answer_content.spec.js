@@ -179,12 +179,14 @@ async function shot(page, el, file) {
     if (await badge.count()) await shot(page, badge.locator("xpath=ancestor::figure[1]").locator(".code-head"), `badge-${name}.png`);
 
     // ---- R10: human tool labels, no tick on « 0 sur 2 faites »
-    const names = await page.locator(".steps-names").allInnerTexts();
+    // textContent: past turns are « content-visibility: auto » (app.css, phone perf), and Chromium gives no innerText
+    // for what it skipped off screen
+    const names = await page.locator(".steps-names").allTextContents();
     check(!names.some((x) => /\b[a-z]+_[a-z_]+\b/.test(x)), `${name}: tool id in the steps line: ${names.join(" / ")}`);
     check(names.some((x) => /Fiche encyclopédique/.test(x)), `${name}: no « Fiche encyclopédique » label`);
     const failed = birds(page).nth(3).locator(".tplan").first();
     if (await failed.count()) {
-      check(/0 sur 2 faites/.test(await failed.innerText()), `${name}: plan count`);
+      check(/0 sur 2 faites/.test(await failed.textContent()), `${name}: plan count`);
       const tick = await failed.locator(":scope > summary .tplan-head-icon").evaluate((el) => el.closest("summary") && el.innerHTML).catch(() => "");
       check(!/M4\.5 10\.5l3\.5 3\.5/.test(tick || ""), `${name}: green check on « 0 sur 2 faites »`);
       await shot(page, failed, `plan-${name}.png`);
@@ -252,7 +254,10 @@ async function shot(page, el, file) {
     if (await work.count()) {
       await work.locator(":scope > summary").click();
       await page.waitForTimeout(250);
-      check((await work.locator(".tplan-item").count()) === 2 && (await work.locator(".timeline .step").count()) === 1 && (await work.locator(".rf-body").count()) === 1, `${name}: work line body`);
+      // an auto « Hirondelle » with nothing checked shows no flight header since aa0451c (flightShown: « Rapide » goes in
+      // the receipt line): the line opens on the plan and the step only
+      const body = [await work.locator(".tplan-item").count(), await work.locator(".timeline .step").count(), await work.locator(".rf-body").count()];
+      check(body.join() === "2,1,0", `${name}: work line body ${body.join("/")}`);
       await shot(page, work, `work-open-${name}.png`);
       await work.locator(":scope > summary").click();
     }
@@ -281,14 +286,16 @@ async function shot(page, el, file) {
     const [sw, cw] = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
     check(sw <= cw + 1, `${name}: horizontal scroll ${sw} > ${cw}`);
 
-    // ---- R9: the math renderer's licence in « À propos » (the site under /a-propos/), served by Bird itself
+    // ---- R9: the math renderer's licence on the site (since 017bb4c the licences live in the Conditions, « Propriété »,
+    // not in every footer), its file served by Bird itself
     if (name.startsWith("desk")) {
-      await page.goto(new globalThis.URL("/a-propos/", URL).href, { waitUntil: "networkidle" });
-      const oss = page.locator(".footer-oss");
-      check((await oss.count()) === 1 && /KaTeX[\s\S]*MIT/.test(await oss.innerText().catch(() => "")), `${name}: no KaTeX licence in À propos`);
+      await page.goto(new globalThis.URL("/a-propos/conditions", URL).href, { waitUntil: "networkidle" });
+      const oss = page.locator("#licences");
+      check((await oss.count()) === 1 && /KaTeX[\s\S]*MIT/.test(await oss.innerText().catch(() => "")), `${name}: no KaTeX licence in the Conditions`);
       if (await oss.count()) {
         const href = await oss.locator("a").first().evaluate((a) => a.href);
-        const status = await page.evaluate((u) => fetch(u).then((r) => r.status), href);
+        const own = new globalThis.URL(new globalThis.URL(href).pathname, URL).href; // the same file on this server
+        const status = await page.evaluate((u) => fetch(u).then((r) => r.status), own);
         check(new globalThis.URL(href).pathname === "/static/vendor/katex/LICENSE.txt" && status === 200, `${name}: licence link ${href} ${status}`);
         await shot(page, oss, `about-oss-${name}.png`);
       }

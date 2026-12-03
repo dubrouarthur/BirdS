@@ -32,12 +32,25 @@ async function idle(page) {
   await page.waitForSelector("#btn-send:not([hidden])", { timeout: 60000 });
 }
 
+// a phone keeps a section's tools behind its own ⋯ (canvas UX pass, data-k="tools-<block>"): opened first when needed
+async function blockTool(page, k, block) {
+  const el = page.locator(`#canvas [data-k="${k}-${block}"]`);
+  if (!(await el.isVisible())) {
+    await page.locator(`#canvas [data-path="${block}:title"]`).scrollIntoViewIfNeeded();
+    const more = page.locator(`#canvas [data-k="tools-${block}"]`);
+    if (await more.isVisible()) await more.click();
+  }
+  return el;
+}
+
 async function say(page, text) {
   if (await page.evaluate(() => !!document.querySelector(".main")?.inert))
     await page.locator('#canvas [data-k="close"]').click();
+  // the message is a turn before the wait for its answer (the conversation's modules may still be on their way)
+  const before = await page.locator(".turn-user").count();
   await page.fill("#composer-input", text);
   await page.keyboard.press("Control+Enter");
-  await page.waitForTimeout(150);
+  await page.waitForFunction((n) => document.querySelectorAll(".turn-user").length > n, before, { timeout: 15000 });
   await idle(page);
   // a phone: the sheet never opens by itself over the answer (docs/UX.md, lot 2); its toast opens it
   if ((await page.evaluate(() => matchMedia("(max-width: 1000px)").matches)) &&
@@ -216,9 +229,10 @@ async function run(name, options, scheme) {
   );
   // the next steps come late (the « suggestions » event after « final »): the row appears once, complete
   await page
-    .waitForSelector(".chips-row .mchip", { timeout: 15000 })
+    .waitForSelector(".chips-row:not(.chips-ghost) .mchip", { timeout: 15000 })
     .catch(() => {});
-  const chips = await page.locator(".chips-row .mchip").allInnerTexts();
+  // the ghost row (followups.js, aria-hidden) holds the place while the chips come: only the real row counts
+  const chips = await page.locator(".chips-row:not(.chips-ghost) .mchip").allInnerTexts();
   check(
     chips.length >= 2 &&
       chips.length <= 3 &&
@@ -254,7 +268,7 @@ async function run(name, options, scheme) {
 
   // 3. move the first section down: numbering follows
   await page.locator('#canvas [data-path="b1:title"]').hover();
-  await page.locator('#canvas [data-k="down-b1"]').click({ force: phone });
+  await (await blockTool(page, "down", "b1")).click();
   await page.waitForTimeout(250);
   const heads2 = await page.locator("#canvas .cv-h1").allInnerTexts();
   check(
@@ -266,7 +280,7 @@ async function run(name, options, scheme) {
   // 4. insert a « Attention » callout in a section
   const warn0 = await page.locator("#canvas .cv-callout.cv-tone-warn").count();
   await page.locator('#canvas [data-path="b2:title"]').hover();
-  await page.locator('#canvas [data-k="ins-b2"]').click({ force: phone });
+  await (await blockTool(page, "ins", "b2")).click();
   await page.locator('#canvas [data-k="ins-warn-b2"]').click();
   await page.waitForTimeout(250);
   check(
@@ -278,7 +292,7 @@ async function run(name, options, scheme) {
   // 5. ✦ on a section: two variants side by side, one chosen = a new version
   const v1 = await version(page);
   await page.locator('#canvas [data-path="b1:title"]').hover();
-  await page.locator('#canvas [data-k="ask-b1"]').click({ force: phone });
+  await (await blockTool(page, "ask", "b1")).click();
   await page.locator('#canvas [data-k="rw-shorter-b1"]').click();
   await page.waitForSelector("#canvas .cv-variants", { timeout: 20000 });
   await idle(page);
@@ -333,12 +347,10 @@ async function run(name, options, scheme) {
     at > 0 && at < heads3.length - 2,
     `the section goes where the template puts it (${heads3.join(" | ")})`,
   );
-  check(
-    /^Version \d+ du document/.test(
-      await page.locator(".turn-bird .md").last().innerText(),
-    ),
-    "« Version N » said",
-  );
+  // the patch names what changed and the version (3693604, describe_change): « Section 4 « Livrables » ajoutée
+  // après « Périmètre » (version 6, note de cadrage, 6 sections). »
+  const patchSaid = await page.locator(".turn-bird .md").last().innerText();
+  check(/Livrables/.test(patchSaid) && /version \d+/i.test(patchSaid), `what changed and « version N » said (« ${patchSaid.slice(0, 120)} »)`);
   check(
     /Version \d+/.test(
       await page

@@ -14,6 +14,7 @@
 //   - no third-party request, no CSP or script error, no horizontal scroll.
 // Screenshots at 360 px and 1440 px, light and dark (look at them). ONLY=<config part> narrows.
 const { chromium } = require("playwright");
+const { backToChat } = require("./nav-ui"); // the arrow, or the browser's Back on a desk with the sidebar open
 const path = require("path");
 const fs = require("fs");
 
@@ -281,7 +282,7 @@ async function closeSide(page, narrow) {
         path: path.join(OUT, `personal-settings-${name}.png`),
       });
       await noScroll(page, `${name}/settings`, problems);
-      await page.click("#btn-back");
+      await backToChat(page);
       await page.waitForTimeout(300);
       bodies.length = 0;
       await send(page, "Bonjour");
@@ -352,7 +353,8 @@ async function closeSide(page, narrow) {
       await older.hover();
       await older.locator(".conv-more").focus();
       await page.keyboard.press("Enter");
-      await page.waitForTimeout(150);
+      // the menu is open once its first item has the focus (a fixed pause lost the race on a busy machine)
+      await page.waitForFunction(() => !!document.activeElement?.dataset?.convAct, null, { timeout: 5000 }).catch(() => {});
       for (let i = 0; i < 6; i++) {
         const act = await page.evaluate(
           () => document.activeElement?.dataset?.convAct,
@@ -361,7 +363,7 @@ async function closeSide(page, narrow) {
         await page.keyboard.press("ArrowDown");
       }
       await page.keyboard.press("Enter");
-      await page.waitForTimeout(250);
+      await page.waitForFunction(() => /Épinglées/i.test(document.querySelector("#conv-list section h3")?.textContent || ""), null, { timeout: 5000 }).catch(() => {});
       const firstHead = await page
         .locator("#conv-list section h3")
         .first()

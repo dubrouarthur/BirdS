@@ -118,7 +118,7 @@ async function contactWithAddress(browser, lang) {
   const tag = `contact-${lang}`;
   if (ONLY && !tag.includes(ONLY)) return;
   const { ctx, page, third, errors } = await context(browser, 360, "light", lang === "fr" ? "fr-FR" : "en-US");
-  await page.route("**/config.js", (r) =>
+  await page.route("**/config.js*", (r) =>
     r.fulfill({ contentType: "text/javascript", body: 'window.BIRD_CONFIG = Object.freeze({ TRY_URL: "/", CONTACT_EMAIL: "contact@bird.invalid" });' }),
   );
   for (const p of lang === "fr" ? ["", "entrainer"] : ["en/", "en/training"]) {
