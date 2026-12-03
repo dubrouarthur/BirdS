@@ -3,7 +3,7 @@
   "fluid": true,
   "functions": {
     "app.py": {
-      "maxDuration": 60,
+      "maxDuration": 300,
       "excludeFiles": "{tests/**,docs/**,scripts/**,jobs/**,out/**,bench/**,dist/**,birds/synth/**,site/screenshots/**,site/COPY.md,**/__pycache__/**}"
     }
   },
