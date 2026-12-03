@@ -179,11 +179,32 @@ def test_gallery_is_a_tab_stop_only_when_it_scrolls():
     assert "scrollWidth > el.clientWidth" in js and 'removeAttribute("tabindex")' in js
 
 
+# the one exception, asked by the owner on 3 December 2026: the « Bird responsable » manifesto film on the energy page
+FILM = {"energie.html": "/assets/film/bird-responsable", "en/energy.html": "/assets/film/bird-responsible"}
+
+
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(SITE)))
 def test_no_screenshot_anywhere(page):
     """Owner decision, 2 December 2026: no screenshot on the site (the features are said in words, shown by the HTML
-    scenes). Only drawn SVG."""
-    assert "<video" not in text(page)
-    for src in re.findall(r'<(?:img|source)\b[^>]*\b(?:src|srcset)="([^"]+)"', text(page)):
-        assert src.endswith(".svg"), src
+    scenes). Only drawn SVG, and the manifesto film on the energy page only (FILM)."""
+    html = text(page)
+    film = FILM.get(str(page.relative_to(SITE)))
+    allowed = {film + ".mp4", film + "-4x5.mp4"} if film else set()
+    assert html.count("<video") == (2 if film else 0)  # 16:9 on wide screens, 4:5 on phones
+    for src in re.findall(r'<(?:img|source)\b[^>]*\b(?:src|srcset)="([^"]+)"', html):
+        assert src.endswith(".svg") or src in allowed, src
+    assert re.findall(r'\bposter="([^"]+)"', html) == ([film + ".webp", film + "-4x5.webp"] if film else [])
     assert not (SITE / "assets" / "img" / "app").exists()
+
+
+def test_the_film_is_played_on_request_and_has_its_text():
+    for page, base in FILM.items():
+        html = text(SITE / page)
+        for tag in re.findall(r"<video\b[^>]*>", html):
+            assert "autoplay" not in tag and 'preload="none"' in tag and "controls" in tag and "aria-label=" in tag
+        for cut in ("", "-4x5"):
+            assert (SITE / (base.lstrip("/") + cut + ".mp4")).stat().st_size < 9_000_000
+            assert (SITE / (base.lstrip("/") + cut + ".webp")).exists()
+        assert '<details class="film-text">' in html and html.count("<li>", html.index("film-text")) >= 11
+    assert sorted(p.name for p in (SITE / "assets" / "film").iterdir()) == sorted(
+        f"{n}{cut}.{ext}" for n in ("bird-responsable", "bird-responsible") for cut in ("", "-4x5") for ext in ("mp4", "webp"))

@@ -97,6 +97,7 @@ Les captures de contrôle ne sont pas rangées dans `site/` : elles alourdiraien
 
 - **Aucune capture d'écran**, ni sur le site ni en communication (décision du 2 décembre 2026) : les fonctions se disent en mots (grille « Bird en action ») et se montrent par les scènes HTML ci-dessous. `tests/test_site_brand.py` le vérifie.
 - Brief du matin : une fiche dessinée en HTML et SVG (`.bf-card`), compacte, jamais une vidéo de l'interface. Les vidéos LinkedIn restent dans `docs/marketing/`.
+- **Seule exception : le film « Bird responsable »** (manifeste de 48 s, demande du propriétaire du 3 décembre 2026), sur la page Énergie (FR `assets/film/bird-responsable.mp4`, EN `bird-responsible.mp4`, et leur coupe 4:5 `-4x5` montrée sous 640 px ; affiches WebP). Lecture au clic seulement (`preload="none"`, pas de lecture automatique), texte du film dans un `<details>`. Aucun autre `<video>` ni image matricielle : `tests/test_site_brand.py` tient la liste exacte.
 - Scènes (`[data-scene]` dans le HTML, lecteur dans `site.js`) : un échange rejoué en HTML et CSS, sans vidéo.
   `data-at` (apparition, en ms), `data-out` (disparition), `data-type` / `data-stream` (texte écrit lettre à lettre / mot à mot pendant `data-dur`).
   Sans JavaScript ou avec « réduire les animations », l'état final s'affiche ; la lecture ne tourne que quand la scène est visible.

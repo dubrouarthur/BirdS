@@ -4034,3 +4034,56 @@ main > section:first-child {
     margin-block: -12px;
   }
 }
+
+/* Energy page: the « Bird responsable » film (owner's request, 3 December 2026) — 16:9, poster first, no autoplay */
+.film .section-head {
+  margin-bottom: 0;
+}
+.film-fig {
+  margin: 2.5rem 0 0;
+}
+.film-video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: #0d0d10;
+}
+/* phones: the 4:5 cut (made for the LinkedIn feed) reads better than a small 16:9; preload="none" on both, so the
+   hidden one never downloads */
+.film-tall {
+  display: none;
+  aspect-ratio: 4 / 5;
+  max-width: 30rem;
+}
+@media (max-width: 640px) {
+  .film-wide {
+    display: none;
+  }
+  .film-tall {
+    display: block;
+  }
+}
+.film-text {
+  margin-top: 1rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+.film-text summary {
+  cursor: pointer;
+  display: list-item; /* keeps the disclosure triangle */
+  padding: 0.7rem 0; /* a 44 px touch target */
+  color: var(--ink);
+}
+.film-text summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.film-text ol {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  line-height: 1.6;
+}
