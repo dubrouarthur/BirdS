@@ -395,4 +395,10 @@ def canonical(tool: str, args) -> str:
             return [norm(x) for x in v]
         return v
 
+    if tool == "read_file" and isinstance(args, dict) and isinstance(args.get("path"), str):
+        # « canvas/kit.css », « ./kit.css » and « kit.css » read the same file (files._attached finds it in the
+        # workspace's own folders): one call, never the same failing read twice in a row (live 02/12/2026). Only
+        # those folders: « data/a.csv » and « b/a.csv » are two files (review 03/12/2026)
+        path = re.sub(r"^(?:\.?[\\/])+", "", args["path"].strip())
+        args = {**args, "path": re.sub(r"(?i)^(?:canvas|pieces-jointes)[\\/]+(?=[^\\/]+$)", "", path)}
     return tool + " " + json.dumps(norm(args), sort_keys=True, ensure_ascii=False, default=str)

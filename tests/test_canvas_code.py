@@ -134,7 +134,7 @@ def test_prompt_files_names_a_file_too_long_to_show():
 
 def test_hints_for_the_next_step_chips():
     h = code.hints(code.parse_files(THREE)["files"])
-    assert h == {"web": True, "lang": "html", "dark": False, "mobile": False, "js": True, "a11y": False, "motion": False, "files": 3}
+    assert h == {"web": True, "lang": "html", "dark": False, "mobile": False, "js": True, "a11y": False, "motion": False, "images": False, "files": 3}
     css = "@media (prefers-color-scheme: dark) {}\n@media (max-width: 600px) {}"
     h = code.hints([{"name": "index.html", "lang": "html", "text": f"<style>{css}</style>"}])
     assert h["dark"] and h["mobile"] and not h["js"]

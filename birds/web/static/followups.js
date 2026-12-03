@@ -132,6 +132,12 @@ export function suggestions(answer) {
       L("Ajoute des animations douces à la page.", "Add subtle animations to the page."),
       "canvas",
     );
+    // pictures: Bird searches free-licence ones and credits them (codemedia); never offered once the page has some
+    if (code.images === false) add(
+      L("Ajouter des images", "Add pictures"),
+      L("Ajoute des images libres de droits à la page.", "Add free-licence pictures to the page."),
+      "canvas",
+    );
   } else if (code && code.lang === "python") {
     add(
       L("Gérer les erreurs", "Handle errors"),
@@ -418,6 +424,16 @@ export function doneBefore(chip, earlier) {
   return false;
 }
 
+/** A next step that asks for pictures (« Ajoute des images aux châteaux »). */
+const PICTURE_ASK = /\b(?:ajout\w*|met[st]?|ins[eè]r\w*|illustr\w*|add|put|insert)\b[^.?!]{0,40}\b(?:images?|photos?|illustrations?|pictures?|visuels?)\b/i;
+
+/** The step this answer just did, offered again: a page that already shows pictures is never offered « Ajoute des
+ * images… » (live 02/12/2026, right after « ajoute des images »). The generic guard is nextsteps.already_asked. */
+export function justDone(answer, x) {
+  const code = answer?.canvas?.kind === "code" ? answer.canvas.hints : null;
+  return !!(code?.images && PICTURE_ASK.test(`${x?.label || ""} ${x?.prompt || ""}`));
+}
+
 /** The chips of an answer: Bird's own next steps first, then the widget chips (weather, map, draft…) to fill up
  * to three, without repeating a request. No regex cuts Bird's question into pieces any more. ``played``: the
  * request this answer replies to (a chip just clicked is never offered again under its own result); ``earlier``:
@@ -428,6 +444,7 @@ export function chipItems(answer, played = "", earlier = []) {
   const before = [...(earlier || []), ...(played ? [played] : [])];
   const own = cleanSuggestions(answer.suggestions)
     .filter((x) => !done || fold(x.prompt) !== done)
+    .filter((x) => !justDone(answer, x))
     .filter((x) => !breaksTimeline(x, answer))
     .filter((x) => !doneBefore(x, before))
     .map((x) => ({ ...x, kind: "next" }));
