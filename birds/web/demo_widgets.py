@@ -84,7 +84,9 @@ def recorded(url: str):
         if got is not None:
             return got
         # not recorded: as a missing page, never invented (and never « no sample published » for the tap water)
-        if u.hostname in ("fr.wikipedia.org", "en.wikipedia.org", "api.crossref.org", "hubeau.eaufrance.fr"):
+        # (OpenAlex too: « No work found » on lithium batteries would be a false answer, review of audit 4)
+        if u.hostname in ("fr.wikipedia.org", "en.wikipedia.org", "api.crossref.org", "api.openalex.org",
+                          "hubeau.eaufrance.fr"):
             from birds.harness.guard import ToolError
 
             raise ToolError("HTTP 404")  # not recorded: as a missing page, never invented

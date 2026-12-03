@@ -404,18 +404,44 @@ def chart_source(spec: dict, ctx) -> str:
         # « mets ça en graphique » under an answer with figures: the figures the user just read, charted as they are
         # and tagged as such (« Chiffres de la réponse précédente »), never as data Bird checked
         return "answer"
-    if EXAMPLE_ASK.search(ctx.request or ""):
+    if asks_example(ctx.request or ""):
         return "example"  # the user asked for made-up figures: drawn, labelled « Exemple fictif »
     return "model"
 
 
 # the user asks in so many words for figures that are not real (« un exemple fictif », « avec des données inventées »,
-# « dummy data »): the one case where make_chart draws numbers no one gave, under an « Exemple fictif » tag
+# « dummy data », « invente des chiffres »): the one case where make_chart draws numbers no one gave, under an
+# « Exemple fictif » tag. A guard, not a router: the word of fiction must qualify the figures themselves (« fake
+# news », « personnages imaginaires », « billets factices » are subjects, not an ask), and a refusal of them (« sans
+# chiffres inventés », « no dummy data », « pas des chiffres bidons ») is never read as one (review of audit 4).
+# French puts the adjective after its noun (« données fictives », « un graphique fictif »), English before it
+# (« dummy data », « a made-up chart »): each language in its own order, so « chart the sample of values » or « graphique
+# des fake news » never reads as one
+_FR_NOUN = r"(?:donn[ée]es|chiffres|valeurs|nombres|graphiques?|exemples?)"
+_FR_AFTER = (
+    r"(?:fictifs?|fictives?|fictionnel(?:le)?s?|invent[ée]e?s?|imaginaires?|bidons?|factices?|al[ée]atoires?|"
+    r"d'exemple)"
+)
+_EN_NOUN = r"(?:data|numbers|figures|values|charts?|graphs?|examples?)"
+_EN_BEFORE = r"(?:fictional|fictitious|made[-\s]up|dummy|fake|mock|placeholder|sample|example|random)"
+_GLUE = r"(?!(?:of|de|des|du|d'|the|a|an|le|la|les|un|une)\b)"  # one word between, never « of », « de », « the »
 EXAMPLE_ASK = re.compile(
-    r"\b(?:fictifs?|fictives?|invent[ée]e?s?|imaginaires?|bidons?|factices?|fausses\s+donn[ée]es|"
-    r"fictional|fictitious|made[-\s]up|dummy|fake|mock|placeholder|sample\s+data|example\s+data)\b",
+    rf"\b(?:{_FR_NOUN}\s+(?:{_GLUE}[\w'-]+\s+)?{_FR_AFTER}|(?:fausses?|faux)\s+{_FR_NOUN}"
+    rf"|{_EN_BEFORE}\s+(?:{_GLUE}[\w'-]+\s+)?{_EN_NOUN}"
+    rf"|(?:inventez?|imagine[sz]?)\s+(?:des\s+|les\s+|quelques\s+)?{_FR_NOUN}|make\s+up\s+(?:some\s+)?{_EN_NOUN})\b",
     re.I,
 )
+# a refusal just before (same clause): « sans », « pas de / des », « aucun », « no », « without », « don't use »…
+_REFUSED = re.compile(
+    r"\b(?:sans|pas|aucune?s?|jamais|ni|no|not|without|never|avoid|[ée]vite[rz]?|don'?t|do\s+not)"
+    r"(?:\s+[^\s,.;:!?()]+){0,2}\s*$",
+    re.I,
+)
+
+
+def asks_example(text: str) -> bool:
+    """Does the user ask for made-up figures (and not refuse them)?"""
+    return any(not _REFUSED.search(text[: m.start()]) for m in EXAMPLE_ASK.finditer(text or ""))
 MADE_UP = (
     "these figures are not in the request, a file or a tool result: nothing was drawn. Do not call make_chart with "
     "figures of your own. Ask the user for their figures, or fetch a source first (get_statistics for public "

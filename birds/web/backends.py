@@ -767,6 +767,9 @@ _DEMO_FUNCTION = re.compile(
     r"\b(?:python|javascript|js|typescript)\s+(?:function|method)\b"
 )
 
+# « mets ça en graphique », « chart these »: the figures of the answer just read (scenario_chart)
+_THAT = re.compile(r"\b(?:ça|ca|cela|ceci|ces\s+(?:chiffres|données|valeurs|résultats)|les\s+chiffres|this|that|it|these|"
+                   r"those|the\s+(?:figures|numbers))\b", re.I)
 _DEMO_CHART = re.compile(
     r"\b(?:graphiques?|graphes?|courbes?|diagrammes?|camemberts?|histogrammes?|charts?|graphs?|plots?)\b"
 )
@@ -2355,7 +2358,9 @@ class _DemoRun:
             data = [[r[0], r[1] * r[2]] for r in args["rows"]]  # the line totals, as the formulas compute them
             spec = {"title": t("Budget pilote par poste (démo)", "Pilot budget per item (demo)"), "type": "bar",
                     "columns": [args["columns"][0], args["columns"][3]], "rows": data, "unit": "€"}  # fmt: skip
-            return self._chart_out(spec, own_words(self.req.messages[-1].get("content") or ""), "model",
+            # the demo table's amounts are fictional (scenario_sheet says so): tagged « Exemple fictif », never as
+            # figures Bird vouches for (review of audit 4)
+            return self._chart_out(spec, own_words(self.req.messages[-1].get("content") or ""), "example",
                                    lead=t("Voici le graphique du tableau.", "Here is the chart of the table."))
         last = own_words(self.req.messages[-1].get("content") or "")
         if kind == "total":
@@ -2382,16 +2387,51 @@ class _DemoRun:
 
         t = self.t
         last = next((m["content"] for m in reversed(self.req.messages) if m["role"] == "user"), "").lower()
-        self.think(
-            "Les chiffres sont fournis : je les mets en graphique, sans chercher sur le web.",
-            "The figures are given: I chart them, without searching the web.",
-        )
         from birds.harness.agent import chart_call, figures_in
+        from birds.harness.tools.chart import asks_example
 
         mine = figures_in(own_words(last))
         if mine:  # the user's own figures: drawn as the harness draws them live (type from the shape of the data)
+            self.think(
+                "Les chiffres sont fournis : je les mets en graphique, sans chercher sur le web.",
+                "The figures are given: I chart them, without searching the web.",
+            )
             words = own_words(next((m["content"] for m in reversed(self.req.messages) if m["role"] == "user"), ""))
             return self._chart_out(chart_call(words, figures_in(words), self.lang), words, "request")
+        # as live (tools/chart.py chart_source): « mets ça en graphique » under an answer that wrote figures charts
+        # those figures, tagged « Chiffres de la réponse précédente »; « un exemple fictif » draws the demo's example,
+        # tagged « Exemple fictif »; anything else gets no figures of Bird's own (review of audit 4: the demo drew
+        # « Part des demandes par type » for « graphique des ventes par trimestre » or « des fake news par pays »)
+        prior = next((str(m.get("content") or "") for m in reversed(self.req.messages[:-1])
+                      if m.get("role") == "assistant"), "")  # fmt: skip
+        theirs = figures_in(prior) if prior and _THAT.search(own_words(last)) else None
+        if theirs:
+            self.think("Les chiffres sont dans ma réponse précédente : je les mets en graphique tels quels.",
+                       "The figures are in my previous answer: I chart them as they are.")  # fmt: skip
+            return self._chart_out(chart_call(prior, theirs, self.lang), prior, "answer",
+                                   lead=t("Voici le graphique des chiffres de ma réponse précédente.",
+                                          "Here is the chart of the figures in my previous answer."))  # fmt: skip
+        if not asks_example(own_words(last)):
+            self.think("Aucun chiffre n'est donné : je n'en invente pas, je propose une source.",
+                       "No figures are given: I invent none, I offer a source.")  # fmt: skip
+            return self.finish(
+                t("Pour un graphique juste, il me faut les chiffres : écrivez-les (« T1 120, T2 150, T3 170 »), "
+                  "joignez un fichier CSV ou Excel, ou demandez une statistique publique : Bird la récupère à la "
+                  "source, avec sa licence. Aucun chiffre n'est inventé.",
+                  "For a true chart I need the figures: write them (\"Q1 120, Q2 150, Q3 170\"), attach a CSV or "
+                  "Excel file, or ask for a public statistic: Bird fetches it from the source, with its licence. No "
+                  "figure is made up."),
+                next_steps=[
+                    t(("Avec mes chiffres", "Fais un graphique : T1 120, T2 150, T3 170, T4 210"),
+                      ("With my figures", "Make a chart: Q1 120, Q2 150, Q3 170, Q4 210")),
+                    t(("PIB France et Japon", "Graphique du PIB de la France et du Japon depuis 2010"),
+                      ("GDP of France and Japan", "Chart of the GDP of France and Japan since 2010")),
+                    t(("Un exemple fictif", "Fais un graphique avec des données fictives"),
+                      ("A made-up example", "Make a chart with made-up data")),
+                ],
+            )  # fmt: skip
+        self.think("Un exemple fictif est demandé : je le dessine, étiqueté comme tel.",
+                   "A made-up example is asked for: I draw one, labelled as such.")  # fmt: skip
         if re.search(r"\b(?:courbe|line|évolution|evolution)\b", last):
             args = {
                 "title": t("Demandes traitées par mois (démo)", "Requests handled per month (demo)"),
@@ -2433,7 +2473,7 @@ class _DemoRun:
                 "research stays marginal.",
             )
         spec, _ = normalize_chart(args, self.lang, last)
-        spec = {"id": "c1", **spec, "source": "model"}  # demo figures are invented: say so on the chart
+        spec = {"id": "c1", **spec, "source": "example"}  # made-up figures the user asked for: « Exemple fictif »
         index = self.steps
         self.steps += 1
         shown = {"title": spec["title"], "type": spec["type"]}

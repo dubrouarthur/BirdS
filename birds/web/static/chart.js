@@ -329,9 +329,11 @@ function drawBars(spec, fmt) {
   const widestValue = valueLabels
     ? Math.max(...vals.map((v) => textWidth(fmt(v))))
     : 0;
+  // the last tick is centred on the right edge of the plot: the margin holds half of it (« 8 000 Md$ » was cut at
+  // 360 px, review of audit 4)
   const m = {
     l: Math.round(widestLabel + 14),
-    r: Math.round(valueLabels ? widestValue + 12 : 16),
+    r: Math.round(Math.max(valueLabels ? widestValue + 12 : 16, textWidth(tf(t1)) / 2 + 4)),
     t: tall ? 28 : 12,
     b: 32,
   };

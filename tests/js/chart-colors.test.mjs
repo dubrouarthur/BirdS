@@ -104,3 +104,19 @@ test("horizontal bars: no tick label runs past the card's edge (audit 4: « 8 00
     assert.ok(right <= W + 0.5, `« ${tk.textContent} » ends at ${right}`);
   }
 });
+
+test("horizontal bars: the last tick of the scale stays inside the chart (« 8 000 Md$ » was cut, audit 4 review)", () => {
+  const years = Array.from({ length: 16 }, (_, i) => [String(2010 + i), 2600 + i * 20, 5800 - i * 60]);
+  const spec = { ...base, title: "PIB", unit: "Md$", columns: ["Année", "France", "Japon"], rows: years,
+    horizontal: true, source: "data" }; // prettier-ignore
+  const card = renderChart(spec, { lang: "fr" });
+  const svg = card._all().find((e) => e.tagName?.toLowerCase() === "svg");
+  const W = Number(String(svg.getAttribute("viewBox")).split(/\s+/)[2]);
+  const ticks = card._all().filter((e) => String(e.className || "") === "chart-tick");
+  assert.ok(ticks.length >= 2);
+  for (const t of ticks) {
+    const x = Number(t.getAttribute("x"));
+    const half = (String(t.textContent).length * 6.6) / 2; // textWidth's estimate under Node (no canvas)
+    assert.ok(x + half <= W + 0.5, `${t.textContent} at ${x} overflows ${W}`);
+  }
+});

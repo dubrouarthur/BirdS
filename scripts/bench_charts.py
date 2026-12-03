@@ -305,6 +305,12 @@ TRUTH = [
     ("un exemple fictif de graphique en barres", _Q4, [], "example"),
     ("make a bar chart with dummy data", _Q4, [], "example"),
     ("show me a line chart with made-up numbers", _Q4, [], "example"),
+    ("invente des chiffres et fais un graphique", _Q4, [], "example"),
+    ("je n'ai pas de chiffres, invente des données pour un graphique", _Q4, [], "example"),
+    ("mock up a bar chart with placeholder values", _Q4, [], "example"),
+    ("make a sample chart with fake data", _Q4, [], "example"),
+    ("fais un graphique fictif des ventes par trimestre", _Q4, [], "example"),
+    ("draw a made-up chart of sales", _Q4, [], "example"),
     # « mets ça en graphique » under an answer that wrote the figures: credited to that answer, tagged as such
     ("mets ça en graphique", _Q4, [], "answer", "Ventes : T1 120, T2 150, T3 90, T4 200."),
 ]
@@ -320,6 +326,18 @@ TRUTH_NO = [
     ("mets ça en graphique", _Q4, [], None, "Ventes : T1 120, T2 150."),  # half of them not in the answer either
     ("graphique de l'évolution du chômage en France", [["2020", 8.0], ["2021", 7.9], ["2022", 7.3]], []),
     ("chart of the GDP of Japan since 2015", [["2015", 4.4], ["2020", 5.0], ["2024", 4.1]], []),
+    # review of audit 4: a word of « fiction » that is not an ask for made-up figures (a refusal of them, a subject
+    # that is fake or imaginary): never an « Exemple fictif » of figures no one gave
+    ("fais un graphique des ventes sans chiffres inventés", _Q4, []),
+    ("graphique de la population, surtout pas de données fictives", _CITIES, []),
+    ("fais un graphique des ventes, je veux des vrais chiffres, pas des chiffres bidons", _Q4, []),
+    ("make a chart of GDP, no dummy data please", _Q4, []),
+    ("don't use made-up numbers, chart the GDP of Japan", _Q4, []),
+    ("graphique du nombre de fake news par pays", _Q4, []),
+    ("graphique des personnages imaginaires les plus populaires", _Q4, []),
+    ("chart of mock interview success rates", _Q4, []),
+    ("graphique des faux billets saisis par an (billets factices)", _Q4, []),
+    ("chart the sample of values from my survey", _Q4, []),
 ]
 
 

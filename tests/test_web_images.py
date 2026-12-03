@@ -470,11 +470,14 @@ def test_demo_chart_and_image():
     assert pick_scenario("Fais un graphique de la part des demandes") == "chart"
     assert pick_scenario("Fais un tableur avec un graphique") == "sheet"
     assert pick_scenario("Corrige l'orthographe de ce paragraphe") != "chart"
-    (spec,) = answer_of(demo_events("Fais un graphique de la part des demandes"))["charts"]
-    assert spec["type"] == "bar" and len(spec["rows"]) == 5 and spec["unit"] == "%"
+    # the demo's made-up figures only when a made-up example is asked for, tagged as such (review of audit 4); with
+    # no figures and no such ask, no chart (tests/test_data_audit4.py)
+    assert not answer_of(demo_events("Fais un graphique de la part des demandes")).get("charts")
+    (spec,) = answer_of(demo_events("Fais un graphique fictif de la part des demandes"))["charts"]
+    assert spec["type"] == "bar" and len(spec["rows"]) == 5 and spec["unit"] == "%" and spec["source"] == "example"
     assert [r[1] for r in spec["rows"]][1:4] == [27.5, 18, 12.5]
-    assert answer_of(demo_events("Trace la courbe"))["charts"][0]["type"] == "line"
-    assert answer_of(demo_events("Make a pie chart", "en"))["charts"][0]["type"] == "pie"
+    assert answer_of(demo_events("Trace la courbe avec des chiffres fictifs"))["charts"][0]["type"] == "line"
+    assert answer_of(demo_events("Make a pie chart with dummy data", "en"))["charts"][0]["type"] == "pie"
     (img,) = answer_of(demo_events("Cherche la consommation des petits modèles"))["web_images"]
     assert img["src"].startswith("/static/demo/") and img["demo"] is True
     asset = STATIC_DIR / "demo" / "petits-modeles.webp"
