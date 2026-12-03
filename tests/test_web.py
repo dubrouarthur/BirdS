@@ -810,8 +810,8 @@ def test_static_payload_budget():
     # pictures of a code page (canvas-code.js assets / .zip credits, the chip, the step's label, 03/12/2026): measured 3090812
     # a page older than the deploy (update.js / update-data.js, the line and the fallback, 03/12/2026): measured 3109809
     # and the workbook module « Classeur » (workbook.js, workbook-core.js, workbook.css loaded on first need; the card's
-    # lazy slot in widgets.js, « Tableur », « Ouvrir comme classeur »: +77.0 kB raw, 03/12/2026): measured 3186825
-    assert total < 3190325, f"static payload is {total} bytes"
+    # lazy slot in widgets.js, « Tableur », « Ouvrir comme classeur »: +77.4 kB raw, 03/12/2026): measured 3187220
+    assert total < 3190720, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
