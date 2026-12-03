@@ -101,8 +101,9 @@ def plan_for(request, words: str, lang: str, enabled: bool = True, attached: boo
         except Exception:  # noqa: BLE001
             canvas["table"] = None
     try:
-        p = turn.plan(words, canvas, lang, attached=attached)
+        p = turn.plan(words, canvas, lang, attached=attached, decide=decider(agent, lang))
     except Exception:  # noqa: BLE001 - the canvas must never break an ordinary turn
+        _LOG.warning("canvas plan failed", exc_info=True)
         return None
     if p is not None and p.mode == "create" and not isinstance((canvas or {}).get("doc"), dict) and \
             orphan_edit(words, p.kind):  # fmt: skip
@@ -123,6 +124,30 @@ def plan_for(request, words: str, lang: str, enabled: bool = True, attached: boo
     except Exception:  # noqa: BLE001
         _LOG.warning("canvas router failed", exc_info=True)
         return p
+
+
+def decider(agent, lang: str):
+    """The EditIntent call bound to this turn's model (``intent.decide``), or None (no model, the parsers' mode):
+    the rules then read the intent from the words."""
+    if agent is None or getattr(agent, "llm", None) is None:
+        return None
+    from birds.canvas import intent
+    from birds.harness import router
+
+    try:
+        mode, structured = router.resolve_mode(agent.cfg, agent.llm, deadline=time.monotonic() + 5.0)
+    except Exception:  # noqa: BLE001
+        return None
+    if mode == "regex":
+        return None
+
+    def decide(words: str, doc: dict):
+        got = intent.decide(agent.llm, agent.tok, words, doc, lang=lang, mode=mode, structured=structured)
+        _LOG.info(json.dumps({"event": "edit_intent", "source": got.source, "action": got.intent.get("action"),
+                              **{k: v for k, v in got.meta.items() if k in ("seconds", "fallback")}}))  # fmt: skip
+        return got
+
+    return decide
 
 
 _DELIVERABLE = re.compile(r"\b(?:deck|slides?|diapos?\w*|pr[ée]sentation|presentation|pitch|document|rapport|report|"
@@ -155,8 +180,8 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
     kind = doc.get("kind") or "deck"
     hint = "edit" if p is not None and p.mode != "create" else "new" if p is not None else "none"
     agent._open_artifact = (turn.describe(canvas, lang), hint)
-    if p is not None and p.mode in ("direct", "reopen", "restore"):
-        return p  # the words alone said the change (no model call needed for it)
+    if p is not None and (p.mode in ("direct", "reopen", "restore", "ask") or p.design):
+        return p  # the words alone said the change, or EditIntent already decided it (no second model call)
     got = router.plan_turn(agent, words, history, attached=attached, lang=lang, deadline=time.monotonic() + 30.0)
     d = got.decision
     if d is None or d.source not in ("model", "hybrid") or not d.canvas:
@@ -166,6 +191,13 @@ def _model_plan(agent, p, canvas: dict, words: str, lang: str, attached: bool, h
         if why:
             _LOG.info(json.dumps({"event": "canvas_router", "canvas": "edit", "veto": why}))
             return p
+        aid, ver = canvas.get("aid") or turn.new_aid(), int(canvas.get("version") or 1)
+        if kind in ("deck", "doc", "code"):
+            # the model said « edit »: EditIntent says what (a restyle, a layout, a component…); ``other`` keeps
+            # today's patch below
+            designed = turn.design_plan(words, doc, kind, aid, ver, None, lang, decider(agent, lang))
+            if designed is not None:
+                return designed
         made = turn.Plan("patch", kind, canvas.get("aid") or turn.new_aid(), doc, int(canvas.get("version") or 1),
                          turn.patch.named_target(words, doc) if kind in ("deck", "doc") else None)  # fmt: skip
         made.offer = turn.offer_of(canvas, words, lang)
@@ -245,6 +277,9 @@ def ref(run) -> dict | None:
         out["structure"] = {k: st[k] for k in ("template", "found", "missing", "complete")}
         out["next"] = templates.next_steps(doc, doc.get("lang") or "fr")
         out["repairs"] = len(c.get("repairs") or [])
+    if c.get("next"):  # a design edit's own next steps first, then the document's, three at most
+        more = [x for x in out.get("next") or [] if x not in c["next"]]
+        out["next"] = (list(c["next"]) + more)[:3]
     return out
 
 
@@ -254,6 +289,14 @@ def public(doc: dict) -> dict:
     for b in out.get("blocks") or []:
         for p in b.get("parts") or []:
             p.pop("exclude", None)
+    out.pop("look", None)
+    if isinstance(out.get("tokens"), dict) and out["tokens"] and out.get("kind") in ("deck", "doc"):
+        from birds.canvas import tokens
+
+        # the preview's variables of the document's tokens (canvas-tokens.js sets them with CSSOM): the same values
+        # the exports use; computed for the theme they were made on (a theme picked by hand afterwards drops them)
+        pal, _ = tokens.of_doc(out)
+        out["look"] = {"theme": pal.base, "vars": tokens.css_vars(pal), "fonts": tokens.fonts_used(pal)}
     return out
 
 
@@ -512,6 +555,8 @@ def run_direct(p: turn.Plan, ctx, agent, lang: str, mode: str):
     run.report = meter.report([], wall_seconds=time.monotonic() - t0, tool_calls=0, bytes_fetched=0,
                               measured_wh=None, **meter.energy_options(agent.cfg))  # fmt: skip
     run.canvas = {"aid": p.aid, "version": p.version + 1, "doc": doc}
+    if p.chips:  # a design edit's next steps (intent.Edit.chips): before the document's own
+        run.canvas["next"] = list(p.chips)
     return run
 
 
@@ -550,12 +595,16 @@ def run_reopen(p: turn.Plan, ctx, agent, lang: str):
     return run
 
 
-def run_said(p: turn.Plan, agent):
-    """One short question, no model call (an edit asked with nothing open and no earlier subject)."""
+def run_said(p: turn.Plan, agent, lang: str | None = None):
+    """One short question, no model call (an edit asked with nothing open and no earlier subject; a restyle that
+    names no colour), with its chips when it has some."""
     from birds.harness import meter
     from birds.harness.agent import Run
 
-    run = Run(lang="en" if "Which deliverable" in p.said else "fr", answer=p.said, stop_reason="answer")
+    lg = lang or ("en" if "Which deliverable" in p.said else "fr")
+    run = Run(lang="en" if lg == "en" else "fr", answer=p.said, stop_reason="answer")
+    if p.chips:
+        run.chips = list(p.chips)
     run.report = meter.report([], wall_seconds=0.0, tool_calls=0, bytes_fetched=0, measured_wh=None,
                               **meter.energy_options(agent.cfg))  # fmt: skip
     return run
@@ -581,7 +630,7 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     if p.mode == "restore":
         return run_restore(p, ctx, agent, lang)
     if p.mode == "ask":
-        return run_said(p, agent)
+        return run_said(p, agent, lang)
     if p.mode == "create" and p.prior:
         # the subject is the earlier request's; this message says what to change in the new version
         words, user_sent = f"{p.prior}\n{words}", f"{p.prior}\n\n{user_sent}"

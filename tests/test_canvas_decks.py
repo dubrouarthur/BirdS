@@ -132,8 +132,9 @@ def test_deck_themes_by_words_and_cycle():
     assert d["theme"] == "night"
     ops, _ = patch.direct_ops("passe en thème forêt", d)
     assert ops == [{"op": "theme", "theme": "forest"}]
-    ops, _ = patch.direct_ops("change le thème", d)
-    assert ops == [{"op": "theme", "theme": "corporate"}]  # night is the last of the four
+    # a vague ask no longer cycles to the next preset (design-flex, 03/12/2026): EditIntent asks which style
+    assert patch.direct_ops("change le thème", d) is None
+    assert patch.direct_ops("change le design", d) is None
 
 
 def test_css_palettes_mirror_the_pptx_palettes():

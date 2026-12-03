@@ -79,7 +79,7 @@ CASES: list[tuple[str, str, str]] = [
     ("sans images", "deck+", "unillustrate"),
     ("remove all the pictures", "deck+", "unillustrate"),
     # ---- other whole-deliverable changes
-    ("change le thème", "deck", "theme"),
+    ("change le thème", "deck", "ask"),  # no more theme cycle: which style is asked, with theme chips (intent.py)
     ("passe en thème nuit", "deck", "theme"),
     ("traduis tout en anglais", "deck", "rewrite"),
     ("translate the whole deck into French", "deck", "rewrite"),

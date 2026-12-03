@@ -1,0 +1,223 @@
+"""EditIntent (birds/canvas/intent.py): one short structured answer says what a design edit does, code does it."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from birds.canvas import dsl, intent, intents, patch, turn
+from birds.web import canvas_web
+
+DECK = """---
+title: Plan vélo
+---
+# Contexte
+- 40 % des trajets font moins de 5 km
+- Le vélo progresse
+# Marché
+- Vélos électriques
+- Location
+::: image query="vélo"
+:::
+# Planning
+- T1 : étude
+- T2 : pilote
+- T3 : déploiement
+# Conclusion
+Merci.
+"""
+DOC = "---\ntitle: R\n---\n# Introduction\nTexte.\n# Analyse\n" + "Une longue phrase d'analyse. " * 20 + \
+      "\n- a\n- b\n# Fin\nMerci.\n"  # fmt: skip
+
+
+@pytest.fixture
+def deck():
+    return dsl.parse(DECK, "deck")
+
+
+@pytest.fixture
+def doc():
+    return dsl.parse(DOC, "doc")
+
+
+def _plan(words, d, lang="fr", decide=None):
+    return turn.plan(words, {"aid": "a1", "version": 1, "doc": d, "open": True}, lang, decide=decide)
+
+
+def test_the_schema_offers_only_real_ids_and_short_enums(deck):
+    s = intent.schema(deck)
+    assert s["properties"]["target"]["enum"] == ["", "all", "b1", "b2", "b3", "b4"]
+    assert len(s["properties"]["component"]["enum"]) <= 13
+    assert s["properties"]["style"]["properties"]["font"]["enum"][1:] == list(intent.tokens.SAFE_FONTS)
+
+
+def test_a_restyle_changes_tokens_not_content(deck):
+    p = _plan("Change les couleurs : violet #6D28D9 et police Poppins", deck)
+    assert p.mode == "direct" and p.ops[0]["op"] == "style"
+    new, done, failed = patch.apply_all(deck, p.ops)
+    assert new["tokens"] == {"accent": "#6D28D9", "font_head": "Poppins", "font_body": "Poppins"}
+    assert [b["parts"] for b in new["blocks"]] == [b["parts"] for b in deck["blocks"]]  # no word changed
+    assert p.label == "Couleurs : violet #6D28D9 · police Poppins"
+    assert 2 <= len(p.chips) <= 3 and any("Revenir" in c["label"] for c in p.chips)
+
+
+def test_a_hex_the_words_do_not_name_is_dropped(deck):
+    got, notes = intent.check({"action": "restyle", "style": {"accent": "#FF0000", "font": "Poppins"}}, deck,
+                              "rends les couleurs plus modernes")  # fmt: skip
+    assert got["style"] == {} and len(notes) == 2
+    got, _ = intent.check({"action": "restyle", "style": {"accent": "#6d28d9"}}, deck, "en violet #6D28D9")
+    assert got["style"] == {"accent": "#6D28D9"}
+    got, _ = intent.check({"action": "relayout", "target": "b9", "layout": "hologram"}, deck, "x")
+    assert got["target"] == "" and got["layout"] == ""
+    assert intent.check({"action": "explode"}, deck, "x")[0] is None
+
+
+def test_brand_colours_not_given_are_asked_never_invented(deck):
+    p = _plan("Mets les couleurs de ma marque", deck)
+    assert p.mode == "ask" and not p.ops
+    assert p.chips[0]["label"] == "Indique tes couleurs (ex. #1E3A8A)"
+    p = _plan("Use my brand colours", deck, "en")
+    assert p.mode == "ask" and p.chips[0]["label"] == "Give your colours (e.g. #1E3A8A)"
+
+
+def test_an_unknown_font_becomes_the_nearest_said(doc):
+    p = _plan("Utilise la police Montserrat pour les titres", doc)
+    new = patch.apply_all(doc, p.ops)[0]
+    assert new["tokens"] == {"font_head": "Poppins"}
+    assert "Montserrat n'est pas disponible : Poppins, la plus proche, est utilisée" in p.said
+
+
+def test_a_relayout_refused_applies_the_nearest_and_offers_the_way(deck):
+    p = _plan("Mets la diapo 2 en deux colonnes", deck)  # slide 2 holds a picture
+    assert p.ops == [{"op": "layout", "id": "b2", "layout": "image-left"}]
+    assert p.chips[0]["label"] == "Retirer l'image pour passer en deux colonnes"
+    assert "ne peut pas passer en deux colonnes" in p.said and "Ajustements automatiques" in p.said
+    p = _plan("Mets la diapo 1 en deux colonnes", deck)
+    assert p.ops == [{"op": "layout", "id": "b1", "layout": "columns"}]
+
+
+def test_doc_columns_and_back(doc):
+    p = _plan("Mets la section Analyse sur deux colonnes", doc)
+    new = patch.apply_all(doc, p.ops)[0]
+    assert new["blocks"][1]["layout"] == "columns" and dsl.validate(new)["blocks"][1]["layout"] == "columns"
+    back = patch.apply_all(new, [{"op": "layout", "id": "b2", "layout": "flow"}])[0]
+    assert "layout" not in back["blocks"][1]
+    p = _plan("Mets la section 3 en deux colonnes", doc)  # one short line: said, with a chip, nothing applied
+    assert p.mode == "ask" and p.chips
+
+
+def test_a_component_conversion_and_a_pricing_block_without_invented_prices(deck):
+    p = _plan("Transforme la diapo 3 en frise", deck)
+    new = patch.apply_all(deck, p.ops)[0]
+    assert new["blocks"][2]["parts"][0] == {"t": "timeline", "items": [
+        {"when": "T1", "what": "étude"}, {"when": "T2", "what": "pilote"}, {"when": "T3", "what": "déploiement"}]}
+    p = _plan("Ajoute une section tarifs", deck)
+    new = patch.apply_all(deck, p.ops)[0]
+    rows = new["blocks"][-1]["parts"][0]["rows"]
+    assert all(c == "[à compléter]" for r in rows[1:] for c in r[1:])
+    assert p.chips[0]["label"] == "Indique tes tarifs"
+    p = _plan("Ajoute une section tarifs : Essentiel 9 €, Pro 29 €", deck)
+    new = patch.apply_all(deck, p.ops)[0]
+    assert "[à compléter]" not in json.dumps(new["blocks"][-1], ensure_ascii=False)
+
+
+def test_a_compound_ask_is_one_version_with_each_step(deck):
+    p = _plan("violet #6D28D9, mets la diapo 1 en deux colonnes et ajoute une jauge", deck)
+    assert [o["op"] for o in p.ops] == ["style", "layout", "insert"]
+    assert p.label.count("·") >= 2 and "Mise en page : diapo 1 en deux colonnes" in p.label
+    assert intent.steps("mets du violet et de l'or") == ["mets du violet et de l'or"]  # a colour list, one step
+
+
+def test_the_theme_cycle_is_gone_and_a_vague_ask_is_asked(deck):
+    assert patch.direct_ops("change le design", deck) is None
+    p = _plan("change le design", deck)
+    assert p.mode == "ask" and len(p.chips) == 3 and p.chips[0]["label"].startswith("Thème")
+    p = _plan("passe en thème nuit", deck)
+    assert p.mode == "direct" and p.ops == [{"op": "theme", "theme": "night"}]
+
+
+def test_offline_airy_and_the_model_decides_when_it_answers(deck):
+    p = _plan("rends le tout plus épuré", deck)
+    assert p.ops == [{"op": "style", "tokens": {"density": "airy"}}]
+
+    calls = []
+
+    def decide(words, d):  # the model's EditIntent wins over the rules
+        calls.append(words)
+        return intent.Decided({"action": "restyle", "target": "all", "style": {"base": "modern"}}, "model")
+
+    p = _plan("rends le tout plus épuré", deck, decide=decide)
+    assert calls and p.ops == [{"op": "theme", "theme": "modern"}] and p.design["source"] == "model"
+
+
+class _LLM:
+    def __init__(self, text):
+        self.text = text
+
+    def generate(self, prompt, n, stop, deadline=None, extra=None):
+        assert n == intent.MAX_TOKENS
+        return {"text": self.text}
+
+
+class _Tok:
+    pass
+
+
+@pytest.mark.parametrize("raw,source", [('"restyle","style":{"accent":"#6D28D9"}}', "model"), ("garbage", "fallback")])
+def test_decide_validates_the_answer_and_falls_back_to_the_rules(deck, raw, source, monkeypatch):
+    import birds.render
+
+    monkeypatch.setattr(birds.render, "prompt", lambda tok, msgs, tools, think: "PROMPT")
+    got = intent.decide(_LLM(raw), _Tok(), "violet #6D28D9", deck, mode="hybrid")
+    assert got.source == source
+    assert got.intent["action"] == "restyle" and got.intent["style"]["accent"] == "#6D28D9"
+
+
+def test_design_hint_leaves_questions_and_other_objects_alone():
+    assert intents.design_hint("Change les couleurs : violet #6D28D9", "deck")
+    assert intents.design_hint("police Poppins", "doc")
+    for q in ("Quelle police pour un CV ?", "c'est quoi Poppins", "Ne change pas les couleurs", "intègre une équipe",
+              "Mets un rappel lundi à 9h"):  # fmt: skip
+        assert not intents.design_hint(q, "deck"), q
+    assert not intents.design_hint("Change les couleurs", "")  # nothing open
+    assert not intents.design_hint("Change les couleurs", "sheet")
+
+
+def test_the_site_gets_its_kit_pattern_and_a_restyle_rewrites_tokens_css_only():
+    from birds.canvas import code as codefiles
+    from birds.canvas import codekit
+
+    page = codekit.apply_kit([dict(f) for f in codekit.template_files("landing")])
+    doc = {"v": 1, "kind": "code", "title": "B", "lang": "fr", "theme": None, "blocks": [], "media": {},
+           "code": codefiles.make_code(page)}  # fmt: skip
+    p = _plan("Ajoute une section tarifs", doc)
+    assert p.mode == "patch" and "[Composant du kit pricing]" in p.hint
+    assert "[Composant du kit pricing]" in turn.turn_message(p, "Ajoute une section tarifs", "fr")
+    p = _plan("Passe le site en violet #6D28D9", doc)
+    new = patch.apply_all(doc, p.ops)[0]
+    before = {f["name"]: f["text"] for f in codefiles.files_of(doc)}
+    after = {f["name"]: f["text"] for f in codefiles.files_of(new)}
+    changed = {n for n in after if after[n] != before.get(n)}
+    assert changed == {"tokens.css", "index.html"} and after["index.html"].count('href="tokens.css"') == 1
+
+
+def test_the_preview_gets_the_resolved_variables_and_the_chips_reach_the_answer(deck):
+    new = patch.apply_all(deck, [{"op": "style", "tokens": {"accent": "#6D28D9", "font_head": "Poppins"}}])[0]
+    out = canvas_web.public(new)
+    assert out["look"]["vars"]["--d-accent"] == "#6d28d9" and out["look"]["fonts"] == ["Poppins"]
+    assert "look" not in dsl.validate(out)  # the browser's copy comes back without it
+
+    class R:
+        canvas = {"aid": "a1", "version": 2, "doc": new, "next": [{"label": "A", "prompt": "a"}]}
+
+    assert canvas_web.ref(R)["next"][0] == {"label": "A", "prompt": "a"}
+
+
+def test_version_restore_restores_the_tokens(deck):
+    v2 = patch.apply_all(deck, [{"op": "style", "tokens": {"accent": "#6D28D9"}}])[0]
+    # the browser holds every version whole: « reviens à la v1 » makes v1 the newest, tokens and all
+    p = turn.plan("reviens à la v1", {"aid": "a1", "version": 2, "doc": v2, "open": True,
+                                       "versions": [(1, ""), (2, "Couleurs")]}, "fr")  # fmt: skip
+    assert p.mode == "restore" and p.ops[0]["to"] == 1
+    assert "tokens" not in dsl.validate(deck) and dsl.validate(v2)["tokens"] == {"accent": "#6D28D9"}

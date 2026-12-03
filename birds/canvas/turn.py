@@ -829,12 +829,43 @@ class Plan:
     # « make slide 2 shorter » with nothing open: the earlier request the new version is made from (its subject), so
     # a deck is never started from an empty subject (live 02/12/2026: « The Future of Work », asked by nobody)
     prior: str = ""
+    chips: list | None = None  # 2-3 next steps of a design edit (intent.Edit.chips), shown under the answer
+    hint: str = ""  # a design edit the model writes (a component's block, a kit pattern): one line for its prompt
+    design: dict | None = None  # the EditIntent(s) of this turn and their source (model | rules), for the logs
 
 
-def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attached: bool = False) -> Plan | None:
+def design_plan(words: str, doc: dict, kind: str, aid: str, ver: int, target: str | None, lang: str,
+                decide=None) -> Plan | None:
+    """A design edit (colours, fonts, layout, a component: ``intents.design_hint``): EditIntent says what, code does
+    it (birds/canvas/intent.py). A direct plan when code could change the document; a question with chips when the
+    words name no colour to apply; a patch with a one-line hint when the model must write the block; else None."""
+    from . import intent
+
+    e = intent.plan(words, doc, lang, target, decide)
+    if e is None:
+        return None
+    info = {"intents": e.intents, "source": e.source}
+    if e.ops:
+        p = Plan("direct", kind, aid, doc, ver, None, e.ops, e.said, label=e.label or e.said[:80])
+        p.chips, p.design = e.chips, info
+        return p
+    if e.said:  # nothing to apply: one question, its chips (never a version identical to the one shown)
+        p = Plan("ask", kind, aid, doc, ver, said=e.said)
+        p.chips, p.design = e.chips, info
+        return p
+    if e.hint:
+        p = Plan("patch", kind, aid, doc, ver, target if kind in ("deck", "doc") else None)
+        p.hint, p.design = e.hint, info
+        return p
+    return None
+
+
+def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attached: bool = False,
+         decide=None) -> Plan | None:  # fmt: skip
     """The canvas plan for this turn, or None for an ordinary turn. ``canvas`` is what the browser sent of the
     artifact it shows ({'aid', 'version', 'doc', 'target'}), already validated. ``attached``: files came with the
-    message (a question about them is never a creation)."""
+    message (a question about them is never a creation). ``decide``: the EditIntent call of a design edit
+    (``intent.decide`` bound to the model, see canvas_web.plan_for); None: the rules read it from the words."""
     if not enabled:
         return None
     if canvas and canvas.get("ref"):  # the panel is closed: only an explicit edit of a part of it reopens it
@@ -889,7 +920,8 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
             return Plan("restore", kind, canvas["aid"], doc, int(canvas.get("version") or 1),
                         ops=[{"op": "restore", "to": to, "next": max(n for n, _ in versions) + 1}], said=said,
                         label=(f"Version {to} restored" if en else f"Version {to} restaurée"))  # fmt: skip
-        if intents.edit_ask(words, kind or "deck", targeted=bool(target), shown=shown):
+        design = kind in ("deck", "doc", "code") and intents.design_hint(words, kind, shown=shown)
+        if design or intents.edit_ask(words, kind or "deck", targeted=bool(target), shown=shown):
             aid = canvas.get("aid") or new_aid()
             ver = int(canvas.get("version") or 1)
             # the words alone say the change (on the block pointed at too: « supprime cette diapo », « passe au
@@ -898,12 +930,23 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
             if found:
                 ops, what = found
                 return direct_plan(kind, aid, doc, ver, ops, what, lang)
+            made = None
+            if design:  # colours, fonts, layout, a component: EditIntent says what, code does it
+                made = design_plan(words, doc, kind, aid, ver, target, lang, decide)
+                if made is not None and made.mode != "patch":
+                    return made
             variants = 2 if target and canvas.get("variants") and kind == "doc" else 0
             if not target and kind in ("deck", "doc"):
                 # « améliore la section 2 », « développe la partie sur le marché »: the edit is aimed at that block
                 target = patch.named_target(words, doc)
             p = Plan("patch", kind, aid, doc, ver, target, variants=variants)
             p.offer = offer_of(canvas, words, lang)
+            if made is not None:  # the block the model writes, in the component EditIntent named
+                p.hint, p.design = made.hint, made.design
+            if kind == "code" and design:
+                from . import intent
+
+                p.hint = intent.site_hint(words, doc, lang) or p.hint  # « ajoute une section tarifs »: the kit's pattern
             return p
     kind = intents.ask(words, attached=attached)
     if kind is None:
@@ -968,8 +1011,8 @@ def turn_message(p: Plan, user_sent: str, lang: str) -> str:
     doc = p.base or {}
     if doc.get("kind") == "code":
         shown, _ = codefiles.prompt_files(codefiles.files_of(doc))
-        return user_sent + "\n\n" + CODE_PATCH[lg].format(files=shown)
-    more = "\n\n" + p.offer if p.offer else ""
+        return user_sent + "\n\n" + CODE_PATCH[lg].format(files=shown) + ("\n\n" + p.hint if p.hint else "")
+    more = ("\n\n" + p.offer if p.offer else "") + ("\n\n" + p.hint if p.hint else "")
     if p.target:
         b = next(x for x in doc.get("blocks") or [] if x.get("id") == p.target)
         if p.variants:

@@ -321,6 +321,55 @@ _CODE_IT = re.compile(r"^\W*(?:ok\W+|alors\W+|maintenant\W+)?code[rsz]?\s+(?:le|
                       r"tout|it|that|this)\b", re.I)  # fmt: skip
 
 
+# The design vocabulary of an edit (colours, brand, fonts, layout, a component): with a deliverable open, a hint that
+# the message changes its look or its structure (birds/canvas/intent.py then says how). A hint, never the decider.
+_DESIGN = re.compile(
+    r"\b(?:couleurs?|colou?rs?|charte(?:\s+graphique)?|polices?|fonts?|typo(?:graphie)?|typography|logo|brand|"
+    r"colonnes?|columns?|jauges?|gauges?|tarifs?|pricing|frises?|timeline|en-t[êe]te|header|[ée]pur[ée]e?|"
+    r"a[ée]r[ée]e?|airy|cleaner|minimalist[ea]?|minimal|compacte?|mise en page|layout|design|look|habillage|"
+    r"mod[èe]le|template|palette|accent|th[èe]me|theme|faq|[ée]quipe|team|cartes|cards|tableau|table|"
+    r"[ée]tapes|steps|indicateurs?|kpis?|"
+    r"violet|violette|bleu marine|navy|bordeaux|turquoise|teal|purple|dor[ée]e?|gold|rouge|red|vert|green|"
+    r"orange|bleu|blue|rose|pink|noir|black|gris|grey|gray|"
+    r"poppins|inter|source serif|montserrat|roboto|helvetica|arial|garamond|georgia|lato|open sans|playfair)"
+    r"(?![\w-])|#[0-9a-f]{3}(?:[0-9a-f]{3})?(?![\w-])",
+    re.I,
+)
+_DESIGN_VERB = re.compile(
+    r"\b(?:(?:re)?mets?|(?:re)?mettre|passe[rz]?|change[rz]?|utilise[rz]?|applique[rz]?|ajoute[rz]?|rajoute[rz]?|"
+    r"transforme[rz]?|rends|fais|remplace[rz]?|use|apply|put|make|add|turn|switch|set)\b|^\W*(?:en|in)\s|"
+    r"#[0-9a-f]{3}", re.I)  # fmt: skip
+# a question about colours or fonts, not a change: « quelle police pour un CV ? », « c'est quoi Poppins »
+_DESIGN_QUESTION = re.compile(
+    r"^\W*(?:quel(?:le)?s?|qu['’]est-ce|c['’]est quoi|comment|pourquoi|est-ce que|which|what|how|why|is|are|do|"
+    r"does)\b|\?\s*$", re.I)  # fmt: skip
+
+
+def design_hint(words: str, kind: str, shown: bool = True) -> bool:
+    """The words change the look or the structure of the open deliverable (« mets les couleurs de ma marque »,
+    « police Poppins », « la diapo 3 en deux colonnes », « ajoute une section tarifs »). Never a question (« quelle
+    police pour un logo ? »), never with nothing open (``kind`` empty), never on a closed panel unless a part of the
+    deliverable is named."""
+    w = own_words_of(words or "").strip()
+    if not w or not kind or kind == "sheet" or len(w) > 400:
+        return False
+    if _DESIGN_QUESTION.search(w) and not re.search(r"\b(?:peux-tu|pourrais-tu|can you|could you)\b", w, re.I):
+        return False
+    if not shown and not _NAMED_PART.search(w):
+        return False
+    if _HOLD.search(w.replace("?", "")) and re.search(r"\b(?:ne|n['’]|pas|don['’]?t|rien)\b", w, re.I):
+        return False  # « ne change pas les couleurs »
+    if not _DESIGN.search(w):
+        return False
+    # a verb of change, or a short style phrase (« police Poppins », « violet #6D28D9 »): « intègre une équipe » or
+    # « la team de demain » are not design edits
+    return bool(_DESIGN_VERB.search(w) or (len(w.split()) <= 8 and _STRONG_DESIGN.search(w)))
+
+
+_STRONG_DESIGN = re.compile(r"\b(?:couleurs?|colou?rs?|polices?|fonts?|typo\w*|palette|charte|th[èe]me|theme|compact\w*|mise en page|layout|airy|minimal\w*|"
+                            r"colonnes?|columns?|[ée]pur[ée]e?|a[ée]r[ée]e?)\b|#[0-9a-f]{3}", re.I)  # fmt: skip
+
+
 def edit_like(words: str, kind: str = "") -> bool:
     """The words carry an edit verb (« ajoute », « intègre », « mets à jour », « code ça »): with an artifact open,
     a follow-up that may change it. A hint only (the router decides, see ``router`` ``canvas``)."""

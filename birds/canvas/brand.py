@@ -160,3 +160,102 @@ def is_press(url: str) -> bool:
     u = str(url or "").split("#", 1)[0].rstrip("/")
     return u in {p.rstrip("/") for p in about.PAGE.values()}
 
+
+# ------------------------------------------------------------------ a person's brand: colours and fonts they NAMED
+# « Change les couleurs : violet #6D28D9 et police Poppins »: the colours and fonts of a restyle come from the words
+# only (a hex written, a colour named, a font named), never from the model's taste. The model's EditIntent may emit a
+# hex: ``intent.check`` keeps it only when ``extract`` found it in the words.
+NAMED: tuple[tuple[str, str], ...] = (
+    (r"bleu (?:marine|nuit)|navy(?: blue)?", "#1E3A5F"), (r"bordeaux|burgundy|maroon", "#7F1D1D"),
+    (r"turquoise|teal|sarcelle", "#0D9488"), (r"violet|violette|mauve|purple|pourpre", "#6D28D9"),
+    (r"or|dor[ée]e?|gold|golden", "#C9A227"), (r"rouge|red", "#C62828"), (r"vert|verte|green", "#2E7D32"),
+    (r"orange", "#E8590C"), (r"bleu|bleue|blue", "#1D4ED8"), (r"rose|pink", "#DB2777"),
+    (r"noir|noire|black", "#111827"), (r"gris|grise|grey|gray", "#4B5563"),
+)  # fmt: skip
+_NAMED_RX = [(re.compile(rf"(?<![\w#-])(?:{rx})(?![\w-])", re.I), hx) for rx, hx in NAMED]
+# a colour word means a colour only near a colour context (« en violet », « couleur or », « violet #… »): « or » is
+# also a French conjunction, « rose » a flower, « orange » a fruit or a company
+_COLOR_CTX = re.compile(r"\b(?:couleurs?|colou?rs?|teintes?|tons?|palette|charte|accent|fond|background|th[èe]me|"
+                        r"en|in|du|de|le|la|un|une|plus|more|sobre|marque|brand|primary|principale?|secondaire|"
+                        r"secondary|titres?|headings?|use|utilise|mets?|put|make it)\s*:?\s*$", re.I)  # fmt: skip
+# the stricter context of the ambiguous words (« une rose » is a flower, « l'or » a metal): a colour word before them
+_STRICT_CTX = re.compile(r"\b(?:couleurs?|colou?rs?|teintes?|tons?|palette|charte|accent|fond|background|en|in|"
+                         r"du|de l['’]|plus|more|titres?|headings?|et|and)\s*:?\s*$", re.I)  # fmt: skip
+_HEX_RX = re.compile(r"(?<![\w&])#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})(?![\w])")
+# fonts people name: the bundled ones, then well-known ones mapped to the nearest bundled one of the same category
+_KNOWN_FONTS = {
+    "inter": "sans", "poppins": "geometric", "source serif": "serif", "georgia": "serif", "carlito": "sans",
+    "calibri": "sans", "montserrat": "geometric", "roboto": "sans", "open sans": "sans", "lato": "sans",
+    "helvetica": "sans", "arial": "sans", "futura": "geometric", "avenir": "geometric", "raleway": "geometric",
+    "nunito": "geometric", "garamond": "serif", "times": "serif", "times new roman": "serif", "merriweather": "serif",
+    "playfair": "serif", "playfair display": "serif", "baskerville": "serif", "comic sans": "sans",
+    "segoe": "sans", "verdana": "sans", "dm sans": "sans", "work sans": "sans", "libre baskerville": "serif",
+}  # fmt: skip
+_NEAREST = {"sans": "Inter", "geometric": "Poppins", "serif": "Source Serif 4"}
+_FONT_CTX = re.compile(r"\b(?:police|polices|font|fonts|typo|typographie|typography|typeface|caract[èe]res?)\b",
+                       re.I)  # fmt: skip
+
+
+def extract(words: str) -> dict:
+    """What the words NAME of a brand: {'hex': ['#6D28D9'], 'named': [('violet', '#6D28D9')], 'fonts': ['Poppins'],
+    'unknown_fonts': [('Montserrat', 'Poppins')]}. ``hex``: every colour written or named (written first), upper
+    case, at most 4. ``unknown_fonts``: a font named that Bird does not bundle, with the nearest bundled one of its
+    category. Pure; never invents a value."""
+    from . import tokens
+
+    text = str(words or "")[:600]
+    out: dict = {"hex": [], "named": [], "fonts": [], "unknown_fonts": []}
+    for m in _HEX_RX.finditer(text):
+        h = m.group(1)
+        h = "".join(c * 2 for c in h) if len(h) == 3 else h
+        h = "#" + h.upper()
+        if h not in out["hex"]:
+            out["hex"].append(h)
+    bare = _HEX_RX.sub(" ", text)
+    hits = []
+    for rx, hx in _NAMED_RX:
+        for m in rx.finditer(bare):
+            before = bare[max(0, m.start() - 24):m.start()]
+            after = bare[m.end():m.end() + 6]
+            word = m.group(0).lower()
+            if word in ("or", "rose", "orange", "dorée", "doree") and not _STRICT_CTX.search(before):
+                continue  # « or » the conjunction, « une rose », « Orange » the company
+            if not (_COLOR_CTX.search(before) or re.match(r"\s*(?:#|,|et\b|and\b|/|\+)", after) or
+                    re.search(r"(?:couleurs?|colou?rs?|palette|charte)\b", text, re.I)):  # fmt: skip
+                continue
+            if any(m.start() < e and s < m.end() for s, e, _, _ in hits):
+                continue  # « bleu marine » is one colour, not « bleu » too
+            hits.append((m.start(), m.end(), word, hx))
+    for _, _, word, hx in sorted(hits):
+        out["named"].append((word, hx))
+        if hx not in out["hex"]:
+            out["hex"].append(hx)
+    out["hex"] = out["hex"][:4]
+    low = text.lower()
+    found = []
+    for name in sorted(_KNOWN_FONTS, key=len, reverse=True):
+        for m in re.finditer(rf"(?<![\w-]){re.escape(name)}(?:\s*4)?(?![\w-])", low):
+            if any(m.start() < e and s < m.end() for s, e, _ in found):
+                continue
+            found.append((m.start(), m.end(), name))
+    named_font = bool(_FONT_CTX.search(text))
+    for _, _, name in sorted(found):
+        safe = next((f for f in tokens.SAFE_FONTS if f.lower().startswith(name)), None)
+        if name == "calibri":
+            safe = "Carlito"
+        capital = text[low.index(name):low.index(name) + 1].isupper()
+        if safe and (named_font or name in ("poppins", "source serif") or (name == "inter" and capital)):
+            if safe not in out["fonts"]:
+                out["fonts"].append(safe)
+        elif named_font and not safe:
+            nearest = _NEAREST[_KNOWN_FONTS[name]]
+            shown = text[low.index(name):low.index(name) + len(name)]
+            out["unknown_fonts"].append((shown[:1].upper() + shown[1:], nearest))
+    return out
+
+
+def font_note(unknown: str, nearest: str) -> dict:
+    """« Montserrat n'est pas disponible : Poppins, la plus proche, est utilisée » (FR/EN)."""
+    return {"fr": f"{unknown} n'est pas disponible : {nearest}, la plus proche, est utilisée",
+            "en": f"{unknown} isn't available: using the closest, {nearest}"}  # fmt: skip
+
