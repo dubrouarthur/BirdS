@@ -248,3 +248,79 @@ def test_the_relay_token_is_kept_private_on_the_machine(tmp_path, monkeypatch):
         )
     with pytest.raises(ValueError):
         L.redeem("file:///etc", "t", "x")
+
+
+# ---------------------------------------------------------------- the market data relay (audit 4)
+
+
+def test_the_quote_relay_needs_the_key_and_a_live_installation(monkeypatch):
+    """Bird local keeps the share prices of the online mode: Bird's site relays the licensed feed, with the same
+    token, rate and daily limits as the search relay; off without a key; only an instrument of Bird's list."""
+    from birds.harness.tools.opendata import finance
+
+    seen = []
+
+    def series(ctx, inst, days, key):
+        seen.append((inst.key, days, key))
+        return [("2026-11-26", 600.0), ("2026-11-27", 610.5)], {"currency": "EUR", "asof_kind": "close"}
+
+    monkeypatch.setattr(finance, "twelve_series", series)
+    app, _ = make()
+    with TestClient(app) as c:
+        assert c.post("/api/quote/relay", json={"key": "lvmh"}).status_code == 404  # no key: no relay
+    app, fake = make(twelvedata_api_key="k-srv", relay_daily=2)
+    fake.grant(EMAIL)
+    with TestClient(app) as c:
+        assert c.post("/api/quote/relay", json={"key": "lvmh"}).json()["detail"]["code"] == "beta_closed"
+        sign_in(c)
+        ticket = c.post("/api/local/beta/ticket").json()["ticket"]
+        token = c.post("/api/local/beta/redeem", json={"ticket": ticket}).json()["relay_token"]
+        mine = {"X-Bird-Relay": token}
+        assert c.post("/api/quote/relay", json={"key": "lvmh"}, headers={"X-Bird-Relay": token[:-1] + "Z"}
+                      ).status_code == 403  # fmt: skip
+        assert c.post("/api/quote/relay", json={"key": "bitcoin"}, headers=mine).status_code == 422  # not the feed's
+        assert c.post("/api/quote/relay", json={"key": "../x"}, headers=mine).status_code == 422
+        r = c.post("/api/quote/relay", json={"key": "lvmh", "days": 31}, headers=mine)
+        assert r.status_code == 200 and r.json()["rows"] == [["2026-11-26", 600.0], ["2026-11-27", 610.5]]
+        assert r.json()["currency"] == "EUR" and r.json()["source"]["label"] == "Twelve Data"
+        assert "k-srv" not in r.text and seen == [("lvmh", 31, "k-srv")]
+        c.post("/api/quote/relay", json={"key": "lvmh"}, headers=mine)
+        assert c.post("/api/quote/relay", json={"key": "lvmh"}, headers=mine).json()["detail"]["code"] == "quota_reached"
+
+
+def test_bird_local_quotes_shares_through_the_relay():
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from birds.harness import Config, Context
+    from birds.harness.tools.opendata import finance
+
+    sent = []
+
+    class Http:
+        def __init__(self, status=200, body=None):
+            self.status, self.body = status, body
+
+        def post(self, url, json=None, headers=None, timeout=None):
+            sent.append((url, json, headers))
+            return httpx.Response(self.status, json=self.body or {})
+
+    cfg = Config(workspace=Path("."), audit_file=None, search_relay_url="https://www.askbird.io/",
+                 search_relay_token="brl_tok")  # fmt: skip
+    assert finance.usable({"symbols": "LVMH"}, cfg)  # the share is offered, as online
+    rows = [["2026-11-%02d" % d, 600 + d] for d in range(2, 28)] + [["bad", 1], ["2026-11-28", "NaN"]]
+    ctx = Context(config=cfg, http=Http(body={"rows": rows, "currency": "EUR"}), lang="fr", request="cours de LVMH")
+    ctx.now = datetime(2026, 11, 28, 9, 0, tzinfo=UTC)
+    text = finance.get_quote({"symbols": "LVMH", "range": "1m"}, ctx)
+    ((url, body, headers),) = sent
+    assert url == "https://www.askbird.io/api/quote/relay" and body["key"] == "lvmh"
+    assert headers == {"X-Bird-Relay": "brl_tok"}
+    (item,) = ctx.step_info["widget"]["items"]
+    assert item["last"] == 627.0 and item["asof"] == "2026-11-27"  # only dates and finite closes pass
+    assert ctx.step_info["widget"]["sources"][0]["label"] == "Twelve Data" and "627,00 EUR" in text
+    ctx = Context(config=cfg, http=Http(status=403), lang="fr", request="")
+    with pytest.raises(finance.ToolError, match="closed beta"):
+        finance.get_quote({"symbols": "LVMH"}, ctx)
+    ctx = Context(config=cfg, http=Http(status=404), lang="fr", request="")
+    with pytest.raises(finance.ToolError, match="not connected on this server"):  # a site without the feed
+        finance.get_quote({"symbols": "LVMH"}, ctx)

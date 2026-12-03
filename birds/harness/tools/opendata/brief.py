@@ -343,7 +343,7 @@ def markets_section(ctx, now: datetime, lang: str) -> dict:
         if src not in srcs:
             srcs.append(src)
 
-    if getattr(ctx.config, "twelvedata_api_key", None):
+    if F.licensed(ctx.config):  # the key, or (Bird local) the relay of Bird's site
         inst = resolve("CAC 40")
         try:
             rows, _ = F._twelve(ctx, inst, 14)

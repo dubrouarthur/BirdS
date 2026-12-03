@@ -26,6 +26,12 @@ La page servie par Bird local (http://127.0.0.1:8765) marche aussi : le terminal
 votre machine). Pour votre propre moteur : `BIRD_SEARXNG_URL` (ou `BIRD_BRAVE_API_KEY`), transmis par les
 installateurs, y compris dans WSL. Bird local dit au démarrage quelle recherche il utilise.
 
+**Cours de bourse.** Les actions et les indices (et la ligne « Marchés » du brief du matin) viennent d'un flux sous
+licence (Twelve Data) dont la clé reste sur le serveur de Bird : sans clé à lui, Bird local les demande au relais
+`POST https://www.askbird.io/api/quote/relay` (même jeton de l'installation, mêmes limites par minute et par jour que la
+recherche relayée ; seule la série des clôtures revient, la carte nomme sa source et sa licence). Crypto-actifs et
+devises (CoinGecko, BCE) n'ont besoin d'aucune clé.
+
 **Carte graphique.** vLLM sert le modèle sur la carte NVIDIA (CUDA ; sous WSL, via le pilote NVIDIA de Windows, rien
 à installer de plus). Le script lit la carte (`nvidia-smi`) et règle vLLM sur sa mémoire : 8 à 11 Go → la version compacte
 `adubrou/Bird-S-4B-FP8` (5,5 Go, FP8 natif de vLLM ; cartes Ampere ou plus récentes, accès vérifié après la connexion
@@ -419,6 +425,7 @@ sans passer par la base (amorçage). Les comptes (`docs/QUOTAS.md` § 15) doiven
 | Page | « Bird local · bêta fermée » + « Demander l'accès » (accueil, Réglages → Modèle) ; jamais une commande d'installation ; les autres invitations (cartes d'erreur, carte du lancement, carte du quota, menu du modèle) ne proposent plus Bird local | les commandes avec ticket, comme avant |
 | `GET /install.sh`, `/install.ps1` | 403, quelques mots vers la bêta | avec `?t=<ticket>` valide : le script, ticket et site glissés dedans (`Cache-Control: no-store`) |
 | `POST /api/search/relay` | 403 `beta_closed` sans jeton de relais valide | avec `X-Bird-Relay: <jeton>` de l'installation |
+| `POST /api/quote/relay` | 403 `beta_closed` sans jeton de relais valide | avec `X-Bird-Relay: <jeton>` de l'installation |
 
 « Demander l'accès » : sans compte, il ouvre d'abord la connexion ; avec un compte, il inscrit la personne sur la liste
 d'attente (`bird.beta_requests` : identifiant, date, message facultatif ; l'adresse reste dans `auth.users`).

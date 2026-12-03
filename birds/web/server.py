@@ -363,6 +363,11 @@ TITLE_TTL = 600.0  # a title ticket is valid 10 minutes after its turn, once (bi
 TITLE_CHARS = 600  # what the title call reads of the question and of the answer: enough for a title
 
 
+class QuoteRelayBody(BaseModel):
+    key: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_-]+$")  # an instrument of Bird's checked list
+    days: int = Field(default=31, ge=1, le=1900)
+
+
 class RelayBody(BaseModel):
     q: str = Field(min_length=1, max_length=300)
     n: int = Field(default=6, ge=1, le=10)
@@ -1438,6 +1443,52 @@ def create_app(
                  "snippet": str(x.get("snippet") or "")[:1000],
                  **({"date": str(x["date"])[:10]} if x.get("date") else {})} for x in found[: body.n]]  # fmt: skip
         return {"results": keep, "via": last.get("backend") or "bird", "label": str(last.get("label") or "")[:40]}
+
+    relay_quotes = quota_mod.DailyCounter()
+
+    def relay_admit(request: Request, counter, what: str) -> None:
+        """What every relay for Bird local checks: the rate per address, a live installation of the closed beta,
+        the daily cap per address (by its fingerprint of the day, never the address itself)."""
+        if not relay_limiter.allow(client_ip(request)):
+            raise ApiError(429, "rate_limited", f"too many {what}, wait a minute")
+        if not beta.relay_ok(request.headers.get(local_beta_mod.RELAY_HEADER)):  # closed beta: a live install only
+            raise ApiError(403, "beta_closed", "Bird local is in closed beta: this installation has no access")
+        if s.relay_daily > 0:
+            now = app.state.quota_clock()
+            day, ip = quota_mod.day_of(now, quota_zone), client_ip(request)
+            if counter.add(day, quota_mod.fingerprint(quota_key, day, ip)) > s.relay_daily:
+                wait = str(quota_mod.reset_in(now, quota_zone))
+                raise ApiError(429, "quota_reached", f"daily {what} limit reached", headers={"Retry-After": wait})
+
+    @app.post("/api/quote/relay")
+    def quote_relay(body: QuoteRelayBody, request: Request) -> dict:
+        """The closes of a share or an index for a Bird local without a key of its own (finance._twelve_relay): the
+        licensed feed with this server's key, through its egress guard. Only an instrument of Bird's checked list,
+        only the normalised series [(day, close)] and its currency, the source and licence named. Never on a
+        server that relays itself or that has no key. A server call, not a page: no CORS."""
+        if s.search_relay_url or not s.twelvedata_api_key:
+            raise ApiError(404, "not_found", "no market data relay here")
+        from birds.harness.tools.opendata import finance, markets
+
+        inst = markets.INSTRUMENTS.get(body.key)
+        if inst is None or inst.kind not in ("equity", "index", "etf"):
+            raise ApiError(422, "unknown_instrument", "not an instrument of Bird's list")
+        relay_admit(request, relay_quotes, "price requests")
+        from birds.harness import Config, Context, guard
+        from birds.harness.tools.search import shared_client
+
+        cfg = Config(workspace=Path(tempfile.gettempdir()), audit_file=None, **harness_config(s))
+        ctx = Context(config=cfg, http=shared_client(), lang="fr", request="")
+        try:
+            rows, meta = finance.twelve_series(ctx, inst, body.days, s.twelvedata_api_key)
+        except (guard.ToolError, guard.Blocked) as e:
+            busy = "429" in str(e)
+            raise ApiError(429 if busy else 502, "rate_limited" if busy else "upstream", "no prices") from None
+        outbound_stats.flush_soon(stats_rpc(), quota_mod.day_of(time.time(), quota_zone))
+        src = finance.TWELVE_SRC
+        return {"rows": [[d, c] for d, c in rows[-2000:]], "currency": meta.get("currency") or inst.currency,
+                "source": {"label": src["label"], "url": src["url"], "license": src["license"],
+                           "license_en": src["license_en"], "license_url": src["license_url"]}}  # fmt: skip
 
     @app.post("/api/tool")
     def run_tool(body: ToolBody, request: Request) -> dict:

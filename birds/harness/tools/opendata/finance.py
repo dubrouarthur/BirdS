@@ -114,10 +114,73 @@ def advice_asked(text: str) -> bool:
 # ---------------------------------------------------------------- providers: [(day ISO, close)] ascending
 
 
+def licensed(cfg) -> bool:
+    """Shares and indices can be quoted here: this server's key for the licensed feed, or (Bird local) the relay of
+    Bird's site, which holds that key (CLAUDE.md: Bird local keeps every function, relay included)."""
+    return bool(getattr(cfg, "twelvedata_api_key", None) or getattr(cfg, "search_relay_url", None))
+
+
 def _twelve(ctx, inst: Instrument, days: int) -> tuple[list[tuple[str, float]], dict]:
     key = getattr(ctx.config, "twelvedata_api_key", None)
     if not key:
+        if getattr(ctx.config, "search_relay_url", None):
+            return _twelve_relay(ctx, inst, days)
         raise NeedsKey(inst)
+    return twelve_series(ctx, inst, days, key)
+
+
+RELAY_TIMEOUT = 10.0
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _twelve_relay(ctx, inst: Instrument, days: int) -> tuple[list[tuple[str, float]], dict]:
+    """The closes of a share or an index through Bird's site (``POST <site>/api/quote/relay``), for a Bird local with
+    no key of its own: the server checks the installation's token (closed beta), its rate and daily limits, and
+    answers only the normalised series [(day, close)] and its currency. The site is set by the launcher, never by the
+    model; the card still names Twelve Data, its source and licence."""
+    import httpx
+
+    cfg = ctx.config
+    client = getattr(ctx, "http", None)
+    if client is None or not hasattr(client, "post"):
+        raise NeedsKey(inst)
+    token = getattr(cfg, "search_relay_token", None)
+    url = str(cfg.search_relay_url).rstrip("/") + "/api/quote/relay"
+    try:
+        r = client.post(url, json={"key": inst.key, "days": int(days)}, headers={"X-Bird-Relay": token} if token else {},
+                        timeout=RELAY_TIMEOUT)  # fmt: skip
+    except httpx.HTTPError:
+        raise ToolError("Bird's market data relay could not be reached; say share prices are not available right "
+                        "now, invent no figure") from None  # fmt: skip
+    if r.status_code == 404:  # a site without the licensed feed: as without a key
+        raise NeedsKey(inst)
+    if r.status_code == 403:
+        raise ToolError("Bird local is in closed beta: share prices relayed by Bird need access; say so, invent no "
+                        "figure")  # fmt: skip
+    if r.status_code == 429:
+        raise ToolError("the market data service is busy (HTTP 429): try again in a minute")
+    try:
+        data = r.json() if r.status_code == 200 else {}
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict) or not isinstance(data.get("rows"), list):
+        raise ToolError(f"no prices for {inst.name}; say so, invent none")
+    rows = []
+    for row in data["rows"][:5000]:
+        try:
+            d, c = str(row[0])[:10], float(row[1])
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+        if _DAY.fullmatch(d) and c == c and 0 < c < 1e9:  # a date and a finite, positive close: nothing else passes
+            rows.append((d, c))
+    rows = _closed_only(sorted(rows), inst.mic, getattr(ctx, "now", None))
+    cur = str(data.get("currency") or inst.currency).upper()[:3]
+    return rows, {"currency": cur if re.fullmatch(r"[A-Z]{3}", cur) else inst.currency, "asof_kind": "close"}
+
+
+def twelve_series(ctx, inst: Instrument, days: int, key: str) -> tuple[list[tuple[str, float]], dict]:
+    """The closes of a share or an index from the licensed feed, with this server's key (also what the relay of
+    Bird's site answers a Bird local, server.py /api/quote/relay)."""
     size = min(5000, int(days * 252 / 365) + 10)
     u = http.url(TWELVE, {"symbol": inst.symbol, "mic_code": inst.mic, "interval": "1day", "outputsize": size,
                           "order": "asc", "timezone": "Exchange"})  # fmt: skip
@@ -398,7 +461,7 @@ def usable(args: dict, cfg) -> bool:
         insts = instruments_of(args)
     except ToolError:
         return True  # the tool itself explains what it does not know
-    return bool(getattr(cfg, "twelvedata_api_key", None)) or any(i.kind in ("crypto", "fx") for i in insts)
+    return licensed(cfg) or any(i.kind in ("crypto", "fx") for i in insts)
 
 
 def get_quote(args: dict, ctx) -> str:
