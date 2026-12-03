@@ -934,6 +934,12 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
             # the words alone say the change (on the block pointed at too: « supprime cette diapo », « passe au
             # thème Nuit », « ajoute une image » from ✦ are applied, never sent as a rewrite of that block)
             found = patch.direct_ops(words, doc, target)
+            if found and design:
+                from . import intent
+
+                # « use purple #6D28D9 and swap slides 1 and 2 »: a compound ask is planned step by step (each
+                # step's direct operation kept), never cut down to the one the words alone show
+                found = found if len(intent.steps(words)) < 2 else None
             if found:
                 ops, what = found
                 return direct_plan(kind, aid, doc, ver, ops, what, lang)

@@ -717,7 +717,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
         demo_run.finish(p.said)
         return
     if p.mode == "ask":  # one question, no version (a restyle that names no colour: « Mets les couleurs de ma marque »)
-        demo_run.finish(p.said, next_steps=[(c["label"], c["prompt"]) for c in p.chips or []] or None)
+        demo_run.finish(p.said, next_steps=[(c["label"], c["prompt"], c.get("kind", "")) for c in p.chips or []] or None)
         return
     if p.mode == "restore":
         from birds.web.canvas_web import emit_restore
@@ -747,7 +747,7 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
         _ref(demo_run, p, doc, p.version + 1)
         # a design edit's own next steps first (canvas_web.run_direct: run.chips)
         demo_run.finish(said if done else limit_text(p, lg),
-                        next_steps=[(c["label"], c["prompt"]) for c in p.chips or []][:3] or None)
+                        next_steps=[(c["label"], c["prompt"], c.get("kind", "")) for c in p.chips or []][:3] or None)
         return
     text = scripted(p, words, lang)
     if not text:

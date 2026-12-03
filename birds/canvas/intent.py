@@ -174,6 +174,8 @@ def check(obj, doc: dict, words: str) -> tuple[dict | None, list[dict]]:
     if acc:
         if re.fullmatch(r"#[0-9A-F]{6}", acc) and acc in found["hex"]:
             clean["accent"] = acc
+        elif found["hex"]:  # « mets du violet » and the model's own violet: the colour the words name
+            clean["accent"] = found["hex"][0]
         else:
             notes.append({"fr": f"couleur {acc[:9]} non citée dans la demande : ignorée",
                           "en": f"colour {acc[:9]} not named in the request: ignored"})  # fmt: skip
@@ -199,7 +201,7 @@ _CONVERT = re.compile(r"\b(?:transforme[rz]?|convertis|convertir|change[rz]? en|
                       r"(?:\S+\s+){0,4}(?:en|sous forme de)|turn|convert|make it a|as a|sous forme d['’e])\b",
                       re.I)  # fmt: skip
 _AIRY = re.compile(r"\b(?:[ée]pur[ée]e?s?|a[ée]r[ée]e?s?|minimal\w*|sobre|respire|plus d['’]espace|clean(?:er)?|"
-                   r"airy|minimalist|less cluttered|more space)\b", re.I)  # fmt: skip
+                   r"airy|airier|minimalist|less cluttered|more space)\b", re.I)  # fmt: skip
 _COMPACT = re.compile(r"\b(?:compact\w*|dense|serr[ée]e?s?|resserr\w*|tighter|denser)\b", re.I)
 _STYLE_WORD = re.compile(r"\b(?:couleurs?|colou?rs?|palette|charte(?: graphique)?|polices?|fonts?|typo\w*|"
                          r"th[èe]me|style|look|design|identit[ée] visuelle|branding|marque|brand|teinte|accent)\b",
@@ -244,12 +246,36 @@ def _target(words: str, doc: dict, pointed: str | None) -> str:
     return ""
 
 
+# known false triggers of the design words (a guard, never the decider): text to WRITE about a design subject
+# (« ajoute un paragraphe sur nos couleurs de marque », « add a sentence about the red team »), a block's content
+# trimmed (« plus épuré en supprimant les répétitions »), a component's content put INTO a block that exists
+# (« ajoute les tarifs de la concurrence dans la conclusion »)
+_WRITE_ABOUT = re.compile(
+    r"\b(?:paragraphes?|phrases?|lignes?|passages?|mots?|paragraphs?|sentences?|lines?|words?)\s+(?:sur|à propos|"
+    r"concernant|qui (?:explique|parle|d[ée]crit)|about|on|regarding|explaining)\b|"
+    r"\b(?:explique[rz]?|parle[rz]?\s+(?:de|du|des)|d[ée]cri[st]|raconte[rz]?|explain|talk about|describe|mention)\b",
+    re.I)  # fmt: skip
+# the style of the WRITING (« change le style d'écriture, plus formel », « un ton plus léger »), not the look
+_PROSE = re.compile(r"\b(?:style d['’][ée]criture|style r[ée]dactionnel|writing style|(?:le|un|du|the|a)\s+tone?|registre|formel|"
+                    r"formal|familier|casual|plus direct|more direct)\b", re.I)  # fmt: skip
+_TRIM = re.compile(r"\b(?:en (?:supprimant|retirant|enlevant|coupant|raccourcissant)|supprime[rz]?|retire[rz]?|"
+                   r"enl[èe]ve[rz]?|raccourcis|abr[èe]ge|removing|cutting|shorten\w*|trim\w*|remove|delete)\b",
+                   re.I)  # fmt: skip
+_WHOLE = re.compile(r"\b(?:mise en page|layout|tout|partout|ensemble|entier|everything|everywhere|whole|all|"
+                    r"document|pr[ée]sentation|deck|site|page)\b", re.I)  # fmt: skip
+_INTO = re.compile(r"\b(?:dans|into|in)\s+(?:la|le|l['’]|les|the|cette|ce|this)\s*(.{2,60})", re.I)
+
+
 def rules(words: str, doc: dict, pointed: str | None = None) -> dict:
     """The intent the words alone show (the offline path; the model's hint). Always a valid intent."""
     w = str(words or "")
     kind = doc.get("kind") or "deck"
     found = brand.extract(w)
     out: dict = {"action": "other", "target": "", "after": "", "component": "", "layout": "", "style": {}, "what": ""}
+    if _WRITE_ABOUT.search(w) or (_PROSE.search(w) and not found["hex"] and not found["fonts"]):
+        # text to write (on a design subject or not): the model's edit of the block it names
+        out["target"] = _target(w, doc, pointed) if kind in ("deck", "doc") else ""
+        return out
     lay = next((name for rx, name in _LAYOUT_ASKS if rx.search(w)), "")
     comp = components.mentioned(w, kind)
     if lay and kind in ("deck", "doc") and not (comp and comp.name != "columns" and _ADD.search(w)):
@@ -262,6 +288,11 @@ def rules(words: str, doc: dict, pointed: str | None = None) -> dict:
             return out
     if comp is not None and comp.name != "columns":
         if _ADD.search(w):
+            into = _INTO.search(w)
+            inside = _target(into.group(1), doc, None) if into and kind in ("deck", "doc") else ""
+            if inside:  # « ajoute les tarifs de la concurrence dans la conclusion »: written into that block
+                out.update(target=inside, component=comp.name)
+                return out
             out.update(action="add", component=comp.name, after=_after(w, doc))
             return out
         if _CONVERT.search(w) and _target(w, doc, pointed):
@@ -290,6 +321,18 @@ def rules(words: str, doc: dict, pointed: str | None = None) -> dict:
         style["density"] = "airy"
     elif _COMPACT.search(w):
         style["density"] = "compact"
+    named = _target(w, doc, None) if kind in ("deck", "doc") else ""
+    if (set(style) == {"density"} or not style and _STYLE_WORD.search(w)) and named and not _WHOLE.search(w):
+        # « rends la conclusion plus compacte », « change le thème de l'intro : parle d'avenir »: that block's
+        # content (the tokens hold the whole deliverable's look, never one block's)
+        out["target"] = named
+        return out
+    if not style and re.search(r"\b(?:th[èe]me|theme)\s+(?:de la|du|de l['’]|des|of the|of)\s", w, re.I):
+        out["target"] = named  # « change the theme of the intro to sustainability »: its subject, not its look
+        return out
+    if style.get("density") and not set(style) - {"density"} and _TRIM.search(w):
+        out["target"] = named  # « plus épuré en supprimant les répétitions »: a rewrite, not the spacing
+        return out
     if style or (_STYLE_WORD.search(w) and (_BRAND_ASK.search(w) or re.search(
             r"\b(?:change|autre|another|different|nouveau|nouvelle|new)\b", w, re.I))):  # fmt: skip
         out.update(action="restyle", target="all", style=style)
@@ -435,7 +478,8 @@ def apply(it: dict, doc: dict, words: str, lang: str = "fr") -> Result:
         r.ops = [{"op": "delete", "id": bid}]
     elif act == "move" and bid and it.get("after"):
         r.ops = [{"op": "move", "id": bid, "after": it["after"]}]
-    elif act == "rename" and bid and it.get("what"):
+    elif act == "rename" and bid and it.get("what") and patch._fold(it["what"]).strip() in patch._fold(words or ""):
+        # the new title is the person's words (« renomme la diapo 3 en Bilan »), never the model's paraphrase
         r.ops = [{"op": "retitle", "id": bid, "title": it["what"][:120]}]
     r.applied = bool(r.ops)
     return r
@@ -485,16 +529,14 @@ def _restyle(it: dict, doc: dict, words: str, en: bool, r: Result) -> Result:
             r.chips = [_chip((f"{THEME_NAMES[t]['en']} theme" if en else f"Thème {THEME_NAMES[t]['fr']}"),
                              (f"Use the {THEME_NAMES[t]['en']} theme" if en else
                               f"Passe au thème {THEME_NAMES[t]['fr']}")) for t in others]  # fmt: skip
-            r.chips.append(_chip("Give your colours (e.g. #1E3A8A)" if en else "Indique tes couleurs (ex. #1E3A8A)",
-                                 "My colours are #1E3A8A and #C9A227" if en else "Mes couleurs sont #1E3A8A et #C9A227"))
+            r.chips.append(_fill_colours(en))
             return r
         if _BRAND_ASK.search(words or "") or _STYLE_WORD.search(words or ""):
             r.said = ("Which colours should I use? Give them as codes (e.g. #1E3A8A) or by name (navy, gold…): I "
                       "apply only the colours you name." if en else "Quelles couleurs dois-je appliquer ? Indique-les "
                       "en code (ex. #1E3A8A) ou par leur nom (bleu marine, or…) : je n'applique que les couleurs que "
                       "tu cites.")  # fmt: skip
-            r.chips = [_chip("Give your colours (e.g. #1E3A8A)" if en else "Indique tes couleurs (ex. #1E3A8A)",
-                             "My colours are #1E3A8A and #C9A227" if en else "Mes couleurs sont #1E3A8A et #C9A227")]
+            r.chips = [_fill_colours(en)]
         return r
     shown = {**toks, "font": font}
     lab = tokens.label(shown, names, "en" if en else "fr")
@@ -512,10 +554,10 @@ def _restyle(it: dict, doc: dict, words: str, en: bool, r: Result) -> Result:
     if "font_body" not in toks:
         r.chips.append(_chip("Change the heading font" if en else "Changer la police des titres",
                              "Use Source Serif 4 for the headings" if en else "Mets les titres en Source Serif 4"))
-    if doc.get("kind") != "code":
-        r.chips.append(_chip("Apply to the site too" if en else "Appliquer aussi au site",
-                             "Make a one-page site with the same colours" if en else
-                             "Fais un site d'une page aux mêmes couleurs"))  # fmt: skip
+    if toks.get("density") != "airy":
+        # (« Appliquer aussi au site » was offered here: with the deck open it rewrote the deck, no site was made)
+        r.chips.append(_chip("Airier layout" if en else "Mise en page plus aérée",
+                             "Make the layout airier" if en else "Rends la mise en page plus aérée"))  # fmt: skip
     r.chips = r.chips[:3]
     return r
 
@@ -616,7 +658,8 @@ def _convert(doc: dict, bid: str, c: components.Component, en: bool, r: Result, 
         else:
             part = components.placeholder_part(c, "en" if en else "fr")
             r.chips.append(_chip("Give the figures" if en else "Indique les chiffres",
-                                 f"The figures of section {n} are: …" if en else f"Les chiffres de la section {n} sont : …"))
+                                 f"The figures of section {n}: " if en else f"Les chiffres de la section {n} : ",
+                                 fill=True))  # fmt: skip
     elif c.part == "compare" and items and len(items) >= 2:
         half = (len(items) + 1) // 2
         part = {"t": "compare", "columns": [{"title": items[0]["title"], "items": [x["text"] or x["title"] for x in
@@ -658,10 +701,11 @@ def _add(doc: dict, c: components.Component, after: str, words: str, en: bool, r
                                                       for label, v, u in got[:12]]]}  # fmt: skip
     else:
         part = components.placeholder_part(c, "en" if en else "fr")
-        ask = {"pricing": ("Give your prices", "My prices: Essential 9 €, Pro 29 €, Team 79 €",
-                           "Indique tes tarifs", "Mes tarifs : Essentiel 9 €, Pro 29 €, Équipe 79 €")}.get(
-            c.name, ("Give the figures", "The figures are: …", "Indique les chiffres", "Les chiffres sont : …"))  # fmt: skip
-        r.chips.append(_chip(ask[0] if en else ask[2], ask[1] if en else ask[3]))
+        # a chip that WRITES the start of the message, the person completes it with their own prices or figures:
+        # a sent example (« Mes tarifs : Essentiel 9 € … ») would have been filled in as theirs (nothing invented)
+        ask = {"pricing": ("Give your prices", "My prices: ", "Indique tes tarifs", "Mes tarifs : ")}.get(
+            c.name, ("Give the figures", "The figures: ", "Indique les chiffres", "Les chiffres : "))  # fmt: skip
+        r.chips.append(_chip(ask[0] if en else ask[2], ask[1] if en else ask[3], fill=True))
         r.notes.append({"fr": f"{lab} : aucun chiffre fourni, cases « [à compléter] »",
                         "en": f"{lab}: no figures given, cells “[to be completed]”"})  # fmt: skip
     title = lab[:1].upper() + lab[1:]
@@ -725,22 +769,52 @@ def site_hint(words: str, doc: dict, lang: str = "fr") -> str:
             "var(--surface), var(--radius)); a price or a figure not given stays « [to be completed] »." if lg == "en"
             else f"[Composant du kit {name}] {p[lg]} : pars de lui, garde les classes et les variables du kit "
             "(var(--accent), var(--surface), var(--radius)) ; un prix ou un chiffre non donné reste « [à compléter] ».")
-    return f"{head}\n```html\n{p['code'].rstrip()}\n```"
+    return f"{head}\n```html\n{blank_figures(p['code'].rstrip(), lg)}\n```"
+
+
+_FIG_TEXT = re.compile(r"[−+-]?\d[\d\u202f\u00a0 .,]*(?:\s?(?:k€|M€|€|%|\$|£|M\b|k\b))?")
+
+
+def blank_figures(code: str, lang: str = "fr") -> str:
+    """A kit pattern shown to the model with its sample figures blanked (« 9 € », « ▲ 8,9 % », « 2019 », the rows
+    of a sample table): a 4B model copies a pattern's numbers into the person's page, so the pattern it starts from
+    holds « [à compléter] » where a price, a figure or a date goes (CLAUDE.md: nothing invented)."""
+    blank = "[to be completed]" if lang == "en" else "[à compléter]"
+    out = re.sub(r"\b(data-month|datetime|value)=\"[^\"]*\d[^\"]*\"", r'\1=""', code)
+    out = re.sub(r"(\bconst\s+ROWS\s*=\s*)\[.*?\];", r"\1[]; // " + ("the rows the person gives" if lang == "en"
+                 else "les lignes que la personne donne"), out, flags=re.S)  # fmt: skip
+
+    def text(m: re.Match) -> str:
+        return ">" + _FIG_TEXT.sub(blank, m.group(1)) + "<"
+
+    parts = re.split(r"(<script\b.*?</script>)", out, flags=re.S | re.I)
+    return "".join(x if x.lower().startswith("<script") else re.sub(r">([^<]*\d[^<]*)<", text, x) for x in parts)
 
 
 _SITE_PATTERN = {"faq": "accordion", "team": "cards", "gallery": "cards", "gauge": "kpis", "kpi": "kpis",
                  "steps": "timeline", "compare": "data-table", "table": "data-table"}  # fmt: skip
 
 
-def _chip(label: str, prompt: str) -> dict:
-    return {"label": label[:60], "prompt": prompt[:200]}
+def _chip(label: str, prompt: str, fill: bool = False) -> dict:
+    """A next step. ``fill``: the chip writes the start of a message the person completes (their colours, prices,
+    figures) instead of sending it: a chip never sends a value the person did not give."""
+    out = {"label": label[:60], "prompt": prompt[:200]}
+    if fill:
+        out["kind"] = "fill"
+    return out
+
+
+def _fill_colours(en: bool) -> dict:
+    return _chip("Give your colours (e.g. #1E3A8A)" if en else "Indique tes couleurs (ex. #1E3A8A)",
+                 "My colours: " if en else "Mes couleurs : ", fill=True)
 
 
 # ------------------------------------------------------------------ compound asks and the whole turn
 
 _SPLIT = re.compile(r"\s*(?:;|\bpuis\b|\bthen\b|(?:,\s*(?:et\s+|and\s+)?|\s(?:et|and)\s+)(?=(?:re)?(?:mets?|"
                     r"passe|ajoute|rajoute|change|transforme|retire|enl[èe]ve|supprime|put|add|change|turn|remove|"
-                    r"make|use|utilise|applique)\b))\s*", re.I)  # fmt: skip
+                    r"make|use|utilise|applique|[ée]change|intervertis|duplique|d[ée]place|renomme|swap|duplicate|move|delete|"
+                    r"rename)\b))\s*", re.I)  # fmt: skip
 
 
 def steps(words: str) -> list[str]:
@@ -782,7 +856,9 @@ def plan(words: str, doc: dict, lang: str = "fr", pointed: str | None = None, de
     source = "rules"
     last_target = pointed
     for k, step in enumerate(steps(words)):
-        d = decide_fn(step, cur) if decide_fn else Decided(rules(step, cur, last_target))
+        # each step read on the deliverable AS SHOWN (« supprime la diapo 2 et mets la diapo 3 en deux colonnes »:
+        # « diapo 3 » is the third the person sees, not the third once slide 2 is gone); ids stay stable
+        d = decide_fn(step, doc) if decide_fn else Decided(rules(step, doc, last_target))
         it = d.intent
         if not it.get("target") and last_target and it.get("action") in ("relayout", "component", "rename"):
             it["target"] = last_target
@@ -791,13 +867,15 @@ def plan(words: str, doc: dict, lang: str = "fr", pointed: str | None = None, de
         r = apply(it, cur, step, lang)
         notes += d.notes + r.notes
         if not r.applied:
-            direct = patch.direct_ops(step, cur, last_target) if cur.get("kind") in ("deck", "doc") else None
+            direct = patch.direct_ops(step, doc, last_target) if cur.get("kind") in ("deck", "doc") else None
+            if direct and any(o.get("id") and patch._index(cur, o["id"]) < 0 for o in direct[0]):
+                direct = None  # a block an earlier step removed
             if direct:  # « retire l'image de la diapo 3 » inside a compound ask: today's direct operations
                 r.ops, r.applied = direct[0], True
                 from .turn import direct_plan
 
-                said = direct_plan(cur.get("kind") or "deck", "a", cur, 1, direct[0], direct[1], lang)
-                r.label, r.said = said.label, said.said
+                dp = direct_plan(cur.get("kind") or "deck", "a", cur, 1, direct[0], direct[1], lang)
+                r.label, r.said = dp.label, dp.said
         if not r.applied:
             if r.hint:
                 hints.append(r.hint)
@@ -807,6 +885,11 @@ def plan(words: str, doc: dict, lang: str = "fr", pointed: str | None = None, de
                 said_no = "; ".join(n["en" if en else "fr"] for n in r.notes)
                 return Edit([], "", said_no[:1].upper() + said_no[1:] + ".", notes, r.chips, intents, source=source)
             continue
+        if not r.label and r.ops and r.ops[0].get("op") in ("delete", "move", "retitle"):
+            from .turn import direct_plan
+
+            dp = direct_plan(cur.get("kind") or "deck", "a", cur, 1, r.ops, r.ops[0]["op"], lang)
+            r.label, r.said = dp.label, dp.said  # « Diapositive 2 « B » supprimée », never an empty label
         ops += r.ops
         cur = patch.apply_all(cur, r.ops)[0]
         last_target = it.get("target") or last_target

@@ -95,7 +95,7 @@ d'entraînement (`scripts/build_tools_mix.py`, tâche `edit_intent`) + des cas d
 
 Chaque retouche de design est une **nouvelle version** visible (libellé : « Couleurs : violet #6D28D9 · police
 Poppins », « Mise en page : section 2 « Constats » en deux colonnes »), avec 2-3 puces de suite qui passent avant celles
-du document (« Repasser en une colonne », « Revenir aux couleurs d'avant », « Appliquer aussi au site »). Les jetons
+du document (« Repasser en une colonne », « Revenir aux couleurs d'avant », « Mise en page plus aérée »). Les jetons
 font partie de la version : restaurer une version restaure ses couleurs (`run_restore`). Une recharte change bien la
 version même si aucun mot ne bouge (`turn.same_doc` compare aussi les jetons).
 

@@ -173,6 +173,7 @@ NAMED: tuple[tuple[str, str], ...] = (
     (r"noir|noire|black", "#111827"), (r"gris|grise|grey|gray", "#4B5563"),
 )  # fmt: skip
 _NAMED_RX = [(re.compile(rf"(?<![\w#-])(?:{rx})(?![\w-])", re.I), hx) for rx, hx in NAMED]
+_ANY_NAMED = "(?:" + "|".join(rx for rx, _ in NAMED) + ")"
 # a colour word means a colour only near a colour context (« en violet », « couleur or », « violet #… »): « or » is
 # also a French conjunction, « rose » a flower, « orange » a fruit or a company
 _COLOR_CTX = re.compile(r"\b(?:couleurs?|colou?rs?|teintes?|tons?|palette|charte|accent|fond|background|th[èe]me|"
@@ -216,11 +217,13 @@ def extract(words: str) -> dict:
     for rx, hx in _NAMED_RX:
         for m in rx.finditer(bare):
             before = bare[max(0, m.start() - 24):m.start()]
-            after = bare[m.end():m.end() + 6]
             word = m.group(0).lower()
             if word in ("or", "rose", "orange", "dorée", "doree") and not _STRICT_CTX.search(before):
                 continue  # « or » the conjunction, « une rose », « Orange » the company
-            if not (_COLOR_CTX.search(before) or re.match(r"\s*(?:#|,|et\b|and\b|/|\+)", after) or
+            nxt = bare[m.end():m.end() + 40]
+            # « violet et or », « rouge, #FFF »: a list of colours (« le vin rouge et le vin blanc » is not one)
+            listed = re.match(r"\s*#|\s*(?:,|et\b|and\b|/|\+)\s*(?:#|" + _ANY_NAMED + r")(?![\w-])", nxt, re.I)
+            if not (_COLOR_CTX.search(before) or listed or
                     re.search(r"(?:couleurs?|colou?rs?|palette|charte)\b", text, re.I)):  # fmt: skip
                 continue
             if any(m.start() < e and s < m.end() for s, e, _, _ in hits):

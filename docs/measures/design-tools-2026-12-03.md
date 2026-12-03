@@ -70,3 +70,35 @@ Trouvé en route :
 - Les colonnes en CSS multicolonne étiraient les listes dans la page paginée (Chrome) : grille à deux colonnes.
 - « SecurityError: localStorage » de l'audit (point 10) : le script d'initialisation du test lui-même, qui tourne aussi
   dans le cadre isolé de l'aperçu ; pas un défaut de la page.
+
+## Revue adversariale (même jour)
+
+Reproduit puis corrigé, chaque point avec un test (`tests/test_canvas_intent.py`, `tests/js/modules.test.mjs`,
+`tests/e2e/canvas_design.spec.js`) :
+
+- **Valeurs inventées par une puce.** « Indique tes tarifs » ENVOYAIT « Mes tarifs : Essentiel 9 €, Pro 29 €, Équipe
+  79 € » (et « Indique tes couleurs » envoyait #1E3A8A et #C9A227) : un clic remplissait des prix et une charte que la
+  personne n'a jamais donnés. Ces puces sont désormais de type `fill` : elles écrivent « Mes tarifs : » dans la zone de
+  saisie, la personne complète (`followups.js` garde le type, la démo aussi).
+- **Chiffres d'exemple d'un composant du kit.** `site_hint` montrait au modèle le motif `pricing` avec « 9 € » et
+  « 19 € », `kpis` avec « 18 300 € », `timeline` avec « 2019 », `data-table` avec des pays : `blank_figures` les
+  remplace par « [à compléter] » avant de les montrer.
+- **Plantage d'une demande composée** (« violet #6D28D9 puis retire l'image de la diapo 2 ») : `said` masqué par une
+  variable locale (AttributeError) ; corrigé.
+- **Étapes perdues.** « Use purple #6D28D9 and swap slides 1 and 2 » ne gardait que l'échange ; « … et échange les
+  diapos 1 et 2 » ne gardait que la couleur ; « Supprime la diapo 2 et mets la diapo 3 en deux colonnes » perdait la
+  seconde étape (numéro relu après la suppression) et n'avait pas de libellé. Chaque étape est lue sur le livrable tel
+  qu'affiché, toutes sont appliquées et nommées.
+- **Faux déclenchements hors ligne** (règles : démo, appel EditIntent en échec) : « Ajoute un paragraphe sur nos couleurs
+  de marque » demandait des couleurs ; « Rends la conclusion plus compacte » et « … plus épuré en supprimant les
+  répétitions » changeaient l'espacement de tout le document ; « Mets le vin rouge et le vin blanc en comparaison »
+  passait le document en rouge ; « Change le thème de la conclusion » ouvrait le choix de thème ; « Ajoute les tarifs de
+  la concurrence dans la conclusion » ajoutait un bloc Tarifs vide. Garde-fous (indices, jamais le décideur) ; nouvelle
+  famille `canvas_design_plan` du banc : **19/19** (7 oui, 12 non).
+- **Puce cassée** « Appliquer aussi au site » : avec la présentation ouverte, elle la réécrivait, aucun site créé.
+  Remplacée par « Mise en page plus aérée » (appliquée en code ; « airier » reconnu).
+- **Renommage** : le titre vient des mots de la personne, jamais de la paraphrase `what` du modèle ; une couleur nommée
+  (« violet ») l'emporte sur la teinte que le modèle choisit (#7C3AED → #6D28D9) au lieu de tout ignorer.
+
+Chiffres après la revue : banc design-flex inchangé (A 79/79, 0/20 faux ; B 80/80 ; C 32/32, 12/12 ; D 0 bloc vide ;
+E 9/9 ; p50 0,6 ms, p95 1,1 ms) ; trigger_bench **14210/14210** (avant : 14191/14191) ; ruff propre.

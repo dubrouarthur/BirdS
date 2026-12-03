@@ -1058,6 +1058,47 @@ CANVAS_DESIGN_NO = [
     ("Résume ce document en trois points", "doc"),
     ("Change les couleurs", "sheet"),  # a sheet has no design tokens
 ]
+# past the hint, offline (the rules: the demo, a failed EditIntent call): an ask the harness applies in code (a new
+# version or a question about colours) …
+CANVAS_DESIGN_PLAN_YES = [
+    ("Change les couleurs : violet #6D28D9 et police Poppins", "doc"),
+    ("Mets les couleurs de ma marque", "deck"),
+    ("Mets la section Constats sur deux colonnes", "doc"),
+    ("rends le tout plus épuré", "deck"),
+    ("Use navy and gold for the colours", "deck"),
+    ("Ajoute une section tarifs", "deck"),
+    ("Mets les couleurs violet et or puis supprime la section 3", "doc"),
+]
+# … and the content asks with design words it must leave to the model's rewrite (review of 03/12/2026)
+CANVAS_DESIGN_PLAN_NO = [
+    ("Ajoute un paragraphe sur nos couleurs de marque", "doc"),
+    ("Add a paragraph about our brand colours", "deck"),
+    ("Rends la conclusion plus compacte", "doc"),
+    ("Make the conclusion more compact", "deck"),
+    ("Rends le document plus épuré en supprimant les répétitions", "doc"),
+    ("Change le thème de la conclusion : parle d'avenir", "deck"),
+    ("Change the theme of the intro to sustainability", "doc"),
+    ("Ajoute les tarifs de la concurrence dans la conclusion", "doc"),
+    ("Mets le vin rouge et le vin blanc en comparaison", "deck"),
+    ("Change le style d'écriture, plus formel", "doc"),
+    ("Change le ton, un style plus léger", "deck"),
+    ("Ajoute une phrase sur l'histoire de notre logo", "doc"),
+]
+_DESIGN_DOC = {"title": "Rapport", "theme": "corporate", "blocks": [
+    {"id": "b1", "title": "Introduction", "parts": [{"t": "text", "text": "Contexte du projet. " * 20}]},
+    {"id": "b2", "title": "Constats", "parts": [{"t": "list", "items": ["un", "deux", "trois", "quatre"]}]},
+    {"id": "b3", "title": "Conclusion", "parts": [{"t": "text", "text": "Notre marque est solide."}]}]}  # fmt: skip
+
+
+def canvas_design_applied(item) -> bool:
+    """The rules' plan changes the look in code (a version) or asks for colours: never a content ask's outcome."""
+    from birds.canvas import turn as canvas_turn
+
+    q, kind = item
+    p = canvas_turn.plan(q, {"aid": "a1", "version": 1, "doc": {**_DESIGN_DOC, "kind": kind}}, "fr")
+    return p is not None and p.design is not None and p.mode in ("direct", "ask")
+
+
 CANVAS_CODE_FROM_OFFICE = [("Écris un script Python qui envoie un mail avec smtplib.", "code")]
 CANVAS_OFFICE_NO = [q for q in OFFICE_NO if q not in dict(CANVAS_CODE_FROM_OFFICE)]
 NOW = datetime(2026, 11, 23, 10, 0, tzinfo=ZoneInfo("Europe/Paris"))
@@ -1732,6 +1773,7 @@ if __name__ == "__main__":
         ("canvas", CANVAS_YES + CANVAS_CODE_FROM_OFFICE, CANVAS_NO + CANVAS_OFFICE_NO, canvas_opened, canvas_touched),
         ("canvas_edit", CANVAS_EDIT_YES, CANVAS_EDIT_NO, canvas_edited),
         ("canvas_design", CANVAS_DESIGN_YES, CANVAS_DESIGN_NO, canvas_designed),
+        ("canvas_design_plan", CANVAS_DESIGN_PLAN_YES, CANVAS_DESIGN_PLAN_NO, canvas_design_applied),
         # follow-ups on an open page, document or deck (owner's report 29/11/2026): edit it, never the team
         ("canvas_followups", bench_canvas_followups.FOLLOWUPS, [], bench_canvas_followups.followup_ok),
         ("canvas_ranges", bench_canvas_followups.RANGES, [], bench_canvas_followups.range_ok),

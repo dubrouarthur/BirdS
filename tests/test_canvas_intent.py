@@ -278,3 +278,70 @@ def test_training_records_pass_the_live_check_and_never_the_eval_phrasings():
         clean, notes = intent.check(label, docs[kind], words)
         assert clean is not None and not notes, (words, label, notes)
         assert {k: v for k, v in clean.items() if v not in ("", {})} == label
+
+
+# ------------------------------------------------------------------ adversarial review of 03/12/2026
+
+
+def test_ask_chips_write_the_start_of_a_message_never_a_value_the_person_did_not_give(deck):
+    # a sent chip « Mes tarifs : Essentiel 9 €, Pro 29 €, Équipe 79 € » filled those prices in as the person's own
+    p = _plan("Ajoute une section tarifs", deck)
+    ask = p.chips[0]
+    assert ask["kind"] == "fill" and ask["prompt"] == "Mes tarifs : " and not any(ch.isdigit() for ch in ask["prompt"])
+    for words, lang in (("Mets les couleurs de ma marque", "fr"), ("Use my brand colours", "en")):
+        c = _plan(words, deck, lang).chips[0]
+        assert c["kind"] == "fill" and "#" not in c["prompt"]
+    assert all("kind" not in c for c in _plan("Change les couleurs : violet #6D28D9", deck).chips)
+
+
+def test_the_demo_keeps_the_fill_kind_of_a_chip(doc):
+    from types import SimpleNamespace
+
+    from birds.web import canvas_demo
+
+    p = turn.plan("Mets les couleurs de ma marque", {"aid": "a1", "version": 1, "doc": doc}, "fr")
+    got = {}
+    run = SimpleNamespace(ctx=None, lang="fr", finish=lambda said, **kw: got.update(said=said, **kw))
+    canvas_demo.run(run, p, "Mets les couleurs de ma marque")
+    assert got["next_steps"][0][2] == "fill"
+
+
+def test_a_kit_pattern_is_shown_to_the_model_without_its_sample_figures():
+    code = {"kind": "code", "title": "Site", "code": {"files": [{"name": "index.html", "lang": "html",
+                                                                  "text": "<!doctype html><title>x</title>"}]}}
+    for words in ("Ajoute une section tarifs", "Ajoute des chiffres clés", "Ajoute une frise"):
+        hint = intent.site_hint(words, code, "fr")
+        shown = hint.split("```html", 1)[1]
+        assert "[à compléter]" in shown and not any(x in shown for x in ("9 €", "19 €", "18 300", "8,9 %", "2019"))
+    from birds.canvas import codekit
+
+    assert "France" not in intent.blank_figures(codekit.PATTERNS["data-table"]["code"])
+
+
+@pytest.mark.parametrize("words,lang", [
+    ("Ajoute un paragraphe sur nos couleurs de marque", "fr"), ("Add a paragraph about our brand colours", "en"),
+    ("Rends la conclusion plus compacte", "fr"), ("Rends le document plus épuré en supprimant les répétitions", "fr"),
+    ("Change le thème de la conclusion : parle d'avenir", "fr"), ("Change the theme of the intro to sustainability", "en"),
+    ("Mets le vin rouge et le vin blanc en comparaison", "fr"), ("Change le style d'écriture, plus formel", "fr"),
+    ("Ajoute les tarifs de la concurrence dans la conclusion", "fr"),
+])  # fmt: skip
+def test_content_asks_with_design_words_are_left_to_the_rewrite(words, lang):
+    d = dsl.parse("---\ntitle: R\n---\n# Introduction\nTexte.\n# Constats\n- a\n- b\n# Conclusion\nMerci.\n", "doc")
+    p = _plan(words, d, lang)
+    assert p is None or p.mode == "patch" and not p.ops
+
+
+def test_a_compound_ask_keeps_every_step_and_reads_numbers_as_shown(deck):
+    p = _plan("Supprime la diapo 2 et mets la diapo 4 en deux colonnes", deck)  # « diapo 4 » as the person sees it
+    assert p.ops == [{"op": "delete", "id": "b2"}, {"op": "layout", "id": "b4", "layout": "columns"}]
+    assert p.label.startswith("Diapositive 2 « Marché » supprimée")
+    p = _plan("Use purple #6D28D9 and swap slides 1 and 3", deck, "en")
+    assert [o["op"] for o in p.ops] == ["style", "swap"] and p.label.startswith("Colours: purple #6D28D9")
+    p = _plan("Mets les couleurs violet #6D28D9 puis retire l'image de la diapo 2", deck)  # crashed (said shadowed)
+    assert [o["op"] for o in p.ops][0] == "style" and len(p.ops) == 2
+
+
+def test_a_rename_takes_the_persons_words_and_a_named_colour_beats_the_models_own(deck):
+    assert intent.apply({"action": "rename", "target": "b2", "what": "Résultats 2025"}, deck, "Renomme la diapo 2").ops == []
+    got, _ = intent.check({"action": "restyle", "style": {"accent": "#7C3AED"}}, deck, "Mets du violet partout")
+    assert got["style"] == {"accent": "#6D28D9"}

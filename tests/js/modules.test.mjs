@@ -189,3 +189,20 @@ test("transforms: six one-click requests", () => {
   assert.equal(tf.length, 6);
   assert.equal(tf[0][1], "Raccourcis ta réponse précédente.");
 });
+
+test("a design chip that asks for the person's own values fills the composer, never sends an example", () => {
+  // « Indique tes tarifs » once sent « Mes tarifs : Essentiel 9 €, Pro 29 €, Équipe 79 € » as the person's prices
+  const got = cleanSuggestions([
+    { label: "Indique tes tarifs", prompt: "Mes tarifs : ", kind: "fill" },
+    { label: "Annuler", prompt: "Annule la dernière modification", kind: "send" },
+  ]);
+  assert.deepEqual(got, [
+    { label: "Indique tes tarifs", prompt: "Mes tarifs : ", kind: "fill" },
+    { label: "Annuler", prompt: "Annule la dernière modification" },
+  ]);
+  const items = chipItems({ content: "x", suggestions: got });
+  assert.equal(items[0].kind, "fill");
+  assert.equal(items[1].kind, "next");
+  const canvas = suggestions({ canvas: { next: [{ label: "Indique les chiffres", prompt: "Les chiffres : ", kind: "fill" }] } });
+  assert.equal(canvas[0].kind, "fill");
+});

@@ -143,6 +143,14 @@ async function docFlow(browser, options, scheme, tag) {
   check((await versionCount(page)) === v0 + 2, `${tag} brand without colours: no new version`);
   const c4 = (await chips(page)).join(" | ");
   check(/couleurs/i.test(c4), `${tag} brand without colours: a chip asks for them (${c4})`);
+  // the chip writes the start of the message (the person's own colours), it never sends an example as theirs
+  await page.locator(".chips-row").last().locator(".mchip", { hasText: /couleurs/i }).first().click();
+  await page.waitForTimeout(200);
+  const typed = await page.inputValue("#composer-input");
+  check(/^Mes couleurs : $/.test(typed) && (await versionCount(page)) === v0 + 2,
+    `${tag} brand chip: fills the composer (« ${typed} »), nothing sent, no version`);
+  await shot(page, `design-${tag}-4-brand-chip-fill.png`);
+  await page.fill("#composer-input", "");
   await ctx.close();
   return page;
 }

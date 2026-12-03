@@ -103,7 +103,7 @@ export function suggestions(answer) {
   };
   const WX = ["meteo", "weather", "temps", "prevision", "forecast", "pluie", "rain", "temperature"];
   // a document that evolves in the canvas: the next steps the harness read in its structure (a missing section…)
-  for (const c of answer.canvas?.next || []) add(c.label, c.prompt, "canvas");
+  for (const c of answer.canvas?.next || []) add(c.label, c.prompt, c.kind === "fill" ? "fill" : "canvas");
   const code = answer.canvas?.kind === "code" ? answer.canvas.hints : null;
   if (code?.web) {
     // the next steps of a page, from what its files already have (canvas_web.ref: code.hints)
@@ -364,7 +364,8 @@ export function cleanSuggestions(items) {
     let label = String(it.label ?? "").replace(/\s+/g, " ").trim();
     if (!prompt || !label || label.length >= LABEL_MAX) continue;
     if (out.some((x) => fold(x.prompt) === fold(prompt) || fold(x.label) === fold(label))) continue;
-    out.push({ label, prompt });
+    // « fill »: a chip that writes the start of a message the person completes (their colours, prices, figures)
+    out.push(it.kind === "fill" ? { label, prompt: `${prompt} `, kind: "fill" } : { label, prompt });
     if (out.length === 3) break;
   }
   return out;
@@ -447,7 +448,7 @@ export function chipItems(answer, played = "", earlier = []) {
     .filter((x) => !justDone(answer, x))
     .filter((x) => !breaksTimeline(x, answer))
     .filter((x) => !doneBefore(x, before))
-    .map((x) => ({ ...x, kind: "next" }));
+    .map((x) => ({ ...x, kind: x.kind === "fill" ? "fill" : "next" }));
   // the card's own asks come first (2 when Bird wrote next steps too, so its voice keeps a place), then Bird's
   const items = cardItems(answer)
     .filter((x) => !done || fold(x.prompt) !== done)
