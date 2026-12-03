@@ -32,6 +32,7 @@ import bench_about  # noqa: E402  (Bird's own facts: who made Bird, Bird AI, Art
 import bench_brief  # noqa: E402  (the morning brief: the day's card, never a brief to write)
 import bench_canvas_edit_pass  # noqa: E402  (✦ on a block, moves, typed undo, layout words: review 02/12/2026)
 import bench_canvas_followups  # noqa: E402  (follow-ups on an open page, document or deck; 8-turn replay)
+import bench_canvas_leftovers  # noqa: E402  (moves of another object, picture treatments and copies, no-op moves)
 import bench_canvas_whole  # noqa: E402  (a request about the whole deck or document: pictures, theme)
 import bench_charts  # noqa: E402  (chart type from the data, edits of the chart shown, charts written as text)
 import bench_code_pictures  # noqa: E402  (pictures of an open code page: searched, never invented)
@@ -1791,6 +1792,14 @@ if __name__ == "__main__":
         ("canvas_layout_words", [], bench_canvas_edit_pass.LAYOUT_WORDS_NO, bench_canvas_edit_pass.layout_touched),
         # numbered edits read and said as shown: the cover is slide 1 (audit 03/12/2026)
         ("canvas_slide_numbers", bench_slide_numbers.CASES, [], bench_slide_numbers.case_ok),
+        # contre-revue 03/12/2026: « déplace le rendez-vous de la 2 à la 4 » never moves the slides; a picture's
+        # treatment never the accent colour; « par celle de la diapo 3 » copies it; no article searched; no-op moves
+        ("canvas_move_objects", bench_canvas_leftovers.MOVE_YES, bench_canvas_leftovers.MOVE_NO,
+         bench_canvas_leftovers.move_ok, bench_canvas_leftovers.move_touched),
+        ("canvas_picture_treat", bench_canvas_leftovers.TREAT, [], bench_canvas_leftovers.treat_ok),
+        ("canvas_picture_copy", bench_canvas_leftovers.COPY, [], bench_canvas_leftovers.copy_ok),
+        ("canvas_picture_query", bench_canvas_leftovers.QUERY, [], bench_canvas_leftovers.query_ok),
+        ("canvas_noop_moves", bench_canvas_leftovers.NOOP, [], bench_canvas_leftovers.noop_ok),
         # a request about the whole deck or document (« ajoute des images »: owner's report 02/12/2026)
         ("canvas_whole", bench_canvas_whole.CASES, [], bench_canvas_whole.case_ok),
         ("code_pictures", bench_code_pictures.YES, bench_code_pictures.NO, bench_code_pictures.planned),

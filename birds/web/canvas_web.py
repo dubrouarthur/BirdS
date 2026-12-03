@@ -1101,6 +1101,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
                 emit_doc(ctx, p, None, "abort", lang)
             name = turn.NAMES.get(kind, turn.NAMES["doc"])[turn._lang2(lang)]
             run.answer = turn.UNCHANGED[turn._lang2(lang)].format(name=name)
+            if turn.intents.picture_treatment(words):  # « l'image de la diapo 1 en noir et blanc »: said, with next steps
+                run.answer, run.chips = turn.treatment_said(words, p.base or doc, lang)
             repairs.append("patch left the document unchanged: no version")
             run.stop_reason = "answer"
             return run

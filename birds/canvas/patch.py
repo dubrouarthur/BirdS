@@ -58,6 +58,19 @@ def _carry(old: dict, nb: dict) -> None:
             p["caption"] = prev["caption"]
 
 
+def picture_of(doc: dict, where: str) -> dict | None:
+    """The picture shown on the cover (``where`` = « cover ») or on a block: {'media', 'query', 'alt'}, or None when
+    there is none (a placeholder still searched counts as none: nothing to copy)."""
+    if where == "cover":
+        cover = doc.get("cover") if isinstance(doc.get("cover"), dict) else {}
+        return dict(cover) if cover.get("media") and not cover.get("off") else None
+    i = _index(doc, where)
+    if i < 0:
+        return None
+    return next((dict(p) for p in doc["blocks"][i].get("parts") or [] if p.get("t") == "image" and p.get("media")),
+                None)  # fmt: skip
+
+
 def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
     """(new document, what was done, what could not be done). The input document is not modified."""
     out = dsl.clone(doc)
@@ -219,6 +232,14 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
             # « remplace l'image de la diapo 1 », « change la photo de couverture »: a new search for the cover (the
             # one shown excluded), its picture put back if it had been removed
             cover = out.get("cover") if isinstance(out.get("cover"), dict) else {}
+            if op.get("from"):  # « … par celle de la diapo 3 »: that picture, as it is (no search)
+                got = picture_of(out, op["from"])
+                if not got:
+                    failed.append(f"cover_image: no picture on {op['from']}")
+                    continue
+                out["cover"] = {"query": str(got.get("query") or got.get("alt") or "")[:120], "media": got["media"]}
+                done.append("cover_image")
+                continue
             query = str(op.get("query") or cover.get("query") or out.get("title") or "").strip()[:120]
             if not query:
                 failed.append("cover_image: nothing to search")
@@ -243,6 +264,20 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
                     failed.append(f"unimage: block {op['id']} has no picture")
                 continue
             old = parts[k] if k >= 0 else {}
+            if op.get("from"):  # « … par celle de la diapo 3 », « … celle de la couverture »: copied, no search
+                got = picture_of(out, op["from"])
+                if not got:
+                    failed.append(f"image: no picture on {op['from']}")
+                    continue
+                q = str(got.get("query") or got.get("alt") or "")[:120]
+                new = {"t": "image", "query": q, "alt": str(got.get("alt") or q)[:200], "caption": "",
+                       "media": got["media"]}  # fmt: skip
+                if k >= 0:
+                    parts[k] = new
+                else:
+                    parts.append(new)
+                done.append(f"image {op['id']}")
+                continue
             query = str(op.get("query") or old.get("query") or blocks[i]["title"] or out.get("title") or "")[:120]
             new = {"t": "image", "query": query, "alt": query, "caption": ""}
             if op.get("again") and old.get("media"):
@@ -456,7 +491,8 @@ _LAYOUT_ASK = (
 _DEICTIC = re.compile(r"\b(?:cette|ce|cet|this|that)\s+(?:diapo(?:sitive)?|slide|section|partie|bloc|block|page|"
                       r"paragraphe|part)\b|-(?:la|le|les)\b|\b(?:it|celle-ci|celui-ci)\b", re.I)  # fmt: skip
 # « déplace la 3 après la 5 », « inverse la 2 et la 3 »: a bare number after a move or swap verb is a block
-_BARE_NUM = re.compile(r"\b(?:la|le|l['’]|the|apr[èe]s|avant|after|before|et|and)\s+(?:la\s+|le\s+|the\s+)?"
+_BARE_NUM = re.compile(r"\b(?:la|le|l['’]|the|apr[èe]s|avant|after|before|et|and|swap|move|inverse[rz]?|permute[rz]?)"
+                       r"\s+(?:la\s+|le\s+|the\s+)?"
                        r"(\d{1,2})\b(?!\s*(?:%|points?|mots?|lignes?|words?|lines?|bullets?|puces?|fois|times))", re.I)
 _STRICT_MOVE = re.compile(r"\b(?:d[ée]place[rz]?|move|inverse[rz]?|[ée]change[rz]?|permute[rz]?|swap)\b", re.I)
 # the place a move names: « en position 2 », « en 3e position », and, closing the words, « déplace la 7 en 2 »,
@@ -502,17 +538,42 @@ def position_after(doc: dict, bid: str, n: int) -> str | None:
     return "start" if n == 1 else rest[n - 2]
 
 
+# the article of a subject searched: "a tram", « un tramway » -> "tram", « tramway » (a search engine reads the noun;
+# « La Rochelle », « Le Mans » keep theirs: a name)
+_ARTICLE = re.compile(r"^(?:an?|the|some|une?|des|du|d['’]une?)\s+", re.I)
+
+
+def _subject(q: str) -> str:
+    """« a tram » -> « tram », « un tramway » -> « tramway » (``_ARTICLE``)."""
+    q = (q or "").strip(" .,;:")
+    bare = _ARTICLE.sub("", q, count=1).strip()
+    return bare if len(bare) >= 2 else q
+
+
 def _image_query(words: str) -> str:
-    """« … par une photo de tramway à Lyon » -> 'tramway à Lyon'."""
+    """« … par une photo de tramway à Lyon » -> 'tramway à Lyon'; "add a picture of a tram to slide 4" -> 'tram';
+    "change the picture on slide 2 to a tram" -> 'tram'. The article is never part of the search (contre-revue
+    03/12/2026: "a tram")."""
     text = words.strip()
-    lead = re.search(r"\b(?:par|avec|with|by)\s+(?P<rest>[^.?!]{2,100})$", text, re.I)
-    if not lead:
-        return ""
+    lead = re.search(r"\b(?:par|avec|with|by)\s+(?P<rest>[^.?!]{2,100})$", text, re.I) or re.search(
+        r"\b(?:to|into|en)\s+(?P<rest>(?:une?|an?)\s+[^.?!]{2,100})$", text, re.I)  # fmt: skip
+    if lead:
+        rest = lead.group("rest").strip()
+    else:
+        # « ajoute une photo d'un tramway à la diapo 4 », "add a picture of a tram to slide 4": the subject after the
+        # picture word, before the place it goes
+        named = re.search(rf"\b(?:images?|photos?|illustrations?|visuels?|pictures?)\s+(?:de|d['’]|du|des|of|showing)\s*"
+                          rf"(?P<q>(?!(?:la |le |les |l['’]|the )?(?:{_UNIT}|couverture|cover)\b)[^.?!]{{2,80}}?)"
+                          rf"\s+(?:to|on|in|for|onto|à|a|sur|dans|pour|en)\s+(?:la |le |l['’]|the )?(?:{_UNIT}|couverture|"
+                          r"cover)\b", text, re.I)  # fmt: skip
+        if not named:
+            return ""
+        rest = named.group("q")
     m = re.match(
         r"(?:une?|des|la|le|les|an?|the)?\s*(?:(?:autre|nouvelle|another|new)\s+)?"
         r"(?:images?|photos?|illustrations?|visuels?|pictures?)?\s*"
         r"(?:de|d['’]|du|des|of|showing|montrant|représentant|sur)?\s*(?P<q>.{2,80})$",
-        lead.group("rest").strip(),
+        rest,
         re.I,
     )
     if not m:
@@ -521,7 +582,43 @@ def _image_query(words: str) -> str:
     q = re.sub(rf"^(?:la|le|les|l['’])?\s*{_UNIT}\s*\d+\s*", "", q, flags=re.I).strip()
     if _IMAGE_WORD.fullmatch(q) or not q or re.fullmatch(r"(?:la|le|une|un|the|a)\b.*", q, re.I) and len(q) < 6:
         return ""
-    return q
+    if re.match(r"(?:celle|celui|the one|the same|la m[êe]me|le m[êe]me)\b", q, re.I):
+        return ""  # « par celle de la diapo 3 »: a picture already there (``_copy_of``), never words to search
+    return _subject(q)
+
+
+# « remplace l'image de la diapo 1 par celle de la diapo 3 », « mets sur la diapo 4 la même image que sur la diapo 3 »,
+# "use the picture of slide 3 on the cover": a picture already in the deliverable, named by its place
+_FROM_PICTURE = re.compile(
+    r"(?:\b(?:par|avec|with|by|for)\s+(?:celle|celui|la m[êe]me(?:\s+(?:image|photo|illustration))?|l['’]image|la photo|"
+    r"l['’]illustration|the one|the same(?:\s+(?:one|picture|image|photo))?|the (?:picture|image|photo))|"
+    r"\b(?:la|le) m[êe]me (?:image|photo|illustration|visuel)|\bthe same (?:picture|image|photo)|"
+    r"\b(?:use|utilise[rz]?|reprends|reprendre|copie[rz]?|copy)\s+(?:the |l['’]|la |le )?(?:picture|image|photo|"
+    r"illustration|visuel))\s+"
+    r"(?:que\s+(?:sur|dans|de|en)|qu['’](?:en|à|a|sur)|as\s+(?:on|in)|de|du|d['’]|of|on|from|in|sur)\s+"
+    rf"(?P<src>(?:la |le |l['’]|the )?(?:{_UNIT}|couverture|cover|page de garde)\b(?:\s*n°)?(?:\s*\d{{1,2}})?)",
+    re.I,
+)
+
+
+def _copy_of(text: str, doc: dict) -> tuple[list[dict], str] | None:
+    """The copy of a picture already in the deliverable (``_FROM_PICTURE``): ``[{"op": "image", "id": …, "from": …}]``
+    or ``[{"op": "cover_image", "from": …}]``, ``from`` = a block id or « cover ». None when the words name no such
+    copy (contre-revue 03/12/2026: « … par celle de la diapo 3 » searched the words « celle de la diapo 3 »)."""
+    m = _FROM_PICTURE.search(text)
+    if not m:
+        return None
+    src_words = m.group("src")
+    src = "cover" if cover_said(src_words, doc) else next(iter(refs(src_words, doc)), None)
+    rest = text[: m.start()] + " " + text[m.end() :]
+    dst_ids = refs(rest, doc)
+    if src is None:
+        return None
+    if cover_said(rest, doc) and not dst_ids:
+        return ([{"op": "cover_image", "from": src}], "copy_image") if src != "cover" else None
+    if len(dst_ids) != 1 or dst_ids[0] == src:
+        return None
+    return [{"op": "image", "id": dst_ids[0], "from": src}], "copy_image"
 
 
 # Words that make a change uncertain: a negation (« ne mets pas »), a contrast (« plutôt que de la supprimer »,
@@ -546,6 +643,19 @@ def _unsure(text: str) -> bool:
     return bool(_UNSURE.search(bare)) or len(_ACTION.findall(bare)) > 1
 
 
+def _foreign_move(text: str, doc: dict) -> bool:
+    """A move or a swap that names another object than the deliverable's parts (« déplace le rendez-vous de la 2 à
+    la 4 », "move the meeting from the 3 to the 5", « inverse les lignes 2 et 3 »): never the slides moved
+    (contre-revue 03/12/2026). A word of a block's title is that block (« déplace méthode à la fin »)."""
+    from .intents import move_object
+
+    noun = move_object(text)
+    if not noun:
+        return False
+    titles = {w for b in doc.get("blocks") or [] for w in re.findall(r"[\w-]{3,}", _fold(str(b.get("title") or "")))}
+    return _fold(noun) not in titles
+
+
 def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[dict], str] | None:
     """(operations, kind) when the user's words alone say what to change; None when the model must write it (and
     always on a negation, a contrast, a question, a hesitation or two actions: see ``_unsure``). ``target``: the
@@ -565,6 +675,14 @@ def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[d
         ids = [target] + [i for i in ids if i != target]
         implied = True
     pictures = bool(_IMAGE_WORD.search(text)) and not _LAYOUT_WORDS.search(text)
+    if pictures and (copied := _copy_of(text, doc)):
+        return copied  # « remplace l'image de la diapo 1 par celle de la diapo 3 »: that picture, copied
+    from .intents import picture_treatment
+
+    if pictures and picture_treatment(text) and not _image_query(text):
+        # « change l'image de la diapo 1 en noir et blanc »: a treatment of the picture shown, never the accent colour
+        # (contre-revue 03/12/2026) nor a new search; the canvas has no picture filter: the model answers
+        return None
     theme = _THEME_NAME.search(text)
     # a theme named (« passe en thème Nuit »): applied as said. A vague ask (« change le design », « plus épuré ») no
     # longer cycles to the next preset: it goes to EditIntent (birds/canvas/intent.py), which restyles or asks; a
@@ -590,12 +708,15 @@ def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[d
         # « remplace l'image de la diapo 1 », « change la photo de couverture », « mets une photo de tramway en
         # couverture »: the cover's picture, searched again (revue 03/12/2026: it went to the model, which cannot
         # place a picture)
-        if _PICTURE_ATTR.search(text):
-            return None  # « change la légende de la photo de couverture », « mets-la à droite »: not a new picture
+        if _PICTURE_ATTR.search(re.sub(r"\b(?:noir (?:et|&) blanc|black (?:and|&) white)\b", " ", text, flags=re.I)) \
+                or _PICTURE_ATTR.search(text) and not _image_query(text):  # fmt: skip
+            # « change la légende de la photo de couverture », « mets-la à droite »: not a new picture (« par une photo
+            # de vélo en noir et blanc » is one: its words are searched)
+            return None
         named = re.search(r"\b(?:images?|photos?|illustrations?|visuels?|pictures?)\s+(?:de|d['’]|du|des|of)\s*"
                           r"(?P<q>[^.?!]{2,80}?)\s+(?:en|comme|pour la|as(?: the)?|for the|on the)\s+"
                           r"(?:couverture|cover)\b", text, re.I)  # fmt: skip
-        q = _image_query(text) or (named.group("q").strip() if named else "")
+        q = _image_query(text) or (_subject(named.group("q")) if named else "")
         return [{"op": "cover_image", "query": q, "again": not q}], "cover_image"
     if not ids and (pictures or _ILLUSTRATE.search(text)):
         # « ajoute des images », « illustre la présentation », « enlève toutes les images »: the whole deliverable.
@@ -628,6 +749,8 @@ def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[d
             q = _image_query(text)
             return [{"op": "image", "id": i, "query": q, "again": not q} for i in ids], "image"
         return None
+    if (_MOVE.search(text) or _SWAP.search(text)) and _foreign_move(text, doc):
+        return None  # « déplace le rendez-vous de la 2 à la 4 »: another object named, never the slides moved
     if _SWAP.search(text) and len(ids) == 2:
         return [{"op": "swap", "id": ids[0], "other": ids[1]}], "swap"
     pos = position_said(text)

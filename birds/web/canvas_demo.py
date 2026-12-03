@@ -770,6 +770,11 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
         demo_run.finish(said if done else limit_text(p, lg),
                         next_steps=[(c["label"], c["prompt"], c.get("kind", "")) for c in p.chips or []][:3] or None)
         return
+    if p.mode == "patch" and p.hint == turn.TREAT_HINT[lg]:
+        # « l'image de la diapo 1 en noir et blanc »: the demo's « model » writes no operation (no picture filter)
+        said, chips = turn.treatment_said(words, p.base or {}, lang)
+        demo_run.finish(said, next_steps=[(c["label"], c["prompt"], c.get("kind", "")) for c in chips] or None)
+        return
     text = scripted(p, words, lang)
     if not text:
         demo_run.finish(limit_text(p, lg))

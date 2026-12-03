@@ -179,7 +179,8 @@ _EDIT = re.compile(
     r"\b(?:ajoute[rz]?|rajoute[rz]?|ins[èe]re[rz]?|remplace[rz]?|modifie[rz]?|change[rz]?|supprime[rz]?|enl[èe]ve[rz]?|"
     r"retire[rz]?|efface[rz]?|raccourci[st]?|r[ée]dui[st]|all[èe]ge[rz]?|condense[rz]?|d[ée]veloppe[rz]?|"
     r"approfondi[st]|compl[èe]te[rz]?|enrichi[st]|reformule[rz]?|r[ée][ée]cri[st]|retravaille[rz]?|am[ée]liore[rz]?|"
-    r"simplifie[rz]?|corrige[rz]?|r[ée]pare[rz]?|ajuste[rz]?|mets?|mettre|d[ée]place[rz]?|inverse[rz]?|passe[rz]?|"
+    r"simplifie[rz]?|corrige[rz]?|r[ée]pare[rz]?|ajuste[rz]?|mets?|mettre|d[ée]place[rz]?|inverse[rz]?|permute[rz]?|"
+    r"passe[rz]?|"
     r"renomme[rz]?|duplique[rz]?|traduis|tradui[st]|illustre[rz]?|colore[rz]?|agrandi[st]|centre[rz]?|rends|"
     r"int[èée]gre[rz]?|incorpore[rz]?|reprends|reprendre|[ée]toffe[rz]?|transforme[rz]?|"
     r"add|insert|replace|change|remove|delete|shorten|expand|rewrite|improve|simplify|fix|move|swap|rename|"
@@ -277,7 +278,7 @@ def edit_ask(words: str, kind: str, targeted: bool = False, shown: bool = True) 
         return False  # « améliore le style de ce mail », « change le titre de ma réunion de demain »
     if kind in ("deck", "doc") and _MOVE_NUM.search(w) and (
             len(_BARE_NUMS.findall(w)) >= 2 or _TO_PLACE.search(w)) and all(  # fmt: skip
-            _ITSELF.fullmatch(m.group(1)) for m in _THIS.finditer(w)):
+            _ITSELF.fullmatch(m.group(1)) for m in _THIS.finditer(w)) and not move_object(w):
         # « inverse la 3 et la 4 », « déplace la 3 après la 5 », « déplace la 7 en 2 »: the slides, by number; on a
         # phone too, whose sheet is closed to type (revue 03/12/2026). The number right after the verb: « déplace le
         # rendez-vous de la 2 à la 4 », « échange la 4 et la 5 de mon tableau Excel », « déplace le 15 en 16 » (a
@@ -285,6 +286,11 @@ def edit_ask(words: str, kind: str, targeted: bool = False, shown: bool = True) 
         return True
     if not shown and not _NAMED_PART.search(w):
         return False  # a closed panel reopens only for the artifact or a numbered part of it, by name
+    if kind in ("deck", "doc") and picture_treatment(w):
+        return True  # « floute l'image de la diapo 2 »: a picture of it (the model answers: no picture filter)
+    if kind in ("deck", "doc") and _PICTURE.search(w) and _NAMED_PART.search(w) and re.search(
+            r"\b(?:use|utilise[rz]?|reprends|reprendre|copie[rz]?|copy)\b", w, re.I):  # fmt: skip
+        return True  # "use the picture of slide 3 on the cover": a picture of it, copied (patch._copy_of)
     lang_only = re.search(rf"^\W*(?:et\s+)?(?:en|in)\s+{_LANGS}\b", w, re.I)
     if not _EDIT.search(w) and not lang_only and not (_family(kind) == "code" and _CODE_IT.search(w)):
         return False
@@ -315,16 +321,19 @@ def edit_ask(words: str, kind: str, targeted: bool = False, shown: bool = True) 
         return False  # « traduis 'bonjour' en japonais »: its own object; « change rien, c'est bien »
     if re.search(rf"\b(?:en|in)\s+{_LANGS}\b", w, re.I):
         return len(w.split()) <= 6  # « et en anglais ? », « traduis-la en anglais »
-    if _MOVE_VERB.search(w) and len(_BARE_NUMS.findall(w)) >= 2:
-        return True  # « inverse la 3 et la 4 dans la liste » while the deck is shown: the slides shown, by number
+    if _MOVE_VERB.search(w) and len(_BARE_NUMS.findall(w)) >= 2 and not move_object(w):
+        # « inverse la 3 et la 4 dans la liste » while the deck is shown: the slides shown, by number; never « move
+        # the meeting from the 3 to the 5 » (another object named, contre-revue 03/12/2026)
+        return True
     if not _EDIT.search(_WEAK_EDIT.sub(" ", w)) and not _IT.search(w):
         return False  # « put the kettle on », « intègre une équipe »: these verbs need the artifact or « ça »
     return len(w.split()) <= 4  # « raccourcis », « mets-le en bleu », « simplifie » while it is shown
 
 
 # « … en 2 », « … to 2 », « … en 3e position » closing a move: the place it goes (patch._POSITION)
-_TO_PLACE = re.compile(r"\b(?:en|to|at|in)\s+(?:(?:position|place|rang)\s+)?\d{1,2}(?:e|ème|eme|re|er|nd|rd|th|st)?"
-                       r"(?:\s+(?:position|place|rang))?\s*[.!]?\s*$", re.I)  # fmt: skip
+_TO_PLACE = re.compile(r"(?:\b(?:en|to|at|in)\s+(?:(?:position|place|rang)\s+)?\d{1,2}(?:e|ème|eme|re|er|nd|rd|th|st)?"
+                       r"(?:\s+(?:position|place|rang))?|\bau d[ée]but|[àa] la fin|\ben (?:premier|dernier|t[êe]te)|"
+                       r"\b(?:at|to) the (?:start|beginning|end))\s*[.!]?\s*$", re.I)  # fmt: skip
 # the deliverable itself after « ma », « cette », « my »: « inverse la 3 et la 4 de ma présentation »
 _ITSELF = re.compile(r"(?:pr[ée]sentation|deck|diapos?(?:itives?)?|slides?|diaporama|document|doc|rapport|note|"
                      r"report|presentation)", re.I)  # fmt: skip
@@ -334,8 +343,70 @@ _MOVE_NUM = re.compile(r"\b(?:d[ée]place[rz]?|inverse[rz]?|[ée]change[rz]?|per
                        r"(?:(?:(?:la|les|l['’]|the|le)\s+)?(?:diapos?(?:itives?)?|slides?|sections?|parties|partie|pages?)"
                        r"\s+(?:n°\s*)?|(?:la|l['’]|the)\s*)?\d{1,2}\b", re.I)  # fmt: skip
 _MOVE_VERB = re.compile(r"\b(?:d[ée]place[rz]?|inverse[rz]?|[ée]change[rz]?|permute[rz]?|move|swap)\b", re.I)
-_BARE_NUMS = re.compile(r"\b(?:la|le|l['’]|the|et|and|apr[èe]s|avant|after|before)\s+\d{1,2}\b(?!\s*(?:%|h\b|heures?|"
-                        r"€|euros?|ans?|jours?|minutes?))", re.I)  # fmt: skip
+# What a move names right after its verb (« déplace le rendez-vous de la 2 à la 4 », "move the meeting from the 3 to
+# the 5", « inverse les lignes 2 et 3 »): its object, read by ``move_object``
+_MOVE_OBJ = re.compile(
+    r"\b(?:d[ée]place[rz]?|d[ée]cale[rz]?|inverse[rz]?|[ée]change[rz]?|permute[rz]?|bouge[rz]?|mets?|mettre|"
+    r"passe[rz]?|move|swap|shift|put)\s+"
+    r"(?:(?P<det>le|la|les|l['’]|un|une|des|du|mon|ma|mes|ton|ta|tes|son|sa|ses|notre|nos|votre|vos|ce|cet|cette|"
+    r"ces|the|a|an|my|your|our|his|her|their|this|that|these|those)\s*)?"
+    r"(?P<w1>[\w’'-]+)(?:\s+(?P<w2>[\w’'-]+))?(?:\s+(?P<w3>[\w’'-]+))?", re.I)  # fmt: skip
+# what a deck or a document is made of, and the words that point at one of its parts (an ordinal, a pronoun)
+_OWN_PART = re.compile(
+    r"(?:slides?|diapos?(?:itives?)?|transparents?|sections?|parties|partie|parts?|pages?|blocs?|blocks?|"
+    r"paragraphes?|paragraphs?|chapitres?|chapters?|images?|photos?|pictures?|illustrations?|visuels?|graphiques?|"
+    r"charts?|graphs?|courbes?|histogrammes?|camemberts?|tableaux?|tables?|titres?|titles?|sous-titres?|subtitles?|"
+    r"couverture|cover|textes?|text|contenus?|content|listes?|lists?|puces?|bullets?|points?|citations?|quotes?|"
+    r"kpis?|chiffres?|figures?|conclusion|introduction|intro|sommaire|colonnes?|columns?|logos?|l[ée]gendes?|"
+    r"captions?|encadr[ée]s?|callouts?|[ée]l[ée]ments?|elements?|items?|cartes|cards|pr[ée]sentation|presentation|"
+    r"deck|document|doc|rapport|report|diaporama|th[èe]mes?|themes?|couleurs?|colou?rs?|polices?|fonts?|"
+    r"celle|celui|celles|ceux|elles?|it|them|one|ones|autres?|others?|m[êe]mes?|same|tout|toutes?|tous|all|"
+    r"premi[èe]re?|derni[èe]re?|avant-derni[èe]re?|deuxi[èe]me|seconde?|troisi[èe]me|quatri[èe]me|cinqui[èe]me|"
+    r"sixi[èe]me|first|second|third|fourth|fifth|sixth|last|penultimate|next|previous|suivante?|pr[ée]c[ée]dente?|"
+    r"deux|trois|quatre|cinq|two|three|four|five|en|au|aux|[àa]|apr[èe]s|avant|to|at|in|after|before|back|up|down)",
+    re.I,
+)
+# a number that is an hour or a date, not a slide: « le 3 pm meeting », « la 15 h »
+_CLOCK_AFTER = re.compile(r"^(?:pm|am|h|heures?|o['’]clock|h\d\d)$", re.I)
+
+
+# a treatment of a picture already shown: « l'image de la diapo 1 en noir et blanc », « floute la photo », "make the
+# cover photo black and white". The canvas has no picture filter: never the accent colour, the theme or a new search
+# (contre-revue 03/12/2026: « … en noir et blanc » set the accent colour to black)
+_PICTURE = re.compile(r"\b(?:images?|photos?|illustrations?|visuels?|pictures?|pics?|photographs?)\b", re.I)
+_TREATMENT = re.compile(r"\b(?:noir (?:et|&) blanc|n\s?&\s?b|black (?:and|&) white|b\s?&\s?w|monochrome|grayscale|"
+                        r"greyscale|gr[ae]y ?scale|niveaux de gris|s[ée]pia|flou[ste]?|floute[rz]?|blur\w*|"
+                        r"d[ée]satur\w*|desaturat\w*)\b", re.I)  # fmt: skip
+
+
+def picture_treatment(words: str) -> bool:
+    """A picture named and a treatment of it asked (« passe la photo de couverture en noir et blanc »)."""
+    return bool(_PICTURE.search(words or "") and _TREATMENT.search(words or ""))
+
+
+def move_object(words: str) -> str:
+    """The object a move or a swap names when it is not a part of the deck or the document (« déplace le rendez-vous
+    de la 2 à la 4 » -> « rendez-vous », "Move the meeting from the 3 to the 5" -> "meeting", « inverse les lignes
+    2 et 3 » -> « lignes »), or ''. A word that may be a slide's title is not judged here (``patch.direct_ops`` reads
+    the titles); without a determiner, only a word right before a number counts (« swap lines 2 and 3 »)."""
+    for m in _MOVE_OBJ.finditer(words or ""):
+        w1, w2, w3 = m.group("w1"), m.group("w2") or "", m.group("w3") or ""
+        if w1.isdigit():
+            if m.group("det") and _CLOCK_AFTER.match(w2):
+                return f"{w1} {w2}"  # « move the 3 pm meeting to the 5 »
+            continue
+        if not w1.isalpha() and not re.fullmatch(r"[\w-]+", w1) or _OWN_PART.fullmatch(w1):
+            continue
+        if not m.group("det") and not w2.isdigit():
+            continue  # « mets vite la 3 en 2 », « passe en thème Nuit »: no object named
+        if any(_OWN_PART.fullmatch(x) for x in (w2, w3) if x and not x.isdigit()) and not re.fullmatch(
+                r"(?:de|du|des|d['’]|of|from|en|au|[àa]|to|at|in|after|apr[èe]s|avant|before)", w2, re.I):  # fmt: skip
+            continue  # « the cost slide », « the meeting slide »: a slide named by its subject
+        return w1
+    return ""
+# (« the 2 and the 4 »: « an » of « and » is no year, contre-revue 03/12/2026)
+_BARE_NUMS = re.compile(r"\b(?:la|le|l['’]|the|et|and|apr[èe]s|avant|after|before)\s+\d{1,2}\b(?!\s*(?:%|€|(?:h|heures?|"
+                        r"euros?|ans?|jours?|minutes?|pm|am)\b))", re.I)  # fmt: skip
 # verbs that change an artifact only when it (or « ça ») is named: alone they are everyday words
 _WEAK_EDIT = re.compile(r"\b(?:int[èée]gre[rz]?|incorpore[rz]?|reprends|reprendre|integrate|incorporate|include|"
                         r"update|put)\b", re.I)  # fmt: skip
@@ -383,8 +454,8 @@ def design_hint(words: str, kind: str, shown: bool = True) -> bool:
         return False
     if _HOLD.search(w.replace("?", "")) and re.search(r"\b(?:ne|n['’]|pas|don['’]?t|rien)\b", w, re.I):
         return False  # « ne change pas les couleurs »
-    if not _DESIGN.search(w):
-        return False
+    if not _DESIGN.search(w) or picture_treatment(w):
+        return False  # (« l'image de la diapo 1 en noir et blanc »: a picture's treatment, never the colours)
     # a verb of change, or a short style phrase (« police Poppins », « violet #6D28D9 »): « intègre une équipe » or
     # « la team de demain » are not design edits
     return bool(_DESIGN_VERB.search(w) or (len(w.split()) <= 8 and _STRONG_DESIGN.search(w)))

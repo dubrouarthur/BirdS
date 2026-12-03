@@ -959,11 +959,14 @@ def plan(words: str, canvas: dict | None, lang: str, enabled: bool = True, attac
                 if made is not None and made.mode != "patch":
                     return made
             variants = 2 if target and canvas.get("variants") and kind == "doc" else 0
-            if not target and kind in ("deck", "doc"):
+            treat = kind in ("deck", "doc") and intents.picture_treatment(words)
+            if not target and kind in ("deck", "doc") and not treat:
                 # « améliore la section 2 », « développe la partie sur le marché »: the edit is aimed at that block
                 target = patch.named_target(words, doc)
             p = Plan("patch", kind, aid, doc, ver, target, variants=variants)
             p.offer = offer_of(canvas, words, lang)
+            if treat:  # « l'image de la diapo 1 en noir et blanc »: no picture filter; never a rewrite of the slide
+                p.hint = TREAT_HINT[_lang2(lang)]
             if made is not None:  # the block the model writes, in the component EditIntent named
                 p.hint, p.design = made.hint, made.design
             if kind == "code" and design:
@@ -1056,6 +1059,12 @@ def direct_plan(kind: str, aid: str, doc: dict, ver: int, ops: list[dict], what:
     en = _lang2(lang) == "en"
     said = DIRECT_SAID.get(what, ("C'est fait.", "Done."))[1 if en else 0]
     label = ""
+    if what in ("move", "swap"):
+        same = noop_move_plan(kind, aid, doc, ver, ops, lang)
+        if same is not None:
+            return same
+    if what == "copy_image":
+        return copy_plan(kind, aid, doc, ver, ops, lang)
     if what == "delete":
         said = deleted_said(ops, doc, lang)
         label = describe_change(doc, patch.apply_all(doc, ops)[0], lang)[1]
@@ -1082,6 +1091,180 @@ def direct_plan(kind: str, aid: str, doc: dict, ver: int, ops: list[dict], what:
         sentence, label = describe_change(doc, patch.apply_all(doc, ops)[0], lang)
         said = sentence or said
     return Plan("direct", kind, aid, doc, ver, None, ops, said, label=label)
+
+
+def _where(doc: dict, where: str, lang: str, cap: bool = False) -> str:
+    """« la couverture » / « la diapositive 3 » / « la section 2 » (``where``: « cover » or a block id), as shown."""
+    en = _lang2(lang) == "en"
+    if where == "cover":
+        s = "the cover" if en else "la couverture"
+    else:
+        ids = [b.get("id") for b in doc.get("blocks") or []]
+        n = patch.shown_no(doc, ids.index(where)) if where in ids else 0
+        deck = doc.get("kind") == "deck"
+        s = (f"slide {n}" if deck else f"section {n}") if en else (f"la diapositive {n}" if deck else f"la section {n}")
+    return s[:1].upper() + s[1:] if cap else s
+
+
+def copy_plan(kind: str, aid: str, doc: dict, ver: int, ops: list[dict], lang: str) -> Plan:
+    """« Remplace l'image de la diapo 1 par celle de la diapo 3 »: that picture copied, said (« Image de la
+    diapositive 3 reprise sur la couverture. »); when the slide named has no picture, said with the next steps,
+    never a search for the words « celle de la diapo 3 » (contre-revue 03/12/2026)."""
+    en = _lang2(lang) == "en"
+    op = ops[0]
+    src = op.get("from") or ""
+    dst = "cover" if op.get("op") == "cover_image" else op.get("id") or ""
+    deck = doc.get("kind") == "deck"
+    if patch.picture_of(doc, src) is None:
+        said = (f"{_where(doc, src, lang, True)} has no picture: nothing to copy." if en
+                else f"{_where(doc, src, lang, True)} n'a pas d'image : rien à reprendre.")  # fmt: skip
+        u = ("slide" if deck else "section") if en else ("diapo" if deck else "section")
+        ids = [b.get("id") for b in doc.get("blocks") or []]
+        no = {i: patch.shown_no(doc, ids.index(i)) for i in (src, dst) if i in ids}
+        chips = []
+        if dst == "cover":
+            chips.append({"label": "Another cover picture" if en else "Une autre photo de couverture",
+                          "prompt": "Replace the cover picture" if en else "Change la photo de couverture"})  # fmt: skip
+        elif dst in no:
+            chips.append({"label": f"Another picture for {u} {no[dst]}" if en else
+                          f"Une autre image pour la {u} {no[dst]}",
+                          "prompt": f"Replace the picture on {u} {no[dst]}" if en else
+                          f"Remplace l'image de la {u} {no[dst]}"})  # fmt: skip
+        if src in no:
+            chips.append({"label": f"Add a picture to {u} {no[src]}" if en else f"Ajouter une image à la {u} {no[src]}",
+                          "prompt": f"Add a picture to {u} {no[src]}" if en else
+                          f"Ajoute une image à la {u} {no[src]}"})  # fmt: skip
+        return Plan("ask", kind, aid, doc, ver, said=said, chips=chips[:3])
+    said = (f"Picture of {_where(doc, src, lang)} copied to {_where(doc, dst, lang)}." if en
+            else f"Image de {_where(doc, src, lang)} reprise sur {_where(doc, dst, lang)}.")  # fmt: skip
+    label = (f"Picture of {_where(doc, src, lang)} copied" if en else f"Image de {_where(doc, src, lang)} reprise")
+    return Plan("direct", kind, aid, doc, ver, None, ops, said, label=label)
+
+
+TREAT_HINT = {
+    "fr": "[Canevas] Les images du canevas n'ont pas de filtre (noir et blanc, sépia, flou) : ne change ni les couleurs, "
+          "ni le thème, ni le texte ; n'écris aucune opération si rien d'autre n'est demandé.",
+    "en": "[Canvas] The canvas pictures have no filter (black and white, sepia, blur): change neither the colours, the "
+          "theme nor the text; write no operation if nothing else is asked.",
+}  # fmt: skip
+
+
+def _de(subject: str) -> str:
+    """« de » before a subject, elided as French says it: « du vélo en ville » (« Le vélo en ville »), « de la ville »,
+    « des vélos », « de l'été », « d'Annecy », « de piste cyclable »."""
+    s = subject.strip()
+    for art, to in (("le ", "du "), ("la ", "de la "), ("les ", "des ")):
+        if s.lower().startswith(art):
+            return to + s[len(art):]
+    if re.match(r"l['’]", s, re.I):
+        return "de l'" + s[2:]
+    return ("d'" if re.match(r"[aeiouyàâéèêîôû]", s, re.I) else "de ") + s
+
+
+def _bare_the(subject: str) -> str:
+    return re.sub(r"^(?:the|an?)\s+", "", subject.strip(), flags=re.I)
+
+
+def treatment_said(words: str, doc: dict, lang: str) -> tuple[str, list[dict]]:
+    """The answer to a picture treatment the canvas cannot apply (« passe l'image de la diapo 1 en noir et blanc »),
+    with its next steps: a picture that already is in black and white, searched; the picture removed. Never the
+    accent colour (contre-revue 03/12/2026: it turned the accent black)."""
+    en = _lang2(lang) == "en"
+    ids = patch.refs(words, doc)
+    if patch.cover_said(words, doc) and not ids:
+        where = "cover"
+    else:
+        where = next((i for i in ids if patch.picture_of(doc, i)), None) or next(
+            (b.get("id") for b in doc.get("blocks") or [] if patch.picture_of(doc, b.get("id"))), None)  # fmt: skip
+        if where is None and doc.get("kind") == "deck":
+            where = "cover"
+    bw = bool(re.search(r"\b(?:noir (?:et|&) blanc|n\s?&\s?b|black (?:and|&) white|b\s?&\s?w|monochrome|gr[ae]y\s?scale|"
+                        r"niveaux de gris)\b", words or "", re.I))  # fmt: skip
+    pic = patch.picture_of(doc, where) if where else None
+    subject = str((pic or {}).get("query") or (pic or {}).get("alt") or doc.get("title") or "").strip()[:60]
+    said = ("The canvas pictures keep their own colours: no filter is applied, and the deck stays as it is. "
+            + ("For black and white, I can look for a photo that already is." if bw else
+               "I can look for another photo.") if en else
+            "Les images du canevas gardent leurs couleurs d'origine : aucun filtre n'est appliqué, et la présentation "
+            "reste telle quelle. " + ("Pour du noir et blanc, je peux chercher une photo qui l'est déjà." if bw else
+                                     "Je peux chercher une autre photo."))  # fmt: skip
+    if doc.get("kind") != "deck":
+        said = said.replace("the deck", "the document").replace("la présentation", "le document")
+    chips: list[dict] = []
+    if where:
+        ids_all = [b.get("id") for b in doc.get("blocks") or []]
+        deck = doc.get("kind") == "deck"
+        u = ("slide" if deck else "section") if en else ("diapo" if deck else "section")
+        n = patch.shown_no(doc, ids_all.index(where)) if where in ids_all else 1
+        place_en = "the cover picture" if where == "cover" else f"the picture on {u} {n}"
+        place_fr = "la photo de couverture" if where == "cover" else f"l'image de la {u} {n}"
+        tone_en, tone_fr = (" in black and white", " en noir et blanc") if bw else ("", "")
+        if subject:
+            chips.append({"label": ("A black-and-white photo" if en else "Une photo en noir et blanc") if bw else
+                          ("Another photo" if en else "Une autre photo"),
+                          "prompt": f"Replace {place_en} with a photo of {_bare_the(subject)}{tone_en}" if en else
+                          f"Remplace {place_fr} par une photo {_de(subject)}{tone_fr}"})  # fmt: skip
+        if pic:
+            chips.append({"label": "Remove the picture" if en else "Retirer l'image",
+                          "prompt": f"Remove {place_en}" if en else f"Retire {place_fr}"})  # fmt: skip
+    return said, chips[:3]
+
+
+def noop_move_plan(kind: str, aid: str, doc: dict, ver: int, ops: list[dict], lang: str) -> Plan | None:
+    """A move that leaves the order as it is (« déplace la 2 en position 1 »: slide 1 is the cover, slide 2 already
+    follows it; « mets la dernière diapo à la fin »): said, with 2-3 next steps, never « C'est déplacé. » over an
+    unchanged deck (contre-revue 03/12/2026). None when the move changes something."""
+    blocks = doc.get("blocks") or []
+    ids = [b.get("id") for b in blocks]
+    new = patch.apply_all(doc, ops)[0]
+    if [b.get("id") for b in new.get("blocks") or []] != ids or not ops or ops[0].get("id") not in ids:
+        return None
+    en = _lang2(lang) == "en"
+    deck = doc.get("kind") == "deck"
+    i = ids.index(ops[0]["id"])
+    n = patch.shown_no(doc, i)
+    title = str(blocks[i].get("title") or "").strip()[:40]
+    if en:
+        unit = "Slide" if deck else "Section"
+        name = f"{unit} {n}" + (f" “{title}”" if title else "")
+        if i == 0 and deck:
+            said = f"Slide 1 is the cover: it stays first. {name} is already the first one after it: nothing to change."
+        elif i == 0:
+            said = f"{name} is already the first one: nothing to change."
+        elif i == len(ids) - 1:
+            said = f"{name} is already the last one: nothing to change."
+        else:
+            said = f"{name} is already in {_ordinal(n, 'en')} position: nothing to change."
+    else:
+        unit = "La diapositive" if deck else "La section"
+        name = f"{unit} {n}" + (f" « {title} »" if title else "")
+        if i == 0 and deck:
+            said = (f"La diapositive 1 est la couverture : elle reste en tête. {name} est déjà la première après "
+                    "elle : rien à changer.")  # fmt: skip
+        elif i == 0:
+            said = f"{name} est déjà la première : rien à changer."
+        elif i == len(ids) - 1:
+            said = f"{name} est déjà la dernière : rien à changer."
+        else:
+            said = f"{name} est déjà en {_ordinal(n, 'fr')} position : rien à changer."
+    u = ("slide" if deck else "section") if en else ("diapo" if deck else "section")
+    us = u + "s"
+    chips = []
+    if i < len(ids) - 1:
+        chips.append({"label": f"Move {u} {n} to the end" if en else f"Mettre la {u} {n} à la fin",
+                      "prompt": f"Move {u} {n} to the end" if en else f"Déplace la {u} {n} à la fin"})  # fmt: skip
+    if i > 0:
+        chips.append({"label": f"Move {u} {n} to the start" if en else f"Mettre la {u} {n} au début",
+                      "prompt": f"Move {u} {n} to the start" if en else f"Déplace la {u} {n} au début"})  # fmt: skip
+    if len(ids) > 1:
+        a, b = (n, n + 1) if i < len(ids) - 1 else (n - 1, n)
+        chips.append({"label": f"Swap {us} {a} and {b}" if en else f"Inverser les {us} {a} et {b}",
+                      "prompt": f"Swap {us} {a} and {b}" if en else f"Inverse les {us} {a} et {b}"})  # fmt: skip
+    if deck and i == 0:
+        chips.append({"label": "Change the title" if en else "Changer le titre",
+                      "prompt": "Change the deck's title to " if en else "Change le titre de la présentation en ",
+                      "kind": "fill"})  # fmt: skip
+    return Plan("ask", kind, aid, doc, ver, said=said, chips=chips[:3])
 
 
 def image_said(ops: list[dict], doc: dict, lang: str) -> tuple[str, str]:

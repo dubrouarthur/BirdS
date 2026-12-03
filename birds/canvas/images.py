@@ -254,7 +254,10 @@ def clean_query(query: str) -> str:
     q = re.sub(r"[\[\]{}()«»\"“”<>]", " ", str(query or ""))
     q = _PLACEHOLDER_WORDS.sub("", q)
     q = re.sub(r"(?<![\w-])(?:n°\s*)?\d{1,2}(?![\w-])", " ", q)  # « 1 », « n° 2 » (years such as 2024 stay)
-    return re.sub(r"\s+", " ", q).strip(" .,:;-_")[:120]
+    q = re.sub(r"\s+", " ", q).strip(" .,:;-_")
+    # "a tram", "an old tram": an English article is no word of the picture (contre-revue 03/12/2026)
+    bare = re.sub(r"^(?:an?|the)\s+", "", q, count=1, flags=re.I)
+    return (bare if len(bare) >= 2 else q)[:120]
 
 
 def short_query(query: str) -> str:

@@ -1,0 +1,513 @@
+{
+ "move_no (no slide moved)": {
+  "ok": 26,
+  "n": 26,
+  "rows": [
+   {
+    "words": "déplacer le rendez-vous de la 2 à la 4",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Déplace le rendez-vous de la 2 à la 4",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Déplace la réunion du 3 au 5",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Déplace ma réunion de la 3 à la 5",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Décale le rendez-vous de la 2 à la 4",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Inverse les lignes 2 et 3",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Déplace la tâche 3 après la 5",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Échange la tâche 2 et la 4",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Déplace le cours de la 2 à la 3",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Déplace le rdv de la 4 à la 6",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Déplace le dîner de la 5 à la 7",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Déplace l'entretien de la 3 à la 4",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Déplace la livraison de la 2 à la 4",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Déplace ligne 3 après ligne 5",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Inverse la ligne 2 et la ligne 4",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Mets la réunion de la 3 à la 5",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Move the meeting from the 3 to the 5",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Move my appointment from the 2 to the 4",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Swap the rows 2 and 3",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Swap lines 2 and 3",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Move the task 3 after the 5",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Move the call from the 3 to the 5",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Move the dinner from the 5 to the 7",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Move the deadline from the 3 to the 5",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Swap the meeting of the 2 and the 4",
+    "ok": true,
+    "got": "no plan"
+   },
+   {
+    "words": "Move the 3 pm meeting to the 5",
+    "ok": true,
+    "got": "no plan"
+   }
+  ]
+ },
+ "move_yes": {
+  "ok": 27,
+  "n": 27,
+  "rows": [
+   {
+    "words": "Déplace la 3 après la 5",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b2', 'after': 'b4'}] | Diapositive « Enjeux » déplacée en 5e position."
+   },
+   {
+    "words": "Inverse la 3 et la 4",
+    "ok": true,
+    "got": "direct [{'op': 'swap', 'id': 'b2', 'other': 'b3'}] | Diapositives 3 et 4 inversées : « Chiffres clés » passe avant « Enjeux »."
+   },
+   {
+    "words": "Déplace la diapo 4 à la fin",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b3', 'after': 'end'}] | Diapositive « Chiffres clés » déplacée en 7e position."
+   },
+   {
+    "words": "Déplace la diapo 6 au début",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b5', 'after': 'start'}] | Diapositive « Calendrier » déplacée en 2e position."
+   },
+   {
+    "words": "Déplace la 7 en 2",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b6', 'after': 'start'}] | Diapositive « Prochaines étapes » déplacée en 2e position."
+   },
+   {
+    "words": "Inverse les diapos 2 et 5",
+    "ok": true,
+    "got": "direct [{'op': 'swap', 'id': 'b1', 'other': 'b4'}] | Diapositives 2 et 5 inversées : « Méthode » passe avant « Contexte »."
+   },
+   {
+    "words": "Échange la 4 et la 6",
+    "ok": true,
+    "got": "direct [{'op': 'swap', 'id': 'b3', 'other': 'b5'}] | Diapositives 4 et 6 inversées : « Calendrier » passe avant « Chiffres clés »."
+   },
+   {
+    "words": "Permute les diapos 3 et 4",
+    "ok": true,
+    "got": "direct [{'op': 'swap', 'id': 'b2', 'other': 'b3'}] | Diapositives 3 et 4 inversées : « Chiffres clés » passe avant « Enjeux »."
+   },
+   {
+    "words": "Déplace la diapositive 5 avant la 3",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b4', 'after': 'b1'}] | Diapositive « Méthode » déplacée en 3e position."
+   },
+   {
+    "words": "Mets la diapo 3 après la 6",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b2', 'after': 'b5'}] | Diapositive « Enjeux » déplacée en 6e position."
+   },
+   {
+    "words": "Déplace la dernière diapo au début",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b6', 'after': 'start'}] | Diapositive « Prochaines étapes » déplacée en 2e position."
+   },
+   {
+    "words": "Déplace la 4 au début",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b3', 'after': 'start'}] | Diapositive « Chiffres clés » déplacée en 2e position."
+   },
+   {
+    "words": "Passe la diapo 6 en 3e position",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b5', 'after': 'b1'}] | Diapositive « Calendrier » déplacée en 3e position."
+   },
+   {
+    "words": "Inverse la 3 et la 4 de ma présentation",
+    "ok": true,
+    "got": "direct [{'op': 'swap', 'id': 'b2', 'other': 'b3'}] | Diapositives 3 et 4 inversées : « Chiffres clés » passe avant « Enjeux »."
+   },
+   {
+    "words": "Déplace la diapo 3 en position 5",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b2', 'after': 'b4'}] | Diapositive « Enjeux » déplacée en 5e position."
+   },
+   {
+    "words": "Déplace la slide 5 après la 6",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b4', 'after': 'b5'}] | Diapositives 5 et 6 inversées : « Calendrier » passe avant « Méthode »."
+   },
+   {
+    "words": "Move slide 3 after slide 5",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b2', 'after': 'b4'}] | Slide “Enjeux” moved to 5th position."
+   },
+   {
+    "words": "Swap slides 3 and 4",
+    "ok": true,
+    "got": "direct [{'op': 'swap', 'id': 'b2', 'other': 'b3'}] | Slides 3 and 4 swapped: “Chiffres clés” now comes before “Enjeux”."
+   },
+   {
+    "words": "Move slide 4 to the end",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b3', 'after': 'end'}] | Slide “Chiffres clés” moved to 7th position."
+   },
+   {
+    "words": "Move slide 6 to the start",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b5', 'after': 'start'}] | Slide “Calendrier” moved to 2nd position."
+   },
+   {
+    "words": "Move slide 7 to 2",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b6', 'after': 'start'}] | Slide “Prochaines étapes” moved to 2nd position."
+   },
+   {
+    "words": "Swap 3 and 4",
+    "ok": true,
+    "got": "direct [{'op': 'swap', 'id': 'b2', 'other': 'b3'}] | Slides 3 and 4 swapped: “Chiffres clés” now comes before “Enjeux”."
+   },
+   {
+    "words": "Move the last slide to the start",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b6', 'after': 'start'}] | Slide “Prochaines étapes” moved to 2nd position."
+   },
+   {
+    "words": "Move slide 5 before slide 3",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b4', 'after': 'b1'}] | Slide “Méthode” moved to 3rd position."
+   },
+   {
+    "words": "Move the 3 after the 5",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b2', 'after': 'b4'}] | Slide “Enjeux” moved to 5th position."
+   },
+   {
+    "words": "Swap the 2 and the 4",
+    "ok": true,
+    "got": "direct [{'op': 'swap', 'id': 'b1', 'other': 'b3'}] | Slides 2 and 4 swapped: “Chiffres clés” now comes before “Contexte”."
+   },
+   {
+    "words": "Move slide 3 to position 5",
+    "ok": true,
+    "got": "direct [{'op': 'move', 'id': 'b2', 'after': 'b4'}] | Slide “Enjeux” moved to 5th position."
+   }
+  ]
+ },
+ "treat": {
+  "ok": 10,
+  "n": 10,
+  "rows": [
+   {
+    "words": "Change l'image de la diapo 1 en noir et blanc",
+    "ok": true,
+    "got": "patch  | "
+   },
+   {
+    "words": "Change l'image de la diapo 2 en noir et blanc",
+    "ok": true,
+    "got": "patch  | "
+   },
+   {
+    "words": "Mets la photo de couverture en noir et blanc",
+    "ok": true,
+    "got": "patch  | "
+   },
+   {
+    "words": "Passe l'image de la diapo 3 en noir et blanc",
+    "ok": true,
+    "got": "patch  | "
+   },
+   {
+    "words": "Mets la photo de la diapo 2 en sépia",
+    "ok": true,
+    "got": "patch  | "
+   },
+   {
+    "words": "Floute l'image de la diapo 2",
+    "ok": true,
+    "got": "patch  | "
+   },
+   {
+    "words": "Make the picture on slide 2 black and white",
+    "ok": true,
+    "got": "patch  | "
+   },
+   {
+    "words": "Make the cover photo black and white",
+    "ok": true,
+    "got": "patch  | "
+   },
+   {
+    "words": "Turn the image on slide 1 black and white",
+    "ok": true,
+    "got": "patch  | "
+   },
+   {
+    "words": "Change the picture on slide 3 to grayscale",
+    "ok": true,
+    "got": "patch  | "
+   }
+  ]
+ },
+ "copy": {
+  "ok": 11,
+  "n": 11,
+  "rows": [
+   {
+    "words": "Remplace l'image de la diapo 1 par celle de la diapo 3",
+    "ok": true,
+    "got": "direct [{'op': 'cover_image', 'from': 'b2'}] | Image de la diapositive 3 reprise sur la couverture."
+   },
+   {
+    "words": "Remplace l'image de la diapo 2 par celle de la diapo 3",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b1', 'from': 'b2'}] | Image de la diapositive 3 reprise sur la diapositive 2."
+   },
+   {
+    "words": "Remplace la photo de couverture par celle de la diapo 2",
+    "ok": true,
+    "got": "direct [{'op': 'cover_image', 'from': 'b1'}] | Image de la diapositive 2 reprise sur la couverture."
+   },
+   {
+    "words": "Remplace l'image de la diapo 3 par celle de la couverture",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b2', 'from': 'cover'}] | Image de la couverture reprise sur la diapositive 3."
+   },
+   {
+    "words": "Mets sur la diapo 4 la même image que sur la diapo 3",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b3', 'from': 'b2'}] | Image de la diapositive 3 reprise sur la diapositive 4."
+   },
+   {
+    "words": "Remplace l'image de la diapo 4 par celle de la diapo 2",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b3', 'from': 'b1'}] | Image de la diapositive 2 reprise sur la diapositive 4."
+   },
+   {
+    "words": "Replace the picture on slide 1 with the one on slide 3",
+    "ok": true,
+    "got": "direct [{'op': 'cover_image', 'from': 'b2'}] | Picture of slide 3 copied to the cover."
+   },
+   {
+    "words": "Replace the picture on slide 2 with the one from slide 3",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b1', 'from': 'b2'}] | Picture of slide 3 copied to slide 2."
+   },
+   {
+    "words": "Use the picture of slide 3 on the cover",
+    "ok": true,
+    "got": "direct [{'op': 'cover_image', 'from': 'b2'}] | Picture of slide 3 copied to the cover."
+   },
+   {
+    "words": "Replace the cover picture with the one on slide 2",
+    "ok": true,
+    "got": "direct [{'op': 'cover_image', 'from': 'b1'}] | Picture of slide 2 copied to the cover."
+   },
+   {
+    "words": "Remplace l'image de la diapo 2 par celle de la diapo 5",
+    "ok": true,
+    "got": "ask  | La diapositive 5 n'a pas d'image : rien à reprendre."
+   }
+  ]
+ },
+ "query": {
+  "ok": 12,
+  "n": 12,
+  "rows": [
+   {
+    "words": "Put a picture of a tram on the cover",
+    "ok": true,
+    "got": "direct [{'op': 'cover_image', 'query': 'tram', 'again': False}] | Looking for another cover picture."
+   },
+   {
+    "words": "Replace the cover picture with a photo of a tram",
+    "ok": true,
+    "got": "direct [{'op': 'cover_image', 'query': 'tram', 'again': False}] | Looking for another cover picture."
+   },
+   {
+    "words": "Replace the picture on slide 3 with a photo of a tram",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b2', 'query': 'tram', 'again': False}] | Looking for another picture for slide 3."
+   },
+   {
+    "words": "Replace the picture on slide 3 with a picture of the Eiffel Tower",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b2', 'query': 'Eiffel Tower', 'again': False}] | Looking for another picture for slide 3."
+   },
+   {
+    "words": "Add a picture of a tram to slide 4",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b3', 'query': 'tram', 'again': False}] | Looking for a picture for slide 4."
+   },
+   {
+    "words": "Change the picture on slide 2 to a tram",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b1', 'query': 'tram', 'again': False}] | Looking for another picture for slide 2."
+   },
+   {
+    "words": "Change the image on slide 2 to a photo of an old tram",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b1', 'query': 'old tram', 'again': False}] | Looking for another picture for slide 2."
+   },
+   {
+    "words": "Replace the picture on slide 2 with a tram in Lyon",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b1', 'query': 'tram in Lyon', 'again': False}] | Looking for another picture for slide 2."
+   },
+   {
+    "words": "Remplace l'image de la diapo 3 par une photo d'un tramway",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b2', 'query': 'tramway', 'again': False}] | Je cherche une autre image pour la diapositive 3."
+   },
+   {
+    "words": "Remplace l'image de la diapo 3 par un tramway",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b2', 'query': 'tramway', 'again': False}] | Je cherche une autre image pour la diapositive 3."
+   },
+   {
+    "words": "Ajoute une photo d'un tramway à la diapo 4",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b3', 'query': 'tramway', 'again': False}] | Je cherche une image pour la diapositive 4."
+   },
+   {
+    "words": "Remplace l'image de la diapo 3 par une photo de La Rochelle",
+    "ok": true,
+    "got": "direct [{'op': 'image', 'id': 'b2', 'query': 'La Rochelle', 'again': False}] | Je cherche une autre image pour la diapositive 3."
+   }
+  ]
+ },
+ "noop": {
+  "ok": 9,
+  "n": 9,
+  "rows": [
+   {
+    "words": "Déplace la 2 en position 1",
+    "ok": true,
+    "got": "ask  | La diapositive 1 est la couverture : elle reste en tête. La diapositive 2 « Contexte » est déjà la première après elle : rien à changer."
+   },
+   {
+    "words": "Déplace la diapo 2 en position 1",
+    "ok": true,
+    "got": "ask  | La diapositive 1 est la couverture : elle reste en tête. La diapositive 2 « Contexte » est déjà la première après elle : rien à changer."
+   },
+   {
+    "words": "Déplace la 2 au début",
+    "ok": true,
+    "got": "ask  | La diapositive 1 est la couverture : elle reste en tête. La diapositive 2 « Contexte » est déjà la première après elle : rien à changer."
+   },
+   {
+    "words": "Mets la diapo 2 en premier",
+    "ok": true,
+    "got": "ask  | La diapositive 1 est la couverture : elle reste en tête. La diapositive 2 « Contexte » est déjà la première après elle : rien à changer."
+   },
+   {
+    "words": "Déplace la diapo 3 en position 3",
+    "ok": true,
+    "got": "ask  | La diapositive 3 « Enjeux » est déjà en 3e position : rien à changer."
+   },
+   {
+    "words": "Mets la dernière diapo à la fin",
+    "ok": true,
+    "got": "ask  | La diapositive 7 « Prochaines étapes » est déjà la dernière : rien à changer."
+   },
+   {
+    "words": "Move slide 2 to position 1",
+    "ok": true,
+    "got": "ask  | Slide 1 is the cover: it stays first. Slide 2 “Contexte” is already the first one after it: nothing to change."
+   },
+   {
+    "words": "Move slide 2 to the start",
+    "ok": true,
+    "got": "ask  | Slide 1 is the cover: it stays first. Slide 2 “Contexte” is already the first one after it: nothing to change."
+   },
+   {
+    "words": "Move slide 7 to the end",
+    "ok": true,
+    "got": "ask  | Slide 7 “Prochaines étapes” is already the last one: nothing to change."
+   }
+  ]
+ }
+}
