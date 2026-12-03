@@ -297,6 +297,8 @@ def ref(run) -> dict | None:
         out.update(doc=public(doc), kind=doc.get("kind"), open=doc.get("kind") in ("doc", "deck", "code", "sheet"))
         if c.get("files"):
             out["files"] = list(c["files"])  # the file cards this artifact replaces in the chat
+        if isinstance(c.get("base"), int):
+            out["base"] = c["base"]  # a new version of the deliverable open in the canvas
     if doc.get("kind") == "doc":
         from birds.canvas import templates
 
@@ -1107,6 +1109,8 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
             run.stop_reason = "answer"
             return run
         change, label = settled_doc
+    if p.mode == "patch" and kind == "code":
+        change = turn.code_change(p.base, doc, lang)  # « Section « Tarifs » ajoutée à la page »
     illustrate(ctx, p, doc, mode, agent, lang)
     changes = code_changes(p, doc)
     if changes == []:  # the model rewrote the files exactly as they were: no new version
@@ -1149,10 +1153,25 @@ def run_canvas(agent, p: turn.Plan, request, ctx, *, user_sent: str, words: str,
     run.stop_reason = "answer"
     run.canvas = {"aid": p.aid, "version": version, "doc": doc, "repairs": repairs,
                   "raw": text[:8000]}  # fmt: skip  # raw: for evaluations, never sent
+    added = codefiles_added(p, doc) if kind == "code" and p.mode == "patch" else []
+    if added:  # a section added: the steps it opens (its link in the menu, its values), before the generic ones
+        run.canvas["next"] = codefiles_section_steps(doc, added[0], lang)
     return run
 
 
 CONTINUE_MIN_SECONDS = 40.0  # a second generation only with this much of the turn left
+
+
+def codefiles_added(p: turn.Plan, doc: dict) -> list[str]:
+    from birds.canvas import code as codefiles
+
+    return codefiles.added_sections(p.base, doc)
+
+
+def codefiles_section_steps(doc: dict, title: str, lang: str) -> list[dict]:
+    from birds.canvas import code as codefiles
+
+    return codefiles.section_steps(doc, title, lang)
 
 
 def rejected_edit(p: turn.Plan, text: str) -> bool:
@@ -1584,6 +1603,11 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
         # canvas and its card replaces the file card (and the « Fichier : x.docx / x.pptx » line of the answer); a
         # sheet too (one deliverable, one card: its card downloads the .xlsx and the CSV)
         run.canvas = {"aid": p.aid, "version": 1, "doc": doc, "adopted": True, "repairs": repairs}
+        same = _same_deliverable(open_canvas, doc)
+        if same is not None:
+            # the file tool made again the deliverable open in the canvas (« ajoute une ligne Total » to the sheet):
+            # its next version, never a second deliverable of the same name (the history stays in one place)
+            run.canvas.update(aid=same[0], version=same[1] + 1, base=same[1])
         if kind in ("doc", "deck", "code", "sheet"):
             # one deliverable, one card: a deck or a document the model made with its trained tool (« un ppt sur… »,
             # « un powerpoint », « une prez ») opens in the canvas like one made there; the canvas card downloads it
@@ -1594,6 +1618,20 @@ def _adopt(run, ctx, lang: str, words: str = "", open_canvas: dict | None = None
             if hasattr(run, "answer"):
                 run.answer = strip_file_lines(str(run.answer or ""), run.canvas["files"])
         return
+
+
+def _same_deliverable(open_canvas, doc: dict) -> tuple[str, int] | None:
+    """(aid, version) of the artifact open in the canvas when ``doc`` is a new version of it: the same kind and the
+    same title (a file tool remakes the whole file, so its title is the deliverable's identity), else None."""
+    if not isinstance(open_canvas, dict) or open_canvas.get("ref") or not isinstance(open_canvas.get("doc"), dict):
+        return None
+    aid, old = open_canvas.get("aid"), open_canvas["doc"]
+    if not (isinstance(aid, str) and aid) or old.get("kind") != doc.get("kind"):
+        return None
+    fold = lambda x: re.sub(r"\W+", " ", str(x or "")).strip().casefold()  # noqa: E731
+    if not fold(doc.get("title")) or fold(old.get("title")) != fold(doc.get("title")):
+        return None
+    return aid, int(open_canvas.get("version") or 1)
 
 
 _WHOLE_PAGE = re.compile(r"(?is)```(?:html?|[\w.-]*\.html?)?[ \t]*\n\s*(?:<!doctype html|<html)")
@@ -1744,8 +1782,22 @@ initial-scale=1"><title>Aperçu</title></head><body><script>
     + "})();</scr" + "ipt>";
   addEventListener("message", function (e) {
     if (e.source !== parent || !e.data || e.data.bird !== "render" || typeof e.data.html !== "string") return;
+    // the part a new version added (« Ajoute une section tarifs »): brought into view and outlined for 1.5 s
+    var F = e.data.focus, FS = "";
+    if (F && typeof F === "object") {
+      FS = "<script>(function(F){addEventListener('load',function(){var el=F.id&&document.getElementById(F.id);"
+        + "if(!el&&F.text){var hs=document.querySelectorAll('h1,h2,h3,h4');for(var i=0;i<hs.length;i++){"
+        + "if((hs[i].textContent||'').replace(/\\\\s+/g,' ').trim()===F.text){el=hs[i];break}}}if(!el)return;"
+        + "var s=el.closest&&el.closest('section')||el;document.documentElement.style.scrollBehavior='auto';"
+        + "s.scrollIntoView({block:'start'});var t=0;document.querySelectorAll('header,nav').forEach(function(b){"
+        + "var p=getComputedStyle(b).position,r=b.getBoundingClientRect();if((p==='sticky'||p==='fixed')&&r.top<=1)"
+        + "t=Math.max(t,r.bottom)});if(t)scrollBy(0,-(t+8));s.style.outline='3px solid #3b82f6';s.style.outlineOffset='4px';"
+        + "setTimeout(function(){s.style.outline=''},1500)})})(JSON.parse(decodeURIComponent('"
+        + encodeURIComponent(JSON.stringify({ id: String(F.id || "").slice(0, 80), text: String(F.text || "").slice(0, 120) }))
+        + "')))</scr" + "ipt>";
+    }
     document.open();
-    document.write(CAP + e.data.html);
+    document.write(CAP + FS + e.data.html);
     document.close();
   });
   parent.postMessage({ bird: "frame" }, "*");

@@ -78,11 +78,13 @@ async function run(name, options, scheme) {
   const texts = await box.locator("svg").first().evaluate((svg) => [...svg.querySelectorAll("text")].map((t) => t.textContent));
   check(texts.includes("Provence-Alpes-Côte d'Azur"), "long labels: horizontal bars, every label whole");
   await page.screenshot({ path: path.join(SHOTS, `deck-chart-corporate-${tag}.png`) });
-  await box.locator(".cv-chart-data summary").click();
-  const rows = await box.locator(".cv-chart-data tbody tr").count();
+  // « Voir les données » is under the slide, at the panel's size (audit 03/12/2026), not inside the scaled chart
+  const data = page.locator("#canvas .cv-slide-data").last();
+  await data.locator(".cv-chart-data summary").click();
+  const rows = await data.locator(".cv-chart-data tbody tr").count();
   check(rows === 4, "« Voir les données » opens the table of every value (4 rows)");
   await page.screenshot({ path: path.join(SHOTS, `deck-chart-data-${tag}.png`) });
-  await box.locator(".cv-chart-data summary").click();
+  await data.locator(".cv-chart-data summary").click();
   await page.locator(".turn-bird").last().locator(".chips-row .mchip-next").first().waitFor({ timeout: 15000 }).catch(() => {});
   const steps = await page.locator(".turn-bird").last().locator(".chips-row .mchip-next").allInnerTexts();
   check(steps.length >= 2 && steps.length <= 3, `2-3 next steps after the chart: ${steps.join(" | ")}`);

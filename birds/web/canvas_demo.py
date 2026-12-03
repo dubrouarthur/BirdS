@@ -173,6 +173,58 @@ LETTER = {
 }  # fmt: skip
 
 
+# « Paul gère le planning », « Anna handles the budget »: who does what (an action of the minutes)
+_OWNER = re.compile(r"^(?P<who>[A-ZÀ-Ý][\wÀ-ÿ'’-]+(?:\s+[A-ZÀ-Ý][\wÀ-ÿ'’-]+)?)\s+(?P<verb>gère|g[èe]rera|s['’]occupe(?:ra)?\s+d[eu]s?|"
+                    r"prend en charge|pilote|pr[ée]pare|r[ée]dige|envoie|organise|suit|handles?|manages?|"
+                    r"owns?|prepares?|takes care of|leads?|sends?|drafts?|organi[sz]es?)\s+(?P<what>.+)$")
+# « budget validé », « pilote lancé en mars », « budget approved »: a decision taken
+_DECIDED = re.compile(r"\b(?:valid[ée]e?s?|d[ée]cid[ée]e?s?|adopt[ée]e?s?|approuv[ée]e?s?|retenue?s?|lanc[ée]e?s?|"
+                      r"act[ée]e?s?|vot[ée]e?s?|sign[ée]e?s?|approved|agreed|decided|adopted|launched|signed)\b", re.I)
+
+
+_INFINITIVE = {"gère": "Gérer", "gèrera": "Gérer", "gerera": "Gérer", "pilote": "Piloter", "prépare": "Préparer",
+               "prepare": "Préparer", "rédige": "Rédiger", "redige": "Rédiger", "envoie": "Envoyer",
+               "organise": "Organiser", "suit": "Suivre", "prend en charge": "Prendre en charge"}
+
+
+def _todo(verb: str, lg: str) -> str:
+    """« gère » -> « Gérer », « s'occupe de » -> « S'occuper de », « handles » -> « Handle »: the action's verb."""
+    v = re.sub(r"\s+", " ", verb.strip().lower())
+    if lg == "en":
+        v = re.sub(r"(?<=[^s])s\b", "", v.replace("takes care", "take care"), count=1)
+        return v[:1].upper() + v[1:]
+    if v.startswith(("s'occupe", "s’occupe")):
+        return "S'occuper " + v.split()[-1]
+    return _INFINITIVE.get(v, v[:1].upper() + v[1:])
+
+
+def minutes_from_notes(words: str, lg: str) -> str:
+    """The minutes of a meeting from the notes the user typed after « : » (demo mode): each note once, as a decision
+    taken (« budget validé »), an action with its owner (« X gère Y ») or else a point discussed.
+    Only the user's words: an empty string when there are no notes (the scripted example is used then)."""
+    _, colon, tail = str(words or "").partition(":")
+    items = [re.sub(r"\s+", " ", x).strip(" .;-") for x in re.split(r"[,;\n]|\s+(?:et|and)\s+(?=[A-ZÀ-Ý])", tail)]
+    items = [x[:1].upper() + x[1:] for x in items if len(x) > 2]
+    if not colon or len(items) < 2:
+        return ""
+    fr = lg == "fr"
+    rows = [m for m in (_OWNER.match(x) for x in items) if m]
+    owned = {m.string for m in rows}
+    decided = [x for x in items if _DECIDED.search(x) and x not in owned]
+    points = [x for x in items if x not in owned and x not in decided]  # each note once, in one section
+    out = []
+    if points:
+        out.append(f"# {'Points abordés' if fr else 'Topics discussed'}\n" + "".join(f"- {x}\n" for x in points))
+    if decided:
+        out.append(f"# {'Décisions' if fr else 'Decisions'}\n" + "".join(f"- {x}\n" for x in decided))
+    if rows:
+        head = "| Action | Responsable | Échéance |" if fr else "| Action | Owner | Due |"
+        due = "À fixer" if fr else "To set"
+        body = "".join(f"| {_todo(m['verb'], lg)} {m['what']} | {m['who']} | {due} |\n" for m in rows)
+        out.append(f"# {'Actions' if fr else 'Actions'}\n{head}\n|---|---|---|\n{body}")
+    return "\n".join(out)
+
+
 def doc_text(subject: str, query: str, lg: str, words: str) -> str:
     from birds.canvas import templates
 
@@ -182,6 +234,10 @@ def doc_text(subject: str, query: str, lg: str, words: str) -> str:
     if tid == "lettre":
         return head + f"# {'Lettre' if lg == 'fr' else 'Letter'}\n" + LETTER[lg] + "\n"
     out = [head]
+    notes = minutes_from_notes(words, lg) if tid == "compte-rendu" else None
+    if notes:  # « … à partir de ces notes : budget validé, Paul gère le planning »: the user's notes, never a script
+        head = head.replace("Exemple de démonstration", "D'après vos notes").replace("Demo example", "From your notes")
+        return head + notes + "\n"
     bodies = DOC_BODIES_EN.get(tid) or DOC_BODIES_EN["rapport"] if lg == "en" else DOC_BODIES.get(tid, DOC_BODIES["rapport"])
     for title, body, extra, extra_text in bodies:
         out.append(f"# {title}\n{body}\n")
@@ -491,7 +547,7 @@ def scripted(p: turn.Plan, words: str, lang: str) -> str:
             if hit and "--accent:" in f["text"]:
                 text = re.sub(r"--accent:\s*#[0-9a-fA-F]{3,8}", f"--accent: {hit}", f["text"])
                 return f"```{f['lang']} {f['name']}\n{text}\n```"
-        return pattern_step(files, words, lg) or code_step(files, words)
+        return nav_step(files, words) or pattern_step(files, words, lg) or code_step(files, words)
     if re.search(r"\b(?:trois|3|three)\s+blocs?\b|\b(?:3|three)\s+(?:visual\s+)?blocks?\b", words, re.I):
         return in_blocks(base, p.target, lg)
     if re.search(r"\b(?:chiffres?[\s-]cl[ée]s|key\s+figures?)\b", words, re.I):
@@ -612,8 +668,47 @@ def pattern_step(files: dict, words: str, lg: str) -> str:
     title = title[:1].upper() + title[1:]
     line = next(ln for ln in page["text"].split("\n") if end in ln)
     body = "\n".join("  " + ln for ln in code.strip().split("\n"))
+    sid = _slug(title)  # an anchor, so the menu can link to it (« Lien « Tarifs » au menu »)
     return (f"```html {page['name']}\n<<<<<<< SEARCH\n{line}\n=======\n<section class=\"wrap section\" "
-            f"data-section=\"{c.name}\">\n  <h2>{title}</h2>\n{body}\n</section>\n{line}\n>>>>>>> REPLACE\n```\n")  # fmt: skip
+            f"id=\"{sid}\" data-section=\"{c.name}\">\n  <h2>{title}</h2>\n{body}\n</section>\n{line}\n>>>>>>> REPLACE\n```\n")  # fmt: skip
+
+
+def _slug(text: str) -> str:
+    import unicodedata
+
+    s = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:40] or "section"
+
+
+def nav_step(files: dict, words: str) -> str:
+    """« Ajoute le lien « Tarifs » au menu de la page » (the step a new section offers, code.section_steps) in demo
+    mode: the page with a link to that section in its <nav> (the section gets an id when it has none). ''
+    when the words ask no such link, or the page has no menu or no such section."""
+    m = re.search(r"\blien\s+«\s*(?P<t>[^»]{1,60}?)\s*»\s+(?:au|dans le)\s+menu|\badd\s+the\s+[“\"](?P<e>[^”\"]{1,60})[”\"]"
+                  r"\s+link\s+to\s+the\s+(?:page['’]s\s+)?menu", words, re.I)
+    page = next((f for f in files.values() if f["lang"] == "html"), None)
+    if not m or not page or "</nav>" not in page["text"]:
+        return ""
+    import html as _html
+
+    title = (m.group("t") or m.group("e")).strip()
+    text = page["text"]
+    head = re.search(rf"(<section\b[^>]*>)\s*<h2\b[^>]*>\s*{re.escape(_html.escape(title, quote=False))}\s*</h2>", text, re.I)
+    if not head:
+        return ""
+    tag = head.group(1)
+    sid = re.search(r"\bid=\"([^\"]+)\"", tag)
+    if sid:
+        sid = sid.group(1)
+    else:
+        sid = _slug(title)
+        text = text[: head.start(1)] + tag[:-1] + f' id="{sid}">' + text[head.end(1):]
+    if f'href="#{sid}"' in text:
+        return ""
+    at = text.index("</nav>")
+    before = text[:at].rstrip(" \n")
+    text = before + f'<a href="#{sid}">{_html.escape(title, quote=False)}</a>' + text[len(before):]
+    return f"```html {page['name']}\n{text}\n```"
 
 
 def section_step(files: dict, words: str) -> str:
@@ -821,6 +916,13 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
             demo_run.finish(turn.UNCHANGED[lg].format(name=name))
             return
         change, label = settled
+    if p.mode == "patch" and kind == "code":
+        from birds.canvas import code as codefiles
+
+        change = turn.code_change(p.base, doc, lang)  # « Section « Tarifs » ajoutée à la page »
+        added = codefiles.added_sections(p.base, doc)
+        if added:
+            p.chips = codefiles.section_steps(doc, added[0], lang) + list(p.chips or [])
     if changes == []:
         emit_doc(ctx, p, None, "abort", lang)
         demo_run.finish(limit_text(p, lg))
@@ -846,7 +948,10 @@ def run(demo_run, p: turn.Plan, words: str) -> None:
     from birds.web.canvas_web import ref
 
     version = 1 if p.mode == "create" else p.version + 1
-    demo_run.adopted = ref(SimpleNamespace(canvas={"aid": p.aid, "version": version, "doc": doc}))  # the answer's link
+    info = {"aid": p.aid, "version": version, "doc": doc}
+    if p.chips:  # its own next steps (a section added: its link in the menu), as _ref gives them
+        info["next"] = list(p.chips)
+    demo_run.adopted = ref(SimpleNamespace(canvas=info))  # the answer's link
     demo_run.finish(said)
 
 

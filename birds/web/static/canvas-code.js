@@ -459,6 +459,44 @@ export function diffFiles(oldDoc, newDoc) {
   return out;
 }
 
+/**
+ * Where a new version first added lines: {file, line (1-based), anchor} or null. The page itself first (the entry
+ * HTML), then the other files, in order; lines counted as multisets, as diffFiles. ``anchor`` is what the preview
+ * scrolls to: the id of the first element the added lines open (« <section id="tarifs"> »), else their first heading.
+ */
+export function firstAdded(oldDoc, newDoc) {
+  const old = new Map(filesOf(oldDoc).map((f) => [f.name, f.text]));
+  const files = filesOf(newDoc);
+  const entry = files[entryIndex(files)];
+  const order = entry ? [entry, ...files.filter((f) => f !== entry)] : files;
+  for (const f of order) {
+    if (!old.has(f.name)) continue; // a new file: nothing in the page to point at yet
+    const left = counts(old.get(f.name));
+    const lines = String(f.text || "").split(/\r?\n/);
+    let first = -1;
+    let last = -1;
+    lines.forEach((l, i) => {
+      const n = left.get(l) || 0;
+      if (n > 0) left.set(l, n - 1);
+      if (n === 0 && l.trim() && first < 0) first = last = i;
+      else if (first >= 0 && last === i - 1 && (n === 0 || !l.trim())) last = i; // the added run, blank lines included
+    });
+    if (first < 0) continue;
+    const added = lines.slice(first, last + 1).join("\n");
+    let anchor = null;
+    if (/html?$/i.test(f.name)) {
+      const id = added.match(/<(?:section|article|div|header|footer|aside|main)\b[^>]*\bid="([^"]{1,80})"/i);
+      const head = added.match(/<h[1-4]\b[^>]*>([\s\S]{1,200}?)<\/h[1-4]>/i);
+      const text = head
+        ? head[1].replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim()
+        : "";
+      if (id || text) anchor = { id: id ? id[1] : "", text };
+    }
+    return { file: f.name, line: first + 1, anchor };
+  }
+  return null;
+}
+
 // ------------------------------------------------------------------ .zip (stored, no compression: small files)
 
 const CRC = (() => {

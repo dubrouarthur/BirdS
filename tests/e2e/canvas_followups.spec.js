@@ -120,7 +120,7 @@ async function run(name, options, scheme) {
   );
   const last = (await page.locator(".turn-bird").last().textContent()) || "";
   check(
-    /Nouvelle version du code/.test(last),
+    /Nouvelle version du code|Section «\s*.+\s*» ajoutée à la page/.test(last),
     `a new version, said plainly: ${last.slice(0, 80)}`,
   );
   check(

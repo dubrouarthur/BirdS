@@ -827,7 +827,9 @@ def test_static_payload_budget():
     # chat audit 4 (03/12/2026: long conversation drawn in slices, coalesced saves, Intl caches, EN first frame,
     # archived-aware sidebar, clock « Trouver un créneau commun », sign-in in the top bar, first-screen.css
     # regenerated): measured 3249840
-    assert total < 3253340, f"static payload is {total} bytes"
+    # canvas audit4 (03/12/2026: a page's added section shown and its Code lines, a sheet's changed row, the chart's
+    # data under the slide, the PDF laid out as the preview, the compact old-version bar): measured 3258837 with chat audit 4
+    assert total < 3262337, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

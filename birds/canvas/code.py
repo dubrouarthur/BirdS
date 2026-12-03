@@ -440,6 +440,56 @@ def diff_text(changes: list[dict], fr: bool = True) -> str:
     return ", ".join(bits)
 
 
+_H2 = re.compile(r"<h2\b[^>]*>(.*?)</h2>", re.I | re.S)
+
+
+def _heads(html: str) -> list[str]:
+    return [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", m)).strip() for m in _H2.findall(html or "")]
+
+
+def added_sections(base: dict | None, doc: dict | None) -> list[str]:
+    """The section titles (``<h2>``) a new version of a page added, in order (« Tarifs » after « ajoute une section
+    tarifs »): read from the two versions' entry HTML, never from the model's text. [] when none."""
+    def entry(d):
+        files = files_of(d) if isinstance(d, dict) else []
+        return files[entry_index(files)]["text"] if files and files[entry_index(files)]["lang"] == "html" else ""
+
+    old = _heads(entry(base))
+    return [x for x in _heads(entry(doc)) if x and x not in old][:3]
+
+
+def _nav_links(html: str) -> list[str]:
+    nav = re.search(r"<nav\b[^>]*>(.*?)</nav>", html or "", re.I | re.S)
+    links = re.findall(r"<a\b[^>]*>(.*?)</a>", nav.group(1), re.I | re.S) if nav else []
+    return [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", x)).strip() for x in links]
+
+
+def added_links(base: dict | None, doc: dict | None) -> list[str]:
+    """The menu links (``<nav>``) a new version of a page added (« Tarifs »), read from the files. [] when none."""
+    def entry(d):
+        files = files_of(d) if isinstance(d, dict) else []
+        return files[entry_index(files)]["text"] if files and files[entry_index(files)]["lang"] == "html" else ""
+
+    old = _nav_links(entry(base))
+    return [x for x in _nav_links(entry(doc)) if x and x not in old][:3]
+
+
+def section_steps(doc: dict, title: str, lang: str = "fr") -> list[dict]:
+    """The next steps a new section opens (continuity: concrete, about the page shown): its link in the page's menu
+    when the menu lacks it. A canvas edit (followups.js kind); the generic steps of the page follow it."""
+    files = files_of(doc)
+    html = files[entry_index(files)]["text"] if files else ""
+    fr = lang != "en"
+    q = (lambda x: f"« {x} »") if fr else (lambda x: f"“{x}”")
+    out = []
+    nav = re.search(r"<nav\b[^>]*>(.*?)</nav>", html, re.I | re.S)
+    if nav and title.casefold() not in re.sub(r"<[^>]+>", " ", nav.group(1)).casefold():
+        out.append({"label": f"Lien {q(title)} au menu" if fr else f"{q(title)} link in the menu",
+                    "prompt": (f"Ajoute le lien {q(title)} au menu de la page." if fr
+                               else f"Add the {q(title)} link to the page's menu."), "kind": "canvas"})  # fmt: skip
+    return out
+
+
 def hints(files: list[dict]) -> dict:
     """What a page already has, for the next-step chips (deterministic, from the files only)."""
     web = [f for f in files if f["lang"] in WEB]

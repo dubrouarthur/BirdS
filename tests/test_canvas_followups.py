@@ -6,6 +6,7 @@ page's title is its own, not the request's echo."""
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -307,7 +308,9 @@ def test_replay_of_the_owners_conversation_through_the_web_stack(monkeypatch):
             history.append({"role": "assistant", "content": answer["content"]})
             canvas = {"aid": f["aid"], "version": (f["base"] or 0) + 1, "doc": f["doc"], "open": True}
             if f["base"]:
-                assert answer["content"].startswith("Nouvelle version du code"), answer["content"]
+                # a section added is named (« Section « … » ajoutée à la page (index.html +1 −0). »), else the diff
+                assert re.match(r"(?:Nouvelle version du code|Section « .+ » ajoutée à la page) ", answer["content"]), \
+                    answer["content"]
     assert len(aids) == 1 and versions == [None, 1, 2, 3, 4, 5, 6, 7]  # v1 → v8, one artifact
     assert canvas["doc"]["title"] == "Vélos cargo à Paris"
     html = next(x["text"] for x in canvas["doc"]["code"]["files"] if x["name"] == "index.html")

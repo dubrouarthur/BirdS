@@ -1003,15 +1003,16 @@ def demo_suggest_kind(answer: dict, canvas_kind: str = "") -> str:
     return ""
 
 
-def canvas_ref(tool: str, arguments: dict, lang: str) -> dict | None:
-    """A demo file made by a trained tool, as the answer's canvas reference (« Ouvrir dans le canevas »)."""
+def canvas_ref(tool: str, arguments: dict, lang: str, open_canvas: dict | None = None) -> dict | None:
+    """A demo file made by a trained tool, as the answer's canvas reference (« Ouvrir dans le canevas »): the next
+    version of the deliverable open in the canvas when it remakes it (same kind, same title)."""
     from types import SimpleNamespace
 
     from birds.web import canvas_web
 
     try:
         run = SimpleNamespace(steps=[SimpleNamespace(tool=tool, error=None, arguments=arguments)], canvas=None)
-        canvas_web.adopt_files(run, None, lang)
+        canvas_web.adopt_files(run, None, lang, open_canvas=open_canvas)
         return canvas_web.ref(run)
     except Exception:  # noqa: BLE001 - the demo answer never fails for the canvas
         return None
@@ -1206,7 +1207,8 @@ class _DemoRun:
             entry = inline_file(tmp / hctx.files[0], preview, self.ctx.max_inline_file_bytes)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        self.adopted = canvas_ref(tool, arguments, self.lang)  # the file is offered in the canvas too
+        # the file is offered in the canvas too (a new version of the open one when it remakes it)
+        self.adopted = canvas_ref(tool, arguments, self.lang, getattr(self.req, "canvas", None))
         if self.adopted and self.adopted.get("open"):
             self.adopted["files"] = [entry["name"]]  # one deliverable, one card: the canvas card replaces the file
         self.extra_completion += len(json.dumps(arguments, ensure_ascii=False)) // 4

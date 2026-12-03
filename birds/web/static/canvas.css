@@ -5,7 +5,8 @@
 /* Theme palettes: the SAME values as birds/canvas/deck_pptx.py PALETTES (a test compares them), so the exported
    .pptx looks like this preview. --d-* are the palette, --t-* what the drawing code reads. */
 .cv,
-.cv-present {
+.cv-present,
+.cv-print {
   --deck-sans: Carlito, Calibri, var(--sans);
   --deck-serif: Georgia, "Times New Roman", serif;
 }
@@ -418,9 +419,17 @@
   outline: none;
   transition: box-shadow 0.12s;
 }
-.cv-ed:hover {
-  box-shadow: 0 0 0 2px
-    color-mix(in srgb, var(--t-accent, var(--accent)) 25%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .cv-ed:hover {
+    box-shadow: 0 0 0 2px
+      color-mix(in srgb, var(--t-accent, var(--accent)) 25%, transparent);
+  }
+  .cv-cover .cv-ed:hover,
+  .cv-L-section .cv-ed:hover,
+  .cv-L-closing .cv-ed:hover,
+  .cv-L-image-full .cv-ed:hover {
+    box-shadow: 0 0 0 2px rgb(255 255 255 / 0.7);
+  }
 }
 .cv-ed:focus-visible,
 .cv-ed.is-editing {
@@ -654,7 +663,6 @@ ol.cv-list > li::before {
   color: var(--t-on-dark);
   opacity: 0.8;
 }
-.cv-cover .cv-ed:hover,
 .cv-cover .cv-ed:focus-visible,
 .cv-cover .cv-ed.is-editing {
   box-shadow: 0 0 0 2px rgb(255 255 255 / 0.7);
@@ -794,6 +802,55 @@ ol.cv-list > li::before {
 .cv-chart-data .cv-table th[scope="row"],
 .cv-chart-data .cv-table thead th:first-child {
   text-align: start;
+}
+/* under a slide: the chart's data at the panel's own size (canvas.js slideData) */
+.cv-slide-data .cv-chart-data {
+  margin-block-start: 6px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.cv-slide-data .cv-chart-data summary {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 32px;
+  padding-inline: 4px;
+}
+.cv-slide-data .cv-chart-data summary:focus-visible {
+  outline-color: var(--accent);
+}
+@media (pointer: coarse) {
+  .cv-slide-data .cv-chart-data summary {
+    min-block-size: 44px;
+  }
+}
+.cv-slide-data .cv-chart-data[open] .cv-table {
+  position: static;
+  display: table;
+  inline-size: 100%;
+  max-block-size: none;
+  margin-block-start: 4px;
+  box-shadow: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+.cv-slide-data .cv-chart-data .cv-table th,
+.cv-slide-data .cv-chart-data .cv-table td {
+  padding: 6px 10px;
+  border-block-end: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  /* the app's colours, not the slide theme's (its navy headers and tinted rows are for the slide) */
+  background: var(--surface);
+  color: var(--ink);
+}
+.cv-slide-data .cv-chart-data .cv-table thead th {
+  background: color-mix(in srgb, var(--ink) 6%, var(--surface));
+  font-weight: 600;
+}
+.cv-slide-data .cv-chart-data .cv-table th[scope="row"] {
+  font-weight: 500;
 }
 .cv-chart svg.cv-chart-narrow {
   display: none;
@@ -1849,6 +1906,28 @@ ol.cv-list > li::before {
 .cv-grid .cv-corner {
   z-index: 3;
 }
+/* up to five columns: the grid spans the panel, the columns share it (text cut with « … », never a hidden column) */
+.cv-grid.is-fit {
+  inline-size: 100%;
+  table-layout: fixed;
+}
+.cv-grid.is-fit th,
+.cv-grid.is-fit td {
+  min-inline-size: 0;
+  max-inline-size: none;
+}
+.cv-grid.is-fit .cv-corner {
+  inline-size: 2.6rem;
+}
+.cv-grid tr.is-changed > td {
+  animation: cv-changed 1.5s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-grid tr.is-changed > td {
+    animation: none;
+    background: var(--accent-soft);
+  }
+}
 .cv-grid td {
   cursor: cell;
   background: var(--surface);
@@ -2602,11 +2681,26 @@ ol.cv-list > li::before {
 }
 
 /* status line with « Restaurer » when an older version is shown */
+/* an older version shown: one compact row « Version 1 sur 2 · 5 sections  [Restaurer] [Dernière version] » */
 .cv-status.is-old {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+}
+.cv-status.is-old > span {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-status.is-old .btn {
+  flex: none;
+}
+@media (max-width: 359px) {
+  .cv-status.is-old {
+    flex-wrap: wrap;
+  }
 }
 
 /* the document card in the chat: its first page, its template and version, downloads */
@@ -2689,55 +2783,44 @@ ol.cv-list > li::before {
   margin-inline-start: 0;
 }
 
+/* A document prints page for page as the preview shows it (printDoc lays it out at 210 mm first): the same
+   breaks, page numbers and table of contents, each A4 sheet of the preview one sheet of paper. */
+.cv-print.is-measuring {
+  display: block;
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: -10000px;
+  inline-size: 210mm;
+  visibility: hidden;
+  pointer-events: none;
+}
+.cv-print-doc .cv-doc {
+  max-inline-size: none;
+  inline-size: 210mm;
+}
 @media print {
   html.cv-printing .cv-print-doc .cv-doc {
     display: block;
-    max-inline-size: none;
   }
   html.cv-printing .cv-print-doc .cv-a4 {
+    inline-size: 210mm;
+    block-size: 296.5mm; /* a hair under A4: never a blank sheet from rounding */
     aspect-ratio: auto;
+    overflow: hidden;
     box-shadow: none;
     border-radius: 0;
-    padding: 0;
-    font-size: 10.5pt;
-  }
-  html.cv-printing .cv-print-doc .cv-doc {
-    container-type: normal;
-  }
-  html.cv-printing .cv-print-doc .cv-a4-cover {
-    min-block-size: 250mm;
-    padding-block-start: 55mm;
     break-after: page;
-    background: none;
-  }
-  html.cv-printing .cv-print-doc .cv-a4-head,
-  html.cv-printing .cv-print-doc .cv-a4-foot {
-    display: none;
-  }
-  html.cv-printing .cv-print-doc .cv-toc {
-    break-after: page;
-  }
-  html.cv-printing .cv-print-doc .cv-sec-head,
-  html.cv-printing .cv-print-doc .cv-h2 {
-    break-after: avoid;
-  }
-  html.cv-printing .cv-print-doc .cv-figure,
-  html.cv-printing .cv-print-doc .cv-callout,
-  html.cv-printing .cv-print-doc tr {
     break-inside: avoid;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
-  html.cv-printing .cv-print-doc .cv-doc-title {
-    font-size: 26pt;
+  html.cv-printing .cv-print-doc .cv-a4:last-child {
+    break-after: auto;
   }
 }
 @page cvdoc {
   size: A4;
-  margin: 24mm 24mm 22mm;
-  @bottom-right {
-    content: counter(page) " / " counter(pages);
-    font-size: 8.5pt;
-    color: #586078;
-  }
+  margin: 0;
 }
 .cv-print-doc {
   page: cvdoc;
@@ -2929,9 +3012,6 @@ ol.cv-list > li::before {
 .cv-L-image-full .cv-slide-foot {
   color: var(--t-on-dark);
 }
-.cv-L-section .cv-ed:hover,
-.cv-L-closing .cv-ed:hover,
-.cv-L-image-full .cv-ed:hover,
 .cv-L-section .cv-ed.is-editing,
 .cv-L-closing .cv-ed.is-editing,
 .cv-L-image-full .cv-ed.is-editing {

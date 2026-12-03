@@ -541,9 +541,9 @@ def _restyle(it: dict, doc: dict, words: str, en: bool, r: Result) -> Result:
             return r
         if _BRAND_ASK.search(words or "") or _STYLE_WORD.search(words or ""):
             r.said = ("Which colours should I use? Give them as codes (e.g. #1E3A8A) or by name (navy, gold…): I "
-                      "apply only the colours you name." if en else "Quelles couleurs dois-je appliquer ? Indique-les "
+                      "apply only the colours you name." if en else "Quelles couleurs dois-je appliquer ? Indiquez-les "
                       "en code (ex. #1E3A8A) ou par leur nom (bleu marine, or…) : je n'applique que les couleurs que "
-                      "tu cites.")  # fmt: skip
+                      "vous citez.")  # fmt: skip
             r.chips = [_fill_colours(en)]
         return r
     shown = {**toks, "font": font}
@@ -665,7 +665,7 @@ def _convert(doc: dict, bid: str, c: components.Component, en: bool, r: Result, 
             part = {"t": "kpi", "items": got[:6]}
         else:
             part = components.placeholder_part(c, "en" if en else "fr")
-            r.chips.append(_chip("Give the figures" if en else "Indique les chiffres",
+            r.chips.append(_chip("Give the figures" if en else "Indiquez les chiffres",
                                  f"The figures of section {n}: " if en else f"Les chiffres de la section {n} : ",
                                  fill=True))  # fmt: skip
     elif c.part == "compare" and items and len(items) >= 2:
@@ -693,6 +693,8 @@ def _add(doc: dict, c: components.Component, after: str, words: str, en: bool, r
     from . import figures
 
     lab = c.label.get("en" if en else "fr", c.name)
+    # « une jauge du taux de remplissage »: the block is titled with what it shows, not « Jauge »
+    subj = components.subject_of(words, c)
     if c.layout == "columns":
         return r
     if not c.needs_data or c.name in components.GENERIC:
@@ -708,15 +710,15 @@ def _add(doc: dict, c: components.Component, after: str, words: str, en: bool, r
             part = {"t": "table", "rows": [["", ""], *[[label, dsl._fmt(v) + (f" {u}" if u else "")]
                                                       for label, v, u in got[:12]]]}  # fmt: skip
     else:
-        part = components.placeholder_part(c, "en" if en else "fr")
+        part = components.placeholder_part(c, "en" if en else "fr", subj[:1].upper() + subj[1:])
         # a chip that WRITES the start of the message, the person completes it with their own prices or figures:
         # a sent example (« Mes tarifs : Essentiel 9 € … ») would have been filled in as theirs (nothing invented)
-        ask = {"pricing": ("Give your prices", "My prices: ", "Indique tes tarifs", "Mes tarifs : ")}.get(
-            c.name, ("Give the figures", "The figures: ", "Indique les chiffres", "Les chiffres : "))  # fmt: skip
+        ask = {"pricing": ("Give your prices", "My prices: ", "Indiquez vos tarifs", "Mes tarifs : ")}.get(
+            c.name, ("Give the figures", "The figures: ", "Indiquez les chiffres", "Les chiffres : "))  # fmt: skip
         r.chips.append(_chip(ask[0] if en else ask[2], ask[1] if en else ask[3], fill=True))
         r.notes.append({"fr": f"{lab} : aucun chiffre fourni, cases « [à compléter] »",
                         "en": f"{lab}: no figures given, cells “[to be completed]”"})  # fmt: skip
-    title = lab[:1].upper() + lab[1:]
+    title = (subj or lab)[:1].upper() + (subj or lab)[1:]
     r.ops = [{"op": "insert", "after": after or "end", "block": {"id": "", "title": title, "parts": [part], "notes": ""}}]
     r.applied = True
     r.label = f"“{title}” block added" if en else f"Bloc « {title} » ajouté"
@@ -727,6 +729,11 @@ def _add(doc: dict, c: components.Component, after: str, words: str, en: bool, r
 
 
 _LINK_TOKENS = '<link rel="stylesheet" href="tokens.css">'
+
+
+# an element of class « art » (the kit's illustrations) with its own --tone in its style attribute
+_ART_TONE = re.compile(r'(<[a-z]+\b[^>]*\bclass="[^"]*\bart\b[^"]*"[^>]*?)\s+style="(\s*--tone\s*:\s*#[0-9a-fA-F]{3,8}\s*;?)'
+                       r'([^"]*)"', re.I)
 
 
 def site_restyle(doc: dict, toks: dict) -> dict | None:
@@ -744,9 +751,14 @@ def site_restyle(doc: dict, toks: dict) -> dict | None:
     css = tokens.kit_css(pal)
     out = [dict(f) for f in files if f.get("name") != "tokens.css"]
     for f in out:
-        if f.get("lang") != "html" or "tokens.css" in f["text"]:
+        if f.get("lang") != "html":
             continue
-        html = f["text"]
+        # an illustration tinted in the old colour (« <div class="art" style="--tone:#3047c9"> ») follows the new
+        # accent: kit.css draws it in var(--accent) when it has no tone of its own (audit 03/12/2026)
+        f["text"] = html = _ART_TONE.sub(
+            lambda m: m.group(1) + (f' style="{m.group(3).strip()}"' if m.group(3).strip(" ;") else ""), f["text"])
+        if "tokens.css" in html:
+            continue
         m = re.search(r"<link\b[^>]*href=[\"']?kit\.css[^>]*>", html, re.I)
         if m:
             html = html[: m.end()] + "\n" + _LINK_TOKENS + html[m.end():]
@@ -813,7 +825,7 @@ def _chip(label: str, prompt: str, fill: bool = False) -> dict:
 
 
 def _fill_colours(en: bool) -> dict:
-    return _chip("Give your colours (e.g. #1E3A8A)" if en else "Indique tes couleurs (ex. #1E3A8A)",
+    return _chip("Give your colours (e.g. #1E3A8A)" if en else "Indiquez vos couleurs (ex. #1E3A8A)",
                  "My colours: " if en else "Mes couleurs : ", fill=True)
 
 

@@ -514,6 +514,25 @@ def code_doc(found: dict | None, lang: str, title: str = "", base: dict | None =
     return doc
 
 
+def code_change(base: dict | None, doc: dict | None, lang: str) -> str:
+    """What a page's new version added, named from the files (« Section « Tarifs » ajoutée à la page »), or ''."""
+    added = codefiles.added_sections(base, doc)
+    fr = lang != "en"
+    q = (lambda x: f"« {x} »") if fr else (lambda x: f"“{x}”")
+    if not added:
+        links = codefiles.added_links(base, doc)  # « Ajoute le lien « Tarifs » au menu »
+        if not links:
+            return ""
+        names = ", ".join(q(x) for x in links)
+        if len(links) == 1:
+            return f"Lien {names} ajouté au menu" if fr else f"{names} link added to the menu"
+        return f"Liens {names} ajoutés au menu" if fr else f"{names} links added to the menu"
+    if len(added) == 1:
+        return f"Section {q(added[0])} ajoutée à la page" if fr else f"{q(added[0])} section added to the page"
+    names = ", ".join(q(x) for x in added)
+    return f"Sections {names} ajoutées à la page" if fr else f"Sections {names} added to the page"
+
+
 def code_what(doc: dict, fr: bool) -> str:
     """« page web en 3 fichiers (index.html, style.css, script.js) », « script Python », « schéma »."""
     files = codefiles.files_of(doc)
@@ -629,7 +648,10 @@ def chat_text(kind: str, doc: dict, lang: str, before: str = "", after: str = ""
         parts = [head, tip]
     else:
         of = OF.get(kind, OF["doc"])["fr" if fr else "en"]
-        if kind == "code" and changes is not None:
+        if kind == "code" and changes is not None and change:
+            # « Section « Tarifs » ajoutée à la page (index.html +7 −0). »: what the page gained, named
+            parts = [f"{change.rstrip('.')} ({codefiles.diff_text(changes, fr)})."]
+        elif kind == "code" and changes is not None:
             sep = " : " if fr else ": "
             parts = [("Nouvelle version " if fr else "New version ") + of + sep + codefiles.diff_text(changes, fr) + "."]
         elif change:

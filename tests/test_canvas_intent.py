@@ -76,7 +76,7 @@ def test_a_hex_the_words_do_not_name_is_dropped(deck):
 def test_brand_colours_not_given_are_asked_never_invented(deck):
     p = _plan("Mets les couleurs de ma marque", deck)
     assert p.mode == "ask" and not p.ops
-    assert p.chips[0]["label"] == "Indique tes couleurs (ex. #1E3A8A)"
+    assert p.chips[0]["label"] == "Indiquez vos couleurs (ex. #1E3A8A)"
     p = _plan("Use my brand colours", deck, "en")
     assert p.mode == "ask" and p.chips[0]["label"] == "Give your colours (e.g. #1E3A8A)"
 
@@ -116,7 +116,7 @@ def test_a_component_conversion_and_a_pricing_block_without_invented_prices(deck
     new = patch.apply_all(deck, p.ops)[0]
     rows = new["blocks"][-1]["parts"][0]["rows"]
     assert all(c == "[à compléter]" for r in rows[1:] for c in r[1:])
-    assert p.chips[0]["label"] == "Indique tes tarifs"
+    assert p.chips[0]["label"] == "Indiquez vos tarifs"
     p = _plan("Ajoute une section tarifs : Essentiel 9 €, Pro 29 €", deck)
     new = patch.apply_all(deck, p.ops)[0]
     assert "[à compléter]" not in json.dumps(new["blocks"][-1], ensure_ascii=False)
@@ -248,7 +248,7 @@ def test_the_demo_asks_for_the_colours_with_its_chip(doc):
     got = {}
     run = SimpleNamespace(ctx=None, lang="fr", finish=lambda said, **kw: got.update(said=said, **kw))
     canvas_demo.run(run, p, "Mets les couleurs de ma marque")
-    assert "couleurs" in got["said"] and got["next_steps"][0][0].startswith("Indique tes couleurs")
+    assert "couleurs" in got["said"] and got["next_steps"][0][0].startswith("Indiquez vos couleurs")
 
 
 def test_training_records_pass_the_live_check_and_never_the_eval_phrasings():

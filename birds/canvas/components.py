@@ -123,20 +123,47 @@ def mentioned(words: str, kind: str) -> Component | None:
     return BY_NAME[best[1]] if best else None
 
 
+_ACCENTS = {"a": "[aàâä]", "e": "[eéèêë]", "i": "[iîï]", "o": "[oôö]", "u": "[uùûü]", "c": "[cç]"}
+# where the block goes is not what it is about: « … à la fin », « … après la diapo 2 », « … dans la présentation »
+_PLACE = re.compile(r"\s+(?:(?:tout\s+)?[àa]\s+la\s+(?:toute\s+)?fin|en\s+(?:toute\s+)?fin|au\s+d[ée]but|en\s+(?:dernier|premier)|"
+                    r"(?:apr[èe]s|avant|dans|sur)\s+(?:la|le|l['’]|cette|ce)\s*(?:diapo\w*|slide|section|page|"
+                    r"pr[ée]sentation|document|deck|site)\b.*|(?:at|to)\s+the\s+(?:very\s+)?(?:end|start|beginning)|"
+                    r"(?:after|before|in|on|to)\s+(?:the|this)\s+(?:slide|section|page|deck|presentation|document|site)\b.*)$",
+                    re.I)
+
+
+def subject_of(words: str, c: Component) -> str:
+    """What the block is about, in the request's own words: « ajoute une jauge du taux de remplissage » -> « taux de
+    remplissage », « add a gauge of the fill rate » -> « fill rate »; '' when the words name none (the component's
+    own name is the title then). Never invented: a span of the request, its placement (« à la fin ») left out."""
+    for alias in sorted((c.name, *c.aliases), key=len, reverse=True):
+        pat = "".join(_ACCENTS.get(ch, re.escape(ch)) for ch in fold(alias))
+        art = r"(?:(?:les|la|le)\s+|l['’]\s*)?"
+        m = re.search(rf"(?<![\w]){pat}s?\s+(?:de\s+la\s+|de\s+l['’]\s*|du\s+|des\s+|de\s+|d['’]\s*|sur\s+{art}|"
+                      rf"(?:of|on|about)\s+(?:the\s+)?)"
+                      rf"(?P<s>[^.,;:!?\n]{{2,60}})", str(words or ""), re.I)  # fmt: skip
+        if m:
+            s = _PLACE.sub("", m.group("s").strip()).strip(" '’\"«»")
+            if re.match(r"(?i)(?:diapo\w*|slides?|sections?|pages?)\s+\d+\b", s):
+                return ""  # « sur la diapo 3 »: where, not what
+            return s if re.search(r"[A-Za-zÀ-ÿ]{3}", s) else ""
+    return ""
+
+
 # the generic parts: named in many asks whose content the model writes (« un tableau des actions »)
 GENERIC = frozenset({"text", "list", "table", "kpi", "chart", "image", "callout", "heading", "quote", "code"})
 
 
-def placeholder_part(c: Component, lang: str = "fr") -> dict:
+def placeholder_part(c: Component, lang: str = "fr", label: str = "") -> dict:
     """A data-bearing component added with no figures given: its shape with « [à compléter] » cells, never an
-    invented number (CLAUDE.md: nothing invented)."""
+    invented number (CLAUDE.md: nothing invented). ``label``: what it measures, in the request's words."""
     blank = "[to be completed]" if lang == "en" else "[à compléter]"
     if c.name == "pricing":
         head = ["Offer", "Price", "Includes"] if lang == "en" else ["Formule", "Prix", "Inclus"]
         names = ["Essential", "Pro", "Team"] if lang == "en" else ["Essentiel", "Pro", "Équipe"]
         return {"t": "table", "rows": [head, *[[n, blank, blank] for n in names]]}
     if c.part == "kpi":
-        return {"t": "kpi", "items": [{"value": blank, "label": c.label.get("en" if lang == "en" else "fr", ""),
+        return {"t": "kpi", "items": [{"value": blank, "label": label or c.label.get("en" if lang == "en" else "fr", ""),
                                        "delta": ""}]}  # fmt: skip
     if c.part == "table":
         return {"t": "table", "rows": [["", ""], [blank, blank]]}

@@ -327,6 +327,8 @@ export function onEvent(c, turn, ev) {
   } else if (ev.phase === "final" && ev.doc) {
     const prev = a.versions.at(-1)?.doc;
     a.changed = prev ? changedBlock(prev, ev.doc) : null; // the block to show and flash (scroll + .is-changed)
+    // a page: where its new version added lines (the preview scrolls there, the Code tab opens on them)
+    a.changedCode = prev && ev.doc.kind === "code" ? cc.firstAdded(prev, ev.doc) : null;
     pushVersion(
       a,
       ev.doc,
@@ -370,6 +372,12 @@ export function restoreVersion(a, n) {
 /** The first block a new version added or changed (deck, document), « cover » when only a deck's cover changed
  *  (its picture searched again: the panel goes back to slide 1), or null. */
 export function changedBlock(prev, doc) {
+  if (doc?.kind === "sheet" && Array.isArray(doc.sheet?.rows)) {
+    // a sheet: the first row added or changed (« ajoute une ligne Total »: the new last row), as « row:N »
+    const old = (prev?.sheet?.rows || []).map((r) => JSON.stringify(r));
+    const r = doc.sheet.rows.findIndex((row, i) => old[i] !== JSON.stringify(row));
+    return r >= 0 ? `row:${r}` : null;
+  }
   if (!Array.isArray(prev?.blocks) || !Array.isArray(doc?.blocks)) return null;
   const before = new Map(prev.blocks.map((b) => [b.id, JSON.stringify(b)]));
   // an added block first (« ajoute une diapo » also renumbers the ones after it), then the first edited one
@@ -388,15 +396,20 @@ function showChanged(a) {
   a.changed = null;
   requestAnimationFrame(() => {
     const key = CSS.escape(id);
-    const el =
-      id === "cover"
+    const el = id.startsWith("row:")
+      ? panel.querySelector(`#cv-c-${Number(id.slice(4))}-0`)?.closest("tr")
+      : id === "cover"
         ? panel.querySelector(".cv-cover")?.closest(".cv-slide-wrap")
         : panel.querySelector(`.cv-slide-wrap[data-block="${key}"], .cv-sec-head[data-bid="${key}"]`);
     if (!el) return;
     const still = window.matchMedia?.(
       "(prefers-reduced-motion: reduce)",
     ).matches;
-    el.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+    // a sheet's row: brought into its grid's view, not to the top of the panel
+    el.scrollIntoView({
+      behavior: still ? "auto" : "smooth",
+      block: el.tagName === "TR" ? "nearest" : "start",
+    });
     el.classList.add("is-changed");
     setTimeout(() => el.classList.remove("is-changed"), 1500);
   });
@@ -494,7 +507,9 @@ export function onAnswer(c, turn, ref) {
   turn.canvasLive = live?.phase === "variants" ? live : null;
   if (ref.doc) {
     const s = store(c);
-    if (!s.list[ref.aid]) {
+    const had = s.list[ref.aid];
+    let edited = false;
+    if (!had) {
       s.list[ref.aid] = {
         aid: ref.aid,
         kind: ref.kind || ref.doc.kind,
@@ -504,12 +519,23 @@ export function onAnswer(c, turn, ref) {
       };
       pushVersion(s.list[ref.aid], ref.doc, t("cv.label.created"));
       madeBy(turn, s.list[ref.aid], null);
+    } else if (Number.isInteger(ref.base) && turn.canvasMade?.aid !== ref.aid) {
+      // the file tool remade the deliverable open in the canvas (« ajoute une ligne Total »): its next version, in
+      // the same history, never a second deliverable of the same name
+      had.changed = had.versions.length ? changedBlock(had.versions.at(-1).doc, ref.doc) : null;
+      pushVersion(had, ref.doc, t("cv.edited"));
+      madeBy(turn, had, ref.base);
+      if (turn.answer?.canvas?.aid === ref.aid) turn.answer.canvas.version = had.versions.at(-1).n;
+      edited = true;
     }
     // a Word-like document made by the trained tool: the canvas opens on it at once (one deliverable, one card)
     if (ref.open && c === conv) {
       s.active = ref.aid;
-      if (isModal()) offer(s.list[ref.aid]);
-      else open(ref.aid, { focus: false });
+      const shown = panel && !panel.hidden && view.aid === ref.aid;
+      if (isModal() && !shown) offer(s.list[ref.aid]);
+      else if (!shown) open(ref.aid, { focus: false });
+      else render();
+      if (edited && panel && !panel.hidden && view.aid === ref.aid) showChanged(s.list[ref.aid]);
     }
   }
 }
@@ -614,11 +640,7 @@ export function canvasCard(turn) {
   const kind = doc.kind || a.kind;
   if (kind === "doc") return docCard(turn, a, v, doc, writing);
   const thumb = kind === "deck" ? deckThumb(doc, a.aid) : null;
-  const openIt = () => {
-    if (v) a.cur = a.versions.indexOf(v);
-    store().active = a.aid;
-    open(a.aid, { focus: true });
-  };
+  const openIt = () => openCard(a, v);
   // the cover is a picture of the deck: a tap on it opens it, as « Ouvrir » does (that button stays the one control
   // for a keyboard and a screen reader; on a phone the picture spans the card: audit 03/12/2026 #32)
   thumb?.addEventListener("click", openIt);
@@ -673,6 +695,15 @@ export function canvasCard(turn) {
       !writing && nativeButton(a, doc, kind),
     ),
   );
+}
+
+/** A card's « Ouvrir »: the panel on that version and, when it is the newest one, on the block it changed (on a
+ * phone no toast comes when the card is in view: this is the one way in, audit 03/12/2026). */
+function openCard(a, v) {
+  if (v) a.cur = a.versions.indexOf(v);
+  store().active = a.aid;
+  open(a.aid, { focus: true });
+  if (!v || v === a.versions.at(-1)) showChanged(a);
 }
 
 /** « · à jour : v3 » on a card whose version is no longer the newest one. */
@@ -735,11 +766,7 @@ function docCard(turn, a, v, doc, writing) {
   const ver = choosing ? null : latest ? a.versions[a.cur] : v;
   const now = () => (latest ? current(a) : doc); // read at the click: edits made since are in the file
   const lk = pages.look(shown);
-  const openIt = () => {
-    if (v && !choosing) a.cur = a.versions.indexOf(v);
-    store().active = a.aid;
-    open(a.aid, { focus: true });
-  };
+  const openIt = () => openCard(a, choosing ? null : v);
   return h(
     "div",
     { class: "cv-card cv-card-doc" },
@@ -1370,6 +1397,7 @@ function versionMenu(a) {
     a.draft = null;
     handlers.save(conv);
     render();
+    handlers.changed?.(a.aid); // its cards in the chat: « Affiché » moves to the version shown
     if (inSheet) reopenSheet(); // the panel is drawn again: the phone sheet stays open
     restorePath("versions");
     announce(t("cv.version.shown", { n: a.versions[a.cur]?.n }));
@@ -1475,7 +1503,9 @@ function status(a, doc) {
       text: a.draft
         ? t("cv.writing", { what })
         : old
-          ? `${t("cv.doc.viewing", { n: old.n })} ${t("cv.ready", { what })}`
+          ? [t("cv.doc.viewing", { n: old.n, of: a.versions.at(-1).n }), what]
+              .filter(Boolean)
+              .join(" · ")
           : t("cv.ready", { what }),
     }),
     // a deck: « Présenter » shows it one slide at a time over the whole screen
@@ -1496,9 +1526,9 @@ function status(a, doc) {
       button(
         "btn-outline btn-small cv-restore",
         "retry",
-        t("cv.doc.restore"),
+        t("cv.doc.restore.short"),
         () => restoreOld(a, old),
-        { "data-k": "restore" },
+        { "data-k": "restore", title: t("cv.doc.restore") },
       ),
     old &&
       button(
@@ -1509,6 +1539,7 @@ function status(a, doc) {
           a.cur = a.versions.length - 1;
           handlers.save(conv);
           render();
+          handlers.changed?.(a.aid);
         },
         { "data-k": "latest" },
       ),
@@ -1785,8 +1816,15 @@ function editable(
     "data-k": `ed-${path}`,
     "data-path": path,
     // the text itself is the name (a slide's title is read, not « Titre — Cliquez pour modifier » eight times);
-    // the shared hint is the description, the tooltip only where there is a mouse (UX audit 03/12/2026)
-    title: finePointer() ? (label ? `${label} — ${t("cv.edit.hint")}` : t("cv.edit.hint")) : null,
+    // the shared hint is the description, the tooltip only where there is a mouse (UX audit 03/12/2026). Only on a
+    // heading: a list item or a paragraph takes no name from its text, so a title would BE its name (« Click to
+    // edit » read for every bullet: audit 03/12/2026)
+    title:
+      finePointer() && /^h[1-6]$/i.test(tag)
+        ? label
+          ? `${label} — ${t("cv.edit.hint")}`
+          : t("cv.edit.hint")
+        : null,
     "aria-describedby": editHintId(),
   });
   paintInline(el, text);
@@ -2655,7 +2693,7 @@ function deckView(a, doc) {
         {
           class: `cv-slide-wrap${a.draft && i === total - 1 ? " is-new" : ""}`,
           "data-block": b.id,
-          "aria-label": `${t("cv.slide.n", { n: slideNo(i) })} : ${b.title || ""}`,
+          "aria-label": b.title ? `${t("cv.slide.n", { n: slideNo(i) })} · ${b.title}` : t("cv.slide.n", { n: slideNo(i) }),
           ondragover: (e) => dragOver(e, b.id),
           // a phone: touching a slide shows it full screen (its tools are behind ⋯)
           onclick: (e) => {
@@ -2667,6 +2705,7 @@ function deckView(a, doc) {
         },
         blockTools(a, doc, b, i, layout),
         slide(doc, b, i, layout, sections),
+        slideData(b),
       ),
     );
   });
@@ -3192,8 +3231,18 @@ function chartBox(p, theme, withSource = false) {
     ...svgs,
     h("p", { class: "sr-only", id, text: alt }),
     src ? h("p", { class: "cv-chart-src", text: t("cv.chart.source", { s: src }) }) : null,
-    dataTable(p),
+    // a slide is a scaled picture: its « Voir les données » is under it, at the panel's size (slideData)
+    withSource ? null : dataTable(p),
   );
+}
+
+/** Under a slide with a chart: « Voir les données » at the size of the panel's controls (inside the scaled slide
+ *  it was 5 px tall on a phone: audit 03/12/2026), its table in the page's flow. The .pptx keeps the source line. */
+function slideData(b) {
+  const charts = (b.parts || []).filter((p) => p.t === "chart" && Array.isArray(p.rows) && p.rows.length);
+  return charts.length
+    ? h("div", { class: "cv-slide-data" }, charts.map((p) => dataTable(p)))
+    : null;
 }
 
 /** « Voir les données »: every figure of the chart as a table (a native disclosure, keyboard and reader ready). */
@@ -3728,6 +3777,16 @@ function codeView(a, doc) {
     view.file = entry?.name; // once written, the page itself
     view.followed = false;
   }
+  // the Code tab after a change opens on the lines it added (once), not at line 1
+  const jump = a.changedCode;
+  if (
+    jump?.line &&
+    !jump.codeShown &&
+    !a.draft &&
+    view.tab === "code" &&
+    files.some((f) => f.name === jump.file)
+  )
+    view.file = jump.file;
   if (!view.file || !files.some((f) => f.name === view.file))
     view.file = entry?.name || files[0]?.name;
   const tabs = h(
@@ -3908,6 +3967,7 @@ function codePane(a, doc, files, open) {
   view.drafts ||= {};
   const draft = view.drafts[f.name];
   const value = draft ?? f.text;
+  const jump = a.changedCode; // where the newest version added lines (the caret goes there once)
   const key = cc.HL[f.lang] || null;
   const hl = h("pre", { class: "cv-hl", "aria-hidden": "true" });
   const paint = (text) => {
@@ -3932,6 +3992,27 @@ function codePane(a, doc, files, open) {
     hl.scrollLeft = area.scrollLeft;
   };
   area.addEventListener("scroll", sync);
+  if (
+    jump?.line &&
+    draft == null &&
+    !jump.codeShown &&
+    !a.draft &&
+    view.tab === "code" &&
+    jump.file === f.name
+  ) {
+    jump.codeShown = true;
+    requestAnimationFrame(() => {
+      const lh = parseFloat(getComputedStyle(area).lineHeight) || 20;
+      area.scrollTop = Math.max(0, (jump.line - 4) * lh);
+      sync();
+      const start = value
+        .split("\n")
+        .slice(0, jump.line - 1)
+        .reduce((n, l) => n + l.length + 1, 0);
+      area.setSelectionRange(start, start); // the caret on the first added line, the focus left where it is
+      area.dataset.line = String(jump.line);
+    });
+  }
   const apply = button(
     "btn-primary btn-small",
     "check",
@@ -4212,10 +4293,19 @@ function syncStage() {
       loading: "eager",
     });
     st.querySelector(".cv-viewport").append(frame);
-    view.frames.set(frame, { html: p.html });
+    view.frames.set(frame, { html: p.html, focus: takeFocus(art(view.aid)) });
     window.setTimeout(() => frame.isConnected && shown(frame), 2500); // a page that never says it is loaded
   }
   fitStage();
+}
+
+/** What the new preview brings into view: the part the newest version added, once (null otherwise). */
+function takeFocus(a) {
+  const c = a?.changedCode;
+  if (!c?.anchor || c.frameShown || a.draft || a.cur !== a.versions.length - 1)
+    return null;
+  c.frameShown = true;
+  return c.anchor;
 }
 
 function shown(frame) {
@@ -4370,7 +4460,10 @@ function onFrameMessage(e) {
     if (!meta || meta.sent) return; // the page asking again: it gets nothing more
     meta.sent = true;
     if (frame.classList.contains("cv-loading")) view.console = [];
-    frame.contentWindow.postMessage({ bird: "render", html: meta.html }, "*");
+    frame.contentWindow.postMessage(
+      { bird: "render", html: meta.html, focus: meta.focus || null },
+      "*",
+    );
   } else if (e.data.bird === "console") {
     if (e.data.level === "ready") {
       shown(frame);
@@ -4456,7 +4549,8 @@ function sheetView(a, doc) {
   const grid = h(
     "table",
     {
-      class: "cv-grid",
+      // a few columns fit the panel (no key column cut off at the right: audit 03/12/2026); more scroll
+      class: `cv-grid${sh.columns.length <= 5 ? " is-fit" : ""}`,
       tabindex: "0",
       role: "grid",
       "aria-label": doc.title || t("cv.kind.sheet"),
@@ -4704,6 +4798,14 @@ function printDoc(doc, a = art(view.aid)) {
     .querySelectorAll("[tabindex]")
     .forEach((x) => x.removeAttribute("tabindex"));
   document.body.append(box);
+  if (kind !== "deck") {
+    // the pages are laid out at their paper width (210 mm), as in the preview: the same breaks, page numbers and
+    // table of contents on paper (finish() measures pages: a box that is not displayed has none)
+    box.classList.add("is-measuring");
+    const paper = box.querySelector(".cv-doc");
+    if (paper) pages.paginate(paper);
+    box.classList.remove("is-measuring");
+  }
   document.documentElement.classList.add("cv-printing");
   const done = () => {
     document.documentElement.classList.remove("cv-printing");

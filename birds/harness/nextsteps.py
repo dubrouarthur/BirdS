@@ -920,12 +920,25 @@ def _fold(text: str) -> str:
     return unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode("ascii").lower()
 
 
-def _step_fits(prompt: str, need: str, doc: dict | None, words: str) -> bool:
+# « Ajoute une diapositive sur les risques »: the subject of a step that adds a slide or a section
+_STEP_ADDS = re.compile(r"\b(?:ajoute|add)\s+(?:une|a)\s+(?:diapo\w*|slide|section|partie)\s+(?:sur|about|on)\s+"
+                        r"(?:(?:les|la|le|the)\s+|l')?(?P<x>[a-z][a-z' -]{2,40}?)\s*\.?$", re.I)
+
+
+def _step_fits(prompt: str, need: str, doc: dict | None, words: str, label: str = "") -> bool:
     """A scripted step still makes sense on this version: the slide it names is there (and not already in cards),
-    the theme it offers is not the current one, and it does not repeat the edit just made (« raccourcis » right after
-    « raccourcis la partie 2 »)."""
-    if _fold(prompt).strip(" .") == _fold(words).strip(" ."):
+    the theme it offers is not the current one, it does not repeat the edit just made (« raccourcis » right after
+    « raccourcis la partie 2 », the chip's own label typed: « Ajoute une diapo sur les risques »), and the slide or
+    section it adds is not already there (a second « Les risques » slide)."""
+    said = _fold(words).strip(" .")
+    if said and said in (_fold(prompt).strip(" ."), _fold(label).strip(" .")):
         return False
+    adds = _STEP_ADDS.search(_fold(prompt).strip())
+    if adds and isinstance(doc, dict):
+        x = adds.group("x").strip()
+        stem = x[:-1] if x.endswith("s") and len(x) > 4 else x
+        if any(re.search(rf"\b{re.escape(stem)}", _fold(b.get("title"))) for b in doc.get("blocks") or []):
+            return False
     if _STEP_DOES.search(prompt) and _STEP_DOES.search(words or ""):
         return False
     if not isinstance(doc, dict):
@@ -961,5 +974,5 @@ def demo(kind: str, lang: str = "fr", doc: dict | None = None, words: str = "") 
     pool = base + list(DEMO_MORE[lg].get(kind, []))
     if kind in ("deck", "doc") and isinstance(doc, dict):
         pool = list(DEMO_CHART[lg]) + pool  # a chart shown: what to do with it first, when it fits this version
-    out = [{"label": a, "prompt": b} for a, b, need in pool if _step_fits(b, need, doc, words)]
+    out = [{"label": a, "prompt": b} for a, b, need in pool if _step_fits(b, need, doc, words, a)]
     return out[: max(len(base), 2)][:3]
