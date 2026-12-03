@@ -240,8 +240,10 @@ class Script:
     def __init__(self, respond, delay: float = 0.0):
         self.respond, self.delay, self.prompts = respond, delay, []
         self.lock, self.active, self.peak = threading.Lock(), 0, 0
+        self.spans: list[tuple[float, float]] = []  # (start, end) of each call: overlap is asserted, not wall time
 
     def generate(self, prompt, max_tokens, stop, *, on_token=None, deadline=None, cancel=None, **_):
+        t0 = time.monotonic()
         with self.lock:
             self.prompts.append(prompt)
             self.active += 1
@@ -261,6 +263,7 @@ class Script:
         finally:
             with self.lock:
                 self.active -= 1
+                self.spans.append((t0, time.monotonic()))
 
 
 @pytest.fixture(autouse=True)
@@ -992,12 +995,14 @@ def test_merge_never_brings_an_unsourced_figure(tmp_path):
 
 
 def test_deck_runs_in_parallel_within_the_limits(tmp_path):
-    t0 = time.monotonic()
     run, llm, events = run_deck(tmp_path, deck_script(), delay=0.3)
-    wall = time.monotonic() - t0
     assert run.stop_reason == "answer" and run.files and run.files[0].endswith(".pptx")
     assert len(llm.prompts) == 5 and 2 <= llm.peak <= crew_mod.MAX_CONCURRENT  # search plan + 2 readers + 2 versions
-    assert wall < 5 * 0.3 * 0.9  # search plan, then 2 extractors, then 2 drafts: about 3 calls of wall time, not 5
+    # the 2 readers ran side by side, then the 2 drafts: two overlapping pairs (in a row: none). Overlap, not wall
+    # time, so a loaded machine (pytest -n 6) cannot make it flaky.
+    spans = sorted(llm.spans)
+    pairs = sum(1 for i, a in enumerate(spans) for b in spans[i + 1:] if b[0] < a[1])
+    assert pairs >= 2
     assert run.sources == ["https://news.test/tt1", "https://news.test/tt2"]
     assert "6 diapositives, plus une diapositive Sources" in run.answer  # the Sources slide comes on top
     assert any("écarté" in c for c in events[-1]["caveats"])  # the invented 61 % was dropped and said so

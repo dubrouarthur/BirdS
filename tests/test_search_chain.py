@@ -621,3 +621,35 @@ def test_daily_counters_reach_the_store_as_deltas_and_read_back():
     assert got == {"2026-12-02": {"searxng:timeout": 1, "brave:ok": 2, "event:fallback": 1}}
     assert all(k.startswith("search:2026-12-02:") for k in store.kv)  # counters only: no query, no URL
     search_stats.reset()
+
+
+def test_reset_waits_for_the_loser_of_a_hedge():
+    """The slower instance of a hedge keeps running after the answer: a reset must wait for it, or its counters land
+    in the next test (the parallel-run flake of the health counters)."""
+    import threading
+
+    release = threading.Event()
+
+    class Inst:
+        name, label, timeout = "searxng", "X", 5
+
+        def __init__(self, url, slow):
+            self.url, self.slow = url, slow
+
+        def search_with_info(self, q, n, lang=None, *, deadline=None, recency=None):
+            if self.slow:
+                release.wait(2)
+            rows = [{"url": f"{self.url}/r{i}", "title": "eiffel tower height", "snippet": "eiffel tower 330 m"}
+                    for i in range(3)]  # fmt: skip
+            return rows, {}
+
+        def search(self, *a, **k):
+            return self.search_with_info(*a, **k)[0]
+
+    pool = S.SearxngPool([Inst("https://slow.example", True), Inst("https://fast.example", False)], hedge_after=0.0)
+    rows, _ = pool.search_with_info("eiffel tower height", 3, "en", deadline=S.Deadline())
+    assert rows
+    threading.Timer(0.1, release.set).start()  # the loser ends after the answer
+    S.reset_state()
+    threading.Event().wait(0.2)
+    assert B.STATS.snapshot()["backends"] == {}

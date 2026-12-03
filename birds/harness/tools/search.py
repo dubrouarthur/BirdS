@@ -999,6 +999,18 @@ def _executor(kind: str = "hedge"):
         return _POOL[kind]
 
 
+def _drain_pools() -> None:
+    """Wait for the searches still running (the loser of a hedge keeps going after the answer and records its
+    counters, its breaker): without this, a reset is undone a moment later by an attempt of the previous run. The
+    alternative-query pool first, since its tasks submit to the hedge pool; each one is shut down outside the lock,
+    as a worker may itself ask for a pool."""
+    for kind in ("alt", "hedge"):
+        with _POOL_LOCK:
+            pool = _POOL.pop(kind, None)
+        if pool is not None:
+            pool.shutdown(wait=True, cancel_futures=True)
+
+
 def _merge(query: str, answers: list[dict], n: int) -> list[dict]:
     """One answer: deduplicated (tracking copies, http/https) and at most 2 results per domain, whatever the backend
     (Brave, Tavily, the relay; a single-site backend such as Wikipedia keeps its pages); several: reciprocal rank
@@ -1684,6 +1696,7 @@ def reset_state() -> None:
     """Forget degraded instances, breakers, cached results and counters (tests, the bench)."""
     from birds.harness.tools import search_budget, search_spend
 
+    _drain_pools()
     _DEGRADED.clear()
     search_budget.reset()
     search_spend.reset()

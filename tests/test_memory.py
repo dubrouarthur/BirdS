@@ -300,6 +300,65 @@ def test_memory_off_clears_the_notes(monkeypatch):
         assert c.get("/api/workspace/memory").json()["items"] == []
 
 
+def _keep_all_and_add(items):
+    return memory.validate({"ops": [{"op": "keep", "id": i["id"], "kind": i["kind"], "text": i["text"],
+                                     "sensitive": "none", "instruction": False} for i in items]
+                            + [op(kind="format", text="Aime les tableaux comparatifs.")]}, items)  # fmt: skip
+
+
+def test_memory_off_during_the_models_run_brings_no_note_back(monkeypatch):
+    """Audit 4: the run read the notes, the person turned the memory off while the model ran (up to 15 s), and the
+    run's mem_set wrote every note back. Its write is built on a revision: refused, nothing comes back."""
+    from fastapi.testclient import TestClient
+
+    app, cfg, _ = make_app()
+    box = {}
+
+    def slow_extract(llm, tok, lang, items, quoted):
+        box["off"] = box["c"].post("/api/workspace/consent", json={"memory": False}).json()["memory"]["on"]
+        return _keep_all_and_add(items), {}
+
+    monkeypatch.setattr(memory, "extract", slow_extract)
+    with TestClient(app) as c:
+        box["c"] = c
+        c.post("/api/workspace/consent", json={"memory": True})
+        c.put("/api/workspace/memory/items/mperso1", json={"kind": "role", "text": "Juriste."})
+        r = c.post("/api/workspace/memory/refresh", json={"excerpt": [{"t": "Fais-moi un tableau"}]})
+        assert box["off"] is False and r.status_code == 204 and r.headers.get("x-bird-memory") == "conflict"
+        assert cfg.store.people[next(iter(cfg.store.people))]["mem"] == {}  # « its notes go at once », for good
+
+
+def test_a_note_typed_during_the_models_run_is_kept_and_uses_are_never_reset(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    app, cfg, _ = make_app()
+    box = {}
+
+    def slow_extract(llm, tok, lang, items, quoted):
+        assert box["c"].put("/api/workspace/memory/items/mperso2", json={"kind": "tone", "text": "Tutoie-moi."}
+                            ).status_code == 200  # fmt: skip
+        return _keep_all_and_add(items), {}
+
+    monkeypatch.setattr(memory, "extract", slow_extract)
+    with TestClient(app) as c:
+        box["c"] = c
+        c.post("/api/workspace/consent", json={"memory": True})
+        c.put("/api/workspace/memory/items/mperso1", json={"kind": "role", "text": "Juriste."})
+        r = c.post("/api/workspace/memory/refresh", json={"excerpt": [{"t": "Fais-moi un tableau"}]})
+        assert r.status_code == 204 and r.headers.get("x-bird-memory") == "conflict"
+        mem = cfg.store.people[next(iter(cfg.store.people))]["mem"]
+        assert set(mem) == {"mperso1", "mperso2"}  # the typed note stays; the run starts again from it next time
+    # a use counted while the model ran (mem_touch, no revision) is never set back by the run's write
+    store, uid = cfg.store, next(iter(cfg.store.people))
+    rev = store.call("mem_get", uid, {})["rev"]
+    store.call("mem_touch", uid, {"ids": ["mperso1"]})
+    stale = [dict(i, uses=0) for i in store.call("mem_get", uid, {})["items"]]
+    assert store.call("mem_set", uid, {"items": stale, "base_rev": rev})["ok"] is True
+    assert store.call("mem_get", uid, {})["items"][0]["uses"] == 1
+    # an older revision is refused
+    assert store.call("mem_set", uid, {"items": [], "base_rev": rev})["code"] == "conflict"
+
+
 def test_a_deleted_note_never_reaches_a_conversation_that_pinned_an_older_snapshot():
     from fastapi.testclient import TestClient
 

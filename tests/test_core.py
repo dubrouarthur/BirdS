@@ -1,9 +1,10 @@
 import pytest
-from transformers import AutoTokenizer
 
 from birds.parse import parse_output
 from birds.render import IGNORE, encode, expand, prompt, spans
 from birds.schema import errors
+
+AutoTokenizer = pytest.importorskip("transformers").AutoTokenizer  # web-only venv: skipped, not an error
 
 TOOLS = [
     {

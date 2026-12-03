@@ -193,12 +193,27 @@ gpu_detect() {
   [ -n "$GPU_MB" ] || GPU_MB=0
 }
 
-# stop_previous_vllm : le vLLM d'un essai précédent de ce script (fichier vllm.pid, ou la même commande sur le même port)
+# bird_vllms : les vLLM que Bird a lancés, et eux seuls : le pid mémorisé (vllm.pid) et les serveurs dont la commande
+# contient le vLLM de Bird (« $BIRD_HOME/vllm-venv/bin/vllm serve », texte exact). Jamais un « pgrep -f » sur tous les
+# processus du compte : un script, un éditeur ou un terminal où figure « vllm serve » serait arrêté avec eux.
+bird_vllms() {
+  tr -dc '0-9' <"$BIRD_HOME/vllm.pid" 2>/dev/null || true
+  echo
+  ps -u "$(id -u)" -o pid= -o args= 2>/dev/null \
+    | awk -v s="$BIRD_HOME/vllm-venv/bin/vllm serve" -v me="$$" 'index($0, s) && $1 != me && $0 !~ /awk -v s=/ {print $1}'
+}
+
+# stop_previous_vllm : le vLLM d'un essai précédent de ce script (fichier vllm.pid, ou le vLLM de Bird) et ses moteurs ;
+# un vLLM lancé hors de Bird n'est jamais touché (l'installation le dit s'il occupe le port)
 stop_previous_vllm() {
-  old="$(cat "$BIRD_HOME/vllm.pid" 2>/dev/null || true)"
-  # tous les vLLM de ce compte, moteurs orphelins compris (« VLLM::EngineCore » d'un essai interrompu) : la carte et
-  # la mémoire vive ne peuvent porter qu'un modèle
-  pids="$old $(pgrep -u "$(id -u)" -f "vllm serve|VLLM::|vllm\.entrypoints" 2>/dev/null | grep -vx "$$" || true)"
+  servers="$(bird_vllms | tr '\n' ' ')"
+  # les moteurs (« VLLM::EngineCore ») de ces serveurs, relevés AVANT le premier signal : un moteur dont le serveur
+  # meurt n'est plus son fils
+  engines="$(ps -u "$(id -u)" -o pid= -o ppid= -o args= 2>/dev/null | while read -r pid ppid args; do
+    case "$args" in VLLM::*) ;; *) continue ;; esac
+    case " $servers " in *" $ppid "*) echo "$pid" ;; esac
+  done)"
+  pids="$servers $engines"
   found=""
   for p in $pids; do
     if kill -0 "$p" 2>/dev/null; then kill "$p" 2>/dev/null; found=1; fi
@@ -214,13 +229,23 @@ stop_previous_vllm() {
   return 0
 }
 
+# orphan_engine PPID : vrai quand le serveur de ce moteur n'existe plus (le moteur est rattaché à init, à
+# « systemd --user » ou à l'init de WSL) ; un moteur dont le parent vit, quel qu'il soit, n'est jamais touché
+orphan_engine() {
+  [ "$1" = 1 ] && return 0
+  case "$(ps -o args= -p "$1" 2>/dev/null || true)" in
+    "" | *vllm* | *VLLM*) return 1 ;;
+    /init | "/init "* | /sbin/init* | init | "init "* | systemd* | /lib/systemd/systemd* | /usr/lib/systemd/systemd*) return 0 ;;
+  esac
+  return 1
+}
+
 # kill_orphan_engines : un moteur vLLM (« VLLM::… ») dont le serveur n'existe plus garde la mémoire de la carte ;
 # ceux d'un serveur vivant ne sont jamais touchés
 kill_orphan_engines() {
   ps -u "$(id -u)" -o pid= -o ppid= -o args= 2>/dev/null | while read -r pid ppid args; do
     case "$args" in VLLM::*) ;; *) continue ;; esac
-    parent="$(ps -o args= -p "$ppid" 2>/dev/null || true)"
-    case "$parent" in *vllm* | *VLLM*) ;; *) kill "$pid" 2>/dev/null && say "Moteur vLLM orphelin arrêté (pid $pid)." ;; esac
+    orphan_engine "$ppid" && kill "$pid" 2>/dev/null && say "Moteur vLLM orphelin arrêté (pid $pid)."
   done
   return 0
 }
@@ -738,6 +763,12 @@ else
   if [ -n "$served" ] && [ "$served" != "$BIRD_MODEL" ]; then
     say "Un autre modèle ($served) occupe le port $VLLM_PORT."
     stop_previous_vllm
+    sleep 1
+    # ce n'était pas le vLLM de Bird : Bird n'arrête jamais un serveur lancé par quelqu'un d'autre
+    again="$(curl -fsS -m 3 "$BASE_URL/models" 2>/dev/null | grep -o '"id": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')"
+    if [ -n "$again" ] && [ "$again" != "$BIRD_MODEL" ]; then
+      die "Le port $VLLM_PORT sert un autre modèle ($again), lancé hors de Bird : arrêtez-le, ou relancez avec VLLM_PORT=8001."
+    fi
   fi
   kill_orphan_engines
   if up "$BASE_URL"; then
@@ -1003,12 +1034,16 @@ tree() {
   done
   echo $seen
 }
-# orphans : les moteurs vLLM dont le serveur n'existe plus (ils gardent la mémoire de la carte) ; ceux d'un
-# serveur vivant, un autre modèle de cette machine compris, ne sont jamais touchés
+# orphans : les moteurs vLLM dont le serveur n'existe plus (rattachés à init ou à « systemd --user » : ils gardent la
+# mémoire de la carte) ; ceux dont le parent vit, un autre modèle de cette machine compris, ne sont jamais touchés
 orphans() {
   ps -u "$(id -u)" -o pid= -o ppid= -o args= 2>/dev/null | while read -r pid ppid args; do
     case "$args" in VLLM::*) ;; *) continue ;; esac
-    case "$(ps -o args= -p "$ppid" 2>/dev/null || true)" in *vllm* | *VLLM*) ;; *) echo "$pid" ;; esac
+    case "$(ps -o args= -p "$ppid" 2>/dev/null || true)" in
+      "" | *vllm* | *VLLM*) [ "$ppid" = 1 ] && echo "$pid" ;;
+      /init | "/init "* | /sbin/init* | init | "init "* | systemd* | /lib/systemd/systemd* | /usr/lib/systemd/systemd*) echo "$pid" ;;
+      *) [ "$ppid" = 1 ] && echo "$pid" ;;
+    esac
   done
 }
 # wait_dead SECONDES PID… : attend qu'ils soient tous arrêtés (0) ou le délai écoulé (1)

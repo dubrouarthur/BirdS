@@ -309,6 +309,8 @@ def test_never_on_bird_local():
 
 def test_never_on_the_endpoint_of_the_user(monkeypatch):
     app, _, _ = make(messages=1, allow_user_endpoint=True)
+    # never the network in a test: the endpoint's host resolves to a public documentation address
+    monkeypatch.setattr("birds.harness.guard.resolve", lambda host: ["93.184.216.34"])
     seen = []
     monkeypatch.setattr("birds.web.server.HarnessBackend", lambda *a, **k: type("B", (), {
         "kind": "completions", "model": "m", "tools": [],

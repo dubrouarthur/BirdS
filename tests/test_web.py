@@ -1805,7 +1805,7 @@ def test_installer_never_runs_two_models_on_the_card(tmp_path):
 
     with TestClient(create_app(settings())) as client:
         sh = client.get("/install.sh").text
-    fns = sh[sh.index("say() {") : sh.index("# ---- 0.")] + sh[sh.index("# stop_previous_vllm") : sh.index("# ---- la barre")]
+    fns = sh[sh.index("say() {") : sh.index("# ---- 0.")] + sh[sh.index("# bird_vllms") : sh.index("# ---- la barre")]
     # a detached process (reaped by init, like a real earlier vLLM), not a child of the test left as a zombie
     pid = int(subprocess.run(["sh", "-c", "sleep 300 >/dev/null 2>&1 & echo $!"], capture_output=True, text=True).stdout)
     (tmp_path / "vllm.pid").write_text(str(pid))
@@ -1829,7 +1829,7 @@ def test_installer_never_runs_two_models_on_the_card(tmp_path):
     again = subprocess.run(["sh", "-c", fns + "stop_previous_vllm"], capture_output=True, text=True, env=env)
     assert again.returncode == 0 and again.stdout == ""
     assert "--max-num-seqs 8" in sh and "MemAvailable" in sh and ".wslconfig" in sh
-    assert 'pgrep -u "$(id -u)" -f "vllm serve|VLLM::|vllm\\.entrypoints"' in sh  # orphan engines too, this user only
+    assert '-f "vllm serve' not in sh and 'bird_vllms' in sh  # Bird's own vLLM only, never a substring over every process
     assert 'if [ -n "$served" ] && [ "$served" != "$BIRD_MODEL" ]' in sh
     # an orphan engine (its server gone) is stopped, an engine whose server lives is kept
     orphans = sh[sh.index("# kill_orphan_engines") : sh.index("# ---- la barre")]
@@ -1843,6 +1843,52 @@ def test_installer_never_runs_two_models_on_the_card(tmp_path):
             break
         time.sleep(0.1)
     assert not alive()
+
+
+def test_installer_stops_only_birds_own_vllm(tmp_path):
+    """Audit 4: « pgrep -f 'vllm serve' » killed any process of the account whose command line mentioned it (a
+    script, an editor, the tests running side by side). Only Bird's vLLM (its venv's path) and its engines stop."""
+    import subprocess
+
+    if not shutil.which("bash"):
+        pytest.skip("bash names the fake processes (exec -a)")
+    with TestClient(create_app(settings())) as client:
+        sh = client.get("/install.sh").text
+    fns = sh[sh.index("say() {") : sh.index("# ---- 0.")] + sh[sh.index("# bird_vllms") : sh.index("# ---- la barre")]
+    home = tmp_path / ".bird"
+    (home / "vllm-venv" / "bin").mkdir(parents=True)
+    vllm = home / "vllm-venv" / "bin" / "vllm"
+    vllm.write_text(f"#!/bin/bash\n(exec -a VLLM::EngineCore sleep 300) & echo $! >{tmp_path}/engine.pid\n"
+                    "trap 'exit 0' TERM\nwhile :; do sleep 1; done\n")  # fmt: skip
+    vllm.chmod(0o755)
+
+    def detached(cmd: str) -> int:
+        return int(subprocess.run(["sh", "-c", f"{cmd} >/dev/null 2>&1 & echo $!"], capture_output=True, text=True).stdout)
+
+    stranger = detached("bash -c ': vllm serve mentioned in a script; sleep 300'")
+    other = detached("bash -c 'exec -a \"/opt/other/bin/vllm serve someone/else\" sleep 300'")  # not Bird's: kept
+    server = detached(f"{vllm} serve adubrou/Bird-S-4B --port 18001")
+    for _ in range(50):
+        if (tmp_path / "engine.pid").exists() and (tmp_path / "engine.pid").read_text().strip():
+            break
+        time.sleep(0.1)
+    engine = int((tmp_path / "engine.pid").read_text())
+    env = {"PATH": "/usr/bin:/bin", "BIRD_HOME": str(home), "BIRD_MODEL": "adubrou/Bird-S-4B", "VLLM_PORT": "18001"}
+    try:
+        out = subprocess.run(["sh", "-c", fns + "stop_previous_vllm"], capture_output=True, text=True, env=env, timeout=60)
+        for _ in range(50):
+            if not _alive(server) and not _alive(engine):
+                break
+            time.sleep(0.1)
+        assert out.returncode == 0 and "Arrêt des autres vLLM" in out.stdout
+        assert not _alive(server) and not _alive(engine)
+        assert _alive(stranger) and _alive(other)  # never a process that is not Bird's
+    finally:
+        for p in (stranger, other, server, engine):
+            try:
+                os.kill(p, 9)
+            except (ProcessLookupError, PermissionError):
+                pass
 
 
 def test_windows_installer_offers_wsl_more_memory_with_the_users_yes():

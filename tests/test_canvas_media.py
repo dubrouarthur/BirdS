@@ -174,9 +174,9 @@ def test_resolve_searches_in_parallel_and_shares_one_picture_per_query():
 
     doc = dsl.parse("---\ntitle: T\nimage: forest\n---\n# A\n- x\n::: image query=\"forest\"\n:::\n# B\n- y\n"
                     "::: image query=\"sea\"\n:::\n# C\n- z\n::: image query=\"city\"\n:::\n", "deck")  # fmt: skip
-    t0 = time.monotonic()
     found = images.resolve(doc, find, limit=8, deadline=time.monotonic() + 10)
-    assert len(found) == 3 and time.monotonic() - t0 < 0.8  # three searches at once, not 0.9 s in a row
+    # three searches at once: all started before the first one ended (asserted on overlap, not on wall time)
+    assert len(found) == 3 and len(starts) == 3 and max(starts) - min(starts) < 0.3
     assert doc["cover"]["media"] == doc["blocks"][0]["parts"][1]["media"]  # same query, same picture
     assert len({p["media"] for b in doc["blocks"] for p in b["parts"] if p["t"] == "image"}) == 3
 

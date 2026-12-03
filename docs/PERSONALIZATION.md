@@ -101,6 +101,12 @@ En production : `BIRD_PERSONALIZE=1`, ouvert à tous (décision du propriétaire
 Migration : `deploy/supabase/migrations/0010_personal.sql` (colonnes `uses`, `last_used`, op `mem_touch`), appliquée en
 production le 02/12/2026. Sans elle, le code fonctionne : le compteur d'usages reste à 0.
 
+Migration : `deploy/supabase/migrations/0011_memory_rev.sql` (audit 4) : les écritures de la mémoire portent la révision
+lue (`base_rev`), sous verrou ; la passe du modèle est refusée (`conflict`, réponse 204 `X-Bird-Memory: conflict`) si
+une note a été écrite entre-temps, si la mémoire a été coupée ou mise en pause : « mémoire désactivée » ne voit plus
+revenir les notes effacées, une note saisie pendant la passe n'est plus perdue, et les usages comptés ne reculent
+jamais. Sans elle, le code fonctionne comme avant (aucun conflit n'est signalé). À appliquer en production.
+
 ## Tests
 
 `tests/test_personalization.py` (gabarits, budget, `applied`, candidate, rappel, intents, serveur, migration, éval),

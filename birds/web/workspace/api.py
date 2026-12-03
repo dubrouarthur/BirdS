@@ -603,6 +603,14 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         got = await call("mem_get", uid, {})
         return [i for i in (_open_item(uid, r) for r in got.get("items") or []) if i], got
 
+    def base_of(got: dict) -> int:
+        """The revision of the notes a write was built from (mem_get): the store refuses the write when another one
+        (a note typed in another tab, « memory off », the model's run) came in between (0011_memory_rev.sql)."""
+        return int(got.get("rev") or 0)
+
+    def conflict(got: dict) -> bool:
+        return got.get("ok") is False and got.get("code") == "conflict"
+
     def mem_public(st: dict, items: list[dict], got: dict, member) -> dict:
         pub = public_state(cfg, member, st)["memory"]
         return {**pub, "items": items, "last_run": got.get("last_run") or pub["last_run"],
@@ -630,7 +638,8 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         claim = await call("mem_claim", member.id, {"day": day, "manual": body.manual, "cap": cfg.runs_cap})
         if not claim.get("ok"):
             return Response(status_code=204, headers={"X-Bird-Memory": str(claim.get("reason") or "not_due")})
-        items, _ = await items_of(member.id)
+        items, got = await items_of(member.id)
+        base = base_of(got)
         llm, tok = getattr(cfg.backend, "llm", None), getattr(cfg.backend, "tok", None)
         try:
             new, meta = await asyncio.to_thread(memory_mod.extract, llm, tok, body.lang, items, quoted)
@@ -647,8 +656,13 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
                 i.update(origin=provenance(i["text"], excerpt_rows), created=now_iso(), uses=0, last_used=None)
         changed = [(i["id"], i["kind"], i["text"], i["status"]) for i in new] != [
             (i["id"], i["kind"], i["text"], i["status"]) for i in items]  # fmt: skip
-        await call("mem_set", member.id, {"items": [_seal_item(member.id, i) for i in new], "ran": True,
-                                          "snapshot": _snapshot(member.id, new, 0)})  # fmt: skip
+        wrote = await call("mem_set", member.id, {"items": [_seal_item(member.id, i) for i in new], "ran": True,
+                                                  "snapshot": _snapshot(member.id, new, 0), "base_rev": base})  # fmt: skip
+        if conflict(wrote):
+            # the notes changed while the model read (a note typed, « memory off », a pause): its run is dropped,
+            # never written over them; the next run starts from what the person left
+            print(json.dumps({"event": "memory_refresh", "ok": False, "conflict": True}), flush=True)
+            return Response(status_code=204, headers={"X-Bird-Memory": "conflict"})
         forget_cached(member.id)
         print(json.dumps({"event": "memory_refresh", "ok": True, "n": len(new), "changed": changed,
                           "seconds": meta.get("seconds")}), flush=True)  # counts only, never a note
@@ -667,7 +681,7 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             raise fail(422, "too_long" if why != "empty" else "empty")
         if why:
             raise fail(422, why)
-        items, _ = await items_of(member.id)
+        items, got = await items_of(member.id)
         old = next((i for i in items if i["id"] == mid), None)
         if old is None or old["text"] != memory_mod.clean_text(body.text):
             # a new or reworded note: the model reads it too, through the extraction's schema (an order or a claim
@@ -676,18 +690,26 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
             why = await asyncio.to_thread(memory_mod.check_typed, llm, tok, body.lang, body.text)
             if why:
                 raise fail(422, why)
-        item = {"id": mid, "kind": body.kind, "text": memory_mod.clean_text(body.text), "status": body.status,
-                "source": "you" if old is None or old["text"] != memory_mod.clean_text(body.text) or
-                old["kind"] != body.kind else old["source"],
-                "origin": (old or {}).get("origin") or "", "created": (old or {}).get("created") or now_iso(),
-                "uses": int((old or {}).get("uses") or 0), "last_used": (old or {}).get("last_used")}  # fmt: skip
-        after = [i for i in items if i["id"] != mid] + [item]
-        if sum(len(i["text"]) for i in after if i["status"] == "on") > memory_mod.MAX_ACTIVE_CHARS:
-            raise fail(422, "too_long")
-        got = await call("mem_item_put", member.id, {"item": _seal_item(member.id, item),
-                                                     "snapshot": _snapshot(member.id, after, 0)})  # fmt: skip
-        forget_cached(member.id)
-        if got.get("ok") is False:
+        for attempt in range(2):  # built from a fresh read; once more when another write came in between
+            item = {"id": mid, "kind": body.kind, "text": memory_mod.clean_text(body.text), "status": body.status,
+                    "source": "you" if old is None or old["text"] != memory_mod.clean_text(body.text) or
+                    old["kind"] != body.kind else old["source"],
+                    "origin": (old or {}).get("origin") or "", "created": (old or {}).get("created") or now_iso(),
+                    "uses": int((old or {}).get("uses") or 0), "last_used": (old or {}).get("last_used")}  # fmt: skip
+            after = [i for i in items if i["id"] != mid] + [item]
+            if sum(len(i["text"]) for i in after if i["status"] == "on") > memory_mod.MAX_ACTIVE_CHARS:
+                raise fail(422, "too_long")
+            wrote = await call("mem_item_put", member.id, {"item": _seal_item(member.id, item), "base_rev": base_of(got),
+                                                           "snapshot": _snapshot(member.id, after, 0)})  # fmt: skip
+            forget_cached(member.id)
+            if not conflict(wrote):
+                break
+            if attempt:
+                raise fail(409, "conflict")
+            await consented(member, "memory")  # « memory off » meanwhile: refused here, nothing written
+            items, got = await items_of(member.id)
+            old = next((i for i in items if i["id"] == mid), old)
+        if wrote.get("ok") is False:
             raise fail(409, "limit_memory")
         return {"item": item}
 
@@ -696,11 +718,15 @@ def register(app, cfg: WorkspaceConfig, *, same_origin, api_error) -> WorkspaceC
         member = gate(request, "write", "memory")
         if not _MEM_ID.fullmatch(mid):
             raise fail(422, "bad_id")
-        items, _ = await items_of(member.id)
-        after = [i for i in items if i["id"] != mid]
-        await call("mem_item_delete", member.id, {"id": mid, "snapshot": _snapshot(member.id, after, 0)})
-        forget_cached(member.id)
-        return {"ok": True}
+        for _attempt in range(2):  # the snapshot is built from a fresh read: once more if another write came in between
+            items, got = await items_of(member.id)
+            after = [i for i in items if i["id"] != mid]
+            wrote = await call("mem_item_delete", member.id, {"id": mid, "base_rev": base_of(got),
+                                                              "snapshot": _snapshot(member.id, after, 0)})  # fmt: skip
+            forget_cached(member.id)
+            if not conflict(wrote):
+                return {"ok": True}
+        raise fail(409, "conflict")
 
     @app.delete("/api/workspace/memory", include_in_schema=False)
     async def ws_memory_clear(request: Request) -> dict:

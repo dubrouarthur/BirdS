@@ -242,8 +242,27 @@ class MemoryWorkspace:
             if op == "mem_get":
                 return {"items": copy.deepcopy(sorted(b["mem"].values(), key=lambda x: x["id"])),
                         **copy.deepcopy(b["mem_state"]), "paused": p["memory_paused"]}  # fmt: skip
+            if op in ("mem_set", "mem_item_put", "mem_item_delete"):
+                # 0011_memory_rev.sql: a write built from an older read (base_rev) is refused, and so is the model's
+                # run or a new note once the person turned the memory off (or paused it, for the run)
+                ms = b["mem_state"]
+                if "base_rev" in args and int(args["base_rev"] if args["base_rev"] is not None else -1) != ms["rev"]:
+                    return {"ok": False, "code": "conflict", "rev": ms["rev"]}
+                if op != "mem_item_delete" and p["memory_on"] is not True:
+                    return {"ok": False, "code": "conflict", "rev": ms["rev"]}
+                if op == "mem_set" and p["memory_paused"]:
+                    return {"ok": False, "code": "conflict", "rev": ms["rev"]}
             if op == "mem_set":
-                b["mem"] = {i["id"]: dict(i, updated=dt.datetime.now(dt.UTC).isoformat()) for i in args["items"]}
+                now = dt.datetime.now(dt.UTC).isoformat()
+                kept = b["mem"]
+                b["mem"] = {}
+                for i in args["items"]:
+                    row = dict(i, updated=now)
+                    was = kept.get(i["id"])
+                    if was is not None:  # uses counted while the model ran (mem_touch) are never set back
+                        row["uses"] = max(int(was.get("uses") or 0), int(i.get("uses") or 0))
+                        row["last_used"] = max((x for x in (was.get("last_used"), i.get("last_used")) if x), default=None)
+                    b["mem"][i["id"]] = row
                 ms = b["mem_state"]
                 ms["rev"] += 1
                 if args.get("ran"):
@@ -252,7 +271,7 @@ class MemoryWorkspace:
                     b["snaps"][ms["rev"]] = dict(args["snapshot"])
                     for old in sorted(b["snaps"])[:-SNAPSHOTS]:
                         del b["snaps"][old]
-                return {"rev": ms["rev"]}
+                return {"ok": True, "rev": ms["rev"]}
             if op == "mem_item_put":
                 it = args["item"]
                 if it["id"] not in b["mem"] and len(b["mem"]) >= MAX_MEMORY:
