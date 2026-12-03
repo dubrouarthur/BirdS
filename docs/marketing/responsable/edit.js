@@ -25,7 +25,7 @@
   };
   const rect = (scene, name) => root.META && root.META[scene] && root.META[scene].marks[name] && root.META[scene].marks[name].rect;
   const banded = (k) => ({ ...k, band: true });
-  const TOP = [470, 57, 766, 420]; // the top of a conversation: the request, Bird's header and live line
+  const TOP = [455, 57, 796, 420]; // the top of a conversation: the request, Bird's header and live line
 
   // ------------------------------------------------------------------ the words used by several films
   const NOTE = {
@@ -35,7 +35,7 @@
     values: T("valeurs masquées", "values hidden"),
     blurred: T("titres d’exemple floutés", "sample headlines blurred"),
     osm: T("données OpenStreetMap enregistrées", "recorded OpenStreetMap data"),
-    beta: T("bêta", "beta"),
+    beta: T("bêta · commande d’installation masquée", "beta · install command hidden"),
   };
   const PLACES = [
     ["laptop", T("Chez vous", "At home")],
@@ -62,7 +62,7 @@
       return {
         scene: "colibri",
         map: [[0, m("colibri", "sent", 0.3)], [Math.min(0.7, dur * 0.3), m("colibri", "flying", 0.05)], [dur, m("colibri", "writing", -0.08)]],
-        cam: { all: [banded({ t: 0, r: [470, 57, 766, 330] })] },
+        cam: { all: [banded({ t: 0, r: [455, 57, 796, 330] })] },
       };
     },
     hirondelle(dur) {
@@ -74,7 +74,7 @@
         // the live line names the bird while Bird reasons, then the draft and « Rien n'a été envoyé »
         map: [[0, m("hirondelle", "sent", 0.3)], [0.35 * k, m("hirondelle", "flying", 0.1)], [1.7 * k, m("hirondelle", "done", -0.3)],
           [2.0 * k, m("hirondelle", "done", 0.3)], [dur, m("hirondelle", "draft", 0.9)]],
-        cam: { all: [banded({ t: 0, r: [470, 57, 766, 330] }), banded({ t: 2.2 * k, r: [478, c[1] - 360, 750, 420], d: 0.5 * k })] },
+        cam: { all: [banded({ t: 0, r: [455, 57, 796, 330] }), banded({ t: 2.2 * k, r: [462, c[1] - 360, 782, 420], d: 0.5 * k })] },
       };
     },
     faucon(dur) {
@@ -86,7 +86,7 @@
         map: [[0, m("faucon", "sent", 0.3)], [0.5 * k, m("faucon", "flying", 0.2)], [1.4 * k, m("faucon", "done", 0.1)],
           [dur, m("faucon", "checks", 1.0)]],
         noPointer: dur < 3,
-        cam: { all: [banded({ t: 0, r: [470, 57, 766, 330] }), banded({ t: 1.6 * k, r: [462, h[1] - 120, 780, Math.min(560, h[3] + 220)], d: 0.5 * k })] },
+        cam: { all: [banded({ t: 0, r: [455, 57, 796, 330] }), banded({ t: 1.6 * k, r: [462, h[1] - 120, 780, Math.min(560, h[3] + 220)], d: 0.5 * k })] },
       };
     },
     agent(dur) {
@@ -98,8 +98,8 @@
         // the board while the team works (sped up), cut before it folds into its summary line (it states a duration)
         map: [[0, m("agent", "sent", 0.35)], [0.4, m("agent", "board")], [dur, m("agent", "folded", -0.3)]],
         cam: {
-          all: [banded({ t: 0, r: [470, 57, 766, 520] }), banded({ t: 1.0, r: [470, b[1] - 10, 766, 600], d: 0.8 })],
-          "9x16": [banded({ t: 0, r: [470, 57, 766, 520] }), { t: 1.0, r: [483, 140, 738, 760], d: 0.8 }],
+          all: [banded({ t: 0, r: [455, 57, 796, 520] }), banded({ t: 1.0, r: [455, b[1] - 10, 796, 600], d: 0.8 })],
+          "9x16": [banded({ t: 0, r: [455, 57, 796, 520] }), { t: 1.0, r: [468, 120, 772, 780], d: 0.8 }],
         },
       };
     },
@@ -174,7 +174,7 @@
         // the checklist ticking (« Étapes demandées »), then, cut on the canvas opening, the deck's card and the mail
         map: [[0, m("plan", "sent", 0.35)], [0.3, m("plan", "plan")], [2.9, m("plan", "canvas", 0.4)], [3.0, m("plan", "done", 0.2)],
           [dur, m("plan", "draft", 0.9)]],
-        cam: { all: [banded({ t: 0, r: [470, 57, 766, 520] }), { t: 3.0, r: [0, d[1] - 470, 778, 540], d: 0.001 }] },
+        cam: { all: [banded({ t: 0, r: [455, 57, 796, 520] }), { t: 3.0, r: [0, d[1] - 470, 778, 540], d: 0.001 }] },
       };
     },
     brief(dur) {

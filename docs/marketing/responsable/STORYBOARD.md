@@ -73,7 +73,7 @@ un grand assistant (une autre IA, par sa source) est floutée.
 |---|---|---|
 | 0 – 4 s | Un très grand cercle qui déborde du cadre, un petit point « Bird » ; aucun chiffre ; phrase entière dès l'image 0 | « Des modèles construits *pour les ressources d'aujourd'hui.* » |
 | 4 – 10 s | Le point se relie aux cinq lieux, un par temps, puis s'ouvre sur l'application | « Léger, Bird s'installe *où l'on veut.* » · « Chez vous, sur votre serveur, sur des sources d'énergie variées. » |
-| 10 – 14 s | App : Réglages, la tuile « Bird local · bêta » (« Bird tourne sur votre ordinateur : vos conversations ne quittent pas votre machine. »), choisie, son panneau | Bird local / « Sur votre ordinateur, *toutes les fonctions.* » · « bêta » |
+| 10 – 14 s | App : Réglages, la tuile « Bird local · bêta » (« Bird tourne sur votre ordinateur : vos conversations ne quittent pas votre machine. »), son panneau (la commande d'installation floutée) | Bird local / « Sur votre ordinateur, *toutes les fonctions.* » · « bêta · commande d'installation masquée » |
 | 14 – 18 s | App : la carte d'accueil « Conçu en France », « Bird, c'est d'abord la légèreté. Et la liberté d'installer nos modèles où vous voulez. » | Conçu en France / « *Léger par conviction.* » |
 | 18 – 22 s | Horizon, soleil levant ; « Notre ambition » | « À terme : investir dans *une énergie renouvelable.* » |
 | 22 – 24 s | Les lignes s'alignent | « Une stratégie qui va *dans le bon sens.* » |

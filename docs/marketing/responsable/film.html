@@ -160,10 +160,17 @@ svg.shapes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: 
     const cx = x + w / 2, cy = y + h / 2;
     if (w / h > aspect) h = w / aspect; else w = h * aspect;
     if (w < minW) { w = minW; h = w / aspect; }
-    if (band && h > band[1] - band[0]) { h = band[1] - band[0]; w = h * aspect; }
+    // inside the chat's free band; when the band is too short for the width asked (tall formats), keep the width:
+    // the view then runs on past the band's bottom (the message dock) rather than cutting the text at the sides
+    let below = false;
+    if (band && h > band[1] - band[0]) {
+      const h2 = band[1] - band[0];
+      if (h2 * aspect >= r[2] - 0.5) { h = h2; w = h2 * aspect; } else below = true;
+    }
     x = cx - w / 2; y = cy - h / 2;
     x = w <= 1440 ? clamp(x, 0, 1440 - w) : (1440 - w) / 2;
-    if (band) y = clamp(y, band[0], band[1] - h);
+    if (band && below) y = clamp(y, band[0], Math.max(band[0], 900 - h));
+    else if (band) y = clamp(y, band[0], band[1] - h);
     else y = h <= 900 ? clamp(y, 0, 900 - h) : (900 - h) / 2;
     return [x, y, w, h];
   }

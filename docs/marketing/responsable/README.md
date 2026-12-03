@@ -18,7 +18,7 @@ conçus en France, construits pour les ressources d'aujourd'hui et installés o�
 | `responsable-3-mesurer-{4x5,9x16,16x9}.mp4` | Film 3, maîtriser c'est mesurer : l'empreinte (26 s) |
 | `responsable-4-energie-{4x5,9x16,16x9}.mp4` | Film 4, là où l'énergie vous convient (28 s) |
 | `responsable-5-quotidien-{4x5,9x16,16x9}.mp4` | Film 5, le quotidien sans mobiliser un géant (32 s) |
-| `responsable-N-*-en-4x5.mp4` | Versions anglaises (capture refaite avec l'interface en anglais), format du fil |
+| `responsable-N-*-en-4x5.mp4` | Versions anglaises (capture refaite avec l'interface en anglais), en 4:5 seulement (format du fil) ; 9:16 et 16:9 : `FILM_LANG=en … compose all 9x16` |
 | `responsable-N-*-cover.jpg` | Couverture de chaque film (image 0 en 4:5, la phrase d'accroche entière) |
 | `srt/responsable-N-*.{fr,en}.srt` | Sous-titres de chaque film, français et anglais |
 | `carrousel/carrousel-{1..7}.jpg`, `carrousel/responsable-carrousel.pdf` | Carrousel de 7 cartes 1080 × 1350 et son PDF (post « document ») ; `-en` en anglais |
@@ -93,7 +93,7 @@ jamais dans le dépôt ; `review` y dépose `review/<film>-<langue>-<format>/` (
 - **Retouches de capture (toutes, dans `capture.js`)** : compteurs du démo masqués (`.live-time`, `.crew-time`,
   `.crew-now-time`, `.steps-time`, `.step-status .num`, `.receipt-fold` hors scène empreinte, `.tag-scripted`),
   bouton « Aller à la fin » (`#btn-jump`) et ligne de démo de l'accueil (`#demo-note`) masqués ; valeurs de
-  l'empreinte floutées ; titres du brief floutés ; pointeur dessiné aux positions réelles de la souris ; barres de
+  l'empreinte floutées ; titres du brief floutés ; commande d'installation de Bird local floutée ; pointeur dessiné aux positions réelles de la souris ; barres de
   défilement masquées. Le résumé replié du Mode Agent (il donne une durée) n'est jamais à l'image. Les styles passent
   par une feuille construite (`adoptedStyleSheets`) : la CSP stricte de l'app reste active.
 - **Le temps** : le montage raccourcit les attentes et accélère le Mode Agent ; aucun texte ne parle de vitesse.

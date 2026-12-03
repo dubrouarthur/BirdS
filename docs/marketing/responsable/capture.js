@@ -442,6 +442,8 @@ const SCENES = {
   // manual install, with its commands, stays folded)
   local: {
     hash: "#reglages-modele",
+    // the install command (a terminal line) stays out of the film: blurred, as the note says
+    style: STYLE + ".local-cmd { filter: blur(9px) !important; }",
     async run(d) {
       await d.page.evaluate(() => {
         const tile = [...document.querySelectorAll(".mode-local")][0];
