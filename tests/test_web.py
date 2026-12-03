@@ -833,7 +833,8 @@ def test_static_payload_budget():
     # retry, column tiles folded on a phone, « Exemple fictif » / « réponse précédente » tags): measured 3270554 with the audits above
     # audit 4 plateforme (03/12/2026: Studio auth radio and header field, syncSection, API console without accounts,
     # closed beta view, admin stats line, site chips once the hints are spent: followups-data.js): measured 3240222
-    assert total < 3274054, f"static payload is {total} bytes"
+    # chat/canvas/data reviews + platform, demo and systems of audit 4, merged (03/12/2026): measured 3286342
+    assert total < 3289842, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)
