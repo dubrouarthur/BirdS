@@ -981,6 +981,23 @@ def clock_rel(r: dict, me: dict, lang: str) -> str:
     return f" ({day}), {gap} qu'à {me['name']}" if r.get("diff_min") else f" ({day}), comme à {me['name']}"
 
 
+# the road routes recorded from a spot the demo's near-search knows (scripts/route_live.py DEMO_ASKS, route.json):
+# only in French, the language they were recorded in (the geocoder's answers depend on it)
+_NEAR_ROUTES = {
+    "gare de lyon": [("À pied jusqu'au Louvre", "Trajet à pied de la gare de Lyon au Louvre"),
+                     ("À vélo jusqu'au Louvre", "Trajet gare de Lyon → Louvre à vélo")],
+}
+
+
+def demo_near_routes(w: dict, lang: str) -> list[tuple[str, str]] | None:
+    """The next steps under a demo near-search: routes from its centre that the recording holds, never a route or
+    a forecast it does not (those would only say « pas dans l'enregistrement »)."""
+    if lang == "en":
+        return None
+    centre = str((w.get("center") or {}).get("name") or w.get("near") or "").lower()
+    return next((v for k, v in _NEAR_ROUTES.items() if k in centre), None)
+
+
 def demo_suggest_kind(answer: dict, canvas_kind: str = "") -> str:
     """Which scripted next steps fit a demo answer: a draft, a deck, a chart, a web search, a question offering
     options; '' otherwise
@@ -1672,7 +1689,12 @@ class _DemoRun:
                 "available (gare de Lyon, Eiffel Tower, Lyon Part-Dieu, Lille Europe, Nantes, 20 avenue de Ségur).",
             ))  # fmt: skip
         ps = w["places"]
+        nexts = None
         if w["mode"] == "near":
+            # the card's own asks (the route to the nearest one, the weather there) are not in the recording: the demo
+            # would answer « pas dans l'enregistrement » (audit 4). It offers the routes it has from that spot instead
+            w["asks"] = False
+            nexts = demo_near_routes(w, self.lang)
             names = ", ".join(f"**{p['name']}** ({p['distance_m']} m)" for p in ps[:3])
             text = self.t(
                 f"J'ai trouvé {len(ps)} adresses sur OpenStreetMap autour de {w['center']['name']}, de la plus "
@@ -1716,7 +1738,8 @@ class _DemoRun:
                 f"**{p['name']}** is at {p['address'] or 'this spot'} [1]. The map below shows it; the "
                 "'Directions' link opens OpenStreetMap.",
             )
-        self.finish(text, sources=self._sources(urls, {urls[0]: osm} if urls else {}), widgets=widgets)
+        self.finish(text, sources=self._sources(urls, {urls[0]: osm} if urls else {}), widgets=widgets,
+                    next_steps=nexts)
 
     def scenario_opendata(self) -> None:
         """Holidays, entity card, statistics, tenders, papers, communes: the real open-data tools on answers recorded
@@ -1972,7 +1995,9 @@ class _DemoRun:
                     self.t(("Énergie des petits modèles", "Cherche sur le web la consommation d'énergie des petits "
                             "modèles de langage"), ("Energy of small models", "Search the web for the energy use of "
                             "small language models")),
-                    self.t(("C'est quoi l'Unesco ?", "C'est quoi l'Unesco ?"), ("What is Unesco?", "What is Unesco?")),
+                    # the encyclopedia card is recorded in French only (fr.wikipedia): in English, a recorded chart
+                    self.t(("C'est quoi l'Unesco ?", "C'est quoi l'Unesco ?"),
+                           ("GDP of France and Japan", "Chart the GDP of France and Japan since 2010")),
                 ],
             )
             return

@@ -923,6 +923,7 @@ async function boot() {
     const o = await call("/api/admin/overview");
     if (o.ok) state.overview = o.data;
     else if (o.status === 401) state.session.signed_in = false;
+    else state.overview = { failed: true }; // no database (503): one short line, not an empty band (audit 4)
   }
   render();
 }

@@ -2614,7 +2614,7 @@ function companyAsks(w) {
 
 /** Places found around a spot: the route to the nearest one, drawn by Bird (route_travel). */
 function placesAsks(w) {
-  if (w.mode !== "near") return [];
+  if (w.mode !== "near" || w.asks === false) return []; // asks: false, a demo card whose route is not recorded
   const from = String(w.center?.name || w.near || "");
   const first = (w.places || [])[0];
   const ask = placeRouteAsk(first, from);

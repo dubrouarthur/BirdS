@@ -241,7 +241,7 @@ export function suggestions(answer) {
         add(L("Ce week-end", "This weekend"), L(`et ce week-end${where} ?`, `what about this weekend${where}?`),
           "follow", ["week end", "weekend", "samedi", "dimanche", "saturday", "sunday"], WX);
       // no « Restaurants autour » under a forecast: Bird's own next steps fill the row
-    } else if (w.type === "places" && (w.places || []).length) {
+    } else if (w.type === "places" && (w.places || []).length && w.asks !== false) {
       // no « Itinéraire » chip: Bird gives no directions (nextsteps._CANT_DO) and the card already links to a
       // routing site. The weather of the place the card is about, named in the request (« là-bas » alone has no
       // place to resolve after a route, a list or « autour de moi »)

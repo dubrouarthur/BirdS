@@ -135,6 +135,9 @@ def test_a_search_off_the_recording_never_shows_another_query(client, lang, ask)
     assert answer["sources"] == [] and "petits modèles" not in answer["content"]
     assert "enregistrement" in answer["content"] or "recording" in answer["content"]
     assert len(chips) == 2
+    for c in chips:  # each one is in the recording, in this language (no Unesco card in English: none recorded)
+        (got, _), *_ = _turns(client, c["prompt"], lang, follow=0)
+        assert "enregistrement" not in got["content"] and "recording" not in got["content"], c
     # the chip leads to the recording, which keeps its steps and its sources
     (rec, more), *_ = _turns(client, chips[0]["prompt"], lang, follow=0)
     assert len(rec["sources"]) == 2 and len(more) == 2
@@ -263,3 +266,21 @@ def test_a_mini_site_keeps_getting_next_steps_and_each_one_is_a_new_version(lang
         hints = after
     assert {"timeline", "team", "faq"} <= set(hints["sections"])
     assert hints["accent"] == "#2e7d32"  # the palette edit's tokens.css: siteMore then offers blue
+
+
+@pytest.mark.parametrize("lang,ask", [("fr", "Montre sur une carte les restaurants près de la gare de Lyon"),
+                                      ("en", "Show restaurants near Gare de Lyon on a map")])  # i18n.js qa.map.tpl
+def test_the_map_starter_offers_only_routes_the_demo_has(client, lang, ask):
+    """Audit 4: « Itinéraire vers le plus proche » under the demo's near-search answered « pas dans l'enregistrement ».
+    The card's own asks are off in the demo, and every chip offered draws its route."""
+    (answer, chips), *_ = _turns(client, ask, lang, follow=0)
+    w = answer["widgets"][0]
+    assert w["type"] == "places" and w["mode"] == "near" and w["asks"] is False
+    if lang == "en":  # the routes were recorded in French only (the geocoder answers by language): nothing offered
+        assert chips == []
+        return
+    assert len(chips) == 2
+    for c in chips:
+        (route, _), *_ = _turns(client, c["prompt"], lang, follow=0)
+        assert route["widgets"] and route["widgets"][0]["type"] == "route", c
+        assert "enregistrement" not in route["content"]
