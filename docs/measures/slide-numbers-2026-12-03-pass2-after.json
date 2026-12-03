@@ -1,0 +1,394 @@
+{
+ "target": 55,
+ "said": 55,
+ "n": 55,
+ "describe": 9,
+ "describe_n": 9,
+ "rows": [
+  {
+   "words": "Supprime la diapo 3",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b2'}]  | Diapositive 3 (« Enjeux ») supprimée : la présentation compte maintenant 6 diapositives."
+  },
+  {
+   "words": "Supprime la diapo 4",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b3'}]  | Diapositive 4 (« Chiffres clés ») supprimée : la présentation compte maintenant 6 diapositives."
+  },
+  {
+   "words": "Supprime la diapo 2",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b1'}]  | Diapositive 2 (« Contexte ») supprimée : la présentation compte maintenant 6 diapositives."
+  },
+  {
+   "words": "Supprime la dernière diapo",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b6'}]  | Diapositive 7 (« Prochaines étapes ») supprimée : la présentation compte maintenant 6 diapositives."
+  },
+  {
+   "words": "Supprime la deuxième diapo",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b1'}]  | Diapositive 2 (« Contexte ») supprimée : la présentation compte maintenant 6 diapositives."
+  },
+  {
+   "words": "Supprime l'avant-dernière diapo",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b5'}]  | Diapositive 6 (« Calendrier ») supprimée : la présentation compte maintenant 6 diapositives."
+  },
+  {
+   "words": "Supprime les diapos 3 à 5",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b2'}, {'op': 'delete', 'id': 'b3'}, {'op': 'delete', 'id': 'b4'}]  | Diapositives 3 à 5 supprimées : la présentation compte maintenant 4 diapositives."
+  },
+  {
+   "words": "Supprime les slides 2 et 4",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b1'}, {'op': 'delete', 'id': 'b3'}]  | Diapositives 2 et 4 supprimées : la présentation compte maintenant 5 diapositives."
+  },
+  {
+   "words": "Supprime la diapo 1",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "ask   | La diapositive 1 est la couverture : elle reste en tête et ne se supprime, ne se déplace ni ne se duplique. Je peux changer son titre ou sa photo."
+  },
+  {
+   "words": "Supprime la première diapo",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "ask   | La diapositive 1 est la couverture : elle reste en tête et ne se supprime, ne se déplace ni ne se duplique. Je peux changer son titre ou sa photo."
+  },
+  {
+   "words": "Mets la diapo 1 à la fin",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "ask   | La diapositive 1 est la couverture : elle reste en tête et ne se supprime, ne se déplace ni ne se duplique. Je peux changer son titre ou sa photo."
+  },
+  {
+   "words": "Supprime la diapo 8",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "patch   | "
+  },
+  {
+   "words": "Inverse les diapos 3 et 4",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'swap', 'id': 'b2', 'other': 'b3'}]  | Diapositives 3 et 4 inversées : « Chiffres clés » passe avant « Enjeux »."
+  },
+  {
+   "words": "Inverse la 3 et la 4",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'swap', 'id': 'b2', 'other': 'b3'}]  | Diapositives 3 et 4 inversées : « Chiffres clés » passe avant « Enjeux »."
+  },
+  {
+   "words": "Déplace la diapo 5 en position 2",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'move', 'id': 'b4', 'after': 'start'}]  | Diapositive « Méthode » déplacée en 2e position."
+  },
+  {
+   "words": "Déplace la diapo 3 à la fin",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'move', 'id': 'b2', 'after': 'end'}]  | Diapositive « Enjeux » déplacée en 7e position."
+  },
+  {
+   "words": "Déplace la diapo 6 au début",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'move', 'id': 'b5', 'after': 'start'}]  | Diapositive « Calendrier » déplacée en 2e position."
+  },
+  {
+   "words": "Déplace la 3 après la 5",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'move', 'id': 'b2', 'after': 'b4'}]  | Diapositive « Enjeux » déplacée en 5e position."
+  },
+  {
+   "words": "Duplique la diapo 4",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'duplicate', 'id': 'b3'}]  | Diapositive 4 « Chiffres clés » dupliquée (nouvelle diapositive 5)."
+  },
+  {
+   "words": "Renomme la diapo 4 en Bilan",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'retitle', 'id': 'b3', 'title': 'Bilan'}]  | Titre de la diapositive 4 : « Chiffres clés » → « Bilan »."
+  },
+  {
+   "words": "Retire l'image de la diapo 2",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'unimage', 'id': 'b1'}]  | Image retirée."
+  },
+  {
+   "words": "Retire l'image de la diapo 1",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'uncover'}]  | Image retirée."
+  },
+  {
+   "words": "Change le titre de la présentation en Bilan",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'meta', 'title': 'Bilan'}]  | Titre : « Le vélo en ville » → « Bilan »."
+  },
+  {
+   "words": "Renomme la diapo 1 en Bilan",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'meta', 'title': 'Bilan'}]  | Titre : « Le vélo en ville » → « Bilan »."
+  },
+  {
+   "words": "Change the deck's title to Summary",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'meta', 'title': 'Summary'}]  | Title: “Le vélo en ville” → “Summary”."
+  },
+  {
+   "words": "Change le titre de la présentation en quelque chose de plus percutant",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "patch   | "
+  },
+  {
+   "words": "Raccourcis la diapo 3",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "patch  b2 | "
+  },
+  {
+   "words": "Développe la dernière diapo",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "patch  b6 | "
+  },
+  {
+   "words": "Mets la diapo 3 en deux colonnes",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'layout', 'id': 'b2', 'layout': 'columns'}]  | Diapositive 3 « Enjeux » : mise en page deux colonnes."
+  },
+  {
+   "words": "Delete slide 3",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b2'}]  | Slide 3 (“Enjeux”) removed: the deck now has 6 slides."
+  },
+  {
+   "words": "Delete the last slide",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b6'}]  | Slide 7 (“Prochaines étapes”) removed: the deck now has 6 slides."
+  },
+  {
+   "words": "Delete the penultimate slide",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b5'}]  | Slide 6 (“Calendrier”) removed: the deck now has 6 slides."
+  },
+  {
+   "words": "Swap slides 3 and 4",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'swap', 'id': 'b2', 'other': 'b3'}]  | Slides 3 and 4 swapped: “Chiffres clés” now comes before “Enjeux”."
+  },
+  {
+   "words": "Move slide 3 to the end",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'move', 'id': 'b2', 'after': 'end'}]  | Slide “Enjeux” moved to 7th position."
+  },
+  {
+   "words": "Delete slide 1",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "ask   | Slide 1 is the cover: it stays first and cannot be deleted, moved or duplicated. I can change its title or its picture."
+  },
+  {
+   "words": "Supprime la section 2",
+   "kind": "doc",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b2'}]  | Section 2 (« Constats ») supprimée : le document compte maintenant 3 sections."
+  },
+  {
+   "words": "Supprime la première section",
+   "kind": "doc",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b1'}]  | Section 1 (« Introduction ») supprimée : le document compte maintenant 3 sections."
+  },
+  {
+   "words": "Supprime la dernière section",
+   "kind": "doc",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b4'}]  | Section 4 (« Recommandations ») supprimée : le document compte maintenant 3 sections."
+  },
+  {
+   "words": "Supprime l'avant-dernière section",
+   "kind": "doc",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b3'}]  | Section 3 (« Analyse ») supprimée : le document compte maintenant 3 sections."
+  },
+  {
+   "words": "Inverse les sections 1 et 2",
+   "kind": "doc",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'swap', 'id': 'b1', 'other': 'b2'}]  | Sections 1 et 2 inversées : « Constats » passe avant « Introduction »."
+  },
+  {
+   "words": "Déplace la section 3 au début",
+   "kind": "doc",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'move', 'id': 'b3', 'after': 'start'}]  | Section « Analyse » déplacée en 1re position."
+  },
+  {
+   "words": "Développe la section 2",
+   "kind": "doc",
+   "target": true,
+   "said": true,
+   "got": "patch  b2 | "
+  },
+  {
+   "words": "Delete section 3",
+   "kind": "doc",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'delete', 'id': 'b3'}]  | Section 3 (“Analyse”) removed: the document now has 3 sections."
+  },
+  {
+   "words": "Déplace la 7 en 2",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'move', 'id': 'b6', 'after': 'start'}]  | Diapositive « Prochaines étapes » déplacée en 2e position."
+  },
+  {
+   "words": "Déplace la diapo 7 en 2",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'move', 'id': 'b6', 'after': 'start'}]  | Diapositive « Prochaines étapes » déplacée en 2e position."
+  },
+  {
+   "words": "Déplace la 3 en 5",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'move', 'id': 'b2', 'after': 'b4'}]  | Diapositive « Enjeux » déplacée en 5e position."
+  },
+  {
+   "words": "Passe la diapo 6 en 3e position",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'move', 'id': 'b5', 'after': 'b1'}]  | Diapositive « Calendrier » déplacée en 3e position."
+  },
+  {
+   "words": "Move slide 7 to 2",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'move', 'id': 'b6', 'after': 'start'}]  | Slide “Prochaines étapes” moved to 2nd position."
+  },
+  {
+   "words": "Mets la diapo 3 en 2 colonnes",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'layout', 'id': 'b2', 'layout': 'columns'}]  | Diapositive 3 « Enjeux » : mise en page deux colonnes."
+  },
+  {
+   "words": "Remplace l'image de la diapo 1",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'cover_image', 'query': '', 'again': True}]  | Je cherche une autre photo de couverture."
+  },
+  {
+   "words": "Change la photo de couverture",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'cover_image', 'query': '', 'again': True}]  | Je cherche une autre photo de couverture."
+  },
+  {
+   "words": "Replace the picture on slide 1",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'cover_image', 'query': '', 'again': True}]  | Looking for another cover picture."
+  },
+  {
+   "words": "Remplace l'image de la diapo 2",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'image', 'id': 'b1', 'query': '', 'again': True}]  | Je cherche une autre image pour la diapositive 2."
+  },
+  {
+   "words": "Ajoute une image à la diapositive 4",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'image', 'id': 'b3', 'query': '', 'again': True}]  | Je cherche une image pour la diapositive 4."
+  },
+  {
+   "words": "Add a picture to slide 4",
+   "kind": "deck",
+   "target": true,
+   "said": true,
+   "got": "direct [{'op': 'image', 'id': 'b3', 'query': '', 'again': True}]  | Looking for a picture for slide 4."
+  }
+ ]
+}

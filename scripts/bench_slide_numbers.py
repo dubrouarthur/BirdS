@@ -102,6 +102,20 @@ CASES: list[tuple[str, str, str, str, list[str] | str | None, str]] = [
     ("Déplace la section 3 au début", "doc", "fr", "move", ["b3", "start"], "en 1re position"),
     ("Développe la section 2", "doc", "fr", "model", "b2", ""),
     ("Delete section 3", "doc", "en", "delete", ["b3"], "Section 3 (“Analyse”) removed"),
+    # revue 03/12/2026 (2) : la position dite sans « la » ni « position », la photo de couverture, une image ajoutée
+    ("Déplace la 7 en 2", "deck", "fr", "move", ["b6", "start"], "en 2e position"),
+    ("Déplace la diapo 7 en 2", "deck", "fr", "move", ["b6", "start"], "en 2e position"),
+    ("Déplace la 3 en 5", "deck", "fr", "move", ["b2", "b4"], "en 5e position"),
+    ("Passe la diapo 6 en 3e position", "deck", "fr", "move", ["b5", "b1"], "en 3e position"),
+    ("Move slide 7 to 2", "deck", "en", "move", ["b6", "start"], "2nd position"),
+    ("Mets la diapo 3 en 2 colonnes", "deck", "fr", "layout", ["b2"], "Diapositive 3 « Enjeux »"),
+    ("Remplace l'image de la diapo 1", "deck", "fr", "cover_image", [], "Je cherche une autre photo de couverture"),
+    ("Change la photo de couverture", "deck", "fr", "cover_image", [], "Je cherche une autre photo de couverture"),
+    ("Replace the picture on slide 1", "deck", "en", "cover_image", [], "Looking for another cover picture"),
+    ("Remplace l'image de la diapo 2", "deck", "fr", "image", ["b1"],
+     "Je cherche une autre image pour la diapositive 2."),
+    ("Ajoute une image à la diapositive 4", "deck", "fr", "image", ["b3"], "Je cherche une image pour la diapositive 4."),
+    ("Add a picture to slide 4", "deck", "en", "image", ["b3"], "Looking for a picture for slide 4."),
 ]  # fmt: skip
 
 
@@ -135,7 +149,7 @@ def run_case(case) -> tuple[bool, bool, str]:
         hit = [ops[0].get("id"), ops[0].get("after")] == ids
     elif op == "swap":
         hit = [ops[0].get("id"), ops[0].get("other")] == ids
-    elif op == "uncover":
+    elif op in ("uncover", "cover_image"):
         hit = True
     elif op == "meta":
         hit = ops[0].get("title") == ids
@@ -165,6 +179,29 @@ def describe_cases() -> list[tuple[str, bool, str]]:
     moved["blocks"].insert(0, moved["blocks"].pop(3))
     s, _ = turn.describe_change(base, moved, "fr")
     out.append(("déplacée en tête : « 2e position »", "2e position" in s, s))
+    return out + insert_cases()
+
+
+def insert_cases() -> list[tuple[str, bool, str]]:
+    """A slide the model writes, placed by the harness (``patch.parse_patch``): « à la fin » is the last slide, even
+    after a closing one (« Prochaines étapes »); with no place said, a new slide still goes before the closing one."""
+    from birds.canvas import patch, turn
+
+    rows = [("Ajoute une diapo sur les coûts à la fin", "# Les coûts\n- Achat\n- Entretien", "fr", "end",
+             "Diapositive 8 « Les coûts » ajoutée"),
+            ("Ajoute une diapo sur les coûts à la fin", "@end\n# Les coûts\n- Achat", "fr", "end",
+             "Diapositive 8 « Les coûts » ajoutée"),
+            ("Add a slide about costs at the end", "# Costs\n- Buying", "en", "end", "Slide 8 “Costs” added"),
+            ("Ajoute une diapo sur les coûts", "# Les coûts\n- Achat", "fr", "b5",
+             "Diapositive 7 « Les coûts » ajoutée")]  # fmt: skip
+    out = []
+    for words, text, lang, want, said in rows:
+        base = _deck()
+        ops, _ = patch.parse_patch(text, base, words)
+        new = patch.apply_all(base, ops)[0] if ops else base
+        s, _ = turn.describe_change(base, new, lang)
+        got = ops[0].get("after") if ops else None
+        out.append((f"insertion « {words} » -> {want}", got == want and said in s, f"{got} | {s}"))
     return out
 
 

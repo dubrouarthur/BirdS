@@ -178,6 +178,9 @@ _KIND = (r"(?:pitch[\s-]deck|landing[\s-]page|note\s+de\s+(?:cadrage|synth[èe]s
          r"diaporama|deck|slides|diapos?|document|note|rapport|lettre|courrier|proc[ée]dure|guide|fiche|page|quiz|"
          r"application|appli|app|formulaire|convertisseur|calculatrice|jeu|presentation|report|letter|memo|"
          r"brief|website|page|dashboard|form|game|calculator|converter)")
+# a word before the deliverable's name: « a short report », « a detailed Word report », « une petite note »
+_ADJ = (r"(?:petite?s?|courte?s?|nouvelle?s?|nouveaux?|simple|short|brief|quick|detailed|full|complete|new|summary|"
+        r"word|one[\s-]page)")
 # who the deliverable is for, not what it is about: « … pour des lycéens », « … pour le comité de direction »
 _AUDIENCE = (r"(?:lyc[ée]ens|[ée]l[èe]ves|[ée]tudiants|enfants|[ée]lus?|conseil|comit[ée]|direction|investisseurs|"
              r"clients|nouveaux\s+arrivants|[ée]quipe|coll[èe]gues|managers?|board|students|investors|team)")
@@ -194,20 +197,28 @@ def subject(words: str) -> str:
         s = tail.strip()  # « Rédige un document Word : note de cadrage pour … »: what follows is the request
     elif colon:
         s = head.strip()  # « … une page produit : prix, couleur… »: the details are not the subject
-    s = re.sub(rf"^(?:(?:peux|pourrais)[\s-]tu\s+(?:me\s+|m['’])?|(?:can|could) you\s+|merci de\s+|please\s+)?"
-               rf"{_VERB}\b\s*(?:-?moi\s+)?",
+    s = re.sub(rf"^(?:(?:(?:peux|pourrais)[\s-]tu\s+(?:me\s+|m['’])?|(?:can|could) you\s+|merci de\s+|please\s+)?"
+               rf"{_VERB}\b(?:\s+up\b)?\s*(?:-?moi\s+|me\s+)?|(?:give|send) me\s+|put together\s+|"
+               rf"i (?:need|want|would like|['’]d like)\s+|j['’]ai besoin d['’]\s*|je (?:veux|voudrais)\s+|"
+               rf"il me faut\s+)",
                "", s, flags=re.I)  # fmt: skip
     s = re.sub(r"^(?:un|une|le|la|les|des|l'|mon|ma|mes|notre|nos|a|an|the|my|our)\s+", "", s, flags=re.I)
     s = re.sub(rf"^{_COUNT}[\s-]{_UNIT}\s+", "", s, flags=re.I)  # « a 5-slide deck », « a two-page report »
-    kind = re.match(rf"^(?:petite?s?\s+|short\s+|simple\s+)?{_KIND}\b(?:(?:\s+(?:en|in))?\s+(?:word|docx|pdf|web|html)\b)?",
+    kind = re.match(rf"^(?:{_ADJ}\s+){{0,2}}{_KIND}\b(?:(?:\s+(?:en|in))?\s+(?:word|docx|pdf|web|html)\b)?",
                     s, re.I)  # fmt: skip
     if kind:
         s = s[kind.end():].strip()
         s = re.sub(r"^(?:qui|that|which)\s+\S+\s+", "", s, flags=re.I)  # « une présentation qui compare … »
     of = re.match(r"^(?:de|du|des|d['’]|of)\s*(?=\S)", s, re.I) if kind else None
     s = re.sub(rf"^(?:de|en|of|in|with)\s+{_COUNT}\s+{_UNIT}\b\s*", "", s, flags=re.I)
-    s = re.sub(r"^(?:(?:sur|about|on|concernant|à propos d[eu]|au sujet d[eu]|pour|for|de|du|des|of)\s+|d['’]\s*)",
+    # « a report for the board about cycling »: the audience said first is not the subject either
+    s = re.sub(rf"^(?:pour|for)\s+(?:(?:un|une|des|le|la|les|l'|mon|ma|nos|notre|the|our|a)\s*)?{_AUDIENCE}\s+(?=\S)",
                "", s, flags=re.I)  # fmt: skip
+    # « … sur le vélo », « … about cycling »: what follows is the subject, one word included (« a report on cycling »
+    # is « Cycling », never « Report cycling »: revue 03/12/2026)
+    topic = re.match(r"^(?:sur|about|on|concernant|regarding|à propos d[eu]|au sujet d[eu])\s+", s, re.I) is not None
+    s = re.sub(r"^(?:(?:sur|about|on|concernant|regarding|à propos d[eu]|au sujet d[eu]|pour|for|de|du|des|of)\s+|"
+               r"d['’]\s*)", "", s, flags=re.I)  # fmt: skip
     # « pour présenter notre startup », « pour parler des Lychaons »: the purpose's verb is not the subject
     s = re.sub(r"^(?:[a-zàâçéèêëîïôûù]{3,}(?:er|ir|re|oir))\s+(?:(?:des|du|de)\s+|d['’])?(?=\S)", "", s, flags=re.I)
     s = re.split(rf"(?:^|\s+)(?:avec|with|(?:en|in|de|of) \d+ {_UNIT}\b|pour (?:lundi|demain)\b|"
@@ -216,13 +227,13 @@ def subject(words: str) -> str:
                  rf"en (?:html|css|javascript|js)\b|in (?:html|javascript)\b|qui |that |étape par étape|step by step|"
                  rf"[,;.!?])",
                  s, flags=re.I)[0]  # fmt: skip
-    s = s.strip(" ,;:-")
+    s = s.strip(" ,;:-?!")
     if kind and (not s or not re.search(r"[A-Za-zÀ-ÿ]{3}", s) or len(s.split()) == 1 and s.islower()
-                 and not re.match(r"^(?:sur|about|on)\b", s)):  # fmt: skip
+                 and not topic):  # fmt: skip
         # « une application kanban », « une calculatrice simple »: the deliverable is the subject
         s = (kind.group(0) + (" " + of.group(0).strip() + (" " if of.group(0).strip()[-1] not in "'’" else "")
                               if of and s else " " if s else "") + s).strip()
-        s = re.sub(r"^(?:petite?s?|short)\s+", "", s, flags=re.I)
+        s = re.sub(rf"^(?:{_ADJ}\s+)+", "", s, flags=re.I)
         s = re.sub(r"\s+(?:simple|word|docx|pdf|web)$", "", s, flags=re.I)
     if not re.search(r"[A-Za-zÀ-ÿ]{2}", s):
         return ""

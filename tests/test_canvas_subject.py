@@ -79,7 +79,55 @@ CASES = [
      "Accueil d'un nouvel arrivant dans l'entreprise"),
 ]  # fmt: skip
 
+# English asks (and their French twins) whose subject is one word after « about » / « on » / « sur »: the
+# deliverable's name used to be glued back on (« Report cycling », « Deck cycling »). Revue 03/12/2026:
+# 13/36 before, 36/36 after (docs/measures/canvas-review-pass2-2026-12-03.md).
+EN_CASES = [
+    ("Write a 3-page report on cycling", "Cycling"),
+    ("Can you write a report about cycling?", "Cycling"),
+    ("Could you draft a report about cycling", "Cycling"),
+    ("Write a document on cycling", "Cycling"),
+    ("Write a report in Word about cycling", "Cycling"),
+    ("Make a deck on cycling", "Cycling"),
+    ("Make slides about cycling", "Cycling"),
+    ("A report on cycling", "Cycling"),
+    ("Make a presentation on climate", "Climate"),
+    ("Write me a report on cycling", "Cycling"),
+    ("Make me a 5-slide deck about cycling", "Cycling"),
+    ("Write up a report on cycling", "Cycling"),
+    ("Put together a report on cycling", "Cycling"),
+    ("Give me a report on cycling", "Cycling"),
+    ("I need a report on cycling in Lyon", "Cycling in Lyon"),
+    ("Write a Word report about cycling", "Cycling"),
+    ("Write a brief report about cycling in Lyon", "Cycling in Lyon"),
+    ("Write a detailed report about cycling", "Cycling"),
+    ("Write a new report about cycling", "Cycling"),
+    ("Write a full report on cycling in Lyon", "Cycling in Lyon"),
+    ("Prepare a summary report on cycling in Lyon", "Cycling in Lyon"),
+    ("Write a short report on cycling in Paris", "Cycling in Paris"),
+    ("Write a report for the board about cycling", "Cycling"),
+    ("Write a report about cycling in the city", "Cycling in the city"),
+    ("Write a report on cycling in Lyon", "Cycling in Lyon"),
+    ("Please write a report on cycling in Lyon", "Cycling in Lyon"),
+    ("Create a report about urban cycling", "Urban cycling"),
+    ("Make a presentation about Lyon", "Lyon"),
+    ("Rédige un rapport sur cyclisme", "Cyclisme"),
+    ("Fais une présentation sur le vélo", "Le vélo"),
+    ("Fais-moi une présentation sur le climat", "Le climat"),
+    ("Rédige un document de 3 pages sur le compostage", "Le compostage"),
+    # the deliverable is the subject: unchanged
+    ("Crée une application kanban", "Application kanban"),
+    ("Code une calculatrice simple en HTML et JavaScript", "Calculatrice"),
+    ("Build a calculator", "Calculator"),
+    ("Write a cycling report", "Cycling report"),
+]  # fmt: skip
+
 
 @pytest.mark.parametrize("ask,want", CASES, ids=[c[0][:40] for c in CASES])
 def test_the_title_is_the_requests_subject(ask, want):
+    assert convert.subject(ask) == want
+
+
+@pytest.mark.parametrize("ask,want", EN_CASES, ids=[c[0][:40] for c in EN_CASES])
+def test_a_one_word_subject_is_never_glued_to_the_deliverable(ask, want):
     assert convert.subject(ask) == want

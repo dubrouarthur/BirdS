@@ -198,3 +198,10 @@ test("an added slide is the one shown and flashed, not the first slide renumbere
   assert.equal(changedBlock(prev, prev), null);
   assert.equal(changedBlock(null, added), null);
 });
+
+test("a deck whose cover picture was searched again goes back to slide 1 (revue 03/12/2026)", () => {
+  const prev = { kind: "deck", title: "T", cover: { query: "vélo", media: "w1" }, blocks: [{ id: "a" }] };
+  assert.equal(changedBlock(prev, { ...prev, cover: { query: "vélo", media: "w2" } }), "cover");
+  assert.equal(changedBlock(prev, { ...prev }), null);
+  assert.equal(changedBlock({ ...prev, kind: "doc" }, { ...prev, kind: "doc", cover: { query: "x" } }), null);
+});

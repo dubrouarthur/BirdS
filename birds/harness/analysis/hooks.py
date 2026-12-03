@@ -21,7 +21,7 @@ from birds.harness.analysis.card import build_card, explain, profile_text, resul
 from birds.harness.analysis.charts import chart_from_result
 from birds.harness.analysis.profile import Frame, frame_of, profile_table
 from birds.harness.analysis.query import QueryError, result_numbers, run_query
-from birds.harness.analysis.suggest import slim_result, suggestions
+from birds.harness.analysis.suggest import relevant, slim_result, suggestions
 from birds.harness.analysis.table import TableError, is_tabular, looks_like_table, read_table, read_text_table
 from birds.harness.analysis.verify import check_numbers
 from birds.harness.guard import ToolError
@@ -202,6 +202,8 @@ def prepare(workspace: Path, names: list[str], words: str, lang: str = "fr", *, 
         version = int(previous.get("version") or 1) + 1 if plan and _edits(plan, previous) else 1
         answer = {"label": result["title"], "query": result["query"], "result": slim_result(result), "chart": chart,
                   "next": next_steps(f, result, lang), "version": version} if result else None  # fmt: skip
+        # 2-3 other angles beside the asked one, never the same chart again (audit 03/12/2026, #37)
+        sugg = relevant(sugg, result["query"] if result else None)
         card = build_card(f, prof, sugg, name=name, origin=origin, lang=lang, answer=answer)
         if answer and version > 1:
             card["compact"] = True  # a follow-up that edits the chart: the chart first, the profile folded

@@ -115,6 +115,41 @@ def suggestions(f: Frame, lang: str = "fr", limit: int = 5, source_label: str = 
     return done
 
 
+def _angle(q: dict) -> tuple:
+    """What an analysis looks at: the time axis of a trend, the dimension of a total or a share, the pair of a
+    correlation. Two analyses with the same angle show the same thing (« Évolution mensuelle » after « CA moyen par
+    mois »)."""
+    q = q or {}
+    op = q.get("op")
+    if op == "compare":
+        return ("compare", q.get("time"))
+    if op == "corr":
+        return ("corr", q.get("x"), q.get("y"))
+    if op == "describe":
+        return ("describe", q.get("measure"))
+    if q.get("time"):
+        return ("time", q.get("time"))
+    if q.get("by"):
+        return ("share" if q.get("share") else "by", q.get("by"))
+    return (op, q.get("measure"))
+
+
+def relevant(sugg: list[dict], asked: dict | None = None, limit: int = 3) -> list[dict]:
+    """The one-click analyses kept beside the asked one (audit 03/12/2026, #37): never one that shows again what was
+    just computed (same angle), 2-3 at most (the most useful first, ``suggestions``' order)."""
+    seen = {_angle(asked)} if asked else set()
+    out = []
+    for s in sugg:
+        a = _angle(s.get("query") or {})
+        if a in seen:
+            continue
+        seen.add(a)
+        out.append(s)
+        if len(out) >= limit:
+            break
+    return out
+
+
 def slim_result(res: dict, max_rows: int = 30) -> dict:
     keep = {k: res[k] for k in ("title", "kind", "columns", "unit", "n", "total", "change_pct", "r", "strength",
                                 "scalar", "totals", "folded") if k in res}  # fmt: skip

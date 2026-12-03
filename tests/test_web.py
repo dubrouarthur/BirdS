@@ -820,7 +820,9 @@ def test_static_payload_budget():
     # all four merged (workbook, design edits, drawing v2, e2e; 03/12/2026): measured 3205414
     # UX audit 03/12/2026 (doc actions, reflexion level in Settings, smooth() scrolls, copy check mark, temporary
     # chat hero, touch targets, forced colours, first-screen.css regenerated): measured 3219643
-    assert total < 3223143, f"static payload is {total} bytes"
+    # canvas review pass 2 (03/12/2026: a phone sends the deck in hand, cover flashed, one work disclosure, the deck's
+    # cover across a phone's card, data card columns in two at 360 px): measured 3223690
+    assert total < 3227190, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)
     # + the three recorded free-licence pictures of « montre-moi des photos du Mont-Saint-Michel » (36 kB, UX lot 3)

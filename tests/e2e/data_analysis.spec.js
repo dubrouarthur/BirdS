@@ -130,8 +130,26 @@ async function send(page, text) {
       await ctx.close();
       continue;
     }
+    // audit 03/12/2026 #37: the asked analysis and 2-3 other angles, never the same chart again
     const chips = await card.locator(".dk-chip").count();
-    if (chips < 4) problems.push(`${name}: only ${chips} analysis chips`);
+    if (chips < 3 || chips > 4) problems.push(`${name}: ${chips} analysis chips (the asked one + 2-3 expected)`);
+    const chipLabels = await card.locator(".dk-chip").allInnerTexts();
+    if (chipLabels.some((x) => /Évolution mensuelle/.test(x)))
+      problems.push(`${name}: « Évolution mensuelle » repeats the monthly chart just drawn (${chipLabels.join(" | ")})`);
+    // #38: at 360 px the file's name keeps its line and every column card is whole inside the card
+    const vp0 = page.viewportSize();
+    const layout = await card.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const nameW = el.querySelector(".dk-name").getBoundingClientRect().width;
+      const cut = [...el.querySelectorAll(".dk-col")].filter((c) => {
+        const r = c.getBoundingClientRect();
+        return r.left < box.left - 1 || r.right > box.right + 1;
+      }).length;
+      return { nameW, cut };
+    });
+    if (layout.nameW < 120) problems.push(`${name}: the file name is squeezed to ${layout.nameW}px`);
+    // (a laptop keeps its scrolling strip of columns; a phone shows them all, whole)
+    if (layout.cut && vp0.width <= 560) problems.push(`${name}: ${layout.cut} column card(s) cut at the card's edge`);
     if (!(await card.locator(".dk-stage .c2-card svg").count()))
       problems.push(`${name}: no chart for the asked question`);
     if (!(await card.locator(".dk-body .dk-row").count()))

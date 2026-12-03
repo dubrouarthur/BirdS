@@ -215,6 +215,19 @@ def apply(doc: dict, ops: list[dict]) -> tuple[dict, list[str], list[str]]:
                 done.append("uncover")
             else:
                 failed.append("uncover: no cover picture")
+        elif kind == "cover_image":
+            # « remplace l'image de la diapo 1 », « change la photo de couverture »: a new search for the cover (the
+            # one shown excluded), its picture put back if it had been removed
+            cover = out.get("cover") if isinstance(out.get("cover"), dict) else {}
+            query = str(op.get("query") or cover.get("query") or out.get("title") or "").strip()[:120]
+            if not query:
+                failed.append("cover_image: nothing to search")
+                continue
+            new = {"query": query}
+            if op.get("again") and cover.get("media") and not cover.get("off"):
+                new["exclude"] = [cover["media"], *[x for x in cover.get("exclude", []) if isinstance(x, str)]][:8]
+            out["cover"] = new
+            done.append("cover_image")
         elif kind in ("image", "unimage"):
             i = _index(out, op.get("id"))
             if i < 0:
@@ -439,7 +452,17 @@ _DEICTIC = re.compile(r"\b(?:cette|ce|cet|this|that)\s+(?:diapo(?:sitive)?|slide
 _BARE_NUM = re.compile(r"\b(?:la|le|l['’]|the|apr[èe]s|avant|after|before|et|and)\s+(?:la\s+|le\s+|the\s+)?"
                        r"(\d{1,2})\b(?!\s*(?:%|points?|mots?|lignes?|words?|lines?|bullets?|puces?|fois|times))", re.I)
 _STRICT_MOVE = re.compile(r"\b(?:d[ée]place[rz]?|move|inverse[rz]?|[ée]change[rz]?|permute[rz]?|swap)\b", re.I)
-_POSITION = re.compile(r"\b(?:en|à la|a la|in|to|at)\s+(?:position|place|rang)\s+(?:n°\s*)?(\d{1,2})\b", re.I)
+# the place a move names: « en position 2 », « en 3e position », and, closing the words, « déplace la 7 en 2 »,
+# « move slide 7 to 2 » (revue 03/12/2026: « Déplace la 7 en 2 » got no plan at all)
+_POSITION = re.compile(r"\b(?:en|à la|a la|in|to|at)\s+(?:(?:position|place|rang)\s+(?:n°\s*)?(\d{1,2})\b|"
+                       r"(\d{1,2})(?:e|ème|eme|re|er|nd|rd|th|st)?\s+(?:position|place|rang)\b|"
+                       r"(?:(?:la|the)\s+)?(\d{1,2})(?:e|ème|eme|re|er|nd|rd|th|st)?\s*[.!]?\s*$)", re.I)  # fmt: skip
+
+
+def position_said(text: str) -> int | None:
+    """The position a move names (``_POSITION``), or None."""
+    m = _POSITION.search(text or "")
+    return int(next(g for g in m.groups() if g)) if m else None
 
 
 def move_refs(words: str, doc: dict) -> list[str]:
@@ -451,7 +474,8 @@ def move_refs(words: str, doc: dict) -> list[str]:
         found += [(m.start(), i) for i in ids[:1]]
     if _STRICT_MOVE.search(words or "") or re.search(rf"\b{_UNIT}\b", words or "", re.I):
         for m in _BARE_NUM.finditer(words or ""):
-            if _POSITION.search((words or "")[max(0, m.start() - 12) : m.end()]):
+            if re.search(r"\b(?:en|à la|a la|in|to|at)\s+(?:position|place|rang)\s+(?:n°\s*)?\d{1,2}$",
+                         (words or "")[max(0, m.start() - 12) : m.end()], re.I):  # fmt: skip
                 continue
             idx = index_of_no(doc, int(m.group(1)))
             if idx >= 0 and not any(abs(pos - m.start(1)) < 3 for pos, _ in found):
@@ -555,6 +579,12 @@ def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[d
         # « retire l'image de la diapo 1 », « enlève la photo de couverture »: the cover's picture only
         cover = doc.get("cover") or {}
         return ([{"op": "uncover"}], "unimage") if cover.get("media") and not cover.get("off") else None
+    if not ids and pictures and cover_said(text, doc) and (_REPLACE.search(text) or _ADD_IMAGE.search(text)):
+        # « remplace l'image de la diapo 1 », « change la photo de couverture », « mets une photo de tramway en
+        # couverture »: the cover's picture, searched again (revue 03/12/2026: it went to the model, which cannot
+        # place a picture)
+        q = _image_query(text)
+        return [{"op": "cover_image", "query": q, "again": not q}], "cover_image"
     if not ids and (pictures or _ILLUSTRATE.search(text)):
         # « ajoute des images », « illustre la présentation », « enlève toutes les images »: the whole deliverable.
         # The patch format has no picture operation: left to the model, nothing could be applied (live 02/12/2026,
@@ -588,9 +618,10 @@ def direct_ops(words: str, doc: dict, target: str | None = None) -> tuple[list[d
         return None
     if _SWAP.search(text) and len(ids) == 2:
         return [{"op": "swap", "id": ids[0], "other": ids[1]}], "swap"
-    pos = _POSITION.search(text)
-    if pos and _MOVE.search(text) and ids:
-        after = position_after(doc, ids[0], int(pos.group(1)))
+    pos = position_said(text)
+    if pos is not None and _MOVE.search(text) and ids and not re.search(r"\b(?:avant|apr[èe]s|before|after)\b",
+                                                                         text, re.I):  # fmt: skip
+        after = position_after(doc, ids[0], pos)
         return ([{"op": "move", "id": ids[0], "after": after}], "move") if after else None
     if (_DELETE.search(text) or _DUP.search(text)) and _numbers_said(text) > len(dict.fromkeys(ids)) - implied:
         return None  # « supprime les diapos 2 à 9 » on five: never a partial change said done
@@ -732,11 +763,16 @@ def _is_op_line(line: str) -> re.Match | None:
 
 
 def _default_after(doc: dict, words: str) -> str:
-    """Where a new block goes when nothing says: where the user said (« après la slide 3 », « au début »), else
-    before a closing block (« Merci », « Questions », « Conclusion »), else at the end."""
+    """Where a new block goes when nothing says: where the user said (« après la slide 3 », « au début », « à la
+    fin »), else before a closing block (« Merci », « Questions », « Conclusion »), else at the end. « À la fin »
+    is the last place, after a closing slide too: what a person who says it expects (revue 03/12/2026: « ajoute une
+    diapo … à la fin » landed before « Prochaines étapes » and the answer said « diapositive 7 » of 8)."""
     ids = refs(words, doc)
     if re.search(r"\b(?:au d[ée]but|en premier|at the start|at the beginning)\b", words or "", re.I):
         return "start"
+    if re.search(r"(?:\b[àa] la (?:toute )?fin|\ben (?:toute )?fin\b|\ben dernier\b|\btout au bout\b|\b(?:at|to) the "
+                 r"(?:very )?end\b|\bas the last\b|\blast slide\b)", words or "", re.I) and not _RELATIVE.search(words or ""):
+        return "end"  # fmt: skip
     if not ids and cover_said(words, doc) and re.search(r"\b(?:apr[èe]s|after|suite [àa])\b", words or "", re.I):
         return "start"  # « après la couverture », « après la diapo 1 »: the first slide after the cover
     if ids and re.search(r"\b(?:apr[èe]s|after|suite [àa])\b", words or "", re.I):

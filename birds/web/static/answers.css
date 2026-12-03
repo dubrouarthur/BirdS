@@ -327,6 +327,16 @@ a.cite-bubble-title {
   letter-spacing: 0.02em;
   color: var(--muted);
 }
+/* a plain reasoning inside the turn's one work disclosure (turns.js reasoningSection) */
+.work-h-reasoning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.work-h-reasoning .icon {
+  inline-size: 14px;
+  block-size: 14px;
+}
 .work-body > .timeline {
   padding: 0;
 }

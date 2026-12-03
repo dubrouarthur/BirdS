@@ -1892,9 +1892,21 @@ function workLine(turn, plan, steps, flight) {
       plan && [h("p", { class: "work-h", text: [t("plan.title"), planCount].join(" · ") }), plan.querySelector(".tplan-list")],
       steps && [h("p", { class: "work-h", text: t("steps.title") }), steps.querySelector("ol.timeline")],
       // Mode Réflexion's flight gives its summary and checks; a plain reasoning keeps its own fold
-      flight && (level ? [h("p", { class: "work-h work-h-rf", text: flightHead }), flight.querySelector(".rf-body")] : flight),
+      flight &&
+        (level
+          ? [h("p", { class: "work-h work-h-rf", text: flightHead }), flight.querySelector(".rf-body")]
+          : flight.classList.contains("reasoning") ? reasoningSection(turn) : flight),
     ),
   );
+}
+
+/** A plain reasoning inside the turn's one work disclosure (its steps or its folded line): a heading and the text,
+ *  never a second « Réflexion » fold beside or inside it (audit 03/12/2026 #21). */
+export function reasoningSection(turn) {
+  return [
+    h("p", { class: "work-h work-h-reasoning" }, icon("spark"), h("span", { text: t("reasoning.title") })),
+    h("div", { class: "reasoning-body", text: turn.reasoning }),
+  ];
 }
 
 /** The full reasoning differs from the summary shown above it (spaces, bullets and case aside). */
@@ -1944,10 +1956,17 @@ function fillAssistant(el, turn, isLast) {
         ));
   // a finished answer opens on one folded line at most: the plan, the steps and the flight together (R25)
   const work = workLine(turn, planEl, stepsEl, flightEl);
+  // while it runs (or when a part needs the reader), the steps and a plain reasoning share ONE disclosure: the
+  // reasoning goes under the steps' timeline, never a second fold beside it (audit 03/12/2026 #21)
+  let lone = flightEl;
+  if (!work && stepsEl && flightEl && flightEl.classList?.contains("reasoning")) {
+    stepsEl.append(...reasoningSection(turn));
+    lone = null;
+  }
   const children = [
     byline(entry, turn, mode),
     renderAgents(turn, handlers),
-    ...(work ? [work] : [planEl, stepsEl, flightEl]),
+    ...(work ? [work] : [planEl, stepsEl, lone]),
     hasText && entry.md,
     turn.answer?.fallback && h("p", { class: "answer-note", "data-notice": "fallback", text: turn.answer.fallback }),
     // the model failed after the harness found data: the data stays, under one honest line (TURN-02)

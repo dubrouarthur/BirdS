@@ -347,7 +347,7 @@ def same_doc(a: dict | None, b: dict | None) -> bool:
     if any((a.get(k) or "") != (b.get(k) or "") for k in keys):
         return False
     ca, cb = a.get("cover") or {}, b.get("cover") or {}
-    if (ca.get("query"), bool(ca.get("off"))) != (cb.get("query"), bool(cb.get("off"))):
+    if (ca.get("query"), bool(ca.get("off")), ca.get("media")) != (cb.get("query"), bool(cb.get("off")), cb.get("media")):
         return False
     if (a.get("tokens") or {}) != (b.get("tokens") or {}):  # a restyle (colours, fonts) changes no word
         return False
@@ -1073,13 +1073,48 @@ def direct_plan(kind: str, aid: str, doc: dict, ver: int, ops: list[dict], what:
                 ("Je cherche des images libres de droits pour les diapositives qui s'y prêtent." if deck else
                  "Je cherche des images libres de droits pour les sections qui s'y prêtent."))  # fmt: skip
         label = "Pictures added" if en else "Images ajoutées"
-    elif what in ("image", "unimage", "unimage_all"):
-        label = {"image": ("Image remplacée", "Picture replaced"), "unimage": ("Image retirée", "Picture removed"),
+    elif what in ("image", "cover_image"):
+        said, label = image_said(ops, doc, lang)
+    elif what in ("unimage", "unimage_all"):
+        label = {"unimage": ("Image retirée", "Picture removed"),
                  "unimage_all": ("Images retirées", "Pictures removed")}[what][1 if en else 0]  # fmt: skip
     else:
         sentence, label = describe_change(doc, patch.apply_all(doc, ops)[0], lang)
         said = sentence or said
     return Plan("direct", kind, aid, doc, ver, None, ops, said, label=label)
+
+
+def image_said(ops: list[dict], doc: dict, lang: str) -> tuple[str, str]:
+    """(the answer, the version's label) of a picture searched for a slide, a section or the cover: « Je cherche une
+    autre image pour la diapositive 2. » when it had one, « Je cherche une image pour la diapositive 4. » when it had
+    none (revue 03/12/2026: « Je cherche une autre image » on a slide without any), « Je cherche une autre photo de
+    couverture. » for the cover; numbered as shown (``patch.shown_no``)."""
+    en = _lang2(lang) == "en"
+    if ops and ops[0].get("op") == "cover_image":
+        cover = doc.get("cover") or {}
+        had = bool(cover.get("media")) and not cover.get("off")
+        if en:
+            return ("Looking for another cover picture." if had else "Looking for a cover picture."), \
+                ("Cover picture replaced" if had else "Cover picture added")  # fmt: skip
+        return ("Je cherche une autre photo de couverture." if had else "Je cherche une photo de couverture."), \
+            ("Photo de couverture remplacée" if had else "Photo de couverture ajoutée")  # fmt: skip
+    blocks = doc.get("blocks") or []
+    ids = [b.get("id") for b in blocks]
+    idx = [ids.index(o["id"]) for o in ops if o.get("id") in ids]
+    had = bool(idx) and all(any(p.get("t") == "image" and (p.get("media") or p.get("query"))
+                                for p in blocks[i].get("parts") or []) for i in idx)  # fmt: skip
+    deck = doc.get("kind") == "deck"
+    nums = sorted(patch.shown_no(doc, i) for i in idx)
+    one = len(nums) == 1
+    if en:
+        unit = ("slide" if one else "slides") if deck else ("section" if one else "sections")
+        where = f" for {unit} {_span(nums, lang)}" if nums else ""
+        what = ("another picture" if had else "a picture") if one else ("other pictures" if had else "pictures")
+        return f"Looking for {what}{where}.", ("Picture replaced" if had else "Picture added")
+    unit = ("la diapositive" if one else "les diapositives") if deck else ("la section" if one else "les sections")
+    where = f" pour {unit} {_span(nums, lang)}" if nums else ""
+    what = ("une autre image" if had else "une image") if one else ("d'autres images" if had else "des images")
+    return f"Je cherche {what}{where}.", ("Image remplacée" if had else "Image ajoutée")
 
 
 def offer_of(canvas: dict, words: str, lang: str) -> str:

@@ -524,7 +524,10 @@ def scripted(p: turn.Plan, words: str, lang: str) -> str:
                   words, re.I) or re.search(r"\b(?:ajoute|add)\w*\s+(?:une|la|a|the)\s+(?:section|partie)\s+"
                                             r"(?P<s>[^.?!\n]{2,40}?)\s+(?:au|to the)\s+document", words, re.I)  # fmt: skip
     if m:
-        title = m.group("s").strip()
+        # « … sur les coûts à la fin »: where it goes is not its title (the harness places it, patch._default_after)
+        title = re.sub(r"\s+(?:(?:tout\s+)?[àa] la (?:toute\s+)?fin|en (?:toute\s+)?fin|au d[ée]but|en (?:dernier|premier)|"
+                       r"(?:at|to) the (?:very\s+)?(?:end|start|beginning)|(?:apr[èe]s|avant|after|before)\b.*)$", "",
+                       m.group("s").strip(), flags=re.I).strip() or m.group("s").strip()  # fmt: skip
         title = title[:1].upper() + title[1:]
         after = re.search(r"\b(?:apr[èe]s|after)\b", words, re.I)
         head = "" if after else "@add\n"

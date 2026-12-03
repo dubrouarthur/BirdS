@@ -3419,9 +3419,29 @@ ol.cv-list > li::before {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-@media (max-width: 420px) {
-  .cv-dthumb {
-    inline-size: 88px;
+.cv-card .cv-dthumb {
+  cursor: pointer;
+}
+/* a phone: the cover spans the card, a real preview of the deck (a 88 px stamp alone on its row said nothing:
+   audit 03/12/2026 #32), its title readable */
+@media (max-width: 480px) {
+  .cv-card.has-thumb .cv-dthumb {
+    inline-size: 100%;
+    border-radius: 10px;
+  }
+  .cv-card.has-thumb .cv-dthumb-bar {
+    inset-inline-start: 14px;
+    inset-block-end: 46px;
+    inline-size: 22px;
+    block-size: 3px;
+  }
+  .cv-card.has-thumb .cv-dthumb-title {
+    inset-inline: 14px;
+    inset-block-end: 12px;
+    font-size: 15px;
+  }
+  .cv-card.has-thumb .cv-dthumb .cv-disc-1 {
+    inline-size: 46%;
   }
 }
 

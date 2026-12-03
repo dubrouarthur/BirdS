@@ -42,3 +42,25 @@ test("the text is capped and a code page sends none", () => {
   const code = payload(conv("code", { kind: "code", title: "Site", files: [{ name: "index.html", text: "<p>x</p>" }] }));
   assert.equal(code.canvas.text, undefined);
 });
+
+test("a phone, sheet closed: the deliverable in hand goes whole, so a named edit applies (revue 03/12/2026)", () => {
+  const w = globalThis;
+  const had = w.matchMedia;
+  w.matchMedia = (q) => ({ matches: /max-width: 1000px/.test(q), addEventListener() {} });
+  try {
+    const out = payload(conv("deck", DECK)).canvas;
+    assert.equal(out.open, false);
+    assert.equal(out.doc.title, "Vélos cargo");
+    assert.equal(out.text, undefined);
+    // a deliverable that is not the one in hand, or a huge one: still a reference
+    const other = conv("deck", DECK);
+    other.canvas.active = null;
+    assert.equal(payload(other).canvas, undefined);
+    const big = { ...DECK, blocks: [{ id: "b1", title: "x", parts: [{ t: "text", text: "y".repeat(320000) }] }] };
+    const ref = payload(conv("deck", big)).canvas;
+    assert.equal(ref.doc, undefined);
+    assert.equal(ref.text.length, 16000);
+  } finally {
+    w.matchMedia = had;
+  }
+});

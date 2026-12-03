@@ -426,6 +426,27 @@ def test_prepare_and_finish(tmp_path):
     assert "150 000" not in bad.answer and "124" in bad.answer and bad.report["data_check"]["replaced"]
 
 
+@pytest.mark.parametrize("words,gone", [
+    ("quel est le CA moyen par mois ?", "Évolution mensuelle"),  # the monthly trend again: dropped
+    ("top 3 des clients", None),
+    ("quel est le CA total ?", None),
+])  # fmt: skip
+def test_the_one_click_analyses_are_two_or_three_new_angles(tmp_path, words, gone):
+    """Audit 03/12/2026 #37: beside the asked analysis, 2-3 chips, never the same chart again (« Évolution
+    mensuelle » under « CA moyen par mois »), each a different angle."""
+    from birds.harness.analysis.suggest import _angle
+
+    (tmp_path / "ventes.csv").write_bytes((DATA / "ventes.csv").read_bytes())
+    prep = prepare(tmp_path, ["ventes.csv"], words, "fr")
+    sugg = prep.card["suggestions"]
+    labels = [s["label"] for s in sugg]
+    assert 2 <= len(sugg) <= 3, labels
+    angles = [_angle(s["query"]) for s in sugg]
+    assert len(set(angles)) == len(angles) and _angle(prep.card["answer"]["query"]) not in angles
+    if gone:
+        assert gone not in labels
+
+
 def test_prepare_pasted_table_and_nothing(tmp_path):
     words = "Quel est le total par équipe ?\nÉquipe;Heures\nA;12,5\nB;30\nC;7,25\nA;4"
     prep = prepare(tmp_path, [], words, "fr")

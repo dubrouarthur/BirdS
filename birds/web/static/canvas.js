@@ -50,6 +50,7 @@ Object.assign(STRINGS.fr, CANVAS_STRINGS.fr);
 Object.assign(STRINGS.en, CANVAS_STRINGS.en);
 
 const REF_TEXT_CHARS = 16000; // the text sent with a reference, panel closed (canvas_web.REF_TEXT_CHARS)
+const HELD_DOC_CHARS = 300000; // the deliverable a phone sends whole, sheet closed (canvas_web.MAX_DOC_CHARS: 400 000)
 const THEMES = ["corporate", "modern", "warm"]; // documents
 const DECK_THEMES = ["corporate", "forest", "warm", "night"]; // decks: the four of deck_pptx.py
 const PALETTES = {
@@ -115,7 +116,7 @@ export function setup(h_) {
 
 // On phones and tablets the panel is a full-screen sheet over the chat: a modal. What is behind it is inert (no
 // focus, no screen-reader reach), focus moves into it, and Escape closes it wherever focus is.
-const narrowMq = () => window.matchMedia?.("(max-width: 1000px)");
+const narrowMq = () => globalThis.matchMedia?.("(max-width: 1000px)");
 const isModal = () => !!narrowMq()?.matches;
 let modalOn = false;
 
@@ -366,16 +367,18 @@ export function restoreVersion(a, n) {
   return old;
 }
 
-/** The first block a new version added or changed (deck, document), or null. */
+/** The first block a new version added or changed (deck, document), « cover » when only a deck's cover changed
+ *  (its picture searched again: the panel goes back to slide 1), or null. */
 export function changedBlock(prev, doc) {
   if (!Array.isArray(prev?.blocks) || !Array.isArray(doc?.blocks)) return null;
   const before = new Map(prev.blocks.map((b) => [b.id, JSON.stringify(b)]));
   // an added block first (« ajoute une diapo » also renumbers the ones after it), then the first edited one
   const added = doc.blocks.find((b) => !before.has(b.id));
   if (added) return added.id || null;
-  return (
-    doc.blocks.find((b) => before.get(b.id) !== JSON.stringify(b))?.id || null
-  );
+  const edited = doc.blocks.find((b) => before.get(b.id) !== JSON.stringify(b))?.id;
+  if (edited) return edited;
+  const cover = (d) => JSON.stringify([d.title, d.subtitle, d.cover || null]);
+  return doc.kind === "deck" && cover(prev) !== cover(doc) ? "cover" : null;
 }
 
 /** Bring the changed block into view and flash it for 1.5 s (.is-changed: no animation with reduced motion). */
@@ -385,9 +388,10 @@ function showChanged(a) {
   a.changed = null;
   requestAnimationFrame(() => {
     const key = CSS.escape(id);
-    const el = panel.querySelector(
-      `.cv-slide-wrap[data-block="${key}"], .cv-sec-head[data-bid="${key}"]`,
-    );
+    const el =
+      id === "cover"
+        ? panel.querySelector(".cv-cover")?.closest(".cv-slide-wrap")
+        : panel.querySelector(`.cv-slide-wrap[data-block="${key}"], .cv-sec-head[data-bid="${key}"]`);
     if (!el) return;
     const still = window.matchMedia?.(
       "(prefers-reduced-motion: reduce)",
@@ -536,7 +540,12 @@ export function payload(c) {
   );
   const fresh = !!a.fresh || waiting;
   a.fresh = false;
-  if (!shown && !fresh) {
+  // a phone or a tablet: the full-screen sheet is closed to read the chat and type, the deliverable stays the one in
+  // hand. « Remplace l'image de la diapo 1 » after an answer with no card applies to it and shows the new version,
+  // never « J'ai rouvert la présentation… redemandez » (revue 03/12/2026). Capped: a huge one goes as a reference.
+  const held =
+    !shown && !fresh && isModal() && s.active === a.aid && JSON.stringify(v.doc).length <= HELD_DOC_CHARS;
+  if (!shown && !fresh && !held) {
     const ref = { aid: a.aid, version: v.n, kind: a.kind, open: false };
     // its text (never the whole document, never an edit): « qu'as-tu mis sur la diapo 4 ? » is answered from it
     if (a.kind === "deck" || a.kind === "doc") ref.text = docText(v.doc).slice(0, REF_TEXT_CHARS);
@@ -605,6 +614,14 @@ export function canvasCard(turn) {
   const kind = doc.kind || a.kind;
   if (kind === "doc") return docCard(turn, a, v, doc, writing);
   const thumb = kind === "deck" ? deckThumb(doc, a.aid) : null;
+  const openIt = () => {
+    if (v) a.cur = a.versions.indexOf(v);
+    store().active = a.aid;
+    open(a.aid, { focus: true });
+  };
+  // the cover is a picture of the deck: a tap on it opens it, as « Ouvrir » does (that button stays the one control
+  // for a keyboard and a screen reader; on a phone the picture spans the card: audit 03/12/2026 #32)
+  thumb?.addEventListener("click", openIt);
   return h(
     "div",
     { class: `cv-card cv-card-${kind}${thumb ? " has-thumb" : ""}` },
@@ -649,11 +666,7 @@ export function canvasCard(turn) {
         "btn-outline btn-small cv-card-open",
         "expand",
         shownHere(a, v) ? t("cv.card.shown") : t("cv.open"),
-        () => {
-          if (v) a.cur = a.versions.indexOf(v);
-          store().active = a.aid;
-          open(a.aid, { focus: true });
-        },
+        openIt,
         { "data-act": `cv-open-${a.aid}` },
       ),
       // the native format, one click away (the same file as the canvas' download menu)
