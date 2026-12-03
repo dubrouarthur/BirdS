@@ -360,7 +360,7 @@ CLOSE_NOTES = tuple(v for d in CLOSE.values() for v in d.values())
 
 # ---------------------------------------------------------------- self-check: calculations and asked points
 
-_NUM = r"(?:\d{1,3}(?:[   ]\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)"
+_NUM = r"(?:\d{1,3}(?:[ \u00a0\u202f\u2009]\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)"
 _UNIT = r"(?:\s?(?:%|€|\$|£|k€|M€|EUR|USD|euros?|h|min|km|kg|m²|m2|ans?|mois|jours?|days?|months?|years?))?"
 _OP = r"\s*(?:[+×*/÷]|(?<=\s)[x−–-](?=\s))\s*"
 _EQ = re.compile(
@@ -370,12 +370,14 @@ _PCT_OF = re.compile(rf"(?<![\w.,])(?P<p>{_NUM})\s?%\s+(?:de|du|des|of)\s+(?P<b>
 _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv}
 
 
-def _num(s: str) -> float | None:
+def _num(s: str, lang: str = "fr") -> float | None:
     from birds.harness import intents
 
-    s = s.strip().replace(" ", " ").replace(" ", " ")
+    s = re.sub(r"[\u00a0\u202f\u2009]", " ", s.strip())  # no-break and thin spaces group thousands
     if re.fullmatch(r"\d+\.\d{1,2}", s):  # « 14.90 »: a decimal point, never thousands, in a calculation
         return float(s)
+    if re.fullmatch(r"0,\d+", s) or (lang != "en" and re.fullmatch(r"\d+,\d+", s)):
+        return float(s.replace(",", "."))  # « 0,225 », « 423,136 »: a French decimal comma, never thousands
     return intents.parse_amount(s)
 
 
@@ -405,7 +407,7 @@ def fmt(value: float, lang: str = "fr", decimals: int | None = None) -> str:
 _TOKEN = re.compile(rf"(?P<num>{_NUM})(?P<unit>{_UNIT})|(?P<op>[+×*/÷x\-])|(?P<par>[()])|\s+")
 
 
-def _python(expr: str) -> str | None:
+def _python(expr: str, lang: str = "fr") -> str | None:
     """« 14,90 € × 24 » -> "14.9 * 24.0"; a percentage operand of × or ÷ is divided by 100; None when the expression
     holds something else (a percentage added to an amount is a raise, never judged)."""
     out, pos, toks = [], 0, []
@@ -425,7 +427,7 @@ def _python(expr: str) -> str | None:
         if kind != "num":
             out.append(val)
             continue
-        v = _num(val)
+        v = _num(val, lang)
         if v is None:
             return None
         if pct:
@@ -462,8 +464,8 @@ def calc_errors(text: str, lang: str = "fr") -> tuple[int, list[dict]]:
             continue  # « 3 ** 2 + 1 = 10 »: the expression starts with an operation it cannot read
         if re.match(rf"{_OP}\(?\d", plain[m.end() :]):
             continue  # « 1 200 + 15 × 60 = 1 200 + 900 = 2 100 »: an intermediate step, not a result
-        py = _python(expr)
-        shown = _num(res.lstrip("-"))
+        py = _python(expr, lang)
+        shown = _num(res.lstrip("-"), lang)
         if py is None or shown is None:
             continue
         try:
@@ -486,7 +488,7 @@ def calc_errors(text: str, lang: str = "fr") -> tuple[int, list[dict]]:
             wrong.append({"expr": " ".join(expr.split()), "shown": res,
                           "right": fmt(right, lang, _decimals(res) if _decimals(res) or exact else 2)})  # fmt: skip
     for m in _PCT_OF.finditer(plain):
-        p, b, shown = _num(m.group("p")), _num(m.group("b")), _num(m.group("res"))
+        p, b, shown = _num(m.group("p"), lang), _num(m.group("b"), lang), _num(m.group("res"), lang)
         if None in (p, b, shown):
             continue
         right, checked = p * b / 100, checked + 1

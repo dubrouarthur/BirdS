@@ -111,10 +111,18 @@ def test_hint_level_is_only_a_fallback_cue():
      # code and ranges are not arithmetic to judge; Markdown bold around a result still is
      ("In Python, 3 ** 2 + 1 = 10", 0), ("`2 + 2 = 5`", 0), ("```\nassert 2 + 2 = 5\n```", 0),
      ("9 h - 17 h = 8 h", 0), ("17 h - 9 h = 6 h", 1), ("Total : **14,90 € × 24 = 375,60 €**", 1),
-     ("**Total** : 14,90 € × 24 = **357,60 €**", 0)],
+     ("**Total** : 14,90 € × 24 = **357,60 €**", 0),
+     # no-break and narrow no-break spaces group thousands; a French decimal comma is never a thousands comma
+     ("2\u202f000 € × 30 = 60\u202f000 €", 0), ("12\u00a0000 € - 500 € = 11\u00a0500 €", 0),
+     ("2\u202f000 € × 30 = 6\u202f000 €", 1), ("0,24 + 0,225 + 0,14 = 0,605", 0), ("15/120 = 0,125", 0),
+     ("423,136 + 189,6 = 612,736", 0), ("0,24 + 0,225 = 0,9", 1)],
 )  # fmt: skip
 def test_calculations_are_recomputed(text, wrong):
     assert len(R.calc_errors(text)[1]) == wrong
+
+
+def test_english_thousands_comma_still_reads_as_thousands():
+    assert R.calc_errors("1,200 + 300 = 1,500", "en")[1] == []
 
 
 def test_wrong_calc_names_the_right_figure():
