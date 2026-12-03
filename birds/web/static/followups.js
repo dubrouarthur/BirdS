@@ -4,6 +4,7 @@
 // could have typed; the harness reads it like any other.
 import { h, state, t } from "./core.js";
 import { mods } from "./lazy.js"; // the canvas is loaded on first need: before it, there is no deck to suggest for
+import { siteMore } from "./followups-data.js";
 
 const lang = () => (state.prefs.lang === "en" ? "en" : "fr");
 const L = (fr, en) => (lang() === "en" ? en : fr);
@@ -187,6 +188,8 @@ export function suggestions(answer) {
       L("Ajoute des images libres de droits à la page.", "Add free-licence pictures to the page."),
       "canvas",
     );
+    // once those are spent, a section the page lacks or another colour: always two next steps (audit 4)
+    for (const c of siteMore(code, lang())) if (out.length < 2) add(c.label, c.prompt, "canvas");
   } else if (code && code.lang === "python") {
     add(
       L("Gérer les erreurs", "Handle errors"),

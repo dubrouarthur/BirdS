@@ -7,9 +7,8 @@ import socket
 import time
 
 import httpx
-from fastapi.testclient import TestClient
-
 import test_quota_api as T
+from fastapi.testclient import TestClient
 
 
 def test_a_slow_endpoint_resolution_never_freezes_health(monkeypatch):

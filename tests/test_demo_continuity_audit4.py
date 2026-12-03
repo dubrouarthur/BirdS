@@ -106,7 +106,7 @@ def test_the_mail_starter_answers_its_own_request_and_each_chip_makes_a_new_vers
     assert first["to"] == ""  # no recipient made up: the card asks for one
     bodies = [a["draft_email"]["body"] for a, _ in turns]
     assert len(turns) >= 3 and len(set(bodies)) == len(bodies), bodies  # never the same draft again
-    for i, (answer, chips) in enumerate(turns[1:], start=2):
+    for i, (answer, _chips) in enumerate(turns[1:], start=2):
         assert f"Version {i}" in answer["content"]
     for _, chips in turns:
         assert 2 <= len(chips) <= 3
@@ -226,3 +226,40 @@ def test_the_site_placeholder_of_the_composer_opens_a_page(words, lang):
 @pytest.mark.parametrize("words", ["Trouve un site pour réserver un hôtel", "Quel est le meilleur site pour apprendre ?"])
 def test_asking_for_a_website_is_not_making_one(words):
     assert turn.plan(words, None, "fr") is None
+
+
+def _site_more_prompts(lang):
+    """The prompts of followups-data.js siteMore, read from the file itself (the chips the page really offers)."""
+    import re
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "birds/web/static/followups-data.js").read_text(encoding="utf-8")
+    pairs = re.findall(r'\["((?:Ajoute|Passe) [^"]+\.)",\s*"([^"]+\.)"', js)
+    return [fr if lang == "fr" else en for fr, en in pairs]
+
+
+@pytest.mark.parametrize("lang", ["fr", "en"])
+def test_a_mini_site_keeps_getting_next_steps_and_each_one_is_a_new_version(lang):
+    """Audit 4: the Loire mini-site's chips ran out after two edits. Each extra chip (a section it lacks, a colour)
+    makes a new version in the demo, and the page's hints then say it is there, so it is not offered again."""
+    from birds.canvas import code as codefiles
+
+    ask = {"fr": "Crée un mini-site sur les châteaux de la Loire", "en": "Create a mini-site about Loire castles"}[lang]
+    p, final, _ = _demo_turn(ask, None, lang)
+    hints = codefiles.hints(codefiles.files_of(final["doc"]))
+    assert hints["accent"] and isinstance(hints["sections"], list)
+    prompts = _site_more_prompts(lang)
+    assert len(prompts) == 5  # three sections, then blue (offered once green) and green
+    green = next(x for x in prompts if " vert." in x or " green." in x)
+    version, doc = 1, final["doc"]
+    for name, prompt in zip(("timeline", "team", "faq", "green"), [*prompts[:3], green], strict=True):
+        if name in hints["sections"]:
+            continue  # the page has it already: siteMore never offers it
+        _, final, got = _demo_turn(prompt, {"aid": p.aid, "version": version, "doc": doc, "open": True}, lang)
+        assert final is not None, f"{prompt}: no new version ({got.get('said')!r})"
+        version, doc = version + 1, final["doc"]
+        after = codefiles.hints(codefiles.files_of(doc))
+        assert after != hints, prompt
+        hints = after
+    assert {"timeline", "team", "faq"} <= set(hints["sections"])
+    assert hints["accent"] == "#2e7d32"  # the palette edit's tokens.css: siteMore then offers blue

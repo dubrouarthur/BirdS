@@ -510,4 +510,11 @@ def hints(files: list[dict]) -> dict:
         # pictures shown (an <img>, a picture file of the page): no « Ajouter des images » chip then
         "images": bool(re.search(r"<img\b|\bimages/[\w-]+\.(?:jpg|png)", "\n".join(f["text"] for f in web))),
         "files": len(files),
+        # the sections the page already has (their id, or the kit component a « section » chip added: data-section),
+        # and its accent colour: the chips then offer a section it lacks or another colour, never one twice (audit 4)
+        "sections": sorted({m.lower() for f in web for m in
+                            re.findall(r"<section\b[^>]*\b(?:id|data-section)=\"([\w-]{1,30})\"", f["text"])}),
+        # the accent of the last stylesheet that sets one (a palette change adds tokens.css after the kit's own)
+        "accent": next((m.group(1).lower() for f in reversed(files) if f["lang"] in ("css", "html")
+                        and (m := re.search(r"--accent:\s*(#[0-9a-fA-F]{3,8})", f["text"]))), ""),
     }
