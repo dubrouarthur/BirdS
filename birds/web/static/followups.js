@@ -84,7 +84,7 @@ export function cardItems(answer) {
       if (!a || typeof a.label !== "string" || typeof a.prompt !== "string") continue;
       const label = a.label.replace(/\s+/g, " ").trim();
       if (!label || label.length >= LABEL_MAX || out.some((x) => fold(x.prompt) === fold(a.prompt))) continue;
-      out.push({ label, prompt: a.prompt, kind: a.kind === "fill" ? "fill" : "card" });
+      out.push({ label, prompt: a.prompt, kind: a.kind === "fill" ? "fill" : "card", ...(a.repeat ? { repeat: true } : {}) });
     }
   return out;
 }
@@ -451,8 +451,8 @@ export function chipItems(answer, played = "", earlier = []) {
     .map((x) => ({ ...x, kind: x.kind === "fill" ? "fill" : "next" }));
   // the card's own asks come first (2 when Bird wrote next steps too, so its voice keeps a place), then Bird's
   const items = cardItems(answer)
-    .filter((x) => !done || fold(x.prompt) !== done)
-    .filter((x) => !doneBefore(x, before))
+    .filter((x) => x.repeat || !done || fold(x.prompt) !== done)
+    .filter((x) => x.repeat || !doneBefore(x, before))
     .slice(0, own.length ? 2 : 3);
   for (const x of own) {
     if (items.length >= 3) break;

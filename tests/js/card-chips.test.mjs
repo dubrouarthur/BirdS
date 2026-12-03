@@ -145,3 +145,10 @@ test("a chip already done earlier in the conversation is not offered again (phot
   const cardShown = earlierAsks([{ ask: "C'est quoi Maine Coon ?", answer: { widgets: [card] } }]);
   assert.ok(doneBefore({ label: "Fiche : Maine Coon", prompt: "C'est quoi Maine Coon ?" }, cardShown));
 });
+
+test("a drawing's « Une autre version » is offered again under its own result; its other asks are not", () => {
+  const w = { type: "draw", nodes: ["svg", {}], asks: ["Une autre version", "Passe en style crayon", "Fais-le dormir"] };
+  const got = labels(chipItems({ widgets: [w] }, "Une autre version", ["dessine un chat", "Passe en style crayon"]));
+  assert.ok(got.includes("Une autre version"), got.join(" | "));
+  assert.ok(!got.includes("Passe en style crayon"), got.join(" | "));
+});

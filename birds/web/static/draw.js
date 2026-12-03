@@ -55,12 +55,19 @@ export function dt(key, vars) {
 
 // ------------------------------------------------------------------ the whitelist (birds/harness/draw.py TAGS, ATTRS)
 
-export const TAGS = new Set(["svg", "g", "path", "circle", "ellipse", "rect", "line", "polygon", "text", "title", "desc"]);
+export const TAGS = new Set(["svg", "g", "path", "circle", "ellipse", "rect", "line", "polygon", "text", "title", "desc",
+  // the styles' paper and pencil: static filters of fixed values (no href, no image), applied from the stylesheet
+  "defs", "filter", "feTurbulence", "feDisplacementMap", "feColorMatrix", "feComposite", "feGaussianBlur"]);
 export const ATTRS = new Set([
   "class", "d", "cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "x1", "y1", "x2", "y2", "points",
   "transform", "stroke-width", "font-size", "text-anchor", "viewBox", "role", "focusable", "xmlns",
+  "id", "type", "baseFrequency", "numOctaves", "seed", "in", "in2", "result", "scale", "xChannelSelector",
+  "yChannelSelector", "values", "operator", "stdDeviation",
 ]);
 const BAD_VALUE = /url\s*\(|javascript:|[<>"]/i;
+const FX_ID = /^dr-fx-[a-z]+$/;
+// the only reference a drawing's stylesheet may hold: one of its own filters (« url(#dr-fx-crayon) »), inside the file
+const LOCAL_FX = /url\(#dr-fx-[a-z]+\)/g;
 
 /** Every node a [tag, {attrs}, ...children] of the whitelist (strings are text); false on anything else. */
 export function checkNodes(node, depth = 0) {
@@ -68,8 +75,10 @@ export function checkNodes(node, depth = 0) {
   if (depth > 12 || !Array.isArray(node) || node.length < 2 || !TAGS.has(node[0])) return false;
   const attrs = node[1];
   if (!attrs || typeof attrs !== "object" || Array.isArray(attrs)) return false;
-  for (const [k, v] of Object.entries(attrs))
+  for (const [k, v] of Object.entries(attrs)) {
     if (!ATTRS.has(k) || typeof v !== "string" || BAD_VALUE.test(v) || (k === "xmlns" && v !== NS)) return false;
+    if (k === "id" && !FX_ID.test(v)) return false;
+  }
   return node.slice(2).every((c) => checkNodes(c, depth + 1));
 }
 
@@ -110,7 +119,7 @@ export function standaloneSvg(w) {
   // CSS of the server's own rules (draw.py standalone_css): never markup, and never a reference out of the file (a
   // card kept in a conversation is the app's data, not re-checked by the server: no url(), @import or escapes)
   let css = String(w.css || "").replace(/[<&]/g, "");
-  if (/url\s*\(|@import|\\|expression\s*\(|image-set|src\s*\(/i.test(css)) css = "";
+  if (/url\s*\(|@import|\\|expression\s*\(|image-set|src\s*\(/i.test(css.replace(LOCAL_FX, ""))) css = "";
   const one = (n) => {
     if (typeof n === "string") return esc(n);
     let a = Object.entries(n[1]).filter(([k]) => k !== "xmlns").map(([k, v]) => ` ${k}="${esc(v)}"`).join("");

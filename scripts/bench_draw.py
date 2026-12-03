@@ -58,6 +58,10 @@ DRAW_YES = [
     ("draw a heart and a star", {"heart", "star"}),
     ("draw a snowy mountain landscape", {"mountain"}),
     ('sketch a logo with a bird and the word "Nest"', {"bird_perched", "text"}),
+    # drawing v2 (03/12/2026): the style named instead of the verb
+    ("un chat qui dort sur un canapé, style crayon", {"cat", "sofa"}),
+    ("un renard dans la forêt en automne, à l'aquarelle", {"fox", "tree"}),
+    ("a fox in the forest in watercolour", {"fox"}),
 ]
 # (reply, the drawing shown before it, what the new version must show)
 DRAW_EDIT = [
@@ -75,6 +79,9 @@ DRAW_EDIT = [
     ("move the sun to the left", "draw a house with a tree and a sun", {"left": "sun"}),
 ]
 DRAW_NO = [
+    "quelle aquarelle acheter pour débuter ?",
+    "j'ai acheté des crayons de couleur pour ma fille",
+    "which watercolour paper is best?",
     "dessine un graphique des ventes : janvier 120, février 135",
     "dessine la courbe de x²",
     "dessine sin(x) entre 0 et 2π",
@@ -235,6 +242,169 @@ EDIT_NO = [
 ]
 
 
+# The variety set (drawing v2, 03/12/2026): (id, ask, what the drawing must show). Each group is any-of; a token is a
+# kind (« cat »), an accessory (« acc:helmet »), a pose (« pose:sleep ») or a scene field (« weather=rain »). The first
+# group is the subject (a wrong subject is a drawing whose main shape is not in it). « plan » is a floor plan: the canvas
+# diagram, never a drawing (vetoed by draw_intents).
+DRAW_VARIETY = [
+    ("cat", "dessine un chat", [{"cat"}], ""),
+    ("cat_sofa", "un chat qui dort sur un canapé", [{"cat"}, {"sofa"}, {"pose:sleep"}], ""),
+    ("cat_astro", "dessine un chat astronaute", [{"cat"}, {"acc:helmet", "rocket", "setting=space"}], ""),
+    ("cat_crayon", "dessine un chat dans le style crayon", [{"cat"}], "crayon"),
+    ("cat_line", "dessine un chat, juste au trait, style coloriage", [{"cat"}], "line"),
+    ("cat_en", "draw a cat", [{"cat"}], ""),
+    ("dog", "dessine un chien", [{"dog"}], ""),
+    ("sheep", "dessine-moi un mouton", [{"sheep"}], ""),
+    ("sheep_box", "dessine-moi un mouton dans une caisse, comme le Petit Prince", [{"sheep"}, {"crate"}], ""),
+    ("forest_night", "dessine une forêt la nuit", [{"tree", "pine"}, {"time=night"}], ""),
+    ("city_rain", "dessine une ville sous la pluie", [{"building"}, {"weather=rain"}], ""),
+    ("boat_storm", "un bateau dans la tempête", [{"boat"}, {"weather=storm"}], ""),
+    ("birthday", "un dessin pour une fête d'anniversaire", [{"cake"}], ""),
+    ("dragon", "dessine un dragon", [{"dragon"}], ""),
+    ("robot", "dessine un robot", [{"robot"}], ""),
+    ("xmas_card", "fais-moi une carte de Noël", [{"pine", "santa", "gift"}], ""),
+    ("mountain_sunset", "un paysage de montagne au coucher du soleil", [{"mountain"}, {"time=sunset"}], ""),
+    ("jp_garden", "dessine un jardin japonais", [{"torii", "lantern", "bridge", "cherry_tree"}], ""),
+    ("witch", "dessine une sorcière sur un balai", [{"witch"}], ""),
+    ("cafe_logo", "esquisse un logo minimal pour un café « Le Grain »", [{"cup"}, {"text"}], ""),
+    ("labrador", "un portrait de mon chien (un labrador)", [{"dog"}], ""),
+    ("monster", "dessine un monstre rigolo pour un enfant", [{"monster"}], ""),
+    ("kitchen_plan", "dessine un plan simple de cuisine", [{"plan"}], ""),
+    ("beach", "dessine une plage avec un palmier", [{"palm"}, {"sand", "setting=beach"}], ""),
+    ("farm", "dessine une ferme avec une vache et un cheval", [{"cow"}, {"horse"}], ""),
+    ("space", "une fusée dans l'espace", [{"rocket"}, {"setting=space", "space"}], ""),
+    ("winter_house", "une maison sous la neige", [{"house"}, {"snow", "weather=snow", "season=winter"}], ""),
+    ("snowman", "dessine un bonhomme de neige", [{"snowman"}], ""),
+    ("fox_forest", "un renard dans la forêt en automne", [{"fox"}, {"tree", "pine"}, {"season=autumn"}], ""),
+    ("owl_night", "un hibou sur une branche la nuit", [{"owl"}, {"time=night"}], ""),
+    ("child_kite", "une enfant qui fait voler un cerf-volant", [{"child"}, {"kite"}], ""),
+    ("picnic", "un pique-nique au parc", [{"blanket", "basket"}, {"tree"}], ""),
+    ("underwater", "dessine le fond de la mer avec des poissons", [{"fish"}, {"setting=underwater", "underwater"}], ""),
+    ("bear_honey", "draw a bear eating honey", [{"bear"}, {"honey"}], ""),
+    ("unicorn", "draw a unicorn", [{"unicorn"}], ""),
+    ("castle", "a castle on a hill with flags", [{"castle"}, {"hill"}], ""),
+    ("city_night_en", "a city skyline at night", [{"building"}, {"time=night"}], ""),
+    ("mothers_day", "une carte pour la fête des mères", [{"heart", "flower", "tulip"}], ""),
+    ("valentine", "a valentine's card with hearts", [{"heart"}], ""),
+    ("halloween", "a halloween drawing", [{"pumpkin", "ghost", "bat", "witch"}], ""),
+    ("cat_dog", "un chat et un chien qui jouent ensemble", [{"cat"}, {"dog"}], ""),
+    ("bike_road", "un vélo sur une route de campagne", [{"bike"}, {"road"}], ""),
+    ("rabbit_garden", "un lapin dans un potager avec des carottes", [{"rabbit"}, {"carrot"}], ""),
+    ("rainbow_kids", "un arc-en-ciel au-dessus d'une maison, style dessin d'enfant", [{"rainbow"}, {"house"}], "crayon"),
+    ("fox_watercolor", "dessine un renard à l'aquarelle", [{"fox"}], "watercolor"),
+    ("house_pencil", "a pencil sketch of a house by a lake", [{"house"}, {"lake"}], "pencil"),
+]
+# the same ask twice: « Une autre version » must show a visibly different drawing (the pixel check of --pixels)
+DRAW_REROLL = ["dessine un chat", "dessine-moi un mouton", "dessine une forêt la nuit", "un dessin pour une fête "
+               "d'anniversaire", "dessine un robot", "une maison sous la neige", "draw a unicorn", "dessine un chien"]
+
+
+def _token_ok(tok: str, scene: dict) -> bool:
+    kinds = {i["kind"] for i in scene["items"]}
+    if tok.startswith("acc:"):
+        return any(tok[4:] in (i.get("acc") or []) for i in scene["items"])
+    if tok.startswith("pose:"):
+        return any(i.get("pose") == tok[5:] for i in scene["items"])
+    if "=" in tok:
+        key, val = tok.split("=", 1)
+        if scene.get(key) == val:
+            return True
+        # a v1 scene (before 03/12/2026) had only a background and a ground
+        return (key == "time" and scene.get("background") == val) or (key == "setting" and val in (
+            scene.get("background"), scene.get("ground")))  # fmt: skip
+    return tok in kinds or tok in (scene.get("background"), scene.get("ground"))
+
+
+def _signature(scene: dict) -> tuple:
+    """The layout of a drawing: its backdrop and every shape on a 10-unit grid (two asks with the same signature look
+    the same)."""
+    return (scene.get("composition", ""), scene["background"], scene["ground"],
+            tuple(sorted((i["kind"], round(i["x"] / 10), round(i["y"] / 10)) for i in scene["items"])))  # fmt: skip
+
+
+def variety(out_dir: str = "") -> dict:
+    """The variety set through the real tool (offline: the rules compose). Drawn / refused, subject and requested
+    elements present, wrong subject, the honest notes, distinct layouts, day-on-grass share, styles, render time and
+    card weight. With ``out_dir``, the standalone SVGs for the pixel check (scripts/draw_pixels.js)."""
+    import time
+    from collections import Counter
+    from types import SimpleNamespace
+
+    from birds.harness import draw as D
+    from birds.harness.guard import ToolError
+    from birds.harness.tools import draw as T
+
+    rows, svgs = [], {}
+    for cid, q, must, style in DRAW_VARIETY:
+        lang = _lang(q)
+        ctx = SimpleNamespace(request=q, drawer=None, prev_drawing=None, lang=lang, step_info=None)
+        t0 = time.perf_counter()
+        try:
+            T.draw_scene({"subject": q}, ctx)
+            w = ctx.step_info["widget"]
+        except ToolError as e:
+            rows.append({"id": cid, "refused": str(e)[:100]})
+            continue
+        ms = (time.perf_counter() - t0) * 1000
+        sc = w["scene"]
+        groups = [any(_token_ok(t, sc) for t in g) for g in must]
+        main = sc["items"][D.main_index(sc)]["kind"]
+        noted = [x for x in (w.get("dropped") or []) if x]
+        rows.append({"id": cid, "ms": round(ms, 2), "bytes": len(json.dumps(w, ensure_ascii=False)),
+                     "groups": groups, "wrong": main not in must[0] and not any(_token_ok(t, sc) for t in must[0]),
+                     "main": main, "noted": noted, "style_ok": (sc.get("style") or "flat") == (style or "flat"),
+                     "style": sc.get("style") or "flat", "want_style": style, "sig": _signature(sc), "bg": sc["background"],
+                     "ground": sc["ground"], "composition": sc.get("composition", "")})  # fmt: skip
+        svgs[cid] = D.to_svg(w["nodes"], standalone=True, lang=lang)
+        if style:  # the same ask in flat, for the style's pixel check
+            flat = {**sc, "style": "flat"}
+            svgs[cid + "~flat"] = D.to_svg(D.render(flat, title=flat["title"]), standalone=True, lang=lang)
+    for q in DRAW_REROLL:
+        sc = D.compose_rules(q, lang=_lang(q))
+        if sc is None:
+            continue
+        try:
+            again, _ = D.apply_ops(sc, [{"op": "reroll"}], lang=_lang(q))
+        except (KeyError, ValueError, TypeError):
+            again = None
+        key = "reroll-" + "".join(c if c.isalnum() else "-" for c in q)[:30]
+        svgs[key + "~a"] = D.to_svg(D.render(sc, title=sc["title"]), standalone=True)
+        if again is not None:
+            svgs[key + "~b"] = D.to_svg(D.render(again, title=again["title"]), standalone=True)
+    drawn = [r for r in rows if "refused" not in r]
+    n_groups = sum(len(r["groups"]) for r in drawn)
+    present = sum(sum(r["groups"]) for r in drawn)
+    full = sum(all(r["groups"]) for r in drawn)
+    sigs = Counter(r["sig"] for r in drawn)
+    out = {
+        "asks": len(rows), "drawn": len(drawn), "refused": [r["id"] for r in rows if "refused" in r],
+        "subject_present": f"{sum(r['groups'][0] for r in drawn)}/{len(drawn)}",
+        "requested_present": f"{present}/{n_groups}", "asks_fully_met": f"{full}/{len(drawn)}",
+        "missing_but_named": sum(1 for r in drawn if not all(r["groups"]) and r["noted"]),
+        "wrong_subject": [r["id"] for r in drawn if r["wrong"]],
+        "style_applied": f"{sum(r['style_ok'] for r in drawn if r['want_style'])}/{sum(1 for r in drawn if r['want_style'])}",
+        "style_unasked": sum(1 for r in drawn if not r["want_style"] and r["style"] != "flat"),
+        "distinct_layouts": f"{len(sigs)}/{len(drawn)}",
+        "compositions": dict(Counter(r["composition"] or "v1" for r in drawn)),
+        "day_on_grass": f"{sum(r['bg'] == 'day' and r['ground'] in ('grass', 'meadow') for r in drawn)}/{len(drawn)}",
+        "backgrounds": len({r["bg"] for r in drawn}), "grounds": len({r["ground"] for r in drawn}),
+        "median_ms": sorted(r["ms"] for r in drawn)[len(drawn) // 2],
+        "bytes_median": sorted(r["bytes"] for r in drawn)[len(drawn) // 2], "bytes_max": max(r["bytes"] for r in drawn),
+    }  # fmt: skip
+    for r in drawn:
+        if not all(r["groups"]):
+            print(f"  PART  [{r['id']}] groups {r['groups']} noted {r['noted']}")
+    print(json.dumps(out, ensure_ascii=False))
+    if out_dir:
+        d = Path(out_dir)
+        d.mkdir(parents=True, exist_ok=True)
+        for k, v in svgs.items():
+            (d / f"{k}.svg").write_text(v)
+        (d / "variety.json").write_text(json.dumps({"summary": out, "rows": rows}, ensure_ascii=False, indent=1,
+                                                   default=list))  # fmt: skip
+    return out
+
+
 def _score(name, yes, no, fn, touched_fn=None) -> tuple[int, int]:
     miss = [q for q in yes if not fn(q)]
     false = [q for q in no if (touched_fn or fn)(q)]
@@ -306,5 +476,8 @@ if __name__ == "__main__":
         res = live()
         Path("bench").mkdir(exist_ok=True)
         Path("bench/draw_live.json").write_text(json.dumps(res, ensure_ascii=False, indent=1))
+    elif "--variety" in sys.argv:
+        i = sys.argv.index("--variety")
+        variety(sys.argv[i + 1] if len(sys.argv) > i + 1 else "")
     else:
         offline()

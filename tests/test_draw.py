@@ -13,6 +13,7 @@ import pytest
 
 from birds.harness import Config, Context
 from birds.harness import draw as D
+from birds.harness import draw_build as B
 from birds.harness import draw_intents as DI
 from birds.harness import draw_lib as L
 from birds.harness import router as R
@@ -46,7 +47,7 @@ def test_every_primitive_renders_inside_the_whitelist():
         assert D.check_nodes(nodes), k
         svg = D.to_svg(nodes)
         assert "http" not in svg and "href" not in svg and "script" not in svg and "style=" not in svg, k
-        assert p.fr and p.en, k
+        assert p.hidden or (p.fr and p.en), k  # a pose or a variant (« cat@stand ») is named by its kind
 
 
 def test_the_standalone_file_carries_its_light_colours_and_no_outside_reference():
@@ -54,7 +55,8 @@ def test_the_standalone_file_carries_its_light_colours_and_no_outside_reference(
     svg = D.to_svg(D.render(s, title=s["title"], alt=D.describe(s)), standalone=True)
     assert svg.startswith("<svg xmlns=\"http://www.w3.org/2000/svg\"") and "<style>" in svg
     assert svg.count("http") == 1  # the SVG namespace only
-    assert "url(" not in svg and "href" not in svg and "<script" not in svg and "<image" not in svg
+    # the only reference: the styles' own filters, inside the file (« url(#dr-fx-crayon) »)
+    assert "url(" not in re.sub(r"url\(#dr-fx-[a-z]+\)", "", svg) and "href" not in svg and "<script" not in svg and "<image" not in svg
     assert ".dr-c-yellow .dr-f-m{fill:#f2c230}" in svg
 
 
@@ -104,12 +106,12 @@ def test_the_size_limits_hold_with_24_of_the_largest_primitive():
 def test_normalize_aliases_clamps_snaps_and_reports_unknown_kinds():
     s, dropped = D.normalize({"title": "x" * 200, "background": "nope", "ground": "??", "items": [
         {"kind": "Mouton", "x": 500, "y": -4, "size": 900, "color": "Bleu"},
-        {"kind": "dragon", "x": 10, "y": 10, "size": 10},
+        {"kind": "kangourou", "x": 10, "y": 10, "size": 10},
         {"kind": "sun", "x": 80, "y": 70, "size": 18},
         {"kind": "sun", "x": 80, "y": 70, "size": 18},
         {"kind": "road", "x": 0, "y": 0, "size": 5},
         "not an item"]})  # fmt: skip
-    assert dropped == ["dragon"]
+    assert dropped == ["kangourou"]
     kinds = [i["kind"] for i in s["items"]]
     assert kinds.count("sun") == 1 and "sheep" in kinds
     sheep = next(i for i in s["items"] if i["kind"] == "sheep")
@@ -121,9 +123,9 @@ def test_normalize_aliases_clamps_snaps_and_reports_unknown_kinds():
 
 
 def test_nothing_drawable_is_no_scene():
-    assert D.normalize({"items": [{"kind": "dragon"}]})[0] is None
+    assert D.normalize({"items": [{"kind": "kangourou"}]})[0] is None
     assert D.normalize("x")[0] is None and D.normalize({"items": "x"})[0] is None
-    assert D.compose_rules("dessine-moi un dragon") is None
+    assert D.compose_rules("dessine-moi un kangourou") is None
 
 
 @pytest.mark.parametrize("ask,kinds", [
@@ -201,9 +203,9 @@ def test_an_ordinary_reply_after_a_drawing_is_no_edit(words):
 
 def test_ops_written_by_a_model_are_checked():
     old = D.compose_rules("dessine-moi un mouton")
-    new, notes = D.apply_ops(old, [{"op": "add", "kind": "dragon"}, {"op": "set", "target": "sheep", "color": "pink",
+    new, notes = D.apply_ops(old, [{"op": "add", "kind": "kangourou"}, {"op": "set", "target": "sheep", "color": "pink",
                                     "scale": 99}, {"op": "background", "value": "space"}, "junk", {"op": "nope"}])  # fmt: skip
-    assert notes == ["dragon"] and new["background"] == "space" and new["ground"] == "none"
+    assert notes == ["kangourou"] and new["background"] == "space" and new["ground"] == "none"
     sheep = next(i for i in new["items"] if i["kind"] == "sheep")
     assert sheep["color"] == "pink" and sheep["size"] <= 80
     assert D.apply_ops(old, [{"op": "remove", "kind": "castle"}]) == (None, [])
@@ -212,7 +214,7 @@ def test_ops_written_by_a_model_are_checked():
 def test_asks_are_whole_requests_the_edit_parser_reads_again():
     s = D.compose_rules("dessine-moi un mouton")
     asks = D.asks(s)
-    assert 2 <= len(asks) <= 3 and "Ajoute un soleil" in asks
+    assert 2 <= len(asks) <= 3 and asks[0] == "Une autre version"
     for a in asks:
         assert D.parse_edit(a, s) is not None, a
     assert all(D.parse_edit(a, s) for a in D.asks(D.compose_rules("draw me a sheep", lang="en"), "en"))
@@ -268,19 +270,19 @@ def test_the_tool_draws_a_new_drawing_from_the_words_without_a_model():
 
 def test_the_composer_scene_is_checked_and_anchored():
     scene_json = json.dumps({"title": "Un mouton", "background": "day", "ground": "grass", "items": [
-        {"kind": "cloud", "x": 20, "y": 12, "size": 14}, {"kind": "licorne", "x": 30, "y": 60, "size": 20}]})
+        {"kind": "cloud", "x": 20, "y": 12, "size": 14}, {"kind": "kangourou", "x": 30, "y": 60, "size": 20}]})
     llm = FakeLLM(scene_json)
-    c = ctx("dessine-moi un mouton et une licorne", drawer={"llm": llm, "tok": Tok(), "structured": "structured_outputs"})
-    out = TOOLS["draw_scene"]({"subject": "un mouton et une licorne"}, c)
+    c = ctx("dessine-moi un mouton et un kangourou", drawer={"llm": llm, "tok": Tok(), "structured": "structured_outputs"})
+    out = TOOLS["draw_scene"]({"subject": "un mouton et un kangourou"}, c)
     w = c.step_info["widget"]
-    assert w["origin"] == "model" and w["dropped"] == ["licorne"] and "licorne" in out
+    assert w["origin"] == "model" and w["dropped"] == ["kangourou"] and "kangourou" in out
     assert any(i["kind"] == "sheep" for i in w["scene"]["items"])  # the guard added the sheep the model forgot
     assert c.step_info["composer"]["anchored"] == ["sheep"]
     extra = llm.extras[0]
-    assert extra["temperature"] == 0 and extra["structured_outputs"]["json"] == D.SCHEMA
+    assert extra["temperature"] == 0 and extra["structured_outputs"]["json"] == B.SPEC_SCHEMA
 
 
-@pytest.mark.parametrize("answer", ["not json at all", '{"items": [{"kind": "dragon"}]}', TimeoutError("slow")])
+@pytest.mark.parametrize("answer", ["not json at all", '{"items": [{"kind": "kangourou"}]}', TimeoutError("slow")])
 def test_an_unusable_composer_answer_falls_back_to_the_rules(answer):
     c = ctx("dessine un chat", drawer={"llm": FakeLLM(answer), "tok": Tok(), "structured": ""})
     TOOLS["draw_scene"]({"subject": "un chat"}, c)
@@ -322,7 +324,7 @@ def test_brands_real_people_and_unsafe_content_are_never_drawn(ask):
 
 def test_no_shape_for_the_subject_is_said_with_a_way_out():
     with pytest.raises(ToolError, match="image search"):
-        TOOLS["draw_scene"]({"subject": "un dragon"}, ctx("dessine-moi un dragon"))
+        TOOLS["draw_scene"]({"subject": "un kangourou"}, ctx("dessine-moi un kangourou"))
 
 
 # ---------------------------------------------------------------- the router: catalogue, grounding, veto
@@ -405,8 +407,8 @@ def test_the_word_readers_stay_linear_on_the_longest_message(words):
     assert time.monotonic() - t0 < 3.0  # was about 12 s for the veto alone
 
 
-@pytest.mark.parametrize("ask,word", [("dessine-moi un dragon", "dragon"), ("draw a unicorn", "unicorn"),
-                                      ("dessine une pizza", "pizza"), ("dessine un dinosaure pour ma fille", "dinosaure")])
+@pytest.mark.parametrize("ask,word", [("dessine-moi un kangourou", "kangourou"), ("draw a koala", "koala"),
+                                      ("dessine une guitare", "guitare"), ("dessine un pirate pour ma fille", "pirate")])
 def test_a_subject_without_a_shape_is_never_drawn_with_other_shapes(ask, word):
     """Live 02/12/2026: asked for a dragon, the composer (kinds are an enum) answered a cloud, a sun and a bird
     titled « Un dragon »; a pizza came back as a cake. The tool says it has no shape, before any model call."""
@@ -453,3 +455,200 @@ def test_restoring_counts_versions_from_the_first_one_the_card_kept():
     assert _restore("go back to version 24", prev)["title"] == "v24"
     assert _restore("reviens à la version 3", prev) is None
     assert _restore("reviens à la version 1", {"scene": {}, "version": 3, "history": hist[:2]})["title"] == "v6"
+
+
+# ---------------------------------------------------------------- drawing v2 (03/12/2026): variety, styles, honesty
+
+
+def _bench():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("bench_draw", Path(__file__).resolve().parents[1] / "scripts" /
+                                                  "bench_draw.py")  # fmt: skip
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_variety_set_draws_every_ask_with_what_it_names_and_never_the_same_layout():
+    """The owner, 03/12/2026: « il fait toujours la même chose ». The fixed set (scripts/bench_draw.py DRAW_VARIETY):
+    every ask drawn (the floor plan goes to the canvas diagram), its subject first, everything it names present, each
+    with its own layout, the styles asked applied, no more than 40 % of days on grass."""
+    b = _bench()
+    sigs, day_grass = set(), 0
+    for cid, q, must, style in b.DRAW_VARIETY:
+        if cid == "kitchen_plan":
+            assert DI.veto(q)
+            continue
+        s = D.compose_rules(q, lang=b._lang(q))
+        assert s is not None, cid
+        for group in must:
+            assert any(b._token_ok(t, s) for t in group), (cid, group)
+        assert (s.get("style") or "flat") == (style or "flat"), cid
+        sigs.add(b._signature(s))
+        day_grass += s["background"] == "day" and s["ground"] in ("grass", "meadow")
+    n = len(b.DRAW_VARIETY) - 1
+    assert len(sigs) == n and day_grass <= 0.4 * n
+
+
+@pytest.mark.parametrize("ask", ["dessine un chat", "dessine un chien", "dessine un robot", "draw a unicorn",
+                                 "dessine-moi un mouton"])
+def test_another_version_changes_the_look_and_keeps_what_was_asked(ask):
+    s = D.compose_rules(ask, lang="en" if ask.startswith("draw") else "fr")
+    seen = {(s.get("composition"), s.get("setting"), s.get("time"), s["items"][D.main_index(s)].get("pose"))}
+    for _ in range(3):
+        s, _notes = D.apply_ops(s, [{"op": "reroll"}])
+        main = s["items"][D.main_index(s)]
+        assert main["kind"] in ("cat", "dog", "robot", "unicorn", "sheep")
+        seen.add((s.get("composition"), s.get("setting"), s.get("time"), main.get("pose")))
+    assert len(seen) >= 3, seen
+    crayon = D.compose_rules("un chat qui dort sur un canapé, style crayon")
+    again, _ = D.apply_ops(crayon, [{"op": "reroll"}])
+    sub = next(i for i in again["items"] if i.get("role") == "subject")
+    assert again["style"] == "crayon" and sub["pose"] == "sleep" and any(i["kind"] == "sofa" for i in again["items"])
+    assert D.parse_edit("Une autre version", crayon) == [{"op": "reroll"}]
+    assert D.asks(crayon)[0] == "Une autre version"
+
+
+@pytest.mark.parametrize("style", ["crayon", "pencil", "watercolor"])
+def test_a_style_carries_its_own_filter_and_stays_in_the_whitelist(style):
+    s = D.compose_rules("dessine un renard dans la forêt", style=style)
+    s["style"] = style
+    nodes = D.render(s, title=s["title"])
+    assert D.check_nodes(nodes) and f"dr-style-{style}" in nodes[1]["class"]
+    defs = next(n for n in nodes[2:] if isinstance(n, list) and n[0] == "defs")
+    assert defs[2][1]["id"] == f"dr-fx-{style}"
+    svg = D.to_svg(nodes, standalone=True)
+    assert "href" not in svg and set(re.findall(r"url\(([^)]*)\)", svg)) <= {f"#dr-fx-{k}" for k in D._FILTERS}
+    bad = ["svg", {"viewBox": "0 0 800 600"}, ["defs", {}, ["filter", {"id": "evil"}]]]
+    assert not D.check_nodes(bad)
+
+
+def test_the_page_stylesheet_is_generated_from_the_drawing_rules():
+    """birds/web/static/draw.css comes from draw.css_rules (scripts/draw_css.py): every selector of the server's rules
+    is in it, the colours as tokens, a dark set."""
+    css = (Path(__file__).resolve().parents[1] / "birds/web/static/draw.css").read_text()
+    for rule in D.css_rules(lambda n: f"var(--dr-{n})"):
+        first = rule.split("{", 1)[0].split(",")[0].strip()
+        assert first in css, first
+    assert ".dr-style-crayon .dr-scene" in css and ':root[data-theme="dark"] .widget-draw' in css
+
+
+@pytest.mark.parametrize("ask,acc,unmet", [("un chat avec un chapeau de fête", "party_hat", []),
+                                           ("draw a dog with a party hat at the beach", "party_hat", []),
+                                           ("une sorcière sur un balai", None, []),
+                                           ("un robot qui joue de la guitare", None, ["guitare"])])
+def test_accessories_are_worn_not_a_party_and_what_is_missing_is_named(ask, acc, unmet):
+    spec = B.spec_from_words(ask, lang="en" if ask.startswith("draw") else "fr")
+    assert spec["unmet"] == unmet
+    assert (acc in (spec["subject"].get("accessories") or [])) if acc else True
+    assert not any(o["kind"] in ("cake", "balloon", "gift") for o in spec["others"])
+
+
+@pytest.mark.parametrize("ask,kind", [("dessine un bonhomme de neige", "snowman"), ("dessine un dragon", "dragon"),
+                                      ("dessine une licorne", "unicorn"), ("draw a robot", "robot"),
+                                      ("un renard dans la forêt en automne", "fox")])
+def test_the_new_kinds_are_the_subject_never_a_substitute(ask, kind):
+    s = D.compose_rules(ask, lang="en" if ask.startswith("draw") else "fr")
+    assert s["items"][D.main_index(s)]["kind"] == kind
+    if "automne" in ask:
+        assert s["season"] == "autumn"
+
+
+def test_the_composer_reads_a_spec_and_bird_places_everything():
+    spec = json.dumps({"title": "Un chat qui dort", "composition": "room", "setting": "room", "time": "night",
+                       "style": "crayon", "subject": {"kind": "cat", "pose": "sleep", "on": "sofa"},
+                       "others": [{"kind": "lamp", "where": "left"}], "unmet": ["coussin"]})
+    llm = FakeLLM(spec)
+    c = ctx("un chat qui dort sur le canapé la nuit, style crayon, avec un coussin",
+            drawer={"llm": llm, "tok": Tok(), "structured": "structured_outputs"})
+    out = TOOLS["draw_scene"]({"subject": "un chat qui dort sur le canapé"}, c)
+    w = c.step_info["widget"]
+    s = w["scene"]
+    assert w["origin"] == "model" and s["style"] == "crayon" and s["background"] == "room"
+    assert {"cat", "sofa", "lamp"} <= {i["kind"] for i in s["items"]} and "coussin" in w["dropped"]
+    assert "coussin" in out and D.check_nodes(w["nodes"])
+
+
+# ---- adversarial review (03/12/2026): wrong subject, honest title, « Une autre version » keeps what was asked
+
+
+@pytest.mark.parametrize("ask, wrong, want", [("dessine un lion", "cat", "lion"), ("dessine un chat", "dog", "cat"),
+                                              ("draw a hedgehog in the forest", "fox", "hedgehog")])  # fmt: skip
+def test_a_composer_subject_the_words_do_not_name_is_replaced_by_the_named_one(ask, wrong, want):
+    spec = json.dumps({"title": "x", "subject": {"kind": wrong}})
+    c = ctx(ask, drawer={"llm": FakeLLM(spec), "tok": Tok(), "structured": "structured_outputs"})
+    TOOLS["draw_scene"]({"subject": ask}, c)
+    s = c.step_info["widget"]["scene"]
+    subj = [i["kind"] for i in s["items"] if i.get("role") == "subject"]
+    assert subj == [want] and wrong not in {i["kind"] for i in s["items"]}
+
+
+def test_a_subject_the_words_bring_stays_the_composers_choice():
+    spec = {"subject": {"kind": "tree", "count": 3}, "others": [{"kind": "moon"}], "time": "night", "setting": "forest"}
+    norm, _ = B.normalize_spec(spec)
+    req = "dessine une forêt la nuit avec la lune"
+    assert B.guard_subject(norm, B.spec_from_words(req), req)["subject"]["kind"] == "tree"
+
+
+def test_the_composer_title_never_names_what_is_not_drawn():
+    spec = json.dumps({"title": "A dog", "subject": {"kind": "cat"}})
+    c = ctx("draw a cat", drawer={"llm": FakeLLM(spec), "tok": Tok(), "structured": "structured_outputs"})
+    TOOLS["draw_scene"]({"subject": "a cat"}, c)
+    assert c.step_info["widget"]["title"] == "Cat"
+    spec = json.dumps({"title": "Le chat qui rêve", "subject": {"kind": "cat"}})
+    c = ctx("dessine un chat", drawer={"llm": FakeLLM(spec), "tok": Tok(), "structured": "structured_outputs"})
+    TOOLS["draw_scene"]({"subject": "un chat"}, c)
+    assert c.step_info["widget"]["title"] == "Le chat qui rêve"  # a title naming only what is drawn is kept
+
+
+def _turns(first, *replies, lang="fr"):
+    c = ctx(first)
+    TOOLS["draw_scene"]({"subject": first}, c)
+    ws = [c.step_info["widget"]]
+    for r in replies:
+        w = ws[-1]
+        prev = D.previous_drawing([{"role": "assistant", "drawing": {"scene": w["scene"], "version": w["version"],
+                                                                    "history": w["history"]}}])  # fmt: skip
+        c = ctx(r)
+        c.prev_drawing = prev
+        TOOLS["draw_scene"]({"subject": r}, c)
+        ws.append(c.step_info["widget"])
+    return ws
+
+
+def _kinds(w):
+    return {i["kind"] for i in w["scene"]["items"]}
+
+
+def test_another_version_keeps_a_duo_and_what_the_request_or_an_edit_added():
+    for w in _turns("dessine un chat et un chien", *["une autre version"] * 3)[1:]:
+        assert {"cat", "dog"} <= _kinds(w)
+    for w in _turns("draw a house with a tree and a sun", *["another version"] * 3)[1:]:
+        assert {"house", "tree", "sun"} <= _kinds(w) and w["scene"].get("time", "day") != "night"
+    ws = _turns("dessine un chat", "ajoute des étoiles", *["une autre version"] * 2)
+    for w in ws[2:]:
+        assert "star" in _kinds(w)
+        assert w["scene"]["background"] == "room" or w["scene"].get("time") == "night"  # never stars in a day sky
+
+
+def test_another_version_is_deterministic_and_changes_the_place_a_snowy_winter_included():
+    a = _turns("draw a house with a tree and a sun", "another version")
+    b = _turns("draw a house with a tree and a sun", "another version")
+    assert json.dumps(a[1]["scene"], sort_keys=True) == json.dumps(b[1]["scene"], sort_keys=True)
+    ws = _turns("draw a house with a tree and a sun", *["another version"] * 3)
+    assert len({w["scene"].get("setting") for w in ws}) >= 2
+
+
+@pytest.mark.parametrize("ask", ["dessine un chat sous la pluie", "dessine un chat en automne", "un chat sous la neige"])
+def test_weather_or_a_season_is_drawn_outside_never_in_a_room(ask):
+    for w in _turns(ask, *["une autre version"] * 3):
+        assert w["scene"]["background"] != "room"
+
+
+@pytest.mark.parametrize("ask, title", [("un chat qui dort sur un canapé, style crayon", "Chat qui dort sur un canapé"),
+                                        ("un renard dans la forêt en automne, à l'aquarelle", "Renard dans la forêt en automne"),
+                                        ("a fox in the forest in watercolour", "Fox in the forest"),
+                                        ("dessine un crayon", "Crayon")])  # fmt: skip
+def test_the_style_named_at_the_end_is_the_look_not_the_title(ask, title):
+    assert D._subject_title(ask, "fr") == title

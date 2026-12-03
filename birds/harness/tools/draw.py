@@ -20,43 +20,77 @@ from birds.harness.guard import ToolError
 
 from .opendata import http
 
-MAX_TOKENS = 520
+MAX_TOKENS = 300
 MAX_OPS_TOKENS = 200
 BUDGET_S = 8.0
 STOP = ["<|im_end|>", "<|endoftext|>"]
 
 _HEAD = {
     "fr": (
-        "Tu composes un dessin simple pour Bird à partir de formes déjà dessinées. Réponds par UN objet JSON : "
-        '{"title":…,"background":…,"ground":…,"items":[{"kind":…,"x":…,"y":…,"size":…,"color":…}]}. '
-        "Toile 100 × 75, horizon à y = 55 ; x, y : le bas de ce qui est posé au sol (y entre 56 et 72, plus grand = "
-        "plus près), le centre de ce qui est dans le ciel (y entre 5 et 40) ; size : la hauteur (3 à 80). Le sujet "
-        "demandé au premier plan au centre, grand ; le soleil en haut à droite ; au plus 24 formes ; seulement des "
-        "formes de la liste, la couleur seulement si elle est demandée ou utile. Formes : "
+        "Tu composes un dessin pour Bird avec des formes déjà dessinées. Réponds par UN objet JSON {title, composition, "
+        "setting, time, weather, season, palette, style, subject, others, text, unmet}. Bird place et dessine tout : "
+        "n'écris aucune coordonnée. composition : portrait (gros plan d'un personnage), scene, landscape (paysage "
+        "large), room (intérieur), underwater, sky (ce qui vole), duo (deux personnages), group (plusieurs du même), "
+        "card (carte), logo, auto. subject : ce que la demande dessine d'abord, avec pose, expression, accessories, "
+        "on (ce sur quoi il est) ou inside (ce dans quoi il est) seulement si les mots le disent. others : seulement "
+        "ce que la demande nomme ou ce que son thème appelle (anniversaire → gâteau, ballons), avec where : left, "
+        "right, behind, front, near, sky, held, on_subject ; jamais de soleil ni de nuage ajoutés d'office, Bird "
+        "habille la scène. Une couleur seulement si elle est demandée. unmet : ce que la demande nomme et qui n'a "
+        "aucune forme (au plus 4). Formes : "
     ),
     "en": (
-        "You compose a simple drawing for Bird from shapes already drawn. Answer with ONE JSON object: "
-        '{"title":…,"background":…,"ground":…,"items":[{"kind":…,"x":…,"y":…,"size":…,"color":…}]}. '
-        "Canvas 100 × 75, horizon at y = 55; x, y: the bottom of what stands on the ground (y from 56 to 72, larger "
-        "= nearer), the centre of what is in the sky (y from 5 to 40); size: the height (3 to 80). The subject in "
-        "front in the middle, large; the sun at the top right; at most 24 shapes; only shapes of the list, a colour "
-        "only when asked or useful. Shapes: "
+        "You compose a drawing for Bird from shapes already drawn. Answer with ONE JSON object {title, composition, "
+        "setting, time, weather, season, palette, style, subject, others, text, unmet}. Bird places and draws "
+        "everything: write no coordinates. composition: portrait (a close-up of a character), scene, landscape (a "
+        "wide view), room (indoors), underwater, sky (what flies), duo (two characters), group (several of the same), "
+        "card, logo, auto. subject: what the request draws first, with pose, expression, accessories, on (what it "
+        "sits on) or inside (what it is in) only when the words say so. others: only what the request names or what "
+        "its theme calls for (a birthday → a cake, balloons), with where: left, right, behind, front, near, sky, held, "
+        "on_subject; never a sun or a cloud by default, Bird dresses the scene. A colour only when asked. unmet: what "
+        "the request names that has no shape (at most 4). Shapes: "
     ),
 }  # fmt: skip
+# varied examples (live 02/12/2026: with three shots, the first one, a sheep with a cloud, a sun and a bush, was
+# copied for every animal; the owner's « dessine un chat » came back as that sheep scene with a cat)
 _SHOTS = (
-    ("dessine-moi un mouton", {"title": "Un mouton", "background": "day", "ground": "grass", "items": [
-        {"kind": "cloud", "x": 22, "y": 14, "size": 14}, {"kind": "sun", "x": 82, "y": 14, "size": 18},
-        {"kind": "bush", "x": 80, "y": 60, "size": 10}, {"kind": "sheep", "x": 50, "y": 68, "size": 30}]}),
-    ("une maison avec un arbre et un soleil", {"title": "Une maison, un arbre et un soleil", "background": "day",
-                                               "ground": "grass", "items": [
-        {"kind": "sun", "x": 82, "y": 14, "size": 18}, {"kind": "tree", "x": 76, "y": 62, "size": 30},
-        {"kind": "house", "x": 46, "y": 66, "size": 38}]}),
-    ("un dessin d'anniversaire : un gâteau et trois ballons", {"title": "Joyeux anniversaire", "background": "day",
-                                                               "ground": "grass", "items": [
-        {"kind": "balloon", "x": 30, "y": 42, "size": 22, "color": "red"},
-        {"kind": "balloon", "x": 42, "y": 38, "size": 22, "color": "yellow"},
-        {"kind": "balloon", "x": 70, "y": 42, "size": 22, "color": "blue"},
-        {"kind": "gift", "x": 26, "y": 66, "size": 12}, {"kind": "cake", "x": 52, "y": 68, "size": 22}]}),
+    ("un chat qui dort sur le canapé", {"title": "Un chat qui dort sur le canapé", "composition": "room",
+                                         "setting": "room", "time": "day",
+                                         "subject": {"kind": "cat", "pose": "sleep", "on": "sofa"}}),
+    ("dessine un hibou dans la forêt la nuit", {"title": "Un hibou dans la forêt", "composition": "scene",
+                                                 "setting": "forest", "time": "night", "subject": {"kind": "owl"},
+                                                 "others": [{"kind": "moon", "where": "sky"}]}),
+    ("un portrait de mon chien avec un chapeau de fête", {"title": "Mon chien", "composition": "portrait",
+                                                           "setting": "garden", "time": "day",
+                                                           "subject": {"kind": "dog", "expression": "happy",
+                                                                       "accessories": ["party_hat"]}}),
+    ("un paysage de montagne au coucher du soleil, à l'aquarelle", {"title": "Montagnes au coucher du soleil",
+                                                                    "composition": "landscape", "setting": "mountains",
+                                                                    "time": "sunset", "style": "watercolor",
+                                                                    "subject": {"kind": "mountain"},
+                                                                    "others": [{"kind": "lake", "where": "front"},
+                                                                               {"kind": "pine", "count": 2,
+                                                                                "where": "left"}]}),
+    ("une carte d'anniversaire pour Léa", {"title": "Joyeux anniversaire Léa", "composition": "card",
+                                           "setting": "plain", "time": "day", "subject": {"kind": "cake"},
+                                           "others": [{"kind": "balloon", "count": 3, "where": "sky"},
+                                                      {"kind": "gift", "count": 2, "where": "near"}],
+                                           "text": "Joyeux anniversaire Léa"}),
+    ("esquisse un logo pour la boulangerie « Le Fournil »", {"title": "Le Fournil", "composition": "logo",
+                                                              "setting": "plain", "time": "day",
+                                                              "subject": {"kind": "croissant"}, "text": "Le Fournil"}),
+    ("des poissons au fond de la mer", {"title": "Le fond de la mer", "composition": "underwater",
+                                         "setting": "underwater", "time": "day", "subject": {"kind": "fish", "count": 3},
+                                         "others": [{"kind": "octopus", "where": "right"}]}),
+    ("un robot et un dragon qui jouent sous la pluie, style crayon", {"title": "Un robot et un dragon",
+                                                                       "composition": "duo", "setting": "countryside",
+                                                                       "time": "day", "weather": "rain",
+                                                                       "style": "crayon", "subject": {"kind": "robot"},
+                                                                       "others": [{"kind": "dragon", "where": "right"}]}),
+    ("un chat qui joue de la guitare en automne", {"title": "Un chat musicien", "composition": "scene",
+                                                    "setting": "garden", "time": "day", "season": "autumn",
+                                                    "subject": {"kind": "cat", "expression": "happy"},
+                                                    "others": [{"kind": "music_note", "count": 2, "where": "sky"}],
+                                                    "unmet": ["guitare"]}),
 )  # fmt: skip
 _OPS_HEAD = {
     "fr": ("Tu modifies le dessin ci-dessous selon le message. Réponds par UN objet JSON {\"ops\":[…]} ; opérations : "
@@ -73,9 +107,14 @@ def _dump(obj) -> str:
 
 
 def messages(request: str, lang: str = "fr") -> list[dict]:
+    from birds.harness import draw_build as B
+
     lg = "en" if lang == "en" else "fr"
-    head = _HEAD[lg] + ", ".join(D.KINDS) + ". background : " + "|".join(D.BACKGROUNDS) + " ; ground : " + \
-        "|".join(D.GROUNDS) + " ; color : " + "|".join(D.PALETTE) + "."  # fmt: skip
+    sep = " : " if lg == "fr" else ": "
+    head = _HEAD[lg] + ", ".join(D.KINDS) + ". setting" + sep + "|".join(B.SETTINGS) + " ; pose" + sep + \
+        "|".join(B.POSES) + " ; accessories" + sep + "|".join(B.ACCS) + " ; weather" + sep + "|".join(B.WEATHERS) + \
+        " ; season" + sep + "|".join(B.SEASONS) + " ; style" + sep + "|".join(B.STYLES) + " ; palette" + sep + \
+        "|".join(B.PALETTES) + " ; color" + sep + "|".join(D.PALETTE) + "."  # fmt: skip
     shots = "\n".join(f"« {q} » → {_dump(a)}" for q, a in _SHOTS)
     system = head + "\n" + ("Exemples :" if lg == "fr" else "Examples:") + "\n" + shots
     return [{"role": "system", "content": system},
@@ -126,13 +165,36 @@ def _call(drawer: dict, msgs: list[dict], schema: dict, max_tokens: int) -> tupl
 
 
 def compose(drawer: dict | None, request: str, lang: str = "fr") -> tuple[dict | None, dict]:
-    """The composer's scene for this request (checked), or (None, meta)."""
+    """The composer's scene for this request: its spec checked (birds/harness/draw_build.py SPEC_SCHEMA), laid out by
+    the templates with the request's variant; or (None, meta). A v1 answer (items with places) is still read."""
+    from birds.harness import draw_build as B
+
     if not drawer:
         return None, {"skipped": "router off"}
-    obj, meta = _call(drawer, messages(request, lang), D.SCHEMA, MAX_TOKENS)
+    obj, meta = _call(drawer, messages(request, lang), B.SPEC_SCHEMA, MAX_TOKENS)
     if obj is None:
         return None, meta
-    scene, dropped = D.normalize(obj, subject=request, lang=lang)
+    if isinstance(obj, dict) and isinstance(obj.get("items"), list) and "subject" not in obj:
+        scene, dropped = D.normalize(obj, subject=request, lang=lang)
+    else:
+        spec, dropped = B.normalize_spec(obj)
+        scene = None
+        if spec is not None:
+            # the words' own hints fill what the model left out (a style, a pose the request names)
+            hint = B.spec_from_words(request, lang=lang)
+            if hint:
+                spec = B.guard_subject(spec, hint, request)
+                for key, default in (("style", "flat"), ("weather", "clear"), ("season", "none"), ("palette", "vivid")):
+                    if spec[key] == default and hint[key] != default:
+                        spec[key] = hint[key]
+                if hint["subject"]["kind"] == spec["subject"]["kind"]:
+                    for key in ("pose", "accessories", "on", "inside"):
+                        if key in hint["subject"] and key not in spec["subject"]:
+                            spec["subject"][key] = hint["subject"][key]
+                spec["unmet"] = list(dict.fromkeys(spec["unmet"] + hint["unmet"]))[:4]
+            scene = B.build(spec, B.variant_of(request), lang=lang, request=request)
+            meta["spec"] = {k: v for k, v in spec.items() if k in ("composition", "setting", "time", "weather",
+                                                                    "season", "style")}  # fmt: skip
     meta["dropped"] = dropped
     if scene is None:
         meta["invalid"] = True
@@ -196,6 +258,8 @@ def draw_scene(args: dict, ctx) -> str:
                 origin = "model" if ops else origin
             if ops:
                 scene, dropped = D.apply_ops(prev["scene"], ops, lang=lang)
+                if scene is not None:
+                    scene.pop("unmet", None)
         if scene is None:
             raise ToolError(
                 "this change could not be made to the drawing shown. Ask in one sentence what to change (add a sun, "
@@ -213,7 +277,7 @@ def draw_scene(args: dict, ctx) -> str:
         scene, meta = compose(drawer, request or subject, lang)
         if scene is not None:
             origin = "model"
-            dropped = meta.get("dropped") or []
+            dropped = (meta.get("dropped") or []) + list(scene.pop("unmet", []) or [])
             scene, added = D.anchor(scene, request or subject, lang)
             if added:
                 meta["anchored"] = added
@@ -221,6 +285,8 @@ def draw_scene(args: dict, ctx) -> str:
             scene = D.compose_rules(request or subject, lang=lang, style=style)
             if scene is None and subject != request:
                 scene = D.compose_rules(subject, lang=lang, style=style)
+            if scene is not None:
+                dropped = list(scene.pop("unmet", []) or [])
         if scene is None:
             raise ToolError(
                 "Bird has no shapes for this subject. Say in one sentence that Bird makes simple drawings of everyday "
@@ -247,14 +313,15 @@ def result(w: dict, lang: str) -> str:
         out = (f"Dessin affiché à l'utilisateur sous ta réponse (ne cite pas cette note) : {what}"
                + (f", version {v}" if v > 1 else "") + ". ")  # fmt: skip
         if dropped:
-            out += f"Bird n'a pas de forme pour : {dropped} ; dis-le en une phrase. "
+            out += (f"Bird n'a pas encore de forme pour : {dropped} (le dessin ne le montre pas) ; dis-le en une "
+                    "phrase, sans t'excuser. ")
         out += ("Présente le dessin en une ou deux phrases chaleureuses, sans le décrire forme par forme, sans "
                 "dessin en texte, ni ASCII, ni SVG, ni code, ni lien ; ne dis jamais que tu ne peux pas dessiner.")
     else:
         out = (f"Drawing shown to the user under your answer (do not quote this note): {what}"
                + (f", version {v}" if v > 1 else "") + ". ")  # fmt: skip
         if dropped:
-            out += f"Bird has no shape for: {dropped}; say so in one sentence. "
+            out += f"Bird has no shape yet for: {dropped} (the drawing does not show it); say so in one sentence. "
         out += ("Present the drawing in one or two warm sentences, without listing its shapes, without text art, "
                 "ASCII, SVG, code or links; never say you cannot draw.")
     return out

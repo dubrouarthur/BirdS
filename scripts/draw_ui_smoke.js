@@ -23,6 +23,12 @@ const CASES = {
   "night-cat": { ask: "sketch a cat sitting next to a flower at night", title: /cat/i, lang: "en" },
   birthday: { ask: "un dessin pour l'anniversaire de ma fille : un gâteau et des ballons", title: /anniversaire|gâteau/i },
   logo: { ask: "esquisse un logo avec un oiseau et le nom « Atelier Lune »", title: /logo|oiseau/i },
+  // drawing v2: a style (the crayon filter), a pose on a support, a room; « Une autre version » first among the asks
+  "cat-crayon": { ask: "un chat qui dort sur un canapé, style crayon", title: /chat/i, next: true, style: "crayon" },
+  "fox-autumn": { ask: "un renard dans la forêt en automne, à l'aquarelle", title: /renard/i, style: "watercolor" },
+  "city-rain": { ask: "dessine une ville sous la pluie", title: /ville/i },
+  // review 03/12/2026: « Une autre version » of a duo keeps both animals (the dog was lost); the style is no title
+  "cat-dog": { ask: "dessine un chat et un chien", title: /chat/i, next: true, keep: /chat[\s\S]*chien|chien[\s\S]*chat/i },
   // near misses: a formula (the grapher), figures (a chart): no drawing card
   "no-formula": { ask: "dessine la courbe de x² - 4x + 3", none: true },
   "no-chart": { ask: "dessine un graphique des ventes : janvier 120, février 135, mars 160", none: true },
@@ -91,6 +97,8 @@ async function run(browser, name, c, width, scheme) {
     if (shown) {
       const text = await card.innerText();
       check(c.title.test(text), `${label}: title`);
+      check(!/style crayon|aquarelle/i.test(await card.locator(".draw-name").first().innerText()),
+        `${label}: the style is not in the title`); // prettier-ignore
       check((await card.locator("svg.draw-svg[role=img] .dr-it").count()) >= 1, `${label}: shapes drawn`);
       check((await card.locator("svg.draw-svg title").count()) === 1, `${label}: svg title`);
       const alt = await card.locator("p.sr-only").first().innerText();
@@ -101,6 +109,12 @@ async function run(browser, name, c, width, scheme) {
       check(/Dessin de Bird|Drawn by Bird/.test(text) && /CC0/.test(text), `${label}: source and licence shown`);
       check((await card.locator("svg [style], svg image, svg foreignObject, svg script").count()) === 0,
         `${label}: no style attribute, image, foreignObject or script in the SVG`); // prettier-ignore
+      if (c.style) {
+        check((await card.locator(`svg.draw-svg.dr-style-${c.style} filter#dr-fx-${c.style}`).count()) === 1,
+          `${label}: style ${c.style} with its own filter`); // prettier-ignore
+        const applied = await card.locator("svg.draw-svg .dr-scene").evaluate((g) => getComputedStyle(g).filter);
+        check(/url\(/.test(applied), `${label}: the style's filter applied by the stylesheet (${applied.slice(0, 40)})`);
+      }
       const box = await card.locator("svg.draw-svg").boundingBox();
       check(box && Math.abs(box.width / box.height - 4 / 3) < 0.03, `${label}: 4:3 drawing`);
       await card.scrollIntoViewIfNeeded();
@@ -115,13 +129,22 @@ async function run(browser, name, c, width, scheme) {
       if (c.next && scheme === "light") {
         const next = page.locator(".chips-row .mchip");
         check((await next.count()) >= 2, `${label}: 2-3 next asks`);
+        check(/Une autre version|Another version/.test(await next.first().innerText()), `${label}: « Une autre version » first`);
         const before = await page.locator(".widget-draw").count();
+        const firstSvg = await card.locator("svg.draw-svg").innerHTML();
         await next.first().click();
         await waitTurn(page);
         check((await page.locator(".widget-draw").count()) > before, `${label}: a next ask re-draws the drawing`);
         const last = page.locator(".widget-draw").last();
         check(/Version 2/.test(await last.innerText()), `${label}: the new version is numbered`);
+        check((await last.locator("svg.draw-svg").innerHTML()) !== firstSvg, `${label}: the new version looks different`);
+        const again = await page.locator(".chips-row").last().innerText();
+        check(/Une autre version|Another version/.test(again), `${label}: « Une autre version » offered again`);
         check((await last.locator('[data-act="draw-versions"]').count()) === 1, `${label}: earlier versions listed`);
+        if (c.keep) {
+          const items = await last.locator(".sr-only li").allInnerTexts();
+          check(c.keep.test(items.join(" ")), `${label}: the new version keeps what was asked (${items.join(", ")})`);
+        }
         await last.scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(SHOTS, `${label}-next.png`), fullPage: false });
       }

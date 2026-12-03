@@ -815,6 +815,8 @@ def test_static_payload_budget():
     # lazy slot in widgets.js, « Tableur », « Ouvrir comme classeur »: +77.4 kB raw, 03/12/2026): measured 3187220
     # design edits (canvas-tokens.js, loaded on first need, sets the brand tokens by CSSOM; document sections in two
     # columns, 03/12/2026): measured 3116349
+    # drawing v2 (03/12/2026: draw.css generated from the server's rules, styles, rooms, weather; « Une autre
+    # version » chip kept): measured 3118462
     assert total < CAP, f"static payload is {total} bytes"
     demo = sum(p.stat().st_size for p in (STATIC_DIR / "demo").glob("*.webp"))
     # + the maps of the scripted lists of places, + the open-data commune card (Roubaix, 70 kB)

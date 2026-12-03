@@ -1577,3 +1577,23 @@ version n + 1, avec ses 2 à 3 suites et l'historique des versions, et on peut r
   entière 3 / 3, mais elle perd la version précédente. On garde les opérations.
 - Catalogue : +186 caractères en français, environ +50 jetons (ESTIMÉ, le tokenizer n'est pas installé ici).
 
+**Version 2 (03/12/2026).** Le propriétaire a trouvé l'outil « un peu simpliste, il fait toujours la même chose ».
+
+Ce qui a changé :
+
+- **Composeur.** Il n'écrit plus de coordonnées. Il remplit une spécification (`draw_build.SPEC_SCHEMA`) :
+  composition, lieu, moment, météo, saison, palette, style, sujet avec pose et accessoires, relations, `unmet`. Les
+  gabarits du harnais la mettent en page.
+- **Bibliothèque.** Elle passe de 72 à 159 formes, avec 44 poses ou variantes et 12 accessoires.
+- **Styles.** Cinq styles réels, dont trois appliquent des filtres SVG de valeurs fixes.
+- **Variété.** Une variante déterministe par demande, et la suite « Une autre version ».
+
+Mesures hors ligne sur un jeu fixe de 46 demandes (`docs/measures/drawing-v2-2026-12-03.md`) :
+
+- paires presque identiques : 23,8 % → 0,9 % ;
+- refus : 10 → 1 (le plan, envoyé au diagramme) ;
+- mauvais sujet : 4 → 0 ;
+- éléments demandés présents : 47 / 61 → 72 / 72 ;
+- styles appliqués : 0 / 5 → 5 / 5 ;
+- `trigger_bench` : 14 145 / 14 145.
+
